@@ -34,7 +34,7 @@ export const STAGE_RECORDING_LABEL = "Watch the recording";
 
 /**
  * What the same message says once the broadcast is over. #524: until a recording is attached it
- * says one will follow; then it carries the recording's link (a checked YouTube or Loom address,
+ * says one will follow; then it carries the recording's link (a checked YouTube, Loom or StreamYard address,
  * lib/chatStageRecording.ts), which the chat also shows as a player card.
  */
 export const composeStageEndedNotice = (roomName: string, recordingUrl?: string | null) =>

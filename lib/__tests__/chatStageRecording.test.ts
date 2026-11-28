@@ -21,6 +21,7 @@ const HOUR = 60 * 60_000;
 const T0 = Date.UTC(2026, 10, 25, 19, 0, 0);
 const YT = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
 const LOOM = "https://www.loom.com/share/0123456789abcdef0123456789abcdef";
+const SY = "https://streamyard.com/ecvw755fxizy";
 
 describe("the link", () => {
   it("is rebuilt from the video id: nothing else of what was pasted is kept", () => {
@@ -30,6 +31,11 @@ describe("the link", () => {
     expect(stageRecordingUrl("https://www.loom.com/embed/0123456789abcdef0123456789abcdef?autoplay=1")).toBe(LOOM);
     // What it makes passes its own check and stays the same.
     for (const url of [YT, `${YT}&t=90s`, LOOM]) expect(stageRecordingUrl(url)).toBe(url);
+  });
+  it("#540: a StreamYard recording link is stored as streamyard.com/<id>", () => {
+    for (const pasted of [SY, `${SY}/`, `${SY}?utm_source=share#x`, "https://www.streamyard.com/ecvw755fxizy", "http://streamyard.com/ecvw755fxizy"]) expect(stageRecordingUrl(pasted), pasted).toBe(SY);
+    for (const pasted of ["https://streamyard.com/pricing", "https://streamyard.com/destinations", "https://streamyard.com/e/ecvw755fxizy", "https://streamyard.com/watch/ecvw755fxizy", "https://streamyard.com.evil.io/ecvw755fxizy", "https://notstreamyard.com/ecvw755fxizy", "https://streamyard.com/"])
+      expect(stageRecordingUrl(pasted), pasted).toBeNull();
   });
   it("is null for anything else", () => {
     for (const value of [null, undefined, 5, "", "watch this", "https://vimeo.com/1", "https://youtube.com.evil.test/watch?v=dQw4w9WgXcQ", "https://www.youtube.com/watch?v=short", "https://user:pw@youtu.be/dQw4w9WgXcQ", `https://youtu.be/dQw4w9WgXcQ?x=${"a".repeat(600)}`])
@@ -42,6 +48,14 @@ describe("a post in a recordings room", () => {
     expect(stageRecordingFromPost("lb-recordings", `11/25/26 | LONGBOARD WEBINAR: https://youtu.be/dQw4w9WgXcQ`)).toEqual({ room: "main", url: YT });
     expect(stageRecordingFromPost("ss-recordings", `Tonight's session ${LOOM}?sid=1 and slides https://example.test/slides`)).toEqual({ room: "shortscout", url: LOOM });
     expect(stageRecordingFromPost("lb-recordings", `Slides https://example.test/a then ${LOOM} then https://youtu.be/dQw4w9WgXcQ`)).toEqual({ room: "main", url: LOOM });
+  });
+  it("#540: a StreamYard link in a recordings room is taken the same way", () => {
+    expect(stageRecordingFromPost("lb-recordings", `11/27/26 | HAPPY FRIDAY: ${SY}?utm_source=share`)).toEqual({ room: "main", url: SY });
+    expect(stageRecordingFromPost("ss-recordings", `Tonight https://www.streamyard.com/ecvw755fxizy/`)).toEqual({ room: "shortscout", url: SY });
+    expect(stageRecordingFromPost("club-recordings", `Slides https://streamyard.com/pricing then ${SY} then ${YT}`)).toEqual({ room: "webinars", url: SY });
+    for (const body of ["We go live on StreamYard at 4", "https://streamyard.com/pricing", "https://streamyard.com.evil.io/ecvw755fxizy", "https://notstreamyard.com/ecvw755fxizy"])
+      expect(stageRecordingFromPost("lb-recordings", body), body).toBeNull();
+    expect(stageRecordingFromPost("main", `Recording: ${SY}`)).toBeNull();
   });
   it("no other room is guessed at, and a post without a video link is nothing", () => {
     for (const room of ["main", "shortscout", "social", "club", "lb-announcements", "ss-announcements", "whats-new", "gainers", "developers"] as ChatRoom[])
@@ -110,6 +124,16 @@ describe("attaching it", () => {
     expect(calls).toEqual([{ p_id: "n1", p_room: "main", p_url: YT, p_body: composeStageEndedNotice("LB", YT), p_source: "post", p_only_if_empty: true }]);
     expect(rows[0]).toMatchObject({ recording_url: YT, recording_source: "post" });
     expect(mocks.publish.mock.calls).toEqual([["main", { kind: "changed", topics: ["history"] }]]);
+  });
+  it("#540: a StreamYard link posted in LB Recordings goes onto LB's ended notice", async () => {
+    const rows = [row()];
+    const { db, calls } = database(rows);
+    expect(await attachStageRecordingFromPost(db, "lb-recordings", `11/27/26 | HAPPY FRIDAY ${SY}?utm_source=share`, T0 + 2 * HOUR)).toBe(true);
+    expect(calls).toEqual([{ p_id: "n1", p_room: "main", p_url: SY, p_body: `The live video in LB has ended. Watch the recording: ${SY}`, p_source: "post", p_only_if_empty: true }]);
+    expect(rows[0]).toMatchObject({ recording_url: SY, recording_source: "post" });
+    mocks.after.mockClear();
+    stageRecordingAfterPost("lb-recordings", `Replay: ${SY}`, iso(T0 + 2 * HOUR));
+    expect(mocks.after).toHaveBeenCalledTimes(1);
   });
   it("a second link does not replace the first", async () => {
     const rows = [row()];
@@ -199,6 +223,14 @@ describe("the player card", () => {
     const [video] = stageRecordingVideos("longboard", composeStageEndedNotice("LB", `${YT}&t=90s`));
     expect(video).toEqual({ kind: "youtube", id: "dQw4w9WgXcQ", start: 90, embedUrl: "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0&start=90", label: "YouTube video", title: "Watch the recording" });
     expect(stageRecordingVideos("longboard", composeStageEndedNotice("Booker Stock Club", LOOM))[0]).toMatchObject({ kind: "loom", embedUrl: "https://www.loom.com/embed/0123456789abcdef0123456789abcdef?autoplay=1" });
+  });
+  it("#540: an ended notice with a StreamYard recording gets the same card", () => {
+    expect(stageRecordingVideos("longboard", composeStageEndedNotice("LB", SY))).toEqual([
+      { kind: "streamyard", id: "ecvw755fxizy", start: 0, embedUrl: "https://streamyard.com/e/ecvw755fxizy", label: "StreamYard video", title: "Watch the recording" },
+    ]);
+    expect(stageRecordingVideos("buddy", composeStageEndedNotice("LB", SY))).toEqual([]);
+    expect(stageRecordingVideos("longboard", composeStageEndedNotice("LB", "https://streamyard.com/pricing"))).toEqual([]);
+    expect(recordingVideosFromText("main", `Watch ${SY}`)).toEqual([]);
   });
   it("nothing else in an ordinary room gets a player", () => {
     const ended = composeStageEndedNotice("LB", YT);

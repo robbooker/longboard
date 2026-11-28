@@ -1,6 +1,9 @@
 /* #513: recordings rooms. The still card and the player share one 16:9 box, so nothing moves on play. */
 .list { display: grid; gap: 10px; min-width: 0; margin: 10px 0 8px; }
 .card { position: relative; width: min(720px, 100%); aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--chat-line); border-radius: 8px; background: #101216; }
+/* #540: StreamYard's player keeps its buttons 200px down however short its box is, so on a narrow phone
+   its card (still and playing alike, so nothing moves on play) is never shorter than that. */
+.card[data-recording-video="streamyard"]:not([data-fill]) { min-height: 202px; }
 /* #529: Booker Tube fits the card to its own box. */
 .card[data-fill] { width: 100%; height: 100%; aspect-ratio: auto; border: 0; border-radius: 0; }
 .frame { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; }

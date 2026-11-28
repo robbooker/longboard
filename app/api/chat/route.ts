@@ -184,7 +184,7 @@ async function send(
       /* Cron retries the durable outbox. */
     }
   });
-  // #524: a YouTube or Loom link posted in LB Recordings or SS Recordings becomes the recording on
+  // #524: a YouTube, Loom or (#540) StreamYard link posted in LB Recordings or SS Recordings becomes the recording on
   // that room's last live-video notice. Nothing happens for any other post; never delays this answer.
   stageRecordingAfterPost(roomSlug, String(message.body ?? ""), typeof message.created_at === "string" ? message.created_at : null);
   // #482: a member's reply in AI Insights may be for the AI (a reply to its post, an @AI, or a

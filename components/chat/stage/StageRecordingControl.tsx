@@ -1,13 +1,13 @@
 "use client";
 // #524: an admin's small control under a room's ended live-video notice: "Add recording link", or
 // "Change" and "Remove" once it has one. Downloaded only for admins, only when such a notice is on
-// screen. The server checks everything again (admin, room, a YouTube or Loom link).
+// screen. The server checks everything again (admin, room, a YouTube, Loom or StreamYard link).
 import { useState, type FormEvent } from "react";
 import { stageRecordingUrl } from "@/lib/chatStageRecording";
 import styles from "./StageRecordingControl.module.css";
 
 const PROBLEMS: Record<string, string> = {
-  invalid_link: "That is not a YouTube or Loom video link.",
+  invalid_link: "That is not a YouTube, Loom or StreamYard video link.",
   not_ended_notice: "This notice can't take a recording.",
 };
 
@@ -54,8 +54,8 @@ export default function StageRecordingControl({ room, messageId, recordingUrl }:
           inputMode="url"
           value={link}
           onChange={(event) => (setLink(event.target.value), setProblem(""))}
-          placeholder="YouTube or Loom link"
-          aria-label="Recording link (YouTube or Loom)"
+          placeholder="YouTube, Loom or StreamYard link"
+          aria-label="Recording link (YouTube, Loom or StreamYard)"
           autoFocus
           disabled={busy}
         />

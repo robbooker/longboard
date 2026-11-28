@@ -51,7 +51,7 @@ export async function attachStageRecordingFromPost(db: SupabaseClient, postRoom:
 
 /**
  * Called by the route that saved a room post. Does nothing at all unless the post is in LB
- * Recordings or SS Recordings and has a YouTube or Loom link; then, after the response is sent, it
+ * Recordings or SS Recordings and has a YouTube, Loom or StreamYard link; then, after the response is sent, it
  * tries the attach above. Best effort: it never throws, and the post is already saved and answered.
  */
 export function stageRecordingAfterPost(postRoom: ChatRoom, body: string, createdAt: string | null | undefined): void {

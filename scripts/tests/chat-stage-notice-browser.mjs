@@ -184,7 +184,7 @@ try{
  await a.waitForSelector('[data-stage-recording-form] input',{visible:true});
  await a.type('[data-stage-recording-form] input','https://example.test/not-a-video');
  await a.click('[data-stage-recording-form] button[type="submit"]');
- await a.waitForFunction(()=>document.querySelector('[data-stage-recording-form] [role="alert"]')?.textContent==='That is not a YouTube or Loom video link.',{timeout:15000*scale});
+ await a.waitForFunction(()=>document.querySelector('[data-stage-recording-form] [role="alert"]')?.textContent==='That is not a YouTube, Loom or StreamYard video link.',{timeout:15000*scale});
  assert.equal(alice.asked.filter(x=>x.includes('/recording')).length,0,'a link that is plainly not a video is not even sent');
  assert.equal(await body('club'),WILL_FOLLOW('Booker Stock Club'));
  await a.click('[data-stage-recording-form] input',{clickCount:3});await a.type('[data-stage-recording-form] input',`https://youtu.be/${YT_ID}?si=tracking`);

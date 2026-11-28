@@ -3,6 +3,8 @@ import { recordingVideoFromUrl, recordingVideosFromText } from "../chatRecording
 
 const YT = "5ndWE4BCt_Y";
 const LOOM = "510c0c2e6f3b4ea7b1eb2a81ad460866";
+const SY = "ecvw755fxizy";
+const SY16 = "a1b2c3d4e5f6g7h8";
 
 describe("recordings room videos (#513)", () => {
   it("recognises every YouTube link shape and builds the player address from the id alone", () => {
@@ -136,5 +138,82 @@ describe("recordings room videos (#513)", () => {
     expect(videos.map((video) => video.title)).toEqual(["Part 1", "Part 2", "Part 3"]);
     expect(recordingVideosFromText("lb-recordings", "No video here: https://example.com/youtube and loom.com/pricing")).toEqual([]);
     expect(recordingVideosFromText("lb-recordings", `www.youtube.com/watch?v=${YT} and youtube.com/live/${other[0]}`).map((video) => video.id)).toEqual([YT, other[0]]);
+  });
+
+  it("#540: recognises a StreamYard recording link and keeps only its id", () => {
+    for (const url of [
+      `https://streamyard.com/${SY}`,
+      `https://www.streamyard.com/${SY}`,
+      `http://streamyard.com/${SY}`,
+      `https://streamyard.com/${SY}/`,
+      `https://streamyard.com/${SY}?utm_source=share&t=90`,
+      `https://streamyard.com/${SY}#comments`,
+      `https://STREAMYARD.com/${SY}`,
+    ]) {
+      expect(recordingVideoFromUrl(url), url).toEqual({
+        kind: "streamyard",
+        id: SY,
+        start: 0,
+        embedUrl: `https://streamyard.com/e/${SY}`,
+        label: "StreamYard video",
+      });
+    }
+    expect(recordingVideoFromUrl(`https://streamyard.com/${SY16}`)?.embedUrl).toBe(`https://streamyard.com/e/${SY16}`);
+  });
+
+  it("#540: StreamYard's own pages, other shapes and look-alike hosts stay plain links", () => {
+    for (const url of [
+      "https://streamyard.com/",
+      "https://streamyard.com/pricing",
+      "https://streamyard.com/blog",
+      "https://streamyard.com/login",
+      "https://streamyard.com/signup",
+      "https://streamyard.com/embed",
+      "https://streamyard.com/e",
+      "https://streamyard.com/watch",
+      "https://streamyard.com/dashboard",
+      "https://streamyard.com/destinations",
+      "https://streamyard.com/integrations",
+      "https://streamyard.com/testimonials",
+      `https://streamyard.com/e/${SY}`,
+      `https://streamyard.com/embed/${SY}`,
+      `https://streamyard.com/watch/${SY}`,
+      `https://streamyard.com/videos/${SY}`,
+      `https://streamyard.com/${SY}/comments`,
+      `https://streamyard.com/${SY}/../pricing`,
+      `https://streamyard.com/${SY.slice(0, 10)}`,
+      `https://streamyard.com/${SY.slice(0, 11)}`,
+      `https://streamyard.com/${SY}a`,
+      `https://streamyard.com/${SY16}a`,
+      `https://streamyard.com/${SY.toUpperCase()}`,
+      "https://streamyard.com/ecvw755fx_zy",
+      "https://streamyard.com/ecvw755fx-zy",
+      "https://streamyard.com/ecvw755fx%69zy",
+      `https://streamyard.com/?id=${SY}`,
+      `https://streamyard.com.evil.io/${SY}`,
+      `https://notstreamyard.com/${SY}`,
+      `https://evil.io/streamyard.com/${SY}`,
+      `https://evil.io/?u=https://streamyard.com/${SY}`,
+      `https://app.streamyard.com/${SY}`,
+      `https://streamyard.co/${SY}`,
+      `https://user@streamyard.com/${SY}`,
+      `https://streamyard.com:8443/${SY}`,
+      `ftp://streamyard.com/${SY}`,
+      `javascript://streamyard.com/${SY}`,
+    ])
+      expect(recordingVideoFromUrl(url), url).toBeNull();
+  });
+
+  it("#540: a StreamYard link gets a card in the recordings rooms only, beside the others", () => {
+    const body = `11/27/26 | HAPPY FRIDAY: https://streamyard.com/${SY}`;
+    for (const room of ["lb-recordings", "ss-recordings", "club-recordings"] as const)
+      expect(recordingVideosFromText(room, body), room).toEqual([
+        { kind: "streamyard", id: SY, start: 0, embedUrl: `https://streamyard.com/e/${SY}`, label: "StreamYard video", title: "11/27/26 | HAPPY FRIDAY" },
+      ]);
+    for (const room of ["main", "shortscout", "webinars", "club", "social"] as const) expect(recordingVideosFromText(room, body), room).toEqual([]);
+    expect(
+      recordingVideosFromText("lb-recordings", `A: https://streamyard.com/${SY}\nAgain: https://www.streamyard.com/${SY}?x=1\nB: https://youtu.be/${YT}`).map((video) => video.kind),
+    ).toEqual(["streamyard", "youtube"]);
+    expect(recordingVideosFromText("lb-recordings", "We broadcast from https://streamyard.com/pricing and streamyard.com/destinations")).toEqual([]);
   });
 });
