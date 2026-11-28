@@ -1,19 +1,20 @@
 // #524: the recording of a room's live video, linked from its ended notice. The pure rules: which
 // link is taken, which broadcast a post in a recordings room belongs to. No database here
 // (lib/chatStageRecordingServer.ts); the words are lib/chatStageNotice.ts.
-import { recordingVideoFromUrl, type RecordingVideo } from "./chatRecordingVideos";
+import { mayHoldRecordingLink, recordingVideoFromUrl, type RecordingVideo } from "./chatRecordingVideos";
 import { STAGE_NOTICE_BOT, STAGE_RECORDING_LABEL, stageEndedNotice } from "./chatStageNotice";
 import { tokenizeChatMessage, type ChatRoom } from "./publicChat";
 
 /**
  * A recording's link as it is stored and shown: built from the checked video id on a fixed host
  * (lib/chatRecordingVideos.ts's own check), so nothing else of what was pasted is kept. null for
- * anything that is not a YouTube or Loom video link.
+ * anything that is not a YouTube, Loom or (#540) StreamYard video link.
  */
 export function stageRecordingUrl(value: unknown): string | null {
   const video = typeof value === "string" && value.length <= 500 ? recordingVideoFromUrl(value) : null;
   if (!video) return null;
   if (video.kind === "loom") return `https://www.loom.com/share/${video.id}`;
+  if (video.kind === "streamyard") return `https://streamyard.com/${video.id}`;
   return `https://www.youtube.com/watch?v=${video.id}${video.start ? `&t=${video.start}s` : ""}`;
 }
 
@@ -45,12 +46,12 @@ const RECORDINGS_OF: Partial<Record<ChatRoom, readonly ChatRoom[]>> = {
 export const stageRecordingRooms = (postRoom: ChatRoom): readonly ChatRoom[] => RECORDINGS_OF[postRoom] ?? [];
 
 /**
- * A post in a recordings room: the room it is a recording for and its first YouTube or Loom link.
+ * A post in a recordings room: the room it is a recording for and its first YouTube, Loom or StreamYard link.
  * null: nothing to attach. (`room` is the recordings room's usual room; stageRecordingRooms has all.)
  */
 export function stageRecordingFromPost(postRoom: ChatRoom, body: string): { room: ChatRoom; url: string } | null {
   const room = stageRecordingRooms(postRoom)[0];
-  if (!room || !/youtu|loom/i.test(body)) return null;
+  if (!room || !mayHoldRecordingLink(body)) return null;
   for (const part of tokenizeChatMessage(body)) {
     const url = part.kind === "text" ? null : stageRecordingUrl(part.href);
     if (url) return { room, url };

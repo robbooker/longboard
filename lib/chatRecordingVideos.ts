@@ -3,15 +3,16 @@ import { isRecordingRoom, tokenizeChatMessage, type ChatRoom } from "./publicCha
 /**
  * #513: recordings posted in the two recordings rooms play inside chat. A player address is only
  * ever built here, from a checked video id on a fixed host; nothing else of the posted link is used.
+ * #540: StreamYard recording links (streamyard.com/<id>) too.
  */
 export type RecordingVideo = {
-  kind: "youtube" | "loom";
+  kind: "youtube" | "loom" | "streamyard";
   id: string;
   /** Seconds into the video (YouTube links with t= or start=). */
   start: number;
   /** The player's address, loaded only after the member presses play. */
   embedUrl: string;
-  /** "YouTube video" / "Loom video". */
+  /** "YouTube video" / "Loom video" / "StreamYard video". */
   label: string;
   /** The words in front of the link on its line ("11/25/26 | LONGBOARD WEBINAR"), when there are any. */
   title: string;
@@ -23,6 +24,14 @@ const YOUTUBE_HOSTS = new Set(["youtube.com", "www.youtube.com", "m.youtube.com"
 const LOOM_HOSTS = new Set(["loom.com", "www.loom.com"]);
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 const LOOM_ID = /^[0-9a-f]{32}$/;
+// #540: a StreamYard recording's share link is streamyard.com/<id> and its player streamyard.com/e/<id>:
+// StreamYard's own pages route exactly 12 or 16 characters to a recording (10 is a studio, never a
+// recording). Its ids are lower-case letters and digits.
+const STREAMYARD_HOSTS = new Set(["streamyard.com", "www.streamyard.com"]);
+const STREAMYARD_ID = /^(?:[a-z0-9]{12}|[a-z0-9]{16})$/;
+// StreamYard's own one-word pages that are 12 or 16 letters long, so shaped like an id: plain links,
+// never a player. (Every other page of theirs, /pricing, /blog, /login, /e/..., fails the id check.)
+const STREAMYARD_PAGES = new Set(["destinations", "integrations", "testimonials", "broadcasting", "subscription", "registration"]);
 
 /** "90", "90s", "1m30s", "1h2m3s" -> seconds; anything else -> 0. */
 function startSeconds(value: string | null) {
@@ -67,12 +76,22 @@ export function recordingVideoFromUrl(value: string): Omit<RecordingVideo, "titl
     if (!id || !LOOM_ID.test(id)) return null;
     return { kind: "loom", id, start: 0, embedUrl: `https://www.loom.com/embed/${id}?autoplay=1`, label: "Loom video" };
   }
+  if (STREAMYARD_HOSTS.has(host)) {
+    // Exactly one path part, the id: /e/<id>, /watch/<id>, /pricing and the rest stay plain links.
+    const id = path.match(/^\/([^/]+)$/)?.[1];
+    if (!id || !STREAMYARD_ID.test(id) || STREAMYARD_PAGES.has(id)) return null;
+    // StreamYard's player has no "start playing" switch: it opens on its own still with a play button.
+    return { kind: "streamyard", id, start: 0, embedUrl: `https://streamyard.com/e/${id}`, label: "StreamYard video" };
+  }
   return null;
 }
 
+/** A cheap first look before a message is split into its links: could it hold a recording link at all? */
+export const mayHoldRecordingLink = (body: string) => /youtu|loom|streamyard/i.test(body);
+
 /** The videos to offer under a message: none outside the recordings rooms, one per video, three at most. */
 export function recordingVideosFromText(room: ChatRoom, body: string): RecordingVideo[] {
-  if (!isRecordingRoom(room) || !/youtu|loom/i.test(body)) return [];
+  if (!isRecordingRoom(room) || !mayHoldRecordingLink(body)) return [];
   const videos: RecordingVideo[] = [];
   let line = "";
   for (const part of tokenizeChatMessage(body)) {

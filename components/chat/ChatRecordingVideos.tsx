@@ -8,7 +8,7 @@ let stopPlaying: (() => void) | null = null;
 
 /**
  * #513: a recording's player card. Until the member presses play it is only our own still card:
- * nothing is asked of YouTube or Loom when the room opens. The player then fills the same box.
+ * nothing is asked of YouTube, Loom or StreamYard when the room opens. The player then fills the same box.
  * #529: Booker Tube uses the same card. `children` replaces what the still card shows (its own
  * picture and play mark), `fill` fits the card to its box, `playRequest`/`stopRequest` start or
  * stop it from outside (a higher number each time), and `onPlayingChange` says when it changes.

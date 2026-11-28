@@ -20,7 +20,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  * ({ room, message, url }; url null removes it). Chat admins only, signed in through the browser
  * (never an API token or an agent), from this site's own pages (#522's stricter check), for a room
  * that offers live video. The link must
- * be a YouTube or Loom video link (the recordings rooms' own check); what is stored is rebuilt from
+ * be a YouTube, Loom or (#540) StreamYard video link (the recordings rooms' own check); what is stored is rebuilt from
  * its video id. The notice's words change and everyone showing the room sees it; nobody is notified.
  */
 export async function POST(req: NextRequest) {

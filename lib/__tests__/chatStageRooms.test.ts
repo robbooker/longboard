@@ -5,7 +5,7 @@
 //    key made, no token, no hand, no stock on screen, no notice attempted;
 //  - the ten rooms on the list (Booker Stock Club and, #537, Webinars among them) work as before;
 //  - recording: chat admins only, browser sign-in only, same origin, a stage room, a real notice id,
-//    a YouTube or Loom link only (stored rebuilt from its video id), never cached.
+//    a YouTube, Loom or (#540) StreamYard link only (stored rebuilt from its video id), never cached.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import type { StageIngress } from "@/lib/chatStageVideo";
@@ -169,8 +169,16 @@ describe("POST /api/chat/stage/recording", () => {
     expect((await send({ room: "main", message: NOTICE, url: null })).status).toBe(200);
     expect(mocks.rpc.mock.calls[0][1]).toMatchObject({ p_url: null, p_body: "The live video in LB has ended. The recording will follow.", p_source: "admin" });
   });
-  it("refuses anything that is not a YouTube or Loom video link", async () => {
-    for (const url of ["", "hello", "https://example.test/video", "https://vimeo.com/123456", "javascript:alert(1)", "https://www.youtube.com/playlist?list=PL123", "https://youtube.com.evil.test/watch?v=dQw4w9WgXcQ", 7, undefined, { href: "https://youtu.be/dQw4w9WgXcQ" }]) {
+  it("#540: a StreamYard recording link is saved as streamyard.com/<id>", async () => {
+    expect((await send({ room: "main", message: NOTICE, url: "https://www.streamyard.com/ecvw755fxizy/?utm_source=share" })).status).toBe(200);
+    expect(mocks.rpc.mock.calls[0][1]).toMatchObject({
+      p_url: "https://streamyard.com/ecvw755fxizy",
+      p_body: "The live video in LB has ended. Watch the recording: https://streamyard.com/ecvw755fxizy",
+      p_source: "admin",
+    });
+  });
+  it("refuses anything that is not a YouTube, Loom or StreamYard video link", async () => {
+    for (const url of ["https://streamyard.com/pricing", "https://streamyard.com/e/ecvw755fxizy", "https://streamyard.com.evil.io/ecvw755fxizy", "https://notstreamyard.com/ecvw755fxizy", "", "hello", "https://example.test/video", "https://vimeo.com/123456", "javascript:alert(1)", "https://www.youtube.com/playlist?list=PL123", "https://youtube.com.evil.test/watch?v=dQw4w9WgXcQ", 7, undefined, { href: "https://youtu.be/dQw4w9WgXcQ" }]) {
       const response = await send({ room: "main", message: NOTICE, url });
       expect(response.status, String(url)).toBe(400);
       expect(await response.json()).toEqual({ error: "invalid_link" });

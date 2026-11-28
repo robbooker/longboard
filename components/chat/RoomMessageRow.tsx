@@ -126,7 +126,7 @@ const RoomMessageRow = memo(function RoomMessageRow({
   // (inside the text, which wraps around it), and the hidden name line leaves the time out so a
   // screen reader says it once. Gainers is broadcast only: no sending, editing or deleting states.
   const alert = room === "gainers";
-  // #513: in the recordings rooms (only there) a YouTube or Loom link gets a player card.
+  // #513: in the recordings rooms (only there) a YouTube, Loom or StreamYard link gets a player card.
   // #524: and the ended live-video notice of a room, once it carries a recording (Longboard Bot's
   // notice only; nothing else posted in an ordinary room gets a player).
   const videos = useMemo(() => {
