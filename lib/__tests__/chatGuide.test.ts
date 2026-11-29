@@ -20,7 +20,12 @@ describe("guideForDrafting", () => {
 describe("the guide", () => {
   const guide = loadChatGuide();
   it("has a section for every room in the code", () => {
-    for (const room of CHAT_ROOMS) expect(raw, room.label).toContain(`### ${room.label}\n`);
+    for (const room of CHAT_ROOMS.filter((known) => !known.slug.startsWith("rockwell"))) expect(raw, room.label).toContain(`### ${room.label}\n`);
+  });
+  // #541: the Rockwell rooms are private to the Rockwell team. The FAQ answers every member, so the
+  // guide it is written from says nothing about them.
+  it("says nothing about the private Rockwell rooms", () => {
+    expect(raw).not.toMatch(/rockwell/i);
   });
   it("sends the AI no gap and no note to admins, and a gap is out of what it reads", () => {
     expect(raw).toContain("NEEDS ADMIN:");

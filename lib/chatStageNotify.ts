@@ -44,7 +44,8 @@ export function stageNoticeIds(room: ChatRoom, now: number) {
 }
 
 /**
- * #537: the rooms a room's "live now" notice is copied into. Only the Webinars room has any: a
+ * #537: the rooms a room's "live now" notice is copied into. Only the Webinars room has any (#541:
+ * and Rockwell, which has exactly one, see below): a
  * webinar there is for everyone, so every other member room gets a short copy of the notice (the
  * same words and the same "Watch live" link). Every other room's broadcast is told in that room
  * alone, as before.
@@ -56,8 +57,21 @@ export function stageNoticeIds(room: ChatRoom, now: number) {
  * Webinars room's own notice. A member only ever sees the copies in rooms they can open.
  */
 export const STAGE_COPY_FROM: ChatRoom = "webinars";
+/**
+ * #541: not every member has the Rockwell rooms. A Rockwell broadcast is told in Rockwell Webinar
+ * itself and, by one silent copy, in Rockwell's announcement room, and nowhere else: a member
+ * without those rooms never learns of it. The Webinars notice is not copied into the Rockwell
+ * rooms either (they are not part of "every member room"). The database refuses anything else
+ * (chat_stage_broadcast_copy_post, 20261129120000_chat_rockwell_rooms.sql).
+ */
+export const ROCKWELL_STAGE_ROOM: ChatRoom = "rockwell";
+export const ROCKWELL_ROOMS: readonly ChatRoom[] = ["rockwell", "rockwell-announcements"];
 export const stageCopyRooms = (room: ChatRoom): ChatRoom[] =>
-  room === STAGE_COPY_FROM ? ANNOUNCE_ROOMS.filter((slug) => slug !== "admins" && slug !== STAGE_COPY_FROM) : [];
+  room === ROCKWELL_STAGE_ROOM
+    ? ["rockwell-announcements"]
+    : room === STAGE_COPY_FROM
+      ? ANNOUNCE_ROOMS.filter((slug) => slug !== "admins" && slug !== STAGE_COPY_FROM && !ROCKWELL_ROOMS.includes(slug))
+      : [];
 /** #537: a copy's message id, worked out from its notice and its room, so two servers ask for the same one. */
 export const stageCopyId = (noticeId: string, room: ChatRoom) => uuidFrom(`stage-live-copy:${noticeId}:${room}`);
 

@@ -9,6 +9,8 @@ export const SIDEBAR_FOLD_GROUPS = [
   "pinned",
   "rooms",
   "announcements",
+  // #541: the Rockwell Team group (its two rooms; shown only to people who can open them).
+  "rockwell",
   "recordings",
   "apps",
   "pages",

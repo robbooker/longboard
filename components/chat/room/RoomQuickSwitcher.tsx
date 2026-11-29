@@ -43,7 +43,7 @@ export default function RoomQuickSwitcher({
                 ? "Social"
                 : option.slug === "gainers"
                   ? "Gainers"
-                  : option.slug === "whats-new" || option.slug === "club" || option.slug === "runner-watch" || option.slug === "ai-insights"
+                  : option.slug === "whats-new" || option.slug === "club" || option.slug === "runner-watch" || option.slug === "ai-insights" || option.slug === "rockwell" || option.slug === "rockwell-announcements"
                     ? option.label
                     : option.slug === "club-recordings"
                       ? "Booker Stock Club"

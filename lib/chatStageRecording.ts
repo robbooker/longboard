@@ -41,6 +41,9 @@ const RECORDINGS_OF: Partial<Record<ChatRoom, readonly ChatRoom[]>> = {
   "lb-recordings": ["main"],
   "ss-recordings": ["shortscout"],
   "club-recordings": ["webinars", "club"],
+  // #541: Rockwell's announcement room is also where its webinars' recordings are posted. A post
+  // there without a video link (a trade idea) is left alone.
+  "rockwell-announcements": ["rockwell"],
 };
 /** The rooms whose broadcasts a recordings room holds the recordings of (none for any other room). */
 export const stageRecordingRooms = (postRoom: ChatRoom): readonly ChatRoom[] => RECORDINGS_OF[postRoom] ?? [];
