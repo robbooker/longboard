@@ -168,7 +168,34 @@ describe("attaching it", () => {
     const reloaded = mocks.publish.mock.calls.map((call) => call[0]);
     expect(reloaded[0]).toBe("webinars");
     for (const room of ["social", "club", "club-recordings", "lb-recordings", "whats-new"]) expect(reloaded).toContain(room);
-    for (const room of ["admins", "gainers"]) expect(reloaded).not.toContain(room);
+    for (const room of ["admins", "gainers", "rockwell", "rockwell-announcements"]) expect(reloaded).not.toContain(room);
+  });
+  it("#541: a link posted in Rockwell Announcements goes onto Rockwell's ended notice; only the two Rockwell rooms reload; a trade idea is left alone", async () => {
+    const rows = [row({ notice_id: "r1", room_slug: "rockwell" }), row({ notice_id: "w1", room_slug: "webinars" }), row()];
+    const { db, calls } = database(rows);
+    // A trade idea, with a chart link or none: nothing is looked up, nothing is changed, nothing is queued.
+    for (const idea of ["Trade idea: long ABCD over 4.20, stop 3.95.", "ABCD daily chart https://www.tradingview.com/x/abc123/"]) {
+      expect(stageRecordingFromPost("rockwell-announcements", idea)).toBeNull();
+      expect(await attachStageRecordingFromPost(db, "rockwell-announcements", idea, T0 + 2 * HOUR)).toBe(false);
+      stageRecordingAfterPost("rockwell-announcements", idea, iso(T0 + 2 * HOUR));
+    }
+    expect(calls).toEqual([]);
+    expect(mocks.after).not.toHaveBeenCalled();
+    expect(mocks.publish).not.toHaveBeenCalled();
+    // The recording.
+    expect(await attachStageRecordingFromPost(db, "rockwell-announcements", `12/1/26 | ROCKWELL WEBINAR ${SY}`, T0 + 2 * HOUR)).toBe(true);
+    expect(calls).toEqual([{ p_id: "r1", p_room: "rockwell", p_url: SY, p_body: composeStageEndedNotice("Rockwell Webinar", SY), p_source: "post", p_only_if_empty: true }]);
+    expect(rows[0]).toMatchObject({ recording_url: SY, recording_source: "post" });
+    // Webinars' and LB's notices are other rooms' business.
+    expect(rows[1].recording_url).toBeNull();
+    expect(rows[2].recording_url).toBeNull();
+    expect(mocks.publish.mock.calls.map((call) => call[0]).sort()).toEqual(["rockwell", "rockwell-announcements"]);
+    // A second link does not replace it, and no other recordings room reaches Rockwell's notice.
+    expect(await attachStageRecordingFromPost(db, "rockwell-announcements", `Part two ${YT}`, T0 + 3 * HOUR)).toBe(false);
+    const other = database([row({ notice_id: "r2", room_slug: "rockwell" })]);
+    for (const room of ["club-recordings", "lb-recordings", "ss-recordings", "rockwell", "lb-announcements"] as ChatRoom[])
+      expect(await attachStageRecordingFromPost(other.db, room, YT, T0 + 2 * HOUR), room).toBe(false);
+    expect(other.calls).toEqual([]);
   });
   it("#537: the same recordings room holds Booker Stock Club's own webinars: the link goes onto whichever fitting broadcast started last", async () => {
     // Only the club had a webinar.

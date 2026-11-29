@@ -24,6 +24,8 @@ const up=await readFile(`${root}supabase/migrations/${NAME}.sql`,'utf8');
 const down=await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`,'utf8');
 // #537 (the Webinars room) changed functions and checks after this migration: it is rolled back first,
 // so this checks the migration against the definitions it was written for.
+// #541 (the Rockwell rooms) changed them again after #537: it is rolled back before that.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261129120000_chat_rockwell_rooms.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261127130000_chat_webinars_room.down.sql`,'utf8'));
 const [alice,bob]=people;
 const scout=(await one(`select m.user_id account,m.id member from longboard_chat_members m where m.display_name='Scout Tester'`));

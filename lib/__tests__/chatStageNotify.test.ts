@@ -737,14 +737,19 @@ describe("the phone notification (stageNoticePush)", () => {
 describe("#537 Webinars: the notice is copied, silently, into every other member room", () => {
   const W_LIVE = "🔴 Webinars is live now. Watch live: https://chat.example.test/chat?room=webinars&stage=1";
   const W_ENDED = "The live video in Webinars has ended. The recording will follow.";
-  const others = CHAT_ROOMS.map((room) => room.slug).filter((slug) => !["webinars", "admins", "gainers"].includes(slug));
+  // #541: nor the two Rockwell rooms, which are private to the Rockwell team.
+  const others = CHAT_ROOMS.map((room) => room.slug).filter((slug) => !["webinars", "admins", "gainers", "rockwell", "rockwell-announcements"].includes(slug));
 
   it("which rooms: every member room but Webinars itself, Admins and Gainers; no other room has copies", () => {
     expect(stageCopyRooms("webinars")).toEqual(others);
     // The read-only rooms are among them: a bot post is allowed there.
     for (const room of ["club", "lb-announcements", "ss-announcements", "lb-recordings", "ss-recordings", "whats-new"] as ChatRoom[])
       expect(stageCopyRooms("webinars")).toContain(room);
-    for (const room of CHAT_ROOMS.map((known) => known.slug).filter((slug) => slug !== "webinars")) expect(stageCopyRooms(room)).toEqual([]);
+    for (const room of CHAT_ROOMS.map((known) => known.slug).filter((slug) => slug !== "webinars" && slug !== "rockwell")) expect(stageCopyRooms(room)).toEqual([]);
+  });
+  it("#541: the Webinars notice is not copied into the Rockwell rooms, and nothing but Rockwell's own notice ever is", () => {
+    for (const room of CHAT_ROOMS.map((known) => known.slug).filter((slug) => slug !== "rockwell"))
+      for (const private_ of ["rockwell", "rockwell-announcements"] as ChatRoom[]) expect(stageCopyRooms(room), room).not.toContain(private_);
   });
   it("a copy's id comes from its notice and its room, so two servers ask for the same one", () => {
     const notice = stageNoticeId("webinars", 7);
@@ -848,5 +853,53 @@ describe("#537 Webinars: the notice is copied, silently, into every other member
     expect(stageEndedNotice(composeStageEndedNotice("Webinars", RECORDING))).toEqual({ roomName: "Webinars", recordingUrl: RECORDING });
     expect(stageNoticeAuthor("longboard", W_LIVE)).toBe(STAGE_NOTICE_AUTHOR);
     expect(stageLivePush("Webinars", "webinars")).toEqual({ title: "Webinars is live now", body: "Live video has started. Tap to watch.", url: "/chat?room=webinars&stage=1" });
+  });
+});
+
+describe("#541 Rockwell: the notice is told in Rockwell Webinar and Rockwell Announcements, and nowhere else", () => {
+  const R_LIVE = "🔴 Rockwell Webinar is live now. Watch live: https://chat.example.test/chat?room=rockwell&stage=1";
+  const R_ENDED = "The live video in Rockwell Webinar has ended. The recording will follow.";
+
+  it("which rooms: exactly one copy, in Rockwell's announcement room", () => {
+    expect(stageCopyRooms("rockwell")).toEqual(["rockwell-announcements"]);
+    expect(stageCopyRooms("rockwell-announcements")).toEqual([]);
+  });
+  it("going live in Rockwell: the room's notice, one silent copy in Rockwell Announcements, one bell per member of the room", async () => {
+    const db = fakeStore();
+    expect(await db.live("rockwell", T0, T0 - 2_000)).toBe("announced");
+    const [row] = db.rows.values();
+    expect(row.room).toBe("rockwell");
+    expect(row.body).toBe(R_LIVE);
+    expect([...row.copies.entries()]).toEqual([["rockwell-announcements", R_LIVE]]);
+    // Every post made for this broadcast, anywhere: the one copy. No other room is asked.
+    expect(db.state.copyPosts).toHaveLength(1);
+    expect(db.state.copyPosts[0].startsWith("rockwell-announcements:")).toBe(true);
+    // The bells are the room's own notice's (the database writes them only for people who can open Rockwell).
+    expect(db.state.bellWrites).toEqual(["acct-bob", "acct-cara"]);
+    expect(stageLiveNotice(R_LIVE)).toMatchObject({ room: "rockwell", href: "/chat?room=rockwell&stage=1", roomName: "Rockwell Webinar" });
+  });
+  it("a reconnect posts nothing again; the end reaches the copy; the next webinar has its own notice and copy", async () => {
+    const db = fakeStore();
+    await db.live("rockwell", T0, T0);
+    expect(await db.live("rockwell", T0 + 30_000, T0)).toBe("already");
+    expect(await db.end("rockwell", T0 + HOUR)).toBe(true);
+    const [first] = db.rows.values();
+    expect(first.body).toBe(R_ENDED);
+    expect([...first.copies.entries()]).toEqual([["rockwell-announcements", R_ENDED]]);
+    expect(db.state.copyPosts).toHaveLength(1);
+    expect(await db.live("rockwell", T0 + 3 * HOUR, T0 + 3 * HOUR)).toBe("announced");
+    const [, later] = db.rows.values();
+    expect([...later.copies.entries()]).toEqual([["rockwell-announcements", R_LIVE]]);
+    expect(db.state.copyPosts).toHaveLength(2);
+    expect(db.state.copyPosts.every((post) => post.startsWith("rockwell-announcements:"))).toBe(true);
+  });
+  it("a Webinars broadcast at the same time copies into every member room but the two Rockwell rooms", async () => {
+    const db = fakeStore();
+    await db.live("rockwell", T0, T0);
+    await db.live("webinars", T0, T0);
+    const webinar = [...db.rows.values()].find((row) => row.room === "webinars")!;
+    expect([...webinar.copies.keys()]).not.toContain("rockwell");
+    expect([...webinar.copies.keys()]).not.toContain("rockwell-announcements");
+    expect(webinar.copies.size).toBe(CHAT_ROOMS.length - 5); // not Webinars, Admins, Gainers, or the two Rockwell rooms
   });
 });

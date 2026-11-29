@@ -1,4 +1,5 @@
 import { parseChatRoom } from "@/lib/publicChat";
+import { chatLoginStageFlag } from "@/lib/chatLoginStage";
 import LoginForm from "@/components/login/LoginForm";
 import { chatLoginFonts } from "@/components/login/chatLoginFonts";
 
@@ -15,6 +16,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         const params = new URLSearchParams();
         if (room && parseChatRoom(room)) params.set("room", room);
         if (target.searchParams.get("popout") === "1") params.set("popout", "1");
+        if (chatLoginStageFlag(target.searchParams)) params.set("stage", "1");
         chatBackHref += params.size ? `?${params}` : "";
       }
     } catch { /* Keep the standard login for invalid destinations. */ }

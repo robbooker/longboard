@@ -1,7 +1,7 @@
 "use client";
 import { chatAvatarColor } from "@/lib/chatAvatar";
 import type { ChatMember } from "@/lib/chatDirectMessages";
-import { CHAT_ROOMS, isAnnouncementRoom, type ChatRoom } from "@/lib/publicChat";
+import { CHAT_ROOMS, isAnnouncementRoom, roomHiddenWhenLocked, type ChatRoom } from "@/lib/publicChat";
 import { roomNotifyLevel } from "@/lib/chatRoomNotify";
 import { DEV_BOARD_LINK, showFeaturesLink } from "@/lib/chatDevBoard";
 import Link from "next/link";
@@ -23,20 +23,41 @@ import styles from "../PublicChat.module.css";
 // D-304: What's New? sits on its own, below the member's pins and above the Rooms heading (or at
 // the very top of the list when nothing is pinned); "heading: false" draws no heading for it.
 // D-324: each group with a heading can be folded to just that heading (`fold`).
+// #541: "Rockwell Team" is a group of its own, below Announcements. Its heading and its rows show
+// only to people who can open its rooms (roomHiddenWhenLocked), and its rows carry short names
+// (`names`), since the heading already says Rockwell. A later item that is not a room (a page or a
+// link, e.g. a trade journal) goes under the same heading the way the Features link sits under
+// Rooms: one block after the group's room rows, shown on the same condition as the heading.
 const NAV_GROUPS: ReadonlyArray<{
   label: string;
   heading?: false;
   fold?: SidebarFoldGroup;
   slugs: readonly ChatRoom[];
+  names?: Partial<Record<ChatRoom, string>>;
 }> = [
   { label: "What's New?", heading: false, slugs: ["whats-new"] },
   { label: "Rooms", fold: "rooms", slugs: ["main", "social", "shortscout", "ai-insights", "gainers", "club", "webinars", "lb-review", "runner-watch", "developers", "admins"] },
   { label: "Announcements", fold: "announcements", slugs: ["lb-announcements", "ss-announcements"] },
+  {
+    label: "Rockwell Team",
+    fold: "rockwell",
+    slugs: ["rockwell", "rockwell-announcements"],
+    names: { rockwell: "Webinar", "rockwell-announcements": "Announcements" },
+  },
   { label: "Recordings", fold: "recordings", slugs: ["lb-recordings", "ss-recordings", "club-recordings"] },
 ];
 
 /** Short sidebar name: the group heading already says Announcements / Recordings. */
-function NavRoomLabel({ slug, label }: { slug: string; label: string }) {
+function NavRoomLabel({ slug, label, short }: { slug: string; label: string; short?: string }) {
+  // #541: a group's own short name for the room ("Webinar" under Rockwell Team). A screen reader
+  // hears the rest of the full name too, as "LB announcements" does below.
+  if (short)
+    return (
+      <>
+        {short}
+        <span className={styles.srOnly}> ({label})</span>
+      </>
+    );
   if (slug === "social")
     return (
       <span className={styles.socialRoomLabel}>
@@ -315,7 +336,8 @@ function RoomNav({
           <Fragment key={group.label}>
             {group.heading !== false &&
               (group.label === "Rooms" ||
-                group.slugs.some((slug) => !isAnnouncementRoom(slug) || allowedRooms.includes(slug))) && (
+                // #541: a group of rooms hidden when locked (Rockwell Team) has no heading for anyone without them.
+                group.slugs.some((slug) => (!isAnnouncementRoom(slug) && !roomHiddenWhenLocked(slug)) || allowedRooms.includes(slug))) && (
                 <div className={styles.navHeading} data-sidebar-group={group.fold}>
                   {group.fold ? (
                     <FoldHeading
@@ -346,8 +368,8 @@ function RoomNav({
               CHAT_ROOMS.filter(
                 (option) =>
                   group.slugs.includes(option.slug) &&
-                  // #332: others never see the Admins room, not even as a locked row.
-                  ((!isAnnouncementRoom(option.slug) && option.slug !== "admins") || allowedRooms.includes(option.slug)),
+                  // #332: others never see the Admins room, not even as a locked row. #541: nor Rockwell.
+                  ((!isAnnouncementRoom(option.slug) && !roomHiddenWhenLocked(option.slug)) || allowedRooms.includes(option.slug)),
               ).map((option) => (
                 <Fragment key={option.slug}>
                   {!allowedRooms.includes(option.slug) || (roomDenied && option.slug === room) ? (
@@ -370,7 +392,7 @@ function RoomNav({
                       />
                       {/* The same text wrapper as an open room, so a locked row lines up with the rest. */}
                       <span className={styles.roomRowText}>
-                        <NavRoomLabel slug={option.slug} label={option.label} />
+                        <NavRoomLabel slug={option.slug} label={option.label} short={group.names?.[option.slug]} />
                       </span>{" "}
                       <ChatIcon name="lock" size={14} />
                     </Link>
@@ -411,7 +433,7 @@ function RoomNav({
                         style={{ background: chatAvatarColor(option.slug) }}
                       />
                       <span className={styles.roomRowText}>
-                        <NavRoomLabel slug={option.slug} label={option.label} />
+                        <NavRoomLabel slug={option.slug} label={option.label} short={group.names?.[option.slug]} />
                         {phone && drafts[option.slug] && (
                           <small className={styles.roomDraft}>
                             <span>Draft:</span> {drafts[option.slug]}

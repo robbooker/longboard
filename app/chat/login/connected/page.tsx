@@ -11,13 +11,15 @@ export const metadata = { title: "ShortScout membership connection", referrer: "
 export default async function Connected({
   searchParams,
 }: {
-  searchParams: Promise<{ room?: string; popout?: string }>;
+  searchParams: Promise<{ room?: string; popout?: string; stage?: string }>;
 }) {
   const auth = await requireChatUser();
   if (!auth.ok) redirect("/chat/login");
   const params = await searchParams;
   const requested = parseChatRoom(params.room) ?? "social";
-  const room = canAccessChatRoom(auth.access, requested) ? requested : "social";
+  const hasAccess = canAccessChatRoom(auth.access, requested);
+  const room = hasAccess ? requested : "social";
+  const stage = hasAccess && params.stage === "1";
   // #444: once the ShortScout profile was merged into this one there is one profile, no switch.
   const merged = (await shortScoutProfileState(createChatAdminClient(), auth)) === "merged";
   return (
@@ -33,7 +35,7 @@ export default async function Connected({
             : "You can verify your ShortScout membership again from chat. Existing profiles and inboxes remain separate."}
       </p>
       <p>
-        <Link href={`/chat?room=${room}${params.popout === "1" ? "&popout=1" : ""}`}>Continue to chat →</Link>
+        <Link href={`/chat?room=${room}${params.popout === "1" ? "&popout=1" : ""}${stage ? "&stage=1" : ""}`}>Continue to chat →</Link>
       </p>
       <ShortScoutProfileSwitch
         accountId={auth.user.id}

@@ -110,6 +110,8 @@ function notificationContext(input: ChatPushPreviewInput): string {
               ? "AI Insights"
             : input.room === "webinars"
               ? "Webinars"
+            : input.room === "rockwell"
+              ? "Rockwell Webinar"
             : input.room === "admins"
               ? "Admins"
               : null;

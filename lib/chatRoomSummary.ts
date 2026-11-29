@@ -20,6 +20,8 @@ export const ROOM_LABELS = {
   "runner-watch": "RUNNER WATCH",
   club: "BOOKER STOCK CLUB",
   webinars: "WEBINARS",
+  rockwell: "ROCKWELL WEBINAR",
+  "rockwell-announcements": "ROCKWELL ANNOUNCEMENT",
   "ai-insights": "AI INSIGHTS",
   admins: "ADMINS",
 };

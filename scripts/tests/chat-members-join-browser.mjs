@@ -121,6 +121,9 @@ try {
   const club = await page.evaluate(() => { const nav = [...document.querySelectorAll('#chat-room-navigation')].find(e => e.checkVisibility()); const text = nav.innerText.replace(/\s+/g, ' ');
     return { headingThenRoom: /Recordings.*Booker Stock Club/.test(text.slice(text.indexOf('Webinars'))), rooms: [...nav.querySelectorAll('a:not([data-locked])')].filter(a => a.checkVisibility() && a.textContent.includes('Booker Stock Club')).map(a => new URL(a.href).searchParams.get('room')) }; });
   assert.deepEqual(club, { headingThenRoom: true, rooms: ['club', 'club-recordings'] });
+  // #541: a club buyer does not have the Rockwell rooms, and sees nothing of them: no heading, no row, not even a locked one.
+  assert.equal(await page.evaluate(() => /rockwell/i.test([...document.querySelectorAll('#chat-room-navigation')].find(e => e.checkVisibility()).innerHTML)), false, 'nothing about Rockwell in a club buyer\'s sidebar');
+  assert.equal(await page.evaluate(async () => (await fetch('/api/chat?room=rockwell')).status), 403, 'and the room itself is refused');
   await (await page.$('a[data-chat-gainers-table]')).click();
   await page.waitForSelector('[data-gainers-table]', { visible: true, timeout: 30000 });
   const status = path => page.evaluate(async p => (await fetch(p)).status, path);

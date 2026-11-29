@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { JOIN_DOORS, doorLandingPath, doorLongboardLoginHref, type JoinDoorKey } from "@/lib/members/doors";
 import styles from "./JoinClub.module.css";
 
 type Step = "confirming" | "onetap" | "email" | "code" | "name" | "longboard" | "slow" | "inactive";
@@ -9,20 +10,39 @@ const POLL_MS = 2500;
 const POLL_FOR_MS = 90_000;
 
 const MESSAGES: Record<string, string> = {
-  no_purchase: "We can't find a Booker Stock Club purchase for that email yet.",
-  no_access: "That purchase doesn't include chat access right now. Write to us and we'll sort it out.",
   too_many_codes: "That's a lot of codes. Please wait a few minutes and try again.",
   email_unavailable: "We couldn't send the email just now. Please try again in a minute.",
   wrong_code: "That code isn't right. Check the latest email and try again.",
   code_expired: "That code has expired. Send yourself a new one.",
   too_many_attempts: "Too many tries with that code. Send yourself a new one.",
 };
-const message = (error: unknown) =>
-  (typeof error === "string" && MESSAGES[error]) || "Something went wrong. Please try again.";
 
-/** #384: the Booker Stock Club sign-up: confirm the purchase, email a code, pick a chat name. */
-export default function JoinClub({ sessionId, initialEmail, fontClass }: { sessionId: string | null; initialEmail: string | null; fontClass: string }) {
-  const [step, setStep] = useState<Step>(sessionId || initialEmail ? "confirming" : "email");
+/** #384/#545: email-code sign-in (confirm purchase for club, email a code, pick a chat name). */
+export default function JoinClub({
+  door = "club",
+  stage = false,
+  sessionId,
+  initialEmail,
+  fontClass,
+}: {
+  door?: JoinDoorKey;
+  stage?: boolean;
+  sessionId: string | null;
+  initialEmail: string | null;
+  fontClass: string;
+}) {
+  const config = JOIN_DOORS[door];
+  const landingPath = doorLandingPath(door, stage);
+  const longboardHref = doorLongboardLoginHref(door, stage);
+  const message = useCallback(
+    (error: unknown) => {
+      if (error === "no_purchase") return config.notFoundMessage;
+      if (error === "no_access") return config.noAccessMessage;
+      return (typeof error === "string" && MESSAGES[error]) || "Something went wrong. Please try again.";
+    },
+    [config],
+  );
+  const [step, setStep] = useState<Step>(config.supportsCheckout && (sessionId || initialEmail) ? "confirming" : "email");
   const [email, setEmail] = useState(initialEmail ?? "");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
@@ -30,6 +50,7 @@ export default function JoinClub({ sessionId, initialEmail, fontClass }: { sessi
   const [busy, setBusy] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const pollEmail = useRef<string | null>(sessionId ? null : initialEmail);
+  const nextRef = useRef(landingPath);
 
   const sendCode = useCallback(async (to: string) => {
     setBusy(true);
@@ -38,13 +59,17 @@ export default function JoinClub({ sessionId, initialEmail, fontClass }: { sessi
       const response = await fetch("/api/members/join/code", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: to }),
+        body: JSON.stringify({
+          email: to,
+          ...(door === "club" ? {} : { door }),
+          ...(stage && config.supportsStage ? { stage: "1" } : {}),
+        }),
       });
       const body = await response.json().catch(() => ({}));
       if (response.ok) {
         setSentTo(to);
         setStep("code");
-      } else if (body.error === "no_purchase") {
+      } else if (body.error === "no_purchase" && config.supportsCheckout) {
         // The webhook may still be on its way: wait for it, then send.
         pollEmail.current = to;
         setStep("confirming");
@@ -55,7 +80,7 @@ export default function JoinClub({ sessionId, initialEmail, fontClass }: { sessi
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [config.supportsCheckout, config.supportsStage, door, message, stage]);
 
   // "We're confirming your purchase…": ask every few seconds until the purchase is in.
   useEffect(() => {
@@ -143,15 +168,24 @@ export default function JoinClub({ sessionId, initialEmail, fontClass }: { sessi
       const response = await fetch("/api/members/join/verify", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: sentTo ?? email, code: code.trim() }),
+        body: JSON.stringify({
+          email: sentTo ?? email,
+          code: code.trim(),
+          ...(door === "club" ? {} : { door }),
+          ...(stage && config.supportsStage ? { stage: "1" } : {}),
+        }),
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) {
         if (body.error === "longboard_account") return setStep("longboard");
         return setError(message(body.error));
       }
-      if (body.needsName) return setStep("name");
-      window.location.assign(body.next ?? "/chat?room=gainers");
+      if (typeof body.next === "string") nextRef.current = body.next;
+      if (body.needsName) {
+        if (typeof body.name === "string" && body.name) setName(body.name);
+        return setStep("name");
+      }
+      window.location.assign(body.next ?? landingPath);
     } catch {
       setError(message(null));
     } finally {
@@ -170,7 +204,7 @@ export default function JoinClub({ sessionId, initialEmail, fontClass }: { sessi
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) return setError(typeof body.error === "string" ? body.error : message(null));
-      window.location.assign("/chat?room=gainers");
+      window.location.assign(nextRef.current);
     } catch {
       setError(message(null));
     } finally {
@@ -182,22 +216,29 @@ export default function JoinClub({ sessionId, initialEmail, fontClass }: { sessi
     <div className={`${styles.page} ${fontClass}`} data-join-step={step}>
       <header className={styles.header}>
         <span className={styles.wordmark}>
-          <span aria-hidden="true" className={styles.mark}>B</span> BOOKER STOCK CLUB
+          <span aria-hidden="true" className={styles.mark}>{config.wordmarkLetter}</span> {config.wordmark}
         </span>
         <span className={styles.note}>MEMBER CHAT</span>
       </header>
       <main className={styles.main}>
         <section className={styles.intro}>
-          <p className={styles.eyebrow}>WELCOME TO THE CLUB</p>
-          <h1>Let&rsquo;s open your club chat.</h1>
-          <p className={styles.lead}>
-            Your membership comes with the Gainers room, the Gainers Table, the News Feed, the Reader and the Booker Stock Club room.
-            Sign in once with the email you bought with.
-          </p>
+          <p className={styles.eyebrow}>{config.eyebrow}</p>
+          <h1>{config.heading}</h1>
+          <p className={styles.lead}>{config.lead}</p>
           <ol className={styles.steps} aria-label="Steps">
-            <li className={step === "confirming" ? styles.now : ""}>Confirm your purchase</li>
-            <li className={step === "onetap" || step === "email" || step === "code" ? styles.now : ""}>{step === "onetap" ? "Open the chat" : "Get a code by email"}</li>
-            <li className={step === "name" ? styles.now : ""}>Pick your chat name</li>
+            {config.supportsCheckout ? (
+              <>
+                <li className={step === "confirming" ? styles.now : ""}>Confirm your purchase</li>
+                <li className={step === "onetap" || step === "email" || step === "code" ? styles.now : ""}>{step === "onetap" ? "Open the chat" : "Get a code by email"}</li>
+                <li className={step === "name" ? styles.now : ""}>Pick your chat name</li>
+              </>
+            ) : (
+              <>
+                <li className={step === "email" ? styles.now : ""}>Enter your email</li>
+                <li className={step === "code" ? styles.now : ""}>Enter your code</li>
+                <li className={step === "name" ? styles.now : ""}>Pick your chat name</li>
+              </>
+            )}
           </ol>
         </section>
         <section className={styles.card} aria-live="polite">
@@ -244,8 +285,8 @@ export default function JoinClub({ sessionId, initialEmail, fontClass }: { sessi
           )}
           {step === "email" && (
             <form onSubmit={(e) => { e.preventDefault(); void sendCode(email.trim()); }}>
-              <h2>Your purchase email</h2>
-              <p className={styles.muted}>We&rsquo;ll email you a six-digit code. No password needed.</p>
+              <h2>{config.emailHeading}</h2>
+              <p className={styles.muted}>{config.emailPrompt}</p>
               <label className={styles.label} htmlFor="join-email">Email</label>
               <input id="join-email" className={styles.input} type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
               <button className={styles.button} type="submit" disabled={busy || !email.trim()}>
@@ -260,7 +301,7 @@ export default function JoinClub({ sessionId, initialEmail, fontClass }: { sessi
               <label className={styles.label} htmlFor="join-code">Six-digit code</label>
               <input id="join-code" className={`${styles.input} ${styles.code}`} inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
               <button className={styles.button} type="submit" disabled={busy || code.length !== 6}>
-                {busy ? "Checking…" : "Open the club chat"}
+                {busy ? "Checking…" : config.codeButton}
               </button>
               <button className={styles.link} type="button" disabled={busy} onClick={() => sentTo && void sendCode(sentTo)}>
                 Send a new code
@@ -274,24 +315,22 @@ export default function JoinClub({ sessionId, initialEmail, fontClass }: { sessi
               <label className={styles.label} htmlFor="join-name">Chat name</label>
               <input id="join-name" className={styles.input} autoComplete="nickname" minLength={2} maxLength={28} required value={name} onChange={(e) => setName(e.target.value)} />
               <button className={styles.button} type="submit" disabled={busy || name.trim().length < 2}>
-                {busy ? "Saving…" : "Go to the Gainers room"}
+                {busy ? "Saving…" : config.nameButton}
               </button>
             </form>
           )}
           {step === "longboard" && (
             <div>
               <h2>You already have a Longboard account.</h2>
-              <p className={styles.muted}>
-                Sign in with Longboard using this email; your club membership is already on your account.
-              </p>
-              <a className={styles.button} href={`/login?next=${encodeURIComponent("/chat?room=gainers")}`}>Sign in with Longboard</a>
+              <p className={styles.muted}>{config.longboardMessage}</p>
+              <a className={styles.button} href={longboardHref}>Sign in with Longboard</a>
             </div>
           )}
           {error && <p className={styles.error} role="alert">{error}</p>}
         </section>
       </main>
       <footer className={styles.footer}>
-        <span>BOOKER STOCK CLUB · CLUB.ROBBOOKER.COM</span>
+        <span>{config.footerLabel}</span>
         <a href="mailto:contact@longboardai.com">Need a hand? ↗</a>
       </footer>
     </div>

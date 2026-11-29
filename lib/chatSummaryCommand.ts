@@ -16,6 +16,7 @@ export function parseSummaryCommand(
     "lb-review": "lb-review",
     "runner-watch": "runner-watch",
     webinars: "webinars",
+    rockwell: "rockwell",
     admins: "admins",
   };
   if (parts.length > 2 || (parts[1] && !rooms[parts[1].toLowerCase()]))

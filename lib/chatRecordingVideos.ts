@@ -1,4 +1,4 @@
-import { isRecordingRoom, tokenizeChatMessage, type ChatRoom } from "./publicChat";
+import { roomPlaysRecordings, tokenizeChatMessage, type ChatRoom } from "./publicChat";
 
 /**
  * #513: recordings posted in the two recordings rooms play inside chat. A player address is only
@@ -89,9 +89,12 @@ export function recordingVideoFromUrl(value: string): Omit<RecordingVideo, "titl
 /** A cheap first look before a message is split into its links: could it hold a recording link at all? */
 export const mayHoldRecordingLink = (body: string) => /youtu|loom|streamyard/i.test(body);
 
-/** The videos to offer under a message: none outside the recordings rooms, one per video, three at most. */
+/**
+ * The videos to offer under a message: none outside the recordings rooms (#541: and Rockwell's
+ * announcement room, where its recordings are posted), one per video, three at most.
+ */
 export function recordingVideosFromText(room: ChatRoom, body: string): RecordingVideo[] {
-  if (!isRecordingRoom(room) || !mayHoldRecordingLink(body)) return [];
+  if (!roomPlaysRecordings(room) || !mayHoldRecordingLink(body)) return [];
   const videos: RecordingVideo[] = [];
   let line = "";
   for (const part of tokenizeChatMessage(body)) {
