@@ -2864,6 +2864,8 @@ function PublicChatContent({
               // pop-out has it too). #509: a phone's opens the viewing room in place instead.
               watchLive={!stagePhone && stageLiveBadge(stageVideo && !pane, stage.state) ? room : undefined}
               onWatchLive={stagePhone && stageLiveBadge(stageVideoHere, stage.state) ? goLive : undefined}
+              // #542: admins only, in the room's own page (not inside a pop-out window).
+              chatOnly={isAdmin && !popout}
               adminOpen={adminOpen}
               setAdminOpen={setAdminOpen}
               hasSeparateShortScoutProfile={hasSeparateShortScoutProfile}
