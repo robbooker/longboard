@@ -135,8 +135,12 @@ export function useAttachments(scope: string | { conversationId: string | null }
         return;
       }
       change(key, { id });
-      await transfer(reserved.url, file, metadata.mime_type, controller.signal, (progress) =>
-        change(key, { progress }),
+      await transfer(
+        reserved.url,
+        file,
+        metadata.mime_type === "text/csv" ? metadata.mime_type : file.type,
+        controller.signal,
+        (progress) => change(key, { progress }),
       );
       change(key, { state: "scanning", progress: 100 });
       // Not tied to the abort signal: a message sent while this runs waits on it
