@@ -129,9 +129,12 @@ const RoomMessageRow = memo(function RoomMessageRow({
   // #513: in the recordings rooms (only there) a YouTube, Loom or StreamYard link gets a player card.
   // #524: and the ended live-video notice of a room, once it carries a recording (Longboard Bot's
   // notice only; nothing else posted in an ordinary room gets a player).
+  // #541: the notice's own card comes first, so its copy in a room that plays recordings (Rockwell
+  // Announcements, Recordings > Booker Stock Club) is titled "Watch the recording" like the notice
+  // itself, not with the whole sentence.
   const videos = useMemo(() => {
-    const posted = recordingVideosFromText(room, original.body);
-    return posted.length ? posted : stageRecordingVideos(original.bot_slug, original.body);
+    const noticed = stageRecordingVideos(original.bot_slug, original.body);
+    return noticed.length ? noticed : recordingVideosFromText(room, original.body);
   }, [room, original.body, original.bot_slug]);
   // #537: only on the room's own notice. A Webinars notice's copy in another room names Webinars,
   // not this room: its recording is added in Webinars, and the copy follows.

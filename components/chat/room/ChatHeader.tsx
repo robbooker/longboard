@@ -177,6 +177,8 @@ function ChatHeader({
               ? "Booker Stock Club"
             : room === "webinars"
               ? "Webinars"
+            : room === "rockwell"
+              ? "Rockwell Webinar"
             : room === "ai-insights"
               ? "AI Insights"
             : room === "admins"
@@ -715,6 +717,10 @@ function ChatHeader({
                           ? "Webinars room"
                         : room === "club-recordings"
                           ? "Booker Stock Club recordings"
+                        : room === "rockwell"
+                          ? "Rockwell Webinar room"
+                        : room === "rockwell-announcements"
+                          ? "Rockwell Announcements"
                         : room === "ai-insights"
                           ? "AI Insights room"
                         : room === "admins"
@@ -738,6 +744,10 @@ function ChatHeader({
                           ? "Webinars room"
                         : room === "club-recordings"
                           ? "Booker Stock Club recordings"
+                        : room === "rockwell"
+                          ? "Rockwell Webinar room"
+                        : room === "rockwell-announcements"
+                          ? "Rockwell Announcements"
                         : room === "ai-insights"
                           ? "AI Insights room"
                         : room === "admins"
@@ -745,9 +755,9 @@ function ChatHeader({
                           : "Longboard Chat"
                 }
               >
-                {gainers ? "G" : shortScoutRoom ? "SS" : room === "developers" ? "D" : room === "lb-review" ? "R" : room === "runner-watch" ? "W" : room === "club" || room === "club-recordings" ? "BSC" : room === "webinars" ? "WEB" : room === "ai-insights" ? "AI" : room === "admins" ? "A" : "LB"}
+                {gainers ? "G" : shortScoutRoom ? "SS" : room === "developers" ? "D" : room === "lb-review" ? "R" : room === "runner-watch" ? "W" : room === "club" || room === "club-recordings" ? "BSC" : room === "webinars" ? "WEB" : room === "rockwell" || room === "rockwell-announcements" ? "RW" : room === "ai-insights" ? "AI" : room === "admins" ? "A" : "LB"}
                 <span aria-hidden="true">
-                  {gainers ? "↗" : shortScoutRoom ? "↘" : room === "developers" ? "💻" : room === "lb-review" ? "📈" : room === "runner-watch" ? "🔎" : room === "club" || room === "club-recordings" ? "★" : room === "webinars" ? "🎥" : room === "ai-insights" ? "✦" : room === "admins" ? "🔒" : "🌴"}
+                  {gainers ? "↗" : shortScoutRoom ? "↘" : room === "developers" ? "💻" : room === "lb-review" ? "📈" : room === "runner-watch" ? "🔎" : room === "club" || room === "club-recordings" ? "★" : room === "webinars" ? "🎥" : room === "rockwell" || room === "rockwell-announcements" ? "🎥" : room === "ai-insights" ? "✦" : room === "admins" ? "🔒" : "🌴"}
                 </span>
               </span>
             )}

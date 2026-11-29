@@ -24,6 +24,8 @@ export const ENTITLEMENTS = {
   gainers: "gainers",
   reader: "reader",
   clubRoom: "club-room",
+  /** #541: opens the two Rockwell rooms (rockwellRoomAccess, lib/chatAccess.ts). Granted by hand on /admin/members. */
+  rockwell: "rockwell",
 } as const;
 export type EntitlementKey = (typeof ENTITLEMENTS)[keyof typeof ENTITLEMENTS] | (string & {});
 

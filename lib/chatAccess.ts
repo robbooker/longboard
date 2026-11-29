@@ -51,6 +51,29 @@ export function webinarsRoomAccess(access: ChatEntitlements): boolean {
   return clubRoomAccess(access);
 }
 
+/**
+ * #541: who can open the two Rockwell rooms ("rockwell", the webinar room with open chat, and
+ * "rockwell-announcements", its read-only announcements and recordings room). One rule for both:
+ *  - an active "rockwell" entitlement (#384; an admin grants it to a named member on /admin/members), or
+ *  - a Longboard member (`longboard`: the sign-in is tied to a Longboard profile), or
+ *  - a ShortScout chat member (`shortscout`: the verified mastermind membership that opens the SS rooms).
+ * Not enough on their own: another paid ShortScout tier (`shortscoutMember`, which keeps Social but
+ * has no SS room) and a Booker Stock Club purchase ("gainers" / "club-room"). Those members get in
+ * only through a "rockwell" grant.
+ * Admins have every room (allowedChatRooms); a bot account never has these (none lists them).
+ * The database has the same rule in one function, public.chat_account_has_rockwell
+ * (20261129120000_chat_rockwell_rooms.sql), which every room function there calls.
+ */
+export function rockwellRoomAccess(access: ChatEntitlements): boolean {
+  if (access.botRooms) return false;
+  const lbMember = access.longboard;
+  const ssMember = access.shortscout;
+  // ROCKWELL RULE. "Either" membership. For "both", change || to && on the next line (and the
+  // matching OR in chat_account_has_rockwell).
+  const memberships = lbMember || ssMember;
+  return accessHasEntitlement(access, "rockwell") || memberships;
+}
+
 export function allowedChatRooms(access: ChatEntitlements): ChatRoom[] {
   if (access.botRooms) {
     const rooms = access.botRooms;
@@ -87,6 +110,8 @@ export function allowedChatRooms(access: ChatEntitlements): ChatRoom[] {
   if (webinarsRoomAccess(access)) rooms.push("club-recordings");
   // #482: AI Insights repeats the SS room's words, so it has exactly SS's members.
   if (access.shortscout) rooms.push("ai-insights");
+  // #541: Rockwell's webinar room (open chat) and its announcements room (admins post). One rule for both.
+  if (rockwellRoomAccess(access)) rooms.push("rockwell", "rockwell-announcements");
   return rooms;
 }
 
@@ -104,13 +129,13 @@ export function canUseDirectMessages(access: ChatEntitlements) {
   return !access?.botRooms;
 }
 
-export type ChatSearchRoom = "main" | "social" | "shortscout" | "developers" | "lb-review" | "runner-watch" | "webinars" | "admins";
+export type ChatSearchRoom = "main" | "social" | "shortscout" | "developers" | "lb-review" | "runner-watch" | "webinars" | "rockwell" | "admins";
 
-/** Search includes only the conversation rooms this member can read (Developers added in #322, Webinars in #537). */
+/** Search includes only the conversation rooms this member can read (Developers added in #322, Webinars in #537, Rockwell in #541). */
 export function allowedChatSearchRooms(access: ChatEntitlements): ChatSearchRoom[] {
   return allowedChatRooms(access).filter(
     (room): room is ChatSearchRoom =>
-      room === "main" || room === "social" || room === "shortscout" || room === "developers" || room === "lb-review" || room === "runner-watch" || room === "webinars" || room === "admins",
+      room === "main" || room === "social" || room === "shortscout" || room === "developers" || room === "lb-review" || room === "runner-watch" || room === "webinars" || room === "rockwell" || room === "admins",
   );
 }
 
