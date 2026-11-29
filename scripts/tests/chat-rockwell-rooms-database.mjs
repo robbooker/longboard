@@ -38,6 +38,9 @@ const rejects=async(p,re,m)=>{await assert.rejects(p,re,m);checks++;};
 const NAME='20261129120000_chat_rockwell_rooms';
 const up=await readFile(`${root}supabase/migrations/${NAME}.sql`,'utf8');
 const down=await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`,'utf8');
+// #549 (Public Webinar) changed functions and checks after this migration: roll it back first
+// so this checks #541 against the definitions it was written for (chat-public-webinar-database.mjs checks #549's).
+await db.exec(await readFile(`${root}supabase/rollbacks/20261130120000_chat_public_webinar.down.sql`,'utf8'));
 const [alice,bob,mallory]=people.map(p=>p.id);
 const memberOf=async who=>(await one('select id from longboard_chat_members where user_id=$1',[who])).id;
 const scout=(await one(`select m.user_id account from longboard_chat_members m where m.display_name='Scout Tester'`)).account;

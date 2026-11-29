@@ -95,7 +95,7 @@ describe("who can open them", () => {
       expect(rooms[0]).toBe(before[0]);
       expect(rooms.indexOf("webinars")).toBe(rooms.indexOf("club") + 1);
     }
-    expect(allowedChatRooms({ ...none, member: ["club-room"] })).toEqual(["club", "webinars", "club-recordings"]);
+    expect(allowedChatRooms({ ...none, member: ["club-room"] })).toEqual(["club", "webinars", "club-recordings", "public-webinar"]);
   });
 });
 
@@ -119,8 +119,8 @@ describe("Webinars: chat is open", () => {
   it("offers live video, search and summaries, as Social does", () => {
     expect(isStageRoom("webinars")).toBe(true);
     const buyer = { ...none, member: ["club-room"] };
-    expect(allowedChatSearchRooms(buyer)).toEqual(["webinars"]);
-    expect(chatSearchScopes(allowedChatRooms(buyer)).map((scope) => scope.value)).toEqual(["webinars"]);
+    expect(allowedChatSearchRooms(buyer)).toEqual(["webinars", "public-webinar"]);
+    expect(chatSearchScopes(allowedChatRooms(buyer)).map((scope) => scope.value)).toEqual(["webinars", "public-webinar"]);
     expect(roomHasSummaries("webinars")).toBe(true);
     expect(allowedSummaryRooms(buyer)).toContain("webinars");
     expect(parseSummaryCommand("/summary webinars", "social")).toEqual({ room: "webinars" });
@@ -151,7 +151,7 @@ describe("Recordings > Booker Stock Club", () => {
     expect(canWriteChatRoom({ ...none, longboard: true, admin: true }, "club-recordings", browser)).toBe(true);
   });
   it("holds the recordings of Webinars, and of Booker Stock Club's own webinars", () => {
-    expect(stageRecordingRooms("club-recordings")).toEqual(["webinars", "club"]);
+    expect(stageRecordingRooms("club-recordings")).toEqual(["webinars", "club", "public-webinar"]);
     expect(stageRecordingRooms("lb-recordings")).toEqual(["main"]);
     expect(stageRecordingRooms("ss-recordings")).toEqual(["shortscout"]);
     expect(stageRecordingRooms("social")).toEqual([]);

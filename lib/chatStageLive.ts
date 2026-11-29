@@ -85,5 +85,5 @@ export const newerStageOnScreen = (known: StageOnScreen | null, next: StageOnScr
  * is read as a stock alert), What's New, and the announcement and recording rooms (post-only rooms).
  * The stage routes refuse any other room, the room menu has no "Go live" there, and no status is asked.
  */
-export const STAGE_ROOMS: readonly string[] = ["main", "shortscout", "social", "developers", "lb-review", "runner-watch", "admins", "ai-insights", "club", "webinars", "rockwell"];
+export const STAGE_ROOMS: readonly string[] = ["main", "shortscout", "social", "developers", "lb-review", "runner-watch", "admins", "ai-insights", "club", "webinars", "public-webinar", "rockwell"];
 export const isStageRoom = (room: unknown): boolean => typeof room === "string" && STAGE_ROOMS.includes(room);

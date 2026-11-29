@@ -49,7 +49,11 @@ describe("#385/#406 Reader access", () => {
     expect(await canUseReader("a", member.access)).toBe(true);
     expect(await canUseReader("a", lbMember.access)).toBe(true);
     expect(await canUseReader("a", adminUser.access)).toBe(true);
-    expect(await canUseReader("a", outsider.access)).toBe(true);
+    expect(await canUseReader("a", { longboard: false, shortscout: false, admin: false, member: ["rockwell"] })).toBe(true);
+    expect(await canUseReader("a", { longboard: false, shortscout: false, shortscoutMember: true, admin: false })).toBe(true);
+    // #549: public-webinar-only guests and accounts with no membership cannot open the Reader.
+    expect(await canUseReader("a", { longboard: false, shortscout: false, admin: false, member: ["public-webinar"] })).toBe(false);
+    expect(await canUseReader("a", outsider.access)).toBe(false);
     expect(await canUseReader("a", bot.access)).toBe(false);
     expect(await canUseReader("a", { ...bot.access, member: ["reader"] })).toBe(false);
     expect(await canUseReader("a", { ...bot.access, admin: true })).toBe(false);
@@ -65,7 +69,8 @@ describe("#385/#406 Reader access", () => {
     expect(await apps({ user: { id: "a" }, access: member.access })).toEqual(["reader"]);
     expect(await apps({ user: { id: "a" }, access: { longboard: false, shortscout: false, admin: false, member: ["reader"] } })).toEqual(["reader"]);
     expect(await apps({ user: { id: "a" }, access: { longboard: false, shortscout: false, admin: false, member: ["club-room"] } })).toEqual(["reader"]);
-    expect(await apps({ user: { id: "a" }, access: outsider.access })).toEqual(["reader"]);
+    expect(await apps({ user: { id: "a" }, access: { longboard: false, shortscout: false, admin: false, member: ["public-webinar"] } })).toEqual([]);
+    expect(await apps({ user: { id: "a" }, access: outsider.access })).toEqual([]);
     expect(await chatAppsFor({ user: { id: "a" }, access: bot.access })).toEqual([]);
   });
 });
@@ -93,12 +98,17 @@ describe("#385 Reader routes", () => {
     expect(fake.calls).toEqual([]);
   });
 
-  it("#384/#406: opens the shelf for a member with only the reader entitlement, and for any other member", async () => {
-    for (const access of [{ longboard: false, shortscout: false, admin: false, member: ["reader"] }, outsider.access]) {
+  it("#384/#406/#549: opens the shelf for a member with only the reader entitlement and for Rockwell, refuses public-webinar-only", async () => {
+    for (const access of [
+      { longboard: false, shortscout: false, admin: false, member: ["reader"] },
+      { longboard: false, shortscout: false, admin: false, member: ["rockwell"] },
+    ]) {
       auth.mockResolvedValue({ ok: true, user: { id: "acct-club", role: "user" }, access });
       const body = await (await listBooks(req("/api/chat/reader/books"))).json();
       expect(body.books.map((b: { id: string }) => b.id)).toEqual([EPUB, SECOND]);
     }
+    auth.mockResolvedValue({ ok: true, user: { id: "acct-pub", role: "user" }, access: { longboard: false, shortscout: false, admin: false, member: ["public-webinar"] } });
+    expect((await listBooks(req("/api/chat/reader/books"))).status).toBe(403);
   });
 
   it("shows members the visible EPUBs in order with their progress and private cover links, never a PDF", async () => {

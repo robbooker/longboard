@@ -66,6 +66,9 @@ Each post shows the symbol, price, % gain today, volume, country, institutional 
 ### Webinars
 The room for live webinars with every member. When a webinar is live, a red LIVE button appears at the top of the room: press it to watch, with the room's chat beside the video. While you watch you can raise your hand. Chat is open: everyone in the room can post, reply and react, before, during and after a webinar. Every other room gets a short notice with a Watch live link when a webinar starts, so you can join from wherever you are; only the notice in Webinars itself reaches your bell and your phone. It is open to all Longboard and ShortScout members and to Booker Stock Club members.
 
+### Public Webinar
+A live webinar room open to every signed-in member and to webinar guests who sign in with their name and email at the webinar link. When a webinar is live, press the red LIVE button at the top of the room to watch with the chat beside the video. Chat is open for everyone in the room. Every member room gets a short notice with a Watch live link when a public webinar starts.
+
 ### LB Review
 Each trading day's gainers, charted. The day's gainers page is posted here in the evening. It is open to all chat members, and members can post and reply.
 

@@ -51,5 +51,5 @@ export async function audioAccess(req: NextRequest, id: string) {
     .maybeSingle();
   if (linked.error) throw new AttachmentError("Voice messages unavailable.", 503);
   if (!linked.data) throw new AttachmentError("Voice message unavailable.", 404);
-  return { db, file, member };
+  return { auth, db, file, member };
 }

@@ -147,6 +147,8 @@ function RoomMessageList({
                     ? "The #1 stock of the day posts here once the market opens."
                   : room === "webinars"
                     ? "Webinars for all members happen here. Chat is open to everyone."
+                  : room === "public-webinar"
+                    ? "Public webinars happen here. Chat is open to everyone in the room."
                   : room === "rockwell"
                     ? "Rockwell Team webinars happen here. Chat is open to everyone in the room."
                   : room === "ai-insights"

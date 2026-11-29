@@ -3,7 +3,7 @@ import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
 import { normalizeEmail } from "@/lib/memberAccess";
 import { JOIN_DOORS, parseJoinDoor } from "@/lib/members/doors";
-import { CHECKOUT_SESSION_RE, doorHasSessionAccess, joinStatus } from "@/lib/members/join";
+import { CHECKOUT_SESSION_RE, doorHasSessionAccess, isLongboardEmail, joinStatus } from "@/lib/members/join";
 import { checkoutSignIn, supabaseWelcomeStore } from "@/lib/members/welcome";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,6 +28,9 @@ export async function GET(request: NextRequest) {
   const db = createChatAdminClient();
   if (!db) return json({ error: "unavailable" }, 503);
   try {
+    if (door.open) {
+      return json({ status: (await isLongboardEmail(db, email!)) ? "longboard_account" : "ready" });
+    }
     const status = await joinStatus(db, sessionId ? { sessionId } : { email: email! }, doorKey);
     // #390: a fresh checkout whose buyer has no chat account yet signs in with one tap, no email.
     if (door.supportsCheckout && status.status === "ready" && sessionId)

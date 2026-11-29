@@ -76,6 +76,40 @@ export function rockwellRoomAccess(access: ChatEntitlements): boolean {
   return accessHasEntitlement(access, "rockwell") || memberships;
 }
 
+/**
+ * #549: who can open the Public Webinar room ("public-webinar"): every signed-in non-bot chat
+ * account that holds a real membership (Longboard, any paid ShortScout tier) or any active
+ * entitlement (Booker Stock Club, Rockwell, public-webinar, or future doors). An account with no
+ * membership and no active entitlement (e.g. revoked or lapsed) gets false.
+ * Mirrors public.chat_account_has_public_webinar (20261130120000_chat_public_webinar.sql).
+ */
+export function publicWebinarRoomAccess(access: ChatEntitlements): boolean {
+  if (access.botRooms) return false;
+  return (
+    access.longboard ||
+    access.shortscout ||
+    !!access.shortscoutMember ||
+    (Array.isArray(access.member) && access.member.length > 0)
+  );
+}
+
+/**
+ * #549: whether this signed-in account holds a real membership or an entitlement beyond the open
+ * public-webinar door. Public-only webinar guests cannot use the Reader, Direct Messages or file
+ * uploads; Longboard, any ShortScout paid tier, Booker Stock Club, Rockwell and admins all pass.
+ * Bots never pass. Mirrors public.chat_account_has_non_public_membership.
+ */
+export function hasNonPublicMembership(access: ChatEntitlements): boolean {
+  if (!access || access.botRooms) return false;
+  return (
+    access.admin ||
+    access.longboard ||
+    access.shortscout ||
+    !!access.shortscoutMember ||
+    (Array.isArray(access.member) && access.member.some((key) => key !== "public-webinar"))
+  );
+}
+
 export function allowedChatRooms(access: ChatEntitlements): ChatRoom[] {
   if (access.botRooms) {
     const rooms = access.botRooms;
@@ -114,6 +148,8 @@ export function allowedChatRooms(access: ChatEntitlements): ChatRoom[] {
   if (access.shortscout) rooms.push("ai-insights");
   // #541: Rockwell's webinar room (open chat) and its announcements room (admins post). One rule for both.
   if (rockwellRoomAccess(access)) rooms.push("rockwell", "rockwell-announcements");
+  // #549: Public Webinar: appended last so nobody's default first room changes.
+  if (publicWebinarRoomAccess(access)) rooms.push("public-webinar");
   return rooms;
 }
 
@@ -121,23 +157,38 @@ export function canAccessChatRoom(access: ChatEntitlements, room: ChatRoom): boo
   return allowedChatRooms(access).includes(room);
 }
 
-/** #334: rooms whose summaries this member may see in their inbox. */
+/** #334/#549: rooms whose summaries this member may see in their inbox (none for public-webinar-only accounts). */
 export function allowedSummaryRooms(access: ChatEntitlements): ChatRoom[] {
-  return allowedChatRooms(access).filter(roomHasSummaries);
+  return canUseChatAi(access) ? allowedChatRooms(access).filter(roomHasSummaries) : [];
 }
 
-/** #330: bot accounts can't send, receive or read direct messages. */
+/** #330/#549: bot accounts and public-webinar-only accounts can't send, receive or read direct messages. */
 export function canUseDirectMessages(access: ChatEntitlements) {
-  return !access?.botRooms;
+  return !!access && hasNonPublicMembership(access);
 }
 
-export type ChatSearchRoom = "main" | "social" | "shortscout" | "developers" | "lb-review" | "runner-watch" | "webinars" | "rockwell" | "admins";
+/** #549: public-webinar-only accounts may send text messages only, not upload or attach files. */
+export function canUploadChatAttachments(access: ChatEntitlements): boolean {
+  return !!access && hasNonPublicMembership(access);
+}
 
-/** Search includes only the conversation rooms this member can read (Developers added in #322, Webinars in #537, Rockwell in #541). */
+/** #549: public-webinar-only accounts cannot trigger paid AI routes (/summary, semantic search, transcription, clarity). */
+export function canUseChatAi(access: ChatEntitlements): boolean {
+  return !!access && hasNonPublicMembership(access);
+}
+
+/** #549: public-webinar-only accounts can read and vote in polls, not create them. */
+export function canCreateChatPolls(access: ChatEntitlements): boolean {
+  return !!access && hasNonPublicMembership(access);
+}
+
+export type ChatSearchRoom = "main" | "social" | "shortscout" | "developers" | "lb-review" | "runner-watch" | "webinars" | "public-webinar" | "rockwell" | "admins";
+
+/** Search includes only the conversation rooms this member can read (Developers added in #322, Webinars in #537, Rockwell in #541, Public Webinar in #549). */
 export function allowedChatSearchRooms(access: ChatEntitlements): ChatSearchRoom[] {
   return allowedChatRooms(access).filter(
     (room): room is ChatSearchRoom =>
-      room === "main" || room === "social" || room === "shortscout" || room === "developers" || room === "lb-review" || room === "runner-watch" || room === "webinars" || room === "rockwell" || room === "admins",
+      room === "main" || room === "social" || room === "shortscout" || room === "developers" || room === "lb-review" || room === "runner-watch" || room === "webinars" || room === "public-webinar" || room === "rockwell" || room === "admins",
   );
 }
 

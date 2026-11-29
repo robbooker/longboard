@@ -20,6 +20,7 @@ vi.mock("@/lib/chatAdmin", async (importOriginal) => ({
 }));
 import { GET } from "@/app/api/chat/clarity/route";
 import { POST as transform } from "@/app/api/chat/clarity/transform/route";
+import { POST as transcribe } from "@/app/api/chat/clarity/transcribe/route";
 
 const CONVO = "44444444-4444-4444-8444-444444444444";
 const target = { conversationId: CONVO, senderMemberId: "rob-member", sender: "Rob", recipient: "Liz" };
@@ -33,7 +34,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.calls = [];
   m.rows = [];
-  m.auth.mockResolvedValue({ ok: true, user: { id: "acct", role: "user" }, access: {} });
+  m.auth.mockResolvedValue({
+    ok: true,
+    user: { id: "acct", role: "user" },
+    access: { longboard: true, boardroom: true, shortscout: false, admin: false },
+  });
   m.resolve.mockResolvedValue(target);
   m.transform.mockResolvedValue({ intent: "i", suggestedMessage: "s", whyChanged: "w", ambiguityDetected: false, ambiguityNote: null });
 });
@@ -81,4 +86,25 @@ it("reads originals only for the signed-in sender", async () => {
   expect(await response.json()).toMatchObject({ enabled: true, originals: m.rows });
   expect(m.calls).toContainEqual(["chat_clarity_drafts", "eq", "sender_member_id", "rob-member"]);
   expect(m.calls).toContainEqual(["chat_clarity_drafts", "eq", "conversation_id", CONVO]);
+});
+
+it("refuses public-only webinar accounts with 404 on transform and transcribe without calling the model", async () => {
+  m.auth.mockResolvedValue({
+    ok: true,
+    user: { id: "acct-pub", role: "user" },
+    access: { longboard: false, shortscout: false, admin: false, member: ["public-webinar"] },
+  });
+  const tr = await transform(post({ conversationId: CONVO, draft: "hi" }));
+  expect(tr.status).toBe(404);
+  expect(await tr.json()).toEqual({ error: "not_found" });
+  const dict = await transcribe(
+    new NextRequest("https://www.longboardai.com/api/chat/clarity/transcribe", {
+      method: "POST",
+      headers: { origin: "https://www.longboardai.com", host: "www.longboardai.com" },
+    }),
+  );
+  expect(dict.status).toBe(404);
+  expect(await dict.json()).toEqual({ error: "not_found" });
+  expect(m.resolve).not.toHaveBeenCalled();
+  expect(m.transform).not.toHaveBeenCalled();
 });

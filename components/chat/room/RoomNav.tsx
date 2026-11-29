@@ -36,7 +36,7 @@ const NAV_GROUPS: ReadonlyArray<{
   names?: Partial<Record<ChatRoom, string>>;
 }> = [
   { label: "What's New?", heading: false, slugs: ["whats-new"] },
-  { label: "Rooms", fold: "rooms", slugs: ["main", "social", "shortscout", "ai-insights", "gainers", "club", "webinars", "lb-review", "runner-watch", "developers", "admins"] },
+  { label: "Rooms", fold: "rooms", slugs: ["main", "social", "shortscout", "ai-insights", "gainers", "club", "webinars", "public-webinar", "lb-review", "runner-watch", "developers", "admins"] },
   { label: "Announcements", fold: "announcements", slugs: ["lb-announcements", "ss-announcements"] },
   {
     label: "Rockwell Team",
@@ -138,6 +138,8 @@ export type RoomNavProps = {
   apps?: readonly ChatAppId[];
   /** #454: the Developers link (/chat/developers) in Pages, for accounts with developer access. */
   showDevelopersLink?: boolean;
+  /** #549: false for public-webinar-only sign-ins (hides Start New DM). */
+  canUseDms?: boolean;
   /** The page on screen, if any. */
   openPageId: string | null;
   onOpenPage: (id: string) => void;
@@ -198,6 +200,7 @@ function RoomNav({
   showGainersPages,
   apps,
   showDevelopersLink = false,
+  canUseDms = true,
   openPageId,
   onOpenPage,
 }: RoomNavProps) {
@@ -706,7 +709,7 @@ function RoomNav({
         </>
       )}
       {!phone && searchButton}
-      {member && (
+      {member && canUseDms && (
         <StartDirectMessage
           key={member.id}
           onSelect={(target) => {

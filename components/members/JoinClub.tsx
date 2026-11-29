@@ -11,6 +11,8 @@ const POLL_FOR_MS = 90_000;
 
 const MESSAGES: Record<string, string> = {
   too_many_codes: "That's a lot of codes. Please wait a few minutes and try again.",
+  door_busy: "We're busy right now. Please try again in a few minutes.",
+  invalid_name: "Enter your name (no links, letters and numbers only).",
   email_unavailable: "We couldn't send the email just now. Please try again in a minute.",
   wrong_code: "That code isn't right. Check the latest email and try again.",
   code_expired: "That code has expired. Send yourself a new one.",
@@ -43,6 +45,7 @@ export default function JoinClub({
     [config],
   );
   const [step, setStep] = useState<Step>(config.supportsCheckout && (sessionId || initialEmail) ? "confirming" : "email");
+  const [doorName, setDoorName] = useState("");
   const [email, setEmail] = useState(initialEmail ?? "");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
@@ -61,6 +64,7 @@ export default function JoinClub({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           email: to,
+          ...(config.collectsName ? { name: doorName.trim() } : {}),
           ...(door === "club" ? {} : { door }),
           ...(stage && config.supportsStage ? { stage: "1" } : {}),
         }),
@@ -80,7 +84,7 @@ export default function JoinClub({
     } finally {
       setBusy(false);
     }
-  }, [config.supportsCheckout, config.supportsStage, door, message, stage]);
+  }, [config.collectsName, config.supportsCheckout, config.supportsStage, door, doorName, message, stage]);
 
   // "We're confirming your purchase…": ask every few seconds until the purchase is in.
   useEffect(() => {
@@ -171,6 +175,7 @@ export default function JoinClub({
         body: JSON.stringify({
           email: sentTo ?? email,
           code: code.trim(),
+          ...(config.collectsName && doorName.trim() ? { name: doorName.trim() } : {}),
           ...(door === "club" ? {} : { door }),
           ...(stage && config.supportsStage ? { stage: "1" } : {}),
         }),
@@ -234,7 +239,7 @@ export default function JoinClub({
               </>
             ) : (
               <>
-                <li className={step === "email" ? styles.now : ""}>Enter your email</li>
+                <li className={step === "email" ? styles.now : ""}>{config.collectsName ? "Enter your name and email" : "Enter your email"}</li>
                 <li className={step === "code" ? styles.now : ""}>Enter your code</li>
                 <li className={step === "name" ? styles.now : ""}>Pick your chat name</li>
               </>
@@ -287,9 +292,15 @@ export default function JoinClub({
             <form onSubmit={(e) => { e.preventDefault(); void sendCode(email.trim()); }}>
               <h2>{config.emailHeading}</h2>
               <p className={styles.muted}>{config.emailPrompt}</p>
+              {config.collectsName && (
+                <>
+                  <label className={styles.label} htmlFor="join-door-name">Name</label>
+                  <input id="join-door-name" className={styles.input} type="text" autoComplete="name" maxLength={60} required value={doorName} onChange={(e) => setDoorName(e.target.value)} />
+                </>
+              )}
               <label className={styles.label} htmlFor="join-email">Email</label>
               <input id="join-email" className={styles.input} type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-              <button className={styles.button} type="submit" disabled={busy || !email.trim()}>
+              <button className={styles.button} type="submit" disabled={busy || !email.trim() || (config.collectsName && !doorName.trim())}>
                 {busy ? "Sending…" : "Email me a code"}
               </button>
             </form>

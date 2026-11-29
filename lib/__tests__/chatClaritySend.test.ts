@@ -25,7 +25,7 @@ const send = (extra = {}) =>
 const message = { id: "m1", seq: 9, sender_id: "rob", client_id: clientId, body: "clear" };
 beforeEach(() => {
   vi.clearAllMocks();
-  m.auth.mockResolvedValue({ ok: true, access: {}, user: { id: actor, email: "", role: "user" } });
+  m.auth.mockResolvedValue({ ok: true, access: { longboard: true, shortscout: false, admin: false }, user: { id: actor, email: "", role: "user" } });
   m.rpc.mockResolvedValue({ data: { message }, error: null });
   m.save.mockResolvedValue(true);
 });

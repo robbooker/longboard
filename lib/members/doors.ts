@@ -1,19 +1,28 @@
+import { chatName } from "@/lib/chatDisplayName";
 import type { EntitlementKey } from "@/lib/memberAccess";
-import type { ChatRoom } from "@/lib/publicChat";
+import { isReservedChatName, type ChatRoom } from "@/lib/publicChat";
 
 /**
- * #545: email-code sign-in doors. Pure config + strict allow-list helpers (no server imports,
+ * #545/#549: email-code sign-in doors. Pure config + strict allow-list helpers (no server imports,
  * safe in both server routes and client components). Each door reuses the same code table, rate
- * limits, session cookie and chat-name step; only the required entitlement, wording and landing
- * differ. Adding another door (e.g. a public webinar or Inner Circle door) is one more entry here.
+ * limits, session cookie and chat-name step; only the required entitlement, wording, open/closed
+ * policy and landing differ. Adding another door (e.g. Inner Circle) is one more entry here.
  */
-export const JOIN_DOOR_KEYS = ["club", "rockwell"] as const;
+export const JOIN_DOOR_KEYS = ["club", "rockwell", "public"] as const;
 export type JoinDoorKey = (typeof JOIN_DOOR_KEYS)[number];
 
 export type JoinDoor = {
   key: JoinDoorKey;
-  /** Any one active entitlement in this list opens this door. */
+  /** Any one active entitlement in this list opens this door (for closed doors) or is granted (for open doors). */
   entitlements: readonly EntitlementKey[];
+  /** #549: true when anyone with a verified email may enter and receive `grantEntitlement`. */
+  open: boolean;
+  /** #549: true when step 1 asks for the visitor's name alongside their email. */
+  collectsName: boolean;
+  /** #549: entitlement key granted on code verification when `open` is true. */
+  grantEntitlement?: EntitlementKey;
+  /** #549: note saved on the public-door entitlement row. */
+  grantNote?: string;
   /** Landing path after sign-in (before optional &stage=1). */
   landingPath: string;
   /** Whether this door accepts the ?stage=1 webinar flag. */
@@ -51,12 +60,15 @@ export type JoinDoor = {
   codeEmailTag: string;
   codeEmailSubject: (code: string) => string;
   codeEmailText: (code: string) => string;
+  codeEmailHtmlNote?: string;
 };
 
 export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
   club: {
     key: "club",
     entitlements: ["gainers", "club-room", "reader"],
+    open: false,
+    collectsName: false,
     landingPath: "/chat?room=gainers",
     supportsStage: false,
     supportsCheckout: true,
@@ -86,6 +98,8 @@ export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
   rockwell: {
     key: "rockwell",
     entitlements: ["rockwell"],
+    open: false,
+    collectsName: false,
     landingPath: "/chat?room=rockwell",
     supportsStage: true,
     supportsCheckout: false,
@@ -114,7 +128,66 @@ export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
     codeEmailText: (code) =>
       `Your Rockwell Team sign-in code is ${code}\n\nIt works for 10 minutes. If you didn't ask for it, you can ignore this email.`,
   },
+  public: {
+    key: "public",
+    entitlements: ["public-webinar"],
+    open: true,
+    collectsName: true,
+    grantEntitlement: "public-webinar",
+    grantNote: "Public webinar sign-up",
+    landingPath: "/chat?room=public-webinar",
+    supportsStage: true,
+    supportsCheckout: false,
+    suggestNameOnVerify: true,
+    sessionAccess: { room: "public-webinar" },
+    pageTitle: "Join the webinar \u00b7 Rob Booker Chat",
+    pageDescription: "Enter your name and email to join the live webinar in Rob Booker Chat.",
+    wordmarkLetter: "R",
+    wordmark: "ROB BOOKER CHAT",
+    eyebrow: "ROB BOOKER \u00b7 WEBINAR",
+    heading: "Join the webinar",
+    lead: "Enter your name and email. We'll email you a six-digit code to get in.",
+    emailHeading: "Your name and email",
+    emailPrompt: "We\u2019ll email you a six-digit code. No password needed.",
+    codeButton: "Join the webinar",
+    nameButton: "Enter the webinar room",
+    notFoundMessage: "We couldn't start your webinar sign-in. Please try again.",
+    noAccessMessage: "We couldn't open the webinar room right now. Please try again.",
+    longboardMessage: "Sign in with Longboard using this email; you already have access to the webinar room on your account.",
+    footerLabel: "ROB BOOKER \u00b7 WEBINAR",
+    codeEmailEyebrow: "Rob Booker \u00b7 Webinar",
+    codeEmailTag: "public-webinar-sign-in",
+    codeEmailSubject: (code) => `${code} is your webinar sign-in code`,
+    codeEmailText: (code) =>
+      `Your webinar sign-in code is ${code}\n\nThis code was requested for a webinar sign-in. It works for 10 minutes. If this wasn't you, you can ignore this email.`,
+    codeEmailHtmlNote:
+      "This code was requested for a webinar sign-in. It works for 10 minutes. If this wasn't you, you can ignore this email.",
+  },
 };
+
+const OPEN_DOOR_LINK_RE = /(?:https?:\/\/|www\.|\b[a-z0-9-]+\.[a-z]{2,}\b)/i;
+const OPEN_DOOR_NAME_CHARS_RE = /^[\p{L}\p{N}][\p{L}\p{N} _.'‘’-]*$/u;
+
+/**
+ * #549: validate a visitor's name on an open door (1–60 chars, no links, checked against
+ * chat-name rules). Returns the trimmed normalized name, or null when invalid.
+ */
+export function parseOpenDoorName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const name = value.normalize("NFKC").replace(/\s+/g, " ").trim();
+  if (name.length < 1 || name.length > 60) return null;
+  if (OPEN_DOOR_LINK_RE.test(name)) return null;
+  if (!OPEN_DOOR_NAME_CHARS_RE.test(name)) return null;
+  if (isReservedChatName(name)) return null;
+  if (name.length >= 2 && name.length <= 28) return chatName(name);
+  if (name.length === 1) return name;
+  // 29–60 chars: verify every word passes chatName's content rules.
+  for (const part of name.split(/\s+/)) {
+    const probe = part.length >= 2 ? part.slice(0, 28) : `${part}a`;
+    if (chatName(probe) === null) return null;
+  }
+  return name;
+}
 
 /** Strict allow-list: missing defaults to "club" for existing clients; anything unknown is null. */
 export function parseJoinDoor(value: unknown): JoinDoorKey | null {

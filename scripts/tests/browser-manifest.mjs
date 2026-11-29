@@ -137,6 +137,8 @@ export const TESTS = [
   { name: 'chat-members-join', env: ['members'], timeout: 360 },
   // #545: Rockwell Team email-code door; reuses the members preload (fake Resend, no email sent).
   { name: 'chat-rockwell-door', preload: 'chat-members-join-preload.mjs', env: ['members'], timeout: 360 },
+  // #549: Public Webinar room and open name-and-email door (/join/webinar); fake Resend, no email sent.
+  { name: 'chat-public-webinar', preload: 'chat-members-join-preload.mjs', env: ['members'], timeout: 360 },
   // #390: the welcome email and one-tap sign-in; the same fake Stripe and Resend as chat-members-join.
   { name: 'chat-members-welcome', preload: 'chat-members-join-preload.mjs', env: ['members'], timeout: 360 },
   { name: 'chat-gainers-table', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },

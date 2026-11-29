@@ -40,7 +40,7 @@ export function stageRecordingVideos(botSlug: string | null | undefined, body: s
 const RECORDINGS_OF: Partial<Record<ChatRoom, readonly ChatRoom[]>> = {
   "lb-recordings": ["main"],
   "ss-recordings": ["shortscout"],
-  "club-recordings": ["webinars", "club"],
+  "club-recordings": ["webinars", "club", "public-webinar"],
   // #541: Rockwell's announcement room is also where its webinars' recordings are posted. A post
   // there without a video link (a trade idea) is left alone.
   "rockwell-announcements": ["rockwell"],

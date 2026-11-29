@@ -32,11 +32,14 @@ function openOnClick(event: MouseEvent<HTMLElement>, open: () => void) {
 export default function ChatSearch({
   room,
   allowedRooms,
+  canUseSemanticSearch = true,
   onOpen,
   canOpen,
 }: {
   room: ChatRoom;
   allowedRooms: readonly ChatRoom[];
+  /** #549: false for public-webinar-only sign-ins (keyword search only, no paid embeddings). */
+  canUseSemanticSearch?: boolean;
   /** Opens the room (or thread) a result came from at that message. */
   onOpen?: (message: Message) => void;
   canOpen?: (room: string) => boolean;
@@ -48,7 +51,7 @@ export default function ChatSearch({
   const [scope, setScope] = useState<string>(
     options.some((option) => option.value === room) ? room : (options[0]?.value ?? "social"),
   );
-  const [mode, setMode] = useState("meaning");
+  const [mode, setMode] = useState(canUseSemanticSearch ? "meaning" : "keywords");
   const [searched, setSearched] = useState<{ q: string; room: string; mode: string } | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [more, setMore] = useState(false);
@@ -183,10 +186,12 @@ export default function ChatSearch({
                 : "Ticker, member, or phrase…"
             }
           />
-          <select aria-label="Search method" value={mode} onChange={(e) => setMode(e.target.value)}>
-            <option value="meaning">Meaning + words</option>
-            <option value="keywords">Words &amp; phrases</option>
-          </select>
+          {canUseSemanticSearch ? (
+            <select aria-label="Search method" value={mode} onChange={(e) => setMode(e.target.value)}>
+              <option value="meaning">Meaning + words</option>
+              <option value="keywords">Words &amp; phrases</option>
+            </select>
+          ) : null}
           <select aria-label="Search room" value={scope} onChange={(e) => changeScope(e.target.value)}>
             {options.map((option) => (
               <option key={option.value} value={option.value}>

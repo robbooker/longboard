@@ -1,6 +1,6 @@
 import PublicChat from "@/components/chat/PublicChat";
 import { CHAT_COLUMN_WIDTHS_SCRIPT } from "@/lib/chatColumnWidths";
-import { allowedChatRooms } from "@/lib/chatAccess";
+import { allowedChatRooms, canCreateChatPolls, canUploadChatAttachments, canUseChatAi, canUseDirectMessages } from "@/lib/chatAccess";
 import { requireChatUser } from "@/lib/chatAuth";
 import { isChatAdmin } from "@/lib/chatRole";
 import { stageModeAllowed } from "@/lib/chatStageMode";
@@ -95,6 +95,7 @@ export default async function ChatPage({
             room === "runner-watch" ||
             room === "club" ||
             room === "webinars" ||
+            room === "public-webinar" ||
             room === "admins" ||
             (room === "main" && !!auth.access.boardroom))
         }
@@ -110,10 +111,15 @@ export default async function ChatPage({
                   r === "runner-watch" ||
                   r === "club" ||
                   r === "webinars" ||
+                  r === "public-webinar" ||
                   r === "admins" ||
                   (r === "main" && auth.access.boardroom),
               )
         }
+        canUseDms={canUseDirectMessages(auth.access)}
+        canAttach={canUploadChatAttachments(auth.access)}
+        canUseAi={canUseChatAi(auth.access)}
+        canCreatePolls={canCreateChatPolls(auth.access)}
         hasSeparateShortScoutProfile={shortScoutProfile === "separate"}
         shortScoutProfilesMerged={shortScoutProfile === "merged"}
         featureChannel={bootstrap.featureChannel}

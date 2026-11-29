@@ -16,6 +16,7 @@ export function parseSummaryCommand(
     "lb-review": "lb-review",
     "runner-watch": "runner-watch",
     webinars: "webinars",
+    "public-webinar": "public-webinar",
     rockwell: "rockwell",
     admins: "admins",
   };
