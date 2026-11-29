@@ -19,11 +19,17 @@ async function jsonFetch(url: string, init: RequestInit) {
   if (!response.ok) throw Error(data.error || "File upload failed.");
   return data;
 }
-function transfer(url: string, file: File, signal: AbortSignal, progress: (n: number) => void) {
+function transfer(
+  url: string,
+  file: File,
+  contentType: string,
+  signal: AbortSignal,
+  progress: (n: number) => void,
+) {
   return new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", url);
-    xhr.setRequestHeader("Content-Type", file.type);
+    xhr.setRequestHeader("Content-Type", contentType);
     xhr.setRequestHeader("x-upsert", "false");
     xhr.timeout = 120_000;
     const abort = () => xhr.abort();
@@ -52,7 +58,7 @@ function transfer(url: string, file: File, signal: AbortSignal, progress: (n: nu
     xhr.send(file);
   });
 }
-export function useAttachments(scope: string | { conversationId: string | null }) {
+export function useAttachments(scope: string | { conversationId: string | null }, allowCsv = false) {
   const room = typeof scope === "string" ? scope : null;
   const conversationId = typeof scope === "string" ? null : scope.conversationId;
   const [voiceBusy, setVoiceBusy] = useState(false);
@@ -91,7 +97,7 @@ export function useAttachments(scope: string | { conversationId: string | null }
   async function upload(file: File) {
     let metadata;
     try {
-      metadata = attachmentMetadata(file.name, file.type, file.size, room ? "room" : "dm");
+      metadata = attachmentMetadata(file.name, file.type, file.size, room ? "room" : "dm", allowCsv);
     } catch (e) {
       setError((e as Error).message);
       return;
@@ -129,7 +135,9 @@ export function useAttachments(scope: string | { conversationId: string | null }
         return;
       }
       change(key, { id });
-      await transfer(reserved.url, file, controller.signal, (progress) => change(key, { progress }));
+      await transfer(reserved.url, file, metadata.mime_type, controller.signal, (progress) =>
+        change(key, { progress }),
+      );
       change(key, { state: "scanning", progress: 100 });
       // Not tied to the abort signal: a message sent while this runs waits on it
       // after the composer has been cleared.
@@ -157,8 +165,9 @@ export function useAttachments(scope: string | { conversationId: string | null }
     if (clipboardError) setError(clipboardError);
   }
   return {
-    /** Rooms and DMs accept different file types (HTML is DM-only). */
+    /** Rooms and DMs accept different file types (HTML is DM-only; CSV is admin-only). */
     scope: (room ? "room" : "dm") as ChatFileScope,
+    allowCsv,
     files,
     error,
     input,

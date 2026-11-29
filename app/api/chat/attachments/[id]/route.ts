@@ -6,10 +6,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireChatUser } from "@/lib/chatAuth";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { CHAT_UUID } from "@/lib/chatMembers";
-import { attachmentAccess, AttachmentError, CHAT_ATTACHMENT_BUCKET } from "@/lib/chatAttachments";
+import {
+  attachmentAccess,
+  AttachmentError,
+  canUploadCsvAttachment,
+  CHAT_ATTACHMENT_BUCKET,
+} from "@/lib/chatAttachments";
 import {
   attachmentSignature,
   CHAT_FILE_MAX_BYTES,
+  CSV_ADMIN_ONLY_ERROR,
+  isCsvAttachment,
   isHtmlAttachment,
   type ChatFileType,
 } from "@/lib/chatAttachmentValidation";
@@ -46,6 +53,8 @@ async function context(req: NextRequest, ctx: Context, write = false) {
   if (!file) throw new AttachmentError("File unavailable.", 404);
   const member = await attachmentAccess(db, auth, file, write);
   if (write && member.id !== file.member_id) throw new AttachmentError("File unavailable.", 404);
+  if (write && isCsvAttachment(file.mime_type) && !canUploadCsvAttachment(auth))
+    throw new AttachmentError(CSV_ADMIN_ONLY_ERROR, 403);
   return { db, file };
 }
 function failure(e: unknown) {
@@ -182,9 +191,9 @@ export async function GET(req: NextRequest, ctx: Context) {
       if (!linked.data) throw new AttachmentError("File unavailable.", 404);
     };
     await checkLinked();
-    if (isHtmlAttachment(file.mime_type)) {
-      // HTML can run scripts: no preview, no thumbnail, and never a signed storage link that
-      // could be opened inline. Only a forced download of the scanned bytes from this route.
+    if (isHtmlAttachment(file.mime_type) || isCsvAttachment(file.mime_type)) {
+      // HTML and CSV (#544) are never rendered inline and never handed out as signed storage links:
+      // recipients only get a forced download of the scanned bytes from this route.
       if (req.nextUrl.searchParams.has("thumbnail") || req.nextUrl.searchParams.has("play"))
         throw new AttachmentError("Preview unavailable.", 404);
       if (!file.sha256 || file.byte_size > CHAT_FILE_MAX_BYTES)
@@ -198,7 +207,11 @@ export async function GET(req: NextRequest, ctx: Context) {
         throw new AttachmentError("File unavailable.", 503);
       return new NextResponse(bytes, {
         status: 200,
-        headers: inertDownloadHeaders(file.filename, bytes.length),
+        headers: inertDownloadHeaders(
+          file.filename,
+          bytes.length,
+          isCsvAttachment(file.mime_type) ? "text/csv" : "application/octet-stream",
+        ),
       });
     }
     if (req.nextUrl.searchParams.get("thumbnail") === "1") {
