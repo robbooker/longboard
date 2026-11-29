@@ -3,8 +3,13 @@ import { requireChatUser } from "@/lib/chatAuth";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { CHAT_UUID } from "@/lib/chatMembers";
 import { scannerConfigured } from "@/lib/chatMalwareScan";
-import { attachmentMetadata } from "@/lib/chatAttachmentValidation";
-import { attachmentAccess, AttachmentError, CHAT_ATTACHMENT_BUCKET } from "@/lib/chatAttachments";
+import { attachmentMetadata, CSV_ADMIN_ONLY_ERROR } from "@/lib/chatAttachmentValidation";
+import {
+  attachmentAccess,
+  AttachmentError,
+  canUploadCsvAttachment,
+  CHAT_ATTACHMENT_BUCKET,
+} from "@/lib/chatAttachments";
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -21,13 +26,20 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     if ((typeof body?.room === "string") === (typeof body?.conversationId === "string"))
       throw new AttachmentError("Choose a room or conversation.");
-    // HTML is accepted for direct messages only; rooms refuse it here (and in the database).
-    const metadata = attachmentMetadata(
-      body.filename,
-      body.mime_type,
-      body.byte_size,
-      typeof body.conversationId === "string" ? "dm" : "room",
-    );
+    // HTML is accepted for direct messages only; CSV is admin-only (both enforced in the database too).
+    let metadata;
+    try {
+      metadata = attachmentMetadata(
+        body.filename,
+        body.mime_type,
+        body.byte_size,
+        typeof body.conversationId === "string" ? "dm" : "room",
+        canUploadCsvAttachment(auth),
+      );
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Invalid upload.";
+      throw new AttachmentError(message, message === CSV_ADMIN_ONLY_ERROR ? 403 : 400);
+    }
     const scope = { room_slug: body.room, conversation_id: body.conversationId };
     const member = await attachmentAccess(db, auth, scope, true);
     const { data: file, error } = await db.rpc(
@@ -44,8 +56,10 @@ export async function POST(req: NextRequest) {
       throw new AttachmentError(
         error?.message === "attachment_rate_limited"
           ? "Upload limit reached. Try again tomorrow."
-          : "Upload unavailable.",
-        error?.message === "attachment_rate_limited" ? 429 : 503,
+          : error?.message === "csv_admin_only"
+            ? CSV_ADMIN_ONLY_ERROR
+            : "Upload unavailable.",
+        error?.message === "attachment_rate_limited" ? 429 : error?.message === "csv_admin_only" ? 403 : 503,
       );
     const signed = await db.storage
       .from(CHAT_ATTACHMENT_BUCKET)

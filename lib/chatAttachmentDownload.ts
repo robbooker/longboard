@@ -31,9 +31,13 @@ export function attachmentContentDisposition(filename: string) {
   return `attachment; filename="${safeDownloadFilename(filename)}"; filename*=UTF-8''${encoded}`;
 }
 
-export function inertDownloadHeaders(filename: string, byteSize: number): Record<string, string> {
+export function inertDownloadHeaders(
+  filename: string,
+  byteSize: number,
+  contentType = "application/octet-stream",
+): Record<string, string> {
   return {
-    "Content-Type": "application/octet-stream",
+    "Content-Type": contentType,
     "Content-Disposition": attachmentContentDisposition(filename),
     "Content-Length": String(byteSize),
     "X-Content-Type-Options": "nosniff",

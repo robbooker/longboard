@@ -163,6 +163,7 @@ export default function DirectInbox({
   onAtLatestChange,
   controlledConversation,
   member,
+  isAdmin = false,
   target,
   onTargetClosed,
   fallbackFocus,
@@ -202,6 +203,7 @@ export default function DirectInbox({
   onAtLatestChange?: (atLatest: boolean) => void;
   controlledConversation?: string;
   member: ChatMember;
+  isAdmin?: boolean;
   target: Target | null;
   onTargetClosed: () => void;
   fallbackFocus?: RefObject<HTMLButtonElement | null>;
@@ -343,7 +345,7 @@ export default function DirectInbox({
     onAtLatestChange?.(atLatest);
   }, [onAtLatestChange, atLatest]);
   useEffect(() => () => onAtLatestChange?.(false), [onAtLatestChange]);
-  const uploads = useAttachments({ conversationId: activeId });
+  const uploads = useAttachments({ conversationId: activeId }, isAdmin);
   const dmTypingChannel = !recipient && active && canReply(active) ? chatTypingDmChannel(active.id) : null;
   const onDmTyping = useTypingSender(dmTypingChannel);
   // Liz <-> Rob "Make clearer": the server decides availability (404 for every other DM).
