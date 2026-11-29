@@ -195,6 +195,8 @@ export const TESTS = [
   { name: 'chat-mobile-send', fixture: 'none' },
   // #438: several chats popped out at once, each in its own titled window.
   { name: 'chat-multiple-popouts', timeout: 360 },
+  // #542: the admins' chat-only window (one room's chat by itself); LiveKit is a stand-in inside the test (the LIVE mark).
+  { name: 'chat-admin-popout', env: ['livekit'], timeout: 480, weight: 150 },
   { name: 'chat-name-apostrophes' },
   { name: 'chat-nav-width' },
   { name: 'chat-nested-reply-counts' },

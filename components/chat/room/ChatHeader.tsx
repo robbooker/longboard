@@ -15,6 +15,7 @@ import ChatFavorite from "../ChatFavorite";
 import ChatHeaderMenu from "../ChatHeaderMenu";
 import ChatIcon from "../ChatIcon";
 import ChatPins from "../ChatPins";
+import ChatOnlyPopoutButton from "../popout/ChatOnlyPopoutButton";
 import ChatRadio from "../ChatRadio";
 import { ChatPushPromptButton } from "../ChatPushPrompt";
 import { usePushPrompt } from "../usePushPrompt";
@@ -72,6 +73,8 @@ export type ChatHeaderProps = {
   watchLive?: ChatRoom;
   /** #509: on a phone, opens the viewing room in place; given only while the room's live video is live (then `watchLive` is not). */
   onWatchLive?: () => void;
+  /** #542: a chat admin's "Chat only" button (this room's chat by itself in a small window); members have none. */
+  chatOnly?: boolean;
   adminOpen: boolean;
   setAdminOpen: Setter<boolean>;
   hasSeparateShortScoutProfile: boolean;
@@ -136,6 +139,7 @@ function ChatHeader({
   onGoLive,
   watchLive,
   onWatchLive,
+  chatOnly = false,
   adminOpen,
   setAdminOpen,
   hasSeparateShortScoutProfile,
@@ -799,6 +803,11 @@ function ChatHeader({
           >
             ↗ <span>Pop out</span>
           </button>
+        )}
+        {/* #542: admins only: this room's chat by itself in a small window (for presenting a webinar).
+            Shown where the header has room for it (a wide window); see ChatOnlyPopoutButton.module.css. */}
+        {chatOnly && !inlineDm && pageTitle === null && (
+          <ChatOnlyPopoutButton room={room} className={styles.headerSearch} wideOnly />
         )}
         <SkipLatestButton
           className={styles.headerSearch}
