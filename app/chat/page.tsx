@@ -35,13 +35,17 @@ export default async function ChatPage({
     dm?: string | string[];
     thread?: string | string[];
     page?: string | string[];
+    stage?: string | string[];
   }>;
 }) {
   const params = await searchParams;
   const room = parseChatRoom(params.room) ?? "main";
   const auth = await requireChatUser();
   if (!auth.ok) {
-    if (auth.status === 401) redirect(`/chat/login?room=${room}${params.popout === "1" ? "&popout=1" : ""}`);
+    if (auth.status === 401)
+      redirect(
+        `/chat/login?room=${room}${params.popout === "1" ? "&popout=1" : ""}${params.stage === "1" ? "&stage=1" : ""}`,
+      );
     return (
       <main style={{ padding: 32 }}>
         <h1>Chat access unavailable</h1>
@@ -53,6 +57,7 @@ export default async function ChatPage({
   // #441: a page's link (/chat?page=<name>) keeps its page when the member's first room is another one.
   const page =
     typeof params.page === "string" && params.page ? `&page=${encodeURIComponent(params.page)}` : "";
+  // #543: drop stage when redirecting to a fallback room (their first allowed room may not have a stage).
   if (!rooms.includes(room))
     redirect(`/chat?room=${rooms[0] ?? "social"}${params.popout === "1" ? "&popout=1" : ""}${page}`);
   // #454: the Developers link in the sidebar, read alongside the first page (no extra browser request).

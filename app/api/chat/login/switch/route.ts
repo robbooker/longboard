@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireChatUser } from "@/lib/chatAuth";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
-import { CHAT_LOGIN_COOKIE, SHORTSCOUT_SITE, chatCookieOptions } from "@/lib/chatLoginConfig";
+import { CHAT_LOGIN_COOKIE, CHAT_LOGIN_STAGE_COOKIE, SHORTSCOUT_SITE, chatCookieOptions } from "@/lib/chatLoginConfig";
 import { newChatLoginSecret, chatSecretHash, chatLoginChallenge } from "@/lib/chatLoginProof";
 export async function POST(req: NextRequest) {
   const json = (data: unknown, status = 200) =>
@@ -46,5 +46,6 @@ export async function POST(req: NextRequest) {
     target.searchParams.set("chat_origin", "https://chat.robbooker.com");
   const response = json({ redirectUrl: target.href });
   response.cookies.set(CHAT_LOGIN_COOKIE, `${state}.${verifier}`, { ...chatCookieOptions, maxAge: 300 });
+  response.cookies.set(CHAT_LOGIN_STAGE_COOKIE, "", { ...chatCookieOptions, maxAge: 0 });
   return response;
 }
