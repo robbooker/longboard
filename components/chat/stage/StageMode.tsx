@@ -22,6 +22,7 @@ import StageBroadcastPanel from "./StageBroadcastPanel";
 import StageVideo from "./StageVideo";
 import StageStockPanel from "./StageStockPanel";
 import StageHands from "./StageHands";
+import ChatOnlyPopoutButton from "../popout/ChatOnlyPopoutButton";
 import handStyles from "./StageHands.module.css";
 import { useStageHand } from "./useStageHand";
 import { stageHandCountLabel } from "@/lib/chatStageHand";
@@ -238,6 +239,8 @@ export default function StageMode({
             </button>
           </>
         )}
+        {/* #542: admins only: the room's chat by itself in a small window, to park beside the broadcast software. */}
+        {admin && <ChatOnlyPopoutButton room={room} className={styles.barButton} label="Pop out chat" icon={false} />}
         <button type="button" className={styles.barButton} data-stage-exit onClick={onExit}>
           {admin ? "Back to rooms" : "Back to the room"}
         </button>
