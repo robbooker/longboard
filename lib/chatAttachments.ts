@@ -5,6 +5,14 @@ import { readPublicRoomState } from "./chatAdmin";
 import { findChatMember, CHAT_UUID } from "./chatMembers";
 import { parseChatRoom } from "./publicChat";
 export const CHAT_ATTACHMENT_BUCKET = "chat-attachments";
+/**
+ * #544: only a chat admin signed in through the browser may upload a CSV file (never a regular
+ * member, bot account, personal API token or agent — matches the strictest admin-only rule used
+ * by Booker Stock Club and AI Insights in lib/chatAccess.ts).
+ */
+export function canUploadCsvAttachment(auth: Extract<ChatAuthResult, { ok: true }>): boolean {
+  return auth.access.admin === true && !auth.access.botRooms && !auth.apiToken && !auth.agent;
+}
 export class AttachmentError extends Error {
   constructor(
     message: string,

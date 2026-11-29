@@ -97,6 +97,10 @@ try{
  const list=await scroller(page);
  const gapOf=()=>list.evaluate(s=>s.scrollHeight-s.scrollTop-s.clientHeight);
  for(let i=0;i<8;i++){await list.evaluate(s=>{s.scrollTop=s.scrollHeight;});await pause(250);if(await gapOf()<=2)break;}
+ // Wait for the newest row's seeded reactions to finish loading so a slow /api/chat/message-reactions
+ // response (deferred when openThread scrolled away on CI) doesn't grow or mutate the list mid-drag.
+ await page.waitForSelector('#chat-message-20000000-0000-4000-8000-000000000001 [data-empty="false"]');
+ for(let i=0;i<8;i++){await list.evaluate(s=>{s.scrollTop=s.scrollHeight;});await pause(250);if(await gapOf()<=2)break;}
  assert(await gapOf()<=2,'the list reaches its newest message before the drag: '+await gapOf());
  await page.evaluate(id=>{window.__mutations=0;const list=document.getElementById('chat-message-'+id).parentElement;new MutationObserver(r=>{window.__mutations+=r.length;}).observe(list,{childList:true,subtree:true,attributes:true,characterData:true});},root.id);
  const beforeDrag=await columns(page);

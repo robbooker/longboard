@@ -23,7 +23,7 @@ export function AttachmentPicker({
         type="file"
         hidden
         multiple
-        accept={attachmentAccept(uploads.scope)}
+        accept={attachmentAccept(uploads.scope, uploads.allowCsv)}
         aria-label="Attach files"
         disabled={disabled}
         onChange={(e) => {

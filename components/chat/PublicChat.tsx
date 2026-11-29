@@ -451,7 +451,7 @@ function PublicChatContent({
   } = useReplyNavigation(room, session.navigationOwner, !!pane);
   const replyTarget = noReplies ? null : navigationReplyTarget;
   const replyDrafts = useRef<Record<string, ReplyDraft>>(snapshot?.replyDrafts ?? {});
-  const uploads = useAttachments(room);
+  const uploads = useAttachments(room, isAdmin);
   const messageRetry = useRef<{ key: string; id: string } | null>(null);
 
   const navRef = useRef<HTMLElement>(null);
@@ -3321,6 +3321,7 @@ function PublicChatContent({
             readOnly={readOnlyAnnouncement}
             canAttach={canAttach}
             canCreatePolls={canCreatePolls}
+            isAdmin={isAdmin}
             depth={replyDepth}
             onBack={backReplies}
             onOpen={openReplies}
@@ -4001,6 +4002,7 @@ export default function PublicChat(props: PublicChatProps) {
                 controlledConversation={props.pane?.conversationId}
                 key={member.id}
                 member={member}
+                isAdmin={props.isAdmin}
                 deviceOwner={deviceOwner}
                 deviceContents={deviceContents}
                 target={dmTarget}
