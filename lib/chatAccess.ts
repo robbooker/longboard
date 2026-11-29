@@ -94,20 +94,30 @@ export function publicWebinarRoomAccess(access: ChatEntitlements): boolean {
 }
 
 /**
- * #549: whether this signed-in account holds a real membership or an entitlement beyond the open
- * public-webinar door. Public-only webinar guests cannot use the Reader, Direct Messages or file
- * uploads; Longboard, any ShortScout paid tier, Booker Stock Club, Rockwell and admins all pass.
- * Bots never pass. Mirrors public.chat_account_has_non_public_membership.
+ * #549: true only for a non-bot account with no real membership or entitlement beyond
+ * 'public-webinar' (missing or empty access also counts as public-only, failing closed).
+ * Bots, admins, Longboard members, ShortScout members, and any other entitlement (club,
+ * Rockwell, etc.) are NOT public-only.
  */
-export function hasNonPublicMembership(access: ChatEntitlements): boolean {
-  if (!access || access.botRooms) return false;
-  return (
+export function isPublicOnlyAccount(access: ChatEntitlements): boolean {
+  if (!access) return true;
+  if (access.botRooms) return false;
+  return !(
     access.admin ||
     access.longboard ||
     access.shortscout ||
     !!access.shortscoutMember ||
     (Array.isArray(access.member) && access.member.some((key) => key !== "public-webinar"))
   );
+}
+
+/**
+ * #549: whether this signed-in account holds a real membership or an entitlement beyond the open
+ * public-webinar door (Longboard, any ShortScout paid tier, Booker Stock Club, Rockwell, admins).
+ * Bots never pass. Mirrors public.chat_account_has_non_public_membership.
+ */
+export function hasNonPublicMembership(access: ChatEntitlements): boolean {
+  return !!access && !access.botRooms && !isPublicOnlyAccount(access);
 }
 
 export function allowedChatRooms(access: ChatEntitlements): ChatRoom[] {
@@ -162,24 +172,24 @@ export function allowedSummaryRooms(access: ChatEntitlements): ChatRoom[] {
   return canUseChatAi(access) ? allowedChatRooms(access).filter(roomHasSummaries) : [];
 }
 
-/** #330/#549: bot accounts and public-webinar-only accounts can't send, receive or read direct messages. */
+/** #330/#549: bot accounts (as on main) and public-webinar-only guests can't send, receive or read direct messages. */
 export function canUseDirectMessages(access: ChatEntitlements) {
-  return !!access && hasNonPublicMembership(access);
+  return !!access && !access.botRooms && !isPublicOnlyAccount(access);
 }
 
-/** #549: public-webinar-only accounts may send text messages only, not upload or attach files. */
+/** #549: public-webinar-only guests may send text messages only, not upload or attach files (bots keep main's rules). */
 export function canUploadChatAttachments(access: ChatEntitlements): boolean {
-  return !!access && hasNonPublicMembership(access);
+  return !isPublicOnlyAccount(access);
 }
 
-/** #549: public-webinar-only accounts cannot trigger paid AI routes (/summary, semantic search, transcription, clarity). */
+/** #549: public-webinar-only guests cannot trigger paid AI routes (/summary, semantic search, transcription, clarity). */
 export function canUseChatAi(access: ChatEntitlements): boolean {
-  return !!access && hasNonPublicMembership(access);
+  return !isPublicOnlyAccount(access);
 }
 
-/** #549: public-webinar-only accounts can read and vote in polls, not create them. */
+/** #549: public-webinar-only guests can read and vote in polls, not create them (bots keep main's rules). */
 export function canCreateChatPolls(access: ChatEntitlements): boolean {
-  return !!access && hasNonPublicMembership(access);
+  return !isPublicOnlyAccount(access);
 }
 
 export type ChatSearchRoom = "main" | "social" | "shortscout" | "developers" | "lb-review" | "runner-watch" | "webinars" | "public-webinar" | "rockwell" | "admins";

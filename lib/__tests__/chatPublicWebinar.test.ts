@@ -45,6 +45,7 @@ import {
   canUseDirectMessages,
   canWriteChatRoom,
   hasNonPublicMembership,
+  isPublicOnlyAccount,
   publicWebinarRoomAccess,
   type ChatEntitlements,
 } from "@/lib/chatAccess";
@@ -198,6 +199,59 @@ describe("#549 Public-only restrictions (Reader, DMs, attachments, AI, polls, pa
     expect(canUploadChatAttachments(clubPlusPublic)).toBe(true);
     expect(canUseChatAi(clubPlusPublic)).toBe(true);
     expect(canCreateChatPolls(clubPlusPublic)).toBe(true);
+  });
+
+  it("matches main's gate behaviour for every account kind except public-only guests and empty access", async () => {
+    const emptyAccess = {} as ChatEntitlements;
+    const memberApiTokenAuth = { ok: true as const, user: { id: "acct-tok", role: "user" }, access: lbMember, apiToken: true };
+    const agentAuth = {
+      ok: true as const,
+      user: { id: "acct-agent", role: "user" },
+      access: lbMember,
+      apiToken: true,
+      agent: { id: "agent-1", name: "Helper", ownerId: "acct-agent", readRooms: ["social"], postRooms: ["social"], dm: false, react: false, thread: false, perMinute: 10, perDay: 100, maxTurns: 6 },
+    };
+
+    const matrix: Array<{
+      kind: string;
+      access: ChatEntitlements;
+      publicOnly: boolean;
+      reader: boolean;
+      dm: boolean;
+      attach: boolean;
+      ai: boolean;
+      polls: boolean;
+      summaryRoomsNonEmpty: boolean;
+    }> = [
+      { kind: "Longboard member", access: lbMember, publicOnly: false, reader: true, dm: true, attach: true, ai: true, polls: true, summaryRoomsNonEmpty: true },
+      { kind: "Longboard non-boardroom", access: lbNonBoardroom, publicOnly: false, reader: true, dm: true, attach: true, ai: true, polls: true, summaryRoomsNonEmpty: true },
+      { kind: "SS mastermind", access: ssMastermind, publicOnly: false, reader: true, dm: true, attach: true, ai: true, polls: true, summaryRoomsNonEmpty: true },
+      { kind: "Other SS tier", access: ssOtherTier, publicOnly: false, reader: true, dm: true, attach: true, ai: true, polls: true, summaryRoomsNonEmpty: true },
+      { kind: "Club buyer", access: clubOnly, publicOnly: false, reader: true, dm: true, attach: true, ai: true, polls: true, summaryRoomsNonEmpty: true },
+      { kind: "Rockwell-only", access: rockwellOnly, publicOnly: false, reader: true, dm: true, attach: true, ai: true, polls: true, summaryRoomsNonEmpty: true },
+      { kind: "Public-only guest", access: publicOnly, publicOnly: true, reader: false, dm: false, attach: false, ai: false, polls: false, summaryRoomsNonEmpty: false },
+      { kind: "Empty access ({})", access: emptyAccess, publicOnly: true, reader: false, dm: false, attach: false, ai: false, polls: false, summaryRoomsNonEmpty: false },
+      { kind: "No-entitlement access", access: none, publicOnly: true, reader: false, dm: false, attach: false, ai: false, polls: false, summaryRoomsNonEmpty: false },
+      { kind: "Admin", access: admin, publicOnly: false, reader: true, dm: true, attach: true, ai: true, polls: true, summaryRoomsNonEmpty: true },
+      { kind: "Bot account", access: bot, publicOnly: false, reader: false, dm: false, attach: true, ai: true, polls: true, summaryRoomsNonEmpty: true },
+      { kind: "Member API token", access: memberApiTokenAuth.access, publicOnly: false, reader: true, dm: true, attach: true, ai: true, polls: true, summaryRoomsNonEmpty: true },
+      { kind: "Agent", access: agentAuth.access, publicOnly: false, reader: true, dm: true, attach: true, ai: true, polls: true, summaryRoomsNonEmpty: true },
+    ];
+
+    for (const row of matrix) {
+      expect(isPublicOnlyAccount(row.access), `${row.kind}: isPublicOnlyAccount`).toBe(row.publicOnly);
+      expect(await canUseReader("acct-x", row.access), `${row.kind}: canUseReader`).toBe(row.reader);
+      expect(canUseDirectMessages(row.access), `${row.kind}: canUseDirectMessages`).toBe(row.dm);
+      expect(canUploadChatAttachments(row.access), `${row.kind}: canUploadChatAttachments`).toBe(row.attach);
+      expect(canUseChatAi(row.access), `${row.kind}: canUseChatAi`).toBe(row.ai);
+      expect(canCreateChatPolls(row.access), `${row.kind}: canCreateChatPolls`).toBe(row.polls);
+      expect(allowedSummaryRooms(row.access).length > 0, `${row.kind}: allowedSummaryRooms`).toBe(row.summaryRoomsNonEmpty);
+    }
+    // Missing/undefined access fails closed as public-only.
+    expect(isPublicOnlyAccount(undefined as unknown as ChatEntitlements)).toBe(true);
+    expect(canUploadChatAttachments(undefined as unknown as ChatEntitlements)).toBe(false);
+    expect(canUseChatAi(undefined as unknown as ChatEntitlements)).toBe(false);
+    expect(canCreateChatPolls(undefined as unknown as ChatEntitlements)).toBe(false);
   });
 
   it("enforces attachment, DM, AI, poll-create and search-scope blocks on the server routes", async () => {
