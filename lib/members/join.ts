@@ -1,6 +1,14 @@
 import { createHash, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { memberKeys } from "@/lib/memberAccess";
+import { canAccessChatRoom, type ChatEntitlements } from "@/lib/chatAccess";
+import { accessHasEntitlement, memberKeys } from "@/lib/memberAccess";
+import { JOIN_DOORS, doorHasEntitlement, type JoinDoorKey } from "@/lib/members/doors";
+
+/** Whether an already-signed-in browser already has access to this door's destination. */
+export function doorHasSessionAccess(door: JoinDoorKey, access: ChatEntitlements): boolean {
+  const rule = JOIN_DOORS[door].sessionAccess;
+  return "room" in rule ? canAccessChatRoom(access, rule.room) : accessHasEntitlement(access, rule.entitlement);
+}
 
 /**
  * #384: the Booker Stock Club sign-up. The buyer proves the purchase email with a six-digit code
@@ -32,8 +40,8 @@ export type JoinStatus =
   | { status: "inactive" }
   | { status: "longboard_account" };
 
-/** Whether this email (or checkout session) has club access yet. */
-export async function joinStatus(db: SupabaseClient, by: { email?: string; sessionId?: string }): Promise<JoinStatus> {
+/** Whether this email (or checkout session) has access for this door yet. */
+export async function joinStatus(db: SupabaseClient, by: { email?: string; sessionId?: string }, door: JoinDoorKey = "club"): Promise<JoinStatus> {
   let email = by.email ?? null;
   if (by.sessionId) {
     const { data, error } = await db
@@ -50,7 +58,7 @@ export async function joinStatus(db: SupabaseClient, by: { email?: string; sessi
   if (!email) return { status: "pending" };
   const { data, error } = await db.rpc("member_email_entitlements", { p_email: email });
   if (error) throw new Error("status_unavailable");
-  if (!memberKeys(data).length) return { status: by.sessionId ? "inactive" : "pending" };
+  if (!doorHasEntitlement(door, memberKeys(data))) return { status: by.sessionId ? "inactive" : "pending" };
   if (await isLongboardEmail(db, email)) return { status: "longboard_account" };
   // The email comes back only to the holder of the checkout session id, to fill in the form.
   return by.sessionId ? { status: "ready", email } : { status: "ready" };
@@ -116,26 +124,33 @@ export async function redeemJoinCode(db: SupabaseClient, email: string, code: un
 const escapeHtml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+/** Build the six-digit code email payload for a door. */
+export function buildJoinCodeEmail(code: string, door: JoinDoorKey = "club") {
+  const config = JOIN_DOORS[door];
+  return {
+    subject: config.codeEmailSubject(code),
+    text: config.codeEmailText(code),
+    html: `<div style="font-family:Georgia,serif;line-height:1.5;color:#17211f">
+<p style="margin:0 0 12px;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:#a8342e">${escapeHtml(config.codeEmailEyebrow)}</p>
+<p style="margin:0 0 8px;font-size:16px">Your sign-in code:</p>
+<p style="margin:0 0 18px;font-size:32px;font-weight:700;letter-spacing:6px">${escapeHtml(code)}</p>
+<p style="margin:0;font-size:14px;color:#53605a">It works for 10 minutes. If you didn't ask for it, you can ignore this email.</p></div>`,
+    tags: [{ name: "kind", value: config.codeEmailTag }],
+  };
+}
+
 /** The code email, through Resend (RESEND_API_KEY; from MEMBERS_FROM_EMAIL). */
-export async function sendJoinCodeEmail(email: string, code: string): Promise<boolean> {
+export async function sendJoinCodeEmail(email: string, code: string, door: JoinDoorKey = "club"): Promise<boolean> {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.MEMBERS_FROM_EMAIL;
   if (!apiKey || !from) return false;
-  const text = `Your Booker Stock Club sign-in code is ${code}\n\nIt works for 10 minutes. If you didn't ask for it, you can ignore this email.`;
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       from,
       to: [email],
-      subject: `${code} is your Booker Stock Club code`,
-      text,
-      html: `<div style="font-family:Georgia,serif;line-height:1.5;color:#17211f">
-<p style="margin:0 0 12px;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:#a8342e">Booker Stock Club</p>
-<p style="margin:0 0 8px;font-size:16px">Your sign-in code:</p>
-<p style="margin:0 0 18px;font-size:32px;font-weight:700;letter-spacing:6px">${escapeHtml(code)}</p>
-<p style="margin:0;font-size:14px;color:#53605a">It works for 10 minutes. If you didn't ask for it, you can ignore this email.</p></div>`,
-      tags: [{ name: "kind", value: "club-sign-in" }],
+      ...buildJoinCodeEmail(code, door),
     }),
     signal: AbortSignal.timeout(8000),
   }).catch(() => null);
