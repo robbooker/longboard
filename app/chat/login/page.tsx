@@ -1,4 +1,5 @@
 import { parseChatRoom } from "@/lib/publicChat";
+import { parseJoinStage } from "@/lib/members/doors";
 import Link from "next/link";
 import { chatLoginFonts } from "@/components/login/chatLoginFonts";
 import styles from "@/components/login/ChatLogin.module.css";
@@ -11,6 +12,20 @@ export default async function ChatLogin({
   const params = await searchParams;
   const room = parseChatRoom(params.room) ?? "main";
   const query = `room=${room}${params.popout === "1" ? "&popout=1" : ""}${params.stage === "1" ? "&stage=1" : ""}`;
+  const rockwellFirst = room === "rockwell" || room === "rockwell-announcements";
+  const rockwellStage = room === "rockwell" && parseJoinStage(params.stage);
+  const rockwellOption = (
+    <a className={rockwellFirst ? styles.option : `${styles.option} ${styles.secondary}`} href={rockwellStage ? "/join/rockwell?stage=1" : "/join/rockwell"}>
+      <span className={styles.optionTop}>
+        <strong>Rockwell Team</strong>
+        <span aria-hidden="true">↗</span>
+      </span>
+      <span className={styles.optionDetail}>Team members · sign in with your email</span>
+      <span className={styles.optionAction}>
+        Sign in with your email <span aria-hidden="true">→</span>
+      </span>
+    </a>
+  );
   return (
     <div className={`${styles.page} ${chatLoginFonts}`}>
       <header className={styles.header}>
@@ -45,6 +60,7 @@ export default async function ChatLogin({
           <p className={styles.eyebrow}>MEMBER ACCESS</p>
           <h2 id="membership-title">Sign in to chat.</h2>
           <p className={styles.subheading}>Choose your membership to get started.</p>
+          {rockwellFirst && rockwellOption}
           <Link className={styles.option} href={`/login?next=${encodeURIComponent(`/chat?${query}`)}`}>
             <span className={styles.optionTop}>
               <strong>Longboard</strong>
@@ -75,6 +91,7 @@ export default async function ChatLogin({
               Sign in with your email <span aria-hidden="true">→</span>
             </span>
           </a>
+          {!rockwellFirst && rockwellOption}
           <p className={styles.linkNote}>
             <strong>Have both?</strong> Sign in with Longboard, then connect ShortScout from the chat menu.
           </p>
