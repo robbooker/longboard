@@ -38,7 +38,7 @@ try{
  await page.click('button[aria-label="Close replies"]');
  let input=await page.$('input[type="file"][aria-label="Attach files"]');await input.uploadFile('/tmp/chat-reject.pdf');await page.waitForFunction(()=>document.querySelector('ul[aria-label="Attachment drafts"]')?.textContent.includes('did not pass'));
  assert.equal(await page.$eval('button[type="submit"][data-state]',e=>e.disabled),true);await page.click('button[aria-label="Remove chat-reject.pdf"]');
- input=await page.$('input[type="file"][aria-label="Attach files"]');await input.uploadFile('/tmp/chat-bad.txt');await page.waitForFunction(()=>document.body.textContent.includes('Choose a PDF, JPEG, PNG, GIF or WAV voice file.'));
+ input=await page.$('input[type="file"][aria-label="Attach files"]');await input.uploadFile('/tmp/chat-bad.txt');await page.waitForFunction(()=>document.body.textContent.includes('Choose a PDF, JPEG, PNG, GIF, CSV or WAV voice file.'));
  // Clipboard image is only a draft, never an immediate message.
  await page.evaluate(base64=>{const bytes=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));const dt=new DataTransfer();dt.items.add(new File([bytes],'pasted.gif',{type:'image/gif'}));document.querySelector('textarea[aria-label="Message LB"]').dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));},gif.toString('base64'));
  await page.waitForFunction(()=>document.querySelector('ul[aria-label="Attachment drafts"]')?.textContent.includes('Ready to send'));

@@ -135,6 +135,8 @@ export const TESTS = [
   // #499: at 9:00 AM New York on a weekday, so its alerts always fall in today's Eastern day.
   { name: 'chat-gainers-alert-news', env: ['gainersLookup'], clock: '09:00' },
   { name: 'chat-members-join', env: ['members'], timeout: 360 },
+  // #545: Rockwell Team email-code door; reuses the members preload (fake Resend, no email sent).
+  { name: 'chat-rockwell-door', preload: 'chat-members-join-preload.mjs', env: ['members'], timeout: 360 },
   // #390: the welcome email and one-tap sign-in; the same fake Stripe and Resend as chat-members-join.
   { name: 'chat-members-welcome', preload: 'chat-members-join-preload.mjs', env: ['members'], timeout: 360 },
   { name: 'chat-gainers-table', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },

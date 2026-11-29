@@ -110,6 +110,7 @@ export default function ChatReplyPanel({
   room,
   paused,
   readOnly = false,
+  isAdmin = false,
   depth,
   draft,
   onBack,
@@ -131,6 +132,7 @@ export default function ChatReplyPanel({
   room: ChatRoom;
   paused: boolean;
   readOnly?: boolean;
+  isAdmin?: boolean;
   depth: number;
   draft: ReplyDraft;
   onBack: () => void;
@@ -220,7 +222,7 @@ export default function ChatReplyPanel({
     .slice(-200)
     .map((reply) => reply.id)
     .join(",");
-  const uploads = useAttachments(room);
+  const uploads = useAttachments(room, isAdmin);
   const revision = useRef(0),
     pageBusy = useRef(0);
   const acknowledged = useRef(new Map<string, { message: PublicChatMessage; expires: number }>());

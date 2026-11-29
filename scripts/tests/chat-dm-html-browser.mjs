@@ -24,18 +24,23 @@ const roomInput=p=>p.evaluateHandle(()=>[...document.querySelectorAll('input[typ
 try{
  const alice=await login('alice@example.test',1280),bob=await login('bob@example.test',390),mallory=await login('mallory@example.test',1000);
  // Rooms: the picker never offers HTML, a forced pick is refused with the room wording, and the API refuses it too.
- for(const [p,size] of [[alice,'computer'],[bob,'phone']]){
-  const input=await roomInput(p);assert.equal(await input.evaluate(e=>e.accept),'.pdf,.jpg,.jpeg,.png,.gif,.wav');
+ // Alice is an admin (offered CSV too); Bob is a member (unchanged non-admin picker and error).
+ for(const [p,size,admin] of [[alice,'computer',true],[bob,'phone',false]]){
+  const input=await roomInput(p);assert.equal(await input.evaluate(e=>e.accept),admin?'.pdf,.jpg,.jpeg,.png,.gif,.wav,.csv':'.pdf,.jpg,.jpeg,.png,.gif,.wav');
+  const expectedError=admin?'Choose a PDF, JPEG, PNG, GIF, CSV or WAV voice file.':'Choose a PDF, JPEG, PNG, GIF or WAV voice file.';
   await input.uploadFile(files.page);
-  await p.waitForFunction(()=>[...document.querySelectorAll('[role=alert]')].some(e=>e.textContent==='Choose a PDF, JPEG, PNG, GIF or WAV voice file.'));
+  await p.waitForFunction(msg=>[...document.querySelectorAll('[role=alert]')].some(e=>e.textContent===msg),{},expectedError);
   assert.equal(await p.$('ul[aria-label="Attachment drafts"]'),null);await shot(p,`room-refuses-html-${size}`);
  }
- const roomApi=await alice.evaluate(async size=>{const r=await fetch('/api/chat/attachments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room:'main',filename:'x.html',mime_type:'text/html',byte_size:size})});return {status:r.status,data:await r.json()};},html.length);
- assert.equal(roomApi.status,400);assert.equal(roomApi.data.error,'Choose a PDF, JPEG, PNG, GIF or WAV voice file.');
+ for(const [p,room,expectedError] of [[alice,'main','Choose a PDF, JPEG, PNG, GIF, CSV or WAV voice file.'],[bob,'social','Choose a PDF, JPEG, PNG, GIF or WAV voice file.']]){
+  const roomApi=await p.evaluate(async(room,size)=>{const r=await fetch('/api/chat/attachments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room,filename:'x.html',mime_type:'text/html',byte_size:size})});return {status:r.status,data:await r.json()};},room,html.length);
+  assert.equal(roomApi.status,400);assert.equal(roomApi.data.error,expectedError);
+ }
  // DM: open the conversation on both sides.
  const conversation=(await api(alice)).data.conversations.find(c=>c.otherName==='Bob');if(conversation.status==='pending')assert.equal((await api(alice,{action:'accept',target:conversation.id})).status,200);
  for(const [p,name] of [[alice,'Bob'],[bob,'Alice']]){await p.evaluate(()=>window.dispatchEvent(new Event('chat-inbox-refresh')));await select(p,name);}
- for(const p of [alice,bob])assert.equal(await p.$eval(`${dm} input[type=file]`,e=>e.accept),'.pdf,.jpg,.jpeg,.png,.gif,.wav,.html,.htm');
+ assert.equal(await alice.$eval(`${dm} input[type=file]`,e=>e.accept),'.pdf,.jpg,.jpeg,.png,.gif,.wav,.html,.htm,.csv');
+ assert.equal(await bob.$eval(`${dm} input[type=file]`,e=>e.accept),'.pdf,.jpg,.jpeg,.png,.gif,.wav,.html,.htm');
  // Bytes that are not text are refused after upload, before anything is shared.
  await (await alice.$(`${dm} input[type=file]`)).uploadFile(files.bad);
  await alice.waitForFunction(scope=>document.querySelector(scope)?.textContent.includes('The file contents do not match its type.'),{timeout:20000},dm);
