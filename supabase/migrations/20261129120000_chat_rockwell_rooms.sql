@@ -176,9 +176,10 @@ alter policy "members read chat messages" on public.longboard_chat_messages
 -- #541 THE ROCKWELL RULE, in one place. Every room function below asks this and nothing else, so a
 -- change to who has the Rockwell rooms replaces this one function (create or replace) and no other.
 -- True when the account
---  * is a Longboard member: its chat account is tied to a Longboard profile
---    (chat_accounts.longboard_user_id -> profiles), the same test the rules for 'main' and for
---    admins start from. No Boardroom cohort tag is asked for. Or
+--  * is a Longboard member: the account is a Longboard profile (profiles.id, the test the
+--    every-member rooms such as 'social' use) or its chat account is tied to one
+--    (chat_accounts.longboard_user_id -> profiles, the test the rules for 'main' and for admins
+--    start from). No Boardroom cohort tag is asked for. Or
 --  * is a ShortScout chat member: a verified ShortScout mastermind membership, exactly the rule of
 --    the 'shortscout' room. Or
 --  * holds an active 'rockwell' entitlement (#384: an admin grants it to a named member on
@@ -195,7 +196,8 @@ create function public.chat_account_has_rockwell(p_account uuid,p_recipient bool
 language sql stable set search_path='' as $$
  select (
    -- A Longboard member.
-   exists(select 1 from public.chat_accounts a join public.profiles p on p.id=a.longboard_user_id where a.id=p_account)
+   (exists(select 1 from public.profiles where id=p_account)
+    or exists(select 1 from public.chat_accounts a join public.profiles p on p.id=a.longboard_user_id where a.id=p_account))
    -- ROCKWELL RULE: "either" membership. For "both", change the OR on the next line to AND
    -- (and || to && on the marked line of rockwellRoomAccess in lib/chatAccess.ts).
    OR

@@ -124,6 +124,14 @@ const gainersBuyer=await buyer('gainers-buyer@example.test',['gainers','reader',
 const readerOnly=await buyer('reader-only@example.test',['reader']);
 const monthly=await tier('monthly'),annual=await tier('annual'),lifetime=await tier('lifetime'),lapsed=await account();
 const plain=await profile('plain-profile@example.test');
+// A Longboard profile whose chat account row does not point back at it, and a chat account of
+// another id that is tied to a Longboard profile (a linked sign-in): both are Longboard members.
+const unlinked=crypto.randomUUID();
+await db.query('insert into auth.users values($1)',[unlinked]);await db.query(`insert into profiles values($1,'unlinked-profile@example.test','user')`,[unlinked]);
+await db.query('insert into chat_accounts(id) values($1) on conflict(id) do update set longboard_user_id=null',[unlinked]);
+const tied=crypto.randomUUID(),tiedTo=crypto.randomUUID();
+await db.query('insert into auth.users values($1)',[tiedTo]);await db.query(`insert into profiles values($1,'tied-profile@example.test','user')`,[tiedTo]);
+await db.query('insert into chat_accounts(id,longboard_user_id) values($1,$2)',[tied,tiedTo]);
 const YES=[true,true,true],NO=[false,false,false];
 // (Mallory's tag is cohort 3: a Longboard profile outside the Boardroom, with no LB room.)
 eq([await has(bob,'main'),await has(mallory,'main'),await has(plain,'main')],[true,false,false],'(Bob is in the Boardroom; Mallory and a plain profile are not)');
@@ -132,6 +140,8 @@ const people2=[
  [bob,YES,'a Longboard member in the Boardroom'],
  [mallory,YES,'a Longboard member outside the Boardroom'],
  [plain,YES,'a Longboard profile with nothing else'],
+ [unlinked,YES,'a Longboard profile whose chat account row is not tied back to it'],
+ [tied,YES,'a chat account tied to a Longboard profile'],
  [scout,YES,'a ShortScout mastermind member'],
  [grantee.account,YES,'a member granted the rockwell entitlement and nothing else'],
  [alice,YES,'an admin'],

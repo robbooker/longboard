@@ -37,8 +37,8 @@ const options=page=>page.$$eval(room+' option',nodes=>nodes.map(n=>[n.value,n.te
 const dev=['developers','Developers'],review=['lb-review','LB Review'],watch=['runner-watch','Runner Watch'];
 // #537: Webinars is a conversation room everyone here has, so it is a search scope for each of them.
 const webinars=['webinars','Webinars'];
-// #541: Rockwell Webinar is a search scope for a Longboard member and for an SS mastermind member; a member
-// of another paid ShortScout tier (the "social" list) does not have the room, so it is not offered.
+// #541: Rockwell Webinar is a search scope for a Longboard member (in the Boardroom or not) and for an SS
+// mastermind member; a member of another paid ShortScout tier (the "social" list) does not have the room, so it is not offered.
 const rockwell=['rockwell','Rockwell Webinar'];
 const expected={all:[['main','LB'],['shortscout','SS'],['social','Social'],['lb-social','LB + Social'],['ss-social','SS + Social'],dev,review,watch,webinars,rockwell,['admins','Admins']],lb:[['main','LB'],['social','Social'],['lb-social','LB + Social'],dev,review,watch,webinars,rockwell],ss:[['shortscout','SS'],['social','Social'],['ss-social','SS + Social'],dev,review,watch,webinars,rockwell],social:[['social','Social'],dev,review,watch,webinars]};
 const api=(page,path)=>page.evaluate(async path=>{const r=await fetch(path,{cache:'no-store'});return {status:r.status,data:await r.json()};},path);
@@ -66,7 +66,7 @@ try{
  const roomGate=await hold(lb,r=>new URL(r.url()).pathname==='/api/chat/search'&&new URL(r.url()).searchParams.get('room')==='main');await lb.select(room,'main');await roomGate.ready();await lb.click('#chat-room-navigation a[href="/chat?room=social"]');await ready(lb,'textarea[aria-label="Message Social"]');await roomGate.finish();await lb.click('button[aria-label="Search chat"]');await ready(lb,query);assert.equal(await lb.$eval(query,e=>e.value),'');assert.equal((await bodies(lb)).length,0);assert.equal(await lb.$eval(room,e=>e.value),'social');
  // LB cohort requirements are independent of having an account; normal LB cannot see SS.
  await sql("update profiles set role='user' where id=$1",[alice.id]);await open(lb);assert.deepEqual(await options(lb),expected.lb);for(const scope of ['shortscout','ss-social'])assert.equal((await api(lb,`/api/chat/search?q=SSSearch&mode=meaning&room=${scope}`)).status,403);
- await sql('delete from user_tags where user_id=$1',[alice.id]);await open(lb,'/chat?room=social');assert.deepEqual(await options(lb),expected.social);assert.equal((await api(lb,'/api/chat/search?q=SSSearch&room=lb-social')).status,403);await sql("insert into user_tags(user_id,tag) values($1,'boardroom-cohort-1')",[alice.id]);
+ await sql('delete from user_tags where user_id=$1',[alice.id]);await open(lb,'/chat?room=social');assert.deepEqual(await options(lb),[...expected.social,rockwell]);assert.equal((await api(lb,'/api/chat/search?q=SSSearch&room=lb-social')).status,403);await sql("insert into user_tags(user_id,tag) values($1,'boardroom-cohort-1')",[alice.id]);
  console.log('PASS held scope response discarded; actual LB cohort and SS access boundaries.');
  const ssContext=await browser.createBrowserContext();await ssContext.setCookie({name:'lb-chat-session',value:identity.scoutToken,url:base,httpOnly:true});const ss=await pageFor(ssContext);await control('source',{level:'mastermind',expire:true});await open(ss,'/chat?room=shortscout');assert.deepEqual(await options(ss),expected.ss);assert.equal(await ss.$eval(room,e=>e.value),'shortscout');
  await search(ss,'ss-social','meaning');assert((await ss.$$eval(searchPane+' article small',nodes=>nodes.map(n=>n.textContent.split(' · ')[1]))).every(label=>['SS','Social'].includes(label)));assert.equal((await sql('select requests from longboard_chat_search_budget where user_id=$1',[identity.scoutId]))[0].requests>0,true);
