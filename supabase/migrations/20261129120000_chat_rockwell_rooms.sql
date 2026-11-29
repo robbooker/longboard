@@ -17,8 +17,8 @@
 --    chat_stage_broadcast_recording, unchanged).
 --
 -- Who has them (one rule for both rooms)
---  * public.chat_account_has_rockwell (new): a Longboard member, a ShortScout chat (mastermind)
---    member, or the 'rockwell' entitlement. See the function. chat_account_has_room, chat_account_room_recipient_eligible and
+--  * public.chat_account_has_rockwell (new): the LB chat, the SS chat, or the 'rockwell'
+--    entitlement. See the function. chat_account_has_room, chat_account_room_recipient_eligible and
 --    chat_account_rooms ask it; the four room-member functions accept the slugs. Admins have both
 --    rooms, like every room; a bot account only if its own list names them (none does). Agents are
 --    not offered them (chat_agent_rooms unchanged).
@@ -176,32 +176,34 @@ alter policy "members read chat messages" on public.longboard_chat_messages
 -- #541 THE ROCKWELL RULE, in one place. Every room function below asks this and nothing else, so a
 -- change to who has the Rockwell rooms replaces this one function (create or replace) and no other.
 -- True when the account
---  * is a Longboard member: the account is a Longboard profile (profiles.id, the test the
---    every-member rooms such as 'social' use) or its chat account is tied to one
---    (chat_accounts.longboard_user_id -> profiles, the test the rules for 'main' and for admins
---    start from). No Boardroom cohort tag is asked for. Or
---  * is a ShortScout chat member: a verified ShortScout mastermind membership, exactly the rule of
---    the 'shortscout' room. Or
+--  * has the LB chat: exactly the rule of the 'main' room as chat_account_has_room and
+--    chat_account_room_recipient_eligible both write it (the chat account's Longboard profile,
+--    reached through chat_accounts.longboard_user_id, carries a Boardroom cohort tag). A Longboard
+--    profile without the cohort tag has no LB room and does not count. Or
+--  * has the SS chat: a verified ShortScout mastermind membership, exactly the rule of the
+--    'shortscout' room. Or
 --  * holds an active 'rockwell' entitlement (#384: an admin grants it to a named member on
 --    /admin/members; purchases never grant it).
--- Not enough on their own: another paid ShortScout tier (monthly, annual, lifetime: Social but no
--- SS room) and a Booker Stock Club purchase (the 'gainers' and 'club-room' entitlements).
+-- Not enough on their own: a Longboard profile outside the Boardroom, another paid ShortScout tier
+-- (monthly, annual, lifetime: Social but no SS room) and a Booker Stock Club purchase (the
+-- 'gainers' and 'club-room' entitlements).
 -- Admins and bot accounts are decided before this is asked, as for every room (an admin has every
 -- room; a bot only the rooms its own list names).
 -- p_recipient: false reads the ShortScout membership the way chat_account_has_room does (the member
 -- acting now); true reads it the way chat_account_room_recipient_eligible does (someone being told
--- or listed). The rule itself is the same.
+-- or listed). The rule itself is the same, and the LB chat is read the same way in both.
 -- The app's copy of the rule: rockwellRoomAccess in lib/chatAccess.ts.
 create function public.chat_account_has_rockwell(p_account uuid,p_recipient boolean default false) returns boolean
 language sql stable set search_path='' as $$
  select (
-   -- A Longboard member.
-   (exists(select 1 from public.profiles where id=p_account)
-    or exists(select 1 from public.chat_accounts a join public.profiles p on p.id=a.longboard_user_id where a.id=p_account))
-   -- ROCKWELL RULE: "either" membership. For "both", change the OR on the next line to AND
+   -- The LB chat: the 'main' room's rule, copied as it stands in chat_account_has_room.
+   exists(
+    select 1 from public.chat_accounts a join public.profiles p on p.id=a.longboard_user_id join public.user_tags t on t.user_id=p.id
+    where a.id=p_account and t.tag in ('boardroom-cohort-1','boardroom-cohort-2'))
+   -- ROCKWELL RULE: "either" chat. For "both", change the OR on the next line to AND
    -- (and || to && on the marked line of rockwellRoomAccess in lib/chatAccess.ts).
    OR
-   -- A ShortScout chat member: the 'shortscout' room's rule.
+   -- The SS chat: the 'shortscout' room's rule.
    coalesce(case when p_recipient then public.chat_shortscout_recipient_identity(p_account) else public.chat_shortscout_identity(p_account) end->>'membership_level','')='mastermind'
   )
   -- Or the 'rockwell' entitlement, granted by hand.

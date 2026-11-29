@@ -2,9 +2,10 @@
 // "rockwell-announcements" is its announcement room (as LB and SS Announcements), which also holds
 // the recordings of Rockwell's webinars. The rules in lib/chatAccess.ts and the room lists; the
 // database has the same rules (scripts/tests/chat-rockwell-rooms-database.mjs checks the real functions).
-//  - who can open them: a Longboard member, a ShortScout chat (mastermind) member, a member with
-//    the "rockwell" entitlement, an admin. Not a ShortScout member of another paid tier alone, not a
-//    Booker Stock Club buyer alone, not a bot account, nobody signed out;
+//  - who can open them: a member with the LB chat (Longboard, in the Boardroom), a member with the
+//    SS chat (the ShortScout mastermind), a member with the "rockwell" entitlement, an admin. Not a
+//    Longboard profile outside the Boardroom alone, not a ShortScout member of another paid tier
+//    alone, not a Booker Stock Club buyer alone, not a bot account, nobody signed out;
 //  - Rockwell: everyone who can open it posts and replies; it offers live video, search and summaries;
 //  - Rockwell Announcements: admins post, members read and react; no live video, search or summaries;
 //    a video link in a post there gets a player and becomes the recording on Rockwell's last notice;
@@ -55,8 +56,9 @@ const granted: ChatEntitlements = { ...none, member: ["rockwell"] };
 const admin: ChatEntitlements = { ...none, longboard: true, admin: true };
 const members: [string, ChatEntitlements][] = [
   ["an LB-only member in the Boardroom", lb],
-  ["an LB-only member outside the Boardroom", { ...none, longboard: true }],
   ["an SS-only (mastermind) member", ss],
+  ["a Longboard profile outside the Boardroom with the SS chat", { ...none, longboard: true, shortscout: true }],
+  ["a Longboard profile outside the Boardroom granted the entitlement", { ...none, longboard: true, member: ["rockwell"] }],
   ["a member with both the LB chat and the SS chat", both],
   ["a member granted the rockwell entitlement and nothing else", granted],
   ["an SS member of another paid tier granted the entitlement", { ...none, shortscoutMember: true, member: ["rockwell"] }],
@@ -64,6 +66,10 @@ const members: [string, ChatEntitlements][] = [
 ];
 const outsiders: [string, ChatEntitlements][] = [
   ["someone with no membership (signed out resolves to no access at all)", none],
+  ["a Longboard profile outside the Boardroom (no LB room)", { ...none, longboard: true, boardroom: false }],
+  ["a Longboard profile whose Boardroom answer is missing (fails closed)", { ...none, longboard: true }],
+  ["a Boardroom flag without a Longboard profile", { ...none, boardroom: true }],
+  ["a Longboard profile outside the Boardroom on another paid ShortScout tier", { ...none, longboard: true, shortscoutMember: true }],
   ["an SS member of another paid tier only (Social, but no SS room)", { ...none, shortscoutMember: true }],
   ["a Booker Stock Club buyer only (club-room)", { ...none, member: ["club-room"] }],
   ["a Booker Stock Club buyer only (the Gainers rule)", { ...none, member: ["gainers", "reader"] }],
@@ -116,17 +122,21 @@ describe("who can open them: one rule for both rooms", () => {
   it("an admin has both, as every room", () => {
     for (const room of ROOMS) expect(canAccessChatRoom(admin, room)).toBe(true);
   });
-  it("the rule is either membership: LB alone is enough, SS alone is enough, and nothing less is", () => {
+  it("the rule is either chat: the LB room alone is enough, the SS room alone is enough, and nothing less is", () => {
     expect(rockwellRoomAccess(lb)).toBe(true);
     expect(rockwellRoomAccess(ss)).toBe(true);
     expect(rockwellRoomAccess(both)).toBe(true);
+    expect(rockwellRoomAccess({ ...none, longboard: true })).toBe(false);
     expect(rockwellRoomAccess({ ...none, shortscoutMember: true })).toBe(false);
     expect(rockwellRoomAccess({ ...none, member: ["club-room", "gainers"] })).toBe(false);
-    // "SS member" is the SS room's own rule: whoever has the "shortscout" room has Rockwell.
-    for (const access of [none, ss, { ...none, shortscoutMember: true }, { ...none, member: ["club-room"] }])
-      expect(rockwellRoomAccess(access)).toBe(canAccessChatRoom(access, "shortscout"));
-    // Everyone else who has Webinars but not Rockwell: the other paid tiers and the club's buyers.
-    for (const [, access] of outsiders.slice(1, 5)) expect(canAccessChatRoom(access, "webinars")).toBe(true);
+    // Without a grant it is exactly "has the LB room or has the SS room", whoever it is.
+    for (const access of [none, lb, ss, both, { ...none, longboard: true }, { ...none, longboard: true, boardroom: false }, { ...none, boardroom: true }, { ...lb, shortscoutMember: true }, { ...none, shortscoutMember: true }, { ...none, member: ["club-room"] }] as ChatEntitlements[])
+      expect(rockwellRoomAccess(access)).toBe(canAccessChatRoom(access, "main") || canAccessChatRoom(access, "shortscout"));
+    // Everyone who has Webinars but not Rockwell: Longboard profiles outside the Boardroom, the other paid tiers and the club's buyers.
+    for (const access of [{ ...none, longboard: true }, { ...none, shortscoutMember: true }, { ...none, member: ["club-room"] }, { ...none, member: ["gainers", "reader"] }] as ChatEntitlements[]) {
+      expect(canAccessChatRoom(access, "webinars")).toBe(true);
+      expect(rockwellRoomAccess(access)).toBe(false);
+    }
   });
   it("an entitlement that was taken back or ended is no longer in the list, so the rooms go with it", () => {
     expect(rockwellRoomAccess({ ...none, member: [] })).toBe(false);

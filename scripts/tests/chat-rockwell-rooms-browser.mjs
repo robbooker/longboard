@@ -8,8 +8,9 @@
 //  - Ably is a hub in this test (127.0.0.1:54841, as chat-webinars-room-browser.mjs): the server's
 //    publishes reach the pages through it, so "without a reload" is the real signal path.
 // Synthetic members and messages only. "Rockwell Host" (Alice) is a chat admin; "Sample Member"
-// (Bob) and "Second Member" (Mallory) are Longboard members, so they have the rooms; "Other Tier"
-// is a ShortScout member of another paid tier in the database, who does not.
+// (Bob) and "Second Member" (Mallory) are Longboard members in the Boardroom (they have the LB
+// chat), so they have the rooms; "Other Tier" is a ShortScout member of another paid tier in the
+// database, who does not, and neither does a Longboard profile outside the Boardroom.
 //  1. signed out, /chat?room=rockwell&stage=1 goes to /chat/login?room=rockwell; signed in with
 //     nothing live, the same link shows the room, with its composer; the sidebar has a "Rockwell
 //     Team" heading directly below Announcements, with "Webinar" and "Announcements" under it; the
@@ -183,6 +184,10 @@ await sql("update profiles set role='user' where email in ('bob@example.test','m
 // Neutral chat names for the pictures.
 await sql(`update longboard_chat_members m set display_name=n.name from (values('alice@example.test','Rockwell Host'),('bob@example.test','Sample Member'),('mallory@example.test','Second Member')) n(email,name),profiles p where p.email=n.email and m.user_id=p.id`);
 const members=Object.fromEntries((await sql('select user_id,id from longboard_chat_members where user_id=any($1::uuid[])',[[ALICE,BOB,MALLORY]])).map(r=>[r.user_id,r.id]));
+// The fixture's Mallory is outside the Boardroom (cohort 3): no LB chat, so no Rockwell rooms. In the Boardroom she has them.
+assert.deepEqual((await sql(`select chat_account_has_room($1,'main') lb,chat_account_has_room($1,'rockwell') r,chat_account_has_room($1,'rockwell-announcements') a,chat_account_has_room($1,'webinars') w`,[MALLORY]))[0],{lb:false,r:false,a:false,w:true},'a Longboard profile outside the Boardroom has Webinars and not the Rockwell rooms');
+await sql(`update user_tags set tag='boardroom-cohort-2' where user_id=$1`,[MALLORY]);
+assert.deepEqual((await sql(`select chat_account_has_room($1,'main') lb,chat_account_has_room($1,'rockwell') r,chat_account_has_room($1,'rockwell-announcements') a`,[MALLORY]))[0],{lb:true,r:true,a:true},'with the LB chat she has both');
 // Someone without the rooms: a ShortScout member of another paid tier, with a chat name.
 const OTHER='00000000-0000-4000-8000-000000000541';
 await sql('insert into chat_accounts(id) values($1)',[OTHER]);
@@ -360,8 +365,7 @@ try{
  const phoneTeam=teamOf(await sidebar(m));
  assert.equal(phoneTeam.heading,'Rockwell Team');
  assert.deepEqual(phoneTeam.rows.map(r=>r.slice(0,2)),[[R,'Webinar'],[A,'Announcements']],'a phone\'s room list has the same heading and rows');
- // (Second Member is outside the Boardroom and has no announcement room, so no Announcements heading: Rockwell Team follows Rooms.)
- assert.equal(phoneTeam.above,'rooms');
+ assert.deepEqual([phoneTeam.above,phoneTeam.below],['announcements','recordings'],'directly below Announcements on a phone too');
  await (await shown(m,FOLD)).asElement().evaluate(e=>e.scrollIntoView({block:'center'}));
  assert(await sideways(m)<=0,'phone room list: no sideways scroll');
  await shot(m,'rockwell-sidebar-phone');

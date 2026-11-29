@@ -38,7 +38,7 @@ it('admin without cohort or SS identity can access all public rooms, never arbit
  const admin={longboard:true,shortscout:false,admin:true,boardroom:false};
  expect(allowedChatRooms(admin)).toEqual(['main','social','shortscout','lb-announcements','ss-announcements','gainers','lb-recordings','ss-recordings','club-recordings','whats-new','developers','lb-review','runner-watch','club','webinars','rockwell','rockwell-announcements','ai-insights','admins']);
  for(const room of ['unknown','features','dm',''])expect(canAccessChatRoom(admin,room as never)).toBe(false);
- expect(allowedChatRooms({...admin,admin:false})).toEqual(['social','gainers','whats-new','developers','lb-review','runner-watch','club','webinars','club-recordings','rockwell','rockwell-announcements']);
+ expect(allowedChatRooms({...admin,admin:false})).toEqual(['social','gainers','whats-new','developers','lb-review','runner-watch','club','webinars','club-recordings']);
  expect(allowedChatSearchRooms(admin)).toEqual(['main','social','shortscout','developers','lb-review','runner-watch','webinars','rockwell','admins']);
 });
 

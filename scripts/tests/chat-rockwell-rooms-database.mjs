@@ -4,9 +4,10 @@
 //     and re-applies; a changed function stops it before anything is made; every existing room's
 //     access answers are the same with and without it;
 //  2. who can open the rooms (one rule, public.chat_account_has_rockwell, the same answer for both
-//     rooms and from all three access functions): a Longboard member (in the Boardroom or not), a
-//     ShortScout mastermind member, a member granted the 'rockwell' entitlement, an admin; not a
-//     ShortScout member of another paid tier, a Booker Stock Club buyer, a buyer of something else,
+//     rooms and from all three access functions): a member with the LB chat (the 'main' room's own
+//     rule), a ShortScout mastermind member, a member granted the 'rockwell' entitlement, an admin;
+//     not a Longboard profile outside the Boardroom, a ShortScout member of another paid tier, a
+//     Booker Stock Club buyer, a buyer of something else,
 //     an unknown account, someone whose grant was taken back or has ended, or a bot account;
 //  3. Rockwell: chat is open (post, reply, react, edit, delete your own); an ordinary post writes no
 //     bell entry and no phone push; an @name and a reply do, unless the room is muted; search finds
@@ -124,24 +125,26 @@ const gainersBuyer=await buyer('gainers-buyer@example.test',['gainers','reader',
 const readerOnly=await buyer('reader-only@example.test',['reader']);
 const monthly=await tier('monthly'),annual=await tier('annual'),lifetime=await tier('lifetime'),lapsed=await account();
 const plain=await profile('plain-profile@example.test');
-// A Longboard profile whose chat account row does not point back at it, and a chat account of
-// another id that is tied to a Longboard profile (a linked sign-in): both are Longboard members.
-const unlinked=crypto.randomUUID();
-await db.query('insert into auth.users values($1)',[unlinked]);await db.query(`insert into profiles values($1,'unlinked-profile@example.test','user')`,[unlinked]);
-await db.query('insert into chat_accounts(id) values($1) on conflict(id) do update set longboard_user_id=null',[unlinked]);
-const tied=crypto.randomUUID(),tiedTo=crypto.randomUUID();
-await db.query('insert into auth.users values($1)',[tiedTo]);await db.query(`insert into profiles values($1,'tied-profile@example.test','user')`,[tiedTo]);
+// The LB chat is the 'main' room's own rule. A chat account of another id tied to a Longboard profile
+// in the Boardroom (a linked sign-in) has it; one tied to a profile outside the Boardroom does not;
+// nor does a profile with the tag whose chat account row is not tied back to it (as for 'main').
+const tied=crypto.randomUUID(),tiedTo=await profile('tied-profile@example.test',['boardroom-cohort-2']);
+await db.query('update chat_accounts set longboard_user_id=null where id=$1',[tiedTo]);
 await db.query('insert into chat_accounts(id,longboard_user_id) values($1,$2)',[tied,tiedTo]);
+const tiedOutside=crypto.randomUUID(),tiedOutsideTo=await profile('tied-outside@example.test',['boardroom-cohort-3']);
+await db.query('update chat_accounts set longboard_user_id=null where id=$1',[tiedOutsideTo]);
+await db.query('insert into chat_accounts(id,longboard_user_id) values($1,$2)',[tiedOutside,tiedOutsideTo]);
 const YES=[true,true,true],NO=[false,false,false];
 // (Mallory's tag is cohort 3: a Longboard profile outside the Boardroom, with no LB room.)
 eq([await has(bob,'main'),await has(mallory,'main'),await has(plain,'main')],[true,false,false],'(Bob is in the Boardroom; Mallory and a plain profile are not)');
 eq([await has(scout,'shortscout'),await has(monthly,'shortscout')],[true,false],'(only the mastermind has the SS room)');
 const people2=[
  [bob,YES,'a Longboard member in the Boardroom'],
- [mallory,YES,'a Longboard member outside the Boardroom'],
- [plain,YES,'a Longboard profile with nothing else'],
- [unlinked,YES,'a Longboard profile whose chat account row is not tied back to it'],
- [tied,YES,'a chat account tied to a Longboard profile'],
+ [tied,YES,'a chat account tied to a Longboard profile in the Boardroom'],
+ [mallory,NO,'a Longboard profile outside the Boardroom (cohort 3)'],
+ [plain,NO,'a Longboard profile with no cohort tag at all'],
+ [tiedOutside,NO,'a chat account tied to a Longboard profile outside the Boardroom'],
+ [tiedTo,NO,'a tagged profile whose own chat account row is not tied to it (the LB room says no too)'],
  [scout,YES,'a ShortScout mastermind member'],
  [grantee.account,YES,'a member granted the rockwell entitlement and nothing else'],
  [alice,YES,'an admin'],
@@ -160,7 +163,21 @@ for(const [who,answer,name] of people2){
  if(who!==alice)eq(await rule(who),[answer[0],answer[0]],`${name}: the rule`);
 }
 // Everyone refused above who is a member of something still has Webinars: Rockwell is narrower.
-for(const who of [monthly,annual,lifetime,clubOnly.account,gainersBuyer.account])eq(await has(who,'webinars'),true,'(they have Webinars)');
+for(const who of [mallory,plain,monthly,annual,lifetime,clubOnly.account,gainersBuyer.account])eq(await has(who,'webinars'),true,'(they have Webinars)');
+// The LB side is the LB room's answer, account by account, from both access functions.
+for(const who of [bob,mallory,plain,tied,tiedOutside,tiedTo,lapsed,clubOnly.account])
+ eq(await both(who,R),[await has(who,'main'),await eligible(who,'main'),(await listed(who,['main'])).includes('main')],'without the SS chat or a grant, Rockwell is exactly the LB room');
+// A profile outside the Boardroom gets the rooms the day it gets the tag, and loses them with it.
+await db.query(`insert into user_tags(user_id,tag) values($1,'boardroom-cohort-1')`,[plain]);
+eq([await both(plain,R),await both(plain,A),await both(plain,'main')],[YES,YES,YES],'with the cohort tag');
+await db.query(`delete from user_tags where user_id=$1`,[plain]);
+eq([await both(plain,R),await both(plain,A),await both(plain,'main')],[NO,NO,NO],'and without it again');
+// A grant opens the rooms for a profile outside the Boardroom (by its Longboard email, the #384 rule).
+const outsideGrant=(await one(`insert into member_people(email) values('plain-profile@example.test') returning id`)).id;
+await db.query(`insert into member_entitlements(person_id,entitlement_key,granted_by) values($1,'rockwell','admin')`,[outsideGrant]);
+eq([await both(plain,R),await both(plain,'main')],[YES,NO],'a granted profile outside the Boardroom has Rockwell and still no LB room');
+await db.query(`update member_entitlements set revoked_at=now(),revoked_by='admin' where person_id=$1`,[outsideGrant]);
+eq(await both(plain,R),NO,'taken back');
 // The SS room's own rule: the mastermind, whichever way the membership is read.
 eq(await rule(scout),[true,true]);
 await db.query(`update chat_provider_identities set membership_level='annual' where account_id=$1`,[scout]);
@@ -197,8 +214,8 @@ const granteeMember=await link(grantee.account,'Rockwell Grantee'),monthlyMember
 const bobMember=await memberOf(bob),malloryMember=await memberOf(mallory),aliceMember=await memberOf(alice);
 for(const room of BOTH){
  const names=(await all(`select display_name from longboard_chat_room_members($1,$2)`,[bob,room])).map(r=>r.display_name);
- for(const name of ['Bob','Mallory','Alice','Scout Tester','Rockwell Grantee'])ok(names.includes(name),`${room}: ${name} is in the member list`);
- for(const name of ['Monthly Scout','Club Only Buyer'])ok(!names.includes(name),`${room}: ${name} is not`);
+ for(const name of ['Bob','Alice','Scout Tester','Rockwell Grantee'])ok(names.includes(name),`${room}: ${name} is in the member list`);
+ for(const name of ['Mallory','Monthly Scout','Club Only Buyer'])ok(!names.includes(name),`${room}: ${name} is not`);
  eq(Number((await one(`select longboard_chat_room_member_count($1,$2) n`,[bob,room])).n),names.length,`${room}: the member count is the list`);
  ok((await all(`select * from longboard_chat_room_members_ordered($1,$2)`,[grantee.account,room])).length===names.length,`${room}: the ordered member list`);
  await rejects(db.query(`select longboard_chat_room_member_count($1,$2)`,[monthly,room]),/room_access_required/,`${room}: someone without the room cannot count its members`);
@@ -273,8 +290,8 @@ const YT='https://www.youtube.com/watch?v=dQw4w9WgXcQ';
 const idea=await send(alice,A,'Trade idea: long ABCD over 4.20, stop 3.95.');
 eq(idea.status,'sent','an admin posts a trade idea');
 const told4=(await bellsOf(idea.message.id)).map(r=>r.account_id);
-for(const who of [bob,mallory,scout,grantee.account,plain])ok(told4.includes(who),'a new announcement writes each member of the room a bell entry');
-for(const who of [monthly,clubOnly.account,gainersBuyer.account,readerOnly.account,bot,lapsed])ok(!told4.includes(who),'and nobody who cannot open the room');
+for(const who of [bob,scout,grantee.account,tied])ok(told4.includes(who),'a new announcement writes each member of the room a bell entry');
+for(const who of [mallory,plain,tiedOutside,monthly,clubOnly.account,gainersBuyer.account,readerOnly.account,bot,lapsed])ok(!told4.includes(who),'and nobody who cannot open the room');
 eq(await pushedOf(idea.message.id),[],'and no phone push, as in LB and SS Announcements');
 for(const [who,,name] of chatters){
  await rejects(send(who,A,`Can I post? ${name}`),/announcement_admin_only/,`${name} cannot post in the announcement room`);
@@ -330,8 +347,8 @@ eq(await copy(r1,[A],LIVE('Rockwell Webinar',R),[id(150)]),[],'asked again: noth
 const told=(await one('select chat_stage_broadcast_notify($1,$2,500) r',[r1,alice])).r;
 eq(told.done,true);
 const bells=(await bellsOf(r1)).map(r=>r.account_id);
-for(const who of [bob,mallory,scout,grantee.account])ok(bells.includes(who),'someone who can open Rockwell has the bell entry');
-for(const who of [monthly,clubOnly.account,gainersBuyer.account,readerOnly.account,lapsed,bot])ok(!bells.includes(who),'someone who cannot open Rockwell is not told');
+for(const who of [bob,scout,grantee.account])ok(bells.includes(who),'someone who can open Rockwell has the bell entry');
+for(const who of [mallory,monthly,clubOnly.account,gainersBuyer.account,readerOnly.account,lapsed,bot])ok(!bells.includes(who),'someone who cannot open Rockwell is not told');
 ok(!bells.includes(alice),'the admin who went live is not told');
 eq(await pushedOf(r1),[bob,grantee.account,scout].sort(),'each subscribed member of the room gets one phone push; subscribers without the room get none');
 eq((await one('select count(*)::int n from chat_room_mentions where account_id=$1 and message_id=any($2)',[bob,[r1,...(await copies(r1)).map(r=>r.message_id)]])).n,1,'one bell entry in total for a member');
