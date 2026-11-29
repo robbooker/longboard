@@ -6,11 +6,11 @@ import styles from "@/components/login/ChatLogin.module.css";
 export default async function ChatLogin({
   searchParams,
 }: {
-  searchParams: Promise<{ room?: string; popout?: string }>;
+  searchParams: Promise<{ room?: string; popout?: string; stage?: string }>;
 }) {
   const params = await searchParams;
   const room = parseChatRoom(params.room) ?? "main";
-  const query = `room=${room}${params.popout === "1" ? "&popout=1" : ""}`;
+  const query = `room=${room}${params.popout === "1" ? "&popout=1" : ""}${params.stage === "1" ? "&stage=1" : ""}`;
   return (
     <div className={`${styles.page} ${chatLoginFonts}`}>
       <header className={styles.header}>
