@@ -1,0 +1,7 @@
+/* #542: in the room header the admin's "Chat only" button shows only where the header has room for
+   one more control: a window at least 900px wide and, on the widest layout (where the conversation
+   column is measured), a column wider than 650px, which is where the header's buttons keep their
+   words. Narrower than that the header is as it was. The doubled class outranks the header button's
+   own display without touching PublicChat.module.css. */
+@media (max-width: 899px) { .wideOnly.wideOnly { display: none; } }
+@container chat-conversation (max-width: 650px) { .wideOnly.wideOnly { display: none; } }
