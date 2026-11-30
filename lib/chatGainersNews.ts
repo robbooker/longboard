@@ -15,7 +15,8 @@ export type GainersNewsInput = { ticker: string; items: GainersNewsItemInput[] }
 const text = (value: unknown, max: number) =>
   typeof value === "string" && !value.includes("\0") ? value.replace(/\s+/g, " ").trim().slice(0, max) : null;
 
-function httpUrl(value: unknown) {
+function optionalHttpUrl(value: unknown) {
+  if (value === undefined || value === null || value === "") return "";
   if (typeof value !== "string" || value.length > 2000) return null;
   try {
     const url = new URL(value);
@@ -40,12 +41,13 @@ export function parseGainersNews(value: unknown, now = Date.now()): GainersNewsI
     if (Object.keys(item).some((key) => !ITEM_KEYS.includes(key))) return null;
     const title = text(item.title, 300);
     const source = item.source === undefined || item.source === null ? "" : text(item.source, 80);
-    const url = httpUrl(item.url);
+    const url = optionalHttpUrl(item.url);
     const time = typeof item.publishedAt === "string" ? Date.parse(item.publishedAt) : NaN;
     const id = item.dtItemId === undefined || item.dtItemId === null ? null : item.dtItemId;
-    if (!title || source === null || !url || !Number.isFinite(time)) return null;
+    if (!title || source === null || url === null || !Number.isFinite(time)) return null;
     if (time > now + DAY_MS || time < now - 400 * DAY_MS) return null;
     if (id !== null && (typeof id !== "string" || !/^[A-Za-z0-9_-]{4,64}$/.test(id))) return null;
+    if (!url && !id) return null;
     const key = id ? `dt:${id}` : url.slice(0, 300);
     if (seen.has(key)) continue;
     seen.add(key);

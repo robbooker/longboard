@@ -531,6 +531,15 @@ describe("/api/chat/gainers/facts news reads (#387)", () => {
     // A read with nothing in it still counts as today's read.
     await POST(post({ ...news, items: [] }));
     expect(rpc).toHaveBeenCalledWith("save_chat_gainers_news", expect.objectContaining({ p_items: [] }));
+    // #561: redesigned-layout release with stable derived id and no link is accepted with url "".
+    const noLink = { kind: "news", ticker: "SLGL", items: [{ publishedAt: "2026-11-06T12:00:00.000Z", source: "", title: "Phase 3 Top-Line Results", url: "", dtItemId: "pr_0123456789abcdef01234567" }] };
+    const noLinkRes = await POST(post(noLink));
+    expect(noLinkRes.status).toBe(200);
+    expect(rpc).toHaveBeenCalledWith("save_chat_gainers_news", {
+      p_day: "2026-11-06",
+      p_ticker: "SLGL",
+      p_items: [{ key: "dt:pr_0123456789abcdef01234567", published_at: "2026-11-06T12:00:00.000Z", source: "", title: "Phase 3 Top-Line Results", url: "" }],
+    });
   });
   it("refuses a bad read or the wrong token", async () => {
     const { POST } = await import("@/app/api/chat/gainers/facts/route");
@@ -538,6 +547,7 @@ describe("/api/chat/gainers/facts news reads (#387)", () => {
     expect((await POST(post({ ...news, ticker: "bad" }))).status).toBe(400);
     expect((await POST(post({ ...news, extra: 1 }))).status).toBe(400);
     expect((await POST(post({ ...news, items: [release("cccc3333", "2026-11-06T14:15:00Z", { url: "javascript:alert(1)" })] }))).status).toBe(400);
+    expect((await POST(post({ ...news, items: [release("cccc3333", "2026-11-06T14:15:00Z", { url: "", dtItemId: null })] }))).status).toBe(400);
     expect((await POST(post({ ...news, items: [release("cccc3333", "soon")] }))).status).toBe(400);
     expect((await POST(post({ ...news, items: [release("cccc3333", "2026-11-06T14:15:00Z", { title: "bad\u0000title" })] }))).status).toBe(400);
     expect((await POST(post({ ...news, items: [release("cccc3333", "2026-11-06T14:15:00Z", { dtItemId: "../../x" })] }))).status).toBe(400);

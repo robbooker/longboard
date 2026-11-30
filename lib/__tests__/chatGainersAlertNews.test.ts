@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { alertNewsMeta, alertNewsTime, postGainersAlertNews, withGainersAlertNews } from "@/lib/chatGainersAlertNews";
+import GainersAlertNews from "@/components/chat/GainersAlertNews";
 import { mergeConfirmedMessages } from "@/lib/chatPendingMessages";
 import { mergeMessage, type PublicChatMessage } from "@/lib/publicChat";
 
@@ -77,5 +80,16 @@ describe("#436 press release under a Gainers alert", () => {
     expect(mergeConfirmedMessages([withNews], [message(A, { revision: 2 })])[0].gainers_news).toBeUndefined();
     // A history read that brings it adds it.
     expect(mergeConfirmedMessages([message(A)], [withNews])[0].gainers_news).toEqual(news);
+  });
+
+  it("#561: accepts a linkless release and renders its title without an anchor", async () => {
+    const db = client({ data: [{ ...row, url: "", source: "" }], error: null });
+    const out = await withGainersAlertNews(db, "gainers", [message(A)]);
+    expect(out[0].gainers_news).toEqual({ title: row.title, url: "", source: "", published_at: "2026-11-06T12:02:00.000Z" });
+    const html = renderToStaticMarkup(createElement(GainersAlertNews, { news: out[0].gainers_news!, alertAt: "2026-11-06T12:10:00.000Z" }));
+    expect(html).toContain(row.title);
+    expect(html).not.toContain("<a ");
+    const linkedHtml = renderToStaticMarkup(createElement(GainersAlertNews, { news: { ...out[0].gainers_news!, url: row.url }, alertAt: "2026-11-06T12:10:00.000Z" }));
+    expect(linkedHtml).toContain(`href="${row.url}"`);
   });
 });

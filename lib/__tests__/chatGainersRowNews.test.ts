@@ -70,9 +70,30 @@ describe("rowNewsItems (#437)", () => {
   });
   it("checks the route's answer in the page", () => {
     const item = { key: "dt:a", title: "First", url: "https://dilution.news/a", source: "GlobeNewswire", publishedAt: ago(5) };
-    expect(parseRowNewsData({ ticker: "SMX", items: [item, { ...item, url: "data:x" }] }, "SMX")).toEqual([item]);
+    const noLink = { key: "dt:pr_0123456789abcdef01234567", title: "Phase 3 Results", url: "", source: "", publishedAt: ago(10) };
+    expect(parseRowNewsData({ ticker: "SMX", items: [item, noLink, { ...item, url: "data:x" }] }, "SMX")).toEqual([item, noLink]);
     expect(parseRowNewsData({ ticker: "AEHL", items: [item] }, "SMX")).toBeNull();
     expect(parseRowNewsData({ error: "news_unavailable" }, "SMX")).toBeNull();
+  });
+  it("#561: accepts linkless releases, deduplicates prefix-stripped suffix matches, and prefers linked copies in both orders", () => {
+    const full = "Sol-Gel Technologies Announces Positive Top-Line Results from Pivotal Phase 3 Clinical Trial";
+    const short = "Announces Positive Top-Line Results from Pivotal Phase 3 Clinical Trial";
+    const linked = { ticker: "SLGL", item_key: "dt:old12345", published_at: ago(30), source: "GlobeNewswire", title: full, url: "https://dilution.news/old12345" };
+    const linklessDup = { ticker: "SLGL", item_key: "dt:pr_aaaabbbbccccddddeeeeffff", published_at: ago(30), source: "", title: short, url: "" };
+    const linkless2h = { ticker: "SLGL", item_key: "dt:pr_2hour000000000000000000", published_at: ago(150), source: "", title: short, url: "" };
+    const shortTailA = { ticker: "SLGL", item_key: "dt:tail1", published_at: ago(5), source: "GlobeNewswire", title: "Acme Corp Financial Results", url: "https://dilution.news/tail1" };
+    const shortTailB = { ticker: "SLGL", item_key: "dt:pr_tail2000000000000000000", published_at: ago(5), source: "", title: "Financial Results", url: "" };
+
+    // Both arrival orders pick the linked copy for the suffix match, while keeping the 2h-apart copy and short-tail pair.
+    for (const pair of [[linklessDup, linked], [linked, linklessDup]]) {
+      const items = rowNewsItems([...pair, linkless2h, shortTailA, shortTailB], "SLGL", NOW);
+      expect(items.map((i) => [i.key, i.url])).toEqual([
+        ["dt:pr_tail2000000000000000000", ""],
+        ["dt:tail1", "https://dilution.news/tail1"],
+        ["dt:old12345", "https://dilution.news/old12345"],
+        ["dt:pr_2hour000000000000000000", ""],
+      ]);
+    }
   });
 });
 
