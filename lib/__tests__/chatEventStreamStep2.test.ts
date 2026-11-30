@@ -184,14 +184,30 @@ describe("ChatEventStream (step 2)", () => {
 });
 
 describe("what a room event means for the thread, counts and pins", () => {
-  const message = (data: Record<string, unknown>, numbered: boolean, pins = false) =>
-    ablyRoomEventActions("main", ["main"], "message", { kind: "message", eventType: "INSERT", row: data }, { numbered, pins });
+  const message = (data: Record<string, unknown>, numbered: boolean, pins = false, caughtUp = false) =>
+    ablyRoomEventActions(
+      "main",
+      ["main"],
+      "message",
+      { kind: "message", eventType: "INSERT", row: data },
+      { numbered, pins, ...(caughtUp ? { caughtUp: true } : {}) },
+    );
   it("drops the room reload for numbered rows and numbered signals in step", () => {
     const reply = row(2, 5, { reply_to_id: ID(1) });
     expect(message(reply, false).topics).toEqual(["room", "activity"]);
     expect(message(reply, false).detail?.numbered).toBeUndefined();
+    expect(message(reply, false).detail?.caughtUp).toBeUndefined();
     expect(message(reply, true).topics).toEqual(["activity"]);
     expect(message(reply, true).detail?.numbered).toBe(true);
+    expect(message(reply, true).detail?.caughtUp).toBeUndefined();
+    // #558: caught-up rows carry caughtUp: true so timings never treat them as live foreground deliveries.
+    expect(message(reply, true, false, true).detail).toEqual({
+      eventType: "INSERT",
+      new: reply,
+      old: {},
+      numbered: true,
+      caughtUp: true,
+    });
     const changed = (topics: string[], numbered: boolean, pins: boolean) =>
       ablyRoomEventActions("main", ["main"], "changed", { kind: "changed", topics, head: 9 }, { numbered, pins }).topics;
     expect(changed(["history", "room"], false, false)).toEqual(["history", "room", "activity"]);

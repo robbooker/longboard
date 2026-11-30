@@ -54,6 +54,11 @@ export type RoomEventDetail = {
    * "room" reload follows it; the open thread, reply counts and pins apply it themselves.
    */
   numbered?: boolean;
+  /**
+   * #558: this change reached the page through an event-stream catch-up read rather than as a live
+   * row event, so timings never record a plain delivery_lag for it (only a return-from-background wait).
+   */
+  caughtUp?: boolean;
 };
 /** How the window's event stream stands for the room an event arrived in. */
 export type RoomStreamState = {
@@ -63,6 +68,8 @@ export type RoomStreamState = {
   pins: boolean;
   /** Step 3: reactions and pause/reopen are numbered in this room (a catch-up reports them). */
   state?: boolean;
+  /** #558: this event came from a catch-up read rather than a live row event. */
+  caughtUp?: boolean;
 };
 /**
  * What one Ably room event means for this window: a room event to merge (only for
@@ -93,6 +100,7 @@ export function ablyRoomEventActions(
       new: event.row,
       old: {},
       ...(numbered ? { numbered } : {}),
+      ...(stream.caughtUp ? { caughtUp: true } : {}),
     };
     const threads = detail.eventType !== "INSERT" || !!event.row.reply_to_id;
     return {
