@@ -275,7 +275,7 @@ try {
   await out.page.goto(`${base}/join/rockwell`, { waitUntil: 'domcontentloaded' });
   await fillAndSubmit(out.page, '[data-join-step="email"] #join-email', 'mallory@example.test');
   await out.page.waitForSelector('[data-join-step="longboard"]', { timeout: 30000 * scale });
-  assert.match(await visibleText(out.page), /already have a Longboard account/i);
+  assert.match(await visibleText(out.page), /already have a Rob Booker Chat account/i);
   assert.equal(
     await out.page.$eval('[data-join-step="longboard"] a[href^="/login"]', e => e.getAttribute('href')),
     '/login?next=%2Fchat%3Froom%3Drockwell',
