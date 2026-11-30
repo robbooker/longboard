@@ -40,7 +40,9 @@ const rejects=async(p,re,m)=>{await assert.rejects(p,re,m);checks++;};
 const NAME='20261127130000_chat_webinars_room';
 const up=await readFile(`${root}supabase/migrations/${NAME}.sql`,'utf8');
 const down=await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`,'utf8');
-// #550 (IC Short Sellers), #549 (Public Webinar) and #541 (Rockwell) changed functions and checks after this migration: roll them back first.
+// #567 (Options Guy Alerts), #562 (Club live chat), #550 (IC Short Sellers), #549 (Public Webinar) and #541 (Rockwell) changed functions and checks after this migration: roll them back first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261203120000_chat_options_alerts.down.sql`,'utf8'));
+await db.exec(await readFile(`${root}supabase/rollbacks/20261202120000_chat_club_live_chat.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261201120000_chat_ic_short_sellers.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261130120000_chat_public_webinar.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261129120000_chat_rockwell_rooms.down.sql`,'utf8'));
