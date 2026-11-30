@@ -332,9 +332,9 @@ export default function JoinClub({
           )}
           {step === "longboard" && (
             <div>
-              <h2>You already have a Longboard account.</h2>
+              <h2>You already have a Rob Booker Chat account.</h2>
               <p className={styles.muted}>{config.longboardMessage}</p>
-              <a className={styles.button} href={longboardHref}>Sign in with Longboard</a>
+              <a className={styles.button} href={longboardHref}>Sign in with your Rob Booker account</a>
             </div>
           )}
           {error && <p className={styles.error} role="alert">{error}</p>}
