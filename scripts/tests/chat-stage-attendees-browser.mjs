@@ -474,7 +474,10 @@ try {
 
   // Alice opens desktop host view & joins via webhook (4 min ago so ended minutes show cleanly).
   await alice.page.goto(`${base}/chat?room=main&stage=1`, { waitUntil: 'domcontentloaded' });
-  await alice.page.waitForSelector('[data-stage-watching]', { visible: true, timeout: 60_000 * scale });
+  await alice.page.waitForSelector('[data-stage-watching-header]', { visible: true, timeout: 60_000 * scale });
+  // #573: Watching starts closed by default, showing count only; clicking opens it.
+  assert.equal(await alice.page.$eval('[data-stage-watching-header]', (e) => e.getAttribute('aria-expanded')), 'false');
+  await alice.page.click('[data-stage-watching-header]');
   await alice.page.evaluate(() => { window.__notReloaded = true; });
 
   lk.people.set(aliceSeat, { name: 'Alice', joinedAt: Date.now() - 240_000 });

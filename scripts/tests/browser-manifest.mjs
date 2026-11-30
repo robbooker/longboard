@@ -65,6 +65,8 @@ export const PRESETS = {
   livekitPhone: { LIVEKIT_URL: 'ws://127.0.0.1:54643', LIVEKIT_API_KEY: 'APIsyntheticNeverReal', LIVEKIT_API_SECRET: 'synthetic-livekit-secret-never-a-production-secret' },
   // #570: made-up LiveKit settings pointed at chat-stage-attendees-browser.mjs's own stand-in.
   livekitAttendees: { LIVEKIT_URL: 'ws://127.0.0.1:54870', LIVEKIT_API_KEY: 'APIsyntheticNeverReal', LIVEKIT_API_SECRET: 'synthetic-livekit-secret-never-a-production-secret' },
+  // #573: made-up LiveKit settings pointed at chat-host-panel-browser.mjs's own stand-in.
+  livekitHostPanel: { LIVEKIT_URL: 'ws://127.0.0.1:54873', LIVEKIT_API_KEY: 'APIsyntheticNeverReal', LIVEKIT_API_SECRET: 'synthetic-livekit-secret-never-a-production-secret' },
   // #386: the Booker Stock Club cron runs at any hour in the test (ignored in a production build).
   stockClub: { STOCK_CLUB_ANY_HOUR: '1' },
 };
@@ -348,4 +350,6 @@ export const TESTS = [
   { name: 'chat-runner-watch', env: ['runnerWatch'], timeout: 420 },
   // #570: webinar attendees (live Watching list for admins on desktop & phone, Who watched after broadcast).
   { name: 'chat-stage-attendees', env: ['ably', 'livekitAttendees'], timeout: 600, weight: 180 },
+  // #573: pop-out host panel (two columns, collapsible Watching, Hands up, Polls, Stock on screen, narrow toggle).
+  { name: 'chat-host-panel', env: ['ably', 'livekitHostPanel'], timeout: 600, weight: 180 },
 ];

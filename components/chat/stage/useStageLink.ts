@@ -104,7 +104,7 @@ export function useStageLink({
     const signal = (event: Event) => {
       const detail = (event as CustomEvent<ChatStageEventDetail>).detail;
       // #507's stock-on-screen and #570's attendee signals say nothing about the broadcast itself.
-      if (detail?.room !== roomId || detail.onScreen || detail.attendees) return;
+      if (detail?.room !== roomId || detail.onScreen || detail.attendees || detail.hands) return;
       signalled.current = true;
       setTick((n) => n + 1);
     };

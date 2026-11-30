@@ -1,14 +1,23 @@
 "use client";
-// #570 Webinar attendees: admin-only host panel (dynamically imported, never downloaded by members).
-// While live: shows alphabetical "Watching" list (admins marked), refreshing via CHAT_STAGE_EVENT
-// and LiveKit viewer-count changes (no per-second polling).
+// #570 / #573 Webinar attendees: admin-only host panel (dynamically imported, never downloaded by members).
+// While live: collapsible "Watching · N" menu (closed by default, remembered per admin in localStorage),
+// virtualized scrolling box (~12 rows tall) with a "Find a name" filter when > 12 attendees so 700+
+// names stay fast with no layout jank. Refreshes via CHAT_STAGE_EVENT and LiveKit viewer-count changes
+// (no per-second polling).
 // When not live (or when "Past webinars" is picked): shows "Who watched" for any of the room's
 // last 20 broadcasts with first-joined time, minutes watched, total count, and "Copy list".
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ChatRoom } from "@/lib/publicChat";
 import {
   attendeeCopyText,
+  filterStageAttendees,
   formatMinutesWatched,
+  readWatchingOpen,
+  stageAttendeeWindow,
+  WATCHING_FILTER_THRESHOLD,
+  WATCHING_LIST_MAX_HEIGHT,
+  WATCHING_ROW_HEIGHT,
+  writeWatchingOpen,
   type StageAttendee,
   type StageAttendeesLiveResponse,
   type StageBroadcastAttendeesResponse,
@@ -43,14 +52,190 @@ function CopyListButton({ attendees }: { attendees: readonly StageAttendee[] }) 
   );
 }
 
+/**
+ * Collapsible, virtualized "Watching · N" disclosure.
+ * Closed by default; remembers open/closed per admin in localStorage (wrapped in try/catch).
+ * Shows a "Find a name" filter above the scrolling box when > 12 people are watching,
+ * and mounts only the visible slice (+ small overscan) so 700+ attendees stay fast.
+ */
+export function StageWatchingDisclosure({
+  watching,
+  accountId,
+  loading = false,
+  emptyText = "Nobody is watching yet.",
+  error = "",
+  expandSignal = 0,
+  actions,
+}: {
+  watching: readonly StageAttendee[];
+  accountId?: string | null;
+  loading?: boolean;
+  emptyText?: string;
+  error?: string;
+  /** Increment to force-open (e.g. clicking the top bar's "Watching" button). */
+  expandSignal?: number;
+  actions?: ReactNode;
+}) {
+  const [open, setOpen] = useState<boolean>(() => readWatchingOpen(accountId));
+  const [query, setQuery] = useState("");
+  const [scrollTop, setScrollTop] = useState(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const lastSignal = useRef(expandSignal);
+  const bodyId = useId();
+
+  useEffect(() => {
+    setOpen(readWatchingOpen(accountId));
+  }, [accountId]);
+
+  useEffect(() => {
+    if (expandSignal !== lastSignal.current) {
+      lastSignal.current = expandSignal;
+      setOpen(true);
+      writeWatchingOpen(true, accountId);
+    }
+  }, [expandSignal, accountId]);
+
+  const showFilter = watching.length > WATCHING_FILTER_THRESHOLD;
+  useEffect(() => {
+    if (!showFilter && query) setQuery("");
+  }, [showFilter, query]);
+
+  const filtered = useMemo(
+    () => (showFilter ? filterStageAttendees(watching, query) : watching),
+    [showFilter, watching, query],
+  );
+
+  // Reset scroll position when filter text changes so results always start at the top.
+  useEffect(() => {
+    setScrollTop(0);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [query]);
+
+  const win = useMemo(
+    () => stageAttendeeWindow(filtered.length, scrollTop, WATCHING_LIST_MAX_HEIGHT, WATCHING_ROW_HEIGHT),
+    [filtered.length, scrollTop],
+  );
+  const slice = filtered.slice(win.start, win.end);
+
+  const toggle = () => {
+    setOpen((prev) => {
+      const next = !prev;
+      writeWatchingOpen(next, accountId);
+      return next;
+    });
+  };
+
+  return (
+    <section
+      className={styles.panel}
+      aria-label="Watching"
+      data-stage-watching={watching.length}
+      data-stage-watching-open={open ? "true" : "false"}
+    >
+      <div className={styles.head}>
+        <button
+          type="button"
+          className={styles.toggleButton}
+          aria-expanded={open}
+          aria-controls={bodyId}
+          data-stage-watching-header
+          onClick={toggle}
+        >
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            aria-hidden="true"
+            className={`${styles.chevron} ${open ? styles.chevronOpen : ""}`}
+          >
+            <path d="M9 6l6 6-6 6" />
+          </svg>
+          <span aria-live="polite">Watching · {watching.length}</span>
+        </button>
+        {actions && <div className={styles.actions}>{actions}</div>}
+      </div>
+
+      {open && (
+        <div id={bodyId} className={styles.disclosureBody} data-stage-watching-body>
+          {showFilter && (
+            <input
+              type="search"
+              className={styles.filterInput}
+              value={query}
+              placeholder="Find a name"
+              aria-label="Find a name"
+              data-stage-watching-filter
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          )}
+          {filtered.length > 0 ? (
+            <div
+              ref={scrollRef}
+              className={styles.virtualScroll}
+              style={{ maxHeight: WATCHING_LIST_MAX_HEIGHT }}
+              data-stage-watching-scroll
+              onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+            >
+              <ul
+                className={styles.virtualList}
+                aria-label={`${filtered.length} watching`}
+                style={{ paddingTop: win.topPad, paddingBottom: win.bottomPad }}
+              >
+                {slice.map((person) => (
+                  <li key={person.key} className={styles.virtualRow} data-stage-watching-row>
+                    <span className={styles.who}>
+                      <span className={styles.name} data-stage-watching-name>
+                        {person.name}
+                      </span>
+                      {person.isAdmin && (
+                        <span className={styles.adminBadge} data-stage-watching-admin>
+                          Admin
+                        </span>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <p className={styles.empty} data-stage-watching-empty>
+              {query.trim()
+                ? "No matching names."
+                : loading
+                  ? "Loading viewers…"
+                  : emptyText}
+            </p>
+          )}
+        </div>
+      )}
+
+      {error && (
+        <p className={styles.error} role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export default function StageAttendeesPanel({
   room,
   live,
   viewers,
+  accountId,
+  mode = "stage",
+  expandSignal = 0,
 }: {
   room: ChatRoom;
   live: boolean;
   viewers: number | null;
+  accountId?: string | null;
+  /** "stage" switches to Who watched when not live; "host-panel" keeps Watching ("Nobody is watching") + Past webinars. */
+  mode?: "stage" | "host-panel";
+  expandSignal?: number;
 }) {
   const [overview, setOverview] = useState<StageAttendeesLiveResponse | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -108,7 +293,7 @@ export default function StageAttendeesPanel({
     };
     const onStage = (event: Event) => {
       const detail = (event as CustomEvent<ChatStageEventDetail>).detail;
-      if (detail?.room !== room || detail.onScreen) return;
+      if (detail?.room !== room || detail.onScreen || detail.hands) return;
       trigger();
     };
     const onVisible = () => {
@@ -124,11 +309,12 @@ export default function StageAttendeesPanel({
     };
   }, [room, loadOverview]);
 
-  const showLive = (live || overview?.live !== null) && !historyMode && overview?.live !== null;
+  const isLiveBroadcast = (live || overview?.live !== null) && overview?.live !== null;
+  const showWatching = !historyMode && (mode === "host-panel" || isLiveBroadcast);
 
-  // Load the selected broadcast's "Who watched" list when viewing history (or when not live).
+  // Load the selected broadcast's "Who watched" list when viewing history (or when not live in stage mode).
   useEffect(() => {
-    if (showLive || !selectedId) {
+    if (showWatching || !selectedId) {
       setReport(null);
       return;
     }
@@ -143,55 +329,32 @@ export default function StageAttendeesPanel({
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [room, showLive, selectedId, overview]);
+  }, [room, showWatching, selectedId, overview]);
 
-  if (showLive) {
+  if (showWatching) {
     const watching = overview?.live?.watching ?? [];
+    const showPastButton = mode === "host-panel" || (overview?.broadcasts.length ?? 0) > 0;
     return (
-      <section className={styles.panel} aria-label="Watching" data-stage-watching={watching.length}>
-        <div className={styles.head}>
-          <h2 className={styles.title} aria-live="polite">
-            Watching{watching.length > 0 ? ` · ${watching.length}` : ""}
-          </h2>
-          <div className={styles.actions}>
-            {(overview?.broadcasts.length ?? 0) > 0 && (
-              <button
-                type="button"
-                className={styles.button}
-                data-stage-past-broadcasts
-                onClick={() => setHistoryMode(true)}
-              >
-                Past webinars
-              </button>
-            )}
-          </div>
-        </div>
-        {watching.length > 0 ? (
-          <ul className={styles.list} aria-label={`${watching.length} watching`}>
-            {watching.map((person) => (
-              <li key={person.key} className={styles.row} data-stage-watching-row>
-                <span className={styles.who}>
-                  <span className={styles.name} data-stage-watching-name>
-                    {person.name}
-                  </span>
-                  {person.isAdmin && (
-                    <span className={styles.adminBadge} data-stage-watching-admin>
-                      Admin
-                    </span>
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className={styles.empty}>{loading ? "Loading viewers…" : "Nobody is watching yet."}</p>
-        )}
-        {error && (
-          <p className={styles.error} role="alert">
-            {error}
-          </p>
-        )}
-      </section>
+      <StageWatchingDisclosure
+        watching={watching}
+        accountId={accountId}
+        loading={loading}
+        emptyText={isLiveBroadcast ? "Nobody is watching yet." : "Nobody is watching."}
+        error={error}
+        expandSignal={expandSignal}
+        actions={
+          showPastButton ? (
+            <button
+              type="button"
+              className={styles.button}
+              data-stage-past-broadcasts
+              onClick={() => setHistoryMode(true)}
+            >
+              Past webinars
+            </button>
+          ) : undefined
+        }
+      />
     );
   }
 
@@ -204,9 +367,9 @@ export default function StageAttendeesPanel({
           Who watched{report ? ` · ${report.totalCount}` : ""}
         </h2>
         <div className={styles.actions}>
-          {overview?.live && (
-            <button type="button" className={styles.button} onClick={() => setHistoryMode(false)}>
-              Live now
+          {(mode === "host-panel" || overview?.live) && (
+            <button type="button" className={styles.button} data-stage-back-to-watching onClick={() => setHistoryMode(false)}>
+              {overview?.live ? "Live now" : "Watching"}
             </button>
           )}
           {report && <CopyListButton attendees={attendees} />}

@@ -106,7 +106,7 @@ export function useStageLiveRooms(rooms: readonly ChatRoom[] | null): StageRooms
       const detail = (event as CustomEvent<ChatStageEventDetail>).detail;
       const room = detail?.room;
       // #523: the stock on screen says nothing about the broadcast (and a card does not show it).
-      if (!room || detail.onScreen || detail.attendees) return;
+      if (!room || detail.onScreen || detail.attendees || detail.hands) return;
       // A room on no card: what was known about it is out of date now.
       if (!shown.includes(room)) return void known.current.delete(room);
       // #523: one read for a burst of signals, and one settle read after the last of them.

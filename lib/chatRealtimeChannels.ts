@@ -24,7 +24,7 @@ export type ChatRealtimeTopic = "room" | "history" | "status" | "reactions" | "p
  */
 export type ChatRealtimeEvent =
   | { kind: "message"; eventType: "INSERT" | "UPDATE"; row: Record<string, unknown>; head?: number }
-  | { kind: "changed"; topics: ChatRealtimeTopic[]; messageId?: string; head?: number; seq?: number; onScreen?: StageOnScreen; attendees?: boolean };
+  | { kind: "changed"; topics: ChatRealtimeTopic[]; messageId?: string; head?: number; seq?: number; onScreen?: StageOnScreen; attendees?: boolean; hands?: boolean };
 
 /** A chat-only key (capability `private:chat:room:*`) is preferred over the shared chart key. */
 export function chatAblyKey(env: Record<string, string | undefined> = process.env): string | undefined {
@@ -89,7 +89,7 @@ export function ablyRoomEventActions(
   /** A vote or close on one poll: reload just that poll. */
   poll?: ChatPollEventDetail;
   /** #502: the room's live video changed: ask its status again (only for a room on screen). */
-  stage?: { room: ChatRoom; onScreen?: StageOnScreen; attendees?: true };
+  stage?: { room: ChatRoom; onScreen?: StageOnScreen; attendees?: true; hands?: true };
 } {
   const visible = visibleRooms.includes(room);
   const event = data as Partial<ChatRealtimeEvent> | null;
@@ -120,11 +120,17 @@ export function ablyRoomEventActions(
       // #507: the stock the host put on screen comes with the signal, so open stages show it at once.
       const onScreen = parseStageOnScreen(event.onScreen);
       const attendees = event.attendees === true;
+      const hands = event.hands === true;
       return visible
         ? {
             detail: null,
             topics: [],
-            stage: { room, ...(onScreen ? { onScreen } : {}), ...(attendees ? { attendees: true as const } : {}) },
+            stage: {
+              room,
+              ...(onScreen ? { onScreen } : {}),
+              ...(attendees ? { attendees: true as const } : {}),
+              ...(hands ? { hands: true as const } : {}),
+            },
           }
         : { detail: null, topics: [] };
     }

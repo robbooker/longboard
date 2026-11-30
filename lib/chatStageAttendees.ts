@@ -109,3 +109,83 @@ export function attendeeCopyText(attendees: readonly Pick<StageAttendee, "name" 
     .map((a) => a.name.trim() || "A member")
     .join("\n");
 }
+
+// #573: Collapsible, virtualized Watching list helpers (stays fast at 700+ attendees).
+export const WATCHING_FILTER_THRESHOLD = 12;
+export const WATCHING_ROW_HEIGHT = 34;
+export const WATCHING_MAX_VISIBLE_ROWS = 12;
+export const WATCHING_LIST_MAX_HEIGHT = WATCHING_ROW_HEIGHT * WATCHING_MAX_VISIBLE_ROWS;
+export const WATCHING_OVERSCAN = 6;
+
+const WATCHING_STORAGE_PREFIX = "longboard-stage-watching-open-v1";
+
+/** Per-admin localStorage key for Remembering Watching open/closed state. */
+export function watchingStorageKey(accountId?: string | null): string {
+  const clean = typeof accountId === "string" ? accountId.trim() : "";
+  return clean ? `${WATCHING_STORAGE_PREFIX}:${clean}` : WATCHING_STORAGE_PREFIX;
+}
+
+/** Reads remembered Watching open/closed state. Closed (false) by default; safe when storage is unavailable. */
+export function readWatchingOpen(accountId?: string | null): boolean {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return false;
+    return window.localStorage.getItem(watchingStorageKey(accountId)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Persists Watching open/closed state per admin; silently ignores storage failures. */
+export function writeWatchingOpen(open: boolean, accountId?: string | null): void {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    window.localStorage.setItem(watchingStorageKey(accountId), open ? "1" : "0");
+  } catch {
+    // Storage disabled or full.
+  }
+}
+
+/** Case-insensitive substring filter for attendee names. */
+export function filterStageAttendees<T extends Pick<StageAttendee, "name">>(attendees: readonly T[], query: string): readonly T[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return attendees;
+  return attendees.filter((person) => person.name.toLowerCase().includes(needle));
+}
+
+export type AttendeeWindow = {
+  start: number;
+  end: number;
+  topPad: number;
+  bottomPad: number;
+  totalHeight: number;
+};
+
+/**
+ * Computes the virtualized slice [start, end) to mount for a fixed-height scrolling attendee list.
+ * At 700 names with 12 visible rows and 6 rows of overscan, mounts at most ~24 DOM nodes.
+ */
+export function stageAttendeeWindow(
+  total: number,
+  scrollTop: number,
+  viewportHeight = WATCHING_LIST_MAX_HEIGHT,
+  rowHeight = WATCHING_ROW_HEIGHT,
+  overscan = WATCHING_OVERSCAN,
+): AttendeeWindow {
+  const count = Math.max(0, Math.floor(total));
+  if (count === 0) return { start: 0, end: 0, topPad: 0, bottomPad: 0, totalHeight: 0 };
+  const safeRow = Math.max(1, rowHeight);
+  const safeScroll = Math.max(0, Number.isFinite(scrollTop) ? scrollTop : 0);
+  const safeViewport = Math.max(safeRow, Number.isFinite(viewportHeight) ? viewportHeight : WATCHING_LIST_MAX_HEIGHT);
+  const visibleRows = Math.ceil(safeViewport / safeRow);
+  const firstVisible = Math.floor(safeScroll / safeRow);
+  const start = Math.max(0, firstVisible - overscan);
+  const end = Math.min(count, firstVisible + visibleRows + overscan);
+  const totalHeight = count * safeRow;
+  return {
+    start,
+    end,
+    topPad: start * safeRow,
+    bottomPad: Math.max(0, (count - end) * safeRow),
+    totalHeight,
+  };
+}

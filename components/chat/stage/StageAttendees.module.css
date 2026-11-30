@@ -1,16 +1,68 @@
-/* #570 Webinar attendees (admin only, dynamically loaded).
-   Uses stage theme tokens inside StageMode/StagePhone and falls back to chat theme tokens
+/* #570 / #573 Webinar attendees (admin only, dynamically loaded).
+   Uses stage theme tokens inside StageMode/StagePhone/HostPanel and falls back to chat theme tokens
    when rendered under an ended notice in a room. */
 .panel { display: flex; flex: none; flex-direction: column; gap: 8px; }
 .head { display: flex; min-height: 28px; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .title { margin: 0; color: var(--stage-label, var(--chat-muted)); font: 400 11px/1.4 var(--chat-font-ui); letter-spacing: 0.08em; text-transform: uppercase; }
+.toggleButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 6px 2px 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--stage-label, var(--chat-muted));
+  font: 600 11px/1.4 var(--chat-font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.toggleButton:hover { color: var(--stage-text, var(--chat-text)); }
+.toggleButton:focus-visible { outline: 2px solid var(--stage-text, var(--chat-text)); outline-offset: 1px; }
+.chevron { flex: none; transition: transform 0.14s ease; }
+.chevronOpen { transform: rotate(90deg); }
 .actions { display: flex; align-items: center; gap: 6px; }
+.disclosureBody { display: flex; flex-direction: column; gap: 6px; }
 .button { flex: none; min-height: 28px; padding: 3px 10px; border: 1px solid var(--stage-control-line, var(--chat-line)); border-radius: 6px; background: var(--stage-control, transparent); color: var(--stage-text, var(--chat-text)); font: inherit; font-size: 12px; cursor: pointer; }
 .button:hover:not(:disabled) { border-color: var(--stage-label, var(--chat-text)); }
 .button:focus-visible { outline: 2px solid var(--stage-text, var(--chat-text)); outline-offset: 1px; }
 .button:disabled { opacity: 0.55; cursor: default; }
 .select { width: 100%; min-height: 30px; padding: 4px 8px; border: 1px solid var(--stage-control-line, var(--chat-line)); border-radius: 6px; background: var(--stage-panel-2, var(--chat-panel-raised)); color: var(--stage-text, var(--chat-text)); font: inherit; font-size: 12px; }
+.filterInput {
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--stage-control-line, var(--chat-line));
+  border-radius: 6px;
+  background: var(--stage-panel-2, var(--chat-panel-raised));
+  color: var(--stage-text, var(--chat-text));
+  font: inherit;
+  font-size: 12px;
+}
+.filterInput:focus-visible { outline: 2px solid var(--stage-accent, var(--chat-palm, currentColor)); outline-offset: 1px; }
 .list { display: flex; flex-direction: column; gap: 1px; max-height: 240px; margin: 0; padding: 0; border: 1px solid var(--stage-accent-line, var(--chat-line)); border-radius: var(--stage-radius, 8px); overflow-y: auto; background: var(--stage-line, var(--chat-line)); list-style: none; }
+.virtualScroll {
+  max-height: 408px;
+  overflow-y: auto;
+  border: 1px solid var(--stage-accent-line, var(--chat-line));
+  border-radius: var(--stage-radius, 8px);
+  background: var(--stage-panel-2, var(--chat-panel-raised));
+}
+.virtualList { margin: 0; padding: 0; list-style: none; }
+.virtualRow {
+  box-sizing: border-box;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--stage-line, var(--chat-line));
+  background: var(--stage-panel-2, var(--chat-panel-raised));
+}
+.virtualRow:last-child { border-bottom: 0; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; background: var(--stage-panel-2, var(--chat-panel-raised)); }
 .who { display: flex; flex: 1; min-width: 0; align-items: center; gap: 6px; }
 .name { overflow: hidden; color: var(--stage-text, var(--chat-text)); font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }

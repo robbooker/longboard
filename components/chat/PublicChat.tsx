@@ -2781,6 +2781,7 @@ function PublicChatContent({
           <StageMode
             room={room}
             roomLabel={roomLabel}
+            accountId={accountId}
             presenceReady={presenceReady}
             chatterCount={chatterCount}
             admin={stageAdmin}
