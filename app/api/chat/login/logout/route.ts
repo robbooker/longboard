@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
       .update({ revoked_at: new Date().toISOString() })
       .eq("token_hash", chatSecretHash(token));
     if (error) return NextResponse.json({ error: "unavailable" }, { status: 503 });
-    // #489: this instance stops trusting the session at once (other instances within 30 s).
+    // #489/#557: this instance stops trusting the session at once (other instances within 5 min).
     forgetChatSession(chatSecretHash(token));
   }
   const response = NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
