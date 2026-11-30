@@ -231,189 +231,65 @@ const openRoom=async(person,room,wait)=>{const page=person.page;
  await ready(page);await attached(person.who,room);if(wait)await wait(page);await mark(page);};
 
 try{
- // 1. Signed out: the stage link goes through the chat's sign-in, for this room.
+ // 1. Signed out: the direct link goes through the chat's sign-in, for this room.
  {const out=await newPage('nobody');
-  await out.page.goto(`${base}/chat?room=webinars&stage=1`,{waitUntil:'domcontentloaded'});
+  await out.page.goto(`${base}/chat?room=webinars`,{waitUntil:'domcontentloaded'});
   await out.page.waitForFunction(()=>location.pathname==='/chat/login',{timeout:60000*scale});
   assert.equal(new URL(out.page.url()).searchParams.get('room'),'webinars','signed out: /chat/login?room=webinars');
   await out.context.close();}
- const alice=await newPage('alice'),bob=await newPage('bob'),bobSocial=await newPage('bob-social');
- const a=alice.page,b=bob.page,c=bobSocial.page;
+ const alice=await newPage('alice'),bob=await newPage('bob');
+ const a=alice.page,b=bob.page;
+ // #546 addendum: webinars is retired from STAGE_ROOMS and menus, while staying openable by direct link with open member chat.
  await openRoom(alice,'webinars',page=>waitRow(page,'Say hello below'));
- // The host sets the room up once (its stream address and key). Nothing is posted for that.
- assert.deepEqual(await api(a,'/api/chat/stage/live',{room:'webinars',action:'open'}),[200,'ok']);
- assert.equal((await notices()).length,0,'setting the room up announces nothing');
- // Nothing live: the stage link is just the room, with its composer.
+ assert.deepEqual(await api(a,'/api/chat/stage/live',{room:'webinars',action:'open'}),[404,'stage_not_offered'],'webinars no longer offers live video');
+ assert.equal((await notices()).length,0,'refused stage open announces nothing');
  await signIn(b,base,'bob@example.test');
  await b.goto(`${base}/chat?room=webinars&stage=1`,{waitUntil:'domcontentloaded'});
  await ready(b);await attached('bob','webinars');await waitRow(b,'Say hello below');await mark(b);
  await b.waitForFunction(s=>[...document.querySelectorAll(s)].some(e=>e.checkVisibility()),{timeout:45000*scale},COMPOSER);
- assert.equal(await b.$('[data-stage-root]'),null,'no stage while nothing is live: the link shows the room');
+ assert.equal(await b.$('[data-stage-root]'),null,'no stage in retired webinars room');
  assert.equal(await footer(b),null,'the room is not read-only');
- // The sidebar: Webinars right under Booker Stock Club; "Booker Stock Club" in the Recordings group.
+ // The sidebar: Booker Stock Club has Alerts + Webinars (club) and Recordings (club-recordings); webinars is retired from menus.
  const nav=await b.evaluate(()=>{const links=[...document.querySelectorAll('nav[aria-label="Chat rooms"] a[href*="room="]')].filter(e=>e.checkVisibility());
-  return links.map(e=>[new URL(e.href).searchParams.get('room'),e.innerText.replace(/\s+/g,' ').trim(),e.dataset.locked??null]);});
+  return links.map(e=>[new URL(e.href).searchParams.get('room'),(e.querySelector('[data-initials]')?.nextElementSibling?.firstChild?.textContent??e.innerText).replace(/\s+/g,' ').trim(),e.dataset.locked??null]);});
  const order=nav.map(r=>r[0]);
- assert.equal(order.indexOf('webinars'),order.indexOf('club')+1,`Webinars is right under Booker Stock Club: ${order}`);
- assert.match(nav.find(r=>r[0]==='webinars')[1],/^Webinars/);assert.equal(nav.find(r=>r[0]==='webinars')[2],null,'not locked for a member');
- const recordingsRow=nav.find(r=>r[0]==='club-recordings');
- assert(recordingsRow,'the recordings room is in the sidebar');assert.match(recordingsRow[1],/^Booker Stock Club\b/);assert.doesNotMatch(recordingsRow[1],/Recordings$/,'the group heading already says Recordings');
- assert.equal(recordingsRow[2],null,'not locked for a member');
- assert(order.indexOf('club-recordings')>order.indexOf('club'),'in its own group, after the rooms');
+ assert.equal(order.includes('webinars'),false,`webinars is omitted from the sidebar: ${order}`);
+ assert.equal(order.indexOf('club-recordings'),order.indexOf('club')+1,`Recordings sits right under Alerts + Webinars in Booker Stock Club: ${order}`);
+ assert.deepEqual(nav.find(r=>r[0]==='club'),['club','Alerts + Webinars',null],'club row named Alerts + Webinars');
+ assert.deepEqual(nav.find(r=>r[0]==='club-recordings'),['club-recordings','Recordings',null],'club-recordings row named Recordings');
  if(shots){await sleep(600);await b.evaluate(()=>document.querySelectorAll('nextjs-portal').forEach(e=>e.remove()));await (await b.$('nav[aria-label="Chat rooms"]')).screenshot({path:`${shots}/webinars-sidebar.png`});}
- await openRoom(bobSocial,'social');
- console.log('PASS at rest: signed out goes to /chat/login?room=webinars; the stage link shows the room; the sidebar has both rooms');
+ console.log('PASS at rest: direct /chat?room=webinars still opens with composer; webinars retired from stage and sidebar; Booker Stock Club has Alerts + Webinars and Recordings');
 
- // 2. The broadcast goes live.
- await starts('webinars');
- await waitNotice(b,LIVE_RE);
- assert.equal(await unreloaded(b),true,'the member\'s page was not reloaded');
- {const n=await noticeRow(b,LIVE_RE);assert.equal(n.href,'/chat?room=webinars&stage=1');assert.equal(n.label,'Watch live');assert.match(n.text,/Live Video/);}
- const FIRST='Hello from the webinar! Can everyone hear the host?';
+ // 2. Member chat stays open in webinars (direct link).
+ const FIRST='Hello from the direct webinars link! Chat stays open.';
  await typeAndSend(b,COMPOSER,FIRST);
  await waitRow(b,FIRST);
  const first=(await rowsOf('webinars')).find(r=>r.body===FIRST);
  assert(first,'the member\'s post is saved');assert.deepEqual([first.member_id,first.bot_slug],[members[BOB],null],'as the member\'s own post');
  await waitRow(a,FIRST);
  assert.equal((await rowWith(b,FIRST)).actions,true,'the member can change their own post');
- assert.deepEqual(await sendApi(b,'webinars',{body:'Looking forward to it. Thanks for hosting!',replyTo:hostPostId}),[200,'ok'],'a member replies in a thread');
+ assert.deepEqual(await sendApi(b,'webinars',{body:'Reply works too!',replyTo:hostPostId}),[200,'ok'],'a member replies in a thread');
  assert.deepEqual(await react(b,'webinars',hostPostId),[200,'ok'],'and reacts');
- assert.deepEqual(await change(b,'webinars',{messageId:first.id,action:'edit',body:FIRST+' (Yes, loud and clear.)',expectedBody:FIRST}),[200,'ok'],'and edits their own post');
+ assert.deepEqual(await change(b,'webinars',{messageId:first.id,action:'edit',body:FIRST+' (Edited.)',expectedBody:FIRST}),[200,'ok'],'and edits their own post');
  assert.deepEqual(await change(b,'webinars',{messageId:hostPostId,action:'delete'}),[403,'message_forbidden'],'never someone else\'s');
- await waitRow(b,'loud and clear');
- await b.evaluate(()=>document.activeElement?.blur());
- assert(await sideways(b)<=0,'no sideways scroll');
- await shot(b,'webinars-live-desktop');
- // The stage link now opens the stage: the video, the hand, and the room's chat beside it.
- const bobStage=await newPage('bob-stage');const s=bobStage.page;
- await signIn(s,base,'bob@example.test');
- await s.goto(`${base}/chat?room=webinars&stage=1`);
- await s.waitForSelector('[data-stage-root]',{timeout:60000*scale});
- await s.waitForFunction(()=>document.querySelector('[data-stage-video]')?.dataset.stageVideoState==='live',{timeout:45000*scale});
- await s.waitForSelector('[data-stage-hand]',{timeout:30000*scale});
- await s.waitForFunction(sel=>[...document.querySelectorAll(sel)].some(e=>e.checkVisibility()),{timeout:45000*scale},COMPOSER);
- assert.equal(await s.$eval('[data-stage-hand]',e=>e.getAttribute('aria-pressed')),'false');
- await s.click('[data-stage-hand]');
- await s.waitForFunction(()=>document.querySelector('[data-stage-hand]')?.getAttribute('aria-pressed')==='true',{timeout:20000*scale});
- const bobIdentity=await s.evaluate(()=>window.__stageFeed.identities.at(-1));
- assert.match(bobIdentity,new RegExp(`^${members[BOB]}#0000000[12]$`));
- assert.deepEqual(raisedIn(),[bobIdentity],'the hand is up on the member\'s own LiveKit participant');
- await s.waitForFunction(()=>/1 hand up/.test(document.querySelector('[data-stage-hand-count]')?.textContent??''),{timeout:20000*scale});
- const STAGE_POST='Posting from beside the video.';
- await sleep(1700);
- await typeAndSend(s,COMPOSER,STAGE_POST);
- await waitRow(s,STAGE_POST);
- await s.waitForFunction(()=>document.querySelector('[data-stage-video-feed]')?.videoWidth>0,{timeout:30000*scale});
- await s.evaluate(()=>document.activeElement?.blur());
- await shot(s,'webinars-live-stage');
- await s.click('[data-stage-hand]');
- await s.waitForFunction(()=>document.querySelector('[data-stage-hand]')?.getAttribute('aria-pressed')==='false',{timeout:20000*scale});
- assert.deepEqual(raisedIn(),[]);
- console.log('PASS live: the notice arrives without a reload; a member posts, replies, reacts, edits; on the stage they raise a hand and post');
 
- // A phone: the room with its composer; the viewing room with the hand and the chat.
- const mallory=await newPage('mallory',PHONE);const m=mallory.page;
- await signIn(m,base,'mallory@example.test');
- await m.goto(`${base}/chat?room=webinars`,{waitUntil:'domcontentloaded'});
- await m.waitForFunction(sel=>[...document.querySelectorAll(sel)].some(e=>e.checkVisibility({visibilityProperty:true})),{timeout:90000*scale},COMPOSER);
- await waitRow(m,'loud and clear');
- assert(await sideways(m)<=0,'phone: no sideways scroll');
- await shot(m,'webinars-live-phone');
- await m.goto(`${base}/chat?room=webinars&stage=1`);
- const ROOT='[data-stage-root][data-stage-phone]';
- await m.waitForSelector(ROOT,{timeout:60000*scale});
- await m.waitForFunction(r=>document.querySelector(r)?.dataset.stageVideoState==='live',{timeout:45000*scale},ROOT);
- // The controls fade while the video plays: a tap on the picture brings them back.
- const wake=async()=>{if(await m.$eval(ROOT,e=>e.dataset.stageChrome)==='hidden'){const v=m.viewport();await m.touchscreen.tap(v.width/2,v.height/4);await m.waitForFunction(r=>document.querySelector(r).dataset.stageChrome==='shown',{},ROOT);await sleep(250);}};
- const tap=async selector=>{await wake();const el=await shown(m,selector);assert(el.asElement(),`nothing on screen for ${selector}`);await el.asElement().tap();};
- await m.waitForFunction(()=>[...document.querySelectorAll('[data-stage-hand]')].some(e=>e.checkVisibility()),{timeout:30000*scale});
- await tap('[data-stage-hand]');
- await m.waitForFunction(()=>[...document.querySelectorAll('[data-stage-hand="up"]')].length>0,{timeout:20000*scale});
- const malloryIdentity=await m.evaluate(()=>window.__stageFeed.identities.at(-1));
- assert.match(malloryIdentity,new RegExp(`^${members[MALLORY]}#0000000[12]$`));
- assert.deepEqual(raisedIn(),[malloryIdentity],'a member raises a hand from the phone\'s viewing room');
- await tap('[data-stage-phone-chat]');
- await m.waitForFunction(sel=>[...document.querySelectorAll(sel)].some(e=>e.checkVisibility({visibilityProperty:true})),{timeout:30000*scale},COMPOSER);
- const PHONE_POST='Watching on my phone. Great session!';
- await typeAndSend(m,COMPOSER,PHONE_POST,true);
- await waitRow(m,PHONE_POST);
- assert((await rowsOf('webinars')).some(r=>r.body===PHONE_POST&&r.member_id===members[MALLORY]),'the phone\'s post is saved');
- assert(await sideways(m)<=0,'phone viewing room: no sideways scroll');
- await shot(m,'webinars-live-phone-viewing-room');
- console.log('PASS a phone: the room has its composer; the viewing room has Raise hand and the chat with its composer');
+ // 3. Booker Stock Club live video -> ended -> recording posted in club-recordings attaches to club's ended notice.
+ assert.deepEqual(await api(a,'/api/chat/stage/live',{room:'club',action:'open'}),[200,'ok'],'club offers live video');
+ await openRoom(alice,'club');
+ await starts('club');
+ const clubNotices=()=>sql(`select room_slug,id,body from longboard_chat_messages where bot_slug='longboard' and room_slug='club' and body like '%Booker Stock Club%' order by created_at desc`);
+ await until(async()=>{const rows=await clubNotices();return rows.length>=1&&/Booker Stock Club is live now/.test(rows[0].body)&&rows;},'Booker Stock Club live notice posted');
+ await stops('club');
+ const CLUB_ENDED='The live video in Booker Stock Club has ended. The recording will follow.';
+ await until(async()=>{const rows=await clubNotices();return rows.length>=1&&rows[0].body===CLUB_ENDED&&rows;},'Booker Stock Club notice says ended',(GRACE_MS+60000));
+ assert.deepEqual(await sendApi(b,'club-recordings',{body:`My own recording ${YT}`}),[403,ADMINS_ONLY],'a member cannot post in club-recordings');
+ assert.deepEqual(await sendApi(a,'club-recordings',{body:`Tonight\'s club webinar: ${YT}`}),[200,'ok'],'an admin posts the recording in club-recordings');
+ const CLUB_RECORDED=`The live video in Booker Stock Club has ended. Watch the recording: ${YT}`;
+ await until(async()=>{const rows=await clubNotices();return rows.length>=1&&rows[0].body===CLUB_RECORDED&&rows;},'Booker Stock Club ended notice links the recording');
+ await openRoom(bob,'club-recordings',page=>waitRow(page,'Tonight\'s club webinar'));
+ assert.equal(await seen(b,'textarea[aria-label^="Message "]'),false,'no composer for a member in club-recordings');
+ console.log('PASS club-recordings attaches to Booker Stock Club ended notice; members read-only in club-recordings');
 
- // 3. Every other member room has the notice.
- await waitNotice(c,LIVE_RE);
- assert.equal(await unreloaded(c),true,'Social was not reloaded: the notice arrived by itself');
- {const n=await noticeRow(c,LIVE_RE);assert.equal(n.href,'/chat?room=webinars&stage=1','the notice in Social links to the Webinars stage');assert.equal(n.label,'Watch live');assert.match(n.text,/Live Video/);
-  assert.match(n.text,/Webinars is live now\. Watch live$/);}
- await c.evaluate(()=>document.activeElement?.blur());
- await shot(c,'webinars-notice-in-social');
- let all=await until(async()=>{const rows=await notices();return rows.length===COPY_ROOMS.length+1&&rows;},'one notice in Webinars and one copy in every other member room');
- assert.deepEqual(all.map(r=>r.room_slug).sort(),[...COPY_ROOMS,'webinars'].sort());
- assert(all.every(r=>LIVE_RE.test(r.body)&&r.body.endsWith('/chat?room=webinars&stage=1')),'each with the link to the webinar');
- const noticeId=all.find(r=>r.room_slug==='webinars').id,copyIds=all.filter(r=>r.room_slug!=='webinars').map(r=>r.id);
- // Silent copies: one bell entry per member in all (from the Webinars notice), nothing for a copy.
- await until(async()=>(await sql('select count(*)::int n from chat_room_mentions where message_id=$1 and account_id=$2',[noticeId,BOB]))[0].n===1,'Bob has the room notice\'s bell entry');
- assert.equal((await sql('select count(*)::int n from chat_room_mentions where message_id=any($1::uuid[])',[copyIds]))[0].n,0,'no bell entry for any copy');
- assert.equal((await sql('select count(*)::int n from chat_push_jobs j join chat_room_mentions n on n.id=j.source_id where n.message_id=any($1::uuid[])',[copyIds]))[0].n,0,'no phone job for any copy');
- for(const who of [BOB,MALLORY])assert.equal((await sql('select count(*)::int n from chat_room_mentions where account_id=$1 and message_id=any($2::uuid[])',[who,[noticeId,...copyIds]]))[0].n,1,'one bell entry in all for a member');
- // The link works: followed from Social, it opens the Webinars stage.
- await c.evaluate(()=>{window.location.assign(document.querySelector('[data-stage-notice-watch]').getAttribute('href'));});
- await c.waitForSelector('[data-stage-root]',{timeout:60000*scale});
- await c.waitForFunction(()=>document.querySelector('[data-stage-video]')?.dataset.stageVideoState==='live',{timeout:45000*scale});
- assert.equal(new URL(c.url()).searchParams.get('room'),'webinars');
- // Booker Stock Club: the notice is there, and the room is as read-only for members as ever.
- await openRoom(bobSocial,'club',page=>waitNotice(page,LIVE_RE));
- assert.equal(await seen(c,'textarea[aria-label^="Message "]'),false,'no composer for a member in the club');
- assert((await footer(c))?.startsWith('Read-only'),'the club still says Read-only');
- // #562: the club's chat opens for a broadcast in the club itself, not for one in Webinars.
- assert.deepEqual(await sendApi(c,'club',{body:'Can I post here now?'}),[403,CLUB_CHAT_CLOSED],'a member cannot post in the club while a webinar is live in Webinars');
- const clubNotice=all.find(r=>r.room_slug==='club').id;
- assert.equal((await sendApi(c,'club',{body:'a reply',replyTo:clubNotice}))[0],403,'nor reply under the notice there');
- await c.evaluate(()=>document.activeElement?.blur());
- await shot(c,'webinars-notice-in-club');
- // Back to Social for the end.
- await openRoom(bobSocial,'social',page=>waitNotice(page,LIVE_RE));
- console.log(`PASS every room: ${COPY_ROOMS.length} silent copies, each with a working Watch live link; one bell entry per member; the club is still read-only`);
-
- // 4. A short drop posts nothing again. Then the end reaches every notice.
- await stops('webinars');await sleep(1500);await starts('webinars');
- await stays(async()=>(await notices()).length===COPY_ROOMS.length+1&&(await notices()).every(r=>LIVE_RE.test(r.body)),'a short drop: the same notices, still live',6000);
- await stops('webinars');
- await until(async()=>{const rows=await notices();return rows.length===COPY_ROOMS.length+1&&rows.every(r=>r.body===ENDED_TEXT);},'every notice says the webinar ended',(GRACE_MS+60000));
- await waitNotice(c,/The live video in Webinars has ended\. The recording will follow\./,(GRACE_MS+60000));
- await waitNotice(b,/The live video in Webinars has ended\. The recording will follow\./,(GRACE_MS+60000));
- assert.equal(await unreloaded(c),true,'Social was not reloaded');assert.equal(await unreloaded(b),true,'nor Webinars');
- assert.equal(await noticeRow(c,LIVE_RE),null,'no "live now" left in Social');
- assert.equal(await c.$('[data-stage-notice-watch]'),null,'no Watch live once it has ended');
- assert.equal((await sql('select count(*)::int n from chat_room_mentions where message_id=$1',[noticeId]))[0].n,0,'the bell entries are taken back');
- await c.evaluate(()=>document.activeElement?.blur());
- await shot(c,'webinars-ended-in-social');
- // The room's chat is as open after the webinar as during it.
- assert.deepEqual(await sendApi(b,'webinars',{body:'Thank you, that was great!'}),[200,'ok'],'chat stays open after the webinar');
- assert.equal(await seen(b,COMPOSER),true);
- console.log('PASS a short drop repeats nothing; the end reaches the room\'s notice and every copy, without a reload');
-
- // 5. The recording, posted in Recordings > Booker Stock Club.
- assert.deepEqual(await sendApi(b,'club-recordings',{body:`My own recording ${YT}`}),[403,ADMINS_ONLY],'a member cannot post in the recordings room');
- assert.deepEqual(await sendApi(a,'club-recordings',{body:`Tonight's webinar: ${YT}`}),[200,'ok'],'an admin posts the recording');
- const RECORDED=`The live video in Webinars has ended. Watch the recording: ${YT}`;
- await until(async()=>{const rows=await notices();return rows.length===COPY_ROOMS.length+1&&rows.every(r=>r.body===RECORDED);},'the Webinars notice and every copy link the recording');
- await waitNotice(c,/Watch the recording/);
- assert.equal(await unreloaded(c),true);
- // An admin has the recording control on the room's own notice, not on a copy in another room.
- await a.waitForSelector('[data-stage-recording-control]',{visible:true,timeout:30000*scale});
- const aliceSocial=await newPage('alice-social');
- await openRoom(aliceSocial,'social',page=>waitNotice(page,/Watch the recording/));
- assert.equal(await aliceSocial.page.$('[data-stage-recording-control]'),null,'no recording control on a copy');
- // The recordings room, as a member sees it.
- await openRoom(bob,'club-recordings',page=>waitRow(page,'Tonight\'s webinar'));
- assert.equal(await seen(b,'textarea[aria-label^="Message "]'),false,'no composer for a member in the recordings room');
- await b.evaluate(()=>document.activeElement?.blur());
- await shot(b,'webinars-recordings-room');
- console.log('PASS the recording posted under Recordings > Booker Stock Club is linked from the Webinars notice and every copy');
-
- for(const person of [alice,bob,bobSocial,bobStage,mallory,aliceSocial])assert.deepEqual(person.errors,[],`${person.who}: no page errors`);
+ for(const person of [alice,bob])assert.deepEqual(person.errors,[],`${person.who}: no page errors`);
  console.log('PASS chat-webinars-room');
 }finally{await browser.close();stub.close();hub.close();}

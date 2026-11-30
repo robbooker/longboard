@@ -27,8 +27,8 @@ const pin=async(p,action,room)=>assert.equal((await api(p,'/api/chat/pins',{acti
 // The visible room list in order: the Pinned section, headings and room rows.
 const listOrder=p=>p.evaluate(()=>{
  const nav=[...document.querySelectorAll('#chat-room-navigation')].find(e=>e.checkVisibility());
- return [...nav.querySelectorAll('section[aria-label="Pinned conversations"], div, a')].filter(e=>e.checkVisibility()&&(
-  e.matches('section')||e.matches('a')&&!e.closest('section')||e.tagName==='DIV'&&(e.matches('[data-sidebar-group]')||!e.children.length)&&/^(Rooms|Announcements|Recordings)$/.test(e.textContent.trim())))
+ return [...nav.querySelectorAll('section[aria-label="Pinned conversations"], div[data-sidebar-group], a')].filter(e=>e.checkVisibility()&&(
+  e.matches('section')||e.matches('a')&&!e.closest('section')||e.matches('div[data-sidebar-group]')))
   .map(e=>e.matches('section')?'Pinned:'+[...e.querySelectorAll('button[aria-label^="Open pinned"]')].map(b=>b.querySelector('[class*="label"]').textContent.trim()).join(','):e.matches('a')?'room:'+(e.getAttribute('href')?.match(/room=([\w-]+)/)?.[1]??e.textContent.trim()):'heading:'+e.textContent.trim());
 });
 async function openList(p,view){
@@ -42,11 +42,11 @@ async function checkList(p,view,pinned){
  await openList(p,view);
  if(pinned.length)await p.waitForFunction(n=>[...document.querySelectorAll('button[aria-label^="Open pinned"]')].filter(e=>e.checkVisibility()).length===n,{timeout:30000},pinned.length);
  const order=await listOrder(p);
- const at=order.indexOf('room:whats-new'),rooms=order.indexOf('heading:Rooms');
- assert(at>=0&&rooms>=0,`${view}: list has What's New? and Rooms: ${order.join(' | ')}`);
- // #332: the FAQ row sits between What's New? and the Rooms heading.
+ const at=order.indexOf('room:whats-new'),firstHeading=order.indexOf('heading:LB Boardroom');
+ assert(at>=0&&firstHeading>=0,`${view}: list has What's New? and LB Boardroom: ${order.join(' | ')}`);
+ // #332/#546: the FAQ row sits between What's New? and the first product heading.
  assert.equal(order[at+1],'room:FAQ',`${view}: FAQ is directly under What's New?: ${order.join(' | ')}`);
- assert.equal(at,rooms-2,`${view}: What's New? and FAQ sit right above the Rooms heading: ${order.join(' | ')}`);
+ assert.equal(at,firstHeading-2,`${view}: What's New? and FAQ sit right above the first product heading: ${order.join(' | ')}`);
  if(pinned.length){
   assert.equal(order[0],'Pinned:'+pinned.join(','),`${view}: pins first: ${order.join(' | ')}`);
   assert.equal(at,1,`${view}: What's New? right below the pins: ${order.join(' | ')}`);

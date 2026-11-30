@@ -4,6 +4,7 @@ import { requireChatUser } from "@/lib/chatAuth";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { AI_INSIGHTS_REPLIES_ONLY } from "@/lib/chatAiInsightsText";
 import { canAccessChatRoom, canCreateChatPolls, canStartChatPost, canWriteChatRoom } from "@/lib/chatAccess";
+import { mayChatInLivePublicWebinar, PUBLIC_WEBINAR_CLOSED } from "@/lib/chatPublicWebinarLive";
 import { CHAT_UUID } from "@/lib/chatMembers";
 import { parseChatRoom, roomRepliesOff, type ChatRoom } from "@/lib/publicChat";
 import { publishRoomEventAfterResponse } from "@/lib/chatRealtimePublish";
@@ -34,6 +35,7 @@ const ERRORS: Record<string, [number, string]> = {
   single_choice: [400, "Choose one answer."],
   invalid_option: [400, "That answer isn't in this poll."],
   poll_forbidden: [403, "Only the person who made this poll can close it."],
+  public_webinar_closed: [403, PUBLIC_WEBINAR_CLOSED],
   invalid_poll: [400, "Add a question and at least two different answers."],
 };
 function failure(message: string | undefined, fallback: string) {
@@ -75,15 +77,24 @@ export async function POST(req: NextRequest) {
   if (action === "create") {
     if (!canCreateChatPolls(auth.access))
       return json({ error: "polls_not_allowed", message: "Creating polls isn't available on a webinar-only sign-in." }, 403);
-    if (!canWriteChatRoom(auth.access, room, auth))
-      return json({ error: "room_read_only", message: "Only admins can post in this room." }, 403);
+    const canWrite = canWriteChatRoom(auth.access, room, auth);
+    const publicWebinarChat =
+      !canWrite && room === "public-webinar" && (await mayChatInLivePublicWebinar(db, auth.access, auth));
+    if (!canWrite && !publicWebinarChat)
+      return json(
+        {
+          error: room === "public-webinar" ? "public_webinar_closed" : "room_read_only",
+          message: room === "public-webinar" ? PUBLIC_WEBINAR_CLOSED : "Only admins can post in this room.",
+        },
+        403,
+      );
     const reply = p.replyTo ?? null;
     if (reply !== null && (typeof reply !== "string" || !CHAT_UUID.test(reply)))
       return json({ error: "invalid_reply" }, 400);
     if (reply && roomRepliesOff(room))
       return json({ error: "replies_off", message: "Replies are off here." }, 403);
     // #482: AI Insights takes replies only from members.
-    if (!reply && !canStartChatPost(auth.access, room, auth))
+    if (!reply && !publicWebinarChat && !canStartChatPost(auth.access, room, auth))
       return json({ error: "replies_only", message: AI_INSIGHTS_REPLIES_ONLY }, 403);
     if (p.clientId !== undefined && (typeof p.clientId !== "string" || !CHAT_UUID.test(p.clientId)))
       return json({ error: "invalid_client_id" }, 400);

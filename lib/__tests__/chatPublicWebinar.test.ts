@@ -38,6 +38,7 @@ import {
   allowedChatSearchRooms,
   allowedSummaryRooms,
   canAccessChatRoom,
+  canChatInLivePublicWebinar,
   canCreateChatPolls,
   canStartChatPost,
   canUploadChatAttachments,
@@ -156,8 +157,11 @@ describe("#549 Public Webinar room", () => {
     for (const access of [lbMember, lbNonBoardroom, ssMastermind, ssOtherTier, clubOnly, rockwellOnly, publicOnly, admin]) {
       expect(publicWebinarRoomAccess(access)).toBe(true);
       expect(canAccessChatRoom(access, "public-webinar")).toBe(true);
-      expect(canWriteChatRoom(access, "public-webinar", browser)).toBe(true);
-      expect(canStartChatPost(access, "public-webinar", browser)).toBe(true);
+      // #568: non-admins chat in Public Webinar only while a webinar is live (canChatInLivePublicWebinar + DB check);
+      // only browser-signed-in admins have standing write access when closed.
+      expect(canChatInLivePublicWebinar(access, browser)).toBe(true);
+      expect(canWriteChatRoom(access, "public-webinar", browser)).toBe(access.admin);
+      expect(canStartChatPost(access, "public-webinar", browser)).toBe(access.admin);
     }
     expect(allowedChatRooms(publicOnly)).toEqual(["public-webinar"]);
     expect(allowedChatSearchRooms(publicOnly)).toEqual(["public-webinar"]);

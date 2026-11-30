@@ -15,7 +15,7 @@ export default async function ChatLogin({
   const rockwellFirst = room === "rockwell" || room === "rockwell-announcements";
   const rockwellStage = room === "rockwell" && parseJoinStage(params.stage);
   const icFirst = room === "ic-chat" || room === "ic-webinar" || room === "ic-announcements" || room === "short-selling-news";
-  const icStage = room === "ic-webinar" && parseJoinStage(params.stage);
+  const icStage = (room === "ic-chat" || room === "ic-webinar") && parseJoinStage(params.stage);
   const webinarFirst = room === "public-webinar";
   const webinarStage = room === "public-webinar" && parseJoinStage(params.stage);
   const rockwellOption = (
@@ -31,7 +31,7 @@ export default async function ChatLogin({
     </a>
   );
   const icOption = (
-    <a className={icFirst ? styles.option : `${styles.option} ${styles.secondary}`} href={icStage ? "/join/ic?room=ic-webinar&stage=1" : "/join/ic"}>
+    <a className={icFirst ? styles.option : `${styles.option} ${styles.secondary}`} href={icStage ? "/join/ic?room=ic-chat&stage=1" : "/join/ic"}>
       <span className={styles.optionTop}>
         <strong>IC Short Sellers</strong>
         <span aria-hidden="true">↗</span>

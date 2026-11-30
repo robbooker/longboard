@@ -501,7 +501,15 @@ try {
     'host panel window opens',
     60_000,
   );
-  hostPage.on('pageerror', (e) => errors.push(`host-panel: ${e.message}`));
+  // The pop-out opens before the stand-in Ably can be attached to it (attachFakeAbly + reload, below).
+  // Until then its Ably client reaches the real service with the test's made-up key, which answers
+  // "no application id found in request" when it answers in time. Only that message, and only before
+  // the stand-in is attached, is expected; every other page error still fails the test.
+  let hostFakeAbly = false;
+  hostPage.on('pageerror', (e) => {
+    if (!hostFakeAbly && /no application id found in request/.test(e.message)) return;
+    errors.push(`host-panel: ${e.message}`);
+  });
   await hostPage.waitForSelector('[data-host-panel="main"]', { visible: true, timeout: 60_000 * scale });
   assert.equal(new URL(hostPage.url()).pathname + new URL(hostPage.url()).search, '/chat/host-panel?room=main');
   assert.equal(await hostPage.evaluate(() => window.opener), null, 'host panel has no opener handle');
@@ -517,6 +525,7 @@ try {
   await attachFakeAbly(hostPage, 'alice-host');
   await hostPage.setViewport(HOST_DESKTOP);
   await hostPage.reload({ waitUntil: 'domcontentloaded' });
+  hostFakeAbly = true;
   await hostPage.waitForSelector('[data-host-panel="main"]', { visible: true, timeout: 60_000 * scale });
   await hostPage.waitForSelector('[data-host-panel-live="live"]', { visible: true, timeout: 30_000 * scale });
   await hostPage.waitForSelector('[data-stage-watching-header]', { visible: true, timeout: 30_000 * scale });

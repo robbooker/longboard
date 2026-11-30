@@ -127,13 +127,18 @@ try{
   assert.deepEqual(errors,[],errors.join('\n'));
   await context.close();
  }
- // 5. A member without SS: no room, no messages.
+ // 5. A member without SS: SS Mastermind shows as a locked product (one locked row -> /chat/access?product=ss);
+ //    AI Insights itself is not listed and the server refuses its messages with 403.
  {
   const {context,page}=await open('mallory@example.test',desktop,'social',null);
-  // Like SS, the room shows locked, and leads to the ShortScout sign-in.
-  const row=await page.evaluate(()=>[...document.querySelectorAll('nav[aria-label="Chat rooms"] a')].filter(e=>/AI Insights/.test(e.textContent)).map(a=>[a.dataset.locked,a.getAttribute('href')]));
-  assert.deepEqual(row.map(r=>r[0]),['true'],'a locked row');
-  assert.match(row[0][1],/^\/api\/chat\/login\/start\?(link=1&)?room=ai-insights$/);
+  const ss=await page.evaluate(()=>{
+   const nav=[...document.querySelectorAll('nav[aria-label="Chat rooms"]')].find(e=>e.checkVisibility());
+   const heading=nav.querySelector('[data-sidebar-fold="ss"]');
+   const ssRows=[...nav.querySelectorAll('a[href="/chat/access?product=ss"]')].filter(e=>e.checkVisibility()).map(a=>[a.dataset.locked,a.getAttribute('href')]);
+   const aiRows=[...nav.querySelectorAll('a')].filter(e=>e.checkVisibility()&&(/AI Insights/.test(e.textContent)||/room=ai-insights/.test(e.getAttribute('href')??'')));
+   return {headingLocked:heading?.getAttribute('data-locked')??null,ssRows,aiRowCount:aiRows.length};
+  });
+  assert.deepEqual(ss,{headingLocked:'true',ssRows:[['true','/chat/access?product=ss']],aiRowCount:0},'SS Mastermind locked with one locked row to /chat/access?product=ss, AI Insights not listed');
   const status=await page.evaluate(async()=>(await fetch('/api/chat?room=ai-insights',{cache:'no-store'})).status);
   assert.equal(status,403,'and the server refuses its messages');
   await context.close();

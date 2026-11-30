@@ -9,14 +9,17 @@
 //  6. durable per-IP rate limit (8/hr) blocks the 9th request with 429.
 // CHAT_SHOT_DIR saves desktop + phone screenshots of the door, room with chat, and chooser (fake names only).
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import puppeteer from 'puppeteer';
 
 const base = process.env.CHAT_TEST_URL || 'http://localhost:3549';
 const fixture = process.env.CHAT_FIXTURE_URL || 'http://127.0.0.1:54749';
-for (const url of [base, fixture]) assert(['localhost', '127.0.0.1'].includes(new URL(url).hostname));
+const STUB = 'http://127.0.0.1:54633';
+for (const url of [base, fixture, STUB]) assert(['localhost', '127.0.0.1'].includes(new URL(url).hostname));
 const scale = Number(process.env.CHAT_TIMING_SCALE || 1);
 const shots = process.env.CHAT_SHOT_DIR || '';
 if (shots) mkdirSync(shots, { recursive: true });
@@ -128,6 +131,43 @@ const shot = async (page, name, viewport) => {
   await page.screenshot({ path: join(shots, `${name}.png`) });
 };
 
+// #568: Public Webinar chat opens while a webinar is live, so keep a stand-in LiveKit ingress
+// publishing and an open broadcast row on record while testing open-door sign-in + posting.
+const ns = (ms) => String(BigInt(ms) * 1000000n);
+const lkStartedAt = Date.now() - 1500;
+const stub = http.createServer(async (req, res) => {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') : {};
+  const send = (value, status = 200) => {
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(value));
+  };
+  const call = req.url.replace('/twirp/livekit.', '');
+  const room = body.room_name ?? body.roomName ?? body.room;
+  if (call === 'Ingress/ListIngress') {
+    const item = {
+      ingress_id: 'IN_fake_pub',
+      name: 'chat-public-webinar',
+      stream_key: 'FAKE-STREAM-KEY-for-tests-only-pub',
+      url: 'rtmps://fake-livekit.example.test/x',
+      input_type: 'RTMP_INPUT',
+      room_name: 'chat-public-webinar',
+      participant_identity: 'stage-broadcast',
+      reusable: true,
+      state: { status: 'ENDPOINT_PUBLISHING', room_id: 'RM_fake', started_at: ns(lkStartedAt) },
+    };
+    return send({ items: !room || room === 'chat-public-webinar' ? [item] : [] });
+  }
+  if (call === 'RoomService/ListRooms') return send({ rooms: [] });
+  return send({});
+});
+await new Promise((r) => stub.listen(54633, '127.0.0.1', r));
+await sql(
+  `insert into chat_stage_broadcasts(notice_id, room_slug, started_at, last_live_at) values($1, 'public-webinar', now(), now())`,
+  [randomUUID()],
+);
+
 // Seed existing Booker Stock Club buyer (no Longboard account, no public-webinar yet).
 const [{ id: beaId }] = await sql(`insert into member_people(email, name) values('bea549@example.test', 'Bea Buyer') returning id`);
 for (const key of ['gainers', 'club-room', 'reader']) {
@@ -151,6 +191,14 @@ const newPage = async () => {
   page.on('pageerror', e => errors.push(e.message));
   await page.evaluateOnNewDocument(() => {
     if (!navigator.onLine) Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true });
+    // Stand-in stage feed so ?stage=1 visits never open a real LiveKit socket.
+    window.__chatStageFeedForTests = async ({ events }) => {
+      events.connection('connected');
+      events.audioBlocked(false);
+      events.viewers(1);
+      events.video(true);
+      return { startAudio: async () => {}, setVolume: () => {}, close: () => {} };
+    };
   });
   await page.setViewport(DESKTOP);
   return { context, page, errors };
@@ -216,13 +264,15 @@ try {
   const [grantRow] = await sql(`select e.entitlement_key, e.granted_by, e.note, p.name from member_entitlements e join member_people p on p.id=e.person_id where p.email='casey@example.test'`);
   assert.deepEqual(grantRow, { entitlement_key: 'public-webinar', granted_by: 'public-door', note: 'Public webinar sign-up', name: 'Casey Guest' });
 
-  // Sidebar: ONLY Public Webinar open under Rooms (directly after Webinars), no Apps/Reader, no Direct Messages.
+  // Sidebar: ONLY Public Webinar open (under Free Area); the six sold products show as locked products
+  // linking to /chat/access?product=<fold>; no Apps/Reader, no Direct Messages.
   await casey.page.waitForFunction(() => [...document.querySelectorAll('#chat-room-navigation')].some(e => e.checkVisibility()), { timeout: 60000 * scale });
   {
     const nav = await casey.page.evaluate(() => {
       const el = [...document.querySelectorAll('#chat-room-navigation')].find(e => e.checkVisibility());
       const openRooms = [...el.querySelectorAll('a[href*="room="]:not([data-locked])')].filter(a => a.checkVisibility()).map(a => new URL(a.href).searchParams.get('room'));
-      const roomLabels = [...el.querySelectorAll('a')].filter(a => a.checkVisibility()).map(a => (a.querySelector('[data-initials]')?.nextElementSibling?.firstChild?.textContent ?? a.textContent).trim());
+      const openLabels = [...el.querySelectorAll('a:not([data-locked])')].filter(a => a.checkVisibility()).map(a => (a.querySelector('[data-initials]')?.nextElementSibling?.firstChild?.textContent ?? a.textContent).trim());
+      const lockedAccessHrefs = [...el.querySelectorAll('a[data-locked="true"]')].filter(a => a.checkVisibility()).map(a => a.getAttribute('href'));
       const hasReader = [...el.querySelectorAll('a')].some(a => a.checkVisibility() && /Reader/i.test(a.textContent));
       const hasDms = /Direct Messages|Start New DM/i.test(el.innerText);
       const hasFileInput = [...document.querySelectorAll('input[type="file"]')].length > 0;
@@ -231,10 +281,22 @@ try {
       const composerHintText = composerForm?.querySelector('#longboard-chat-feedback')?.textContent ?? '';
       const privacyDetails = composerForm?.querySelector('details');
       const privacyText = privacyDetails?.textContent ?? '';
-      return { openRooms, roomLabels, hasReader, hasDms, hasFileInput, hasAddButton, composerHintText, hasPrivacy: !!privacyDetails, privacyText };
+      return { openRooms, openLabels, lockedAccessHrefs, hasReader, hasDms, hasFileInput, hasAddButton, composerHintText, hasPrivacy: !!privacyDetails, privacyText };
     });
     assert.deepEqual(nav.openRooms, ['public-webinar'], 'only Public Webinar is open');
-    assert.equal(nav.roomLabels.indexOf('Public Webinar'), nav.roomLabels.indexOf('Webinars') + 1, `Public Webinar sits directly after Webinars (${nav.roomLabels.join(' | ')})`);
+    assert.deepEqual(nav.openLabels, ['Public Webinar'], `public-only guest has only Public Webinar open under Free Area (${nav.openLabels.join(' | ')})`);
+    assert.deepEqual(
+      nav.lockedAccessHrefs,
+      [
+        '/chat/access?product=lb',
+        '/chat/access?product=ss',
+        '/chat/access?product=ic',
+        '/chat/access?product=club',
+        '/chat/access?product=rockwell',
+        '/chat/access?product=options',
+      ],
+      'public-only guest sees the six sold products as locked links to /chat/access',
+    );
     assert.equal(nav.hasReader, false, 'no Reader app in sidebar');
     assert.equal(nav.hasDms, false, 'no Direct Messages in sidebar');
     assert.equal(nav.hasFileInput, false, 'no file upload input for public-only user');
@@ -427,6 +489,7 @@ try {
     submitForm(bea.page),
   ]);
   await bea.page.waitForFunction(() => [...document.querySelectorAll('#chat-room-navigation')].some(e => e.checkVisibility()), { timeout: 60000 * scale });
+  await bea.page.waitForFunction(sel => [...document.querySelectorAll(sel)].some(e => e.checkVisibility({ visibilityProperty: true })), { timeout: 60000 * scale }, COMPOSER);
   {
     const beaState = await bea.page.evaluate(async () => {
       const el = [...document.querySelectorAll('#chat-room-navigation')].find(e => e.checkVisibility());
@@ -436,7 +499,7 @@ try {
       const composerHint = document.querySelector('#longboard-chat-feedback')?.textContent ?? '';
       return { openRooms, readerStatus, hasAddButton, composerHint };
     });
-    assert.deepEqual(beaState.openRooms, ['gainers', 'club', 'webinars', 'public-webinar', 'club-recordings'], 'club buyer keeps all club rooms + public-webinar');
+    assert.deepEqual(beaState.openRooms, ['club', 'club-recordings', 'gainers', 'public-webinar'], 'club buyer keeps all club rooms + public-webinar');
     assert.equal(beaState.readerStatus, 200, 'club buyer keeps Reader access');
     assert.equal(beaState.hasAddButton, true, 'real member in public-webinar keeps "+" composer button');
     assert.match(beaState.composerHint, /\/summary for a private recap/, 'real member in public-webinar keeps /summary hint');
@@ -468,5 +531,6 @@ try {
   console.log('chat-public-webinar: ok');
 } finally {
   await browser.close();
+  stub.close();
   rmSync(outbox, { force: true });
 }

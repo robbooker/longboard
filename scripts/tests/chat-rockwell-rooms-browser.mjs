@@ -271,18 +271,14 @@ try{
  assert.equal(await b.$('[data-stage-root]'),null,'no stage while nothing is live: the link shows the room');
  assert.equal(await footer(b),null,'the room is not read-only');
  assert.equal(await b.evaluate(()=>[...document.querySelectorAll('h1,h2')].some(e=>e.checkVisibility()&&e.textContent.trim()==='Rockwell Webinar')),true,'the room\'s title is its full name');
- // The sidebar: "Rockwell Team" directly below Announcements, directly above The Options Guy (before Recordings); Webinar, then Announcements.
- const desktopList=await sidebar(b),team=teamOf(desktopList);
+ // The sidebar: "Rockwell Team" below Booker Stock Club, above The Options Guy; Chat + Webinars, then Announcements.
+ const team=teamOf(await sidebar(b));
  assert(team,'the sidebar has a Rockwell Team heading');
  assert.equal(team.heading,'Rockwell Team');assert.equal(team.expanded,'true');
- assert.deepEqual(team.rows,[[R,'Webinar',null],[A,'Announcements',null]],'Webinar, then Announcements, neither locked');
- assert.deepEqual([team.above,team.below],['announcements','options'],'directly below Announcements, above The Options Guy');
- {const headings=desktopList.filter(x=>x.heading).map(x=>x.heading),ann=headings.indexOf('announcements');
-  assert.deepEqual(headings.slice(ann,ann+4),['announcements','rockwell','options','recordings'],'exact group order: Announcements, Rockwell Team, The Options Guy, Recordings');}
- // The rooms are nowhere else in the list (not under Rooms, not under Announcements).
- {const list=await sidebar(b),rows=list.filter(x=>x.room===R||x.room===A);assert.equal(rows.length,2,'each room has one row');
-  const underAnnouncements=[];for(let i=list.findIndex(x=>x.heading==='announcements')+1;i<list.length&&!list[i].heading;i++)underAnnouncements.push(list[i].room);
-  assert.deepEqual(underAnnouncements,['lb-announcements'],'Announcements keeps its own rooms only (Sample Member has LB\'s)');}
+ assert.deepEqual(team.rows,[[R,'Chat + Webinars',null],[A,'Announcements',null]],'Chat + Webinars, then Announcements, neither locked');
+ assert.deepEqual([team.above,team.below],['club','options'],'below Booker Stock Club, above The Options Guy');
+ // The rooms are nowhere else in the list.
+ {const list=await sidebar(b),rows=list.filter(x=>x.room===R||x.room===A);assert.equal(rows.length,2,'each room has one row');}
  if(shots){await sleep(600);await b.evaluate(()=>document.querySelectorAll('nextjs-portal').forEach(e=>e.remove()));await (await b.$('nav[aria-label="Chat rooms"]')).screenshot({path:`${shots}/rockwell-sidebar.png`});await shot(b,'rockwell-room-desktop');}
  // The heading folds like the others, and the choice is kept on this device.
  const FOLD='#chat-room-navigation [data-sidebar-fold="rockwell"]';
@@ -364,12 +360,10 @@ try{
  await sleep(500);
  await (await shown(m,'button[aria-label="Back to all chats"]')).asElement().tap();
  await m.waitForFunction(sel=>[...document.querySelectorAll(sel)].some(e=>e.checkVisibility({visibilityProperty:true})),{timeout:90000*scale},FOLD);
- const phoneList=await sidebar(m),phoneTeam=teamOf(phoneList);
+ const phoneTeam=teamOf(await sidebar(m));
  assert.equal(phoneTeam.heading,'Rockwell Team');
- assert.deepEqual(phoneTeam.rows.map(r=>r.slice(0,2)),[[R,'Webinar'],[A,'Announcements']],'a phone\'s room list has the same heading and rows');
- assert.deepEqual([phoneTeam.above,phoneTeam.below],['announcements','options'],'directly below Announcements, above The Options Guy on a phone too');
- {const headings=phoneList.filter(x=>x.heading).map(x=>x.heading),ann=headings.indexOf('announcements');
-  assert.deepEqual(headings.slice(ann,ann+4),['announcements','rockwell','options','recordings'],'exact phone group order: Announcements, Rockwell Team, The Options Guy, Recordings');}
+ assert.deepEqual(phoneTeam.rows.map(r=>r.slice(0,2)),[[R,'Chat + Webinars'],[A,'Announcements']],'a phone\'s room list has the same heading and rows');
+ assert.deepEqual([phoneTeam.above,phoneTeam.below],['club','options'],'below Booker Stock Club, above The Options Guy on a phone too');
  await (await shown(m,FOLD)).asElement().evaluate(e=>e.scrollIntoView({block:'center'}));
  assert(await sideways(m)<=0,'phone room list: no sideways scroll');
  await shot(m,'rockwell-sidebar-phone');

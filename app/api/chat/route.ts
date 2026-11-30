@@ -1,8 +1,16 @@
 import { isRecordingRoom, isWhatsNewRoom } from "@/lib/publicChat";
 import { processChatPushJobs } from "@/lib/chatPush";
 import { stageRecordingAfterPost } from "@/lib/chatStageRecordingServer";
-import { canAccessChatRoom, canChatInLiveClub, canStartChatPost, canUploadChatAttachments, canWriteChatRoom } from "@/lib/chatAccess";
+import {
+  canAccessChatRoom,
+  canChatInLiveClub,
+  canChatInLivePublicWebinar,
+  canStartChatPost,
+  canUploadChatAttachments,
+  canWriteChatRoom,
+} from "@/lib/chatAccess";
 import { CLUB_CHAT_CLOSED, CLUB_CHAT_NO_FILES, clubWebinarLive } from "@/lib/chatClubLive";
+import { PUBLIC_WEBINAR_CLOSED, publicWebinarLive } from "@/lib/chatPublicWebinarLive";
 import { AI_INSIGHTS_REPLIES_ONLY } from "@/lib/chatAiInsightsText";
 import { answerAiInsightsReply } from "@/lib/chatAiInsightsAnswers";
 import { readPublicRoomState, requestOriginAllowed } from "@/lib/chatAdmin";
@@ -124,6 +132,9 @@ async function send(
   // #482: AI Insights' database guard (enforce_chat_ai_insights_post).
   if (error?.message === "ai_insights_read_only")
     return json({ error: "replies_only", message: AI_INSIGHTS_REPLIES_ONLY }, 403, timing);
+  // #568: Public Webinar's database guard (enforce_chat_public_webinar_post).
+  if (error?.message === "public_webinar_closed")
+    return json({ error: PUBLIC_WEBINAR_CLOSED }, 403, timing);
   if (error || !result) {
     const attachment = error?.message?.startsWith("attachment_");
     return json(
@@ -253,37 +264,54 @@ export async function POST(request: NextRequest) {
 
   // #562: a member (not otherwise allowed to post there) chats in Booker Stock Club while a webinar
   // is live in the room: words only, and only posts of their own.
+  // #568: in Public Webinar, non-admins post and reply only while a webinar is live in the room
+  // (keeping #549's member/guest attachment & poll rules intact while live).
   let clubChat = false;
+  let publicWebinarChat = false;
   if (action !== "session" && action !== "react" && !canWriteChatRoom(auth.access, roomSlug, auth)) {
     if (roomSlug === "club" && action === "send" && canChatInLiveClub(auth.access, auth)) {
       clubChat = await clubWebinarLive(admin);
+    } else if (
+      roomSlug === "public-webinar" &&
+      action === "send" &&
+      canChatInLivePublicWebinar(auth.access, auth)
+    ) {
+      publicWebinarChat = await publicWebinarLive(admin);
     }
-    if (!clubChat)
-    return json(
-      {
-        error:
-          roomSlug === "gainers"
-            ? "Gainers is a read-only broadcast channel."
-            : roomSlug === "club"
-              ? canChatInLiveClub(auth.access, auth)
-                ? CLUB_CHAT_CLOSED
-                : "Booker Stock Club is a read-only channel."
-              : roomSlug === "short-selling-news"
-                ? "Short Selling News is a read-only channel."
-                : roomSlug === "options-alerts"
-                  ? "The Options Guy Alerts is a read-only channel."
-                  : roomSlug === "whats-new"
-                  ? "Only admins can post in What's New?"
-                  : "Only admins can post in announcement and recording channels.",
-      },
-      403,
-    );
+    if (!clubChat && !publicWebinarChat)
+      return json(
+        {
+          error:
+            roomSlug === "gainers"
+              ? "Gainers is a read-only broadcast channel."
+              : roomSlug === "club"
+                ? canChatInLiveClub(auth.access, auth)
+                  ? CLUB_CHAT_CLOSED
+                  : "Booker Stock Club is a read-only channel."
+                : roomSlug === "public-webinar"
+                  ? PUBLIC_WEBINAR_CLOSED
+                  : roomSlug === "short-selling-news"
+                    ? "Short Selling News is a read-only channel."
+                    : roomSlug === "options-alerts"
+                      ? "The Options Guy Alerts is a read-only channel."
+                      : roomSlug === "whats-new"
+                        ? "Only admins can post in What's New?"
+                        : "Only admins can post in announcement and recording channels.",
+        },
+        403,
+      );
   }
   if (clubChat && Array.isArray(payload.attachmentIds) && payload.attachmentIds.length)
     return json({ error: "files_not_allowed", message: CLUB_CHAT_NO_FILES }, 403);
 
   // #482: members only reply in AI Insights; new posts are the AI's and admins' (browser only).
-  if (action === "send" && payload.replyTo == null && !clubChat && !canStartChatPost(auth.access, roomSlug, auth))
+  if (
+    action === "send" &&
+    payload.replyTo == null &&
+    !clubChat &&
+    !publicWebinarChat &&
+    !canStartChatPost(auth.access, roomSlug, auth)
+  )
     return json({ error: "replies_only", message: AI_INSIGHTS_REPLIES_ONLY }, 403);
 
   // #450: an agent posts only in its post rooms, replies only when threads are on, never files.

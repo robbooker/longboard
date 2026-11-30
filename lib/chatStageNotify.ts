@@ -69,12 +69,13 @@ export const STAGE_COPY_FROM_ROOMS: readonly ChatRoom[] = ["webinars", "public-w
 export const ROCKWELL_STAGE_ROOM: ChatRoom = "rockwell";
 export const ROCKWELL_ROOMS: readonly ChatRoom[] = ["rockwell", "rockwell-announcements"];
 /**
- * #550: IC Short Sellers isolation. An ic-webinar live notice copies silently into ic-chat and
- * ic-announcements ONLY (never short-selling-news, never any non-IC room). Non-IC broadcasts
- * (webinars, public-webinar, rockwell) never copy into any of the four IC rooms. Enforced in
- * the database too (chat_stage_broadcast_copy_post, 20261201120000_chat_ic_short_sellers.sql).
+ * #550/#546: IC Short Sellers isolation. Live video moved into ic-chat (ic-webinar retired from
+ * menus); an ic-chat live notice copies silently into ic-announcements ONLY (never short-selling-news,
+ * never any non-IC room). Non-IC broadcasts (webinars, public-webinar, rockwell) never copy into any
+ * of the four IC rooms. Enforced in the database too (chat_stage_broadcast_copy_post,
+ * 20261205120000_chat_ic_chat_stage_copy.sql).
  */
-export const IC_STAGE_ROOM: ChatRoom = "ic-webinar";
+export const IC_STAGE_ROOM: ChatRoom = "ic-chat";
 export const IC_ROOMS: readonly ChatRoom[] = ["ic-chat", "ic-webinar", "ic-announcements", "short-selling-news"];
 /** #567: The Options Guy Alerts is a Telegram alerts feed; live-video notices are never copied into it. */
 export const OPTIONS_ROOMS: readonly ChatRoom[] = ["options-alerts"];
@@ -82,7 +83,7 @@ export const stageCopyRooms = (room: ChatRoom): ChatRoom[] =>
   room === ROCKWELL_STAGE_ROOM
     ? ["rockwell-announcements"]
     : room === IC_STAGE_ROOM
-      ? ["ic-chat", "ic-announcements"]
+      ? ["ic-announcements"]
       : room === "public-webinar"
         ? ANNOUNCE_ROOMS.filter(
             (slug) =>

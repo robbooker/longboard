@@ -17,9 +17,9 @@ export const metadata: Metadata = {
 };
 
 /**
- * #550: email-code sign-in for IC Short Sellers (Inner Circle) members:
+ * #550/#546: email-code sign-in for IC Short Sellers (Inner Circle) members:
  *   /join/ic
- *   /join/ic?room=ic-webinar&stage=1
+ *   /join/ic?room=ic-chat&stage=1 (legacy ?room=ic-webinar&stage=1 also lands in ic-chat&stage=1)
  *   /join/ic?email=member@example.com
  */
 export default async function JoinIcPage({
@@ -29,7 +29,7 @@ export default async function JoinIcPage({
 }) {
   const params = await searchParams;
   const roomParam = typeof params.room === "string" ? params.room : undefined;
-  const stage = parseJoinStage(params.stage) && (!roomParam || roomParam === "ic-webinar");
+  const stage = parseJoinStage(params.stage) && (!roomParam || roomParam === "ic-chat" || roomParam === "ic-webinar");
   const auth = await requireChatUser();
   if (auth.ok && doorHasSessionAccess("ic", auth.access)) redirect(doorLandingPath("ic", stage));
   const email = normalizeEmail(typeof params.email === "string" ? params.email : null);

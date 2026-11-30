@@ -124,6 +124,7 @@ export async function POST(req: NextRequest) {
         accountId: auth.user.id,
         rooms: allowedChatRooms(auth.access),
         canLinkShortScout: !auth.serverSession && auth.access.longboard && !auth.access.shortscout,
+        hasShortScoutSignIn: !!auth.access.shortscoutMember || !!auth.hasSeparateShortScoutProfile,
         ...(current === null || validChatMember(current)
           ? { member: current, ...(found?.cached ? { memberCached: true } : {}) }
           : {}),

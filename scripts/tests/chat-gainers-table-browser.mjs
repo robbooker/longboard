@@ -179,10 +179,10 @@ try{
   await page.emulateTimezone('America/Chicago');
   await context.setCookie({name:'longboard-chat-theme',value:'light',domain:'localhost',path:'/'});
   await signIn(page,base,'bob@example.test');
-  // The row sits directly under Gainers.
-  const names=await page.evaluate(()=>{const nav=[...document.querySelectorAll('#chat-room-navigation')].find(e=>e.checkVisibility());return [...nav.querySelectorAll('a')].filter(a=>a.checkVisibility()).map(a=>a.textContent.trim());});
-  const at=names.indexOf('Gainers');assert(at>=0,names.join(' | '));
-  assert.equal(names[at+1],'Gainers Table',`directly under Gainers: ${names.join(' | ')}`);
+  // The row sits directly under Gainers > Alerts (room=gainers).
+  const links=await page.evaluate(()=>{const nav=[...document.querySelectorAll('#chat-room-navigation')].find(e=>e.checkVisibility());return [...nav.querySelectorAll('a')].filter(a=>a.checkVisibility()).map(a=>({href:a.getAttribute('href'),text:a.textContent.trim()}));});
+  const at=links.findIndex(l=>l.href==='/chat?room=gainers');assert(at>=0,links.map(l=>l.text).join(' | '));
+  assert.equal(links[at+1]?.text,'Gainers Table',`directly under Gainers Alerts: ${links.map(l=>l.text).join(' | ')}`);
   await page.waitForFunction(()=>{const a=[...document.querySelectorAll('a[data-chat-gainers-table]')].find(e=>e.checkVisibility());return a&&Object.keys(a).some(k=>k.startsWith('__reactProps$'));},{timeout:60000});
   for(let attempt=1;;attempt++){
    await (await page.evaluateHandle(()=>[...document.querySelectorAll('a[data-chat-gainers-table]')].find(e=>e.checkVisibility()))).click();

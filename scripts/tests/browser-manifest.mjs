@@ -148,7 +148,8 @@ export const TESTS = [
   // #545: Rockwell Team email-code door; reuses the members preload (fake Resend, no email sent).
   { name: 'chat-rockwell-door', preload: 'chat-members-join-preload.mjs', env: ['members'], timeout: 360 },
   // #549: Public Webinar room and open name-and-email door (/join/webinar); fake Resend, no email sent.
-  { name: 'chat-public-webinar', preload: 'chat-members-join-preload.mjs', env: ['members'], timeout: 360 },
+  // #568: chat opens while a webinar is live, so the test runs a stand-in LiveKit for its live-posting checks.
+  { name: 'chat-public-webinar', preload: 'chat-members-join-preload.mjs', env: ['members', 'livekit'], timeout: 360 },
   // #550: IC Short Sellers rooms (ic-chat, ic-webinar, ic-announcements, short-selling-news) and closed door (/join/ic); fake Resend, no email sent.
   { name: 'chat-ic-rooms', preload: 'chat-members-join-preload.mjs', env: ['members'], timeout: 360 },
   // #390: the welcome email and one-tap sign-in; the same fake Stripe and Resend as chat-members-join.
@@ -358,8 +359,12 @@ export const TESTS = [
   { name: 'chat-runner-watch', env: ['runnerWatch'], timeout: 420 },
   // #567: The Options Guy Alerts room (Telegram ingest, Rockwell access rule, read-only for members, admin composer).
   { name: 'chat-options-alerts', env: ['optionsAlerts'] },
+  // #568: Public Webinar chat opens while a webinar is live there and closes when it ends (stand-in LiveKit).
+  { name: 'chat-public-webinar-live-chat', env: ['livekit'], timeout: 300 },
   // #570: webinar attendees (live Watching list for admins on desktop & phone, Who watched after broadcast).
   { name: 'chat-stage-attendees', env: ['ably', 'livekitAttendees'], timeout: 600, weight: 180 },
+  // #546: Chat sidebar grouped by product (desktop + phone, member visibility, Short Selling News once, quick switcher).
+  { name: 'chat-sidebar-products' },
   // #573: pop-out host panel (two columns, collapsible Watching, Hands up, Polls, Stock on screen, narrow toggle).
   { name: 'chat-host-panel', env: ['ably', 'livekitHostPanel'], timeout: 600, weight: 180 },
 ];

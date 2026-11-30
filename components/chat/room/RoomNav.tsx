@@ -1,14 +1,15 @@
 "use client";
 import { chatAvatarColor } from "@/lib/chatAvatar";
 import type { ChatMember } from "@/lib/chatDirectMessages";
-import { CHAT_ROOMS, isAnnouncementRoom, roomHiddenWhenLocked, type ChatRoom } from "@/lib/publicChat";
+import { CHAT_ROOMS, type ChatRoom } from "@/lib/publicChat";
 import { roomNotifyLevel } from "@/lib/chatRoomNotify";
 import { DEV_BOARD_LINK, showFeaturesLink } from "@/lib/chatDevBoard";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { readChatDraft } from "@/lib/chatRefreshDrafts";
 import { Fragment, memo, useLayoutEffect, useMemo, useState, type RefObject } from "react";
-import { foldedRoomTotals, type SidebarFoldGroup } from "@/lib/chatSidebarFold";
+import { foldedRoomTotals } from "@/lib/chatSidebarFold";
+import { SIDEBAR_TOP_ROOM, sidebarGroupsFor, type SidebarProductRow } from "@/lib/chatSidebarGroups";
 import { useSharedChatActivity } from "../ChatActivityContext";
 import ChatIcon from "../ChatIcon";
 import ChatPins from "../ChatPins";
@@ -25,47 +26,10 @@ import styles from "../PublicChat.module.css";
 // scrolled to a linked message.
 const GoLiveNav = dynamic(() => import("./GoLiveNav"));
 
-// Sidebar groups (UI-SIDEBAR); DMs follow as their own group from DirectInbox.
-// D-304: What's New? sits on its own, below the member's pins and above the Rooms heading (or at
-// the very top of the list when nothing is pinned); "heading: false" draws no heading for it.
-// D-324: each group with a heading can be folded to just that heading (`fold`).
-// #541: "Rockwell Team" is a group of its own, below Announcements. Its heading and its rows show
-// only to people who can open its rooms (roomHiddenWhenLocked), and its rows carry short names
-// (`names`), since the heading already says Rockwell. A later item that is not a room (a page or a
-// link, e.g. a trade journal) goes under the same heading the way the Features link sits under
-// Rooms: one block after the group's room rows, shown on the same condition as the heading.
-const NAV_GROUPS: ReadonlyArray<{
-  label: string;
-  heading?: false;
-  fold?: SidebarFoldGroup;
-  slugs: readonly ChatRoom[];
-  names?: Partial<Record<ChatRoom, string>>;
-}> = [
-  { label: "What's New?", heading: false, slugs: ["whats-new"] },
-  { label: "Rooms", fold: "rooms", slugs: ["main", "social", "shortscout", "ai-insights", "gainers", "club", "webinars", "public-webinar", "lb-review", "runner-watch", "developers", "admins"] },
-  { label: "Announcements", fold: "announcements", slugs: ["lb-announcements", "ss-announcements"] },
-  {
-    label: "Rockwell Team",
-    fold: "rockwell",
-    slugs: ["rockwell", "rockwell-announcements"],
-    names: { rockwell: "Webinar", "rockwell-announcements": "Announcements" },
-  },
-  {
-    label: "IC Short Sellers",
-    fold: "ic",
-    slugs: ["ic-chat", "ic-webinar", "ic-announcements", "short-selling-news"],
-    names: { "ic-chat": "Chat", "ic-webinar": "Webinar", "ic-announcements": "Announcements" },
-  },
-  {
-    label: "The Options Guy",
-    fold: "options",
-    slugs: ["options-alerts"],
-    names: { "options-alerts": "Alerts" },
-  },
-  { label: "Recordings", fold: "recordings", slugs: ["lb-recordings", "ss-recordings", "club-recordings"] },
-];
+// #546: room navigation groups live in lib/chatSidebarGroups.ts (shared with RoomQuickSwitcher).
+const WHATS_NEW_LABEL = CHAT_ROOMS.find((option) => option.slug === SIDEBAR_TOP_ROOM)?.label ?? "What's New?";
 
-/** Short sidebar name: the group heading already says Announcements / Recordings. */
+/** Short sidebar name: the group heading already names the product. */
 function NavRoomLabel({ slug, label, short }: { slug: string; label: string; short?: string }) {
   // #541: a group's own short name for the room ("Webinar" under Rockwell Team). A screen reader
   // hears the rest of the full name too, as "LB announcements" does below.
@@ -117,6 +81,7 @@ export type RoomNavProps = {
   /** #563: whether live video is configured on the server (passed from PublicChat). */
   stageVideo?: boolean;
   canLinkShortScout: boolean;
+  hasShortScoutSignIn?: boolean;
   roomCounts: Partial<Record<ChatRoom, number>> | undefined;
   presenceReady: boolean;
   chatterCount: number;
@@ -193,6 +158,7 @@ function RoomNav({
   isAdmin,
   stageVideo = false,
   canLinkShortScout,
+  hasShortScoutSignIn = false,
   roomCounts,
   presenceReady,
   chatterCount,
@@ -232,15 +198,19 @@ function RoomNav({
   // D-324: folded groups (this person, this device) and what a folded heading adds up.
   const { folded, setFolded } = useSidebarFolds(member?.id);
   const mentionCounts = activityData.roomCounts;
+  const visibleGroups = useMemo(
+    () => sidebarGroupsFor(allowedRooms, { isAdmin, hasShortScoutSignIn }),
+    [allowedRooms, isAdmin, hasShortScoutSignIn],
+  );
   const groupTotals = useMemo(
     () =>
       Object.fromEntries(
-        NAV_GROUPS.map((group) => [
-          group.label,
+        visibleGroups.map((group) => [
+          group.fold,
           foldedRoomTotals(group.slugs, roomCounts, mentionCounts, allowedRooms),
         ]),
       ),
-    [roomCounts, mentionCounts, allowedRooms],
+    [visibleGroups, roomCounts, mentionCounts, allowedRooms],
   );
   const roomHref = (slug: ChatRoom) => `/chat?room=${slug}${popout ? "&popout=1" : ""}`;
   // A phone's list shows each room's unsent draft, read when the list opens.
@@ -355,195 +325,167 @@ function RoomNav({
           }}
         />
       )}
-      {NAV_GROUPS.map((group) => {
-        const groupFolded = !!group.fold && folded.has(group.fold);
-        return (
-          <Fragment key={group.label}>
-            {group.heading !== false &&
-              (group.label === "Rooms" ||
-                // #541: a group of rooms hidden when locked (Rockwell Team) has no heading for anyone without them.
-                group.slugs.some((slug) => (!isAnnouncementRoom(slug) && !roomHiddenWhenLocked(slug)) || allowedRooms.includes(slug))) && (
-                <div className={styles.navHeading} data-sidebar-group={group.fold}>
-                  {group.fold ? (
-                    <FoldHeading
-                      group={group.fold}
-                      label={group.label}
-                      folded={groupFolded}
-                      onToggle={(value) => setFolded(group.fold!, value)}
-                      unread={groupTotals[group.label]?.unread}
-                      mention={groupTotals[group.label]?.mention}
-                    />
-                  ) : (
-                    group.label
-                  )}
-                </div>
-              )}
-            {!groupFolded && group.label === "Rooms" && showFeaturesLink(isAdmin) && (
-              <a {...DEV_BOARD_LINK} data-locked="true" aria-label="Features (private, opens in a new tab)">
+      {(() => {
+        const renderRoomRow = (option: SidebarProductRow, productFold?: string) => {
+          const isLocked = option.locked || (roomDenied && option.slug === room);
+          const lockedHref =
+            option.lockedTarget === "access" && productFold
+              ? `/chat/access?product=${productFold}`
+              : option.lockedTarget === "shortscout-recovery" ||
+                  ((option.slug === "shortscout" || option.slug === "ai-insights") && option.lockedTarget !== "access")
+                ? `/api/chat/login/start?${canLinkShortScout ? "link=1&" : ""}room=${option.slug}${popout ? "&popout=1" : ""}`
+                : `/login?next=${encodeURIComponent(roomHref(option.slug))}`;
+          const lockedTitle =
+            option.lockedTarget === "access" ? "Get access to this product" : "Sign in with this membership";
+          return (
+          <Fragment key={option.slug}>
+            {isLocked ? (
+              <Link
+                key={option.slug}
+                href={lockedHref}
+                title={lockedTitle}
+                data-locked="true"
+              >
                 <span
                   className={styles.roomMark}
                   aria-hidden="true"
-                  data-initials="F"
-                  style={{ background: chatAvatarColor("features") }}
+                  data-initials={roomInitials(option.label)}
+                  style={{ background: chatAvatarColor(option.slug) }}
                 />
-                <span className={styles.roomRowText}>Features</span> <ChatIcon name="lock" size={14} />
+                {/* The same text wrapper as an open room, so a locked row lines up with the rest. */}
+                <span className={styles.roomRowText}>
+                  <NavRoomLabel slug={option.slug} label={option.label} short={option.short} />
+                </span>{" "}
+                <ChatIcon name="lock" size={14} />
+              </Link>
+            ) : (
+              <Link
+                key={option.slug}
+                href={roomHref(option.slug)}
+                scroll={false}
+                onClick={(event) => {
+                  setRoomSelection((value) => value + 1);
+                  setDmTarget(null);
+                  if (option.slug === room) {
+                    event.preventDefault();
+                    setSearchOpen(false);
+                    setMobileNavOpen(false);
+                    return;
+                  }
+                  if (navigationBusy) {
+                    event.preventDefault();
+                    return;
+                  }
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  saveSnapshot();
+                  onNavigate(option.slug);
+                  setMobileNavOpen(false);
+                }}
+                aria-current={
+                  !searchOpen && !inlineDm && !openPageId && room === option.slug ? "page" : undefined
+                }
+                data-unread={(roomCounts?.[option.slug] ?? 0) > 0 || undefined}
+                data-muted={roomNotifyLevel(roomLevels, option.slug) === "muted" || undefined}
+              >
+                <span
+                  className={styles.roomMark}
+                  aria-hidden="true"
+                  data-initials={roomInitials(option.label)}
+                  style={{ background: chatAvatarColor(option.slug) }}
+                />
+                <span className={styles.roomRowText}>
+                  <NavRoomLabel slug={option.slug} label={option.label} short={option.short} />
+                  {phone && drafts[option.slug] && (
+                    <small className={styles.roomDraft}>
+                      <span>Draft:</span> {drafts[option.slug]}
+                    </small>
+                  )}
+                  {option.slug === room && (
+                    <small className={styles.roomCaption} aria-live="polite">
+                      {roomCaption}
+                      {(roomPaused || !(gainers || announcement)) && (
+                        <span className={styles.roomOnline}>
+                          {" · "}
+                          {roomPaused
+                            ? "Paused"
+                            : presenceReady
+                              ? `${chatterCount} online`
+                              : "Connecting…"}
+                        </span>
+                      )}
+                    </small>
+                  )}
+                </span>
+                {roomNotifyLevel(roomLevels, option.slug) === "muted" && (
+                  <span className={styles.roomMuted} title="Muted" aria-label="Muted">
+                    <ChatIcon name="bellOff" size={14} />
+                  </span>
+                )}
+                {(roomCounts?.[option.slug] ?? 0) > 0 && (
+                  <span
+                    className={styles.activityBadge}
+                    aria-label={`${roomCounts?.[option.slug]} unread messages`}
+                  >
+                    {roomCounts?.[option.slug]}
+                  </span>
+                )}
+              </Link>
+            )}
+            {/* #371: the Gainers Table sits directly under the Gainers room, for the same members. */}
+            {option.slug === "gainers" && (showGainersPages ?? showFaq) && !option.locked && (
+              <a
+                href={`/chat?page=${GAINERS_TABLE_PAGE}`}
+                onClick={(event) => {
+                  event.preventDefault();
+                  if (navigationBusy) return;
+                  if (openPageId !== GAINERS_TABLE_PAGE) saveSnapshot();
+                  setSearchOpen(false);
+                  onOpenPage(GAINERS_TABLE_PAGE);
+                }}
+                aria-current={openPageId === GAINERS_TABLE_PAGE ? "page" : undefined}
+                data-chat-gainers-table
+              >
+                <span
+                  className={styles.roomMark}
+                  aria-hidden="true"
+                  data-initials="GT"
+                  style={{ background: chatAvatarColor("page:gainers-table") }}
+                />
+                <span className={styles.roomRowText}>Gainers Table</span>
               </a>
             )}
-            {!groupFolded &&
-              CHAT_ROOMS.filter(
-                (option) =>
-                  group.slugs.includes(option.slug) &&
-                  // #332: others never see the Admins room, not even as a locked row. #541: nor Rockwell.
-                  ((!isAnnouncementRoom(option.slug) && !roomHiddenWhenLocked(option.slug)) || allowedRooms.includes(option.slug)),
-              ).map((option) => (
-                <Fragment key={option.slug}>
-                  {!allowedRooms.includes(option.slug) || (roomDenied && option.slug === room) ? (
-                    <Link
-                      key={option.slug}
-                      href={
-                        // #482: AI Insights has the SS room's members, so its locked row signs in the same way.
-                        option.slug === "shortscout" || option.slug === "ai-insights"
-                          ? `/api/chat/login/start?${canLinkShortScout ? "link=1&" : ""}room=${option.slug}${popout ? "&popout=1" : ""}`
-                          : `/login?next=${encodeURIComponent(roomHref(option.slug))}`
-                      }
-                      title="Sign in with this membership"
-                      data-locked="true"
-                    >
-                      <span
-                        className={styles.roomMark}
-                        aria-hidden="true"
-                        data-initials={roomInitials(option.label)}
-                        style={{ background: chatAvatarColor(option.slug) }}
-                      />
-                      {/* The same text wrapper as an open room, so a locked row lines up with the rest. */}
-                      <span className={styles.roomRowText}>
-                        <NavRoomLabel slug={option.slug} label={option.label} short={group.names?.[option.slug]} />
-                      </span>{" "}
-                      <ChatIcon name="lock" size={14} />
-                    </Link>
-                  ) : (
-                    <Link
-                      key={option.slug}
-                      href={roomHref(option.slug)}
-                      scroll={false}
-                      onClick={(event) => {
-                        setRoomSelection((value) => value + 1);
-                        setDmTarget(null);
-                        if (option.slug === room) {
-                          event.preventDefault();
-                          setSearchOpen(false);
-                          setMobileNavOpen(false);
-                          return;
-                        }
-                        if (navigationBusy) {
-                          event.preventDefault();
-                          return;
-                        }
-                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                        event.preventDefault();
-                        saveSnapshot();
-                        onNavigate(option.slug);
-                        setMobileNavOpen(false);
-                      }}
-                      aria-current={
-                        !searchOpen && !inlineDm && !openPageId && room === option.slug ? "page" : undefined
-                      }
-                      data-unread={(roomCounts?.[option.slug] ?? 0) > 0 || undefined}
-                      data-muted={roomNotifyLevel(roomLevels, option.slug) === "muted" || undefined}
-                    >
-                      <span
-                        className={styles.roomMark}
-                        aria-hidden="true"
-                        data-initials={roomInitials(option.label)}
-                        style={{ background: chatAvatarColor(option.slug) }}
-                      />
-                      <span className={styles.roomRowText}>
-                        <NavRoomLabel slug={option.slug} label={option.label} short={group.names?.[option.slug]} />
-                        {phone && drafts[option.slug] && (
-                          <small className={styles.roomDraft}>
-                            <span>Draft:</span> {drafts[option.slug]}
-                          </small>
-                        )}
-                        {option.slug === room && (
-                          <small className={styles.roomCaption} aria-live="polite">
-                            {roomCaption}
-                            {(roomPaused || !(gainers || announcement)) && (
-                              <span className={styles.roomOnline}>
-                                {" · "}
-                                {roomPaused
-                                  ? "Paused"
-                                  : presenceReady
-                                    ? `${chatterCount} online`
-                                    : "Connecting…"}
-                              </span>
-                            )}
-                          </small>
-                        )}
-                      </span>
-                      {roomNotifyLevel(roomLevels, option.slug) === "muted" && (
-                        <span className={styles.roomMuted} title="Muted" aria-label="Muted">
-                          <ChatIcon name="bellOff" size={14} />
-                        </span>
-                      )}
-                      {(roomCounts?.[option.slug] ?? 0) > 0 && (
-                        <span
-                          className={styles.activityBadge}
-                          aria-label={`${roomCounts?.[option.slug]} unread messages`}
-                        >
-                          {roomCounts?.[option.slug]}
-                        </span>
-                      )}
-                    </Link>
-                  )}
-                  {/* #371: the Gainers Table sits directly under the Gainers room, for the same members. */}
-                  {option.slug === "gainers" && (showGainersPages ?? showFaq) && allowedRooms.includes("gainers") && (
-                    <a
-                      href={`/chat?page=${GAINERS_TABLE_PAGE}`}
-                      onClick={(event) => {
-                        event.preventDefault();
-                        if (navigationBusy) return;
-                        if (openPageId !== GAINERS_TABLE_PAGE) saveSnapshot();
-                        setSearchOpen(false);
-                        onOpenPage(GAINERS_TABLE_PAGE);
-                      }}
-                      aria-current={openPageId === GAINERS_TABLE_PAGE ? "page" : undefined}
-                      data-chat-gainers-table
-                    >
-                      <span
-                        className={styles.roomMark}
-                        aria-hidden="true"
-                        data-initials="GT"
-                        style={{ background: chatAvatarColor("page:gainers-table") }}
-                      />
-                      <span className={styles.roomRowText}>Gainers Table</span>
-                    </a>
-                  )}
-                  {/* #383: the News Feed sits right under the Gainers Table, for the same members. */}
-                  {option.slug === "gainers" && (showGainersPages ?? showFaq) && allowedRooms.includes("gainers") && (
-                    <a
-                      href={`/chat?page=${NEWS_FEED_PAGE}`}
-                      onClick={(event) => {
-                        event.preventDefault();
-                        if (navigationBusy) return;
-                        if (openPageId !== NEWS_FEED_PAGE) saveSnapshot();
-                        setSearchOpen(false);
-                        onOpenPage(NEWS_FEED_PAGE);
-                      }}
-                      aria-current={openPageId === NEWS_FEED_PAGE ? "page" : undefined}
-                      data-chat-news-feed
-                    >
-                      <span
-                        className={styles.roomMark}
-                        aria-hidden="true"
-                        data-initials="NF"
-                        style={{ background: chatAvatarColor("page:news-feed") }}
-                      />
-                      <span className={styles.roomRowText}>News Feed</span>
-                    </a>
-                  )}
-                </Fragment>
-              ))}
-            {group.slugs[0] === "whats-new" && showFaq && (
+            {/* #383: the News Feed sits right under the Gainers Table, for the same members. */}
+            {option.slug === "gainers" && (showGainersPages ?? showFaq) && !option.locked && (
+              <a
+                href={`/chat?page=${NEWS_FEED_PAGE}`}
+                onClick={(event) => {
+                  event.preventDefault();
+                  if (navigationBusy) return;
+                  if (openPageId !== NEWS_FEED_PAGE) saveSnapshot();
+                  setSearchOpen(false);
+                  onOpenPage(NEWS_FEED_PAGE);
+                }}
+                aria-current={openPageId === NEWS_FEED_PAGE ? "page" : undefined}
+                data-chat-news-feed
+              >
+                <span
+                  className={styles.roomMark}
+                  aria-hidden="true"
+                  data-initials="NF"
+                  style={{ background: chatAvatarColor("page:news-feed") }}
+                />
+                <span className={styles.roomRowText}>News Feed</span>
+              </a>
+            )}
+          </Fragment>
+          );
+        };
+        return (
+          <>
+            {allowedRooms.includes(SIDEBAR_TOP_ROOM) &&
+              renderRoomRow({ slug: SIDEBAR_TOP_ROOM, label: WHATS_NEW_LABEL, locked: false })}
+            {showFaq && (
               <a
                 href={`/chat?page=${FAQ_CHAT_PAGE}`}
                 onClick={(event) => {
@@ -565,9 +507,39 @@ function RoomNav({
                 <span className={styles.roomRowText}>FAQ</span>
               </a>
             )}
-          </Fragment>
+            {visibleGroups.map((group) => {
+              const groupFolded = folded.has(group.fold);
+              return (
+                <Fragment key={group.fold}>
+                  <div className={styles.navHeading} data-sidebar-group={group.fold}>
+                    <FoldHeading
+                      group={group.fold}
+                      label={group.label}
+                      folded={groupFolded}
+                      locked={group.lockedProduct}
+                      onToggle={(value) => setFolded(group.fold, value)}
+                      unread={groupTotals[group.fold]?.unread}
+                      mention={groupTotals[group.fold]?.mention}
+                    />
+                  </div>
+                  {!groupFolded && group.rows.map((row) => renderRoomRow(row, group.fold))}
+                  {!groupFolded && group.fold === "community" && showFeaturesLink(isAdmin) && (
+                    <a {...DEV_BOARD_LINK} data-locked="true" aria-label="Features (private, opens in a new tab)">
+                      <span
+                        className={styles.roomMark}
+                        aria-hidden="true"
+                        data-initials="F"
+                        style={{ background: chatAvatarColor("features") }}
+                      />
+                      <span className={styles.roomRowText}>Features</span> <ChatIcon name="lock" size={14} />
+                    </a>
+                  )}
+                </Fragment>
+              );
+            })}
+          </>
         );
-      })}
+      })()}
       {/* #406: Apps, its own section below the rooms: things in the chat that aren't conversations. */}
       {appRows.length > 0 && (
         <>

@@ -5,7 +5,7 @@
 // Synthetic members and messages only. Alice is a chat admin ("Webinar Host"), Bob a member.
 //  - the admin has the "Chat only" button in the room header (in a wide window; a narrower window's
 //    header is as it was); pressing it opens the room's chat in a window of its own
-//    (/chat/popout?room=webinars) and pressing it again opens no second one;
+//    (/chat/popout?room=rockwell) and pressing it again opens no second one;
 //  - that window shows only the chat: the room's name, the messages and the message box. No
 //    sidebar, no room header or menu, no bell, no video;
 //  - a message a member posts in the room appears in the window by itself, with the list still at
@@ -54,7 +54,7 @@ const webhook=async(event,room)=>{const body=JSON.stringify({event,id:`EV_popout
  signer.sha256=createHash('sha256').update(body).digest('base64');
  const r=await fetch(base+'/api/chat/stage/livekit-webhook',{method:'POST',headers:{'content-type':'application/webhook+json',authorization:await signer.toJwt()},body});assert.equal(r.status,200,`webhook ${event}`);};
 
-const ROOM='webinars',LABEL='Webinars',COMPOSER=`textarea[aria-label="Message ${LABEL}"]`,POPOUT=`/chat/popout?room=${ROOM}`;
+const ROOM='rockwell',LABEL='Rockwell Webinar',COMPOSER=`textarea[aria-label="Message ${LABEL}"]`,POPOUT=`/chat/popout?room=${ROOM}`;
 const LAST='Ready when you are.';
 const BUTTON=`[data-chat-only-popout="${ROOM}"]`,WINDOW=`[data-chat-only="${ROOM}"]`;
 // Alice is the admin, Bob a member. Neutral chat names for the pictures.
@@ -64,6 +64,7 @@ await sql(`update longboard_chat_members m set display_name=n.name from (values(
 const [alice]=await sql(`select p.id,m.id member from profiles p join longboard_chat_members m on m.user_id=p.id where p.email='alice@example.test'`);
 const [bob]=await sql(`select p.id,m.id member from profiles p join longboard_chat_members m on m.user_id=p.id where p.email='bob@example.test'`);
 const [dana]=await sql(`select p.id,m.id member from profiles p join longboard_chat_members m on m.user_id=p.id where p.email='mallory@example.test'`);
+await sql(`insert into user_tags(user_id,tag) values($1,'boardroom-cohort-1') on conflict do nothing`,[dana.id]);
 
 const browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
 const errors=[];
@@ -254,7 +255,7 @@ try{
   assert.equal(await b.page.$('[data-chat-only]'),null);
  }
  // The admin: an unknown room, or none, is the normal chat.
- for(const path of ['/chat/popout?room=no-such-room','/chat/popout','/chat/popout?room=webinars&room=social']){
+ for(const path of ['/chat/popout?room=no-such-room','/chat/popout',`/chat/popout?room=${ROOM}&room=social`]){
   const went=await lands(a.page,path);
   assert.deepEqual([went.first,went.to,went.url.pathname],[307,'/chat','/chat'],path);
   assert.equal(await a.page.$('[data-chat-only]'),null,path);
