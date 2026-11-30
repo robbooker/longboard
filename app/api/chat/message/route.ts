@@ -33,9 +33,11 @@ export async function POST(req: NextRequest) {
             ? "Gainers is a read-only broadcast channel."
             : room === "club"
               ? "Booker Stock Club is a read-only channel."
-              : room === "whats-new"
-                ? "Only admins can change What's New? notes."
-                : "Only admins can change announcements and recordings.",
+              : room === "short-selling-news"
+                ? "Short Selling News is a read-only channel."
+                : room === "whats-new"
+                  ? "Only admins can change What's New? notes."
+                  : "Only admins can change announcements and recordings.",
       },
       403,
     );

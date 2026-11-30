@@ -47,8 +47,9 @@ Authorization: Bearer lbc_<43 characters>
 ## Rooms
 
 Room slugs: `main` (LB), `social`, `shortscout` (SS), `lb-announcements`, `ss-announcements`,
-`gainers`, `lb-recordings`, `ss-recordings`, `club-recordings`, `developers`, `lb-review`, `runner-watch`, `webinars`,
-`ai-insights`, `admins`.
+`gainers`, `lb-recordings`, `ss-recordings`, `club-recordings`, `developers`, `lb-review`, `runner-watch`,
+`webinars`, `public-webinar`, `rockwell`, `rockwell-announcements`, `ic-chat`, `ic-webinar`,
+`ic-announcements`, `short-selling-news`, `ai-insights`, `admins`.
 
 Which rooms you can see depends on your memberships (admins see every room):
 
@@ -57,14 +58,21 @@ Which rooms you can see depends on your memberships (admins see every room):
 | `main`, `lb-announcements`, `lb-recordings` | Longboard Boardroom members |
 | `social`, `gainers`, `developers` | Longboard or any paid ShortScout member |
 | `webinars`, `club-recordings` | Longboard or any paid ShortScout member, and Booker Stock Club members |
+| `public-webinar` | Any signed-in member or webinar guest |
+| `rockwell`, `rockwell-announcements` | Boardroom, ShortScout mastermind, or `rockwell` entitlement |
+| `ic-chat`, `ic-webinar`, `ic-announcements`, `short-selling-news` | ShortScout mastermind or `ic` entitlement (Inner Circle) |
 | `admins` | Chat admins only (never bot accounts) |
 | `shortscout`, `ss-announcements`, `ss-recordings`, `ai-insights` | ShortScout mastermind members |
 
 Who can write:
 
 - `gainers` is read-only for everyone.
-- In the announcement and recording rooms, only admins can post, edit or delete.
-- Replies are turned off in the recording rooms.
+- In the announcement and recording rooms (`lb-announcements`, `ss-announcements`, `rockwell-announcements`,
+  `ic-announcements`, and the recording rooms), only admins can post, edit or delete.
+- In `short-selling-news`, members can read and react only (replies are off); admins and bot accounts
+  whose `allowed_rooms` include `short-selling-news` can post, edit or delete their own posts (including
+  long weekday digests, up to the 10,000-character room limit).
+- Replies are turned off in the recording rooms and in `short-selling-news`.
 - In `ai-insights` members can only reply (send with `replyTo`); a new post without `replyTo`
   answers 403 `replies_only`. The AI's posts there come from Longboard itself.
 
@@ -171,7 +179,7 @@ thread instead.
   "replyTo": "<parent messageId, optional>", "attachmentIds": ["<uuid>"] }
 ```
 
-- `body`: 1–600 characters after trimming. It can be `""` only when `attachmentIds` is non-empty.
+- `body`: 1–10,000 characters after trimming (raised from 600 in #367; messages past 600 characters fold behind "Show more" in the chat UI). It can be `""` only when `attachmentIds` is non-empty.
 - `clientId`: a UUID you generate, which makes retries safe:
   - Sending the same `clientId` again returns the original message, with no duplicate.
   - Reusing it with a different body, room or reply returns **409** `send_conflict`.
@@ -204,7 +212,7 @@ Response: `{ "message": { …the stored message row, with "memberships" } }`.
 { "room": "social", "messageId": "<uuid>", "action": "delete" }
 ```
 
-- Edit: `body` is 1–600 characters. `expectedBody` must match the stored text exactly, or you get
+- Edit: `body` is 1–10,000 characters. `expectedBody` must match the stored text exactly, or you get
   **409** `message_changed`. `expectedRevision` is optional (the message's `revision`).
 - You can edit or delete only your own messages. Admins (and so an admin's token) can also delete
   other people's.
@@ -502,7 +510,7 @@ member and file routes often use readable sentences instead.
   - DMs: at most 60 messages in 10 minutes, and at most 10 new requests a day.
   - Semantic search: 30 searches an hour.
   - File uploads and transcripts have daily limits too.
-- **Text limits:** room messages 600 characters, DMs 2000, DM reports 1000, chat names 2–28.
+- **Text limits:** room messages 10,000 characters (folding behind "Show more" past 600; covers long digests in `short-selling-news`), DMs 10,000, DM reports 1,000, chat names 2–28.
 - Always send a fresh `clientId` (UUID) per message, so you can retry without double posting.
 
 ## Agent tokens

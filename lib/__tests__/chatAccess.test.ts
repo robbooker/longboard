@@ -5,9 +5,9 @@ describe("independent chat room entitlements", () => {
   it.each([
     [{ longboard: false, shortscout: false, admin: false }, []],
     [{ longboard: true, boardroom:true, shortscout: false, admin: false }, ["main", "social", "lb-announcements", "gainers","lb-recordings","whats-new","developers","lb-review","runner-watch","club", "webinars", "club-recordings","rockwell","rockwell-announcements","public-webinar"]],
-    [{ longboard: false, shortscout: true, admin: false }, ["social", "shortscout", "ss-announcements", "gainers","ss-recordings","whats-new","developers","lb-review","runner-watch","club", "webinars", "club-recordings","ai-insights","rockwell","rockwell-announcements","public-webinar"]],
-    [{ longboard: true, boardroom:true, shortscout: true, admin: false }, ["main", "social", "shortscout", "lb-announcements", "ss-announcements", "gainers","lb-recordings","ss-recordings","whats-new","developers","lb-review","runner-watch","club", "webinars", "club-recordings","ai-insights","rockwell","rockwell-announcements","public-webinar"]],
-    [{ longboard: true, boardroom:true, shortscout: false, admin: true }, ["main", "social", "shortscout", "lb-announcements", "ss-announcements", "gainers","lb-recordings","ss-recordings", "club-recordings","whats-new","developers","lb-review","runner-watch","club", "webinars","public-webinar","rockwell","rockwell-announcements","ai-insights","admins"]],
+    [{ longboard: false, shortscout: true, admin: false }, ["social", "shortscout", "ss-announcements", "gainers","ss-recordings","whats-new","developers","lb-review","runner-watch","club", "webinars", "club-recordings","ai-insights","rockwell","rockwell-announcements","ic-chat","ic-webinar","ic-announcements","short-selling-news","public-webinar"]],
+    [{ longboard: true, boardroom:true, shortscout: true, admin: false }, ["main", "social", "shortscout", "lb-announcements", "ss-announcements", "gainers","lb-recordings","ss-recordings","whats-new","developers","lb-review","runner-watch","club", "webinars", "club-recordings","ai-insights","rockwell","rockwell-announcements","ic-chat","ic-webinar","ic-announcements","short-selling-news","public-webinar"]],
+    [{ longboard: true, boardroom:true, shortscout: false, admin: true }, ["main", "social", "shortscout", "lb-announcements", "ss-announcements", "gainers","lb-recordings","ss-recordings", "club-recordings","whats-new","developers","lb-review","runner-watch","club", "webinars","public-webinar","rockwell","rockwell-announcements","ic-chat","ic-webinar","ic-announcements","short-selling-news","ai-insights","admins"]],
     [{ longboard: false, shortscout: false, admin: true }, []],
   ] as const)("maps %j to %j", (access, rooms) => {
     expect(allowedChatRooms(access)).toEqual(rooms);
@@ -15,10 +15,10 @@ describe("independent chat room entitlements", () => {
   it("SS-only cannot read LB through either a room or all-room search", () => {
     const access = { longboard: false, shortscout: true, admin: false };
     expect(canAccessChatRoom(access, "main")).toBe(false);
-    expect(allowedChatSearchRooms(access)).toEqual(["social", "shortscout", "developers","lb-review","runner-watch","webinars","rockwell","public-webinar"]);
+    expect(allowedChatSearchRooms(access)).toEqual(["social", "shortscout", "developers","lb-review","runner-watch","webinars","rockwell","ic-chat","ic-webinar","public-webinar"]);
   });
   it("includes only entitled conversation rooms in search", () => {
-    expect(allowedChatSearchRooms({ longboard: true, boardroom:true, shortscout: true, admin: false })).toEqual(["main", "social", "shortscout", "developers","lb-review","runner-watch","webinars","rockwell","public-webinar"]);
+    expect(allowedChatSearchRooms({ longboard: true, boardroom:true, shortscout: true, admin: false })).toEqual(["main", "social", "shortscout", "developers","lb-review","runner-watch","webinars","rockwell","ic-chat","ic-webinar","public-webinar"]);
   });
 });
 
@@ -36,10 +36,10 @@ it('announcement rooms enforce membership and admin posting',()=>{
 
 it('admin without cohort or SS identity can access all public rooms, never arbitrary/private rooms',()=>{
  const admin={longboard:true,shortscout:false,admin:true,boardroom:false};
- expect(allowedChatRooms(admin)).toEqual(['main','social','shortscout','lb-announcements','ss-announcements','gainers','lb-recordings','ss-recordings','club-recordings','whats-new','developers','lb-review','runner-watch','club','webinars','public-webinar','rockwell','rockwell-announcements','ai-insights','admins']);
+ expect(allowedChatRooms(admin)).toEqual(['main','social','shortscout','lb-announcements','ss-announcements','gainers','lb-recordings','ss-recordings','club-recordings','whats-new','developers','lb-review','runner-watch','club','webinars','public-webinar','rockwell','rockwell-announcements','ic-chat','ic-webinar','ic-announcements','short-selling-news','ai-insights','admins']);
  for(const room of ['unknown','features','dm',''])expect(canAccessChatRoom(admin,room as never)).toBe(false);
  expect(allowedChatRooms({...admin,admin:false})).toEqual(['social','gainers','whats-new','developers','lb-review','runner-watch','club','webinars','club-recordings','public-webinar']);
- expect(allowedChatSearchRooms(admin)).toEqual(['main','social','shortscout','developers','lb-review','runner-watch','webinars','public-webinar','rockwell','admins']);
+ expect(allowedChatSearchRooms(admin)).toEqual(['main','social','shortscout','developers','lb-review','runner-watch','webinars','public-webinar','rockwell','ic-chat','ic-webinar','admins']);
 });
 
 it('paid non-mastermind identity retains Social without SS even for admins',()=>{for(const admin of [false,true])expect(allowedChatRooms({longboard:false,shortscout:false,shortscoutMember:true,admin})).toEqual(['social','gainers','whats-new','developers','lb-review','runner-watch','club','webinars','club-recordings','public-webinar']);});

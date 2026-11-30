@@ -8,7 +8,7 @@ import { isReservedChatName, type ChatRoom } from "@/lib/publicChat";
  * limits, session cookie and chat-name step; only the required entitlement, wording, open/closed
  * policy and landing differ. Adding another door (e.g. Inner Circle) is one more entry here.
  */
-export const JOIN_DOOR_KEYS = ["club", "rockwell", "public"] as const;
+export const JOIN_DOOR_KEYS = ["club", "rockwell", "ic", "public"] as const;
 export type JoinDoorKey = (typeof JOIN_DOOR_KEYS)[number];
 
 export type JoinDoor = {
@@ -25,6 +25,8 @@ export type JoinDoor = {
   grantNote?: string;
   /** Landing path after sign-in (before optional &stage=1). */
   landingPath: string;
+  /** Optional alternate landing path when ?stage=1 is passed (e.g. IC door lands on ic-webinar&stage=1). */
+  stageLandingPath?: string;
   /** Whether this door accepts the ?stage=1 webinar flag. */
   supportsStage: boolean;
   /** Whether this door supports Stripe checkout session_id polling / one-tap sign-in. */
@@ -128,6 +130,40 @@ export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
     codeEmailText: (code) =>
       `Your Rockwell Team sign-in code is ${code}\n\nIt works for 10 minutes. If you didn't ask for it, you can ignore this email.`,
   },
+  ic: {
+    key: "ic",
+    entitlements: ["ic"],
+    open: false,
+    collectsName: false,
+    landingPath: "/chat?room=ic-chat",
+    stageLandingPath: "/chat?room=ic-webinar&stage=1",
+    supportsStage: true,
+    supportsCheckout: false,
+    suggestNameOnVerify: true,
+    sessionAccess: { room: "ic-chat" },
+    pageTitle: "IC Short Sellers \u00b7 Rob Booker Chat",
+    pageDescription: "Sign in to the IC Short Sellers rooms in Rob Booker Chat.",
+    wordmarkLetter: "I",
+    wordmark: "IC SHORT SELLERS",
+    eyebrow: "ROB BOOKER CHAT",
+    heading: "IC Short Sellers",
+    lead: "Enter the email you use with the Inner Circle. We'll email you a six-digit code.",
+    emailHeading: "Your Inner Circle email",
+    emailPrompt: "We\u2019ll email you a six-digit code. No password needed.",
+    codeButton: "Open IC Short Sellers chat",
+    nameButton: "Go to IC Short Sellers",
+    notFoundMessage:
+      "We couldn't find that email on the IC Short Sellers list. Use the email you signed up with, or reply to your Inner Circle email for help.",
+    noAccessMessage:
+      "We couldn't find that email on the IC Short Sellers list. Use the email you signed up with, or reply to your Inner Circle email for help.",
+    longboardMessage: "Sign in with Longboard using this email; your IC Short Sellers rooms are already on your account.",
+    footerLabel: "IC SHORT SELLERS \u00b7 ROB BOOKER CHAT",
+    codeEmailEyebrow: "IC Short Sellers",
+    codeEmailTag: "ic-sign-in",
+    codeEmailSubject: (code) => `${code} is your IC Short Sellers code`,
+    codeEmailText: (code) =>
+      `Your IC Short Sellers sign-in code is ${code}\n\nIt works for 10 minutes. If you didn't ask for it, you can ignore this email.`,
+  },
   public: {
     key: "public",
     entitlements: ["public-webinar"],
@@ -210,7 +246,8 @@ export function doorHasEntitlement(door: JoinDoorKey, keys: readonly string[]): 
 /** Landing path for a door, carrying &stage=1 only when the door supports it and stage is strict "1". */
 export function doorLandingPath(door: JoinDoorKey, stage = false): string {
   const config = JOIN_DOORS[door];
-  return config.supportsStage && stage ? `${config.landingPath}&stage=1` : config.landingPath;
+  if (config.supportsStage && stage) return config.stageLandingPath ?? `${config.landingPath}&stage=1`;
+  return config.landingPath;
 }
 
 /** Longboard sign-in link that returns the member to this door's landing path. */

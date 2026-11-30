@@ -11,6 +11,8 @@ export const SIDEBAR_FOLD_GROUPS = [
   "announcements",
   // #541: the Rockwell Team group (its two rooms; shown only to people who can open them).
   "rockwell",
+  // #550: the IC Short Sellers group (its four rooms; shown only to people who can open them).
+  "ic",
   "recordings",
   "apps",
   "pages",

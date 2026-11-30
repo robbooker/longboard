@@ -20,12 +20,13 @@ describe("guideForDrafting", () => {
 describe("the guide", () => {
   const guide = loadChatGuide();
   it("has a section for every room in the code", () => {
-    for (const room of CHAT_ROOMS.filter((known) => !known.slug.startsWith("rockwell"))) expect(raw, room.label).toContain(`### ${room.label}\n`);
+    const privateRooms = new Set(["rockwell", "rockwell-announcements", "ic-chat", "ic-webinar", "ic-announcements", "short-selling-news"]);
+    for (const room of CHAT_ROOMS.filter((known) => !privateRooms.has(known.slug))) expect(raw, room.label).toContain(`### ${room.label}\n`);
   });
-  // #541: the Rockwell rooms are private to the Rockwell team. The FAQ answers every member, so the
+  // #541/#550: the Rockwell and IC Short Sellers rooms are private to their groups. The FAQ answers every member, so the
   // guide it is written from says nothing about them.
-  it("says nothing about the private Rockwell rooms", () => {
-    expect(raw).not.toMatch(/rockwell/i);
+  it("says nothing about the private Rockwell or IC rooms", () => {
+    expect(raw).not.toMatch(/rockwell|ic short sellers|short selling news/i);
   });
   it("sends the AI no gap and no note to admins, and a gap is out of what it reads", () => {
     expect(raw).toContain("NEEDS ADMIN:");
@@ -47,6 +48,6 @@ describe("the guide", () => {
     expect(code("components/chat/DirectInbox.tsx")).toContain('target={{ kind: "dm", conversationId: active.id }}');
     expect(code("components/chat/StartDirectMessage.tsx")).toContain("Start New DM");
     expect(code("lib/chatMessageReactions.ts")).toContain('laugh: "Laughing"');
-    expect(code("lib/publicChat.ts")).toContain('room === "gainers"; }');
+    expect(code("lib/publicChat.ts")).toContain('room === "gainers"');
   });
 });

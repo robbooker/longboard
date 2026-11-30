@@ -40,6 +40,10 @@ const labels = {
   "public-webinar": "Public Webinar",
   rockwell: "Rockwell Webinar",
   "rockwell-announcements": "Rockwell Announcements",
+  "ic-chat": "IC Short Sellers Chat",
+  "ic-webinar": "IC Short Sellers Webinar",
+  "ic-announcements": "IC Short Sellers Announcements",
+  "short-selling-news": "Short Selling News",
   "ai-insights": "AI Insights",
   admins: "Admins",
 };

@@ -55,6 +55,20 @@ const submitForm = async page => {
   await page.click('form button[type="submit"]');
 };
 const typeAndSend = async (page, selector, text) => {
+  // Wait for the visible composer AND its form to be hydrated (React props attached),
+  // avoiding typing/submitting into SSR HTML before React attaches handlers.
+  await page.waitForFunction(
+    s => {
+      const el = [...document.querySelectorAll(s)].find(e => e.checkVisibility({ visibilityProperty: true }));
+      if (!el) return false;
+      const form = el.form;
+      const hasInputProps = Object.keys(el).some(k => k.startsWith('__reactProps$') && typeof el[k]?.onChange === 'function');
+      const hasFormProps = !!form && Object.keys(form).some(k => k.startsWith('__reactProps$') && typeof form[k]?.onSubmit === 'function');
+      return hasInputProps && hasFormProps;
+    },
+    { timeout: 60000 * scale },
+    selector,
+  );
   const field = await shown(page, selector);
   assert(field.asElement(), `nothing on screen for ${selector}`);
   for (let i = 0; ; i++) {
@@ -64,7 +78,41 @@ const typeAndSend = async (page, selector, text) => {
     assert(i < 20, 'the composer never took the focus');
   }
   await page.keyboard.type(text);
-  await page.keyboard.press('Enter');
+  // Wait until React has processed the draft and enabled the form's Send button (ComposerSend).
+  await page.waitForFunction(
+    (s, want) => {
+      const el = [...document.querySelectorAll(s)].find(e => e.checkVisibility({ visibilityProperty: true }));
+      if (!el || el.value !== want) return false;
+      const btn = el.form?.querySelector('button[type="submit"][title="Send"]:not([hidden]):not([disabled])');
+      return !!btn && btn.checkVisibility({ visibilityProperty: true });
+    },
+    { timeout: 30000 * scale },
+    selector,
+    text,
+  );
+  const sendBtn = await page.evaluateHandle(s => {
+    const el = [...document.querySelectorAll(s)].find(e => e.checkVisibility({ visibilityProperty: true }));
+    return el?.form?.querySelector('button[type="submit"][title="Send"]:not([hidden]):not([disabled])') ?? null;
+  }, selector);
+  assert(sendBtn.asElement(), `send button not found for ${selector}`);
+  await sendBtn.asElement().click();
+  // Assert the composer cleared immediately after clicking Send so a failed submit fails fast.
+  try {
+    await page.waitForFunction(
+      s => {
+        const el = [...document.querySelectorAll(s)].find(e => e.checkVisibility({ visibilityProperty: true }));
+        return !!el && el.value === '';
+      },
+      { timeout: 15000 * scale },
+      selector,
+    );
+  } catch {
+    const remaining = await page.evaluate(s => {
+      const el = [...document.querySelectorAll(s)].find(e => e.checkVisibility({ visibilityProperty: true }));
+      return el?.value ?? null;
+    }, selector);
+    assert.fail(`composer ${selector} did not clear after clicking Send (remaining value: ${JSON.stringify(remaining)})`);
+  }
 };
 const chooserOptions = page => page.evaluate(() => {
   const section = document.querySelector('section[aria-labelledby="membership-title"]');
@@ -331,7 +379,7 @@ try {
   await out.page.waitForFunction(() => location.pathname === '/chat/login', { timeout: 60000 * scale });
   {
     const options = await chooserOptions(out.page);
-    assert.equal(options.length, 5);
+    assert.equal(options.length, 6);
     assert.deepEqual(options[0], { title: 'Just here for a webinar?', href: '/join/webinar?stage=1' }, 'webinar option FIRST for room=public-webinar&stage=1');
   }
   await shot(out.page, 'chooser-desktop', DESKTOP);
@@ -342,7 +390,7 @@ try {
   await out.page.waitForFunction(() => location.pathname === '/chat/login' && new URL(location.href).searchParams.get('room') === 'main', { timeout: 60000 * scale });
   {
     const options = await chooserOptions(out.page);
-    assert.equal(options.length, 5);
+    assert.equal(options.length, 6);
     assert.deepEqual(options.at(-1), { title: 'Just here for a webinar?', href: '/join/webinar' }, 'webinar option LAST for room=main');
   }
 

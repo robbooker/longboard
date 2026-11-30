@@ -26,6 +26,8 @@ export const ENTITLEMENTS = {
   clubRoom: "club-room",
   /** #541: opens the two Rockwell rooms (rockwellRoomAccess, lib/chatAccess.ts). Granted by hand on /admin/members. */
   rockwell: "rockwell",
+  /** #550: opens the four IC Short Sellers rooms (icRoomAccess, lib/chatAccess.ts). Granted by hand on /admin/members. */
+  ic: "ic",
   /** #549: opens the Public Webinar room (publicWebinarRoomAccess, lib/chatAccess.ts). Granted by the open /join/webinar door. */
   publicWebinar: "public-webinar",
 } as const;

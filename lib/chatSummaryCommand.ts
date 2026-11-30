@@ -18,6 +18,8 @@ export function parseSummaryCommand(
     webinars: "webinars",
     "public-webinar": "public-webinar",
     rockwell: "rockwell",
+    "ic-chat": "ic-chat",
+    "ic-webinar": "ic-webinar",
     admins: "admins",
   };
   if (parts.length > 2 || (parts[1] && !rooms[parts[1].toLowerCase()]))

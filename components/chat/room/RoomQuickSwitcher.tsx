@@ -43,7 +43,7 @@ export default function RoomQuickSwitcher({
                 ? "Social"
                 : option.slug === "gainers"
                   ? "Gainers"
-                  : option.slug === "whats-new" || option.slug === "club" || option.slug === "runner-watch" || option.slug === "ai-insights" || option.slug === "public-webinar" || option.slug === "rockwell" || option.slug === "rockwell-announcements"
+                  : option.slug === "whats-new" || option.slug === "club" || option.slug === "runner-watch" || option.slug === "ai-insights" || option.slug === "public-webinar" || option.slug === "rockwell" || option.slug === "rockwell-announcements" || option.slug === "ic-chat" || option.slug === "ic-webinar" || option.slug === "ic-announcements" || option.slug === "short-selling-news"
                     ? option.label
                     : option.slug === "club-recordings"
                       ? "Booker Stock Club"
@@ -54,7 +54,9 @@ export default function RoomQuickSwitcher({
                 ? "Recordings"
                 : option.slug === "whats-new"
                   ? "Updates"
-                  : "Room",
+                  : option.slug === "short-selling-news"
+                    ? "News"
+                    : "Room",
             unread: roomCounts?.[option.slug] ?? 0,
             onSelect: () => onSelectRoom(option.slug),
           }),

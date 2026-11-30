@@ -84,8 +84,8 @@ beforeEach(() => {
 
 describe("the list", () => {
   it("is the conversation rooms and Booker Stock Club, and nothing else", () => {
-    expect([...STAGE_ROOMS].sort()).toEqual(["admins", "ai-insights", "club", "developers", "lb-review", "main", "public-webinar", "rockwell", "runner-watch", "shortscout", "social", "webinars"]);
-    expect(NOT_OFFERED.sort()).toEqual(["club-recordings", "gainers", "lb-announcements", "lb-recordings", "rockwell-announcements", "ss-announcements", "ss-recordings", "whats-new"]);
+    expect([...STAGE_ROOMS].sort()).toEqual(["admins", "ai-insights", "club", "developers", "ic-webinar", "lb-review", "main", "public-webinar", "rockwell", "runner-watch", "shortscout", "social", "webinars"]);
+    expect(NOT_OFFERED.sort()).toEqual(["club-recordings", "gainers", "ic-announcements", "ic-chat", "lb-announcements", "lb-recordings", "rockwell-announcements", "short-selling-news", "ss-announcements", "ss-recordings", "whats-new"]);
     for (const room of STAGE_ROOMS) expect(CHAT_ROOMS.some((known) => known.slug === room), room).toBe(true);
     for (const value of [null, undefined, "", "nowhere", 7, ["main"]]) expect(isStageRoom(value)).toBe(false);
   });
