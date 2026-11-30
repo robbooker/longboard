@@ -7,7 +7,6 @@ import { disableCurrentChatPush } from "@/lib/chatPushBrowser";
 import { WHATS_NEW_DESCRIPTION, type ChatRoom } from "@/lib/publicChat";
 import { CLUB_DESCRIPTION } from "@/lib/stockClub";
 import { AI_INSIGHTS_DESCRIPTION } from "@/lib/chatAiInsightsText";
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { memo, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
@@ -17,10 +16,11 @@ import ChatHeaderMenu from "../ChatHeaderMenu";
 import ChatIcon from "../ChatIcon";
 import ChatPins from "../ChatPins";
 import ChatOnlyPopoutButton from "../popout/ChatOnlyPopoutButton";
+// #573: a plain import like its sibling above. A lazily fetched button took the whole room down
+// when the connection dropped before its file arrived (chat-offline-outbox).
+import HostPanelPopoutButton from "../popout/HostPanelPopoutButton";
 import { isStageRoom } from "@/lib/chatStageLive";
 
-// #573: admin-only pop-out host panel button; members never download it.
-const HostPanelPopoutButton = dynamic(() => import("../popout/HostPanelPopoutButton"), { ssr: false });
 import ChatRadio from "../ChatRadio";
 import { ChatPushPromptButton } from "../ChatPushPrompt";
 import { usePushPrompt } from "../usePushPrompt";

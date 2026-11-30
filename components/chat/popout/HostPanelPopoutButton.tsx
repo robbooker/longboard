@@ -1,6 +1,6 @@
 "use client";
 // #573: admin-only button that opens a stage room's two-column host panel (lib/chatHostPanel.ts).
-// Dynamically imported only for admins in stage rooms so members never download it.
+// Rendered only for admins in stage rooms. Imported plainly (not lazily), like ChatOnlyPopoutButton.
 import { useState } from "react";
 import { hostPanelPath, openHostPanelPopout } from "@/lib/chatHostPanel";
 import ChatIcon from "../ChatIcon";

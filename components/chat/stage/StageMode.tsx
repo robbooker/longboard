@@ -24,6 +24,7 @@ import StageVideo from "./StageVideo";
 import StageStockPanel from "./StageStockPanel";
 import StageHands from "./StageHands";
 import ChatOnlyPopoutButton from "../popout/ChatOnlyPopoutButton";
+import HostPanelPopoutButton from "../popout/HostPanelPopoutButton";
 import handStyles from "./StageHands.module.css";
 import { useStageHand } from "./useStageHand";
 import { stageHandCountLabel } from "@/lib/chatStageHand";
@@ -38,8 +39,6 @@ import styles from "./StageMode.module.css";
 
 // #570: admin-only watching list & past-webinar attendee history; members never download it.
 const StageAttendeesPanel = dynamic(() => import("./StageAttendeesPanel"), { ssr: false });
-// #573: admin-only pop-out host panel button; members never download it.
-const HostPanelPopoutButton = dynamic(() => import("../popout/HostPanelPopoutButton"), { ssr: false });
 
 /** The timer in the top bar: how long this preview has been open. */
 function Elapsed() {
