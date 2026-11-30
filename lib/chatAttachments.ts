@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChatAuthResult } from "./chatAuth";
 import { canAccessChatRoom, canUploadChatAttachments, canWriteChatRoom } from "./chatAccess";
+import { mayChatInLivePublicWebinar, PUBLIC_WEBINAR_CLOSED } from "./chatPublicWebinarLive";
 import { readPublicRoomState } from "./chatAdmin";
 import { findChatMember, CHAT_UUID } from "./chatMembers";
 import { parseChatRoom } from "./publicChat";
@@ -73,15 +74,21 @@ export async function attachmentAccess(
   } else if (scope.room_slug) {
     const room = parseChatRoom(scope.room_slug);
     if (!room || !canAccessChatRoom(auth.access, room)) throw new AttachmentError("File unavailable.", 404);
-    if (write && !canWriteChatRoom(auth.access, room, auth))
-      throw new AttachmentError(
-        room === "gainers"
-          ? "Gainers is a read-only broadcast channel."
-          : room === "club"
-            ? "Booker Stock Club is a read-only channel."
-            : "Only admins can attach files in announcement and recording channels.",
-        403,
-      );
+    if (write && !canWriteChatRoom(auth.access, room, auth)) {
+      const livePublicWebinar =
+        room === "public-webinar" && (await mayChatInLivePublicWebinar(db, auth.access, auth));
+      if (!livePublicWebinar)
+        throw new AttachmentError(
+          room === "gainers"
+            ? "Gainers is a read-only broadcast channel."
+            : room === "club"
+              ? "Booker Stock Club is a read-only channel."
+              : room === "public-webinar"
+                ? PUBLIC_WEBINAR_CLOSED
+                : "Only admins can attach files in announcement and recording channels.",
+          403,
+        );
+    }
     if (write && !(await readPublicRoomState(db, room)).isOpen)
       throw new AttachmentError("This room is paused.", 423);
   } else throw new AttachmentError("Choose a room.");

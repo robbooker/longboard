@@ -8,6 +8,7 @@
 // (20261201120000) build on #537's and check the same functions, so they are left out as well.
 // #562's club live chat (20261202120000) checks the club guard #537's migration leaves, so it is too.
 // #567's Options Guy alerts (20261203120000) checks the room functions left before it, so it is too.
+// #568's Public Webinar live chat (20261204120000) builds on #549's room, so it is too.
 process.env.CHAT_FIXTURE_PORT||='54639';process.env.CHAT_APP_PORT||='3439';
-process.env.CHAT_FIXTURE_DEFER_MIGRATIONS=[process.env.CHAT_FIXTURE_DEFER_MIGRATIONS,'20261111120000_chat_tags_follow_person.sql','20261111170000_chat_merge_linked_profiles.sql','20261127130000_chat_webinars_room.sql','20261129120000_chat_rockwell_rooms.sql','20261130120000_chat_public_webinar.sql','20261201120000_chat_ic_short_sellers.sql','20261202120000_chat_club_live_chat.sql','20261203120000_chat_options_alerts.sql'].filter(Boolean).join(',');
+process.env.CHAT_FIXTURE_DEFER_MIGRATIONS=[process.env.CHAT_FIXTURE_DEFER_MIGRATIONS,'20261111120000_chat_tags_follow_person.sql','20261111170000_chat_merge_linked_profiles.sql','20261127130000_chat_webinars_room.sql','20261129120000_chat_rockwell_rooms.sql','20261130120000_chat_public_webinar.sql','20261201120000_chat_ic_short_sellers.sql','20261202120000_chat_club_live_chat.sql','20261203120000_chat_options_alerts.sql','20261204120000_chat_public_webinar_live_chat.sql'].filter(Boolean).join(',');
 await import('./chat-search-jump-fixture.mjs');
