@@ -157,7 +157,7 @@ try {
     await p.type('#join-email', 'mallory@example.test');
     await p.click('button[type="submit"]');
     await p.waitForSelector('[data-join-step="longboard"]', { timeout: 20000 });
-    assert.match(await visibleText(p), /already have a Longboard account/);
+    assert.match(await visibleText(p), /already have a Rob Booker Chat account/);
     await ctx.close();
   }
 
