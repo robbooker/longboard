@@ -165,9 +165,9 @@ export default function ClubWelcome({ token, initialState, fontClass }: { token:
           )}
           {state === "longboard" && (
             <div>
-              <h2>You already have a Longboard account.</h2>
-              <p className={styles.muted}>Sign in with Longboard using this email; your club membership is already on your account.</p>
-              <a className={styles.button} href={LONGBOARD}>Sign in with Longboard</a>
+              <h2>You already have a Rob Booker Chat account.</h2>
+              <p className={styles.muted}>Sign in with your Rob Booker account using this email; your club membership is already on your account.</p>
+              <a className={styles.button} href={LONGBOARD}>Sign in with your Rob Booker account</a>
             </div>
           )}
           {state === "no_access" && (
