@@ -115,6 +115,11 @@ try{
  // Read up to the newest message, as an admin about to present would be.
  await (await shown(a.page,'button[aria-label="Skip to Most Recent Message"]')).click();
  await until(()=>atNewest(a.page),'the room is at its newest message');
+ // Wait for the room's read marker to persist on the server before opening the pop-out window
+ // (Skip to Most Recent Message confirms through /api/chat/history?latest=1 and POST /api/chat/activity;
+ // opening /chat/popout before that write lands reads through_seq=0 and opens at the first unread message).
+ const [{max_seq:latestSeq}]=await sql('select max(unread_seq) max_seq from longboard_chat_messages where room_slug=$1',[ROOM]);
+ await until(async()=>Number((await sql('select through_seq from chat_room_reads where account_id=$1 and room_slug=$2',[alice.id,ROOM]))[0]?.through_seq??0)>=Number(latestSeq),'the room\'s read marker reaches the newest message');
  await shot(a.page,'1-chat-only-button-in-the-room-header');
  console.log('PASS the admin has the Chat only button in the room header');
 
