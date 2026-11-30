@@ -140,6 +140,16 @@ export function gainersPushText(value: unknown): string {
 export function chatPushNotification(input: ChatPushPreviewInput): { title: string; body: string } {
   if (input.kind === "gainers") return { title: "Gainers", body: gainersPushText(input.body) };
   if (input.preview !== "sender" && input.preview !== "message") return { ...PRIVATE_NOTIFICATION };
+  if (input.kind === "room" && input.room === "options-alerts") {
+    return {
+      title: "The Options Guy Alerts",
+      body:
+        input.preview === "sender"
+          ? PRIVATE_NOTIFICATION.body
+          : pushMessageText(input.body) ||
+            (input.hasAttachments === true ? "Sent an attachment." : "Sent a message."),
+    };
+  }
   const sender = pushPreviewText(input.sender, 40) || "Someone";
   const title = `${notificationContext(input)} - ${sender}`;
   const body =

@@ -37,7 +37,8 @@ const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 const NAME = '20261130120000_chat_public_webinar';
 const up = await readFile(`${root}supabase/migrations/${NAME}.sql`, 'utf8');
 const down = await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`, 'utf8');
-// #567 (Options Guy Alerts) and #550 (IC Short Sellers) changed functions and checks after this migration: roll them back first.
+// #569 (Options push), #567 (Options Guy Alerts) and #550 (IC Short Sellers) changed functions and checks after this migration: roll them back first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261206120000_chat_options_push.down.sql`, 'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261203120000_chat_options_alerts.down.sql`, 'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261201120000_chat_ic_short_sellers.down.sql`, 'utf8'));
 const [alice, bob, mallory] = people.map((p) => p.id);
