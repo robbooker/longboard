@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, type RefObject } from "react";
-import type { Realtime, TokenRequest } from "ably";
+import type { PubSubClient, TokenRequest } from "@ably/pubsub-device";
 import type { ChatUpdateCoordinator } from "@/lib/chatUpdateCoordinator";
 import {
   ablyRoomEventActions,
@@ -60,7 +60,7 @@ export function useAblyRoomEvents(
   const [link, setLink] = useState<AblyRoomLink>("pending");
   useEffect(() => {
     let disposed = false;
-    let client: Realtime | null = null;
+    let client: PubSubClient | null = null;
     let wasLive = false;
     setLink("pending");
     const dispatch = (
@@ -180,9 +180,9 @@ export function useAblyRoomEvents(
       const rooms = Object.keys(JSON.parse(first.capability || "{}"))
         .map(chatRoomFromChannel)
         .filter((room): room is ChatRoom => !!room);
-      const { Realtime } = await import("ably");
+      const { createClient } = await import("@ably/pubsub-device");
       if (disposed) return;
-      client = new Realtime({
+      client = createClient({
         authCallback: (_params, callback) => {
           const pending = first;
           first = null;

@@ -11,7 +11,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "devDependencies": {
     "@types/node": "^20",
@@ -20,7 +20,7 @@
     "typescript": "^5"
   },
   "dependencies": {
-    "ably": "^2.21.0",
+    "@ably/pubsub-server": "^3.3.0",
     "ws": "^8.20.0"
   }
 }
