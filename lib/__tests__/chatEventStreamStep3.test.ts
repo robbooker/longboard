@@ -5,7 +5,7 @@ import { NextRequest } from "next/server";
 const m = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), media: vi.fn(), publish: vi.fn() }));
 vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: () => ({ rpc: m.rpc, from: m.from }) }));
 vi.mock("@/lib/chatAttachmentMedia", () => ({ withAttachmentMedia: m.media }));
-vi.mock("ably", () => ({ Rest: class { channels = { get: () => ({ publish: m.publish }) }; } }));
+vi.mock("@ably/pubsub-server", () => ({ createHttpClient: () => ({ channels: { get: () => ({ publish: m.publish }) } }) }));
 import {
   CHAT_STREAM_RECONCILE_MS,
   ChatEventStream,

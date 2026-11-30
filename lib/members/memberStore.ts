@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { forgetAllChatSessions } from "@/lib/chatSessionCache";
 import type { MemberEntitlement, MemberPerson, MemberProduct, MemberPurchase, MemberStore } from "@/lib/members/types";
 
 /** #384: the members tables through the service-role client (RLS on, no client access). */
@@ -151,6 +152,7 @@ export function supabaseMemberStore(db: SupabaseClient): MemberStore {
     async insertEntitlement(row) {
       const { data, error } = await db.from("member_entitlements").insert(row).select("*").single();
       fail("entitlement_insert", error);
+      forgetAllChatSessions();
       return data as MemberEntitlement;
     },
     async updateEntitlement(id, patch) {
@@ -159,6 +161,7 @@ export function supabaseMemberStore(db: SupabaseClient): MemberStore {
         .update({ ...patch, updated_at: stamp() })
         .eq("id", id);
       fail("entitlement_update", error);
+      forgetAllChatSessions();
     },
   };
 }

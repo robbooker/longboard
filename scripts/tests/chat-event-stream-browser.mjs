@@ -23,7 +23,7 @@ import puppeteer from 'puppeteer';
 import { signIn } from './browser-login.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import msgpack from '@ably/msgpack-js';
+import { MsgPack as msgpack } from '@ably/pubsub-device/msgpack';
 const base='http://localhost:3394',rest='http://127.0.0.1:54594';
 const minutes=Number(process.argv[process.argv.indexOf('--minutes')+1]||0)||1.1;
 const baseline=process.argv.includes('--baseline');

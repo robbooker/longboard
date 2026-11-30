@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { createChatAdminClient } from "./chatAdmin";
+import { forgetAllChatSessions } from "./chatSessionCache";
 import { verifyCurrentShortScoutAuthorization } from "./chatShortScoutAuthorization";
 
 type Admin = NonNullable<ReturnType<typeof createChatAdminClient>>;
@@ -61,5 +62,6 @@ export async function syncShortScoutMembership(
     }
   };
   await Promise.all(Array.from({ length: Math.min(concurrency, subjects.length) }, worker));
+  if (result.allow > 0 || result.deny > 0) forgetAllChatSessions();
   return result;
 }

@@ -34,7 +34,7 @@ const limiter = new ChatTimingRateLimit(20, 5 * 60_000);
  * an admin's stage waits for the broadcast without a connection. The token can subscribe and
  * nothing else. It is never logged.
  * #522:
- *  - the member's access is read fresh from the database for this (never the 30-second sign-in
+ *  - the member's access is read fresh from the database for this (never the 5-minute sign-in
  *    memory): a token is asked for once per watch, and a member who was just suspended or lost the
  *    room must not get one from a server that has not heard;
  *  - the token is for one of the member's two seats in the room (lib/chatStageVideo.ts
