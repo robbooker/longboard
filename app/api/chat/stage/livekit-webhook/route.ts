@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isStageRoom } from "@/lib/chatStageLive";
+import { stageWebhookAttendance } from "@/lib/chatStageAttendees";
+import { recordStageAttendanceWebhook } from "@/lib/chatStageAttendeesServer";
 import { stageMayHaveChanged } from "@/lib/chatStageChange";
 import { receiveStageWebhook, stageVideoApi } from "@/lib/chatStageLiveKit";
 import { stageVideoConfig, stageWebhookChange, stageWebhookIsNew } from "@/lib/chatStageVideo";
@@ -41,7 +43,14 @@ export async function POST(req: NextRequest) {
   // Another project's room, an event that means nothing here, or one already handled: accepted, ignored.
   const change = stageWebhookChange(event);
   // #524: and a room that does not offer live video (a key made for it before that rule): ignored too.
-  if (change && isStageRoom(change.room) && stageWebhookIsNew(event.id))
+  if (change && isStageRoom(change.room) && stageWebhookIsNew(event.id)) {
     await stageMayHaveChanged(change.room, stageVideoApi(config), { expect: change.live ? "live" : "stopped" });
+    return answer(200);
+  }
+  // #570: viewer participant_joined / participant_left updates broadcast attendance (stage-broadcast ignored).
+  const attendance = stageWebhookAttendance(event);
+  if (attendance && stageWebhookIsNew(event.id)) {
+    await recordStageAttendanceWebhook(attendance);
+  }
   return answer(200);
 }

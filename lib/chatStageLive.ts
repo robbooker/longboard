@@ -43,8 +43,8 @@ export function stagePhoneReachable(viewer: { admin: boolean; video: boolean }, 
 
 /** #502: window event after the broadcast starts or stops, or an admin sets up or resets a room's stream key. */
 export const CHAT_STAGE_EVENT = "chat-stage-event";
-/** #507: `onScreen` rides along when the signal is the host setting or clearing the stock on screen. */
-export type ChatStageEventDetail = { room: string; onScreen?: StageOnScreen };
+/** #507: `onScreen` rides along when the signal is the host setting or clearing the stock on screen. #570: `attendees` nudges admins' watching list only. */
+export type ChatStageEventDetail = { room: string; onScreen?: StageOnScreen; attendees?: true };
 
 /**
  * #507: the stock the host put on screen for everyone watching a room's stage. `symbol` null: the

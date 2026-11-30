@@ -438,7 +438,7 @@ export async function stageSeatFor(api: Pick<StageVideoApi, "viewer">, videoRoom
 }
 
 /** The few fields of a LiveKit webhook this app reads (after its signature has been checked). */
-export type StageWebhookEvent = { id: string; event: string; room: string; participant: string };
+export type StageWebhookEvent = { id: string; event: string; room: string; participant: string; participantName?: string; createdAt?: number };
 
 /**
  * What a LiveKit webhook means for a chat room: its live video (probably) came on, or went off.

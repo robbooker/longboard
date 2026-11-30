@@ -73,6 +73,8 @@ export type RoomMessageRowProps = {
 };
 // #524: an admin's "Add recording link" under an ended live-video notice; nobody else downloads it.
 const StageRecordingControl = dynamic(() => import("./stage/StageRecordingControl"), { ssr: false });
+// #570: an admin's "Who watched" attendee list under an ended live-video notice; nobody else downloads it.
+const StageWhoWatchedNotice = dynamic(() => import("./stage/StageWhoWatchedNotice"), { ssr: false });
 // Counts/permissions can change independently of message text and media tokenization.
 const MessageBody = memo(ChatMessageBody);
 // #419: a Gainers alert shows its date as well as its time, today's included.
@@ -443,6 +445,7 @@ const RoomMessageRow = memo(function RoomMessageRow({
         <>
           {videos.length > 0 && <ChatRecordingVideos videos={videos} />}
           {endedNotice && <StageRecordingControl room={room} messageId={original.id} recordingUrl={endedNotice.recordingUrl} />}
+          {endedNotice && <StageWhoWatchedNotice room={room} messageId={original.id} />}
           <ChatAttachments ids={message.attachment_ids} room={room} media={message.attachment_media} />
           <BuddyStatus status={message.buddy_status} />
           {alert && message.gainers_news && (

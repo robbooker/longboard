@@ -122,6 +122,8 @@
 .liveBadge i { width: 6px; height: 6px; border-radius: 50%; background: var(--sp-on-red); }
 .roomName { min-width: 0; overflow: hidden; color: var(--sp-bar-text, var(--sp-video-white)); font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .viewers { flex: none; color: var(--sp-bar-text-2, var(--sp-video-viewers)); font-size: 12px; font-variant-numeric: tabular-nums; }
+.viewersButton { flex: none; min-height: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--sp-bar-text-2, var(--sp-video-viewers)); font-size: 12px; font-variant-numeric: tabular-nums; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 55%, transparent); text-underline-offset: 3px; white-space: nowrap; }
+.viewersButton:active { background: color-mix(in srgb, currentColor 14%, transparent); }
 
 /* "Tap for sound": stays until tapped (it does not fade with the controls). */
 .soundPrompt { position: absolute; top: calc(var(--sp-safe-top) + 64px); left: 50%; z-index: 3; display: flex; min-height: 44px; align-items: center; gap: 8px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--sp-video-white); color: var(--sp-video-ink); font-size: 15px; font-weight: 700; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); white-space: nowrap; transform: translateX(-50%); }

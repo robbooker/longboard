@@ -82,4 +82,28 @@ describe('native push preview disclosure',()=>{
   for(const empty of ['',null,undefined,42])expect(gainersPushText(empty)).toBe('New Gainers alert.');
   expect(Array.from(gainersPushText('🚨 ABCD (+1.00%) '+'x'.repeat(200))).length).toBeLessThanOrEqual(40);
  });
+ it('#569: options-alerts uses "The Options Guy Alerts" title and alert body, while respecting privacy modes',()=>{
+  const alert='TRADE ALERT\nBUY AAPL 240C @ $2.10\nStop $1.50';
+  expect(chatPushNotification({preview:'message',kind:'room',room:'options-alerts',category:'mention',sender:'The Options Guy',body:alert})).toEqual({
+   title:'The Options Guy Alerts',
+   body:alert,
+  });
+  expect(chatPushNotification({preview:'sender',kind:'room',room:'options-alerts',category:'mention',sender:'The Options Guy',body:alert})).toEqual({
+   title:'The Options Guy Alerts',
+   body:privateNotification.body,
+  });
+  for(const preview of ['off',undefined,null,'invalid']){
+   expect(chatPushNotification({preview,kind:'room',room:'options-alerts',category:'mention',sender:'The Options Guy',body:alert})).toEqual(privateNotification);
+  }
+  const longAlert='BUY SPY calls — '+Array.from({length:60},()=>'watching breakout volume above yesterday high').join('. ');
+  const cut=chatPushNotification({preview:'message',kind:'room',room:'options-alerts',category:'mention',sender:'The Options Guy',body:longAlert});
+  expect(cut.title).toBe('The Options Guy Alerts');
+  expect(Array.from(cut.body).length).toBeLessThanOrEqual(1000);
+  expect(cut.body.endsWith('…')).toBe(true);
+  expect(cut.body.startsWith('BUY SPY calls —')).toBe(true);
+  expect(chatPushNotification({preview:'message',kind:'room',room:'options-alerts',category:'mention',sender:'The Options Guy',body:''})).toEqual({
+   title:'The Options Guy Alerts',
+   body:'Sent a message.',
+  });
+ });
 });
