@@ -130,7 +130,78 @@ eq((await one(`select public.chat_stage_broadcast_close($1,$2,$3) ok`, [bPub, 'T
 const pubRow = await one(`select display_name,is_admin,total_seconds,active_joined_at from chat_stage_attendees where notice_id=$1`, [bPub]);
 eq([pubRow.display_name, pubRow.is_admin, pubRow.total_seconds, pubRow.active_joined_at], ['Casey Webinar Guest', false, 120, null], 'public-webinar guest recorded with sign-up name and 120s');
 
-// 5. Rollback and re-apply cleanly.
+// 5. Linked-profile merge (#444): moves non-colliding attendance rows and combines colliding
+//    broadcast rows (earliest first_joined_at, latest last_seen_at, summed seconds, admin if
+//    either, surviving account's display_name), and unmerge restores them cleanly.
+await db.exec('reset role');
+const ssAcct = (await one(`insert into chat_accounts default values returning id`)).id;
+const ssSubj = randomUUID();
+await db.query(`insert into chat_provider_identities(provider,subject,account_id,membership_level) values('shortscout',$1,$2,'mastermind')`, [ssSubj, ssAcct]);
+const ssMem = (await one(`select (public.longboard_chat_link_member($1,'ShortScout Bob',null))->>'id' as id`, [ssAcct])).id;
+await db.query(`insert into chat_shortscout_membership_links(lb_account_id,source_account_id,subject) values($1,$2,$3)`, [bob, ssAcct, ssSubj]);
+
+// Broadcast bMergeShared: BOTH bob (12:05-12:15, 600s, non-admin) and ssAcct (12:00-12:20, 1200s, admin flag) attended.
+const bMergeShared = randomUUID();
+await openBroadcast(bMergeShared, 'main', at(3000));
+await db.query(
+  `insert into chat_stage_attendees(notice_id,account_id,display_name,is_admin,first_joined_at,last_seen_at,total_seconds,active_seats,active_joined_at)
+   values ($1,$2,'Bob',false,$3,$4,600,'{}'::text[],null),
+          ($1,$5,'ShortScout Bob',true,$6,$7,1200,'{}'::text[],null)`,
+  [bMergeShared, bob, at(3300), at(3900), ssAcct, at(3000), at(4200)],
+);
+await one(`select public.chat_stage_broadcast_close($1,$2,$3) ok`, [bMergeShared, 'The live video in LB has ended.', at(4300)]);
+
+// Broadcast bMergeOnlySs: ONLY ssAcct attended (300s).
+const bMergeOnlySs = randomUUID();
+await openBroadcast(bMergeOnlySs, 'main', at(5000));
+await db.query(
+  `insert into chat_stage_attendees(notice_id,account_id,display_name,is_admin,first_joined_at,last_seen_at,total_seconds,active_seats,active_joined_at)
+   values ($1,$2,'ShortScout Bob',false,$3,$4,300,'{}'::text[],null)`,
+  [bMergeOnlySs, ssAcct, at(5010), at(5310)],
+);
+await one(`select public.chat_stage_broadcast_close($1,$2,$3) ok`, [bMergeOnlySs, 'The live video in LB has ended.', at(5400)]);
+
+// Verify chat_merge_account_columns classifies chat_stage_attendees.account_id as 'move'.
+const mergeCol = await one(`select action from public.chat_merge_account_columns() where table_name='public.chat_stage_attendees'::regclass and column_name='account_id'`);
+eq(mergeCol?.action, 'move', 'chat_stage_attendees.account_id classified as move');
+
+const mergeRes = (await one(`select public.chat_merge_next_linked_profile() r`)).r;
+ok(mergeRes && mergeRes.mergeId, 'linked profile merge succeeded with chat_stage_attendees');
+eq((await all(`select notice_id from chat_stage_attendees where account_id=$1`, [ssAcct])).length, 0, 'merged-away account has zero remaining attendance rows');
+
+const combinedShared = await one(`select display_name,is_admin,first_joined_at,last_seen_at,total_seconds from chat_stage_attendees where notice_id=$1 and account_id=$2`, [bMergeShared, bob]);
+eq(combinedShared.display_name, 'Bob', 'combined row keeps surviving account display_name');
+eq(combinedShared.is_admin, true, 'combined row has is_admin=true when either was admin');
+eq(new Date(combinedShared.first_joined_at).toISOString(), at(3000), 'combined row takes earliest first_joined_at');
+eq(new Date(combinedShared.last_seen_at).toISOString(), at(4200), 'combined row takes latest last_seen_at');
+eq(combinedShared.total_seconds, 1800, 'combined row sums total_seconds (600 + 1200)');
+
+const movedOnlySs = await one(`select account_id,total_seconds from chat_stage_attendees where notice_id=$1`, [bMergeOnlySs]);
+eq([movedOnlySs.account_id, movedOnlySs.total_seconds], [bob, 300], 'non-colliding ShortScout attendance row moved to surviving account');
+
+// Unmerge restores both accounts' original rows verbatim.
+const unmerged = (await one(`select public.chat_unmerge_linked_profile($1) r`, [mergeRes.mergeId])).r;
+ok(unmerged && unmerged.restored > 0, 'unmerge restored attendance rows');
+const bobRestored = await one(`select display_name,is_admin,first_joined_at,last_seen_at,total_seconds from chat_stage_attendees where notice_id=$1 and account_id=$2`, [bMergeShared, bob]);
+eq([bobRestored.display_name, bobRestored.is_admin, bobRestored.total_seconds], ['Bob', false, 600], 'unmerge restores surviving row values');
+eq([new Date(bobRestored.first_joined_at).toISOString(), new Date(bobRestored.last_seen_at).toISOString()], [at(3300), at(3900)], 'unmerge restores surviving timestamps');
+const ssRestoredShared = await one(`select total_seconds,is_admin from chat_stage_attendees where notice_id=$1 and account_id=$2`, [bMergeShared, ssAcct]);
+eq([ssRestoredShared.total_seconds, ssRestoredShared.is_admin], [1200, true], 'unmerge restores ShortScout colliding row');
+const ssRestoredOnly = await one(`select account_id,total_seconds from chat_stage_attendees where notice_id=$1`, [bMergeOnlySs]);
+eq([ssRestoredOnly.account_id, ssRestoredOnly.total_seconds], [ssAcct, 300], 'unmerge restores ShortScout non-colliding row');
+ok(ssMem, 'ShortScout member row present');
+
+// 6. Account deletion cascades cleanly to chat_stage_attendees.
+const delAcct = (await one(`insert into chat_accounts default values returning id`)).id;
+await db.query(
+  `insert into chat_stage_attendees(notice_id,account_id,display_name,is_admin,first_joined_at,last_seen_at,total_seconds)
+   values ($1,$2,'Temp Viewer',false,$3,$4,45)`,
+  [b1, delAcct, at(10), at(55)],
+);
+await db.query(`delete from chat_accounts where id=$1`, [delAcct]);
+eq((await all(`select 1 from chat_stage_attendees where account_id=$1`, [delAcct])).length, 0, 'deleting chat_accounts cascades cleanly to chat_stage_attendees');
+
+// 7. Rollback and re-apply cleanly (also verifies MD5 guards on replaced merge functions!).
 await db.exec(down + '\n-- rollback');
 eq((await one(`select to_regclass('public.chat_stage_attendees')::text t`)).t, null, 'rollback drops chat_stage_attendees');
 eq((await one(`select to_regproc('public.chat_stage_attendee_join')::text p`)).p, null, 'rollback drops attendee functions');
