@@ -280,14 +280,27 @@
 /* A reply thread opens over the chat column. */
 .root ~ aside { grid-column: 3; grid-row: 2; position: relative; z-index: 2; min-height: 0; border-left: 0; animation: none !important; }
 
-/* Narrower than a laptop: the columns stack and the page scrolls. */
+/* Narrower than a laptop: the admin's three columns stack and the page scrolls. */
 @media (max-width: 1279px) {
-  :global(main[data-stage]):has(.root) { height: auto; min-height: 100dvh; overflow: visible; }
-  :global(main[data-stage][data-theme]) > div:has(> .root) { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; height: auto; overflow: visible; }
-  .stageColumn, .middleColumn { overflow: visible; }
-  .root ~ section, .root ~ aside { grid-column: 1; grid-row: 4; height: 80dvh; position: relative; }
-  :global(main[data-stage]) > div:has(> .root[data-stage-columns="2"]) { grid-template-columns: minmax(0, 1fr); }
-  .root[data-stage-columns="2"] ~ section, .root[data-stage-columns="2"] ~ aside { grid-column: 1; grid-row: 3; }
+  :global(main[data-stage]):has(.root:not([data-stage-columns="2"])) { height: auto; min-height: 100dvh; overflow: visible; }
+  :global(main[data-stage][data-theme]) > div:has(> .root:not([data-stage-columns="2"])) { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; height: auto; overflow: visible; }
+  .root:not([data-stage-columns="2"]) .stageColumn, .root:not([data-stage-columns="2"]) .middleColumn { overflow: visible; }
+  .root:not([data-stage-columns="2"]) ~ section, .root:not([data-stage-columns="2"]) ~ aside { grid-column: 1; grid-row: 4; height: 80dvh; position: relative; }
+}
+/* #564: a member's two columns (the video and stock, then the room chat) stay side by side on a
+   tablet, as on a desktop: an iPad is 744px to 1366px wide. On a tablet held upright the chat
+   column gives some of its width to the video. They stack only on a window narrower than any
+   tablet (a phone has its own viewing room, StagePhone). */
+@media (min-width: 700px) and (max-width: 1099px) {
+  :global(main[data-stage]):has(.root[data-stage-columns="2"]) { --stage-chat-width: clamp(280px, 34vw, 340px); }
+  /* The stock's ten numbers take two rows of five there, instead of a row that scrolls sideways. */
+  .root[data-stage-columns="2"] .stats { grid-template-columns: repeat(5, minmax(0, 1fr)); row-gap: 12px; }
+}
+@media (max-width: 699px) {
+  :global(main[data-stage]):has(.root[data-stage-columns="2"]) { height: auto; min-height: 100dvh; overflow: visible; }
+  :global(main[data-stage][data-theme]) > div:has(> .root[data-stage-columns="2"]) { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; height: auto; overflow: visible; }
+  .root[data-stage-columns="2"] .stageColumn { overflow: visible; }
+  .root[data-stage-columns="2"] ~ section, .root[data-stage-columns="2"] ~ aside { grid-column: 1; grid-row: 3; height: 80dvh; position: relative; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .barButton, .chapter, .chip, .vote { transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out; }

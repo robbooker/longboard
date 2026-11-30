@@ -549,10 +549,18 @@ try{
   await checkStageLooks(s,{each:async look=>{if(shots)await s.screenshot({path:`${shots}/member-stage-${look.id}.png`});}});
   assert.equal(await s.evaluate(()=>window.__stageFeed.connects.length),connects,'a theme change opens no new video connection');
   assert(await s.$eval('[data-stage-video-feed]',v=>!v.hidden&&!v.paused),'the video plays on through every theme change');}
- // A 1280px laptop keeps the two columns; narrower stacks video over chat.
- await s.setViewport({width:1280,height:800});await sleep(300);
- {const l=await layout();assert.equal(l.stage.right+1,l.chat.x);assert.equal(l.chat.right,1280);assert(!l.sideways);}
- await s.setViewport({width:1000,height:800});await sleep(300);
+ // A 1280px laptop keeps the two columns. #564: so does a tablet, on its side and upright (an iPad
+ // is 744px to 1366px wide): the video beside the chat, the chat at least 250px wide, the video
+ // wider than the chat, nothing scrolling sideways. Only a window narrower than any tablet stacks.
+ for(const [width,height,name] of [[1280,800],[1180,820,'ipad-landscape'],[1024,768,'ipad-small-landscape'],[820,1180,'ipad-upright'],[744,1133,'ipad-mini-upright'],[700,900]]){
+  await s.setViewport({width,height});await sleep(300);
+  const l=await layout(),at=`${width}px: ${JSON.stringify(l)}`;
+  assert.equal(l.stage.right+1,l.chat.x,`video beside chat at ${at}`);assert.equal(l.chat.right,width,at);assert(!l.sideways,`nothing scrolls sideways at ${at}`);
+  assert(l.chat.w>=250&&l.stage.w>l.chat.w,`both columns usable at ${at}`);
+  // On a tablet the stock's numbers fit their column (two rows of five), with nothing to scroll.
+  if(width<1100)assert(await s.$eval('[data-stage-stat]',e=>{const scroll=e.parentElement.parentElement;return scroll.scrollWidth<=scroll.clientWidth+1;}),`the stock's numbers fit at ${width}px`);
+  if(shots&&name)await s.screenshot({path:`${shots}/member-${name}.png`});}
+ await s.setViewport({width:699,height:800});await sleep(300);
  {const l=await layout();assert(l.stage.y<l.chat.y&&l.chat.x===0,`stacked: video, then chat: ${JSON.stringify(l)}`);assert(!l.sideways);}
  // #504: a normal widescreen player at every size, the blocks under it the same width.
  {const sizes={};for(const size of STAGE_SIZES)sizes[size.join('x')]=await playerSize(s,'member',size);
