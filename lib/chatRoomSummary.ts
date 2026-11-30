@@ -27,6 +27,7 @@ export const ROOM_LABELS = {
   "ic-webinar": "IC SHORT SELLERS WEBINAR",
   "ic-announcements": "IC SHORT SELLERS ANNOUNCEMENT",
   "short-selling-news": "SHORT SELLING NEWS",
+  "options-alerts": "THE OPTIONS GUY ALERTS",
   "ai-insights": "AI INSIGHTS",
   admins: "ADMINS",
 };

@@ -173,6 +173,8 @@ export function allowedChatRooms(access: ChatEntitlements): ChatRoom[] {
   if (rockwellRoomAccess(access)) rooms.push("rockwell", "rockwell-announcements");
   // #550: IC Short Sellers (four rooms). One rule for all four; IC-only accounts land on ic-chat first.
   if (icRoomAccess(access)) rooms.push("ic-chat", "ic-webinar", "ic-announcements", "short-selling-news");
+  // #567: The Options Guy Alerts reuses the Rockwell rule (all LB, SS, and Rockwell members).
+  if (rockwellRoomAccess(access)) rooms.push("options-alerts");
   // #549: Public Webinar: appended last so nobody's default first room changes.
   if (publicWebinarRoomAccess(access)) rooms.push("public-webinar");
   return rooms;
@@ -233,6 +235,8 @@ export type ChatWriteSource = { apiToken?: boolean; agent?: unknown };
 export function canWriteChatRoom(access: ChatEntitlements, room: ChatRoom, source?: ChatWriteSource) {
   if (room === "gainers" || !canAccessChatRoom(access, room)) return false;
   if (room === "club") return access.admin && !access.botRooms && !!source && !source.apiToken && !source.agent;
+  // #567: The Options Guy Alerts is read-only for members; only the feed bot (ingest) and chat admins (browser sign-in) post.
+  if (room === "options-alerts") return access.admin && !access.botRooms && !!source && !source.apiToken && !source.agent;
   // #550: Short Selling News is read-only for members; admins and bot accounts listing the room may post.
   if (room === "short-selling-news") return access.admin || !!access.botRooms?.includes("short-selling-news");
   return !isAnnouncementRoom(room) || access.admin;

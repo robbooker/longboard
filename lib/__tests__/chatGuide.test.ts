@@ -20,7 +20,7 @@ describe("guideForDrafting", () => {
 describe("the guide", () => {
   const guide = loadChatGuide();
   it("has a section for every room in the code", () => {
-    const privateRooms = new Set(["rockwell", "rockwell-announcements", "ic-chat", "ic-webinar", "ic-announcements", "short-selling-news"]);
+    const privateRooms = new Set(["rockwell", "rockwell-announcements", "ic-chat", "ic-webinar", "ic-announcements", "short-selling-news", "options-alerts"]);
     for (const room of CHAT_ROOMS.filter((known) => !privateRooms.has(known.slug))) expect(raw, room.label).toContain(`### ${room.label}\n`);
   });
   // #541/#550: the Rockwell and IC Short Sellers rooms are private to their groups. The FAQ answers every member, so the

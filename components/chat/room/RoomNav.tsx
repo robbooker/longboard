@@ -50,6 +50,12 @@ const NAV_GROUPS: ReadonlyArray<{
     slugs: ["ic-chat", "ic-webinar", "ic-announcements", "short-selling-news"],
     names: { "ic-chat": "Chat", "ic-webinar": "Webinar", "ic-announcements": "Announcements" },
   },
+  {
+    label: "The Options Guy",
+    fold: "options",
+    slugs: ["options-alerts"],
+    names: { "options-alerts": "Alerts" },
+  },
   { label: "Recordings", fold: "recordings", slugs: ["lb-recordings", "ss-recordings", "club-recordings"] },
 ];
 
