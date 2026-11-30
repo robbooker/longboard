@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { createChatAdminClient } from "./chatAdmin";
 import { memberKeys } from "./memberAccess";
 import {
@@ -74,16 +75,55 @@ export function grants(context: LongboardContext | SessionContext): context is C
   return !!renewal.identity && isPaidShortScoutLevel(renewal.identity.membership_level);
 }
 
+/** #557: summary log interval (one line per minute per active instance, emitted lazily on request). */
+export const CHAT_SESSION_CACHE_LOG_INTERVAL_MS = 60_000;
+const INSTANCE_ID = randomBytes(4).toString("hex");
+
+type RequestContextKind = "longboard" | "session";
+type CacheOutcome = "hit" | "miss" | "shared" | "fresh";
+type KindCounts = Record<CacheOutcome, number>;
+const emptyKindCounts = (): KindCounts => ({ hit: 0, miss: 0, shared: 0, fresh: 0 });
+const formatKindCounts = (c: KindCounts) => `hit:${c.hit},miss:${c.miss},shared:${c.shared},fresh:${c.fresh}`;
+
 /**
  * Who is asking, in one database call per request (P3): the Longboard profile, chat account,
  * Boardroom tag and ShortScout copy, or the same for a chat sign-in session. In-flight reads are
- * shared between requests from the same principal, and (#489) a signed-in answer is kept for
- * 30 seconds per sign-in (lib/chatSessionCache.ts). Denials and failures are never kept.
+ * shared between requests from the same principal, and (#489/#557) a signed-in answer is kept for
+ * 5 minutes per sign-in (lib/chatSessionCache.ts). Denials and failures are never kept.
  */
 export function createRequestContextReader({
   cache = createSessionCache<CachedContext>(),
-}: { cache?: SessionCache<CachedContext> | false } = {}) {
+  now = () => Date.now(),
+  log = console.log,
+  instanceId = INSTANCE_ID,
+}: {
+  cache?: SessionCache<CachedContext> | false;
+  now?: () => number;
+  log?: (line: string) => void;
+  instanceId?: string;
+} = {}) {
   const pending = new Map<string, Promise<unknown>>();
+  let windowStart: number | null = null;
+  let total = 0;
+  let counts: Record<RequestContextKind, KindCounts> = {
+    longboard: emptyKindCounts(),
+    session: emptyKindCounts(),
+  };
+  const record = (kind: RequestContextKind, outcome: CacheOutcome) => {
+    const at = now();
+    if (windowStart === null) {
+      windowStart = at;
+    } else if (at - windowStart >= CHAT_SESSION_CACHE_LOG_INTERVAL_MS && total > 0) {
+      log(
+        `chat-session-cache instance=${instanceId} longboard=${formatKindCounts(counts.longboard)} session=${formatKindCounts(counts.session)}`,
+      );
+      counts = { longboard: emptyKindCounts(), session: emptyKindCounts() };
+      total = 0;
+      windowStart = at;
+    }
+    counts[kind][outcome]++;
+    total++;
+  };
   if (cache)
     onChatSessionForget({
       session: (tokenHash) => {
@@ -100,11 +140,24 @@ export function createRequestContextReader({
       },
     });
   /** `fresh` (#522): never answered from the kept answer; the read (or one already under way) is used. */
-  function once<T extends LongboardContext | SessionContext>(key: string, run: () => Promise<T>, failed: T, fresh = false): Promise<T> {
+  function once<T extends LongboardContext | SessionContext>(
+    kind: RequestContextKind,
+    key: string,
+    run: () => Promise<T>,
+    failed: T,
+    fresh = false,
+  ): Promise<T> {
     const hit = cache && !fresh ? (cache.get(key) as T | undefined) : undefined;
-    if (hit) return Promise.resolve(hit);
+    if (hit) {
+      record(kind, "hit");
+      return Promise.resolve(hit);
+    }
     const existing = pending.get(key) as Promise<T> | undefined;
-    if (existing) return existing;
+    if (existing) {
+      record(kind, fresh ? "fresh" : "shared");
+      return existing;
+    }
+    record(kind, fresh ? "fresh" : "miss");
     if (pending.size >= 5000) return Promise.resolve(failed);
     const task = run()
       .then((value) => {
@@ -133,6 +186,7 @@ export function createRequestContextReader({
     longboard(admin: Admin, userId: string, sessionId: string, fresh = false): Promise<LongboardContext> {
       const key = longboardSessionKey(userId, sessionId);
       return once<LongboardContext>(
+        "longboard",
         key,
         async () => {
           const epoch = cache ? cache.epoch() : 0;
@@ -157,6 +211,7 @@ export function createRequestContextReader({
     session(admin: Admin, tokenHash: string, fresh = false): Promise<SessionContext> {
       const key = chatSignInSessionKey(tokenHash);
       return once<SessionContext>(
+        "session",
         key,
         async () => {
           const epoch = cache ? cache.epoch() : 0;

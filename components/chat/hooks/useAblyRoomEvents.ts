@@ -106,6 +106,7 @@ export function useAblyRoomEvents(
                   ...(event.parentId !== undefined ? { reply_to_id: event.parentId } : {}),
                 },
                 numbered: true,
+                caughtUp: true,
               },
             }),
           );
@@ -117,7 +118,7 @@ export function useAblyRoomEvents(
             "message",
             { kind: "message", eventType: caughtUpType(event.row), row: event.row },
             [room],
-            streamState(room, true),
+            streamState(room, true, true),
           ).forEach((t) => topics.add(t));
       }
       if (changed.pins) topics.add("pins");
@@ -148,9 +149,9 @@ export function useAblyRoomEvents(
           },
           now: () => Date.now(),
         });
-    const streamState = (room: ChatRoom, numbered: boolean): RoomStreamState => {
+    const streamState = (room: ChatRoom, numbered: boolean, caughtUp = false): RoomStreamState => {
       const known = stream?.numbered(room);
-      return { numbered, pins: !!known?.pins, state: !!known?.state };
+      return { numbered, pins: !!known?.pins, state: !!known?.state, ...(caughtUp ? { caughtUp: true } : {}) };
     };
     updates.setStreamCover(stream ? (room, need) => stream.covers(room as ChatRoom, need) : undefined);
     // CHAT-TIMING's stream tag: a sample is "on" while its room's numbered events are in step.

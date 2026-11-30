@@ -58,7 +58,7 @@ export async function POST(
     return NextResponse.json({ error: "suspension_update_failed", message: error.message }, { status: 500 });
   }
 
-  // #489: drop this person's cached chat sign-in on this instance (others expire within 30 s).
+  // #489/#557: drop this person's cached chat sign-in on this instance (others expire within 5 min).
   forgetChatUser(id);
   // #522: and they stop watching any live video now (best effort, after the response).
   if (body.suspended) removeStageViewerAfterResponse(id);

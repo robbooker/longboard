@@ -69,7 +69,7 @@ async function longboardSignIn() {
 /**
  * Chat identity does not confer access to any Longboard product API.
  * `fresh` (#522, the live video token): who is asking is read from the database for this request,
- * never taken from the 30-second sign-in memory (lib/chatSessionCache.ts).
+ * never taken from the 5-minute sign-in memory (lib/chatSessionCache.ts).
  */
 export async function requireChatUser(
   _req?: NextRequest,

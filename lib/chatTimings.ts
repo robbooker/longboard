@@ -243,17 +243,63 @@ export function chatDeliveryLag(createdAt: string, deviceNow: number, clock: { o
  * `lag` is its age when painted. `waited` is null for a message written while the reader was here;
  * for one written before `backAt` (the moment the tab came back or the computer woke) it is the
  * time from coming back to the paint, the only part of `lag` the chat could have shortened.
+ * #558: when `caughtUp` is true (a row read through an event-stream catch-up rather than a live
+ * row event), a plain foreground lag (`waited === null`) is not recorded — only a return wait is.
  */
 export function chatDeliverySample(
   createdAt: string,
   deviceNow: number,
   clock: { offset: number; error: number } | null,
   backAt: number,
+  caughtUp = false,
 ): { lag: number; waited: number | null } | null {
   const lag = chatDeliveryLag(createdAt, deviceNow, clock);
   if (lag === null || !clock) return null;
   const writtenAt = Date.parse(createdAt) - clock.offset;
-  return { lag, waited: writtenAt < backAt ? Math.max(0, deviceNow - backAt) : null };
+  const waited = writtenAt < backAt ? Math.max(0, deviceNow - backAt) : null;
+  if (caughtUp && waited === null) return null;
+  return { lag, waited };
+}
+
+export type ChatArrivalRow = {
+  id?: string;
+  room_slug?: string;
+  created_at?: string;
+  member_id?: string | null;
+  guest_id?: string | null;
+  bot_slug?: string | null;
+  reply_to_id?: string | null;
+  removed?: boolean;
+  deleted_at?: string | null;
+};
+
+/**
+ * #558: whether an incoming `chat-room-event` row should be timed for `delivery_lag`.
+ * Applied identically to stream-on and stream-off arrivals so both measure the same thing:
+ * skips non-inserts, other rooms, replies, removed/deleted rows, own posts, bot/cron posts
+ * (`bot_slug`: their timestamps are not the chat's), rows already painted on screen when the
+ * event fires, and rows already counted in this room.
+ */
+export function chatArrivalShouldTime({
+  eventType,
+  row,
+  room,
+  ownMemberId,
+  alreadyPainted,
+  alreadyCounted,
+}: {
+  eventType: string | undefined;
+  row: ChatArrivalRow | undefined;
+  room: ChatRoom;
+  ownMemberId: string | null | undefined;
+  alreadyPainted: boolean;
+  alreadyCounted: boolean;
+}): boolean {
+  if (eventType !== "INSERT" || !row?.id || !row.created_at || row.room_slug !== room) return false;
+  if (row.reply_to_id || row.removed || row.deleted_at || row.bot_slug) return false;
+  if (ownMemberId && (row.member_id === ownMemberId || row.guest_id === ownMemberId)) return false;
+  if (alreadyPainted || alreadyCounted) return false;
+  return true;
 }
 
 /**

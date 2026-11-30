@@ -226,7 +226,9 @@ export type ChatWriteSource = { apiToken?: boolean; agent?: unknown };
 /**
  * Who may post in a room. #457: in Booker Stock Club only a chat admin signed in through the
  * browser posts (members read and react). An API token, even an admin's own, and an agent never
- * do, and leaving out the sign-in source counts as a token (fails closed).
+ * do, and leaving out the sign-in source counts as a token (fails closed). #562: while a webinar is
+ * live in the club members chat there too; that is canChatInLiveClub plus the database's answer,
+ * asked by the send and edit routes, not this function.
  */
 export function canWriteChatRoom(access: ChatEntitlements, room: ChatRoom, source?: ChatWriteSource) {
   if (room === "gainers" || !canAccessChatRoom(access, room)) return false;
@@ -234,6 +236,17 @@ export function canWriteChatRoom(access: ChatEntitlements, room: ChatRoom, sourc
   // #550: Short Selling News is read-only for members; admins and bot accounts listing the room may post.
   if (room === "short-selling-news") return access.admin || !!access.botRooms?.includes("short-selling-news");
   return !isAnnouncementRoom(room) || access.admin;
+}
+
+/**
+ * #562: who may chat in Booker Stock Club while a webinar is live there: anyone who can open the
+ * room, signed in through the browser as themselves (never a bot account, an API token or an
+ * agent; leaving out the sign-in source fails closed, as in canWriteChatRoom). Whether a webinar is
+ * live is the database's answer (public.chat_club_live, read by lib/chatClubLive.ts); this is only
+ * the "who". Words only: files, polls and typing stay with canWriteChatRoom (admins).
+ */
+export function canChatInLiveClub(access: ChatEntitlements, source?: ChatWriteSource) {
+  return canAccessChatRoom(access, "club") && !access.botRooms && !!source && !source.apiToken && !source.agent;
 }
 
 /**

@@ -112,7 +112,8 @@ try{
   if(viewport===desktop){
    const tries=await page.evaluate(async post=>{const send=body=>fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({room:'club',action:'send',...body,clientId:crypto.randomUUID()})}).then(async r=>[r.status,(await r.json()).error]);
     return [await send({body:'member post'}),await send({body:'member reply',replyTo:post})];},(await sql(`select id from longboard_chat_messages where room_slug='club' and bot_slug is null and reply_to_id is null`))[0].id);
-   assert.deepEqual(tries,[[403,'Booker Stock Club is a read-only channel.'],[403,'Booker Stock Club is a read-only channel.']]);
+   // #562: with no webinar live in the club a member is told when its chat opens.
+   assert.deepEqual(tries,[[403,'Booker Stock Club chat opens while a webinar is live.'],[403,'Booker Stock Club chat opens while a webinar is live.']]);
   }
   await shot(page,name);
   assert.deepEqual(errors,[],errors.join('\n'));

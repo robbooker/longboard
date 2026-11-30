@@ -9,6 +9,7 @@ import {
   CHAT_TIMING_WAKE_TICK_MS,
   ChatTimingBuffer,
   ChatTimingTagWait,
+  chatArrivalShouldTime,
   chatClockOffset,
   chatDeliverySample,
   chatLandingDistance,
@@ -22,6 +23,7 @@ import {
   chatTimingTagWaits,
   decideChatTimingSample,
   encodeChatTimingBatch,
+  type ChatArrivalRow,
   type ChatOpenMarks,
   type ChatTimingMetric,
   type ChatTimingOpenPhase,
@@ -198,13 +200,13 @@ class ChatTimingRecorder {
 
   /**
    * One message delivered: see chatDeliverySample. A message written while the reader was here is
-   * its lag; one written while away records only the wait from coming back to its paint (once per
-   * return: a burst shares one catch-up). Its raw age (how long the phone was locked) is not a
-   * delivery time and is not sent (#392).
+   * its lag (never for a caught-up row, #558); one written while away records only the wait from
+   * coming back to its paint (once per return: a burst shares one catch-up). Its raw age (how long
+   * the phone was locked) is not a delivery time and is not sent (#392).
    */
-  delivered(createdAt: string, room: ChatRoom) {
+  delivered(createdAt: string, room: ChatRoom, caughtUp = false) {
     this.checkWake(Date.now());
-    const sample = chatDeliverySample(createdAt, Date.now(), this.clock, this.backAt);
+    const sample = chatDeliverySample(createdAt, Date.now(), this.clock, this.backAt, caughtUp);
     if (!sample) return;
     if (sample.waited === null) return void this.add("delivery_lag", sample.lag, room);
     if (this.waitedFor === this.backAt) return;
@@ -336,16 +338,8 @@ export function chatTimingSendShown(clientId: string | undefined, messageId: str
 
 type RoomEventDetail = {
   eventType?: string;
-  new?: {
-    id?: string;
-    room_slug?: string;
-    created_at?: string;
-    member_id?: string | null;
-    guest_id?: string | null;
-    reply_to_id?: string | null;
-    removed?: boolean;
-    deleted_at?: string | null;
-  };
+  caughtUp?: boolean;
+  new?: ChatArrivalRow;
 };
 
 /**
@@ -412,15 +406,23 @@ export function useChatTimings({
     const arrived = (event: Event) => {
       const detail = (event as CustomEvent<RoomEventDetail>).detail;
       const row = detail?.new;
-      if (detail?.eventType !== "INSERT" || !row?.id || !row.created_at || row.room_slug !== room) return;
-      if (row.reply_to_id || row.removed || row.deleted_at || document.hidden || !live.current.shown) return;
-      const own = live.current.memberId;
-      if (own && (row.member_id === own || row.guest_id === own)) return;
-      if (counted.has(row.id)) return;
+      if (document.hidden || !live.current.shown || !row?.id || !row.created_at) return;
+      const id = row.id,
+        createdAt = row.created_at;
+      if (
+        !chatArrivalShouldTime({
+          eventType: detail?.eventType,
+          row,
+          room,
+          ownMemberId: live.current.memberId,
+          alreadyPainted: rowPainted(id)(),
+          alreadyCounted: counted.has(id),
+        })
+      )
+        return;
       if (counted.size >= 500) counted.clear();
-      counted.add(row.id);
-      const createdAt = row.created_at,
-        id = row.id,
+      counted.add(id);
+      const caughtUp = !!detail?.caughtUp,
         start = performance.now();
       const check = rowPainted(id);
       const wait = (tries: number) =>
@@ -430,7 +432,7 @@ export function useChatTimings({
             if (tries > 0) wait(tries - 1);
             return;
           }
-          rec.delivered(createdAt, room);
+          rec.delivered(createdAt, room, caughtUp);
         });
       wait(10);
     };
