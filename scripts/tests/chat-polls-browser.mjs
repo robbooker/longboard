@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import {signIn} from './browser-login.mjs';
 import {createServer} from 'node:http';
-import msgpack from '@ably/msgpack-js';
+import { MsgPack as msgpack } from '@ably/pubsub-device/msgpack';
 const base=process.env.CHAT_TEST_URL||'http://localhost:3428',fixture=process.env.CHAT_FIXTURE_URL||'http://127.0.0.1:54628';
 for(const url of [base,fixture])assert(['localhost','127.0.0.1'].includes(new URL(url).hostname));
 const shots=process.env.POLL_SHOTS;

@@ -12,7 +12,7 @@ import puppeteer from 'puppeteer';
 import { signIn } from './browser-login.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import msgpack from '@ably/msgpack-js';
+import { MsgPack as msgpack } from '@ably/pubsub-device/msgpack';
 const base='http://localhost:3394',rest='http://127.0.0.1:54594';
 const SCALE=Number(process.env.CHAT_TIMING_SCALE)||1;
 // Pin the windows' timer phase so the five-minute stream confirm cannot land in a counted window.

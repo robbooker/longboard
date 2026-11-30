@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-// #489: the routes that end a sign-in or change a profile clear the 30-second cache.
+// #489/#557: the routes that end a sign-in or change a profile clear the 5-minute cache.
 const m = vi.hoisted(() => ({
   forgetSession: vi.fn(),
   forgetUser: vi.fn(),
@@ -19,6 +19,8 @@ const m = vi.hoisted(() => ({
   profileUpdate: vi.fn(),
   tagDelete: vi.fn(),
   entitlementRevoke: vi.fn(),
+  profilesIn: vi.fn(),
+  tagUpsert: vi.fn(),
 }));
 // #522: the same routes (and the role, tag, unlink and entitlement ones) also end the person's live video.
 vi.mock("@/lib/chatStageRemove", () => ({
@@ -51,8 +53,15 @@ vi.mock("@supabase/supabase-js", () => ({
     auth: { admin: { updateUserById: m.ban, deleteUser: m.deleteUser } },
     from: (table: string) =>
       table === "profiles"
-        ? { delete: () => ({ eq: async () => ({ error: null }) }), update: () => ({ eq: () => ({ select: () => ({ single: m.profileUpdate }) }) }) }
-        : { delete: () => ({ eq: () => ({ eq: m.tagDelete }) }) },
+        ? {
+            select: () => ({ in: m.profilesIn }),
+            delete: () => ({ eq: async () => ({ error: null }) }),
+            update: () => ({ eq: () => ({ select: () => ({ single: m.profileUpdate }) }) }),
+          }
+        : {
+            delete: () => ({ eq: () => ({ eq: m.tagDelete }) }),
+            upsert: m.tagUpsert,
+          },
   }),
 }));
 import { POST as logout } from "@/app/api/chat/login/logout/route";
@@ -63,6 +72,9 @@ import { POST as role } from "@/app/api/admin/users/[id]/role/route";
 import { DELETE as removeTag } from "@/app/api/admin/users/[id]/tags/[tag]/route";
 import { POST as unlink } from "@/app/api/chat/login/unlink/route";
 import { PATCH as entitlements } from "@/app/api/admin/members/entitlements/route";
+import { POST as bulkTag } from "@/app/api/admin/users/bulk-tag/route";
+import { syncShortScoutMembership } from "@/lib/chatShortScoutSync";
+import { supabaseMemberStore } from "@/lib/members/memberStore";
 import { chatSecretHash } from "@/lib/chatLoginProof";
 import { CHAT_SESSION_COOKIE } from "@/lib/chatLoginConfig";
 
@@ -88,6 +100,8 @@ beforeEach(() => {
   m.profileUpdate.mockResolvedValue({ data: { id: target, email: "t@example.test", role: "user" }, error: null });
   m.tagDelete.mockResolvedValue({ error: null });
   m.entitlementRevoke.mockResolvedValue({ data: [{ id: "e1", person_id: "person-1" }], error: null });
+  m.profilesIn.mockResolvedValue({ data: [{ id: target, email: "t@example.test" }], error: null });
+  m.tagUpsert.mockResolvedValue({ error: null });
 });
 
 it("chat sign-out clears that session by its hash, after revoking it", async () => {
@@ -161,4 +175,56 @@ it("a rename clears the cached member row, and a refused one doesn't", async () 
   m.rpc.mockResolvedValue({ error: { message: "member_required" } });
   await member(post("/api/chat/member", { action: "rename", displayName: "Alice Baker" }));
   expect(m.forgetUser).not.toHaveBeenCalled();
+});
+it("#557: bulk-tag clears each matched user on success, and clears nobody on failure", async () => {
+  const res = await bulkTag(post("/api/admin/users/bulk-tag", { tag: "boardroom", emails: ["t@example.test", "missing@example.test"] }));
+  expect(res.status).toBe(200);
+  expect(m.forgetUser).toHaveBeenCalledExactlyOnceWith(target);
+  m.forgetUser.mockClear();
+  m.tagUpsert.mockResolvedValue({ error: { message: "down" } });
+  const failed = await bulkTag(post("/api/admin/users/bulk-tag", { tag: "boardroom", emails: ["t@example.test"] }));
+  expect(failed.status).toBe(500);
+  expect(m.forgetUser).not.toHaveBeenCalled();
+});
+it("#557: ShortScout sync clears cached sessions when any copy changed, and not when none changed", async () => {
+  const syncDb = {
+    rpc: vi
+      .fn()
+      .mockResolvedValueOnce({ data: ["sub-1"], error: null })
+      .mockResolvedValueOnce({ data: { mode: "refresh", generation: 1 }, error: null })
+      .mockResolvedValueOnce({ data: true, error: null }),
+  };
+  await syncShortScoutMembership(syncDb as never, { verify: async () => ({ state: "allow", level: "mastermind" }) });
+  expect(m.forgetAll).toHaveBeenCalledTimes(1);
+  m.forgetAll.mockClear();
+  const emptyDb = { rpc: vi.fn().mockResolvedValueOnce({ data: [], error: null }) };
+  await syncShortScoutMembership(emptyDb as never, { verify: async () => ({ state: "allow", level: "mastermind" }) });
+  expect(m.forgetAll).not.toHaveBeenCalled();
+});
+it("#557: memberStore entitlement writes clear cached sessions on success only", async () => {
+  const storeDb = {
+    from: () => ({
+      insert: () => ({ select: () => ({ single: async () => ({ data: { id: "e1" }, error: null }) }) }),
+      update: () => ({ eq: async () => ({ error: null }) }),
+    }),
+  };
+  const store = supabaseMemberStore(storeDb as never);
+  await store.insertEntitlement({
+    person_id: "p1",
+    entitlement_key: "club-room",
+    product_key: "booker-stock-club",
+    purchase_id: null,
+    starts_at: "2026-11-30T00:00:00Z",
+    ends_at: null,
+    granted_by: "stripe",
+    granted_by_user: null,
+    note: null,
+    revoked_at: null,
+    revoked_by: null,
+    revoked_by_user: null,
+    revoked_reason: null,
+  });
+  expect(m.forgetAll).toHaveBeenCalledTimes(1);
+  await store.updateEntitlement("e1", { revoked_at: "2026-11-30T01:00:00Z" });
+  expect(m.forgetAll).toHaveBeenCalledTimes(2);
 });

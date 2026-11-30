@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
   const auth = await requireChatUser(req, timing);
   if (!auth.ok) return json({ error: auth.error }, auth.status, timing.header());
   const db = createChatAdminClient();
-  // #489: kept for 30 seconds per sign-in (lib/chatSessionCache.ts); cached says it may be that old.
+  // #489/#557: kept for 5 minutes per sign-in (lib/chatSessionCache.ts); cached says it may be that old.
   const member = db
     ? timing
         .time("member", () => findChatMemberForSession(db, auth.user.id, auth.sessionKey))

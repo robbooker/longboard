@@ -60,7 +60,7 @@ export type ChatAccessUpdate = {
   rooms: ChatRoom[];
   canLinkShortScout: boolean;
   member?: ChatMember | null;
-  /** #489: the member came from the server's 30-second cache and may be that old. */
+  /** #489/#557: the member came from the server's 5-minute cache and may be that old. */
   memberCached?: boolean;
 };
 export type CoordinatorEnvironment = {

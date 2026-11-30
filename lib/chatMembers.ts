@@ -58,11 +58,11 @@ export async function findChatMember(admin: SupabaseClient, userId: string) {
 }
 type ChatMemberRow = NonNullable<Awaited<ReturnType<typeof findChatMember>>>;
 /**
- * #489: the member row behind one sign-in, kept for 30 seconds per function instance (see
+ * #489/#557: the member row behind one sign-in, kept for 5 minutes per function instance (see
  * lib/chatSessionCache.ts), for the batch of reads in POST /api/chat/updates. Keyed by the
  * sign-in's hashed sessionKey and the account, so it never crosses between sessions. Only a found
  * row is kept: "no member yet" and failed reads are asked again, so a name picked a moment ago
- * shows at once. cached tells the window the row may be up to 30 seconds old.
+ * shows at once. cached tells the window the row may be up to 5 minutes old.
  */
 export function createMemberCache(cache = createSessionCache<ChatMemberRow>()) {
   onChatSessionForget({

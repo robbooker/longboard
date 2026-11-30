@@ -16,6 +16,7 @@ import {
   chatCookieOptions,
 } from "@/lib/chatLoginConfig";
 import { verifyCurrentShortScoutAuthorization } from "@/lib/chatShortScoutAuthorization";
+import { forgetChatUser } from "@/lib/chatSessionCache";
 export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const state = req.nextUrl.searchParams.get("state");
@@ -78,6 +79,7 @@ export async function GET(req: NextRequest) {
   });
   if (error || !data || data.error) return fail(error?.message ?? data?.error ?? "invalid_login_handoff");
   if (data.sessionMaxAge !== CHAT_SESSION_MAX_AGE) return fail("login_unavailable");
+  if (linkUser) forgetChatUser(linkUser);
   const target = new URL(data.membershipBridge ? "/chat/login/connected" : "/chat", req.url);
   target.searchParams.set("room", data.room);
   if (data.popout) target.searchParams.set("popout", "1");

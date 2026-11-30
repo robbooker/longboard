@@ -1,4 +1,4 @@
-import * as Ably from "ably";
+import { createRealtimeClient } from "@ably/pubsub-server";
 import { chartChannelName, type NormalizedBar } from "./marketTypes.js";
 
 const apiKey = process.env.ABLY_API_KEY?.trim();
@@ -10,7 +10,7 @@ if (!apiKey) {
   throw new Error("ABLY_API_KEY is required");
 }
 
-const client = new Ably.Realtime({
+const client = createRealtimeClient({
   key: apiKey,
   clientId: "longboard-market-data-subscriber",
 });
