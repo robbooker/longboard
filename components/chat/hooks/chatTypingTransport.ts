@@ -1,5 +1,5 @@
 "use client";
-import type { InboundMessage, Realtime, RealtimeChannel } from "ably";
+import type { InboundMessage, PubSubClient, RealtimeChannel } from "@ably/pubsub-device";
 import { CHAT_TYPING_EVENT, isChatTypingDmChannel, memberIdFromClientId } from "@/lib/chatTyping";
 
 /**
@@ -8,7 +8,7 @@ import { CHAT_TYPING_EVENT, isChatTypingDmChannel, memberIdFromClientId } from "
  * so the indicator simply never shows.
  */
 type Listener = (memberId: string) => void;
-let client: Realtime | null = null;
+let client: PubSubClient | null = null;
 const listeners = new Map<string, Set<Listener>>();
 const attached = new Map<string, () => void>();
 let lastAuthorize = 0;
@@ -67,7 +67,7 @@ function detach(name: string) {
   attached.delete(name);
 }
 
-export function setChatTypingClient(next: Realtime | null) {
+export function setChatTypingClient(next: PubSubClient | null) {
   if (client === next) return;
   for (const name of [...attached.keys()]) detach(name);
   client = next;
@@ -80,7 +80,7 @@ export function setChatTypingClient(next: Realtime | null) {
 }
 
 /** Drop the connection only if it is still the one in use (a newer window may have replaced it). */
-export function releaseChatTypingClient(owner: Realtime | null) {
+export function releaseChatTypingClient(owner: PubSubClient | null) {
   if (owner && client === owner) setChatTypingClient(null);
 }
 

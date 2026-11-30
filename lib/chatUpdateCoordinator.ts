@@ -62,7 +62,7 @@ export type ChatAccessUpdate = {
   /** #546: true when the account has a ShortScout sign-in or bridged ShortScout profile (even if mastermind lapsed). */
   hasShortScoutSignIn?: boolean;
   member?: ChatMember | null;
-  /** #489: the member came from the server's 30-second cache and may be that old. */
+  /** #489/#557: the member came from the server's 5-minute cache and may be that old. */
   memberCached?: boolean;
 };
 export type CoordinatorEnvironment = {

@@ -3,10 +3,10 @@
 import type {
   ConnectionStateChange,
   InboundMessage,
-  Realtime,
+  PubSubClient,
   RealtimeChannel,
   TokenDetails,
-} from "ably";
+} from "@ably/pubsub-device";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Bar } from "@/lib/polygon/types";
 import {
@@ -127,14 +127,59 @@ function realtimeLabel(status: RealtimeStatus): string {
   return "PAUSED";
 }
 
+const CHART_VIEWER_ID_KEY = "longboard-lab-chart-viewer-id-v1";
+const CHART_VIEWER_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+let cachedChartViewerId: string | null = null;
+
+function generateUuidV4(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function getChartViewerId(): string {
+  if (cachedChartViewerId) return cachedChartViewerId;
+  try {
+    const stored = window.localStorage.getItem(CHART_VIEWER_ID_KEY);
+    if (stored && CHART_VIEWER_ID_PATTERN.test(stored)) {
+      cachedChartViewerId = stored.toLowerCase();
+      return cachedChartViewerId;
+    }
+  } catch {
+    // localStorage may be unavailable (private browsing); keep an in-memory per-tab id.
+  }
+  const created = generateUuidV4().toLowerCase();
+  cachedChartViewerId = created;
+  try {
+    window.localStorage.setItem(CHART_VIEWER_ID_KEY, created);
+  } catch {
+    // Ignore storage write failures.
+  }
+  return created;
+}
+
 async function requestRealtimeToken(
   ticker: string,
   resolution: Resolution,
 ): Promise<TokenDetails> {
+  const viewerId = getChartViewerId();
   const res = await fetch(
     `/api/ably/chart-token?symbol=${encodeURIComponent(
       ticker,
-    )}&res=${encodeURIComponent(resolution)}`,
+    )}&res=${encodeURIComponent(resolution)}&viewerId=${encodeURIComponent(
+      viewerId,
+    )}`,
     {
       cache: "no-store",
       credentials: "same-origin",
@@ -253,7 +298,7 @@ export default function BackfilledChart({
     setRealtimeError(null);
 
     const channelName = `private:chart:${ticker}:1m`;
-    let client: Realtime | null = null;
+    let client: PubSubClient | null = null;
     let channel: RealtimeChannel | null = null;
 
     const handleMessage = (message: InboundMessage) => {
@@ -302,10 +347,10 @@ export default function BackfilledChart({
 
     void (async () => {
       try {
-        const { Realtime: AblyRealtime } = await import("ably");
+        const { createClient } = await import("@ably/pubsub-device");
         if (cancelled) return;
 
-        client = new AblyRealtime({
+        client = createClient({
           authCallback: async (_tokenParams, callback) => {
             try {
               const tokenDetails = await requestRealtimeToken(

@@ -1,4 +1,4 @@
-import * as Ably from "ably";
+import { createHttpClient } from "@ably/pubsub-server";
 import { NextRequest, NextResponse } from "next/server";
 import { allowedChatRooms, canUseDirectMessages, canWriteChatRoom } from "@/lib/chatAccess";
 import { createChatAdminClient } from "@/lib/chatAdmin";
@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
   const admin = chatTypingEnabled(process.env.CHAT_TYPING) ? createChatAdminClient() : null;
   const grants = admin ? await chatTypingGrants(admin, auth.user.id) : { memberId: null, conversations: [] };
   const typing = !!grants.memberId;
-  const tokenRequest = await new Ably.Rest({ key }).auth.createTokenRequest({
+  const tokenRequest = await createHttpClient({ key }).auth.createTokenRequest({
     // A member id is public (it is on every message); the account id never leaves the server.
     clientId: grants.memberId ? chatTypingClientId(grants.memberId) : `chat:${auth.user.id}`,
     capability: chatRealtimeCapability({

@@ -45,7 +45,7 @@ export async function DELETE(
   // profile row tidy if the auth API returns success before a cascade is visible.
   await admin.from("profiles").delete().eq("id", id);
 
-  // #489: drop this person's cached chat sign-in on this instance (others expire within 30 s).
+  // #489/#557: drop this person's cached chat sign-in on this instance (others expire within 5 min).
   forgetChatUser(id);
   // #522: and they stop watching any live video now (best effort, after the response).
   removeStageMembersAfterResponse([stageMember]);
