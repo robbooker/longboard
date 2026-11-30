@@ -37,10 +37,17 @@ const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 const NAME = '20261130120000_chat_public_webinar';
 const up = await readFile(`${root}supabase/migrations/${NAME}.sql`, 'utf8');
 const down = await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`, 'utf8');
-// #569 (Options push), #567 (Options Guy Alerts) and #550 (IC Short Sellers) changed functions and checks after this migration: roll them back first.
-await db.exec(await readFile(`${root}supabase/rollbacks/20261206120000_chat_options_push.down.sql`, 'utf8'));
-await db.exec(await readFile(`${root}supabase/rollbacks/20261203120000_chat_options_alerts.down.sql`, 'utf8'));
-await db.exec(await readFile(`${root}supabase/rollbacks/20261201120000_chat_ic_short_sellers.down.sql`, 'utf8'));
+// Migrations stacked after #549 (#550 IC Short Sellers, #562 Club live chat, #567 Options Guy Alerts,
+// #568 Public Webinar live chat, #569 Options push) build on or extend these functions/checks: roll them back in reverse order first.
+for (const later of [
+  '20261206120000_chat_options_push',
+  '20261204120000_chat_public_webinar_live_chat',
+  '20261203120000_chat_options_alerts',
+  '20261202120000_chat_club_live_chat',
+  '20261201120000_chat_ic_short_sellers',
+]) {
+  await db.exec(await readFile(`${root}supabase/rollbacks/${later}.down.sql`, 'utf8'));
+}
 const [alice, bob, mallory] = people.map((p) => p.id);
 const memberOf = async (who) => (await one('select id from longboard_chat_members where user_id=$1', [who])).id;
 const scout = (await one(`select m.user_id account from longboard_chat_members m where m.display_name='Scout Tester'`)).account;

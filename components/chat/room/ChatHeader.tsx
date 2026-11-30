@@ -16,6 +16,11 @@ import ChatHeaderMenu from "../ChatHeaderMenu";
 import ChatIcon from "../ChatIcon";
 import ChatPins from "../ChatPins";
 import ChatOnlyPopoutButton from "../popout/ChatOnlyPopoutButton";
+// #573: a plain import like its sibling above. A lazily fetched button took the whole room down
+// when the connection dropped before its file arrived (chat-offline-outbox).
+import HostPanelPopoutButton from "../popout/HostPanelPopoutButton";
+import { isStageRoom } from "@/lib/chatStageLive";
+
 import ChatRadio from "../ChatRadio";
 import { ChatPushPromptButton } from "../ChatPushPrompt";
 import { usePushPrompt } from "../usePushPrompt";
@@ -846,10 +851,15 @@ function ChatHeader({
             ↗ <span>Pop out</span>
           </button>
         )}
-        {/* #542: admins only: this room's chat by itself in a small window (for presenting a webinar).
+        {/* #542 / #573: admins only: pop out chat only or (in stage rooms) the two-column host panel.
             Shown where the header has room for it (a wide window); see ChatOnlyPopoutButton.module.css. */}
         {chatOnly && !inlineDm && pageTitle === null && (
-          <ChatOnlyPopoutButton room={room} className={styles.headerSearch} wideOnly />
+          <>
+            <ChatOnlyPopoutButton room={room} className={styles.headerSearch} wideOnly />
+            {isStageRoom(room) && (
+              <HostPanelPopoutButton room={room} className={styles.headerSearch} label="Host panel" wideOnly />
+            )}
+          </>
         )}
         <SkipLatestButton
           className={styles.headerSearch}

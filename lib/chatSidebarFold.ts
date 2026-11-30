@@ -9,15 +9,17 @@ export const SIDEBAR_FOLD_GROUPS = [
   // #563: admin-only "Go live" webinar list at the very top of the sidebar.
   "golive",
   "pinned",
-  "rooms",
-  "announcements",
-  // #541: the Rockwell Team group (its two rooms; shown only to people who can open them).
-  "rockwell",
-  // #550: the IC Short Sellers group (its four rooms; shown only to people who can open them).
+  // #546: rooms grouped by product (old "rooms", "announcements", "recordings" fold keys retired).
+  "lb",
+  "ss",
   "ic",
-  // #567: The Options Guy group (its alerts room; shown only to people who can open it).
+  "club",
+  "rockwell",
   "options",
-  "recordings",
+  "gainers",
+  "community",
+  "free",
+  "admin",
   "apps",
   "pages",
   "dms",

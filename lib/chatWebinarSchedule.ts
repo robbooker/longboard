@@ -23,8 +23,7 @@ export const WEBINAR_SCHEDULE: readonly WebinarScheduleItem[] = [
   { name: "Mastermind Live Trading", slug: "shortscout", days: [1, 2, 3], time: "7:15 AM", minutes: 7 * 60 + 15 },
   { name: "Rockwell Team Meeting", slug: "rockwell", days: [2], time: "10:00 AM", minutes: 10 * 60 },
   { name: "Short Selling Private Group", slug: "public-webinar", days: [4], time: "7:15 AM", minutes: 7 * 60 + 15 },
-  { name: "IC Short Sellers Webinar", slug: "ic-webinar", days: [], time: "", minutes: null },
-  { name: "Webinars (all members)", slug: "webinars", days: [], time: "", minutes: null },
+  { name: "IC Short Sellers Webinar", slug: "ic-chat", days: [], time: "", minutes: null },
 ];
 
 export const WEBINAR_ROOM_SLUGS: readonly ChatRoom[] = WEBINAR_SCHEDULE.map((item) => item.slug);

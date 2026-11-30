@@ -1,5 +1,6 @@
 "use client";
-import { CHAT_ROOMS, type ChatRoom } from "@/lib/publicChat";
+import type { ChatRoom } from "@/lib/publicChat";
+import { quickSwitcherRooms } from "@/lib/chatSidebarGroups";
 import { useEffect, useState } from "react";
 import QuickSwitcher, { type QuickSwitchItem } from "../QuickSwitcher";
 
@@ -35,30 +36,11 @@ export default function RoomQuickSwitcher({
     <QuickSwitcher
       onClose={onClose}
       items={[
-        ...CHAT_ROOMS.filter((option) => allowedRooms.includes(option.slug)).map(
+        ...quickSwitcherRooms(allowedRooms).map(
           (option): QuickSwitchItem => ({
             key: `room:${option.slug}`,
-            label:
-              option.slug === "social"
-                ? "Social"
-                : option.slug === "gainers"
-                  ? "Gainers"
-                  : option.slug === "whats-new" || option.slug === "club" || option.slug === "runner-watch" || option.slug === "ai-insights" || option.slug === "public-webinar" || option.slug === "rockwell" || option.slug === "rockwell-announcements" || option.slug === "ic-chat" || option.slug === "ic-webinar" || option.slug === "ic-announcements" || option.slug === "short-selling-news" || option.slug === "options-alerts"
-                    ? option.label
-                    : option.slug === "club-recordings"
-                      ? "Booker Stock Club"
-                      : option.label.split(" ")[0],
-            hint: option.slug.endsWith("-announcements")
-              ? "Announcements"
-              : option.slug.endsWith("-recordings")
-                ? "Recordings"
-                : option.slug === "whats-new"
-                  ? "Updates"
-                  : option.slug === "short-selling-news"
-                    ? "News"
-                    : option.slug === "options-alerts"
-                      ? "Alerts"
-                      : "Room",
+            label: option.label,
+            hint: option.hint,
             unread: roomCounts?.[option.slug] ?? 0,
             onSelect: () => onSelectRoom(option.slug),
           }),

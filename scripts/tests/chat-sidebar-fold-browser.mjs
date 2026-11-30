@@ -43,8 +43,8 @@ async function waitTotal(p,group,check,label){
 }
 async function openList(p,view,room='social'){
  if(view==='phone'){
-  await p.goto(`${base}/chat`);await p.waitForSelector(fold('rooms'),{visible:true,timeout:60000});
- }else{await p.goto(`${base}/chat?room=${room}`);await p.waitForSelector(fold('rooms'),{visible:true,timeout:60000});}
+  await p.goto(`${base}/chat`);await p.waitForSelector(fold('lb'),{visible:true,timeout:60000});
+ }else{await p.goto(`${base}/chat?room=${room}`);await p.waitForSelector(fold('lb'),{visible:true,timeout:60000});}
  await pause(600);
 }
 
@@ -57,7 +57,8 @@ try{
  assert.equal((await page.evaluate(async()=>(await fetch('/api/chat/pins',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'pin',target:{kind:'room',room:'gainers'}})})).status)),200);
  await openList(page,'desktop','main');await page.waitForSelector(fold('pinned'),{visible:true});
  const groups=await page.$$eval('#chat-room-navigation [data-sidebar-fold]',es=>es.filter(e=>e.checkVisibility()).map(e=>e.getAttribute('data-sidebar-fold')));
- for(const group of ['pinned','rooms','announcements','recordings','dms'])assert(groups.includes(group),`a fold button for ${group}: ${groups}`);
+ for(const group of ['pinned','lb','club','gainers','community','free','dms'])assert(groups.includes(group),`a fold button for ${group}: ${groups}`);
+ for(const retired of ['rooms','announcements','recordings'])assert(!groups.includes(retired),`retired fold key ${retired} is gone: ${groups}`);
  for(const group of groups){
   assert.equal(await expanded(page,group),'true',`${group} starts unfolded`);
   assert.equal(await page.$eval(fold(group),e=>e.tagName+':'+e.type),'BUTTON:button');
@@ -65,56 +66,56 @@ try{
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await shot(page,'after-desktop');
 
- // 1. Fold Announcements: only the heading stays. Keyboard (Enter) folds and unfolds as well.
+ // 1. Fold LB Boardroom: only the heading stays. Keyboard (Enter/Space) folds and unfolds as well.
  assert(await visibleCount(page,roomRow('lb-announcements'))>0,'LB announcements row before folding');
- await page.focus(fold('announcements'));await page.keyboard.press('Enter');
- await page.waitForFunction(sel=>document.querySelector(sel).getAttribute('aria-expanded')==='false',{},fold('announcements'));
- for(const room of ['lb-announcements','ss-announcements'])assert.equal(await visibleCount(page,roomRow(room)),0,`${room} hidden while folded`);
- assert.equal(await page.$eval(fold('announcements')+' [class*="name"]',e=>e.textContent),'Announcements');
- await page.keyboard.press(' ');await page.waitForFunction(sel=>document.querySelector(sel).getAttribute('aria-expanded')==='true',{},fold('announcements'));
+ await page.focus(fold('lb'));await page.keyboard.press('Enter');
+ await page.waitForFunction(sel=>document.querySelector(sel).getAttribute('aria-expanded')==='false',{},fold('lb'));
+ for(const room of ['main','lb-announcements','lb-recordings'])assert.equal(await visibleCount(page,roomRow(room)),0,`${room} hidden while folded`);
+ assert.equal(await page.$eval(fold('lb')+' [class*="name"]',e=>e.textContent),'LB Boardroom');
+ await page.keyboard.press(' ');await page.waitForFunction(sel=>document.querySelector(sel).getAttribute('aria-expanded')==='true',{},fold('lb'));
  assert(await visibleCount(page,roomRow('lb-announcements'))>0,'rows back after unfolding');
- await setFold(page,'announcements',true);
+ await setFold(page,'lb',true);
 
  // 2. The folded total rises with a new message and falls once read.
- const before=(await totals(page,'announcements')).unread;
+ const before=(await totals(page,'lb')).unread;
  await say('lb-announcements','Fold test bulletin one');
- const one=await waitTotal(page,'announcements',t=>t.unread===before+1,'total rises by one');
+ const one=await waitTotal(page,'lb',t=>t.unread===before+1,'total rises by one');
  await say('lb-announcements','Fold test bulletin two');
- await waitTotal(page,'announcements',t=>t.unread===one.unread+1,'total rises by two');
+ await waitTotal(page,'lb',t=>t.unread===one.unread+1,'total rises by two');
  await shot(page,'after-desktop-folded');
- // Reading it (opening the room through its link) brings the total down to 0.
- await page.goto(`${base}/chat?room=lb-announcements`);await page.waitForSelector(fold('announcements'),{visible:true});
- assert.equal(await expanded(page,'announcements'),'false','still folded when the folded room is the open one');
- await waitTotal(page,'announcements',t=>t.unread===0,'total falls once read');
+ // Reading it (opening the room through its link) brings the total down.
+ await page.goto(`${base}/chat?room=lb-announcements`);await page.waitForSelector(fold('lb'),{visible:true});
+ assert.equal(await expanded(page,'lb'),'false','still folded when the folded room is the open one');
+ await waitTotal(page,'lb',t=>t.unread===before,'total falls once read');
 
  // 3. An unread @mention inside a folded group shows the @ mark; reading it clears the mark.
- await page.goto(`${base}/chat?room=gainers`);await page.waitForSelector(fold('rooms'),{visible:true});
- await setFold(page,'rooms',true);
- assert.equal(await visibleCount(page,roomRow('main')),0,'LB hidden while Rooms is folded');
- await say('social','@Alice a mention while Rooms is folded');
- const mentioned=await waitTotal(page,'rooms',t=>t.mention&&t.unread>0,'mention mark and total on Rooms');
+ await page.goto(`${base}/chat?room=gainers`);await page.waitForSelector(fold('community'),{visible:true});
+ await setFold(page,'community',true);
+ assert.equal(await visibleCount(page,roomRow('social')),0,'Social hidden while Community is folded');
+ await say('social','@Alice a mention while Community is folded');
+ const mentioned=await waitTotal(page,'community',t=>t.mention&&t.unread>0,'mention mark and total on Community');
  const activity=await page.evaluate(async()=>(await fetch('/api/chat/activity?why=test')).json());
- assert.equal(mentioned.unread,['main','social','shortscout','gainers','developers'].reduce((n,r)=>n+(activity.roomMessageCounts[r]??0),0),'Rooms total is the sum of its rooms');
+ assert.equal(mentioned.unread,['social','developers'].reduce((n,r)=>n+(activity.roomMessageCounts[r]??0),0),'Community total is the sum of its rooms');
  // Reading the room clears its count and the mark (the bell's own entry stays for the bell).
- await page.goto(`${base}/chat?room=social`);await page.waitForSelector(fold('rooms'),{visible:true});
- assert.equal(await expanded(page,'rooms'),'false');
- await waitTotal(page,'rooms',t=>!t.mention&&t.unread===mentioned.unread-activity.roomMessageCounts.social,'mark and count go once read');
- await page.goto(`${base}/chat?room=gainers`);await page.waitForSelector(fold('rooms'),{visible:true});
+ await page.goto(`${base}/chat?room=social`);await page.waitForSelector(fold('community'),{visible:true});
+ assert.equal(await expanded(page,'community'),'false');
+ await waitTotal(page,'community',t=>!t.mention&&t.unread===mentioned.unread-activity.roomMessageCounts.social,'mark and count go once read');
+ await page.goto(`${base}/chat?room=gainers`);await page.waitForSelector(fold('community'),{visible:true});
  // The Pinned heading adds up its pins the same way.
  await setFold(page,'pinned',true);assert.equal(await visibleCount(page,'[aria-label="Open pinned Gainers"]'),0,'pins hidden');
 
  // 4. Folding groups above the DMs moves Direct messages up.
- await setFold(page,'rooms',false);await setFold(page,'pinned',false);await setFold(page,'announcements',false);
+ await setFold(page,'community',false);await setFold(page,'pinned',false);await setFold(page,'lb',false);
  const dmsOpen=await top(page,fold('dms'));
- for(const group of ['pinned','rooms','announcements','recordings'])await setFold(page,group,true);
- if(groups.includes('pages'))await setFold(page,'pages',true);
+ const aboveDms=groups.filter(g=>g!=='dms');
+ for(const group of aboveDms)await setFold(page,group,true);
  const dmsFolded=await top(page,fold('dms'));
  assert(dmsFolded<dmsOpen-100,`Direct messages moved up (${dmsOpen} → ${dmsFolded})`);
  await shot(page,'after-desktop-several-folded');
 
  // 5. Folds stay after a reload.
- await page.reload();await page.waitForSelector(fold('rooms'),{visible:true});await pause(500);
- for(const group of ['pinned','rooms','announcements','recordings'])assert.equal(await expanded(page,group),'false',`${group} still folded after reload`);
+ await page.reload();await page.waitForSelector(fold('lb'),{visible:true});await pause(500);
+ for(const group of ['pinned','lb','club','community'])assert.equal(await expanded(page,group),'false',`${group} still folded after reload`);
  assert.equal(await visibleCount(page,roomRow('main')),0,'LB still hidden after reload');
  // The DM list folds too, and opens again.
  await setFold(page,'dms',true);assert.equal(await page.$('#chat-room-navigation aside[aria-label="Private conversations"] h3'),null,'DM rows hidden');
@@ -122,28 +123,27 @@ try{
 
  // 6. Each person's own: Bob signed in on the same machine starts with everything open.
  const other=await browser.createBrowserContext(),bobPage=await other.newPage();bobPage.on('pageerror',e=>errors.push(e.message));await bobPage.setViewport(desktop);
- await signIn(bobPage,base,bob.email,{next:'/chat?room=main',composer:'textarea[aria-label="Message LB"]'});await bobPage.waitForSelector(fold('rooms'),{visible:true});
- assert.equal(await expanded(bobPage,'rooms'),'true');await other.close();
+ await signIn(bobPage,base,bob.email,{next:'/chat?room=main',composer:'textarea[aria-label="Message LB"]'});await bobPage.waitForSelector(fold('lb'),{visible:true});
+ assert.equal(await expanded(bobPage,'lb'),'true');await other.close();
  const stored=await page.evaluate(id=>localStorage.getItem('longboard-chat-sidebar-folds:v1:'+id),alice.member.id);
- assert(stored&&JSON.parse(stored).includes('rooms'),'kept on this device under Alice: '+stored);
+ assert(stored&&JSON.parse(stored).includes('lb'),'kept on this device under Alice: '+stored);
 
  // 7. A phone: the same controls on the phone's list, folded state shared, saved across a reload.
- for(const group of ['pinned','rooms','announcements','recordings','pages'])if(groups.includes(group))await setFold(page,group,false);
+ for(const group of aboveDms)await setFold(page,group,false);
  await page.setViewport(phone);await openList(page,'phone');
  await shot(page,'after-phone');
- await setFold(page,'announcements',true);
- for(const room of ['lb-announcements','ss-announcements'])assert.equal(await visibleCount(page,roomRow(room)),0,`${room} hidden on a phone`);
+ await setFold(page,'lb',true);
+ for(const room of ['main','lb-announcements','lb-recordings'])assert.equal(await visibleCount(page,roomRow(room)),0,`${room} hidden on a phone`);
  await say('lb-announcements','Phone fold bulletin');
- await waitTotal(page,'announcements',t=>t.unread>=1&&!t.mention,'phone total (an announcement is no personal mention)');
- assert(await page.$eval(fold('announcements'),e=>e.getBoundingClientRect().height>=44),'a full-size tap target on a phone');
+ await waitTotal(page,'lb',t=>t.unread>=1&&!t.mention,'phone total (an announcement is no personal mention)');
+ assert(await page.$eval(fold('lb'),e=>e.getBoundingClientRect().height>=44),'a full-size tap target on a phone');
  await shot(page,'after-phone-folded');
  const phoneDmsOpen=await top(page,fold('dms'));
- for(const group of ['pinned','rooms','recordings'])await setFold(page,group,true);
- if(groups.includes('pages'))await setFold(page,'pages',true);
+ for(const group of aboveDms)await setFold(page,group,true);
  assert(await top(page,fold('dms'))<phoneDmsOpen-100,'Direct messages moved up on a phone');
  await shot(page,'after-phone-several-folded');
  await openList(page,'phone');
- for(const group of ['rooms','announcements','recordings'])assert.equal(await expanded(page,group),'false',`${group} folded after a phone reload`);
+ for(const group of ['lb','club','community'])assert.equal(await expanded(page,group),'false',`${group} folded after a phone reload`);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'no sideways scroll on a phone');
  for(const group of groups)await setFold(page,group,false);
 

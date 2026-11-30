@@ -184,6 +184,8 @@ export async function receiveStageWebhook(config: StageVideoConfig, rawBody: str
       event: event.event,
       room: event.room?.name || event.ingressInfo?.roomName || "",
       participant: event.participant?.identity ?? "",
+      ...(event.participant?.name ? { participantName: event.participant.name } : {}),
+      ...(event.createdAt ? { createdAt: Number(event.createdAt) * 1000 } : {}),
     };
   } catch {
     return null;

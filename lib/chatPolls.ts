@@ -92,16 +92,11 @@ export type ChatPoll = {
 export const pollPercent = (votes: number, total: number) =>
   total > 0 ? Math.round((votes / total) * 100) : 0;
 
-/**
- * The poll as one reader may see it. Counts only once they have voted or the poll is closed;
- * names only on visible-votes polls with results; never who voted on an anonymous poll, whatever
- * the database row holds.
- */
-export function shapePoll(raw: RawPoll): ChatPoll {
+function shapePollWith(raw: RawPoll, includeResults: boolean): ChatPoll {
   const ids = new Set(raw.options.map((o) => o.id));
   const myVotes = (Array.isArray(raw.my_votes) ? raw.my_votes : []).filter((id) => ids.has(id));
   const closed = !!raw.closed_at;
-  const results = closed || myVotes.length > 0;
+  const results = closed || myVotes.length > 0 || includeResults;
   const total = Math.max(0, Number(raw.voters) || 0);
   return {
     messageId: raw.message_id,
@@ -124,6 +119,23 @@ export function shapePoll(raw: RawPoll): ChatPoll {
       return option;
     }),
   };
+}
+
+/**
+ * The poll as one reader may see it. Counts only once they have voted or the poll is closed;
+ * names only on visible-votes polls with results; never who voted on an anonymous poll, whatever
+ * the database row holds.
+ */
+export function shapePoll(raw: RawPoll): ChatPoll {
+  return shapePollWith(raw, false);
+}
+
+/**
+ * #573: The poll for the admin-only host panel: includes live aggregate counts even before the
+ * host votes, while still NEVER exposing who voted on an anonymous poll.
+ */
+export function shapeHostPoll(raw: RawPoll): ChatPoll {
+  return shapePollWith(raw, true);
 }
 
 /** The answers after tapping one: single-answer polls switch, multi-answer polls toggle. */

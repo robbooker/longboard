@@ -102,9 +102,15 @@ try{
   await page.setViewport(desktop);
   await context.setCookie({name:'longboard-chat-theme',value:'light',domain:'localhost',path:'/'});
   await signIn(page,base,'bob@example.test');
-  const names=await page.evaluate(()=>{const nav=[...document.querySelectorAll('#chat-room-navigation')].find(e=>e.checkVisibility());return [...nav.querySelectorAll('a')].filter(a=>a.checkVisibility()).map(a=>a.textContent.trim());});
-  assert(names.includes('Booker Stock Club'),`in the sidebar: ${names.join(' | ')}`);
-  assert(names.indexOf('Booker Stock Club')>names.indexOf('Gainers'),'under Gainers');
+  const clubNav=await page.evaluate(()=>{
+   const nav=[...document.querySelectorAll('#chat-room-navigation')].find(e=>e.checkVisibility());
+   const heading=nav.querySelector('[data-sidebar-fold="club"]');
+   const headingText=(heading?.querySelector('[class*="name"]')?.textContent??'').trim();
+   const link=nav.querySelector('a[href="/chat?room=club"]:not([data-locked])');
+   const linkText=(link?.querySelector('[data-initials]')?.nextElementSibling?.firstChild?.textContent??link?.textContent??'').trim();
+   return {headingText,linkText,underClub:!!heading&&!!link&&Boolean(heading.compareDocumentPosition(link)&Node.DOCUMENT_POSITION_FOLLOWING)};
+  });
+  assert.deepEqual(clubNav,{headingText:'Booker Stock Club',linkText:'Alerts + Webinars',underClub:true},`Booker Stock Club > Alerts + Webinars in sidebar: ${JSON.stringify(clubNav)}`);
   await openRoom(page,2);
   const cn=await card(page,'CNAA');
   assert.deepEqual({...cn,levels:undefined,chartLevels:undefined},{symbol:'CNAA',price:'$2.50',change:'+60.0% today',volume:'800K',country:'China',inst:'12.5%',borrow:'$0.04',cap:'$20M',chart:true,levels:undefined,chartLevels:undefined});

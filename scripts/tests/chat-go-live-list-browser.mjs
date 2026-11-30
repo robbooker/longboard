@@ -62,8 +62,7 @@ const SCHEDULE = [
   { name: 'Mastermind Live Trading', slug: 'shortscout', days: [1, 2, 3], minutes: 7 * 60 + 15 },
   { name: 'Rockwell Team Meeting', slug: 'rockwell', days: [2], minutes: 10 * 60 },
   { name: 'Short Selling Private Group', slug: 'public-webinar', days: [4], minutes: 7 * 60 + 15 },
-  { name: 'IC Short Sellers Webinar', slug: 'ic-webinar', days: [], minutes: null },
-  { name: 'Webinars (all members)', slug: 'webinars', days: [], minutes: null },
+  { name: 'IC Short Sellers Webinar', slug: 'ic-chat', days: [], minutes: null },
 ];
 const WEEKDAY_INDEX = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 const expectedOrder = (now = Date.now()) => {
@@ -228,9 +227,9 @@ const waitStatusesLoaded = (page) =>
   until(
     async () => {
       const rows = await readGoLiveRows(page);
-      return rows.length === 6 && rows.every((r) => r.status.length > 0) ? rows : null;
+      return rows.length === 5 && rows.every((r) => r.status.length > 0) ? rows : null;
     },
-    'six Go live rows with status marks',
+    'five Go live rows with status marks',
   );
 
 try {
@@ -299,7 +298,7 @@ try {
   const liveMap = bySlug(afterLive);
   assert.equal(liveMap.club.status, 'Live', 'club says Live after broadcast starts');
   assert.equal(liveMap.shortscout.status, 'Ready', 'shortscout says Ready');
-  for (const slug of ['rockwell', 'public-webinar', 'ic-webinar', 'webinars']) {
+  for (const slug of ['rockwell', 'public-webinar', 'ic-chat']) {
     assert.equal(liveMap[slug].status, 'Needs stream key', `${slug} still Needs stream key`);
   }
   await shot(a, 'go-live-list-desktop');

@@ -99,6 +99,8 @@ await db.exec(`create or replace function public.chat_push_target(kind text, sou
 await rejects(db.exec(`begin;${pushUp}\n-- guard target\n;commit;`), /20261206120000_chat_options_push: chat_push_target is not the expected definition/, '#569 MD5 guard stops on chat_push_target drift');
 await db.exec('rollback').catch(() => {});
 await db.exec(pushDown + '\n-- restore before #567 check');
+// Roll back #546's later stage-copy migration so this check tests 20261203120000 in its own chain position.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261205120000_chat_ic_chat_stage_copy.down.sql`, 'utf8'));
 
 const afterUp = await snapshot();
 eq(afterUp.room, [{ id: 25, room_slug: 'options-alerts' }], 'room_state id 25 seeded');

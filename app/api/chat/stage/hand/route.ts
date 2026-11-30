@@ -11,7 +11,9 @@ import {
   lowerAllStageHands,
   lowerStageHands,
   stageHandIsOwn,
+  stageHands,
 } from "@/lib/chatStageHand";
+import { publishRoomEventAfterResponse } from "@/lib/chatRealtimePublish";
 import { stageReachable } from "@/lib/chatStageLive";
 import { stageHandApi, stageVideoApi } from "@/lib/chatStageLiveKit";
 import { stageBody, stageOriginAllowed } from "@/lib/chatStageRequest";
@@ -42,6 +44,29 @@ const adminLimiter = new ChatTimingRateLimit(120, 60_000);
  * The hand is an attribute on the viewer's LiveKit participant, set by this server: nothing is
  * saved in the database, and viewers' tokens stay watch-only. Nobody is ever put on camera.
  */
+/**
+ * #573: admin-only read of who currently has a hand up in a room's live video (used by the
+ * pop-out host panel, which has no video player). Browser sign-in chat admins only.
+ */
+export async function GET(req: NextRequest) {
+  const auth = await requireChatUser(req);
+  if (!auth.ok) return json({ error: auth.error }, auth.status);
+  if (auth.apiToken || auth.agent || auth.access.botRooms || !isChatAdmin(auth))
+    return json({ error: "admin_only" }, 403);
+  const room = parseStageRoom(req.nextUrl.searchParams.get("room"));
+  if (!room) return json({ error: "invalid_room" }, 400);
+  if (!isStageRoom(room)) return json({ error: "stage_not_offered" }, 404);
+  if (!canAccessChatRoom(auth.access, room)) return json({ error: "room_forbidden" }, 403);
+  const config = stageVideoConfig();
+  if (!config) return json({ hands: [] });
+  try {
+    const participants = await stageHandApi(config).participants(stageVideoRoom(room));
+    return json({ hands: stageHands(participants) });
+  } catch {
+    return json({ error: "livekit_unavailable" }, 502);
+  }
+}
+
 export async function POST(req: NextRequest) {
   if (!stageOriginAllowed(req)) return json({ error: "origin_not_allowed" }, 403);
   const auth = await requireChatUser(req);
@@ -82,14 +107,23 @@ export async function POST(req: NextRequest) {
   const videoRoom = stageVideoRoom(room);
   try {
     const hands = stageHandApi(config);
-    if (all) return json({ lowered: await lowerAllStageHands(hands, videoRoom) });
-    if (!body.raised) return json({ raised: false, lowered: await lowerStageHands(hands, videoRoom, identities) });
+    if (all) {
+      const lowered = await lowerAllStageHands(hands, videoRoom);
+      publishRoomEventAfterResponse(room, { kind: "changed", topics: ["stage"], hands: true });
+      return json({ lowered });
+    }
+    if (!body.raised) {
+      const lowered = await lowerStageHands(hands, videoRoom, identities);
+      publishRoomEventAfterResponse(room, { kind: "changed", topics: ["stage"], hands: true });
+      return json({ raised: false, lowered });
+    }
     const state = await sharedStageState(room, () => readStageState(stageVideoApi(config), room));
     // #512: the token route's rule, which is the same for an admin now: only while the room is live.
     if (!stageReachable({ admin: false, video: true }, state)) return json({ error: "not_live", state }, 409);
     const at = Date.now();
     // Not in the room (never joined, or already disconnected): there is no hand to raise.
     if (!(await hands.setHand(videoRoom, identities[0], at))) return json({ error: "not_watching" }, 409);
+    publishRoomEventAfterResponse(room, { kind: "changed", topics: ["stage"], hands: true });
     return json({ raised: true, at });
   } catch {
     return json({ error: "livekit_unavailable" }, 502);

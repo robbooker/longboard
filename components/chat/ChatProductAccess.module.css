@@ -1,0 +1,147 @@
+/* #546 round 3: plain, theme-aware access info page for locked products (/chat/access). */
+.page {
+  min-height: 100dvh;
+  padding: 28px 16px 56px;
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  overflow-x: clip;
+  background:
+    radial-gradient(circle at 50% -140px, var(--chat-glow, rgba(101, 214, 138, 0.12)), transparent 520px),
+    var(--chat-bg);
+  color: var(--chat-text);
+  font-family: var(--chat-font-ui);
+}
+
+.card {
+  width: min(100%, 34rem);
+  margin-top: clamp(12px, 6vh, 56px);
+  padding: clamp(20px, 4vw, 32px);
+  display: grid;
+  gap: 18px;
+  background: var(--chat-panel);
+  border: 1px solid var(--chat-line);
+  border-radius: 16px;
+  box-shadow: 0 12px 32px var(--chat-shadow);
+  line-height: 1.6;
+}
+
+.back {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.back a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--chat-muted);
+  text-decoration: none;
+}
+
+.back a:hover,
+.back a:focus-visible {
+  color: var(--chat-text);
+  text-decoration: underline;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.lockBadge {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--chat-palm-soft);
+  color: var(--chat-palm);
+  border: 1px solid var(--chat-line);
+}
+
+.card h1 {
+  margin: 0;
+  font-size: clamp(1.35rem, 3.5vw, 1.7rem);
+  line-height: 1.2;
+  color: var(--chat-text);
+}
+
+.copy {
+  margin: 0;
+  color: var(--chat-muted);
+  font-size: 0.98rem;
+}
+
+.contact {
+  padding: 16px 18px;
+  display: grid;
+  gap: 6px;
+  background: var(--chat-panel-raised);
+  border: 1px solid var(--chat-line);
+  border-radius: 12px;
+}
+
+.contactName {
+  font-weight: 600;
+  color: var(--chat-text);
+}
+
+.contactLink {
+  color: var(--chat-palm);
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.contactLink:hover,
+.contactLink:focus-visible {
+  text-decoration: underline;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.primaryLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--chat-palm-fill, var(--chat-palm));
+  color: var(--chat-on-fill, #102017);
+  font-weight: 600;
+  font-size: 0.94rem;
+  text-decoration: none;
+}
+
+.primaryLink:hover,
+.primaryLink:focus-visible {
+  filter: brightness(1.06);
+}
+
+.secondaryLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--chat-line);
+  background: transparent;
+  color: var(--chat-text);
+  font-weight: 500;
+  font-size: 0.94rem;
+  text-decoration: none;
+}
+
+.secondaryLink:hover,
+.secondaryLink:focus-visible {
+  background: var(--chat-panel-raised);
+}

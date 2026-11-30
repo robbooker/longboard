@@ -43,8 +43,8 @@ export function stagePhoneReachable(viewer: { admin: boolean; video: boolean }, 
 
 /** #502: window event after the broadcast starts or stops, or an admin sets up or resets a room's stream key. */
 export const CHAT_STAGE_EVENT = "chat-stage-event";
-/** #507: `onScreen` rides along when the signal is the host setting or clearing the stock on screen. */
-export type ChatStageEventDetail = { room: string; onScreen?: StageOnScreen };
+/** #507: `onScreen` rides along when the signal is the host setting or clearing the stock on screen. #570: `attendees` nudges admins' watching list; #573: `hands` nudges the pop-out host panel's hands list. */
+export type ChatStageEventDetail = { room: string; onScreen?: StageOnScreen; attendees?: true; hands?: true };
 
 /**
  * #507: the stock the host put on screen for everyone watching a room's stage. `symbol` null: the
@@ -85,5 +85,5 @@ export const newerStageOnScreen = (known: StageOnScreen | null, next: StageOnScr
  * is read as a stock alert), What's New, and the announcement and recording rooms (post-only rooms).
  * The stage routes refuse any other room, the room menu has no "Go live" there, and no status is asked.
  */
-export const STAGE_ROOMS: readonly string[] = ["main", "shortscout", "social", "developers", "lb-review", "runner-watch", "admins", "ai-insights", "club", "webinars", "public-webinar", "rockwell", "ic-webinar"];
+export const STAGE_ROOMS: readonly string[] = ["main", "shortscout", "social", "developers", "lb-review", "runner-watch", "admins", "ai-insights", "club", "public-webinar", "rockwell", "ic-chat"];
 export const isStageRoom = (room: unknown): boolean => typeof room === "string" && STAGE_ROOMS.includes(room);

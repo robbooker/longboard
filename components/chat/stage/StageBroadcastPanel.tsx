@@ -103,7 +103,7 @@ export default function StageBroadcastPanel({
     // again, so this card never shows a key that has stopped working. Reading changes nothing.
     const signal = (event: Event) => {
       const detail = (event as CustomEvent<ChatStageEventDetail>).detail;
-      if (detail?.room !== room || detail.onScreen) return;
+      if (detail?.room !== room || detail.onScreen || detail.attendees || detail.hands) return;
       fetch(`/api/chat/stage/live?room=${encodeURIComponent(room)}`, { cache: "no-store", signal: controller.signal })
         .then((response) => (response.ok ? response.json() : null))
         .then((body) => {

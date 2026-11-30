@@ -18,6 +18,7 @@
 // Nothing else from the computer's stage is here (no stock panel, trades, questions, chapters or
 // broadcast controls). Downloaded only when someone opens it; livekit-client comes later still,
 // when the connection is made (stageFeed.ts).
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ChatRoom, PublicChatMessage } from "@/lib/publicChat";
 import type { StageState } from "@/lib/chatStageLive";
@@ -26,6 +27,9 @@ import StageHands from "./StageHands";
 import { useStageHand } from "./useStageHand";
 import { useStageLink, type StageLink } from "./useStageLink";
 import styles from "./StagePhone.module.css";
+
+// #570: admin-only phone watching sheet; members never download it.
+const StagePhoneWatching = dynamic(() => import("./StagePhoneWatching"), { ssr: false });
 
 /** What the viewing room is showing. */
 export type StagePhoneView = "connecting" | "waiting" | "stopped" | "live" | "ended" | "error";
@@ -251,6 +255,13 @@ export default function StagePhone({
   const [handsOpen, setHandsOpen] = useState(false);
   const handsId = useId();
   const handsClose = useRef<HTMLButtonElement>(null);
+  // #570: admin-only watching sheet on the phone host view, opened by tapping "N watching".
+  const [watchingOpen, setWatchingOpen] = useState(false);
+  const watchingId = useId();
+  const watchingClose = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!live) setWatchingOpen(false);
+  }, [live]);
   // The connection went (the broadcast ended, or it failed): its hands went with it.
   useEffect(() => {
     if (!hand.connected) setHandsOpen(false);
@@ -270,6 +281,7 @@ export default function StagePhone({
   const openHands = () => {
     // The list takes the chat's place: the composer lets go of the keyboard, and of the focus.
     dropKeyboard();
+    setWatchingOpen(false);
     setHandsOpen(true);
     requestAnimationFrame(() => handsClose.current?.focus({ preventScroll: true }));
   };
@@ -277,10 +289,20 @@ export default function StagePhone({
     setHandsOpen(false);
     focusHandControl();
   };
+  const openWatching = () => {
+    dropKeyboard();
+    setHandsOpen(false);
+    setWatchingOpen(true);
+    requestAnimationFrame(() => watchingClose.current?.focus({ preventScroll: true }));
+  };
+  const closeWatching = () => {
+    setWatchingOpen(false);
+  };
   const openChat = () => {
     // During a broadcast it is a live chat: it opens on its newest message and follows new ones.
     onLatest();
     setHandsOpen(false);
+    setWatchingOpen(false);
     setChatOpen(true);
     requestAnimationFrame(() => closeButton.current?.focus({ preventScroll: true }));
   };
@@ -288,6 +310,7 @@ export default function StagePhone({
     // The keyboard goes with the chat.
     dropKeyboard();
     setHandsOpen(false);
+    setWatchingOpen(false);
     setSince(newest);
     setUnreadBase(roomUnread);
     setChatOpen(false);
@@ -312,7 +335,7 @@ export default function StagePhone({
   // The controls: shown on arrival and on a tap, then they fade while the video plays.
   const [chrome, setChrome] = useState(true);
   const [touched, setTouched] = useState(0);
-  const settled = live && !held && !chatOpen && !handsOpen && !handNote;
+  const settled = live && !held && !chatOpen && !handsOpen && !watchingOpen && !handNote;
   useEffect(() => {
     if (!settled) {
       setChrome(true);
@@ -425,11 +448,28 @@ export default function StagePhone({
         </span>
       )}
       <strong className={styles.roomName}># {roomLabel}</strong>
-      {live && viewers !== null && (
-        <span className={styles.viewers} data-stage-viewers>
-          {viewers} watching
-        </span>
-      )}
+      {live && viewers !== null &&
+        (admin ? (
+          <button
+            type="button"
+            className={styles.viewersButton}
+            data-stage-viewers
+            data-stage-watching-toggle
+            aria-expanded={watchingOpen}
+            aria-controls={watchingOpen ? watchingId : undefined}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (watchingOpen) closeWatching();
+              else openWatching();
+            }}
+          >
+            {viewers} watching
+          </button>
+        ) : (
+          <span className={styles.viewers} data-stage-viewers>
+            {viewers} watching
+          </span>
+        ))}
     </>
   );
 
@@ -611,6 +651,21 @@ export default function StagePhone({
             onLower={admin ? hand.lower : undefined}
             onLowerAll={admin ? hand.lowerAll : undefined}
           />
+        </div>
+      )}
+      {admin && watchingOpen && (
+        <div
+          id={watchingId}
+          className={styles.sheet}
+          data-stage-watching-sheet
+          onKeyDown={(event) => {
+            if (event.key === "Escape") closeWatching();
+          }}
+        >
+          <button ref={watchingClose} type="button" className={styles.sheetClose} data-stage-watching-close onClick={closeWatching}>
+            {chatOpen ? "Back to chat" : "Close"}
+          </button>
+          <StagePhoneWatching room={room} viewers={viewers} />
         </div>
       )}
     </div>

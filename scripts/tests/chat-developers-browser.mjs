@@ -21,13 +21,13 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const navLink='a[href^="/chat?room=developers"]';
 const visible=(p,sel)=>p.waitForFunction(sel=>[...document.querySelectorAll(sel)].some(e=>e.checkVisibility()),{timeout:60000},sel);
 const api=(p,path,body)=>p.evaluate(async({path,body})=>{const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined);return {status:r.status,data:await r.json().catch(()=>null)};},{path,body});
-// The visible Rooms group, in order.
-const roomsGroup=p=>p.evaluate(()=>{
+// The visible Community group, in order.
+const communityGroup=p=>p.evaluate(()=>{
  const nav=[...document.querySelectorAll('#chat-room-navigation')].find(e=>e.checkVisibility());
- const items=[...nav.querySelectorAll('div, a')].filter(e=>e.checkVisibility()&&(e.matches('a[href^="/chat?room="]')&&!e.closest('section')||e.tagName==='DIV'&&!e.children.length&&/^(Rooms|Announcements|Recordings)$/.test(e.textContent.trim())))
-  .map(e=>e.matches('a')?e.getAttribute('href').match(/room=([\w-]+)/)[1]:'#'+e.textContent.trim());
- const start=items.indexOf('#Rooms'),end=items.findIndex((x,i)=>i>start&&x.startsWith('#'));
- return items.slice(start+1,end<0?undefined:end);
+ const items=[...nav.querySelectorAll('div[data-sidebar-group], a[href^="/chat?room="]')].filter(e=>e.checkVisibility()&&!e.closest('section'))
+  .map(e=>e.matches('a')?e.getAttribute('href').match(/room=([\w-]+)/)[1]:'#'+e.getAttribute('data-sidebar-group'));
+ const start=items.indexOf('#community'),end=items.findIndex((x,i)=>i>start&&x.startsWith('#'));
+ return start<0?[]:items.slice(start+1,end<0?undefined:end);
 });
 async function openList(p,view){
  if(view==='phone'){
@@ -43,13 +43,11 @@ try{
  await member.setViewport(desktop);
  await signIn(member,base,mallory.email,{next:'/chat?room=social',composer:'textarea[aria-label="Message Social"]'});
 
- // 1. Rooms list: Developers right after Gainers, on both widths.
+ // 1. Community group: Developers right after Social, on both widths.
  for(const [view,size] of [['desktop',desktop],['phone',phone]]){
   await member.setViewport(size);await openList(member,view);
-  const rooms=await roomsGroup(member);
-  const g=rooms.indexOf('gainers');
-  assert(g>=0,`${view}: Gainers listed: ${rooms.join(' | ')}`);
-  assert.equal(rooms[g+1],'developers',`${view}: Developers right after Gainers: ${rooms.join(' | ')}`);
+  const rooms=await communityGroup(member);
+  assert.deepEqual(rooms,['social','developers'],`${view}: Developers right after Social under Community: ${rooms.join(' | ')}`);
   assert.equal(rooms.filter(r=>r==='developers').length,1,`${view}: listed once`);
   const label=await member.evaluate(sel=>{const e=[...document.querySelectorAll(sel)].find(e=>e.checkVisibility());return {text:e.textContent,locked:e.dataset.locked};},navLink);
   assert(label.text.includes('Developers'),`${view}: named Developers (${label.text})`);

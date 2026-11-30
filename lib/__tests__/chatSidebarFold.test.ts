@@ -22,22 +22,47 @@ describe("fold state", () => {
     for (const raw of [null, undefined, "", "not json", "{}", '"rooms"', "42", "null"])
       expect(parseSidebarFolds(raw)).toEqual([]);
   });
-  it("keeps only known groups, in a fixed order, once each", () => {
-    expect(parseSidebarFolds('["dms","nope","rooms","rooms",3]')).toEqual(["rooms", "dms"]);
-    expect(SIDEBAR_FOLD_GROUPS).toEqual(["golive", "pinned", "rooms", "announcements", "rockwell", "ic", "options", "recordings", "apps", "pages", "dms"]);
+  it("keeps only known groups, in a fixed order, once each, dropping retired fold keys", () => {
+    expect(parseSidebarFolds('["dms","nope","rooms","announcements","recordings","lb","lb",3]')).toEqual(["lb", "dms"]);
+    expect(SIDEBAR_FOLD_GROUPS).toEqual([
+      "golive",
+      "pinned",
+      "lb",
+      "ss",
+      "ic",
+      "club",
+      "rockwell",
+      "options",
+      "gainers",
+      "community",
+      "free",
+      "admin",
+      "apps",
+      "pages",
+      "dms",
+    ]);
     expect(isSidebarFoldGroup("golive")).toBe(true);
-    expect(isSidebarFoldGroup("announcements")).toBe(true);
+    expect(isSidebarFoldGroup("lb")).toBe(true);
+    expect(isSidebarFoldGroup("ss")).toBe(true);
+    expect(isSidebarFoldGroup("club")).toBe(true);
+    expect(isSidebarFoldGroup("gainers")).toBe(true);
+    expect(isSidebarFoldGroup("community")).toBe(true);
+    expect(isSidebarFoldGroup("free")).toBe(true);
+    expect(isSidebarFoldGroup("admin")).toBe(true);
+    expect(isSidebarFoldGroup("rooms")).toBe(false);
+    expect(isSidebarFoldGroup("announcements")).toBe(false);
+    expect(isSidebarFoldGroup("recordings")).toBe(false);
     expect(isSidebarFoldGroup("whats-new")).toBe(false);
   });
   it("folds and unfolds one group without touching the others", () => {
-    let raw = toggleSidebarFold("", "announcements", true);
-    expect(parseSidebarFolds(raw)).toEqual(["announcements"]);
+    let raw = toggleSidebarFold("", "ss", true);
+    expect(parseSidebarFolds(raw)).toEqual(["ss"]);
     raw = toggleSidebarFold(raw, "dms", true);
-    raw = toggleSidebarFold(raw, "rooms", true);
-    expect(raw).toBe('["rooms","announcements","dms"]');
-    expect(toggleSidebarFold(raw, "rooms", true)).toBe(raw);
-    raw = toggleSidebarFold(raw, "announcements", false);
-    expect(parseSidebarFolds(raw)).toEqual(["rooms", "dms"]);
+    raw = toggleSidebarFold(raw, "lb", true);
+    expect(raw).toBe('["lb","ss","dms"]');
+    expect(toggleSidebarFold(raw, "lb", true)).toBe(raw);
+    raw = toggleSidebarFold(raw, "ss", false);
+    expect(parseSidebarFolds(raw)).toEqual(["lb", "dms"]);
     expect(toggleSidebarFold("garbage", "pages", true)).toBe('["pages"]');
   });
   it("keeps each person's folds under their own key", () => {
@@ -113,8 +138,8 @@ describe("fold heading", () => {
   const render = (props: Partial<Parameters<typeof FoldHeading>[0]>) =>
     renderToStaticMarkup(
       createElement(FoldHeading, {
-        group: "announcements",
-        label: "Announcements",
+        group: "lb",
+        label: "LB Boardroom",
         folded: false,
         onToggle: () => {},
         ...props,
@@ -124,7 +149,7 @@ describe("fold heading", () => {
     const open = render({ unread: 3, mention: true });
     expect(open).toMatch(/^<button type="button"/);
     expect(open).toContain('aria-expanded="true"');
-    expect(open).toContain('data-sidebar-fold="announcements"');
+    expect(open).toContain('data-sidebar-fold="lb"');
     // Open, the rooms show their own counts; the heading adds none.
     expect(open).not.toContain("data-fold-unread");
     expect(open).not.toContain("data-fold-mention");
@@ -136,5 +161,15 @@ describe("fold heading", () => {
     expect(folded).toContain('data-fold-mention="true"');
     expect(render({ folded: true, unread: 120 })).toContain(">99+<");
     expect(render({ folded: true })).not.toContain("data-fold-unread");
+  });
+  it("locked, it carries data-locked, the lock glyph, and an accessible ', locked' name", () => {
+    const locked = render({ group: "ss", label: "SS Mastermind", locked: true });
+    expect(locked).toContain('data-locked="true"');
+    expect(locked).toContain("SS Mastermind");
+    expect(locked).toContain(", locked");
+    expect(locked).toContain("<svg");
+    const unlocked = render({ group: "ss", label: "SS Mastermind", locked: false });
+    expect(unlocked).not.toContain("data-locked");
+    expect(unlocked).not.toContain(", locked");
   });
 });

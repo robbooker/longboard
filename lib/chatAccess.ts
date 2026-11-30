@@ -230,11 +230,15 @@ export type ChatWriteSource = { apiToken?: boolean; agent?: unknown };
  * browser posts (members read and react). An API token, even an admin's own, and an agent never
  * do, and leaving out the sign-in source counts as a token (fails closed). #562: while a webinar is
  * live in the club members chat there too; that is canChatInLiveClub plus the database's answer,
- * asked by the send and edit routes, not this function.
+ * asked by the send and edit routes, not this function. #568: Public Webinar uses the same pattern
+ * (admins always via browser; non-admins only while a webinar is live there, via
+ * canChatInLivePublicWebinar plus public.chat_public_webinar_live).
  */
 export function canWriteChatRoom(access: ChatEntitlements, room: ChatRoom, source?: ChatWriteSource) {
   if (room === "gainers" || !canAccessChatRoom(access, room)) return false;
   if (room === "club") return access.admin && !access.botRooms && !!source && !source.apiToken && !source.agent;
+  // #568: Public Webinar chat opens for non-admins only while a webinar is live; admins always post via browser.
+  if (room === "public-webinar") return access.admin && !access.botRooms && !!source && !source.apiToken && !source.agent;
   // #567: The Options Guy Alerts is read-only for members; only the feed bot (ingest) and chat admins (browser sign-in) post.
   if (room === "options-alerts") return access.admin && !access.botRooms && !!source && !source.apiToken && !source.agent;
   // #550: Short Selling News is read-only for members; admins and bot accounts listing the room may post.
@@ -251,6 +255,16 @@ export function canWriteChatRoom(access: ChatEntitlements, room: ChatRoom, sourc
  */
 export function canChatInLiveClub(access: ChatEntitlements, source?: ChatWriteSource) {
   return canAccessChatRoom(access, "club") && !access.botRooms && !!source && !source.apiToken && !source.agent;
+}
+
+/**
+ * #568: who may chat in Public Webinar while a webinar is live there: anyone who can open the room
+ * (members and open-door guests), signed in through the browser as themselves (never a bot account,
+ * an API token or an agent; leaving out the sign-in source fails closed). Whether a webinar is live
+ * is the database's answer (public.chat_public_webinar_live, read by lib/chatPublicWebinarLive.ts).
+ */
+export function canChatInLivePublicWebinar(access: ChatEntitlements, source?: ChatWriteSource) {
+  return canAccessChatRoom(access, "public-webinar") && !access.botRooms && !!source && !source.apiToken && !source.agent;
 }
 
 /**

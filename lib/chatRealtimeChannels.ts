@@ -24,7 +24,7 @@ export type ChatRealtimeTopic = "room" | "history" | "status" | "reactions" | "p
  */
 export type ChatRealtimeEvent =
   | { kind: "message"; eventType: "INSERT" | "UPDATE"; row: Record<string, unknown>; head?: number }
-  | { kind: "changed"; topics: ChatRealtimeTopic[]; messageId?: string; head?: number; seq?: number; onScreen?: StageOnScreen };
+  | { kind: "changed"; topics: ChatRealtimeTopic[]; messageId?: string; head?: number; seq?: number; onScreen?: StageOnScreen; attendees?: boolean; hands?: boolean };
 
 /** A chat-only key (capability `private:chat:room:*`) is preferred over the shared chart key. */
 export function chatAblyKey(env: Record<string, string | undefined> = process.env): string | undefined {
@@ -89,7 +89,7 @@ export function ablyRoomEventActions(
   /** A vote or close on one poll: reload just that poll. */
   poll?: ChatPollEventDetail;
   /** #502: the room's live video changed: ask its status again (only for a room on screen). */
-  stage?: { room: ChatRoom; onScreen?: StageOnScreen };
+  stage?: { room: ChatRoom; onScreen?: StageOnScreen; attendees?: true; hands?: true };
 } {
   const visible = visibleRooms.includes(room);
   const event = data as Partial<ChatRealtimeEvent> | null;
@@ -119,7 +119,20 @@ export function ablyRoomEventActions(
     if (event.topics.length === 1 && event.topics[0] === "stage") {
       // #507: the stock the host put on screen comes with the signal, so open stages show it at once.
       const onScreen = parseStageOnScreen(event.onScreen);
-      return visible ? { detail: null, topics: [], stage: { room, ...(onScreen ? { onScreen } : {}) } } : { detail: null, topics: [] };
+      const attendees = event.attendees === true;
+      const hands = event.hands === true;
+      return visible
+        ? {
+            detail: null,
+            topics: [],
+            stage: {
+              room,
+              ...(onScreen ? { onScreen } : {}),
+              ...(attendees ? { attendees: true as const } : {}),
+              ...(hands ? { hands: true as const } : {}),
+            },
+          }
+        : { detail: null, topics: [] };
     }
     let topics = event.topics.filter((topic): topic is ChatRealtimeTopic =>
       ["room", "history", "status", "reactions", "pins"].includes(topic),

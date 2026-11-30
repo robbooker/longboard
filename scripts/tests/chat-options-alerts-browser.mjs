@@ -49,13 +49,18 @@ const sidebar = (page) =>
   page.evaluate(() => {
     const nav = [...document.querySelectorAll('#chat-room-navigation')].find((e) => e.checkVisibility());
     if (!nav) return null;
-    return [...nav.querySelectorAll('[data-sidebar-fold],a[href*="room="]')]
+    return [...nav.querySelectorAll('[data-sidebar-fold],a[href*="room="],a[href^="/chat/access"]')]
       .filter((e) => e.checkVisibility())
       .map((e) =>
         e.matches('[data-sidebar-fold]')
-          ? { heading: e.getAttribute('data-sidebar-fold'), text: (e.querySelector('[class*="name"]')?.textContent ?? '').trim() }
+          ? {
+              heading: e.getAttribute('data-sidebar-fold'),
+              text: (e.querySelector('[class*="name"]')?.textContent ?? '').trim(),
+              locked: e.dataset.locked ?? null,
+            }
           : {
-              room: new URL(e.href).searchParams.get('room'),
+              room: e.getAttribute('href')?.includes('room=') ? new URL(e.href).searchParams.get('room') : null,
+              href: e.getAttribute('href'),
               text: (e.querySelector('[data-initials]')?.nextElementSibling?.firstChild?.textContent ?? '').trim(),
               locked: e.dataset.locked ?? null,
             },
@@ -66,8 +71,9 @@ const groupOf = (list, key) => {
   const at = list.findIndex((x) => x.heading === key);
   if (at < 0) return null;
   const rows = [];
-  for (let i = at + 1; i < list.length && !list[i].heading; i++) rows.push([list[i].room, list[i].text, list[i].locked]);
-  return { heading: list[at].text, rows };
+  for (let i = at + 1; i < list.length && !list[i].heading; i++)
+    rows.push([list[i].room ?? list[i].href, list[i].text, list[i].locked]);
+  return { heading: list[at].text, locked: list[at].locked, rows };
 };
 
 // Seed display names cleanly (fake names only).
@@ -160,7 +166,7 @@ try {
     const optionsGroup = groupOf(nav, 'options');
     assert.deepEqual(
       optionsGroup,
-      { heading: 'The Options Guy', rows: [['options-alerts', 'Alerts', null]] },
+      { heading: 'The Options Guy', locked: null, rows: [['options-alerts', 'Alerts', null]] },
       `qualifying member sees The Options Guy > Alerts (got ${JSON.stringify(optionsGroup)})`,
     );
 
@@ -204,11 +210,19 @@ try {
     await sleep(300);
 
     const nav = await sidebar(page);
-    assert.equal(groupOf(nav, 'options'), null, 'non-qualifying member sees NO The Options Guy heading');
+    assert.deepEqual(
+      groupOf(nav, 'options'),
+      {
+        heading: 'The Options Guy',
+        locked: 'true',
+        rows: [['/chat/access?product=options', 'Alerts', 'true']],
+      },
+      'non-qualifying member sees The Options Guy strictly as a locked product linking to /chat/access?product=options',
+    );
     assert.equal(
       nav.some((item) => item.room === 'options-alerts'),
       false,
-      'non-qualifying member sees NO options-alerts row',
+      'non-qualifying member sees NO open options-alerts row',
     );
     const status = await page.evaluate(async () => (await fetch('/api/chat/history?room=options-alerts')).status);
     assert.equal(status, 403, 'non-qualifying member gets 403 on options-alerts history');

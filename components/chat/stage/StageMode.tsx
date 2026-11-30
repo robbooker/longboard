@@ -14,15 +14,17 @@
 // Downloaded only when someone opens the stage. Questions, votes and chapters are local state: not
 // saved anywhere. #507: the stock on screen is the host's choice for everyone (`hostOnScreen`, from
 // the room's status and its "stage" signal); a member's own chip is local and changes only their view.
+import dynamic from "next/dynamic";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { ChatRoom } from "@/lib/publicChat";
 import { CHAT_STAGE_EVENT, stageElapsed, stageHref, type ChatStageEventDetail, type StageState } from "@/lib/chatStageMode";
-import { parseStageOnScreen } from "@/lib/chatStageLive";
+import { isStageRoom, parseStageOnScreen } from "@/lib/chatStageLive";
 import StageBroadcastPanel from "./StageBroadcastPanel";
 import StageVideo from "./StageVideo";
 import StageStockPanel from "./StageStockPanel";
 import StageHands from "./StageHands";
 import ChatOnlyPopoutButton from "../popout/ChatOnlyPopoutButton";
+import HostPanelPopoutButton from "../popout/HostPanelPopoutButton";
 import handStyles from "./StageHands.module.css";
 import { useStageHand } from "./useStageHand";
 import { stageHandCountLabel } from "@/lib/chatStageHand";
@@ -34,6 +36,9 @@ import {
   type StageQuestion,
 } from "./stageSample";
 import styles from "./StageMode.module.css";
+
+// #570: admin-only watching list & past-webinar attendee history; members never download it.
+const StageAttendeesPanel = dynamic(() => import("./StageAttendeesPanel"), { ssr: false });
 
 /** The timer in the top bar: how long this preview has been open. */
 function Elapsed() {
@@ -53,6 +58,7 @@ function Elapsed() {
 export default function StageMode({
   room,
   roomLabel,
+  accountId,
   presenceReady,
   chatterCount,
   admin,
@@ -65,6 +71,7 @@ export default function StageMode({
 }: {
   room: ChatRoom;
   roomLabel: string;
+  accountId?: string;
   presenceReady: boolean;
   chatterCount: number;
   /** A chat admin: the preview's sample panels and the room's stream address and key. */
@@ -91,6 +98,8 @@ export default function StageMode({
   }, []);
   // The menu that opened the stage is hidden now: focus moves to the stage's heading.
   const heading = useRef<HTMLHeadingElement>(null);
+  const attendeesRef = useRef<HTMLDivElement>(null);
+  const [expandWatching, setExpandWatching] = useState(0);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
 
   // #508: raising a hand, for everyone watching the live video. The host sees who (StageHands).
@@ -182,6 +191,19 @@ export default function StageMode({
               ? `${chatterCount} online`
               : "Connecting…"}
         </span>
+        {admin && video && (
+          <button
+            type="button"
+            className={styles.barButton}
+            data-stage-watching-toggle
+            onClick={() => {
+              setExpandWatching((n) => n + 1);
+              attendeesRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }}
+          >
+            {live ? "Watching" : "Who watched"}
+          </button>
+        )}
         {/* #508: anyone watching the live video can raise a hand; everyone sees how many are up. */}
         {hand.connected && (live || hand.raised) && (
           <>
@@ -239,8 +261,11 @@ export default function StageMode({
             </button>
           </>
         )}
-        {/* #542: admins only: the room's chat by itself in a small window, to park beside the broadcast software. */}
+        {/* #542 / #573: admins only: pop out room chat alone or the two-column host panel. */}
         {admin && <ChatOnlyPopoutButton room={room} className={styles.barButton} label="Pop out chat" icon={false} />}
+        {admin && isStageRoom(room) && (
+          <HostPanelPopoutButton room={room} className={styles.barButton} label="Pop out host panel" icon={false} />
+        )}
         <button type="button" className={styles.barButton} data-stage-exit onClick={onExit}>
           {admin ? "Back to rooms" : "Back to the room"}
         </button>
@@ -292,6 +317,17 @@ export default function StageMode({
 
       {admin && (
       <section className={styles.middleColumn} aria-label="Trades and questions" data-stage-column="trades">
+        {video && (
+          <div ref={attendeesRef}>
+            <StageAttendeesPanel
+              room={room}
+              live={live}
+              viewers={feed.viewers}
+              accountId={accountId}
+              expandSignal={expandWatching}
+            />
+          </div>
+        )}
         {video && (
           <StageHands hands={hand.hands} busy={hand.busy} error={hand.error} onLower={hand.lower} onLowerAll={hand.lowerAll} />
         )}

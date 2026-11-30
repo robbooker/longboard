@@ -9,6 +9,8 @@
 .fold.fold:hover { background: transparent; color: var(--chat-text); }
 .fold:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: 2px; }
 .fold .name { flex: 0 1 auto; min-width: 0; max-width: none; margin: 0 auto 0 0; color: inherit; font-size: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fold[data-locked="true"] .name { margin-right: 0; }
+.fold .lock { display: inline-flex; align-items: center; flex: 0 0 auto; margin: 0 auto 0 0; opacity: .78; }
 .fold .mark { flex: 0 0 auto; opacity: .75; }
 .fold:hover .mark, .fold:focus-visible .mark { opacity: 1; }
 /* Spans here are written ".fold .x" so the room list's old ".roomTabs span" rule (auto margin, muted

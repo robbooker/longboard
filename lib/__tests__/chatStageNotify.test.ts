@@ -745,7 +745,7 @@ describe("#537 Webinars: the notice is copied, silently, into every other member
     // The read-only rooms are among them: a bot post is allowed there.
     for (const room of ["club", "lb-announcements", "ss-announcements", "lb-recordings", "ss-recordings", "whats-new"] as ChatRoom[])
       expect(stageCopyRooms("webinars")).toContain(room);
-    for (const room of CHAT_ROOMS.map((known) => known.slug).filter((slug) => slug !== "webinars" && slug !== "public-webinar" && slug !== "rockwell" && slug !== "ic-webinar")) expect(stageCopyRooms(room)).toEqual([]);
+    for (const room of CHAT_ROOMS.map((known) => known.slug).filter((slug) => slug !== "webinars" && slug !== "public-webinar" && slug !== "rockwell" && slug !== "ic-chat")) expect(stageCopyRooms(room)).toEqual([]);
   });
   it("#541: the Webinars notice is not copied into the Rockwell rooms, and nothing but Rockwell's own notice ever is", () => {
     for (const room of CHAT_ROOMS.map((known) => known.slug).filter((slug) => slug !== "rockwell"))
