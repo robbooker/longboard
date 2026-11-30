@@ -53,7 +53,7 @@ export type JoinDoor = {
   /** Message when the email is not entitled for this door. */
   notFoundMessage: string;
   noAccessMessage: string;
-  /** Message when the email belongs to an existing Longboard account. */
+  /** Message when the email belongs to an existing account (members know it as their Rob Booker account). */
   longboardMessage: string;
   /** Footer left text. */
   footerLabel: string;
@@ -89,7 +89,7 @@ export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
     nameButton: "Go to the Gainers room",
     notFoundMessage: "We can't find a Booker Stock Club purchase for that email yet.",
     noAccessMessage: "That purchase doesn't include chat access right now. Write to us and we'll sort it out.",
-    longboardMessage: "Sign in with Longboard using this email; your club membership is already on your account.",
+    longboardMessage: "Sign in with your Rob Booker account using this email; your club membership is already on your account.",
     footerLabel: "BOOKER STOCK CLUB \u00b7 CLUB.ROBBOOKER.COM",
     codeEmailEyebrow: "Booker Stock Club",
     codeEmailTag: "club-sign-in",
@@ -122,7 +122,7 @@ export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
       "We couldn't find that email on the Rockwell Team list. Use the email you signed up with, or reply to your Rockwell Team email for help.",
     noAccessMessage:
       "We couldn't find that email on the Rockwell Team list. Use the email you signed up with, or reply to your Rockwell Team email for help.",
-    longboardMessage: "Sign in with Longboard using this email; your Rockwell Team rooms are already on your account.",
+    longboardMessage: "Sign in with your Rob Booker account using this email; your Rockwell Team rooms are already on your account.",
     footerLabel: "ROCKWELL TEAM \u00b7 ROB BOOKER CHAT",
     codeEmailEyebrow: "Rockwell Team",
     codeEmailTag: "rockwell-sign-in",
@@ -156,7 +156,7 @@ export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
       "We couldn't find that email on the IC Short Sellers list. Use the email you signed up with, or reply to your Inner Circle email for help.",
     noAccessMessage:
       "We couldn't find that email on the IC Short Sellers list. Use the email you signed up with, or reply to your Inner Circle email for help.",
-    longboardMessage: "Sign in with Longboard using this email; your IC Short Sellers rooms are already on your account.",
+    longboardMessage: "Sign in with your Rob Booker account using this email; your IC Short Sellers rooms are already on your account.",
     footerLabel: "IC SHORT SELLERS \u00b7 ROB BOOKER CHAT",
     codeEmailEyebrow: "IC Short Sellers",
     codeEmailTag: "ic-sign-in",
@@ -189,7 +189,7 @@ export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
     nameButton: "Enter the webinar room",
     notFoundMessage: "We couldn't start your webinar sign-in. Please try again.",
     noAccessMessage: "We couldn't open the webinar room right now. Please try again.",
-    longboardMessage: "Sign in with Longboard using this email; you already have access to the webinar room on your account.",
+    longboardMessage: "Sign in with your Rob Booker account using this email; you already have access to the webinar room on your account.",
     footerLabel: "ROB BOOKER \u00b7 WEBINAR",
     codeEmailEyebrow: "Rob Booker \u00b7 Webinar",
     codeEmailTag: "public-webinar-sign-in",

@@ -25,13 +25,16 @@ function compare(a, b) {
   return Date.parse(a.payload.postedAt) - Date.parse(b.payload.postedAt) || a.payload.sourceMessageId - b.payload.sourceMessageId;
 }
 
+const ALLOWED_DESTINATIONS = new Set(['/api/chat/gainers/ingest', '/api/chat/options/ingest']);
+
 async function createRelay({ stateFile, sourceChannelId, activationAt, destination, token,
   fetchImpl = globalThis.fetch, writeState = atomicWrite, now = Date.now, report = () => {}, timeoutMs = 15000 }) {
   if (!/^-?\d+$/.test(sourceChannelId) || !Number.isSafeInteger(Number(sourceChannelId))) throw new Error('Invalid source channel');
   const activation = Date.parse(activationAt);
   if (!Number.isFinite(activation)) throw new Error('Invalid activation time');
   const url = new URL(destination);
-  if (url.protocol !== 'https:' || url.pathname !== '/api/chat/gainers/ingest' || url.search || url.hash || url.username || url.password) throw new Error('Invalid destination');
+  if (url.protocol !== 'https:' || !ALLOWED_DESTINATIONS.has(url.pathname) || url.search || url.hash || url.username || url.password) throw new Error('Invalid destination');
+  const maxBodyChars = url.pathname === '/api/chat/options/ingest' ? 10000 : 4096;
   if (typeof token !== 'string' || token.length < 32) throw new Error('Ingestion token must contain at least 32 characters');
   const identity = { sourceChannelId, activationAt: new Date(activation).toISOString(), destination: url.href };
   let state;
@@ -66,7 +69,7 @@ async function createRelay({ stateFile, sourceChannelId, activationAt, destinati
     const body = type(content) === 'messageText' ? content.text?.text : content?.caption?.text;
     return locked(async () => {
       if (state.items[id]) return 'duplicate';
-      if (typeof body !== 'string' || !body.trim() || Array.from(body).length > 4096) {
+      if (typeof body !== 'string' || !body.trim() || Array.from(body).length > maxBodyChars) {
         if (state.rejected[id]) return 'unsupported';
         await change(draft => { draft.rejected[id] = { sourceMessageId: id, reason: 'Unsupported media, empty caption, or oversized text', postedAt: new Date(message.date * 1000).toISOString() }; });
         report({ event: 'unsupported', sourceMessageId: id });
@@ -146,4 +149,4 @@ async function createRelay({ stateFile, sourceChannelId, activationAt, destinati
   return { accept, catchUp, tick, start, stop, snapshot: () => structuredClone(state),
     onUpdate: update => type(update) === 'updateNewMessage' ? accept(update.message) : Promise.resolve('ignored') };
 }
-module.exports = { createRelay, atomicWrite };
+module.exports = { createRelay, atomicWrite, ALLOWED_DESTINATIONS };

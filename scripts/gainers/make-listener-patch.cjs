@@ -5,10 +5,11 @@ const path = require('node:path');
 const os = require('node:os');
 const anchor = '    await writeHistoryFeed(client, channel);\n\n    if (!watch) {';
 const addition = `    // CHAT_GAINERS_RELAY: independent of TraderRadio filters; watch mode only.
-    if (watch && process.env.CHAT_GAINERS_ENABLED === "1") {
+    if (watch && (process.env.CHAT_GAINERS_ENABLED === "1" || process.env.CHAT_OPTIONS_ENABLED === "1")) {
       try {
-        const { attachConfiguredGainers } = require("./lib/gainers/gainers-listener-glue.cjs");
-        await attachConfiguredGainers({ client, channel });
+        const glue = require("./lib/gainers/gainers-listener-glue.cjs");
+        if (process.env.CHAT_GAINERS_ENABLED === "1") await glue.attachConfiguredGainers({ client, channel });
+        if (process.env.CHAT_OPTIONS_ENABLED === "1") await glue.attachConfiguredOptions?.({ client });
       } catch {
         console.error("Chat Gainers disabled: integration module unavailable; TraderRadio continues.");
       }

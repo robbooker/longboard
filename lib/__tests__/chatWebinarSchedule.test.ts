@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vitest";
+import { isStageRoom, STAGE_ROOMS } from "@/lib/chatStageLive";
+import {
+  WEBINAR_ROOM_SLUGS,
+  WEBINAR_SCHEDULE,
+  chicagoWeekday,
+  orderedWebinars,
+  webinarHostHref,
+  webinarRunsToday,
+  webinarStatusMark,
+  webinarWhenLabel,
+} from "@/lib/chatWebinarSchedule";
+
+// Fixed midday Central timestamps (18:00 UTC = 12:00 PM CST) for one full week:
+// 2026-11-29 is Sunday through 2026-12-05 Saturday.
+const DAY = {
+  Sun: Date.parse("2026-11-29T18:00:00Z"),
+  Mon: Date.parse("2026-11-30T18:00:00Z"),
+  Tue: Date.parse("2026-12-01T18:00:00Z"),
+  Wed: Date.parse("2026-12-02T18:00:00Z"),
+  Thu: Date.parse("2026-12-03T18:00:00Z"),
+  Fri: Date.parse("2026-12-04T18:00:00Z"),
+  Sat: Date.parse("2026-12-05T18:00:00Z"),
+} as const;
+
+describe("chatWebinarSchedule (#563)", () => {
+  it("lists the six webinars and every slug is a stage room", () => {
+    expect(WEBINAR_SCHEDULE).toHaveLength(6);
+    expect(WEBINAR_ROOM_SLUGS).toEqual([
+      "club",
+      "shortscout",
+      "rockwell",
+      "public-webinar",
+      "ic-webinar",
+      "webinars",
+    ]);
+    for (const item of WEBINAR_SCHEDULE) {
+      expect(isStageRoom(item.slug)).toBe(true);
+      expect(STAGE_ROOMS).toContain(item.slug);
+      expect(webinarHostHref(item.slug)).toBe(`/chat?room=${item.slug}&stage=1`);
+    }
+  });
+
+  it("orders webinars for every weekday: today first in time order, then upcoming days starting tomorrow, then undated", () => {
+    const slugsAt = (now: number) => orderedWebinars(now).map((item) => item.slug);
+    expect(slugsAt(DAY.Sun)).toEqual(["club", "shortscout", "rockwell", "public-webinar", "ic-webinar", "webinars"]);
+    expect(slugsAt(DAY.Mon)).toEqual(["club", "shortscout", "rockwell", "public-webinar", "ic-webinar", "webinars"]);
+    expect(slugsAt(DAY.Tue)).toEqual(["shortscout", "rockwell", "public-webinar", "club", "ic-webinar", "webinars"]);
+    expect(slugsAt(DAY.Wed)).toEqual(["shortscout", "public-webinar", "club", "rockwell", "ic-webinar", "webinars"]);
+    expect(slugsAt(DAY.Thu)).toEqual(["public-webinar", "club", "shortscout", "rockwell", "ic-webinar", "webinars"]);
+    expect(slugsAt(DAY.Fri)).toEqual(["club", "shortscout", "rockwell", "public-webinar", "ic-webinar", "webinars"]);
+    expect(slugsAt(DAY.Sat)).toEqual(["club", "shortscout", "rockwell", "public-webinar", "ic-webinar", "webinars"]);
+  });
+
+  it("follows America/Chicago across UTC midnight in both standard time (CST) and daylight time (CDT)", () => {
+    // 2026-12-01 03:00 UTC is Monday Nov 30 9:00 PM CST (still Monday in Chicago).
+    const monLateCst = Date.parse("2026-12-01T03:00:00Z");
+    expect(chicagoWeekday(monLateCst)).toBe(1);
+    expect(orderedWebinars(monLateCst).slice(0, 2).map((w) => w.slug)).toEqual(["club", "shortscout"]);
+    expect(webinarRunsToday(WEBINAR_SCHEDULE[0], monLateCst)).toBe(true);
+    expect(webinarRunsToday(WEBINAR_SCHEDULE[2], monLateCst)).toBe(false);
+
+    // 2026-12-01 06:00 UTC is Tuesday Dec 1 12:00 AM CST (now Tuesday in Chicago).
+    const tueStartCst = Date.parse("2026-12-01T06:00:00Z");
+    expect(chicagoWeekday(tueStartCst)).toBe(2);
+    expect(orderedWebinars(tueStartCst).slice(0, 2).map((w) => w.slug)).toEqual(["shortscout", "rockwell"]);
+    expect(webinarRunsToday(WEBINAR_SCHEDULE[0], tueStartCst)).toBe(false);
+    expect(webinarRunsToday(WEBINAR_SCHEDULE[2], tueStartCst)).toBe(true);
+
+    // 2026-07-01 04:30 UTC is Tuesday June 30 11:30 PM CDT; 05:30 UTC is Wednesday July 1 12:30 AM CDT.
+    const tueLateCdt = Date.parse("2026-07-01T04:30:00Z");
+    const wedStartCdt = Date.parse("2026-07-01T05:30:00Z");
+    expect(chicagoWeekday(tueLateCdt)).toBe(2);
+    expect(chicagoWeekday(wedStartCdt)).toBe(3);
+  });
+
+  it("formats short Central-time labels, marking today's rows Today and leaving undated rows blank", () => {
+    const bySlug = Object.fromEntries(WEBINAR_SCHEDULE.map((item) => [item.slug, item]));
+
+    // On Monday: club and shortscout run today.
+    expect(webinarWhenLabel(bySlug.club, DAY.Mon)).toBe("Today 7:00 AM");
+    expect(webinarWhenLabel(bySlug.shortscout, DAY.Mon)).toBe("Today 7:15 AM");
+    expect(webinarWhenLabel(bySlug.rockwell, DAY.Mon)).toBe("Tue 10:00 AM");
+    expect(webinarWhenLabel(bySlug["public-webinar"], DAY.Mon)).toBe("Thu 7:15 AM");
+    expect(webinarWhenLabel(bySlug["ic-webinar"], DAY.Mon)).toBe("");
+    expect(webinarWhenLabel(bySlug.webinars, DAY.Mon)).toBe("");
+
+    // On Thursday: public-webinar runs today; multi-day shortscout shows Mon–Wed.
+    expect(webinarWhenLabel(bySlug.club, DAY.Thu)).toBe("Mon 7:00 AM");
+    expect(webinarWhenLabel(bySlug.shortscout, DAY.Thu)).toBe("Mon\u2013Wed 7:15 AM");
+    expect(webinarWhenLabel(bySlug.rockwell, DAY.Thu)).toBe("Tue 10:00 AM");
+    expect(webinarWhenLabel(bySlug["public-webinar"], DAY.Thu)).toBe("Today 7:15 AM");
+  });
+
+  it("maps stage states to status marks and returns null while unknown", () => {
+    expect(webinarStatusMark("live")).toEqual({ kind: "live", label: "Live" });
+    expect(webinarStatusMark("waiting")).toEqual({ kind: "ready", label: "Ready" });
+    expect(webinarStatusMark("off")).toEqual({ kind: "setup", label: "Needs stream key" });
+    expect(webinarStatusMark(undefined)).toBeNull();
+  });
+});
