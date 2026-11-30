@@ -9,11 +9,13 @@ import {
   forgetChatUser,
   longboardSessionKey,
 } from "../chatSessionCache";
-import { createRequestContextReader } from "../chatRequestContext";
+import { CHAT_SESSION_CACHE_LOG_INTERVAL_MS, createRequestContextReader } from "../chatRequestContext";
 import { createMemberCache } from "../chatMembers";
+import { CHAT_BADGE_CACHE_TTL_MS, chatMemberMemberships, createBadgeCache } from "../chatMembershipProjection";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
-// #489: the 30-second chat sign-in cache. vitest.setup.ts turns the shared caches off; every cache
-// here is made with enabled: () => true and its own clock.
+// #489/#557: the 5-minute chat sign-in and badge cache. vitest.setup.ts turns the shared caches
+// off; every cache here is made with enabled: () => true and its own clock.
 let clock = 1_000_000;
 const now = () => clock;
 const on = () => true;
@@ -84,7 +86,8 @@ describe("the cache itself", () => {
 });
 
 describe("the sign-in context check", () => {
-  it("a second request within 30 seconds uses the kept answer; after that it asks again", async () => {
+  it("a second request within 5 minutes uses the kept answer; after that it asks again", async () => {
+    expect(CHAT_SESSION_CACHE_TTL_MS).toBe(5 * 60_000);
     const rpc = vi.fn().mockResolvedValue(lbOk());
     const read = reader();
     expect(await read.longboard(admin(rpc), "u", "s")).toMatchObject({ mode: "ok", user: { id: "u" } });
@@ -217,7 +220,7 @@ describe("the member row", () => {
   const row = (name: string) => ({ id: memberId, display_name: name, accepts_requests: true, name_revision: 1 });
   const members = () => createMemberCache(createSessionCache({ now, enabled: on }));
 
-  it("is kept per sign-in for 30 seconds and says when it came from the cache", async () => {
+  it("is kept per sign-in for 5 minutes and says when it came from the cache", async () => {
     const { client, calls } = db({ u: row("Ada") });
     const find = members();
     expect(await find(client, "u", "key-1")).toEqual({ member: row("Ada"), cached: false });
@@ -264,5 +267,211 @@ describe("the member row", () => {
     forgetChatSession("tokenhash");
     await find(client, "u", key);
     expect(calls).toEqual(["u", "u"]);
+  });
+});
+
+describe("hit/miss summary logging (#557)", () => {
+  it("counts hit, miss, shared in-flight and fresh per kind, and emits one line lazily after a minute with no PII", async () => {
+    const lines: string[] = [];
+    let releaseLb!: (value: unknown) => void;
+    const rpc = vi
+      .fn()
+      .mockReturnValueOnce(new Promise((r) => (releaseLb = r)))
+      .mockResolvedValueOnce(lbOk("secret-user-id"))
+      .mockResolvedValueOnce(ssOk("secret-account-id"))
+      .mockResolvedValue(lbOk("secret-user-id"));
+    const read = createRequestContextReader({
+      cache: createSessionCache({ now, enabled: on }),
+      now,
+      log: (line) => lines.push(line),
+      instanceId: "deadbeef",
+    });
+
+    // Two simultaneous longboard reads -> 1 miss + 1 shared in-flight.
+    const a = read.longboard(admin(rpc), "secret-user-id", "secret-session-token");
+    const b = read.longboard(admin(rpc), "secret-user-id", "secret-session-token");
+    releaseLb(lbOk("secret-user-id"));
+    await Promise.all([a, b]);
+    // 1 longboard hit, 1 longboard fresh bypass.
+    await read.longboard(admin(rpc), "secret-user-id", "secret-session-token");
+    await read.longboard(admin(rpc), "secret-user-id", "secret-session-token", true);
+    // 1 session miss, 2 session hits.
+    await read.session(admin(rpc), "secret-token-hash");
+    await read.session(admin(rpc), "secret-token-hash");
+    await read.session(admin(rpc), "secret-token-hash");
+
+    // Still under 1 minute: nothing emitted yet.
+    clock += CHAT_SESSION_CACHE_LOG_INTERVAL_MS - 1;
+    await read.session(admin(rpc), "secret-token-hash");
+    expect(lines).toEqual([]);
+
+    // First request at or past 1 minute emits one summary line for the previous window, then resets.
+    clock += 1;
+    await read.longboard(admin(rpc), "secret-user-id", "secret-session-token");
+    expect(lines).toEqual([
+      "chat-session-cache instance=deadbeef longboard=hit:1,miss:1,shared:1,fresh:1 session=hit:3,miss:1,shared:0,fresh:0",
+    ]);
+    for (const secret of ["secret-user-id", "secret-session-token", "secret-token-hash", "secret-account-id", "@example.test"]) {
+      expect(lines[0]).not.toContain(secret);
+    }
+
+    // More requests within the new minute do not emit a second line.
+    clock += 10_000;
+    await read.longboard(admin(rpc), "secret-user-id", "secret-session-token");
+    expect(lines).toHaveLength(1);
+
+    // After another minute passes, one more line is emitted with only the second window's activity.
+    clock += CHAT_SESSION_CACHE_LOG_INTERVAL_MS;
+    await read.session(admin(rpc), "secret-token-hash");
+    expect(lines).toEqual([
+      "chat-session-cache instance=deadbeef longboard=hit:1,miss:1,shared:1,fresh:1 session=hit:3,miss:1,shared:0,fresh:0",
+      "chat-session-cache instance=deadbeef longboard=hit:2,miss:0,shared:0,fresh:0 session=hit:0,miss:0,shared:0,fresh:0",
+    ]);
+  });
+});
+
+describe("badge memory (#557)", () => {
+  const M1 = "00000000-0000-4000-8000-000000000001";
+  const M2 = "00000000-0000-4000-8000-000000000002";
+  const S1 = "10000000-0000-4000-8000-000000000001";
+  const S2 = "10000000-0000-4000-8000-000000000002";
+  const makeDb = (sources: Record<string, { longboard?: boolean; shortscout_subject?: string | null; bot?: boolean }>, paid: string[] = [S1]) => {
+    const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
+      if (name === "chat_member_membership_sources") {
+        const requested = args.p_member_ids as string[];
+        return {
+          data: requested
+            .filter((id) => id in sources)
+            .map((id) => ({ member_id: id, ...sources[id] })),
+          error: null,
+        };
+      }
+      if (name === "chat_shortscout_paid_subjects") {
+        const subjects = args.p_subjects as string[];
+        return { data: subjects.filter((s) => paid.includes(s)), error: null };
+      }
+      return { data: [], error: null };
+    });
+    return { db: { rpc } as unknown as SupabaseClient, rpc };
+  };
+
+  it("hits within 5 minutes, expires at 5 minutes, and re-reads all ids together when one id is missing", async () => {
+    expect(CHAT_BADGE_CACHE_TTL_MS).toBe(5 * 60_000);
+    const { db, rpc } = makeDb({
+      [M1]: { longboard: true, shortscout_subject: S1 },
+      [M2]: { longboard: true, shortscout_subject: S2 },
+    });
+    const read = createBadgeCache(createSessionCache({ ttlMs: CHAT_BADGE_CACHE_TTL_MS, now, enabled: on }));
+
+    // First read of M1: populates cache.
+    expect(await read(db, [M1])).toEqual(new Map([[M1, ["LB", "SS"]]]));
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc).toHaveBeenNthCalledWith(1, "chat_member_membership_sources", { p_member_ids: [M1] });
+
+    // Within 5 minutes: cache hit, no RPC calls.
+    clock += 60_000;
+    expect(await read(db, [M1])).toEqual(new Map([[M1, ["LB", "SS"]]]));
+    expect(rpc).toHaveBeenCalledTimes(2);
+
+    // Asking for [M1, M2] when M2 is missing reads ALL ids [M1, M2] together and stores them together.
+    clock += 60_000; // now at t = 120s
+    expect(await read(db, [M1, M2])).toEqual(
+      new Map([
+        [M1, ["LB", "SS"]],
+        [M2, ["LB"]],
+      ]),
+    );
+    expect(rpc).toHaveBeenCalledTimes(4);
+    expect(rpc).toHaveBeenNthCalledWith(3, "chat_member_membership_sources", { p_member_ids: [M1, M2] });
+
+    // M1's expiry was refreshed together with M2 at t = 120s, so at t = 120s + 5m - 1ms both still hit!
+    clock += CHAT_BADGE_CACHE_TTL_MS - 1;
+    expect(await read(db, [M1, M2])).toEqual(
+      new Map([
+        [M1, ["LB", "SS"]],
+        [M2, ["LB"]],
+      ]),
+    );
+    expect(rpc).toHaveBeenCalledTimes(4);
+
+    // 1 ms later both expire together and re-read.
+    clock += 1;
+    expect(await read(db, [M1, M2])).toEqual(
+      new Map([
+        [M1, ["LB", "SS"]],
+        [M2, ["LB"]],
+      ]),
+    );
+    expect(rpc).toHaveBeenCalledTimes(6);
+  });
+
+  it("never stores a failed read (sources failure, exception, or ShortScout copy failure)", async () => {
+    const read = createBadgeCache(createSessionCache({ ttlMs: CHAT_BADGE_CACHE_TTL_MS, now, enabled: on }));
+
+    // Sources RPC error -> not cached.
+    const errRpc = vi.fn().mockResolvedValue({ data: null, error: { message: "down" } });
+    expect(await read({ rpc: errRpc } as unknown as SupabaseClient, [M1])).toEqual(new Map());
+    expect(await read({ rpc: errRpc } as unknown as SupabaseClient, [M1])).toEqual(new Map());
+    expect(errRpc).toHaveBeenCalledTimes(2);
+
+    // Thrown exception -> not cached.
+    const throwRpc = vi.fn().mockRejectedValue(new Error("boom"));
+    expect(await read({ rpc: throwRpc } as unknown as SupabaseClient, [M1])).toEqual(new Map());
+    expect(await read({ rpc: throwRpc } as unknown as SupabaseClient, [M1])).toEqual(new Map());
+    expect(throwRpc).toHaveBeenCalledTimes(2);
+
+    // ShortScout copy RPC error -> returns LB badges for this call, but does NOT store degraded result.
+    const copyErrRpc = vi.fn(async (name: string) =>
+      name === "chat_shortscout_paid_subjects"
+        ? { data: null, error: { message: "copy down" } }
+        : { data: [{ member_id: M1, longboard: true, shortscout_subject: S1 }], error: null },
+    );
+    expect(await read({ rpc: copyErrRpc } as unknown as SupabaseClient, [M1])).toEqual(new Map([[M1, ["LB"]]]));
+    expect(await read({ rpc: copyErrRpc } as unknown as SupabaseClient, [M1])).toEqual(new Map([[M1, ["LB"]]]));
+    expect(copyErrRpc).toHaveBeenCalledTimes(4);
+  });
+
+  it("clears the entire badge cache on every session-cache forget hook", async () => {
+    const { db, rpc } = makeDb({ [M1]: { longboard: true, shortscout_subject: S1 } });
+    const read = createBadgeCache(createSessionCache({ ttlMs: CHAT_BADGE_CACHE_TTL_MS, now, enabled: on }));
+
+    await read(db, [M1]);
+    expect(rpc).toHaveBeenCalledTimes(2);
+
+    for (const forget of [
+      () => forgetChatSession("some-token-hash"),
+      () => forgetChatUser("some-user"),
+      () => forgetChatMember("some-member"),
+      () => forgetAllChatSessions(),
+    ]) {
+      rpc.mockClear();
+      await read(db, [M1]);
+      expect(rpc).toHaveBeenCalledTimes(0); // cached before forget
+      forget();
+      await read(db, [M1]);
+      expect(rpc).toHaveBeenCalledTimes(2); // cleared -> re-read (and re-populates for next iteration)
+    }
+  });
+
+  it("respects CHAT_SESSION_CACHE=off vs on through chatMemberMemberships", async () => {
+    const saved = process.env.CHAT_SESSION_CACHE;
+    try {
+      const { db, rpc } = makeDb({ [M1]: { longboard: true, shortscout_subject: S1 } });
+      process.env.CHAT_SESSION_CACHE = "off";
+      await chatMemberMemberships(db, [M1]);
+      await chatMemberMemberships(db, [M1]);
+      expect(rpc).toHaveBeenCalledTimes(4); // off: every call hits DB
+
+      rpc.mockClear();
+      delete process.env.CHAT_SESSION_CACHE;
+      forgetAllChatSessions();
+      await chatMemberMemberships(db, [M1]);
+      await chatMemberMemberships(db, [M1]);
+      expect(rpc).toHaveBeenCalledTimes(2); // on: second call served from memory
+      forgetAllChatSessions();
+    } finally {
+      if (saved === undefined) delete process.env.CHAT_SESSION_CACHE;
+      else process.env.CHAT_SESSION_CACHE = saved;
+    }
   });
 });
