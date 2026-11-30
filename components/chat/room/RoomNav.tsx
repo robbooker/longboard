@@ -5,6 +5,7 @@ import { CHAT_ROOMS, isAnnouncementRoom, roomHiddenWhenLocked, type ChatRoom } f
 import { roomNotifyLevel } from "@/lib/chatRoomNotify";
 import { DEV_BOARD_LINK, showFeaturesLink } from "@/lib/chatDevBoard";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { readChatDraft } from "@/lib/chatRefreshDrafts";
 import { Fragment, memo, useLayoutEffect, useMemo, useState, type RefObject } from "react";
 import { foldedRoomTotals, type SidebarFoldGroup } from "@/lib/chatSidebarFold";
@@ -18,6 +19,9 @@ import { FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, NEW_CHAT_PAGE, NEWS_FEED_PAGE, WAITI
 import { chatAppsIn, type ChatAppId } from "@/lib/chatApps";
 import { DEVELOPERS_LINK_LABEL, DEVELOPERS_PAGE_HREF } from "@/lib/chatDeveloperAccess";
 import styles from "../PublicChat.module.css";
+
+// #563: admin-only "Go live" webinar list; loaded dynamically so members download none of its code or data.
+const GoLiveNav = dynamic(() => import("./GoLiveNav"), { ssr: false });
 
 // Sidebar groups (UI-SIDEBAR); DMs follow as their own group from DirectInbox.
 // D-304: What's New? sits on its own, below the member's pins and above the Rooms heading (or at
@@ -102,6 +106,8 @@ export type RoomNavProps = {
   allowedRooms: ChatRoom[];
   /** Chat admin (profiles.role); only admins get the Features link to the dev board (D-242). */
   isAdmin: boolean;
+  /** #563: whether live video is configured on the server (passed from PublicChat). */
+  stageVideo?: boolean;
   canLinkShortScout: boolean;
   roomCounts: Partial<Record<ChatRoom, number>> | undefined;
   presenceReady: boolean;
@@ -177,6 +183,7 @@ function RoomNav({
   member,
   allowedRooms,
   isAdmin,
+  stageVideo = false,
   canLinkShortScout,
   roomCounts,
   presenceReady,
@@ -323,6 +330,7 @@ function RoomNav({
           Back to chat →
         </button>
       )}
+      {isAdmin && !popout && <GoLiveNav memberId={member?.id} stageVideo={stageVideo} />}
       {member && (
         <ChatPins
           key={`pins:${member.id}`}

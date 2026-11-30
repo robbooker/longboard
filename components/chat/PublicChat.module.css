@@ -1701,6 +1701,29 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   flex: 0 0 auto; margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--chat-palm-fill, var(--chat-palm));
   color: var(--chat-on-fill, #102017); font: 600 11px/18px var(--chat-font-ui); letter-spacing: 0; text-transform: none; text-align: center;
 }
+/* #563: admin-only "Go live" webinar list at the very top of the sidebar. */
+.roomTabs > a.goLiveRow { align-items: flex-start; min-width: 0; padding-block: 6px; white-space: normal; }
+.roomTabs > a.goLiveRow[data-golive-last="true"] { margin-bottom: 6px; }
+.roomTabs > a.goLiveRow > .roomMark { margin-top: 5px; }
+.roomTabs > a.goLiveRow > .roomRowText { min-width: 0; gap: 3px; }
+.roomTabs > a.goLiveRow .goLiveName {
+  display: block; margin: 0; max-width: none; color: inherit; font-size: inherit;
+  font-weight: 500; line-height: 1.25; text-align: left;
+}
+.goLiveMeta {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
+  color: var(--chat-muted); font: 400 11.5px/1.3 var(--chat-font-ui);
+}
+.goLiveWhen[data-today="true"] { color: var(--chat-text); font-weight: 600; }
+.goLiveStatus {
+  display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 4px;
+  font: 600 10.5px/1.35 var(--chat-font-ui); font-style: normal; white-space: nowrap;
+}
+.goLiveStatus[data-status="live"] { background: #d13438; color: #fff; font-weight: 700; }
+.goLiveStatus[data-status="ready"] { background: var(--chat-palm-soft); color: var(--chat-palm); }
+.goLiveStatus[data-status="setup"] {
+  background: color-mix(in srgb, var(--chat-text) 8%, transparent); color: var(--chat-muted); font-weight: 500;
+}
 
 /* UI-STATES: loading skeleton, small motion (all off with reduced motion), offline bar, empty thread. */
 .loading[data-skeleton] { display: grid; place-content: end stretch; gap: 18px; padding: 16px 0; text-align: left; }
@@ -1827,6 +1850,11 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
    needs less padding around it. */
 .shell[data-phone="true"] > .roomTabs > [data-chat-pins="sidebar"] { width: auto; }
 .shell[data-phone="true"] > .roomTabs > .navHeading:has([data-sidebar-fold]) { padding-block: 4px 0; }
+.shell[data-phone="true"] > .roomTabs > a.goLiveRow { align-items: center; padding-block: 10px; }
+.shell[data-phone="true"] > .roomTabs > a.goLiveRow[data-golive-last="true"] { margin-bottom: 0; }
+.shell[data-phone="true"] > .roomTabs > a.goLiveRow > .roomMark { margin-top: 0; }
+.shell[data-phone="true"] > .roomTabs > a.goLiveRow .goLiveMeta { font-size: 13px; gap: 4px 8px; }
+.shell[data-phone="true"] > .roomTabs > a.goLiveRow .goLiveStatus { font-size: 11.5px; padding: 2px 7px; }
 
 /* The conversation header: back, a centered name with who's online, and one info button. */
 .header[data-phone="true"] {

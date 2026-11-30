@@ -173,6 +173,8 @@ export const TESTS = [
   // #537: the Webinars room, its notice in every room and its recordings room; LiveKit and Ably are stand-ins inside the test.
   // It waits out the real 20 seconds after a broadcast stops, once.
   { name: 'chat-webinars-room', env: ['ably', 'livekit'], timeout: 600, weight: 200 },
+  // #563: admin-only "Go live" webinar list at the top of the sidebar; LiveKit is a stand-in inside the test.
+  { name: 'chat-go-live-list', env: ['livekit'], timeout: 360, clock: '09:00' },
   // #541: the Rockwell Team rooms (webinar with open chat, announcements with recordings), their own sidebar heading,
   // and the notice in those two rooms only; LiveKit and Ably are stand-ins inside the test. It waits out the real 20 seconds once.
   { name: 'chat-rockwell-rooms', env: ['ably', 'livekit'], timeout: 600, weight: 200 },
