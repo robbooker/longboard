@@ -81,6 +81,7 @@ export function useStageStatus(room: ChatRoom | null): {
       if (detail?.room !== room) return;
       // #507: the host's stock comes with the signal and is shown at once. #523: and that is all:
       // the signal says nothing about the broadcast, so the status is not asked again for it.
+      if (detail.attendees) return;
       if (detail.onScreen) {
         const told = parseStageOnScreen(detail.onScreen);
         if (told)
