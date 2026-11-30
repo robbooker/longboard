@@ -153,11 +153,7 @@
   margin: 0 auto;
   border: 1px solid var(--chat-line);
   border-radius: 14px;
-  /* #563: clip, not hidden, so the shell is never a scroll container (a browser may scroll a
-     hidden-overflow box to bring a link target into view when the sidebar grows above it). The
-     first line is for browsers without clip. */
   overflow: hidden;
-  overflow: clip;
   background: var(--chat-panel);
   box-shadow: 0 28px 80px var(--chat-shadow);
 }
@@ -1133,7 +1129,7 @@
 .replyOriginal { padding-bottom:14px; border-bottom:1px solid var(--chat-line); }
 @media(min-width:1100px) {
  .page { padding:20px; }
- .shell { width:100%; max-width:1680px; display:grid; grid-template-columns:180px minmax(0,1fr); grid-template-rows:minmax(0,1fr); height:calc(100dvh - 40px); min-height:0; }
+ .shell { width:100%; max-width:1680px; display:grid; grid-template-columns:180px minmax(0,1fr); height:calc(100dvh - 40px); min-height:0; }
  .shell[data-reply-open="true"] { grid-template-columns:180px minmax(0,1fr) minmax(300px,350px); }
  .chat { height:100%; overflow:hidden; }
  .roomTabs { flex-direction:column; align-items:stretch; justify-content:flex-start; gap:8px; padding:18px 12px; border-bottom:0; border-right:1px solid var(--chat-line); background:var(--chat-panel-raised); overflow-y:auto; }

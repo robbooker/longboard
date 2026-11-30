@@ -21,7 +21,9 @@ import { DEVELOPERS_LINK_LABEL, DEVELOPERS_PAGE_HREF } from "@/lib/chatDeveloper
 import styles from "../PublicChat.module.css";
 
 // #563: admin-only "Go live" webinar list; loaded dynamically so members download none of its code or data.
-const GoLiveNav = dynamic(() => import("./GoLiveNav"), { ssr: false });
+// Rendered with the page (not after it), so the sidebar never grows under a page that has already
+// scrolled to a linked message.
+const GoLiveNav = dynamic(() => import("./GoLiveNav"));
 
 // Sidebar groups (UI-SIDEBAR); DMs follow as their own group from DirectInbox.
 // D-304: What's New? sits on its own, below the member's pins and above the Rooms heading (or at
