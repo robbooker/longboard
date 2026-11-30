@@ -162,9 +162,9 @@ try {
     const team = teamOf(list);
     assert(team, 'sidebar has the Rockwell Team group');
     assert.equal(team.heading, 'Rockwell Team');
-    assert.deepEqual(team.rows, [['rockwell', 'Webinar', null], ['rockwell-announcements', 'Announcements', null]], 'Webinar and Announcements are open under Rockwell Team');
+    assert.deepEqual(team.rows, [['rockwell', 'Chat + Webinars', null], ['rockwell-announcements', 'Announcements', null]], 'Chat + Webinars and Announcements are open under Rockwell Team');
     const openRooms = list.filter(x => x.room && x.locked === null).map(x => x.room);
-    assert.deepEqual(openRooms, ['public-webinar', 'rockwell', 'rockwell-announcements'], 'only Public Webinar and the two Rockwell rooms are open');
+    assert.deepEqual(openRooms, ['rockwell', 'rockwell-announcements', 'options-alerts', 'public-webinar'], 'only Rockwell Team, The Options Guy Alerts and Public Webinar are open');
   }
   const POST_BODY = 'Hello from the Rockwell Team email door!';
   await typeAndSend(ruth.page, COMPOSER, POST_BODY);

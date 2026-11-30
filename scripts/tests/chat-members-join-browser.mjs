@@ -113,14 +113,12 @@ try {
   await page.waitForSelector('a[data-chat-gainers-table]', { visible: true, timeout: 60000 });
   // Open rows (not the locked ones every member sees for rooms they don't have).
   const open = await page.evaluate(() => { const nav = [...document.querySelectorAll('#chat-room-navigation')].find(e => e.checkVisibility()); return [...nav.querySelectorAll('a:not([data-locked])')].filter(a => a.checkVisibility()).map(a => (a.querySelector('[data-initials]')?.nextElementSibling?.firstChild?.textContent ?? a.textContent).trim()); });
-  // #385/#386: club buyers also get the Reader (reader entitlement) and the Booker Stock Club room.
-  // #537: and Webinars, and the webinars' recordings (the second "Booker Stock Club", under the Recordings heading).
-  // #406: the Reader sits in the Apps section, below the rooms. #528: so does Gainer Balloons, for everyone with Gainers.
-  assert.deepEqual(open.filter(n => n !== 'Features'), ['Gainers', 'Gainers Table', 'News Feed', 'Booker Stock Club', 'Webinars', 'Public Webinar', 'Booker Stock Club', 'Reader', 'Gainer Balloons'], open.join(' | '));
-  // #537: the two "Booker Stock Club" rows read apart: the second sits under the Recordings heading, and goes to the recordings room.
+  // #385/#386/#546: club buyer sees Booker Stock Club (Alerts + Webinars, Recordings), Gainers (Alerts, Gainers Table, News Feed), Free Area (Public Webinar), and Apps (Reader, Gainer Balloons).
+  assert.deepEqual(open.filter(n => n !== 'Features' && n !== 'FAQ'), ['Alerts + Webinars', 'Recordings', 'Alerts', 'Gainers Table', 'News Feed', 'Public Webinar', 'Reader', 'Gainer Balloons'], open.join(' | '));
+  // #546: Booker Stock Club heading holds club and club-recordings (webinars retired from menus).
   const club = await page.evaluate(() => { const nav = [...document.querySelectorAll('#chat-room-navigation')].find(e => e.checkVisibility()); const text = nav.innerText.replace(/\s+/g, ' ');
-    return { headingThenRoom: /Recordings.*Booker Stock Club/.test(text.slice(text.indexOf('Webinars'))), rooms: [...nav.querySelectorAll('a:not([data-locked])')].filter(a => a.checkVisibility() && a.textContent.includes('Booker Stock Club')).map(a => new URL(a.href).searchParams.get('room')) }; });
-  assert.deepEqual(club, { headingThenRoom: true, rooms: ['club', 'club-recordings'] });
+    return { headingThenRows: /Booker Stock Club.*Alerts \+ Webinars.*Recordings/.test(text), rooms: [...nav.querySelectorAll('a[href*="room="]:not([data-locked])')].filter(a => a.checkVisibility() && /club/.test(a.href)).map(a => new URL(a.href).searchParams.get('room')) }; });
+  assert.deepEqual(club, { headingThenRows: true, rooms: ['club', 'club-recordings'] });
   // #541: a club buyer does not have the Rockwell rooms, and sees nothing of them: no heading, no row, not even a locked one.
   assert.equal(await page.evaluate(() => /rockwell/i.test([...document.querySelectorAll('#chat-room-navigation')].find(e => e.checkVisibility()).innerHTML)), false, 'nothing about Rockwell in a club buyer\'s sidebar');
   assert.equal(await page.evaluate(async () => (await fetch('/api/chat?room=rockwell')).status), 403, 'and the room itself is refused');

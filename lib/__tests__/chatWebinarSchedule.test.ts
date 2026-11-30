@@ -24,15 +24,14 @@ const DAY = {
 } as const;
 
 describe("chatWebinarSchedule (#563)", () => {
-  it("lists the six webinars and every slug is a stage room", () => {
-    expect(WEBINAR_SCHEDULE).toHaveLength(6);
+  it("lists the five webinars and every slug is a stage room", () => {
+    expect(WEBINAR_SCHEDULE).toHaveLength(5);
     expect(WEBINAR_ROOM_SLUGS).toEqual([
       "club",
       "shortscout",
       "rockwell",
       "public-webinar",
-      "ic-webinar",
-      "webinars",
+      "ic-chat",
     ]);
     for (const item of WEBINAR_SCHEDULE) {
       expect(isStageRoom(item.slug)).toBe(true);
@@ -43,13 +42,13 @@ describe("chatWebinarSchedule (#563)", () => {
 
   it("orders webinars for every weekday: today first in time order, then upcoming days starting tomorrow, then undated", () => {
     const slugsAt = (now: number) => orderedWebinars(now).map((item) => item.slug);
-    expect(slugsAt(DAY.Sun)).toEqual(["club", "shortscout", "rockwell", "public-webinar", "ic-webinar", "webinars"]);
-    expect(slugsAt(DAY.Mon)).toEqual(["club", "shortscout", "rockwell", "public-webinar", "ic-webinar", "webinars"]);
-    expect(slugsAt(DAY.Tue)).toEqual(["shortscout", "rockwell", "public-webinar", "club", "ic-webinar", "webinars"]);
-    expect(slugsAt(DAY.Wed)).toEqual(["shortscout", "public-webinar", "club", "rockwell", "ic-webinar", "webinars"]);
-    expect(slugsAt(DAY.Thu)).toEqual(["public-webinar", "club", "shortscout", "rockwell", "ic-webinar", "webinars"]);
-    expect(slugsAt(DAY.Fri)).toEqual(["club", "shortscout", "rockwell", "public-webinar", "ic-webinar", "webinars"]);
-    expect(slugsAt(DAY.Sat)).toEqual(["club", "shortscout", "rockwell", "public-webinar", "ic-webinar", "webinars"]);
+    expect(slugsAt(DAY.Sun)).toEqual(["club", "shortscout", "rockwell", "public-webinar", "ic-chat"]);
+    expect(slugsAt(DAY.Mon)).toEqual(["club", "shortscout", "rockwell", "public-webinar", "ic-chat"]);
+    expect(slugsAt(DAY.Tue)).toEqual(["shortscout", "rockwell", "public-webinar", "club", "ic-chat"]);
+    expect(slugsAt(DAY.Wed)).toEqual(["shortscout", "public-webinar", "club", "rockwell", "ic-chat"]);
+    expect(slugsAt(DAY.Thu)).toEqual(["public-webinar", "club", "shortscout", "rockwell", "ic-chat"]);
+    expect(slugsAt(DAY.Fri)).toEqual(["club", "shortscout", "rockwell", "public-webinar", "ic-chat"]);
+    expect(slugsAt(DAY.Sat)).toEqual(["club", "shortscout", "rockwell", "public-webinar", "ic-chat"]);
   });
 
   it("follows America/Chicago across UTC midnight in both standard time (CST) and daylight time (CDT)", () => {
@@ -82,8 +81,7 @@ describe("chatWebinarSchedule (#563)", () => {
     expect(webinarWhenLabel(bySlug.shortscout, DAY.Mon)).toBe("Today 7:15 AM");
     expect(webinarWhenLabel(bySlug.rockwell, DAY.Mon)).toBe("Tue 10:00 AM");
     expect(webinarWhenLabel(bySlug["public-webinar"], DAY.Mon)).toBe("Thu 7:15 AM");
-    expect(webinarWhenLabel(bySlug["ic-webinar"], DAY.Mon)).toBe("");
-    expect(webinarWhenLabel(bySlug.webinars, DAY.Mon)).toBe("");
+    expect(webinarWhenLabel(bySlug["ic-chat"], DAY.Mon)).toBe("");
 
     // On Thursday: public-webinar runs today; multi-day shortscout shows Mon–Wed.
     expect(webinarWhenLabel(bySlug.club, DAY.Thu)).toBe("Mon 7:00 AM");

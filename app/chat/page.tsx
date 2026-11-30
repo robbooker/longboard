@@ -126,6 +126,7 @@ export default async function ChatPage({
         allowedRooms={rooms}
         serverSession={auth.serverSession}
         canLinkShortScout={!auth.serverSession && auth.access.longboard && !auth.access.shortscout}
+        hasShortScoutSignIn={!!auth.access.shortscoutMember || !!auth.hasSeparateShortScoutProfile}
         isAdmin={isChatAdmin(auth)}
         // #501: opening stage mode at any time (the preview) and starting live video are for admins.
         stageMode={stageModeAllowed(isChatAdmin(auth))}

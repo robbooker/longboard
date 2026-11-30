@@ -92,9 +92,9 @@ try {
     await page.waitForSelector(pageRow('my-links'), { visible: true });
     const rows = await page.$$eval(`${nav} a[data-chat-page]`, (as) => as.map((a) => a.textContent.trim()));
     assert.deepEqual(rows, ['Market Dashboard', 'Trader Links', 'My Links', 'Suggest a page'], 'three pages; a member gets Suggest a page, not Add a page');
-    // Pages comes after the Recordings group.
+    // Pages comes after the product groups (e.g. Free Area).
     const order = await page.$eval(nav, (n) => [...n.children].map((c) => c.textContent.trim()).join('|'));
-    assert.ok(order.indexOf('Recordings') < order.indexOf('Pages'), 'Pages below Recordings');
+    assert.ok(order.indexOf('Free Area') < order.indexOf('Pages'), 'Pages below product groups');
     await shot(page, 'desktop-sidebar');
 
     await page.click(pageRow('market-dashboard'));

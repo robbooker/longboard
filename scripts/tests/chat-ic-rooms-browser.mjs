@@ -240,12 +240,12 @@ try {
   // 1. Signed-out chooser ordering.
   console.log('STEP 1: /chat/login chooser ordering for IC rooms vs main');
   const out = await newPage();
-  await out.page.goto(`${base}/chat?room=ic-webinar&stage=1`, { waitUntil: 'domcontentloaded' });
+  await out.page.goto(`${base}/chat?room=ic-chat&stage=1`, { waitUntil: 'domcontentloaded' });
   await out.page.waitForFunction(() => location.pathname === '/chat/login', { timeout: 60000 * scale });
   {
     const options = await chooserOptions(out.page);
     assert.equal(options.length, 6, 'chooser has six options');
-    assert.deepEqual(options[0], { title: 'IC Short Sellers', href: '/join/ic?room=ic-webinar&stage=1' }, 'IC Short Sellers FIRST with room=ic-webinar&stage=1');
+    assert.deepEqual(options[0], { title: 'IC Short Sellers', href: '/join/ic?room=ic-chat&stage=1' }, 'IC Short Sellers FIRST with room=ic-chat&stage=1');
   }
 
   await out.page.goto(`${base}/chat?room=short-selling-news`, { waitUntil: 'domcontentloaded' });
@@ -331,19 +331,19 @@ try {
     assert.equal(landed.searchParams.get('room'), 'ic-chat', 'lands on /chat?room=ic-chat');
   }
 
-  // Verify "IC Short Sellers" heading and exact 4 rows in order.
+  // Verify "IC Short Sellers" heading and exact 3 rows in order for an IC-only member (ic-webinar retired from menus).
   const nav = await sidebar(iris.page);
   const icGroup = groupOf(nav, 'ic');
   assert.deepEqual(icGroup, {
     heading: 'IC Short Sellers',
     rows: [
-      ['ic-chat', 'Chat', null],
-      ['ic-webinar', 'Webinar', null],
+      ['ic-chat', 'Chat + Webinars', null],
       ['ic-announcements', 'Announcements', null],
       ['short-selling-news', 'Short Selling News', null],
     ],
-  }, 'IC Short Sellers group has heading and four rows in order');
+  }, 'IC Short Sellers group has heading and three rows in order for IC-only member');
   assert.equal(groupOf(nav, 'rockwell'), null, 'IC-only member does not see Rockwell Team');
+  assert.equal(groupOf(nav, 'ss'), null, 'IC-only member does not see SS Mastermind');
 
   // Post in IC Chat and wait for the server-confirmed row (no longer pending).
   const IRIS_MSG = 'Checking borrow availability on ACME before the open.';
@@ -371,12 +371,11 @@ try {
   assert.deepEqual(groupOf(await sidebar(phonePage), 'ic'), {
     heading: 'IC Short Sellers',
     rows: [
-      ['ic-chat', 'Chat', null],
-      ['ic-webinar', 'Webinar', null],
+      ['ic-chat', 'Chat + Webinars', null],
       ['ic-announcements', 'Announcements', null],
       ['short-selling-news', 'Short Selling News', null],
     ],
-  }, 'phone room list has IC Short Sellers heading and all four rows');
+  }, 'phone room list has IC Short Sellers heading and three rows for IC-only member');
   await (await shown(phonePage, '[data-sidebar-fold="ic"]')).asElement().evaluate(e => e.scrollIntoView({ block: 'center' }));
   await shot(phonePage, 'sidebar-phone', PHONE);
   await phonePage.close();
@@ -415,14 +414,16 @@ try {
   });
   await iris.page.waitForFunction(tail => document.body.innerText.includes(tail) && [...document.querySelectorAll('button')].some(b => b.checkVisibility() && /Show less/i.test(b.textContent ?? '')), { timeout: 15000 * scale }, DIGEST_TAIL);
 
-  // Revisiting /join/ic?room=ic-webinar&stage=1 while signed in redirects directly to /chat?room=ic-webinar&stage=1.
-  await iris.page.goto(`${base}/join/ic?room=ic-webinar&stage=1`, { waitUntil: 'domcontentloaded' });
-  await iris.page.waitForFunction(() => location.pathname === '/chat' && new URL(location.href).searchParams.get('room') === 'ic-webinar' && new URL(location.href).searchParams.get('stage') === '1', { timeout: 30000 * scale });
+  // Revisiting /join/ic?room=ic-chat&stage=1 (and legacy ?room=ic-webinar&stage=1) redirects to /chat?room=ic-chat&stage=1.
+  for (const roomParam of ['ic-chat', 'ic-webinar']) {
+    await iris.page.goto(`${base}/join/ic?room=${roomParam}&stage=1`, { waitUntil: 'domcontentloaded' });
+    await iris.page.waitForFunction(() => location.pathname === '/chat' && new URL(location.href).searchParams.get('room') === 'ic-chat' && new URL(location.href).searchParams.get('stage') === '1', { timeout: 30000 * scale });
+  }
   assert.deepEqual(iris.errors, [], 'iris: no page errors');
   await iris.context.close();
 
-  // 4. ShortScout mastermind member (without `ic` entitlement) sees the IC Short Sellers heading & all four rooms.
-  console.log('STEP 4: ShortScout mastermind sees IC Short Sellers heading & rooms, posts in Chat');
+  // 4. ShortScout mastermind member (without `ic` entitlement) sees IC Short Sellers (Chat + Webinars, Announcements) and Short Selling News once under SS Mastermind.
+  console.log('STEP 4: ShortScout mastermind sees IC Short Sellers heading & rooms, Short Selling News once under SS Mastermind, posts in Chat');
   const scout = await newPage();
   await scout.context.setCookie({ name: 'lb-chat-session', value: scoutToken, url: base, httpOnly: true });
   await scout.page.goto(`${base}/chat?room=ic-chat`, { waitUntil: 'domcontentloaded' });
@@ -432,12 +433,20 @@ try {
     assert.deepEqual(groupOf(scoutNav, 'ic'), {
       heading: 'IC Short Sellers',
       rows: [
-        ['ic-chat', 'Chat', null],
-        ['ic-webinar', 'Webinar', null],
+        ['ic-chat', 'Chat + Webinars', null],
         ['ic-announcements', 'Announcements', null],
-        ['short-selling-news', 'Short Selling News', null],
       ],
-    }, 'ShortScout mastermind sees all 4 IC Short Sellers rooms');
+    }, 'ShortScout mastermind sees IC Short Sellers without duplicate Short Selling News');
+    assert.equal(
+      groupOf(scoutNav, 'ss')?.rows.some(([slug]) => slug === 'short-selling-news'),
+      true,
+      'ShortScout mastermind sees Short Selling News under SS Mastermind',
+    );
+    assert.equal(
+      scoutNav.filter(x => x.room === 'short-selling-news').length,
+      1,
+      'Short Selling News appears exactly once',
+    );
   }
   const SCOUT_MSG = 'Mastermind member checking in on IC Short Sellers Chat.';
   await typeAndSend(scout.page, IC_COMPOSER, SCOUT_MSG);

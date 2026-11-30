@@ -116,8 +116,8 @@ describe("Webinars: chat is open", () => {
     // An agent's access is its listed rooms only, and Webinars cannot be listed.
     expect(canWriteChatRoom({ ...member, botRooms: ["social"] }, "webinars", agent)).toBe(false);
   });
-  it("offers live video, search and summaries, as Social does", () => {
-    expect(isStageRoom("webinars")).toBe(true);
+  it("retired from live video (#546 addendum), while keeping search and summaries for direct links", () => {
+    expect(isStageRoom("webinars")).toBe(false);
     const buyer = { ...none, member: ["club-room"] };
     expect(allowedChatSearchRooms(buyer)).toEqual(["webinars", "public-webinar"]);
     expect(chatSearchScopes(allowedChatRooms(buyer)).map((scope) => scope.value)).toEqual(["webinars", "public-webinar"]);

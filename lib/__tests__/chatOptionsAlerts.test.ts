@@ -108,7 +108,7 @@ describe("The Options Guy Alerts room metadata & access rules", () => {
     expect(roomPlaysRecordings("options-alerts")).toBe(false);
     expect(isStageRoom("options-alerts")).toBe(false);
     expect(allowedChatSearchRooms(admin)).not.toContain("options-alerts");
-    for (const src of ["webinars", "public-webinar", "rockwell", "ic-webinar"] as const) {
+    for (const src of ["webinars", "public-webinar", "rockwell", "ic-chat", "ic-webinar"] as const) {
       expect(stageCopyRooms(src)).not.toContain("options-alerts");
     }
   });

@@ -33,7 +33,7 @@ try{
  assert.ok(await page.$(`${nav} button[aria-label^="Chat notifications"]`),'bell on the list');
  assert.ok(await page.$(`${nav} button[aria-label="Chat settings"]`),'••• menu on the list');
  assert.ok(await page.evaluate(n=>[...document.querySelectorAll(`${n} button`)].some(b=>b.textContent.trim()==='Search chat'),nav),'Search row');
- const headings=await page.$$eval(`${nav} [class*="navHeading"]`,h=>h.map(e=>e.textContent));assert.ok(headings.includes('Rooms'),headings.join());
+ const headings=await page.$$eval(`${nav} [class*="navHeading"]`,h=>h.map(e=>e.textContent));assert.ok(headings.includes('LB Boardroom'),headings.join());
  assert.ok(await page.$(`${nav} aside[aria-label="Private conversations"]`),'DMs are on the list');
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await page.screenshot({path:'/tmp/phone-nav-list.png'});

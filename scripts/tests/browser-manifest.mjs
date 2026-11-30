@@ -354,4 +354,6 @@ export const TESTS = [
   { name: 'chat-runner-watch', env: ['runnerWatch'], timeout: 420 },
   // #567: The Options Guy Alerts room (Telegram ingest, Rockwell access rule, read-only for members, admin composer).
   { name: 'chat-options-alerts', env: ['optionsAlerts'] },
+  // #546: Chat sidebar grouped by product (desktop + phone, member visibility, Short Selling News once, quick switcher).
+  { name: 'chat-sidebar-products' },
 ];

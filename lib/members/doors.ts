@@ -136,7 +136,6 @@ export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
     open: false,
     collectsName: false,
     landingPath: "/chat?room=ic-chat",
-    stageLandingPath: "/chat?room=ic-webinar&stage=1",
     supportsStage: true,
     supportsCheckout: false,
     suggestNameOnVerify: true,

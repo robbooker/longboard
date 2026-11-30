@@ -78,6 +78,8 @@ const snapshot = async () => ({
 });
 
 // 1. Rollback, MD5 drift guard, and re-apply.
+// Roll back #546's later stage-copy migration so this check tests 20261203120000 in its own chain position.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261205120000_chat_ic_chat_stage_copy.down.sql`, 'utf8'));
 const afterUp = await snapshot();
 eq(afterUp.room, [{ id: 25, room_slug: 'options-alerts' }], 'room_state id 25 seeded');
 ok(afterUp.ingestFn, 'ingest_chat_options_alert exists');

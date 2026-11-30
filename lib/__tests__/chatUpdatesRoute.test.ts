@@ -58,9 +58,9 @@ it('keeps resource validation and read-only behavior',async()=>{
  expect((await response.json()).results.map((r:{status:number})=>r.status)).toEqual([400,400,400,400]);expect(mocks.rpc).not.toHaveBeenCalled();expect(mocks.from).not.toHaveBeenCalled();
 });
 it('returns current permissions with the existing batch and requires a live LB principal for link intent',async()=>{
- let response=await POST(req(['/api/chat/activity']));expect((await response.json()).access).toEqual({accountId:actor,rooms:['social','gainers','whats-new','developers','lb-review','runner-watch','club','webinars','club-recordings','public-webinar'],canLinkShortScout:true});
+ let response=await POST(req(['/api/chat/activity']));expect((await response.json()).access).toEqual({accountId:actor,rooms:['social','gainers','whats-new','developers','lb-review','runner-watch','club','webinars','club-recordings','public-webinar'],canLinkShortScout:true,hasShortScoutSignIn:false});
  mocks.auth.mockResolvedValue({ok:true,user:{id:actor},access:{longboard:true,shortscout:false,shortscoutMember:true,admin:false},serverSession:true});
- response=await POST(req(['/api/chat/activity']));expect((await response.json()).access.canLinkShortScout).toBe(false);
+ response=await POST(req(['/api/chat/activity']));const body=await response.json();expect(body.access.canLinkShortScout).toBe(false);expect(body.access.hasShortScoutSignIn).toBe(true);
 });
 it('includes only the verified current member in bounded optional identity metadata',async()=>{const member={id:conversation,display_name:'Current name',accepts_requests:true,name_revision:4};mocks.find.mockResolvedValue(member);const response=await POST(req(['/api/chat/activity?actor=forged']));expect((await response.json()).access.member).toEqual(member);expect(mocks.find).toHaveBeenCalledWith(expect.anything(),actor);});
 it('CHAT-API: a token reads in a batch only what it could read directly',async()=>{

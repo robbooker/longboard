@@ -281,6 +281,7 @@ export type PublicChatProps = {
   allowedRooms?: ChatRoom[];
   serverSession?: boolean;
   canLinkShortScout?: boolean;
+  hasShortScoutSignIn?: boolean;
   isAdmin?: boolean;
   /** #501: this account may open stage mode at any time and start live video (chat admins only, decided on the server). */
   stageMode?: boolean;
@@ -332,6 +333,7 @@ function PublicChatContent({
   allowedRooms: initialAllowedRooms = ["main", "social"],
   serverSession = false,
   canLinkShortScout: initialCanLinkShortScout = false,
+  hasShortScoutSignIn: initialHasShortScoutSignIn = false,
   featureChannel = false,
   phoneList = false,
 }: PublicChatProps & {
@@ -352,6 +354,7 @@ function PublicChatContent({
   }, [currentAccess, onRoomsUpdated]);
   const allowedRooms = currentAccess?.rooms ?? initialAllowedRooms;
   const canLinkShortScout = currentAccess?.canLinkShortScout ?? initialCanLinkShortScout;
+  const hasShortScoutSignIn = currentAccess?.hasShortScoutSignIn ?? initialHasShortScoutSignIn;
   const [accessDenied, setAccessDenied] = useState(false);
   const roomDenied = accessDenied || (!!currentAccess && !allowedRooms.includes(room));
   const session = useChatSession();
@@ -2828,6 +2831,7 @@ function PublicChatContent({
             isAdmin={isAdmin}
             stageVideo={stageVideo}
             canLinkShortScout={canLinkShortScout}
+            hasShortScoutSignIn={hasShortScoutSignIn}
             roomCounts={roomBadges}
             presenceReady={presenceReady}
             chatterCount={chatterCount}

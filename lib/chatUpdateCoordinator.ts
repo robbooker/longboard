@@ -59,6 +59,8 @@ export type ChatAccessUpdate = {
   accountId: string;
   rooms: ChatRoom[];
   canLinkShortScout: boolean;
+  /** #546: true when the account has a ShortScout sign-in or bridged ShortScout profile (even if mastermind lapsed). */
+  hasShortScoutSignIn?: boolean;
   member?: ChatMember | null;
   /** #489: the member came from the server's 30-second cache and may be that old. */
   memberCached?: boolean;
@@ -510,9 +512,10 @@ export class ChatUpdateCoordinator {
           access.rooms.every((r: unknown) => CHAT_ROOMS.some((room) => room.slug === r))
         ) {
           this.accessSequence = sequence;
-          const { member, memberCached, ...safe } = access;
+          const { member, memberCached, hasShortScoutSignIn, ...safe } = access;
           this.env.access?.({
             ...safe,
+            ...(typeof hasShortScoutSignIn === "boolean" ? { hasShortScoutSignIn } : {}),
             ...(member === null || validChatMember(member)
               ? { member, ...(memberCached === true ? { memberCached: true } : {}) }
               : {}),

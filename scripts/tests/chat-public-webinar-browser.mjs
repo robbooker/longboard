@@ -234,7 +234,7 @@ try {
       return { openRooms, roomLabels, hasReader, hasDms, hasFileInput, hasAddButton, composerHintText, hasPrivacy: !!privacyDetails, privacyText };
     });
     assert.deepEqual(nav.openRooms, ['public-webinar'], 'only Public Webinar is open');
-    assert.equal(nav.roomLabels.indexOf('Public Webinar'), nav.roomLabels.indexOf('Webinars') + 1, `Public Webinar sits directly after Webinars (${nav.roomLabels.join(' | ')})`);
+    assert.deepEqual(nav.roomLabels, ['Public Webinar'], `public-only guest sees only Public Webinar under Free Area (${nav.roomLabels.join(' | ')})`);
     assert.equal(nav.hasReader, false, 'no Reader app in sidebar');
     assert.equal(nav.hasDms, false, 'no Direct Messages in sidebar');
     assert.equal(nav.hasFileInput, false, 'no file upload input for public-only user');
@@ -436,7 +436,7 @@ try {
       const composerHint = document.querySelector('#longboard-chat-feedback')?.textContent ?? '';
       return { openRooms, readerStatus, hasAddButton, composerHint };
     });
-    assert.deepEqual(beaState.openRooms, ['gainers', 'club', 'webinars', 'public-webinar', 'club-recordings'], 'club buyer keeps all club rooms + public-webinar');
+    assert.deepEqual(beaState.openRooms, ['club', 'club-recordings', 'gainers', 'public-webinar'], 'club buyer keeps all club rooms + public-webinar');
     assert.equal(beaState.readerStatus, 200, 'club buyer keeps Reader access');
     assert.equal(beaState.hasAddButton, true, 'real member in public-webinar keeps "+" composer button');
     assert.match(beaState.composerHint, /\/summary for a private recap/, 'real member in public-webinar keeps /summary hint');

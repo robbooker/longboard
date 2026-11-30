@@ -151,11 +151,11 @@ describe("#550 IC Short Sellers rooms & metadata", () => {
       expect(AGENT_ROOMS as readonly string[]).not.toContain(slug);
     }
 
-    expect(isStageRoom("ic-webinar")).toBe(true);
-    expect(isStageRoom("ic-chat")).toBe(false);
+    expect(isStageRoom("ic-chat")).toBe(true);
+    expect(isStageRoom("ic-webinar")).toBe(false);
     expect(isStageRoom("ic-announcements")).toBe(false);
     expect(isStageRoom("short-selling-news")).toBe(false);
-    expect(stageWatchPath("ic-webinar")).toBe("/chat?room=ic-webinar&stage=1");
+    expect(stageWatchPath("ic-chat")).toBe("/chat?room=ic-chat&stage=1");
 
     expect(isAnnouncementRoom("ic-chat")).toBe(false);
     expect(isAnnouncementRoom("ic-webinar")).toBe(false);
@@ -165,7 +165,7 @@ describe("#550 IC Short Sellers rooms & metadata", () => {
     expect(isRecordingRoom("ic-announcements")).toBe(false);
     expect(roomPlaysRecordings("ic-announcements")).toBe(true);
     expect(roomPlaysRecordings("short-selling-news")).toBe(false);
-    expect(stageRecordingRooms("ic-announcements")).toEqual(["ic-webinar"]);
+    expect(stageRecordingRooms("ic-announcements")).toEqual(["ic-chat"]);
 
     expect(roomRepliesOff("ic-chat")).toBe(false);
     expect(roomRepliesOff("ic-webinar")).toBe(false);
@@ -303,10 +303,10 @@ describe("#550 Write rules & 6,000-char digests in short-selling-news", () => {
   });
 });
 
-describe("#550 Live notice copy isolation", () => {
-  it("ic-webinar copies ONLY into ic-chat and ic-announcements; non-IC webinars never copy into IC rooms", () => {
-    expect(stageCopyRooms("ic-webinar")).toEqual(["ic-chat", "ic-announcements"]);
-    expect(stageCopyRooms("ic-chat")).toEqual([]);
+describe("#550/#546 Live notice copy isolation", () => {
+  it("ic-chat copies ONLY into ic-announcements; retired ic-webinar and non-IC webinars never copy into IC rooms", () => {
+    expect(stageCopyRooms("ic-chat")).toEqual(["ic-announcements"]);
+    expect(stageCopyRooms("ic-webinar")).toEqual([]);
     expect(stageCopyRooms("ic-announcements")).toEqual([]);
     expect(stageCopyRooms("short-selling-news")).toEqual([]);
     for (const src of ["webinars", "public-webinar", "rockwell"] as const) {
@@ -318,15 +318,15 @@ describe("#550 Live notice copy isolation", () => {
   });
 });
 
-describe("#550 Closed IC door (/join/ic)", () => {
+describe("#550/#546 Closed IC door (/join/ic)", () => {
   it("door config, landing paths, cross-door entitlement checks, and code email wording", async () => {
     expect(parseJoinDoor("ic")).toBe("ic");
     expect(JOIN_DOORS.ic.open).toBe(false);
     expect(JOIN_DOORS.ic.collectsName).toBe(false);
     expect(doorLandingPath("ic", false)).toBe("/chat?room=ic-chat");
-    expect(doorLandingPath("ic", true)).toBe("/chat?room=ic-webinar&stage=1");
+    expect(doorLandingPath("ic", true)).toBe("/chat?room=ic-chat&stage=1");
     expect(doorLongboardLoginHref("ic", false)).toBe("/login?next=%2Fchat%3Froom%3Dic-chat");
-    expect(doorLongboardLoginHref("ic", true)).toBe("/login?next=%2Fchat%3Froom%3Dic-webinar%26stage%3D1");
+    expect(doorLongboardLoginHref("ic", true)).toBe("/login?next=%2Fchat%3Froom%3Dic-chat%26stage%3D1");
 
     // Strict entitlement matching (no cross-door leaks).
     expect(doorHasEntitlement("ic", ["ic"])).toBe(true);
