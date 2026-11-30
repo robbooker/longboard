@@ -226,14 +226,14 @@ try {
     assert.equal(url.searchParams.get('room'), 'rockwell');
     assert.equal(url.searchParams.get('stage'), '1');
     const options = await chooserOptions(out.page);
-    assert.equal(options.length, 5, 'chooser has five options');
+    assert.equal(options.length, 6, 'chooser has six options');
     assert.deepEqual(options[0], { title: 'Rockwell Team', href: '/join/rockwell?stage=1' }, 'Rockwell Team is FIRST with /join/rockwell?stage=1');
   }
   await out.page.goto(`${base}/chat?room=main`, { waitUntil: 'domcontentloaded' });
   await out.page.waitForFunction(() => location.pathname === '/chat/login' && new URL(location.href).searchParams.get('room') === 'main', { timeout: 60000 * scale });
   {
     const options = await chooserOptions(out.page);
-    assert.equal(options.length, 5, 'chooser has five options');
+    assert.equal(options.length, 6, 'chooser has six options');
     assert.deepEqual(options[3], { title: 'Rockwell Team', href: '/join/rockwell' }, 'for room=main, Rockwell Team is after Booker Stock Club with /join/rockwell');
     assert.deepEqual(options.at(-1), { title: 'Just here for a webinar?', href: '/join/webinar' }, 'for room=main, webinar option is LAST');
   }

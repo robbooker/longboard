@@ -24,7 +24,8 @@ const one=async(sql,args=[])=>(await db.query(sql,args)).rows[0];
 const all=async(sql,args=[])=>(await db.query(sql,args)).rows;
 const file=async path=>readFile(`${root}/supabase/${path}`,'utf8');
 const migration={up:await file('migrations/20261126120000_chat_stage_broadcasts.sql'),down:await file('rollbacks/20261126120000_chat_stage_broadcasts.down.sql')};
-// #549 (Public Webinar), #541 (Rockwell) and #537 (Webinars) changed functions after this migration: roll them back first.
+// #550 (IC Short Sellers), #549 (Public Webinar), #541 (Rockwell) and #537 (Webinars) changed functions after this migration: roll them back first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261201120000_chat_ic_short_sellers.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261130120000_chat_public_webinar.down.sql`,'utf8'));
 await db.exec(await file('rollbacks/20261129120000_chat_rockwell_rooms.down.sql'));
 await db.exec(await file('rollbacks/20261127130000_chat_webinars_room.down.sql'));

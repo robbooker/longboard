@@ -737,15 +737,15 @@ describe("the phone notification (stageNoticePush)", () => {
 describe("#537 Webinars: the notice is copied, silently, into every other member room", () => {
   const W_LIVE = "🔴 Webinars is live now. Watch live: https://chat.example.test/chat?room=webinars&stage=1";
   const W_ENDED = "The live video in Webinars has ended. The recording will follow.";
-  // #541/#549: nor the two Rockwell rooms, nor Public Webinar (public-only guests cannot open Webinars).
-  const others = CHAT_ROOMS.map((room) => room.slug).filter((slug) => !["webinars", "public-webinar", "admins", "gainers", "rockwell", "rockwell-announcements"].includes(slug));
+  // #541/#549/#550: nor the Rockwell rooms, IC Short Sellers rooms, or Public Webinar.
+  const others = CHAT_ROOMS.map((room) => room.slug).filter((slug) => !["webinars", "public-webinar", "admins", "gainers", "rockwell", "rockwell-announcements", "ic-chat", "ic-webinar", "ic-announcements", "short-selling-news"].includes(slug));
 
   it("which rooms: every member room but Webinars itself, Admins and Gainers; no other room has copies", () => {
     expect(stageCopyRooms("webinars")).toEqual(others);
     // The read-only rooms are among them: a bot post is allowed there.
     for (const room of ["club", "lb-announcements", "ss-announcements", "lb-recordings", "ss-recordings", "whats-new"] as ChatRoom[])
       expect(stageCopyRooms("webinars")).toContain(room);
-    for (const room of CHAT_ROOMS.map((known) => known.slug).filter((slug) => slug !== "webinars" && slug !== "public-webinar" && slug !== "rockwell")) expect(stageCopyRooms(room)).toEqual([]);
+    for (const room of CHAT_ROOMS.map((known) => known.slug).filter((slug) => slug !== "webinars" && slug !== "public-webinar" && slug !== "rockwell" && slug !== "ic-webinar")) expect(stageCopyRooms(room)).toEqual([]);
   });
   it("#541: the Webinars notice is not copied into the Rockwell rooms, and nothing but Rockwell's own notice ever is", () => {
     for (const room of CHAT_ROOMS.map((known) => known.slug).filter((slug) => slug !== "rockwell"))
@@ -900,6 +900,6 @@ describe("#541 Rockwell: the notice is told in Rockwell Webinar and Rockwell Ann
     const webinar = [...db.rows.values()].find((row) => row.room === "webinars")!;
     expect([...webinar.copies.keys()]).not.toContain("rockwell");
     expect([...webinar.copies.keys()]).not.toContain("rockwell-announcements");
-    expect(webinar.copies.size).toBe(CHAT_ROOMS.length - 6); // not Webinars, Public Webinar, Admins, Gainers, or the two Rockwell rooms
+    expect(webinar.copies.size).toBe(CHAT_ROOMS.length - 10); // not Webinars, Public Webinar, Admins, Gainers, the two Rockwell rooms, or the four IC rooms
   });
 });

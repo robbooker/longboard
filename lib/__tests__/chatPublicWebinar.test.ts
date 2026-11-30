@@ -229,6 +229,7 @@ describe("#549 Public-only restrictions (Reader, DMs, attachments, AI, polls, pa
       { kind: "Other SS tier", access: ssOtherTier, publicOnly: false, reader: true, dm: true, attach: true, ai: true, polls: true, summaryRoomsNonEmpty: true },
       { kind: "Club buyer", access: clubOnly, publicOnly: false, reader: true, dm: true, attach: true, ai: true, polls: true, summaryRoomsNonEmpty: true },
       { kind: "Rockwell-only", access: rockwellOnly, publicOnly: false, reader: true, dm: true, attach: true, ai: true, polls: true, summaryRoomsNonEmpty: true },
+      { kind: "IC-only", access: { ...none, member: ["ic"] }, publicOnly: false, reader: true, dm: true, attach: true, ai: true, polls: true, summaryRoomsNonEmpty: true },
       { kind: "Public-only guest", access: publicOnly, publicOnly: true, reader: false, dm: false, attach: false, ai: false, polls: false, summaryRoomsNonEmpty: false },
       { kind: "Empty access ({})", access: emptyAccess, publicOnly: true, reader: false, dm: false, attach: false, ai: false, polls: false, summaryRoomsNonEmpty: false },
       { kind: "No-entitlement access", access: none, publicOnly: true, reader: false, dm: false, attach: false, ai: false, polls: false, summaryRoomsNonEmpty: false },

@@ -44,6 +44,12 @@ const NAV_GROUPS: ReadonlyArray<{
     slugs: ["rockwell", "rockwell-announcements"],
     names: { rockwell: "Webinar", "rockwell-announcements": "Announcements" },
   },
+  {
+    label: "IC Short Sellers",
+    fold: "ic",
+    slugs: ["ic-chat", "ic-webinar", "ic-announcements", "short-selling-news"],
+    names: { "ic-chat": "Chat", "ic-webinar": "Webinar", "ic-announcements": "Announcements" },
+  },
   { label: "Recordings", fold: "recordings", slugs: ["lb-recordings", "ss-recordings", "club-recordings"] },
 ];
 

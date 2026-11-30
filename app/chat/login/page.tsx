@@ -14,6 +14,8 @@ export default async function ChatLogin({
   const query = `room=${room}${params.popout === "1" ? "&popout=1" : ""}${params.stage === "1" ? "&stage=1" : ""}`;
   const rockwellFirst = room === "rockwell" || room === "rockwell-announcements";
   const rockwellStage = room === "rockwell" && parseJoinStage(params.stage);
+  const icFirst = room === "ic-chat" || room === "ic-webinar" || room === "ic-announcements" || room === "short-selling-news";
+  const icStage = room === "ic-webinar" && parseJoinStage(params.stage);
   const webinarFirst = room === "public-webinar";
   const webinarStage = room === "public-webinar" && parseJoinStage(params.stage);
   const rockwellOption = (
@@ -23,6 +25,18 @@ export default async function ChatLogin({
         <span aria-hidden="true">↗</span>
       </span>
       <span className={styles.optionDetail}>Team members · sign in with your email</span>
+      <span className={styles.optionAction}>
+        Sign in with your email <span aria-hidden="true">→</span>
+      </span>
+    </a>
+  );
+  const icOption = (
+    <a className={icFirst ? styles.option : `${styles.option} ${styles.secondary}`} href={icStage ? "/join/ic?room=ic-webinar&stage=1" : "/join/ic"}>
+      <span className={styles.optionTop}>
+        <strong>IC Short Sellers</strong>
+        <span aria-hidden="true">↗</span>
+      </span>
+      <span className={styles.optionDetail}>Inner Circle members · sign in with your email</span>
       <span className={styles.optionAction}>
         Sign in with your email <span aria-hidden="true">→</span>
       </span>
@@ -76,6 +90,7 @@ export default async function ChatLogin({
           <p className={styles.subheading}>Choose your membership to get started.</p>
           {webinarFirst && webinarOption}
           {rockwellFirst && rockwellOption}
+          {icFirst && icOption}
           <Link className={styles.option} href={`/login?next=${encodeURIComponent(`/chat?${query}`)}`}>
             <span className={styles.optionTop}>
               <strong>Longboard</strong>
@@ -107,6 +122,7 @@ export default async function ChatLogin({
             </span>
           </a>
           {!rockwellFirst && rockwellOption}
+          {!icFirst && icOption}
           {!webinarFirst && webinarOption}
           <p className={styles.linkNote}>
             <strong>Have both?</strong> Sign in with Longboard, then connect ShortScout from the chat menu.

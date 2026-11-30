@@ -149,12 +149,12 @@ describe("who can open them: one rule for both rooms", () => {
   });
   it("the rooms come after the ones a member already had, so nobody's first room changes", () => {
     const rooms = allowedChatRooms(both);
-    expect(rooms.slice(-3)).toEqual(["rockwell", "rockwell-announcements", "public-webinar"]);
+    expect(rooms.slice(-7)).toEqual(["rockwell", "rockwell-announcements", "ic-chat", "ic-webinar", "ic-announcements", "short-selling-news", "public-webinar"]);
     expect(rooms[0]).toBe("main");
     expect(allowedChatRooms(granted)).toEqual(["rockwell", "rockwell-announcements", "public-webinar"]);
   });
-  it("a member without them never sees them, not even as a locked row; Admins is the only other such room", () => {
-    expect(CHAT_ROOMS.map((room) => room.slug).filter(roomHiddenWhenLocked)).toEqual(["rockwell", "rockwell-announcements", "admins"]);
+  it("a member without them never sees them, not even as a locked row; Admins and IC are the only other such rooms", () => {
+    expect(CHAT_ROOMS.map((room) => room.slug).filter(roomHiddenWhenLocked)).toEqual(["rockwell", "rockwell-announcements", "ic-chat", "ic-webinar", "ic-announcements", "short-selling-news", "admins"]);
   });
 });
 

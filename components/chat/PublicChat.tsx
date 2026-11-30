@@ -2385,6 +2385,10 @@ function PublicChatContent({
                 ? "Public webinars & open chat"
               : room === "rockwell"
                 ? "Rockwell Team webinars & chat"
+              : room === "ic-chat"
+                ? "IC Short Sellers open chat"
+              : room === "ic-webinar"
+                ? "IC Short Sellers webinars & chat"
               : room === "ai-insights"
                 ? "What the AI learned from SS · Replies only"
               : room === "admins"
@@ -2412,6 +2416,10 @@ function PublicChatContent({
               ? "Public Webinar"
             : room === "rockwell"
               ? "Rockwell Webinar"
+            : room === "ic-chat"
+              ? "IC Short Sellers Chat"
+            : room === "ic-webinar"
+              ? "IC Short Sellers Webinar"
             : room === "ai-insights"
               ? "AI Insights"
             : room === "admins"
@@ -3224,15 +3232,19 @@ function PublicChatContent({
                       <strong>
                         {repliesOnly && !roomPaused
                           ? "Replies only"
-                          : readOnlyAnnouncement && !roomPaused && !club
-                            ? "Admin posts only"
-                            : "Read-only"}
+                          : room === "short-selling-news" && !roomPaused
+                            ? "Read-only"
+                            : readOnlyAnnouncement && !roomPaused && !club
+                              ? "Admin posts only"
+                              : "Read-only"}
                       </strong>
                       <span>
                         {repliesOnly && !roomPaused
                           ? "The AI posts here each trading day at 8:30 PM New York time. Tap Reply under a post to ask it a question; it answers in the thread."
                           : club && !roomPaused
                           ? "The #1 stock of the day posts here from 6:45 AM Central, with updates every 15 minutes until 8:45 AM Central if it changes. Admins post club announcements here too. You can react."
+                          : room === "short-selling-news" && !roomPaused
+                            ? "You can react to posts. Replies are off. New posts appear in your notification bell."
                           : recordings && !roomPaused
                           ? "You can react to recordings. Only admins can post. Replies are disabled."
                           : whatsNew && !roomPaused

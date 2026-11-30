@@ -23,6 +23,10 @@ export const ROOM_LABELS = {
   "public-webinar": "PUBLIC WEBINAR",
   rockwell: "ROCKWELL WEBINAR",
   "rockwell-announcements": "ROCKWELL ANNOUNCEMENT",
+  "ic-chat": "IC SHORT SELLERS CHAT",
+  "ic-webinar": "IC SHORT SELLERS WEBINAR",
+  "ic-announcements": "IC SHORT SELLERS ANNOUNCEMENT",
+  "short-selling-news": "SHORT SELLING NEWS",
   "ai-insights": "AI INSIGHTS",
   admins: "ADMINS",
 };

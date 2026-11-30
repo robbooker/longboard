@@ -242,6 +242,8 @@ export async function POST(request: NextRequest) {
     return json({ error: "Replies are disabled in recording channels." }, 403);
   if (isWhatsNewRoom(roomSlug) && payload.replyTo != null)
     return json({ error: "Replies are off in What's New?" }, 403);
+  if (roomSlug === "short-selling-news" && payload.replyTo != null)
+    return json({ error: "Replies are off in Short Selling News." }, 403);
   if (action !== "session" && action !== "react" && !canWriteChatRoom(auth.access, roomSlug, auth))
     return json(
       {
@@ -250,9 +252,11 @@ export async function POST(request: NextRequest) {
             ? "Gainers is a read-only broadcast channel."
             : roomSlug === "club"
               ? "Booker Stock Club is a read-only channel."
-              : roomSlug === "whats-new"
-                ? "Only admins can post in What's New?"
-                : "Only admins can post in announcement and recording channels.",
+              : roomSlug === "short-selling-news"
+                ? "Short Selling News is a read-only channel."
+                : roomSlug === "whats-new"
+                  ? "Only admins can post in What's New?"
+                  : "Only admins can post in announcement and recording channels.",
       },
       403,
     );

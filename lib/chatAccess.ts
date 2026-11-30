@@ -77,6 +77,19 @@ export function rockwellRoomAccess(access: ChatEntitlements): boolean {
 }
 
 /**
+ * #550: who can open the four IC Short Sellers rooms ("ic-chat", "ic-webinar",
+ * "ic-announcements", "short-selling-news"). One rule for all four:
+ *  - an active "ic" entitlement (the owner's Inner Circle list, granted on /admin/members), OR
+ *  - the SS chat (access.shortscout, i.e. ShortScout mastermind).
+ * Admins are handled before this helper; bots follow only their explicit botRooms list.
+ * Mirrors public.chat_account_has_ic (20261201120000_chat_ic_short_sellers.sql).
+ */
+export function icRoomAccess(access: ChatEntitlements): boolean {
+  if (access.botRooms) return false;
+  return accessHasEntitlement(access, "ic") || !!access.shortscout;
+}
+
+/**
  * #549: who can open the Public Webinar room ("public-webinar"): every signed-in non-bot chat
  * account that holds a real membership (Longboard, any paid ShortScout tier) or any active
  * entitlement (Booker Stock Club, Rockwell, public-webinar, or future doors). An account with no
@@ -158,6 +171,8 @@ export function allowedChatRooms(access: ChatEntitlements): ChatRoom[] {
   if (access.shortscout) rooms.push("ai-insights");
   // #541: Rockwell's webinar room (open chat) and its announcements room (admins post). One rule for both.
   if (rockwellRoomAccess(access)) rooms.push("rockwell", "rockwell-announcements");
+  // #550: IC Short Sellers (four rooms). One rule for all four; IC-only accounts land on ic-chat first.
+  if (icRoomAccess(access)) rooms.push("ic-chat", "ic-webinar", "ic-announcements", "short-selling-news");
   // #549: Public Webinar: appended last so nobody's default first room changes.
   if (publicWebinarRoomAccess(access)) rooms.push("public-webinar");
   return rooms;
@@ -192,13 +207,13 @@ export function canCreateChatPolls(access: ChatEntitlements): boolean {
   return !isPublicOnlyAccount(access);
 }
 
-export type ChatSearchRoom = "main" | "social" | "shortscout" | "developers" | "lb-review" | "runner-watch" | "webinars" | "public-webinar" | "rockwell" | "admins";
+export type ChatSearchRoom = "main" | "social" | "shortscout" | "developers" | "lb-review" | "runner-watch" | "webinars" | "public-webinar" | "rockwell" | "ic-chat" | "ic-webinar" | "admins";
 
-/** Search includes only the conversation rooms this member can read (Developers added in #322, Webinars in #537, Rockwell in #541, Public Webinar in #549). */
+/** Search includes only the conversation rooms this member can read (Developers #322, Webinars #537, Rockwell #541, Public Webinar #549, IC Short Sellers #550). */
 export function allowedChatSearchRooms(access: ChatEntitlements): ChatSearchRoom[] {
   return allowedChatRooms(access).filter(
     (room): room is ChatSearchRoom =>
-      room === "main" || room === "social" || room === "shortscout" || room === "developers" || room === "lb-review" || room === "runner-watch" || room === "webinars" || room === "public-webinar" || room === "rockwell" || room === "admins",
+      room === "main" || room === "social" || room === "shortscout" || room === "developers" || room === "lb-review" || room === "runner-watch" || room === "webinars" || room === "public-webinar" || room === "rockwell" || room === "ic-chat" || room === "ic-webinar" || room === "admins",
   );
 }
 
@@ -216,6 +231,8 @@ export type ChatWriteSource = { apiToken?: boolean; agent?: unknown };
 export function canWriteChatRoom(access: ChatEntitlements, room: ChatRoom, source?: ChatWriteSource) {
   if (room === "gainers" || !canAccessChatRoom(access, room)) return false;
   if (room === "club") return access.admin && !access.botRooms && !!source && !source.apiToken && !source.agent;
+  // #550: Short Selling News is read-only for members; admins and bot accounts listing the room may post.
+  if (room === "short-selling-news") return access.admin || !!access.botRooms?.includes("short-selling-news");
   return !isAnnouncementRoom(room) || access.admin;
 }
 

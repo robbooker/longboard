@@ -68,14 +68,33 @@ export const STAGE_COPY_FROM_ROOMS: readonly ChatRoom[] = ["webinars", "public-w
  */
 export const ROCKWELL_STAGE_ROOM: ChatRoom = "rockwell";
 export const ROCKWELL_ROOMS: readonly ChatRoom[] = ["rockwell", "rockwell-announcements"];
+/**
+ * #550: IC Short Sellers isolation. An ic-webinar live notice copies silently into ic-chat and
+ * ic-announcements ONLY (never short-selling-news, never any non-IC room). Non-IC broadcasts
+ * (webinars, public-webinar, rockwell) never copy into any of the four IC rooms. Enforced in
+ * the database too (chat_stage_broadcast_copy_post, 20261201120000_chat_ic_short_sellers.sql).
+ */
+export const IC_STAGE_ROOM: ChatRoom = "ic-webinar";
+export const IC_ROOMS: readonly ChatRoom[] = ["ic-chat", "ic-webinar", "ic-announcements", "short-selling-news"];
 export const stageCopyRooms = (room: ChatRoom): ChatRoom[] =>
   room === ROCKWELL_STAGE_ROOM
     ? ["rockwell-announcements"]
-    : room === "public-webinar"
-      ? ANNOUNCE_ROOMS.filter((slug) => slug !== "admins" && slug !== "public-webinar" && !ROCKWELL_ROOMS.includes(slug))
-      : room === STAGE_COPY_FROM
-        ? ANNOUNCE_ROOMS.filter((slug) => slug !== "admins" && slug !== STAGE_COPY_FROM && slug !== "public-webinar" && !ROCKWELL_ROOMS.includes(slug))
-        : [];
+    : room === IC_STAGE_ROOM
+      ? ["ic-chat", "ic-announcements"]
+      : room === "public-webinar"
+        ? ANNOUNCE_ROOMS.filter(
+            (slug) => slug !== "admins" && slug !== "public-webinar" && !ROCKWELL_ROOMS.includes(slug) && !IC_ROOMS.includes(slug),
+          )
+        : room === STAGE_COPY_FROM
+          ? ANNOUNCE_ROOMS.filter(
+              (slug) =>
+                slug !== "admins" &&
+                slug !== STAGE_COPY_FROM &&
+                slug !== "public-webinar" &&
+                !ROCKWELL_ROOMS.includes(slug) &&
+                !IC_ROOMS.includes(slug),
+            )
+          : [];
 /** #537: a copy's message id, worked out from its notice and its room, so two servers ask for the same one. */
 export const stageCopyId = (noticeId: string, room: ChatRoom) => uuidFrom(`stage-live-copy:${noticeId}:${room}`);
 
