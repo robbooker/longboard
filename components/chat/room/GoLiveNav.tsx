@@ -166,6 +166,7 @@ export default function GoLiveNav({
             <a
               key={item.slug}
               href={webinarHostHref(item.slug)}
+              title={item.name}
               className={styles.goLiveRow}
               data-golive-row={item.slug}
               data-golive-today={todayRun ? "true" : undefined}
