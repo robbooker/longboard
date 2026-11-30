@@ -433,6 +433,12 @@ try {
     await page.waitForSelector('[data-sidebar-fold="free"]', { visible: true, timeout: 60000 * scale });
     await sleep(400);
 
+    // Direct messages and Apps are drawn a moment after the rooms (their own reads): wait for both
+    // headings before reading the sidebar, or a slow machine reads it without them.
+    await page.waitForFunction(
+      () => ['apps', 'dms'].every((fold) => document.querySelector(`#chat-room-navigation [data-sidebar-fold="${fold}"], nav [data-sidebar-fold="${fold}"]`)),
+      { timeout: 60000 * scale },
+    );
     const data = await readSidebar(page);
     assert.equal(data.overflow, false, 'club buyer desktop: no horizontal overflow');
     const groups = extractProductGroups(data.items);
