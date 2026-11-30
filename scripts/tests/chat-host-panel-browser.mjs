@@ -487,7 +487,10 @@ try {
   });
 
   await alice.page.goto(`${base}/chat?room=main&stage=1`, { waitUntil: 'domcontentloaded' });
-  const popoutBtn = '[data-host-panel-popout="main"]';
+  // The host view's own button: the room header has one too ("Host panel"), which is on the page
+  // before the stage opens, so the bare attribute could match either.
+  await alice.page.waitForSelector('[data-stage-root]', { timeout: 60_000 * scale });
+  const popoutBtn = '[data-stage-root] [data-host-panel-popout="main"]';
   await alice.page.waitForSelector(popoutBtn, { visible: true, timeout: 60_000 * scale });
   assert.equal(await alice.page.$eval(popoutBtn, (e) => e.textContent.trim()), 'Pop out host panel');
 
