@@ -295,6 +295,11 @@ export type PublicChatProps = {
   apps?: ChatAppId[];
   /** #454: this account has developer access (lib/chatDeveloperAccess.ts): the Developers link in Pages. */
   developerAccess?: boolean;
+  /** #549: false for public-webinar-only sign-ins (no DMs, file uploads, AI routes, or poll creation). */
+  canUseDms?: boolean;
+  canAttach?: boolean;
+  canUseAi?: boolean;
+  canCreatePolls?: boolean;
 };
 function PublicChatContent({
   pane,
@@ -320,6 +325,10 @@ function PublicChatContent({
   stageVideo = false,
   apps,
   developerAccess = false,
+  canUseDms = true,
+  canAttach = true,
+  canUseAi = true,
+  canCreatePolls = true,
   allowedRooms: initialAllowedRooms = ["main", "social"],
   serverSession = false,
   canLinkShortScout: initialCanLinkShortScout = false,
@@ -2372,6 +2381,8 @@ function PublicChatContent({
                 ? "The #1 stock of the day · Read-only"
               : room === "webinars"
                 ? "Live webinars for all members"
+              : room === "public-webinar"
+                ? "Public webinars & open chat"
               : room === "rockwell"
                 ? "Rockwell Team webinars & chat"
               : room === "ai-insights"
@@ -2397,6 +2408,8 @@ function PublicChatContent({
               ? "Booker Stock Club"
             : room === "webinars"
               ? "Webinars"
+            : room === "public-webinar"
+              ? "Public Webinar"
             : room === "rockwell"
               ? "Rockwell Webinar"
             : room === "ai-insights"
@@ -2485,6 +2498,10 @@ function PublicChatContent({
 
     const summary = parseSummaryCommand(nextBody, room);
     if (summary) {
+      if (!canUseAi) {
+        setError("Summaries aren't available on a webinar-only sign-in.");
+        return;
+      }
       if (uploads.files.length) {
         setError("Remove attachments before requesting a summary.");
         return;
@@ -2802,6 +2819,7 @@ function PublicChatContent({
             showGainersPages={showGainersPages}
             apps={pane || !accountId || !member ? undefined : apps}
             showDevelopersLink={!pane && !!accountId && !!member && developerAccess}
+            canUseDms={canUseDms}
             openPageId={pageShown ? chatPage!.id : null}
             onOpenPage={openChatPage}
             navigationBusy={sendState === "loading" || !!adminAction}
@@ -2916,9 +2934,10 @@ function PublicChatContent({
           <div className={styles.searchPane} hidden={!searchActive || pageShown || inlineDm}>
             {(searchVisited || (searchActive && !inlineDm)) && (
               <ChatSearch
-                key={JSON.stringify([accountId, member?.id, room, allowedRooms])}
+                key={JSON.stringify([accountId, member?.id, room, allowedRooms, canUseAi])}
                 room={room}
                 allowedRooms={allowedRooms}
+                canUseSemanticSearch={canUseAi}
                 onOpen={openSearchResult}
                 canOpen={(slug) => slug === room || (!pane && allowedRooms.includes(slug as ChatRoom))}
               />
@@ -3196,6 +3215,9 @@ function PublicChatContent({
                       pane={!!pane}
                       recordings={recordings}
                       announcement={announcement}
+                      canAttach={canAttach}
+                      canUseSummaries={canUseAi}
+                      canCreatePolls={canCreatePolls}
                     />
                   ) : !gainers ? (
                     <div className={styles.readOnlyFooter}>
@@ -3297,6 +3319,8 @@ function PublicChatContent({
             room={room}
             paused={roomPaused}
             readOnly={readOnlyAnnouncement}
+            canAttach={canAttach}
+            canCreatePolls={canCreatePolls}
             isAdmin={isAdmin}
             depth={replyDepth}
             onBack={backReplies}
@@ -3970,7 +3994,7 @@ export default function PublicChat(props: PublicChatProps) {
             {kept && kept.selection.id < selection.id && roomView(kept.selection, false)}
             {roomView(selection, true)}
             {kept && kept.selection.id > selection.id && roomView(kept.selection, false)}
-            {member && (!props.pane || props.pane.conversationId) && (
+            {member && props.canUseDms !== false && (!props.pane || props.pane.conversationId) && (
               <DirectInbox
                 notificationActive={props.pane?.active !== false}
                 skipLatestRef={dmSkipLatest}

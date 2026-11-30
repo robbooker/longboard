@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { requireChatUser } from "@/lib/chatAuth";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { AI_INSIGHTS_REPLIES_ONLY } from "@/lib/chatAiInsightsText";
-import { canAccessChatRoom, canStartChatPost, canWriteChatRoom } from "@/lib/chatAccess";
+import { canAccessChatRoom, canCreateChatPolls, canStartChatPost, canWriteChatRoom } from "@/lib/chatAccess";
 import { CHAT_UUID } from "@/lib/chatMembers";
 import { parseChatRoom, roomRepliesOff, type ChatRoom } from "@/lib/publicChat";
 import { publishRoomEventAfterResponse } from "@/lib/chatRealtimePublish";
@@ -73,6 +73,8 @@ export async function POST(req: NextRequest) {
   }
 
   if (action === "create") {
+    if (!canCreateChatPolls(auth.access))
+      return json({ error: "polls_not_allowed", message: "Creating polls isn't available on a webinar-only sign-in." }, 403);
     if (!canWriteChatRoom(auth.access, room, auth))
       return json({ error: "room_read_only", message: "Only admins can post in this room." }, 403);
     const reply = p.replyTo ?? null;

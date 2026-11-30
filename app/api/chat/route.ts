@@ -1,7 +1,7 @@
 import { isRecordingRoom, isWhatsNewRoom } from "@/lib/publicChat";
 import { processChatPushJobs } from "@/lib/chatPush";
 import { stageRecordingAfterPost } from "@/lib/chatStageRecordingServer";
-import { canAccessChatRoom, canStartChatPost, canWriteChatRoom } from "@/lib/chatAccess";
+import { canAccessChatRoom, canStartChatPost, canUploadChatAttachments, canWriteChatRoom } from "@/lib/chatAccess";
 import { AI_INSIGHTS_REPLIES_ONLY } from "@/lib/chatAiInsightsText";
 import { answerAiInsightsReply } from "@/lib/chatAiInsightsAnswers";
 import { readPublicRoomState, requestOriginAllowed } from "@/lib/chatAdmin";
@@ -277,6 +277,8 @@ export async function POST(request: NextRequest) {
   }
   if (agent && action === "react" && !agent.react)
     return json({ error: "reactions_not_allowed", message: "This agent may not react." }, 403);
+  if (action === "send" && Array.isArray(payload.attachmentIds) && payload.attachmentIds.length && !canUploadChatAttachments(auth.access))
+    return json({ error: "files_not_allowed", message: "File uploads aren't available on a webinar-only sign-in." }, 403);
   if (action === "send") return send(admin, auth.user.id, roomSlug, payload, timing, agent);
 
   if (action !== "session") {

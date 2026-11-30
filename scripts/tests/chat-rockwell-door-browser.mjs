@@ -164,7 +164,7 @@ try {
     assert.equal(team.heading, 'Rockwell Team');
     assert.deepEqual(team.rows, [['rockwell', 'Webinar', null], ['rockwell-announcements', 'Announcements', null]], 'Webinar and Announcements are open under Rockwell Team');
     const openRooms = list.filter(x => x.room && x.locked === null).map(x => x.room);
-    assert.deepEqual(openRooms, ['rockwell', 'rockwell-announcements'], 'only the two Rockwell rooms are open');
+    assert.deepEqual(openRooms, ['public-webinar', 'rockwell', 'rockwell-announcements'], 'only Public Webinar and the two Rockwell rooms are open');
   }
   const POST_BODY = 'Hello from the Rockwell Team email door!';
   await typeAndSend(ruth.page, COMPOSER, POST_BODY);
@@ -226,15 +226,16 @@ try {
     assert.equal(url.searchParams.get('room'), 'rockwell');
     assert.equal(url.searchParams.get('stage'), '1');
     const options = await chooserOptions(out.page);
-    assert.equal(options.length, 4, 'chooser has four options');
+    assert.equal(options.length, 5, 'chooser has five options');
     assert.deepEqual(options[0], { title: 'Rockwell Team', href: '/join/rockwell?stage=1' }, 'Rockwell Team is FIRST with /join/rockwell?stage=1');
   }
   await out.page.goto(`${base}/chat?room=main`, { waitUntil: 'domcontentloaded' });
   await out.page.waitForFunction(() => location.pathname === '/chat/login' && new URL(location.href).searchParams.get('room') === 'main', { timeout: 60000 * scale });
   {
     const options = await chooserOptions(out.page);
-    assert.equal(options.length, 4, 'chooser has four options');
-    assert.deepEqual(options.at(-1), { title: 'Rockwell Team', href: '/join/rockwell' }, 'for room=main, Rockwell Team is LAST with /join/rockwell');
+    assert.equal(options.length, 5, 'chooser has five options');
+    assert.deepEqual(options[3], { title: 'Rockwell Team', href: '/join/rockwell' }, 'for room=main, Rockwell Team is after Booker Stock Club with /join/rockwell');
+    assert.deepEqual(options.at(-1), { title: 'Just here for a webinar?', href: '/join/webinar' }, 'for room=main, webinar option is LAST');
   }
 
   // 5. Club-only email and unknown email refused at /join/rockwell; no email sent.

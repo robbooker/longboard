@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChatAuthResult } from "./chatAuth";
-import { canAccessChatRoom, canWriteChatRoom } from "./chatAccess";
+import { canAccessChatRoom, canUploadChatAttachments, canWriteChatRoom } from "./chatAccess";
 import { readPublicRoomState } from "./chatAdmin";
 import { findChatMember, CHAT_UUID } from "./chatMembers";
 import { parseChatRoom } from "./publicChat";
@@ -38,6 +38,8 @@ export async function attachmentAccess(
   scope: { room_slug?: string | null; conversation_id?: string | null },
   write = false,
 ) {
+  if (write && !canUploadChatAttachments(auth.access))
+    throw new AttachmentError("File uploads aren't available on a webinar-only sign-in.", 403);
   const member = await findChatMember(db, auth.user.id);
   if (!member) throw new AttachmentError("Choose your chat name first.", 403);
   if (scope.room_slug && scope.conversation_id) throw new AttachmentError("Choose one conversation or room.");

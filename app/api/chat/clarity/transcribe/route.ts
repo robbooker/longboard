@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireChatUser } from "@/lib/chatAuth";
+import { canUseChatAi } from "@/lib/chatAccess";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { resolveClarityConversation } from "@/lib/clarity/pair";
 import { transcribeVoice } from "@/lib/chatTranscription";
@@ -25,6 +26,7 @@ export async function POST(req: NextRequest) {
     return json({ error: "That recording is too long. Keep dictation under about 4 minutes." }, 413);
   const auth = await requireChatUser(req);
   if (!auth.ok) return json({ error: auth.error }, auth.status);
+  if (!canUseChatAi(auth.access)) return json({ error: "not_found" }, 404);
   const db = createChatAdminClient();
   if (!db) return json({ error: "unavailable" }, 503);
   let form: FormData;

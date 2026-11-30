@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
+import { canUseChatAi } from "@/lib/chatAccess";
 import { audioAccess } from "@/lib/chatAudioAccess";
 import { AttachmentError, CHAT_ATTACHMENT_BUCKET } from "@/lib/chatAttachments";
 import { voiceDuration } from "@/lib/chatVoice";
@@ -44,7 +45,9 @@ export async function POST(req: NextRequest, ctx: Context) {
   if (!requestOriginAllowed(req)) return json({ error: "Origin not allowed." }, 403);
   try {
     const { id } = await ctx.params;
-    const { db, file, member } = await audioAccess(req, id);
+    const { auth, db, file, member } = await audioAccess(req, id);
+    if (!auth?.access || !canUseChatAi(auth.access))
+      return json({ error: "Transcription isn't available on a webinar-only sign-in." }, 403);
     if (!process.env.OPENAI_API_KEY) throw Error("unavailable");
     const token = randomUUID(),
       claim = await db.rpc("claim_chat_transcript", { actor: member.id, file_id: id, token });

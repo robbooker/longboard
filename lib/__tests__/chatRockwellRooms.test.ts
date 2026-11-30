@@ -149,9 +149,9 @@ describe("who can open them: one rule for both rooms", () => {
   });
   it("the rooms come after the ones a member already had, so nobody's first room changes", () => {
     const rooms = allowedChatRooms(both);
-    expect(rooms.slice(-2)).toEqual(["rockwell", "rockwell-announcements"]);
+    expect(rooms.slice(-3)).toEqual(["rockwell", "rockwell-announcements", "public-webinar"]);
     expect(rooms[0]).toBe("main");
-    expect(allowedChatRooms(granted)).toEqual(["rockwell", "rockwell-announcements"]);
+    expect(allowedChatRooms(granted)).toEqual(["rockwell", "rockwell-announcements", "public-webinar"]);
   });
   it("a member without them never sees them, not even as a locked row; Admins is the only other such room", () => {
     expect(CHAT_ROOMS.map((room) => room.slug).filter(roomHiddenWhenLocked)).toEqual(["rockwell", "rockwell-announcements", "admins"]);
@@ -175,8 +175,8 @@ describe("Rockwell: chat is open", () => {
   });
   it("offers live video, search and summaries, as Webinars does", () => {
     expect(isStageRoom("rockwell")).toBe(true);
-    expect(allowedChatSearchRooms(granted)).toEqual(["rockwell"]);
-    expect(chatSearchScopes(allowedChatRooms(granted)).map((scope) => scope.value)).toEqual(["rockwell"]);
+    expect(allowedChatSearchRooms(granted)).toEqual(["rockwell", "public-webinar"]);
+    expect(chatSearchScopes(allowedChatRooms(granted)).map((scope) => scope.value)).toEqual(["public-webinar", "rockwell"]);
     expect(chatSearchScopes(allowedChatRooms({ ...none, shortscoutMember: true })).map((scope) => scope.value)).not.toContain("rockwell");
     expect(roomHasSummaries("rockwell")).toBe(true);
     expect(allowedSummaryRooms(granted)).toContain("rockwell");
@@ -193,7 +193,7 @@ describe("Rockwell: chat is open", () => {
       expect(CARD_DEFINITIONS.video.sources?.(options).some((source) => source.source.startsWith("rockwell"))).toBe(false);
     }
     const options = { rooms, conversations: [], stageVideo: true } as never;
-    expect(CARD_DEFINITIONS.room.sources?.(options).map((source) => source.source)).toEqual(["rockwell", "rockwell-announcements"]);
+    expect(CARD_DEFINITIONS.room.sources?.(options).map((source) => source.source)).toEqual(["public-webinar", "rockwell", "rockwell-announcements"]);
     // (A live-video card is offered for every room a member can read; only a stage room is ever live.)
     expect(CARD_DEFINITIONS.video.sources?.(options).map((source) => source.source)).toContain("rockwell");
   });
@@ -235,7 +235,7 @@ describe("Rockwell Announcements: admins post", () => {
   it("holds the recordings of Rockwell's webinars, and of no other room; a post without a video link is left alone", () => {
     expect(stageRecordingRooms("rockwell-announcements")).toEqual(["rockwell"]);
     expect(stageRecordingRooms("rockwell")).toEqual([]);
-    expect(stageRecordingRooms("club-recordings")).toEqual(["webinars", "club"]);
+    expect(stageRecordingRooms("club-recordings")).toEqual(["webinars", "club", "public-webinar"]);
     expect(stageRecordingFromPost("rockwell-announcements", "Tuesday's webinar https://youtu.be/dQw4w9WgXcQ")).toEqual({ room: "rockwell", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" });
     expect(stageRecordingFromPost("rockwell-announcements", "Trade idea: long ABCD over 4.20, stop 3.95.")).toBeNull();
     expect(stageRecordingFromPost("rockwell-announcements", "Chart: https://www.tradingview.com/x/abc123/")).toBeNull();

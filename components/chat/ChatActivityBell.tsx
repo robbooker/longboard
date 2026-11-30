@@ -37,6 +37,7 @@ const labels = {
   "runner-watch": "Runner Watch",
   club: "Booker Stock Club",
   webinars: "Webinars",
+  "public-webinar": "Public Webinar",
   rockwell: "Rockwell Webinar",
   "rockwell-announcements": "Rockwell Announcements",
   "ai-insights": "AI Insights",

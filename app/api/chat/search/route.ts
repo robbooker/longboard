@@ -1,7 +1,7 @@
 import { withSearchChatNames } from "@/lib/chatNameProjection";
 import { NextRequest, NextResponse } from "next/server";
 import { requireChatUser } from "@/lib/chatAuth";
-import { allowedChatSearchRooms } from "@/lib/chatAccess";
+import { allowedChatSearchRooms, canUseChatAi } from "@/lib/chatAccess";
 import { chatSearchScopeRooms } from "@/lib/chatSearchScopes";
 import { embedChatText } from "@/lib/chatEmbeddings";
 import { createChatAdminClient } from "@/lib/chatAdmin";
@@ -33,6 +33,8 @@ export async function GET(req: NextRequest) {
     )
   )
     return json({ error: "room_forbidden" }, 403);
+  if (mode === "meaning" && !canUseChatAi(auth.access))
+    return json({ error: "semantic_search_unavailable" }, 403);
   const db = createChatAdminClient();
   if (!db) return json({ error: "search_unavailable" }, 503);
   if (mode === "meaning") {

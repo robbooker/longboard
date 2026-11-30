@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { canUploadChatAttachments } from "@/lib/chatAccess";
 import { requireChatUser } from "@/lib/chatAuth";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { CHAT_UUID } from "@/lib/chatMembers";
@@ -17,6 +18,8 @@ export async function POST(req: NextRequest) {
   if (!requestOriginAllowed(req)) return json({ error: "Origin not allowed." }, 403);
   const auth = await requireChatUser(req);
   if (!auth.ok) return json({ error: auth.error }, auth.status);
+  if (!canUploadChatAttachments(auth.access))
+    return json({ error: "File uploads aren't available on a webinar-only sign-in." }, 403);
   const db = createChatAdminClient();
   if (!db) return json({ error: "Uploads unavailable." }, 503);
   // Do not accept uploads unless a scanner has been configured.

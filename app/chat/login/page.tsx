@@ -14,6 +14,8 @@ export default async function ChatLogin({
   const query = `room=${room}${params.popout === "1" ? "&popout=1" : ""}${params.stage === "1" ? "&stage=1" : ""}`;
   const rockwellFirst = room === "rockwell" || room === "rockwell-announcements";
   const rockwellStage = room === "rockwell" && parseJoinStage(params.stage);
+  const webinarFirst = room === "public-webinar";
+  const webinarStage = room === "public-webinar" && parseJoinStage(params.stage);
   const rockwellOption = (
     <a className={rockwellFirst ? styles.option : `${styles.option} ${styles.secondary}`} href={rockwellStage ? "/join/rockwell?stage=1" : "/join/rockwell"}>
       <span className={styles.optionTop}>
@@ -23,6 +25,18 @@ export default async function ChatLogin({
       <span className={styles.optionDetail}>Team members · sign in with your email</span>
       <span className={styles.optionAction}>
         Sign in with your email <span aria-hidden="true">→</span>
+      </span>
+    </a>
+  );
+  const webinarOption = (
+    <a className={webinarFirst ? styles.option : `${styles.option} ${styles.secondary}`} href={webinarStage ? "/join/webinar?stage=1" : "/join/webinar"}>
+      <span className={styles.optionTop}>
+        <strong>Just here for a webinar?</strong>
+        <span aria-hidden="true">↗</span>
+      </span>
+      <span className={styles.optionDetail}>Public Webinar · sign in with your name and email</span>
+      <span className={styles.optionAction}>
+        Join the webinar <span aria-hidden="true">→</span>
       </span>
     </a>
   );
@@ -60,6 +74,7 @@ export default async function ChatLogin({
           <p className={styles.eyebrow}>MEMBER ACCESS</p>
           <h2 id="membership-title">Sign in to chat.</h2>
           <p className={styles.subheading}>Choose your membership to get started.</p>
+          {webinarFirst && webinarOption}
           {rockwellFirst && rockwellOption}
           <Link className={styles.option} href={`/login?next=${encodeURIComponent(`/chat?${query}`)}`}>
             <span className={styles.optionTop}>
@@ -92,6 +107,7 @@ export default async function ChatLogin({
             </span>
           </a>
           {!rockwellFirst && rockwellOption}
+          {!webinarFirst && webinarOption}
           <p className={styles.linkNote}>
             <strong>Have both?</strong> Sign in with Longboard, then connect ShortScout from the chat menu.
           </p>

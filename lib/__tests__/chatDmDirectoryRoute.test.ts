@@ -5,7 +5,7 @@ vi.mock('@/lib/chatAuth',()=>({requireChatUser:mocks.auth}));
 vi.mock('@/lib/chatAdmin',()=>({createChatAdminClient:mocks.admin}));
 import {GET} from '@/app/api/chat/dm-members/route';
 const req=(query='Alice')=>new NextRequest('https://example.test/api/chat/dm-members?q='+encodeURIComponent(query)+'&userId=forged&limit=999');
-beforeEach(()=>{vi.clearAllMocks();mocks.auth.mockResolvedValue({ok:true,user:{id:'verified-account'}});mocks.admin.mockReturnValue({rpc:mocks.rpc});mocks.rpc.mockResolvedValue({data:[]});});
+beforeEach(()=>{vi.clearAllMocks();mocks.auth.mockResolvedValue({ok:true,user:{id:'verified-account'},access:{longboard:true,shortscout:false,admin:false}});mocks.admin.mockReturnValue({rpc:mocks.rpc});mocks.rpc.mockResolvedValue({data:[]});});
 it('requires verified chat access before creating the directory client',async()=>{mocks.auth.mockResolvedValue({ok:false,status:401,error:'unauthenticated'});expect((await GET(req())).status).toBe(401);expect(mocks.admin).not.toHaveBeenCalled();});
 it('uses the verified caller, normalizes search, ignores forged actor/limit, and projects only public identity',async()=>{
  mocks.rpc.mockResolvedValue({data:[{id:'member-id',display_name:'Alice',user_id:'secret-account',email:'secret@example.test',accepts_requests:true}]});const response=await GET(req('  Ａlice  '));

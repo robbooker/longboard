@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { chatLookFromCookies } from "@/lib/chatTheme";
 import { requireChatUser } from "@/lib/chatAuth";
 import { isChatAdmin } from "@/lib/chatRole";
-import { allowedChatRooms } from "@/lib/chatAccess";
+import { allowedChatRooms, canCreateChatPolls, canUploadChatAttachments, canUseChatAi, canUseDirectMessages } from "@/lib/chatAccess";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
 import QuadChat from "@/components/chat/QuadChat";
 import { jetbrainsMono } from "@/lib/fonts/chatTerminalFont";
@@ -42,6 +42,10 @@ export default async function QuadPage() {
       accountId={auth.user.id}
       bootstrap={bootstrap}
       allowedRooms={rooms}
+      canUseDms={canUseDirectMessages(auth.access)}
+      canAttach={canUploadChatAttachments(auth.access)}
+      canUseAi={canUseChatAi(auth.access)}
+      canCreatePolls={canCreateChatPolls(auth.access)}
       serverSession={auth.serverSession}
       isAdmin={isChatAdmin(auth)}
       // #505: live video is set up (LiveKit): a live room's card gets the Watch live button.

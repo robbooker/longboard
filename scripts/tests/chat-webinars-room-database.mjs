@@ -40,8 +40,8 @@ const rejects=async(p,re,m)=>{await assert.rejects(p,re,m);checks++;};
 const NAME='20261127130000_chat_webinars_room';
 const up=await readFile(`${root}supabase/migrations/${NAME}.sql`,'utf8');
 const down=await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`,'utf8');
-// #541 (the Rockwell rooms) changed functions and checks after this migration: it is rolled back first,
-// so this checks the migration against the definitions it was written for (chat-rockwell-rooms-database.mjs checks #541's).
+// #549 (Public Webinar) and #541 (Rockwell) changed functions and checks after this migration: roll them back first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261130120000_chat_public_webinar.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261129120000_chat_rockwell_rooms.down.sql`,'utf8'));
 const [alice,bob,mallory]=people.map(p=>p.id);
 const memberOf=async who=>(await one('select id from longboard_chat_members where user_id=$1',[who])).id;

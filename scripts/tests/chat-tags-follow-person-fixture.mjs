@@ -6,5 +6,5 @@
 // functions it replaces are current, and record_chat_room_mentions is not until #439's is applied.
 // #541's Rockwell rooms (20261129120000) build on #537's and check the same functions, so they are left out as well.
 process.env.CHAT_FIXTURE_PORT||='54639';process.env.CHAT_APP_PORT||='3439';
-process.env.CHAT_FIXTURE_DEFER_MIGRATIONS=[process.env.CHAT_FIXTURE_DEFER_MIGRATIONS,'20261111120000_chat_tags_follow_person.sql','20261111170000_chat_merge_linked_profiles.sql','20261127130000_chat_webinars_room.sql','20261129120000_chat_rockwell_rooms.sql'].filter(Boolean).join(',');
+process.env.CHAT_FIXTURE_DEFER_MIGRATIONS=[process.env.CHAT_FIXTURE_DEFER_MIGRATIONS,'20261111120000_chat_tags_follow_person.sql','20261111170000_chat_merge_linked_profiles.sql','20261127130000_chat_webinars_room.sql','20261129120000_chat_rockwell_rooms.sql','20261130120000_chat_public_webinar.sql'].filter(Boolean).join(',');
 await import('./chat-search-jump-fixture.mjs');

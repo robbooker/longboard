@@ -1,4 +1,4 @@
-import { createHash, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { canAccessChatRoom, type ChatEntitlements } from "@/lib/chatAccess";
 import { accessHasEntitlement, memberKeys } from "@/lib/memberAccess";
@@ -19,7 +19,55 @@ export function doorHasSessionAccess(door: JoinDoorKey, access: ChatEntitlements
 export const CODE_TTL_MS = 10 * 60 * 1000;
 export const CODE_MAX_ATTEMPTS = 5;
 export const CODES_PER_HOUR = 5;
+/** #549: durable per-IP and global hourly limits on open-door code emails (Postgres-backed). */
+export const OPEN_DOOR_IP_PER_HOUR = 8;
+export const OPEN_DOOR_GLOBAL_PER_HOUR = 2000; // a public webinar can bring several hundred sign-ins in a few minutes
 export const CHECKOUT_SESSION_RE = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
+
+/** Extract client IP from reverse-proxy headers (same order as newsletter & csp-report routes). */
+export function clientIpFromHeaders(headers: Pick<Headers, "get">): string {
+  const forwarded = headers.get("x-forwarded-for");
+  const first = forwarded?.split(",")[0]?.trim();
+  return first || headers.get("x-real-ip")?.trim() || "unknown";
+}
+
+const OPEN_DOOR_IP_HMAC_LABEL = "longboard-open-door-ip-v1";
+
+/**
+ * Keyed HMAC-SHA256 of the client IP before sending to Postgres so raw IPs are never stored and
+ * stored hashes cannot be reversed against the IPv4 space without the server secret. Derives its
+ * key from SUPABASE_SERVICE_ROLE_KEY with a fixed domain label (same pattern as lib/chatRadioAccess.ts)
+ * and fails closed (returns null) if the secret is missing.
+ */
+export function openDoorIpHash(
+  headers: Pick<Headers, "get">,
+  secret: string | undefined = process.env.SUPABASE_SERVICE_ROLE_KEY,
+): string | null {
+  if (!secret) return null;
+  const key = createHmac("sha256", secret).update(OPEN_DOOR_IP_HMAC_LABEL).digest();
+  return createHmac("sha256", key).update(clientIpFromHeaders(headers)).digest("hex");
+}
+
+export type OpenDoorSlotResult = "ok" | "ip_rate_limited" | "global_rate_limited" | "unavailable";
+
+/** Claim one durable code-request slot for an open door (enforces both per-IP and global caps). */
+export async function claimOpenDoorCodeSlot(
+  db: SupabaseClient,
+  door: JoinDoorKey,
+  ipHash: string,
+  limits: { ipLimit?: number; globalLimit?: number; windowSeconds?: number } = {},
+): Promise<OpenDoorSlotResult> {
+  const { data, error } = await db.rpc("claim_open_door_code_slot", {
+    p_door: door,
+    p_ip_hash: ipHash,
+    p_ip_limit: limits.ipLimit ?? OPEN_DOOR_IP_PER_HOUR,
+    p_global_limit: limits.globalLimit ?? OPEN_DOOR_GLOBAL_PER_HOUR,
+    p_window_seconds: limits.windowSeconds ?? 3600,
+  });
+  if (error || typeof data !== "string") return "unavailable";
+  if (data === "ok" || data === "ip_rate_limited" || data === "global_rate_limited") return data;
+  return "unavailable";
+}
 
 export function newJoinCode() {
   return String(randomInt(0, 1_000_000)).padStart(6, "0");
@@ -127,6 +175,7 @@ const escapeHtml = (value: string) =>
 /** Build the six-digit code email payload for a door. */
 export function buildJoinCodeEmail(code: string, door: JoinDoorKey = "club") {
   const config = JOIN_DOORS[door];
+  const note = config.codeEmailHtmlNote ?? "It works for 10 minutes. If you didn't ask for it, you can ignore this email.";
   return {
     subject: config.codeEmailSubject(code),
     text: config.codeEmailText(code),
@@ -134,7 +183,7 @@ export function buildJoinCodeEmail(code: string, door: JoinDoorKey = "club") {
 <p style="margin:0 0 12px;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:#a8342e">${escapeHtml(config.codeEmailEyebrow)}</p>
 <p style="margin:0 0 8px;font-size:16px">Your sign-in code:</p>
 <p style="margin:0 0 18px;font-size:32px;font-weight:700;letter-spacing:6px">${escapeHtml(code)}</p>
-<p style="margin:0;font-size:14px;color:#53605a">It works for 10 minutes. If you didn't ask for it, you can ignore this email.</p></div>`,
+<p style="margin:0;font-size:14px;color:#53605a">${escapeHtml(note)}</p></div>`,
     tags: [{ name: "kind", value: config.codeEmailTag }],
   };
 }

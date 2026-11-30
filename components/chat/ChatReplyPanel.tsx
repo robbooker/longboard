@@ -110,6 +110,8 @@ export default function ChatReplyPanel({
   room,
   paused,
   readOnly = false,
+  canAttach = true,
+  canCreatePolls = true,
   isAdmin = false,
   depth,
   draft,
@@ -132,6 +134,8 @@ export default function ChatReplyPanel({
   room: ChatRoom;
   paused: boolean;
   readOnly?: boolean;
+  canAttach?: boolean;
+  canCreatePolls?: boolean;
   isAdmin?: boolean;
   depth: number;
   draft: ReplyDraft;
@@ -1386,37 +1390,41 @@ export default function ChatReplyPanel({
                 </button>
               </div>
             )}
-            <AttachmentPicker uploads={uploads} disabled={paused || readOnly} />
+            {canAttach && <AttachmentPicker uploads={uploads} disabled={paused || readOnly} />}
             <div className={composerStyles.bar}>
-              <GifComposer
-                buttonClassName={composerStyles.add}
-                disabled={paused || readOnly}
-                extras={[
-                  ...(body.trim() || uploads.files.length
-                    ? [
-                        {
-                          key: "voice",
-                          label: (
-                            <>
-                              <ChatIcon name="mic" /> Voice message
-                            </>
-                          ),
-                          onSelect: () => voiceStart.current?.(),
-                        },
-                      ]
-                    : []),
-                  // #328: a poll in this thread.
-                  ...(memberId ? [{ key: "poll", label: "📊 Poll", onSelect: () => setPollOpen(true) }] : []),
-                ]}
-                onAttach={() => uploads.input.current?.click()}
-                onAdd={(url) => {
-                  const next = appendToDraft(body, url);
-                  if (next === null) return false;
-                  draft.body = next;
-                  setBody(next);
-                  return true;
-                }}
-              />
+              {(canAttach || canCreatePolls) && (
+                <GifComposer
+                  buttonClassName={composerStyles.add}
+                  disabled={paused || readOnly}
+                  extras={[
+                    ...(canAttach && (body.trim() || uploads.files.length)
+                      ? [
+                          {
+                            key: "voice",
+                            label: (
+                              <>
+                                <ChatIcon name="mic" /> Voice message
+                              </>
+                            ),
+                            onSelect: () => voiceStart.current?.(),
+                          },
+                        ]
+                      : []),
+                    // #328/#549: a poll in this thread (members only).
+                    ...(canCreatePolls && memberId
+                      ? [{ key: "poll", label: "📊 Poll", onSelect: () => setPollOpen(true) }]
+                      : []),
+                  ]}
+                  onAttach={canAttach ? () => uploads.input.current?.click() : undefined}
+                  onAdd={(url) => {
+                    const next = appendToDraft(body, url);
+                    if (next === null) return false;
+                    draft.body = next;
+                    setBody(next);
+                    return true;
+                  }}
+                />
+              )}
               <div className={composerStyles.field}>
                 <MentionTextarea
                   data-chat-composer
@@ -1446,7 +1454,7 @@ export default function ChatReplyPanel({
                     event.preventDefault();
                     if (!event.repeat && !sending.current) event.currentTarget.form?.requestSubmit();
                   }}
-                  onPaste={uploads.paste}
+                  onPaste={canAttach ? uploads.paste : undefined}
                   id={inputId}
                   inputRef={input}
                   value={body}
@@ -1469,14 +1477,16 @@ export default function ChatReplyPanel({
                     (!body.trim() && !uploads.ids.length)
                   }
                 />
-                <VoiceRecorder
-                  key={parent.id}
-                  uploads={uploads}
-                  disabled={paused || readOnly}
-                  micClassName={composerStyles.mic}
-                  hideMic={Boolean(body.trim()) || uploads.files.length > 0}
-                  startRef={voiceStart}
-                />
+                {canAttach && (
+                  <VoiceRecorder
+                    key={parent.id}
+                    uploads={uploads}
+                    disabled={paused || readOnly}
+                    micClassName={composerStyles.mic}
+                    hideMic={Boolean(body.trim()) || uploads.files.length > 0}
+                    startRef={voiceStart}
+                  />
+                )}
               </div>
             </div>
             <ComposerLinkPreview body={body} />
@@ -1488,7 +1498,7 @@ export default function ChatReplyPanel({
           </form>
         )}
         {/* Mounted only while open, so its buttons stay out of the panel's focus loop. */}
-        {parent && !readOnly && !parent.reply_to_id && memberId && pollOpen && (
+        {canCreatePolls && parent && !readOnly && !parent.reply_to_id && memberId && pollOpen && (
           <ChatPollComposer
             room={room}
             replyTo={parent.id}

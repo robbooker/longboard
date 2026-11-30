@@ -53,7 +53,7 @@ export type MemberEntitlement = {
   purchase_id: string | null;
   starts_at: string;
   ends_at: string | null;
-  granted_by: "stripe" | "admin";
+  granted_by: "stripe" | "admin" | "public-door";
   granted_by_user: string | null;
   note: string | null;
   revoked_at: string | null;

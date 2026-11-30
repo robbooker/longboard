@@ -10,6 +10,7 @@ export const CHAT_SEARCH_SCOPES = [
   { value: "lb-review", label: "LB Review", rooms: ["lb-review"] },
   { value: "runner-watch", label: "Runner Watch", rooms: ["runner-watch"] },
   { value: "webinars", label: "Webinars", rooms: ["webinars"] },
+  { value: "public-webinar", label: "Public Webinar", rooms: ["public-webinar"] },
   { value: "rockwell", label: "Rockwell Webinar", rooms: ["rockwell"] },
   { value: "admins", label: "Admins", rooms: ["admins"] },
 ] as const;
