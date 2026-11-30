@@ -349,8 +349,9 @@ const RoomMessageRow = memo(function RoomMessageRow({
           message={message}
           room={room}
           own={own}
-          // #457: in Booker Stock Club an admin changes only their own posts, never a stock-pick card.
-          admin={isAdmin && room !== "gainers" && room !== "club"}
+          // #457: in Booker Stock Club a stock-pick card (any bot post) never changes. #562: members
+          // chat there during a webinar, so an admin can remove a person's post, as in any room.
+          admin={isAdmin && room !== "gainers" && (room !== "club" || !message.bot_slug)}
           paused={roomPaused}
           onEdited={onEdited}
           onDeleted={onDeleted}

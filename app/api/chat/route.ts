@@ -1,7 +1,8 @@
 import { isRecordingRoom, isWhatsNewRoom } from "@/lib/publicChat";
 import { processChatPushJobs } from "@/lib/chatPush";
 import { stageRecordingAfterPost } from "@/lib/chatStageRecordingServer";
-import { canAccessChatRoom, canStartChatPost, canUploadChatAttachments, canWriteChatRoom } from "@/lib/chatAccess";
+import { canAccessChatRoom, canChatInLiveClub, canStartChatPost, canUploadChatAttachments, canWriteChatRoom } from "@/lib/chatAccess";
+import { CLUB_CHAT_CLOSED, CLUB_CHAT_NO_FILES, clubWebinarLive } from "@/lib/chatClubLive";
 import { AI_INSIGHTS_REPLIES_ONLY } from "@/lib/chatAiInsightsText";
 import { answerAiInsightsReply } from "@/lib/chatAiInsightsAnswers";
 import { readPublicRoomState, requestOriginAllowed } from "@/lib/chatAdmin";
@@ -244,14 +245,27 @@ export async function POST(request: NextRequest) {
     return json({ error: "Replies are off in What's New?" }, 403);
   if (roomSlug === "short-selling-news" && payload.replyTo != null)
     return json({ error: "Replies are off in Short Selling News." }, 403);
-  if (action !== "session" && action !== "react" && !canWriteChatRoom(auth.access, roomSlug, auth))
+  const admin = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  // #562: a member (not otherwise allowed to post there) chats in Booker Stock Club while a webinar
+  // is live in the room: words only, and only posts of their own.
+  let clubChat = false;
+  if (action !== "session" && action !== "react" && !canWriteChatRoom(auth.access, roomSlug, auth)) {
+    if (roomSlug === "club" && action === "send" && canChatInLiveClub(auth.access, auth)) {
+      clubChat = await clubWebinarLive(admin);
+    }
+    if (!clubChat)
     return json(
       {
         error:
           roomSlug === "gainers"
             ? "Gainers is a read-only broadcast channel."
             : roomSlug === "club"
-              ? "Booker Stock Club is a read-only channel."
+              ? canChatInLiveClub(auth.access, auth)
+                ? CLUB_CHAT_CLOSED
+                : "Booker Stock Club is a read-only channel."
               : roomSlug === "short-selling-news"
                 ? "Short Selling News is a read-only channel."
                 : roomSlug === "whats-new"
@@ -260,14 +274,13 @@ export async function POST(request: NextRequest) {
       },
       403,
     );
+  }
+  if (clubChat && Array.isArray(payload.attachmentIds) && payload.attachmentIds.length)
+    return json({ error: "files_not_allowed", message: CLUB_CHAT_NO_FILES }, 403);
 
   // #482: members only reply in AI Insights; new posts are the AI's and admins' (browser only).
-  if (action === "send" && payload.replyTo == null && !canStartChatPost(auth.access, roomSlug, auth))
+  if (action === "send" && payload.replyTo == null && !clubChat && !canStartChatPost(auth.access, roomSlug, auth))
     return json({ error: "replies_only", message: AI_INSIGHTS_REPLIES_ONLY }, 403);
-
-  const admin = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
 
   // #450: an agent posts only in its post rooms, replies only when threads are on, never files.
   const agent = auth.agent;
