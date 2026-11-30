@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 const m = vi.hoisted(() => ({ publish: vi.fn(), channel: vi.fn(), tokenRequest: vi.fn(), auth: vi.fn() }));
-vi.mock("ably", () => ({
-  Rest: class {
-    channels = { get: (name: string) => (m.channel(name), { publish: m.publish }) };
-    auth = { createTokenRequest: m.tokenRequest };
-  },
+vi.mock("@ably/pubsub-server", () => ({
+  createHttpClient: () => ({
+    channels: { get: (name: string) => (m.channel(name), { publish: m.publish }) },
+    auth: { createTokenRequest: m.tokenRequest },
+  }),
 }));
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: m.auth }));
 import { publishedRow, publishRoomEvent, publishRoomEventAfterResponse } from "@/lib/chatRealtimePublish";

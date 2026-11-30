@@ -27,7 +27,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import http from 'node:http';
-import msgpack from '@ably/msgpack-js';
+import { MsgPack as msgpack } from '@ably/pubsub-device/msgpack';
 import {AccessToken} from 'livekit-server-sdk';
 import puppeteer from 'puppeteer';
 import {signIn} from './browser-login.mjs';

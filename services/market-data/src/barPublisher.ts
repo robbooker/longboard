@@ -1,4 +1,4 @@
-import * as Ably from "ably";
+import { createRealtimeClient } from "@ably/pubsub-server";
 import type { Config } from "./config.js";
 import type { Logger } from "./logger.js";
 import { chartChannelName, type NormalizedBar } from "./marketTypes.js";
@@ -25,7 +25,7 @@ export function createBarPublisher(config: Config, logger: Logger): BarPublisher
     throw new Error("ABLY_API_KEY is required when MARKET_DATA_PUBLISH_MODE=ably");
   }
 
-  const client = new Ably.Realtime({
+  const client = createRealtimeClient({
     key: config.ablyApiKey,
     clientId: "longboard-market-data",
   });

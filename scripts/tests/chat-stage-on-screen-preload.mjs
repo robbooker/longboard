@@ -11,7 +11,7 @@ https.request=function(...args){
  let url=null,options={},callback;
  for(const a of args){if(typeof a==='string'||a instanceof URL)url=new URL(String(a));else if(typeof a==='function')callback=a;else if(a&&typeof a==='object')options=a;}
  const host=url?.hostname||options.hostname||String(options.host||'').split(':')[0];
- if(!/(^|\.)ably\.(io|net|com)$/.test(host))return original.apply(this,args);
+ if(!/(^|\.)ably(-realtime)?\.(io|net|com)$/.test(host))return original.apply(this,args);
  const {agent:_a,createConnection:_c,servername:_s,...rest}=options;
  const redirected={...rest,protocol:'http:',hostname:HUB.host,host:HUB.host,port:HUB.port,path:url?url.pathname+url.search:options.path};
  return callback?http.request(redirected,callback):http.request(redirected);
