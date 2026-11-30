@@ -79,16 +79,22 @@ export default function GainersRowNews({
               <span className={styles.rowNewsWire} data-row-news-wire>
                 {item.source || "—"}
               </span>
-              <a
-                className={styles.rowNewsLink}
-                href={item.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-row-news-link
-                onClick={(event) => event.stopPropagation()}
-              >
-                {item.title}
-              </a>
+              {item.url ? (
+                <a
+                  className={styles.rowNewsLink}
+                  href={item.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-row-news-link
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  {item.title}
+                </a>
+              ) : (
+                <span className={styles.rowNewsLink} data-row-news-title>
+                  {item.title}
+                </span>
+              )}
             </li>
           ))}
         </ol>

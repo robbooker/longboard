@@ -45,6 +45,7 @@ type SelectClient = {
 };
 
 const safeUrl = (value: unknown) => {
+  if (value === "" || value === null || value === undefined) return "";
   if (typeof value !== "string") return null;
   try {
     const url = new URL(value);
@@ -81,7 +82,7 @@ export async function withGainersAlertNews<T extends { id: string; removed?: boo
         typeof row.alert_message_id !== "string" ||
         typeof row.title !== "string" ||
         !row.title.trim() ||
-        !url
+        url === null
       )
         continue;
       if (typeof row.published_at !== "string" || !Number.isFinite(Date.parse(row.published_at))) continue;
