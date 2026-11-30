@@ -6,6 +6,8 @@ import { isAnnouncementRoom, type ChatRoom } from "./publicChat";
  * Nothing folded is the default, so a new device or a cleared browser shows every group open.
  */
 export const SIDEBAR_FOLD_GROUPS = [
+  // #563: admin-only "Go live" webinar list at the very top of the sidebar.
+  "golive",
   "pinned",
   "rooms",
   "announcements",

@@ -30,7 +30,7 @@ it('coalesces simultaneous requests from the same principal only',async()=>{
  const read=createRequestContextReader();const a=read.longboard(admin(rpc),'u','one'),b=read.longboard(admin(rpc),'u','one');await read.longboard(admin(rpc),'u','two');await read.session(admin(rpc),'one');
  expect(rpc).toHaveBeenCalledTimes(3);release({data:{mode:'ok',user,boardroom:false,shortscout:ready}});expect(await a).toBe(await b);
 });
-// #522: the live video token reads who is asking fresh, never from the 30-second memory.
+// #522/#557: the live video token reads who is asking fresh, never from the 5-minute memory.
 it('a fresh read is never answered from the kept answer, for a Longboard sign-in and a chat sign-in',async()=>{
  const saved=process.env.CHAT_SESSION_CACHE;delete process.env.CHAT_SESSION_CACHE;
  try{

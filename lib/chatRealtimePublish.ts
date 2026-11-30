@@ -1,4 +1,4 @@
-import * as Ably from "ably";
+import { createHttpClient, type PubSubHttpClient } from "@ably/pubsub-server";
 import { after } from "next/server";
 import {
   chatAblyKey,
@@ -92,7 +92,7 @@ async function eventNumbers(
   }
 }
 
-let client: Ably.Rest | null = null;
+let client: PubSubHttpClient | null = null;
 /**
  * Best-effort fan-out to a room's Ably channel. Never throws: the database stays the
  * source of truth and subscribers still reconcile on a timer if a publish is lost.
@@ -101,7 +101,7 @@ export async function publishRoomEvent(room: ChatRoom, event: ChatRealtimeEvent)
   const key = chatAblyKey();
   if (!key || chatRealtimeRollout(process.env.CHAT_ABLY_ROLLOUT) === "off") return;
   try {
-    client ??= new Ably.Rest({ key });
+    client ??= createHttpClient({ key });
     const { head, seq } = await eventNumbers(room, event);
     const payload = {
       ...(event.kind === "message" ? { ...event, row: publishedRow(event.row) } : event),

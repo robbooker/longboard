@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 const m = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), publish: vi.fn(), media: vi.fn() }));
 vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: () => ({ rpc: m.rpc, from: m.from }) }));
 vi.mock("@/lib/chatAttachmentMedia", () => ({ withAttachmentMedia: m.media }));
-vi.mock("ably", () => ({ Rest: class { channels = { get: () => ({ publish: m.publish }) }; } }));
+vi.mock("@ably/pubsub-server", () => ({ createHttpClient: () => ({ channels: { get: () => ({ publish: m.publish }) } }) }));
 import { readEvents } from "@/lib/chatReads/events";
 import { publishRoomEvent } from "@/lib/chatRealtimePublish";
 import type { ChatAuthResult } from "@/lib/chatAuth";

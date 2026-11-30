@@ -2845,6 +2845,7 @@ function PublicChatContent({
             member={member}
             allowedRooms={allowedRooms}
             isAdmin={isAdmin}
+            stageVideo={stageVideo}
             canLinkShortScout={canLinkShortScout}
             roomCounts={roomBadges}
             presenceReady={presenceReady}
