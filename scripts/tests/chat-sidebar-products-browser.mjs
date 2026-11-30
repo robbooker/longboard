@@ -1,26 +1,42 @@
-// #546 Chat sidebar grouped by product (including addendum folding `webinars` into `club` as
-// "Alerts + Webinars"), on this test's own ports (localhost:3546, database 127.0.0.1:54746).
+// #546 Chat sidebar grouped by product (rounds 1–3, including addendum folding `webinars` into
+// `club` as "Alerts + Webinars" and round 3 showing unowned sold products locked and linking to
+// /chat/access?product=<fold>), on this test's own ports (localhost:3546, database 127.0.0.1:54746).
 // Synthetic users only.
 //
 // Checks:
 //  1. Admin (desktop 1440x1200 + phone 390x844): exact 10 product headings and rows in exact
-//     order, Short Selling News once (under SS Mastermind, not IC Short Sellers), Features under
-//     Community, Gainers Table & News Feed under Gainers, no ic-webinar or webinars rows, Go live
-//     list has 5 rows (ic-chat, no ic-webinar/webinars), quick switcher (Ctrl+K) uses product
-//     order + product hints and omits ic-webinar and webinars.
-//  2. LB Boardroom member (desktop 1440x1200): exact 7 product headings (no SS Mastermind, no IC
-//     Short Sellers, no Admin, no empty headings).
-//  3. Club-only buyer (desktop 1440x1200): ONLY Booker Stock Club (Alerts + Webinars, Recordings),
-//     Gainers (Alerts, Gainers Table, News Feed), and Free Area (Public Webinar), plus unchanged
-//     non-room items (FAQ, Apps, Pages, Direct messages); no empty headings, no other products.
-//  4. IC-list only member: ONLY IC Short Sellers (Chat + Webinars, Announcements, Short Selling
-//     News) and Free Area (Public Webinar); Short Selling News appears once.
+//     order (none locked), Short Selling News once (under SS Mastermind, not IC Short Sellers),
+//     Features under Community, Gainers Table & News Feed under Gainers, no ic-webinar or webinars
+//     rows, Go live list has 5 rows (ic-chat, no ic-webinar/webinars), quick switcher (Ctrl+K) uses
+//     product order + product hints and omits ic-webinar and webinars.
+//  2. LB Boardroom member (desktop 1440x1200): SS Mastermind and IC Short Sellers show as locked
+//     products (1 locked row each -> /chat/access?product=...); LB, Club, Rockwell, Options,
+//     Gainers, Community, Free Area open; no Admin.
+//  3. Club-only buyer (desktop 1440x1200): LB Boardroom, SS Mastermind, IC Short Sellers, Rockwell
+//     Team, and The Options Guy each show as locked products (1 locked main row each -> /chat/access)
+//     in product order; Booker Stock Club (Alerts + Webinars, Recordings), Gainers, Free Area open;
+//     folding a locked product works; clicking a locked row opens /chat/access?product=ss with
+//     "Get access to SS Mastermind" and support@robbooker.com; Back to chat returns to /chat;
+//     /chat/access?product=club (owned) redirects to /chat?room=club; /chat/access?product=unknown
+//     shows the general access page.
+//  4. IC-list only member: IC Short Sellers open (with Short Selling News once) and Free Area open;
+//     the other 5 sold products show as locked products; Gainers, Community, Admin hidden.
+//  5. Lapsed / annual-tier ShortScout sign-in: keeps Round-2 exception (SS Mastermind locked with
+//     shortscout + ai-insights linking to /api/chat/login/start?room=...); LB Boardroom partly owned
+//     (main locked -> /chat/access?product=lb); IC, Rockwell, Options locked -> /chat/access.
+//  6. Public-webinar guest (desktop 1440x1200): all 6 sold products show as locked products
+//     (1 locked main row each -> /chat/access?product=...) + Free Area (Public Webinar open);
+//     Gainers, Community, Admin hidden.
+//  7. Signed-out visitor hitting /chat/access?product=ss redirects to /chat/login?room=shortscout.
 //
 // With CHAT_SHOT_DIR set, saves into that folder:
 //  - sidebar-admin-desktop.png (1440x1200)
 //  - sidebar-lb-member-desktop.png (1440x1200)
 //  - sidebar-club-buyer-desktop.png (1440x1200)
+//  - sidebar-guest-desktop.png (1440x1200)
 //  - sidebar-admin-phone.png (390x844)
+//  - access-page-desktop.png (1440x900)
+//  - access-page-phone.png (390x844)
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -65,6 +81,8 @@ const readSidebar = (page) =>
             kind: 'heading',
             fold: e.getAttribute('data-sidebar-fold'),
             label: (e.querySelector('[class*="name"]')?.textContent ?? '').trim(),
+            accessibleText: (e.textContent ?? '').replace(/\s+/g, ' ').trim(),
+            locked: e.getAttribute('data-locked') === 'true',
           };
         }
         const href = e.getAttribute('href') ?? '';
@@ -94,7 +112,7 @@ const extractProductGroups = (items) => {
   for (const item of items) {
     if (item.kind === 'heading') {
       if (PRODUCT_FOLDS.has(item.fold)) {
-        current = { fold: item.fold, label: item.label, rows: [] };
+        current = { fold: item.fold, label: item.label, lockedProduct: item.locked, rows: [] };
         groups.push(current);
       } else {
         current = null;
@@ -107,7 +125,7 @@ const extractProductGroups = (items) => {
   return groups;
 };
 
-// Seed clean display names and synthetic club-only + IC-only accounts.
+// Seed clean display names and synthetic club-only, IC-only, lapsed ShortScout, and public-guest accounts.
 await sql(`update profiles set role='admin' where email='alice@example.test'`);
 await sql(`update profiles set role='user' where email in ('bob@example.test','mallory@example.test')`);
 await sql(`update longboard_chat_members m set display_name=n.name from (values('alice@example.test','Admin Host'),('bob@example.test','Sample Member'),('mallory@example.test','Second Member')) n(email,name),profiles p where p.email=n.email and m.user_id=p.id`);
@@ -145,6 +163,12 @@ const icToken = await seedMemberSession(
   'IC Member',
   ['ic'],
 );
+const guestToken = await seedMemberSession(
+  '00000000-0000-4000-8000-000000054604',
+  'webinar-guest@example.test',
+  'Webinar Guest',
+  ['public-webinar'],
+);
 
 // Seed a lapsed/other-tier ShortScout sign-in (annual tier: shortscoutMember=true, shortscout=false).
 const SS_LAPSED_ID = '00000000-0000-4000-8000-000000054603';
@@ -166,6 +190,7 @@ const browser = await puppeteer.launch({
   args: ['--no-sandbox'],
 });
 const DESKTOP = { width: 1440, height: 1200 };
+const ACCESS_DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844, isMobile: true, hasTouch: true };
 
 const newPage = async (viewport = DESKTOP) => {
@@ -187,10 +212,18 @@ const shot = async (page, name) => {
   await page.screenshot({ path: join(shots, `${name}.png`) });
 };
 
+const lockedProductGroup = (fold, label, rowLabel) => ({
+  fold,
+  label,
+  lockedProduct: true,
+  rows: [[`/chat/access?product=${fold}`, rowLabel, true]],
+});
+
 const EXPECTED_ADMIN_GROUPS = [
   {
     fold: 'lb',
     label: 'LB Boardroom',
+    lockedProduct: false,
     rows: [
       ['main', 'Chat + Webinars', false],
       ['lb-announcements', 'Announcements', false],
@@ -202,6 +235,7 @@ const EXPECTED_ADMIN_GROUPS = [
   {
     fold: 'ss',
     label: 'SS Mastermind',
+    lockedProduct: false,
     rows: [
       ['shortscout', 'Chat + Webinars', false],
       ['ai-insights', 'AI Insights', false],
@@ -213,6 +247,7 @@ const EXPECTED_ADMIN_GROUPS = [
   {
     fold: 'ic',
     label: 'IC Short Sellers',
+    lockedProduct: false,
     rows: [
       ['ic-chat', 'Chat + Webinars', false],
       ['ic-announcements', 'Announcements', false],
@@ -221,6 +256,7 @@ const EXPECTED_ADMIN_GROUPS = [
   {
     fold: 'club',
     label: 'Booker Stock Club',
+    lockedProduct: false,
     rows: [
       ['club', 'Alerts + Webinars', false],
       ['club-recordings', 'Recordings', false],
@@ -229,6 +265,7 @@ const EXPECTED_ADMIN_GROUPS = [
   {
     fold: 'rockwell',
     label: 'Rockwell Team',
+    lockedProduct: false,
     rows: [
       ['rockwell', 'Chat + Webinars', false],
       ['rockwell-announcements', 'Announcements', false],
@@ -237,11 +274,13 @@ const EXPECTED_ADMIN_GROUPS = [
   {
     fold: 'options',
     label: 'The Options Guy',
+    lockedProduct: false,
     rows: [['options-alerts', 'Alerts', false]],
   },
   {
     fold: 'gainers',
     label: 'Gainers',
+    lockedProduct: false,
     rows: [
       ['gainers', 'Alerts', false],
       ['page:gainers-table', 'Gainers Table', false],
@@ -251,6 +290,7 @@ const EXPECTED_ADMIN_GROUPS = [
   {
     fold: 'community',
     label: 'Community',
+    lockedProduct: false,
     rows: [
       ['social', 'Social (LB + SS)', false],
       ['developers', 'Developers', false],
@@ -260,11 +300,13 @@ const EXPECTED_ADMIN_GROUPS = [
   {
     fold: 'free',
     label: 'Free Area',
+    lockedProduct: false,
     rows: [['public-webinar', 'Public Webinar', false]],
   },
   {
     fold: 'admin',
     label: 'Admin',
+    lockedProduct: false,
     rows: [['admins', 'Admins', false]],
   },
 ];
@@ -281,7 +323,7 @@ try {
     const data = await readSidebar(page);
     assert.equal(data.overflow, false, 'admin desktop: no horizontal overflow');
     const groups = extractProductGroups(data.items);
-    assert.deepEqual(groups, EXPECTED_ADMIN_GROUPS, 'admin desktop: exact 10 product groups & rows in order');
+    assert.deepEqual(groups, EXPECTED_ADMIN_GROUPS, 'admin desktop: exact 10 product groups & rows in order (none locked)');
 
     // Retired rooms absent; Short Selling News once; Go live has 5 rows (ic-chat, no ic-webinar or webinars).
     const roomLinks = data.items.filter((i) => i.kind === 'link' && i.room).map((i) => i.room);
@@ -359,10 +401,22 @@ try {
     assert.equal(data.overflow, false, 'LB member desktop: no horizontal overflow');
     const groups = extractProductGroups(data.items);
     assert.deepEqual(
-      groups.map((g) => g.fold),
-      ['lb', 'club', 'rockwell', 'options', 'gainers', 'community', 'free'],
-      'LB Boardroom member sees exact 7 product groups (no SS, IC, or Admin)',
+      groups.map((g) => [g.fold, g.lockedProduct]),
+      [
+        ['lb', false],
+        ['ss', true],
+        ['ic', true],
+        ['club', false],
+        ['rockwell', false],
+        ['options', false],
+        ['gainers', false],
+        ['community', false],
+        ['free', false],
+      ],
+      'LB Boardroom member sees SS Mastermind & IC Short Sellers locked (in product order), other 7 open, no Admin',
     );
+    assert.deepEqual(groups.find((g) => g.fold === 'ss'), lockedProductGroup('ss', 'SS Mastermind', 'Chat + Webinars'));
+    assert.deepEqual(groups.find((g) => g.fold === 'ic'), lockedProductGroup('ic', 'IC Short Sellers', 'Chat + Webinars'));
     assert.equal(groups.every((g) => g.rows.length > 0), true, 'no empty heading for LB member');
     await shot(page, 'sidebar-lb-member-desktop');
 
@@ -370,7 +424,8 @@ try {
     await context.close();
   }
 
-  // 3. Club-only buyer (desktop 1440x1200): ONLY Booker Stock Club, Gainers, Free Area (+ non-room items).
+  // 3. Club-only buyer (desktop 1440x1200): 5 locked sold products + Booker Stock Club, Gainers, Free Area open;
+  //    folding a locked product, clicking through to /chat/access, Back to chat, owned redirect, unknown product.
   {
     const { context, page, errors } = await newPage(DESKTOP);
     await context.setCookie({ name: 'lb-chat-session', value: clubToken, url: base, httpOnly: true });
@@ -384,17 +439,24 @@ try {
     assert.deepEqual(
       groups,
       [
+        lockedProductGroup('lb', 'LB Boardroom', 'Chat + Webinars'),
+        lockedProductGroup('ss', 'SS Mastermind', 'Chat + Webinars'),
+        lockedProductGroup('ic', 'IC Short Sellers', 'Chat + Webinars'),
         {
           fold: 'club',
           label: 'Booker Stock Club',
+          lockedProduct: false,
           rows: [
             ['club', 'Alerts + Webinars', false],
             ['club-recordings', 'Recordings', false],
           ],
         },
+        lockedProductGroup('rockwell', 'Rockwell Team', 'Chat + Webinars'),
+        lockedProductGroup('options', 'The Options Guy', 'Alerts'),
         {
           fold: 'gainers',
           label: 'Gainers',
+          lockedProduct: false,
           rows: [
             ['gainers', 'Alerts', false],
             ['page:gainers-table', 'Gainers Table', false],
@@ -404,11 +466,16 @@ try {
         {
           fold: 'free',
           label: 'Free Area',
+          lockedProduct: false,
           rows: [['public-webinar', 'Public Webinar', false]],
         },
       ],
-      'club-only buyer sees ONLY Booker Stock Club, Gainers, and Free Area',
+      'club-only buyer sees 5 locked sold products in order + Booker Stock Club, Gainers, Free Area open',
     );
+    // Accessible name on locked headings includes ", locked".
+    const ssHeading = data.items.find((i) => i.kind === 'heading' && i.fold === 'ss');
+    assert.equal(ssHeading?.accessibleText, 'SS Mastermind, locked', 'locked heading exposes accessible ", locked" name');
+
     // Unchanged non-room sections still present for club buyer (Apps: Reader + Gainer Balloons, Direct messages).
     const headings = data.items.filter((i) => i.kind === 'heading').map((i) => i.fold);
     for (const nonRoom of ['apps', 'dms']) {
@@ -416,11 +483,97 @@ try {
     }
     await shot(page, 'sidebar-club-buyer-desktop');
 
+    // Quick switcher lists ONLY openable rooms (no locked sold products).
+    await page.keyboard.down('Control');
+    await page.keyboard.press('k');
+    await page.keyboard.up('Control');
+    await page.waitForSelector('dialog[aria-label="Jump to a room or conversation"][open] [role="option"]', { timeout: 30000 * scale });
+    const clubSwitcher = await page.$$eval('dialog[open] [role="option"]', (opts) =>
+      opts.map((o) => (o.querySelector('span')?.textContent ?? '').trim()),
+    );
+    assert.equal(clubSwitcher.includes('SS Mastermind'), false, 'quick switcher omits locked SS Mastermind');
+    assert.equal(clubSwitcher.includes('LB'), false, 'quick switcher omits locked LB');
+    assert.equal(clubSwitcher.includes('Booker Stock Club'), true, 'quick switcher includes open Booker Stock Club');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+
+    // Folding a locked product works like any other group.
+    await page.click('[data-sidebar-fold="ss"]');
+    await page.waitForFunction(
+      () => document.querySelector('[data-sidebar-fold="ss"]')?.getAttribute('aria-expanded') === 'false',
+    );
+    assert.equal(
+      await page.evaluate(() => [...document.querySelectorAll('a[href="/chat/access?product=ss"]')].some((e) => e.checkVisibility())),
+      false,
+      'folded locked product hides its row',
+    );
+    await page.click('[data-sidebar-fold="ss"]');
+    await page.waitForFunction(
+      () => document.querySelector('[data-sidebar-fold="ss"]')?.getAttribute('aria-expanded') === 'true',
+    );
+
+    // Clicking a locked row opens /chat/access?product=ss in the same tab.
+    await page.click('#chat-room-navigation a[href="/chat/access?product=ss"]');
+    await page.waitForFunction(() => location.pathname === '/chat/access', { timeout: 60000 * scale });
+    await page.waitForSelector('[data-product-access-card]', { visible: true, timeout: 60000 * scale });
+    const accessUrl = new URL(page.url());
+    assert.equal(accessUrl.pathname, '/chat/access');
+    assert.equal(accessUrl.searchParams.get('product'), 'ss');
+    const accessInfo = await page.evaluate(() => ({
+      heading: document.querySelector('h1')?.textContent?.trim() ?? '',
+      body: document.body.innerText,
+      mailto: document.querySelector('a[href^="mailto:"]')?.getAttribute('href') ?? '',
+      backHref: document.querySelector('a[href="/chat"]')?.getAttribute('href') ?? '',
+      overflow: document.documentElement.scrollWidth > window.innerWidth,
+    }));
+    assert.equal(accessInfo.heading, 'Get access to SS Mastermind');
+    assert.match(accessInfo.body, /support@robbooker\.com/);
+    assert.match(accessInfo.mailto, /^mailto:support@robbooker\.com(\?|$)/);
+    assert.equal(accessInfo.backHref, '/chat');
+    assert.equal(accessInfo.overflow, false, 'access page desktop: no horizontal overflow');
+
+    await page.setViewport(ACCESS_DESKTOP);
+    await shot(page, 'access-page-desktop');
+    await page.setViewport(PHONE);
+    await sleep(300);
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
+      false,
+      'access page phone: no horizontal overflow',
+    );
+    await shot(page, 'access-page-phone');
+    await page.setViewport(DESKTOP);
+
+    // Back to chat returns to /chat.
+    await page.click('a[href="/chat"]');
+    await page.waitForFunction(() => location.pathname === '/chat', { timeout: 60000 * scale });
+    assert.equal(new URL(page.url()).pathname, '/chat', 'Back to chat returns to /chat');
+
+    // Visiting /chat/access?product=club (owned) redirects straight to /chat?room=club.
+    await page.goto(`${base}/chat/access?product=club`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(
+      () => location.pathname === '/chat' && new URL(location.href).searchParams.get('room') === 'club',
+      { timeout: 60000 * scale },
+    );
+
+    // Unknown product shows the general access page.
+    await page.goto(`${base}/chat/access?product=unknown`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('[data-product-access-card]', { visible: true, timeout: 60000 * scale });
+    assert.equal(
+      await page.$eval('h1', (e) => e.textContent.trim()),
+      'Get access to more rooms',
+      'unknown product renders general access heading',
+    );
+    assert.match(
+      await page.$eval('a[href^="mailto:"]', (e) => e.getAttribute('href')),
+      /^mailto:support@robbooker\.com(\?|$)/,
+    );
+
     assert.deepEqual(errors, [], `club buyer page errors: ${errors.join('; ')}`);
     await context.close();
   }
 
-  // 4. IC-list only member: ONLY IC Short Sellers (with Short Selling News) and Free Area.
+  // 4. IC-list only member: IC Short Sellers (with Short Selling News) & Free Area open; other 5 sold products locked.
   {
     const { context, page, errors } = await newPage(DESKTOP);
     await context.setCookie({ name: 'lb-chat-session', value: icToken, url: base, httpOnly: true });
@@ -433,30 +586,37 @@ try {
     assert.deepEqual(
       groups,
       [
+        lockedProductGroup('lb', 'LB Boardroom', 'Chat + Webinars'),
+        lockedProductGroup('ss', 'SS Mastermind', 'Chat + Webinars'),
         {
           fold: 'ic',
           label: 'IC Short Sellers',
+          lockedProduct: false,
           rows: [
             ['ic-chat', 'Chat + Webinars', false],
             ['ic-announcements', 'Announcements', false],
             ['short-selling-news', 'Short Selling News', false],
           ],
         },
+        lockedProductGroup('club', 'Booker Stock Club', 'Alerts + Webinars'),
+        lockedProductGroup('rockwell', 'Rockwell Team', 'Chat + Webinars'),
+        lockedProductGroup('options', 'The Options Guy', 'Alerts'),
         {
           fold: 'free',
           label: 'Free Area',
+          lockedProduct: false,
           rows: [['public-webinar', 'Public Webinar', false]],
         },
       ],
-      'IC-only member sees ONLY IC Short Sellers (with Short Selling News once) and Free Area',
+      'IC-only member sees IC Short Sellers (with Short Selling News once) & Free Area open, other 5 sold products locked',
     );
 
     assert.deepEqual(errors, [], `IC-only page errors: ${errors.join('; ')}`);
     await context.close();
   }
 
-  // 5. Lapsed / annual-tier ShortScout sign-in: sees SS Mastermind with Chat + Webinars locked (recovery link without link=1)
-  // and AI Insights locked; hidden-when-locked SS rows stay hidden.
+  // 5. Lapsed / annual-tier ShortScout sign-in: keeps Round-2 exception for SS Mastermind recovery;
+  //    LB Boardroom is partly owned (main locked -> /chat/access?product=lb); IC, Rockwell, Options locked -> /chat/access.
   {
     const { context, page, errors } = await newPage(DESKTOP);
     await context.setCookie({ name: 'lb-chat-session', value: ssLapsedToken, url: base, httpOnly: true });
@@ -466,26 +626,90 @@ try {
 
     const data = await readSidebar(page);
     const groups = extractProductGroups(data.items);
-    const ssGroup = groups.find((g) => g.fold === 'ss');
     assert.deepEqual(
-      ssGroup,
+      groups.find((g) => g.fold === 'lb'),
+      {
+        fold: 'lb',
+        label: 'LB Boardroom',
+        lockedProduct: false,
+        rows: [
+          ['/chat/access?product=lb', 'Chat + Webinars', true],
+          ['lb-review', 'LB Review', false],
+          ['runner-watch', 'Runner Watch', false],
+        ],
+      },
+      'lapsed ShortScout sign-in sees partly owned LB Boardroom with locked main -> /chat/access?product=lb',
+    );
+    assert.deepEqual(
+      groups.find((g) => g.fold === 'ss'),
       {
         fold: 'ss',
         label: 'SS Mastermind',
+        lockedProduct: true,
         rows: [
           ['/api/chat/login/start?room=shortscout', 'Chat + Webinars', true],
           ['/api/chat/login/start?room=ai-insights', 'AI Insights', true],
         ],
       },
-      'lapsed ShortScout sign-in keeps SS Mastermind with locked Chat + Webinars recovery link (no link=1) and no hidden-when-locked rows',
+      'lapsed ShortScout sign-in keeps SS Mastermind recovery links (no link=1) and no hidden-when-locked rows',
     );
-    assert.equal(groups.some((g) => g.fold === 'ic' || g.fold === 'rockwell' || g.fold === 'options' || g.fold === 'admin'), false);
+    assert.deepEqual(groups.find((g) => g.fold === 'ic'), lockedProductGroup('ic', 'IC Short Sellers', 'Chat + Webinars'));
+    assert.deepEqual(groups.find((g) => g.fold === 'rockwell'), lockedProductGroup('rockwell', 'Rockwell Team', 'Chat + Webinars'));
+    assert.deepEqual(groups.find((g) => g.fold === 'options'), lockedProductGroup('options', 'The Options Guy', 'Alerts'));
+    assert.equal(groups.some((g) => g.fold === 'admin'), false);
 
     assert.deepEqual(errors, [], `lapsed ShortScout page errors: ${errors.join('; ')}`);
     await context.close();
   }
 
-  console.log('PASS chat-sidebar-products: admin desktop/phone, LB member, club-only buyer, IC-only member, lapsed ShortScout sign-in, quick switcher, no empty headings, Short Selling News once.');
+  // 6. Public-webinar guest (desktop 1440x1200): all 6 sold products locked + Free Area open; no Gainers/Community/Admin.
+  {
+    const { context, page, errors } = await newPage(DESKTOP);
+    await context.setCookie({ name: 'lb-chat-session', value: guestToken, url: base, httpOnly: true });
+    await page.goto(`${base}/chat?room=public-webinar`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('[data-sidebar-fold="free"]', { visible: true, timeout: 60000 * scale });
+    await sleep(400);
+
+    const data = await readSidebar(page);
+    assert.equal(data.overflow, false, 'public guest desktop: no horizontal overflow');
+    const groups = extractProductGroups(data.items);
+    assert.deepEqual(
+      groups,
+      [
+        lockedProductGroup('lb', 'LB Boardroom', 'Chat + Webinars'),
+        lockedProductGroup('ss', 'SS Mastermind', 'Chat + Webinars'),
+        lockedProductGroup('ic', 'IC Short Sellers', 'Chat + Webinars'),
+        lockedProductGroup('club', 'Booker Stock Club', 'Alerts + Webinars'),
+        lockedProductGroup('rockwell', 'Rockwell Team', 'Chat + Webinars'),
+        lockedProductGroup('options', 'The Options Guy', 'Alerts'),
+        {
+          fold: 'free',
+          label: 'Free Area',
+          lockedProduct: false,
+          rows: [['public-webinar', 'Public Webinar', false]],
+        },
+      ],
+      'public-webinar guest sees all 6 sold products locked in order + Free Area open',
+    );
+    await shot(page, 'sidebar-guest-desktop');
+
+    assert.deepEqual(errors, [], `public guest page errors: ${errors.join('; ')}`);
+    await context.close();
+  }
+
+  // 7. Signed-out visitor hitting /chat/access?product=ss redirects to /chat/login?room=shortscout.
+  {
+    const { context, page, errors } = await newPage(ACCESS_DESKTOP);
+    await page.goto(`${base}/chat/access?product=ss`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(
+      () => location.pathname === '/chat/login' && new URL(location.href).searchParams.get('room') === 'shortscout',
+      { timeout: 60000 * scale },
+    );
+    assert.deepEqual(errors, [], `signed-out /chat/access page errors: ${errors.join('; ')}`);
+    await context.close();
+  }
+
+  console.log('PASS chat-sidebar-products: admin desktop/phone, LB member, club-only buyer (+ /chat/access flow & folding), IC-only member, lapsed ShortScout sign-in, public guest, signed-out /chat/access redirect.');
 } finally {
   await browser.close();
 }

@@ -5,7 +5,9 @@ import { foldedRoomTotals } from "@/lib/chatSidebarFold";
 import {
   SIDEBAR_PRODUCT_GROUPS,
   SIDEBAR_RETIRED_ROOMS,
+  SIDEBAR_SOLD_PRODUCT_FOLDS,
   SIDEBAR_TOP_ROOM,
+  isSoldProductFold,
   quickSwitcherRooms,
   sidebarGroupsFor,
 } from "@/lib/chatSidebarGroups";
@@ -123,20 +125,32 @@ describe("#546 chat sidebar grouped by product", () => {
     ]);
   });
 
-  it("shows each member type only headings with at least one openable row (plus SS Mastermind recovery for lapsed ShortScout sign-ins), no empty headings, and Short Selling News at most once", () => {
+  it("shows each member type their owned groups plus locked sold products (and SS recovery for lapsed ShortScout sign-ins), hiding empty non-sold groups and never duplicating Short Selling News", () => {
     const view = (access: ChatEntitlements, hasShortScoutSignIn = !!access.shortscoutMember) => {
       const allowed = allowedChatRooms(access);
       const groups = sidebarGroupsFor(allowed, { isAdmin: access.admin, hasShortScoutSignIn });
       // Invariants across every member type:
       for (const group of groups) {
         expect(group.rows.length, `${group.label}: non-empty`).toBeGreaterThan(0);
-        expect(
-          group.rows.some((r) => !r.locked) ||
-            (group.fold === "community" && access.admin) ||
-            (group.fold === "ss" && hasShortScoutSignIn),
-          `${group.label}: at least one openable row (or lapsed SS recovery)`,
-        ).toBe(true);
+        if (group.lockedProduct) {
+          expect(isSoldProductFold(group.fold), `${group.label}: only sold products show as locked`).toBe(true);
+          expect(group.rows.every((r) => r.locked), `${group.label}: all rows locked`).toBe(true);
+          if (!(group.fold === "ss" && hasShortScoutSignIn)) {
+            expect(group.rows, `${group.label}: locked sold product shows exactly one main row`).toHaveLength(1);
+            expect(group.rows[0].lockedTarget).toBe("access");
+          }
+        } else {
+          expect(
+            group.rows.some((r) => !r.locked) || (group.fold === "community" && access.admin),
+            `${group.label}: unlocked heading has at least one openable row`,
+          ).toBe(true);
+        }
       }
+      // Every sold product is present in order for every viewer.
+      expect(groups.filter((g) => isSoldProductFold(g.fold)).map((g) => g.fold)).toEqual([
+        ...SIDEBAR_SOLD_PRODUCT_FOLDS,
+      ]);
+
       const allSlugs = groups.flatMap((g) => g.rows.map((r) => r.slug));
       expect(allSlugs).not.toContain("ic-webinar");
       expect(allSlugs).not.toContain("webinars");
@@ -146,73 +160,132 @@ describe("#546 chat sidebar grouped by product", () => {
       return groups.map((g) => ({
         fold: g.fold,
         label: g.label,
-        rows: g.rows.map((r) => (r.locked ? `${r.slug}:locked` : r.slug)),
+        lockedProduct: g.lockedProduct,
+        rows: g.rows.map((r) => (r.locked ? `${r.slug}:locked:${r.lockedTarget}` : r.slug)),
       }));
     };
 
-    // 1. LB only: no SS Mastermind, no IC Short Sellers, no Admin.
+    // 1. LB only: SS Mastermind and IC Short Sellers show as locked products (1 row -> /chat/access); no Admin.
     expect(view(lbOnly)).toEqual([
-      { fold: "lb", label: "LB Boardroom", rows: ["main", "lb-announcements", "lb-recordings", "lb-review", "runner-watch"] },
-      { fold: "club", label: "Booker Stock Club", rows: ["club", "club-recordings"] },
-      { fold: "rockwell", label: "Rockwell Team", rows: ["rockwell", "rockwell-announcements"] },
-      { fold: "options", label: "The Options Guy", rows: ["options-alerts"] },
-      { fold: "gainers", label: "Gainers", rows: ["gainers"] },
-      { fold: "community", label: "Community", rows: ["social", "developers"] },
-      { fold: "free", label: "Free Area", rows: ["public-webinar"] },
+      {
+        fold: "lb",
+        label: "LB Boardroom",
+        lockedProduct: false,
+        rows: ["main", "lb-announcements", "lb-recordings", "lb-review", "runner-watch"],
+      },
+      { fold: "ss", label: "SS Mastermind", lockedProduct: true, rows: ["shortscout:locked:access"] },
+      { fold: "ic", label: "IC Short Sellers", lockedProduct: true, rows: ["ic-chat:locked:access"] },
+      { fold: "club", label: "Booker Stock Club", lockedProduct: false, rows: ["club", "club-recordings"] },
+      { fold: "rockwell", label: "Rockwell Team", lockedProduct: false, rows: ["rockwell", "rockwell-announcements"] },
+      { fold: "options", label: "The Options Guy", lockedProduct: false, rows: ["options-alerts"] },
+      { fold: "gainers", label: "Gainers", lockedProduct: false, rows: ["gainers"] },
+      { fold: "community", label: "Community", lockedProduct: false, rows: ["social", "developers"] },
+      { fold: "free", label: "Free Area", lockedProduct: false, rows: ["public-webinar"] },
     ]);
 
-    // 2. SS only: Short Selling News sits under SS Mastermind (NOT IC Short Sellers); LB Boardroom
-    // shows because LB Review + Runner Watch are open (with main locked, lb-announcements/recordings hidden).
+    // 2. SS only: LB Boardroom is partly owned (unlocked heading; main locked -> /chat/access);
+    // Short Selling News sits under SS Mastermind (NOT IC Short Sellers).
     expect(view(ssOnly)).toEqual([
-      { fold: "lb", label: "LB Boardroom", rows: ["main:locked", "lb-review", "runner-watch"] },
-      { fold: "ss", label: "SS Mastermind", rows: ["shortscout", "ai-insights", "short-selling-news", "ss-announcements", "ss-recordings"] },
-      { fold: "ic", label: "IC Short Sellers", rows: ["ic-chat", "ic-announcements"] },
-      { fold: "club", label: "Booker Stock Club", rows: ["club", "club-recordings"] },
-      { fold: "rockwell", label: "Rockwell Team", rows: ["rockwell", "rockwell-announcements"] },
-      { fold: "options", label: "The Options Guy", rows: ["options-alerts"] },
-      { fold: "gainers", label: "Gainers", rows: ["gainers"] },
-      { fold: "community", label: "Community", rows: ["social", "developers"] },
-      { fold: "free", label: "Free Area", rows: ["public-webinar"] },
+      {
+        fold: "lb",
+        label: "LB Boardroom",
+        lockedProduct: false,
+        rows: ["main:locked:access", "lb-review", "runner-watch"],
+      },
+      {
+        fold: "ss",
+        label: "SS Mastermind",
+        lockedProduct: false,
+        rows: ["shortscout", "ai-insights", "short-selling-news", "ss-announcements", "ss-recordings"],
+      },
+      { fold: "ic", label: "IC Short Sellers", lockedProduct: false, rows: ["ic-chat", "ic-announcements"] },
+      { fold: "club", label: "Booker Stock Club", lockedProduct: false, rows: ["club", "club-recordings"] },
+      { fold: "rockwell", label: "Rockwell Team", lockedProduct: false, rows: ["rockwell", "rockwell-announcements"] },
+      { fold: "options", label: "The Options Guy", lockedProduct: false, rows: ["options-alerts"] },
+      { fold: "gainers", label: "Gainers", lockedProduct: false, rows: ["gainers"] },
+      { fold: "community", label: "Community", lockedProduct: false, rows: ["social", "developers"] },
+      { fold: "free", label: "Free Area", lockedProduct: false, rows: ["public-webinar"] },
     ]);
 
-    // 3. IC-list only: Short Selling News sits under IC Short Sellers (viewer cannot open shortscout).
+    // 3. IC-list only: IC Short Sellers open (with Short Selling News); other 5 sold products locked;
+    // Gainers, Community, Admin hidden.
     expect(view(icOnly)).toEqual([
-      { fold: "ic", label: "IC Short Sellers", rows: ["ic-chat", "ic-announcements", "short-selling-news"] },
-      { fold: "free", label: "Free Area", rows: ["public-webinar"] },
+      { fold: "lb", label: "LB Boardroom", lockedProduct: true, rows: ["main:locked:access"] },
+      { fold: "ss", label: "SS Mastermind", lockedProduct: true, rows: ["shortscout:locked:access"] },
+      {
+        fold: "ic",
+        label: "IC Short Sellers",
+        lockedProduct: false,
+        rows: ["ic-chat", "ic-announcements", "short-selling-news"],
+      },
+      { fold: "club", label: "Booker Stock Club", lockedProduct: true, rows: ["club:locked:access"] },
+      { fold: "rockwell", label: "Rockwell Team", lockedProduct: true, rows: ["rockwell:locked:access"] },
+      { fold: "options", label: "The Options Guy", lockedProduct: true, rows: ["options-alerts:locked:access"] },
+      { fold: "free", label: "Free Area", lockedProduct: false, rows: ["public-webinar"] },
     ]);
 
-    // 4. Club buyer only: only Booker Stock Club, Gainers, Free Area.
+    // 4. Club buyer only: Booker Stock Club, Gainers, Free Area open; the other 5 sold products locked.
     expect(view(clubOnly)).toEqual([
-      { fold: "club", label: "Booker Stock Club", rows: ["club", "club-recordings"] },
-      { fold: "gainers", label: "Gainers", rows: ["gainers"] },
-      { fold: "free", label: "Free Area", rows: ["public-webinar"] },
+      { fold: "lb", label: "LB Boardroom", lockedProduct: true, rows: ["main:locked:access"] },
+      { fold: "ss", label: "SS Mastermind", lockedProduct: true, rows: ["shortscout:locked:access"] },
+      { fold: "ic", label: "IC Short Sellers", lockedProduct: true, rows: ["ic-chat:locked:access"] },
+      { fold: "club", label: "Booker Stock Club", lockedProduct: false, rows: ["club", "club-recordings"] },
+      { fold: "rockwell", label: "Rockwell Team", lockedProduct: true, rows: ["rockwell:locked:access"] },
+      { fold: "options", label: "The Options Guy", lockedProduct: true, rows: ["options-alerts:locked:access"] },
+      { fold: "gainers", label: "Gainers", lockedProduct: false, rows: ["gainers"] },
+      { fold: "free", label: "Free Area", lockedProduct: false, rows: ["public-webinar"] },
     ]);
 
-    // 5. Rockwell-list only: Rockwell Team, The Options Guy (same access rule), Free Area.
+    // 5. Rockwell-list only: Rockwell Team, The Options Guy, Free Area open; other 4 sold products locked.
     expect(view(rockwellOnly)).toEqual([
-      { fold: "rockwell", label: "Rockwell Team", rows: ["rockwell", "rockwell-announcements"] },
-      { fold: "options", label: "The Options Guy", rows: ["options-alerts"] },
-      { fold: "free", label: "Free Area", rows: ["public-webinar"] },
+      { fold: "lb", label: "LB Boardroom", lockedProduct: true, rows: ["main:locked:access"] },
+      { fold: "ss", label: "SS Mastermind", lockedProduct: true, rows: ["shortscout:locked:access"] },
+      { fold: "ic", label: "IC Short Sellers", lockedProduct: true, rows: ["ic-chat:locked:access"] },
+      { fold: "club", label: "Booker Stock Club", lockedProduct: true, rows: ["club:locked:access"] },
+      { fold: "rockwell", label: "Rockwell Team", lockedProduct: false, rows: ["rockwell", "rockwell-announcements"] },
+      { fold: "options", label: "The Options Guy", lockedProduct: false, rows: ["options-alerts"] },
+      { fold: "free", label: "Free Area", lockedProduct: false, rows: ["public-webinar"] },
     ]);
 
-    // 6. Public guest: only Free Area -> Public Webinar.
+    // 6. Public guest: all six sold products locked (1 main row each -> /chat/access) + Free Area open.
     expect(view(publicGuest)).toEqual([
-      { fold: "free", label: "Free Area", rows: ["public-webinar"] },
+      { fold: "lb", label: "LB Boardroom", lockedProduct: true, rows: ["main:locked:access"] },
+      { fold: "ss", label: "SS Mastermind", lockedProduct: true, rows: ["shortscout:locked:access"] },
+      { fold: "ic", label: "IC Short Sellers", lockedProduct: true, rows: ["ic-chat:locked:access"] },
+      { fold: "club", label: "Booker Stock Club", lockedProduct: true, rows: ["club:locked:access"] },
+      { fold: "rockwell", label: "Rockwell Team", lockedProduct: true, rows: ["rockwell:locked:access"] },
+      { fold: "options", label: "The Options Guy", lockedProduct: true, rows: ["options-alerts:locked:access"] },
+      { fold: "free", label: "Free Area", lockedProduct: false, rows: ["public-webinar"] },
     ]);
 
-    // 7. Admin: all 10 groups, Short Selling News under SS Mastermind only.
-    expect(view(admin).map((g) => g.fold)).toEqual(SIDEBAR_PRODUCT_GROUPS.map((g) => g.fold));
+    // 7. Admin: all 10 groups, none locked, Short Selling News under SS Mastermind only.
+    const adminView = view(admin);
+    expect(adminView.map((g) => g.fold)).toEqual(SIDEBAR_PRODUCT_GROUPS.map((g) => g.fold));
+    expect(adminView.every((g) => !g.lockedProduct)).toBe(true);
 
     // 8. Lapsed / non-mastermind ShortScout sign-in (shortscoutMember: true, shortscout: false):
-    // keeps SS Mastermind with locked Chat + Webinars (and locked AI Insights) for recovery;
-    // hidden-when-locked SS rows (short-selling-news, ss-announcements, ss-recordings) stay hidden.
+    // Round-2 exception keeps SS Mastermind with locked shortscout + ai-insights -> shortscout-recovery;
+    // IC, Rockwell, Options show as locked products -> /chat/access; LB Boardroom is partly owned with main -> /chat/access.
     expect(view(ssLapsed)).toEqual([
-      { fold: "lb", label: "LB Boardroom", rows: ["main:locked", "lb-review", "runner-watch"] },
-      { fold: "ss", label: "SS Mastermind", rows: ["shortscout:locked", "ai-insights:locked"] },
-      { fold: "club", label: "Booker Stock Club", rows: ["club", "club-recordings"] },
-      { fold: "gainers", label: "Gainers", rows: ["gainers"] },
-      { fold: "community", label: "Community", rows: ["social", "developers"] },
-      { fold: "free", label: "Free Area", rows: ["public-webinar"] },
+      {
+        fold: "lb",
+        label: "LB Boardroom",
+        lockedProduct: false,
+        rows: ["main:locked:access", "lb-review", "runner-watch"],
+      },
+      {
+        fold: "ss",
+        label: "SS Mastermind",
+        lockedProduct: true,
+        rows: ["shortscout:locked:shortscout-recovery", "ai-insights:locked:shortscout-recovery"],
+      },
+      { fold: "ic", label: "IC Short Sellers", lockedProduct: true, rows: ["ic-chat:locked:access"] },
+      { fold: "club", label: "Booker Stock Club", lockedProduct: false, rows: ["club", "club-recordings"] },
+      { fold: "rockwell", label: "Rockwell Team", lockedProduct: true, rows: ["rockwell:locked:access"] },
+      { fold: "options", label: "The Options Guy", lockedProduct: true, rows: ["options-alerts:locked:access"] },
+      { fold: "gainers", label: "Gainers", lockedProduct: false, rows: ["gainers"] },
+      { fold: "community", label: "Community", lockedProduct: false, rows: ["social", "developers"] },
+      { fold: "free", label: "Free Area", lockedProduct: false, rows: ["public-webinar"] },
     ]);
   });
 
@@ -225,7 +298,8 @@ describe("#546 chat sidebar grouped by product", () => {
 
     const icAllowed = allowedChatRooms(icOnly);
     const icGroups = Object.fromEntries(sidebarGroupsFor(icAllowed).map((g) => [g.fold, g]));
-    expect(icGroups.ss).toBeUndefined();
+    expect(icGroups.ss.lockedProduct).toBe(true);
+    expect(foldedRoomTotals(icGroups.ss.slugs, counts, {}, icAllowed)).toEqual({ unread: 0, mention: false });
     expect(foldedRoomTotals(icGroups.ic.slugs, counts, {}, icAllowed)).toEqual({ unread: 6, mention: false });
   });
 

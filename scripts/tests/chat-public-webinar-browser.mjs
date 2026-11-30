@@ -216,13 +216,15 @@ try {
   const [grantRow] = await sql(`select e.entitlement_key, e.granted_by, e.note, p.name from member_entitlements e join member_people p on p.id=e.person_id where p.email='casey@example.test'`);
   assert.deepEqual(grantRow, { entitlement_key: 'public-webinar', granted_by: 'public-door', note: 'Public webinar sign-up', name: 'Casey Guest' });
 
-  // Sidebar: ONLY Public Webinar open under Rooms (directly after Webinars), no Apps/Reader, no Direct Messages.
+  // Sidebar: ONLY Public Webinar open (under Free Area); the six sold products show as locked products
+  // linking to /chat/access?product=<fold>; no Apps/Reader, no Direct Messages.
   await casey.page.waitForFunction(() => [...document.querySelectorAll('#chat-room-navigation')].some(e => e.checkVisibility()), { timeout: 60000 * scale });
   {
     const nav = await casey.page.evaluate(() => {
       const el = [...document.querySelectorAll('#chat-room-navigation')].find(e => e.checkVisibility());
       const openRooms = [...el.querySelectorAll('a[href*="room="]:not([data-locked])')].filter(a => a.checkVisibility()).map(a => new URL(a.href).searchParams.get('room'));
-      const roomLabels = [...el.querySelectorAll('a')].filter(a => a.checkVisibility()).map(a => (a.querySelector('[data-initials]')?.nextElementSibling?.firstChild?.textContent ?? a.textContent).trim());
+      const openLabels = [...el.querySelectorAll('a:not([data-locked])')].filter(a => a.checkVisibility()).map(a => (a.querySelector('[data-initials]')?.nextElementSibling?.firstChild?.textContent ?? a.textContent).trim());
+      const lockedAccessHrefs = [...el.querySelectorAll('a[data-locked="true"]')].filter(a => a.checkVisibility()).map(a => a.getAttribute('href'));
       const hasReader = [...el.querySelectorAll('a')].some(a => a.checkVisibility() && /Reader/i.test(a.textContent));
       const hasDms = /Direct Messages|Start New DM/i.test(el.innerText);
       const hasFileInput = [...document.querySelectorAll('input[type="file"]')].length > 0;
@@ -231,10 +233,22 @@ try {
       const composerHintText = composerForm?.querySelector('#longboard-chat-feedback')?.textContent ?? '';
       const privacyDetails = composerForm?.querySelector('details');
       const privacyText = privacyDetails?.textContent ?? '';
-      return { openRooms, roomLabels, hasReader, hasDms, hasFileInput, hasAddButton, composerHintText, hasPrivacy: !!privacyDetails, privacyText };
+      return { openRooms, openLabels, lockedAccessHrefs, hasReader, hasDms, hasFileInput, hasAddButton, composerHintText, hasPrivacy: !!privacyDetails, privacyText };
     });
     assert.deepEqual(nav.openRooms, ['public-webinar'], 'only Public Webinar is open');
-    assert.deepEqual(nav.roomLabels, ['Public Webinar'], `public-only guest sees only Public Webinar under Free Area (${nav.roomLabels.join(' | ')})`);
+    assert.deepEqual(nav.openLabels, ['Public Webinar'], `public-only guest has only Public Webinar open under Free Area (${nav.openLabels.join(' | ')})`);
+    assert.deepEqual(
+      nav.lockedAccessHrefs,
+      [
+        '/chat/access?product=lb',
+        '/chat/access?product=ss',
+        '/chat/access?product=ic',
+        '/chat/access?product=club',
+        '/chat/access?product=rockwell',
+        '/chat/access?product=options',
+      ],
+      'public-only guest sees the six sold products as locked links to /chat/access',
+    );
     assert.equal(nav.hasReader, false, 'no Reader app in sidebar');
     assert.equal(nav.hasDms, false, 'no Direct Messages in sidebar');
     assert.equal(nav.hasFileInput, false, 'no file upload input for public-only user');

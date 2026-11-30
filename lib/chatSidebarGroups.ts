@@ -15,6 +15,26 @@ export type SidebarProductFold = Extract<
   "lb" | "ss" | "ic" | "club" | "rockwell" | "options" | "gainers" | "community" | "free" | "admin"
 >;
 
+/**
+ * #546 round 3: the six sold products. When a signed-in viewer cannot open any row under one of
+ * these groups, the group still renders as a locked product (locked heading + its first/main row
+ * locked, linking to /chat/access?product=<fold>), except the round-2 ShortScout recovery case.
+ */
+export const SIDEBAR_SOLD_PRODUCT_FOLDS = [
+  "lb",
+  "ss",
+  "ic",
+  "club",
+  "rockwell",
+  "options",
+] as const satisfies readonly SidebarProductFold[];
+
+export type SidebarSoldProductFold = (typeof SIDEBAR_SOLD_PRODUCT_FOLDS)[number];
+
+export function isSoldProductFold(value: unknown): value is SidebarSoldProductFold {
+  return typeof value === "string" && (SIDEBAR_SOLD_PRODUCT_FOLDS as readonly string[]).includes(value);
+}
+
 export type SidebarProductGroupDef = {
   label: string;
   fold: SidebarProductFold;
@@ -113,19 +133,25 @@ export const SIDEBAR_PRODUCT_GROUPS: readonly SidebarProductGroupDef[] = [
 
 const ROOM_LABELS = new Map<ChatRoom, string>(CHAT_ROOMS.map((room) => [room.slug, room.label]));
 
+export type SidebarLockedTarget = "access" | "shortscout-recovery" | "login";
+
 export type SidebarProductRow = {
   slug: ChatRoom;
   label: string;
   short?: string;
   locked: boolean;
+  /** Where a locked row links (undefined when open). */
+  lockedTarget?: SidebarLockedTarget;
 };
 
 export type ResolvedSidebarGroup = {
   label: string;
   fold: SidebarProductFold;
+  /** True when the viewer cannot open any row in this sold product (heading shows a lock icon). */
+  lockedProduct: boolean;
   /** Room slugs belonging to this group for this viewer (used for folded unread totals). */
   slugs: ChatRoom[];
-  /** Visible rows in exact sidebar order (open rows + non-hidden locked rows). */
+  /** Visible rows in exact sidebar order (open rows + non-hidden locked rows, or single locked main row). */
   rows: SidebarProductRow[];
 };
 
@@ -142,13 +168,19 @@ function resolvedSlugsFor(group: SidebarProductGroupDef, hasShortScout: boolean)
 /**
  * Resolve the product groups visible in the sidebar for a viewer with `allowedRooms`.
  *
- * Rules (#546):
- *  - A heading shows only when the viewer can open at least one row under it (for Community, the
- *    admin-only Features link also counts; for SS Mastermind, an account with a ShortScout sign-in
- *    or linked ShortScout profile whose tier cannot currently open `shortscout` still sees the
- *    heading so its locked recovery row stays reachable).
- *  - Inside a shown group, rows the viewer cannot open follow the existing rule: hidden when
- *    `isAnnouncementRoom` or `roomHiddenWhenLocked`, otherwise shown with the lock.
+ * Rules (#546 rounds 1–3):
+ *  - Owned or partly owned groups (viewer can open at least one row under the heading, or Community
+ *    for an admin with Features): render unlocked heading (`lockedProduct: false`), open rows, and
+ *    any remaining non-hidden locked rows (`!isAnnouncementRoom && !roomHiddenWhenLocked`). Locked
+ *    rows inside sold products link to `/chat/access?product=<fold>` (except ShortScout recovery).
+ *  - Round-2 exception: an account with a ShortScout sign-in or bridged ShortScout profile whose
+ *    mastermind tier lapsed (`hasShortScoutSignIn: true`) still sees SS Mastermind with its locked
+ *    rows (`shortscout`, `ai-insights`) linking to ShortScout sign-in/recovery (not `/chat/access`).
+ *  - Unowned sold products (`lb`, `ss`, `ic`, `club`, `rockwell`, `options`): show as a locked
+ *    product (`lockedProduct: true`) with ONLY the group's first (main) row locked, linking to
+ *    `/chat/access?product=<fold>`.
+ *  - Non-sold groups (`gainers`, `community`, `free`, `admin`): stay hidden when the viewer cannot
+ *    open any row under them.
  *  - `short-selling-news` belongs to SS Mastermind when the viewer can open `shortscout`, and to
  *    IC Short Sellers otherwise, so it appears at most once for any viewer.
  */
@@ -157,26 +189,75 @@ export function sidebarGroupsFor(
   options?: { isAdmin?: boolean; hasShortScoutSignIn?: boolean },
 ): ResolvedSidebarGroup[] {
   const hasShortScout = allowedRooms.includes("shortscout");
+  const hasShortScoutSignIn = !!options?.hasShortScoutSignIn;
   const groups: ResolvedSidebarGroup[] = [];
   for (const group of SIDEBAR_PRODUCT_GROUPS) {
     const slugs = resolvedSlugsFor(group, hasShortScout);
+    const sold = isSoldProductFold(group.fold);
     const canOpenAny =
       slugs.some((slug) => allowedRooms.includes(slug)) ||
-      (group.fold === "community" && !!options?.isAdmin) ||
-      (group.fold === "ss" && !!options?.hasShortScoutSignIn);
-    if (!canOpenAny) continue;
-    const rows: SidebarProductRow[] = [];
-    for (const slug of slugs) {
-      const open = allowedRooms.includes(slug);
-      if (!open && (isAnnouncementRoom(slug) || roomHiddenWhenLocked(slug))) continue;
-      rows.push({
-        slug,
-        label: ROOM_LABELS.get(slug) ?? slug,
-        short: group.names?.[slug],
-        locked: !open,
+      (group.fold === "community" && !!options?.isAdmin);
+
+    if (canOpenAny) {
+      const rows: SidebarProductRow[] = [];
+      for (const slug of slugs) {
+        const open = allowedRooms.includes(slug);
+        if (!open && (isAnnouncementRoom(slug) || roomHiddenWhenLocked(slug))) continue;
+        const lockedTarget: SidebarLockedTarget | undefined = open
+          ? undefined
+          : group.fold === "ss" && hasShortScoutSignIn && (slug === "shortscout" || slug === "ai-insights")
+            ? "shortscout-recovery"
+            : sold
+              ? "access"
+              : "login";
+        rows.push({
+          slug,
+          label: ROOM_LABELS.get(slug) ?? slug,
+          short: group.names?.[slug],
+          locked: !open,
+          ...(lockedTarget ? { lockedTarget } : {}),
+        });
+      }
+      groups.push({ label: group.label, fold: group.fold, lockedProduct: false, slugs, rows });
+      continue;
+    }
+
+    // Round-2 exception: lapsed ShortScout sign-in keeps SS Mastermind recovery rows.
+    if (group.fold === "ss" && hasShortScoutSignIn) {
+      const rows: SidebarProductRow[] = [];
+      for (const slug of slugs) {
+        if (isAnnouncementRoom(slug) || roomHiddenWhenLocked(slug)) continue;
+        rows.push({
+          slug,
+          label: ROOM_LABELS.get(slug) ?? slug,
+          short: group.names?.[slug],
+          locked: true,
+          lockedTarget: "shortscout-recovery",
+        });
+      }
+      groups.push({ label: group.label, fold: group.fold, lockedProduct: true, slugs, rows });
+      continue;
+    }
+
+    // Round-3 rule: unowned sold product shows locked heading + single locked main row -> /chat/access.
+    if (sold) {
+      const mainSlug = group.slugs[0];
+      groups.push({
+        label: group.label,
+        fold: group.fold,
+        lockedProduct: true,
+        slugs: [mainSlug],
+        rows: [
+          {
+            slug: mainSlug,
+            label: ROOM_LABELS.get(mainSlug) ?? mainSlug,
+            short: group.names?.[mainSlug],
+            locked: true,
+            lockedTarget: "access",
+          },
+        ],
       });
     }
-    groups.push({ label: group.label, fold: group.fold, slugs, rows });
   }
   return groups;
 }

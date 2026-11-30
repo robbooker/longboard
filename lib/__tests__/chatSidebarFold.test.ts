@@ -162,4 +162,14 @@ describe("fold heading", () => {
     expect(render({ folded: true, unread: 120 })).toContain(">99+<");
     expect(render({ folded: true })).not.toContain("data-fold-unread");
   });
+  it("locked, it carries data-locked, the lock glyph, and an accessible ', locked' name", () => {
+    const locked = render({ group: "ss", label: "SS Mastermind", locked: true });
+    expect(locked).toContain('data-locked="true"');
+    expect(locked).toContain("SS Mastermind");
+    expect(locked).toContain(", locked");
+    expect(locked).toContain("<svg");
+    const unlocked = render({ group: "ss", label: "SS Mastermind", locked: false });
+    expect(unlocked).not.toContain("data-locked");
+    expect(unlocked).not.toContain(", locked");
+  });
 });

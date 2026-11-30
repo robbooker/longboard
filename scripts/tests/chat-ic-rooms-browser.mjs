@@ -56,10 +56,15 @@ const seen = (page, selector) => page.evaluate(s => [...document.querySelectorAl
 const sidebar = page => page.evaluate(() => {
   const nav = [...document.querySelectorAll('#chat-room-navigation')].find(e => e.checkVisibility());
   if (!nav) return null;
-  return [...nav.querySelectorAll('[data-sidebar-fold],a[href*="room="]')].filter(e => e.checkVisibility()).map(e =>
+  return [...nav.querySelectorAll('[data-sidebar-fold],a[href*="room="],a[href^="/chat/access"]')].filter(e => e.checkVisibility()).map(e =>
     e.matches('[data-sidebar-fold]')
-      ? { heading: e.getAttribute('data-sidebar-fold'), text: (e.querySelector('[class*="name"]')?.textContent ?? '').trim() }
-      : { room: new URL(e.href).searchParams.get('room'), text: (e.querySelector('[data-initials]')?.nextElementSibling?.firstChild?.textContent ?? '').trim(), locked: e.dataset.locked ?? null },
+      ? { heading: e.getAttribute('data-sidebar-fold'), text: (e.querySelector('[class*="name"]')?.textContent ?? '').trim(), locked: e.dataset.locked ?? null }
+      : {
+          room: e.getAttribute('href')?.includes('room=') ? new URL(e.href).searchParams.get('room') : null,
+          href: e.getAttribute('href'),
+          text: (e.querySelector('[data-initials]')?.nextElementSibling?.firstChild?.textContent ?? '').trim(),
+          locked: e.dataset.locked ?? null,
+        },
   );
 });
 
@@ -67,8 +72,8 @@ const groupOf = (list, key) => {
   const at = list.findIndex(x => x.heading === key);
   if (at < 0) return null;
   const rows = [];
-  for (let i = at + 1; i < list.length && !list[i].heading; i++) rows.push([list[i].room, list[i].text, list[i].locked]);
-  return { heading: list[at].text, rows };
+  for (let i = at + 1; i < list.length && !list[i].heading; i++) rows.push([list[i].room ?? list[i].href, list[i].text, list[i].locked]);
+  return { heading: list[at].text, locked: list[at].locked, rows };
 };
 
 const chooserOptions = page => page.evaluate(() => {
@@ -336,14 +341,23 @@ try {
   const icGroup = groupOf(nav, 'ic');
   assert.deepEqual(icGroup, {
     heading: 'IC Short Sellers',
+    locked: null,
     rows: [
       ['ic-chat', 'Chat + Webinars', null],
       ['ic-announcements', 'Announcements', null],
       ['short-selling-news', 'Short Selling News', null],
     ],
   }, 'IC Short Sellers group has heading and three rows in order for IC-only member');
-  assert.equal(groupOf(nav, 'rockwell'), null, 'IC-only member does not see Rockwell Team');
-  assert.equal(groupOf(nav, 'ss'), null, 'IC-only member does not see SS Mastermind');
+  assert.deepEqual(
+    groupOf(nav, 'rockwell'),
+    { heading: 'Rockwell Team', locked: 'true', rows: [['/chat/access?product=rockwell', 'Chat + Webinars', 'true']] },
+    'IC-only member sees Rockwell Team strictly as a locked product',
+  );
+  assert.deepEqual(
+    groupOf(nav, 'ss'),
+    { heading: 'SS Mastermind', locked: 'true', rows: [['/chat/access?product=ss', 'Chat + Webinars', 'true']] },
+    'IC-only member sees SS Mastermind strictly as a locked product',
+  );
 
   // Post in IC Chat and wait for the server-confirmed row (no longer pending).
   const IRIS_MSG = 'Checking borrow availability on ACME before the open.';
@@ -370,6 +384,7 @@ try {
   await phonePage.waitForFunction(() => [...document.querySelectorAll('[data-sidebar-fold="ic"]')].some(e => e.checkVisibility({ visibilityProperty: true })), { timeout: 30000 * scale });
   assert.deepEqual(groupOf(await sidebar(phonePage), 'ic'), {
     heading: 'IC Short Sellers',
+    locked: null,
     rows: [
       ['ic-chat', 'Chat + Webinars', null],
       ['ic-announcements', 'Announcements', null],
@@ -432,6 +447,7 @@ try {
     const scoutNav = await sidebar(scout.page);
     assert.deepEqual(groupOf(scoutNav, 'ic'), {
       heading: 'IC Short Sellers',
+      locked: null,
       rows: [
         ['ic-chat', 'Chat + Webinars', null],
         ['ic-announcements', 'Announcements', null],
@@ -458,15 +474,19 @@ try {
   assert.deepEqual(scout.errors, [], 'scout: no page errors');
   await scout.context.close();
 
-  // 5. Longboard Boardroom member (bob@example.test) sees NO "IC Short Sellers" heading and NO IC rows (not even locked).
-  console.log('STEP 5: Longboard member sees no IC Short Sellers heading/rows and gets 403 on IC APIs');
+  // 5. Longboard Boardroom member (bob@example.test) sees IC Short Sellers strictly as a locked product (zero open IC rows) and gets 403 on all IC APIs.
+  console.log('STEP 5: Longboard member sees IC Short Sellers locked only and gets 403 on IC APIs');
   const bob = await newPage();
   await signIn(bob.page, base, 'bob@example.test', { composer: 'textarea[aria-label="Message LB"]' });
   {
     const bobNav = await sidebar(bob.page);
-    assert.equal(groupOf(bobNav, 'ic'), null, 'Longboard member sees no IC Short Sellers heading');
+    assert.deepEqual(
+      groupOf(bobNav, 'ic'),
+      { heading: 'IC Short Sellers', locked: 'true', rows: [['/chat/access?product=ic', 'Chat + Webinars', 'true']] },
+      'Longboard member sees IC Short Sellers strictly as a locked product linking to /chat/access?product=ic',
+    );
     for (const slug of ['ic-chat', 'ic-webinar', 'ic-announcements', 'short-selling-news']) {
-      assert.equal(bobNav.some(x => x.room === slug), false, `Longboard member sees no ${slug} row (not even locked)`);
+      assert.equal(bobNav.some(x => x.room === slug), false, `Longboard member sees no open ${slug} row`);
     }
     const statuses = await bob.page.evaluate(async () => {
       const results = [];

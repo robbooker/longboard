@@ -119,8 +119,17 @@ try {
   const club = await page.evaluate(() => { const nav = [...document.querySelectorAll('#chat-room-navigation')].find(e => e.checkVisibility()); const text = nav.innerText.replace(/\s+/g, ' ');
     return { headingThenRows: /Booker Stock Club.*Alerts \+ Webinars.*Recordings/.test(text), rooms: [...nav.querySelectorAll('a[href*="room="]:not([data-locked])')].filter(a => a.checkVisibility() && /club/.test(a.href)).map(a => new URL(a.href).searchParams.get('room')) }; });
   assert.deepEqual(club, { headingThenRows: true, rooms: ['club', 'club-recordings'] });
-  // #541: a club buyer does not have the Rockwell rooms, and sees nothing of them: no heading, no row, not even a locked one.
-  assert.equal(await page.evaluate(() => /rockwell/i.test([...document.querySelectorAll('#chat-room-navigation')].find(e => e.checkVisibility()).innerHTML)), false, 'nothing about Rockwell in a club buyer\'s sidebar');
+  // #541/#546 round 3: a club buyer does not have the Rockwell rooms (zero open Rockwell rows;
+  // Rockwell Team shows only as a locked sold product linking to /chat/access?product=rockwell,
+  // and /api/chat?room=rockwell is refused with 403).
+  const rockwellState = await page.evaluate(() => {
+    const nav = [...document.querySelectorAll('#chat-room-navigation')].find(e => e.checkVisibility());
+    const heading = nav.querySelector('[data-sidebar-fold="rockwell"]');
+    const openRockwell = [...nav.querySelectorAll('a[href*="room=rockwell"]:not([data-locked])')].filter(a => a.checkVisibility()).length;
+    const lockedAccess = [...nav.querySelectorAll('a[href="/chat/access?product=rockwell"][data-locked="true"]')].filter(a => a.checkVisibility()).length;
+    return { headingLocked: heading?.getAttribute('data-locked') ?? null, openRockwell, lockedAccess };
+  });
+  assert.deepEqual(rockwellState, { headingLocked: 'true', openRockwell: 0, lockedAccess: 1 }, 'Rockwell Team is strictly locked for a club buyer');
   assert.equal(await page.evaluate(async () => (await fetch('/api/chat?room=rockwell')).status), 403, 'and the room itself is refused');
   await (await page.$('a[data-chat-gainers-table]')).click();
   await page.waitForSelector('[data-gainers-table]', { visible: true, timeout: 30000 });

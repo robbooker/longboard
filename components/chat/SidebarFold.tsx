@@ -7,6 +7,7 @@ import {
   type SidebarFoldGroup,
 } from "@/lib/chatSidebarFold";
 import { useCallback, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import ChatIcon from "./ChatIcon";
 import styles from "./SidebarFold.module.css";
 
 // D-324: one small device store for the sidebar's folded groups. The room list, the Pinned section
@@ -75,6 +76,7 @@ export function FoldHeading({
   onToggle,
   unread = 0,
   mention = false,
+  locked = false,
   controls,
   children,
 }: {
@@ -84,6 +86,8 @@ export function FoldHeading({
   onToggle: (folded: boolean) => void;
   unread?: number;
   mention?: boolean;
+  /** #546 round 3: unowned sold product — shows a lock icon beside the product name. */
+  locked?: boolean;
   /** The id of the element holding the group's rows, when there is a single one. */
   controls?: string;
   /** Anything that always shows beside the name (the DM heading's own total). */
@@ -95,11 +99,20 @@ export function FoldHeading({
       type="button"
       className={styles.fold}
       data-sidebar-fold={group}
+      data-locked={locked ? "true" : undefined}
       aria-expanded={!folded}
       aria-controls={controls}
       onClick={() => onToggle(!folded)}
     >
       <span className={styles.name}>{label}</span>
+      {locked && (
+        <>
+          <span className={styles.lock} aria-hidden="true">
+            <ChatIcon name="lock" size={12} />
+          </span>
+          <span className={styles.srOnly}>, locked</span>
+        </>
+      )}
       {children}
       {showTotals && mention && (
         <span className={styles.mention} data-fold-mention="true" title="Unread mention">

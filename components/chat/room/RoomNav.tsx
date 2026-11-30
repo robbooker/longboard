@@ -326,18 +326,24 @@ function RoomNav({
         />
       )}
       {(() => {
-        const renderRoomRow = (option: SidebarProductRow) => (
+        const renderRoomRow = (option: SidebarProductRow, productFold?: string) => {
+          const isLocked = option.locked || (roomDenied && option.slug === room);
+          const lockedHref =
+            option.lockedTarget === "access" && productFold
+              ? `/chat/access?product=${productFold}`
+              : option.lockedTarget === "shortscout-recovery" ||
+                  ((option.slug === "shortscout" || option.slug === "ai-insights") && option.lockedTarget !== "access")
+                ? `/api/chat/login/start?${canLinkShortScout ? "link=1&" : ""}room=${option.slug}${popout ? "&popout=1" : ""}`
+                : `/login?next=${encodeURIComponent(roomHref(option.slug))}`;
+          const lockedTitle =
+            option.lockedTarget === "access" ? "Get access to this product" : "Sign in with this membership";
+          return (
           <Fragment key={option.slug}>
-            {option.locked || (roomDenied && option.slug === room) ? (
+            {isLocked ? (
               <Link
                 key={option.slug}
-                href={
-                  // #482: AI Insights has the SS room's members, so its locked row signs in the same way.
-                  option.slug === "shortscout" || option.slug === "ai-insights"
-                    ? `/api/chat/login/start?${canLinkShortScout ? "link=1&" : ""}room=${option.slug}${popout ? "&popout=1" : ""}`
-                    : `/login?next=${encodeURIComponent(roomHref(option.slug))}`
-                }
-                title="Sign in with this membership"
+                href={lockedHref}
+                title={lockedTitle}
                 data-locked="true"
               >
                 <span
@@ -473,7 +479,8 @@ function RoomNav({
               </a>
             )}
           </Fragment>
-        );
+          );
+        };
         return (
           <>
             {allowedRooms.includes(SIDEBAR_TOP_ROOM) &&
@@ -509,12 +516,13 @@ function RoomNav({
                       group={group.fold}
                       label={group.label}
                       folded={groupFolded}
+                      locked={group.lockedProduct}
                       onToggle={(value) => setFolded(group.fold, value)}
                       unread={groupTotals[group.fold]?.unread}
                       mention={groupTotals[group.fold]?.mention}
                     />
                   </div>
-                  {!groupFolded && group.rows.map(renderRoomRow)}
+                  {!groupFolded && group.rows.map((row) => renderRoomRow(row, group.fold))}
                   {!groupFolded && group.fold === "community" && showFeaturesLink(isAdmin) && (
                     <a {...DEV_BOARD_LINK} data-locked="true" aria-label="Features (private, opens in a new tab)">
                       <span
