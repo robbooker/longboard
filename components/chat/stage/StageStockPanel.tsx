@@ -282,9 +282,15 @@ export default function StageStockPanel({
                 <time className={styles.mono} dateTime={item.publishedAt}>
                   {rowNewsTime(item.publishedAt, now)}
                 </time>
-                <a className={styles.link} href={item.url} target="_blank" rel="noopener noreferrer" title={item.title}>
-                  {item.title}
-                </a>
+                {item.url ? (
+                  <a className={styles.link} href={item.url} target="_blank" rel="noopener noreferrer" title={item.title}>
+                    {item.title}
+                  </a>
+                ) : (
+                  <span className={styles.link} title={item.title}>
+                    {item.title}
+                  </span>
+                )}
               </li>
             ))}
           </ol>

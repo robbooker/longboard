@@ -14,14 +14,18 @@ export default function GainersAlertNews({ news, alertAt }: { news: News; alertA
         PR
       </span>
       <span className={styles.text}>
-        <a
-          className={`${chatStyles.bodyLink} ${styles.link}`}
-          href={news.url}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {news.title}
-        </a>
+        {news.url ? (
+          <a
+            className={`${chatStyles.bodyLink} ${styles.link}`}
+            href={news.url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {news.title}
+          </a>
+        ) : (
+          <span className={styles.link}>{news.title}</span>
+        )}
         {meta && (
           <span className={styles.meta} data-alert-news-meta>
             {meta}
