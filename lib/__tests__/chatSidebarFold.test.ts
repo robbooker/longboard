@@ -24,7 +24,7 @@ describe("fold state", () => {
   });
   it("keeps only known groups, in a fixed order, once each", () => {
     expect(parseSidebarFolds('["dms","nope","rooms","rooms",3]')).toEqual(["rooms", "dms"]);
-    expect(SIDEBAR_FOLD_GROUPS).toEqual(["golive", "pinned", "rooms", "announcements", "rockwell", "ic", "recordings", "apps", "pages", "dms"]);
+    expect(SIDEBAR_FOLD_GROUPS).toEqual(["golive", "pinned", "rooms", "announcements", "rockwell", "ic", "options", "recordings", "apps", "pages", "dms"]);
     expect(isSidebarFoldGroup("golive")).toBe(true);
     expect(isSidebarFoldGroup("announcements")).toBe(true);
     expect(isSidebarFoldGroup("whats-new")).toBe(false);

@@ -164,7 +164,7 @@ try {
     assert.equal(team.heading, 'Rockwell Team');
     assert.deepEqual(team.rows, [['rockwell', 'Webinar', null], ['rockwell-announcements', 'Announcements', null]], 'Webinar and Announcements are open under Rockwell Team');
     const openRooms = list.filter(x => x.room && x.locked === null).map(x => x.room);
-    assert.deepEqual(openRooms, ['public-webinar', 'rockwell', 'rockwell-announcements'], 'only Public Webinar and the two Rockwell rooms are open');
+    assert.deepEqual(openRooms, ['public-webinar', 'rockwell', 'rockwell-announcements', 'options-alerts'], 'only Public Webinar, the two Rockwell rooms, and The Options Guy Alerts are open');
   }
   const POST_BODY = 'Hello from the Rockwell Team email door!';
   await typeAndSend(ruth.page, COMPOSER, POST_BODY);

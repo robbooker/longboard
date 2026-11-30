@@ -65,6 +65,12 @@ export const PRESETS = {
   livekitPhone: { LIVEKIT_URL: 'ws://127.0.0.1:54643', LIVEKIT_API_KEY: 'APIsyntheticNeverReal', LIVEKIT_API_SECRET: 'synthetic-livekit-secret-never-a-production-secret' },
   // #386: the Booker Stock Club cron runs at any hour in the test (ignored in a production build).
   stockClub: { STOCK_CLUB_ANY_HOUR: '1' },
+  // #567: The Options Guy Alerts synthetic ingest settings.
+  optionsAlerts: {
+    CHAT_OPTIONS_INGEST_TOKEN: 'synthetic-options-ingest-token-never-a-production-secret',
+    CHAT_OPTIONS_TELEGRAM_CHANNEL_ID: '-1003249968485',
+    CHAT_OPTIONS_START_AT: '2026-11-01T00:00:00Z',
+  },
 };
 
 export const TESTS = [
@@ -346,4 +352,6 @@ export const TESTS = [
   { name: 'chat-lb-review', env: ['gainersDaily'], timeout: 420 },
   // #341: Runner Watch, its feed, its report page and the admin switches.
   { name: 'chat-runner-watch', env: ['runnerWatch'], timeout: 420 },
+  // #567: The Options Guy Alerts room (Telegram ingest, Rockwell access rule, read-only for members, admin composer).
+  { name: 'chat-options-alerts', env: ['optionsAlerts'] },
 ];

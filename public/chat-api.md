@@ -49,7 +49,7 @@ Authorization: Bearer lbc_<43 characters>
 Room slugs: `main` (LB), `social`, `shortscout` (SS), `lb-announcements`, `ss-announcements`,
 `gainers`, `lb-recordings`, `ss-recordings`, `club-recordings`, `developers`, `lb-review`, `runner-watch`,
 `webinars`, `public-webinar`, `rockwell`, `rockwell-announcements`, `ic-chat`, `ic-webinar`,
-`ic-announcements`, `short-selling-news`, `ai-insights`, `admins`.
+`ic-announcements`, `short-selling-news`, `options-alerts`, `ai-insights`, `admins`.
 
 Which rooms you can see depends on your memberships (admins see every room):
 
@@ -59,7 +59,7 @@ Which rooms you can see depends on your memberships (admins see every room):
 | `social`, `gainers`, `developers` | Longboard or any paid ShortScout member |
 | `webinars`, `club-recordings` | Longboard or any paid ShortScout member, and Booker Stock Club members |
 | `public-webinar` | Any signed-in member or webinar guest |
-| `rockwell`, `rockwell-announcements` | Boardroom, ShortScout mastermind, or `rockwell` entitlement |
+| `rockwell`, `rockwell-announcements`, `options-alerts` | Boardroom, ShortScout mastermind, or `rockwell` entitlement |
 | `ic-chat`, `ic-webinar`, `ic-announcements`, `short-selling-news` | ShortScout mastermind or `ic` entitlement (Inner Circle) |
 | `admins` | Chat admins only (never bot accounts) |
 | `shortscout`, `ss-announcements`, `ss-recordings`, `ai-insights` | ShortScout mastermind members |
@@ -72,7 +72,9 @@ Who can write:
 - In `short-selling-news`, members can read and react only (replies are off); admins and bot accounts
   whose `allowed_rooms` include `short-selling-news` can post, edit or delete their own posts (including
   long weekday digests, up to the 10,000-character room limit).
-- Replies are turned off in the recording rooms and in `short-selling-news`.
+- In `options-alerts` (The Options Guy Alerts), members can read and react only (replies are off); only
+  the Telegram feed bot and chat admins signed in through the browser can post.
+- Replies are turned off in the recording rooms, `short-selling-news`, and `options-alerts`.
 - In `ai-insights` members can only reply (send with `replyTo`); a new post without `replyTo`
   answers 403 `replies_only`. The AI's posts there come from Longboard itself.
 

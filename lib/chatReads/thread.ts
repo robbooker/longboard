@@ -26,6 +26,7 @@ export async function readThread(req: NextRequest, auth: ChatAuthResult) {
   if (isRecordingRoom(room)) return json({ error: "Replies are disabled in recording channels." }, 403);
   if (isWhatsNewRoom(room)) return json({ error: "Replies are off in What's New?" }, 403);
   if (room === "short-selling-news") return json({ error: "Replies are off in Short Selling News." }, 403);
+  if (room === "options-alerts") return json({ error: "Replies are off in The Options Guy Alerts." }, 403);
   const idsParam = req.nextUrl.searchParams.get("ids");
   const knownIds = idsParam ? idsParam.split(",") : [];
   if (knownIds.length > 200 || knownIds.some((id) => !CHAT_UUID.test(id)))

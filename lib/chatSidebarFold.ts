@@ -15,6 +15,8 @@ export const SIDEBAR_FOLD_GROUPS = [
   "rockwell",
   // #550: the IC Short Sellers group (its four rooms; shown only to people who can open them).
   "ic",
+  // #567: The Options Guy group (its alerts room; shown only to people who can open it).
+  "options",
   "recordings",
   "apps",
   "pages",

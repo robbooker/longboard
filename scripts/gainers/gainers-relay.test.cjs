@@ -134,3 +134,108 @@ test('unsupported history repeat does not rewrite or report; later caption can q
 test('short credential rejected', async t => {
   await assert.rejects(setup(t, { token: 'short' }), /32/);
 });
+test('allow-list accepts /api/chat/options/ingest (up to 10,000 chars) and rejects unknown destinations', async t => {
+  await assert.rejects(setup(t, { destination: 'https://chat.robbooker.com/api/chat/other/ingest' }), /Invalid destination/);
+  await assert.rejects(setup(t, { destination: 'http://chat.robbooker.com/api/chat/options/ingest' }), /Invalid destination/);
+  const delivered = [];
+  const { relay: gainers } = await setup(t);
+  assert.equal(await gainers.accept(message(1, 'g'.repeat(4097))), 'unsupported');
+  const { relay: options } = await setup(t, {
+    sourceChannelId: '-1003249968485',
+    activationAt: '2026-11-01T00:00:00.000Z',
+    destination: 'https://chat.robbooker.com/api/chat/options/ingest',
+    token: 'options-secret-abcdefghijklmnopqrstuvwxyz',
+    fetchImpl: async (href, init) => { delivered.push({ href, auth: init.headers.Authorization, body: JSON.parse(init.body) }); return { status: 200 }; },
+  });
+  const longText = 'TRADE ALERT\n\n' + 'x'.repeat(9987);
+  assert.equal(Array.from(longText).length, 10000);
+  const novSec = Date.parse('2026-11-27T15:00:00Z') / 1000;
+  assert.equal(await options.accept({ id: 10, chat_id: -1003249968485, date: novSec, content: { _: 'messageText', text: { text: longText } } }), 'queued');
+  assert.equal(await options.accept({ id: 11, chat_id: -1003249968485, date: novSec + 1, content: { _: 'messageText', text: { text: 'y'.repeat(10001) } } }), 'unsupported');
+  await recover(options); await options.tick();
+  assert.equal(delivered.length, 1);
+  assert.equal(delivered[0].href, 'https://chat.robbooker.com/api/chat/options/ingest');
+  assert.equal(delivered[0].auth, 'Bearer options-secret-abcdefghijklmnopqrstuvwxyz');
+  assert.equal(delivered[0].body.body.length, 10000);
+});
+test('past activationAt recovers November history in chronological order and stops before cutoff', async t => {
+  const delivered = [];
+  const { relay } = await setup(t, {
+    sourceChannelId: '-1003249968485',
+    activationAt: '2026-11-01T00:00:00.000Z',
+    destination: 'https://chat.robbooker.com/api/chat/options/ingest',
+    token: 'options-secret-abcdefghijklmnopqrstuvwxyz',
+    fetchImpl: async (_, init) => { delivered.push(JSON.parse(init.body)); return { status: 200 }; },
+  });
+  const history = [
+    { id: 300, chat_id: -1003249968485, date: Date.parse('2026-11-27T14:30:00Z') / 1000, content: { _: 'messageText', text: { text: 'Nov 27 trade alert' } } },
+    { id: 250, chat_id: -1003249968485, date: Date.parse('2026-11-12T16:00:00Z') / 1000, content: { _: 'messageText', text: { text: 'Nov 12 market note' } } },
+    { id: 200, chat_id: -1003249968485, date: Date.parse('2026-11-01T00:00:00Z') / 1000, content: { _: 'messageText', text: { text: 'Nov 1 boundary alert' } } },
+    { id: 199, chat_id: -1003249968485, date: Date.parse('2026-10-31T23:59:59Z') / 1000, content: { _: 'messageText', text: { text: 'Oct 31 excluded' } } },
+  ];
+  let pages = 0;
+  await relay.catchUp(async req => {
+    pages++;
+    assert.equal(req.chat_id, -1003249968485);
+    assert.equal(req.only_local, false);
+    const list = req.from_message_id === 0 ? history.slice(0, 2) : history.slice(2);
+    return { messages: list };
+  });
+  await relay.tick();
+  assert.equal(pages, 2);
+  assert.deepEqual(delivered.map(x => x.sourceMessageId), [200, 250, 300]);
+});
+test('two relay instances run side by side on the same TDLib client with isolated state, channels, and tokens', async t => {
+  const { EventEmitter } = require('node:events');
+  const { attachGainers } = require('./gainers-adapter.cjs');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dual-relay-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const requests = [];
+  const fetchImpl = async (href, init) => {
+    requests.push({ href, auth: init.headers.Authorization, payload: JSON.parse(init.body) });
+    return { status: 200 };
+  };
+  const client = new EventEmitter();
+  client.invoke = async req => {
+    if (req._ === 'getChatHistory' && req.from_message_id === 0) {
+      if (req.chat_id === -1001234) return { messages: [message(10, 'Gainer catchup')] };
+      if (req.chat_id === -1003249968485) return { messages: [{ id: 20, chat_id: -1003249968485, date: Date.parse('2026-11-15T15:00:00Z') / 1000, content: { _: 'messageText', text: { text: 'Options catchup' } } }] };
+    }
+    return { messages: [] };
+  };
+  const gainers = await attachGainers({
+    client,
+    config: {
+      stateFile: path.join(dir, 'gainers.json'),
+      sourceChannelId: '-1001234',
+      activationAt: '2026-09-21T00:00:00.000Z',
+      destination: 'https://chat.robbooker.com/api/chat/gainers/ingest',
+      token: 'gainers-secret-abcdefghijklmnopqrstuvwxyz',
+      fetchImpl,
+    },
+  });
+  const options = await attachGainers({
+    client,
+    config: {
+      stateFile: path.join(dir, 'options.json'),
+      sourceChannelId: '-1003249968485',
+      activationAt: '2026-11-01T00:00:00.000Z',
+      destination: 'https://chat.robbooker.com/api/chat/options/ingest',
+      token: 'options-secret-abcdefghijklmnopqrstuvwxyz',
+      fetchImpl,
+    },
+  });
+  await Promise.all([gainers.recover(), options.recover()]);
+  client.emit('update', { _: 'updateNewMessage', message: message(11, 'Live gainer') });
+  client.emit('update', { _: 'updateNewMessage', message: { id: 21, chat_id: -1003249968485, date: Date.parse('2026-11-27T16:00:00Z') / 1000, content: { _: 'messageText', text: { text: 'Live options trade' } } } });
+  await new Promise(r => setTimeout(r, 25));
+  await Promise.all([gainers.relay.tick(), options.relay.tick()]);
+  await Promise.all([gainers.stop(), options.stop()]);
+  const gSent = requests.filter(r => r.href.endsWith('/gainers/ingest'));
+  const oSent = requests.filter(r => r.href.endsWith('/options/ingest'));
+  assert.deepEqual(gSent.map(r => r.payload.body), ['Gainer catchup', 'Live gainer']);
+  assert.deepEqual(oSent.map(r => r.payload.body), ['Options catchup', 'Live options trade']);
+  assert.ok(gSent.every(r => r.auth === 'Bearer gainers-secret-abcdefghijklmnopqrstuvwxyz'));
+  assert.ok(oSent.every(r => r.auth === 'Bearer options-secret-abcdefghijklmnopqrstuvwxyz'));
+  assert.equal(client.listenerCount('update'), 0);
+});
