@@ -25,6 +25,27 @@ describe('push delivery revalidation',()=>{
   mocks.send.mockClear();configure({subscription,url:`/chat?room=main&thread=${notice}`,kind:'dm',preview:'off'});await processChatPushJobs();
   expect(JSON.parse(mocks.send.mock.calls[0][1])).toMatchObject({title:'Rob Booker Chat',url:`/chat?room=main&thread=${notice}`});
  });
+ it('#569: delivers an options-alerts push with title "The Options Guy Alerts", alert text body, and room message target',async()=>{
+  const msgId='0b0e7a52-8d0e-4d5e-9d39-0c1f7c1f2a99';
+  const url=`/chat?room=options-alerts&thread=${msgId}`;
+  configure({subscription,url,kind:'room',room:'options-alerts',category:'mention',preview:'message',sender:'The Options Guy',body:'BUY AAPL 240C @ 2.10\nTarget 3.50'});
+  await processChatPushJobs();
+  expect(JSON.parse(mocks.send.mock.calls[0][1])).toEqual({
+   title:'The Options Guy Alerts',
+   body:'BUY AAPL 240C @ 2.10\nTarget 3.50',
+   url,
+   tag:'chat-job',
+  });
+  mocks.send.mockClear();
+  configure({subscription,url,kind:'room',room:'options-alerts',category:'mention',preview:'off'});
+  await processChatPushJobs();
+  expect(JSON.parse(mocks.send.mock.calls[0][1])).toEqual({
+   title:'Rob Booker Chat',
+   body:'You have a new chat notification.',
+   url,
+   tag:'chat-job',
+  });
+ });
  it('GAINERS-PUSH: delivers in parallel lanes, each job once, within the per-run cap',async()=>{
   let next=0,active=0,peak=0;const total=PUSH_JOBS_PER_RUN+30;const prepared=new Map<string,number>();
   mocks.rpc.mockImplementation(async(name:string,args:{job_id?:string})=>{

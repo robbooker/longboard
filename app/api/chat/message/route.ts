@@ -4,8 +4,14 @@ import { publishRoomEventAfterResponse } from "@/lib/chatRealtimePublish";
 import { requireChatUser } from "@/lib/chatAuth";
 import { isChatAdmin } from "@/lib/chatRole";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
-import { canAccessChatRoom, canChatInLiveClub, canWriteChatRoom } from "@/lib/chatAccess";
+import {
+  canAccessChatRoom,
+  canChatInLiveClub,
+  canChatInLivePublicWebinar,
+  canWriteChatRoom,
+} from "@/lib/chatAccess";
 import { CLUB_CHAT_CLOSED, mayChatInLiveClub } from "@/lib/chatClubLive";
+import { mayChatInLivePublicWebinar, PUBLIC_WEBINAR_CLOSED } from "@/lib/chatPublicWebinarLive";
 import { CHAT_UUID } from "@/lib/chatMembers";
 import { parseChatRoom } from "@/lib/publicChat";
 import { CHAT_MESSAGE_MAX_LENGTH, isOverMessageLimit } from "@/lib/chatMessageLimit";
@@ -28,9 +34,20 @@ export async function POST(req: NextRequest) {
   if (!canAccessChatRoom(auth.access, room)) return json({ error: "room_forbidden" }, 403);
   const admin = createChatAdminClient();
   // #562: a member edits or deletes their own post in Booker Stock Club while a webinar is live there.
+  // #568: in Public Webinar, a non-admin edits their own post only while a webinar is live there,
+  // and may always delete their own post (browser sign-in, never an API token, agent or bot).
+  const canWrite = canWriteChatRoom(auth.access, room, auth);
   const clubChat =
-    !canWriteChatRoom(auth.access, room, auth) && room === "club" && !!admin && (await mayChatInLiveClub(admin, auth.access, auth));
-  if (!clubChat && !canWriteChatRoom(auth.access, room, auth))
+    !canWrite && room === "club" && !!admin && (await mayChatInLiveClub(admin, auth.access, auth));
+  const publicWebinarDelete =
+    !canWrite && room === "public-webinar" && p.action === "delete" && canChatInLivePublicWebinar(auth.access, auth);
+  const publicWebinarEdit =
+    !canWrite &&
+    room === "public-webinar" &&
+    p.action === "edit" &&
+    !!admin &&
+    (await mayChatInLivePublicWebinar(admin, auth.access, auth));
+  if (!canWrite && !clubChat && !publicWebinarDelete && !publicWebinarEdit)
     return json(
       {
         error:
@@ -40,13 +57,15 @@ export async function POST(req: NextRequest) {
               ? canChatInLiveClub(auth.access, auth)
                 ? CLUB_CHAT_CLOSED
                 : "Booker Stock Club is a read-only channel."
-              : room === "short-selling-news"
-                ? "Short Selling News is a read-only channel."
-                : room === "options-alerts"
-                  ? "The Options Guy Alerts is a read-only channel."
-                  : room === "whats-new"
-                  ? "Only admins can change What's New? notes."
-                  : "Only admins can change announcements and recordings.",
+              : room === "public-webinar"
+                ? PUBLIC_WEBINAR_CLOSED
+                : room === "short-selling-news"
+                  ? "Short Selling News is a read-only channel."
+                  : room === "options-alerts"
+                    ? "The Options Guy Alerts is a read-only channel."
+                    : room === "whats-new"
+                      ? "Only admins can change What's New? notes."
+                      : "Only admins can change announcements and recordings.",
       },
       403,
     );
@@ -90,6 +109,7 @@ export async function POST(req: NextRequest) {
     p_expected_revision: p.expectedRevision ?? null,
   });
   if (error) {
+    if (error.message === "public_webinar_closed") return json({ error: PUBLIC_WEBINAR_CLOSED }, 403);
     const codes: Record<string, number> = {
       room_forbidden: 403,
       message_forbidden: 403,

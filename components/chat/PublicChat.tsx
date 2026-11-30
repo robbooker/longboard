@@ -396,6 +396,8 @@ function PublicChatContent({
   // #386: Booker Stock Club is read-only for members; its bot posts the picks. #457: chat admins post
   // there too, as in the announcement rooms (the server refuses everyone else).
   const club = room === "club";
+  // #568: Public Webinar chat opens for non-admins only while a webinar is live in the room.
+  const publicWebinar = room === "public-webinar";
   // #482: AI Insights takes replies from members (the Reply button) but no new posts: only the AI and
   // admins start one. The reply panel stays open; only the room's own composer is hidden.
   const aiInsights = room === "ai-insights";
@@ -491,8 +493,15 @@ function PublicChatContent({
   // polls or summaries); when it ends the room is read-only for them again. The server decides
   // (lib/chatClubLive.ts); this only shows or hides the composer. A Dual, Quad or Six card asks no
   // stage status, so the club stays read-only there.
+  // #568: Public Webinar opens for non-admins while live too (keeping #549's member/guest
+  // attachments, summaries & polls rules unchanged while live), and closes when it ends.
   const clubChatLive = club && !isAdmin && stage.state === "live";
-  const readOnlyAnnouncement = gainers || (club && !isAdmin && !clubChatLive) || (announcement && !isAdmin);
+  const publicWebinarChatLive = publicWebinar && !isAdmin && stage.state === "live";
+  const readOnlyAnnouncement =
+    gainers ||
+    (club && !isAdmin && !clubChatLive) ||
+    (publicWebinar && !isAdmin && !publicWebinarChatLive) ||
+    (announcement && !isAdmin);
   const [stageWanted, setStageOpen] = useState(false);
   const stagePhone = useStagePhone(stageAdmin || stageVideoHere);
   const stageOpen =
@@ -637,17 +646,27 @@ function PublicChatContent({
   }, [replyTarget]);
   const messageVersion = useRef(0);
   const [messages, updateMessages] = useState<PublicChatMessage[]>(bootstrap?.messages ?? []);
-  // #562: the club's live notice (Longboard Bot's post: written when a broadcast starts, rewritten
-  // when it ends) reaches every page with the room's messages, with or without the stage signal.
-  // A member's page looks at the live state again when it changes, so the message box opens and
-  // closes by itself even when that signal was missed.
-  const clubNotice = club && !isAdmin ? (messages.findLast((message) => message.bot_slug === "longboard")?.body ?? "") : null;
-  const clubNoticeSeen = useRef<string | null>(null);
+  // #562/#568: the room's live notice (Longboard Bot's post: written when a broadcast starts,
+  // rewritten when it ends) reaches every page with the room's messages, with or without the stage
+  // signal. A non-admin's page in Booker Stock Club or Public Webinar looks at the live state again
+  // when it changes, so the message box opens and closes by itself even when that signal was missed.
+  const liveChatNotice =
+    (club || publicWebinar) && !isAdmin
+      ? `${room}:${messages.findLast((message) => message.bot_slug === "longboard")?.body ?? ""}`
+      : null;
+  const liveChatNoticeSeen = useRef<string | null>(null);
   const refreshStage = stage.refresh;
   useEffect(() => {
-    if (clubNotice !== null && clubNoticeSeen.current !== null && clubNoticeSeen.current !== clubNotice) refreshStage();
-    clubNoticeSeen.current = clubNotice;
-  }, [clubNotice, refreshStage]);
+    if (
+      liveChatNotice !== null &&
+      liveChatNoticeSeen.current !== null &&
+      liveChatNoticeSeen.current.startsWith(`${room}:`) &&
+      liveChatNoticeSeen.current !== liveChatNotice
+    ) {
+      refreshStage();
+    }
+    liveChatNoticeSeen.current = liveChatNotice;
+  }, [liveChatNotice, refreshStage, room]);
   const setMessages = useCallback((action: React.SetStateAction<PublicChatMessage[]>) => {
     messageVersion.current++;
     updateMessages(action);
@@ -2398,7 +2417,7 @@ function PublicChatContent({
               : room === "webinars"
                 ? "Live webinars for all members"
               : room === "public-webinar"
-                ? "Public webinars & open chat"
+                ? "Public webinars · Chat opens while live"
               : room === "rockwell"
                 ? "Rockwell Team webinars & chat"
               : room === "ic-chat"
@@ -3249,7 +3268,7 @@ function PublicChatContent({
                       <strong>
                         {repliesOnly && !roomPaused
                           ? "Replies only"
-                          : (room === "short-selling-news" || room === "options-alerts") && !roomPaused
+                          : (room === "short-selling-news" || room === "options-alerts" || publicWebinar) && !roomPaused
                             ? "Read-only"
                             : readOnlyAnnouncement && !roomPaused && !club
                               ? "Admin posts only"
@@ -3260,6 +3279,8 @@ function PublicChatContent({
                           ? "The AI posts here each trading day at 8:30 PM New York time. Tap Reply under a post to ask it a question; it answers in the thread."
                           : club && !roomPaused
                           ? "The #1 stock of the day posts here from 6:45 AM Central, with updates every 15 minutes until 8:45 AM Central if it changes. Admins post club announcements here too. You can react, and chat opens here while a webinar is live."
+                          : publicWebinar && !roomPaused
+                            ? "Chat opens here while a webinar is live."
                           : room === "short-selling-news" && !roomPaused
                             ? "You can react to posts. Replies are off. New posts appear in your notification bell."
                           : room === "options-alerts" && !roomPaused
