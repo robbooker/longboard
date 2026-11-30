@@ -149,12 +149,12 @@ describe("who can open them: one rule for both rooms", () => {
   });
   it("the rooms come after the ones a member already had, so nobody's first room changes", () => {
     const rooms = allowedChatRooms(both);
-    expect(rooms.slice(-7)).toEqual(["rockwell", "rockwell-announcements", "ic-chat", "ic-webinar", "ic-announcements", "short-selling-news", "public-webinar"]);
+    expect(rooms.slice(-8)).toEqual(["rockwell", "rockwell-announcements", "ic-chat", "ic-webinar", "ic-announcements", "short-selling-news", "options-alerts", "public-webinar"]);
     expect(rooms[0]).toBe("main");
-    expect(allowedChatRooms(granted)).toEqual(["rockwell", "rockwell-announcements", "public-webinar"]);
+    expect(allowedChatRooms(granted)).toEqual(["rockwell", "rockwell-announcements", "options-alerts", "public-webinar"]);
   });
-  it("a member without them never sees them, not even as a locked row; Admins and IC are the only other such rooms", () => {
-    expect(CHAT_ROOMS.map((room) => room.slug).filter(roomHiddenWhenLocked)).toEqual(["rockwell", "rockwell-announcements", "ic-chat", "ic-webinar", "ic-announcements", "short-selling-news", "admins"]);
+  it("a member without them never sees them, not even as a locked row; Admins, IC and Options Alerts are the only other such rooms", () => {
+    expect(CHAT_ROOMS.map((room) => room.slug).filter(roomHiddenWhenLocked)).toEqual(["rockwell", "rockwell-announcements", "ic-chat", "ic-webinar", "ic-announcements", "short-selling-news", "options-alerts", "admins"]);
   });
 });
 
@@ -193,7 +193,7 @@ describe("Rockwell: chat is open", () => {
       expect(CARD_DEFINITIONS.video.sources?.(options).some((source) => source.source.startsWith("rockwell"))).toBe(false);
     }
     const options = { rooms, conversations: [], stageVideo: true } as never;
-    expect(CARD_DEFINITIONS.room.sources?.(options).map((source) => source.source)).toEqual(["public-webinar", "rockwell", "rockwell-announcements"]);
+    expect(CARD_DEFINITIONS.room.sources?.(options).map((source) => source.source)).toEqual(["public-webinar", "rockwell", "rockwell-announcements", "options-alerts"]);
     // (A live-video card is offered for every room a member can read; only a stage room is ever live.)
     expect(CARD_DEFINITIONS.video.sources?.(options).map((source) => source.source)).toContain("rockwell");
   });

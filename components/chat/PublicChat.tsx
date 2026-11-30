@@ -389,8 +389,8 @@ function PublicChatContent({
   const updates = useChatUpdates()!;
   const recordings = isRecordingRoom(room);
   const whatsNew = isWhatsNewRoom(room);
-  // Recordings and What's New (#302) have no replies or conversations.
-  const noReplies = recordings || whatsNew;
+  // Recordings, What's New (#302), Short Selling News (#550), and The Options Guy Alerts (#567) have no replies.
+  const noReplies = recordings || whatsNew || room === "options-alerts";
   const announcement = isAnnouncementRoom(room);
   const gainers = room === "gainers";
   // #386: Booker Stock Club is read-only for members; its bot posts the picks. #457: chat admins post
@@ -2827,6 +2827,7 @@ function PublicChatContent({
             member={member}
             allowedRooms={allowedRooms}
             isAdmin={isAdmin}
+            stageVideo={stageVideo}
             canLinkShortScout={canLinkShortScout}
             roomCounts={roomBadges}
             presenceReady={presenceReady}
@@ -3249,7 +3250,7 @@ function PublicChatContent({
                       <strong>
                         {repliesOnly && !roomPaused
                           ? "Replies only"
-                          : room === "short-selling-news" && !roomPaused
+                          : (room === "short-selling-news" || room === "options-alerts") && !roomPaused
                             ? "Read-only"
                             : readOnlyAnnouncement && !roomPaused && !club
                               ? "Admin posts only"
@@ -3262,6 +3263,8 @@ function PublicChatContent({
                           ? "The #1 stock of the day posts here from 6:45 AM Central, with updates every 15 minutes until 8:45 AM Central if it changes. Admins post club announcements here too. You can react, and chat opens here while a webinar is live."
                           : room === "short-selling-news" && !roomPaused
                             ? "You can react to posts. Replies are off. New posts appear in your notification bell."
+                          : room === "options-alerts" && !roomPaused
+                            ? "You can react to alerts. Replies are off. New alerts appear in your notification bell."
                           : recordings && !roomPaused
                           ? "You can react to recordings. Only admins can post. Replies are disabled."
                           : whatsNew && !roomPaused

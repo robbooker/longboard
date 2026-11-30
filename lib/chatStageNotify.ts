@@ -76,6 +76,8 @@ export const ROCKWELL_ROOMS: readonly ChatRoom[] = ["rockwell", "rockwell-announ
  */
 export const IC_STAGE_ROOM: ChatRoom = "ic-webinar";
 export const IC_ROOMS: readonly ChatRoom[] = ["ic-chat", "ic-webinar", "ic-announcements", "short-selling-news"];
+/** #567: The Options Guy Alerts is a Telegram alerts feed; live-video notices are never copied into it. */
+export const OPTIONS_ROOMS: readonly ChatRoom[] = ["options-alerts"];
 export const stageCopyRooms = (room: ChatRoom): ChatRoom[] =>
   room === ROCKWELL_STAGE_ROOM
     ? ["rockwell-announcements"]
@@ -83,7 +85,12 @@ export const stageCopyRooms = (room: ChatRoom): ChatRoom[] =>
       ? ["ic-chat", "ic-announcements"]
       : room === "public-webinar"
         ? ANNOUNCE_ROOMS.filter(
-            (slug) => slug !== "admins" && slug !== "public-webinar" && !ROCKWELL_ROOMS.includes(slug) && !IC_ROOMS.includes(slug),
+            (slug) =>
+              slug !== "admins" &&
+              slug !== "public-webinar" &&
+              !ROCKWELL_ROOMS.includes(slug) &&
+              !IC_ROOMS.includes(slug) &&
+              !OPTIONS_ROOMS.includes(slug),
           )
         : room === STAGE_COPY_FROM
           ? ANNOUNCE_ROOMS.filter(
@@ -92,7 +99,8 @@ export const stageCopyRooms = (room: ChatRoom): ChatRoom[] =>
                 slug !== STAGE_COPY_FROM &&
                 slug !== "public-webinar" &&
                 !ROCKWELL_ROOMS.includes(slug) &&
-                !IC_ROOMS.includes(slug),
+                !IC_ROOMS.includes(slug) &&
+                !OPTIONS_ROOMS.includes(slug),
             )
           : [];
 /** #537: a copy's message id, worked out from its notice and its room, so two servers ask for the same one. */

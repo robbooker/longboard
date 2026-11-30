@@ -135,6 +135,8 @@ function RoomMessageList({
               ? "Longboard updates will appear here as they go live."
             : room === "short-selling-news"
               ? "Daily short selling news will appear here."
+            : room === "options-alerts"
+              ? "The Options Guy alerts will appear here."
             : announcement
               ? "New announcements will appear here."
               : room === "social"

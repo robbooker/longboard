@@ -27,6 +27,8 @@ const migration={up:await file('migrations/20261126120000_chat_stage_broadcasts.
 // #550 (IC Short Sellers), #549 (Public Webinar), #541 (Rockwell) and #537 (Webinars) changed functions after this migration: roll them back first.
 // #570 (who watched) hangs a table and a trigger on chat_stage_broadcasts: back it out first.
 await db.exec(await readFile(`${root}supabase/rollbacks/20261207120000_chat_stage_attendees.down.sql`,'utf8'));
+// #567 (The Options Guy room) replaced the room functions after this migration too: back it out first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261203120000_chat_options_alerts.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261201120000_chat_ic_short_sellers.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261130120000_chat_public_webinar.down.sql`,'utf8'));
 await db.exec(await file('rollbacks/20261129120000_chat_rockwell_rooms.down.sql'));

@@ -42,6 +42,8 @@ const rejects = async (p, re, m) => { await assert.rejects(p, re, m); checks++; 
 const NAME = '20261201120000_chat_ic_short_sellers';
 const up = await readFile(`${root}supabase/migrations/${NAME}.sql`, 'utf8');
 const down = await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`, 'utf8');
+// #567 (Options Guy Alerts) changed functions and checks after this migration: roll it back first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261203120000_chat_options_alerts.down.sql`, 'utf8'));
 const [alice, bob, mallory] = people.map((p) => p.id);
 const memberOf = async (who) => (await one('select id from longboard_chat_members where user_id=$1', [who])).id;
 const scout = (await one(`select m.user_id account from longboard_chat_members m where m.display_name='Scout Tester'`)).account;

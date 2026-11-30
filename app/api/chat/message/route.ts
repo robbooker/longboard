@@ -42,7 +42,9 @@ export async function POST(req: NextRequest) {
                 : "Booker Stock Club is a read-only channel."
               : room === "short-selling-news"
                 ? "Short Selling News is a read-only channel."
-                : room === "whats-new"
+                : room === "options-alerts"
+                  ? "The Options Guy Alerts is a read-only channel."
+                  : room === "whats-new"
                   ? "Only admins can change What's New? notes."
                   : "Only admins can change announcements and recordings.",
       },
