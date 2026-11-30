@@ -731,7 +731,7 @@ describe("POST /api/chat/stage/token", () => {
     expect(JSON.stringify(body)).not.toContain(SECRET);
     expect(mocks.member).toHaveBeenCalledWith(expect.anything(), "acct-bob");
   });
-  it("#522: reads who is asking fresh from the database, never from the 30-second sign-in memory", async () => {
+  it("#522: reads who is asking fresh from the database, never from the 5-minute sign-in memory", async () => {
     mocks.lk.ingresses = live(true);
     await ask();
     expect(mocks.auth).toHaveBeenCalledExactlyOnceWith(expect.anything(), undefined, { fresh: true });

@@ -5,6 +5,7 @@
 // another news source. The route is /api/chat/gainers/news?ticker=SYM.
 
 import { alertNewsTime } from "@/lib/chatGainersAlertNews";
+import { sameNewsRelease } from "@/lib/chatNews";
 
 /** How far back a row's panel goes. */
 export const ROW_NEWS_DAYS = 30;
@@ -29,7 +30,8 @@ export function rowNewsSince(now = Date.now()) {
   return new Date(now - ROW_NEWS_DAYS * DAY_MS).toISOString();
 }
 
-const httpUrl = (value: unknown) => {
+const optionalHttpUrl = (value: unknown) => {
+  if (value === "" || value === null || value === undefined) return "";
   if (typeof value !== "string" || value.length > 2000) return null;
   try {
     const url = new URL(value);
@@ -41,31 +43,45 @@ const httpUrl = (value: unknown) => {
 
 /**
  * The saved rows (chat_gainers_news_for) for one ticker, as the panel lists them: that ticker only,
- * the last 30 days, a link that is http(s), newest first, each release once, at most ROW_NEWS_MAX.
+ * the last 30 days, either an http(s) link or no link (#561), newest first, each release once, at
+ * most ROW_NEWS_MAX.
  */
 export function rowNewsItems(rows: unknown, ticker: string, now = Date.now()): GainersRowNewsItem[] {
   if (!Array.isArray(rows)) return [];
   const since = now - ROW_NEWS_DAYS * DAY_MS;
-  const seen = new Set<string>();
-  const items: GainersRowNewsItem[] = [];
+  const parsed: GainersRowNewsItem[] = [];
   for (const raw of rows) {
     if (!raw || typeof raw !== "object") continue;
     const row = raw as Record<string, unknown>;
     if (row.ticker !== ticker) continue;
     const title = typeof row.title === "string" ? row.title.replace(/\s+/g, " ").trim() : "";
-    const url = httpUrl(row.url);
+    const url = optionalHttpUrl(row.url);
     const at = typeof row.published_at === "string" ? Date.parse(row.published_at) : NaN;
-    if (!title || !url || !Number.isFinite(at) || at < since) continue;
-    const key = typeof row.item_key === "string" && row.item_key ? row.item_key : url;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    items.push({
+    const key = typeof row.item_key === "string" && row.item_key ? row.item_key : url || "";
+    if (!title || url === null || !key || !Number.isFinite(at) || at < since) continue;
+    parsed.push({
       key,
       title,
       url,
       source: typeof row.source === "string" ? row.source.trim() : "",
       publishedAt: new Date(at).toISOString(),
     });
+  }
+  // Prefer rows that carry a link over linkless copies of the same release (defense-in-depth).
+  parsed.sort(
+    (a, b) =>
+      (b.url ? 1 : 0) - (a.url ? 1 : 0) ||
+      Date.parse(b.publishedAt) - Date.parse(a.publishedAt) ||
+      a.key.localeCompare(b.key),
+  );
+  const seen = new Set<string>();
+  const items: GainersRowNewsItem[] = [];
+  for (const item of parsed) {
+    if (seen.has(item.key)) continue;
+    const at = Date.parse(item.publishedAt);
+    if (items.some((other) => sameNewsRelease(other.title, Date.parse(other.publishedAt), item.title, at))) continue;
+    seen.add(item.key);
+    items.push(item);
   }
   items.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt) || a.key.localeCompare(b.key));
   return items.slice(0, ROW_NEWS_MAX);
@@ -85,11 +101,12 @@ export function parseRowNewsData(value: unknown, ticker: string): GainersRowNews
   for (const raw of body.items) {
     if (!raw || typeof raw !== "object") continue;
     const item = raw as Record<string, unknown>;
-    const url = httpUrl(item.url);
-    if (typeof item.title !== "string" || !item.title || !url || typeof item.publishedAt !== "string") continue;
+    const url = optionalHttpUrl(item.url);
+    const key = typeof item.key === "string" && item.key ? item.key : url || "";
+    if (typeof item.title !== "string" || !item.title || url === null || !key || typeof item.publishedAt !== "string") continue;
     if (!Number.isFinite(Date.parse(item.publishedAt))) continue;
     items.push({
-      key: typeof item.key === "string" ? item.key : url,
+      key,
       title: item.title,
       url,
       source: typeof item.source === "string" ? item.source : "",

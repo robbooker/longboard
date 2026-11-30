@@ -64,6 +64,11 @@ eq(await post('NOPE'),{posted:false,reason:'no_news'},'never read');
 // EDGE: a release just under 3 days old still counts.
 await ingest('EDGE',8);await save('EDGE',[item('e1',60*24*3-5)]);
 eq((await post('EDGE')).posted,true,'just under 3 days');
+// #561: NOLK has a linkless redesigned-layout release (url ''); post_chat_gainers_alert_news posts it cleanly.
+const nolk=await ingest('NOLK',8);
+await save('NOLK',[{key:'dt:pr_0123456789abcdef01234567',published_at:minutesAgo(20),source:'',title:'Phase 3 Top-Line Results',url:''}]);
+eq(await post('NOLK'),{posted:true,alertMessageId:nolk},'linkless release posted under first alert');
+eq((await rows()).find(r=>r.ticker==='NOLK'),{ticker:'NOLK',alert_message_id:nolk,item_key:'dt:pr_0123456789abcdef01234567',title:'Phase 3 Top-Line Results',source:'',url:''},'linkless row saved with empty url');
 // LATE: the first alert is 45 minutes old when the (retried) read arrives.
 await ingest('LATE',45);await save('LATE',[item('l1',5)]);
 eq(await post('LATE'),{posted:false,reason:'too_late'},'first alert more than 30 minutes old');
@@ -73,7 +78,7 @@ eq(await post('TINY'),{posted:false,reason:'no_alert'},'never 150,000 shares');
 eq(await post('GHST'),{posted:false,reason:'no_alert'},'no alert at all');
 eq((await one(`select public.post_chat_gainers_alert_news(($1::date-1),'FRSH') r`,[day])).r,{posted:false,reason:'no_alert'},'yesterday had no FRSH alert');
 await assert.rejects(post('bad ticker'),/invalid_alert_news/);checks++;
-eq((await rows()).map(r=>r.ticker),['EDGE','FRSH'],'only FRSH and EDGE got a headline');
+eq((await rows()).map(r=>r.ticker),['EDGE','FRSH','NOLK'],'only FRSH, EDGE and NOLK got a headline');
 // The room got no new message: the Gainers room's own guard still refuses anything but alerts.
 eq((await one(`select count(*)::int n from longboard_chat_messages where room_slug='gainers' and bot_slug<>'gainers'`)).n,0,'no extra posts in the room');
 

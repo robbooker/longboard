@@ -1,25 +1,29 @@
 import { createHash } from "node:crypto";
 
 /**
- * #489: a short in-memory cache of "who is asking" answers, per function instance.
+ * #489/#557: a short in-memory cache of "who is asking" answers and message badges, per function
+ * instance.
  *
  * Every chat request (and every batch of reads in POST /api/chat/updates, about one a second per
- * open window) used to ask the database again who the member is. A signed-in answer is now kept
- * for 30 seconds, keyed by a SHA-256 hash of the sign-in (never the raw token or session id, and
- * neither is logged), so one session's answer can never be served to another.
+ * open window) used to ask the database again who the member is, and message/member lists used to
+ * re-read author badges on every call. A signed-in answer is now kept for 5 minutes, keyed by a
+ * SHA-256 hash of the sign-in (never the raw token or session id, and neither is logged), so one
+ * session's answer can never be served to another. Author badges (`chatMemberMemberships` in
+ * `lib/chatMembershipProjection.ts`) share the same mechanism and 5-minute TTL (turned off by
+ * `CHAT_SESSION_CACHE=off` as well).
  *
  * What is kept: only successful answers. A denial, a missing profile, a signed-out session or a
  * failed read is never stored, so someone who has just signed in (or whose database read failed)
  * is asked about afresh on the next request.
  *
- * How it is cleared: the app's own sign-out, suspension, unlink, rename, picture and
+ * How it is cleared: the app's own sign-out, suspension, unlink, rename, picture, tag, sync and
  * entitlement routes clear the affected entries on the instance that handled them (see
- * forgetChatSession, forgetChatUser, forgetChatMember, forgetAllChatSessions). Other instances,
- * and changes made outside this app's code (a ban in the Supabase dashboard, a Stripe refund
- * webhook, the ShortScout sync, a role change in SQL), are bounded by the TTL: at most
- * CHAT_SESSION_CACHE_TTL_MS of stale access.
+ * forgetChatSession, forgetChatUser, forgetChatMember, forgetAllChatSessions), and any forget
+ * clears the badge memory on that instance. Other instances, and changes made outside this app's
+ * code (a ban or role change in the Supabase dashboard/SQL), are bounded by the TTL: at most
+ * CHAT_SESSION_CACHE_TTL_MS of stale state.
  */
-export const CHAT_SESSION_CACHE_TTL_MS = 30_000;
+export const CHAT_SESSION_CACHE_TTL_MS = 5 * 60_000;
 export const CHAT_SESSION_CACHE_MAX = 5000;
 /**
  * CHAT_SESSION_CACHE=off turns the cache off (every request asks the database, as before #489).

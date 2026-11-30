@@ -13,6 +13,8 @@
 //   Large companies (AAPL) have no Cash Position section at all: cash is saved as empty.
 //   A ticker it doesn't know shows the search page ("POPULAR TICKERS") and no "Country:".
 
+import { createHash } from "node:crypto";
+
 const UNITS = { "": 1, K: 1e3, M: 1e6, B: 1e9, T: 1e12, THOUSAND: 1e3, MILLION: 1e6, BILLION: 1e9 };
 
 /** "31.5", "M" -> 31500000. Null for anything that isn't a plain amount. */
@@ -127,14 +129,34 @@ export function factsPayload(ticker, parsed) {
 /**
  * Runs inside the DilutionTracker page (serialized with toString(), so it must stand alone). The
  * first call shows the News tab (the only thing this program ever clicks); later calls read it.
- * Returns { tab, active, headings, rows: [{ meta: [span texts], links: [{ href, text }] }] }.
+ * Supports both the old layout (PR Releases / .callout2Wrapper) and the #561 redesigned layout
+ * (.dt-news-ws__feed / .dt-news-card).
  */
 export function dtNewsSnapshot() {
-  const tab = [...document.querySelectorAll(".search-result-heading-selection-tab")].find((el) => el.textContent.trim() === "News");
-  if (!tab) return { tab: false, active: false, headings: [], rows: [] };
-  if (!/\bactive-selection-tab\b/.test(tab.className)) {
+  const tab =
+    document.querySelector("#result-tab-news, button[data-tour='tab-news']") ||
+    [...document.querySelectorAll(".dt-popular-search-result-heading-selection-tab, .search-result-heading-selection-tab")].find(
+      (el) => el.textContent.trim() === "News",
+    );
+  if (!tab) return { tab: false, active: false, layout: null, feed: false, headings: [], rows: [] };
+  const active =
+    tab.getAttribute("aria-pressed") === "true" ||
+    /\b(?:dt-popular-)?active-selection-tab\b/.test(tab.className);
+  if (!active) {
     tab.click();
-    return { tab: true, active: false, headings: [], rows: [] };
+    return { tab: true, active: false, layout: null, feed: false, headings: [], rows: [] };
+  }
+  const feed = document.querySelector(".dt-news-ws__feed");
+  if (feed) {
+    const rows = [...feed.querySelectorAll(".dt-news-card")].slice(0, 300).map((card) => ({
+      layout: "new",
+      tag: (card.querySelector(".dt-news-tag")?.textContent ?? "").trim(),
+      pr: !!card.querySelector(".dt-news-tag--pr"),
+      stamps: [...card.querySelectorAll(".dt-news-card__stamp")].map((s) => s.textContent ?? ""),
+      title: card.querySelector(".dt-news-card__title")?.textContent ?? "",
+      teaser: card.querySelector(".dt-news-card__teaser")?.textContent ?? "",
+    }));
+    return { tab: true, active: true, layout: "new", feed: true, headings: [], rows };
   }
   const heads = [...document.querySelectorAll("p.heading-filing-category")];
   const head = heads.find((el) => /^PR Releases$/i.test(el.textContent.trim()));
@@ -144,7 +166,7 @@ export function dtNewsSnapshot() {
         links: [...item.querySelectorAll("a[href]")].slice(0, 3).map((a) => ({ href: a.href, text: a.textContent })),
       }))
     : [];
-  return { tab: true, active: true, headings: heads.map((el) => el.textContent.trim()), rows };
+  return { tab: true, active: true, layout: "old", feed: false, headings: heads.map((el) => el.textContent.trim()), rows };
 }
 
 /** The expression the lookup sends to the page. */
@@ -153,6 +175,25 @@ export const DT_NEWS_EXPRESSION = `(${dtNewsSnapshot.toString()})()`;
 export const NEWS_KEEP_DAYS = 30;
 export const NEWS_MAX_ITEMS = 50;
 const EASTERN = "America/New_York";
+const MONTHS = {
+  jan: 1, january: 1,
+  feb: 2, february: 2,
+  mar: 3, march: 3,
+  apr: 4, april: 4,
+  may: 5,
+  jun: 6, june: 6,
+  jul: 7, july: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10,
+  nov: 11, november: 11,
+  dec: 12, december: 12,
+};
+
+function validCalendarDate(year, month, day) {
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  return probe.getUTCFullYear() === year && probe.getUTCMonth() === month - 1 && probe.getUTCDate() === day;
+}
 
 /** The UTC instant of a New York wall-clock time (handles EST and EDT). */
 export function easternToUtc(year, month, day, hour, minute, second = 0) {
@@ -169,17 +210,50 @@ export function easternToUtc(year, month, day, hour, minute, second = 0) {
   return wall - offsetAt(first);
 }
 
-/** "11/6/2026, 9:15:00 AM" (New York time) -> ISO UTC, or null. */
-export function dtNewsTime(text) {
-  const m = String(text ?? "").trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AP]M)$/i);
-  if (!m) return null;
-  const [, mo, d, y, h, mi, s, ampm] = m;
-  if (Number(mo) < 1 || Number(mo) > 12 || Number(d) < 1 || Number(d) > 31 || Number(h) < 1 || Number(h) > 12 || Number(mi) > 59) return null;
-  const hour = (Number(h) % 12) + (/pm/i.test(ampm) ? 12 : 0);
-  return new Date(easternToUtc(Number(y), Number(mo), Number(d), hour, Number(mi), Number(s ?? 0))).toISOString();
+/**
+ * Parses either old-layout ("11/6/2026, 9:15:00 AM") or #561 new-layout ("Nov 30, 7:00 AM ET")
+ * New York wall times -> ISO UTC, or null. Year-less stamps take the latest year that does not put
+ * the time in the future relative to `now`.
+ */
+export function dtNewsTime(text, { now = Date.now() } = {}) {
+  const raw = String(text ?? "").trim();
+  const old = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AP]M)$/i);
+  if (old) {
+    const [, mo, d, y, h, mi, s, ampm] = old;
+    const year = Number(y), month = Number(mo), day = Number(d), hour12 = Number(h), minute = Number(mi), second = Number(s ?? 0);
+    if (month < 1 || month > 12 || day < 1 || day > 31 || hour12 < 1 || hour12 > 12 || minute > 59 || second > 59) return null;
+    if (!validCalendarDate(year, month, day)) return null;
+    const hour = (hour12 % 12) + (/pm/i.test(ampm) ? 12 : 0);
+    return new Date(easternToUtc(year, month, day, hour, minute, second)).toISOString();
+  }
+  const redesigned = raw.match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AP]M)(?:\s+E[SD]?T)?$/i);
+  if (!redesigned) return null;
+  const [, mon, d, h, mi, s, ampm] = redesigned;
+  const month = MONTHS[mon.toLowerCase()];
+  const day = Number(d), hour12 = Number(h), minute = Number(mi), second = Number(s ?? 0);
+  if (!month || day < 1 || day > 31 || hour12 < 1 || hour12 > 12 || minute > 59 || second > 59) return null;
+  const hour = (hour12 % 12) + (/pm/i.test(ampm) ? 12 : 0);
+  const currentYear = Number(new Intl.DateTimeFormat("en-US", { timeZone: EASTERN, year: "numeric" }).format(new Date(now)));
+  for (let year = currentYear; year >= currentYear - 4; year--) {
+    if (!validCalendarDate(year, month, day)) continue;
+    const instant = easternToUtc(year, month, day, hour, minute, second);
+    if (instant <= now) return new Date(instant).toISOString();
+  }
+  return null;
 }
 
 const tidy = (value, max) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+
+const headlineNorm = (title) => title.toLowerCase().replace(/&amp;/g, "&").replace(/[^a-z0-9]+/g, " ").trim();
+
+/** #561: stable id for a redesigned-layout PR card (no dilution.news link): derived from ticker + time + title. */
+export function dtCardItemId(ticker, publishedAt, title) {
+  const digest = createHash("sha256")
+    .update(`${String(ticker ?? "").trim().toUpperCase()}\0${publishedAt}\0${headlineNorm(title)}`)
+    .digest("hex")
+    .slice(0, 24);
+  return `pr_${digest}`;
+}
 
 function httpUrl(value) {
   try {
@@ -202,23 +276,49 @@ export function dtItemId(url) {
   }
 }
 
+function isNewLayoutPrCard(row) {
+  if (!row || typeof row !== "object") return false;
+  if (typeof row.pr === "boolean") return row.pr;
+  return /^PR$/i.test(tidy(row.tag, 40));
+}
+
 /**
- * The releases from a snapshot's rows: published in the last `keepDays` days, each once (by
- * DilutionTracker's id, else its link), newest first, at most NEWS_MAX_ITEMS.
+ * The releases from a snapshot's rows (old or #561 new layout): published in the last `keepDays`
+ * days, each once (by DilutionTracker's id, else its link), newest first, at most NEWS_MAX_ITEMS.
  * Each: { publishedAt, source, title, url, dtItemId }.
  */
-export function parseDtNews(rows, { now = Date.now(), keepDays = NEWS_KEEP_DAYS } = {}) {
+export function parseDtNews(rows, { now = Date.now(), keepDays = NEWS_KEEP_DAYS, ticker = "" } = {}) {
   const since = now - keepDays * 86_400_000;
   const seen = new Set();
   const items = [];
   for (const row of Array.isArray(rows) ? rows : []) {
-    const meta = Array.isArray(row?.meta) ? row.meta.map((m) => tidy(m, 200)) : [];
-    const link = (Array.isArray(row?.links) ? row.links : []).find((l) => httpUrl(l?.href) && tidy(l?.text, 300));
+    if (!row || typeof row !== "object") continue;
+    if (row.layout === "new" || (Array.isArray(row.stamps) && !Array.isArray(row.links))) {
+      if (!isNewLayoutPrCard(row)) continue;
+      const title = tidy(row.title, 300);
+      if (!title) continue;
+      const stamps = Array.isArray(row.stamps) ? row.stamps.map((s) => tidy(s, 200)) : [];
+      let publishedAt = null;
+      for (const stamp of stamps) {
+        publishedAt = dtNewsTime(stamp, { now });
+        if (publishedAt) break;
+      }
+      if (!publishedAt) continue;
+      const time = Date.parse(publishedAt);
+      if (time < since || time > now + 86_400_000) continue;
+      const id = dtCardItemId(ticker, publishedAt, title);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      items.push({ publishedAt, source: "", title, url: "", dtItemId: id });
+      continue;
+    }
+    const meta = Array.isArray(row.meta) ? row.meta.map((m) => tidy(m, 200)) : [];
+    const link = (Array.isArray(row.links) ? row.links : []).find((l) => httpUrl(l?.href) && tidy(l?.text, 300));
     if (!link) continue;
     // The exact time is the span that reads like one; the wire's name is the span after it.
-    const at = meta.findIndex((m) => dtNewsTime(m));
+    const at = meta.findIndex((m) => dtNewsTime(m, { now }));
     if (at < 0) continue;
-    const publishedAt = dtNewsTime(meta[at]);
+    const publishedAt = dtNewsTime(meta[at], { now });
     const time = Date.parse(publishedAt);
     if (time < since || time > now + 86_400_000) continue;
     const url = httpUrl(link.href);
@@ -232,11 +332,16 @@ export function parseDtNews(rows, { now = Date.now(), keepDays = NEWS_KEEP_DAYS 
 }
 
 /**
- * Whether a snapshot is a finished read: the tab is shown and either releases are listed, or the
- * tab has drawn (its other headings are there) and has had `settleMs` to list any.
+ * Whether a snapshot is a finished read: the tab is shown and either PR releases are listed, or the
+ * tab has drawn (old layout: other headings present; #561 new layout: .dt-news-ws__feed present)
+ * and has had `settleMs` to list any.
  */
 export function dtNewsSettled(snapshot, shownFor, settleMs = 8_000) {
   if (!snapshot?.active) return false;
+  if (snapshot.feed || snapshot.layout === "new") {
+    if (Array.isArray(snapshot.rows) && snapshot.rows.some(isNewLayoutPrCard)) return true;
+    return !!snapshot.feed && shownFor >= settleMs;
+  }
   if (snapshot.rows?.length) return true;
   return (snapshot.headings?.length ?? 0) > 0 && shownFor >= settleMs;
 }

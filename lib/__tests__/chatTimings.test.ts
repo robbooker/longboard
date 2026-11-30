@@ -8,6 +8,7 @@ import {
   ChatTimingBuffer,
   ChatTimingRateLimit,
   ChatTimingTagWait,
+  chatArrivalShouldTime,
   chatClockOffset,
   chatDeliveryLag,
   chatDeliverySample,
@@ -33,6 +34,11 @@ describe("chatDeliverySample (HEALTH-2026-11-02-2)", () => {
   it("keeps a message written while the reader was here as a plain lag, however late", () => {
     expect(chatDeliverySample(at, written + 85_000, clock, written - 1000)).toEqual({ lag: 85_000, waited: null });
   });
+  it("never records a plain lag for a caught-up row, but keeps the return-from-background wait (#558)", () => {
+    expect(chatDeliverySample(at, written + 1_200, clock, written - 1000, true)).toBeNull();
+    expect(chatDeliverySample(at, written + 1_200, clock, written - 1000, false)).toEqual({ lag: 1_200, waited: null });
+    expect(chatDeliverySample(at, written + 85_000, clock, written + 84_600, true)).toEqual({ lag: 85_000, waited: 400 });
+  });
   it("splits a message written before the reader came back into its age and the wait after", () => {
     expect(chatDeliverySample(at, written + 85_000, clock, written + 84_600)).toEqual({ lag: 85_000, waited: 400 });
   });
@@ -49,6 +55,54 @@ describe("chatDeliverySample (HEALTH-2026-11-02-2)", () => {
   it("tags only room switches by the window", () => {
     expect(chatTimingTagIsWindow("room_switch")).toBe(true);
     expect(chatTimingTagIsWindow("delivery_lag")).toBe(false);
+  });
+});
+
+describe("chatArrivalShouldTime (#558)", () => {
+  const humanRow = {
+    id: "00000000-0000-4000-8000-000000000001",
+    room_slug: "main",
+    created_at: "2026-11-30T12:00:00.000Z",
+    member_id: "bob",
+    guest_id: null,
+    bot_slug: null,
+    reply_to_id: null,
+    removed: false,
+    deleted_at: null,
+  };
+  const base = {
+    eventType: "INSERT",
+    row: humanRow,
+    room: "main" as const,
+    ownMemberId: "alice",
+    alreadyPainted: false,
+    alreadyCounted: false,
+  };
+
+  it("times a live human arrival not yet painted on screen (stream on and off)", () => {
+    expect(chatArrivalShouldTime(base)).toBe(true);
+    expect(chatArrivalShouldTime({ ...base, row: { ...humanRow, bot_slug: undefined } })).toBe(true);
+  });
+
+  it("skips rows with a bot_slug (bot and cron posts)", () => {
+    for (const bot_slug of ["gainers", "buddy", "club", "whats-new", "longboard"]) {
+      expect(chatArrivalShouldTime({ ...base, row: { ...humanRow, bot_slug } })).toBe(false);
+    }
+  });
+
+  it("skips rows already painted on screen when the event fires", () => {
+    expect(chatArrivalShouldTime({ ...base, alreadyPainted: true })).toBe(false);
+  });
+
+  it("keeps existing skips (already counted, own post, reply, removed, deleted, other room, non-insert)", () => {
+    expect(chatArrivalShouldTime({ ...base, alreadyCounted: true })).toBe(false);
+    expect(chatArrivalShouldTime({ ...base, row: { ...humanRow, member_id: "alice" } })).toBe(false);
+    expect(chatArrivalShouldTime({ ...base, row: { ...humanRow, guest_id: "alice" } })).toBe(false);
+    expect(chatArrivalShouldTime({ ...base, row: { ...humanRow, reply_to_id: "parent" } })).toBe(false);
+    expect(chatArrivalShouldTime({ ...base, row: { ...humanRow, removed: true } })).toBe(false);
+    expect(chatArrivalShouldTime({ ...base, row: { ...humanRow, deleted_at: "2026-11-30T12:00:01Z" } })).toBe(false);
+    expect(chatArrivalShouldTime({ ...base, row: { ...humanRow, room_slug: "social" } })).toBe(false);
+    expect(chatArrivalShouldTime({ ...base, eventType: "UPDATE" })).toBe(false);
   });
 });
 

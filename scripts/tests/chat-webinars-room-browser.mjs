@@ -27,7 +27,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import http from 'node:http';
-import msgpack from '@ably/msgpack-js';
+import { MsgPack as msgpack } from '@ably/pubsub-device/msgpack';
 import {AccessToken} from 'livekit-server-sdk';
 import puppeteer from 'puppeteer';
 import {signIn} from './browser-login.mjs';
@@ -41,7 +41,7 @@ const until=async(check,what,ms=30000)=>{for(let waited=0;;waited+=200){const va
 // For "nothing happens": the check must hold for the whole stretch (it is looked at every 200ms).
 const stays=async(check,what,ms=2000)=>{for(let waited=0;waited<ms;waited+=200){assert(await check(),`did not stay so: ${what}`);await sleep(200);}};
 const ALICE='00000000-0000-4000-8000-000000000001',BOB='00000000-0000-4000-8000-000000000002',MALLORY='00000000-0000-4000-8000-000000000003';
-const READ_ONLY='Booker Stock Club is a read-only channel.',ADMINS_ONLY='Only admins can post in announcement and recording channels.';
+const CLUB_CHAT_CLOSED='Booker Stock Club chat opens while a webinar is live.',ADMINS_ONLY='Only admins can post in announcement and recording channels.';
 // The 20 seconds a stopped broadcast is given to come back (lib/chatStageNotify.ts STAGE_DROP_GRACE_MS).
 const GRACE_MS=20_000;
 
@@ -367,7 +367,8 @@ try{
  await openRoom(bobSocial,'club',page=>waitNotice(page,LIVE_RE));
  assert.equal(await seen(c,'textarea[aria-label^="Message "]'),false,'no composer for a member in the club');
  assert((await footer(c))?.startsWith('Read-only'),'the club still says Read-only');
- assert.deepEqual(await sendApi(c,'club',{body:'Can I post here now?'}),[403,READ_ONLY],'a member cannot post in the club while a webinar is live');
+ // #562: the club's chat opens for a broadcast in the club itself, not for one in Webinars.
+ assert.deepEqual(await sendApi(c,'club',{body:'Can I post here now?'}),[403,CLUB_CHAT_CLOSED],'a member cannot post in the club while a webinar is live in Webinars');
  const clubNotice=all.find(r=>r.room_slug==='club').id;
  assert.equal((await sendApi(c,'club',{body:'a reply',replyTo:clubNotice}))[0],403,'nor reply under the notice there');
  await c.evaluate(()=>document.activeElement?.blur());

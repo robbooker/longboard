@@ -39,9 +39,13 @@ function Item({ item, now, gainers, fresh }: { item: NewsItem; now: number; gain
           </span>
         )}
       </p>
-      <a className={styles.title} href={item.url} target="_blank" rel="noopener noreferrer">
-        {item.title}
-      </a>
+      {item.url ? (
+        <a className={styles.title} href={item.url} target="_blank" rel="noopener noreferrer">
+          {item.title}
+        </a>
+      ) : (
+        <span className={styles.title}>{item.title}</span>
+      )}
       {item.description && <p className={styles.description}>{item.description}</p>}
       {item.tickers.length > 0 && (
         <ul className={styles.tickers} aria-label="Tickers">

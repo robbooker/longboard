@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { dtItem, filterNews, fmpItem, fmpTime, headlineKey, mergeNewsFeed, newItemIds, sourceName, type DtNewsRow, type FmpArticle, type PolygonArticle } from "../chatNews";
+import { dtItem, filterNews, fmpItem, fmpTime, headlineKey, mergeNewsFeed, newItemIds, sameNewsRelease, sourceName, type DtNewsRow, type FmpArticle, type PolygonArticle } from "../chatNews";
 import { readFmpNews, resetFmpCache, FMP_TTL_MS } from "../chatNewsFmp";
 
 // #387: DilutionTracker's releases, Polygon and FMP in one feed. Synthetic stories only.
@@ -81,6 +81,60 @@ describe("DilutionTracker items", () => {
     expect(dtItem(dt("SMX", "a3", 31 * 1440), NOW)).toBeNull();
     expect(dtItem({ ...dt("SMX", "a4", 1), url: "javascript:x" }, NOW)).toBeNull();
     expect(dtItem({ ticker: "SMX" }, NOW)).toBeNull();
+    // #561: linkless redesigned-layout release is valid with empty url and empty source.
+    expect(dtItem({ ...dt("SMX", "pr_0123456789abcdef01234567", 10, "Phase 3 Results"), source: "", url: "" }, NOW)).toMatchObject({
+      tickers: ["SMX"],
+      source: "",
+      title: "Phase 3 Results",
+      url: "",
+      gainer: true,
+      origin: "dt",
+    });
+  });
+  it("#561: deduplicates a linkless DT copy against a linked DT or Polygon copy of the same story (including company-prefix suffix matches)", () => {
+    const full = "Sol-Gel Technologies Announces Positive Top-Line Results from Pivotal Phase 3 Clinical Trial";
+    const short = "Announces Positive Top-Line Results from Pivotal Phase 3 Clinical Trial";
+
+    // Helper checks: suffix match within 60s -> one; 2h apart -> two; short tail (<20 chars) -> two.
+    expect(sameNewsRelease(full, NOW, short, NOW)).toBe(true);
+    expect(sameNewsRelease(short, NOW, full, NOW + 60_000)).toBe(true);
+    expect(sameNewsRelease(full, NOW, short, NOW + 2 * 3_600_000)).toBe(false);
+    expect(sameNewsRelease("Acme Corp Financial Results", NOW, "Financial Results", NOW)).toBe(false);
+
+    // Linked copy wins in BOTH arrival orders in mergeNewsFeed.
+    const linkless = { ...dt("SMX", "pr_aaaabbbbccccddddeeeeffff", 30, short), source: "", url: "" };
+    const linked = dt("SMX", "old12345", 30, full);
+    for (const dtRows of [[linkless, linked], [linked, linkless]]) {
+      const feed = mergeNewsFeed({ dtRows, gainers: ["SMX"], now: NOW });
+      expect(feed).toHaveLength(1);
+      expect(feed[0]).toMatchObject({ url: "https://dilution.news/old12345", source: "ACCESS Newswire", title: full });
+    }
+
+    // Suffix match 2 hours apart stays two items.
+    const twoHoursLater = { ...dt("SMX", "pr_2hour000000000000000000", 150, short), source: "", url: "" };
+    expect(mergeNewsFeed({ dtRows: [linked, twoHoursLater], gainers: ["SMX"], now: NOW })).toHaveLength(2);
+
+    // Short common tail (<20 chars) at equal time stays two items.
+    expect(
+      mergeNewsFeed({
+        dtRows: [
+          dt("SMX", "tail1", 30, "Acme Corp Financial Results"),
+          { ...dt("SMX", "pr_tail2000000000000000000", 30, "Financial Results"), source: "", url: "" },
+        ],
+        gainers: ["SMX"],
+        now: NOW,
+      }),
+    ).toHaveLength(2);
+
+    // Linkless DT copy upgraded by a matching Polygon copy (even with company prefix).
+    const upgradedByPolygon = mergeNewsFeed({
+      dtRows: [linkless],
+      gainerArticles: [poly("p1", 30, ["SMX"], { title: full, article_url: "https://www.globenewswire.com/p1" })],
+      gainers: ["SMX"],
+      now: NOW,
+    });
+    expect(upgradedByPolygon).toHaveLength(1);
+    expect(upgradedByPolygon[0]).toMatchObject({ url: "https://www.globenewswire.com/p1", source: "GlobeNewswire" });
   });
 });
 

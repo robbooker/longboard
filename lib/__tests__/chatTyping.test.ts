@@ -114,7 +114,7 @@ describe("capability", () => {
 });
 
 const m = vi.hoisted(() => ({ tokenRequest: vi.fn(), auth: vi.fn(), grants: vi.fn() }));
-vi.mock("ably", () => ({ Rest: class { auth = { createTokenRequest: m.tokenRequest }; } }));
+vi.mock("@ably/pubsub-server", () => ({ createHttpClient: () => ({ auth: { createTokenRequest: m.tokenRequest } }) }));
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: m.auth }));
 vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: () => ({}) }));
 vi.mock("@/lib/chatTypingGrants", () => ({ chatTypingGrants: m.grants }));

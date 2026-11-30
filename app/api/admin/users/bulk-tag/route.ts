@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "@/lib/auth";
+import { forgetChatUser } from "@/lib/chatSessionCache";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -107,6 +108,7 @@ export async function POST(req: NextRequest) {
     if (insertErr) {
       return NextResponse.json({ error: "insert_failed", message: insertErr.message }, { status: 500 });
     }
+    for (const row of rows) forgetChatUser(row.user_id);
   }
 
   const result: BulkTagResult = { tag, matched, unmatched };
