@@ -450,7 +450,7 @@ export async function readPage(tab, ticker, { facts = true, news = false } = {},
     if (snapshot?.active) shownAt ||= Date.now();
     const count = snapshot?.rows?.length ?? 0;
     if (dtNewsSettled(snapshot, shownAt ? Date.now() - shownAt : 0) && (count === 0 || count === lastCount))
-      return { parsed, news: { ok: true, items: parseDtNews(snapshot.rows) } };
+      return { parsed, news: { ok: true, items: parseDtNews(snapshot.rows, { ticker }) } };
     lastCount = count;
     await sleep(newsPollMs);
   }

@@ -76,6 +76,9 @@ export const DT_KEEP_DAYS = 30;
 const OLDER_PER_TICKER = 30;
 /** #387: two copies of one story (same headline, same stock) published this close are one story. */
 const SAME_STORY_MS = 6 * 3_600_000;
+/** #561: two headlines where one drops the company-name prefix match as a suffix when published this close. */
+const SAME_RELEASE_SUFFIX_MS = 60_000;
+const SAME_RELEASE_SUFFIX_MIN = 20;
 const DAY_MS = 86_400_000;
 const MAX_TITLE = 300;
 const MAX_DESCRIPTION = 400;
@@ -237,20 +240,20 @@ export function fmpItem(article: FmpArticle): NewsItem | null {
   };
 }
 
-/** #387: one saved DilutionTracker release as a feed item; `older` past the default window. */
+/** #387/#561: one saved DilutionTracker release as a feed item (`url` may be "" when the page gave no link); `older` past the default window. */
 export function dtItem(row: DtNewsRow, now = Date.now()): NewsItem | null {
   if (!row || typeof row !== "object") return null;
   const ticker = typeof row.ticker === "string" && TICKER.test(row.ticker) ? row.ticker : null;
   const key = clean(row.item_key, 300);
   const title = clean(row.title, MAX_TITLE);
-  const url = safeUrl(row.url);
+  const url = row.url === "" || row.url === null || row.url === undefined ? "" : safeUrl(row.url);
   const time = typeof row.published_at === "string" ? Date.parse(row.published_at) : NaN;
-  if (!ticker || !key || !title || !url || Number.isNaN(time) || time < now - DT_KEEP_DAYS * DAY_MS) return null;
+  if (!ticker || !key || !title || url === null || Number.isNaN(time) || time < now - DT_KEEP_DAYS * DAY_MS) return null;
   return {
     id: `dt-${ticker}-${shortHash(key)}`,
     publishedAt: new Date(time).toISOString(),
     title,
-    source: clean(row.source, 80) || sourceName("", url),
+    source: clean(row.source, 80) || (url ? sourceName("", url) : ""),
     url,
     tickers: [ticker],
     description: null,
@@ -267,11 +270,28 @@ export function headlineKey(title: string) {
   return title.toLowerCase().replace(/&amp;/g, "&").replace(/[^a-z0-9]+/g, " ").trim();
 }
 
-/** Whether two items are the same story: same headline, a stock in common (or no stock named), close in time. */
+/**
+ * #561: whether two headlines for the same stock are the same press release:
+ * - equal normalized headline published within 6 hours, OR
+ * - published within 60 seconds and one normalized headline ends with the other (shorter >= 20 chars),
+ *   catching redesigned-layout cards that omit the company-name prefix.
+ */
+export function sameNewsRelease(aTitle: string, aTimeMs: number, bTitle: string, bTimeMs: number): boolean {
+  const gap = Math.abs(aTimeMs - bTimeMs);
+  if (gap > SAME_STORY_MS) return false;
+  const a = headlineKey(aTitle);
+  const b = headlineKey(bTitle);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (gap > SAME_RELEASE_SUFFIX_MS) return false;
+  const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
+  return shorter.length >= SAME_RELEASE_SUFFIX_MIN && longer.endsWith(shorter);
+}
+
+/** Whether two items are the same story: a stock in common (or no stock named), and sameNewsRelease. */
 function sameStory(a: NewsItem, b: NewsItem) {
-  if (Math.abs(Date.parse(a.publishedAt) - Date.parse(b.publishedAt)) > SAME_STORY_MS) return false;
-  if (!a.tickers.length || !b.tickers.length) return true;
-  return a.tickers.some((t) => b.tickers.includes(t));
+  if (a.tickers.length && b.tickers.length && !a.tickers.some((t) => b.tickers.includes(t))) return false;
+  return sameNewsRelease(a.title, Date.parse(a.publishedAt), b.title, Date.parse(b.publishedAt));
 }
 
 export type NewsSources = {
@@ -295,28 +315,29 @@ export type NewsSources = {
  */
 export function mergeNewsFeed({ dtRows = [], gainerArticles = [], marketArticles = [], fmpArticles = [], gainers, now = Date.now(), cap = MAX_ITEMS }: NewsSources): NewsItem[] {
   const wanted = new Set(gainers);
+  const dtItems = dtRows
+    .map((row) => dtItem(row, now))
+    .filter((row): row is NewsItem => !!row && wanted.has(row.tickers[0]))
+    .sort((a, b) => (b.url ? 1 : 0) - (a.url ? 1 : 0));
   const candidates = [
-    ...dtRows.map((row) => dtItem(row, now)).filter((row) => row && wanted.has(row.tickers[0])),
+    ...dtItems,
     ...[...gainerArticles, ...marketArticles].map((article) => newsItem(article, wanted)),
     ...fmpArticles.map(fmpItem),
   ].filter((item): item is NewsItem => !!item);
   const byId = new Set<string>();
-  const byHeadline = new Map<string, NewsItem[]>();
   const kept: NewsItem[] = [];
   for (const item of candidates) {
     if (byId.has(item.id)) continue;
     byId.add(item.id);
-    const key = headlineKey(item.title);
-    const twins = byHeadline.get(key) ?? [];
-    const twin = twins.find((other) => sameStory(other, item));
+    const twin = kept.find((other) => sameStory(other, item));
     if (twin) {
       twin.description ??= item.description;
+      if (!twin.url && item.url) twin.url = item.url;
+      if (!twin.source && item.source) twin.source = item.source;
       for (const t of item.tickers) if (!twin.tickers.includes(t) && twin.tickers.length < MAX_TICKERS) twin.tickers.push(t);
       twin.gainer ||= item.tickers.some((t) => wanted.has(t));
       continue;
     }
-    twins.push(item);
-    byHeadline.set(key, twins);
     kept.push(item);
   }
   const recent = kept.filter((i) => !i.older);
