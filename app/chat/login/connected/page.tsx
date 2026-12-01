@@ -29,9 +29,9 @@ export default async function Connected({
       </h1>
       <p>
         {merged
-          ? "Your ShortScout membership works in this chat profile. Your ShortScout and Longboard chat profiles are now one: your earlier ShortScout messages show under this profile, and signing in with ShortScout opens it too."
+          ? "Your ShortScout membership works in this chat profile. Your ShortScout and Rob Booker Chat profiles are now one: your earlier ShortScout messages show under this profile, and signing in with ShortScout opens it too."
           : auth.hasSeparateShortScoutProfile
-            ? "You can use your verified ShortScout membership from this Longboard chat profile. Existing profiles and inboxes remain separate."
+            ? "You can use your verified ShortScout membership from this Rob Booker Chat profile. Existing profiles and inboxes remain separate."
             : "You can verify your ShortScout membership again from chat. Existing profiles and inboxes remain separate."}
       </p>
       <p>

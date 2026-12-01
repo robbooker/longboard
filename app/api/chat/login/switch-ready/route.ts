@@ -10,11 +10,11 @@ export async function POST(req: NextRequest) {
     // provider/network failure (or missing profile) as successful logout.
     const client = await createClient();
     const { data, error } = await client.auth.getSession();
-    if (error) return json({ error: "Could not confirm Longboard sign-out. Please try again." }, 503);
+    if (error) return json({ error: "Could not confirm sign-out from your Rob Booker account. Please try again." }, 503);
     return data.session
-      ? json({ error: "Longboard is still signed in on this browser. Please try again." }, 409)
+      ? json({ error: "Your Rob Booker account is still signed in on this browser. Please try again." }, 409)
       : json({ ok: true });
   } catch {
-    return json({ error: "Could not confirm Longboard sign-out. Please try again." }, 503);
+    return json({ error: "Could not confirm sign-out from your Rob Booker account. Please try again." }, 503);
   }
 }

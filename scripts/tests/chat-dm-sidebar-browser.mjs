@@ -76,7 +76,7 @@ try{
   await alice.waitForFunction(()=>getComputedStyle(document.querySelector('nav[aria-label="Chat rooms"]')).display==='none');
   await alice.waitForSelector('#dm-body',{visible:true});
   assert.equal(await alice.$('dialog[open]'),null);
-  assert.equal(await alice.$eval(dm,e=>e.closest('section[aria-label="Longboard Chat"]').inert),false);
+  assert.equal(await alice.$eval(dm,e=>e.closest('section[aria-label="Rob Booker Chat"]').inert),false);
   assert.equal(await alice.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.equal(await alice.$eval(dm,e=>e.scrollWidth>e.clientWidth),false);
   await room(alice,'social');await select(alice,'Bob');await room(alice);
@@ -104,7 +104,7 @@ try{
  await room(alice);{const row='#chat-message-20000000-0000-4000-8000-000000000001';/* AVATARS-REST: on touch screens the empty "↳ Reply" hides; Reply is in the ••• menu. */if(await alice.$eval(`${row} button[aria-expanded]`,e=>e.getClientRects().length>0))await alice.click(`${row} button[aria-expanded]`);else{await alice.click(`${row} summary`);await alice.waitForSelector(`${row} [data-menu-reply]`,{visible:true});await alice.$eval(`${row} [data-menu-reply]`,e=>e.click());}}await alice.waitForSelector('aside[aria-label="Comment replies"]');
  await alice.evaluate(id=>window.dispatchEvent(new CustomEvent('chat-open-dm',{detail:id})),conversation.id);
  await alice.waitForSelector('#dm-body',{visible:true});
- assert.equal(await alice.$eval('section[aria-label="Longboard Chat"]',e=>e.inert),false);
+ assert.equal(await alice.$eval('section[aria-label="Rob Booker Chat"]',e=>e.inert),false);
  await alice.type('#dm-body','Usable notification composer');
  // Summaries continue to use the same sidebar and main pane.
  const summary=await fetch(`${fixture}/rest/v1/chat_summary_deliveries`,{method:'POST',headers:{authorization:'Bearer test-service-role','Content-Type':'application/json'},body:JSON.stringify({account_id:'00000000-0000-4000-8000-000000000001',client_id:crypto.randomUUID(),room_slug:'main',body:'Private sidebar summary'})});assert.ok(summary.ok,await summary.text());

@@ -22,7 +22,8 @@ const eligible=async(account,room)=>(await one('select public.chat_account_room_
 const NAME='20261121130000_chat_ai_insights';
 const up=await readFile(`${root}supabase/migrations/${NAME}.sql`,'utf8');
 const down=await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`,'utf8');
-// #569 (Options push), #567 (Options Guy Alerts), #550 (IC Short Sellers), #549 (Public Webinar), #541 (Rockwell) and #537 (Webinars) changed functions and checks after this migration: roll them back first.
+// #572 (Rob Booker Bot), #569 (Options push), #567 (Options Guy Alerts), #550 (IC Short Sellers), #549 (Public Webinar), #541 (Rockwell) and #537 (Webinars) changed functions and checks after this migration: roll them back first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261208120000_chat_rob_booker_bot.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261206120000_chat_options_push.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261203120000_chat_options_alerts.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261201120000_chat_ic_short_sellers.down.sql`,'utf8'));

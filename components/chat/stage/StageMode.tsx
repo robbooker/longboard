@@ -166,7 +166,7 @@ export default function StageMode({
     <div className={styles.root} data-stage-root={room} data-stage-columns={admin ? 3 : 2}>
       <header className={`${styles.topBar} ${handStyles.anchor}`}>
         <span className={styles.appMark} aria-hidden="true">
-          L
+          RB
         </span>
         <h1 ref={heading} tabIndex={-1} className={styles.roomName}>
           # {roomLabel}

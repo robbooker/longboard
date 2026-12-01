@@ -2,12 +2,14 @@
 
 import React, { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import type { SignInBrand } from "@/lib/chatBrand";
 
 const font = "var(--font-labels)";
 
 type Phase = "ready" | "submitting" | "done";
 
-export default function InviteClaimClient({ token }: { token: string }) {
+export default function InviteClaimClient({ token, brand = "longboard" }: { token: string; brand?: SignInBrand }) {
+  const rb = brand === "robbooker";
   const [phase, setPhase] = useState<Phase>("ready");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -65,7 +67,7 @@ export default function InviteClaimClient({ token }: { token: string }) {
       <div style={{ width: "100%", maxWidth: 420 }}>
         <div style={{ textAlign: "center", marginBottom: 32 }}>
           <div style={{ fontSize: 11, color: "var(--text-secondary)", letterSpacing: 3, marginBottom: 8 }}>
-            LONGBOARD.AI
+            {rb ? "ROB BOOKER" : "LONGBOARD.AI"}
           </div>
           <div style={{ fontSize: 22, color: "var(--accent)", fontWeight: 500, letterSpacing: 1 }}>
             Create Your Password
@@ -73,7 +75,9 @@ export default function InviteClaimClient({ token }: { token: string }) {
         </div>
 
         <div style={{ fontSize: 13, color: "var(--text-primary)", lineHeight: 1.5, marginBottom: 20 }}>
-          Set a password to finish activating your Longboard account.
+          {rb
+            ? "Set a password to finish activating your Rob Booker account."
+            : "Set a password to finish activating your Longboard account."}
         </div>
 
         <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>

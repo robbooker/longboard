@@ -181,6 +181,7 @@ describe("POST /api/chat/admin/announce", () => {
 describe("the bot's name", () => {
   it("is reserved for members", () => {
     expect(isReservedChatName("Longboard Bot")).toBe(true);
+    expect(isReservedChatName("Rob Booker Bot")).toBe(true);
     expect(isReservedChatName("  longboard   BOT ")).toBe(true);
   });
 });

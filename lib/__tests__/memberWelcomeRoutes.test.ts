@@ -160,7 +160,7 @@ describe("the webhook's welcome", () => {
     await deliver(event("checkout.session.completed", checkout()));
     expect(outbox).toHaveLength(1);
     expect(outbox[0].text).toContain("https://chat.robbooker.com/login?next=%2Fchat%3Froom%3Dgainers");
-    expect(outbox[0].html).toContain(">Sign in with Longboard</a>");
+    expect(outbox[0].html).toContain(">Sign in with your Rob Booker account</a>");
     expect(m.w.tokens).toHaveLength(0);
     expect(bea()).toMatchObject({ welcome_status: "sent", welcome_kind: "longboard" });
   });

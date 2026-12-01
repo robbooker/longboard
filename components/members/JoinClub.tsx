@@ -342,7 +342,7 @@ export default function JoinClub({
       </main>
       <footer className={styles.footer}>
         <span>{config.footerLabel}</span>
-        <a href="mailto:contact@longboardai.com">Need a hand? ↗</a>
+        <a href="mailto:support@robbooker.com">Need a hand? ↗</a>
       </footer>
     </div>
   );

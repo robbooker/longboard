@@ -23,7 +23,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const auth = await requireChatUser();
   if (!auth.ok) {
     if (auth.status === 401) redirect("/chat/login?room=runner-watch");
-    return <Message title="Chat access unavailable" body="Your account could not be verified. Please contact Longboard support." />;
+    return <Message title="Chat access unavailable" body="Your account could not be verified. Please contact Rob Booker support." />;
   }
   if (!canAccessChatRoom(auth.access, "runner-watch"))
     return <Message title="Chat access unavailable" body="This page is for chat members." />;

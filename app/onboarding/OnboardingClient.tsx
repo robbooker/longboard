@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import type { SignInBrand } from "@/lib/chatBrand";
 
 const font = "var(--font-labels)";
 
@@ -19,7 +20,8 @@ async function hasPendingInviteSession(): Promise<boolean> {
   }
 }
 
-export default function OnboardingClient() {
+export default function OnboardingClient({ brand = "longboard" }: { brand?: SignInBrand }) {
+  const rb = brand === "robbooker";
   const searchParams = useSearchParams();
   const mode = searchParams.get("mode") === "reset" ? "reset" : "invite";
 
@@ -175,7 +177,7 @@ export default function OnboardingClient() {
       <div style={{ width: "100%", maxWidth: 420 }}>
         <div style={{ textAlign: "center", marginBottom: 32 }}>
           <div style={{ fontSize: 11, color: "var(--text-secondary)", letterSpacing: 3, marginBottom: 8 }}>
-            LONGBOARD.AI
+            {rb ? "ROB BOOKER" : "LONGBOARD.AI"}
           </div>
           <div style={{ fontSize: 22, color: "var(--accent)", fontWeight: 500, letterSpacing: 1 }}>
             {mode === "reset" ? "Reset Password" : "Welcome"}
@@ -205,6 +207,8 @@ export default function OnboardingClient() {
             <div style={{ fontSize: 13, color: "var(--text-primary)", lineHeight: 1.5, marginBottom: 20 }}>
               {mode === "reset" ? (
                 <>Signed in as <strong>{email}</strong>. Choose a new password to continue.</>
+              ) : rb ? (
+                <>Welcome to Rob Booker, <strong>{email}</strong>. Set a password to finish creating your account.</>
               ) : (
                 <>Welcome to Longboard, <strong>{email}</strong>. Set a password to finish creating your
                 account. You can configure broker API keys later from Settings.</>

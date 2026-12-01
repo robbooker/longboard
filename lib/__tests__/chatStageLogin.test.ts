@@ -43,7 +43,10 @@ vi.mock("next/navigation", () => ({
     throw new Error(`redirect:${to}`);
   },
 }));
-vi.mock("next/headers", () => ({ cookies: async () => new Map<string, string>() }));
+vi.mock("next/headers", () => ({
+  cookies: async () => new Map<string, string>(),
+  headers: async () => new Headers(),
+}));
 
 import { GET as start } from "@/app/api/chat/login/start/route";
 import { GET as callback } from "@/app/api/chat/login/callback/route";

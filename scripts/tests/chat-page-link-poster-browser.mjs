@@ -26,10 +26,10 @@ async function open(email, viewport = { width: 1440, height: 900 }) {
 const openPage = async (page, slug, phone = false) => {
   const row = `${nav} a[data-chat-page="${slug}"]`;
   if (phone) {
-    const listShown = () => page.evaluate(() => !!document.querySelector('section[aria-label="Longboard Chat"]')?.inert);
+    const listShown = () => page.evaluate(() => !!document.querySelector('section[aria-label="Rob Booker Chat"]')?.inert);
     await sleep(800);
     if (!(await listShown())) await page.tap('button[aria-label="Back to all chats"]');
-    await page.waitForFunction(() => document.querySelector('section[aria-label="Longboard Chat"]')?.inert);
+    await page.waitForFunction(() => document.querySelector('section[aria-label="Rob Booker Chat"]')?.inert);
   }
   await page.waitForSelector(row, { visible: true });
   await page.$eval(row, (a) => a.scrollIntoView({ block: 'center' }));

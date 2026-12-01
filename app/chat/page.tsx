@@ -23,7 +23,7 @@ import { hasDeveloperAccess } from "@/lib/chatDeveloperAccess";
 
 export const metadata: Metadata = {
   title: "Rob Booker Chat",
-  description: "Main and Social: the member realtime chat rooms for Longboard.",
+  description: "Member chat rooms for Rob Booker Chat.",
 };
 
 export default async function ChatPage({
@@ -49,7 +49,7 @@ export default async function ChatPage({
     return (
       <main style={{ padding: 32 }}>
         <h1>Chat access unavailable</h1>
-        <p>Your account could not be verified. Please contact Longboard support.</p>
+        <p>Your account could not be verified. Please contact Rob Booker support.</p>
       </main>
     );
   }

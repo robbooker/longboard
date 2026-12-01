@@ -1,7 +1,7 @@
 import { membershipLabels } from "@/lib/chatMemberships";
 import styles from "./MembershipBadges.module.css";
-const titles = { LB: "Longboard", SS: "ShortScout", bot: "Bot account" };
-const labelsFor = { LB: "Longboard member", SS: "ShortScout member", bot: "Bot account" };
+const titles = { LB: "Rob Booker", SS: "ShortScout", bot: "Bot account" };
+const labelsFor = { LB: "Rob Booker member", SS: "ShortScout member", bot: "Bot account" };
 export default function MembershipBadges({ memberships }: { memberships?: unknown }) {
   const labels = membershipLabels(memberships);
   if (!labels.length) return null;

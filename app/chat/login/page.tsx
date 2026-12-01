@@ -1,8 +1,14 @@
+import type { Metadata } from "next";
 import { parseChatRoom } from "@/lib/publicChat";
 import { parseJoinStage } from "@/lib/members/doors";
+import { CHAT_SUPPORT_EMAIL } from "@/lib/chatBrand";
 import Link from "next/link";
 import { chatLoginFonts } from "@/components/login/chatLoginFonts";
 import styles from "@/components/login/ChatLogin.module.css";
+
+export const metadata: Metadata = {
+  title: "Sign in — Rob Booker Chat",
+};
 
 export default async function ChatLogin({
   searchParams,
@@ -59,9 +65,11 @@ export default async function ChatLogin({
       <header className={styles.header}>
         <Link href="/" className={styles.wordmark}>
           <span aria-hidden="true" className={styles.mark}>
-            L
-          </span>{" "}
-          LONGBOARD<span className={styles.accent}>AI</span>
+            RB
+          </span>
+          <span>
+            ROB BOOKER <span className={styles.accent}>CHAT</span>
+          </span>
         </Link>
         <span className={styles.headerNote}>THE COMMUNITY</span>
       </header>
@@ -93,22 +101,22 @@ export default async function ChatLogin({
           {icFirst && icOption}
           <Link className={styles.option} href={`/login?next=${encodeURIComponent(`/chat?${query}`)}`}>
             <span className={styles.optionTop}>
-              <strong>Longboard</strong>
+              <strong>Rob Booker account</strong>
               <span aria-hidden="true">↗</span>
             </span>
             <span className={styles.optionDetail}>Access to LB + SOCIAL</span>
             <span className={styles.optionAction}>
-              Sign in with Longboard <span aria-hidden="true">→</span>
+              Sign in with your Rob Booker account <span aria-hidden="true">→</span>
             </span>
           </Link>
           <a className={`${styles.option} ${styles.secondary}`} href={`/api/chat/login/start?${query}`}>
             <span className={styles.optionTop}>
-              <strong>ShortScout</strong>
+              <strong>ShortScout account</strong>
               <span aria-hidden="true">↗</span>
             </span>
             <span className={styles.optionDetail}>Mastermind · SS + SOCIAL; other paid tiers · SOCIAL</span>
             <span className={styles.optionAction}>
-              Sign in with ShortScout <span aria-hidden="true">→</span>
+              Sign in with your ShortScout account <span aria-hidden="true">→</span>
             </span>
           </a>
           <a className={`${styles.option} ${styles.secondary}`} href="/join/club">
@@ -125,13 +133,13 @@ export default async function ChatLogin({
           {!icFirst && icOption}
           {!webinarFirst && webinarOption}
           <p className={styles.linkNote}>
-            <strong>Have both?</strong> Sign in with Longboard, then connect ShortScout from the chat menu.
+            <strong>Have both?</strong> Sign in with your Rob Booker account first, then connect your ShortScout account from the chat menu.
           </p>
         </section>
       </main>
       <footer className={styles.footer}>
-        <span>LONGBOARD AI · A PLACE TO CONNECT</span>
-        <a href="mailto:contact@longboardai.com">Need a hand? ↗</a>
+        <span>ROB BOOKER CHAT · A PLACE TO CONNECT</span>
+        <a href={`mailto:${CHAT_SUPPORT_EMAIL}`}>Need a hand? ↗</a>
       </footer>
     </div>
   );

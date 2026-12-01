@@ -1,4 +1,4 @@
-# Longboard Chat HTTP API (personal API tokens)
+# Rob Booker Chat HTTP API (personal API tokens)
 
 Base URL: `https://chat.robbooker.com`
 
@@ -55,9 +55,9 @@ Which rooms you can see depends on your memberships (admins see every room):
 
 | Room | Who can read |
 |---|---|
-| `main`, `lb-announcements`, `lb-recordings` | Longboard Boardroom members |
-| `social`, `gainers`, `developers` | Longboard or any paid ShortScout member |
-| `webinars`, `club-recordings` | Longboard or any paid ShortScout member, and Booker Stock Club members |
+| `main`, `lb-announcements`, `lb-recordings` | Rob Booker Boardroom members |
+| `social`, `gainers`, `developers` | Rob Booker or any paid ShortScout member |
+| `webinars`, `club-recordings` | Rob Booker or any paid ShortScout member, and Booker Stock Club members |
 | `public-webinar` | Any signed-in member or webinar guest |
 | `rockwell`, `rockwell-announcements`, `options-alerts` | Boardroom, ShortScout mastermind, or `rockwell` entitlement |
 | `ic-chat`, `ic-webinar`, `ic-announcements`, `short-selling-news` | ShortScout mastermind or `ic` entitlement (Inner Circle) |
@@ -76,7 +76,7 @@ Who can write:
   the Telegram feed bot and chat admins signed in through the browser can post.
 - Replies are turned off in the recording rooms, `short-selling-news`, and `options-alerts`.
 - In `ai-insights` members can only reply (send with `replyTo`); a new post without `replyTo`
-  answers 403 `replies_only`. The AI's posts there come from Longboard itself.
+  answers 403 `replies_only`. The AI's posts there come from Rob Booker Chat itself.
 
 **If you leave out `room`, the server uses `main`.** Always pass `room` explicitly.
 

@@ -903,3 +903,16 @@ describe("#541 Rockwell: the notice is told in Rockwell Webinar and Rockwell Ann
     expect(webinar.copies.size).toBe(CHAT_ROOMS.length - 11); // not Webinars, Public Webinar, Admins, Gainers, the two Rockwell rooms, the four IC rooms, or Options Alerts
   });
 });
+
+describe("#572 the bot's stored name, before and after the rename", () => {
+  it("the bell reads a live notice stored under either name, and nobody else's", async () => {
+    const { isStageNoticeStoredAuthor, STAGE_NOTICE_STORED_AUTHOR } = await import("../chatStageNotice");
+    expect(STAGE_NOTICE_STORED_AUTHOR).toBe("Rob Booker Bot");
+    expect(isStageNoticeStoredAuthor("Rob Booker Bot")).toBe(true);
+    expect(isStageNoticeStoredAuthor("Longboard Bot")).toBe(true);
+    expect(isStageNoticeStoredAuthor("Live Video")).toBe(false);
+    expect(isStageNoticeStoredAuthor("Rob Booker")).toBe(false);
+    expect(isStageNoticeStoredAuthor("")).toBe(false);
+    expect(isStageNoticeStoredAuthor(null)).toBe(false);
+  });
+});

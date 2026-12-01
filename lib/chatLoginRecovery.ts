@@ -6,7 +6,7 @@ const reasons = {
   insufficient_membership:
     "ShortScout chat requires Mastermind membership. Other paid ShortScout memberships can use Social.",
   link_session_changed:
-    "Your Longboard login changed while connecting. Please start again from the Longboard profile you want to use.",
+    "Your Rob Booker account login changed while connecting. Please start again from the Rob Booker Chat profile you want to use.",
   login_expired: "This sign-in link expired. Please start again.",
   login_unavailable: "Chat sign-in is temporarily unavailable. Please try again.",
   invalid_login_handoff: "This sign-in could not be verified. Please start again.",

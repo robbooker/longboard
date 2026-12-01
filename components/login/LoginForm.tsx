@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { CHAT_SUPPORT_EMAIL, type SignInBrand } from "@/lib/chatBrand";
 import LoginTopBar from "@/components/login/LoginTopBar";
 import styles from "./ChatLogin.module.css";
 
@@ -19,7 +20,18 @@ function loginDestination() {
 
 const REMEMBERED_EMAIL_KEY = "longboard-login-email";
 
-export default function LoginForm({ chatEntry = false, fontClass = "", chatBackHref = "/chat/login" }: { chatEntry?: boolean; fontClass?: string; chatBackHref?: string }) {
+export default function LoginForm({
+  chatEntry = false,
+  brand = chatEntry ? "robbooker" : "longboard",
+  fontClass = "",
+  chatBackHref = "/chat/login",
+}: {
+  chatEntry?: boolean;
+  brand?: SignInBrand;
+  fontClass?: string;
+  chatBackHref?: string;
+}) {
+  const rb = brand === "robbooker";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -81,7 +93,7 @@ export default function LoginForm({ chatEntry = false, fontClass = "", chatBackH
   };
 
   return (
-    <div className={`login-page ${chatEntry ? styles.chatForm : ""} ${fontClass}`}>
+    <div className={`login-page ${chatEntry || rb ? styles.chatForm : ""} ${fontClass}`}>
       <style>{`
         .login-page {
           --cream:#F6F2E9;
@@ -370,19 +382,19 @@ export default function LoginForm({ chatEntry = false, fontClass = "", chatBackH
         }
       `}</style>
 
-      <LoginTopBar />
+      <LoginTopBar brand={brand} />
 
       <div className="lp-main">
         <div className="lp-shell">
           <div className="lp-card">
             <div className="lp-brand">
               <div className="lp-brand-inner">
-                <div className="lp-eyebrow-amber">{chatEntry ? "LONGBOARD CHAT · MEMBER ACCESS" : "● THE DAILY BRIEF · MEMBERS"}</div>
+                <div className="lp-eyebrow-amber">{chatEntry || rb ? "ROB BOOKER CHAT · MEMBER ACCESS" : "● THE DAILY BRIEF · MEMBERS"}</div>
                 <h1 className="lp-h1">
-                  {chatEntry ? <>WELCOME<br />TO YOUR<br /><span className="lp-h1-italic">COMMUNITY.</span></> : <>Welcome back.{" "}<span className="lp-h1-italic">Let&rsquo;s play the long game.</span></>}
+                  {chatEntry || rb ? <>WELCOME<br />TO YOUR<br /><span className="lp-h1-italic">COMMUNITY.</span></> : <>Welcome back.{" "}<span className="lp-h1-italic">Let&rsquo;s play the long game.</span></>}
                 </h1>
                 <p className="lp-dek">
-                  {chatEntry ? "Sign in to talk markets, share ideas, and catch up with your people." : "Sign in for today’s plan, your archive, and the open-bell pulse."}
+                  {chatEntry || rb ? "Sign in to talk markets, share ideas, and catch up with your people." : "Sign in for today’s plan, your archive, and the open-bell pulse."}
                 </p>
               </div>
 
@@ -391,7 +403,7 @@ export default function LoginForm({ chatEntry = false, fontClass = "", chatBackH
             </div>
 
             <div className="lp-form-panel">
-              <div className="lp-form-eyebrow">{chatEntry ? "SIGN IN WITH LONGBOARD" : "● SIGN IN"}</div>
+              <div className="lp-form-eyebrow">{chatEntry || rb ? "SIGN IN WITH YOUR ROB BOOKER ACCOUNT" : "● SIGN IN"}</div>
 
               {error && (
                 <div className="lp-error" role="alert">
@@ -432,7 +444,7 @@ export default function LoginForm({ chatEntry = false, fontClass = "", chatBackH
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                   />
-                  <Link href="/login/forgot" className="lp-forgot">FORGOT? →</Link>
+                  <Link href={rb ? "/login/forgot?next=/chat" : "/login/forgot"} className="lp-forgot">FORGOT? →</Link>
                 </div>
 
                 <button type="submit" className="lp-cta" disabled={loading}>
@@ -445,11 +457,11 @@ export default function LoginForm({ chatEntry = false, fontClass = "", chatBackH
           </div>
 
           <div className="lp-footer">
-            <div>© LONGBOARD AI 2026</div>
+            <div>{rb ? "© ROB BOOKER 2026" : "© LONGBOARD AI 2026"}</div>
             <div className="lp-footer-links">
               <Link href="/terms">TERMS</Link>
               <Link href="/privacy">PRIVACY</Link>
-              <a href="mailto:contact@longboardai.com">SUPPORT</a>
+              <a href={`mailto:${CHAT_SUPPORT_EMAIL}`}>SUPPORT</a>
             </div>
           </div>
         </div>

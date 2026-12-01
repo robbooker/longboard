@@ -132,7 +132,7 @@ function RoomMessageList({
           : recordings
             ? "New recordings will appear here."
             : room === "whats-new"
-              ? "Longboard updates will appear here as they go live."
+              ? "Rob Booker Chat updates will appear here as they go live."
             : room === "short-selling-news"
               ? "Daily short selling news will appear here."
             : room === "options-alerts"

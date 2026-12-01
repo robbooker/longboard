@@ -80,11 +80,11 @@ try {
     // 2. A conversation: the icon sits before info, and the title stays centered.
     await tapVisible(page, `${nav} a[href="/chat?room=main"]`);
     // The list slides away (visibility: hidden) once the conversation is on screen.
-    await page.waitForFunction((n) => { const s = document.querySelector('section[aria-label="Longboard Chat"]'); return s && !s.inert && getComputedStyle(s).visibility === 'visible' && getComputedStyle(document.querySelector(n)).visibility === 'hidden'; }, { timeout: 15000, polling: 250 }, nav);
+    await page.waitForFunction((n) => { const s = document.querySelector('section[aria-label="Rob Booker Chat"]'); return s && !s.inert && getComputedStyle(s).visibility === 'visible' && getComputedStyle(document.querySelector(n)).visibility === 'hidden'; }, { timeout: 15000, polling: 250 }, nav);
     await waitIcons(page, 1);
     shown = await visibleIcons(page);
     assert.equal(shown[0].inHeader, true, JSON.stringify(shown));
-    const header = await page.$eval('section[aria-label="Longboard Chat"] header[data-phone]', (h) => ({ buttons: [...h.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')), centered: (() => { const r = h.querySelector('h1').getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - innerWidth / 2); })() }));
+    const header = await page.$eval('section[aria-label="Rob Booker Chat"] header[data-phone]', (h) => ({ buttons: [...h.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')), centered: (() => { const r = h.querySelector('h1').getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - innerWidth / 2); })() }));
     // #453: Alice has an unread message request, so the Unread DMs button sits after back.
     assert.deepEqual(header.buttons.filter((b) => !/unread DMs?$/.test(b)), ['Back to all chats', 'Phone notifications are off', 'Room info'], header.buttons.join(' | '));
     assert.ok(header.centered < 4, 'title centered: ' + header.centered);

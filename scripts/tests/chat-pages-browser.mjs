@@ -56,8 +56,8 @@ const pagesRead = (page) => page.waitForSelector(pageRow('new'));
 // Phone: show the room list (a fresh load may open on a room), then wait for the Pages read.
 const backToList = async (page) => {
   await sleep(800);
-  if (!(await page.evaluate(() => !!document.querySelector('section[aria-label="Longboard Chat"]')?.inert))) await page.tap('button[aria-label="Back to all chats"]');
-  await page.waitForFunction(() => document.querySelector('section[aria-label="Longboard Chat"]')?.inert);
+  if (!(await page.evaluate(() => !!document.querySelector('section[aria-label="Rob Booker Chat"]')?.inert))) await page.tap('button[aria-label="Back to all chats"]');
+  await page.waitForFunction(() => document.querySelector('section[aria-label="Rob Booker Chat"]')?.inert);
   await pagesRead(page);
 };
 // #323: the shared list's links top to bottom, as [address, like count, liked, button on].
@@ -251,7 +251,7 @@ try {
       await page.tap('[role="group"][aria-label="Order links by"] button:first-child');
     }
     await page.tap('button[aria-label="Back to all chats"]');
-    await page.waitForFunction(() => document.querySelector('section[aria-label="Longboard Chat"]')?.inert);
+    await page.waitForFunction(() => document.querySelector('section[aria-label="Rob Booker Chat"]')?.inert);
     await page.tap(pageRow('market-dashboard'));
     const frame = await page.waitForSelector('iframe[title="Market Dashboard"]', { visible: true });
     assert.ok((await frame.boundingBox()).height > 500, 'dashboard fills the phone screen');
@@ -336,7 +336,7 @@ try {
     await page.waitForSelector('::-p-text(“Journal Club” is waiting for approval)');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll');
     await page.tap('button[aria-label="Back to all chats"]');
-    await page.waitForFunction(() => document.querySelector('section[aria-label="Longboard Chat"]')?.inert);
+    await page.waitForFunction(() => document.querySelector('section[aria-label="Rob Booker Chat"]')?.inert);
     await page.waitForFunction((n) => document.querySelectorAll(`${n} a[data-chat-page-suggestion]`).length === 2, {}, nav);
     await page.$eval(`${nav} a[data-chat-page-suggestion]`, (a) => a.scrollIntoView({ block: 'center' }));
     await shot(page, 'phone-member-waiting');
@@ -465,7 +465,7 @@ try {
     await page.waitForSelector('::-p-text(“Phone Check” is now in everyone’s Pages list.)');
     await shot(page, 'phone-admin-after-approval');
     await page.tap('button[aria-label="Back to all chats"]');
-    await page.waitForFunction(() => document.querySelector('section[aria-label="Longboard Chat"]')?.inert);
+    await page.waitForFunction(() => document.querySelector('section[aria-label="Rob Booker Chat"]')?.inert);
     await page.waitForFunction((n) => [...document.querySelectorAll(`${n} a[data-chat-page]`)].some((a) => a.textContent.trim() === 'Phone Check'), {}, nav);
     await page.$eval(pageRow('new'), (a) => a.scrollIntoView({ block: 'center' }));
     await shot(page, 'phone-admin-after-approval-sidebar');

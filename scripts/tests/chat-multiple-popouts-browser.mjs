@@ -66,7 +66,7 @@ try{
  await table.waitForSelector('a[data-chat-gainers-table][aria-current="page"]',{timeout:60000});
  await p.goto(base+'/chat?room=main');await p.waitForSelector('textarea[aria-label="Message LB"]',{visible:true,timeout:60000});
  const lb=await popOut(p);assert.ok(lb,'the LB room opens its own window');
- await lb.waitForSelector('textarea[aria-label="Message LB"]',{visible:true,timeout:60000});await title(lb,'Longboard');
+ await lb.waitForSelector('textarea[aria-label="Message LB"]',{visible:true,timeout:60000});await title(lb,'Rob Booker Chat');
  assert.equal((await popups()).length,4,'four pop-outs open at once');
  assert.equal(new Set((await popups()).map(x=>x.url())).size,4,'each shows its own chat');
  // Popping out the DM again brings its window forward: no fifth window, no reload.

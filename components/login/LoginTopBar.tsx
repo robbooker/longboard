@@ -1,6 +1,8 @@
 import Link from "next/link";
+import type { SignInBrand } from "@/lib/chatBrand";
 
-export default function LoginTopBar() {
+export default function LoginTopBar({ brand = "longboard" }: { brand?: SignInBrand }) {
+  const rb = brand === "robbooker";
   return (
     <div className="lpt-root">
       <style>{`
@@ -38,15 +40,16 @@ export default function LoginTopBar() {
         }
         .lpt-root .lpt-wordmark:hover{opacity:.7}
         .lpt-root .lpt-mark{
-          width:26px;
+          min-width:26px;
           height:26px;
+          padding:0 5px;
           background:var(--amber);
           color:var(--ink);
           display:inline-flex;
           align-items:center;
           justify-content:center;
           font-weight:900;
-          font-size:14px;
+          font-size:13px;
           border:1.5px solid var(--ink);
         }
         .lpt-root .lpt-wordmark em{
@@ -61,8 +64,12 @@ export default function LoginTopBar() {
       `}</style>
       <div className="lpt-inner">
         <Link href="/" className="lpt-wordmark">
-          <span className="lpt-mark">L</span>
-          <span>LONGBOARD<em>AI</em></span>
+          <span className="lpt-mark">{rb ? "RB" : "L"}</span>
+          {rb ? (
+            <span>ROB BOOKER</span>
+          ) : (
+            <span>LONGBOARD<em>AI</em></span>
+          )}
         </Link>
       </div>
     </div>

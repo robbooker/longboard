@@ -87,7 +87,7 @@ describe("What's New route", () => {
       await POST(request({ deployment: sha, changes: [change(4, "Second."), change(3, "Old."), change(2, "First.")] }))
     ).json();
     expect(r.announced).toEqual([4, 2]);
-    expect(r.body).toBe("New on Longboard:\n• First.\n• Second.");
+    expect(r.body).toBe("New in Rob Booker Chat:\n• First.\n• Second.");
     expect(mock.rpc).toHaveBeenCalledTimes(1);
   });
   it("retries with only the new ones when another run announced some meanwhile", async () => {

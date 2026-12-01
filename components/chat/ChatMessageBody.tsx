@@ -27,7 +27,7 @@ function TradingViewPreview({ snapshot }: { snapshot: TradingViewSnapshot }) {
         <img
           className={styles.previewImage}
           src={snapshot.imageUrl}
-          alt="TradingView chart shared in Longboard Chat"
+          alt="TradingView chart shared in Rob Booker Chat"
           width="1200"
           height="675"
           loading="lazy"

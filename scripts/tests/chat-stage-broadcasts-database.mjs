@@ -25,6 +25,8 @@ const all=async(sql,args=[])=>(await db.query(sql,args)).rows;
 const file=async path=>readFile(`${root}/supabase/${path}`,'utf8');
 const migration={up:await file('migrations/20261126120000_chat_stage_broadcasts.sql'),down:await file('rollbacks/20261126120000_chat_stage_broadcasts.down.sql')};
 // #550 (IC Short Sellers), #549 (Public Webinar), #541 (Rockwell) and #537 (Webinars) changed functions after this migration: roll them back first.
+// #572 (Rob Booker Bot rename) updates post_chat_longboard_announcement and enforce_chat_club_post after this migration: back it out first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261208120000_chat_rob_booker_bot.down.sql`,'utf8'));
 // #570 (who watched) hangs a table and a trigger on chat_stage_broadcasts: back it out first.
 await db.exec(await readFile(`${root}supabase/rollbacks/20261207120000_chat_stage_attendees.down.sql`,'utf8'));
 // #569 (Options push), #568 (Public Webinar live chat) and #567 (The Options Guy room) came after this migration too: back them out first.

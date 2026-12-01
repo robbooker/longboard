@@ -8,7 +8,7 @@ const browser=await puppeteer.launch({executablePath:process.env.CHROMIUM_PATH||
 try{
  const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
- const nav='nav[aria-label="Chat rooms"]',room='section[aria-label="Longboard Chat"]',composer='textarea[aria-label="Message LB"]';
+ const nav='nav[aria-label="Chat rooms"]',room='section[aria-label="Rob Booker Chat"]',composer='textarea[aria-label="Message LB"]';
  const back='button[aria-label="Back to all chats"]',info='button[aria-label="Room info"]';
  const pause=ms=>new Promise(r=>setTimeout(r,ms));
  // "Showing" means visible and not covered: the list and the conversation swap visibility.
@@ -41,7 +41,7 @@ try{
  // 2. Open LB: back chevron, centered title with the online count, one info button; no Latest or Search.
  await tap(`${nav} a[href="/chat?room=main"]`);await conversationShows();
  const header=await page.$eval(`${room} header`,h=>({title:h.querySelector('h1').parentElement.textContent/* #453: not the Unread DMs button's number */,buttons:[...h.querySelectorAll('button')].map(b=>b.getAttribute('aria-label')||b.textContent.trim())}));
- assert.match(header.title,/^Longboard/);assert.match(header.title,/online|Connecting/);
+ assert.match(header.title,/^Rob Booker Chat/);assert.match(header.title,/online|Connecting/);
  assert.deepEqual(header.buttons.filter(b=>/Latest|Search chat|Chat settings|Chat notifications|Open room navigation/.test(b)),[],header.buttons.join(' | '));
  assert.ok(header.buttons.includes('Back to all chats')&&header.buttons.includes('Room info'),header.buttons.join(' | '));
  const centered=await page.$eval(`${room} header h1`,e=>{const r=e.getBoundingClientRect();return Math.abs(r.left+r.width/2-innerWidth/2);});assert.ok(centered<4,'title is centered: '+centered);
@@ -104,10 +104,10 @@ try{
  // Search in room opens search as its own screen; back returns to the list.
  await tap(info);await page.waitForSelector(sheet,{visible:true});
  await page.evaluate(s=>[...document.querySelectorAll(`${s} button`)].find(b=>b.textContent.includes('Search in LB')).click(),sheet);
- await page.waitForFunction(()=>document.querySelector('section[aria-label="Longboard Chat"] header h1')?.textContent.startsWith('Search'));
+ await page.waitForFunction(()=>document.querySelector('section[aria-label="Rob Booker Chat"] header h1')?.textContent.startsWith('Search'));
  await tap(back);await listShows();
  await tap(`${nav} a[href="/chat?room=main"]`);await conversationShows();
- await page.waitForFunction(()=>document.querySelector('section[aria-label="Longboard Chat"] header h1')?.textContent.startsWith('Longboard'));
+ await page.waitForFunction(()=>document.querySelector('section[aria-label="Rob Booker Chat"] header h1')?.textContent.startsWith('Rob Booker Chat'));
 
  // 6. Browser (or Android) back from a conversation returns to the list; forward reopens it.
  await page.goBack();await listShows();
