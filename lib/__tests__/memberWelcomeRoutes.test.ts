@@ -31,6 +31,7 @@ vi.mock("@/lib/members/join", async (original) => ({
 }));
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: async () => m.chatUser }));
 vi.mock("@/lib/auth", () => ({ requireAdmin: async () => m.admin }));
+vi.mock("@/lib/memberManagerAuth", () => ({ requireMemberManager: async () => m.admin }));
 vi.mock("@/lib/fonts/gainersFonts", () => ({ gainersHead: { variable: "h" }, gainersBody: { variable: "b" } }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect:${to}`); } }));
 import { POST as webhook } from "@/app/api/stripe/webhook/route";

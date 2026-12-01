@@ -171,33 +171,44 @@ try {
     assert(!p.url().includes('/admin/members'), `a member is sent away: ${p.url()}`);
     await ctx.close();
   }
-  // This fixture keeps Alice an ordinary member; make her the admin here.
+  // This fixture keeps Alice an ordinary member; make her an admin + member manager here.
   await sql(`update profiles set role='admin' where email='alice@example.test'`);
+  await sql(`insert into chat_member_managers(user_id, added_by) select id, id from profiles where email='alice@example.test' on conflict do nothing`);
   {
     const ctx = await browser.createBrowserContext(), p = await ctx.newPage();
     await p.setViewport(desktop);
     await signIn(p, base, 'alice@example.test');
     await p.goto(`${base}/admin/members`);
-    await p.waitForSelector('[data-member="bea@example.test"]', { timeout: 90000 });
-    const bea = await p.$eval('[data-member="bea@example.test"]', e => e.innerText);
-    assert.match(bea, /booker-stock-club/); assert.match(bea, /canceled/); assert.match(bea, /chat linked/); assert.match(bea, /revoked \(subscription_canceled\)/);
+    await p.waitForSelector('input[aria-label="Search by name or email"]', { timeout: 90000 });
+    await p.type('input[aria-label="Search by name or email"]', 'bea@example.test');
+    await p.waitForSelector('[data-member-result]', { timeout: 20000 });
+    await p.click('[data-member-result]');
+    await p.waitForSelector('[data-member-card]', { timeout: 20000 });
+    const bea = await p.$eval('[data-member-card]', e => e.innerText);
+    assert.match(bea, /Removed \(subscription canceled\)/);
+    // Open Purchases disclosure to confirm purchase state.
+    await p.click('details summary');
+    const beaWithPurchases = await p.$eval('[data-member-card]', e => e.innerText);
+    assert.match(beaWithPurchases, /Booker Stock Club/); assert.match(beaWithPurchases, /canceled/);
     // Grant Bea the Reader by hand.
-    await p.type('input[aria-label="Email to grant"]', 'bea@example.test');
-    await p.select('select[aria-label="Entitlement"]', 'reader');
-    await p.type('input[aria-label="Note"]', 'comp while we sort the card');
-    await p.click('form button[type="submit"]');
-    await p.waitForFunction(() => document.querySelector('[data-member="bea@example.test"]')?.innerText.includes('admin · comp'), { timeout: 20000 });
+    await p.select('select[aria-label="Choose access to give"]', 'reader');
+    await p.type('input[aria-label="Access note (optional)"]', 'comp while we sort the card');
+    await p.click('section[aria-label="Access granted"] form button[type="submit"]');
+    await p.waitForSelector('[role="dialog"]', { timeout: 10000 });
+    await p.evaluate(() => [...document.querySelectorAll('[role="dialog"] button')].find(b => b.textContent.trim() === 'Give access')?.click());
+    await p.waitForFunction(() => document.querySelector('[data-member-card]')?.innerText.includes('Given by hand'), { timeout: 20000 });
     assert.deepEqual((await sql(`select e.entitlement_key k,e.granted_by g from member_entitlements e join member_people p on p.id=e.person_id where p.email='bea@example.test' and e.revoked_at is null`)), [{ k: 'reader', g: 'admin' }]);
-    // Search by email.
-    await p.type('input[aria-label="Search by email"]', 'mallory');
-    await p.waitForFunction(() => document.querySelectorAll('[data-member]').length === 1 && document.querySelector('[data-member="mallory@example.test"]'), { timeout: 20000 });
-    await p.click('input[aria-label="Search by email"]', { clickCount: 3 }); await p.keyboard.press('Backspace');
-    await p.waitForFunction(() => document.querySelectorAll('[data-member]').length === 2, { timeout: 20000 });
+    // Search for Mallory, open her card, and remove her Gainers access.
+    await p.click('input[aria-label="Search by name or email"]', { clickCount: 3 }); await p.keyboard.press('Backspace');
+    await p.type('input[aria-label="Search by name or email"]', 'mallory');
+    await p.waitForFunction(() => document.querySelectorAll('[data-member-result]').length === 1, { timeout: 20000 });
+    await p.click('[data-member-result]');
+    await p.waitForSelector('[data-access-key="gainers"] button', { timeout: 20000 });
     if (shots) { await sleep(300); await p.screenshot({ path: `${shots}/t384-admin.png`, fullPage: true }); }
-    // Revoke Mallory's gainers.
-    p.on('dialog', d => d.accept());
-    await p.click('[data-member="mallory@example.test"] [data-entitlement="gainers"] button');
-    await p.waitForFunction(() => document.querySelector('[data-member="mallory@example.test"] [data-entitlement="gainers"]')?.innerText.includes('revoked (admin)'), { timeout: 20000 });
+    await p.click('[data-access-key="gainers"] button');
+    await p.waitForSelector('[role="dialog"]', { timeout: 10000 });
+    await p.evaluate(() => [...document.querySelectorAll('[role="dialog"] button')].find(b => b.textContent.trim() === 'Remove access')?.click());
+    await p.waitForFunction(() => document.querySelector('[data-access-key="gainers"]')?.innerText.includes('Removed by support'), { timeout: 20000 });
     assert.deepEqual(await sql(`select revoked_by from member_entitlements e join member_people p on p.id=e.person_id where p.email='mallory@example.test' and e.entitlement_key='gainers'`), [{ revoked_by: 'admin' }]);
     await ctx.close();
   }

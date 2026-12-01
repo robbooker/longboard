@@ -27,6 +27,7 @@ const definitions=async()=>(await db.query(`select proname,pg_get_functiondef(oi
 const club={up:await file('migrations/20261109120000_chat_stock_club.sql'),down:await file('rollbacks/20261109120000_chat_stock_club.down.sql')};
 // #341 (20261110140000_chat_runner_watch.sql) is stacked on this one and changes the same functions;
 // its rollback comes first, so this file checks #386 and #384 on their own.
+await db.exec(await file('rollbacks/20261209120000_chat_member_managers.down.sql'));
 await db.exec(await file('rollbacks/20261110140000_chat_runner_watch.down.sql'));
 // #390 (20261109130000_member_welcome.sql) has tables that point at #384's, so it goes before #384's rollback.
 await db.exec(await file('rollbacks/20261109130000_member_welcome.down.sql'));
