@@ -10,6 +10,28 @@ import styles from "./MembersAdmin.module.css";
 
 type AccessOption = { key: string; label: string };
 
+type BulkTagResult = {
+  tag: string;
+  added: number;
+  alreadyHad: number;
+  notFound: string[];
+  notAllowed: number;
+};
+
+const BULK_TAG_MAX_EMAILS = 200;
+
+function parseBulkEmails(raw: string): string[] {
+  const seen = new Set<string>();
+  const emails: string[] = [];
+  for (const part of raw.split(/[\s,]+/)) {
+    const email = part.trim().toLowerCase();
+    if (!email || seen.has(email)) continue;
+    seen.add(email);
+    emails.push(email);
+  }
+  return emails;
+}
+
 type ConfirmRequest = {
   title: string;
   message: string;
@@ -83,6 +105,10 @@ export default function MembersAdmin() {
   const [loadingDetail, setLoadingDetail] = useState(false);
 
   const [selectedTag, setSelectedTag] = useState("");
+  const [bulkTag, setBulkTag] = useState("");
+  const [bulkEmailsRaw, setBulkEmailsRaw] = useState("");
+  const [bulkResult, setBulkResult] = useState<BulkTagResult | null>(null);
+  const [bulkError, setBulkError] = useState<string | null>(null);
   const [grantForm, setGrantForm] = useState({ key: "", endsAt: "", note: "" });
   const [showNewGrant, setShowNewGrant] = useState(false);
   const [newGrantForm, setNewGrantForm] = useState({ email: "", key: "", endsAt: "", note: "" });
@@ -94,6 +120,11 @@ export default function MembersAdmin() {
 
   const searchSeq = useRef(0);
   const confirmBtnRef = useRef<HTMLButtonElement | null>(null);
+  const openMemberKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    openMemberKeyRef.current = member?.memberKey ?? selectedKey;
+  }, [member, selectedKey]);
 
   // Load access options and known tags once (no member list loaded on open).
   useEffect(() => {
@@ -106,6 +137,9 @@ export default function MembersAdmin() {
         const tags = Array.isArray(body.knownTags) ? (body.knownTags as string[]) : [];
         setAccessOptions(opts);
         setKnownTags(tags);
+        if (tags.length) {
+          setBulkTag((prev) => (prev && tags.includes(prev) ? prev : tags[0]));
+        }
         if (opts.length) {
           setGrantForm((prev) => (prev.key ? prev : { ...prev, key: opts[0].key }));
           setNewGrantForm((prev) => (prev.key ? prev : { ...prev, key: opts[0].key }));
@@ -186,6 +220,9 @@ export default function MembersAdmin() {
     }
     if (Array.isArray(body.knownTags)) {
       setKnownTags(body.knownTags);
+      if (body.knownTags.length) {
+        setBulkTag((prev) => (prev && body.knownTags.includes(prev) ? prev : body.knownTags[0]));
+      }
       const available = (body.knownTags as string[]).filter((t) => !detail.tags.includes(t));
       setSelectedTag(available[0] ?? "");
     }
@@ -198,6 +235,15 @@ export default function MembersAdmin() {
       setSelectedTag(availableTags[0] ?? "");
     }
   }, [availableTags, selectedTag]);
+
+  useEffect(() => {
+    if (knownTags.length && !knownTags.includes(bulkTag)) {
+      setBulkTag(knownTags[0]);
+    }
+  }, [knownTags, bulkTag]);
+
+  const bulkEmails = parseBulkEmails(bulkEmailsRaw);
+  const bulkTooMany = bulkEmails.length > BULK_TAG_MAX_EMAILS;
 
   // Modal keyboard focus & Escape close.
   useEffect(() => {
@@ -221,6 +267,52 @@ export default function MembersAdmin() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const askBulkAddTag = (tag: string, emails: string[]) => {
+    if (!tag || emails.length === 0) return;
+    if (emails.length > BULK_TAG_MAX_EMAILS) {
+      setBulkError(`Please enter ${BULK_TAG_MAX_EMAILS} emails or fewer at a time.`);
+      return;
+    }
+    const count = emails.length;
+    setBulkError(null);
+    setConfirmReq({
+      title: "Add tag",
+      message: `Add the tag ${tag} to ${count} ${count === 1 ? "person" : "people"}?`,
+      confirmLabel: "Add tag",
+      run: async () => {
+        setBulkResult(null);
+        setBulkError(null);
+        const res = await fetch("/api/admin/members/bulk-tag", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ tag, emails }),
+        }).catch(() => null);
+        const body = await res?.json().catch(() => null);
+        if (!res?.ok || !body) {
+          if (body?.error === "too_many_emails") {
+            setBulkError(`Please enter ${BULK_TAG_MAX_EMAILS} emails or fewer at a time.`);
+          } else if (body?.error === "unknown_tag") {
+            setBulkError("Choose a tag from the list and try again.");
+          } else {
+            setBulkError("Could not add that tag right now. Please try again.");
+          }
+          return;
+        }
+        setBulkResult({
+          tag: typeof body.tag === "string" ? body.tag : tag,
+          added: typeof body.added === "number" ? body.added : 0,
+          alreadyHad: typeof body.alreadyHad === "number" ? body.alreadyHad : 0,
+          notFound: Array.isArray(body.notFound) ? (body.notFound as string[]) : [],
+          notAllowed: typeof body.notAllowed === "number" ? body.notAllowed : 0,
+        });
+        const openKey = openMemberKeyRef.current;
+        if (openKey) {
+          await loadMemberDetail(openKey, { silent: true });
+        }
+      },
+    });
   };
 
   const askAddTag = (tag: string) => {
@@ -509,6 +601,105 @@ export default function MembersAdmin() {
                 : "Type a member’s name, email, or chat name to get started."}
             </p>
           )}
+        </section>
+
+        <section className={styles.bulkPanel} aria-label="Add a tag to many people" data-bulk-tag-panel="true">
+          <details className={styles.bulkDisclosure} data-bulk-tag-disclosure="true">
+            <summary className={styles.disclosureSummary}>
+              <span>Add a tag to many people</span>
+              <span aria-hidden="true">▾</span>
+            </summary>
+            <div className={styles.disclosureBody}>
+              <form
+                className={styles.bulkForm}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  askBulkAddTag(bulkTag, bulkEmails);
+                }}
+              >
+                <div className={styles.bulkFieldGroup}>
+                  <label className={styles.bulkLabel} htmlFor="bulk-tag-select">
+                    Tag
+                  </label>
+                  <select
+                    id="bulk-tag-select"
+                    className={styles.field}
+                    aria-label="Choose a tag for many people"
+                    value={bulkTag}
+                    onChange={(e) => setBulkTag(e.target.value)}
+                    disabled={busy || knownTags.length === 0}
+                  >
+                    {knownTags.map((tag) => (
+                      <option key={tag} value={tag}>
+                        {tag}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className={styles.bulkFieldGroup}>
+                  <label className={styles.bulkLabel} htmlFor="bulk-tag-emails">
+                    Emails, one per line
+                  </label>
+                  <textarea
+                    id="bulk-tag-emails"
+                    className={styles.textarea}
+                    rows={5}
+                    placeholder={"pat@example.com\nsam@example.com"}
+                    value={bulkEmailsRaw}
+                    onChange={(e) => {
+                      setBulkEmailsRaw(e.target.value);
+                      if (bulkError) setBulkError(null);
+                    }}
+                    disabled={busy}
+                  />
+                </div>
+
+                <div className={styles.bulkFooter}>
+                  <span className={styles.bulkCount} data-bulk-email-count="true">
+                    {bulkEmails.length} {bulkEmails.length === 1 ? "email" : "emails"}
+                    {bulkTooMany ? ` (up to ${BULK_TAG_MAX_EMAILS} at a time)` : ""}
+                  </span>
+                  <button
+                    type="submit"
+                    className={styles.primaryBtn}
+                    disabled={busy || !bulkTag || bulkEmails.length === 0 || bulkTooMany}
+                  >
+                    Add tag
+                  </button>
+                </div>
+              </form>
+
+              {bulkError && (
+                <p className={`${styles.statusBar} ${styles.errorBox}`} role="alert">
+                  {bulkError}
+                </p>
+              )}
+
+              {bulkResult && (
+                <div className={styles.bulkResult} role="status" data-bulk-tag-result="true">
+                  <p className={styles.bulkResultSummary}>
+                    {bulkResult.added} added. {bulkResult.alreadyHad} already had it.
+                    {bulkResult.notFound.length > 0
+                      ? ` ${bulkResult.notFound.length} not found:`
+                      : " 0 not found."}
+                  </p>
+                  {bulkResult.notFound.length > 0 && (
+                    <ul className={styles.bulkNotFoundList} data-bulk-not-found="true">
+                      {bulkResult.notFound.map((email) => (
+                        <li key={email}>{email}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {bulkResult.notAllowed > 0 && (
+                    <p className={styles.bulkResultNote}>
+                      {bulkResult.notAllowed} skipped (bot accounts)
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          </details>
         </section>
 
         {error && (

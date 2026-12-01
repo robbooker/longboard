@@ -32,7 +32,7 @@ const IN_CHUNK = 60;
 type InRead = { data: unknown[] | null; error: unknown };
 
 /** `select cols from table where column in (values)`, in pieces of IN_CHUNK, as one answer. */
-async function selectIn(
+export async function selectIn(
   db: SupabaseClient,
   table: string,
   cols: string,

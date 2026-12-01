@@ -10,6 +10,9 @@ await db.exec("alter table public.user_tags add column if not exists created_at 
 await db.exec("alter table public.user_tags add column if not exists created_by uuid;");
 await db.exec("alter table public.user_tags add primary key (user_id, tag);");
 await db.exec("grant select, insert, update, delete on public.user_tags to service_role;");
+await db.exec("create table if not exists public.invites(id uuid,email text,invited_by_email text,created_at timestamptz,accepted_at timestamptz,revoked_at timestamptz,status text);");
+await db.exec("create table if not exists public.signup_requests(id uuid,email text,message text,status text,created_at timestamptz,reviewed_by uuid,reviewed_at timestamptz,source_ip text,user_agent text);");
+await db.exec("grant select on public.invites, public.signup_requests to service_role;");
 
 // Fourth user: Dana is an admin, intentionally NOT in chat_member_managers.
 const dana = { id: '00000000-0000-4000-8000-000000000004', email: 'dana@example.test', name: 'Dana Admin' };
@@ -43,6 +46,10 @@ const target = new URL(`.chat-member-management-fixture-${process.pid}.mjs`, imp
 let source = await readFile(new URL('chat-mobile-fixture.mjs', import.meta.url), 'utf8');
 source = source.replaceAll('54404', dbPort).replaceAll('3204', appPort);
 source = source.replace('function user(p)', `${extraSetup}\nfunction user(p)`);
+source = source.replace(
+  "if(url.pathname.startsWith('/auth/v1/')){",
+  "if(url.pathname==='/auth/v1/admin/users'&&bearer==='test-service-role')return send({users:people.map(user),aud:'authenticated'});\n if(url.pathname.startsWith('/auth/v1/')){",
+);
 
 await writeFile(target, source);
 try {
