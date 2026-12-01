@@ -367,4 +367,6 @@ export const TESTS = [
   { name: 'chat-sidebar-products' },
   // #573: pop-out host panel (two columns, collapsible Watching, Hands up, Polls, Stock on screen, narrow toggle).
   { name: 'chat-host-panel', env: ['ably', 'livekitHostPanel'], timeout: 600, weight: 180 },
+  // #574: Member Management page (named managers gate, name/email search, tags, access, live rooms, phone).
+  { name: 'chat-member-management', timeout: 360 },
 ];

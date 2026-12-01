@@ -25,6 +25,42 @@ const withMember = (keys: unknown) => {
   const member = memberKeys(keys);
   return member.length ? { member } : {};
 };
+
+export type BuildChatEntitlementsInput = {
+  longboard: boolean;
+  boardroom: boolean;
+  role?: string | null;
+  shortscoutLevel?: string | null;
+  member?: unknown;
+  botRooms?: readonly unknown[] | null;
+};
+
+/**
+ * #574: pure extraction of how a signed-in account's ChatEntitlements is assembled from its
+ * database state, shared by requireChatUser and Member Management so room previews always match
+ * real chat access.
+ */
+export function buildChatEntitlements(input: BuildChatEntitlementsInput): ChatEntitlements {
+  if (Array.isArray(input.botRooms)) {
+    return {
+      boardroom: false,
+      longboard: false,
+      shortscout: false,
+      shortscoutMember: false,
+      admin: false,
+      botRooms: input.botRooms.filter((room): room is string => typeof room === "string"),
+    };
+  }
+  const longboard = input.longboard === true;
+  const admin = longboard && input.role === "admin";
+  return {
+    boardroom: longboard && input.boardroom === true,
+    longboard,
+    ...shortscoutChatEntitlements(input.shortscoutLevel ?? undefined),
+    admin,
+    ...withMember(input.member),
+  };
+}
 export type ChatAuthResult =
   | {
       ok: true;
@@ -98,13 +134,13 @@ export async function requireChatUser(
       return {
         ok: true,
         user: context.user,
-        access: {
-          boardroom: context.boardroom,
+        access: buildChatEntitlements({
           longboard: true,
-          ...shortscoutChatEntitlements(renewal.identity?.membership_level),
-          admin: context.user.role === "admin",
-          ...withMember(context.member),
-        },
+          boardroom: context.boardroom,
+          role: context.user.role,
+          shortscoutLevel: renewal.identity?.membership_level,
+          member: context.member,
+        }),
         serverSession: false,
         hasSeparateShortScoutProfile: renewal.bridged,
         ...bridgedSource(renewal),
@@ -128,14 +164,13 @@ export async function requireChatUser(
     return {
       ok: true,
       user: { id: context.account, email: "", role: "user" },
-      access: {
-        boardroom: false,
+      access: buildChatEntitlements({
         longboard: false,
-        shortscout: false,
-        shortscoutMember: false,
-        admin: false,
-        ...member,
-      },
+        boardroom: false,
+        role: null,
+        shortscoutLevel: null,
+        member: context.member,
+      }),
       serverSession: true,
       sessionKey: chatSignInSessionKey(tokenHash),
     };
@@ -147,13 +182,13 @@ export async function requireChatUser(
   return {
     ok: true,
     user: { id: context.account, email: "", role },
-    access: {
-      boardroom: context.longboard && context.boardroom,
+    access: buildChatEntitlements({
       longboard: context.longboard,
-      ...shortscoutChatEntitlements(identity.membership_level),
-      admin: role === "admin",
-      ...member,
-    },
+      boardroom: context.boardroom,
+      role,
+      shortscoutLevel: identity.membership_level,
+      member: context.member,
+    }),
     serverSession: true,
     hasSeparateShortScoutProfile: renewal.bridged,
     ...bridgedSource(renewal),
@@ -185,14 +220,11 @@ async function apiTokenUser(
     return {
       ok: true,
       user: { id: data.user.id, email: data.user.email, role: "user" },
-      access: {
-        boardroom: false,
+      access: buildChatEntitlements({
         longboard: false,
-        shortscout: false,
-        shortscoutMember: false,
-        admin: false,
-        botRooms: data.botRooms.filter((room: unknown): room is string => typeof room === "string"),
-      },
+        boardroom: false,
+        botRooms: data.botRooms,
+      }),
       serverSession: false,
       apiToken: true,
     };
@@ -202,13 +234,13 @@ async function apiTokenUser(
   return {
     ok: true,
     user: { id: data.user.id, email: data.user.email, role },
-    access: {
-      boardroom: data.boardroom === true,
+    access: buildChatEntitlements({
       longboard: true,
-      ...shortscoutChatEntitlements(renewal.identity?.membership_level),
-      admin: role === "admin",
-      ...withMember(data.member),
-    },
+      boardroom: data.boardroom === true,
+      role,
+      shortscoutLevel: renewal.identity?.membership_level,
+      member: data.member,
+    }),
     serverSession: false,
     hasSeparateShortScoutProfile: renewal.bridged,
     apiToken: true,
@@ -242,13 +274,13 @@ async function agentTokenUser(
     return { ok: false, status: 403, error: "not_available_with_agent_token" };
   const renewal = shortScoutFromCopy(data.shortscout);
   if (renewal.invalid) return { ok: false, status: 401, error: "invalid_token" };
-  const owner: ChatEntitlements = {
-    boardroom: data.boardroom === true,
+  const owner = buildChatEntitlements({
     longboard: true,
-    ...shortscoutChatEntitlements(renewal.identity?.membership_level),
-    admin: false,
-    ...withMember(data.member),
-  };
+    boardroom: data.boardroom === true,
+    role: "user",
+    shortscoutLevel: renewal.identity?.membership_level,
+    member: data.member,
+  });
   return {
     ok: true,
     user: { id: data.user.id, email: data.user.email, role: "user" },

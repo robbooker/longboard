@@ -1,265 +1,997 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type {
+  MemberAccessRow,
+  MemberDetail,
+  MemberSummary,
+} from "@/lib/members/admin";
 import styles from "./MembersAdmin.module.css";
 
-type Entitlement = {
-  id: string;
-  entitlement_key: string;
-  product_key: string | null;
-  purchase_id: string | null;
-  starts_at: string;
-  ends_at: string | null;
-  granted_by: "stripe" | "admin";
-  note: string | null;
-  revoked_at: string | null;
-  revoked_by: string | null;
-  revoked_reason: string | null;
-  active: boolean;
-};
-type Purchase = {
-  id: string;
-  product_key: string | null;
-  kind: string;
-  status: string;
-  amount: number | null;
-  currency: string | null;
-  livemode: boolean;
-  current_period_end: string | null;
-  cancel_at_period_end: boolean;
-  canceled: boolean;
-  refunded: boolean;
-  refunded_amount: number;
-  stripe_subscription_id: string | null;
-  stripe_checkout_session_id: string | null;
-  stripe_price_id: string | null;
-  created_at: string;
-};
-type Member = {
-  id: string;
-  email: string;
-  name: string | null;
-  stripe_customer_id: string | null;
-  chat_account_id: string | null;
-  created_at: string;
-  welcome_status?: "pending" | "sent" | "failed" | "not_needed" | null;
-  welcome_kind?: "club" | "longboard" | null;
-  welcome_sent_at?: string | null;
-  welcome_error?: string | null;
-  purchases: Purchase[];
-  entitlements: Entitlement[];
-  activeKeys: string[];
+type AccessOption = { key: string; label: string };
+
+type ConfirmRequest = {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  danger?: boolean;
+  run: () => Promise<void>;
 };
 
-const day = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—";
-/** #390: the welcome email, in words. */
-const welcomeLabel = (m: Member) => {
-  const via = m.welcome_kind === "longboard" ? " (Longboard sign-in)" : "";
-  switch (m.welcome_status) {
+const formatDay = (iso: string | null) =>
+  iso
+    ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+    : "—";
+
+const formatDateTime = (iso: string | null) =>
+  iso
+    ? new Date(iso).toLocaleString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      })
+    : "—";
+
+const formatMoney = (amount: number | null, currency: string | null) =>
+  amount === null
+    ? "—"
+    : new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: (currency ?? "usd").toUpperCase(),
+      }).format(amount / 100);
+
+function memberLabel(member: Pick<MemberDetail, "name" | "displayName" | "email">): string {
+  return member.name ?? member.displayName ?? member.email ?? "this member";
+}
+
+function welcomeSummary(welcome: NonNullable<MemberDetail["welcome"]>): {
+  text: string;
+  tone: "ok" | "danger" | "muted";
+} {
+  const via = welcome.kind === "longboard" ? " (Rob Booker account)" : "";
+  switch (welcome.status) {
     case "sent":
-      return `welcome sent ${day(m.welcome_sent_at ?? null)}${via}`;
+      return { text: `Welcome sent ${formatDay(welcome.sentAt)}${via}`, tone: "ok" };
     case "failed":
-      return `welcome failed${m.welcome_error ? ` (${m.welcome_error})` : ""}`;
+      return { text: "Welcome email failed", tone: "danger" };
     case "pending":
-      return "welcome sending";
+      return { text: "Welcome sending", tone: "muted" };
     case "not_needed":
-      return "welcome not needed";
+      return { text: "Welcome not needed", tone: "muted" };
     default:
-      return "welcome not sent";
+      return { text: "Welcome not sent", tone: "muted" };
   }
-};
-const money = (amount: number | null, currency: string | null) =>
-  amount === null ? "—" : new Intl.NumberFormat("en-US", { style: "currency", currency: (currency ?? "usd").toUpperCase() }).format(amount / 100);
+}
 
-/** #384 admin: search members by email, see purchases and access, grant or revoke by hand. */
+/** #574: Member Management dashboard for Rob Booker Chat. */
 export default function MembersAdmin() {
+  const [theme, setTheme] = useState<"auto" | "light" | "dark">("auto");
   const [query, setQuery] = useState("");
-  const [members, setMembers] = useState<Member[] | null>(null);
-  const [keys, setKeys] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [grant, setGrant] = useState({ email: "", key: "", ends_at: "", note: "" });
-  const [busy, setBusy] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [results, setResults] = useState<MemberSummary[]>([]);
+  const [moreCount, setMoreCount] = useState(0);
+  const [moreIsFloor, setMoreIsFloor] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
 
-  const load = useCallback(async (q: string) => {
-    setError(null);
-    const response = await fetch(`/api/admin/members?q=${encodeURIComponent(q)}`, { cache: "no-store" }).catch(() => null);
-    const body = await response?.json().catch(() => null);
-    if (!response?.ok || !body) return setError("Members couldn't load. Try again.");
-    setMembers(body.members);
-    setKeys(body.keys);
-    setGrant((g) => (g.key ? g : { ...g, key: body.keys[0] ?? "" }));
+  const [accessOptions, setAccessOptions] = useState<AccessOption[]>([]);
+  const [knownTags, setKnownTags] = useState<string[]>([]);
+
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [member, setMember] = useState<MemberDetail | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+
+  const [selectedTag, setSelectedTag] = useState("");
+  const [grantForm, setGrantForm] = useState({ key: "", endsAt: "", note: "" });
+  const [showNewGrant, setShowNewGrant] = useState(false);
+  const [newGrantForm, setNewGrantForm] = useState({ email: "", key: "", endsAt: "", note: "" });
+
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [confirmReq, setConfirmReq] = useState<ConfirmRequest | null>(null);
+
+  const searchSeq = useRef(0);
+  const confirmBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  // Load access options and known tags once (no member list loaded on open).
+  useEffect(() => {
+    let alive = true;
+    void fetch("/api/admin/members", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        if (!alive || !body) return;
+        const opts = Array.isArray(body.accessOptions) ? (body.accessOptions as AccessOption[]) : [];
+        const tags = Array.isArray(body.knownTags) ? (body.knownTags as string[]) : [];
+        setAccessOptions(opts);
+        setKnownTags(tags);
+        if (opts.length) {
+          setGrantForm((prev) => (prev.key ? prev : { ...prev, key: opts[0].key }));
+          setNewGrantForm((prev) => (prev.key ? prev : { ...prev, key: opts[0].key }));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
   }, []);
 
+  // Debounced search (300 ms). Under two letters clears results and does not query the server.
   useEffect(() => {
-    const timer = setTimeout(() => void load(query), 250);
-    return () => clearTimeout(timer);
-  }, [query, load]);
-
-  const send = async (method: "POST" | "PATCH", body: unknown) => {
-    setBusy(true);
-    setError(null);
-    const response = await fetch("/api/admin/members/entitlements", {
-      method,
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    }).catch(() => null);
-    const result = await response?.json().catch(() => null);
-    setBusy(false);
-    if (!response?.ok) {
-      setError(`That didn't work (${result?.error ?? "network"}).`);
-      return false;
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      searchSeq.current += 1;
+      setSearching(false);
+      setHasSearched(false);
+      setResults([]);
+      setMoreCount(0);
+      setMoreIsFloor(false);
+      return;
     }
-    await load(query);
-    return true;
-  };
 
-  const resendWelcome = async (m: Member) => {
-    if (!window.confirm(`Send ${m.email} a new welcome email?`)) return;
-    setBusy(true);
+    const seq = ++searchSeq.current;
+    setSearching(true);
+    const timer = setTimeout(async () => {
+      setError(null);
+      const response = await fetch("/api/admin/members", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ query: trimmed }),
+      }).catch(() => null);
+      if (seq !== searchSeq.current) return;
+      const body = await response?.json().catch(() => null);
+      setSearching(false);
+      setHasSearched(true);
+      if (!response?.ok || !body) {
+        setError("Search could not load right now. Please try again.");
+        setResults([]);
+        setMoreCount(0);
+        setMoreIsFloor(false);
+        return;
+      }
+      setResults(Array.isArray(body.members) ? (body.members as MemberSummary[]) : []);
+      setMoreCount(typeof body.more === "number" ? body.more : 0);
+      setMoreIsFloor(body.moreIsFloor === true);
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const loadMemberDetail = useCallback(async (memberKey: string, opts?: { silent?: boolean }) => {
+    setSelectedKey(memberKey);
+    if (!opts?.silent) setLoadingDetail(true);
     setError(null);
-    const response = await fetch("/api/admin/members/welcome", {
+    const response = await fetch("/api/admin/members/detail", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ person_id: m.id }),
+      cache: "no-store",
+      body: JSON.stringify({ memberKey }),
     }).catch(() => null);
-    const result = await response?.json().catch(() => null);
-    setBusy(false);
-    if (!response?.ok) setError(`The welcome didn't send (${result?.error ?? "network"}).`);
-    await load(query);
+    const body = await response?.json().catch(() => null);
+    if (!opts?.silent) setLoadingDetail(false);
+    if (!response?.ok || !body?.member) {
+      setError("Could not open this member right now. Please try again.");
+      return;
+    }
+    const detail = body.member as MemberDetail;
+    setMember(detail);
+    if (Array.isArray(body.accessOptions)) {
+      setAccessOptions(body.accessOptions);
+      if (body.accessOptions.length) {
+        setGrantForm((prev) => (prev.key ? prev : { ...prev, key: body.accessOptions[0].key }));
+        setNewGrantForm((prev) => (prev.key ? prev : { ...prev, key: body.accessOptions[0].key }));
+      }
+    }
+    if (Array.isArray(body.knownTags)) {
+      setKnownTags(body.knownTags);
+      const available = (body.knownTags as string[]).filter((t) => !detail.tags.includes(t));
+      setSelectedTag(available[0] ?? "");
+    }
+  }, []);
+
+  // Keep the Add tag picker pointing at an available tag when the open card refreshes.
+  const availableTags = member ? knownTags.filter((t) => !member.tags.includes(t)) : knownTags;
+  useEffect(() => {
+    if (!availableTags.includes(selectedTag)) {
+      setSelectedTag(availableTags[0] ?? "");
+    }
+  }, [availableTags, selectedTag]);
+
+  // Modal keyboard focus & Escape close.
+  useEffect(() => {
+    if (!confirmReq) return;
+    confirmBtnRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) setConfirmReq(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmReq, busy]);
+
+  const runConfirmed = async () => {
+    if (!confirmReq) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await confirmReq.run();
+      setConfirmReq(null);
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const revoke = (row: Entitlement, email: string) => {
-    if (!window.confirm(`Revoke ${row.entitlement_key} for ${email}?`)) return;
-    void send("PATCH", { action: "revoke", id: row.id });
+  const askAddTag = (tag: string) => {
+    if (!member?.longboardUserId || !tag) return;
+    const who = memberLabel(member);
+    const userId = member.longboardUserId;
+    const key = member.memberKey;
+    setConfirmReq({
+      title: "Add tag",
+      message: `Add the tag ${tag} to ${who}?`,
+      confirmLabel: "Add tag",
+      run: async () => {
+        const res = await fetch("/api/admin/members/tags", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ userId, tag }),
+        }).catch(() => null);
+        if (!res?.ok) {
+          setError("Could not add that tag. Please try again.");
+          return;
+        }
+        setNotice(`Added tag ${tag}.`);
+        await loadMemberDetail(key, { silent: true });
+      },
+    });
+  };
+
+  const askRemoveTag = (tag: string) => {
+    if (!member?.longboardUserId) return;
+    const who = memberLabel(member);
+    const userId = member.longboardUserId;
+    const key = member.memberKey;
+    setConfirmReq({
+      title: "Remove tag",
+      message: `Remove the tag ${tag} from ${who}?`,
+      confirmLabel: "Remove tag",
+      danger: true,
+      run: async () => {
+        const res = await fetch("/api/admin/members/tags", {
+          method: "DELETE",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ userId, tag }),
+        }).catch(() => null);
+        if (!res?.ok) {
+          setError("Could not remove that tag. Please try again.");
+          return;
+        }
+        setNotice(`Removed tag ${tag}.`);
+        await loadMemberDetail(key, { silent: true });
+      },
+    });
+  };
+
+  const askGiveAccess = (
+    targetEmail: string,
+    whoLabel: string,
+    accessKey: string,
+    endsAt: string,
+    note: string,
+    onSuccess: (memberKey: string | null) => Promise<void>,
+  ) => {
+    const optLabel = accessOptions.find((o) => o.key === accessKey)?.label ?? accessKey;
+    setConfirmReq({
+      title: "Give access",
+      message: `Give ${optLabel} access to ${whoLabel}?`,
+      confirmLabel: "Give access",
+      run: async () => {
+        const res = await fetch("/api/admin/members/entitlements", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            email: targetEmail,
+            key: accessKey,
+            ends_at: endsAt || null,
+            note: note.trim() || null,
+          }),
+        }).catch(() => null);
+        const body = await res?.json().catch(() => null);
+        if (!res?.ok) {
+          setError("Could not give access. Check the email and end date and try again.");
+          return;
+        }
+        setNotice(`Gave ${optLabel} access.`);
+        await onSuccess(typeof body?.memberKey === "string" ? body.memberKey : null);
+      },
+    });
+  };
+
+  const askRemoveAccess = (row: MemberAccessRow) => {
+    if (!member) return;
+    const who = memberLabel(member);
+    const key = member.memberKey;
+    setConfirmReq({
+      title: "Remove access",
+      message: `Remove ${row.label} access from ${who}?`,
+      confirmLabel: "Remove access",
+      danger: true,
+      run: async () => {
+        const res = await fetch("/api/admin/members/entitlements", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "revoke", id: row.id }),
+        }).catch(() => null);
+        if (!res?.ok) {
+          setError("Could not remove that access. Please try again.");
+          return;
+        }
+        setNotice(`Removed ${row.label} access.`);
+        await loadMemberDetail(key, { silent: true });
+      },
+    });
+  };
+
+  const askResendWelcome = () => {
+    if (!member?.welcome) return;
+    const who = memberLabel(member);
+    const personId = member.welcome.personId;
+    const key = member.memberKey;
+    setConfirmReq({
+      title: "Resend welcome",
+      message: `Send a new welcome email to ${who}?`,
+      confirmLabel: "Send welcome",
+      run: async () => {
+        const res = await fetch("/api/admin/members/welcome", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ person_id: personId }),
+        }).catch(() => null);
+        if (!res?.ok) {
+          setError("The welcome email could not be sent right now.");
+          return;
+        }
+        setNotice("Welcome email sent.");
+        await loadMemberDetail(key, { silent: true });
+      },
+    });
+  };
+
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
   };
 
   return (
-    <div className={styles.page}>
-      <header className={styles.header}>
-        <div>
-          <p className={styles.eyebrow}>ADMIN</p>
-          <h1>Members</h1>
-          <p className={styles.sub}>Everyone who bought something, what they bought, and what it opens.</p>
-        </div>
-        <input
-          className={styles.search}
-          type="search"
-          placeholder="Search by email"
-          aria-label="Search by email"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </header>
+    <div
+      className={styles.page}
+      data-member-management-root="true"
+      data-theme={theme === "auto" ? undefined : theme}
+    >
+      <div className={styles.container}>
+        <header className={styles.header}>
+          <div>
+            <p className={styles.eyebrow}>Rob Booker Chat</p>
+            <h1>Member Management</h1>
+            <p className={styles.sub}>
+              Search by name or email to check a member’s tags, access, and open rooms, or update them right away.
+            </p>
+          </div>
+          <div className={styles.headerActions}>
+            <button
+              type="button"
+              className={styles.secondaryBtn}
+              aria-expanded={showNewGrant}
+              onClick={() => setShowNewGrant((open) => !open)}
+            >
+              {showNewGrant ? "Hide new email form" : "Give access to a new email"}
+            </button>
+            <button
+              type="button"
+              className={styles.themeBtn}
+              onClick={toggleTheme}
+              aria-label="Switch color theme"
+            >
+              {theme === "dark" ? "Light mode" : "Dark mode"}
+            </button>
+          </div>
+        </header>
 
-      <form
-        className={styles.grant}
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (await send("POST", { email: grant.email, key: grant.key, ends_at: grant.ends_at || null, note: grant.note || null }))
-            setGrant((g) => ({ ...g, email: "", note: "", ends_at: "" }));
-        }}
-      >
-        <strong>Grant access by hand</strong>
-        <input aria-label="Email to grant" placeholder="email" type="email" required value={grant.email} onChange={(e) => setGrant({ ...grant, email: e.target.value })} />
-        <select aria-label="Entitlement" value={grant.key} onChange={(e) => setGrant({ ...grant, key: e.target.value })}>
-          {keys.map((k) => (
-            <option key={k} value={k}>{k}</option>
-          ))}
-        </select>
-        <input aria-label="Ends on (optional)" type="date" value={grant.ends_at} onChange={(e) => setGrant({ ...grant, ends_at: e.target.value })} />
-        <input aria-label="Note" placeholder="note (optional)" value={grant.note} onChange={(e) => setGrant({ ...grant, note: e.target.value })} />
-        <button type="submit" disabled={busy || !grant.key}>Grant</button>
-      </form>
+        {showNewGrant && (
+          <section className={styles.newGrantPanel} aria-label="Give access to a new email">
+            <h2 className={styles.newGrantTitle}>Give access to someone not listed yet</h2>
+            <p className={styles.newGrantSub}>
+              Enter their email address and choose what to open. Their card will open right after.
+            </p>
+            <form
+              className={styles.inlineForm}
+              onSubmit={(e) => {
+                e.preventDefault();
+                const email = newGrantForm.email.trim();
+                if (!email || !newGrantForm.key) return;
+                askGiveAccess(
+                  email,
+                  email,
+                  newGrantForm.key,
+                  newGrantForm.endsAt,
+                  newGrantForm.note,
+                  async (memberKey) => {
+                    setNewGrantForm((prev) => ({ ...prev, email: "", endsAt: "", note: "" }));
+                    setShowNewGrant(false);
+                    if (memberKey) await loadMemberDetail(memberKey);
+                  },
+                );
+              }}
+            >
+              <input
+                className={`${styles.field} ${styles.fieldGrow}`}
+                type="email"
+                required
+                aria-label="Email address"
+                placeholder="Email address"
+                value={newGrantForm.email}
+                onChange={(e) => setNewGrantForm((prev) => ({ ...prev, email: e.target.value }))}
+              />
+              <select
+                className={styles.field}
+                aria-label="Access to give"
+                value={newGrantForm.key}
+                onChange={(e) => setNewGrantForm((prev) => ({ ...prev, key: e.target.value }))}
+              >
+                {accessOptions.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <label className={styles.dateLabel}>
+                <span>Ends (optional)</span>
+                <input
+                  className={styles.field}
+                  type="date"
+                  value={newGrantForm.endsAt}
+                  onChange={(e) => setNewGrantForm((prev) => ({ ...prev, endsAt: e.target.value }))}
+                />
+              </label>
+              <input
+                className={`${styles.field} ${styles.fieldGrow}`}
+                type="text"
+                aria-label="Note (optional)"
+                placeholder="Note (optional)"
+                value={newGrantForm.note}
+                onChange={(e) => setNewGrantForm((prev) => ({ ...prev, note: e.target.value }))}
+              />
+              <button
+                type="submit"
+                className={styles.primaryBtn}
+                disabled={busy || !newGrantForm.key || !newGrantForm.email.trim()}
+              >
+                Give access
+              </button>
+            </form>
+          </section>
+        )}
 
-      {error && <p className={styles.error} role="alert">{error}</p>}
-      {members === null ? (
-        <p className={styles.empty}>Loading…</p>
-      ) : members.length === 0 ? (
-        <p className={styles.empty}>No members{query ? ` matching “${query}”` : " yet"}.</p>
-      ) : (
-        <ul className={styles.list}>
-          {members.map((m) => (
-            <li key={m.id} className={styles.member} data-member={m.email}>
-              <div className={styles.who}>
-                <div>
-                  <strong>{m.email}</strong>
-                  {m.name && <span className={styles.name}>{m.name}</span>}
-                </div>
-                <div className={styles.badges}>
-                  {m.activeKeys.length ? m.activeKeys.map((k) => <span key={k} className={styles.on}>{k}</span>) : <span className={styles.off}>no access</span>}
-                  <span className={m.chat_account_id ? styles.linked : styles.off}>{m.chat_account_id ? "chat linked" : "not signed up"}</span>
-                  <span data-welcome={m.welcome_status ?? "none"} className={m.welcome_status === "failed" ? styles.failed : m.welcome_status === "sent" ? styles.linked : styles.off}>
-                    {welcomeLabel(m)}
+        <section className={styles.searchPanel} aria-label="Search members">
+          <label className={styles.searchLabel} htmlFor="member-search-input">
+            Find a member
+          </label>
+          <div className={styles.searchRow}>
+            <input
+              id="member-search-input"
+              className={styles.searchInput}
+              type="search"
+              placeholder="Search by name, email, or chat name"
+              aria-label="Search by name or email"
+              autoComplete="off"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            {query && (
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                onClick={() => {
+                  setQuery("");
+                  setNotice(null);
+                  setError(null);
+                }}
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          {query.trim().length < 2 && (
+            <p className={styles.searchHint}>
+              {query.trim()
+                ? "Keep typing: at least two letters."
+                : "Type a member’s name, email, or chat name to get started."}
+            </p>
+          )}
+        </section>
+
+        {error && (
+          <p className={`${styles.statusBar} ${styles.errorBox}`} role="alert">
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p className={`${styles.statusBar} ${styles.noticeBox}`} role="status">
+            {notice}
+          </p>
+        )}
+
+        {searching && <p className={styles.mutedText}>Searching…</p>}
+
+        {!searching && hasSearched && results.length === 0 && (
+          <p className={styles.mutedText}>No members matched that search.</p>
+        )}
+
+        {!searching && results.length > 0 && (
+          <section className={styles.resultsSection} aria-label="Search results">
+            <h2 className={styles.resultsHeading}>
+              Search results ({results.length}
+              {moreCount > 0 ? ` shown` : ""})
+            </h2>
+            <ul className={styles.resultsList}>
+              {results.map((item) => {
+                const primary = item.name ?? item.displayName ?? item.email ?? "Unnamed member";
+                const secondaryParts = [
+                  item.email && item.email !== primary ? item.email : null,
+                  item.displayName && item.displayName !== primary ? `Chat: ${item.displayName}` : null,
+                ].filter(Boolean);
+                const isSelected = selectedKey === item.memberKey;
+                return (
+                  <li key={item.memberKey}>
+                    <button
+                      type="button"
+                      className={`${styles.resultButton} ${isSelected ? styles.resultButtonActive : ""}`}
+                      data-member-result={item.memberKey}
+                      onClick={() => void loadMemberDetail(item.memberKey)}
+                    >
+                      <span className={styles.resultMain}>
+                        <span className={styles.resultPrimary}>{primary}</span>
+                        {secondaryParts.length > 0 && (
+                          <span className={styles.resultSecondary}>{secondaryParts.join(" · ")}</span>
+                        )}
+                      </span>
+                      <span className={styles.resultMeta}>
+                        {item.signInMethods.map((m) => (
+                          <span key={m.id} className={styles.pill}>
+                            {m.label}
+                          </span>
+                        ))}
+                        {!item.hasChatProfile && (
+                          <span className={`${styles.pill} ${styles.pillMuted}`}>No chat profile</span>
+                        )}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            {moreCount > 0 && (
+              <p className={styles.moreNotice} data-more-count={moreCount}>
+                {moreCount}
+                {moreIsFloor ? "+" : ""} more, keep typing
+              </p>
+            )}
+          </section>
+        )}
+
+        {loadingDetail && <p className={styles.mutedText}>Opening member card…</p>}
+
+        {!loadingDetail && member && (
+          <article className={styles.card} data-member-card={member.memberKey} aria-label="Member card">
+            <div className={styles.cardHeader}>
+              <div className={styles.cardIdentity}>
+                <h2 className={styles.cardName}>{memberLabel(member)}</h2>
+                <div className={styles.identityGrid}>
+                  <span className={styles.identityItem}>
+                    <strong>Email:</strong> {member.email ?? "None on file"}
                   </span>
-                  <button type="button" className={styles.resend} disabled={busy} onClick={() => void resendWelcome(m)}>
-                    Resend welcome
-                  </button>
+                  <span className={styles.identityItem}>
+                    <strong>Chat name:</strong> {member.displayName ?? "No chat profile yet"}
+                  </span>
+                  <span className={styles.identityItem}>
+                    <strong>Joined:</strong> {formatDay(member.joinedAt)}
+                  </span>
+                  <span className={styles.identityItem}>
+                    <strong>Sign-in:</strong>{" "}
+                    {member.signInMethods.length
+                      ? member.signInMethods.map((m) => m.label).join(", ")
+                      : "None yet"}
+                  </span>
                 </div>
               </div>
-              <div className={styles.cols}>
-                <section>
-                  <h2>Purchases</h2>
-                  {m.purchases.length === 0 ? (
-                    <p className={styles.none}>None</p>
-                  ) : (
-                    <table>
-                      <thead>
-                        <tr><th>Product</th><th>Status</th><th>Amount</th><th>Renews / ends</th><th>Bought</th></tr>
-                      </thead>
-                      <tbody>
-                        {m.purchases.map((p) => (
-                          <tr key={p.id}>
-                            <td>{p.product_key ?? <em title={p.stripe_price_id ?? ""}>unmapped</em>}{p.livemode ? "" : " (test)"}</td>
-                            <td>
-                              {p.status}
-                              {p.refunded ? " · refunded" : p.refunded_amount ? ` · ${money(p.refunded_amount, p.currency)} refunded` : ""}
-                              {p.cancel_at_period_end && !p.canceled ? " · cancels" : ""}
-                            </td>
-                            <td>{money(p.amount, p.currency)}{p.kind === "subscription" ? "/period" : ""}</td>
-                            <td>{day(p.current_period_end)}</td>
-                            <td>{day(p.created_at)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </section>
-                <section>
-                  <h2>Access</h2>
-                  {m.entitlements.length === 0 ? (
-                    <p className={styles.none}>None</p>
-                  ) : (
-                    <table>
-                      <thead>
-                        <tr><th>Key</th><th>From</th><th>Until</th><th>State</th><th /></tr>
-                      </thead>
-                      <tbody>
-                        {m.entitlements.map((e) => (
-                          <tr key={e.id} data-entitlement={e.entitlement_key}>
-                            <td>{e.entitlement_key}</td>
-                            <td>{e.granted_by === "admin" ? `admin${e.note ? ` · ${e.note}` : ""}` : e.product_key ?? "stripe"}</td>
-                            <td>{day(e.ends_at)}</td>
-                            <td className={e.active ? styles.activeCell : styles.inactiveCell}>
-                              {e.revoked_at ? `revoked (${e.revoked_reason ?? e.revoked_by})` : e.active ? "active" : "ended"}
-                            </td>
-                            <td>
-                              {!e.revoked_at && (
-                                <button type="button" className={styles.revoke} disabled={busy} onClick={() => revoke(e, m.email)}>
-                                  Revoke
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </section>
+
+              <div className={styles.cardHeaderActions}>
+                {member.welcome && (
+                  <>
+                    {(() => {
+                      const w = welcomeSummary(member.welcome);
+                      const toneClass =
+                        w.tone === "ok"
+                          ? styles.pillOk
+                          : w.tone === "danger"
+                            ? styles.pillDanger
+                            : styles.pillMuted;
+                      return (
+                        <span
+                          className={`${styles.pill} ${toneClass}`}
+                          data-welcome={member.welcome.status ?? "none"}
+                        >
+                          {w.text}
+                        </span>
+                      );
+                    })()}
+                    <button
+                      type="button"
+                      className={styles.secondaryBtn}
+                      disabled={busy}
+                      onClick={askResendWelcome}
+                    >
+                      Resend welcome
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  onClick={() => {
+                    setSelectedKey(null);
+                    setMember(null);
+                  }}
+                >
+                  Close card
+                </button>
               </div>
-            </li>
-          ))}
-        </ul>
+            </div>
+
+            {member.isBot && (
+              <div className={styles.botBanner} role="note">
+                This is a bot account. Its access cannot be changed from this page.
+              </div>
+            )}
+
+            {/* 1. Tags */}
+            <section className={styles.section} aria-label="Tags">
+              <h3 className={styles.sectionTitle}>Tags</h3>
+              {member.tags.length === 0 ? (
+                <p className={styles.mutedText}>No tags yet.</p>
+              ) : (
+                <div className={styles.tagList}>
+                  {member.tags.map((tag) => (
+                    <span key={tag} className={styles.tagChip} data-member-tag={tag}>
+                      <span>{tag}</span>
+                      {member.canEditTags && (
+                        <button
+                          type="button"
+                          className={styles.tagRemoveBtn}
+                          aria-label={`Remove tag ${tag}`}
+                          disabled={busy}
+                          onClick={() => askRemoveTag(tag)}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {member.canEditTags ? (
+                availableTags.length > 0 ? (
+                  <form
+                    className={styles.inlineForm}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (selectedTag) askAddTag(selectedTag);
+                    }}
+                  >
+                    <select
+                      className={styles.field}
+                      aria-label="Choose a tag to add"
+                      value={selectedTag}
+                      onChange={(e) => setSelectedTag(e.target.value)}
+                    >
+                      {availableTags.map((tag) => (
+                        <option key={tag} value={tag}>
+                          {tag}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="submit"
+                      className={styles.primaryBtn}
+                      disabled={busy || !selectedTag}
+                    >
+                      Add tag
+                    </button>
+                  </form>
+                ) : (
+                  <p className={styles.mutedText}>This member already has all available tags.</p>
+                )
+              ) : (
+                !member.isBot && (
+                  <p className={styles.mutedText}>
+                    Tags are only available for members with a Rob Booker account.
+                  </p>
+                )
+              )}
+            </section>
+
+            {/* 2. Access granted */}
+            <section className={styles.section} aria-label="Access granted">
+              <h3 className={styles.sectionTitle}>Access granted</h3>
+              {member.access.length === 0 ? (
+                <p className={styles.mutedText}>No added or purchased access yet.</p>
+              ) : (
+                <ul className={styles.accessList}>
+                  {member.access.map((row) => (
+                    <li key={row.id} className={styles.accessRow} data-access-key={row.key}>
+                      <div className={styles.accessInfo}>
+                        <div className={styles.accessHeader}>
+                          <span className={styles.accessName}>{row.label}</span>
+                          <span
+                            className={`${styles.pill} ${
+                              row.active ? styles.pillOk : row.removed ? styles.pillDanger : styles.pillMuted
+                            }`}
+                          >
+                            {row.stateLabel}
+                          </span>
+                        </div>
+                        <p className={styles.accessDetail}>
+                          {row.sourceLabel}
+                          {row.source === "admin" && row.grantedByLabel
+                            ? ` · by ${row.grantedByLabel}${row.grantedAt ? ` on ${formatDay(row.grantedAt)}` : ""}`
+                            : ""}
+                          {row.endsAt ? ` · Ends ${formatDay(row.endsAt)}` : ""}
+                        </p>
+                        {row.note && <p className={styles.accessDetail}>Note: {row.note}</p>}
+                      </div>
+                      {row.canRemove && (
+                        <button
+                          type="button"
+                          className={styles.dangerBtn}
+                          aria-label={`Remove ${row.label} access`}
+                          disabled={busy}
+                          onClick={() => askRemoveAccess(row)}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {member.canGrantAccess && member.email && (
+                <form
+                  className={styles.grantBox}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!grantForm.key || !member.email) return;
+                    const cardKey = member.memberKey;
+                    askGiveAccess(
+                      member.email,
+                      memberLabel(member),
+                      grantForm.key,
+                      grantForm.endsAt,
+                      grantForm.note,
+                      async () => {
+                        setGrantForm((prev) => ({ ...prev, endsAt: "", note: "" }));
+                        await loadMemberDetail(cardKey, { silent: true });
+                      },
+                    );
+                  }}
+                >
+                  <p className={styles.grantBoxTitle}>Give access</p>
+                  <div className={styles.inlineForm}>
+                    <select
+                      className={styles.field}
+                      aria-label="Choose access to give"
+                      value={grantForm.key}
+                      onChange={(e) => setGrantForm((prev) => ({ ...prev, key: e.target.value }))}
+                    >
+                      {accessOptions.map((opt) => (
+                        <option key={opt.key} value={opt.key}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <label className={styles.dateLabel}>
+                      <span>Ends (optional)</span>
+                      <input
+                        className={styles.field}
+                        type="date"
+                        value={grantForm.endsAt}
+                        onChange={(e) => setGrantForm((prev) => ({ ...prev, endsAt: e.target.value }))}
+                      />
+                    </label>
+                    <input
+                      className={`${styles.field} ${styles.fieldGrow}`}
+                      type="text"
+                      aria-label="Access note (optional)"
+                      placeholder="Note (optional)"
+                      value={grantForm.note}
+                      onChange={(e) => setGrantForm((prev) => ({ ...prev, note: e.target.value }))}
+                    />
+                    <button
+                      type="submit"
+                      className={styles.primaryBtn}
+                      disabled={busy || !grantForm.key}
+                    >
+                      Give access
+                    </button>
+                  </div>
+                </form>
+              )}
+            </section>
+
+            {/* 3. ShortScout */}
+            <section className={styles.section} aria-label="ShortScout">
+              <h3 className={styles.sectionTitle}>ShortScout</h3>
+              <div className={styles.shortscoutRow}>
+                <span
+                  className={`${styles.pill} ${
+                    member.shortscout.status === "mastermind"
+                      ? styles.pillOk
+                      : member.shortscout.status === "paid"
+                        ? styles.pillInfo
+                        : styles.pillMuted
+                  }`}
+                >
+                  {member.shortscout.label}
+                </span>
+                <span className={styles.mutedText}>{member.shortscout.note}</span>
+              </div>
+            </section>
+
+            {/* 4. Rooms they can open right now */}
+            <section className={styles.section} aria-label="Rooms they can open right now">
+              <h3 className={styles.sectionTitle}>Rooms they can open right now</h3>
+              {!member.hasChatProfile && (
+                <p className={styles.mutedText} data-no-chat-profile="true">
+                  {member.roomGroups.length > 0
+                    ? "No Rob Booker Chat profile yet. Once they sign in, these rooms will open for them:"
+                    : "No Rob Booker Chat profile yet, and no rooms open right now."}
+                </p>
+              )}
+              {member.roomGroups.length === 0 ? (
+                member.hasChatProfile && <p className={styles.mutedText}>No rooms open right now.</p>
+              ) : (
+                <div className={styles.roomGroups} data-rooms-list="true">
+                  {member.roomGroups.map((group) => (
+                    <div key={group.label} className={styles.roomGroup}>
+                      <h4 className={styles.roomGroupTitle}>{group.label}</h4>
+                      <ul className={styles.roomList}>
+                        {group.rooms.map((room) => (
+                          <li key={room.slug} className={styles.roomTag} data-room-slug={room.slug}>
+                            {room.name}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* 5. Purchases (folded closed by default) */}
+            <section className={styles.section} aria-label="Purchases">
+              <details className={styles.disclosure}>
+                <summary className={styles.disclosureSummary}>
+                  <span>Purchases ({member.purchases.length})</span>
+                  <span aria-hidden="true">▾</span>
+                </summary>
+                <div className={styles.disclosureBody}>
+                  {member.purchases.length === 0 ? (
+                    <p className={styles.mutedText} style={{ marginTop: 12 }}>
+                      No purchases on file.
+                    </p>
+                  ) : (
+                    <ul className={styles.purchaseList}>
+                      {member.purchases.map((p) => (
+                        <li key={p.id} className={styles.purchaseRow}>
+                          <div className={styles.purchaseTop}>
+                            <span>
+                              {p.productLabel}
+                              {p.livemode ? "" : " (test)"}
+                            </span>
+                            <span>
+                              {formatMoney(p.amount, p.currency)}
+                              {p.kind === "subscription" ? "/period" : ""}
+                            </span>
+                          </div>
+                          <div className={styles.purchaseMeta}>
+                            Status: {p.status}
+                            {p.refunded
+                              ? " · refunded"
+                              : p.refundedAmount
+                                ? ` · ${formatMoney(p.refundedAmount, p.currency)} refunded`
+                                : ""}
+                            {p.cancelAtPeriodEnd && !p.canceled ? " · cancels at period end" : ""}
+                            {p.currentPeriodEnd ? ` · Renews/ends ${formatDay(p.currentPeriodEnd)}` : ""}
+                            {` · Bought ${formatDay(p.createdAt)}`}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </details>
+            </section>
+
+            {/* 6. History */}
+            <section className={styles.section} aria-label="History">
+              <h3 className={styles.sectionTitle}>History</h3>
+              {member.history.length === 0 ? (
+                <p className={styles.mutedText}>No changes recorded yet.</p>
+              ) : (
+                <ul className={styles.historyList} data-history-list="true">
+                  {member.history.map((entry) => (
+                    <li key={entry.id} className={styles.historyRow}>
+                      <div className={styles.historyTop}>
+                        <span className={styles.historyAction}>{entry.description}</span>
+                        <span className={styles.historyWhen}>{formatDateTime(entry.createdAt)}</span>
+                      </div>
+                      <span className={styles.historyMeta}>
+                        By {entry.actorLabel}
+                        {entry.note ? ` · Note: ${entry.note}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </article>
+        )}
+      </div>
+
+      {confirmReq && (
+        <div
+          className={styles.modalBackdrop}
+          onClick={() => {
+            if (!busy) setConfirmReq(null);
+          }}
+        >
+          <div
+            className={styles.modalDialog}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="mm-confirm-title"
+            aria-describedby="mm-confirm-desc"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="mm-confirm-title" className={styles.modalTitle}>
+              {confirmReq.title}
+            </h2>
+            <p id="mm-confirm-desc" className={styles.modalMessage}>
+              {confirmReq.message}
+            </p>
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                disabled={busy}
+                onClick={() => setConfirmReq(null)}
+              >
+                Cancel
+              </button>
+              <button
+                ref={confirmBtnRef}
+                type="button"
+                className={confirmReq.danger ? styles.dangerBtn : styles.primaryBtn}
+                disabled={busy}
+                onClick={() => void runConfirmed()}
+              >
+                {busy ? "Saving…" : confirmReq.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -38,6 +38,7 @@ vi.mock("@/lib/chatSessionCache", async (original) => ({
 }));
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: m.chatAuth }));
 vi.mock("@/lib/auth", () => ({ requireAdmin: m.admin, getCurrentUser: m.admin }));
+vi.mock("@/lib/memberManagerAuth", () => ({ requireMemberManager: m.admin }));
 vi.mock("@/lib/chatAdmin", () => ({
   requestOriginAllowed: () => true,
   createChatAdminClient: () => ({
@@ -45,7 +46,11 @@ vi.mock("@/lib/chatAdmin", () => ({
     from: (table: string) =>
       table === "member_entitlements"
         ? { update: () => ({ eq: () => ({ is: () => ({ select: m.entitlementRevoke }) }) }) }
-        : { update: () => ({ eq: m.update }) },
+        : table === "member_people" || table === "profiles"
+          ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }
+          : table === "chat_member_manager_log"
+            ? { insert: async () => ({ error: null }) }
+            : { update: () => ({ eq: m.update }) },
   }),
 }));
 vi.mock("@supabase/supabase-js", () => ({
