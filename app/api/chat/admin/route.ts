@@ -79,7 +79,7 @@ export async function POST(req: NextRequest) {
               is_open: false,
               paused_at: now,
               paused_by: owner.user.id,
-              pause_reason: reason || "Chat temporarily paused by Longboard.",
+              pause_reason: reason || "Chat temporarily paused by Rob Booker.",
               updated_at: now,
             },
       )

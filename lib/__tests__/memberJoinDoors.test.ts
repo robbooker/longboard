@@ -399,7 +399,7 @@ describe("Rockwell page and chat login chooser (#545)", () => {
       await ChatLogin({ searchParams: Promise.resolve({ room: "rockwell", stage: "1" } as { room?: string; popout?: string }) }),
     );
     expect(rockwellStageHtml).toContain('href="/join/rockwell?stage=1"');
-    expect(rockwellStageHtml.indexOf("Rockwell Team")).toBeLessThan(rockwellStageHtml.indexOf("Longboard</strong>"));
+    expect(rockwellStageHtml.indexOf("Rockwell Team")).toBeLessThan(rockwellStageHtml.indexOf("Rob Booker account</strong>"));
 
     const rockwellBadStageHtml = renderToStaticMarkup(
       await ChatLogin({ searchParams: Promise.resolve({ room: "rockwell", stage: "2" } as { room?: string; popout?: string }) }),
@@ -417,6 +417,6 @@ describe("Rockwell page and chat login chooser (#545)", () => {
       await ChatLogin({ searchParams: Promise.resolve({ room: "rockwell-announcements", stage: "1" } as { room?: string; popout?: string }) }),
     );
     expect(announcementsHtml).toContain('href="/join/rockwell"');
-    expect(announcementsHtml.indexOf("Rockwell Team")).toBeLessThan(announcementsHtml.indexOf("Longboard</strong>"));
+    expect(announcementsHtml.indexOf("Rockwell Team")).toBeLessThan(announcementsHtml.indexOf("Rob Booker account</strong>"));
   });
 });

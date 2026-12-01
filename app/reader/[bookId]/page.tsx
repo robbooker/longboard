@@ -24,7 +24,7 @@ export default async function Page({ params }: { params: Promise<{ bookId: strin
   const auth = await requireChatUser();
   if (!auth.ok) {
     if (auth.status === 401) redirect("/chat/login");
-    return <Message title="Reader unavailable" body="Your account could not be verified. Please contact Longboard support." />;
+    return <Message title="Reader unavailable" body="Your account could not be verified. Please contact Rob Booker support." />;
   }
   if (!(await canUseReader(auth.user.id, auth.access)))
     return <Message title="The Reader is for Booker Stock Club members" body="Your membership doesn’t include the Reader." />;

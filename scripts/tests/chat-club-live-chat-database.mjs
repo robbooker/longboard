@@ -30,6 +30,9 @@ const live=async()=>(await one('select public.chat_club_live() v')).v;
 const guard=async()=>(await one(`select pg_get_functiondef('public.enforce_chat_club_post'::regproc) d`)).d;
 const hasHelper=async()=>(await one(`select count(*)::int n from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='chat_club_live'`)).n===1;
 
+// #572 (Rob Booker Bot rename) updates enforce_chat_club_post after this migration: roll it back first.
+await db.exec(await file('rollbacks/20261208120000_chat_rob_booker_bot.down.sql'));
+
 // 1. The migration rolls back and re-applies.
 const applied=await guard();
 assert.match(applied,/#562/);assert.equal(await hasHelper(),true);

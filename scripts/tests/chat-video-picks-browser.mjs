@@ -222,8 +222,8 @@ try {
   // A phone: from the list, one column, nothing wider than the screen, and play works.
   const phone = await open('bob@example.test', { viewport: { width: 390, height: 844, isMobile: true, hasTouch: true }, theme: 'dark' });
   await sleep(800);
-  if (!(await phone.evaluate(() => !!document.querySelector('section[aria-label="Longboard Chat"]')?.inert))) await phone.tap('button[aria-label="Back to all chats"]');
-  await phone.waitForFunction(() => document.querySelector('section[aria-label="Longboard Chat"]')?.inert);
+  if (!(await phone.evaluate(() => !!document.querySelector('section[aria-label="Rob Booker Chat"]')?.inert))) await phone.tap('button[aria-label="Back to all chats"]');
+  await phone.waitForFunction(() => document.querySelector('section[aria-label="Rob Booker Chat"]')?.inert);
   await pagesRead(phone); await phone.waitForSelector(row);
   await phone.evaluate((row) => document.querySelector(row).scrollIntoView({ block: 'center' }), row); await sleep(300); await phone.tap(row); await phone.waitForSelector(ready);
   assert.equal(new URL(phone.url()).searchParams.get('page'), SLUG); assert.ok(await noSideScroll(phone), 'no sideways scroll on a phone');

@@ -230,14 +230,14 @@ export default function LegalDocumentPage({
 
       <div className="legal-wrap">
         <header className="legal-top">
-          <Link href="/" className="legal-brand" aria-label="Longboard AI home">
-            <span className="legal-mark">L</span>
-            <span>Longboard AI</span>
+          <Link href="/" className="legal-brand" aria-label="Rob Booker home">
+            <span className="legal-mark">RB</span>
+            <span>Rob Booker</span>
           </Link>
           <nav className="legal-nav" aria-label="Legal pages">
             <Link href="/privacy">Privacy</Link>
             <Link href="/terms">Terms</Link>
-            <a href="mailto:contact@longboardai.com">Contact</a>
+            <a href="mailto:support@robbooker.com">Contact</a>
           </nav>
         </header>
 
@@ -267,7 +267,7 @@ export default function LegalDocumentPage({
         ))}
 
         <footer className="legal-foot">
-          <span>&copy; Longboard AI 2026</span>
+          <span>&copy; Rob Booker 2026</span>
           <span className="legal-foot-links">
             <Link href="/privacy">Privacy</Link>
             <Link href="/terms">Terms</Link>

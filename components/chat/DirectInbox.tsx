@@ -1137,7 +1137,7 @@ export default function DirectInbox({
       await refreshList();
       if (action === "report") {
         setReport(null);
-        setNotice("Report saved for Longboard review. You can also block this member.");
+        setNotice("Report saved for Rob Booker review. You can also block this member.");
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Please try again.");
@@ -2194,7 +2194,7 @@ export default function DirectInbox({
                 value={report}
                 onChange={(e) => setReport(e.target.value)}
               />
-              <p className={styles.hint}>Longboard can review reported messages.</p>
+              <p className={styles.hint}>Rob Booker can review reported messages.</p>
               <div className={styles.requestActions}>
                 <button disabled={busy || !report.trim()}>Submit report</button>
                 <button type="button" onClick={() => setReport(null)}>

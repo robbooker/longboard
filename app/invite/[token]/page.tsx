@@ -1,8 +1,29 @@
+import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { requestHostFromHeaders, signInBrand } from "@/lib/chatBrand";
 import InviteClaimClient from "./InviteClaimClient";
 
 export const dynamic = "force-dynamic";
 
-export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string }>;
+}): Promise<Metadata> {
+  const { next } = await searchParams;
+  const brand = signInBrand({ host: requestHostFromHeaders(await headers()), next });
+  return { title: brand === "robbooker" ? "Create password — Rob Booker Chat" : "Create password — Longboard" };
+}
+
+export default async function InvitePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ token: string }>;
+  searchParams: Promise<{ next?: string }>;
+}) {
   const { token } = await params;
-  return <InviteClaimClient token={token} />;
+  const { next } = await searchParams;
+  const brand = signInBrand({ host: requestHostFromHeaders(await headers()), next });
+  return <InviteClaimClient token={token} brand={brand} />;
 }

@@ -57,7 +57,17 @@ export type PublicChatRoomState = {
   updatedAt: string;
 };
 
-const RESERVED_CHAT_NAMES = new Set(["buddy", "longboard", "longboard admin", "longboard bot", "booker chat updates", "live video"]);
+const RESERVED_CHAT_NAMES = new Set([
+  "buddy",
+  "longboard",
+  "longboard admin",
+  "longboard bot",
+  "rob booker chat",
+  "rob booker admin",
+  "rob booker bot",
+  "booker chat updates",
+  "live video",
+]);
 
 export function isReservedChatName(name: string) {
   return RESERVED_CHAT_NAMES.has(name.normalize("NFKC").replace(/\s+/g, " ").trim().toLocaleLowerCase("en-US"));

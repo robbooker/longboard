@@ -14,7 +14,7 @@
 .page * { box-sizing: border-box; }
 .header { max-width: 1240px; margin: auto; padding: 30px 48px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .wordmark { display: inline-flex; align-items: center; font-size: 17px; font-weight: 800; color: #17211f; text-decoration: none; letter-spacing: -.5px; }
-.mark { display: inline-grid; place-items: center; width: 30px; height: 32px; background: #a8342e; color: #fff8f1; margin-right: 10px; }
+.mark { display: inline-grid; place-items: center; min-width: 34px; height: 32px; padding: 0 6px; font-size: 14px; background: #a8342e; color: #fff8f1; margin-right: 10px; }
 .accent { color: #a8342e; }
 .headerNote, .eyebrow { color: #a8342e; font-size: 12px; font-weight: 700; letter-spacing: 1.5px; }
 .main { max-width: 1240px; margin: auto; padding: 64px 48px 80px; display: grid; grid-template-columns: 1.15fr 1fr; gap: clamp(32px, 6vw, 100px); align-items: center; }

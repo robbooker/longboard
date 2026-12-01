@@ -77,7 +77,7 @@ async function session(browser) {
   // One room tap on the phone home screen (the room list): go back to the list if a room is open,
   // tap the room, then wait until the room is on screen (list hidden, the room's composer there)
   // and the frame after that.
-  const NAV = 'nav[aria-label="Chat rooms"]', ROOM = 'section[aria-label="Longboard Chat"]';
+  const NAV = 'nav[aria-label="Chat rooms"]', ROOM = 'section[aria-label="Rob Booker Chat"]';
   async function tap(href, label) {
     const back = 'button[aria-label="Back to all chats"]';
     if (await page.$eval(ROOM, r => !r.inert).catch(() => false) && await page.$(back)) {

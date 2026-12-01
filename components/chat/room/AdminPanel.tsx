@@ -64,7 +64,7 @@ export default function AdminPanel({
           <input
             value={adminReason}
             maxLength={240}
-            placeholder="Chat temporarily paused by Longboard."
+            placeholder="Chat temporarily paused by Rob Booker."
             onChange={(event) => setAdminReason(event.target.value)}
           />
         </label>

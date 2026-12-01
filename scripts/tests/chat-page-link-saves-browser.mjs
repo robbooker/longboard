@@ -30,10 +30,10 @@ const openPage = async (page, slug, phone = false) => {
   // A phone lands on the list or in a room, and settles a moment after the chat appears (as in
   // chat-pages: judge after the pause, then wait for the list to take over).
   if (phone) {
-    const listShown = () => page.evaluate(() => !!document.querySelector('section[aria-label="Longboard Chat"]')?.inert);
+    const listShown = () => page.evaluate(() => !!document.querySelector('section[aria-label="Rob Booker Chat"]')?.inert);
     await sleep(800);
     if (!(await listShown())) await page.tap('button[aria-label="Back to all chats"]');
-    await page.waitForFunction(() => document.querySelector('section[aria-label="Longboard Chat"]')?.inert);
+    await page.waitForFunction(() => document.querySelector('section[aria-label="Rob Booker Chat"]')?.inert);
   }
   await page.waitForSelector(row, { visible: true });
   await page.$eval(row, (a) => a.scrollIntoView({ block: 'center' }));

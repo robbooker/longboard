@@ -198,7 +198,7 @@ function ChatHeader({
               ? "AI Insights"
             : room === "admins"
               ? "Admins"
-              : "Longboard";
+              : "Rob Booker Chat";
   const presence = roomPaused
     ? "Paused"
     : gainers
@@ -376,7 +376,7 @@ function ChatHeader({
           <div className={styles.menuSectionLabel}>You</div>
           <div className={styles.menuIdentity}>
             <span>Signed in</span>
-            <strong>{displayName || "Welcome to Longboard"}</strong>
+            <strong>{displayName || "Welcome to Rob Booker Chat"}</strong>
           </div>
           {accountId && member && (
             <button
@@ -754,7 +754,7 @@ function ChatHeader({
                           ? "AI Insights room"
                         : room === "admins"
                           ? "Admins room"
-                          : "Longboard Chat"
+                          : "Rob Booker Chat"
                 }
                 title={
                   gainers
@@ -793,7 +793,7 @@ function ChatHeader({
                           ? "AI Insights room"
                         : room === "admins"
                           ? "Admins room"
-                          : "Longboard Chat"
+                          : "Rob Booker Chat"
                 }
               >
                 {gainers ? "G" : shortScoutRoom ? "SS" : room === "developers" ? "D" : room === "lb-review" ? "R" : room === "runner-watch" ? "W" : room === "club" || room === "club-recordings" ? "BSC" : room === "webinars" ? "WEB" : room === "public-webinar" ? "PUB" : room === "rockwell" || room === "rockwell-announcements" ? "RW" : room === "ic-chat" || room === "ic-webinar" || room === "ic-announcements" || room === "short-selling-news" ? "IC" : room === "options-alerts" ? "OG" : room === "ai-insights" ? "AI" : room === "admins" ? "A" : "LB"}

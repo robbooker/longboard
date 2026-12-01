@@ -174,7 +174,7 @@ export function whatsNewPictureFilename(caption: unknown, mime: "image/png" | "i
 export function composeWhatsNewNote(changes: WhatsNewChange[]) {
   const ordered = [...changes].sort(byMerge);
   if (ordered.length === 1) return shorten(ordered[0].note, WHATS_NEW_MAX_BODY);
-  const head = "New on Longboard:";
+  const head = "New in Rob Booker Chat:";
   const lines: string[] = [];
   for (let i = 0; i < ordered.length; i++) {
     const rest = ordered.length - i - 1;

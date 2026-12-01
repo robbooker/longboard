@@ -40,9 +40,9 @@ try{
   // Phone: plain /chat is the room list.
   await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});await page.goto(`${base}/chat`);await page.waitForSelector(composer);
   // The phone may reopen the last conversation; go back to the room list (the conversation goes inert).
-  const listShown=()=>page.evaluate(()=>!!document.querySelector('section[aria-label="Longboard Chat"]')?.inert);
+  const listShown=()=>page.evaluate(()=>!!document.querySelector('section[aria-label="Rob Booker Chat"]')?.inert);
   await new Promise(r=>setTimeout(r,800));if(!await listShown()){await page.tap('button[aria-label="Back to all chats"]');}
-  await page.waitForFunction(()=>document.querySelector('section[aria-label="Longboard Chat"]')?.inert&&document.querySelector('nav[aria-label="Chat rooms"]').getBoundingClientRect().left>=0);
+  await page.waitForFunction(()=>document.querySelector('section[aria-label="Rob Booker Chat"]')?.inert&&document.querySelector('nav[aria-label="Chat rooms"]').getBoundingClientRect().left>=0);
   await check('phone');
   if(strict&&who==='admin'){
    const opened=new Promise(resolve=>browser.once('targetcreated',resolve));await page.tap(`${nav} a[href="${DEV}"]`);const target=await opened;

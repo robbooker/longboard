@@ -124,11 +124,11 @@ export const resendMailer: Mailer = async (mail) => {
 
 const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/** The welcome email. 'club': the one-tap link; 'longboard': sign in with Longboard. */
+/** The welcome email. 'club': the one-tap link; 'longboard': sign in with Rob Booker account. */
 export function welcomeEmail(kind: WelcomeKind, link: string, name: string | null): Omit<Mail, "to"> {
   const first = (name ?? "").trim().split(/\s+/)[0]?.slice(0, 40) ?? "";
   const hello = first ? `Hi ${first},` : "Hi,";
-  const button = kind === "club" ? "Open the club chat" : "Sign in with Longboard";
+  const button = kind === "club" ? "Open the club chat" : "Sign in with your Rob Booker account";
   const body =
     kind === "club"
       ? [
@@ -136,8 +136,8 @@ export function welcomeEmail(kind: WelcomeKind, link: string, name: string | nul
           "Tap the button to open the club chat. No password needed. The button works once, for 7 days; after that you can ask for a new one.",
         ]
       : [
-          "Thanks for joining. The Booker Stock Club is now on your Longboard account: the Gainers room, the Gainers Table, the News Feed, the Reader and the Booker Stock Club room.",
-          "Sign in with Longboard as you always do, using this email address, and you'll find them in the chat.",
+          "Thanks for joining. The Booker Stock Club is now on your Rob Booker account: the Gainers room, the Gainers Table, the News Feed, the Reader and the Booker Stock Club room.",
+          "Sign in with your Rob Booker account as you always do, using this email address, and you'll find them in the chat.",
         ];
   const text = `${hello}\n\n${body.join("\n\n")}\n\n${button}: ${link}\n\nIf you didn't buy a Booker Stock Club membership, you can ignore this email.\n\nBooker Stock Club`;
   const html = `<!doctype html><html><body style="margin:0;padding:0;background:#f4efe6">

@@ -27,7 +27,7 @@ try{
   window.__beacons=[];const send=navigator.sendBeacon.bind(navigator);
   navigator.sendBeacon=(url,data)=>{data.text().then(t=>window.__beacons.push(t));return send(url,data);};
  });
- const nav='nav[aria-label="Chat rooms"]',section='section[aria-label="Longboard Chat"]',list=`${section} [role="log"]`;
+ const nav='nav[aria-label="Chat rooms"]',section='section[aria-label="Rob Booker Chat"]',list=`${section} [role="log"]`;
  const back='button[aria-label="Back to all chats"]';
  const listShows=()=>page.waitForFunction((n,s)=>{const e=document.querySelector(n);return e&&getComputedStyle(e).visibility==='visible'&&document.querySelector(s).inert;},{},nav,section);
  // The conversation is in (slid in, not under the list) and its list has stopped moving.

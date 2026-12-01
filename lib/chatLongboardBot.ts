@@ -7,7 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { CHAT_ROOMS, type ChatRoom } from "./publicChat";
 
 export const LONGBOARD_BOT = "longboard";
-export const LONGBOARD_BOT_AUTHOR = "Longboard Bot";
+export const LONGBOARD_BOT_AUTHOR = "Rob Booker Bot";
 export const ANNOUNCEMENT_MAX_LENGTH = 4000;
 
 /**

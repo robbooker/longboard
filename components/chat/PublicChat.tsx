@@ -2402,7 +2402,7 @@ function PublicChatContent({
     : recordings
       ? "Recordings · Admin posts only"
       : whatsNew
-        ? "Longboard updates · Admin posts only"
+        ? "Rob Booker Chat updates · Admin posts only"
         : announcement
         ? "Announcements · Admin posts only"
         : room === "shortscout"
@@ -2432,7 +2432,7 @@ function PublicChatContent({
               : room === "admins"
                 ? "Private to admins"
               : "Trading & the markets";
-  const pauseNotice = roomStatus?.notice || "Chat temporarily paused by Longboard.";
+  const pauseNotice = roomStatus?.notice || "Chat temporarily paused by Rob Booker.";
   const roomTitle =
     announcement || gainers
       ? roomLabel
@@ -2462,7 +2462,7 @@ function PublicChatContent({
               ? "AI Insights"
             : room === "admins"
               ? "Admins"
-              : "Longboard";
+              : "Rob Booker Chat";
   const roomPresence = roomPaused ? "Paused" : presenceReady ? `${chatterCount} online` : "Connecting…";
 
   const feedback = useMemo(() => {
@@ -2890,7 +2890,7 @@ function PublicChatContent({
           ref={chatRef}
           className={styles.chat}
           inert={infoOpen || (mobileReplies && ((!!replyTarget && !inlineDm) || mobileNavOpen))}
-          aria-label={gainers ? "Gainers alerts" : shortScoutRoom ? "SHORTSCOUT Chat" : "Longboard Chat"}
+          aria-label={gainers ? "Gainers alerts" : shortScoutRoom ? "SHORTSCOUT Chat" : "Rob Booker Chat"}
         >
           {!pane && (
             <ChatHeader

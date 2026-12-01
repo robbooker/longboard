@@ -41,12 +41,12 @@ export default function ShortScoutProfileSwitch({
         logoutLongboard: async () => {
           const client = createClient();
           const result = await client.auth.signOut({ scope: "local" });
-          if (result.error) throw Error("Could not sign out of Longboard on this browser. Please try again.");
+          if (result.error) throw Error("Could not sign out of your Rob Booker account on this browser. Please try again.");
           const check = await client.auth.getSession();
           if (check.error || check.data.session)
-            throw Error("Longboard is still signed in. Please try again.");
+            throw Error("Your Rob Booker account is still signed in. Please try again.");
           if (!(await fetch("/api/chat/login/switch-ready", { method: "POST" })).ok)
-            throw Error("Longboard is still signed in on this browser. Please try again.");
+            throw Error("Your Rob Booker account is still signed in on this browser. Please try again.");
         },
         clear: () => {
           try {
@@ -85,7 +85,7 @@ export default function ShortScoutProfileSwitch({
           <h2>Your original ShortScout profile</h2>
           <p>
             Your earlier ShortScout messages and inbox remain in that profile. Opening it signs out of
-            Longboard and this chat profile on this browser,{" "}
+            your Rob Booker account and this chat profile on this browser,{" "}
             {accountId
               ? "turns off this device’s current chat notifications, then asks ShortScout"
               : "then asks ShortScout"}{" "}
@@ -102,7 +102,7 @@ export default function ShortScoutProfileSwitch({
           <p>
             {merged
               ? "Disconnecting removes ShortScout access from this chat profile. Your messages stay in it."
-              : "Disconnecting removes ShortScout access from this Longboard chat profile. It keeps both profiles and their messages."}
+              : "Disconnecting removes ShortScout access from this Rob Booker Chat profile. It keeps both profiles and their messages."}
           </p>
           <button type="button" onClick={() => void disconnect()} disabled={busy}>
             Disconnect ShortScout membership

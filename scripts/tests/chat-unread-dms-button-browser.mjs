@@ -90,7 +90,7 @@ try{
 
  // 5. Phone (375 wide, touch): in a room the button is in the header; a tap opens the DM list.
  const phone=await login('mallory@example.test',{width:375,height:740,isMobile:true,hasTouch:true});
- const room='section[aria-label="Longboard Chat"]';
+ const room='section[aria-label="Rob Booker Chat"]';
  await phone.waitForFunction(r=>document.querySelector(r)?.checkVisibility({visibilityProperty:true})&&!document.querySelector(r).inert,{timeout:15000},room);// the room last open (sign-in returns to it)
  await waitShown(phone,'2 unread DMs');
  const header=await phone.$eval(`${room} header`,h=>[...h.children].filter(e=>e.checkVisibility()).map(e=>e.getAttribute('aria-label')||e.tagName));

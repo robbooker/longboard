@@ -111,7 +111,7 @@ const until=async(check,what,ms=30000)=>{for(let waited=0;;waited+=200){const va
 const bell='button[aria-label^="Chat notifications,"]',bellPanel='section[aria-label="Chat notifications"]';
 const noticeText=page=>page.evaluate(()=>[...document.querySelectorAll('article[id^="chat-message-"]')].filter(a=>a.checkVisibility()&&/Live Video/.test(a.textContent)).map(a=>a.querySelector('[class*="bodyBlock"]')?.innerText.replace(/\s+/g,' ').trim()));
 // #504: who the notice is shown as sent by: the name line and the initials tile of each notice in view.
-const noticeSender=page=>page.evaluate(()=>[...document.querySelectorAll('article[id^="chat-message-"]')].filter(a=>a.checkVisibility()&&a.querySelector('[data-stage-notice]')).map(a=>({name:a.querySelector('[class*="_messageIdentity__"]')?.innerText.replace(/\s+/g,' ').trim()??'',tile:a.querySelector('[data-avatar="initials"]')?.textContent.trim()??'',old:/Longboard Bot/.test(a.innerText)})));
+const noticeSender=page=>page.evaluate(()=>[...document.querySelectorAll('article[id^="chat-message-"]')].filter(a=>a.checkVisibility()&&a.querySelector('[data-stage-notice]')).map(a=>({name:a.querySelector('[class*="_messageIdentity__"]')?.innerText.replace(/\s+/g,' ').trim()??'',tile:a.querySelector('[data-avatar="initials"]')?.textContent.trim()??'',old:/Longboard Bot|Rob Booker Bot/.test(a.innerText)})));
 // #504: the player at one window size. The picture's box is 16:9 to the pixel, at most 1280px wide,
 // inside its column; the whole player is on screen; every block under it is the same width, centred.
 const STAGE_SIZES=[[1280,800],[1440,900],[1920,1080],[2560,1440],[1440,700]];
@@ -422,7 +422,7 @@ try{
  await (await shown(b,bell)).click();
  await b.waitForSelector(`${bellPanel} [data-stage-notice-alert="main"]`,{visible:true,timeout:30000*scale});
  assert.equal(await b.$eval(`${bellPanel} [data-stage-notice-alert] strong`,e=>e.textContent),'LB – Live Video');
- assert(!(await b.$eval(bellPanel,e=>e.innerText)).includes('Longboard Bot'),'the bell never names Longboard Bot for it');
+ assert(!/Longboard Bot|Rob Booker Bot/.test(await b.$eval(bellPanel,e=>e.innerText)),'the bell never names Longboard Bot or Rob Booker Bot for it');
  assert.equal(await b.$eval(`${bellPanel} [data-stage-notice-alert] [class*="preview"]`,e=>e.textContent),'LB is live now. Watch live');
  assert.equal(await b.$$eval(`${bellPanel} article`,a=>a.length),1,'one bell entry');
  if(shots)await b.screenshot({path:`${shots}/bell.png`});
@@ -799,7 +799,7 @@ try{
  assert.deepEqual((await notices()).map(n=>n.body),[ENDED_TEXT]);
  assert.deepEqual(await alerted(notice.id),[],'the alerts are taken back when the broadcast ends');
  assert.deepEqual(await noticeText(b),[ENDED_TEXT]);
- assert(await b.evaluate(text=>[...document.querySelectorAll('article[id^="chat-message-"]')].some(a=>a.checkVisibility()&&a.innerText.includes(text)&&/Live Video/.test(a.innerText)&&!/Longboard Bot/.test(a.innerText)),ENDED_TEXT),'the ended message is from "Live Video" too');
+ assert(await b.evaluate(text=>[...document.querySelectorAll('article[id^="chat-message-"]')].some(a=>a.checkVisibility()&&a.innerText.includes(text)&&/Live Video/.test(a.innerText)&&!/Longboard Bot|Rob Booker Bot/.test(a.innerText)),ENDED_TEXT),'the ended message is from "Live Video" too');
  assert.equal(await b.$('[data-stage-notice-watch]'),null,'no Watch live link once it has ended');
  assert.deepEqual(await b.evaluate(async id=>((await (await fetch('/api/chat/activity?fresh='+Date.now(),{cache:'no-store'})).json()).mentions??[]).filter(m=>m.messageId===id),notice.id),[],'Bob\'s bell no longer lists it');
  if(shots)await b.screenshot({path:`${shots}/room-message-ended.png`});

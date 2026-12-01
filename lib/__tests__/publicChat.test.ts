@@ -54,6 +54,9 @@ describe("public chat helpers", () => {
   it("reserves trusted chat identities against impersonation", () => {
     expect(isReservedChatName("Buddy")).toBe(true);
     expect(isReservedChatName("  LONGBOARD   ADMIN ")).toBe(true);
+    expect(isReservedChatName("Longboard Bot")).toBe(true);
+    expect(isReservedChatName("Rob Booker Bot")).toBe(true);
+    expect(isReservedChatName("Rob Booker Chat")).toBe(true);
     expect(isReservedChatName("Rob Booker")).toBe(false);
   });
 

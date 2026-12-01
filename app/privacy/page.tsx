@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import LegalDocumentPage from "@/components/legal/LegalDocumentPage";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy - Longboard AI",
-  description: "Longboard AI privacy policy.",
+  title: "Privacy Policy - Rob Booker",
+  description: "Rob Booker privacy policy.",
 };
 
 const sections = [
@@ -33,7 +33,7 @@ const sections = [
       "To send you push notifications for RVOL alerts and related app updates, but only after you opt in.",
       "To personalize your own experience, including remembering preferences, showing relevant member content, and improving product flow.",
       "To send service messages, account notices, support replies, product updates, and other communications you request or expect from us.",
-      "To understand aggregate usage, performance, and reliability so we can make Longboard AI better.",
+      "To understand aggregate usage, performance, and reliability so we can make Rob Booker better.",
       "To comply with legal obligations and enforce our terms.",
     ],
   },
@@ -41,18 +41,18 @@ const sections = [
     title: "Cookies and personalization",
     paragraphs: [
       "We use cookies, local storage, and similar technologies for ordinary product functions like signing you in, keeping the service secure, remembering preferences, and personalizing your own experience.",
-      "We do not use cookies to serve ads. We do not use cookies to track you across unrelated websites for advertising. If we use analytics cookies or similar tools, they are used to understand Longboard AI performance and product usage, not to build advertising profiles.",
+      "We do not use cookies to serve ads. We do not use cookies to track you across unrelated websites for advertising. If we use analytics cookies or similar tools, they are used to understand Rob Booker performance and product usage, not to build advertising profiles.",
     ],
   },
   {
     title: "How we share information (service providers)",
     paragraphs: [
-      "We do not sell your personal information. We share limited data with service providers solely to operate Longboard AI, comply with law, protect rights and safety, or complete a business transaction such as a merger or acquisition.",
+      "We do not sell your personal information. We share limited data with service providers solely to operate Rob Booker, comply with law, protect rights and safety, or complete a business transaction such as a merger or acquisition.",
     ],
     bullets: [
       "Supabase stores your account information and your device push tokens. Supabase's privacy policy is available at https://supabase.com/privacy.",
       "Expo receives your device push token and notification content in order to deliver push notifications to your device. Expo's privacy policy is available at https://expo.dev/privacy.",
-      "Legal, safety, and compliance disclosures may occur if required by law or if we believe disclosure is necessary to protect Longboard AI, our users, or others.",
+      "Legal, safety, and compliance disclosures may occur if required by law or if we believe disclosure is necessary to protect Rob Booker, our users, or others.",
       "We may share aggregated or de-identified information that does not reasonably identify you.",
     ],
   },
@@ -71,7 +71,7 @@ const sections = [
     paragraphs: [
       "We retain your account information and device push tokens for as long as your account is active or as otherwise reasonably necessary to provide the service, maintain business records, resolve disputes, enforce agreements, and comply with legal obligations.",
       "You can permanently delete your account and all associated data at any time from within the app by going to Settings > Delete Account. When you delete your account, your account record and all registered device push tokens are permanently removed.",
-      "You may also contact us at contact@longboardai.com to request deletion.",
+      "You may also contact us at support@robbooker.com to request deletion.",
     ],
   },
   {
@@ -83,7 +83,7 @@ const sections = [
   {
     title: "Children",
     paragraphs: [
-      "Longboard AI is not directed to children under 13, and we do not knowingly collect personal information from children under 13.",
+      "Rob Booker is not directed to children under 13, and we do not knowingly collect personal information from children under 13.",
     ],
   },
   {
@@ -95,7 +95,7 @@ const sections = [
   {
     title: "Contact",
     paragraphs: [
-      "Questions, privacy requests, and account deletion requests can be sent to contact@longboardai.com.",
+      "Questions, privacy requests, and account deletion requests can be sent to support@robbooker.com.",
     ],
   },
 ];
@@ -104,8 +104,8 @@ export default function PrivacyPage() {
   return (
     <LegalDocumentPage
       title="Privacy Policy"
-      eyebrow="Longboard AI"
-      description="We use personal information to run Longboard AI, keep accounts secure, and personalize each user's own experience. We do not resell personal information, and we do not use cookies for advertising."
+      eyebrow="Rob Booker"
+      description="We use personal information to run Rob Booker, keep accounts secure, and personalize each user's own experience. We do not resell personal information, and we do not use cookies for advertising."
       updated="July 6, 2026"
       sections={sections}
     />

@@ -24,14 +24,14 @@ try{
  assert.equal(await page.$eval('nav[aria-label="Chat rooms"]',e=>getComputedStyle(e).display),'none');
  await page.click('button[aria-label="Open room navigation"]');
  await page.waitForFunction(()=>document.querySelector('nav[aria-label="Chat rooms"]').getBoundingClientRect().width>0);
- assert.equal(await page.$eval('section[aria-label="Longboard Chat"]',e=>e.inert),true);
+ assert.equal(await page.$eval('section[aria-label="Rob Booker Chat"]',e=>e.inert),true);
  await page.screenshot({path:'/tmp/mobile-room-navigation.png'});
  await page.click('nav[aria-label="Chat rooms"] a[aria-current="page"]');
  assert.equal(await page.$eval('textarea[aria-label="Message LB"]',e=>e.value),'Keep my room draft');
  await page.click('button[aria-label="Open room navigation"]');await page.keyboard.press('Escape');
  assert.equal(await page.$eval('button[aria-label="Open room navigation"]',e=>document.activeElement===e),true);
  await page.click('button[aria-label="Open room navigation"]');await page.setViewport({width:1280,height:900});
- await page.waitForFunction(()=>!document.querySelector('section[aria-label="Longboard Chat"]').inert);
+ await page.waitForFunction(()=>!document.querySelector('section[aria-label="Rob Booker Chat"]').inert);
  assert.equal(await page.$eval('nav[aria-label="Chat rooms"]',e=>getComputedStyle(e).display),'flex');
  await page.setViewport({width:375,height:812});
  await page.waitForFunction(()=>getComputedStyle(document.querySelector('nav[aria-label="Chat rooms"]')).display==='none');
@@ -50,7 +50,7 @@ try{
  }
  await page.setViewport({width:375,height:812});
  await open();await page.type('#thread-reply','Keep my reply draft');
- assert.equal(await page.$eval('section[aria-label="Longboard Chat"]',e=>e.inert),true);
+ assert.equal(await page.$eval('section[aria-label="Rob Booker Chat"]',e=>e.inert),true);
  await back();await closed();assert.equal(await page.$eval('textarea[aria-label="Message LB"]',e=>e.value),'Keep my room draft');
  await page.evaluate(()=>history.forward());await page.waitForSelector('#thread-reply');assert.equal(await page.$eval('#thread-reply',e=>e.value),'Keep my reply draft');
  async function send(text){
@@ -102,7 +102,7 @@ try{
  assert.equal(await page.$eval(`#chat-message-${parentId}`,e=>e.parentElement.scrollTop),roomScroll);
  for(const width of [1100,1280,1920]){
   await page.setViewport({width,height:900});await open();
-  assert.equal(await page.$eval('section[aria-label="Longboard Chat"]',e=>e.inert),false);assert.equal(await ordered(),true);
+  assert.equal(await page.$eval('section[aria-label="Rob Booker Chat"]',e=>e.inert),false);assert.equal(await ordered(),true);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.click('button[aria-label="Close replies"]');await closed();
  }
@@ -110,7 +110,7 @@ try{
  assert.equal(await page.$(`#chat-message-${child.id}`),null);
  // Both replies (#301: one level) count under the original message.
  await page.waitForFunction(id=>document.querySelector(`#chat-message-${id} button[aria-expanded]`)?.textContent.includes('2 replies'),{},parentId);
- await open();await page.waitForFunction(()=>document.querySelector('aside[aria-label="Comment replies"]')?.textContent.includes('A mobile reply'));const geometry=await page.evaluate(()=>({chatRight:document.querySelector('section[aria-label="Longboard Chat"]').getBoundingClientRect().right,threadLeft:document.querySelector('aside[aria-label="Comment replies"]').getBoundingClientRect().left}));assert.ok(geometry.threadLeft>=geometry.chatRight-1);
+ await open();await page.waitForFunction(()=>document.querySelector('aside[aria-label="Comment replies"]')?.textContent.includes('A mobile reply'));const geometry=await page.evaluate(()=>({chatRight:document.querySelector('section[aria-label="Rob Booker Chat"]').getBoundingClientRect().right,threadLeft:document.querySelector('aside[aria-label="Comment replies"]').getBoundingClientRect().left}));assert.ok(geometry.threadLeft>=geometry.chatRight-1);
  await page.screenshot({path:'/tmp/desktop-thread-only.png'});
  const history=await page.evaluate(async()=>await (await fetch('/api/chat/history?room=main')).json());assert.ok(history.messages.length>0);assert.ok(history.messages.every(m=>!m.reply_to_id));
  await page.click('button[aria-label="Close replies"]');await closed();

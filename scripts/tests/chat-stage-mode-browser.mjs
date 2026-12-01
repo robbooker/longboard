@@ -243,7 +243,7 @@ try{
   assert(await visible(page,'#chat-room-navigation'),'the sidebar is back');
   assert(await visible(page,LB),'the room composer is back');
   assert(await page.evaluate(()=>[...document.querySelectorAll('article[id^="chat-message-"]')].some(a=>a.checkVisibility()&&a.textContent.includes('Starter only. Process over outcome.'))),'the message sent from the stage is in the room');
-  const main=await page.evaluate(()=>{const r=[...document.querySelectorAll('section[aria-label="Longboard Chat"]')].find(e=>e.checkVisibility()).getBoundingClientRect();return Math.round(r.width);});
+  const main=await page.evaluate(()=>{const r=[...document.querySelectorAll('section[aria-label="Rob Booker Chat"]')].find(e=>e.checkVisibility()).getBoundingClientRect();return Math.round(r.width);});
   assert(main>700,`the room is full width again (${main}px)`);
   // The admin's own link opens the stage.
   await page.goto(`${base}/chat?room=main&stage=1`);

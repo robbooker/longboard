@@ -1,10 +1,24 @@
+import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { parseChatRoom } from "@/lib/publicChat";
 import { chatLoginStageFlag } from "@/lib/chatLoginStage";
+import { requestHostFromHeaders, signInBrand } from "@/lib/chatBrand";
 import LoginForm from "@/components/login/LoginForm";
 import { chatLoginFonts } from "@/components/login/chatLoginFonts";
 
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string }>;
+}): Promise<Metadata> {
+  const { next } = await searchParams;
+  const brand = signInBrand({ host: requestHostFromHeaders(await headers()), next });
+  return { title: brand === "robbooker" ? "Sign in — Rob Booker Chat" : "Sign in — Longboard" };
+}
+
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const { next } = await searchParams;
+  const brand = signInBrand({ host: requestHostFromHeaders(await headers()), next });
   let chatEntry = false;
   let chatBackHref = "/chat/login";
   if (typeof next === "string" && next.startsWith("/") && !next.startsWith("//") && !next.includes("\\")) {
@@ -21,5 +35,13 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       }
     } catch { /* Keep the standard login for invalid destinations. */ }
   }
-  return <LoginForm chatEntry={chatEntry} fontClass={chatEntry ? chatLoginFonts : ""} chatBackHref={chatBackHref} />;
+  const useChatStyle = chatEntry || brand === "robbooker";
+  return (
+    <LoginForm
+      chatEntry={chatEntry}
+      brand={brand}
+      fontClass={useChatStyle ? chatLoginFonts : ""}
+      chatBackHref={chatBackHref}
+    />
+  );
 }

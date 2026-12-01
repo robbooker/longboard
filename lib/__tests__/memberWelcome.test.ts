@@ -123,8 +123,8 @@ describe("the welcome email", () => {
   });
   it("for a Longboard account says the club is on it and links to the Longboard sign-in", () => {
     const mail = welcomeEmail("longboard", "https://chat.robbooker.com/login?next=%2Fchat%3Froom%3Dgainers", null);
-    expect(mail.html).toContain(">Sign in with Longboard</a>");
-    expect(mail.text).toMatch(/now on your Longboard account/);
+    expect(mail.html).toContain(">Sign in with your Rob Booker account</a>");
+    expect(mail.text).toMatch(/now on your Rob Booker account/);
     expect(mail.text).not.toMatch(/welcome\?t=/);
   });
   it("escapes the buyer's name", () => {

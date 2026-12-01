@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import LegalDocumentPage from "@/components/legal/LegalDocumentPage";
 
 export const metadata: Metadata = {
-  title: "Terms of Use - Longboard AI",
-  description: "Longboard AI terms of use.",
+  title: "Terms of Use - Rob Booker",
+  description: "Rob Booker terms of use.",
 };
 
 const sections = [
@@ -41,14 +41,14 @@ const sections = [
   {
     title: "Acceptable use",
     paragraphs: [
-      "You agree to use Longboard AI lawfully and respectfully. You may not misuse the service or interfere with other users, systems, data, or security.",
+      "You agree to use Rob Booker lawfully and respectfully. You may not misuse the service or interfere with other users, systems, data, or security.",
     ],
     bullets: [
-      "Do not scrape, spider, crawl, harvest, index, copy, or bulk download Longboard AI content, data, pages, APIs, or outputs without written permission.",
+      "Do not scrape, spider, crawl, harvest, index, copy, or bulk download Rob Booker content, data, pages, APIs, or outputs without written permission.",
       "Do not use bots, robots, automated scripts, data mining tools, browser automation, credential stuffing, or other robotic access except where we expressly allow it.",
       "Do not bypass rate limits, access controls, authentication, paywalls, robots instructions, or security measures.",
       "Do not reverse engineer, decompile, probe, scan, or test the vulnerability of the service except as authorized in writing.",
-      "Do not resell, redistribute, syndicate, frame, mirror, or commercially exploit Longboard AI content or data without written permission.",
+      "Do not resell, redistribute, syndicate, frame, mirror, or commercially exploit Rob Booker content or data without written permission.",
       "Do not upload malware, abusive content, unlawful content, spam, or anything that infringes another person's rights.",
       "Do not use the service to make decisions for other people without their informed consent and any required professional authorization.",
     ],
@@ -63,8 +63,8 @@ const sections = [
   {
     title: "User content",
     paragraphs: [
-      "If you submit content, feedback, messages, notes, profile information, or other material to Longboard AI, you represent that you have the rights needed to do so.",
-      "You give Longboard AI permission to use, host, store, reproduce, modify, and display that content as needed to provide, secure, support, and improve the service.",
+      "If you submit content, feedback, messages, notes, profile information, or other material to Rob Booker, you represent that you have the rights needed to do so.",
+      "You give Rob Booker permission to use, host, store, reproduce, modify, and display that content as needed to provide, secure, support, and improve the service.",
     ],
   },
   {
@@ -76,13 +76,13 @@ const sections = [
   {
     title: "Third-party services",
     paragraphs: [
-      "Longboard AI may link to or integrate with third-party services, data providers, brokers, payment processors, app stores, analytics tools, or other products. We are not responsible for third-party services, and their terms and privacy policies may apply.",
+      "Rob Booker may link to or integrate with third-party services, data providers, brokers, payment processors, app stores, analytics tools, or other products. We are not responsible for third-party services, and their terms and privacy policies may apply.",
     ],
   },
   {
     title: "Availability and termination",
     paragraphs: [
-      "We may modify, suspend, or discontinue all or part of the service at any time. We may suspend or terminate access if we believe you violated these terms, created risk, failed to pay fees, or used the service in a way that could harm Longboard AI or others.",
+      "We may modify, suspend, or discontinue all or part of the service at any time. We may suspend or terminate access if we believe you violated these terms, created risk, failed to pay fees, or used the service in a way that could harm Rob Booker or others.",
     ],
   },
   {
@@ -114,7 +114,7 @@ const sections = [
   {
     title: "Contact",
     paragraphs: [
-      "Questions about these Terms of Use can be sent to contact@longboardai.com.",
+      "Questions about these Terms of Use can be sent to support@robbooker.com.",
     ],
   },
 ];
@@ -123,8 +123,8 @@ export default function TermsPage() {
   return (
     <LegalDocumentPage
       title="Terms of Use"
-      eyebrow="Longboard AI"
-      description="These terms cover access to Longboard AI, acceptable use, account responsibilities, research disclaimers, and the rules against scraping, robotic access, resale, and misuse."
+      eyebrow="Rob Booker"
+      description="These terms cover access to Rob Booker, acceptable use, account responsibilities, research disclaimers, and the rules against scraping, robotic access, resale, and misuse."
       updated="July 6, 2026"
       sections={sections}
     />

@@ -3,11 +3,18 @@
 // on purpose: the room, the bell and the server all read this file.
 
 /**
- * The room message is stored as a Longboard Bot post (lib/chatLongboardBot.ts), like an
- * announcement: the database only takes that bot's posts under the name "Longboard Bot".
+ * The room message is stored as a post of the chat's bot (lib/chatLongboardBot.ts), like an
+ * announcement: the database only takes that bot's posts under its own name.
  */
 export const STAGE_NOTICE_BOT = "longboard";
-export const STAGE_NOTICE_STORED_AUTHOR = "Longboard Bot";
+export const STAGE_NOTICE_STORED_AUTHOR = "Rob Booker Bot";
+/**
+ * #572: the bot was called "Longboard Bot" before the rename. A tab can still hold a notice read
+ * under the old name, and code from before the rename still writes it, so both names count.
+ */
+const STAGE_NOTICE_STORED_AUTHORS: readonly string[] = [STAGE_NOTICE_STORED_AUTHOR, "Longboard Bot"];
+export const isStageNoticeStoredAuthor = (author: string | null | undefined) =>
+  !!author && STAGE_NOTICE_STORED_AUTHORS.includes(author);
 /**
  * #504: the name the notice is shown under, everywhere a sender is named (the room, its thread,
  * search, the bell). Only this notice: the bot's other posts keep their stored name. It is a
