@@ -334,7 +334,7 @@ export default function AdminClient({
             {view === "invites" ? "Member Invites" : "Admin"}
           </div>
         </div>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
           {view === "invites" ? (
             <Link href="/admin" style={subNavBtn}>Members →</Link>
           ) : (
@@ -346,6 +346,7 @@ export default function AdminClient({
           <Link href="/admin/essays" style={subNavBtn}>Essays →</Link>
           <Link href="/admin/morning-email" style={subNavBtn}>Morning Email →</Link>
           <Link href="/admin/runner-watch" style={subNavBtn}>Runner Watch →</Link>
+          <Link href="/admin/webinar-schedule" style={subNavBtn}>Webinar Schedule →</Link>
           <Link href="/admin/audit" style={subNavBtn}>Audit Log →</Link>
         </div>
       </div>

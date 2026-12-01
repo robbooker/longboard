@@ -45,6 +45,8 @@ const PATHS = {
   mail: "M3 6h18v12H3zM3 7l9 6 9-6",
   // #501: "Go live (preview)" in the room menu (admins).
   video: "M3 6h12v12H3zM15 10.5l6-3.5v10l-6-3.5",
+  // #581: "Webinar calendar" in the room menu.
+  calendar: "M4 6h16v14H4zM8 3v4M16 3v4M4 10h16",
   link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
 } as const;
 export type ChatIconName = keyof typeof PATHS;

@@ -534,6 +534,12 @@ function ChatHeader({
               Six view
             </span>
           </Link>
+          <Link className={styles.menuItem} href="/chat/calendar">
+            <span className={styles.menuIconLabel}>
+              <ChatIcon name="calendar" />
+              Webinar calendar
+            </span>
+          </Link>
           <button
             type="button"
             className={styles.menuItem}

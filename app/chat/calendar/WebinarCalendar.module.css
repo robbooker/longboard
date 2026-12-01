@@ -1,0 +1,244 @@
+/* #581 Member Webinar Calendar page: one readable column in chat's greens. */
+.page {
+  --cal-bg: #f4f8f5;
+  --cal-panel: #ffffff;
+  --cal-raised: #e8f2ec;
+  --cal-text: #163828;
+  --cal-muted: #4b685a;
+  --cal-line: #cadbd2;
+  --cal-accent: #1f7a4b;
+  --cal-accent-hover: #18623c;
+  --cal-on-accent: #ffffff;
+  --cal-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  min-height: 100dvh;
+  padding-inline: 16px;
+  padding-block: 28px 64px;
+  background: var(--cal-bg);
+  color: var(--cal-text);
+  font-family: var(--cal-font);
+  line-height: 1.55;
+}
+
+@media (prefers-color-scheme: dark) {
+  .page {
+    --cal-bg: #0d1914;
+    --cal-panel: #13241c;
+    --cal-raised: #1a3126;
+    --cal-text: #e2efe7;
+    --cal-muted: #9eb9aa;
+    --cal-line: #2b4638;
+    --cal-accent: #4fbf7f;
+    --cal-accent-hover: #62cd90;
+    --cal-on-accent: #08140e;
+    color-scheme: dark;
+  }
+}
+
+.page *,
+.page *::before,
+.page *::after {
+  box-sizing: border-box;
+}
+
+.wrap {
+  max-width: 44rem;
+  margin: 0 auto;
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+
+.back {
+  margin: 0;
+  font-size: 14px;
+}
+
+.back a {
+  color: var(--cal-accent);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.back a:hover {
+  text-decoration: underline;
+}
+
+.header {
+  display: grid;
+  gap: 8px;
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(1.7rem, 4vw, 2.2rem);
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.lede {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--cal-muted);
+  max-width: 60ch;
+}
+
+.cards {
+  display: grid;
+  gap: 16px;
+}
+
+.card {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+  background: var(--cal-panel);
+  border: 1px solid var(--cal-line);
+  border-radius: 14px;
+  min-width: 0;
+}
+
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.roomName {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+
+.openRoomLink {
+  color: var(--cal-accent);
+  text-decoration: none;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.openRoomLink:hover {
+  text-decoration: underline;
+}
+
+.scheduleList {
+  display: grid;
+  gap: 6px;
+}
+
+.scheduleItem {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.scheduleTitle {
+  font-weight: 600;
+}
+
+.nextBlock {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--cal-raised);
+}
+
+.nextHeading {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--cal-muted);
+}
+
+.nextList {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 0.95rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.btnPrimary,
+.btnSecondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-decoration: none;
+  text-align: center;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.btnPrimary {
+  background: var(--cal-accent);
+  color: var(--cal-on-accent);
+  border: 1px solid var(--cal-accent);
+}
+
+.btnPrimary:hover {
+  background: var(--cal-accent-hover);
+  border-color: var(--cal-accent-hover);
+}
+
+.btnSecondary {
+  background: transparent;
+  color: var(--cal-text);
+  border: 1px solid var(--cal-line);
+}
+
+.btnSecondary:hover {
+  background: var(--cal-raised);
+}
+
+.note {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--cal-muted);
+}
+
+.empty {
+  padding: 24px 20px;
+  background: var(--cal-panel);
+  border: 1px solid var(--cal-line);
+  border-radius: 14px;
+}
+
+.empty h2 {
+  margin: 0 0 6px;
+  font-size: 1.1rem;
+}
+
+.empty p {
+  margin: 0;
+  color: var(--cal-muted);
+}
+
+@media (max-width: 480px) {
+  .page {
+    padding-inline: 12px;
+    padding-block: 20px 48px;
+  }
+
+  .card {
+    padding: 16px;
+  }
+
+  .actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+}
