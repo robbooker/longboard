@@ -373,4 +373,6 @@ export const TESTS = [
   { name: 'chat-short-selling-news', timeout: 360 },
   // #580: Connect ShortScout button on locked SS Mastermind sidebar row, /chat/access?product=ss, and hand-given member menu.
   { name: 'chat-connect-shortscout', timeout: 360 },
+  // #581: Webinar calendar (admin schedule CRUD, member /chat/calendar access filtering, room menu link, public .ics feed & phone layout).
+  { name: 'chat-webinar-calendar', timeout: 360 },
 ];
