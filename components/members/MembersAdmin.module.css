@@ -725,6 +725,20 @@
   flex-wrap: wrap;
 }
 
+.shortscoutText {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--mm-ink);
+}
+
+.grantHint {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--mm-muted);
+}
+
 /* Rooms */
 .roomGroups {
   display: grid;

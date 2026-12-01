@@ -415,7 +415,15 @@ try {
       ],
       'LB Boardroom member sees SS Mastermind & IC Short Sellers locked (in product order), other 7 open, no Admin',
     );
-    assert.deepEqual(groups.find((g) => g.fold === 'ss'), lockedProductGroup('ss', 'SS Mastermind', 'Chat + Webinars'));
+    assert.deepEqual(groups.find((g) => g.fold === 'ss'), {
+      fold: 'ss',
+      label: 'SS Mastermind',
+      lockedProduct: true,
+      rows: [
+        ['/chat/access?product=ss', 'Chat + Webinars', true],
+        ['/api/chat/login/start?link=1&room=shortscout', 'Connect ShortScout', false],
+      ],
+    });
     assert.deepEqual(groups.find((g) => g.fold === 'ic'), lockedProductGroup('ic', 'IC Short Sellers', 'Chat + Webinars'));
     assert.equal(groups.every((g) => g.rows.length > 0), true, 'no empty heading for LB member');
     await shot(page, 'sidebar-lb-member-desktop');

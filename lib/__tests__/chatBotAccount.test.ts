@@ -3,7 +3,10 @@ import { NextRequest } from "next/server";
 // #330: with a bot account's token, every room but its own and every DM route is refused before any
 // data is read; an ordinary member's answers don't change.
 const m = vi.hoisted(() => ({ auth: vi.fn(), admin: vi.fn(), authorization: null as string | null, rpc: vi.fn() }));
-vi.mock("@/lib/chatAuth", () => ({ requireChatUser: m.auth }));
+vi.mock("@/lib/chatAuth", async (original) => ({
+  ...(await original<typeof import("@/lib/chatAuth")>()),
+  requireChatUser: m.auth,
+}));
 vi.mock("@/lib/chatAdmin", () => ({
   createChatAdminClient: m.admin,
   requestOriginAllowed: () => true,
