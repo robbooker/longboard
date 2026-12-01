@@ -1,7 +1,7 @@
 import {beforeEach,expect,it,vi} from 'vitest';
 import {NextRequest} from 'next/server';
 const mocks=vi.hoisted(()=>({auth:vi.fn(),origin:vi.fn(),rpc:vi.fn(),from:vi.fn(),find:vi.fn(),room:vi.fn(),summaries:vi.fn()}));
-vi.mock('@/lib/chatAuth',()=>({requireChatUser:mocks.auth}));
+vi.mock('@/lib/chatAuth',async(original)=>({...(await original<typeof import('@/lib/chatAuth')>()),requireChatUser:mocks.auth}));
 vi.mock('@/lib/chatAdmin',()=>({requestOriginAllowed:mocks.origin,createChatAdminClient:()=>({rpc:mocks.rpc,from:mocks.from}),readPublicRoomState:mocks.room}));
 vi.mock('@/lib/chatMembers',()=>({findChatMember:mocks.find,findChatMemberForSession:async(db:unknown,id:string)=>({member:await mocks.find(db,id),cached:false}),CHAT_UUID:/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i}));
 vi.mock('@/lib/chatRoomSummary',()=>({SUMMARY_THREAD:'room-summaries',summaryConversation:mocks.summaries}));
@@ -59,8 +59,11 @@ it('keeps resource validation and read-only behavior',async()=>{
 });
 it('returns current permissions with the existing batch and requires a live LB principal for link intent',async()=>{
  let response=await POST(req(['/api/chat/activity']));expect((await response.json()).access).toEqual({accountId:actor,rooms:['social','gainers','whats-new','developers','lb-review','runner-watch','club','webinars','club-recordings','public-webinar'],canLinkShortScout:true,hasShortScoutSignIn:false});
- mocks.auth.mockResolvedValue({ok:true,user:{id:actor},access:{longboard:true,shortscout:false,shortscoutMember:true,admin:false},serverSession:true});
+ mocks.auth.mockResolvedValue({ok:true,user:{id:actor},access:{longboard:true,shortscout:false,shortscoutMember:true,admin:false},serverSession:true,shortScoutLevel:'monthly'});
  response=await POST(req(['/api/chat/activity']));const body=await response.json();expect(body.access.canLinkShortScout).toBe(false);expect(body.access.hasShortScoutSignIn).toBe(true);
+ // #580: hand-given ss-mastermind without a real ShortScout connection still allows connecting ShortScout.
+ mocks.auth.mockResolvedValue({ok:true,user:{id:actor},access:{longboard:true,shortscout:true,shortscoutMember:true,admin:false,member:['ss-mastermind']},serverSession:false,shortScoutLevel:null});
+ response=await POST(req(['/api/chat/activity']));const handBody=await response.json();expect(handBody.access.canLinkShortScout).toBe(true);expect(handBody.access.hasShortScoutSignIn).toBe(false);
 });
 it('includes only the verified current member in bounded optional identity metadata',async()=>{const member={id:conversation,display_name:'Current name',accepts_requests:true,name_revision:4};mocks.find.mockResolvedValue(member);const response=await POST(req(['/api/chat/activity?actor=forged']));expect((await response.json()).access.member).toEqual(member);expect(mocks.find).toHaveBeenCalledWith(expect.anything(),actor);});
 it('CHAT-API: a token reads in a batch only what it could read directly',async()=>{

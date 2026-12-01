@@ -15,6 +15,7 @@ export const KNOWN_ACCESS_KEYS = [
   "reader",
   "rockwell",
   "ic",
+  "ss-mastermind",
   "public-webinar",
 ] as const;
 
@@ -28,6 +29,7 @@ const ACCESS_LABELS: Record<string, string> = {
   reader: "Reader",
   rockwell: "Rockwell Team",
   ic: "IC Short Sellers",
+  "ss-mastermind": "SS Mastermind rooms",
   "public-webinar": "Public Webinar",
 };
 
@@ -106,13 +108,12 @@ export function productLabel(productKey: string | null | undefined): string {
 export function shortScoutStatusLabel(status: ShortScoutDisplayStatus): string {
   switch (status) {
     case "mastermind":
-      return "Mastermind";
+      return "Mastermind, connected";
     case "paid":
-      return "Other paid tier";
+      return "Other paid membership, connected";
     case "none":
-      return "None";
     case "not_linked":
-      return "Not linked";
+      return "Not connected. The member can connect it from the chat menu, or you can give SS Mastermind rooms by hand above.";
     case "unknown":
       return "Can’t tell right now";
   }

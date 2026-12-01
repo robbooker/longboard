@@ -173,7 +173,7 @@ try {
   await page.waitForSelector('[data-member-card="ca:00000000-0000-4000-8000-000000000099"]', { timeout: 20000 });
   await page.waitForSelector('[data-room-slug="shortscout"]', { timeout: 20000 });
   const scoutCard = await page.$eval('[data-member-card]', (el) => el.innerText);
-  assert.match(scoutCard, /Mastermind\s+Managed on the ShortScout site\./, 'a ShortScout sign-in shows Mastermind');
+  assert.match(scoutCard, /Mastermind, connected\s+Managed on the ShortScout site\./, 'a ShortScout sign-in shows Mastermind, connected');
   assert.equal(await page.$('select[aria-label="Choose access to give"]'), null, 'no access to give without an email');
   assert.equal(await page.$('[data-member-card] button[aria-label^="Remove tag"]'), null, 'no tags to change on a ShortScout sign-in');
 
@@ -260,6 +260,128 @@ try {
   assert.equal(malloryRockwellAnnAfter.status, 200, 'member chat tab gained rockwell-announcements without signing out');
   await malloryPage.goto(`${base}/chat?room=rockwell`, { waitUntil: 'domcontentloaded' });
   await malloryPage.waitForFunction(() => document.body.innerText.includes('Rockwell Team'), { timeout: 20000 });
+
+  // 5b. #580: Give "SS Mastermind rooms" by hand on Mallory's card:
+  //     date pre-filled +30 days, explanatory note shown, cannot submit empty,
+  //     Mallory's own chat tab gains SS rooms without signing out, and removing it closes them.
+  const ssCardBefore = await page.$eval('section[aria-label="ShortScout"]', (el) => el.innerText);
+  assert.match(
+    ssCardBefore,
+    /Not connected\. The member can connect it from the chat menu, or you can give SS Mastermind rooms by hand above\./,
+    'ShortScout section explains connect option and hand-given option',
+  );
+  assert.equal(await page.$('[data-room-slug="shortscout"]'), null, 'SS Mastermind room not open before grant');
+  const mallorySsBefore = await apiCall(malloryPage, '/api/chat/opening?room=shortscout');
+  assert.equal(mallorySsBefore.status, 403, 'member chat tab cannot open shortscout before hand-given grant');
+
+  const expected30Days = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+  await page.select('select[aria-label="Choose access to give"]', 'ss-mastermind');
+  await page.waitForSelector('[data-ss-mastermind-note="true"]', { visible: true, timeout: 10000 });
+  const ssPickerState = await page.evaluate(() => {
+    const form = document.querySelector('section[aria-label="Access granted"] form');
+    const dateInput = form?.querySelector('input[type="date"]');
+    const dateLabel = dateInput?.closest('label')?.querySelector('span')?.textContent?.trim();
+    const noteText = form?.querySelector('[data-ss-mastermind-note]')?.textContent?.trim();
+    const submitBtn = form?.querySelector('button[type="submit"]');
+    return {
+      dateValue: dateInput?.value ?? '',
+      dateRequired: Boolean(dateInput?.required),
+      dateLabel,
+      noteText,
+      submitDisabled: Boolean(submitBtn?.disabled),
+    };
+  });
+  assert.equal(ssPickerState.dateValue, expected30Days, 'SS Mastermind end date pre-fills with today + 30 days');
+  assert.equal(ssPickerState.dateRequired, true, 'SS Mastermind end date is required');
+  assert.equal(ssPickerState.dateLabel, 'Ends (required)', 'date label says Ends (required)');
+  assert.equal(
+    ssPickerState.noteText,
+    'Given by hand, so it does not follow their ShortScout membership. It ends on the date you pick.',
+    'explanatory note shown under picker',
+  );
+  assert.equal(ssPickerState.submitDisabled, false, 'submit enabled when pre-filled date is present');
+
+  if (shots) {
+    await page.evaluate(() => document.querySelector('section[aria-label="Access granted"] form')?.scrollIntoView({ block: 'center' }));
+    await sleep(250);
+    await page.screenshot({ path: `${shots}/member-management-give-ss-picker.png` });
+  }
+
+  // Clearing the date disables submit (cannot submit empty).
+  await page.evaluate(() => {
+    const input = document.querySelector('section[aria-label="Access granted"] form input[type="date"]');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(input, '');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page.waitForFunction(
+    () => Boolean(document.querySelector('section[aria-label="Access granted"] form button[type="submit"]')?.disabled),
+    { timeout: 10000 },
+  );
+
+  // Restore +30 days date, add note, submit, and confirm.
+  await page.evaluate((val) => {
+    const input = document.querySelector('section[aria-label="Access granted"] form input[type="date"]');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(input, val);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }, expected30Days);
+  await page.waitForFunction(
+    () => !document.querySelector('section[aria-label="Access granted"] form button[type="submit"]')?.disabled,
+    { timeout: 10000 },
+  );
+  await page.type('input[aria-label="Access note (optional)"]', 'Live webinar access');
+  await page.click('section[aria-label="Access granted"] form button[type="submit"]');
+  await page.waitForSelector('[role="dialog"]', { timeout: 10000 });
+  assert.match(await page.$eval('[role="dialog"]', (el) => el.innerText), /Give SS Mastermind rooms access to/);
+  await page.evaluate(() => {
+    const btns = [...document.querySelectorAll('[role="dialog"] button')];
+    btns.find((b) => b.textContent.trim() === 'Give access')?.click();
+  });
+
+  // Card refreshes with SS Mastermind rooms, ShortScout still "Not connected...", History row logged.
+  await page.waitForSelector('[data-room-slug="shortscout"]', { timeout: 20000 });
+  await page.waitForSelector('[data-room-slug="ai-insights"]', { timeout: 20000 });
+  await page.waitForSelector('[data-access-key="ss-mastermind"]', { timeout: 20000 });
+  const ssCardAfter = await page.$eval('[data-member-card]', (el) => el.innerText);
+  assert.match(ssCardAfter, /SS Mastermind rooms/);
+  assert.match(ssCardAfter, /Gave SS Mastermind rooms access/);
+  assert.match(
+    ssCardAfter,
+    /Not connected\. The member can connect it from the chat menu, or you can give SS Mastermind rooms by hand above\./,
+    'ShortScout section stays Not connected after hand-given grant',
+  );
+  if (shots) {
+    await page.evaluate(() => document.querySelector('section[aria-label="ShortScout"]')?.scrollIntoView({ block: 'center' }));
+    await sleep(250);
+    await page.screenshot({ path: `${shots}/member-management-ss-card-after.png` });
+  }
+
+  // Mallory's ALREADY-SIGNED-IN chat tab gained SS rooms WITHOUT signing out!
+  const mallorySsAfter = await apiCall(malloryPage, '/api/chat/opening?room=shortscout');
+  assert.equal(mallorySsAfter.status, 200, 'member chat tab gained shortscout without signing out');
+  const malloryAiAfter = await apiCall(malloryPage, '/api/chat/opening?room=ai-insights');
+  assert.equal(malloryAiAfter.status, 200, 'member chat tab gained ai-insights without signing out');
+
+  // Remove SS Mastermind rooms -> SS rooms vanish on card AND in Mallory's already-signed-in tab!
+  await page.click('button[aria-label="Remove SS Mastermind rooms access"]');
+  await page.waitForSelector('[role="dialog"]', { timeout: 10000 });
+  assert.match(await page.$eval('[role="dialog"]', (el) => el.innerText), /Remove SS Mastermind rooms access from/);
+  await page.evaluate(() => {
+    const btns = [...document.querySelectorAll('[role="dialog"] button')];
+    btns.find((b) => b.textContent.trim() === 'Remove access')?.click();
+  });
+  await page.waitForFunction(
+    () =>
+      !document.querySelector('[data-room-slug="shortscout"]') &&
+      Boolean(document.querySelector('[data-history-list]')?.innerText.includes('Removed SS Mastermind rooms access')),
+    { timeout: 20000 },
+  );
+  const mallorySsRemoved = await apiCall(malloryPage, '/api/chat/opening?room=shortscout');
+  assert.equal(mallorySsRemoved.status, 403, 'member chat tab lost shortscout immediately after removal');
+  assert.equal(mallorySsRemoved.body?.error, 'room_forbidden');
 
   // 6. Search Bob, open his card, remove boardroom-cohort-2 tag -> LB room disappears on card AND in Bob's tab!
   await page.click('input[aria-label="Search by name or email"]', { clickCount: 3 });

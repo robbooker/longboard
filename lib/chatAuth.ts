@@ -11,7 +11,7 @@ import type { ChatServerTiming } from "@/lib/chatServerTiming";
 import { bearerChatApiToken, chatApiRouteAllowed } from "@/lib/chatApiToken";
 import { shortScoutFromCopy } from "@/lib/chatRequestContext";
 import { sessionRole } from "@/lib/chatRole";
-import { memberKeys } from "@/lib/memberAccess";
+import { ENTITLEMENTS, memberKeys } from "@/lib/memberAccess";
 import { allowedChatRooms } from "@/lib/chatAccess";
 import { chatAgentRouteAllowed, parseAgentIdentity, type ChatAgentIdentity } from "@/lib/chatAgents";
 
@@ -53,12 +53,16 @@ export function buildChatEntitlements(input: BuildChatEntitlementsInput): ChatEn
   }
   const longboard = input.longboard === true;
   const admin = longboard && input.role === "admin";
+  const member = withMember(input.member);
+  const ss = shortscoutChatEntitlements(input.shortscoutLevel ?? undefined);
+  const ssByHand = member.member?.includes(ENTITLEMENTS.ssMastermind) === true;
   return {
     boardroom: longboard && input.boardroom === true,
     longboard,
-    ...shortscoutChatEntitlements(input.shortscoutLevel ?? undefined),
+    shortscout: ss.shortscout || ssByHand,
+    shortscoutMember: ss.shortscoutMember || ssByHand,
     admin,
-    ...withMember(input.member),
+    ...member,
   };
 }
 export type ChatAuthResult =
@@ -67,6 +71,12 @@ export type ChatAuthResult =
       user: { id: string; email: string; role: "user" | "admin" };
       access: ChatEntitlements;
       serverSession: boolean;
+      /**
+       * #580: the ShortScout level the chat verified for this account (null when it has none). Never set
+       * by SS Mastermind given by hand, so "connect ShortScout" and the sign-in recovery links keep
+       * following the real membership while access.shortscout follows either.
+       */
+      shortScoutLevel?: string | null;
       hasSeparateShortScoutProfile?: boolean;
       /** #444: the linked ShortScout account (when bridged), to tell whether it still has its own profile. */
       shortScoutSourceAccountId?: string;
@@ -84,6 +94,30 @@ export type ChatAuthResult =
       sessionKey?: string;
     }
   | { ok: false; status: 401 | 403 | 503; error: string };
+
+/**
+ * #580: whether this viewer can connect a ShortScout account to their Rob Booker account. The rule
+ * is the one the chat always had (a Rob Booker sign-in without a verified mastermind membership),
+ * read from the verified level instead of access.shortscout, so a member with SS Mastermind given by
+ * hand can still connect.
+ */
+export function canLinkShortScout(
+  auth: Pick<Extract<ChatAuthResult, { ok: true }>, "serverSession" | "access" | "shortScoutLevel">,
+): boolean {
+  return !auth.serverSession && auth.access.longboard && auth.shortScoutLevel !== "mastermind";
+}
+
+/**
+ * #580: whether this account has a ShortScout sign-in of its own (a verified paid level, or a
+ * separate ShortScout profile). The sidebar uses it to send a lapsed member to ShortScout instead
+ * of the contact page. Unchanged rule; it no longer reads access.shortscoutMember, which SS
+ * Mastermind given by hand also sets.
+ */
+export function hasShortScoutSignIn(
+  auth: Pick<Extract<ChatAuthResult, { ok: true }>, "shortScoutLevel" | "hasSeparateShortScoutProfile">,
+): boolean {
+  return isPaidShortScoutLevel(auth.shortScoutLevel) || !!auth.hasSeparateShortScoutProfile;
+}
 
 /**
  * The Longboard sign-in, verified locally against the project's signing keys (no Auth server
@@ -142,6 +176,7 @@ export async function requireChatUser(
           member: context.member,
         }),
         serverSession: false,
+        shortScoutLevel: renewal.identity?.membership_level ?? null,
         hasSeparateShortScoutProfile: renewal.bridged,
         ...bridgedSource(renewal),
         sessionKey: longboardSessionKey(lb.user, lb.session),
@@ -172,6 +207,7 @@ export async function requireChatUser(
         member: context.member,
       }),
       serverSession: true,
+      shortScoutLevel: null,
       sessionKey: chatSignInSessionKey(tokenHash),
     };
   if (renewal.unavailable) return { ok: false, status: 503, error: "chat_unavailable" };
@@ -190,6 +226,7 @@ export async function requireChatUser(
       member: context.member,
     }),
     serverSession: true,
+    shortScoutLevel: identity.membership_level,
     hasSeparateShortScoutProfile: renewal.bridged,
     ...bridgedSource(renewal),
     sessionKey: chatSignInSessionKey(tokenHash),
@@ -226,6 +263,7 @@ async function apiTokenUser(
         botRooms: data.botRooms,
       }),
       serverSession: false,
+      shortScoutLevel: null,
       apiToken: true,
     };
   const renewal = shortScoutFromCopy(data.shortscout);
@@ -242,6 +280,7 @@ async function apiTokenUser(
       member: data.member,
     }),
     serverSession: false,
+    shortScoutLevel: renewal.identity?.membership_level ?? null,
     hasSeparateShortScoutProfile: renewal.bridged,
     apiToken: true,
   };
@@ -289,6 +328,7 @@ async function agentTokenUser(
       botRooms: allowedChatRooms(owner).filter((room) => agent.readRooms.includes(room)),
     },
     serverSession: false,
+    shortScoutLevel: renewal.identity?.membership_level ?? null,
     apiToken: true,
     agent,
   };

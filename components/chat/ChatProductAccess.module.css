@@ -76,6 +76,49 @@
   font-size: 0.98rem;
 }
 
+.connectBox {
+  padding: 16px 18px;
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  background: var(--chat-palm-soft);
+  border: 1px solid var(--chat-line);
+  border-radius: 12px;
+}
+
+.connectCopy {
+  margin: 0;
+  color: var(--chat-text);
+  font-size: 0.96rem;
+  line-height: 1.5;
+}
+
+.connectBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: 10px;
+  background: var(--chat-palm-fill, var(--chat-palm));
+  color: var(--chat-on-fill, #102017);
+  font-weight: 600;
+  font-size: 0.95rem;
+  text-decoration: none;
+  box-sizing: border-box;
+}
+
+.connectBtn:hover,
+.connectBtn:focus-visible {
+  filter: brightness(1.06);
+}
+
+.connectBtn:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 2px;
+}
+
 .contact {
   padding: 16px 18px;
   display: grid;

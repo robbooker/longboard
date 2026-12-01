@@ -10,9 +10,9 @@ const identity=await control('identity'),errors=[];
 const browser=await puppeteer.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
 const refresh=page=>page.evaluate(()=>window.dispatchEvent(new Event('chat-activity-refresh')));
 // The SS room row: the open room's row also carries a caption, so find it by its link, not its text.
-const isSS=a=>/[?&]room=shortscout(&|$)/.test(a.getAttribute('href')||'')&&!!a.closest('nav');
+const isSS=a=>/[?&]room=shortscout(&|$)/.test(a.getAttribute('href')||'')&&!!a.closest('nav')&&!a.hasAttribute('data-connect-shortscout-link');
 async function ssLink(page,locked){await page.waitForFunction((want,isSS)=>[...document.querySelectorAll('a')].some(a=>eval(isSS)(a)&&(a.dataset.locked==='true')===want),{},locked,isSS.toString());return page.evaluate(isSS=>[...document.querySelectorAll('a')].find(a=>eval(isSS)(a))?.getAttribute('href'),isSS.toString());}
-async function pageFor(context,width){const p=await context.newPage();await p.setViewport({width,height:950});p.on('pageerror',e=>errors.push(e.message));return p;}
+async function pageFor(context,width){const p=await context.newPage();await p.evaluateOnNewDocument(()=>{if(!navigator.onLine)Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>true});});await p.setViewport({width,height:950});p.on('pageerror',e=>errors.push(e.message));return p;}
 try{
  for(const width of [320,390,1440]){
   await control('source',{level:'mastermind',unavailable:false,expire:true});
@@ -47,7 +47,7 @@ try{
  await lb.goto(base+'/login?next=%2Fchat');await lb.waitForSelector('#li-email');await lb.reload({waitUntil:'networkidle0'});
  await lb.waitForFunction(()=>{const f=document.querySelector('#li-email')?.form;return f&&Object.keys(f).some(k=>k.startsWith('__reactProps$')&&typeof f[k]?.onSubmit==='function');});
  // #546: LB-only with no ShortScout sign-in hides SS Mastermind from the sidebar; Connect ShortScout (link=1) lives in the Chat settings menu.
- const connectLink=async p=>{await p.waitForFunction(isSS=>![...document.querySelectorAll('a')].some(a=>eval(isSS)(a)),{},isSS.toString());await p.waitForFunction(()=>[...document.querySelectorAll('button[aria-label="Chat settings"]')].some(b=>b.checkVisibility()&&Object.keys(b).some(k=>k.startsWith('__reactProps$'))));await p.evaluate(()=>[...document.querySelectorAll('button[aria-label="Chat settings"]')].find(b=>b.checkVisibility()).click());await p.waitForSelector('a[href*="/api/chat/login/start?"][href*="room=shortscout"]',{visible:true});const href=await p.$eval('a[href*="/api/chat/login/start?"][href*="room=shortscout"]',a=>a.getAttribute('href'));await p.keyboard.press('Escape');return href;};
+ const connectLink=async p=>{await p.waitForFunction(isSS=>![...document.querySelectorAll('a')].some(a=>eval(isSS)(a)),{},isSS.toString());await p.waitForFunction(()=>[...document.querySelectorAll('button[aria-label="Chat settings"]')].some(b=>b.checkVisibility()&&Object.keys(b).some(k=>k.startsWith('__reactProps$'))));await p.evaluate(()=>[...document.querySelectorAll('button[aria-label="Chat settings"]')].find(b=>b.checkVisibility()).click());const sel='a[href*="/api/chat/login/start?"][href*="room=shortscout"]:not([data-connect-shortscout-link])';await p.waitForSelector(sel,{visible:true});const href=await p.$eval(sel,a=>a.getAttribute('href'));await p.keyboard.press('Escape');return href;};
  await lb.type('#li-email','alice@example.test');await lb.type('#li-password','demo-only');await lb.click('button[type=submit]');await lb.waitForSelector('textarea[aria-label="Message LB"]');assert((await connectLink(lb)).includes('link=1'));
  const account=identity.people[0].id;
  await sql('insert into chat_shortscout_membership_links(lb_account_id,source_account_id,subject) values($1,$2,$2)',[account,identity.scoutId]);await refresh(lb);await ssLink(lb,false);
