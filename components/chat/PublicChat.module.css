@@ -2205,3 +2205,55 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 
 /* #453: the Unread DMs button scrolls the DM list to the top of the phone list, below its sticky top bar. */
 .shell[data-phone="true"] [data-dm-list] { scroll-margin-top: 72px; }
+
+/* #580: Connect ShortScout callout under the locked SS Mastermind row for Rob Booker accounts without a real ShortScout link. */
+.roomTabs > .connectShortScoutBox {
+  margin: 4px 6px 8px;
+  padding: 10px;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  border: 1px solid var(--chat-line);
+  border-radius: 10px;
+  background: var(--chat-palm-soft);
+  white-space: normal;
+}
+.roomTabs .connectShortScoutCopy {
+  margin: 0;
+  font: 500 12px/1.4 var(--chat-font-ui);
+  color: var(--chat-text);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.roomTabs .connectShortScoutBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--chat-palm-fill, var(--chat-palm));
+  color: var(--chat-on-fill, #102017);
+  font: 600 13px/1.25 var(--chat-font-ui);
+  text-align: center;
+  text-decoration: none;
+  white-space: normal;
+  box-sizing: border-box;
+}
+.roomTabs .connectShortScoutBtn:hover,
+.roomTabs .connectShortScoutBtn:focus-visible {
+  filter: brightness(1.06);
+  background: var(--chat-palm-fill, var(--chat-palm));
+  color: var(--chat-on-fill, #102017);
+}
+.roomTabs .connectShortScoutBtn:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 2px;
+}
+.shell[data-phone="true"] > .roomTabs > .connectShortScoutBox {
+  margin: 6px 18px 10px;
+  padding: 12px 14px;
+}

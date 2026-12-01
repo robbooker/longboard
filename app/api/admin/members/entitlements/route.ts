@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
-import { isEntitlementKey, normalizeEmail } from "@/lib/memberAccess";
+import { ENTITLEMENTS, isEntitlementKey, normalizeEmail } from "@/lib/memberAccess";
 import { requireMemberManager } from "@/lib/memberManagerAuth";
 import { isBotTarget, recordMemberManagerLog, resolveMemberKeyByEmail } from "@/lib/members/admin";
 import { supabaseMemberStore } from "@/lib/members/memberStore";
@@ -36,11 +36,16 @@ export async function POST(request: NextRequest) {
   const key = payload?.key;
   if (!email) return json({ error: "email_required" }, 400);
   if (!isEntitlementKey(key)) return json({ error: "invalid_key" }, 400);
+  const rawEndsAt = typeof payload?.ends_at === "string" ? payload.ends_at.trim() : payload?.ends_at;
   let endsAt: string | null = null;
-  if (payload?.ends_at) {
-    const parsed = Date.parse(String(payload.ends_at));
-    if (!Number.isFinite(parsed) || parsed <= Date.now()) return json({ error: "invalid_end" }, 400);
+  if (rawEndsAt) {
+    const parsed = Date.parse(String(rawEndsAt));
+    if (!Number.isFinite(parsed) || parsed <= Date.now()) {
+      return json({ error: key === ENTITLEMENTS.ssMastermind ? "end_date_required" : "invalid_end" }, 400);
+    }
     endsAt = new Date(parsed).toISOString();
+  } else if (key === ENTITLEMENTS.ssMastermind) {
+    return json({ error: "end_date_required" }, 400);
   }
   const note = typeof payload?.note === "string" ? payload.note.trim().slice(0, 500) || null : null;
 

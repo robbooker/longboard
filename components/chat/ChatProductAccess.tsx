@@ -13,12 +13,14 @@ export default function ChatProductAccess({
   heading,
   productName,
   contact,
+  connectShortScoutHref = null,
 }: {
   initialTheme: ChatLook | null;
   accountId: string;
   heading: string;
   productName: string | null;
   contact: ProductAccessContactEntry;
+  connectShortScoutHref?: string | null;
 }) {
   const { theme, palette } = useChatTheme(initialTheme, accountId);
   const subject = encodeURIComponent(productName ? `Access to ${productName}` : "Chat room access");
@@ -42,6 +44,17 @@ export default function ChatProductAccess({
           </span>
           <h1>{heading}</h1>
         </div>
+
+        {connectShortScoutHref && (
+          <div className={styles.connectBox} data-connect-shortscout="true">
+            <p className={styles.connectCopy}>
+              Already a ShortScout Mastermind member? Connect your ShortScout account and these rooms open.
+            </p>
+            <a className={styles.connectBtn} href={connectShortScoutHref} data-connect-shortscout-link="true">
+              <ChatIcon name="link" size={16} /> Connect ShortScout
+            </a>
+          </div>
+        )}
 
         <p className={styles.copy}>
           {productName

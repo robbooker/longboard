@@ -168,11 +168,18 @@ describe("plain-words labels", () => {
   it("formats products, ShortScout status, sign-in methods, and history lines in plain words", () => {
     expect(productLabel("booker-stock-club")).toBe("Booker Stock Club");
     expect(productLabel(null)).toBe("Other purchase");
-    expect(shortScoutStatusLabel("mastermind")).toBe("Mastermind");
-    expect(shortScoutStatusLabel("paid")).toBe("Other paid tier");
-    expect(shortScoutStatusLabel("none")).toBe("None");
-    expect(shortScoutStatusLabel("not_linked")).toBe("Not linked");
+    expect(shortScoutStatusLabel("mastermind")).toBe("Mastermind, connected");
+    expect(shortScoutStatusLabel("paid")).toBe("Other paid membership, connected");
+    expect(shortScoutStatusLabel("none")).toBe(
+      "Not connected. The member can connect it from the chat menu, or you can give SS Mastermind rooms by hand above.",
+    );
+    expect(shortScoutStatusLabel("not_linked")).toBe(
+      "Not connected. The member can connect it from the chat menu, or you can give SS Mastermind rooms by hand above.",
+    );
     expect(shortScoutStatusLabel("unknown")).toBe("Can’t tell right now");
+    expect(accessLabel("ss-mastermind")).toBe("SS Mastermind rooms");
+    expect(historyActionLabel("access_grant", "ss-mastermind")).toBe("Gave SS Mastermind rooms access");
+    expect(historyActionLabel("access_remove", "ss-mastermind")).toBe("Removed SS Mastermind rooms access");
     expect(signInMethodLabel("longboard")).toBe("Rob Booker account");
     expect(signInMethodLabel("shortscout")).toBe("ShortScout");
     expect(signInMethodLabel("email_link")).toBe("Email link");

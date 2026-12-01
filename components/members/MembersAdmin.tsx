@@ -19,6 +19,33 @@ type BulkTagResult = {
 };
 
 const BULK_TAG_MAX_EMAILS = 200;
+const SS_MASTERMIND_KEY = "ss-mastermind";
+const SS_MASTERMIND_NOTE =
+  "Given by hand, so it does not follow their ShortScout membership. It ends on the date you pick.";
+
+/** A day `days` from today as YYYY-MM-DD in the manager's own time zone (what a date box shows). */
+function dateInputDaysFromToday(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/**
+ * The moment a picked end date means: the end of that day where the manager is. Sending the bare
+ * date would end access at midnight UTC, the evening BEFORE the picked day in US time zones, and
+ * the card would then show the day before.
+ */
+function endOfPickedDay(value: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const end = new Date(`${value}T23:59:59`);
+  return Number.isFinite(end.getTime()) ? end : null;
+}
+
+function isFutureDateInput(value: string): boolean {
+  const end = endOfPickedDay(value);
+  return !!end && end.getTime() > Date.now();
+}
 
 function parseBulkEmails(raw: string): string[] {
   const seen = new Set<string>();
@@ -386,13 +413,17 @@ export default function MembersAdmin() {
           body: JSON.stringify({
             email: targetEmail,
             key: accessKey,
-            ends_at: endsAt || null,
+            ends_at: endOfPickedDay(endsAt)?.toISOString() ?? null,
             note: note.trim() || null,
           }),
         }).catch(() => null);
         const body = await res?.json().catch(() => null);
         if (!res?.ok) {
-          setError("Could not give access. Check the email and end date and try again.");
+          setError(
+            body?.error === "end_date_required"
+              ? "Pick a future end date for SS Mastermind rooms."
+              : "Could not give access. Check the email and end date and try again.",
+          );
           return;
         }
         setNotice(`Gave ${optLabel} access.`);
@@ -502,6 +533,10 @@ export default function MembersAdmin() {
                 e.preventDefault();
                 const email = newGrantForm.email.trim();
                 if (!email || !newGrantForm.key) return;
+                if (newGrantForm.key === SS_MASTERMIND_KEY && !isFutureDateInput(newGrantForm.endsAt)) {
+                  setError("Pick a future end date for SS Mastermind rooms.");
+                  return;
+                }
                 askGiveAccess(
                   email,
                   email,
@@ -509,7 +544,12 @@ export default function MembersAdmin() {
                   newGrantForm.endsAt,
                   newGrantForm.note,
                   async (memberKey) => {
-                    setNewGrantForm((prev) => ({ ...prev, email: "", endsAt: "", note: "" }));
+                    setNewGrantForm((prev) => ({
+                      ...prev,
+                      email: "",
+                      endsAt: prev.key === SS_MASTERMIND_KEY ? dateInputDaysFromToday(30) : "",
+                      note: "",
+                    }));
                     setShowNewGrant(false);
                     if (memberKey) await loadMemberDetail(memberKey);
                   },
@@ -529,7 +569,19 @@ export default function MembersAdmin() {
                 className={styles.field}
                 aria-label="Access to give"
                 value={newGrantForm.key}
-                onChange={(e) => setNewGrantForm((prev) => ({ ...prev, key: e.target.value }))}
+                onChange={(e) => {
+                  const nextKey = e.target.value;
+                  setNewGrantForm((prev) => ({
+                    ...prev,
+                    key: nextKey,
+                    endsAt:
+                      nextKey === SS_MASTERMIND_KEY
+                        ? dateInputDaysFromToday(30)
+                        : prev.key === SS_MASTERMIND_KEY
+                          ? ""
+                          : prev.endsAt,
+                  }));
+                }}
               >
                 {accessOptions.map((opt) => (
                   <option key={opt.key} value={opt.key}>
@@ -538,10 +590,12 @@ export default function MembersAdmin() {
                 ))}
               </select>
               <label className={styles.dateLabel}>
-                <span>Ends (optional)</span>
+                <span>{newGrantForm.key === SS_MASTERMIND_KEY ? "Ends (required)" : "Ends (optional)"}</span>
                 <input
                   className={styles.field}
                   type="date"
+                  required={newGrantForm.key === SS_MASTERMIND_KEY}
+                  min={newGrantForm.key === SS_MASTERMIND_KEY ? dateInputDaysFromToday(1) : undefined}
                   value={newGrantForm.endsAt}
                   onChange={(e) => setNewGrantForm((prev) => ({ ...prev, endsAt: e.target.value }))}
                 />
@@ -557,11 +611,21 @@ export default function MembersAdmin() {
               <button
                 type="submit"
                 className={styles.primaryBtn}
-                disabled={busy || !newGrantForm.key || !newGrantForm.email.trim()}
+                disabled={
+                  busy ||
+                  !newGrantForm.key ||
+                  !newGrantForm.email.trim() ||
+                  (newGrantForm.key === SS_MASTERMIND_KEY && !isFutureDateInput(newGrantForm.endsAt))
+                }
               >
                 Give access
               </button>
             </form>
+            {newGrantForm.key === SS_MASTERMIND_KEY && (
+              <p className={styles.grantHint} data-ss-mastermind-note="true">
+                {SS_MASTERMIND_NOTE}
+              </p>
+            )}
           </section>
         )}
 
@@ -964,6 +1028,10 @@ export default function MembersAdmin() {
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (!grantForm.key || !member.email) return;
+                    if (grantForm.key === SS_MASTERMIND_KEY && !isFutureDateInput(grantForm.endsAt)) {
+                      setError("Pick a future end date for SS Mastermind rooms.");
+                      return;
+                    }
                     const cardKey = member.memberKey;
                     askGiveAccess(
                       member.email,
@@ -972,7 +1040,11 @@ export default function MembersAdmin() {
                       grantForm.endsAt,
                       grantForm.note,
                       async () => {
-                        setGrantForm((prev) => ({ ...prev, endsAt: "", note: "" }));
+                        setGrantForm((prev) => ({
+                          ...prev,
+                          endsAt: prev.key === SS_MASTERMIND_KEY ? dateInputDaysFromToday(30) : "",
+                          note: "",
+                        }));
                         await loadMemberDetail(cardKey, { silent: true });
                       },
                     );
@@ -984,7 +1056,19 @@ export default function MembersAdmin() {
                       className={styles.field}
                       aria-label="Choose access to give"
                       value={grantForm.key}
-                      onChange={(e) => setGrantForm((prev) => ({ ...prev, key: e.target.value }))}
+                      onChange={(e) => {
+                        const nextKey = e.target.value;
+                        setGrantForm((prev) => ({
+                          ...prev,
+                          key: nextKey,
+                          endsAt:
+                            nextKey === SS_MASTERMIND_KEY
+                              ? dateInputDaysFromToday(30)
+                              : prev.key === SS_MASTERMIND_KEY
+                                ? ""
+                                : prev.endsAt,
+                        }));
+                      }}
                     >
                       {accessOptions.map((opt) => (
                         <option key={opt.key} value={opt.key}>
@@ -993,10 +1077,12 @@ export default function MembersAdmin() {
                       ))}
                     </select>
                     <label className={styles.dateLabel}>
-                      <span>Ends (optional)</span>
+                      <span>{grantForm.key === SS_MASTERMIND_KEY ? "Ends (required)" : "Ends (optional)"}</span>
                       <input
                         className={styles.field}
                         type="date"
+                        required={grantForm.key === SS_MASTERMIND_KEY}
+                        min={grantForm.key === SS_MASTERMIND_KEY ? dateInputDaysFromToday(1) : undefined}
                         value={grantForm.endsAt}
                         onChange={(e) => setGrantForm((prev) => ({ ...prev, endsAt: e.target.value }))}
                       />
@@ -1012,11 +1098,20 @@ export default function MembersAdmin() {
                     <button
                       type="submit"
                       className={styles.primaryBtn}
-                      disabled={busy || !grantForm.key}
+                      disabled={
+                        busy ||
+                        !grantForm.key ||
+                        (grantForm.key === SS_MASTERMIND_KEY && !isFutureDateInput(grantForm.endsAt))
+                      }
                     >
                       Give access
                     </button>
                   </div>
+                  {grantForm.key === SS_MASTERMIND_KEY && (
+                    <p className={styles.grantHint} data-ss-mastermind-note="true">
+                      {SS_MASTERMIND_NOTE}
+                    </p>
+                  )}
                 </form>
               )}
             </section>
@@ -1025,17 +1120,21 @@ export default function MembersAdmin() {
             <section className={styles.section} aria-label="ShortScout">
               <h3 className={styles.sectionTitle}>ShortScout</h3>
               <div className={styles.shortscoutRow}>
-                <span
-                  className={`${styles.pill} ${
-                    member.shortscout.status === "mastermind"
-                      ? styles.pillOk
-                      : member.shortscout.status === "paid"
-                        ? styles.pillInfo
-                        : styles.pillMuted
-                  }`}
-                >
-                  {member.shortscout.label}
-                </span>
+                {member.shortscout.status === "not_linked" || member.shortscout.status === "none" ? (
+                  <p className={styles.shortscoutText}>{member.shortscout.label}</p>
+                ) : (
+                  <span
+                    className={`${styles.pill} ${
+                      member.shortscout.status === "mastermind"
+                        ? styles.pillOk
+                        : member.shortscout.status === "paid"
+                          ? styles.pillInfo
+                          : styles.pillMuted
+                    }`}
+                  >
+                    {member.shortscout.label}
+                  </span>
+                )}
                 <span className={styles.mutedText}>{member.shortscout.note}</span>
               </div>
             </section>

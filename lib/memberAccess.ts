@@ -28,6 +28,8 @@ export const ENTITLEMENTS = {
   rockwell: "rockwell",
   /** #550: opens the four IC Short Sellers rooms (icRoomAccess, lib/chatAccess.ts). Granted by hand on /admin/members. */
   ic: "ic",
+  /** #580: opens the SS Mastermind rooms (and everything access.shortscout opens). Granted by hand on /admin/members with a required end date. */
+  ssMastermind: "ss-mastermind",
   /** #549: opens the Public Webinar room (publicWebinarRoomAccess, lib/chatAccess.ts). Granted by the open /join/webinar door. */
   publicWebinar: "public-webinar",
 } as const;
