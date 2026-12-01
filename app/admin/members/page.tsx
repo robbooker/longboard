@@ -1,15 +1,21 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import MembersAdmin from "@/components/members/MembersAdmin";
-import { getCurrentUser } from "@/lib/auth";
+import { requireMemberManager } from "@/lib/memberManagerAuth";
+
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { title: "Members · Admin", robots: { index: false } };
+export const metadata: Metadata = {
+  title: "Member Management · Rob Booker Chat",
+  robots: { index: false },
+};
 
-/** #384: who bought what and what they can open. Admins only (the API checks again). */
+/** #574: Member Management dashboard. Named member managers only (API routes check again). */
 export default async function AdminMembersPage() {
-  const auth = await getCurrentUser();
-  if (!auth.ok) redirect(`/login?next=${encodeURIComponent("/admin/members")}`);
-  if (auth.user.role !== "admin") redirect("/");
+  const auth = await requireMemberManager();
+  if (!auth.ok) {
+    if (auth.status === 401) redirect(`/login?next=${encodeURIComponent("/admin/members")}`);
+    redirect("/");
+  }
   return <MembersAdmin />;
 }

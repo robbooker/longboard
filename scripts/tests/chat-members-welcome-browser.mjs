@@ -157,14 +157,20 @@ try {
 
   // 5. The Members admin page shows the welcome and resends it.
   await sql(`update profiles set role='admin' where email='alice@example.test'`);
+  await sql(`insert into chat_member_managers(user_id, added_by) select id, id from profiles where email='alice@example.test' on conflict do nothing`);
   {
     const { context, page } = await fresh();
     await signIn(page, base, 'alice@example.test');
     await page.goto(`${base}/admin/members`);
-    await page.waitForSelector('[data-member="dee@example.test"] [data-welcome="sent"]', { timeout: 90000 });
-    assert.match(await page.$eval('[data-member="dee@example.test"] [data-welcome]', e => e.textContent), /welcome sent/);
-    page.on('dialog', d => d.accept());
-    await page.evaluate(() => [...document.querySelectorAll('[data-member="dee@example.test"] button')].find(b => b.textContent.includes('Resend welcome')).click());
+    await page.waitForSelector('input[aria-label="Search by name or email"]', { timeout: 90000 });
+    await page.type('input[aria-label="Search by name or email"]', 'dee@example.test');
+    await page.waitForSelector('[data-member-result]', { timeout: 20000 });
+    await page.click('[data-member-result]');
+    await page.waitForSelector('[data-member-card] [data-welcome="sent"]', { timeout: 20000 });
+    assert.match(await page.$eval('[data-member-card] [data-welcome]', e => e.textContent), /Welcome sent/i);
+    await page.evaluate(() => [...document.querySelectorAll('[data-member-card] button')].find(b => b.textContent.includes('Resend welcome'))?.click());
+    await page.waitForSelector('[role="dialog"]', { timeout: 10000 });
+    await page.evaluate(() => [...document.querySelectorAll('[role="dialog"] button')].find(b => b.textContent.trim() === 'Send welcome')?.click());
     for (let i = 0; i < 100 && mails('dee@example.test').length < 3; i++) await sleep(200);
     assert.equal(mails('dee@example.test').length, 3, 'the admin resend went out');
     assert.deepEqual(await sql(`select welcome_status s,welcome_attempts a from member_people where email='dee@example.test'`), [{ s: 'sent', a: 2 }]);
