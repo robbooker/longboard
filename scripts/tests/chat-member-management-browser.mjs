@@ -81,6 +81,7 @@ try {
       ['/api/admin/members/detail', 'POST', { memberKey: `lb:${bobId}` }],
       ['/api/admin/members/tags', 'POST', { userId: bobId, tag: 'boardroom-cohort-1' }],
       ['/api/admin/members/tags', 'DELETE', { userId: bobId, tag: 'boardroom-cohort-2' }],
+      ['/api/admin/members/bulk-tag', 'POST', { tag: 'boardroom-cohort-1', emails: ['bob@example.test'] }],
       ['/api/admin/members/entitlements', 'POST', { email: 'mallory@example.test', key: 'rockwell' }],
       ['/api/admin/members/entitlements', 'PATCH', { action: 'revoke', id: '00000000-0000-4000-8000-000000000099' }],
       ['/api/admin/members/welcome', 'POST', { person_id: '00000000-0000-4000-8000-000000000099' }],
@@ -152,8 +153,10 @@ try {
   await page.click('[data-member-result]');
   await page.waitForSelector('[data-member-card]', { timeout: 20000 });
   await page.waitForSelector('[data-no-chat-profile="true"]', { timeout: 20000 });
-  const purchasesOpenDefault = await page.$eval('details', (el) => el.open);
+  const purchasesOpenDefault = await page.$eval('[data-member-card] details', (el) => el.open);
   assert.equal(purchasesOpenDefault, false, 'Purchases disclosure is closed by default');
+  const bulkOpenDefault = await page.$eval('[data-bulk-tag-disclosure]', (el) => el.open);
+  assert.equal(bulkOpenDefault, false, 'Bulk tag disclosure is closed by default');
 
   // A member who signs in through ShortScout (no Rob Booker account): the card shows their real level
   // and the rooms it opens, read-only. (The chat's own reader answers "invalid" for an account nobody
@@ -289,6 +292,119 @@ try {
   const bobMainAfter = await apiCall(bobPage, '/api/chat/opening?room=main');
   assert.equal(bobMainAfter.status, 403, 'member chat tab lost main immediately after tag removal');
   assert.equal(bobMainAfter.body?.error, 'room_forbidden');
+
+  // 7. #577: Manager opens "Add a tag to many people", adds boardroom-cohort-2 to two made-up people
+  //    (bob + mallory) plus one unknown email, sees result words, checks refreshed open card + Mallory's card.
+  const bulkStillClosed = await page.$eval('[data-bulk-tag-disclosure]', (el) => el.open);
+  assert.equal(bulkStillClosed, false, 'bulk tag disclosure starts closed');
+  await page.click('[data-bulk-tag-disclosure] summary');
+  await page.waitForSelector('#bulk-tag-select', { visible: true, timeout: 10000 });
+  await page.select('#bulk-tag-select', 'boardroom-cohort-2');
+  await page.type('#bulk-tag-emails', 'bob@example.test\nmallory@example.test, unknown-person@example.test');
+  const bulkCountText = await page.$eval('[data-bulk-email-count]', (el) => el.innerText.trim());
+  assert.equal(bulkCountText, '3 emails', 'live email count matches parsed emails');
+
+  if (shots) {
+    await sleep(200);
+    await page.evaluate(() => document.querySelector('[data-bulk-tag-panel]')?.scrollIntoView({ block: 'start' }));
+    await sleep(150);
+    await page.screenshot({ path: `${shots}/bulk-panel-desktop.png` });
+  }
+
+  await page.click('[data-bulk-tag-panel] button[type="submit"]');
+  await page.waitForSelector('[role="dialog"]', { timeout: 10000 });
+  const bulkDialogText = await page.$eval('[role="dialog"]', (el) => el.innerText);
+  assert.match(bulkDialogText, /Add the tag boardroom-cohort-2 to 3 people\?/);
+  if (shots) {
+    await sleep(200);
+    await page.screenshot({ path: `${shots}/bulk-confirm-prompt.png` });
+  }
+  await page.evaluate(() => {
+    const btns = [...document.querySelectorAll('[role="dialog"] button')];
+    btns.find((b) => b.textContent.trim() === 'Add tag')?.click();
+  });
+
+  await page.waitForSelector('[data-bulk-tag-result]', { timeout: 20000 });
+  const bulkResultText = await page.$eval('[data-bulk-tag-result]', (el) => el.innerText);
+  assert.match(bulkResultText, /2 added\. 0 already had it\. 1 not found:/);
+  assert.match(bulkResultText, /unknown-person@example\.test/);
+  assert(!/skipped \(bot accounts\)/i.test(bulkResultText), 'bot line hidden when 0 bots skipped');
+
+  // Open Bob card refreshed automatically with the new tag and History row!
+  await page.waitForFunction(
+    () =>
+      Boolean(document.querySelector('[data-member-card="lb:00000000-0000-4000-8000-000000000002"] [data-member-tag="boardroom-cohort-2"]')) &&
+      Boolean(document.querySelector('[data-history-list]')?.innerText.includes('Added in bulk')),
+    { timeout: 20000 },
+  );
+
+  if (shots) {
+    await sleep(200);
+    await page.evaluate(() => document.querySelector('[data-bulk-tag-panel]')?.scrollIntoView({ block: 'start' }));
+    await sleep(150);
+    await page.screenshot({ path: `${shots}/bulk-result-desktop.png` });
+  }
+
+  // Phone viewport check with bulk panel open and result visible: no sideways scroll, tap targets >= 40px.
+  await page.setViewport({ width: 390, height: 844 });
+  await sleep(250);
+  const bulkPhoneMetrics = await page.evaluate(() => {
+    const overflow = document.documentElement.scrollWidth - window.innerWidth;
+    const panel = document.querySelector('[data-bulk-tag-panel]');
+    const interactive = [...(panel?.querySelectorAll('button, input, select, summary, textarea') ?? [])].filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+    const tooSmall = interactive
+      .map((el) => ({ tag: el.tagName, text: (el.textContent || '').trim().slice(0, 24), h: Math.round(el.getBoundingClientRect().height) }))
+      .filter((m) => m.h < 40);
+    return { overflow, tooSmall, interactiveCount: interactive.length };
+  });
+  assert(bulkPhoneMetrics.interactiveCount >= 4, 'bulk panel interactive controls visible on phone');
+  assert(bulkPhoneMetrics.overflow <= 0, `bulk panel on phone must not scroll sideways (overflow=${bulkPhoneMetrics.overflow})`);
+  assert.deepEqual(bulkPhoneMetrics.tooSmall, [], 'all bulk panel phone tap targets must be at least 40px tall');
+  if (shots) {
+    await page.evaluate(() => document.querySelector('[data-bulk-tag-panel]')?.scrollIntoView({ block: 'start' }));
+    await sleep(150);
+    await page.screenshot({ path: `${shots}/bulk-panel-phone.png` });
+  }
+  await page.setViewport(desktop);
+
+  // Open Mallory's card and confirm she gained boardroom-cohort-2 and a bulk History row.
+  await page.click('input[aria-label="Search by name or email"]', { clickCount: 3 });
+  await page.keyboard.press('Backspace');
+  await page.type('input[aria-label="Search by name or email"]', 'Mallory');
+  await page.waitForFunction(() => document.querySelectorAll('[data-member-result]').length === 1, { timeout: 20000 });
+  await page.click('[data-member-result]');
+  await page.waitForSelector('[data-member-card="lb:00000000-0000-4000-8000-000000000003"] [data-member-tag="boardroom-cohort-2"]', { timeout: 20000 });
+  const malloryHistory = await page.$eval('[data-history-list]', (el) => el.innerText);
+  assert.match(malloryHistory, /Added tag boardroom-cohort-2/);
+  assert.match(malloryHistory, /Added in bulk/);
+
+  // 8. #577: Old Users page (/admin) still shows tags read-only and has no TAGS or BULK TAG controls.
+  await page.goto(`${base}/admin`, { waitUntil: 'networkidle0' });
+  await page.waitForFunction(() => document.body.innerText.includes('alice@example.test'), { timeout: 20000 });
+  const adminPageState = await page.evaluate(() => {
+    const text = document.body.innerText;
+    const buttons = [...document.querySelectorAll('button')].map((b) => b.textContent?.trim() ?? '');
+    const memberMgmtLink = document.querySelector('a[href="/admin/members"]');
+    return {
+      hasBoardroomTag: text.includes('boardroom-cohort-1') && text.includes('boardroom-cohort-2'),
+      hasNote: text.includes('Tags are changed in Member Management.'),
+      hasLink: Boolean(memberMgmtLink && memberMgmtLink.textContent?.trim() === 'Member Management'),
+      hasTagsBtn: buttons.includes('TAGS'),
+      hasBulkTagBtn: buttons.includes('BULK TAG'),
+    };
+  });
+  assert.equal(adminPageState.hasBoardroomTag, true, 'old Users page still displays user tags read-only');
+  assert.equal(adminPageState.hasNote, true, 'old Users page shows Member Management note');
+  assert.equal(adminPageState.hasLink, true, 'old Users page links Member Management to /admin/members');
+  assert.equal(adminPageState.hasTagsBtn, false, 'old Users page has no per-row TAGS button');
+  assert.equal(adminPageState.hasBulkTagBtn, false, 'old Users page has no BULK TAG button');
+  if (shots) {
+    await sleep(200);
+    await page.screenshot({ path: `${shots}/old-users-readonly-tags.png` });
+  }
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('chat-member-management: ok');

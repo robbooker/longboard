@@ -46,11 +46,32 @@ vi.mock("@/lib/chatAdmin", () => ({
     from: (table: string) =>
       table === "member_entitlements"
         ? { update: () => ({ eq: () => ({ is: () => ({ select: m.entitlementRevoke }) }) }) }
-        : table === "member_people" || table === "profiles"
+        : table === "member_people" || table === "chat_accounts"
           ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }
-          : table === "chat_member_manager_log"
-            ? { insert: async () => ({ error: null }) }
-            : { update: () => ({ eq: m.update }) },
+          : table === "profiles"
+            ? {
+                select: () => ({
+                  eq: () => ({ maybeSingle: async () => ({ data: { id: target, email: "t@example.test" }, error: null }) }),
+                  in: m.profilesIn,
+                }),
+              }
+            : table === "chat_bot_accounts"
+              ? { select: () => ({ in: async () => ({ data: [], error: null }) }) }
+              : table === "user_tags"
+                ? {
+                    select: () => {
+                      const known = Promise.resolve({ data: [{ tag: "boardroom-cohort-1" }], error: null });
+                      return {
+                        eq: () => ({ in: async () => ({ data: [], error: null }) }),
+                        then: known.then.bind(known),
+                      };
+                    },
+                    delete: () => ({ eq: () => ({ eq: m.tagDelete }) }),
+                    upsert: m.tagUpsert,
+                  }
+                : table === "chat_member_manager_log"
+                  ? { insert: async () => ({ error: null }) }
+                  : { update: () => ({ eq: m.update }) },
   }),
 }));
 vi.mock("@supabase/supabase-js", () => ({
@@ -74,10 +95,10 @@ import { POST as suspend } from "@/app/api/admin/users/[id]/suspension/route";
 import { DELETE as removeUser } from "@/app/api/admin/users/[id]/route";
 import { POST as member } from "@/app/api/chat/member/route";
 import { POST as role } from "@/app/api/admin/users/[id]/role/route";
-import { DELETE as removeTag } from "@/app/api/admin/users/[id]/tags/[tag]/route";
+import { DELETE as removeTag, POST as addTag } from "@/app/api/admin/members/tags/route";
 import { POST as unlink } from "@/app/api/chat/login/unlink/route";
 import { PATCH as entitlements } from "@/app/api/admin/members/entitlements/route";
-import { POST as bulkTag } from "@/app/api/admin/users/bulk-tag/route";
+import { POST as bulkTag } from "@/app/api/admin/members/bulk-tag/route";
 import { syncShortScoutMembership } from "@/lib/chatShortScoutSync";
 import { supabaseMemberStore } from "@/lib/members/memberStore";
 import { chatSecretHash } from "@/lib/chatLoginProof";
@@ -95,7 +116,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://db.test";
   process.env.SUPABASE_SERVICE_ROLE_KEY = "service";
-  m.admin.mockResolvedValue({ ok: true, user: { id: account, role: "admin" } });
+  m.admin.mockResolvedValue({ ok: true, user: { id: account, email: "admin@example.test", role: "admin" } });
   m.chatAuth.mockResolvedValue({ ok: true, user: { id: account } });
   m.update.mockResolvedValue({ error: null });
   m.ban.mockResolvedValue({ data: { user: { banned_until: "2126-01-01" } }, error: null });
@@ -143,11 +164,24 @@ it("#522: an admin made a member again, a removed tag and an unlinked membership
   expect((await asRole("user")).status).toBe(200);
   expect(m.removeViewer).toHaveBeenCalledExactlyOnceWith(target);
   m.removeViewer.mockClear();
-  const untagged = await removeTag(new NextRequest(`https://longboard.test/api/admin/users/${target}/tags/boardroom-cohort-1`, { method: "DELETE" }), {
-    params: Promise.resolve({ id: target, tag: "boardroom-cohort-1" }),
-  });
+  const untagged = await removeTag(
+    new NextRequest("https://longboard.test/api/admin/members/tags", {
+      method: "DELETE",
+      body: JSON.stringify({ userId: target, tag: "boardroom-cohort-1" }),
+    }),
+  );
   expect(untagged.status).toBe(200);
+  expect(m.forgetUser).toHaveBeenCalledWith(target);
+  expect(m.forgetAll).toHaveBeenCalledTimes(1);
   expect(m.removeViewer).toHaveBeenCalledExactlyOnceWith(target);
+  m.removeViewer.mockClear();
+  m.forgetUser.mockClear();
+  m.forgetAll.mockClear();
+  const tagged = await addTag(post("/api/admin/members/tags", { userId: target, tag: "boardroom-cohort-1" }));
+  expect(tagged.status).toBe(200);
+  expect(m.forgetUser).toHaveBeenCalledWith(target);
+  expect(m.forgetAll).toHaveBeenCalledTimes(1);
+  expect(m.removeViewer).not.toHaveBeenCalled();
   m.removeViewer.mockClear();
   m.rpc.mockResolvedValue({ error: null });
   expect((await unlink(post("/api/chat/login/unlink"))).status).toBe(200);
@@ -181,15 +215,22 @@ it("a rename clears the cached member row, and a refused one doesn't", async () 
   await member(post("/api/chat/member", { action: "rename", displayName: "Alice Baker" }));
   expect(m.forgetUser).not.toHaveBeenCalled();
 });
-it("#557: bulk-tag clears each matched user on success, and clears nobody on failure", async () => {
-  const res = await bulkTag(post("/api/admin/users/bulk-tag", { tag: "boardroom", emails: ["t@example.test", "missing@example.test"] }));
+it("#557/#577: bulk-tag clears each matched user on success, and clears nobody on failure", async () => {
+  const res = await bulkTag(
+    post("/api/admin/members/bulk-tag", { tag: "boardroom-cohort-1", emails: ["t@example.test", "missing@example.test"] }),
+  );
   expect(res.status).toBe(200);
   expect(m.forgetUser).toHaveBeenCalledExactlyOnceWith(target);
+  expect(m.forgetAll).toHaveBeenCalledTimes(1);
   m.forgetUser.mockClear();
+  m.forgetAll.mockClear();
   m.tagUpsert.mockResolvedValue({ error: { message: "down" } });
-  const failed = await bulkTag(post("/api/admin/users/bulk-tag", { tag: "boardroom", emails: ["t@example.test"] }));
-  expect(failed.status).toBe(500);
+  const failed = await bulkTag(
+    post("/api/admin/members/bulk-tag", { tag: "boardroom-cohort-1", emails: ["t@example.test"] }),
+  );
+  expect(failed.status).toBe(503);
   expect(m.forgetUser).not.toHaveBeenCalled();
+  expect(m.forgetAll).not.toHaveBeenCalled();
 });
 it("#557: ShortScout sync clears cached sessions when any copy changed, and not when none changed", async () => {
   const syncDb = {

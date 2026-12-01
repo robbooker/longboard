@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 // #384 / #574: the Member Management API is for named member managers only, uses POST for search,
 // logs every mutation, refuses bot edits, and validates inputs.
@@ -25,20 +27,41 @@ vi.mock("@/lib/chatStageRemove", () => ({
 vi.mock("@/lib/chatAdmin", () => {
   const query = (table: string) => {
     const chain: Record<string, unknown> = {};
-    const result = () => Promise.resolve({ data: m.rows[table] ?? [], error: null });
+    const filters: { op: string; col: string; val: unknown }[] = [];
+    const filtered = () => {
+      const base = (m.rows[table] ?? []) as Record<string, unknown>[];
+      return base.filter((row) =>
+        filters.every((f) => {
+          if (!(f.col in row)) return true;
+          const v = row[f.col];
+          if (f.op === "eq") return v === f.val;
+          if (f.op === "in") return Array.isArray(f.val) && f.val.includes(v);
+          return true;
+        }),
+      );
+    };
+    const result = () => Promise.resolve({ data: filtered(), error: null });
     for (const name of ["select", "order", "limit", "ilike", "in", "eq", "is"]) {
-      chain[name] = (...args: unknown[]) => (m.calls.push({ table, op: name, value: args }), chain);
+      chain[name] = (...args: unknown[]) => {
+        m.calls.push({ table, op: name, value: args });
+        if (name === "eq" || name === "in") {
+          filters.push({ op: name, col: args[0] as string, val: args[1] });
+        }
+        return chain;
+      };
     }
     chain.insert = (value: unknown) => (m.calls.push({ table, op: "insert", value }), chain);
     chain.update = (value: unknown) => (m.calls.push({ table, op: "update", value }), chain);
     chain.delete = () => (m.calls.push({ table, op: "delete" }), chain);
     chain.upsert = (value: unknown) => (
       m.calls.push({ table, op: "upsert", value }),
-      (m.rows[table] = [{ id: "00000000-0000-4000-8000-0000000000aa", ...(value as object) }]),
+      (m.rows[table] = Array.isArray(value)
+        ? value
+        : [{ id: "00000000-0000-4000-8000-0000000000aa", ...(value as object) }]),
       chain
     );
-    chain.maybeSingle = () => Promise.resolve({ data: (m.rows[table] ?? [])[0] ?? null, error: null });
-    chain.single = () => Promise.resolve({ data: (m.rows[table] ?? [])[0] ?? { id: "new" }, error: null });
+    chain.maybeSingle = () => Promise.resolve({ data: filtered()[0] ?? null, error: null });
+    chain.single = () => Promise.resolve({ data: filtered()[0] ?? { id: "new" }, error: null });
     chain.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => result().then(resolve, reject);
     return chain;
   };
@@ -53,6 +76,7 @@ import { GET, POST as search } from "@/app/api/admin/members/route";
 import { POST as detail } from "@/app/api/admin/members/detail/route";
 import { PATCH, POST as grantEntitlement } from "@/app/api/admin/members/entitlements/route";
 import { DELETE as removeTag, POST as addTag } from "@/app/api/admin/members/tags/route";
+import { POST as bulkTag } from "@/app/api/admin/members/bulk-tag/route";
 import { NextRequest } from "next/server";
 
 const manager = {
@@ -120,6 +144,9 @@ describe("auth", () => {
     expect((await detail(req("/api/admin/members/detail", "POST", { memberKey: `lb:${TARGET_USER}` }))).status).toBe(status);
     expect((await addTag(req("/api/admin/members/tags", "POST", { userId: TARGET_USER, tag: "boardroom-cohort-1" }))).status).toBe(status);
     expect((await removeTag(req("/api/admin/members/tags", "DELETE", { userId: TARGET_USER, tag: "boardroom-cohort-1" }))).status).toBe(status);
+    const bulkRes = await bulkTag(req("/api/admin/members/bulk-tag", "POST", { tag: "boardroom-cohort-1", emails: ["buyer@example.test"] }));
+    expect(bulkRes.status).toBe(status);
+    expect(await bulkRes.json()).toEqual({ error: result.error });
     expect((await grantEntitlement(req("/api/admin/members/entitlements", "POST", { email: "a@example.test", key: "gainers" }))).status).toBe(status);
     expect((await PATCH(req("/api/admin/members/entitlements", "PATCH", { action: "revoke", id: "00000000-0000-4000-8000-000000000009" }))).status).toBe(status);
     expect(m.calls).toEqual([]);
@@ -129,6 +156,7 @@ describe("auth", () => {
     expect((await search(req("/api/admin/members", "POST", { query: "buyer" }, "https://evil.example"))).status).toBe(403);
     expect((await grantEntitlement(req("/api/admin/members/entitlements", "POST", { email: "a@example.test", key: "gainers" }, "https://evil.example"))).status).toBe(403);
     expect((await addTag(req("/api/admin/members/tags", "POST", { userId: TARGET_USER, tag: "boardroom-cohort-1" }, "https://evil.example"))).status).toBe(403);
+    expect((await bulkTag(req("/api/admin/members/bulk-tag", "POST", { tag: "boardroom-cohort-1", emails: ["buyer@example.test"] }, "https://evil.example"))).status).toBe(403);
     expect(m.calls).toEqual([]);
   });
 });
@@ -330,5 +358,152 @@ describe("member management routes", () => {
     copy({ data: { mode: "ready", decision: "deny", level: null, binding: { subject: "s1", bridged: false } }, error: null });
     const denied = await (await detail(req("/api/admin/members/detail", "POST", { memberKey: `ca:${ACCOUNT}` }))).json();
     expect(denied.member.shortscout.status).toBe("none");
+  });
+});
+
+describe("#577 bulk-tag route and old-route removal", () => {
+  it("refuses unknown tags, empty email lists, and more than 200 emails", async () => {
+    const unknown = await bulkTag(
+      req("/api/admin/members/bulk-tag", "POST", { tag: "made-up-tag", emails: ["buyer@example.test"] }),
+    );
+    expect(unknown.status).toBe(400);
+    expect(await unknown.json()).toEqual({ error: "unknown_tag" });
+
+    const blankOnly = await bulkTag(
+      req("/api/admin/members/bulk-tag", "POST", { tag: "boardroom-cohort-1", emails: ["  ", ""] }),
+    );
+    expect(blankOnly.status).toBe(400);
+    expect(await blankOnly.json()).toEqual({ error: "invalid_request" });
+
+    const tooManyEmails = Array.from({ length: 201 }, (_, i) => `person${i}@example.test`);
+    const tooMany = await bulkTag(
+      req("/api/admin/members/bulk-tag", "POST", { tag: "boardroom-cohort-1", emails: tooManyEmails }),
+    );
+    expect(tooMany.status).toBe(400);
+    expect(await tooMany.json()).toEqual({ error: "too_many_emails" });
+    expect(m.calls.some((c) => c.op === "upsert" || c.op === "insert")).toBe(false);
+    expect(m.forgetUser).not.toHaveBeenCalled();
+    expect(m.forgetAll).not.toHaveBeenCalled();
+  });
+
+  it("handles a mixed list: adds new people, skips already-tagged and bots, returns notFound, logs once per added person", async () => {
+    const u1 = "00000000-0000-4000-8000-000000000101";
+    const u2 = "00000000-0000-4000-8000-000000000102";
+    const uHad = "00000000-0000-4000-8000-000000000103";
+    const uBot = "00000000-0000-4000-8000-000000000104";
+
+    m.rows.profiles = [
+      { id: u1, email: "one@example.test", role: "user" },
+      { id: u2, email: "two@example.test", role: "user" },
+      { id: uHad, email: "had@example.test", role: "user" },
+      { id: uBot, email: "bot@example.test", role: "user" },
+    ];
+    m.rows.chat_bot_accounts = [{ account_id: uBot }];
+    m.rows.user_tags = [{ user_id: uHad, tag: "boardroom-cohort-2" }];
+
+    const res = await bulkTag(
+      req("/api/admin/members/bulk-tag", "POST", {
+        tag: "boardroom-cohort-2",
+        emails: [
+          "  ONE@example.test ",
+          "one@example.test",
+          "",
+          "two@example.test",
+          "had@example.test",
+          "bot@example.test",
+          "missing@example.test",
+        ],
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      tag: "boardroom-cohort-2",
+      added: 2,
+      alreadyHad: 1,
+      notFound: ["missing@example.test"],
+      notAllowed: 1,
+    });
+
+    expect(m.forgetUser).toHaveBeenCalledTimes(2);
+    expect(m.forgetUser).toHaveBeenCalledWith(u1);
+    expect(m.forgetUser).toHaveBeenCalledWith(u2);
+    expect(m.forgetAll).toHaveBeenCalledTimes(1);
+
+    const logInserts = m.calls.filter((c) => c.table === "chat_member_manager_log" && c.op === "insert");
+    expect(logInserts).toHaveLength(2);
+    expect(logInserts.map((c) => (c.value as { target_user_id: string }).target_user_id).sort()).toEqual([u1, u2].sort());
+    for (const entry of logInserts) {
+      expect(entry.value).toEqual(
+        expect.objectContaining({
+          actor_user_id: manager.user.id,
+          action: "tag_add",
+          subject: "boardroom-cohort-2",
+          note: "Added in bulk",
+        }),
+      );
+    }
+  });
+
+  it("chunks profile and existing-tag .in() lookups at 60", async () => {
+    const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const count = 130;
+    m.rows.profiles = Array.from({ length: count }, (_, i) => ({
+      id: id(i + 2000),
+      email: `bulk${i}@example.test`,
+      role: "user",
+    }));
+    m.rows.user_tags = [];
+    m.rows.chat_bot_accounts = [];
+
+    const emails = Array.from({ length: count }, (_, i) => `bulk${i}@example.test`);
+    const res = await bulkTag(
+      req("/api/admin/members/bulk-tag", "POST", { tag: "boardroom-cohort-1", emails }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      tag: "boardroom-cohort-1",
+      added: count,
+      alreadyHad: 0,
+      notFound: [],
+      notAllowed: 0,
+    });
+
+    const inLists = m.calls.filter((c) => c.op === "in").map((c) => (c.value as [string, string[]])[1]);
+    expect(inLists.length).toBeGreaterThan(0);
+    expect(Math.max(...inLists.map((l) => l.length))).toBeLessThanOrEqual(60);
+
+    const profileChunks = m.calls
+      .filter((c) => c.table === "profiles" && c.op === "in" && (c.value as [string])[0] === "email")
+      .map((c) => (c.value as [string, string[]])[1].length);
+    expect(profileChunks).toEqual([60, 60, 10]);
+
+    const tagChunks = m.calls
+      .filter((c) => c.table === "user_tags" && c.op === "in" && (c.value as [string])[0] === "user_id")
+      .map((c) => (c.value as [string, string[]])[1].length);
+    expect(tagChunks).toEqual([60, 60, 10]);
+  });
+
+  it("proves the three old user-tag routes are deleted and AdminClient no longer writes tags", () => {
+    const root = process.cwd();
+    const deletedRoutes = [
+      "app/api/admin/users/[id]/tags/route.ts",
+      "app/api/admin/users/[id]/tags/[tag]/route.ts",
+      "app/api/admin/users/bulk-tag/route.ts",
+    ];
+    for (const rel of deletedRoutes) {
+      expect(existsSync(path.join(root, rel))).toBe(false);
+    }
+
+    const adminClient = readFileSync(path.join(root, "app/admin/AdminClient.tsx"), "utf8");
+    expect(adminClient).not.toMatch(/\/api\/admin\/users\/.*\/tags/);
+    expect(adminClient).not.toContain("/api/admin/users/bulk-tag");
+    expect(adminClient).not.toContain("/api/admin/members/tags");
+    expect(adminClient).not.toContain("/api/admin/members/bulk-tag");
+    expect(adminClient).not.toContain("TagsManageModal");
+    expect(adminClient).not.toContain("BulkTagModal");
+    expect(adminClient).not.toContain("BULK TAG");
+    expect(adminClient).toContain("Tags are changed in");
+    expect(adminClient).toContain('href="/admin/members"');
   });
 });
