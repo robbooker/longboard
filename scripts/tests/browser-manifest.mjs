@@ -371,4 +371,6 @@ export const TESTS = [
   { name: 'chat-member-management', timeout: 360 },
   // #578: Short Selling News reports page (members only: front page, single report, room "All reports" link, access & phone layout).
   { name: 'chat-short-selling-news', timeout: 360 },
+  // #580: Connect ShortScout button on locked SS Mastermind sidebar row, /chat/access?product=ss, and hand-given member menu.
+  { name: 'chat-connect-shortscout', timeout: 360 },
 ];

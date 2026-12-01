@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import ChatProductAccess from "@/components/chat/ChatProductAccess";
 import { allowedChatRooms } from "@/lib/chatAccess";
-import { requireChatUser } from "@/lib/chatAuth";
+import { canLinkShortScout, requireChatUser } from "@/lib/chatAuth";
 import { resolveProductAccessRoute } from "@/lib/chatProductAccess";
 import { chatLookFromCookies } from "@/lib/chatTheme";
 
@@ -22,10 +22,11 @@ export const metadata: Metadata = {
 export default async function ChatAccessPage({
   searchParams,
 }: {
-  searchParams: Promise<{ product?: string | string[] }>;
+  searchParams: Promise<{ product?: string | string[]; popout?: string | string[] }>;
 }) {
   const params = await searchParams;
   const productParam = typeof params.product === "string" ? params.product : undefined;
+  const popout = params.popout === "1";
   const auth = await requireChatUser();
   const resolution = resolveProductAccessRoute({
     authenticated: auth.ok,
@@ -36,6 +37,10 @@ export default async function ChatAccessPage({
   if (resolution.action === "redirect") redirect(resolution.to);
 
   const initialTheme = chatLookFromCookies(await cookies());
+  const connectShortScoutHref =
+    auth.ok && resolution.product === "ss" && canLinkShortScout(auth)
+      ? `/api/chat/login/start?link=1&room=shortscout${popout ? "&popout=1" : ""}`
+      : null;
   return (
     <ChatProductAccess
       initialTheme={initialTheme}
@@ -43,6 +48,7 @@ export default async function ChatAccessPage({
       heading={resolution.heading}
       productName={resolution.productName}
       contact={resolution.contact}
+      connectShortScoutHref={connectShortScoutHref}
     />
   );
 }

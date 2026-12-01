@@ -23,6 +23,7 @@ const one=async(sql,args=[])=>(await db.query(sql,args)).rows[0];
 // functions; its rollback comes first, so this file checks #384 on its own. chat-stock-club-database.mjs
 // checks the two together. #341 (20261110140000_chat_runner_watch.sql) is stacked on both and goes first.
 // #444 (20261111170000_chat_merge_linked_profiles.sql) changes chat_session_request_context again; it goes first.
+await db.exec(await readFile(`${root}/supabase/rollbacks/20261210120000_chat_ss_mastermind_by_hand.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}/supabase/rollbacks/20261209120000_chat_member_managers.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}/supabase/rollbacks/20261111170000_chat_merge_linked_profiles.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}/supabase/rollbacks/20261110140000_chat_runner_watch.down.sql`,'utf8'));

@@ -3,7 +3,7 @@ import { findChatMemberForSession } from "@/lib/chatMembers";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { allowedChatRooms } from "@/lib/chatAccess";
-import { requireChatUser } from "@/lib/chatAuth";
+import { canLinkShortScout, hasShortScoutSignIn, requireChatUser } from "@/lib/chatAuth";
 import { chatApiRouteAllowed } from "@/lib/chatApiToken";
 import { chatAgentRouteAllowed } from "@/lib/chatAgents";
 import { featureAccess } from "@/lib/chatFeatures";
@@ -123,8 +123,8 @@ export async function POST(req: NextRequest) {
       access: {
         accountId: auth.user.id,
         rooms: allowedChatRooms(auth.access),
-        canLinkShortScout: !auth.serverSession && auth.access.longboard && !auth.access.shortscout,
-        hasShortScoutSignIn: !!auth.access.shortscoutMember || !!auth.hasSeparateShortScoutProfile,
+        canLinkShortScout: canLinkShortScout(auth),
+        hasShortScoutSignIn: hasShortScoutSignIn(auth),
         ...(current === null || validChatMember(current)
           ? { member: current, ...(found?.cached ? { memberCached: true } : {}) }
           : {}),

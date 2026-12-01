@@ -330,7 +330,7 @@ function RoomNav({
           const isLocked = option.locked || (roomDenied && option.slug === room);
           const lockedHref =
             option.lockedTarget === "access" && productFold
-              ? `/chat/access?product=${productFold}`
+              ? `/chat/access?product=${productFold}${popout ? "&popout=1" : ""}`
               : option.lockedTarget === "shortscout-recovery" ||
                   ((option.slug === "shortscout" || option.slug === "ai-insights") && option.lockedTarget !== "access")
                 ? `/api/chat/login/start?${canLinkShortScout ? "link=1&" : ""}room=${option.slug}${popout ? "&popout=1" : ""}`
@@ -523,6 +523,20 @@ function RoomNav({
                     />
                   </div>
                   {!groupFolded && group.rows.map((row) => renderRoomRow(row, group.fold))}
+                  {!groupFolded && group.fold === "ss" && group.lockedProduct && canLinkShortScout && (
+                    <div className={styles.connectShortScoutBox} data-sidebar-connect-shortscout="true">
+                      <p className={styles.connectShortScoutCopy}>
+                        Already a ShortScout Mastermind member? Connect your ShortScout account and these rooms open.
+                      </p>
+                      <a
+                        className={styles.connectShortScoutBtn}
+                        href={`/api/chat/login/start?link=1&room=shortscout${popout ? "&popout=1" : ""}`}
+                        data-connect-shortscout-link="true"
+                      >
+                        <ChatIcon name="link" size={14} /> Connect ShortScout
+                      </a>
+                    </div>
+                  )}
                   {!groupFolded && group.fold === "community" && showFeaturesLink(isAdmin) && (
                     <a {...DEV_BOARD_LINK} data-locked="true" aria-label="Features (private, opens in a new tab)">
                       <span

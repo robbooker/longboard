@@ -1,7 +1,7 @@
 import PublicChat from "@/components/chat/PublicChat";
 import { CHAT_COLUMN_WIDTHS_SCRIPT } from "@/lib/chatColumnWidths";
 import { allowedChatRooms, canCreateChatPolls, canUploadChatAttachments, canUseChatAi, canUseDirectMessages } from "@/lib/chatAccess";
-import { requireChatUser } from "@/lib/chatAuth";
+import { canLinkShortScout, hasShortScoutSignIn, requireChatUser } from "@/lib/chatAuth";
 import { isChatAdmin } from "@/lib/chatRole";
 import { stageModeAllowed } from "@/lib/chatStageMode";
 import { stageVideoConfig } from "@/lib/chatStageVideo";
@@ -125,8 +125,8 @@ export default async function ChatPage({
         featureChannel={bootstrap.featureChannel}
         allowedRooms={rooms}
         serverSession={auth.serverSession}
-        canLinkShortScout={!auth.serverSession && auth.access.longboard && !auth.access.shortscout}
-        hasShortScoutSignIn={!!auth.access.shortscoutMember || !!auth.hasSeparateShortScoutProfile}
+        canLinkShortScout={canLinkShortScout(auth)}
+        hasShortScoutSignIn={hasShortScoutSignIn(auth)}
         isAdmin={isChatAdmin(auth)}
         // #501: opening stage mode at any time (the preview) and starting live video are for admins.
         stageMode={stageModeAllowed(isChatAdmin(auth))}
