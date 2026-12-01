@@ -631,6 +631,36 @@ function ChatHeader({
         </header>
         {/* #415: Trader Radio under the Gainers header; elsewhere, a marker while it plays. */}
         <ChatRadio room={gainers && !inlineDm && !page} shape="bar" />
+        {/* #578: direct link to the Short Selling News reports page (this room only). */}
+        {room === "short-selling-news" && !inlineDm && !page && !searchOpen && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "flex-end",
+              padding: "0 14px",
+              minHeight: 44,
+              borderBottom: "1px solid var(--chat-line)",
+              background: "var(--chat-panel)",
+            }}
+          >
+            <Link
+              href="/chat/short-selling-news"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                minHeight: 44,
+                padding: "0 4px",
+                color: "var(--chat-palm)",
+                font: "600 13px/1 var(--chat-font-ui)",
+                textDecoration: "underline",
+                textUnderlineOffset: 2,
+              }}
+            >
+              All reports
+            </Link>
+          </div>
+        )}
         {listBarHost &&
           createPortal(
             <>
@@ -850,6 +880,15 @@ function ChatHeader({
           >
             ↗ <span>Pop out</span>
           </button>
+        )}
+        {/* #578: direct link to the Short Selling News reports page (this room only). */}
+        {room === "short-selling-news" && !inlineDm && pageTitle === null && (
+          <Link
+            href="/chat/short-selling-news"
+            className={`${styles.headerSearch} ${styles.headerReports}`}
+          >
+            All reports
+          </Link>
         )}
         {/* #542 / #573: admins only: pop out chat only or (in stage rooms) the two-column host panel.
             Shown where the header has room for it (a wide window); see ChatOnlyPopoutButton.module.css. */}
