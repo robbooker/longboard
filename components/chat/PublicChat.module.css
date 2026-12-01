@@ -1312,7 +1312,12 @@
 .replyPanel > header { flex:0 0 auto; }
 .replyPanel > header h2 { min-width:0; line-height:1.25; }
 .replyPanel > header button { flex-shrink:0; font:inherit; line-height:1.25; }
+/* #578: the Short Selling News room's "All reports" link. It is words, not an icon, so in a narrow
+   header it steps aside for the room's name (a phone has its own bar under the header). */
+.header .headerSearch.headerReports { width:auto; padding-inline:12px; text-decoration:none; white-space:nowrap; }
+@media(max-width:760px) { .header .headerSearch.headerReports { display:none; } }
 @container chat-conversation (max-width:650px) {
+ .header .headerSearch.headerReports { display:none; }
  .header .headerSearch { width:44px; justify-content:center; padding-inline:8px; }
  .header .headerSearch span { display:none; }
  /* Keep both bells and unread counts; their full names remain in aria-labels. */
