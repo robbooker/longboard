@@ -369,4 +369,6 @@ export const TESTS = [
   { name: 'chat-host-panel', env: ['ably', 'livekitHostPanel'], timeout: 600, weight: 180 },
   // #574: Member Management page (named managers gate, name/email search, tags, access, live rooms, phone).
   { name: 'chat-member-management', timeout: 360 },
+  // #578: Short Selling News reports page (members only: front page, single report, room "All reports" link, access & phone layout).
+  { name: 'chat-short-selling-news', timeout: 360 },
 ];
