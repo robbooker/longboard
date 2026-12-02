@@ -647,19 +647,33 @@ try {
   await shot(member.page, 'room-report-phone', { ...PHONE, isMobile: true, hasTouch: true }, false);
 
   // Switch back to desktop, click the Nov 30 "Read this as a page →" link in the room and confirm it opens /chat/short-selling-news/2026-11-30
+  // Leaving phone emulation reloads the page, so the link may not be there (or wired up) yet: keep
+  // clicking it until the report page is showing. The loop runs here, not inside the page, because a
+  // wait that lives in the page is lost when the click navigates away.
   await member.page.setViewport(DESKTOP);
-  await sleep(200);
-  await member.page.evaluate((id) => {
-    const el = document.querySelector(`#chat-message-${id} [data-ssn-report-link] a`);
-    el?.scrollIntoView({ block: 'center' });
-    el?.click();
-  }, nov30Send.message.id);
-  await member.page.waitForFunction(
-    () =>
-      location.pathname === '/chat/short-selling-news/2026-11-30' &&
-      document.body.innerText.includes('Monday, November 30, 2026'),
-    { timeout: 60000 * scale },
-  );
+  {
+    const deadline = Date.now() + 90000 * scale;
+    let opened = false;
+    while (!opened && Date.now() < deadline) {
+      try {
+        opened = await member.page.evaluate((id) => {
+          if (location.pathname === '/chat/short-selling-news/2026-11-30') {
+            return document.body.innerText.includes('Monday, November 30, 2026');
+          }
+          const el = document.querySelector(`#chat-message-${id} [data-ssn-report-link] a`);
+          if (el && el.checkVisibility()) {
+            el.scrollIntoView({ block: 'center' });
+            el.click();
+          }
+          return false;
+        }, nov30Send.message.id);
+      } catch {
+        // The page was navigating while we looked: look again.
+      }
+      if (!opened) await sleep(1000);
+    }
+    assert.ok(opened, 'the room link opens the Nov 30 report page');
+  }
 
   // Confirm the header "All reports" link opens /chat/short-selling-news
   await member.page.goto(`${base}/chat?room=short-selling-news`, { waitUntil: 'domcontentloaded' });
