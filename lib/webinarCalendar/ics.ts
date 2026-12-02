@@ -453,6 +453,31 @@ function sequenceFromIso(iso: string | undefined): number {
 }
 
 /**
+ * Resolve the calendar display name for a room:
+ * - When the room has one or more active series and they all share the same trimmed title,
+ *   return that title (no " webinars" suffix).
+ * - Otherwise (multiple distinct active series titles, or only one-off dates / no active series),
+ *   fall back to `<roomLabel> webinars`.
+ */
+export function roomCalendarDisplayName(input: {
+  roomSlug?: string;
+  roomLabel: string;
+  series: readonly Pick<WebinarSeriesRecord, "title" | "active" | "room_slug">[];
+}): string {
+  const titles = new Set<string>();
+  for (const s of input.series) {
+    if (!s.active) continue;
+    if (input.roomSlug && s.room_slug !== input.roomSlug) continue;
+    const trimmed = s.title.trim();
+    if (trimmed) titles.add(trimmed);
+  }
+  if (titles.size === 1) {
+    return [...titles][0];
+  }
+  return `${input.roomLabel} webinars`;
+}
+
+/**
  * Generate a complete RFC 5545 iCalendar (.ics) string for one room, or null when the
  * room has nothing scheduled (no active series and no upcoming one-off webinars).
  */
@@ -584,13 +609,19 @@ export function generateRoomIcs(input: GenerateRoomIcsInput): string | null {
 
   if (eventBlocks.length === 0) return null;
 
+  const calendarName = roomCalendarDisplayName({
+    roomSlug: input.roomSlug,
+    roomLabel: input.roomLabel,
+    series: activeSeries,
+  });
+
   const rawLines: string[] = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
     "PRODID:-//Rob Booker Chat//Webinar Calendar//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
-    `X-WR-CALNAME:${escapeIcsText(`${input.roomLabel} webinars`)}`,
+    `X-WR-CALNAME:${escapeIcsText(calendarName)}`,
     "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
     "X-PUBLISHED-TTL:PT1H",
   ];

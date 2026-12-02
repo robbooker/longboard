@@ -3,8 +3,11 @@
 // list each trader keeps ("my-links"). This file is shared by the routes and the browser, so it
 // holds only plain validation and types.
 
-/** #529: "video-picks" is Booker Tube, a built-in page (never one a member adds or suggests). */
-export type ChatPageKind = "embed" | "links" | "my-links" | "video-picks";
+/**
+ * #529: "video-picks" is Booker Tube, a built-in page (never one a member adds or suggests).
+ * #584: "webinar-calendar" is Calendar of Events, a built-in page (never one a member adds or suggests).
+ */
+export type ChatPageKind = "embed" | "links" | "my-links" | "video-picks" | "webinar-calendar";
 
 export type ChatPage = {
   id: string;

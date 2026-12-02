@@ -106,6 +106,9 @@ export type ChatHeaderProps = {
   infoTrigger: RefObject<HTMLButtonElement | null>;
   /** The phone list's top bar, where the bell and the ••• menu go. */
   listBarHost: HTMLDivElement | null;
+  /** #584: opens the built-in Calendar of Events page inside the chat (falls back to /chat/calendar when absent). */
+  onOpenWebinarCalendar?: () => void;
+  webinarCalendarHref?: string;
 };
 
 /** The room (or inline DM) header: brand, presence, Latest, Search, the bell and the ••• menu. */
@@ -168,6 +171,8 @@ function ChatHeader({
   openDmSettings,
   infoTrigger,
   listBarHost,
+  onOpenWebinarCalendar,
+  webinarCalendarHref,
 }: ChatHeaderProps) {
   const roomTitle =
     announcement || gainers
@@ -534,12 +539,33 @@ function ChatHeader({
               Six view
             </span>
           </Link>
-          <Link className={styles.menuItem} href="/chat/calendar">
-            <span className={styles.menuIconLabel}>
-              <ChatIcon name="calendar" />
-              Webinar calendar
-            </span>
-          </Link>
+          {onOpenWebinarCalendar ? (
+            <a
+              className={styles.menuItem}
+              href={webinarCalendarHref ?? "/chat?page=calendar-of-events"}
+              data-menu-webinar-calendar="true"
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+                  return;
+                }
+                event.preventDefault();
+                close();
+                onOpenWebinarCalendar();
+              }}
+            >
+              <span className={styles.menuIconLabel}>
+                <ChatIcon name="calendar" />
+                Webinar calendar
+              </span>
+            </a>
+          ) : (
+            <Link className={styles.menuItem} href="/chat/calendar" data-menu-webinar-calendar="true">
+              <span className={styles.menuIconLabel}>
+                <ChatIcon name="calendar" />
+                Webinar calendar
+              </span>
+            </Link>
+          )}
           <button
             type="button"
             className={styles.menuItem}

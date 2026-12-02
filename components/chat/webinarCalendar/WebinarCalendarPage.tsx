@@ -1,0 +1,174 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { ChatRoom } from "@/lib/publicChat";
+import type { MemberWebinarRoomCard } from "@/lib/webinarCalendar/memberCalendar";
+import styles from "./WebinarCalendarPage.module.css";
+
+type LoadState =
+  | { kind: "loading" }
+  | { kind: "error" }
+  | { kind: "ready"; rooms: MemberWebinarRoomCard[] };
+
+type Props = {
+  onOpenRoom?: (room: ChatRoom) => void;
+};
+
+/**
+ * #584 In-chat "Calendar of Events" built-in page.
+ * Renders the member's webinar rooms natively inside the chat using the chat's own theme tokens.
+ */
+export default function WebinarCalendarPage({ onOpenRoom }: Props) {
+  const [state, setState] = useState<LoadState>({ kind: "loading" });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/chat/pages/webinar-calendar", {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("unavailable"))))
+      .then((data: { rooms?: unknown }) => {
+        if (controller.signal.aborted) return;
+        if (!Array.isArray(data?.rooms)) {
+          setState({ kind: "error" });
+          return;
+        }
+        setState({ kind: "ready", rooms: data.rooms as MemberWebinarRoomCard[] });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setState({ kind: "error" });
+      });
+    return () => controller.abort();
+  }, []);
+
+  return (
+    <div className={styles.page} data-webinar-calendar={state.kind}>
+      <div className={styles.inner}>
+        <header className={styles.header}>
+          <h2 className={styles.title}>Calendar of Events</h2>
+          <p className={styles.lede}>
+            Add your webinar rooms to Apple Calendar, Outlook or Google Calendar and get a reminder
+            10 minutes before each session starts. Times below are shown in US Central time — your
+            calendar app will convert them to your local time automatically.
+          </p>
+        </header>
+
+        {state.kind === "loading" ? (
+          <p className={styles.status} role="status">
+            Loading webinar calendar…
+          </p>
+        ) : state.kind === "error" ? (
+          <section className={styles.empty}>
+            <h3>Calendar temporarily unavailable</h3>
+            <p>Please refresh this page in a moment to view your webinar schedule.</p>
+          </section>
+        ) : state.rooms.length === 0 ? (
+          <section className={styles.empty}>
+            <h3>No webinars scheduled yet</h3>
+            <p>
+              When webinars are scheduled for your rooms, their dates and calendar links will appear
+              here.
+            </p>
+          </section>
+        ) : (
+          <div className={styles.cards}>
+            {state.rooms.map((card) => (
+              <section
+                key={card.slug}
+                className={styles.card}
+                data-calendar-room={card.slug}
+                aria-labelledby={`chat-cal-room-${card.slug}`}
+              >
+                <div className={styles.cardHead}>
+                  <h3 id={`chat-cal-room-${card.slug}`} className={styles.roomName}>
+                    {card.displayName}
+                  </h3>
+                  <a
+                    href={card.openRoomHref}
+                    className={styles.openRoomLink}
+                    onClick={(event) => {
+                      if (
+                        !onOpenRoom ||
+                        event.metaKey ||
+                        event.ctrlKey ||
+                        event.shiftKey ||
+                        event.altKey ||
+                        event.button !== 0
+                      ) {
+                        return;
+                      }
+                      event.preventDefault();
+                      onOpenRoom(card.slug as ChatRoom);
+                    }}
+                  >
+                    Open {card.roomLabel} →
+                  </a>
+                </div>
+
+                <div className={styles.scheduleList}>
+                  {card.series.length > 0 ? (
+                    card.series.map((s) => (
+                      <p key={s.id} className={styles.scheduleItem}>
+                        {s.title.trim() !== card.displayName && (
+                          <>
+                            <span className={styles.scheduleTitle}>{s.title}:</span>{" "}
+                          </>
+                        )}
+                        {s.schedulePlain} ({s.durationMinutes} min)
+                      </p>
+                    ))
+                  ) : (
+                    <p className={styles.scheduleItem}>Upcoming special webinar</p>
+                  )}
+                </div>
+
+                {card.nextDates.length > 0 && (
+                  <div className={styles.nextBlock}>
+                    <p className={styles.nextHeading}>Next dates</p>
+                    <ul className={styles.nextList}>
+                      {card.nextDates.map((occ) => (
+                        <li key={occ.key}>
+                          {occ.formattedCentral}
+                          {occ.showTitle ? ` — ${occ.title}` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <div className={styles.actions}>
+                  <a href={card.links.webcalUrl} className={styles.btnPrimary}>
+                    Apple Calendar / Outlook
+                  </a>
+                  <a
+                    href={card.links.googleUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={styles.btnSecondary}
+                  >
+                    Google Calendar
+                  </a>
+                  <a
+                    href={card.links.httpsUrl}
+                    download={`${card.slug}-webinars.ics`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={styles.btnSecondary}
+                  >
+                    Download file
+                  </a>
+                </div>
+
+                <p className={styles.note}>
+                  Subscribe once. If a webinar moves or is cancelled, your calendar updates by itself
+                  (it can take up to a day).
+                </p>
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
