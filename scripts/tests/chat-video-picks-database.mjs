@@ -12,6 +12,8 @@
 import assert from 'node:assert/strict';
 import {readFile,writeFile,unlink} from 'node:fs/promises';
 const root=new URL('../../',import.meta.url).pathname;
+// #584 adds a later chat_pages kind and built-in row; defer it so this test checks #529's own migration and rollback on #529's schema.
+process.env.CHAT_FIXTURE_DEFER_MIGRATIONS=[process.env.CHAT_FIXTURE_DEFER_MIGRATIONS,'20261212120000_chat_page_webinar_calendar.sql'].filter(Boolean).join(',');
 let source=await readFile(new URL('chat-mobile-fixture.mjs',import.meta.url),'utf8');
 source=source.slice(0,source.indexOf('function user(p)'))+`
 export {db,people};`;

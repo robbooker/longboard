@@ -2760,6 +2760,29 @@ function PublicChatContent({
     timerRef.current = setTimeout(() => setPopoutState("default"), 1400);
   }, [popoutTarget]);
 
+  const webinarCalendarPage = useMemo(
+    () => chatPages?.find((p) => p.kind === "webinar-calendar") ?? null,
+    [chatPages],
+  );
+  const openWebinarCalendar = useCallback(() => {
+    if (!webinarCalendarPage) return;
+    if (!pageShown || chatPage?.id !== webinarCalendarPage.id) saveSnapshot();
+    setSearchOpen(false);
+    openChatPage(webinarCalendarPage.id);
+  }, [webinarCalendarPage, pageShown, chatPage, saveSnapshot, setSearchOpen, openChatPage]);
+  const openRoomFromPage = useCallback(
+    (slug: ChatRoom) => {
+      setRoomSelection((value) => value + 1);
+      setDmTarget(null);
+      setSearchOpen(false);
+      setMobileNavOpen(false);
+      if (slug === room) return;
+      saveSnapshot();
+      onNavigate(slug);
+    },
+    [room, saveSnapshot, onNavigate, setRoomSelection, setDmTarget, setSearchOpen, setMobileNavOpen],
+  );
+
   return (
     <main
       ref={mobilePage}
@@ -2956,6 +2979,10 @@ function PublicChatContent({
               openDmSettings={openDmSettings}
               infoTrigger={infoTrigger}
               listBarHost={listBarHost}
+              onOpenWebinarCalendar={webinarCalendarPage ? openWebinarCalendar : undefined}
+              webinarCalendarHref={
+                webinarCalendarPage ? `/chat?page=${encodeURIComponent(webinarCalendarPage.slug)}` : undefined
+              }
             />
           )}
           {phone && (
@@ -3016,6 +3043,7 @@ function PublicChatContent({
                   waiting={chatPage!.id === WAITING_CHAT_PAGES && canManagePages ? waitingPages : null}
                   onPagesChanged={reloadChatPages}
                   onOpenPage={openChatPage}
+                  onOpenRoom={openRoomFromPage}
                 />
               )}
             </div>

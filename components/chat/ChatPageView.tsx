@@ -13,6 +13,7 @@ import {
   type ChatPageSuggestion,
   type LinkSort,
 } from "@/lib/chatPages";
+import type { ChatRoom } from "@/lib/publicChat";
 import { NEW_CHAT_PAGE } from "./hooks/useChatPages";
 import LinkReactionProvider from "./LinkReactions";
 import MessageReactions, { type ReactionSummary } from "./MessageReactions";
@@ -30,6 +31,8 @@ import styles from "./ChatPageView.module.css";
 
 // #529: Booker Tube is its own page, fetched only when someone opens it.
 const VideoPicksPage = dynamic(() => import("./videoPicks/VideoPicksPage"), { ssr: false });
+// #584: Calendar of Events is its own page, fetched only when someone opens it.
+const WebinarCalendarPage = dynamic(() => import("./webinarCalendar/WebinarCalendarPage"), { ssr: false });
 
 type Props = {
   page: ChatPage | null;
@@ -41,6 +44,7 @@ type Props = {
   waiting: ChatPageSuggestion[] | null;
   onPagesChanged: () => void;
   onOpenPage: (id: string) => void;
+  onOpenRoom?: (room: ChatRoom) => void;
 };
 
 async function send(url: string, method: string, body?: unknown) {
@@ -67,6 +71,7 @@ export default function ChatPageView({
   waiting,
   onPagesChanged,
   onOpenPage,
+  onOpenRoom,
 }: Props) {
   if (creating) return <NewPageForm canManage={canManage} onPagesChanged={onPagesChanged} />;
   if (waiting) return <WaitingList waiting={waiting} onPagesChanged={onPagesChanged} />;
@@ -87,6 +92,7 @@ export default function ChatPageView({
       </div>
     );
   if (page.kind === "video-picks") return <VideoPicksPage />;
+  if (page.kind === "webinar-calendar") return <WebinarCalendarPage onOpenRoom={onOpenRoom} />;
   if (page.kind === "embed" && page.embedUrl)
     return <EmbedPage page={page} canManage={canManage} onPagesChanged={onPagesChanged} />;
   return <LinksPage key={page.id} page={page} canManage={canManage} onPagesChanged={onPagesChanged} />;

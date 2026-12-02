@@ -40,6 +40,38 @@ await db.query(
   "insert into public.member_entitlements(person_id, entitlement_key, product_key, purchase_id, granted_by) values($1, 'gainers', 'booker-stock-club', $2, 'stripe'), ($1, 'club-room', 'booker-stock-club', $2, 'stripe')",
   [claireId, clairePurchaseId],
 );
+
+// #583: Seed a ShortScout-only sign-in member with a distinct ShortScout user ID (subject != account_id),
+// a bot with a matching name prefix (must never appear in search), and a Rob Booker account with a bridged ShortScout link.
+const riverAccountId = '00000000-0000-4000-8000-000000000098';
+const riverSubject = '55555555-5555-4555-8555-555555555598';
+await db.query("insert into public.chat_accounts(id, created_at) values($1, '2026-10-15T19:30:00Z') on conflict do nothing", [riverAccountId]);
+await db.query("insert into public.chat_provider_identities(provider, subject, account_id, membership_level) values('shortscout', $1, $2, 'mastermind')", [riverSubject, riverAccountId]);
+await db.query("select longboard_chat_link_member($1, 'River Pine', null)", [riverAccountId]);
+
+const riverBotId = '00000000-0000-4000-8000-000000000096';
+const riverBotSubject = '55555555-5555-4555-8555-555555555596';
+await db.query('insert into public.chat_accounts(id) values($1) on conflict do nothing', [riverBotId]);
+await db.query("insert into public.chat_provider_identities(provider, subject, account_id, membership_level) values('shortscout', $1, $2, 'mastermind')", [riverBotSubject, riverBotId]);
+await db.query("select longboard_chat_link_member($1, 'River Bot', null)", [riverBotId]);
+await db.query("insert into public.chat_bot_accounts(account_id, allowed_rooms) values($1, array['developers']) on conflict do nothing", [riverBotId]);
+
+const evan = { id: '00000000-0000-4000-8000-000000000005', email: 'evan@example.test', name: 'Evan Linked' };
+const evanSourceId = '00000000-0000-4000-8000-000000000097';
+const evanSubject = '55555555-5555-4555-8555-555555555505';
+await db.query('insert into auth.users(id) values($1) on conflict do nothing', [evan.id]);
+await db.query("insert into profiles(id,email,role) values($1,$2,'user') on conflict do nothing", [evan.id, evan.email]);
+await db.query('insert into chat_accounts(id,longboard_user_id) values($1,$1) on conflict do nothing', [evan.id]);
+evan.member = (await db.query('select longboard_chat_link_member($1,$2,null) m', [evan.id, evan.name])).rows[0].m;
+evan.session = crypto.randomUUID();
+await db.query('insert into auth.sessions(id,user_id) values($1,$2)', [evan.session, evan.id]);
+evan.token = [{ alg: 'HS256', typ: 'JWT' }, { sub: evan.id, session_id: evan.session, role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 86400, aud: 'authenticated' }, 'signature']
+  .map((x) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).toString('base64url')).join('.');
+people.push(evan);
+users.set(evan.token, evan);
+await db.query('insert into public.chat_accounts(id) values($1) on conflict do nothing', [evanSourceId]);
+await db.query("insert into public.chat_provider_identities(provider, subject, account_id, membership_level) values('shortscout', $1, $2, 'mastermind')", [evanSubject, evanSourceId]);
+await db.query('insert into public.chat_shortscout_membership_links(lb_account_id, source_account_id, subject) values($1, $2, $3)', [evan.id, evanSourceId, evanSubject]);
 `;
 
 const target = new URL(`.chat-member-management-fixture-${process.pid}.mjs`, import.meta.url);

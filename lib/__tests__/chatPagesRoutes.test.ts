@@ -161,6 +161,16 @@ describe("/api/chat/pages", () => {
     expect((await pagesRoute.DELETE(req(`/api/chat/pages?id=${PAGE}`, "DELETE"))).status).toBe(200);
     expect(eqs(writes()[0])).toEqual({ id: PAGE, built_in: false });
   });
+  it("neither members nor admins can add or suggest a built-in webinar-calendar page (#584)", async () => {
+    for (const person of [access(), access({ admin: true })]) {
+      mock.auth.mockResolvedValue(person);
+      const res = await pagesRoute.POST(
+        req("/api/chat/pages", "POST", { name: "Calendar of Events", kind: "webinar-calendar" }),
+      );
+      expect(res.status).toBe(400);
+    }
+    expect(writes()).toEqual([]);
+  });
 });
 
 describe("/api/chat/pages/links (shared)", () => {

@@ -392,8 +392,20 @@ try {
   assert.equal(adminPhoneOverflow, false, 'admin schedule page has no sideways scroll at 390px');
   await adminCtx.close();
 
-  // 4. Member (Bob) opens the chat room header three-dots menu, clicks "Webinar calendar", and checks /chat/calendar.
+  // 4. Member (Bob) checks Pages entry "Calendar of Events", room header three-dots menu item,
+  //    in-chat desktop (light & dark), in-chat phone (390px), and /chat/calendar with real webinar names.
+  await bobCtx.setCookie({ name: 'longboard-chat-theme', value: 'light', domain: 'localhost', path: '/' });
+  await bobPage.evaluate(() => {
+    try { localStorage.setItem('longboard-public-chat-theme-v1', 'light'); } catch {}
+  });
   await bobPage.goto(`${base}/chat?room=main`, { waitUntil: 'domcontentloaded' });
+  await bobPage.waitForSelector('nav[aria-label="Chat rooms"] a[data-chat-page="calendar-of-events"]', { timeout: 60000 });
+  const sidebarEntryText = await bobPage.$eval(
+    'nav[aria-label="Chat rooms"] a[data-chat-page="calendar-of-events"]',
+    (el) => el.textContent?.trim(),
+  );
+  assert.equal(sidebarEntryText, 'Calendar of Events', 'Pages sidebar lists built-in "Calendar of Events"');
+
   await bobPage.waitForSelector('header[data-dm="false"] button[aria-label="Chat settings"]', { timeout: 60000 });
   await bobPage.waitForFunction(
     () => {
@@ -403,10 +415,10 @@ try {
     { timeout: 30000 },
   );
   await bobPage.click('header[data-dm="false"] button[aria-label="Chat settings"]');
-  await bobPage.waitForSelector('a[href="/chat/calendar"]', { timeout: 15000 });
-  await bobPage.$eval('a[href="/chat/calendar"]', (el) => el.scrollIntoView({ block: 'center' }));
+  await bobPage.waitForSelector('[data-menu-webinar-calendar="true"]', { timeout: 15000 });
+  await bobPage.$eval('[data-menu-webinar-calendar="true"]', (el) => el.scrollIntoView({ block: 'center' }));
 
-  const menuLinkText = await bobPage.$eval('a[href="/chat/calendar"]', (el) => el.textContent?.trim());
+  const menuLinkText = await bobPage.$eval('[data-menu-webinar-calendar="true"]', (el) => el.textContent?.trim());
   assert.equal(menuLinkText, 'Webinar calendar', 'three-dots menu item is labelled "Webinar calendar"');
 
   if (shots) {
@@ -414,15 +426,173 @@ try {
     await bobPage.screenshot({ path: `${shots}/header-menu.png` });
   }
 
-  await bobPage.click('a[href="/chat/calendar"]');
-  await bobPage.waitForSelector('[data-calendar-room="club"]', { timeout: 30000 });
-  assert.ok(bobPage.url().endsWith('/chat/calendar'), 'menu item opens /chat/calendar');
+  // Clicking the three-dots menu item opens Calendar of Events INSIDE the chat (not /chat/calendar, no iframe).
+  await bobPage.click('[data-menu-webinar-calendar="true"]');
+  await bobPage.waitForSelector('[data-webinar-calendar="ready"] [data-calendar-room="club"]', { timeout: 30000 });
+  assert.equal(new URL(bobPage.url()).pathname, '/chat', 'menu item stays inside /chat');
+  assert.equal(new URL(bobPage.url()).searchParams.get('page'), 'calendar-of-events', 'menu item opens page=calendar-of-events');
+  assert.equal(
+    await bobPage.$eval('nav[aria-label="Chat rooms"] a[data-chat-page="calendar-of-events"]', (el) => el.getAttribute('aria-current')),
+    'page',
+    'Calendar of Events sidebar row is active',
+  );
+  assert.equal(await bobPage.$('[data-webinar-calendar] iframe'), null, 'in-chat calendar does NOT use an iframe');
 
-  // Verify Bob sees ONLY rooms he can open: Booker Stock Club & LB (NOT SS).
+  // Verify signed-out API returns 401 + no-store, and signed-in API returns 200 + no-store.
+  const signedOutApi = await fetch(`${base}/api/chat/pages/webinar-calendar`);
+  assert.equal(signedOutApi.status, 401, 'signed-out /api/chat/pages/webinar-calendar returns 401');
+  assert.equal(signedOutApi.headers.get('cache-control'), 'no-store', '401 response has Cache-Control: no-store');
+  const bobApiRes = await bobPage.evaluate(async () => {
+    const r = await fetch('/api/chat/pages/webinar-calendar', { cache: 'no-store' });
+    return { status: r.status, cache: r.headers.get('cache-control'), body: await r.json() };
+  });
+  assert.equal(bobApiRes.status, 200, 'signed-in /api/chat/pages/webinar-calendar returns 200');
+  assert.equal(bobApiRes.cache, 'no-store', '200 response has Cache-Control: no-store');
+  assert.deepEqual(bobApiRes.body.rooms.map((r) => r.slug), ['club', 'main'], 'API returns only Bob allowed rooms');
+
+  // Verify Bob sees ONLY rooms he can open with REAL webinar names on the in-chat page.
+  const inChatRooms = await bobPage.$$eval('[data-webinar-calendar="ready"] [data-calendar-room]', (els) =>
+    els.map((el) => ({
+      slug: el.getAttribute('data-calendar-room'),
+      heading: el.querySelector('h3')?.textContent?.trim(),
+      openLink: el.querySelector('a[href^="/chat?room="]')?.textContent?.trim(),
+    })),
+  );
+  assert.deepEqual(inChatRooms, [
+    { slug: 'club', heading: 'Weekly Market Briefing', openLink: 'Open Booker Stock Club →' },
+    { slug: 'main', heading: 'Boardroom Morning Call', openLink: 'Open LB →' },
+  ]);
+  const inChatText = await bobPage.$eval('[data-webinar-calendar="ready"]', (el) => el.innerText);
+  assert.ok(!inChatText.includes('Mastermind Live Trading'), 'SS series is hidden from Bob in chat');
+  assert.ok(!inChatText.includes('shortscout.ics'), 'SS feed link is not hinted at for Bob in chat');
+
+  // Verify in-chat Booker Stock Club card: schedule, next 3 dates, 3 buttons (>=44px), target/rel, subscription note.
+  const inChatClub = await bobPage.$eval('[data-webinar-calendar="ready"] [data-calendar-room="club"]', (el) => ({
+    text: el.innerText.replace(/\s+/g, ' '),
+    dates: [...el.querySelectorAll('li')].map((li) => li.innerText.replace(/\s+/g, ' ').trim()),
+    links: [...el.querySelectorAll('a')].map((a) => ({
+      text: a.textContent?.trim(),
+      href: a.getAttribute('href'),
+      target: a.getAttribute('target'),
+      rel: a.getAttribute('rel'),
+      height: Math.round(a.getBoundingClientRect().height),
+    })),
+  }));
+  assert.ok(
+    inChatClub.text.includes('Mondays, Wednesdays and Fridays at 7:15 AM Central'),
+    `expected plain-English schedule in in-chat club card: ${inChatClub.text}`,
+  );
+  assert.ok(
+    inChatClub.text.includes(
+      'Subscribe once. If a webinar moves or is cancelled, your calendar updates by itself (it can take up to a day).',
+    ),
+    'expected subscription note in in-chat club card',
+  );
+  assert.equal(inChatClub.dates.length, 3, `expected 3 next dates in chat, got ${JSON.stringify(inChatClub.dates)}`);
+  const inChatApple = inChatClub.links.find((l) => l.text === 'Apple Calendar / Outlook');
+  const inChatGoogle = inChatClub.links.find((l) => l.text === 'Google Calendar');
+  const inChatDownload = inChatClub.links.find((l) => l.text === 'Download file');
+  assert.equal(inChatApple?.href, 'webcal://chat.robbooker.com/calendar/club.ics');
+  assert.equal(inChatApple?.target, null, 'webcal:// link uses plain href without target=_blank');
+  assert.equal(
+    inChatGoogle?.href,
+    'https://calendar.google.com/calendar/r?cid=webcal%3A%2F%2Fchat.robbooker.com%2Fcalendar%2Fclub.ics',
+  );
+  assert.equal(inChatGoogle?.target, '_blank', 'Google Calendar opens in new tab');
+  assert.equal(inChatGoogle?.rel, 'noopener noreferrer');
+  assert.equal(inChatDownload?.href, 'https://chat.robbooker.com/calendar/club.ics');
+  assert.equal(inChatDownload?.target, '_blank');
+  assert.equal(inChatDownload?.rel, 'noopener noreferrer');
+  for (const btn of [inChatApple, inChatGoogle, inChatDownload]) {
+    assert.ok(btn.height >= 44, `button "${btn.text}" must be >= 44px tall, got ${btn.height}`);
+  }
+
+  if (shots) {
+    await sleep(300);
+    await bobPage.screenshot({ path: `${shots}/in-chat-calendar-desktop-light.png` });
+  }
+
+  // Also test clicking the Pages sidebar entry directly after returning to a room.
+  await bobPage.click('[data-webinar-calendar="ready"] [data-calendar-room="main"] a[href="/chat?room=main"]');
+  await bobPage.waitForFunction(() => !document.querySelector('[data-webinar-calendar]'), { timeout: 15000 });
+  await bobPage.click('nav[aria-label="Chat rooms"] a[data-chat-page="calendar-of-events"]');
+  await bobPage.waitForSelector('[data-webinar-calendar="ready"] [data-calendar-room="club"]', { timeout: 20000 });
+
+  // Dark theme check & screenshot on desktop.
+  await bobCtx.setCookie({ name: 'longboard-chat-theme', value: 'dark', domain: 'localhost', path: '/' });
+  await bobPage.evaluate(() => {
+    try { localStorage.setItem('longboard-public-chat-theme-v1', 'dark'); } catch {}
+  });
+  await bobPage.goto(`${base}/chat?page=calendar-of-events`, { waitUntil: 'domcontentloaded' });
+  await bobPage.waitForSelector('[data-webinar-calendar="ready"] [data-calendar-room="club"]', { timeout: 30000 });
+  const darkCheck = await bobPage.evaluate(() => {
+    const el = document.querySelector('[data-webinar-calendar]');
+    const scope = el?.closest('[data-theme]');
+    const s = el ? getComputedStyle(el) : null;
+    return {
+      theme: scope?.getAttribute('data-theme'),
+      bg: s?.backgroundColor ?? null,
+      ink: s?.color ?? null,
+    };
+  });
+  assert.equal(darkCheck.theme, 'dark', 'in-chat calendar respects dark chat theme');
+  const rgbSum = (c) => (c?.match(/\d+/g) ?? []).slice(0, 3).map(Number).reduce((a, b) => a + b, 0);
+  assert.ok(rgbSum(darkCheck.bg) < 200 && rgbSum(darkCheck.ink) > 500, `expected dark bg and light ink, got ${JSON.stringify(darkCheck)}`);
+  if (shots) {
+    await sleep(350);
+    await bobPage.screenshot({ path: `${shots}/in-chat-calendar-desktop-dark.png` });
+  }
+
+  // Phone viewport (390px) check & screenshot for in-chat Calendar of Events page (light theme).
+  await bobCtx.setCookie({ name: 'longboard-chat-theme', value: 'light', domain: 'localhost', path: '/' });
+  await bobPage.evaluate(() => {
+    try { localStorage.setItem('longboard-public-chat-theme-v1', 'light'); } catch {}
+  });
+  await bobPage.setViewport(phone);
+  await bobPage.goto(`${base}/chat?page=calendar-of-events`, { waitUntil: 'domcontentloaded' });
+  await bobPage.waitForSelector('[data-webinar-calendar="ready"] [data-calendar-room="club"]', { timeout: 30000 });
+  await sleep(300);
+  const inChatPhoneCheck = await bobPage.evaluate(() => {
+    const el = document.querySelector('[data-webinar-calendar]');
+    const btnHeights = [...el.querySelectorAll('[data-calendar-room="club"] a')].filter((a) => !a.getAttribute('href')?.startsWith('/chat?room=')).map((a) => Math.round(a.getBoundingClientRect().height));
+    return {
+      docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+      paneOverflow: el.scrollWidth > el.clientWidth,
+      btnHeights,
+    };
+  });
+  assert.equal(inChatPhoneCheck.docOverflow, false, 'in-chat calendar has no document sideways scroll at 390px');
+  assert.equal(inChatPhoneCheck.paneOverflow, false, 'in-chat calendar pane has no sideways scroll at 390px');
+  for (const h of inChatPhoneCheck.btnHeights) {
+    assert.ok(h >= 44, `phone button height must be >= 44px, got ${h}`);
+  }
+  if (shots) {
+    await sleep(250);
+    await bobPage.screenshot({ path: `${shots}/in-chat-calendar-phone.png` });
+  }
+
+  // Now check standalone /chat/calendar directly with the new real webinar headings.
+  await bobPage.setViewport(desktop);
+  await bobPage.goto(`${base}/chat/calendar`, { waitUntil: 'networkidle0' });
+  await bobPage.waitForSelector('[data-calendar-room="club"]', { timeout: 30000 });
+  assert.ok(bobPage.url().endsWith('/chat/calendar'), 'standalone /chat/calendar loads');
+
+  // Verify Bob sees ONLY rooms he can open: Booker Stock Club & LB (NOT SS), with real webinar names.
   const bobRooms = await bobPage.$$eval('[data-calendar-room]', (els) =>
     els.map((el) => el.getAttribute('data-calendar-room')),
   );
   assert.deepEqual(bobRooms, ['club', 'main'], `Bob should see only club and main, got ${JSON.stringify(bobRooms)}`);
+  const bobHeadings = await bobPage.$$eval('[data-calendar-room]', (els) =>
+    els.map((el) => ({
+      slug: el.getAttribute('data-calendar-room'),
+      heading: el.querySelector('h2')?.textContent?.trim(),
+      openLink: el.querySelector('a[href^="/chat?room="]')?.textContent?.trim(),
+    })),
+  );
+  assert.deepEqual(bobHeadings, [
+    { slug: 'club', heading: 'Weekly Market Briefing', openLink: 'Open Booker Stock Club →' },
+    { slug: 'main', heading: 'Boardroom Morning Call', openLink: 'Open LB →' },
+  ]);
   const bobPageText = await bobPage.evaluate(() => document.body.innerText);
   assert.ok(!bobPageText.includes('Mastermind Live Trading'), 'SS series is hidden from Bob');
   assert.ok(!bobPageText.includes('shortscout.ics'), 'SS feed link is not hinted at for Bob');
@@ -498,12 +668,26 @@ try {
   }
   await bobCtx.close();
 
-  // 5. Mallory (no Boardroom, no ShortScout) sees ONLY Booker Stock Club on /chat/calendar.
+  // 5. Mallory (no Boardroom, no ShortScout) sees ONLY Booker Stock Club on both in-chat Calendar of Events and /chat/calendar.
   const malloryCtx = await browser.createBrowserContext();
   const malloryPage = await malloryCtx.newPage();
   watchErrors(malloryPage);
   await malloryPage.setViewport(desktop);
-  await signIn(malloryPage, base, 'mallory@example.test');
+  await signIn(malloryPage, base, 'mallory@example.test', { composer: 'textarea[aria-label="Message Social"]' });
+
+  // In-chat Calendar of Events page for Mallory.
+  await malloryPage.goto(`${base}/chat?page=calendar-of-events`, { waitUntil: 'domcontentloaded' });
+  await malloryPage.waitForSelector('[data-webinar-calendar="ready"] [data-calendar-room="club"]', { timeout: 30000 });
+  const malloryInChatRooms = await malloryPage.$$eval('[data-webinar-calendar="ready"] [data-calendar-room]', (els) =>
+    els.map((el) => el.getAttribute('data-calendar-room')),
+  );
+  assert.deepEqual(malloryInChatRooms, ['club'], `Mallory should see only club in chat, got ${JSON.stringify(malloryInChatRooms)}`);
+  const malloryInChatText = await malloryPage.$eval('[data-webinar-calendar="ready"]', (el) => el.innerText);
+  assert.ok(malloryInChatText.includes('Weekly Market Briefing'), 'Mallory sees club real webinar name in chat');
+  assert.ok(!malloryInChatText.includes('Boardroom Morning Call'), 'LB series hidden from Mallory in chat');
+  assert.ok(!malloryInChatText.includes('Mastermind Live Trading'), 'SS series hidden from Mallory in chat');
+
+  // Standalone /chat/calendar for Mallory.
   await malloryPage.goto(`${base}/chat/calendar`, { waitUntil: 'networkidle0' });
   await malloryPage.waitForSelector('[data-calendar-room="club"]', { timeout: 20000 });
   const malloryRooms = await malloryPage.$$eval('[data-calendar-room]', (els) =>
@@ -530,7 +714,7 @@ try {
   assert.ok(unfolded.includes('VERSION:2.0'));
   assert.ok(unfolded.includes('CALSCALE:GREGORIAN'));
   assert.ok(unfolded.includes('METHOD:PUBLISH'));
-  assert.ok(unfolded.includes('X-WR-CALNAME:Booker Stock Club webinars'));
+  assert.ok(unfolded.includes('X-WR-CALNAME:Weekly Market Briefing'), 'feed X-WR-CALNAME uses real series title');
   assert.ok(unfolded.includes('REFRESH-INTERVAL;VALUE=DURATION:PT1H'));
   assert.ok(unfolded.includes('X-PUBLISHED-TTL:PT1H'));
   assert.ok(unfolded.includes('TZID:America/Chicago'));

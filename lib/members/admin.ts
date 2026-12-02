@@ -14,6 +14,7 @@ import {
   historyActionLabel,
   productLabel,
   roomsBySidebarGroup,
+  shortScoutSignInLevelLabel,
   shortScoutStatusLabel,
   signInMethodLabel,
   type MemberLogAction,
@@ -80,11 +81,17 @@ export function escapeLike(q: string): string {
 const likePattern = (q: string) => `%${escapeLike(q)}%`;
 
 /**
- * Pure case-insensitive partial matcher against email, account name, and chat display name.
+ * Pure case-insensitive partial matcher against email, account name, and chat display name,
+ * plus exact full-UUID matching against ShortScout user ID.
  * Score: 3 = exact match, 2 = starts-with match, 1 = substring match, 0 = no match.
  */
 export function matchMemberSearch(
-  candidate: { email?: string | null; name?: string | null; displayName?: string | null },
+  candidate: {
+    email?: string | null;
+    name?: string | null;
+    displayName?: string | null;
+    shortScoutUserId?: string | null;
+  },
   rawQuery: string,
 ): { matched: boolean; score: number } {
   const q = rawQuery.trim().toLowerCase();
@@ -101,6 +108,13 @@ export function matchMemberSearch(
     } else if (field.includes(q)) {
       best = Math.max(best, 1);
     }
+  }
+  if (
+    UUID_RE.test(q) &&
+    typeof candidate.shortScoutUserId === "string" &&
+    candidate.shortScoutUserId.trim().toLowerCase() === q
+  ) {
+    best = Math.max(best, 3);
   }
   return { matched: best > 0, score: best };
 }
@@ -183,6 +197,8 @@ export type MemberDetail = {
     status: ShortScoutDisplayStatus;
     label: string;
     note: string;
+    userId: string | null;
+    signInOnly: boolean;
   };
   roomGroups: MemberRoomGroup[];
   purchases: MemberPurchaseRow[];
@@ -198,8 +214,8 @@ export type MemberDetail = {
 type ProfileRow = { id: string; email: string; role: string; created_at?: string | null };
 type ChatAccountRow = { id: string; longboard_user_id: string | null; created_at?: string | null };
 type ChatMemberRow = { id: string; user_id: string; display_name: string; created_at?: string | null; merged_into?: string | null };
-type ShortScoutIdentityRow = { account_id: string; membership_level?: string | null };
-type ShortScoutLinkRow = { lb_account_id: string };
+type ShortScoutIdentityRow = { account_id: string; subject?: string | null; membership_level?: string | null };
+type ShortScoutLinkRow = { lb_account_id: string; source_account_id?: string | null; subject?: string | null };
 type BotRow = { account_id: string; allowed_rooms?: string[] | null };
 
 function computeSignInMethods(opts: {
@@ -229,9 +245,10 @@ function earliestIso(values: (string | null | undefined)[]): string | null {
 }
 
 /**
- * Search across profiles (email), member_people (email, name), and longboard_chat_members
- * (display_name). Merges multi-table matches into one summary per person, ranked and capped at 25.
- * Never logs the query or any member PII.
+ * Search across profiles (email), member_people (email, name), longboard_chat_members
+ * (display_name), and (for full UUID queries) ShortScout user IDs in chat_provider_identities
+ * and active chat_shortscout_membership_links. Merges multi-table matches into one summary per
+ * person, excludes bot accounts, and caps results at 25. Never logs the query or any member PII.
  */
 export async function searchMembers(
   db: SupabaseClient,
@@ -242,25 +259,56 @@ export async function searchMembers(
   if (q.length < SEARCH_MIN_CHARS) return { members: [], total: 0, more: 0, moreIsFloor: false };
 
   const pattern = likePattern(q);
-  const [profRes, peopleByEmailRes, peopleByNameRes, chatMembersRes] = await Promise.all([
-    db.from("profiles").select("id, email, role").ilike("email", pattern).order("email", { ascending: true }).limit(SEARCH_POOL_LIMIT),
-    db.from("member_people").select("id, email, name, chat_account_id, created_at").ilike("email", pattern).order("email", { ascending: true }).limit(SEARCH_POOL_LIMIT),
-    db.from("member_people").select("id, email, name, chat_account_id, created_at").ilike("name", pattern).order("name", { ascending: true }).limit(SEARCH_POOL_LIMIT),
-    db.from("longboard_chat_members").select("id, user_id, display_name, created_at").is("merged_into", null).ilike("display_name", pattern).order("display_name", { ascending: true }).limit(SEARCH_POOL_LIMIT),
-  ]);
+  const exactUuid = UUID_RE.test(q) ? q.toLowerCase() : null;
+  const [profRes, peopleByEmailRes, peopleByNameRes, chatMembersRes, ssBySubjectRes, ssLinkBySubjectRes] =
+    await Promise.all([
+      db.from("profiles").select("id, email, role").ilike("email", pattern).order("email", { ascending: true }).limit(SEARCH_POOL_LIMIT),
+      db.from("member_people").select("id, email, name, chat_account_id, created_at").ilike("email", pattern).order("email", { ascending: true }).limit(SEARCH_POOL_LIMIT),
+      db.from("member_people").select("id, email, name, chat_account_id, created_at").ilike("name", pattern).order("name", { ascending: true }).limit(SEARCH_POOL_LIMIT),
+      db.from("longboard_chat_members").select("id, user_id, display_name, created_at").is("merged_into", null).ilike("display_name", pattern).order("display_name", { ascending: true }).limit(SEARCH_POOL_LIMIT),
+      exactUuid
+        ? db.from("chat_provider_identities").select("account_id, subject").eq("provider", "shortscout").eq("subject", exactUuid).limit(SEARCH_POOL_LIMIT)
+        : Promise.resolve({ data: [], error: null }),
+      exactUuid
+        ? db.from("chat_shortscout_membership_links").select("lb_account_id, source_account_id, subject").eq("subject", exactUuid).is("revoked_at", null).limit(SEARCH_POOL_LIMIT)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
 
-  if (profRes.error || peopleByEmailRes.error || peopleByNameRes.error || chatMembersRes.error) {
+  if (
+    profRes.error ||
+    peopleByEmailRes.error ||
+    peopleByNameRes.error ||
+    chatMembersRes.error ||
+    ssBySubjectRes.error ||
+    ssLinkBySubjectRes.error
+  ) {
     throw new Error("members_unavailable");
   }
 
   const profilesMap = new Map<string, ProfileRow>();
   const peopleById = new Map<string, MemberPerson>();
   const chatMemberByAccount = new Map<string, ChatMemberRow>();
+  const shortScoutSubjectByAccount = new Map<string, string>();
+  const bridgedSourceAccounts = new Set<string>();
+  const seedShortScoutAccountIds = new Set<string>();
 
   for (const row of (profRes.data ?? []) as ProfileRow[]) profilesMap.set(row.id, row);
   for (const row of (peopleByEmailRes.data ?? []) as MemberPerson[]) peopleById.set(row.id, row);
   for (const row of (peopleByNameRes.data ?? []) as MemberPerson[]) peopleById.set(row.id, row);
   for (const row of (chatMembersRes.data ?? []) as ChatMemberRow[]) chatMemberByAccount.set(row.user_id, row);
+  for (const row of (ssBySubjectRes.data ?? []) as ShortScoutIdentityRow[]) {
+    if (row.account_id) {
+      seedShortScoutAccountIds.add(row.account_id);
+      if (row.subject) shortScoutSubjectByAccount.set(row.account_id, row.subject);
+    }
+  }
+  for (const row of (ssLinkBySubjectRes.data ?? []) as ShortScoutLinkRow[]) {
+    if (row.lb_account_id) {
+      seedShortScoutAccountIds.add(row.lb_account_id);
+      if (row.subject) shortScoutSubjectByAccount.set(row.lb_account_id, row.subject);
+    }
+    if (row.source_account_id) bridgedSourceAccounts.add(row.source_account_id);
+  }
 
   const moreIsFloor =
     (profRes.data?.length ?? 0) >= SEARCH_POOL_LIMIT ||
@@ -268,13 +316,19 @@ export async function searchMembers(
     (peopleByNameRes.data?.length ?? 0) >= SEARCH_POOL_LIMIT ||
     (chatMembersRes.data?.length ?? 0) >= SEARCH_POOL_LIMIT;
 
-  if (profilesMap.size === 0 && peopleById.size === 0 && chatMemberByAccount.size === 0) {
+  if (
+    profilesMap.size === 0 &&
+    peopleById.size === 0 &&
+    chatMemberByAccount.size === 0 &&
+    seedShortScoutAccountIds.size === 0
+  ) {
     return { members: [], total: 0, more: 0, moreIsFloor: false };
   }
 
   // Step 2: cross-link ONLY the matched records so one person across tables merges into one row.
   const seedChatAccountIds = new Set<string>([
     ...chatMemberByAccount.keys(),
+    ...seedShortScoutAccountIds,
     ...[...peopleById.values()].map((p) => p.chat_account_id).filter((id): id is string => typeof id === "string"),
   ]);
   const seedProfileIds = new Set<string>(profilesMap.keys());
@@ -341,7 +395,7 @@ export async function searchMembers(
   }
 
   // Gather all known chat account IDs across every linked person so we can fetch display names, SS flags, and bots.
-  const allChatAccountIds = new Set<string>([...chatAccountsById.keys()]);
+  const allChatAccountIds = new Set<string>([...chatAccountsById.keys(), ...seedChatAccountIds]);
   for (const p of peopleById.values()) {
     if (p.chat_account_id) allChatAccountIds.add(p.chat_account_id);
   }
@@ -359,8 +413,8 @@ export async function searchMembers(
   const liveLink = (query: any) => query.is("revoked_at", null);
   const [moreChatMembersRes, ssDirectRes, ssLinkRes, botsRes] = await Promise.all([
     selectIn(db, "longboard_chat_members", "id, user_id, display_name, created_at", "user_id", allAccountList, unmerged),
-    selectIn(db, "chat_provider_identities", "account_id", "account_id", allAccountList, shortscoutOnly),
-    selectIn(db, "chat_shortscout_membership_links", "lb_account_id", "lb_account_id", allAccountList, liveLink),
+    selectIn(db, "chat_provider_identities", "account_id, subject", "account_id", allAccountList, shortscoutOnly),
+    selectIn(db, "chat_shortscout_membership_links", "lb_account_id, source_account_id, subject", "lb_account_id", allAccountList, liveLink),
     selectIn(db, "chat_bot_accounts", "account_id", "account_id", allAccountList),
   ]);
 
@@ -371,10 +425,16 @@ export async function searchMembers(
   for (const row of (moreChatMembersRes.data ?? []) as ChatMemberRow[]) {
     chatMemberByAccount.set(row.user_id, row);
   }
-  const shortScoutAccounts = new Set<string>([
-    ...((ssDirectRes.data ?? []) as ShortScoutIdentityRow[]).map((r) => r.account_id),
-    ...((ssLinkRes.data ?? []) as ShortScoutLinkRow[]).map((r) => r.lb_account_id),
-  ]);
+  const shortScoutAccounts = new Set<string>([...shortScoutSubjectByAccount.keys()]);
+  for (const row of (ssDirectRes.data ?? []) as ShortScoutIdentityRow[]) {
+    shortScoutAccounts.add(row.account_id);
+    if (row.subject) shortScoutSubjectByAccount.set(row.account_id, row.subject);
+  }
+  for (const row of (ssLinkRes.data ?? []) as ShortScoutLinkRow[]) {
+    shortScoutAccounts.add(row.lb_account_id);
+    if (row.subject) shortScoutSubjectByAccount.set(row.lb_account_id, row.subject);
+    if (row.source_account_id) bridgedSourceAccounts.add(row.source_account_id);
+  }
   const botAccounts = new Set<string>(((botsRes.data ?? []) as BotRow[]).map((r) => r.account_id));
 
   // Build lookup indexes for merging.
@@ -394,9 +454,15 @@ export async function searchMembers(
   const consumedChatAccountIds = new Set<string>();
   const candidates: { summary: MemberSummary; score: number; sortKey: string }[] = [];
 
-  const pushIfMatched = (summary: MemberSummary) => {
+  const pushIfMatched = (summary: MemberSummary, shortScoutUserId?: string | null) => {
+    if (summary.isBot) return;
     const check = matchMemberSearch(
-      { email: summary.email, name: summary.name, displayName: summary.displayName },
+      {
+        email: summary.email,
+        name: summary.name,
+        displayName: summary.displayName,
+        shortScoutUserId,
+      },
       q,
     );
     if (!check.matched) return;
@@ -417,19 +483,22 @@ export async function searchMembers(
     const resolvedChatId = chatAccountId ?? person?.chat_account_id ?? null;
     const chatMember = resolvedChatId ? chatMemberByAccount.get(resolvedChatId) : undefined;
 
-    pushIfMatched({
-      memberKey: `lb:${profile.id}`,
-      name: person?.name ?? null,
-      email,
-      displayName: chatMember?.display_name ?? null,
-      signInMethods: computeSignInMethods({
-        hasLongboard: true,
-        hasShortScout: Boolean(resolvedChatId && shortScoutAccounts.has(resolvedChatId)),
-        hasMemberPerson: Boolean(person),
-      }),
-      hasChatProfile: Boolean(chatMember),
-      isBot: Boolean(resolvedChatId && botAccounts.has(resolvedChatId)),
-    });
+    pushIfMatched(
+      {
+        memberKey: `lb:${profile.id}`,
+        name: person?.name ?? null,
+        email,
+        displayName: chatMember?.display_name ?? null,
+        signInMethods: computeSignInMethods({
+          hasLongboard: true,
+          hasShortScout: Boolean(resolvedChatId && shortScoutAccounts.has(resolvedChatId)),
+          hasMemberPerson: Boolean(person),
+        }),
+        hasChatProfile: Boolean(chatMember),
+        isBot: Boolean(resolvedChatId && botAccounts.has(resolvedChatId)),
+      },
+      resolvedChatId ? shortScoutSubjectByAccount.get(resolvedChatId) ?? null : null,
+    );
   }
 
   // 2. Non-Longboard member_people rows (buyers, manual grants, club/door sign-ups).
@@ -439,39 +508,51 @@ export async function searchMembers(
     if (chatAccountId) consumedChatAccountIds.add(chatAccountId);
     const chatMember = chatAccountId ? chatMemberByAccount.get(chatAccountId) : undefined;
 
-    pushIfMatched({
-      memberKey: `mp:${person.id}`,
-      name: person.name ?? null,
-      email: normalizeEmail(person.email) ?? person.email,
-      displayName: chatMember?.display_name ?? null,
-      signInMethods: computeSignInMethods({
-        hasLongboard: false,
-        hasShortScout: Boolean(chatAccountId && shortScoutAccounts.has(chatAccountId)),
-        hasMemberPerson: true,
-      }),
-      hasChatProfile: Boolean(chatMember),
-      isBot: Boolean(chatAccountId && botAccounts.has(chatAccountId)),
-    });
+    pushIfMatched(
+      {
+        memberKey: `mp:${person.id}`,
+        name: person.name ?? null,
+        email: normalizeEmail(person.email) ?? person.email,
+        displayName: chatMember?.display_name ?? null,
+        signInMethods: computeSignInMethods({
+          hasLongboard: false,
+          hasShortScout: Boolean(chatAccountId && shortScoutAccounts.has(chatAccountId)),
+          hasMemberPerson: true,
+        }),
+        hasChatProfile: Boolean(chatMember),
+        isBot: Boolean(chatAccountId && botAccounts.has(chatAccountId)),
+      },
+      chatAccountId ? shortScoutSubjectByAccount.get(chatAccountId) ?? null : null,
+    );
   }
 
-  // 3. Standalone chat accounts (e.g. ShortScout-only members matched by chat display name).
-  for (const [accountId, chatMember] of chatMemberByAccount.entries()) {
+  // 3. Standalone chat accounts (e.g. ShortScout-only members matched by chat name or ShortScout user ID).
+  const standaloneAccountIds = new Set<string>([
+    ...chatMemberByAccount.keys(),
+    ...seedShortScoutAccountIds,
+  ]);
+  for (const accountId of standaloneAccountIds) {
     if (consumedChatAccountIds.has(accountId)) continue;
+    if (bridgedSourceAccounts.has(accountId)) continue;
     const acct = chatAccountsById.get(accountId);
     if (acct?.longboard_user_id && profilesMap.has(acct.longboard_user_id)) continue;
-    pushIfMatched({
-      memberKey: `ca:${accountId}`,
-      name: null,
-      email: null,
-      displayName: chatMember.display_name,
-      signInMethods: computeSignInMethods({
-        hasLongboard: false,
-        hasShortScout: shortScoutAccounts.has(accountId),
-        hasMemberPerson: false,
-      }),
-      hasChatProfile: true,
-      isBot: botAccounts.has(accountId),
-    });
+    const chatMember = chatMemberByAccount.get(accountId);
+    pushIfMatched(
+      {
+        memberKey: `ca:${accountId}`,
+        name: null,
+        email: null,
+        displayName: chatMember?.display_name ?? null,
+        signInMethods: computeSignInMethods({
+          hasLongboard: false,
+          hasShortScout: shortScoutAccounts.has(accountId),
+          hasMemberPerson: false,
+        }),
+        hasChatProfile: Boolean(chatMember),
+        isBot: botAccounts.has(accountId),
+      },
+      shortScoutSubjectByAccount.get(accountId) ?? null,
+    );
   }
 
   candidates.sort((a, b) => {
@@ -580,6 +661,8 @@ export async function getMemberDetail(db: SupabaseClient, rawMemberKey: string):
     chatMemberRes,
     botRes,
     shortscoutRpcRes,
+    directSsRes,
+    linkedSsRes,
     activeKeysRpcRes,
     logByUserRes,
     logByPersonRes,
@@ -608,6 +691,22 @@ export async function getMemberDetail(db: SupabaseClient, rawMemberKey: string):
     chatAccountId
       ? db.rpc("chat_member_manager_shortscout", { p_account: chatAccountId })
       : Promise.resolve({ data: { mode: "absent" }, error: null }),
+    chatAccountId
+      ? db
+          .from("chat_provider_identities")
+          .select("subject")
+          .eq("account_id", chatAccountId)
+          .eq("provider", "shortscout")
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+    chatAccountId
+      ? db
+          .from("chat_shortscout_membership_links")
+          .select("subject")
+          .eq("lb_account_id", chatAccountId)
+          .is("revoked_at", null)
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
     chatAccountId
       ? db.rpc("member_account_entitlements", { p_account: chatAccountId })
       : email
@@ -688,9 +787,25 @@ export async function getMemberDetail(db: SupabaseClient, rawMemberKey: string):
   }
 
   // ShortScout state via the EXACT same copy reader used by requireChatUser.
-  const rawShortScout = shortscoutRpcRes.error ? null : (shortscoutRpcRes.data as { mode?: string } | null);
+  const rawShortScout = shortscoutRpcRes.error
+    ? null
+    : (shortscoutRpcRes.data as { mode?: string; binding?: { subject?: string; bridged?: boolean } } | null);
+  const directShortScoutSubject =
+    !directSsRes.error && typeof (directSsRes.data as { subject?: unknown } | null)?.subject === "string"
+      ? (directSsRes.data as { subject: string }).subject.trim() || null
+      : null;
+  const linkedShortScoutSubject =
+    !linkedSsRes.error && typeof (linkedSsRes.data as { subject?: unknown } | null)?.subject === "string"
+      ? (linkedSsRes.data as { subject: string }).subject.trim() || null
+      : null;
+  const bindingSubject =
+    typeof rawShortScout?.binding?.subject === "string" && rawShortScout.binding.subject.trim()
+      ? rawShortScout.binding.subject.trim()
+      : null;
+  const shortscoutUserId = bindingSubject ?? directShortScoutSubject ?? linkedShortScoutSubject;
   const renewal = shortScoutFromCopy(rawShortScout as Parameters<typeof shortScoutFromCopy>[0]);
-  const hasShortScoutBinding = Boolean(rawShortScout && rawShortScout.mode && rawShortScout.mode !== "absent");
+  const hasShortScoutBinding =
+    Boolean(rawShortScout && rawShortScout.mode && rawShortScout.mode !== "absent") || Boolean(shortscoutUserId);
   const shortscoutLevel = renewal.identity?.membership_level ?? null;
   let shortscoutStatus: ShortScoutDisplayStatus = "not_linked";
   if (shortscoutRpcRes.error || renewal.unavailable) {
@@ -701,6 +816,7 @@ export async function getMemberDetail(db: SupabaseClient, rawMemberKey: string):
     else if (isPaidShortScoutLevel(shortscoutLevel)) shortscoutStatus = "paid";
     else shortscoutStatus = "none";
   }
+  const shortscoutSignInOnly = !profile && !person && hasShortScoutBinding;
 
   // Compute exact active entitlements & rooms via the shared buildChatEntitlements function.
   const now = Date.now();
@@ -796,8 +912,12 @@ export async function getMemberDetail(db: SupabaseClient, rawMemberKey: string):
     canGrantAccess: Boolean(email) && !botRow,
     shortscout: {
       status: shortscoutStatus,
-      label: shortScoutStatusLabel(shortscoutStatus),
+      label: shortscoutSignInOnly
+        ? shortScoutSignInLevelLabel(shortscoutStatus)
+        : shortScoutStatusLabel(shortscoutStatus),
       note: "Managed on the ShortScout site.",
+      userId: shortscoutUserId,
+      signInOnly: shortscoutSignInOnly,
     },
     roomGroups,
     purchases,
