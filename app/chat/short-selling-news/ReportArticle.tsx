@@ -1,4 +1,9 @@
-import type { ReportSection, ShortSellingReport } from "@/lib/shortSellingNews/parse";
+import {
+  extractShortSellingReportTickers,
+  type ReportSection,
+  type ShortSellingReport,
+} from "@/lib/shortSellingNews/parse";
+import CopyStocksButton from "./CopyStocksButton";
 import styles from "./shortSellingNews.module.css";
 
 function countStripLabel(section: ReportSection): string {
@@ -68,6 +73,7 @@ export default function ReportArticle({
   headingLevel?: "h1" | "h2";
 }) {
   const stripSections = report.sections.slice(0, 4);
+  const tickersText = extractShortSellingReportTickers(report).join(", ");
   const HeadlineTag = headingLevel;
   const SectionHeadingTag = headingLevel === "h1" ? "h2" : "h3";
 
@@ -90,6 +96,18 @@ export default function ReportArticle({
               {note}
             </p>
           ))}
+        </div>
+      ) : null}
+
+      {tickersText ? (
+        <div className={styles.stocksBar} data-ssn-stocks>
+          <div className={styles.stocksLine}>
+            <span className={styles.stocksLabel}>Stocks mentioned</span>
+            <span className={styles.stocksList} data-ssn-stocks-list>
+              {tickersText}
+            </span>
+          </div>
+          <CopyStocksButton text={tickersText} className={styles.stocksCopy} />
         </div>
       ) : null}
 

@@ -273,6 +273,14 @@ function ChatHeader({
             <>
               {/* UI-MENUS: three groups — This room, You, App. */}
               <div className={styles.menuSectionLabel}>{inlineDm ? "This conversation" : "This room"}</div>
+              {room === "short-selling-news" && !inlineDm && (
+                <Link className={styles.menuItem} href="/chat/short-selling-news" onClick={close}>
+                  <span className={styles.menuIconLabel}>
+                    <ChatIcon name="external" />
+                    All reports
+                  </span>
+                </Link>
+              )}
               {member && !inlineDm && (
                 <ChatPins
                   key={`pin:${member.id}:${room}`}

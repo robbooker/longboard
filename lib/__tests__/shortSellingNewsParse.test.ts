@@ -5,8 +5,15 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   REPORT_DISCLAIMER,
+  SHORT_SELLING_NEWS_AUTHOR,
+  SHORT_SELLING_NEWS_ROOM,
+  extractShortSellingReportTickers,
+  isShortSellingReportTitleLine,
   parseShortSellingReport,
   parseShortSellingReports,
+  shortSellingReportDateKey,
+  shortSellingReportPageDateKey,
+  shortSellingReportPageHref,
   siteNameForUrl,
 } from "@/lib/shortSellingNews/parse";
 import { withFirstReportHeadline } from "@/lib/shortSellingNews/firstReports";
@@ -471,5 +478,217 @@ Not investment advice. Sources: X + Email`;
       const source = readFileSync(resolve(process.cwd(), rel), "utf8");
       expect(source).not.toContain("dangerouslySetInnerHTML");
     }
+  });
+});
+
+describe("Short Selling News in-room report link helper (#586)", () => {
+  const baseReport = {
+    room: SHORT_SELLING_NEWS_ROOM,
+    author_label: SHORT_SELLING_NEWS_AUTHOR,
+    body: "📉 SHORT SELLING NEWS — Tue Dec 1\n\n🆕 NEW SHORT REPORTS\n• $ACME — Firm: Claim.",
+    created_at: "2026-12-01T12:20:00Z",
+  };
+
+  it("matches reports posted by the Short Selling News bot in short-selling-news and agrees with parser dateKey", () => {
+    expect(shortSellingReportPageDateKey(baseReport)).toBe("2026-12-01");
+    expect(shortSellingReportPageHref(baseReport)).toBe("/chat/short-selling-news/2026-12-01");
+    expect(shortSellingReportPageDateKey(baseReport)).toBe(
+      parseShortSellingReport(baseReport.body, baseReport.created_at).dateKey,
+    );
+
+    // Leading blank lines or title without emoji still match
+    expect(
+      shortSellingReportPageDateKey({
+        ...baseReport,
+        body: "\n\nSHORT SELLING NEWS: Wed Dec 2\n• $XYZ — Note.",
+      }),
+    ).toBe("2026-12-01");
+
+    // Re-run on the same US Central date resolves to the same page
+    const rerun = {
+      ...baseReport,
+      created_at: "2026-12-01T15:05:00Z",
+    };
+    expect(shortSellingReportPageHref(rerun)).toBe("/chat/short-selling-news/2026-12-01");
+  });
+
+  it("rejects non-report notes and split-message continuations", () => {
+    // Bot note that does not start with the title line
+    expect(
+      shortSellingReportPageDateKey({
+        ...baseReport,
+        body: "Today's report is running a few minutes late.",
+      }),
+    ).toBeNull();
+
+    // Continuation half of a split report (does not start with title line)
+    expect(
+      shortSellingReportPageDateKey({
+        ...baseReport,
+        body: "👋 NOTABLE EXITS\n• $PART2 — CFO left in second half.",
+      }),
+    ).toBeNull();
+
+    // Title phrase appearing later in the message (not the first non-empty line)
+    expect(
+      shortSellingReportPageDateKey({
+        ...baseReport,
+        body: "Quick note:\n📉 SHORT SELLING NEWS — Tue Dec 1",
+      }),
+    ).toBeNull();
+
+    expect(isShortSellingReportTitleLine("📉 SHORT SELLING NEWS — Mon Nov 30")).toBe(true);
+    expect(isShortSellingReportTitleLine("Heads up from Short Selling News")).toBe(false);
+  });
+
+  it("computes US Central dateKey accurately across midnight in both CST and CDT", () => {
+    // Winter (CST = UTC-6): 05:59:59Z is 23:59:59 CST on Nov 30; 06:00:00Z is 00:00:00 CST on Dec 1
+    expect(
+      shortSellingReportPageDateKey({
+        ...baseReport,
+        created_at: "2026-12-01T05:59:59Z",
+      }),
+    ).toBe("2026-11-30");
+    expect(
+      shortSellingReportPageDateKey({
+        ...baseReport,
+        created_at: "2026-12-01T06:00:00Z",
+      }),
+    ).toBe("2026-12-01");
+
+    // Summer (CDT = UTC-5): 04:59:59Z is 23:59:59 CDT on Jul 14; 05:00:00Z is 00:00:00 CDT on Jul 15
+    expect(
+      shortSellingReportPageDateKey({
+        ...baseReport,
+        created_at: "2026-07-15T04:59:59Z",
+      }),
+    ).toBe("2026-07-14");
+    expect(
+      shortSellingReportPageDateKey({
+        ...baseReport,
+        created_at: "2026-07-15T05:00:00Z",
+      }),
+    ).toBe("2026-07-15");
+
+    expect(shortSellingReportDateKey("not-a-date")).toBeNull();
+  });
+
+  it("returns null for other rooms, other authors, agents, bot_slug, or deleted/removed/pending posts", () => {
+    // Other rooms (even when the Short Selling News bot posts there, e.g. shortscout)
+    expect(shortSellingReportPageDateKey({ ...baseReport, room: "shortscout" })).toBeNull();
+    expect(shortSellingReportPageDateKey({ ...baseReport, room: "ic-chat" })).toBeNull();
+    expect(shortSellingReportPageDateKey({ ...baseReport, room: null })).toBeNull();
+
+    // Other authors in short-selling-news (e.g. admin note even if it quotes the title)
+    expect(shortSellingReportPageDateKey({ ...baseReport, author_label: "Admin Host" })).toBeNull();
+    expect(shortSellingReportPageDateKey({ ...baseReport, author_label: "Longboard Bot" })).toBeNull();
+    expect(shortSellingReportPageDateKey({ ...baseReport, author_label: "" })).toBeNull();
+
+    // System bot_slug or user-owned agent
+    expect(shortSellingReportPageDateKey({ ...baseReport, bot_slug: "longboard" })).toBeNull();
+    expect(shortSellingReportPageDateKey({ ...baseReport, agent: { id: "a1", name: "Helper" } })).toBeNull();
+
+    // Deleted, removed, or pending messages
+    expect(
+      shortSellingReportPageDateKey({ ...baseReport, deleted_at: "2026-12-01T13:00:00Z" }),
+    ).toBeNull();
+    expect(shortSellingReportPageDateKey({ ...baseReport, removed: true })).toBeNull();
+    expect(shortSellingReportPageDateKey({ ...baseReport, pending: true })).toBeNull();
+  });
+});
+
+describe("Short Selling News stocks mentioned helper (#586 addendum)", () => {
+  it("extracts tickers in first-appearance order, de-duplicated, without $ or exchange prefixes", () => {
+    const dec1 = parseShortSellingReport(DEC_1_RAW, "2026-12-01T12:20:00Z");
+    expect(extractShortSellingReportTickers(dec1)).toEqual([
+      "INDIGO",
+      "NVDA",
+      "BETA",
+      "BLLN",
+      "ABVX",
+      "FCCN",
+      "DEZ",
+      "GRGD",
+      "EMAT",
+      "BMM",
+      "SIVE",
+      "ZM",
+      "CAPR",
+      "PODD",
+      "QMCO",
+      "NTNX",
+      "BMY",
+      "LIF",
+      "PYPL",
+      "ECVT",
+      "ACIW",
+      "WGS",
+    ]);
+  });
+
+  it("splits joined tickers, reads $TICKER in item text, and handles dotted symbols", () => {
+    const raw = `📉 SHORT SELLING NEWS — Wed Dec 2
+🆕 NEW SHORT REPORTS
+• $AAA / $BBB (NASDAQ) — Firm One: Compares them with $CCC and $BRK.B.
+• $DEZ.DE (XETRA) — NINGI Research: Follow-up on $AAA's supplier ($F) and $XYZ.1.
+💬 WORTH A LOOK
+• Spruce Point on SoftBank's involvement with $TEM amid circular-financing talk, citing $220M and $7.27M figures.`;
+
+    const report = parseShortSellingReport(raw, "2026-12-02T12:20:00Z");
+    expect(extractShortSellingReportTickers(report)).toEqual([
+      "AAA",
+      "BBB",
+      "CCC",
+      "BRK.B",
+      "DEZ.DE",
+      "F",
+      "XYZ.1",
+      "TEM",
+    ]);
+  });
+
+  it("ignores firm names, ordinary capitalised words, all-caps non-ticker labels, and malformed symbols", () => {
+    const raw = `📉 SHORT SELLING NEWS — Thu Dec 3
+🔁 FOLLOW-UPS & COMPANY RESPONSES
+• NINGI — Posted a general comment with no dollar-sign ticker or exchange.
+• SEC — Issued new guidance on short disclosures.
+• Muddy Waters — Published a year-end review.
+• The Bear Cave — Issue 355 covered macro themes, mentioning $ABCDEFG and $AAA.BBBB.
+⚖️ RULES, BORROW & MARKET STRUCTURE
+• Taiwan barred short sales below close.
+• TradeZero lowered locate prices.
+• Car-Mart — America's Car-Mart filed Chapter 11.
+• $REAL (NYSE) — Actual ticker mention with $ok.`;
+
+    const report = parseShortSellingReport(raw, "2026-12-03T12:20:00Z");
+    expect(extractShortSellingReportTickers(report)).toEqual(["REAL", "OK"]);
+  });
+
+  it("returns an empty list on a quiet morning report", () => {
+    const quiet = parseShortSellingReport(
+      "📉 SHORT SELLING NEWS — Thu Dec 3\nQuiet morning: no new short reports.\nNot investment advice. Sources: X",
+      "2026-12-03T12:20:00Z",
+    );
+    expect(extractShortSellingReportTickers(quiet)).toEqual([]);
+  });
+
+  it("renders Stocks mentioned on the server without JS and omits it on a quiet morning", () => {
+    const dec1 = parseShortSellingReport(DEC_1_RAW, "2026-12-01T12:20:00Z");
+    const htmlWithStocks = renderToStaticMarkup(
+      createElement(ReportArticle, { report: dec1, isLatest: true }),
+    );
+    expect(htmlWithStocks).toContain("Stocks mentioned");
+    expect(htmlWithStocks).toContain("INDIGO, NVDA, BETA");
+    expect(htmlWithStocks).toContain(">Copy<");
+
+    const quiet = parseShortSellingReport(
+      "📉 SHORT SELLING NEWS — Thu Dec 3\nQuiet morning: no new short reports.\nNot investment advice. Sources: X",
+      "2026-12-03T12:20:00Z",
+    );
+    const htmlQuiet = renderToStaticMarkup(
+      createElement(ReportArticle, { report: quiet, isLatest: true }),
+    );
+    expect(htmlQuiet).not.toContain("Stocks mentioned");
+    expect(htmlQuiet).not.toContain("data-ssn-stocks");
   });
 });
