@@ -13,7 +13,7 @@ const targets = [
   { kind: 'dm', conversationId: 'private-conversation', messageId: 'private' },
   { kind: 'room', room: 'social', messageId: 'reply' },
 ];
-const emojis = ['like', 'heart', 'laugh', 'rob'];
+const emojis = ['like', 'heart', 'laugh', 'clap', 'congrats', 'rob'];
 const source = `import React from 'react';import {createRoot} from 'react-dom/client';import Reactions,{MessageReactionProvider} from './components/chat/MessageReactions';const targets=${JSON.stringify(targets)};function App(){const [visible,setVisible]=React.useState(true);window.hideReactions=()=>setVisible(false);return <MessageReactionProvider><main>{targets.map(target=><article key={target.messageId}><header>{target.messageId}<span data-dm-reaction-host/></header><p>A message with reactions</p>{visible&&<Reactions target={target} compact={target.kind==='dm'}/>}</article>)}</main></MessageReactionProvider>};createRoot(document.getElementById('root')).render(<App/>);`;
 const bundle = await build({ stdin: { contents: source, loader: 'tsx', resolveDir: root }, bundle: true, write: false, outdir: resolve(root, '.reactions-review-fixture'), jsx: 'automatic', alias: { '@': root }, loader: { '.module.css': 'local-css' }, define: { 'process.env': '{}', 'process.env.NODE_ENV': '"development"' }, plugins: [{ name: 'updates-stub', setup(b) {
   b.onResolve({ filter: /^\.\/ChatUpdates$/ }, () => ({ path: 'updates', namespace: 'stub' }));
@@ -66,7 +66,7 @@ async function button(text) {
 }
 async function verifyRows(target, emoji, count) {
   await p.waitForFunction(count => document.querySelectorAll('dialog[open] li').length === count, {}, count);
-  const expected = emoji === 'heart' ? '❤️' : emoji === 'laugh' ? '😂' : target.kind === 'dm' ? '👍' : target.room === 'shortscout' ? '🍋' : '🌴';
+  const expected = emoji === 'heart' ? '❤️' : emoji === 'laugh' ? '😂' : emoji === 'clap' ? '👏' : emoji === 'congrats' ? '🎉' : target.kind === 'dm' ? '👍' : target.room === 'shortscout' ? '🍋' : '🌴';
   const rows = await p.$$eval('dialog[open] li', items => items.map(row => { const [name, icon] = row.children, r = row.getBoundingClientRect(), n = name.getBoundingClientRect(), i = icon.getBoundingClientRect(), img = icon.querySelector('img'), range = document.createRange(); range.selectNodeContents(icon); return { name: name.textContent, emoji: icon.textContent, image: img ? { src: img.getAttribute('src'), loaded: img.complete && img.naturalWidth > 0 } : null, hidden: icon.getAttribute('aria-hidden'), nameLeft: n.left, nameRight: n.right, iconLeft: i.left, iconRight: i.right, symbolRight: (img ? img.getBoundingClientRect() : range.getBoundingClientRect()).right, iconWidth: i.width, rowRight: r.right }; }));
   assert.deepEqual(rows.map(r => r.name), names.slice(0, count), 'names remain full, ordered, and escaped');
   for (const row of rows) {

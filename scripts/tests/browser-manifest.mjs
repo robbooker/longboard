@@ -131,7 +131,7 @@ export const TESTS = [
   { name: 'chat-page-urls', timeout: 360 },
   { name: 'chat-page-link-saves' },
   { name: 'chat-page-link-poster' },
-  { name: 'chat-page-link-saves-unapplied', sharedEnv: { CHAT_FIXTURE_DEFER_MIGRATIONS: '20261030230000_chat_page_link_saves_reactions.sql,20261031090000_chat_private_link_poster.sql' } },
+  { name: 'chat-page-link-saves-unapplied', sharedEnv: { CHAT_FIXTURE_DEFER_MIGRATIONS: '20261030230000_chat_page_link_saves_reactions.sql,20261031090000_chat_private_link_poster.sql,20261214120000_chat_clap_congrats_reactions.sql' } },
   { name: 'chat-faq', env: ['openai', 'faqReview'] },
   { name: 'chat-faq-collapse' },
   { name: 'chat-improvement-suggestions' },

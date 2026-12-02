@@ -168,7 +168,7 @@ try {
   await bob.page.click(`${item(FIN)} button[aria-label="Add reaction"]`);
   await bob.page.waitForSelector(`${item(FIN)} dialog`, { visible: true });
   assert.deepEqual(await bob.page.$$eval(`${item(FIN)} dialog button[aria-label$=" reaction"]`, (bs) => bs.map((b) => b.getAttribute('aria-label'))),
-    ['like reaction', 'heart reaction', 'laugh reaction', 'rob reaction']);
+    ['like reaction', 'heart reaction', 'laugh reaction', 'clap reaction', 'congrats reaction', 'rob reaction']);
   await shot(bob.page, 'computer-reaction-picker');
   await bob.page.click(`${item(FIN)} dialog button[aria-label="heart reaction"]`);
   await waitChip(bob.page, FIN, 'heart', 1);
