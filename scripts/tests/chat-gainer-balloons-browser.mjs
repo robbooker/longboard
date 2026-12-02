@@ -78,20 +78,21 @@ const WEATHER={newYork:{condition:'partly',cloud:0.4,tempC:20,night:false,place:
  * The weather route is answered here; each request's address and body are kept in `page.weatherAsks`.
  * The places route is the real one; each search's address and body are kept in `page.placeAsks`.
  */
-async function open({viewport,geo='granted',permission='prompt',webgl=true,theme='dark',feed=null,path='/chat',composer}={}){
+async function open({viewport,geo='granted',permission='prompt',webgl=true,theme='dark',feed=null,path='/chat',composer,refreshMs=null}={}){
  const context=await browser.createBrowserContext(),page=await context.newPage();
  page.on('pageerror',e=>errors.push(`pageerror: ${e.message}`));
  page.on('console',m=>{if(m.type()==='error'&&!/Failed to load resource|favicon/.test(m.text()))errors.push(`console: ${m.text()}`);});
  await page.setViewport(viewport);
  await context.setCookie({name:'longboard-chat-theme',value:theme,domain:'localhost',path:'/'});
- await page.evaluateOnNewDocument((geo,permission,webgl)=>{
+ await page.evaluateOnNewDocument((geo,permission,webgl,refreshMs)=>{
+  if(refreshMs)window.__balloonsRefreshMsForTests=refreshMs;
   window.__geoAsks=0;
   const fake={getCurrentPosition(ok,fail){window.__geoAsks++;setTimeout(()=>geo==='granted'?ok({coords:{latitude:41.8781,longitude:-87.6298,accuracy:20}}):fail({code:geo==='denied'?1:2,PERMISSION_DENIED:1,POSITION_UNAVAILABLE:2,TIMEOUT:3}),20);},watchPosition(){return 0;},clearWatch(){}};
   Object.defineProperty(Navigator.prototype,'geolocation',{get:()=>geo==='missing'?undefined:fake,configurable:true});
   const query=navigator.permissions.query.bind(navigator.permissions);
   navigator.permissions.query=d=>d?.name==='geolocation'?Promise.resolve({state:window.__geoPermission??permission}):query(d);
   if(!webgl){const get=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(kind,...rest){return /webgl/.test(kind)?null:get.call(this,kind,...rest);};}
- },geo,permission,webgl);
+ },geo,permission,webgl,refreshMs);
  page.weatherAsks=[];page.weatherAnswer=null;page.placeAsks=[];
  await page.setRequestInterception(true);
  page.on('request',request=>{
@@ -598,23 +599,169 @@ try{
 
  }
  if(runs('small')){
- // ---------- No WebGL: a plain list.
+ // ---------- No WebGL: a plain list (#591: sortable columns, narrow desktop, phone, live updates).
  {
+  const listOrder=(page,root=SEL.app)=>page.$$eval(`${root} [data-balloons-row]`,trs=>trs.map(tr=>tr.dataset.balloonsRow));
+  const listRows=(page,root=SEL.app)=>page.$$eval(`${root} [data-balloons-row]`,trs=>trs.map(tr=>[...tr.children].map(c=>c.textContent)));
+  const listSortState=(page,root=SEL.app)=>page.$$eval(`${root} [data-balloons-list] thead th`,ths=>ths.filter(t=>t.hasAttribute('aria-sort')||t.querySelector('[data-sort-arrow]')).map(t=>[t.dataset.head,t.getAttribute('aria-sort'),t.querySelector('[data-sort-arrow]')?.dataset.sortArrow??null]));
+  const listHead=(key,root=SEL.app)=>`${root} [data-balloons-list] thead th[data-head="${key}"] button[data-sort-head]`;
+  const parsePct=text=>text==='—'?null:Number(text.replace('%',''));
+  const parseVol=text=>{if(text==='—')return null;const m=text.match(/^([\d,.]+)([KMB])?$/);return Number(m[1].replaceAll(',',''))*({K:1e3,M:1e6,B:1e9}[m[2]]||1);};
+  const assertNumericOrder=(values,dir,what)=>{
+   const firstNull=values.findIndex(v=>v===null);
+   if(firstNull>=0)assert(values.slice(firstNull).every(v=>v===null),`${what}: dashes stay last (${values})`);
+   const nums=values.filter(v=>v!==null);
+   for(let i=1;i<nums.length;i++)assert(dir==='desc'?nums[i-1]>=nums[i]:nums[i-1]<=nums[i],`${what}: ${nums[i-1]} vs ${nums[i]} (${values})`);
+  };
+
   const page=await open({viewport:{width:1280,height:800},webgl:false,path:'/chat?page=balloons',composer:false});
   await page.waitForSelector(`${SEL.app}[data-webgl="off"] [data-balloons-row]`,{timeout:60000});
-  const rows=await page.$$eval(`${SEL.app} [data-balloons-row]`,trs=>trs.map(tr=>[...tr.children].map(c=>c.textContent)));
+  const rows=await listRows(page);
   assert.equal(rows.length,Object.keys(STOCKS).length,'every stock is listed');
   assert.equal(rows[0][0],'ISRL','biggest volume first');
   for(const row of rows.filter(r=>r[0]!=='DOWN')){assert.match(row[1],/^[+-]?\d+\.\d%$/,row.join(' '));assert.match(row[2],/^\d+(\.\d+)?[KM]?$/,row.join(' '));}
   assert.deepEqual(rows.find(r=>r[0]==='DOWN'),['DOWN','—','—'],'a stock whose bars couldn\'t be read shows dashes');
   assert.equal(await page.$(`${SEL.app} canvas[data-balloons-canvas]`),null,'no canvas');
   assert.match(await clock(page,SEL.app),/^9:\d\d AM ET$/);
+  // Every column heading is a real button, unsorted by default.
+  assert.deepEqual(await page.$$eval(`${SEL.app} [data-balloons-list] thead th`,ths=>ths.map(t=>[t.dataset.head,!!t.querySelector('button[data-sort-head]')])),[['symbol',true],['change',true],['volume',true]],'each fallback column heading is a button');
+  assert.deepEqual(await listSortState(page),[],'unsorted by default');
   await shot(page,'fallback.png');
+
+  // Desktop-narrow: sort by Change both ways, Ticker both ways, and Volume both ways.
+  await page.setViewport({width:520,height:800});await sleep(300);
+  assert(await noSideScroll(page),'desktop-narrow: no sideways scroll');
+  assert.equal(await page.$eval(`${SEL.app} [data-balloons-list]`,el=>el.scrollWidth<=el.clientWidth+1),true,'desktop-narrow: table fits without sideways scroll');
+  // Sort by Change descending, then ascending, then back to default.
+  await page.click(listHead('change'));
+  assert.deepEqual(await listSortState(page),[['change','descending','desc']],'Change sorted descending');
+  let cur=await listRows(page);
+  assertNumericOrder(cur.map(r=>parsePct(r[1])),'desc','Change desc');
+  assert.equal(cur[0][0],'CHNA','Change desc: biggest percent first');
+  assert.equal(cur.at(-1)[0],'DOWN','Change desc: dash last');
+  await shot(page,'desktop-narrow-change-desc.png');
+
+  await page.click(listHead('change'));
+  assert.deepEqual(await listSortState(page),[['change','ascending','asc']],'Change sorted ascending');
+  cur=await listRows(page);
+  assertNumericOrder(cur.map(r=>parsePct(r[1])),'asc','Change asc');
+  assert.equal(cur.at(-1)[0],'DOWN','Change asc: dash still last');
+
+  await page.click(listHead('change'));
+  assert.deepEqual(await listSortState(page),[],'third click returns to default order');
+  assert.equal((await listOrder(page))[0],'ISRL','default order restored');
+
+  // Sort by Ticker ascending, then descending.
+  const alpha=Object.keys(STOCKS).sort((a,b)=>a.localeCompare(b));
+  await page.click(listHead('symbol'));
+  assert.deepEqual(await listSortState(page),[['symbol','ascending','asc']],'Ticker sorted ascending');
+  assert.deepEqual(await listOrder(page),alpha,'Ticker asc order');
+  await shot(page,'desktop-narrow-ticker-asc.png');
+
+  await page.click(listHead('symbol'));
+  assert.deepEqual(await listSortState(page),[['symbol','descending','desc']],'Ticker sorted descending');
+  assert.deepEqual(await listOrder(page),[...alpha].reverse(),'Ticker desc order');
+
+  // Sort by Volume descending, then ascending, and verify remembered across reload.
+  await page.click(listHead('volume'));
+  assert.deepEqual(await listSortState(page),[['volume','descending','desc']],'Volume sorted descending');
+  cur=await listRows(page);
+  assertNumericOrder(cur.map(r=>parseVol(r[2])),'desc','Volume desc');
+  assert.equal(cur[0][0],'ISRL','Volume desc: ISRL first');
+  assert.equal(cur.at(-1)[0],'DOWN','Volume desc: dash last');
+
+  await page.click(listHead('volume'));
+  assert.deepEqual(await listSortState(page),[['volume','ascending','asc']],'Volume sorted ascending');
+  cur=await listRows(page);
+  assertNumericOrder(cur.map(r=>parseVol(r[2])),'asc','Volume asc');
+  assert.equal(cur.at(-1)[0],'DOWN','Volume asc: dash still last');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('rb-balloons-list-sort-v1')),'{"key":"volume","dir":"asc"}','sort choice remembered');
+  await page.reload();
+  await page.waitForSelector(`${SEL.app}[data-webgl="off"] [data-balloons-row]`,{timeout:60000});
+  assert.deepEqual(await listSortState(page),[['volume','ascending','asc']],'sort choice persists across reload');
+  assert.equal((await listOrder(page)).at(-1),'DOWN','persisted sort keeps dash last');
+  // No data-source labels anywhere in the fallback view.
+  assert.doesNotMatch(await allWords(page,SEL.app),/source|census|polygon|dilution|weather\.gov|from the gainers|\bbuy|\bsell|pump/i);
+  // Reset sort to default before checking Dual card.
+  await page.click(listHead('volume'));
+  assert.deepEqual(await listSortState(page),[],'reset to default');
+
+  await page.setViewport({width:1280,height:800});
   await page.goto(`${base}/chat/dual`);
   await choose(page,2,'app:balloons');
   await page.waitForSelector(`${SEL.card}[data-webgl="off"] [data-balloons-row]`,{timeout:60000});
   assert.equal(await page.$(`${SEL.card} canvas[data-balloons-canvas]`),null,'a card without WebGL is a list, not a blank card');
+  await page.click(listHead('symbol',SEL.card));
+  assert.deepEqual(await listSortState(page,SEL.card),[['symbol','ascending','asc']],'card fallback table sorts too');
+  assert.equal((await listOrder(page,SEL.card))[0],'CHHK','card sorted by ticker asc');
   await page.close();
+
+  // Live updates keep the active sort order in place without jumping scroll.
+  {
+   const day=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}).format(new Date());
+   const barAt=Date.now()-4*60_000;
+   const mk=(ticker,prev,close,vol)=>({ticker,country:'U.S.',floatShares:1_000_000,prevClose:prev,bars:close===null?[]:[[barAt,prev,close,prev,close,vol]],earlier:0});
+   let phase=0;
+   const liveFeed=()=>{
+    const now=Date.now();
+    if(phase===0)return {day,today:day,now,barMinutes:2,since:null,stocks:[mk('ALFA',1,1.3,500_000),mk('BETA',1,1.8,400_000),mk('GAMA',1,1.15,300_000),mk('ZETA',1,1.5,900_000),mk('UNTR',1,null,0)]};
+    if(phase===1)return {day,today:day,now,barMinutes:2,since:null,stocks:[mk('ALFA',1,1.3,500_000),mk('BETA',1,1.8,400_000),mk('GAMA',1,2.2,800_000),mk('NEWX',1,1.95,600_000),mk('ZETA',1,1.5,900_000),mk('UNTR',1,null,0)]};
+    return {day,today:day,now,barMinutes:2,since:null,stocks:[mk('AAAA',1,1.05,200_000),mk('ALFA',1,1.3,500_000),mk('BETA',1,1.8,400_000),mk('GAMA',1,2.2,800_000),mk('NEWX',1,1.95,600_000),mk('ZETA',1,1.5,900_000),mk('UNTR',1,null,0)]};
+   };
+   const lp=await open({viewport:{width:520,height:800},webgl:false,path:'/chat?page=balloons',composer:false,feed:liveFeed,refreshMs:300});
+   await lp.waitForSelector(`${SEL.app}[data-webgl="off"] [data-balloons-row="ZETA"]`,{timeout:60000});
+   assert.deepEqual(await listOrder(lp),['ZETA','ALFA','BETA','GAMA','UNTR'],'live test starts in default volume order');
+   await lp.click(listHead('change'));
+   assert.deepEqual(await listOrder(lp),['BETA','ZETA','ALFA','GAMA','UNTR'],'sorted by Change desc before live update');
+   const scrollBefore=await lp.$eval(`${SEL.app} [data-balloons-list]`,el=>el.scrollTop);
+   phase=1;
+   await lp.waitForFunction(()=>[...document.querySelectorAll('[data-balloons="app"] [data-balloons-row]')].map(r=>r.dataset.balloonsRow).join(',')==='GAMA,NEWX,BETA,ZETA,ALFA,UNTR',{timeout:15000});
+   assert.deepEqual(await listSortState(lp),[['change','descending','desc']],'Change sort stays active after live update');
+   assert.equal(await lp.$eval(`${SEL.app} [data-balloons-list]`,el=>el.scrollTop),scrollBefore,'live update does not jump scroll');
+   // Switch to Ticker ascending and push another new stock.
+   await lp.click(listHead('symbol'));
+   assert.deepEqual(await listOrder(lp),['ALFA','BETA','GAMA','NEWX','UNTR','ZETA']);
+   phase=2;
+   await lp.waitForFunction(()=>[...document.querySelectorAll('[data-balloons="app"] [data-balloons-row]')].map(r=>r.dataset.balloonsRow)[0]==='AAAA',{timeout:15000});
+   assert.deepEqual(await listOrder(lp),['AAAA','ALFA','BETA','GAMA','NEWX','UNTR','ZETA'],'new row inserts at top in Ticker asc order');
+   await lp.close();
+  }
+
+  // Phone fallback table (390x844): 44px tap targets, no sideways scroll, sorting works by tap.
+  {
+   const pp=await open({viewport:{width:390,height:844,isMobile:true,hasTouch:true,deviceScaleFactor:2},webgl:false,path:'/chat?page=balloons',composer:false});
+   await pp.waitForSelector(`${SEL.app}[data-webgl="off"] [data-balloons-row]`,{timeout:60000});
+   assert(await noSideScroll(pp),'phone fallback: no sideways scroll');
+   assert.equal(await pp.$eval(`${SEL.app} [data-balloons-list]`,el=>el.scrollWidth<=el.clientWidth+1),true,'phone fallback: table has no sideways overflow');
+   const targets=await pp.$$eval(`${SEL.app} [data-balloons-list] thead th button[data-sort-head]`,btns=>btns.map(b=>{
+    const r=b.getBoundingClientRect();
+    const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+    return {text:b.textContent.trim(),w:Math.round(r.width),h:Math.round(r.height),tappable:!!hit&&b.contains(hit)};
+   }));
+   assert.equal(targets.length,3,'phone fallback: 3 heading buttons');
+   for(const t of targets){
+    assert(t.h>=44&&t.w>=44,`phone fallback: ${t.text} tap target >= 44px (${t.w}x${t.h})`);
+    assert(t.tappable,`phone fallback: ${t.text} heading is not covered`);
+   }
+   await pp.tap(listHead('change'));
+   assert.deepEqual(await listSortState(pp),[['change','descending','desc']],'phone: Change sorted descending');
+   let phoneCur=await listRows(pp);
+   assertNumericOrder(phoneCur.map(r=>parsePct(r[1])),'desc','phone Change desc');
+   assert.equal(phoneCur[0][0],'CHNA','phone Change desc: CHNA first');
+   assert.equal(phoneCur.at(-1)[0],'DOWN','phone Change desc: dash last');
+   await shot(pp,'phone-change-desc.png');
+
+   await pp.tap(listHead('symbol'));
+   assert.deepEqual(await listSortState(pp),[['symbol','ascending','asc']],'phone: Ticker sorted ascending');
+   assert.deepEqual(await listOrder(pp),alpha,'phone Ticker asc order');
+   await shot(pp,'phone-ticker-asc.png');
+
+   await pp.tap(listHead('symbol'));
+   assert.deepEqual(await listSortState(pp),[['symbol','descending','desc']],'phone: Ticker sorted descending');
+   assert.deepEqual(await listOrder(pp),[...alpha].reverse(),'phone Ticker desc order');
+   assert(await noSideScroll(pp),'phone fallback: still no sideways scroll after sorting');
+   await pp.close();
+  }
  }
 
  // ---------- Phones.
