@@ -1,5 +1,7 @@
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import {
+  SHORT_SELLING_NEWS_AUTHOR,
+  SHORT_SELLING_NEWS_ROOM,
   parseShortSellingReports,
   type RawReportMessage,
   type ShortSellingReport,
@@ -15,8 +17,8 @@ export async function loadShortSellingReports(): Promise<ShortSellingReport[]> {
   const { data, error } = await admin
     .from("longboard_chat_messages")
     .select("id, author_label, body, created_at")
-    .eq("room_slug", "short-selling-news")
-    .eq("author_label", "Short Selling News")
+    .eq("room_slug", SHORT_SELLING_NEWS_ROOM)
+    .eq("author_label", SHORT_SELLING_NEWS_AUTHOR)
     .eq("removed", false)
     .is("deleted_at", null)
     .order("created_at", { ascending: false })
