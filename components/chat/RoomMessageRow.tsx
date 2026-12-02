@@ -2,7 +2,7 @@
 import UnreadStart from "./UnreadStart";
 import { useChatDisplayName, useChatSelfName } from "./ChatUpdates";
 import type { ChatMember } from "@/lib/chatDirectMessages";
-import { memo, useMemo, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { memo, useMemo, useRef, type PointerEvent as ReactPointerEvent, lazy, Suspense } from "react";
 import dynamic from "next/dynamic";
 import { STAGE_NOTICE_BOT, stageEndedNotice, stageNoticeAuthor } from "@/lib/chatStageNotice";
 import { isStageRoom } from "@/lib/chatStageLive";
@@ -29,6 +29,11 @@ import { StockClubCard } from "./StockClubCard";
 import GainersAlertNews from "./GainersAlertNews";
 import { CLUB_BOT } from "@/lib/stockClub";
 import { isPollBody } from "@/lib/chatPolls";
+import {
+  extractShortSellingReportTickers,
+  parseShortSellingReport,
+  shortSellingReportPageHref,
+} from "@/lib/shortSellingNews/parse";
 import ThreadLink from "./ThreadLink";
 import type { ReplyThread } from "@/lib/chatReplyCounts";
 import styles from "./PublicChat.module.css";
@@ -79,6 +84,9 @@ const StageWhoWatchedNotice = dynamic(() => import("./stage/StageWhoWatchedNotic
 const MessageBody = memo(ChatMessageBody);
 // #419: a Gainers alert shows its date as well as its time, today's included.
 const ALERT_STAMP = { withDate: true };
+// #586: loaded only when a Short Selling News report is on screen, so rows elsewhere never pull in the link.
+const ShortSellingReportLink = lazy(() => import("./ShortSellingReportLink"));
+
 const RoomMessageRow = memo(function RoomMessageRow({
   unreadStart,
   continued = false,
@@ -145,6 +153,40 @@ const RoomMessageRow = memo(function RoomMessageRow({
     const ended = stageEndedNotice(original.body);
     return ended && ended.roomName === CHAT_ROOMS.find((known) => known.slug === room)?.label ? ended : null;
   }, [isAdmin, room, original.bot_slug, original.body, original.deleted_at]);
+  const reportPageHref = useMemo(
+    () =>
+      shortSellingReportPageHref({
+        room,
+        author_label: original.author_label,
+        body: original.body,
+        created_at: original.created_at,
+        deleted_at: original.deleted_at,
+        removed: original.removed,
+        pending: original.pending,
+        bot_slug: original.bot_slug,
+        agent,
+      }),
+    [
+      room,
+      original.author_label,
+      original.body,
+      original.created_at,
+      original.deleted_at,
+      original.removed,
+      original.pending,
+      original.bot_slug,
+      agent,
+    ],
+  );
+  const reportTickers = useMemo(
+    () =>
+      reportPageHref
+        ? extractShortSellingReportTickers(
+            parseShortSellingReport(original.body, original.created_at),
+          )
+        : [],
+    [reportPageHref, original.body, original.created_at],
+  );
   const stampInBody = alert && continued && !original.deleted_at && !isPollBody(original.body);
   // #439: a sent message's tags are stored with the person they point to (not yet while it is sending).
   const tagMessageId = message.pending ? undefined : message.id;
@@ -408,6 +450,11 @@ const RoomMessageRow = memo(function RoomMessageRow({
         >
           ↳ View parent conversation
         </button>
+      )}
+      {reportPageHref && (
+        <Suspense fallback={null}>
+          <ShortSellingReportLink href={reportPageHref} tickers={reportTickers} />
+        </Suspense>
       )}
       {message.deleted_at ? (
         <p className={styles.deletedMessage}>Message deleted</p>
