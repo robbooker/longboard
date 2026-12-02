@@ -732,6 +732,60 @@
   color: var(--mm-ink);
 }
 
+.shortscoutIdBlock {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.shortscoutIdLabel {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mm-muted);
+}
+
+.shortscoutIdRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.shortscoutIdCode {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--mm-line);
+  background: var(--mm-surface-alt);
+  color: var(--mm-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-size: 13px;
+  line-height: 1.4;
+  display: flex;
+  align-items: center;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.copyBtn {
+  min-height: 44px;
+  flex: 0 0 auto;
+}
+
+.shortscoutNoEmailNote {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--mm-line);
+  background: var(--mm-surface-alt);
+  color: var(--mm-ink);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
 .grantHint {
   margin: 8px 0 0;
   font-size: 13px;

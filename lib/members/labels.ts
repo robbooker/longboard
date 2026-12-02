@@ -119,6 +119,21 @@ export function shortScoutStatusLabel(status: ShortScoutDisplayStatus): string {
   }
 }
 
+/** Plain-words ShortScout level for a member who signs in directly with ShortScout. */
+export function shortScoutSignInLevelLabel(status: ShortScoutDisplayStatus): string {
+  switch (status) {
+    case "mastermind":
+      return "Mastermind";
+    case "paid":
+      return "Other paid membership";
+    case "unknown":
+      return "Can't tell right now";
+    case "none":
+    case "not_linked":
+      return "No active membership";
+  }
+}
+
 /** Plain-words sign-in method label. */
 export function signInMethodLabel(method: SignInMethod): string {
   switch (method) {
