@@ -90,6 +90,25 @@
 .pill[data-desk-automation="paused"] { border-color: color-mix(in srgb, var(--desk-warn) 55%, var(--chat-line)); background: color-mix(in srgb, var(--desk-warn) 12%, transparent); }
 .pill[data-desk-automation="paused"] .dot { background: var(--desk-warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--desk-warn) 22%, transparent); }
 .updated { display: inline-flex; align-items: center; gap: 6px; color: var(--chat-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stripLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--ui-radius-pill, 999px);
+  color: var(--chat-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.stripLink:hover,
+.stripLink:focus-visible {
+  border-color: var(--chat-palm);
+  color: var(--chat-text);
+  outline: none;
+}
 .warnMark {
   display: inline-grid;
   place-items: center;

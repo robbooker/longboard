@@ -51,6 +51,7 @@ function upcomingMondayAndWeek() {
     return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
   };
   return {
+    today: fmt(0),
     mon: fmt(daysToNextMon),
     tue: fmt(daysToNextMon + 1),
     wed: fmt(daysToNextMon + 2),
@@ -449,6 +450,139 @@ try {
   assert.equal(bobApiRes.status, 200, 'signed-in /api/chat/pages/webinar-calendar returns 200');
   assert.equal(bobApiRes.cache, 'no-store', '200 response has Cache-Control: no-store');
   assert.deepEqual(bobApiRes.body.rooms.map((r) => r.slug), ['club', 'main'], 'API returns only Bob allowed rooms');
+  assert.ok(Array.isArray(bobApiRes.body.occurrences) && bobApiRes.body.occurrences.length > 0, 'API returns calendar occurrences');
+  assert.ok(
+    bobApiRes.body.occurrences.every((o) => ['club', 'main'].includes(o.roomSlug)),
+    'API occurrences exclude disallowed rooms',
+  );
+
+  // Verify the calendar month grid at desktop width (top of page, above "Add these to your own calendar").
+  await bobPage.waitForSelector('[data-webinar-calendar="ready"] [data-calendar-grid="true"]', { timeout: 20000 });
+  const gridMeta = await bobPage.evaluate((todayStr) => {
+    const gridWrap = document.querySelector('[data-calendar-layout="grid"]');
+    const agendaWrap = document.querySelector('[data-calendar-layout="agenda"]');
+    const table = document.querySelector('[data-calendar-grid="true"]');
+    const caption = table?.querySelector('caption')?.textContent?.trim() ?? '';
+    const headers = [...(table?.querySelectorAll('thead th[scope="col"]') ?? [])].map((th) => th.textContent?.trim());
+    const prevBtn = document.querySelector('[data-calendar-prev="true"]');
+    const nextBtn = document.querySelector('[data-calendar-next="true"]');
+    const todayCell = document.querySelector(`[data-calendar-date="${todayStr}"]`);
+    const monthLabel = document.querySelector('[data-calendar-month-label="true"]')?.textContent?.trim() ?? '';
+    const subHeading = [...document.querySelectorAll('[data-webinar-calendar="ready"] h3')].find(
+      (h) => h.textContent?.trim() === 'Add these to your own calendar',
+    );
+    const legendText = document.querySelector('[data-calendar-legend="true"]')?.textContent ?? '';
+    return {
+      gridVisible: Boolean(gridWrap?.checkVisibility()),
+      agendaVisible: Boolean(agendaWrap?.checkVisibility()),
+      caption,
+      headers,
+      monthLabel,
+      headerText: gridWrap?.textContent ?? '',
+      prevDisabled: Boolean(prevBtn?.hasAttribute('disabled')),
+      nextDisabled: Boolean(nextBtn?.hasAttribute('disabled')),
+      hasTodayMarker: todayCell?.getAttribute('data-today') === 'true',
+      todaySrText: todayCell?.textContent ?? '',
+      gridAboveCards:
+        Boolean(gridWrap && subHeading) &&
+        gridWrap.getBoundingClientRect().top < subHeading.getBoundingClientRect().top,
+      legendText,
+    };
+  }, week.today);
+
+  assert.equal(gridMeta.gridVisible, true, 'month grid is visible at desktop width');
+  assert.equal(gridMeta.agendaVisible, false, 'phone agenda is hidden at desktop width');
+  assert.deepEqual(gridMeta.headers, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], 'Monday-first 7-column grid');
+  assert.ok(gridMeta.caption.includes('Central time'), `table caption mentions Central time: ${gridMeta.caption}`);
+  assert.ok(gridMeta.headerText.includes('Central time'), 'calendar header states Central time');
+  assert.equal(gridMeta.prevDisabled, true, 'previous month button is disabled on current month');
+  assert.equal(gridMeta.nextDisabled, false, 'next month button is enabled on current month');
+  assert.equal(gridMeta.hasTodayMarker, true, `today (${week.today}) is marked in current month grid`);
+  assert.ok(gridMeta.todaySrText.includes('Today'), 'today cell includes screen-reader Today label');
+  assert.equal(gridMeta.gridAboveCards, true, 'calendar grid appears above "Add these to your own calendar"');
+  assert.ok(gridMeta.legendText.includes('Weekly Market Briefing'), 'legend includes club webinar');
+  assert.ok(gridMeta.legendText.includes('Boardroom Morning Call'), 'legend includes main webinar');
+
+  // Verify month navigation: next -> next (disabled at +2) -> Today (back to current, prev disabled).
+  await bobPage.click('[data-calendar-next="true"]');
+  const monthPlus1 = await bobPage.$eval('[data-calendar-month-label="true"]', (el) => el.textContent?.trim());
+  assert.notEqual(monthPlus1, gridMeta.monthLabel, 'next month button advances displayed month');
+  assert.equal(
+    await bobPage.$eval('[data-calendar-prev="true"]', (el) => el.hasAttribute('disabled')),
+    false,
+    'previous month button enables after advancing',
+  );
+  await bobPage.click('[data-calendar-next="true"]');
+  assert.equal(
+    await bobPage.$eval('[data-calendar-next="true"]', (el) => el.hasAttribute('disabled')),
+    true,
+    'next month button disables at +2 months',
+  );
+  await bobPage.click('[data-calendar-today-btn="true"]');
+  assert.equal(
+    await bobPage.$eval('[data-calendar-month-label="true"]', (el) => el.textContent?.trim()),
+    gridMeta.monthLabel,
+    'Today button returns to current month',
+  );
+  assert.equal(
+    await bobPage.$eval('[data-calendar-prev="true"]', (el) => el.hasAttribute('disabled')),
+    true,
+    'previous month button disables again on current month',
+  );
+
+  // If the seeded week starts in next month (near month-end), step to next month to inspect those cells.
+  if (week.mon.slice(0, 7) !== week.today.slice(0, 7)) {
+    await bobPage.click('[data-calendar-next="true"]');
+  }
+
+  // Verify seeded occurrences on the right weekdays, cancelled Wednesday absent, one-off marker present.
+  const weekCells = await bobPage.evaluate((w) => {
+    const readCell = (dateStr) => {
+      const cell = document.querySelector(`[data-calendar-date="${dateStr}"]`);
+      const chips = [...(cell?.querySelectorAll('[data-calendar-chip="true"]') ?? [])].map((btn) => ({
+        text: btn.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+        kind: btn.getAttribute('data-occurrence-kind'),
+        room: btn.getAttribute('data-room-slug'),
+        hasOneTime: Boolean(btn.querySelector('[data-one-time="true"]')),
+        ariaLabel: btn.getAttribute('aria-label') ?? '',
+      }));
+      return { found: Boolean(cell), chips };
+    };
+    return {
+      mon: readCell(w.mon),
+      tue: readCell(w.tue),
+      wed: readCell(w.wed),
+      fri: readCell(w.fri),
+    };
+  }, week);
+
+  assert.equal(weekCells.mon.found, true, `Monday cell ${week.mon} rendered`);
+  assert.ok(
+    weekCells.mon.chips.some((c) => c.text.includes('7:15a') && c.text.includes('Weekly Market Briefing')),
+    `Monday has Weekly Market Briefing chip: ${JSON.stringify(weekCells.mon.chips)}`,
+  );
+  assert.ok(
+    !weekCells.mon.chips.some((c) => c.text.includes('Mastermind Live Trading')),
+    'Bob sees no SS chips on Monday',
+  );
+  assert.ok(
+    weekCells.tue.chips.some((c) => c.text.includes('8:30a') && c.text.includes('Boardroom Morning Call')),
+    `Tuesday has Boardroom Morning Call chip: ${JSON.stringify(weekCells.tue.chips)}`,
+  );
+  assert.ok(
+    weekCells.tue.chips.some(
+      (c) => c.kind === 'extra' && c.hasOneTime && c.text.includes('2p') && c.text.includes('Special Market Q&A'),
+    ),
+    `Tuesday has one-off Special Market Q&A chip with marker: ${JSON.stringify(weekCells.tue.chips)}`,
+  );
+  assert.ok(
+    !weekCells.wed.chips.some((c) => c.text.includes('Weekly Market Briefing')),
+    `cancelled Wednesday (${week.wed}) has no Weekly Market Briefing chip: ${JSON.stringify(weekCells.wed.chips)}`,
+  );
+  assert.ok(
+    weekCells.fri.chips.some((c) => c.text.includes('7:15a') && c.text.includes('Weekly Market Briefing')),
+    `Friday has Weekly Market Briefing chip: ${JSON.stringify(weekCells.fri.chips)}`,
+  );
 
   // Verify Bob sees ONLY rooms he can open with REAL webinar names on the in-chat page.
   const inChatRooms = await bobPage.$$eval('[data-webinar-calendar="ready"] [data-calendar-room]', (els) =>
@@ -508,13 +642,50 @@ try {
   }
 
   if (shots) {
+    await bobPage.$eval('[data-webinar-calendar="ready"]', (el) => { el.scrollTop = 0; });
     await sleep(300);
     await bobPage.screenshot({ path: `${shots}/in-chat-calendar-desktop-light.png` });
+    await bobPage.screenshot({ path: `${shots}/in-chat-desktop-light.png` });
   }
 
-  // Also test clicking the Pages sidebar entry directly after returning to a room.
-  await bobPage.click('[data-webinar-calendar="ready"] [data-calendar-room="main"] a[href="/chat?room=main"]');
+  // Click the one-off chip -> verify anchored popover details + Escape closes and returns focus to chip.
+  const oneOffSelector = `[data-calendar-date="${week.tue}"] [data-calendar-chip="true"][data-occurrence-kind="extra"]`;
+  await bobPage.click(oneOffSelector);
+  await bobPage.waitForSelector('[data-calendar-popover="true"]', { timeout: 10000 });
+  const popoverInfo = await bobPage.$eval('[data-calendar-popover="true"]', (el) => ({
+    text: el.innerText.replace(/\s+/g, ' ').trim(),
+    roomHref: el.querySelector('a[data-popover-open-room]')?.getAttribute('href'),
+    roomLinkText: el.querySelector('a[data-popover-open-room]')?.textContent?.trim(),
+  }));
+  assert.ok(popoverInfo.text.includes('Special Market Q&A'), `popover shows title: ${popoverInfo.text}`);
+  assert.ok(popoverInfo.text.includes('2:00 to 2:45 PM Central time'), `popover shows Central time range: ${popoverInfo.text}`);
+  assert.ok(popoverInfo.text.includes('Open Q&A session'), `popover shows one-off note: ${popoverInfo.text}`);
+  assert.equal(popoverInfo.roomLinkText, 'Open Booker Stock Club →');
+  assert.equal(popoverInfo.roomHref, '/chat?room=club');
+
+  if (shots) {
+    await sleep(250);
+    await bobPage.screenshot({ path: `${shots}/popover-open.png` });
+  }
+
+  await bobPage.keyboard.press('Escape');
+  await bobPage.waitForFunction(() => !document.querySelector('[data-calendar-popover="true"]'), { timeout: 10000 });
+  const focusReturned = await bobPage.evaluate(
+    (sel) => document.activeElement === document.querySelector(sel),
+    oneOffSelector,
+  );
+  assert.equal(focusReturned, true, 'pressing Escape closes popover and returns focus to the chip');
+
+  // Click Boardroom Morning Call chip -> click its "Open LB →" link -> switches room inside chat!
+  const mainChipSelector = `[data-calendar-date="${week.tue}"] [data-calendar-chip="true"][data-room-slug="main"]`;
+  await bobPage.click(mainChipSelector);
+  await bobPage.waitForSelector('[data-calendar-popover="true"] a[data-popover-open-room="main"]', { timeout: 10000 });
+  await bobPage.click('[data-calendar-popover="true"] a[data-popover-open-room="main"]');
   await bobPage.waitForFunction(() => !document.querySelector('[data-webinar-calendar]'), { timeout: 15000 });
+  assert.equal(new URL(bobPage.url()).pathname, '/chat', 'popover room link stays inside /chat');
+  assert.equal(new URL(bobPage.url()).searchParams.get('room'), 'main', 'popover room link switches to LB room');
+
+  // Return via Pages sidebar entry.
   await bobPage.click('nav[aria-label="Chat rooms"] a[data-chat-page="calendar-of-events"]');
   await bobPage.waitForSelector('[data-webinar-calendar="ready"] [data-calendar-room="club"]', { timeout: 20000 });
 
@@ -541,6 +712,7 @@ try {
   if (shots) {
     await sleep(350);
     await bobPage.screenshot({ path: `${shots}/in-chat-calendar-desktop-dark.png` });
+    await bobPage.screenshot({ path: `${shots}/in-chat-desktop-dark.png` });
   }
 
   // Phone viewport (390px) check & screenshot for in-chat Calendar of Events page (light theme).
@@ -554,22 +726,61 @@ try {
   await sleep(300);
   const inChatPhoneCheck = await bobPage.evaluate(() => {
     const el = document.querySelector('[data-webinar-calendar]');
-    const btnHeights = [...el.querySelectorAll('[data-calendar-room="club"] a')].filter((a) => !a.getAttribute('href')?.startsWith('/chat?room=')).map((a) => Math.round(a.getBoundingClientRect().height));
+    const gridVisible = Boolean(document.querySelector('[data-calendar-layout="grid"]')?.checkVisibility());
+    const agendaWrap = document.querySelector('[data-calendar-layout="agenda"]');
+    const agendaVisible = Boolean(agendaWrap?.checkVisibility());
+    const agendaHeadings = [...(agendaWrap?.querySelectorAll('[data-agenda-date] h4') ?? [])].map((h) =>
+      h.textContent?.trim(),
+    );
+    const agendaRows = [...(agendaWrap?.querySelectorAll('[data-agenda-row="true"]') ?? [])].map((a) => ({
+      text: a.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+      height: Math.round(a.getBoundingClientRect().height),
+      room: a.getAttribute('data-room-slug'),
+    }));
+    const extendBtn = agendaWrap?.querySelector('[data-agenda-extend="true"]');
+    const btnHeights = [...el.querySelectorAll('[data-calendar-room="club"] a')]
+      .filter((a) => !a.getAttribute('href')?.startsWith('/chat?room='))
+      .map((a) => Math.round(a.getBoundingClientRect().height));
     return {
       docOverflow: document.documentElement.scrollWidth > window.innerWidth,
       paneOverflow: el.scrollWidth > el.clientWidth,
+      gridVisible,
+      agendaVisible,
+      agendaHeadings,
+      agendaRows,
+      extendHeight: extendBtn ? Math.round(extendBtn.getBoundingClientRect().height) : 0,
       btnHeights,
     };
   });
   assert.equal(inChatPhoneCheck.docOverflow, false, 'in-chat calendar has no document sideways scroll at 390px');
   assert.equal(inChatPhoneCheck.paneOverflow, false, 'in-chat calendar pane has no sideways scroll at 390px');
+  assert.equal(inChatPhoneCheck.gridVisible, false, 'month grid is hidden on phone width');
+  assert.equal(inChatPhoneCheck.agendaVisible, true, 'agenda is visible on phone width');
+  assert.ok(inChatPhoneCheck.agendaHeadings.length > 0, 'phone agenda shows day headings');
+  assert.ok(inChatPhoneCheck.agendaRows.length > 0, 'phone agenda shows webinar rows');
+  for (const row of inChatPhoneCheck.agendaRows) {
+    assert.ok(row.height >= 44, `agenda row "${row.text}" must be >= 44px tall, got ${row.height}`);
+    assert.ok(['club', 'main'].includes(row.room), `agenda row room ${row.room} must be allowed for Bob`);
+  }
+  assert.ok(inChatPhoneCheck.extendHeight >= 44, 'Show two more weeks button is >= 44px tall');
   for (const h of inChatPhoneCheck.btnHeights) {
     assert.ok(h >= 44, `phone button height must be >= 44px, got ${h}`);
   }
   if (shots) {
+    await bobPage.$eval('[data-webinar-calendar="ready"]', (el) => { el.scrollTop = 0; });
     await sleep(250);
     await bobPage.screenshot({ path: `${shots}/in-chat-calendar-phone.png` });
+    await bobPage.screenshot({ path: `${shots}/phone-agenda.png` });
   }
+  // Clicking "Show two more weeks" extends agenda to 28 days and hides the button.
+  const beforeExtendCount = inChatPhoneCheck.agendaRows.length;
+  await bobPage.click('[data-agenda-extend="true"]');
+  const afterExtend = await bobPage.evaluate(() => ({
+    rows: document.querySelectorAll('[data-calendar-layout="agenda"] [data-agenda-row="true"]').length,
+    btnPresent: Boolean(document.querySelector('[data-agenda-extend="true"]')),
+  }));
+  assert.ok(afterExtend.rows > beforeExtendCount, 'extending agenda adds webinars from weeks 3-4');
+  assert.equal(afterExtend.btnPresent, false, 'Show two more weeks button hides after extending once');
 
   // Now check standalone /chat/calendar directly with the new real webinar headings.
   await bobPage.setViewport(desktop);
@@ -648,10 +859,22 @@ try {
   );
   assert.equal(downloadLink?.href, 'https://chat.robbooker.com/calendar/club.ics');
 
+  // Verify standalone /chat/calendar also renders the shared month grid at the top.
+  const standaloneGridOk = await bobPage.evaluate(() => {
+    const gridWrap = document.querySelector('[data-calendar-layout="grid"]');
+    const table = document.querySelector('[data-calendar-grid="true"]');
+    const heading = [...document.querySelectorAll('h2')].find(
+      (h) => h.textContent?.trim() === 'Add these to your own calendar',
+    );
+    return Boolean(gridWrap?.checkVisibility() && table && heading);
+  });
+  assert.equal(standaloneGridOk, true, 'standalone /chat/calendar renders the shared month grid above cards');
+
   if (shots) {
     await bobPage.evaluate(() => window.scrollTo(0, 0));
     await sleep(250);
     await bobPage.screenshot({ path: `${shots}/member-calendar-desktop.png`, fullPage: true });
+    await bobPage.screenshot({ path: `${shots}/chat-calendar-desktop.png` });
   }
 
   // Phone layout check on /chat/calendar (390px wide, zero sideways scroll).
@@ -686,6 +909,11 @@ try {
   assert.ok(malloryInChatText.includes('Weekly Market Briefing'), 'Mallory sees club real webinar name in chat');
   assert.ok(!malloryInChatText.includes('Boardroom Morning Call'), 'LB series hidden from Mallory in chat');
   assert.ok(!malloryInChatText.includes('Mastermind Live Trading'), 'SS series hidden from Mallory in chat');
+  const malloryChipRooms = await malloryPage.$$eval(
+    '[data-calendar-layout="grid"] [data-calendar-chip="true"]',
+    (els) => [...new Set(els.map((el) => el.getAttribute('data-room-slug')))],
+  );
+  assert.deepEqual(malloryChipRooms, ['club'], `Mallory calendar chips must be club only, got ${JSON.stringify(malloryChipRooms)}`);
 
   // Standalone /chat/calendar for Mallory.
   await malloryPage.goto(`${base}/chat/calendar`, { waitUntil: 'networkidle0' });

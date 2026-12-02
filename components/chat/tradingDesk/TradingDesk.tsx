@@ -345,6 +345,15 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
               {fresh.stale && <i className={styles.warnMark} aria-hidden="true">!</i>}
               {fresh.label}
             </span>
+            <a
+              className={styles.stripLink}
+              href="/chat/desk-strip"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-desk-strip-link
+            >
+              Open desk strip
+            </a>
           </div>
         </header>
         {fresh.stale && (

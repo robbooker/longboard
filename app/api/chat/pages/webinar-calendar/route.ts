@@ -20,5 +20,10 @@ export async function GET(request: NextRequest) {
   const calendar = await buildMemberWebinarCalendar(auth.access);
   if (!calendar.ok) return json({ error: "unavailable" }, 503);
 
-  return json({ rooms: calendar.rooms });
+  return json({
+    rooms: calendar.rooms,
+    occurrences: calendar.occurrences,
+    todayCentral: calendar.todayCentral,
+    nowMinutesCentral: calendar.nowMinutesCentral,
+  });
 }
