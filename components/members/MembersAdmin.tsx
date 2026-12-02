@@ -83,6 +83,19 @@ const formatDateTime = (iso: string | null) =>
       })
     : "—";
 
+const formatCentralDateTime = (iso: string | null) =>
+  iso
+    ? new Date(iso).toLocaleString("en-US", {
+        timeZone: "America/Chicago",
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZoneName: "short",
+      })
+    : "—";
+
 const formatMoney = (amount: number | null, currency: string | null) =>
   amount === null
     ? "—"
@@ -144,14 +157,65 @@ export default function MembersAdmin() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmReq, setConfirmReq] = useState<ConfirmRequest | null>(null);
+  const [copiedShortScoutId, setCopiedShortScoutId] = useState(false);
 
   const searchSeq = useRef(0);
   const confirmBtnRef = useRef<HTMLButtonElement | null>(null);
   const openMemberKeyRef = useRef<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     openMemberKeyRef.current = member?.memberKey ?? selectedKey;
   }, [member, selectedKey]);
+
+  useEffect(() => {
+    setCopiedShortScoutId(false);
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }, [member?.memberKey]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const copyShortScoutId = async (id: string) => {
+    let copied = false;
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(id);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = id;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied) {
+      setError("Could not copy the ShortScout user ID. You can select and copy it directly.");
+      return;
+    }
+    setError(null);
+    setCopiedShortScoutId(true);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedShortScoutId(false), 2000);
+  };
 
   // Load access options and known tags once (no member list loaded on open).
   useEffect(() => {
@@ -638,7 +702,7 @@ export default function MembersAdmin() {
               id="member-search-input"
               className={styles.searchInput}
               type="search"
-              placeholder="Search by name, email, or chat name"
+              placeholder="Search by name, email, chat name, or ShortScout user ID"
               aria-label="Search by name or email"
               autoComplete="off"
               value={query}
@@ -662,7 +726,7 @@ export default function MembersAdmin() {
             <p className={styles.searchHint}>
               {query.trim()
                 ? "Keep typing: at least two letters."
-                : "Type a member’s name, email, or chat name to get started."}
+                : "Type a member’s name, email, chat name, or ShortScout user ID to get started."}
             </p>
           )}
         </section>
@@ -791,7 +855,11 @@ export default function MembersAdmin() {
             </h2>
             <ul className={styles.resultsList}>
               {results.map((item) => {
-                const primary = item.name ?? item.displayName ?? item.email ?? "Unnamed member";
+                const primary =
+                  item.name ??
+                  item.displayName ??
+                  item.email ??
+                  (item.signInMethods.some((m) => m.id === "shortscout") ? "ShortScout member" : "Unnamed member");
                 const secondaryParts = [
                   item.email && item.email !== primary ? item.email : null,
                   item.displayName && item.displayName !== primary ? `Chat: ${item.displayName}` : null,
@@ -841,28 +909,46 @@ export default function MembersAdmin() {
           <article className={styles.card} data-member-card={member.memberKey} aria-label="Member card">
             <div className={styles.cardHeader}>
               <div className={styles.cardIdentity}>
-                <h2 className={styles.cardName}>{memberLabel(member)}</h2>
-                <div className={styles.identityGrid}>
-                  <span className={styles.identityItem}>
-                    <strong>Email:</strong> {member.email ?? "None on file"}
-                  </span>
-                  <span className={styles.identityItem}>
-                    <strong>Chat name:</strong> {member.displayName ?? "No chat profile yet"}
-                  </span>
-                  <span className={styles.identityItem}>
-                    <strong>Joined:</strong> {formatDay(member.joinedAt)}
-                  </span>
-                  <span className={styles.identityItem}>
-                    <strong>Sign-in:</strong>{" "}
-                    {member.signInMethods.length
-                      ? member.signInMethods.map((m) => m.label).join(", ")
-                      : "None yet"}
-                  </span>
-                </div>
+                <h2 className={styles.cardName}>
+                  {member.shortscout.signInOnly
+                    ? (member.displayName ?? "ShortScout member")
+                    : memberLabel(member)}
+                </h2>
+                {member.shortscout.signInOnly ? (
+                  <div className={styles.identityGrid}>
+                    <span className={styles.identityItem}>
+                      <span className={`${styles.pill} ${styles.pillInfo}`}>Signs in with ShortScout</span>
+                    </span>
+                    <span className={styles.identityItem}>
+                      <strong>Chat name:</strong> {member.displayName ?? "No chat profile yet"}
+                    </span>
+                    <span className={styles.identityItem} data-first-signed-in="true">
+                      <strong>First signed in:</strong> {formatCentralDateTime(member.joinedAt)}
+                    </span>
+                  </div>
+                ) : (
+                  <div className={styles.identityGrid}>
+                    <span className={styles.identityItem}>
+                      <strong>Email:</strong> {member.email ?? "None on file"}
+                    </span>
+                    <span className={styles.identityItem}>
+                      <strong>Chat name:</strong> {member.displayName ?? "No chat profile yet"}
+                    </span>
+                    <span className={styles.identityItem}>
+                      <strong>Joined:</strong> {formatDay(member.joinedAt)}
+                    </span>
+                    <span className={styles.identityItem}>
+                      <strong>Sign-in:</strong>{" "}
+                      {member.signInMethods.length
+                        ? member.signInMethods.map((m) => m.label).join(", ")
+                        : "None yet"}
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div className={styles.cardHeaderActions}>
-                {member.welcome && (
+                {!member.shortscout.signInOnly && member.welcome && (
                   <>
                     {(() => {
                       const w = welcomeSummary(member.welcome);
@@ -910,332 +996,434 @@ export default function MembersAdmin() {
               </div>
             )}
 
-            {/* 1. Tags */}
-            <section className={styles.section} aria-label="Tags">
-              <h3 className={styles.sectionTitle}>Tags</h3>
-              {member.tags.length === 0 ? (
-                <p className={styles.mutedText}>No tags yet.</p>
-              ) : (
-                <div className={styles.tagList}>
-                  {member.tags.map((tag) => (
-                    <span key={tag} className={styles.tagChip} data-member-tag={tag}>
-                      <span>{tag}</span>
-                      {member.canEditTags && (
-                        <button
-                          type="button"
-                          className={styles.tagRemoveBtn}
-                          aria-label={`Remove tag ${tag}`}
-                          disabled={busy}
-                          onClick={() => askRemoveTag(tag)}
-                        >
-                          ×
-                        </button>
-                      )}
+            {member.shortscout.signInOnly ? (
+              <>
+                {/* ShortScout details for a ShortScout sign-in member */}
+                <section className={styles.section} aria-label="ShortScout">
+                  <h3 className={styles.sectionTitle}>ShortScout</h3>
+                  <div className={styles.shortscoutRow}>
+                    <span
+                      className={`${styles.pill} ${
+                        member.shortscout.status === "mastermind"
+                          ? styles.pillOk
+                          : member.shortscout.status === "paid"
+                            ? styles.pillInfo
+                            : styles.pillMuted
+                      }`}
+                      data-shortscout-level="true"
+                    >
+                      {member.shortscout.label}
                     </span>
-                  ))}
-                </div>
-              )}
-
-              {member.canEditTags ? (
-                availableTags.length > 0 ? (
-                  <form
-                    className={styles.inlineForm}
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (selectedTag) askAddTag(selectedTag);
-                    }}
-                  >
-                    <select
-                      className={styles.field}
-                      aria-label="Choose a tag to add"
-                      value={selectedTag}
-                      onChange={(e) => setSelectedTag(e.target.value)}
-                    >
-                      {availableTags.map((tag) => (
-                        <option key={tag} value={tag}>
-                          {tag}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="submit"
-                      className={styles.primaryBtn}
-                      disabled={busy || !selectedTag}
-                    >
-                      Add tag
-                    </button>
-                  </form>
-                ) : (
-                  <p className={styles.mutedText}>This member already has all available tags.</p>
-                )
-              ) : (
-                !member.isBot && (
-                  <p className={styles.mutedText}>
-                    Tags are only available for members with a Rob Booker account.
-                  </p>
-                )
-              )}
-            </section>
-
-            {/* 2. Access granted */}
-            <section className={styles.section} aria-label="Access granted">
-              <h3 className={styles.sectionTitle}>Access granted</h3>
-              {member.access.length === 0 ? (
-                <p className={styles.mutedText}>No added or purchased access yet.</p>
-              ) : (
-                <ul className={styles.accessList}>
-                  {member.access.map((row) => (
-                    <li key={row.id} className={styles.accessRow} data-access-key={row.key}>
-                      <div className={styles.accessInfo}>
-                        <div className={styles.accessHeader}>
-                          <span className={styles.accessName}>{row.label}</span>
-                          <span
-                            className={`${styles.pill} ${
-                              row.active ? styles.pillOk : row.removed ? styles.pillDanger : styles.pillMuted
-                            }`}
-                          >
-                            {row.stateLabel}
-                          </span>
-                        </div>
-                        <p className={styles.accessDetail}>
-                          {row.sourceLabel}
-                          {row.source === "admin" && row.grantedByLabel
-                            ? ` · by ${row.grantedByLabel}${row.grantedAt ? ` on ${formatDay(row.grantedAt)}` : ""}`
-                            : ""}
-                          {row.endsAt ? ` · Ends ${formatDay(row.endsAt)}` : ""}
-                        </p>
-                        {row.note && <p className={styles.accessDetail}>Note: {row.note}</p>}
-                      </div>
-                      {row.canRemove && (
+                    <span className={styles.mutedText}>{member.shortscout.note}</span>
+                  </div>
+                  {member.shortscout.userId && (
+                    <div className={styles.shortscoutIdBlock} data-shortscout-id-block="true">
+                      <span className={styles.shortscoutIdLabel}>ShortScout user ID</span>
+                      <div className={styles.shortscoutIdRow}>
+                        <code className={styles.shortscoutIdCode} data-shortscout-user-id="true">
+                          {member.shortscout.userId}
+                        </code>
                         <button
                           type="button"
-                          className={styles.dangerBtn}
-                          aria-label={`Remove ${row.label} access`}
-                          disabled={busy}
-                          onClick={() => askRemoveAccess(row)}
+                          className={`${styles.secondaryBtn} ${styles.copyBtn}`}
+                          data-copy-shortscout-id="true"
+                          aria-label="Copy ShortScout user ID"
+                          onClick={() => void copyShortScoutId(member.shortscout.userId!)}
                         >
-                          Remove
+                          {copiedShortScoutId ? "Copied" : "Copy"}
                         </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
+                      </div>
+                    </div>
+                  )}
+                  <p className={styles.shortscoutNoEmailNote} data-shortscout-no-email-note="true">
+                    The chat has no email for this member. Look up this ID in ShortScout to see who it is.
+                  </p>
+                </section>
 
-              {member.canGrantAccess && member.email && (
-                <form
-                  className={styles.grantBox}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!grantForm.key || !member.email) return;
-                    if (grantForm.key === SS_MASTERMIND_KEY && !isFutureDateInput(grantForm.endsAt)) {
-                      setError("Pick a future end date for SS Mastermind rooms.");
-                      return;
-                    }
-                    const cardKey = member.memberKey;
-                    askGiveAccess(
-                      member.email,
-                      memberLabel(member),
-                      grantForm.key,
-                      grantForm.endsAt,
-                      grantForm.note,
-                      async () => {
-                        setGrantForm((prev) => ({
-                          ...prev,
-                          endsAt: prev.key === SS_MASTERMIND_KEY ? dateInputDaysFromToday(30) : "",
-                          note: "",
-                        }));
-                        await loadMemberDetail(cardKey, { silent: true });
-                      },
-                    );
-                  }}
-                >
-                  <p className={styles.grantBoxTitle}>Give access</p>
-                  <div className={styles.inlineForm}>
-                    <select
-                      className={styles.field}
-                      aria-label="Choose access to give"
-                      value={grantForm.key}
-                      onChange={(e) => {
-                        const nextKey = e.target.value;
-                        setGrantForm((prev) => ({
-                          ...prev,
-                          key: nextKey,
-                          endsAt:
-                            nextKey === SS_MASTERMIND_KEY
-                              ? dateInputDaysFromToday(30)
-                              : prev.key === SS_MASTERMIND_KEY
-                                ? ""
-                                : prev.endsAt,
-                        }));
-                      }}
-                    >
-                      {accessOptions.map((opt) => (
-                        <option key={opt.key} value={opt.key}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                    <label className={styles.dateLabel}>
-                      <span>{grantForm.key === SS_MASTERMIND_KEY ? "Ends (required)" : "Ends (optional)"}</span>
-                      <input
-                        className={styles.field}
-                        type="date"
-                        required={grantForm.key === SS_MASTERMIND_KEY}
-                        min={grantForm.key === SS_MASTERMIND_KEY ? dateInputDaysFromToday(1) : undefined}
-                        value={grantForm.endsAt}
-                        onChange={(e) => setGrantForm((prev) => ({ ...prev, endsAt: e.target.value }))}
-                      />
-                    </label>
-                    <input
-                      className={`${styles.field} ${styles.fieldGrow}`}
-                      type="text"
-                      aria-label="Access note (optional)"
-                      placeholder="Note (optional)"
-                      value={grantForm.note}
-                      onChange={(e) => setGrantForm((prev) => ({ ...prev, note: e.target.value }))}
-                    />
-                    <button
-                      type="submit"
-                      className={styles.primaryBtn}
-                      disabled={
-                        busy ||
-                        !grantForm.key ||
-                        (grantForm.key === SS_MASTERMIND_KEY && !isFutureDateInput(grantForm.endsAt))
-                      }
-                    >
-                      Give access
-                    </button>
-                  </div>
-                  {grantForm.key === SS_MASTERMIND_KEY && (
-                    <p className={styles.grantHint} data-ss-mastermind-note="true">
-                      {SS_MASTERMIND_NOTE}
+                {/* Rooms they can open right now */}
+                <section className={styles.section} aria-label="Rooms they can open right now">
+                  <h3 className={styles.sectionTitle}>Rooms they can open right now</h3>
+                  {!member.hasChatProfile && (
+                    <p className={styles.mutedText} data-no-chat-profile="true">
+                      {member.roomGroups.length > 0
+                        ? "No Rob Booker Chat profile yet. Once they sign in, these rooms will open for them:"
+                        : "No Rob Booker Chat profile yet, and no rooms open right now."}
                     </p>
                   )}
-                </form>
-              )}
-            </section>
-
-            {/* 3. ShortScout */}
-            <section className={styles.section} aria-label="ShortScout">
-              <h3 className={styles.sectionTitle}>ShortScout</h3>
-              <div className={styles.shortscoutRow}>
-                {member.shortscout.status === "not_linked" || member.shortscout.status === "none" ? (
-                  <p className={styles.shortscoutText}>{member.shortscout.label}</p>
-                ) : (
-                  <span
-                    className={`${styles.pill} ${
-                      member.shortscout.status === "mastermind"
-                        ? styles.pillOk
-                        : member.shortscout.status === "paid"
-                          ? styles.pillInfo
-                          : styles.pillMuted
-                    }`}
-                  >
-                    {member.shortscout.label}
-                  </span>
-                )}
-                <span className={styles.mutedText}>{member.shortscout.note}</span>
-              </div>
-            </section>
-
-            {/* 4. Rooms they can open right now */}
-            <section className={styles.section} aria-label="Rooms they can open right now">
-              <h3 className={styles.sectionTitle}>Rooms they can open right now</h3>
-              {!member.hasChatProfile && (
-                <p className={styles.mutedText} data-no-chat-profile="true">
-                  {member.roomGroups.length > 0
-                    ? "No Rob Booker Chat profile yet. Once they sign in, these rooms will open for them:"
-                    : "No Rob Booker Chat profile yet, and no rooms open right now."}
-                </p>
-              )}
-              {member.roomGroups.length === 0 ? (
-                member.hasChatProfile && <p className={styles.mutedText}>No rooms open right now.</p>
-              ) : (
-                <div className={styles.roomGroups} data-rooms-list="true">
-                  {member.roomGroups.map((group) => (
-                    <div key={group.label} className={styles.roomGroup}>
-                      <h4 className={styles.roomGroupTitle}>{group.label}</h4>
-                      <ul className={styles.roomList}>
-                        {group.rooms.map((room) => (
-                          <li key={room.slug} className={styles.roomTag} data-room-slug={room.slug}>
-                            {room.name}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-
-            {/* 5. Purchases (folded closed by default) */}
-            <section className={styles.section} aria-label="Purchases">
-              <details className={styles.disclosure}>
-                <summary className={styles.disclosureSummary}>
-                  <span>Purchases ({member.purchases.length})</span>
-                  <span aria-hidden="true">▾</span>
-                </summary>
-                <div className={styles.disclosureBody}>
-                  {member.purchases.length === 0 ? (
-                    <p className={styles.mutedText} style={{ marginTop: 12 }}>
-                      No purchases on file.
-                    </p>
+                  {member.roomGroups.length === 0 ? (
+                    member.hasChatProfile && <p className={styles.mutedText}>No rooms open right now.</p>
                   ) : (
-                    <ul className={styles.purchaseList}>
-                      {member.purchases.map((p) => (
-                        <li key={p.id} className={styles.purchaseRow}>
-                          <div className={styles.purchaseTop}>
-                            <span>
-                              {p.productLabel}
-                              {p.livemode ? "" : " (test)"}
-                            </span>
-                            <span>
-                              {formatMoney(p.amount, p.currency)}
-                              {p.kind === "subscription" ? "/period" : ""}
-                            </span>
-                          </div>
-                          <div className={styles.purchaseMeta}>
-                            Status: {p.status}
-                            {p.refunded
-                              ? " · refunded"
-                              : p.refundedAmount
-                                ? ` · ${formatMoney(p.refundedAmount, p.currency)} refunded`
+                    <div className={styles.roomGroups} data-rooms-list="true">
+                      {member.roomGroups.map((group) => (
+                        <div key={group.label} className={styles.roomGroup}>
+                          <h4 className={styles.roomGroupTitle}>{group.label}</h4>
+                          <ul className={styles.roomList}>
+                            {group.rooms.map((room) => (
+                              <li key={room.slug} className={styles.roomTag} data-room-slug={room.slug}>
+                                {room.name}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <p className={styles.mutedText} data-shortscout-unavailable-note="true">
+                  Tags, giving access by hand, purchases, and welcome emails require a Rob Booker account or email on
+                  file and are not available for ShortScout sign-in members.
+                </p>
+              </>
+            ) : (
+              <>
+                {/* 1. Tags */}
+                <section className={styles.section} aria-label="Tags">
+                  <h3 className={styles.sectionTitle}>Tags</h3>
+                  {member.tags.length === 0 ? (
+                    <p className={styles.mutedText}>No tags yet.</p>
+                  ) : (
+                    <div className={styles.tagList}>
+                      {member.tags.map((tag) => (
+                        <span key={tag} className={styles.tagChip} data-member-tag={tag}>
+                          <span>{tag}</span>
+                          {member.canEditTags && (
+                            <button
+                              type="button"
+                              className={styles.tagRemoveBtn}
+                              aria-label={`Remove tag ${tag}`}
+                              disabled={busy}
+                              onClick={() => askRemoveTag(tag)}
+                            >
+                              ×
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {member.canEditTags ? (
+                    availableTags.length > 0 ? (
+                      <form
+                        className={styles.inlineForm}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (selectedTag) askAddTag(selectedTag);
+                        }}
+                      >
+                        <select
+                          className={styles.field}
+                          aria-label="Choose a tag to add"
+                          value={selectedTag}
+                          onChange={(e) => setSelectedTag(e.target.value)}
+                        >
+                          {availableTags.map((tag) => (
+                            <option key={tag} value={tag}>
+                              {tag}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="submit"
+                          className={styles.primaryBtn}
+                          disabled={busy || !selectedTag}
+                        >
+                          Add tag
+                        </button>
+                      </form>
+                    ) : (
+                      <p className={styles.mutedText}>This member already has all available tags.</p>
+                    )
+                  ) : (
+                    !member.isBot && (
+                      <p className={styles.mutedText}>
+                        Tags are only available for members with a Rob Booker account.
+                      </p>
+                    )
+                  )}
+                </section>
+
+                {/* 2. Access granted */}
+                <section className={styles.section} aria-label="Access granted">
+                  <h3 className={styles.sectionTitle}>Access granted</h3>
+                  {member.access.length === 0 ? (
+                    <p className={styles.mutedText}>No added or purchased access yet.</p>
+                  ) : (
+                    <ul className={styles.accessList}>
+                      {member.access.map((row) => (
+                        <li key={row.id} className={styles.accessRow} data-access-key={row.key}>
+                          <div className={styles.accessInfo}>
+                            <div className={styles.accessHeader}>
+                              <span className={styles.accessName}>{row.label}</span>
+                              <span
+                                className={`${styles.pill} ${
+                                  row.active ? styles.pillOk : row.removed ? styles.pillDanger : styles.pillMuted
+                                }`}
+                              >
+                                {row.stateLabel}
+                              </span>
+                            </div>
+                            <p className={styles.accessDetail}>
+                              {row.sourceLabel}
+                              {row.source === "admin" && row.grantedByLabel
+                                ? ` · by ${row.grantedByLabel}${row.grantedAt ? ` on ${formatDay(row.grantedAt)}` : ""}`
                                 : ""}
-                            {p.cancelAtPeriodEnd && !p.canceled ? " · cancels at period end" : ""}
-                            {p.currentPeriodEnd ? ` · Renews/ends ${formatDay(p.currentPeriodEnd)}` : ""}
-                            {` · Bought ${formatDay(p.createdAt)}`}
+                              {row.endsAt ? ` · Ends ${formatDay(row.endsAt)}` : ""}
+                            </p>
+                            {row.note && <p className={styles.accessDetail}>Note: {row.note}</p>}
                           </div>
+                          {row.canRemove && (
+                            <button
+                              type="button"
+                              className={styles.dangerBtn}
+                              aria-label={`Remove ${row.label} access`}
+                              disabled={busy}
+                              onClick={() => askRemoveAccess(row)}
+                            >
+                              Remove
+                            </button>
+                          )}
                         </li>
                       ))}
                     </ul>
                   )}
-                </div>
-              </details>
-            </section>
 
-            {/* 6. History */}
-            <section className={styles.section} aria-label="History">
-              <h3 className={styles.sectionTitle}>History</h3>
-              {member.history.length === 0 ? (
-                <p className={styles.mutedText}>No changes recorded yet.</p>
-              ) : (
-                <ul className={styles.historyList} data-history-list="true">
-                  {member.history.map((entry) => (
-                    <li key={entry.id} className={styles.historyRow}>
-                      <div className={styles.historyTop}>
-                        <span className={styles.historyAction}>{entry.description}</span>
-                        <span className={styles.historyWhen}>{formatDateTime(entry.createdAt)}</span>
+                  {member.canGrantAccess && member.email && (
+                    <form
+                      className={styles.grantBox}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!grantForm.key || !member.email) return;
+                        if (grantForm.key === SS_MASTERMIND_KEY && !isFutureDateInput(grantForm.endsAt)) {
+                          setError("Pick a future end date for SS Mastermind rooms.");
+                          return;
+                        }
+                        const cardKey = member.memberKey;
+                        askGiveAccess(
+                          member.email,
+                          memberLabel(member),
+                          grantForm.key,
+                          grantForm.endsAt,
+                          grantForm.note,
+                          async () => {
+                            setGrantForm((prev) => ({
+                              ...prev,
+                              endsAt: prev.key === SS_MASTERMIND_KEY ? dateInputDaysFromToday(30) : "",
+                              note: "",
+                            }));
+                            await loadMemberDetail(cardKey, { silent: true });
+                          },
+                        );
+                      }}
+                    >
+                      <p className={styles.grantBoxTitle}>Give access</p>
+                      <div className={styles.inlineForm}>
+                        <select
+                          className={styles.field}
+                          aria-label="Choose access to give"
+                          value={grantForm.key}
+                          onChange={(e) => {
+                            const nextKey = e.target.value;
+                            setGrantForm((prev) => ({
+                              ...prev,
+                              key: nextKey,
+                              endsAt:
+                                nextKey === SS_MASTERMIND_KEY
+                                  ? dateInputDaysFromToday(30)
+                                  : prev.key === SS_MASTERMIND_KEY
+                                    ? ""
+                                    : prev.endsAt,
+                            }));
+                          }}
+                        >
+                          {accessOptions.map((opt) => (
+                            <option key={opt.key} value={opt.key}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                        <label className={styles.dateLabel}>
+                          <span>{grantForm.key === SS_MASTERMIND_KEY ? "Ends (required)" : "Ends (optional)"}</span>
+                          <input
+                            className={styles.field}
+                            type="date"
+                            required={grantForm.key === SS_MASTERMIND_KEY}
+                            min={grantForm.key === SS_MASTERMIND_KEY ? dateInputDaysFromToday(1) : undefined}
+                            value={grantForm.endsAt}
+                            onChange={(e) => setGrantForm((prev) => ({ ...prev, endsAt: e.target.value }))}
+                          />
+                        </label>
+                        <input
+                          className={`${styles.field} ${styles.fieldGrow}`}
+                          type="text"
+                          aria-label="Access note (optional)"
+                          placeholder="Note (optional)"
+                          value={grantForm.note}
+                          onChange={(e) => setGrantForm((prev) => ({ ...prev, note: e.target.value }))}
+                        />
+                        <button
+                          type="submit"
+                          className={styles.primaryBtn}
+                          disabled={
+                            busy ||
+                            !grantForm.key ||
+                            (grantForm.key === SS_MASTERMIND_KEY && !isFutureDateInput(grantForm.endsAt))
+                          }
+                        >
+                          Give access
+                        </button>
                       </div>
-                      <span className={styles.historyMeta}>
-                        By {entry.actorLabel}
-                        {entry.note ? ` · Note: ${entry.note}` : ""}
+                      {grantForm.key === SS_MASTERMIND_KEY && (
+                        <p className={styles.grantHint} data-ss-mastermind-note="true">
+                          {SS_MASTERMIND_NOTE}
+                        </p>
+                      )}
+                    </form>
+                  )}
+                </section>
+
+                {/* 3. ShortScout */}
+                <section className={styles.section} aria-label="ShortScout">
+                  <h3 className={styles.sectionTitle}>ShortScout</h3>
+                  <div className={styles.shortscoutRow}>
+                    {member.shortscout.status === "not_linked" || member.shortscout.status === "none" ? (
+                      <p className={styles.shortscoutText}>{member.shortscout.label}</p>
+                    ) : (
+                      <span
+                        className={`${styles.pill} ${
+                          member.shortscout.status === "mastermind"
+                            ? styles.pillOk
+                            : member.shortscout.status === "paid"
+                              ? styles.pillInfo
+                              : styles.pillMuted
+                        }`}
+                      >
+                        {member.shortscout.label}
                       </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+                    )}
+                    <span className={styles.mutedText}>{member.shortscout.note}</span>
+                  </div>
+                  {member.shortscout.userId && (
+                    <div className={styles.shortscoutIdBlock} data-shortscout-id-block="true">
+                      <span className={styles.shortscoutIdLabel}>ShortScout user ID</span>
+                      <div className={styles.shortscoutIdRow}>
+                        <code className={styles.shortscoutIdCode} data-shortscout-user-id="true">
+                          {member.shortscout.userId}
+                        </code>
+                        <button
+                          type="button"
+                          className={`${styles.secondaryBtn} ${styles.copyBtn}`}
+                          data-copy-shortscout-id="true"
+                          aria-label="Copy ShortScout user ID"
+                          onClick={() => void copyShortScoutId(member.shortscout.userId!)}
+                        >
+                          {copiedShortScoutId ? "Copied" : "Copy"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* 4. Rooms they can open right now */}
+                <section className={styles.section} aria-label="Rooms they can open right now">
+                  <h3 className={styles.sectionTitle}>Rooms they can open right now</h3>
+                  {!member.hasChatProfile && (
+                    <p className={styles.mutedText} data-no-chat-profile="true">
+                      {member.roomGroups.length > 0
+                        ? "No Rob Booker Chat profile yet. Once they sign in, these rooms will open for them:"
+                        : "No Rob Booker Chat profile yet, and no rooms open right now."}
+                    </p>
+                  )}
+                  {member.roomGroups.length === 0 ? (
+                    member.hasChatProfile && <p className={styles.mutedText}>No rooms open right now.</p>
+                  ) : (
+                    <div className={styles.roomGroups} data-rooms-list="true">
+                      {member.roomGroups.map((group) => (
+                        <div key={group.label} className={styles.roomGroup}>
+                          <h4 className={styles.roomGroupTitle}>{group.label}</h4>
+                          <ul className={styles.roomList}>
+                            {group.rooms.map((room) => (
+                              <li key={room.slug} className={styles.roomTag} data-room-slug={room.slug}>
+                                {room.name}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                {/* 5. Purchases (folded closed by default) */}
+                <section className={styles.section} aria-label="Purchases">
+                  <details className={styles.disclosure}>
+                    <summary className={styles.disclosureSummary}>
+                      <span>Purchases ({member.purchases.length})</span>
+                      <span aria-hidden="true">▾</span>
+                    </summary>
+                    <div className={styles.disclosureBody}>
+                      {member.purchases.length === 0 ? (
+                        <p className={styles.mutedText} style={{ marginTop: 12 }}>
+                          No purchases on file.
+                        </p>
+                      ) : (
+                        <ul className={styles.purchaseList}>
+                          {member.purchases.map((p) => (
+                            <li key={p.id} className={styles.purchaseRow}>
+                              <div className={styles.purchaseTop}>
+                                <span>
+                                  {p.productLabel}
+                                  {p.livemode ? "" : " (test)"}
+                                </span>
+                                <span>
+                                  {formatMoney(p.amount, p.currency)}
+                                  {p.kind === "subscription" ? "/period" : ""}
+                                </span>
+                              </div>
+                              <div className={styles.purchaseMeta}>
+                                Status: {p.status}
+                                {p.refunded
+                                  ? " · refunded"
+                                  : p.refundedAmount
+                                    ? ` · ${formatMoney(p.refundedAmount, p.currency)} refunded`
+                                    : ""}
+                                {p.cancelAtPeriodEnd && !p.canceled ? " · cancels at period end" : ""}
+                                {p.currentPeriodEnd ? ` · Renews/ends ${formatDay(p.currentPeriodEnd)}` : ""}
+                                {` · Bought ${formatDay(p.createdAt)}`}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </details>
+                </section>
+
+                {/* 6. History */}
+                <section className={styles.section} aria-label="History">
+                  <h3 className={styles.sectionTitle}>History</h3>
+                  {member.history.length === 0 ? (
+                    <p className={styles.mutedText}>No changes recorded yet.</p>
+                  ) : (
+                    <ul className={styles.historyList} data-history-list="true">
+                      {member.history.map((entry) => (
+                        <li key={entry.id} className={styles.historyRow}>
+                          <div className={styles.historyTop}>
+                            <span className={styles.historyAction}>{entry.description}</span>
+                            <span className={styles.historyWhen}>{formatDateTime(entry.createdAt)}</span>
+                          </div>
+                          <span className={styles.historyMeta}>
+                            By {entry.actorLabel}
+                            {entry.note ? ` · Note: ${entry.note}` : ""}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </>
+            )}
           </article>
         )}
       </div>

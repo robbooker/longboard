@@ -36,6 +36,7 @@ vi.mock("@/lib/chatAdmin", () => {
           const v = row[f.col];
           if (f.op === "eq") return v === f.val;
           if (f.op === "in") return Array.isArray(f.val) && f.val.includes(v);
+          if (f.op === "is") return v === f.val;
           return true;
         }),
       );
@@ -44,7 +45,7 @@ vi.mock("@/lib/chatAdmin", () => {
     for (const name of ["select", "order", "limit", "ilike", "in", "eq", "is"]) {
       chain[name] = (...args: unknown[]) => {
         m.calls.push({ table, op: name, value: args });
-        if (name === "eq" || name === "in") {
+        if (name === "eq" || name === "in" || name === "is") {
           filters.push({ op: name, col: args[0] as string, val: args[1] });
         }
         return chain;
@@ -505,5 +506,160 @@ describe("#577 bulk-tag route and old-route removal", () => {
     expect(adminClient).not.toContain("BULK TAG");
     expect(adminClient).toContain("Tags are changed in");
     expect(adminClient).toContain('href="/admin/members"');
+  });
+});
+
+describe("#583 ShortScout sign-in search and ShortScout user ID on cards", () => {
+  const SS_ACCOUNT = "00000000-0000-4000-8000-000000000583";
+  const SS_SUBJECT = "55555555-5555-4555-8555-555555555583";
+  const BOT_ACCOUNT = "00000000-0000-4000-8000-000000000599";
+  const BOT_SUBJECT = "55555555-5555-4555-8555-555555555599";
+  const LINKED_LB = "00000000-0000-4000-8000-000000000584";
+  const LINKED_SOURCE = "00000000-0000-4000-8000-000000000585";
+  const LINKED_SUBJECT = "55555555-5555-4555-8555-555555555584";
+
+  beforeEach(() => {
+    m.rows.profiles = [{ id: LINKED_LB, email: "evan@example.test", role: "user", created_at: "2026-10-01T00:00:00Z" }];
+    m.rows.member_people = [];
+    m.rows.member_entitlements = [];
+    m.rows.user_tags = [];
+    m.rows.chat_accounts = [
+      { id: SS_ACCOUNT, longboard_user_id: null, created_at: "2026-10-15T19:30:00Z" },
+      { id: BOT_ACCOUNT, longboard_user_id: null, created_at: "2026-10-01T00:00:00Z" },
+      { id: LINKED_LB, longboard_user_id: LINKED_LB, created_at: "2026-10-01T00:00:00Z" },
+      { id: LINKED_SOURCE, longboard_user_id: null, created_at: "2026-09-15T00:00:00Z" },
+    ];
+    m.rows.longboard_chat_members = [
+      { id: "m-ss", user_id: SS_ACCOUNT, display_name: "River Pine", created_at: "2026-10-15T19:31:00Z", merged_into: null },
+      { id: "m-bot", user_id: BOT_ACCOUNT, display_name: "River Bot", created_at: "2026-10-01T00:00:00Z", merged_into: null },
+      { id: "m-lb", user_id: LINKED_LB, display_name: "Evan Linked", created_at: "2026-10-01T00:00:00Z", merged_into: null },
+    ];
+    m.rows.chat_provider_identities = [
+      { provider: "shortscout", subject: SS_SUBJECT, account_id: SS_ACCOUNT, membership_level: "mastermind" },
+      { provider: "shortscout", subject: BOT_SUBJECT, account_id: BOT_ACCOUNT, membership_level: "mastermind" },
+      { provider: "shortscout", subject: LINKED_SUBJECT, account_id: LINKED_SOURCE, membership_level: "mastermind" },
+    ];
+    m.rows.chat_shortscout_membership_links = [
+      { lb_account_id: LINKED_LB, source_account_id: LINKED_SOURCE, subject: LINKED_SUBJECT, revoked_at: null },
+    ];
+    m.rows.chat_bot_accounts = [{ account_id: BOT_ACCOUNT }];
+  });
+
+  it("finds a ShortScout sign-in member by chat name, excludes bots, and returns no email value", async () => {
+    const res = await search(req("/api/admin/members", "POST", { query: "River" }));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.members).toHaveLength(1);
+    expect(body.members[0]).toEqual({
+      memberKey: `ca:${SS_ACCOUNT}`,
+      name: null,
+      email: null,
+      displayName: "River Pine",
+      signInMethods: [{ id: "shortscout", label: "ShortScout" }],
+      hasChatProfile: true,
+      isBot: false,
+    });
+  });
+
+  it("finds a ShortScout sign-in member by full ShortScout user ID, never returns bots, and rejects partial IDs under 8 chars", async () => {
+    const byFull = await search(req("/api/admin/members", "POST", { query: SS_SUBJECT.toUpperCase() }));
+    const byFullBody = await byFull.json();
+    expect(byFull.status).toBe(200);
+    expect(byFullBody.members).toHaveLength(1);
+    expect(byFullBody.members[0].memberKey).toBe(`ca:${SS_ACCOUNT}`);
+    expect(byFullBody.members[0].email).toBeNull();
+    expect(byFullBody.members[0].displayName).toBe("River Pine");
+
+    // A bot account is never returned even when searched by its exact ShortScout user ID.
+    const byBotId = await search(req("/api/admin/members", "POST", { query: BOT_SUBJECT }));
+    const byBotBody = await byBotId.json();
+    expect(byBotId.status).toBe(200);
+    expect(byBotBody.members).toEqual([]);
+
+    // Partial ID under 8 characters does not match and never queries identities by subject.
+    m.calls = [];
+    const partial = await search(req("/api/admin/members", "POST", { query: "5555555" }));
+    const partialBody = await partial.json();
+    expect(partial.status).toBe(200);
+    expect(partialBody.members).toEqual([]);
+    expect(m.calls.some((c) => c.table === "chat_provider_identities" && c.op === "eq" && (c.value as unknown[])[0] === "subject")).toBe(false);
+  });
+
+  it("finds a bridged Rob Booker account once by its connected ShortScout user ID", async () => {
+    const res = await search(req("/api/admin/members", "POST", { query: LINKED_SUBJECT }));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.members).toHaveLength(1);
+    expect(body.members[0].memberKey).toBe(`lb:${LINKED_LB}`);
+    expect(body.members[0].email).toBe("evan@example.test");
+    expect(body.members[0].signInMethods.map((s: { id: string }) => s.id)).toEqual(["longboard", "shortscout"]);
+  });
+
+  it("refuses non-managers with 403 on ShortScout search and detail", async () => {
+    m.auth.mockResolvedValue({ ok: false, status: 403, error: "member_manager_only" });
+    expect((await search(req("/api/admin/members", "POST", { query: SS_SUBJECT }))).status).toBe(403);
+    expect((await search(req("/api/admin/members", "POST", { query: "River" }))).status).toBe(403);
+    expect((await detail(req("/api/admin/members/detail", "POST", { memberKey: `ca:${SS_ACCOUNT}` }))).status).toBe(403);
+  });
+
+  it("returns ShortScout user ID, plain level, first signed in, no email value, and no History writes on detail", async () => {
+    const mockCopy = (value: unknown) =>
+      m.rpc.mockImplementation((name: string) =>
+        Promise.resolve(name === "chat_member_manager_shortscout" ? value : { data: [], error: null }),
+      );
+
+    mockCopy({
+      data: { mode: "ready", decision: "allow", level: "mastermind", binding: { subject: SS_SUBJECT, bridged: false } },
+      error: null,
+    });
+    const res = await detail(req("/api/admin/members/detail", "POST", { memberKey: `ca:${SS_ACCOUNT}` }));
+    const { member } = await res.json();
+    expect(res.status).toBe(200);
+    expect(member.email).toBeNull();
+    expect(member.displayName).toBe("River Pine");
+    expect(member.joinedAt).toBe("2026-10-15T19:30:00Z");
+    expect(member.canEditTags).toBe(false);
+    expect(member.canGrantAccess).toBe(false);
+    expect(member.welcome).toBeNull();
+    expect(member.shortscout).toEqual({
+      status: "mastermind",
+      label: "Mastermind",
+      note: "Managed on the ShortScout site.",
+      userId: SS_SUBJECT,
+      signInOnly: true,
+    });
+    expect(m.calls.some((c) => c.table === "chat_member_manager_log" && c.op === "insert")).toBe(false);
+
+    // Other paid membership level
+    mockCopy({
+      data: { mode: "ready", decision: "allow", level: "monthly", binding: { subject: SS_SUBJECT, bridged: false } },
+      error: null,
+    });
+    const paid = await (await detail(req("/api/admin/members/detail", "POST", { memberKey: `ca:${SS_ACCOUNT}` }))).json();
+    expect(paid.member.shortscout.label).toBe("Other paid membership");
+    expect(paid.member.shortscout.userId).toBe(SS_SUBJECT);
+
+    // Overdue copy -> "Can't tell right now", still exposes userId
+    mockCopy({
+      data: { mode: "unavailable", binding: { subject: SS_SUBJECT, bridged: false } },
+      error: null,
+    });
+    const unknown = await (await detail(req("/api/admin/members/detail", "POST", { memberKey: `ca:${SS_ACCOUNT}` }))).json();
+    expect(unknown.member.shortscout.label).toBe("Can't tell right now");
+    expect(unknown.member.shortscout.userId).toBe(SS_SUBJECT);
+
+    // Connected Rob Booker account (bridged) also returns shortscout.userId with signInOnly: false
+    mockCopy({
+      data: { mode: "ready", decision: "allow", level: "mastermind", binding: { subject: LINKED_SUBJECT, bridged: true } },
+      error: null,
+    });
+    const linked = await (await detail(req("/api/admin/members/detail", "POST", { memberKey: `lb:${LINKED_LB}` }))).json();
+    expect(linked.member.shortscout).toEqual({
+      status: "mastermind",
+      label: "Mastermind, connected",
+      note: "Managed on the ShortScout site.",
+      userId: LINKED_SUBJECT,
+      signInOnly: false,
+    });
   });
 });
