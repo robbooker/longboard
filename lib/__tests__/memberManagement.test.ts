@@ -27,6 +27,7 @@ import {
   historyActionLabel,
   productLabel,
   roomsBySidebarGroup,
+  shortScoutSignInLevelLabel,
   shortScoutStatusLabel,
   signInMethodLabel,
 } from "@/lib/members/labels";
@@ -115,6 +116,16 @@ describe("search matcher and key parser", () => {
     expect(matchMemberSearch(person, "nomatch")).toEqual({ matched: false, score: 0 });
   });
 
+  it("matches exact full ShortScout user ID case-insensitively and rejects partial IDs", () => {
+    const ssId = "55555555-5555-4555-8555-555555555598";
+    const ssOnly = { email: null, name: null, displayName: "River Pine", shortScoutUserId: ssId };
+    expect(matchMemberSearch(ssOnly, ssId)).toEqual({ matched: true, score: 3 });
+    expect(matchMemberSearch(ssOnly, ssId.toUpperCase())).toEqual({ matched: true, score: 3 });
+    expect(matchMemberSearch(ssOnly, "5555555")).toEqual({ matched: false, score: 0 });
+    expect(matchMemberSearch(ssOnly, "55555555-5555")).toEqual({ matched: false, score: 0 });
+    expect(matchMemberSearch(ssOnly, "river")).toEqual({ matched: true, score: 2 });
+  });
+
   it("escapes LIKE wildcards literally", () => {
     expect(escapeLike("100%_test\\name")).toBe("100\\%\\_test\\\\name");
   });
@@ -177,6 +188,10 @@ describe("plain-words labels", () => {
       "Not connected. The member can connect it from the chat menu, or you can give SS Mastermind rooms by hand above.",
     );
     expect(shortScoutStatusLabel("unknown")).toBe("Can’t tell right now");
+    expect(shortScoutSignInLevelLabel("mastermind")).toBe("Mastermind");
+    expect(shortScoutSignInLevelLabel("paid")).toBe("Other paid membership");
+    expect(shortScoutSignInLevelLabel("unknown")).toBe("Can't tell right now");
+    expect(shortScoutSignInLevelLabel("none")).toBe("No active membership");
     expect(accessLabel("ss-mastermind")).toBe("SS Mastermind rooms");
     expect(historyActionLabel("access_grant", "ss-mastermind")).toBe("Gave SS Mastermind rooms access");
     expect(historyActionLabel("access_remove", "ss-mastermind")).toBe("Removed SS Mastermind rooms access");

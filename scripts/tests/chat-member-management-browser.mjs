@@ -124,7 +124,9 @@ try {
 
   // 5. Manager (Alice) uses /admin/members.
   const managerCtx = await browser.createBrowserContext();
+  await managerCtx.overridePermissions(base, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']);
   const page = await managerCtx.newPage();
+  await page.bringToFront();
   watchErrors(page);
   await page.setViewport(desktop);
   await signIn(page, base, 'alice@example.test');
@@ -134,7 +136,7 @@ try {
   // Empty search shows nobody + hint, never puts query in URL.
   assert.equal(await page.$$eval('[data-member-result]', (els) => els.length), 0, 'empty search shows zero rows');
   const initialText = await page.evaluate(() => document.body.innerText);
-  assert.match(initialText, /Type a member.s name, email, or chat name/);
+  assert.match(initialText, /Type a member.s name, email, chat name, or ShortScout user ID/);
 
   // Search matching multiple accounts (Longboard + buyer without chat profile) -> capture search-results.png.
   await page.type('input[aria-label="Search by name or email"]', 'example.test');
@@ -158,9 +160,9 @@ try {
   const bulkOpenDefault = await page.$eval('[data-bulk-tag-disclosure]', (el) => el.open);
   assert.equal(bulkOpenDefault, false, 'Bulk tag disclosure is closed by default');
 
-  // A member who signs in through ShortScout (no Rob Booker account): the card shows their real level
-  // and the rooms it opens, read-only. (The chat's own reader answers "invalid" for an account nobody
-  // is signed in as, which showed here as "None" and no rooms.)
+  // A member who signs in through ShortScout (no Rob Booker account): the card shows their chat name,
+  // "Signs in with ShortScout", ShortScout user ID with Copy, real level, first signed in (US Central),
+  // plain-words no-email note, rooms it opens, and omits actions requiring an email / Rob Booker account.
   await page.click('input[aria-label="Search by name or email"]', { clickCount: 3 });
   await page.keyboard.press('Backspace');
   await page.type('input[aria-label="Search by name or email"]', 'S');
@@ -173,9 +175,150 @@ try {
   await page.waitForSelector('[data-member-card="ca:00000000-0000-4000-8000-000000000099"]', { timeout: 20000 });
   await page.waitForSelector('[data-room-slug="shortscout"]', { timeout: 20000 });
   const scoutCard = await page.$eval('[data-member-card]', (el) => el.innerText);
-  assert.match(scoutCard, /Mastermind, connected\s+Managed on the ShortScout site\./, 'a ShortScout sign-in shows Mastermind, connected');
+  assert.match(scoutCard, /Signs in with ShortScout/, 'ShortScout sign-in badge shown');
+  assert.match(scoutCard, /Mastermind\s+Managed on the ShortScout site\./, 'a ShortScout sign-in shows Mastermind');
+  assert.match(scoutCard, /The chat has no email for this member\. Look up this ID in ShortScout to see who it is\./);
   assert.equal(await page.$('select[aria-label="Choose access to give"]'), null, 'no access to give without an email');
   assert.equal(await page.$('[data-member-card] button[aria-label^="Remove tag"]'), null, 'no tags to change on a ShortScout sign-in');
+
+  // #583: Search by chat name for River Pine (distinct subject != account_id; River Bot excluded),
+  // verify ShortScout user ID, Copy button, US Central first signed in time, plain-words note, unavailable
+  // actions hidden, and 390px phone viewport layout + 44px Copy button height.
+  const riverSubject = '55555555-5555-4555-8555-555555555598';
+  const evanSubject = '55555555-5555-4555-8555-555555555505';
+  await page.click('input[aria-label="Search by name or email"]', { clickCount: 3 });
+  await page.keyboard.press('Backspace');
+  await page.type('input[aria-label="Search by name or email"]', 'River');
+  await page.waitForFunction(() => document.querySelectorAll('[data-member-result]').length === 1, { timeout: 20000 });
+  const riverResultsText = await page.$eval('section[aria-label="Search results"]', (el) => el.innerText);
+  assert(riverResultsText.includes('River Pine'), 'finds ShortScout sign-in member by chat name');
+  assert(!riverResultsText.includes('River Bot'), 'bot accounts are never returned in search');
+  await page.click('[data-member-result]');
+  await page.waitForSelector('[data-member-card="ca:00000000-0000-4000-8000-000000000098"]', { timeout: 20000 });
+  await page.waitForSelector('[data-shortscout-user-id]', { timeout: 10000 });
+
+  const riverCard = await page.$eval('[data-member-card]', (el) => el.innerText);
+  assert(riverCard.includes('River Pine'), 'card shows chat name');
+  assert(riverCard.includes('Signs in with ShortScout'), 'card shows Signs in with ShortScout');
+  assert(riverCard.includes('ShortScout user ID'), 'card shows ShortScout user ID label');
+  assert.equal(
+    await page.$eval('[data-shortscout-user-id]', (el) => el.textContent?.trim()),
+    riverSubject,
+    'card shows the ShortScout subject UUID (not the chat account ID)',
+  );
+  assert(riverCard.includes('Mastermind'), 'card shows ShortScout level');
+  assert.match(
+    await page.$eval('[data-first-signed-in]', (el) => el.innerText),
+    /First signed in:\s+Oct 15, 2026,\s+2:30 PM\s+CDT/,
+    'card shows first signed in in US Central date and time',
+  );
+  assert.equal(
+    await page.$eval('[data-shortscout-no-email-note]', (el) => el.textContent?.trim()),
+    'The chat has no email for this member. Look up this ID in ShortScout to see who it is.',
+    'card shows the exact plain-words no-email note',
+  );
+  assert.equal(await page.$('[data-member-card] select[aria-label="Choose a tag to add"]'), null, 'no tag picker on ShortScout-only card');
+  assert.equal(await page.$('[data-member-card] select[aria-label="Choose access to give"]'), null, 'no give-access picker on ShortScout-only card');
+  assert.equal(await page.$('[data-member-card] details'), null, 'no Purchases disclosure on ShortScout-only card');
+  assert(!riverCard.includes('Resend welcome'), 'no Resend welcome action on ShortScout-only card');
+  assert(!/\bentitlement\b/i.test(riverCard), 'no developer jargon on ShortScout-only card');
+  assert(!/\brevoke[sd]?\b/i.test(riverCard), 'no revoke jargon on ShortScout-only card');
+  assert(!/\bstripe\b/i.test(riverCard), 'no Stripe jargon on ShortScout-only card');
+
+  // Verify Copy works on desktop.
+  await page.bringToFront();
+  await page.click('[data-copy-shortscout-id]');
+  await page.waitForFunction(
+    () => document.querySelector('[data-copy-shortscout-id]')?.textContent?.trim() === 'Copied',
+    { timeout: 10000 },
+  );
+  const copiedRiver = await page.evaluate(() => navigator.clipboard.readText());
+  assert.equal(copiedRiver, riverSubject, 'Copy button copies the ShortScout user ID to the clipboard');
+
+  if (shots) {
+    await page.evaluate(() => document.querySelector('[data-member-card]')?.scrollIntoView({ block: 'start' }));
+    await sleep(250);
+    await page.screenshot({ path: `${shots}/shortscout-signin-card-desktop.png`, fullPage: true });
+  }
+
+  // Phone viewport (390px) for ShortScout sign-in card: no sideways scroll & Copy button >= 44px tall.
+  await page.setViewport({ width: 390, height: 844 });
+  await sleep(250);
+  const ssPhoneMetrics = await page.evaluate(() => {
+    const overflow = document.documentElement.scrollWidth - window.innerWidth;
+    const copyBtn = document.querySelector('[data-copy-shortscout-id]');
+    const copyHeight = copyBtn ? Math.round(copyBtn.getBoundingClientRect().height) : 0;
+    const card = document.querySelector('[data-member-card]');
+    const interactive = [...(card?.querySelectorAll('button, input, select, summary') ?? [])].filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+    const tooSmall = interactive
+      .map((el) => ({ tag: el.tagName, text: (el.textContent || '').trim().slice(0, 24), h: Math.round(el.getBoundingClientRect().height) }))
+      .filter((m) => m.h < 40);
+    return { overflow, copyHeight, tooSmall };
+  });
+  assert(ssPhoneMetrics.overflow <= 0, `ShortScout card on 390px phone must not scroll sideways (overflow=${ssPhoneMetrics.overflow})`);
+  assert(ssPhoneMetrics.copyHeight >= 44, `Copy button must be at least 44px tall on phone (got ${ssPhoneMetrics.copyHeight})`);
+  assert.deepEqual(ssPhoneMetrics.tooSmall, [], 'all phone tap targets on ShortScout card must be >= 40px');
+  if (shots) {
+    await page.screenshot({ path: `${shots}/shortscout-signin-card-phone.png`, fullPage: true });
+  }
+  await page.setViewport(desktop);
+
+  // Searching by full ShortScout user ID finds River Pine; partial ID under 8 chars does not.
+  await page.click('input[aria-label="Search by name or email"]', { clickCount: 3 });
+  await page.keyboard.press('Backspace');
+  await page.type('input[aria-label="Search by name or email"]', '5555555');
+  await sleep(500);
+  assert.equal(await page.$$eval('[data-member-result]', (els) => els.length), 0, 'partial ID under 8 chars returns no results');
+
+  await page.click('input[aria-label="Search by name or email"]', { clickCount: 3 });
+  await page.keyboard.press('Backspace');
+  await page.type('input[aria-label="Search by name or email"]', riverSubject);
+  await page.waitForFunction(() => document.querySelectorAll('[data-member-result]').length === 1, { timeout: 20000 });
+  assert.equal(
+    await page.$eval('[data-member-result]', (el) => el.getAttribute('data-member-result')),
+    'ca:00000000-0000-4000-8000-000000000098',
+    'full ShortScout user ID search finds River Pine',
+  );
+  assert(!page.url().includes('?'), 'ShortScout ID search never puts ID in URL');
+
+  // Connected Rob Booker account (Evan Linked, bridged link) shows ShortScout user ID + Copy in ShortScout section.
+  await page.click('input[aria-label="Search by name or email"]', { clickCount: 3 });
+  await page.keyboard.press('Backspace');
+  await page.type('input[aria-label="Search by name or email"]', evanSubject);
+  await page.waitForFunction(() => document.querySelectorAll('[data-member-result]').length === 1, { timeout: 20000 });
+  assert.equal(
+    await page.$eval('[data-member-result]', (el) => el.getAttribute('data-member-result')),
+    'lb:00000000-0000-4000-8000-000000000005',
+    'full ShortScout user ID search finds bridged Rob Booker account once without duplicate',
+  );
+  await page.click('[data-member-result]');
+  await page.waitForSelector('[data-member-card="lb:00000000-0000-4000-8000-000000000005"]', { timeout: 20000 });
+  const evanSsSection = await page.$eval('section[aria-label="ShortScout"]', (el) => el.innerText);
+  assert(evanSsSection.includes('Mastermind, connected'), 'connected Rob Booker account shows Mastermind, connected');
+  assert(evanSsSection.includes('ShortScout user ID'), 'connected Rob Booker account shows ShortScout user ID label');
+  assert.equal(
+    await page.$eval('section[aria-label="ShortScout"] [data-shortscout-user-id]', (el) => el.textContent?.trim()),
+    evanSubject,
+    'connected Rob Booker account shows its linked ShortScout user ID',
+  );
+  await page.click('section[aria-label="ShortScout"] [data-copy-shortscout-id]');
+  await page.waitForFunction(
+    () => document.querySelector('section[aria-label="ShortScout"] [data-copy-shortscout-id]')?.textContent?.trim() === 'Copied',
+    { timeout: 10000 },
+  );
+  assert.equal(
+    await page.evaluate(() => navigator.clipboard.readText()),
+    evanSubject,
+    'Copy button on connected Rob Booker account copies the ShortScout user ID',
+  );
+  if (shots) {
+    await page.evaluate(() => document.querySelector('section[aria-label="ShortScout"]')?.scrollIntoView({ block: 'center' }));
+    await sleep(250);
+    await page.screenshot({ path: `${shots}/connected-lb-shortscout-section.png` });
+  }
 
   // Search by name for Mallory, open her card, give Rockwell Team access.
   await page.click('input[aria-label="Search by name or email"]', { clickCount: 3 });
