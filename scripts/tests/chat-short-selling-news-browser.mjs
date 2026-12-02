@@ -112,7 +112,17 @@ const NOV_30_RAW = `📉 SHORT SELLING NEWS — Mon Nov 30
 
 Not investment advice. Sources: X + Rob's research inbox + firm research pages.`;
 
-// --- Seed accounts and the two reports in short-selling-news ---
+const NOV_27_QUIET_RAW = `📉 SHORT SELLING NEWS — Fri Nov 27
+Quiet morning: no new short reports.
+
+Not investment advice. Sources: X + Rob's research inbox + firm research pages.`;
+
+const DEC_1_EXPECTED_STOCKS =
+  'INDIGO, NVDA, BETA, BLLN, ABVX, FCCN, DEZ, GRGD, EMAT, BMM, SIVE, ZM, CAPR, PODD, QMCO, NTNX, BMY, LIF, PYPL, ECVT, ACIW, WGS, TEM';
+const NOV_30_EXPECTED_STOCKS =
+  'INDIGO, BMM, DEZ.DE, NVDA, SMCI, APLD, CRMT, CAPR, QMCO, PODD, NTNX, BMY, LIF';
+
+// --- Seed accounts and the reports in short-selling-news ---
 const BOT_ID = '00000000-0000-4000-8000-000000005781';
 
 await sql(`update profiles set role='admin' where email='alice@example.test'`);
@@ -120,6 +130,7 @@ await sql(`update profiles set role='user' where email in ('bob@example.test','m
 await sql(
   `update longboard_chat_members m set display_name=n.name from (values('alice@example.test','Admin Host'),('bob@example.test','Boardroom Member'),('mallory@example.test','IC Member')) n(email,name),profiles p where p.email=n.email and m.user_id=p.id`,
 );
+const [{ id: aliceId }] = await sql(`select id from profiles where email='alice@example.test'`);
 
 // Grant IC Short Sellers entitlement to mallory@example.test; bob@example.test stays LB-only (no IC/SS).
 const [{ id: malloryPersonId }] = await sql(
@@ -130,7 +141,7 @@ await sql(
   [malloryPersonId],
 );
 
-// Seed the Short Selling News bot and post both real reports.
+// Seed the Short Selling News bot (allowed in short-selling-news and ic-chat to test room isolation).
 await sql(`insert into auth.users(id) values($1) on conflict (id) do nothing`, [BOT_ID]);
 await sql(
   `insert into profiles(id, email, role) values($1, 'ssn-bot@bot.longboard.invalid', 'user') on conflict (id) do update set role='user'`,
@@ -139,9 +150,20 @@ await sql(
 await sql(`insert into chat_accounts(id, longboard_user_id) values($1, $1) on conflict (id) do nothing`, [BOT_ID]);
 await sql(`select longboard_chat_link_member($1, 'Short Selling News', null)`, [BOT_ID]);
 await sql(
-  `insert into chat_bot_accounts(account_id, allowed_rooms) values($1, array['short-selling-news'])`,
+  `insert into chat_bot_accounts(account_id, allowed_rooms) values($1, array['short-selling-news','ic-chat'])`,
   [BOT_ID],
 );
+
+const nov27Send = (
+  await sql(
+    `select send_chat_room_message($1, 'short-selling-news', $2, null, '{}'::uuid[], $3) r`,
+    [BOT_ID, NOV_27_QUIET_RAW, '00000000-0000-4000-8000-000000578000'],
+  )
+)[0].r;
+assert.equal(nov27Send.status, 'sent', `Nov 27 quiet report seeded: ${JSON.stringify(nov27Send)}`);
+await sql(`update longboard_chat_messages set created_at = '2026-11-27T12:20:00Z' where id = $1`, [
+  nov27Send.message.id,
+]);
 
 const nov30Send = (
   await sql(
@@ -164,6 +186,31 @@ assert.equal(dec1Send.status, 'sent', `Dec 1 report seeded: ${JSON.stringify(dec
 await sql(`update longboard_chat_messages set created_at = '2026-12-01T12:20:00Z' where id = $1`, [
   dec1Send.message.id,
 ]);
+
+// Seed an admin note in short-selling-news (not a report -> no page link or stocks bar).
+const adminNoteSend = (
+  await sql(
+    `select send_chat_room_message($1, 'short-selling-news', $2, null, '{}'::uuid[], $3) r`,
+    [aliceId, 'Admin note: tomorrow morning digest posts at 6:20 AM Central.', '00000000-0000-4000-8000-000000578003'],
+  )
+)[0].r;
+assert.equal(adminNoteSend.status, 'sent', `admin note seeded: ${JSON.stringify(adminNoteSend)}`);
+await sql(`update longboard_chat_messages set created_at = '2026-12-01T13:00:00Z' where id = $1`, [
+  adminNoteSend.message.id,
+]);
+
+// Seed a bot post with report title in another room (ic-chat -> no page link or stocks bar).
+const otherRoomBotSend = (
+  await sql(
+    `select send_chat_room_message($1, 'ic-chat', $2, null, '{}'::uuid[], $3) r`,
+    [
+      BOT_ID,
+      '📉 SHORT SELLING NEWS — Tue Dec 1\n\n🆕 NEW SHORT REPORTS\n• $NVDA (NASDAQ) — Muddy Waters: Cross-posted sample in IC Chat.',
+      '00000000-0000-4000-8000-000000578004',
+    ],
+  )
+)[0].r;
+assert.equal(otherRoomBotSend.status, 'sent', `other-room bot post seeded: ${JSON.stringify(otherRoomBotSend)}`);
 
 const DESKTOP = { width: 1320, height: 900 };
 const PHONE = { width: 390, height: 844 };
@@ -230,6 +277,7 @@ try {
   // 3. Authorized IC member (mallory@example.test) opens front page, single report, phone layout, and room link.
   console.log('STEP 3: Authorized member front page, single report, phone, and room link');
   const member = await openContext(DESKTOP);
+  await member.ctx.overridePermissions(base, ['clipboard-read', 'clipboard-write']);
   await signIn(member.page, base, 'mallory@example.test', { timeout: 90000 * scale });
 
   // Open front page directly
@@ -238,6 +286,14 @@ try {
     () => document.body.innerText.includes('Nine new short reports in a catch-up week'),
     { timeout: 60000 * scale },
   );
+
+  // Verify raw SSR HTML already includes "Stocks mentioned" and the list (works with JS off).
+  const frontRawHtml = await member.page.evaluate(async () => {
+    const r = await fetch('/chat/short-selling-news');
+    return r.text();
+  });
+  assert.ok(frontRawHtml.includes('Stocks mentioned'), 'SSR HTML includes Stocks mentioned label');
+  assert.ok(frontRawHtml.includes(DEC_1_EXPECTED_STOCKS), 'SSR HTML includes exact comma-separated ticker list');
 
   const frontState = await member.page.evaluate(() => {
     const text = document.body.innerText;
@@ -253,13 +309,36 @@ try {
       text: a.textContent?.trim(),
     }));
     const backHref = document.querySelector('header a')?.getAttribute('href');
-    return { text, counts, hasEmoji, hasSourceTag, bg, extLinks, backHref };
+    const stocksBar = document.querySelector('[data-ssn-stocks]');
+    const stocksList = document.querySelector('[data-ssn-stocks-list]')?.textContent?.trim() ?? '';
+    const countsNav = document.querySelector('nav[aria-label="In this report"]');
+    const headline = document.querySelector('article h2');
+    const stocksBelowHeadline =
+      Boolean(stocksBar && headline) && stocksBar.getBoundingClientRect().top > headline.getBoundingClientRect().top;
+    const stocksAboveCounts =
+      Boolean(stocksBar && countsNav) &&
+      stocksBar.getBoundingClientRect().bottom <= countsNav.getBoundingClientRect().top + 2;
+    return {
+      text,
+      counts,
+      hasEmoji,
+      hasSourceTag,
+      bg,
+      extLinks,
+      backHref,
+      stocksList,
+      stocksBelowHeadline,
+      stocksAboveCounts,
+    };
   });
 
   assert.equal(frontState.hasEmoji, false, 'no emoji on front page');
   assert.equal(frontState.hasSourceTag, false, 'no source tags on front page');
   assert.equal(frontState.text.includes('Sources:'), false, 'no Sources: text in footer');
   assert.equal(frontState.backHref, '/chat?room=short-selling-news', 'top strip links back to room');
+  assert.equal(frontState.stocksList, DEC_1_EXPECTED_STOCKS, 'front page shows exact Dec 1 stocks list');
+  assert.equal(frontState.stocksBelowHeadline, true, 'stocks list sits below headline');
+  assert.equal(frontState.stocksAboveCounts, true, 'stocks list sits above counts strip');
   assert.deepEqual(frontState.counts, [
     '9 New short reports',
     '8 Follow-ups and responses',
@@ -280,8 +359,16 @@ try {
     assert.ok(link.text?.startsWith('Read more at '), `link wording: ${link.text}`);
   }
 
-  await shot(member.page, 'front-desktop-top', DESKTOP, false);
-  await shot(member.page, 'front-desktop-full', DESKTOP, true);
+  await shot(member.page, 'page-stocks-desktop', DESKTOP, false);
+
+  // Click Copy on the front page and verify Copied state + clipboard text
+  await member.page.click('[data-ssn-stocks-copy]');
+  await member.page.waitForFunction(
+    () => document.querySelector('[data-ssn-stocks-copy]')?.textContent?.trim() === 'Copied',
+    { timeout: 10000 * scale },
+  );
+  const frontCopiedText = await member.page.evaluate(() => navigator.clipboard.readText());
+  assert.equal(frontCopiedText, DEC_1_EXPECTED_STOCKS, 'front page Copy puts exact list on clipboard');
 
   // Click through to the earlier single report (Nov 30)
   await member.page.click('a[href="/chat/short-selling-news/2026-11-30"]');
@@ -294,10 +381,12 @@ try {
 
   const singleState = await member.page.evaluate(() => ({
     text: document.body.innerText,
+    stocksList: document.querySelector('[data-ssn-stocks-list]')?.textContent?.trim() ?? '',
     counts: [...document.querySelectorAll('nav[aria-label="In this report"] a')].map(a =>
       a.innerText.replace(/\s+/g, ' ').trim(),
     ),
   }));
+  assert.equal(singleState.stocksList, NOV_30_EXPECTED_STOCKS, 'single report page shows exact Nov 30 stocks list');
   assert.deepEqual(singleState.counts, [
     '1 New short report',
     '3 Follow-ups and responses',
@@ -308,7 +397,26 @@ try {
   assert.match(singleState.text, /Newer report, December 1/i, 'newer report card');
   assert.ok(singleState.text.includes('Back to all reports'), 'back to all reports link');
 
-  await shot(member.page, 'report-desktop', DESKTOP, true);
+  await member.page.click('[data-ssn-stocks-copy]');
+  await member.page.waitForFunction(
+    () => document.querySelector('[data-ssn-stocks-copy]')?.textContent?.trim() === 'Copied',
+    { timeout: 10000 * scale },
+  );
+  const singleCopiedText = await member.page.evaluate(() => navigator.clipboard.readText());
+  assert.equal(singleCopiedText, NOV_30_EXPECTED_STOCKS, 'single report Copy puts exact list on clipboard');
+
+  // Verify quiet-morning single report page shows no Stocks mentioned label or Copy button
+  await member.page.goto(`${base}/chat/short-selling-news/2026-11-27`, { waitUntil: 'networkidle0' });
+  await member.page.waitForFunction(
+    () => document.body.innerText.includes('A quiet morning'),
+    { timeout: 60000 * scale },
+  );
+  const quietPageState = await member.page.evaluate(() => ({
+    hasStocksBar: Boolean(document.querySelector('[data-ssn-stocks]')),
+    hasStocksLabel: document.body.innerText.includes('Stocks mentioned'),
+  }));
+  assert.equal(quietPageState.hasStocksBar, false, 'quiet morning page has no stocks bar');
+  assert.equal(quietPageState.hasStocksLabel, false, 'quiet morning page has no Stocks mentioned label');
 
   // Click Back to all reports
   await member.page.evaluate(() => {
@@ -331,7 +439,8 @@ try {
     const smallLinks = links
       .filter(a => a.getBoundingClientRect().height < 43.5)
       .map(a => ({ text: a.textContent?.trim().slice(0, 40), h: a.getBoundingClientRect().height }));
-    return { scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth, overflow, smallLinks };
+    const copyHeight = document.querySelector('[data-ssn-stocks-copy]')?.getBoundingClientRect().height ?? 0;
+    return { scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth, overflow, smallLinks, copyHeight };
   });
   assert.equal(
     phoneCheck.overflow,
@@ -339,24 +448,144 @@ try {
     `390px phone has no sideways scroll (scrollWidth=${phoneCheck.scrollWidth}, innerWidth=${phoneCheck.innerWidth})`,
   );
   assert.deepEqual(phoneCheck.smallLinks, [], `all phone links >= 44px tall: ${JSON.stringify(phoneCheck.smallLinks)}`);
+  assert.ok(phoneCheck.copyHeight >= 43.5, `page phone Copy button >= 44px tall (got ${phoneCheck.copyHeight})`);
 
-  await shot(member.page, 'front-phone-top', PHONE, false);
-  await shot(member.page, 'front-phone-full', PHONE, true);
+  await shot(member.page, 'page-stocks-phone', PHONE, false);
 
-  // Open the short-selling-news chat room and verify the "All reports" link works
-  console.log('STEP 4: Room "All reports" link check');
+  // Open the short-selling-news chat room and verify links, stocks bars, admin note, themes, phone layout
+  console.log('STEP 4: Room report links, stocks list, admin note, and "All reports" link check');
+  const setChatTheme = async (theme) => {
+    await member.page.evaluate(async (t) => {
+      localStorage.setItem('longboard-public-chat-theme-v1', t);
+      localStorage.removeItem('longboard-chat-palette-v1');
+      document.cookie = `longboard-chat-theme=${t}; Path=/chat; Max-Age=31536000; SameSite=Lax`;
+      await fetch('/api/chat/theme', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ theme: t, palette: null }),
+      });
+    }, theme);
+  };
+
   await member.page.setViewport(DESKTOP);
   await member.page.goto(`${base}/chat?room=short-selling-news`, { waitUntil: 'domcontentloaded' });
   await member.page.waitForFunction(
     () =>
       [...document.querySelectorAll('a[href="/chat/short-selling-news"]')].some(
         a => a.textContent?.trim() === 'All reports' && a.checkVisibility(),
-      ),
+      ) &&
+      document.querySelectorAll('[data-ssn-report-link] a').length === 3 &&
+      document.body.innerText.includes('Admin note: tomorrow morning digest'),
     { timeout: 60000 * scale },
   );
-  await shot(member.page, 'room-all-reports', DESKTOP, false);
 
-  // A narrow window with a mouse keeps the desktop header: the link steps aside so the room's name fits.
+  // Check every message in short-selling-news: 3 reports have link at top (2 with stocks, 1 quiet without), admin note has none
+  const roomMessageChecks = await member.page.evaluate(
+    ({ dec1Id, nov30Id, nov27Id, adminNoteId }) => {
+      const inspect = (id) => {
+        const el = document.getElementById(`chat-message-${id}`);
+        if (!el) return null;
+        const link = el.querySelector('[data-ssn-report-link] a');
+        const stocks = el.querySelector('[data-ssn-stocks]');
+        const stocksList = el.querySelector('[data-ssn-stocks-list]')?.textContent?.trim() ?? '';
+        const copyBtn = el.querySelector('[data-ssn-stocks-copy]');
+        const body = el.querySelector('p');
+        return {
+          linkText: link?.textContent?.trim() ?? null,
+          linkHref: link?.getAttribute('href') ?? null,
+          linkTarget: link?.getAttribute('target') ?? null,
+          linkAboveBody: Boolean(link && body) && link.getBoundingClientRect().top < body.getBoundingClientRect().top,
+          stocksBelowLink:
+            Boolean(link && stocks) && stocks.getBoundingClientRect().top >= link.getBoundingClientRect().bottom - 2,
+          stocksAboveBody:
+            Boolean(stocks && body) && stocks.getBoundingClientRect().top < body.getBoundingClientRect().top,
+          stocksText: stocks?.textContent?.trim() ?? null,
+          stocksList,
+          hasCopyBtn: Boolean(copyBtn),
+        };
+      };
+      return {
+        dec1: inspect(dec1Id),
+        nov30: inspect(nov30Id),
+        nov27: inspect(nov27Id),
+        adminNote: inspect(adminNoteId),
+      };
+    },
+    {
+      dec1Id: dec1Send.message.id,
+      nov30Id: nov30Send.message.id,
+      nov27Id: nov27Send.message.id,
+      adminNoteId: adminNoteSend.message.id,
+    },
+  );
+
+  assert.equal(roomMessageChecks.dec1?.linkText, 'Read this as a page →');
+  assert.equal(roomMessageChecks.dec1?.linkHref, '/chat/short-selling-news/2026-12-01');
+  assert.equal(roomMessageChecks.dec1?.linkTarget, null, 'opens in same tab');
+  assert.equal(roomMessageChecks.dec1?.linkAboveBody, true, 'Dec 1 link sits above body text');
+  assert.equal(roomMessageChecks.dec1?.stocksBelowLink, true, 'Dec 1 stocks sit below link');
+  assert.equal(roomMessageChecks.dec1?.stocksAboveBody, true, 'Dec 1 stocks sit above body text');
+  assert.ok(roomMessageChecks.dec1?.stocksText?.startsWith('Stocks: '), 'Dec 1 room stocks prefixed with Stocks:');
+  assert.equal(roomMessageChecks.dec1?.stocksList, DEC_1_EXPECTED_STOCKS);
+  assert.equal(roomMessageChecks.dec1?.hasCopyBtn, true);
+
+  assert.equal(roomMessageChecks.nov30?.linkText, 'Read this as a page →');
+  assert.equal(roomMessageChecks.nov30?.linkHref, '/chat/short-selling-news/2026-11-30');
+  assert.equal(roomMessageChecks.nov30?.linkTarget, null);
+  assert.equal(roomMessageChecks.nov30?.linkAboveBody, true);
+  assert.equal(roomMessageChecks.nov30?.stocksList, NOV_30_EXPECTED_STOCKS);
+  assert.equal(roomMessageChecks.nov30?.hasCopyBtn, true);
+
+  assert.equal(roomMessageChecks.nov27?.linkText, 'Read this as a page →');
+  assert.equal(roomMessageChecks.nov27?.linkHref, '/chat/short-selling-news/2026-11-27');
+  assert.equal(roomMessageChecks.nov27?.stocksList, '', 'quiet morning report has no stocks in room');
+  assert.equal(roomMessageChecks.nov27?.hasCopyBtn, false, 'quiet morning report has no Copy button in room');
+
+  assert.equal(roomMessageChecks.adminNote?.linkHref, null, 'admin note has no page link');
+  assert.equal(roomMessageChecks.adminNote?.stocksText, null, 'admin note has no stocks bar');
+
+  // Test room Copy button on Dec 1 report
+  await member.page.click(`#chat-message-${dec1Send.message.id} [data-ssn-stocks-copy]`);
+  await member.page.waitForFunction(
+    (id) =>
+      document.querySelector(`#chat-message-${id} [data-ssn-stocks-copy]`)?.textContent?.trim() === 'Copied',
+    { timeout: 10000 * scale },
+    dec1Send.message.id,
+  );
+  const roomCopiedText = await member.page.evaluate(() => navigator.clipboard.readText());
+  assert.equal(roomCopiedText, DEC_1_EXPECTED_STOCKS, 'room Copy puts exact comma-separated list on clipboard');
+
+  // Capture desktop dark screenshot with Dec 1 report in view
+  await setChatTheme('dark');
+  await member.page.reload({ waitUntil: 'domcontentloaded' });
+  await member.page.waitForFunction(
+    (id) =>
+      document.querySelector('[data-room="short-selling-news"][data-theme="dark"]') &&
+      document.querySelector(`#chat-message-${id} [data-ssn-report-link] a`)?.checkVisibility(),
+    { timeout: 60000 * scale },
+    dec1Send.message.id,
+  );
+  await member.page.evaluate((id) => {
+    document.getElementById(`chat-message-${id}`)?.scrollIntoView({ block: 'center' });
+  }, dec1Send.message.id);
+  await shot(member.page, 'room-report-desktop-dark', DESKTOP, false);
+
+  // Capture desktop light screenshot with Dec 1 report in view
+  await setChatTheme('light');
+  await member.page.reload({ waitUntil: 'domcontentloaded' });
+  await member.page.waitForFunction(
+    (id) =>
+      document.querySelector('[data-room="short-selling-news"][data-theme="light"]') &&
+      document.querySelector(`#chat-message-${id} [data-ssn-report-link] a`)?.checkVisibility(),
+    { timeout: 60000 * scale },
+    dec1Send.message.id,
+  );
+  await member.page.evaluate((id) => {
+    document.getElementById(`chat-message-${id}`)?.scrollIntoView({ block: 'center' });
+  }, dec1Send.message.id);
+  await shot(member.page, 'room-report-desktop-light', DESKTOP, false);
+
+  // A narrow window with a mouse keeps the desktop header: the header link steps aside, and "All reports" is in the ••• menu.
   await member.page.setViewport(PHONE);
   await member.page.waitForFunction(
     () =>
@@ -364,8 +593,20 @@ try {
       [...document.querySelectorAll('header h1')].some(h => h.textContent?.includes('Short Selling News') && h.checkVisibility()),
     { timeout: 30000 * scale },
   );
+  await member.page.evaluate(() => {
+    const btn = [...document.querySelectorAll('button[aria-label="Chat settings"]')].find(b => b.checkVisibility());
+    btn?.click();
+  });
+  await member.page.waitForFunction(
+    () =>
+      [...document.querySelectorAll('#chat-settings-panel a[href="/chat/short-selling-news"]')].some(
+        a => a.textContent?.includes('All reports') && a.checkVisibility(),
+      ),
+    { timeout: 15000 * scale },
+  );
+  await member.page.keyboard.press('Escape');
 
-  // A real phone (narrow and touch) gets its own bar under the header with the link.
+  // A real phone (narrow and touch) gets its own bar under the header with "All reports", and 44px tap targets on report link + Copy.
   await member.page.setViewport({ ...PHONE, isMobile: true, hasTouch: true });
   await member.page.waitForFunction(
     () =>
@@ -374,11 +615,55 @@ try {
       ),
     { timeout: 30000 * scale },
   );
-  await shot(member.page, 'room-all-reports-phone', { ...PHONE, isMobile: true, hasTouch: true }, false);
+  await member.page.evaluate((id) => {
+    document.getElementById(`chat-message-${id}`)?.scrollIntoView({ block: 'start' });
+  }, dec1Send.message.id);
+  await sleep(300);
+  const roomPhoneCheck = await member.page.evaluate((id) => {
+    const overflow = document.documentElement.scrollWidth > window.innerWidth;
+    const link = document.querySelector(`#chat-message-${id} [data-ssn-report-link] a`);
+    const copy = document.querySelector(`#chat-message-${id} [data-ssn-stocks-copy]`);
+    return {
+      overflow,
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      linkHeight: link?.getBoundingClientRect().height ?? 0,
+      copyHeight: copy?.getBoundingClientRect().height ?? 0,
+    };
+  }, dec1Send.message.id);
+  assert.equal(
+    roomPhoneCheck.overflow,
+    false,
+    `room 390px has no sideways scroll (${roomPhoneCheck.scrollWidth} vs ${roomPhoneCheck.innerWidth})`,
+  );
+  assert.ok(roomPhoneCheck.linkHeight >= 43.5, `room phone report link >= 44px tall (got ${roomPhoneCheck.linkHeight})`);
+  assert.ok(roomPhoneCheck.copyHeight >= 43.5, `room phone Copy button >= 44px tall (got ${roomPhoneCheck.copyHeight})`);
+  await shot(member.page, 'room-report-phone', { ...PHONE, isMobile: true, hasTouch: true }, false);
 
-  // Switch back to desktop, click the "All reports" link and confirm it opens /chat/short-selling-news
+  // Switch back to desktop, click the Nov 30 "Read this as a page →" link in the room and confirm it opens /chat/short-selling-news/2026-11-30
   await member.page.setViewport(DESKTOP);
   await sleep(200);
+  await member.page.evaluate((id) => {
+    const el = document.querySelector(`#chat-message-${id} [data-ssn-report-link] a`);
+    el?.scrollIntoView({ block: 'center' });
+    el?.click();
+  }, nov30Send.message.id);
+  await member.page.waitForFunction(
+    () =>
+      location.pathname === '/chat/short-selling-news/2026-11-30' &&
+      document.body.innerText.includes('Monday, November 30, 2026'),
+    { timeout: 60000 * scale },
+  );
+
+  // Confirm the header "All reports" link opens /chat/short-selling-news
+  await member.page.goto(`${base}/chat?room=short-selling-news`, { waitUntil: 'domcontentloaded' });
+  await member.page.waitForFunction(
+    () =>
+      [...document.querySelectorAll('a[href="/chat/short-selling-news"]')].some(
+        a => a.textContent?.trim() === 'All reports' && a.checkVisibility(),
+      ),
+    { timeout: 60000 * scale },
+  );
   await member.page.evaluate(() => {
     const link = [...document.querySelectorAll('a[href="/chat/short-selling-news"]')].find(
       a => a.textContent?.trim() === 'All reports' && a.checkVisibility(),
@@ -392,20 +677,26 @@ try {
     { timeout: 60000 * scale },
   );
 
-  // Confirm another room (ic-chat) does NOT show the "All reports" link
+  // Confirm another room (ic-chat) does NOT show the "All reports" link OR any report link/stocks on a bot post
   await member.page.goto(`${base}/chat?room=ic-chat`, { waitUntil: 'domcontentloaded' });
   await member.page.waitForFunction(
-    () => document.querySelector('header h1')?.textContent?.includes('IC Short Sellers'),
+    () =>
+      document.querySelector('header h1')?.textContent?.includes('IC Short Sellers') &&
+      document.body.innerText.includes('Cross-posted sample in IC Chat'),
     { timeout: 60000 * scale },
   );
-  const hasAllReportsInIcChat = await member.page.evaluate(() =>
-    [...document.querySelectorAll('a[href="/chat/short-selling-news"]')].some(a => a.checkVisibility()),
-  );
-  assert.equal(hasAllReportsInIcChat, false, 'other rooms do not show All reports link');
+  const icChatState = await member.page.evaluate((id) => ({
+    hasAllReports: [...document.querySelectorAll('a[href="/chat/short-selling-news"]')].some(a => a.checkVisibility()),
+    botPostHasLink: Boolean(document.querySelector(`#chat-message-${id} [data-ssn-report-link]`)),
+    botPostHasStocks: Boolean(document.querySelector(`#chat-message-${id} [data-ssn-stocks]`)),
+  }), otherRoomBotSend.message.id);
+  assert.equal(icChatState.hasAllReports, false, 'other rooms do not show All reports link');
+  assert.equal(icChatState.botPostHasLink, false, 'other rooms bot post gets no Read this as a page link');
+  assert.equal(icChatState.botPostHasStocks, false, 'other rooms bot post gets no stocks bar');
 
   await member.ctx.close();
   console.log(
-    'PASS chat-short-selling-news: front page, single report & back navigation, room "All reports" link (desktop & phone, isolated to room), access enforcement (disallowed member -> /chat/access?product=ic, signed-out -> /chat/login?room=short-selling-news), and 390px no sideways scroll.',
+    'PASS chat-short-selling-news: front page & single report stocks mentioned + Copy + quiet morning omission + SSR without JS, room per-report "Read this as a page →" link + Stocks + Copy, admin note & other-room bot post isolation, All reports header/menu/phone bar, access enforcement, and 390px no sideways scroll with 44px tap targets.',
   );
 } finally {
   await browser.close();

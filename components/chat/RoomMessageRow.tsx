@@ -29,6 +29,12 @@ import { StockClubCard } from "./StockClubCard";
 import GainersAlertNews from "./GainersAlertNews";
 import { CLUB_BOT } from "@/lib/stockClub";
 import { isPollBody } from "@/lib/chatPolls";
+import {
+  extractShortSellingReportTickers,
+  parseShortSellingReport,
+  shortSellingReportPageHref,
+} from "@/lib/shortSellingNews/parse";
+import ShortSellingReportLink from "./ShortSellingReportLink";
 import ThreadLink from "./ThreadLink";
 import type { ReplyThread } from "@/lib/chatReplyCounts";
 import styles from "./PublicChat.module.css";
@@ -145,6 +151,40 @@ const RoomMessageRow = memo(function RoomMessageRow({
     const ended = stageEndedNotice(original.body);
     return ended && ended.roomName === CHAT_ROOMS.find((known) => known.slug === room)?.label ? ended : null;
   }, [isAdmin, room, original.bot_slug, original.body, original.deleted_at]);
+  const reportPageHref = useMemo(
+    () =>
+      shortSellingReportPageHref({
+        room,
+        author_label: original.author_label,
+        body: original.body,
+        created_at: original.created_at,
+        deleted_at: original.deleted_at,
+        removed: original.removed,
+        pending: original.pending,
+        bot_slug: original.bot_slug,
+        agent,
+      }),
+    [
+      room,
+      original.author_label,
+      original.body,
+      original.created_at,
+      original.deleted_at,
+      original.removed,
+      original.pending,
+      original.bot_slug,
+      agent,
+    ],
+  );
+  const reportTickers = useMemo(
+    () =>
+      reportPageHref
+        ? extractShortSellingReportTickers(
+            parseShortSellingReport(original.body, original.created_at),
+          )
+        : [],
+    [reportPageHref, original.body, original.created_at],
+  );
   const stampInBody = alert && continued && !original.deleted_at && !isPollBody(original.body);
   // #439: a sent message's tags are stored with the person they point to (not yet while it is sending).
   const tagMessageId = message.pending ? undefined : message.id;
@@ -409,6 +449,7 @@ const RoomMessageRow = memo(function RoomMessageRow({
           ↳ View parent conversation
         </button>
       )}
+      {reportPageHref && <ShortSellingReportLink href={reportPageHref} tickers={reportTickers} />}
       {message.deleted_at ? (
         <p className={styles.deletedMessage}>Message deleted</p>
       ) : room === "club" && message.bot_slug === CLUB_BOT ? (

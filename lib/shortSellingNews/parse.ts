@@ -37,6 +37,9 @@ export type RawReportMessage = {
   created_at: string;
 };
 
+export const SHORT_SELLING_NEWS_ROOM = "short-selling-news";
+export const SHORT_SELLING_NEWS_AUTHOR = "Short Selling News";
+
 export const REPORT_DISCLAIMER =
   "Not investment advice. Short Selling News sums up public research and news in our own words. Follow each link to read a firm's work on its own site.";
 
@@ -417,6 +420,15 @@ function parseFirmAndText(rest: string): { firm: string; text: string } {
   return { firm: "", text: trimmed };
 }
 
+const PARSED_ITEMS = new WeakSet<ReportItem>();
+const TICKER_LABEL_ITEMS = new WeakSet<ReportItem>();
+
+function markParsedItem(item: ReportItem, isTickerLabel: boolean): ReportItem {
+  PARSED_ITEMS.add(item);
+  if (isTickerLabel) TICKER_LABEL_ITEMS.add(item);
+  return item;
+}
+
 function parseBulletItem(rawLine: string): ReportItem {
   const withoutBullet = rawLine.trim().replace(/^•\s*/, "");
   const { text: cleaned, links } = extractLinksAndCleanText(withoutBullet);
@@ -440,7 +452,7 @@ function parseBulletItem(rawLine: string): ReportItem {
     const rest = (dollarMatch[4] ?? "").trim();
     const hasDash = /[—–]/.test(sep);
     const { firm, text } = hasDash ? parseFirmAndText(rest) : { firm: "", text: rest };
-    return { label, sub, firm, text: capitalizeFirst(text), links };
+    return markParsedItem({ label, sub, firm, text: capitalizeFirst(text), links }, true);
   }
 
   const bareMatch = cleaned.match(bareTickerRe) ?? cleaned.match(bareTickerWithSubRe);
@@ -457,7 +469,10 @@ function parseBulletItem(rawLine: string): ReportItem {
       const rest = (bareMatch[4] ?? "").trim();
       const hasDash = /[—–]/.test(sep);
       const { firm, text } = hasDash ? parseFirmAndText(rest) : { firm: "", text: rest };
-      return { label, sub, firm, text: capitalizeFirst(text), links };
+      return markParsedItem(
+        { label, sub, firm, text: capitalizeFirst(text), links },
+        Boolean(sub),
+      );
     }
   }
 
@@ -468,7 +483,10 @@ function parseBulletItem(rawLine: string): ReportItem {
     const rest = dashMatch[2].trim();
     if (candidateLabel && !candidateLabel.includes(". ")) {
       const { firm, text } = parseFirmAndText(rest);
-      return { label: candidateLabel, sub: "", firm, text: capitalizeFirst(text), links };
+      return markParsedItem(
+        { label: candidateLabel, sub: "", firm, text: capitalizeFirst(text), links },
+        false,
+      );
     }
   }
 
@@ -480,7 +498,10 @@ function parseBulletItem(rawLine: string): ReportItem {
     const label = name.replace(/(?:'s|')$/i, "").trim();
     const explicit = /^[:,]/.test(sep.trim());
     const cut = !/'s?$/i.test(name) && (explicit || /^on\s/.test(rest));
-    return { label, sub: "", firm: "", text: cut ? capitalizeFirst(rest) : cleaned, links };
+    return markParsedItem(
+      { label, sub: "", firm: "", text: cut ? capitalizeFirst(rest) : cleaned, links },
+      false,
+    );
   };
 
   // 3. Leading "The <Cap> <Cap>" name (e.g. "The Bear Cave") before colon or lowercase verb
@@ -514,12 +535,12 @@ function parseBulletItem(rawLine: string): ReportItem {
     }
   }
 
-  return { label: "", sub: "", firm: "", text: cleaned, links };
+  return markParsedItem({ label: "", sub: "", firm: "", text: cleaned, links }, false);
 }
 
 function parsePlainParagraphItem(rawLine: string): ReportItem {
   const { text, links } = extractLinksAndCleanText(rawLine);
-  return { label: "", sub: "", firm: "", text, links };
+  return markParsedItem({ label: "", sub: "", firm: "", text, links }, false);
 }
 
 function formatLabelList(labels: string[]): string {
@@ -718,6 +739,52 @@ function firstNonEmptyLine(body: string): string {
   return "";
 }
 
+export function isShortSellingReportTitleLine(body: string): boolean {
+  const first = firstNonEmptyLine(body);
+  return first.length > 0 && TITLE_LINE_RE.test(first) && isTitleLine(first);
+}
+
+export function shortSellingReportDateKey(createdAt: string): string | null {
+  const date = new Date(createdAt);
+  if (Number.isNaN(date.getTime())) return null;
+  return formatCentralDate(createdAt).dateKey;
+}
+
+export type ShortSellingReportMessageInput = {
+  room?: string | null;
+  author_label?: string | null;
+  body: string;
+  created_at: string;
+  deleted_at?: string | null;
+  removed?: boolean;
+  pending?: boolean;
+  bot_slug?: string | null;
+  agent?: unknown;
+};
+
+/**
+ * Returns the US Central dateKey (YYYY-MM-DD) for a chat message when it is a
+ * Short Selling News report in the `short-selling-news` room (posted by the
+ * Short Selling News bot and starting with the report title line); null otherwise.
+ */
+export function shortSellingReportPageDateKey(
+  message: ShortSellingReportMessageInput,
+): string | null {
+  if (message.room !== SHORT_SELLING_NEWS_ROOM) return null;
+  if (message.removed || message.deleted_at || message.pending) return null;
+  if (message.bot_slug || message.agent) return null;
+  if ((message.author_label ?? "").trim() !== SHORT_SELLING_NEWS_AUTHOR) return null;
+  if (typeof message.body !== "string" || !isShortSellingReportTitleLine(message.body)) return null;
+  return shortSellingReportDateKey(message.created_at);
+}
+
+export function shortSellingReportPageHref(
+  message: ShortSellingReportMessageInput,
+): string | null {
+  const dateKey = shortSellingReportPageDateKey(message);
+  return dateKey ? `/chat/short-selling-news/${dateKey}` : null;
+}
+
 /**
  * Join consecutive split messages posted within two minutes by the same author,
  * parse each report, keep the latest message when multiple share a US Central dateKey,
@@ -737,10 +804,10 @@ export function parseShortSellingReports(
 
   const combined: Array<{ author: string; body: string; created_at: string; lastTime: number }> = [];
   for (const msg of chronological) {
-    const author = (msg.author_label ?? "Short Selling News").trim();
+    const author = (msg.author_label ?? SHORT_SELLING_NEWS_AUTHOR).trim();
     const time = new Date(msg.created_at).getTime();
     const prev = combined[combined.length - 1];
-    const startsNewReport = TITLE_LINE_RE.test(firstNonEmptyLine(msg.body)) && isTitleLine(firstNonEmptyLine(msg.body));
+    const startsNewReport = isShortSellingReportTitleLine(msg.body);
 
     if (
       prev &&
@@ -770,4 +837,63 @@ export function parseShortSellingReports(
   return [...byDate.values()]
     .map((entry) => entry.report)
     .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+}
+
+const VALID_TICKER_RE = /^[A-Z]{1,6}(?:\.[A-Z0-9]{1,3})?$/;
+const TEXT_DOLLAR_TOKEN_RE = /(?<![A-Za-z0-9_])\$([A-Za-z][A-Za-z0-9.]*)/g;
+
+function normalizeTickerToken(raw: string): string | null {
+  const cleaned = raw.trim().replace(/^\$/, "").replace(/\.+$/, "").toUpperCase();
+  return VALID_TICKER_RE.test(cleaned) ? cleaned : null;
+}
+
+function itemHasRecognizedTickerLabel(item: ReportItem): boolean {
+  if (PARSED_ITEMS.has(item)) {
+    return TICKER_LABEL_ITEMS.has(item);
+  }
+  const label = item.label.trim();
+  if (!label) return false;
+  if (label.startsWith("$")) return true;
+  return Boolean(item.sub.trim()) && label === label.toUpperCase();
+}
+
+/**
+ * Returns the unique stock tickers mentioned across all sections of a parsed
+ * Short Selling News report, in order of first appearance, uppercase and without `$`.
+ */
+export function extractShortSellingReportTickers(
+  report: Pick<ShortSellingReport, "sections">,
+): string[] {
+  const seen = new Set<string>();
+  const tickers: string[] = [];
+
+  const add = (raw: string) => {
+    const symbol = normalizeTickerToken(raw);
+    if (symbol && !seen.has(symbol)) {
+      seen.add(symbol);
+      tickers.push(symbol);
+    }
+  };
+
+  for (const section of report.sections) {
+    for (const item of section.items) {
+      if (item.label && itemHasRecognizedTickerLabel(item)) {
+        for (const part of item.label.split(/\s*\/\s*/)) {
+          add(part);
+        }
+      }
+      if (item.sub) {
+        for (const match of item.sub.matchAll(TEXT_DOLLAR_TOKEN_RE)) {
+          add(match[1]);
+        }
+      }
+      if (item.text) {
+        for (const match of item.text.matchAll(TEXT_DOLLAR_TOKEN_RE)) {
+          add(match[1]);
+        }
+      }
+    }
+  }
+
+  return tickers;
 }
