@@ -75,6 +75,8 @@ describe("parsePageInput", () => {
   it("refuses http embeds, other kinds and the chat's own host", () => {
     expect(parsePageInput({ name: "X", kind: "embed", embedUrl: "http://a.com" })).toEqual({ ok: false, error: HTTPS_ONLY_ERROR });
     expect(parsePageInput({ name: "X", kind: "my-links" }).ok).toBe(false);
+    expect(parsePageInput({ name: "X", kind: "video-picks" }).ok).toBe(false);
+    expect(parsePageInput({ name: "Calendar of Events", kind: "webinar-calendar" }).ok).toBe(false);
     expect(parsePageInput({ name: "", kind: "links" }).ok).toBe(false);
     expect(parsePageInput({ name: "Me", kind: "embed", embedUrl: "https://chat.robbooker.com/chat" }, ["chat.robbooker.com:443"]).ok).toBe(false);
   });

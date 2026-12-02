@@ -8,6 +8,7 @@ import {
   generateRoomIcs,
   listNextOccurrences,
   localWallTimeToUtc,
+  roomCalendarDisplayName,
   roomCalendarLinks,
   utcToLocalParts,
   type WebinarDateRecord,
@@ -73,7 +74,7 @@ describe("webinarCalendar/ics pure generator", () => {
     expect(lines).toContain("PRODID:-//Rob Booker Chat//Webinar Calendar//EN");
     expect(lines).toContain("CALSCALE:GREGORIAN");
     expect(lines).toContain("METHOD:PUBLISH");
-    expect(lines).toContain("X-WR-CALNAME:SS webinars");
+    expect(lines).toContain("X-WR-CALNAME:Mastermind Live Trading");
     expect(lines).toContain("REFRESH-INTERVAL;VALUE=DURATION:PT1H");
     expect(lines).toContain("X-PUBLISHED-TTL:PT1H");
 
@@ -390,6 +391,105 @@ describe("webinarCalendar/ics pure generator", () => {
     expect(links.googleUrl).toBe(
       "https://calendar.google.com/calendar/r?cid=webcal%3A%2F%2Fchat.robbooker.com%2Fcalendar%2Fshortscout.ics",
     );
+  });
+
+  describe("roomCalendarDisplayName and X-WR-CALNAME (#584)", () => {
+    const SERIES_ID_2 = "44444444-4444-4444-8444-444444444444";
+
+    it("uses the trimmed title when all active series share one title", () => {
+      const s1 = makeSeries({ title: "  Mastermind Live Trading  " });
+      const s2 = makeSeries({ id: SERIES_ID_2, title: "Mastermind Live Trading", weekdays: [4] });
+      expect(roomCalendarDisplayName({ roomSlug: "shortscout", roomLabel: "SS", series: [s1] })).toBe(
+        "Mastermind Live Trading",
+      );
+      expect(roomCalendarDisplayName({ roomSlug: "shortscout", roomLabel: "SS", series: [s1, s2] })).toBe(
+        "Mastermind Live Trading",
+      );
+
+      const ics = generateRoomIcs({
+        roomSlug: "shortscout",
+        roomLabel: "SS",
+        series: [s1, s2],
+        dates: [],
+        now: new Date("2026-12-01T15:00:00Z"),
+      })!;
+      const lines = unfoldIcs(ics);
+      expect(lines).toContain("X-WR-CALNAME:Mastermind Live Trading");
+      // UIDs stay unchanged
+      expect(lines).toContain("UID:series-11111111-1111-4111-8111-111111111111@chat.robbooker.com");
+      expect(lines).toContain("UID:series-44444444-4444-4444-8444-444444444444@chat.robbooker.com");
+    });
+
+    it("falls back to '<roomLabel> webinars' when a room has several distinct active series titles", () => {
+      const s1 = makeSeries({ title: "Morning Live Trading" });
+      const s2 = makeSeries({ id: SERIES_ID_2, title: "Afternoon Chart Review", weekdays: [4] });
+      expect(roomCalendarDisplayName({ roomSlug: "shortscout", roomLabel: "SS", series: [s1, s2] })).toBe(
+        "SS webinars",
+      );
+
+      const ics = generateRoomIcs({
+        roomSlug: "shortscout",
+        roomLabel: "SS",
+        series: [s1, s2],
+        dates: [],
+        now: new Date("2026-12-01T15:00:00Z"),
+      })!;
+      const lines = unfoldIcs(ics);
+      expect(lines).toContain("X-WR-CALNAME:SS webinars");
+      expect(lines).toContain("UID:series-11111111-1111-4111-8111-111111111111@chat.robbooker.com");
+      expect(lines).toContain("UID:series-44444444-4444-4444-8444-444444444444@chat.robbooker.com");
+    });
+
+    it("falls back to '<roomLabel> webinars' when a room has only one-off dates", () => {
+      const extra: WebinarDateRecord = {
+        id: EXTRA_ID,
+        series_id: null,
+        room_slug: "shortscout",
+        kind: "extra",
+        on_date: "2026-12-10",
+        start_time: "14:00:00",
+        duration_minutes: 45,
+        title: "Special Year-End Q&A",
+        note: null,
+        created_at: "2026-12-01T12:00:00Z",
+      };
+      expect(roomCalendarDisplayName({ roomSlug: "shortscout", roomLabel: "SS", series: [] })).toBe(
+        "SS webinars",
+      );
+
+      const ics = generateRoomIcs({
+        roomSlug: "shortscout",
+        roomLabel: "SS",
+        series: [],
+        dates: [extra],
+        now: new Date("2026-12-01T15:00:00Z"),
+      })!;
+      const lines = unfoldIcs(ics);
+      expect(lines).toContain("X-WR-CALNAME:SS webinars");
+      expect(lines).toContain("UID:extra-22222222-2222-4222-8222-222222222222@chat.robbooker.com");
+    });
+
+    it("ignores paused series when choosing the calendar display name", () => {
+      const active = makeSeries({ title: "Mastermind Live Trading", active: true });
+      const paused = makeSeries({ id: SERIES_ID_2, title: "Old Discontinued Show", active: false });
+      expect(roomCalendarDisplayName({ roomSlug: "shortscout", roomLabel: "SS", series: [active, paused] })).toBe(
+        "Mastermind Live Trading",
+      );
+      expect(roomCalendarDisplayName({ roomSlug: "shortscout", roomLabel: "SS", series: [paused] })).toBe(
+        "SS webinars",
+      );
+
+      const ics = generateRoomIcs({
+        roomSlug: "shortscout",
+        roomLabel: "SS",
+        series: [active, paused],
+        dates: [],
+        now: new Date("2026-12-01T15:00:00Z"),
+      })!;
+      const lines = unfoldIcs(ics);
+      expect(lines).toContain("X-WR-CALNAME:Mastermind Live Trading");
+      expect(lines).toContain("UID:series-11111111-1111-4111-8111-111111111111@chat.robbooker.com");
+    });
   });
 });
 

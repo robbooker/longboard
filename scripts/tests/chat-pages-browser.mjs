@@ -91,7 +91,7 @@ try {
     const { context, page, errors } = await open('bob@example.test');
     await page.waitForSelector(pageRow('my-links'), { visible: true });
     const rows = await page.$$eval(`${nav} a[data-chat-page]`, (as) => as.map((a) => a.textContent.trim()));
-    assert.deepEqual(rows, ['Market Dashboard', 'Trader Links', 'My Links', 'Suggest a page'], 'three pages; a member gets Suggest a page, not Add a page');
+    assert.deepEqual(rows, ['Market Dashboard', 'Trader Links', 'My Links', 'Calendar of Events', 'Suggest a page'], 'four built-in pages; a member gets Suggest a page, not Add a page');
     // Pages comes after the product groups (e.g. Free Area).
     const order = await page.$eval(nav, (n) => [...n.children].map((c) => c.textContent.trim()).join('|'));
     assert.ok(order.indexOf('Free Area') < order.indexOf('Pages'), 'Pages below product groups');
@@ -223,7 +223,7 @@ try {
     await page.waitForSelector(composer);
     await backToList(page);
     const rows = await page.$$eval(`${nav} a[data-chat-page]`, (as) => as.map((a) => a.textContent.trim()));
-    assert.deepEqual(rows, ['Market Dashboard', 'Trader Links', 'My Links', 'Calendar', 'Suggest a page']);
+    assert.deepEqual(rows, ['Market Dashboard', 'Trader Links', 'My Links', 'Calendar of Events', 'Calendar', 'Suggest a page']);
     await page.$eval(pageRow('my-links'), (a) => a.scrollIntoView({ block: 'center' }));
     await shot(page, 'phone-sidebar');
     await page.tap(pageRow('trader-links'));
@@ -285,7 +285,7 @@ try {
     await page.waitForSelector(`::-p-text(“${name}” is waiting for approval)`);
     await page.waitForFunction((n, want) => [...document.querySelectorAll(`${n} a[data-chat-page-suggestion]`)].some((a) => a.textContent.includes(want)), {}, nav, name);
   };
-  const allBefore = ['Market Dashboard', 'Trader Links', 'My Links', 'Calendar'];
+  const allBefore = ['Market Dashboard', 'Trader Links', 'My Links', 'Calendar of Events', 'Calendar'];
   let scoutId;
   // Bob suggests a website on a computer: only he sees it, marked; it never opens as the page.
   {

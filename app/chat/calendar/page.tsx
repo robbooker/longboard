@@ -1,17 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { allowedChatRooms } from "@/lib/chatAccess";
 import { requireChatUser } from "@/lib/chatAuth";
-import {
-  formatOccurrenceCentral,
-  formatSeriesSchedulePlain,
-  generateRoomIcs,
-  listNextOccurrences,
-  roomCalendarLinks,
-} from "@/lib/webinarCalendar/ics";
-import { loadMemberWebinarSchedule } from "@/lib/webinarCalendar/load";
-import { STAGE_ROOM_OPTIONS } from "@/lib/webinarCalendar/validate";
+import { buildMemberWebinarCalendar } from "@/lib/webinarCalendar/memberCalendar";
 import styles from "./WebinarCalendar.module.css";
 
 export const dynamic = "force-dynamic";
@@ -26,47 +17,8 @@ export default async function ChatWebinarCalendarPage() {
   const auth = await requireChatUser();
   if (!auth.ok) redirect("/chat/login");
 
-  const allowedSet = new Set<string>(allowedChatRooms(auth.access));
-  const allowedStageRooms = STAGE_ROOM_OPTIONS.filter((room) => allowedSet.has(room.slug));
-  const loaded = await loadMemberWebinarSchedule(allowedStageRooms.map((r) => r.slug));
-
-  const now = new Date();
-  const roomCards = loaded.ok
-    ? allowedStageRooms
-        .map((room) => {
-          const roomSeries = loaded.data.series.filter(
-            (s) => s.room_slug === room.slug && s.active,
-          );
-          const roomDates = loaded.data.dates.filter((d) => d.room_slug === room.slug);
-          // Only list a room if its feed actually has something scheduled.
-          const hasFeed =
-            generateRoomIcs({
-              roomSlug: room.slug,
-              roomLabel: room.label,
-              series: roomSeries,
-              dates: roomDates,
-              now,
-            }) !== null;
-          if (!hasFeed) return null;
-
-          const nextDates = listNextOccurrences({
-            roomSlug: room.slug,
-            series: roomSeries,
-            dates: roomDates,
-            now,
-            count: 3,
-          });
-          const links = roomCalendarLinks(room.slug);
-          return {
-            slug: room.slug,
-            label: room.label,
-            series: roomSeries,
-            nextDates,
-            links,
-          };
-        })
-        .filter((card): card is NonNullable<typeof card> => card !== null)
-    : [];
+  const calendar = await buildMemberWebinarCalendar(auth.access);
+  const roomCards = calendar.ok ? calendar.rooms : [];
 
   return (
     <main className={styles.page}>
@@ -84,7 +36,7 @@ export default async function ChatWebinarCalendarPage() {
           </p>
         </header>
 
-        {!loaded.ok ? (
+        {!calendar.ok ? (
           <section className={styles.empty}>
             <h2>Calendar temporarily unavailable</h2>
             <p>Please refresh this page in a moment to view your webinar schedule.</p>
@@ -108,10 +60,10 @@ export default async function ChatWebinarCalendarPage() {
               >
                 <div className={styles.cardHead}>
                   <h2 id={`room-${card.slug}`} className={styles.roomName}>
-                    {card.label}
+                    {card.displayName}
                   </h2>
-                  <Link href={`/chat?room=${card.slug}`} className={styles.openRoomLink}>
-                    Open room →
+                  <Link href={card.openRoomHref} className={styles.openRoomLink}>
+                    Open {card.roomLabel} →
                   </Link>
                 </div>
 
@@ -119,8 +71,12 @@ export default async function ChatWebinarCalendarPage() {
                   {card.series.length > 0 ? (
                     card.series.map((s) => (
                       <p key={s.id} className={styles.scheduleItem}>
-                        <span className={styles.scheduleTitle}>{s.title}:</span>{" "}
-                        {formatSeriesSchedulePlain(s)} ({s.duration_minutes} min)
+                        {s.title.trim() !== card.displayName && (
+                          <>
+                            <span className={styles.scheduleTitle}>{s.title}:</span>{" "}
+                          </>
+                        )}
+                        {s.schedulePlain} ({s.durationMinutes} min)
                       </p>
                     ))
                   ) : (
@@ -133,11 +89,9 @@ export default async function ChatWebinarCalendarPage() {
                     <p className={styles.nextHeading}>Next dates</p>
                     <ul className={styles.nextList}>
                       {card.nextDates.map((occ) => (
-                        <li key={`${occ.kind}-${occ.id}-${occ.date}-${occ.start_time}`}>
-                          {formatOccurrenceCentral(occ, now)}
-                          {card.series.length !== 1 || occ.kind === "extra"
-                            ? ` — ${occ.title}`
-                            : ""}
+                        <li key={occ.key}>
+                          {occ.formattedCentral}
+                          {occ.showTitle ? ` — ${occ.title}` : ""}
                         </li>
                       ))}
                     </ul>
@@ -159,6 +113,8 @@ export default async function ChatWebinarCalendarPage() {
                   <a
                     href={card.links.httpsUrl}
                     download={`${card.slug}-webinars.ics`}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className={styles.btnSecondary}
                   >
                     Download file
