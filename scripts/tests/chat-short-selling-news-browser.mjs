@@ -593,16 +593,22 @@ try {
       [...document.querySelectorAll('header h1')].some(h => h.textContent?.includes('Short Selling News') && h.checkVisibility()),
     { timeout: 30000 * scale },
   );
-  await member.page.evaluate(() => {
-    const btn = [...document.querySelectorAll('button[aria-label="Chat settings"]')].find(b => b.checkVisibility());
-    btn?.click();
-  });
+  // The header can still be settling after the resize, so a single click may land on a button that is
+  // about to be re-rendered: open the menu again whenever it is found closed.
   await member.page.waitForFunction(
-    () =>
-      [...document.querySelectorAll('#chat-settings-panel a[href="/chat/short-selling-news"]')].some(
+    () => {
+      const shown = [...document.querySelectorAll('#chat-settings-panel a[href="/chat/short-selling-news"]')].some(
         a => a.textContent?.includes('All reports') && a.checkVisibility(),
-      ),
-    { timeout: 15000 * scale },
+      );
+      if (shown) return true;
+      const panel = document.querySelector('#chat-settings-panel');
+      if (!panel || !panel.checkVisibility()) {
+        const btn = [...document.querySelectorAll('button[aria-label="Chat settings"]')].find(b => b.checkVisibility());
+        btn?.click();
+      }
+      return false;
+    },
+    { timeout: 30000 * scale, polling: 1000 },
   );
   await member.page.keyboard.press('Escape');
 

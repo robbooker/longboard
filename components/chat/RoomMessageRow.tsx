@@ -2,7 +2,7 @@
 import UnreadStart from "./UnreadStart";
 import { useChatDisplayName, useChatSelfName } from "./ChatUpdates";
 import type { ChatMember } from "@/lib/chatDirectMessages";
-import { memo, useMemo, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { memo, useMemo, useRef, type PointerEvent as ReactPointerEvent, lazy, Suspense } from "react";
 import dynamic from "next/dynamic";
 import { STAGE_NOTICE_BOT, stageEndedNotice, stageNoticeAuthor } from "@/lib/chatStageNotice";
 import { isStageRoom } from "@/lib/chatStageLive";
@@ -34,7 +34,6 @@ import {
   parseShortSellingReport,
   shortSellingReportPageHref,
 } from "@/lib/shortSellingNews/parse";
-import ShortSellingReportLink from "./ShortSellingReportLink";
 import ThreadLink from "./ThreadLink";
 import type { ReplyThread } from "@/lib/chatReplyCounts";
 import styles from "./PublicChat.module.css";
@@ -85,6 +84,9 @@ const StageWhoWatchedNotice = dynamic(() => import("./stage/StageWhoWatchedNotic
 const MessageBody = memo(ChatMessageBody);
 // #419: a Gainers alert shows its date as well as its time, today's included.
 const ALERT_STAMP = { withDate: true };
+// #586: loaded only when a Short Selling News report is on screen, so rows elsewhere never pull in the link.
+const ShortSellingReportLink = lazy(() => import("./ShortSellingReportLink"));
+
 const RoomMessageRow = memo(function RoomMessageRow({
   unreadStart,
   continued = false,
@@ -449,7 +451,11 @@ const RoomMessageRow = memo(function RoomMessageRow({
           ↳ View parent conversation
         </button>
       )}
-      {reportPageHref && <ShortSellingReportLink href={reportPageHref} tickers={reportTickers} />}
+      {reportPageHref && (
+        <Suspense fallback={null}>
+          <ShortSellingReportLink href={reportPageHref} tickers={reportTickers} />
+        </Suspense>
+      )}
       {message.deleted_at ? (
         <p className={styles.deletedMessage}>Message deleted</p>
       ) : room === "club" && message.bot_slug === CLUB_BOT ? (
