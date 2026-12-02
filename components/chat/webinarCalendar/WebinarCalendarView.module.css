@@ -1,0 +1,677 @@
+/* Shared WebinarCalendarView: container-queried month grid (>= 720px) and phone agenda (< 720px).
+   Uses chat's --chat-* tokens with sensible fallbacks so both in-chat and /chat/calendar look native. */
+
+.calendarRoot {
+  --wcv-bg: var(--chat-bg, #f4f8f5);
+  --wcv-surface: var(--chat-panel, #ffffff);
+  --wcv-raised: var(--chat-panel-raised, #e8f2ec);
+  --wcv-text: var(--chat-text, #163828);
+  --wcv-muted: var(--chat-muted, #4b685a);
+  --wcv-line: var(--chat-line, #cadbd2);
+  --wcv-accent: var(--chat-palm, #1f7a4b);
+  --wcv-accent-soft: var(--chat-palm-soft, rgba(31, 122, 75, 0.12));
+  --wcv-on-accent: var(--cal-on-accent, var(--chat-bg, #ffffff));
+  --wcv-shadow: var(--chat-shadow, rgba(16, 40, 28, 0.18));
+  --wcv-font: var(--chat-font-ui, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  --wcv-weekend: color-mix(in srgb, var(--wcv-text) 3.5%, var(--wcv-surface));
+  --wcv-other-bg: color-mix(in srgb, var(--wcv-text) 2.5%, var(--wcv-bg));
+
+  container-type: inline-size;
+  container-name: webinar-calendar;
+  min-width: 0;
+  width: 100%;
+  color: var(--wcv-text);
+  font-family: var(--wcv-font);
+}
+
+.calendarRoot *,
+.calendarRoot *::before,
+.calendarRoot *::after {
+  box-sizing: border-box;
+}
+
+.calendarRoot :focus-visible {
+  outline: 2px solid var(--wcv-accent);
+  outline-offset: 2px;
+}
+
+/* Fixed 8-color webinar palette (legible dots/stripes + high-contrast tinted chips in light & dark). */
+.calendarRoot [data-color="0"] { --chip-accent: #1e9a5b; }
+.calendarRoot [data-color="1"] { --chip-accent: #2b7de9; }
+.calendarRoot [data-color="2"] { --chip-accent: #d48216; }
+.calendarRoot [data-color="3"] { --chip-accent: #8b5cf6; }
+.calendarRoot [data-color="4"] { --chip-accent: #e04f6d; }
+.calendarRoot [data-color="5"] { --chip-accent: #0e9aa7; }
+.calendarRoot [data-color="6"] { --chip-accent: #5b6ee1; }
+.calendarRoot [data-color="7"] { --chip-accent: #c9643b; }
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Default (< 720px): agenda visible, grid removed from layout & accessibility tree. */
+.gridRegion {
+  display: none;
+}
+
+.agendaRegion {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  background: var(--wcv-surface);
+  border: 1px solid var(--wcv-line);
+  border-radius: 14px;
+  min-width: 0;
+}
+
+/* Wide (>= 720px): month grid visible, agenda removed from layout & accessibility tree. */
+@container webinar-calendar (min-width: 720px) {
+  .gridRegion {
+    display: grid;
+    gap: 14px;
+    padding: 18px 20px;
+    background: var(--wcv-surface);
+    border: 1px solid var(--wcv-line);
+    border-radius: 14px;
+    min-width: 0;
+  }
+
+  .agendaRegion {
+    display: none;
+  }
+}
+
+/* --- Desktop Month Grid --- */
+
+.gridHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.headerTitles {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.monthTitle {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--wcv-text);
+}
+
+.tzNote {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--wcv-muted);
+}
+
+.navControls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.navBtn,
+.todayBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  border: 1px solid var(--wcv-line);
+  border-radius: 8px;
+  background: var(--wcv-surface);
+  color: var(--wcv-text);
+  font: 600 0.88rem/1 var(--wcv-font);
+  cursor: pointer;
+}
+
+.navBtn {
+  width: 36px;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.todayBtn {
+  padding: 0 12px;
+}
+
+.navBtn:hover:not(:disabled),
+.todayBtn:hover:not(:disabled) {
+  background: var(--wcv-accent-soft);
+  border-color: var(--wcv-accent);
+}
+
+.navBtn:disabled,
+.todayBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.gridTableWrap {
+  position: relative;
+  min-width: 0;
+}
+
+.tableFrame {
+  border: 1px solid var(--wcv-line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.monthTable {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.thWeekday,
+.thWeekend {
+  padding: 8px 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: left;
+  color: var(--wcv-muted);
+  border-bottom: 1px solid var(--wcv-line);
+  border-right: 1px solid var(--wcv-line);
+  background: var(--wcv-raised);
+}
+
+.thWeekend {
+  background: color-mix(in srgb, var(--wcv-text) 6%, var(--wcv-raised));
+}
+
+.thWeekday:last-child,
+.thWeekend:last-child {
+  border-right: 0;
+}
+
+.dayCell {
+  vertical-align: top;
+  height: 90px;
+  padding: 6px 4px;
+  border-right: 1px solid var(--wcv-line);
+  border-bottom: 1px solid var(--wcv-line);
+  background: var(--wcv-surface);
+  overflow: hidden;
+}
+
+.dayCell:last-child {
+  border-right: 0;
+}
+
+.monthTable tbody tr:last-child .dayCell {
+  border-bottom: 0;
+}
+
+.dayWeekend {
+  background: var(--wcv-weekend);
+}
+
+.dayOtherMonth {
+  background: var(--wcv-other-bg);
+}
+
+.dayOtherMonth .dayNum {
+  color: var(--wcv-muted);
+  opacity: 0.6;
+}
+
+.dayOtherMonth .chip {
+  opacity: 0.58;
+}
+
+.dayToday {
+  box-shadow: inset 0 0 0 1.5px var(--wcv-accent);
+  background: color-mix(in srgb, var(--wcv-accent) 7%, var(--wcv-surface));
+}
+
+.dayHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  padding-inline: 2px;
+}
+
+.dayNum,
+.dayNumToday {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.dayNum {
+  color: var(--wcv-text);
+}
+
+.dayNumToday {
+  margin: 2px 0 1px 2px;
+  background: var(--wcv-accent);
+  color: var(--wcv-on-accent);
+  font-weight: 700;
+  box-shadow: 0 0 0 2px var(--wcv-surface), 0 0 0 3.5px var(--wcv-accent);
+}
+
+.dayEvents {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 4px 2px 5px;
+  border: 1px solid color-mix(in srgb, var(--chip-accent) 36%, var(--wcv-line));
+  border-left: 3px solid var(--chip-accent);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--chip-accent) 13%, var(--wcv-surface));
+  color: var(--wcv-text);
+  font: 500 0.72rem/1.3 var(--wcv-font);
+  text-align: left;
+  cursor: pointer;
+}
+
+.chip:hover {
+  background: color-mix(in srgb, var(--chip-accent) 22%, var(--wcv-surface));
+  border-color: var(--chip-accent);
+}
+
+.chip[data-past="true"] {
+  opacity: 0.56;
+}
+
+.chipTime {
+  flex: 0 0 auto;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--wcv-text);
+}
+
+/* Webinar names are long ("Booker Mastermind Live Trading Webinar"): let them run to two lines. */
+.chipTitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.oneTimeTag {
+  flex: 0 0 auto;
+  display: inline-block;
+  padding: 0 3px;
+  border-radius: 3px;
+  font-size: 0.6rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.35;
+  background: color-mix(in srgb, var(--wcv-accent) 14%, var(--wcv-surface));
+  color: var(--wcv-text);
+  border: 1px solid color-mix(in srgb, var(--wcv-accent) 42%, var(--wcv-line));
+}
+
+.moreBtn {
+  justify-self: start;
+  padding: 2px 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--wcv-accent);
+  font: 600 0.74rem/1.25 var(--wcv-font);
+  cursor: pointer;
+}
+
+.moreBtn:hover {
+  background: var(--wcv-accent-soft);
+  text-decoration: underline;
+}
+
+/* --- Anchored Popover --- */
+
+.popoverBelow,
+.popoverAbove {
+  position: absolute;
+  z-index: 30;
+  width: 296px;
+  max-width: calc(100% - 16px);
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--wcv-line);
+  background: var(--wcv-surface);
+  color: var(--wcv-text);
+  box-shadow: 0 12px 32px var(--wcv-shadow), 0 2px 6px rgba(0, 0, 0, 0.08);
+  display: grid;
+  gap: 8px;
+}
+
+.popoverAbove {
+  transform: translateY(-100%);
+}
+
+.popoverHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.popoverDot {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  border-radius: 999px;
+  background: var(--chip-accent);
+}
+
+.popoverTitle {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--wcv-text);
+  overflow-wrap: anywhere;
+}
+
+.popoverClose {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: -4px -6px 0 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--wcv-muted);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.popoverClose:hover {
+  background: var(--wcv-accent-soft);
+  color: var(--wcv-text);
+}
+
+.popoverOneTime {
+  margin: 0;
+  justify-self: start;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  background: var(--wcv-accent-soft);
+  color: var(--wcv-accent);
+}
+
+.popoverMeta {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.35;
+  color: var(--wcv-text);
+}
+
+.popoverNote {
+  margin: 2px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--wcv-raised);
+  font-size: 0.84rem;
+  line-height: 1.4;
+  color: var(--wcv-muted);
+  overflow-wrap: anywhere;
+}
+
+.popoverRoomLink {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  margin-top: 4px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: var(--wcv-accent);
+  color: var(--wcv-on-accent);
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.popoverRoomLink:hover {
+  filter: brightness(1.06);
+}
+
+/* --- Legend --- */
+
+.legend {
+  list-style: none;
+  margin: 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--wcv-line);
+  display: grid;
+  gap: 6px;
+}
+
+.legendItem {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.86rem;
+  line-height: 1.4;
+  min-width: 0;
+}
+
+.legendDot {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--chip-accent);
+  transform: translateY(1px);
+}
+
+.legendText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.legendName {
+  font-weight: 600;
+  color: var(--wcv-text);
+}
+
+.legendSchedule {
+  color: var(--wcv-muted);
+}
+
+/* --- Narrow / Phone Agenda (< 720px) --- */
+
+.agendaHeader {
+  display: grid;
+  gap: 2px;
+}
+
+.agendaTitle {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--wcv-text);
+}
+
+.agendaEmpty {
+  margin: 4px 0;
+  font-size: 0.94rem;
+  color: var(--wcv-muted);
+}
+
+.agendaDays {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.agendaDay {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.agendaDayHeading {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--wcv-muted);
+}
+
+.agendaList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.agendaListItem {
+  min-width: 0;
+}
+
+.agendaRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--wcv-line);
+  background: var(--wcv-raised);
+  color: var(--wcv-text);
+  text-decoration: none;
+  min-width: 0;
+}
+
+.agendaRow:hover {
+  border-color: var(--wcv-accent);
+  background: var(--wcv-accent-soft);
+}
+
+.agendaRow[data-past="true"] {
+  opacity: 0.58;
+}
+
+.agendaDot {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--chip-accent);
+}
+
+.agendaTime {
+  flex: 0 0 auto;
+  font-size: 0.86rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--wcv-text);
+  white-space: nowrap;
+}
+
+.agendaRowBody {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.agendaRowTitle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--wcv-text);
+  overflow-wrap: anywhere;
+}
+
+.agendaRowNote {
+  font-size: 0.8rem;
+  color: var(--wcv-muted);
+  overflow-wrap: anywhere;
+}
+
+.agendaArrow {
+  flex: 0 0 auto;
+  font-size: 0.95rem;
+  color: var(--wcv-muted);
+}
+
+.extendBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  width: 100%;
+  padding: 10px 16px;
+  border: 1px solid var(--wcv-line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--wcv-text);
+  font: 600 0.92rem/1.2 var(--wcv-font);
+  cursor: pointer;
+}
+
+.extendBtn:hover {
+  background: var(--wcv-accent-soft);
+  border-color: var(--wcv-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calendarRoot * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

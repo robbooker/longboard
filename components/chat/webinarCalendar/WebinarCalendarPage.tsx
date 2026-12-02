@@ -2,13 +2,24 @@
 
 import { useEffect, useState } from "react";
 import type { ChatRoom } from "@/lib/publicChat";
-import type { MemberWebinarRoomCard } from "@/lib/webinarCalendar/memberCalendar";
+import { centralCalendarWindow } from "@/lib/webinarCalendar/rangeOccurrences";
+import type {
+  CalendarOccurrence,
+  MemberWebinarRoomCard,
+} from "@/lib/webinarCalendar/memberCalendar";
+import WebinarCalendarView from "./WebinarCalendarView";
 import styles from "./WebinarCalendarPage.module.css";
 
 type LoadState =
   | { kind: "loading" }
   | { kind: "error" }
-  | { kind: "ready"; rooms: MemberWebinarRoomCard[] };
+  | {
+      kind: "ready";
+      rooms: MemberWebinarRoomCard[];
+      occurrences: CalendarOccurrence[];
+      todayCentral: string;
+      nowMinutesCentral?: number;
+    };
 
 type Props = {
   onOpenRoom?: (room: ChatRoom) => void;
@@ -28,14 +39,34 @@ export default function WebinarCalendarPage({ onOpenRoom }: Props) {
       signal: controller.signal,
     })
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error("unavailable"))))
-      .then((data: { rooms?: unknown }) => {
-        if (controller.signal.aborted) return;
-        if (!Array.isArray(data?.rooms)) {
-          setState({ kind: "error" });
-          return;
-        }
-        setState({ kind: "ready", rooms: data.rooms as MemberWebinarRoomCard[] });
-      })
+      .then(
+        (data: {
+          rooms?: unknown;
+          occurrences?: unknown;
+          todayCentral?: unknown;
+          nowMinutesCentral?: unknown;
+        }) => {
+          if (controller.signal.aborted) return;
+          if (!Array.isArray(data?.rooms)) {
+            setState({ kind: "error" });
+            return;
+          }
+          const fallback = centralCalendarWindow();
+          setState({
+            kind: "ready",
+            rooms: data.rooms as MemberWebinarRoomCard[],
+            occurrences: Array.isArray(data.occurrences)
+              ? (data.occurrences as CalendarOccurrence[])
+              : [],
+            todayCentral:
+              typeof data.todayCentral === "string" ? data.todayCentral : fallback.todayCentral,
+            nowMinutesCentral:
+              typeof data.nowMinutesCentral === "number"
+                ? data.nowMinutesCentral
+                : fallback.nowMinutesCentral,
+          });
+        },
+      )
       .catch(() => {
         if (!controller.signal.aborted) setState({ kind: "error" });
       });
@@ -72,101 +103,119 @@ export default function WebinarCalendarPage({ onOpenRoom }: Props) {
             </p>
           </section>
         ) : (
-          <div className={styles.cards}>
-            {state.rooms.map((card) => (
-              <section
-                key={card.slug}
-                className={styles.card}
-                data-calendar-room={card.slug}
-                aria-labelledby={`chat-cal-room-${card.slug}`}
-              >
-                <div className={styles.cardHead}>
-                  <h3 id={`chat-cal-room-${card.slug}`} className={styles.roomName}>
-                    {card.displayName}
-                  </h3>
-                  <a
-                    href={card.openRoomHref}
-                    className={styles.openRoomLink}
-                    onClick={(event) => {
-                      if (
-                        !onOpenRoom ||
-                        event.metaKey ||
-                        event.ctrlKey ||
-                        event.shiftKey ||
-                        event.altKey ||
-                        event.button !== 0
-                      ) {
-                        return;
-                      }
-                      event.preventDefault();
-                      onOpenRoom(card.slug as ChatRoom);
-                    }}
+          <>
+            <WebinarCalendarView
+              rooms={state.rooms}
+              occurrences={state.occurrences}
+              todayCentral={state.todayCentral}
+              nowMinutesCentral={state.nowMinutesCentral}
+              onOpenRoom={onOpenRoom}
+            />
+
+            <section
+              className={styles.subscribeSection}
+              aria-labelledby="chat-cal-subscribe-heading"
+            >
+              <h3 id="chat-cal-subscribe-heading" className={styles.sectionHeading}>
+                Add these to your own calendar
+              </h3>
+              <div className={styles.cards}>
+                {state.rooms.map((card) => (
+                  <section
+                    key={card.slug}
+                    className={styles.card}
+                    data-calendar-room={card.slug}
+                    aria-labelledby={`chat-cal-room-${card.slug}`}
                   >
-                    Open {card.roomLabel} →
-                  </a>
-                </div>
+                    <div className={styles.cardHead}>
+                      <h3 id={`chat-cal-room-${card.slug}`} className={styles.roomName}>
+                        {card.displayName}
+                      </h3>
+                      <a
+                        href={card.openRoomHref}
+                        className={styles.openRoomLink}
+                        onClick={(event) => {
+                          if (
+                            !onOpenRoom ||
+                            event.metaKey ||
+                            event.ctrlKey ||
+                            event.shiftKey ||
+                            event.altKey ||
+                            event.button !== 0
+                          ) {
+                            return;
+                          }
+                          event.preventDefault();
+                          onOpenRoom(card.slug as ChatRoom);
+                        }}
+                      >
+                        Open {card.roomLabel} →
+                      </a>
+                    </div>
 
-                <div className={styles.scheduleList}>
-                  {card.series.length > 0 ? (
-                    card.series.map((s) => (
-                      <p key={s.id} className={styles.scheduleItem}>
-                        {s.title.trim() !== card.displayName && (
-                          <>
-                            <span className={styles.scheduleTitle}>{s.title}:</span>{" "}
-                          </>
-                        )}
-                        {s.schedulePlain} ({s.durationMinutes} min)
-                      </p>
-                    ))
-                  ) : (
-                    <p className={styles.scheduleItem}>Upcoming special webinar</p>
-                  )}
-                </div>
+                    <div className={styles.scheduleList}>
+                      {card.series.length > 0 ? (
+                        card.series.map((s) => (
+                          <p key={s.id} className={styles.scheduleItem}>
+                            {s.title.trim() !== card.displayName && (
+                              <>
+                                <span className={styles.scheduleTitle}>{s.title}:</span>{" "}
+                              </>
+                            )}
+                            {s.schedulePlain} ({s.durationMinutes} min)
+                          </p>
+                        ))
+                      ) : (
+                        <p className={styles.scheduleItem}>Upcoming special webinar</p>
+                      )}
+                    </div>
 
-                {card.nextDates.length > 0 && (
-                  <div className={styles.nextBlock}>
-                    <p className={styles.nextHeading}>Next dates</p>
-                    <ul className={styles.nextList}>
-                      {card.nextDates.map((occ) => (
-                        <li key={occ.key}>
-                          {occ.formattedCentral}
-                          {occ.showTitle ? ` — ${occ.title}` : ""}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
+                    {card.nextDates.length > 0 && (
+                      <div className={styles.nextBlock}>
+                        <p className={styles.nextHeading}>Next dates</p>
+                        <ul className={styles.nextList}>
+                          {card.nextDates.map((occ) => (
+                            <li key={occ.key}>
+                              {occ.formattedCentral}
+                              {occ.showTitle ? ` — ${occ.title}` : ""}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
 
-                <div className={styles.actions}>
-                  <a href={card.links.webcalUrl} className={styles.btnPrimary}>
-                    Apple Calendar / Outlook
-                  </a>
-                  <a
-                    href={card.links.googleUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={styles.btnSecondary}
-                  >
-                    Google Calendar
-                  </a>
-                  <a
-                    href={card.links.httpsUrl}
-                    download={`${card.slug}-webinars.ics`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={styles.btnSecondary}
-                  >
-                    Download file
-                  </a>
-                </div>
+                    <div className={styles.actions}>
+                      <a href={card.links.webcalUrl} className={styles.btnPrimary}>
+                        Apple Calendar / Outlook
+                      </a>
+                      <a
+                        href={card.links.googleUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={styles.btnSecondary}
+                      >
+                        Google Calendar
+                      </a>
+                      <a
+                        href={card.links.httpsUrl}
+                        download={`${card.slug}-webinars.ics`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={styles.btnSecondary}
+                      >
+                        Download file
+                      </a>
+                    </div>
 
-                <p className={styles.note}>
-                  Subscribe once. If a webinar moves or is cancelled, your calendar updates by itself
-                  (it can take up to a day).
-                </p>
-              </section>
-            ))}
-          </div>
+                    <p className={styles.note}>
+                      Subscribe once. If a webinar moves or is cancelled, your calendar updates by
+                      itself (it can take up to a day).
+                    </p>
+                  </section>
+                ))}
+              </div>
+            </section>
+          </>
         )}
       </div>
     </div>

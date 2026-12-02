@@ -11,6 +11,19 @@
   --cal-on-accent: #ffffff;
   --cal-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 
+  /* Map --chat-* tokens so shared WebinarCalendarView inherits light/dark themes here too. */
+  --chat-bg: var(--cal-bg);
+  --chat-panel: var(--cal-panel);
+  --chat-panel-raised: var(--cal-raised);
+  --chat-text: var(--cal-text);
+  --chat-muted: var(--cal-muted);
+  --chat-line: var(--cal-line);
+  --chat-palm: var(--cal-accent);
+  --chat-palm-soft: rgba(31, 122, 75, 0.12);
+  --chat-on-fill: var(--cal-on-accent);
+  --chat-shadow: rgba(22, 56, 40, 0.16);
+  --chat-font-ui: var(--cal-font);
+
   min-height: 100dvh;
   padding-inline: 16px;
   padding-block: 28px 64px;
@@ -31,6 +44,8 @@
     --cal-accent: #4fbf7f;
     --cal-accent-hover: #62cd90;
     --cal-on-accent: #08140e;
+    --chat-palm-soft: rgba(79, 191, 127, 0.16);
+    --chat-shadow: rgba(0, 0, 0, 0.45);
     color-scheme: dark;
   }
 }
@@ -42,10 +57,10 @@
 }
 
 .wrap {
-  max-width: 44rem;
+  max-width: 64rem;
   margin: 0 auto;
   display: grid;
-  gap: 20px;
+  gap: 22px;
   min-width: 0;
 }
 
@@ -81,6 +96,20 @@
   font-size: 1rem;
   color: var(--cal-muted);
   max-width: 60ch;
+}
+
+.subscribeSection {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.sectionHeading {
+  margin: 4px 0 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--cal-text);
 }
 
 .cards {

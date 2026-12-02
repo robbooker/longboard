@@ -8,7 +8,15 @@ import {
   roomCalendarLinks,
 } from "./ics";
 import { loadMemberWebinarSchedule } from "./load";
+import {
+  MAX_CALENDAR_OCCURRENCES,
+  centralCalendarWindow,
+  listOccurrencesInRange,
+  type CalendarOccurrence,
+} from "./rangeOccurrences";
 import { STAGE_ROOM_OPTIONS } from "./validate";
+
+export type { CalendarOccurrence };
 
 export type MemberWebinarSeriesItem = {
   id: string;
@@ -40,7 +48,13 @@ export type MemberWebinarRoomCard = {
 };
 
 export type MemberWebinarCalendarResult =
-  | { ok: true; rooms: MemberWebinarRoomCard[] }
+  | {
+      ok: true;
+      rooms: MemberWebinarRoomCard[];
+      occurrences: CalendarOccurrence[];
+      todayCentral: string;
+      nowMinutesCentral: number;
+    }
   | { ok: false };
 
 /**
@@ -110,5 +124,27 @@ export async function buildMemberWebinarCalendar(
     });
   }
 
-  return { ok: true, rooms };
+  const window = centralCalendarWindow(now);
+  const includedRoomSlugs = rooms.map((r) => r.slug);
+  const roomLabels = Object.fromEntries(allowedStageRooms.map((r) => [r.slug, r.label]));
+  const occurrences =
+    includedRoomSlugs.length > 0
+      ? listOccurrencesInRange({
+          series: loaded.data.series,
+          dates: loaded.data.dates,
+          fromDate: window.fromDate,
+          toDate: window.toDate,
+          allowedRooms: includedRoomSlugs,
+          roomLabels,
+          limit: MAX_CALENDAR_OCCURRENCES,
+        })
+      : [];
+
+  return {
+    ok: true,
+    rooms,
+    occurrences,
+    todayCentral: window.todayCentral,
+    nowMinutesCentral: window.nowMinutesCentral,
+  };
 }
