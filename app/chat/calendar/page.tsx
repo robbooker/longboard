@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireChatUser } from "@/lib/chatAuth";
 import { buildMemberWebinarCalendar } from "@/lib/webinarCalendar/memberCalendar";
+import WebinarCalendarView from "@/components/chat/webinarCalendar/WebinarCalendarView";
 import styles from "./WebinarCalendar.module.css";
 
 export const dynamic = "force-dynamic";
@@ -50,84 +51,101 @@ export default async function ChatWebinarCalendarPage() {
             </p>
           </section>
         ) : (
-          <div className={styles.cards}>
-            {roomCards.map((card) => (
-              <section
-                key={card.slug}
-                className={styles.card}
-                data-calendar-room={card.slug}
-                aria-labelledby={`room-${card.slug}`}
-              >
-                <div className={styles.cardHead}>
-                  <h2 id={`room-${card.slug}`} className={styles.roomName}>
-                    {card.displayName}
-                  </h2>
-                  <Link href={card.openRoomHref} className={styles.openRoomLink}>
-                    Open {card.roomLabel} →
-                  </Link>
-                </div>
+          <>
+            <WebinarCalendarView
+              rooms={roomCards}
+              occurrences={calendar.occurrences}
+              todayCentral={calendar.todayCentral}
+              nowMinutesCentral={calendar.nowMinutesCentral}
+            />
 
-                <div className={styles.scheduleList}>
-                  {card.series.length > 0 ? (
-                    card.series.map((s) => (
-                      <p key={s.id} className={styles.scheduleItem}>
-                        {s.title.trim() !== card.displayName && (
-                          <>
-                            <span className={styles.scheduleTitle}>{s.title}:</span>{" "}
-                          </>
-                        )}
-                        {s.schedulePlain} ({s.durationMinutes} min)
-                      </p>
-                    ))
-                  ) : (
-                    <p className={styles.scheduleItem}>Upcoming special webinar</p>
-                  )}
-                </div>
-
-                {card.nextDates.length > 0 && (
-                  <div className={styles.nextBlock}>
-                    <p className={styles.nextHeading}>Next dates</p>
-                    <ul className={styles.nextList}>
-                      {card.nextDates.map((occ) => (
-                        <li key={occ.key}>
-                          {occ.formattedCentral}
-                          {occ.showTitle ? ` — ${occ.title}` : ""}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                <div className={styles.actions}>
-                  <a href={card.links.webcalUrl} className={styles.btnPrimary}>
-                    Apple Calendar / Outlook
-                  </a>
-                  <a
-                    href={card.links.googleUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={styles.btnSecondary}
+            <section
+              className={styles.subscribeSection}
+              aria-labelledby="cal-subscribe-heading"
+            >
+              <h2 id="cal-subscribe-heading" className={styles.sectionHeading}>
+                Add these to your own calendar
+              </h2>
+              <div className={styles.cards}>
+                {roomCards.map((card) => (
+                  <section
+                    key={card.slug}
+                    className={styles.card}
+                    data-calendar-room={card.slug}
+                    aria-labelledby={`room-${card.slug}`}
                   >
-                    Google Calendar
-                  </a>
-                  <a
-                    href={card.links.httpsUrl}
-                    download={`${card.slug}-webinars.ics`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={styles.btnSecondary}
-                  >
-                    Download file
-                  </a>
-                </div>
+                    <div className={styles.cardHead}>
+                      <h2 id={`room-${card.slug}`} className={styles.roomName}>
+                        {card.displayName}
+                      </h2>
+                      <Link href={card.openRoomHref} className={styles.openRoomLink}>
+                        Open {card.roomLabel} →
+                      </Link>
+                    </div>
 
-                <p className={styles.note}>
-                  Subscribe once. If a webinar moves or is cancelled, your calendar updates by itself
-                  (it can take up to a day).
-                </p>
-              </section>
-            ))}
-          </div>
+                    <div className={styles.scheduleList}>
+                      {card.series.length > 0 ? (
+                        card.series.map((s) => (
+                          <p key={s.id} className={styles.scheduleItem}>
+                            {s.title.trim() !== card.displayName && (
+                              <>
+                                <span className={styles.scheduleTitle}>{s.title}:</span>{" "}
+                              </>
+                            )}
+                            {s.schedulePlain} ({s.durationMinutes} min)
+                          </p>
+                        ))
+                      ) : (
+                        <p className={styles.scheduleItem}>Upcoming special webinar</p>
+                      )}
+                    </div>
+
+                    {card.nextDates.length > 0 && (
+                      <div className={styles.nextBlock}>
+                        <p className={styles.nextHeading}>Next dates</p>
+                        <ul className={styles.nextList}>
+                          {card.nextDates.map((occ) => (
+                            <li key={occ.key}>
+                              {occ.formattedCentral}
+                              {occ.showTitle ? ` — ${occ.title}` : ""}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    <div className={styles.actions}>
+                      <a href={card.links.webcalUrl} className={styles.btnPrimary}>
+                        Apple Calendar / Outlook
+                      </a>
+                      <a
+                        href={card.links.googleUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={styles.btnSecondary}
+                      >
+                        Google Calendar
+                      </a>
+                      <a
+                        href={card.links.httpsUrl}
+                        download={`${card.slug}-webinars.ics`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={styles.btnSecondary}
+                      >
+                        Download file
+                      </a>
+                    </div>
+
+                    <p className={styles.note}>
+                      Subscribe once. If a webinar moves or is cancelled, your calendar updates by
+                      itself (it can take up to a day).
+                    </p>
+                  </section>
+                ))}
+              </div>
+            </section>
+          </>
         )}
       </div>
     </main>
