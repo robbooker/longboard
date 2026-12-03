@@ -27,6 +27,33 @@
   --studio-font-mono: var(--font-chat-terminal), "JetBrains Mono", ui-monospace, monospace;
   --studio-chat-width: 340px;
 
+  /* Map --stage-* tokens so imported StageVideo, StageStockPanel, StageOnScreenControl, StageHands,
+     and HostPanelPolls follow the member's chat theme cleanly without touching shared CSS. */
+  --stage-page: var(--studio-page);
+  --stage-panel: var(--studio-panel);
+  --stage-panel-2: var(--studio-panel-2);
+  --stage-card: var(--chat-panel-raised, #131922);
+  --stage-control: var(--studio-control);
+  --stage-line: var(--studio-line);
+  --stage-control-line: var(--studio-control-line);
+  --stage-text: var(--studio-text);
+  --stage-text-2: var(--studio-text-2);
+  --stage-label: var(--studio-text-2);
+  --stage-accent: var(--studio-accent);
+  --stage-accent-fill: var(--studio-accent-fill);
+  --stage-on-accent: var(--studio-on-accent);
+  --stage-accent-soft: color-mix(in srgb, var(--chat-palm, #f5b83d) 6%, var(--chat-panel-raised, #0f141b));
+  --stage-accent-line: var(--studio-accent-line);
+  --stage-focus: var(--studio-accent);
+  --stage-positive: var(--studio-positive);
+  --stage-negative: var(--studio-negative);
+  --stage-shadow: var(--studio-shadow);
+  --stage-live: var(--studio-live);
+  --stage-on-live: var(--studio-on-live);
+  --stage-radius: var(--studio-radius);
+  --stage-radius-video: var(--studio-radius-video);
+  --stage-font-mono: var(--studio-font-mono);
+
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--studio-chat-width);
   grid-template-rows: auto minmax(0, 1fr);
@@ -692,6 +719,159 @@
   font-weight: 600;
 }
 
+/* StreamYard simultaneous-live warning on host page */
+.streamYardWarn {
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--studio-warning) 60%, var(--studio-line));
+  border-radius: var(--studio-radius);
+  background: color-mix(in srgb, var(--studio-warning) 12%, var(--studio-panel-2));
+  color: var(--studio-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Wrapper around imported StageVideo (cancels its 6px outer margin to align with --studio-width) */
+.streamYardPlayerWrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.streamYardPlayerWrap > div {
+  margin: 0;
+}
+
+/* Wrapper around imported StageStockPanel */
+.stagePanelSlot {
+  display: flex;
+  flex-direction: column;
+}
+
+.stagePanelSlot:empty {
+  display: none;
+}
+
+/* Session MB/viewer/min readings table (Sharp / Standard / Light) */
+.readingsBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 4px;
+  border-top: 1px solid var(--studio-line);
+}
+
+.readingsHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.readingsTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.readingsTable tr {
+  border-top: 1px solid var(--studio-line);
+}
+
+.readingsTable th {
+  width: 96px;
+  padding: 5px 8px 5px 0;
+  text-align: left;
+  font-weight: 600;
+  color: var(--studio-text-2);
+}
+
+.readingsTable tr[data-active="true"] th {
+  color: var(--studio-accent);
+}
+
+.readingsTable td {
+  padding: 5px 0;
+  color: var(--studio-text);
+}
+
+.btnSmall {
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--studio-control-line);
+  border-radius: 7px;
+  background: var(--studio-control);
+  color: var(--studio-text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.btnSmall:hover:not(:disabled) {
+  border-color: var(--studio-text-2);
+}
+
+/* Host extras cards: Watching now, Hands up, Polls */
+.hostExtrasGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.hostCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--studio-line);
+  border-radius: var(--studio-radius);
+  background: var(--studio-panel-2);
+}
+
+.hostCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hostPollsCard > section {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.watcherList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--studio-line);
+  border-radius: var(--studio-radius);
+  background: var(--studio-line);
+}
+
+.watcherRow {
+  padding: 6px 10px;
+  background: var(--studio-panel);
+  color: var(--studio-text);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.emptyCardNote {
+  margin: 0;
+  padding: 10px;
+  border: 1px dashed var(--studio-line);
+  border-radius: var(--studio-radius);
+  color: var(--studio-text-2);
+  font-size: 12px;
+}
+
 /* Right column: embedded room chat */
 .chatColumn {
   display: flex;
@@ -832,6 +1012,84 @@
   .root {
     --studio-chat-width: clamp(280px, 34vw, 340px);
   }
+}
+
+/* Phone layout (matched via STAGE_PHONE_QUERY -> data-studio-phone="true"):
+   picture on top at full width, stock panel and chat below it, thumb-friendly 44px controls. */
+.root[data-studio-phone="true"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(420px, 75dvh);
+  height: auto;
+  min-height: 100dvh;
+  overflow: visible;
+}
+
+.root[data-studio-phone="true"] .topBar {
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.root[data-studio-phone="true"] .barButton,
+.root[data-studio-phone="true"] .btn,
+.root[data-studio-phone="true"] .btnSmall,
+.root[data-studio-phone="true"] .btnGoLive,
+.root[data-studio-phone="true"] .btnDanger,
+.root[data-studio-phone="true"] .btnDangerConfirm,
+.root[data-studio-phone="true"] .playerButton {
+  min-height: 44px;
+}
+
+.root[data-studio-phone="true"] .stageColumn {
+  overflow: visible;
+  padding: 0 0 12px;
+  gap: 10px;
+  --studio-width: 100%;
+}
+
+.root[data-studio-phone="true"] .player {
+  border-inline: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.root[data-studio-phone="true"] .streamYardPlayerWrap > div {
+  border-inline: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.root[data-studio-phone="true"] .stagePanelSlot,
+.root[data-studio-phone="true"] .hostPanel,
+.root[data-studio-phone="true"] .hostExtrasGrid,
+.root[data-studio-phone="true"] .streamYardWarn {
+  width: calc(100% - 16px);
+}
+
+.root[data-studio-phone="true"] .hostExtrasGrid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.root[data-studio-phone="true"] .chatColumn {
+  height: 75dvh;
+}
+
+.root[data-studio-phone="true"] .sideBySide {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1.8fr) minmax(0, 1fr);
+}
+
+.root[data-studio-phone="true"] .pipCamera {
+  width: 30%;
+  min-width: 96px;
+  right: 8px;
+  bottom: 8px;
+}
+
+.root[data-studio-phone="true"] .nameStrip {
+  left: 10px;
+  bottom: 10px;
+  font-size: 12px;
+  padding: 4px 10px;
 }
 
 /* Narrow screen: chat stacks underneath picture, page scrolls */

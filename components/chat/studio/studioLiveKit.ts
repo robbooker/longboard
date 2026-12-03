@@ -18,21 +18,24 @@ import {
   type TrackPublication,
   type TrackPublishOptions,
 } from "livekit-client";
+import { STAGE_HAND_ATTRIBUTE, type StageHand } from "@/lib/chatStageHand";
 import {
   INITIAL_STUDIO_BROADCAST_STATE,
   STUDIO_CAMERA_PRESET,
   STUDIO_HOST_IDENTITY,
   STUDIO_QUALITY_PRESETS,
   formatViewerMbPerMinute,
-  isStudioWatcherIdentity,
   parseStudioAttributes,
   qualityLimitationWarnings,
   studioDisplaySurfaceLabel,
+  studioHands,
   studioStateToAttributes,
+  studioUniqueWatchers,
   summarizeSentVideoTracks,
   viewerBitrateBps,
   type StudioBroadcastState,
   type StudioQualityPresetId,
+  type StudioWatcher,
 } from "@/lib/studio";
 import {
   parseConnectionStats,
@@ -73,7 +76,8 @@ export type StudioHostTrackState = {
 
 export type StudioHostCallbacks = {
   onConnectionState: (state: StudioConnectionState, detail?: string) => void;
-  onWatcherCount: (count: number) => void;
+  onWatchers: (watchers: StudioWatcher[]) => void;
+  onHands: (hands: StageHand[]) => void;
   onTracksChanged: (tracks: StudioHostTrackState) => void;
   onDevicesChanged: () => void;
   onCameraEnded: () => void;
@@ -162,11 +166,22 @@ export async function connectStudioHostSession(opts: {
   const prevOutbound = new Map<string, PrevOutboundSample>();
 
   const emitWatchers = () => {
-    let count = 0;
-    for (const p of room.remoteParticipants.values()) {
-      if (isStudioWatcherIdentity(p.identity)) count++;
-    }
-    callbacks.onWatcherCount(count);
+    const participants = [...room.remoteParticipants.values()].map((p) => ({
+      identity: p.identity,
+      name: p.name ?? "",
+    }));
+    callbacks.onWatchers(studioUniqueWatchers(participants));
+  };
+
+  const emitHands = () => {
+    const participants = [...room.remoteParticipants.values()]
+      .filter((p) => p.attributes?.[STAGE_HAND_ATTRIBUTE])
+      .map((p) => ({
+        identity: p.identity,
+        name: p.name ?? "",
+        hand: p.attributes[STAGE_HAND_ATTRIBUTE],
+      }));
+    callbacks.onHands(studioHands(participants));
   };
 
   const emitTracks = () => {
@@ -268,6 +283,7 @@ export async function connectStudioHostSession(opts: {
     .on(RoomEvent.Connected, () => {
       setConnState("connected");
       emitWatchers();
+      emitHands();
     })
     .on(RoomEvent.Reconnecting, () => {
       setConnState("reconnecting", "Connection interrupted; reconnecting…");
@@ -278,6 +294,7 @@ export async function connectStudioHostSession(opts: {
     .on(RoomEvent.Reconnected, () => {
       setConnState("connected");
       emitWatchers();
+      emitHands();
       void room.localParticipant.setAttributes(studioStateToAttributes(latestAttributes)).catch(() => undefined);
     })
     .on(RoomEvent.Disconnected, (reason) => {
@@ -285,10 +302,20 @@ export async function connectStudioHostSession(opts: {
       latestAttributes = { ...latestAttributes, live: false, startedAt: null };
       prevOutbound.clear();
       setConnState("disconnected", disconnectReasonLabel(reason));
-      callbacks.onWatcherCount(0);
+      callbacks.onWatchers([]);
+      callbacks.onHands([]);
     })
-    .on(RoomEvent.ParticipantConnected, emitWatchers)
-    .on(RoomEvent.ParticipantDisconnected, emitWatchers)
+    .on(RoomEvent.ParticipantConnected, () => {
+      emitWatchers();
+      emitHands();
+    })
+    .on(RoomEvent.ParticipantDisconnected, () => {
+      emitWatchers();
+      emitHands();
+    })
+    .on(RoomEvent.ParticipantAttributesChanged, () => {
+      emitHands();
+    })
     .on(RoomEvent.MediaDevicesChanged, () => {
       callbacks.onDevicesChanged();
     });
@@ -304,6 +331,7 @@ export async function connectStudioHostSession(opts: {
 
   setConnState("connected");
   emitWatchers();
+  emitHands();
   try {
     await room.localParticipant.setAttributes(studioStateToAttributes(latestAttributes));
   } catch {
@@ -693,6 +721,8 @@ export type StudioWatchCallbacks = {
   onConnectionState: (state: StudioConnectionState, detail?: string) => void;
   onDisconnectedUnexpected: (reason: string) => void;
   onWatcherCount: (count: number) => void;
+  onHands: (hands: StageHand[]) => void;
+  onLocalIdentity: (identity: string | null) => void;
   onAudioPlaybackBlocked: (blocked: boolean) => void;
   onHostSnapshot: (snapshot: StudioWatchSnapshot) => void;
 };
@@ -724,12 +754,22 @@ export async function connectStudioWatchSession(opts: {
   let attachedScreenAudio: RemoteAudioTrack | null = null;
 
   const emitWatchers = () => {
-    let count = 0;
-    if (isStudioWatcherIdentity(room.localParticipant.identity)) count++;
-    for (const p of room.remoteParticipants.values()) {
-      if (isStudioWatcherIdentity(p.identity)) count++;
-    }
-    callbacks.onWatcherCount(count);
+    const participants = [room.localParticipant, ...room.remoteParticipants.values()].map((p) => ({
+      identity: p.identity,
+      name: p.name ?? "",
+    }));
+    callbacks.onWatcherCount(studioUniqueWatchers(participants).length);
+  };
+
+  const emitHands = () => {
+    const participants = [room.localParticipant, ...room.remoteParticipants.values()]
+      .filter((p) => p.attributes?.[STAGE_HAND_ATTRIBUTE])
+      .map((p) => ({
+        identity: p.identity,
+        name: p.name ?? "",
+        hand: p.attributes[STAGE_HAND_ATTRIBUTE],
+      }));
+    callbacks.onHands(studioHands(participants));
   };
 
   const detachAudio = () => {
@@ -826,7 +866,9 @@ export async function connectStudioWatchSession(opts: {
   room
     .on(RoomEvent.Connected, () => {
       callbacks.onConnectionState("connected");
+      callbacks.onLocalIdentity(room.localParticipant.identity || null);
       emitWatchers();
+      emitHands();
       syncHost();
     })
     .on(RoomEvent.Reconnecting, () => {
@@ -837,12 +879,16 @@ export async function connectStudioWatchSession(opts: {
     })
     .on(RoomEvent.Reconnected, () => {
       callbacks.onConnectionState("connected", "Reconnected");
+      callbacks.onLocalIdentity(room.localParticipant.identity || null);
       emitWatchers();
+      emitHands();
       syncHost();
     })
     .on(RoomEvent.Disconnected, (reason) => {
       detachAudio();
+      callbacks.onLocalIdentity(null);
       callbacks.onWatcherCount(0);
+      callbacks.onHands([]);
       callbacks.onHostSnapshot({
         hostPresent: false,
         broadcast: { ...INITIAL_STUDIO_BROADCAST_STATE },
@@ -856,13 +902,16 @@ export async function connectStudioWatchSession(opts: {
     })
     .on(RoomEvent.ParticipantConnected, (p: RemoteParticipant) => {
       emitWatchers();
+      emitHands();
       if (isHostParticipant(p)) syncHost();
     })
     .on(RoomEvent.ParticipantDisconnected, (p: RemoteParticipant) => {
       emitWatchers();
+      emitHands();
       if (isHostParticipant(p)) syncHost();
     })
     .on(RoomEvent.ParticipantAttributesChanged, (_changed: Record<string, string>, p: Participant) => {
+      emitHands();
       if (isHostParticipant(p)) syncHost();
     })
     .on(RoomEvent.TrackSubscribed, (_track: RemoteTrack, _pub: RemoteTrackPublication, p: RemoteParticipant) => {
@@ -891,8 +940,10 @@ export async function connectStudioWatchSession(opts: {
   }
 
   callbacks.onConnectionState("connected");
+  callbacks.onLocalIdentity(room.localParticipant.identity || null);
   callbacks.onAudioPlaybackBlocked(!room.canPlaybackAudio);
   emitWatchers();
+  emitHands();
   syncHost();
 
   return {

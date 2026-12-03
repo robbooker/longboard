@@ -1,17 +1,29 @@
 "use client";
 // Watch page UI for /chat/studio/watch?room=<slug> (future members' viewing page; owner-only for now).
-// Nothing connects on page load: connects only after the user presses Join (so sound can start).
-import { useCallback, useEffect, useRef, useState } from "react";
-import { stageElapsed } from "@/lib/chatStageMode";
+// Nothing connects to LiveKit on page load: connects only after the user presses Join (once, so sound can start).
+// Shows whichever source is live: Studio (wins if both are live), StreamYard (reusing StageVideo/useStageLink),
+// or waiting — switching automatically without a reload.
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ChatBootstrap } from "@/lib/chatBootstrapTypes";
+import { stageHandCountLabel, type StageHand } from "@/lib/chatStageHand";
+import { stageElapsed } from "@/lib/chatStageMode";
 import type { ChatLook } from "@/lib/chatTheme";
 import type { ChatRoom } from "@/lib/publicChat";
-import { INITIAL_STUDIO_BROADCAST_STATE } from "@/lib/studio";
+import { INITIAL_STUDIO_BROADCAST_STATE, selectStudioWatchSource } from "@/lib/studio";
+import { ChatUpdatesProvider } from "../ChatUpdates";
+import { useStageStatus } from "../hooks/useStageStatus";
 import { useChatTheme } from "../room/useChatTheme";
+import StageHands from "../stage/StageHands";
+import handStyles from "../stage/StageHands.module.css";
+import StageStockPanel from "../stage/StageStockPanel";
+import StageVideo from "../stage/StageVideo";
+import { useStageHand } from "../stage/useStageHand";
 import publicStyles from "../PublicChat.module.css";
 import StudioChatPane from "./StudioChatPane";
 import StudioStagePicture from "./StudioStagePicture";
 import styles from "./Studio.module.css";
+import { useStudioHand } from "./useStudioHand";
+import { useStudioPhone } from "./useStudioPhone";
 import type {
   StudioConnectionState,
   StudioWatchSession,
@@ -43,18 +55,7 @@ async function fetchWatchToken(room: ChatRoom): Promise<{ url: string; token: st
   return { url: data.url, token: data.token };
 }
 
-export default function StudioWatchClient({
-  room,
-  roomLabel,
-  accountId,
-  initialTheme,
-  appVersion,
-  bootstrap,
-  allowedRooms,
-  serverSession,
-  isAdmin,
-  fontVariableClass,
-}: {
+type StudioWatchClientProps = {
   room: ChatRoom;
   roomLabel: string;
   accountId: string;
@@ -62,11 +63,34 @@ export default function StudioWatchClient({
   appVersion: string;
   bootstrap: ChatBootstrap;
   allowedRooms: ChatRoom[];
+  gainers: boolean;
+  canCreatePolls: boolean;
+  stageVideo: boolean;
   serverSession: boolean;
   isAdmin: boolean;
   fontVariableClass: string;
-}) {
+};
+
+function StudioWatchInner({
+  room,
+  roomLabel,
+  accountId,
+  initialTheme,
+  appVersion,
+  bootstrap,
+  allowedRooms,
+  gainers,
+  canCreatePolls,
+  stageVideo,
+  serverSession,
+  isAdmin,
+  fontVariableClass,
+}: StudioWatchClientProps) {
   const { theme, palette } = useChatTheme(initialTheme, accountId);
+  const phone = useStudioPhone();
+
+  // Existing stage state & hostOnScreen stock from /api/chat/stage/status and CHAT_STAGE_EVENT.
+  const stage = useStageStatus(stageVideo ? room : null);
 
   const sessionRef = useRef<StudioWatchSession | null>(null);
   const micAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -80,6 +104,8 @@ export default function StudioWatchClient({
   const [connectionState, setConnectionState] = useState<StudioConnectionState>("disconnected");
   const [reconnectedNotice, setReconnectedNotice] = useState(false);
   const [watchers, setWatchers] = useState(0);
+  const [studioHandsList, setStudioHandsList] = useState<StageHand[]>([]);
+  const [localIdentity, setLocalIdentity] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<StudioWatchSnapshot>(EMPTY_SNAPSHOT);
   const [everLive, setEverLive] = useState(false);
   const [audioBlocked, setAudioBlocked] = useState(false);
@@ -89,16 +115,73 @@ export default function StudioWatchClient({
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState("");
 
+  // StreamYard player feed state (when StageVideo is mounted) + local elapsed start time.
+  const [stageFeed, setStageFeed] = useState<{ live: boolean; viewers: number | null }>({
+    live: false,
+    viewers: null,
+  });
+  const [streamYardStartedAt, setStreamYardStartedAt] = useState<number | null>(null);
+
+  // Stock panel viewer-local chip selection.
+  const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => {
+    if (picked && picked === stage.onScreen) setPicked(null);
+  }, [picked, stage.onScreen]);
+
+  // Hands dropdown state (top bar count toggles the read-only Hands up list).
+  const [handsOpen, setHandsOpen] = useState(false);
+  const handsId = useId();
+
   const effectiveVolume = muted ? 0 : volume;
   const volumeRef = useRef(effectiveVolume);
   volumeRef.current = effectiveVolume;
 
-  const isLive = snapshot.hostPresent && snapshot.broadcast.live;
-  const startedAt = snapshot.broadcast.startedAt;
+  const source = selectStudioWatchSource({
+    studioHostPresent: snapshot.hostPresent,
+    studioLive: snapshot.broadcast.live,
+    stageState: stage.state,
+  });
+  const isStudioLive = source === "studio";
+  const isStreamYardLive = source === "streamyard";
+  const isAnyLive = isStudioLive || isStreamYardLive;
+
+  // Reuse today's StreamYard hand hook unchanged; use Studio hand hook in Studio mode.
+  const stageHand = useStageHand(room);
+  const studioHand = useStudioHand({
+    room,
+    connected: connectionState === "connected",
+    localIdentity,
+    hands: studioHandsList,
+  });
+  const activeHand = isStreamYardLive ? stageHand : studioHand;
 
   useEffect(() => {
-    if (isLive) setEverLive(true);
-  }, [isLive]);
+    if (isAnyLive) setEverLive(true);
+  }, [isAnyLive]);
+
+  // Track StreamYard elapsed timer locally while StreamYard is active and joined.
+  useEffect(() => {
+    if (joined && isStreamYardLive) {
+      setStreamYardStartedAt((prev) => prev ?? Date.now());
+    } else {
+      setStreamYardStartedAt(null);
+      setStageFeed({ live: false, viewers: null });
+    }
+  }, [joined, isStreamYardLive]);
+
+  // Close the hands popover if source switches or all hands are lowered.
+  useEffect(() => {
+    setHandsOpen(false);
+  }, [source]);
+  useEffect(() => {
+    if (activeHand.count === 0) setHandsOpen(false);
+  }, [activeHand.count]);
+
+  const activeStartedAt = isStudioLive
+    ? snapshot.broadcast.startedAt
+    : isStreamYardLive
+      ? streamYardStartedAt
+      : null;
 
   // Keep audio element volume/mute in sync with slider & mute toggle.
   useEffect(() => {
@@ -110,13 +193,13 @@ export default function StudioWatchClient({
     }
   }, [effectiveVolume]);
 
-  // Elapsed live timer.
+  // Elapsed live timer (both Studio and StreamYard modes).
   useEffect(() => {
-    if (!isLive || !startedAt) return;
+    if (!joined || !isAnyLive || !activeStartedAt) return;
     setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [isLive, startedAt]);
+  }, [joined, isAnyLive, activeStartedAt]);
 
   // Track fullscreen changes.
   useEffect(() => {
@@ -179,6 +262,8 @@ export default function StudioWatchClient({
             }
           },
           onWatcherCount: setWatchers,
+          onHands: setStudioHandsList,
+          onLocalIdentity: setLocalIdentity,
           onAudioPlaybackBlocked: setAudioBlocked,
           onHostSnapshot: setSnapshot,
         },
@@ -191,7 +276,6 @@ export default function StudioWatchClient({
 
       sessionRef.current = session;
       reconnectAttemptsRef.current = 0;
-      setJoined(true);
     } catch (err) {
       setConnectionState("disconnected");
       setError(err instanceof Error ? err.message : "Could not connect to the broadcast.");
@@ -213,6 +297,7 @@ export default function StudioWatchClient({
   }, []);
 
   const handleJoin = () => {
+    setJoined(true);
     reconnectAttemptsRef.current = 0;
     void connectWithFreshToken();
   };
@@ -233,6 +318,15 @@ export default function StudioWatchClient({
   };
 
   const silent = muted || volume === 0;
+  const watchingLabel = !joined
+    ? isStreamYardLive
+      ? "Live · press Join"
+      : "Ready to join"
+    : isStreamYardLive
+      ? stageFeed.viewers !== null
+        ? `${stageFeed.viewers} watching`
+        : "Connecting…"
+      : `${watchers} watching`;
 
   return (
     <div
@@ -240,170 +334,260 @@ export default function StudioWatchClient({
       data-theme={theme}
       data-palette={palette}
       data-studio-watch={room}
+      data-studio-source={source}
+      data-studio-phone={phone ? "true" : undefined}
     >
-      <header className={styles.topBar}>
+      <header className={`${styles.topBar} ${handStyles.anchor}`}>
         <span className={styles.appMark} aria-hidden="true">
           RB
         </span>
         <h1 className={styles.roomName}># {roomLabel}</h1>
-        {isLive && (
+        {isAnyLive && (
           <>
             <span className={styles.liveBadge} role="status" data-studio-live-badge>
               <i aria-hidden="true" />
               LIVE
             </span>
-            {startedAt && (
-              <span className={`${styles.mono} ${styles.secondary}`} aria-label="Time live">
-                {stageElapsed(now - startedAt)}
+            {joined && activeStartedAt && (
+              <span className={`${styles.mono} ${styles.secondary}`} aria-label="Time live" data-studio-elapsed>
+                {stageElapsed(now - activeStartedAt)}
               </span>
             )}
           </>
         )}
-        {connectionState === "reconnecting" && (
+        {!isStreamYardLive && connectionState === "reconnecting" && (
           <span className={`${styles.statusPill} ${styles.statusPillWarn}`} role="status">
             Reconnecting…
           </span>
         )}
-        {reconnectedNotice && connectionState === "connected" && (
+        {!isStreamYardLive && reconnectedNotice && connectionState === "connected" && (
           <span className={`${styles.statusPill} ${styles.statusPillOk}`} role="status">
             Reconnected
           </span>
         )}
         <span className={styles.spacer} />
         <span className={`${styles.mono} ${styles.secondary}`} data-studio-watching>
-          {joined ? `${watchers} watching` : "Ready to join"}
+          {watchingLabel}
         </span>
+
+        {joined && activeHand.connected && (isAnyLive || activeHand.raised) && (
+          <>
+            {activeHand.error && (
+              <span className={handStyles.barError} role="alert" data-studio-hand-error>
+                {activeHand.error}
+              </span>
+            )}
+            <span className={handStyles.count} role="status" data-studio-hand-count={activeHand.count}>
+              {activeHand.count > 0 && (
+                <button
+                  type="button"
+                  className={handStyles.countButton}
+                  aria-expanded={handsOpen}
+                  aria-controls={handsId}
+                  data-studio-hands-toggle
+                  onClick={() => setHandsOpen((open) => !open)}
+                >
+                  {stageHandCountLabel(activeHand.count)}
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+                    <path d={handsOpen ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"} />
+                  </svg>
+                </button>
+              )}
+            </span>
+            {handsOpen && activeHand.count > 0 && (
+              <div
+                id={handsId}
+                className={handStyles.panel}
+                data-studio-hands-panel
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setHandsOpen(false);
+                }}
+              >
+                <StageHands hands={activeHand.hands} busy={false} error="" />
+                <button
+                  type="button"
+                  className={handStyles.close}
+                  data-studio-hands-close
+                  onClick={() => setHandsOpen(false)}
+                >
+                  Close
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              className={`${styles.barButton} ${activeHand.raised ? styles.btnActive : ""}`}
+              aria-pressed={activeHand.raised}
+              aria-busy={activeHand.busy || undefined}
+              data-studio-hand={activeHand.raised ? "up" : "down"}
+              onClick={activeHand.toggle}
+            >
+              {activeHand.raised ? "Lower hand" : "Raise hand"}
+            </button>
+          </>
+        )}
+
+        <a href={`/chat?room=${room}`} className={styles.barButton} data-studio-back>
+          Back to room
+        </a>
       </header>
 
       <section className={styles.stageColumn} aria-label="Live broadcast">
-        <div className={styles.player} data-live={isLive ? "true" : undefined}>
-          {/* Separate audio elements for microphone and shared tab sound */}
-          <audio ref={micAudioRef} autoPlay hidden />
-          <audio ref={screenAudioRef} autoPlay hidden />
+        {/* Keep Studio audio elements mounted across mode transitions so Studio session refs stay valid. */}
+        <audio ref={micAudioRef} autoPlay hidden />
+        <audio ref={screenAudioRef} autoPlay hidden />
 
-          <StudioStagePicture
-            areaRef={areaRef}
-            cameraTrack={isLive ? snapshot.cameraTrack : null}
-            screenTrack={isLive ? snapshot.screenTrack : null}
-            layout={snapshot.broadcast.layout}
-            name={isLive ? snapshot.broadcast.name : ""}
-            live={isLive}
-            overlayTop={
-              isLive && audioBlocked ? (
-                <button
-                  type="button"
-                  className={styles.soundPrompt}
-                  onClick={() => void handleStartAudio()}
-                  data-studio-turn-sound-on
-                >
-                  Turn sound on
-                </button>
-              ) : null
-            }
-            placeholder={
-              <div className={styles.videoPlaceholder} role="status">
-                {!joined && connectionState !== "connecting" ? (
-                  <>
-                    <span className={styles.videoTitle}># {roomLabel}</span>
-                    <span className={styles.videoSubtitle}>
-                      Press Join to connect and enable sound.
-                    </span>
-                    {error && <span className={styles.errorBanner}>{error}</span>}
-                    <button
-                      type="button"
-                      className={styles.primaryAction}
-                      onClick={handleJoin}
-                      data-studio-join
-                    >
-                      Join
-                    </button>
-                  </>
-                ) : connectionState === "connecting" ? (
-                  <span className={styles.videoTitle}>Connecting…</span>
-                ) : connectionState === "disconnected" ? (
-                  <>
+        {joined && isStreamYardLive ? (
+          <div className={styles.streamYardPlayerWrap} data-studio-streamyard-player>
+            <StageVideo
+              roomId={room}
+              roomLabel={roomLabel}
+              admin={false}
+              video={stageVideo}
+              stageState={stage.state}
+              onStageRefresh={stage.refresh}
+              onFeed={setStageFeed}
+            />
+          </div>
+        ) : (
+          <div className={styles.player} data-live={isStudioLive ? "true" : undefined}>
+            <StudioStagePicture
+              areaRef={areaRef}
+              cameraTrack={isStudioLive ? snapshot.cameraTrack : null}
+              screenTrack={isStudioLive ? snapshot.screenTrack : null}
+              layout={snapshot.broadcast.layout}
+              name={isStudioLive ? snapshot.broadcast.name : ""}
+              live={isStudioLive}
+              overlayTop={
+                isStudioLive && audioBlocked ? (
+                  <button
+                    type="button"
+                    className={styles.soundPrompt}
+                    onClick={() => void handleStartAudio()}
+                    data-studio-turn-sound-on
+                  >
+                    Turn sound on
+                  </button>
+                ) : null
+              }
+              placeholder={
+                <div className={styles.videoPlaceholder} role="status">
+                  {!joined ? (
+                    <>
+                      <span className={styles.videoTitle}># {roomLabel}</span>
+                      <span className={styles.videoSubtitle}>
+                        {isStreamYardLive
+                          ? "A broadcast is live. Press Join to watch with sound."
+                          : "Press Join to connect and enable sound."}
+                      </span>
+                      {error && <span className={styles.errorBanner}>{error}</span>}
+                      <button
+                        type="button"
+                        className={styles.primaryAction}
+                        onClick={handleJoin}
+                        data-studio-join
+                      >
+                        Join
+                      </button>
+                    </>
+                  ) : connectionState === "connecting" ? (
+                    <span className={styles.videoTitle}>Connecting…</span>
+                  ) : connectionState === "disconnected" ? (
+                    <>
+                      <span className={styles.videoTitle}>
+                        {error || "Disconnected from the broadcast."}
+                      </span>
+                      <button
+                        type="button"
+                        className={styles.primaryAction}
+                        onClick={handleJoin}
+                      >
+                        Reconnect
+                      </button>
+                    </>
+                  ) : isStudioLive ? (
                     <span className={styles.videoTitle}>
-                      {error || "Disconnected from the broadcast."}
+                      Live — waiting for host camera or screen share
                     </span>
-                    <button
-                      type="button"
-                      className={styles.primaryAction}
-                      onClick={handleJoin}
-                    >
-                      Reconnect
-                    </button>
-                  </>
-                ) : isLive ? (
-                  <span className={styles.videoTitle}>
-                    Live — waiting for host camera or screen share
-                  </span>
-                ) : everLive ? (
-                  <span className={styles.videoTitle} data-studio-ended-message>
-                    The broadcast has ended or been interrupted. It will start again here if it comes back.
-                  </span>
-                ) : (
-                  <span className={styles.videoTitle} data-studio-waiting-message>
-                    The broadcast has not started.
-                  </span>
-                )}
-              </div>
-            }
-          />
-
-          <div className={styles.playerControls}>
-            <button
-              type="button"
-              className={styles.playerButton}
-              aria-label={silent ? "Unmute" : "Mute"}
-              aria-pressed={silent}
-              disabled={!joined}
-              onClick={() => {
-                if (silent) {
-                  if (volume === 0) setVolume(1);
-                  setMuted(false);
-                  void sessionRef.current?.startAudio();
-                } else {
-                  setMuted(true);
-                }
-              }}
-            >
-              {silent ? "Unmute" : "Mute"}
-            </button>
-
-            <input
-              type="range"
-              className={styles.volume}
-              aria-label="Volume"
-              min={0}
-              max={1}
-              step={0.05}
-              value={effectiveVolume}
-              disabled={!joined}
-              onChange={(e) => {
-                const next = Number(e.target.value);
-                setVolume(next);
-                setMuted(next === 0);
-              }}
+                  ) : everLive ? (
+                    <span className={styles.videoTitle} data-studio-ended-message>
+                      The broadcast has ended or been interrupted. It will start again here if it comes back.
+                    </span>
+                  ) : (
+                    <span className={styles.videoTitle} data-studio-waiting-message>
+                      The broadcast has not started.
+                    </span>
+                  )}
+                </div>
+              }
             />
 
-            <div className={styles.scrub} data-off={!isLive ? "true" : undefined} aria-hidden="true">
-              <span className={styles.scrubFill} />
+            <div className={styles.playerControls}>
+              <button
+                type="button"
+                className={styles.playerButton}
+                aria-label={silent ? "Unmute" : "Mute"}
+                aria-pressed={silent}
+                disabled={!joined}
+                onClick={() => {
+                  if (silent) {
+                    if (volume === 0) setVolume(1);
+                    setMuted(false);
+                    void sessionRef.current?.startAudio();
+                  } else {
+                    setMuted(true);
+                  }
+                }}
+              >
+                {silent ? "Unmute" : "Mute"}
+              </button>
+
+              <input
+                type="range"
+                className={styles.volume}
+                aria-label="Volume"
+                min={0}
+                max={1}
+                step={0.05}
+                value={effectiveVolume}
+                disabled={!joined}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setVolume(next);
+                  setMuted(next === 0);
+                }}
+              />
+
+              <div className={styles.scrub} data-off={!isStudioLive ? "true" : undefined} aria-hidden="true">
+                <span className={styles.scrubFill} />
+              </div>
+
+              <span className={`${styles.mono} ${styles.scrubLabel}`} data-off={!isStudioLive ? "true" : undefined}>
+                {isStudioLive ? "LIVE" : connectionState === "reconnecting" ? "RECONNECTING" : "WAITING"}
+              </span>
+
+              <button
+                type="button"
+                className={styles.playerButton}
+                aria-label={full ? "Leave full screen" : "Full screen"}
+                disabled={!isStudioLive}
+                onClick={toggleFull}
+              >
+                {full ? "Exit full screen" : "Full screen"}
+              </button>
             </div>
-
-            <span className={`${styles.mono} ${styles.scrubLabel}`} data-off={!isLive ? "true" : undefined}>
-              {isLive ? "LIVE" : connectionState === "reconnecting" ? "RECONNECTING" : "WAITING"}
-            </span>
-
-            <button
-              type="button"
-              className={styles.playerButton}
-              aria-label={full ? "Leave full screen" : "Full screen"}
-              disabled={!isLive}
-              onClick={toggleFull}
-            >
-              {full ? "Exit full screen" : "Full screen"}
-            </button>
           </div>
+        )}
+
+        <div className={styles.stagePanelSlot}>
+          <StageStockPanel
+            room={room}
+            gainers={gainers}
+            host={stage.onScreen}
+            picked={picked}
+            onPick={setPicked}
+            samples={false}
+          />
         </div>
       </section>
 
@@ -413,6 +597,7 @@ export default function StudioWatchClient({
         accountId={accountId}
         bootstrap={bootstrap}
         allowedRooms={allowedRooms}
+        canCreatePolls={canCreatePolls}
         serverSession={serverSession}
         isAdmin={isAdmin}
         room={room}
@@ -420,5 +605,19 @@ export default function StudioWatchClient({
         fontVariableClass={fontVariableClass}
       />
     </div>
+  );
+}
+
+export default function StudioWatchClient(props: StudioWatchClientProps) {
+  return (
+    <ChatUpdatesProvider
+      accountId={props.accountId}
+      room={props.room}
+      rooms={[props.room]}
+      serverSession={props.serverSession}
+      pollingRoom
+    >
+      <StudioWatchInner {...props} />
+    </ChatUpdatesProvider>
   );
 }

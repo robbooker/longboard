@@ -1,6 +1,7 @@
 // Pure helpers for the browser Studio (Stage 2).
 // No server, database, or LiveKit SDK imports so this file works on server and client and is unit-tested directly.
-import { isStageRoom } from "./chatStageLive";
+import { isStageRoom, type StageState } from "./chatStageLive";
+import { parseStageHandAt, type StageHand, type StageHandParticipant } from "./chatStageHand";
 import { parseChatRoom, type ChatRoom } from "./publicChat";
 
 /**
@@ -30,12 +31,127 @@ export function parseStudioRole(value: unknown): StudioRole | null {
   return value === "host" || value === "watch" ? value : null;
 }
 
-export function studioWatchIdentity(randomHex: string): string {
-  return `${STUDIO_WATCH_IDENTITY_PREFIX}${randomHex}`;
+const STUDIO_WATCH_MEMBER_ID_RE = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,78}[A-Za-z0-9])?$/;
+const STUDIO_WATCH_IDENTITY_RE = /^studio-watch-([A-Za-z0-9](?:[A-Za-z0-9_-]{0,78}[A-Za-z0-9])?)-([0-9a-f]{4})$/;
+const STUDIO_WATCH_IDENTITY_MAX_LENGTH = 120;
+
+/**
+ * Formats a Studio watcher identity tied to the member:
+ * `studio-watch-<member id>-<4 random hex>`.
+ */
+export function studioWatchIdentity(memberId: string, randomHex: string): string {
+  const cleanMember = memberId.trim();
+  const cleanHex = randomHex.trim().toLowerCase();
+  if (!STUDIO_WATCH_MEMBER_ID_RE.test(cleanMember)) {
+    throw new Error("Invalid Studio watcher member id");
+  }
+  if (!/^[0-9a-f]{4}$/.test(cleanHex)) {
+    throw new Error("Invalid Studio watcher random hex");
+  }
+  return `${STUDIO_WATCH_IDENTITY_PREFIX}${cleanMember}-${cleanHex}`;
 }
 
-export function isStudioWatcherIdentity(identity: unknown): boolean {
-  return typeof identity === "string" && identity.startsWith(STUDIO_WATCH_IDENTITY_PREFIX);
+/**
+ * Parses the member id from a Studio watch identity (`studio-watch-<member id>-<4 random hex>`),
+ * or returns null for any non-watcher or malformed/hostile string.
+ */
+export function parseStudioWatchMemberId(identity: unknown): string | null {
+  if (typeof identity !== "string" || identity.length > STUDIO_WATCH_IDENTITY_MAX_LENGTH) return null;
+  const match = STUDIO_WATCH_IDENTITY_RE.exec(identity);
+  return match ? match[1] : null;
+}
+
+export function isStudioWatcherIdentity(identity: unknown): identity is string {
+  return parseStudioWatchMemberId(identity) !== null;
+}
+
+/** Whether a Studio watcher identity belongs to the given member id. */
+export function studioWatchIsOwn(memberId: string, identity: unknown): boolean {
+  return !!memberId && parseStudioWatchMemberId(identity) === memberId;
+}
+
+/** Which broadcast source the viewing page (/chat/studio/watch) shows. */
+export type StudioWatchSource = "studio" | "streamyard" | "waiting";
+
+/**
+ * Pure decision for what the viewing page shows:
+ * - Studio host is present and live in `studio-<slug>` -> "studio" (wins if both are live);
+ * - otherwise existing stage state for the room is "live" -> "streamyard";
+ * - otherwise -> "waiting".
+ */
+export function selectStudioWatchSource(input: {
+  studioHostPresent: boolean;
+  studioLive: boolean;
+  stageState: StageState;
+}): StudioWatchSource {
+  if (input.studioHostPresent && input.studioLive) return "studio";
+  if (input.stageState === "live") return "streamyard";
+  return "waiting";
+}
+
+export type StudioWatcher = { memberId: string; name: string };
+
+/**
+ * Unique Studio watchers from LiveKit participants, counting each member once
+ * regardless of how many tabs they have open.
+ */
+export function studioUniqueWatchers(
+  participants: readonly { identity: string; name?: string }[],
+): StudioWatcher[] {
+  const byMember = new Map<string, string>();
+  for (const p of participants) {
+    const memberId = parseStudioWatchMemberId(p.identity);
+    if (!memberId) continue;
+    const name = sanitizeStudioName(p.name ?? "");
+    const existing = byMember.get(memberId);
+    if (existing === undefined || (!existing && name)) {
+      byMember.set(memberId, name);
+    }
+  }
+  return [...byMember.entries()]
+    .map(([memberId, name]) => ({ memberId, name: name || "A member" }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || (a.memberId < b.memberId ? -1 : 1));
+}
+
+/**
+ * Raised hands in a Studio room (`studio-<slug>`), oldest first, deduplicated per member
+ * using `parseStageHandAt` from `lib/chatStageHand.ts`.
+ */
+export function studioHands(participants: readonly StageHandParticipant[]): StageHand[] {
+  const byMember = new Map<string, StageHand>();
+  for (const participant of participants) {
+    const member = parseStudioWatchMemberId(participant.identity);
+    if (!member) continue;
+    const at = parseStageHandAt(participant.hand);
+    if (at === null) continue;
+    const known = byMember.get(member);
+    if (!known) {
+      byMember.set(member, { member, name: participant.name, at, identities: [participant.identity] });
+    } else {
+      known.identities.push(participant.identity);
+      if (at < known.at) {
+        known.at = at;
+        known.name = participant.name || known.name;
+      }
+    }
+  }
+  return [...byMember.values()].sort((a, b) => a.at - b.at || (a.member < b.member ? -1 : 1));
+}
+
+/** Last recorded "MB per viewer per minute" readings by quality preset for the host session table. */
+export type StudioQualityReadings = Record<StudioQualityPresetId, string | null>;
+
+export const EMPTY_STUDIO_QUALITY_READINGS: StudioQualityReadings = {
+  sharp: null,
+  standard: null,
+  light: null,
+};
+
+export function formatStudioQualityReadingsForCopy(readings: StudioQualityReadings): string {
+  return STUDIO_QUALITY_ORDER.map((id) => {
+    const label = STUDIO_QUALITY_PRESETS[id].label;
+    return `${label}: ${readings[id] ?? "—"}`;
+  }).join("\n");
 }
 
 /** Broadcast layouts carried on the host participant's LiveKit attributes. */
