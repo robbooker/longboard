@@ -214,6 +214,24 @@ await sql(
   [botMember.id, ssnBody, isoAgo(3 * 3600_000)],
 );
 
+// Seed today's feature usage rows (NEON-595 lowest-priority "Most used today" tile).
+const usageSeed = [
+  ['room:main', 14],
+  ['gainers-table', 11],
+  ['gainer-balloons', 9],
+  ['six-layout', 7],
+  ['booker-tube', 5],
+  ['search', 3],
+];
+for (const [feature, count] of usageSeed) {
+  for (let i = 0; i < count; i++) {
+    await sql(
+      `select record_chat_feature_usage($1, array[$2]::text[], (now() at time zone 'America/Chicago')::date)`,
+      [traderMembers[i].user_id, feature],
+    );
+  }
+}
+
 // --- Launch browser and verify ---
 const browser = await puppeteer.launch({
   headless: true,
@@ -270,7 +288,7 @@ try {
     };
   });
 
-  assert.equal(layout2100.visibleCount, 7, 'all 7 tiles visible at 2100x330');
+  assert.equal(layout2100.visibleCount, 8, 'all 8 tiles visible at 2100x330');
   assert.ok(layout2100.scrollWidth <= layout2100.innerWidth, `no horizontal scroll (${layout2100.scrollWidth} <= ${layout2100.innerWidth})`);
   assert.ok(layout2100.scrollHeight <= layout2100.innerHeight, `no vertical scroll (${layout2100.scrollHeight} <= ${layout2100.innerHeight})`);
   for (let i = 0; i < layout2100.rects.length; i++) {
@@ -295,6 +313,7 @@ try {
     onAirNext: document.querySelector('[data-desk-onair-next]')?.textContent?.trim(),
     membersToday: document.querySelector('[data-desk-members-today]')?.textContent?.trim(),
     newsHeadline: document.querySelector('[data-desk-news-headline]')?.textContent?.trim(),
+    usageFeatures: [...document.querySelectorAll('[data-desk-usage-feature]')].map((el) => el.dataset.deskUsageFeature),
   }));
 
   assert.equal(contents.pnl, '+$2,485.50', 'seeded day P&L with + sign');
@@ -310,6 +329,7 @@ try {
   assert.match(contents.onAirNext, /Next:\s*Mastermind Live Trading/);
   assert.equal(contents.membersToday, '2', '2 new non-bot members today');
   assert.match(contents.newsHeadline, /Muddy Waters flags accounting gaps/);
+  assert.deepEqual(contents.usageFeatures, ['room:main', 'gainers-table', 'gainer-balloons', 'six-layout', 'booker-tube'], 'top 5 features used today');
 
   // Screenshot 1: 2100x330 dark
   if (shots) {
@@ -350,7 +370,7 @@ try {
     await page.screenshot({ path: join(shots, 'desk-strip-1300x300-dark.png') });
   }
 
-  // 4. Ultra-wide: 2600x500 shows all 7 tiles cleanly with no scrollbars.
+  // 4. Ultra-wide: 2600x500 shows all 8 tiles cleanly with no scrollbars.
   await page.setViewport({ width: 2600, height: 500 });
   await sleep(250);
   const layout2600 = await page.evaluate(() => ({
@@ -360,7 +380,7 @@ try {
     scrollHeight: document.documentElement.scrollHeight,
     innerHeight: window.innerHeight,
   }));
-  assert.equal(layout2600.visible, 7);
+  assert.equal(layout2600.visible, 8);
   assert.ok(layout2600.scrollWidth <= layout2600.innerWidth);
   assert.ok(layout2600.scrollHeight <= layout2600.innerHeight);
   if (shots) {

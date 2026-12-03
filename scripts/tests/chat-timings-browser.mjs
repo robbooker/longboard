@@ -19,7 +19,7 @@ async function session(sampled){
  await page.evaluateOnNewDocument((flag)=>{
   sessionStorage.setItem('longboard-chat-timings-v1',flag);
   window.__beacons=[];const send=navigator.sendBeacon.bind(navigator);
-  navigator.sendBeacon=(url,data)=>{window.__beacons.push({url:String(url),type:data?.type??''});data.text().then(t=>window.__beacons.at(-1).body=t);return send(url,data);};
+  navigator.sendBeacon=(url,data)=>{if(String(url).includes('/api/chat/timings')){window.__beacons.push({url:String(url),type:data?.type??''});data.text().then(t=>window.__beacons.at(-1).body=t);}return send(url,data);};
  },sampled?'1':'0');
  await page.goto(`${app}/login?next=%2Fchat`);await page.waitForSelector('#li-email');await page.reload({waitUntil:'networkidle0'});
  await page.type('#li-email','alice@example.test');await page.type('#li-password','demo-only');await page.click('button[type="submit"]');

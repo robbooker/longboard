@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import type { ChatRoom } from "@/lib/publicChat";
+import { noteFeature } from "@/lib/chatUsage";
 import styles from "./RoomMemberList.module.css";
 
 const MEMBER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -97,6 +98,7 @@ export default function RoomMemberList({
 
   useEffect(() => {
     if (!open) return;
+    noteFeature("member-list");
     const node = dialog.current;
     node?.showModal();
     return () => {

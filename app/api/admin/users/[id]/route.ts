@@ -44,6 +44,10 @@ export async function DELETE(
   // auth.users relationships should cascade, but this keeps the local
   // profile row tidy if the auth API returns success before a cascade is visible.
   await admin.from("profiles").delete().eq("id", id);
+  // NEON-595: best-effort cleanup of daily feature usage rows (no FK on that table).
+  try {
+    await admin.from("chat_feature_usage_daily").delete().eq("account_id", id);
+  } catch {}
 
   // #489/#557: drop this person's cached chat sign-in on this instance (others expire within 5 min).
   forgetChatUser(id);

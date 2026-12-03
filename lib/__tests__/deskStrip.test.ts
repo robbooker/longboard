@@ -21,6 +21,7 @@ import {
   gainerMoveDirection,
   shapeChatActivity,
   shapeDeskPnl,
+  shapeDeskStripUsage,
   shapeNewMembers,
   shapeOnAir,
   shapeShortSellingNews,
@@ -54,6 +55,7 @@ const EMPTY_PAYLOAD: DeskStripPayload = {
     onAir: { ok: true, data: { kind: "none", href: "/chat/calendar" } },
     members: { ok: true, data: { newToday: 0, newThisWeek: 0, postedThisWeek: 0, href: "/chat?room=social" } },
     news: { ok: true, data: { hasReport: false, headline: null, dateKey: null, href: "/chat/short-selling-news" } },
+    usage: { ok: true, data: { day: "2026-12-02", top: [], totalMembersToday: 0, href: "/admin/usage" } },
   },
 };
 
@@ -501,10 +503,37 @@ describe("NEON-589 Members, Short Selling News & tile priority dropping", () => 
     });
   });
 
-  it("drops lowest-priority tiles as viewport narrows below 1420px without reordering", () => {
-    expect(visibleDeskStripTiles(2100)).toEqual(["pnl", "gainers", "online", "active", "onAir", "members", "news"]);
+  it("drops lowest-priority tiles as viewport narrows without reordering (usage drops first)", () => {
+    expect(visibleDeskStripTiles(2100)).toEqual(["pnl", "gainers", "online", "active", "onAir", "members", "news", "usage"]);
+    expect(visibleDeskStripTiles(1550)).toEqual(["pnl", "gainers", "online", "active", "onAir", "members", "news"]);
     expect(visibleDeskStripTiles(1400)).toEqual(["pnl", "gainers", "online", "active", "onAir", "members"]);
     expect(visibleDeskStripTiles(1300)).toEqual(["pnl", "gainers", "online", "active", "onAir"]);
     expect(visibleDeskStripTiles(1100)).toEqual(["pnl", "gainers", "online", "active"]);
+  });
+
+  it("shapes DB-aggregated top features and preserves members count on device-only days", () => {
+    const shaped = shapeDeskStripUsage(
+      [
+        { feature: "gainer-balloons", members: "2", opens: "4" },
+        { feature: "room:main", members: 3, opens: 8 },
+      ],
+      14,
+      "2026-12-02",
+    );
+    expect(shaped.href).toBe("/admin/usage");
+    expect(shaped.totalMembersToday).toBe(14);
+    expect(shaped.top).toEqual([
+      { feature: "room:main", label: "LB chat", members: 3 },
+      { feature: "gainer-balloons", label: "Gainer Balloons", members: 2 },
+    ]);
+
+    // Device-only member: top list is empty, totalMembersToday stays 1 (never 0).
+    const deviceOnly = shapeDeskStripUsage([], 1, "2026-12-01");
+    expect(deviceOnly).toEqual({
+      day: "2026-12-01",
+      top: [],
+      totalMembersToday: 1,
+      href: "/admin/usage",
+    });
   });
 });

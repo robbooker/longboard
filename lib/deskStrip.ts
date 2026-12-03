@@ -24,6 +24,10 @@ import {
   type WebinarSeriesRecord,
 } from "@/lib/webinarCalendar/ics";
 import type { ShortSellingReport } from "@/lib/shortSellingNews/parse";
+import {
+  chatUsageFeatureLabel,
+  type DbTopFeatureRow,
+} from "@/lib/chatUsageKeys";
 
 export const DESK_STRIP_TIMEZONE = DEFAULT_WEBINAR_TIMEZONE; // "America/Chicago"
 export const DESK_STRIP_POLL_MS = 15_000;
@@ -33,10 +37,11 @@ export const DESK_STRIP_ACTIVE_WINDOW_MS = 15 * 60_000;
 export const DESK_STRIP_MAX_ONLINE_NAMES = 12;
 export const DESK_STRIP_MAX_ACTIVE_MEMBERS = 6;
 export const DESK_STRIP_MAX_GAINERS = 5;
+export const DESK_STRIP_MAX_USAGE = 5;
 
-export type DeskStripTileId = "pnl" | "gainers" | "online" | "active" | "onAir" | "members" | "news";
+export type DeskStripTileId = "pnl" | "gainers" | "online" | "active" | "onAir" | "members" | "news" | "usage";
 
-/** Tiles left-to-right in strict priority order. */
+/** Tiles left-to-right in strict priority order (usage drops first when narrow). */
 export const DESK_STRIP_TILE_ORDER: readonly DeskStripTileId[] = [
   "pnl",
   "gainers",
@@ -45,17 +50,20 @@ export const DESK_STRIP_TILE_ORDER: readonly DeskStripTileId[] = [
   "onAir",
   "members",
   "news",
+  "usage",
 ] as const;
 
 /**
  * Container width breakpoints (px) matching DeskStrip.module.css:
- * - >= 1420: all 7 tiles
- * - 1340..1419: 6 tiles (drop news)
- * - 1160..1339: 5 tiles (drop news, members) — covers 1300x300 cleanly
- * - < 1160: 4 tiles (drop news, members, onAir)
+ * - >= 1640: all 8 tiles (includes lowest-priority usage tile)
+ * - 1420..1639: 7 tiles (drop usage)
+ * - 1340..1419: 6 tiles (drop usage, news)
+ * - 1160..1339: 5 tiles (drop usage, news, members) — covers 1300x300 cleanly
+ * - < 1160: 4 tiles (drop usage, news, members, onAir)
  */
 export function visibleDeskStripTiles(widthPx: number): DeskStripTileId[] {
-  if (widthPx >= 1420) return [...DESK_STRIP_TILE_ORDER];
+  if (widthPx >= 1640) return [...DESK_STRIP_TILE_ORDER];
+  if (widthPx >= 1420) return DESK_STRIP_TILE_ORDER.slice(0, 7);
   if (widthPx >= 1340) return DESK_STRIP_TILE_ORDER.slice(0, 6);
   if (widthPx >= 1160) return DESK_STRIP_TILE_ORDER.slice(0, 5);
   return DESK_STRIP_TILE_ORDER.slice(0, 4);
@@ -149,6 +157,19 @@ export type DeskStripNewsData = {
   href: string;
 };
 
+export type DeskStripUsageItem = {
+  feature: string;
+  label: string;
+  members: number;
+};
+
+export type DeskStripUsageData = {
+  day: string;
+  top: DeskStripUsageItem[];
+  totalMembersToday: number;
+  href: string;
+};
+
 export type DeskStripPayload = {
   serverNow: string;
   tiles: {
@@ -159,6 +180,7 @@ export type DeskStripPayload = {
     onAir: TileResult<DeskStripOnAirData>;
     members: TileResult<DeskStripMembersData>;
     news: TileResult<DeskStripNewsData>;
+    usage: TileResult<DeskStripUsageData>;
   };
 };
 
@@ -574,5 +596,40 @@ export function shapeShortSellingNews(
     headline: today?.headline ?? null,
     dateKey: today?.dateKey ?? null,
     href: "/chat/short-selling-news",
+  };
+}
+
+// --- Tile 8: Most used today (NEON-595, lowest priority; counted in Postgres) ---
+
+export function shapeDeskStripUsage(
+  rows: readonly DbTopFeatureRow[],
+  totalMembersToday: number,
+  todayCentralKey: string,
+  limit = DESK_STRIP_MAX_USAGE,
+): DeskStripUsageData {
+  const top: DeskStripUsageItem[] = rows
+    .map((row) => ({
+      feature: row.feature,
+      label: chatUsageFeatureLabel(row.feature),
+      members: Math.max(0, Math.floor(Number(row.members) || 0)),
+      opens: Math.max(0, Math.floor(Number(row.opens) || 0)),
+    }))
+    .filter((row) => row.members > 0)
+    .sort(
+      (a, b) =>
+        b.members - a.members ||
+        b.opens - a.opens ||
+        a.label.localeCompare(b.label, "en-US", { sensitivity: "base" }),
+    )
+    .slice(0, limit)
+    .map(({ feature, label, members }) => ({ feature, label, members }));
+
+  const safeTotal = Number.isFinite(totalMembersToday) && totalMembersToday > 0 ? Math.floor(totalMembersToday) : 0;
+
+  return {
+    day: todayCentralKey,
+    top,
+    totalMembersToday: safeTotal,
+    href: "/admin/usage",
   };
 }

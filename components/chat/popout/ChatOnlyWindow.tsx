@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CHAT_ROOMS } from "@/lib/publicChat";
 import { isStageRoom, stageLiveBadge } from "@/lib/chatStageLive";
+import { noteFeature } from "@/lib/chatUsage";
 import { ChatUpdatesProvider } from "../ChatUpdates";
 import ChatAppControls from "../ChatAppControls";
 import PublicChat, { type PublicChatProps } from "../PublicChat";
@@ -39,6 +40,9 @@ function Contents(props: PublicChatProps) {
     setNotice("Private messages are in the main chat window.");
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
     noticeTimer.current = setTimeout(() => setNotice(""), NOTICE_MS);
+  }, []);
+  useEffect(() => {
+    noteFeature("popout");
   }, []);
   useEffect(
     () => () => {

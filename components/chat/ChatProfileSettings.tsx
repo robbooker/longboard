@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type ComponentType, type FormEvent 
 import type { ChatMember } from "@/lib/chatDirectMessages";
 import { chatName, CHAT_NAME_HELP } from "@/lib/chatDisplayName";
 import { newerChatMember, validChatMember } from "@/lib/chatMemberName";
+import { noteFeature } from "@/lib/chatUsage";
 import { useChatIdentity } from "./ChatUpdates";
 import styles from "./ChatProfileSettings.module.css";
 
@@ -98,6 +99,7 @@ export default function ChatProfileSettings({
   }, [accountId, member?.id]);
   useEffect(() => {
     if (!open) return;
+    noteFeature("settings-theme");
     const node = dialog.current;
     node?.showModal();
     if (startAtLook.current) look.current?.focus({ preventScroll: true });

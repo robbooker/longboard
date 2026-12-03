@@ -19,6 +19,7 @@ import {
   type DeskStripPayload,
   type DeskStripPnlData,
   type DeskStripTileId,
+  type DeskStripUsageData,
   type TileResult,
 } from "@/lib/deskStrip";
 import { formatMoney, tone } from "@/lib/tradingDesk";
@@ -523,6 +524,58 @@ function NewsTile({ tile }: { tile: TileResult<DeskStripNewsData> }) {
   );
 }
 
+function UsageTile({ tile }: { tile: TileResult<DeskStripUsageData> }) {
+  const href = tile.ok ? tile.data.href : "/admin/usage";
+  if (!tile.ok) {
+    return (
+      <TileShell id="usage" label="Most used today" href={href}>
+        <TileError />
+      </TileShell>
+    );
+  }
+  const { top, totalMembersToday } = tile.data;
+  const maxMembers = top[0]?.members ?? 1;
+
+  return (
+    <TileShell id="usage" label="Most used today" href={href}>
+      {top.length === 0 ? (
+        <p className={styles.tileFallback} data-desk-usage-empty>
+          {totalMembersToday > 0 ? "Nothing opened yet" : "No opens yet today"}
+        </p>
+      ) : (
+        <ol className={styles.activeList} data-desk-usage-list>
+          {top.map((item, idx) => {
+            const pct = Math.max(8, Math.round((item.members / Math.max(1, maxMembers)) * 100));
+            return (
+              <li
+                key={item.feature}
+                className={`${styles.activeRow} ${idx >= 4 ? styles.hideWhenShort : ""}`}
+                data-desk-usage-feature={item.feature}
+              >
+                <span className={styles.activeName}>{item.label}</span>
+                <span className={styles.activeBarTrack} aria-hidden="true">
+                  <span className={styles.activeBarFill} style={{ width: `${pct}%` }} />
+                </span>
+                <FlashValue watch={item.members} className={`${styles.num} ${styles.activeCount}`}>
+                  {formatInt(item.members)}
+                </FlashValue>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      <div className={styles.tileFoot}>
+        <span className={styles.footStat} data-desk-usage-members>
+          <FlashValue watch={totalMembersToday} className={styles.num}>
+            {formatInt(totalMembersToday)}
+          </FlashValue>{" "}
+          {totalMembersToday === 1 ? "member today" : "members today"}
+        </span>
+      </div>
+    </TileShell>
+  );
+}
+
 export default function DeskStrip({ initial }: { initial: DeskStripPayload }) {
   const [payload, setPayload] = useState<DeskStripPayload>(initial);
   const [skewMs, setSkewMs] = useState<number>(() => {
@@ -640,6 +693,7 @@ export default function DeskStrip({ initial }: { initial: DeskStripPayload }) {
         <OnAirTile tile={payload.tiles.onAir} />
         <MembersTile tile={payload.tiles.members} />
         <NewsTile tile={payload.tiles.news} />
+        <UsageTile tile={payload.tiles.usage} />
       </main>
     </div>
   );

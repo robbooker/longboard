@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { requireChatUser } from "@/lib/chatAuth";
 import { buildMemberWebinarCalendar } from "@/lib/webinarCalendar/memberCalendar";
 import WebinarCalendarView from "@/components/chat/webinarCalendar/WebinarCalendarView";
+import ChatUsageBeacon from "@/components/chat/ChatUsageBeacon";
 import styles from "./WebinarCalendar.module.css";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +24,7 @@ export default async function ChatWebinarCalendarPage() {
 
   return (
     <main className={styles.page}>
+      <ChatUsageBeacon feature="calendar-of-events" />
       <div className={styles.wrap}>
         <p className={styles.back}>
           <Link href="/chat">← Back to chat</Link>
