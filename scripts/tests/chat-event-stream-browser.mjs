@@ -132,7 +132,7 @@ async function login(email,width,query=''){
  await page.evaluateOnNewDocument(phase=>{try{sessionStorage.setItem('longboard-chat-timings-v1','1');sessionStorage.setItem('longboard-chat-update-phase',String(phase));}catch{}
   // Keep each beacon's text in the page as well (a beacon sent while the page stays may not show as a request).
   window.__beacons=[];const send=navigator.sendBeacon.bind(navigator);
-  navigator.sendBeacon=(url,data)=>{const entry={url:String(url)};window.__beacons.push(entry);data?.text?.().then(t=>entry.body=t);return send(url,data);};},PHASE);
+  navigator.sendBeacon=(url,data)=>{if(String(url).includes('/api/chat/timings')){const entry={url:String(url)};window.__beacons.push(entry);data?.text?.().then(t=>entry.body=t);}return send(url,data);};},PHASE);
  await fakeAbly(page,who);track(page,who);
  await signIn(page,base,email);
  if(query||!await page.$('textarea[aria-label="Message SOCIAL" i]')){await page.goto(`${base}/chat?room=social${query.replace('?','&')}`);await page.waitForSelector('textarea[aria-label="Message SOCIAL" i]');}

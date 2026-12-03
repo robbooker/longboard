@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import type { RadioState } from "@/lib/chatRadioPlayer";
 import { radioVolumeAdjustable, useChatRadio } from "./room/useChatRadio";
+import { noteFeature } from "@/lib/chatUsage";
 import styles from "./ChatRadio.module.css";
 
 /** What the Gainers control says next to its pause button. */
@@ -31,6 +32,7 @@ export default function ChatRadio({
   const { state, start, stop, setVolume } = useChatRadio();
   const [slider, setSlider] = useState(false);
   useEffect(() => setSlider(radioVolumeAdjustable()), []);
+  useEffect(() => { if (state.on) noteFeature("trader-radio"); }, [state.on]);
   if (!state.on && !room) return null;
   const words = room ? radioStatus(state) : "Trader Radio playing";
   const worded = state.on || !!state.note;

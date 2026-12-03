@@ -131,7 +131,7 @@
   color: var(--ds-muted);
 }
 
-/* Single-row grid: 7 tiles by default, drops lowest-priority tiles on narrower viewports. */
+/* Single-row grid: 8 tiles by default, drops lowest-priority tiles on narrower viewports. */
 .row {
   display: grid;
   grid-template-columns:
@@ -141,7 +141,8 @@
     minmax(0, 1.28fr)
     minmax(0, 1.08fr)
     minmax(0, 0.92fr)
-    minmax(0, 1.18fr);
+    minmax(0, 1.18fr)
+    minmax(0, 1.22fr);
   grid-template-rows: minmax(0, 1fr);
   grid-auto-flow: column;
   gap: clamp(6px, 0.6vw, 10px);
@@ -152,6 +153,22 @@
 }
 
 /* Priority drop-off: never wrap to a second row. Matches visibleDeskStripTiles() in lib/deskStrip.ts. */
+@container strip (max-width: 1639px) {
+  .row {
+    grid-template-columns:
+      minmax(0, 1.32fr)
+      minmax(0, 1.24fr)
+      minmax(0, 1.38fr)
+      minmax(0, 1.28fr)
+      minmax(0, 1.08fr)
+      minmax(0, 0.92fr)
+      minmax(0, 1.18fr);
+  }
+  .tile[data-desk-tile="usage"] {
+    display: none;
+  }
+}
+
 @container strip (max-width: 1419px) {
   .row {
     grid-template-columns:
@@ -162,6 +179,7 @@
       minmax(0, 1.12fr)
       minmax(0, 0.96fr);
   }
+  .tile[data-desk-tile="usage"],
   .tile[data-desk-tile="news"] {
     display: none;
   }
@@ -176,6 +194,7 @@
       minmax(0, 1.3fr)
       minmax(0, 1.16fr);
   }
+  .tile[data-desk-tile="usage"],
   .tile[data-desk-tile="news"],
   .tile[data-desk-tile="members"] {
     display: none;
@@ -190,6 +209,7 @@
       minmax(0, 1.42fr)
       minmax(0, 1.32fr);
   }
+  .tile[data-desk-tile="usage"],
   .tile[data-desk-tile="news"],
   .tile[data-desk-tile="members"],
   .tile[data-desk-tile="onAir"] {

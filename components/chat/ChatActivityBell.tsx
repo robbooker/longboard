@@ -12,6 +12,7 @@ import {
   unreadFirstNotifications,
 } from "@/lib/chatNotificationOrder";
 import { CHAT_REACTION_EMOJI, CHAT_REACTION_LABELS } from "@/lib/chatMessageReactions";
+import { noteFeature } from "@/lib/chatUsage";
 import styles from "./ChatActivityBell.module.css";
 import { useOptionalSharedChatActivity } from "./ChatActivityContext";
 import {
@@ -100,7 +101,9 @@ function Bell({ data, error, read, inbox }: BellProps & { inbox?: FeatureInbox }
   // D-212: the closed bell reads only its numbers; while open it asks for the lists too.
   const wantLists = useOptionalSharedChatActivity()?.wantLists;
   useEffect(() => {
-    if (!open || !wantLists) return;
+    if (!open) return;
+    noteFeature("activity-bell");
+    if (!wantLists) return;
     wantLists(true);
     return () => wantLists(false);
   }, [open, wantLists]);
