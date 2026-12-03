@@ -30,6 +30,8 @@ const GoLiveNav = dynamic(() => import("./GoLiveNav"));
 const WHATS_NEW_LABEL = CHAT_ROOMS.find((option) => option.slug === SIDEBAR_TOP_ROOM)?.label ?? "What's New?";
 // #601: remember sidebar scrollTop across room-view remounts and hidden <Activity> switches.
 const savedNavScrollTop = { desktop: 0, phone: 0 };
+// Where each list element was when this code last looked, to spot a scroll made in between.
+const navLastSeen = new WeakMap<HTMLElement, number>();
 
 /** Short sidebar name: the group heading already names the product. */
 function NavRoomLabel({ slug, label, short }: { slug: string; label: string; short?: string }) {
@@ -237,14 +239,24 @@ function RoomNav({
     const slot = phone ? "phone" : "desktop";
     // Only a visible list can take a scroll position (a closed compact list is display:none),
     // so this runs again when the list opens. Zero is restored too: it is the member's latest choice.
-    if (node.clientHeight > 0) node.scrollTop = savedNavScrollTop[slot];
-    const onScroll = () => {
-      if (node.clientHeight > 0) savedNavScrollTop[slot] = node.scrollTop;
+    if (node.clientHeight > 0) {
+      const seen = navLastSeen.get(node);
+      // The list was scrolled since we last looked (or before the page finished starting up, on a
+      // slow device) and its scroll event has not arrived yet: that is the newest position, so keep
+      // it instead of putting an old one back.
+      if (node.scrollTop !== 0 && node.scrollTop !== seen) savedNavScrollTop[slot] = node.scrollTop;
+      else node.scrollTop = savedNavScrollTop[slot];
+      navLastSeen.set(node, node.scrollTop);
+    }
+    const remember = () => {
+      if (node.clientHeight <= 0) return;
+      savedNavScrollTop[slot] = node.scrollTop;
+      navLastSeen.set(node, node.scrollTop);
     };
-    node.addEventListener("scroll", onScroll, { passive: true });
+    node.addEventListener("scroll", remember, { passive: true });
     return () => {
-      if (node.clientHeight > 0) savedNavScrollTop[slot] = node.scrollTop;
-      node.removeEventListener("scroll", onScroll);
+      remember();
+      node.removeEventListener("scroll", remember);
     };
   }, [navRef, phone, mobileNavOpen]);
   const searchButton = (
