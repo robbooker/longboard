@@ -99,6 +99,38 @@ describe("parseDilutionTracker", () => {
     expect(amount("12", "")).toBe(12);
     expect(amount("x", "M")).toBeNull();
   });
+  it("reads cash, burn months, float, country and inst own on the redesigned page layout", () => {
+    const redesigned =
+      "DilutionTracker\nFAKE\nFake Corp\n" +
+      "Sector:IndustrialsIndustry:MachineryCountry:ChinaExchange:NASDAQ\n" +
+      "Mkt Cap & EV:9.2M / 3.1MFloat\u00a0&\u00a0OS:1.25M\u00a0/\u00a04.50MEst. Net Cash/Sh:2.10Inst Own:3.4%SI:5.2%\n" +
+      "Dilution\nNews\nHolders\nFilings\nFinancials\nCash Need\nMEDIUM\n" +
+      "Cash\nCash\nQuarterly cash burn\nRaise since report\n\n" +
+      "The company has\u00a014.2 months of cash left based on quarterly cash burn of -$2.40M and estimated current cash of $11.4M.\n\n" +
+      "Millions of USD\n3/31/2025\n3/31/2026\nCurrent Est\nAll filings\n";
+    expect(parseDilutionTracker(redesigned)).toEqual({
+      state: "found",
+      country: "China",
+      instOwnPct: 3.4,
+      floatShares: 1_250_000,
+      cashUsd: 11_400_000,
+      cashMonthsLeft: 14.2,
+      cashFlowPositive: false,
+      cashSection: true,
+    });
+  });
+  it("does not treat a loading Cash card skeleton or bare Cash Need as a parsed cash section", () => {
+    const loadingSkeleton =
+      header("U.S", "12.5%") +
+      "Cash Need\nLOW\nCash\nCash\nQuarterly cash burn\nRaise since report\n\nMillions of USD\n3/31/2026\n";
+    expect(parseDilutionTracker(loadingSkeleton)).toMatchObject({
+      state: "found",
+      cashSection: false,
+      cashUsd: null,
+      cashMonthsLeft: null,
+      cashFlowPositive: false,
+    });
+  });
 });
 
 describe("factsPayload", () => {

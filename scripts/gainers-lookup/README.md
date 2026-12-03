@@ -168,9 +168,16 @@ starts, restarts or closes that browser, and never closes a tab.** Rob starts it
   attaches to the same tab again. Code: `dt-tab.mjs`.
 - If nothing answers on 9333 the log says `DilutionTracker browser not running on 9333; checking again
   every 2 minutes` once and the lookup waits, checking every 2 minutes (no tries are used up meanwhile).
-  When the browser is back it says so and carries on with the tickers that showed up meanwhile.
-- Optional: `lb-gainers-browser.service` in this folder starts that same command as a systemd user unit
-  with the desktop session. It is not installed by anything; to use it:
+  If it stays unreachable for more than 10 minutes continuously between 4 AM and 8 PM New York time on a
+  weekday, the lookup shows one critical desktop notification ("Gainers news is not being read") via
+  `notify-send` (`browser-alert.mjs`), repeating at most once at 4 AM Eastern on each new trading day
+  while still down. When the browser answers again during those hours after a warning, it shows one
+  normal-urgency notification ("Gainers news is being read again"), logs it, and carries on with the
+  tickers that showed up meanwhile. Outside those hours it only logs.
+- `lb-gainers-browser.service` in this folder is installed on Rob's machine as a systemd user unit and
+  starts that same command with the desktop session. It sets `Restart=on-failure`, `RestartSec=30`,
+  `StartLimitIntervalSec=600` and `StartLimitBurst=5`, so the browser comes back by itself after a
+  crash while a deliberate close by the owner (exit 0) stays closed. To install or update it:
 
       cp scripts/gainers-lookup/lb-gainers-browser.service ~/.config/systemd/user/
       systemctl --user daemon-reload

@@ -55,6 +55,7 @@ import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "no
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
+import { createBrowserDownAlert, sendDesktopNotification } from "./browser-alert.mjs";
 import { createDtApi } from "./dt-api.mjs";
 import { BrowserDown, createDtTab } from "./dt-tab.mjs";
 import { createIbReader, ibPosts, ibRowsFor, ibUnsent } from "./ib.mjs";
@@ -334,7 +335,7 @@ export async function borrowRound({ list, client, day, post, say = log, check = 
 
 // #469: readTradeZeroEnv lives in tz-env.mjs so the Trading Desk feed can share it without loading
 // the borrow client; it is re-exported here for the tests and anything else that imported it from here.
-export { readTradeZeroEnv };
+export { createBrowserDownAlert, readTradeZeroEnv };
 
 function tradeZeroClient() {
   for (const file of TZ_ENV_FILES) {
@@ -568,9 +569,22 @@ export function tickersOf(list) {
  *   not answer, is paused after a failure, or doesn't take the ticker). With the browser down the round
  *   still returns { browserDown: true } but with `api: true`: the caller keeps its normal pace and the
  *   browser is tried again only every BROWSER_WAIT_MS.
- * @param {{ tab: ReturnType<typeof createDtTab>, api?: ReturnType<typeof createDtApi> | null, apiGapMs?: number, post: (body: Record<string, any>) => Promise<any>, say?: (...parts: any[]) => void, pacer?: ReturnType<typeof createPacer>, wait?: (ms: number) => Promise<unknown>, now?: () => number, isStopping?: () => boolean, timing?: { pollMs?: number, newsPollMs?: number, pageTimeoutMs?: number, cashWaitMs?: number, newsWaitMs?: number } }} options
+ * @param {{ tab: ReturnType<typeof createDtTab>, api?: ReturnType<typeof createDtApi> | null, apiGapMs?: number, post: (body: Record<string, any>) => Promise<any>, say?: (...parts: any[]) => void, pacer?: ReturnType<typeof createPacer>, wait?: (ms: number) => Promise<unknown>, now?: () => number, isStopping?: () => boolean, timing?: { pollMs?: number, newsPollMs?: number, pageTimeoutMs?: number, cashWaitMs?: number, newsWaitMs?: number }, browserAlert?: ReturnType<typeof createBrowserDownAlert> | null, notify?: ((event: "warn" | "recovered") => Promise<unknown> | unknown) | null }} options
  */
-export function createLookup({ tab, post, api = null, apiGapMs = API_GAP_MS, say = log, pacer = createPacer(), wait = sleep, now = Date.now, isStopping = () => false, timing } = {}) {
+export function createLookup({
+  tab,
+  post,
+  api = null,
+  apiGapMs = API_GAP_MS,
+  say = log,
+  pacer = createPacer(),
+  wait = sleep,
+  now = Date.now,
+  isStopping = () => false,
+  timing,
+  browserAlert = createBrowserDownAlert({ now, isTradingHours: marketHours }),
+  notify = null,
+} = {}) {
   const facts = createDaySchedule();
   const news = createNewsSchedule();
   const pages = createBorrowSchedule({ gap: BORROW_MIN_GAP_MS }); // each ticker's page at most once per 5 minutes
@@ -585,9 +599,25 @@ export function createLookup({ tab, post, api = null, apiGapMs = API_GAP_MS, say
     const last = schedule.gaveUp(ticker, now());
     say(`${ticker}${what}: ${why} (try ${count}${last ? "; not tried again until tomorrow" : ""})`);
   };
-  const browserDown = () => {
+  const reportBrowser = async (reachable) => {
+    const event = browserAlert?.tick(reachable) ?? null;
+    if (!event) return;
+    if (event === "warn") {
+      say('DilutionTracker browser unreachable for 10+ minutes: alerting desktop ("Gainers news is not being read")');
+    } else if (event === "recovered") {
+      say('DilutionTracker browser reachable again: alerting desktop ("Gainers news is being read again")');
+    }
+    if (!notify) return;
+    try {
+      await notify(event);
+    } catch (error) {
+      say(`desktop notification failed (${error?.message || String(error)}); continuing`);
+    }
+  };
+  const browserDown = async () => {
     if (!down) say(`${tab.downMessage}; checking again every ${BROWSER_WAIT_MS / 60_000} minutes`);
     down = true;
+    await reportBrowser(false);
     return { browserDown: true, looked: 0 };
   };
   /** #534: the facts the API can give now, one ticker at a time. Returns how many it answered. */
@@ -643,7 +673,7 @@ export function createLookup({ tab, post, api = null, apiGapMs = API_GAP_MS, say
         await tab.ready();
       } catch (error) {
         tabNextTry = now() + BROWSER_WAIT_MS;
-        if (error instanceof BrowserDown) return { ...browserDown(), ...tried };
+        if (error instanceof BrowserDown) return { ...(await browserDown()), ...tried };
         if (error.message !== lastTabProblem) say(`DilutionTracker tab: ${error.message}; checking again every ${BROWSER_WAIT_MS / 60_000} minutes`);
         lastTabProblem = error.message;
         return { browserDown: true, looked: 0, ...tried };
@@ -652,6 +682,7 @@ export function createLookup({ tab, post, api = null, apiGapMs = API_GAP_MS, say
       if (down || lastTabProblem) say(`DilutionTracker browser answering again; using its one DilutionTracker tab`);
       down = false;
       lastTabProblem = "";
+      await reportBrowser(true);
       let looked = 0;
       for (const [ticker, want] of work) {
         if (isStopping()) break;
@@ -666,7 +697,7 @@ export function createLookup({ tab, post, api = null, apiGapMs = API_GAP_MS, say
           // The browser went away mid-round: not this ticker's fault, and nothing more is tried now.
           if (error instanceof BrowserDown) {
             tabNextTry = now() + BROWSER_WAIT_MS;
-            return { ...browserDown(), looked, ...tried };
+            return { ...(await browserDown()), looked, ...tried };
           }
           if (want.facts) note(facts, ticker, "", `lookup failed: ${error.message}`);
           if (want.news) note(news, ticker, " news", error.message);
@@ -735,7 +766,13 @@ async function main() {
   const dtKey = readDtKey();
   const api = dtKey.key ? createDtApi({ key: dtKey.key, say: log }) : null;
   log(api ? "facts from the DilutionTracker API (the browser tab for news, and for facts when the API can't answer)" : dtKey.problem);
-  const lookup = createLookup({ tab, api, post: (body) => chat(token, "POST", body), isStopping: () => stopping });
+  const lookup = createLookup({
+    tab,
+    api,
+    post: (body) => chat(token, "POST", body),
+    isStopping: () => stopping,
+    notify: (event) => sendDesktopNotification(event, { say: log }),
+  });
   while (!stopping) {
     const open = marketHours();
     let result = null;

@@ -6,10 +6,12 @@
 //            "...Est. Net Cash/Sh:1.7Inst Own:0.1%SI:41.7%"
 //            "...Mkt Cap & EV:193.7M / 165.8MFloat & OS:0.55M / 16.46MEst. Net Cash/Sh..." (#466: the
 //            float is the first of the two: 550,000 shares; "N/A" when the page has none)
-//   "Cash Position" section, one sentence:
+//   "Cash Position" section (old layout) or standalone "Cash" section (redesigned layout), one sentence:
 //     "The company has 304.7 months of cash left based on quarterly cash burn of -$0.31M and
 //      estimated current cash of $31.5M."
 //     "The company is cashflow positive based on quarterly operating cash flow of $5.53M."
+//   On the redesigned page the heading is "Cash" followed by chart legend lines ("Cash",
+//   "Quarterly cash burn", "Raise since report") and then that same sentence before "Millions of USD".
 //   Large companies (AAPL) have no Cash Position section at all: cash is saved as empty.
 //   A ticker it doesn't know shows the search page ("POPULAR TICKERS") and no "Country:".
 
@@ -54,14 +56,33 @@ function floatShares(text) {
   return value !== null && value > 0 && value <= 1e13 ? value : null;
 }
 
-/** The Cash Position section's text (up to the chart below it), or "" when the page has none. */
+const CASH_SECTION_END = /\n\s*\d{1,2}\/\d{1,2}\/\d{4}\b|\bMillions of USD\b|\bWarrant\b|\bAll filings\b/;
+const CASH_SUMMARY =
+  /\b(?:estimated\s+)?current\s+cash\b|\bmonths?\s+of\s+cash\b|\bcash\s?flow\s+positive\b|\bpositive\s+(?:operating\s+)?cash\s?flow\b|\bcash\s+(?:and\s+(?:cash\s+)?equivalents|balance)\s+of\b/i;
+
+/**
+ * The Cash Position (old layout) or Cash (redesigned layout) section's text up to the chart below it,
+ * or "" when the page has none.
+ */
 export function cashSection(text) {
-  const at = text.search(/Cash Position/);
-  if (at < 0) return "";
-  // The sentence follows the heading; the chart's dates and axis come after it.
-  const rest = text.slice(at + "Cash Position".length, at + 1200);
-  const end = rest.search(/\n\s*\d{2}\/\d{2}\/\d{4}\b|\bMillions of USD\b|\bWarrant\b/);
-  return (end < 0 ? rest : rest.slice(0, end)).trim();
+  const oldAt = text.search(/Cash Position/);
+  if (oldAt >= 0) {
+    // Old layout: the sentence follows the heading; the chart's dates and axis come after it.
+    const rest = text.slice(oldAt + "Cash Position".length, oldAt + 1200);
+    const end = rest.search(CASH_SECTION_END);
+    return (end < 0 ? rest : rest.slice(0, end)).trim();
+  }
+  // Redesigned layout: standalone "Cash" heading line followed by the chart legend and summary sentence
+  // before "Millions of USD". Require a cash summary phrase so a bare "Cash" skeleton or unrelated
+  // label never satisfies cashSection prematurely.
+  for (const match of text.matchAll(/(?:^|\n)[ \t]*Cash[ \t]*(?=\r?\n)/g)) {
+    const start = match.index + match[0].length;
+    const rest = text.slice(start, start + 600);
+    const end = rest.search(CASH_SECTION_END);
+    const block = (end < 0 ? rest : rest.slice(0, end)).trim();
+    if (CASH_SUMMARY.test(block)) return block;
+  }
+  return "";
 }
 
 function cash(text) {
