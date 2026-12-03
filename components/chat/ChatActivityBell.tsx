@@ -11,7 +11,7 @@ import {
   orderedChatNotifications,
   unreadFirstNotifications,
 } from "@/lib/chatNotificationOrder";
-import { CHAT_REACTION_LABELS } from "@/lib/chatMessageReactions";
+import { CHAT_REACTION_EMOJI, CHAT_REACTION_LABELS } from "@/lib/chatMessageReactions";
 import styles from "./ChatActivityBell.module.css";
 import { useOptionalSharedChatActivity } from "./ChatActivityContext";
 import {
@@ -53,10 +53,8 @@ function ReactionIcon({ notification: n }: { notification: ChatReactionNotificat
     <span className={styles.reactionIcon} aria-hidden="true">
       {n.emoji === "rob" ? (
         <Image src="/chat/reactions/rob.png" alt="" width={22} height={22} sizes="22px" />
-      ) : n.emoji === "heart" ? (
-        "❤️"
-      ) : n.emoji === "laugh" ? (
-        "😂"
+      ) : CHAT_REACTION_EMOJI[n.emoji] ? (
+        CHAT_REACTION_EMOJI[n.emoji]
       ) : n.kind === "dm" ? (
         "👍"
       ) : n.room === "shortscout" || n.room.startsWith("ss-") ? (

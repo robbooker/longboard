@@ -48,6 +48,9 @@ describe("the guide", () => {
     expect(code("components/chat/DirectInbox.tsx")).toContain('target={{ kind: "dm", conversationId: active.id }}');
     expect(code("components/chat/StartDirectMessage.tsx")).toContain("Start New DM");
     expect(code("lib/chatMessageReactions.ts")).toContain('laugh: "Laughing"');
+    expect(code("lib/chatMessageReactions.ts")).toContain('clap: "Hand clap"');
+    expect(code("lib/chatMessageReactions.ts")).toContain('congrats: "Congratulations"');
+    expect(guide).toContain("Like, Heart, Laughing, Hand clap, Congratulations or Rob");
     expect(code("lib/publicChat.ts")).toContain('room === "gainers"');
   });
 });

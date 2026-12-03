@@ -15,8 +15,10 @@ import {
 import Image from "next/image";
 import {
   CHAT_REACTIONS,
+  CHAT_REACTION_EMOJI,
   CHAT_REACTION_LABELS,
   isChatReaction,
+  isKnownChatReaction,
   type ChatReaction,
 } from "@/lib/chatMessageReactions";
 import { createPortal } from "react-dom";
@@ -568,7 +570,7 @@ export default function MessageReactions({
     () => context?.store.get()[key] ?? NO_SUMMARIES,
     () => NO_SUMMARIES,
   );
-  const rows = summaries.filter((row) => isChatReaction(row.emoji));
+  const rows = summaries.filter((row) => isKnownChatReaction(row.emoji));
   // POLISH-REST: a chip that appears after this message's reactions loaded scales in; the chips
   // it loaded with (and any after a scroll-back remount) do not.
   const settled = useRef<{ key: string; emojis: Set<string> } | null>(null);
@@ -590,10 +592,8 @@ export default function MessageReactions({
         draggable={false}
         className={styles.robIcon}
       />
-    ) : emoji === "heart" ? (
-      "❤️"
-    ) : emoji === "laugh" ? (
-      "😂"
+    ) : CHAT_REACTION_EMOJI[emoji] ? (
+      CHAT_REACTION_EMOJI[emoji]
     ) : target.kind === "room" ? (
       target.room.startsWith("ss-") || target.room === "shortscout" ? (
         "🍋"
