@@ -207,8 +207,8 @@ describe("#546 chat sidebar grouped by product", () => {
       { fold: "free", label: "Free Area", lockedProduct: false, rows: ["public-webinar"] },
     ]);
 
-    // 3. IC-list only: IC Short Sellers open (with Short Selling News); other 5 sold products locked;
-    // Gainers, Community, Admin hidden.
+    // 3. IC-list only: IC Short Sellers and Gainers (#597) open (with Short Selling News under IC);
+    // other 5 sold products locked; Community, Admin hidden.
     expect(view(icOnly)).toEqual([
       { fold: "lb", label: "LB Boardroom", lockedProduct: true, rows: ["main:locked:access"] },
       { fold: "ss", label: "SS Mastermind", lockedProduct: true, rows: ["shortscout:locked:access"] },
@@ -221,6 +221,7 @@ describe("#546 chat sidebar grouped by product", () => {
       { fold: "club", label: "Booker Stock Club", lockedProduct: true, rows: ["club:locked:access"] },
       { fold: "rockwell", label: "Rockwell Team", lockedProduct: true, rows: ["rockwell:locked:access"] },
       { fold: "options", label: "The Options Guy", lockedProduct: true, rows: ["options-alerts:locked:access"] },
+      { fold: "gainers", label: "Gainers", lockedProduct: false, rows: ["gainers"] },
       { fold: "free", label: "Free Area", lockedProduct: false, rows: ["public-webinar"] },
     ]);
 
@@ -339,6 +340,7 @@ describe("#546 chat sidebar grouped by product", () => {
       { slug: "ic-chat", label: "IC Short Sellers Chat", hint: "IC Short Sellers" },
       { slug: "ic-announcements", label: "IC Short Sellers Announcements", hint: "IC Short Sellers" },
       { slug: "short-selling-news", label: "Short Selling News", hint: "IC Short Sellers" },
+      { slug: "gainers", label: "Gainers", hint: "Gainers" },
       { slug: "public-webinar", label: "Public Webinar", hint: "Free Area" },
     ]);
   });
