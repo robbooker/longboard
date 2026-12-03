@@ -3,10 +3,11 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import StudioRoomPicker from "@/components/chat/studio/StudioRoomPicker";
 import StudioWatchClient from "@/components/chat/studio/StudioWatchClient";
-import { allowedChatRooms } from "@/lib/chatAccess";
+import { allowedChatRooms, canCreateChatPolls } from "@/lib/chatAccess";
 import { requireChatUser } from "@/lib/chatAuth";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
 import { isChatAdmin } from "@/lib/chatRole";
+import { stageVideoConfig } from "@/lib/chatStageVideo";
 import { chatLookFromCookies } from "@/lib/chatTheme";
 import { michroma } from "@/lib/fonts/chatBladeFont";
 import { jetbrainsMono } from "@/lib/fonts/chatTerminalFont";
@@ -77,6 +78,8 @@ export default async function StudioWatchPage({
   if (!bootstrap.member) redirect(`/chat?room=${room}`);
 
   const roomLabel = CHAT_ROOMS.find((r) => r.slug === room)?.label ?? room;
+  const allowedRooms = allowedChatRooms(auth.access);
+  const gainers = allowedRooms.includes("gainers");
 
   return (
     <StudioWatchClient
@@ -87,7 +90,10 @@ export default async function StudioWatchPage({
       initialTheme={initialTheme}
       appVersion={process.env.VERCEL_GIT_COMMIT_SHA || process.env.CHAT_APP_VERSION || "development"}
       bootstrap={bootstrap}
-      allowedRooms={allowedChatRooms(auth.access)}
+      allowedRooms={allowedRooms}
+      gainers={gainers}
+      canCreatePolls={canCreateChatPolls(auth.access)}
+      stageVideo={!!stageVideoConfig()}
       serverSession={auth.serverSession}
       isAdmin={isChatAdmin(auth)}
       fontVariableClass={fontVariableClass}
