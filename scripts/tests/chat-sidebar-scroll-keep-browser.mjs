@@ -290,14 +290,20 @@ try {
 
   // Phone folded section header with unread.
   await scrollTargetIntoView(phonePage, '[data-sidebar-fold="community"]');
-  await clickVisibleInNav(phonePage, '[data-sidebar-fold="community"]');
-  await phonePage.waitForFunction(
-    () =>
-      [...document.querySelectorAll('#chat-room-navigation')]
-        .find((e) => e.checkVisibility())
-        ?.querySelector('[data-sidebar-fold="community"]')
-        ?.getAttribute('aria-expanded') === 'false',
-  );
+  // On a slow machine the list is on screen before the page answers taps: tap again (only while
+  // the section is still open) until it folds.
+  const communityFolded = () =>
+    [...document.querySelectorAll('#chat-room-navigation')]
+      .find((e) => e.checkVisibility())
+      ?.querySelector('[data-sidebar-fold="community"]')
+      ?.getAttribute('aria-expanded') === 'false';
+  for (let attempt = 0; attempt < 12; attempt++) {
+    if (await phonePage.evaluate(communityFolded)) break;
+    await scrollTargetIntoView(phonePage, '[data-sidebar-fold="community"]');
+    await clickVisibleInNav(phonePage, '[data-sidebar-fold="community"]');
+    if (await phonePage.waitForFunction(communityFolded, { timeout: 4000 }).then(() => true, () => false)) break;
+  }
+  await phonePage.waitForFunction(communityFolded);
   await say('developers', 'Unread for phone folded section');
   await refreshActivity(phonePage);
   await waitFoldUnread(phonePage, 'community');

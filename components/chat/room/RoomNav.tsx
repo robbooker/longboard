@@ -29,7 +29,9 @@ const GoLiveNav = dynamic(() => import("./GoLiveNav"));
 // #546: room navigation groups live in lib/chatSidebarGroups.ts (shared with RoomQuickSwitcher).
 const WHATS_NEW_LABEL = CHAT_ROOMS.find((option) => option.slug === SIDEBAR_TOP_ROOM)?.label ?? "What's New?";
 // #601: remember sidebar scrollTop across room-view remounts and hidden <Activity> switches.
-const savedNavScrollTop = { desktop: 0, phone: 0 };
+// One value for the page: the phone and desktop lists are the same element, and the page can
+// switch between the two layouts while it starts up.
+let savedNavScrollTop = 0;
 // Where each list element was when this code last looked, to spot a scroll made in between.
 const navLastSeen = new WeakMap<HTMLElement, number>();
 
@@ -236,7 +238,6 @@ function RoomNav({
   useLayoutEffect(() => {
     const node = navRef.current;
     if (!node) return;
-    const slot = phone ? "phone" : "desktop";
     // Only a visible list can take a scroll position (a closed compact list is display:none),
     // so this runs again when the list opens. Zero is restored too: it is the member's latest choice.
     if (node.clientHeight > 0) {
@@ -244,13 +245,13 @@ function RoomNav({
       // The list was scrolled since we last looked (or before the page finished starting up, on a
       // slow device) and its scroll event has not arrived yet: that is the newest position, so keep
       // it instead of putting an old one back.
-      if (node.scrollTop !== 0 && node.scrollTop !== seen) savedNavScrollTop[slot] = node.scrollTop;
-      else node.scrollTop = savedNavScrollTop[slot];
+      if (node.scrollTop !== 0 && node.scrollTop !== seen) savedNavScrollTop = node.scrollTop;
+      else node.scrollTop = savedNavScrollTop;
       navLastSeen.set(node, node.scrollTop);
     }
     const remember = () => {
       if (node.clientHeight <= 0) return;
-      savedNavScrollTop[slot] = node.scrollTop;
+      savedNavScrollTop = node.scrollTop;
       navLastSeen.set(node, node.scrollTop);
     };
     node.addEventListener("scroll", remember, { passive: true });
