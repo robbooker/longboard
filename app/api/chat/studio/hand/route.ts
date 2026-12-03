@@ -66,6 +66,9 @@ export async function POST(req: NextRequest) {
   const hasIdentity = body.identity !== undefined;
   if (all && hasIdentity) return json({ error: "invalid_request" }, 400);
 
+  // Lowering someone else's hand, or everyone's, is the host's act: it is allowed by being the owner
+  // (checked above and below), so it does not look up the caller's own chat member. Only the
+  // caller's own hand, further down, needs to know which member they are.
   let targetMemberId: string | null = null;
   if (all) {
     if (body.raised) return json({ error: "invalid_request" }, 400);

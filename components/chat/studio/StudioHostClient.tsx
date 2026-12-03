@@ -565,12 +565,23 @@ function StudioHostInner({
     }
   };
 
+  // "Copied" notes: one timer per button, replaced on a second press and cleared when the page goes.
+  const copyTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const copyTimer = (key: string, done: () => void) => {
+    clearTimeout(copyTimers.current[key]);
+    copyTimers.current[key] = setTimeout(done, 2200);
+  };
+  useEffect(() => {
+    const timers = copyTimers.current;
+    return () => Object.values(timers).forEach(clearTimeout);
+  }, []);
+
   const handleCopyWatchLink = async () => {
     const watchUrl = `${window.location.origin}/chat/studio/watch?room=${room}`;
     try {
       await navigator.clipboard.writeText(watchUrl);
       setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2200);
+      copyTimer("link", () => setCopiedLink(false));
     } catch {
       setError(`Watch link: ${watchUrl}`);
     }
@@ -581,7 +592,7 @@ function StudioHostInner({
     try {
       await navigator.clipboard.writeText(text);
       setCopiedReadings(true);
-      setTimeout(() => setCopiedReadings(false), 2200);
+      copyTimer("readings", () => setCopiedReadings(false));
     } catch {
       setError("Could not copy readings to clipboard.");
     }
@@ -593,7 +604,7 @@ function StudioHostInner({
     try {
       await navigator.clipboard.writeText(text);
       setCopiedWatchers(true);
-      setTimeout(() => setCopiedWatchers(false), 2200);
+      copyTimer("watchers", () => setCopiedWatchers(false));
     } catch {
       setError("Could not copy watcher list to clipboard.");
     }

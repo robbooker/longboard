@@ -317,6 +317,43 @@ function StudioWatchInner({
     }
   };
 
+  // The StreamYard player (StageVideo) keeps its own sound state and always starts at full volume.
+  // So a viewer's choice survives a switch between the two sources, their choice is put on that
+  // player's own volume slider once it is playing, and what they then change there is read back.
+  const streamYardWrapRef = useRef<HTMLDivElement>(null);
+  const streamYardSoundSet = useRef(false);
+  const streamYardShown = joined && isStreamYardLive;
+  const streamYardSlider = () =>
+    streamYardWrapRef.current?.querySelector<HTMLInputElement>('input[type="range"][aria-label="Volume"]') ?? null;
+  useEffect(() => {
+    if (!streamYardShown) {
+      streamYardSoundSet.current = false;
+      return;
+    }
+    if (streamYardSoundSet.current || !stageFeed.live) return;
+    const slider = streamYardSlider();
+    if (!slider || slider.disabled) return;
+    streamYardSoundSet.current = true;
+    const wanted = String(volumeRef.current);
+    if (Number(slider.value) === Number(wanted)) return;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(slider, wanted);
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+  }, [streamYardShown, stageFeed.live]);
+  const readStreamYardSound = () => {
+    // After the player has handled the click or the slider move.
+    setTimeout(() => {
+      const slider = streamYardSlider();
+      if (!slider || slider.disabled || !streamYardSoundSet.current) return;
+      const next = Number(slider.value);
+      if (!Number.isFinite(next)) return;
+      if (next === 0) setMuted(true);
+      else {
+        setVolume(next);
+        setMuted(false);
+      }
+    }, 0);
+  };
+
   const silent = muted || volume === 0;
   const watchingLabel = !joined
     ? isStreamYardLive
@@ -438,7 +475,13 @@ function StudioWatchInner({
         <audio ref={screenAudioRef} autoPlay hidden />
 
         {joined && isStreamYardLive ? (
-          <div className={styles.streamYardPlayerWrap} data-studio-streamyard-player>
+          <div
+            className={styles.streamYardPlayerWrap}
+            data-studio-streamyard-player
+            ref={streamYardWrapRef}
+            onInputCapture={readStreamYardSound}
+            onClickCapture={readStreamYardSound}
+          >
             <StageVideo
               roomId={room}
               roomLabel={roomLabel}
