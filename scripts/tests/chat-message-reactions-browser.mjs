@@ -27,11 +27,22 @@ await bob.waitForSelector(`[data-reaction-message="${legacy}"] button[aria-label
 await bob.click(`[data-reaction-message="${legacy}"] button[aria-label^="Add heart"]`);await bob.waitForSelector(`[data-reaction-message="${legacy}"] button[aria-label^="Remove heart"]`);
 await alice.reload();await settle(alice);await alice.waitForFunction(id=>document.querySelector(`[data-reaction-message="${id}"]`)?.textContent.includes('❤️ 2'),{},legacy);
 await alice.click(`[data-reaction-message="${legacy}"] button[aria-label^="Remove heart"]`);await alice.waitForSelector(`[data-reaction-message="${legacy}"] button[aria-label^="Add heart"]`);
-await pick(bob,legacy,'laugh');await bob.screenshot({path:'/tmp/reactions-public-mobile.png'});
+await pick(bob,legacy,'laugh');
+// #590: clap 👏 and congrats 🎉 in room (desktop Alice + phone Bob) with counts, toggle-off, and reload persistence.
+await pick(alice,legacy,'clap');await alice.waitForSelector(`[data-reaction-message="${legacy}"] button[aria-label^="Remove clap"]`);
+await bob.waitForSelector(`[data-reaction-message="${legacy}"] button[aria-label^="Add clap"]`);
+await bob.click(`[data-reaction-message="${legacy}"] button[aria-label^="Add clap"]`);await bob.waitForFunction(id=>document.querySelector(`[data-reaction-message="${id}"]`)?.textContent.includes('👏 2'),{},legacy);
+await pick(bob,legacy,'congrats');await bob.waitForSelector(`[data-reaction-message="${legacy}"] button[aria-label^="Remove congrats"]`);
+await alice.waitForFunction(id=>{const t=document.querySelector(`[data-reaction-message="${id}"]`)?.textContent||'';return t.includes('👏 2')&&t.includes('🎉 1');},{},legacy);
+await alice.click(`[data-reaction-message="${legacy}"] button[aria-label^="Remove clap"]`);await alice.waitForFunction(id=>document.querySelector(`[data-reaction-message="${id}"]`)?.textContent.includes('👏 1'),{},legacy);
+await bob.click(`[data-reaction-message="${legacy}"] button[aria-label^="Remove congrats"]`);await bob.waitForSelector(`[data-reaction-message="${legacy}"] button[aria-label^="Remove congrats"]`,{hidden:true});
+await bob.screenshot({path:'/tmp/reactions-public-mobile.png'});
 const conversation=(await api(alice)).data.conversations.find(c=>c.otherName==='Bob');assert.equal((await api(alice,{action:'accept',target:conversation.id})).status,200);
 const messages=await alice.evaluate(async id=>(await(await fetch('/api/chat/inbox?conversation='+id)).json()).messages,conversation.id);const dmId=messages[0].id;
-await select(alice,'Bob');await pick(alice,dmId,'like');await select(bob,'Alice');await bob.waitForSelector(`[data-reaction-message="${dmId}"] button[aria-label^="Add like"]`);await pick(bob,dmId,'heart');await bob.screenshot({path:'/tmp/reactions-dm-mobile.png'});
-await alice.waitForSelector(`[data-reaction-message="${dmId}"] button[aria-label^="Add heart"]`);await alice.screenshot({path:'/tmp/reactions-dm-desktop.png'});
+await select(alice,'Bob');await pick(alice,dmId,'like');await select(bob,'Alice');await bob.waitForSelector(`[data-reaction-message="${dmId}"] button[aria-label^="Add like"]`);await pick(bob,dmId,'heart');await pick(bob,dmId,'clap');await pick(bob,dmId,'congrats');await bob.waitForFunction(id=>{const t=document.querySelector(`[data-reaction-message="${id}"]`)?.textContent||'';return t.includes('👏 1')&&t.includes('🎉 1');},{},dmId);await bob.screenshot({path:'/tmp/reactions-dm-mobile.png'});
+await alice.waitForSelector(`[data-reaction-message="${dmId}"] button[aria-label^="Add heart"]`);await alice.waitForFunction(id=>{const t=document.querySelector(`[data-reaction-message="${id}"]`)?.textContent||'';return t.includes('👏 1')&&t.includes('🎉 1');},{},dmId);await alice.screenshot({path:'/tmp/reactions-dm-desktop.png'});
+await bob.click(`[data-reaction-message="${dmId}"] button[aria-label^="Remove clap"]`);await bob.waitForSelector(`[data-reaction-message="${dmId}"] button[aria-label^="Remove clap"]`,{hidden:true});
+await bob.click(`[data-reaction-message="${dmId}"] button[aria-label^="Remove congrats"]`);await bob.waitForSelector(`[data-reaction-message="${dmId}"] button[aria-label^="Remove congrats"]`,{hidden:true});
 const reads=[];const capture=r=>{if(r.url().endsWith('/api/chat/message-reactions')){const body=JSON.parse(r.postData()||'{}');if(body.action==='read')reads.push(body);}};alice.on('request',capture);
 await new Promise(r=>setTimeout(r,1200));reads.length=0;await new Promise(r=>setTimeout(r,5200));assert(reads.length>0&&reads.length<=3);assert(reads.every(r=>r.kind==='dm'&&r.conversationId===conversation.id),'inactive room does not poll');
 await alice.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));});reads.length=0;await new Promise(r=>setTimeout(r,5200));assert.equal(reads.length,0,'hidden view pauses reaction reads');

@@ -6,14 +6,16 @@ import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import assert from 'node:assert/strict';
 const root=process.cwd(),port=Number(process.env.CHAT_TEST_PORT||3353);
-const data={mentionCount:2,dmCount:3,reactionCount:4,mentionThrough:20,dmThrough:30,reactionThrough:40,replyNotifications:true,roomCounts:{main:2},roomThrough:{main:20},roomMessageCounts:{},roomMessageThrough:{},
+const data={mentionCount:2,dmCount:3,reactionCount:6,mentionThrough:20,dmThrough:30,reactionThrough:40,replyNotifications:true,roomCounts:{main:2},roomThrough:{main:20},roomMessageCounts:{},roomMessageThrough:{},
  mentions:[{id:'reply',seq:20,messageId:'reply-message',room:'main',author:'Alice',category:'reply',preview:'A complete message with useful details. '.repeat(15),parentPreview:'Earlier conversation context with details. '.repeat(5),createdAt:'2026-10-01'},
  {id:'mention',seq:19,messageId:'mention-message',room:'shortscout',author:'<script>window.injected=true</script>',category:'mention',preview:'界'.repeat(240),createdAt:'2026-10-01'}],
  dms:[{id:'conversation',name:'Carol',unread:3,throughSeq:30,pending:false,messageId:'private-message',preview:'A private preview that is visible in the bell.',createdAt:'2026-10-01'}],
  reactions:[{id:'palm',seq:40,kind:'room',room:'main',messageId:'target-palm',author:'Bob',emoji:'like',preview:'My message reacted to with a palm.',createdAt:'2026-10-01'},
  {id:'lemon',seq:39,kind:'room',room:'shortscout',messageId:'target-lemon',author:'Dave',emoji:'like',preview:'My ShortScout message.',createdAt:'2026-10-01'},
  {id:'thumb',seq:38,kind:'dm',conversationId:'conversation',messageId:'target-thumb',author:'Carol',emoji:'like',preview:'The private reacted-to message.',createdAt:'2026-10-01'},
- {id:'rob',seq:37,kind:'room',room:'social',messageId:'target-rob',author:'Erin',emoji:'rob',preview:'My social message.',createdAt:'2026-10-01'}]};
+ {id:'rob',seq:37,kind:'room',room:'social',messageId:'target-rob',author:'Erin',emoji:'rob',preview:'My social message.',createdAt:'2026-10-01'},
+ {id:'clap',seq:36,kind:'room',room:'main',messageId:'target-clap',author:'Frank',emoji:'clap',preview:'My awesome trade.',createdAt:'2026-10-01'},
+ {id:'congrats',seq:35,kind:'dm',conversationId:'conversation',messageId:'target-congrats',author:'Grace',emoji:'congrats',preview:'My milestone.',createdAt:'2026-10-01'}]};
 const source=`import React from 'react';import{createRoot}from'react-dom/client';import Bell from './components/chat/ChatActivityBell';const data=${JSON.stringify(data)};window.reads=[];window.dmOpens=[];window.addEventListener('chat-open-dm',e=>window.dmOpens.push(e.detail));createRoot(document.getElementById('root')).render(<Bell data={data} error="" read={async body=>{window.reads.push(body);if(window.failRead)throw Error('Please try again');}}/>);`;
 const output=await build({stdin:{contents:source,loader:'tsx',resolveDir:root},bundle:true,write:false,outdir:resolve(root,'.notification-fixture'),jsx:'automatic',alias:{'@':root},loader:{'.module.css':'local-css'},define:{'process.env':'{}','process.env.NODE_ENV':'"development"'}});
 const js=output.outputFiles.find(f=>f.path.endsWith('.js')).contents,css=output.outputFiles.find(f=>f.path.endsWith('.css')).contents,rob=await readFile('public/chat/reactions/rob.png');
@@ -30,9 +32,9 @@ try{
   assert.equal(await page.evaluate(()=>window.reads.length),0,'opening does not mark anything read');
   assert(await page.$eval(panel,e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&e.scrollWidth<=e.clientWidth;}),'panel fits viewport');
   const rows=await page.$$eval(panel+' article',nodes=>nodes.map(n=>({title:n.querySelector('strong').textContent,parts:[...n.querySelector('button').children].map(c=>({text:c.textContent,style:getComputedStyle(c).fontStyle,clamp:getComputedStyle(c).webkitLineClamp,height:c.getBoundingClientRect().height,line:parseFloat(getComputedStyle(c).lineHeight)}))})));
-  const reply=rows.find(n=>n.title.startsWith('LB – Alice – replied')),mention=rows.find(n=>n.title.startsWith('SS – <script>')),dm=rows.find(n=>n.title.startsWith('DM – Carol – sent a message')),palm=rows.find(n=>n.title.startsWith('LB – Bob – reacted')),lemon=rows.find(n=>n.title.startsWith('SS – Dave – reacted')),thumb=rows.find(n=>n.title.startsWith('DM – Carol – reacted')),rob=rows.find(n=>n.title.startsWith('Social – Erin – reacted'));assert(reply&&mention&&dm&&palm&&lemon&&thumb&&rob);
+  const reply=rows.find(n=>n.title.startsWith('LB – Alice – replied')),mention=rows.find(n=>n.title.startsWith('SS – <script>')),dm=rows.find(n=>n.title.startsWith('DM – Carol – sent a message')),palm=rows.find(n=>n.title.startsWith('LB – Bob – reacted')),lemon=rows.find(n=>n.title.startsWith('SS – Dave – reacted')),thumb=rows.find(n=>n.title.startsWith('DM – Carol – reacted')),rob=rows.find(n=>n.title.startsWith('Social – Erin – reacted')),clap=rows.find(n=>n.title.startsWith('LB – Frank – reacted')),congrats=rows.find(n=>n.title.startsWith('DM – Grace – reacted'));assert(reply&&mention&&dm&&palm&&lemon&&thumb&&rob&&clap&&congrats);
   assert.equal(reply.parts[1].clamp,'5');assert(reply.parts[1].height<=5*reply.parts[1].line+1);assert.equal(reply.parts.at(-1).style,'italic');assert(reply.parts.at(-1).text.startsWith('Reply to:'));
-  assert(palm.title.includes('🌴'));assert(lemon.title.includes('🍋'));assert(thumb.title.includes('👍'));assert(rob.title.includes('Rob'));
+  assert(palm.title.includes('🌴'));assert(lemon.title.includes('🍋'));assert(thumb.title.includes('👍'));assert(rob.title.includes('Rob'));assert(clap.title.includes('👏')&&clap.title.includes('Hand clap'));assert(congrats.title.includes('🎉')&&congrats.title.includes('Congratulations'));
   assert(thumb.parts[1].text.includes('private reacted-to'));assert.equal(thumb.parts.at(-1).style,'italic');assert.equal(await page.evaluate(()=>window.injected),undefined);
   await page.waitForFunction(()=>[...document.querySelectorAll('section img')].every(i=>i.complete&&i.naturalWidth));
   await page.screenshot({path:`/tmp/notification-formatting-${width}.png`});

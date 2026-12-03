@@ -1,5 +1,5 @@
 import type { ChatRoom } from "./publicChat";
-import type { ChatReaction } from "./chatMessageReactions";
+import { isKnownChatReaction, type ChatReaction } from "./chatMessageReactions";
 import type { RoomNotifyLevels } from "./chatRoomNotify";
 export type ChatReactionNotification = {
   id: string;
@@ -101,6 +101,7 @@ export function boundChatActivity(data: ChatActivity): ChatActivity {
       ...(row.preview === undefined ? {} : { preview: text(row.preview, 240) }),
     })),
     reactions: (data.reactions ?? [])
+      .filter((row) => isKnownChatReaction(row.emoji))
       .slice(0, 50)
       .map((row) => ({ ...row, author: text(row.author, 100), preview: text(row.preview, 240) })),
   };

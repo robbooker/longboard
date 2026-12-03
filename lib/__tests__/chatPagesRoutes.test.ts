@@ -782,7 +782,7 @@ describe("reactions on a shared link (#336)", () => {
     respond = world;
     expect((await send({ action: "set", messageId: LINK, emoji: "fire", active: true })).status).toBe(400);
     expect((await send({ action: "set", messageId: LINK, emoji: "rob" })).status).toBe(400);
-    for (const emoji of ["like", "heart", "laugh", "rob"])
+    for (const emoji of ["like", "heart", "laugh", "clap", "congrats", "rob"])
       expect((await send({ action: "set", messageId: LINK, emoji, active: true })).status).toBe(200);
   });
   it("lists who reacted by name only, a page at a time", async () => {
