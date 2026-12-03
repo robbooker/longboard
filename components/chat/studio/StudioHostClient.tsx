@@ -32,6 +32,7 @@ import HostPanelPopoutButton from "../popout/HostPanelPopoutButton";
 import { useChatTheme } from "../room/useChatTheme";
 import StageHands from "../stage/StageHands";
 import handStyles from "../stage/StageHands.module.css";
+import StageOnScreenControl from "../stage/StageOnScreenControl";
 import StageStockPanel from "../stage/StageStockPanel";
 import publicStyles from "../PublicChat.module.css";
 import StudioChatPane from "./StudioChatPane";
@@ -631,6 +632,22 @@ function StudioHostInner({
     }
   };
 
+  const hostStockControls = stageVideo
+    ? { ready: stage.state !== "off", busy: hostStockBusy, error: hostStockError, set: setForEveryone }
+    : undefined;
+  // Whether the stock panel drew anything (it leaves itself out with no rows and no stock on screen).
+  const stockSlotRef = useRef<HTMLDivElement>(null);
+  const [stockPanelEmpty, setStockPanelEmpty] = useState(false);
+  useEffect(() => {
+    const slot = stockSlotRef.current;
+    if (!slot) return;
+    const check = () => setStockPanelEmpty(slot.childElementCount === 0);
+    check();
+    const observer = new MutationObserver(check);
+    observer.observe(slot, { childList: true });
+    return () => observer.disconnect();
+  }, []);
+
   const postStudioHand = async (payload: Record<string, unknown>, failed: string) => {
     setHandBusy(true);
     setHandError("");
@@ -1100,7 +1117,7 @@ function StudioHostInner({
         </section>
 
         {/* Stock panel (same component as today's stage, with owner on-screen control) */}
-        <div className={styles.stagePanelSlot}>
+        <div className={styles.stagePanelSlot} ref={stockSlotRef}>
           <StageStockPanel
             room={room}
             gainers={gainers}
@@ -1108,18 +1125,16 @@ function StudioHostInner({
             picked={picked}
             onPick={setPicked}
             samples={false}
-            controls={
-              stageVideo
-                ? {
-                    ready: stage.state !== "off",
-                    busy: hostStockBusy,
-                    error: hostStockError,
-                    set: setForEveryone,
-                  }
-                : undefined
-            }
+            controls={hostStockControls}
           />
         </div>
+        {/* The panel (and the "Set" box inside it) is left out while today's table has no rows and
+            nothing is on screen. The host still needs a way to put the first stock up. */}
+        {stockPanelEmpty && hostStockControls && (
+          <div className={styles.stagePanelSlot}>
+            <StageOnScreenControl host={stage.onScreen} controls={hostStockControls} />
+          </div>
+        )}
 
         {/* Host extras: Watching now, Hands up, Polls */}
         <div className={styles.hostExtrasGrid}>
