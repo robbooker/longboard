@@ -138,7 +138,10 @@ export async function connectHostTestSession(opts: {
   let screenAudioTrack: LocalAudioTrack | null = null;
   let screenPreviewEl: HTMLVideoElement | null = null;
   let clockTrack: LocalVideoTrack | null = null;
-  let clockRafId: number | null = null;
+  // The clock is redrawn on ticks from a worker, not requestAnimationFrame: a page stops getting
+  // animation frames (and its timers slow to one a second) when its window is covered or on another
+  // workspace, which is exactly when the owner is looking at the charts being shared.
+  let clockTicker: Worker | null = null;
 
   const remoteTracks = new Map<string, RemoteTrack>();
   const prevOutbound = new Map<string, PrevOutboundSample>();
@@ -328,9 +331,9 @@ export async function connectHostTestSession(opts: {
   };
 
   const stopClockTrackInternal = async () => {
-    if (clockRafId !== null) {
-      cancelAnimationFrame(clockRafId);
-      clockRafId = null;
+    if (clockTicker) {
+      clockTicker.terminate();
+      clockTicker = null;
     }
     const track = clockTrack;
     clockTrack = null;
@@ -718,11 +721,13 @@ export async function connectHostTestSession(opts: {
       if (!ctx) throw new Error("2D canvas context unavailable");
 
       drawClockFrame(ctx, Date.now());
-      const renderLoop = () => {
-        drawClockFrame(ctx, Date.now());
-        clockRafId = requestAnimationFrame(renderLoop);
-      };
-      clockRafId = requestAnimationFrame(renderLoop);
+      const tickerUrl = URL.createObjectURL(
+        new Blob(["setInterval(() => postMessage(0), 33);"], { type: "text/javascript" }),
+      );
+      const ticker = new Worker(tickerUrl);
+      URL.revokeObjectURL(tickerUrl);
+      ticker.onmessage = () => drawClockFrame(ctx, Date.now());
+      clockTicker = ticker;
 
       const stream = canvas.captureStream(30);
       const rawTrack = stream.getVideoTracks()[0];
