@@ -75,12 +75,18 @@ export async function mintStudioToken(
   config: StageVideoConfig,
   room: ChatRoom,
   role: StudioRole,
-  options?: { name?: string },
+  options?: { name?: string; memberId?: string },
 ): Promise<{ token: string; identity: string }> {
-  const identity =
-    role === "host"
-      ? STUDIO_HOST_IDENTITY
-      : studioWatchIdentity(randomBytes(4).toString("hex"));
+  let identity: string;
+  if (role === "host") {
+    identity = STUDIO_HOST_IDENTITY;
+  } else {
+    const memberId = options?.memberId?.trim();
+    if (!memberId) {
+      throw new Error("Studio watch token requires memberId");
+    }
+    identity = studioWatchIdentity(memberId, randomBytes(2).toString("hex"));
+  }
   const displayName = options?.name?.trim() || (role === "host" ? "Host" : "Viewer");
   const token = new AccessToken(config.apiKey, config.apiSecret, {
     identity,

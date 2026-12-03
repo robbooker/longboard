@@ -3,7 +3,7 @@
 // Modeled directly on components/chat/popout/ChatOnlyWindow.tsx, importing ChatUpdatesProvider,
 // PublicChat (pane mode), and SkipLatestButton without modifying any existing file.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChatUpdatesProvider } from "../ChatUpdates";
+import { ChatUpdatesProvider, useChatUpdates } from "../ChatUpdates";
 import PublicChat, { type PublicChatProps } from "../PublicChat";
 import SkipLatestButton from "../SkipLatestButton";
 import styles from "./Studio.module.css";
@@ -60,6 +60,8 @@ function StudioChatPaneInner(props: StudioChatPaneProps) {
 }
 
 export default function StudioChatPane(props: StudioChatPaneProps) {
+  const sharedUpdates = useChatUpdates();
+  if (sharedUpdates) return <StudioChatPaneInner {...props} />;
   return (
     <ChatUpdatesProvider
       accountId={props.accountId}

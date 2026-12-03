@@ -3,10 +3,11 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import StudioHostClient from "@/components/chat/studio/StudioHostClient";
 import StudioRoomPicker from "@/components/chat/studio/StudioRoomPicker";
-import { allowedChatRooms, canAccessChatRoom } from "@/lib/chatAccess";
+import { allowedChatRooms, canAccessChatRoom, canCreateChatPolls } from "@/lib/chatAccess";
 import { requireChatUser } from "@/lib/chatAuth";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
 import { isChatOwner } from "@/lib/chatOwner";
+import { stageVideoConfig } from "@/lib/chatStageVideo";
 import { chatLookFromCookies } from "@/lib/chatTheme";
 import { michroma } from "@/lib/fonts/chatBladeFont";
 import { jetbrainsMono } from "@/lib/fonts/chatTerminalFont";
@@ -78,6 +79,8 @@ export default async function StudioHostPage({
   if (!bootstrap.member) redirect(`/chat?room=${room}`);
 
   const roomLabel = CHAT_ROOMS.find((r) => r.slug === room)?.label ?? room;
+  const allowedRooms = allowedChatRooms(auth.access);
+  const gainers = allowedRooms.includes("gainers");
 
   return (
     <StudioHostClient
@@ -88,7 +91,10 @@ export default async function StudioHostPage({
       initialTheme={initialTheme}
       appVersion={process.env.VERCEL_GIT_COMMIT_SHA || process.env.CHAT_APP_VERSION || "development"}
       bootstrap={bootstrap}
-      allowedRooms={allowedChatRooms(auth.access)}
+      allowedRooms={allowedRooms}
+      gainers={gainers}
+      canCreatePolls={canCreateChatPolls(auth.access)}
+      stageVideo={!!stageVideoConfig()}
       serverSession={auth.serverSession}
       fontVariableClass={fontVariableClass}
       defaultHostName={bootstrap.member.display_name}

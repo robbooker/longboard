@@ -19,12 +19,14 @@ import type { ChatRoom } from "@/lib/publicChat";
 import {
   DEFAULT_STUDIO_LAYOUT,
   DEFAULT_STUDIO_QUALITY,
+  EMPTY_STUDIO_QUALITY_READINGS,
   STUDIO_CAMERA_PRESET,
   STUDIO_HOST_IDENTITY,
   STUDIO_NAME_MAX_LENGTH,
   STUDIO_QUALITY_PRESETS,
   STUDIO_TOKEN_TTL_SECONDS,
   bpsToMbPerMinute,
+  formatStudioQualityReadingsForCopy,
   formatViewerMbPerMinute,
   isStudioRoom,
   isStudioWatcherIdentity,
@@ -33,12 +35,18 @@ import {
   parseStudioQuality,
   parseStudioRole,
   parseStudioRoom,
+  parseStudioWatchMemberId,
   qualityLimitationWarnings,
   resolveStudioComposition,
   sanitizeStudioName,
+  selectStudioWatchSource,
   studioDisplaySurfaceLabel,
+  studioHands,
   studioStateToAttributes,
+  studioUniqueWatchers,
   studioVideoRoom,
+  studioWatchIdentity,
+  studioWatchIsOwn,
   summarizeSentVideoTracks,
   viewerBitrateBps,
   type StudioLayout,
@@ -287,9 +295,10 @@ describe("POST /api/chat/studio/token — owner guard, origin check, rooms, gran
 
     const watchClaims1 = jwtPayload(watchJson1.token);
     const watchClaims2 = jwtPayload(watchJson2.token);
-    expect(watchClaims1.sub).toMatch(/^studio-watch-[0-9a-f]{8}$/);
-    expect(watchClaims2.sub).toMatch(/^studio-watch-[0-9a-f]{8}$/);
-    expect(watchClaims1.sub).not.toBe(watchClaims2.sub);
+    expect(watchClaims1.sub).toMatch(/^studio-watch-member-row-1-[0-9a-f]{4}$/);
+    expect(watchClaims2.sub).toMatch(/^studio-watch-member-row-1-[0-9a-f]{4}$/);
+    expect(parseStudioWatchMemberId(watchClaims1.sub)).toBe("member-row-1");
+    expect(parseStudioWatchMemberId(watchClaims2.sub)).toBe("member-row-1");
     expect(watchClaims1.name).toBe("Rob Booker");
     expect(watchClaims1.video).toEqual(studioGrant("club", "watch"));
     // Watch can NEVER publish media, publish data, or update metadata/attributes.
@@ -531,12 +540,141 @@ describe("studio pure helpers — layout, attributes, presets, MB-per-viewer mat
     expect(parseStudioLayout("side")).toBe("side");
     expect(parseStudioLayout("bogus")).toBe("screen-corner");
 
-    expect(isStudioWatcherIdentity("studio-watch-12ab34cd")).toBe(true);
+    expect(isStudioWatcherIdentity("studio-watch-member-row-1-12ab")).toBe(true);
+    expect(isStudioWatcherIdentity("studio-watch-12ab34cd")).toBe(false);
     expect(isStudioWatcherIdentity("studio-host")).toBe(false);
 
     expect(studioDisplaySurfaceLabel("monitor")).toBe("screen");
     expect(studioDisplaySurfaceLabel("window")).toBe("window");
     expect(studioDisplaySurfaceLabel("browser")).toBe("tab");
     expect(studioDisplaySurfaceLabel(undefined)).toBe("screen");
+  });
+
+  it("selects the watch page source across all combinations (Studio wins when both are live)", () => {
+    const cases: Array<{
+      studioHostPresent: boolean;
+      studioLive: boolean;
+      stageState: "off" | "waiting" | "live";
+      expected: "studio" | "streamyard" | "waiting";
+    }> = [
+      // Studio host present and live -> always "studio", even when StreamYard is also live.
+      { studioHostPresent: true, studioLive: true, stageState: "off", expected: "studio" },
+      { studioHostPresent: true, studioLive: true, stageState: "waiting", expected: "studio" },
+      { studioHostPresent: true, studioLive: true, stageState: "live", expected: "studio" },
+      // Studio host not live (device check) -> StreamYard if live, else waiting.
+      { studioHostPresent: true, studioLive: false, stageState: "live", expected: "streamyard" },
+      { studioHostPresent: true, studioLive: false, stageState: "waiting", expected: "waiting" },
+      { studioHostPresent: true, studioLive: false, stageState: "off", expected: "waiting" },
+      // Studio host not present (even if stale studioLive flag) -> StreamYard if live, else waiting.
+      { studioHostPresent: false, studioLive: true, stageState: "live", expected: "streamyard" },
+      { studioHostPresent: false, studioLive: true, stageState: "waiting", expected: "waiting" },
+      { studioHostPresent: false, studioLive: true, stageState: "off", expected: "waiting" },
+      // Neither live -> StreamYard if live, else waiting.
+      { studioHostPresent: false, studioLive: false, stageState: "live", expected: "streamyard" },
+      { studioHostPresent: false, studioLive: false, stageState: "waiting", expected: "waiting" },
+      { studioHostPresent: false, studioLive: false, stageState: "off", expected: "waiting" },
+    ];
+
+    for (const c of cases) {
+      expect(
+        selectStudioWatchSource({
+          studioHostPresent: c.studioHostPresent,
+          studioLive: c.studioLive,
+          stageState: c.stageState,
+        }),
+      ).toBe(c.expected);
+    }
+  });
+
+  it("formats and parses member-bound watch identities and rejects hostile strings", () => {
+    const uuid = "88b3e210-0000-4000-8000-0000000000cc";
+    const id = studioWatchIdentity(uuid, "a1b2");
+    expect(id).toBe(`studio-watch-${uuid}-a1b2`);
+    expect(isStudioWatcherIdentity(id)).toBe(true);
+    expect(parseStudioWatchMemberId(id)).toBe(uuid);
+    expect(studioWatchIsOwn(uuid, id)).toBe(true);
+    expect(studioWatchIsOwn("other-member", id)).toBe(false);
+
+    expect(parseStudioWatchMemberId(studioWatchIdentity("member_1", "00ff"))).toBe("member_1");
+    expect(parseStudioWatchMemberId(studioWatchIdentity("a", "dead"))).toBe("a");
+
+    expect(() => studioWatchIdentity("", "abcd")).toThrow();
+    expect(() => studioWatchIdentity("../evil", "abcd")).toThrow();
+    expect(() => studioWatchIdentity("member-1", "xyz1")).toThrow();
+    expect(() => studioWatchIdentity("member-1", "abcde")).toThrow();
+
+    const hostile: unknown[] = [
+      "",
+      null,
+      undefined,
+      123,
+      {},
+      "studio-host",
+      "studio-watch-",
+      "studio-watch--abcd",
+      "studio-watch---abcd",
+      "studio-watch-12ab34cd",
+      "studio-watch-member--abcd",
+      "studio-watch--member-abcd",
+      "studio-watch-member-ABCD",
+      "studio-watch-member-abc",
+      "studio-watch-member-abcde",
+      "studio-watch-member-abcd ",
+      " studio-watch-member-abcd",
+      "studio-watch-member-abcd\n",
+      "studio-watch-mem ber-abcd",
+      "studio-watch-member#1-abcd",
+      "studio-watch-../etc/passwd-abcd",
+      "studio-watch-member\x00-abcd",
+      "studio-watch-<script>-abcd",
+      `studio-watch-${"a".repeat(81)}-abcd`,
+      `studio-watch-${"a".repeat(120)}-abcd`,
+      "chat-watch-member-abcd",
+    ];
+    for (const bad of hostile) {
+      expect(parseStudioWatchMemberId(bad)).toBeNull();
+      expect(isStudioWatcherIdentity(bad)).toBe(false);
+      expect(studioWatchIsOwn(uuid, bad)).toBe(false);
+    }
+  });
+
+  it("deduplicates watchers and raised hands per member across multiple tabs and formats quality readings", () => {
+    const watchers = studioUniqueWatchers([
+      { identity: STUDIO_HOST_IDENTITY, name: "Host" },
+      { identity: "studio-watch-m2-aaaa", name: "Zoe" },
+      { identity: "studio-watch-m1-1111", name: "Alice" },
+      { identity: "studio-watch-m1-2222", name: "Alice" },
+      { identity: "studio-watch-m3-3333", name: "" },
+      { identity: "not-a-watcher", name: "Bogus" },
+    ]);
+    expect(watchers).toEqual([
+      { memberId: "m3", name: "A member" },
+      { memberId: "m1", name: "Alice" },
+      { memberId: "m2", name: "Zoe" },
+    ]);
+
+    const hands = studioHands([
+      { identity: STUDIO_HOST_IDENTITY, name: "Host", hand: "1000" },
+      { identity: "studio-watch-m2-aaaa", name: "Zoe", hand: "2000" },
+      { identity: "studio-watch-m1-1111", name: "Alice", hand: "3000" },
+      { identity: "studio-watch-m1-2222", name: "Alice", hand: "1500" },
+      { identity: "studio-watch-m3-3333", name: "NoHand", hand: "" },
+      { identity: "studio-watch-m4-4444", name: "BadHand", hand: "not-a-number" },
+    ]);
+    expect(hands).toEqual([
+      { member: "m1", name: "Alice", at: 1500, identities: ["studio-watch-m1-1111", "studio-watch-m1-2222"] },
+      { member: "m2", name: "Zoe", at: 2000, identities: ["studio-watch-m2-aaaa"] },
+    ]);
+
+    expect(formatStudioQualityReadingsForCopy(EMPTY_STUDIO_QUALITY_READINGS)).toBe(
+      "Sharp: —\nStandard: —\nLight: —",
+    );
+    expect(
+      formatStudioQualityReadingsForCopy({
+        sharp: "about 45 MB per viewer per minute",
+        standard: "about 22 MB per viewer per minute",
+        light: null,
+      }),
+    ).toBe("Sharp: about 45 MB per viewer per minute\nStandard: about 22 MB per viewer per minute\nLight: —");
   });
 });
