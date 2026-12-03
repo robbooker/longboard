@@ -248,6 +248,7 @@ describe("rooms list for each kind of account (shared buildChatEntitlements + al
     const groups = groupSlugs({ longboard: false, boardroom: false, member: ["ic"] });
     expect(groups).toEqual([
       { label: "IC Short Sellers", rooms: ["ic-chat", "ic-announcements", "short-selling-news"] },
+      { label: "Gainers", rooms: ["gainers"] },
       { label: "Free Area", rooms: ["public-webinar"] },
     ]);
   });

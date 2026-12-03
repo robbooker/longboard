@@ -3,26 +3,42 @@
 // Nothing connects and no devices are requested on page load; livekit-client is imported lazily
 // only after the owner clicks "Start device check" (or "Reconnect").
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { stageElapsed } from "@/lib/chatStageMode";
 import type { ChatBootstrap } from "@/lib/chatBootstrapTypes";
+import { stageHandCountLabel, type StageHand } from "@/lib/chatStageHand";
+import { CHAT_STAGE_EVENT, parseStageOnScreen, type ChatStageEventDetail } from "@/lib/chatStageLive";
+import { stageElapsed } from "@/lib/chatStageMode";
 import type { ChatLook } from "@/lib/chatTheme";
 import type { ChatRoom } from "@/lib/publicChat";
 import {
   DEFAULT_STUDIO_LAYOUT,
   DEFAULT_STUDIO_QUALITY,
+  EMPTY_STUDIO_QUALITY_READINGS,
   STUDIO_LAYOUTS,
   STUDIO_NAME_MAX_LENGTH,
   STUDIO_QUALITY_ORDER,
   STUDIO_QUALITY_PRESETS,
+  formatStudioQualityReadingsForCopy,
   type StudioBroadcastState,
   type StudioLayout,
   type StudioQualityPresetId,
+  type StudioQualityReadings,
+  type StudioWatcher,
 } from "@/lib/studio";
+import { ChatPollProvider } from "../ChatPoll";
+import { ChatUpdatesProvider } from "../ChatUpdates";
+import { useStageStatus } from "../hooks/useStageStatus";
+import HostPanelPolls from "../popout/HostPanelPolls";
+import HostPanelPopoutButton from "../popout/HostPanelPopoutButton";
 import { useChatTheme } from "../room/useChatTheme";
+import StageHands from "../stage/StageHands";
+import handStyles from "../stage/StageHands.module.css";
+import StageOnScreenControl from "../stage/StageOnScreenControl";
+import StageStockPanel from "../stage/StageStockPanel";
 import publicStyles from "../PublicChat.module.css";
 import StudioChatPane from "./StudioChatPane";
 import StudioStagePicture from "./StudioStagePicture";
 import styles from "./Studio.module.css";
+import { useStudioPhone } from "./useStudioPhone";
 import type {
   StudioConnectionState,
   StudioHealthSnapshot,
@@ -41,6 +57,9 @@ const EMPTY_TRACKS: StudioHostTrackState = {
   micDeviceId: null,
   screenInfo: null,
 };
+
+// Brief settle window after changing screen quality so the previous preset's bitrate doesn't stamp the new row.
+const QUALITY_READING_SETTLE_MS = 1500;
 
 async function fetchHostToken(room: ChatRoom): Promise<{ url: string; token: string }> {
   const res = await fetch("/api/chat/studio/token", {
@@ -93,7 +112,6 @@ function useMicLevel(track: MediaStreamTrack | null, muted: boolean): number {
           sum += norm * norm;
         }
         const rms = Math.sqrt(sum / data.length);
-        // Scale conversational speech (rms ~0.02..0.25) smoothly into 0..100%.
         const pct = Math.min(100, Math.round(rms * 360));
         setLevel(pct);
         raf = requestAnimationFrame(tick);
@@ -113,18 +131,7 @@ function useMicLevel(track: MediaStreamTrack | null, muted: boolean): number {
   return level;
 }
 
-export default function StudioHostClient({
-  room,
-  roomLabel,
-  accountId,
-  initialTheme,
-  appVersion,
-  bootstrap,
-  allowedRooms,
-  serverSession,
-  fontVariableClass,
-  defaultHostName,
-}: {
+type StudioHostClientProps = {
   room: ChatRoom;
   roomLabel: string;
   accountId: string;
@@ -132,17 +139,44 @@ export default function StudioHostClient({
   appVersion: string;
   bootstrap: ChatBootstrap;
   allowedRooms: ChatRoom[];
+  gainers: boolean;
+  canCreatePolls: boolean;
+  stageVideo: boolean;
   serverSession: boolean;
   fontVariableClass: string;
   defaultHostName: string;
-}) {
+};
+
+function StudioHostInner({
+  room,
+  roomLabel,
+  accountId,
+  initialTheme,
+  appVersion,
+  bootstrap,
+  allowedRooms,
+  gainers,
+  canCreatePolls,
+  stageVideo,
+  serverSession,
+  fontVariableClass,
+  defaultHostName,
+}: StudioHostClientProps) {
   const { theme, palette } = useChatTheme(initialTheme, accountId);
+  const phone = useStudioPhone();
+
+  // Learn existing StreamYard state and room on-screen stock via existing stage status + signal.
+  const stage = useStageStatus(stageVideo ? room : null);
 
   const sessionRef = useRef<StudioHostSession | null>(null);
+  const handsSectionRef = useRef<HTMLDivElement | null>(null);
   const [entered, setEntered] = useState(false);
   const [connectionState, setConnectionState] = useState<StudioConnectionState>("disconnected");
   const [connectionLost, setConnectionLost] = useState(false);
-  const [watchers, setWatchers] = useState(0);
+  const [watchers, setWatchers] = useState<StudioWatcher[]>([]);
+  const [hands, setHands] = useState<StageHand[]>([]);
+  const [handBusy, setHandBusy] = useState(false);
+  const [handError, setHandError] = useState("");
   const [tracks, setTracks] = useState<StudioHostTrackState>(EMPTY_TRACKS);
   const [devices, setDevices] = useState<DeviceItem[]>([]);
   const [selectedCameraId, setSelectedCameraId] = useState("");
@@ -157,8 +191,25 @@ export default function StudioHostClient({
   const [nameText, setNameText] = useState(defaultHostName);
   const [nameOn, setNameOn] = useState(Boolean(defaultHostName));
   const [quality, setQuality] = useState<StudioQualityPresetId>(DEFAULT_STUDIO_QUALITY);
+  const qualityRef = useRef<StudioQualityPresetId>(DEFAULT_STUDIO_QUALITY);
+  qualityRef.current = quality;
+  const qualityChangedAtRef = useRef(0);
 
   const [health, setHealth] = useState<StudioHealthSnapshot | null>(null);
+  const [qualityReadings, setQualityReadings] = useState<StudioQualityReadings>({
+    ...EMPTY_STUDIO_QUALITY_READINGS,
+  });
+  const [copiedReadings, setCopiedReadings] = useState(false);
+  const [copiedWatchers, setCopiedWatchers] = useState(false);
+
+  // Stock panel state + host on-screen controls (/api/chat/stage/on-screen).
+  const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => {
+    if (picked && picked === stage.onScreen) setPicked(null);
+  }, [picked, stage.onScreen]);
+  const [hostStockBusy, setHostStockBusy] = useState(false);
+  const [hostStockError, setHostStockError] = useState("");
+
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [copiedLink, setCopiedLink] = useState(false);
@@ -231,7 +282,7 @@ export default function StudioHostClient({
     return () => clearTimeout(timer);
   }, [layout, effectiveName, connectionState]);
 
-  // Refresh WebRTC health stats every 2 s while connected.
+  // Refresh WebRTC health stats every 2 s while connected, and record last MB/viewer/min per quality preset.
   useEffect(() => {
     const session = sessionRef.current;
     if (!session || connectionState === "disconnected") {
@@ -242,7 +293,21 @@ export default function StudioHostClient({
     const poll = async () => {
       try {
         const snap = await session.collectHealthStats();
-        if (active) setHealth(snap);
+        if (!active) return;
+        setHealth(snap);
+        if (
+          isLive &&
+          snap.viewerBps > 0 &&
+          snap.viewerMbPerMinLabel !== "—" &&
+          snap.atMs - qualityChangedAtRef.current >= QUALITY_READING_SETTLE_MS
+        ) {
+          const activeQuality = qualityRef.current;
+          setQualityReadings((prev) =>
+            prev[activeQuality] === snap.viewerMbPerMinLabel
+              ? prev
+              : { ...prev, [activeQuality]: snap.viewerMbPerMinLabel },
+          );
+        }
       } catch {
         // Ignore transient stats errors.
       }
@@ -296,7 +361,8 @@ export default function StudioHostClient({
                 setConnectionLost(false);
               }
             },
-            onWatcherCount: setWatchers,
+            onWatchers: setWatchers,
+            onHands: setHands,
             onTracksChanged: (next) => {
               setTracks(next);
               if (next.cameraDeviceId) setSelectedCameraId(next.cameraDeviceId);
@@ -348,6 +414,7 @@ export default function StudioHostClient({
     setBusy("live");
     try {
       const started = Date.now();
+      qualityChangedAtRef.current = started;
       await session.goLive({
         live: true,
         startedAt: started,
@@ -431,9 +498,9 @@ export default function StudioHostClient({
     setError("");
     setBusy("screen");
     try {
+      qualityChangedAtRef.current = Date.now();
       await session.startScreen(quality);
     } catch (err) {
-      // User cancelling the browser screen picker throws NotAllowedError / AbortError; don't show alarming error.
       const name = err instanceof Error ? err.name : "";
       if (name !== "NotAllowedError" && name !== "AbortError") {
         setError(err instanceof Error ? err.message : "Could not start screen share.");
@@ -457,6 +524,7 @@ export default function StudioHostClient({
 
   const handleQualityChange = async (next: StudioQualityPresetId) => {
     setQuality(next);
+    qualityChangedAtRef.current = Date.now();
     const session = sessionRef.current;
     if (!session || !tracks.screenTrack) return;
     setBusy("quality");
@@ -497,20 +565,144 @@ export default function StudioHostClient({
     }
   };
 
+  // "Copied" notes: one timer per button, replaced on a second press and cleared when the page goes.
+  const copyTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const copyMounted = useRef(true);
+  const copyTimer = (key: string, done: () => void) => {
+    // The clipboard answers later: by then the page may be gone, and no timer is started.
+    if (!copyMounted.current) return;
+    clearTimeout(copyTimers.current[key]);
+    copyTimers.current[key] = setTimeout(done, 2200);
+  };
+  useEffect(() => {
+    copyMounted.current = true;
+    const timers = copyTimers.current;
+    return () => {
+      copyMounted.current = false;
+      Object.values(timers).forEach(clearTimeout);
+    };
+  }, []);
+
   const handleCopyWatchLink = async () => {
     const watchUrl = `${window.location.origin}/chat/studio/watch?room=${room}`;
     try {
       await navigator.clipboard.writeText(watchUrl);
+      if (!copyMounted.current) return;
       setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2200);
+      copyTimer("link", () => setCopiedLink(false));
     } catch {
-      setError(`Watch link: ${watchUrl}`);
+      if (copyMounted.current) setError(`Watch link: ${watchUrl}`);
     }
+  };
+
+  const handleCopyReadings = async () => {
+    const text = formatStudioQualityReadingsForCopy(qualityReadings);
+    try {
+      await navigator.clipboard.writeText(text);
+      if (!copyMounted.current) return;
+      setCopiedReadings(true);
+      copyTimer("readings", () => setCopiedReadings(false));
+    } catch {
+      if (copyMounted.current) setError("Could not copy readings to clipboard.");
+    }
+  };
+
+  const handleCopyWatchers = async () => {
+    if (watchers.length === 0) return;
+    const text = watchers.map((w) => w.name).join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      if (!copyMounted.current) return;
+      setCopiedWatchers(true);
+      copyTimer("watchers", () => setCopiedWatchers(false));
+    } catch {
+      if (copyMounted.current) setError("Could not copy watcher list to clipboard.");
+    }
+  };
+
+  // Existing admin route /api/chat/stage/on-screen, identical to StageMode.tsx.
+  const setForEveryone = async (symbol: string | null) => {
+    setHostStockBusy(true);
+    setHostStockError("");
+    try {
+      const response = await fetch("/api/chat/stage/on-screen", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ room, symbol }),
+      });
+      const body = (await response.json().catch(() => null)) as { onScreen?: unknown; error?: unknown } | null;
+      const onScreen = response.ok ? parseStageOnScreen(body?.onScreen) : null;
+      if (!onScreen) {
+        setHostStockError(
+          body?.error === "not_started"
+            ? "This room’s live video isn’t set up yet. Open the room’s stage once to set up the stream key, then try again."
+            : "Couldn’t change the stock on screen. Please try again.",
+        );
+        return false;
+      }
+      const detail: ChatStageEventDetail = { room, onScreen };
+      window.dispatchEvent(new CustomEvent(CHAT_STAGE_EVENT, { detail }));
+      setPicked(null);
+      return true;
+    } catch {
+      setHostStockError("Couldn’t change the stock on screen. Please try again.");
+      return false;
+    } finally {
+      setHostStockBusy(false);
+    }
+  };
+
+  const hostStockControls = stageVideo
+    ? { ready: stage.state !== "off", busy: hostStockBusy, error: hostStockError, set: setForEveryone }
+    : undefined;
+  // Whether the stock panel drew anything (it leaves itself out with no rows and no stock on screen).
+  const stockSlotRef = useRef<HTMLDivElement>(null);
+  const [stockPanelEmpty, setStockPanelEmpty] = useState(false);
+  useEffect(() => {
+    const slot = stockSlotRef.current;
+    if (!slot) return;
+    const check = () => setStockPanelEmpty(slot.childElementCount === 0);
+    check();
+    const observer = new MutationObserver(check);
+    observer.observe(slot, { childList: true });
+    return () => observer.disconnect();
+  }, []);
+
+  const postStudioHand = async (payload: Record<string, unknown>, failed: string) => {
+    setHandBusy(true);
+    setHandError("");
+    try {
+      const response = await fetch("/api/chat/studio/hand", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ room, ...payload }),
+      });
+      if (!response.ok) {
+        setHandError(failed);
+      }
+    } catch {
+      setHandError(failed);
+    } finally {
+      setHandBusy(false);
+    }
+  };
+
+  const handleLowerHand = (hand: StageHand) => {
+    const identity = hand.identities[0];
+    if (!identity) return;
+    void postStudioHand({ identity, raised: false }, "Couldn’t lower that hand. Please try again.");
+  };
+
+  const handleLowerAllHands = () => {
+    void postStudioHand({ all: true, raised: false }, "Couldn’t lower the hands. Please try again.");
   };
 
   const videoDevices = devices.filter((d) => d.kind === "videoinput");
   const audioDevices = devices.filter((d) => d.kind === "audioinput");
   const connected = connectionState === "connected";
+  const bothLive = isLive && stage.state === "live";
 
   return (
     <div
@@ -518,6 +710,7 @@ export default function StudioHostClient({
       data-theme={theme}
       data-palette={palette}
       data-studio-host={room}
+      data-studio-phone={phone ? "true" : undefined}
     >
       <header className={styles.topBar}>
         <span className={styles.appMark} aria-hidden="true">
@@ -531,7 +724,7 @@ export default function StudioHostClient({
               LIVE
             </span>
             {startedAt && (
-              <span className={`${styles.mono} ${styles.secondary}`} aria-label="Time live">
+              <span className={`${styles.mono} ${styles.secondary}`} aria-label="Time live" data-studio-elapsed>
                 {stageElapsed(now - startedAt)}
               </span>
             )}
@@ -548,14 +741,42 @@ export default function StudioHostClient({
         )}
         <span className={styles.spacer} />
         <span className={`${styles.mono} ${styles.secondary}`} data-studio-watching>
-          {watchers} watching
+          {watchers.length} watching
         </span>
+        {hands.length > 0 && (
+          <span className={handStyles.count} role="status" data-studio-hand-count={hands.length}>
+            {stageHandCountLabel(hands.length)}
+          </span>
+        )}
+        <button
+          type="button"
+          className={styles.barButton}
+          data-studio-hands-jump
+          onClick={() => handsSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" })}
+        >
+          Hands up{hands.length > 0 ? ` (${hands.length})` : ""}
+        </button>
+        <HostPanelPopoutButton
+          room={room}
+          className={styles.barButton}
+          label="Pop out host panel"
+          icon={false}
+        />
         <button type="button" className={styles.barButton} onClick={() => void handleCopyWatchLink()}>
           {copiedLink ? "Watch link copied" : "Copy watch link"}
         </button>
+        <a href={`/chat?room=${room}`} className={styles.barButton} data-studio-back>
+          Back to room
+        </a>
       </header>
 
       <section className={`${styles.stageColumn} ${styles.stageColumnHost}`} aria-label="Studio preview and controls">
+        {bothLive && (
+          <p className={styles.streamYardWarn} role="status" data-studio-streamyard-warning>
+            StreamYard is also live in this room.
+          </p>
+        )}
+
         <div className={styles.player} data-live={isLive ? "true" : undefined}>
           <StudioStagePicture
             cameraTrack={tracks.cameraTrack}
@@ -700,7 +921,14 @@ export default function StudioHostClient({
                 {!tracks.micMediaStreamTrack ? "Mic off" : tracks.micMuted ? "Mic muted" : "Mic on"}
               </button>
               <div className={styles.meterWrap} title="Microphone level">
-                <div className={styles.meterTrack} role="meter" aria-label="Microphone level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={micLevel}>
+                <div
+                  className={styles.meterTrack}
+                  role="meter"
+                  aria-label="Microphone level"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={micLevel}
+                >
                   <div
                     className={`${styles.meterFill} ${tracks.micMuted ? styles.meterFillMuted : ""}`}
                     style={{ width: `${micLevel}%` }}
@@ -732,7 +960,9 @@ export default function StudioHostClient({
                   >
                     Share screen
                   </button>
-                  <span className={styles.hintText}>For sound, pick a Chrome tab.</span>
+                  <span className={styles.hintText}>
+                    Tip: share a tab or a window. For sound, pick a Chrome tab.
+                  </span>
                 </>
               ) : (
                 <>
@@ -864,7 +1094,7 @@ export default function StudioHostClient({
                     ? "connecting…"
                     : "not connected"}
             </span>
-            <span>Watching: {watchers}</span>
+            <span>Watching: {watchers.length}</span>
             {isLive && health && (
               <>
                 <span>Upload: {health.totalUploadMbps.toFixed(2)} Mbps</span>
@@ -880,7 +1110,97 @@ export default function StudioHostClient({
               </>
             )}
           </div>
+
+          {/* Session MB/viewer/min readings table by quality preset (Sharp / Standard / Light) */}
+          <div className={styles.readingsBox} data-studio-quality-readings>
+            <div className={styles.readingsHead}>
+              <span className={styles.groupLabel}>Last reading by quality (this session)</span>
+              <button
+                type="button"
+                className={styles.btnSmall}
+                onClick={() => void handleCopyReadings()}
+                data-studio-copy-readings
+              >
+                {copiedReadings ? "Readings copied" : "Copy readings"}
+              </button>
+            </div>
+            <table className={`${styles.readingsTable} ${styles.mono}`}>
+              <tbody>
+                {STUDIO_QUALITY_ORDER.map((id) => (
+                  <tr key={id} data-studio-reading-row={id} data-active={quality === id ? "true" : undefined}>
+                    <th scope="row">{STUDIO_QUALITY_PRESETS[id].label}</th>
+                    <td>{qualityReadings[id] ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
+
+        {/* Stock panel (same component as today's stage, with owner on-screen control) */}
+        <div className={styles.stagePanelSlot} ref={stockSlotRef}>
+          <StageStockPanel
+            room={room}
+            gainers={gainers}
+            host={stage.onScreen}
+            picked={picked}
+            onPick={setPicked}
+            samples={false}
+            controls={hostStockControls}
+          />
+        </div>
+        {/* The panel (and the "Set" box inside it) is left out while today's table has no rows and
+            nothing is on screen. The host still needs a way to put the first stock up. */}
+        {stockPanelEmpty && hostStockControls && (
+          <div className={styles.stagePanelSlot}>
+            <StageOnScreenControl host={stage.onScreen} controls={hostStockControls} />
+          </div>
+        )}
+
+        {/* Host extras: Watching now, Hands up, Polls */}
+        <div className={styles.hostExtrasGrid}>
+          <section className={styles.hostCard} aria-label="Watching now" data-studio-watchers-panel>
+            <div className={styles.hostCardHead}>
+              <h2 className={styles.onlyYouLabel}>Watching now · {watchers.length}</h2>
+              <button
+                type="button"
+                className={styles.btnSmall}
+                disabled={watchers.length === 0}
+                onClick={() => void handleCopyWatchers()}
+                data-studio-copy-watchers
+              >
+                {copiedWatchers ? "Copied" : "Copy list"}
+              </button>
+            </div>
+            {watchers.length > 0 ? (
+              <ul className={styles.watcherList} data-studio-watcher-list>
+                {watchers.map((watcher) => (
+                  <li key={watcher.memberId} className={styles.watcherRow}>
+                    {watcher.name}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={styles.emptyCardNote}>
+                {entered ? "Nobody is watching yet." : "Start device check to see who is watching."}
+              </p>
+            )}
+          </section>
+
+          <div ref={handsSectionRef} className={styles.hostCard}>
+            <StageHands
+              hands={hands}
+              busy={handBusy}
+              error={handError}
+              onLower={handleLowerHand}
+              onLowerAll={handleLowerAllHands}
+            />
+          </div>
+
+          <div className={`${styles.hostCard} ${styles.hostPollsCard}`}>
+            <HostPanelPolls room={room} canCreate={canCreatePolls} />
+          </div>
+        </div>
       </section>
 
       <StudioChatPane
@@ -889,6 +1209,7 @@ export default function StudioHostClient({
         accountId={accountId}
         bootstrap={bootstrap}
         allowedRooms={allowedRooms}
+        canCreatePolls={canCreatePolls}
         serverSession={serverSession}
         isAdmin
         room={room}
@@ -896,5 +1217,21 @@ export default function StudioHostClient({
         fontVariableClass={fontVariableClass}
       />
     </div>
+  );
+}
+
+export default function StudioHostClient(props: StudioHostClientProps) {
+  return (
+    <ChatUpdatesProvider
+      accountId={props.accountId}
+      room={props.room}
+      rooms={[props.room]}
+      serverSession={props.serverSession}
+      pollingRoom
+    >
+      <ChatPollProvider>
+        <StudioHostInner {...props} />
+      </ChatPollProvider>
+    </ChatUpdatesProvider>
   );
 }

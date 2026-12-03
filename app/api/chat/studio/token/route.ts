@@ -56,6 +56,7 @@ export async function POST(req: NextRequest) {
   if (!limiter.allow(auth.user.id)) return json({ error: "rate_limited" }, 429);
 
   let displayName: string | undefined;
+  let memberId: string | undefined;
   if (role === "watch") {
     const db = createChatAdminClient();
     if (!db) return json({ error: "unavailable" }, 503);
@@ -67,10 +68,11 @@ export async function POST(req: NextRequest) {
     }
     if (!member) return json({ error: "member_required" }, 403);
     displayName = member.display_name;
+    memberId = member.id;
   }
 
   try {
-    const { token } = await mintStudioToken(config, room, role, { name: displayName });
+    const { token } = await mintStudioToken(config, room, role, { name: displayName, memberId });
     return json({ url: stageVideoSocketUrl(config), token }, 200);
   } catch {
     return json({ error: "unavailable" }, 503);

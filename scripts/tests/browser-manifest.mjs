@@ -156,6 +156,8 @@ export const TESTS = [
   { name: 'chat-public-webinar', preload: 'chat-members-join-preload.mjs', env: ['members', 'livekit'], timeout: 360 },
   // #550: IC Short Sellers rooms (ic-chat, ic-webinar, ic-announcements, short-selling-news) and closed door (/join/ic); fake Resend, no email sent.
   { name: 'chat-ic-rooms', preload: 'chat-members-join-preload.mjs', env: ['members'], timeout: 360 },
+  // #597: IC-only members also get Gainers (room, Table, Balloons) and the Reader; fake Polygon (chat-gainer-balloons-preload.mjs).
+  { name: 'chat-ic-gainers-reader', preload: 'chat-gainer-balloons-preload.mjs', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
   // #390: the welcome email and one-tap sign-in; the same fake Stripe and Resend as chat-members-join.
   { name: 'chat-members-welcome', preload: 'chat-members-join-preload.mjs', env: ['members'], timeout: 360 },
   { name: 'chat-gainers-table', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
