@@ -48,6 +48,17 @@ import {
 } from "@/lib/gainerBalloons/format";
 import { computeLayout } from "@/lib/gainerBalloons/layout";
 import {
+  BALLOONS_LIST_COLUMNS,
+  BALLOONS_LIST_SORT_STORAGE,
+  nextListSort,
+  parseListSort,
+  sameListRows,
+  sortBalloonsListRows,
+  type BalloonsListRow,
+  type BalloonsListSort,
+  type BalloonsListSortKey,
+} from "@/lib/gainerBalloons/listSort";
+import {
   CONDITION_LABELS,
   PLAIN_SKY,
   formatTemp,
@@ -82,7 +93,24 @@ type Detail = Pick<
   | "peakPctChange"
   | "burst"
 >;
-type ListRow = { ticker: string; pctChange: number | null; volume: number | null };
+const ARIA_SORT = { asc: "ascending", desc: "descending" } as const;
+
+function readListSort(): BalloonsListSort {
+  try {
+    return parseListSort(window.localStorage.getItem(BALLOONS_LIST_SORT_STORAGE));
+  } catch {
+    return null;
+  }
+}
+
+function saveListSort(sort: BalloonsListSort) {
+  try {
+    if (sort) window.localStorage.setItem(BALLOONS_LIST_SORT_STORAGE, JSON.stringify(sort));
+    else window.localStorage.removeItem(BALLOONS_LIST_SORT_STORAGE);
+  } catch {
+    // Storage off: the choice lasts for this visit.
+  }
+}
 
 const detailOf = (s: StockState): Detail => ({
   ticker: s.ticker,
@@ -321,7 +349,18 @@ export default function GainerBalloons({
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selected;
   const [detail, setDetail] = useState<Detail | null>(null);
-  const [rows, setRows] = useState<ListRow[]>([]);
+  const [rows, setRows] = useState<BalloonsListRow[]>([]);
+  const [listSort, setListSort] = useState<BalloonsListSort>(() =>
+    typeof window === "undefined" ? null : readListSort(),
+  );
+  const sortedRows = useMemo(() => sortBalloonsListRows(rows, listSort), [rows, listSort]);
+  const sortListBy = useCallback((key: BalloonsListSortKey) => {
+    setListSort((current) => {
+      const next = nextListSort(current, key);
+      saveListSort(next);
+      return next;
+    });
+  }, []);
   const idOf = useCallback(
     (ticker: string | null) => (ticker ? metadata.findIndex((m) => m.ticker === ticker) : -1),
     [metadata],
@@ -485,15 +524,14 @@ export default function GainerBalloons({
         const id = metadataRef.current.findIndex((m) => m.ticker === selectedRef.current);
         setDetail(id >= 0 ? detailOf(snapshot.stocks[id]) : null);
         if (!scene)
-          setRows(
-            snapshot.stocks
-              .map((s) => ({
-                ticker: s.ticker,
-                pctChange: s.hasTraded ? s.pctChange : null,
-                volume: s.hasTraded ? s.cumVolume : null,
-              }))
-              .sort((a, b2) => (b2.volume ?? -1) - (a.volume ?? -1) || a.ticker.localeCompare(b2.ticker)),
-          );
+          setRows((prev) => {
+            const next: BalloonsListRow[] = snapshot.stocks.map((s) => ({
+              ticker: s.ticker,
+              pctChange: s.hasTraded ? s.pctChange : null,
+              volume: s.hasTraded ? s.cumVolume : null,
+            }));
+            return sameListRows(prev, next) ? prev : next;
+          });
       }
     };
     raf = requestAnimationFrame(tick);
@@ -894,13 +932,36 @@ export default function GainerBalloons({
           <table>
             <thead>
               <tr>
-                <th scope="col">Ticker</th>
-                <th scope="col">Change</th>
-                <th scope="col">Volume</th>
+                {BALLOONS_LIST_COLUMNS.map((col) => {
+                  const sorted = listSort?.key === col.key ? listSort.dir : null;
+                  return (
+                    <th
+                      key={col.key}
+                      scope="col"
+                      aria-sort={sorted ? ARIA_SORT[sorted] : undefined}
+                      data-head={col.key}
+                      data-sorted={sorted ?? undefined}
+                    >
+                      <button
+                        type="button"
+                        className={styles.sortButton}
+                        onClick={() => sortListBy(col.key)}
+                        data-sort-head
+                      >
+                        <span>{col.name}</span>
+                        {sorted && (
+                          <span className={styles.sortArrow} aria-hidden="true" data-sort-arrow={sorted}>
+                            {sorted === "asc" ? "▲" : "▼"}
+                          </span>
+                        )}
+                      </button>
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {sortedRows.map((row) => (
                 <tr key={row.ticker} data-balloons-row={row.ticker}>
                   <th scope="row">{row.ticker}</th>
                   <td

@@ -38,10 +38,10 @@
 
 .inner {
   width: 100%;
-  max-width: 46rem;
+  max-width: 64rem;
   margin: 0 auto;
   display: grid;
-  gap: 18px;
+  gap: 20px;
   min-width: 0;
 }
 
@@ -70,6 +70,20 @@
   margin: 8px 0;
   color: var(--wc-muted);
   font-size: 0.95rem;
+}
+
+.subscribeSection {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.sectionHeading {
+  margin: 4px 0 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--wc-text);
 }
 
 .cards {

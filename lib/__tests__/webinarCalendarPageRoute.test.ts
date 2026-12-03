@@ -118,8 +118,14 @@ describe("GET /api/chat/pages/webinar-calendar (#584)", () => {
       displayName: "Boardroom Morning Call",
       openRoomHref: "/chat?room=main",
     });
+    expect(typeof body.todayCentral).toBe("string");
+    expect(body.todayCentral).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(Array.isArray(body.occurrences)).toBe(true);
+    expect(body.occurrences.length).toBeGreaterThan(0);
+    expect(body.occurrences.every((o: { roomSlug: string }) => ["club", "main"].includes(o.roomSlug))).toBe(true);
     expect(JSON.stringify(body)).not.toContain("shortscout");
     expect(JSON.stringify(body)).not.toContain("Mastermind Live Trading");
+    expect(JSON.stringify(body)).not.toContain("bob@example.test");
   });
 
   it("returns 503 with no-store when schedule loading fails", async () => {

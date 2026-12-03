@@ -75,6 +75,10 @@ export const PRESETS = {
     CHAT_OPTIONS_TELEGRAM_CHANNEL_ID: '-1003249968485',
     CHAT_OPTIONS_START_AT: '2026-11-01T00:00:00Z',
   },
+  // NEON-589: Alice's synthetic fixture account id as the configured chat owner for chat-desk-strip.
+  deskStripOwner: {
+    CHAT_OWNER_ACCOUNT_ID: '00000000-0000-4000-8000-000000000001',
+  },
 };
 
 export const TESTS = [
@@ -375,4 +379,6 @@ export const TESTS = [
   { name: 'chat-connect-shortscout', timeout: 360 },
   // #581: Webinar calendar (admin schedule CRUD, member /chat/calendar access filtering, room menu link, public .ics feed & phone layout).
   { name: 'chat-webinar-calendar', timeout: 360 },
+  // NEON-589: Owner's one-row Desk Strip dashboard (/chat/desk-strip, /api/chat/desk-strip).
+  { name: 'chat-desk-strip', env: ['deskStripOwner', 'polygon'], timeout: 360, clock: '10:30' },
 ];
