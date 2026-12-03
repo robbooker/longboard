@@ -43,6 +43,7 @@ const NAME = '20261201120000_chat_ic_short_sellers';
 const up = await readFile(`${root}supabase/migrations/${NAME}.sql`, 'utf8');
 const down = await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`, 'utf8');
 // #580 (SS Mastermind by hand), #572 (Rob Booker Bot), #569 (Options push) and #567 (Options Guy Alerts) changed functions and checks after this migration: roll them back first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261216120000_chat_ic_gets_gainers_reader.down.sql`, 'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261210120000_chat_ss_mastermind_by_hand.down.sql`, 'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261208120000_chat_rob_booker_bot.down.sql`, 'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261206120000_chat_options_push.down.sql`, 'utf8'));

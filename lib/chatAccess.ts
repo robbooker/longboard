@@ -26,19 +26,27 @@ function entitled(access: ChatEntitlements, key: string) {
   return !access.botRooms && Array.isArray(access.member) && access.member.includes(key);
 }
 
-/** The Gainers room's rule: chat members, plus Booker Stock Club buyers (#384's 'gainers'). */
-function gainersAccess(access: ChatEntitlements) {
+/** Chat members plus Booker Stock Club buyers (#384's 'gainers'): opens Gainers and Booker Stock Club. */
+function gainersBaseAccess(access: ChatEntitlements) {
   return access.longboard || access.shortscout || !!access.shortscoutMember || entitled(access, "gainers");
 }
 
 /**
+ * The Gainers room's rule: chat members, Booker Stock Club buyers (#384's 'gainers'), and
+ * IC Short Sellers (#597's 'ic'). Opening 'gainers' also opens the Gainers Table and Gainer Balloons.
+ */
+function gainersAccess(access: ChatEntitlements) {
+  return gainersBaseAccess(access) || entitled(access, "ic");
+}
+
+/**
  * #386: who can open the Booker Stock Club room: an active "club-room" entitlement (#384), or the
- * Gainers rule, so every current Gainers member keeps it. The database has the same rule
- * (chat_account_has_room, 20261109120000_chat_stock_club.sql).
+ * base Gainers rule (chat members and 'gainers' buyers — NOT IC-only, #597). The database has the
+ * same rule (chat_account_has_room, 20261109120000_chat_stock_club.sql / 20261216120000_chat_ic_gets_gainers_reader.sql).
  */
 export function clubRoomAccess(access: ChatEntitlements): boolean {
   if (access.botRooms) return false;
-  return accessHasEntitlement(access, "club-room") || gainersAccess(access);
+  return accessHasEntitlement(access, "club-room") || gainersBaseAccess(access);
 }
 
 /**
@@ -148,7 +156,7 @@ export function allowedChatRooms(access: ChatEntitlements): ChatRoom[] {
   if (access.shortscout) rooms.push("ss-announcements");
   // #384: Booker Stock Club members (the 'gainers' entitlement) have Gainers too, which also opens
   // the Gainers Table and the News Feed (both check this room).
-  if (gainersAccess(access)) rooms.push("gainers");
+  if (gainersBaseAccess(access)) rooms.push("gainers");
   if (access.longboard && access.boardroom) rooms.push("lb-recordings");
   if (access.shortscout) rooms.push("ss-recordings");
   // #302: every chat member is in What's New, with no joining step.
@@ -173,6 +181,8 @@ export function allowedChatRooms(access: ChatEntitlements): ChatRoom[] {
   if (rockwellRoomAccess(access)) rooms.push("rockwell", "rockwell-announcements");
   // #550: IC Short Sellers (four rooms). One rule for all four; IC-only accounts land on ic-chat first.
   if (icRoomAccess(access)) rooms.push("ic-chat", "ic-webinar", "ic-announcements", "short-selling-news");
+  // #597: IC-only accounts also get the Gainers room (after ic-chat so their default landing room stays ic-chat).
+  if (!gainersBaseAccess(access) && gainersAccess(access)) rooms.push("gainers");
   // #567: The Options Guy Alerts reuses the Rockwell rule (all LB, SS, and Rockwell members).
   if (rockwellRoomAccess(access)) rooms.push("options-alerts");
   // #549: Public Webinar: appended last so nobody's default first room changes.

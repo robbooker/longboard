@@ -11,7 +11,7 @@ export type AppAccessAuth = OwnerCheckAuth & { access: ChatEntitlements };
  * The sidebar's Apps section, the Quad and Six pickers and the apps' own routes all follow it.
  */
 const APP_ACCESS: Record<ChatAppId, (auth: AppAccessAuth) => Promise<boolean>> = {
-  // Admins, the "reader" entitlement (Booker Stock Club) or the Gainers room; never bots.
+  // Non-public signed-in members (LB, SS, club, Rockwell, IC, admins); never bots or public-only guests.
   reader: (auth) => canUseReader(auth.user.id, auth.access),
   // #468: Rob only (CHAT_OWNER_ACCOUNT_ID, lib/chatOwner.ts): not other admins, members, bots or tokens.
   "trading-desk": async (auth) => isChatOwner(auth),

@@ -214,9 +214,9 @@ describe("#550 Access matrix & #549 gates", () => {
     expect(canAccessChatRoom(newsBot, "ic-announcements")).toBe(false);
     expect(canAccessChatRoom(devBot, "short-selling-news")).toBe(false);
 
-    // Default landing room for IC-only is ic-chat; search includes ic-chat and ic-webinar (plus public-webinar);
+    // Default landing room for IC-only is ic-chat; #597 also opens Gainers (read-only); search includes ic-chat and ic-webinar (plus public-webinar);
     // summaries follow Rockwell: allowedSummaryRooms includes ic-chat & ic-webinar while POST /api/chat/summary refuses announcement rooms with 400.
-    expect(allowedChatRooms(icOnly)).toEqual(["ic-chat", "ic-webinar", "ic-announcements", "short-selling-news", "public-webinar"]);
+    expect(allowedChatRooms(icOnly)).toEqual(["ic-chat", "ic-webinar", "ic-announcements", "short-selling-news", "gainers", "public-webinar"]);
     expect(allowedChatSearchRooms(icOnly)).toEqual(["ic-chat", "ic-webinar", "public-webinar"]);
     expect(allowedSummaryRooms(icOnly)).toEqual(expect.arrayContaining(["ic-chat", "ic-webinar"]));
     mocks.auth.mockResolvedValue({ ok: true, user: { id: "ic-1", role: "user" }, access: icOnly });

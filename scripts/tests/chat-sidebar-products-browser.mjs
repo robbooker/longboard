@@ -19,8 +19,8 @@
 //     "Get access to SS Mastermind" and support@robbooker.com; Back to chat returns to /chat;
 //     /chat/access?product=club (owned) redirects to /chat?room=club; /chat/access?product=unknown
 //     shows the general access page.
-//  4. IC-list only member: IC Short Sellers open (with Short Selling News once) and Free Area open;
-//     the other 5 sold products show as locked products; Gainers, Community, Admin hidden.
+//  4. IC-list only member: IC Short Sellers (with Short Selling News once), Gainers (#597), and
+//     Free Area open; the other 5 sold products show as locked products; Community, Admin hidden.
 //  5. Lapsed / annual-tier ShortScout sign-in: keeps Round-2 exception (SS Mastermind locked with
 //     shortscout + ai-insights linking to /api/chat/login/start?room=...); LB Boardroom partly owned
 //     (main locked -> /chat/access?product=lb); IC, Rockwell, Options locked -> /chat/access.
@@ -587,7 +587,7 @@ try {
     await context.close();
   }
 
-  // 4. IC-list only member: IC Short Sellers (with Short Selling News) & Free Area open; other 5 sold products locked.
+  // 4. IC-list only member: IC Short Sellers (with Short Selling News), Gainers (#597), & Free Area open; other 5 sold products locked.
   {
     const { context, page, errors } = await newPage(DESKTOP);
     await context.setCookie({ name: 'lb-chat-session', value: icToken, url: base, httpOnly: true });
@@ -616,13 +616,23 @@ try {
         lockedProductGroup('rockwell', 'Rockwell Team', 'Chat + Webinars'),
         lockedProductGroup('options', 'The Options Guy', 'Alerts'),
         {
+          fold: 'gainers',
+          label: 'Gainers',
+          lockedProduct: false,
+          rows: [
+            ['gainers', 'Alerts', false],
+            ['page:gainers-table', 'Gainers Table', false],
+            ['page:news-feed', 'News Feed', false],
+          ],
+        },
+        {
           fold: 'free',
           label: 'Free Area',
           lockedProduct: false,
           rows: [['public-webinar', 'Public Webinar', false]],
         },
       ],
-      'IC-only member sees IC Short Sellers (with Short Selling News once) & Free Area open, other 5 sold products locked',
+      'IC-only member sees IC Short Sellers (with Short Selling News once), Gainers (#597), & Free Area open, other 5 sold products locked',
     );
 
     assert.deepEqual(errors, [], `IC-only page errors: ${errors.join('; ')}`);
