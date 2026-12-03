@@ -1,0 +1,542 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+const { authMock, adminClientMock, findMemberMock } = vi.hoisted(() => ({
+  authMock: vi.fn(),
+  adminClientMock: vi.fn(),
+  findMemberMock: vi.fn(),
+}));
+
+vi.mock("@/lib/chatAuth", () => ({ requireChatUser: authMock }));
+vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: adminClientMock }));
+vi.mock("@/lib/chatMembers", () => ({ findChatMember: findMemberMock }));
+
+import { POST } from "@/app/api/chat/studio/token/route";
+import { CHAT_OWNER_ENV } from "@/lib/chatOwner";
+import { STAGE_ROOMS } from "@/lib/chatStageLive";
+import { STAGE_BROADCAST_IDENTITY, chatRoomOfStageVideoRoom, stageWebhookChange } from "@/lib/chatStageVideo";
+import type { ChatRoom } from "@/lib/publicChat";
+import {
+  DEFAULT_STUDIO_LAYOUT,
+  DEFAULT_STUDIO_QUALITY,
+  STUDIO_CAMERA_PRESET,
+  STUDIO_HOST_IDENTITY,
+  STUDIO_NAME_MAX_LENGTH,
+  STUDIO_QUALITY_PRESETS,
+  STUDIO_TOKEN_TTL_SECONDS,
+  bpsToMbPerMinute,
+  formatViewerMbPerMinute,
+  isStudioRoom,
+  isStudioWatcherIdentity,
+  parseStudioAttributes,
+  parseStudioLayout,
+  parseStudioQuality,
+  parseStudioRole,
+  parseStudioRoom,
+  qualityLimitationWarnings,
+  resolveStudioComposition,
+  sanitizeStudioName,
+  studioDisplaySurfaceLabel,
+  studioStateToAttributes,
+  studioVideoRoom,
+  summarizeSentVideoTracks,
+  viewerBitrateBps,
+  type StudioLayout,
+  type StudioOutboundStatRow,
+} from "@/lib/studio";
+import { studioGrant, studioWatchAllowed } from "@/lib/studioServer";
+
+const ROB = "77a2d10f-0000-4000-8000-0000000000aa";
+const OTHER_ADMIN = "6ad10d99-0000-4000-8000-0000000000bb";
+const MEMBER_ID = "88b3e210-0000-4000-8000-0000000000cc";
+const LK_URL = "wss://fake.livekit.test";
+const LK_KEY = "APIfakestudiokey";
+const LK_SECRET = "fake-studio-secret-0123456789abcdef";
+
+const adminAccess = { longboard: true, boardroom: true, shortscout: false, admin: true };
+const memberAccess = { longboard: true, boardroom: true, shortscout: false, admin: false };
+
+const robAuth = (id = ROB) => ({
+  ok: true as const,
+  user: { id, email: "rob@example.test", role: "admin" as const },
+  access: adminAccess,
+  serverSession: false,
+});
+
+const postToken = (body: unknown, headers: Record<string, string> = {}) =>
+  new NextRequest("https://chat.robbooker.com/api/chat/studio/token", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      host: "chat.robbooker.com",
+      origin: "https://chat.robbooker.com",
+      ...headers,
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+
+const jwtPayload = (jwt: string) =>
+  JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString("utf8")) as Record<string, unknown>;
+
+describe("studio room isolation from existing stage", () => {
+  it("names rooms 'studio-<slug>' and chatRoomOfStageVideoRoom returns null for all of them", () => {
+    expect(studioVideoRoom("main")).toBe("studio-main");
+    expect(chatRoomOfStageVideoRoom("studio-main")).toBeNull();
+
+    for (const slug of STAGE_ROOMS) {
+      const videoRoom = studioVideoRoom(slug as ChatRoom);
+      expect(videoRoom).toBe(`studio-${slug}`);
+      expect(videoRoom.startsWith("chat-")).toBe(false);
+      expect(chatRoomOfStageVideoRoom(videoRoom)).toBeNull();
+    }
+  });
+
+  it("stageWebhookChange returns null for every webhook event on 'studio-main'", () => {
+    const events = [
+      "ingress_started",
+      "ingress_ended",
+      "room_started",
+      "room_finished",
+      "track_published",
+      "participant_left",
+    ];
+    for (const event of events) {
+      expect(
+        stageWebhookChange({
+          id: `EV_broadcast_${event}`,
+          event,
+          room: "studio-main",
+          participant: STAGE_BROADCAST_IDENTITY,
+        }),
+      ).toBeNull();
+      expect(
+        stageWebhookChange({
+          id: `EV_host_${event}`,
+          event,
+          room: "studio-main",
+          participant: STUDIO_HOST_IDENTITY,
+        }),
+      ).toBeNull();
+    }
+  });
+});
+
+describe("POST /api/chat/studio/token — owner guard, origin check, rooms, grants", () => {
+  beforeEach(() => {
+    vi.stubEnv(CHAT_OWNER_ENV, ROB);
+    vi.stubEnv("LIVEKIT_URL", LK_URL);
+    vi.stubEnv("LIVEKIT_API_KEY", LK_KEY);
+    vi.stubEnv("LIVEKIT_API_SECRET", LK_SECRET);
+    vi.stubEnv("CHAT_STAGE_MODE", "on");
+    adminClientMock.mockReturnValue({});
+    findMemberMock.mockResolvedValue({
+      id: "member-row-1",
+      display_name: "Rob Booker",
+      accepts_requests: true,
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    authMock.mockReset();
+    adminClientMock.mockReset();
+    findMemberMock.mockReset();
+  });
+
+  it("answers the exact same 404 not_found with private, no-store to every non-owner for BOTH host and watch roles", async () => {
+    const nonOwners = [
+      { ok: false, status: 401, error: "unauthenticated" },
+      { ok: false, status: 503, error: "chat_unavailable" },
+      { ...robAuth(), user: { ...robAuth().user, id: OTHER_ADMIN } },
+      {
+        ok: true,
+        user: { id: MEMBER_ID, email: "member@example.test", role: "user" },
+        access: memberAccess,
+        serverSession: false,
+      },
+      { ...robAuth(), access: { ...adminAccess, botRooms: ["developers"] } },
+      { ...robAuth(), apiToken: true },
+      { ...robAuth(), agent: { id: "agent-1" } },
+    ];
+
+    for (const caller of nonOwners) {
+      authMock.mockResolvedValue(caller);
+      for (const role of ["host", "watch"] as const) {
+        const res = await POST(postToken({ room: "main", role }));
+        expect(res.status).toBe(404);
+        expect(res.headers.get("cache-control")).toBe("private, no-store");
+        expect(await res.json()).toEqual({ error: "not_found" });
+      }
+    }
+  });
+
+  it("fails closed with 404 when CHAT_OWNER_ACCOUNT_ID is unset or malformed", async () => {
+    authMock.mockResolvedValue(robAuth());
+    for (const badOwner of ["", "not-a-uuid"]) {
+      vi.stubEnv(CHAT_OWNER_ENV, badOwner);
+      for (const role of ["host", "watch"] as const) {
+        const res = await POST(postToken({ room: "main", role }));
+        expect(res.status).toBe(404);
+        expect(await res.json()).toEqual({ error: "not_found" });
+      }
+    }
+  });
+
+  it("studioWatchAllowed returns true only for the configured owner with stage-room access", () => {
+    const env = { [CHAT_OWNER_ENV]: ROB };
+    expect(studioWatchAllowed(robAuth(), "main", env)).toBe(true);
+    expect(studioWatchAllowed(robAuth(), "gainers", env)).toBe(false);
+    expect(
+      studioWatchAllowed(
+        {
+          ok: true,
+          user: { id: MEMBER_ID, email: "m@example.test", role: "user" },
+          access: memberAccess,
+          serverSession: false,
+        },
+        "main",
+        env,
+      ),
+    ).toBe(false);
+    expect(studioWatchAllowed({ ok: false, status: 401, error: "unauthenticated" }, "main", env)).toBe(false);
+  });
+
+  it("applies stageOriginAllowed and rejects cross-origin or headerless requests with 403", async () => {
+    authMock.mockResolvedValue(robAuth());
+    const badOrigin = await POST(postToken({ room: "main", role: "host" }, { origin: "https://evil.test" }));
+    expect(badOrigin.status).toBe(403);
+    expect(await badOrigin.json()).toEqual({ error: "origin_not_allowed" });
+
+    const bare = new NextRequest("https://chat.robbooker.com/api/chat/studio/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", host: "chat.robbooker.com" },
+      body: JSON.stringify({ room: "main", role: "host" }),
+    });
+    const noOrigin = await POST(bare);
+    expect(noOrigin.status).toBe(403);
+    expect(await noOrigin.json()).toEqual({ error: "origin_not_allowed" });
+  });
+
+  it("rejects malformed bodies, invalid roles, and invalid/non-stage rooms", async () => {
+    authMock.mockResolvedValue(robAuth());
+
+    expect((await POST(postToken("not-json"))).status).toBe(400);
+    expect((await POST(postToken({ room: "main", role: "admin" }))).status).toBe(400);
+    expect((await POST(postToken({ room: "", role: "host" }))).status).toBe(400);
+    expect((await POST(postToken({ role: "host" }))).status).toBe(400);
+    expect((await POST(postToken({ room: "no-such-room", role: "host" }))).status).toBe(400);
+
+    // Valid chat rooms that are NOT in STAGE_ROOMS must be rejected.
+    for (const nonStage of ["gainers", "whats-new", "lb-announcements", "lb-recordings", "webinars", "options-alerts"]) {
+      for (const role of ["host", "watch"] as const) {
+        const res = await POST(postToken({ room: nonStage, role }));
+        expect(res.status).toBe(404);
+        expect(await res.json()).toEqual({ error: "stage_not_offered" });
+      }
+    }
+  });
+
+  it("answers 404 video_off when LiveKit config is missing or CHAT_STAGE_MODE=off", async () => {
+    authMock.mockResolvedValue(robAuth());
+    vi.stubEnv("LIVEKIT_API_SECRET", "");
+    const missing = await POST(postToken({ room: "main", role: "host" }));
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: "video_off" });
+
+    vi.stubEnv("LIVEKIT_API_SECRET", LK_SECRET);
+    vi.stubEnv("CHAT_STAGE_MODE", "off");
+    const off = await POST(postToken({ room: "main", role: "watch" }));
+    expect(off.status).toBe(404);
+    expect(await off.json()).toEqual({ error: "video_off" });
+  });
+
+  it("mints host and watch tokens with exact grants, identities, display name, TTL, and no secret leakage", async () => {
+    const ownerId = "11111111-1111-4111-8111-111111111111";
+    vi.stubEnv(CHAT_OWNER_ENV, ownerId);
+    authMock.mockResolvedValue(robAuth(ownerId));
+
+    const before = Math.floor(Date.now() / 1000);
+    const hostRes = await POST(postToken({ room: "club", role: "host" }));
+    expect(hostRes.status).toBe(200);
+    expect(hostRes.headers.get("cache-control")).toBe("private, no-store");
+    const hostJson = (await hostRes.json()) as { url: string; token: string };
+    expect(hostJson.url).toBe(LK_URL);
+    expect(hostJson.token).not.toContain(LK_SECRET);
+
+    const hostClaims = jwtPayload(hostJson.token);
+    expect(hostClaims.sub).toBe(STUDIO_HOST_IDENTITY);
+    expect(hostClaims.iss).toBe(LK_KEY);
+    expect(hostClaims.video).toEqual(studioGrant("club", "host"));
+    expect(hostClaims.video).toEqual({
+      room: "studio-club",
+      roomJoin: true,
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: true,
+      canUpdateOwnMetadata: true,
+    });
+    expect((hostClaims.exp as number) - before).toBeGreaterThanOrEqual(STUDIO_TOKEN_TTL_SECONDS - 5);
+    expect((hostClaims.exp as number) - before).toBeLessThanOrEqual(STUDIO_TOKEN_TTL_SECONDS + 5);
+
+    const watchRes1 = await POST(postToken({ room: "club", role: "watch" }));
+    const watchRes2 = await POST(postToken({ room: "club", role: "watch" }));
+    expect(watchRes1.status).toBe(200);
+    expect(watchRes2.status).toBe(200);
+    const watchJson1 = (await watchRes1.json()) as { url: string; token: string };
+    const watchJson2 = (await watchRes2.json()) as { url: string; token: string };
+
+    const watchClaims1 = jwtPayload(watchJson1.token);
+    const watchClaims2 = jwtPayload(watchJson2.token);
+    expect(watchClaims1.sub).toMatch(/^studio-watch-[0-9a-f]{8}$/);
+    expect(watchClaims2.sub).toMatch(/^studio-watch-[0-9a-f]{8}$/);
+    expect(watchClaims1.sub).not.toBe(watchClaims2.sub);
+    expect(watchClaims1.name).toBe("Rob Booker");
+    expect(watchClaims1.video).toEqual(studioGrant("club", "watch"));
+    // Watch can NEVER publish media, publish data, or update metadata/attributes.
+    expect(watchClaims1.video).toEqual({
+      room: "studio-club",
+      roomJoin: true,
+      canPublish: false,
+      canSubscribe: true,
+      canPublishData: false,
+      canUpdateOwnMetadata: false,
+    });
+    expect((watchClaims1.exp as number) - before).toBeGreaterThanOrEqual(STUDIO_TOKEN_TTL_SECONDS - 5);
+    expect((watchClaims1.exp as number) - before).toBeLessThanOrEqual(STUDIO_TOKEN_TTL_SECONDS + 5);
+
+    for (const forbidden of [
+      "roomAdmin",
+      "roomCreate",
+      "roomList",
+      "roomRecord",
+      "ingressAdmin",
+      "hidden",
+      "recorder",
+    ]) {
+      expect((hostClaims.video as Record<string, unknown>)[forbidden]).toBeUndefined();
+      expect((watchClaims1.video as Record<string, unknown>)[forbidden]).toBeUndefined();
+    }
+  });
+
+  it("rate limits excessive token requests per account", async () => {
+    const rateOwnerId = "22222222-2222-4222-8222-222222222222";
+    vi.stubEnv(CHAT_OWNER_ENV, rateOwnerId);
+    authMock.mockResolvedValue(robAuth(rateOwnerId));
+
+    for (let i = 0; i < 20; i++) {
+      expect((await POST(postToken({ room: "main", role: "host" }))).status).toBe(200);
+    }
+    const limited = await POST(postToken({ room: "main", role: "host" }));
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: "rate_limited" });
+  });
+});
+
+describe("studio pure helpers — layout, attributes, presets, MB-per-viewer math", () => {
+  it("resolves effective composition from layout and active tracks", () => {
+    const allLayouts: StudioLayout[] = ["screen-corner", "side", "camera"];
+
+    // Neither track -> empty regardless of layout.
+    for (const layout of allLayouts) {
+      expect(resolveStudioComposition(layout, { hasCamera: false, hasScreen: false })).toBe("empty");
+    }
+    // No screen share -> camera fills picture regardless of layout.
+    for (const layout of allLayouts) {
+      expect(resolveStudioComposition(layout, { hasCamera: true, hasScreen: false })).toBe("camera-only");
+    }
+    // Camera off, screen on -> screen fills picture regardless of layout.
+    for (const layout of allLayouts) {
+      expect(resolveStudioComposition(layout, { hasCamera: false, hasScreen: true })).toBe("screen-only");
+    }
+    // Both tracks present -> host's layout applies.
+    expect(resolveStudioComposition("screen-corner", { hasCamera: true, hasScreen: true })).toBe("screen-corner");
+    expect(resolveStudioComposition("side", { hasCamera: true, hasScreen: true })).toBe("side");
+    expect(resolveStudioComposition("camera", { hasCamera: true, hasScreen: true })).toBe("camera-only");
+  });
+
+  it("round-trips broadcast state through host participant attributes", () => {
+    const started = 1764765600123;
+    const attrs = studioStateToAttributes({
+      live: true,
+      startedAt: started,
+      layout: "side",
+      name: "  Rob   Booker \n Host ",
+    });
+    expect(attrs).toEqual({
+      live: "1",
+      startedAt: String(started),
+      layout: "side",
+      name: "Rob Booker Host",
+    });
+    expect(parseStudioAttributes(attrs)).toEqual({
+      live: true,
+      startedAt: started,
+      layout: "side",
+      name: "Rob Booker Host",
+    });
+
+    const offAttrs = studioStateToAttributes({
+      live: false,
+      startedAt: started,
+      layout: "camera",
+      name: "",
+    });
+    expect(offAttrs).toEqual({ live: "0", startedAt: "", layout: "camera", name: "" });
+    expect(parseStudioAttributes(offAttrs)).toEqual({
+      live: false,
+      startedAt: null,
+      layout: "camera",
+      name: "",
+    });
+
+    expect(parseStudioAttributes(undefined)).toEqual({
+      live: false,
+      startedAt: null,
+      layout: DEFAULT_STUDIO_LAYOUT,
+      name: "",
+    });
+    expect(sanitizeStudioName("a".repeat(200))).toHaveLength(STUDIO_NAME_MAX_LENGTH);
+  });
+
+  it("exposes exact screen quality presets and camera preset", () => {
+    expect(DEFAULT_STUDIO_QUALITY).toBe("standard");
+    expect(parseStudioQuality("sharp")).toBe("sharp");
+    expect(parseStudioQuality("unknown")).toBe("standard");
+
+    expect(STUDIO_QUALITY_PRESETS.sharp).toMatchObject({
+      width: 3840,
+      height: 2160,
+      fps: 15,
+      maxBitrateBps: 6_000_000,
+      contentHint: "detail",
+      degradationPreference: "maintain-resolution",
+    });
+    expect(STUDIO_QUALITY_PRESETS.standard).toMatchObject({
+      width: 2560,
+      height: 1440,
+      fps: 15,
+      maxBitrateBps: 3_000_000,
+      contentHint: "detail",
+      degradationPreference: "maintain-resolution",
+    });
+    expect(STUDIO_QUALITY_PRESETS.light).toMatchObject({
+      width: 1920,
+      height: 1080,
+      fps: 15,
+      maxBitrateBps: 1_500_000,
+      contentHint: "detail",
+      degradationPreference: "maintain-resolution",
+    });
+    expect(STUDIO_CAMERA_PRESET).toEqual({
+      width: 1280,
+      height: 720,
+      fps: 30,
+      maxBitrateBps: 1_700_000,
+      simulcast: true,
+    });
+  });
+
+  it("computes viewer bitrate (top camera simulcast layer + screen + audio) and MB per viewer per minute", () => {
+    const rows: StudioOutboundStatRow[] = [
+      // Camera simulcast: 3 layers (f=720p, h=360p, q=180p) -> only 720p (1.5 Mbps) counts for a full-size viewer.
+      {
+        trackSid: "TR_cam",
+        source: "camera",
+        kind: "video",
+        width: 1280,
+        height: 720,
+        fps: 30,
+        bitrateBps: 1_500_000,
+        qualityLimitationReason: "none",
+      },
+      {
+        trackSid: "TR_cam",
+        source: "camera",
+        kind: "video",
+        width: 640,
+        height: 360,
+        fps: 30,
+        bitrateBps: 450_000,
+        qualityLimitationReason: "none",
+      },
+      {
+        trackSid: "TR_cam",
+        source: "camera",
+        kind: "video",
+        width: 320,
+        height: 180,
+        fps: 15,
+        bitrateBps: 150_000,
+        qualityLimitationReason: "none",
+      },
+      // Screen share: single layer (2.4 Mbps)
+      {
+        trackSid: "TR_screen",
+        source: "screen_share",
+        kind: "video",
+        width: 2560,
+        height: 1440,
+        fps: 15,
+        bitrateBps: 2_400_000,
+        qualityLimitationReason: "bandwidth",
+      },
+      // Mic + tab audio (100 kbps total)
+      {
+        trackSid: "TR_mic",
+        source: "microphone",
+        kind: "audio",
+        width: null,
+        height: null,
+        fps: null,
+        bitrateBps: 40_000,
+        qualityLimitationReason: null,
+      },
+      {
+        trackSid: "TR_screen_audio",
+        source: "screen_share_audio",
+        kind: "audio",
+        width: null,
+        height: null,
+        fps: null,
+        bitrateBps: 60_000,
+        qualityLimitationReason: null,
+      },
+    ];
+
+    // Top camera (1.5M) + screen (2.4M) + audio (0.1M) = 4.0 Mbps (excludes 450k + 150k lower simulcast layers).
+    const vBps = viewerBitrateBps(rows);
+    expect(vBps).toBe(4_000_000);
+
+    // 1 Mbps = 7.5 MB/min; 4 Mbps = 30 MB/min.
+    expect(bpsToMbPerMinute(1_000_000)).toBeCloseTo(7.5, 6);
+    expect(bpsToMbPerMinute(vBps)).toBeCloseTo(30, 6);
+    expect(formatViewerMbPerMinute(vBps)).toBe("about 30 MB per viewer per minute");
+    expect(formatViewerMbPerMinute(50_000)).toBe("about 0.4 MB per viewer per minute");
+    expect(formatViewerMbPerMinute(0)).toBe("—");
+
+    expect(qualityLimitationWarnings(rows)).toEqual(["Upload bandwidth is limiting video quality"]);
+    expect(summarizeSentVideoTracks(rows)).toEqual(["Camera 1280×720 @ 30 fps", "Screen 2560×1440 @ 15 fps"]);
+  });
+
+  it("parses roles, rooms, layouts, watcher identities, and display surface labels", () => {
+    expect(parseStudioRole("host")).toBe("host");
+    expect(parseStudioRole("watch")).toBe("watch");
+    expect(parseStudioRole("viewer")).toBeNull();
+
+    expect(isStudioRoom("main")).toBe(true);
+    expect(isStudioRoom("gainers")).toBe(false);
+    expect(parseStudioRoom("club")).toBe("club");
+    expect(parseStudioRoom("lb-recordings")).toBeNull();
+
+    expect(parseStudioLayout("side")).toBe("side");
+    expect(parseStudioLayout("bogus")).toBe("screen-corner");
+
+    expect(isStudioWatcherIdentity("studio-watch-12ab34cd")).toBe(true);
+    expect(isStudioWatcherIdentity("studio-host")).toBe(false);
+
+    expect(studioDisplaySurfaceLabel("monitor")).toBe("screen");
+    expect(studioDisplaySurfaceLabel("window")).toBe("window");
+    expect(studioDisplaySurfaceLabel("browser")).toBe("tab");
+    expect(studioDisplaySurfaceLabel(undefined)).toBe("screen");
+  });
+});
