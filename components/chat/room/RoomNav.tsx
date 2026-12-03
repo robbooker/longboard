@@ -28,6 +28,8 @@ const GoLiveNav = dynamic(() => import("./GoLiveNav"));
 
 // #546: room navigation groups live in lib/chatSidebarGroups.ts (shared with RoomQuickSwitcher).
 const WHATS_NEW_LABEL = CHAT_ROOMS.find((option) => option.slug === SIDEBAR_TOP_ROOM)?.label ?? "What's New?";
+// #601: remember sidebar scrollTop across room-view remounts and hidden <Activity> switches.
+const savedNavScrollTop = { desktop: 0, phone: 0 };
 
 /** Short sidebar name: the group heading already names the product. */
 function NavRoomLabel({ slug, label, short }: { slug: string; label: string; short?: string }) {
@@ -228,6 +230,23 @@ function RoomNav({
     }
     setDrafts((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
   }, [phone, mobileNavOpen, member, allowedRooms]);
+  // #601: restore the sidebar's last scroll position on mount, when the list opens, or when a kept room view becomes visible.
+  useLayoutEffect(() => {
+    const node = navRef.current;
+    if (!node) return;
+    const slot = phone ? "phone" : "desktop";
+    // Only a visible list can take a scroll position (a closed compact list is display:none),
+    // so this runs again when the list opens. Zero is restored too: it is the member's latest choice.
+    if (node.clientHeight > 0) node.scrollTop = savedNavScrollTop[slot];
+    const onScroll = () => {
+      if (node.clientHeight > 0) savedNavScrollTop[slot] = node.scrollTop;
+    };
+    node.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      if (node.clientHeight > 0) savedNavScrollTop[slot] = node.scrollTop;
+      node.removeEventListener("scroll", onScroll);
+    };
+  }, [navRef, phone, mobileNavOpen]);
   const searchButton = (
     <button
       type="button"

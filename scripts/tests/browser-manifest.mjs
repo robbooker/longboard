@@ -247,6 +247,8 @@ export const TESTS = [
   { name: 'chat-pinned-message-jump' },
   { name: 'chat-pinned-unread' },
   { name: 'chat-sidebar-fold' },
+  // #601: clicking an unread room, folded section header, or DM keeps the sidebar's scroll position.
+  { name: 'chat-sidebar-scroll-keep' },
   { name: 'chat-column-resize' },
   { name: 'chat-photo-next', env: ['attachments'], timeout: 300 },
   { name: 'chat-pins' },
