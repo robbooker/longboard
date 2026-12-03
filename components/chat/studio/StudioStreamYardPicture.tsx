@@ -4,7 +4,7 @@
 // and access check). Only the picture is drawn here, so the sound is the viewing page's own single
 // mute and volume from the first moment: whatever the viewer chose while watching a Studio broadcast
 // still holds when the page switches to StreamYard, and the other way round.
-import { useEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useRef, type RefObject } from "react";
 import type { ChatRoom } from "@/lib/publicChat";
 import type { StageState } from "@/lib/chatStageMode";
 import { useStageLink } from "../stage/useStageLink";
@@ -52,6 +52,32 @@ export default function StudioStreamYardPicture({
     resume: true,
     seat: 1,
   });
+  // The sound element is held at the viewer's own mute and volume whatever the connection does to
+  // it: set as it mounts, again whenever the viewer changes them, and put back at once if anything
+  // else changes it (the video library un-mutes an element, at full volume, when a track attaches,
+  // which can be before the connection has been told the volume).
+  const sound = useRef({ muted: !listening || volume === 0, volume });
+  sound.current = { muted: !listening || volume === 0, volume };
+  const holdSound = useCallback((el: HTMLAudioElement) => {
+    if (el.muted !== sound.current.muted) el.muted = sound.current.muted;
+    if (el.volume !== sound.current.volume) el.volume = sound.current.volume;
+  }, []);
+  const setAudio = useCallback(
+    (el: HTMLAudioElement | null) => {
+      audioRef.current = el;
+      if (el) holdSound(el);
+    },
+    [holdSound],
+  );
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    holdSound(el);
+    const keep = () => holdSound(el);
+    el.addEventListener("volumechange", keep);
+    return () => el.removeEventListener("volumechange", keep);
+  }, [holdSound, wanted, volume, listening]);
+
   const report = useRef(onFeed);
   report.current = onFeed;
   useEffect(() => report.current({ live: picture, viewers: picture ? viewers : null }), [picture, viewers]);
@@ -64,7 +90,7 @@ export default function StudioStreamYardPicture({
         <>
           {/* The picture. Its own sound is off: the sound plays through the audio element. */}
           <video ref={videoRef} className={styles.videoFull} aria-label="Live broadcast" autoPlay playsInline muted hidden={!picture} />
-          <audio ref={audioRef} autoPlay hidden />
+          <audio ref={setAudio} autoPlay hidden muted={!listening || volume === 0} />
         </>
       )}
       {picture && audioBlocked && (

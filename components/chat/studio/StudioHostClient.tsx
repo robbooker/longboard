@@ -591,7 +591,7 @@ function StudioHostInner({
       setCopiedLink(true);
       copyTimer("link", () => setCopiedLink(false));
     } catch {
-      setError(`Watch link: ${watchUrl}`);
+      if (copyMounted.current) setError(`Watch link: ${watchUrl}`);
     }
   };
 
@@ -603,7 +603,7 @@ function StudioHostInner({
       setCopiedReadings(true);
       copyTimer("readings", () => setCopiedReadings(false));
     } catch {
-      setError("Could not copy readings to clipboard.");
+      if (copyMounted.current) setError("Could not copy readings to clipboard.");
     }
   };
 
@@ -616,7 +616,7 @@ function StudioHostInner({
       setCopiedWatchers(true);
       copyTimer("watchers", () => setCopiedWatchers(false));
     } catch {
-      setError("Could not copy watcher list to clipboard.");
+      if (copyMounted.current) setError("Could not copy watcher list to clipboard.");
     }
   };
 
