@@ -567,19 +567,27 @@ function StudioHostInner({
 
   // "Copied" notes: one timer per button, replaced on a second press and cleared when the page goes.
   const copyTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const copyMounted = useRef(true);
   const copyTimer = (key: string, done: () => void) => {
+    // The clipboard answers later: by then the page may be gone, and no timer is started.
+    if (!copyMounted.current) return;
     clearTimeout(copyTimers.current[key]);
     copyTimers.current[key] = setTimeout(done, 2200);
   };
   useEffect(() => {
+    copyMounted.current = true;
     const timers = copyTimers.current;
-    return () => Object.values(timers).forEach(clearTimeout);
+    return () => {
+      copyMounted.current = false;
+      Object.values(timers).forEach(clearTimeout);
+    };
   }, []);
 
   const handleCopyWatchLink = async () => {
     const watchUrl = `${window.location.origin}/chat/studio/watch?room=${room}`;
     try {
       await navigator.clipboard.writeText(watchUrl);
+      if (!copyMounted.current) return;
       setCopiedLink(true);
       copyTimer("link", () => setCopiedLink(false));
     } catch {
@@ -591,6 +599,7 @@ function StudioHostInner({
     const text = formatStudioQualityReadingsForCopy(qualityReadings);
     try {
       await navigator.clipboard.writeText(text);
+      if (!copyMounted.current) return;
       setCopiedReadings(true);
       copyTimer("readings", () => setCopiedReadings(false));
     } catch {
@@ -603,6 +612,7 @@ function StudioHostInner({
     const text = watchers.map((w) => w.name).join("\n");
     try {
       await navigator.clipboard.writeText(text);
+      if (!copyMounted.current) return;
       setCopiedWatchers(true);
       copyTimer("watchers", () => setCopiedWatchers(false));
     } catch {

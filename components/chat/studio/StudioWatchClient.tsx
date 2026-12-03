@@ -1,7 +1,7 @@
 "use client";
 // Watch page UI for /chat/studio/watch?room=<slug> (future members' viewing page; owner-only for now).
 // Nothing connects to LiveKit on page load: connects only after the user presses Join (once, so sound can start).
-// Shows whichever source is live: Studio (wins if both are live), StreamYard (reusing StageVideo/useStageLink),
+// Shows whichever source is live: Studio (wins if both are live), StreamYard (today's connection through useStageLink, drawn by StudioStreamYardPicture),
 // or waiting — switching automatically without a reload.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ChatBootstrap } from "@/lib/chatBootstrapTypes";
@@ -16,11 +16,11 @@ import { useChatTheme } from "../room/useChatTheme";
 import StageHands from "../stage/StageHands";
 import handStyles from "../stage/StageHands.module.css";
 import StageStockPanel from "../stage/StageStockPanel";
-import StageVideo from "../stage/StageVideo";
 import { useStageHand } from "../stage/useStageHand";
 import publicStyles from "../PublicChat.module.css";
 import StudioChatPane from "./StudioChatPane";
 import StudioStagePicture from "./StudioStagePicture";
+import StudioStreamYardPicture from "./StudioStreamYardPicture";
 import styles from "./Studio.module.css";
 import { useStudioHand } from "./useStudioHand";
 import { useStudioPhone } from "./useStudioPhone";
@@ -115,7 +115,7 @@ function StudioWatchInner({
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState("");
 
-  // StreamYard player feed state (when StageVideo is mounted) + local elapsed start time.
+  // StreamYard player feed state (from StudioStreamYardPicture) + local elapsed start time.
   const [stageFeed, setStageFeed] = useState<{ live: boolean; viewers: number | null }>({
     live: false,
     viewers: null,
@@ -317,43 +317,8 @@ function StudioWatchInner({
     }
   };
 
-  // The StreamYard player (StageVideo) keeps its own sound state and always starts at full volume.
-  // So a viewer's choice survives a switch between the two sources, their choice is put on that
-  // player's own volume slider once it is playing, and what they then change there is read back.
-  const streamYardWrapRef = useRef<HTMLDivElement>(null);
-  const streamYardSoundSet = useRef(false);
-  const streamYardShown = joined && isStreamYardLive;
-  const streamYardSlider = () =>
-    streamYardWrapRef.current?.querySelector<HTMLInputElement>('input[type="range"][aria-label="Volume"]') ?? null;
-  useEffect(() => {
-    if (!streamYardShown) {
-      streamYardSoundSet.current = false;
-      return;
-    }
-    if (streamYardSoundSet.current || !stageFeed.live) return;
-    const slider = streamYardSlider();
-    if (!slider || slider.disabled) return;
-    streamYardSoundSet.current = true;
-    const wanted = String(volumeRef.current);
-    if (Number(slider.value) === Number(wanted)) return;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(slider, wanted);
-    slider.dispatchEvent(new Event("input", { bubbles: true }));
-  }, [streamYardShown, stageFeed.live]);
-  const readStreamYardSound = () => {
-    // After the player has handled the click or the slider move.
-    setTimeout(() => {
-      const slider = streamYardSlider();
-      if (!slider || slider.disabled || !streamYardSoundSet.current) return;
-      const next = Number(slider.value);
-      if (!Number.isFinite(next)) return;
-      if (next === 0) setMuted(true);
-      else {
-        setVolume(next);
-        setMuted(false);
-      }
-    }, 0);
-  };
-
+  // The picture is playing here, from either source.
+  const pictureLive = isStudioLive || (joined && isStreamYardLive && stageFeed.live);
   const silent = muted || volume === 0;
   const watchingLabel = !joined
     ? isStreamYardLive
@@ -474,26 +439,23 @@ function StudioWatchInner({
         <audio ref={micAudioRef} autoPlay hidden />
         <audio ref={screenAudioRef} autoPlay hidden />
 
-        {joined && isStreamYardLive ? (
-          <div
-            className={styles.streamYardPlayerWrap}
-            data-studio-streamyard-player
-            ref={streamYardWrapRef}
-            onInputCapture={readStreamYardSound}
-            onClickCapture={readStreamYardSound}
-          >
-            <StageVideo
-              roomId={room}
-              roomLabel={roomLabel}
-              admin={false}
+        <div className={styles.player} data-live={pictureLive ? "true" : undefined}>
+          {joined && isStreamYardLive ? (
+            <StudioStreamYardPicture
+              room={room}
               video={stageVideo}
               stageState={stage.state}
               onStageRefresh={stage.refresh}
+              volume={effectiveVolume}
+              listening={effectiveVolume > 0}
+              areaRef={areaRef}
               onFeed={setStageFeed}
+              onSoundWanted={() => {
+                setMuted(false);
+                if (volume === 0) setVolume(1);
+              }}
             />
-          </div>
-        ) : (
-          <div className={styles.player} data-live={isStudioLive ? "true" : undefined}>
+          ) : (
             <StudioStagePicture
               areaRef={areaRef}
               cameraTrack={isStudioLive ? snapshot.cameraTrack : null}
@@ -564,6 +526,7 @@ function StudioWatchInner({
                 </div>
               }
             />
+          )}
 
             <div className={styles.playerControls}>
               <button
@@ -601,26 +564,25 @@ function StudioWatchInner({
                 }}
               />
 
-              <div className={styles.scrub} data-off={!isStudioLive ? "true" : undefined} aria-hidden="true">
+              <div className={styles.scrub} data-off={!pictureLive ? "true" : undefined} aria-hidden="true">
                 <span className={styles.scrubFill} />
               </div>
 
-              <span className={`${styles.mono} ${styles.scrubLabel}`} data-off={!isStudioLive ? "true" : undefined}>
-                {isStudioLive ? "LIVE" : connectionState === "reconnecting" ? "RECONNECTING" : "WAITING"}
+              <span className={`${styles.mono} ${styles.scrubLabel}`} data-off={!pictureLive ? "true" : undefined}>
+                {pictureLive ? "LIVE" : connectionState === "reconnecting" ? "RECONNECTING" : "WAITING"}
               </span>
 
               <button
                 type="button"
                 className={styles.playerButton}
                 aria-label={full ? "Leave full screen" : "Full screen"}
-                disabled={!isStudioLive}
+                disabled={!pictureLive}
                 onClick={toggleFull}
               >
                 {full ? "Exit full screen" : "Full screen"}
               </button>
             </div>
           </div>
-        )}
 
         <div className={styles.stagePanelSlot}>
           <StageStockPanel

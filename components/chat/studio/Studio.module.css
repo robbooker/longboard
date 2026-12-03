@@ -27,7 +27,7 @@
   --studio-font-mono: var(--font-chat-terminal), "JetBrains Mono", ui-monospace, monospace;
   --studio-chat-width: 340px;
 
-  /* Map --stage-* tokens so imported StageVideo, StageStockPanel, StageOnScreenControl, StageHands,
+  /* Map --stage-* tokens so imported StageStockPanel, StageOnScreenControl, StageHands,
      and HostPanelPolls follow the member's chat theme cleanly without touching shared CSS. */
   --stage-page: var(--studio-page);
   --stage-panel: var(--studio-panel);
@@ -731,16 +731,6 @@
   font-weight: 600;
 }
 
-/* Wrapper around imported StageVideo (cancels its 6px outer margin to align with --studio-width) */
-.streamYardPlayerWrap {
-  display: flex;
-  flex-direction: column;
-}
-
-.streamYardPlayerWrap > div {
-  margin: 0;
-}
-
 /* Wrapper around imported StageStockPanel */
 .stagePanelSlot {
   display: flex;
@@ -1047,12 +1037,6 @@
 }
 
 .root[data-studio-phone="true"] .player {
-  border-inline: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-.root[data-studio-phone="true"] .streamYardPlayerWrap > div {
   border-inline: 0;
   border-radius: 0;
   box-shadow: none;
