@@ -42,6 +42,11 @@ const nextConfig = {
         source: '/morning-process',
         destination: '/morning-process.html',
       },
+      {
+        // #598: Rob's public essay "How to Become a Trader" (a plain static page, no sign-in).
+        source: '/identity',
+        destination: '/identity/index.html',
+      },
     ];
   },
 };
