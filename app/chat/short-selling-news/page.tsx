@@ -5,6 +5,7 @@ import { requireShortSellingNewsAccess } from "@/lib/shortSellingNews/access";
 import { loadShortSellingReports } from "@/lib/shortSellingNews/load";
 import { REPORT_DISCLAIMER } from "@/lib/shortSellingNews/parse";
 import ReportArticle, { cardCountsLine, splitDateLabel } from "./ReportArticle";
+import ChatUsageBeacon from "@/components/chat/ChatUsageBeacon";
 import styles from "./shortSellingNews.module.css";
 
 export const dynamic = "force-dynamic";
@@ -44,6 +45,7 @@ export default async function ShortSellingNewsPage({
 
   return (
     <div className={`${styles.root} ${ssnHead.variable} ${ssnUi.variable}`}>
+      <ChatUsageBeacon feature="short-selling-news-pages" />
       <div className={styles.container}>
         <header className={styles.header}>
           <div className={styles.topStrip}>

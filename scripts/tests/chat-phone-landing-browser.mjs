@@ -25,7 +25,7 @@ try{
  await page.evaluateOnNewDocument(()=>{
   sessionStorage.setItem('longboard-chat-timings-v1','1');
   window.__beacons=[];const send=navigator.sendBeacon.bind(navigator);
-  navigator.sendBeacon=(url,data)=>{data.text().then(t=>window.__beacons.push(t));return send(url,data);};
+  navigator.sendBeacon=(url,data)=>{if(String(url).includes('/api/chat/timings'))data.text().then(t=>window.__beacons.push(t));return send(url,data);};
  });
  const nav='nav[aria-label="Chat rooms"]',section='section[aria-label="Rob Booker Chat"]',list=`${section} [role="log"]`;
  const back='button[aria-label="Back to all chats"]';

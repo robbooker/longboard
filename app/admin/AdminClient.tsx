@@ -347,6 +347,7 @@ export default function AdminClient({
           <Link href="/admin/morning-email" style={subNavBtn}>Morning Email →</Link>
           <Link href="/admin/runner-watch" style={subNavBtn}>Runner Watch →</Link>
           <Link href="/admin/webinar-schedule" style={subNavBtn}>Webinar Schedule →</Link>
+          <Link href="/admin/usage" style={subNavBtn}>Usage →</Link>
           <Link href="/admin/audit" style={subNavBtn}>Audit Log →</Link>
         </div>
       </div>

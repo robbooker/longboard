@@ -25,6 +25,8 @@ import StageWatchLive from "./StageWatchLive";
 import { useDmSound } from "./hooks/useDmSound";
 import { CARD_COMPONENTS } from "./cards/cardComponents";
 import { isChatAppId } from "@/lib/chatApps";
+import { CHAT_PHONE_QUERY } from "@/lib/chatPhoneNav";
+import { noteFeature } from "@/lib/chatUsage";
 import {
   SIX_COLUMNS,
   isEvenSixWidths,
@@ -235,6 +237,8 @@ function SixContents(props: PublicChatProps) {
     widthsKey = sixWidthsStorageKey(props.accountId);
   const { observe } = useDmSound(props.bootstrap!.member!.id);
   useEffect(() => {
+    noteFeature("six-layout");
+    noteFeature(window.matchMedia(CHAT_PHONE_QUERY).matches ? "device:phone" : "device:desktop");
     const media = matchMedia("(max-width:760px)");
     const update = () => setMobile(media.matches);
     update();

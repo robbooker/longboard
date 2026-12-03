@@ -34,6 +34,8 @@ import { useNewestRowVisible } from "./hooks/useNewestRowVisible";
 import { resetChatRowWindow, watchChatRowWindow } from "@/lib/chatRowWindow";
 import { useMobileKeyboardDismiss } from "./hooks/useMobileKeyboardDismiss";
 import { chatTimingSendShown, chatTimingSendStart, useChatTimings } from "./room/useChatTimings";
+import { noteFeature } from "@/lib/chatUsage";
+import { featureKeyForChatPage } from "@/lib/chatUsageKeys";
 import RoomMessagePins from "./RoomMessagePins";
 import { useRoomMessagePins } from "./hooks/useRoomMessagePins";
 import type { RoomMessagePin } from "@/lib/chatRoomMessagePins";
@@ -1532,6 +1534,17 @@ function PublicChatContent({
     openingPending,
     openingCancelled,
   });
+  // NEON-595: record which room, page, DM, search or reply panel this member opens.
+  useEffect(() => {
+    if (!accountId || pane?.visible === false) return;
+    if (inlineDm || pane?.conversationId) return void noteFeature("direct-messages");
+    if (pageShown && chatPage) return void noteFeature(featureKeyForChatPage(chatPage.id, shownPage));
+    if (searchActive) return void noteFeature("search");
+    if (!roomDenied && !(phone && mobileNavOpen)) noteFeature(`room:${room}`);
+  }, [accountId, pane?.visible, pane?.conversationId, inlineDm, pageShown, chatPage, shownPage, searchActive, roomDenied, phone, mobileNavOpen, room]);
+  useEffect(() => {
+    if (accountId && !roomDenied && !noReplies && replyTarget && !inlineDm) noteFeature("reply-panel");
+  }, [accountId, roomDenied, noReplies, replyTarget, inlineDm]);
   const openPinnedMessage = useCallback(
     async (pin: RoomMessagePin, trigger: HTMLButtonElement) => {
       cancelPinJump();
@@ -3510,7 +3523,11 @@ export default function PublicChat(props: PublicChatProps) {
   const initialPhoneList = useRef(props.phoneList === true);
   useEffect(() => {
     initialPhoneList.current = false;
-  }, []);
+    if (!props.pane && props.accountId) {
+      noteFeature(window.matchMedia(CHAT_PHONE_QUERY).matches ? "device:phone" : "device:desktop");
+      if (props.popout) noteFeature("popout");
+    }
+  }, [props.pane, props.accountId, props.popout]);
   useLayoutEffect(() => {
     if (props.pane || props.popout) return;
     const media = window.matchMedia(CHAT_PHONE_QUERY);

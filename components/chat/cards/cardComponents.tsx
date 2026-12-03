@@ -2,7 +2,9 @@
 // #379: how each card type in lib/chatCards.ts draws its body. The record below is typed by
 // CardType, so adding a type there fails to compile until it has a component here.
 // Future cards ("shortscout-stock", "chart") get their own file in this folder and a line below.
-import type { ComponentType } from "react";
+import { useEffect, type ComponentType } from "react";
+import { noteFeature } from "@/lib/chatUsage";
+import { featureKeyForChatPage } from "@/lib/chatUsageKeys";
 import dynamic from "next/dynamic";
 import type { CardType } from "@/lib/chatCards";
 import type { ChatAppId } from "@/lib/chatApps";
@@ -79,8 +81,9 @@ function ChatCardBody({ type, source, visible, active, chat, allowedRooms, onSki
  * The Gainers Table through its own public component, untouched: it reads and refreshes itself.
  * The chat theme's colours come from the chat page class; the card only makes it smaller.
  */
-function GainersTableCardBody() {
+function GainersTableCardBody({ visible }: Pick<CardBodyProps, "visible">) {
   const { theme, palette } = useChatTheme();
+  useEffect(() => { if (visible) noteFeature("gainers-table"); }, [visible]);
   return (
     <div className={`${publicStyles.page} ${styles.gainers}`} data-theme={theme} data-palette={palette} data-card-gainers>
       <ChatGainersTable />
@@ -89,8 +92,9 @@ function GainersTableCardBody() {
 }
 
 /** #383: the News Feed page, compact; it scrolls inside the card and keeps its place on refresh. */
-function NewsCardBody() {
+function NewsCardBody({ visible }: Pick<CardBodyProps, "visible">) {
   const { theme, palette } = useChatTheme();
+  useEffect(() => { if (visible) noteFeature("news-feed"); }, [visible]);
   return (
     <div className={`${publicStyles.page} ${styles.news}`} data-theme={theme} data-palette={palette} data-card-news>
       <ChatNewsFeed compact />
@@ -99,8 +103,9 @@ function NewsCardBody() {
 }
 
 /** #406 The Reader on a card or pane: its shelf, and a book read right there. Arrow keys follow the active card. */
-function ReaderAppBody({ active }: Pick<CardBodyProps, "active">) {
+function ReaderAppBody({ active, visible }: Pick<CardBodyProps, "active" | "visible">) {
   const { theme, palette } = useChatTheme();
+  useEffect(() => { if (visible) noteFeature(featureKeyForChatPage("reader", null)); }, [visible]);
   return (
     <div className={`${publicStyles.page} ${styles.reader}`} data-theme={theme} data-palette={palette} data-card-reader>
       <ReaderPane active={active} />
@@ -109,8 +114,9 @@ function ReaderAppBody({ active }: Pick<CardBodyProps, "active">) {
 }
 
 /** #468 The Trading Desk on a card or pane: the same desk, laid out for the card's width. */
-function TradingDeskAppBody() {
+function TradingDeskAppBody({ visible }: Pick<CardBodyProps, "visible">) {
   const { theme, palette } = useChatTheme();
+  useEffect(() => { if (visible) noteFeature(featureKeyForChatPage("trading-desk", null)); }, [visible]);
   return (
     <div className={`${publicStyles.page} ${styles.tradingDesk}`} data-theme={theme} data-palette={palette} data-card-trading-desk>
       <TradingDesk compact />
@@ -125,6 +131,7 @@ function TradingDeskAppBody() {
  */
 function BalloonsAppBody({ active, visible }: Pick<CardBodyProps, "active" | "visible">) {
   const { theme, palette } = useChatTheme();
+  useEffect(() => { if (visible) noteFeature(featureKeyForChatPage("balloons", null)); }, [visible]);
   return (
     <div className={`${publicStyles.page} ${styles.balloons}`} data-theme={theme} data-palette={palette} data-card-balloons>
       <GainerBalloons compact active={active} visible={visible} />

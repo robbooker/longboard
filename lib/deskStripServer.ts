@@ -9,8 +9,10 @@ import { readDeskSnapshot } from "@/lib/tradingDeskStore";
 import { loadAllWebinarSchedule } from "@/lib/webinarCalendar/load";
 import {
   centralDayBounds,
+  DESK_STRIP_MAX_USAGE,
   shapeChatActivity,
   shapeDeskPnl,
+  shapeDeskStripUsage,
   shapeNewMembers,
   shapeOnAir,
   shapeShortSellingNews,
@@ -22,6 +24,7 @@ import {
   type RawStageWatcherRow,
   type TileResult,
 } from "@/lib/deskStrip";
+import type { DbDayMembersRow, DbTopFeatureRow } from "@/lib/chatUsageKeys";
 
 /** Bound on weekly message rows scanned via longboard_chat_messages_created_idx (created_at desc). */
 export const DESK_STRIP_MESSAGE_CAP = 10_000;
@@ -121,6 +124,41 @@ async function readNewsTile(
   }
 }
 
+async function readUsageTile(
+  db: SupabaseClient,
+  todayCentralKey: string,
+): Promise<TileResult<ReturnType<typeof shapeDeskStripUsage>>> {
+  try {
+    const topQuery = db.rpc("chat_usage_top_features", {
+      p_day: todayCentralKey,
+      p_limit: DESK_STRIP_MAX_USAGE,
+    });
+    const membersQuery = db.rpc("chat_usage_day_members", {
+      p_day: todayCentralKey,
+    });
+    const [topRes, membersRes] = await Promise.all([
+      typeof topQuery.abortSignal === "function"
+        ? topQuery.abortSignal(AbortSignal.timeout(5_000))
+        : topQuery,
+      typeof membersQuery.abortSignal === "function"
+        ? membersQuery.abortSignal(AbortSignal.timeout(5_000))
+        : membersQuery,
+    ]);
+    if (topRes.error || !Array.isArray(topRes.data)) return { ok: false };
+    if (membersRes.error || !Array.isArray(membersRes.data)) return { ok: false };
+    const totalMembers =
+      membersRes.data.length > 0
+        ? Math.max(0, Math.floor(Number((membersRes.data[0] as DbDayMembersRow).members) || 0))
+        : 0;
+    return {
+      ok: true,
+      data: shapeDeskStripUsage(topRes.data as DbTopFeatureRow[], totalMembers, todayCentralKey),
+    };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export async function loadDeskStrip(
   db: SupabaseClient | null = createChatAdminClient(),
   now: Date = new Date(),
@@ -137,6 +175,7 @@ export async function loadDeskStrip(
         onAir: { ok: false },
         members: { ok: false },
         news: { ok: false },
+        usage: { ok: false },
       },
     };
   }
@@ -145,11 +184,12 @@ export async function loadDeskStrip(
   const weekStartIso = bounds.weekStartUtc.toISOString();
 
   // Parallel independent reads; each handles its own errors.
-  const [pnlTile, gainersTile, newsTile, botIds, stageState, scheduleRes, messagesRes, newMembersRes] =
+  const [pnlTile, gainersTile, newsTile, usageTile, botIds, stageState, scheduleRes, messagesRes, newMembersRes] =
     await Promise.all([
       readPnlTile(db, now),
       readTopGainersTile(db, now),
       readNewsTile(bounds.dayKey),
+      readUsageTile(db, bounds.dayKey),
       readBotAccountIds(db),
       readOpenBroadcastsAndWatchers(db),
       loadAllWebinarSchedule().catch(() => ({ ok: false as const })),
@@ -339,6 +379,7 @@ export async function loadDeskStrip(
       onAir: onAirTile,
       members: membersTile,
       news: newsTile,
+      usage: usageTile,
     },
   };
 }

@@ -16,6 +16,8 @@ import { APP_COMPONENTS } from "./cards/cardComponents";
 import LiveVideoCard from "./cards/LiveVideoCard";
 import { useChatTheme } from "./room/useChatTheme";
 import { chooseDualView } from "@/lib/chatDualView";
+import { CHAT_PHONE_QUERY } from "@/lib/chatPhoneNav";
+import { noteFeature } from "@/lib/chatUsage";
 import { StageRoomsContext, useStageLiveRooms } from "./hooks/useStageLiveRooms";
 import StageWatchLive from "./StageWatchLive";
 import publicStyles from "./PublicChat.module.css";
@@ -68,6 +70,8 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
   // #492: opening Dual view turns it on for this device; Single chat turns it off.
   useEffect(() => {
     if (dual) chooseDualView(true);
+    noteFeature(dual ? "dual-layout" : "quad-layout");
+    noteFeature(window.matchMedia(CHAT_PHONE_QUERY).matches ? "device:phone" : "device:desktop");
   }, [dual]);
   useEffect(() => {
     let cancelled = false;

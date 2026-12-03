@@ -115,7 +115,7 @@ async function login(email,query=''){
  await page.setViewport({width:1440,height:900});page.on('pageerror',e=>errors.push(`${email}: ${e.stack}`));
  await page.evaluateOnNewDocument(phase=>{try{sessionStorage.setItem('longboard-chat-timings-v1','1');sessionStorage.setItem('longboard-chat-update-phase',String(phase));}catch{}
   window.__beacons=[];const send=navigator.sendBeacon.bind(navigator);
-  navigator.sendBeacon=(url,data)=>{const entry={url:String(url)};window.__beacons.push(entry);data?.text?.().then(t=>entry.body=t);return send(url,data);};
+  navigator.sendBeacon=(url,data)=>{if(String(url).includes('/api/chat/timings')){const entry={url:String(url)};window.__beacons.push(entry);data?.text?.().then(t=>entry.body=t);}return send(url,data);};
   // A switch's batch can be held, before it is sent or before its answer reaches the page.
   const real=window.fetch.bind(window);window.__hold=null;
   window.fetch=async(url,init)=>{
