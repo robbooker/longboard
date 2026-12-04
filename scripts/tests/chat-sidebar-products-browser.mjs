@@ -106,6 +106,23 @@ const readSidebar = (page) =>
     return { items, overflow: document.documentElement.scrollWidth > window.innerWidth };
   });
 
+const readChatUsageLinks = (page) =>
+  page.evaluate(() => {
+    const nav = [...document.querySelectorAll('#chat-room-navigation')].find((e) => e.checkVisibility());
+    if (!nav) return [];
+    return [...nav.querySelectorAll('[data-sidebar-chat-usage]')]
+      .filter((e) => e.checkVisibility())
+      .map((e) => {
+        let prev = e.previousElementSibling;
+        while (prev && !prev.matches('[data-sidebar-group]')) prev = prev.previousElementSibling;
+        return {
+          group: prev?.getAttribute('data-sidebar-group') ?? null,
+          href: e.getAttribute('href') ?? '',
+          target: e.getAttribute('target') ?? '',
+        };
+      });
+  });
+
 const extractProductGroups = (items) => {
   const groups = [];
   let current = null;
@@ -307,7 +324,10 @@ const EXPECTED_ADMIN_GROUPS = [
     fold: 'admin',
     label: 'Admin',
     lockedProduct: false,
-    rows: [['admins', 'Admins', false]],
+    rows: [
+      ['admins', 'Admins', false],
+      ['/admin/usage', 'Chat usage', true],
+    ],
   },
 ];
 
@@ -324,6 +344,13 @@ try {
     assert.equal(data.overflow, false, 'admin desktop: no horizontal overflow');
     const groups = extractProductGroups(data.items);
     assert.deepEqual(groups, EXPECTED_ADMIN_GROUPS, 'admin desktop: exact 10 product groups & rows in order (none locked)');
+
+    // #602: admin sidebar has exactly one Chat usage link inside the Admin group opening /admin/usage in a new tab.
+    const adminUsageLinks = await readChatUsageLinks(page);
+    assert.equal(adminUsageLinks.length, 1, 'admin desktop: exactly one [data-sidebar-chat-usage] link');
+    assert.equal(adminUsageLinks[0].group, 'admin', 'admin desktop: Chat usage link is inside the Admin group');
+    assert.equal(adminUsageLinks[0].href.endsWith('/admin/usage'), true, `admin desktop: href ends with /admin/usage (${adminUsageLinks[0].href})`);
+    assert.equal(adminUsageLinks[0].target, '_blank', 'admin desktop: target is _blank');
 
     // Retired rooms absent; Short Selling News once; Go live has 5 rows (ic-chat, no ic-webinar or webinars).
     const roomLinks = data.items.filter((i) => i.kind === 'link' && i.room).map((i) => i.room);
@@ -383,6 +410,11 @@ try {
     const phoneData = await readSidebar(phonePage);
     assert.equal(phoneData.overflow, false, 'admin phone: no horizontal overflow');
     assert.deepEqual(extractProductGroups(phoneData.items), EXPECTED_ADMIN_GROUPS, 'admin phone: same 10 product groups & rows');
+    const phoneUsageLinks = await readChatUsageLinks(phonePage);
+    assert.equal(phoneUsageLinks.length, 1, 'admin phone: exactly one [data-sidebar-chat-usage] link');
+    assert.equal(phoneUsageLinks[0].group, 'admin', 'admin phone: Chat usage link is inside the Admin group');
+    assert.equal(phoneUsageLinks[0].href.endsWith('/admin/usage'), true, `admin phone: href ends with /admin/usage (${phoneUsageLinks[0].href})`);
+    assert.equal(phoneUsageLinks[0].target, '_blank', 'admin phone: target is _blank');
     await shot(phonePage, 'sidebar-admin-phone');
     await phonePage.close();
 
@@ -426,6 +458,7 @@ try {
     });
     assert.deepEqual(groups.find((g) => g.fold === 'ic'), lockedProductGroup('ic', 'IC Short Sellers', 'Chat + Webinars'));
     assert.equal(groups.every((g) => g.rows.length > 0), true, 'no empty heading for LB member');
+    assert.equal((await readChatUsageLinks(page)).length, 0, 'ordinary LB member: no [data-sidebar-chat-usage] link in sidebar');
     await shot(page, 'sidebar-lb-member-desktop');
 
     assert.deepEqual(errors, [], `LB member page errors: ${errors.join('; ')}`);

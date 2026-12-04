@@ -4,6 +4,7 @@ import type { ChatMember } from "@/lib/chatDirectMessages";
 import { CHAT_ROOMS, type ChatRoom } from "@/lib/publicChat";
 import { roomNotifyLevel } from "@/lib/chatRoomNotify";
 import { DEV_BOARD_LINK, showFeaturesLink } from "@/lib/chatDevBoard";
+import { CHAT_USAGE_LINK, showChatUsageLink } from "@/lib/chatUsageLink";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { readChatDraft } from "@/lib/chatRefreshDrafts";
@@ -578,6 +579,22 @@ function RoomNav({
                         style={{ background: chatAvatarColor("features") }}
                       />
                       <span className={styles.roomRowText}>Features</span> <ChatIcon name="lock" size={14} />
+                    </a>
+                  )}
+                  {!groupFolded && group.fold === "admin" && showChatUsageLink(isAdmin) && (
+                    <a
+                      {...CHAT_USAGE_LINK}
+                      data-locked="true"
+                      data-sidebar-chat-usage="true"
+                      aria-label="Chat usage (admins only, opens in a new tab)"
+                    >
+                      <span
+                        className={styles.roomMark}
+                        aria-hidden="true"
+                        data-initials="U"
+                        style={{ background: chatAvatarColor("chat-usage") }}
+                      />
+                      <span className={styles.roomRowText}>Chat usage</span> <ChatIcon name="lock" size={14} />
                     </a>
                   )}
                 </Fragment>
