@@ -492,6 +492,13 @@ function StudioHostInner({
     }
   };
 
+  // Screen sharing does not exist in every browser (none on an iPad or a phone). Known only once
+  // the page is in the browser, so the button is not switched off in the server's first draw.
+  const [canShareScreen, setCanShareScreen] = useState(true);
+  useEffect(() => {
+    setCanShareScreen(typeof navigator.mediaDevices?.getDisplayMedia === "function");
+  }, []);
+
   const handleStartScreen = async () => {
     const session = sessionRef.current;
     if (!session) return;
@@ -955,13 +962,15 @@ function StudioHostInner({
                   <button
                     type="button"
                     className={styles.btn}
-                    disabled={!entered || busy !== null}
+                    disabled={!entered || busy !== null || !canShareScreen}
                     onClick={() => void handleStartScreen()}
                   >
                     Share screen
                   </button>
-                  <span className={styles.hintText}>
-                    Tip: share a tab or a window. For sound, pick a Chrome tab.
+                  <span className={styles.hintText} data-studio-share-note>
+                    {canShareScreen
+                      ? "Tip: share a tab or a window. For sound, pick a Chrome tab."
+                      : "This device’s browser can’t share a screen (iPads and phones can’t). Camera and microphone work here; share your screen from a computer."}
                   </span>
                 </>
               ) : (
