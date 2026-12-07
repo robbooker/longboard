@@ -1217,7 +1217,8 @@ export default function DirectInbox({
                 ...rows,
                 {
                   id,
-                  status: "pending",
+                  // #608: a new DM from an admin is accepted at once.
+                  status: isAdmin ? "accepted" : "pending",
                   incoming: false,
                   otherId: row.targetId,
                   otherName: recipient?.name ?? "Direct message",
@@ -2060,10 +2061,18 @@ export default function DirectInbox({
         <>
           {recipient ? (
             <>
-              <div className={styles.requestIntro}>
-                <h3>Start with a request.</h3>
-                <p>Send one message to {recipient.name}. You can keep chatting after they accept.</p>
-              </div>
+              {/* #608: an admin's DM needs no acceptance; everyone else starts with a request. */}
+              {isAdmin ? (
+                <div className={styles.requestIntro}>
+                  <h3>New message.</h3>
+                  <p>Write to {recipient.name}. As an admin you can keep writing straight away.</p>
+                </div>
+              ) : (
+                <div className={styles.requestIntro}>
+                  <h3>Start with a request.</h3>
+                  <p>Send one message to {recipient.name}. You can keep chatting after they accept.</p>
+                </div>
+              )}
               {localRows.length > 0 && (
                 <div className={styles.messages} aria-live="polite">
                   {pendingRows}
@@ -2328,7 +2337,7 @@ export default function DirectInbox({
                     }}
                   />
                   <ComposerSend
-                    label={recipient ? "Send request" : "Send message"}
+                    label={recipient && !isAdmin ? "Send request" : "Send message"}
                     title={hasNewer ? "Load newer messages before replying" : undefined}
                     hidden={!draft.trim() && !uploads.files.length}
                     disabled={
