@@ -83,15 +83,32 @@ const browser=await puppeteer.launch({headless:true,executablePath:process.env.C
 const shot=async(page,name)=>{if(!shots)return;await page.addStyleTag({content:'nextjs-portal{display:none!important}'});await page.screenshot({path:`${shots}/${name}.png`});};
 const composer=name=>`textarea[aria-label="Message ${name}"]`;
 const shown=(page,selector)=>page.evaluateHandle(s=>[...document.querySelectorAll(s)].find(e=>e.checkVisibility())??null,selector);
-const ready=page=>page.waitForFunction(()=>{const b=[...document.querySelectorAll('button[aria-label="Chat settings"]')].find(e=>e.checkVisibility());return b&&Object.keys(b).some(k=>k.startsWith('__reactProps$'));},{timeout:60000*scale});
-const openMenu=async page=>{await ready(page);await (await shown(page,'button[aria-label="Chat settings"]')).click();await page.waitForSelector('#chat-settings-panel',{visible:true});
- return page.$$eval('#chat-settings-panel :is(button,a)',items=>items.filter(e=>e.checkVisibility()).map(e=>e.textContent.trim()));};
+const hydrated=(page,selector,prop=null,timeout=60000*scale)=>page.waitForFunction((sel,p)=>{
+ const el=[...document.querySelectorAll(sel)].find(e=>e.checkVisibility()&&!e.disabled);
+ return Boolean(el&&Object.keys(el).some(k=>k.startsWith('__reactProps$')&&(!p||typeof el[k]?.[p]==='function')));
+},{timeout},selector,prop);
+const ready=page=>hydrated(page,'button[aria-label="Chat settings"]','onClick');
+const openMenu=async page=>{
+ await ready(page);
+ await page.waitForFunction(()=>{
+  const panel=document.querySelector('#chat-settings-panel');
+  if(panel&&panel.checkVisibility()&&panel.parentElement?.contains(document.activeElement))return true;
+  if(!panel||!panel.checkVisibility()){
+   const btn=[...document.querySelectorAll('button[aria-label="Chat settings"]')].find(e=>e.checkVisibility());
+   if(btn&&Object.keys(btn).some(k=>k.startsWith('__reactProps$')&&typeof btn[k]?.onClick==='function')){btn.focus();btn.click();}
+  }
+  return false;
+ },{timeout:30000*scale,polling:1000});
+ return page.$$eval('#chat-settings-panel :is(button,a)',items=>items.filter(e=>e.checkVisibility()).map(e=>e.textContent.trim()));
+};
+const closeMenu=async page=>{await page.keyboard.press('Escape');await page.waitForSelector('#chat-settings-panel',{hidden:true,timeout:15000*scale});};
 // The notice on screen (its row), as text and as parts.
 const NOTICE='article[id^="chat-message-"]';
 const noticeRow=(page,text)=>page.waitForFunction((sel,t)=>[...document.querySelectorAll(sel)].some(a=>a.checkVisibility()&&a.innerText.replace(/\s+/g,' ').includes(t)),{timeout:60000*scale},NOTICE,text);
 const rowText=(page,text)=>page.evaluate((sel,t)=>[...document.querySelectorAll(sel)].find(a=>a.checkVisibility()&&a.innerText.replace(/\s+/g,' ').includes(t))?.innerText??null,NOTICE,text);
 const rowLink=(page,text,prefix)=>page.evaluate((sel,t,p)=>[...document.querySelectorAll(sel)].find(a=>a.checkVisibility()&&a.innerText.replace(/\s+/g,' ').includes(t))?.querySelector(`a[href^="${p}"]`)?.getAttribute('href')??null,NOTICE,text,prefix);
 const newPage=async(viewport={width:1440,height:900})=>{const context=await browser.createBrowserContext(),page=await context.newPage(),errors=[],asked=[],frames=[];
+ page.setDefaultTimeout(60000*scale);
  page.on('pageerror',e=>errors.push(e.message));
  page.on('dialog',d=>{errors.push(`a browser dialog opened: ${d.message()}`);void d.dismiss().catch(()=>{});});
  // No video site is reached: a player's address is answered here, and anything else of theirs is refused.
@@ -109,15 +126,15 @@ const open=async(who,room,name)=>{await who.page.goto(`${base}/chat?room=${room}
 const api=(page,path,payload)=>page.evaluate(async(p,b)=>{const r=await fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});return {status:r.status,body:await r.json().catch(()=>null)};},path,payload);
 try{
  const alice=await newPage(),bob=await newPage(),a=alice.page,b=bob.page;
- await signIn(a,base,'alice@example.test',{composer:composer('LB'),next:'/chat?room=main'});
- await signIn(b,base,'bob@example.test',{composer:composer('LB'),next:'/chat?room=main'});
+ await signIn(a,base,'alice@example.test',{composer:composer('LB'),next:'/chat?room=main',timeout:90000*scale});
+ await signIn(b,base,'bob@example.test',{composer:composer('LB'),next:'/chat?room=main',timeout:90000*scale});
 
  // Gainers does not offer live video; LB does.
- assert((await openMenu(a)).includes('Go live (preview)'),'an admin has Go live in LB');await a.keyboard.press('Escape');
+ assert((await openMenu(a)).includes('Go live (preview)'),'an admin has Go live in LB');await closeMenu(a);
  await until(()=>alice.asked.some(x=>x.includes('/status?room=main')),'LB asks its status');
  alice.asked.length=0;
- await a.goto(`${base}/chat?room=gainers`);await a.waitForSelector('main[data-chat-view][data-room="gainers"]',{visible:true,timeout:60000*scale}).catch(()=>a.waitForSelector('main[data-chat-view]',{visible:true,timeout:60000*scale}));
- {const items=await openMenu(a);assert(items.length>3,`the Gainers menu is open: ${items.join(' | ')}`);assert(!items.some(t=>/go live/i.test(t)),`no Go live item in Gainers, even for an admin: ${items.join(' | ')}`);await a.keyboard.press('Escape');}
+ await a.goto(`${base}/chat?room=gainers`);await a.waitForSelector('main[data-chat-view][data-room="gainers"]',{visible:true,timeout:60000*scale});
+ {const items=await openMenu(a);assert(items.length>3,`the Gainers menu is open: ${items.join(' | ')}`);assert(!items.some(t=>/go live/i.test(t)),`no Go live item in Gainers, even for an admin: ${items.join(' | ')}`);await closeMenu(a);}
  await a.goto(`${base}/chat?room=gainers&stage=1`);await ready(a);
  await stays(async()=>(await a.$('[data-stage-root]'))===null,'the stage link is just the room in Gainers');
  assert.deepEqual(alice.asked.filter(x=>x.includes('gainers')),[],'no status is asked for Gainers');
@@ -129,7 +146,7 @@ try{
 
  // Booker Stock Club: an admin sets the room up (its key), the broadcast arrives.
  await open(alice,'club','Booker Stock Club');
- assert((await openMenu(a)).includes('Go live (preview)'),'an admin has Go live in Booker Stock Club');await a.keyboard.press('Escape');
+ assert((await openMenu(a)).includes('Go live (preview)'),'an admin has Go live in Booker Stock Club');await closeMenu(a);
  assert.equal((await api(a,'/api/chat/stage/live',{room:'club',action:'open'})).status,200);
  assert.deepEqual(await notices('club'),[],'a room having its key posts nothing');
  const pushesBefore=await pushes();
@@ -139,7 +156,7 @@ try{
  await until(async()=>(await alerted(club.id)).includes(BOB),'Bob\'s bell entry');
  const clubMembers=(await sql("select m.user_id from longboard_chat_members m where public.chat_account_room_recipient_eligible(m.user_id,'club') and not exists(select 1 from chat_bot_accounts b where b.account_id=m.user_id) order by m.user_id")).map(r=>r.user_id);
  assert(clubMembers.includes(ALICE)&&clubMembers.includes(BOB)&&clubMembers.length>=3,`the club's members: ${clubMembers}`);
- await until(async()=>(await alerted(club.id)).length===clubMembers.length,'every bell entry');
+ await until(async()=>(await alerted(club.id)).length===clubMembers.length&&((await sql('select count(*)::int n from chat_stage_broadcasts where notice_id=$1 and ended_at is null and notified_at is not null',[club.id]))[0].n===1),'every bell entry and notified_at');
  assert.deepEqual(await alerted(club.id),clubMembers,'everyone who can read the club is told once');
  assert.equal(await pushes(),pushesBefore+1,'one phone notification queued (Bob\'s phone)');
  assert.equal((await sql("select public.chat_push_target('room',(select id from chat_room_mentions where message_id=$1 and account_id=$2),$2) t",[club.id,BOB]))[0].t,`/chat?room=club&thread=${club.id}`);
@@ -150,11 +167,19 @@ try{
  await noticeRow(b,'Booker Stock Club is live now.');
  assert.equal(await b.$eval('[data-stage-notice-watch]',e=>e.getAttribute('href')),'/chat?room=club&stage=1');
  assert.match(await rowText(b,'is live now.'),/Live Video/);
- await (await shown(b,'button[aria-label^="Chat notifications,"]')).click();
+ await hydrated(b,'button[aria-label^="Chat notifications,"]','onClick');
+ await b.waitForFunction(()=>{
+  const panel=document.querySelector('section[aria-label="Chat notifications"]');
+  if(panel&&panel.checkVisibility())return true;
+  const bell=[...document.querySelectorAll('button[aria-label^="Chat notifications,"]')].find(e=>e.checkVisibility());
+  if(bell&&Object.keys(bell).some(k=>k.startsWith('__reactProps$')&&typeof bell[k]?.onClick==='function'))bell.click();
+  return false;
+ },{timeout:30000*scale,polling:1000});
  await b.waitForSelector('section[aria-label="Chat notifications"] [data-stage-notice-alert="club"]',{visible:true,timeout:30000*scale});
  assert.equal(await b.$eval('section[aria-label="Chat notifications"] [data-stage-notice-alert] strong',e=>e.textContent),'Booker Stock Club – Live Video');
  await shot(b,'club-live-notice');
  await b.keyboard.press('Escape');
+ await b.waitForSelector('section[aria-label="Chat notifications"]',{hidden:true,timeout:15000*scale});
  console.log('PASS Booker Stock Club goes live: one message, the bell, one queued phone notification');
 
  // It stops: the same message says it ended and that the recording will follow.
@@ -178,17 +203,22 @@ try{
  // The admin adds the link.
  await open(alice,'club','Booker Stock Club');
  await noticeRow(a,WILL_FOLLOW('Booker Stock Club'));
- await a.waitForSelector('[data-stage-recording-control] button',{visible:true,timeout:30000*scale});
+ await hydrated(a,'[data-stage-recording-control] button','onClick',30000*scale);
  assert.deepEqual(await a.$$eval('[data-stage-recording-control] button',bs=>bs.map(x=>x.textContent.trim())),['Add recording link']);
  await a.click('[data-stage-recording-control] button');
- await a.waitForSelector('[data-stage-recording-form] input',{visible:true});
+ await hydrated(a,'[data-stage-recording-form] input','onChange',30000*scale);
  await a.type('[data-stage-recording-form] input','https://example.test/not-a-video');
+ await hydrated(a,'[data-stage-recording-form] button[type="submit"]',null,15000*scale);
  await a.click('[data-stage-recording-form] button[type="submit"]');
  await a.waitForFunction(()=>document.querySelector('[data-stage-recording-form] [role="alert"]')?.textContent==='That is not a YouTube, Loom or StreamYard video link.',{timeout:15000*scale});
  assert.equal(alice.asked.filter(x=>x.includes('/recording')).length,0,'a link that is plainly not a video is not even sent');
  assert.equal(await body('club'),WILL_FOLLOW('Booker Stock Club'));
- await a.click('[data-stage-recording-form] input',{clickCount:3});await a.type('[data-stage-recording-form] input',`https://youtu.be/${YT_ID}?si=tracking`);
+ await a.evaluate(()=>{const input=document.querySelector('[data-stage-recording-form] input');input.focus();input.select();});
+ await a.keyboard.press('Backspace');
+ await a.waitForFunction(()=>document.querySelector('[data-stage-recording-form] input')?.value==='');
+ await a.type('[data-stage-recording-form] input',`https://youtu.be/${YT_ID}?si=tracking`);
  await shot(a,'admin-add-recording');
+ await hydrated(a,'[data-stage-recording-form] button[type="submit"]',null,15000*scale);
  await a.click('[data-stage-recording-form] button[type="submit"]');
  await until(async()=>(await body('club'))===RECORDED('Booker Stock Club',YT),'the notice carries the recording');
  await a.waitForSelector('[data-stage-recording-form]',{hidden:true,timeout:15000*scale});
@@ -199,11 +229,11 @@ try{
  await open(alice,'club','Booker Stock Club');
  await noticeRow(a,'Watch the recording');
  const card=NOTICE+' [data-recording-video="youtube"]';
- await a.waitForSelector(card,{visible:true,timeout:30000*scale});
+ await hydrated(a,card+' button','onClick',30000*scale);
  assert.equal(await rowLink(a,'Watch the recording','https://www.youtube.com/'),YT,'the plain link stays');
  assert.deepEqual(await a.$eval(card,e=>[e.querySelector('button')?.getAttribute('aria-label'),!!e.querySelector('iframe')]),['Play YouTube video: Watch the recording',false]);
  assert.deepEqual(alice.frames,[],'nothing is asked of YouTube until play is pressed');
- await a.waitForSelector('[data-stage-recording-control] button',{visible:true});
+ await hydrated(a,'[data-stage-recording-control] button','onClick',30000*scale);
  assert.deepEqual(await a.$$eval('[data-stage-recording-control] button',bs=>bs.map(x=>x.textContent.trim())),['Change','Remove']);
  if(shots){await a.evaluate(sel=>document.querySelector(sel).scrollIntoView({block:'center'}),card);await sleep(300);await shot(a,'ended-with-recording');}
  await a.click(card+' button');
@@ -215,30 +245,34 @@ try{
 
  // A member sees the card (and a phone too), still without the control.
  await b.goto(`${base}/chat?room=club`);await ready(b);
- await b.waitForSelector(card,{visible:true,timeout:30000*scale});
+ await hydrated(b,card+' button','onClick',30000*scale);
  assert.equal(await b.$('[data-stage-recording-control]'),null);
  if(shots){await b.evaluate(sel=>document.querySelector(sel).scrollIntoView({block:'center'}),card);await sleep(300);await shot(b,'member-ended-with-recording');}
  {const phone=await newPage({width:390,height:844,isMobile:true,hasTouch:true});
-  await signIn(phone.page,base,'bob@example.test',{composer:composer('LB'),next:'/chat?room=main'});
+  await signIn(phone.page,base,'bob@example.test',{composer:composer('LB'),next:'/chat?room=main',timeout:90000*scale});
   await phone.page.goto(`${base}/chat?room=club`);
-  await phone.page.waitForSelector(card,{visible:true,timeout:60000*scale});
+  await phone.page.waitForSelector('[data-phone="true"]',{timeout:60000*scale});
+  await hydrated(phone.page,card+' button','onClick',60000*scale);
   const fit=await phone.page.$eval(card,e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width,height:r.height,sideways:document.documentElement.scrollWidth>window.innerWidth};});
   assert(fit.left>=0&&fit.right<=390.5&&!fit.sideways,`the card fits a phone: ${JSON.stringify(fit)}`);
   assert(Math.abs(fit.width-fit.height*16/9)<=2,`and is 16:9: ${JSON.stringify(fit)}`);
   if(shots){await phone.page.evaluate(sel=>document.querySelector(sel).scrollIntoView({block:'center'}),card);await sleep(300);await shot(phone.page,'phone-ended-with-recording');}
+  await phone.page.evaluate(sel=>document.querySelector(sel)?.scrollIntoView({block:'center'}),card+' button');
   await phone.page.tap(card+' button');await phone.page.waitForSelector(card+' iframe',{timeout:15000*scale});
   assert.equal(await phone.page.$eval(card+' iframe',f=>f.getAttribute('src')),YT_PLAYER);
   assert.deepEqual(phone.errors,[]);await phone.context.close();}
  // Change (a Loom link) and Remove.
  await open(alice,'club','Booker Stock Club');
- await a.waitForSelector('[data-stage-recording-control] button',{visible:true,timeout:30000*scale});
- await a.click('[data-stage-recording-control] button');await a.waitForSelector('[data-stage-recording-form] input',{visible:true});
+ await hydrated(a,'[data-stage-recording-control] button','onClick',30000*scale);
+ await a.click('[data-stage-recording-control] button');await hydrated(a,'[data-stage-recording-form] input','onChange',30000*scale);
  const LOOM='https://www.loom.com/share/0123456789abcdef0123456789abcdef';
- await a.type('[data-stage-recording-form] input',`${LOOM}?sid=abc`);await a.click('[data-stage-recording-form] button[type="submit"]');
+ await a.type('[data-stage-recording-form] input',`${LOOM}?sid=abc`);
+ await hydrated(a,'[data-stage-recording-form] button[type="submit"]',null,15000*scale);
+ await a.click('[data-stage-recording-form] button[type="submit"]');
  await until(async()=>(await body('club'))===RECORDED('Booker Stock Club',LOOM),'the link is changed');
  await open(alice,'club','Booker Stock Club');
  await a.waitForSelector(NOTICE+' [data-recording-video="loom"]',{visible:true,timeout:30000*scale});
- await a.waitForFunction(()=>[...document.querySelectorAll('[data-stage-recording-control] button')].some(x=>x.textContent.trim()==='Remove'),{timeout:30000*scale});
+ await a.waitForFunction(()=>[...document.querySelectorAll('[data-stage-recording-control] button')].some(x=>x.checkVisibility()&&!x.disabled&&x.textContent.trim()==='Remove'&&Object.keys(x).some(k=>k.startsWith('__reactProps$')&&typeof x[k]?.onClick==='function')),{timeout:30000*scale});
  await a.evaluate(()=>[...document.querySelectorAll('[data-stage-recording-control] button')].find(x=>x.textContent.trim()==='Remove').click());
  await until(async()=>(await body('club'))===WILL_FOLLOW('Booker Stock Club'),'the link is removed');
  assert.deepEqual(await alerted(club.id),[]);assert.equal(await pushes(),pushesBefore+1);
@@ -252,8 +286,17 @@ try{
  await stops('main');
  await until(async()=>(await body('main'))===WILL_FOLLOW('LB'),'LB\'s message says it ended',60000);
  // (The send rate limit, 1.5 seconds between posts, is not what this checks: earlier posts are moved back.)
- const post=async(room,name,text)=>{await sql("update longboard_chat_messages set created_at=created_at-interval '1 minute' where guest_id is not null and created_at>now()-interval '1 minute'");await open(alice,room,name);const box=await shown(a,composer(name));await box.click();await a.keyboard.type(text);await a.keyboard.press('Enter');
-  await a.waitForFunction(t=>[...document.querySelectorAll('article[id^="chat-message-"]:not([data-pending])')].some(x=>x.checkVisibility()&&x.textContent.includes(t)),{timeout:30000*scale},text.slice(0,20));};
+ const post=async(room,name,text)=>{
+  await sql("update longboard_chat_messages set created_at=created_at-interval '1 minute' where guest_id is not null and created_at>now()-interval '1 minute'");
+  await open(alice,room,name);
+  await hydrated(a,composer(name),'onChange',30000*scale);
+  const box=await shown(a,composer(name));
+  await box.click();
+  await a.keyboard.type(text);
+  await a.waitForFunction((sel,expected)=>[...document.querySelectorAll(sel)].some(e=>e.checkVisibility()&&e.value===expected),{timeout:15000*scale},composer(name),text);
+  await a.keyboard.press('Enter');
+  await a.waitForFunction(t=>[...document.querySelectorAll('article[id^="chat-message-"]:not([data-pending])')].some(x=>x.checkVisibility()&&x.textContent.includes(t)),{timeout:30000*scale},text.slice(0,20));
+ };
  // A link in SS Recordings is not LB's.
  await post('ss-recordings','SS Recordings',`SS SESSION ${YT}`);
  await stays(async()=>(await body('main'))===WILL_FOLLOW('LB'),'an SS recording does not land on LB\'s notice');
@@ -266,7 +309,7 @@ try{
  assert.equal(await body('club'),WILL_FOLLOW('Booker Stock Club'),'and the club\'s notice is not touched');
  await b.goto(`${base}/chat?room=main`);await ready(b);
  await noticeRow(b,'The live video in LB has ended. Watch the recording');
- await b.waitForSelector(card,{visible:true,timeout:30000*scale});
+ await hydrated(b,card+' button','onClick',30000*scale);
  await b.click(card+' button');await b.waitForSelector(card+' iframe',{timeout:15000*scale});
  assert.equal(await b.$eval(card+' iframe',f=>f.getAttribute('src')),`https://www.youtube-nocookie.com/embed/${LB_ID}?autoplay=1&rel=0`);
  assert.equal(await b.$('[data-stage-recording-control]'),null);

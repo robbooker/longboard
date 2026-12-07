@@ -6,6 +6,11 @@ uploads. It reached 8.5 GB. Migration
 `public.squawkbox_audio_prune()` and a nightly pg_cron job
 (`squawkbox-audio-prune`, 09:30 UTC = 3:30 AM Central) that keeps 7 days.
 
+**Since #606 (2026-12-07):** the job keeps **1 day** and runs every 6 hours
+(03:30, 09:30, 15:30, 21:30 UTC) in batches of 200
+(`supabase/migrations/20261217130000_squawkbox_audio_keep_one_day.sql`). At 7 days
+the table held ~1,500 clips / 763 MB; at 1 day it holds roughly 150–300 clips.
+
 ## What gets deleted
 
 Only rows where **all** of these hold:
