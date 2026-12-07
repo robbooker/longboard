@@ -224,8 +224,38 @@ const browser = await puppeteer.launch({
 const openContext = async (viewport = DESKTOP) => {
   const ctx = await browser.createBrowserContext();
   const page = await ctx.newPage();
+  page.setDefaultTimeout(30000 * scale);
   await page.setViewport(viewport);
   return { ctx, page };
+};
+
+const settleFrames = page =>
+  page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+const waitHydrated = (page, selector, prop = null, timeout = 60000 * scale) =>
+  page.waitForFunction(
+    (sel, p) => {
+      const el = [...document.querySelectorAll(sel)].find(e => e.checkVisibility());
+      if (!el) return false;
+      return Object.keys(el).some(k => k.startsWith('__reactProps$') && (!p || typeof el[k]?.[p] === 'function'));
+    },
+    { timeout },
+    selector,
+    prop,
+  );
+
+// Poll a condition from Node so a full-document navigation never breaks an in-page wait.
+const waitForPage = async (page, check, label, timeout = 60000 * scale) => {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    try {
+      if (await page.evaluate(check)) return;
+    } catch {
+      // Context replaced while navigating: check again on the next tick.
+    }
+    await sleep(200);
+  }
+  throw new Error(`Timed out waiting for ${label}`);
 };
 
 try {
@@ -281,7 +311,7 @@ try {
   await signIn(member.page, base, 'mallory@example.test', { timeout: 90000 * scale });
 
   // Open front page directly
-  await member.page.goto(`${base}/chat/short-selling-news`, { waitUntil: 'networkidle0' });
+  await member.page.goto(`${base}/chat/short-selling-news`, { waitUntil: 'domcontentloaded', timeout: 60000 * scale });
   await member.page.waitForFunction(
     () => document.body.innerText.includes('Nine new short reports in a catch-up week'),
     { timeout: 60000 * scale },
@@ -362,6 +392,7 @@ try {
   await shot(member.page, 'page-stocks-desktop', DESKTOP, false);
 
   // Click Copy on the front page and verify Copied state + clipboard text
+  await waitHydrated(member.page, '[data-ssn-stocks-copy]', 'onClick');
   await member.page.click('[data-ssn-stocks-copy]');
   await member.page.waitForFunction(
     () => document.querySelector('[data-ssn-stocks-copy]')?.textContent?.trim() === 'Copied',
@@ -371,12 +402,14 @@ try {
   assert.equal(frontCopiedText, DEC_1_EXPECTED_STOCKS, 'front page Copy puts exact list on clipboard');
 
   // Click through to the earlier single report (Nov 30)
+  await waitHydrated(member.page, 'a[href="/chat/short-selling-news/2026-11-30"]');
   await member.page.click('a[href="/chat/short-selling-news/2026-11-30"]');
-  await member.page.waitForFunction(
+  await waitForPage(
+    member.page,
     () =>
       location.pathname === '/chat/short-selling-news/2026-11-30' &&
       document.body.innerText.includes('Monday, November 30, 2026'),
-    { timeout: 60000 * scale },
+    'Nov 30 single report page',
   );
 
   const singleState = await member.page.evaluate(() => ({
@@ -397,6 +430,7 @@ try {
   assert.match(singleState.text, /Newer report, December 1/i, 'newer report card');
   assert.ok(singleState.text.includes('Back to all reports'), 'back to all reports link');
 
+  await waitHydrated(member.page, '[data-ssn-stocks-copy]', 'onClick');
   await member.page.click('[data-ssn-stocks-copy]');
   await member.page.waitForFunction(
     () => document.querySelector('[data-ssn-stocks-copy]')?.textContent?.trim() === 'Copied',
@@ -406,7 +440,7 @@ try {
   assert.equal(singleCopiedText, NOV_30_EXPECTED_STOCKS, 'single report Copy puts exact list on clipboard');
 
   // Verify quiet-morning single report page shows no Stocks mentioned label or Copy button
-  await member.page.goto(`${base}/chat/short-selling-news/2026-11-27`, { waitUntil: 'networkidle0' });
+  await member.page.goto(`${base}/chat/short-selling-news/2026-11-27`, { waitUntil: 'domcontentloaded', timeout: 60000 * scale });
   await member.page.waitForFunction(
     () => document.body.innerText.includes('A quiet morning'),
     { timeout: 60000 * scale },
@@ -419,20 +453,31 @@ try {
   assert.equal(quietPageState.hasStocksLabel, false, 'quiet morning page has no Stocks mentioned label');
 
   // Click Back to all reports
+  await member.page.waitForFunction(
+    () => {
+      const link = [...document.querySelectorAll('a')].find(
+        a => a.textContent?.trim() === 'Back to all reports' && a.checkVisibility(),
+      );
+      return Boolean(link && Object.keys(link).some(k => k.startsWith('__reactProps$')));
+    },
+    { timeout: 60000 * scale },
+  );
   await member.page.evaluate(() => {
     const link = [...document.querySelectorAll('a')].find(a => a.textContent?.trim() === 'Back to all reports');
     link?.click();
   });
-  await member.page.waitForFunction(
+  await waitForPage(
+    member.page,
     () =>
       location.pathname === '/chat/short-selling-news' &&
       /Latest report/i.test(document.body.innerText),
-    { timeout: 60000 * scale },
+    'front page via Back to all reports',
   );
 
   // Phone viewport (390px): no sideways scroll, tap targets >= 44px
   await member.page.setViewport(PHONE);
-  await sleep(300);
+  await member.page.waitForFunction(w => window.innerWidth === w, { timeout: 15000 * scale }, PHONE.width);
+  await settleFrames(member.page);
   const phoneCheck = await member.page.evaluate(() => {
     const overflow = document.documentElement.scrollWidth > window.innerWidth;
     const links = [...document.querySelectorAll('a')].filter(a => a.getBoundingClientRect().width > 0);
@@ -545,6 +590,7 @@ try {
   assert.equal(roomMessageChecks.adminNote?.stocksText, null, 'admin note has no stocks bar');
 
   // Test room Copy button on Dec 1 report
+  await waitHydrated(member.page, `#chat-message-${dec1Send.message.id} [data-ssn-stocks-copy]`, 'onClick');
   await member.page.click(`#chat-message-${dec1Send.message.id} [data-ssn-stocks-copy]`);
   await member.page.waitForFunction(
     (id) =>
@@ -611,20 +657,28 @@ try {
     { timeout: 30000 * scale, polling: 1000 },
   );
   await member.page.keyboard.press('Escape');
+  await member.page.waitForSelector('#chat-settings-panel', { hidden: true, timeout: 15000 * scale });
 
   // A real phone (narrow and touch) gets its own bar under the header with "All reports", and 44px tap targets on report link + Copy.
+  // Toggling hasTouch reloads the page in Puppeteer, so wait for phone mode AND the lazy report link + Copy button.
   await member.page.setViewport({ ...PHONE, isMobile: true, hasTouch: true });
   await member.page.waitForFunction(
-    () =>
-      [...document.querySelectorAll('a[href="/chat/short-selling-news"]')].some(
+    (id) => {
+      if (!document.querySelector('[data-phone="true"]')) return false;
+      const allReports = [...document.querySelectorAll('a[href="/chat/short-selling-news"]')].some(
         a => a.textContent?.trim() === 'All reports' && a.checkVisibility(),
-      ),
-    { timeout: 30000 * scale },
+      );
+      const link = document.querySelector(`#chat-message-${id} [data-ssn-report-link] a`);
+      const copy = document.querySelector(`#chat-message-${id} [data-ssn-stocks-copy]`);
+      return allReports && Boolean(link?.checkVisibility()) && Boolean(copy?.checkVisibility());
+    },
+    { timeout: 60000 * scale },
+    dec1Send.message.id,
   );
   await member.page.evaluate((id) => {
     document.getElementById(`chat-message-${id}`)?.scrollIntoView({ block: 'start' });
   }, dec1Send.message.id);
-  await sleep(300);
+  await settleFrames(member.page);
   const roomPhoneCheck = await member.page.evaluate((id) => {
     const overflow = document.documentElement.scrollWidth > window.innerWidth;
     const link = document.querySelector(`#chat-message-${id} [data-ssn-report-link] a`);
@@ -646,41 +700,43 @@ try {
   assert.ok(roomPhoneCheck.copyHeight >= 43.5, `room phone Copy button >= 44px tall (got ${roomPhoneCheck.copyHeight})`);
   await shot(member.page, 'room-report-phone', { ...PHONE, isMobile: true, hasTouch: true }, false);
 
-  // Switch back to desktop, click the Nov 30 "Read this as a page →" link in the room and confirm it opens /chat/short-selling-news/2026-11-30
-  // Leaving phone emulation reloads the page, so the link may not be there (or wired up) yet: keep
-  // clicking it until the report page is showing. The loop runs here, not inside the page, because a
-  // wait that lives in the page is lost when the click navigates away.
+  // Switch back to desktop, click the Nov 30 "Read this as a page →" link in the room and confirm it opens /chat/short-selling-news/2026-11-30.
+  // Leaving phone emulation (hasTouch: true -> false) reloads the page in Puppeteer, so wait for desktop
+  // mode and the hydrated report link before clicking ONCE (re-clicking every second can abort a slow navigation).
   await member.page.setViewport(DESKTOP);
-  {
-    const deadline = Date.now() + 90000 * scale;
-    let opened = false;
-    while (!opened && Date.now() < deadline) {
-      try {
-        opened = await member.page.evaluate((id) => {
-          if (location.pathname === '/chat/short-selling-news/2026-11-30') {
-            return document.body.innerText.includes('Monday, November 30, 2026');
-          }
-          const el = document.querySelector(`#chat-message-${id} [data-ssn-report-link] a`);
-          if (el && el.checkVisibility()) {
-            el.scrollIntoView({ block: 'center' });
-            el.click();
-          }
-          return false;
-        }, nov30Send.message.id);
-      } catch {
-        // The page was navigating while we looked: look again.
-      }
-      if (!opened) await sleep(1000);
-    }
-    assert.ok(opened, 'the room link opens the Nov 30 report page');
-  }
+  await member.page.waitForFunction(
+    (id, width) => {
+      if (window.innerWidth !== width || document.querySelector('[data-phone="true"]')) return false;
+      const el = document.querySelector(`#chat-message-${id} [data-ssn-report-link] a`);
+      return Boolean(el && el.checkVisibility() && Object.keys(el).some(k => k.startsWith('__reactProps$')));
+    },
+    { timeout: 60000 * scale },
+    nov30Send.message.id,
+    DESKTOP.width,
+  );
+  await member.page.evaluate((id) => {
+    const el = document.querySelector(`#chat-message-${id} [data-ssn-report-link] a`);
+    el?.scrollIntoView({ block: 'center' });
+    el?.click();
+  }, nov30Send.message.id);
+  await waitForPage(
+    member.page,
+    () =>
+      location.pathname === '/chat/short-selling-news/2026-11-30' &&
+      document.body.innerText.includes('Monday, November 30, 2026'),
+    'Nov 30 report page from room link',
+    90000 * scale,
+  );
 
   // Confirm the header "All reports" link opens /chat/short-selling-news
-  await member.page.goto(`${base}/chat?room=short-selling-news`, { waitUntil: 'domcontentloaded' });
+  await member.page.goto(`${base}/chat?room=short-selling-news`, { waitUntil: 'domcontentloaded', timeout: 60000 * scale });
   await member.page.waitForFunction(
     () =>
       [...document.querySelectorAll('a[href="/chat/short-selling-news"]')].some(
-        a => a.textContent?.trim() === 'All reports' && a.checkVisibility(),
+        a =>
+          a.textContent?.trim() === 'All reports' &&
+          a.checkVisibility() &&
+          Object.keys(a).some(k => k.startsWith('__reactProps$')),
       ),
     { timeout: 60000 * scale },
   );
@@ -690,11 +746,12 @@ try {
     );
     link?.click();
   });
-  await member.page.waitForFunction(
+  await waitForPage(
+    member.page,
     () =>
       location.pathname === '/chat/short-selling-news' &&
       document.body.innerText.includes('Nine new short reports in a catch-up week'),
-    { timeout: 60000 * scale },
+    'front page from All reports link',
   );
 
   // Confirm another room (ic-chat) does NOT show the "All reports" link OR any report link/stocks on a bot post
