@@ -11,7 +11,9 @@
 -- Fail before changing anything if the function moved since this was written.
 do $$
 begin
- if md5(pg_get_functiondef('public.longboard_chat_dm_action'::regproc)) is distinct from 'f25c6065722e226d9daff098480fbdee' then
+ -- f25c...: the function before #608; b779...: the same after this migration's rollback (which
+ -- keeps refusing a missing action).
+ if md5(pg_get_functiondef('public.longboard_chat_dm_action'::regproc)) not in ('f25c6065722e226d9daff098480fbdee','b77927ff7581ab9eb2ab53cad69e8121') then
   raise exception '20261217120000_chat_admin_dm_no_accept: longboard_chat_dm_action is not the expected definition';
  end if;
 end $$;

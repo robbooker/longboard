@@ -1,7 +1,7 @@
 // #608 An admin's DM to a member needs no acceptance — database check
 // (supabase/migrations/20261217120000_chat_admin_dm_no_accept.sql).
 // Runs on the full migration chain from the mobile fixture (Alice is the admin). Synthetic data only.
-//  1. Rollback restores longboard_chat_dm_action to its exact pre-migration MD5.
+//  1. Rollback restores longboard_chat_dm_action as it was, except it still refuses a missing action.
 //  2. Re-applying opens only the admins' own waiting requests to members who take requests and
 //     have no block either way; members' requests and declined requests are left alone.
 //  3. A new admin request is accepted at once; the admin can keep writing without a reply.
@@ -30,6 +30,8 @@ const NAME = '20261217120000_chat_admin_dm_no_accept';
 const up = await readFile(`${root}supabase/migrations/${NAME}.sql`, 'utf8');
 const down = await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`, 'utf8');
 const BEFORE = 'f25c6065722e226d9daff098480fbdee';
+// The rollback keeps refusing a missing action, so it gives this definition rather than BEFORE.
+const ROLLED = 'b77927ff7581ab9eb2ab53cad69e8121';
 // The fixture skips SQL it has already run once; a distinct comment makes each run real.
 let runs = 0;
 const run = (sql) => db.exec(`${sql}\n-- run ${++runs}`);
@@ -57,7 +59,8 @@ const [dana, eve, fay, gus, hal] = [await person('Dana'), await person('Eve'), a
 
 // 1. Rollback restores the exact old function.
 await run(down);
-eq(await md5(), BEFORE, 'rollback restores the pre-migration function');
+eq(await md5(), ROLLED, 'rollback restores the pre-migration function, still refusing a missing action');
+await rejects(one('select longboard_chat_dm_action($1,null,$2,$3,$4,null) as r', [bob.id, randomUUID(), 'Sneaky', randomUUID()]), /invalid_action/, 'rolled back: a missing action is refused');
 
 // Under the old rules, every request waits.
 const toDana = (await act(alice, 'request', dana.member.id, 'Hi Dana')).conversationId;

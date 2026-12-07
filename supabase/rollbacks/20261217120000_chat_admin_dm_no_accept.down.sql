@@ -1,4 +1,5 @@
--- Undo 20261217120000_chat_admin_dm_no_accept: restore longboard_chat_dm_action as it was.
+-- Undo 20261217120000_chat_admin_dm_no_accept: restore longboard_chat_dm_action as it was, except
+-- that a missing action stays refused (the old function let it slip past the action checks).
 -- Conversations the migration or the new function opened stay open.
 
 CREATE OR REPLACE FUNCTION public.longboard_chat_dm_action(p_user_id uuid, p_action text, p_target uuid DEFAULT NULL::uuid, p_body text DEFAULT NULL::text, p_client_id uuid DEFAULT NULL::uuid, p_value boolean DEFAULT NULL::boolean)
@@ -10,6 +11,7 @@ declare
   actor uuid; other uuid; other_account uuid; c public.longboard_chat_conversations;
   msg public.longboard_chat_direct_messages; allowed boolean; latest bigint;
 begin
+  if p_action is null then raise exception 'invalid_action'; end if;
   select id into actor from public.longboard_chat_members where user_id=p_user_id;
   if actor is null or not public.chat_account_has_room(p_user_id,'social') then raise exception 'member_required'; end if;
   -- Serialize a sender's rate limits across tabs/devices.
