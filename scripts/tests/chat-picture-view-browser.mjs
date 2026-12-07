@@ -153,7 +153,7 @@ try {
   await open(alice, `article button[title="${label('Mallory')}"]`, 'Mallory');
   await click(alice, `${VIEW} button`, 'Message privately');
   await closed(alice);
-  await alice.waitForFunction(DM => document.querySelector(DM)?.textContent.includes('Send one message to Mallory'), { timeout: 30000 }, DM);
+  await alice.waitForFunction(DM => document.querySelector(DM)?.textContent.includes('Write to Mallory.') /* #608: Alice is an admin, no request step */, { timeout: 30000 }, DM);
 
   // ---- A thread: names and pictures open the view; Escape closes the view and leaves the thread ----
   await room(alice);
