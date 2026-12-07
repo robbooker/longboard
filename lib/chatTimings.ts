@@ -185,7 +185,10 @@ export class ChatTimingBuffer {
 
 export function encodeChatTimingBatch(device: ChatTimingDevice, rows: ChatTimingRow[]): string | null {
   if (!rows.length) return null;
-  return JSON.stringify({ device, rows: rows.slice(0, CHAT_TIMING_MAX_ROWS) });
+  // #605: the per-path delivery rows go last, so the row cap drops them before any other timing.
+  const path = new Set<string>(CHAT_TIMING_DELIVERY_PATHS);
+  const ordered = [...rows.filter((r) => !path.has(r.m)), ...rows.filter((r) => path.has(r.m))];
+  return JSON.stringify({ device, rows: ordered.slice(0, CHAT_TIMING_MAX_ROWS) });
 }
 
 /**

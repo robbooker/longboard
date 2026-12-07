@@ -278,6 +278,18 @@ describe("batching", () => {
     expect(body.length).toBeLessThan(4_096);
     expect(parseChatTimingBatch(body)?.rows).toHaveLength(CHAT_TIMING_MAX_ROWS);
   });
+  it("#605: a full batch drops per-path delivery rows before any other timing", () => {
+    const buffer = new ChatTimingBuffer();
+    for (const metric of ["delivery_lag_ably", "delivery_lag_catchup", "delivery_lag_postgres", "delivery_lag_poll_create"] as const)
+      for (let i = 0; i < 40; i++) buffer.add(metric, 100, "main", "on");
+    const others = ["open_first_message", "room_switch", "send_visible", "delivery_lag", "tap_response", "wrong_landing", "open_ably_connect", "open_catchup"] as const;
+    for (const metric of others) for (let i = 0; i < 40; i++) buffer.add(metric, 100, "main", "on");
+    const taken = buffer.take();
+    const kept = parseChatTimingBatch(encodeChatTimingBatch("desktop", taken)!)!.rows;
+    expect(kept).toHaveLength(CHAT_TIMING_MAX_ROWS);
+    const wanted = Math.min(CHAT_TIMING_MAX_ROWS, taken.filter((r) => (others as readonly string[]).includes(r.m)).length);
+    expect(kept.filter((r) => (others as readonly string[]).includes(r.m))).toHaveLength(wanted);
+  });
 });
 
 describe("server validation", () => {
