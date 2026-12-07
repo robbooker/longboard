@@ -183,11 +183,17 @@ export class ChatTimingBuffer {
   }
 }
 
-export function encodeChatTimingBatch(device: ChatTimingDevice, rows: ChatTimingRow[]): string | null {
+export function encodeChatTimingBatch(device: ChatTimingDevice, rows: ChatTimingRow[], random: () => number = Math.random): string | null {
   if (!rows.length) return null;
-  // #605: the per-path delivery rows go last, so the row cap drops them before any other timing.
+  // #605: the per-path delivery rows go last, so the row cap drops them before any other timing,
+  // and they are shuffled first so the ones kept are a fair sample of every path's deliveries.
   const path = new Set<string>(CHAT_TIMING_DELIVERY_PATHS);
-  const ordered = [...rows.filter((r) => !path.has(r.m)), ...rows.filter((r) => path.has(r.m))];
+  const paths = rows.filter((r) => path.has(r.m));
+  for (let i = paths.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [paths[i], paths[j]] = [paths[j], paths[i]];
+  }
+  const ordered = [...rows.filter((r) => !path.has(r.m)), ...paths];
   return JSON.stringify({ device, rows: ordered.slice(0, CHAT_TIMING_MAX_ROWS) });
 }
 

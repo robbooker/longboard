@@ -290,6 +290,19 @@ describe("batching", () => {
     const wanted = Math.min(CHAT_TIMING_MAX_ROWS, taken.filter((r) => (others as readonly string[]).includes(r.m)).length);
     expect(kept.filter((r) => (others as readonly string[]).includes(r.m))).toHaveLength(wanted);
   });
+  it("#605: per-path rows kept at the cap are a shuffled sample, not the earliest ones", () => {
+    const rows = [
+      // 55 other rows, at most 7 per metric (the server allows 10 per metric).
+      ...Array.from({ length: 55 }, (_, i) => ({ m: (["open_first_message", "room_switch", "send_visible", "delivery_lag", "tap_response", "wrong_landing", "open_ably_connect", "open_catchup"] as const)[i % 8], v: 1, r: "main" as const })),
+      ...Array.from({ length: 10 }, (_, i) => ({ m: "delivery_lag_ably" as const, v: i, r: "main" as const })),
+    ];
+    // A random() that always picks the first slot moves the last rows to the front.
+    const kept = parseChatTimingBatch(encodeChatTimingBatch("desktop", rows, () => 0)!)!.rows;
+    const ably = kept.filter((r) => r.m === "delivery_lag_ably").map((r) => r.v);
+    expect(ably).toHaveLength(5);
+    expect(ably).not.toEqual([0, 1, 2, 3, 4]);
+    expect(kept.filter((r) => r.m !== "delivery_lag_ably")).toHaveLength(55);
+  });
 });
 
 describe("server validation", () => {
