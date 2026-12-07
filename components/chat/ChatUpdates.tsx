@@ -27,6 +27,7 @@ import {
   type ChatMemberNameUpdate,
 } from "@/lib/chatMemberName";
 import type { ChatMember } from "@/lib/chatDirectMessages";
+import type { ChatDeliveryVia } from "@/lib/chatTimings";
 /**
  * This window's timer phase (CoordinatorEnvironment.phase): random, unless this tab's session
  * pins it. Browser tests that count reads (chat-event-stream) pin it so the five-minute stream
@@ -40,7 +41,7 @@ function chatUpdatePhase() {
   } catch {}
   return Math.random();
 }
-type RoomEvent = { eventType: string; new: Record<string, unknown>; old: Record<string, unknown> };
+type RoomEvent = { eventType: string; new: Record<string, unknown>; old: Record<string, unknown>; via?: ChatDeliveryVia };
 const NO_POSTGRES: ChatPostgresLive = { rooms: false, direct: false };
 /**
  * #496: how long a hidden tab keeps its Postgres channels (CHAT_POSTGRES_HIDDEN_DROP_MS). Browser
@@ -87,7 +88,7 @@ function openPostgresChannel(
       if (payload.eventType === "DELETE" || shown.includes(payload.new.room_slug as ChatRoom)) {
         window.dispatchEvent(
           new CustomEvent<RoomEvent>("chat-room-event", {
-            detail: payload as unknown as RoomEvent,
+            detail: { ...(payload as unknown as RoomEvent), via: "postgres" },
           }),
         );
         // A new top-level message already merges into the list; only thread changes need reloads.

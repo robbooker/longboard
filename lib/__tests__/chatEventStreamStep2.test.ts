@@ -200,11 +200,13 @@ describe("what a room event means for the thread, counts and pins", () => {
     expect(message(reply, true).topics).toEqual(["activity"]);
     expect(message(reply, true).detail?.numbered).toBe(true);
     expect(message(reply, true).detail?.caughtUp).toBeUndefined();
-    // #558: caught-up rows carry caughtUp: true so timings never treat them as live foreground deliveries.
+    expect(message(reply, true).detail?.via).toBe("ably");
+    // #558 / #605: caught-up rows carry caughtUp: true and via: "catchup".
     expect(message(reply, true, false, true).detail).toEqual({
       eventType: "INSERT",
       new: reply,
       old: {},
+      via: "catchup",
       numbered: true,
       caughtUp: true,
     });

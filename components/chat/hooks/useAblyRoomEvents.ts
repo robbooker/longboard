@@ -107,6 +107,7 @@ export function useAblyRoomEvents(
                 },
                 numbered: true,
                 caughtUp: true,
+                via: "catchup",
               },
             }),
           );

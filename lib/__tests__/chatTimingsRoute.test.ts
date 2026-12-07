@@ -86,6 +86,45 @@ describe("POST /api/chat/timings", () => {
     expect((await POST(post(JSON.stringify(batch)))).status).toBe(204);
     expect(mock.insert).toHaveBeenCalledTimes(1);
   });
+  it("stores delivery path metrics and falls back cleanly on an unmigrated database (#605)", async () => {
+    const { POST } = await import("@/app/api/chat/timings/route");
+    const rows = [
+      { m: "delivery_lag", v: 320, r: "main", s: "on" },
+      { m: "delivery_lag_ably", v: 320, r: "main", s: "on" },
+      { m: "delivery_lag_catchup", v: 410, r: "main", s: "on", a: "back" },
+      { m: "delivery_lag_postgres", v: 210, r: "social", s: "off" },
+      { m: "delivery_lag_poll_create", v: 90, r: "social", s: "off" },
+    ];
+    expect((await POST(post(JSON.stringify({ device: "desktop", rows })))).status).toBe(204);
+    expect(mock.insert).toHaveBeenCalledWith("record_chat_timings", { p_device: "desktop", p_rows: rows });
+
+    // DB has #495 (open breakdown) but not #605: strips only delivery_lag_* and keeps delivery_lag + open_catchup.
+    mock.insert.mockClear();
+    mock.insert.mockResolvedValueOnce({ error: { code: "23514", message: "violates check constraint" } });
+    const mixed = [
+      { m: "delivery_lag", v: 320, r: "main", s: "on" },
+      { m: "delivery_lag_ably", v: 320, r: "main", s: "on" },
+      { m: "open_catchup", v: 900, r: "main", s: "on" },
+    ];
+    expect((await POST(post(JSON.stringify({ device: "phone", rows: mixed })))).status).toBe(204);
+    expect(mock.insert).toHaveBeenCalledTimes(2);
+    expect(mock.insert).toHaveBeenLastCalledWith("record_chat_timings", {
+      p_device: "phone",
+      p_rows: [mixed[0], mixed[2]],
+    });
+
+    // DB lacks both #605 and #495: strips delivery_lag_* first, then open_* as well.
+    mock.insert.mockClear();
+    mock.insert
+      .mockResolvedValueOnce({ error: { code: "23514", message: "violates check constraint" } })
+      .mockResolvedValueOnce({ error: { code: "23514", message: "violates check constraint" } });
+    expect((await POST(post(JSON.stringify({ device: "phone", rows: mixed })))).status).toBe(204);
+    expect(mock.insert).toHaveBeenCalledTimes(3);
+    expect(mock.insert).toHaveBeenLastCalledWith("record_chat_timings", {
+      p_device: "phone",
+      p_rows: [mixed[0]],
+    });
+  });
   it("quietly ignores invalid batches before auth or the database", async () => {
     const { POST } = await import("@/app/api/chat/timings/route");
     const text = JSON.stringify({ device: "desktop", rows: [{ m: "room_switch", v: 1, r: "main", body: "secret message" }] });

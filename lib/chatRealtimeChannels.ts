@@ -1,5 +1,6 @@
 import { parseChatRoom, type ChatRoom } from "./publicChat";
 import { parseStageOnScreen, type StageOnScreen } from "./chatStageLive";
+import type { ChatDeliveryVia } from "./chatTimings";
 
 /** Server-issued Ably channel for one room. Subscribers get it only via /api/chat/realtime-token. */
 export const chatRoomChannel = (room: ChatRoom) => `private:chat:room:${room}`;
@@ -59,6 +60,8 @@ export type RoomEventDetail = {
    * row event, so timings never record a plain delivery_lag for it (only a return-from-background wait).
    */
   caughtUp?: boolean;
+  /** #605: which path dispatched this room event (`"ably"` live or `"catchup"` from /api/chat/events). */
+  via?: ChatDeliveryVia;
 };
 /** How the window's event stream stands for the room an event arrived in. */
 export type RoomStreamState = {
@@ -99,6 +102,7 @@ export function ablyRoomEventActions(
       eventType: event.eventType === "UPDATE" ? "UPDATE" : "INSERT",
       new: event.row,
       old: {},
+      via: stream.caughtUp ? "catchup" : "ably",
       ...(numbered ? { numbered } : {}),
       ...(stream.caughtUp ? { caughtUp: true } : {}),
     };

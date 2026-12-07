@@ -78,7 +78,7 @@ import { ablyRoomEventActions } from "@/lib/chatRealtimeChannels";
 it("merges messages only for rooms on screen and refreshes threads only when needed", () => {
   const row = { id: "m1", body: "hi", reply_to_id: null };
   expect(ablyRoomEventActions("social", ["social"], "message", { kind: "message", eventType: "INSERT", row })).toEqual({
-    detail: { eventType: "INSERT", new: row, old: {} },
+    detail: { eventType: "INSERT", new: row, old: {}, via: "ably" },
     topics: ["activity"],
   });
   expect(
