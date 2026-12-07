@@ -27,6 +27,8 @@ declare
   -- #608: an admin's DM to a member needs no acceptance.
   is_admin boolean := exists(select 1 from public.profiles where id=p_user_id and role='admin');
 begin
+  -- #608 (Codex): a missing action used to slip past every action check below.
+  if p_action is null then raise exception 'invalid_action'; end if;
   select id into actor from public.longboard_chat_members where user_id=p_user_id;
   if actor is null or not public.chat_account_has_room(p_user_id,'social') then raise exception 'member_required'; end if;
   -- Serialize a sender's rate limits across tabs/devices.

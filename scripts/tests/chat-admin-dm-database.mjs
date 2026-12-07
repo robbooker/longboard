@@ -110,6 +110,11 @@ await act(alice, 'request', gus.member.id, 'Opening again');
 eq(await status(toGus), 'pending', 'not when the member blocked the admin');
 await rejects(act(alice, 'send', toGus, 'Hello?'), /conversation_unavailable/, 'and the block still holds');
 
+// A missing action is refused (it used to slip past the action checks).
+await db.query("update longboard_chat_conversations set status='pending' where id=$1", [bobToDana]);
+await rejects(one('select longboard_chat_dm_action($1,null,$2,$3,$4,null) as r', [bob.id, bobToDana, 'Sneaky', randomUUID()]), /invalid_action/, 'a missing action is refused');
+eq(await messages(bobToDana), 1, 'and nothing was sent');
+
 // 5. The guard refuses a changed function.
 await rejects(run(up), /not the expected definition/, 'the guard refuses to run twice');
 eq(await md5(), afterUp, 'nothing changed by the refused run');
