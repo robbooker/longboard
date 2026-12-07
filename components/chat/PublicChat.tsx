@@ -313,6 +313,7 @@ function PublicChatContent({
   snapshot,
   onSnapshot,
   deviceOwner = "",
+  deviceReady = false,
   onDeviceSave,
   onNavigate,
   onRoomsUpdated,
@@ -343,6 +344,7 @@ function PublicChatContent({
   snapshot: RoomSnapshot | null;
   onSnapshot: (snapshot: RoomSnapshot) => void;
   deviceOwner?: string;
+  deviceReady?: boolean;
   onDeviceSave?: (room: ChatRoom, owner: string, data: DeviceRoom | null, urgent?: boolean) => void;
   onNavigate: (room: ChatRoom) => void;
   onRoomsUpdated: (rooms: ChatRoom[]) => void;
@@ -2811,6 +2813,7 @@ function PublicChatContent({
       data-stage={stageOpen || undefined}
       data-room={shortScoutRoom ? "shortscout" : room}
       data-chat-view={viewId}
+      data-device-ready={deviceReady || undefined}
     >
       <div
         className={styles.shell}
@@ -4033,6 +4036,7 @@ export default function PublicChat(props: PublicChatProps) {
         snapshot={view.snapshot}
         onSnapshot={save}
         deviceOwner={deviceOwner}
+        deviceReady={!!deviceOwner && deviceContents?.owner === deviceOwner}
         onDeviceSave={persistRoom}
         onNavigate={navigate}
         onRoomsUpdated={roomsUpdated}
