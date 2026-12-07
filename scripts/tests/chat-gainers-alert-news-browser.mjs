@@ -119,7 +119,9 @@ try{
       const opened=new Promise(resolve=>browser.once('targetcreated',async target=>{const page=await target.page().catch(()=>null);if(page){await page.setRequestInterception(true).catch(()=>{});page.on('request',r=>r.abort().catch(()=>{}));}resolve(target.url());}));
       await p.click(`#chat-message-${frsh1.id} [data-alert-news] a`);
       const url=await Promise.race([opened,pause(10000).then(()=>null)]);
-      assert(url===null||url===frshNews[0].url||url==='about:blank',`${where}: the click opens the release (${url})`);
+      // dilution.news now answers with a redirect to DilutionTracker's own news page (seen 2026-12-07),
+      // which can land before the new tab's requests are stopped.
+      assert(url===null||url===frshNews[0].url||url===`https://dilutiontracker.com/news/${frshNews[0].dtItemId}`||url==='about:blank',`${where}: the click opens the release (${url})`);
       await p.bringToFront();
       console.log(`PASS ${where}: FRSH's first alert shows "${s.link.text}" (${s.meta}); STAL, NONE, LATE and FRSH's second alert show nothing.`);
     }
