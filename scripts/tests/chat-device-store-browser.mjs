@@ -20,22 +20,53 @@ await mark(alice.id,'social',await latest('social'));await mark(alice.id,'main',
 const browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
 const scale=Number(process.env.CHAT_TIMING_SCALE)||1;
 const errors=[];const pause=ms=>new Promise(r=>setTimeout(r,ms));
+const until=async(check,what,ms=15000)=>{for(let waited=0;;waited+=100){const v=await check();if(v)return v;assert(waited<ms*scale,`timed out: ${what}`);await pause(100);}};
+const stays=async(check,what,ms=1000)=>{for(let waited=0;waited<ms;waited+=150){assert(await check(),`did not stay so: ${what}`);await pause(150);}};
 const DB='longboard-chat-device-v1';
 const stored=p=>p.evaluate(async DB=>{if(!(await indexedDB.databases()).some(d=>d.name===DB))return null;return new Promise((resolve,reject)=>{const q=indexedDB.open(DB);q.onsuccess=()=>{const db=q.result;if(!db.objectStoreNames.contains('rows')){db.close();resolve([]);return;}const g=db.transaction('rows').objectStore('rows').getAll();g.onsuccess=()=>{db.close();resolve(g.result);};g.onerror=()=>reject(g.error);};q.onerror=()=>reject(q.error);});},DB);
-const storedRow=async(p,key)=>{for(let i=0;i<60*scale;i++){const row=(await stored(p))?.find(r=>r.key===key);if(row)return row;await pause(250);}throw Error('not kept on the device: '+key);};
+const storedRow=async(p,key)=>until(async()=>(await stored(p))?.find(r=>r.key===key),'not kept on the device: '+key,15000);
 const log=label=>`[role="log"][aria-label="${label} messages"]`;
-const shown=(p,label,timeout=15000)=>p.waitForSelector(`${log(label)}:not([data-positioning]) [id^="chat-message-"]`,{visible:true,timeout});
+const shown=(p,label,timeout=15000*scale)=>p.waitForSelector(`${log(label)}:not([data-positioning]) [id^="chat-message-"]`,{visible:true,timeout});
 const texts=(p,label)=>p.$$eval(`${log(label)} article[id^="chat-message-"]`,rows=>rows.map(r=>({id:r.id,text:r.textContent})));
 const gap=(p,label)=>p.$eval(log(label),e=>Math.round(e.scrollHeight-e.clientHeight-e.scrollTop));
-async function signIn(p,email){await p.setViewport({width:1440,height:1000});await sharedSignIn(p,base,email,{composer:'textarea[aria-label="Message LB"]'});}
+const waitGap=(p,label,max=2,timeout=3000*scale)=>p.waitForFunction((sel,m)=>{const e=document.querySelector(sel);return !!e&&Math.round(e.scrollHeight-e.clientHeight-e.scrollTop)<=m;},{timeout},log(label),max);
+const hydrated=(p,selector)=>p.waitForFunction(sel=>{const e=[...document.querySelectorAll(sel)].find(x=>x.checkVisibility());return !!e&&Object.keys(e).some(k=>k.startsWith('__reactProps$'));},{timeout:30000*scale},selector);
+const visibleEl=(p,selector)=>p.evaluateHandle(sel=>[...document.querySelectorAll(sel)].find(x=>x.checkVisibility())??null,selector);
+const watchActivity=p=>{
+ let done=false;
+ const onResponse=res=>{
+  if(res.status()!==200)return;
+  const u=res.url();
+  if(u.includes('/api/chat/activity')||(u.includes('/api/chat/updates')&&(res.request().postData()||'').includes('/api/chat/activity')))done=true;
+ };
+ p.on('response',onResponse);
+ return async()=>{try{await until(()=>done,'initial chat activity response',30000);await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));}finally{p.off('response',onResponse);}};
+};
+async function signIn(p,email){await p.setViewport({width:1440,height:1000});await sharedSignIn(p,base,email,{composer:'textarea[aria-label="Message LB"]',timeout:90000*scale});}
 const phone=p=>p.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
-async function to(p,slug){await p.waitForSelector('button[aria-label="Back to all chats"]',{visible:true});await p.tap('button[aria-label="Back to all chats"]');await p.waitForSelector(`nav a[href*="room=${slug}"]`,{visible:true});await pause(300);await p.tap(`nav a[href*="room=${slug}"]`);}
-// Holds this room's history and opening replies until released: whatever shows meanwhile is the device's.
+async function to(p,slug){
+ const back='button[aria-label="Back to all chats"]';
+ const link=`nav a[href*="room=${slug}"]`;
+ await hydrated(p,back);
+ await (await visibleEl(p,back)).tap();
+ await hydrated(p,link);
+ // Wait for the phone drawer slide-in to settle inside the viewport before tapping.
+ await p.waitForFunction(sel=>{
+  const e=[...document.querySelectorAll(sel)].find(x=>x.checkVisibility());
+  if(!e)return false;
+  const r=e.getBoundingClientRect();
+  return r.width>0&&r.height>0&&r.left>=0&&r.right<=window.innerWidth+1;
+ },{timeout:15000*scale},link);
+ await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+ await (await visibleEl(p,link)).tap();
+}
+// Holds this room's history (direct or batched via /api/chat/updates) and opening replies until
+// released: whatever shows meanwhile is the device's.
 const holds=new WeakMap();
-function hold(p,room){let state=holds.get(p);if(!state){state={room:null,held:[]};holds.set(p,state);p.on('request',r=>{if(r.isInterceptResolutionHandled())return;const u=r.url();if(state.room&&(u.includes(`/api/chat/history?room=${state.room}`)||u.includes(`/api/chat/opening?room=${state.room}`)))state.held.push(r);else r.continue();});}
+function hold(p,room){let state=holds.get(p);if(!state){state={room:null,held:[]};holds.set(p,state);p.on('request',r=>{if(r.isInterceptResolutionHandled())return;const u=r.url();const body=r.postData()||'';if(state.room&&(u.includes(`/api/chat/history?room=${state.room}`)||u.includes(`/api/chat/opening?room=${state.room}`)||(u.includes('/api/chat/updates')&&body.includes(`/api/chat/history?room=${state.room}`))))state.held.push(r);else r.continue();});}
  if(room)state.room=room;return {get held(){return state.held;},async stop(){state.room=null;for(const r of state.held.splice(0))r.continue();}};}
 try{
- const context=await browser.createBrowserContext(),p=await context.newPage();p.setDefaultTimeout(30000);p.on('pageerror',e=>errors.push(e.message));
+ const context=await browser.createBrowserContext(),p=await context.newPage();p.setDefaultTimeout(30000*scale);p.on('pageerror',e=>errors.push(e.message));
  await p.setRequestInterception(true);hold(p,null);
  await signIn(p,alice.email);await phone(p);
  await p.goto(base+'/chat?room=main');await shown(p,'LB');
@@ -54,14 +85,18 @@ try{
  const [fresh]=await sql("insert into longboard_chat_messages(guest_id,member_id,author_label,body,room_slug) values($1,$1,'Alice','Device social 81','social') returning *",[alice.member.id]);
  await mark(alice.id,'social',fresh.unread_seq);
  // A new page: nothing in memory, only the device has SOCIAL.
- await p.goto(base+'/chat?room=main');await shown(p,'LB');await pause(1500);
+ const activityReady=watchActivity(p);
+ await p.goto(base+'/chat?room=main');await shown(p,'LB');
+ await p.waitForSelector('main[data-chat-view][data-device-ready]');
+ await activityReady();
  let server=hold(p,'social');
  const tapped=Date.now();await to(p,'social');await shown(p,'Social',3000*scale);const drawn=Date.now()-tapped;
- assert.ok(server.held.length>0,'the server has not answered yet');
+ await until(()=>server.held.length>0,'the server has not answered yet',5000);
  let rows=await texts(p,'Social');
  assert.ok(rows.at(-1).text.includes('Device social 80'),'draws the kept page: '+rows.at(-1).text);
  assert.ok(rows.some(r=>r.id==='chat-message-'+deleted.id),'still the kept copy (deleted row not yet known)');
  assert.ok(!rows.some(r=>r.text.includes('Device social 81')));
+ await waitGap(p,'Social',2);
  assert.ok((await gap(p,'Social'))<=2,'opens at the newest message, gap '+await gap(p,'Social'));
  await server.stop();
  await p.waitForFunction(s=>[...document.querySelectorAll(s+' article')].some(a=>a.textContent.includes('Device social 81')),{},log('Social'));
@@ -69,6 +104,7 @@ try{
  rows=await texts(p,'Social');
  assert.equal(new Set(rows.map(r=>r.id)).size,rows.length,'no duplicate rows');
  const gone=rows.find(r=>r.id==='chat-message-'+deleted.id);assert.ok(!gone||!gone.text.includes('Device social 78'),'the deletion applies');
+ await waitGap(p,'Social',2);
  assert.ok((await gap(p,'Social'))<=2,'still at the newest message');
  console.log(`PASS after a reload SOCIAL drew from the device in ${drawn} ms (server held), then the server's edit, deletion and new message replaced it with no duplicates.`);
  // 3. Unread messages: wait for the server's landing spot (the device can't know it).
@@ -76,8 +112,10 @@ try{
  const unread=await sql("insert into longboard_chat_messages(guest_id,member_id,author_label,body,room_slug) select $1,$1,'Bob','Device unread '||n,'social' from generate_series(1,3)n returning *",[bob.member.id]);
  await p.evaluate(()=>window.dispatchEvent(new Event('chat-activity-refresh')));
  await p.waitForSelector('nav a[href*="room=social"][data-unread]');
- server=hold(p,'social');await to(p,'social');await pause(1200);
- assert.ok(await p.$(`${log('Social')}[data-positioning]`),'with unread messages the room waits for the server');
+ server=hold(p,'social');await to(p,'social');
+ await p.waitForSelector(`${log('Social')}[data-positioning]`);
+ await until(()=>server.held.length>0,'social opening/history held for unread check',5000);
+ await stays(async()=>Boolean(await p.$(`${log('Social')}[data-positioning]`)),'with unread messages the room waits for the server',1000);
  await server.stop();await shown(p,'Social');
  await p.waitForFunction((s,id)=>{const e=document.querySelector(s),r=document.getElementById(id);if(!e||!r)return false;const a=e.getBoundingClientRect(),b=r.getBoundingClientRect();return b.bottom>a.top&&b.top<a.bottom;},{},log('Social'),'chat-message-'+unread[0].id);
  console.log('PASS a room with unread messages waits for the server and lands on the first unread.');
@@ -85,27 +123,30 @@ try{
  // 4. Another member on the same browser (the first one's session simply ended): the copy is wiped.
  await to(p,'main');await shown(p,'LB');await storedRow(p,'room:social');
  const client=await p.createCDPSession();await client.send('Network.clearBrowserCookies');
- await signIn(p,bob.email);await phone(p);await p.goto(base+'/chat?room=main');await shown(p,'LB');await pause(2500);
- const after=await stored(p)??[];
+ await signIn(p,bob.email);await phone(p);await p.goto(base+'/chat?room=main');await shown(p,'LB');
+ const after=await until(async()=>{const rows=await stored(p)??[];return rows.every(r=>r.owner.startsWith(bob.id+':'))&&!JSON.stringify(rows).includes('Device social 81')?rows:null;},"Alice's copy is wiped for Bob",15000);
  assert.ok(after.every(r=>r.owner.startsWith(bob.id+':')),'only the signed-in member is kept: '+JSON.stringify(after.map(r=>[r.key,r.owner])));
  assert.ok(!JSON.stringify(after).includes('Device social 81'),"Alice's copy is gone");
- server=hold(p,'social');await to(p,'social');await pause(1200);
- assert.ok(!(await p.$(`${log('Social')}:not([data-positioning]) [id^="chat-message-"]`)),'nothing to draw for Bob before the server answers');
+ server=hold(p,'social');await to(p,'social');
+ await p.waitForSelector(log('Social'));
+ await until(()=>server.held.length>0,'social opening/history held for Bob',5000);
+ await stays(async()=>!(await p.$(`${log('Social')}:not([data-positioning]) [id^="chat-message-"]`)),'nothing to draw for Bob before the server answers',1000);
  await server.stop();await shown(p,'Social');
  console.log("PASS another member signing in on this browser never sees the first member's copy (wiped before reading).");
  await context.close();
  // 5. "Sign out of chat" (a chat login session) deletes the device copy.
- const scout=await browser.createBrowserContext(),s=await scout.newPage();s.on('pageerror',e=>errors.push(e.message));await s.setViewport({width:1440,height:1000});
+ const scout=await browser.createBrowserContext(),s=await scout.newPage();s.setDefaultTimeout(30000*scale);s.on('pageerror',e=>errors.push(e.message));await s.setViewport({width:1440,height:1000});
  // Nothing unread, so the room opens on its newest page (an older unread window is never kept).
  const [{account_id:scoutAccount}]=await sql('select account_id from chat_sessions limit 1');await mark(scoutAccount,'social',await latest('social'));
  await scout.setCookie({name:'lb-chat-session',value:identity.scoutToken,url:base,httpOnly:true});
  await s.goto(base+'/chat?room=social');await shown(s,'Social');await storedRow(s,'room:social');
+ await hydrated(s,'button[aria-label="Chat settings"]');
  await s.click('button[aria-label="Chat settings"]');
  await s.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Sign out of chat'&&b.getBoundingClientRect().width>0));
  await s.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Sign out of chat').click());
- await s.waitForFunction(()=>location.pathname.includes('login'));await pause(500);
- const left=await stored(s);
- assert.ok(left===null||left.length===0,'sign-out deleted the device copy: '+JSON.stringify(left?.map(r=>r.key)));
+ await s.waitForFunction(()=>location.pathname.includes('login'));
+ const left=await until(async()=>{const rows=await stored(s);return rows===null||rows.length===0?rows??[]:null;},'sign-out deleted the device copy',15000);
+ assert.ok(left.length===0,'sign-out deleted the device copy: '+JSON.stringify(left.map(r=>r.key)));
  console.log('PASS "Sign out of chat" deletes everything kept on the device.');
  assert.deepEqual(errors,[]);
 }finally{await browser.close();}
