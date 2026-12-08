@@ -179,7 +179,11 @@ export function loadTradeZeroDesk(
   const startGlobalEpoch = globalEpoch;
   const startUserEpoch = userEpoch.get(connection.userId) ?? 0;
   const startedAt = nowMs;
-  const priorGood = lastGood.get(goodKey(connection));
+  // Reuse the last good desk only for the account this connection now shows (another server
+  // instance may have switched accounts since this one saved it).
+  const keptGood = lastGood.get(goodKey(connection));
+  const priorGood =
+    keptGood && (connection.accountId === null || keptGood.accountId === connection.accountId) ? keptGood : undefined;
 
   const isStillCurrent = () =>
     globalEpoch === startGlobalEpoch &&
