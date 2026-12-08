@@ -36,7 +36,7 @@ async function openDm(p){
  if(await p.$$eval('button',els=>els.some(e=>e.textContent==='Accept request')))await clickText(p,'button','Accept request');
  await p.waitForSelector('#dm-body');
 }
-const title=(p,text)=>p.waitForFunction(t=>document.title.startsWith(t),{timeout:60000},text);
+const title=(p,text)=>p.waitForFunction(t=>document.title===t,{timeout:60000},text);
 const shows=(p,selector,text)=>p.waitForFunction((s,t)=>[...document.querySelectorAll(s)].some(e=>e.checkVisibility()&&e.textContent.includes(t)),{timeout:30000},selector,text);
 const send=async(p,selector,text)=>{await p.waitForSelector(selector,{visible:true});await p.type(selector,text);await p.keyboard.press('Enter');};
 const errors=[];
@@ -50,23 +50,23 @@ try{
  await openDm(p);
  const dm=await popOut(p);assert.ok(dm,'the DM opens a window');
  assert.match(dm.url(),/[?&]dm=[0-9a-f-]{36}/,'the DM window opens that DM');
- await dm.waitForSelector('#dm-body',{visible:true,timeout:60000});await title(dm,'Bob');
+ await dm.waitForSelector('#dm-body',{visible:true,timeout:60000});await title(dm,'BOOKER · Bob');
  await dm.evaluate(()=>{window.__popout438='kept';});
  // 2. The News Feed: a second window, the DM's stays.
  await p.click(`${nav} a[data-chat-news-feed]`);await p.waitForSelector(`${nav} a[data-chat-news-feed][aria-current="page"]`,{timeout:60000});
  const news=await popOut(p);assert.ok(news,'the News Feed opens its own window');
  assert.match(news.url(),/[?&]page=news-feed/);
  // (The fixture has no news source, so the feed itself only says it is unavailable.)
- await title(news,'News Feed');await news.waitForSelector('a[data-chat-news-feed][aria-current="page"]',{timeout:60000});
+ await title(news,'BOOKER · News Feed');await news.waitForSelector('a[data-chat-news-feed][aria-current="page"]',{timeout:60000});
  assert.equal(dm.isClosed(),false);assert.match(dm.url(),/[?&]dm=/,'the DM window was not replaced');
  // 3. The Gainers Table, then the LB room: a third and a fourth window.
  await p.click(`${nav} a[data-chat-gainers-table]`);await p.waitForSelector(`${nav} a[data-chat-gainers-table][aria-current="page"]`,{timeout:60000});
  const table=await popOut(p);assert.ok(table,'the Gainers Table opens its own window');
- assert.match(table.url(),/[?&]page=gainers-table/);await title(table,'Gainers Table');
+ assert.match(table.url(),/[?&]page=gainers-table/);await title(table,'BOOKER · Gainers Table');
  await table.waitForSelector('a[data-chat-gainers-table][aria-current="page"]',{timeout:60000});
  await p.goto(base+'/chat?room=main');await p.waitForSelector('textarea[aria-label="Message LB"]',{visible:true,timeout:60000});
  const lb=await popOut(p);assert.ok(lb,'the LB room opens its own window');
- await lb.waitForSelector('textarea[aria-label="Message LB"]',{visible:true,timeout:60000});await title(lb,'Rob Booker Chat');
+ await lb.waitForSelector('textarea[aria-label="Message LB"]',{visible:true,timeout:60000});await title(lb,'BOOKER · LB');
  assert.equal((await popups()).length,4,'four pop-outs open at once');
  assert.equal(new Set((await popups()).map(x=>x.url())).size,4,'each shows its own chat');
  // Popping out the DM again brings its window forward: no fifth window, no reload.

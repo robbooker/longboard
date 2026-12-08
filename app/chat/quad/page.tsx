@@ -7,9 +7,10 @@ import { allowedChatRooms, canCreateChatPolls, canUploadChatAttachments, canUseC
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
 import QuadChat from "@/components/chat/QuadChat";
 import { jetbrainsMono } from "@/lib/fonts/chatTerminalFont";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { stageVideoConfig } from "@/lib/chatStageVideo";
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Quad View · Rob Booker Chat" };
+export const metadata = { title: bookerTitle("Quad View") };
 export default async function QuadPage() {
   const auth = await requireChatUser();
   if (!auth.ok) {

@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import StudioRoomPicker from "@/components/chat/studio/StudioRoomPicker";
 import StudioWatchClient from "@/components/chat/studio/StudioWatchClient";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { allowedChatRooms, canCreateChatPolls } from "@/lib/chatAccess";
 import { requireChatUser } from "@/lib/chatAuth";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
@@ -18,7 +19,7 @@ import { studioAccessibleRooms, studioWatchAllowed } from "@/lib/studioServer";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Studio Watch",
+  title: bookerTitle("Studio Watch"),
   referrer: "no-referrer",
   robots: { index: false, follow: false },
 };

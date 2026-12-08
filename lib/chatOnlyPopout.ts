@@ -3,6 +3,7 @@
 // the server (app/chat/popout/page.tsx). Works for any room by its slug: the only room list read
 // here is the app's own (parseChatRoom) and the rooms the signed-in account may open.
 // Not the member pop-out of #438 (lib/chatPopout.ts), which is the whole chat in a small window.
+import { bookerTitle } from "./bookerTitle";
 import { parseChatRoom, type ChatRoom } from "./publicChat";
 
 /** The page: /chat/popout?room=<slug>. */
@@ -17,9 +18,9 @@ export function chatOnlyWindowName(room: string): string {
   return `rb-chat-only-${room.replace(/[^A-Za-z0-9_-]/g, "_")}`;
 }
 
-/** The window title: the room first, so it can be told apart in a window list. */
+/** The window title: short BOOKER prefix plus the room's chat label. */
 export function chatOnlyWindowTitle(roomLabel: string): string {
-  return `${roomLabel} chat · Rob Booker Chat`;
+  return bookerTitle(`${roomLabel} chat`);
 }
 
 /** Who is asking, as the server knows them. `rooms`: the rooms this account may open. */

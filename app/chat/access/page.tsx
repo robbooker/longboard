@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import ChatProductAccess from "@/components/chat/ChatProductAccess";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { allowedChatRooms } from "@/lib/chatAccess";
 import { canLinkShortScout, requireChatUser } from "@/lib/chatAuth";
 import { resolveProductAccessRoute } from "@/lib/chatProductAccess";
@@ -9,7 +10,7 @@ import { chatLookFromCookies } from "@/lib/chatTheme";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
-  title: "Get access · Rob Booker Chat",
+  title: bookerTitle("Get access"),
   referrer: "no-referrer",
   robots: { index: false },
 };

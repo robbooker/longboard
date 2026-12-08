@@ -17,12 +17,13 @@ const browser=await puppeteer.launch({executablePath:process.env.CHROMIUM_PATH||
 const errors=[];
 const address=p=>p.evaluate(()=>location.pathname+location.search);
 const waitAddress=(p,want)=>p.waitForFunction(w=>location.pathname+location.search===w,{timeout:30000},want).catch(async()=>{throw Error(`address is ${await address(p)}, wanted ${want}`);});
+const waitTitle=(p,want)=>p.waitForFunction(w=>document.title===w,{timeout:30000},want).catch(async()=>{throw Error(`title is ${await p.title()}, wanted ${want}`);});
 // A page row of the sidebar, shown as the page on screen.
 const PAGES=[
- {name:'news-feed',row:'a[data-chat-news-feed]'},
- {name:'gainers-table',row:'a[data-chat-gainers-table]'},
- {name:'faq',row:'a[data-chat-faq]'},
- {name:'reader',row:'a[data-chat-app="reader"]'},
+ {name:'news-feed',row:'a[data-chat-news-feed]',title:'BOOKER · News Feed'},
+ {name:'gainers-table',row:'a[data-chat-gainers-table]',title:'BOOKER · Gainers Table'},
+ {name:'faq',row:'a[data-chat-faq]',title:'BOOKER · FAQ'},
+ {name:'reader',row:'a[data-chat-app="reader"]',title:'BOOKER · Reader'},
 ];
 const current=(p,row)=>p.waitForSelector(`${nav} ${row}[aria-current="page"]`,{timeout:60000});
 const noneCurrent=p=>p.waitForFunction(n=>!document.querySelector(`${n} a[aria-current="page"][href^="/chat?page="]`),{timeout:30000},nav);
@@ -33,6 +34,7 @@ try{
  p.on('pageerror',e=>errors.push(e.message));
  await signIn(p,base,'alice@example.test',{composer:'textarea[aria-label="Message LB"]'});
  await p.goto(base+'/chat?room=gainers');await gainersShows(p);
+ await waitTitle(p,'BOOKER · Gainers');
  await p.waitForSelector(`${nav} a[data-chat-news-feed]`,{visible:true,timeout:60000});
  const hasReader=!!(await p.$(`${nav} a[data-chat-app="reader"]`));
  for(const page of PAGES){
@@ -40,12 +42,14 @@ try{
   // 1. Opening the page puts its own link in the address bar.
   await p.click(`${nav} ${page.row}`);await current(p,page.row);
   await waitAddress(p,`/chat?page=${page.name}`);
+  await waitTitle(p,page.title);
   // 2. The refresh guard (run before the app reloads itself) leaves ?page= alone.
   await p.evaluate(()=>window.dispatchEvent(new Event('chat-before-refresh',{cancelable:true})));
   assert.equal(await address(p),`/chat?page=${page.name}`,'the refresh guard keeps the page address');
   // 3. Back returns to the room the page was opened from; Forward opens the page again.
   await p.goBack();await waitAddress(p,'/chat?room=gainers');await noneCurrent(p);
   await gainersShows(p);
+  await waitTitle(p,'BOOKER · Gainers');
   await p.goForward();await waitAddress(p,`/chat?page=${page.name}`);await current(p,page.row);
   // 4. A room afterwards shows that room's address and closes the page.
   await p.click(`${nav} a[href="/chat?room=gainers"]`);await waitAddress(p,'/chat?room=gainers');await noneCurrent(p);

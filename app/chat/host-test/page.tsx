@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import HostTestClient from "@/components/chat/hostTest/HostTestClient";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { requireChatUser } from "@/lib/chatAuth";
 import { isChatOwner } from "@/lib/chatOwner";
 import { parseHostTestMode } from "@/lib/hostTest";
@@ -8,7 +9,7 @@ import { parseHostTestMode } from "@/lib/hostTest";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Host test",
+  title: bookerTitle("Host test"),
   referrer: "no-referrer",
   robots: { index: false, follow: false },
 };

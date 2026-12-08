@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import ClubWelcome from "@/components/members/ClubWelcome";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
 import { accessHasEntitlement } from "@/lib/memberAccess";
@@ -9,7 +10,7 @@ import { gainersBody, gainersHead } from "@/lib/fonts/gainersFonts";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Welcome to the Booker Stock Club",
+  title: bookerTitle("Club Welcome"),
   description: "Open your Booker Stock Club chat.",
   robots: { index: false },
   // The token is in this page's address: never send it on to another site.

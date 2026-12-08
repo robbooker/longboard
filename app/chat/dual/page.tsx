@@ -7,9 +7,10 @@ import { allowedChatRooms, canCreateChatPolls, canUploadChatAttachments, canUseC
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
 import QuadChat from "@/components/chat/QuadChat";
 import { jetbrainsMono } from "@/lib/fonts/chatTerminalFont";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { stageVideoConfig } from "@/lib/chatStageVideo";
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Dual View · Rob Booker Chat" };
+export const metadata = { title: bookerTitle("Dual View") };
 // #492/#493: two chats side by side. Never sends anyone back to a plain /chat: with Dual view on,
 // that page would bring them straight back here (lib/chatDualView.ts).
 export default async function DualPage() {

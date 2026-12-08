@@ -81,7 +81,7 @@ describe("#542: the window", () => {
     expect(chatOnlyWindowName("lb-review")).not.toBe(chatOnlyWindowName("webinars"));
     // Never the member pop-out's window (#438), which is named rb-chat-<room>.
     expect(chatOnlyWindowName("webinars")).not.toBe("rb-chat-webinars");
-    expect(chatOnlyWindowTitle("Webinars")).toBe("Webinars chat · Rob Booker Chat");
+    expect(chatOnlyWindowTitle("Webinars")).toBe("BOOKER · Webinars chat");
   });
 
   type Fake = { closed: boolean; focus: ReturnType<typeof vi.fn>; opener: unknown; location: { pathname: string; search: string; replace: ReturnType<typeof vi.fn> } };

@@ -1,7 +1,10 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { featureAccess } from "@/lib/chatFeatures";
 import FeatureChannel from "@/components/chat/FeatureChannel";
 export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: bookerTitle("Features") };
 export default async function Page({
   searchParams,
 }: {

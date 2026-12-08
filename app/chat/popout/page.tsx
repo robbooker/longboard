@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import ChatOnlyWindow from "@/components/chat/popout/ChatOnlyWindow";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { allowedChatRooms } from "@/lib/chatAccess";
 import { requireChatUser } from "@/lib/chatAuth";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
@@ -23,7 +24,7 @@ export async function generateMetadata({
   const requested = (await searchParams).room;
   const room =
     typeof requested === "string" ? CHAT_ROOMS.find((option) => option.slug === requested) : undefined;
-  return { title: room ? chatOnlyWindowTitle(room.label) : "Rob Booker Chat" };
+  return { title: room ? chatOnlyWindowTitle(room.label) : bookerTitle() };
 }
 
 // #542: /chat/popout?room=<slug>, one room's chat by itself in a small window, for chat admins

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { createClient } from "@/lib/supabase/server";
 import {
   DEFAULT_WEBINAR_TIMEZONE,
@@ -13,7 +14,7 @@ import WebinarScheduleAdmin from "./WebinarScheduleAdmin";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Webinar Schedule · Admin",
+  title: bookerTitle("Webinar Schedule"),
   robots: { index: false, follow: false },
 };
 
