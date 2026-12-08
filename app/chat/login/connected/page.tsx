@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { requireChatUser } from "@/lib/chatAuth";
 import { canAccessChatRoom } from "@/lib/chatAccess";
 import { parseChatRoom } from "@/lib/publicChat";
@@ -7,7 +8,7 @@ import ShortScoutProfileSwitch from "@/components/chat/ShortScoutProfileSwitch";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { shortScoutProfileState } from "@/lib/chatShortScoutProfile";
 export const dynamic = "force-dynamic";
-export const metadata = { title: "ShortScout membership connection", referrer: "no-referrer" };
+export const metadata = { title: bookerTitle("ShortScout"), referrer: "no-referrer" };
 export default async function Connected({
   searchParams,
 }: {

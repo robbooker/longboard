@@ -22,7 +22,7 @@ it('#438: the pop-out address opens the same DM or page', ()=>{
   expect(chatPopoutPath({kind:'room',room:'social'})).toBe('/chat?popout=1&room=social');
   expect(chatPopoutPath({kind:'dm',room:'main',conversationId:'abc'})).toBe('/chat?popout=1&room=main&dm=abc');
   expect(chatPopoutPath({kind:'page',room:'main',page:'news-feed'})).toBe('/chat?popout=1&room=main&page=news-feed');
-  expect(chatPopoutTitle('News Feed')).toBe('News Feed · Rob Booker Chat');
+  expect(chatPopoutTitle('News Feed')).toBe('BOOKER · News Feed');
 });
 
 it('#438: popping out an open chat again only brings its window forward', ()=>{

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { parseChatRoom } from "@/lib/publicChat";
 import { parseJoinStage } from "@/lib/members/doors";
 import { CHAT_SUPPORT_EMAIL } from "@/lib/chatBrand";
@@ -7,7 +8,7 @@ import { chatLoginFonts } from "@/components/login/chatLoginFonts";
 import styles from "@/components/login/ChatLogin.module.css";
 
 export const metadata: Metadata = {
-  title: "Sign in — Rob Booker Chat",
+  title: bookerTitle("Sign in"),
 };
 
 export default async function ChatLogin({

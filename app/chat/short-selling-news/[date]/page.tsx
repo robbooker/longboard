@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { ssnHead, ssnUi } from "@/lib/fonts/shortSellingNewsFonts";
 import { requireShortSellingNewsAccess } from "@/lib/shortSellingNews/access";
 import { loadShortSellingReports } from "@/lib/shortSellingNews/load";
@@ -11,7 +12,7 @@ import styles from "../shortSellingNews.module.css";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Short Selling News",
+  title: bookerTitle("Short Selling News"),
   referrer: "no-referrer",
   robots: { index: false, follow: false },
 };

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { requestHostFromHeaders, signInBrand } from "@/lib/chatBrand";
 import InviteClaimClient from "./InviteClaimClient";
 
@@ -12,7 +13,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { next } = await searchParams;
   const brand = signInBrand({ host: requestHostFromHeaders(await headers()), next });
-  return { title: brand === "robbooker" ? "Create password — Rob Booker Chat" : "Create password — Longboard" };
+  return { title: brand === "robbooker" ? bookerTitle("Create password") : "Create password — Longboard" };
 }
 
 export default async function InvitePage({

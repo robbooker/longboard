@@ -113,7 +113,7 @@ describe("#573: who gets the host panel (server decision + window opener)", () =
     expect(HOST_PANEL_WINDOW).toEqual({ width: 900, height: 800 });
     expect(hostPanelPath("main")).toBe("/chat/host-panel?room=main");
     expect(hostPanelWindowName("main")).toBe("rb-host-panel-main");
-    expect(hostPanelWindowTitle("LB")).toBe("LB host panel · Rob Booker Chat");
+    expect(hostPanelWindowTitle("LB")).toBe("BOOKER · LB host panel");
 
     const view = {
       closed: false,

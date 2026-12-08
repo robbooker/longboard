@@ -1,9 +1,10 @@
 import Link from "next/link";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { requireChatUser } from "@/lib/chatAuth";
 import { chatLoginRecoveryMessage } from "@/lib/chatLoginRecovery";
 import ShortScoutProfileSwitch from "@/components/chat/ShortScoutProfileSwitch";
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Chat sign-in help", referrer: "no-referrer" };
+export const metadata = { title: bookerTitle("Sign-in help"), referrer: "no-referrer" };
 export default async function Recovery({ searchParams }: { searchParams: Promise<{ reason?: string }> }) {
   const params = await searchParams;
   const auth = await requireChatUser();

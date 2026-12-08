@@ -2,6 +2,7 @@
 // no video, for chat admins running a live webinar from StreamYard or similar.
 // Access is decided on the server (app/chat/host-panel/page.tsx); a non-admin is sent to the
 // ordinary pop-out chat (or sign-in) and downloads none of the host panel's code.
+import { bookerTitle } from "./bookerTitle";
 import { parseChatRoom, type ChatRoom } from "./publicChat";
 import { isStageRoom } from "./chatStageLive";
 import type { ChatOnlyDecision, ChatOnlyViewer } from "./chatOnlyPopout";
@@ -19,7 +20,7 @@ export function hostPanelWindowName(room: string): string {
 }
 
 export function hostPanelWindowTitle(roomLabel: string): string {
-  return `${roomLabel} host panel · Rob Booker Chat`;
+  return bookerTitle(`${roomLabel} host panel`);
 }
 
 /** Sensible two-column default size (tools ~330px + room chat ~570px). */

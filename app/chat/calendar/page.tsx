@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { requireChatUser } from "@/lib/chatAuth";
 import { buildMemberWebinarCalendar } from "@/lib/webinarCalendar/memberCalendar";
 import WebinarCalendarView from "@/components/chat/webinarCalendar/WebinarCalendarView";
@@ -10,7 +11,7 @@ import styles from "./WebinarCalendar.module.css";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Webinar calendar · Rob Booker Chat",
+  title: bookerTitle("Webinar calendar"),
   referrer: "no-referrer",
   robots: { index: false, follow: false },
 };

@@ -132,7 +132,8 @@ try{
  await w.waitForSelector(COMPOSER,{visible:true,timeout:90000*scale});
  assert.equal(new URL(w.url()).pathname+new URL(w.url()).search,POPOUT);
  assert.equal(await w.evaluate(()=>window.opener),null,'the window has no handle on the page that opened it');
- await w.waitForFunction(t=>document.title===t,{timeout:30000*scale},`${LABEL} chat · Rob Booker Chat`);
+ await a.page.waitForFunction(t=>document.title===t,{timeout:30000*scale},`BOOKER · ${LABEL}`);
+ await w.waitForFunction(t=>document.title===t,{timeout:30000*scale},`BOOKER · ${LABEL} chat`);
  await sees(w,LAST);
  await onlyChat(w,'the chat-only window');
  await w.evaluate(()=>{window.__popout542='kept';});

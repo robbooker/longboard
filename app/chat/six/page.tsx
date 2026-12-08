@@ -6,9 +6,10 @@ import { isChatAdmin } from "@/lib/chatRole";
 import { allowedChatRooms, canCreateChatPolls, canUploadChatAttachments, canUseChatAi, canUseDirectMessages } from "@/lib/chatAccess";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
 import SixChat from "@/components/chat/SixChat";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { stageVideoConfig } from "@/lib/chatStageVideo";
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Six View · Rob Booker Chat" };
+export const metadata = { title: bookerTitle("Six View") };
 export default async function SixPage() {
   const auth = await requireChatUser();
   if (!auth.ok) {

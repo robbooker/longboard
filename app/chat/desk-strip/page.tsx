@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import DeskStrip from "@/components/chat/deskStrip/DeskStrip";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { requireChatUser } from "@/lib/chatAuth";
 import { isChatOwner } from "@/lib/chatOwner";
 import { loadDeskStrip } from "@/lib/deskStripServer";
@@ -8,7 +9,7 @@ import { loadDeskStrip } from "@/lib/deskStripServer";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Desk Strip",
+  title: bookerTitle("Desk Strip"),
   referrer: "no-referrer",
   robots: { index: false, follow: false },
 };

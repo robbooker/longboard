@@ -1,3 +1,4 @@
+import { bookerTitle } from "./bookerTitle";
 import type { ChatRoom } from "./publicChat";
 
 /**
@@ -79,7 +80,7 @@ export function openChatPopout(input: ChatRoom | ChatPopoutTarget): boolean {
   return true;
 }
 
-/** The window title of a pop-out: the chat's own name first, so each window can be told apart. */
+/** The window title of a pop-out: short BOOKER prefix plus the chat's own name. */
 export function chatPopoutTitle(name: string): string {
-  return `${name} · Rob Booker Chat`;
+  return bookerTitle(name);
 }
