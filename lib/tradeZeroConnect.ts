@@ -1,0 +1,192 @@
+// #612 TradeZero OAuth connect gate, settings, authorize URL, and signed state cookie.
+// Server-only helpers; never exposes secrets, tokens, or codes.
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { isChatOwner, type OwnerCheckAuth } from "@/lib/chatOwner";
+
+export type TradeZeroEnv = "paper" | "live";
+
+export const TRADEZERO_AUTHORIZE_URL = "https://partner.tradezero.com/robbooker";
+export const DEFAULT_TRADEZERO_REDIRECT_URI = "https://chat.robbooker.com/api/trading-desk/tradezero/callback";
+
+export const TRADEZERO_CLIENT_IDS: Record<TradeZeroEnv, string> = {
+  paper: "RBProdTZProdClientDemo",
+  live: "RBProdTZProdClientLive",
+};
+
+export const TRADEZERO_RELAY_URL_ENV = "TRADEZERO_RELAY_URL";
+export const TRADEZERO_RELAY_SHARED_KEY_ENV = "TRADEZERO_RELAY_SHARED_KEY";
+export const TRADEZERO_REDIRECT_URI_ENV = "TRADEZERO_REDIRECT_URI";
+
+export const TRADEZERO_STATE_COOKIE = "lb-tz-oauth-state";
+export const TRADEZERO_STATE_TTL_MS = 10 * 60_000;
+export const TRADEZERO_STATE_COOKIE_PATH = "/api/trading-desk/tradezero";
+export const TRADEZERO_ACCOUNT_ID_RE = /^[A-Za-z0-9-]{1,40}$/;
+
+const STATE_HMAC_LABEL = "longboard-tradezero-oauth-state-v1";
+
+/**
+ * Single gate for connecting a TradeZero account.
+ * Today restricted to the chat owner; opening to members later is a one-line change here.
+ */
+export function canConnectTradeZero(
+  auth: OwnerCheckAuth,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return isChatOwner(auth, env);
+}
+
+export function parseTradeZeroEnv(value: string | null | undefined): TradeZeroEnv | null {
+  if (value === "paper" || value === "live") return value;
+  return null;
+}
+
+export function tradeZeroRedirectUri(env: Record<string, string | undefined> = process.env): string {
+  const configured = env[TRADEZERO_REDIRECT_URI_ENV]?.trim();
+  if (!configured) return DEFAULT_TRADEZERO_REDIRECT_URI;
+  try {
+    const u = new URL(configured);
+    if (u.protocol === "https:" || u.protocol === "http:") return u.toString();
+  } catch {
+    // Fall through to default
+  }
+  return DEFAULT_TRADEZERO_REDIRECT_URI;
+}
+
+export type TradeZeroRelayConfig = {
+  relayUrl: string;
+  sharedKey: string;
+  redirectUri: string;
+};
+
+/** Returns relay settings when configured, or null if either relay URL or shared key is missing. */
+export function readTradeZeroRelayConfig(
+  env: Record<string, string | undefined> = process.env,
+): TradeZeroRelayConfig | null {
+  const rawUrl = env[TRADEZERO_RELAY_URL_ENV]?.trim();
+  const sharedKey = env[TRADEZERO_RELAY_SHARED_KEY_ENV]?.trim();
+  if (!rawUrl || !sharedKey) return null;
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    if (u.search || u.hash || u.username || u.password) return null;
+    const relayUrl = u.toString().replace(/\/+$/, "");
+    return { relayUrl, sharedKey, redirectUri: tradeZeroRedirectUri(env) };
+  } catch {
+    return null;
+  }
+}
+
+export function isTradeZeroConnectConfigured(env: Record<string, string | undefined> = process.env): boolean {
+  return readTradeZeroRelayConfig(env) !== null;
+}
+
+/** Builds TradeZero's browser sign-in URL with the exact registered redirect_uri and env client_id. */
+export function buildTradeZeroAuthorizeUrl(params: {
+  env: TradeZeroEnv;
+  state: string;
+  redirectUri: string;
+}): string {
+  const url = new URL(TRADEZERO_AUTHORIZE_URL);
+  url.searchParams.set("redirect_uri", params.redirectUri);
+  url.searchParams.set("client_id", TRADEZERO_CLIENT_IDS[params.env]);
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set("state", params.state);
+  return url.toString();
+}
+
+export function generateOAuthState(): string {
+  return randomBytes(32).toString("base64url");
+}
+
+function stateSigningKey(secret: string): Buffer {
+  return createHmac("sha256", secret).update(STATE_HMAC_LABEL, "utf8").digest();
+}
+
+function constantTimeEqualStr(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  return bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
+}
+
+export type SignedStatePayload = {
+  state: string;
+  env: TradeZeroEnv;
+  userId: string;
+  expiresAt: number;
+};
+
+/** Signs `{ state, env, userId, expiresAt }` into a compact cookie value. */
+export function signTradeZeroStateCookie(
+  payload: SignedStatePayload,
+  secret: string,
+): string {
+  const compact = JSON.stringify({
+    s: payload.state,
+    e: payload.env,
+    u: payload.userId,
+    x: payload.expiresAt,
+  });
+  const encoded = Buffer.from(compact, "utf8").toString("base64url");
+  const sig = createHmac("sha256", stateSigningKey(secret)).update(encoded, "utf8").digest("base64url");
+  return `${encoded}.${sig}`;
+}
+
+export type VerifyStateResult =
+  | { ok: true; payload: SignedStatePayload }
+  | { ok: false; reason: "missing" | "malformed" | "bad_signature" | "expired" | "state_mismatch" | "user_mismatch" };
+
+/**
+ * Verifies the signed OAuth state cookie in constant time against the callback `state` and signed-in `userId`.
+ */
+export function verifyTradeZeroStateCookie(params: {
+  cookieValue: string | undefined | null;
+  expectedState: string | undefined | null;
+  expectedUserId: string;
+  secret: string;
+  nowMs?: number;
+}): VerifyStateResult {
+  const { cookieValue, expectedState, expectedUserId, secret, nowMs = Date.now() } = params;
+  if (!cookieValue || !expectedState) return { ok: false, reason: "missing" };
+  const dot = cookieValue.indexOf(".");
+  if (dot <= 0 || dot !== cookieValue.lastIndexOf(".")) return { ok: false, reason: "malformed" };
+
+  const encoded = cookieValue.slice(0, dot);
+  const sig = cookieValue.slice(dot + 1);
+  if (!encoded || !sig) return { ok: false, reason: "malformed" };
+
+  const expectedSig = createHmac("sha256", stateSigningKey(secret)).update(encoded, "utf8").digest("base64url");
+  if (!constantTimeEqualStr(sig, expectedSig)) return { ok: false, reason: "bad_signature" };
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+  } catch {
+    return { ok: false, reason: "malformed" };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { ok: false, reason: "malformed" };
+
+  const obj = parsed as Record<string, unknown>;
+  const state = typeof obj.s === "string" ? obj.s : "";
+  const env = parseTradeZeroEnv(typeof obj.e === "string" ? obj.e : null);
+  const userId = typeof obj.u === "string" ? obj.u : "";
+  const expiresAt = typeof obj.x === "number" ? obj.x : NaN;
+  if (!state || !env || !userId || !Number.isFinite(expiresAt)) return { ok: false, reason: "malformed" };
+
+  if (nowMs >= expiresAt) return { ok: false, reason: "expired" };
+  if (!constantTimeEqualStr(state, expectedState)) return { ok: false, reason: "state_mismatch" };
+  if (!constantTimeEqualStr(userId.toLowerCase(), expectedUserId.toLowerCase())) {
+    return { ok: false, reason: "user_mismatch" };
+  }
+
+  return { ok: true, payload: { state, env, userId, expiresAt } };
+}
+
+export function tradeZeroStateCookieOptions(redirectUri: string) {
+  return {
+    httpOnly: true,
+    secure: redirectUri.startsWith("https://") || process.env.NODE_ENV !== "development",
+    sameSite: "lax" as const,
+    path: TRADEZERO_STATE_COOKIE_PATH,
+    maxAge: Math.floor(TRADEZERO_STATE_TTL_MS / 1000),
+  };
+}

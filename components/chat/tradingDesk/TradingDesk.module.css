@@ -283,6 +283,147 @@
 
 .footnote { margin: 0; color: var(--chat-dim, var(--chat-muted)); font-size: 11px; }
 
+/* #612 TradeZero OAuth connection bar (connect, account picker, reconnect, disconnect). */
+.tzCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--desk-radius);
+  background: var(--chat-panel);
+}
+.tzReconnect {
+  border-color: color-mix(in srgb, var(--desk-warn) 55%, var(--chat-line));
+  border-left: 3px solid var(--desk-warn);
+  background: color-mix(in srgb, var(--desk-warn) 10%, var(--chat-panel));
+}
+.tzRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+.tzCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.tzBadgeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.tzTitle {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--chat-text);
+}
+.tzViewOnly {
+  color: var(--chat-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.tzHint {
+  color: var(--chat-muted);
+  font-size: 11.5px;
+}
+.tzControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.tzSegment {
+  display: inline-flex;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--ui-radius-pill, 999px);
+  overflow: hidden;
+  background: var(--chat-bg);
+}
+.tzSegmentBtn {
+  padding: 4px 11px;
+  border: 0;
+  background: transparent;
+  color: var(--chat-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tzSegmentBtn[data-active] {
+  background: color-mix(in srgb, var(--chat-palm) 18%, transparent);
+  color: var(--chat-text);
+}
+.tzSegmentBtn:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: -2px;
+}
+.tzConnectBtn {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border: 1px solid var(--chat-palm);
+  border-radius: var(--ui-radius-pill, 999px);
+  background: color-mix(in srgb, var(--chat-palm) 16%, transparent);
+  color: var(--chat-text);
+  font-size: 12px;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.tzConnectBtn:hover,
+.tzConnectBtn:focus-visible {
+  background: color-mix(in srgb, var(--chat-palm) 26%, transparent);
+  outline: none;
+}
+.tzDisconnectBtn {
+  padding: 4px 11px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--ui-radius-pill, 999px);
+  background: transparent;
+  color: var(--chat-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tzDisconnectBtn:hover:not(:disabled),
+.tzDisconnectBtn:focus-visible {
+  border-color: var(--desk-down);
+  color: var(--chat-text);
+  outline: none;
+}
+.tzDisconnectBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.tzPickerLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.tzSelect {
+  padding: 2px 8px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--ui-radius-sm, 6px);
+  background: var(--chat-bg);
+  color: var(--chat-text);
+  font-family: var(--desk-mono);
+  font-size: 12px;
+}
+.tzError {
+  margin: 0;
+  color: var(--desk-down);
+  font-size: 12px;
+}
+
 /* Light looks: the amber and the faded stale numbers need a little more weight on white or paper. */
 :is([data-theme="light"], [data-theme="paper-terminal"]) .warnMark { color: #fff; }
 :is([data-theme="light"], [data-theme="paper-terminal"]) .heroNumber { letter-spacing: -0.025em; }

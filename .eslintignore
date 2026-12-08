@@ -5,3 +5,4 @@ dist/
 out/
 *.tsbuildinfo
 services/market-data/node_modules/
+relay/

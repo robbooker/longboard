@@ -4,7 +4,7 @@
 // /api/chat/trading-desk (owner only): the home computer's latest TradeZero snapshot (#469, badged
 // Paper or Live), or sample data marked "Sample data" until one has arrived. There is deliberately no control here that trades, cancels or
 // closes anything, and nothing that pauses or starts the bot: the status pill only reports it.
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   deskClock,
   deskFreshness,
@@ -18,34 +18,56 @@ import {
   type DeskPosition,
   type DeskView,
 } from "@/lib/tradingDesk";
+import type { DeskTradeZeroMeta } from "@/lib/tradeZeroDesk";
 import styles from "./TradingDesk.module.css";
 
 const READ_EVERY_MS = 10_000;
 
-type Loaded = { desk: DeskView; /** Browser clock minus server clock when it was read. */ skew: number };
+type Loaded = {
+  desk: DeskView;
+  /** Browser clock minus server clock when it was read. */
+  skew: number;
+  tradezero?: DeskTradeZeroMeta;
+};
 type State = { kind: "loading" } | { kind: "missing" } | { kind: "error" } | ({ kind: "ready" } & Loaded);
 
-function useDesk(): State {
+function useDesk(): { state: State; refresh: () => void } {
   const [state, setState] = useState<State>({ kind: "loading" });
+  const readRef = useRef<(() => Promise<void>) | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // #612: only the newest read may update the screen, so a slow older poll can't undo an account
+    // switch or a disconnect that a newer read already shows.
+    let latest = 0;
     const read = async () => {
       clearTimeout(timer);
+      const mine = ++latest;
       try {
         const response = await fetch("/api/chat/trading-desk", { cache: "no-store", signal: controller.signal });
+        if (mine !== latest) return;
         if (response.status === 404) return setState({ kind: "missing" });
         if (!response.ok) throw new Error(String(response.status));
-        const body = (await response.json()) as { desk: DeskView; serverNow: string };
+        const body = (await response.json()) as { desk: DeskView; serverNow: string; tradezero?: DeskTradeZeroMeta };
+        if (mine !== latest) return;
         const server = Date.parse(body.serverNow);
-        setState({ kind: "ready", desk: body.desk, skew: Number.isFinite(server) ? Date.now() - server : 0 });
+        setState({
+          kind: "ready",
+          desk: body.desk,
+          skew: Number.isFinite(server) ? Date.now() - server : 0,
+          tradezero: body.tradezero,
+        });
       } catch {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || mine !== latest) return;
         // Keep what is on screen (it turns amber as it ages); show the error only before a first read.
         setState((current) => (current.kind === "ready" ? current : { kind: "error" }));
       }
-      if (!controller.signal.aborted && document.visibilityState === "visible") timer = setTimeout(read, READ_EVERY_MS);
+      if (mine === latest && !controller.signal.aborted && document.visibilityState === "visible") {
+        clearTimeout(timer);
+        timer = setTimeout(read, READ_EVERY_MS);
+      }
     };
+    readRef.current = read;
     const shown = () => {
       if (document.visibilityState === "visible") void read();
       else clearTimeout(timer);
@@ -53,12 +75,16 @@ function useDesk(): State {
     void read();
     document.addEventListener("visibilitychange", shown);
     return () => {
+      readRef.current = null;
       controller.abort();
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", shown);
     };
   }, []);
-  return state;
+  const refresh = useCallback(() => {
+    if (readRef.current) void readRef.current();
+  }, []);
+  return { state, refresh };
 }
 
 /** The time now, once a second, for "Updated 3s ago". */
@@ -298,8 +324,186 @@ function ActivityFeed({ desk, now }: { desk: DeskView; now: Date }) {
   );
 }
 
+function TradeZeroConnectionBar({ tradezero, onRefresh }: { tradezero?: DeskTradeZeroMeta; onRefresh: () => void }) {
+  const [selectedEnv, setSelectedEnv] = useState<"paper" | "live">("paper");
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  if (!tradezero || !tradezero.configured) return null;
+
+  const handlePickAccount = async (accountId: string) => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      const res = await fetch("/api/trading-desk/tradezero/account", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ accountId }),
+      });
+      if (!res.ok) throw new Error("account_switch_failed");
+      onRefresh();
+    } catch {
+      setActionError("Couldn't switch accounts right now.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDisconnect = async () => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      const res = await fetch("/api/trading-desk/tradezero/disconnect", { method: "POST" });
+      if (!res.ok) throw new Error("disconnect_failed");
+      onRefresh();
+    } catch {
+      setActionError("Couldn't disconnect right now.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (tradezero.status === "disconnected") {
+    return (
+      <section className={styles.tzCard} aria-label="Connect TradeZero" data-desk-tz-status="disconnected">
+        <div className={styles.tzRow}>
+          <div className={styles.tzCopy}>
+            <strong className={styles.tzTitle}>Connect your TradeZero account</strong>
+            <span className={styles.tzHint}>View only. Nothing here places, changes or cancels an order.</span>
+          </div>
+          <div className={styles.tzControls}>
+            <div className={styles.tzSegment} role="group" aria-label="Account type">
+              <button
+                type="button"
+                className={styles.tzSegmentBtn}
+                data-active={selectedEnv === "paper" || undefined}
+                aria-pressed={selectedEnv === "paper"}
+                onClick={() => setSelectedEnv("paper")}
+              >
+                Paper
+              </button>
+              <button
+                type="button"
+                className={styles.tzSegmentBtn}
+                data-active={selectedEnv === "live" || undefined}
+                aria-pressed={selectedEnv === "live"}
+                onClick={() => setSelectedEnv("live")}
+              >
+                Live
+              </button>
+            </div>
+            <a
+              className={styles.tzConnectBtn}
+              href={`/api/trading-desk/tradezero/connect?env=${selectedEnv}`}
+              data-desk-tz-connect
+            >
+              Connect TradeZero
+            </a>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const envLabel = tradezero.env === "live" ? "Live" : "Paper";
+
+  if (tradezero.status === "reconnect") {
+    return (
+      <section className={`${styles.tzCard} ${styles.tzReconnect}`} aria-label="Reconnect TradeZero" data-desk-tz-status="reconnect">
+        <div className={styles.tzRow}>
+          <div className={styles.tzCopy}>
+            <div className={styles.tzBadgeRow}>
+              <strong className={styles.tzTitle}>TradeZero session expired</strong>
+              <span className={styles.accountType} data-desk-account-type={tradezero.env ?? "paper"}>
+                {envLabel}
+              </span>
+              <span className={styles.tzViewOnly}>View only</span>
+            </div>
+            <span className={styles.tzHint}>
+              Sign in again to resume viewing your TradeZero account. You can also remove this app&rsquo;s access on TradeZero&rsquo;s side.
+            </span>
+          </div>
+          <div className={styles.tzControls}>
+            <a
+              className={styles.tzConnectBtn}
+              href={`/api/trading-desk/tradezero/connect?env=${tradezero.env ?? "paper"}`}
+              data-desk-tz-reconnect
+            >
+              Reconnect TradeZero
+            </a>
+            <button
+              type="button"
+              className={styles.tzDisconnectBtn}
+              disabled={busy}
+              onClick={handleDisconnect}
+              data-desk-tz-disconnect
+            >
+              Disconnect
+            </button>
+          </div>
+        </div>
+        {actionError && <p className={styles.tzError} role="alert">{actionError}</p>}
+      </section>
+    );
+  }
+
+  return (
+    <section className={styles.tzCard} aria-label="TradeZero connection" data-desk-tz-status="connected">
+      <div className={styles.tzRow}>
+        <div className={styles.tzCopy}>
+          <div className={styles.tzBadgeRow}>
+            <span className={styles.accountType} data-desk-account-type={tradezero.env ?? "paper"}>
+              {envLabel}
+            </span>
+            <span className={styles.tzViewOnly}>View only</span>
+            {tradezero.accounts.length > 1 ? (
+              <label className={styles.tzPickerLabel}>
+                <span className={styles.muted}>Account</span>
+                <select
+                  className={styles.tzSelect}
+                  value={tradezero.accountId ?? ""}
+                  disabled={busy}
+                  onChange={(e) => void handlePickAccount(e.target.value)}
+                  data-desk-tz-account-picker
+                >
+                  {tradezero.accounts.map((acc) => (
+                    <option key={acc.accountId} value={acc.accountId}>
+                      {acc.accountId}{acc.accountType ? ` (${acc.accountType})` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              tradezero.accountId && (
+                <span className={`${styles.num} ${styles.muted}`} data-desk-tz-account>
+                  Account {tradezero.accountId}
+                </span>
+              )
+            )}
+          </div>
+          <span className={styles.tzHint}>
+            Disconnecting removes your saved sign-in here. You can also remove this app&rsquo;s access on TradeZero&rsquo;s side.
+          </span>
+        </div>
+        <div className={styles.tzControls}>
+          <button
+            type="button"
+            className={styles.tzDisconnectBtn}
+            disabled={busy}
+            onClick={handleDisconnect}
+            data-desk-tz-disconnect
+          >
+            Disconnect
+          </button>
+        </div>
+      </div>
+      {actionError && <p className={styles.tzError} role="alert">{actionError}</p>}
+    </section>
+  );
+}
+
 export default function TradingDesk({ compact = false }: { compact?: boolean }) {
-  const state = useDesk();
+  const { state, refresh } = useDesk();
   const nowMs = useNow();
   if (state.kind !== "ready")
     return (
@@ -309,7 +513,7 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
         </p>
       </div>
     );
-  const { desk, skew } = state;
+  const { desk, skew, tradezero } = state;
   // Ages come from the server's clock, so a browser clock that is off doesn't make the data look stale.
   const age = nowMs - skew - Date.parse(desk.updatedAt);
   const fresh = deskFreshness(age, desk.source, desk.staleAfterMs);
@@ -356,6 +560,7 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
             </a>
           </div>
         </header>
+        <TradeZeroConnectionBar tradezero={tradezero} onRefresh={refresh} />
         {fresh.stale && (
           <p className={styles.staleNote} data-desk-stale-note>
             No fresh numbers from the {desk.source} for over {staleLimitLabel(desk.staleAfterMs)}. What you see may be out of date.
