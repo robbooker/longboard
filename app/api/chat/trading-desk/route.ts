@@ -6,6 +6,8 @@ import { sampleTradeZeroFeed } from "@/lib/tradingDeskSample";
 import { readDeskSnapshot } from "@/lib/tradingDeskStore";
 import { canConnectTradeZero, isTradeZeroConnectConfigured } from "@/lib/tradeZeroConnect";
 import { loadTradeZeroDesk, type DeskTradeZeroMeta } from "@/lib/tradeZeroDesk";
+import { findUnconfirmedTradeZeroOrder, toUnconfirmedOrderSummary } from "@/lib/tradeZeroOrderLog";
+import type { TradeZeroUnconfirmedOrder } from "@/lib/tradeZeroOrders";
 import { readTradeZeroConnection } from "@/lib/tradeZeroStore";
 
 export const runtime = "nodejs";
@@ -29,10 +31,17 @@ export async function GET() {
   const now = new Date();
   const configured = isTradeZeroConnectConfigured() && canConnectTradeZero(auth);
 
+  const readUnconfirmed = async (): Promise<TradeZeroUnconfirmedOrder | null> => {
+    if (!configured) return null;
+    const res = await findUnconfirmedTradeZeroOrder(auth.user.id, { quietWhenUnconfigured: true });
+    return res.status === "found" ? toUnconfirmedOrderSummary(res.row) : null;
+  };
+
   if (configured) {
     const connection = await readTradeZeroConnection(auth.user.id);
     if (connection && connection.status === "connected") {
       const loaded = await loadTradeZeroDesk(connection);
+      const unconfirmedOrder = await readUnconfirmed();
       if (loaded.kind === "ok") {
         const tradezero: DeskTradeZeroMeta = {
           configured: true,
@@ -40,6 +49,7 @@ export async function GET() {
           status: "connected",
           env: connection.env,
           accountId: loaded.accountId,
+          generation: connection.generation,
           accounts: loaded.accounts,
           source: "tradezero",
         };
@@ -47,6 +57,7 @@ export async function GET() {
           desk: loaded.desk,
           serverNow: now.toISOString(),
           tradezero,
+          unconfirmedOrder,
         });
       }
       // Refresh failed -> connection was marked reconnect; fall back to snapshot/sample while showing Reconnect.
@@ -58,6 +69,7 @@ export async function GET() {
         status: "reconnect",
         env: connection.env,
         accountId: connection.accountId,
+        generation: connection.generation,
         accounts: [],
         source,
       };
@@ -65,11 +77,12 @@ export async function GET() {
         desk: deskFromTradeZero(stored?.feed ?? sampleTradeZeroFeed(now)),
         serverNow: now.toISOString(),
         tradezero,
+        unconfirmedOrder,
       });
     }
 
     if (connection && connection.status === "reconnect") {
-      const stored = await readDeskSnapshot();
+      const [stored, unconfirmedOrder] = await Promise.all([readDeskSnapshot(), readUnconfirmed()]);
       const source: DeskTradeZeroMeta["source"] = stored ? "home-computer" : "sample";
       const tradezero: DeskTradeZeroMeta = {
         configured: true,
@@ -77,6 +90,7 @@ export async function GET() {
         status: "reconnect",
         env: connection.env,
         accountId: connection.accountId,
+        generation: connection.generation,
         accounts: [],
         source,
       };
@@ -84,11 +98,12 @@ export async function GET() {
         desk: deskFromTradeZero(stored?.feed ?? sampleTradeZeroFeed(now)),
         serverNow: now.toISOString(),
         tradezero,
+        unconfirmedOrder,
       });
     }
   }
 
-  const stored = await readDeskSnapshot();
+  const [stored, unconfirmedOrder] = await Promise.all([readDeskSnapshot(), readUnconfirmed()]);
   const source: DeskTradeZeroMeta["source"] = stored ? "home-computer" : "sample";
   const tradezero: DeskTradeZeroMeta = {
     configured,
@@ -96,6 +111,7 @@ export async function GET() {
     status: "disconnected",
     env: null,
     accountId: null,
+    generation: null,
     accounts: [],
     source,
   };
@@ -103,5 +119,6 @@ export async function GET() {
     desk: deskFromTradeZero(stored?.feed ?? sampleTradeZeroFeed(now)),
     serverNow: now.toISOString(),
     tradezero,
+    unconfirmedOrder,
   });
 }

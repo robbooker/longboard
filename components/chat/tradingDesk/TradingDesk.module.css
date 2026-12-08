@@ -428,6 +428,430 @@
 :is([data-theme="light"], [data-theme="paper-terminal"]) .warnMark { color: #fff; }
 :is([data-theme="light"], [data-theme="paper-terminal"]) .heroNumber { letter-spacing: -0.025em; }
 
+/* #613 Order ticket and open-orders cancel controls (scoped to the Trading Desk). */
+.panelHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.ticketBadges {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.ticketCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--desk-radius);
+  background: var(--chat-panel);
+}
+.ticketForm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ticketTopRow {
+  display: grid;
+  grid-template-columns: auto minmax(110px, 1fr) minmax(100px, 0.9fr) minmax(120px, 1fr);
+  gap: 10px 12px;
+  align-items: end;
+}
+.ticketMidRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: end;
+}
+.ticketBottomRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.fieldGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.fieldLabel {
+  color: var(--chat-muted);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.actionGroup {
+  display: inline-flex;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--ui-radius-sm, 6px);
+  overflow: hidden;
+  background: var(--chat-bg);
+}
+.actionBtn {
+  padding: 6px 12px;
+  border: 0;
+  border-right: 1px solid var(--chat-line);
+  background: transparent;
+  color: var(--chat-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.actionBtn:last-child { border-right: 0; }
+.actionBtn:hover { color: var(--chat-text); }
+.actionBtn:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: -2px; }
+.actionBtn[data-active][data-action="buy"],
+.actionBtn[data-active][data-action="cover"] {
+  background: color-mix(in srgb, var(--desk-up) 18%, transparent);
+  color: var(--desk-up);
+}
+.actionBtn[data-active][data-action="sell"],
+.actionBtn[data-active][data-action="short"] {
+  background: color-mix(in srgb, var(--desk-down) 18%, transparent);
+  color: var(--desk-down);
+}
+.input,
+.select {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--ui-radius-sm, 6px);
+  background: var(--chat-bg);
+  color: var(--chat-text);
+  font: inherit;
+  font-size: 12.5px;
+}
+.inputSymbol {
+  font-family: var(--desk-mono);
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.input:focus-visible,
+.select:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 1px;
+  border-color: var(--chat-palm);
+}
+.priceInputs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+}
+.priceInputs .fieldGroup {
+  width: 132px;
+}
+.choiceRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.choiceBtn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 5px 10px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--ui-radius-sm, 6px);
+  background: var(--chat-bg);
+  color: var(--chat-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.choiceBtn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--chat-palm) 65%, var(--chat-line));
+  color: var(--chat-text);
+}
+.choiceBtn:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 1px;
+}
+.choiceBtn[data-active] {
+  border-color: var(--chat-palm);
+  background: color-mix(in srgb, var(--chat-palm) 16%, transparent);
+  color: var(--chat-text);
+}
+.choiceBtn[data-unsupported],
+.choiceBtn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.notOnRoute {
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--chat-muted);
+}
+.ticketSubmitWrap {
+  display: flex;
+  align-items: center;
+}
+.reviewBtn,
+.placeBtn {
+  padding: 7px 16px;
+  border: 1px solid var(--chat-palm);
+  border-radius: var(--ui-radius-pill, 999px);
+  background: color-mix(in srgb, var(--chat-palm) 20%, transparent);
+  color: var(--chat-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.reviewBtn:hover:not(:disabled),
+.placeBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chat-palm) 30%, transparent);
+}
+.reviewBtn:focus-visible,
+.placeBtn:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 2px;
+}
+.placeBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.backBtn,
+.inlineBtn {
+  padding: 6px 12px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--ui-radius-pill, 999px);
+  background: transparent;
+  color: var(--chat-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.backBtn:hover:not(:disabled),
+.inlineBtn:hover:not(:disabled) {
+  border-color: var(--chat-palm);
+  color: var(--chat-text);
+}
+.backBtn:focus-visible,
+.inlineBtn:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 2px;
+}
+.backBtn:disabled,
+.inlineBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.reviewBox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--chat-palm) 55%, var(--chat-line));
+  border-left: 3px solid var(--chat-palm);
+  border-radius: var(--ui-radius-sm, 6px);
+  background: color-mix(in srgb, var(--chat-palm) 8%, var(--chat-bg));
+}
+.reviewLabel {
+  margin: 0;
+  color: var(--chat-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.reviewSentence {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--chat-text);
+  line-height: 1.45;
+}
+.reviewActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ticketAlert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--desk-down) 55%, var(--chat-line));
+  border-left: 3px solid var(--desk-down);
+  border-radius: var(--ui-radius-sm, 6px);
+  background: color-mix(in srgb, var(--desk-down) 10%, var(--chat-bg));
+  color: var(--chat-text);
+  font-size: 12.5px;
+}
+.ticketFeedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--chat-line);
+  border-left: 3px solid var(--desk-up);
+  border-radius: var(--ui-radius-sm, 6px);
+  background: color-mix(in srgb, var(--desk-up) 10%, var(--chat-bg));
+  font-size: 12.5px;
+}
+.ticketFeedback[data-feedback-kind="rejected"],
+.ticketFeedback[data-feedback-kind="error"] {
+  border-color: color-mix(in srgb, var(--desk-down) 55%, var(--chat-line));
+  border-left-color: var(--desk-down);
+  background: color-mix(in srgb, var(--desk-down) 10%, var(--chat-bg));
+}
+.ticketFeedback[data-feedback-kind="uncertain"] {
+  border-color: color-mix(in srgb, var(--desk-warn) 55%, var(--chat-line));
+  border-left-color: var(--desk-warn);
+  background: color-mix(in srgb, var(--desk-warn) 10%, var(--chat-bg));
+}
+.ticketFeedbackText {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.unresolvedBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.unresolvedCopy {
+  margin: 0;
+  font-weight: 600;
+  color: var(--chat-text);
+}
+.unresolvedActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.clearUnresolvedLink {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--chat-muted);
+  font: inherit;
+  font-size: 11.5px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.clearUnresolvedLink:hover,
+.clearUnresolvedLink:focus-visible {
+  color: var(--chat-text);
+  outline: none;
+}
+.reviewBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.cancelAllWrap {
+  display: flex;
+  align-items: center;
+}
+.cancelAllBtn,
+.cancelRowBtn {
+  padding: 3px 10px;
+  border: 1px solid color-mix(in srgb, var(--desk-down) 45%, var(--chat-line));
+  border-radius: var(--ui-radius-pill, 999px);
+  background: transparent;
+  color: var(--desk-down);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cancelAllBtn:hover:not(:disabled),
+.cancelRowBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--desk-down) 14%, transparent);
+}
+.cancelAllBtn:focus-visible,
+.cancelRowBtn:focus-visible {
+  outline: 2px solid var(--desk-down);
+  outline-offset: 2px;
+}
+.cancelAllBtn:disabled,
+.cancelRowBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.confirmInline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.confirmPrompt {
+  color: var(--chat-text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.cancelConfirmBtn {
+  padding: 3px 10px;
+  border: 1px solid var(--desk-down);
+  border-radius: var(--ui-radius-pill, 999px);
+  background: color-mix(in srgb, var(--desk-down) 20%, transparent);
+  color: var(--chat-text);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cancelConfirmBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--desk-down) 32%, transparent);
+}
+.cancelConfirmBtn:focus-visible {
+  outline: 2px solid var(--desk-down);
+  outline-offset: 2px;
+}
+.cancelConfirmBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.cancelOkNote {
+  margin: 0;
+  padding: 7px 12px;
+  border: 1px solid color-mix(in srgb, var(--desk-up) 45%, var(--chat-line));
+  border-left: 3px solid var(--desk-up);
+  border-radius: var(--ui-radius-sm, 6px);
+  background: color-mix(in srgb, var(--desk-up) 8%, var(--chat-panel));
+  color: var(--chat-text);
+  font-size: 12px;
+}
+
+@container desk (max-width: 720px) {
+  .ticketTopRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ticketTopRow > .fieldGroup:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
 /* Phone: smaller hero, a tighter table and feed. */
 @container desk (max-width: 480px) {
   .desk { gap: 12px; padding: 12px 12px 20px; }
@@ -439,4 +863,11 @@
   .feed li .kind { grid-column: 2; grid-row: 1; }
   .feed li .line { grid-column: 2; }
   .meta { width: 100%; justify-content: space-between; }
+  .ticketCard { padding: 12px; }
+  .actionGroup { width: 100%; }
+  .actionBtn { flex: 1 1 0; padding: 6px 6px; text-align: center; }
+  .priceInputs { width: 100%; }
+  .priceInputs .fieldGroup { flex: 1 1 120px; width: auto; }
+  .ticketSubmitWrap { width: 100%; }
+  .reviewBtn { width: 100%; }
 }

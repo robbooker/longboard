@@ -1,11 +1,13 @@
-// #612 TradeZero fixed-IP relay server (Fly.io app: rb-tradezero-relay, region: ewr).
+// #612/#613 TradeZero fixed-IP relay server (Fly.io app: rb-tradezero-relay, region: ewr).
 // Plain Node 22+, zero npm dependencies. Holds TZ_CLIENT_SECRET and RELAY_SEAL_KEY.
-// Every outgoing TradeZero call goes through guard.mjs (POST jwtexchange or GET allow-listed reads).
+// Every outgoing TradeZero call goes through guard.mjs (POST jwtexchange, GET allow-listed reads,
+// or the allow-listed #613 order/cancel/routes endpoints).
 
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 import { DEFAULT_TZ_API_BASE, DEFAULT_TZ_TIMEOUT_MS, callTradeZero, checkApiBase, isAllowedReadPath } from "./guard.mjs";
 import { exchangeAuthorizationCode, refreshAccessToken, shouldRefreshToken } from "./oauth.mjs";
+import { validateTradeRequest } from "./orders.mjs";
 import {
   DEFAULT_ROTATION_MAX_ENTRIES,
   DEFAULT_ROTATION_TTL_MS,
@@ -15,6 +17,7 @@ import { parseSealKey, sealTokens, unsealTokens } from "./seal.mjs";
 import { MAX_NONCE_ENTRIES, NONCE_TTL_MS, createNonceStore, verifyRelaySignature } from "./signature.mjs";
 
 export const MAX_BODY_BYTES = 65_536;
+export const DEFAULT_CANCEL_RETRY_DELAY_MS = 2_000;
 const DEFAULT_PORT = 8080;
 
 function sendJson(res, status, body) {
@@ -74,6 +77,25 @@ function headerString(req, name) {
   return typeof raw === "string" ? raw : undefined;
 }
 
+function extractTzReason(rawText) {
+  const trimmed = typeof rawText === "string" ? rawText.trim() : "";
+  if (!trimmed) return undefined;
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (typeof parsed === "string" && parsed.trim()) return parsed.trim().slice(0, 500);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      for (const key of ["message", "error", "title", "detail", "text", "error_description"]) {
+        if (typeof parsed[key] === "string" && parsed[key].trim()) {
+          return parsed[key].trim().slice(0, 500);
+        }
+      }
+    }
+  } catch {
+    // Plain-text upstream error body.
+  }
+  return trimmed.slice(0, 500);
+}
+
 /**
  * Creates the relay HTTP server with explicit config (for production and tests).
  */
@@ -82,10 +104,13 @@ export function createRelayServer({
   sharedKey,
   sealKeyBase64,
   tzApiBase = DEFAULT_TZ_API_BASE,
+  liveTrading = "off",
   fetchImpl = globalThis.fetch,
   now = Date.now,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   log = (line) => process.stdout.write(`${line}\n`),
   timeoutMs = DEFAULT_TZ_TIMEOUT_MS,
+  cancelRetryDelayMs = DEFAULT_CANCEL_RETRY_DELAY_MS,
   rotationTtlMs = DEFAULT_ROTATION_TTL_MS,
   rotationMaxEntries = DEFAULT_ROTATION_MAX_ENTRIES,
   nonceTtlMs = NONCE_TTL_MS,
@@ -99,6 +124,7 @@ export function createRelayServer({
   }
   const sealKey = parseSealKey(sealKeyBase64);
   const apiBase = checkApiBase(tzApiBase);
+  const liveTradingEnabled = liveTrading === "on";
   const rotation = createTokenRotationCoordinator({
     sealKey,
     ttlMs: rotationTtlMs,
@@ -110,10 +136,11 @@ export function createRelayServer({
     maxEntries: nonceMaxEntries,
   });
 
-  function logRequest({ endpoint, status, tzStatus, outcome, startedAt }) {
+  function logRequest({ endpoint, action, status, tzStatus, outcome, startedAt }) {
     const entry = {
       time: new Date(now()).toISOString(),
       endpoint,
+      ...(action ? { action } : {}),
       status,
       tzStatus: tzStatus ?? null,
       outcome,
@@ -326,6 +353,330 @@ export function createRelayServer({
     return sendJson(res, 200, reply);
   }
 
+  async function handleTrade(bodyObj, startedAt, res) {
+    const validated = validateTradeRequest(bodyObj);
+    if (!validated.ok) {
+      logRequest({
+        endpoint: "/trade",
+        action: typeof bodyObj?.action === "string" ? bodyObj.action.slice(0, 16) : undefined,
+        status: 400,
+        tzStatus: null,
+        outcome: validated.code,
+        startedAt,
+      });
+      return sendJson(res, 400, { error: validated.code, message: validated.message });
+    }
+
+    const req = validated.request;
+    let tokens;
+    try {
+      tokens = unsealTokens(sealKey, req.sealed);
+    } catch {
+      logRequest({ endpoint: "/trade", action: req.action, status: 400, tzStatus: null, outcome: "invalid_sealed_token", startedAt });
+      return sendJson(res, 400, { error: "invalid_sealed_token" });
+    }
+
+    // Safety #2: paper only until TZ_LIVE_TRADING === "on". Reads (getOrder, routes) are unaffected.
+    const isOrderMutation = req.action === "place" || req.action === "cancel" || req.action === "cancelAll";
+    if (isOrderMutation && tokens.env === "live" && !liveTradingEnabled) {
+      logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: null, outcome: "live_trading_off", startedAt });
+      return sendJson(res, 200, { status: 403, error: "live_trading_off" });
+    }
+
+    // Check rotation memory first so callers holding a previously rotated sealed blob heal cleanly.
+    const resolved = rotation.resolveLatest(tokens);
+    let tokensChanged = resolved.changed;
+    let latestSealed = resolved.sealed;
+    if (resolved.changed) {
+      tokens = resolved.tokens;
+    }
+
+    const withUpdatedSeal = (payload) =>
+      tokensChanged ? { ...payload, sealed: latestSealed, accessExpiresAt: tokens.accessExpiresAt } : payload;
+
+    const doRefresh = (currentTokens) =>
+      rotation.refreshSingleFlight(currentTokens, (target) =>
+        refreshAccessToken({
+          apiBase,
+          clientSecret,
+          env: target.env,
+          refreshToken: target.refresh,
+          fetchImpl,
+          now,
+          timeoutMs,
+        }),
+      );
+
+    const sendRefreshFailure = (ref) => {
+      if (ref.definitive) {
+        logRequest({
+          endpoint: "/trade",
+          action: req.action,
+          status: 200,
+          tzStatus: ref.tzStatus,
+          outcome: ref.outcome,
+          startedAt,
+        });
+        return sendJson(res, 200, withUpdatedSeal({ status: 401, reconnect: true }));
+      }
+      logRequest({
+        endpoint: "/trade",
+        action: req.action,
+        status: 200,
+        tzStatus: ref.tzStatus,
+        outcome: ref.outcome,
+        startedAt,
+      });
+      return sendJson(res, 200, withUpdatedSeal({ status: 503, retry: true }));
+    };
+
+    let refreshedThisRequest = false;
+    if (shouldRefreshToken(tokens.accessExpiresAt, now())) {
+      const ref = await doRefresh(tokens);
+      if (!ref.ok) {
+        return sendRefreshFailure(ref);
+      }
+      tokens = ref.tokens;
+      latestSealed = ref.sealed;
+      tokensChanged = true;
+      refreshedThisRequest = !ref.healed;
+    }
+
+    // Build TradeZero call strictly from validated fields — never forward raw paths or bodies.
+    const executeTzCall = async (accessToken) => {
+      let method;
+      let path;
+      let body;
+      const headers = {
+        authorization: `Bearer ${accessToken}`,
+        accept: "application/json",
+      };
+
+      if (req.action === "place") {
+        method = "POST";
+        path = `/v1/api/accounts/${req.accountId}/order`;
+        headers["content-type"] = "application/json";
+        body = JSON.stringify(req.order);
+      } else if (req.action === "cancel") {
+        method = "DELETE";
+        path = `/v1/api/accounts/${req.accountId}/orders/${req.clientOrderId}`;
+      } else if (req.action === "cancelAll") {
+        method = "DELETE";
+        path = req.symbol ? `/v1/api/accounts/orders?symbol=${req.symbol}` : "/v1/api/accounts/orders";
+        headers["content-type"] = "application/x-www-form-urlencoded";
+        body = `account=${req.accountId}`;
+      } else if (req.action === "getOrder") {
+        method = "GET";
+        path = `/v1/api/accounts/${req.accountId}/order/${req.clientOrderId}`;
+      } else {
+        method = "GET";
+        path = `/v1/api/accounts/${req.accountId}/routes`;
+      }
+
+      try {
+        return await callTradeZero({
+          apiBase,
+          method,
+          path,
+          headers,
+          body,
+          fetchImpl,
+          timeoutMs,
+        });
+      } catch {
+        return null;
+      }
+    };
+
+    // Safety #4: NEVER automatically retry `place`.
+    if (req.action === "place") {
+      const clientOrderId = req.order.clientOrderId;
+      const tzRes = await executeTzCall(tokens.access);
+      if (!tzRes) {
+        logRequest({ endpoint: "/trade", action: "place", status: 200, tzStatus: 0, outcome: "place_uncertain_network", startedAt });
+        return sendJson(res, 200, withUpdatedSeal({ status: 0, uncertain: true, clientOrderId }));
+      }
+      if (tzRes.status >= 500) {
+        await tzRes.text().catch(() => {});
+        logRequest({ endpoint: "/trade", action: "place", status: 200, tzStatus: tzRes.status, outcome: "place_uncertain_5xx", startedAt });
+        return sendJson(res, 200, withUpdatedSeal({ status: 0, uncertain: true, clientOrderId }));
+      }
+      if (tzRes.status === 401) {
+        await tzRes.text().catch(() => {});
+        if (!refreshedThisRequest) {
+          // Refresh token so the user's next manual retry has fresh credentials, but NEVER resend POST.
+          const ref = await doRefresh(tokens);
+          if (!ref.ok) {
+            return sendRefreshFailure(ref);
+          }
+          tokens = ref.tokens;
+          latestSealed = ref.sealed;
+          tokensChanged = true;
+          logRequest({ endpoint: "/trade", action: "place", status: 200, tzStatus: 401, outcome: "place_unauthorized_refreshed", startedAt });
+          return sendJson(res, 200, withUpdatedSeal({ ok: false, status: 401, error: "unauthorized" }));
+        }
+        logRequest({ endpoint: "/trade", action: "place", status: 200, tzStatus: 401, outcome: "unauthorized_after_refresh", startedAt });
+        return sendJson(res, 200, withUpdatedSeal({ status: 401, reconnect: true }));
+      }
+      if (tzRes.status === 429) {
+        await tzRes.text().catch(() => {});
+        logRequest({ endpoint: "/trade", action: "place", status: 200, tzStatus: 429, outcome: "rate_limited", startedAt });
+        return sendJson(res, 200, withUpdatedSeal({ ok: false, status: 429, error: "rate_limited" }));
+      }
+      if (tzRes.status === 400) {
+        const rawText = await tzRes.text().catch(() => "");
+        const reason = extractTzReason(rawText);
+        logRequest({ endpoint: "/trade", action: "place", status: 200, tzStatus: 400, outcome: "tz_bad_request", startedAt });
+        return sendJson(res, 200, withUpdatedSeal({ ok: false, status: 400, error: "bad_request", ...(reason ? { text: reason } : {}) }));
+      }
+      if (!tzRes.ok) {
+        const rawText = await tzRes.text().catch(() => "");
+        const reason = extractTzReason(rawText);
+        logRequest({ endpoint: "/trade", action: "place", status: 200, tzStatus: tzRes.status, outcome: `tz_http_${tzRes.status}`, startedAt });
+        return sendJson(res, 200, withUpdatedSeal({ ok: false, status: tzRes.status, error: "tradezero_error", ...(reason ? { text: reason } : {}) }));
+      }
+      let rawText;
+      let data;
+      try {
+        rawText = await tzRes.text();
+        if (!rawText) throw new Error("empty");
+        data = JSON.parse(rawText);
+      } catch {
+        logRequest({ endpoint: "/trade", action: "place", status: 200, tzStatus: tzRes.status, outcome: "place_uncertain_bad_body", startedAt });
+        return sendJson(res, 200, withUpdatedSeal({ status: 0, uncertain: true, clientOrderId }));
+      }
+      logRequest({
+        endpoint: "/trade",
+        action: "place",
+        status: 200,
+        tzStatus: tzRes.status,
+        outcome: tokensChanged ? "ok_refreshed" : "ok",
+        startedAt,
+      });
+      return sendJson(res, 200, withUpdatedSeal({ ok: true, status: tzRes.status, data }));
+    }
+
+    // Idempotent / non-place actions: cancel, cancelAll, getOrder, routes.
+    let tzRes = await executeTzCall(tokens.access);
+    if (!tzRes) {
+      logRequest({ endpoint: "/trade", action: req.action, status: 502, tzStatus: 0, outcome: "tz_network_error", startedAt });
+      return sendJson(res, 502, withUpdatedSeal({ ok: false, error: "upstream_unreachable" }));
+    }
+
+    // Retry once on unexpected 401 after refreshing token.
+    if (tzRes.status === 401 && !refreshedThisRequest) {
+      await tzRes.text().catch(() => {});
+      const ref = await doRefresh(tokens);
+      if (!ref.ok) {
+        return sendRefreshFailure(ref);
+      }
+      tokens = ref.tokens;
+      latestSealed = ref.sealed;
+      tokensChanged = true;
+      refreshedThisRequest = true;
+
+      tzRes = await executeTzCall(tokens.access);
+      if (!tzRes) {
+        logRequest({ endpoint: "/trade", action: req.action, status: 502, tzStatus: 0, outcome: "tz_network_error", startedAt });
+        return sendJson(res, 502, withUpdatedSeal({ ok: false, error: "upstream_unreachable" }));
+      }
+    }
+
+    if (tzRes.status === 401) {
+      await tzRes.text().catch(() => {});
+      logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: 401, outcome: "unauthorized_after_refresh", startedAt });
+      return sendJson(res, 200, withUpdatedSeal({ status: 401, reconnect: true }));
+    }
+
+    // Cancel may be retried once after a 429 (wait 2 s).
+    if ((req.action === "cancel" || req.action === "cancelAll") && tzRes.status === 429) {
+      await tzRes.text().catch(() => {});
+      await sleep(cancelRetryDelayMs);
+      tzRes = await executeTzCall(tokens.access);
+      if (!tzRes) {
+        logRequest({ endpoint: "/trade", action: req.action, status: 502, tzStatus: 0, outcome: "tz_network_error", startedAt });
+        return sendJson(res, 502, withUpdatedSeal({ ok: false, error: "upstream_unreachable" }));
+      }
+      if (tzRes.status === 401) {
+        await tzRes.text().catch(() => {});
+        logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: 401, outcome: "unauthorized_after_retry", startedAt });
+        return sendJson(res, 200, withUpdatedSeal({ status: 401, reconnect: true }));
+      }
+    }
+
+    if (tzRes.status === 429) {
+      await tzRes.text().catch(() => {});
+      logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: 429, outcome: "rate_limited", startedAt });
+      return sendJson(res, 200, withUpdatedSeal({ ok: false, status: 429, error: "rate_limited" }));
+    }
+
+    if (tzRes.status === 404) {
+      const rawText = await tzRes.text().catch(() => "");
+      if (req.action === "getOrder") {
+        logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: 404, outcome: "not_found", startedAt });
+        return sendJson(res, 200, withUpdatedSeal({ status: 404, found: false }));
+      }
+      if (req.action === "cancel") {
+        logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: 404, outcome: "not_found", startedAt });
+        return sendJson(res, 200, withUpdatedSeal({ status: 404, notFound: true }));
+      }
+      const reason = extractTzReason(rawText);
+      logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: 404, outcome: "tz_http_404", startedAt });
+      return sendJson(res, 200, withUpdatedSeal({ ok: false, status: 404, error: "tradezero_error", ...(reason ? { text: reason } : {}) }));
+    }
+
+    if (tzRes.status === 400) {
+      const rawText = await tzRes.text().catch(() => "");
+      const reason = extractTzReason(rawText);
+      logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: 400, outcome: "tz_bad_request", startedAt });
+      return sendJson(res, 200, withUpdatedSeal({ ok: false, status: 400, error: "bad_request", ...(reason ? { text: reason } : {}) }));
+    }
+
+    if (tzRes.status >= 500) {
+      const rawText = await tzRes.text().catch(() => "");
+      const reason = extractTzReason(rawText);
+      logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: tzRes.status, outcome: `tz_http_${tzRes.status}`, startedAt });
+      return sendJson(res, 200, withUpdatedSeal({ ok: false, status: tzRes.status, retry: true, error: "tradezero_error", ...(reason ? { text: reason } : {}) }));
+    }
+
+    if (!tzRes.ok) {
+      const rawText = await tzRes.text().catch(() => "");
+      const reason = extractTzReason(rawText);
+      logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: tzRes.status, outcome: `tz_http_${tzRes.status}`, startedAt });
+      return sendJson(res, 200, withUpdatedSeal({ ok: false, status: tzRes.status, error: "tradezero_error", ...(reason ? { text: reason } : {}) }));
+    }
+
+    let rawText;
+    let data = null;
+    try {
+      rawText = await tzRes.text();
+    } catch {
+      logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: tzRes.status, outcome: "tz_body_unreadable", startedAt });
+      return sendJson(res, 200, withUpdatedSeal({ ok: false, status: 503, retry: true, error: "tz_body_unreadable" }));
+    }
+    if (rawText) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: tzRes.status, outcome: "tz_body_not_json", startedAt });
+        return sendJson(res, 200, withUpdatedSeal({ ok: false, status: 503, retry: true, error: "tz_body_not_json" }));
+      }
+    } else {
+      logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: tzRes.status, outcome: "tz_body_empty", startedAt });
+      return sendJson(res, 200, withUpdatedSeal({ ok: false, status: 503, retry: true, error: "tz_body_empty" }));
+    }
+
+    logRequest({
+      endpoint: "/trade",
+      action: req.action,
+      status: 200,
+      tzStatus: tzRes.status,
+      outcome: tokensChanged ? "ok_refreshed" : "ok",
+      startedAt,
+    });
+    return sendJson(res, 200, withUpdatedSeal({ ok: true, status: tzRes.status, data }));
+  }
+
   return createServer(async (req, res) => {
     const startedAt = now();
     const method = (req.method || "GET").toUpperCase();
@@ -345,7 +696,7 @@ export function createRelayServer({
       return sendText(res, 200, "ok");
     }
 
-    if (method !== "POST" || hasQuery || (pathname !== "/exchange" && pathname !== "/read")) {
+    if (method !== "POST" || hasQuery || (pathname !== "/exchange" && pathname !== "/read" && pathname !== "/trade")) {
       logRequest({ endpoint: "other", status: 404, tzStatus: null, outcome: "not_found", startedAt });
       return sendJson(res, 404, { error: "not_found" });
     }
@@ -389,6 +740,9 @@ export function createRelayServer({
     if (pathname === "/exchange") {
       return handleExchange(bodyObj, startedAt, res);
     }
+    if (pathname === "/trade") {
+      return handleTrade(bodyObj, startedAt, res);
+    }
     return handleRead(bodyObj, startedAt, res);
   });
 }
@@ -401,6 +755,7 @@ if (isMain) {
     sharedKey: process.env.RELAY_SHARED_KEY,
     sealKeyBase64: process.env.RELAY_SEAL_KEY,
     tzApiBase: process.env.TZ_API_BASE || DEFAULT_TZ_API_BASE,
+    liveTrading: process.env.TZ_LIVE_TRADING,
   });
   server.listen(port, "0.0.0.0", () => {
     process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), event: "listening", port })}\n`);

@@ -60,10 +60,17 @@ export type TzPnl = {
 export type TzOrderSide = "Buy" | "Sell" | "Short" | "Cover";
 /** Assumed spellings. A Range order exits at whichever of its high or low trades first. */
 export type TzOrderType = "Market" | "Limit" | "Stop" | "StopLimit" | "Range";
-/** Assumed spellings: Day, Day+ (extended hours), GTC, GTC+ (GTC with extended hours). */
-export type TzTimeInForce = "Day" | "Day_Plus" | "GTC" | "GTC_Plus";
-/** Assumed spellings (FIX style). Only working orders reach the desk. */
-export type TzOrderStatus = "New" | "PendingNew" | "PartiallyFilled";
+/** TradeZero time-in-force values supported on the desk. */
+export type TzTimeInForce =
+  | "Day"
+  | "Day_Plus"
+  | "GTC"
+  | "GTC_Plus"
+  | "AtTheOpening"
+  | "ImmediateOrCancel"
+  | "FillOrKill";
+/** Assumed spellings (FIX style). Only working/pending orders reach the desk. */
+export type TzOrderStatus = "New" | "PendingNew" | "PartiallyFilled" | "PendingCancel";
 
 /** GET /v1/api/accounts/{accountId}/orders (and /stream/portfolio "Order" updates). */
 export type TzOrder = {

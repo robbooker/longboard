@@ -743,6 +743,7 @@ describe("#612 cache, parallel reads, reconnect handling, account picker, and di
       status: "connected",
       env: "paper",
       accountId: "ACC-1",
+      generation: GEN_1,
       source: "tradezero",
     });
     expect(deskJson.tradezero.accounts).toHaveLength(2);

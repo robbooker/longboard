@@ -1,17 +1,24 @@
-// #612 TradeZero relay guard: the ONLY outgoing calls this service may ever make to TradeZero.
+// #612/#613 TradeZero relay guard: the ONLY outgoing calls this service may ever make to TradeZero.
 //
 // HARD RULE:
 //   1. POST /v1/api/oauth2/jwtexchange (token exchange and refresh)
-//   2. GET on the five read-only account endpoints:
+//   2. GET on the five read-only account endpoints (/read):
 //        /v1/api/accounts
 //        /v1/api/account/{accountId}
 //        /v1/api/accounts/{accountId}/positions
 //        /v1/api/accounts/{accountId}/pnl
 //        /v1/api/accounts/{accountId}/orders
-//      where accountId matches ^[A-Za-z0-9-]{1,40}$ and there are no query strings or fragments.
+//   3. Trading endpoints (#613, used only via /trade):
+//        POST   /v1/api/accounts/{accountId}/order
+//        DELETE /v1/api/accounts/{accountId}/orders/{clientOrderId}
+//        DELETE /v1/api/accounts/orders  (form body `account=<accountId>` only, optional `?symbol=<SYM>`)
+//        GET    /v1/api/accounts/{accountId}/order/{clientOrderId}
+//        GET    /v1/api/accounts/{accountId}/routes
+//      where accountId matches ^[A-Za-z0-9-]{1,40}$, clientOrderId matches ^[A-Za-z0-9-]{1,40}$,
+//      and symbol matches ^[A-Z0-9._-]{1,12}$.
 //
-// Anything else (POST/PUT/DELETE/PATCH to orders, locates, anything else) is refused BEFORE any
-// network call is made.
+// Anything else (PUT/PATCH, locates, other paths, bad IDs, extra queries/fields) is refused
+// BEFORE any network call is made.
 
 export const DEFAULT_TZ_API_BASE = "https://webapi.tradezero.com";
 export const EXCHANGE_PATH = "/v1/api/oauth2/jwtexchange";
@@ -22,6 +29,9 @@ export const CLIENT_IDS = Object.freeze({
 });
 
 export const ACCOUNT_ID_RE = /^[A-Za-z0-9-]{1,40}$/;
+export const CLIENT_ORDER_ID_RE = /^[A-Za-z0-9-]{1,32}$/;
+export const ORDER_PATH_ID_RE = /^[A-Za-z0-9-]{1,40}$/;
+export const SYMBOL_RE = /^[A-Z0-9._-]{1,12}$/;
 
 const ALLOWED_READ_PATTERNS = Object.freeze([
   /^\/v1\/api\/accounts$/,
@@ -31,6 +41,16 @@ const ALLOWED_READ_PATTERNS = Object.freeze([
   /^\/v1\/api\/accounts\/[A-Za-z0-9-]{1,40}\/orders$/,
 ]);
 
+const ALLOWED_TRADE_GET_PATTERNS = Object.freeze([
+  /^\/v1\/api\/accounts\/[A-Za-z0-9-]{1,40}\/order\/[A-Za-z0-9-]{1,40}$/,
+  /^\/v1\/api\/accounts\/[A-Za-z0-9-]{1,40}\/routes$/,
+]);
+
+const PLACE_ORDER_PATH_RE = /^\/v1\/api\/accounts\/[A-Za-z0-9-]{1,40}\/order$/;
+const CANCEL_ONE_PATH_RE = /^\/v1\/api\/accounts\/[A-Za-z0-9-]{1,40}\/orders\/[A-Za-z0-9-]{1,40}$/;
+const CANCEL_ALL_PATH_RE = /^\/v1\/api\/accounts\/orders(?:\?symbol=[A-Z0-9._-]{1,12})?$/;
+const CANCEL_ALL_BODY_RE = /^account=[A-Za-z0-9-]{1,40}$/;
+
 export class GuardError extends Error {
   constructor(message) {
     super(message);
@@ -38,11 +58,37 @@ export class GuardError extends Error {
   }
 }
 
-/** True iff `path` is one of the five exact TradeZero read-only endpoints (no query, no fragment). */
+function hasUnsafePathChars(path, allowQuery = false) {
+  if (typeof path !== "string") return true;
+  if (path.includes("#") || path.includes("\\") || path.includes("%")) return true;
+  if (!allowQuery && path.includes("?")) return true;
+  return false;
+}
+
+/** True iff `path` is one of the five exact TradeZero read-only desk endpoints (no query, no fragment). */
 export function isAllowedReadPath(path) {
-  if (typeof path !== "string") return false;
-  if (path.includes("?") || path.includes("#") || path.includes("\\") || path.includes("%")) return false;
+  if (hasUnsafePathChars(path, false)) return false;
   return ALLOWED_READ_PATTERNS.some((re) => re.test(path));
+}
+
+function isAllowedTradeGetPath(path) {
+  if (hasUnsafePathChars(path, false)) return false;
+  return ALLOWED_TRADE_GET_PATTERNS.some((re) => re.test(path));
+}
+
+function isAllowedPlacePath(path) {
+  if (hasUnsafePathChars(path, false)) return false;
+  return PLACE_ORDER_PATH_RE.test(path);
+}
+
+function isAllowedCancelOnePath(path) {
+  if (hasUnsafePathChars(path, false)) return false;
+  return CANCEL_ONE_PATH_RE.test(path);
+}
+
+function isAllowedCancelAllPath(path) {
+  if (hasUnsafePathChars(path, true)) return false;
+  return CANCEL_ALL_PATH_RE.test(path);
 }
 
 /** Validates the TradeZero API base URL: https://webapi.tradezero.com, or loopback http for tests. */
@@ -67,18 +113,34 @@ export function checkApiBase(apiBase = DEFAULT_TZ_API_BASE) {
 }
 
 /**
- * Throws GuardError unless (method, path, body) is either:
- *   - POST /v1/api/oauth2/jwtexchange
- *   - GET <one of the five allow-listed read paths> with no body
+ * Throws GuardError unless (method, path, body) is on the strict TradeZero allow-list.
  */
 export function assertAllowedTradeZeroCall(method, path, body = undefined) {
   const upper = typeof method === "string" ? method.toUpperCase() : "";
   if (upper === "POST" && path === EXCHANGE_PATH) {
     return;
   }
-  if (upper === "GET" && isAllowedReadPath(path)) {
+  if (upper === "POST" && isAllowedPlacePath(path)) {
+    if (typeof body !== "string" || body.length === 0) {
+      throw new GuardError("refused: POST order requires a JSON request body");
+    }
+    return;
+  }
+  if (upper === "GET" && (isAllowedReadPath(path) || isAllowedTradeGetPath(path))) {
     if (body !== undefined && body !== null) {
-      throw new GuardError("refused: GET read must not include a request body");
+      throw new GuardError("refused: GET request must not include a request body");
+    }
+    return;
+  }
+  if (upper === "DELETE" && isAllowedCancelOnePath(path)) {
+    if (body !== undefined && body !== null) {
+      throw new GuardError("refused: DELETE single order must not include a request body");
+    }
+    return;
+  }
+  if (upper === "DELETE" && isAllowedCancelAllPath(path)) {
+    if (typeof body !== "string" || !CANCEL_ALL_BODY_RE.test(body)) {
+      throw new GuardError("refused: DELETE cancel-all requires form body with account field only");
     }
     return;
   }
@@ -87,7 +149,7 @@ export function assertAllowedTradeZeroCall(method, path, body = undefined) {
 
 /**
  * Single guarded outbound function for ALL TradeZero network calls.
- * Refuses any non-allowlisted method/path before touching fetchImpl.
+ * Refuses any non-allowlisted method/path/body before touching fetchImpl.
  */
 export const DEFAULT_TZ_TIMEOUT_MS = 5_000;
 
@@ -103,18 +165,24 @@ export async function callTradeZero({
   assertAllowedTradeZeroCall(method, path, body);
   const origin = checkApiBase(apiBase);
   const url = new URL(path, origin);
-  if (url.origin !== origin || url.pathname !== path || url.search !== "" || url.hash !== "") {
+  const upper = method.toUpperCase();
+  const isCancelAll = upper === "DELETE" && isAllowedCancelAllPath(path);
+
+  if (isCancelAll) {
+    if (url.origin !== origin || `${url.pathname}${url.search}` !== path || url.hash !== "") {
+      throw new GuardError("refused: resolved URL diverged from allowed path");
+    }
+  } else if (url.origin !== origin || url.pathname !== path || url.search !== "" || url.hash !== "") {
     throw new GuardError("refused: resolved URL diverged from allowed path");
   }
 
-  const upper = method.toUpperCase();
   const init = {
     method: upper,
     headers,
     redirect: "error",
     signal: AbortSignal.timeout(timeoutMs),
   };
-  if (upper === "POST" && body !== undefined) {
+  if ((upper === "POST" || isCancelAll) && body !== undefined) {
     init.body = body;
   }
 

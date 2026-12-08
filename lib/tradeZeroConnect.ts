@@ -35,6 +35,17 @@ export function canConnectTradeZero(
   return isChatOwner(auth, env);
 }
 
+/**
+ * Single gate for placing or canceling TradeZero orders from the Trading Desk.
+ * Matches canConnectTradeZero today (owner only); can be opened to members independently later.
+ */
+export function canTradeTradeZero(
+  auth: OwnerCheckAuth,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return canConnectTradeZero(auth, env);
+}
+
 export function parseTradeZeroEnv(value: string | null | undefined): TradeZeroEnv | null {
   if (value === "paper" || value === "live") return value;
   return null;

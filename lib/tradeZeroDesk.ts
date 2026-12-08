@@ -5,11 +5,14 @@
 // refresh refusal.
 import { deskFromTradeZero, type DeskView } from "@/lib/tradingDesk";
 import { parseTradeZeroAccounts, tradeZeroFeedFromRelay, type TradeZeroAccountSummary } from "@/lib/tradeZeroMapper";
+import { reconcileTradeZeroOpenOrders } from "@/lib/tradeZeroOrderLog";
+import { extractTradeZeroOrderStatuses, type TradeZeroRouteInfo } from "@/lib/tradeZeroOrders";
 import { readTradeZeroRelay, type RelayCallOptions, type RelayReadResult } from "@/lib/tradeZeroRelay";
 import { updateTradeZeroConnection, type TradeZeroConnection } from "@/lib/tradeZeroStore";
 import type { TradeZeroEnv } from "@/lib/tradeZeroConnect";
 
 export const TRADEZERO_DESK_CACHE_TTL_MS = 3_000;
+export const TRADEZERO_ROUTES_CACHE_TTL_MS = 60_000;
 export const TRADEZERO_RETRY_BACKOFF_MS = 10_000;
 export const TRADEZERO_UNAVAILABLE_NOTE = "TradeZero isn't answering right now";
 
@@ -19,6 +22,7 @@ export type DeskTradeZeroMeta = {
   status: "disconnected" | "connected" | "reconnect";
   env: TradeZeroEnv | null;
   accountId: string | null;
+  generation: string | null;
   accounts: TradeZeroAccountSummary[];
   source: "tradezero" | "home-computer" | "sample";
 };
@@ -35,11 +39,13 @@ export type LoadedTradeZeroDesk = LoadedTradeZeroDeskOk | { kind: "reconnect" };
 
 type CacheEntry = { at: number; result: LoadedTradeZeroDeskOk };
 type BackoffEntry = { at: number; until: number; result: LoadedTradeZeroDeskOk };
+type RoutesCacheEntry = { at: number; routes: TradeZeroRouteInfo[] };
 
 const cache = new Map<string, CacheEntry>();
 const lastGood = new Map<string, LoadedTradeZeroDeskOk>();
 const retryBackoff = new Map<string, BackoffEntry>();
 const inflight = new Map<string, Promise<LoadedTradeZeroDesk>>();
+const routesCache = new Map<string, RoutesCacheEntry>();
 const userEpoch = new Map<string, number>();
 const lastSeenGeneration = new Map<string, string>();
 let globalEpoch = 0;
@@ -69,6 +75,9 @@ function deleteUserEntries(userId: string): void {
   for (const key of Array.from(inflight.keys())) {
     if (key.startsWith(prefix)) inflight.delete(key);
   }
+  for (const key of Array.from(routesCache.keys())) {
+    if (key.startsWith(prefix)) routesCache.delete(key);
+  }
 }
 
 export function invalidateTradeZeroDeskCache(userId?: string): void {
@@ -82,15 +91,55 @@ export function invalidateTradeZeroDeskCache(userId?: string): void {
     lastGood.clear();
     retryBackoff.clear();
     inflight.clear();
+    routesCache.clear();
     userEpoch.clear();
     lastSeenGeneration.clear();
   }
+}
+
+/**
+ * Clears only the desk read cache (positions/orders/pnl) after an order or cancel so the next
+ * poll immediately fetches fresh open orders, while preserving cached routes & lastGood fallback.
+ */
+export function invalidateTradeZeroOrdersCache(userId: string): void {
+  const prefix = `${userId}\0`;
+  for (const key of Array.from(cache.keys())) {
+    if (key.startsWith(prefix)) cache.delete(key);
+  }
+  for (const key of Array.from(retryBackoff.keys())) {
+    if (key.startsWith(prefix)) retryBackoff.delete(key);
+  }
+  for (const key of Array.from(inflight.keys())) {
+    if (key.startsWith(prefix)) inflight.delete(key);
+  }
+}
+
+export function getCachedTradeZeroRoutes(
+  connection: Pick<TradeZeroConnection, "userId" | "generation" | "accountId">,
+  nowMs = Date.now(),
+): TradeZeroRouteInfo[] | null {
+  const entry = routesCache.get(connectionKey(connection));
+  if (!entry) return null;
+  if (nowMs >= entry.at && nowMs - entry.at < TRADEZERO_ROUTES_CACHE_TTL_MS) {
+    return entry.routes;
+  }
+  routesCache.delete(connectionKey(connection));
+  return null;
+}
+
+export function setCachedTradeZeroRoutes(
+  connection: Pick<TradeZeroConnection, "userId" | "generation" | "accountId">,
+  routes: TradeZeroRouteInfo[],
+  nowMs = Date.now(),
+): void {
+  routesCache.set(connectionKey(connection), { at: nowMs, routes });
 }
 
 export type LoadTradeZeroDeskDeps = {
   relayOptions?: RelayCallOptions;
   readRelay?: typeof readTradeZeroRelay;
   updateConnection?: typeof updateTradeZeroConnection;
+  reconcileOrders?: typeof reconcileTradeZeroOpenOrders;
   now?: () => number;
   log?: (line: string) => void;
 };
@@ -230,6 +279,7 @@ async function fetchTradeZeroDeskUncached(
 ): Promise<{ result: LoadedTradeZeroDesk; retryable: boolean }> {
   const readRelay = deps.readRelay ?? readTradeZeroRelay;
   const updateConn = deps.updateConnection ?? updateTradeZeroConnection;
+  const reconcileOrders = deps.reconcileOrders ?? reconcileTradeZeroOpenOrders;
   const now = deps.now ?? Date.now;
   const log = deps.log ?? defaultLog;
   const relayOptions = deps.relayOptions ?? {};
@@ -398,6 +448,14 @@ async function fetchTradeZeroDeskUncached(
       }
       if (isRetryableReadFailure(res)) {
         sawRetryable = true;
+      }
+    }
+
+    // Reconcile any unconfirmed place log rows that now appear in TradeZero's orders response.
+    if (ordersRes.ok && ordersRes.status < 400) {
+      const foundStatuses = extractTradeZeroOrderStatuses(ordersRes.data);
+      if (foundStatuses.length > 0 && activeAccountId) {
+        await reconcileOrders(connection.userId, foundStatuses, { accountId: activeAccountId, env: connection.env });
       }
     }
 
