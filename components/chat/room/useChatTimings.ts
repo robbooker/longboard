@@ -11,6 +11,7 @@ import {
   ChatTimingTagWait,
   chatArrivalShouldTime,
   chatClockOffset,
+  chatDeliveryPathMetric,
   chatDeliverySample,
   chatLandingDistance,
   chatLastHiddenAt,
@@ -24,7 +25,9 @@ import {
   decideChatTimingSample,
   encodeChatTimingBatch,
   type ChatArrivalRow,
+  type ChatDeliveryVia,
   type ChatOpenMarks,
+  type ChatTimingDeliveryPathMetric,
   type ChatTimingMetric,
   type ChatTimingOpenPhase,
 } from "@/lib/chatTimings";
@@ -203,15 +206,39 @@ class ChatTimingRecorder {
    * its lag (never for a caught-up row, #558); one written while away records only the wait from
    * coming back to its paint (once per return: a burst shares one catch-up). Its raw age (how long
    * the phone was locked) is not a delivery time and is not sent (#392).
+   * #605: when `via` identifies the dispatch path, also records the matching `delivery_lag_*` row
+   * with the exact same value, room, stream tag and back tag.
    */
-  delivered(createdAt: string, room: ChatRoom, caughtUp = false) {
-    this.checkWake(Date.now());
-    const sample = chatDeliverySample(createdAt, Date.now(), this.clock, this.backAt, caughtUp);
+  delivered(createdAt: string, room: ChatRoom, caughtUp = false, via?: unknown) {
+    const now = Date.now();
+    this.checkWake(now);
+    const sample = chatDeliverySample(createdAt, now, this.clock, this.backAt, caughtUp);
     if (!sample) return;
-    if (sample.waited === null) return void this.add("delivery_lag", sample.lag, room);
+    const pathMetric = chatDeliveryPathMetric(via);
+    if (sample.waited === null) {
+      this.recordDelivery(sample.lag, room, false, pathMetric, now);
+      return;
+    }
     if (this.waitedFor === this.backAt) return;
     this.waitedFor = this.backAt;
-    this.add("delivery_lag", sample.waited, room, true);
+    this.recordDelivery(sample.waited, room, true, pathMetric, now);
+  }
+
+  private recordDelivery(
+    value: number,
+    room: ChatRoom,
+    awayMessage: boolean,
+    pathMetric: ChatTimingDeliveryPathMetric | null,
+    now: number,
+  ) {
+    const back = chatTimingBack(now, this.returnedAt, awayMessage);
+    let on = false;
+    try {
+      on = !!streamProbe?.(room);
+    } catch {}
+    const stream = on ? "on" : "off";
+    this.buffer.add("delivery_lag", value, room, stream, back);
+    if (pathMetric) this.buffer.add(pathMetric, value, room, stream, back);
   }
 
   /** Records `now - start` after the next paint, unless the tab was hidden in between. */
@@ -339,6 +366,7 @@ export function chatTimingSendShown(clientId: string | undefined, messageId: str
 type RoomEventDetail = {
   eventType?: string;
   caughtUp?: boolean;
+  via?: ChatDeliveryVia;
   new?: ChatArrivalRow;
 };
 
@@ -423,6 +451,7 @@ export function useChatTimings({
       if (counted.size >= 500) counted.clear();
       counted.add(id);
       const caughtUp = !!detail?.caughtUp,
+        via = detail?.via,
         start = performance.now();
       const check = rowPainted(id);
       const wait = (tries: number) =>
@@ -432,7 +461,7 @@ export function useChatTimings({
             if (tries > 0) wait(tries - 1);
             return;
           }
-          rec.delivered(createdAt, room, caughtUp);
+          rec.delivered(createdAt, room, caughtUp, via);
         });
       wait(10);
     };

@@ -466,7 +466,7 @@ export function ChatPollComposer({
       if (data.poll) context?.seed(room, data.poll);
       // The room and the open thread merge it exactly like a live message from someone else.
       window.dispatchEvent(
-        new CustomEvent("chat-room-event", { detail: { eventType: "INSERT", new: data.message, old: {} } }),
+        new CustomEvent("chat-room-event", { detail: { eventType: "INSERT", new: data.message, old: {}, via: "poll_create" } }),
       );
       onCreated?.(data.message);
       reset();

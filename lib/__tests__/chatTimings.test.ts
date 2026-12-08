@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  CHAT_DELIVERY_VIAS,
+  CHAT_TIMING_DELIVERY_PATHS,
+  CHAT_TIMING_MAX,
   CHAT_TIMING_MAX_ROWS,
+  CHAT_TIMING_METRICS,
   CHAT_TIMING_OPEN_STREAM_WAIT_MS,
   CHAT_TIMING_RETURN_SETTLE_MS,
   CHAT_TIMING_PER_METRIC,
@@ -11,6 +15,7 @@ import {
   chatArrivalShouldTime,
   chatClockOffset,
   chatDeliveryLag,
+  chatDeliveryPathMetric,
   chatDeliverySample,
   chatLandingDistance,
   chatLandingWhen,
@@ -273,6 +278,31 @@ describe("batching", () => {
     expect(body.length).toBeLessThan(4_096);
     expect(parseChatTimingBatch(body)?.rows).toHaveLength(CHAT_TIMING_MAX_ROWS);
   });
+  it("#605: a full batch drops per-path delivery rows before any other timing", () => {
+    const buffer = new ChatTimingBuffer();
+    for (const metric of ["delivery_lag_ably", "delivery_lag_catchup", "delivery_lag_postgres", "delivery_lag_poll_create"] as const)
+      for (let i = 0; i < 40; i++) buffer.add(metric, 100, "main", "on");
+    const others = ["open_first_message", "room_switch", "send_visible", "delivery_lag", "tap_response", "wrong_landing", "open_ably_connect", "open_catchup"] as const;
+    for (const metric of others) for (let i = 0; i < 40; i++) buffer.add(metric, 100, "main", "on");
+    const taken = buffer.take();
+    const kept = parseChatTimingBatch(encodeChatTimingBatch("desktop", taken)!)!.rows;
+    expect(kept).toHaveLength(CHAT_TIMING_MAX_ROWS);
+    const wanted = Math.min(CHAT_TIMING_MAX_ROWS, taken.filter((r) => (others as readonly string[]).includes(r.m)).length);
+    expect(kept.filter((r) => (others as readonly string[]).includes(r.m))).toHaveLength(wanted);
+  });
+  it("#605: per-path rows kept at the cap are a shuffled sample, not the earliest ones", () => {
+    const rows = [
+      // 55 other rows, at most 7 per metric (the server allows 10 per metric).
+      ...Array.from({ length: 55 }, (_, i) => ({ m: (["open_first_message", "room_switch", "send_visible", "delivery_lag", "tap_response", "wrong_landing", "open_ably_connect", "open_catchup"] as const)[i % 8], v: 1, r: "main" as const })),
+      ...Array.from({ length: 10 }, (_, i) => ({ m: "delivery_lag_ably" as const, v: i, r: "main" as const })),
+    ];
+    // A random() that always picks the first slot moves the last rows to the front.
+    const kept = parseChatTimingBatch(encodeChatTimingBatch("desktop", rows, () => 0)!)!.rows;
+    const ably = kept.filter((r) => r.m === "delivery_lag_ably").map((r) => r.v);
+    expect(ably).toHaveLength(5);
+    expect(ably).not.toEqual([0, 1, 2, 3, 4]);
+    expect(kept.filter((r) => r.m !== "delivery_lag_ably")).toHaveLength(55);
+  });
 });
 
 describe("server validation", () => {
@@ -479,5 +509,49 @@ describe("page open breakdown (#495)", () => {
     const body = encodeChatTimingBatch("phone", buffer.take())!;
     expect(CHAT_TIMING_MAX_ROWS).toBe(60);
     expect(parseChatTimingBatch(body)?.rows).toHaveLength(53);
+  });
+});
+
+describe("delivery path breakdown (#605)", () => {
+  it("maps every known chat-room-event via value to its per-path metric and ignores missing/unknown values", () => {
+    expect(chatDeliveryPathMetric("ably")).toBe("delivery_lag_ably");
+    expect(chatDeliveryPathMetric("catchup")).toBe("delivery_lag_catchup");
+    expect(chatDeliveryPathMetric("postgres")).toBe("delivery_lag_postgres");
+    expect(chatDeliveryPathMetric("poll_create")).toBe("delivery_lag_poll_create");
+    for (const via of CHAT_DELIVERY_VIAS) {
+      const metric = chatDeliveryPathMetric(via);
+      expect(metric).not.toBeNull();
+      expect(CHAT_TIMING_DELIVERY_PATHS).toContain(metric);
+      expect(CHAT_TIMING_METRICS).toContain(metric);
+      expect(CHAT_TIMING_MAX[metric!]).toBe(CHAT_TIMING_MAX.delivery_lag);
+      expect(chatTimingTagIsWindow(metric!)).toBe(false);
+      expect(chatTimingTagWaits(metric!)).toBe(false);
+    }
+    for (const missing of [undefined, null, "", "stream", "updates", "poll", "unknown", 42, {}, "toString", "__proto__"])
+      expect(chatDeliveryPathMetric(missing)).toBeNull();
+  });
+
+  it("buffers and validates the delivery path metrics with the same max and tags as delivery_lag", () => {
+    const buffer = new ChatTimingBuffer();
+    buffer.add("delivery_lag", 310, "main", "on", false);
+    buffer.add("delivery_lag_ably", 310, "main", "on", false);
+    buffer.add("delivery_lag_catchup", 450, "main", "on", true);
+    buffer.add("delivery_lag_postgres", 280, "social", "off", false);
+    buffer.add("delivery_lag_poll_create", 120, "social", "off", false);
+    const rows = buffer.take();
+    expect(rows).toEqual([
+      { m: "delivery_lag", v: 310, r: "main", s: "on" },
+      { m: "delivery_lag_ably", v: 310, r: "main", s: "on" },
+      { m: "delivery_lag_catchup", v: 450, r: "main", s: "on", a: "back" },
+      { m: "delivery_lag_postgres", v: 280, r: "social", s: "off" },
+      { m: "delivery_lag_poll_create", v: 120, r: "social", s: "off" },
+    ]);
+    expect(parseChatTimingBatch(JSON.stringify({ device: "desktop", rows }))).toEqual({ device: "desktop", rows });
+    for (const metric of CHAT_TIMING_DELIVERY_PATHS) {
+      expect(buffer.add(metric, CHAT_TIMING_MAX.delivery_lag + 1, "main", "on")).toBe(false);
+      expect(
+        parseChatTimingBatch(JSON.stringify({ device: "phone", rows: [{ m: metric, v: CHAT_TIMING_MAX.delivery_lag + 1, r: "main" }] })),
+      ).toBeNull();
+    }
   });
 });

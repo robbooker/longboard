@@ -16,7 +16,7 @@
 import { CHAT_ROOMS, type ChatRoom } from "@/lib/publicChat";
 
 /**
- * The eight timings. Values are whole milliseconds, except wrong_landing which is pixels.
+ * The twelve timings. Values are whole milliseconds, except wrong_landing which is pixels.
  *  - open_first_message: page start (navigation) to the first message row painted in the room.
  *    A prerendered page starts when it was shown; a page hidden while it opened is not timed (#490).
  *  - open_ably_connect, open_catchup (#495): why an open was slow. From the same start as the
@@ -28,11 +28,41 @@ import { CHAT_ROOMS, type ChatRoom } from "@/lib/publicChat";
  *  - send_visible: pressing Send to the server-confirmed message row painted (text-only sends).
  *  - delivery_lag: someone else's message, server created_at to its row painted here
  *    (realtime arrivals only; corrected for this device's clock offset). For a message written
- *    before the reader came back: the wait from coming back to its row painted, once per return
+ *    before the reader came back: the wait from coming back to its paint, once per return
  *    (chatDeliverySample).
+ *  - delivery_lag_ably, delivery_lag_catchup, delivery_lag_postgres, delivery_lag_poll_create (#605):
+ *    same sample as delivery_lag, split by which path dispatched `chat-room-event` (live Ably,
+ *    event-stream catch-up, Supabase Postgres realtime, or local poll-create echo).
  *  - tap_response: a tap/click on a control to the next painted frame.
  *  - wrong_landing: how far (px) the room opened from where it meant to; 0 = right spot.
  */
+export const CHAT_DELIVERY_VIAS = ["ably", "catchup", "postgres", "poll_create"] as const;
+export type ChatDeliveryVia = (typeof CHAT_DELIVERY_VIAS)[number];
+
+/** #605: per-path delivery_lag metric names, recorded alongside delivery_lag when `via` is known. */
+export const CHAT_TIMING_DELIVERY_PATHS = [
+  "delivery_lag_ably",
+  "delivery_lag_catchup",
+  "delivery_lag_postgres",
+  "delivery_lag_poll_create",
+] as const;
+export type ChatTimingDeliveryPathMetric = (typeof CHAT_TIMING_DELIVERY_PATHS)[number];
+
+const DELIVERY_PATH_BY_VIA: Record<ChatDeliveryVia, ChatTimingDeliveryPathMetric> = {
+  ably: "delivery_lag_ably",
+  catchup: "delivery_lag_catchup",
+  postgres: "delivery_lag_postgres",
+  poll_create: "delivery_lag_poll_create",
+};
+
+/** #605: maps a chat-room-event `via` tag to its per-path metric name, or null when missing/unknown. */
+export function chatDeliveryPathMetric(via: unknown): ChatTimingDeliveryPathMetric | null {
+  if (typeof via !== "string") return null;
+  return Object.prototype.hasOwnProperty.call(DELIVERY_PATH_BY_VIA, via)
+    ? DELIVERY_PATH_BY_VIA[via as ChatDeliveryVia]
+    : null;
+}
+
 export const CHAT_TIMING_METRICS = [
   "open_first_message",
   "room_switch",
@@ -42,6 +72,10 @@ export const CHAT_TIMING_METRICS = [
   "wrong_landing",
   "open_ably_connect",
   "open_catchup",
+  "delivery_lag_ably",
+  "delivery_lag_catchup",
+  "delivery_lag_postgres",
+  "delivery_lag_poll_create",
 ] as const;
 export type ChatTimingMetric = (typeof CHAT_TIMING_METRICS)[number];
 export type ChatTimingDevice = "phone" | "desktop";
@@ -66,6 +100,10 @@ export const CHAT_TIMING_MAX: Record<ChatTimingMetric, number> = {
   wrong_landing: 100_000,
   open_ably_connect: 120_000,
   open_catchup: 120_000,
+  delivery_lag_ably: 120_000,
+  delivery_lag_catchup: 120_000,
+  delivery_lag_postgres: 120_000,
+  delivery_lag_poll_create: 120_000,
 };
 
 export const CHAT_TIMING_SAMPLE_RATE = 0.2;
@@ -145,9 +183,18 @@ export class ChatTimingBuffer {
   }
 }
 
-export function encodeChatTimingBatch(device: ChatTimingDevice, rows: ChatTimingRow[]): string | null {
+export function encodeChatTimingBatch(device: ChatTimingDevice, rows: ChatTimingRow[], random: () => number = Math.random): string | null {
   if (!rows.length) return null;
-  return JSON.stringify({ device, rows: rows.slice(0, CHAT_TIMING_MAX_ROWS) });
+  // #605: the per-path delivery rows go last, so the row cap drops them before any other timing,
+  // and they are shuffled first so the ones kept are a fair sample of every path's deliveries.
+  const path = new Set<string>(CHAT_TIMING_DELIVERY_PATHS);
+  const paths = rows.filter((r) => path.has(r.m));
+  for (let i = paths.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [paths[i], paths[j]] = [paths[j], paths[i]];
+  }
+  const ordered = [...rows.filter((r) => !path.has(r.m)), ...paths];
+  return JSON.stringify({ device, rows: ordered.slice(0, CHAT_TIMING_MAX_ROWS) });
 }
 
 /**
