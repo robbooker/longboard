@@ -17,6 +17,7 @@ create table public.chat_tradezero_connections (
   access_expires_at timestamptz,
   account_id text check (account_id is null or account_id ~ '^[A-Za-z0-9-]{1,40}$'),
   status text not null default 'connected' check (status in ('connected', 'reconnect')),
+  generation uuid not null default gen_random_uuid(),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );

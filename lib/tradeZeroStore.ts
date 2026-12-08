@@ -1,5 +1,8 @@
 // #612 Database store for per-user TradeZero OAuth connections (service role only).
 // Stores only the opaque AES-256-GCM `sealed` blob returned by the relay, never raw tokens.
+// Every OAuth completion writes a new `generation` UUID; updates match (user_id, generation)
+// so stale writes can never overwrite a newer connection.
+import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { parseTradeZeroEnv, TRADEZERO_ACCOUNT_ID_RE, type TradeZeroEnv } from "@/lib/tradeZeroConnect";
@@ -13,9 +16,12 @@ export type TradeZeroConnection = {
   accessExpiresAt: string | null;
   accountId: string | null;
   status: TradeZeroConnectionStatus;
+  generation: string;
   createdAt: string;
   updatedAt: string;
 };
+
+export type UpdateTradeZeroConnectionResult = "saved" | "stale" | "unavailable";
 
 const TABLE = "chat_tradezero_connections";
 
@@ -26,7 +32,8 @@ function parseRow(row: unknown): TradeZeroConnection | null {
   const env = parseTradeZeroEnv(typeof r.env === "string" ? r.env : null);
   const sealed = typeof r.sealed === "string" ? r.sealed : "";
   const status = r.status === "connected" || r.status === "reconnect" ? r.status : null;
-  if (!userId || !env || !sealed || !status) return null;
+  const generation = typeof r.generation === "string" ? r.generation : "";
+  if (!userId || !env || !sealed || !status || !generation) return null;
   const rawAccount = typeof r.account_id === "string" ? r.account_id : null;
   const accountId = rawAccount && TRADEZERO_ACCOUNT_ID_RE.test(rawAccount) ? rawAccount : null;
   return {
@@ -36,6 +43,7 @@ function parseRow(row: unknown): TradeZeroConnection | null {
     accessExpiresAt: typeof r.access_expires_at === "string" ? r.access_expires_at : null,
     accountId,
     status,
+    generation,
     createdAt: typeof r.created_at === "string" ? r.created_at : new Date().toISOString(),
     updatedAt: typeof r.updated_at === "string" ? r.updated_at : new Date().toISOString(),
   };
@@ -50,7 +58,7 @@ export async function readTradeZeroConnection(
   try {
     const { data, error } = await db
       .from(TABLE)
-      .select("user_id, env, sealed, access_expires_at, account_id, status, created_at, updated_at")
+      .select("user_id, env, sealed, access_expires_at, account_id, status, generation, created_at, updated_at")
       .eq("user_id", userId)
       .maybeSingle();
     if (error || !data) return null;
@@ -74,6 +82,7 @@ export async function upsertTradeZeroConnection(
   if (!db) return "unavailable";
   try {
     const nowIso = new Date().toISOString();
+    const generation = randomUUID();
     const { error } = await db.from(TABLE).upsert(
       {
         user_id: params.userId,
@@ -82,6 +91,7 @@ export async function upsertTradeZeroConnection(
         access_expires_at: new Date(params.accessExpiresAtMs).toISOString(),
         account_id: params.accountId ?? null,
         status: params.status ?? "connected",
+        generation,
         updated_at: nowIso,
       },
       { onConflict: "user_id" },
@@ -94,6 +104,7 @@ export async function upsertTradeZeroConnection(
 
 export async function updateTradeZeroConnection(
   userId: string,
+  generation: string,
   patch: {
     sealed?: string;
     accessExpiresAtMs?: number;
@@ -101,8 +112,8 @@ export async function updateTradeZeroConnection(
     status?: TradeZeroConnectionStatus;
   },
   db: SupabaseClient | null = createChatAdminClient(),
-): Promise<"saved" | "unavailable"> {
-  if (!db) return "unavailable";
+): Promise<UpdateTradeZeroConnectionResult> {
+  if (!db || !generation) return "unavailable";
   try {
     const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
     if (patch.sealed !== undefined) update.sealed = patch.sealed;
@@ -111,8 +122,15 @@ export async function updateTradeZeroConnection(
     }
     if (patch.accountId !== undefined) update.account_id = patch.accountId;
     if (patch.status !== undefined) update.status = patch.status;
-    const { error } = await db.from(TABLE).update(update).eq("user_id", userId);
-    return error ? "unavailable" : "saved";
+    const { data, error } = await db
+      .from(TABLE)
+      .update(update)
+      .eq("user_id", userId)
+      .eq("generation", generation)
+      .select("user_id");
+    if (error) return "unavailable";
+    if (!Array.isArray(data) || data.length === 0) return "stale";
+    return "saved";
   } catch {
     return "unavailable";
   }

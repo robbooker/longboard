@@ -89,6 +89,8 @@ export function assertAllowedTradeZeroCall(method, path, body = undefined) {
  * Single guarded outbound function for ALL TradeZero network calls.
  * Refuses any non-allowlisted method/path before touching fetchImpl.
  */
+export const DEFAULT_TZ_TIMEOUT_MS = 5_000;
+
 export async function callTradeZero({
   apiBase = DEFAULT_TZ_API_BASE,
   method,
@@ -96,7 +98,7 @@ export async function callTradeZero({
   headers = {},
   body = undefined,
   fetchImpl = globalThis.fetch,
-  timeoutMs = 10_000,
+  timeoutMs = DEFAULT_TZ_TIMEOUT_MS,
 }) {
   assertAllowedTradeZeroCall(method, path, body);
   const origin = checkApiBase(apiBase);

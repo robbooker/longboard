@@ -1,6 +1,8 @@
 // #612 TradeZero desk loader: reads accounts, account, positions, pnl, orders through the relay
-// with a short per-user server-side cache (3 s) and in-flight deduplication to respect TradeZero's
-// rate limits. Persists refreshed sealed tokens and marks reconnect + logs UTC outcome on failure.
+// with a short server-side cache (3 s) keyed by userId + generation + accountId, in-flight
+// deduplication, invalidation-epoch protection, and 10 s backoff on retryable failures.
+// Persists refreshed sealed tokens (checking save results) and marks reconnect only on definitive
+// refresh refusal.
 import { deskFromTradeZero, type DeskView } from "@/lib/tradingDesk";
 import { parseTradeZeroAccounts, tradeZeroFeedFromRelay, type TradeZeroAccountSummary } from "@/lib/tradeZeroMapper";
 import { readTradeZeroRelay, type RelayCallOptions, type RelayReadResult } from "@/lib/tradeZeroRelay";
@@ -8,6 +10,8 @@ import { updateTradeZeroConnection, type TradeZeroConnection } from "@/lib/trade
 import type { TradeZeroEnv } from "@/lib/tradeZeroConnect";
 
 export const TRADEZERO_DESK_CACHE_TTL_MS = 3_000;
+export const TRADEZERO_RETRY_BACKOFF_MS = 10_000;
+export const TRADEZERO_UNAVAILABLE_NOTE = "TradeZero isn't answering right now";
 
 export type DeskTradeZeroMeta = {
   configured: boolean;
@@ -19,27 +23,60 @@ export type DeskTradeZeroMeta = {
   source: "tradezero" | "home-computer" | "sample";
 };
 
-export type LoadedTradeZeroDesk =
-  | {
-      kind: "ok";
-      desk: DeskView;
-      accountId: string | null;
-      accounts: TradeZeroAccountSummary[];
-    }
-  | { kind: "reconnect" };
+export type LoadedTradeZeroDeskOk = {
+  kind: "ok";
+  desk: DeskView;
+  accountId: string | null;
+  accounts: TradeZeroAccountSummary[];
+  unavailable?: boolean;
+};
 
-type CacheEntry = { at: number; result: LoadedTradeZeroDesk };
+export type LoadedTradeZeroDesk = LoadedTradeZeroDeskOk | { kind: "reconnect" };
+
+type CacheEntry = { at: number; result: LoadedTradeZeroDeskOk };
+type BackoffEntry = { at: number; until: number; result: LoadedTradeZeroDeskOk };
 
 const cache = new Map<string, CacheEntry>();
+const lastGood = new Map<string, LoadedTradeZeroDeskOk>();
+const retryBackoff = new Map<string, BackoffEntry>();
 const inflight = new Map<string, Promise<LoadedTradeZeroDesk>>();
+const userEpoch = new Map<string, number>();
+const lastSeenGeneration = new Map<string, string>();
+let globalEpoch = 0;
+
+function connectionKey(connection: Pick<TradeZeroConnection, "userId" | "generation" | "accountId">): string {
+  return `${connection.userId}\0${connection.generation}\0${connection.accountId ?? ""}`;
+}
+
+function deleteUserEntries(userId: string): void {
+  const prefix = `${userId}\0`;
+  for (const key of Array.from(cache.keys())) {
+    if (key.startsWith(prefix)) cache.delete(key);
+  }
+  for (const key of Array.from(lastGood.keys())) {
+    if (key.startsWith(prefix)) lastGood.delete(key);
+  }
+  for (const key of Array.from(retryBackoff.keys())) {
+    if (key.startsWith(prefix)) retryBackoff.delete(key);
+  }
+  for (const key of Array.from(inflight.keys())) {
+    if (key.startsWith(prefix)) inflight.delete(key);
+  }
+}
 
 export function invalidateTradeZeroDeskCache(userId?: string): void {
   if (userId) {
-    cache.delete(userId);
-    inflight.delete(userId);
+    userEpoch.set(userId, (userEpoch.get(userId) ?? 0) + 1);
+    deleteUserEntries(userId);
+    lastSeenGeneration.delete(userId);
   } else {
+    globalEpoch += 1;
     cache.clear();
+    lastGood.clear();
+    retryBackoff.clear();
     inflight.clear();
+    userEpoch.clear();
+    lastSeenGeneration.clear();
   }
 }
 
@@ -55,9 +92,49 @@ function defaultLog(line: string) {
   console.warn(line);
 }
 
+function isRetryableReadFailure(res: RelayReadResult): boolean {
+  if (!res.ok) return !res.reconnect && res.retry;
+  return res.status === 429 || res.status >= 500;
+}
+
+function buildUnavailableResult(
+  connection: TradeZeroConnection,
+  prior: LoadedTradeZeroDeskOk | undefined,
+  nowMs: number,
+): LoadedTradeZeroDeskOk {
+  if (prior) {
+    return {
+      ...prior,
+      desk: {
+        ...prior.desk,
+        feedErrors: [TRADEZERO_UNAVAILABLE_NOTE],
+      },
+      unavailable: true,
+    };
+  }
+  const feed = tradeZeroFeedFromRelay({
+    accountRaw: null,
+    positionsRaw: [],
+    pnlRaw: null,
+    ordersRaw: [],
+    env: connection.env,
+    updatedAt: new Date(nowMs).toISOString(),
+    errors: [TRADEZERO_UNAVAILABLE_NOTE],
+  });
+  return {
+    kind: "ok",
+    desk: deskFromTradeZero(feed),
+    accountId: connection.accountId,
+    accounts: [],
+    unavailable: true,
+  };
+}
+
 /**
  * Loads the connected user's TradeZero account into DeskView via the relay.
- * Uses a 3 s per-user cache and coalesces concurrent polls.
+ * Uses a 3 s cache keyed by (userId, generation, accountId), coalesces concurrent polls,
+ * prevents invalidated/stale in-flight promises from repopulating the cache, and backs off
+ * for at least 10 s after retryable upstream failures without forcing a reconnect.
  */
 export function loadTradeZeroDesk(
   connection: TradeZeroConnection,
@@ -65,37 +142,81 @@ export function loadTradeZeroDesk(
 ): Promise<LoadedTradeZeroDesk> {
   const now = deps.now ?? Date.now;
   const nowMs = now();
-  const cached = cache.get(connection.userId);
+  const key = connectionKey(connection);
+
+  // If the connection's generation changed underneath (e.g. reconnected on another instance),
+  // bump this user's epoch and drop entries for the old generation.
+  const prevGen = lastSeenGeneration.get(connection.userId);
+  if (prevGen !== undefined && prevGen !== connection.generation) {
+    userEpoch.set(connection.userId, (userEpoch.get(connection.userId) ?? 0) + 1);
+    deleteUserEntries(connection.userId);
+  }
+  lastSeenGeneration.set(connection.userId, connection.generation);
+
+  const backoff = retryBackoff.get(key);
+  if (backoff) {
+    if (nowMs >= backoff.at && nowMs < backoff.until) {
+      return Promise.resolve(backoff.result);
+    }
+    retryBackoff.delete(key);
+  }
+
+  const cached = cache.get(key);
   if (cached && nowMs >= cached.at && nowMs - cached.at < TRADEZERO_DESK_CACHE_TTL_MS) {
     return Promise.resolve(cached.result);
   }
-  const existing = inflight.get(connection.userId);
+
+  const existing = inflight.get(key);
   if (existing) return existing;
 
+  const startGlobalEpoch = globalEpoch;
+  const startUserEpoch = userEpoch.get(connection.userId) ?? 0;
   const startedAt = nowMs;
-  const promise = fetchTradeZeroDeskUncached(connection, deps)
-    .then((result) => {
-      if (result.kind === "ok") {
-        cache.set(connection.userId, { at: startedAt, result });
-      } else {
-        cache.delete(connection.userId);
+  const priorGood = lastGood.get(key);
+
+  const isStillCurrent = () =>
+    globalEpoch === startGlobalEpoch &&
+    (userEpoch.get(connection.userId) ?? 0) === startUserEpoch &&
+    lastSeenGeneration.get(connection.userId) === connection.generation;
+
+  const promise = fetchTradeZeroDeskUncached(connection, deps, priorGood)
+    .then((fetched) => {
+      if (isStillCurrent()) {
+        if (fetched.result.kind === "reconnect") {
+          cache.delete(key);
+          lastGood.delete(key);
+          retryBackoff.delete(key);
+        } else if (fetched.retryable) {
+          const finishedAt = now();
+          cache.delete(key);
+          retryBackoff.set(key, {
+            at: finishedAt,
+            until: finishedAt + TRADEZERO_RETRY_BACKOFF_MS,
+            result: fetched.result,
+          });
+        } else {
+          retryBackoff.delete(key);
+          cache.set(key, { at: startedAt, result: fetched.result });
+          lastGood.set(key, fetched.result);
+        }
       }
-      return result;
+      return fetched.result;
     })
     .finally(() => {
-      if (inflight.get(connection.userId) === promise) {
-        inflight.delete(connection.userId);
+      if (inflight.get(key) === promise) {
+        inflight.delete(key);
       }
     });
 
-  inflight.set(connection.userId, promise);
+  inflight.set(key, promise);
   return promise;
 }
 
 async function fetchTradeZeroDeskUncached(
   connection: TradeZeroConnection,
   deps: LoadTradeZeroDeskDeps,
-): Promise<LoadedTradeZeroDesk> {
+  priorGood: LoadedTradeZeroDeskOk | undefined,
+): Promise<{ result: LoadedTradeZeroDesk; retryable: boolean }> {
   const readRelay = deps.readRelay ?? readTradeZeroRelay;
   const updateConn = deps.updateConnection ?? updateTradeZeroConnection;
   const now = deps.now ?? Date.now;
@@ -107,14 +228,49 @@ async function fetchTradeZeroDeskUncached(
   let latestExpiresAtMs: number | undefined;
 
   const trackSealed = (res: RelayReadResult) => {
-    if (res.ok && res.sealed) {
+    if (res.sealed) {
       currentSealed = res.sealed;
       sealedChanged = true;
       if (res.accessExpiresAt !== undefined) latestExpiresAtMs = res.accessExpiresAt;
     }
   };
 
-  const handleReconnect = async (outcome: string): Promise<LoadedTradeZeroDesk> => {
+  const persistUpdate = async (
+    patch: {
+      sealed?: string;
+      accessExpiresAtMs?: number;
+      accountId?: string | null;
+      status?: "connected" | "reconnect";
+    },
+    outcome: string,
+  ) => {
+    const saved = await updateConn(connection.userId, connection.generation, patch);
+    if (saved === "unavailable" && patch.sealed !== undefined) {
+      log(
+        JSON.stringify({
+          time: new Date(now()).toISOString(),
+          event: "tradezero_seal_save_failed",
+          outcome,
+        }),
+      );
+    }
+    return saved;
+  };
+
+  const persistSealedIfChanged = async (outcome: string) => {
+    if (!sealedChanged) return;
+    await persistUpdate(
+      {
+        sealed: currentSealed,
+        ...(latestExpiresAtMs !== undefined ? { accessExpiresAtMs: latestExpiresAtMs } : {}),
+      },
+      outcome,
+    );
+    sealedChanged = false;
+    latestExpiresAtMs = undefined;
+  };
+
+  const handleReconnect = async (outcome: string): Promise<{ result: LoadedTradeZeroDesk; retryable: boolean }> => {
     log(
       JSON.stringify({
         time: new Date(now()).toISOString(),
@@ -122,17 +278,36 @@ async function fetchTradeZeroDeskUncached(
         outcome,
       }),
     );
-    await updateConn(connection.userId, { status: "reconnect" });
-    return { kind: "reconnect" };
+    await persistUpdate(
+      {
+        status: "reconnect",
+        ...(sealedChanged ? { sealed: currentSealed } : {}),
+        ...(sealedChanged && latestExpiresAtMs !== undefined ? { accessExpiresAtMs: latestExpiresAtMs } : {}),
+      },
+      outcome,
+    );
+    sealedChanged = false;
+    latestExpiresAtMs = undefined;
+    return { result: { kind: "reconnect" }, retryable: false };
   };
 
   // Step 1: Read /v1/api/accounts first. This both lists accounts and refreshes a near-expiry token
   // once cleanly before fanning out the parallel per-account reads.
   const accountsRes = await readRelay({ sealed: currentSealed, path: "/v1/api/accounts" }, relayOptions);
+  trackSealed(accountsRes);
   if (!accountsRes.ok && accountsRes.reconnect) {
     return handleReconnect("accounts_reconnect");
   }
-  trackSealed(accountsRes);
+
+  // On retryable failures (503 retry, 429, 5xx, network/timeout): keep status "connected",
+  // persist any rotated sealed blob, back off 10 s, and surface the "not answering" state.
+  if (isRetryableReadFailure(accountsRes)) {
+    await persistSealedIfChanged("accounts_retryable_seal_save");
+    return {
+      result: buildUnavailableResult(connection, priorGood, now()),
+      retryable: true,
+    };
+  }
 
   const errors: string[] = [];
   if (!accountsRes.ok) {
@@ -157,11 +332,14 @@ async function fetchTradeZeroDeskUncached(
 
   // Persist refreshed token early if it already rotated on /accounts.
   if (sealedChanged || accountIdChanged) {
-    await updateConn(connection.userId, {
-      ...(sealedChanged ? { sealed: currentSealed } : {}),
-      ...(latestExpiresAtMs !== undefined ? { accessExpiresAtMs: latestExpiresAtMs } : {}),
-      ...(accountIdChanged ? { accountId: chosen.accountId } : {}),
-    });
+    await persistUpdate(
+      {
+        ...(sealedChanged ? { sealed: currentSealed } : {}),
+        ...(sealedChanged && latestExpiresAtMs !== undefined ? { accessExpiresAtMs: latestExpiresAtMs } : {}),
+        ...(accountIdChanged ? { accountId: chosen.accountId } : {}),
+      },
+      "accounts_seal_save",
+    );
     sealedChanged = false;
     latestExpiresAtMs = undefined;
   }
@@ -170,6 +348,7 @@ async function fetchTradeZeroDeskUncached(
   let positionsRaw: unknown = [];
   let pnlRaw: unknown = null;
   let ordersRaw: unknown = [];
+  let sawRetryable = false;
 
   // Step 2: Parallel reads for the active account.
   if (activeAccountId) {
@@ -180,23 +359,40 @@ async function fetchTradeZeroDeskUncached(
       readRelay({ sealed: currentSealed, path: `/v1/api/accounts/${activeAccountId}/orders` }, relayOptions),
     ]);
 
-    for (const [label, res] of [
+    const batch = [
       ["account", accountDetailRes],
       ["positions", positionsRes],
       ["pnl", pnlRes],
       ["orders", ordersRes],
-    ] as const) {
+    ] as const;
+
+    // Collect any rotated sealed blobs from all replies before deciding on reconnect/errors.
+    for (const [, res] of batch) {
+      trackSealed(res);
+    }
+
+    for (const [label, res] of batch) {
       if (!res.ok && res.reconnect) {
         return handleReconnect(`${label}_reconnect`);
       }
-      trackSealed(res);
+      if (isRetryableReadFailure(res)) {
+        sawRetryable = true;
+      }
     }
+
+    const pushUnavailableOnce = () => {
+      if (!errors.includes(TRADEZERO_UNAVAILABLE_NOTE)) {
+        errors.push(TRADEZERO_UNAVAILABLE_NOTE);
+      }
+    };
 
     const errorOf = (res: RelayReadResult): string =>
       !res.ok ? (res.reconnect ? "reconnect_required" : res.error) : `HTTP ${res.status}`;
 
     if (accountDetailRes.ok && accountDetailRes.status < 400 && accountDetailRes.data) {
       accountRaw = accountDetailRes.data;
+    } else if (isRetryableReadFailure(accountDetailRes)) {
+      pushUnavailableOnce();
     } else if (!accountDetailRes.ok) {
       errors.push(`Account: ${errorOf(accountDetailRes)}`);
     } else if (accountDetailRes.status >= 400 && !chosen?.raw) {
@@ -205,6 +401,8 @@ async function fetchTradeZeroDeskUncached(
 
     if (positionsRes.ok && positionsRes.status < 400) {
       positionsRaw = positionsRes.data;
+    } else if (isRetryableReadFailure(positionsRes)) {
+      pushUnavailableOnce();
     } else if (!positionsRes.ok) {
       errors.push(`Positions: ${errorOf(positionsRes)}`);
     } else {
@@ -213,6 +411,8 @@ async function fetchTradeZeroDeskUncached(
 
     if (pnlRes.ok && pnlRes.status < 400) {
       pnlRaw = pnlRes.data;
+    } else if (isRetryableReadFailure(pnlRes)) {
+      pushUnavailableOnce();
     } else if (!pnlRes.ok) {
       errors.push(`P&L: ${errorOf(pnlRes)}`);
     } else {
@@ -221,18 +421,15 @@ async function fetchTradeZeroDeskUncached(
 
     if (ordersRes.ok && ordersRes.status < 400) {
       ordersRaw = ordersRes.data;
+    } else if (isRetryableReadFailure(ordersRes)) {
+      pushUnavailableOnce();
     } else if (!ordersRes.ok) {
       errors.push(`Orders: ${errorOf(ordersRes)}`);
     } else {
       errors.push(`Orders: HTTP ${ordersRes.status}`);
     }
 
-    if (sealedChanged) {
-      await updateConn(connection.userId, {
-        sealed: currentSealed,
-        ...(latestExpiresAtMs !== undefined ? { accessExpiresAtMs: latestExpiresAtMs } : {}),
-      });
-    }
+    await persistSealedIfChanged("detail_seal_save");
   } else if (errors.length === 0) {
     errors.push("No TradeZero accounts were returned for this sign-in.");
   }
@@ -248,9 +445,13 @@ async function fetchTradeZeroDeskUncached(
   });
 
   return {
-    kind: "ok",
-    desk: deskFromTradeZero(feed),
-    accountId: activeAccountId,
-    accounts: accountSummaries,
+    result: {
+      kind: "ok",
+      desk: deskFromTradeZero(feed),
+      accountId: activeAccountId,
+      accounts: accountSummaries,
+      ...(sawRetryable ? { unavailable: true } : {}),
+    },
+    retryable: sawRetryable,
   };
 }

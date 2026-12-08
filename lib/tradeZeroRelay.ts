@@ -1,16 +1,18 @@
 // #612 Signed HTTP client for the TradeZero fixed-IP relay (rb-tradezero-relay).
 // The chat app NEVER calls TradeZero directly; every exchange and read goes through this client.
-// Never logs request or response bodies, codes, tokens, or sealed strings.
-import { createHmac } from "node:crypto";
+// Every request carries a fresh 16-byte base64url X-Relay-Nonce included in the HMAC signature.
+// Never logs request or response bodies, codes, tokens, nonces, or sealed strings.
+import { createHmac, randomBytes } from "node:crypto";
 import { readTradeZeroRelayConfig, type TradeZeroEnv, type TradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
 
-export const RELAY_READ_TIMEOUT_MS = 5_000;
-export const RELAY_EXCHANGE_TIMEOUT_MS = 10_000;
+export const RELAY_READ_TIMEOUT_MS = 15_000;
+export const RELAY_EXCHANGE_TIMEOUT_MS = 15_000;
 
 export type RelayCallOptions = {
   config?: TradeZeroRelayConfig | null;
   fetchImpl?: typeof fetch;
   now?: () => number;
+  generateNonce?: () => string;
 };
 
 export type RelayExchangeResult =
@@ -19,15 +21,39 @@ export type RelayExchangeResult =
 
 export type RelayReadResult =
   | { ok: true; status: number; data: unknown; sealed?: string; accessExpiresAt?: number }
-  | { ok: false; reconnect: true; status: 401 }
-  | { ok: false; reconnect: false; error: string; status?: number };
+  | { ok: false; reconnect: true; retry?: false; status: 401; sealed?: string; accessExpiresAt?: number }
+  | {
+      ok: false;
+      reconnect: false;
+      retry: boolean;
+      error: string;
+      status?: number;
+      sealed?: string;
+      accessExpiresAt?: number;
+    };
+
+export function generateRelayNonce(): string {
+  return randomBytes(16).toString("base64url");
+}
 
 export function signRelayBody(
   sharedKey: string,
-  params: { time: string; method: string; path: string; body: string },
+  params: { time: string; nonce: string; method: string; path: string; body: string },
 ): string {
-  const canonical = `${params.time}\n${params.method.toUpperCase()}\n${params.path}\n${params.body}`;
+  const canonical = `${params.time}\n${params.nonce}\n${params.method.toUpperCase()}\n${params.path}\n${params.body}`;
   return createHmac("sha256", sharedKey).update(canonical, "utf8").digest("hex");
+}
+
+function extractSealUpdate(body: unknown): { sealed?: string; accessExpiresAt?: number } {
+  if (!body || typeof body !== "object") return {};
+  const obj = body as Record<string, unknown>;
+  const sealed = typeof obj.sealed === "string" && obj.sealed.length > 0 ? obj.sealed : undefined;
+  const accessExpiresAt =
+    typeof obj.accessExpiresAt === "number" && Number.isFinite(obj.accessExpiresAt) ? obj.accessExpiresAt : undefined;
+  return {
+    ...(sealed ? { sealed } : {}),
+    ...(accessExpiresAt !== undefined ? { accessExpiresAt } : {}),
+  };
 }
 
 async function postRelay(
@@ -35,15 +61,19 @@ async function postRelay(
   payload: Record<string, unknown>,
   timeoutMs: number,
   options: RelayCallOptions = {},
-): Promise<{ ok: true; status: number; body: unknown } | { ok: false; error: string; status?: number }> {
+): Promise<
+  | { ok: true; status: number; body: unknown }
+  | { ok: false; error: string; status?: number; body?: unknown; retryable?: boolean }
+> {
   const config = options.config !== undefined ? options.config : readTradeZeroRelayConfig();
-  if (!config) return { ok: false, error: "relay_not_configured" };
+  if (!config) return { ok: false, error: "relay_not_configured", retryable: false };
 
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const now = options.now ?? Date.now;
+  const nonce = (options.generateNonce ?? generateRelayNonce)();
   const rawBody = JSON.stringify(payload);
   const time = String(now());
-  const signature = signRelayBody(config.sharedKey, { time, method: "POST", path, body: rawBody });
+  const signature = signRelayBody(config.sharedKey, { time, nonce, method: "POST", path, body: rawBody });
 
   let response: Response;
   try {
@@ -53,6 +83,7 @@ async function postRelay(
         "content-type": "application/json",
         accept: "application/json",
         "x-relay-time": time,
+        "x-relay-nonce": nonce,
         "x-relay-signature": signature,
       },
       body: rawBody,
@@ -61,7 +92,7 @@ async function postRelay(
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
-    return { ok: false, error: "relay_unreachable" };
+    return { ok: false, error: "relay_unreachable", retryable: true };
   }
 
   let body: unknown = null;
@@ -72,12 +103,13 @@ async function postRelay(
   }
 
   if (!response.ok) {
-    return { ok: false, error: `relay_http_${response.status}`, status: response.status };
+    const retryable = response.status === 429 || response.status >= 500;
+    return { ok: false, error: `relay_http_${response.status}`, status: response.status, body, retryable };
   }
   return { ok: true, status: response.status, body };
 }
 
-/** Exchanges an authorization code via the relay (10 s timeout). */
+/** Exchanges an authorization code via the relay (15 s timeout). */
 export async function exchangeTradeZeroCode(
   params: { code: string; env: TradeZeroEnv; redirectUri: string },
   options: RelayCallOptions = {},
@@ -94,31 +126,51 @@ export async function exchangeTradeZeroCode(
   return { ok: true, sealed, accessExpiresAt };
 }
 
-/** Reads an allow-listed TradeZero path via the relay (5 s timeout). */
+/** Reads an allow-listed TradeZero path via the relay (15 s timeout). */
 export async function readTradeZeroRelay(
   params: { sealed: string; path: string },
   options: RelayCallOptions = {},
 ): Promise<RelayReadResult> {
   const res = await postRelay("/read", params, RELAY_READ_TIMEOUT_MS, options);
-  if (!res.ok) return { ok: false, reconnect: false, error: res.error, status: res.status };
+  if (!res.ok) {
+    const sealUpdate = extractSealUpdate(res.body);
+    return {
+      ok: false,
+      reconnect: false,
+      retry: Boolean(res.retryable),
+      error: res.error,
+      status: res.status,
+      ...sealUpdate,
+    };
+  }
 
   const obj = res.body && typeof res.body === "object" ? (res.body as Record<string, unknown>) : null;
-  if (!obj) return { ok: false, reconnect: false, error: "relay_invalid_read_reply" };
+  if (!obj) return { ok: false, reconnect: false, retry: true, error: "relay_invalid_read_reply" };
+
+  const sealUpdate = extractSealUpdate(obj);
 
   if (obj.reconnect === true) {
-    return { ok: false, reconnect: true, status: 401 };
+    return { ok: false, reconnect: true, status: 401, ...sealUpdate };
+  }
+
+  if (obj.retry === true) {
+    const status = typeof obj.status === "number" ? obj.status : 503;
+    return {
+      ok: false,
+      reconnect: false,
+      retry: true,
+      error: "tradezero_unavailable",
+      status,
+      ...sealUpdate,
+    };
   }
 
   const status = typeof obj.status === "number" ? obj.status : 0;
-  const sealed = typeof obj.sealed === "string" && obj.sealed.length > 0 ? obj.sealed : undefined;
-  const accessExpiresAt =
-    typeof obj.accessExpiresAt === "number" && Number.isFinite(obj.accessExpiresAt) ? obj.accessExpiresAt : undefined;
 
   return {
     ok: true,
     status,
     data: obj.data ?? null,
-    ...(sealed ? { sealed } : {}),
-    ...(accessExpiresAt !== undefined ? { accessExpiresAt } : {}),
+    ...sealUpdate,
   };
 }

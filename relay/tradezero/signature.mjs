@@ -1,22 +1,69 @@
 // #612 HMAC-SHA256 request signing between the chat server and the TradeZero relay.
 //
-// Canonical string: `${time}\n${method}\n${path}\n${body}`
-// Checked in constant time; timestamps more than 60 s from server time are rejected.
+// Canonical string: `${time}\n${nonce}\n${method}\n${path}\n${body}`
+// Checked in constant time; timestamps more than 60 s from server time and replayed nonces
+// (remembered for 2 minutes in a bounded map) are rejected.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const MAX_CLOCK_SKEW_MS = 60_000;
+export const NONCE_TTL_MS = 120_000;
+export const MAX_NONCE_ENTRIES = 10_000;
 const UNIX_MS_RE = /^\d{10,16}$/;
+const NONCE_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const HEX_SIG_RE = /^[0-9a-f]{64}$/;
 
-export function computeRelaySignature(sharedKey, { time, method, path, body }) {
-  const canonical = `${time}\n${method.toUpperCase()}\n${path}\n${body}`;
+/** Bounded 2-minute replay cache for signed request nonces. */
+export function createNonceStore({ ttlMs = NONCE_TTL_MS, maxEntries = MAX_NONCE_ENTRIES } = {}) {
+  /** @type {Map<string, number>} */
+  const used = new Map();
+
+  function pruneExpired(nowMs) {
+    for (const [key, expiresAt] of used) {
+      if (nowMs >= expiresAt) {
+        used.delete(key);
+      } else {
+        break;
+      }
+    }
+  }
+
+  /**
+   * Returns true if `nonce` has not been seen within the TTL window and records it;
+   * returns false if `nonce` is a replay.
+   */
+  function consume(nonce, nowMs = Date.now()) {
+    pruneExpired(nowMs);
+    const existing = used.get(nonce);
+    if (existing !== undefined && nowMs < existing) {
+      return false;
+    }
+    if (existing !== undefined) {
+      used.delete(nonce);
+    }
+    while (used.size >= maxEntries) {
+      const oldest = used.keys().next().value;
+      if (oldest === undefined) break;
+      used.delete(oldest);
+    }
+    used.set(nonce, nowMs + ttlMs);
+    return true;
+  }
+
+  return {
+    consume,
+    size: () => used.size,
+  };
+}
+
+export function computeRelaySignature(sharedKey, { time, nonce, method, path, body }) {
+  const canonical = `${time}\n${nonce}\n${method.toUpperCase()}\n${path}\n${body}`;
   return createHmac("sha256", sharedKey).update(canonical, "utf8").digest("hex");
 }
 
 export function verifyRelaySignature(
   sharedKey,
-  { timeHeader, sigHeader, method, path, body, nowMs = Date.now(), maxSkewMs = MAX_CLOCK_SKEW_MS },
+  { timeHeader, nonceHeader, sigHeader, method, path, body, nowMs = Date.now(), maxSkewMs = MAX_CLOCK_SKEW_MS, nonceStore },
 ) {
   if (typeof sharedKey !== "string" || sharedKey.length === 0) {
     return { ok: false, reason: "missing_shared_key" };
@@ -28,6 +75,9 @@ export function verifyRelaySignature(
   if (!Number.isSafeInteger(timestamp) || Math.abs(nowMs - timestamp) > maxSkewMs) {
     return { ok: false, reason: "stale_time" };
   }
+  if (typeof nonceHeader !== "string" || !NONCE_RE.test(nonceHeader)) {
+    return { ok: false, reason: "invalid_nonce" };
+  }
   if (typeof sigHeader !== "string") {
     return { ok: false, reason: "missing_signature" };
   }
@@ -35,11 +85,21 @@ export function verifyRelaySignature(
   if (!HEX_SIG_RE.test(normalizedSig)) {
     return { ok: false, reason: "invalid_signature" };
   }
-  const expected = computeRelaySignature(sharedKey, { time: timeHeader, method, path, body });
+  const expected = computeRelaySignature(sharedKey, {
+    time: timeHeader,
+    nonce: nonceHeader,
+    method,
+    path,
+    body,
+  });
   const a = Buffer.from(normalizedSig, "hex");
   const b = Buffer.from(expected, "hex");
   if (a.length !== b.length || !timingSafeEqual(a, b)) {
     return { ok: false, reason: "bad_signature" };
+  }
+  // Only record the nonce after HMAC verification so unauthenticated traffic cannot pollute the store.
+  if (nonceStore && !nonceStore.consume(nonceHeader, nowMs)) {
+    return { ok: false, reason: "replayed_nonce" };
   }
   return { ok: true };
 }

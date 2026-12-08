@@ -1,0 +1,165 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { createTokenRotationCoordinator, hashRefreshToken } from "../rotation.mjs";
+import { parseSealKey, unsealTokens } from "../seal.mjs";
+import { createNonceStore, computeRelaySignature, verifyRelaySignature } from "../signature.mjs";
+
+const SEAL_KEY = parseSealKey(Buffer.alloc(32, 0x33).toString("base64"));
+
+describe("relay rotation coordinator & nonce replay store", () => {
+  it("bounds rotation memory to maxEntries (dropping oldest) and expires after 24h TTL", async () => {
+    let fakeNow = 1_750_000_000_000;
+    const coord = createTokenRotationCoordinator({
+      sealKey: SEAL_KEY,
+      ttlMs: 24 * 60 * 60 * 1000,
+      maxEntries: 2,
+      now: () => fakeNow,
+    });
+
+    const mkTok = (idx) => ({
+      v: 1,
+      env: "paper",
+      access: `a-${idx}`,
+      refresh: `r-${idx}`,
+      accessExpiresAt: fakeNow + 600_000,
+    });
+
+    // Record 3 separate rotations into a map bounded to 2 entries -> oldest (r-1) is dropped.
+    await coord.refreshSingleFlight(mkTok(1), async () => ({ ok: true, tzStatus: 200, outcome: "refreshed", tokens: mkTok(11) }));
+    fakeNow += 1_000;
+    await coord.refreshSingleFlight(mkTok(2), async () => ({ ok: true, tzStatus: 200, outcome: "refreshed", tokens: mkTok(12) }));
+    fakeNow += 1_000;
+    await coord.refreshSingleFlight(mkTok(3), async () => ({ ok: true, tzStatus: 200, outcome: "refreshed", tokens: mkTok(13) }));
+
+    assert.equal(coord.size(), 2);
+    assert.equal(coord.resolveLatest(mkTok(1)).changed, false, "oldest entry should be evicted");
+    assert.equal(coord.resolveLatest(mkTok(2)).tokens.refresh, "r-12");
+    assert.equal(coord.resolveLatest(mkTok(3)).tokens.refresh, "r-13");
+
+    // Advance past 24h TTL -> remaining entries expire.
+    fakeNow += 24 * 60 * 60 * 1000;
+    assert.equal(coord.resolveLatest(mkTok(2)).changed, false);
+    assert.equal(coord.resolveLatest(mkTok(3)).changed, false);
+    assert.equal(coord.size(), 0);
+  });
+
+  it("never remembers a failed refresh in rotation memory so retries can succeed", async () => {
+    const fakeNow = 1_750_000_000_000;
+    const coord = createTokenRotationCoordinator({ sealKey: SEAL_KEY, now: () => fakeNow });
+    const initial = { v: 1, env: "paper", access: "a-old", refresh: "r-old", accessExpiresAt: fakeNow + 10_000 };
+
+    const fail = await coord.refreshSingleFlight(initial, async () => ({
+      ok: false,
+      tzStatus: 503,
+      outcome: "refresh_http_503",
+      definitive: false,
+    }));
+    assert.equal(fail.ok, false);
+    assert.equal(coord.size(), 0);
+    assert.equal(coord.resolveLatest(initial).changed, false);
+
+    // Retry succeeds and is remembered.
+    const next = { v: 1, env: "paper", access: "a-new", refresh: "r-new", accessExpiresAt: fakeNow + 600_000 };
+    const ok = await coord.refreshSingleFlight(initial, async () => ({
+      ok: true,
+      tzStatus: 200,
+      outcome: "refreshed",
+      tokens: next,
+    }));
+    assert.equal(ok.ok, true);
+    assert.equal(coord.size(), 1);
+    const healed = coord.resolveLatest(initial);
+    assert.equal(healed.changed, true);
+    assert.deepEqual(unsealTokens(SEAL_KEY, healed.sealed), next);
+  });
+
+  it("hashes refresh tokens with SHA-256 (64 hex chars, never raw token)", () => {
+    const h = hashRefreshToken("test-refresh-secret-token");
+    assert.match(h, /^[0-9a-f]{64}$/);
+    assert.ok(!h.includes("test-refresh"));
+  });
+
+  it("rejects replayed nonces within 2 minutes and bounds the nonce store", () => {
+    const sharedKey = "test-shared-key";
+    const store = createNonceStore({ ttlMs: 120_000, maxEntries: 3 });
+    let fakeNow = 1_750_000_000_000;
+
+    const sign = (nonce) =>
+      computeRelaySignature(sharedKey, {
+        time: String(fakeNow),
+        nonce,
+        method: "POST",
+        path: "/read",
+        body: "{}",
+      });
+
+    const n1 = "nonce_aaaaaaaaaaaaaaaa";
+    const s1 = sign(n1);
+    assert.deepEqual(
+      verifyRelaySignature(sharedKey, {
+        timeHeader: String(fakeNow),
+        nonceHeader: n1,
+        sigHeader: s1,
+        method: "POST",
+        path: "/read",
+        body: "{}",
+        nowMs: fakeNow,
+        nonceStore: store,
+      }),
+      { ok: true },
+    );
+
+    // Replay of the exact same nonce fails
+    assert.deepEqual(
+      verifyRelaySignature(sharedKey, {
+        timeHeader: String(fakeNow),
+        nonceHeader: n1,
+        sigHeader: s1,
+        method: "POST",
+        path: "/read",
+        body: "{}",
+        nowMs: fakeNow + 1_000,
+        nonceStore: store,
+      }),
+      { ok: false, reason: "replayed_nonce" },
+    );
+
+    // Bad signature does NOT consume the nonce
+    const n2 = "nonce_bbbbbbbbbbbbbbbb";
+    assert.deepEqual(
+      verifyRelaySignature(sharedKey, {
+        timeHeader: String(fakeNow),
+        nonceHeader: n2,
+        sigHeader: "0".repeat(64),
+        method: "POST",
+        path: "/read",
+        body: "{}",
+        nowMs: fakeNow,
+        nonceStore: store,
+      }),
+      { ok: false, reason: "bad_signature" },
+    );
+    assert.deepEqual(
+      verifyRelaySignature(sharedKey, {
+        timeHeader: String(fakeNow),
+        nonceHeader: n2,
+        sigHeader: sign(n2),
+        method: "POST",
+        path: "/read",
+        body: "{}",
+        nowMs: fakeNow,
+        nonceStore: store,
+      }),
+      { ok: true },
+    );
+
+    // Bounded to maxEntries = 3
+    assert.equal(store.consume("nonce_cccccccccccccccc", fakeNow), true);
+    assert.equal(store.consume("nonce_dddddddddddddddd", fakeNow), true);
+    assert.equal(store.size(), 3);
+
+    // After 2 minutes, old nonces expire
+    fakeNow += 120_000;
+    assert.equal(store.consume("nonce_dddddddddddddddd", fakeNow), true);
+  });
+});

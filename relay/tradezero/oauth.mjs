@@ -1,10 +1,15 @@
 // #612 TradeZero OAuth2 token exchange and refresh (via the guarded TradeZero caller).
 // Never hard-codes token lifetime: always computes accessExpiresAt from TradeZero's `expires_in`.
 
-import { CLIENT_IDS, DEFAULT_TZ_API_BASE, EXCHANGE_PATH, callTradeZero } from "./guard.mjs";
+import { CLIENT_IDS, DEFAULT_TZ_API_BASE, DEFAULT_TZ_TIMEOUT_MS, EXCHANGE_PATH, callTradeZero } from "./guard.mjs";
 
 /** Renew access tokens when this many ms or less remain before expiry. */
 export const REFRESH_EARLY_MS = 60_000;
+
+/** Only 400 or 401 from TradeZero on refresh is a definitive refusal requiring reconnect. */
+export function isDefinitiveRefreshStatus(tzStatus) {
+  return tzStatus === 400 || tzStatus === 401;
+}
 
 function parseExpiresInSeconds(raw) {
   const n = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : NaN;
@@ -26,7 +31,7 @@ export async function exchangeAuthorizationCode({
   redirectUri,
   fetchImpl = globalThis.fetch,
   now = Date.now,
-  timeoutMs = 10_000,
+  timeoutMs = DEFAULT_TZ_TIMEOUT_MS,
 }) {
   const clientId = CLIENT_IDS[env];
   if (!clientId) {
@@ -98,7 +103,7 @@ export async function refreshAccessToken({
   refreshToken,
   fetchImpl = globalThis.fetch,
   now = Date.now,
-  timeoutMs = 10_000,
+  timeoutMs = DEFAULT_TZ_TIMEOUT_MS,
 }) {
   const clientId = CLIENT_IDS[env];
   if (!clientId) {
@@ -126,19 +131,24 @@ export async function refreshAccessToken({
       timeoutMs,
     });
   } catch {
-    return { ok: false, tzStatus: 0, outcome: "refresh_network_error" };
+    return { ok: false, tzStatus: 0, outcome: "refresh_network_error", definitive: false };
   }
 
   if (!response.ok) {
     await response.text().catch(() => {});
-    return { ok: false, tzStatus: response.status, outcome: `refresh_http_${response.status}` };
+    return {
+      ok: false,
+      tzStatus: response.status,
+      outcome: `refresh_http_${response.status}`,
+      definitive: isDefinitiveRefreshStatus(response.status),
+    };
   }
 
   let data;
   try {
     data = await response.json();
   } catch {
-    return { ok: false, tzStatus: response.status, outcome: "refresh_invalid_json" };
+    return { ok: false, tzStatus: response.status, outcome: "refresh_invalid_json", definitive: false };
   }
 
   const access = typeof data?.access_token === "string" ? data.access_token : "";
@@ -146,7 +156,7 @@ export async function refreshAccessToken({
     typeof data?.refresh_token === "string" && data.refresh_token.length > 0 ? data.refresh_token : refreshToken;
   const expiresIn = parseExpiresInSeconds(data?.expires_in);
   if (!access || expiresIn === null) {
-    return { ok: false, tzStatus: response.status, outcome: "refresh_incomplete_response" };
+    return { ok: false, tzStatus: response.status, outcome: "refresh_incomplete_response", definitive: false };
   }
 
   const accessExpiresAt = now() + Math.floor(expiresIn * 1000);

@@ -53,6 +53,23 @@ export async function POST(request: NextRequest) {
     { config },
   );
 
+  const persistRotatedSeal = async (outcome: string) => {
+    if (!accountsRes.sealed) return;
+    const saved = await updateTradeZeroConnection(auth.user.id, connection.generation, {
+      sealed: accountsRes.sealed,
+      ...(accountsRes.accessExpiresAt !== undefined ? { accessExpiresAtMs: accountsRes.accessExpiresAt } : {}),
+    });
+    if (saved === "unavailable") {
+      console.warn(
+        JSON.stringify({
+          time: new Date().toISOString(),
+          event: "tradezero_seal_save_failed",
+          outcome,
+        }),
+      );
+    }
+  };
+
   if (!accountsRes.ok && accountsRes.reconnect) {
     console.warn(
       JSON.stringify({
@@ -61,27 +78,62 @@ export async function POST(request: NextRequest) {
         outcome: "account_pick_reconnect",
       }),
     );
-    await updateTradeZeroConnection(auth.user.id, { status: "reconnect" });
+    const saved = await updateTradeZeroConnection(auth.user.id, connection.generation, {
+      status: "reconnect",
+      ...(accountsRes.sealed ? { sealed: accountsRes.sealed } : {}),
+      ...(accountsRes.accessExpiresAt !== undefined ? { accessExpiresAtMs: accountsRes.accessExpiresAt } : {}),
+    });
+    if (saved === "unavailable" && accountsRes.sealed) {
+      console.warn(
+        JSON.stringify({
+          time: new Date().toISOString(),
+          event: "tradezero_seal_save_failed",
+          outcome: "account_pick_reconnect_seal_save",
+        }),
+      );
+    }
     invalidateTradeZeroDeskCache(auth.user.id);
     return json({ error: "reconnect_required" }, 401);
   }
 
   if (!accountsRes.ok || accountsRes.status >= 400) {
-    return json({ error: "accounts_unavailable" }, 502);
+    // Always persist any newly rotated sealed blob even when the read failed.
+    await persistRotatedSeal("account_pick_read_failed_seal_save");
+    const retryable =
+      (!accountsRes.ok && accountsRes.retry) ||
+      (accountsRes.ok && (accountsRes.status === 429 || accountsRes.status >= 500));
+    return json({ error: "accounts_unavailable" }, retryable ? 503 : 502);
   }
 
   const accounts = parseTradeZeroAccounts(accountsRes.data);
   if (!accounts.some((a) => a.accountId === accountId)) {
+    // Always persist any newly rotated sealed blob even when the chosen account is invalid.
+    await persistRotatedSeal("account_pick_invalid_account_seal_save");
     return json({ error: "account_not_found" }, 400);
   }
 
-  const saved = await updateTradeZeroConnection(auth.user.id, {
+  const saved = await updateTradeZeroConnection(auth.user.id, connection.generation, {
     accountId,
     ...(accountsRes.sealed ? { sealed: accountsRes.sealed } : {}),
     ...(accountsRes.accessExpiresAt !== undefined ? { accessExpiresAtMs: accountsRes.accessExpiresAt } : {}),
   });
 
-  if (saved !== "saved") return json({ error: "save_failed" }, 503);
+  if (saved === "stale") {
+    invalidateTradeZeroDeskCache(auth.user.id);
+    return json({ error: "connection_changed" }, 409);
+  }
+  if (saved !== "saved") {
+    if (accountsRes.sealed) {
+      console.warn(
+        JSON.stringify({
+          time: new Date().toISOString(),
+          event: "tradezero_seal_save_failed",
+          outcome: "account_pick_save_failed",
+        }),
+      );
+    }
+    return json({ error: "save_failed" }, 503);
+  }
 
   invalidateTradeZeroDeskCache(auth.user.id);
   return json({ ok: true, accountId }, 200);

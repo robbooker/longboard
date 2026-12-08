@@ -4,10 +4,15 @@
 
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
-import { DEFAULT_TZ_API_BASE, callTradeZero, checkApiBase, isAllowedReadPath } from "./guard.mjs";
+import { DEFAULT_TZ_API_BASE, DEFAULT_TZ_TIMEOUT_MS, callTradeZero, checkApiBase, isAllowedReadPath } from "./guard.mjs";
 import { exchangeAuthorizationCode, refreshAccessToken, shouldRefreshToken } from "./oauth.mjs";
+import {
+  DEFAULT_ROTATION_MAX_ENTRIES,
+  DEFAULT_ROTATION_TTL_MS,
+  createTokenRotationCoordinator,
+} from "./rotation.mjs";
 import { parseSealKey, sealTokens, unsealTokens } from "./seal.mjs";
-import { verifyRelaySignature } from "./signature.mjs";
+import { MAX_NONCE_ENTRIES, NONCE_TTL_MS, createNonceStore, verifyRelaySignature } from "./signature.mjs";
 
 export const MAX_BODY_BYTES = 65_536;
 const DEFAULT_PORT = 8080;
@@ -80,7 +85,11 @@ export function createRelayServer({
   fetchImpl = globalThis.fetch,
   now = Date.now,
   log = (line) => process.stdout.write(`${line}\n`),
-  timeoutMs = 10_000,
+  timeoutMs = DEFAULT_TZ_TIMEOUT_MS,
+  rotationTtlMs = DEFAULT_ROTATION_TTL_MS,
+  rotationMaxEntries = DEFAULT_ROTATION_MAX_ENTRIES,
+  nonceTtlMs = NONCE_TTL_MS,
+  nonceMaxEntries = MAX_NONCE_ENTRIES,
 }) {
   if (typeof clientSecret !== "string" || clientSecret.length === 0) {
     throw new Error("TZ_CLIENT_SECRET is required");
@@ -90,6 +99,16 @@ export function createRelayServer({
   }
   const sealKey = parseSealKey(sealKeyBase64);
   const apiBase = checkApiBase(tzApiBase);
+  const rotation = createTokenRotationCoordinator({
+    sealKey,
+    ttlMs: rotationTtlMs,
+    maxEntries: rotationMaxEntries,
+    now,
+  });
+  const nonceStore = createNonceStore({
+    ttlMs: nonceTtlMs,
+    maxEntries: nonceMaxEntries,
+  });
 
   function logRequest({ endpoint, status, tzStatus, outcome, startedAt }) {
     const entry = {
@@ -163,18 +182,32 @@ export function createRelayServer({
       return sendJson(res, 400, { error: "invalid_sealed_token" });
     }
 
-    let refreshed = false;
-    if (shouldRefreshToken(tokens.accessExpiresAt, now())) {
-      const ref = await refreshAccessToken({
-        apiBase,
-        clientSecret,
-        env: tokens.env,
-        refreshToken: tokens.refresh,
-        fetchImpl,
-        now,
-        timeoutMs,
-      });
-      if (!ref.ok) {
+    // Check rotation memory first so callers holding a previously rotated sealed blob heal cleanly.
+    const resolved = rotation.resolveLatest(tokens);
+    let tokensChanged = resolved.changed;
+    let latestSealed = resolved.sealed;
+    if (resolved.changed) {
+      tokens = resolved.tokens;
+    }
+
+    const withUpdatedSeal = (payload) =>
+      tokensChanged ? { ...payload, sealed: latestSealed, accessExpiresAt: tokens.accessExpiresAt } : payload;
+
+    const doRefresh = (currentTokens) =>
+      rotation.refreshSingleFlight(currentTokens, (target) =>
+        refreshAccessToken({
+          apiBase,
+          clientSecret,
+          env: target.env,
+          refreshToken: target.refresh,
+          fetchImpl,
+          now,
+          timeoutMs,
+        }),
+      );
+
+    const sendRefreshFailure = (ref) => {
+      if (ref.definitive) {
         logRequest({
           endpoint: "/read",
           status: 200,
@@ -182,10 +215,28 @@ export function createRelayServer({
           outcome: ref.outcome,
           startedAt,
         });
-        return sendJson(res, 200, { status: 401, reconnect: true });
+        return sendJson(res, 200, withUpdatedSeal({ status: 401, reconnect: true }));
+      }
+      logRequest({
+        endpoint: "/read",
+        status: 200,
+        tzStatus: ref.tzStatus,
+        outcome: ref.outcome,
+        startedAt,
+      });
+      return sendJson(res, 200, withUpdatedSeal({ status: 503, retry: true }));
+    };
+
+    let refreshedThisRequest = false;
+    if (shouldRefreshToken(tokens.accessExpiresAt, now())) {
+      const ref = await doRefresh(tokens);
+      if (!ref.ok) {
+        return sendRefreshFailure(ref);
       }
       tokens = ref.tokens;
-      refreshed = true;
+      latestSealed = ref.sealed;
+      tokensChanged = true;
+      refreshedThisRequest = !ref.healed;
     }
 
     const doGet = async (accessToken) => {
@@ -209,47 +260,36 @@ export function createRelayServer({
     let tzRes = await doGet(tokens.access);
     if (!tzRes) {
       logRequest({ endpoint: "/read", status: 502, tzStatus: 0, outcome: "tz_network_error", startedAt });
-      return sendJson(res, 502, { error: "upstream_unreachable" });
+      return sendJson(res, 502, withUpdatedSeal({ error: "upstream_unreachable" }));
     }
 
-    // If TradeZero returned 401 before our local expiry window, attempt one refresh + retry.
-    if (tzRes.status === 401 && !refreshed) {
+    // If TradeZero returned 401 before our local expiry window, attempt one refresh + retry
+    // through the same single-flight + rotation-memory coordinator.
+    if (tzRes.status === 401 && !refreshedThisRequest) {
       await tzRes.text().catch(() => {});
-      const ref = await refreshAccessToken({
-        apiBase,
-        clientSecret,
-        env: tokens.env,
-        refreshToken: tokens.refresh,
-        fetchImpl,
-        now,
-        timeoutMs,
-      });
+      const ref = await doRefresh(tokens);
       if (!ref.ok) {
-        logRequest({
-          endpoint: "/read",
-          status: 200,
-          tzStatus: ref.tzStatus,
-          outcome: ref.outcome,
-          startedAt,
-        });
-        return sendJson(res, 200, { status: 401, reconnect: true });
+        return sendRefreshFailure(ref);
       }
       tokens = ref.tokens;
-      refreshed = true;
+      latestSealed = ref.sealed;
+      tokensChanged = true;
+      refreshedThisRequest = true;
+
       tzRes = await doGet(tokens.access);
       if (!tzRes) {
         logRequest({ endpoint: "/read", status: 502, tzStatus: 0, outcome: "tz_network_error", startedAt });
-        return sendJson(res, 502, { error: "upstream_unreachable" });
+        return sendJson(res, 502, withUpdatedSeal({ error: "upstream_unreachable" }));
       }
       if (tzRes.status === 401) {
         await tzRes.text().catch(() => {});
         logRequest({ endpoint: "/read", status: 200, tzStatus: 401, outcome: "unauthorized_after_refresh", startedAt });
-        return sendJson(res, 200, { status: 401, reconnect: true });
+        return sendJson(res, 200, withUpdatedSeal({ status: 401, reconnect: true }));
       }
-    } else if (tzRes.status === 401 && refreshed) {
+    } else if (tzRes.status === 401 && refreshedThisRequest) {
       await tzRes.text().catch(() => {});
       logRequest({ endpoint: "/read", status: 200, tzStatus: 401, outcome: "unauthorized_after_refresh", startedAt });
-      return sendJson(res, 200, { status: 401, reconnect: true });
+      return sendJson(res, 200, withUpdatedSeal({ status: 401, reconnect: true }));
     }
 
     let data = null;
@@ -262,17 +302,13 @@ export function createRelayServer({
       }
     }
 
-    const reply = { status: tzRes.status, data };
-    if (refreshed) {
-      reply.sealed = sealTokens(sealKey, tokens);
-      reply.accessExpiresAt = tokens.accessExpiresAt;
-    }
+    const reply = withUpdatedSeal({ status: tzRes.status, data });
 
     logRequest({
       endpoint: "/read",
       status: 200,
       tzStatus: tzRes.status,
-      outcome: refreshed ? "ok_refreshed" : "ok",
+      outcome: tokensChanged ? "ok_refreshed" : "ok",
       startedAt,
     });
     return sendJson(res, 200, reply);
@@ -316,11 +352,13 @@ export function createRelayServer({
 
     const sigCheck = verifyRelaySignature(sharedKey, {
       timeHeader: headerString(req, "x-relay-time"),
+      nonceHeader: headerString(req, "x-relay-nonce"),
       sigHeader: headerString(req, "x-relay-signature"),
       method,
       path: pathname,
       body: rawBody,
       nowMs: now(),
+      nonceStore,
     });
 
     if (!sigCheck.ok) {
