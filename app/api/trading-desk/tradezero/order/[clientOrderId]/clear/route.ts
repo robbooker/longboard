@@ -120,8 +120,8 @@ export async function POST(
 
   await writeTradeZeroOrderLog({
     userId: auth.user.id,
-    env: connection.env,
-    accountId: connection.accountId,
+    env: cleared.row.env,
+    accountId: cleared.row.accountId ?? connection.accountId,
     action: "clear",
     clientOrderId: cleared.row.clientOrderId ?? clientOrderId,
     symbol: cleared.row.symbol,
