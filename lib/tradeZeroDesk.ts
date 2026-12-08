@@ -5,11 +5,13 @@
 // refresh refusal.
 import { deskFromTradeZero, type DeskView } from "@/lib/tradingDesk";
 import { parseTradeZeroAccounts, tradeZeroFeedFromRelay, type TradeZeroAccountSummary } from "@/lib/tradeZeroMapper";
+import type { TradeZeroRouteInfo } from "@/lib/tradeZeroOrders";
 import { readTradeZeroRelay, type RelayCallOptions, type RelayReadResult } from "@/lib/tradeZeroRelay";
 import { updateTradeZeroConnection, type TradeZeroConnection } from "@/lib/tradeZeroStore";
 import type { TradeZeroEnv } from "@/lib/tradeZeroConnect";
 
 export const TRADEZERO_DESK_CACHE_TTL_MS = 3_000;
+export const TRADEZERO_ROUTES_CACHE_TTL_MS = 60_000;
 export const TRADEZERO_RETRY_BACKOFF_MS = 10_000;
 export const TRADEZERO_UNAVAILABLE_NOTE = "TradeZero isn't answering right now";
 
@@ -35,11 +37,14 @@ export type LoadedTradeZeroDesk = LoadedTradeZeroDeskOk | { kind: "reconnect" };
 
 type CacheEntry = { at: number; result: LoadedTradeZeroDeskOk };
 type BackoffEntry = { at: number; until: number; result: LoadedTradeZeroDeskOk };
+type RoutesCacheEntry = { at: number; routes: TradeZeroRouteInfo[] };
 
 const cache = new Map<string, CacheEntry>();
 const lastGood = new Map<string, LoadedTradeZeroDeskOk>();
 const retryBackoff = new Map<string, BackoffEntry>();
 const inflight = new Map<string, Promise<LoadedTradeZeroDesk>>();
+const routesCache = new Map<string, RoutesCacheEntry>();
+const lastKnownFillPrices = new Map<string, Map<string, number>>();
 const userEpoch = new Map<string, number>();
 const lastSeenGeneration = new Map<string, string>();
 let globalEpoch = 0;
@@ -69,6 +74,12 @@ function deleteUserEntries(userId: string): void {
   for (const key of Array.from(inflight.keys())) {
     if (key.startsWith(prefix)) inflight.delete(key);
   }
+  for (const key of Array.from(routesCache.keys())) {
+    if (key.startsWith(prefix)) routesCache.delete(key);
+  }
+  for (const key of Array.from(lastKnownFillPrices.keys())) {
+    if (key.startsWith(prefix)) lastKnownFillPrices.delete(key);
+  }
 }
 
 export function invalidateTradeZeroDeskCache(userId?: string): void {
@@ -82,9 +93,90 @@ export function invalidateTradeZeroDeskCache(userId?: string): void {
     lastGood.clear();
     retryBackoff.clear();
     inflight.clear();
+    routesCache.clear();
+    lastKnownFillPrices.clear();
     userEpoch.clear();
     lastSeenGeneration.clear();
   }
+}
+
+export function recordTradeZeroSymbolPrice(
+  connection: Pick<TradeZeroConnection, "userId" | "generation" | "accountId">,
+  symbol: string,
+  price: number,
+): void {
+  if (!Number.isFinite(price) || price <= 0) return;
+  const upper = symbol.trim().toUpperCase();
+  if (!upper) return;
+  const key = connectionKey(connection);
+  let bySymbol = lastKnownFillPrices.get(key);
+  if (!bySymbol) {
+    bySymbol = new Map();
+    lastKnownFillPrices.set(key, bySymbol);
+  }
+  bySymbol.set(upper, price);
+}
+
+/**
+ * Clears only the desk read cache (positions/orders/pnl) after an order or cancel so the next
+ * poll immediately fetches fresh open orders, while preserving cached routes & lastGood fallback.
+ */
+export function invalidateTradeZeroOrdersCache(userId: string): void {
+  const prefix = `${userId}\0`;
+  for (const key of Array.from(cache.keys())) {
+    if (key.startsWith(prefix)) cache.delete(key);
+  }
+  for (const key of Array.from(retryBackoff.keys())) {
+    if (key.startsWith(prefix)) retryBackoff.delete(key);
+  }
+  for (const key of Array.from(inflight.keys())) {
+    if (key.startsWith(prefix)) inflight.delete(key);
+  }
+}
+
+/**
+ * Returns the latest known position or last fill price for `symbol` from the user's cached desk
+ * (if any), used to estimate notional value for Market orders against TRADEZERO_MAX_ORDER_VALUE.
+ */
+export function getKnownTradeZeroSymbolPrice(
+  connection: Pick<TradeZeroConnection, "userId" | "generation" | "accountId">,
+  symbol: string,
+): number | null {
+  const upper = symbol.trim().toUpperCase();
+  const cached = cache.get(connectionKey(connection))?.result ?? lastGood.get(goodKey(connection));
+  if (cached && (!connection.accountId || cached.accountId === connection.accountId)) {
+    const pos = cached.desk.positions.find((p) => p.symbol.toUpperCase() === upper);
+    if (pos) {
+      if (Number.isFinite(pos.last) && pos.last > 0) return pos.last;
+      if (Number.isFinite(pos.avgPrice) && pos.avgPrice > 0) return pos.avgPrice;
+    }
+  }
+  const fillPrice = lastKnownFillPrices.get(connectionKey(connection))?.get(upper);
+  if (typeof fillPrice === "number" && Number.isFinite(fillPrice) && fillPrice > 0) {
+    return fillPrice;
+  }
+  return null;
+}
+
+export function getCachedTradeZeroRoutes(
+  connection: Pick<TradeZeroConnection, "userId" | "generation" | "accountId">,
+  nowMs = Date.now(),
+): TradeZeroRouteInfo[] | null {
+  const entry = routesCache.get(connectionKey(connection));
+  if (!entry) return null;
+  if (nowMs >= entry.at && nowMs - entry.at < TRADEZERO_ROUTES_CACHE_TTL_MS) {
+    return entry.routes;
+  }
+  routesCache.delete(connectionKey(connection));
+  return null;
+}
+
+export function setCachedTradeZeroRoutes(
+  connection: Pick<TradeZeroConnection, "userId" | "generation" | "accountId">,
+  routes: TradeZeroRouteInfo[],
+  nowMs = Date.now(),
+): void {
+  routesCache.set(connectionKey(connection), { at: nowMs, routes });
 }
 
 export type LoadTradeZeroDeskDeps = {
@@ -472,6 +564,15 @@ async function fetchTradeZeroDeskUncached(
     updatedAt: new Date(now()).toISOString(),
     errors,
   });
+
+  if (activeAccountId) {
+    const priceConn = { userId: connection.userId, generation: connection.generation, accountId: activeAccountId };
+    for (const o of feed.orders) {
+      if (o.priceAvg > 0) {
+        recordTradeZeroSymbolPrice(priceConn, o.symbol, o.priceAvg);
+      }
+    }
+  }
 
   return {
     result: {

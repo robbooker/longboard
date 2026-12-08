@@ -4,9 +4,11 @@
 // Never logs request or response bodies, codes, tokens, nonces, or sealed strings.
 import { createHmac, randomBytes } from "node:crypto";
 import { readTradeZeroRelayConfig, type TradeZeroEnv, type TradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
+import type { ValidatedTradeZeroOrder } from "@/lib/tradeZeroOrders";
 
 export const RELAY_READ_TIMEOUT_MS = 15_000;
 export const RELAY_EXCHANGE_TIMEOUT_MS = 15_000;
+export const RELAY_TRADE_TIMEOUT_MS = 15_000;
 
 export type RelayCallOptions = {
   config?: TradeZeroRelayConfig | null;
@@ -28,6 +30,65 @@ export type RelayReadResult =
       retry: boolean;
       error: string;
       status?: number;
+      sealed?: string;
+      accessExpiresAt?: number;
+    };
+
+export type RelayTradeParams =
+  | { action: "place"; sealed: string; accountId: string; order: ValidatedTradeZeroOrder }
+  | { action: "cancel"; sealed: string; accountId: string; clientOrderId: string }
+  | { action: "cancelAll"; sealed: string; accountId: string; symbol?: string }
+  | { action: "getOrder"; sealed: string; accountId: string; clientOrderId: string }
+  | { action: "routes"; sealed: string; accountId: string };
+
+export type RelayTradeResult =
+  | { ok: true; status: number; data: unknown; sealed?: string; accessExpiresAt?: number }
+  | {
+      ok: false;
+      uncertain: true;
+      reconnect?: false;
+      liveTradingOff?: false;
+      retry?: false;
+      clientOrderId: string;
+      status: 0;
+      error?: string;
+      text?: string;
+      sealed?: string;
+      accessExpiresAt?: number;
+    }
+  | {
+      ok: false;
+      uncertain?: false;
+      reconnect: true;
+      liveTradingOff?: false;
+      retry?: false;
+      status: 401;
+      error?: string;
+      text?: string;
+      sealed?: string;
+      accessExpiresAt?: number;
+    }
+  | {
+      ok: false;
+      uncertain?: false;
+      reconnect?: false;
+      liveTradingOff: true;
+      retry?: false;
+      status: 403;
+      error: "live_trading_off";
+      text?: string;
+      sealed?: string;
+      accessExpiresAt?: number;
+    }
+  | {
+      ok: false;
+      uncertain?: false;
+      reconnect?: false;
+      liveTradingOff?: false;
+      retry: boolean;
+      status?: number;
+      error: string;
+      text?: string;
       sealed?: string;
       accessExpiresAt?: number;
     };
@@ -57,7 +118,7 @@ function extractSealUpdate(body: unknown): { sealed?: string; accessExpiresAt?: 
 }
 
 async function postRelay(
-  path: "/exchange" | "/read",
+  path: "/exchange" | "/read" | "/trade",
   payload: Record<string, unknown>,
   timeoutMs: number,
   options: RelayCallOptions = {},
@@ -166,6 +227,130 @@ export async function readTradeZeroRelay(
   }
 
   const status = typeof obj.status === "number" ? obj.status : 0;
+
+  return {
+    ok: true,
+    status,
+    data: obj.data ?? null,
+    ...sealUpdate,
+  };
+}
+
+/** Sends a signed `/trade` request to the fixed-IP TradeZero relay (place, cancel, cancelAll, getOrder, routes). */
+export async function tradeTradeZeroRelay(
+  params: RelayTradeParams,
+  options: RelayCallOptions = {},
+): Promise<RelayTradeResult> {
+  const res = await postRelay("/trade", params as unknown as Record<string, unknown>, RELAY_TRADE_TIMEOUT_MS, options);
+  if (!res.ok) {
+    const sealUpdate = extractSealUpdate(res.body);
+    // Safety #4: if a place POST fails at network level, times out, or hits 5xx talking to the
+    // relay, treat it as uncertain so the caller looks up the order instead of blindly resending.
+    if (params.action === "place" && (res.error === "relay_unreachable" || (res.status !== undefined && res.status >= 500))) {
+      return {
+        ok: false,
+        uncertain: true,
+        clientOrderId: params.order.clientOrderId,
+        status: 0,
+        error: res.error,
+        ...sealUpdate,
+      };
+    }
+    const errObj = res.body && typeof res.body === "object" ? (res.body as Record<string, unknown>) : null;
+    if (errObj?.error === "live_trading_off") {
+      return {
+        ok: false,
+        liveTradingOff: true,
+        status: 403,
+        error: "live_trading_off",
+        ...sealUpdate,
+      };
+    }
+    const text =
+      typeof errObj?.message === "string"
+        ? errObj.message
+        : typeof errObj?.text === "string"
+          ? errObj.text
+          : undefined;
+    return {
+      ok: false,
+      retry: Boolean(res.retryable),
+      status: res.status,
+      error: typeof errObj?.error === "string" ? errObj.error : res.error,
+      ...(text ? { text } : {}),
+      ...sealUpdate,
+    };
+  }
+
+  const obj = res.body && typeof res.body === "object" ? (res.body as Record<string, unknown>) : null;
+  if (!obj) {
+    if (params.action === "place") {
+      return {
+        ok: false,
+        uncertain: true,
+        clientOrderId: params.order.clientOrderId,
+        status: 0,
+        error: "relay_invalid_trade_reply",
+      };
+    }
+    return { ok: false, retry: true, error: "relay_invalid_trade_reply" };
+  }
+
+  const sealUpdate = extractSealUpdate(obj);
+
+  if (obj.uncertain === true) {
+    const cid =
+      typeof obj.clientOrderId === "string" && obj.clientOrderId.length > 0
+        ? obj.clientOrderId
+        : params.action === "place"
+          ? params.order.clientOrderId
+          : "";
+    return {
+      ok: false,
+      uncertain: true,
+      clientOrderId: cid,
+      status: 0,
+      ...sealUpdate,
+    };
+  }
+
+  if (obj.reconnect === true) {
+    return { ok: false, reconnect: true, status: 401, ...sealUpdate };
+  }
+
+  if (obj.error === "live_trading_off" || obj.status === 403 && obj.error === "live_trading_off") {
+    return {
+      ok: false,
+      liveTradingOff: true,
+      status: 403,
+      error: "live_trading_off",
+      ...sealUpdate,
+    };
+  }
+
+  if (obj.retry === true) {
+    const status = typeof obj.status === "number" ? obj.status : 503;
+    return {
+      ok: false,
+      retry: true,
+      status,
+      error: "tradezero_unavailable",
+      ...sealUpdate,
+    };
+  }
+
+  const status = typeof obj.status === "number" ? obj.status : 0;
+  if (typeof obj.error === "string") {
+    const text = typeof obj.text === "string" ? obj.text : undefined;
+    return {
+      ok: false,
+      retry: status === 429 || status >= 500,
+      status,
+      error: obj.error,
+      ...(text ? { text } : {}),
+      ...sealUpdate,
+    };
+  }
 
   return {
     ok: true,

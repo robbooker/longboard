@@ -201,12 +201,29 @@ const ORDER_TIFS: Record<string, TzTimeInForce> = {
   goodtillcancel: "GTC",
   "gtc+": "GTC_Plus",
   gtcplus: "GTC_Plus",
+  attheopening: "AtTheOpening",
+  opg: "AtTheOpening",
+  immediateorcancel: "ImmediateOrCancel",
+  ioc: "ImmediateOrCancel",
+  fillorkill: "FillOrKill",
+  fok: "FillOrKill",
 };
 
 const DONE_ORDER_RE = /^(filled|canceled|cancelled|rejected|expired|done|doneforday|replaced|stopped)$/;
 
+function mapOrderSide(rawSide: unknown, rawOpenClose: unknown): TzOrderSide | null {
+  const sideKey = normalizeKey(rawSide);
+  const openCloseKey = normalizeKey(rawOpenClose);
+  if (sideKey === "buy" && openCloseKey === "close") return "Cover";
+  if (sideKey === "sell" && openCloseKey === "open") return "Short";
+  if (sideKey === "buy" && openCloseKey === "open") return "Buy";
+  if (sideKey === "sell" && openCloseKey === "close") return "Sell";
+  return ORDER_SIDES[sideKey] ?? null;
+}
+
 function mapOrderStatus(statusKey: string): TzOrderStatus {
   if (statusKey.includes("partial")) return "PartiallyFilled";
+  if (statusKey === "pendingcancel") return "PendingCancel";
   if (statusKey.includes("pending")) return "PendingNew";
   return "New";
 }
@@ -227,14 +244,14 @@ export function mapTradeZeroOrders(raw: unknown): TzOrder[] {
     const symbol = symbolOf(item.symbol);
     if (!symbol) continue;
 
-    const createdText = text(item.createdDate ?? item.createDate ?? item.createdAt, 40);
+    const createdText = text(item.createdDate ?? item.createDate ?? item.createdAt ?? item.startTime, 40);
     const createdMs = createdText ? Date.parse(createdText) : NaN;
     const clientOrderId = text(item.clientOrderId ?? item.orderId, 64) || `${symbol}-${out.length + 1}`;
 
     out.push({
       clientOrderId,
       symbol,
-      side: ORDER_SIDES[normalizeKey(item.side)] ?? null,
+      side: mapOrderSide(item.side, item.openClose),
       orderQuantity,
       orderStatus: mapOrderStatus(statusKey),
       limitPrice: num(item.limitPrice),
@@ -243,7 +260,7 @@ export function mapTradeZeroOrders(raw: unknown): TzOrder[] {
       route: text(item.route, 16) || "—",
       orderType: ORDER_TYPES[normalizeKey(item.orderType ?? item.type)] ?? null,
       timeInForce: ORDER_TIFS[normalizeKey(item.timeInForce ?? item.tif)] ?? null,
-      stopPrice: num(item.stopPrice),
+      stopPrice: num(item.stopPrice) ?? num(item.priceStop),
       rangeLowPrice: num(item.rangeLowPrice),
       rangeHighPrice: num(item.rangeHighPrice),
       createdDate: Number.isFinite(createdMs) ? new Date(createdMs).toISOString() : null,

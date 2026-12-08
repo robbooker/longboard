@@ -1,10 +1,10 @@
 "use client";
-// #468 Trading Desk: Rob's TradeZero account at a glance, view only. The account strip (day P&L first),
-// open positions, open orders and the bot's activity today. The numbers come from
-// /api/chat/trading-desk (owner only): the home computer's latest TradeZero snapshot (#469, badged
-// Paper or Live), or sample data marked "Sample data" until one has arrived. There is deliberately no control here that trades, cancels or
-// closes anything, and nothing that pauses or starts the bot: the status pill only reports it.
-import { useCallback, useEffect, useRef, useState } from "react";
+// #468/#612/#613 Trading Desk: Rob's TradeZero account at a glance, with order placement and
+// cancellation when connected via TradeZero OAuth (owner only). Shows the account strip (day P&L
+// first), order ticket, open positions, open orders (with per-order Cancel and Cancel all), and
+// activity. Falls back to the home computer's snapshot (#469) or sample data when TradeZero OAuth
+// isn't connected. The automation status pill remains read-only.
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   deskClock,
   deskFreshness,
@@ -19,6 +19,25 @@ import {
   type DeskView,
 } from "@/lib/tradingDesk";
 import type { DeskTradeZeroMeta } from "@/lib/tradeZeroDesk";
+import {
+  TRADEZERO_EXTRA_TIFS,
+  TRADEZERO_ORDER_TYPE_LABELS,
+  TRADEZERO_ORDER_TYPES,
+  TRADEZERO_STANDARD_TIFS,
+  TRADEZERO_TIF_LABELS,
+  TRADEZERO_TRADER_ACTIONS,
+  canCancelOrderStatus,
+  formatOrderReviewSentence,
+  generateClientOrderId,
+  pickDefaultTradeZeroRoute,
+  traderActionToFields,
+  validateTradeZeroOrder,
+  type TradeZeroOrderType,
+  type TradeZeroRouteInfo,
+  type TradeZeroTimeInForce,
+  type TradeZeroTraderAction,
+  type ValidatedTradeZeroOrder,
+} from "@/lib/tradeZeroOrders";
 import styles from "./TradingDesk.module.css";
 
 const READ_EVERY_MS = 10_000;
@@ -245,12 +264,713 @@ function PositionsTable({ desk, now }: { desk: DeskView; now: Date }) {
   );
 }
 
-function OrdersTable({ desk, now }: { desk: DeskView; now: Date }) {
+type OrderTicketFeedback = {
+  kind: "ok" | "rejected" | "error" | "uncertain";
+  headline: string;
+  detail?: string;
+  checkOrderId?: string;
+};
+
+function parsePositiveNumberInput(raw: string): number | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+function parseIntegerInput(raw: string): number {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return NaN;
+  return Number(trimmed);
+}
+
+function OrderTicket({
+  env,
+  accountId,
+  onOrderPlaced,
+}: {
+  env: "paper" | "live";
+  accountId: string;
+  onOrderPlaced: () => void;
+}) {
+  const [routes, setRoutes] = useState<TradeZeroRouteInfo[]>([]);
+  const [routesLoading, setRoutesLoading] = useState(true);
+  const [routesError, setRoutesError] = useState<string | null>(null);
+  const [routesReloadTick, setRoutesReloadTick] = useState(0);
+
+  const [action, setAction] = useState<TradeZeroTraderAction>("Buy");
+  const [symbol, setSymbol] = useState("");
+  const [shares, setShares] = useState("100");
+  const [orderType, setOrderType] = useState<TradeZeroOrderType>("Limit");
+  const [limitPrice, setLimitPrice] = useState("");
+  const [stopPrice, setStopPrice] = useState("");
+  const [timeInForce, setTimeInForce] = useState<TradeZeroTimeInForce>("Day");
+  const [route, setRoute] = useState(env === "paper" ? "PAPER" : "");
+  const [routeManuallyPicked, setRouteManuallyPicked] = useState(false);
+
+  const [reviewOrder, setReviewOrder] = useState<ValidatedTradeZeroOrder | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [checkingUncertain, setCheckingUncertain] = useState(false);
+  const [feedback, setFeedback] = useState<OrderTicketFeedback | null>(null);
+
+  const submittingRef = useRef(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setRoutesLoading(true);
+    setRoutesError(null);
+    setReviewOrder(null);
+    setRouteManuallyPicked(false);
+
+    fetch("/api/trading-desk/tradezero/routes", { cache: "no-store", signal: controller.signal })
+      .then(async (res) => {
+        const body = (await res.json().catch(() => null)) as
+          | { ok?: boolean; routes?: TradeZeroRouteInfo[]; message?: string }
+          | null;
+        if (!res.ok || !body?.ok) {
+          throw new Error(body?.message || "Couldn't load account routes.");
+        }
+        const loaded = Array.isArray(body.routes) ? body.routes : [];
+        setRoutes(loaded);
+        setRoute((prev) => {
+          if (loaded.some((r) => r.routeName === prev)) return prev;
+          return pickDefaultTradeZeroRoute(loaded, env, "Limit");
+        });
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        setRoutesError(err instanceof Error ? err.message : "Couldn't load account routes.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRoutesLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [accountId, env, routesReloadTick]);
+
+  const chosenRoute = useMemo(
+    () => routes.find((r) => r.routeName === route) ?? null,
+    [routes, route],
+  );
+
+  // If user didn't pick a route manually and switches order type to one the current route lacks,
+  // switch to the default route that supports the chosen order type.
+  useEffect(() => {
+    if (routes.length === 0 || routeManuallyPicked) return;
+    if (chosenRoute && (chosenRoute.orderTypes.length === 0 || chosenRoute.orderTypes.includes(orderType))) {
+      return;
+    }
+    const nextRoute = pickDefaultTradeZeroRoute(routes, env, orderType);
+    if (nextRoute && nextRoute !== route) {
+      setRoute(nextRoute);
+    }
+  }, [routes, chosenRoute, orderType, env, route, routeManuallyPicked]);
+
+  // Keep selected TIF valid when switching routes if the old TIF isn't offered on the new route.
+  useEffect(() => {
+    if (!chosenRoute || chosenRoute.timesInForce.length === 0) return;
+    if (!chosenRoute.timesInForce.includes(timeInForce)) {
+      const nextTif = chosenRoute.timesInForce.includes("Day") ? "Day" : chosenRoute.timesInForce[0];
+      setTimeInForce(nextTif);
+    }
+  }, [chosenRoute, timeInForce]);
+
+  const visibleTifs = useMemo(() => {
+    const extras = TRADEZERO_EXTRA_TIFS.filter((tif) => chosenRoute?.timesInForce.includes(tif));
+    return [...TRADEZERO_STANDARD_TIFS, ...extras];
+  }, [chosenRoute]);
+
+  const needsLimit = orderType === "Limit" || orderType === "StopLimit";
+  const needsStop = orderType === "Stop" || orderType === "StopLimit";
+
+  const isTypeSupported = (t: TradeZeroOrderType) =>
+    !chosenRoute || chosenRoute.orderTypes.length === 0 || chosenRoute.orderTypes.includes(t);
+
+  const isTifSupported = (tif: TradeZeroTimeInForce) =>
+    !chosenRoute || chosenRoute.timesInForce.length === 0 || chosenRoute.timesInForce.includes(tif);
+
+  const handleReviewSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setValidationError(null);
+    setFeedback(null);
+
+    if (routes.length === 0 && !route) {
+      setValidationError("Wait for routes to load before placing an order.");
+      return;
+    }
+
+    const { side, openClose } = traderActionToFields(action);
+    const parsedQty = parseIntegerInput(shares);
+    const parsedLimit = needsLimit ? parsePositiveNumberInput(limitPrice) : undefined;
+    const parsedStop = needsStop ? parsePositiveNumberInput(stopPrice) : undefined;
+
+    const candidate = {
+      securityType: "Stock" as const,
+      symbol,
+      side,
+      openClose,
+      orderType,
+      orderQuantity: parsedQty,
+      timeInForce,
+      ...(needsLimit ? { limitPrice: parsedLimit } : {}),
+      ...(needsStop ? { stopPrice: parsedStop } : {}),
+      clientOrderId: generateClientOrderId(),
+      route,
+    };
+
+    const result = validateTradeZeroOrder(candidate, { routeInfo: chosenRoute });
+    if (!result.ok) {
+      setValidationError(result.message);
+      return;
+    }
+
+    setReviewOrder(result.order);
+  };
+
+  const handlePlaceOrder = async () => {
+    if (!reviewOrder || submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    setValidationError(null);
+    setFeedback(null);
+
+    try {
+      const res = await fetch("/api/trading-desk/tradezero/order", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ accountId, order: reviewOrder }),
+      });
+      const body = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        clientOrderId?: string;
+        outcome?: { kind: "ok" | "rejected" | "pending"; headline: string };
+        uncertain?: boolean;
+        found?: boolean | null;
+        error?: string;
+        message?: string;
+      } | null;
+
+      setReviewOrder(null);
+
+      if (res.ok && body?.ok) {
+        const kind = body.outcome?.kind === "rejected" ? "rejected" : "ok";
+        setFeedback({
+          kind,
+          headline: body.outcome?.headline || "Working",
+          detail: body.clientOrderId ? `Order ID ${body.clientOrderId}` : undefined,
+        });
+        onOrderPlaced();
+        return;
+      }
+
+      if (body?.uncertain) {
+        setFeedback({
+          kind: "uncertain",
+          headline: body.message || (body.found === false ? "Order wasn't placed" : "Order status couldn't be confirmed."),
+          detail:
+            body.found === false
+              ? "Review the ticket if you want to place a new order."
+              : "Check Open orders before placing again.",
+          checkOrderId: body.found === null ? body.clientOrderId : undefined,
+        });
+        onOrderPlaced();
+        return;
+      }
+
+      setFeedback({
+        kind: "error",
+        headline: body?.message || "Couldn't place order right now.",
+      });
+      if (body?.error === "reconnect_required") {
+        onOrderPlaced();
+      }
+    } catch {
+      setReviewOrder(null);
+      setFeedback({
+        kind: "uncertain",
+        headline: "Order status couldn't be confirmed.",
+        detail: "Check Open orders before placing again.",
+        checkOrderId: reviewOrder.clientOrderId,
+      });
+      onOrderPlaced();
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const handleCheckUncertainOrder = async (clientOrderId: string) => {
+    if (checkingUncertain) return;
+    setCheckingUncertain(true);
+    try {
+      const res = await fetch(`/api/trading-desk/tradezero/order/${encodeURIComponent(clientOrderId)}`, {
+        cache: "no-store",
+      });
+      const body = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        found?: boolean;
+        clientOrderId?: string;
+        outcome?: { kind: "ok" | "rejected" | "pending"; headline: string };
+        message?: string;
+      } | null;
+
+      if (res.ok && body?.ok) {
+        const headline = body.outcome?.headline === "Working" ? "Order is working" : body.outcome?.headline || "Order is working";
+        setFeedback({
+          kind: body.outcome?.kind === "rejected" ? "rejected" : "ok",
+          headline,
+          detail: body.clientOrderId ? `Order ID ${body.clientOrderId}` : undefined,
+        });
+        onOrderPlaced();
+      } else if (res.status === 404) {
+        setFeedback({
+          kind: "uncertain",
+          headline: "Order wasn't placed",
+          detail: "No matching order was found at TradeZero.",
+        });
+      } else {
+        setFeedback({
+          kind: "error",
+          headline: body?.message || "Still couldn't check order status.",
+          checkOrderId: clientOrderId,
+        });
+      }
+    } catch {
+      setFeedback({
+        kind: "error",
+        headline: "Still couldn't check order status.",
+        checkOrderId: clientOrderId,
+      });
+    } finally {
+      setCheckingUncertain(false);
+    }
+  };
+
+  const envLabel = env === "live" ? "Live" : "Paper";
+
+  return (
+    <section className={styles.panel} aria-labelledby="desk-ticket" data-desk-section="ticket">
+      <div className={styles.panelHead}>
+        <h3 className={styles.heading} id="desk-ticket">
+          Order ticket
+        </h3>
+        <div className={styles.ticketBadges}>
+          <span className={styles.accountType} data-desk-account-type={env} data-ticket-env={env}>
+            {envLabel}
+          </span>
+          <span className={`${styles.num} ${styles.muted}`}>{accountId}</span>
+        </div>
+      </div>
+
+      <div className={styles.ticketCard}>
+        {reviewOrder ? (
+          <div className={styles.reviewBox} data-ticket-review>
+            <p className={styles.reviewLabel}>Review order</p>
+            <p className={styles.reviewSentence} data-ticket-review-sentence>
+              {formatOrderReviewSentence(reviewOrder, env)}
+            </p>
+            <div className={styles.reviewActions}>
+              <button
+                type="button"
+                className={styles.placeBtn}
+                disabled={submitting}
+                onClick={() => void handlePlaceOrder()}
+                data-ticket-place
+              >
+                {submitting ? "Placing order…" : "Place order"}
+              </button>
+              <button
+                type="button"
+                className={styles.backBtn}
+                disabled={submitting}
+                onClick={() => setReviewOrder(null)}
+                data-ticket-back
+              >
+                Back
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form className={styles.ticketForm} onSubmit={handleReviewSubmit} noValidate>
+            <div className={styles.ticketTopRow}>
+              <div className={styles.fieldGroup}>
+                <span className={styles.fieldLabel}>Action</span>
+                <div className={styles.actionGroup} role="group" aria-label="Order action">
+                  {TRADEZERO_TRADER_ACTIONS.map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      className={styles.actionBtn}
+                      data-action={item.toLowerCase()}
+                      data-active={action === item || undefined}
+                      aria-pressed={action === item}
+                      onClick={() => {
+                        setAction(item);
+                        setValidationError(null);
+                      }}
+                    >
+                      {item}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label className={styles.fieldGroup}>
+                <span className={styles.fieldLabel}>Symbol</span>
+                <input
+                  type="text"
+                  className={`${styles.input} ${styles.inputSymbol}`}
+                  value={symbol}
+                  maxLength={12}
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="AAPL"
+                  onChange={(e) => {
+                    setSymbol(e.target.value.toUpperCase());
+                    setValidationError(null);
+                  }}
+                  data-ticket-symbol
+                />
+              </label>
+
+              <label className={styles.fieldGroup}>
+                <span className={styles.fieldLabel}>Shares</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  className={`${styles.input} ${styles.num}`}
+                  value={shares}
+                  placeholder="100"
+                  onChange={(e) => {
+                    setShares(e.target.value);
+                    setValidationError(null);
+                  }}
+                  data-ticket-shares
+                />
+              </label>
+
+              <label className={styles.fieldGroup}>
+                <span className={styles.fieldLabel}>Route</span>
+                <select
+                  className={styles.select}
+                  value={route}
+                  disabled={routesLoading && routes.length === 0}
+                  onChange={(e) => {
+                    setRoute(e.target.value);
+                    setRouteManuallyPicked(true);
+                    setValidationError(null);
+                  }}
+                  data-ticket-route
+                >
+                  {routes.length === 0 ? (
+                    <option value={route}>{routesLoading ? "Loading routes…" : route || "No routes"}</option>
+                  ) : (
+                    routes.map((r) => (
+                      <option key={r.routeName} value={r.routeName}>
+                        {r.routeName}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </label>
+            </div>
+
+            <div className={styles.ticketMidRow}>
+              <div className={styles.fieldGroup}>
+                <span className={styles.fieldLabel}>Order type</span>
+                <div className={styles.choiceRow} role="group" aria-label="Order type">
+                  {TRADEZERO_ORDER_TYPES.map((t) => {
+                    const supported = isTypeSupported(t);
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        className={styles.choiceBtn}
+                        disabled={!supported}
+                        data-active={orderType === t || undefined}
+                        data-unsupported={!supported || undefined}
+                        aria-pressed={orderType === t}
+                        title={supported ? undefined : "Not on this route"}
+                        onClick={() => {
+                          setOrderType(t);
+                          setValidationError(null);
+                        }}
+                      >
+                        <span>{TRADEZERO_ORDER_TYPE_LABELS[t]}</span>
+                        {!supported && <span className={styles.notOnRoute}>not on this route</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {(needsLimit || needsStop) && (
+                <div className={styles.priceInputs}>
+                  {needsStop && (
+                    <label className={styles.fieldGroup}>
+                      <span className={styles.fieldLabel}>Stop price ($)</span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        className={`${styles.input} ${styles.num}`}
+                        value={stopPrice}
+                        placeholder="0.00"
+                        onChange={(e) => {
+                          setStopPrice(e.target.value);
+                          setValidationError(null);
+                        }}
+                        data-ticket-stop
+                      />
+                    </label>
+                  )}
+                  {needsLimit && (
+                    <label className={styles.fieldGroup}>
+                      <span className={styles.fieldLabel}>Limit price ($)</span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        className={`${styles.input} ${styles.num}`}
+                        value={limitPrice}
+                        placeholder="0.00"
+                        onChange={(e) => {
+                          setLimitPrice(e.target.value);
+                          setValidationError(null);
+                        }}
+                        data-ticket-limit
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className={styles.ticketBottomRow}>
+              <div className={styles.fieldGroup}>
+                <span className={styles.fieldLabel}>Time in force</span>
+                <div className={styles.choiceRow} role="group" aria-label="Time in force">
+                  {visibleTifs.map((tif) => {
+                    const supported = isTifSupported(tif);
+                    return (
+                      <button
+                        key={tif}
+                        type="button"
+                        className={styles.choiceBtn}
+                        disabled={!supported}
+                        data-active={timeInForce === tif || undefined}
+                        data-unsupported={!supported || undefined}
+                        aria-pressed={timeInForce === tif}
+                        title={supported ? undefined : "Not on this route"}
+                        onClick={() => {
+                          setTimeInForce(tif);
+                          setValidationError(null);
+                        }}
+                      >
+                        <span>{TRADEZERO_TIF_LABELS[tif]}</span>
+                        {!supported && <span className={styles.notOnRoute}>not on this route</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className={styles.ticketSubmitWrap}>
+                <button type="submit" className={styles.reviewBtn} data-ticket-review-btn>
+                  Review order
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+
+        {routesError && (
+          <div className={styles.ticketAlert} role="alert">
+            <span>{routesError}</span>
+            <button
+              type="button"
+              className={styles.inlineBtn}
+              onClick={() => setRoutesReloadTick((n) => n + 1)}
+            >
+              Retry routes
+            </button>
+          </div>
+        )}
+
+        {validationError && (
+          <p className={styles.ticketAlert} role="alert" data-ticket-error>
+            {validationError}
+          </p>
+        )}
+
+        {feedback && (
+          <div
+            className={styles.ticketFeedback}
+            data-feedback-kind={feedback.kind}
+            role={feedback.kind === "rejected" || feedback.kind === "error" ? "alert" : "status"}
+            data-ticket-feedback
+          >
+            <div className={styles.ticketFeedbackText}>
+              <strong>{feedback.headline}</strong>
+              {feedback.detail && <span className={styles.muted}>{feedback.detail}</span>}
+            </div>
+            {feedback.checkOrderId && (
+              <button
+                type="button"
+                className={styles.inlineBtn}
+                disabled={checkingUncertain}
+                onClick={() => void handleCheckUncertainOrder(feedback.checkOrderId!)}
+              >
+                {checkingUncertain ? "Checking…" : "Check status"}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function OrdersTable({
+  desk,
+  now,
+  canTrade,
+  accountId,
+  onRefresh,
+}: {
+  desk: DeskView;
+  now: Date;
+  canTrade: boolean;
+  accountId: string | null;
+  onRefresh: () => void;
+}) {
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [cancelingId, setCancelingId] = useState<string | null>(null);
+  const [confirmCancelAll, setConfirmCancelAll] = useState(false);
+  const [cancelingAll, setCancelingAll] = useState(false);
+  const [cancelNotice, setCancelNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!confirmCancelId && !confirmCancelAll) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setConfirmCancelId(null);
+        setConfirmCancelAll(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirmCancelId, confirmCancelAll]);
+
+  const handleCancelOne = async (orderId: string) => {
+    if (cancelingId) return;
+    setCancelingId(orderId);
+    setCancelNotice(null);
+    try {
+      const res = await fetch(`/api/trading-desk/tradezero/order/${encodeURIComponent(orderId)}`, {
+        method: "DELETE",
+      });
+      const body = (await res.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
+      setConfirmCancelId(null);
+      if (!res.ok || !body?.ok) {
+        setCancelNotice({ kind: "error", text: body?.message || "Couldn't cancel that order." });
+        return;
+      }
+      setCancelNotice({ kind: "ok", text: `Cancel submitted for order ${orderId}.` });
+      onRefresh();
+    } catch {
+      setCancelNotice({ kind: "error", text: "Couldn't cancel that order right now." });
+    } finally {
+      setCancelingId(null);
+    }
+  };
+
+  const handleCancelAll = async () => {
+    if (cancelingAll) return;
+    setCancelingAll(true);
+    setCancelNotice(null);
+    try {
+      const res = await fetch("/api/trading-desk/tradezero/orders/cancel-all", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(accountId ? { accountId } : {}),
+      });
+      const body = (await res.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
+      setConfirmCancelAll(false);
+      if (!res.ok || !body?.ok) {
+        setCancelNotice({ kind: "error", text: body?.message || "Couldn't cancel open orders." });
+        return;
+      }
+      setCancelNotice({ kind: "ok", text: body.message || "Cancel request submitted." });
+      onRefresh();
+    } catch {
+      setCancelNotice({ kind: "error", text: "Couldn't cancel open orders right now." });
+    } finally {
+      setCancelingAll(false);
+    }
+  };
+
+  const openCount = desk.orders.length;
+
   return (
     <section className={styles.panel} aria-labelledby="desk-orders" data-desk-section="orders">
-      <h3 className={styles.heading} id="desk-orders">
-        Open orders <span className={styles.count}>{desk.orders.length}</span>
-      </h3>
+      <div className={styles.panelHead}>
+        <h3 className={styles.heading} id="desk-orders">
+          Open orders <span className={styles.count}>{openCount}</span>
+        </h3>
+        {canTrade && openCount > 0 && (
+          <div className={styles.cancelAllWrap}>
+            {confirmCancelAll ? (
+              <div className={styles.confirmInline} role="group" aria-label="Confirm cancel all">
+                <span className={styles.confirmPrompt}>
+                  Cancel all {openCount} open {openCount === 1 ? "order" : "orders"}?
+                </span>
+                <button
+                  type="button"
+                  className={styles.cancelConfirmBtn}
+                  disabled={cancelingAll}
+                  onClick={() => void handleCancelAll()}
+                  data-desk-cancel-all-confirm
+                >
+                  {cancelingAll ? "Canceling…" : "Confirm"}
+                </button>
+                <button
+                  type="button"
+                  className={styles.inlineBtn}
+                  disabled={cancelingAll}
+                  onClick={() => setConfirmCancelAll(false)}
+                >
+                  Keep
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className={styles.cancelAllBtn}
+                disabled={cancelingAll}
+                onClick={() => {
+                  setConfirmCancelId(null);
+                  setConfirmCancelAll(true);
+                }}
+                data-desk-cancel-all
+              >
+                Cancel all
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      {cancelNotice && (
+        <p
+          className={cancelNotice.kind === "error" ? styles.ticketAlert : styles.cancelOkNote}
+          role={cancelNotice.kind === "error" ? "alert" : "status"}
+        >
+          {cancelNotice.text}
+        </p>
+      )}
       <div className={styles.frame} tabIndex={0} aria-label="Open orders, scrolls">
         <table className={styles.table}>
           <thead>
@@ -266,32 +986,90 @@ function OrdersTable({ desk, now }: { desk: DeskView; now: Date }) {
               <th scope="col">Status</th>
               <th className={styles.right} scope="col">Placed</th>
               <th scope="col">By</th>
+              {canTrade && <th className={styles.right} scope="col">Action</th>}
             </tr>
           </thead>
           <tbody>
-            {desk.orders.map((o: DeskOrder) => (
-              <tr key={o.id} data-desk-order={o.type ?? "unknown"}>
-                <th className={styles.symbol} scope="row">{o.symbol}</th>
-                <td><Side side={o.side} /></td>
-                <td>{o.type ?? <Missing />}</td>
-                <td className={styles.num}>{o.tif ?? <Missing />}</td>
-                <td className={`${styles.right} ${styles.num}`}>{formatShares(o.qty)}</td>
-                <td className={`${styles.right} ${styles.num}`}>
-                  <span className={o.filled > 0 ? undefined : styles.muted}>{formatShares(o.filled)}</span>
-                  <span className={styles.muted}> / </span>
-                  {formatShares(o.remaining)}
-                </td>
-                <td className={`${styles.right} ${styles.num} ${styles.price}`} data-desk-price>{o.price}</td>
-                <td className={`${styles.num} ${styles.muted}`}>{o.route}</td>
-                <td>
-                  <span className={styles.status} data-status={o.status === "Partially filled" ? "partial" : o.status.toLowerCase()}>
-                    {o.status}
-                  </span>
-                </td>
-                <td className={`${styles.right} ${styles.num} ${styles.muted}`}>{deskClock(o.placedAt, now)}</td>
-                <td><By who={o.placedBy} /></td>
-              </tr>
-            ))}
+            {desk.orders.map((o: DeskOrder) => {
+              const cancellable = canCancelOrderStatus(o.status);
+              const isConfirming = confirmCancelId === o.id;
+              const isCanceling = cancelingId === o.id;
+              return (
+                <tr key={o.id} data-desk-order={o.type ?? "unknown"}>
+                  <th className={styles.symbol} scope="row">{o.symbol}</th>
+                  <td><Side side={o.side} /></td>
+                  <td>{o.type ?? <Missing />}</td>
+                  <td className={styles.num}>{o.tif ?? <Missing />}</td>
+                  <td className={`${styles.right} ${styles.num}`}>{formatShares(o.qty)}</td>
+                  <td className={`${styles.right} ${styles.num}`}>
+                    <span className={o.filled > 0 ? undefined : styles.muted}>{formatShares(o.filled)}</span>
+                    <span className={styles.muted}> / </span>
+                    {formatShares(o.remaining)}
+                  </td>
+                  <td className={`${styles.right} ${styles.num} ${styles.price}`} data-desk-price>{o.price}</td>
+                  <td className={`${styles.num} ${styles.muted}`}>{o.route}</td>
+                  <td>
+                    <span
+                      className={styles.status}
+                      data-status={
+                        o.status === "Partially filled"
+                          ? "partial"
+                          : o.status === "Pending cancel"
+                            ? "pending"
+                            : o.status.toLowerCase()
+                      }
+                    >
+                      {o.status}
+                    </span>
+                  </td>
+                  <td className={`${styles.right} ${styles.num} ${styles.muted}`}>{deskClock(o.placedAt, now)}</td>
+                  <td><By who={o.placedBy} /></td>
+                  {canTrade && (
+                    <td className={styles.right}>
+                      {!cancellable ? (
+                        <span className={styles.muted}>
+                          {o.status === "Pending cancel" ? "Canceling…" : "—"}
+                        </span>
+                      ) : isConfirming ? (
+                        <span className={styles.confirmInline} role="group" aria-label={`Cancel ${o.symbol} order`}>
+                          <span className={styles.confirmPrompt}>Cancel this order?</span>
+                          <button
+                            type="button"
+                            className={styles.cancelConfirmBtn}
+                            disabled={isCanceling}
+                            onClick={() => void handleCancelOne(o.id)}
+                            data-desk-cancel-confirm={o.id}
+                          >
+                            {isCanceling ? "…" : "Confirm"}
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.inlineBtn}
+                            disabled={isCanceling}
+                            onClick={() => setConfirmCancelId(null)}
+                          >
+                            Keep
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className={styles.cancelRowBtn}
+                          disabled={cancelingAll || isCanceling}
+                          onClick={() => {
+                            setConfirmCancelAll(false);
+                            setConfirmCancelId(o.id);
+                          }}
+                          data-desk-cancel-order={o.id}
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -369,7 +1147,7 @@ function TradeZeroConnectionBar({ tradezero, onRefresh }: { tradezero?: DeskTrad
         <div className={styles.tzRow}>
           <div className={styles.tzCopy}>
             <strong className={styles.tzTitle}>Connect your TradeZero account</strong>
-            <span className={styles.tzHint}>View only. Nothing here places, changes or cancels an order.</span>
+            <span className={styles.tzHint}>Connect a Paper or Live account to view balances and place or cancel orders.</span>
           </div>
           <div className={styles.tzControls}>
             <div className={styles.tzSegment} role="group" aria-label="Account type">
@@ -417,10 +1195,9 @@ function TradeZeroConnectionBar({ tradezero, onRefresh }: { tradezero?: DeskTrad
               <span className={styles.accountType} data-desk-account-type={tradezero.env ?? "paper"}>
                 {envLabel}
               </span>
-              <span className={styles.tzViewOnly}>View only</span>
             </div>
             <span className={styles.tzHint}>
-              Sign in again to resume viewing your TradeZero account. You can also remove this app&rsquo;s access on TradeZero&rsquo;s side.
+              Sign in again to resume viewing and trading on your TradeZero account. You can also remove this app&rsquo;s access on TradeZero&rsquo;s side.
             </span>
           </div>
           <div className={styles.tzControls}>
@@ -455,7 +1232,6 @@ function TradeZeroConnectionBar({ tradezero, onRefresh }: { tradezero?: DeskTrad
             <span className={styles.accountType} data-desk-account-type={tradezero.env ?? "paper"}>
               {envLabel}
             </span>
-            <span className={styles.tzViewOnly}>View only</span>
             {tradezero.accounts.length > 1 ? (
               <label className={styles.tzPickerLabel}>
                 <span className={styles.muted}>Account</span>
@@ -518,6 +1294,11 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
   const age = nowMs - skew - Date.parse(desk.updatedAt);
   const fresh = deskFreshness(age, desk.source, desk.staleAfterMs);
   const now = new Date(nowMs - skew);
+  const canTrade =
+    tradezero?.status === "connected" &&
+    Boolean(tradezero.accountId) &&
+    tradezero.source === "tradezero";
+  const tradeEnv = tradezero?.env === "live" ? "live" : "paper";
   return (
     <div className={styles.scroll} data-trading-desk data-desk-state="ready" data-compact={compact || undefined}>
       <div className={styles.desk} data-desk-stale={fresh.stale || undefined}>
@@ -572,14 +1353,27 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
           </p>
         )}
         <AccountStrip desk={desk} />
+        {canTrade && tradezero?.accountId && (
+          <OrderTicket env={tradeEnv} accountId={tradezero.accountId} onOrderPlaced={refresh} />
+        )}
         <div className={styles.grid}>
           <div className={styles.tables}>
             <PositionsTable desk={desk} now={now} />
-            <OrdersTable desk={desk} now={now} />
+            <OrdersTable
+              desk={desk}
+              now={now}
+              canTrade={canTrade}
+              accountId={tradezero?.accountId ?? null}
+              onRefresh={refresh}
+            />
           </div>
           <ActivityFeed desk={desk} now={now} />
         </div>
-        <p className={styles.footnote}>View only. Nothing here places, changes or cancels an order. Times are New York.</p>
+        <p className={styles.footnote}>
+          {canTrade
+            ? "Orders are sent through the TradeZero relay. Times are New York."
+            : "Connect a TradeZero account to place or cancel orders. Times are New York."}
+        </p>
       </div>
     </div>
   );

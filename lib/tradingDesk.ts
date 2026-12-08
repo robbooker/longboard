@@ -46,8 +46,8 @@ export type DeskPositionTotals = {
 };
 
 export type DeskOrderType = "Market" | "Limit" | "Stop" | "Stop Limit" | "Range";
-export type DeskTif = "Day" | "Day+" | "GTC" | "GTC+";
-export type DeskOrderStatus = "Working" | "Partially filled" | "Pending";
+export type DeskTif = "Day" | "Day+" | "GTC" | "GTC+" | "At Open" | "IOC" | "FOK";
+export type DeskOrderStatus = "Working" | "Partially filled" | "Pending" | "Pending cancel";
 
 export type DeskOrder = {
   id: string;
@@ -107,8 +107,21 @@ export function pnlPercent(pnl: number, cost: number): number {
 }
 
 const ORDER_TYPES: Record<TzOrderType, DeskOrderType> = { Market: "Market", Limit: "Limit", Stop: "Stop", StopLimit: "Stop Limit", Range: "Range" };
-const TIFS: Record<TzTimeInForce, DeskTif> = { Day: "Day", Day_Plus: "Day+", GTC: "GTC", GTC_Plus: "GTC+" };
-const STATUSES: Record<TzOrderStatus, DeskOrderStatus> = { New: "Working", PartiallyFilled: "Partially filled", PendingNew: "Pending" };
+const TIFS: Record<TzTimeInForce, DeskTif> = {
+  Day: "Day",
+  Day_Plus: "Day+",
+  GTC: "GTC",
+  GTC_Plus: "GTC+",
+  AtTheOpening: "At Open",
+  ImmediateOrCancel: "IOC",
+  FillOrKill: "FOK",
+};
+const STATUSES: Record<TzOrderStatus, DeskOrderStatus> = {
+  New: "Working",
+  PartiallyFilled: "Partially filled",
+  PendingNew: "Pending",
+  PendingCancel: "Pending cancel",
+};
 
 /** A price as the desk shows it: four places under $1 (small caps trade in tenths of a cent), else two. */
 export function formatPrice(value: number): string {

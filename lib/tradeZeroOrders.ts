@@ -1,0 +1,701 @@
+// #613 Shared TradeZero order rules, route helpers, review wording, and order limits.
+// Safe to import in both client components and server routes (no Node-only modules).
+// Order validation rules mirror relay/tradezero/orders.mjs and are cross-checked in Vitest.
+
+export const TRADEZERO_SYMBOL_RE = /^[A-Z0-9._-]{1,12}$/;
+export const TRADEZERO_CLIENT_ORDER_ID_RE = /^[A-Za-z0-9-]{1,32}$/;
+export const TRADEZERO_ORDER_PATH_ID_RE = /^[A-Za-z0-9-]{1,40}$/;
+export const TRADEZERO_ROUTE_NAME_RE = /^[A-Za-z0-9._-]{1,32}$/;
+
+export const TRADEZERO_MIN_ORDER_QUANTITY = 1;
+export const TRADEZERO_MAX_ORDER_QUANTITY = 1_000_000;
+export const TRADEZERO_MAX_PRICE = 1_000_000_000;
+
+export const TRADEZERO_MAX_ORDER_SHARES_ENV = "TRADEZERO_MAX_ORDER_SHARES";
+export const TRADEZERO_MAX_ORDER_VALUE_ENV = "TRADEZERO_MAX_ORDER_VALUE";
+export const DEFAULT_TRADEZERO_MAX_ORDER_SHARES = 10_000;
+export const DEFAULT_TRADEZERO_MAX_ORDER_VALUE = 50_000;
+
+export const TRADEZERO_TRADER_ACTIONS = ["Buy", "Sell", "Short", "Cover"] as const;
+export type TradeZeroTraderAction = (typeof TRADEZERO_TRADER_ACTIONS)[number];
+
+export const TRADEZERO_ORDER_SIDES = ["Buy", "Sell"] as const;
+export type TradeZeroOrderSide = (typeof TRADEZERO_ORDER_SIDES)[number];
+
+export const TRADEZERO_OPEN_CLOSE = ["Open", "Close"] as const;
+export type TradeZeroOpenClose = (typeof TRADEZERO_OPEN_CLOSE)[number];
+
+export const TRADEZERO_ORDER_TYPES = ["Market", "Limit", "Stop", "StopLimit"] as const;
+export type TradeZeroOrderType = (typeof TRADEZERO_ORDER_TYPES)[number];
+
+export const TRADEZERO_ORDER_TIFS = [
+  "Day",
+  "Day_Plus",
+  "GoodTillCancel",
+  "GTC_Plus",
+  "AtTheOpening",
+  "ImmediateOrCancel",
+  "FillOrKill",
+] as const;
+export type TradeZeroTimeInForce = (typeof TRADEZERO_ORDER_TIFS)[number];
+
+export const TRADEZERO_STANDARD_TIFS: readonly TradeZeroTimeInForce[] = [
+  "Day",
+  "Day_Plus",
+  "GoodTillCancel",
+  "GTC_Plus",
+  "AtTheOpening",
+];
+
+export const TRADEZERO_EXTRA_TIFS: readonly TradeZeroTimeInForce[] = [
+  "ImmediateOrCancel",
+  "FillOrKill",
+];
+
+export const TRADEZERO_ORDER_TYPE_LABELS: Record<TradeZeroOrderType, string> = {
+  Market: "Market",
+  Limit: "Limit",
+  Stop: "Stop",
+  StopLimit: "Stop Limit",
+};
+
+export const TRADEZERO_TIF_LABELS: Record<TradeZeroTimeInForce, string> = {
+  Day: "Day",
+  Day_Plus: "Day+",
+  GoodTillCancel: "GTC",
+  GTC_Plus: "GTC+",
+  AtTheOpening: "At the open",
+  ImmediateOrCancel: "IOC",
+  FillOrKill: "FOK",
+};
+
+export type TradeZeroRouteInfo = {
+  routeName: string;
+  orderTypes: TradeZeroOrderType[];
+  securityTypes: string[];
+  timesInForce: TradeZeroTimeInForce[];
+};
+
+export type ValidatedTradeZeroOrder = {
+  securityType: "Stock";
+  symbol: string;
+  side: TradeZeroOrderSide;
+  openClose: TradeZeroOpenClose;
+  orderType: TradeZeroOrderType;
+  orderQuantity: number;
+  timeInForce: TradeZeroTimeInForce;
+  limitPrice?: number;
+  stopPrice?: number;
+  clientOrderId: string;
+  route: string;
+};
+
+export type TradeZeroOrderValidationResult =
+  | { ok: true; order: ValidatedTradeZeroOrder }
+  | { ok: false; code: string; message: string };
+
+export type TradeZeroOrderResult = {
+  clientOrderId: string;
+  orderStatus: string;
+  text: string | null;
+  orderQuantity: number | null;
+  leavesQuantity: number | null;
+  executed: number | null;
+  canceledQuantity: number | null;
+  limitPrice: number | null;
+  priceStop: number | null;
+  priceAvg: number | null;
+  orderType: string | null;
+  side: string | null;
+  openClose: string | null;
+  route: string | null;
+  symbol: string | null;
+  timeInForce: string | null;
+  startTime: string | null;
+  lastUpdated: string | null;
+};
+
+export type TradeZeroOrderLimits = {
+  maxShares: number;
+  maxValue: number;
+};
+
+const ALLOWED_ORDER_KEYS = new Set([
+  "securityType",
+  "symbol",
+  "side",
+  "openClose",
+  "orderType",
+  "orderQuantity",
+  "timeInForce",
+  "limitPrice",
+  "stopPrice",
+  "clientOrderId",
+  "route",
+]);
+
+const NON_CANCELLABLE_STATUSES = new Set([
+  "rejected",
+  "filled",
+  "canceled",
+  "cancelled",
+  "expired",
+  "doneforday",
+  "pendingcancel",
+]);
+
+const BASE36 = "0123456789abcdefghijklmnopqrstuvwxyz";
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Maps Buy/Sell/Short/Cover into TradeZero's `(side, openClose)` fields. */
+export function traderActionToFields(action: TradeZeroTraderAction): {
+  side: TradeZeroOrderSide;
+  openClose: TradeZeroOpenClose;
+} {
+  switch (action) {
+    case "Buy":
+      return { side: "Buy", openClose: "Open" };
+    case "Sell":
+      return { side: "Sell", openClose: "Close" };
+    case "Short":
+      return { side: "Sell", openClose: "Open" };
+    case "Cover":
+      return { side: "Buy", openClose: "Close" };
+  }
+}
+
+export function fieldsToTraderAction(
+  side: TradeZeroOrderSide,
+  openClose: TradeZeroOpenClose,
+): TradeZeroTraderAction {
+  if (side === "Buy" && openClose === "Open") return "Buy";
+  if (side === "Sell" && openClose === "Close") return "Sell";
+  if (side === "Sell" && openClose === "Open") return "Short";
+  return "Cover";
+}
+
+/** Validates a positive stock price: max 4 decimals under $1, max 2 decimals when >= $1. */
+export function isValidOrderPrice(value: unknown): value is number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > TRADEZERO_MAX_PRICE) {
+    return false;
+  }
+  const maxDecimals = value >= 1 ? 2 : 4;
+  return Number(value.toFixed(maxDecimals)) === value;
+}
+
+/** Generates a fresh 31-character clientOrderId (`rb-` + 28 random base36 chars). */
+export function generateClientOrderId(): string {
+  let out = "rb-";
+  const buf = new Uint8Array(64);
+  while (out.length < 31) {
+    globalThis.crypto.getRandomValues(buf);
+    for (let i = 0; i < buf.length && out.length < 31; i += 1) {
+      // Rejection sampling to avoid modulo bias (252 = 7 * 36).
+      if (buf[i] < 252) {
+        out += BASE36[buf[i] % 36];
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Validates a TradeZero place-order payload against every API and safety rule.
+ * Optionally checks route capabilities when `routeInfo` is supplied.
+ */
+export function validateTradeZeroOrder(
+  raw: unknown,
+  options?: { routeInfo?: TradeZeroRouteInfo | null },
+): TradeZeroOrderValidationResult {
+  if (!isPlainObject(raw)) {
+    return { ok: false, code: "invalid_order", message: "Order must be an object." };
+  }
+
+  for (const key of Object.keys(raw)) {
+    if (!ALLOWED_ORDER_KEYS.has(key)) {
+      return { ok: false, code: "unknown_field", message: `Unknown order field: ${key}` };
+    }
+  }
+
+  if (raw.securityType !== undefined && raw.securityType !== "Stock") {
+    return { ok: false, code: "invalid_security_type", message: "Only Stock orders are supported." };
+  }
+
+  if (typeof raw.symbol !== "string") {
+    return { ok: false, code: "invalid_symbol", message: "Symbol is required." };
+  }
+  const symbol = raw.symbol.trim().toUpperCase();
+  if (!TRADEZERO_SYMBOL_RE.test(symbol)) {
+    return {
+      ok: false,
+      code: "invalid_symbol",
+      message: "Symbol must be 1–12 characters (letters, numbers, ., _, -).",
+    };
+  }
+
+  if (typeof raw.side !== "string" || !(TRADEZERO_ORDER_SIDES as readonly string[]).includes(raw.side)) {
+    return { ok: false, code: "invalid_side", message: "Side must be Buy or Sell." };
+  }
+  const side = raw.side as TradeZeroOrderSide;
+
+  if (typeof raw.openClose !== "string" || !(TRADEZERO_OPEN_CLOSE as readonly string[]).includes(raw.openClose)) {
+    return { ok: false, code: "invalid_open_close", message: "openClose must be Open or Close." };
+  }
+  const openClose = raw.openClose as TradeZeroOpenClose;
+
+  if (typeof raw.orderType !== "string" || !(TRADEZERO_ORDER_TYPES as readonly string[]).includes(raw.orderType)) {
+    return {
+      ok: false,
+      code: "invalid_order_type",
+      message: "Order type must be Market, Limit, Stop, or StopLimit.",
+    };
+  }
+  const orderType = raw.orderType as TradeZeroOrderType;
+
+  if (
+    typeof raw.orderQuantity !== "number" ||
+    !Number.isSafeInteger(raw.orderQuantity) ||
+    raw.orderQuantity < TRADEZERO_MIN_ORDER_QUANTITY ||
+    raw.orderQuantity > TRADEZERO_MAX_ORDER_QUANTITY
+  ) {
+    return {
+      ok: false,
+      code: "invalid_quantity",
+      message: "Shares must be a whole number from 1 to 1,000,000.",
+    };
+  }
+  const orderQuantity = raw.orderQuantity;
+
+  if (typeof raw.timeInForce !== "string" || !(TRADEZERO_ORDER_TIFS as readonly string[]).includes(raw.timeInForce)) {
+    return { ok: false, code: "invalid_tif", message: "Unsupported time in force." };
+  }
+  const timeInForce = raw.timeInForce as TradeZeroTimeInForce;
+
+  if (typeof raw.clientOrderId !== "string" || !TRADEZERO_CLIENT_ORDER_ID_RE.test(raw.clientOrderId)) {
+    return {
+      ok: false,
+      code: "invalid_client_order_id",
+      message: "clientOrderId must be 1–32 letters, numbers, or hyphens.",
+    };
+  }
+  const clientOrderId = raw.clientOrderId;
+
+  if (typeof raw.route !== "string" || !TRADEZERO_ROUTE_NAME_RE.test(raw.route.trim())) {
+    return { ok: false, code: "invalid_route", message: "A valid route is required." };
+  }
+  const route = raw.route.trim();
+
+  const needsLimit = orderType === "Limit" || orderType === "StopLimit";
+  const needsStop = orderType === "Stop" || orderType === "StopLimit";
+
+  let limitPrice: number | undefined;
+  if (needsLimit) {
+    if (!isValidOrderPrice(raw.limitPrice)) {
+      return {
+        ok: false,
+        code: "invalid_limit_price",
+        message: "Limit price must be above 0 (up to 2 decimals at $1+, up to 4 decimals under $1).",
+      };
+    }
+    limitPrice = raw.limitPrice;
+  } else if (raw.limitPrice !== undefined) {
+    return {
+      ok: false,
+      code: "unexpected_limit_price",
+      message: `${orderType} orders must not include a limit price.`,
+    };
+  }
+
+  let stopPrice: number | undefined;
+  if (needsStop) {
+    if (!isValidOrderPrice(raw.stopPrice)) {
+      return {
+        ok: false,
+        code: "invalid_stop_price",
+        message: "Stop price must be above 0 (up to 2 decimals at $1+, up to 4 decimals under $1).",
+      };
+    }
+    stopPrice = raw.stopPrice;
+  } else if (raw.stopPrice !== undefined) {
+    return {
+      ok: false,
+      code: "unexpected_stop_price",
+      message: `${orderType} orders must not include a stop price.`,
+    };
+  }
+
+  // TradeZero order type / time-in-force combination rules
+  if (orderType === "Market" && (timeInForce === "GoodTillCancel" || timeInForce === "GTC_Plus")) {
+    return {
+      ok: false,
+      code: "invalid_combination",
+      message: "Market orders cannot use GTC or GTC+.",
+    };
+  }
+
+  if ((orderType === "Market" || orderType === "Stop") && timeInForce === "Day_Plus") {
+    return {
+      ok: false,
+      code: "invalid_combination",
+      message: "Market and Stop orders cannot use Day+.",
+    };
+  }
+
+  if (orderType === "Stop" && timeInForce === "GTC_Plus") {
+    return {
+      ok: false,
+      code: "invalid_combination",
+      message: "Stop orders cannot use GTC+.",
+    };
+  }
+
+  if (timeInForce === "AtTheOpening" && orderType !== "Market" && orderType !== "Limit") {
+    return {
+      ok: false,
+      code: "invalid_combination",
+      message: "At the open is only allowed for Market or Limit orders.",
+    };
+  }
+
+  // Stop-Limit sanity check
+  if (orderType === "StopLimit" && limitPrice !== undefined && stopPrice !== undefined) {
+    if (side === "Buy" && limitPrice < stopPrice) {
+      return {
+        ok: false,
+        code: "invalid_stop_limit_prices",
+        message: "Buy stop-limit orders require limit price to be at least the stop price.",
+      };
+    }
+    if (side === "Sell" && limitPrice > stopPrice) {
+      return {
+        ok: false,
+        code: "invalid_stop_limit_prices",
+        message: "Sell stop-limit orders require limit price to be at most the stop price.",
+      };
+    }
+  }
+
+  // Optional route capability check
+  const routeInfo = options?.routeInfo;
+  if (routeInfo) {
+    if (routeInfo.routeName !== route) {
+      return {
+        ok: false,
+        code: "route_not_allowed",
+        message: `Route ${route} is not available for this account.`,
+      };
+    }
+    if (routeInfo.orderTypes.length > 0 && !routeInfo.orderTypes.includes(orderType)) {
+      return {
+        ok: false,
+        code: "order_type_not_on_route",
+        message: `${TRADEZERO_ORDER_TYPE_LABELS[orderType]} orders are not available on route ${route}.`,
+      };
+    }
+    if (routeInfo.timesInForce.length > 0 && !routeInfo.timesInForce.includes(timeInForce)) {
+      return {
+        ok: false,
+        code: "tif_not_on_route",
+        message: `${TRADEZERO_TIF_LABELS[timeInForce]} is not available on route ${route}.`,
+      };
+    }
+  }
+
+  const clean: ValidatedTradeZeroOrder = {
+    securityType: "Stock",
+    symbol,
+    side,
+    openClose,
+    orderType,
+    orderQuantity,
+    timeInForce,
+    clientOrderId,
+    route,
+    ...(limitPrice !== undefined ? { limitPrice } : {}),
+    ...(stopPrice !== undefined ? { stopPrice } : {}),
+  };
+
+  return { ok: true, order: clean };
+}
+
+/** Defensively parses GET /v1/api/accounts/{id}/routes into supported Stock routes only. */
+export function parseTradeZeroRoutes(raw: unknown): TradeZeroRouteInfo[] {
+  const rows = Array.isArray(raw)
+    ? raw
+    : isPlainObject(raw) && Array.isArray(raw.routes)
+      ? raw.routes
+      : [];
+
+  const seen = new Set<string>();
+  const out: TradeZeroRouteInfo[] = [];
+
+  for (const row of rows) {
+    if (!isPlainObject(row)) continue;
+    const routeName = typeof row.routeName === "string" ? row.routeName.trim() : "";
+    if (!TRADEZERO_ROUTE_NAME_RE.test(routeName) || seen.has(routeName)) continue;
+
+    const securityTypes = Array.isArray(row.securityTypes)
+      ? row.securityTypes.filter((v): v is string => typeof v === "string")
+      : [];
+    if (securityTypes.length > 0 && !securityTypes.some((s) => s.toLowerCase() === "stock")) {
+      continue;
+    }
+
+    const orderTypes = Array.isArray(row.orderTypes)
+      ? row.orderTypes.filter(
+          (v): v is TradeZeroOrderType =>
+            typeof v === "string" && (TRADEZERO_ORDER_TYPES as readonly string[]).includes(v),
+        )
+      : [];
+
+    const timesInForce = Array.isArray(row.timesInForce)
+      ? row.timesInForce.filter(
+          (v): v is TradeZeroTimeInForce =>
+            typeof v === "string" && (TRADEZERO_ORDER_TIFS as readonly string[]).includes(v),
+        )
+      : [];
+
+    seen.add(routeName);
+    out.push({ routeName, orderTypes, securityTypes, timesInForce });
+  }
+
+  return out;
+}
+
+/** Picks the default route: PAPER on paper, else SMART if listed, else first supporting `orderType`. */
+export function pickDefaultTradeZeroRoute(
+  routes: TradeZeroRouteInfo[],
+  env: "paper" | "live" | null,
+  orderType: TradeZeroOrderType,
+): string {
+  if (routes.length === 0) return env === "paper" ? "PAPER" : "";
+  if (env === "paper") {
+    const paper = routes.find((r) => r.routeName === "PAPER");
+    if (paper) return paper.routeName;
+  }
+  const smartSupporting = routes.find(
+    (r) => r.routeName === "SMART" && (r.orderTypes.length === 0 || r.orderTypes.includes(orderType)),
+  );
+  if (smartSupporting) return smartSupporting.routeName;
+  const firstSupporting = routes.find((r) => r.orderTypes.length === 0 || r.orderTypes.includes(orderType));
+  if (firstSupporting) return firstSupporting.routeName;
+  const smartAny = routes.find((r) => r.routeName === "SMART");
+  if (smartAny) return smartAny.routeName;
+  return routes[0].routeName;
+}
+
+/** True iff an order status can still be canceled (never Rejected, Filled, Canceled, Expired, DoneForDay). */
+export function canCancelOrderStatus(status: string | null | undefined): boolean {
+  if (!status) return true;
+  const key = status.toLowerCase().replace(/[^a-z]/g, "");
+  return !NON_CANCELLABLE_STATUSES.has(key);
+}
+
+function formatReviewPrice(value: number): string {
+  const places = Math.abs(value) < 1 ? 4 : 2;
+  return value.toLocaleString("en-US", {
+    minimumFractionDigits: places,
+    maximumFractionDigits: places,
+  });
+}
+
+function tifReviewPhrase(tif: TradeZeroTimeInForce): string {
+  switch (tif) {
+    case "Day":
+      return "good for the day";
+    case "Day_Plus":
+      return "good for the day plus extended hours";
+    case "GoodTillCancel":
+      return "good till canceled";
+    case "GTC_Plus":
+      return "good till canceled plus extended hours";
+    case "AtTheOpening":
+      return "at the open";
+    case "ImmediateOrCancel":
+      return "immediate or cancel";
+    case "FillOrKill":
+      return "fill or kill";
+  }
+}
+
+/**
+ * Formats one plain-English review sentence before submitting an order, e.g.:
+ * "Buy 100 AAPL at a limit of $185.50, good for the day, route SMART, paper account"
+ */
+export function formatOrderReviewSentence(
+  order: ValidatedTradeZeroOrder,
+  env: "paper" | "live",
+): string {
+  const action = fieldsToTraderAction(order.side, order.openClose);
+  const qty = order.orderQuantity.toLocaleString("en-US");
+  let priceClause: string;
+  switch (order.orderType) {
+    case "Market":
+      priceClause = "at market";
+      break;
+    case "Limit":
+      priceClause = `at a limit of $${formatReviewPrice(order.limitPrice ?? 0)}`;
+      break;
+    case "Stop":
+      priceClause = `at a stop of $${formatReviewPrice(order.stopPrice ?? 0)}`;
+      break;
+    case "StopLimit":
+      priceClause = `at a stop of $${formatReviewPrice(order.stopPrice ?? 0)} and a limit of $${formatReviewPrice(order.limitPrice ?? 0)}`;
+      break;
+  }
+  const accountLabel = env === "live" ? "live account" : "paper account";
+  return `${action} ${qty} ${order.symbol} ${priceClause}, ${tifReviewPhrase(order.timeInForce)}, route ${order.route}, ${accountLabel}`;
+}
+
+function optionalNum(value: unknown): number | null {
+  const n =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim() !== ""
+        ? Number(value)
+        : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+
+function optionalText(value: unknown, max = 300): string | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const cleaned = String(value).replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+/** Defensively parses TradeZero's 200 order object returned by place, getOrder, or cancel. */
+export function parseTradeZeroOrderResult(raw: unknown): TradeZeroOrderResult | null {
+  if (!isPlainObject(raw)) return null;
+  const clientOrderId = optionalText(raw.clientOrderId ?? raw.orderId, 64);
+  const orderStatus = optionalText(raw.orderStatus ?? raw.status, 40);
+  if (!clientOrderId && !orderStatus) return null;
+  return {
+    clientOrderId: clientOrderId ?? "",
+    orderStatus: orderStatus ?? "Unknown",
+    text: optionalText(raw.text, 500),
+    orderQuantity: optionalNum(raw.orderQuantity),
+    leavesQuantity: optionalNum(raw.leavesQuantity),
+    executed: optionalNum(raw.executed),
+    canceledQuantity: optionalNum(raw.canceledQuantity),
+    limitPrice: optionalNum(raw.limitPrice),
+    priceStop: optionalNum(raw.priceStop ?? raw.stopPrice),
+    priceAvg: optionalNum(raw.priceAvg),
+    orderType: optionalText(raw.orderType, 32),
+    side: optionalText(raw.side, 16),
+    openClose: optionalText(raw.openClose, 16),
+    route: optionalText(raw.route, 32),
+    symbol: optionalText(raw.symbol, 16),
+    timeInForce: optionalText(raw.timeInForce, 32),
+    startTime: optionalText(raw.startTime, 64),
+    lastUpdated: optionalText(raw.lastUpdated, 64),
+  };
+}
+
+/** Turns a TradeZero order response into the short plain-English status shown on the ticket. */
+export function formatOrderOutcomeMessage(order: TradeZeroOrderResult): {
+  kind: "ok" | "rejected" | "pending";
+  headline: string;
+} {
+  const key = order.orderStatus.toLowerCase().replace(/[^a-z]/g, "");
+  if (key === "rejected") {
+    return {
+      kind: "rejected",
+      headline: order.text ? `Rejected: ${order.text}` : "Rejected",
+    };
+  }
+  if (key === "filled") {
+    return {
+      kind: "ok",
+      headline:
+        order.priceAvg !== null && order.priceAvg > 0
+          ? `Filled at $${formatReviewPrice(order.priceAvg)}`
+          : "Filled",
+    };
+  }
+  if (key === "partiallyfilled") {
+    return {
+      kind: "ok",
+      headline:
+        order.priceAvg !== null && order.priceAvg > 0
+          ? `Partially filled at $${formatReviewPrice(order.priceAvg)}`
+          : "Partially filled",
+    };
+  }
+  if (key === "canceled" || key === "cancelled") {
+    return { kind: "ok", headline: "Canceled" };
+  }
+  if (key === "expired") {
+    return { kind: "ok", headline: "Expired" };
+  }
+  if (key === "doneforday") {
+    return { kind: "ok", headline: "Done for day" };
+  }
+  if (key === "pendingcancel") {
+    return { kind: "pending", headline: "Pending cancel" };
+  }
+  return { kind: "ok", headline: "Working" };
+}
+
+/** Reads optional server-side share and dollar limits from env (with safe defaults). */
+export function readTradeZeroOrderLimits(
+  env: Record<string, string | undefined> = typeof process !== "undefined" ? process.env : {},
+): TradeZeroOrderLimits {
+  const parsePositive = (raw: string | undefined, fallback: number, integer: boolean): number => {
+    if (!raw || !raw.trim()) return fallback;
+    const n = Number(raw.trim());
+    if (!Number.isFinite(n) || n <= 0) return fallback;
+    return integer ? Math.floor(n) : n;
+  };
+  return {
+    maxShares: parsePositive(env[TRADEZERO_MAX_ORDER_SHARES_ENV], DEFAULT_TRADEZERO_MAX_ORDER_SHARES, true),
+    maxValue: parsePositive(env[TRADEZERO_MAX_ORDER_VALUE_ENV], DEFAULT_TRADEZERO_MAX_ORDER_VALUE, false),
+  };
+}
+
+/** Enforces server-configured share and dollar value limits before placing an order. */
+export function checkTradeZeroOrderLimits(
+  order: ValidatedTradeZeroOrder,
+  limits: TradeZeroOrderLimits,
+  referencePrice?: number | null,
+):
+  | { ok: true }
+  | { ok: false; code: "max_shares_exceeded" | "max_value_exceeded"; message: string } {
+  if (order.orderQuantity > limits.maxShares) {
+    return {
+      ok: false,
+      code: "max_shares_exceeded",
+      message: `Order of ${order.orderQuantity.toLocaleString("en-US")} shares exceeds the maximum limit of ${limits.maxShares.toLocaleString("en-US")} shares.`,
+    };
+  }
+
+  let unitPrice: number | null = null;
+  if (order.orderType === "Limit") {
+    unitPrice = order.limitPrice ?? null;
+  } else if (order.orderType === "Stop") {
+    unitPrice = order.stopPrice ?? null;
+  } else if (order.orderType === "StopLimit") {
+    if (order.limitPrice !== undefined && order.stopPrice !== undefined) {
+      unitPrice = Math.max(order.limitPrice, order.stopPrice);
+    }
+  } else if (typeof referencePrice === "number" && Number.isFinite(referencePrice) && referencePrice > 0) {
+    unitPrice = referencePrice;
+  }
+
+  if (unitPrice !== null) {
+    const estimatedValue = order.orderQuantity * unitPrice;
+    if (estimatedValue > limits.maxValue) {
+      const estStr = estimatedValue.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const maxStr = limits.maxValue.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return {
+        ok: false,
+        code: "max_value_exceeded",
+        message: `Estimated order value ($${estStr}) exceeds the maximum limit of $${maxStr}.`,
+      };
+    }
+  }
+
+  return { ok: true };
+}

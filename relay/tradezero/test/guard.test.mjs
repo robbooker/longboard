@@ -17,11 +17,35 @@ describe("relay guard: allow-listed TradeZero calls only", () => {
     }
   });
 
-  it("allows POST only to /v1/api/oauth2/jwtexchange", () => {
+  it("allows POST only to /v1/api/oauth2/jwtexchange and /v1/api/accounts/{id}/order", () => {
     assert.doesNotThrow(() => assertAllowedTradeZeroCall("POST", "/v1/api/oauth2/jwtexchange", "grant_type=refresh_token"));
+    assert.doesNotThrow(() =>
+      assertAllowedTradeZeroCall("POST", "/v1/api/accounts/ACC-12345/order", JSON.stringify({ symbol: "AAPL" })),
+    );
   });
 
-  it("refuses POST/PUT/DELETE/PATCH to order, locate, and other endpoints before any network call", async () => {
+  it("allows the five #613 order/cancel/routes endpoints with exact method and body rules", () => {
+    assert.doesNotThrow(() =>
+      assertAllowedTradeZeroCall("POST", "/v1/api/accounts/ACC-1/order", '{"symbol":"AAPL"}'),
+    );
+    assert.doesNotThrow(() =>
+      assertAllowedTradeZeroCall("DELETE", "/v1/api/accounts/ACC-1/orders/rb-abc123"),
+    );
+    assert.doesNotThrow(() =>
+      assertAllowedTradeZeroCall("DELETE", "/v1/api/accounts/orders", "account=ACC-1"),
+    );
+    assert.doesNotThrow(() =>
+      assertAllowedTradeZeroCall("DELETE", "/v1/api/accounts/orders?symbol=BRK.B", "account=ACC-1"),
+    );
+    assert.doesNotThrow(() =>
+      assertAllowedTradeZeroCall("GET", "/v1/api/accounts/ACC-1/order/rb-abc123"),
+    );
+    assert.doesNotThrow(() =>
+      assertAllowedTradeZeroCall("GET", "/v1/api/accounts/ACC-1/routes"),
+    );
+  });
+
+  it("refuses PUT/PATCH, locates, disallowed order paths, bad IDs, and bad bodies before any network call", async () => {
     let fetchCalls = 0;
     const fakeFetch = async () => {
       fetchCalls += 1;
@@ -29,36 +53,57 @@ describe("relay guard: allow-listed TradeZero calls only", () => {
     };
 
     const forbidden = [
-      ["POST", "/v1/api/accounts/X/order"],
-      ["POST", "/v1/api/accounts/X/orders"],
-      ["DELETE", "/v1/api/accounts/X/orders"],
-      ["DELETE", "/v1/api/accounts/X/orders/123"],
-      ["PUT", "/v1/api/accounts/X/orders/123"],
-      ["PATCH", "/v1/api/accounts/X/orders/123"],
-      ["POST", "/locates/quote"],
-      ["POST", "/v1/api/locates/quote"],
-      ["GET", "/v1/api/locates/quote"],
-      ["POST", "/v1/api/accounts"],
-      ["PUT", "/v1/api/oauth2/jwtexchange"],
-      ["DELETE", "/v1/api/oauth2/jwtexchange"],
-      ["GET", "/v1/api/oauth2/jwtexchange"],
-      ["GET", "/v1/api/accounts?foo=bar"],
-      ["GET", "/v1/api/accounts/X/orders?status=open"],
-      ["GET", "/v1/api/accounts/X/positions#frag"],
-      ["GET", "/v1/api/accounts/../accounts"],
-      ["GET", "/v1/api/accounts/bad_id/positions"],
-      ["GET", `/v1/api/accounts/${"A".repeat(41)}/positions`],
-      ["GET", "/v1/api/accounts/X/orders/"],
+      ["POST", "/v1/api/accounts/X/orders", "{}"],
+      ["POST", "/v1/api/accounts/X/order", undefined],
+      ["POST", "/v1/api/accounts/X/order", ""],
+      ["POST", "/v1/api/accounts/bad_id/order", "{}"],
+      ["POST", "/v1/api/accounts/X/order?extra=1", "{}"],
+      ["DELETE", "/v1/api/accounts/X/orders", "account=X"],
+      ["DELETE", "/v1/api/accounts/X/orders/123", "unexpected=1"],
+      ["DELETE", "/v1/api/accounts/X/orders/bad_id", undefined],
+      ["DELETE", `/v1/api/accounts/X/orders/${"A".repeat(41)}`, undefined],
+      ["DELETE", "/v1/api/accounts/orders", undefined],
+      ["DELETE", "/v1/api/accounts/orders", "account=X&extra=1"],
+      ["DELETE", "/v1/api/accounts/orders", "other=X"],
+      ["DELETE", "/v1/api/accounts/orders", "account=bad_id"],
+      ["DELETE", "/v1/api/accounts/orders?symbol=aapl", "account=X"],
+      ["DELETE", "/v1/api/accounts/orders?symbol=AAPL&extra=1", "account=X"],
+      ["DELETE", "/v1/api/accounts/orders?foo=bar", "account=X"],
+      ["DELETE", `/v1/api/accounts/orders?symbol=${"A".repeat(13)}`, "account=X"],
+      ["DELETE", "/v1/api/accounts/orders?symbol=AAPL#frag", "account=X"],
+      ["PUT", "/v1/api/accounts/X/order", "{}"],
+      ["PUT", "/v1/api/accounts/X/orders/123", "{}"],
+      ["PATCH", "/v1/api/accounts/X/orders/123", "{}"],
+      ["POST", "/locates/quote", "{}"],
+      ["POST", "/v1/api/locates/quote", "{}"],
+      ["GET", "/v1/api/locates/quote", undefined],
+      ["POST", "/v1/api/accounts", "{}"],
+      ["PUT", "/v1/api/oauth2/jwtexchange", "x=1"],
+      ["DELETE", "/v1/api/oauth2/jwtexchange", "x=1"],
+      ["GET", "/v1/api/oauth2/jwtexchange", undefined],
+      ["GET", "/v1/api/accounts?foo=bar", undefined],
+      ["GET", "/v1/api/accounts/X/orders?status=open", undefined],
+      ["GET", "/v1/api/accounts/X/positions#frag", undefined],
+      ["GET", "/v1/api/accounts/../accounts", undefined],
+      ["GET", "/v1/api/accounts/bad_id/positions", undefined],
+      ["GET", `/v1/api/accounts/${"A".repeat(41)}/positions`, undefined],
+      ["GET", "/v1/api/accounts/X/orders/", undefined],
+      ["GET", "/v1/api/accounts/X/order/bad_id", undefined],
+      ["GET", "/v1/api/accounts/X/order/", undefined],
+      ["GET", "/v1/api/accounts/bad_id/routes", undefined],
+      ["GET", "/v1/api/accounts/X/routes?all=1", undefined],
+      ["GET", "/v1/api/accounts/X/routes", "body-not-allowed"],
+      ["GET", "/v1/api/accounts/X/order/rb-1", "body-not-allowed"],
     ];
 
-    for (const [method, path] of forbidden) {
+    for (const [method, path, body] of forbidden) {
       await assert.rejects(
         () =>
           callTradeZero({
             apiBase: "http://127.0.0.1:9999",
             method,
             path,
-            body: method === "GET" ? undefined : "x=1",
+            body,
             fetchImpl: fakeFetch,
           }),
         GuardError,
