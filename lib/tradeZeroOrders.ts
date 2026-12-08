@@ -567,6 +567,256 @@ export function formatOrderReviewSentence(
   return `${action} ${qty} ${order.symbol} ${priceClause}, ${tifReviewPhrase(order.timeInForce)}, route ${order.route}, ${accountLabel}`;
 }
 
+/**
+ * Formats one plain-English review sentence before replacing an open order, e.g.:
+ * "Replace order rb-1 with: Buy 100 AAPL at a limit of $185.50, good for the day, route SMART, paper account PAPER-1"
+ */
+export function formatReplaceOrderReviewSentence(
+  oldOrderId: string,
+  order: ValidatedTradeZeroOrder,
+  env: "paper" | "live" | "unknown",
+  accountId?: string,
+): string {
+  return `Replace order ${oldOrderId} with: ${formatOrderReviewSentence(order, env, accountId)}`;
+}
+
+const NY_SESSION_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  weekday: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+/**
+ * Returns the default Time in Force for a TradeZero order:
+ * - Regular session (Mon–Fri 09:30:00–15:59:59 America/New_York, no holiday calendar): "Day".
+ * - Outside regular session (pre-market, after hours, weekends): "Day_Plus" when both the order
+ *   type (not Market or Stop) and route support Day_Plus; otherwise "Day".
+ */
+export function defaultTradeZeroTimeInForce(
+  now: Date,
+  orderType: TradeZeroOrderType,
+  route?: Pick<TradeZeroRouteInfo, "timesInForce"> | null,
+): TradeZeroTimeInForce {
+  const parts = NY_SESSION_FORMATTER.formatToParts(now);
+  const weekday = parts.find((p) => p.type === "weekday")?.value ?? "";
+  const isWeekday = weekday !== "Sat" && weekday !== "Sun" && weekday.length > 0;
+  const rawHour = Number(parts.find((p) => p.type === "hour")?.value);
+  const hour = rawHour === 24 ? 0 : rawHour;
+  const minute = Number(parts.find((p) => p.type === "minute")?.value);
+  const second = Number(parts.find((p) => p.type === "second")?.value);
+
+  const totalSeconds =
+    Number.isFinite(hour) && Number.isFinite(minute) && Number.isFinite(second)
+      ? hour * 3600 + minute * 60 + second
+      : 10 * 3600;
+
+  const isRegularSession = isWeekday && totalSeconds >= 9 * 3600 + 30 * 60 && totalSeconds < 16 * 3600;
+  if (isRegularSession) {
+    return "Day";
+  }
+
+  if (orderType === "Market" || orderType === "Stop") {
+    return "Day";
+  }
+
+  if (route && !route.timesInForce.includes("Day_Plus")) {
+    return "Day";
+  }
+
+  return "Day_Plus";
+}
+
+/** True iff the given `(orderType, tif)` combination is valid on TradeZero (and on `route`, if supplied). */
+export function isOrderTypeTifValid(
+  orderType: TradeZeroOrderType,
+  tif: TradeZeroTimeInForce,
+  route?: Pick<TradeZeroRouteInfo, "timesInForce"> | null,
+): boolean {
+  if (route && route.timesInForce.length > 0 && !route.timesInForce.includes(tif)) {
+    return false;
+  }
+  if (orderType === "Market" && (tif === "GoodTillCancel" || tif === "GTC_Plus" || tif === "Day_Plus")) {
+    return false;
+  }
+  if (orderType === "Stop" && (tif === "Day_Plus" || tif === "GTC_Plus" || tif === "AtTheOpening")) {
+    return false;
+  }
+  if (orderType === "StopLimit" && tif === "AtTheOpening") {
+    return false;
+  }
+  return true;
+}
+
+export type PositionTicketInput = {
+  symbol: string;
+  side: "Long" | "Short";
+  shares: number;
+};
+
+export type PositionTicketFill = {
+  symbol: string;
+  action: "Sell" | "Cover";
+  shares: string;
+};
+
+/** Maps a position row to the closing-order fields loaded into the OrderTicket on tap. */
+export function positionToTicketFill(position: PositionTicketInput): PositionTicketFill {
+  const absShares = Number.isFinite(position.shares) ? Math.round(Math.abs(position.shares)) : 0;
+  return {
+    symbol: position.symbol.trim().toUpperCase(),
+    action: position.side === "Short" ? "Cover" : "Sell",
+    shares: absShares > 0 ? String(absShares) : "",
+  };
+}
+
+export type OpenOrderTicketInput = {
+  id?: string;
+  clientOrderId?: string;
+  symbol: string;
+  side: string | null;
+  openClose?: string | null;
+  type?: string | null;
+  orderType?: string | null;
+  tif?: string | null;
+  timeInForce?: string | null;
+  qty?: number;
+  orderQuantity?: number;
+  remaining?: number;
+  leavesQuantity?: number | null;
+  limitPrice?: number | null;
+  stopPrice?: number | null;
+  priceStop?: number | null;
+  price?: string | null;
+  route?: string | null;
+};
+
+export type OrderTicketDraft = {
+  editingOrderId: string;
+  action: TradeZeroTraderAction;
+  symbol: string;
+  shares: string;
+  orderType: TradeZeroOrderType;
+  limitPrice: string;
+  stopPrice: string;
+  timeInForce: TradeZeroTimeInForce;
+  route: string;
+};
+
+function formatEditablePrice(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return "";
+  const decimals = value < 1 ? 4 : 2;
+  return value.toFixed(decimals);
+}
+
+function parsePriceNumber(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const cleaned = raw.replace(/,/g, "").trim();
+  if (!cleaned) return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function resolveOpenOrderAction(side: string | null | undefined, openClose?: string | null): TradeZeroTraderAction {
+  const sideKey = (side ?? "").trim().toLowerCase().replace(/[^a-z]/g, "");
+  const ocKey = (openClose ?? "").trim().toLowerCase().replace(/[^a-z]/g, "");
+  if (sideKey === "buy" && ocKey === "close") return "Cover";
+  if (sideKey === "sell" && ocKey === "open") return "Short";
+  if (sideKey === "buy" && ocKey === "open") return "Buy";
+  if (sideKey === "sell" && ocKey === "close") return "Sell";
+  if (sideKey === "sell") return "Sell";
+  if (sideKey === "short" || sideKey === "sellshort" || sideKey === "shortsell") return "Short";
+  if (sideKey === "cover" || sideKey === "buytocover") return "Cover";
+  return "Buy";
+}
+
+function resolveOpenOrderType(rawType: string | null | undefined): TradeZeroOrderType {
+  const key = (rawType ?? "").trim().toLowerCase().replace(/[^a-z]/g, "");
+  if (key === "market" || key === "mkt") return "Market";
+  if (key === "stop" || key === "stopmarket") return "Stop";
+  if (key === "stoplimit") return "StopLimit";
+  return "Limit";
+}
+
+function resolveOpenOrderTif(rawTif: string | null | undefined): TradeZeroTimeInForce {
+  const key = (rawTif ?? "").trim().toLowerCase().replace(/[^a-z+]/g, "");
+  if (key === "day+" || key === "dayplus") return "Day_Plus";
+  if (key === "gtc" || key === "goodtillcancel") return "GoodTillCancel";
+  if (key === "gtc+" || key === "gtcplus") return "GTC_Plus";
+  if (key === "atopen" || key === "attheopen" || key === "attheopening" || key === "opg") return "AtTheOpening";
+  if (key === "ioc" || key === "immediateorcancel") return "ImmediateOrCancel";
+  if (key === "fok" || key === "fillorkill") return "FillOrKill";
+  return "Day";
+}
+
+/** Maps an open order (from the desk table or TradeZero payload) into OrderTicket editing fields. */
+export function openOrderToTicketDraft(order: OpenOrderTicketInput): OrderTicketDraft {
+  const editingOrderId = (order.id ?? order.clientOrderId ?? "").trim();
+  const action = resolveOpenOrderAction(order.side, order.openClose);
+  const symbol = order.symbol.trim().toUpperCase();
+  const orderType = resolveOpenOrderType(order.orderType ?? order.type);
+  const timeInForce = resolveOpenOrderTif(order.timeInForce ?? order.tif);
+
+  const rawQty =
+    typeof order.remaining === "number" && Number.isFinite(order.remaining) && order.remaining > 0
+      ? order.remaining
+      : typeof order.leavesQuantity === "number" && Number.isFinite(order.leavesQuantity) && order.leavesQuantity > 0
+        ? order.leavesQuantity
+        : typeof order.qty === "number" && Number.isFinite(order.qty) && order.qty > 0
+          ? order.qty
+          : typeof order.orderQuantity === "number" && Number.isFinite(order.orderQuantity) && order.orderQuantity > 0
+            ? order.orderQuantity
+            : 0;
+  const shares = rawQty > 0 ? String(Math.round(Math.abs(rawQty))) : "";
+
+  let limitNum = typeof order.limitPrice === "number" && Number.isFinite(order.limitPrice) && order.limitPrice > 0 ? order.limitPrice : null;
+  let stopNum =
+    typeof order.stopPrice === "number" && Number.isFinite(order.stopPrice) && order.stopPrice > 0
+      ? order.stopPrice
+      : typeof order.priceStop === "number" && Number.isFinite(order.priceStop) && order.priceStop > 0
+        ? order.priceStop
+        : null;
+
+  // Fallback to formatted price label when numeric prices aren't supplied directly.
+  if (order.price) {
+    if (orderType === "Limit" && limitNum === null) {
+      limitNum = parsePriceNumber(order.price);
+    } else if (orderType === "Stop" && stopNum === null) {
+      const m = order.price.match(/Stop\s+([\d,]+(?:\.\d+)?)/i);
+      stopNum = parsePriceNumber(m?.[1] ?? order.price);
+    } else if (orderType === "StopLimit") {
+      if (stopNum === null) {
+        const mStop = order.price.match(/Stop\s+([\d,]+(?:\.\d+)?)/i);
+        stopNum = parsePriceNumber(mStop?.[1]);
+      }
+      if (limitNum === null) {
+        const mLmt = order.price.match(/Lmt\s+([\d,]+(?:\.\d+)?)/i);
+        limitNum = parsePriceNumber(mLmt?.[1]);
+      }
+    }
+  }
+
+  const limitPrice = orderType === "Limit" || orderType === "StopLimit" ? formatEditablePrice(limitNum) : "";
+  const stopPrice = orderType === "Stop" || orderType === "StopLimit" ? formatEditablePrice(stopNum) : "";
+
+  const rawRoute = (order.route ?? "").trim();
+  const route = rawRoute && rawRoute !== "—" ? rawRoute : "";
+
+  return {
+    editingOrderId,
+    action,
+    symbol,
+    shares,
+    orderType,
+    limitPrice,
+    stopPrice,
+    timeInForce,
+    route,
+  };
+}
+
 function optionalNum(value: unknown): number | null {
   const n =
     typeof value === "number"
@@ -802,6 +1052,8 @@ export type UnresolvedOrderState = {
   side?: string | null;
   quantity?: number | null;
   createdAt?: string | null;
+  /** Optional custom banner text (e.g. when a replace cancelled the old order and the new one is unconfirmed). */
+  bannerMessage?: string | null;
 };
 
 export type UnresolvedLookupReply =
@@ -824,6 +1076,11 @@ export function formatUnresolvedOrderBannerMessage(clientOrderId: string): strin
   return `We can't confirm this order yet (id ${clientOrderId}). It may still reach TradeZero. Don't place it again until it shows up or you've checked in TradeZero.`;
 }
 
+/** Banner copy shown when a replace cancelled the old order but the new order cannot be confirmed yet. */
+export function formatReplaceUnresolvedBannerMessage(oldOrderId: string, newClientOrderId: string): string {
+  return `The old order (${oldOrderId}) was cancelled. ${formatUnresolvedOrderBannerMessage(newClientOrderId)}`;
+}
+
 export function createUnresolvedOrderState(params: {
   clientOrderId: string;
   accountId: string;
@@ -834,6 +1091,7 @@ export function createUnresolvedOrderState(params: {
   side?: string | null;
   quantity?: number | null;
   createdAt?: string | null;
+  bannerMessage?: string | null;
 }): UnresolvedOrderState {
   return {
     clientOrderId: params.clientOrderId,
@@ -848,6 +1106,7 @@ export function createUnresolvedOrderState(params: {
     ...(params.side !== undefined ? { side: params.side } : {}),
     ...(params.quantity !== undefined ? { quantity: params.quantity } : {}),
     ...(params.createdAt !== undefined ? { createdAt: params.createdAt } : {}),
+    ...(params.bannerMessage !== undefined ? { bannerMessage: params.bannerMessage } : {}),
   };
 }
 
@@ -1101,6 +1360,137 @@ export function classifyPlaceOrderResponse(input: PlaceOrderResponseInput): Plac
   };
 }
 
+export type ReplaceOrderClassification =
+  | {
+      kind: "replaced";
+      clientOrderId: string;
+      feedback: ResolvedOrderFeedback;
+    }
+  | {
+      kind: "cancel_failed";
+      error: string;
+      message: string;
+      exitEditing: boolean;
+      refreshDesk: boolean;
+    }
+  | {
+      kind: "cancelled_not_replaced";
+      message: string;
+      refreshDesk: true;
+    }
+  | {
+      kind: "not_sent";
+      error: string;
+      message: string;
+      refreshDesk: boolean;
+      clearReview: boolean;
+      unconfirmedOrder?: TradeZeroUnconfirmedOrder | null;
+    }
+  | {
+      kind: "cancelled_unconfirmed";
+      clientOrderId: string;
+      bannerMessage?: string;
+      clearReview: false;
+      refreshDesk: true;
+    };
+
+/**
+ * Classifies the outcome of `POST /api/trading-desk/tradezero/order/[clientOrderId]/replace`.
+ * Fails safe to `cancelled_unconfirmed` for network errors, non-JSON bodies, HTTP 5xx, or unexpected replies.
+ */
+export function classifyReplaceOrderResponse(
+  input: PlaceOrderResponseInput & { oldOrderId: string },
+): ReplaceOrderClassification {
+  if (input.networkError) {
+    return {
+      kind: "cancelled_unconfirmed",
+      clientOrderId: input.reviewedClientOrderId,
+      bannerMessage: formatReplaceUnresolvedBannerMessage(input.oldOrderId, input.reviewedClientOrderId),
+      clearReview: false,
+      refreshDesk: true,
+    };
+  }
+
+  const { httpStatus, body, reviewedClientOrderId, oldOrderId } = input;
+  if (!isPlainObject(body)) {
+    return {
+      kind: "cancelled_unconfirmed",
+      clientOrderId: reviewedClientOrderId,
+      bannerMessage: formatReplaceUnresolvedBannerMessage(oldOrderId, reviewedClientOrderId),
+      clearReview: false,
+      refreshDesk: true,
+    };
+  }
+
+  if (body.outcome === "replaced" && body.ok === true) {
+    const cid = optionalText(body.clientOrderId, 64) ?? reviewedClientOrderId;
+    const headline = optionalText(body.message, 300) ?? "Order updated.";
+    return {
+      kind: "replaced",
+      clientOrderId: cid,
+      feedback: {
+        kind: "ok",
+        headline,
+        detail: `Order ID ${cid}`,
+      },
+    };
+  }
+
+  if (body.outcome === "cancel_failed") {
+    const errorCode = typeof body.error === "string" ? body.error.trim() : "cancel_failed";
+    const message = optionalText(body.message, 500) ?? "That order couldn't be changed. It was left as it was.";
+    return {
+      kind: "cancel_failed",
+      error: errorCode,
+      message,
+      exitEditing: httpStatus === 404 || errorCode === "order_not_found",
+      refreshDesk: httpStatus === 404 || httpStatus === 409 || errorCode === "order_not_found" || errorCode === "reconnect_required",
+    };
+  }
+
+  if (body.outcome === "cancelled_not_replaced") {
+    const message =
+      optionalText(body.message, 500) ??
+      "The old order was cancelled, but TradeZero rejected the new one. No order is working now.";
+    return {
+      kind: "cancelled_not_replaced",
+      message,
+      refreshDesk: true,
+    };
+  }
+
+  if (body.outcome === "cancelled_unconfirmed" || body.outcome === "unresolved") {
+    const cid = optionalText(body.clientOrderId, 64) ?? reviewedClientOrderId;
+    const bannerMessage = optionalText(body.message, 500) ?? formatReplaceUnresolvedBannerMessage(oldOrderId, cid);
+    return {
+      kind: "cancelled_unconfirmed",
+      clientOrderId: cid,
+      bannerMessage,
+      clearReview: false,
+      refreshDesk: true,
+    };
+  }
+
+  // Pre-send 4xx refusal before cancel was ever sent
+  if (httpStatus >= 400 && httpStatus < 500) {
+    const errorCode = typeof body.error === "string" ? body.error.trim() : "";
+    if (EXPLICIT_PRE_SEND_REFUSAL_CODES.has(errorCode)) {
+      const classified = classifyPlaceOrderResponse(input);
+      if (classified.kind === "not_sent") {
+        return classified;
+      }
+    }
+  }
+
+  return {
+    kind: "cancelled_unconfirmed",
+    clientOrderId: reviewedClientOrderId,
+    bannerMessage: formatReplaceUnresolvedBannerMessage(oldOrderId, reviewedClientOrderId),
+    clearReview: false,
+    refreshDesk: true,
+  };
+}
+
 export const ACCOUNT_CHANGED_CONFIRMATION_MESSAGE = "Account changed — check the orders again";
 
 export type ConnectionBinding = {
@@ -1125,6 +1515,8 @@ export type OrderReviewSnapshot = {
   accountId: string;
   generation: string;
   env: "paper" | "live" | "unknown";
+  /** Present when reviewing a replacement of an open order. */
+  replaceOrderId?: string;
 };
 
 /** True when the desk's active accountId or connection generation no longer matches a captured snapshot. */

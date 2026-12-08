@@ -61,6 +61,10 @@ export type DeskOrder = {
   remaining: number;
   /** "2.65", "Stop 8.25", "Stop 12.40 · Lmt 12.55", "1.98 – 2.70" (low – high), "MKT". */
   price: string;
+  /** Numeric limit price when present (used when loading an open order into the ticket for editing). */
+  limitPrice?: number | null;
+  /** Numeric stop price when present (used when loading an open order into the ticket for editing). */
+  stopPrice?: number | null;
   route: string;
   status: DeskOrderStatus;
   placedAt: string | null;
@@ -208,6 +212,8 @@ export function deskFromTradeZero(feed: TradeZeroFeed): DeskView {
       filled: qty - remaining,
       remaining,
       price: orderPriceLabel(o),
+      limitPrice: o.limitPrice,
+      stopPrice: o.stopPrice,
       route: o.route,
       status: STATUSES[o.orderStatus] ?? "Working",
       placedAt: o.createdDate ?? null,

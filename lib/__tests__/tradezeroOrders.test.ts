@@ -258,6 +258,7 @@ import { GET as deskGET } from "@/app/api/chat/trading-desk/route";
 import { POST as orderPOST } from "@/app/api/trading-desk/tradezero/order/route";
 import { GET as orderGET, DELETE as orderDELETE } from "@/app/api/trading-desk/tradezero/order/[clientOrderId]/route";
 import { POST as clearPOST } from "@/app/api/trading-desk/tradezero/order/[clientOrderId]/clear/route";
+import { POST as replacePOST } from "@/app/api/trading-desk/tradezero/order/[clientOrderId]/replace/route";
 import { POST as cancelAllPOST } from "@/app/api/trading-desk/tradezero/orders/cancel-all/route";
 import { GET as routesGET } from "@/app/api/trading-desk/tradezero/routes/route";
 import { CHAT_OWNER_ENV } from "@/lib/chatOwner";
@@ -282,17 +283,24 @@ import {
   canPlaceNewOrder,
   checkTradeZeroOrderLimits,
   classifyPlaceOrderResponse,
+  classifyReplaceOrderResponse,
   clearUnresolvedOrderAfterConfirm,
   createUnresolvedOrderState,
+  defaultTradeZeroTimeInForce,
   extractTradeZeroOrderStatuses,
   formatOrderOutcomeMessage,
   formatOrderReviewSentence,
+  formatReplaceOrderReviewSentence,
+  formatReplaceUnresolvedBannerMessage,
   formatUnresolvedOrderBannerMessage,
   generateClientOrderId,
   hasConnectionBindingChanged,
+  isOrderTypeTifValid,
+  openOrderToTicketDraft,
   parseTradeZeroOrderResult,
   parseTradeZeroRoutes,
   pickDefaultTradeZeroRoute,
+  positionToTicketFill,
   readTradeZeroOrderLimits,
   reconcileCancelAllConfirmation,
   reconcileCancelOrderConfirmation,
@@ -1464,10 +1472,12 @@ describe("#613 gates, seal rotation, and source safety checks", () => {
     for (const rel of [
       "lib/tradeZeroOrders.ts",
       "lib/tradeZeroOrderLog.ts",
+      "lib/tradeZeroPlaceOrder.ts",
       "lib/tradeZeroTradeServer.ts",
       "app/api/trading-desk/tradezero/order/route.ts",
       "app/api/trading-desk/tradezero/order/[clientOrderId]/route.ts",
       "app/api/trading-desk/tradezero/order/[clientOrderId]/clear/route.ts",
+      "app/api/trading-desk/tradezero/order/[clientOrderId]/replace/route.ts",
       "app/api/trading-desk/tradezero/orders/cancel-all/route.ts",
       "app/api/trading-desk/tradezero/routes/route.ts",
     ]) {
@@ -2387,5 +2397,511 @@ describe("#613 review round 3 fixes", () => {
     const none = await actualLog.clearUnconfirmedTradeZeroOrder({ userId: ROB, clientOrderId: "rb-a" }, db as never, () => {});
     expect(none.status).toBe("not_unconfirmed");
     expect(filters).toHaveLength(0);
+  });
+});
+
+describe("#615 Day+ default outside regular hours", () => {
+  const routeWithDayPlus: TradeZeroRouteInfo = {
+    routeName: "SMART",
+    orderTypes: ["Market", "Limit", "Stop", "StopLimit"],
+    securityTypes: ["Stock"],
+    timesInForce: ["Day", "Day_Plus", "GoodTillCancel", "GTC_Plus"],
+  };
+  const routeWithoutDayPlus: TradeZeroRouteInfo = {
+    routeName: "NSDQ",
+    orderTypes: ["Market", "Limit", "Stop", "StopLimit"],
+    securityTypes: ["Stock"],
+    timesInForce: ["Day", "GoodTillCancel"],
+  };
+
+  it("switches at exact 09:29:59 / 09:30:00 and 15:59:59 / 16:00:00 ET boundaries, weekends, and March/November DST dates", () => {
+    // Winter (EST = UTC-5): Tuesday 2026-12-08
+    expect(defaultTradeZeroTimeInForce(new Date("2026-12-08T14:29:59Z"), "Limit", routeWithDayPlus)).toBe("Day_Plus"); // 09:29:59 ET
+    expect(defaultTradeZeroTimeInForce(new Date("2026-12-08T14:30:00Z"), "Limit", routeWithDayPlus)).toBe("Day"); // 09:30:00 ET
+    expect(defaultTradeZeroTimeInForce(new Date("2026-12-08T20:59:59Z"), "Limit", routeWithDayPlus)).toBe("Day"); // 15:59:59 ET
+    expect(defaultTradeZeroTimeInForce(new Date("2026-12-08T21:00:00Z"), "Limit", routeWithDayPlus)).toBe("Day_Plus"); // 16:00:00 ET
+
+    // Saturday (even at 11:00 ET) -> Day_Plus
+    expect(defaultTradeZeroTimeInForce(new Date("2026-12-12T16:00:00Z"), "Limit", routeWithDayPlus)).toBe("Day_Plus");
+    // Sunday -> Day_Plus
+    expect(defaultTradeZeroTimeInForce(new Date("2026-12-13T16:00:00Z"), "StopLimit", routeWithDayPlus)).toBe("Day_Plus");
+
+    // DST Spring Forward: 2026-03-08 02:00 EST -> 03:00 EDT (UTC-4)
+    // Friday before spring-forward (EST = UTC-5): 14:29:59Z = 09:29:59 ET, 14:30:00Z = 09:30:00 ET
+    expect(defaultTradeZeroTimeInForce(new Date("2026-03-06T14:29:59Z"), "Limit", routeWithDayPlus)).toBe("Day_Plus");
+    expect(defaultTradeZeroTimeInForce(new Date("2026-03-06T14:30:00Z"), "Limit", routeWithDayPlus)).toBe("Day");
+    // Monday after spring-forward (EDT = UTC-4): 13:29:59Z = 09:29:59 ET, 13:30:00Z = 09:30:00 ET, 19:59:59Z = 15:59:59 ET, 20:00:00Z = 16:00:00 ET
+    expect(defaultTradeZeroTimeInForce(new Date("2026-03-09T13:29:59Z"), "Limit", routeWithDayPlus)).toBe("Day_Plus");
+    expect(defaultTradeZeroTimeInForce(new Date("2026-03-09T13:30:00Z"), "Limit", routeWithDayPlus)).toBe("Day");
+    expect(defaultTradeZeroTimeInForce(new Date("2026-03-09T19:59:59Z"), "Limit", routeWithDayPlus)).toBe("Day");
+    expect(defaultTradeZeroTimeInForce(new Date("2026-03-09T20:00:00Z"), "Limit", routeWithDayPlus)).toBe("Day_Plus");
+
+    // DST Fall Back: 2026-11-01 02:00 EDT -> 01:00 EST (UTC-5)
+    // Friday before fall-back (EDT = UTC-4): 13:30:00Z = 09:30:00 ET, 20:00:00Z = 16:00:00 ET
+    expect(defaultTradeZeroTimeInForce(new Date("2026-10-30T13:30:00Z"), "Limit", routeWithDayPlus)).toBe("Day");
+    expect(defaultTradeZeroTimeInForce(new Date("2026-10-30T20:00:00Z"), "Limit", routeWithDayPlus)).toBe("Day_Plus");
+    // Monday after fall-back (EST = UTC-5): 14:29:59Z = 09:29:59 ET, 14:30:00Z = 09:30:00 ET, 20:59:59Z = 15:59:59 ET, 21:00:00Z = 16:00:00 ET
+    expect(defaultTradeZeroTimeInForce(new Date("2026-11-02T14:29:59Z"), "Limit", routeWithDayPlus)).toBe("Day_Plus");
+    expect(defaultTradeZeroTimeInForce(new Date("2026-11-02T14:30:00Z"), "Limit", routeWithDayPlus)).toBe("Day");
+    expect(defaultTradeZeroTimeInForce(new Date("2026-11-02T20:59:59Z"), "Limit", routeWithDayPlus)).toBe("Day");
+    expect(defaultTradeZeroTimeInForce(new Date("2026-11-02T21:00:00Z"), "Limit", routeWithDayPlus)).toBe("Day_Plus");
+  });
+
+  it("keeps Day for Market and Stop orders and for routes without Day_Plus", () => {
+    const afterHours = new Date("2026-12-08T22:00:00Z"); // 17:00 ET
+    expect(defaultTradeZeroTimeInForce(afterHours, "Market", routeWithDayPlus)).toBe("Day");
+    expect(defaultTradeZeroTimeInForce(afterHours, "Stop", routeWithDayPlus)).toBe("Day");
+    expect(defaultTradeZeroTimeInForce(afterHours, "Limit", routeWithDayPlus)).toBe("Day_Plus");
+    expect(defaultTradeZeroTimeInForce(afterHours, "StopLimit", routeWithDayPlus)).toBe("Day_Plus");
+
+    // Route without Day_Plus stays Day even outside regular hours
+    expect(defaultTradeZeroTimeInForce(afterHours, "Limit", routeWithoutDayPlus)).toBe("Day");
+    expect(defaultTradeZeroTimeInForce(afterHours, "StopLimit", routeWithoutDayPlus)).toBe("Day");
+
+    // Helper validity checks for manual TIF preservation
+    expect(isOrderTypeTifValid("Limit", "GoodTillCancel", routeWithDayPlus)).toBe(true);
+    expect(isOrderTypeTifValid("Market", "GoodTillCancel", routeWithDayPlus)).toBe(false);
+    expect(isOrderTypeTifValid("Market", "Day_Plus", routeWithDayPlus)).toBe(false);
+    expect(isOrderTypeTifValid("Stop", "Day_Plus", routeWithDayPlus)).toBe(false);
+    expect(isOrderTypeTifValid("Limit", "Day_Plus", routeWithoutDayPlus)).toBe(false);
+  });
+});
+
+describe("#615 Position -> ticket and open order -> ticket pure mappings", () => {
+  it("maps long positions to Sell and short positions to Cover with absolute share count", () => {
+    expect(positionToTicketFill({ symbol: " aapl ", side: "Long", shares: 250 })).toEqual({
+      symbol: "AAPL",
+      action: "Sell",
+      shares: "250",
+    });
+    expect(positionToTicketFill({ symbol: "nvda", side: "Short", shares: -400 })).toEqual({
+      symbol: "NVDA",
+      action: "Cover",
+      shares: "400",
+    });
+  });
+
+  it("maps open orders (both DeskOrder and raw side/openClose shapes) into ticket edit drafts using remaining/leaves quantity", () => {
+    // DeskOrder: partially filled Stop Limit Cover order
+    expect(
+      openOrderToTicketDraft({
+        id: "rb-open-1",
+        symbol: "tsla",
+        side: "Cover",
+        type: "Stop Limit",
+        tif: "GTC+",
+        qty: 300,
+        remaining: 120,
+        limitPrice: 12.55,
+        stopPrice: 12.4,
+        price: "Stop 12.40 · Lmt 12.55",
+        route: "SMART",
+      }),
+    ).toEqual({
+      editingOrderId: "rb-open-1",
+      action: "Cover",
+      symbol: "TSLA",
+      shares: "120",
+      orderType: "StopLimit",
+      limitPrice: "12.55",
+      stopPrice: "12.40",
+      timeInForce: "GTC_Plus",
+      route: "SMART",
+    });
+
+    // Raw TradeZero side + openClose + leavesQuantity + sub-$1 limit price
+    expect(
+      openOrderToTicketDraft({
+        clientOrderId: "TZ-77",
+        symbol: "PENN",
+        side: "Sell",
+        openClose: "Open",
+        orderType: "Limit",
+        timeInForce: "Day_Plus",
+        orderQuantity: 1000,
+        leavesQuantity: 600,
+        limitPrice: 0.7425,
+        route: "ARCA",
+      }),
+    ).toEqual({
+      editingOrderId: "TZ-77",
+      action: "Short",
+      symbol: "PENN",
+      shares: "600",
+      orderType: "Limit",
+      limitPrice: "0.7425",
+      stopPrice: "",
+      timeInForce: "Day_Plus",
+      route: "ARCA",
+    });
+
+    // Fallback parsing from formatted price label when numeric prices are omitted
+    expect(
+      openOrderToTicketDraft({
+        id: "rb-open-3",
+        symbol: "AAPL",
+        side: "Buy",
+        openClose: "Close",
+        type: "Stop",
+        tif: "Day",
+        remaining: 50,
+        price: "Stop 1,025.50",
+        route: "PAPER",
+      }),
+    ).toEqual({
+      editingOrderId: "rb-open-3",
+      action: "Cover",
+      symbol: "AAPL",
+      shares: "50",
+      orderType: "Stop",
+      limitPrice: "",
+      stopPrice: "1025.50",
+      timeInForce: "Day",
+      route: "PAPER",
+    });
+
+    // Replace review sentence starts with "Replace order <id> with: …"
+    const validated = validateTradeZeroOrder(makeOrder({ symbol: "AAPL", limitPrice: 186.25, route: "SMART" }));
+    expect(validated.ok).toBe(true);
+    if (validated.ok) {
+      expect(formatReplaceOrderReviewSentence("rb-old-1", validated.order, "paper", "PAPER-1")).toBe(
+        "Replace order rb-old-1 with: Buy 100 AAPL at a limit of $186.25, good for the day, route SMART, paper account PAPER-1",
+      );
+    }
+  });
+});
+
+describe("#615 Replace open order route (POST /api/trading-desk/tradezero/order/[clientOrderId]/replace)", () => {
+  const replaceUrl = (id = "rb-old-1") =>
+    `https://chat.robbooker.com/api/trading-desk/tradezero/order/${id}/replace`;
+
+  it("enforces origin and owner gates and returns 409 on accountId/generation mismatch with 0 relay calls", async () => {
+    seedConnection({ accountId: "PAPER-1", generation: GEN_1 });
+    seedPaperRoutes();
+
+    // Cross-origin -> 403, 0 relay calls
+    const badOrigin = await replacePOST(
+      new NextRequest(replaceUrl(), {
+        method: "POST",
+        headers: { host: "chat.robbooker.com", origin: "https://evil.example.test" },
+        body: makePlaceBody({ clientOrderId: "rb-new-1" }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-old-1" }) },
+    );
+    expect(badOrigin.status).toBe(403);
+
+    // Non-owner -> 404, 0 relay calls
+    auth.mockResolvedValueOnce({ ...rob, user: { ...rob.user, id: OTHER } });
+    const nonOwner = await replacePOST(
+      sameOriginReq(replaceUrl(), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-new-1" }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-old-1" }) },
+    );
+    expect(nonOwner.status).toBe(404);
+
+    // Wrong generation -> 409, 0 relay calls
+    const wrongGen = await replacePOST(
+      sameOriginReq(replaceUrl(), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-new-1" }, { accountId: "PAPER-1", generation: GEN_2 }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-old-1" }) },
+    );
+    expect(wrongGen.status).toBe(409);
+    expect((await wrongGen.json()).message).toBe(ACCOUNT_MISMATCH_MESSAGE);
+
+    // Wrong accountId -> 409, 0 relay calls
+    const wrongAcct = await replacePOST(
+      sameOriginReq(replaceUrl(), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-new-1" }, { accountId: "PAPER-2", generation: GEN_1 }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-old-1" }) },
+    );
+    expect(wrongAcct.status).toBe(409);
+    expect((await wrongAcct.json()).message).toBe(ACCOUNT_MISMATCH_MESSAGE);
+
+    expect(tradeRelayMock).not.toHaveBeenCalled();
+  });
+
+  it("outcome 1 (replaced): cancels old order, places new order, logs both steps, and forwards rotated seal", async () => {
+    seedConnection({ accountId: "PAPER-1", generation: GEN_1 });
+    seedPaperRoutes();
+
+    tradeRelayMock
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        sealed: "v1.rotated.after.cancel",
+        accessExpiresAt: 1_750_000_900_000,
+        data: { clientOrderId: "rb-old-1", orderStatus: "Canceled", symbol: "AAPL", orderQuantity: 100 },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: { clientOrderId: "TZ-NEW-1", orderStatus: "New", symbol: "AAPL", orderQuantity: 150, limitPrice: 186 },
+      });
+
+    const res = await replacePOST(
+      sameOriginReq(replaceUrl("rb-old-1"), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-new-1", orderQuantity: 150, limitPrice: 186 }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-old-1" }) },
+    );
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({
+      ok: true,
+      outcome: "replaced",
+      message: "Order updated.",
+      cancelledOrderId: "rb-old-1",
+      clientOrderId: "TZ-NEW-1",
+    });
+
+    // Exactly one cancel and one place relay call; place receives the rotated seal from cancel
+    expect(tradeRelayMock.mock.calls.map((c) => c[0].action)).toEqual(["cancel", "place"]);
+    expect(tradeRelayMock.mock.calls[0][0].clientOrderId).toBe("rb-old-1");
+    expect(tradeRelayMock.mock.calls[1][0].sealed).toBe("v1.rotated.after.cancel");
+    expect(tradeRelayMock.mock.calls[1][0].order.clientOrderId).toBe("rb-new-1");
+
+    // Both cancel row and place row logged in chat_tradezero_order_log
+    expect(orderLogState.rows.map((r) => r.action)).toEqual(["cancel", "place"]);
+    expect(orderLogState.rows[0]).toMatchObject({ action: "cancel", clientOrderId: "rb-old-1", resultStatus: "Canceled", httpStatus: 200 });
+    expect(orderLogState.rows[1]).toMatchObject({ action: "place", clientOrderId: "rb-new-1", tzClientOrderId: "TZ-NEW-1", resultStatus: "New", httpStatus: 200 });
+
+    // UI classifier confirms replaced
+    expect(
+      classifyReplaceOrderResponse({
+        httpStatus: 200,
+        body,
+        reviewedClientOrderId: "rb-new-1",
+        oldOrderId: "rb-old-1",
+      }),
+    ).toEqual({
+      kind: "replaced",
+      clientOrderId: "TZ-NEW-1",
+      feedback: { kind: "ok", headline: "Order updated.", detail: "Order ID TZ-NEW-1" },
+    });
+  });
+
+  it("outcome 2 (cancel_failed): cancel 404 or non-2xx places nothing (1 cancel, 0 place) with exact messages", async () => {
+    seedConnection({ accountId: "PAPER-1", generation: GEN_1 });
+    seedPaperRoutes();
+
+    // Cancel 404 -> nothing placed, exact 404 copy
+    tradeRelayMock.mockResolvedValueOnce({
+      ok: false,
+      notFound: true,
+      retry: false,
+      status: 404,
+      error: "not_found",
+    });
+
+    const r404 = await replacePOST(
+      sameOriginReq(replaceUrl("rb-gone-1"), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-new-404" }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-gone-1" }) },
+    );
+    expect(r404.status).toBe(404);
+    const b404 = await r404.json();
+    expect(b404).toMatchObject({
+      ok: false,
+      outcome: "cancel_failed",
+      error: "order_not_found",
+      message: "That order is already filled or finished.",
+    });
+    expect(tradeRelayMock.mock.calls.map((c) => c[0].action)).toEqual(["cancel"]);
+    expect(orderLogState.rows.map((r) => r.action)).toEqual(["cancel"]);
+
+    // Cancel 403 -> nothing placed, "That order couldn't be changed: <reason>. It was left as it was."
+    tradeRelayMock.mockReset();
+    orderLogState.rows.length = 0;
+    tradeRelayMock.mockResolvedValueOnce({
+      ok: false,
+      retry: false,
+      status: 403,
+      error: "tradezero_error",
+      text: "Cancel rejected by venue",
+    });
+
+    const r403 = await replacePOST(
+      sameOriginReq(replaceUrl("rb-locked-1"), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-new-403" }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-locked-1" }) },
+    );
+    expect(r403.status).toBe(403);
+    const b403 = await r403.json();
+    expect(b403).toMatchObject({
+      ok: false,
+      outcome: "cancel_failed",
+      message: "That order couldn't be changed: Cancel rejected by venue. It was left as it was.",
+    });
+    expect(tradeRelayMock.mock.calls.map((c) => c[0].action)).toEqual(["cancel"]);
+    expect(orderLogState.rows.map((r) => r.action)).toEqual(["cancel"]);
+  });
+
+  it("outcome 3 (cancelled_not_replaced): cancel ok then TradeZero rejects new order (200 Rejected or 400)", async () => {
+    seedConnection({ accountId: "PAPER-1", generation: GEN_1 });
+    seedPaperRoutes();
+
+    // Case A: TradeZero answers 200 with orderStatus "Rejected"
+    tradeRelayMock
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: { clientOrderId: "rb-old-rej1", orderStatus: "Canceled" },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: { clientOrderId: "rb-new-rej1", orderStatus: "Rejected", text: "R23: Insufficient buying power" },
+      });
+
+    const r1 = await replacePOST(
+      sameOriginReq(replaceUrl("rb-old-rej1"), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-new-rej1" }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-old-rej1" }) },
+    );
+    expect(r1.status).toBe(200);
+    const b1 = await r1.json();
+    expect(b1).toMatchObject({
+      ok: false,
+      outcome: "cancelled_not_replaced",
+      cancelledOrderId: "rb-old-rej1",
+      clientOrderId: "rb-new-rej1",
+      message:
+        "The old order was cancelled, but TradeZero rejected the new one: R23: Insufficient buying power. No order is working now.",
+    });
+    expect(tradeRelayMock.mock.calls.map((c) => c[0].action)).toEqual(["cancel", "place"]);
+    expect(orderLogState.rows.map((r) => r.action)).toEqual(["cancel", "place"]);
+    expect(orderLogState.rows[1].resultStatus).toBe("Rejected");
+
+    // Case B: TradeZero answers HTTP 400 on place
+    tradeRelayMock.mockReset();
+    orderLogState.rows.length = 0;
+    tradeRelayMock
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: { clientOrderId: "rb-old-rej2", orderStatus: "Canceled" },
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        retry: false,
+        status: 400,
+        error: "tradezero_error",
+        text: "Invalid limit price",
+      });
+
+    const r2 = await replacePOST(
+      sameOriginReq(replaceUrl("rb-old-rej2"), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-new-rej2" }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-old-rej2" }) },
+    );
+    expect(r2.status).toBe(400);
+    const b2 = await r2.json();
+    expect(b2).toMatchObject({
+      ok: false,
+      outcome: "cancelled_not_replaced",
+      message:
+        "The old order was cancelled, but TradeZero rejected the new one: Invalid limit price. No order is working now.",
+    });
+    expect(tradeRelayMock.mock.calls.map((c) => c[0].action)).toEqual(["cancel", "place"]);
+    expect(orderLogState.rows.map((r) => r.action)).toEqual(["cancel", "place"]);
+  });
+
+  it("outcome 4 (cancelled_unconfirmed): cancel ok then new order uncertain/unresolved uses lookup flow and blocks subsequent placements", async () => {
+    vi.useFakeTimers();
+    seedConnection({ accountId: "PAPER-1", generation: GEN_1 });
+    seedPaperRoutes();
+
+    tradeRelayMock
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: { clientOrderId: "rb-old-unc", orderStatus: "Canceled" },
+      })
+      .mockResolvedValueOnce({ ok: false, uncertain: true, status: 0, clientOrderId: "rb-new-unc" })
+      .mockResolvedValueOnce({ ok: false, notFound: true, found: false, retry: false, status: 404, error: "not_found" })
+      .mockResolvedValueOnce({ ok: false, notFound: true, found: false, retry: false, status: 404, error: "not_found" })
+      .mockResolvedValueOnce({ ok: false, notFound: true, found: false, retry: false, status: 404, error: "not_found" });
+
+    const p = replacePOST(
+      sameOriginReq(replaceUrl("rb-old-unc"), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-new-unc" }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-old-unc" }) },
+    );
+    await vi.runAllTimersAsync();
+    const res = await p;
+
+    expect(res.status).toBe(504);
+    const body = await res.json();
+    expect(body).toMatchObject({
+      ok: false,
+      outcome: "cancelled_unconfirmed",
+      cancelledOrderId: "rb-old-unc",
+      clientOrderId: "rb-new-unc",
+      message: formatReplaceUnresolvedBannerMessage("rb-old-unc", "rb-new-unc"),
+    });
+    expect(body.message).toContain("old order");
+    expect(body.message).toContain("cancelled");
+
+    // Exactly 1 cancel, 1 place, and 3 getOrder lookups (never resends place)
+    expect(tradeRelayMock.mock.calls.map((c) => c[0].action)).toEqual([
+      "cancel",
+      "place",
+      "getOrder",
+      "getOrder",
+      "getOrder",
+    ]);
+    expect(orderLogState.rows.map((r) => r.action)).toEqual(["cancel", "place"]);
+    expect(orderLogState.rows[1]).toMatchObject({
+      action: "place",
+      clientOrderId: "rb-new-unc",
+      resultStatus: "unresolved",
+      httpStatus: 0,
+    });
+
+    // While unresolved, a subsequent replace is blocked BEFORE cancelling (0 relay calls)
+    tradeRelayMock.mockReset();
+    const blocked = await replacePOST(
+      sameOriginReq(replaceUrl("rb-other-old"), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-other-new" }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-other-old" }) },
+    );
+    expect(blocked.status).toBe(409);
+    expect((await blocked.json()).error).toBe("unconfirmed_order");
+    expect(tradeRelayMock).not.toHaveBeenCalled();
+
+    // UI classifier maps cancelled_unconfirmed and network errors to unresolved state with cancelled copy
+    expect(
+      classifyReplaceOrderResponse({
+        httpStatus: 504,
+        body,
+        reviewedClientOrderId: "rb-new-unc",
+        oldOrderId: "rb-old-unc",
+      }),
+    ).toMatchObject({
+      kind: "cancelled_unconfirmed",
+      clientOrderId: "rb-new-unc",
+      clearReview: false,
+      refreshDesk: true,
+    });
   });
 });
