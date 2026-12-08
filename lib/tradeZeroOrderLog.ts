@@ -548,6 +548,9 @@ export async function findUnconfirmedTradeZeroOrder(
 
 export type ReconcileOrderStatusParams = {
   userId: string;
+  /** The account and paper/live the evidence came from; only that account's row is touched. */
+  accountId: string;
+  env: TradeZeroEnv;
   clientOrderId: string;
   orderStatus: string;
   tzClientOrderId?: string | null;
@@ -566,7 +569,8 @@ export async function reconcileTradeZeroOrderStatus(
 ): Promise<"updated" | "noop" | "unavailable"> {
   const cleanedId = cleanText(params.clientOrderId, 64);
   const cleanedStatus = cleanText(params.orderStatus, 64);
-  if (!cleanedId || !cleanedStatus) return "noop";
+  const scopeAccount = cleanText(params.accountId, 40);
+  if (!cleanedId || !cleanedStatus || !scopeAccount || (params.env !== "paper" && params.env !== "live")) return "noop";
   if ((UNCONFIRMED_ORDER_STATUSES as readonly string[]).includes(cleanedStatus.toLowerCase())) {
     return "noop";
   }
@@ -596,6 +600,8 @@ export async function reconcileTradeZeroOrderStatus(
       .update(update)
       .eq("user_id", params.userId)
       .eq("action", "place")
+      .eq("account_id", scopeAccount)
+      .eq("env", params.env)
       .eq("client_order_id", cleanedId)
       .in("result_status", [...UNCONFIRMED_ORDER_STATUSES])
       .select("id");
@@ -621,6 +627,8 @@ export async function reconcileTradeZeroOrderStatus(
       .update(update)
       .eq("user_id", params.userId)
       .eq("action", "place")
+      .eq("account_id", scopeAccount)
+      .eq("env", params.env)
       .eq("tz_client_order_id", cleanedId)
       .in("result_status", [...UNCONFIRMED_ORDER_STATUSES])
       .select("id");
@@ -656,10 +664,12 @@ export async function reconcileTradeZeroOrderStatus(
 export async function reconcileTradeZeroOpenOrders(
   userId: string,
   foundOrders: ReadonlyArray<{ clientOrderId: string; orderStatus: string; text?: string | null }>,
+  /** The account and paper/live these orders were read from. */
+  scope: { accountId: string; env: TradeZeroEnv },
   db: SupabaseClient | null = createChatAdminClient(),
   log: (line: string) => void = (line) => console.warn(line),
 ): Promise<number> {
-  if (!db || foundOrders.length === 0) return 0;
+  if (!db || foundOrders.length === 0 || !scope?.accountId) return 0;
 
   const byId = new Map<string, { orderStatus: string; text?: string | null }>();
   for (const item of foundOrders) {
@@ -677,6 +687,8 @@ export async function reconcileTradeZeroOpenOrders(
       .select(LOG_SELECT_COLUMNS)
       .eq("user_id", userId)
       .eq("action", "place")
+      .eq("account_id", scope.accountId)
+      .eq("env", scope.env)
       .in("result_status", [...UNCONFIRMED_ORDER_STATUSES]);
 
     if (error || !Array.isArray(data) || data.length === 0) {
@@ -696,6 +708,8 @@ export async function reconcileTradeZeroOpenOrders(
       const res = await reconcileTradeZeroOrderStatus(
         {
           userId,
+          accountId: scope.accountId,
+          env: scope.env,
           clientOrderId: targetId,
           orderStatus: match.orderStatus,
           resultText: match.text ?? null,
@@ -832,6 +846,38 @@ export async function clearUnconfirmedTradeZeroOrder(
         reason: "update_exception",
       }),
     );
+    return { status: "unavailable" };
+  }
+}
+
+/**
+ * Reads the user's logged `place` row for an order id (or TradeZero's rewritten id). Used to look an
+ * order up on the account it was actually sent for, never an account the browser names.
+ */
+export async function findTradeZeroPlaceLogRow(
+  userId: string,
+  clientOrderId: string,
+  db: SupabaseClient | null = createChatAdminClient(),
+): Promise<{ status: "found"; row: TradeZeroOrderLogRow } | { status: "none" } | { status: "unavailable" }> {
+  const cleanedId = cleanText(clientOrderId, 64);
+  if (!cleanedId) return { status: "none" };
+  if (!db) return { status: "unavailable" };
+  try {
+    for (const col of ["client_order_id", "tz_client_order_id"]) {
+      const { data, error } = await db
+        .from(TABLE)
+        .select(LOG_SELECT_COLUMNS)
+        .eq("user_id", userId)
+        .eq("action", "place")
+        .eq(col, cleanedId)
+        .order("created_at", { ascending: false })
+        .limit(1);
+      if (error) return { status: "unavailable" };
+      const row = Array.isArray(data) && data.length > 0 ? parseLogRow(data[0]) : null;
+      if (row) return { status: "found", row };
+    }
+    return { status: "none" };
+  } catch {
     return { status: "unavailable" };
   }
 }

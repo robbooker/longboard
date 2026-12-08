@@ -4,9 +4,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
-import { TRADEZERO_ACCOUNT_ID_RE, canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
+import { canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
 import { invalidateTradeZeroOrdersCache } from "@/lib/tradeZeroDesk";
-import { clearUnconfirmedTradeZeroOrder, writeTradeZeroOrderLog } from "@/lib/tradeZeroOrderLog";
+import { clearUnconfirmedTradeZeroOrder, findTradeZeroPlaceLogRow, writeTradeZeroOrderLog } from "@/lib/tradeZeroOrderLog";
 import { TRADEZERO_ORDER_PATH_ID_RE } from "@/lib/tradeZeroOrders";
 import { readTradeZeroConnection } from "@/lib/tradeZeroStore";
 import { verifyConnectionBinding } from "@/lib/tradeZeroTradeServer";
@@ -85,9 +85,19 @@ export async function POST(
 
   // Clear only the order logged for the account it was sent for (the client names it; the log
   // filter refuses any other account's order).
-  const orderAccountRaw = typeof bodyObj.orderAccountId === "string" ? bodyObj.orderAccountId : null;
+  const logged = await findTradeZeroPlaceLogRow(auth.user.id, clientOrderId);
+  if (logged.status === "unavailable") {
+    return json(
+      { ok: false, error: "order_log_unavailable", message: "Can't update the order log right now — try again." },
+      503,
+    );
+  }
   const orderAccountId =
-    orderAccountRaw && TRADEZERO_ACCOUNT_ID_RE.test(orderAccountRaw) ? orderAccountRaw : connection.accountId;
+    // The owner's explicit "I've checked TradeZero" clears the logged order on its own account, even if
+    // it was sent on the other (paper/live) connection, so a switch never leaves them stuck.
+    logged.status === "found" && logged.row.accountId
+      ? logged.row.accountId
+      : connection.accountId;
   const cleared = await clearUnconfirmedTradeZeroOrder({
     userId: auth.user.id,
     clientOrderId,

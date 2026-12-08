@@ -222,6 +222,18 @@ vi.mock("@/lib/tradeZeroOrderLog", async (importOriginal) => {
         return count;
       },
     ),
+    findTradeZeroPlaceLogRow: vi.fn(async (userId: string, clientOrderId: string) => {
+      if (orderLogState.unavailable) return { status: "unavailable" as const };
+      const hit = [...orderLogState.rows]
+        .reverse()
+        .find(
+          (r) =>
+            r.userId === userId &&
+            r.action === "place" &&
+            (r.clientOrderId === clientOrderId || r.tzClientOrderId === clientOrderId),
+        );
+      return hit ? { status: "found" as const, row: toRow(hit) } : { status: "none" as const };
+    }),
     clearUnconfirmedTradeZeroOrder: vi.fn(
       async (params: { userId: string; clientOrderId: string; accountId?: string | null }) => {
         if (orderLogState.unavailable) return { status: "unavailable" as const };
@@ -2020,9 +2032,24 @@ describe("#613 Round 3 Gap A: Server-side unconfirmed-order block, reconcile, cl
     }
     expect(db.rows[0].result_status).toBe("unresolved");
 
+    // 2a. Evidence from ANOTHER account (or the live side) never touches this account's row
+    expect(
+      await actualLog.reconcileTradeZeroOrderStatus(
+        { userId: ROB, accountId: "PAPER-2", env: "paper", clientOrderId: "rb-stale-1", orderStatus: "Filled" },
+        db as never,
+      ),
+    ).toBe("noop");
+    expect(
+      await actualLog.reconcileTradeZeroOrderStatus(
+        { userId: ROB, accountId: "PAPER-1", env: "live", clientOrderId: "rb-stale-1", orderStatus: "Filled" },
+        db as never,
+      ),
+    ).toBe("noop");
+    expect(db.rows[0].result_status).toBe("unresolved");
+
     // 2. reconcileTradeZeroOrderStatus updates rb-stale-1 to Filled
     const rec = await actualLog.reconcileTradeZeroOrderStatus(
-      { userId: ROB, clientOrderId: "rb-stale-1", orderStatus: "Filled", tzClientOrderId: "TZ-1", httpStatus: 200 },
+      { userId: ROB, accountId: "PAPER-1", env: "paper", clientOrderId: "rb-stale-1", orderStatus: "Filled", tzClientOrderId: "TZ-1", httpStatus: 200 },
       db as never,
     );
     expect(rec).toBe("updated");
@@ -2032,7 +2059,7 @@ describe("#613 Round 3 Gap A: Server-side unconfirmed-order block, reconcile, cl
     // 3. Reconciling an already-Filled row is a noop
     expect(
       await actualLog.reconcileTradeZeroOrderStatus(
-        { userId: ROB, clientOrderId: "rb-stale-1", orderStatus: "Canceled" },
+        { userId: ROB, accountId: "PAPER-1", env: "paper", clientOrderId: "rb-stale-1", orderStatus: "Canceled" },
         db as never,
       ),
     ).toBe("noop");
@@ -2063,7 +2090,12 @@ describe("#613 Round 3 Gap A: Server-side unconfirmed-order block, reconcile, cl
     const extracted = extractTradeZeroOrderStatuses({
       orders: [{ clientOrderId: "rb-uncert-2", orderStatus: "Rejected", text: "Bad route" }],
     });
-    const count = await actualLog.reconcileTradeZeroOpenOrders(ROB, extracted, db as never);
+    // Orders read from a different account with a matching id must not reconcile this row
+    expect(
+      await actualLog.reconcileTradeZeroOpenOrders(ROB, extracted, { accountId: "PAPER-2", env: "paper" }, db as never),
+    ).toBe(0);
+    expect(db.rows[1].result_status).toBe("unresolved");
+    const count = await actualLog.reconcileTradeZeroOpenOrders(ROB, extracted, { accountId: "PAPER-1", env: "paper" }, db as never);
     expect(count).toBe(1);
     expect(db.rows[1].result_status).toBe("Rejected");
   });

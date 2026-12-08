@@ -371,6 +371,8 @@ export async function POST(request: NextRequest) {
           const headline = outcome.headline === "Working" ? "Order is working" : outcome.headline;
           await reconcileTradeZeroOrderStatus({
             userId: auth.user.id,
+            accountId: connection.accountId!,
+            env: connection.env,
             clientOrderId: order.clientOrderId,
             orderStatus: parsed.orderStatus,
             tzClientOrderId: finalId !== order.clientOrderId ? finalId : null,
@@ -475,6 +477,7 @@ export async function POST(request: NextRequest) {
     const lookup = await lookupUncertainTradeZeroOrder({
       userId: auth.user.id,
       accountId: connection.accountId!,
+      env: connection.env,
       clientOrderId: params.lookupClientOrderId,
       sealTracker,
       relayOptions: { config },

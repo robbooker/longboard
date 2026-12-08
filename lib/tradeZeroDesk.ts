@@ -454,8 +454,8 @@ async function fetchTradeZeroDeskUncached(
     // Reconcile any unconfirmed place log rows that now appear in TradeZero's orders response.
     if (ordersRes.ok && ordersRes.status < 400) {
       const foundStatuses = extractTradeZeroOrderStatuses(ordersRes.data);
-      if (foundStatuses.length > 0) {
-        await reconcileOrders(connection.userId, foundStatuses);
+      if (foundStatuses.length > 0 && activeAccountId) {
+        await reconcileOrders(connection.userId, foundStatuses, { accountId: activeAccountId, env: connection.env });
       }
     }
 

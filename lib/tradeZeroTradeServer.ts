@@ -1,3 +1,4 @@
+import type { TradeZeroEnv } from "@/lib/tradeZeroConnect";
 // #613 Shared server helpers for TradeZero trading routes:
 // compare-and-set sealed token rotation persistence, reconnect marking, uncertain-order lookup,
 // connection binding verification, and Polygon reference price checks.
@@ -263,6 +264,7 @@ const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(r
  */
 export async function lookupUncertainTradeZeroOrder(params: {
   accountId: string;
+  env: TradeZeroEnv;
   clientOrderId: string;
   sealTracker: SealTracker;
   userId?: string;
@@ -314,6 +316,8 @@ export async function lookupUncertainTradeZeroOrder(params: {
           const headline = outcome.headline === "Working" ? "Order is working" : outcome.headline;
           await reconcileOrder({
             userId: params.userId,
+            accountId: params.accountId,
+            env: params.env,
             clientOrderId: params.clientOrderId,
             orderStatus: parsed.orderStatus,
             tzClientOrderId: finalId !== params.clientOrderId ? finalId : null,

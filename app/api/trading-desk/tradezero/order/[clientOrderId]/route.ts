@@ -3,9 +3,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
-import { TRADEZERO_ACCOUNT_ID_RE, canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
+import { canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
 import { invalidateTradeZeroOrdersCache } from "@/lib/tradeZeroDesk";
-import { reconcileTradeZeroOrderStatus, writeTradeZeroOrderLog } from "@/lib/tradeZeroOrderLog";
+import { findTradeZeroPlaceLogRow, reconcileTradeZeroOrderStatus, writeTradeZeroOrderLog } from "@/lib/tradeZeroOrderLog";
 import {
   TRADEZERO_ORDER_PATH_ID_RE,
   formatOrderOutcomeMessage,
@@ -61,10 +61,21 @@ export async function GET(
     return json({ error: binding.code, message: binding.message }, 409);
   }
 
-  // Look the order up on the account it was sent for (it may not be the account open now).
-  const orderAccountParam = request.nextUrl.searchParams.get("orderAccountId");
+  // Look the order up on the account it was actually sent for, as the server's order log records it
+  // (never an account the browser names). Orders not in the log (e.g. placed elsewhere) use the
+  // account open now.
+  const logged = await findTradeZeroPlaceLogRow(auth.user.id, clientOrderId);
+  if (logged.status === "unavailable") {
+    return json({ error: "order_log_unavailable", message: "Can't check the order log right now — try again." }, 503);
+  }
+  if (logged.status === "found" && logged.row.env !== connection.env) {
+    return json(
+      { error: "account_changed", message: "That order was sent on your other TradeZero connection — reconnect it to check." },
+      409,
+    );
+  }
   const lookupAccountId =
-    orderAccountParam && TRADEZERO_ACCOUNT_ID_RE.test(orderAccountParam) ? orderAccountParam : connection.accountId;
+    logged.status === "found" && logged.row.accountId ? logged.row.accountId : connection.accountId;
 
   const sealTracker = createTradeZeroSealTracker(connection);
   const res = await tradeTradeZeroRelay(
@@ -107,6 +118,8 @@ export async function GET(
   const outcome = formatOrderOutcomeMessage(parsed);
   const reconciled = await reconcileTradeZeroOrderStatus({
     userId: auth.user.id,
+    accountId: lookupAccountId,
+    env: connection.env,
     clientOrderId,
     orderStatus: parsed.orderStatus,
     tzClientOrderId: finalId !== clientOrderId ? finalId : null,
