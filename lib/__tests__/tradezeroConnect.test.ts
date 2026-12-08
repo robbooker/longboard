@@ -283,6 +283,12 @@ describe("#612 defensive mapper with missing or unexpected fields", () => {
     expect(mapTradeZeroAccount({ accountId: "OTHER", account: { accountType: "Paper" } }, "Paper", "ACC-1").accountType).toBeNull();
     expect(mapTradeZeroAccount({ account: { account: "ACC-1", accountType: "Paper" } }, "Paper", "ACC-1").accountType).toBe("Paper");
     expect(mapTradeZeroAccount({ accountType: "Paper", account: { accountType: "Live" } }, null, "ACC-1").accountType).toBe("Live");
+    expect(
+      parseTradeZeroAccounts([{ account: "ACC-1", accountType: "Paper" }, { account: "ACC-1", accountType: "Live" }])[0].accountType,
+    ).toBe("Live");
+    expect(
+      parseTradeZeroAccounts([{ account: "ACC-1", accountType: "Paper" }, { account: "ACC-1", accountType: "Margin" }])[0].accountType,
+    ).toBeNull();
     const emptyAccount = mapTradeZeroAccount(undefined);
     expect(emptyAccount).toEqual({
       accountStatus: null,

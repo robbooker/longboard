@@ -85,7 +85,14 @@ export function parseTradeZeroAccounts(raw: unknown): Array<TradeZeroAccountSumm
   for (const row of rows) {
     if (!isObj(row)) continue;
     const id = text(row.account ?? row.accountId, 40);
-    if (!TRADEZERO_ACCOUNT_ID_RE.test(id) || seen.has(id)) continue;
+    if (!TRADEZERO_ACCOUNT_ID_RE.test(id)) continue;
+    if (seen.has(id)) {
+      // The same account listed twice with different types is never shown as Paper.
+      const first = out.find((a) => a.accountId === id);
+      const again = parseAccountType(row.accountType);
+      if (first && first.accountType !== again) first.accountType = first.accountType === "Live" || again === "Live" ? "Live" : null;
+      continue;
+    }
     seen.add(id);
     out.push({
       accountId: id,
