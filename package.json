@@ -21,6 +21,7 @@
     "chat:announce": "node --env-file-if-exists=.env.local --import tsx scripts/announce.ts",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:relay": "node --test relay/tradezero/test/",
     "test:chat-db": "node scripts/tests/chat-dm-database.mjs"
   },
   "dependencies": {
