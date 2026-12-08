@@ -276,6 +276,13 @@ describe("#612 defensive mapper with missing or unexpected fields", () => {
     expect(mapTradeZeroAccount({ accountType: "Live" }).accountType).toBe("Live");
     expect(mapTradeZeroAccount({ accountType: "Real" }, "Paper").accountType).toBe("Live");
     expect(mapTradeZeroAccount({}, "Paper").accountType).toBe("Paper");
+    // Anything that disagrees, is unrecognised, or names another account is never shown as Paper.
+    expect(mapTradeZeroAccount({ accountType: "Paper" }, "Live").accountType).toBe("Live");
+    expect(mapTradeZeroAccount({ accountType: "Margin" }, "Paper").accountType).toBeNull();
+    expect(mapTradeZeroAccount({ account: "OTHER", accountType: "Paper" }, null, "ACC-1").accountType).toBeNull();
+    expect(mapTradeZeroAccount({ accountId: "OTHER", account: { accountType: "Paper" } }, "Paper", "ACC-1").accountType).toBeNull();
+    expect(mapTradeZeroAccount({ account: { account: "ACC-1", accountType: "Paper" } }, "Paper", "ACC-1").accountType).toBe("Paper");
+    expect(mapTradeZeroAccount({ accountType: "Paper", account: { accountType: "Live" } }, null, "ACC-1").accountType).toBe("Live");
     const emptyAccount = mapTradeZeroAccount(undefined);
     expect(emptyAccount).toEqual({
       accountStatus: null,

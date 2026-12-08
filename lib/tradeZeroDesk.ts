@@ -531,6 +531,7 @@ async function fetchTradeZeroDeskUncached(
     ordersRaw,
     env: connection.env,
     listedAccountType: chosen?.accountType ?? null,
+    accountId: activeAccountId,
     updatedAt: new Date(now()).toISOString(),
     errors,
   });

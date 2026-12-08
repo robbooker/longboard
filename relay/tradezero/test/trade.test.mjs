@@ -670,6 +670,15 @@ describe("#613 relay POST /trade integration", () => {
       ["only another account is paper in the list", () => ({ status: 404, body: {} }), () => ({ status: 200, body: [{ account: "PAPER-9", accountType: "Paper" }] })],
       ["look-ups fail", () => ({ status: 500, body: "oops" }), () => ({ status: 500, body: "oops" })],
       ["unknown word", () => ({ status: 200, body: { accountType: "Margin" } }), () => ({ status: 200, body: [] })],
+      ["padded word that truncates to Paper", () => ({ status: 200, body: { accountType: `Paper${" ".repeat(19)}Live` } }), () => ({ status: 200, body: [] })],
+      ["outer id names another account", () => ({ status: 200, body: { accountId: "OTHER", account: { accountType: "Paper" } } }), () => ({ status: 200, body: [] })],
+      ["malformed account masks a mismatching id", () => ({ status: 200, body: { account: false, accountId: "OTHER", accountType: "Paper" } }), () => ({ status: 200, body: [] })],
+      ["nested and outer types disagree", () => ({ status: 200, body: { accountType: "Paper", account: { account: "2TZREAL1", accountType: "Live" } } }), () => ({ status: 200, body: [] })],
+      ["type is not a string", () => ({ status: 200, body: { accountType: { is: "Paper" } } }), () => ({ status: 200, body: [] })],
+      ["detail is an array", () => ({ status: 200, body: [{ accountType: "Paper" }] }), () => ({ status: 200, body: [] })],
+      ["detail says Paper but the list says Live", () => ({ status: 200, body: { accountType: "Paper" } }), () => ({ status: 200, body: [{ account: "2TZREAL1", accountType: "Live" }] })],
+      ["duplicate list rows disagree", () => ({ status: 200, body: {} }), () => ({ status: 200, body: [{ account: "2TZREAL1", accountType: "Paper" }, { account: "2TZREAL1", accountType: "Live" }] })],
+      ["list row names two ids", () => ({ status: 200, body: {} }), () => ({ status: 200, body: [{ account: "2TZREAL1", accountId: "OTHER", accountType: "Paper" }] })],
     ];
     for (const [label, detail, list] of scenarios) {
       tzAccountDetail = detail;
@@ -714,5 +723,36 @@ describe("#613 relay POST /trade integration", () => {
     assert.equal(routes.status, 200);
     assert.equal(tzAccountLookups.length, 0);
     assert.equal(tzRequests.length, 1);
+  });
+
+  it("12-08 paper guard: a cancel retried after a token refresh is checked again with the new token", async () => {
+    // Token A sees a Paper account; after the 401 refresh, token B's look-up says Live. The retry must not run.
+    tzAccountDetail = () => {
+      const auth = tzAccountLookups[tzAccountLookups.length - 1].headers.authorization;
+      return { status: 200, body: { accountType: auth === "Bearer access-paper-1" ? "Paper" : "Live" } };
+    };
+    tzHandler = (entry, res) => {
+      if (entry.url === "/v1/api/oauth2/jwtexchange") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ access_token: "access-B", refresh_token: "refresh-B", expires_in: 3600 }));
+        return;
+      }
+      res.writeHead(entry.headers.authorization === "Bearer access-paper-1" ? 401 : 200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ clientOrderId: "rb-abc123def456", orderStatus: "Canceled" }));
+    };
+    for (const body of [
+      { action: "cancel", sealed: makeSealed("paper"), accountId: "PAPER-9", clientOrderId: "rb-abc123def456" },
+      { action: "cancelAll", sealed: makeSealed("paper", { refresh: "refresh-paper-2" }), accountId: "PAPER-9" },
+    ]) {
+      tzRequests = [];
+      const json = await (await signedPost(relayPaperOnlyBase, "/trade", body)).json();
+      assert.equal(json.error, "live_trading_off", body.action);
+      assert.equal(json.reason, "account_not_confirmed_paper", body.action);
+      const orderCalls = tzRequests.filter((r) => r.method === "DELETE");
+      // Exactly one order call (the 401 with the old token); none with the refreshed token.
+      assert.equal(orderCalls.length, 1, body.action);
+      assert.equal(orderCalls[0].headers.authorization, "Bearer access-paper-1", body.action);
+      assert.equal(tzRequests.filter((r) => r.url === "/v1/api/oauth2/jwtexchange").length, 1, body.action);
+    }
   });
 });

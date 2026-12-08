@@ -1559,7 +1559,7 @@ function TradeZeroConnectionBar({ tradezero, accountType, onRefresh }: { tradeze
                 >
                   {tradezero.accounts.map((acc) => (
                     <option key={acc.accountId} value={acc.accountId}>
-                      {acc.accountId} ({tzTypeLabel(acc.accountType)})
+                      {acc.accountId} ({tzTypeLabel(acc.accountId === tradezero.accountId ? accountType : acc.accountType)})
                     </option>
                   ))}
                 </select>

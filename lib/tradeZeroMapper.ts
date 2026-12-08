@@ -97,14 +97,44 @@ export function parseTradeZeroAccounts(raw: unknown): Array<TradeZeroAccountSumm
   return out;
 }
 
+/**
+ * The account type the desk shows, from TradeZero's own words only (the order server makes the real
+ * decision; this keeps the label honest):
+ *  - "Live" if the detail reply or the accounts list says so;
+ *  - "Paper" only if at least one says Paper and nothing disagrees;
+ *  - null when it is missing, unrecognised, or the detail reply names a different account.
+ */
+export function resolveTradeZeroAccountType(
+  detailRaw: unknown,
+  listedType: "Paper" | "Live" | null,
+  expectedAccountId: string | null,
+): "Paper" | "Live" | null {
+  const outer = isObj(detailRaw) ? detailRaw : {};
+  const inner = isObj(outer.account) ? outer.account : outer;
+  const named = [outer.accountId, isObj(outer.account) ? undefined : outer.account, inner.account, inner.accountId]
+    .filter((v) => v !== undefined && v !== null && !isObj(v))
+    .map((v) => text(v, 40));
+  const idMismatch = expectedAccountId !== null && named.some((id) => id !== expectedAccountId);
+  const rawTypes = [outer.accountType, inner.accountType].filter((v) => v !== undefined && v !== null && text(v, 64) !== "");
+  const parsed = rawTypes.map((v) => parseAccountType(v));
+  if (listedType === "Live" || parsed.includes("Live")) return "Live";
+  if (idMismatch) return null;
+  if (parsed.some((t) => t === null)) return null;
+  return parsed[0] ?? listedType;
+}
+
 /** Maps a single account object (from /v1/api/account/{id} or /v1/api/accounts). */
-export function mapTradeZeroAccount(raw: unknown, listedType: "Paper" | "Live" | null = null): TzAccount {
+export function mapTradeZeroAccount(
+  raw: unknown,
+  listedType: "Paper" | "Live" | null = null,
+  expectedAccountId: string | null = null,
+): TzAccount {
   const unwrapped = isObj(raw) && isObj(raw.account) ? raw.account : isObj(raw) ? raw : {};
   return {
     accountStatus: text(unwrapped.accountStatus, 32) || null,
     // Only what TradeZero says. Never guessed from the Paper/Live sign-in button (12-08: a paper
     // sign-in opened a real-money account and the guess labelled it Paper).
-    accountType: parseAccountType(unwrapped.accountType) ?? listedType,
+    accountType: resolveTradeZeroAccountType(raw, listedType, expectedAccountId),
     availableCash: num(unwrapped.availableCash),
     buyingPower: num(unwrapped.buyingPower) ?? num(unwrapped.bp),
     equity: num(unwrapped.equity),
@@ -280,6 +310,8 @@ export function tradeZeroFeedFromRelay(params: {
   env: TradeZeroEnv;
   /** The type TradeZero's own accounts list gave for this account, if the detail reply omits it. */
   listedAccountType?: "Paper" | "Live" | null;
+  /** The account these replies are for; a detail reply naming another account is not trusted. */
+  accountId?: string | null;
   updatedAt: string;
   errors?: string[];
 }): TradeZeroFeed {
@@ -287,7 +319,7 @@ export function tradeZeroFeedFromRelay(params: {
   const errors = (params.errors ?? []).slice(0, 5);
   return {
     sample: false,
-    account: mapTradeZeroAccount(params.accountRaw, params.listedAccountType ?? null),
+    account: mapTradeZeroAccount(params.accountRaw, params.listedAccountType ?? null, params.accountId ?? null),
     positions,
     pnl: mapTradeZeroPnl(params.pnlRaw, positions),
     orders: mapTradeZeroOrders(params.ordersRaw),
