@@ -98,12 +98,13 @@ export function parseTradeZeroAccounts(raw: unknown): Array<TradeZeroAccountSumm
 }
 
 /** Maps a single account object (from /v1/api/account/{id} or /v1/api/accounts). */
-export function mapTradeZeroAccount(raw: unknown, fallbackEnv?: TradeZeroEnv): TzAccount {
+export function mapTradeZeroAccount(raw: unknown, listedType: "Paper" | "Live" | null = null): TzAccount {
   const unwrapped = isObj(raw) && isObj(raw.account) ? raw.account : isObj(raw) ? raw : {};
-  const fallbackType: "Paper" | "Live" | null = fallbackEnv === "live" ? "Live" : fallbackEnv === "paper" ? "Paper" : null;
   return {
     accountStatus: text(unwrapped.accountStatus, 32) || null,
-    accountType: parseAccountType(unwrapped.accountType) ?? fallbackType,
+    // Only what TradeZero says. Never guessed from the Paper/Live sign-in button (12-08: a paper
+    // sign-in opened a real-money account and the guess labelled it Paper).
+    accountType: parseAccountType(unwrapped.accountType) ?? listedType,
     availableCash: num(unwrapped.availableCash),
     buyingPower: num(unwrapped.buyingPower) ?? num(unwrapped.bp),
     equity: num(unwrapped.equity),
@@ -277,6 +278,8 @@ export function tradeZeroFeedFromRelay(params: {
   pnlRaw: unknown;
   ordersRaw: unknown;
   env: TradeZeroEnv;
+  /** The type TradeZero's own accounts list gave for this account, if the detail reply omits it. */
+  listedAccountType?: "Paper" | "Live" | null;
   updatedAt: string;
   errors?: string[];
 }): TradeZeroFeed {
@@ -284,7 +287,7 @@ export function tradeZeroFeedFromRelay(params: {
   const errors = (params.errors ?? []).slice(0, 5);
   return {
     sample: false,
-    account: mapTradeZeroAccount(params.accountRaw, params.env),
+    account: mapTradeZeroAccount(params.accountRaw, params.listedAccountType ?? null),
     positions,
     pnl: mapTradeZeroPnl(params.pnlRaw, positions),
     orders: mapTradeZeroOrders(params.ordersRaw),

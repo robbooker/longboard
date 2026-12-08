@@ -139,6 +139,11 @@ describe("#613 relay POST /trade integration", () => {
   let tzRequests = [];
   let tzHandler = null;
   let logs = [];
+  // What the fake TradeZero says each account is (12-08 paper guard). Account-type look-ups are
+  // answered here and kept out of `tzRequests`, so the order-call assertions stay exact.
+  let tzAccountLookups = [];
+  let tzAccountDetail = (accountId) => ({ status: 200, body: { account: accountId, accountType: "Paper" } });
+  let tzAccountList = () => ({ status: 200, body: [] });
 
   before(async () => {
     fakeTzServer = createServer(async (req, res) => {
@@ -151,6 +156,14 @@ describe("#613 relay POST /trade integration", () => {
         headers: req.headers,
         body: rawBody,
       };
+      const detailMatch = req.method === "GET" ? /^\/v1\/api\/account\/([^/?]+)$/.exec(req.url) : null;
+      if (detailMatch || (req.method === "GET" && req.url === "/v1/api/accounts")) {
+        tzAccountLookups.push(entry);
+        const reply = detailMatch ? tzAccountDetail(detailMatch[1]) : tzAccountList();
+        res.writeHead(reply.status, { "content-type": "application/json" });
+        res.end(typeof reply.body === "string" ? reply.body : JSON.stringify(reply.body));
+        return;
+      }
       tzRequests.push(entry);
 
       if (tzHandler) {
@@ -199,6 +212,9 @@ describe("#613 relay POST /trade integration", () => {
     tzRequests = [];
     tzHandler = null;
     logs = [];
+    tzAccountLookups = [];
+    tzAccountDetail = (accountId) => ({ status: 200, body: { account: accountId, accountType: "Paper" } });
+    tzAccountList = () => ({ status: 200, body: [] });
   });
 
   function makeSealed(env = "paper", overrides = {}) {
@@ -633,5 +649,70 @@ describe("#613 relay POST /trade integration", () => {
     for (const secret of ["old-access", "old-refresh-rot", "fresh-access-trade", "fresh-refresh-trade", reply.sealed]) {
       assert.ok(!joinedLogs.includes(secret), `log must not contain ${secret}`);
     }
+  });
+
+  it("12-08 paper guard: a paper sign-in on an account TradeZero calls Live (or can't confirm) never places, cancels or cancels all", async () => {
+    tzHandler = (entry, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ clientOrderId: "rb-abc123def456", orderStatus: "New" }));
+    };
+    const sealed = makeSealed("paper");
+    const actions = [
+      { action: "place", sealed, accountId: "2TZREAL1", order: baseOrder() },
+      { action: "cancel", sealed, accountId: "2TZREAL1", clientOrderId: "rb-abc123def456" },
+      { action: "cancelAll", sealed, accountId: "2TZREAL1" },
+    ];
+    const scenarios = [
+      ["TradeZero says Live", () => ({ status: 200, body: { account: "2TZREAL1", accountType: "Live" } }), () => ({ status: 200, body: [] })],
+      ["TradeZero says Real", () => ({ status: 200, body: { accountType: "Real" } }), () => ({ status: 200, body: [] })],
+      ["type missing everywhere", () => ({ status: 200, body: { account: "2TZREAL1" } }), () => ({ status: 200, body: [{ account: "2TZREAL1" }] })],
+      ["detail names a different account", () => ({ status: 200, body: { account: "PAPER-9", accountType: "Paper" } }), () => ({ status: 200, body: [] })],
+      ["only another account is paper in the list", () => ({ status: 404, body: {} }), () => ({ status: 200, body: [{ account: "PAPER-9", accountType: "Paper" }] })],
+      ["look-ups fail", () => ({ status: 500, body: "oops" }), () => ({ status: 500, body: "oops" })],
+      ["unknown word", () => ({ status: 200, body: { accountType: "Margin" } }), () => ({ status: 200, body: [] })],
+    ];
+    for (const [label, detail, list] of scenarios) {
+      tzAccountDetail = detail;
+      tzAccountList = list;
+      for (const body of actions) {
+        tzRequests = [];
+        const res = await signedPost(relayPaperOnlyBase, "/trade", body);
+        const json = await res.json();
+        assert.equal(json.status, 403, `${label} ${body.action}`);
+        assert.equal(json.error, "live_trading_off", `${label} ${body.action}`);
+        assert.equal(json.reason, "account_not_confirmed_paper", `${label} ${body.action}`);
+        assert.equal(tzRequests.length, 0, `${label} ${body.action}: no order call may reach TradeZero`);
+      }
+    }
+    assert.ok(logs.some((l) => JSON.parse(l).outcome === "not_confirmed_paper"));
+  });
+
+  it("12-08 paper guard: confirmed paper (detail, or the accounts list when detail omits the type) is allowed; reads are never blocked", async () => {
+    tzHandler = (entry, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      if (entry.url.endsWith("/routes")) {
+        res.end(JSON.stringify({ routes: [] }));
+        return;
+      }
+      res.end(JSON.stringify({ clientOrderId: "rb-abc123def456", orderStatus: "New" }));
+    };
+    const sealed = makeSealed("paper");
+
+    // Detail omits the type; TradeZero's accounts list says Paper for this account.
+    tzAccountDetail = () => ({ status: 200, body: { account: "PAPER-9" } });
+    tzAccountList = () => ({ status: 200, body: { accounts: [{ account: "PAPER-9", accountType: "Demo" }] } });
+    const placed = await (await signedPost(relayPaperOnlyBase, "/trade", { action: "place", sealed, accountId: "PAPER-9", order: baseOrder() })).json();
+    assert.equal(placed.status, 200);
+    assert.equal(tzRequests.length, 1);
+    assert.equal(tzRequests[0].url, "/v1/api/accounts/PAPER-9/order");
+
+    // A real-money account can still be READ (routes, getOrder): only order actions are refused.
+    tzAccountDetail = () => ({ status: 200, body: { accountType: "Live" } });
+    tzRequests = [];
+    tzAccountLookups = [];
+    const routes = await (await signedPost(relayPaperOnlyBase, "/trade", { action: "routes", sealed, accountId: "2TZREAL1" })).json();
+    assert.equal(routes.status, 200);
+    assert.equal(tzAccountLookups.length, 0);
+    assert.equal(tzRequests.length, 1);
   });
 });

@@ -272,10 +272,14 @@ describe("#612 defensive mapper with missing or unexpected fields", () => {
     expect(parseTradeZeroAccounts(null)).toEqual([]);
     expect(parseTradeZeroAccounts({ accounts: [{ account: "BAD ID!" }, { account: "ACC-1", accountType: "Paper" }, null] })).toHaveLength(1);
 
-    const emptyAccount = mapTradeZeroAccount(undefined, "paper");
+    // 12-08: the type is only ever what TradeZero says; nothing is guessed from the sign-in button.
+    expect(mapTradeZeroAccount({ accountType: "Live" }).accountType).toBe("Live");
+    expect(mapTradeZeroAccount({ accountType: "Real" }, "Paper").accountType).toBe("Live");
+    expect(mapTradeZeroAccount({}, "Paper").accountType).toBe("Paper");
+    const emptyAccount = mapTradeZeroAccount(undefined);
     expect(emptyAccount).toEqual({
       accountStatus: null,
-      accountType: "Paper",
+      accountType: null,
       availableCash: null,
       buyingPower: null,
       equity: null,
@@ -326,7 +330,8 @@ describe("#612 defensive mapper with missing or unexpected fields", () => {
         updatedAt: "2026-12-08T15:00:00.000Z",
       }),
     );
-    expect(desk.accountType).toBe("Live");
+    // TradeZero sent no account type: it stays unknown (never guessed from the sign-in button).
+    expect(desk.accountType).toBeNull();
     expect(desk.account.equity).toBeNull();
     expect(desk.account.dayPnl).toBeNull();
     expect(desk.orders[0].price).toBe("—");

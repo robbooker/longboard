@@ -1412,7 +1412,12 @@ function ActivityFeed({ desk, now }: { desk: DeskView; now: Date }) {
   );
 }
 
-function TradeZeroConnectionBar({ tradezero, onRefresh }: { tradezero?: DeskTradeZeroMeta; onRefresh: () => void }) {
+/** How TradeZero itself describes the account (never the sign-in button that was used). */
+function tzTypeLabel(accountType: "Paper" | "Live" | null | undefined): string {
+  return accountType === "Paper" ? "Paper" : accountType === "Live" ? "Real money" : "Type not confirmed";
+}
+
+function TradeZeroConnectionBar({ tradezero, accountType, onRefresh }: { tradezero?: DeskTradeZeroMeta; accountType: "Paper" | "Live" | null; onRefresh: () => void }) {
   const [selectedEnv, setSelectedEnv] = useState<"paper" | "live">("paper");
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -1493,7 +1498,10 @@ function TradeZeroConnectionBar({ tradezero, onRefresh }: { tradezero?: DeskTrad
     );
   }
 
-  const envLabel = tradezero.env === "live" ? "Live" : "Paper";
+  // 12-08: the badge shows what TradeZero says the account is. The Paper/Live sign-in button does not
+  // decide it: a paper sign-in can still open a real-money account.
+  const typeLabel = tzTypeLabel(accountType);
+  const typeAttr = accountType === "Paper" ? "paper" : "live";
 
   if (tradezero.status === "reconnect") {
     return (
@@ -1502,9 +1510,6 @@ function TradeZeroConnectionBar({ tradezero, onRefresh }: { tradezero?: DeskTrad
           <div className={styles.tzCopy}>
             <div className={styles.tzBadgeRow}>
               <strong className={styles.tzTitle}>TradeZero session expired</strong>
-              <span className={styles.accountType} data-desk-account-type={tradezero.env ?? "paper"}>
-                {envLabel}
-              </span>
             </div>
             <span className={styles.tzHint}>
               Sign in again to resume viewing and trading on your TradeZero account. You can also remove this app&rsquo;s access on TradeZero&rsquo;s side.
@@ -1539,8 +1544,8 @@ function TradeZeroConnectionBar({ tradezero, onRefresh }: { tradezero?: DeskTrad
       <div className={styles.tzRow}>
         <div className={styles.tzCopy}>
           <div className={styles.tzBadgeRow}>
-            <span className={styles.accountType} data-desk-account-type={tradezero.env ?? "paper"}>
-              {envLabel}
+            <span className={styles.accountType} data-desk-account-type={typeAttr} data-desk-tz-type={accountType ?? "unknown"}>
+              {typeLabel}
             </span>
             {tradezero.accounts.length > 1 ? (
               <label className={styles.tzPickerLabel}>
@@ -1554,7 +1559,7 @@ function TradeZeroConnectionBar({ tradezero, onRefresh }: { tradezero?: DeskTrad
                 >
                   {tradezero.accounts.map((acc) => (
                     <option key={acc.accountId} value={acc.accountId}>
-                      {acc.accountId}{acc.accountType ? ` (${acc.accountType})` : ""}
+                      {acc.accountId} ({tzTypeLabel(acc.accountType)})
                     </option>
                   ))}
                 </select>
@@ -1604,12 +1609,15 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
   const age = nowMs - skew - Date.parse(desk.updatedAt);
   const fresh = deskFreshness(age, desk.source, desk.staleAfterMs);
   const now = new Date(nowMs - skew);
-  const canTrade =
+  const tzConnected =
     tradezero?.status === "connected" &&
     Boolean(tradezero.accountId) &&
     Boolean(tradezero.generation) &&
     tradezero.source === "tradezero";
-  const tradeEnv = tradezero?.env === "live" ? "live" : "paper";
+  // What TradeZero itself says this account is. Orders are only offered on a confirmed paper account
+  // (live trading is switched off; the order server checks the same thing and refuses otherwise).
+  const tzAccountType = tzConnected && !desk.sample ? desk.accountType : null;
+  const canTrade = tzConnected && tzAccountType === "Paper";
   return (
     <div className={styles.scroll} data-trading-desk data-desk-state="ready" data-compact={compact || undefined}>
       <div className={styles.desk} data-desk-stale={fresh.stale || undefined}>
@@ -1622,8 +1630,8 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
               </span>
             ) : (
               desk.accountType && (
-                <span className={styles.accountType} data-desk-account-type={desk.accountType.toLowerCase()} title={`TradeZero ${desk.accountType.toLowerCase()} account`}>
-                  {desk.accountType}
+                <span className={styles.accountType} data-desk-account-type={desk.accountType.toLowerCase()} title={desk.accountType === "Live" ? "TradeZero says this is a real-money account" : "TradeZero says this is a paper account"}>
+                  {desk.accountType === "Live" ? "Real money" : "Paper"}
                 </span>
               )
             )}
@@ -1652,7 +1660,7 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
             </a>
           </div>
         </header>
-        <TradeZeroConnectionBar tradezero={tradezero} onRefresh={refresh} />
+        <TradeZeroConnectionBar tradezero={tradezero} accountType={tzAccountType} onRefresh={refresh} />
         {fresh.stale && (
           <p className={styles.staleNote} data-desk-stale-note>
             No fresh numbers from the {desk.source} for over {staleLimitLabel(desk.staleAfterMs)}. What you see may be out of date.
@@ -1664,9 +1672,16 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
           </p>
         )}
         <AccountStrip desk={desk} />
+        {tzConnected && !canTrade && (
+          <p className={styles.staleNote} role="status" data-desk-orders-off={tzAccountType ?? "unknown"}>
+            {tzAccountType === "Live"
+              ? `TradeZero says ${tradezero?.accountId ?? "this"} is a real-money account. Placing and cancelling orders from this page is switched off; use TradeZero for this account.`
+              : "TradeZero hasn't confirmed this is a paper account, so placing and cancelling orders from this page is switched off."}
+          </p>
+        )}
         {canTrade && tradezero?.accountId && tradezero.generation ? (
           <OrderTicket
-            env={tradeEnv}
+            env="paper"
             accountId={tradezero.accountId}
             generation={tradezero.generation}
             serverUnconfirmedOrder={unconfirmedOrder ?? null}

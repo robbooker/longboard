@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 import { DEFAULT_TZ_API_BASE, DEFAULT_TZ_TIMEOUT_MS, callTradeZero, checkApiBase, isAllowedReadPath } from "./guard.mjs";
 import { exchangeAuthorizationCode, refreshAccessToken, shouldRefreshToken } from "./oauth.mjs";
+import { accountTypeFromDetail, accountTypeFromList, isConfirmedPaper } from "./accountType.mjs";
 import { validateTradeRequest } from "./orders.mjs";
 import {
   DEFAULT_ROTATION_MAX_ENTRIES,
@@ -136,11 +137,12 @@ export function createRelayServer({
     maxEntries: nonceMaxEntries,
   });
 
-  function logRequest({ endpoint, action, status, tzStatus, outcome, startedAt }) {
+  function logRequest({ endpoint, action, status, tzStatus, outcome, startedAt, accountType }) {
     const entry = {
       time: new Date(now()).toISOString(),
       endpoint,
       ...(action ? { action } : {}),
+      ...(accountType ? { accountType: String(accountType).replace(/[^A-Za-z0-9 _-]/g, "").slice(0, 24) } : {}),
       status,
       tzStatus: tzStatus ?? null,
       outcome,
@@ -440,6 +442,50 @@ export function createRelayServer({
       latestSealed = ref.sealed;
       tokensChanged = true;
       refreshedThisRequest = !ref.healed;
+    }
+
+    // Safety #2b (12-08 incident): the paper/live label comes from which sign-in button was used, and
+    // TradeZero's paper sign-in can still open a real-money account. Until TZ_LIVE_TRADING is on,
+    // every order action needs TradeZero ITSELF to say this account is a paper account. If it can't be
+    // confirmed (missing field, other value, error), the action is refused. Fail closed.
+    if (isOrderMutation && !liveTradingEnabled) {
+      let accountType = null;
+      const readJson = async (path) => {
+        try {
+          const r = await callTradeZero({
+            apiBase,
+            method: "GET",
+            path,
+            headers: { authorization: `Bearer ${tokens.access}`, accept: "application/json" },
+            fetchImpl,
+            timeoutMs,
+          });
+          if (!r) return null;
+          if (r.status < 200 || r.status >= 300) {
+            await r.text().catch(() => {});
+            return null;
+          }
+          return await r.json().catch(() => null);
+        } catch {
+          return null;
+        }
+      };
+      accountType = accountTypeFromDetail(await readJson(`/v1/api/account/${req.accountId}`), req.accountId);
+      if (accountType === null) {
+        accountType = accountTypeFromList(await readJson("/v1/api/accounts"), req.accountId);
+      }
+      if (!isConfirmedPaper(accountType)) {
+        logRequest({
+          endpoint: "/trade",
+          action: req.action,
+          status: 200,
+          tzStatus: null,
+          outcome: "not_confirmed_paper",
+          accountType: accountType ?? "unknown",
+          startedAt,
+        });
+        return sendJson(res, 200, withUpdatedSeal({ status: 403, error: "live_trading_off", reason: "account_not_confirmed_paper" }));
+      }
     }
 
     // Build TradeZero call strictly from validated fields — never forward raw paths or bodies.

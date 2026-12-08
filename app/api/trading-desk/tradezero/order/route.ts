@@ -549,7 +549,7 @@ export async function POST(request: NextRequest) {
 
   if (!res.ok) {
     if (res.liveTradingOff) {
-      const msg = "Live trading is switched off on the relay.";
+      const msg = "Orders only go to an account TradeZero confirms is a paper account. Live trading is switched off.";
       await updateTradeZeroPlaceOrderLog(reservedId, {
         resultStatus: "live_trading_off",
         resultText: msg,
