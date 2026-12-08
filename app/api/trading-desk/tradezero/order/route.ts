@@ -272,23 +272,8 @@ export async function POST(request: NextRequest) {
     return json({ error: routeValidated.code, message: routeValidated.message }, 400);
   }
 
-  // Step 3: Share and dollar limits (fail closed via Polygon reference price for Market & Stop).
-  const limits = readTradeZeroOrderLimits();
-  let refPrice: number | null = null;
-  if (order.orderQuantity <= limits.maxShares && (order.orderType === "Market" || order.orderType === "Stop")) {
-    refPrice = await fetchPolygonReferencePrice(order.symbol, order.side);
-  }
-  const limitCheck = checkTradeZeroOrderLimits(order, limits, refPrice);
-  if (!limitCheck.ok) {
-    const httpStatus = limitCheck.code === "reference_price_unavailable" ? 503 : 400;
-    await writeTradeZeroOrderLog({
-      ...refusalLogBase,
-      resultStatus: "refused",
-      resultText: limitCheck.message,
-      httpStatus,
-    });
-    return json({ error: limitCheck.code, message: limitCheck.message }, httpStatus);
-  }
+  // No share or dollar limits here (Rob 12-08): the trader sizes the order and TradeZero accepts or
+  // rejects it, exactly as on TradeZero's own platform.
 
   // Step 4: Reserve (user_id, client_order_id) in the audit log BEFORE calling the relay.
   // Fails closed if the log table is unavailable; prevents duplicate placements for the same ID.
@@ -549,7 +534,7 @@ export async function POST(request: NextRequest) {
 
   if (!res.ok) {
     if (res.liveTradingOff) {
-      const msg = "Orders only go to an account TradeZero confirms is a paper account. Live trading is switched off.";
+      const msg = "Live trading is switched off on the order server.";
       await updateTradeZeroPlaceOrderLog(reservedId, {
         resultStatus: "live_trading_off",
         resultText: msg,

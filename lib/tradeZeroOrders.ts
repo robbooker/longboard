@@ -8,7 +8,8 @@ export const TRADEZERO_ORDER_PATH_ID_RE = /^[A-Za-z0-9-]{1,40}$/;
 export const TRADEZERO_ROUTE_NAME_RE = /^[A-Za-z0-9._-]{1,32}$/;
 
 export const TRADEZERO_MIN_ORDER_QUANTITY = 1;
-export const TRADEZERO_MAX_ORDER_QUANTITY = 1_000_000;
+// A format bound only (catches a garbled number), not a trading limit: TradeZero decides size.
+export const TRADEZERO_MAX_ORDER_QUANTITY = 1_000_000_000;
 export const TRADEZERO_MAX_PRICE = 1_000_000_000;
 
 export const TRADEZERO_MAX_ORDER_SHARES_ENV = "TRADEZERO_MAX_ORDER_SHARES";
@@ -539,7 +540,8 @@ function tifReviewPhrase(tif: TradeZeroTimeInForce): string {
  */
 export function formatOrderReviewSentence(
   order: ValidatedTradeZeroOrder,
-  env: "paper" | "live",
+  /** What TradeZero says the account is; "unknown" when it didn't say. */
+  env: "paper" | "live" | "unknown",
   accountId?: string,
 ): string {
   const action = fieldsToTraderAction(order.side, order.openClose);
@@ -560,8 +562,8 @@ export function formatOrderReviewSentence(
       break;
   }
   const trimmedAccount = accountId?.trim();
-  const envWord = env === "live" ? "live" : "paper";
-  const accountLabel = trimmedAccount ? `${envWord} account ${trimmedAccount}` : `${envWord} account`;
+  const envWord = env === "live" ? "real-money " : env === "paper" ? "paper " : "";
+  const accountLabel = trimmedAccount ? `${envWord}account ${trimmedAccount}` : `${envWord}account`;
   return `${action} ${qty} ${order.symbol} ${priceClause}, ${tifReviewPhrase(order.timeInForce)}, route ${order.route}, ${accountLabel}`;
 }
 
@@ -1122,7 +1124,7 @@ export type OrderReviewSnapshot = {
   order: ValidatedTradeZeroOrder;
   accountId: string;
   generation: string;
-  env: "paper" | "live";
+  env: "paper" | "live" | "unknown";
 };
 
 /** True when the desk's active accountId or connection generation no longer matches a captured snapshot. */

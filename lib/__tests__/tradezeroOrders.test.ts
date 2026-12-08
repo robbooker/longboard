@@ -445,7 +445,8 @@ describe("#613 order rules table & client/server/relay agreement", () => {
     ["invalid symbol > 12 chars", makeOrder({ symbol: "ABCDEFGHIJKLM" }), false],
     ["invalid symbol slash", makeOrder({ symbol: "AA/PL" }), false],
     ["invalid qty 0", makeOrder({ orderQuantity: 0 }), false],
-    ["invalid qty 1,000,001", makeOrder({ orderQuantity: 1_000_001 }), false],
+    ["valid qty 5,000,000", makeOrder({ orderQuantity: 5_000_000 }), true],
+    ["invalid qty 1,000,000,001", makeOrder({ orderQuantity: 1_000_000_001 }), false],
     ["invalid qty fractional", makeOrder({ orderQuantity: 10.5 }), false],
     ["invalid qty string", makeOrder({ orderQuantity: "100" }), false],
     ["invalid limitPrice 3 decimals >= $1", makeOrder({ limitPrice: 185.555 }), false],
@@ -604,7 +605,7 @@ describe("#613 review sentence wording and outcome messages", () => {
     expect(stopOrder.ok).toBe(true);
     if (stopOrder.ok) {
       expect(formatOrderReviewSentence(stopOrder.order, "live", "LIVE-7")).toBe(
-        "Short 1,000 NVDA at a stop of $120.00, good till canceled, route SMART, live account LIVE-7",
+        "Short 1,000 NVDA at a stop of $120.00, good till canceled, route SMART, real-money account LIVE-7",
       );
     }
 
@@ -624,7 +625,7 @@ describe("#613 review sentence wording and outcome messages", () => {
     expect(stopLimitOrder.ok).toBe(true);
     if (stopLimitOrder.ok) {
       expect(formatOrderReviewSentence(stopLimitOrder.order, "live")).toBe(
-        "Cover 500 PENN at a stop of $0.7500 and a limit of $0.7825, good for the day plus extended hours, route ARCA, live account",
+        "Cover 500 PENN at a stop of $0.7500 and a limit of $0.7825, good for the day plus extended hours, route ARCA, real-money account",
       );
     }
 
@@ -707,127 +708,26 @@ describe("#613 Fix 1: Polygon reference price dollar limits (fail closed for Mar
     expect(extractFreshPolygonReferencePrice(quoteSnap, "Sell", marketNow, "AAPL")).toBe(185.4);
   });
 
-  it("refuses Market and Stop orders on missing/stale/over-limit Polygon price, allows under-limit, and uses own prices for Limit/StopLimit", async () => {
+  it("has no share or dollar limit: a big order goes to TradeZero with no price look-up (Rob 12-08)", async () => {
     seedConnection();
     seedPaperRoutes();
     vi.stubEnv(TRADEZERO_MAX_ORDER_SHARES_ENV, "500");
     vi.stubEnv(TRADEZERO_MAX_ORDER_VALUE_ENV, "10000");
-    expect(readTradeZeroOrderLimits()).toEqual({ maxShares: 500, maxValue: 10_000 });
-
-    // (a) Missing Polygon price for Market order -> refused, 0 relay calls
-    polygonFetchMock.mockResolvedValueOnce({ tickers: [] });
-    const missingMarket = await orderPOST(
-      sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order", {
-        method: "POST",
-        body: makePlaceBody({ orderType: "Market", limitPrice: undefined, orderQuantity: 10, clientOrderId: "rb-mkt-miss" }),
-      }),
-    );
-    expect(missingMarket.status).toBe(503);
-    expect(await missingMarket.json()).toEqual({
-      error: "reference_price_unavailable",
-      message: TRADEZERO_REFERENCE_PRICE_UNAVAILABLE_MESSAGE,
-    });
-    expect(tradeRelayMock).not.toHaveBeenCalled();
-
-    // (b) Missing Polygon price for Stop order -> refused, 0 relay calls
-    polygonFetchMock.mockRejectedValueOnce(new Error("Polygon 503"));
-    const missingStop = await orderPOST(
-      sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order", {
-        method: "POST",
-        body: makePlaceBody({ orderType: "Stop", limitPrice: undefined, stopPrice: 50, orderQuantity: 10, clientOrderId: "rb-stp-miss" }),
-      }),
-    );
-    expect(missingStop.status).toBe(503);
-    expect((await missingStop.json()).message).toBe(TRADEZERO_REFERENCE_PRICE_UNAVAILABLE_MESSAGE);
-    expect(tradeRelayMock).not.toHaveBeenCalled();
-
-    // (c) Stale Polygon price -> refused, 0 relay calls
-    const nowMs = Date.now();
-    polygonFetchMock.mockResolvedValueOnce({
-      tickers: [{ ticker: "AAPL", lastTrade: { p: 50, t: (nowMs - 10 * 60_000) * 1_000_000 } }],
-    });
-    const staleMarket = await orderPOST(
-      sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order", {
-        method: "POST",
-        body: makePlaceBody({ orderType: "Market", limitPrice: undefined, orderQuantity: 10, clientOrderId: "rb-mkt-stale" }),
-      }),
-    );
-    expect(staleMarket.status).toBe(503);
-    expect((await staleMarket.json()).message).toBe(TRADEZERO_REFERENCE_PRICE_UNAVAILABLE_MESSAGE);
-    expect(tradeRelayMock).not.toHaveBeenCalled();
-
-    // (d) Fresh Polygon price OVER limit -> refused 400, 0 relay calls
-    polygonFetchMock.mockResolvedValueOnce({
-      tickers: [{ ticker: "AAPL", lastQuote: { P: 200, p: 199.5, t: (nowMs - 5_000) * 1_000_000 } }],
-    });
-    const overMarket = await orderPOST(
-      sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order", {
-        method: "POST",
-        body: makePlaceBody({ orderType: "Market", limitPrice: undefined, orderQuantity: 60, clientOrderId: "rb-mkt-over" }),
-      }),
-    );
-    expect(overMarket.status).toBe(400);
-    expect((await overMarket.json()).error).toBe("max_value_exceeded");
-    expect(tradeRelayMock).not.toHaveBeenCalled();
-
-    // (e) Fresh Polygon price UNDER limit -> allowed & sent to relay
-    polygonFetchMock.mockResolvedValueOnce({
-      tickers: [{ ticker: "AAPL", lastTrade: { p: 150, t: (nowMs - 5_000) * 1_000_000 } }],
-    });
+    polygonFetchMock.mockReset();
     tradeRelayMock.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      data: { clientOrderId: "rb-mkt-ok", orderStatus: "New", symbol: "AAPL", orderQuantity: 50 },
+      data: { clientOrderId: "rb-big-1", orderStatus: "New", symbol: "AAPL", orderQuantity: 100_000 },
     });
-    const underMarket = await orderPOST(
+    const big = await orderPOST(
       sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order", {
         method: "POST",
-        body: makePlaceBody({ orderType: "Market", limitPrice: undefined, orderQuantity: 50, clientOrderId: "rb-mkt-ok" }),
+        body: makePlaceBody({ orderType: "Market", limitPrice: undefined, orderQuantity: 100_000, clientOrderId: "rb-big-1" }),
       }),
     );
-    expect(underMarket.status).toBe(200);
+    expect(big.status).toBe(200);
     expect(tradeRelayMock).toHaveBeenCalledTimes(1);
-
-    // (f) StopLimit uses max(limit, stop) without calling Polygon
-    polygonFetchMock.mockReset();
-    const stopLimitValid = validateTradeZeroOrder(
-      makeOrder({ orderType: "StopLimit", side: "Buy", stopPrice: 100, limitPrice: 120, orderQuantity: 100 }),
-    );
-    expect(stopLimitValid.ok).toBe(true);
-    if (stopLimitValid.ok) {
-      expect(checkTradeZeroOrderLimits(stopLimitValid.order, { maxShares: 500, maxValue: 10_000 })).toMatchObject({
-        ok: false,
-        code: "max_value_exceeded",
-      });
-    }
-    const overStopLimit = await orderPOST(
-      sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order", {
-        method: "POST",
-        body: makePlaceBody({
-          orderType: "StopLimit",
-          side: "Sell",
-          openClose: "Close",
-          stopPrice: 120,
-          limitPrice: 90,
-          orderQuantity: 100,
-          clientOrderId: "rb-stplmt-over",
-        }),
-      }),
-    );
-    expect(overStopLimit.status).toBe(400);
-    expect((await overStopLimit.json()).error).toBe("max_value_exceeded");
     expect(polygonFetchMock).not.toHaveBeenCalled();
-
-    // (g) Unit check: checkTradeZeroOrderLimits fails closed when referencePrice is null for Market or Stop
-    const mktOrder = validateTradeZeroOrder(makeOrder({ orderType: "Market", limitPrice: undefined, orderQuantity: 10 }));
-    expect(mktOrder.ok).toBe(true);
-    if (mktOrder.ok) {
-      expect(checkTradeZeroOrderLimits(mktOrder.order, { maxShares: 500, maxValue: 10_000 }, null)).toEqual({
-        ok: false,
-        code: "reference_price_unavailable",
-        message: TRADEZERO_REFERENCE_PRICE_UNAVAILABLE_MESSAGE,
-      });
-    }
   });
 });
 

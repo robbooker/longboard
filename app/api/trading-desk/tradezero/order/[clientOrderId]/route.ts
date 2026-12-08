@@ -234,7 +234,7 @@ export async function DELETE(
 
   if (!res.ok) {
     if (res.liveTradingOff) {
-      const msg = "Orders only go to an account TradeZero confirms is a paper account. Live trading is switched off.";
+      const msg = "Live trading is switched off on the order server.";
       await writeTradeZeroOrderLog({ ...baseLog, resultStatus: "live_trading_off", resultText: msg, httpStatus: 403 });
       return json({ ok: false, error: "live_trading_off", message: msg }, 403);
     }

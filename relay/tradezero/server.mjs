@@ -7,7 +7,6 @@ import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 import { DEFAULT_TZ_API_BASE, DEFAULT_TZ_TIMEOUT_MS, callTradeZero, checkApiBase, isAllowedReadPath } from "./guard.mjs";
 import { exchangeAuthorizationCode, refreshAccessToken, shouldRefreshToken } from "./oauth.mjs";
-import { decideConfirmedPaper, readAccountDetail, readAccountList } from "./accountType.mjs";
 import { validateTradeRequest } from "./orders.mjs";
 import {
   DEFAULT_ROTATION_MAX_ENTRIES,
@@ -137,12 +136,11 @@ export function createRelayServer({
     maxEntries: nonceMaxEntries,
   });
 
-  function logRequest({ endpoint, action, status, tzStatus, outcome, startedAt, accountType }) {
+  function logRequest({ endpoint, action, status, tzStatus, outcome, startedAt }) {
     const entry = {
       time: new Date(now()).toISOString(),
       endpoint,
       ...(action ? { action } : {}),
-      ...(accountType ? { accountType: String(accountType).replace(/[^A-Za-z0-9 _-]/g, "").slice(0, 24) } : {}),
       status,
       tzStatus: tzStatus ?? null,
       outcome,
@@ -444,62 +442,8 @@ export function createRelayServer({
       refreshedThisRequest = !ref.healed;
     }
 
-    // Safety #2b (12-08 incident): the paper/live label comes from which sign-in button was used, and
-    // TradeZero's paper sign-in can still open a real-money account. Until TZ_LIVE_TRADING is on,
-    // EVERY order attempt (first try and every retry, with the exact token that attempt uses) needs
-    // TradeZero ITSELF to say this account is a paper account. Anything else is refused. Fail closed.
-    const mustConfirmPaper = isOrderMutation && !liveTradingEnabled;
-    const NOT_PAPER = Symbol("not_confirmed_paper");
-    let notPaperType = "unknown";
-    const readTzJson = async (accessToken, path) => {
-      try {
-        const r = await callTradeZero({
-          apiBase,
-          method: "GET",
-          path,
-          headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
-          fetchImpl,
-          timeoutMs,
-        });
-        if (!r) return { ok: false };
-        if (r.status < 200 || r.status >= 300) {
-          await r.text().catch(() => {});
-          return { ok: false };
-        }
-        try {
-          return { ok: true, body: JSON.parse(await r.text()) };
-        } catch {
-          return { ok: false };
-        }
-      } catch {
-        return { ok: false };
-      }
-    };
-    const confirmPaper = async (accessToken) => {
-      const detailRes = await readTzJson(accessToken, `/v1/api/account/${req.accountId}`);
-      const detail = detailRes.ok ? readAccountDetail(detailRes.body, req.accountId) : { kind: "absent" };
-      // A clear "not paper" from the detail needs no second look-up.
-      const early = decideConfirmedPaper(detail, { kind: "absent" });
-      if (detail.kind !== "absent" && !early.paper) return early;
-      const listRes = await readTzJson(accessToken, "/v1/api/accounts");
-      const list = listRes.ok ? readAccountList(listRes.body, req.accountId) : { kind: "absent" };
-      return decideConfirmedPaper(detail, list);
-    };
-    const refuseNotPaper = () => {
-      logRequest({
-        endpoint: "/trade",
-        action: req.action,
-        status: 200,
-        tzStatus: null,
-        outcome: "not_confirmed_paper",
-        accountType: notPaperType,
-        startedAt,
-      });
-      return sendJson(res, 200, withUpdatedSeal({ status: 403, error: "live_trading_off", reason: "account_not_confirmed_paper" }));
-    };
-
     // Build TradeZero call strictly from validated fields — never forward raw paths or bodies.
-    const executeTzCallRaw = async (accessToken) => {
+    const executeTzCall = async (accessToken) => {
       let method;
       let path;
       let body;
@@ -544,23 +488,10 @@ export function createRelayServer({
       }
     };
 
-    // Every attempt goes through here, so the paper check uses the same token as the order call.
-    const executeTzCall = async (accessToken) => {
-      if (mustConfirmPaper) {
-        const verdict = await confirmPaper(accessToken);
-        if (!verdict.paper) {
-          notPaperType = verdict.accountType;
-          return NOT_PAPER;
-        }
-      }
-      return executeTzCallRaw(accessToken);
-    };
-
     // Safety #4: NEVER automatically retry `place`.
     if (req.action === "place") {
       const clientOrderId = req.order.clientOrderId;
       const tzRes = await executeTzCall(tokens.access);
-      if (tzRes === NOT_PAPER) return refuseNotPaper();
       if (!tzRes) {
         logRequest({ endpoint: "/trade", action: "place", status: 200, tzStatus: 0, outcome: "place_uncertain_network", startedAt });
         return sendJson(res, 200, withUpdatedSeal({ status: 0, uncertain: true, clientOrderId }));
@@ -627,7 +558,6 @@ export function createRelayServer({
 
     // Idempotent / non-place actions: cancel, cancelAll, getOrder, routes.
     let tzRes = await executeTzCall(tokens.access);
-    if (tzRes === NOT_PAPER) return refuseNotPaper();
     if (!tzRes) {
       logRequest({ endpoint: "/trade", action: req.action, status: 502, tzStatus: 0, outcome: "tz_network_error", startedAt });
       return sendJson(res, 502, withUpdatedSeal({ ok: false, error: "upstream_unreachable" }));
@@ -646,7 +576,6 @@ export function createRelayServer({
       refreshedThisRequest = true;
 
       tzRes = await executeTzCall(tokens.access);
-      if (tzRes === NOT_PAPER) return refuseNotPaper();
       if (!tzRes) {
         logRequest({ endpoint: "/trade", action: req.action, status: 502, tzStatus: 0, outcome: "tz_network_error", startedAt });
         return sendJson(res, 502, withUpdatedSeal({ ok: false, error: "upstream_unreachable" }));
@@ -664,7 +593,6 @@ export function createRelayServer({
       await tzRes.text().catch(() => {});
       await sleep(cancelRetryDelayMs);
       tzRes = await executeTzCall(tokens.access);
-      if (tzRes === NOT_PAPER) return refuseNotPaper();
       if (!tzRes) {
         logRequest({ endpoint: "/trade", action: req.action, status: 502, tzStatus: 0, outcome: "tz_network_error", startedAt });
         return sendJson(res, 502, withUpdatedSeal({ ok: false, error: "upstream_unreachable" }));

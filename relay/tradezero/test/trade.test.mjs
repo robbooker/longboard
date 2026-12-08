@@ -58,7 +58,7 @@ describe("#613 relay order validator table", () => {
       ["sell stop-limit equal prices", baseOrder({ orderType: "StopLimit", side: "Sell", openClose: "Close", stopPrice: 10, limitPrice: 10 })],
       ["sell stop-limit limit < stop", baseOrder({ orderType: "StopLimit", side: "Sell", openClose: "Open", stopPrice: 10, limitPrice: 9.75 })],
       ["symbol uppercased with dot", baseOrder({ symbol: " brk.b " })],
-      ["max quantity 1,000,000", baseOrder({ orderQuantity: 1_000_000 })],
+      ["big quantity 5,000,000", baseOrder({ orderQuantity: 5_000_000 })],
     ];
 
     for (const [label, input] of validCases) {
@@ -78,7 +78,7 @@ describe("#613 relay order validator table", () => {
       ["side Short rejected (must be Buy/Sell)", baseOrder({ side: "Short" })],
       ["bad openClose", baseOrder({ openClose: "Hold" })],
       ["quantity 0", baseOrder({ orderQuantity: 0 })],
-      ["quantity > 1,000,000", baseOrder({ orderQuantity: 1_000_001 })],
+      ["quantity > 1,000,000,000", baseOrder({ orderQuantity: 1_000_000_001 })],
       ["quantity decimal", baseOrder({ orderQuantity: 10.5 })],
       ["quantity string", baseOrder({ orderQuantity: "100" })],
       ["limit price 0", baseOrder({ limitPrice: 0 })],
@@ -651,108 +651,18 @@ describe("#613 relay POST /trade integration", () => {
     }
   });
 
-  it("12-08 paper guard: a paper sign-in on an account TradeZero calls Live (or can't confirm) never places, cancels or cancels all", async () => {
+  it("orders go to whichever account is connected: no paper check, no extra look-ups (Rob 12-08)", async () => {
     tzHandler = (entry, res) => {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ clientOrderId: "rb-abc123def456", orderStatus: "New" }));
     };
-    const sealed = makeSealed("paper");
-    const actions = [
-      { action: "place", sealed, accountId: "2TZREAL1", order: baseOrder() },
-      { action: "cancel", sealed, accountId: "2TZREAL1", clientOrderId: "rb-abc123def456" },
-      { action: "cancelAll", sealed, accountId: "2TZREAL1" },
-    ];
-    const scenarios = [
-      ["TradeZero says Live", () => ({ status: 200, body: { account: "2TZREAL1", accountType: "Live" } }), () => ({ status: 200, body: [] })],
-      ["TradeZero says Real", () => ({ status: 200, body: { accountType: "Real" } }), () => ({ status: 200, body: [] })],
-      ["type missing everywhere", () => ({ status: 200, body: { account: "2TZREAL1" } }), () => ({ status: 200, body: [{ account: "2TZREAL1" }] })],
-      ["detail names a different account", () => ({ status: 200, body: { account: "PAPER-9", accountType: "Paper" } }), () => ({ status: 200, body: [] })],
-      ["only another account is paper in the list", () => ({ status: 404, body: {} }), () => ({ status: 200, body: [{ account: "PAPER-9", accountType: "Paper" }] })],
-      ["look-ups fail", () => ({ status: 500, body: "oops" }), () => ({ status: 500, body: "oops" })],
-      ["unknown word", () => ({ status: 200, body: { accountType: "Margin" } }), () => ({ status: 200, body: [] })],
-      ["padded word that truncates to Paper", () => ({ status: 200, body: { accountType: `Paper${" ".repeat(19)}Live` } }), () => ({ status: 200, body: [] })],
-      ["outer id names another account", () => ({ status: 200, body: { accountId: "OTHER", account: { accountType: "Paper" } } }), () => ({ status: 200, body: [] })],
-      ["malformed account masks a mismatching id", () => ({ status: 200, body: { account: false, accountId: "OTHER", accountType: "Paper" } }), () => ({ status: 200, body: [] })],
-      ["nested and outer types disagree", () => ({ status: 200, body: { accountType: "Paper", account: { account: "2TZREAL1", accountType: "Live" } } }), () => ({ status: 200, body: [] })],
-      ["type is not a string", () => ({ status: 200, body: { accountType: { is: "Paper" } } }), () => ({ status: 200, body: [] })],
-      ["detail is an array", () => ({ status: 200, body: [{ accountType: "Paper" }] }), () => ({ status: 200, body: [] })],
-      ["detail says Paper but the list says Live", () => ({ status: 200, body: { accountType: "Paper" } }), () => ({ status: 200, body: [{ account: "2TZREAL1", accountType: "Live" }] })],
-      ["duplicate list rows disagree", () => ({ status: 200, body: {} }), () => ({ status: 200, body: [{ account: "2TZREAL1", accountType: "Paper" }, { account: "2TZREAL1", accountType: "Live" }] })],
-      ["list row names two ids", () => ({ status: 200, body: {} }), () => ({ status: 200, body: [{ account: "2TZREAL1", accountId: "OTHER", accountType: "Paper" }] })],
-    ];
-    for (const [label, detail, list] of scenarios) {
-      tzAccountDetail = detail;
-      tzAccountList = list;
-      for (const body of actions) {
-        tzRequests = [];
-        const res = await signedPost(relayPaperOnlyBase, "/trade", body);
-        const json = await res.json();
-        assert.equal(json.status, 403, `${label} ${body.action}`);
-        assert.equal(json.error, "live_trading_off", `${label} ${body.action}`);
-        assert.equal(json.reason, "account_not_confirmed_paper", `${label} ${body.action}`);
-        assert.equal(tzRequests.length, 0, `${label} ${body.action}: no order call may reach TradeZero`);
-      }
-    }
-    assert.ok(logs.some((l) => JSON.parse(l).outcome === "not_confirmed_paper"));
-  });
-
-  it("12-08 paper guard: confirmed paper (detail, or the accounts list when detail omits the type) is allowed; reads are never blocked", async () => {
-    tzHandler = (entry, res) => {
-      res.writeHead(200, { "content-type": "application/json" });
-      if (entry.url.endsWith("/routes")) {
-        res.end(JSON.stringify({ routes: [] }));
-        return;
-      }
-      res.end(JSON.stringify({ clientOrderId: "rb-abc123def456", orderStatus: "New" }));
-    };
-    const sealed = makeSealed("paper");
-
-    // Detail omits the type; TradeZero's accounts list says Paper for this account.
-    tzAccountDetail = () => ({ status: 200, body: { account: "PAPER-9" } });
-    tzAccountList = () => ({ status: 200, body: { accounts: [{ account: "PAPER-9", accountType: "Demo" }] } });
-    const placed = await (await signedPost(relayPaperOnlyBase, "/trade", { action: "place", sealed, accountId: "PAPER-9", order: baseOrder() })).json();
+    // A paper-labelled sign-in on a real-money account still places (the label is not a gate).
+    const placed = await (
+      await signedPost(relayLiveOnBase, "/trade", { action: "place", sealed: makeSealed("paper"), accountId: "2TZREAL1", order: baseOrder() })
+    ).json();
     assert.equal(placed.status, 200);
     assert.equal(tzRequests.length, 1);
-    assert.equal(tzRequests[0].url, "/v1/api/accounts/PAPER-9/order");
-
-    // A real-money account can still be READ (routes, getOrder): only order actions are refused.
-    tzAccountDetail = () => ({ status: 200, body: { accountType: "Live" } });
-    tzRequests = [];
-    tzAccountLookups = [];
-    const routes = await (await signedPost(relayPaperOnlyBase, "/trade", { action: "routes", sealed, accountId: "2TZREAL1" })).json();
-    assert.equal(routes.status, 200);
+    assert.equal(tzRequests[0].url, "/v1/api/accounts/2TZREAL1/order");
     assert.equal(tzAccountLookups.length, 0);
-    assert.equal(tzRequests.length, 1);
-  });
-
-  it("12-08 paper guard: a cancel retried after a token refresh is checked again with the new token", async () => {
-    // Token A sees a Paper account; after the 401 refresh, token B's look-up says Live. The retry must not run.
-    tzAccountDetail = () => {
-      const auth = tzAccountLookups[tzAccountLookups.length - 1].headers.authorization;
-      return { status: 200, body: { accountType: auth === "Bearer access-paper-1" ? "Paper" : "Live" } };
-    };
-    tzHandler = (entry, res) => {
-      if (entry.url === "/v1/api/oauth2/jwtexchange") {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ access_token: "access-B", refresh_token: "refresh-B", expires_in: 3600 }));
-        return;
-      }
-      res.writeHead(entry.headers.authorization === "Bearer access-paper-1" ? 401 : 200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ clientOrderId: "rb-abc123def456", orderStatus: "Canceled" }));
-    };
-    for (const body of [
-      { action: "cancel", sealed: makeSealed("paper"), accountId: "PAPER-9", clientOrderId: "rb-abc123def456" },
-      { action: "cancelAll", sealed: makeSealed("paper", { refresh: "refresh-paper-2" }), accountId: "PAPER-9" },
-    ]) {
-      tzRequests = [];
-      const json = await (await signedPost(relayPaperOnlyBase, "/trade", body)).json();
-      assert.equal(json.error, "live_trading_off", body.action);
-      assert.equal(json.reason, "account_not_confirmed_paper", body.action);
-      const orderCalls = tzRequests.filter((r) => r.method === "DELETE");
-      // Exactly one order call (the 401 with the old token); none with the refreshed token.
-      assert.equal(orderCalls.length, 1, body.action);
-      assert.equal(orderCalls[0].headers.authorization, "Bearer access-paper-1", body.action);
-      assert.equal(tzRequests.filter((r) => r.url === "/v1/api/oauth2/jwtexchange").length, 1, body.action);
-    }
   });
 });
