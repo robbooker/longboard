@@ -48,6 +48,13 @@ function connectionKey(connection: Pick<TradeZeroConnection, "userId" | "generat
   return `${connection.userId}\0${connection.generation}\0${connection.accountId ?? ""}`;
 }
 
+/** The last good desk is kept per connection (not per account): the result says which account it
+ * shows, and it is only reused for that same account. So the first automatic account pick, which
+ * changes the cache key, doesn't lose it. */
+function goodKey(connection: Pick<TradeZeroConnection, "userId" | "generation">): string {
+  return `${connection.userId}\0${connection.generation}\0`;
+}
+
 function deleteUserEntries(userId: string): void {
   const prefix = `${userId}\0`;
   for (const key of Array.from(cache.keys())) {
@@ -172,7 +179,7 @@ export function loadTradeZeroDesk(
   const startGlobalEpoch = globalEpoch;
   const startUserEpoch = userEpoch.get(connection.userId) ?? 0;
   const startedAt = nowMs;
-  const priorGood = lastGood.get(key);
+  const priorGood = lastGood.get(goodKey(connection));
 
   const isStillCurrent = () =>
     globalEpoch === startGlobalEpoch &&
@@ -184,7 +191,7 @@ export function loadTradeZeroDesk(
       if (isStillCurrent()) {
         if (fetched.result.kind === "reconnect") {
           cache.delete(key);
-          lastGood.delete(key);
+          lastGood.delete(goodKey(connection));
           retryBackoff.delete(key);
         } else if (fetched.retryable) {
           const finishedAt = now();
@@ -197,7 +204,7 @@ export function loadTradeZeroDesk(
         } else {
           retryBackoff.delete(key);
           cache.set(key, { at: startedAt, result: fetched.result });
-          lastGood.set(key, fetched.result);
+          lastGood.set(goodKey(connection), fetched.result);
         }
       }
       return fetched.result;

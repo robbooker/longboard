@@ -55,9 +55,11 @@ export async function POST(request: NextRequest) {
 
   const persistRotatedSeal = async (outcome: string) => {
     if (!accountsRes.sealed) return;
+    // Compare-and-set: only replace the sealed blob this request read, never a newer one.
     const saved = await updateTradeZeroConnection(auth.user.id, connection.generation, {
       sealed: accountsRes.sealed,
       ...(accountsRes.accessExpiresAt !== undefined ? { accessExpiresAtMs: accountsRes.accessExpiresAt } : {}),
+      expectSealed: connection.sealed,
     });
     if (saved === "unavailable") {
       console.warn(
@@ -78,20 +80,8 @@ export async function POST(request: NextRequest) {
         outcome: "account_pick_reconnect",
       }),
     );
-    const saved = await updateTradeZeroConnection(auth.user.id, connection.generation, {
-      status: "reconnect",
-      ...(accountsRes.sealed ? { sealed: accountsRes.sealed } : {}),
-      ...(accountsRes.accessExpiresAt !== undefined ? { accessExpiresAtMs: accountsRes.accessExpiresAt } : {}),
-    });
-    if (saved === "unavailable" && accountsRes.sealed) {
-      console.warn(
-        JSON.stringify({
-          time: new Date().toISOString(),
-          event: "tradezero_seal_save_failed",
-          outcome: "account_pick_reconnect_seal_save",
-        }),
-      );
-    }
+    await persistRotatedSeal("account_pick_reconnect_seal_save");
+    await updateTradeZeroConnection(auth.user.id, connection.generation, { status: "reconnect" });
     invalidateTradeZeroDeskCache(auth.user.id);
     return json({ error: "reconnect_required" }, 401);
   }
@@ -112,28 +102,16 @@ export async function POST(request: NextRequest) {
     return json({ error: "account_not_found" }, 400);
   }
 
-  const saved = await updateTradeZeroConnection(auth.user.id, connection.generation, {
-    accountId,
-    ...(accountsRes.sealed ? { sealed: accountsRes.sealed } : {}),
-    ...(accountsRes.accessExpiresAt !== undefined ? { accessExpiresAtMs: accountsRes.accessExpiresAt } : {}),
-  });
+  // The account choice and any new sealed blob are saved separately: the choice applies to this
+  // connection whatever its tokens, while the sealed blob is compare-and-set (persistRotatedSeal).
+  await persistRotatedSeal("account_pick_seal_save");
+  const saved = await updateTradeZeroConnection(auth.user.id, connection.generation, { accountId });
 
   if (saved === "stale") {
     invalidateTradeZeroDeskCache(auth.user.id);
     return json({ error: "connection_changed" }, 409);
   }
-  if (saved !== "saved") {
-    if (accountsRes.sealed) {
-      console.warn(
-        JSON.stringify({
-          time: new Date().toISOString(),
-          event: "tradezero_seal_save_failed",
-          outcome: "account_pick_save_failed",
-        }),
-      );
-    }
-    return json({ error: "save_failed" }, 503);
-  }
+  if (saved !== "saved") return json({ error: "save_failed" }, 503);
 
   invalidateTradeZeroDeskCache(auth.user.id);
   return json({ ok: true, accountId }, 200);
