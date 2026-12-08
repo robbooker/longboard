@@ -37,13 +37,19 @@ function useDesk(): { state: State; refresh: () => void } {
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // #612: only the newest read may update the screen, so a slow older poll can't undo an account
+    // switch or a disconnect that a newer read already shows.
+    let latest = 0;
     const read = async () => {
       clearTimeout(timer);
+      const mine = ++latest;
       try {
         const response = await fetch("/api/chat/trading-desk", { cache: "no-store", signal: controller.signal });
+        if (mine !== latest) return;
         if (response.status === 404) return setState({ kind: "missing" });
         if (!response.ok) throw new Error(String(response.status));
         const body = (await response.json()) as { desk: DeskView; serverNow: string; tradezero?: DeskTradeZeroMeta };
+        if (mine !== latest) return;
         const server = Date.parse(body.serverNow);
         setState({
           kind: "ready",
@@ -52,11 +58,14 @@ function useDesk(): { state: State; refresh: () => void } {
           tradezero: body.tradezero,
         });
       } catch {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || mine !== latest) return;
         // Keep what is on screen (it turns amber as it ages); show the error only before a first read.
         setState((current) => (current.kind === "ready" ? current : { kind: "error" }));
       }
-      if (!controller.signal.aborted && document.visibilityState === "visible") timer = setTimeout(read, READ_EVERY_MS);
+      if (mine === latest && !controller.signal.aborted && document.visibilityState === "visible") {
+        clearTimeout(timer);
+        timer = setTimeout(read, READ_EVERY_MS);
+      }
     };
     readRef.current = read;
     const shown = () => {

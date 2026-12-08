@@ -384,6 +384,8 @@ describe("#612 cache, parallel reads, reconnect handling, account picker, and di
         sealed: "v1.refreshed.sealed.blob",
         accessExpiresAtMs: fakeNow + 600_000,
         accountId: "ACC-1",
+        expectSealed: "v1.initial.sealed.blob",
+        expectAccountId: conn.accountId,
       },
     ]);
 
@@ -516,7 +518,7 @@ describe("#612 cache, parallel reads, reconnect handling, account picker, and di
     expect(relayCalls).toBe(6); // stopped after /accounts 503
     // Persisted the rotated sealed blob, and NEVER marked status: "reconnect"
     expect(updates).toEqual([
-      { generation: GEN_1, sealed: "v1.healed.during.503", accessExpiresAtMs: fakeNow + 600_000 },
+      { generation: GEN_1, sealed: "v1.healed.during.503", accessExpiresAtMs: fakeNow + 600_000, expectSealed: "v1.initial.sealed" },
     ]);
 
     // Within 10 s backoff -> 0 new relay calls!

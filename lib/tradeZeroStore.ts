@@ -110,6 +110,10 @@ export async function updateTradeZeroConnection(
     accessExpiresAtMs?: number;
     accountId?: string | null;
     status?: TradeZeroConnectionStatus;
+    /** Compare-and-set: only update while the row still holds this sealed blob (else "stale"). */
+    expectSealed?: string;
+    /** Compare-and-set: only update while the row still has this account (null = none picked yet). */
+    expectAccountId?: string | null;
   },
   db: SupabaseClient | null = createChatAdminClient(),
 ): Promise<UpdateTradeZeroConnectionResult> {
@@ -122,12 +126,12 @@ export async function updateTradeZeroConnection(
     }
     if (patch.accountId !== undefined) update.account_id = patch.accountId;
     if (patch.status !== undefined) update.status = patch.status;
-    const { data, error } = await db
-      .from(TABLE)
-      .update(update)
-      .eq("user_id", userId)
-      .eq("generation", generation)
-      .select("user_id");
+    let query = db.from(TABLE).update(update).eq("user_id", userId).eq("generation", generation);
+    if (patch.expectSealed !== undefined) query = query.eq("sealed", patch.expectSealed);
+    if (patch.expectAccountId !== undefined) {
+      query = patch.expectAccountId === null ? query.is("account_id", null) : query.eq("account_id", patch.expectAccountId);
+    }
+    const { data, error } = await query.select("user_id");
     if (error) return "unavailable";
     if (!Array.isArray(data) || data.length === 0) return "stale";
     return "saved";

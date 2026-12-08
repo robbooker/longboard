@@ -41,10 +41,10 @@ export function createNonceStore({ ttlMs = NONCE_TTL_MS, maxEntries = MAX_NONCE_
     if (existing !== undefined) {
       used.delete(nonce);
     }
-    while (used.size >= maxEntries) {
-      const oldest = used.keys().next().value;
-      if (oldest === undefined) break;
-      used.delete(oldest);
+    // Never evict a nonce that is still inside its window (that would let it be replayed): when
+    // full, refuse new requests until entries expire.
+    if (used.size >= maxEntries) {
+      return false;
     }
     used.set(nonce, nowMs + ttlMs);
     return true;

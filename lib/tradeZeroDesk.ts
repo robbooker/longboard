@@ -224,6 +224,8 @@ async function fetchTradeZeroDeskUncached(
   const relayOptions = deps.relayOptions ?? {};
 
   let currentSealed = connection.sealed;
+  /** The sealed blob the row holds as far as this request knows (for compare-and-set writes). */
+  let storedSealed = connection.sealed;
   let sealedChanged = false;
   let latestExpiresAtMs: number | undefined;
 
@@ -241,10 +243,17 @@ async function fetchTradeZeroDeskUncached(
       accessExpiresAtMs?: number;
       accountId?: string | null;
       status?: "connected" | "reconnect";
+      expectAccountId?: string | null;
     },
     outcome: string,
   ) => {
-    const saved = await updateConn(connection.userId, connection.generation, patch);
+    // A newer request may already have saved a newer sealed blob: only replace the one we read, so
+    // tokens never go backwards (a "stale" answer is fine; the relay's rotation memory covers it).
+    const saved = await updateConn(connection.userId, connection.generation, {
+      ...patch,
+      ...(patch.sealed !== undefined ? { expectSealed: storedSealed } : {}),
+    });
+    if (saved === "saved" && patch.sealed !== undefined) storedSealed = patch.sealed;
     if (saved === "unavailable" && patch.sealed !== undefined) {
       log(
         JSON.stringify({
@@ -336,7 +345,8 @@ async function fetchTradeZeroDeskUncached(
       {
         ...(sealedChanged ? { sealed: currentSealed } : {}),
         ...(sealedChanged && latestExpiresAtMs !== undefined ? { accessExpiresAtMs: latestExpiresAtMs } : {}),
-        ...(accountIdChanged ? { accountId: chosen.accountId } : {}),
+        // Picking the first account automatically must not undo a choice the member just made.
+        ...(accountIdChanged ? { accountId: chosen.accountId, expectAccountId: connection.accountId } : {}),
       },
       "accounts_seal_save",
     );
@@ -378,6 +388,14 @@ async function fetchTradeZeroDeskUncached(
       if (isRetryableReadFailure(res)) {
         sawRetryable = true;
       }
+    }
+
+    // A failed positions / P&L / orders read must not wipe what the desk already showed: keep the
+    // last good desk for this account (with its own, older time, so the desk shows it as stale).
+    const datasetFailed = [positionsRes, pnlRes, ordersRes].some((r) => !(r.ok && r.status < 400));
+    if (datasetFailed && priorGood && priorGood.accountId === activeAccountId) {
+      await persistSealedIfChanged("detail_partial_seal_save");
+      return { result: buildUnavailableResult(connection, priorGood, now()), retryable: true };
     }
 
     const pushUnavailableOnce = () => {

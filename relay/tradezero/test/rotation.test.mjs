@@ -153,10 +153,12 @@ describe("relay rotation coordinator & nonce replay store", () => {
       { ok: true },
     );
 
-    // Bounded to maxEntries = 3
+    // Bounded to maxEntries = 3: when full, new nonces are refused (a still-valid nonce is never
+    // evicted, so it can never be replayed).
     assert.equal(store.consume("nonce_cccccccccccccccc", fakeNow), true);
-    assert.equal(store.consume("nonce_dddddddddddddddd", fakeNow), true);
+    assert.equal(store.consume("nonce_dddddddddddddddd", fakeNow), false);
     assert.equal(store.size(), 3);
+    assert.equal(store.consume(n1, fakeNow + 1_000), false);
 
     // After 2 minutes, old nonces expire
     fakeNow += 120_000;

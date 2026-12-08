@@ -292,14 +292,26 @@ export function createRelayServer({
       return sendJson(res, 200, withUpdatedSeal({ status: 401, reconnect: true }));
     }
 
+    // A body that can't be read in full, or isn't JSON, is a retryable failure, never empty data
+    // (an empty answer would wipe the desk's positions and orders).
     let data = null;
-    const rawText = await tzRes.text().catch(() => "");
+    let rawText;
+    try {
+      rawText = await tzRes.text();
+    } catch {
+      logRequest({ endpoint: "/read", status: 200, tzStatus: tzRes.status, outcome: "tz_body_unreadable", startedAt });
+      return sendJson(res, 200, withUpdatedSeal({ status: 503, retry: true }));
+    }
     if (rawText) {
       try {
         data = JSON.parse(rawText);
       } catch {
-        data = null;
+        logRequest({ endpoint: "/read", status: 200, tzStatus: tzRes.status, outcome: "tz_body_not_json", startedAt });
+        return sendJson(res, 200, withUpdatedSeal({ status: 503, retry: true }));
       }
+    } else if (tzRes.ok) {
+      logRequest({ endpoint: "/read", status: 200, tzStatus: tzRes.status, outcome: "tz_body_empty", startedAt });
+      return sendJson(res, 200, withUpdatedSeal({ status: 503, retry: true }));
     }
 
     const reply = withUpdatedSeal({ status: tzRes.status, data });

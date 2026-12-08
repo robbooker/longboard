@@ -2,7 +2,7 @@ FROM node:22-slim
 
 WORKDIR /app
 
-COPY guard.mjs oauth.mjs seal.mjs signature.mjs server.mjs ./
+COPY *.mjs ./
 
 USER node
 
