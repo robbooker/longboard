@@ -1712,6 +1712,8 @@ describe("#613 Round 3 Gap A: Server-side unconfirmed-order block, reconcile, cl
     const deskBody1 = await desk1.json();
     expect(deskBody1.unconfirmedOrder).toEqual({
       id: "rb-unconf-old",
+      accountId: "PAPER-1",
+      env: "paper",
       symbol: "AAPL",
       side: "Buy",
       quantity: 100,
@@ -2234,7 +2236,7 @@ describe("#613 Round 3 Gap B: 2xx unparseable -> uncertain (server) and ambiguou
     const t0 = 1_750_000_000_000;
     const fromReload = syncUnresolvedOrderWithServer(
       null,
-      { id: "rb-server-1", symbol: "AAPL", side: "Buy", quantity: 100, createdAt: new Date(t0).toISOString() },
+      { id: "rb-server-1", accountId: "PAPER-1", env: "paper", symbol: "AAPL", side: "Buy", quantity: 100, createdAt: new Date(t0).toISOString() },
       { accountId: "PAPER-1", generation: GEN_1 },
       t0 + 10_000,
     );
@@ -2346,5 +2348,112 @@ describe("#613 Round 3 Gap C: Confirmation binding & invalidation on account/gen
       quantity: 3,
       resultStatus: "submitted",
     });
+  });
+});
+
+
+describe("#613 review round 3 fixes", () => {
+  it("a generic {status:'OK'} or an order without an id is never confirmed order evidence", () => {
+    expect(parseTradeZeroOrderResult({ status: "OK" })).toBeNull();
+    expect(parseTradeZeroOrderResult({ orderStatus: "New" })).toBeNull();
+    expect(parseTradeZeroOrderResult({ clientOrderId: "rb-1", status: "New" })).toBeNull();
+    expect(parseTradeZeroOrderResult({ clientOrderId: "rb-1", orderStatus: "OK" })).toBeNull();
+    expect(parseTradeZeroOrderResult({ clientOrderId: "rb-1", orderStatus: "New" })?.orderStatus).toBe("New");
+  });
+
+  it("a malformed relay reply to place is uncertain (keeps the block), not a plain failure", async () => {
+    const actualRelay = await vi.importActual<typeof import("@/lib/tradeZeroRelay")>("@/lib/tradeZeroRelay");
+    const cfg = {
+      relayUrl: RELAY_URL,
+      sharedKey: SHARED_KEY,
+      redirectUri: "https://chat.robbooker.com/api/trading-desk/tradezero/callback",
+    };
+    const order = {
+      securityType: "Stock",
+      symbol: "AAPL",
+      side: "Buy",
+      openClose: "Open",
+      orderType: "Limit",
+      orderQuantity: 1,
+      timeInForce: "Day",
+      limitPrice: 1,
+      clientOrderId: "rb-odd-1",
+      route: "PAPER",
+    };
+    for (const body of [{}, { status: "OK" }, { ok: true }]) {
+      const res = await actualRelay.tradeTradeZeroRelay(
+        { action: "place", sealed: "s", accountId: "PAPER-1", order } as never,
+        {
+          config: cfg,
+          fetchImpl: vi.fn(async () => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } })) as never,
+        },
+      );
+      expect(res.ok).toBe(false);
+      expect((res as { uncertain?: boolean }).uncertain).toBe(true);
+      expect((res as { clientOrderId?: string }).clientOrderId).toBe("rb-odd-1");
+    }
+  });
+
+  it("reserve: a unique conflict that is not this order id means another order is unconfirmed (blocked)", async () => {
+    const actualLog = await vi.importActual<typeof import("@/lib/tradeZeroOrderLog")>("@/lib/tradeZeroOrderLog");
+    const db = {
+      from: () => ({
+        insert: () => ({
+          select: () => ({
+            single: async () => ({ data: null, error: { code: "23505", message: "duplicate key" } }),
+          }),
+        }),
+        select: () => ({
+          eq: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }),
+        }),
+      }),
+    };
+    const res = await actualLog.reserveTradeZeroPlaceOrder(
+      {
+        userId: ROB,
+        env: "paper",
+        accountId: "PAPER-1",
+        clientOrderId: "rb-second",
+        requestHash: "h",
+        symbol: "AAPL",
+        side: "Buy",
+        openClose: "Open",
+        orderType: "Limit",
+        quantity: 1,
+        limitPrice: 1,
+        stopPrice: null,
+        timeInForce: "Day",
+        route: "PAPER",
+      },
+      db as never,
+      () => {},
+    );
+    expect(res).toEqual({ status: "blocked" });
+  });
+
+  it("clear only touches the order logged for that account", async () => {
+    const actualLog = await vi.importActual<typeof import("@/lib/tradeZeroOrderLog")>("@/lib/tradeZeroOrderLog");
+    const filters: Array<[string, unknown]> = [];
+    const chain: Record<string, unknown> = {};
+    chain.eq = (col: string, val: unknown) => {
+      filters.push([col, val]);
+      return chain;
+    };
+    chain.in = () => chain;
+    chain.select = async () => ({ data: [], error: null });
+    const db = { from: () => ({ update: () => chain }) };
+    const res = await actualLog.clearUnconfirmedTradeZeroOrder(
+      { userId: ROB, clientOrderId: "rb-a", accountId: "PAPER-A" },
+      db as never,
+      () => {},
+    );
+    expect(res.status).toBe("not_unconfirmed");
+    expect(filters).toContainEqual(["account_id", "PAPER-A"]);
+    expect(filters.filter(([c]) => c === "account_id").every(([, v]) => v === "PAPER-A")).toBe(true);
+    // No account -> nothing is cleared at all
+    filters.length = 0;
+    const none = await actualLog.clearUnconfirmedTradeZeroOrder({ userId: ROB, clientOrderId: "rb-a" }, db as never, () => {});
+    expect(none.status).toBe("not_unconfirmed");
+    expect(filters).toHaveLength(0);
   });
 });

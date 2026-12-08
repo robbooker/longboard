@@ -86,6 +86,8 @@ export type ReserveTradeZeroPlaceOrderEntry = {
 export type ReserveTradeZeroPlaceOrderResult =
   | { status: "reserved"; id: number }
   | { status: "duplicate"; existing: TradeZeroOrderLogRow }
+  /** Another placement is still unconfirmed (the one-unconfirmed-per-user unique index). */
+  | { status: "blocked" }
   | { status: "unavailable" };
 
 export type UpdateTradeZeroPlaceOrderPatch = {
@@ -200,6 +202,8 @@ export function isStaleSendingOrder(
 export function toUnconfirmedOrderSummary(row: TradeZeroOrderLogRow): TradeZeroUnconfirmedOrder {
   return {
     id: row.clientOrderId ?? row.tzClientOrderId ?? "",
+    accountId: row.accountId ?? null,
+    env: row.env ?? null,
     symbol: row.symbol,
     side: row.side,
     quantity: row.quantity,
@@ -275,6 +279,10 @@ export async function reserveTradeZeroPlaceOrder(
       const existing = !readErr ? parseLogRow(existingRaw) : null;
       if (existing) {
         return { status: "duplicate", existing };
+      }
+      if (!readErr) {
+        // Not this order id: the conflict is the one-unconfirmed-placement-per-user index.
+        return { status: "blocked" };
       }
       log(
         JSON.stringify({
@@ -731,6 +739,9 @@ export async function clearUnconfirmedTradeZeroOrder(
 ): Promise<ClearUnconfirmedOrderResult> {
   const cleanedId = cleanText(params.clientOrderId, 64);
   if (!cleanedId) return { status: "not_unconfirmed" };
+  // Only clear an order logged for this exact account (never another account's order).
+  const accountFilter = cleanText(params.accountId ?? null, 40);
+  if (!accountFilter) return { status: "not_unconfirmed" };
 
   if (!db) {
     log(
@@ -755,6 +766,7 @@ export async function clearUnconfirmedTradeZeroOrder(
       .eq("user_id", params.userId)
       .eq("action", "place")
       .eq("client_order_id", cleanedId)
+      .eq("account_id", accountFilter)
       .in("result_status", [...UNCONFIRMED_ORDER_STATUSES])
       .select(LOG_SELECT_COLUMNS);
 
@@ -777,6 +789,7 @@ export async function clearUnconfirmedTradeZeroOrder(
         .eq("user_id", params.userId)
         .eq("action", "place")
         .eq("tz_client_order_id", cleanedId)
+        .eq("account_id", accountFilter)
         .in("result_status", [...UNCONFIRMED_ORDER_STATUSES])
         .select(LOG_SELECT_COLUMNS);
 

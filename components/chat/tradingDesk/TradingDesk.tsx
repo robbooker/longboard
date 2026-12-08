@@ -459,6 +459,7 @@ function OrderTicket({
         const query = new URLSearchParams({
           accountId,
           generation,
+          orderAccountId: target.orderAccountId ?? target.accountId,
         });
         const res = await fetch(
           `/api/trading-desk/tradezero/order/${encodeURIComponent(target.clientOrderId)}?${query.toString()}`,
@@ -537,7 +538,7 @@ function OrderTicket({
           {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ accountId, generation }),
+            body: JSON.stringify({ accountId, generation, orderAccountId: target.orderAccountId ?? target.accountId }),
           },
         );
         const body = (await res.json().catch(() => null)) as {

@@ -43,8 +43,10 @@ create unique index chat_tradezero_order_log_place_idempotency_uidx
   on public.chat_tradezero_order_log (user_id, client_order_id)
   where action = 'place';
 
-create index chat_tradezero_order_log_unconfirmed_idx
-  on public.chat_tradezero_order_log (user_id, created_at asc)
+-- At most ONE unconfirmed placement per user, enforced by the database itself: two concurrent
+-- requests (even on different server instances, with different order ids) cannot both reserve.
+create unique index chat_tradezero_order_log_one_unconfirmed_uidx
+  on public.chat_tradezero_order_log (user_id)
   where action = 'place' and result_status in ('sending', 'uncertain', 'unresolved');
 
 alter table public.chat_tradezero_order_log enable row level security;

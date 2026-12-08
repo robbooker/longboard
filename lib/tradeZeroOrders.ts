@@ -584,11 +584,14 @@ function optionalText(value: unknown, max = 300): string | null {
 /** Defensively parses TradeZero's 200 order object returned by place, getOrder, or cancel. */
 export function parseTradeZeroOrderResult(raw: unknown): TradeZeroOrderResult | null {
   if (!isPlainObject(raw)) return null;
+  // Confirmed order evidence needs both an order identity and TradeZero's orderStatus. A generic
+  // envelope like {status:"OK"} is NOT an order and must never count as "Working".
   const clientOrderId = optionalText(raw.clientOrderId ?? raw.orderId, 64);
-  const orderStatus = optionalText(raw.orderStatus ?? raw.status, 40);
-  if (!orderStatus) return null;
+  const orderStatus = optionalText(raw.orderStatus, 40);
+  if (!clientOrderId || !orderStatus) return null;
+  if (!/^[A-Za-z][A-Za-z_ ]{1,39}$/.test(orderStatus) || /^ok$/i.test(orderStatus)) return null;
   return {
-    clientOrderId: clientOrderId ?? "",
+    clientOrderId,
     orderStatus,
     text: optionalText(raw.text, 500),
     orderQuantity: optionalNum(raw.orderQuantity),
@@ -773,6 +776,9 @@ export function checkTradeZeroOrderLimits(
 
 export type TradeZeroUnconfirmedOrder = {
   id: string;
+  /** The account and paper/live the order was sent for (Check again / Clear use these). */
+  accountId: string | null;
+  env: string | null;
   symbol: string | null;
   side: string | null;
   quantity: number | null;
@@ -788,6 +794,8 @@ export type UnresolvedOrderState = {
   checkError: string | null;
   autoPollingExpired: boolean;
   seenOnServer?: boolean;
+  /** The account the order was sent for; look-ups and Clear always use this, never the open account. */
+  orderAccountId?: string | null;
   symbol?: string | null;
   side?: string | null;
   quantity?: number | null;
@@ -859,6 +867,7 @@ export function syncUnresolvedOrderWithServer(
         ...local,
         accountId: binding.accountId,
         generation: binding.generation,
+        orderAccountId: serverUnconfirmed.accountId ?? local.orderAccountId ?? local.accountId,
         seenOnServer: true,
         symbol: serverUnconfirmed.symbol,
         side: serverUnconfirmed.side,
@@ -876,6 +885,7 @@ export function syncUnresolvedOrderWithServer(
       checkError: null,
       autoPollingExpired: nowMs - startedAtMs >= UNRESOLVED_POLL_DURATION_MS,
       seenOnServer: true,
+      orderAccountId: serverUnconfirmed.accountId ?? null,
       symbol: serverUnconfirmed.symbol,
       side: serverUnconfirmed.side,
       quantity: serverUnconfirmed.quantity,
@@ -1058,6 +1068,8 @@ export function classifyPlaceOrderResponse(input: PlaceOrderResponseInput): Plac
         errorCode === "unconfirmed_order" && typeof body.clientOrderId === "string" && body.clientOrderId.trim()
           ? {
               id: body.clientOrderId.trim(),
+              accountId: optionalText(body.accountId, 40),
+              env: optionalText(body.env, 8),
               symbol: optionalText(body.symbol, 16),
               side: optionalText(body.side, 16),
               quantity: optionalNum(body.quantity),

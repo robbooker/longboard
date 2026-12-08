@@ -3,7 +3,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
-import { canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
+import { TRADEZERO_ACCOUNT_ID_RE, canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
 import { invalidateTradeZeroOrdersCache } from "@/lib/tradeZeroDesk";
 import { reconcileTradeZeroOrderStatus, writeTradeZeroOrderLog } from "@/lib/tradeZeroOrderLog";
 import {
@@ -61,12 +61,17 @@ export async function GET(
     return json({ error: binding.code, message: binding.message }, 409);
   }
 
+  // Look the order up on the account it was sent for (it may not be the account open now).
+  const orderAccountParam = request.nextUrl.searchParams.get("orderAccountId");
+  const lookupAccountId =
+    orderAccountParam && TRADEZERO_ACCOUNT_ID_RE.test(orderAccountParam) ? orderAccountParam : connection.accountId;
+
   const sealTracker = createTradeZeroSealTracker(connection);
   const res = await tradeTradeZeroRelay(
     {
       action: "getOrder",
       sealed: sealTracker.currentSealed(),
-      accountId: connection.accountId,
+      accountId: lookupAccountId,
       clientOrderId,
     },
     { config },

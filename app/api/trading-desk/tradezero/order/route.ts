@@ -206,6 +206,8 @@ export async function POST(request: NextRequest) {
         {
           error: "unconfirmed_order",
           clientOrderId: blockingId,
+          accountId: unconfirmed.row.accountId,
+          env: unconfirmed.row.env,
           symbol: unconfirmed.row.symbol,
           side: unconfirmed.row.side,
           quantity: unconfirmed.row.quantity,
@@ -309,6 +311,27 @@ export async function POST(request: NextRequest) {
 
   if (reservation.status === "unavailable") {
     return json({ error: "order_log_unavailable", message: ORDER_LOG_UNAVAILABLE_MESSAGE }, 503);
+  }
+
+  if (reservation.status === "blocked") {
+    // Another request reserved an unconfirmed placement between our check and this insert.
+    const blocking = await findUnconfirmedTradeZeroOrder(auth.user.id);
+    const row = blocking.status === "found" ? blocking.row : null;
+    const blockingId = row ? (row.clientOrderId ?? row.tzClientOrderId ?? "") : "";
+    return json(
+      {
+        error: "unconfirmed_order",
+        clientOrderId: blockingId,
+        accountId: row?.accountId ?? null,
+        env: row?.env ?? null,
+        symbol: row?.symbol ?? null,
+        side: row?.side ?? null,
+        quantity: row?.quantity ?? null,
+        createdAt: row?.createdAt ?? null,
+        message: formatUnresolvedOrderBannerMessage(blockingId),
+      },
+      409,
+    );
   }
 
   if (reservation.status === "duplicate") {

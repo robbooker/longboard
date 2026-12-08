@@ -4,7 +4,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
-import { canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
+import { TRADEZERO_ACCOUNT_ID_RE, canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
 import { invalidateTradeZeroOrdersCache } from "@/lib/tradeZeroDesk";
 import { clearUnconfirmedTradeZeroOrder, writeTradeZeroOrderLog } from "@/lib/tradeZeroOrderLog";
 import { TRADEZERO_ORDER_PATH_ID_RE } from "@/lib/tradeZeroOrders";
@@ -83,10 +83,15 @@ export async function POST(
     return json({ ok: false, error: "invalid_client_order_id", message: "Invalid order ID." }, 400);
   }
 
+  // Clear only the order logged for the account it was sent for (the client names it; the log
+  // filter refuses any other account's order).
+  const orderAccountRaw = typeof bodyObj.orderAccountId === "string" ? bodyObj.orderAccountId : null;
+  const orderAccountId =
+    orderAccountRaw && TRADEZERO_ACCOUNT_ID_RE.test(orderAccountRaw) ? orderAccountRaw : connection.accountId;
   const cleared = await clearUnconfirmedTradeZeroOrder({
     userId: auth.user.id,
     clientOrderId,
-    accountId: connection.accountId,
+    accountId: orderAccountId,
   });
 
   if (cleared.status === "unavailable") {

@@ -349,6 +349,19 @@ export async function tradeTradeZeroRelay(
   const status = typeof obj.status === "number" ? obj.status : 0;
   const text = typeof obj.text === "string" && obj.text.trim().length > 0 ? obj.text.trim() : undefined;
 
+  // Place: only a real TradeZero HTTP status (100-599) counts as an answer. Anything else
+  // ({} or a missing/odd status) means we don't know whether the order went in: uncertain.
+  if (params.action === "place" && obj.retry !== true && (!Number.isInteger(status) || status < 100 || status > 599)) {
+    return {
+      ok: false,
+      uncertain: true,
+      clientOrderId: params.order.clientOrderId,
+      status: 0,
+      error: "relay_unexpected_trade_reply",
+      ...sealUpdate,
+    };
+  }
+
   if (params.action === "getOrder" && (obj.found === false || status === 404)) {
     return {
       ok: false,
