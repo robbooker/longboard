@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import MembersAdmin from "@/components/members/MembersAdmin";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { requireMemberManager } from "@/lib/memberManagerAuth";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Member Management · Rob Booker Chat",
+  title: bookerTitle("Members"),
   robots: { index: false },
 };
 

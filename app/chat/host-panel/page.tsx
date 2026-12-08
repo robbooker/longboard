@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import HostPanelWindow from "@/components/chat/popout/HostPanelWindow";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { allowedChatRooms, canCreateChatPolls } from "@/lib/chatAccess";
 import { requireChatUser } from "@/lib/chatAuth";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
@@ -24,7 +25,7 @@ export async function generateMetadata({
   const requested = (await searchParams).room;
   const room =
     typeof requested === "string" ? CHAT_ROOMS.find((option) => option.slug === requested) : undefined;
-  return { title: room ? hostPanelWindowTitle(room.label) : "Rob Booker Chat" };
+  return { title: room ? hostPanelWindowTitle(room.label) : bookerTitle() };
 }
 
 // #573: /chat/host-panel?room=<slug>, two-column host panel (tools + room chat, no video), for

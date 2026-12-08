@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import JoinClub from "@/components/members/JoinClub";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { requireChatUser } from "@/lib/chatAuth";
 import { accessHasEntitlement, normalizeEmail } from "@/lib/memberAccess";
 import { CHECKOUT_SESSION_RE } from "@/lib/members/join";
@@ -8,7 +9,7 @@ import { gainersBody, gainersHead } from "@/lib/fonts/gainersFonts";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Join the Booker Stock Club chat",
+  title: bookerTitle("Join the Club"),
   description: "Create your Booker Stock Club chat sign-in with the email you bought with.",
   robots: { index: false },
 };

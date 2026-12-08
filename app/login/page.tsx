@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { parseChatRoom } from "@/lib/publicChat";
 import { chatLoginStageFlag } from "@/lib/chatLoginStage";
 import { requestHostFromHeaders, signInBrand } from "@/lib/chatBrand";
@@ -13,7 +14,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { next } = await searchParams;
   const brand = signInBrand({ host: requestHostFromHeaders(await headers()), next });
-  return { title: brand === "robbooker" ? "Sign in — Rob Booker Chat" : "Sign in — Longboard" };
+  return { title: brand === "robbooker" ? bookerTitle("Sign in") : "Sign in — Longboard" };
 }
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {

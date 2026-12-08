@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { requestHostFromHeaders, signInBrand } from "@/lib/chatBrand";
 import OnboardingClient from "./OnboardingClient";
 
@@ -12,7 +13,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { next } = await searchParams;
   const brand = signInBrand({ host: requestHostFromHeaders(await headers()), next });
-  return { title: brand === "robbooker" ? "Account setup — Rob Booker Chat" : "Account setup — Longboard" };
+  return { title: brand === "robbooker" ? bookerTitle("Account setup") : "Account setup — Longboard" };
 }
 
 /** The Supabase invite / password-reset redirect delivers auth tokens in the

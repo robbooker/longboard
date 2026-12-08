@@ -19,10 +19,11 @@ import { CHAT_EARLY_DRAFT_SCRIPT } from "@/lib/chatEarlyDraft";
 import { CHAT_DUAL_VIEW_SCRIPT } from "@/lib/chatDualView";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { shortScoutProfileState } from "@/lib/chatShortScoutProfile";
+import { bookerTitle } from "@/lib/bookerTitle";
 import { hasDeveloperAccess } from "@/lib/chatDeveloperAccess";
 
 export const metadata: Metadata = {
-  title: "Rob Booker Chat",
+  title: bookerTitle(),
   description: "Member chat rooms for Rob Booker Chat.",
 };
 

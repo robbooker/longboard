@@ -1,3 +1,4 @@
+import { bookerTitle } from "@/lib/bookerTitle";
 import { chatName } from "@/lib/chatDisplayName";
 import type { EntitlementKey } from "@/lib/memberAccess";
 import { isReservedChatName, type ChatRoom } from "@/lib/publicChat";
@@ -76,7 +77,7 @@ export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
     supportsCheckout: true,
     suggestNameOnVerify: false,
     sessionAccess: { entitlement: "gainers" },
-    pageTitle: "Join the Booker Stock Club chat",
+    pageTitle: bookerTitle("Join the Club"),
     pageDescription: "Create your Booker Stock Club chat sign-in with the email you bought with.",
     wordmarkLetter: "B",
     wordmark: "BOOKER STOCK CLUB",
@@ -107,7 +108,7 @@ export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
     supportsCheckout: false,
     suggestNameOnVerify: true,
     sessionAccess: { room: "rockwell" },
-    pageTitle: "Rockwell Team \u00b7 Rob Booker Chat",
+    pageTitle: bookerTitle("Rockwell Team"),
     pageDescription: "Sign in to the Rockwell Team rooms in Rob Booker Chat.",
     wordmarkLetter: "R",
     wordmark: "ROCKWELL TEAM",
@@ -140,7 +141,7 @@ export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
     supportsCheckout: false,
     suggestNameOnVerify: true,
     sessionAccess: { room: "ic-chat" },
-    pageTitle: "IC Short Sellers \u00b7 Rob Booker Chat",
+    pageTitle: bookerTitle("IC Short Sellers"),
     pageDescription: "Sign in to the IC Short Sellers rooms in Rob Booker Chat.",
     wordmarkLetter: "I",
     wordmark: "IC SHORT SELLERS",
@@ -175,7 +176,7 @@ export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
     supportsCheckout: false,
     suggestNameOnVerify: true,
     sessionAccess: { room: "public-webinar" },
-    pageTitle: "Join the webinar \u00b7 Rob Booker Chat",
+    pageTitle: bookerTitle("Join the webinar"),
     pageDescription: "Enter your name and email to join the live webinar in Rob Booker Chat.",
     wordmarkLetter: "R",
     wordmark: "ROB BOOKER CHAT",

@@ -319,6 +319,7 @@ function PublicChatContent({
   onRoomsUpdated,
   clearSession,
   viewId,
+  viewHidden = false,
   accountId,
   bootstrap,
   room,
@@ -351,6 +352,8 @@ function PublicChatContent({
   clearSession: () => void;
   /** Which room view this is (SHELL-KEEP: the page keeps the room left last mounted). */
   viewId?: number;
+  /** True while this kept room view is hidden behind the active room. */
+  viewHidden?: boolean;
 }) {
   const currentAccess = useChatAccess(accountId);
   useEffect(() => {
@@ -2748,12 +2751,20 @@ function PublicChatContent({
           : { kind: "room", room },
     [dmView, dmConversationId, popoutPage, room],
   );
-  // #438: each pop-out window is titled with the chat it shows, so the windows can be told apart.
-  // A kept (hidden) room view sits in a hidden <Activity>, whose effects don't run.
-  const popoutName = popout && !pane ? (inlineDm ? (dmView ?? "Direct message") : (pageTitle ?? roomTitle)) : null;
+  // #438/#611: title the browser tab for the open room, DM, or page in both the main window and
+  // pop-outs. Skip inside panes (Quad/Dual/Six, chat-only, host panel, studio), hidden kept room
+  // views (also paused by <Activity mode="hidden">), and self-titled pages like Booker Tube in the
+  // main window (which owns document.title itself).
+  const selfTitledPage = !popout && pageShown && shownPage?.kind === "video-picks";
+  const tabName =
+    !pane && !viewHidden && !selfTitledPage
+      ? inlineDm
+        ? (dmView ?? "Direct message")
+        : (pageTitle ?? roomLabel)
+      : null;
   useEffect(() => {
-    if (!popoutName) return;
-    const wanted = chatPopoutTitle(popoutName);
+    if (!tabName) return;
+    const wanted = chatPopoutTitle(tabName);
     const apply = () => {
       if (document.title !== wanted) document.title = wanted;
     };
@@ -2762,7 +2773,7 @@ function PublicChatContent({
     const watch = new MutationObserver(apply);
     watch.observe(document.head, { childList: true, subtree: true, characterData: true });
     return () => watch.disconnect();
-  }, [popoutName]);
+  }, [tabName]);
   const openPopout = useCallback(() => {
     setPopoutState("loading");
     const opened = openChatPopout(popoutTarget);
@@ -4029,6 +4040,7 @@ export default function PublicChat(props: PublicChatProps) {
     const content = (
       <RoomView
         viewId={view.id}
+        viewHidden={!shown}
         cold={!view.initial && !view.snapshot}
         {...props}
         room={view.room}
