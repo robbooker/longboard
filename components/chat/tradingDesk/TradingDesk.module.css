@@ -731,6 +731,42 @@
   align-items: baseline;
   gap: 4px 10px;
 }
+.unresolvedBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.unresolvedCopy {
+  margin: 0;
+  font-weight: 600;
+  color: var(--chat-text);
+}
+.unresolvedActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.clearUnresolvedLink {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--chat-muted);
+  font: inherit;
+  font-size: 11.5px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.clearUnresolvedLink:hover,
+.clearUnresolvedLink:focus-visible {
+  color: var(--chat-text);
+  outline: none;
+}
+.reviewBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 .cancelAllWrap {
   display: flex;
   align-items: center;

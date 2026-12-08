@@ -77,6 +77,25 @@ function headerString(req, name) {
   return typeof raw === "string" ? raw : undefined;
 }
 
+function extractTzReason(rawText) {
+  const trimmed = typeof rawText === "string" ? rawText.trim() : "";
+  if (!trimmed) return undefined;
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (typeof parsed === "string" && parsed.trim()) return parsed.trim().slice(0, 500);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      for (const key of ["message", "error", "title", "detail", "text", "error_description"]) {
+        if (typeof parsed[key] === "string" && parsed[key].trim()) {
+          return parsed[key].trim().slice(0, 500);
+        }
+      }
+    }
+  } catch {
+    // Plain-text upstream error body.
+  }
+  return trimmed.slice(0, 500);
+}
+
 /**
  * Creates the relay HTTP server with explicit config (for production and tests).
  */
@@ -494,7 +513,7 @@ export function createRelayServer({
           latestSealed = ref.sealed;
           tokensChanged = true;
           logRequest({ endpoint: "/trade", action: "place", status: 200, tzStatus: 401, outcome: "place_unauthorized_refreshed", startedAt });
-          return sendJson(res, 200, withUpdatedSeal({ status: 401, error: "unauthorized" }));
+          return sendJson(res, 200, withUpdatedSeal({ ok: false, status: 401, error: "unauthorized" }));
         }
         logRequest({ endpoint: "/trade", action: "place", status: 200, tzStatus: 401, outcome: "unauthorized_after_refresh", startedAt });
         return sendJson(res, 200, withUpdatedSeal({ status: 401, reconnect: true }));
@@ -502,17 +521,19 @@ export function createRelayServer({
       if (tzRes.status === 429) {
         await tzRes.text().catch(() => {});
         logRequest({ endpoint: "/trade", action: "place", status: 200, tzStatus: 429, outcome: "rate_limited", startedAt });
-        return sendJson(res, 200, withUpdatedSeal({ status: 429, error: "rate_limited" }));
+        return sendJson(res, 200, withUpdatedSeal({ ok: false, status: 429, error: "rate_limited" }));
       }
       if (tzRes.status === 400) {
         const rawText = await tzRes.text().catch(() => "");
+        const reason = extractTzReason(rawText);
         logRequest({ endpoint: "/trade", action: "place", status: 200, tzStatus: 400, outcome: "tz_bad_request", startedAt });
-        return sendJson(res, 200, withUpdatedSeal({ status: 400, error: "bad_request", text: rawText.trim().slice(0, 500) }));
+        return sendJson(res, 200, withUpdatedSeal({ ok: false, status: 400, error: "bad_request", ...(reason ? { text: reason } : {}) }));
       }
       if (!tzRes.ok) {
         const rawText = await tzRes.text().catch(() => "");
+        const reason = extractTzReason(rawText);
         logRequest({ endpoint: "/trade", action: "place", status: 200, tzStatus: tzRes.status, outcome: `tz_http_${tzRes.status}`, startedAt });
-        return sendJson(res, 200, withUpdatedSeal({ status: tzRes.status, error: "tradezero_error", text: rawText.trim().slice(0, 500) }));
+        return sendJson(res, 200, withUpdatedSeal({ ok: false, status: tzRes.status, error: "tradezero_error", ...(reason ? { text: reason } : {}) }));
       }
       let rawText;
       let data;
@@ -532,14 +553,14 @@ export function createRelayServer({
         outcome: tokensChanged ? "ok_refreshed" : "ok",
         startedAt,
       });
-      return sendJson(res, 200, withUpdatedSeal({ status: tzRes.status, data }));
+      return sendJson(res, 200, withUpdatedSeal({ ok: true, status: tzRes.status, data }));
     }
 
     // Idempotent / non-place actions: cancel, cancelAll, getOrder, routes.
     let tzRes = await executeTzCall(tokens.access);
     if (!tzRes) {
       logRequest({ endpoint: "/trade", action: req.action, status: 502, tzStatus: 0, outcome: "tz_network_error", startedAt });
-      return sendJson(res, 502, withUpdatedSeal({ error: "upstream_unreachable" }));
+      return sendJson(res, 502, withUpdatedSeal({ ok: false, error: "upstream_unreachable" }));
     }
 
     // Retry once on unexpected 401 after refreshing token.
@@ -557,7 +578,7 @@ export function createRelayServer({
       tzRes = await executeTzCall(tokens.access);
       if (!tzRes) {
         logRequest({ endpoint: "/trade", action: req.action, status: 502, tzStatus: 0, outcome: "tz_network_error", startedAt });
-        return sendJson(res, 502, withUpdatedSeal({ error: "upstream_unreachable" }));
+        return sendJson(res, 502, withUpdatedSeal({ ok: false, error: "upstream_unreachable" }));
       }
     }
 
@@ -574,7 +595,7 @@ export function createRelayServer({
       tzRes = await executeTzCall(tokens.access);
       if (!tzRes) {
         logRequest({ endpoint: "/trade", action: req.action, status: 502, tzStatus: 0, outcome: "tz_network_error", startedAt });
-        return sendJson(res, 502, withUpdatedSeal({ error: "upstream_unreachable" }));
+        return sendJson(res, 502, withUpdatedSeal({ ok: false, error: "upstream_unreachable" }));
       }
       if (tzRes.status === 401) {
         await tzRes.text().catch(() => {});
@@ -586,33 +607,43 @@ export function createRelayServer({
     if (tzRes.status === 429) {
       await tzRes.text().catch(() => {});
       logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: 429, outcome: "rate_limited", startedAt });
-      return sendJson(res, 200, withUpdatedSeal({ status: 429, error: "rate_limited" }));
+      return sendJson(res, 200, withUpdatedSeal({ ok: false, status: 429, error: "rate_limited" }));
     }
 
     if (tzRes.status === 404) {
       const rawText = await tzRes.text().catch(() => "");
-      let data = null;
-      if (rawText) {
-        try {
-          data = JSON.parse(rawText);
-        } catch {
-          data = null;
-        }
+      if (req.action === "getOrder") {
+        logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: 404, outcome: "not_found", startedAt });
+        return sendJson(res, 200, withUpdatedSeal({ status: 404, found: false }));
       }
-      logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: 404, outcome: "not_found", startedAt });
-      return sendJson(res, 200, withUpdatedSeal({ status: 404, data }));
+      if (req.action === "cancel") {
+        logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: 404, outcome: "not_found", startedAt });
+        return sendJson(res, 200, withUpdatedSeal({ status: 404, notFound: true }));
+      }
+      const reason = extractTzReason(rawText);
+      logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: 404, outcome: "tz_http_404", startedAt });
+      return sendJson(res, 200, withUpdatedSeal({ ok: false, status: 404, error: "tradezero_error", ...(reason ? { text: reason } : {}) }));
     }
 
     if (tzRes.status === 400) {
       const rawText = await tzRes.text().catch(() => "");
+      const reason = extractTzReason(rawText);
       logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: 400, outcome: "tz_bad_request", startedAt });
-      return sendJson(res, 200, withUpdatedSeal({ status: 400, error: "bad_request", text: rawText.trim().slice(0, 500) }));
+      return sendJson(res, 200, withUpdatedSeal({ ok: false, status: 400, error: "bad_request", ...(reason ? { text: reason } : {}) }));
     }
 
     if (tzRes.status >= 500) {
-      await tzRes.text().catch(() => {});
+      const rawText = await tzRes.text().catch(() => "");
+      const reason = extractTzReason(rawText);
       logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: tzRes.status, outcome: `tz_http_${tzRes.status}`, startedAt });
-      return sendJson(res, 200, withUpdatedSeal({ status: tzRes.status, retry: true }));
+      return sendJson(res, 200, withUpdatedSeal({ ok: false, status: tzRes.status, retry: true, error: "tradezero_error", ...(reason ? { text: reason } : {}) }));
+    }
+
+    if (!tzRes.ok) {
+      const rawText = await tzRes.text().catch(() => "");
+      const reason = extractTzReason(rawText);
+      logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: tzRes.status, outcome: `tz_http_${tzRes.status}`, startedAt });
+      return sendJson(res, 200, withUpdatedSeal({ ok: false, status: tzRes.status, error: "tradezero_error", ...(reason ? { text: reason } : {}) }));
     }
 
     let rawText;
@@ -621,18 +652,18 @@ export function createRelayServer({
       rawText = await tzRes.text();
     } catch {
       logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: tzRes.status, outcome: "tz_body_unreadable", startedAt });
-      return sendJson(res, 200, withUpdatedSeal({ status: 503, retry: true }));
+      return sendJson(res, 200, withUpdatedSeal({ ok: false, status: 503, retry: true, error: "tz_body_unreadable" }));
     }
     if (rawText) {
       try {
         data = JSON.parse(rawText);
       } catch {
         logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: tzRes.status, outcome: "tz_body_not_json", startedAt });
-        return sendJson(res, 200, withUpdatedSeal({ status: 503, retry: true }));
+        return sendJson(res, 200, withUpdatedSeal({ ok: false, status: 503, retry: true, error: "tz_body_not_json" }));
       }
-    } else if (tzRes.ok) {
+    } else {
       logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: tzRes.status, outcome: "tz_body_empty", startedAt });
-      return sendJson(res, 200, withUpdatedSeal({ status: 503, retry: true }));
+      return sendJson(res, 200, withUpdatedSeal({ ok: false, status: 503, retry: true, error: "tz_body_empty" }));
     }
 
     logRequest({
@@ -643,7 +674,7 @@ export function createRelayServer({
       outcome: tokensChanged ? "ok_refreshed" : "ok",
       startedAt,
     });
-    return sendJson(res, 200, withUpdatedSeal({ status: tzRes.status, data }));
+    return sendJson(res, 200, withUpdatedSeal({ ok: true, status: tzRes.status, data }));
   }
 
   return createServer(async (req, res) => {

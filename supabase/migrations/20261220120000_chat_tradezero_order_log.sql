@@ -1,12 +1,15 @@
--- #613 Trading Desk: audit log for TradeZero order placement and cancellation attempts.
+-- #613 Trading Desk: audit log and idempotency reservation table for TradeZero order placement
+-- and cancellation attempts.
 --
 --  * chat_tradezero_order_log: records one row per place / cancel / cancel-all attempt, including
---    local refusals and uncertain outcomes. Never stores tokens or sealed blobs.
+--    local refusals and unresolved outcomes. Never stores tokens or sealed blobs.
+--  * Partial unique index on (user_id, client_order_id) where action = 'place' ensures one
+--    clientOrderId can be reserved and sent to TradeZero at most once.
 --  * RLS is enabled with NO policies; anon and authenticated get nothing. Only the service role
 --    reads and writes through server-side Trading Desk routes.
 --
--- Additive: if this migration has not been applied yet, trading still works (log failures emit
--- one warning line and do not block orders).
+-- Order placement fails closed if this table is unavailable; cancel / cancel-all still proceed
+-- and emit a single warning line.
 -- Rollback: supabase/rollbacks/20261220120000_chat_tradezero_order_log.down.sql
 
 create table public.chat_tradezero_order_log (
@@ -16,6 +19,8 @@ create table public.chat_tradezero_order_log (
   account_id text,
   action text not null check (action in ('place', 'cancel', 'cancel_all')),
   client_order_id text,
+  tz_client_order_id text,
+  request_hash text,
   symbol text,
   side text,
   open_close text,
@@ -34,8 +39,12 @@ create table public.chat_tradezero_order_log (
 create index chat_tradezero_order_log_user_created_idx
   on public.chat_tradezero_order_log (user_id, created_at desc);
 
+create unique index chat_tradezero_order_log_place_idempotency_uidx
+  on public.chat_tradezero_order_log (user_id, client_order_id)
+  where action = 'place';
+
 alter table public.chat_tradezero_order_log enable row level security;
 
 revoke all on public.chat_tradezero_order_log from public, anon, authenticated, service_role;
-grant select, insert on public.chat_tradezero_order_log to service_role;
+grant select, insert, update on public.chat_tradezero_order_log to service_role;
 grant usage, select on sequence public.chat_tradezero_order_log_id_seq to service_role;

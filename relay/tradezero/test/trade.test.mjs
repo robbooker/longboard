@@ -404,8 +404,124 @@ describe("#613 relay POST /trade integration", () => {
         order: baseOrder({ clientOrderId: "rb-400-1" }),
       })
     ).json();
-    assert.deepEqual(r400, { status: 400, error: "bad_request", text: "Invalid route for symbol" });
+    assert.deepEqual(r400, { ok: false, status: 400, error: "bad_request", text: "Invalid route for symbol" });
     assert.equal(tzRequests.length, 1);
+  });
+
+  it("maps non-2xx TradeZero replies as failures (ok:false) except getOrder 404 (found:false) and cancel 404 (notFound:true)", async () => {
+    const paperSealed = makeSealed("paper");
+
+    // getOrder 404 -> { status: 404, found: false }
+    tzHandler = (_entry, res) => {
+      res.writeHead(404, { "content-type": "application/json" });
+      res.end(JSON.stringify({ message: "Not found" }));
+    };
+    const rGet404 = await (
+      await signedPost(relayPaperOnlyBase, "/trade", {
+        sealed: paperSealed,
+        action: "getOrder",
+        accountId: "PAPER-1",
+        clientOrderId: "rb-missing",
+      })
+    ).json();
+    assert.deepEqual(rGet404, { status: 404, found: false });
+
+    // cancel 404 -> { status: 404, notFound: true }
+    const rCancel404 = await (
+      await signedPost(relayPaperOnlyBase, "/trade", {
+        sealed: paperSealed,
+        action: "cancel",
+        accountId: "PAPER-1",
+        clientOrderId: "rb-finished",
+      })
+    ).json();
+    assert.deepEqual(rCancel404, { status: 404, notFound: true });
+
+    // cancelAll 404 -> failure (ok: false)
+    const rCancelAll404 = await (
+      await signedPost(relayPaperOnlyBase, "/trade", {
+        sealed: paperSealed,
+        action: "cancelAll",
+        accountId: "PAPER-1",
+      })
+    ).json();
+    assert.deepEqual(rCancelAll404, { ok: false, status: 404, error: "tradezero_error", text: "Not found" });
+
+    // cancel 403 -> failure with JSON reason
+    tzHandler = (_entry, res) => {
+      res.writeHead(403, { "content-type": "application/json" });
+      res.end(JSON.stringify({ message: "Account trading disabled" }));
+    };
+    const rCancel403 = await (
+      await signedPost(relayPaperOnlyBase, "/trade", {
+        sealed: paperSealed,
+        action: "cancel",
+        accountId: "PAPER-1",
+        clientOrderId: "rb-1",
+      })
+    ).json();
+    assert.deepEqual(rCancel403, {
+      ok: false,
+      status: 403,
+      error: "tradezero_error",
+      text: "Account trading disabled",
+    });
+
+    // cancel 400 -> failure with plain text reason
+    tzHandler = (_entry, res) => {
+      res.writeHead(400, { "content-type": "text/plain" });
+      res.end("Bad order id");
+    };
+    const rCancel400 = await (
+      await signedPost(relayPaperOnlyBase, "/trade", {
+        sealed: paperSealed,
+        action: "cancel",
+        accountId: "PAPER-1",
+        clientOrderId: "rb-1",
+      })
+    ).json();
+    assert.deepEqual(rCancel400, { ok: false, status: 400, error: "bad_request", text: "Bad order id" });
+
+    // cancel 500 -> failure with retry: true
+    tzHandler = (_entry, res) => {
+      res.writeHead(500, { "content-type": "text/plain" });
+      res.end("Internal broker error");
+    };
+    const rCancel500 = await (
+      await signedPost(relayPaperOnlyBase, "/trade", {
+        sealed: paperSealed,
+        action: "cancel",
+        accountId: "PAPER-1",
+        clientOrderId: "rb-1",
+      })
+    ).json();
+    assert.deepEqual(rCancel500, {
+      ok: false,
+      status: 500,
+      retry: true,
+      error: "tradezero_error",
+      text: "Internal broker error",
+    });
+
+    // place 403 -> failure (not uncertain, ok: false)
+    tzHandler = (_entry, res) => {
+      res.writeHead(403, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "Forbidden account" }));
+    };
+    const rPlace403 = await (
+      await signedPost(relayPaperOnlyBase, "/trade", {
+        sealed: paperSealed,
+        action: "place",
+        accountId: "PAPER-1",
+        order: baseOrder({ clientOrderId: "rb-403-1" }),
+      })
+    ).json();
+    assert.deepEqual(rPlace403, {
+      ok: false,
+      status: 403,
+      error: "tradezero_error",
+      text: "Forbidden account",
+    });
   });
 
   it("cancelAll sends form-encoded account body (with optional ?symbol=) and cancel retries once after 429", async () => {

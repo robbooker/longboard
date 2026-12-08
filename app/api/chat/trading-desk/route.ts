@@ -40,6 +40,7 @@ export async function GET() {
           status: "connected",
           env: connection.env,
           accountId: loaded.accountId,
+          generation: connection.generation,
           accounts: loaded.accounts,
           source: "tradezero",
         };
@@ -58,6 +59,7 @@ export async function GET() {
         status: "reconnect",
         env: connection.env,
         accountId: connection.accountId,
+        generation: connection.generation,
         accounts: [],
         source,
       };
@@ -77,6 +79,7 @@ export async function GET() {
         status: "reconnect",
         env: connection.env,
         accountId: connection.accountId,
+        generation: connection.generation,
         accounts: [],
         source,
       };
@@ -96,6 +99,7 @@ export async function GET() {
     status: "disconnected",
     env: null,
     accountId: null,
+    generation: null,
     accounts: [],
     source,
   };

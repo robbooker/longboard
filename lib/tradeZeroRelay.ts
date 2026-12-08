@@ -48,6 +48,7 @@ export type RelayTradeResult =
       uncertain: true;
       reconnect?: false;
       liveTradingOff?: false;
+      notFound?: false;
       retry?: false;
       clientOrderId: string;
       status: 0;
@@ -61,6 +62,7 @@ export type RelayTradeResult =
       uncertain?: false;
       reconnect: true;
       liveTradingOff?: false;
+      notFound?: false;
       retry?: false;
       status: 401;
       error?: string;
@@ -73,6 +75,7 @@ export type RelayTradeResult =
       uncertain?: false;
       reconnect?: false;
       liveTradingOff: true;
+      notFound?: false;
       retry?: false;
       status: 403;
       error: "live_trading_off";
@@ -85,6 +88,21 @@ export type RelayTradeResult =
       uncertain?: false;
       reconnect?: false;
       liveTradingOff?: false;
+      notFound: true;
+      found?: false;
+      retry: false;
+      status: 404;
+      error: "not_found";
+      text?: string;
+      sealed?: string;
+      accessExpiresAt?: number;
+    }
+  | {
+      ok: false;
+      uncertain?: false;
+      reconnect?: false;
+      liveTradingOff?: false;
+      notFound?: false;
       retry: boolean;
       status?: number;
       error: string;
@@ -328,25 +346,50 @@ export async function tradeTradeZeroRelay(
     };
   }
 
-  if (obj.retry === true) {
-    const status = typeof obj.status === "number" ? obj.status : 503;
+  const status = typeof obj.status === "number" ? obj.status : 0;
+  const text = typeof obj.text === "string" && obj.text.trim().length > 0 ? obj.text.trim() : undefined;
+
+  if (params.action === "getOrder" && (obj.found === false || status === 404)) {
     return {
       ok: false,
-      retry: true,
-      status,
-      error: "tradezero_unavailable",
+      notFound: true,
+      found: false,
+      retry: false,
+      status: 404,
+      error: "not_found",
       ...sealUpdate,
     };
   }
 
-  const status = typeof obj.status === "number" ? obj.status : 0;
-  if (typeof obj.error === "string") {
-    const text = typeof obj.text === "string" ? obj.text : undefined;
+  if (params.action === "cancel" && (obj.notFound === true || status === 404)) {
+    return {
+      ok: false,
+      notFound: true,
+      retry: false,
+      status: 404,
+      error: "not_found",
+      ...sealUpdate,
+    };
+  }
+
+  if (obj.retry === true) {
+    const retryStatus = status > 0 ? status : 503;
+    return {
+      ok: false,
+      retry: true,
+      status: retryStatus,
+      error: typeof obj.error === "string" ? obj.error : "tradezero_unavailable",
+      ...(text ? { text } : {}),
+      ...sealUpdate,
+    };
+  }
+
+  if (obj.ok === false || typeof obj.error === "string" || status < 200 || status >= 300) {
     return {
       ok: false,
       retry: status === 429 || status >= 500,
-      status,
-      error: obj.error,
+      ...(status > 0 ? { status } : {}),
+      error: typeof obj.error === "string" ? obj.error : `tz_http_${status}`,
       ...(text ? { text } : {}),
       ...sealUpdate,
     };

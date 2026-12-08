@@ -1,9 +1,10 @@
 // #613 Look up (GET) or cancel (DELETE) a single TradeZero order by clientOrderId.
+// Enforces owner gate, accountId + generation binding, and strict 2xx-only cancel success.
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
 import { canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
-import { invalidateTradeZeroOrdersCache, recordTradeZeroSymbolPrice } from "@/lib/tradeZeroDesk";
+import { invalidateTradeZeroOrdersCache } from "@/lib/tradeZeroDesk";
 import { writeTradeZeroOrderLog } from "@/lib/tradeZeroOrderLog";
 import {
   TRADEZERO_ORDER_PATH_ID_RE,
@@ -12,13 +13,22 @@ import {
 } from "@/lib/tradeZeroOrders";
 import { tradeTradeZeroRelay } from "@/lib/tradeZeroRelay";
 import { readTradeZeroConnection } from "@/lib/tradeZeroStore";
-import { createTradeZeroSealTracker } from "@/lib/tradeZeroTradeServer";
+import { createTradeZeroSealTracker, verifyConnectionBinding } from "@/lib/tradeZeroTradeServer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const CANCEL_NOT_FOUND_MESSAGE = "That order is already finished or wasn't found.";
+
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
+
+function mergeBindingField(bodyVal: unknown, queryVal: string | null): string | null {
+  const fromBody = typeof bodyVal === "string" && bodyVal.trim().length > 0 ? bodyVal.trim() : null;
+  const fromQuery = typeof queryVal === "string" && queryVal.trim().length > 0 ? queryVal.trim() : null;
+  if (fromBody && fromQuery && fromBody !== fromQuery) return null;
+  return fromBody ?? fromQuery;
+}
 
 export async function GET(
   request: NextRequest,
@@ -43,6 +53,14 @@ export async function GET(
     return json({ error: "no_account_selected", message: "Pick a TradeZero account first." }, 409);
   }
 
+  const binding = verifyConnectionBinding(connection, {
+    accountId: request.nextUrl.searchParams.get("accountId"),
+    generation: request.nextUrl.searchParams.get("generation"),
+  });
+  if (!binding.ok) {
+    return json({ error: binding.code, message: binding.message }, 409);
+  }
+
   const sealTracker = createTradeZeroSealTracker(connection);
   const res = await tradeTradeZeroRelay(
     {
@@ -61,25 +79,24 @@ export async function GET(
       await sealTracker.markReconnect(res, "get_order_reconnect");
       return json({ error: "reconnect_required", message: "TradeZero session expired." }, 401);
     }
+    if (res.notFound) {
+      return json(
+        { ok: false, found: false, outcome: "unresolved", clientOrderId, message: "Order not found yet." },
+        404,
+      );
+    }
     if (res.status === 429) {
       return json({ error: "rate_limited", message: "Rate limit reached. Try again in a moment." }, 429);
     }
     return json(
-      { error: res.error, message: res.text || "Couldn't look up that order right now." },
+      { ok: false, error: res.error, message: res.text || "Couldn't look up that order right now." },
       res.retry ? 503 : 502,
     );
-  }
-
-  if (res.status === 404) {
-    return json({ ok: false, found: false, clientOrderId, message: "Order wasn't found." }, 404);
   }
 
   const parsed = parseTradeZeroOrderResult(res.data);
   if (!parsed) {
     return json({ error: "invalid_order_response", message: "Unexpected reply from TradeZero." }, 502);
-  }
-  if (parsed.symbol && parsed.priceAvg !== null && parsed.priceAvg > 0) {
-    recordTradeZeroSymbolPrice(connection, parsed.symbol, parsed.priceAvg);
   }
   const finalId = parsed.clientOrderId || clientOrderId;
   return json(
@@ -114,7 +131,41 @@ export async function DELETE(
     return json({ error: "no_account_selected", message: "Pick a TradeZero account first." }, 409);
   }
 
+  let bodyObj: Record<string, unknown> = {};
+  const rawBody = await request.text().catch(() => "");
+  if (rawBody.trim().length > 0) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch {
+      return json({ error: "invalid_json", message: "Invalid JSON request body." }, 400);
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return json({ error: "invalid_body", message: "Request body must be a JSON object." }, 400);
+    }
+    bodyObj = parsed as Record<string, unknown>;
+  }
+
   const { clientOrderId } = await params;
+
+  const binding = verifyConnectionBinding(connection, {
+    accountId: mergeBindingField(bodyObj.accountId, request.nextUrl.searchParams.get("accountId")),
+    generation: mergeBindingField(bodyObj.generation, request.nextUrl.searchParams.get("generation")),
+  });
+  if (!binding.ok) {
+    await writeTradeZeroOrderLog({
+      userId: auth.user.id,
+      env: connection.env,
+      accountId: connection.accountId,
+      action: "cancel",
+      clientOrderId: clientOrderId.slice(0, 64),
+      resultStatus: "refused",
+      resultText: binding.message,
+      httpStatus: 409,
+    });
+    return json({ ok: false, error: binding.code, message: binding.message }, 409);
+  }
+
   if (!TRADEZERO_ORDER_PATH_ID_RE.test(clientOrderId)) {
     const msg = "Invalid order ID.";
     await writeTradeZeroOrderLog({
@@ -127,7 +178,7 @@ export async function DELETE(
       resultText: msg,
       httpStatus: 400,
     });
-    return json({ error: "invalid_client_order_id", message: msg }, 400);
+    return json({ ok: false, error: "invalid_client_order_id", message: msg }, 400);
   }
 
   const sealTracker = createTradeZeroSealTracker(connection);
@@ -155,15 +206,34 @@ export async function DELETE(
     if (res.liveTradingOff) {
       const msg = "Live trading is switched off on the relay.";
       await writeTradeZeroOrderLog({ ...baseLog, resultStatus: "live_trading_off", resultText: msg, httpStatus: 403 });
-      return json({ error: "live_trading_off", message: msg }, 403);
+      return json({ ok: false, error: "live_trading_off", message: msg }, 403);
     }
     if (res.reconnect) {
       await sealTracker.markReconnect(res, "cancel_order_reconnect");
       const msg = "TradeZero session expired. Reconnect your account and try again.";
       await writeTradeZeroOrderLog({ ...baseLog, resultStatus: "reconnect", resultText: msg, httpStatus: 401 });
-      return json({ error: "reconnect_required", message: msg }, 401);
+      return json({ ok: false, error: "reconnect_required", message: msg }, 401);
     }
-    const httpStatus = res.status === 400 ? 400 : res.status === 429 ? 429 : res.retry ? 503 : 502;
+    if (res.notFound) {
+      invalidateTradeZeroOrdersCache(auth.user.id);
+      await writeTradeZeroOrderLog({
+        ...baseLog,
+        resultStatus: "not_found",
+        resultText: CANCEL_NOT_FOUND_MESSAGE,
+        httpStatus: 404,
+      });
+      return json({ ok: false, error: "order_not_found", message: CANCEL_NOT_FOUND_MESSAGE }, 404);
+    }
+    const httpStatus =
+      res.status === 400
+        ? 400
+        : res.status === 403
+          ? 403
+          : res.status === 429
+            ? 429
+            : res.retry
+              ? 503
+              : 502;
     const msg =
       res.text ||
       (res.status === 429
@@ -171,16 +241,10 @@ export async function DELETE(
         : "Couldn't cancel that order right now.");
     const errorCode = res.error ?? "cancel_failed";
     await writeTradeZeroOrderLog({ ...baseLog, resultStatus: errorCode, resultText: msg, httpStatus });
-    return json({ error: errorCode, message: msg }, httpStatus);
+    return json({ ok: false, error: errorCode, message: msg }, httpStatus);
   }
 
   invalidateTradeZeroOrdersCache(auth.user.id);
-
-  if (res.status === 404) {
-    const msg = "Order is already filled, canceled, or unknown.";
-    await writeTradeZeroOrderLog({ ...baseLog, resultStatus: "not_found", resultText: msg, httpStatus: 404 });
-    return json({ error: "order_not_found", message: msg }, 404);
-  }
 
   const parsed = parseTradeZeroOrderResult(res.data);
   const finalId = parsed?.clientOrderId || clientOrderId;

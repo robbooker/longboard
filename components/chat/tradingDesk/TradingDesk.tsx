@@ -26,16 +26,24 @@ import {
   TRADEZERO_STANDARD_TIFS,
   TRADEZERO_TIF_LABELS,
   TRADEZERO_TRADER_ACTIONS,
+  UNRESOLVED_POLL_INTERVAL_MS,
+  applyUnresolvedLookupResult,
   canCancelOrderStatus,
+  canPlaceNewOrder,
+  clearUnresolvedOrderAfterConfirm,
+  createUnresolvedOrderState,
   formatOrderReviewSentence,
+  formatUnresolvedOrderBannerMessage,
   generateClientOrderId,
   pickDefaultTradeZeroRoute,
+  shouldAutoCheckUnresolvedOrder,
   traderActionToFields,
   validateTradeZeroOrder,
   type TradeZeroOrderType,
   type TradeZeroRouteInfo,
   type TradeZeroTimeInForce,
   type TradeZeroTraderAction,
+  type UnresolvedOrderState,
   type ValidatedTradeZeroOrder,
 } from "@/lib/tradeZeroOrders";
 import styles from "./TradingDesk.module.css";
@@ -265,10 +273,9 @@ function PositionsTable({ desk, now }: { desk: DeskView; now: Date }) {
 }
 
 type OrderTicketFeedback = {
-  kind: "ok" | "rejected" | "error" | "uncertain";
+  kind: "ok" | "rejected" | "error";
   headline: string;
   detail?: string;
-  checkOrderId?: string;
 };
 
 function parsePositiveNumberInput(raw: string): number | undefined {
@@ -287,10 +294,12 @@ function parseIntegerInput(raw: string): number {
 function OrderTicket({
   env,
   accountId,
+  generation,
   onOrderPlaced,
 }: {
   env: "paper" | "live";
   accountId: string;
+  generation: string;
   onOrderPlaced: () => void;
 }) {
   const [routes, setRoutes] = useState<TradeZeroRouteInfo[]>([]);
@@ -311,10 +320,15 @@ function OrderTicket({
   const [reviewOrder, setReviewOrder] = useState<ValidatedTradeZeroOrder | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [checkingUncertain, setCheckingUncertain] = useState(false);
+  const [checkingUnresolved, setCheckingUnresolved] = useState(false);
+  const [unresolvedOrder, setUnresolvedOrder] = useState<UnresolvedOrderState | null>(null);
+  const [confirmClearUnresolved, setConfirmClearUnresolved] = useState(false);
   const [feedback, setFeedback] = useState<OrderTicketFeedback | null>(null);
 
   const submittingRef = useRef(false);
+  const checkingUnresolvedRef = useRef(false);
+  const unresolvedRef = useRef<UnresolvedOrderState | null>(null);
+  unresolvedRef.current = unresolvedOrder;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -358,7 +372,7 @@ function OrderTicket({
   // switch to the default route that supports the chosen order type.
   useEffect(() => {
     if (routes.length === 0 || routeManuallyPicked) return;
-    if (chosenRoute && (chosenRoute.orderTypes.length === 0 || chosenRoute.orderTypes.includes(orderType))) {
+    if (chosenRoute && chosenRoute.orderTypes.includes(orderType)) {
       return;
     }
     const nextRoute = pickDefaultTradeZeroRoute(routes, env, orderType);
@@ -385,15 +399,127 @@ function OrderTicket({
   const needsStop = orderType === "Stop" || orderType === "StopLimit";
 
   const isTypeSupported = (t: TradeZeroOrderType) =>
-    !chosenRoute || chosenRoute.orderTypes.length === 0 || chosenRoute.orderTypes.includes(t);
+    !chosenRoute || chosenRoute.orderTypes.includes(t);
 
   const isTifSupported = (tif: TradeZeroTimeInForce) =>
-    !chosenRoute || chosenRoute.timesInForce.length === 0 || chosenRoute.timesInForce.includes(tif);
+    !chosenRoute || chosenRoute.timesInForce.includes(tif);
+
+  const checkUnresolvedOrder = useCallback(
+    async (target: UnresolvedOrderState) => {
+      if (checkingUnresolvedRef.current) return;
+      checkingUnresolvedRef.current = true;
+      setCheckingUnresolved(true);
+      try {
+        const query = new URLSearchParams({
+          accountId: target.accountId,
+          generation: target.generation,
+        });
+        const res = await fetch(
+          `/api/trading-desk/tradezero/order/${encodeURIComponent(target.clientOrderId)}?${query.toString()}`,
+          { cache: "no-store" },
+        );
+        const body = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          found?: boolean;
+          clientOrderId?: string;
+          outcome?: { kind: "ok" | "rejected" | "pending"; headline: string } | "unresolved";
+          error?: string;
+          message?: string;
+        } | null;
+
+        const current = unresolvedRef.current;
+        if (!current || current.clientOrderId !== target.clientOrderId) return;
+
+        if (res.ok && body?.ok && body.outcome && typeof body.outcome === "object") {
+          const next = applyUnresolvedLookupResult(
+            current,
+            {
+              kind: "found",
+              clientOrderId: body.clientOrderId || target.clientOrderId,
+              outcome: body.outcome,
+            },
+            Date.now(),
+          );
+          setUnresolvedOrder(next.unresolved);
+          setConfirmClearUnresolved(false);
+          if (next.feedback) setFeedback(next.feedback);
+          onOrderPlaced();
+          return;
+        }
+
+        if (res.status === 404) {
+          const next = applyUnresolvedLookupResult(current, { kind: "not_found" }, Date.now());
+          setUnresolvedOrder(next.unresolved);
+          return;
+        }
+
+        const next = applyUnresolvedLookupResult(
+          current,
+          { kind: "error", message: body?.message || "Still couldn't check order status." },
+          Date.now(),
+        );
+        setUnresolvedOrder(next.unresolved);
+        if (res.status === 409 || body?.error === "reconnect_required") {
+          onOrderPlaced();
+        }
+      } catch {
+        const current = unresolvedRef.current;
+        if (!current || current.clientOrderId !== target.clientOrderId) return;
+        const next = applyUnresolvedLookupResult(
+          current,
+          { kind: "error", message: "Still couldn't check order status." },
+          Date.now(),
+        );
+        setUnresolvedOrder(next.unresolved);
+      } finally {
+        checkingUnresolvedRef.current = false;
+        setCheckingUnresolved(false);
+      }
+    },
+    [onOrderPlaced],
+  );
+
+  // Auto-check an unresolved order every 5 s for up to 2 minutes.
+  const unresolvedId = unresolvedOrder?.clientOrderId ?? null;
+  const unresolvedStartedAt = unresolvedOrder?.startedAtMs ?? 0;
+  useEffect(() => {
+    if (!unresolvedId) return;
+    const timer = setInterval(() => {
+      const current = unresolvedRef.current;
+      if (!current || current.clientOrderId !== unresolvedId) {
+        clearInterval(timer);
+        return;
+      }
+      const nowMs = Date.now();
+      if (!shouldAutoCheckUnresolvedOrder(current, nowMs)) {
+        setUnresolvedOrder((prev) =>
+          prev && prev.clientOrderId === unresolvedId ? { ...prev, autoPollingExpired: true } : prev,
+        );
+        clearInterval(timer);
+        return;
+      }
+      void checkUnresolvedOrder(current);
+    }, UNRESOLVED_POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [unresolvedId, unresolvedStartedAt, checkUnresolvedOrder]);
+
+  useEffect(() => {
+    if (!confirmClearUnresolved) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setConfirmClearUnresolved(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirmClearUnresolved]);
+
+  const placeAllowed = canPlaceNewOrder({ submitting, unresolved: unresolvedOrder });
 
   const handleReviewSubmit = (e: FormEvent) => {
     e.preventDefault();
     setValidationError(null);
     setFeedback(null);
+
+    if (!placeAllowed) return;
 
     if (routes.length === 0 && !route) {
       setValidationError("Wait for routes to load before placing an order.");
@@ -429,7 +555,7 @@ function OrderTicket({
   };
 
   const handlePlaceOrder = async () => {
-    if (!reviewOrder || submittingRef.current) return;
+    if (!reviewOrder || submittingRef.current || !placeAllowed) return;
     submittingRef.current = true;
     setSubmitting(true);
     setValidationError(null);
@@ -439,14 +565,12 @@ function OrderTicket({
       const res = await fetch("/api/trading-desk/tradezero/order", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ accountId, order: reviewOrder }),
+        body: JSON.stringify({ accountId, generation, order: reviewOrder }),
       });
       const body = (await res.json().catch(() => null)) as {
         ok?: boolean;
         clientOrderId?: string;
-        outcome?: { kind: "ok" | "rejected" | "pending"; headline: string };
-        uncertain?: boolean;
-        found?: boolean | null;
+        outcome?: { kind: "ok" | "rejected" | "pending"; headline: string } | "unresolved";
         error?: string;
         message?: string;
       } | null;
@@ -454,26 +578,28 @@ function OrderTicket({
       setReviewOrder(null);
 
       if (res.ok && body?.ok) {
-        const kind = body.outcome?.kind === "rejected" ? "rejected" : "ok";
+        const outcomeObj = body.outcome && typeof body.outcome === "object" ? body.outcome : null;
+        const kind = outcomeObj?.kind === "rejected" ? "rejected" : "ok";
         setFeedback({
           kind,
-          headline: body.outcome?.headline || "Working",
+          headline: outcomeObj?.headline || "Working",
           detail: body.clientOrderId ? `Order ID ${body.clientOrderId}` : undefined,
         });
         onOrderPlaced();
         return;
       }
 
-      if (body?.uncertain) {
-        setFeedback({
-          kind: "uncertain",
-          headline: body.message || (body.found === false ? "Order wasn't placed" : "Order status couldn't be confirmed."),
-          detail:
-            body.found === false
-              ? "Review the ticket if you want to place a new order."
-              : "Check Open orders before placing again.",
-          checkOrderId: body.found === null ? body.clientOrderId : undefined,
-        });
+      if (body?.outcome === "unresolved") {
+        const cid = body.clientOrderId || reviewOrder.clientOrderId;
+        setUnresolvedOrder(
+          createUnresolvedOrderState({
+            clientOrderId: cid,
+            accountId,
+            generation,
+            nowMs: Date.now(),
+          }),
+        );
+        setConfirmClearUnresolved(false);
         onOrderPlaced();
         return;
       }
@@ -482,68 +608,24 @@ function OrderTicket({
         kind: "error",
         headline: body?.message || "Couldn't place order right now.",
       });
-      if (body?.error === "reconnect_required") {
+      if (res.status === 409 || body?.error === "reconnect_required") {
         onOrderPlaced();
       }
     } catch {
       setReviewOrder(null);
-      setFeedback({
-        kind: "uncertain",
-        headline: "Order status couldn't be confirmed.",
-        detail: "Check Open orders before placing again.",
-        checkOrderId: reviewOrder.clientOrderId,
-      });
+      setUnresolvedOrder(
+        createUnresolvedOrderState({
+          clientOrderId: reviewOrder.clientOrderId,
+          accountId,
+          generation,
+          nowMs: Date.now(),
+        }),
+      );
+      setConfirmClearUnresolved(false);
       onOrderPlaced();
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
-    }
-  };
-
-  const handleCheckUncertainOrder = async (clientOrderId: string) => {
-    if (checkingUncertain) return;
-    setCheckingUncertain(true);
-    try {
-      const res = await fetch(`/api/trading-desk/tradezero/order/${encodeURIComponent(clientOrderId)}`, {
-        cache: "no-store",
-      });
-      const body = (await res.json().catch(() => null)) as {
-        ok?: boolean;
-        found?: boolean;
-        clientOrderId?: string;
-        outcome?: { kind: "ok" | "rejected" | "pending"; headline: string };
-        message?: string;
-      } | null;
-
-      if (res.ok && body?.ok) {
-        const headline = body.outcome?.headline === "Working" ? "Order is working" : body.outcome?.headline || "Order is working";
-        setFeedback({
-          kind: body.outcome?.kind === "rejected" ? "rejected" : "ok",
-          headline,
-          detail: body.clientOrderId ? `Order ID ${body.clientOrderId}` : undefined,
-        });
-        onOrderPlaced();
-      } else if (res.status === 404) {
-        setFeedback({
-          kind: "uncertain",
-          headline: "Order wasn't placed",
-          detail: "No matching order was found at TradeZero.",
-        });
-      } else {
-        setFeedback({
-          kind: "error",
-          headline: body?.message || "Still couldn't check order status.",
-          checkOrderId: clientOrderId,
-        });
-      }
-    } catch {
-      setFeedback({
-        kind: "error",
-        headline: "Still couldn't check order status.",
-        checkOrderId: clientOrderId,
-      });
-    } finally {
-      setCheckingUncertain(false);
     }
   };
 
@@ -568,13 +650,13 @@ function OrderTicket({
           <div className={styles.reviewBox} data-ticket-review>
             <p className={styles.reviewLabel}>Review order</p>
             <p className={styles.reviewSentence} data-ticket-review-sentence>
-              {formatOrderReviewSentence(reviewOrder, env)}
+              {formatOrderReviewSentence(reviewOrder, env, accountId)}
             </p>
             <div className={styles.reviewActions}>
               <button
                 type="button"
                 className={styles.placeBtn}
-                disabled={submitting}
+                disabled={!placeAllowed}
                 onClick={() => void handlePlaceOrder()}
                 data-ticket-place
               >
@@ -779,7 +861,12 @@ function OrderTicket({
               </div>
 
               <div className={styles.ticketSubmitWrap}>
-                <button type="submit" className={styles.reviewBtn} data-ticket-review-btn>
+                <button
+                  type="submit"
+                  className={styles.reviewBtn}
+                  disabled={!placeAllowed}
+                  data-ticket-review-btn
+                >
                   Review order
                 </button>
               </div>
@@ -806,7 +893,74 @@ function OrderTicket({
           </p>
         )}
 
-        {feedback && (
+        {unresolvedOrder && (
+          <div
+            className={styles.ticketFeedback}
+            data-feedback-kind="uncertain"
+            role="status"
+            data-ticket-unresolved
+          >
+            <div className={styles.unresolvedBody}>
+              <p className={styles.unresolvedCopy}>
+                {formatUnresolvedOrderBannerMessage(unresolvedOrder.clientOrderId)}
+              </p>
+              {unresolvedOrder.checkError && (
+                <p className={styles.muted}>{unresolvedOrder.checkError}</p>
+              )}
+              <div className={styles.unresolvedActions}>
+                <button
+                  type="button"
+                  className={styles.inlineBtn}
+                  disabled={checkingUnresolved}
+                  onClick={() => void checkUnresolvedOrder(unresolvedOrder)}
+                  data-ticket-check-again
+                >
+                  {checkingUnresolved ? "Checking…" : "Check again"}
+                </button>
+                {confirmClearUnresolved ? (
+                  <span
+                    className={styles.confirmInline}
+                    role="alertdialog"
+                    aria-label="Confirm clearing unresolved order banner"
+                  >
+                    <span className={styles.confirmPrompt}>
+                      Re-enable Place order after checking TradeZero?
+                    </span>
+                    <button
+                      type="button"
+                      className={styles.inlineBtn}
+                      onClick={() => {
+                        setUnresolvedOrder((prev) => clearUnresolvedOrderAfterConfirm(true, prev));
+                        setConfirmClearUnresolved(false);
+                      }}
+                      data-ticket-clear-confirm
+                    >
+                      Confirm clear
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.inlineBtn}
+                      onClick={() => setConfirmClearUnresolved(false)}
+                    >
+                      Keep
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className={styles.clearUnresolvedLink}
+                    onClick={() => setConfirmClearUnresolved(true)}
+                    data-ticket-clear-unresolved
+                  >
+                    I&apos;ve checked TradeZero — clear this
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {feedback && !unresolvedOrder && (
           <div
             className={styles.ticketFeedback}
             data-feedback-kind={feedback.kind}
@@ -817,16 +971,6 @@ function OrderTicket({
               <strong>{feedback.headline}</strong>
               {feedback.detail && <span className={styles.muted}>{feedback.detail}</span>}
             </div>
-            {feedback.checkOrderId && (
-              <button
-                type="button"
-                className={styles.inlineBtn}
-                disabled={checkingUncertain}
-                onClick={() => void handleCheckUncertainOrder(feedback.checkOrderId!)}
-              >
-                {checkingUncertain ? "Checking…" : "Check status"}
-              </button>
-            )}
           </div>
         )}
       </div>
@@ -839,12 +983,14 @@ function OrdersTable({
   now,
   canTrade,
   accountId,
+  generation,
   onRefresh,
 }: {
   desk: DeskView;
   now: Date;
   canTrade: boolean;
   accountId: string | null;
+  generation: string | null;
   onRefresh: () => void;
 }) {
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
@@ -870,13 +1016,21 @@ function OrdersTable({
     setCancelingId(orderId);
     setCancelNotice(null);
     try {
-      const res = await fetch(`/api/trading-desk/tradezero/order/${encodeURIComponent(orderId)}`, {
-        method: "DELETE",
-      });
+      const query = new URLSearchParams();
+      if (accountId) query.set("accountId", accountId);
+      if (generation) query.set("generation", generation);
+      const qs = query.toString();
+      const res = await fetch(
+        `/api/trading-desk/tradezero/order/${encodeURIComponent(orderId)}${qs ? `?${qs}` : ""}`,
+        {
+          method: "DELETE",
+        },
+      );
       const body = (await res.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
       setConfirmCancelId(null);
       if (!res.ok || !body?.ok) {
         setCancelNotice({ kind: "error", text: body?.message || "Couldn't cancel that order." });
+        if (res.status === 409) onRefresh();
         return;
       }
       setCancelNotice({ kind: "ok", text: `Cancel submitted for order ${orderId}.` });
@@ -896,12 +1050,16 @@ function OrdersTable({
       const res = await fetch("/api/trading-desk/tradezero/orders/cancel-all", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(accountId ? { accountId } : {}),
+        body: JSON.stringify({
+          ...(accountId ? { accountId } : {}),
+          ...(generation ? { generation } : {}),
+        }),
       });
       const body = (await res.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
       setConfirmCancelAll(false);
       if (!res.ok || !body?.ok) {
         setCancelNotice({ kind: "error", text: body?.message || "Couldn't cancel open orders." });
+        if (res.status === 409) onRefresh();
         return;
       }
       setCancelNotice({ kind: "ok", text: body.message || "Cancel request submitted." });
@@ -1297,6 +1455,7 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
   const canTrade =
     tradezero?.status === "connected" &&
     Boolean(tradezero.accountId) &&
+    Boolean(tradezero.generation) &&
     tradezero.source === "tradezero";
   const tradeEnv = tradezero?.env === "live" ? "live" : "paper";
   return (
@@ -1353,8 +1512,13 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
           </p>
         )}
         <AccountStrip desk={desk} />
-        {canTrade && tradezero?.accountId && (
-          <OrderTicket env={tradeEnv} accountId={tradezero.accountId} onOrderPlaced={refresh} />
+        {canTrade && tradezero?.accountId && tradezero.generation && (
+          <OrderTicket
+            env={tradeEnv}
+            accountId={tradezero.accountId}
+            generation={tradezero.generation}
+            onOrderPlaced={refresh}
+          />
         )}
         <div className={styles.grid}>
           <div className={styles.tables}>
@@ -1364,6 +1528,7 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
               now={now}
               canTrade={canTrade}
               accountId={tradezero?.accountId ?? null}
+              generation={tradezero?.generation ?? null}
               onRefresh={refresh}
             />
           </div>

@@ -15,6 +15,11 @@ export const TRADEZERO_MAX_ORDER_SHARES_ENV = "TRADEZERO_MAX_ORDER_SHARES";
 export const TRADEZERO_MAX_ORDER_VALUE_ENV = "TRADEZERO_MAX_ORDER_VALUE";
 export const DEFAULT_TRADEZERO_MAX_ORDER_SHARES = 10_000;
 export const DEFAULT_TRADEZERO_MAX_ORDER_VALUE = 50_000;
+export const TRADEZERO_REFERENCE_PRICE_UNAVAILABLE_MESSAGE =
+  "Can't check this order's size right now — use a Limit order.";
+
+export const UNRESOLVED_POLL_INTERVAL_MS = 5_000;
+export const UNRESOLVED_POLL_DURATION_MS = 120_000;
 
 export const TRADEZERO_TRADER_ACTIONS = ["Buy", "Sell", "Short", "Cover"] as const;
 export type TradeZeroTraderAction = (typeof TRADEZERO_TRADER_ACTIONS)[number];
@@ -378,7 +383,7 @@ export function validateTradeZeroOrder(
     }
   }
 
-  // Optional route capability check
+  // Route capability check (fail closed: require positive evidence for Stock, orderType, and timeInForce)
   const routeInfo = options?.routeInfo;
   if (routeInfo) {
     if (routeInfo.routeName !== route) {
@@ -388,14 +393,21 @@ export function validateTradeZeroOrder(
         message: `Route ${route} is not available for this account.`,
       };
     }
-    if (routeInfo.orderTypes.length > 0 && !routeInfo.orderTypes.includes(orderType)) {
+    if (!routeInfo.securityTypes.some((s) => s.toLowerCase() === "stock")) {
+      return {
+        ok: false,
+        code: "security_type_not_on_route",
+        message: `Stock orders are not available on route ${route}.`,
+      };
+    }
+    if (!routeInfo.orderTypes.includes(orderType)) {
       return {
         ok: false,
         code: "order_type_not_on_route",
         message: `${TRADEZERO_ORDER_TYPE_LABELS[orderType]} orders are not available on route ${route}.`,
       };
     }
-    if (routeInfo.timesInForce.length > 0 && !routeInfo.timesInForce.includes(timeInForce)) {
+    if (!routeInfo.timesInForce.includes(timeInForce)) {
       return {
         ok: false,
         code: "tif_not_on_route",
@@ -440,7 +452,7 @@ export function parseTradeZeroRoutes(raw: unknown): TradeZeroRouteInfo[] {
     const securityTypes = Array.isArray(row.securityTypes)
       ? row.securityTypes.filter((v): v is string => typeof v === "string")
       : [];
-    if (securityTypes.length > 0 && !securityTypes.some((s) => s.toLowerCase() === "stock")) {
+    if (!securityTypes.some((s) => s.toLowerCase() === "stock")) {
       continue;
     }
 
@@ -477,10 +489,10 @@ export function pickDefaultTradeZeroRoute(
     if (paper) return paper.routeName;
   }
   const smartSupporting = routes.find(
-    (r) => r.routeName === "SMART" && (r.orderTypes.length === 0 || r.orderTypes.includes(orderType)),
+    (r) => r.routeName === "SMART" && r.orderTypes.includes(orderType),
   );
   if (smartSupporting) return smartSupporting.routeName;
-  const firstSupporting = routes.find((r) => r.orderTypes.length === 0 || r.orderTypes.includes(orderType));
+  const firstSupporting = routes.find((r) => r.orderTypes.includes(orderType));
   if (firstSupporting) return firstSupporting.routeName;
   const smartAny = routes.find((r) => r.routeName === "SMART");
   if (smartAny) return smartAny.routeName;
@@ -523,11 +535,12 @@ function tifReviewPhrase(tif: TradeZeroTimeInForce): string {
 
 /**
  * Formats one plain-English review sentence before submitting an order, e.g.:
- * "Buy 100 AAPL at a limit of $185.50, good for the day, route SMART, paper account"
+ * "Buy 100 AAPL at a limit of $185.50, good for the day, route SMART, paper account PAPER-1"
  */
 export function formatOrderReviewSentence(
   order: ValidatedTradeZeroOrder,
   env: "paper" | "live",
+  accountId?: string,
 ): string {
   const action = fieldsToTraderAction(order.side, order.openClose);
   const qty = order.orderQuantity.toLocaleString("en-US");
@@ -546,7 +559,9 @@ export function formatOrderReviewSentence(
       priceClause = `at a stop of $${formatReviewPrice(order.stopPrice ?? 0)} and a limit of $${formatReviewPrice(order.limitPrice ?? 0)}`;
       break;
   }
-  const accountLabel = env === "live" ? "live account" : "paper account";
+  const trimmedAccount = accountId?.trim();
+  const envWord = env === "live" ? "live" : "paper";
+  const accountLabel = trimmedAccount ? `${envWord} account ${trimmedAccount}` : `${envWord} account`;
   return `${action} ${qty} ${order.symbol} ${priceClause}, ${tifReviewPhrase(order.timeInForce)}, route ${order.route}, ${accountLabel}`;
 }
 
@@ -662,7 +677,11 @@ export function checkTradeZeroOrderLimits(
   referencePrice?: number | null,
 ):
   | { ok: true }
-  | { ok: false; code: "max_shares_exceeded" | "max_value_exceeded"; message: string } {
+  | {
+      ok: false;
+      code: "max_shares_exceeded" | "max_value_exceeded" | "reference_price_unavailable";
+      message: string;
+    } {
   if (order.orderQuantity > limits.maxShares) {
     return {
       ok: false,
@@ -671,31 +690,172 @@ export function checkTradeZeroOrderLimits(
     };
   }
 
+  const hasValidRefPrice =
+    typeof referencePrice === "number" && Number.isFinite(referencePrice) && referencePrice > 0;
+
   let unitPrice: number | null = null;
   if (order.orderType === "Limit") {
     unitPrice = order.limitPrice ?? null;
-  } else if (order.orderType === "Stop") {
-    unitPrice = order.stopPrice ?? null;
   } else if (order.orderType === "StopLimit") {
     if (order.limitPrice !== undefined && order.stopPrice !== undefined) {
       unitPrice = Math.max(order.limitPrice, order.stopPrice);
     }
-  } else if (typeof referencePrice === "number" && Number.isFinite(referencePrice) && referencePrice > 0) {
-    unitPrice = referencePrice;
-  }
-
-  if (unitPrice !== null) {
-    const estimatedValue = order.orderQuantity * unitPrice;
-    if (estimatedValue > limits.maxValue) {
-      const estStr = estimatedValue.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      const maxStr = limits.maxValue.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  } else if (order.orderType === "Market") {
+    if (!hasValidRefPrice) {
       return {
         ok: false,
-        code: "max_value_exceeded",
-        message: `Estimated order value ($${estStr}) exceeds the maximum limit of $${maxStr}.`,
+        code: "reference_price_unavailable",
+        message: TRADEZERO_REFERENCE_PRICE_UNAVAILABLE_MESSAGE,
       };
     }
+    unitPrice = referencePrice;
+  } else if (order.orderType === "Stop") {
+    if (!hasValidRefPrice) {
+      return {
+        ok: false,
+        code: "reference_price_unavailable",
+        message: TRADEZERO_REFERENCE_PRICE_UNAVAILABLE_MESSAGE,
+      };
+    }
+    unitPrice =
+      typeof order.stopPrice === "number" && Number.isFinite(order.stopPrice) && order.stopPrice > 0
+        ? Math.max(order.stopPrice, referencePrice)
+        : referencePrice;
+  }
+
+  if (unitPrice === null) {
+    return {
+      ok: false,
+      code: "reference_price_unavailable",
+      message: TRADEZERO_REFERENCE_PRICE_UNAVAILABLE_MESSAGE,
+    };
+  }
+
+  const estimatedValue = order.orderQuantity * unitPrice;
+  if (estimatedValue > limits.maxValue) {
+    const estStr = estimatedValue.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const maxStr = limits.maxValue.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return {
+      ok: false,
+      code: "max_value_exceeded",
+      message: `Estimated order value ($${estStr}) exceeds the maximum limit of $${maxStr}.`,
+    };
   }
 
   return { ok: true };
+}
+
+export type UnresolvedOrderState = {
+  clientOrderId: string;
+  accountId: string;
+  generation: string;
+  startedAtMs: number;
+  lastCheckedAtMs: number | null;
+  checkError: string | null;
+  autoPollingExpired: boolean;
+};
+
+export type UnresolvedLookupReply =
+  | {
+      kind: "found";
+      clientOrderId: string;
+      outcome: { kind: "ok" | "rejected" | "pending"; headline: string };
+    }
+  | { kind: "not_found" }
+  | { kind: "error"; message: string };
+
+export type ResolvedOrderFeedback = {
+  kind: "ok" | "rejected";
+  headline: string;
+  detail?: string;
+};
+
+/** Exact banner copy shown when a placement cannot be confirmed yet. */
+export function formatUnresolvedOrderBannerMessage(clientOrderId: string): string {
+  return `We can't confirm this order yet (id ${clientOrderId}). It may still reach TradeZero. Don't place it again until it shows up or you've checked in TradeZero.`;
+}
+
+export function createUnresolvedOrderState(params: {
+  clientOrderId: string;
+  accountId: string;
+  generation: string;
+  nowMs: number;
+}): UnresolvedOrderState {
+  return {
+    clientOrderId: params.clientOrderId,
+    accountId: params.accountId,
+    generation: params.generation,
+    startedAtMs: params.nowMs,
+    lastCheckedAtMs: null,
+    checkError: null,
+    autoPollingExpired: false,
+  };
+}
+
+/** True while automatic 5 s background polling is still within the 2-minute window. */
+export function shouldAutoCheckUnresolvedOrder(
+  state: UnresolvedOrderState | null,
+  nowMs: number,
+): boolean {
+  if (!state) return false;
+  return nowMs - state.startedAtMs < UNRESOLVED_POLL_DURATION_MS;
+}
+
+/** True iff placing a new order is allowed (never while an unresolved order banner is active). */
+export function canPlaceNewOrder(params: {
+  submitting: boolean;
+  unresolved: UnresolvedOrderState | null;
+}): boolean {
+  return !params.submitting && params.unresolved === null;
+}
+
+/** Pure state transition for manual or automatic `getOrder` checks on an unresolved order. */
+export function applyUnresolvedLookupResult(
+  state: UnresolvedOrderState,
+  reply: UnresolvedLookupReply,
+  nowMs: number,
+): { unresolved: UnresolvedOrderState | null; feedback: ResolvedOrderFeedback | null } {
+  if (reply.kind === "found") {
+    const headline =
+      reply.outcome.headline === "Working" ? "Order is working" : reply.outcome.headline || "Order is working";
+    return {
+      unresolved: null,
+      feedback: {
+        kind: reply.outcome.kind === "rejected" ? "rejected" : "ok",
+        headline,
+        detail: reply.clientOrderId ? `Order ID ${reply.clientOrderId}` : undefined,
+      },
+    };
+  }
+
+  const autoPollingExpired = nowMs - state.startedAtMs >= UNRESOLVED_POLL_DURATION_MS;
+  if (reply.kind === "not_found") {
+    return {
+      unresolved: {
+        ...state,
+        lastCheckedAtMs: nowMs,
+        checkError: null,
+        autoPollingExpired,
+      },
+      feedback: null,
+    };
+  }
+
+  return {
+    unresolved: {
+      ...state,
+      lastCheckedAtMs: nowMs,
+      checkError: reply.message,
+      autoPollingExpired,
+    },
+    feedback: null,
+  };
+}
+
+/** Clears the unresolved banner only after explicit confirmation. */
+export function clearUnresolvedOrderAfterConfirm(
+  confirmed: boolean,
+  state: UnresolvedOrderState | null,
+): UnresolvedOrderState | null {
+  return confirmed ? null : state;
 }

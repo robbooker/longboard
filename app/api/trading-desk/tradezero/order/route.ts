@@ -1,32 +1,48 @@
 // #613 Places a validated TradeZero stock order through the fixed-IP relay.
-// Enforces owner gate, order rules, route rules (when cached), share/dollar limits, audit logging,
-// compare-and-set sealed token updates, and uncertain-outcome lookup (never auto-resends).
+// Enforces owner gate, account/generation binding, fail-closed route checks, Polygon reference
+// price checks for Market/Stop dollar limits, DB idempotency reservation before sending,
+// compare-and-set sealed token updates, and uncertain -> unresolved lookup (never auto-resends).
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
 import { canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
 import {
   getCachedTradeZeroRoutes,
-  getKnownTradeZeroSymbolPrice,
   invalidateTradeZeroOrdersCache,
-  recordTradeZeroSymbolPrice,
+  setCachedTradeZeroRoutes,
 } from "@/lib/tradeZeroDesk";
-import { writeTradeZeroOrderLog } from "@/lib/tradeZeroOrderLog";
+import {
+  computeTradeZeroPlaceRequestHash,
+  reserveTradeZeroPlaceOrder,
+  updateTradeZeroPlaceOrderLog,
+  writeTradeZeroOrderLog,
+} from "@/lib/tradeZeroOrderLog";
 import {
   checkTradeZeroOrderLimits,
   formatOrderOutcomeMessage,
+  formatUnresolvedOrderBannerMessage,
   generateClientOrderId,
   parseTradeZeroOrderResult,
+  parseTradeZeroRoutes,
   readTradeZeroOrderLimits,
   validateTradeZeroOrder,
-  type TradeZeroRouteInfo,
+  type TradeZeroOrderResult,
 } from "@/lib/tradeZeroOrders";
 import { tradeTradeZeroRelay } from "@/lib/tradeZeroRelay";
 import { readTradeZeroConnection } from "@/lib/tradeZeroStore";
-import { createTradeZeroSealTracker, lookupUncertainTradeZeroOrder } from "@/lib/tradeZeroTradeServer";
+import {
+  createTradeZeroSealTracker,
+  fetchPolygonReferencePrice,
+  lookupUncertainTradeZeroOrder,
+  verifyConnectionBinding,
+} from "@/lib/tradeZeroTradeServer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const ROUTES_UNAVAILABLE_MESSAGE = "Can't check the route right now — try again.";
+const DUPLICATE_ORDER_ID_MESSAGE = "This order id was already used.";
+const ORDER_LOG_UNAVAILABLE_MESSAGE = "Can't record this order right now — try again.";
 
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -35,7 +51,6 @@ function extractRawLogFields(rawOrder: unknown) {
   if (!rawOrder || typeof rawOrder !== "object" || Array.isArray(rawOrder)) return {};
   const o = rawOrder as Record<string, unknown>;
   return {
-    clientOrderId: typeof o.clientOrderId === "string" ? o.clientOrderId : null,
     symbol: typeof o.symbol === "string" ? o.symbol.trim().toUpperCase() : null,
     side: typeof o.side === "string" ? o.side : null,
     openClose: typeof o.openClose === "string" ? o.openClose : null,
@@ -46,6 +61,17 @@ function extractRawLogFields(rawOrder: unknown) {
     timeInForce: typeof o.timeInForce === "string" ? o.timeInForce : null,
     route: typeof o.route === "string" ? o.route.trim() : null,
   };
+}
+
+function readClaimedBindingField(
+  bodyObj: Record<string, unknown>,
+  queryVal: string | null,
+  field: "accountId" | "generation",
+): string | null {
+  const bodyVal = typeof bodyObj[field] === "string" ? bodyObj[field].trim() : null;
+  const qVal = typeof queryVal === "string" && queryVal.trim().length > 0 ? queryVal.trim() : null;
+  if (bodyVal && qVal && bodyVal !== qVal) return null;
+  return bodyVal ?? qVal;
 }
 
 export async function POST(request: NextRequest) {
@@ -77,21 +103,33 @@ export async function POST(request: NextRequest) {
   }
   const bodyObj = body as Record<string, unknown>;
 
-  if (typeof bodyObj.accountId === "string" && bodyObj.accountId.trim() !== connection.accountId) {
+  const claimedAccountId = readClaimedBindingField(
+    bodyObj,
+    request.nextUrl.searchParams.get("accountId"),
+    "accountId",
+  );
+  const claimedGeneration = readClaimedBindingField(
+    bodyObj,
+    request.nextUrl.searchParams.get("generation"),
+    "generation",
+  );
+  const binding = verifyConnectionBinding(connection, {
+    accountId: claimedAccountId,
+    generation: claimedGeneration,
+  });
+  if (!binding.ok) {
     await writeTradeZeroOrderLog({
       userId: auth.user.id,
       env: connection.env,
       accountId: connection.accountId,
       action: "place",
+      clientOrderId: null,
       ...extractRawLogFields(bodyObj.order),
       resultStatus: "refused",
-      resultText: "Active account changed before order submission.",
+      resultText: binding.message,
       httpStatus: 409,
     });
-    return json(
-      { error: "account_mismatch", message: "Active account changed. Refresh the desk and try again." },
-      409,
-    );
+    return json({ error: binding.code, message: binding.message }, 409);
   }
 
   const rawOrder = bodyObj.order;
@@ -105,75 +143,263 @@ export async function POST(request: NextRequest) {
         }
       : rawOrder;
 
-  // Enforce cached route capabilities when routes have been fetched for this account.
-  const cachedRoutes = getCachedTradeZeroRoutes(connection);
-  let routeInfo: TradeZeroRouteInfo | null = null;
-  if (cachedRoutes && cachedRoutes.length > 0 && candidateOrder && typeof candidateOrder === "object" && !Array.isArray(candidateOrder)) {
-    const requestedRoute = typeof (candidateOrder as Record<string, unknown>).route === "string"
-      ? String((candidateOrder as Record<string, unknown>).route).trim()
-      : "";
-    const matched = cachedRoutes.find((r) => r.routeName === requestedRoute);
-    if (requestedRoute && !matched) {
-      const msg = `Route ${requestedRoute} is not available for this account.`;
-      await writeTradeZeroOrderLog({
-        userId: auth.user.id,
-        env: connection.env,
-        accountId: connection.accountId,
-        action: "place",
-        ...extractRawLogFields(candidateOrder),
-        resultStatus: "refused",
-        resultText: msg,
-        httpStatus: 400,
-      });
-      return json({ error: "route_not_allowed", message: msg }, 400);
-    }
-    routeInfo = matched ?? null;
-  }
-
-  const validated = validateTradeZeroOrder(candidateOrder, { routeInfo });
-  if (!validated.ok) {
+  // Step 1: Basic order schema & rule validation (before any upstream calls).
+  const basicValidated = validateTradeZeroOrder(candidateOrder);
+  if (!basicValidated.ok) {
     await writeTradeZeroOrderLog({
       userId: auth.user.id,
       env: connection.env,
       accountId: connection.accountId,
       action: "place",
+      clientOrderId: null,
       ...extractRawLogFields(candidateOrder),
       resultStatus: "refused",
-      resultText: validated.message,
+      resultText: basicValidated.message,
       httpStatus: 400,
     });
-    return json({ error: validated.code, message: validated.message }, 400);
+    return json({ error: basicValidated.code, message: basicValidated.message }, 400);
   }
 
-  const order = validated.order;
-  const limits = readTradeZeroOrderLimits();
-  const refPrice =
-    order.orderType === "Market" ? getKnownTradeZeroSymbolPrice(connection, order.symbol) : null;
-  const limitCheck = checkTradeZeroOrderLimits(order, limits, refPrice);
-  if (!limitCheck.ok) {
-    await writeTradeZeroOrderLog({
-      userId: auth.user.id,
-      env: connection.env,
-      accountId: connection.accountId,
-      action: "place",
-      clientOrderId: order.clientOrderId,
-      symbol: order.symbol,
-      side: order.side,
-      openClose: order.openClose,
-      orderType: order.orderType,
-      quantity: order.orderQuantity,
-      limitPrice: order.limitPrice ?? null,
-      stopPrice: order.stopPrice ?? null,
-      timeInForce: order.timeInForce,
-      route: order.route,
-      resultStatus: "refused",
-      resultText: limitCheck.message,
-      httpStatus: 400,
-    });
-    return json({ error: limitCheck.code, message: limitCheck.message }, 400);
-  }
+  const order = basicValidated.order;
+  const refusalLogBase = {
+    userId: auth.user.id,
+    env: connection.env,
+    accountId: connection.accountId,
+    action: "place" as const,
+    clientOrderId: null,
+    symbol: order.symbol,
+    side: order.side,
+    openClose: order.openClose,
+    orderType: order.orderType,
+    quantity: order.orderQuantity,
+    limitPrice: order.limitPrice ?? null,
+    stopPrice: order.stopPrice ?? null,
+    timeInForce: order.timeInForce,
+    route: order.route,
+  };
 
   const sealTracker = createTradeZeroSealTracker(connection);
+
+  // Step 2: Fail-closed route capability check (fetch via relay on cache miss).
+  let routes = getCachedTradeZeroRoutes(connection);
+  if (!routes) {
+    const routesRes = await tradeTradeZeroRelay(
+      {
+        action: "routes",
+        sealed: sealTracker.currentSealed(),
+        accountId: connection.accountId,
+      },
+      { config },
+    );
+    await sealTracker.persistFromResult(routesRes, "place_routes_seal_save");
+    if (!routesRes.ok) {
+      if (routesRes.reconnect) {
+        await sealTracker.markReconnect(routesRes, "place_routes_reconnect");
+        const msg = "TradeZero session expired. Reconnect your account and try again.";
+        await writeTradeZeroOrderLog({ ...refusalLogBase, resultStatus: "reconnect", resultText: msg, httpStatus: 401 });
+        return json({ error: "reconnect_required", message: msg }, 401);
+      }
+      await writeTradeZeroOrderLog({
+        ...refusalLogBase,
+        resultStatus: "refused",
+        resultText: ROUTES_UNAVAILABLE_MESSAGE,
+        httpStatus: 503,
+      });
+      return json({ error: "routes_unavailable", message: ROUTES_UNAVAILABLE_MESSAGE }, 503);
+    }
+    routes = parseTradeZeroRoutes(routesRes.data);
+    if (routes.length > 0) {
+      setCachedTradeZeroRoutes(connection, routes);
+    }
+  }
+
+  const matchedRoute = routes.find((r) => r.routeName === order.route);
+  if (!matchedRoute) {
+    const msg = `Route ${order.route} is not available for this account.`;
+    await writeTradeZeroOrderLog({ ...refusalLogBase, resultStatus: "refused", resultText: msg, httpStatus: 400 });
+    return json({ error: "route_not_allowed", message: msg }, 400);
+  }
+
+  const routeValidated = validateTradeZeroOrder(order, { routeInfo: matchedRoute });
+  if (!routeValidated.ok) {
+    await writeTradeZeroOrderLog({
+      ...refusalLogBase,
+      resultStatus: "refused",
+      resultText: routeValidated.message,
+      httpStatus: 400,
+    });
+    return json({ error: routeValidated.code, message: routeValidated.message }, 400);
+  }
+
+  // Step 3: Share and dollar limits (fail closed via Polygon reference price for Market & Stop).
+  const limits = readTradeZeroOrderLimits();
+  let refPrice: number | null = null;
+  if (order.orderQuantity <= limits.maxShares && (order.orderType === "Market" || order.orderType === "Stop")) {
+    refPrice = await fetchPolygonReferencePrice(order.symbol, order.side);
+  }
+  const limitCheck = checkTradeZeroOrderLimits(order, limits, refPrice);
+  if (!limitCheck.ok) {
+    const httpStatus = limitCheck.code === "reference_price_unavailable" ? 503 : 400;
+    await writeTradeZeroOrderLog({
+      ...refusalLogBase,
+      resultStatus: "refused",
+      resultText: limitCheck.message,
+      httpStatus,
+    });
+    return json({ error: limitCheck.code, message: limitCheck.message }, httpStatus);
+  }
+
+  // Step 4: Reserve (user_id, client_order_id) in the audit log BEFORE calling the relay.
+  // Fails closed if the log table is unavailable; prevents duplicate placements for the same ID.
+  const requestHash = computeTradeZeroPlaceRequestHash({
+    order,
+    accountId: connection.accountId,
+    generation: connection.generation,
+  });
+  const reservation = await reserveTradeZeroPlaceOrder({
+    userId: auth.user.id,
+    env: connection.env,
+    accountId: connection.accountId,
+    clientOrderId: order.clientOrderId,
+    requestHash,
+    symbol: order.symbol,
+    side: order.side,
+    openClose: order.openClose,
+    orderType: order.orderType,
+    quantity: order.orderQuantity,
+    limitPrice: order.limitPrice ?? null,
+    stopPrice: order.stopPrice ?? null,
+    timeInForce: order.timeInForce,
+    route: order.route,
+  });
+
+  if (reservation.status === "unavailable") {
+    return json({ error: "order_log_unavailable", message: ORDER_LOG_UNAVAILABLE_MESSAGE }, 503);
+  }
+
+  if (reservation.status === "duplicate") {
+    const existing = reservation.existing;
+    if (!existing.requestHash || existing.requestHash !== requestHash) {
+      return json({ error: "duplicate_client_order_id", message: DUPLICATE_ORDER_ID_MESSAGE }, 409);
+    }
+
+    const effectiveId = existing.tzClientOrderId || order.clientOrderId;
+    if (
+      existing.resultStatus === "sending" ||
+      existing.resultStatus === "uncertain" ||
+      existing.resultStatus === "unresolved"
+    ) {
+      const lookupRes = await tradeTradeZeroRelay(
+        {
+          action: "getOrder",
+          sealed: sealTracker.currentSealed(),
+          accountId: connection.accountId,
+          clientOrderId: effectiveId,
+        },
+        { config },
+      );
+      await sealTracker.persistFromResult(lookupRes, "duplicate_lookup_seal_save");
+      if (!lookupRes.ok && lookupRes.reconnect) {
+        await sealTracker.markReconnect(lookupRes, "duplicate_lookup_reconnect");
+        return json(
+          { error: "reconnect_required", message: "TradeZero session expired. Reconnect your account and try again." },
+          401,
+        );
+      }
+      if (lookupRes.ok) {
+        const parsed = parseTradeZeroOrderResult(lookupRes.data);
+        if (parsed) {
+          const finalId = parsed.clientOrderId || effectiveId;
+          const outcome = formatOrderOutcomeMessage(parsed);
+          const headline = outcome.headline === "Working" ? "Order is working" : outcome.headline;
+          await updateTradeZeroPlaceOrderLog(existing.id, {
+            resultStatus: parsed.orderStatus,
+            resultText: parsed.text ?? headline,
+            httpStatus: 200,
+            tzClientOrderId: finalId !== order.clientOrderId ? finalId : null,
+          });
+          invalidateTradeZeroOrdersCache(auth.user.id);
+          return json(
+            {
+              ok: true,
+              deduplicated: true,
+              clientOrderId: finalId,
+              order: parsed,
+              outcome: { ...outcome, headline },
+            },
+            200,
+          );
+        }
+      }
+      const unresolvedMsg = formatUnresolvedOrderBannerMessage(effectiveId);
+      if (existing.resultStatus !== "unresolved") {
+        await updateTradeZeroPlaceOrderLog(existing.id, {
+          resultStatus: "unresolved",
+          resultText: unresolvedMsg,
+          httpStatus: 0,
+        });
+      }
+      return json(
+        {
+          ok: false,
+          deduplicated: true,
+          outcome: "unresolved",
+          clientOrderId: effectiveId,
+          message: unresolvedMsg,
+        },
+        504,
+      );
+    }
+
+    if (existing.httpStatus === 200) {
+      const syntheticOrder: TradeZeroOrderResult = {
+        clientOrderId: effectiveId,
+        orderStatus: existing.resultStatus || "Working",
+        text: existing.resultText,
+        orderQuantity: existing.quantity,
+        leavesQuantity: null,
+        executed: null,
+        canceledQuantity: null,
+        limitPrice: existing.limitPrice,
+        priceStop: existing.stopPrice,
+        priceAvg: null,
+        orderType: existing.orderType,
+        side: existing.side,
+        openClose: existing.openClose,
+        route: existing.route,
+        symbol: existing.symbol,
+        timeInForce: existing.timeInForce,
+        startTime: null,
+        lastUpdated: null,
+      };
+      return json(
+        {
+          ok: true,
+          deduplicated: true,
+          clientOrderId: effectiveId,
+          order: syntheticOrder,
+          outcome: formatOrderOutcomeMessage(syntheticOrder),
+        },
+        200,
+      );
+    }
+
+    const existingHttpStatus =
+      existing.httpStatus && existing.httpStatus >= 400 && existing.httpStatus < 600 ? existing.httpStatus : 502;
+    return json(
+      {
+        ok: false,
+        deduplicated: true,
+        clientOrderId: effectiveId,
+        error: existing.resultStatus || "order_failed",
+        message: existing.resultText || "TradeZero rejected the order request.",
+      },
+      existingHttpStatus,
+    );
+  }
+
+  // Step 5: Send placement to TradeZero via relay and update the reserved log row.
+  const reservedId = reservation.id;
   const res = await tradeTradeZeroRelay(
     {
       action: "place",
@@ -186,34 +412,25 @@ export async function POST(request: NextRequest) {
 
   await sealTracker.persistFromResult(res, "place_order_seal_save");
 
-  const baseLog = {
-    userId: auth.user.id,
-    env: connection.env,
-    accountId: connection.accountId,
-    action: "place" as const,
-    clientOrderId: order.clientOrderId,
-    symbol: order.symbol,
-    side: order.side,
-    openClose: order.openClose,
-    orderType: order.orderType,
-    quantity: order.orderQuantity,
-    limitPrice: order.limitPrice ?? null,
-    stopPrice: order.stopPrice ?? null,
-    timeInForce: order.timeInForce,
-    route: order.route,
-  };
-
   if (!res.ok) {
     if (res.liveTradingOff) {
       const msg = "Live trading is switched off on the relay.";
-      await writeTradeZeroOrderLog({ ...baseLog, resultStatus: "live_trading_off", resultText: msg, httpStatus: 403 });
+      await updateTradeZeroPlaceOrderLog(reservedId, {
+        resultStatus: "live_trading_off",
+        resultText: msg,
+        httpStatus: 403,
+      });
       return json({ error: "live_trading_off", message: msg }, 403);
     }
 
     if (res.reconnect) {
       await sealTracker.markReconnect(res, "place_order_reconnect");
       const msg = "TradeZero session expired. Reconnect your account and try again.";
-      await writeTradeZeroOrderLog({ ...baseLog, resultStatus: "reconnect", resultText: msg, httpStatus: 401 });
+      await updateTradeZeroPlaceOrderLog(reservedId, {
+        resultStatus: "reconnect",
+        resultText: msg,
+        httpStatus: 401,
+      });
       return json({ error: "reconnect_required", message: msg }, 401);
     }
 
@@ -229,17 +446,13 @@ export async function POST(request: NextRequest) {
 
       if (lookup.kind === "found") {
         const finalId = lookup.order.clientOrderId || order.clientOrderId;
-        if (lookup.order.priceAvg !== null && lookup.order.priceAvg > 0) {
-          recordTradeZeroSymbolPrice(connection, order.symbol, lookup.order.priceAvg);
-        }
         const outcome = formatOrderOutcomeMessage(lookup.order);
         const headline = outcome.headline === "Working" ? "Order is working" : outcome.headline;
-        await writeTradeZeroOrderLog({
-          ...baseLog,
-          clientOrderId: finalId,
+        await updateTradeZeroPlaceOrderLog(reservedId, {
           resultStatus: lookup.order.orderStatus,
           resultText: lookup.order.text ?? headline,
           httpStatus: 200,
+          tzClientOrderId: finalId !== order.clientOrderId ? finalId : null,
         });
         return json(
           {
@@ -253,47 +466,36 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      if (lookup.kind === "not_found") {
-        const msg = "Order wasn't placed";
-        await writeTradeZeroOrderLog({
-          ...baseLog,
-          resultStatus: "uncertain_not_placed",
-          resultText: `${msg} (not found after ${lookup.attempts} lookups)`,
-          httpStatus: 0,
+      if (lookup.kind === "reconnect") {
+        const msg =
+          "TradeZero session expired while checking order status. Reconnect and check Open orders before placing again.";
+        await updateTradeZeroPlaceOrderLog(reservedId, {
+          resultStatus: "reconnect",
+          resultText: msg,
+          httpStatus: 401,
         });
         return json(
           {
-            ok: false,
-            uncertain: true,
-            found: false,
+            error: "reconnect_required",
+            outcome: "unresolved",
             clientOrderId: order.clientOrderId,
-            error: "order_not_placed",
             message: msg,
           },
-          504,
+          401,
         );
       }
 
-      if (lookup.kind === "reconnect") {
-        const msg = "TradeZero session expired while checking order status. Reconnect and check Open orders before placing again.";
-        await writeTradeZeroOrderLog({ ...baseLog, resultStatus: "reconnect", resultText: msg, httpStatus: 401 });
-        return json({ error: "reconnect_required", uncertain: true, clientOrderId: order.clientOrderId, message: msg }, 401);
-      }
-
-      const msg = "Order status couldn't be confirmed. Check Open orders before placing again.";
-      await writeTradeZeroOrderLog({
-        ...baseLog,
-        resultStatus: "uncertain",
+      const msg = formatUnresolvedOrderBannerMessage(order.clientOrderId);
+      await updateTradeZeroPlaceOrderLog(reservedId, {
+        resultStatus: "unresolved",
         resultText: msg,
         httpStatus: 0,
       });
       return json(
         {
           ok: false,
-          uncertain: true,
-          found: null,
+          outcome: "unresolved",
           clientOrderId: order.clientOrderId,
-          error: "order_status_uncertain",
           message: msg,
         },
         504,
@@ -303,13 +505,15 @@ export async function POST(request: NextRequest) {
     const httpStatus =
       res.status === 400
         ? 400
-        : res.status === 429
-          ? 429
-          : res.status === 401
-            ? 401
-            : res.retry
-              ? 503
-              : 502;
+        : res.status === 403
+          ? 403
+          : res.status === 429
+            ? 429
+            : res.status === 401
+              ? 401
+              : res.retry
+                ? 503
+                : 502;
     const message =
       res.text ||
       (res.status === 429
@@ -317,29 +521,24 @@ export async function POST(request: NextRequest) {
         : res.status === 401
           ? "Session token refreshed; review and place the order again."
           : "TradeZero rejected the order request.");
-    await writeTradeZeroOrderLog({
-      ...baseLog,
+    await updateTradeZeroPlaceOrderLog(reservedId, {
       resultStatus: res.error,
       resultText: message,
       httpStatus,
     });
-    return json({ error: res.error, message }, httpStatus);
+    return json({ ok: false, error: res.error, message }, httpStatus);
   }
 
   invalidateTradeZeroOrdersCache(auth.user.id);
   const parsedOrder = parseTradeZeroOrderResult(res.data);
   const finalClientOrderId = parsedOrder?.clientOrderId || order.clientOrderId;
-  if (parsedOrder?.priceAvg !== null && parsedOrder?.priceAvg !== undefined && parsedOrder.priceAvg > 0) {
-    recordTradeZeroSymbolPrice(connection, order.symbol, parsedOrder.priceAvg);
-  }
   const outcome = parsedOrder ? formatOrderOutcomeMessage(parsedOrder) : { kind: "ok" as const, headline: "Working" };
 
-  await writeTradeZeroOrderLog({
-    ...baseLog,
-    clientOrderId: finalClientOrderId,
+  await updateTradeZeroPlaceOrderLog(reservedId, {
     resultStatus: parsedOrder?.orderStatus ?? "ok",
     resultText: parsedOrder?.text ?? outcome.headline,
     httpStatus: res.status,
+    tzClientOrderId: finalClientOrderId !== order.clientOrderId ? finalClientOrderId : null,
   });
 
   return json(
