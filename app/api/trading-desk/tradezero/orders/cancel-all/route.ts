@@ -77,6 +77,24 @@ export async function POST(request: NextRequest) {
     return json({ ok: false, error: binding.code, message: binding.message }, 409);
   }
 
+  let confirmedCount: number | null = null;
+  if (bodyObj.count !== undefined && bodyObj.count !== null) {
+    if (typeof bodyObj.count !== "number" || !Number.isSafeInteger(bodyObj.count) || bodyObj.count < 1) {
+      const msg = "Invalid order count.";
+      await writeTradeZeroOrderLog({
+        userId: auth.user.id,
+        env: connection.env,
+        accountId: connection.accountId,
+        action: "cancel_all",
+        resultStatus: "refused",
+        resultText: msg,
+        httpStatus: 400,
+      });
+      return json({ ok: false, error: "invalid_count", message: msg }, 400);
+    }
+    confirmedCount = bodyObj.count;
+  }
+
   if (bodyObj.symbol !== undefined && bodyObj.symbol !== null && bodyObj.symbol !== "") {
     if (typeof bodyObj.symbol !== "string") {
       const msg = "Symbol must be a valid ticker.";
@@ -128,6 +146,7 @@ export async function POST(request: NextRequest) {
     accountId: connection.accountId,
     action: "cancel_all" as const,
     symbol: symbol ?? null,
+    quantity: confirmedCount,
   };
 
   if (!res.ok) {

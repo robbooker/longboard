@@ -3,9 +3,10 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { auth, tradeRelayMock, polygonFetchMock, connStore, orderLogState } = vi.hoisted(() => ({
+const { auth, tradeRelayMock, readRelayMock, polygonFetchMock, connStore, orderLogState } = vi.hoisted(() => ({
   auth: vi.fn(),
   tradeRelayMock: vi.fn(),
+  readRelayMock: vi.fn(),
   polygonFetchMock: vi.fn(),
   connStore: {
     rows: new Map<string, Record<string, unknown>>(),
@@ -27,6 +28,7 @@ vi.mock("@/lib/tradeZeroRelay", async (importOriginal) => {
   return {
     ...actual,
     tradeTradeZeroRelay: tradeRelayMock,
+    readTradeZeroRelay: readRelayMock,
   };
 });
 vi.mock("@/lib/tradeZeroStore", async (importOriginal) => {
@@ -51,12 +53,37 @@ vi.mock("@/lib/tradeZeroStore", async (importOriginal) => {
 });
 vi.mock("@/lib/tradeZeroOrderLog", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/tradeZeroOrderLog")>();
+  const toRow = (existing: Record<string, unknown>) => ({
+    id: existing.id as number,
+    userId: existing.userId as string,
+    env: existing.env as "paper" | "live",
+    accountId: (existing.accountId as string | null) ?? null,
+    action: (existing.action as "place" | "cancel" | "cancel_all" | "clear") ?? "place",
+    clientOrderId: (existing.clientOrderId as string | null) ?? null,
+    tzClientOrderId: (existing.tzClientOrderId as string | null) ?? null,
+    requestHash: (existing.requestHash as string | null) ?? null,
+    symbol: (existing.symbol as string | null) ?? null,
+    side: (existing.side as string | null) ?? null,
+    openClose: (existing.openClose as string | null) ?? null,
+    orderType: (existing.orderType as string | null) ?? null,
+    quantity: (existing.quantity as number | null) ?? null,
+    limitPrice: (existing.limitPrice as number | null) ?? null,
+    stopPrice: (existing.stopPrice as number | null) ?? null,
+    timeInForce: (existing.timeInForce as string | null) ?? null,
+    route: (existing.route as string | null) ?? null,
+    resultStatus: (existing.resultStatus as string | null) ?? null,
+    resultText: (existing.resultText as string | null) ?? null,
+    httpStatus: (existing.httpStatus as number | null) ?? null,
+    createdAt: (existing.createdAt as string | null) ?? null,
+  });
+  const unconfirmedSet = new Set<string>(actual.UNCONFIRMED_ORDER_STATUSES);
+
   return {
     ...actual,
     writeTradeZeroOrderLog: vi.fn(async (entry: Record<string, unknown>) => {
       if (orderLogState.unavailable) return "unavailable" as const;
       const id = orderLogState.nextId++;
-      const row = { id, ...entry };
+      const row = { id, createdAt: new Date().toISOString(), ...entry };
       orderLogState.rows.push(row);
       orderLogState.byId.set(id, row);
       return "saved" as const;
@@ -70,28 +97,7 @@ vi.mock("@/lib/tradeZeroOrderLog", async (importOriginal) => {
         if (!existing) return { status: "unavailable" as const };
         return {
           status: "duplicate" as const,
-          existing: {
-            id: existing.id as number,
-            userId: existing.userId as string,
-            env: existing.env as "paper" | "live",
-            accountId: (existing.accountId as string | null) ?? null,
-            action: "place" as const,
-            clientOrderId: (existing.clientOrderId as string | null) ?? null,
-            tzClientOrderId: (existing.tzClientOrderId as string | null) ?? null,
-            requestHash: (existing.requestHash as string | null) ?? null,
-            symbol: (existing.symbol as string | null) ?? null,
-            side: (existing.side as string | null) ?? null,
-            openClose: (existing.openClose as string | null) ?? null,
-            orderType: (existing.orderType as string | null) ?? null,
-            quantity: (existing.quantity as number | null) ?? null,
-            limitPrice: (existing.limitPrice as number | null) ?? null,
-            stopPrice: (existing.stopPrice as number | null) ?? null,
-            timeInForce: (existing.timeInForce as string | null) ?? null,
-            route: (existing.route as string | null) ?? null,
-            resultStatus: (existing.resultStatus as string | null) ?? null,
-            resultText: (existing.resultText as string | null) ?? null,
-            httpStatus: (existing.httpStatus as number | null) ?? null,
-          },
+          existing: toRow(existing),
         };
       }
       const id = orderLogState.nextId++;
@@ -103,6 +109,7 @@ vi.mock("@/lib/tradeZeroOrderLog", async (importOriginal) => {
         resultStatus: "sending",
         resultText: null,
         httpStatus: null,
+        createdAt: new Date().toISOString(),
       };
       orderLogState.rows.push(row);
       orderLogState.byId.set(id, row);
@@ -121,11 +128,124 @@ vi.mock("@/lib/tradeZeroOrderLog", async (importOriginal) => {
       }
       return "saved" as const;
     }),
+    findUnconfirmedTradeZeroOrder: vi.fn(async (userId: string, options?: { nowMs?: number }) => {
+      if (orderLogState.unavailable) return { status: "unavailable" as const };
+      const nowMs = options?.nowMs ?? Date.now();
+      const matching = orderLogState.rows
+        .filter(
+          (r) =>
+            r.userId === userId &&
+            r.action === "place" &&
+            typeof r.resultStatus === "string" &&
+            unconfirmedSet.has(r.resultStatus),
+        )
+        .sort((a, b) => {
+          const ta = typeof a.createdAt === "string" ? Date.parse(a.createdAt) : 0;
+          const tb = typeof b.createdAt === "string" ? Date.parse(b.createdAt) : 0;
+          if (ta !== tb) return ta - tb;
+          return (a.id as number) - (b.id as number);
+        });
+      if (matching.length === 0) return { status: "none" as const };
+      const oldest = matching[0];
+      const row = toRow(oldest);
+      const staleSending = actual.isStaleSendingOrder(row, nowMs);
+      if (staleSending) {
+        oldest.resultStatus = "unresolved";
+        oldest.httpStatus = 0;
+        return {
+          status: "found" as const,
+          row: { ...row, resultStatus: "unresolved", httpStatus: 0 },
+          staleSending: true,
+        };
+      }
+      return { status: "found" as const, row, staleSending: false };
+    }),
+    reconcileTradeZeroOrderStatus: vi.fn(
+      async (params: {
+        userId: string;
+        clientOrderId: string;
+        orderStatus: string;
+        tzClientOrderId?: string | null;
+        resultText?: string | null;
+        httpStatus?: number | null;
+      }) => {
+        if (orderLogState.unavailable) return "unavailable" as const;
+        if (!params.orderStatus || unconfirmedSet.has(params.orderStatus.toLowerCase())) {
+          return "noop" as const;
+        }
+        const matched = orderLogState.rows.filter(
+          (r) =>
+            r.userId === params.userId &&
+            r.action === "place" &&
+            typeof r.resultStatus === "string" &&
+            unconfirmedSet.has(r.resultStatus) &&
+            (r.clientOrderId === params.clientOrderId || r.tzClientOrderId === params.clientOrderId),
+        );
+        if (matched.length === 0) return "noop" as const;
+        for (const row of matched) {
+          row.resultStatus = params.orderStatus;
+          if (params.resultText !== undefined) row.resultText = params.resultText;
+          row.httpStatus = params.httpStatus ?? 200;
+          if (params.tzClientOrderId && params.tzClientOrderId !== params.clientOrderId) {
+            row.tzClientOrderId = params.tzClientOrderId;
+          }
+        }
+        return "updated" as const;
+      },
+    ),
+    reconcileTradeZeroOpenOrders: vi.fn(
+      async (
+        userId: string,
+        foundOrders: ReadonlyArray<{ clientOrderId: string; orderStatus: string; text?: string | null }>,
+      ) => {
+        if (orderLogState.unavailable || foundOrders.length === 0) return 0;
+        const byId = new Map(foundOrders.map((o) => [o.clientOrderId, o]));
+        let count = 0;
+        for (const row of orderLogState.rows) {
+          if (
+            row.userId !== userId ||
+            row.action !== "place" ||
+            typeof row.resultStatus !== "string" ||
+            !unconfirmedSet.has(row.resultStatus)
+          ) {
+            continue;
+          }
+          const match =
+            (typeof row.clientOrderId === "string" ? byId.get(row.clientOrderId) : undefined) ??
+            (typeof row.tzClientOrderId === "string" ? byId.get(row.tzClientOrderId) : undefined);
+          if (!match) continue;
+          row.resultStatus = match.orderStatus;
+          row.resultText = match.text ?? null;
+          row.httpStatus = 200;
+          count += 1;
+        }
+        return count;
+      },
+    ),
+    clearUnconfirmedTradeZeroOrder: vi.fn(
+      async (params: { userId: string; clientOrderId: string; accountId?: string | null }) => {
+        if (orderLogState.unavailable) return { status: "unavailable" as const };
+        const target = orderLogState.rows.find(
+          (r) =>
+            r.userId === params.userId &&
+            r.action === "place" &&
+            typeof r.resultStatus === "string" &&
+            unconfirmedSet.has(r.resultStatus) &&
+            (r.clientOrderId === params.clientOrderId || r.tzClientOrderId === params.clientOrderId),
+        );
+        if (!target) return { status: "not_unconfirmed" as const };
+        target.resultStatus = "cleared_by_user";
+        target.resultText = "Cleared by user after checking TradeZero";
+        return { status: "cleared" as const, row: toRow(target) };
+      },
+    ),
   };
 });
 
+import { GET as deskGET } from "@/app/api/chat/trading-desk/route";
 import { POST as orderPOST } from "@/app/api/trading-desk/tradezero/order/route";
 import { GET as orderGET, DELETE as orderDELETE } from "@/app/api/trading-desk/tradezero/order/[clientOrderId]/route";
+import { POST as clearPOST } from "@/app/api/trading-desk/tradezero/order/[clientOrderId]/clear/route";
 import { POST as cancelAllPOST } from "@/app/api/trading-desk/tradezero/orders/cancel-all/route";
 import { GET as routesGET } from "@/app/api/trading-desk/tradezero/routes/route";
 import { CHAT_OWNER_ENV } from "@/lib/chatOwner";
@@ -139,6 +259,7 @@ import {
   setCachedTradeZeroRoutes,
 } from "@/lib/tradeZeroDesk";
 import {
+  ACCOUNT_CHANGED_CONFIRMATION_MESSAGE,
   TRADEZERO_CLIENT_ORDER_ID_RE,
   TRADEZERO_MAX_ORDER_SHARES_ENV,
   TRADEZERO_MAX_ORDER_VALUE_ENV,
@@ -148,16 +269,24 @@ import {
   canCancelOrderStatus,
   canPlaceNewOrder,
   checkTradeZeroOrderLimits,
+  classifyPlaceOrderResponse,
   clearUnresolvedOrderAfterConfirm,
   createUnresolvedOrderState,
+  extractTradeZeroOrderStatuses,
   formatOrderOutcomeMessage,
   formatOrderReviewSentence,
   formatUnresolvedOrderBannerMessage,
   generateClientOrderId,
+  hasConnectionBindingChanged,
+  parseTradeZeroOrderResult,
   parseTradeZeroRoutes,
   pickDefaultTradeZeroRoute,
   readTradeZeroOrderLimits,
+  reconcileCancelAllConfirmation,
+  reconcileCancelOrderConfirmation,
+  reconcileOrderReview,
   shouldAutoCheckUnresolvedOrder,
+  syncUnresolvedOrderWithServer,
   traderActionToFields,
   validateTradeZeroOrder,
   type TradeZeroRouteInfo,
@@ -253,6 +382,7 @@ beforeEach(() => {
   vi.stubEnv(TRADEZERO_RELAY_SHARED_KEY_ENV, SHARED_KEY);
   auth.mockResolvedValue(rob);
   tradeRelayMock.mockReset();
+  readRelayMock.mockReset();
   polygonFetchMock.mockReset();
   connStore.rows.clear();
   connStore.updates = [];
@@ -1425,6 +1555,7 @@ describe("#613 gates, seal rotation, and source safety checks", () => {
       "lib/tradeZeroTradeServer.ts",
       "app/api/trading-desk/tradezero/order/route.ts",
       "app/api/trading-desk/tradezero/order/[clientOrderId]/route.ts",
+      "app/api/trading-desk/tradezero/order/[clientOrderId]/clear/route.ts",
       "app/api/trading-desk/tradezero/orders/cancel-all/route.ts",
       "app/api/trading-desk/tradezero/routes/route.ts",
     ]) {
@@ -1435,5 +1566,785 @@ describe("#613 gates, seal rotation, and source safety checks", () => {
       expect(source, rel).not.toContain("TZ_CLIENT_SECRET");
       expect(source, rel).not.toContain("RELAY_SEAL_KEY");
     }
+  });
+});
+
+describe("#613 Round 3 Gap A: Server-side unconfirmed-order block, reconcile, clear route, and desk API", () => {
+  function seedLogRow(overrides: Record<string, unknown>) {
+    const id = orderLogState.nextId++;
+    const row: Record<string, unknown> = {
+      id,
+      userId: ROB,
+      env: "paper",
+      accountId: "PAPER-1",
+      action: "place",
+      clientOrderId: `rb-seed-${id}`,
+      tzClientOrderId: null,
+      requestHash: `hash-${id}`,
+      symbol: "AAPL",
+      side: "Buy",
+      openClose: "Open",
+      orderType: "Limit",
+      quantity: 100,
+      limitPrice: 185.5,
+      stopPrice: null,
+      timeInForce: "Day",
+      route: "PAPER",
+      resultStatus: "unresolved",
+      resultText: null,
+      httpStatus: 0,
+      createdAt: "2026-12-08T15:00:00.000Z",
+      ...overrides,
+    };
+    orderLogState.rows.push(row);
+    orderLogState.byId.set(id, row);
+    if (row.action === "place" && typeof row.clientOrderId === "string") {
+      orderLogState.placeIndex.set(`${row.userId}\0${row.clientOrderId}`, id);
+    }
+    return row;
+  }
+
+  it("blocks new placements with 409 unconfirmed_order and 0 relay calls for sending, stale sending (>2m), uncertain, and unresolved rows", async () => {
+    seedConnection();
+    seedPaperRoutes();
+
+    for (const status of ["sending", "uncertain", "unresolved"] as const) {
+      orderLogState.rows.length = 0;
+      orderLogState.byId.clear();
+      orderLogState.placeIndex.clear();
+      tradeRelayMock.mockReset();
+
+      const createdAt = new Date(Date.now() - 10_000).toISOString();
+      seedLogRow({
+        clientOrderId: `rb-block-${status}`,
+        symbol: "NVDA",
+        side: "Sell",
+        quantity: 250,
+        resultStatus: status,
+        createdAt,
+      });
+
+      const res = await orderPOST(
+        sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order", {
+          method: "POST",
+          body: makePlaceBody({ clientOrderId: `rb-new-after-${status}` }),
+        }),
+      );
+      expect(res.status, status).toBe(409);
+      const body = await res.json();
+      expect(body).toMatchObject({
+        error: "unconfirmed_order",
+        clientOrderId: `rb-block-${status}`,
+        symbol: "NVDA",
+        side: "Sell",
+        quantity: 250,
+        createdAt,
+      });
+      expect(tradeRelayMock).not.toHaveBeenCalled();
+    }
+
+    // Stale sending (> 2 minutes old): promoted to unresolved and blocks even with 0 relay calls
+    orderLogState.rows.length = 0;
+    orderLogState.byId.clear();
+    orderLogState.placeIndex.clear();
+    tradeRelayMock.mockReset();
+
+    const staleCreatedAt = new Date(Date.now() - 3 * 60_000).toISOString();
+    const staleRow = seedLogRow({
+      clientOrderId: "rb-stale-sending",
+      symbol: "TSLA",
+      side: "Buy",
+      quantity: 50,
+      resultStatus: "sending",
+      createdAt: staleCreatedAt,
+    });
+
+    const staleRes = await orderPOST(
+      sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order", {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-after-stale" }),
+      }),
+    );
+    expect(staleRes.status).toBe(409);
+    expect(await staleRes.json()).toMatchObject({
+      error: "unconfirmed_order",
+      clientOrderId: "rb-stale-sending",
+      symbol: "TSLA",
+      side: "Buy",
+      quantity: 50,
+      createdAt: staleCreatedAt,
+    });
+    expect(staleRow.resultStatus).toBe("unresolved");
+    expect(tradeRelayMock).not.toHaveBeenCalled();
+  });
+
+  it("reconciles unconfirmed rows via GET order route and via desk open-orders read, and returns oldest unconfirmedOrder on desk API", async () => {
+    seedConnection();
+    seedPaperRoutes();
+
+    const older = seedLogRow({
+      clientOrderId: "rb-unconf-old",
+      symbol: "AAPL",
+      side: "Buy",
+      quantity: 100,
+      resultStatus: "unresolved",
+      createdAt: "2026-12-08T14:00:00.000Z",
+    });
+    const newer = seedLogRow({
+      clientOrderId: "rb-unconf-new",
+      symbol: "MSFT",
+      side: "Sell",
+      quantity: 200,
+      resultStatus: "uncertain",
+      createdAt: "2026-12-08T14:05:00.000Z",
+    });
+
+    // 1. Desk API returns the oldest unconfirmed order when TradeZero doesn't list either id yet
+    readRelayMock
+      .mockResolvedValueOnce({ ok: true, status: 200, data: [{ account: "PAPER-1", accountType: "Paper" }] })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: { equity: 50_000, buyingPower: 100_000 } })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: [] })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: { dayPnl: 0, pnl: [] } })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: [] });
+
+    const desk1 = await deskGET();
+    expect(desk1.status).toBe(200);
+    const deskBody1 = await desk1.json();
+    expect(deskBody1.unconfirmedOrder).toEqual({
+      id: "rb-unconf-old",
+      symbol: "AAPL",
+      side: "Buy",
+      quantity: 100,
+      createdAt: "2026-12-08T14:00:00.000Z",
+    });
+
+    // 2. GET /order/[clientOrderId] reconciles the older row when TradeZero returns any status (e.g. Rejected)
+    tradeRelayMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: {
+        clientOrderId: "TZ-OLD-1",
+        orderStatus: "Rejected",
+        text: "R23: Insufficient buying power",
+      },
+    });
+    const getRes = await orderGET(
+      new NextRequest(
+        `https://chat.robbooker.com/api/trading-desk/tradezero/order/rb-unconf-old?accountId=PAPER-1&generation=${GEN_1}`,
+      ),
+      { params: Promise.resolve({ clientOrderId: "rb-unconf-old" }) },
+    );
+    expect(getRes.status).toBe(200);
+    expect(older.resultStatus).toBe("Rejected");
+    expect(older.tzClientOrderId).toBe("TZ-OLD-1");
+
+    // 3. Desk's open-orders read reconciles the remaining row (rb-unconf-new) when it appears in /orders -> unconfirmedOrder becomes null
+    invalidateTradeZeroDeskCache();
+    readRelayMock
+      .mockResolvedValueOnce({ ok: true, status: 200, data: [{ account: "PAPER-1", accountType: "Paper" }] })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: { equity: 50_000, buyingPower: 100_000 } })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: [] })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: { dayPnl: 0, pnl: [] } })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: [
+          {
+            clientOrderId: "rb-unconf-new",
+            symbol: "MSFT",
+            side: "Sell",
+            openClose: "Close",
+            orderQuantity: 200,
+            leavesQuantity: 200,
+            orderStatus: "New",
+            orderType: "Limit",
+            limitPrice: 410,
+            timeInForce: "Day",
+            route: "PAPER",
+          },
+        ],
+      });
+
+    const desk2 = await deskGET();
+    expect(desk2.status).toBe(200);
+    const deskBody2 = await desk2.json();
+    expect(newer.resultStatus).toBe("New");
+    expect(deskBody2.unconfirmedOrder).toBeNull();
+
+    // Now placing a new order succeeds
+    seedPaperRoutes();
+    tradeRelayMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: { clientOrderId: "rb-fresh-ok", orderStatus: "New", symbol: "AAPL", orderQuantity: 100 },
+    });
+    const afterReconcile = await orderPOST(
+      sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order", {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-fresh-ok" }),
+      }),
+    );
+    expect(afterReconcile.status).toBe(200);
+  });
+
+  it("POST /order/[clientOrderId]/clear enforces origin, owner gate, account/generation binding, and only clears sending/uncertain/unresolved rows", async () => {
+    seedConnection({ accountId: "PAPER-1", generation: GEN_1 });
+    seedPaperRoutes();
+
+    const row = seedLogRow({
+      clientOrderId: "rb-to-clear",
+      resultStatus: "unresolved",
+    });
+
+    // Cross-origin -> 403
+    const badOrigin = await clearPOST(
+      new NextRequest("https://chat.robbooker.com/api/trading-desk/tradezero/order/rb-to-clear/clear", {
+        method: "POST",
+        headers: { host: "chat.robbooker.com", origin: "https://evil.example.test" },
+        body: JSON.stringify({ accountId: "PAPER-1", generation: GEN_1 }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-to-clear" }) },
+    );
+    expect(badOrigin.status).toBe(403);
+
+    // Non-owner -> 404
+    auth.mockResolvedValueOnce({ ...rob, user: { ...rob.user, id: OTHER } });
+    const nonOwner = await clearPOST(
+      sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order/rb-to-clear/clear", {
+        method: "POST",
+        body: JSON.stringify({ accountId: "PAPER-1", generation: GEN_1 }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-to-clear" }) },
+    );
+    expect(nonOwner.status).toBe(404);
+
+    // Wrong generation -> 409 account_mismatch (row unchanged)
+    const wrongGen = await clearPOST(
+      sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order/rb-to-clear/clear", {
+        method: "POST",
+        body: JSON.stringify({ accountId: "PAPER-1", generation: GEN_2 }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-to-clear" }) },
+    );
+    expect(wrongGen.status).toBe(409);
+    expect((await wrongGen.json()).error).toBe("account_mismatch");
+    expect(row.resultStatus).toBe("unresolved");
+
+    // Wrong accountId -> 409 account_mismatch (row unchanged)
+    const wrongAcct = await clearPOST(
+      sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order/rb-to-clear/clear", {
+        method: "POST",
+        body: JSON.stringify({ accountId: "PAPER-2", generation: GEN_1 }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-to-clear" }) },
+    );
+    expect(wrongAcct.status).toBe(409);
+    expect(row.resultStatus).toBe("unresolved");
+
+    // Valid clear -> 200, sets result_status='cleared_by_user', writes clear audit row, unblocks place
+    const okClear = await clearPOST(
+      sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order/rb-to-clear/clear", {
+        method: "POST",
+        body: JSON.stringify({ accountId: "PAPER-1", generation: GEN_1 }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-to-clear" }) },
+    );
+    expect(okClear.status).toBe(200);
+    expect(await okClear.json()).toEqual({
+      ok: true,
+      clientOrderId: "rb-to-clear",
+      resultStatus: "cleared_by_user",
+    });
+    expect(row.resultStatus).toBe("cleared_by_user");
+    expect(orderLogState.rows.some((r) => r.action === "clear" && r.clientOrderId === "rb-to-clear")).toBe(true);
+
+    // Clearing again when already cleared_by_user -> 409 not_unconfirmed
+    const repeatClear = await clearPOST(
+      sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order/rb-to-clear/clear", {
+        method: "POST",
+        body: JSON.stringify({ accountId: "PAPER-1", generation: GEN_1 }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-to-clear" }) },
+    );
+    expect(repeatClear.status).toBe(409);
+    expect((await repeatClear.json()).error).toBe("not_unconfirmed");
+
+    // Clearing a confirmed row (e.g. Filled) -> 409 not_unconfirmed, status untouched
+    const filledRow = seedLogRow({ clientOrderId: "rb-filled-1", resultStatus: "Filled" });
+    const clearFilled = await clearPOST(
+      sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order/rb-filled-1/clear", {
+        method: "POST",
+        body: JSON.stringify({ accountId: "PAPER-1", generation: GEN_1 }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-filled-1" }) },
+    );
+    expect(clearFilled.status).toBe(409);
+    expect(filledRow.resultStatus).toBe("Filled");
+  });
+
+  it("actual order-log helpers: findUnconfirmedTradeZeroOrder (incl. stale sending promotion), reconcileTradeZeroOrderStatus, reconcileTradeZeroOpenOrders, and clearUnconfirmedTradeZeroOrder", async () => {
+    const actualLog = await vi.importActual<typeof import("@/lib/tradeZeroOrderLog")>("@/lib/tradeZeroOrderLog");
+
+    type FakeRow = Record<string, unknown>;
+    function makeFakeDb(initialRows: FakeRow[]) {
+      const rows = initialRows.map((r) => ({ ...r }));
+      return {
+        rows,
+        from: () => {
+          const applyFilters = (filters: Array<(r: FakeRow) => boolean>) =>
+            rows.filter((r) => filters.every((fn) => fn(r)));
+
+          const makeSelectBuilder = () => {
+            const filters: Array<(r: FakeRow) => boolean> = [];
+            let limitN: number | null = null;
+            const builder = {
+              eq: (col: string, val: unknown) => {
+                filters.push((r) => r[col] === val);
+                return builder;
+              },
+              in: (col: string, vals: unknown[]) => {
+                filters.push((r) => vals.includes(r[col]));
+                return builder;
+              },
+              order: () => builder,
+              limit: (n: number) => {
+                limitN = n;
+                return builder;
+              },
+              then: (resolveFn: (v: { data: FakeRow[]; error: null }) => void) => {
+                const matched = applyFilters(filters).sort((a, b) => {
+                  const ta = Date.parse(String(a.created_at ?? ""));
+                  const tb = Date.parse(String(b.created_at ?? ""));
+                  return ta - tb;
+                });
+                resolveFn({ data: limitN !== null ? matched.slice(0, limitN) : matched, error: null });
+              },
+            };
+            return builder;
+          };
+
+          const makeUpdateBuilder = (patch: Record<string, unknown>) => {
+            const filters: Array<(r: FakeRow) => boolean> = [];
+            const run = () => {
+              const matched = applyFilters(filters);
+              for (const row of matched) {
+                Object.assign(row, patch);
+              }
+              return matched;
+            };
+            const builder = {
+              eq: (col: string, val: unknown) => {
+                filters.push((r) => r[col] === val);
+                return builder;
+              },
+              in: (col: string, vals: unknown[]) => {
+                filters.push((r) => vals.includes(r[col]));
+                return builder;
+              },
+              select: () => Promise.resolve({ data: run(), error: null }),
+              then: (resolveFn: (v: { error: null }) => void) => {
+                run();
+                resolveFn({ error: null });
+              },
+            };
+            return builder;
+          };
+
+          return {
+            select: () => makeSelectBuilder(),
+            update: (patch: Record<string, unknown>) => makeUpdateBuilder(patch),
+          };
+        },
+      };
+    }
+
+    const tNow = Date.parse("2026-12-08T15:10:00.000Z");
+    const db = makeFakeDb([
+      {
+        id: 1,
+        user_id: ROB,
+        env: "paper",
+        account_id: "PAPER-1",
+        action: "place",
+        client_order_id: "rb-stale-1",
+        tz_client_order_id: null,
+        request_hash: "h1",
+        symbol: "AAPL",
+        side: "Buy",
+        open_close: "Open",
+        order_type: "Limit",
+        quantity: 100,
+        limit_price: 185,
+        stop_price: null,
+        time_in_force: "Day",
+        route: "PAPER",
+        result_status: "sending",
+        result_text: null,
+        http_status: null,
+        created_at: "2026-12-08T15:05:00.000Z", // 5 min old -> stale sending
+      },
+      {
+        id: 2,
+        user_id: ROB,
+        env: "paper",
+        account_id: "PAPER-1",
+        action: "place",
+        client_order_id: "rb-uncert-2",
+        tz_client_order_id: null,
+        request_hash: "h2",
+        symbol: "NVDA",
+        side: "Sell",
+        open_close: "Open",
+        order_type: "Limit",
+        quantity: 50,
+        limit_price: 140,
+        stop_price: null,
+        time_in_force: "Day",
+        route: "PAPER",
+        result_status: "uncertain",
+        result_text: null,
+        http_status: 0,
+        created_at: "2026-12-08T15:09:00.000Z",
+      },
+    ]);
+
+    // 1. findUnconfirmedTradeZeroOrder picks oldest (id=1) and promotes stale sending -> unresolved
+    const found = await actualLog.findUnconfirmedTradeZeroOrder(ROB, { db: db as never, nowMs: tNow });
+    expect(found.status).toBe("found");
+    if (found.status === "found") {
+      expect(found.staleSending).toBe(true);
+      expect(found.row.clientOrderId).toBe("rb-stale-1");
+      expect(found.row.resultStatus).toBe("unresolved");
+    }
+    expect(db.rows[0].result_status).toBe("unresolved");
+
+    // 2. reconcileTradeZeroOrderStatus updates rb-stale-1 to Filled
+    const rec = await actualLog.reconcileTradeZeroOrderStatus(
+      { userId: ROB, clientOrderId: "rb-stale-1", orderStatus: "Filled", tzClientOrderId: "TZ-1", httpStatus: 200 },
+      db as never,
+    );
+    expect(rec).toBe("updated");
+    expect(db.rows[0].result_status).toBe("Filled");
+    expect(db.rows[0].tz_client_order_id).toBe("TZ-1");
+
+    // 3. Reconciling an already-Filled row is a noop
+    expect(
+      await actualLog.reconcileTradeZeroOrderStatus(
+        { userId: ROB, clientOrderId: "rb-stale-1", orderStatus: "Canceled" },
+        db as never,
+      ),
+    ).toBe("noop");
+    expect(db.rows[0].result_status).toBe("Filled");
+
+    // 4. clearUnconfirmedTradeZeroOrder clears rb-uncert-2 and logs structured event; refuses Filled row
+    const logs: string[] = [];
+    expect(
+      (await actualLog.clearUnconfirmedTradeZeroOrder({ userId: ROB, clientOrderId: "rb-stale-1" }, db as never, (l) => logs.push(l))).status,
+    ).toBe("not_unconfirmed");
+    const clr = await actualLog.clearUnconfirmedTradeZeroOrder(
+      { userId: ROB, clientOrderId: "rb-uncert-2", accountId: "PAPER-1" },
+      db as never,
+      (l) => logs.push(l),
+    );
+    expect(clr.status).toBe("cleared");
+    expect(db.rows[1].result_status).toBe("cleared_by_user");
+    expect(logs).toHaveLength(1);
+    expect(JSON.parse(logs[0]).event).toBe("tradezero_unconfirmed_order_cleared");
+
+    // 5. After both are resolved/cleared, findUnconfirmedTradeZeroOrder returns none
+    expect(await actualLog.findUnconfirmedTradeZeroOrder(ROB, { db: db as never, nowMs: tNow })).toEqual({
+      status: "none",
+    });
+
+    // 6. reconcileTradeZeroOpenOrders reconciles any unconfirmed row found in TradeZero /orders (even Filled/Rejected)
+    db.rows[1].result_status = "unresolved";
+    const extracted = extractTradeZeroOrderStatuses({
+      orders: [{ clientOrderId: "rb-uncert-2", orderStatus: "Rejected", text: "Bad route" }],
+    });
+    const count = await actualLog.reconcileTradeZeroOpenOrders(ROB, extracted, db as never);
+    expect(count).toBe(1);
+    expect(db.rows[1].result_status).toBe("Rejected");
+  });
+});
+
+describe("#613 Round 3 Gap B: 2xx unparseable -> uncertain (server) and ambiguous outcomes -> unresolved (UI)", () => {
+  it("server marks 2xx unparseable response as uncertain (never Working) and runs lookup flow", async () => {
+    vi.useFakeTimers();
+    seedConnection();
+    seedPaperRoutes();
+
+    // Case 1: 200 with {} (no parseable order) -> marks uncertain -> lookup finds Filled on try 1
+    expect(parseTradeZeroOrderResult({})).toBeNull();
+    expect(parseTradeZeroOrderResult({ clientOrderId: "rb-no-status" })).toBeNull();
+
+    tradeRelayMock
+      .mockResolvedValueOnce({ ok: true, status: 200, data: { message: "accepted" } })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: { clientOrderId: "TZ-FOUND-2XX", orderStatus: "Filled", priceAvg: 185.4 },
+      });
+
+    const p1 = orderPOST(
+      sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order", {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-2xx-unparse-1" }),
+      }),
+    );
+    await vi.runAllTimersAsync();
+    const r1 = await p1;
+    expect(r1.status).toBe(200);
+    const b1 = await r1.json();
+    expect(b1.resolvedFromUncertain).toBe(true);
+    expect(b1.outcome.headline).toBe("Filled at $185.40");
+    expect(tradeRelayMock.mock.calls.map((c) => c[0].action)).toEqual(["place", "getOrder"]);
+
+    // Case 2: 200 with {} -> marks uncertain -> 3 x 404 lookup -> 504 unresolved (NEVER Working)
+    tradeRelayMock.mockReset();
+    tradeRelayMock
+      .mockResolvedValueOnce({ ok: true, status: 200, data: {} })
+      .mockResolvedValueOnce({ ok: false, notFound: true, found: false, retry: false, status: 404, error: "not_found" })
+      .mockResolvedValueOnce({ ok: false, notFound: true, found: false, retry: false, status: 404, error: "not_found" })
+      .mockResolvedValueOnce({ ok: false, notFound: true, found: false, retry: false, status: 404, error: "not_found" });
+
+    const p2 = orderPOST(
+      sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order", {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-2xx-unparse-2" }),
+      }),
+    );
+    await vi.runAllTimersAsync();
+    const r2 = await p2;
+    expect(r2.status).toBe(504);
+    const b2 = await r2.json();
+    expect(b2.ok).toBe(false);
+    expect(b2.outcome).toBe("unresolved");
+    expect(b2.clientOrderId).toBe("rb-2xx-unparse-2");
+    expect(tradeRelayMock.mock.calls.map((c) => c[0].action)).toEqual(["place", "getOrder", "getOrder", "getOrder"]);
+    expect(orderLogState.rows.at(-1)?.resultStatus).toBe("unresolved");
+  });
+
+  it("UI classifyPlaceOrderResponse treats network error, non-JSON, HTTP 5xx/502/504, and unexpected 200 as unresolved (keeping reviewed id & review); only explicit pre-send refusals count as not sent", () => {
+    const reviewedId = "rb-review-keep-1";
+
+    // Network error -> unresolved
+    expect(classifyPlaceOrderResponse({ networkError: true, reviewedClientOrderId: reviewedId })).toEqual({
+      kind: "unresolved",
+      clientOrderId: reviewedId,
+      clearReview: false,
+      refreshDesk: true,
+    });
+
+    // Non-JSON body (null) on 200 / 502 / 504 / 400 -> unresolved
+    for (const status of [200, 400, 502, 504]) {
+      expect(
+        classifyPlaceOrderResponse({ httpStatus: status, body: null, reviewedClientOrderId: reviewedId }),
+        `non-JSON ${status}`,
+      ).toEqual({
+        kind: "unresolved",
+        clientOrderId: reviewedId,
+        clearReview: false,
+        refreshDesk: true,
+      });
+    }
+
+    // HTTP 5xx (500, 502, 503, 504) with JSON body -> unresolved
+    for (const status of [500, 502, 503, 504]) {
+      expect(
+        classifyPlaceOrderResponse({
+          httpStatus: status,
+          body: { error: "gateway_error", message: "Bad gateway" },
+          reviewedClientOrderId: reviewedId,
+        }),
+        `HTTP ${status}`,
+      ).toEqual({
+        kind: "unresolved",
+        clientOrderId: reviewedId,
+        clearReview: false,
+        refreshDesk: true,
+      });
+    }
+
+    // 200 with unexpected body -> unresolved
+    for (const bad200 of [{}, { ok: true }, { ok: true, clientOrderId: reviewedId }, { ok: false, message: "huh" }]) {
+      expect(
+        classifyPlaceOrderResponse({ httpStatus: 200, body: bad200, reviewedClientOrderId: reviewedId }),
+      ).toEqual({
+        kind: "unresolved",
+        clientOrderId: reviewedId,
+        clearReview: false,
+        refreshDesk: true,
+      });
+    }
+
+    // 401 reconnect during uncertain lookup (outcome: "unresolved") -> unresolved
+    expect(
+      classifyPlaceOrderResponse({
+        httpStatus: 401,
+        body: { error: "reconnect_required", outcome: "unresolved", clientOrderId: reviewedId },
+        reviewedClientOrderId: reviewedId,
+      }),
+    ).toEqual({
+      kind: "unresolved",
+      clientOrderId: reviewedId,
+      clearReview: false,
+      refreshDesk: true,
+    });
+
+    // Explicit pre-send refusals -> not_sent
+    for (const [status, error, extra] of [
+      [400, "invalid_symbol", {}],
+      [400, "max_value_exceeded", {}],
+      [400, "route_not_allowed", {}],
+      [403, "live_trading_off", {}],
+      [409, "duplicate_client_order_id", {}],
+      [409, "account_mismatch", {}],
+      [
+        409,
+        "unconfirmed_order",
+        { clientOrderId: "rb-old-9", symbol: "AAPL", side: "Buy", quantity: 100, createdAt: "2026-12-08T14:00:00Z" },
+      ],
+    ] as const) {
+      const classified = classifyPlaceOrderResponse({
+        httpStatus: status,
+        body: { error, message: `Refused: ${error}`, ...extra },
+        reviewedClientOrderId: reviewedId,
+      });
+      expect(classified.kind, error).toBe("not_sent");
+      if (classified.kind === "not_sent" && error === "unconfirmed_order") {
+        expect(classified.unconfirmedOrder?.id).toBe("rb-old-9");
+        expect(classified.refreshDesk).toBe(true);
+      }
+    }
+
+    // Well-formed 200 confirmed reply -> confirmed
+    expect(
+      classifyPlaceOrderResponse({
+        httpStatus: 200,
+        body: { ok: true, clientOrderId: "TZ-99", outcome: { kind: "ok", headline: "Working" } },
+        reviewedClientOrderId: reviewedId,
+      }),
+    ).toEqual({
+      kind: "confirmed",
+      clientOrderId: "TZ-99",
+      feedback: { kind: "ok", headline: "Working", detail: "Order ID TZ-99" },
+    });
+
+    // Server sync hydrates banner on reload and clears automatically when reconciled on server
+    const t0 = 1_750_000_000_000;
+    const fromReload = syncUnresolvedOrderWithServer(
+      null,
+      { id: "rb-server-1", symbol: "AAPL", side: "Buy", quantity: 100, createdAt: new Date(t0).toISOString() },
+      { accountId: "PAPER-1", generation: GEN_1 },
+      t0 + 10_000,
+    );
+    expect(fromReload?.clientOrderId).toBe("rb-server-1");
+    expect(fromReload?.seenOnServer).toBe(true);
+    expect(canPlaceNewOrder({ submitting: false, unresolved: fromReload })).toBe(false);
+
+    // Server reconciled it -> auto-clears
+    expect(
+      syncUnresolvedOrderWithServer(fromReload, null, { accountId: "PAPER-1", generation: GEN_1 }, t0 + 20_000),
+    ).toBeNull();
+
+    // Local-only unresolved (never seen on server) stays active if server returns null
+    const localOnly = createUnresolvedOrderState({
+      clientOrderId: "rb-local-netdrop",
+      accountId: "PAPER-1",
+      generation: GEN_1,
+      nowMs: t0,
+    });
+    expect(
+      syncUnresolvedOrderWithServer(localOnly, null, { accountId: "PAPER-1", generation: GEN_1 }, t0 + 5_000),
+    ).toBe(localOnly);
+  });
+});
+
+describe("#613 Round 3 Gap C: Confirmation binding & invalidation on account/generation change", () => {
+  it("invalidates Cancel-all, single-order Cancel, and Order Review confirmations when accountId or generation changes", () => {
+    const cancelAll = { accountId: "PAPER-1", generation: GEN_1, count: 3 };
+    expect(hasConnectionBindingChanged(cancelAll, { accountId: "PAPER-1", generation: GEN_1 })).toBe(false);
+    expect(reconcileCancelAllConfirmation(cancelAll, { accountId: "PAPER-1", generation: GEN_1 })).toEqual({
+      confirmation: cancelAll,
+      notice: null,
+    });
+    // Account changed -> closes confirmation and shows exact notice
+    expect(reconcileCancelAllConfirmation(cancelAll, { accountId: "PAPER-2", generation: GEN_1 })).toEqual({
+      confirmation: null,
+      notice: ACCOUNT_CHANGED_CONFIRMATION_MESSAGE,
+    });
+    // Generation changed -> closes confirmation and shows exact notice
+    expect(reconcileCancelAllConfirmation(cancelAll, { accountId: "PAPER-1", generation: GEN_2 })).toEqual({
+      confirmation: null,
+      notice: ACCOUNT_CHANGED_CONFIRMATION_MESSAGE,
+    });
+
+    // Single-order Cancel confirmation
+    const cancelOne = { orderId: "rb-ord-1", accountId: "PAPER-1", generation: GEN_1 };
+    expect(reconcileCancelOrderConfirmation(cancelOne, { accountId: "PAPER-1", generation: GEN_1 })).toEqual({
+      confirmation: cancelOne,
+      notice: null,
+    });
+    expect(reconcileCancelOrderConfirmation(cancelOne, { accountId: "PAPER-2", generation: GEN_1 })).toEqual({
+      confirmation: null,
+      notice: ACCOUNT_CHANGED_CONFIRMATION_MESSAGE,
+    });
+    expect(reconcileCancelOrderConfirmation(cancelOne, { accountId: "PAPER-1", generation: GEN_2 })).toEqual({
+      confirmation: null,
+      notice: ACCOUNT_CHANGED_CONFIRMATION_MESSAGE,
+    });
+
+    // Order Review step
+    const validated = validateTradeZeroOrder(makeOrder());
+    expect(validated.ok).toBe(true);
+    if (validated.ok) {
+      const review = { order: validated.order, accountId: "PAPER-1", generation: GEN_1, env: "paper" as const };
+      expect(reconcileOrderReview(review, { accountId: "PAPER-1", generation: GEN_1 })).toEqual({
+        review,
+        notice: null,
+      });
+      expect(reconcileOrderReview(review, { accountId: "PAPER-2", generation: GEN_1 })).toEqual({
+        review: null,
+        notice: ACCOUNT_CHANGED_CONFIRMATION_MESSAGE,
+      });
+      expect(reconcileOrderReview(review, { accountId: "PAPER-1", generation: GEN_2 })).toEqual({
+        review: null,
+        notice: ACCOUNT_CHANGED_CONFIRMATION_MESSAGE,
+      });
+    }
+  });
+
+  it("cancel-all route accepts captured count and logs it while rejecting invalid counts", async () => {
+    seedConnection({ env: "paper", accountId: "PAPER-1", generation: GEN_1 });
+
+    // Invalid count -> 400, 0 relay calls
+    const badCount = await cancelAllPOST(
+      sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/orders/cancel-all", {
+        method: "POST",
+        body: JSON.stringify({ accountId: "PAPER-1", generation: GEN_1, count: 0 }),
+      }),
+    );
+    expect(badCount.status).toBe(400);
+    expect((await badCount.json()).error).toBe("invalid_count");
+    expect(tradeRelayMock).not.toHaveBeenCalled();
+
+    // Valid captured { accountId, generation, count } -> 200 and logged with quantity=3
+    tradeRelayMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: { message: "Cancel Request Submitted Successfully" },
+    });
+    const okCount = await cancelAllPOST(
+      sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/orders/cancel-all", {
+        method: "POST",
+        body: JSON.stringify({ accountId: "PAPER-1", generation: GEN_1, count: 3 }),
+      }),
+    );
+    expect(okCount.status).toBe(200);
+    expect(orderLogState.rows.at(-1)).toMatchObject({
+      action: "cancel_all",
+      quantity: 3,
+      resultStatus: "submitted",
+    });
   });
 });

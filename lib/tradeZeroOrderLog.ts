@@ -6,11 +6,19 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import type { TradeZeroEnv } from "@/lib/tradeZeroConnect";
-import type { ValidatedTradeZeroOrder } from "@/lib/tradeZeroOrders";
+import {
+  formatUnresolvedOrderBannerMessage,
+  type TradeZeroUnconfirmedOrder,
+  type ValidatedTradeZeroOrder,
+} from "@/lib/tradeZeroOrders";
 
 const TABLE = "chat_tradezero_order_log";
 
-export type TradeZeroOrderLogAction = "place" | "cancel" | "cancel_all";
+export const UNCONFIRMED_ORDER_STATUSES = ["sending", "uncertain", "unresolved"] as const;
+export type UnconfirmedOrderStatus = (typeof UNCONFIRMED_ORDER_STATUSES)[number];
+export const STALE_SENDING_THRESHOLD_MS = 2 * 60_000;
+
+export type TradeZeroOrderLogAction = "place" | "cancel" | "cancel_all" | "clear";
 
 export type TradeZeroOrderLogEntry = {
   userId: string;
@@ -55,6 +63,7 @@ export type TradeZeroOrderLogRow = {
   resultStatus: string | null;
   resultText: string | null;
   httpStatus: number | null;
+  createdAt: string | null;
 };
 
 export type ReserveTradeZeroPlaceOrderEntry = {
@@ -117,7 +126,9 @@ function parseLogRow(raw: unknown): TradeZeroOrderLogRow | null {
   const userId = typeof r.user_id === "string" ? r.user_id : "";
   const env = r.env === "paper" || r.env === "live" ? r.env : null;
   const action =
-    r.action === "place" || r.action === "cancel" || r.action === "cancel_all" ? r.action : null;
+    r.action === "place" || r.action === "cancel" || r.action === "cancel_all" || r.action === "clear"
+      ? r.action
+      : null;
   if (id === null || !userId || !env || !action) return null;
   return {
     id,
@@ -140,6 +151,7 @@ function parseLogRow(raw: unknown): TradeZeroOrderLogRow | null {
     resultStatus: typeof r.result_status === "string" ? r.result_status : null,
     resultText: typeof r.result_text === "string" ? r.result_text : null,
     httpStatus: optionalNum(r.http_status),
+    createdAt: typeof r.created_at === "string" ? r.created_at : null,
   };
 }
 
@@ -170,7 +182,30 @@ export function computeTradeZeroPlaceRequestHash(params: {
 }
 
 const LOG_SELECT_COLUMNS =
-  "id, user_id, env, account_id, action, client_order_id, tz_client_order_id, request_hash, symbol, side, open_close, order_type, quantity, limit_price, stop_price, time_in_force, route, result_status, result_text, http_status";
+  "id, user_id, env, account_id, action, client_order_id, tz_client_order_id, request_hash, symbol, side, open_close, order_type, quantity, limit_price, stop_price, time_in_force, route, result_status, result_text, http_status, created_at";
+
+/** True when a `sending` row is older than 2 minutes (the request died mid-way -> unresolved). */
+export function isStaleSendingOrder(
+  row: Pick<TradeZeroOrderLogRow, "resultStatus" | "createdAt">,
+  nowMs = Date.now(),
+): boolean {
+  if (row.resultStatus !== "sending") return false;
+  if (!row.createdAt) return false;
+  const createdMs = Date.parse(row.createdAt);
+  if (!Number.isFinite(createdMs)) return false;
+  return nowMs - createdMs >= STALE_SENDING_THRESHOLD_MS;
+}
+
+/** Projects a blocking log row into the `unconfirmedOrder` shape returned by the desk API. */
+export function toUnconfirmedOrderSummary(row: TradeZeroOrderLogRow): TradeZeroUnconfirmedOrder {
+  return {
+    id: row.clientOrderId ?? row.tzClientOrderId ?? "",
+    symbol: row.symbol,
+    side: row.side,
+    quantity: row.quantity,
+    createdAt: row.createdAt,
+  };
+}
 
 /**
  * Reserves `(user_id, client_order_id)` in `chat_tradezero_order_log` before sending a place
@@ -395,5 +430,395 @@ export async function writeTradeZeroOrderLog(
       }),
     );
     return "unavailable";
+  }
+}
+
+export type FindUnconfirmedOrderResult =
+  | { status: "found"; row: TradeZeroOrderLogRow; staleSending: boolean }
+  | { status: "none" }
+  | { status: "unavailable" };
+
+/**
+ * Returns the oldest `action='place'` row for `userId` whose `result_status` is
+ * `sending`, `uncertain`, or `unresolved`. A `sending` row older than 2 minutes is promoted
+ * to `unresolved` (the request died mid-way) and still blocks new placements.
+ */
+export async function findUnconfirmedTradeZeroOrder(
+  userId: string,
+  options: {
+    db?: SupabaseClient | null;
+    nowMs?: number;
+    log?: (line: string) => void;
+    quietWhenUnconfigured?: boolean;
+  } = {},
+): Promise<FindUnconfirmedOrderResult> {
+  const db = options.db !== undefined ? options.db : createChatAdminClient();
+  const log = options.log ?? ((line) => console.warn(line));
+  const nowMs = options.nowMs ?? Date.now();
+
+  if (!db) {
+    if (!options.quietWhenUnconfigured) {
+      log(
+        JSON.stringify({
+          time: new Date(nowMs).toISOString(),
+          event: "tradezero_unconfirmed_lookup_failed",
+          reason: "db_unavailable",
+        }),
+      );
+    }
+    return { status: "unavailable" };
+  }
+
+  try {
+    const { data, error } = await db
+      .from(TABLE)
+      .select(LOG_SELECT_COLUMNS)
+      .eq("user_id", userId)
+      .eq("action", "place")
+      .in("result_status", [...UNCONFIRMED_ORDER_STATUSES])
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(1);
+
+    if (error) {
+      log(
+        JSON.stringify({
+          time: new Date(nowMs).toISOString(),
+          event: "tradezero_unconfirmed_lookup_failed",
+          reason: "query_error",
+        }),
+      );
+      return { status: "unavailable" };
+    }
+
+    const rows = Array.isArray(data) ? data : [];
+    if (rows.length === 0) {
+      return { status: "none" };
+    }
+
+    const row = parseLogRow(rows[0]);
+    if (!row) {
+      return { status: "unavailable" };
+    }
+
+    const staleSending = isStaleSendingOrder(row, nowMs);
+    if (staleSending) {
+      const unresolvedMsg = formatUnresolvedOrderBannerMessage(row.clientOrderId ?? row.tzClientOrderId ?? "");
+      // Best-effort promotion of a stale `sending` row to `unresolved` (only if still `sending`).
+      try {
+        await db
+          .from(TABLE)
+          .update({
+            result_status: "unresolved",
+            result_text: unresolvedMsg,
+            http_status: 0,
+          })
+          .eq("id", row.id)
+          .eq("result_status", "sending");
+      } catch {
+        // Row still blocks regardless of whether the promotion write succeeded.
+      }
+      return {
+        status: "found",
+        row: { ...row, resultStatus: "unresolved", resultText: unresolvedMsg, httpStatus: 0 },
+        staleSending: true,
+      };
+    }
+
+    return { status: "found", row, staleSending: false };
+  } catch {
+    log(
+      JSON.stringify({
+        time: new Date(nowMs).toISOString(),
+        event: "tradezero_unconfirmed_lookup_failed",
+        reason: "query_exception",
+      }),
+    );
+    return { status: "unavailable" };
+  }
+}
+
+export type ReconcileOrderStatusParams = {
+  userId: string;
+  clientOrderId: string;
+  orderStatus: string;
+  tzClientOrderId?: string | null;
+  resultText?: string | null;
+  httpStatus?: number | null;
+};
+
+/**
+ * Reconciles any unconfirmed (`sending` / `uncertain` / `unresolved`) `place` log row matching
+ * `clientOrderId` (or `tzClientOrderId`) to TradeZero's confirmed order status. Never throws.
+ */
+export async function reconcileTradeZeroOrderStatus(
+  params: ReconcileOrderStatusParams,
+  db: SupabaseClient | null = createChatAdminClient(),
+  log: (line: string) => void = (line) => console.warn(line),
+): Promise<"updated" | "noop" | "unavailable"> {
+  const cleanedId = cleanText(params.clientOrderId, 64);
+  const cleanedStatus = cleanText(params.orderStatus, 64);
+  if (!cleanedId || !cleanedStatus) return "noop";
+  if ((UNCONFIRMED_ORDER_STATUSES as readonly string[]).includes(cleanedStatus.toLowerCase())) {
+    return "noop";
+  }
+
+  if (!db) {
+    return "unavailable";
+  }
+
+  const update: Record<string, unknown> = {
+    result_status: cleanedStatus,
+    http_status:
+      typeof params.httpStatus === "number" && Number.isSafeInteger(params.httpStatus)
+        ? params.httpStatus
+        : 200,
+  };
+  if (params.resultText !== undefined) {
+    update.result_text = cleanText(params.resultText, 500);
+  }
+  const cleanedTzId = cleanText(params.tzClientOrderId, 64);
+  if (cleanedTzId && cleanedTzId !== cleanedId) {
+    update.tz_client_order_id = cleanedTzId;
+  }
+
+  try {
+    const { data, error } = await db
+      .from(TABLE)
+      .update(update)
+      .eq("user_id", params.userId)
+      .eq("action", "place")
+      .eq("client_order_id", cleanedId)
+      .in("result_status", [...UNCONFIRMED_ORDER_STATUSES])
+      .select("id");
+
+    if (error) {
+      log(
+        JSON.stringify({
+          time: new Date().toISOString(),
+          event: "tradezero_order_reconcile_failed",
+          reason: "update_error",
+        }),
+      );
+      return "unavailable";
+    }
+
+    if (Array.isArray(data) && data.length > 0) {
+      return "updated";
+    }
+
+    // Fallback: match by tz_client_order_id if TradeZero rewrote the ID.
+    const { data: tzData, error: tzError } = await db
+      .from(TABLE)
+      .update(update)
+      .eq("user_id", params.userId)
+      .eq("action", "place")
+      .eq("tz_client_order_id", cleanedId)
+      .in("result_status", [...UNCONFIRMED_ORDER_STATUSES])
+      .select("id");
+
+    if (tzError) {
+      log(
+        JSON.stringify({
+          time: new Date().toISOString(),
+          event: "tradezero_order_reconcile_failed",
+          reason: "tz_update_error",
+        }),
+      );
+      return "unavailable";
+    }
+
+    return Array.isArray(tzData) && tzData.length > 0 ? "updated" : "noop";
+  } catch {
+    log(
+      JSON.stringify({
+        time: new Date().toISOString(),
+        event: "tradezero_order_reconcile_failed",
+        reason: "update_exception",
+      }),
+    );
+    return "unavailable";
+  }
+}
+
+/**
+ * Reconciles any unconfirmed `place` rows for `userId` whose id appears in TradeZero's
+ * `/orders` response (any status). Returns the number of rows reconciled. Never throws.
+ */
+export async function reconcileTradeZeroOpenOrders(
+  userId: string,
+  foundOrders: ReadonlyArray<{ clientOrderId: string; orderStatus: string; text?: string | null }>,
+  db: SupabaseClient | null = createChatAdminClient(),
+  log: (line: string) => void = (line) => console.warn(line),
+): Promise<number> {
+  if (!db || foundOrders.length === 0) return 0;
+
+  const byId = new Map<string, { orderStatus: string; text?: string | null }>();
+  for (const item of foundOrders) {
+    const id = cleanText(item.clientOrderId, 64);
+    const status = cleanText(item.orderStatus, 64);
+    if (id && status) {
+      byId.set(id, { orderStatus: status, text: item.text ?? null });
+    }
+  }
+  if (byId.size === 0) return 0;
+
+  try {
+    const { data, error } = await db
+      .from(TABLE)
+      .select(LOG_SELECT_COLUMNS)
+      .eq("user_id", userId)
+      .eq("action", "place")
+      .in("result_status", [...UNCONFIRMED_ORDER_STATUSES]);
+
+    if (error || !Array.isArray(data) || data.length === 0) {
+      return 0;
+    }
+
+    let reconciled = 0;
+    for (const rawRow of data) {
+      const row = parseLogRow(rawRow);
+      if (!row) continue;
+      const match =
+        (row.clientOrderId ? byId.get(row.clientOrderId) : undefined) ??
+        (row.tzClientOrderId ? byId.get(row.tzClientOrderId) : undefined);
+      if (!match) continue;
+      const targetId = row.clientOrderId ?? row.tzClientOrderId;
+      if (!targetId) continue;
+      const res = await reconcileTradeZeroOrderStatus(
+        {
+          userId,
+          clientOrderId: targetId,
+          orderStatus: match.orderStatus,
+          resultText: match.text ?? null,
+          httpStatus: 200,
+        },
+        db,
+        log,
+      );
+      if (res === "updated") reconciled += 1;
+    }
+    return reconciled;
+  } catch {
+    log(
+      JSON.stringify({
+        time: new Date().toISOString(),
+        event: "tradezero_open_orders_reconcile_failed",
+        reason: "exception",
+      }),
+    );
+    return 0;
+  }
+}
+
+export type ClearUnconfirmedOrderResult =
+  | { status: "cleared"; row: TradeZeroOrderLogRow }
+  | { status: "not_unconfirmed" }
+  | { status: "unavailable" };
+
+/**
+ * Sets `result_status = 'cleared_by_user'` on a user's `place` log row ONLY if its current
+ * status is still `sending`, `uncertain`, or `unresolved`. Emits a structured log line on clear.
+ */
+export async function clearUnconfirmedTradeZeroOrder(
+  params: {
+    userId: string;
+    clientOrderId: string;
+    accountId?: string | null;
+  },
+  db: SupabaseClient | null = createChatAdminClient(),
+  log: (line: string) => void = (line) => console.warn(line),
+): Promise<ClearUnconfirmedOrderResult> {
+  const cleanedId = cleanText(params.clientOrderId, 64);
+  if (!cleanedId) return { status: "not_unconfirmed" };
+
+  if (!db) {
+    log(
+      JSON.stringify({
+        time: new Date().toISOString(),
+        event: "tradezero_order_clear_failed",
+        reason: "db_unavailable",
+      }),
+    );
+    return { status: "unavailable" };
+  }
+
+  const patch = {
+    result_status: "cleared_by_user",
+    result_text: "Cleared by user after checking TradeZero",
+  };
+
+  try {
+    const { data, error } = await db
+      .from(TABLE)
+      .update(patch)
+      .eq("user_id", params.userId)
+      .eq("action", "place")
+      .eq("client_order_id", cleanedId)
+      .in("result_status", [...UNCONFIRMED_ORDER_STATUSES])
+      .select(LOG_SELECT_COLUMNS);
+
+    if (error) {
+      log(
+        JSON.stringify({
+          time: new Date().toISOString(),
+          event: "tradezero_order_clear_failed",
+          reason: "update_error",
+        }),
+      );
+      return { status: "unavailable" };
+    }
+
+    let clearedRaw: unknown = Array.isArray(data) && data.length > 0 ? data[0] : null;
+    if (!clearedRaw) {
+      const { data: tzData, error: tzError } = await db
+        .from(TABLE)
+        .update(patch)
+        .eq("user_id", params.userId)
+        .eq("action", "place")
+        .eq("tz_client_order_id", cleanedId)
+        .in("result_status", [...UNCONFIRMED_ORDER_STATUSES])
+        .select(LOG_SELECT_COLUMNS);
+
+      if (tzError) {
+        log(
+          JSON.stringify({
+            time: new Date().toISOString(),
+            event: "tradezero_order_clear_failed",
+            reason: "tz_update_error",
+          }),
+        );
+        return { status: "unavailable" };
+      }
+      clearedRaw = Array.isArray(tzData) && tzData.length > 0 ? tzData[0] : null;
+    }
+
+    if (!clearedRaw) {
+      return { status: "not_unconfirmed" };
+    }
+
+    const parsed = parseLogRow(clearedRaw);
+    if (!parsed) {
+      return { status: "unavailable" };
+    }
+
+    log(
+      JSON.stringify({
+        time: new Date().toISOString(),
+        event: "tradezero_unconfirmed_order_cleared",
+        accountId: params.accountId ?? parsed.accountId,
+        clientOrderId: parsed.clientOrderId ?? cleanedId,
+      }),
+    );
+    return { status: "cleared", row: parsed };
+  } catch {
+    log(
+      JSON.stringify({
+        time: new Date().toISOString(),
+        event: "tradezero_order_clear_failed",
+        reason: "update_exception",
+      }),
+    );
+    return { status: "unavailable" };
   }
 }

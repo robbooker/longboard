@@ -20,6 +20,7 @@ import {
 } from "@/lib/tradingDesk";
 import type { DeskTradeZeroMeta } from "@/lib/tradeZeroDesk";
 import {
+  ACCOUNT_CHANGED_CONFIRMATION_MESSAGE,
   TRADEZERO_EXTRA_TIFS,
   TRADEZERO_ORDER_TYPE_LABELS,
   TRADEZERO_ORDER_TYPES,
@@ -30,21 +31,30 @@ import {
   applyUnresolvedLookupResult,
   canCancelOrderStatus,
   canPlaceNewOrder,
+  classifyPlaceOrderResponse,
   clearUnresolvedOrderAfterConfirm,
   createUnresolvedOrderState,
   formatOrderReviewSentence,
   formatUnresolvedOrderBannerMessage,
   generateClientOrderId,
+  hasConnectionBindingChanged,
   pickDefaultTradeZeroRoute,
+  reconcileCancelAllConfirmation,
+  reconcileCancelOrderConfirmation,
+  reconcileOrderReview,
   shouldAutoCheckUnresolvedOrder,
+  syncUnresolvedOrderWithServer,
   traderActionToFields,
   validateTradeZeroOrder,
+  type CancelAllConfirmation,
+  type CancelOrderConfirmation,
+  type OrderReviewSnapshot,
   type TradeZeroOrderType,
   type TradeZeroRouteInfo,
   type TradeZeroTimeInForce,
   type TradeZeroTraderAction,
+  type TradeZeroUnconfirmedOrder,
   type UnresolvedOrderState,
-  type ValidatedTradeZeroOrder,
 } from "@/lib/tradeZeroOrders";
 import styles from "./TradingDesk.module.css";
 
@@ -55,6 +65,7 @@ type Loaded = {
   /** Browser clock minus server clock when it was read. */
   skew: number;
   tradezero?: DeskTradeZeroMeta;
+  unconfirmedOrder?: TradeZeroUnconfirmedOrder | null;
 };
 type State = { kind: "loading" } | { kind: "missing" } | { kind: "error" } | ({ kind: "ready" } & Loaded);
 
@@ -75,7 +86,12 @@ function useDesk(): { state: State; refresh: () => void } {
         if (mine !== latest) return;
         if (response.status === 404) return setState({ kind: "missing" });
         if (!response.ok) throw new Error(String(response.status));
-        const body = (await response.json()) as { desk: DeskView; serverNow: string; tradezero?: DeskTradeZeroMeta };
+        const body = (await response.json()) as {
+          desk: DeskView;
+          serverNow: string;
+          tradezero?: DeskTradeZeroMeta;
+          unconfirmedOrder?: TradeZeroUnconfirmedOrder | null;
+        };
         if (mine !== latest) return;
         const server = Date.parse(body.serverNow);
         setState({
@@ -83,6 +99,7 @@ function useDesk(): { state: State; refresh: () => void } {
           desk: body.desk,
           skew: Number.isFinite(server) ? Date.now() - server : 0,
           tradezero: body.tradezero,
+          unconfirmedOrder: body.unconfirmedOrder ?? null,
         });
       } catch {
         if (controller.signal.aborted || mine !== latest) return;
@@ -295,11 +312,13 @@ function OrderTicket({
   env,
   accountId,
   generation,
+  serverUnconfirmedOrder,
   onOrderPlaced,
 }: {
   env: "paper" | "live";
   accountId: string;
   generation: string;
+  serverUnconfirmedOrder: TradeZeroUnconfirmedOrder | null;
   onOrderPlaced: () => void;
 }) {
   const [routes, setRoutes] = useState<TradeZeroRouteInfo[]>([]);
@@ -317,24 +336,51 @@ function OrderTicket({
   const [route, setRoute] = useState(env === "paper" ? "PAPER" : "");
   const [routeManuallyPicked, setRouteManuallyPicked] = useState(false);
 
-  const [reviewOrder, setReviewOrder] = useState<ValidatedTradeZeroOrder | null>(null);
+  const [reviewSnapshot, setReviewSnapshot] = useState<OrderReviewSnapshot | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [checkingUnresolved, setCheckingUnresolved] = useState(false);
-  const [unresolvedOrder, setUnresolvedOrder] = useState<UnresolvedOrderState | null>(null);
+  const [clearingUnresolved, setClearingUnresolved] = useState(false);
+  const [unresolvedOrder, setUnresolvedOrder] = useState<UnresolvedOrderState | null>(() =>
+    syncUnresolvedOrderWithServer(null, serverUnconfirmedOrder, { accountId, generation }, Date.now()),
+  );
   const [confirmClearUnresolved, setConfirmClearUnresolved] = useState(false);
   const [feedback, setFeedback] = useState<OrderTicketFeedback | null>(null);
 
   const submittingRef = useRef(false);
   const checkingUnresolvedRef = useRef(false);
+  const clearingUnresolvedRef = useRef(false);
   const unresolvedRef = useRef<UnresolvedOrderState | null>(null);
   unresolvedRef.current = unresolvedOrder;
+
+  // Keep client unresolved state in sync with the server's authoritative `unconfirmedOrder` field.
+  useEffect(() => {
+    setUnresolvedOrder((prev) => {
+      const next = syncUnresolvedOrderWithServer(prev, serverUnconfirmedOrder, { accountId, generation }, Date.now());
+      if (prev && prev.seenOnServer && !next) {
+        setReviewSnapshot(null);
+        setConfirmClearUnresolved(false);
+      }
+      return next;
+    });
+  }, [serverUnconfirmedOrder, accountId, generation]);
+
+  // Close an open order Review step if the desk's account or generation changes underneath it.
+  useEffect(() => {
+    setReviewSnapshot((prev) => {
+      const reconciled = reconcileOrderReview(prev, { accountId, generation });
+      if (reconciled.notice) {
+        setValidationError(reconciled.notice);
+        setConfirmClearUnresolved(false);
+      }
+      return reconciled.review;
+    });
+  }, [accountId, generation]);
 
   useEffect(() => {
     const controller = new AbortController();
     setRoutesLoading(true);
     setRoutesError(null);
-    setReviewOrder(null);
     setRouteManuallyPicked(false);
 
     fetch("/api/trading-desk/tradezero/routes", { cache: "no-store", signal: controller.signal })
@@ -361,7 +407,7 @@ function OrderTicket({
       });
 
     return () => controller.abort();
-  }, [accountId, env, routesReloadTick]);
+  }, [accountId, generation, env, routesReloadTick]);
 
   const chosenRoute = useMemo(
     () => routes.find((r) => r.routeName === route) ?? null,
@@ -411,8 +457,8 @@ function OrderTicket({
       setCheckingUnresolved(true);
       try {
         const query = new URLSearchParams({
-          accountId: target.accountId,
-          generation: target.generation,
+          accountId,
+          generation,
         });
         const res = await fetch(
           `/api/trading-desk/tradezero/order/${encodeURIComponent(target.clientOrderId)}?${query.toString()}`,
@@ -441,6 +487,7 @@ function OrderTicket({
             Date.now(),
           );
           setUnresolvedOrder(next.unresolved);
+          setReviewSnapshot(null);
           setConfirmClearUnresolved(false);
           if (next.feedback) setFeedback(next.feedback);
           onOrderPlaced();
@@ -476,7 +523,57 @@ function OrderTicket({
         setCheckingUnresolved(false);
       }
     },
-    [onOrderPlaced],
+    [accountId, generation, onOrderPlaced],
+  );
+
+  const handleClearUnresolvedOrder = useCallback(
+    async (target: UnresolvedOrderState) => {
+      if (clearingUnresolvedRef.current) return;
+      clearingUnresolvedRef.current = true;
+      setClearingUnresolved(true);
+      try {
+        const res = await fetch(
+          `/api/trading-desk/tradezero/order/${encodeURIComponent(target.clientOrderId)}/clear`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ accountId, generation }),
+          },
+        );
+        const body = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          error?: string;
+          message?: string;
+        } | null;
+
+        if ((res.ok && body?.ok) || (res.status === 409 && body?.error === "not_unconfirmed")) {
+          setUnresolvedOrder((prev) => clearUnresolvedOrderAfterConfirm(true, prev));
+          setReviewSnapshot(null);
+          setConfirmClearUnresolved(false);
+          onOrderPlaced();
+          return;
+        }
+
+        setUnresolvedOrder((prev) =>
+          prev && prev.clientOrderId === target.clientOrderId
+            ? { ...prev, checkError: body?.message || "Couldn't clear that order right now." }
+            : prev,
+        );
+        if (res.status === 409 || res.status === 401) {
+          onOrderPlaced();
+        }
+      } catch {
+        setUnresolvedOrder((prev) =>
+          prev && prev.clientOrderId === target.clientOrderId
+            ? { ...prev, checkError: "Couldn't clear that order right now." }
+            : prev,
+        );
+      } finally {
+        clearingUnresolvedRef.current = false;
+        setClearingUnresolved(false);
+      }
+    },
+    [accountId, generation, onOrderPlaced],
   );
 
   // Auto-check an unresolved order every 5 s for up to 2 minutes.
@@ -551,11 +648,22 @@ function OrderTicket({
       return;
     }
 
-    setReviewOrder(result.order);
+    setReviewSnapshot({
+      order: result.order,
+      accountId,
+      generation,
+      env,
+    });
   };
 
   const handlePlaceOrder = async () => {
-    if (!reviewOrder || submittingRef.current || !placeAllowed) return;
+    if (!reviewSnapshot || submittingRef.current || !placeAllowed) return;
+    if (hasConnectionBindingChanged(reviewSnapshot, { accountId, generation })) {
+      setReviewSnapshot(null);
+      setValidationError(ACCOUNT_CHANGED_CONFIRMATION_MESSAGE);
+      return;
+    }
+
     submittingRef.current = true;
     setSubmitting(true);
     setValidationError(null);
@@ -565,64 +673,77 @@ function OrderTicket({
       const res = await fetch("/api/trading-desk/tradezero/order", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ accountId, generation, order: reviewOrder }),
+        body: JSON.stringify({
+          accountId: reviewSnapshot.accountId,
+          generation: reviewSnapshot.generation,
+          order: reviewSnapshot.order,
+        }),
       });
-      const body = (await res.json().catch(() => null)) as {
-        ok?: boolean;
-        clientOrderId?: string;
-        outcome?: { kind: "ok" | "rejected" | "pending"; headline: string } | "unresolved";
-        error?: string;
-        message?: string;
-      } | null;
+      const body = await res.json().catch(() => null);
+      const classified = classifyPlaceOrderResponse({
+        httpStatus: res.status,
+        body,
+        reviewedClientOrderId: reviewSnapshot.order.clientOrderId,
+      });
 
-      setReviewOrder(null);
-
-      if (res.ok && body?.ok) {
-        const outcomeObj = body.outcome && typeof body.outcome === "object" ? body.outcome : null;
-        const kind = outcomeObj?.kind === "rejected" ? "rejected" : "ok";
-        setFeedback({
-          kind,
-          headline: outcomeObj?.headline || "Working",
-          detail: body.clientOrderId ? `Order ID ${body.clientOrderId}` : undefined,
-        });
+      if (classified.kind === "confirmed") {
+        setReviewSnapshot(null);
+        setFeedback(classified.feedback);
         onOrderPlaced();
         return;
       }
 
-      if (body?.outcome === "unresolved") {
-        const cid = body.clientOrderId || reviewOrder.clientOrderId;
-        setUnresolvedOrder(
-          createUnresolvedOrderState({
-            clientOrderId: cid,
-            accountId,
-            generation,
-            nowMs: Date.now(),
-          }),
-        );
-        setConfirmClearUnresolved(false);
-        onOrderPlaced();
+      if (classified.kind === "not_sent") {
+        if (classified.clearReview) {
+          setReviewSnapshot(null);
+        }
+        if (classified.unconfirmedOrder) {
+          setUnresolvedOrder((prev) =>
+            syncUnresolvedOrderWithServer(prev, classified.unconfirmedOrder ?? null, { accountId, generation }, Date.now()),
+          );
+          setConfirmClearUnresolved(false);
+        } else {
+          setFeedback({
+            kind: "error",
+            headline: classified.message,
+          });
+        }
+        if (classified.refreshDesk) {
+          onOrderPlaced();
+        }
         return;
       }
 
-      setFeedback({
-        kind: "error",
-        headline: body?.message || "Couldn't place order right now.",
-      });
-      if (res.status === 409 || body?.error === "reconnect_required") {
-        onOrderPlaced();
-      }
-    } catch {
-      setReviewOrder(null);
+      // Ambiguous / unresolved: keep the reviewed order and its clientOrderId (do NOT clear review
+      // or generate a new id), activate the unresolved banner, and refresh desk so server's
+      // `unconfirmedOrder` takes over.
       setUnresolvedOrder(
         createUnresolvedOrderState({
-          clientOrderId: reviewOrder.clientOrderId,
-          accountId,
-          generation,
+          clientOrderId: classified.clientOrderId,
+          accountId: reviewSnapshot.accountId,
+          generation: reviewSnapshot.generation,
           nowMs: Date.now(),
         }),
       );
       setConfirmClearUnresolved(false);
       onOrderPlaced();
+    } catch {
+      const classified = classifyPlaceOrderResponse({
+        networkError: true,
+        reviewedClientOrderId: reviewSnapshot.order.clientOrderId,
+      });
+      if (classified.kind === "unresolved") {
+        setUnresolvedOrder(
+          createUnresolvedOrderState({
+            clientOrderId: classified.clientOrderId,
+            accountId: reviewSnapshot.accountId,
+            generation: reviewSnapshot.generation,
+            nowMs: Date.now(),
+          }),
+        );
+        setConfirmClearUnresolved(false);
+        onOrderPlaced();
+      }
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -646,11 +767,11 @@ function OrderTicket({
       </div>
 
       <div className={styles.ticketCard}>
-        {reviewOrder ? (
+        {reviewSnapshot ? (
           <div className={styles.reviewBox} data-ticket-review>
             <p className={styles.reviewLabel}>Review order</p>
             <p className={styles.reviewSentence} data-ticket-review-sentence>
-              {formatOrderReviewSentence(reviewOrder, env, accountId)}
+              {formatOrderReviewSentence(reviewSnapshot.order, reviewSnapshot.env, reviewSnapshot.accountId)}
             </p>
             <div className={styles.reviewActions}>
               <button
@@ -665,8 +786,8 @@ function OrderTicket({
               <button
                 type="button"
                 className={styles.backBtn}
-                disabled={submitting}
-                onClick={() => setReviewOrder(null)}
+                disabled={submitting || unresolvedOrder !== null}
+                onClick={() => setReviewSnapshot(null)}
                 data-ticket-back
               >
                 Back
@@ -929,17 +1050,16 @@ function OrderTicket({
                     <button
                       type="button"
                       className={styles.inlineBtn}
-                      onClick={() => {
-                        setUnresolvedOrder((prev) => clearUnresolvedOrderAfterConfirm(true, prev));
-                        setConfirmClearUnresolved(false);
-                      }}
+                      disabled={clearingUnresolved}
+                      onClick={() => void handleClearUnresolvedOrder(unresolvedOrder)}
                       data-ticket-clear-confirm
                     >
-                      Confirm clear
+                      {clearingUnresolved ? "Clearing…" : "Confirm clear"}
                     </button>
                     <button
                       type="button"
                       className={styles.inlineBtn}
+                      disabled={clearingUnresolved}
                       onClick={() => setConfirmClearUnresolved(false)}
                     >
                       Keep
@@ -993,47 +1113,70 @@ function OrdersTable({
   generation: string | null;
   onRefresh: () => void;
 }) {
-  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [confirmCancelOrder, setConfirmCancelOrder] = useState<CancelOrderConfirmation | null>(null);
   const [cancelingId, setCancelingId] = useState<string | null>(null);
-  const [confirmCancelAll, setConfirmCancelAll] = useState(false);
+  const [confirmCancelAll, setConfirmCancelAll] = useState<CancelAllConfirmation | null>(null);
   const [cancelingAll, setCancelingAll] = useState(false);
   const [cancelNotice, setCancelNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
+  // Close open Cancel / Cancel-all confirmations if the desk's account or generation changes.
   useEffect(() => {
-    if (!confirmCancelId && !confirmCancelAll) return;
+    setConfirmCancelAll((prev) => {
+      const reconciled = reconcileCancelAllConfirmation(prev, { accountId, generation });
+      if (reconciled.notice) {
+        setCancelNotice({ kind: "error", text: reconciled.notice });
+      }
+      return reconciled.confirmation;
+    });
+    setConfirmCancelOrder((prev) => {
+      const reconciled = reconcileCancelOrderConfirmation(prev, { accountId, generation });
+      if (reconciled.notice) {
+        setCancelNotice({ kind: "error", text: reconciled.notice });
+      }
+      return reconciled.confirmation;
+    });
+  }, [accountId, generation]);
+
+  useEffect(() => {
+    if (!confirmCancelOrder && !confirmCancelAll) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setConfirmCancelId(null);
-        setConfirmCancelAll(false);
+        setConfirmCancelOrder(null);
+        setConfirmCancelAll(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [confirmCancelId, confirmCancelAll]);
+  }, [confirmCancelOrder, confirmCancelAll]);
 
-  const handleCancelOne = async (orderId: string) => {
+  const handleCancelOne = async (target: CancelOrderConfirmation) => {
     if (cancelingId) return;
-    setCancelingId(orderId);
+    if (hasConnectionBindingChanged(target, { accountId, generation })) {
+      setConfirmCancelOrder(null);
+      setCancelNotice({ kind: "error", text: ACCOUNT_CHANGED_CONFIRMATION_MESSAGE });
+      return;
+    }
+    setCancelingId(target.orderId);
     setCancelNotice(null);
     try {
-      const query = new URLSearchParams();
-      if (accountId) query.set("accountId", accountId);
-      if (generation) query.set("generation", generation);
-      const qs = query.toString();
+      const query = new URLSearchParams({
+        accountId: target.accountId,
+        generation: target.generation,
+      });
       const res = await fetch(
-        `/api/trading-desk/tradezero/order/${encodeURIComponent(orderId)}${qs ? `?${qs}` : ""}`,
+        `/api/trading-desk/tradezero/order/${encodeURIComponent(target.orderId)}?${query.toString()}`,
         {
           method: "DELETE",
         },
       );
       const body = (await res.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
-      setConfirmCancelId(null);
+      setConfirmCancelOrder(null);
       if (!res.ok || !body?.ok) {
         setCancelNotice({ kind: "error", text: body?.message || "Couldn't cancel that order." });
         if (res.status === 409) onRefresh();
         return;
       }
-      setCancelNotice({ kind: "ok", text: `Cancel submitted for order ${orderId}.` });
+      setCancelNotice({ kind: "ok", text: `Cancel submitted for order ${target.orderId}.` });
       onRefresh();
     } catch {
       setCancelNotice({ kind: "error", text: "Couldn't cancel that order right now." });
@@ -1042,8 +1185,13 @@ function OrdersTable({
     }
   };
 
-  const handleCancelAll = async () => {
+  const handleCancelAll = async (target: CancelAllConfirmation) => {
     if (cancelingAll) return;
+    if (hasConnectionBindingChanged(target, { accountId, generation })) {
+      setConfirmCancelAll(null);
+      setCancelNotice({ kind: "error", text: ACCOUNT_CHANGED_CONFIRMATION_MESSAGE });
+      return;
+    }
     setCancelingAll(true);
     setCancelNotice(null);
     try {
@@ -1051,12 +1199,13 @@ function OrdersTable({
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          ...(accountId ? { accountId } : {}),
-          ...(generation ? { generation } : {}),
+          accountId: target.accountId,
+          generation: target.generation,
+          count: target.count,
         }),
       });
       const body = (await res.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
-      setConfirmCancelAll(false);
+      setConfirmCancelAll(null);
       if (!res.ok || !body?.ok) {
         setCancelNotice({ kind: "error", text: body?.message || "Couldn't cancel open orders." });
         if (res.status === 409) onRefresh();
@@ -1079,18 +1228,18 @@ function OrdersTable({
         <h3 className={styles.heading} id="desk-orders">
           Open orders <span className={styles.count}>{openCount}</span>
         </h3>
-        {canTrade && openCount > 0 && (
+        {canTrade && (openCount > 0 || confirmCancelAll !== null) && (
           <div className={styles.cancelAllWrap}>
             {confirmCancelAll ? (
               <div className={styles.confirmInline} role="group" aria-label="Confirm cancel all">
                 <span className={styles.confirmPrompt}>
-                  Cancel all {openCount} open {openCount === 1 ? "order" : "orders"}?
+                  Cancel all {confirmCancelAll.count} open {confirmCancelAll.count === 1 ? "order" : "orders"}?
                 </span>
                 <button
                   type="button"
                   className={styles.cancelConfirmBtn}
                   disabled={cancelingAll}
-                  onClick={() => void handleCancelAll()}
+                  onClick={() => void handleCancelAll(confirmCancelAll)}
                   data-desk-cancel-all-confirm
                 >
                   {cancelingAll ? "Canceling…" : "Confirm"}
@@ -1099,7 +1248,7 @@ function OrdersTable({
                   type="button"
                   className={styles.inlineBtn}
                   disabled={cancelingAll}
-                  onClick={() => setConfirmCancelAll(false)}
+                  onClick={() => setConfirmCancelAll(null)}
                 >
                   Keep
                 </button>
@@ -1108,10 +1257,11 @@ function OrdersTable({
               <button
                 type="button"
                 className={styles.cancelAllBtn}
-                disabled={cancelingAll}
+                disabled={cancelingAll || !accountId || !generation}
                 onClick={() => {
-                  setConfirmCancelId(null);
-                  setConfirmCancelAll(true);
+                  if (!accountId || !generation) return;
+                  setConfirmCancelOrder(null);
+                  setConfirmCancelAll({ accountId, generation, count: openCount });
                 }}
                 data-desk-cancel-all
               >
@@ -1150,7 +1300,7 @@ function OrdersTable({
           <tbody>
             {desk.orders.map((o: DeskOrder) => {
               const cancellable = canCancelOrderStatus(o.status);
-              const isConfirming = confirmCancelId === o.id;
+              const activeConfirm = confirmCancelOrder && confirmCancelOrder.orderId === o.id ? confirmCancelOrder : null;
               const isCanceling = cancelingId === o.id;
               return (
                 <tr key={o.id} data-desk-order={o.type ?? "unknown"}>
@@ -1188,14 +1338,14 @@ function OrdersTable({
                         <span className={styles.muted}>
                           {o.status === "Pending cancel" ? "Canceling…" : "—"}
                         </span>
-                      ) : isConfirming ? (
+                      ) : activeConfirm ? (
                         <span className={styles.confirmInline} role="group" aria-label={`Cancel ${o.symbol} order`}>
                           <span className={styles.confirmPrompt}>Cancel this order?</span>
                           <button
                             type="button"
                             className={styles.cancelConfirmBtn}
                             disabled={isCanceling}
-                            onClick={() => void handleCancelOne(o.id)}
+                            onClick={() => void handleCancelOne(activeConfirm)}
                             data-desk-cancel-confirm={o.id}
                           >
                             {isCanceling ? "…" : "Confirm"}
@@ -1204,7 +1354,7 @@ function OrdersTable({
                             type="button"
                             className={styles.inlineBtn}
                             disabled={isCanceling}
-                            onClick={() => setConfirmCancelId(null)}
+                            onClick={() => setConfirmCancelOrder(null)}
                           >
                             Keep
                           </button>
@@ -1213,10 +1363,11 @@ function OrdersTable({
                         <button
                           type="button"
                           className={styles.cancelRowBtn}
-                          disabled={cancelingAll || isCanceling}
+                          disabled={cancelingAll || isCanceling || !accountId || !generation}
                           onClick={() => {
-                            setConfirmCancelAll(false);
-                            setConfirmCancelId(o.id);
+                            if (!accountId || !generation) return;
+                            setConfirmCancelAll(null);
+                            setConfirmCancelOrder({ orderId: o.id, accountId, generation });
                           }}
                           data-desk-cancel-order={o.id}
                         >
@@ -1447,7 +1598,7 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
         </p>
       </div>
     );
-  const { desk, skew, tradezero } = state;
+  const { desk, skew, tradezero, unconfirmedOrder } = state;
   // Ages come from the server's clock, so a browser clock that is off doesn't make the data look stale.
   const age = nowMs - skew - Date.parse(desk.updatedAt);
   const fresh = deskFreshness(age, desk.source, desk.staleAfterMs);
@@ -1512,13 +1663,27 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
           </p>
         )}
         <AccountStrip desk={desk} />
-        {canTrade && tradezero?.accountId && tradezero.generation && (
+        {canTrade && tradezero?.accountId && tradezero.generation ? (
           <OrderTicket
             env={tradeEnv}
             accountId={tradezero.accountId}
             generation={tradezero.generation}
+            serverUnconfirmedOrder={unconfirmedOrder ?? null}
             onOrderPlaced={refresh}
           />
+        ) : (
+          unconfirmedOrder && (
+            <div
+              className={styles.ticketFeedback}
+              data-feedback-kind="uncertain"
+              role="status"
+              data-ticket-unresolved
+            >
+              <p className={styles.unresolvedCopy}>
+                {formatUnresolvedOrderBannerMessage(unconfirmedOrder.id)}
+              </p>
+            </div>
+          )
         )}
         <div className={styles.grid}>
           <div className={styles.tables}>

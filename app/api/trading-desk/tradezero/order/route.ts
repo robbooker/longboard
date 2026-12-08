@@ -13,6 +13,8 @@ import {
 } from "@/lib/tradeZeroDesk";
 import {
   computeTradeZeroPlaceRequestHash,
+  findUnconfirmedTradeZeroOrder,
+  reconcileTradeZeroOrderStatus,
   reserveTradeZeroPlaceOrder,
   updateTradeZeroPlaceOrderLog,
   writeTradeZeroOrderLog,
@@ -178,6 +180,43 @@ export async function POST(request: NextRequest) {
     route: order.route,
   };
 
+  const requestHash = computeTradeZeroPlaceRequestHash({
+    order,
+    accountId: connection.accountId,
+    generation: connection.generation,
+  });
+
+  // Step 1b: Server-side unconfirmed-order gate BEFORE any relay call or reservation.
+  // Any action='place' row in sending/uncertain/unresolved (including stale sending > 2 min)
+  // blocks new placements with 409 and 0 relay calls.
+  const unconfirmed = await findUnconfirmedTradeZeroOrder(auth.user.id);
+  if (unconfirmed.status === "unavailable") {
+    return json({ error: "order_log_unavailable", message: ORDER_LOG_UNAVAILABLE_MESSAGE }, 503);
+  }
+  if (unconfirmed.status === "found") {
+    const isSameInflightRetry =
+      !unconfirmed.staleSending &&
+      unconfirmed.row.resultStatus === "sending" &&
+      unconfirmed.row.clientOrderId === order.clientOrderId &&
+      Boolean(unconfirmed.row.requestHash) &&
+      unconfirmed.row.requestHash === requestHash;
+    if (!isSameInflightRetry) {
+      const blockingId = unconfirmed.row.clientOrderId ?? unconfirmed.row.tzClientOrderId ?? "";
+      return json(
+        {
+          error: "unconfirmed_order",
+          clientOrderId: blockingId,
+          symbol: unconfirmed.row.symbol,
+          side: unconfirmed.row.side,
+          quantity: unconfirmed.row.quantity,
+          createdAt: unconfirmed.row.createdAt,
+          message: formatUnresolvedOrderBannerMessage(blockingId),
+        },
+        409,
+      );
+    }
+  }
+
   const sealTracker = createTradeZeroSealTracker(connection);
 
   // Step 2: Fail-closed route capability check (fetch via relay on cache miss).
@@ -251,11 +290,6 @@ export async function POST(request: NextRequest) {
 
   // Step 4: Reserve (user_id, client_order_id) in the audit log BEFORE calling the relay.
   // Fails closed if the log table is unavailable; prevents duplicate placements for the same ID.
-  const requestHash = computeTradeZeroPlaceRequestHash({
-    order,
-    accountId: connection.accountId,
-    generation: connection.generation,
-  });
   const reservation = await reserveTradeZeroPlaceOrder({
     userId: auth.user.id,
     env: connection.env,
@@ -312,11 +346,13 @@ export async function POST(request: NextRequest) {
           const finalId = parsed.clientOrderId || effectiveId;
           const outcome = formatOrderOutcomeMessage(parsed);
           const headline = outcome.headline === "Working" ? "Order is working" : outcome.headline;
-          await updateTradeZeroPlaceOrderLog(existing.id, {
-            resultStatus: parsed.orderStatus,
+          await reconcileTradeZeroOrderStatus({
+            userId: auth.user.id,
+            clientOrderId: order.clientOrderId,
+            orderStatus: parsed.orderStatus,
+            tzClientOrderId: finalId !== order.clientOrderId ? finalId : null,
             resultText: parsed.text ?? headline,
             httpStatus: 200,
-            tzClientOrderId: finalId !== order.clientOrderId ? finalId : null,
           });
           invalidateTradeZeroOrdersCache(auth.user.id);
           return json(
@@ -400,6 +436,79 @@ export async function POST(request: NextRequest) {
 
   // Step 5: Send placement to TradeZero via relay and update the reserved log row.
   const reservedId = reservation.id;
+
+  const resolveUncertainPlacement = async (params: {
+    lookupClientOrderId: string;
+    reasonText: string;
+    initialHttpStatus: number;
+  }) => {
+    invalidateTradeZeroOrdersCache(auth.user.id);
+    await updateTradeZeroPlaceOrderLog(reservedId, {
+      resultStatus: "uncertain",
+      resultText: params.reasonText,
+      httpStatus: params.initialHttpStatus,
+    });
+
+    const lookup = await lookupUncertainTradeZeroOrder({
+      userId: auth.user.id,
+      accountId: connection.accountId!,
+      clientOrderId: params.lookupClientOrderId,
+      sealTracker,
+      relayOptions: { config },
+    });
+
+    if (lookup.kind === "found") {
+      const finalId = lookup.order.clientOrderId || order.clientOrderId;
+      const outcome = formatOrderOutcomeMessage(lookup.order);
+      const headline = outcome.headline === "Working" ? "Order is working" : outcome.headline;
+      return json(
+        {
+          ok: true,
+          resolvedFromUncertain: true,
+          clientOrderId: finalId,
+          order: lookup.order,
+          outcome: { ...outcome, headline },
+        },
+        200,
+      );
+    }
+
+    if (lookup.kind === "reconnect") {
+      const msg =
+        "TradeZero session expired while checking order status. Reconnect and check Open orders before placing again.";
+      await updateTradeZeroPlaceOrderLog(reservedId, {
+        resultStatus: "unresolved",
+        resultText: msg,
+        httpStatus: 401,
+      });
+      return json(
+        {
+          error: "reconnect_required",
+          outcome: "unresolved",
+          clientOrderId: order.clientOrderId,
+          message: msg,
+        },
+        401,
+      );
+    }
+
+    const msg = formatUnresolvedOrderBannerMessage(order.clientOrderId);
+    await updateTradeZeroPlaceOrderLog(reservedId, {
+      resultStatus: "unresolved",
+      resultText: msg,
+      httpStatus: 0,
+    });
+    return json(
+      {
+        ok: false,
+        outcome: "unresolved",
+        clientOrderId: order.clientOrderId,
+        message: msg,
+      },
+      504,
+    );
+  };
+
   const res = await tradeTradeZeroRelay(
     {
       action: "place",
@@ -435,71 +544,12 @@ export async function POST(request: NextRequest) {
     }
 
     if (res.uncertain) {
-      // Safety #4: NEVER resend. Look up the order via getOrder (wait ~2 s, up to 3 tries).
-      invalidateTradeZeroOrdersCache(auth.user.id);
-      const lookup = await lookupUncertainTradeZeroOrder({
-        accountId: connection.accountId,
-        clientOrderId: res.clientOrderId || order.clientOrderId,
-        sealTracker,
-        relayOptions: { config },
+      // Safety #4: NEVER resend. Mark uncertain and look up via getOrder (wait ~2 s, up to 3 tries).
+      return resolveUncertainPlacement({
+        lookupClientOrderId: res.clientOrderId || order.clientOrderId,
+        reasonText: res.text || "Order placement outcome uncertain; checking TradeZero.",
+        initialHttpStatus: res.status || 0,
       });
-
-      if (lookup.kind === "found") {
-        const finalId = lookup.order.clientOrderId || order.clientOrderId;
-        const outcome = formatOrderOutcomeMessage(lookup.order);
-        const headline = outcome.headline === "Working" ? "Order is working" : outcome.headline;
-        await updateTradeZeroPlaceOrderLog(reservedId, {
-          resultStatus: lookup.order.orderStatus,
-          resultText: lookup.order.text ?? headline,
-          httpStatus: 200,
-          tzClientOrderId: finalId !== order.clientOrderId ? finalId : null,
-        });
-        return json(
-          {
-            ok: true,
-            resolvedFromUncertain: true,
-            clientOrderId: finalId,
-            order: lookup.order,
-            outcome: { ...outcome, headline },
-          },
-          200,
-        );
-      }
-
-      if (lookup.kind === "reconnect") {
-        const msg =
-          "TradeZero session expired while checking order status. Reconnect and check Open orders before placing again.";
-        await updateTradeZeroPlaceOrderLog(reservedId, {
-          resultStatus: "reconnect",
-          resultText: msg,
-          httpStatus: 401,
-        });
-        return json(
-          {
-            error: "reconnect_required",
-            outcome: "unresolved",
-            clientOrderId: order.clientOrderId,
-            message: msg,
-          },
-          401,
-        );
-      }
-
-      const msg = formatUnresolvedOrderBannerMessage(order.clientOrderId);
-      await updateTradeZeroPlaceOrderLog(reservedId, {
-        resultStatus: "unresolved",
-        resultText: msg,
-        httpStatus: 0,
-      });
-      return json(
-        {
-          ok: false,
-          outcome: "unresolved",
-          clientOrderId: order.clientOrderId,
-          message: msg,
-        },
-        504,
-      );
     }
 
     const httpStatus =
@@ -529,14 +579,23 @@ export async function POST(request: NextRequest) {
     return json({ ok: false, error: res.error, message }, httpStatus);
   }
 
-  invalidateTradeZeroOrdersCache(auth.user.id);
   const parsedOrder = parseTradeZeroOrderResult(res.data);
-  const finalClientOrderId = parsedOrder?.clientOrderId || order.clientOrderId;
-  const outcome = parsedOrder ? formatOrderOutcomeMessage(parsedOrder) : { kind: "ok" as const, headline: "Working" };
+  if (!parsedOrder) {
+    // 2xx with no parseable order: never assume "Working" — mark uncertain and run look-up flow.
+    return resolveUncertainPlacement({
+      lookupClientOrderId: order.clientOrderId,
+      reasonText: "TradeZero returned 2xx without a parseable order; checking order status.",
+      initialHttpStatus: res.status,
+    });
+  }
+
+  invalidateTradeZeroOrdersCache(auth.user.id);
+  const finalClientOrderId = parsedOrder.clientOrderId || order.clientOrderId;
+  const outcome = formatOrderOutcomeMessage(parsedOrder);
 
   await updateTradeZeroPlaceOrderLog(reservedId, {
-    resultStatus: parsedOrder?.orderStatus ?? "ok",
-    resultText: parsedOrder?.text ?? outcome.headline,
+    resultStatus: parsedOrder.orderStatus,
+    resultText: parsedOrder.text ?? outcome.headline,
     httpStatus: res.status,
     tzClientOrderId: finalClientOrderId !== order.clientOrderId ? finalClientOrderId : null,
   });

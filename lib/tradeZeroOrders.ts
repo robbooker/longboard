@@ -586,10 +586,10 @@ export function parseTradeZeroOrderResult(raw: unknown): TradeZeroOrderResult | 
   if (!isPlainObject(raw)) return null;
   const clientOrderId = optionalText(raw.clientOrderId ?? raw.orderId, 64);
   const orderStatus = optionalText(raw.orderStatus ?? raw.status, 40);
-  if (!clientOrderId && !orderStatus) return null;
+  if (!orderStatus) return null;
   return {
     clientOrderId: clientOrderId ?? "",
-    orderStatus: orderStatus ?? "Unknown",
+    orderStatus,
     text: optionalText(raw.text, 500),
     orderQuantity: optionalNum(raw.orderQuantity),
     leavesQuantity: optionalNum(raw.leavesQuantity),
@@ -607,6 +607,32 @@ export function parseTradeZeroOrderResult(raw: unknown): TradeZeroOrderResult | 
     startTime: optionalText(raw.startTime, 64),
     lastUpdated: optionalText(raw.lastUpdated, 64),
   };
+}
+
+/**
+ * Extracts (clientOrderId, orderStatus, text) for every order returned by TradeZero's
+ * `/orders` endpoint (all statuses, including Filled/Rejected/Canceled) for server-side
+ * reconciliation of unconfirmed order log rows.
+ */
+export function extractTradeZeroOrderStatuses(
+  raw: unknown,
+): Array<{ clientOrderId: string; orderStatus: string; text: string | null }> {
+  const rows = Array.isArray(raw)
+    ? raw
+    : isPlainObject(raw) && Array.isArray(raw.orders)
+      ? raw.orders
+      : [];
+  const out: Array<{ clientOrderId: string; orderStatus: string; text: string | null }> = [];
+  for (const item of rows) {
+    const parsed = parseTradeZeroOrderResult(item);
+    if (!parsed || !parsed.clientOrderId) continue;
+    out.push({
+      clientOrderId: parsed.clientOrderId,
+      orderStatus: parsed.orderStatus,
+      text: parsed.text,
+    });
+  }
+  return out;
 }
 
 /** Turns a TradeZero order response into the short plain-English status shown on the ticket. */
@@ -745,6 +771,14 @@ export function checkTradeZeroOrderLimits(
   return { ok: true };
 }
 
+export type TradeZeroUnconfirmedOrder = {
+  id: string;
+  symbol: string | null;
+  side: string | null;
+  quantity: number | null;
+  createdAt: string | null;
+};
+
 export type UnresolvedOrderState = {
   clientOrderId: string;
   accountId: string;
@@ -753,6 +787,11 @@ export type UnresolvedOrderState = {
   lastCheckedAtMs: number | null;
   checkError: string | null;
   autoPollingExpired: boolean;
+  seenOnServer?: boolean;
+  symbol?: string | null;
+  side?: string | null;
+  quantity?: number | null;
+  createdAt?: string | null;
 };
 
 export type UnresolvedLookupReply =
@@ -780,6 +819,11 @@ export function createUnresolvedOrderState(params: {
   accountId: string;
   generation: string;
   nowMs: number;
+  seenOnServer?: boolean;
+  symbol?: string | null;
+  side?: string | null;
+  quantity?: number | null;
+  createdAt?: string | null;
 }): UnresolvedOrderState {
   return {
     clientOrderId: params.clientOrderId,
@@ -789,7 +833,328 @@ export function createUnresolvedOrderState(params: {
     lastCheckedAtMs: null,
     checkError: null,
     autoPollingExpired: false,
+    ...(params.seenOnServer !== undefined ? { seenOnServer: params.seenOnServer } : {}),
+    ...(params.symbol !== undefined ? { symbol: params.symbol } : {}),
+    ...(params.side !== undefined ? { side: params.side } : {}),
+    ...(params.quantity !== undefined ? { quantity: params.quantity } : {}),
+    ...(params.createdAt !== undefined ? { createdAt: params.createdAt } : {}),
   };
+}
+
+/**
+ * Reconciles client unresolved-order state with the server's authoritative `unconfirmedOrder`
+ * field from the desk API (so reloads, remounts, and other tabs always see the server block,
+ * and reconciliation or clearing on another tab automatically unblocks once confirmed).
+ */
+export function syncUnresolvedOrderWithServer(
+  local: UnresolvedOrderState | null,
+  serverUnconfirmed: TradeZeroUnconfirmedOrder | null,
+  binding: { accountId: string; generation: string },
+  nowMs: number,
+): UnresolvedOrderState | null {
+  if (serverUnconfirmed && serverUnconfirmed.id) {
+    const parsedCreated = serverUnconfirmed.createdAt ? Date.parse(serverUnconfirmed.createdAt) : NaN;
+    if (local && local.clientOrderId === serverUnconfirmed.id) {
+      return {
+        ...local,
+        accountId: binding.accountId,
+        generation: binding.generation,
+        seenOnServer: true,
+        symbol: serverUnconfirmed.symbol,
+        side: serverUnconfirmed.side,
+        quantity: serverUnconfirmed.quantity,
+        createdAt: serverUnconfirmed.createdAt,
+      };
+    }
+    const startedAtMs = Number.isFinite(parsedCreated) ? parsedCreated : nowMs;
+    return {
+      clientOrderId: serverUnconfirmed.id,
+      accountId: binding.accountId,
+      generation: binding.generation,
+      startedAtMs,
+      lastCheckedAtMs: null,
+      checkError: null,
+      autoPollingExpired: nowMs - startedAtMs >= UNRESOLVED_POLL_DURATION_MS,
+      seenOnServer: true,
+      symbol: serverUnconfirmed.symbol,
+      side: serverUnconfirmed.side,
+      quantity: serverUnconfirmed.quantity,
+      createdAt: serverUnconfirmed.createdAt,
+    };
+  }
+
+  // Server has no unconfirmed order: if local state was backed by the server, it has been
+  // reconciled or cleared on the server -> unblock. If local state was never seen on the server
+  // (e.g., network dropped mid-flight), keep it until Check again or explicit clear.
+  if (local?.seenOnServer) {
+    return null;
+  }
+  return local;
+}
+
+/**
+ * Explicit pre-send refusal error codes returned by `POST /api/trading-desk/tradezero/order`
+ * strictly BEFORE sending an order to TradeZero. Any other failure (network error, non-JSON,
+ * HTTP 5xx, gateway 502/504, 200 with unexpected body, or unknown error) is treated as
+ * unresolved so the user never double-places.
+ */
+export const EXPLICIT_PRE_SEND_REFUSAL_CODES = new Set([
+  "forbidden_origin",
+  "not_found",
+  "not_connected",
+  "no_account_selected",
+  "account_mismatch",
+  "invalid_json",
+  "invalid_body",
+  "invalid_order",
+  "unknown_field",
+  "invalid_security_type",
+  "invalid_symbol",
+  "invalid_side",
+  "invalid_open_close",
+  "invalid_order_type",
+  "invalid_quantity",
+  "invalid_tif",
+  "invalid_client_order_id",
+  "invalid_route",
+  "invalid_limit_price",
+  "unexpected_limit_price",
+  "invalid_stop_price",
+  "unexpected_stop_price",
+  "invalid_combination",
+  "invalid_stop_limit_prices",
+  "route_not_allowed",
+  "security_type_not_on_route",
+  "order_type_not_on_route",
+  "tif_not_on_route",
+  "max_shares_exceeded",
+  "max_value_exceeded",
+  "live_trading_off",
+  "unconfirmed_order",
+  "duplicate_client_order_id",
+  "reconnect_required",
+]);
+
+export type PlaceOrderResponseInput =
+  | {
+      networkError: true;
+      reviewedClientOrderId: string;
+    }
+  | {
+      networkError?: false;
+      httpStatus: number;
+      body: unknown;
+      reviewedClientOrderId: string;
+    };
+
+export type PlaceOrderClassification =
+  | {
+      kind: "confirmed";
+      clientOrderId: string;
+      feedback: ResolvedOrderFeedback;
+    }
+  | {
+      kind: "not_sent";
+      error: string;
+      message: string;
+      refreshDesk: boolean;
+      clearReview: boolean;
+      unconfirmedOrder?: TradeZeroUnconfirmedOrder | null;
+    }
+  | {
+      kind: "unresolved";
+      clientOrderId: string;
+      clearReview: false;
+      refreshDesk: true;
+    };
+
+/**
+ * Classifies the outcome of `POST /api/trading-desk/tradezero/order` on the client.
+ * Fails safe to `unresolved` for network errors, non-JSON bodies, HTTP 5xx (including 502/504),
+ * 200 with unexpected body, or any response that is not an explicit pre-send server refusal or a
+ * well-formed confirmed order reply.
+ */
+export function classifyPlaceOrderResponse(input: PlaceOrderResponseInput): PlaceOrderClassification {
+  if (input.networkError) {
+    return {
+      kind: "unresolved",
+      clientOrderId: input.reviewedClientOrderId,
+      clearReview: false,
+      refreshDesk: true,
+    };
+  }
+
+  const { httpStatus, body, reviewedClientOrderId } = input;
+  if (!isPlainObject(body)) {
+    return {
+      kind: "unresolved",
+      clientOrderId: reviewedClientOrderId,
+      clearReview: false,
+      refreshDesk: true,
+    };
+  }
+
+  // Explicit unresolved marker from server (including 504 or 401 reconnect during lookup)
+  if (body.outcome === "unresolved") {
+    const cid = optionalText(body.clientOrderId, 64) ?? reviewedClientOrderId;
+    return {
+      kind: "unresolved",
+      clientOrderId: cid,
+      clearReview: false,
+      refreshDesk: true,
+    };
+  }
+
+  // Any HTTP 5xx (500, 502, 503, 504, etc.) is ambiguous -> unresolved
+  if (httpStatus >= 500) {
+    return {
+      kind: "unresolved",
+      clientOrderId: reviewedClientOrderId,
+      clearReview: false,
+      refreshDesk: true,
+    };
+  }
+
+  // 2xx must carry a well-formed confirmed order outcome; otherwise ambiguous -> unresolved
+  if (httpStatus >= 200 && httpStatus < 300) {
+    const outcomeRaw = body.outcome;
+    if (
+      body.ok === true &&
+      isPlainObject(outcomeRaw) &&
+      (outcomeRaw.kind === "ok" || outcomeRaw.kind === "rejected" || outcomeRaw.kind === "pending") &&
+      typeof outcomeRaw.headline === "string" &&
+      outcomeRaw.headline.trim().length > 0 &&
+      (typeof body.clientOrderId === "string" && body.clientOrderId.trim().length > 0)
+    ) {
+      const clientOrderId = body.clientOrderId.trim();
+      return {
+        kind: "confirmed",
+        clientOrderId,
+        feedback: {
+          kind: outcomeRaw.kind === "rejected" ? "rejected" : "ok",
+          headline: outcomeRaw.headline.trim(),
+          detail: `Order ID ${clientOrderId}`,
+        },
+      };
+    }
+
+    return {
+      kind: "unresolved",
+      clientOrderId: reviewedClientOrderId,
+      clearReview: false,
+      refreshDesk: true,
+    };
+  }
+
+  // Only explicit 4xx refusals made by the server before sending count as "not sent".
+  if (httpStatus >= 400 && httpStatus < 500) {
+    const errorCode = typeof body.error === "string" ? body.error.trim() : "";
+    if (EXPLICIT_PRE_SEND_REFUSAL_CODES.has(errorCode)) {
+      const message =
+        typeof body.message === "string" && body.message.trim().length > 0
+          ? body.message.trim()
+          : "Order wasn't placed.";
+      const unconfirmedOrder: TradeZeroUnconfirmedOrder | null =
+        errorCode === "unconfirmed_order" && typeof body.clientOrderId === "string" && body.clientOrderId.trim()
+          ? {
+              id: body.clientOrderId.trim(),
+              symbol: optionalText(body.symbol, 16),
+              side: optionalText(body.side, 16),
+              quantity: optionalNum(body.quantity),
+              createdAt: optionalText(body.createdAt, 64),
+            }
+          : null;
+      return {
+        kind: "not_sent",
+        error: errorCode,
+        message,
+        refreshDesk:
+          httpStatus === 409 ||
+          errorCode === "reconnect_required" ||
+          errorCode === "unconfirmed_order",
+        clearReview: errorCode !== "unconfirmed_order",
+        ...(unconfirmedOrder ? { unconfirmedOrder } : {}),
+      };
+    }
+  }
+
+  // Any other status or unrecognised error code -> fail safe as unresolved
+  return {
+    kind: "unresolved",
+    clientOrderId: reviewedClientOrderId,
+    clearReview: false,
+    refreshDesk: true,
+  };
+}
+
+export const ACCOUNT_CHANGED_CONFIRMATION_MESSAGE = "Account changed — check the orders again";
+
+export type ConnectionBinding = {
+  accountId: string | null;
+  generation: string | null;
+};
+
+export type CancelAllConfirmation = {
+  accountId: string;
+  generation: string;
+  count: number;
+};
+
+export type CancelOrderConfirmation = {
+  orderId: string;
+  accountId: string;
+  generation: string;
+};
+
+export type OrderReviewSnapshot = {
+  order: ValidatedTradeZeroOrder;
+  accountId: string;
+  generation: string;
+  env: "paper" | "live";
+};
+
+/** True when the desk's active accountId or connection generation no longer matches a captured snapshot. */
+export function hasConnectionBindingChanged(
+  captured: ConnectionBinding,
+  current: ConnectionBinding,
+): boolean {
+  return captured.accountId !== current.accountId || captured.generation !== current.generation;
+}
+
+/** Closes an open Cancel-all confirmation and emits the notice if account/generation changed. */
+export function reconcileCancelAllConfirmation(
+  confirmation: CancelAllConfirmation | null,
+  current: ConnectionBinding,
+): { confirmation: CancelAllConfirmation | null; notice: string | null } {
+  if (!confirmation) return { confirmation: null, notice: null };
+  if (hasConnectionBindingChanged(confirmation, current)) {
+    return { confirmation: null, notice: ACCOUNT_CHANGED_CONFIRMATION_MESSAGE };
+  }
+  return { confirmation, notice: null };
+}
+
+/** Closes an open single-order Cancel confirmation and emits the notice if account/generation changed. */
+export function reconcileCancelOrderConfirmation(
+  confirmation: CancelOrderConfirmation | null,
+  current: ConnectionBinding,
+): { confirmation: CancelOrderConfirmation | null; notice: string | null } {
+  if (!confirmation) return { confirmation: null, notice: null };
+  if (hasConnectionBindingChanged(confirmation, current)) {
+    return { confirmation: null, notice: ACCOUNT_CHANGED_CONFIRMATION_MESSAGE };
+  }
+  return { confirmation, notice: null };
+}
+
+/** Closes an open order Review step and emits the notice if account/generation changed. */
+export function reconcileOrderReview(
+  review: OrderReviewSnapshot | null,
+  current: ConnectionBinding,
+): { review: OrderReviewSnapshot | null; notice: string | null } {
+  if (!review) return { review: null, notice: null };
+  if (hasConnectionBindingChanged(review, current)) {
+    return { review: null, notice: ACCOUNT_CHANGED_CONFIRMATION_MESSAGE };
+  }
+  return { review, notice: null };
 }
 
 /** True while automatic 5 s background polling is still within the 2-minute window. */

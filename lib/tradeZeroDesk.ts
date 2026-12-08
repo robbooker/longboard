@@ -5,7 +5,8 @@
 // refresh refusal.
 import { deskFromTradeZero, type DeskView } from "@/lib/tradingDesk";
 import { parseTradeZeroAccounts, tradeZeroFeedFromRelay, type TradeZeroAccountSummary } from "@/lib/tradeZeroMapper";
-import type { TradeZeroRouteInfo } from "@/lib/tradeZeroOrders";
+import { reconcileTradeZeroOpenOrders } from "@/lib/tradeZeroOrderLog";
+import { extractTradeZeroOrderStatuses, type TradeZeroRouteInfo } from "@/lib/tradeZeroOrders";
 import { readTradeZeroRelay, type RelayCallOptions, type RelayReadResult } from "@/lib/tradeZeroRelay";
 import { updateTradeZeroConnection, type TradeZeroConnection } from "@/lib/tradeZeroStore";
 import type { TradeZeroEnv } from "@/lib/tradeZeroConnect";
@@ -138,6 +139,7 @@ export type LoadTradeZeroDeskDeps = {
   relayOptions?: RelayCallOptions;
   readRelay?: typeof readTradeZeroRelay;
   updateConnection?: typeof updateTradeZeroConnection;
+  reconcileOrders?: typeof reconcileTradeZeroOpenOrders;
   now?: () => number;
   log?: (line: string) => void;
 };
@@ -277,6 +279,7 @@ async function fetchTradeZeroDeskUncached(
 ): Promise<{ result: LoadedTradeZeroDesk; retryable: boolean }> {
   const readRelay = deps.readRelay ?? readTradeZeroRelay;
   const updateConn = deps.updateConnection ?? updateTradeZeroConnection;
+  const reconcileOrders = deps.reconcileOrders ?? reconcileTradeZeroOpenOrders;
   const now = deps.now ?? Date.now;
   const log = deps.log ?? defaultLog;
   const relayOptions = deps.relayOptions ?? {};
@@ -445,6 +448,14 @@ async function fetchTradeZeroDeskUncached(
       }
       if (isRetryableReadFailure(res)) {
         sawRetryable = true;
+      }
+    }
+
+    // Reconcile any unconfirmed place log rows that now appear in TradeZero's orders response.
+    if (ordersRes.ok && ordersRes.status < 400) {
+      const foundStatuses = extractTradeZeroOrderStatuses(ordersRes.data);
+      if (foundStatuses.length > 0) {
+        await reconcileOrders(connection.userId, foundStatuses);
       }
     }
 

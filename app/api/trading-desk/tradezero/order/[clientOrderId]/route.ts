@@ -5,7 +5,7 @@ import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
 import { canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
 import { invalidateTradeZeroOrdersCache } from "@/lib/tradeZeroDesk";
-import { writeTradeZeroOrderLog } from "@/lib/tradeZeroOrderLog";
+import { reconcileTradeZeroOrderStatus, writeTradeZeroOrderLog } from "@/lib/tradeZeroOrderLog";
 import {
   TRADEZERO_ORDER_PATH_ID_RE,
   formatOrderOutcomeMessage,
@@ -99,13 +99,25 @@ export async function GET(
     return json({ error: "invalid_order_response", message: "Unexpected reply from TradeZero." }, 502);
   }
   const finalId = parsed.clientOrderId || clientOrderId;
+  const outcome = formatOrderOutcomeMessage(parsed);
+  const reconciled = await reconcileTradeZeroOrderStatus({
+    userId: auth.user.id,
+    clientOrderId,
+    orderStatus: parsed.orderStatus,
+    tzClientOrderId: finalId !== clientOrderId ? finalId : null,
+    resultText: parsed.text ?? outcome.headline,
+    httpStatus: 200,
+  });
+  if (reconciled === "updated") {
+    invalidateTradeZeroOrdersCache(auth.user.id);
+  }
   return json(
     {
       ok: true,
       found: true,
       clientOrderId: finalId,
       order: parsed,
-      outcome: formatOrderOutcomeMessage(parsed),
+      outcome,
     },
     200,
   );

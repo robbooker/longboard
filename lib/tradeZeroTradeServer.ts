@@ -3,7 +3,9 @@
 // connection binding verification, and Polygon reference price checks.
 import { polygonFetch } from "@/lib/polygon-api";
 import { invalidateTradeZeroDeskCache } from "@/lib/tradeZeroDesk";
+import { reconcileTradeZeroOrderStatus } from "@/lib/tradeZeroOrderLog";
 import {
+  formatOrderOutcomeMessage,
   parseTradeZeroOrderResult,
   type TradeZeroOrderResult,
   type TradeZeroOrderSide,
@@ -263,13 +265,16 @@ export async function lookupUncertainTradeZeroOrder(params: {
   accountId: string;
   clientOrderId: string;
   sealTracker: SealTracker;
+  userId?: string;
   relayOptions?: RelayCallOptions;
   tradeRelay?: typeof tradeTradeZeroRelay;
+  reconcileOrder?: typeof reconcileTradeZeroOrderStatus;
   sleep?: (ms: number) => Promise<void>;
   delayMs?: number;
   maxAttempts?: number;
 }): Promise<UncertainLookupOutcome> {
   const tradeRelay = params.tradeRelay ?? tradeTradeZeroRelay;
+  const reconcileOrder = params.reconcileOrder ?? reconcileTradeZeroOrderStatus;
   const sleep = params.sleep ?? defaultSleep;
   const delayMs = params.delayMs ?? UNCERTAIN_LOOKUP_DELAY_MS;
   const maxAttempts = params.maxAttempts ?? UNCERTAIN_LOOKUP_MAX_ATTEMPTS;
@@ -303,6 +308,19 @@ export async function lookupUncertainTradeZeroOrder(params: {
     if (res.status >= 200 && res.status < 300) {
       const parsed = parseTradeZeroOrderResult(res.data);
       if (parsed) {
+        if (params.userId) {
+          const finalId = parsed.clientOrderId || params.clientOrderId;
+          const outcome = formatOrderOutcomeMessage(parsed);
+          const headline = outcome.headline === "Working" ? "Order is working" : outcome.headline;
+          await reconcileOrder({
+            userId: params.userId,
+            clientOrderId: params.clientOrderId,
+            orderStatus: parsed.orderStatus,
+            tzClientOrderId: finalId !== params.clientOrderId ? finalId : null,
+            resultText: parsed.text ?? headline,
+            httpStatus: 200,
+          });
+        }
         return { kind: "found", order: parsed, attempts: attempt };
       }
     }
