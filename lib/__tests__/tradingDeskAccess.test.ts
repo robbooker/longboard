@@ -2,15 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { auth } = vi.hoisted(() => ({ auth: vi.fn() }));
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: auth }));
 import { GET } from "@/app/api/chat/trading-desk/route";
-import { CHAT_OWNER_ENV, chatOwnerAccountId, isChatOwner } from "@/lib/chatOwner";
+import { CHAT_OWNER_ENV, chatOwnerAccountId, isChatAdminBrowser, isChatOwner } from "@/lib/chatOwner";
 import { chatAppsFor } from "@/lib/chatApps.server";
 
-// #468 The Trading Desk is Rob's alone: the configured owner account's own browser sign-in.
+// #468/#617 The owner rule (isChatOwner) stays Rob's alone; the Trading Desk is open to Rob and
+// any admin on their own signed-in browser (isChatAdminBrowser).
 const ROB = "77a2d10f-0000-4000-8000-0000000000aa";
 const JAMMIE = "6ad10d99-0000-4000-8000-0000000000bb";
 const admin = { longboard: true, boardroom: true, shortscout: false, admin: true };
 const member = { longboard: true, boardroom: true, shortscout: false, admin: false };
 const rob = { ok: true as const, user: { id: ROB, email: "rob@example.test", role: "admin" as const }, access: admin, serverSession: false };
+const otherAdmin = { ok: true as const, user: { id: JAMMIE, email: "jammie@example.test", role: "admin" as const }, access: admin, serverSession: false };
+const plainMember = { ok: true as const, user: { id: "acct-member", email: "member@example.test", role: "user" as const }, access: member, serverSession: false };
 const env = { [CHAT_OWNER_ENV]: ROB };
 
 describe("#468 owner rule", () => {
@@ -38,44 +41,65 @@ describe("#468 owner rule", () => {
   });
 });
 
-describe("#468 Trading Desk in Apps and its route", () => {
+describe("#617 admin browser rule (isChatAdminBrowser)", () => {
+  it("is true for an admin browser sign-in and false for members, bots, personal API tokens, and agent tokens", () => {
+    expect(isChatAdminBrowser(rob)).toBe(true);
+    expect(isChatAdminBrowser(otherAdmin)).toBe(true);
+    expect(isChatAdminBrowser(plainMember)).toBe(false);
+    expect(isChatAdminBrowser({ ...rob, access: member })).toBe(false);
+    expect(isChatAdminBrowser({ ...rob, access: { ...admin, botRooms: ["social"] } })).toBe(false);
+    expect(isChatAdminBrowser({ ...otherAdmin, access: { ...admin, botRooms: ["social"] } })).toBe(false);
+    expect(isChatAdminBrowser({ ...rob, apiToken: true })).toBe(false);
+    expect(isChatAdminBrowser({ ...otherAdmin, apiToken: true })).toBe(false);
+    expect(isChatAdminBrowser({ ...rob, agent: { id: "agent-1" } })).toBe(false);
+    expect(isChatAdminBrowser({ ...otherAdmin, agent: { id: "agent-1" } })).toBe(false);
+  });
+});
+
+describe("#468/#617 Trading Desk in Apps and its route", () => {
   beforeEach(() => vi.stubEnv(CHAT_OWNER_ENV, ROB));
   afterEach(() => {
     vi.unstubAllEnvs();
     auth.mockReset();
   });
 
-  it("lists the Trading Desk in Apps for the owner only", async () => {
+  it("lists the Trading Desk in Apps for the owner and other admins, not for members, bots, or tokens", async () => {
     // #528: Gainer Balloons is listed too, for everyone with the Gainers room; it is not what this test is about.
     const apps = async (who: Parameters<typeof chatAppsFor>[0]) => (await chatAppsFor(who)).filter((app) => app !== "balloons");
     expect(await apps(rob)).toEqual(["reader", "trading-desk"]);
-    expect(await apps({ ...rob, user: { id: JAMMIE } })).toEqual(["reader"]);
+    expect(await apps({ ...rob, user: { id: JAMMIE } })).toEqual(["reader", "trading-desk"]);
     expect(await apps({ user: { id: "acct-member" }, access: member })).toEqual(["reader"]);
     expect(await apps({ ...rob, apiToken: true })).toEqual(["reader"]);
+    expect(await apps({ ...rob, agent: { id: "agent-1" } })).toEqual(["reader"]);
     expect(await chatAppsFor({ ...rob, access: { ...admin, botRooms: ["social"] } })).toEqual([]);
     vi.stubEnv(CHAT_OWNER_ENV, "");
-    expect(await apps(rob)).toEqual(["reader"]);
+    expect(await apps(rob)).toEqual(["reader", "trading-desk"]);
+    expect(await apps({ user: { id: "acct-member" }, access: member })).toEqual(["reader"]);
   });
 
-  it("serves the desk to the owner, read-only and not cached", async () => {
-    auth.mockResolvedValue(rob);
-    const response = await GET();
-    expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("private, no-store");
-    const body = await response.json();
-    expect(body.desk.sample).toBe(true);
-    expect(body.desk.positions.length).toBeGreaterThan(0);
-    expect(typeof body.serverNow).toBe("string");
+  it("serves the desk to the owner and another admin browser sign-in, read-only and not cached", async () => {
+    for (const who of [rob, otherAdmin]) {
+      auth.mockResolvedValue(who);
+      const response = await GET();
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      const body = await response.json();
+      expect(body.desk.sample).toBe(true);
+      expect(body.desk.positions.length).toBeGreaterThan(0);
+      expect(typeof body.serverNow).toBe("string");
+    }
   });
 
   it("answers everyone else with the same 404 as an unknown address", async () => {
     for (const who of [
       { ok: false, status: 401, error: "unauthenticated" },
-      { ...rob, user: { ...rob.user, id: JAMMIE } },
-      { ok: true, user: { id: "acct-member", email: "", role: "user" }, access: member, serverSession: false },
+      plainMember,
       { ...rob, apiToken: true },
+      { ...otherAdmin, apiToken: true },
       { ...rob, agent: { id: "agent-1" } },
+      { ...otherAdmin, agent: { id: "agent-1" } },
       { ...rob, access: { ...admin, botRooms: ["social"] } },
+      { ...otherAdmin, access: { ...admin, botRooms: ["social"] } },
     ]) {
       auth.mockResolvedValue(who);
       const response = await GET();

@@ -1,7 +1,7 @@
 // #612 TradeZero OAuth connect gate, settings, authorize URL, and signed state cookie.
 // Server-only helpers; never exposes secrets, tokens, or codes.
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { isChatOwner, type OwnerCheckAuth } from "@/lib/chatOwner";
+import { isChatAdminBrowser, isChatOwner, type OwnerCheckAuth } from "@/lib/chatOwner";
 
 export type TradeZeroEnv = "paper" | "live";
 
@@ -25,19 +25,20 @@ export const TRADEZERO_ACCOUNT_ID_RE = /^[A-Za-z0-9-]{1,40}$/;
 const STATE_HMAC_LABEL = "longboard-tradezero-oauth-state-v1";
 
 /**
- * Single gate for connecting a TradeZero account.
- * Today restricted to the chat owner; opening to members later is a one-line change here.
+ * Single gate for the Trading Desk and for connecting a TradeZero account.
+ * #617 (Rob 12-09): the owner and any admin, each on their own signed-in browser and each with their
+ * own connection. Never bots, personal API tokens, agents or other members.
  */
 export function canConnectTradeZero(
   auth: OwnerCheckAuth,
   env: Record<string, string | undefined> = process.env,
 ): boolean {
-  return isChatOwner(auth, env);
+  return isChatOwner(auth, env) || isChatAdminBrowser(auth);
 }
 
 /**
  * Single gate for placing or canceling TradeZero orders from the Trading Desk.
- * Matches canConnectTradeZero today (owner only); can be opened to members independently later.
+ * Matches canConnectTradeZero today (owner and admins); can be opened to members independently later.
  */
 export function canTradeTradeZero(
   auth: OwnerCheckAuth,
