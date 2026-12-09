@@ -589,17 +589,13 @@ const NY_SESSION_FORMATTER = new Intl.DateTimeFormat("en-US", {
   hourCycle: "h23",
 });
 
+export type TradeZeroMarketSession = "regular" | "extended";
+
 /**
- * Returns the default Time in Force for a TradeZero order:
- * - Regular session (Mon–Fri 09:30:00–15:59:59 America/New_York, no holiday calendar): "Day".
- * - Outside regular session (pre-market, after hours, weekends): "Day_Plus" when both the order
- *   type (not Market or Stop) and route support Day_Plus; otherwise "Day".
+ * Returns whether `now` falls inside regular US stock market hours
+ * (Mon–Fri 09:30:00–15:59:59 America/New_York, no holiday calendar) or extended hours.
  */
-export function defaultTradeZeroTimeInForce(
-  now: Date,
-  orderType: TradeZeroOrderType,
-  route?: Pick<TradeZeroRouteInfo, "timesInForce"> | null,
-): TradeZeroTimeInForce {
+export function tradeZeroMarketSession(now: Date): TradeZeroMarketSession {
   const parts = NY_SESSION_FORMATTER.formatToParts(now);
   const weekday = parts.find((p) => p.type === "weekday")?.value ?? "";
   const isWeekday = weekday !== "Sat" && weekday !== "Sun" && weekday.length > 0;
@@ -613,8 +609,23 @@ export function defaultTradeZeroTimeInForce(
       ? hour * 3600 + minute * 60 + second
       : 10 * 3600;
 
-  const isRegularSession = isWeekday && totalSeconds >= 9 * 3600 + 30 * 60 && totalSeconds < 16 * 3600;
-  if (isRegularSession) {
+  return isWeekday && totalSeconds >= 9 * 3600 + 30 * 60 && totalSeconds < 16 * 3600
+    ? "regular"
+    : "extended";
+}
+
+/**
+ * Returns the default Time in Force for a TradeZero order:
+ * - Regular session (Mon–Fri 09:30:00–15:59:59 America/New_York, no holiday calendar): "Day".
+ * - Outside regular session (pre-market, after hours, weekends): "Day_Plus" when both the order
+ *   type (not Market or Stop) and route support Day_Plus; otherwise "Day".
+ */
+export function defaultTradeZeroTimeInForce(
+  now: Date,
+  orderType: TradeZeroOrderType,
+  route?: Pick<TradeZeroRouteInfo, "timesInForce"> | null,
+): TradeZeroTimeInForce {
+  if (tradeZeroMarketSession(now) === "regular") {
     return "Day";
   }
 
@@ -627,6 +638,36 @@ export function defaultTradeZeroTimeInForce(
   }
 
   return "Day_Plus";
+}
+
+/**
+ * Re-evaluates the automatic default Time in Force when the trading session changes (e.g. across
+ * 09:30 or 16:00 Eastern) or when order type / route changes. Returns `currentTif` untouched when
+ * the user picked a TIF manually, is editing an open order, or has a review step open.
+ */
+export function resolveSessionTimeInForce(params: {
+  now: Date;
+  currentTif: TradeZeroTimeInForce;
+  orderType: TradeZeroOrderType;
+  route?: Pick<TradeZeroRouteInfo, "timesInForce"> | null;
+  tifManuallyPicked: boolean;
+  isEditing: boolean;
+  hasReviewOpen: boolean;
+}): TradeZeroTimeInForce {
+  if (params.tifManuallyPicked || params.isEditing || params.hasReviewOpen) {
+    return params.currentTif;
+  }
+  const preferred = defaultTradeZeroTimeInForce(params.now, params.orderType, params.route);
+  if (!params.route || params.route.timesInForce.length === 0 || params.route.timesInForce.includes(preferred)) {
+    return preferred;
+  }
+  if (params.route.timesInForce.includes("Day") && isOrderTypeTifValid(params.orderType, "Day", params.route)) {
+    return "Day";
+  }
+  return (
+    params.route.timesInForce.find((t) => isOrderTypeTifValid(params.orderType, t, params.route)) ??
+    params.route.timesInForce[0]
+  );
 }
 
 /** True iff the given `(orderType, tif)` combination is valid on TradeZero (and on `route`, if supplied). */
@@ -888,6 +929,43 @@ export function extractTradeZeroOrderStatuses(
     });
   }
   return out;
+}
+
+export type CancelOrderStatusClassification =
+  | { kind: "cancelled" }
+  | { kind: "finished"; verb: "filled" | "finished" }
+  | { kind: "pending" };
+
+/**
+ * Classifies an order status returned by cancel or a follow-up `getOrder` when replacing an order.
+ * Only an explicit final cancelled status (`Canceled` / `Cancelled`, case-insensitive) counts as
+ * cancelled; terminal non-cancelled statuses count as finished; everything else stays pending.
+ */
+export function classifyCancelOrderStatus(
+  order: TradeZeroOrderResult | null,
+): CancelOrderStatusClassification {
+  if (!order) return { kind: "pending" };
+  const key = order.orderStatus.toLowerCase().replace(/[^a-z]/g, "");
+  if (key === "canceled" || key === "cancelled") {
+    return { kind: "cancelled" };
+  }
+  if (key === "filled") {
+    return { kind: "finished", verb: "filled" };
+  }
+  if (
+    key === "rejected" ||
+    key === "expired" ||
+    key === "doneforday" ||
+    key === "done" ||
+    key === "replaced" ||
+    key === "stopped"
+  ) {
+    return { kind: "finished", verb: "finished" };
+  }
+  if (key === "partiallyfilled" && order.leavesQuantity !== null && order.leavesQuantity <= 0) {
+    return { kind: "finished", verb: "finished" };
+  }
+  return { kind: "pending" };
 }
 
 /** Turns a TradeZero order response into the short plain-English status shown on the ticket. */
@@ -1360,6 +1438,9 @@ export function classifyPlaceOrderResponse(input: PlaceOrderResponseInput): Plac
   };
 }
 
+export const REPLACE_UNKNOWN_MESSAGE =
+  "We couldn't confirm what happened to this change. Check the order list before trying again.";
+
 export type ReplaceOrderClassification =
   | {
       kind: "replaced";
@@ -1371,7 +1452,27 @@ export type ReplaceOrderClassification =
       error: string;
       message: string;
       exitEditing: boolean;
-      refreshDesk: boolean;
+      refreshDesk: true;
+    }
+  | {
+      kind: "old_order_finished";
+      message: string;
+      exitEditing: true;
+      refreshDesk: true;
+    }
+  | {
+      kind: "cancel_unconfirmed";
+      error: string;
+      message: string;
+      exitEditing: true;
+      refreshDesk: true;
+    }
+  | {
+      kind: "cancel_unknown";
+      error: string;
+      message: string;
+      exitEditing: true;
+      refreshDesk: true;
     }
   | {
       kind: "cancelled_not_replaced";
@@ -1382,7 +1483,7 @@ export type ReplaceOrderClassification =
       kind: "not_sent";
       error: string;
       message: string;
-      refreshDesk: boolean;
+      refreshDesk: true;
       clearReview: boolean;
       unconfirmedOrder?: TradeZeroUnconfirmedOrder | null;
     }
@@ -1392,20 +1493,28 @@ export type ReplaceOrderClassification =
       bannerMessage?: string;
       clearReview: false;
       refreshDesk: true;
+    }
+  | {
+      kind: "unknown";
+      clientOrderId: string;
+      message: string;
+      clearReview: false;
+      refreshDesk: true;
     };
 
 /**
  * Classifies the outcome of `POST /api/trading-desk/tradezero/order/[clientOrderId]/replace`.
- * Fails safe to `cancelled_unconfirmed` for network errors, non-JSON bodies, HTTP 5xx, or unexpected replies.
+ * A network error, non-JSON body, generic 5xx, or unexpected reply from our server means `unknown`
+ * (never claims the old order was cancelled). Every outcome refreshes the desk orders.
  */
 export function classifyReplaceOrderResponse(
   input: PlaceOrderResponseInput & { oldOrderId: string },
 ): ReplaceOrderClassification {
   if (input.networkError) {
     return {
-      kind: "cancelled_unconfirmed",
+      kind: "unknown",
       clientOrderId: input.reviewedClientOrderId,
-      bannerMessage: formatReplaceUnresolvedBannerMessage(input.oldOrderId, input.reviewedClientOrderId),
+      message: REPLACE_UNKNOWN_MESSAGE,
       clearReview: false,
       refreshDesk: true,
     };
@@ -1414,15 +1523,15 @@ export function classifyReplaceOrderResponse(
   const { httpStatus, body, reviewedClientOrderId, oldOrderId } = input;
   if (!isPlainObject(body)) {
     return {
-      kind: "cancelled_unconfirmed",
+      kind: "unknown",
       clientOrderId: reviewedClientOrderId,
-      bannerMessage: formatReplaceUnresolvedBannerMessage(oldOrderId, reviewedClientOrderId),
+      message: REPLACE_UNKNOWN_MESSAGE,
       clearReview: false,
       refreshDesk: true,
     };
   }
 
-  if (body.outcome === "replaced" && body.ok === true) {
+  if (httpStatus >= 200 && httpStatus < 300 && body.outcome === "replaced" && body.ok === true) {
     const cid = optionalText(body.clientOrderId, 64) ?? reviewedClientOrderId;
     const headline = optionalText(body.message, 300) ?? "Order updated.";
     return {
@@ -1444,7 +1553,47 @@ export function classifyReplaceOrderResponse(
       error: errorCode,
       message,
       exitEditing: httpStatus === 404 || errorCode === "order_not_found",
-      refreshDesk: httpStatus === 404 || httpStatus === 409 || errorCode === "order_not_found" || errorCode === "reconnect_required",
+      refreshDesk: true,
+    };
+  }
+
+  if (body.outcome === "old_order_finished") {
+    const message =
+      optionalText(body.message, 500) ??
+      "That order already finished before it could be changed. No new order was placed.";
+    return {
+      kind: "old_order_finished",
+      message,
+      exitEditing: true,
+      refreshDesk: true,
+    };
+  }
+
+  if (body.outcome === "cancel_unconfirmed") {
+    const errorCode = typeof body.error === "string" ? body.error.trim() : "cancel_unconfirmed";
+    const message =
+      optionalText(body.message, 500) ??
+      "The cancel was sent, but TradeZero hasn't confirmed it yet. No new order was placed. Check the order list and try again.";
+    return {
+      kind: "cancel_unconfirmed",
+      error: errorCode,
+      message,
+      exitEditing: true,
+      refreshDesk: true,
+    };
+  }
+
+  if (body.outcome === "cancel_unknown") {
+    const errorCode = typeof body.error === "string" ? body.error.trim() : "cancel_unknown";
+    const message =
+      optionalText(body.message, 500) ??
+      "We couldn't confirm whether the old order was cancelled. No new order was placed. Check the order list.";
+    return {
+      kind: "cancel_unknown",
+      error: errorCode,
+      message,
+      exitEditing: true,
+      refreshDesk: true,
     };
   }
 
@@ -1477,15 +1626,15 @@ export function classifyReplaceOrderResponse(
     if (EXPLICIT_PRE_SEND_REFUSAL_CODES.has(errorCode)) {
       const classified = classifyPlaceOrderResponse(input);
       if (classified.kind === "not_sent") {
-        return classified;
+        return { ...classified, refreshDesk: true };
       }
     }
   }
 
   return {
-    kind: "cancelled_unconfirmed",
+    kind: "unknown",
     clientOrderId: reviewedClientOrderId,
-    bannerMessage: formatReplaceUnresolvedBannerMessage(oldOrderId, reviewedClientOrderId),
+    message: REPLACE_UNKNOWN_MESSAGE,
     clearReview: false,
     refreshDesk: true,
   };

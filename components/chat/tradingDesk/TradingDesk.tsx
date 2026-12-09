@@ -48,8 +48,10 @@ import {
   reconcileCancelAllConfirmation,
   reconcileCancelOrderConfirmation,
   reconcileOrderReview,
+  resolveSessionTimeInForce,
   shouldAutoCheckUnresolvedOrder,
   syncUnresolvedOrderWithServer,
+  tradeZeroMarketSession,
   traderActionToFields,
   validateTradeZeroOrder,
   type CancelAllConfirmation,
@@ -57,6 +59,7 @@ import {
   type OrderReviewSnapshot,
   type OrderTicketDraft,
   type PositionTicketFill,
+  type TradeZeroMarketSession,
   type TradeZeroOrderType,
   type TradeZeroRouteInfo,
   type TradeZeroTimeInForce,
@@ -520,36 +523,65 @@ function OrderTicket({
     }
   }, [routes, chosenRoute, orderType, env, route, routeManuallyPicked]);
 
-  // Apply Day/Day+ default TIF when orderType or route changes (unless the user picked a TIF by
-  // hand or an open order is being edited), and fall back if a previously chosen TIF is invalid
-  // for the new orderType/route combination.
-  useEffect(() => {
-    const pickFallbackTif = (): TradeZeroTimeInForce => {
-      const preferred = defaultTradeZeroTimeInForce(new Date(), orderType, chosenRoute);
-      if (!chosenRoute || chosenRoute.timesInForce.length === 0 || chosenRoute.timesInForce.includes(preferred)) {
-        return preferred;
-      }
-      if (chosenRoute.timesInForce.includes("Day") && isOrderTypeTifValid(orderType, "Day", chosenRoute)) {
-        return "Day";
-      }
-      return chosenRoute.timesInForce.find((t) => isOrderTypeTifValid(orderType, t, chosenRoute)) ?? chosenRoute.timesInForce[0];
-    };
+  const [marketSession, setMarketSession] = useState<TradeZeroMarketSession>(() =>
+    tradeZeroMarketSession(new Date()),
+  );
 
-    if (!tifManuallyPicked && !isEditing) {
-      const nextTif = pickFallbackTif();
+  // Re-evaluate the Eastern trading session once a minute (and on tab visibility) so the Day/Day+
+  // default updates if the desk stays open across 09:30 or 16:00 Eastern.
+  useEffect(() => {
+    const checkSession = () => {
+      const next = tradeZeroMarketSession(new Date());
+      setMarketSession((prev) => (prev === next ? prev : next));
+    };
+    const timer = setInterval(checkSession, 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") checkSession();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
+  const hasReviewOpen = reviewSnapshot !== null;
+
+  // Apply Day/Day+ default TIF when orderType, route, or session changes (unless the user picked
+  // a TIF by hand, is editing an open order, or has a review open), and fall back if a previously
+  // chosen TIF is invalid for the new orderType/route combination.
+  useEffect(() => {
+    if (!tifManuallyPicked && !isEditing && !hasReviewOpen) {
+      const nextTif = resolveSessionTimeInForce({
+        now: new Date(),
+        currentTif: timeInForce,
+        orderType,
+        route: chosenRoute,
+        tifManuallyPicked,
+        isEditing,
+        hasReviewOpen,
+      });
       if (nextTif !== timeInForce) {
         setTimeInForce(nextTif);
       }
       return;
     }
 
-    if (!isOrderTypeTifValid(orderType, timeInForce, chosenRoute)) {
-      const nextTif = pickFallbackTif();
+    if (!hasReviewOpen && !isOrderTypeTifValid(orderType, timeInForce, chosenRoute)) {
+      const nextTif = resolveSessionTimeInForce({
+        now: new Date(),
+        currentTif: timeInForce,
+        orderType,
+        route: chosenRoute,
+        tifManuallyPicked: false,
+        isEditing: false,
+        hasReviewOpen: false,
+      });
       if (nextTif !== timeInForce) {
         setTimeInForce(nextTif);
       }
     }
-  }, [chosenRoute, orderType, timeInForce, tifManuallyPicked, isEditing]);
+  }, [chosenRoute, orderType, timeInForce, tifManuallyPicked, isEditing, hasReviewOpen, marketSession]);
 
   const visibleTifs = useMemo(() => {
     const extras = TRADEZERO_EXTRA_TIFS.filter((tif) => chosenRoute?.timesInForce.includes(tif));
@@ -820,7 +852,12 @@ function OrderTicket({
           return;
         }
 
-        if (classified.kind === "cancel_failed") {
+        if (
+          classified.kind === "cancel_failed" ||
+          classified.kind === "old_order_finished" ||
+          classified.kind === "cancel_unconfirmed" ||
+          classified.kind === "cancel_unknown"
+        ) {
           setReviewSnapshot(null);
           if (classified.exitEditing) {
             onStopEditing();
@@ -829,9 +866,7 @@ function OrderTicket({
             kind: "error",
             headline: classified.message,
           });
-          if (classified.refreshDesk) {
-            onOrderPlaced();
-          }
+          onOrderPlaced();
           return;
         }
 
@@ -861,9 +896,7 @@ function OrderTicket({
               headline: classified.message,
             });
           }
-          if (classified.refreshDesk) {
-            onOrderPlaced();
-          }
+          onOrderPlaced();
           return;
         }
 
@@ -873,7 +906,7 @@ function OrderTicket({
             accountId: reviewSnapshot.accountId,
             generation: reviewSnapshot.generation,
             nowMs: Date.now(),
-            bannerMessage: classified.bannerMessage,
+            bannerMessage: classified.kind === "unknown" ? classified.message : classified.bannerMessage,
           }),
         );
         setConfirmClearUnresolved(false);
@@ -884,19 +917,19 @@ function OrderTicket({
           reviewedClientOrderId: reviewSnapshot.order.clientOrderId,
           oldOrderId: replaceOrderId,
         });
-        if (classified.kind === "cancelled_unconfirmed") {
+        if (classified.kind === "unknown" || classified.kind === "cancelled_unconfirmed") {
           setUnresolvedOrder(
             createUnresolvedOrderState({
               clientOrderId: classified.clientOrderId,
               accountId: reviewSnapshot.accountId,
               generation: reviewSnapshot.generation,
               nowMs: Date.now(),
-              bannerMessage: classified.bannerMessage,
+              bannerMessage: classified.kind === "unknown" ? classified.message : classified.bannerMessage,
             }),
           );
           setConfirmClearUnresolved(false);
-          onOrderPlaced();
         }
+        onOrderPlaced();
       } finally {
         submittingRef.current = false;
         setSubmitting(false);

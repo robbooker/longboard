@@ -1,6 +1,7 @@
-// #615 Replaces an open TradeZero stock order: cancels the old order through the relay and, only
-// if TradeZero answers the cancel with 2xx, places the new validated order using the shared
-// reservation / unconfirmed-order / uncertain-lookup flow (lib/tradeZeroPlaceOrder.ts).
+// #615 Replaces an open TradeZero stock order: cancels the old order through the relay, confirms
+// it reached a final Canceled status (polling getOrder up to 4 times if needed), and only then
+// places the new validated order using the shared reservation / unconfirmed-order / uncertain-lookup
+// flow (lib/tradeZeroPlaceOrder.ts).
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
@@ -22,12 +23,24 @@ import {
 } from "@/lib/tradeZeroPlaceOrder";
 import { tradeTradeZeroRelay } from "@/lib/tradeZeroRelay";
 import { readTradeZeroConnection } from "@/lib/tradeZeroStore";
-import { createTradeZeroSealTracker, verifyConnectionBinding } from "@/lib/tradeZeroTradeServer";
+import {
+  confirmTradeZeroOrderCancelled,
+  createTradeZeroSealTracker,
+  verifyConnectionBinding,
+} from "@/lib/tradeZeroTradeServer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const CANCEL_404_MESSAGE = "That order is already filled or finished.";
+const CANCEL_UNCONFIRMED_MESSAGE =
+  "The cancel was sent, but TradeZero hasn't confirmed it yet. No new order was placed. Check the order list and try again.";
+const CANCEL_UNKNOWN_MESSAGE =
+  "We couldn't confirm whether the old order was cancelled. No new order was placed. Check the order list.";
+
+function oldOrderFinishedMessage(verb: "filled" | "finished"): string {
+  return `That order already ${verb} before it could be changed. No new order was placed.`;
+}
 
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -275,59 +288,163 @@ export async function POST(
       );
     }
 
+    const isDefinite4xxRefusal =
+      !cancelRes.uncertain &&
+      typeof cancelRes.status === "number" &&
+      cancelRes.status >= 400 &&
+      cancelRes.status < 500 &&
+      cancelRes.status !== 404;
+
+    if (isDefinite4xxRefusal) {
+      const httpStatus = cancelRes.status as number;
+      const rawReason =
+        cancelRes.text ||
+        (httpStatus === 429
+          ? "Rate limit reached while cancelling"
+          : "TradeZero rejected the cancel request");
+      const msg = cancelFailedMessage(rawReason);
+      const errorCode = cancelRes.error ?? "cancel_failed";
+      await writeTradeZeroOrderLog({
+        ...cancelLogBase,
+        resultStatus: errorCode,
+        resultText: msg,
+        httpStatus,
+      });
+      return json(
+        {
+          ok: false,
+          outcome: "cancel_failed",
+          error: errorCode,
+          cancelledOrderId: oldClientOrderId,
+          message: msg,
+        },
+        httpStatus,
+      );
+    }
+
+    // Network/upstream error, timeout, or 5xx: we don't know whether the cancel reached TradeZero.
+    invalidateTradeZeroOrdersCache(auth.user.id);
     const httpStatus =
-      cancelRes.status === 400
-        ? 400
-        : cancelRes.status === 403
-          ? 403
-          : cancelRes.status === 429
-            ? 429
-            : cancelRes.retry
-              ? 503
-              : 502;
-    const rawReason =
-      cancelRes.text ||
-      (cancelRes.status === 429
-        ? "Rate limit reached while cancelling"
-        : "TradeZero rejected the cancel request");
-    const msg = cancelFailedMessage(rawReason);
-    const errorCode = cancelRes.error ?? "cancel_failed";
+      typeof cancelRes.status === "number" && cancelRes.status >= 500 && cancelRes.status < 600
+        ? cancelRes.status
+        : cancelRes.retry
+          ? 503
+          : 502;
+    const errorCode = cancelRes.error ?? "cancel_unknown";
     await writeTradeZeroOrderLog({
       ...cancelLogBase,
       resultStatus: errorCode,
-      resultText: msg,
+      resultText: CANCEL_UNKNOWN_MESSAGE,
       httpStatus,
     });
     return json(
       {
         ok: false,
-        outcome: "cancel_failed",
+        outcome: "cancel_unknown",
         error: errorCode,
         cancelledOrderId: oldClientOrderId,
-        message: msg,
+        message: CANCEL_UNKNOWN_MESSAGE,
       },
       httpStatus,
     );
   }
 
-  // Cancel succeeded with 2xx: invalidate orders cache and write the cancel audit row.
+  // Cancel answered 2xx: invalidate orders cache, then confirm the old order is actually Canceled
+  // (not PendingCancel, empty body, or already Filled/finished) before placing the replacement.
   invalidateTradeZeroOrdersCache(auth.user.id);
   const parsedCancel = parseTradeZeroOrderResult(cancelRes.data);
-  const cancelledId = parsedCancel?.clientOrderId || oldClientOrderId;
+  const lookupId = parsedCancel?.clientOrderId || oldClientOrderId;
+
+  const confirm = await confirmTradeZeroOrderCancelled({
+    accountId: boundConnection.accountId,
+    clientOrderId: lookupId,
+    initialOrder: parsedCancel,
+    sealTracker,
+    relayOptions: { config },
+  });
+
+  if (confirm.kind === "finished") {
+    const finishedOrder = confirm.order;
+    const finishedId = finishedOrder.clientOrderId || lookupId;
+    const msg = oldOrderFinishedMessage(confirm.verb);
+    await writeTradeZeroOrderLog({
+      ...cancelLogBase,
+      clientOrderId: finishedId,
+      symbol: finishedOrder.symbol ?? null,
+      side: finishedOrder.side ?? null,
+      openClose: finishedOrder.openClose ?? null,
+      orderType: finishedOrder.orderType ?? null,
+      quantity: finishedOrder.orderQuantity ?? null,
+      limitPrice: finishedOrder.limitPrice ?? null,
+      stopPrice: finishedOrder.priceStop ?? null,
+      timeInForce: finishedOrder.timeInForce ?? null,
+      route: finishedOrder.route ?? null,
+      resultStatus: finishedOrder.orderStatus,
+      resultText: msg,
+      httpStatus: 409,
+    });
+    return json(
+      {
+        ok: false,
+        outcome: "old_order_finished",
+        error: "old_order_finished",
+        cancelledOrderId: finishedId,
+        order: finishedOrder,
+        message: msg,
+      },
+      409,
+    );
+  }
+
+  if (confirm.kind === "unconfirmed") {
+    const lastOrder = confirm.order;
+    const unconfirmedId = lastOrder?.clientOrderId || lookupId;
+    const httpStatus = confirm.reconnect ? 401 : 504;
+    const errorCode = confirm.reconnect ? "reconnect_required" : "cancel_unconfirmed";
+    await writeTradeZeroOrderLog({
+      ...cancelLogBase,
+      clientOrderId: unconfirmedId,
+      symbol: lastOrder?.symbol ?? null,
+      side: lastOrder?.side ?? null,
+      openClose: lastOrder?.openClose ?? null,
+      orderType: lastOrder?.orderType ?? null,
+      quantity: lastOrder?.orderQuantity ?? null,
+      limitPrice: lastOrder?.limitPrice ?? null,
+      stopPrice: lastOrder?.priceStop ?? null,
+      timeInForce: lastOrder?.timeInForce ?? null,
+      route: lastOrder?.route ?? null,
+      resultStatus: lastOrder?.orderStatus ?? errorCode,
+      resultText: CANCEL_UNCONFIRMED_MESSAGE,
+      httpStatus,
+    });
+    return json(
+      {
+        ok: false,
+        outcome: "cancel_unconfirmed",
+        error: errorCode,
+        cancelledOrderId: unconfirmedId,
+        message: CANCEL_UNCONFIRMED_MESSAGE,
+      },
+      httpStatus,
+    );
+  }
+
+  const confirmedCancel = confirm.order;
+  const cancelledId = confirmedCancel.clientOrderId || lookupId;
   await writeTradeZeroOrderLog({
     ...cancelLogBase,
     clientOrderId: cancelledId,
-    symbol: parsedCancel?.symbol ?? null,
-    side: parsedCancel?.side ?? null,
-    openClose: parsedCancel?.openClose ?? null,
-    orderType: parsedCancel?.orderType ?? null,
-    quantity: parsedCancel?.orderQuantity ?? null,
-    limitPrice: parsedCancel?.limitPrice ?? null,
-    stopPrice: parsedCancel?.priceStop ?? null,
-    timeInForce: parsedCancel?.timeInForce ?? null,
-    route: parsedCancel?.route ?? null,
-    resultStatus: parsedCancel?.orderStatus ?? "Canceled",
-    resultText: parsedCancel?.text ?? null,
+    symbol: confirmedCancel.symbol ?? null,
+    side: confirmedCancel.side ?? null,
+    openClose: confirmedCancel.openClose ?? null,
+    orderType: confirmedCancel.orderType ?? null,
+    quantity: confirmedCancel.orderQuantity ?? null,
+    limitPrice: confirmedCancel.limitPrice ?? null,
+    stopPrice: confirmedCancel.priceStop ?? null,
+    timeInForce: confirmedCancel.timeInForce ?? null,
+    route: confirmedCancel.route ?? null,
+    resultStatus: confirmedCancel.orderStatus,
+    resultText: confirmedCancel.text ?? null,
     httpStatus: cancelRes.status,
   });
 
