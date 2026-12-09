@@ -500,6 +500,17 @@ export function pickDefaultTradeZeroRoute(
   return routes[0].routeName;
 }
 
+const KNOWN_WORKING_STATUSES = new Set(["new", "pendingnew", "accepted", "open", "working", "partiallyfilled", "partialfill", "replaced", "pendingreplace"]);
+
+/**
+ * True only for a status we positively recognise as "still working at TradeZero". Unknown words are
+ * NOT working (used where being wrong could let a second replacement through).
+ */
+export function isKnownWorkingOrderStatus(status: string | null | undefined): boolean {
+  if (!status) return false;
+  return KNOWN_WORKING_STATUSES.has(status.toLowerCase().replace(/[^a-z]/g, ""));
+}
+
 /** True iff an order status can still be canceled (never Rejected, Filled, Canceled, Expired, DoneForDay). */
 export function canCancelOrderStatus(status: string | null | undefined): boolean {
   if (!status) return true;

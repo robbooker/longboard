@@ -4743,3 +4743,14 @@ describe("#615 stale replace claim recovery", () => {
     expect(await actualLog.resolveStaleTradeZeroReplaceClaim(7, "replaced", { from: () => ({ update: () => upd }) } as never)).toBe(false);
   });
 });
+
+
+describe("#615 recovery releases a claim only on a recognised working status", () => {
+  it("knows working words and treats anything else as not working", async () => {
+    const actual = await vi.importActual<typeof import("@/lib/tradeZeroOrders")>("@/lib/tradeZeroOrders");
+    for (const w of ["New", "PendingNew", "Partially Filled", "Accepted"]) expect(actual.isKnownWorkingOrderStatus(w)).toBe(true);
+    for (const w of ["Unknown", "Canceled", "Filled", "PendingCancel", "", null, undefined, "Weird"]) {
+      expect(actual.isKnownWorkingOrderStatus(w as string | null | undefined)).toBe(false);
+    }
+  });
+});

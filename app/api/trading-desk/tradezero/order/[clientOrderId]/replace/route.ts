@@ -25,6 +25,7 @@ import {
   parseTradeZeroOrderResult,
   validateTradeZeroOrder,
   type TradeZeroOrderResult,
+  isKnownWorkingOrderStatus,
 } from "@/lib/tradeZeroOrders";
 import {
   ORDER_LOG_UNAVAILABLE_MESSAGE,
@@ -299,7 +300,12 @@ export async function POST(
     });
     if (state.kind === "cancelled" || state.kind === "finished") {
       await resolveStaleTradeZeroReplaceClaim(claim.staleClaimId, "replaced");
-    } else if (state.order && (await resolveStaleTradeZeroReplaceClaim(claim.staleClaimId, "replace_abandoned"))) {
+    } else if (
+      // Release only on a status we positively recognise as still working; an unknown word keeps the claim.
+      state.order &&
+      isKnownWorkingOrderStatus(state.order.orderStatus) &&
+      (await resolveStaleTradeZeroReplaceClaim(claim.staleClaimId, "replace_abandoned"))
+    ) {
       const fresh = await readTradeZeroConnection(auth.user.id);
       if (fresh && fresh.generation === boundConnection.generation && fresh.accountId === boundConnection.accountId) {
         boundConnection = { ...boundConnection, sealed: fresh.sealed };
