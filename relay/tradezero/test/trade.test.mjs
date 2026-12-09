@@ -58,7 +58,7 @@ describe("#613 relay order validator table", () => {
       ["sell stop-limit equal prices", baseOrder({ orderType: "StopLimit", side: "Sell", openClose: "Close", stopPrice: 10, limitPrice: 10 })],
       ["sell stop-limit limit < stop", baseOrder({ orderType: "StopLimit", side: "Sell", openClose: "Open", stopPrice: 10, limitPrice: 9.75 })],
       ["symbol uppercased with dot", baseOrder({ symbol: " brk.b " })],
-      ["max quantity 1,000,000", baseOrder({ orderQuantity: 1_000_000 })],
+      ["big quantity 5,000,000", baseOrder({ orderQuantity: 5_000_000 })],
     ];
 
     for (const [label, input] of validCases) {
@@ -78,7 +78,7 @@ describe("#613 relay order validator table", () => {
       ["side Short rejected (must be Buy/Sell)", baseOrder({ side: "Short" })],
       ["bad openClose", baseOrder({ openClose: "Hold" })],
       ["quantity 0", baseOrder({ orderQuantity: 0 })],
-      ["quantity > 1,000,000", baseOrder({ orderQuantity: 1_000_001 })],
+      ["quantity > 1,000,000,000", baseOrder({ orderQuantity: 1_000_000_001 })],
       ["quantity decimal", baseOrder({ orderQuantity: 10.5 })],
       ["quantity string", baseOrder({ orderQuantity: "100" })],
       ["limit price 0", baseOrder({ limitPrice: 0 })],
@@ -139,6 +139,11 @@ describe("#613 relay POST /trade integration", () => {
   let tzRequests = [];
   let tzHandler = null;
   let logs = [];
+  // What the fake TradeZero says each account is (12-08 paper guard). Account-type look-ups are
+  // answered here and kept out of `tzRequests`, so the order-call assertions stay exact.
+  let tzAccountLookups = [];
+  let tzAccountDetail = (accountId) => ({ status: 200, body: { account: accountId, accountType: "Paper" } });
+  let tzAccountList = () => ({ status: 200, body: [] });
 
   before(async () => {
     fakeTzServer = createServer(async (req, res) => {
@@ -151,6 +156,14 @@ describe("#613 relay POST /trade integration", () => {
         headers: req.headers,
         body: rawBody,
       };
+      const detailMatch = req.method === "GET" ? /^\/v1\/api\/account\/([^/?]+)$/.exec(req.url) : null;
+      if (detailMatch || (req.method === "GET" && req.url === "/v1/api/accounts")) {
+        tzAccountLookups.push(entry);
+        const reply = detailMatch ? tzAccountDetail(detailMatch[1]) : tzAccountList();
+        res.writeHead(reply.status, { "content-type": "application/json" });
+        res.end(typeof reply.body === "string" ? reply.body : JSON.stringify(reply.body));
+        return;
+      }
       tzRequests.push(entry);
 
       if (tzHandler) {
@@ -199,6 +212,9 @@ describe("#613 relay POST /trade integration", () => {
     tzRequests = [];
     tzHandler = null;
     logs = [];
+    tzAccountLookups = [];
+    tzAccountDetail = (accountId) => ({ status: 200, body: { account: accountId, accountType: "Paper" } });
+    tzAccountList = () => ({ status: 200, body: [] });
   });
 
   function makeSealed(env = "paper", overrides = {}) {
@@ -633,5 +649,20 @@ describe("#613 relay POST /trade integration", () => {
     for (const secret of ["old-access", "old-refresh-rot", "fresh-access-trade", "fresh-refresh-trade", reply.sealed]) {
       assert.ok(!joinedLogs.includes(secret), `log must not contain ${secret}`);
     }
+  });
+
+  it("orders go to whichever account is connected: no paper check, no extra look-ups (Rob 12-08)", async () => {
+    tzHandler = (entry, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ clientOrderId: "rb-abc123def456", orderStatus: "New" }));
+    };
+    // A paper-labelled sign-in on a real-money account still places (the label is not a gate).
+    const placed = await (
+      await signedPost(relayLiveOnBase, "/trade", { action: "place", sealed: makeSealed("paper"), accountId: "2TZREAL1", order: baseOrder() })
+    ).json();
+    assert.equal(placed.status, 200);
+    assert.equal(tzRequests.length, 1);
+    assert.equal(tzRequests[0].url, "/v1/api/accounts/2TZREAL1/order");
+    assert.equal(tzAccountLookups.length, 0);
   });
 });

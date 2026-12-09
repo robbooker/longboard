@@ -393,8 +393,11 @@ async function fetchTradeZeroDeskUncached(
     accountStatus,
   }));
 
+  // No saved pick yet: prefer an account TradeZero itself calls Paper, so a first connect never lands on
+  // a real-money account when a paper one exists. (The owner can still switch with the account picker.)
   const chosen =
     (connection.accountId ? parsedAccounts.find((a) => a.accountId === connection.accountId) : null) ??
+    parsedAccounts.find((a) => a.accountType === "Paper") ??
     parsedAccounts[0] ??
     null;
   const activeAccountId = chosen?.accountId ?? connection.accountId ?? null;
@@ -527,6 +530,8 @@ async function fetchTradeZeroDeskUncached(
     pnlRaw,
     ordersRaw,
     env: connection.env,
+    listedAccountType: chosen?.accountType ?? null,
+    accountId: activeAccountId,
     updatedAt: new Date(now()).toISOString(),
     errors,
   });

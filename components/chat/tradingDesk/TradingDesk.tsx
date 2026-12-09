@@ -310,12 +310,16 @@ function parseIntegerInput(raw: string): number {
 
 function OrderTicket({
   env,
+  typeLabel,
   accountId,
   generation,
   serverUnconfirmedOrder,
   onOrderPlaced,
 }: {
-  env: "paper" | "live";
+  /** What TradeZero says the account is ("unknown" when it didn't say). */
+  env: "paper" | "live" | "unknown";
+  /** The same thing in words for the badge: "Paper", "Real money" or "Type not confirmed". */
+  typeLabel: string;
   accountId: string;
   generation: string;
   serverUnconfirmedOrder: TradeZeroUnconfirmedOrder | null;
@@ -395,7 +399,7 @@ function OrderTicket({
         setRoutes(loaded);
         setRoute((prev) => {
           if (loaded.some((r) => r.routeName === prev)) return prev;
-          return pickDefaultTradeZeroRoute(loaded, env, "Limit");
+          return pickDefaultTradeZeroRoute(loaded, env === "paper" ? "paper" : "live", "Limit");
         });
       })
       .catch((err: unknown) => {
@@ -421,7 +425,7 @@ function OrderTicket({
     if (chosenRoute && chosenRoute.orderTypes.includes(orderType)) {
       return;
     }
-    const nextRoute = pickDefaultTradeZeroRoute(routes, env, orderType);
+    const nextRoute = pickDefaultTradeZeroRoute(routes, env === "paper" ? "paper" : "live", orderType);
     if (nextRoute && nextRoute !== route) {
       setRoute(nextRoute);
     }
@@ -751,8 +755,6 @@ function OrderTicket({
     }
   };
 
-  const envLabel = env === "live" ? "Live" : "Paper";
-
   return (
     <section className={styles.panel} aria-labelledby="desk-ticket" data-desk-section="ticket">
       <div className={styles.panelHead}>
@@ -760,8 +762,8 @@ function OrderTicket({
           Order ticket
         </h3>
         <div className={styles.ticketBadges}>
-          <span className={styles.accountType} data-desk-account-type={env} data-ticket-env={env}>
-            {envLabel}
+          <span className={styles.accountType} data-desk-account-type={env === "paper" ? "paper" : "live"} data-ticket-env={env}>
+            {typeLabel}
           </span>
           <span className={`${styles.num} ${styles.muted}`}>{accountId}</span>
         </div>
@@ -1412,8 +1414,12 @@ function ActivityFeed({ desk, now }: { desk: DeskView; now: Date }) {
   );
 }
 
-function TradeZeroConnectionBar({ tradezero, onRefresh }: { tradezero?: DeskTradeZeroMeta; onRefresh: () => void }) {
-  const [selectedEnv, setSelectedEnv] = useState<"paper" | "live">("paper");
+/** How TradeZero itself describes the account (never the sign-in button that was used). */
+function tzTypeLabel(accountType: "Paper" | "Live" | null | undefined): string {
+  return accountType === "Paper" ? "Paper" : accountType === "Live" ? "Real money" : "Type not confirmed";
+}
+
+function TradeZeroConnectionBar({ tradezero, accountType, onRefresh }: { tradezero?: DeskTradeZeroMeta; accountType: "Paper" | "Live" | null; onRefresh: () => void }) {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -1457,32 +1463,12 @@ function TradeZeroConnectionBar({ tradezero, onRefresh }: { tradezero?: DeskTrad
         <div className={styles.tzRow}>
           <div className={styles.tzCopy}>
             <strong className={styles.tzTitle}>Connect your TradeZero account</strong>
-            <span className={styles.tzHint}>Connect a Paper or Live account to view balances and place or cancel orders.</span>
+            <span className={styles.tzHint}>Sign in with the TradeZero account you want to trade, paper or real money. The desk shows which one it is.</span>
           </div>
           <div className={styles.tzControls}>
-            <div className={styles.tzSegment} role="group" aria-label="Account type">
-              <button
-                type="button"
-                className={styles.tzSegmentBtn}
-                data-active={selectedEnv === "paper" || undefined}
-                aria-pressed={selectedEnv === "paper"}
-                onClick={() => setSelectedEnv("paper")}
-              >
-                Paper
-              </button>
-              <button
-                type="button"
-                className={styles.tzSegmentBtn}
-                data-active={selectedEnv === "live" || undefined}
-                aria-pressed={selectedEnv === "live"}
-                onClick={() => setSelectedEnv("live")}
-              >
-                Live
-              </button>
-            </div>
             <a
               className={styles.tzConnectBtn}
-              href={`/api/trading-desk/tradezero/connect?env=${selectedEnv}`}
+              href="/api/trading-desk/tradezero/connect?env=paper"
               data-desk-tz-connect
             >
               Connect TradeZero
@@ -1493,7 +1479,10 @@ function TradeZeroConnectionBar({ tradezero, onRefresh }: { tradezero?: DeskTrad
     );
   }
 
-  const envLabel = tradezero.env === "live" ? "Live" : "Paper";
+  // 12-08: the badge shows what TradeZero says the account is. The Paper/Live sign-in button does not
+  // decide it: a paper sign-in can still open a real-money account.
+  const typeLabel = tzTypeLabel(accountType);
+  const typeAttr = accountType === "Paper" ? "paper" : "live";
 
   if (tradezero.status === "reconnect") {
     return (
@@ -1502,9 +1491,6 @@ function TradeZeroConnectionBar({ tradezero, onRefresh }: { tradezero?: DeskTrad
           <div className={styles.tzCopy}>
             <div className={styles.tzBadgeRow}>
               <strong className={styles.tzTitle}>TradeZero session expired</strong>
-              <span className={styles.accountType} data-desk-account-type={tradezero.env ?? "paper"}>
-                {envLabel}
-              </span>
             </div>
             <span className={styles.tzHint}>
               Sign in again to resume viewing and trading on your TradeZero account. You can also remove this app&rsquo;s access on TradeZero&rsquo;s side.
@@ -1539,8 +1525,8 @@ function TradeZeroConnectionBar({ tradezero, onRefresh }: { tradezero?: DeskTrad
       <div className={styles.tzRow}>
         <div className={styles.tzCopy}>
           <div className={styles.tzBadgeRow}>
-            <span className={styles.accountType} data-desk-account-type={tradezero.env ?? "paper"}>
-              {envLabel}
+            <span className={styles.accountType} data-desk-account-type={typeAttr} data-desk-tz-type={accountType ?? "unknown"}>
+              {typeLabel}
             </span>
             {tradezero.accounts.length > 1 ? (
               <label className={styles.tzPickerLabel}>
@@ -1554,7 +1540,7 @@ function TradeZeroConnectionBar({ tradezero, onRefresh }: { tradezero?: DeskTrad
                 >
                   {tradezero.accounts.map((acc) => (
                     <option key={acc.accountId} value={acc.accountId}>
-                      {acc.accountId}{acc.accountType ? ` (${acc.accountType})` : ""}
+                      {acc.accountId} ({tzTypeLabel(acc.accountId === tradezero.accountId ? accountType : acc.accountType)})
                     </option>
                   ))}
                 </select>
@@ -1604,12 +1590,15 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
   const age = nowMs - skew - Date.parse(desk.updatedAt);
   const fresh = deskFreshness(age, desk.source, desk.staleAfterMs);
   const now = new Date(nowMs - skew);
-  const canTrade =
+  const tzConnected =
     tradezero?.status === "connected" &&
     Boolean(tradezero.accountId) &&
     Boolean(tradezero.generation) &&
     tradezero.source === "tradezero";
-  const tradeEnv = tradezero?.env === "live" ? "live" : "paper";
+  // The label is what TradeZero itself says this account is (never the sign-in that was used).
+  // Orders go to whichever account is connected, paper or real money (Rob 12-08).
+  const tzAccountType = tzConnected && !desk.sample ? desk.accountType : null;
+  const canTrade = tzConnected;
   return (
     <div className={styles.scroll} data-trading-desk data-desk-state="ready" data-compact={compact || undefined}>
       <div className={styles.desk} data-desk-stale={fresh.stale || undefined}>
@@ -1622,8 +1611,8 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
               </span>
             ) : (
               desk.accountType && (
-                <span className={styles.accountType} data-desk-account-type={desk.accountType.toLowerCase()} title={`TradeZero ${desk.accountType.toLowerCase()} account`}>
-                  {desk.accountType}
+                <span className={styles.accountType} data-desk-account-type={desk.accountType.toLowerCase()} title={desk.accountType === "Live" ? "TradeZero says this is a real-money account" : "TradeZero says this is a paper account"}>
+                  {desk.accountType === "Live" ? "Real money" : "Paper"}
                 </span>
               )
             )}
@@ -1652,7 +1641,7 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
             </a>
           </div>
         </header>
-        <TradeZeroConnectionBar tradezero={tradezero} onRefresh={refresh} />
+        <TradeZeroConnectionBar tradezero={tradezero} accountType={tzAccountType} onRefresh={refresh} />
         {fresh.stale && (
           <p className={styles.staleNote} data-desk-stale-note>
             No fresh numbers from the {desk.source} for over {staleLimitLabel(desk.staleAfterMs)}. What you see may be out of date.
@@ -1666,7 +1655,8 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
         <AccountStrip desk={desk} />
         {canTrade && tradezero?.accountId && tradezero.generation ? (
           <OrderTicket
-            env={tradeEnv}
+            env={tzAccountType === "Paper" ? "paper" : tzAccountType === "Live" ? "live" : "unknown"}
+            typeLabel={tzTypeLabel(tzAccountType)}
             accountId={tradezero.accountId}
             generation={tradezero.generation}
             serverUnconfirmedOrder={unconfirmedOrder ?? null}

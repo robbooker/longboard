@@ -18,7 +18,8 @@ export const ORDER_TIFS = Object.freeze([
 ]);
 
 export const MIN_ORDER_QUANTITY = 1;
-export const MAX_ORDER_QUANTITY = 1_000_000;
+// A format bound only (catches a garbled number), not a trading limit: TradeZero decides size.
+export const MAX_ORDER_QUANTITY = 1_000_000_000;
 export const MAX_PRICE = 1_000_000_000;
 export const ROUTE_NAME_RE = /^[A-Za-z0-9._-]{1,32}$/;
 
