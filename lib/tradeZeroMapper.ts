@@ -4,6 +4,8 @@
 import type {
   TradeZeroFeed,
   TzAccount,
+  TzDoneOrder,
+  TzDoneOrderStatus,
   TzOrder,
   TzOrderSide,
   TzOrderStatus,
@@ -266,6 +268,24 @@ function mapOrderStatus(statusKey: string): TzOrderStatus {
   return "New";
 }
 
+function mapDoneOrderStatus(statusKey: string): TzDoneOrderStatus {
+  if (statusKey === "filled") return "Filled";
+  if (statusKey === "canceled" || statusKey === "cancelled") return "Canceled";
+  if (statusKey === "rejected") return "Rejected";
+  if (statusKey === "expired") return "Expired";
+  return "Done";
+}
+
+function parseIsoDate(...values: unknown[]): string | null {
+  for (const value of values) {
+    const raw = text(value, 40);
+    if (!raw) continue;
+    const ms = Date.parse(raw);
+    if (Number.isFinite(ms)) return new Date(ms).toISOString();
+  }
+  return null;
+}
+
 /** Maps GET /v1/api/accounts/{accountId}/orders defensively (only working/open orders). */
 export function mapTradeZeroOrders(raw: unknown): TzOrder[] {
   const out: TzOrder[] = [];
@@ -308,6 +328,68 @@ export function mapTradeZeroOrders(raw: unknown): TzOrder[] {
   return out;
 }
 
+/** Maps GET /v1/api/accounts/{accountId}/orders defensively (only finished orders skipped by `mapTradeZeroOrders`). */
+export function mapTradeZeroDoneOrders(raw: unknown): TzDoneOrder[] {
+  const out: TzDoneOrder[] = [];
+  for (const item of listFrom(raw, "orders")) {
+    if (!isObj(item)) continue;
+    const statusKey = normalizeKey(item.orderStatus ?? item.status);
+    const isDoneStatus = Boolean(statusKey && DONE_ORDER_RE.test(statusKey));
+
+    const orderQuantity = Math.abs(num(item.orderQuantity) ?? 0);
+    const rawLeaves = num(item.leavesQuantity);
+    const leavesQuantity = rawLeaves !== null ? Math.abs(rawLeaves) : orderQuantity;
+    const isZeroLeaves = rawLeaves !== null && leavesQuantity <= 0;
+
+    if (!isDoneStatus && !isZeroLeaves) continue;
+
+    const symbol = symbolOf(item.symbol);
+    if (!symbol) continue;
+
+    const orderStatus = mapDoneOrderStatus(statusKey);
+    const rawExecuted =
+      num(item.executed) ??
+      num(item.executedQuantity) ??
+      num(item.filledQuantity) ??
+      num(item.cumQty);
+    const rawPriceAvg = num(item.priceAvg);
+    const priceAvg = rawPriceAvg !== null && rawPriceAvg > 0 ? rawPriceAvg : null;
+    // Zero shares left does not mean shares filled (a cancelled or rejected order also has none left).
+    // Trust TradeZero's own executed count; without one, only a fill price is evidence of a fill.
+    const executedQuantity =
+      rawExecuted !== null && rawExecuted >= 0
+        ? Math.min(rawExecuted, orderQuantity || rawExecuted)
+        : orderStatus === "Filled"
+          ? orderQuantity
+          : priceAvg !== null && rawLeaves !== null
+            ? Math.max(0, orderQuantity - leavesQuantity)
+            : 0;
+
+    const clientOrderId = text(item.clientOrderId ?? item.orderId, 64) || `${symbol}-${out.length + 1}`;
+
+    out.push({
+      clientOrderId,
+      symbol,
+      side: mapOrderSide(item.side, item.openClose),
+      orderQuantity,
+      executedQuantity,
+      priceAvg,
+      limitPrice: num(item.limitPrice),
+      stopPrice: num(item.stopPrice) ?? num(item.priceStop),
+      orderType: ORDER_TYPES[normalizeKey(item.orderType ?? item.type)] ?? null,
+      timeInForce: ORDER_TIFS[normalizeKey(item.timeInForce ?? item.tif)] ?? null,
+      route: text(item.route, 16) || "—",
+      orderStatus,
+      createdDate: parseIsoDate(item.createdDate, item.createDate, item.createdAt, item.startTime),
+      lastUpdated: parseIsoDate(item.lastUpdated, item.updatedDate, item.transactTime, item.executedDate),
+    });
+  }
+  if (out.length <= MAX_ORDERS) return out;
+  // Over the cap: keep the newest (the desk sorts for display), so the ones left out are the oldest.
+  const when = (o: TzDoneOrder) => Date.parse(o.lastUpdated ?? o.createdDate ?? "") || 0;
+  return [...out].sort((a, b) => when(b) - when(a)).slice(0, MAX_ORDERS);
+}
+
 /** Turns raw TradeZero relay replies into a `TradeZeroFeed` ready for `deskFromTradeZero`. */
 export function tradeZeroFeedFromRelay(params: {
   accountRaw: unknown;
@@ -330,6 +412,7 @@ export function tradeZeroFeedFromRelay(params: {
     positions,
     pnl: mapTradeZeroPnl(params.pnlRaw, positions),
     orders: mapTradeZeroOrders(params.ordersRaw),
+    doneOrders: mapTradeZeroDoneOrders(params.ordersRaw),
     bridge: {
       updatedAt: params.updatedAt,
       source: "TradeZero",

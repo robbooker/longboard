@@ -8,12 +8,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import {
   deskClock,
   deskFreshness,
+  deskOrderTime,
   formatMoney,
   formatPercent,
   formatPrice,
   formatShares,
   staleLimitLabel,
   tone,
+  type DeskDoneOrder,
   type DeskOrder,
   type DeskPosition,
   type DeskView,
@@ -105,9 +107,13 @@ function useDesk(): { state: State; refresh: () => void } {
         };
         if (mine !== latest) return;
         const server = Date.parse(body.serverNow);
+        const normalizedDesk: DeskView = {
+          ...body.desk,
+          doneOrders: Array.isArray(body.desk.doneOrders) ? body.desk.doneOrders : [],
+        };
         setState({
           kind: "ready",
-          desk: body.desk,
+          desk: normalizedDesk,
           skew: Number.isFinite(server) ? Date.now() - server : 0,
           tradezero: body.tradezero,
           unconfirmedOrder: body.unconfirmedOrder ?? null,
@@ -1730,6 +1736,88 @@ function OrdersTable({
   );
 }
 
+function doneStatusAttr(status: DeskDoneOrder["status"]): string {
+  switch (status) {
+    case "Filled":
+      return "filled";
+    case "Cancelled (partly filled)":
+      return "cancelled-partial";
+    case "Cancelled":
+      return "cancelled";
+    case "Rejected":
+      return "rejected";
+    case "Expired":
+      return "expired";
+    case "Done":
+      return "done";
+  }
+}
+
+function DoneOrdersTable({ desk }: { desk: DeskView }) {
+  const doneOrders = Array.isArray(desk.doneOrders) ? desk.doneOrders : [];
+  return (
+    <section className={styles.panel} aria-labelledby="desk-done-orders" data-desk-section="done-orders">
+      <h3 className={styles.heading} id="desk-done-orders">
+        Today&apos;s orders <span className={styles.count}>{doneOrders.length}</span>
+      </h3>
+      <div className={styles.frame} tabIndex={0} aria-label="Today's orders, scrolls">
+        {doneOrders.length === 0 ? (
+          <p className={styles.emptyState} data-desk-done-empty>
+            No finished orders yet today.
+          </p>
+        ) : (
+          <table className={styles.table}>
+            <thead>
+              <tr>
+                <th scope="col">Time</th>
+                <th className={styles.symbol} scope="col">Symbol</th>
+                <th scope="col">Side</th>
+                <th className={styles.right} scope="col">Shares</th>
+                <th className={styles.right} scope="col">Filled</th>
+                <th className={styles.right} scope="col">Avg price</th>
+                <th scope="col">Type</th>
+                <th scope="col">TIF</th>
+                <th scope="col">Route</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {doneOrders.map((o: DeskDoneOrder, i: number) => (
+                <tr key={`${o.id}-${i}`} data-desk-done-order={o.symbol}>
+                  <td className={`${styles.num} ${styles.muted}`}>
+                    {o.at ? <time dateTime={o.at}>{deskOrderTime(o.at)}</time> : <Missing />}
+                  </td>
+                  <th className={styles.symbol} scope="row">{o.symbol}</th>
+                  <td><Side side={o.side} /></td>
+                  <td className={`${styles.right} ${styles.num}`}>
+                    {o.qty > 0 ? formatShares(o.qty) : <Missing />}
+                  </td>
+                  <td className={`${styles.right} ${styles.num}`}>
+                    <span className={o.filled > 0 ? undefined : styles.muted}>{formatShares(o.filled)}</span>
+                  </td>
+                  <td className={`${styles.right} ${styles.num} ${styles.price}`}>
+                    {o.avgPrice !== null ? formatPrice(o.avgPrice) : <Missing />}
+                  </td>
+                  <td>{o.type ?? <Missing />}</td>
+                  <td className={styles.num}>{o.tif ?? <Missing />}</td>
+                  <td className={`${styles.num} ${styles.muted}`}>
+                    {o.route && o.route !== "—" ? o.route : <Missing />}
+                  </td>
+                  <td>
+                    <span className={styles.status} data-done-status={doneStatusAttr(o.status)}>
+                      {o.status}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </section>
+  );
+}
+
 const KIND_LABEL = { fill: "Fill", cancel: "Cancel", placed: "Order", "stop-moved": "Stop" } as const;
 
 function ActivityFeed({ desk, now }: { desk: DeskView; now: Date }) {
@@ -2101,17 +2189,20 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
               selectedPositionId={selectedPositionId}
               onSelectPosition={handleSelectPosition}
             />
-            <OrdersTable
-              desk={desk}
-              now={now}
-              canTrade={canTrade}
-              accountId={tradezero?.accountId ?? null}
-              generation={tradezero?.generation ?? null}
-              editingOrderId={editingOrderId}
-              onEditOrder={handleEditOrder}
-              onOrderCancelled={handleOrderCancelled}
-              onRefresh={refresh}
-            />
+            <div className={styles.orderPanels}>
+              <OrdersTable
+                desk={desk}
+                now={now}
+                canTrade={canTrade}
+                accountId={tradezero?.accountId ?? null}
+                generation={tradezero?.generation ?? null}
+                editingOrderId={editingOrderId}
+                onEditOrder={handleEditOrder}
+                onOrderCancelled={handleOrderCancelled}
+                onRefresh={refresh}
+              />
+              <DoneOrdersTable desk={desk} />
+            </div>
           </div>
           <ActivityFeed desk={desk} now={now} />
         </div>

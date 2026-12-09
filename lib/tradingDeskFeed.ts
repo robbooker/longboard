@@ -172,6 +172,7 @@ export function parseTradingDeskSnapshot(value: unknown, now = Date.now()): Trad
       positions: arr(v.positions, DESK_FEED_MAX_POSITIONS).map(position),
       pnl: pnl(v.pnl),
       orders: arr(v.orders, DESK_FEED_MAX_ORDERS).map(order),
+      doneOrders: [],
       bridge: {
         updatedAt,
         source: str(b.source, 40),

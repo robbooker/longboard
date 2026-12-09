@@ -1,6 +1,6 @@
 // #468 Trading Desk: TradeZero's shape (lib/tradeZeroFeed.ts) turned into what the page draws, and
 // the number formats it uses. Pure functions; nothing here reads a key, calls TradeZero or trades.
-import type { TradeZeroFeed, TzOrderStatus, TzOrderType, TzTimeInForce } from "./tradeZeroFeed";
+import type { TradeZeroFeed, TzDoneOrderStatus, TzOrderStatus, TzOrderType, TzTimeInForce } from "./tradeZeroFeed";
 
 /** Data older than this is drawn amber ("stale"): the home computer may have stopped sending. */
 export const DESK_STALE_AFTER_MS = 30_000;
@@ -48,6 +48,13 @@ export type DeskPositionTotals = {
 export type DeskOrderType = "Market" | "Limit" | "Stop" | "Stop Limit" | "Range";
 export type DeskTif = "Day" | "Day+" | "GTC" | "GTC+" | "At Open" | "IOC" | "FOK";
 export type DeskOrderStatus = "Working" | "Partially filled" | "Pending" | "Pending cancel";
+export type DeskDoneOrderStatus =
+  | "Filled"
+  | "Cancelled"
+  | "Rejected"
+  | "Expired"
+  | "Done"
+  | "Cancelled (partly filled)";
 
 export type DeskOrder = {
   id: string;
@@ -69,6 +76,27 @@ export type DeskOrder = {
   status: DeskOrderStatus;
   placedAt: string | null;
   placedBy: DeskBy;
+};
+
+export type DeskDoneOrder = {
+  id: string;
+  symbol: string;
+  /** Null (shown "—") when TradeZero's reply leaves it out or spells it some other way. */
+  side: "Buy" | "Sell" | "Short" | "Cover" | null;
+  type: DeskOrderType | null;
+  tif: DeskTif | null;
+  qty: number;
+  filled: number;
+  /** Average fill price (null when 0 or missing; shown "—"). */
+  avgPrice: number | null;
+  limitPrice: number | null;
+  stopPrice: number | null;
+  route: string;
+  status: DeskDoneOrderStatus;
+  /** Best timestamp for display & ordering: last-update time if present, else created time. */
+  at: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
 };
 
 export type DeskActivity = { at: string; kind: "fill" | "cancel" | "placed" | "stop-moved"; symbol: string; text: string };
@@ -97,6 +125,7 @@ export type DeskView = {
   positions: DeskPosition[];
   totals: DeskPositionTotals;
   orders: DeskOrder[];
+  doneOrders: DeskDoneOrder[];
   activity: DeskActivity[];
 };
 
@@ -126,6 +155,31 @@ const STATUSES: Record<TzOrderStatus, DeskOrderStatus> = {
   PendingNew: "Pending",
   PendingCancel: "Pending cancel",
 };
+
+const DONE_STATUSES: Record<TzDoneOrderStatus, Exclude<DeskDoneOrderStatus, "Cancelled (partly filled)">> = {
+  Filled: "Filled",
+  Canceled: "Cancelled",
+  Rejected: "Rejected",
+  Expired: "Expired",
+  Done: "Done",
+};
+
+function doneOrderStatusLabel(status: TzDoneOrderStatus, filled: number): DeskDoneOrderStatus {
+  if (status === "Canceled" && filled > 0) return "Cancelled (partly filled)";
+  return DONE_STATUSES[status] ?? "Done";
+}
+
+function validIso(iso: string | null | undefined): string | null {
+  if (typeof iso !== "string" || !iso) return null;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? iso : null;
+}
+
+function isoMsOrNegInf(iso: string | null): number {
+  if (!iso) return Number.NEGATIVE_INFINITY;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : Number.NEGATIVE_INFINITY;
+}
 
 /** A price as the desk shows it: four places under $1 (small caps trade in tenths of a cent), else two. */
 export function formatPrice(value: number): string {
@@ -220,6 +274,39 @@ export function deskFromTradeZero(feed: TradeZeroFeed): DeskView {
       placedBy: placedBy(o.clientOrderId),
     };
   });
+  const rawDoneOrders = Array.isArray(feed.doneOrders) ? feed.doneOrders : [];
+  const doneOrders: DeskDoneOrder[] = rawDoneOrders
+    .map((o) => {
+      const qty = Math.abs(finite(o.orderQuantity));
+      const filled = Math.abs(finite(o.executedQuantity));
+      const avgPrice = typeof o.priceAvg === "number" && Number.isFinite(o.priceAvg) && o.priceAvg > 0 ? o.priceAvg : null;
+      const limitPrice = typeof o.limitPrice === "number" && Number.isFinite(o.limitPrice) ? o.limitPrice : null;
+      const stopPrice = typeof o.stopPrice === "number" && Number.isFinite(o.stopPrice) ? o.stopPrice : null;
+      const updatedAt = validIso(o.lastUpdated);
+      const createdAt = validIso(o.createdDate);
+      return {
+        id: o.clientOrderId,
+        symbol: o.symbol,
+        side: o.side ?? null,
+        type: (o.orderType && ORDER_TYPES[o.orderType]) || null,
+        tif: (o.timeInForce && TIFS[o.timeInForce]) || null,
+        qty,
+        filled,
+        avgPrice,
+        limitPrice,
+        stopPrice,
+        route: o.route || "—",
+        status: doneOrderStatusLabel(o.orderStatus, filled),
+        at: updatedAt ?? createdAt,
+        createdAt,
+        updatedAt,
+      };
+    })
+    .sort((a, b) => {
+      const ta = isoMsOrNegInf(a.at);
+      const tb = isoMsOrNegInf(b.at);
+      return tb !== ta ? tb - ta : 0;
+    });
   const dayPnl = maybe(feed.pnl.dayPnl);
   const dayUnrealized = maybe(feed.pnl.dayUnrealized);
   const automation = feed.bridge.automation;
@@ -243,6 +330,7 @@ export function deskFromTradeZero(feed: TradeZeroFeed): DeskView {
     positions,
     totals,
     orders,
+    doneOrders,
     activity: [...feed.bridge.activity].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
   };
 }
@@ -282,6 +370,22 @@ export function deskClock(iso: string | null, now: Date = new Date()): string {
   const day = (d: Date) => d.toLocaleDateString("en-US", { timeZone: zone });
   const time = when.toLocaleTimeString("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit", hour12: false });
   return day(when) === day(now) ? time : `${when.toLocaleDateString("en-US", { timeZone: zone, month: "short", day: "numeric" })} ${time}`;
+}
+
+/** "9:41:05 AM" in New York (12-hour with seconds), or "—" when missing/invalid. */
+export function deskOrderTime(iso: string | null): string {
+  if (!iso) return "—";
+  const when = new Date(iso);
+  if (Number.isNaN(when.getTime())) return "—";
+  return when
+    .toLocaleTimeString("en-US", {
+      timeZone: "America/New_York",
+      hour: "numeric",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true,
+    })
+    .replace(/[\u202f\u00a0]/g, " ");
 }
 
 /** How fresh the data is: "Updated 3s ago from home computer", amber past `staleAfterMs` (DESK_STALE_AFTER_MS by default). */

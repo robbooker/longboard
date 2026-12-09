@@ -171,7 +171,7 @@ try {
   assert.equal(await p.$eval('[data-desk-automation]', (e) => e.tagName), 'SPAN', 'the automation pill only reports');
   assert.match(await p.$eval('[data-desk-updated]', (e) => e.textContent), /^Updated \ds ago from home computer$/);
   assert.equal(await p.$('[data-desk-stale]'), null, 'fresh data is not stale');
-  assert.deepEqual(await p.$$eval('[data-desk-section]', (s) => s.map((e) => e.dataset.deskSection)), ['account', 'positions', 'orders', 'activity']);
+  assert.deepEqual(await p.$$eval('[data-desk-section]', (s) => s.map((e) => e.dataset.deskSection)), ['account', 'positions', 'orders', 'done-orders', 'activity']);
   const strip = await p.$eval('[data-desk-section="account"]', (s) => s.innerText);
   for (const label of [/Day P&L/i, /Realized/, /Unrealized/, /Open P&L/i, /Equity/i, /Buying power/i, /Exposure/i, /Long/, /Short/]) assert.match(strip, label, `the strip has ${label}`);
   const hero = await p.$eval('[data-desk-section="account"] > div:first-child', (h) => ({ first: h.textContent.startsWith('Day P&L'), size: parseFloat(getComputedStyle(h.querySelector('[data-tone]')).fontSize) }));

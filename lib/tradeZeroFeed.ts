@@ -69,8 +69,10 @@ export type TzTimeInForce =
   | "AtTheOpening"
   | "ImmediateOrCancel"
   | "FillOrKill";
-/** Assumed spellings (FIX style). Only working/pending orders reach the desk. */
+/** Assumed spellings (FIX style). Only working/pending orders reach the open-orders table. */
 export type TzOrderStatus = "New" | "PendingNew" | "PartiallyFilled" | "PendingCancel";
+/** Terminal order statuses returned by GET /v1/api/accounts/{accountId}/orders for today. */
+export type TzDoneOrderStatus = "Filled" | "Canceled" | "Rejected" | "Expired" | "Done";
 
 /** GET /v1/api/accounts/{accountId}/orders (and /stream/portfolio "Order" updates). */
 export type TzOrder = {
@@ -98,6 +100,27 @@ export type TzOrder = {
   rangeHighPrice: number | null;
   /** Assumed: when it was placed (ISO time). */
   createdDate: string | null;
+};
+
+/** Finished order from today's GET /v1/api/accounts/{accountId}/orders reply (read-only). */
+export type TzDoneOrder = {
+  clientOrderId: string;
+  symbol: string;
+  /** Null when TradeZero's spelling isn't one of these. */
+  side: TzOrderSide | null;
+  orderQuantity: number;
+  executedQuantity: number;
+  /** Average fill price (null when 0 or missing). */
+  priceAvg: number | null;
+  limitPrice: number | null;
+  stopPrice: number | null;
+  orderType: TzOrderType | null;
+  timeInForce: TzTimeInForce | null;
+  route: string;
+  orderStatus: TzDoneOrderStatus;
+  createdDate: string | null;
+  /** Last update / execution time if TradeZero sent one (ISO time). */
+  lastUpdated: string | null;
 };
 
 export type BridgeActivityKind = "fill" | "cancel" | "placed" | "stop-moved";
@@ -147,5 +170,7 @@ export type TradeZeroFeed = {
   positions: TzPosition[];
   pnl: TzPnl;
   orders: TzOrder[];
+  /** Finished orders from today; absent in older/home-computer snapshots (treated as []). */
+  doneOrders?: TzDoneOrder[];
   bridge: BridgeInfo;
 };

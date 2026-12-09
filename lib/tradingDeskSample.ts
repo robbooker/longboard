@@ -137,6 +137,7 @@ export function sampleTradeZeroFeed(now: Date = new Date()): TradeZeroFeed {
       ...order,
       createdDate: at(placed, now),
     })),
+    doneOrders: [],
     bridge: {
       updatedAt: new Date(now.getTime() - SAMPLE_AGE_MS).toISOString(),
       source: "home computer",
