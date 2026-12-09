@@ -9,7 +9,7 @@ vi.mock("@/lib/chatAuth", () => ({ requireChatUser: authMock }));
 vi.mock("@/lib/deskStripServer", () => ({ loadDeskStrip: loadDeskStripMock }));
 
 import { GET } from "@/app/api/chat/desk-strip/route";
-import { CHAT_OWNER_ENV } from "@/lib/chatOwner";
+import { CHAT_OWNER_ENV, isChatAdminBrowser } from "@/lib/chatOwner";
 import type { GainersTableDbRow } from "@/lib/chatGainersFacts";
 import type { GainersSnapshot } from "@/lib/chatGainersQuotes";
 import type { TradeZeroFeed } from "@/lib/tradeZeroFeed";
@@ -142,6 +142,16 @@ describe("NEON-589 desk strip guard (GET /api/chat/desk-strip)", () => {
   it("fails closed with 404 when CHAT_OWNER_ACCOUNT_ID is unset", async () => {
     vi.stubEnv(CHAT_OWNER_ENV, "");
     authMock.mockResolvedValue(robAuth);
+    const res = await GET();
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "not_found" });
+    expect(loadDeskStripMock).not.toHaveBeenCalled();
+  });
+
+  it("#617 stays owner-only: still returns 404 for a non-owner admin browser sign-in", async () => {
+    const otherAdmin = { ...robAuth, user: { ...robAuth.user, id: OTHER_ADMIN } };
+    expect(isChatAdminBrowser(otherAdmin)).toBe(true);
+    authMock.mockResolvedValue(otherAdmin);
     const res = await GET();
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: "not_found" });

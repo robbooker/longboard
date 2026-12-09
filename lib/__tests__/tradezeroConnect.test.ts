@@ -3,18 +3,24 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { auth, relayReadMock, connStore } = vi.hoisted(() => ({
-  auth: vi.fn(),
-  relayReadMock: vi.fn(),
-  connStore: {
+const { auth, relayReadMock, readConnectionMock, readDeskSnapshotMock, connStore } = vi.hoisted(() => {
+  const connStore = {
     rows: new Map<string, Record<string, unknown>>(),
     deleted: 0,
     updates: [] as Array<Record<string, unknown>>,
     nextUpdateResult: null as "saved" | "stale" | "unavailable" | null,
-  },
-}));
+  };
+  return {
+    auth: vi.fn(),
+    relayReadMock: vi.fn(),
+    readConnectionMock: vi.fn(async (userId: string) => connStore.rows.get(userId) ?? null),
+    readDeskSnapshotMock: vi.fn(async (): Promise<{ feed: Record<string, unknown>; receivedAt: string } | null> => null),
+    connStore,
+  };
+});
 
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: auth }));
+vi.mock("@/lib/tradingDeskStore", () => ({ readDeskSnapshot: readDeskSnapshotMock }));
 vi.mock("@/lib/tradeZeroRelay", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/tradeZeroRelay")>();
   return {
@@ -26,7 +32,7 @@ vi.mock("@/lib/tradeZeroStore", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/tradeZeroStore")>();
   return {
     ...actual,
-    readTradeZeroConnection: async (userId: string) => connStore.rows.get(userId) ?? null,
+    readTradeZeroConnection: readConnectionMock,
     updateTradeZeroConnection: async (userId: string, generation: string, patch: Record<string, unknown>) => {
       connStore.updates.push({ userId, generation, ...patch });
       if (connStore.nextUpdateResult) {
@@ -110,6 +116,18 @@ const rob = {
   access: adminAccess,
   serverSession: false,
 };
+const otherAdmin = {
+  ok: true as const,
+  user: { id: OTHER, email: "admin2@example.test", role: "admin" as const },
+  access: adminAccess,
+  serverSession: false,
+};
+const plainMember = {
+  ok: true as const,
+  user: { id: "88b3e210-0000-4000-8000-0000000000cc", email: "member@example.test", role: "user" as const },
+  access: memberAccess,
+  serverSession: false,
+};
 
 beforeEach(() => {
   vi.stubEnv(CHAT_OWNER_ENV, ROB);
@@ -117,6 +135,9 @@ beforeEach(() => {
   vi.stubEnv(TRADEZERO_RELAY_SHARED_KEY_ENV, SHARED_KEY);
   auth.mockResolvedValue(rob);
   relayReadMock.mockReset();
+  readConnectionMock.mockClear();
+  readDeskSnapshotMock.mockReset();
+  readDeskSnapshotMock.mockResolvedValue(null);
   connStore.rows.clear();
   connStore.deleted = 0;
   connStore.updates = [];
@@ -130,16 +151,20 @@ afterEach(() => {
   invalidateTradeZeroDeskCache();
 });
 
-describe("#612 gate: canConnectTradeZero", () => {
-  it("delegates to isChatOwner: allows owner browser sign-in only", () => {
+describe("#612/#617 gate: canConnectTradeZero", () => {
+  it("allows owner and admin browser sign-ins only; refuses members, bots, and tokens", () => {
     const env = { [CHAT_OWNER_ENV]: ROB };
     expect(canConnectTradeZero(rob, env)).toBe(true);
-    expect(canConnectTradeZero({ ...rob, user: { id: OTHER } }, env)).toBe(false);
+    expect(canConnectTradeZero({ ...rob, user: { id: OTHER } }, env)).toBe(true);
     expect(canConnectTradeZero({ ...rob, access: memberAccess }, env)).toBe(false);
+    expect(canConnectTradeZero(plainMember, env)).toBe(false);
     expect(canConnectTradeZero({ ...rob, apiToken: true }, env)).toBe(false);
+    expect(canConnectTradeZero({ ...otherAdmin, apiToken: true }, env)).toBe(false);
     expect(canConnectTradeZero({ ...rob, agent: { id: "a1" } }, env)).toBe(false);
+    expect(canConnectTradeZero({ ...otherAdmin, agent: { id: "a1" } }, env)).toBe(false);
     expect(canConnectTradeZero({ ...rob, access: { ...adminAccess, botRooms: ["social"] } }, env)).toBe(false);
-    expect(canConnectTradeZero(rob, {})).toBe(false);
+    expect(canConnectTradeZero(rob, {})).toBe(true);
+    expect(canConnectTradeZero(plainMember, {})).toBe(false);
   });
 });
 
@@ -249,15 +274,29 @@ describe("#612 GET /api/trading-desk/tradezero/connect", () => {
     expect(setCookie.toLowerCase()).toContain("samesite=lax");
   });
 
-  it("returns 404 for non-owners or when relay settings are missing, and 400 on bad env", async () => {
+  it("allows another admin browser sign-in, returns 404 for members/bots/tokens or missing relay settings, and 400 on bad env", async () => {
     expect(
       (await connectGET(new NextRequest("https://chat.robbooker.com/api/trading-desk/tradezero/connect?env=margin"))).status,
     ).toBe(400);
 
-    auth.mockResolvedValue({ ...rob, user: { ...rob.user, id: OTHER } });
+    // Another admin browser sign-in is allowed and gets the same 302 redirect as the owner
+    auth.mockResolvedValue(otherAdmin);
     expect(
       (await connectGET(new NextRequest("https://chat.robbooker.com/api/trading-desk/tradezero/connect?env=paper"))).status,
-    ).toBe(404);
+    ).toBe(302);
+
+    // Non-admin member, bot, personal API token, and agent token are refused with 404
+    for (const refused of [
+      plainMember,
+      { ...rob, access: { ...adminAccess, botRooms: ["social"] } },
+      { ...rob, apiToken: true },
+      { ...rob, agent: { id: "a1" } },
+    ]) {
+      auth.mockResolvedValue(refused);
+      expect(
+        (await connectGET(new NextRequest("https://chat.robbooker.com/api/trading-desk/tradezero/connect?env=paper"))).status,
+      ).toBe(404);
+    }
 
     auth.mockResolvedValue(rob);
     vi.stubEnv(TRADEZERO_RELAY_URL_ENV, "");
@@ -865,6 +904,182 @@ describe("#612 cache, parallel reads, reconnect handling, account picker, and di
     expect(body.tradezero.status).toBe("connected");
     expect(body.desk.feedErrors).toContain(TRADEZERO_UNAVAILABLE_NOTE);
     expect(connStore.rows.get(ROB)?.status).toBe("connected");
+  });
+
+  it("#617 GET /api/chat/trading-desk serves sample (never the owner's snapshot) to a non-owner admin whose connection needs reconnect", async () => {
+    const ownerSnapshot = {
+      receivedAt: "2026-12-09T15:00:00.000Z",
+      feed: {
+        sample: false,
+        account: {
+          accountStatus: "Active",
+          accountType: "Live",
+          availableCash: 99999,
+          buyingPower: 199998,
+          equity: 123456,
+          leverage: 2,
+          overnightBp: null,
+          totalLocateCosts: null,
+          sharesTraded: 0,
+        },
+        positions: [{ positionId: "OWNERONLY", symbol: "OWNERONLY", shares: 500, side: "Long", priceAvg: 12.34 }],
+        pnl: {
+          accountValue: 123456,
+          exposure: 6170,
+          dayPnl: 777,
+          dayUnrealized: 777,
+          totalUnrealized: 777,
+          pnl: [{ positionId: "OWNERONLY", unrealizedPnL: 777, exposure: 6170, dayPnl: 777 }],
+        },
+        orders: [],
+        bridge: {
+          updatedAt: "2026-12-09T15:00:00.000Z",
+          source: "home computer",
+          automation: "off",
+          positions: {},
+          activity: [],
+        },
+      },
+    };
+    readDeskSnapshotMock.mockResolvedValue(ownerSnapshot);
+
+    // Case 1: non-owner admin's stored connection already has status === "reconnect"
+    connStore.rows.set(OTHER, {
+      userId: OTHER,
+      env: "paper",
+      sealed: "v1.other.reconnect.sealed",
+      accessExpiresAt: null,
+      accountId: "OTHER-ACC-1",
+      status: "reconnect",
+      generation: GEN_1,
+      createdAt: "2026-12-09T00:00:00Z",
+      updatedAt: "2026-12-09T00:00:00Z",
+    });
+    auth.mockResolvedValue(otherAdmin);
+    const storedReconnectRes = await deskGET();
+    expect(storedReconnectRes.status).toBe(200);
+    const storedReconnectBody = await storedReconnectRes.json();
+    expect(storedReconnectBody.desk.sample).toBe(true);
+    expect(storedReconnectBody.tradezero).toMatchObject({
+      configured: true,
+      connected: true,
+      status: "reconnect",
+      source: "sample",
+    });
+    expect(JSON.stringify(storedReconnectBody)).not.toContain("OWNERONLY");
+    expect(readDeskSnapshotMock).not.toHaveBeenCalled();
+
+    // Case 2: non-owner admin's connection transitions to reconnect during refresh
+    connStore.rows.set(OTHER, {
+      userId: OTHER,
+      env: "paper",
+      sealed: "v1.other.connected.sealed",
+      accessExpiresAt: null,
+      accountId: "OTHER-ACC-1",
+      status: "connected",
+      generation: GEN_2,
+      createdAt: "2026-12-09T00:00:00Z",
+      updatedAt: "2026-12-09T00:00:00Z",
+    });
+    relayReadMock.mockResolvedValueOnce({ ok: false, reconnect: true, status: 401 });
+    const refreshReconnectRes = await deskGET();
+    expect(refreshReconnectRes.status).toBe(200);
+    const refreshReconnectBody = await refreshReconnectRes.json();
+    expect(refreshReconnectBody.desk.sample).toBe(true);
+    expect(refreshReconnectBody.tradezero).toMatchObject({
+      configured: true,
+      connected: true,
+      status: "reconnect",
+      source: "sample",
+    });
+    expect(JSON.stringify(refreshReconnectBody)).not.toContain("OWNERONLY");
+    expect(readDeskSnapshotMock).not.toHaveBeenCalled();
+
+    // Owner in reconnect state still falls back to the stored home-computer snapshot
+    connStore.rows.set(ROB, {
+      userId: ROB,
+      env: "live",
+      sealed: "v1.rob.reconnect.sealed",
+      accessExpiresAt: null,
+      accountId: "ROB-ACC-1",
+      status: "reconnect",
+      generation: GEN_1,
+      createdAt: "2026-12-09T00:00:00Z",
+      updatedAt: "2026-12-09T00:00:00Z",
+    });
+    auth.mockResolvedValue(rob);
+    const ownerReconnectRes = await deskGET();
+    expect(ownerReconnectRes.status).toBe(200);
+    const ownerReconnectBody = await ownerReconnectRes.json();
+    expect(ownerReconnectBody.desk.sample).toBe(false);
+    expect(ownerReconnectBody.tradezero).toMatchObject({ status: "reconnect", source: "home-computer" });
+    expect(ownerReconnectBody.desk.positions[0].symbol).toBe("OWNERONLY");
+  });
+
+  it("#617 never reads one admin's TradeZero connection for another: reads by auth.user.id", async () => {
+    connStore.rows.set(ROB, {
+      userId: ROB,
+      env: "live",
+      sealed: "v1.rob.private.sealed",
+      accessExpiresAt: null,
+      accountId: "ROB-LIVE-1",
+      status: "connected",
+      generation: GEN_1,
+      createdAt: "2026-12-09T00:00:00Z",
+      updatedAt: "2026-12-09T00:00:00Z",
+    });
+
+    // Other admin with no connection of their own -> reads by OTHER, never ROB, gets sample
+    auth.mockResolvedValue(otherAdmin);
+    const disconnectedRes = await deskGET();
+    expect(disconnectedRes.status).toBe(200);
+    expect(readConnectionMock).toHaveBeenCalledWith(OTHER);
+    expect(readConnectionMock).not.toHaveBeenCalledWith(ROB);
+    expect(relayReadMock).not.toHaveBeenCalled();
+    const disconnectedBody = await disconnectedRes.json();
+    expect(disconnectedBody.desk.sample).toBe(true);
+    expect(disconnectedBody.tradezero).toMatchObject({ connected: false, status: "disconnected", source: "sample" });
+    expect(JSON.stringify(disconnectedBody)).not.toContain("ROB-LIVE-1");
+
+    // Once the other admin connects their own account, the route reads OTHER's connection only
+    readConnectionMock.mockClear();
+    connStore.rows.set(OTHER, {
+      userId: OTHER,
+      env: "paper",
+      sealed: "v1.other.own.sealed",
+      accessExpiresAt: null,
+      accountId: "OTHER-PAPER-1",
+      status: "connected",
+      generation: GEN_2,
+      createdAt: "2026-12-09T00:00:00Z",
+      updatedAt: "2026-12-09T00:00:00Z",
+    });
+    relayReadMock.mockImplementation(async ({ sealed, path }: { sealed: string; path: string }) => {
+      expect(sealed).toBe("v1.other.own.sealed");
+      if (path === "/v1/api/accounts") {
+        return { ok: true, status: 200, data: [{ account: "OTHER-PAPER-1", accountType: "Paper", equity: 5000 }] };
+      }
+      if (path.startsWith("/v1/api/account/")) {
+        return { ok: true, status: 200, data: { equity: 5000, buyingPower: 20000, accountType: "Paper" } };
+      }
+      if (path.endsWith("/pnl")) return { ok: true, status: 200, data: { dayPnl: 42 } };
+      return { ok: true, status: 200, data: [] };
+    });
+
+    const ownRes = await deskGET();
+    expect(ownRes.status).toBe(200);
+    expect(readConnectionMock).toHaveBeenCalledWith(OTHER);
+    expect(readConnectionMock).not.toHaveBeenCalledWith(ROB);
+    const ownBody = await ownRes.json();
+    expect(ownBody.desk.sample).toBe(false);
+    expect(ownBody.tradezero).toMatchObject({
+      connected: true,
+      status: "connected",
+      env: "paper",
+      accountId: "OTHER-PAPER-1",
+      source: "tradezero",
+    });
+    expect(ownBody.desk.account.dayPnl).toBe(42);
   });
 });
 

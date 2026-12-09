@@ -398,10 +398,24 @@ const GEN_2 = "22222222-2222-4222-8222-222222222222";
 const SHARED_KEY = "test-relay-shared-key";
 const RELAY_URL = "https://relay.example.test";
 
+const adminAccess = { longboard: true, boardroom: true, shortscout: false, admin: true };
+const memberAccess = { longboard: true, boardroom: true, shortscout: false, admin: false };
 const rob = {
   ok: true as const,
   user: { id: ROB, email: "rob@example.test", role: "admin" as const },
-  access: { longboard: true, boardroom: true, shortscout: false, admin: true },
+  access: adminAccess,
+  serverSession: false,
+};
+const otherAdmin = {
+  ok: true as const,
+  user: { id: OTHER, email: "admin2@example.test", role: "admin" as const },
+  access: adminAccess,
+  serverSession: false,
+};
+const plainMember = {
+  ok: true as const,
+  user: { id: "88b3e210-0000-4000-8000-0000000000cc", email: "member@example.test", role: "user" as const },
+  access: memberAccess,
   serverSession: false,
 };
 
@@ -1476,24 +1490,54 @@ describe("#613 Fix 6: Route checks fail closed", () => {
 });
 
 describe("#613 gates, seal rotation, and source safety checks", () => {
-  it("gates all trading routes with canTradeTradeZero (404 for non-owners, 403 for bad origin) and persists rotated sealed tokens", async () => {
+  it("gates all trading routes with canTradeTradeZero (allows owner and admin browser sign-in, 404 for members/bots/tokens, 403 for bad origin) and persists rotated sealed tokens", async () => {
     expect(canTradeTradeZero(rob, { [CHAT_OWNER_ENV]: ROB })).toBe(true);
-    expect(canTradeTradeZero({ ...rob, user: { id: OTHER } }, { [CHAT_OWNER_ENV]: ROB })).toBe(false);
+    expect(canTradeTradeZero(otherAdmin, { [CHAT_OWNER_ENV]: ROB })).toBe(true);
+    expect(canTradeTradeZero(plainMember, { [CHAT_OWNER_ENV]: ROB })).toBe(false);
+    expect(canTradeTradeZero({ ...rob, access: { ...adminAccess, botRooms: ["social"] } }, { [CHAT_OWNER_ENV]: ROB })).toBe(false);
+    expect(canTradeTradeZero({ ...rob, apiToken: true }, { [CHAT_OWNER_ENV]: ROB })).toBe(false);
+    expect(canTradeTradeZero({ ...rob, agent: { id: "agent-1" } }, { [CHAT_OWNER_ENV]: ROB })).toBe(false);
 
-    auth.mockResolvedValue({ ...rob, user: { ...rob.user, id: OTHER } });
-    expect((await routesGET(new NextRequest("https://chat.robbooker.com/api/trading-desk/tradezero/routes"))).status).toBe(404);
-    expect(
-      (await orderPOST(sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order", { method: "POST", body: "{}" }))).status,
-    ).toBe(404);
-    expect(
-      (await orderGET(new NextRequest("https://chat.robbooker.com/api/trading-desk/tradezero/order/rb-1"), { params: Promise.resolve({ clientOrderId: "rb-1" }) })).status,
-    ).toBe(404);
-    expect(
-      (await orderDELETE(sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order/rb-1", { method: "DELETE" }), { params: Promise.resolve({ clientOrderId: "rb-1" }) })).status,
-    ).toBe(404);
-    expect(
-      (await cancelAllPOST(sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/orders/cancel-all", { method: "POST", body: "{}" }))).status,
-    ).toBe(404);
+    // Another admin browser sign-in passes the gate (same 409 not_connected as owner before connecting)
+    for (const allowed of [rob, otherAdmin]) {
+      auth.mockResolvedValue(allowed);
+      expect((await routesGET(new NextRequest("https://chat.robbooker.com/api/trading-desk/tradezero/routes"))).status).toBe(409);
+      expect(
+        (await orderPOST(sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order", { method: "POST", body: "{}" }))).status,
+      ).toBe(409);
+      expect(
+        (await orderGET(new NextRequest("https://chat.robbooker.com/api/trading-desk/tradezero/order/rb-1"), { params: Promise.resolve({ clientOrderId: "rb-1" }) })).status,
+      ).toBe(409);
+      expect(
+        (await orderDELETE(sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order/rb-1", { method: "DELETE" }), { params: Promise.resolve({ clientOrderId: "rb-1" }) })).status,
+      ).toBe(409);
+      expect(
+        (await cancelAllPOST(sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/orders/cancel-all", { method: "POST", body: "{}" }))).status,
+      ).toBe(409);
+    }
+
+    // Plain member, bot account, personal API token, and agent token -> 404 on every trading route
+    for (const refused of [
+      plainMember,
+      { ...rob, access: { ...adminAccess, botRooms: ["social"] } },
+      { ...rob, apiToken: true },
+      { ...rob, agent: { id: "agent-1" } },
+    ]) {
+      auth.mockResolvedValue(refused);
+      expect((await routesGET(new NextRequest("https://chat.robbooker.com/api/trading-desk/tradezero/routes"))).status).toBe(404);
+      expect(
+        (await orderPOST(sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order", { method: "POST", body: "{}" }))).status,
+      ).toBe(404);
+      expect(
+        (await orderGET(new NextRequest("https://chat.robbooker.com/api/trading-desk/tradezero/order/rb-1"), { params: Promise.resolve({ clientOrderId: "rb-1" }) })).status,
+      ).toBe(404);
+      expect(
+        (await orderDELETE(sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order/rb-1", { method: "DELETE" }), { params: Promise.resolve({ clientOrderId: "rb-1" }) })).status,
+      ).toBe(404);
+      expect(
+        (await cancelAllPOST(sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/orders/cancel-all", { method: "POST", body: "{}" }))).status,
+      ).toBe(404);
+    }
 
     // Cross-origin POST is rejected with 403
     auth.mockResolvedValue(rob);
@@ -1804,16 +1848,36 @@ describe("#613 Round 3 Gap A: Server-side unconfirmed-order block, reconcile, cl
     );
     expect(badOrigin.status).toBe(403);
 
-    // Non-owner -> 404
-    auth.mockResolvedValueOnce({ ...rob, user: { ...rob.user, id: OTHER } });
-    const nonOwner = await clearPOST(
+    // Another admin browser sign-in passes the gate (409 not_connected on their own id; owner's row untouched)
+    auth.mockResolvedValueOnce(otherAdmin);
+    const otherAdminClear = await clearPOST(
       sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order/rb-to-clear/clear", {
         method: "POST",
         body: JSON.stringify({ accountId: "PAPER-1", generation: GEN_1 }),
       }),
       { params: Promise.resolve({ clientOrderId: "rb-to-clear" }) },
     );
-    expect(nonOwner.status).toBe(404);
+    expect(otherAdminClear.status).toBe(409);
+    expect((await otherAdminClear.json()).error).toBe("not_connected");
+    expect(row.resultStatus).toBe("unresolved");
+
+    // Plain member, bot, personal API token, and agent token -> 404
+    for (const refused of [
+      plainMember,
+      { ...rob, access: { ...adminAccess, botRooms: ["social"] } },
+      { ...rob, apiToken: true },
+      { ...rob, agent: { id: "agent-1" } },
+    ]) {
+      auth.mockResolvedValueOnce(refused);
+      const denied = await clearPOST(
+        sameOriginReq("https://chat.robbooker.com/api/trading-desk/tradezero/order/rb-to-clear/clear", {
+          method: "POST",
+          body: JSON.stringify({ accountId: "PAPER-1", generation: GEN_1 }),
+        }),
+        { params: Promise.resolve({ clientOrderId: "rb-to-clear" }) },
+      );
+      expect(denied.status).toBe(404);
+    }
 
     // Wrong generation -> 409 account_mismatch (row unchanged)
     const wrongGen = await clearPOST(
@@ -2666,16 +2730,35 @@ describe("#615 Replace open order route (POST /api/trading-desk/tradezero/order/
     );
     expect(badOrigin.status).toBe(403);
 
-    // Non-owner -> 404, 0 relay calls
-    auth.mockResolvedValueOnce({ ...rob, user: { ...rob.user, id: OTHER } });
-    const nonOwner = await replacePOST(
+    // Another admin browser sign-in passes the gate (409 not_connected on their own id, 0 relay calls)
+    auth.mockResolvedValueOnce(otherAdmin);
+    const otherAdminReplace = await replacePOST(
       sameOriginReq(replaceUrl(), {
         method: "POST",
         body: makePlaceBody({ clientOrderId: "rb-new-1" }),
       }),
       { params: Promise.resolve({ clientOrderId: "rb-old-1" }) },
     );
-    expect(nonOwner.status).toBe(404);
+    expect(otherAdminReplace.status).toBe(409);
+    expect((await otherAdminReplace.json()).error).toBe("not_connected");
+
+    // Plain member, bot, personal API token, and agent token -> 404, 0 relay calls
+    for (const refused of [
+      plainMember,
+      { ...rob, access: { ...adminAccess, botRooms: ["social"] } },
+      { ...rob, apiToken: true },
+      { ...rob, agent: { id: "agent-1" } },
+    ]) {
+      auth.mockResolvedValueOnce(refused);
+      const denied = await replacePOST(
+        sameOriginReq(replaceUrl(), {
+          method: "POST",
+          body: makePlaceBody({ clientOrderId: "rb-new-1" }),
+        }),
+        { params: Promise.resolve({ clientOrderId: "rb-old-1" }) },
+      );
+      expect(denied.status).toBe(404);
+    }
 
     // Wrong generation -> 409, 0 relay calls
     const wrongGen = await replacePOST(
