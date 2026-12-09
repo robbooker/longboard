@@ -399,6 +399,7 @@ function OrderTicket({
   const [tifManuallyPicked, setTifManuallyPicked] = useState(false);
   const [route, setRoute] = useState(env === "paper" ? "PAPER" : "");
   const [routeManuallyPicked, setRouteManuallyPicked] = useState(false);
+  const [editingSeenExecuted, setEditingSeenExecuted] = useState<number>(0);
 
   const [reviewSnapshot, setReviewSnapshot] = useState<OrderReviewSnapshot | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -429,6 +430,7 @@ function OrderTicket({
     setFeedback(null);
 
     if (ticketFill.kind === "position") {
+      setEditingSeenExecuted(0);
       setAction(ticketFill.fill.action);
       setSymbol(ticketFill.fill.symbol);
       setShares(ticketFill.fill.shares);
@@ -436,6 +438,7 @@ function OrderTicket({
     }
 
     const { draft } = ticketFill;
+    setEditingSeenExecuted(draft.seenExecuted);
     setAction(draft.action);
     setSymbol(draft.symbol);
     setShares(draft.shares);
@@ -448,6 +451,12 @@ function OrderTicket({
       setRouteManuallyPicked(true);
     }
   }, [ticketFill]);
+
+  useEffect(() => {
+    if (!editingOrderId) {
+      setEditingSeenExecuted(0);
+    }
+  }, [editingOrderId]);
 
   // Keep client unresolved state in sync with the server's authoritative `unconfirmedOrder` field.
   useEffect(() => {
@@ -803,7 +812,9 @@ function OrderTicket({
       accountId,
       generation,
       env,
-      ...(editingOrderId ? { replaceOrderId: editingOrderId } : {}),
+      ...(editingOrderId
+        ? { replaceOrderId: editingOrderId, replaceSeenExecuted: editingSeenExecuted }
+        : {}),
     });
   };
 
@@ -833,6 +844,7 @@ function OrderTicket({
               accountId: reviewSnapshot.accountId,
               generation: reviewSnapshot.generation,
               order: reviewSnapshot.order,
+              seenExecuted: reviewSnapshot.replaceSeenExecuted ?? 0,
             }),
           },
         );

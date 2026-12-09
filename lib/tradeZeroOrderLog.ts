@@ -81,6 +81,7 @@ export type ReserveTradeZeroPlaceOrderEntry = {
   stopPrice?: number | null;
   timeInForce: string;
   route: string;
+  resultText?: string | null;
 };
 
 export type ReserveTradeZeroPlaceOrderResult =
@@ -95,6 +96,7 @@ export type UpdateTradeZeroPlaceOrderPatch = {
   resultText?: string | null;
   httpStatus?: number | null;
   tzClientOrderId?: string | null;
+  quantity?: number | null;
 };
 
 function cleanText(value: string | null | undefined, max = 500): string | null {
@@ -254,7 +256,7 @@ export async function reserveTradeZeroPlaceOrder(
         time_in_force: cleanText(entry.timeInForce, 32),
         route: cleanText(entry.route, 32),
         result_status: "sending",
-        result_text: null,
+        result_text: cleanText(entry.resultText, 500),
         http_status: null,
       })
       .select("id")
@@ -343,6 +345,10 @@ export async function updateTradeZeroPlaceOrderLog(
     };
     if (patch.tzClientOrderId !== undefined) {
       update.tz_client_order_id = cleanText(patch.tzClientOrderId, 64);
+    }
+    if (patch.quantity !== undefined) {
+      update.quantity =
+        typeof patch.quantity === "number" && Number.isSafeInteger(patch.quantity) ? patch.quantity : null;
     }
     const { error } = await db.from(TABLE).update(update).eq("id", id);
     if (error) {

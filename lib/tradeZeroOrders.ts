@@ -725,6 +725,8 @@ export type OpenOrderTicketInput = {
   timeInForce?: string | null;
   qty?: number;
   orderQuantity?: number;
+  filled?: number;
+  executed?: number | null;
   remaining?: number;
   leavesQuantity?: number | null;
   limitPrice?: number | null;
@@ -736,6 +738,7 @@ export type OpenOrderTicketInput = {
 
 export type OrderTicketDraft = {
   editingOrderId: string;
+  seenExecuted: number;
   action: TradeZeroTraderAction;
   symbol: string;
   shares: string;
@@ -845,8 +848,30 @@ export function openOrderToTicketDraft(order: OpenOrderTicketInput): OrderTicket
   const rawRoute = (order.route ?? "").trim();
   const route = rawRoute && rawRoute !== "—" ? rawRoute : "";
 
+  const totalQty =
+    typeof order.qty === "number" && Number.isFinite(order.qty) && order.qty >= 0
+      ? order.qty
+      : typeof order.orderQuantity === "number" && Number.isFinite(order.orderQuantity) && order.orderQuantity >= 0
+        ? order.orderQuantity
+        : null;
+  const remQty =
+    typeof order.remaining === "number" && Number.isFinite(order.remaining) && order.remaining >= 0
+      ? order.remaining
+      : typeof order.leavesQuantity === "number" && Number.isFinite(order.leavesQuantity) && order.leavesQuantity >= 0
+        ? order.leavesQuantity
+        : null;
+  const seenExecuted =
+    typeof order.filled === "number" && Number.isFinite(order.filled) && order.filled >= 0
+      ? Math.round(order.filled)
+      : typeof order.executed === "number" && Number.isFinite(order.executed) && order.executed >= 0
+        ? Math.round(order.executed)
+        : totalQty !== null && remQty !== null
+          ? Math.max(0, Math.round(totalQty - remQty))
+          : 0;
+
   return {
     editingOrderId,
+    seenExecuted,
     action,
     symbol,
     shares,
@@ -1263,6 +1288,7 @@ export const EXPLICIT_PRE_SEND_REFUSAL_CODES = new Set([
   "invalid_open_close",
   "invalid_order_type",
   "invalid_quantity",
+  "invalid_seen_executed",
   "invalid_tif",
   "invalid_client_order_id",
   "invalid_route",
@@ -1666,6 +1692,8 @@ export type OrderReviewSnapshot = {
   env: "paper" | "live" | "unknown";
   /** Present when reviewing a replacement of an open order. */
   replaceOrderId?: string;
+  /** Executed/filled shares of the old order as shown when Edit was pressed. */
+  replaceSeenExecuted?: number;
 };
 
 /** True when the desk's active accountId or connection generation no longer matches a captured snapshot. */

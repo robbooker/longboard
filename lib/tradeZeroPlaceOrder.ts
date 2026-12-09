@@ -234,30 +234,28 @@ export type PlaceOrderExecutionResult =
       body: Record<string, unknown>;
     };
 
+export type ReservePlacementResult =
+  | { kind: "reserved"; reservedId: number }
+  | { kind: "already_handled"; result: PlaceOrderExecutionResult };
+
 /**
- * Reserves `(user_id, client_order_id)` in `chat_tradezero_order_log`, sends `action: "place"`
- * to the relay, updates the reserved log row, and runs the uncertain -> getOrder lookup flow
- * whenever placement confirmation is ambiguous (never auto-resends).
+ * Reserves `(user_id, client_order_id)` in `chat_tradezero_order_log` (status `sending`) BEFORE
+ * calling the relay. Fails closed if the log table is unavailable; handles one-unconfirmed-per-user
+ * blocks (`blocked`) and duplicate `clientOrderId` retries (`duplicate`).
  */
-export async function executeTradeZeroOrderPlacement(params: {
+export async function reserveTradeZeroOrderPlacement(params: {
   userId: string;
   connection: TradeZeroConnection & { accountId: string };
   order: ValidatedTradeZeroOrder;
   requestHash: string;
   sealTracker: SealTracker;
   config: TradeZeroRelayConfig;
+  initialResultText?: string | null;
   formatUnresolvedMessage?: (clientOrderId: string) => string;
-  formatReconnectLookupMessage?: (clientOrderId: string) => string;
-}): Promise<PlaceOrderExecutionResult> {
+}): Promise<ReservePlacementResult> {
   const { userId, connection, order, requestHash, sealTracker, config } = params;
   const unresolvedMessageFor = params.formatUnresolvedMessage ?? formatUnresolvedOrderBannerMessage;
-  const reconnectLookupMessageFor =
-    params.formatReconnectLookupMessage ??
-    (() =>
-      "TradeZero session expired while checking order status. Reconnect and check Open orders before placing again.");
 
-  // Reserve (user_id, client_order_id) in the audit log BEFORE calling the relay.
-  // Fails closed if the log table is unavailable; prevents duplicate placements for the same ID.
   const reservation = await reserveTradeZeroPlaceOrder({
     userId,
     env: connection.env,
@@ -273,13 +271,17 @@ export async function executeTradeZeroOrderPlacement(params: {
     stopPrice: order.stopPrice ?? null,
     timeInForce: order.timeInForce,
     route: order.route,
+    ...(params.initialResultText !== undefined ? { resultText: params.initialResultText } : {}),
   });
 
   if (reservation.status === "unavailable") {
     return {
-      kind: "pre_send_error",
-      httpStatus: 503,
-      body: { error: "order_log_unavailable", message: ORDER_LOG_UNAVAILABLE_MESSAGE },
+      kind: "already_handled",
+      result: {
+        kind: "pre_send_error",
+        httpStatus: 503,
+        body: { error: "order_log_unavailable", message: ORDER_LOG_UNAVAILABLE_MESSAGE },
+      },
     };
   }
 
@@ -289,18 +291,21 @@ export async function executeTradeZeroOrderPlacement(params: {
     const row = blocking.status === "found" ? blocking.row : null;
     const blockingId = row ? (row.clientOrderId ?? row.tzClientOrderId ?? "") : "";
     return {
-      kind: "pre_send_error",
-      httpStatus: 409,
-      body: {
-        error: "unconfirmed_order",
-        clientOrderId: blockingId,
-        accountId: row?.accountId ?? null,
-        env: row?.env ?? null,
-        symbol: row?.symbol ?? null,
-        side: row?.side ?? null,
-        quantity: row?.quantity ?? null,
-        createdAt: row?.createdAt ?? null,
-        message: formatUnresolvedOrderBannerMessage(blockingId),
+      kind: "already_handled",
+      result: {
+        kind: "pre_send_error",
+        httpStatus: 409,
+        body: {
+          error: "unconfirmed_order",
+          clientOrderId: blockingId,
+          accountId: row?.accountId ?? null,
+          env: row?.env ?? null,
+          symbol: row?.symbol ?? null,
+          side: row?.side ?? null,
+          quantity: row?.quantity ?? null,
+          createdAt: row?.createdAt ?? null,
+          message: formatUnresolvedOrderBannerMessage(blockingId),
+        },
       },
     };
   }
@@ -309,9 +314,12 @@ export async function executeTradeZeroOrderPlacement(params: {
     const existing = reservation.existing;
     if (!existing.requestHash || existing.requestHash !== requestHash) {
       return {
-        kind: "pre_send_error",
-        httpStatus: 409,
-        body: { error: "duplicate_client_order_id", message: DUPLICATE_ORDER_ID_MESSAGE },
+        kind: "already_handled",
+        result: {
+          kind: "pre_send_error",
+          httpStatus: 409,
+          body: { error: "duplicate_client_order_id", message: DUPLICATE_ORDER_ID_MESSAGE },
+        },
       };
     }
 
@@ -334,11 +342,14 @@ export async function executeTradeZeroOrderPlacement(params: {
       if (!lookupRes.ok && lookupRes.reconnect) {
         await sealTracker.markReconnect(lookupRes, "duplicate_lookup_reconnect");
         return {
-          kind: "rejected",
-          httpStatus: 401,
-          reconnect: true,
-          error: "reconnect_required",
-          message: "TradeZero session expired. Reconnect your account and try again.",
+          kind: "already_handled",
+          result: {
+            kind: "rejected",
+            httpStatus: 401,
+            reconnect: true,
+            error: "reconnect_required",
+            message: "TradeZero session expired. Reconnect your account and try again.",
+          },
         };
       }
       if (lookupRes.ok) {
@@ -359,12 +370,15 @@ export async function executeTradeZeroOrderPlacement(params: {
           });
           invalidateTradeZeroOrdersCache(userId);
           return {
-            kind: "confirmed",
-            httpStatus: 200,
-            deduplicated: true,
-            clientOrderId: finalId,
-            order: parsed,
-            outcome: { ...outcome, headline },
+            kind: "already_handled",
+            result: {
+              kind: "confirmed",
+              httpStatus: 200,
+              deduplicated: true,
+              clientOrderId: finalId,
+              order: parsed,
+              outcome: { ...outcome, headline },
+            },
           };
         }
       }
@@ -377,11 +391,14 @@ export async function executeTradeZeroOrderPlacement(params: {
         });
       }
       return {
-        kind: "unresolved",
-        httpStatus: 504,
-        deduplicated: true,
-        clientOrderId: effectiveId,
-        message: unresolvedMsg,
+        kind: "already_handled",
+        result: {
+          kind: "unresolved",
+          httpStatus: 504,
+          deduplicated: true,
+          clientOrderId: effectiveId,
+          message: unresolvedMsg,
+        },
       };
     }
 
@@ -407,29 +424,81 @@ export async function executeTradeZeroOrderPlacement(params: {
         lastUpdated: null,
       };
       return {
-        kind: "confirmed",
-        httpStatus: 200,
-        deduplicated: true,
-        clientOrderId: effectiveId,
-        order: syntheticOrder,
-        outcome: formatOrderOutcomeMessage(syntheticOrder),
+        kind: "already_handled",
+        result: {
+          kind: "confirmed",
+          httpStatus: 200,
+          deduplicated: true,
+          clientOrderId: effectiveId,
+          order: syntheticOrder,
+          outcome: formatOrderOutcomeMessage(syntheticOrder),
+        },
       };
     }
 
     const existingHttpStatus =
       existing.httpStatus && existing.httpStatus >= 400 && existing.httpStatus < 600 ? existing.httpStatus : 502;
     return {
-      kind: "rejected",
-      httpStatus: existingHttpStatus,
-      deduplicated: true,
-      clientOrderId: effectiveId,
-      error: existing.resultStatus || "order_failed",
-      message: existing.resultText || "TradeZero rejected the order request.",
+      kind: "already_handled",
+      result: {
+        kind: "rejected",
+        httpStatus: existingHttpStatus,
+        deduplicated: true,
+        clientOrderId: effectiveId,
+        error: existing.resultStatus || "order_failed",
+        message: existing.resultText || "TradeZero rejected the order request.",
+      },
     };
   }
 
-  // Send placement to TradeZero via relay and update the reserved log row.
-  const reservedId = reservation.id;
+  return { kind: "reserved", reservedId: reservation.id };
+}
+
+/**
+ * Reserves `(user_id, client_order_id)` in `chat_tradezero_order_log` (unless `reservedRowId`
+ * is already provided by the caller), sends `action: "place"` to the relay, updates the reserved
+ * log row, and runs the uncertain -> getOrder lookup flow whenever placement confirmation is
+ * ambiguous (never auto-resends).
+ */
+export async function executeTradeZeroOrderPlacement(params: {
+  userId: string;
+  connection: TradeZeroConnection & { accountId: string };
+  order: ValidatedTradeZeroOrder;
+  requestHash: string;
+  sealTracker: SealTracker;
+  config: TradeZeroRelayConfig;
+  /** Optional already-reserved place log row id (used by replace after reserving before cancel). */
+  reservedRowId?: number;
+  formatUnresolvedMessage?: (clientOrderId: string) => string;
+  formatReconnectLookupMessage?: (clientOrderId: string) => string;
+}): Promise<PlaceOrderExecutionResult> {
+  const { userId, connection, order, requestHash, sealTracker, config } = params;
+  const unresolvedMessageFor = params.formatUnresolvedMessage ?? formatUnresolvedOrderBannerMessage;
+  const reconnectLookupMessageFor =
+    params.formatReconnectLookupMessage ??
+    (() =>
+      "TradeZero session expired while checking order status. Reconnect and check Open orders before placing again.");
+
+  let reservedId: number;
+  if (params.reservedRowId !== undefined) {
+    reservedId = params.reservedRowId;
+  } else {
+    const reservation = await reserveTradeZeroOrderPlacement({
+      userId,
+      connection,
+      order,
+      requestHash,
+      sealTracker,
+      config,
+      formatUnresolvedMessage: params.formatUnresolvedMessage,
+    });
+    if (reservation.kind === "already_handled") {
+      return reservation.result;
+    }
+    reservedId = reservation.reservedId;
+  }
+
+  const quantityPatch = params.reservedRowId !== undefined ? { quantity: order.orderQuantity } : {};
 
   const resolveUncertainPlacement = async (uncertainParams: {
     lookupClientOrderId: string;
@@ -441,6 +510,7 @@ export async function executeTradeZeroOrderPlacement(params: {
       resultStatus: "uncertain",
       resultText: uncertainParams.reasonText,
       httpStatus: uncertainParams.initialHttpStatus,
+      ...quantityPatch,
     });
 
     const lookup = await lookupUncertainTradeZeroOrder({
@@ -472,6 +542,7 @@ export async function executeTradeZeroOrderPlacement(params: {
         resultStatus: "unresolved",
         resultText: msg,
         httpStatus: 401,
+        ...quantityPatch,
       });
       return {
         kind: "unresolved",
@@ -487,6 +558,7 @@ export async function executeTradeZeroOrderPlacement(params: {
       resultStatus: "unresolved",
       resultText: msg,
       httpStatus: 0,
+      ...quantityPatch,
     });
     return {
       kind: "unresolved",
@@ -515,6 +587,7 @@ export async function executeTradeZeroOrderPlacement(params: {
         resultStatus: "live_trading_off",
         resultText: msg,
         httpStatus: 403,
+        ...quantityPatch,
       });
       return {
         kind: "rejected",
@@ -532,6 +605,7 @@ export async function executeTradeZeroOrderPlacement(params: {
         resultStatus: "reconnect",
         resultText: msg,
         httpStatus: 401,
+        ...quantityPatch,
       });
       return {
         kind: "rejected",
@@ -574,6 +648,7 @@ export async function executeTradeZeroOrderPlacement(params: {
       resultStatus: res.error,
       resultText: message,
       httpStatus,
+      ...quantityPatch,
     });
     return {
       kind: "rejected",
@@ -602,6 +677,7 @@ export async function executeTradeZeroOrderPlacement(params: {
     resultText: parsedOrder.text ?? outcome.headline,
     httpStatus: res.status,
     tzClientOrderId: finalClientOrderId !== order.clientOrderId ? finalClientOrderId : null,
+    ...quantityPatch,
   });
 
   return {
