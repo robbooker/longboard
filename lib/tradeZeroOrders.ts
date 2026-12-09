@@ -1307,6 +1307,7 @@ export const EXPLICIT_PRE_SEND_REFUSAL_CODES = new Set([
   "live_trading_off",
   "unconfirmed_order",
   "duplicate_client_order_id",
+  "already_replacing",
   "reconnect_required",
 ]);
 

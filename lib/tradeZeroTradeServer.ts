@@ -253,7 +253,7 @@ export async function fetchPolygonReferencePrice(
 }
 
 export type UncertainLookupOutcome =
-  | { kind: "found"; order: TradeZeroOrderResult; attempts: number }
+  | { kind: "found"; order: TradeZeroOrderResult; attempts: number; reconciled?: boolean }
   | { kind: "unresolved"; attempts: number }
   | { kind: "reconnect"; attempts: number };
 
@@ -313,11 +313,12 @@ export async function lookupUncertainTradeZeroOrder(params: {
     if (res.status >= 200 && res.status < 300) {
       const parsed = parseTradeZeroOrderResult(res.data);
       if (parsed) {
+        let reconciled: boolean | undefined;
         if (params.userId) {
           const finalId = parsed.clientOrderId || params.clientOrderId;
           const outcome = formatOrderOutcomeMessage(parsed);
           const headline = outcome.headline === "Working" ? "Order is working" : outcome.headline;
-          await reconcileOrder({
+          const rec = await reconcileOrder({
             userId: params.userId,
             accountId: params.accountId,
             env: params.env,
@@ -327,8 +328,9 @@ export async function lookupUncertainTradeZeroOrder(params: {
             resultText: parsed.text ?? headline,
             httpStatus: 200,
           });
+          reconciled = rec === "updated";
         }
-        return { kind: "found", order: parsed, attempts: attempt };
+        return { kind: "found", order: parsed, attempts: attempt, ...(reconciled !== undefined ? { reconciled } : {}) };
       }
     }
   }

@@ -14,6 +14,7 @@ import {
   reserveTradeZeroPlaceOrder,
   updateTradeZeroPlaceOrderLog,
   writeTradeZeroOrderLog,
+  type TradeZeroReplaceHashContext,
 } from "@/lib/tradeZeroOrderLog";
 import {
   formatOrderOutcomeMessage,
@@ -74,8 +75,9 @@ export async function prepareTradeZeroOrderPlacement(params: {
   order: ValidatedTradeZeroOrder;
   sealTracker: SealTracker;
   config: TradeZeroRelayConfig;
+  replaceContext?: TradeZeroReplaceHashContext;
 }): Promise<PreparePlacementResult> {
-  const { userId, connection, order, sealTracker, config } = params;
+  const { userId, connection, order, sealTracker, config, replaceContext } = params;
 
   const refusalLogBase = {
     userId,
@@ -98,6 +100,7 @@ export async function prepareTradeZeroOrderPlacement(params: {
     order,
     accountId: connection.accountId,
     generation: connection.generation,
+    ...(replaceContext ? { replaceContext } : {}),
   });
 
   // Server-side unconfirmed-order gate BEFORE any relay call or reservation.
@@ -209,6 +212,7 @@ export type PlaceOrderExecutionResult =
       outcome: { kind: "ok" | "rejected" | "pending"; headline: string };
       deduplicated?: boolean;
       resolvedFromUncertain?: boolean;
+      finalStatusSaved?: boolean;
     }
   | {
       kind: "rejected";
@@ -219,6 +223,7 @@ export type PlaceOrderExecutionResult =
       deduplicated?: boolean;
       reconnect?: boolean;
       liveTradingOff?: boolean;
+      finalStatusSaved?: boolean;
     }
   | {
       kind: "unresolved";
@@ -227,6 +232,7 @@ export type PlaceOrderExecutionResult =
       message: string;
       deduplicated?: boolean;
       reconnect?: boolean;
+      finalStatusSaved?: boolean;
     }
   | {
       kind: "pre_send_error";
@@ -506,7 +512,7 @@ export async function executeTradeZeroOrderPlacement(params: {
     initialHttpStatus: number;
   }): Promise<PlaceOrderExecutionResult> => {
     invalidateTradeZeroOrdersCache(userId);
-    await updateTradeZeroPlaceOrderLog(reservedId, {
+    const uncertainSave = await updateTradeZeroPlaceOrderLog(reservedId, {
       resultStatus: "uncertain",
       resultText: uncertainParams.reasonText,
       httpStatus: uncertainParams.initialHttpStatus,
@@ -533,12 +539,13 @@ export async function executeTradeZeroOrderPlacement(params: {
         clientOrderId: finalId,
         order: lookup.order,
         outcome: { ...outcome, headline },
+        finalStatusSaved: Boolean(lookup.reconciled) || uncertainSave === "saved",
       };
     }
 
     if (lookup.kind === "reconnect") {
       const msg = reconnectLookupMessageFor(order.clientOrderId);
-      await updateTradeZeroPlaceOrderLog(reservedId, {
+      const saved = await updateTradeZeroPlaceOrderLog(reservedId, {
         resultStatus: "unresolved",
         resultText: msg,
         httpStatus: 401,
@@ -550,11 +557,12 @@ export async function executeTradeZeroOrderPlacement(params: {
         reconnect: true,
         clientOrderId: order.clientOrderId,
         message: msg,
+        finalStatusSaved: saved === "saved" || uncertainSave === "saved",
       };
     }
 
     const msg = unresolvedMessageFor(order.clientOrderId);
-    await updateTradeZeroPlaceOrderLog(reservedId, {
+    const saved = await updateTradeZeroPlaceOrderLog(reservedId, {
       resultStatus: "unresolved",
       resultText: msg,
       httpStatus: 0,
@@ -565,6 +573,7 @@ export async function executeTradeZeroOrderPlacement(params: {
       httpStatus: 504,
       clientOrderId: order.clientOrderId,
       message: msg,
+      finalStatusSaved: saved === "saved" || uncertainSave === "saved",
     };
   };
 
@@ -583,7 +592,7 @@ export async function executeTradeZeroOrderPlacement(params: {
   if (!res.ok) {
     if (res.liveTradingOff) {
       const msg = "Live trading is switched off on the order server.";
-      await updateTradeZeroPlaceOrderLog(reservedId, {
+      const saved = await updateTradeZeroPlaceOrderLog(reservedId, {
         resultStatus: "live_trading_off",
         resultText: msg,
         httpStatus: 403,
@@ -595,13 +604,14 @@ export async function executeTradeZeroOrderPlacement(params: {
         liveTradingOff: true,
         error: "live_trading_off",
         message: msg,
+        finalStatusSaved: saved === "saved",
       };
     }
 
     if (res.reconnect) {
       await sealTracker.markReconnect(res, "place_order_reconnect");
       const msg = "TradeZero session expired. Reconnect your account and try again.";
-      await updateTradeZeroPlaceOrderLog(reservedId, {
+      const saved = await updateTradeZeroPlaceOrderLog(reservedId, {
         resultStatus: "reconnect",
         resultText: msg,
         httpStatus: 401,
@@ -613,6 +623,7 @@ export async function executeTradeZeroOrderPlacement(params: {
         reconnect: true,
         error: "reconnect_required",
         message: msg,
+        finalStatusSaved: saved === "saved",
       };
     }
 
@@ -644,7 +655,7 @@ export async function executeTradeZeroOrderPlacement(params: {
         : res.status === 401
           ? "Session token refreshed; review and place the order again."
           : "TradeZero rejected the order request.");
-    await updateTradeZeroPlaceOrderLog(reservedId, {
+    const saved = await updateTradeZeroPlaceOrderLog(reservedId, {
       resultStatus: res.error,
       resultText: message,
       httpStatus,
@@ -655,6 +666,7 @@ export async function executeTradeZeroOrderPlacement(params: {
       httpStatus,
       error: res.error,
       message,
+      finalStatusSaved: saved === "saved",
     };
   }
 
@@ -672,7 +684,7 @@ export async function executeTradeZeroOrderPlacement(params: {
   const finalClientOrderId = parsedOrder.clientOrderId || order.clientOrderId;
   const outcome = formatOrderOutcomeMessage(parsedOrder);
 
-  await updateTradeZeroPlaceOrderLog(reservedId, {
+  const saved = await updateTradeZeroPlaceOrderLog(reservedId, {
     resultStatus: parsedOrder.orderStatus,
     resultText: parsedOrder.text ?? outcome.headline,
     httpStatus: res.status,
@@ -686,5 +698,6 @@ export async function executeTradeZeroOrderPlacement(params: {
     clientOrderId: finalClientOrderId,
     order: parsedOrder,
     outcome,
+    finalStatusSaved: saved === "saved",
   };
 }

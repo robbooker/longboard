@@ -131,6 +131,60 @@ vi.mock("@/lib/tradeZeroOrderLog", async (importOriginal) => {
       }
       return "saved" as const;
     }),
+    claimTradeZeroReplaceOrder: vi.fn(async (entry: Record<string, unknown>) => {
+      if (orderLogState.unavailable) return { status: "unavailable" as const };
+      const conflict = orderLogState.rows.find(
+        (r) =>
+          r.userId === entry.userId &&
+          r.accountId === entry.accountId &&
+          r.clientOrderId === entry.clientOrderId &&
+          r.action === "cancel" &&
+          (r.resultStatus === "replacing" || r.resultStatus === "replaced"),
+      );
+      if (conflict) return { status: "already_replacing" as const };
+      const id = orderLogState.nextId++;
+      const row: Record<string, unknown> = {
+        id,
+        userId: entry.userId,
+        env: entry.env,
+        accountId: entry.accountId,
+        action: "cancel",
+        clientOrderId: entry.clientOrderId,
+        tzClientOrderId: null,
+        resultStatus: "replacing",
+        resultText: (entry.resultText as string | null | undefined) ?? null,
+        httpStatus: null,
+        createdAt: new Date().toISOString(),
+      };
+      orderLogState.rows.push(row);
+      orderLogState.byId.set(id, row);
+      return { status: "claimed" as const, id };
+    }),
+    updateTradeZeroReplaceClaimLog: vi.fn(async (id: number, patch: Record<string, unknown>) => {
+      if (orderLogState.unavailable) return "unavailable" as const;
+      const row = orderLogState.byId.get(id);
+      if (!row) return "unavailable" as const;
+      row.resultStatus = patch.resultStatus;
+      row.resultText = patch.resultText ?? null;
+      row.httpStatus = patch.httpStatus ?? null;
+      for (const field of [
+        "tzClientOrderId",
+        "symbol",
+        "side",
+        "openClose",
+        "orderType",
+        "quantity",
+        "limitPrice",
+        "stopPrice",
+        "timeInForce",
+        "route",
+      ]) {
+        if (patch[field] !== undefined) {
+          row[field] = patch[field];
+        }
+      }
+      return "saved" as const;
+    }),
     findUnconfirmedTradeZeroOrder: vi.fn(async (userId: string, options?: { nowMs?: number }) => {
       if (orderLogState.unavailable) return { status: "unavailable" as const };
       const nowMs = options?.nowMs ?? Date.now();
@@ -275,8 +329,12 @@ import {
   setCachedTradeZeroRoutes,
 } from "@/lib/tradeZeroDesk";
 import {
+  claimTradeZeroReplaceOrder,
   computeTradeZeroPlaceRequestHash,
   reserveTradeZeroPlaceOrder,
+  runTradeZeroReplaceCleanupWrite,
+  updateTradeZeroPlaceOrderLog,
+  updateTradeZeroReplaceClaimLog,
 } from "@/lib/tradeZeroOrderLog";
 import {
   ACCOUNT_CHANGED_CONFIRMATION_MESSAGE,
@@ -2686,19 +2744,19 @@ describe("#615 Replace open order route (POST /api/trading-desk/tradezero/order/
     expect(tradeRelayMock.mock.calls[1][0].sealed).toBe("v1.rotated.after.cancel");
     expect(tradeRelayMock.mock.calls[1][0].order.clientOrderId).toBe("rb-new-1");
 
-    // Place reservation row was created first, then cancel row logged, then place row updated to New
-    expect(orderLogState.rows.map((r) => r.action)).toEqual(["place", "cancel"]);
+    // Claim row (action='cancel') was created first, then place row reserved, then claim marked 'replaced' and place 'New'
+    expect(orderLogState.rows.map((r) => r.action)).toEqual(["cancel", "place"]);
     expect(orderLogState.rows[0]).toMatchObject({
+      action: "cancel",
+      clientOrderId: "rb-old-1",
+      resultStatus: "replaced",
+      httpStatus: 200,
+    });
+    expect(orderLogState.rows[1]).toMatchObject({
       action: "place",
       clientOrderId: "rb-new-1",
       tzClientOrderId: "TZ-NEW-1",
       resultStatus: "New",
-      httpStatus: 200,
-    });
-    expect(orderLogState.rows[1]).toMatchObject({
-      action: "cancel",
-      clientOrderId: "rb-old-1",
-      resultStatus: "Canceled",
       httpStatus: 200,
     });
 
@@ -2746,8 +2804,14 @@ describe("#615 Replace open order route (POST /api/trading-desk/tradezero/order/
       message: "That order is already filled or finished.",
     });
     expect(tradeRelayMock.mock.calls.map((c) => c[0].action)).toEqual(["cancel"]);
-    expect(orderLogState.rows.map((r) => r.action)).toEqual(["place", "cancel"]);
+    expect(orderLogState.rows.map((r) => r.action)).toEqual(["cancel", "place"]);
     expect(orderLogState.rows[0]).toMatchObject({
+      action: "cancel",
+      clientOrderId: "rb-gone-1",
+      resultStatus: "replaced",
+      httpStatus: 404,
+    });
+    expect(orderLogState.rows[1]).toMatchObject({
       action: "place",
       clientOrderId: "rb-new-404",
       resultStatus: "not_sent",
@@ -2781,8 +2845,14 @@ describe("#615 Replace open order route (POST /api/trading-desk/tradezero/order/
       message: "That order couldn't be changed: Cancel rejected by venue. It was left as it was.",
     });
     expect(tradeRelayMock.mock.calls.map((c) => c[0].action)).toEqual(["cancel"]);
-    expect(orderLogState.rows.map((r) => r.action)).toEqual(["place", "cancel"]);
+    expect(orderLogState.rows.map((r) => r.action)).toEqual(["cancel", "place"]);
     expect(orderLogState.rows[0]).toMatchObject({
+      action: "cancel",
+      clientOrderId: "rb-locked-1",
+      resultStatus: "replace_abandoned",
+      httpStatus: 403,
+    });
+    expect(orderLogState.rows[1]).toMatchObject({
       action: "place",
       clientOrderId: "rb-new-403",
       resultStatus: "not_sent",
@@ -2825,8 +2895,9 @@ describe("#615 Replace open order route (POST /api/trading-desk/tradezero/order/
         "The old order was cancelled, but TradeZero rejected the new one: R23: Insufficient buying power. No order is working now.",
     });
     expect(tradeRelayMock.mock.calls.map((c) => c[0].action)).toEqual(["cancel", "place"]);
-    expect(orderLogState.rows.map((r) => r.action)).toEqual(["place", "cancel"]);
-    expect(orderLogState.rows[0].resultStatus).toBe("Rejected");
+    expect(orderLogState.rows.map((r) => r.action)).toEqual(["cancel", "place"]);
+    expect(orderLogState.rows[0].resultStatus).toBe("replaced");
+    expect(orderLogState.rows[1].resultStatus).toBe("Rejected");
 
     // Case B: TradeZero answers HTTP 400 on place
     tradeRelayMock.mockReset();
@@ -2861,7 +2932,8 @@ describe("#615 Replace open order route (POST /api/trading-desk/tradezero/order/
         "The old order was cancelled, but TradeZero rejected the new one: Invalid limit price. No order is working now.",
     });
     expect(tradeRelayMock.mock.calls.map((c) => c[0].action)).toEqual(["cancel", "place"]);
-    expect(orderLogState.rows.map((r) => r.action)).toEqual(["place", "cancel"]);
+    expect(orderLogState.rows.map((r) => r.action)).toEqual(["cancel", "place"]);
+    expect(orderLogState.rows[0].resultStatus).toBe("replaced");
   });
 
   it("outcome 4 (cancelled_unconfirmed): cancel ok then new order uncertain/unresolved uses lookup flow and blocks subsequent placements", async () => {
@@ -2910,8 +2982,13 @@ describe("#615 Replace open order route (POST /api/trading-desk/tradezero/order/
       "getOrder",
       "getOrder",
     ]);
-    expect(orderLogState.rows.map((r) => r.action)).toEqual(["place", "cancel"]);
+    expect(orderLogState.rows.map((r) => r.action)).toEqual(["cancel", "place"]);
     expect(orderLogState.rows[0]).toMatchObject({
+      action: "cancel",
+      clientOrderId: "rb-old-unc",
+      resultStatus: "replaced",
+    });
+    expect(orderLogState.rows[1]).toMatchObject({
       action: "place",
       clientOrderId: "rb-new-unc",
       resultStatus: "unresolved",
@@ -3079,8 +3156,8 @@ describe("#615 Replace open order route (POST /api/trading-desk/tradezero/order/
     // Rotated seal from getOrder is forwarded to the single place call
     expect(tradeRelayMock.mock.calls[3][0].sealed).toBe("v1.rotated.from.getOrder");
     expect(tradeRelayMock.mock.calls.filter((c) => c[0].action === "place")).toHaveLength(1);
-    expect(orderLogState.rows.map((r) => r.action)).toEqual(["place", "cancel"]);
-    expect(orderLogState.rows[1].resultStatus).toBe("Canceled");
+    expect(orderLogState.rows.map((r) => r.action)).toEqual(["cancel", "place"]);
+    expect(orderLogState.rows[0].resultStatus).toBe("replaced");
   });
 
   it("cancel reply stays PendingCancel (or empty) across 4 getOrder tries -> cancel_unconfirmed, 0 place calls", async () => {
@@ -3127,8 +3204,14 @@ describe("#615 Replace open order route (POST /api/trading-desk/tradezero/order/
       "getOrder",
     ]);
     expect(tradeRelayMock.mock.calls.filter((c) => c[0].action === "place")).toHaveLength(0);
-    expect(orderLogState.rows.map((r) => r.action)).toEqual(["place", "cancel"]);
+    expect(orderLogState.rows.map((r) => r.action)).toEqual(["cancel", "place"]);
     expect(orderLogState.rows[0]).toMatchObject({
+      action: "cancel",
+      clientOrderId: "rb-old-stuck",
+      resultStatus: "replace_abandoned",
+      httpStatus: 504,
+    });
+    expect(orderLogState.rows[1]).toMatchObject({
       action: "place",
       clientOrderId: "rb-new-stuck",
       resultStatus: "not_sent",
@@ -3190,8 +3273,14 @@ describe("#615 Replace open order route (POST /api/trading-desk/tradezero/order/
     });
     expect(tradeRelayMock.mock.calls.map((c) => c[0].action)).toEqual(["cancel", "getOrder"]);
     expect(tradeRelayMock.mock.calls.filter((c) => c[0].action === "place")).toHaveLength(0);
-    expect(orderLogState.rows.map((r) => r.action)).toEqual(["place", "cancel"]);
+    expect(orderLogState.rows.map((r) => r.action)).toEqual(["cancel", "place"]);
     expect(orderLogState.rows[0]).toMatchObject({
+      action: "cancel",
+      clientOrderId: "rb-old-fill",
+      resultStatus: "replaced",
+      httpStatus: 409,
+    });
+    expect(orderLogState.rows[1]).toMatchObject({
       action: "place",
       clientOrderId: "rb-new-fill",
       resultStatus: "not_sent",
@@ -3272,8 +3361,13 @@ describe("#615 Replace open order route (POST /api/trading-desk/tradezero/order/
       });
       expect(body.message).not.toContain("left as it was");
       expect(tradeRelayMock.mock.calls.map((c) => c[0].action)).toEqual(["cancel"]);
-      expect(orderLogState.rows.map((r) => r.action)).toEqual(["place", "cancel"]);
+      expect(orderLogState.rows.map((r) => r.action)).toEqual(["cancel", "place"]);
       expect(orderLogState.rows[0]).toMatchObject({
+        action: "cancel",
+        clientOrderId: `rb-old-unk-${idx}`,
+        resultStatus: "replace_abandoned",
+      });
+      expect(orderLogState.rows[1]).toMatchObject({
         action: "place",
         clientOrderId: `rb-new-unk-${idx}`,
         resultStatus: "not_sent",
@@ -3547,7 +3641,7 @@ describe("#615 Round 3: Replace reserve-before-cancel lock & in-flight fill redu
     expect(tradeRelayMock).toHaveBeenCalledTimes(1);
     expect(tradeRelayMock.mock.calls[0][0].action).toBe("cancel");
 
-    // Request 2 for the same old order with a different new clientOrderId arrives.
+    // Request 2 for a different old order with a different new clientOrderId arrives while request 1 is in flight.
     // Simulate both requests passing the initial findUnconfirmed check and request 2 hitting the DB unique index ('blocked').
     const actualOrderLog = await import("@/lib/tradeZeroOrderLog");
     const findUnconfirmedMock = vi.mocked(actualOrderLog.findUnconfirmedTradeZeroOrder);
@@ -3555,11 +3649,11 @@ describe("#615 Round 3: Replace reserve-before-cancel lock & in-flight fill redu
     reserveMock.mockResolvedValueOnce({ status: "blocked" });
 
     const req2Res = await replacePOST(
-      sameOriginReq(replaceUrl("rb-old-race"), {
+      sameOriginReq(replaceUrl("rb-old-race-2"), {
         method: "POST",
         body: makePlaceBody({ clientOrderId: "rb-new-race-2", orderQuantity: 100, limitPrice: 187 }),
       }),
-      { params: Promise.resolve({ clientOrderId: "rb-old-race" }) },
+      { params: Promise.resolve({ clientOrderId: "rb-old-race-2" }) },
     );
 
     expect(req2Res.status).toBe(409);
@@ -3568,6 +3662,10 @@ describe("#615 Round 3: Replace reserve-before-cancel lock & in-flight fill redu
       error: "unconfirmed_order",
       clientOrderId: "rb-new-race-1",
     });
+    // Request 2's claim on rb-old-race-2 was abandoned when reservation was blocked.
+    expect(
+      orderLogState.rows.find((r) => r.action === "cancel" && r.clientOrderId === "rb-old-race-2")?.resultStatus,
+    ).toBe("replace_abandoned");
     // Zero extra relay calls from request 2 (still only request 1's single cancel call).
     expect(tradeRelayMock).toHaveBeenCalledTimes(1);
 
@@ -3594,7 +3692,7 @@ describe("#615 Round 3: Replace reserve-before-cancel lock & in-flight fill redu
     // Request 1 reserved once (never reserved a second time during executeTradeZeroOrderPlacement); request 2 attempted once and got blocked.
     expect(reserveMock).toHaveBeenCalledTimes(2);
     expect(orderLogState.rows.filter((r) => r.action === "place")).toHaveLength(1);
-    expect(orderLogState.rows[0]).toMatchObject({
+    expect(orderLogState.rows.find((r) => r.action === "place" && r.clientOrderId === "rb-new-race-1")).toMatchObject({
       action: "place",
       clientOrderId: "rb-new-race-1",
       resultStatus: "New",
@@ -3791,6 +3889,7 @@ describe("#615 Round 3: Replace reserve-before-cancel lock & in-flight fill redu
       order: requestedOrder1,
       accountId: "PAPER-1",
       generation: GEN_1,
+      replaceContext: { oldClientOrderId: "rb-old-fill40", seenExecuted: 0 },
     });
 
     tradeRelayMock
@@ -4032,5 +4131,570 @@ describe("#615 Round 3: Replace reserve-before-cancel lock & in-flight fill redu
       result_status: "New",
       quantity: 60,
     });
+  });
+});
+
+describe("#615 Round 4: Durable old-order replace claim, try/finally cleanup retries, and full-edit request hash", () => {
+  const replaceUrl = (id = "rb-old-r4") =>
+    `https://chat.robbooker.com/api/trading-desk/tradezero/order/${id}/replace`;
+
+  it("A completes and its new order is confirmed; late B (same old order, different new id) gets 409 already_replacing with zero relay calls", async () => {
+    seedConnection({ accountId: "PAPER-1", generation: GEN_1 });
+    seedPaperRoutes();
+
+    // Request A replaces rb-old-r4-a with rb-new-r4-a
+    tradeRelayMock
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: { clientOrderId: "rb-old-r4-a", orderStatus: "Canceled", symbol: "AAPL", orderQuantity: 100, executed: 0 },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: { clientOrderId: "rb-new-r4-a", orderStatus: "New", symbol: "AAPL", orderQuantity: 100, limitPrice: 186 },
+      });
+
+    const resA = await replacePOST(
+      sameOriginReq(replaceUrl("rb-old-r4-a"), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-new-r4-a", limitPrice: 186 }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-old-r4-a" }) },
+    );
+    expect(resA.status).toBe(200);
+    expect(await resA.json()).toMatchObject({ ok: true, outcome: "replaced" });
+    // Claim row is now permanently 'replaced' (single cancel row, no second cancel row)
+    const claimRows = orderLogState.rows.filter((r) => r.action === "cancel" && r.clientOrderId === "rb-old-r4-a");
+    expect(claimRows).toHaveLength(1);
+    expect(claimRows[0].resultStatus).toBe("replaced");
+
+    // Late request B arrives for the SAME old order with a DIFFERENT new id (even with cold routes cache!)
+    tradeRelayMock.mockReset();
+    invalidateTradeZeroDeskCache();
+    const resB = await replacePOST(
+      sameOriginReq(replaceUrl("rb-old-r4-a"), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-new-r4-b", limitPrice: 187 }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-old-r4-a" }) },
+    );
+    expect(resB.status).toBe(409);
+    const bodyB = await resB.json();
+    expect(bodyB).toMatchObject({
+      ok: false,
+      error: "already_replacing",
+      cancelledOrderId: "rb-old-r4-a",
+      message: "That order is already being changed (or was already replaced).",
+    });
+    expect(tradeRelayMock).not.toHaveBeenCalled();
+
+    // Concurrent request C for the SAME old order while an earlier request is in-flight ('replacing') -> 409 already_replacing, 0 relay calls
+    seedPaperRoutes();
+    let releaseInflight!: (val: unknown) => void;
+    const inflightGate = new Promise((resolve) => {
+      releaseInflight = resolve;
+    });
+    tradeRelayMock
+      .mockImplementationOnce(() => inflightGate)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: { clientOrderId: "rb-new-inf-1", orderStatus: "New", symbol: "AAPL", orderQuantity: 100 },
+      });
+    const infP = replacePOST(
+      sameOriginReq(replaceUrl("rb-old-inf"), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-new-inf-1" }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-old-inf" }) },
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    expect(tradeRelayMock).toHaveBeenCalledTimes(1);
+
+    const resC = await replacePOST(
+      sameOriginReq(replaceUrl("rb-old-inf"), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-new-inf-2" }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-old-inf" }) },
+    );
+    expect(resC.status).toBe(409);
+    expect(await resC.json()).toMatchObject({
+      ok: false,
+      error: "already_replacing",
+      cancelledOrderId: "rb-old-inf",
+      message: "That order is already being changed (or was already replaced).",
+    });
+    expect(tradeRelayMock).toHaveBeenCalledTimes(1);
+
+    releaseInflight({
+      ok: true,
+      status: 200,
+      data: { clientOrderId: "rb-old-inf", orderStatus: "Canceled", symbol: "AAPL", orderQuantity: 100, executed: 0 },
+    });
+    expect((await infP).status).toBe(200);
+    tradeRelayMock.mockReset();
+
+    // Browser classifier recognizes already_replacing as a clean pre-send refusal with refreshDesk
+    expect(
+      classifyReplaceOrderResponse({
+        httpStatus: 409,
+        body: bodyB,
+        reviewedClientOrderId: "rb-new-r4-b",
+        oldOrderId: "rb-old-r4-a",
+      }),
+    ).toMatchObject({
+      kind: "not_sent",
+      error: "already_replacing",
+      message: "That order is already being changed (or was already replaced).",
+      refreshDesk: true,
+    });
+
+    // If the order log table is unavailable when claiming, refuse 503 with zero relay calls
+    orderLogState.unavailable = true;
+    const resUnavail = await replacePOST(
+      sameOriginReq(replaceUrl("rb-old-r4-unavail"), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-new-r4-unavail" }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-old-r4-unavail" }) },
+    );
+    expect(resUnavail.status).toBe(503);
+    expect((await resUnavail.json()).error).toBe("order_log_unavailable");
+    expect(tradeRelayMock).not.toHaveBeenCalled();
+  });
+
+  it("claim ends 'replaced' after confirmed cancel (placed or not) and 'replace_abandoned' after definite cancel refusal; abandoned claim can be claimed again", async () => {
+    seedConnection({ accountId: "PAPER-1", generation: GEN_1 });
+    seedPaperRoutes();
+
+    // 1. Confirmed cancel where new order is REJECTED -> claim still ends 'replaced' and blocks future replaces
+    tradeRelayMock
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: { clientOrderId: "rb-old-clm-rej", orderStatus: "Canceled", symbol: "AAPL", orderQuantity: 100, executed: 0 },
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        retry: false,
+        status: 400,
+        error: "tradezero_error",
+        text: "Insufficient buying power",
+      });
+
+    const rejRes = await replacePOST(
+      sameOriginReq(replaceUrl("rb-old-clm-rej"), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-new-clm-rej1" }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-old-clm-rej" }) },
+    );
+    expect(rejRes.status).toBe(400);
+    expect((await rejRes.json()).outcome).toBe("cancelled_not_replaced");
+    expect(
+      orderLogState.rows.find((r) => r.action === "cancel" && r.clientOrderId === "rb-old-clm-rej")?.resultStatus,
+    ).toBe("replaced");
+
+    tradeRelayMock.mockReset();
+    const retryAfterCancel = await replacePOST(
+      sameOriginReq(replaceUrl("rb-old-clm-rej"), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-new-clm-rej2" }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-old-clm-rej" }) },
+    );
+    expect(retryAfterCancel.status).toBe(409);
+    expect((await retryAfterCancel.json()).error).toBe("already_replacing");
+    expect(tradeRelayMock).not.toHaveBeenCalled();
+
+    // 2. Definite cancel refusal (403) -> claim ends 'replace_abandoned'; a new attempt CAN claim again and succeed
+    tradeRelayMock.mockReset();
+    tradeRelayMock.mockResolvedValueOnce({
+      ok: false,
+      retry: false,
+      status: 403,
+      error: "tradezero_error",
+      text: "Cancel refused",
+    });
+
+    const refusedRes = await replacePOST(
+      sameOriginReq(replaceUrl("rb-old-clm-retry"), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-new-clm-try1" }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-old-clm-retry" }) },
+    );
+    expect(refusedRes.status).toBe(403);
+    expect((await refusedRes.json()).outcome).toBe("cancel_failed");
+    const firstClaim = orderLogState.rows.find((r) => r.action === "cancel" && r.clientOrderId === "rb-old-clm-retry");
+    expect(firstClaim?.resultStatus).toBe("replace_abandoned");
+
+    // Second attempt for the SAME old order succeeds because the first claim was abandoned
+    tradeRelayMock.mockReset();
+    tradeRelayMock
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: { clientOrderId: "rb-old-clm-retry", orderStatus: "Canceled", symbol: "AAPL", orderQuantity: 100, executed: 0 },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: { clientOrderId: "rb-new-clm-try2", orderStatus: "New", symbol: "AAPL", orderQuantity: 100, limitPrice: 185.5 },
+      });
+
+    const secondRes = await replacePOST(
+      sameOriginReq(replaceUrl("rb-old-clm-retry"), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-new-clm-try2" }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-old-clm-retry" }) },
+    );
+    expect(secondRes.status).toBe(200);
+    expect((await secondRes.json()).outcome).toBe("replaced");
+    const retryClaims = orderLogState.rows.filter(
+      (r) => r.action === "cancel" && r.clientOrderId === "rb-old-clm-retry",
+    );
+    expect(retryClaims.map((r) => r.resultStatus)).toEqual(["replace_abandoned", "replaced"]);
+  });
+
+  it("try/finally marks reserved row 'not_sent' on exception before placing and 'uncertain' on exception after place starts (plus claim cleanup)", async () => {
+    seedConnection({ accountId: "PAPER-1", generation: GEN_1 });
+    seedPaperRoutes();
+
+    // Case 1: Exception thrown after reservation but BEFORE placing (during cancel relay call)
+    tradeRelayMock.mockRejectedValueOnce(new Error("boom before place"));
+    await expect(
+      replacePOST(
+        sameOriginReq(replaceUrl("rb-old-exc1"), {
+          method: "POST",
+          body: makePlaceBody({ clientOrderId: "rb-new-exc1" }),
+        }),
+        { params: Promise.resolve({ clientOrderId: "rb-old-exc1" }) },
+      ),
+    ).rejects.toThrow("boom before place");
+
+    const placeRow1 = orderLogState.rows.find((r) => r.action === "place" && r.clientOrderId === "rb-new-exc1");
+    const claimRow1 = orderLogState.rows.find((r) => r.action === "cancel" && r.clientOrderId === "rb-old-exc1");
+    expect(placeRow1?.resultStatus).toBe("not_sent");
+    expect(claimRow1?.resultStatus).toBe("replace_abandoned");
+
+    // Case 2: Exception thrown AFTER the place call started (place relay throws)
+    tradeRelayMock.mockReset();
+    tradeRelayMock
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: { clientOrderId: "rb-old-exc2", orderStatus: "Canceled", symbol: "AAPL", orderQuantity: 100, executed: 0 },
+      })
+      .mockRejectedValueOnce(new Error("boom during place"));
+
+    await expect(
+      replacePOST(
+        sameOriginReq(replaceUrl("rb-old-exc2"), {
+          method: "POST",
+          body: makePlaceBody({ clientOrderId: "rb-new-exc2" }),
+        }),
+        { params: Promise.resolve({ clientOrderId: "rb-old-exc2" }) },
+      ),
+    ).rejects.toThrow("boom during place");
+
+    const placeRow2 = orderLogState.rows.find((r) => r.action === "place" && r.clientOrderId === "rb-new-exc2");
+    const claimRow2 = orderLogState.rows.find((r) => r.action === "cancel" && r.clientOrderId === "rb-old-exc2");
+    expect(placeRow2?.resultStatus).toBe("uncertain");
+    expect(claimRow2?.resultStatus).toBe("replaced");
+  });
+
+  it("cleanup write retries up to 3 times: 'unavailable' twice then ok updates row; 3 failures logs tradezero_replace_cleanup_failed with rowId", async () => {
+    // Part 1: Direct unit test of runTradeZeroReplaceCleanupWrite with injectable sleep & log
+    const sleepOk = vi.fn(async () => {});
+    const logOk = vi.fn();
+    const writeOk = vi
+      .fn<() => Promise<"saved" | "unavailable">>()
+      .mockResolvedValueOnce("unavailable")
+      .mockResolvedValueOnce("unavailable")
+      .mockResolvedValueOnce("saved");
+
+    const resOk = await runTradeZeroReplaceCleanupWrite({
+      rowId: 42,
+      write: writeOk,
+      sleep: sleepOk,
+      delayMs: 25,
+      log: logOk,
+    });
+    expect(resOk).toBe("saved");
+    expect(writeOk).toHaveBeenCalledTimes(3);
+    expect(sleepOk.mock.calls).toEqual([[25], [25]]);
+    expect(logOk).not.toHaveBeenCalled();
+
+    const sleepFail = vi.fn(async () => {});
+    const logFail = vi.fn();
+    const writeFail = vi.fn<() => Promise<"saved" | "unavailable">>().mockResolvedValue("unavailable");
+
+    const resFail = await runTradeZeroReplaceCleanupWrite({
+      rowId: 77,
+      write: writeFail,
+      sleep: sleepFail,
+      delayMs: 25,
+      log: logFail,
+    });
+    expect(resFail).toBe("unavailable");
+    expect(writeFail).toHaveBeenCalledTimes(3);
+    expect(sleepFail.mock.calls).toEqual([[25], [25]]);
+    expect(logFail).toHaveBeenCalledTimes(1);
+    const parsedWarn = JSON.parse(logFail.mock.calls[0][0] as string);
+    expect(parsedWarn).toMatchObject({
+      event: "tradezero_replace_cleanup_failed",
+      rowId: 77,
+    });
+
+    // Part 2: End-to-end through replacePOST (fake timers + mocked updateTradeZeroPlaceOrderLog)
+    vi.useFakeTimers();
+    seedConnection({ accountId: "PAPER-1", generation: GEN_1 });
+    seedPaperRoutes();
+
+    const updatePlaceMock = vi.mocked(updateTradeZeroPlaceOrderLog);
+    const defaultUpdatePlaceImpl = updatePlaceMock.getMockImplementation()!;
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      // 2a: updateTradeZeroPlaceOrderLog returns 'unavailable' twice then delegates to default ('saved')
+      let attemptsA = 0;
+      updatePlaceMock.mockImplementation(async (id, patch) => {
+        attemptsA += 1;
+        if (attemptsA <= 2) return "unavailable";
+        return defaultUpdatePlaceImpl(id, patch);
+      });
+      tradeRelayMock.mockResolvedValueOnce({
+        ok: false,
+        retry: false,
+        status: 400,
+        error: "tradezero_error",
+        text: "Rejected",
+      });
+
+      const pA = replacePOST(
+        sameOriginReq(replaceUrl("rb-old-ret-ok"), {
+          method: "POST",
+          body: makePlaceBody({ clientOrderId: "rb-new-ret-ok" }),
+        }),
+        { params: Promise.resolve({ clientOrderId: "rb-old-ret-ok" }) },
+      );
+      await vi.runAllTimersAsync();
+      const rA = await pA;
+      expect(rA.status).toBe(400);
+      expect(attemptsA).toBe(3);
+      expect(orderLogState.rows.find((r) => r.clientOrderId === "rb-new-ret-ok")?.resultStatus).toBe("not_sent");
+      expect(
+        warnSpy.mock.calls.filter((c) => String(c[0]).includes("tradezero_replace_cleanup_failed")),
+      ).toHaveLength(0);
+
+      // 2b: updateTradeZeroPlaceOrderLog returns 'unavailable' all 3 times -> logs warning with rowId
+      updatePlaceMock.mockResolvedValue("unavailable");
+      tradeRelayMock.mockReset();
+      tradeRelayMock.mockResolvedValueOnce({
+        ok: false,
+        retry: false,
+        status: 400,
+        error: "tradezero_error",
+        text: "Rejected",
+      });
+
+      const pB = replacePOST(
+        sameOriginReq(replaceUrl("rb-old-ret-fail"), {
+          method: "POST",
+          body: makePlaceBody({ clientOrderId: "rb-new-ret-fail" }),
+        }),
+        { params: Promise.resolve({ clientOrderId: "rb-old-ret-fail" }) },
+      );
+      await vi.runAllTimersAsync();
+      const rB = await pB;
+      expect(rB.status).toBe(400);
+      const placeRowFail = orderLogState.rows.find((r) => r.clientOrderId === "rb-new-ret-fail");
+      const cleanupWarns = warnSpy.mock.calls
+        .map((c) => String(c[0]))
+        .filter((line) => line.includes("tradezero_replace_cleanup_failed"));
+      expect(cleanupWarns).toHaveLength(1);
+      expect(JSON.parse(cleanupWarns[0])).toMatchObject({
+        event: "tradezero_replace_cleanup_failed",
+        rowId: placeRowFail?.id,
+      });
+    } finally {
+      updatePlaceMock.mockImplementation(defaultUpdatePlaceImpl);
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("same new id + identical payload against a different old order returns 409 duplicate with zero relay calls (and releases second old order's claim)", async () => {
+    seedConnection({ accountId: "PAPER-1", generation: GEN_1 });
+    seedPaperRoutes();
+
+    // Verify pure hash distinguishes oldClientOrderId and seenExecuted
+    const baseOrder = makeOrder({ clientOrderId: "rb-same-new-id", orderQuantity: 100, limitPrice: 185.5 });
+    const hPlain = computeTradeZeroPlaceRequestHash({ order: baseOrder, accountId: "PAPER-1", generation: GEN_1 });
+    const hOld1Seen0 = computeTradeZeroPlaceRequestHash({
+      order: baseOrder,
+      accountId: "PAPER-1",
+      generation: GEN_1,
+      replaceContext: { oldClientOrderId: "rb-old-h1", seenExecuted: 0 },
+    });
+    const hOld2Seen0 = computeTradeZeroPlaceRequestHash({
+      order: baseOrder,
+      accountId: "PAPER-1",
+      generation: GEN_1,
+      replaceContext: { oldClientOrderId: "rb-old-h2", seenExecuted: 0 },
+    });
+    const hOld1Seen10 = computeTradeZeroPlaceRequestHash({
+      order: baseOrder,
+      accountId: "PAPER-1",
+      generation: GEN_1,
+      replaceContext: { oldClientOrderId: "rb-old-h1", seenExecuted: 10 },
+    });
+    expect(new Set([hPlain, hOld1Seen0, hOld2Seen0, hOld1Seen10]).size).toBe(4);
+
+    // Replace rb-old-h1 with rb-same-new-id -> succeeds
+    tradeRelayMock
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: { clientOrderId: "rb-old-h1", orderStatus: "Canceled", executed: 0 },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: { clientOrderId: "rb-same-new-id", orderStatus: "New", orderQuantity: 100 },
+      });
+
+    const r1 = await replacePOST(
+      sameOriginReq(replaceUrl("rb-old-h1"), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-same-new-id", orderQuantity: 100, limitPrice: 185.5 }, { seenExecuted: 0 }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-old-h1" }) },
+    );
+    expect(r1.status).toBe(200);
+    expect((await r1.json()).outcome).toBe("replaced");
+
+    // Reuse the EXACT same new id + EXACT same order payload + same seenExecuted against a DIFFERENT old order -> 409 duplicate, 0 relay calls
+    tradeRelayMock.mockReset();
+    const r2 = await replacePOST(
+      sameOriginReq(replaceUrl("rb-old-h2"), {
+        method: "POST",
+        body: makePlaceBody({ clientOrderId: "rb-same-new-id", orderQuantity: 100, limitPrice: 185.5 }, { seenExecuted: 0 }),
+      }),
+      { params: Promise.resolve({ clientOrderId: "rb-old-h2" }) },
+    );
+    expect(r2.status).toBe(409);
+    const b2 = await r2.json();
+    expect(b2.error).toBe("duplicate_client_order_id");
+    expect(tradeRelayMock).not.toHaveBeenCalled();
+
+    // rb-old-h2's claim was abandoned, so it can still be replaced later with a fresh new id
+    expect(
+      orderLogState.rows.find((r) => r.action === "cancel" && r.clientOrderId === "rb-old-h2")?.resultStatus,
+    ).toBe("replace_abandoned");
+  });
+
+  it("actual claimTradeZeroReplaceOrder and updateTradeZeroReplaceClaimLog handle claimed, 23505 already_replacing, unavailable, and updates", async () => {
+    const actualLog = await vi.importActual<typeof import("@/lib/tradeZeroOrderLog")>("@/lib/tradeZeroOrderLog");
+    const inserted: Array<Record<string, unknown>> = [];
+    const updated: Array<Record<string, unknown>> = [];
+
+    const dbOk = {
+      from: () => ({
+        insert: (row: Record<string, unknown>) => {
+          inserted.push(row);
+          return {
+            select: () => ({
+              single: async () => ({ data: { id: 501 }, error: null }),
+            }),
+          };
+        },
+        update: (patch: Record<string, unknown>) => ({
+          eq: async (_col: string, id: number) => {
+            updated.push({ id, ...patch });
+            return { error: null };
+          },
+        }),
+      }),
+    };
+
+    const claimed = await actualLog.claimTradeZeroReplaceOrder(
+      {
+        userId: ROB,
+        env: "paper",
+        accountId: "PAPER-1",
+        clientOrderId: "rb-old-501",
+        resultText: "Replacing with rb-new-501",
+      },
+      dbOk as never,
+    );
+    expect(claimed).toEqual({ status: "claimed", id: 501 });
+    expect(inserted[0]).toMatchObject({
+      user_id: ROB,
+      env: "paper",
+      account_id: "PAPER-1",
+      action: "cancel",
+      client_order_id: "rb-old-501",
+      result_status: "replacing",
+    });
+
+    const upd = await actualLog.updateTradeZeroReplaceClaimLog(
+      501,
+      {
+        resultStatus: "replaced",
+        resultText: "Canceled",
+        httpStatus: 200,
+        symbol: "AAPL",
+        quantity: 100,
+      },
+      dbOk as never,
+    );
+    expect(upd).toBe("saved");
+    expect(updated[0]).toMatchObject({
+      id: 501,
+      result_status: "replaced",
+      result_text: "Canceled",
+      http_status: 200,
+      symbol: "AAPL",
+      quantity: 100,
+    });
+    expect("client_order_id" in updated[0]).toBe(false);
+
+    // 23505 unique violation -> already_replacing
+    const dbConflict = {
+      from: () => ({
+        insert: () => ({
+          select: () => ({
+            single: async () => ({
+              data: null,
+              error: { code: "23505", message: "duplicate key value violates unique constraint" },
+            }),
+          }),
+        }),
+      }),
+    };
+    const conflictRes = await actualLog.claimTradeZeroReplaceOrder(
+      { userId: ROB, env: "paper", accountId: "PAPER-1", clientOrderId: "rb-old-501" },
+      dbConflict as never,
+    );
+    expect(conflictRes).toEqual({ status: "already_replacing" });
+
+    // Missing DB / table error -> unavailable
+    const warnLines: string[] = [];
+    const unavailRes = await actualLog.claimTradeZeroReplaceOrder(
+      { userId: ROB, env: "paper", accountId: "PAPER-1", clientOrderId: "rb-old-501" },
+      null,
+      (line) => warnLines.push(line),
+    );
+    expect(unavailRes).toEqual({ status: "unavailable" });
+    expect(warnLines).toHaveLength(1);
+    expect(JSON.parse(warnLines[0]).event).toBe("tradezero_replace_claim_failed");
+
+    // Suppress unused import lint check if mocks are inspected via vi.mocked
+    expect(vi.isMockFunction(claimTradeZeroReplaceOrder)).toBe(true);
+    expect(vi.isMockFunction(updateTradeZeroReplaceClaimLog)).toBe(true);
   });
 });

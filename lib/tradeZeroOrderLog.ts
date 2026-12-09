@@ -99,6 +99,43 @@ export type UpdateTradeZeroPlaceOrderPatch = {
   quantity?: number | null;
 };
 
+export type TradeZeroReplaceHashContext = {
+  oldClientOrderId: string;
+  seenExecuted: number;
+};
+
+export type ClaimTradeZeroReplaceOrderEntry = {
+  userId: string;
+  env: TradeZeroEnv;
+  accountId: string;
+  clientOrderId: string;
+  resultText?: string | null;
+};
+
+export type ClaimTradeZeroReplaceOrderResult =
+  | { status: "claimed"; id: number }
+  | { status: "already_replacing" }
+  | { status: "unavailable" };
+
+export type UpdateTradeZeroReplaceClaimPatch = {
+  resultStatus: "replaced" | "replace_abandoned";
+  resultText?: string | null;
+  httpStatus?: number | null;
+  tzClientOrderId?: string | null;
+  symbol?: string | null;
+  side?: string | null;
+  openClose?: string | null;
+  orderType?: string | null;
+  quantity?: number | null;
+  limitPrice?: number | null;
+  stopPrice?: number | null;
+  timeInForce?: string | null;
+  route?: string | null;
+};
+
+export const REPLACE_CLEANUP_MAX_ATTEMPTS = 3;
+export const REPLACE_CLEANUP_DELAY_MS = 100;
+
 function cleanText(value: string | null | undefined, max = 500): string | null {
   if (typeof value !== "string") return null;
   const cleaned = value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max);
@@ -159,15 +196,27 @@ function parseLogRow(raw: unknown): TradeZeroOrderLogRow | null {
   };
 }
 
-/** Deterministic SHA-256 fingerprint of a validated order + accountId + connection generation. */
+/**
+ * Deterministic SHA-256 fingerprint of a validated order + accountId + connection generation
+ * (plus the target old order id and `seenExecuted` when replacing an open order).
+ */
 export function computeTradeZeroPlaceRequestHash(params: {
   order: ValidatedTradeZeroOrder;
   accountId: string;
   generation: string;
+  replaceContext?: TradeZeroReplaceHashContext;
 }): string {
   const canonical = JSON.stringify({
     accountId: params.accountId,
     generation: params.generation,
+    ...(params.replaceContext
+      ? {
+          replace: {
+            oldClientOrderId: params.replaceContext.oldClientOrderId,
+            seenExecuted: params.replaceContext.seenExecuted,
+          },
+        }
+      : {}),
     order: {
       securityType: params.order.securityType,
       symbol: params.order.symbol,
@@ -372,6 +421,201 @@ export async function updateTradeZeroPlaceOrderLog(
     );
     return "unavailable";
   }
+}
+
+/**
+ * Inserts a durable replace claim (`action='cancel'`, `result_status='replacing'`) for the OLD
+ * order id before reserving the replacement id or calling the relay. Unique violation on
+ * `(user_id, account_id, client_order_id) where action='cancel' and result_status in ('replacing', 'replaced')`
+ * returns `{ status: "already_replacing" }`. Fails closed (`"unavailable"`) if the table cannot be written.
+ */
+export async function claimTradeZeroReplaceOrder(
+  entry: ClaimTradeZeroReplaceOrderEntry,
+  db: SupabaseClient | null = createChatAdminClient(),
+  log: (line: string) => void = (line) => console.warn(line),
+): Promise<ClaimTradeZeroReplaceOrderResult> {
+  if (!db) {
+    log(
+      JSON.stringify({
+        time: new Date().toISOString(),
+        event: "tradezero_replace_claim_failed",
+        reason: "db_unavailable",
+      }),
+    );
+    return { status: "unavailable" };
+  }
+
+  try {
+    const { data, error } = await db
+      .from(TABLE)
+      .insert({
+        user_id: entry.userId,
+        env: entry.env,
+        account_id: cleanText(entry.accountId, 40),
+        action: "cancel",
+        client_order_id: cleanText(entry.clientOrderId, 64),
+        result_status: "replacing",
+        result_text: cleanText(entry.resultText, 500),
+        http_status: null,
+      })
+      .select("id")
+      .single();
+
+    if (!error && data) {
+      const id = optionalNum((data as Record<string, unknown>).id);
+      if (id !== null) {
+        return { status: "claimed", id };
+      }
+    }
+
+    if (error && isUniqueViolation(error)) {
+      return { status: "already_replacing" };
+    }
+
+    log(
+      JSON.stringify({
+        time: new Date().toISOString(),
+        event: "tradezero_replace_claim_failed",
+        reason: "insert_error",
+      }),
+    );
+    return { status: "unavailable" };
+  } catch {
+    log(
+      JSON.stringify({
+        time: new Date().toISOString(),
+        event: "tradezero_replace_claim_failed",
+        reason: "insert_exception",
+      }),
+    );
+    return { status: "unavailable" };
+  }
+}
+
+/**
+ * Finalizes a replace claim row (`replaced` or `replace_abandoned`) and optionally records the
+ * cancel details on that same row. Never overwrites `client_order_id` so the claim index stays
+ * bound to the claimed old order id. Never throws.
+ */
+export async function updateTradeZeroReplaceClaimLog(
+  id: number,
+  patch: UpdateTradeZeroReplaceClaimPatch,
+  db: SupabaseClient | null = createChatAdminClient(),
+  log: (line: string) => void = (line) => console.warn(line),
+): Promise<"saved" | "unavailable"> {
+  if (!db) {
+    log(
+      JSON.stringify({
+        time: new Date().toISOString(),
+        event: "tradezero_replace_claim_update_failed",
+        reason: "db_unavailable",
+      }),
+    );
+    return "unavailable";
+  }
+
+  try {
+    const update: Record<string, unknown> = {
+      result_status: patch.resultStatus,
+      result_text: cleanText(patch.resultText, 500),
+      http_status:
+        typeof patch.httpStatus === "number" && Number.isSafeInteger(patch.httpStatus)
+          ? patch.httpStatus
+          : null,
+    };
+    if (patch.tzClientOrderId !== undefined) {
+      update.tz_client_order_id = cleanText(patch.tzClientOrderId, 64);
+    }
+    if (patch.symbol !== undefined) update.symbol = cleanText(patch.symbol, 16);
+    if (patch.side !== undefined) update.side = cleanText(patch.side, 16);
+    if (patch.openClose !== undefined) update.open_close = cleanText(patch.openClose, 16);
+    if (patch.orderType !== undefined) update.order_type = cleanText(patch.orderType, 32);
+    if (patch.quantity !== undefined) {
+      update.quantity =
+        typeof patch.quantity === "number" && Number.isSafeInteger(patch.quantity) ? patch.quantity : null;
+    }
+    if (patch.limitPrice !== undefined) {
+      update.limit_price =
+        typeof patch.limitPrice === "number" && Number.isFinite(patch.limitPrice) ? patch.limitPrice : null;
+    }
+    if (patch.stopPrice !== undefined) {
+      update.stop_price =
+        typeof patch.stopPrice === "number" && Number.isFinite(patch.stopPrice) ? patch.stopPrice : null;
+    }
+    if (patch.timeInForce !== undefined) update.time_in_force = cleanText(patch.timeInForce, 32);
+    if (patch.route !== undefined) update.route = cleanText(patch.route, 32);
+
+    const { error } = await db.from(TABLE).update(update).eq("id", id);
+    if (error) {
+      log(
+        JSON.stringify({
+          time: new Date().toISOString(),
+          event: "tradezero_replace_claim_update_failed",
+          reason: "update_error",
+        }),
+      );
+      return "unavailable";
+    }
+    return "saved";
+  } catch {
+    log(
+      JSON.stringify({
+        time: new Date().toISOString(),
+        event: "tradezero_replace_claim_update_failed",
+        reason: "update_exception",
+      }),
+    );
+    return "unavailable";
+  }
+}
+
+const defaultCleanupSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Retries a replace cleanup log update up to `maxAttempts` (default 3) times with a short
+ * injectable pause whenever the write returns `"unavailable"` (or throws). If all attempts fail,
+ * emits one structured warning line (`tradezero_replace_cleanup_failed`) with the row id.
+ *
+ * Last line of recovery: if a reserved `place` row still remains `sending` after retries fail,
+ * `findUnconfirmedTradeZeroOrder` promotes any `sending` row older than 2 minutes to `unresolved`,
+ * surfacing the unconfirmed-order banner so the owner can verify and clear it on the desk.
+ */
+export async function runTradeZeroReplaceCleanupWrite(params: {
+  rowId: number;
+  write: () => Promise<"saved" | "unavailable">;
+  sleep?: (ms: number) => Promise<void>;
+  delayMs?: number;
+  maxAttempts?: number;
+  log?: (line: string) => void;
+}): Promise<"saved" | "unavailable"> {
+  const sleep = params.sleep ?? defaultCleanupSleep;
+  const delayMs = params.delayMs ?? REPLACE_CLEANUP_DELAY_MS;
+  const maxAttempts = params.maxAttempts ?? REPLACE_CLEANUP_MAX_ATTEMPTS;
+  const log = params.log ?? ((line) => console.warn(line));
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const result = await params.write();
+      if (result === "saved") {
+        return "saved";
+      }
+    } catch {
+      // Never let a cleanup exception mask the caller's outcome or original error.
+    }
+    if (attempt < maxAttempts && delayMs > 0) {
+      await sleep(delayMs);
+    }
+  }
+
+  log(
+    JSON.stringify({
+      time: new Date().toISOString(),
+      event: "tradezero_replace_cleanup_failed",
+      rowId: params.rowId,
+      attempts: maxAttempts,
+    }),
+  );
+  return "unavailable";
 }
 
 /** Writes one audit row for a cancel / cancel-all / local-refusal attempt. Never throws. */
