@@ -11,6 +11,7 @@ import { canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConn
 import { invalidateTradeZeroOrdersCache } from "@/lib/tradeZeroDesk";
 import {
   claimTradeZeroReplaceOrder,
+  resolveStaleTradeZeroReplaceClaim,
   runTradeZeroReplaceCleanupWrite,
   updateTradeZeroPlaceOrderLog,
   updateTradeZeroReplaceClaimLog,
@@ -126,7 +127,7 @@ export async function POST(
   if (!connection.accountId) {
     return json({ error: "no_account_selected", message: "Pick a TradeZero account first." }, 409);
   }
-  const boundConnection = { ...connection, accountId: connection.accountId };
+  let boundConnection = { ...connection, accountId: connection.accountId };
 
   let body: unknown;
   try {
@@ -274,13 +275,38 @@ export async function POST(
   // Step 1: Durably claim the OLD order (action='cancel', result_status='replacing') BEFORE
   // reserving the new id or making any relay call. Unique violation means this old order is
   // already being changed or was already replaced.
-  const claim = await claimTradeZeroReplaceOrder({
+  const claimEntry = {
     userId: auth.user.id,
     env: boundConnection.env,
     accountId: boundConnection.accountId,
     clientOrderId: oldClientOrderId,
     resultText: `Replacing with ${order.clientOrderId}`,
-  });
+  };
+  let claim = await claimTradeZeroReplaceOrder(claimEntry);
+  if (claim.status === "already_replacing" && claim.staleClaimId !== undefined) {
+    // Recovery: an earlier change of this order never finished its bookkeeping. Ask TradeZero what the
+    // old order is now. Gone -> the claim becomes `replaced` (still refused: nothing left to change).
+    // Still working -> release the claim and claim again. Unknown -> leave it; the user can retry.
+    const recoveryTracker = createTradeZeroSealTracker(boundConnection);
+    const state = await confirmTradeZeroOrderCancelled({
+      accountId: boundConnection.accountId,
+      clientOrderId: oldClientOrderId,
+      initialOrder: null,
+      sealTracker: recoveryTracker,
+      relayOptions: { config },
+      maxAttempts: 1,
+      delayMs: 0,
+    });
+    if (state.kind === "cancelled" || state.kind === "finished") {
+      await resolveStaleTradeZeroReplaceClaim(claim.staleClaimId, "replaced");
+    } else if (state.order && (await resolveStaleTradeZeroReplaceClaim(claim.staleClaimId, "replace_abandoned"))) {
+      const fresh = await readTradeZeroConnection(auth.user.id);
+      if (fresh && fresh.generation === boundConnection.generation && fresh.accountId === boundConnection.accountId) {
+        boundConnection = { ...boundConnection, sealed: fresh.sealed };
+        claim = await claimTradeZeroReplaceOrder(claimEntry);
+      }
+    }
+  }
   if (claim.status === "already_replacing") {
     return json(
       {

@@ -114,7 +114,8 @@ export type ClaimTradeZeroReplaceOrderEntry = {
 
 export type ClaimTradeZeroReplaceOrderResult =
   | { status: "claimed"; id: number }
-  | { status: "already_replacing" }
+  /** `staleClaimId`: the existing claim is still `replacing` and older than any request can run. */
+  | { status: "already_replacing"; staleClaimId?: number }
   | { status: "unavailable" };
 
 export type UpdateTradeZeroReplaceClaimPatch = {
@@ -233,6 +234,9 @@ export function computeTradeZeroPlaceRequestHash(params: {
   });
   return createHash("sha256").update(canonical, "utf8").digest("hex");
 }
+
+/** Longer than any request can run (function limit 300 s), so the claiming request is certainly over. */
+export const REPLACE_CLAIM_STALE_MS = 6 * 60_000;
 
 const LOG_SELECT_COLUMNS =
   "id, user_id, env, account_id, action, client_order_id, tz_client_order_id, request_hash, symbol, side, open_close, order_type, quantity, limit_price, stop_price, time_in_force, route, result_status, result_text, http_status, created_at";
@@ -469,6 +473,34 @@ export async function claimTradeZeroReplaceOrder(
     }
 
     if (error && isUniqueViolation(error)) {
+      // A claim left `replacing` by a request that died (crash, or its cleanup writes all failed) would
+      // block edits of this order forever. Report it when it is older than any request can still be
+      // running, so the route can check the old order at TradeZero and release or finish the claim.
+      try {
+        const { data: rows } = await db
+          .from(TABLE)
+          .select("id, result_status, created_at")
+          .eq("user_id", entry.userId)
+          .eq("account_id", cleanText(entry.accountId, 40))
+          .eq("action", "cancel")
+          .eq("client_order_id", cleanText(entry.clientOrderId, 64))
+          .in("result_status", ["replacing", "replaced"])
+          .limit(1);
+        const row = Array.isArray(rows) && rows.length > 0 ? (rows[0] as Record<string, unknown>) : null;
+        const createdMs = row && typeof row.created_at === "string" ? Date.parse(row.created_at) : NaN;
+        const id = row ? optionalNum(row.id) : null;
+        if (
+          row &&
+          id !== null &&
+          row.result_status === "replacing" &&
+          Number.isFinite(createdMs) &&
+          Date.now() - createdMs > REPLACE_CLAIM_STALE_MS
+        ) {
+          return { status: "already_replacing", staleClaimId: id };
+        }
+      } catch {
+        // fall through: treat as an ordinary live claim
+      }
       return { status: "already_replacing" };
     }
 
@@ -489,6 +521,31 @@ export async function claimTradeZeroReplaceOrder(
       }),
     );
     return { status: "unavailable" };
+  }
+}
+
+/**
+ * Ends a STALE claim, only if it is still `replacing` (compare-and-set, so two recoveries can't both
+ * win): `replaced` when the old order turned out to be gone, `replace_abandoned` when it is still
+ * working (which lets a new edit claim it). Returns true when this call changed the row.
+ */
+export async function resolveStaleTradeZeroReplaceClaim(
+  id: number,
+  to: "replaced" | "replace_abandoned",
+  db: SupabaseClient | null = createChatAdminClient(),
+): Promise<boolean> {
+  if (!db) return false;
+  try {
+    const { data, error } = await db
+      .from(TABLE)
+      .update({ result_status: to, result_text: "Recovered a claim left open by an interrupted change." })
+      .eq("id", id)
+      .eq("action", "cancel")
+      .eq("result_status", "replacing")
+      .select("id");
+    return !error && Array.isArray(data) && data.length > 0;
+  } catch {
+    return false;
   }
 }
 

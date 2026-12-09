@@ -4698,3 +4698,48 @@ describe("#615 Round 4: Durable old-order replace claim, try/finally cleanup ret
     expect(vi.isMockFunction(updateTradeZeroReplaceClaimLog)).toBe(true);
   });
 });
+
+
+describe("#615 stale replace claim recovery", () => {
+  it("reports a `replacing` claim as stale only when it is older than any request can run, and releases it by compare-and-set", async () => {
+    const actualLog = await vi.importActual<typeof import("@/lib/tradeZeroOrderLog")>("@/lib/tradeZeroOrderLog");
+    const makeDb = (row: Record<string, unknown> | null) => {
+      const chain: Record<string, unknown> = {};
+      chain.eq = () => chain;
+      chain.in = () => chain;
+      chain.limit = async () => ({ data: row ? [row] : [], error: null });
+      return {
+        from: () => ({
+          insert: () => ({ select: () => ({ single: async () => ({ data: null, error: { code: "23505", message: "duplicate key" } }) }) }),
+          select: () => chain,
+        }),
+      };
+    };
+    const entry = { userId: ROB, env: "paper" as const, accountId: "PAPER-1", clientOrderId: "rb-old-1", resultText: "Replacing with rb-new-1" };
+    const old = new Date(Date.now() - actualLog.REPLACE_CLAIM_STALE_MS - 1_000).toISOString();
+    const recent = new Date(Date.now() - 30_000).toISOString();
+    expect(await actualLog.claimTradeZeroReplaceOrder(entry, makeDb({ id: 7, result_status: "replacing", created_at: old }) as never, () => {})).toEqual({
+      status: "already_replacing",
+      staleClaimId: 7,
+    });
+    // A live claim, and a finished one, are never offered for recovery.
+    expect(await actualLog.claimTradeZeroReplaceOrder(entry, makeDb({ id: 7, result_status: "replacing", created_at: recent }) as never, () => {})).toEqual({
+      status: "already_replacing",
+    });
+    expect(await actualLog.claimTradeZeroReplaceOrder(entry, makeDb({ id: 7, result_status: "replaced", created_at: old }) as never, () => {})).toEqual({
+      status: "already_replacing",
+    });
+
+    const filters: Array<[string, unknown]> = [];
+    const upd: Record<string, unknown> = {};
+    upd.eq = (c: string, v: unknown) => {
+      filters.push([c, v]);
+      return upd;
+    };
+    upd.select = async () => ({ data: [{ id: 7 }], error: null });
+    expect(await actualLog.resolveStaleTradeZeroReplaceClaim(7, "replace_abandoned", { from: () => ({ update: () => upd }) } as never)).toBe(true);
+    expect(filters).toContainEqual(["result_status", "replacing"]);
+    upd.select = async () => ({ data: [], error: null });
+    expect(await actualLog.resolveStaleTradeZeroReplaceClaim(7, "replaced", { from: () => ({ update: () => upd }) } as never)).toBe(false);
+  });
+});
