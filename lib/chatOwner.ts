@@ -29,11 +29,6 @@ export type OwnerCheckAuth = {
 };
 
 /**
- * True only for the owner's own signed-in browser: the configured account, an admin, never a bot
- * account, never a personal API token and never an agent's token (an agent Rob owns signs in "as"
- * him, so it is refused here on purpose; agents will get their own read-only summary later).
- */
-/**
  * #617 An admin's own signed-in browser: never a bot account, a personal API token or an agent's
  * token. The Trading Desk is open to these (each connects their OWN TradeZero account); things that
  * are Rob's alone (his home computer's snapshot, the desk strip, the studio) stay on isChatOwner.
@@ -44,6 +39,11 @@ export function isChatAdminBrowser(auth: OwnerCheckAuth): boolean {
   return auth.access.admin === true;
 }
 
+/**
+ * True only for the owner's own signed-in browser: the configured account, an admin, never a bot
+ * account, never a personal API token and never an agent's token (an agent Rob owns signs in "as"
+ * him, so it is refused here on purpose; agents will get their own read-only summary later).
+ */
 export function isChatOwner(auth: OwnerCheckAuth, env: Record<string, string | undefined> = process.env): boolean {
   const owner = chatOwnerAccountId(env);
   if (!owner) return false;
