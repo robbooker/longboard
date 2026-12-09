@@ -6,6 +6,7 @@ import { polygonFetch } from "@/lib/polygon-api";
 import { invalidateTradeZeroDeskCache } from "@/lib/tradeZeroDesk";
 import { reconcileTradeZeroOrderStatus } from "@/lib/tradeZeroOrderLog";
 import {
+  classifyCancelOrderStatus,
   formatOrderOutcomeMessage,
   parseTradeZeroOrderResult,
   type TradeZeroOrderResult,
@@ -16,6 +17,8 @@ import { updateTradeZeroConnection, type TradeZeroConnection } from "@/lib/trade
 
 export const UNCERTAIN_LOOKUP_DELAY_MS = 2_000;
 export const UNCERTAIN_LOOKUP_MAX_ATTEMPTS = 3;
+export const CANCEL_CONFIRM_DELAY_MS = 500;
+export const CANCEL_CONFIRM_MAX_ATTEMPTS = 4;
 
 export const POLYGON_MARKET_HOURS_MAX_AGE_MS = 60_000;
 export const POLYGON_EXTENDED_HOURS_MAX_AGE_MS = 5 * 60_000;
@@ -250,7 +253,7 @@ export async function fetchPolygonReferencePrice(
 }
 
 export type UncertainLookupOutcome =
-  | { kind: "found"; order: TradeZeroOrderResult; attempts: number }
+  | { kind: "found"; order: TradeZeroOrderResult; attempts: number; reconciled?: boolean }
   | { kind: "unresolved"; attempts: number }
   | { kind: "reconnect"; attempts: number };
 
@@ -310,11 +313,12 @@ export async function lookupUncertainTradeZeroOrder(params: {
     if (res.status >= 200 && res.status < 300) {
       const parsed = parseTradeZeroOrderResult(res.data);
       if (parsed) {
+        let reconciled: boolean | undefined;
         if (params.userId) {
           const finalId = parsed.clientOrderId || params.clientOrderId;
           const outcome = formatOrderOutcomeMessage(parsed);
           const headline = outcome.headline === "Working" ? "Order is working" : outcome.headline;
-          await reconcileOrder({
+          const rec = await reconcileOrder({
             userId: params.userId,
             accountId: params.accountId,
             env: params.env,
@@ -324,11 +328,92 @@ export async function lookupUncertainTradeZeroOrder(params: {
             resultText: parsed.text ?? headline,
             httpStatus: 200,
           });
+          reconciled = rec === "updated";
         }
-        return { kind: "found", order: parsed, attempts: attempt };
+        return { kind: "found", order: parsed, attempts: attempt, ...(reconciled !== undefined ? { reconciled } : {}) };
       }
     }
   }
 
   return { kind: "unresolved", attempts: maxAttempts };
+}
+
+export type CancelConfirmOutcome =
+  | { kind: "cancelled"; order: TradeZeroOrderResult; attempts: number }
+  | { kind: "finished"; order: TradeZeroOrderResult; verb: "filled" | "finished"; attempts: number }
+  | { kind: "unconfirmed"; order: TradeZeroOrderResult | null; attempts: number; reconnect?: boolean };
+
+/**
+ * Confirms that an order being replaced has reached a final cancelled status before placing a
+ * replacement order. Only `Canceled` / `Cancelled` (case-insensitive) counts as cancelled.
+ * If the 2xx cancel reply does not already show a final status (e.g. `PendingCancel` or empty
+ * body), polls `getOrder` up to `maxAttempts` (default 4) times, `delayMs` (~500 ms) apart.
+ */
+export async function confirmTradeZeroOrderCancelled(params: {
+  accountId: string;
+  clientOrderId: string;
+  initialOrder: TradeZeroOrderResult | null;
+  sealTracker: SealTracker;
+  relayOptions?: RelayCallOptions;
+  tradeRelay?: typeof tradeTradeZeroRelay;
+  sleep?: (ms: number) => Promise<void>;
+  delayMs?: number;
+  maxAttempts?: number;
+}): Promise<CancelConfirmOutcome> {
+  const initialStatus = classifyCancelOrderStatus(params.initialOrder);
+  if (initialStatus.kind === "cancelled" && params.initialOrder) {
+    return { kind: "cancelled", order: params.initialOrder, attempts: 0 };
+  }
+  if (initialStatus.kind === "finished" && params.initialOrder) {
+    return { kind: "finished", order: params.initialOrder, verb: initialStatus.verb, attempts: 0 };
+  }
+
+  const tradeRelay = params.tradeRelay ?? tradeTradeZeroRelay;
+  const sleep = params.sleep ?? defaultSleep;
+  const delayMs = params.delayMs ?? CANCEL_CONFIRM_DELAY_MS;
+  const maxAttempts = params.maxAttempts ?? CANCEL_CONFIRM_MAX_ATTEMPTS;
+
+  let lastOrder = params.initialOrder;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    if (delayMs > 0) {
+      await sleep(delayMs);
+    }
+
+    const res: RelayTradeResult = await tradeRelay(
+      {
+        action: "getOrder",
+        sealed: params.sealTracker.currentSealed(),
+        accountId: params.accountId,
+        clientOrderId: params.clientOrderId,
+      },
+      params.relayOptions,
+    );
+
+    await params.sealTracker.persistFromResult(res, `replace_cancel_confirm_${attempt}`);
+
+    if (!res.ok) {
+      if (res.reconnect) {
+        await params.sealTracker.markReconnect(res, "replace_cancel_confirm_reconnect");
+        return { kind: "unconfirmed", order: lastOrder, attempts: attempt, reconnect: true };
+      }
+      continue;
+    }
+
+    if (res.status >= 200 && res.status < 300) {
+      const parsed = parseTradeZeroOrderResult(res.data);
+      if (parsed) {
+        lastOrder = parsed;
+        const status = classifyCancelOrderStatus(parsed);
+        if (status.kind === "cancelled") {
+          return { kind: "cancelled", order: parsed, attempts: attempt };
+        }
+        if (status.kind === "finished") {
+          return { kind: "finished", order: parsed, verb: status.verb, attempts: attempt };
+        }
+      }
+    }
+  }
+
+  return { kind: "unconfirmed", order: lastOrder, attempts: maxAttempts };
 }

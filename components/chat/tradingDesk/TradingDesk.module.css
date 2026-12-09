@@ -240,6 +240,21 @@
 .table .symbol { position: sticky; left: 0; z-index: 1; background: var(--chat-panel); font-family: var(--desk-mono); font-weight: 600; letter-spacing: 0.02em; box-shadow: inset -1px 0 0 color-mix(in srgb, var(--chat-line) 70%, transparent); }
 .table thead th.symbol { z-index: 3; font-weight: 650; }
 .table tbody tr:hover .symbol { background: linear-gradient(var(--chat-palm-soft), var(--chat-palm-soft)), var(--chat-panel); }
+.positionRow[data-selectable] { cursor: pointer; }
+.positionRow[data-selectable]:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: -2px; }
+.positionRow[data-selected] > * {
+  background: color-mix(in srgb, var(--chat-palm) 16%, transparent);
+}
+.positionRow[data-selected] .symbol {
+  background: linear-gradient(color-mix(in srgb, var(--chat-palm) 16%, transparent), color-mix(in srgb, var(--chat-palm) 16%, transparent)), var(--chat-panel);
+  box-shadow: inset 3px 0 0 var(--chat-palm), inset -1px 0 0 color-mix(in srgb, var(--chat-line) 70%, transparent);
+}
+.positionRow[data-selected]:hover > * {
+  background: color-mix(in srgb, var(--chat-palm) 22%, transparent);
+}
+.positionRow[data-selected]:hover .symbol {
+  background: linear-gradient(color-mix(in srgb, var(--chat-palm) 22%, transparent), color-mix(in srgb, var(--chat-palm) 22%, transparent)), var(--chat-panel);
+}
 .table tfoot th, .table tfoot td {
   position: sticky;
   bottom: 0;
@@ -451,6 +466,43 @@
   border-radius: var(--desk-radius);
   background: var(--chat-panel);
 }
+.ticketCard[data-ticket-editing] {
+  border-color: color-mix(in srgb, var(--chat-palm) 55%, var(--chat-line));
+}
+.editingBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--chat-palm) 40%, var(--chat-line));
+  border-radius: var(--ui-radius-sm, 6px);
+  background: color-mix(in srgb, var(--chat-palm) 10%, var(--chat-bg));
+  color: var(--chat-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+.stopEditingLink {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--chat-palm);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.stopEditingLink:hover:not(:disabled),
+.stopEditingLink:focus-visible {
+  color: var(--chat-text);
+  outline: none;
+}
+.stopEditingLink:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 .ticketForm {
   display: flex;
   flex-direction: column;
@@ -508,7 +560,9 @@
   white-space: nowrap;
 }
 .actionBtn:last-child { border-right: 0; }
-.actionBtn:hover { color: var(--chat-text); }
+.actionBtn:hover:not(:disabled) { color: var(--chat-text); }
+.actionBtn:disabled { opacity: 0.55; cursor: not-allowed; }
+.actionBtn[data-active]:disabled { opacity: 0.9; }
 .actionBtn:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: -2px; }
 .actionBtn[data-active][data-action="buy"],
 .actionBtn[data-active][data-action="cover"] {
@@ -543,6 +597,10 @@
   outline: 2px solid var(--chat-palm);
   outline-offset: 1px;
   border-color: var(--chat-palm);
+}
+.input:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 .priceInputs {
   display: flex;
@@ -770,6 +828,36 @@
 .cancelAllWrap {
   display: flex;
   align-items: center;
+}
+.rowActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.editRowBtn {
+  padding: 3px 10px;
+  border: 1px solid color-mix(in srgb, var(--chat-palm) 45%, var(--chat-line));
+  border-radius: var(--ui-radius-pill, 999px);
+  background: transparent;
+  color: var(--chat-palm);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.editRowBtn:hover:not(:disabled),
+.editRowBtn[data-active] {
+  background: color-mix(in srgb, var(--chat-palm) 16%, transparent);
+  color: var(--chat-text);
+}
+.editRowBtn:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 2px;
+}
+.editRowBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .cancelAllBtn,
 .cancelRowBtn {
