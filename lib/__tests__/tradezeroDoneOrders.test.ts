@@ -478,3 +478,30 @@ describe("#616 Today's orders: mapTradeZeroDoneOrders & deskFromTradeZero", () =
     expect(deskOrderTime("not-a-date")).toBe("—");
   });
 });
+
+
+describe("#616 review fixes", () => {
+  it("never invents fills from zero leaves, ignores a negative executed count, and keeps the newest when capped", async () => {
+    const { mapTradeZeroDoneOrders } = await import("@/lib/tradeZeroMapper");
+    const base = { symbol: "ABCD", side: "Buy", orderQuantity: 100, leavesQuantity: 0 };
+    const [cancelled] = mapTradeZeroDoneOrders({ orders: [{ ...base, clientOrderId: "c1", orderStatus: "Canceled" }] });
+    expect(cancelled.executedQuantity).toBe(0);
+    const [rejected] = mapTradeZeroDoneOrders({ orders: [{ ...base, clientOrderId: "r1", orderStatus: "Rejected", executed: -1 }] });
+    expect(rejected.executedQuantity).toBe(0);
+    const [partly] = mapTradeZeroDoneOrders({ orders: [{ ...base, clientOrderId: "p1", orderStatus: "Canceled", leavesQuantity: 60, priceAvg: 2.5 }] });
+    expect(partly.executedQuantity).toBe(40);
+    const [filled] = mapTradeZeroDoneOrders({ orders: [{ ...base, clientOrderId: "f1", orderStatus: "Filled" }] });
+    expect(filled.executedQuantity).toBe(100);
+
+    const many = Array.from({ length: 305 }, (_, i) => ({
+      ...base,
+      clientOrderId: `o${i}`,
+      orderStatus: "Filled",
+      createdDate: new Date(Date.UTC(2026, 11, 9, 14, 0, i)).toISOString(),
+    }));
+    const mapped = mapTradeZeroDoneOrders({ orders: many });
+    expect(mapped).toHaveLength(300);
+    expect(mapped[0].clientOrderId).toBe("o304");
+    expect(mapped.some((o) => o.clientOrderId === "o0")).toBe(false);
+  });
+});

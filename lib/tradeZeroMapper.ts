@@ -352,17 +352,18 @@ export function mapTradeZeroDoneOrders(raw: unknown): TzDoneOrder[] {
       num(item.executedQuantity) ??
       num(item.filledQuantity) ??
       num(item.cumQty);
-    const executedQuantity =
-      rawExecuted !== null
-        ? Math.abs(rawExecuted)
-        : rawLeaves !== null
-          ? Math.max(0, orderQuantity - leavesQuantity)
-          : orderStatus === "Filled"
-            ? orderQuantity
-            : 0;
-
     const rawPriceAvg = num(item.priceAvg);
     const priceAvg = rawPriceAvg !== null && rawPriceAvg > 0 ? rawPriceAvg : null;
+    // Zero shares left does not mean shares filled (a cancelled or rejected order also has none left).
+    // Trust TradeZero's own executed count; without one, only a fill price is evidence of a fill.
+    const executedQuantity =
+      rawExecuted !== null && rawExecuted >= 0
+        ? Math.min(rawExecuted, orderQuantity || rawExecuted)
+        : orderStatus === "Filled"
+          ? orderQuantity
+          : priceAvg !== null && rawLeaves !== null
+            ? Math.max(0, orderQuantity - leavesQuantity)
+            : 0;
 
     const clientOrderId = text(item.clientOrderId ?? item.orderId, 64) || `${symbol}-${out.length + 1}`;
 
@@ -382,9 +383,11 @@ export function mapTradeZeroDoneOrders(raw: unknown): TzDoneOrder[] {
       createdDate: parseIsoDate(item.createdDate, item.createDate, item.createdAt, item.startTime),
       lastUpdated: parseIsoDate(item.lastUpdated, item.updatedDate, item.transactTime, item.executedDate),
     });
-    if (out.length >= MAX_ORDERS) break;
   }
-  return out;
+  if (out.length <= MAX_ORDERS) return out;
+  // Over the cap: keep the newest (the desk sorts for display), so the ones left out are the oldest.
+  const when = (o: TzDoneOrder) => Date.parse(o.lastUpdated ?? o.createdDate ?? "") || 0;
+  return [...out].sort((a, b) => when(b) - when(a)).slice(0, MAX_ORDERS);
 }
 
 /** Turns raw TradeZero relay replies into a `TradeZeroFeed` ready for `deskFromTradeZero`. */
