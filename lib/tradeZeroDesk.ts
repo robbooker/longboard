@@ -163,6 +163,7 @@ function buildUnavailableResult(
       ...prior,
       desk: {
         ...prior.desk,
+        doneOrders: Array.isArray(prior.desk.doneOrders) ? prior.desk.doneOrders : [],
         feedErrors: [TRADEZERO_UNAVAILABLE_NOTE],
       },
       unavailable: true,

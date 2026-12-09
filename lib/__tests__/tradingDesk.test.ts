@@ -4,6 +4,7 @@ import {
   deskClock,
   deskFreshness,
   deskFromTradeZero,
+  deskOrderTime,
   formatMoney,
   formatPercent,
   formatPrice,
@@ -98,6 +99,54 @@ describe("#468 adapter: TradeZero's shape to the desk's rows", () => {
 
   it("puts the activity newest first", () => {
     expect(deskFromTradeZero(feed()).activity.map((line) => line.text)).toEqual(["newer", "older"]);
+  });
+
+  it("tolerates missing doneOrders and maps finished orders newest first with display statuses", () => {
+    expect(deskFromTradeZero(feed()).doneOrders).toEqual([]);
+    const withDone: TradeZeroFeed = {
+      ...feed(),
+      doneOrders: [
+        {
+          clientOrderId: "d-1",
+          symbol: "AAAA",
+          side: "Buy",
+          orderQuantity: 200,
+          executedQuantity: 200,
+          priceAvg: 2.05,
+          limitPrice: 2.1,
+          stopPrice: null,
+          orderType: "Limit",
+          timeInForce: "Day",
+          route: "ARCA",
+          orderStatus: "Filled",
+          createdDate: "2026-11-19T14:30:00Z",
+          lastUpdated: "2026-11-19T14:30:05Z",
+        },
+        {
+          clientOrderId: "d-2",
+          symbol: "BBBB",
+          side: "Sell",
+          orderQuantity: 500,
+          executedQuantity: 150,
+          priceAvg: 9.8,
+          limitPrice: 9.8,
+          stopPrice: null,
+          orderType: "Limit",
+          timeInForce: "Day_Plus",
+          route: "SMART",
+          orderStatus: "Canceled",
+          createdDate: "2026-11-19T15:00:00Z",
+          lastUpdated: null,
+        },
+      ],
+    };
+    const desk = deskFromTradeZero(withDone);
+    expect(desk.doneOrders.map((o) => [o.id, o.status, o.filled, o.tif, o.avgPrice])).toEqual([
+      ["d-2", "Cancelled (partly filled)", 150, "Day+", 9.8],
+      ["d-1", "Filled", 200, "Day", 2.05],
+    ]);
+    expect(deskOrderTime("2026-11-19T14:30:05Z")).toBe("9:30:05 AM");
+    expect(deskOrderTime(null)).toBe("—");
   });
 });
 

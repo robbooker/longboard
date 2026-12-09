@@ -185,6 +185,8 @@
 /* The sections below the strip. */
 .grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
 .tables { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; align-content: start; }
+.orderPanels { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.scroll[data-compact] .orderPanels { gap: 10px; }
 @container desk (min-width: 1180px) {
   .grid { grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); align-items: start; }
 }
@@ -278,6 +280,17 @@
 .status[data-status="partial"]::before { background: linear-gradient(90deg, var(--chat-palm) 50%, transparent 50%); box-shadow: inset 0 0 0 1px var(--chat-palm); }
 .status[data-status="pending"] { color: var(--chat-muted); }
 .status[data-status="pending"]::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--chat-muted); }
+.status[data-done-status="filled"]::before { background: var(--desk-up); }
+.status[data-done-status="cancelled-partial"]::before { background: linear-gradient(90deg, var(--desk-warn) 50%, transparent 50%); box-shadow: inset 0 0 0 1px var(--desk-warn); }
+.status[data-done-status="cancelled"],
+.status[data-done-status="expired"],
+.status[data-done-status="done"] { color: var(--chat-muted); }
+.status[data-done-status="cancelled"]::before,
+.status[data-done-status="expired"]::before,
+.status[data-done-status="done"]::before { background: var(--chat-muted); }
+.status[data-done-status="rejected"] { color: var(--desk-down); }
+.status[data-done-status="rejected"]::before { background: var(--desk-down); }
+.emptyState { margin: 0; padding: 14px 12px; color: var(--chat-muted); font-size: 12.5px; }
 
 /* Activity: time, a small kind tag, the plain-English line. */
 .activity .feed { margin: 0; padding: 4px 0; list-style: none; border: 1px solid var(--chat-line); border-radius: var(--desk-radius); background: var(--chat-panel); }
@@ -943,6 +956,7 @@
 /* Phone: smaller hero, a tighter table and feed. */
 @container desk (max-width: 480px) {
   .desk { gap: 12px; padding: 12px 12px 20px; }
+  .orderPanels { gap: 12px; }
   .heroNumber { font-size: 30px; }
   .tileNumber { font-size: 15.5px; }
   .hero, .tile { padding: 10px 12px; }
