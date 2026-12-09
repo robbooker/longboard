@@ -33,7 +33,13 @@ import { DESK_FEED_MAX_BYTES, DESK_FEED_TOKEN_ENV, parseTradingDeskSnapshot } fr
 
 const TOKEN = "f".repeat(48);
 const ROB = "77a2d10f-0000-4000-8000-0000000000aa";
-const rob = { ok: true as const, user: { id: ROB, email: "rob@example.test", role: "admin" as const }, access: { longboard: true, boardroom: true, shortscout: false, admin: true }, serverSession: false };
+const OTHER_ADMIN = "6ad10d99-0000-4000-8000-0000000000bb";
+const MEMBER_ID = "88b3e210-0000-4000-8000-0000000000cc";
+const adminAccess = { longboard: true, boardroom: true, shortscout: false, admin: true };
+const memberAccess = { longboard: true, boardroom: true, shortscout: false, admin: false };
+const rob = { ok: true as const, user: { id: ROB, email: "rob@example.test", role: "admin" as const }, access: adminAccess, serverSession: false };
+const otherAdmin = { ok: true as const, user: { id: OTHER_ADMIN, email: "admin2@example.test", role: "admin" as const }, access: adminAccess, serverSession: false };
+const plainMember = { ok: true as const, user: { id: MEMBER_ID, email: "member@example.test", role: "user" as const }, access: memberAccess, serverSession: false };
 
 function snapshot(extra: Record<string, unknown> = {}) {
   return {
@@ -166,11 +172,43 @@ describe("#469 GET /api/chat/trading-desk: real snapshot or sample", () => {
     expect(body.desk).toMatchObject({ sample: false, updatedAt: old, staleAfterMs: 150_000, feedErrors: ["TradeZero unreachable (TimeoutError)"] });
   });
 
-  it("still answers everyone but the owner with 404, even with a snapshot saved", async () => {
+  it("answers members, bots, API tokens, and agent tokens with 404 even with a snapshot saved", async () => {
     await post(snapshot());
-    auth.mockResolvedValue({ ...rob, user: { ...rob.user, id: "6ad10d99-0000-4000-8000-0000000000bb" } });
-    expect((await GET()).status).toBe(404);
-    auth.mockResolvedValue({ ...rob, apiToken: true });
-    expect((await GET()).status).toBe(404);
+    for (const who of [
+      plainMember,
+      { ...rob, access: { ...adminAccess, botRooms: ["social"] } },
+      { ...rob, apiToken: true },
+      { ...rob, agent: { id: "agent-1" } },
+      { ...otherAdmin, apiToken: true },
+      { ...otherAdmin, agent: { id: "agent-1" } },
+    ]) {
+      auth.mockResolvedValue(who);
+      expect((await GET()).status).toBe(404);
+    }
+  });
+
+  it("#617 serves the sample desk (never the owner's stored snapshot) to a non-owner admin with no connection, while still serving the snapshot to the owner", async () => {
+    await post(snapshot());
+
+    // Non-owner admin with a snapshot saved and no TradeZero connection -> 200 with sample desk, no snapshot data
+    auth.mockResolvedValue(otherAdmin);
+    const adminRes = await GET();
+    expect(adminRes.status).toBe(200);
+    const adminBody = await adminRes.json();
+    expect(adminBody.desk.sample).toBe(true);
+    expect(adminBody.tradezero).toMatchObject({ connected: false, status: "disconnected", source: "sample" });
+    const serialized = JSON.stringify(adminBody);
+    expect(serialized).not.toContain("ABCD");
+    expect(serialized).not.toContain("o-1");
+    expect(adminBody.desk.accountType).toBeNull();
+
+    // Owner still receives the stored home-computer snapshot
+    auth.mockResolvedValue(rob);
+    const ownerRes = await GET();
+    expect(ownerRes.status).toBe(200);
+    const ownerBody = await ownerRes.json();
+    expect(ownerBody.desk.sample).toBe(false);
+    expect(ownerBody.tradezero.source).toBe("home-computer");
+    expect(ownerBody.desk.positions[0].symbol).toBe("ABCD");
   });
 });

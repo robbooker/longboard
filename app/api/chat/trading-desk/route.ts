@@ -24,11 +24,15 @@ const json = (body: unknown, status = 200) =>
  */
 export async function GET() {
   const auth = await requireChatUser();
-  if (!auth.ok || (!isChatOwner(auth) && !canConnectTradeZero(auth))) {
+  if (!auth.ok || !canConnectTradeZero(auth)) {
     return json({ error: "not_found" }, 404);
   }
 
   const now = new Date();
+  // #617: the home computer's snapshot is Rob's own account. Only he ever gets it; an admin who has
+  // not connected (or needs to reconnect) sees sample data and the Connect button.
+  const owner = isChatOwner(auth);
+  const readOwnerSnapshot = async () => (owner ? readDeskSnapshot() : null);
   const configured = isTradeZeroConnectConfigured() && canConnectTradeZero(auth);
 
   const readUnconfirmed = async (): Promise<TradeZeroUnconfirmedOrder | null> => {
@@ -61,7 +65,7 @@ export async function GET() {
         });
       }
       // Refresh failed -> connection was marked reconnect; fall back to snapshot/sample while showing Reconnect.
-      const stored = await readDeskSnapshot();
+      const stored = await readOwnerSnapshot();
       const source: DeskTradeZeroMeta["source"] = stored ? "home-computer" : "sample";
       const tradezero: DeskTradeZeroMeta = {
         configured: true,
@@ -82,7 +86,7 @@ export async function GET() {
     }
 
     if (connection && connection.status === "reconnect") {
-      const [stored, unconfirmedOrder] = await Promise.all([readDeskSnapshot(), readUnconfirmed()]);
+      const [stored, unconfirmedOrder] = await Promise.all([readOwnerSnapshot(), readUnconfirmed()]);
       const source: DeskTradeZeroMeta["source"] = stored ? "home-computer" : "sample";
       const tradezero: DeskTradeZeroMeta = {
         configured: true,
@@ -103,7 +107,7 @@ export async function GET() {
     }
   }
 
-  const [stored, unconfirmedOrder] = await Promise.all([readDeskSnapshot(), readUnconfirmed()]);
+  const [stored, unconfirmedOrder] = await Promise.all([readOwnerSnapshot(), readUnconfirmed()]);
   const source: DeskTradeZeroMeta["source"] = stored ? "home-computer" : "sample";
   const tradezero: DeskTradeZeroMeta = {
     configured,

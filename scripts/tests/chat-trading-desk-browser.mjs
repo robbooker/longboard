@@ -287,8 +287,23 @@ try {
   assert.ok(inPane, 'the desk stays inside its pane');
   assert.ok(await noSideScroll(p));
 
-  // 7. Everyone else: no Trading Desk row, nothing opens at its address, the route says 404.
-  for (const [who, auth] of [['another admin', OTHER_ADMIN], ['a member', MEMBER], ['a bot', BOT]]) {
+  // 7a. #617 Another admin: the desk is theirs to open too, but never with Rob's own data. With no
+  // TradeZero connection of their own they get sample data, not the home computer's snapshot.
+  {
+    globalThis.__deskTest.auth = OTHER_ADMIN;
+    const apps = await appsNow();
+    assert.ok(apps.includes('trading-desk'), 'another admin: the server offers the Trading Desk');
+    const response = await fetch(`${base}/api/chat/trading-desk`);
+    assert.equal(response.status, 200, 'another admin: the route answers');
+    const body = await response.json();
+    assert.equal(body.desk.sample, true, "another admin: sample data, never Rob's snapshot");
+    assert.notEqual(body.tradezero?.source, 'home-computer', "another admin: not the home computer's feed");
+    await p.goto(`${base}/chat?page=trading-desk`); await p.waitForSelector(DESK);
+    assert.equal(await p.$eval('[data-desk-sample]', (e) => e.textContent.trim()), 'Sample data');
+  }
+
+  // 7b. Everyone else: no Trading Desk row, nothing opens at its address, the route says 404.
+  for (const [who, auth] of [['a member', MEMBER], ['a bot', BOT]]) {
     globalThis.__deskTest.auth = auth;
     const apps = await appsNow();
     assert.ok(!apps.includes('trading-desk'), `${who}: the server gives no Trading Desk`);
