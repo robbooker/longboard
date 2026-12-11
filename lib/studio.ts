@@ -2,6 +2,8 @@
 // No server, database, or LiveKit SDK imports so this file works on server and client and is unit-tested directly.
 import { isStageRoom, type StageState } from "./chatStageLive";
 import { parseStageHandAt, type StageHand, type StageHandParticipant } from "./chatStageHand";
+import type { StageAttendanceWebhook } from "./chatStageAttendees";
+import { STAGE_VIEWER_SEATS, type StageWebhookEvent } from "./chatStageVideo";
 import { parseChatRoom, type ChatRoom } from "./publicChat";
 
 /**
@@ -15,6 +17,12 @@ export const STUDIO_WATCH_IDENTITY_PREFIX = "studio-watch-";
 export const STUDIO_TOKEN_TTL_SECONDS = 10 * 60;
 
 export const studioVideoRoom = (room: ChatRoom): string => `${STUDIO_ROOM_PREFIX}${room}`;
+
+/** Parses a Studio LiveKit room name ("studio-<slug>") into a valid studio chat room, or null. */
+export function chatRoomOfStudioVideoRoom(name: unknown): ChatRoom | null {
+  if (typeof name !== "string" || !name.startsWith(STUDIO_ROOM_PREFIX)) return null;
+  return parseStudioRoom(name.slice(STUDIO_ROOM_PREFIX.length));
+}
 
 export function isStudioRoom(room: unknown): room is ChatRoom {
   return typeof room === "string" && room.length > 0 && isStageRoom(room) && parseChatRoom(room) === room;
@@ -35,9 +43,12 @@ const STUDIO_WATCH_MEMBER_ID_RE = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,78}[A-Za-z0-9]
 const STUDIO_WATCH_IDENTITY_RE = /^studio-watch-([A-Za-z0-9](?:[A-Za-z0-9_-]{0,78}[A-Za-z0-9])?)-([0-9a-f]{4})$/;
 const STUDIO_WATCH_IDENTITY_MAX_LENGTH = 120;
 
+/** Two seats per member in a Studio LiveKit room, matching StreamYard stage seats. */
+export const STUDIO_WATCH_SEATS = STAGE_VIEWER_SEATS;
+
 /**
  * Formats a Studio watcher identity tied to the member:
- * `studio-watch-<member id>-<4 random hex>`.
+ * `studio-watch-<member id>-<4 hex>` (seats use `0001`..`0002`).
  */
 export function studioWatchIdentity(memberId: string, randomHex: string): string {
   const cleanMember = memberId.trim();
@@ -49,6 +60,98 @@ export function studioWatchIdentity(memberId: string, randomHex: string): string
     throw new Error("Invalid Studio watcher random hex");
   }
   return `${STUDIO_WATCH_IDENTITY_PREFIX}${cleanMember}-${cleanHex}`;
+}
+
+/** Deterministic Studio seat identity: `studio-watch-<memberId>-000N` (N = 1..STUDIO_WATCH_SEATS). */
+export function studioWatchSeatIdentity(memberId: string, seat: number): string {
+  if (!Number.isInteger(seat) || seat < 1 || seat > STUDIO_WATCH_SEATS) {
+    throw new Error("Invalid Studio watcher seat");
+  }
+  return studioWatchIdentity(memberId, seat.toString(16).padStart(4, "0"));
+}
+
+/** Every seat identity a member can hold in a Studio room. */
+export function studioWatchIdentities(memberId: string): string[] {
+  return Array.from({ length: STUDIO_WATCH_SEATS }, (_, index) => studioWatchSeatIdentity(memberId, index + 1));
+}
+
+/** Parses a seated Studio watch identity (`studio-watch-<memberId>-000N`, N 1..2), or null. */
+export function parseStudioWatchSeat(identity: unknown): { memberId: string; seat: number } | null {
+  if (typeof identity !== "string" || identity.length > STUDIO_WATCH_IDENTITY_MAX_LENGTH) return null;
+  const match = STUDIO_WATCH_IDENTITY_RE.exec(identity);
+  if (!match) return null;
+  const seat = Number.parseInt(match[2], 16);
+  if (!Number.isInteger(seat) || seat < 1 || seat > STUDIO_WATCH_SEATS) return null;
+  return { memberId: match[1], seat };
+}
+
+/**
+ * Maps a Studio watcher (memberId, seat 1..2) to an attendance identity `<memberId>#5300000N`
+ * that satisfies the stage attendee RPC regex and cannot collide with StreamYard seats (`#0000000N`).
+ */
+export function studioAttendanceIdentity(memberId: string, seat: number): string {
+  const cleanMember = memberId.trim();
+  if (!STUDIO_WATCH_MEMBER_ID_RE.test(cleanMember)) {
+    throw new Error("Invalid Studio attendance member id");
+  }
+  if (!Number.isInteger(seat) || seat < 1 || seat > STUDIO_WATCH_SEATS) {
+    throw new Error("Invalid Studio attendance seat");
+  }
+  return `${cleanMember}#53${seat.toString(16).padStart(6, "0")}`;
+}
+
+/** Maps a seated Studio LiveKit participant identity to its attendance identity, or null. */
+export function studioAttendanceIdentityOf(identity: unknown): string | null {
+  const parsed = parseStudioWatchSeat(identity);
+  return parsed ? studioAttendanceIdentity(parsed.memberId, parsed.seat) : null;
+}
+
+/**
+ * What a LiveKit webhook means for a Studio room (`studio-<slug>`): host tracks or host leaving,
+ * or the room finishing. Rejects non-studio and hostile room names.
+ */
+export function studioWebhookChange(event: StageWebhookEvent): { room: ChatRoom; live: boolean } | null {
+  const room = chatRoomOfStudioVideoRoom(event.room);
+  if (!room) return null;
+  const host = event.participant === STUDIO_HOST_IDENTITY;
+  switch (event.event) {
+    case "track_published":
+      return host ? { room, live: true } : null;
+    case "track_unpublished":
+    case "participant_left":
+      return host ? { room, live: false } : null;
+    case "room_finished":
+      return { room, live: false };
+    default:
+      return null;
+  }
+}
+
+/**
+ * Extracts a Studio watcher join/leave attendance event from a verified LiveKit webhook,
+ * mapped to `<memberId>#5300000N`. The host and non-studio/hostile rooms are always ignored.
+ */
+export function studioWebhookAttendance(
+  event: StageWebhookEvent,
+  now = Date.now(),
+): StageAttendanceWebhook | null {
+  if (event.event !== "participant_joined" && event.event !== "participant_left") return null;
+  const room = chatRoomOfStudioVideoRoom(event.room);
+  if (!room) return null;
+  if (!event.participant || event.participant === STUDIO_HOST_IDENTITY) return null;
+  const identity = studioAttendanceIdentityOf(event.participant);
+  if (!identity) return null;
+  const at =
+    typeof event.createdAt === "number" && Number.isFinite(event.createdAt) && event.createdAt > 0
+      ? event.createdAt
+      : now;
+  return {
+    room,
+    action: event.event === "participant_joined" ? "join" : "leave",
+    identity,
+    name: typeof event.participantName === "string" ? event.participantName.trim().slice(0, 100) : "",
+    at,
+  };
 }
 
 /**

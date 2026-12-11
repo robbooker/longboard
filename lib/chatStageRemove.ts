@@ -14,13 +14,29 @@ import { createChatAdminClient } from "./chatAdmin";
 import { findChatMember } from "./chatMembers";
 import { stageVideoApi } from "./chatStageLiveKit";
 import { chatRoomOfStageVideoRoom, stageVideoConfig, stageViewerIdentities, type StageVideoApi } from "./chatStageVideo";
+import { chatRoomOfStudioVideoRoom, studioWatchIdentities } from "./studio";
 
-/** Closes every connection a chat member has to any video room. Returns how many were closed. */
+/** Closes every connection a chat member has to any video room (StreamYard or Studio). Returns how many were closed. */
 export async function removeStageMember(api: Pick<StageVideoApi, "videoRooms" | "removeViewer">, memberId: string): Promise<number> {
-  const videoRooms = (await api.videoRooms()).filter((name) => chatRoomOfStageVideoRoom(name));
-  const removed = await Promise.all(
-    videoRooms.flatMap((videoRoom) => stageViewerIdentities(memberId).map((identity) => api.removeViewer(videoRoom, identity, true).catch(() => false))),
-  );
+  const rooms = await api.videoRooms();
+  const stageRooms = rooms.filter((name) => chatRoomOfStageVideoRoom(name));
+  const studioRooms = rooms.filter((name) => chatRoomOfStudioVideoRoom(name));
+  let studioSeats: string[] = [];
+  if (studioRooms.length) {
+    try {
+      studioSeats = studioWatchIdentities(memberId);
+    } catch {
+      studioSeats = [];
+    }
+  }
+  const removed = await Promise.all([
+    ...stageRooms.flatMap((videoRoom) =>
+      stageViewerIdentities(memberId).map((identity) => api.removeViewer(videoRoom, identity, true).catch(() => false)),
+    ),
+    ...studioRooms.flatMap((videoRoom) =>
+      studioSeats.map((identity) => api.removeViewer(videoRoom, identity, true).catch(() => false)),
+    ),
+  ]);
   return removed.filter(Boolean).length;
 }
 

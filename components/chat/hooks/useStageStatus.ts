@@ -35,13 +35,15 @@ const stageLinkOpened = () => new URL(window.location.href).searchParams.get("st
 
 export function useStageStatus(room: ChatRoom | null): {
   state: StageState;
+  /** #620: Studio broadcast is live for this room (only true when the Studio member switch is on). */
+  studio: boolean;
   /** The server has answered for this room at least once. */
   answered: boolean;
   refresh: () => void;
   /** #507: the stock the host put on screen (null: none). Comes with the same answer and signal. */
   onScreen: string | null;
 } {
-  const [known, setKnown] = useState<{ room: ChatRoom; state: StageState; onScreen: StageOnScreen | null } | null>(null);
+  const [known, setKnown] = useState<{ room: ChatRoom; state: StageState; studio: boolean; onScreen: StageOnScreen | null } | null>(null);
   const read = useRef<() => void>(() => undefined);
   useEffect(() => {
     if (!room) return;
@@ -60,14 +62,17 @@ export function useStageStatus(room: ChatRoom | null): {
       checkedAt = Date.now();
       fetch(`/api/chat/stage/status?room=${encodeURIComponent(room)}${fresh ? "&fresh=1" : ""}`, { cache: "no-store", signal: controller.signal })
         .then((response) => (response.ok ? response.json() : null))
-        .then((body: { state?: unknown; onScreen?: unknown } | null) => {
+        .then((body: { state?: unknown; studio?: unknown; onScreen?: unknown } | null) => {
           if (controller.signal.aborted || !body) return;
           const state = parseStageState(body.state);
+          const studio = body.studio === true;
           const read = parseStageOnScreen(body.onScreen);
           setKnown((current) => {
-            // Off: nothing is on screen. Otherwise the newest heard of, from an answer or a signal.
-            const onScreen = state === "off" ? null : newerStageOnScreen(current?.room === room ? current.onScreen : null, read);
-            return current?.room === room && current.state === state && current.onScreen === onScreen ? current : { room, state, onScreen };
+            // Off (and Studio not live): nothing is on screen. Otherwise the newest heard of, from an answer or a signal.
+            const onScreen = state === "off" && !studio ? null : newerStageOnScreen(current?.room === room ? current.onScreen : null, read);
+            return current?.room === room && current.state === state && current.studio === studio && current.onScreen === onScreen
+              ? current
+              : { room, state, studio, onScreen };
           });
         })
         .catch(() => undefined);
@@ -86,7 +91,7 @@ export function useStageStatus(room: ChatRoom | null): {
         const told = parseStageOnScreen(detail.onScreen);
         if (told)
           setKnown((current) => {
-            if (current?.room !== room || current.state === "off") return current;
+            if (current?.room !== room || (current.state === "off" && !current.studio)) return current;
             const onScreen = newerStageOnScreen(current.onScreen, told);
             return onScreen === current.onScreen ? current : { ...current, onScreen };
           });
@@ -118,5 +123,11 @@ export function useStageStatus(room: ChatRoom | null): {
   const refresh = useCallback(() => read.current(), []);
   // Another room's answer is never shown for this one.
   const answered = !!room && known?.room === room;
-  return { state: answered ? known.state : "off", answered, refresh, onScreen: answered ? (known.onScreen?.symbol ?? null) : null };
+  return {
+    state: answered ? known.state : "off",
+    studio: answered ? known.studio : false,
+    answered,
+    refresh,
+    onScreen: answered ? (known.onScreen?.symbol ?? null) : null,
+  };
 }

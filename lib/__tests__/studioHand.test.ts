@@ -330,4 +330,43 @@ describe("POST /api/chat/studio/hand — owner guard, own-hand isolation, modera
     expect(limited.status).toBe(429);
     expect(await limited.json()).toEqual({ error: "rate_limited" });
   });
+
+  it("#620 allows enabled room members to raise/lower own seated hands (0001/0002) and blocks unenabled rooms", async () => {
+    const memberAcct = "77777777-7777-4777-8777-777777777777";
+    vi.stubEnv("CHAT_STUDIO_MEMBER_ROOMS", "club");
+    authMock.mockResolvedValue(memberAuth(memberAcct));
+    findMemberMock.mockResolvedValue({ id: OTHER_MEMBER, display_name: "Alice", accepts_requests: true });
+    handParticipantsMock.mockResolvedValue([
+      { identity: STUDIO_HOST_IDENTITY, name: "Host" },
+      { identity: `studio-watch-${OTHER_MEMBER}-0001`, name: "Alice" },
+      { identity: `studio-watch-${OTHER_MEMBER}-0002`, name: "Alice" },
+      { identity: `studio-watch-${ROB_MEMBER}-0001`, name: "Rob" },
+    ]);
+
+    // Unenabled room -> 404.
+    const blocked = await POST(postHand({ room: "main", raised: true }));
+    expect(blocked.status).toBe(404);
+    expect(await blocked.json()).toEqual({ error: "not_found" });
+
+    // Enabled room -> raises across both of the member's seats only.
+    const raised = await POST(postHand({ room: "club", raised: true }));
+    expect(raised.status).toBe(200);
+    expect(handSetMock).toHaveBeenCalledTimes(2);
+    expect(handSetMock).toHaveBeenCalledWith("studio-club", `studio-watch-${OTHER_MEMBER}-0001`, expect.any(Number));
+    expect(handSetMock).toHaveBeenCalledWith("studio-club", `studio-watch-${OTHER_MEMBER}-0002`, expect.any(Number));
+
+    // Member still cannot lower another viewer or lower all.
+    handSetMock.mockClear();
+    expect((await POST(postHand({ room: "club", identity: `studio-watch-${ROB_MEMBER}-0001`, raised: false }))).status).toBe(403);
+    expect((await POST(postHand({ room: "club", all: true, raised: false }))).status).toBe(403);
+    expect(handSetMock).not.toHaveBeenCalled();
+
+    // Owner can lower a member's seated hand across both seats 0001 and 0002.
+    authMock.mockResolvedValue(robAuth());
+    const ownerLower = await POST(postHand({ room: "club", identity: `studio-watch-${OTHER_MEMBER}-0001`, raised: false }));
+    expect(ownerLower.status).toBe(200);
+    expect(await ownerLower.json()).toEqual({ raised: false, lowered: 2 });
+    expect(handSetMock).toHaveBeenCalledWith("studio-club", `studio-watch-${OTHER_MEMBER}-0001`, null);
+    expect(handSetMock).toHaveBeenCalledWith("studio-club", `studio-watch-${OTHER_MEMBER}-0002`, null);
+  });
 });

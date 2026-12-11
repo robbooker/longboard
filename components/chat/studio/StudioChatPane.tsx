@@ -10,9 +10,11 @@ import styles from "./Studio.module.css";
 
 const NOTICE_MS = 6000;
 
-export type StudioChatPaneProps = Omit<PublicChatProps, "pane" | "stageMode" | "stageVideo">;
+export type StudioChatPaneProps = Omit<PublicChatProps, "pane" | "stageMode" | "stageVideo"> & {
+  liveChat?: boolean;
+};
 
-function StudioChatPaneInner(props: StudioChatPaneProps) {
+function StudioChatPaneInner({ liveChat, ...props }: StudioChatPaneProps) {
   const [skipLatest, setSkipLatest] = useState<(() => void) | null>(null);
   const onSkipLatest = useCallback((handler: (() => void) | null) => setSkipLatest(() => handler), []);
   const [notice, setNotice] = useState("");
@@ -52,7 +54,7 @@ function StudioChatPaneInner(props: StudioChatPaneProps) {
           {...props}
           stageMode={false}
           stageVideo={false}
-          pane={{ visible: true, active: true, onSkipLatest, onPrivateMessage }}
+          pane={{ visible: true, active: true, liveChat, onSkipLatest, onPrivateMessage }}
         />
       </div>
     </section>

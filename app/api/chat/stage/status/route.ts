@@ -7,7 +7,6 @@ import { stageVideoApi } from "@/lib/chatStageLiveKit";
 import { stageNoticeAfterResponse } from "@/lib/chatStageNotifyServer";
 import {
   parseStageRoom,
-  readStageOnScreen,
   readStageState,
   sharedStageOnScreen,
   sharedStageState,
@@ -18,6 +17,7 @@ import {
 } from "@/lib/chatStageVideo";
 import type { ChatRoom } from "@/lib/publicChat";
 import { isStageRoom, type StageState } from "@/lib/chatStageLive";
+import { readStageOnScreenWithStudio, readStudioLive, studioMembersEnabled } from "@/lib/studioServer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -75,16 +75,20 @@ export async function GET(req: NextRequest) {
     const config = stageVideoConfig();
     const api = config && stageVideoApi(config);
     const states: Partial<Record<ChatRoom, StageState>> = {};
+    const studioLiveRooms: ChatRoom[] = [];
     // #512's check of the "live now" message, for at most one room per request.
     let checks = 0;
     await Promise.all(
       rooms.map(async (room) => {
+        const studioEnabled = !!config && studioMembersEnabled(room);
+        const studioLive = studioEnabled ? (await readStudioLive(room, { config, longMemory })).live : false;
+        if (studioLive) studioLiveRooms.push(room);
         states[room] = api
           ? await sharedStageState(
               room,
               async () => {
                 const read = await readStageState(api, room);
-                if (checks < MOST_NOTICE_CHECKS && stageNoticeCheckDue(room, read)) {
+                if (checks < MOST_NOTICE_CHECKS && stageNoticeCheckDue(room, studioLive ? "live" : read)) {
                   checks += 1;
                   stageNoticeAfterResponse(room, api, null, { tellRoom: true });
                 }
@@ -105,7 +109,7 @@ export async function GET(req: NextRequest) {
           checks += 1;
           stageNoticeAfterResponse(room, api, null, { tellRoom: true });
         }
-    return json({ states, video: !!config });
+    return json({ states, video: !!config, ...(studioLiveRooms.length ? { studio: studioLiveRooms } : {}) });
   }
   const room = parseStageRoom(req.nextUrl.searchParams.get("room"));
   if (!room) return json({ error: "invalid_room" }, 400);
@@ -115,12 +119,14 @@ export async function GET(req: NextRequest) {
   const config = stageVideoConfig();
   if (!config) return json({ state: "off", video: false });
   const api = stageVideoApi(config);
+  const studioEnabled = studioMembersEnabled(room);
+  const studioLive = studioEnabled ? (await readStudioLive(room, { config, longMemory })).live : false;
   let looked = false;
   const state = await sharedStageState(
     room,
     async () => {
       const read = await readStageState(api, room);
-      if (stageNoticeCheckDue(room, read)) {
+      if (stageNoticeCheckDue(room, studioLive ? "live" : read)) {
         looked = true;
         stageNoticeAfterResponse(room, api, null, { tellRoom: true });
       }
@@ -139,10 +145,10 @@ export async function GET(req: NextRequest) {
   // LiveKit call per memory window, not two. An admin (whose stage is open before the broadcast, and
   // who may put a stock on screen then) is still told while the room waits, from the long memory.
   const onScreen =
-    state === "live"
-      ? await sharedStageOnScreen(room, () => readStageOnScreen(api, room))
+    state === "live" || studioLive
+      ? await sharedStageOnScreen(room, () => readStageOnScreenWithStudio(api, room))
       : state === "waiting" && isChatAdmin(auth)
-        ? await sharedStageOnScreen(room, () => readStageOnScreen(api, room), undefined, { longMemory })
+        ? await sharedStageOnScreen(room, () => readStageOnScreenWithStudio(api, room), undefined, { longMemory })
         : null;
-  return json({ state, video: true, onScreen });
+  return json({ state, video: true, onScreen, ...(studioLive ? { studio: true } : {}) });
 }

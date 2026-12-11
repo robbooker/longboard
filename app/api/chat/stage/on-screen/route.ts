@@ -6,7 +6,9 @@ import { isChatAdmin } from "@/lib/chatRole";
 import { isStageRoom, parseStageTicker } from "@/lib/chatStageLive";
 import { stageVideoApi } from "@/lib/chatStageLiveKit";
 import { stageBody, stageOriginAllowed } from "@/lib/chatStageRequest";
-import { forgetStageOnScreen, parseStageRoom, setStageOnScreen, stageVideoConfig } from "@/lib/chatStageVideo";
+import { forgetStageOnScreen, parseStageRoom, setStageOnScreen, stageOnScreenMetadata, stageVideoConfig } from "@/lib/chatStageVideo";
+import { studioVideoRoom } from "@/lib/studio";
+import { readStudioLive, studioMembersEnabled } from "@/lib/studioServer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,7 +42,20 @@ export async function POST(req: NextRequest) {
   const config = stageVideoConfig();
   if (!config) return json({ error: "video_off" }, 404);
   try {
-    const onScreen = await setStageOnScreen(stageVideoApi(config), room, symbol);
+    const api = stageVideoApi(config);
+    let onScreen = await setStageOnScreen(api, room, symbol);
+    const studioEnabled = studioMembersEnabled(room);
+    if (onScreen && studioEnabled) {
+      // Mirror to studio-<slug> only when Studio is live or the room already exists (never create an empty room).
+      const studioRoom = studioVideoRoom(room);
+      const studioExists = (await api.roomMetadata(studioRoom).catch(() => null)) !== null;
+      if (studioExists || (await readStudioLive(room, { config })).live) {
+        await api.setRoomMetadata(studioRoom, stageOnScreenMetadata(onScreen)).catch(() => undefined);
+      }
+    } else if (!onScreen && studioEnabled && (await readStudioLive(room, { config })).live) {
+      onScreen = { symbol, at: Date.now() };
+      await api.setRoomMetadata(studioVideoRoom(room), stageOnScreenMetadata(onScreen));
+    }
     if (!onScreen) return json({ error: "not_started" }, 409);
     // This server reads the stock again for the next status request; the signal carries the ticker
     // for stages already open (and each keeps the newest it has heard of). #523: only the stock is

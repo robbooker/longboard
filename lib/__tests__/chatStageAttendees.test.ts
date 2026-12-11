@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   readStageBroadcastAttendees: vi.fn(),
   receiveStageWebhook: vi.fn(),
   stageMayHaveChanged: vi.fn(),
+  studioMayHaveChanged: vi.fn(),
   recordStageAttendanceWebhook: vi.fn(),
   publishRoomEventAfterResponse: vi.fn(),
 }));
@@ -36,6 +37,7 @@ vi.mock("@/lib/chatStageLiveKit", () => ({
   stageHandApi: () => ({ participants: async () => [] }),
 }));
 vi.mock("@/lib/chatStageChange", () => ({ stageMayHaveChanged: mocks.stageMayHaveChanged }));
+vi.mock("@/lib/studioChange", () => ({ studioMayHaveChanged: mocks.studioMayHaveChanged }));
 vi.mock("@/lib/chatRealtimePublish", () => ({ publishRoomEventAfterResponse: mocks.publishRoomEventAfterResponse }));
 
 import { GET } from "@/app/api/chat/stage/attendees/route";
@@ -234,6 +236,7 @@ describe("#570 LiveKit webhook & missed-leave reconciliation", () => {
   });
 
   it("syncLiveBroadcastAttendees passes only viewer identities (never stage-broadcast) to chat_stage_attendee_sync", async () => {
+    delete process.env.CHAT_STUDIO_MEMBER_ROOMS;
     const rpc = vi.fn().mockResolvedValue({ data: 1, error: null });
     const fakeDb = { rpc } as never;
     const handsApi = {
@@ -243,10 +246,110 @@ describe("#570 LiveKit webhook & missed-leave reconciliation", () => {
       ]),
     };
     await syncLiveBroadcastAttendees(fakeDb, "main", BROADCAST_ID, handsApi, 1_700_000_100_000);
+    expect(handsApi.participants).toHaveBeenCalledTimes(1);
+    expect(handsApi.participants).toHaveBeenCalledWith("chat-main");
     expect(rpc).toHaveBeenCalledWith("chat_stage_attendee_sync", {
       p_notice_id: BROADCAST_ID,
       p_identities: [`${MEMBER_A}#00000001`],
       p_at: new Date(1_700_000_100_000).toISOString(),
     });
+  });
+
+  it("#620 routes Studio attendance webhooks to #5300000N when enabled, ignores when off or studio-host, and unions studio-<slug> in sync", async () => {
+    const req = () =>
+      new NextRequest("http://localhost/api/chat/stage/livekit-webhook", {
+        method: "POST",
+        headers: { authorization: "Bearer signed" },
+        body: "{}",
+      });
+
+    // Switch off -> Studio attendance and host webhooks are completely ignored.
+    delete process.env.CHAT_STUDIO_MEMBER_ROOMS;
+    mocks.receiveStageWebhook.mockResolvedValue({
+      id: "EV_studio_off_1",
+      event: "participant_joined",
+      room: "studio-club",
+      participant: `studio-watch-${MEMBER_A}-0001`,
+      participantName: "Alice",
+      createdAt: 1_700_000_000_000,
+    });
+    expect((await webhookPOST(req())).status).toBe(200);
+    expect(mocks.recordStageAttendanceWebhook).not.toHaveBeenCalled();
+
+    // Switch on for club -> Studio watcher maps to #53000001, studio-host ignored.
+    process.env.CHAT_STUDIO_MEMBER_ROOMS = "club";
+    mocks.receiveStageWebhook.mockResolvedValue({
+      id: "EV_studio_on_1",
+      event: "participant_joined",
+      room: "studio-club",
+      participant: `studio-watch-${MEMBER_A}-0001`,
+      participantName: "Alice",
+      createdAt: 1_700_000_000_000,
+    });
+    expect((await webhookPOST(req())).status).toBe(200);
+    expect(mocks.recordStageAttendanceWebhook).toHaveBeenCalledWith({
+      room: "club",
+      action: "join",
+      identity: `${MEMBER_A}#53000001`,
+      name: "Alice",
+      at: 1_700_000_000_000,
+    });
+
+    mocks.recordStageAttendanceWebhook.mockClear();
+    mocks.receiveStageWebhook.mockResolvedValue({
+      id: "EV_studio_host_join",
+      event: "participant_joined",
+      room: "studio-club",
+      participant: "studio-host",
+      participantName: "Rob",
+      createdAt: 1_700_000_005_000,
+    });
+    expect((await webhookPOST(req())).status).toBe(200);
+    expect(mocks.recordStageAttendanceWebhook).not.toHaveBeenCalled();
+
+    // Host track_published routes to studioMayHaveChanged when enabled.
+    mocks.receiveStageWebhook.mockResolvedValue({
+      id: "EV_studio_host_pub",
+      event: "track_published",
+      room: "studio-club",
+      participant: "studio-host",
+    });
+    expect((await webhookPOST(req())).status).toBe(200);
+    expect(mocks.studioMayHaveChanged).toHaveBeenCalledWith("club", expect.objectContaining({ expect: "live" }));
+
+    // syncLiveBroadcastAttendees unions chat-<slug> and studio-<slug> seats (never studio-host).
+    const rpc = vi.fn().mockResolvedValue({ data: 2, error: null });
+    const handsApi = {
+      participants: vi.fn(async (videoRoom: string) =>
+        videoRoom === "chat-club"
+          ? [
+              { identity: "stage-broadcast", name: "Live video" },
+              { identity: `${MEMBER_A}#00000001`, name: "Alice" },
+            ]
+          : [
+              { identity: "studio-host", name: "Rob" },
+              { identity: `studio-watch-${MEMBER_A}-0001`, name: "Alice" },
+              { identity: `studio-watch-${MEMBER_B}-0002`, name: "Bob" },
+            ],
+      ),
+    };
+    await syncLiveBroadcastAttendees({ rpc } as never, "club", BROADCAST_ID, handsApi, 1_700_000_200_000);
+    expect(rpc).toHaveBeenCalledWith("chat_stage_attendee_sync", {
+      p_notice_id: BROADCAST_ID,
+      p_identities: [`${MEMBER_A}#00000001`, `${MEMBER_A}#53000001`, `${MEMBER_B}#53000002`],
+      p_at: new Date(1_700_000_200_000).toISOString(),
+    });
+
+    // Item 7: transient error listing studio-<slug> participants skips sync instead of pruning Studio watchers.
+    rpc.mockClear();
+    const failingStudioApi = {
+      participants: vi.fn(async (videoRoom: string) => {
+        if (videoRoom === "studio-club") throw new Error("LiveKit transient error");
+        return [{ identity: `${MEMBER_A}#00000001`, name: "Alice" }];
+      }),
+    };
+    await syncLiveBroadcastAttendees({ rpc } as never, "club", BROADCAST_ID, failingStudioApi, 1_700_000_300_000);
+    expect(rpc).not.toHaveBeenCalled();
+    delete process.env.CHAT_STUDIO_MEMBER_ROOMS;
   });
 });

@@ -1,20 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { authMock, adminClientMock, findMemberMock } = vi.hoisted(() => ({
+const { authMock, adminClientMock, findMemberMock, getParticipantMock } = vi.hoisted(() => ({
   authMock: vi.fn(),
   adminClientMock: vi.fn(),
   findMemberMock: vi.fn(),
+  getParticipantMock: vi.fn(),
 }));
 
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: authMock }));
 vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: adminClientMock }));
 vi.mock("@/lib/chatMembers", () => ({ findChatMember: findMemberMock }));
+vi.mock("livekit-server-sdk", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("livekit-server-sdk")>();
+  class MockRoomServiceClient {
+    getParticipant = getParticipantMock;
+  }
+  return { ...actual, RoomServiceClient: MockRoomServiceClient };
+});
 
 import { POST } from "@/app/api/chat/studio/token/route";
 import { CHAT_OWNER_ENV } from "@/lib/chatOwner";
 import { STAGE_ROOMS } from "@/lib/chatStageLive";
-import { STAGE_BROADCAST_IDENTITY, chatRoomOfStageVideoRoom, stageWebhookChange } from "@/lib/chatStageVideo";
+import { STAGE_VIEWER_TOKEN_TTL_SECONDS, stageViewerGrant } from "@/lib/chatStageLiveKit";
+import { STAGE_BROADCAST_IDENTITY, chatRoomOfStageVideoRoom, stageWebhookChange, stageViewerIdentity } from "@/lib/chatStageVideo";
 import type { ChatRoom } from "@/lib/publicChat";
 import {
   DEFAULT_STUDIO_LAYOUT,
@@ -25,7 +34,9 @@ import {
   STUDIO_NAME_MAX_LENGTH,
   STUDIO_QUALITY_PRESETS,
   STUDIO_TOKEN_TTL_SECONDS,
+  STUDIO_WATCH_SEATS,
   bpsToMbPerMinute,
+  chatRoomOfStudioVideoRoom,
   formatStudioQualityReadingsForCopy,
   formatViewerMbPerMinute,
   isStudioRoom,
@@ -36,23 +47,38 @@ import {
   parseStudioRole,
   parseStudioRoom,
   parseStudioWatchMemberId,
+  parseStudioWatchSeat,
   qualityLimitationWarnings,
   resolveStudioComposition,
   sanitizeStudioName,
   selectStudioWatchSource,
+  studioAttendanceIdentity,
+  studioAttendanceIdentityOf,
   studioDisplaySurfaceLabel,
   studioHands,
   studioStateToAttributes,
   studioUniqueWatchers,
   studioVideoRoom,
+  studioWatchIdentities,
   studioWatchIdentity,
   studioWatchIsOwn,
+  studioWatchSeatIdentity,
+  studioWebhookAttendance,
+  studioWebhookChange,
   summarizeSentVideoTracks,
   viewerBitrateBps,
   type StudioLayout,
   type StudioOutboundStatRow,
 } from "@/lib/studio";
-import { studioGrant, studioWatchAllowed } from "@/lib/studioServer";
+import {
+  STUDIO_MEMBER_ROOMS_ENV,
+  forgetStudioLive,
+  studioAccessibleRooms,
+  studioGrant,
+  studioMembersEnabled,
+  studioSeatFor,
+  studioWatchAllowed,
+} from "@/lib/studioServer";
 
 const ROB = "77a2d10f-0000-4000-8000-0000000000aa";
 const OTHER_ADMIN = "6ad10d99-0000-4000-8000-0000000000bb";
@@ -131,11 +157,13 @@ describe("studio room isolation from existing stage", () => {
 
 describe("POST /api/chat/studio/token — owner guard, origin check, rooms, grants", () => {
   beforeEach(() => {
+    forgetStudioLive();
     vi.stubEnv(CHAT_OWNER_ENV, ROB);
     vi.stubEnv("LIVEKIT_URL", LK_URL);
     vi.stubEnv("LIVEKIT_API_KEY", LK_KEY);
     vi.stubEnv("LIVEKIT_API_SECRET", LK_SECRET);
     vi.stubEnv("CHAT_STAGE_MODE", "on");
+    getParticipantMock.mockRejectedValue({ code: "not_found", status: 404 });
     adminClientMock.mockReturnValue({});
     findMemberMock.mockResolvedValue({
       id: "member-row-1",
@@ -145,10 +173,12 @@ describe("POST /api/chat/studio/token — owner guard, origin check, rooms, gran
   });
 
   afterEach(() => {
+    forgetStudioLive();
     vi.unstubAllEnvs();
     authMock.mockReset();
     adminClientMock.mockReset();
     findMemberMock.mockReset();
+    getParticipantMock.mockReset();
   });
 
   it("answers the exact same 404 not_found with private, no-store to every non-owner for BOTH host and watch roles", async () => {
@@ -300,7 +330,7 @@ describe("POST /api/chat/studio/token — owner guard, origin check, rooms, gran
     expect(parseStudioWatchMemberId(watchClaims1.sub)).toBe("member-row-1");
     expect(parseStudioWatchMemberId(watchClaims2.sub)).toBe("member-row-1");
     expect(watchClaims1.name).toBe("Rob Booker");
-    expect(watchClaims1.video).toEqual(studioGrant("club", "watch"));
+    expect(watchClaims1.video).toEqual(stageViewerGrant("studio-club"));
     // Watch can NEVER publish media, publish data, or update metadata/attributes.
     expect(watchClaims1.video).toEqual({
       room: "studio-club",
@@ -310,8 +340,8 @@ describe("POST /api/chat/studio/token — owner guard, origin check, rooms, gran
       canPublishData: false,
       canUpdateOwnMetadata: false,
     });
-    expect((watchClaims1.exp as number) - before).toBeGreaterThanOrEqual(STUDIO_TOKEN_TTL_SECONDS - 5);
-    expect((watchClaims1.exp as number) - before).toBeLessThanOrEqual(STUDIO_TOKEN_TTL_SECONDS + 5);
+    expect((watchClaims1.exp as number) - before).toBeGreaterThanOrEqual(STAGE_VIEWER_TOKEN_TTL_SECONDS - 5);
+    expect((watchClaims1.exp as number) - before).toBeLessThanOrEqual(STAGE_VIEWER_TOKEN_TTL_SECONDS + 5);
 
     for (const forbidden of [
       "roomAdmin",
@@ -676,5 +706,201 @@ describe("studio pure helpers — layout, attributes, presets, MB-per-viewer mat
         light: null,
       }),
     ).toBe("Sharp: about 45 MB per viewer per minute\nStandard: about 22 MB per viewer per minute\nLight: —");
+  });
+});
+
+describe("#620 studio member switch, seats, webhook mappers, and attendance identity", () => {
+  const memberAuthObj = (accessOverride = memberAccess) => ({
+    ok: true as const,
+    user: { id: MEMBER_ID, email: "member@example.test", role: "user" as const },
+    access: accessOverride,
+    serverSession: false,
+  });
+
+  it("gates rooms via CHAT_STUDIO_MEMBER_ROOMS (unset/off, comma list, all, rejects non-studio rooms)", () => {
+    expect(studioMembersEnabled("main", {})).toBe(false);
+    expect(studioMembersEnabled("main", { [STUDIO_MEMBER_ROOMS_ENV]: "" })).toBe(false);
+    expect(studioMembersEnabled("main", { [STUDIO_MEMBER_ROOMS_ENV]: "off" })).toBe(false);
+    expect(studioMembersEnabled("main", { [STUDIO_MEMBER_ROOMS_ENV]: "club, public-webinar" })).toBe(false);
+    expect(studioMembersEnabled("club", { [STUDIO_MEMBER_ROOMS_ENV]: "club, public-webinar" })).toBe(true);
+    expect(studioMembersEnabled("public-webinar", { [STUDIO_MEMBER_ROOMS_ENV]: "club, public-webinar" })).toBe(true);
+    expect(studioMembersEnabled("gainers", { [STUDIO_MEMBER_ROOMS_ENV]: "gainers, all" })).toBe(false);
+    expect(studioMembersEnabled("gainers", { [STUDIO_MEMBER_ROOMS_ENV]: "all" })).toBe(false);
+    expect(studioMembersEnabled("main", { [STUDIO_MEMBER_ROOMS_ENV]: "all" })).toBe(true);
+    expect(studioMembersEnabled("club", { [STUDIO_MEMBER_ROOMS_ENV]: "ALL" })).toBe(true);
+    expect(studioMembersEnabled("../main", { [STUDIO_MEMBER_ROOMS_ENV]: "all" })).toBe(false);
+  });
+
+  it("applies the full studioWatchAllowed and studioAccessibleRooms access matrix across switch modes", () => {
+    const offEnv = { [CHAT_OWNER_ENV]: ROB };
+    const listEnv = { [CHAT_OWNER_ENV]: ROB, [STUDIO_MEMBER_ROOMS_ENV]: "club, main" };
+    const allEnv = { [CHAT_OWNER_ENV]: ROB, [STUDIO_MEMBER_ROOMS_ENV]: "all" };
+    const member = memberAuthObj();
+    const limitedMember = memberAuthObj({ longboard: false, boardroom: false, shortscout: false, admin: false, member: ["club-room"] } as never);
+
+    // Unset switch: owner only; members denied with or without room.
+    expect(studioWatchAllowed(robAuth(), "main", offEnv)).toBe(true);
+    expect(studioWatchAllowed(robAuth(), undefined, offEnv)).toBe(true);
+    expect(studioWatchAllowed(member, "main", offEnv)).toBe(false);
+    expect(studioWatchAllowed(member, undefined, offEnv)).toBe(false);
+    expect(studioAccessibleRooms(member, offEnv)).toEqual([]);
+    expect(studioAccessibleRooms(robAuth(), offEnv).length).toBeGreaterThan(0);
+
+    // Comma list: member allowed only for enabled + accessible rooms.
+    expect(studioWatchAllowed(member, "main", listEnv)).toBe(true);
+    expect(studioWatchAllowed(member, "club", listEnv)).toBe(true);
+    expect(studioWatchAllowed(member, "social", listEnv)).toBe(false);
+    expect(studioWatchAllowed(member, "gainers", listEnv)).toBe(false);
+    expect(studioWatchAllowed(member, undefined, listEnv)).toBe(true);
+    expect(studioAccessibleRooms(member, listEnv).map((r) => r.slug)).toEqual(["main", "club"]);
+    // Member without access to main cannot watch main even when enabled, but can watch club.
+    expect(studioWatchAllowed(limitedMember, "main", listEnv)).toBe(false);
+    expect(studioWatchAllowed(limitedMember, "club", listEnv)).toBe(true);
+    expect(studioAccessibleRooms(limitedMember, listEnv).map((r) => r.slug)).toEqual(["club"]);
+    // Member with no accessible enabled rooms is denied when no room is given.
+    const rockwellOnly = memberAuthObj({ longboard: false, shortscout: false, admin: false, member: ["rockwell"] } as never);
+    expect(studioWatchAllowed(rockwellOnly, undefined, listEnv)).toBe(false);
+    expect(studioWatchAllowed(rockwellOnly, "rockwell", allEnv)).toBe(true);
+    expect(studioWatchAllowed(rockwellOnly, undefined, allEnv)).toBe(true);
+
+    // API token, agent, botRooms, signed-out: ALWAYS denied even for owner and even with switch=all.
+    expect(studioWatchAllowed({ ...robAuth(), apiToken: true }, "main", allEnv)).toBe(false);
+    expect(studioWatchAllowed({ ...robAuth(), agent: { id: "a1" } as never }, "main", allEnv)).toBe(false);
+    expect(studioWatchAllowed({ ...robAuth(), access: { ...adminAccess, botRooms: ["main"] } }, "main", allEnv)).toBe(false);
+    expect(studioWatchAllowed({ ...member, apiToken: true }, "main", allEnv)).toBe(false);
+    expect(studioWatchAllowed({ ...member, agent: { id: "a1" } as never }, "main", allEnv)).toBe(false);
+    expect(studioWatchAllowed({ ok: false, status: 401, error: "unauthenticated" }, "main", allEnv)).toBe(false);
+  });
+
+  it("formats, parses, and picks Studio seats (1..2) and maps non-colliding attendance identities", async () => {
+    const uuid = "88b3e210-0000-4000-8000-0000000000cc";
+    expect(STUDIO_WATCH_SEATS).toBe(2);
+    expect(studioWatchIdentities(uuid)).toEqual([
+      `studio-watch-${uuid}-0001`,
+      `studio-watch-${uuid}-0002`,
+    ]);
+    expect(studioWatchSeatIdentity(uuid, 1)).toBe(`studio-watch-${uuid}-0001`);
+    expect(studioWatchSeatIdentity(uuid, 2)).toBe(`studio-watch-${uuid}-0002`);
+    expect(() => studioWatchSeatIdentity(uuid, 0)).toThrow();
+    expect(() => studioWatchSeatIdentity(uuid, 3)).toThrow();
+
+    expect(parseStudioWatchSeat(`studio-watch-${uuid}-0001`)).toEqual({ memberId: uuid, seat: 1 });
+    expect(parseStudioWatchSeat(`studio-watch-${uuid}-0002`)).toEqual({ memberId: uuid, seat: 2 });
+    expect(parseStudioWatchSeat(`studio-watch-${uuid}-0003`)).toBeNull();
+    expect(parseStudioWatchSeat(`studio-watch-${uuid}-a1b2`)).toBeNull();
+    expect(parseStudioWatchSeat(STUDIO_HOST_IDENTITY)).toBeNull();
+
+    // Attendance identity satisfies RPC regex and never collides with StreamYard seats.
+    const att1 = studioAttendanceIdentity(uuid, 1);
+    const att2 = studioAttendanceIdentity(uuid, 2);
+    expect(att1).toBe(`${uuid}#53000001`);
+    expect(att2).toBe(`${uuid}#53000002`);
+    expect(att1).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}#[0-9a-f]{8}$/);
+    expect(att1).not.toBe(stageViewerIdentity(uuid, 1));
+    expect(att2).not.toBe(stageViewerIdentity(uuid, 2));
+    expect(studioAttendanceIdentityOf(`studio-watch-${uuid}-0001`)).toBe(att1);
+    expect(studioAttendanceIdentityOf(`studio-watch-${uuid}-0002`)).toBe(att2);
+    expect(studioAttendanceIdentityOf(STUDIO_HOST_IDENTITY)).toBeNull();
+    expect(() => studioAttendanceIdentity(uuid, 0)).toThrow();
+    expect(() => studioAttendanceIdentity(uuid, 3)).toThrow();
+
+    // Seat selection via studioSeatFor reuses tab's own seat, uses free seat, or replaces oldest.
+    const holders: Record<string, { joinedAt: number; tab?: string }> = {};
+    const api = { viewer: async (_r: string, id: string) => holders[id] ?? null };
+    const s1 = await studioSeatFor(api, "studio-main", uuid, "tab1111111", 1);
+    expect(s1).toBe(`studio-watch-${uuid}-0001`);
+    holders[s1] = { joinedAt: 100, tab: "tab1111111" };
+    // Same tab reconnects -> same seat.
+    expect(await studioSeatFor(api, "studio-main", uuid, "tab1111111", 2)).toBe(s1);
+    // Second tab -> seat 2.
+    const s2 = await studioSeatFor(api, "studio-main", uuid, "tab2222222", 1);
+    expect(s2).toBe(`studio-watch-${uuid}-0002`);
+    holders[s2] = { joinedAt: 200, tab: "tab2222222" };
+    // Third tab -> replaces oldest (seat 1).
+    expect(await studioSeatFor(api, "studio-main", uuid, "tab3333333", 2)).toBe(s1);
+  });
+
+  it("maps Studio webhooks (studioWebhookChange & studioWebhookAttendance) and rejects hostile room names", () => {
+    const uuid = "88b3e210-0000-4000-8000-0000000000cc";
+    expect(chatRoomOfStudioVideoRoom("studio-main")).toBe("main");
+    expect(chatRoomOfStudioVideoRoom("studio-public-webinar")).toBe("public-webinar");
+    for (const hostile of [
+      "",
+      null,
+      undefined,
+      "chat-main",
+      "studio-",
+      "studio-gainers",
+      "studio-../main",
+      "studio-main ",
+      "studio-MAIN",
+      "studio-main/evil",
+      "studio-nowhere",
+    ]) {
+      expect(chatRoomOfStudioVideoRoom(hostile)).toBeNull();
+      expect(
+        studioWebhookChange({ id: "e1", event: "track_published", room: String(hostile ?? ""), participant: STUDIO_HOST_IDENTITY }),
+      ).toBeNull();
+      expect(
+        studioWebhookAttendance({ id: "e2", event: "participant_joined", room: String(hostile ?? ""), participant: `studio-watch-${uuid}-0001` }),
+      ).toBeNull();
+    }
+
+    // Host change events.
+    expect(studioWebhookChange({ id: "1", event: "track_published", room: "studio-club", participant: STUDIO_HOST_IDENTITY })).toEqual({
+      room: "club",
+      live: true,
+    });
+    expect(studioWebhookChange({ id: "2", event: "track_unpublished", room: "studio-club", participant: STUDIO_HOST_IDENTITY })).toEqual({
+      room: "club",
+      live: false,
+    });
+    expect(studioWebhookChange({ id: "3", event: "participant_left", room: "studio-club", participant: STUDIO_HOST_IDENTITY })).toEqual({
+      room: "club",
+      live: false,
+    });
+    expect(studioWebhookChange({ id: "4", event: "room_finished", room: "studio-club", participant: "" })).toEqual({
+      room: "club",
+      live: false,
+    });
+    // Watcher events never trigger studioWebhookChange.
+    expect(studioWebhookChange({ id: "5", event: "participant_left", room: "studio-club", participant: `studio-watch-${uuid}-0001` })).toBeNull();
+    expect(studioWebhookChange({ id: "6", event: "track_published", room: "studio-club", participant: `studio-watch-${uuid}-0001` })).toBeNull();
+
+    // Attendance events map seated watchers and ignore studio-host.
+    expect(
+      studioWebhookAttendance({
+        id: "7",
+        event: "participant_joined",
+        room: "studio-club",
+        participant: `studio-watch-${uuid}-0001`,
+        participantName: "Bob",
+        createdAt: 1_700_000_000_000,
+      }),
+    ).toEqual({
+      room: "club",
+      action: "join",
+      identity: `${uuid}#53000001`,
+      name: "Bob",
+      at: 1_700_000_000_000,
+    });
+    expect(
+      studioWebhookAttendance(
+        { id: "8", event: "participant_left", room: "studio-club", participant: `studio-watch-${uuid}-0002` },
+        1_700_000_060_000,
+      ),
+    ).toEqual({
+      room: "club",
+      action: "leave",
+      identity: `${uuid}#53000002`,
+      name: "",
+      at: 1_700_000_060_000,
+    });
+    expect(
+      studioWebhookAttendance({ id: "9", event: "participant_joined", room: "studio-club", participant: STUDIO_HOST_IDENTITY }),
+    ).toBeNull();
+    expect(
+      studioWebhookAttendance({ id: "10", event: "participant_joined", room: "studio-club", participant: `studio-watch-${uuid}-abcd` }),
+    ).toBeNull();
   });
 });

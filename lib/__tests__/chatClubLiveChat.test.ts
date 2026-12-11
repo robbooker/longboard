@@ -132,4 +132,20 @@ describe("sending in the club", () => {
     expect((await POST(request({ room: "main" }))).status).toBe(200);
     expect(calls()).toEqual(["send_chat_room_message"]);
   });
+  it("#620 Studio broadcasts use the same chat_club_live gate (works regardless of broadcast source)", async () => {
+    vi.stubEnv("CHAT_STUDIO_MEMBER_ROOMS", "club");
+    try {
+      database({ data: true, error: null });
+      expect((await POST(request())).status).toBe(200);
+      expect(calls()).toEqual(["chat_club_live", "send_chat_room_message"]);
+
+      vi.clearAllMocks();
+      database({ data: false, error: null });
+      const closed = await POST(request());
+      expect(closed.status).toBe(403);
+      expect(await closed.json()).toEqual({ error: CLUB_CHAT_CLOSED });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

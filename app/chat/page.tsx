@@ -21,6 +21,7 @@ import { createChatAdminClient } from "@/lib/chatAdmin";
 import { shortScoutProfileState } from "@/lib/chatShortScoutProfile";
 import { bookerTitle } from "@/lib/bookerTitle";
 import { hasDeveloperAccess } from "@/lib/chatDeveloperAccess";
+import { readStudioLive, studioMembersEnabled, studioWatchAllowed } from "@/lib/studioServer";
 
 export const metadata: Metadata = {
   title: bookerTitle(),
@@ -61,6 +62,15 @@ export default async function ChatPage({
   // #543: drop stage when redirecting to a fallback room (their first allowed room may not have a stage).
   if (!rooms.includes(room))
     redirect(`/chat?room=${rooms[0] ?? "social"}${params.popout === "1" ? "&popout=1" : ""}${page}`);
+  // #620: when the Studio member switch is on and Studio is live, ?stage=1 lands on the Studio watch page.
+  if (
+    params.stage === "1" &&
+    studioMembersEnabled(room) &&
+    studioWatchAllowed(auth, room) &&
+    (await readStudioLive(room)).live
+  ) {
+    redirect(`/chat/studio/watch?room=${room}`);
+  }
   // #454: the Developers link in the sidebar, read alongside the first page (no extra browser request).
   const developerAccess = hasDeveloperAccess(createChatAdminClient(), auth);
   let bootstrap;

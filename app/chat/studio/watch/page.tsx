@@ -7,6 +7,7 @@ import { bookerTitle } from "@/lib/bookerTitle";
 import { allowedChatRooms, canCreateChatPolls } from "@/lib/chatAccess";
 import { requireChatUser } from "@/lib/chatAuth";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
+import { isChatOwner } from "@/lib/chatOwner";
 import { isChatAdmin } from "@/lib/chatRole";
 import { stageVideoConfig } from "@/lib/chatStageVideo";
 import { chatLookFromCookies } from "@/lib/chatTheme";
@@ -97,6 +98,7 @@ export default async function StudioWatchPage({
       stageVideo={!!stageVideoConfig()}
       serverSession={auth.serverSession}
       isAdmin={isChatAdmin(auth)}
+      owner={isChatOwner(auth)}
       fontVariableClass={fontVariableClass}
     />
   );
