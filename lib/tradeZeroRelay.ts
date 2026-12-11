@@ -722,6 +722,20 @@ async function readLocatePath(
   };
 }
 
+/** Reads GET `/v1/api/account/{accountId}` via the relay `/read` path (for accountType and totalLocateCosts). */
+export async function readTradeZeroAccountDetail(
+  params: { sealed: string; accountId: string },
+  options: RelayCallOptions = {},
+): Promise<RelayLocateReadResult> {
+  if (!TRADEZERO_ACCOUNT_ID_RE.test(params.accountId)) {
+    return { ok: false, reconnect: false, retry: false, status: 400, error: "invalid_account" };
+  }
+  return readLocatePath(
+    { sealed: params.sealed, path: `/v1/api/account/${params.accountId}` },
+    options,
+  );
+}
+
 /** Reads GET `/v1/api/accounts/{accountId}/is-easy-to-borrow/symbol/{symbol}` via the relay `/read` path. */
 export async function readTradeZeroEasyToBorrow(
   params: { sealed: string; accountId: string; symbol: string },
