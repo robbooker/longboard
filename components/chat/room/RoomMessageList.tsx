@@ -5,7 +5,7 @@ import { chatGroupActions } from "@/lib/chatGroupActions";
 import { CHAT_IMPROVEMENTS_BOT } from "@/lib/chatImprovements";
 import { shortSellingReportPageHref } from "@/lib/shortSellingNews/parse";
 import { useRevealGroupedActions } from "../hooks/useRevealGroupedActions";
-import type { ChatRoom, PublicChatMessage } from "@/lib/publicChat";
+import { REQUEST_UPDATES_BOT, type ChatRoom, type PublicChatMessage } from "@/lib/publicChat";
 import { Fragment, memo } from "react";
 import ChatIcon from "../ChatIcon";
 import type { MessagePinControls } from "../RoomMessagePins";
@@ -99,6 +99,7 @@ function RoomMessageList({
           breakGroup:
             room === "lb-review" ||
             message.bot_slug === CHAT_IMPROVEMENTS_BOT ||
+            message.bot_slug === REQUEST_UPDATES_BOT ||
             unreadStart === message.id ||
             !!replyCounts[messages[index - 1]?.id] ||
             !!shortSellingReportPageHref({ ...message, room }),

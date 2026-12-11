@@ -7,7 +7,7 @@ import dynamic from "next/dynamic";
 import { STAGE_NOTICE_BOT, stageEndedNotice, stageNoticeAuthor } from "@/lib/chatStageNotice";
 import { isStageRoom } from "@/lib/chatStageLive";
 import { stageRecordingVideos } from "@/lib/chatStageRecording";
-import { CHAT_ROOMS, messageRepliesOff } from "@/lib/publicChat";
+import { CHAT_ROOMS, REQUEST_UPDATES_BOT, messageRepliesOff } from "@/lib/publicChat";
 import type { ChatRoom, PublicChatMessage } from "@/lib/publicChat";
 import { chatTimestamp, chatTimestampTitle } from "@/lib/chatTimestamp";
 import { AvatarTile } from "./ChatAvatar";
@@ -482,7 +482,7 @@ const RoomMessageRow = memo(function RoomMessageRow({
         <MessageBody
           body={message.body}
           names={mentionNames}
-          plain={message.bot_slug === CHAT_IMPROVEMENTS_BOT}
+          plain={message.bot_slug === CHAT_IMPROVEMENTS_BOT || message.bot_slug === REQUEST_UPDATES_BOT}
           botSlug={message.bot_slug}
           lead={bodyStamp}
           messageId={tagMessageId}

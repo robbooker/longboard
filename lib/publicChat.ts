@@ -67,6 +67,7 @@ const RESERVED_CHAT_NAMES = new Set([
   "rob booker bot",
   "booker chat updates",
   "live video",
+  "request updates",
 ]);
 
 export function isReservedChatName(name: string) {
@@ -173,3 +174,5 @@ export function messageRepliesOff(room: ChatRoom, message: { bot_slug?: string |
  * (exact wording from the ticket). */
 export const WHATS_NEW_DESCRIPTION = "Chat Improvements… Real time updates as they go live.";
 export const WHATS_NEW_AUTHOR = "Booker Chat Updates";
+export const REQUEST_UPDATES_BOT = "request-updates";
+export const REQUEST_UPDATES_AUTHOR = "Request Updates";

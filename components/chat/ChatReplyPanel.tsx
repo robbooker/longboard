@@ -35,7 +35,7 @@ import BuddyStatus from "./BuddyStatus";
 import { chatTimestamp, chatTimestampTitle } from "@/lib/chatTimestamp";
 import { threadReplyGroups } from "@/lib/chatThreadGroups";
 import { stageNoticeAuthor } from "@/lib/chatStageNotice";
-import type { ChatRoom, PublicChatMessage } from "@/lib/publicChat";
+import { REQUEST_UPDATES_BOT, type ChatRoom, type PublicChatMessage } from "@/lib/publicChat";
 import type { ChatMember } from "@/lib/chatDirectMessages";
 import { mergeConfirmedMessages } from "@/lib/chatPendingMessages";
 import { captureChatScrollAnchor, restoreChatScrollAnchor, type ChatScrollAnchor } from "@/lib/chatScrollAnchor";
@@ -1167,7 +1167,7 @@ export default function ChatReplyPanel({
               <p className={parent.deleted_at ? styles.deletedMessage : undefined}>
                 {parent.deleted_at ? (
                   "Message deleted"
-                ) : parent.bot_slug === CHAT_IMPROVEMENTS_BOT ? (
+                ) : parent.bot_slug === CHAT_IMPROVEMENTS_BOT || parent.bot_slug === REQUEST_UPDATES_BOT ? (
                   parent.body
                 ) : parent.bot_slug === AI_INSIGHTS_BOT ? (
                   <AiInsightsText text={parent.body} messageId={parent.id} />
@@ -1214,7 +1214,7 @@ export default function ChatReplyPanel({
             // unread marker), shares one name line; a "replying to" line starts a group.
             const continued = threadReplyGroups(shown, {
               unreadStart,
-              startsGroup: (reply) => !!replyingTo(reply),
+              startsGroup: (reply) => !!replyingTo(reply) || reply.bot_slug === REQUEST_UPDATES_BOT,
             });
             const groups = chatGroupActions(shown, continued, (reply) => !reply.deleted_at);
             return shown.map((reply, index) => {
@@ -1276,6 +1276,8 @@ export default function ChatReplyPanel({
                     <p className={reply.deleted_at ? styles.deletedMessage : undefined}>
                       {reply.deleted_at ? (
                         "Message deleted"
+                      ) : reply.bot_slug === REQUEST_UPDATES_BOT ? (
+                        reply.body
                       ) : reply.bot_slug === AI_INSIGHTS_BOT ? (
                         <AiInsightsText text={reply.body} messageId={reply.id} />
                       ) : (

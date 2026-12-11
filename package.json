@@ -19,6 +19,7 @@
     "strategy:long-short:apply": "node --env-file-if-exists=.env.local --import tsx scripts/strategy-long-short-apply.ts",
     "strategy:long-short:smoke": "node --env-file-if-exists=.env.local --import tsx scripts/strategy-long-short-smoke.ts",
     "chat:announce": "node --env-file-if-exists=.env.local --import tsx scripts/announce.ts",
+    "chat:request-update": "node --env-file-if-exists=.env.local --import tsx scripts/request-update.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:relay": "node --test relay/tradezero/test/",
