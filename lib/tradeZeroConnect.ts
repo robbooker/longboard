@@ -47,6 +47,17 @@ export function canTradeTradeZero(
   return canConnectTradeZero(auth, env);
 }
 
+/**
+ * Single gate for short locates on the Trading Desk.
+ * Owner-only during rollout (never admins, members, bots, personal API tokens, or agents).
+ */
+export function canUseTradeZeroLocates(
+  auth: OwnerCheckAuth,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return isChatOwner(auth, env);
+}
+
 export function parseTradeZeroEnv(value: string | null | undefined): TradeZeroEnv | null {
   if (value === "paper" || value === "live") return value;
   return null;
