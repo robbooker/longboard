@@ -5,8 +5,9 @@ import { gainersQuotes } from "@/lib/chatGainersQuotes";
 import { gainersShares } from "@/lib/chatGainersShares";
 import { isStageRoom, parseStageTicker } from "@/lib/chatStageLive";
 import { stageVideoApi } from "@/lib/chatStageLiveKit";
-import { parseStageRoom, readStageOnScreen, sharedStageOnScreen, stageVideoConfig } from "@/lib/chatStageVideo";
+import { parseStageRoom, sharedStageOnScreen, stageVideoConfig } from "@/lib/chatStageVideo";
 import { ChatTimingRateLimit } from "@/lib/chatTimings";
+import { readStageOnScreenWithStudio } from "@/lib/studioServer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,7 +52,7 @@ export async function GET(request: NextRequest) {
   if (!config) return json({ error: "video_off" }, 404);
   if (!limiter.allow(auth.user.id)) return json({ error: "rate_limited" }, 429);
   const api = stageVideoApi(config);
-  const onScreen = await sharedStageOnScreen(room, () => readStageOnScreen(api, room));
+  const onScreen = await sharedStageOnScreen(room, () => readStageOnScreenWithStudio(api, room));
   if (onScreen?.symbol !== ticker) return json({ error: "not_on_screen" }, 409);
   const [quotes, shares] = await Promise.all([
     gainersQuotes([ticker]).catch(() => null),

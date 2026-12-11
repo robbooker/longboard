@@ -16,6 +16,8 @@ import {
 } from "./chatStageAttendees";
 import { STAGE_BROADCAST_IDENTITY, stageVideoConfig, stageVideoRoom } from "./chatStageVideo";
 import type { ChatRoom } from "./publicChat";
+import { studioAttendanceIdentityOf, studioVideoRoom } from "./studio";
+import { studioMembersEnabled } from "./studioServer";
 
 export const STAGE_ATTENDEES_HISTORY_LIMIT = 20;
 
@@ -69,10 +71,17 @@ export async function syncLiveBroadcastAttendees(
   })();
   if (!api) return;
   try {
-    const participants = await api.participants(stageVideoRoom(room));
-    const identities = participants
+    const [stageParticipants, studioParticipants] = await Promise.all([
+      api.participants(stageVideoRoom(room)),
+      studioMembersEnabled(room) ? api.participants(studioVideoRoom(room)) : Promise.resolve([]),
+    ]);
+    const stageIdentities = stageParticipants
       .map((p) => p.identity)
       .filter((id) => id !== STAGE_BROADCAST_IDENTITY && isStageViewerIdentity(id));
+    const studioIdentities = studioParticipants
+      .map((p) => studioAttendanceIdentityOf(p.identity))
+      .filter((id): id is string => id !== null);
+    const identities = [...new Set([...stageIdentities, ...studioIdentities])];
     await db.rpc("chat_stage_attendee_sync", {
       p_notice_id: noticeId,
       p_identities: identities,

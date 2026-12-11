@@ -61,6 +61,15 @@ const EMPTY_TRACKS: StudioHostTrackState = {
 // Brief settle window after changing screen quality so the previous preset's bitrate doesn't stamp the new row.
 const QUALITY_READING_SETTLE_MS = 1500;
 
+function notifyStudioLive(room: ChatRoom, expect?: "live" | "stopped"): void {
+  void fetch("/api/chat/studio/live", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    cache: "no-store",
+    body: JSON.stringify(expect ? { room, expect } : { room }),
+  }).catch(() => undefined);
+}
+
 async function fetchHostToken(room: ChatRoom): Promise<{ url: string; token: string }> {
   const res = await fetch("/api/chat/studio/token", {
     method: "POST",
@@ -254,6 +263,13 @@ function StudioHostInner({
     return () => clearInterval(id);
   }, [isLive, startedAt]);
 
+  // Keep server live truth, club/public-webinar live chat (last_live_at), and attendance fresh every 60 s while live.
+  useEffect(() => {
+    if (!isLive) return;
+    const id = setInterval(() => notifyStudioLive(room), 60_000);
+    return () => clearInterval(id);
+  }, [isLive, room]);
+
   // Warn before closing/reloading while live.
   useEffect(() => {
     if (!isLive) return;
@@ -424,6 +440,7 @@ function StudioHostInner({
       setStartedAt(started);
       setIsLive(true);
       setConfirmEnd(false);
+      notifyStudioLive(room, "live");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not go live.");
     } finally {
@@ -447,6 +464,7 @@ function StudioHostInner({
       }
       setIsLive(false);
       setStartedAt(null);
+      notifyStudioLive(room, "stopped");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not end broadcast.");
     } finally {
@@ -661,7 +679,7 @@ function StudioHostInner({
   };
 
   const hostStockControls = stageVideo
-    ? { ready: stage.state !== "off", busy: hostStockBusy, error: hostStockError, set: setForEveryone }
+    ? { ready: stage.state !== "off" || stage.studio, busy: hostStockBusy, error: hostStockError, set: setForEveryone }
     : undefined;
   // Whether the stock panel drew anything (it leaves itself out with no rows and no stock on screen).
   const stockSlotRef = useRef<HTMLDivElement>(null);

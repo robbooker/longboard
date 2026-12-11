@@ -33,10 +33,23 @@ const mocks = vi.hoisted(() => ({
     // #522: who is connected to a video room, by identity (the stand-in for LiveKit's participants).
     viewers: new Map<string, { joinedAt: number; tab?: string }>(),
     failViewers: false,
+    // #620: studio-host attributes per studio-<slug> room for mocked RoomServiceClient.getParticipant.
+    studioHost: new Map<string, Record<string, string>>(),
   },
   quotes: vi.fn(),
   shares: vi.fn(),
 }));
+vi.mock("livekit-server-sdk", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("livekit-server-sdk")>();
+  class MockRoomServiceClient {
+    async getParticipant(room: string, identity: string) {
+      const attrs = identity === "studio-host" ? mocks.lk.studioHost.get(room) : undefined;
+      if (!attrs) throw { code: "not_found", status: 404 };
+      return { identity, attributes: attrs };
+    }
+  }
+  return { ...actual, RoomServiceClient: MockRoomServiceClient };
+});
 vi.mock("@/lib/chatGainersQuotes", () => ({ gainersQuotes: mocks.quotes }));
 vi.mock("@/lib/chatGainersShares", () => ({ gainersShares: mocks.shares }));
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: mocks.auth }));
@@ -100,7 +113,10 @@ import { GET as liveGet, POST as livePost } from "@/app/api/chat/stage/live/rout
 import { POST as webhook } from "@/app/api/chat/stage/livekit-webhook/route";
 import { POST as onScreenPost } from "@/app/api/chat/stage/on-screen/route";
 import { GET as stockGet } from "@/app/api/chat/stage/stock/route";
+import { POST as studioTokenPost } from "@/app/api/chat/studio/token/route";
+import { CHAT_OWNER_ENV } from "@/lib/chatOwner";
 import { forgetStageChanges, stageChangeTiming } from "@/lib/chatStageChange";
+import { forgetStudioLive } from "@/lib/studioServer";
 import {
   STAGE_NOTICE_FOLLOW_UP_GAP_MS,
   STAGE_SETTLED_MEMORY_MS,
@@ -145,6 +161,10 @@ beforeEach(() => {
   mocks.lk.fail = false;
   mocks.lk.metadata = new Map();
   mocks.lk.failMetadata = false;
+  mocks.lk.studioHost = new Map();
+  forgetStudioLive();
+  delete process.env.CHAT_STUDIO_MEMBER_ROOMS;
+  delete process.env[CHAT_OWNER_ENV];
   mocks.quotes.mockImplementation(async (tickers: string[]) => new Map(tickers.map((t) => [t, t === "FRSH" ? { price: 10, changePct: 100, volume: 12_345_678 } : null])));
   mocks.shares.mockImplementation(async (tickers: string[]) => new Map(tickers.map((t) => [t, t === "FRSH" ? 120_000_000 : null])));
   mocks.auth.mockResolvedValue(member());
@@ -1254,5 +1274,159 @@ describe("POST /api/chat/stage/livekit-webhook", () => {
     delete process.env.LIVEKIT_API_KEY;
     expect((await webhook(request)).status).toBe(404);
     expect(mocks.publish).not.toHaveBeenCalled();
+  });
+});
+
+describe("#620 Studio status, on-screen, and token route matrix", () => {
+  const OWNER = "11111111-1111-4111-8111-111111111111";
+
+  it("omits studio from status completely when switch is off, and includes studio + non-admin onScreen when switch is on and Studio is live", async () => {
+    mocks.lk.ingresses = live(false);
+    mocks.lk.studioHost.set("studio-main", { live: "1", startedAt: "1765465200000" });
+    mocks.lk.metadata.set("studio-main", '{"onScreen":"APUS","at":1700000000200}');
+    mocks.lk.metadata.set("chat-main", '{"onScreen":"OLD","at":1700000000100}');
+
+    // Switch off: studio key is absent in single & multi room responses; non-admin gets null onScreen while waiting.
+    const offSingle = await (await status(get("/api/chat/stage/status?room=main"))).json();
+    expect(offSingle).toEqual({ state: "waiting", video: true, onScreen: null });
+    expect("studio" in offSingle).toBe(false);
+    const offMulti = await (await status(get("/api/chat/stage/status?rooms=main,social"))).json();
+    expect(offMulti).toEqual({ states: { main: "waiting", social: "waiting" }, video: true });
+    expect("studio" in offMulti).toBe(false);
+
+    // Switch on for main: state/states remain StreamYard-only ("waiting"), studio flag added, non-admin sees newer onScreen.
+    process.env.CHAT_STUDIO_MEMBER_ROOMS = "main";
+    forgetStageState();
+    forgetStudioLive();
+    const onSingle = await (await status(get("/api/chat/stage/status?room=main"))).json();
+    expect(onSingle).toEqual({
+      state: "waiting",
+      video: true,
+      onScreen: { symbol: "APUS", at: 1_700_000_000_200 },
+      studio: true,
+    });
+    const onMulti = await (await status(get("/api/chat/stage/status?rooms=main,social"))).json();
+    expect(onMulti).toEqual({
+      states: { main: "waiting", social: "waiting" },
+      video: true,
+      studio: ["main"],
+    });
+  });
+
+  it("writes on-screen metadata to studio-<slug> only when Studio is live or studio-<slug> exists (never creates empty room on StreamYard-only)", async () => {
+    process.env.CHAT_STUDIO_MEMBER_ROOMS = "main";
+    mocks.auth.mockResolvedValue(admin());
+    mocks.lk.ingresses = live(false);
+
+    // StreamYard-only: studio-main does NOT exist and Studio is NOT live -> must NOT write to studio-main!
+    const syOnly = await onScreenPost(post("/api/chat/stage/on-screen", { room: "main", symbol: "MSFT" }));
+    expect(syOnly.status).toBe(200);
+    expect(mocks.lk.metadata.has("chat-main")).toBe(true);
+    expect(mocks.lk.metadata.has("studio-main")).toBe(false);
+
+    // When studio-main already exists -> mirrors metadata to studio-main.
+    mocks.lk.metadata.set("studio-main", "");
+    const res1 = await onScreenPost(post("/api/chat/stage/on-screen", { room: "main", symbol: "NVDA" }));
+    expect(res1.status).toBe(200);
+    const { onScreen: first } = await res1.json();
+    expect(JSON.parse(mocks.lk.metadata.get("chat-main")!)).toEqual({ onScreen: "NVDA", at: first.at });
+    expect(JSON.parse(mocks.lk.metadata.get("studio-main")!)).toEqual({ onScreen: "NVDA", at: first.at });
+
+    // Studio-only room (no StreamYard ingress, Studio live) still accepts on-screen.
+    mocks.lk.ingresses = [];
+    mocks.lk.metadata.clear();
+    mocks.lk.studioHost.set("studio-main", { live: "1", startedAt: "1765465200000" });
+    forgetStudioLive();
+    const res2 = await onScreenPost(post("/api/chat/stage/on-screen", { room: "main", symbol: "AAPL" }));
+    expect(res2.status).toBe(200);
+    const { onScreen: second } = await res2.json();
+    expect(JSON.parse(mocks.lk.metadata.get("studio-main")!)).toEqual({ onScreen: "AAPL", at: second.at });
+  });
+
+  it("webhook with switch off: studio-* host event does not consume stageWebhookIsNew and makes no LiveKit call", async () => {
+    const signEvent = async (payload: object) => {
+      const body = JSON.stringify(payload);
+      const token = new AccessToken(KEY, SECRET, { identity: "webhook" });
+      token.sha256 = createHash("sha256").update(body).digest("base64");
+      return new NextRequest("https://example.test/api/chat/stage/livekit-webhook", {
+        method: "POST",
+        headers: { Authorization: await token.toJwt() },
+        body,
+      });
+    };
+    const { stageWebhookIsNew } = await import("@/lib/chatStageVideo");
+    const eventId = "EV_studio_off_no_consume";
+    const res = await webhook(
+      await signEvent({
+        event: "track_published",
+        id: eventId,
+        room: { name: "studio-main" },
+        participant: { identity: "studio-host" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(mocks.lk.calls).toEqual([]);
+    expect(mocks.publish).not.toHaveBeenCalled();
+    expect(mocks.notice).not.toHaveBeenCalled();
+    // Event ID was NOT consumed while the switch was off.
+    expect(stageWebhookIsNew(eventId)).toBe(true);
+  });
+
+  it("enforces the POST /api/chat/studio/token 404/409/200 access and seat matrix", async () => {
+    process.env[CHAT_OWNER_ENV] = OWNER;
+    process.env.CHAT_STUDIO_MEMBER_ROOMS = "main";
+
+    // Signed out -> 404.
+    mocks.auth.mockResolvedValue({ ok: false, status: 401, error: "unauthenticated" });
+    expect((await studioTokenPost(post("/api/chat/studio/token", { room: "main", role: "watch" }))).status).toBe(404);
+
+    // API token / agent / bot -> 404.
+    for (const bad of [
+      member({ apiToken: true }),
+      member({ agent: { id: "a1" } }),
+      member({ access: { ...access, botRooms: ["main"] } }),
+    ]) {
+      mocks.auth.mockResolvedValue(bad);
+      expect((await studioTokenPost(post("/api/chat/studio/token", { room: "main", role: "watch" }))).status).toBe(404);
+    }
+
+    // Outsider (no room access) or unenabled room (social) -> 404.
+    mocks.auth.mockResolvedValue(outsider());
+    expect((await studioTokenPost(post("/api/chat/studio/token", { room: "main", role: "watch" }))).status).toBe(404);
+    mocks.auth.mockResolvedValue(member());
+    expect((await studioTokenPost(post("/api/chat/studio/token", { room: "social", role: "watch" }))).status).toBe(404);
+
+    // Allowed member while Studio NOT live -> 409 not_live.
+    const notLiveRes = await studioTokenPost(post("/api/chat/studio/token", { room: "main", role: "watch" }));
+    expect(notLiveRes.status).toBe(409);
+    expect(await notLiveRes.json()).toEqual({ error: "not_live" });
+
+    // Owner while Studio NOT live -> 200 (host device check / owner preview still works).
+    mocks.auth.mockResolvedValue({
+      ok: true,
+      user: { id: OWNER, email: "rob@example.test", role: "admin" },
+      access: { ...access, admin: true },
+      serverSession: false,
+    });
+    const ownerRes = await studioTokenPost(post("/api/chat/studio/token", { room: "main", role: "watch", tab: "ownertab01" }));
+    expect(ownerRes.status).toBe(200);
+    expect((await ownerRes.json()).token).toBe("token|studio-main|studio-watch-member-bob-0001|Bob Test|ownertab01");
+
+    // Allowed member while Studio IS live -> 200 with seated identity and tab reuse.
+    forgetStudioLive();
+    mocks.lk.studioHost.set("studio-main", { live: "1", startedAt: "1765465200000" });
+    mocks.auth.mockResolvedValue(member());
+    const liveRes1 = await studioTokenPost(post("/api/chat/studio/token", { room: "main", role: "watch", tab: "memtab0001" }));
+    expect(liveRes1.status).toBe(200);
+    expect((await liveRes1.json()).token).toBe("token|studio-main|studio-watch-member-bob-0001|Bob Test|memtab0001");
+
+    // First seat occupied by tab 1 -> second tab gets seat 2.
+    mocks.lk.viewers.set("studio-watch-member-bob-0001", { joinedAt: 100, tab: "memtab0001" });
+    const liveRes2 = await studioTokenPost(post("/api/chat/studio/token", { room: "main", role: "watch", tab: "memtab0002" }));
+    expect(liveRes2.status).toBe(200);
+    expect((await liveRes2.json()).token).toBe("token|studio-main|studio-watch-member-bob-0002|Bob Test|memtab0002");
+
+    // Non-owner can never mint host role even when switch is on.
+    expect((await studioTokenPost(post("/api/chat/studio/token", { room: "main", role: "host" }))).status).toBe(404);
   });
 });

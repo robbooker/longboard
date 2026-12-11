@@ -3,13 +3,22 @@
 // Nothing connects to LiveKit on page load: connects only after the user presses Join (once, so sound can start).
 // Shows whichever source is live: Studio (wins if both are live), StreamYard (today's connection through useStageLink, drawn by StudioStreamYardPicture),
 // or waiting — switching automatically without a reload.
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useReducer, useRef, useState } from "react";
 import type { ChatBootstrap } from "@/lib/chatBootstrapTypes";
 import { stageHandCountLabel, type StageHand } from "@/lib/chatStageHand";
+import { STAGE_GRACE_MS } from "@/lib/chatStageLink";
 import { stageElapsed } from "@/lib/chatStageMode";
 import type { ChatLook } from "@/lib/chatTheme";
 import type { ChatRoom } from "@/lib/publicChat";
 import { INITIAL_STUDIO_BROADCAST_STATE, selectStudioWatchSource } from "@/lib/studio";
+import {
+  classifyStudioTokenResponse,
+  createStudioWatchState,
+  studioWatchReducer,
+  type StudioWatchAction,
+  type StudioWatchState,
+  type StudioWatchTokenOutcome,
+} from "@/lib/studioWatch";
 import { ChatUpdatesProvider } from "../ChatUpdates";
 import { useStageStatus } from "../hooks/useStageStatus";
 import { useChatTheme } from "../room/useChatTheme";
@@ -30,8 +39,6 @@ import type {
   StudioWatchSnapshot,
 } from "./studioLiveKit";
 
-const RECONNECT_DELAYS_MS = [1500, 3000, 6000, 10000];
-
 const EMPTY_SNAPSHOT: StudioWatchSnapshot = {
   hostPresent: false,
   broadcast: INITIAL_STUDIO_BROADCAST_STATE,
@@ -39,20 +46,24 @@ const EMPTY_SNAPSHOT: StudioWatchSnapshot = {
   screenTrack: null,
 };
 
-async function fetchWatchToken(room: ChatRoom): Promise<{ url: string; token: string }> {
+type WatchTokenResult = { kind: "ok"; url: string; token: string } | StudioWatchTokenOutcome;
+
+async function fetchWatchToken(room: ChatRoom, tab: string, signal: AbortSignal): Promise<WatchTokenResult> {
   const res = await fetch("/api/chat/studio/token", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     cache: "no-store",
-    body: JSON.stringify({ room, role: "watch" }),
+    body: JSON.stringify({ room, role: "watch", tab }),
+    signal,
   });
   const data = (await res.json().catch(() => null)) as { url?: string; token?: string; error?: string } | null;
-  if (!res.ok || !data?.url || !data?.token) {
-    if (data?.error === "video_off") throw new Error("Live video is not configured on this server.");
-    if (data?.error === "rate_limited") throw new Error("Too many connection attempts. Please wait a minute.");
-    throw new Error("Could not connect to the broadcast.");
+  if (!res.ok) {
+    return classifyStudioTokenResponse(res.status, data?.error, res.headers.get("retry-after"));
   }
-  return { url: data.url, token: data.token };
+  if (!data?.url || !data?.token) {
+    return { kind: "transient", message: "Could not connect to the broadcast." };
+  }
+  return { kind: "ok", url: data.url, token: data.token };
 }
 
 type StudioWatchClientProps = {
@@ -68,6 +79,7 @@ type StudioWatchClientProps = {
   stageVideo: boolean;
   serverSession: boolean;
   isAdmin: boolean;
+  owner: boolean;
   fontVariableClass: string;
 };
 
@@ -84,6 +96,7 @@ function StudioWatchInner({
   stageVideo,
   serverSession,
   isAdmin,
+  owner,
   fontVariableClass,
 }: StudioWatchClientProps) {
   const { theme, palette } = useChatTheme(initialTheme, accountId);
@@ -96,12 +109,16 @@ function StudioWatchInner({
   const micAudioRef = useRef<HTMLAudioElement | null>(null);
   const screenAudioRef = useRef<HTMLAudioElement | null>(null);
   const areaRef = useRef<HTMLDivElement | null>(null);
-  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const reconnectAttemptsRef = useRef(0);
-  const unmountedRef = useRef(false);
+  const tabRef = useRef("");
+  const stageRefreshRef = useRef(stage.refresh);
+  stageRefreshRef.current = stage.refresh;
 
-  const [joined, setJoined] = useState(false);
-  const [connectionState, setConnectionState] = useState<StudioConnectionState>("disconnected");
+  const [watchState, dispatch] = useReducer(
+    (s: StudioWatchState, a: StudioWatchAction) => studioWatchReducer(s, a, Date.now()),
+    { owner, studioLive: false },
+    createStudioWatchState,
+  );
+  const [lkState, setLkState] = useState<StudioConnectionState>("disconnected");
   const [reconnectedNotice, setReconnectedNotice] = useState(false);
   const [watchers, setWatchers] = useState(0);
   const [studioHandsList, setStudioHandsList] = useState<StageHand[]>([]);
@@ -113,7 +130,18 @@ function StudioWatchInner({
   const [volume, setVolume] = useState(1);
   const [full, setFull] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const [error, setError] = useState("");
+
+  const joined = watchState.joined;
+  const connectionState: StudioConnectionState =
+    watchState.phase === "connected"
+      ? lkState === "reconnecting"
+        ? "reconnecting"
+        : "connected"
+      : watchState.phase === "connecting"
+        ? "connecting"
+        : watchState.phase === "waiting-retry"
+          ? "reconnecting"
+          : "disconnected";
 
   // StreamYard player feed state (from StudioStreamYardPicture) + local elapsed start time.
   const [stageFeed, setStageFeed] = useState<{ live: boolean; viewers: number | null }>({
@@ -215,81 +243,125 @@ function StudioWatchInner({
     return () => clearTimeout(id);
   }, [reconnectedNotice]);
 
-  const connectWithFreshToken = useCallback(async () => {
-    if (unmountedRef.current) return;
-    if (reconnectTimerRef.current) {
-      clearTimeout(reconnectTimerRef.current);
-      reconnectTimerRef.current = null;
-    }
-    setError("");
-    setConnectionState("connecting");
-
-    try {
-      if (sessionRef.current) {
-        await sessionRef.current.disconnect();
-        sessionRef.current = null;
-      }
-      const [{ connectStudioWatchSession }, { url, token }] = await Promise.all([
-        import("./studioLiveKit"),
-        fetchWatchToken(room),
-      ]);
-      if (unmountedRef.current) return;
-
-      const session = await connectStudioWatchSession({
-        url,
-        token,
-        micAudioEl: micAudioRef.current,
-        screenAudioEl: screenAudioRef.current,
-        initialVolume: volumeRef.current,
-        callbacks: {
-          onConnectionState: (state, detail) => {
-            setConnectionState(state);
-            if (state === "connected" && detail === "Reconnected") {
-              setReconnectedNotice(true);
-            }
-          },
-          onDisconnectedUnexpected: () => {
-            if (unmountedRef.current) return;
-            const attempt = reconnectAttemptsRef.current;
-            if (attempt < RECONNECT_DELAYS_MS.length) {
-              reconnectAttemptsRef.current = attempt + 1;
-              setConnectionState("reconnecting");
-              reconnectTimerRef.current = setTimeout(() => {
-                void connectWithFreshToken();
-              }, RECONNECT_DELAYS_MS[attempt]);
-            } else {
-              setError("Connection was interrupted. Press Reconnect to try again.");
-            }
-          },
-          onWatcherCount: setWatchers,
-          onHands: setStudioHandsList,
-          onLocalIdentity: setLocalIdentity,
-          onAudioPlaybackBlocked: setAudioBlocked,
-          onHostSnapshot: setSnapshot,
-        },
-      });
-
-      if (unmountedRef.current) {
-        await session.disconnect();
-        return;
-      }
-
-      sessionRef.current = session;
-      reconnectAttemptsRef.current = 0;
-    } catch (err) {
-      setConnectionState("disconnected");
-      setError(err instanceof Error ? err.message : "Could not connect to the broadcast.");
-    }
-  }, [room]);
-
+  // Feed server stage.studio transitions into the pure state machine (false->true only; unchanged is a no-op).
   useEffect(() => {
-    unmountedRef.current = false;
-    return () => {
-      unmountedRef.current = true;
-      if (reconnectTimerRef.current) {
-        clearTimeout(reconnectTimerRef.current);
-        reconnectTimerRef.current = null;
+    dispatch({ type: "STUDIO_STATUS", studioLive: stage.studio });
+  }, [stage.studio]);
+
+  // Refresh status whenever the state machine requests it (e.g. after 409 not_live or post-end grace).
+  useEffect(() => {
+    if (watchState.refreshSeq > 0) stageRefreshRef.current();
+  }, [watchState.refreshSeq]);
+
+  // Bounded backoff timer when waiting to retry.
+  useEffect(() => {
+    if (watchState.phase !== "waiting-retry" || watchState.retryAt === null) return;
+    const delay = Math.max(0, watchState.retryAt - Date.now());
+    const timer = setTimeout(() => dispatch({ type: "RETRY_TIMER_FIRED" }), delay);
+    return () => clearTimeout(timer);
+  }, [watchState.phase, watchState.retryAt]);
+
+  // Initiate a token fetch + LiveKit connection ONLY when connectSeq advances (never on connectionState changes).
+  useEffect(() => {
+    if (watchState.connectSeq === 0) return;
+    const controller = new AbortController();
+    let cancelled = false;
+
+    const run = async () => {
+      tabRef.current ||= Math.random().toString(36).slice(2, 12).padEnd(8, "0");
+      try {
+        if (sessionRef.current) {
+          const prev = sessionRef.current;
+          sessionRef.current = null;
+          await prev.disconnect();
+        }
+        if (cancelled) return;
+        setLkState("connecting");
+
+        const [{ connectStudioWatchSession }, tokenResult] = await Promise.all([
+          import("./studioLiveKit"),
+          fetchWatchToken(room, tabRef.current, controller.signal),
+        ]);
+        if (cancelled) return;
+
+        if (tokenResult.kind !== "ok") {
+          setLkState("disconnected");
+          dispatch({ type: "TOKEN_RESULT", outcome: tokenResult });
+          return;
+        }
+
+        const session = await connectStudioWatchSession({
+          url: tokenResult.url,
+          token: tokenResult.token,
+          micAudioEl: micAudioRef.current,
+          screenAudioEl: screenAudioRef.current,
+          initialVolume: volumeRef.current,
+          callbacks: {
+            onConnectionState: (state, detail) => {
+              if (cancelled) return;
+              setLkState(state);
+              if (state === "connected") {
+                dispatch({ type: "CONNECTED" });
+                if (detail === "Reconnected") setReconnectedNotice(true);
+              }
+            },
+            onDisconnectedUnexpected: (reason) => {
+              if (cancelled) return;
+              sessionRef.current = null;
+              setLkState("disconnected");
+              dispatch({ type: "DISCONNECTED", reason });
+            },
+            onWatcherCount: setWatchers,
+            onHands: setStudioHandsList,
+            onLocalIdentity: setLocalIdentity,
+            onAudioPlaybackBlocked: setAudioBlocked,
+            onHostSnapshot: setSnapshot,
+          },
+        });
+
+        if (cancelled) {
+          await session.disconnect();
+          return;
+        }
+        sessionRef.current = session;
+        dispatch({ type: "CONNECTED" });
+      } catch {
+        if (cancelled) return;
+        setLkState("disconnected");
+        dispatch({
+          type: "TOKEN_RESULT",
+          outcome: { kind: "transient", message: "Could not connect to the broadcast." },
+        });
       }
+    };
+
+    void run();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [watchState.connectSeq, room]);
+
+  // Non-owners disconnect 25 s (STAGE_GRACE_MS) after Studio ends, unless the host resumes in time.
+  useEffect(() => {
+    if (owner || watchState.phase !== "connected" || isStudioLive) return;
+    const timer = setTimeout(() => {
+      const s = sessionRef.current;
+      sessionRef.current = null;
+      if (s) void s.disconnect();
+      setLkState("disconnected");
+      setSnapshot(EMPTY_SNAPSHOT);
+      setWatchers(0);
+      setStudioHandsList([]);
+      setLocalIdentity(null);
+      dispatch({ type: "GRACE_ENDED" });
+    }, STAGE_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, [owner, watchState.phase, isStudioLive]);
+
+  // Disconnect on unmount.
+  useEffect(() => {
+    return () => {
       const s = sessionRef.current;
       sessionRef.current = null;
       if (s) void s.disconnect();
@@ -297,9 +369,11 @@ function StudioWatchInner({
   }, []);
 
   const handleJoin = () => {
-    setJoined(true);
-    reconnectAttemptsRef.current = 0;
-    void connectWithFreshToken();
+    dispatch({ type: "USER_JOIN" });
+  };
+
+  const handleRetry = () => {
+    dispatch({ type: "USER_RETRY" });
   };
 
   const handleStartAudio = async () => {
@@ -321,20 +395,27 @@ function StudioWatchInner({
   const pictureLive = isStudioLive || (joined && isStreamYardLive && stageFeed.live);
   const silent = muted || volume === 0;
   const watchingLabel = !joined
-    ? isStreamYardLive
+    ? stage.studio || isStreamYardLive
       ? "Live · press Join"
-      : "Ready to join"
+      : owner
+        ? "Ready to join"
+        : "Waiting"
     : isStreamYardLive
       ? stageFeed.viewers !== null
         ? `${stageFeed.viewers} watching`
         : "Connecting…"
-      : `${watchers} watching`;
+      : connectionState === "connected"
+        ? `${watchers} watching`
+        : !owner && !stage.studio
+          ? "Waiting"
+          : "Connecting…";
 
   return (
     <div
       className={`${publicStyles.themeScope} ${styles.root} ${fontVariableClass}`}
       data-theme={theme}
       data-palette={palette}
+      data-stage-root={room}
       data-studio-watch={room}
       data-studio-source={source}
       data-studio-phone={phone ? "true" : undefined}
@@ -344,7 +425,7 @@ function StudioWatchInner({
           RB
         </span>
         <h1 className={styles.roomName}># {roomLabel}</h1>
-        {isAnyLive && (
+        {(isAnyLive || stage.studio) && (
           <>
             <span className={styles.liveBadge} role="status" data-studio-live-badge>
               <i aria-hidden="true" />
@@ -478,38 +559,84 @@ function StudioWatchInner({
               placeholder={
                 <div className={styles.videoPlaceholder} role="status">
                   {!joined ? (
-                    <>
-                      <span className={styles.videoTitle}># {roomLabel}</span>
-                      <span className={styles.videoSubtitle}>
-                        {isStreamYardLive
-                          ? "A broadcast is live. Press Join to watch with sound."
-                          : "Press Join to connect and enable sound."}
-                      </span>
-                      {error && <span className={styles.errorBanner}>{error}</span>}
-                      <button
-                        type="button"
-                        className={styles.primaryAction}
-                        onClick={handleJoin}
-                        data-studio-join
-                      >
-                        Join
-                      </button>
-                    </>
-                  ) : connectionState === "connecting" ? (
+                    !owner && !stage.studio && !isStreamYardLive ? (
+                      <>
+                        <span className={styles.videoTitle}># {roomLabel}</span>
+                        <span className={styles.videoSubtitle} data-studio-waiting-message>
+                          The broadcast has not started.
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className={styles.videoTitle}># {roomLabel}</span>
+                        <span className={styles.videoSubtitle}>
+                          {stage.studio || isStreamYardLive
+                            ? "A broadcast is live. Press Join to watch with sound."
+                            : "Press Join to connect and enable sound."}
+                        </span>
+                        {watchState.message && <span className={styles.errorBanner}>{watchState.message}</span>}
+                        <button
+                          type="button"
+                          className={styles.primaryAction}
+                          onClick={handleJoin}
+                          data-studio-join
+                        >
+                          Join
+                        </button>
+                      </>
+                    )
+                  ) : watchState.phase === "connecting" ? (
                     <span className={styles.videoTitle}>Connecting…</span>
-                  ) : connectionState === "disconnected" ? (
+                  ) : watchState.phase === "waiting-retry" ? (
+                    <span className={styles.videoTitle}>Reconnecting…</span>
+                  ) : watchState.phase === "replaced" ? (
                     <>
-                      <span className={styles.videoTitle}>
-                        {error || "Disconnected from the broadcast."}
+                      <span className={styles.videoTitle} data-studio-replaced>
+                        This webinar was opened on another screen.
                       </span>
                       <button
                         type="button"
                         className={styles.primaryAction}
-                        onClick={handleJoin}
+                        onClick={handleRetry}
+                        data-studio-watch-here
                       >
-                        Reconnect
+                        Watch here instead
                       </button>
                     </>
+                  ) : watchState.phase === "removed" ? (
+                    <span className={styles.videoTitle} data-studio-removed>
+                      {watchState.message || "You were disconnected from this broadcast."}
+                    </span>
+                  ) : watchState.phase === "failed" ? (
+                    watchState.terminal ? (
+                      <span className={styles.videoTitle} data-studio-terminal-error>
+                        {watchState.message || "This broadcast is not available."}
+                      </span>
+                    ) : (
+                      <>
+                        <span className={styles.videoTitle}>
+                          {watchState.message || "Disconnected from the broadcast."}
+                        </span>
+                        <button
+                          type="button"
+                          className={styles.primaryAction}
+                          onClick={handleRetry}
+                          data-studio-try-again
+                        >
+                          Try again
+                        </button>
+                      </>
+                    )
+                  ) : watchState.phase === "ended" || watchState.phase === "idle" ? (
+                    everLive ? (
+                      <span className={styles.videoTitle} data-studio-ended-message>
+                        The broadcast has ended or been interrupted. It will start again here if it comes back.
+                      </span>
+                    ) : (
+                      <span className={styles.videoTitle} data-studio-waiting-message>
+                        The broadcast has not started.
+                      </span>
+                    )
                   ) : isStudioLive ? (
                     <span className={styles.videoTitle}>
                       Live — waiting for host camera or screen share
@@ -607,6 +734,7 @@ function StudioWatchInner({
         isAdmin={isAdmin}
         room={room}
         popout={false}
+        liveChat={stage.state === "live" || stage.studio}
         fontVariableClass={fontVariableClass}
       />
     </div>
