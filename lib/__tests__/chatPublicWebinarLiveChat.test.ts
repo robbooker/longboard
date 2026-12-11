@@ -247,4 +247,21 @@ describe("sending in Public Webinar", () => {
       expect(calls()).toEqual(["send_chat_room_message"]);
     }
   });
+  it("#620 Studio broadcasts use the same chat_public_webinar_live gate for members and guests", async () => {
+    vi.stubEnv("CHAT_STUDIO_MEMBER_ROOMS", "public-webinar");
+    try {
+      m.auth.mockResolvedValue({ ok: true, user: { id: "guest-acct", role: "user" }, access: guest });
+      database({ data: true, error: null });
+      expect((await POST(request())).status).toBe(200);
+      expect(calls()).toEqual(["chat_public_webinar_live", "send_chat_room_message"]);
+
+      vi.clearAllMocks();
+      database({ data: false, error: null });
+      const closed = await POST(request());
+      expect(closed.status).toBe(403);
+      expect(await closed.json()).toEqual({ error: PUBLIC_WEBINAR_CLOSED });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

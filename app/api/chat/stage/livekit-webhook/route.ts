@@ -5,6 +5,9 @@ import { recordStageAttendanceWebhook } from "@/lib/chatStageAttendeesServer";
 import { stageMayHaveChanged } from "@/lib/chatStageChange";
 import { receiveStageWebhook, stageVideoApi } from "@/lib/chatStageLiveKit";
 import { stageVideoConfig, stageWebhookChange, stageWebhookIsNew } from "@/lib/chatStageVideo";
+import { studioWebhookAttendance, studioWebhookChange } from "@/lib/studio";
+import { studioMayHaveChanged } from "@/lib/studioChange";
+import { studioMembersEnabled } from "@/lib/studioServer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,6 +54,20 @@ export async function POST(req: NextRequest) {
   const attendance = stageWebhookAttendance(event);
   if (attendance && stageWebhookIsNew(event.id)) {
     await recordStageAttendanceWebhook(attendance);
+    return answer(200);
+  }
+  // #620: Studio (studio-<slug>) host live-change and watcher attendance events (inert when switch is off).
+  const studioChange = studioWebhookChange(event);
+  if (studioChange && studioMembersEnabled(studioChange.room) && stageWebhookIsNew(event.id)) {
+    await studioMayHaveChanged(studioChange.room, {
+      config,
+      expect: studioChange.live ? "live" : "stopped",
+    });
+    return answer(200);
+  }
+  const studioAttendance = studioWebhookAttendance(event);
+  if (studioAttendance && studioMembersEnabled(studioAttendance.room) && stageWebhookIsNew(event.id)) {
+    await recordStageAttendanceWebhook(studioAttendance);
   }
   return answer(200);
 }

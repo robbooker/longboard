@@ -48,7 +48,7 @@ export const useStageRoomsContext = () => useContext(StageRoomsContext);
 
 export function useStageLiveRooms(rooms: readonly ChatRoom[] | null): StageRooms {
   const key = rooms ? [...new Set(rooms)].sort().join(",") : "";
-  const known = useRef(new Map<string, { state: StageState; at: number }>());
+  const known = useRef(new Map<string, { state: StageState; studio: boolean; at: number }>());
   const [version, setVersion] = useState(0);
   const ask = useRef<(room: string) => void>(() => undefined);
   useEffect(() => {
@@ -75,15 +75,19 @@ export function useStageLiveRooms(rooms: readonly ChatRoom[] | null): StageRooms
       const at = Date.now();
       fetch(`/api/chat/stage/status?rooms=${asking.map(encodeURIComponent).join(",")}${fresh ? "&fresh=1" : ""}`, { cache: "no-store", signal: controller.signal })
         .then((response) => (response.ok ? response.json() : null))
-        .then((body: { states?: Record<string, unknown> } | null) => {
+        .then((body: { states?: Record<string, unknown>; studio?: unknown } | null) => {
           if (controller.signal.aborted || !body?.states) return;
+          const studioSet = new Set(
+            Array.isArray(body.studio) ? body.studio.filter((slug): slug is string => typeof slug === "string") : [],
+          );
           let changed = false;
           for (const room of asking) {
             // A room left out of the answer is one this member cannot read: never live here.
             const state = parseStageState(body.states[room]);
+            const studio = studioSet.has(room);
             const before = known.current.get(room);
-            if (!before || before.state !== state) changed = true;
-            known.current.set(room, { state, at });
+            if (!before || before.state !== state || before.studio !== studio) changed = true;
+            known.current.set(room, { state, studio, at });
           }
           if (changed) setVersion((value) => value + 1);
         })
@@ -136,7 +140,10 @@ export function useStageLiveRooms(rooms: readonly ChatRoom[] | null): StageRooms
     void version;
     if (!key) return NOTHING;
     const shown = key.split(",");
-    const live = shown.filter((room) => known.current.get(room)?.state === "live") as ChatRoom[];
+    const live = shown.filter((room) => {
+      const entry = known.current.get(room);
+      return entry?.state === "live" || entry?.studio === true;
+    }) as ChatRoom[];
     return {
       live: live.length ? new Set(live) : NONE,
       of: (room) => {

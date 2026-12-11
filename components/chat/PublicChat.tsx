@@ -267,6 +267,7 @@ export type PublicChatProps = {
   pane?: {
     visible: boolean;
     active?: boolean;
+    liveChat?: boolean;
     conversationId?: string;
     onPrivateMessage?: (id: string) => void;
     onSkipLatest?: (handler: (() => void) | null) => void;
@@ -505,8 +506,8 @@ function PublicChatContent({
   // stage status, so the club stays read-only there.
   // #568: Public Webinar opens for non-admins while live too (keeping #549's member/guest
   // attachments, summaries & polls rules unchanged while live), and closes when it ends.
-  const clubChatLive = club && !isAdmin && stage.state === "live";
-  const publicWebinarChatLive = publicWebinar && !isAdmin && stage.state === "live";
+  const clubChatLive = club && !isAdmin && (stage.state === "live" || stage.studio || !!pane?.liveChat);
+  const publicWebinarChatLive = publicWebinar && !isAdmin && (stage.state === "live" || stage.studio || !!pane?.liveChat);
   const readOnlyAnnouncement =
     gainers ||
     (club && !isAdmin && !clubChatLive) ||
@@ -546,6 +547,13 @@ function PublicChatContent({
     // A DM, search or a page took the room's place: the stage is over.
     if (stageWanted && !stageOpen) setStageOpen(false);
   }, [stageWanted, stageOpen]);
+  // #620: if a reused stage tab is showing a waiting StreamYard stage while Studio is live,
+  // navigate this tab to the Studio watch page. Inert when the switch is off (stage.studio is false).
+  useEffect(() => {
+    if (stageOpen && !stagePhone && stage.studio && stage.state !== "live") {
+      window.location.assign(`/chat/studio/watch?room=${encodeURIComponent(room)}`);
+    }
+  }, [stageOpen, stagePhone, stage.studio, stage.state, room]);
   useEffect(() => {
     // A member's stage belongs to the room that is live: another room is just that room.
     if (!stageAdmin) setStageOpen(false);
@@ -575,6 +583,9 @@ function PublicChatContent({
     return () => window.removeEventListener(CHAT_STAGE_OPEN_EVENT, open);
   }, [stageWatchable, room, stagePhone]);
   const goLive = useCallback(() => setStageOpen(true), []);
+  const watchStudio = useCallback(() => {
+    window.location.assign(`/chat/studio/watch?room=${encodeURIComponent(room)}`);
+  }, [room]);
   const leaveStage = useCallback(() => setStageOpen(false), []);
   const roomPins = useRoomMessagePins(
     accountId,
@@ -2979,8 +2990,20 @@ function PublicChatContent({
               onGoLive={stageAdmin && !stagePhone ? goLive : undefined}
               // #505: a computer's button is a link that opens the stage in a tab of its own (a
               // pop-out has it too). #509: a phone's opens the viewing room in place instead.
-              watchLive={!stagePhone && stageLiveBadge(stageVideo && !pane, stage.state) ? room : undefined}
-              onWatchLive={stagePhone && stageLiveBadge(stageVideoHere, stage.state) ? goLive : undefined}
+              watchLive={
+                !stagePhone && (stageLiveBadge(stageVideo && !pane, stage.state) || (stageVideo && !pane && stage.studio))
+                  ? room
+                  : undefined
+              }
+              onWatchLive={
+                stagePhone
+                  ? stageLiveBadge(stageVideoHere, stage.state)
+                    ? goLive
+                    : stageVideoHere && stage.studio
+                      ? watchStudio
+                      : undefined
+                  : undefined
+              }
               // #542: admins only, in the room's own page (not inside a pop-out window).
               chatOnly={isAdmin && !popout}
               adminOpen={adminOpen}

@@ -916,3 +916,104 @@ describe("#572 the bot's stored name, before and after the rename", () => {
     expect(isStageNoticeStoredAuthor(null)).toBe(false);
   });
 });
+
+describe("#620 Studio pseudo-source through announce, resume, end, and dual-source (StreamYard + Studio)", () => {
+  type Source = { publishing: boolean; startedAt?: number; activeAt?: number };
+  function setupDual() {
+    const db = fakeStore();
+    const state = {
+      streamYard: [] as Source[],
+      studioLive: false,
+      studioStartedAt: undefined as number | undefined,
+      now: T0,
+      waits: [] as number[],
+      onWait: null as null | (() => void),
+    };
+    const sync = () =>
+      syncStageNotice(
+        {
+          store: db.store,
+          ingresses: async () => {
+            const list: Source[] = [...state.streamYard];
+            if (state.studioLive) {
+              list.push({ publishing: true, ...(state.studioStartedAt ? { startedAt: state.studioStartedAt } : {}) });
+            }
+            return list;
+          },
+          wait: async (ms) => {
+            state.waits.push(ms);
+            state.onWait?.();
+          },
+          now: () => ((db.state.clock = state.now), state.now),
+          origin: ORIGIN,
+          timely: true,
+        },
+        "main",
+      );
+    return { db, state, sync };
+  }
+
+  it("announces, resumes within 10 minutes, and ends using the Studio pseudo-source with no StreamYard ingress", async () => {
+    const { db, state, sync } = setupDual();
+    expect(await sync()).toBe("none");
+    expect(db.rows.size).toBe(0);
+
+    // Studio goes live -> announces once.
+    state.studioLive = true;
+    state.studioStartedAt = T0;
+    expect(await sync()).toBe("announced");
+    expect(await sync()).toBe("already");
+    expect(db.rows.size).toBe(1);
+    expect(db.bodies()).toEqual([LIVE]);
+    expect(db.state.bellWrites).toHaveLength(2);
+
+    // Studio ends -> broadcast closes and message rewrites to ended.
+    state.studioLive = false;
+    state.studioStartedAt = undefined;
+    state.now = T0 + 20 * MIN;
+    expect(await sync()).toBe("ended");
+    expect(db.bodies()).toEqual([ENDED]);
+
+    // Studio comes back 4 minutes later -> resumes same row, no duplicate bells.
+    state.studioLive = true;
+    state.studioStartedAt = T0 + 24 * MIN;
+    state.now = T0 + 24 * MIN + 1_000;
+    expect(await sync()).toBe("resumed");
+    expect(db.rows.size).toBe(1);
+    expect(db.bodies()).toEqual([LIVE]);
+    expect(db.state.bellWrites).toHaveLength(2);
+
+    // Studio ends again -> closed.
+    state.studioLive = false;
+    state.now = T0 + 40 * MIN;
+    expect(await sync()).toBe("ended");
+    expect(db.bodies()).toEqual([ENDED]);
+  });
+
+  it("when both StreamYard and Studio are live: one row, one notice, ends only when BOTH have stopped", async () => {
+    const { db, state, sync } = setupDual();
+    state.streamYard = [{ publishing: true, startedAt: T0 }];
+    state.studioLive = true;
+    state.studioStartedAt = T0 + 5_000;
+    expect(await sync()).toBe("announced");
+    expect(db.rows.size).toBe(1);
+    expect(db.bodies()).toEqual([LIVE]);
+    expect(db.state.bellWrites).toHaveLength(2);
+
+    // StreamYard stops while Studio is still live -> stays live (same row, no end).
+    state.streamYard = [{ publishing: false, activeAt: T0 + 15 * MIN }];
+    state.now = T0 + 15 * MIN + 1_000;
+    expect(await sync()).toBe("already");
+    expect(db.rows.size).toBe(1);
+    expect(db.bodies()).toEqual([LIVE]);
+    expect(state.waits).toEqual([]);
+
+    // Now Studio stops too -> waits drop grace, then closes the one row.
+    state.studioLive = false;
+    state.now = T0 + 30 * MIN;
+    expect(await sync()).toBe("ended");
+    expect(state.waits).toEqual([STAGE_DROP_GRACE_MS]);
+    expect(db.rows.size).toBe(1);
+    expect(db.bodies()).toEqual([ENDED]);
+  });
+});

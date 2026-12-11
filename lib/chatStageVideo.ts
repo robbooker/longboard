@@ -107,7 +107,7 @@ export const STAGE_SETTLED_MEMORY_MS = 30_000;
  * ask; requests that arrive during a read wait for that read. A failed read is remembered as
  * `failed` for the same window, so a LiveKit outage is not hammered either.
  */
-function roomMemory<T>(failed: T, settled: (value: T) => boolean = () => false) {
+export function roomMemory<T>(failed: T, settled: (value: T) => boolean = () => false) {
   const remembered = new Map<ChatRoom, { at: number; value: T; failed: boolean }>();
   const reading = new Map<ChatRoom, Promise<T>>();
   return {
