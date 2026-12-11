@@ -1,6 +1,6 @@
 "use client";
 import UnreadStart from "./UnreadStart";
-import { useChatDisplayName, useChatSelfName } from "./ChatUpdates";
+import { useChatDisplayName, useChatSelfName, useChatTimeZone } from "./ChatUpdates";
 import type { ChatMember } from "@/lib/chatDirectMessages";
 import { memo, useMemo, useRef, type PointerEvent as ReactPointerEvent, lazy, Suspense } from "react";
 import dynamic from "next/dynamic";
@@ -131,6 +131,7 @@ const RoomMessageRow = memo(function RoomMessageRow({
   const gesture = useRef<{ x: number; y: number; swiped: boolean } | null>(null);
   const message = author === original.author_label ? original : { ...original, author_label: author };
   const selfName = useChatSelfName(memberId, selfMember);
+  const timeZone = useChatTimeZone();
   // #419: every Gainers alert shows its own date and time. A group's first alert has them by the
   // name. A later alert has no name line, so its stamp sits at the end of the alert's first line
   // (inside the text, which wraps around it), and the hidden name line leaves the time out so a
@@ -194,7 +195,7 @@ const RoomMessageRow = memo(function RoomMessageRow({
     if (!stampInBody) return undefined;
     // "Nov 10, 07:51" in two halves, so a narrow screen can stack them.
     const text = themeReady
-      ? chatTimestamp(original.created_at, undefined, ALERT_STAMP)
+      ? chatTimestamp(original.created_at, undefined, timeZone ? { ...ALERT_STAMP, timeZone } : ALERT_STAMP)
       : original.created_at;
     const cut = themeReady ? text.lastIndexOf(", ") : -1;
     return (
@@ -202,7 +203,7 @@ const RoomMessageRow = memo(function RoomMessageRow({
         <time
           className={styles.time}
           dateTime={original.created_at}
-          title={themeReady ? chatTimestampTitle(original.created_at) : original.created_at}
+          title={themeReady ? chatTimestampTitle(original.created_at, timeZone) : original.created_at}
         >
           {cut < 0 ? (
             text
@@ -216,7 +217,7 @@ const RoomMessageRow = memo(function RoomMessageRow({
         </time>
       </span>
     );
-  }, [stampInBody, original.created_at, themeReady]);
+  }, [stampInBody, original.created_at, themeReady, timeZone]);
   if (message.removed) return null;
   // #450: a member who muted this agent doesn't see its posts.
   if (agentMuted) return null;
@@ -344,7 +345,7 @@ const RoomMessageRow = memo(function RoomMessageRow({
           <time
             className={styles.time}
             dateTime={message.created_at}
-            title={themeReady ? chatTimestampTitle(message.created_at) : message.created_at}
+            title={themeReady ? chatTimestampTitle(message.created_at, timeZone) : message.created_at}
           >
             {message.send_error ? (
               "Not sent"
@@ -353,7 +354,11 @@ const RoomMessageRow = memo(function RoomMessageRow({
             ) : message.pending ? (
               <SendingMark />
             ) : themeReady ? (
-              chatTimestamp(message.created_at, undefined, alert ? ALERT_STAMP : undefined)
+              chatTimestamp(
+                message.created_at,
+                undefined,
+                alert ? (timeZone ? { ...ALERT_STAMP, timeZone } : ALERT_STAMP) : timeZone ? { timeZone } : undefined,
+              )
             ) : (
               message.created_at
             )}

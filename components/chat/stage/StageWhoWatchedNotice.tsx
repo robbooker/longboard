@@ -8,9 +8,11 @@ import {
   type StageBroadcastAttendeesResponse,
 } from "@/lib/chatStageAttendees";
 import { chatTimestamp, chatTimestampTitle } from "@/lib/chatTimestamp";
+import { useChatTimeZone } from "../ChatUpdates";
 import styles from "./StageAttendees.module.css";
 
 export default function StageWhoWatchedNotice({ room, messageId }: { room: string; messageId: string }) {
+  const timeZone = useChatTimeZone();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [report, setReport] = useState<StageBroadcastAttendeesResponse | null>(null);
@@ -102,8 +104,8 @@ export default function StageWhoWatchedNotice({ room, messageId }: { room: strin
                     )}
                   </span>
                   <span className={styles.meta}>
-                    <time dateTime={person.firstJoinedAt} title={chatTimestampTitle(person.firstJoinedAt)}>
-                      {chatTimestamp(person.firstJoinedAt)}
+                    <time dateTime={person.firstJoinedAt} title={chatTimestampTitle(person.firstJoinedAt, timeZone)}>
+                      {chatTimestamp(person.firstJoinedAt, undefined, timeZone ? { timeZone } : undefined)}
                     </time>
                     <span data-stage-who-watched-minutes>{formatMinutesWatched(person.secondsWatched)}</span>
                   </span>

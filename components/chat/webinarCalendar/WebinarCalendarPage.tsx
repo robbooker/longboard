@@ -2,11 +2,17 @@
 
 import { useEffect, useState } from "react";
 import type { ChatRoom } from "@/lib/publicChat";
+import {
+  formatOccurrenceInZone,
+  formatSeriesScheduleInZone,
+  formatShortZoneLabel,
+} from "@/lib/webinarCalendar/ics";
 import { centralCalendarWindow } from "@/lib/webinarCalendar/rangeOccurrences";
 import type {
   CalendarOccurrence,
   MemberWebinarRoomCard,
 } from "@/lib/webinarCalendar/memberCalendar";
+import { useChatTimeZone } from "../ChatUpdates";
 import WebinarCalendarView from "./WebinarCalendarView";
 import styles from "./WebinarCalendarPage.module.css";
 
@@ -30,6 +36,7 @@ type Props = {
  * Renders the member's webinar rooms natively inside the chat using the chat's own theme tokens.
  */
 export default function WebinarCalendarPage({ onOpenRoom }: Props) {
+  const timeZone = useChatTimeZone();
   const [state, setState] = useState<LoadState>({ kind: "loading" });
 
   useEffect(() => {
@@ -80,8 +87,9 @@ export default function WebinarCalendarPage({ onOpenRoom }: Props) {
           <h2 className={styles.title}>Calendar of Events</h2>
           <p className={styles.lede}>
             Add your webinar rooms to Apple Calendar, Outlook or Google Calendar and get a reminder
-            10 minutes before each session starts. Times below are shown in US Central time — your
-            calendar app will convert them to your local time automatically.
+            10 minutes before each session starts. Times below are shown in{" "}
+            {timeZone ? formatShortZoneLabel(timeZone) : "US Central time"} — your calendar app will
+            convert them to your local time automatically.
           </p>
         </header>
 
@@ -109,6 +117,7 @@ export default function WebinarCalendarPage({ onOpenRoom }: Props) {
               occurrences={state.occurrences}
               todayCentral={state.todayCentral}
               nowMinutesCentral={state.nowMinutesCentral}
+              timeZone={timeZone}
               onOpenRoom={onOpenRoom}
             />
 
@@ -162,7 +171,13 @@ export default function WebinarCalendarPage({ onOpenRoom }: Props) {
                                 <span className={styles.scheduleTitle}>{s.title}:</span>{" "}
                               </>
                             )}
-                            {s.schedulePlain} ({s.durationMinutes} min)
+                            {timeZone && s.weekdays && s.startTime
+                              ? formatSeriesScheduleInZone(
+                                  { weekdays: s.weekdays, start_time: s.startTime, timezone: s.timezone },
+                                  timeZone,
+                                )
+                              : s.schedulePlain}{" "}
+                            ({s.durationMinutes} min)
                           </p>
                         ))
                       ) : (
@@ -176,7 +191,13 @@ export default function WebinarCalendarPage({ onOpenRoom }: Props) {
                         <ul className={styles.nextList}>
                           {card.nextDates.map((occ) => (
                             <li key={occ.key}>
-                              {occ.formattedCentral}
+                              {timeZone && occ.startUtc
+                                ? formatOccurrenceInZone(
+                                    { startUtc: new Date(occ.startUtc) },
+                                    new Date(),
+                                    timeZone,
+                                  )
+                                : occ.formattedCentral}
                               {occ.showTitle ? ` — ${occ.title}` : ""}
                             </li>
                           ))}

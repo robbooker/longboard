@@ -6,7 +6,7 @@ import { CHAT_ROOMS, type ChatRoom } from "@/lib/publicChat";
 import { chatSearchScopes } from "@/lib/chatSearchScopes";
 import styles from "./ChatSearch.module.css";
 import MessageFold from "./MessageFold";
-import { useChatNameLabel } from "./ChatUpdates";
+import { useChatNameLabel, useChatTimeZone } from "./ChatUpdates";
 import { PictureName } from "./MemberPictureView";
 type Message = {
   id: string;
@@ -47,6 +47,7 @@ export default function ChatSearch({
   const queryId = useId();
   const options = chatSearchScopes(allowedRooms);
   const nameLabel = useChatNameLabel();
+  const timeZone = useChatTimeZone();
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<string>(
     options.some((option) => option.value === room) ? room : (options[0]?.value ?? "social"),
@@ -238,8 +239,8 @@ export default function ChatSearch({
                   <small>
                     {author(m)} · {CHAT_ROOMS.find((room) => room.slug === m.room_slug)?.label ?? m.room_slug}{" "}
                     ·{" "}
-                    <time dateTime={m.created_at} title={chatTimestampTitle(m.created_at)}>
-                      {chatTimestamp(m.created_at)}
+                    <time dateTime={m.created_at} title={chatTimestampTitle(m.created_at, timeZone)}>
+                      {chatTimestamp(m.created_at, undefined, timeZone ? { timeZone } : undefined)}
                     </time>
                   </small>
                   <MessageFold body={m.body}>{m.body}</MessageFold>
@@ -286,8 +287,8 @@ export default function ChatSearch({
               >
                 <small>
                   {author(m)} · {CHAT_ROOMS.find((room) => room.slug === m.room_slug)?.label ?? m.room_slug} ·{" "}
-                  <time dateTime={m.created_at} title={chatTimestampTitle(m.created_at)}>
-                    {chatTimestamp(m.created_at)}
+                  <time dateTime={m.created_at} title={chatTimestampTitle(m.created_at, timeZone)}>
+                    {chatTimestamp(m.created_at, undefined, timeZone ? { timeZone } : undefined)}
                   </time>
                 </small>
                 <MessageFold body={m.body}>{m.body}</MessageFold>

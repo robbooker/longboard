@@ -7,9 +7,10 @@ import { noteFeature } from "@/lib/chatUsage";
 import { useChatIdentity } from "./ChatUpdates";
 import styles from "./ChatProfileSettings.module.css";
 
-// #410, #420: the Picture section (crop tool and upload) and the Look section (theme and colour
-// swatches) load only when the dialog opens.
+// #410, #420, #619: the Picture section, Location and time section, and Look section
+// load only when the dialog opens.
 const loadPicture = () => import("./ChatAvatarPicker");
+const loadLocation = () => import("./ChatLocationSettings");
 const loadLook = () => import("./ChatLookPicker");
 /**
  * A part of the dialog, fetched when the dialog opens. A fetch that fails (no connection) leaves
@@ -69,6 +70,7 @@ export default function ChatProfileSettings({
   const look = useRef<HTMLElement>(null),
     startAtLook = useRef(false);
   const picture = usePart(open && Boolean(accountId && current), loadPicture),
+    location = usePart(open && Boolean(accountId && current), loadLocation),
     looks = usePart(open, loadLook);
   useEffect(() => {
     const show = (event: Event) => {
@@ -109,7 +111,7 @@ export default function ChatProfileSettings({
   // once the picture and the swatches (each loaded when the dialog opens) have taken their room.
   useEffect(() => {
     if (open && startAtLook.current) look.current?.scrollIntoView({ block: "start" });
-  }, [open, looks.Part, picture.Part]);
+  }, [open, looks.Part, picture.Part, location.Part]);
   function close() {
     generation.current++;
     request.current?.abort();
@@ -157,9 +159,16 @@ export default function ChatProfileSettings({
         throw Error("Your account changed. Please reopen profile settings.");
       identity?.publish({
         accountId: data.accountId,
-        // #410: a rename keeps the picture (an older server leaves it out of its answer).
-        member:
-          "avatar_path" in data.member ? data.member : { ...data.member, avatar_path: current?.avatar_path },
+        // #410 / #619: a rename keeps the picture and location settings (an older server leaves them out).
+        member: {
+          ...data.member,
+          ...("avatar_path" in data.member ? {} : { avatar_path: current?.avatar_path }),
+          ...("place_id" in data.member ? {} : { place_id: current?.place_id }),
+          ...("place_name" in data.member ? {} : { place_name: current?.place_name }),
+          ...("time_zone" in data.member ? {} : { time_zone: current?.time_zone }),
+          ...("show_city" in data.member ? {} : { show_city: current?.show_city }),
+          ...("profile_revision" in data.member ? {} : { profile_revision: current?.profile_revision }),
+        },
       });
       setDraft(data.member.display_name);
       setEditing(false);
@@ -270,6 +279,20 @@ export default function ChatProfileSettings({
                 {picture.failed
                   ? "Your picture could not be loaded. Check your connection and open this again."
                   : "Loading your picture…"}
+              </p>
+            )}
+            <hr className={styles.rule} />
+            {location.Part ? (
+              <location.Part
+                accountId={accountId}
+                member={current}
+                onMember={(update) => identity?.publish(update)}
+              />
+            ) : (
+              <p className={styles.note} role={location.failed ? "status" : undefined}>
+                {location.failed
+                  ? "Location and time settings could not be loaded. Check your connection and open this again."
+                  : "Loading location and time settings…"}
               </p>
             )}
             <hr className={styles.rule} />

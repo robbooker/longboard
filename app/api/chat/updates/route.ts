@@ -1,5 +1,5 @@
 import { validChatMember } from "@/lib/chatMemberName";
-import { findChatMemberForSession } from "@/lib/chatMembers";
+import { findChatMemberForSession, findChatMemberLocationForSession } from "@/lib/chatMembers";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { allowedChatRooms } from "@/lib/chatAccess";
@@ -82,6 +82,14 @@ export async function POST(req: NextRequest) {
         .time("member", () => findChatMemberForSession(db, auth.user.id, auth.sessionKey))
         .catch(() => undefined)
     : Promise.resolve(undefined);
+  // #619: private location & time zone are loaded only for signed-in browser sessions (never tokens/bots).
+  const isBrowserSession = !auth.apiToken && !auth.agent && !auth.access?.botRooms;
+  const location =
+    db && isBrowserSession && typeof findChatMemberLocationForSession === "function"
+      ? timing
+          .time("location", () => findChatMemberLocationForSession(db, auth.user.id, auth.sessionKey))
+          .catch(() => undefined)
+      : Promise.resolve(undefined);
   const read = async (url: URL, index: number) => {
     // CHAT-API: a token reads in a batch only what it could read directly.
     if (auth.apiToken && !chatApiRouteAllowed(url.pathname))
@@ -113,8 +121,11 @@ export async function POST(req: NextRequest) {
   );
   await Promise.all(heads.values());
   const results = await Promise.all(urls.map((url, index) => heads.get(index) ?? read(url, index)));
-  const found = await member;
-  const current = found?.member;
+  const [found, foundLocation] = await Promise.all([member, location]);
+  const baseMember = found?.member;
+  const current =
+    baseMember && foundLocation?.location ? { ...baseMember, ...foundLocation.location } : baseMember;
+  const memberCached = Boolean(found?.cached || foundLocation?.cached);
   timing.record("total", performance.now() - started);
   return json(
     {
@@ -126,7 +137,7 @@ export async function POST(req: NextRequest) {
         canLinkShortScout: canLinkShortScout(auth),
         hasShortScoutSignIn: hasShortScoutSignIn(auth),
         ...(current === null || validChatMember(current)
-          ? { member: current, ...(found?.cached ? { memberCached: true } : {}) }
+          ? { member: current, ...(memberCached ? { memberCached: true } : {}) }
           : {}),
       },
     },

@@ -162,7 +162,7 @@ describe("the place list", () => {
       }
     };
     for (const dir of ["app", "components", "lib"]) if (existsSync(path.join(root, dir))) walk(path.join(root, dir));
-    expect(importers.sort()).toEqual(["app/api/chat/balloons/places/route.ts", "app/api/chat/balloons/weather/route.ts", "lib/gainerBalloons/places.server.ts"]);
+    expect(importers.sort()).toEqual(["app/api/chat/balloons/places/route.ts", "app/api/chat/balloons/weather/route.ts", "app/api/chat/member/location/route.ts", "lib/gainerBalloons/places.server.ts"]);
     expect(readFileSync(path.join(root, "lib/gainerBalloons/places.server.ts"), "utf8").startsWith('import "server-only";')).toBe(true);
   });
 });

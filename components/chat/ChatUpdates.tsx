@@ -27,6 +27,7 @@ import {
   type ChatMemberNameUpdate,
 } from "@/lib/chatMemberName";
 import type { ChatMember } from "@/lib/chatDirectMessages";
+import { validTimeZone, type ProfileSavedPlace } from "@/lib/chatMemberLocation";
 import type { ChatDeliveryVia } from "@/lib/chatTimings";
 /**
  * This window's timer phase (CoordinatorEnvironment.phase): random, unless this tab's session
@@ -151,6 +152,25 @@ export function useChatAvatar(memberId: string | null | undefined, fallback?: st
     ? (identity.member.avatar_path ?? null)
     : (fallback ?? null);
 }
+/** #619: the signed-in member's saved IANA time zone, or null when automatic (this device). */
+export function useChatTimeZone(): string | null {
+  const identity = useChatIdentity();
+  return validTimeZone(identity?.member?.time_zone);
+}
+/** #619: the signed-in member's saved U.S. city, or null when none saved. */
+export function useChatSavedPlace(): ProfileSavedPlace | null {
+  const identity = useChatIdentity();
+  const member = identity?.member;
+  const id = member?.place_id ?? null;
+  const name = member?.place_name ?? null;
+  return useMemo(() => (id && name ? { id, name } : null), [id, name]);
+}
+/** #619: for your own profile card, your current public city (or null if hidden); undefined for others. */
+export function useChatOwnPublicCity(memberId: string | null | undefined): string | null | undefined {
+  const identity = useChatIdentity();
+  if (!memberId || !identity?.member || identity.member.id !== memberId) return undefined;
+  return identity.member.show_city && identity.member.place_name ? identity.member.place_name : null;
+}
 /**
  * Runs `refresh` when a name this page shows may have changed. `changesOnly` (#520) leaves out the
  * first time this page learns who the reader is: nothing changed then, and a list loaded a moment
@@ -189,8 +209,10 @@ export function ChatUpdatesProvider({
   rooms,
   onUnauthorized,
   accountId,
+  initialMember = null,
 }: {
   accountId?: string;
+  initialMember?: ChatMember | null;
   onUnauthorized?: () => void;
   children: ReactNode;
   serverSession: boolean;
@@ -200,11 +222,11 @@ export function ChatUpdatesProvider({
 }) {
   const roomRef = useRef(rooms ?? [room]);
   roomRef.current = rooms ?? [room];
-  const [name, setName] = useState<{ accountId?: string; member: ChatMember | null; version: number }>({
+  const [name, setName] = useState<{ accountId?: string; member: ChatMember | null; version: number }>(() => ({
     accountId,
-    member: null,
+    member: accountId ? initialMember : null,
     version: 0,
-  });
+  }));
   const applyMember = useCallback(
     (incoming: ChatMember) =>
       setName((current) => {
@@ -212,7 +234,12 @@ export function ChatUpdatesProvider({
         return current.accountId === accountId &&
           current.member?.display_name === member.display_name &&
           current.member?.name_revision === member.name_revision &&
-          current.member?.avatar_path === member.avatar_path
+          current.member?.avatar_path === member.avatar_path &&
+          (current.member?.place_id ?? null) === (member.place_id ?? null) &&
+          (current.member?.place_name ?? null) === (member.place_name ?? null) &&
+          (current.member?.time_zone ?? null) === (member.time_zone ?? null) &&
+          Boolean(current.member?.show_city) === Boolean(member.show_city) &&
+          current.member?.profile_revision === member.profile_revision
           ? current
           : { accountId, member, version: current.version + 1 };
       }),
@@ -275,8 +302,14 @@ export function ChatUpdatesProvider({
     window.addEventListener("chat-peer-names-changed", peer);
     return () => window.removeEventListener("chat-peer-names-changed", peer);
   }, [accountId, name.accountId, name.member, updates]);
+  const initialMemberRef = useRef(initialMember);
+  initialMemberRef.current = initialMember;
   useEffect(() => {
-    setName({ accountId, member: null, version: 0 });
+    setName((current) =>
+      current.accountId === accountId
+        ? current
+        : { accountId, member: accountId ? initialMemberRef.current : null, version: 0 },
+    );
   }, [accountId]);
   // A live Ably connection replaces 2-second polling for every room, including ShortScout sign-ins.
   const ablyLink = useAblyRoomEvents(updates, roomRef);

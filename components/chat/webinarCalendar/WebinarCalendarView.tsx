@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { ChatRoom } from "@/lib/publicChat";
-import { addCalendarDays, parseDateParts } from "@/lib/webinarCalendar/ics";
+import { addCalendarDays, formatSeriesScheduleInZone, parseDateParts } from "@/lib/webinarCalendar/ics";
 import type { MemberWebinarRoomCard } from "@/lib/webinarCalendar/memberCalendar";
 import {
   WEEKDAY_HEADERS,
@@ -12,8 +12,10 @@ import {
   formatPopoverDate,
   formatShortChipTime,
   formatTime12hMinutes,
-  formatTimeRangeCentral,
+  formatTimeRangeInZone,
+  projectCalendarToZone,
   shiftMonth,
+  type ProjectedCalendarOccurrence,
 } from "@/lib/webinarCalendar/monthGrid";
 import type { CalendarOccurrence } from "@/lib/webinarCalendar/rangeOccurrences";
 import styles from "./WebinarCalendarView.module.css";
@@ -27,6 +29,9 @@ type Props = {
   occurrences: CalendarOccurrence[];
   todayCentral: string;
   nowMinutesCentral?: number;
+  timeZone?: string | null;
+  /** Optional server-computed short zone label so SSR and client hydration never diverge. */
+  zoneLabel?: string | null;
   onOpenRoom?: (room: ChatRoom) => void;
 };
 
@@ -39,7 +44,7 @@ type LegendItem = {
 
 type ActivePopover = {
   key: string;
-  occ: CalendarOccurrence;
+  occ: ProjectedCalendarOccurrence;
   colorIdx: number;
   top: number;
   left: number;
@@ -67,9 +72,25 @@ export default function WebinarCalendarView({
   occurrences,
   todayCentral,
   nowMinutesCentral,
+  timeZone = null,
+  zoneLabel = null,
   onOpenRoom,
 }: Props) {
-  const todayParts = useMemo(() => parseDateParts(todayCentral), [todayCentral]);
+  const projected = useMemo(
+    () =>
+      projectCalendarToZone({
+        occurrences,
+        todayCentral,
+        nowMinutesCentral,
+        timeZone,
+        zoneLabel,
+      }),
+    [occurrences, todayCentral, nowMinutesCentral, timeZone, zoneLabel],
+  );
+  const displayToday = projected.today;
+  const displayNowMinutes = projected.nowMinutes;
+  const displayOccurrences = projected.occurrences;
+  const todayParts = useMemo(() => parseDateParts(displayToday), [displayToday]);
   const [monthOffset, setMonthOffset] = useState(0);
   const [expandedDays, setExpandedDays] = useState<ReadonlySet<string>>(() => new Set());
   const [extendedAgenda, setExtendedAgenda] = useState(false);
@@ -110,7 +131,13 @@ export default function WebinarCalendarView({
             key: s.id,
             colorIdx,
             title: s.title,
-            schedulePlain: s.schedulePlain,
+            schedulePlain:
+              !zoneLabel && projected.zoneShort && timeZone && s.weekdays && s.startTime
+                ? formatSeriesScheduleInZone(
+                    { weekdays: s.weekdays, start_time: s.startTime, timezone: s.timezone },
+                    timeZone,
+                  )
+                : s.schedulePlain,
           });
         }
       } else {
@@ -133,38 +160,38 @@ export default function WebinarCalendarView({
     };
 
     return { legendItems: items, colorForOccurrence: resolveColor };
-  }, [rooms]);
+  }, [rooms, timeZone, zoneLabel, projected.zoneShort]);
 
   // Group occurrences by YYYY-MM-DD (input is already sorted chronologically).
   const occurrencesByDate = useMemo(() => {
-    const map = new Map<string, CalendarOccurrence[]>();
-    for (const occ of occurrences) {
+    const map = new Map<string, ProjectedCalendarOccurrence[]>();
+    for (const occ of displayOccurrences) {
       const list = map.get(occ.date);
       if (list) list.push(occ);
       else map.set(occ.date, [occ]);
     }
     return map;
-  }, [occurrences]);
+  }, [displayOccurrences]);
 
   // Agenda groups: next 14 days starting today (or 28 days once extended).
   const agendaGroups = useMemo(() => {
     const spanDays = extendedAgenda ? 28 : 14;
-    const endDate = addCalendarDays(todayCentral, spanDays - 1);
-    const groups: { date: string; heading: string; items: CalendarOccurrence[] }[] = [];
-    let cursor = todayCentral;
+    const endDate = addCalendarDays(displayToday, spanDays - 1);
+    const groups: { date: string; heading: string; items: ProjectedCalendarOccurrence[] }[] = [];
+    let cursor = displayToday;
     while (cursor <= endDate) {
       const items = occurrencesByDate.get(cursor);
       if (items && items.length > 0) {
         groups.push({
           date: cursor,
-          heading: formatAgendaDayHeading(cursor, todayCentral),
+          heading: formatAgendaDayHeading(cursor, displayToday),
           items,
         });
       }
       cursor = addCalendarDays(cursor, 1);
     }
     return groups;
-  }, [extendedAgenda, occurrencesByDate, todayCentral]);
+  }, [extendedAgenda, occurrencesByDate, displayToday]);
 
   const closePopover = useCallback((returnFocus: boolean) => {
     setActivePopover(null);
@@ -210,7 +237,7 @@ export default function WebinarCalendarView({
   }, [activePopover, closePopover]);
 
   const handleChipClick = (
-    occ: CalendarOccurrence,
+    occ: ProjectedCalendarOccurrence,
     key: string,
     colorIdx: number,
     buttonEl: HTMLButtonElement,
@@ -302,7 +329,7 @@ export default function WebinarCalendarView({
             <h3 className={styles.monthTitle} data-calendar-month-label="true">
               {grid.label}
             </h3>
-            <p className={styles.tzNote}>All times in Central time</p>
+            <p className={styles.tzNote}>{projected.tzNote}</p>
           </div>
           <div className={styles.navControls} role="group" aria-label="Calendar navigation">
             <button
@@ -341,7 +368,7 @@ export default function WebinarCalendarView({
           <div className={styles.tableFrame}>
           <table className={styles.monthTable} data-calendar-grid="true">
             <caption className={styles.srOnly}>
-              {grid.label} webinar schedule, all times in Central time
+              {grid.label} webinar schedule, all times in {projected.captionTz}
             </caption>
             <thead>
               <tr>
@@ -361,7 +388,7 @@ export default function WebinarCalendarView({
               {grid.weeks.map((week) => (
                 <tr key={week[0].date}>
                   {week.map((day) => {
-                    const isToday = day.date === todayCentral;
+                    const isToday = day.date === displayToday;
                     const dayOccs = occurrencesByDate.get(day.date) ?? [];
                     const isExpanded = expandedDays.has(day.date);
                     const visibleOccs =
@@ -403,7 +430,7 @@ export default function WebinarCalendarView({
                             {visibleOccs.map((occ, idx) => {
                               const key = occurrenceKey(occ, idx);
                               const colorIdx = colorForOccurrence(occ);
-                              const past = isOccurrencePast(occ, todayCentral, nowMinutesCentral);
+                              const past = isOccurrencePast(occ, displayToday, displayNowMinutes);
                               const selected = activePopover?.key === key;
                               return (
                                 <button
@@ -416,7 +443,7 @@ export default function WebinarCalendarView({
                                   data-occurrence-kind={occ.kind}
                                   data-room-slug={occ.roomSlug}
                                   data-past={past ? "true" : undefined}
-                                  aria-label={formatChipAriaLabel(occ)}
+                                  aria-label={formatChipAriaLabel(occ, occ.zoneShort)}
                                   aria-haspopup="dialog"
                                   aria-expanded={selected}
                                   onClick={(event) =>
@@ -511,9 +538,10 @@ export default function WebinarCalendarView({
                 {formatPopoverDate(activePopover.occ.date, todayParts.year)}
               </p>
               <p className={styles.popoverMeta}>
-                {formatTimeRangeCentral(
+                {formatTimeRangeInZone(
                   activePopover.occ.startMinutes,
                   activePopover.occ.durationMinutes,
+                  activePopover.occ.zoneShort,
                 )}
               </p>
 
@@ -560,7 +588,7 @@ export default function WebinarCalendarView({
       <div className={styles.agendaRegion} data-calendar-layout="agenda">
         <div className={styles.agendaHeader}>
           <h3 className={styles.agendaTitle}>Upcoming webinars</h3>
-          <p className={styles.tzNote}>All times in Central time</p>
+          <p className={styles.tzNote}>{projected.tzNote}</p>
         </div>
 
         {agendaGroups.length === 0 ? (
@@ -578,7 +606,7 @@ export default function WebinarCalendarView({
                   {group.items.map((occ, idx) => {
                     const key = occurrenceKey(occ, idx);
                     const colorIdx = colorForOccurrence(occ);
-                    const past = isOccurrencePast(occ, todayCentral, nowMinutesCentral);
+                    const past = isOccurrencePast(occ, displayToday, displayNowMinutes);
                     return (
                       <li key={key} className={styles.agendaListItem}>
                         <a
