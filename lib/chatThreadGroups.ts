@@ -9,12 +9,13 @@ import { chatMessagePlacement, type Groupable } from "./chatTimestamp";
  */
 export function threadReplyGroups<T extends Groupable & { id: string }>(
   replies: readonly T[],
-  options: { unreadStart?: string | null; startsGroup?: (reply: T) => boolean } = {},
+  options: { unreadStart?: string | null; startsGroup?: (reply: T) => boolean; timeZone?: string | null } = {},
 ): boolean[] {
   return replies.map(
     (reply, index) =>
       chatMessagePlacement(replies[index - 1], reply, {
         breakGroup: options.unreadStart === reply.id || !!options.startsGroup?.(reply),
+        timeZone: options.timeZone,
       }).continued,
   );
 }

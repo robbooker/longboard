@@ -7,6 +7,7 @@ import { shortSellingReportPageHref } from "@/lib/shortSellingNews/parse";
 import { useRevealGroupedActions } from "../hooks/useRevealGroupedActions";
 import type { ChatRoom, PublicChatMessage } from "@/lib/publicChat";
 import { Fragment, memo } from "react";
+import { useChatTimeZone } from "../ChatUpdates";
 import ChatIcon from "../ChatIcon";
 import type { MessagePinControls } from "../RoomMessagePins";
 import RoomMessageRow, { type RoomMessageRowProps } from "../RoomMessageRow";
@@ -88,6 +89,7 @@ function RoomMessageList({
   onDiscardSend,
 }: RoomMessageListProps) {
   useRevealGroupedActions();
+  const timeZone = useChatTimeZone();
   // Day dividers and grouping use the viewer's clock, so they wait for hydration like the
   // timestamps do.
   const placements = messages.map((message, index) =>
@@ -102,6 +104,7 @@ function RoomMessageList({
             unreadStart === message.id ||
             !!replyCounts[messages[index - 1]?.id] ||
             !!shortSellingReportPageHref({ ...message, room }),
+          timeZone,
         })
       : { day: null, continued: false },
   );

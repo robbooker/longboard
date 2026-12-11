@@ -7,6 +7,13 @@ export type ChatMember = {
   name_revision?: number;
   /** #410: the member's picture name; left out when they have none. */
   avatar_path?: string | null;
+  /** #619: the member's own saved city and time zone (browser sessions only; never exposed to tokens or other members). */
+  place_id?: string | null;
+  place_name?: string | null;
+  time_zone?: string | null;
+  show_city?: boolean;
+  /** #619: monotonic counter bumped by chat_member_set_location so stale caches cannot undo a save. */
+  profile_revision?: number;
 };
 export type DirectConversation = {
   system?: boolean;

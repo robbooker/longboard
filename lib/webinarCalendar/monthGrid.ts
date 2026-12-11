@@ -1,4 +1,14 @@
-import { addCalendarDays, formatDateStr, isoWeekdayOfDate, parseDateParts } from "./ics";
+import {
+  DEFAULT_WEBINAR_TIMEZONE,
+  addCalendarDays,
+  formatDateStr,
+  formatShortZoneLabel,
+  isoWeekdayOfDate,
+  localWallTimeToUtc,
+  parseDateParts,
+  safeWebinarTimeZone,
+  utcToLocalParts,
+} from "./ics";
 import type { CalendarOccurrence } from "./rangeOccurrences";
 
 export const MONTH_NAMES = [
@@ -170,6 +180,26 @@ export function formatTimeRangeCentral(startMinutes: number, durationMinutes: nu
   return `${startClock} ${start.period} to ${endClock} ${end.period} Central time`;
 }
 
+/**
+ * Format a time range for the popover in a member's saved time zone (e.g. "8:15 to 8:45 AM EST"),
+ * or in US Central time when `zoneShort` is omitted.
+ */
+export function formatTimeRangeInZone(
+  startMinutes: number,
+  durationMinutes: number,
+  zoneShort?: string | null,
+): string {
+  if (!zoneShort) return formatTimeRangeCentral(startMinutes, durationMinutes);
+  const start = minutesTo12hParts(startMinutes);
+  const end = minutesTo12hParts(startMinutes + durationMinutes);
+  const startClock = `${start.hour12}:${pad2(start.minute)}`;
+  const endClock = `${end.hour12}:${pad2(end.minute)}`;
+  if (start.period === end.period) {
+    return `${startClock} to ${endClock} ${end.period} ${zoneShort}`;
+  }
+  return `${startClock} ${start.period} to ${endClock} ${end.period} ${zoneShort}`;
+}
+
 /** Format a YYYY-MM-DD date as "Wednesday, December 9" (or with year when crossing years). */
 export function formatPopoverDate(dateStr: string, referenceYear?: number): string {
   const { year, month, day } = parseDateParts(dateStr);
@@ -187,12 +217,13 @@ export function formatPopoverDate(dateStr: string, referenceYear?: number): stri
  */
 export function formatChipAriaLabel(
   occ: Pick<CalendarOccurrence, "title" | "date" | "startMinutes" | "kind">,
+  zoneLabel?: string | null,
 ): string {
   const { month, day } = parseDateParts(occ.date);
   const weekday = WEEKDAY_HEADERS[isoWeekdayOfDate(occ.date) - 1].full;
   const monthName = MONTH_NAMES[month - 1];
   const timeStr = formatTime12hMinutes(occ.startMinutes);
-  const base = `${occ.title}, ${weekday} ${monthName} ${day}, ${timeStr} Central`;
+  const base = `${occ.title}, ${weekday} ${monthName} ${day}, ${timeStr} ${zoneLabel || "Central"}`;
   return occ.kind === "extra" ? `${base}, one-time` : base;
 }
 
@@ -213,4 +244,90 @@ export function formatAgendaDayHeading(dateStr: string, todayCentral: string): s
   if (dateStr === todayCentral) return `Today · ${datePart}`;
   if (dateStr === addCalendarDays(todayCentral, 1)) return `Tomorrow · ${datePart}`;
   return datePart;
+}
+
+export type ProjectedCalendarOccurrence = CalendarOccurrence & {
+  /** Short zone name for this occurrence's date when converted to a member's saved zone (e.g. "EST"). */
+  zoneShort?: string;
+};
+
+function minutesToHhMm(totalMinutes: number): string {
+  const normalized = ((totalMinutes % 1440) + 1440) % 1440;
+  return `${pad2(Math.floor(normalized / 60))}:${pad2(normalized % 60)}:00`;
+}
+
+/**
+ * Convert Central-time calendar occurrences and "today/now" into the member's saved IANA time zone.
+ * Re-validates `timeZone` defensively (falls back to Central time if invalid/unsupported, never throws).
+ * When `zoneLabel` is provided (from SSR), uses it consistently across header, caption, and chip labels
+ * so server and client hydration output match identically across JS engines.
+ */
+export function projectCalendarToZone(input: {
+  occurrences: readonly CalendarOccurrence[];
+  todayCentral: string;
+  nowMinutesCentral?: number;
+  timeZone?: string | null;
+  zoneLabel?: string | null;
+}): {
+  occurrences: readonly ProjectedCalendarOccurrence[];
+  today: string;
+  nowMinutes: number | undefined;
+  zoneShort: string | null;
+  tzNote: string;
+  captionTz: string;
+} {
+  const { occurrences, todayCentral, nowMinutesCentral, zoneLabel } = input;
+  const safeTz = safeWebinarTimeZone(input.timeZone);
+  if (!safeTz) {
+    return {
+      occurrences,
+      today: todayCentral,
+      nowMinutes: nowMinutesCentral,
+      zoneShort: null,
+      tzNote: "All times in Central time",
+      captionTz: "Central time",
+    };
+  }
+  const refUtc = localWallTimeToUtc(
+    todayCentral,
+    nowMinutesCentral !== undefined ? minutesToHhMm(nowMinutesCentral) : "12:00:00",
+    DEFAULT_WEBINAR_TIMEZONE,
+  );
+  const todayLocal = utcToLocalParts(refUtc, safeTz);
+  const today = formatDateStr(todayLocal.year, todayLocal.month, todayLocal.day);
+  const nowMinutes =
+    nowMinutesCentral !== undefined ? todayLocal.hour * 60 + todayLocal.minute : undefined;
+  const headerShort = zoneLabel || formatShortZoneLabel(safeTz, refUtc);
+
+  const projected: ProjectedCalendarOccurrence[] = occurrences.map((occ) => {
+    const startUtc = localWallTimeToUtc(
+      occ.date,
+      minutesToHhMm(occ.startMinutes),
+      DEFAULT_WEBINAR_TIMEZONE,
+    );
+    const local = utcToLocalParts(startUtc, safeTz);
+    return {
+      ...occ,
+      date: formatDateStr(local.year, local.month, local.day),
+      startMinutes: local.hour * 60 + local.minute,
+      zoneShort: zoneLabel || formatShortZoneLabel(safeTz, startUtc),
+    };
+  });
+  projected.sort(
+    (a, b) =>
+      a.date.localeCompare(b.date) ||
+      a.startMinutes - b.startMinutes ||
+      a.title.localeCompare(b.title) ||
+      a.roomSlug.localeCompare(b.roomSlug) ||
+      a.kind.localeCompare(b.kind),
+  );
+
+  return {
+    occurrences: projected,
+    today,
+    nowMinutes,
+    zoneShort: headerShort,
+    tzNote: `All times in ${headerShort}`,
+    captionTz: headerShort,
+  };
 }

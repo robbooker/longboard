@@ -773,6 +773,75 @@ export function formatSeriesSchedulePlain(series: Pick<WebinarSeriesRecord, "wee
   return `${days} at ${time} Central`;
 }
 
+const shortZoneFmtCache = new Map<string, Intl.DateTimeFormat>();
+const TIME_ZONE_SHAPE_RE = /^(UTC|[A-Za-z][A-Za-z0-9_+-]*\/[A-Za-z0-9_+/-]+)$/;
+
+/** Defensive IANA time zone check (never throws; returns null when unsupported in this engine). */
+export function safeWebinarTimeZone(timeZone?: string | null): string | null {
+  if (typeof timeZone !== "string" || timeZone.length < 1 || timeZone.length > 64) return null;
+  if (!TIME_ZONE_SHAPE_RE.test(timeZone)) return null;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return timeZone;
+  } catch {
+    return null;
+  }
+}
+
+/** Short time zone abbreviation for display in a given IANA zone (e.g. "EST", "PST", "GMT", "UTC"). */
+export function formatShortZoneLabel(timeZone: string, date: Date = new Date()): string {
+  try {
+    let fmt = shortZoneFmtCache.get(timeZone);
+    if (!fmt) {
+      fmt = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "short" });
+      if (shortZoneFmtCache.size > 200) shortZoneFmtCache.clear();
+      shortZoneFmtCache.set(timeZone, fmt);
+    }
+    const tz = fmt.formatToParts(date).find((p) => p.type === "timeZoneName")?.value?.trim();
+    if (tz) return tz;
+  } catch {
+    // Fall back to the zone string itself.
+  }
+  return timeZone;
+}
+
+/**
+ * Format a series schedule in the member's saved time zone, or in Central time when none is saved
+ * (or unsupported in this runtime). Shifts weekdays as well when the time crosses midnight.
+ */
+export function formatSeriesScheduleInZone(
+  series: Pick<WebinarSeriesRecord, "weekdays" | "start_time"> & { timezone?: string },
+  timeZone?: string | null,
+  now: Date = new Date(),
+  zoneLabelOverride?: string | null,
+): string {
+  const safeTz = safeWebinarTimeZone(timeZone);
+  if (!safeTz) return formatSeriesSchedulePlain(series);
+  const sorted = normalizeWeekdays(series.weekdays);
+  if (sorted.length === 0) return formatSeriesSchedulePlain(series);
+  const sourceTz = series.timezone || DEFAULT_WEBINAR_TIMEZONE;
+  const nowLocal = utcToLocalParts(now, sourceTz);
+  const todayStr = formatDateStr(nowLocal.year, nowLocal.month, nowLocal.day);
+  const targetWeekdays: number[] = [];
+  let refUtc: Date | null = null;
+  let targetTimeStr = series.start_time;
+  for (const weekday of sorted) {
+    const delta = ((weekday - nowLocal.weekday) % 7 + 7) % 7;
+    const refDate = addCalendarDays(todayStr, delta);
+    const utc = localWallTimeToUtc(refDate, series.start_time, sourceTz);
+    const converted = utcToLocalParts(utc, safeTz);
+    targetWeekdays.push(converted.weekday);
+    if (!refUtc) {
+      refUtc = utc;
+      targetTimeStr = `${pad2(converted.hour)}:${pad2(converted.minute)}`;
+    }
+  }
+  const days = formatWeekdaysPlain(targetWeekdays);
+  const time = formatTime12h(targetTimeStr);
+  const shortZone = zoneLabelOverride || formatShortZoneLabel(safeTz, refUtc ?? now);
+  return `${days} at ${time} ${shortZone}`;
+}
+
 const CENTRAL_DATE_FMT = new Intl.DateTimeFormat("en-US", {
   timeZone: DEFAULT_WEBINAR_TIMEZONE,
   weekday: "short",
@@ -808,6 +877,61 @@ export function formatOccurrenceCentral(
   const datePart = (occYear !== nowYear ? CENTRAL_DATE_YEAR_FMT : CENTRAL_DATE_FMT).format(occ.startUtc);
   const timePart = CENTRAL_TIME_FMT.format(occ.startUtc);
   return `${datePart} at ${timePart} Central time`;
+}
+
+const zoneOccFormatters = new Map<
+  string,
+  { date: Intl.DateTimeFormat; dateYear: Intl.DateTimeFormat; time: Intl.DateTimeFormat }
+>();
+
+function getZoneOccFormatters(timeZone: string) {
+  let entry = zoneOccFormatters.get(timeZone);
+  if (!entry) {
+    entry = {
+      date: new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+      }),
+      dateYear: new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      }),
+      time: new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+      }),
+    };
+    if (zoneOccFormatters.size > 100) zoneOccFormatters.clear();
+    zoneOccFormatters.set(timeZone, entry);
+  }
+  return entry;
+}
+
+/**
+ * Format an occurrence in the member's saved time zone with its short name (e.g. "EST"),
+ * or strictly in Central time when no saved time zone is provided.
+ */
+export function formatOccurrenceInZone(
+  occ: Pick<WebinarOccurrence, "startUtc">,
+  now: Date = new Date(),
+  timeZone?: string | null,
+): string {
+  const safeTz = safeWebinarTimeZone(timeZone);
+  if (!safeTz) return formatOccurrenceCentral(occ, now);
+  const nowYear = utcToLocalParts(now, safeTz).year;
+  const occYear = utcToLocalParts(occ.startUtc, safeTz).year;
+  const fmt = getZoneOccFormatters(safeTz);
+  const datePart = (occYear !== nowYear ? fmt.dateYear : fmt.date).format(occ.startUtc);
+  const timePart = fmt.time.format(occ.startUtc).replace(/[\u202f\u00a0]/g, " ");
+  const shortZone = formatShortZoneLabel(safeTz, occ.startUtc);
+  return `${datePart} at ${timePart} ${shortZone}`;
 }
 
 /** Build the three member subscription/download URLs for a room slug. */

@@ -4153,6 +4153,7 @@ export default function PublicChat(props: PublicChatProps) {
   ) : (
     <ChatUpdatesProvider
       accountId={props.accountId}
+      initialMember={props.bootstrap?.member ?? null}
       onUnauthorized={clearSession}
       room={room}
       serverSession={!!props.serverSession}

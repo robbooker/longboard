@@ -1,7 +1,7 @@
 import { allowedChatRooms, type ChatEntitlements } from "@/lib/chatAccess";
 import {
-  formatOccurrenceCentral,
-  formatSeriesSchedulePlain,
+  formatOccurrenceInZone,
+  formatSeriesScheduleInZone,
   generateRoomIcs,
   listNextOccurrences,
   roomCalendarDisplayName,
@@ -23,6 +23,10 @@ export type MemberWebinarSeriesItem = {
   title: string;
   schedulePlain: string;
   durationMinutes: number;
+  /** Optional raw schedule fields so client views can reformat when the member has a saved time zone. */
+  weekdays?: readonly number[];
+  startTime?: string;
+  timezone?: string;
 };
 
 export type MemberWebinarNextDate = {
@@ -31,6 +35,8 @@ export type MemberWebinarNextDate = {
   title: string;
   formattedCentral: string;
   showTitle: boolean;
+  /** Exact UTC start instant (ISO string) so client views can format in a saved time zone. */
+  startUtc?: string;
 };
 
 export type MemberWebinarRoomCard = {
@@ -65,6 +71,7 @@ export type MemberWebinarCalendarResult =
 export async function buildMemberWebinarCalendar(
   access: ChatEntitlements,
   now: Date = new Date(),
+  timeZone?: string | null,
 ): Promise<MemberWebinarCalendarResult> {
   const allowedSet = new Set<string>(allowedChatRooms(access));
   const allowedStageRooms = STAGE_ROOM_OPTIONS.filter((room) => allowedSet.has(room.slug));
@@ -110,15 +117,19 @@ export async function buildMemberWebinarCalendar(
       series: roomSeries.map((s) => ({
         id: s.id,
         title: s.title,
-        schedulePlain: formatSeriesSchedulePlain(s),
+        schedulePlain: formatSeriesScheduleInZone(s, timeZone, now),
         durationMinutes: s.duration_minutes,
+        weekdays: s.weekdays,
+        startTime: s.start_time,
+        timezone: s.timezone,
       })),
       nextDates: nextOccurrences.map((occ) => ({
         key: `${occ.kind}-${occ.id}-${occ.date}-${occ.start_time}`,
         kind: occ.kind,
         title: occ.title,
-        formattedCentral: formatOccurrenceCentral(occ, now),
+        formattedCentral: formatOccurrenceInZone(occ, now, timeZone),
         showTitle: roomSeries.length !== 1 || occ.kind === "extra",
+        startUtc: occ.startUtc.toISOString(),
       })),
       links: roomCalendarLinks(room.slug),
     });

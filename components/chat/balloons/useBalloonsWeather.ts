@@ -21,6 +21,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { clockZone } from "@/lib/gainerBalloons/clock";
 import { defaultTempUnit, parseCoords, type TempUnit, type WeatherNow } from "@/lib/gainerBalloons/weather";
+import { resolveBalloonsPlace, type ProfileSavedPlace } from "@/lib/chatMemberLocation";
 
 const STORE = "rb-balloons-weather-v1";
 export const WEATHER_REFRESH_MS = 15 * 60_000;
@@ -153,15 +154,20 @@ export type BalloonsWeather = {
   choosePlace: (place: ChosenPlace) => void;
 };
 
-export function useBalloonsWeather(active: boolean): BalloonsWeather {
+export function useBalloonsWeather(active: boolean, profilePlace?: ProfileSavedPlace | null): BalloonsWeather {
   const [weather, setWeather] = useState<WeatherNow | null>(null);
   const [unit, setUnit] = useState<TempUnit>("F");
   const [local, setLocal] = useState(false);
   const [note, setNote] = useState("");
-  /** The remembered typed place's time zone, known from its last reading. */
+  /** The remembered typed place's (or saved city's) time zone, learned from its weather reading. */
   const [placeZone, setPlaceZone] = useState<string | null>(null);
   const place = useRef<Place | null>(null);
   const controller = useRef<AbortController | null>(null);
+  const profilePlaceRef = useRef<ProfileSavedPlace | null>(profilePlace ?? null);
+  profilePlaceRef.current = profilePlace ?? null;
+  const profilePlaceId = profilePlace?.id ?? null;
+  const profilePlaceName = profilePlace?.name ?? null;
+  const lastProfileId = useRef<string | null>(profilePlaceId);
 
   const load = useCallback(async (where: Where | null, name?: string) => {
     controller.current?.abort();
@@ -173,9 +179,12 @@ export function useBalloonsWeather(active: boolean): BalloonsWeather {
     // A typed place's zone is remembered with it, so the clock is right before the next reading.
     if (where && "place" in where && answer.weather?.local) {
       const zone = clockZone(answer.weather.zone);
-      const saved = readSaved().place;
-      if (zone && saved?.id === where.place) {
-        if (saved.zone !== zone) save({ place: { id: saved.id, name: saved.name, zone } });
+      const saved = readSaved();
+      if (zone && saved.place?.id === where.place) {
+        if (saved.place.zone !== zone) save({ place: { id: saved.place.id, name: saved.place.name, zone } });
+        setPlaceZone(zone);
+      } else if (zone && !saved.local && !saved.place && profilePlaceRef.current?.id === where.place) {
+        // #619: keep the profile place's learned clock zone in memory only (never lock it into device storage).
         setPlaceZone(zone);
       }
     }
@@ -194,6 +203,15 @@ export function useBalloonsWeather(active: boolean): BalloonsWeather {
     setPlaceZone(saved.place?.zone ?? null);
   }, []);
 
+  // Only reset a reading-learned zone when the member actually switches to a different saved city
+  // (never when their separate time_zone setting changes).
+  useEffect(() => {
+    if (lastProfileId.current === profilePlaceId) return;
+    lastProfileId.current = profilePlaceId;
+    const saved = readSaved();
+    if (!saved.local && !saved.place) setPlaceZone(null);
+  }, [profilePlaceId]);
+
   useEffect(() => {
     if (!active) return;
     let stopped = false;
@@ -205,8 +223,14 @@ export function useBalloonsWeather(active: boolean): BalloonsWeather {
       }
       if (stopped) return;
       const saved = readSaved();
-      if (saved.place) void load({ place: saved.place.id }, saved.place.name);
-      else void load(saved.local ? place.current : null);
+      const resolved = resolveBalloonsPlace(saved, profilePlaceRef.current);
+      if (resolved.kind === "device-place" || resolved.kind === "profile-place") {
+        void load({ place: resolved.place.id }, resolved.place.name);
+      } else if (resolved.kind === "local") {
+        void load(place.current);
+      } else {
+        void load(null);
+      }
     };
     // Started a moment later, so an effect that is set up and torn down at once sends nothing.
     const first = setTimeout(() => void refresh(), 0);
@@ -217,7 +241,7 @@ export function useBalloonsWeather(active: boolean): BalloonsWeather {
       clearInterval(timer);
       controller.current?.abort();
     };
-  }, [active, load]);
+  }, [active, load, profilePlaceId, profilePlaceName]);
 
   const toggleUnit = useCallback(() => {
     setUnit((before) => {

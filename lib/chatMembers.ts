@@ -56,6 +56,89 @@ export async function findChatMember(admin: SupabaseClient, userId: string) {
     avatar_path?: string;
   };
 }
+
+export type ChatMemberLocationRow = {
+  place_id?: string;
+  place_name?: string;
+  time_zone?: string;
+  show_city?: boolean;
+  profile_revision?: number;
+};
+
+let locationColumnsMissingAt = -Infinity;
+function locationColumnsMissing(error: { code?: string } | null | undefined) {
+  return !!error && error.code === "42703";
+}
+/** Clears the missing-columns memo after a successful location save (so reads pick up the columns immediately). */
+export function clearLocationColumnsMissingMemo() {
+  locationColumnsMissingAt = -Infinity;
+}
+
+/**
+ * #619: own-profile location & time zone helper. Called ONLY for signed-in browser sessions
+ * (SSR bootstrap, browser-session path of /api/chat/updates, /chat/calendar, and /api/chat/member/location).
+ * Never called for API tokens, agent tokens, or bots.
+ */
+export async function findChatMemberLocation(
+  admin: SupabaseClient,
+  userId: string,
+): Promise<ChatMemberLocationRow | null> {
+  if (Date.now() - locationColumnsMissingAt < 300_000) return {};
+  const { data, error } = await admin
+    .from("longboard_chat_members")
+    .select("place_id, place_name, time_zone, show_city, profile_revision")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (locationColumnsMissing(error)) {
+    locationColumnsMissingAt = Date.now();
+    return {};
+  }
+  if (error) throw new Error("location_lookup_failed");
+  if (!data) return null;
+  const row = data as unknown as {
+    place_id?: string | null;
+    place_name?: string | null;
+    time_zone?: string | null;
+    show_city?: boolean | null;
+    profile_revision?: number | string | null;
+  };
+  const rev =
+    typeof row.profile_revision === "number"
+      ? row.profile_revision
+      : typeof row.profile_revision === "string" && /^\d+$/.test(row.profile_revision)
+        ? Number(row.profile_revision)
+        : 0;
+  return {
+    ...(typeof row.place_id === "string" ? { place_id: row.place_id } : {}),
+    ...(typeof row.place_name === "string" ? { place_name: row.place_name } : {}),
+    ...(typeof row.time_zone === "string" ? { time_zone: row.time_zone } : {}),
+    ...(row.show_city === true ? { show_city: true } : {}),
+    ...(rev > 0 ? { profile_revision: rev } : {}),
+  };
+}
+
+export function createMemberLocationCache(cache = createSessionCache<ChatMemberLocationRow>()) {
+  onChatSessionForget({
+    session: (tokenHash) => cache.invalidateTag(sessionTag(chatSignInSessionKey(tokenHash))),
+    tag: (tag) => cache.invalidateTag(tag),
+    all: () => cache.clear(),
+  });
+  return async function findChatMemberLocationForSession(
+    admin: SupabaseClient,
+    userId: string,
+    sessionKey: string | undefined,
+  ): Promise<{ location: ChatMemberLocationRow | null; cached: boolean }> {
+    if (!sessionKey) return { location: await findChatMemberLocation(admin, userId), cached: false };
+    const key = chatSessionCacheKey("member-location", sessionKey, userId);
+    const hit = cache.get(key);
+    if (hit) return { location: hit, cached: true };
+    const epoch = cache.epoch();
+    const location = await findChatMemberLocation(admin, userId);
+    if (location) cache.set(key, location, [userTag(userId), sessionTag(sessionKey)], epoch);
+    return { location, cached: false };
+  };
+}
+export const findChatMemberLocationForSession = createMemberLocationCache();
 type ChatMemberRow = NonNullable<Awaited<ReturnType<typeof findChatMember>>>;
 /**
  * #489/#557: the member row behind one sign-in, kept for 5 minutes per function instance (see

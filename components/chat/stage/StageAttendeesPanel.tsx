@@ -24,6 +24,7 @@ import {
 } from "@/lib/chatStageAttendees";
 import { CHAT_STAGE_EVENT, type ChatStageEventDetail } from "@/lib/chatStageLive";
 import { chatTimestamp, chatTimestampTitle } from "@/lib/chatTimestamp";
+import { useChatTimeZone } from "../ChatUpdates";
 import styles from "./StageAttendees.module.css";
 
 function CopyListButton({ attendees }: { attendees: readonly StageAttendee[] }) {
@@ -237,6 +238,7 @@ export default function StageAttendeesPanel({
   mode?: "stage" | "host-panel";
   expandSignal?: number;
 }) {
+  const timeZone = useChatTimeZone();
   const [overview, setOverview] = useState<StageAttendeesLiveResponse | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [historyMode, setHistoryMode] = useState(false);
@@ -386,7 +388,7 @@ export default function StageAttendeesPanel({
           >
             {broadcasts.map((b) => (
               <option key={b.id} value={b.id}>
-                {chatTimestamp(b.startedAt, undefined, { withDate: true })}
+                {chatTimestamp(b.startedAt, undefined, timeZone ? { withDate: true, timeZone } : { withDate: true })}
                 {b.endedAt ? "" : " (live)"} · {b.attendeeCount} {b.attendeeCount === 1 ? "viewer" : "viewers"}
               </option>
             ))}
@@ -406,8 +408,8 @@ export default function StageAttendeesPanel({
                     )}
                   </span>
                   <span className={styles.meta}>
-                    <time dateTime={person.firstJoinedAt} title={chatTimestampTitle(person.firstJoinedAt)}>
-                      {chatTimestamp(person.firstJoinedAt)}
+                    <time dateTime={person.firstJoinedAt} title={chatTimestampTitle(person.firstJoinedAt, timeZone)}>
+                      {chatTimestamp(person.firstJoinedAt, undefined, timeZone ? { timeZone } : undefined)}
                     </time>
                     <span data-stage-who-watched-minutes>{formatMinutesWatched(person.secondsWatched)}</span>
                   </span>

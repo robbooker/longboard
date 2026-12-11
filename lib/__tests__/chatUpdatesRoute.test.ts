@@ -1,9 +1,9 @@
 import {beforeEach,expect,it,vi} from 'vitest';
 import {NextRequest} from 'next/server';
-const mocks=vi.hoisted(()=>({auth:vi.fn(),origin:vi.fn(),rpc:vi.fn(),from:vi.fn(),find:vi.fn(),room:vi.fn(),summaries:vi.fn()}));
+const mocks=vi.hoisted(()=>({auth:vi.fn(),origin:vi.fn(),rpc:vi.fn(),from:vi.fn(),find:vi.fn(),findLocation:vi.fn(),room:vi.fn(),summaries:vi.fn()}));
 vi.mock('@/lib/chatAuth',async(original)=>({...(await original<typeof import('@/lib/chatAuth')>()),requireChatUser:mocks.auth}));
 vi.mock('@/lib/chatAdmin',()=>({requestOriginAllowed:mocks.origin,createChatAdminClient:()=>({rpc:mocks.rpc,from:mocks.from}),readPublicRoomState:mocks.room}));
-vi.mock('@/lib/chatMembers',()=>({findChatMember:mocks.find,findChatMemberForSession:async(db:unknown,id:string)=>({member:await mocks.find(db,id),cached:false}),CHAT_UUID:/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i}));
+vi.mock('@/lib/chatMembers',()=>({findChatMember:mocks.find,findChatMemberForSession:async(db:unknown,id:string)=>({member:await mocks.find(db,id),cached:false}),findChatMemberLocationForSession:async(db:unknown,id:string)=>({location:await mocks.findLocation(db,id),cached:false}),CHAT_UUID:/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i}));
 vi.mock('@/lib/chatRoomSummary',()=>({SUMMARY_THREAD:'room-summaries',summaryConversation:mocks.summaries}));
 import {POST} from '@/app/api/chat/updates/route';
 import {forgetRecentActivity} from '@/lib/chatReads/activity';
@@ -14,7 +14,7 @@ function query(data:unknown=null,error:unknown=null){
  q.maybeSingle=vi.fn(async()=>result);q.then=(resolve:(x:unknown)=>unknown)=>Promise.resolve(result).then(resolve);return q;
 }
 const req=(paths:unknown)=>new NextRequest('https://longboard.test/api/chat/updates',{method:'POST',body:JSON.stringify({paths})});
-beforeEach(()=>{vi.clearAllMocks();forgetRecentActivity(actor);mocks.auth.mockResolvedValue({ok:true,user:{id:actor,role:'user'},access:{longboard:true,boardroom:false,shortscout:false,admin:false},serverSession:false});mocks.origin.mockReturnValue(true);mocks.find.mockResolvedValue({id:actor});mocks.rpc.mockResolvedValue({data:{},error:null});mocks.from.mockImplementation(()=>query());mocks.room.mockResolvedValue({isOpen:true});mocks.summaries.mockResolvedValue(null);});
+beforeEach(()=>{vi.clearAllMocks();forgetRecentActivity(actor);mocks.auth.mockResolvedValue({ok:true,user:{id:actor,role:'user'},access:{longboard:true,boardroom:false,shortscout:false,admin:false},serverSession:false});mocks.origin.mockReturnValue(true);mocks.find.mockResolvedValue({id:actor});mocks.findLocation.mockResolvedValue({});mocks.rpc.mockResolvedValue({data:{},error:null});mocks.from.mockImplementation(()=>query());mocks.room.mockResolvedValue({isOpen:true});mocks.summaries.mockResolvedValue(null);});
 it('requires a same-origin request and a verified session before database reads',async()=>{
  mocks.origin.mockReturnValue(false);expect((await POST(req(['/api/chat/activity']))).status).toBe(403);expect(mocks.auth).not.toHaveBeenCalled();
  mocks.origin.mockReturnValue(true);mocks.auth.mockResolvedValue({ok:false,status:401,error:'unauthenticated'});
@@ -96,4 +96,30 @@ it('#351: a catch-up from a cursor does not hold the batch\'s other reads',async
   const pending=POST(req(['/api/chat?room=social','/api/chat/events?room=social&after=3']));
   await new Promise(r=>setTimeout(r,20));expect(order).toEqual(['status']);finish();await pending;
  }finally{if(prior===undefined)delete process.env.CHAT_EVENT_STREAM;else process.env.CHAT_EVENT_STREAM=prior;}
+});
+it('#619: attaches private location only for browser sessions, never for API tokens, agent tokens, or bots',async()=>{
+ const member={id:conversation,display_name:'Alice',accepts_requests:true,name_revision:1};
+ const location={place_id:'tx:austin',place_name:'Austin, TX',time_zone:'America/Chicago',show_city:true,profile_revision:2};
+ mocks.find.mockResolvedValue(member);
+ mocks.findLocation.mockResolvedValue(location);
+
+ const browserRes=await POST(req(['/api/chat?room=social']));
+ expect((await browserRes.json()).access.member).toEqual({...member,...location});
+ expect(mocks.findLocation).toHaveBeenCalledTimes(1);
+
+ for(const authOverride of [
+  {ok:true,user:{id:actor,role:'user'},access:{longboard:true,boardroom:false,shortscout:false,admin:false},serverSession:false,apiToken:true},
+  {ok:true,user:{id:actor,role:'user'},access:{longboard:true,boardroom:false,shortscout:false,admin:false},serverSession:false,agent:{id:'ag1',name:'Agent',ownerId:actor,readRooms:['social'],postRooms:[],dm:false,react:false,thread:false,perMinute:1,perDay:1,maxTurns:1}},
+  {ok:true,user:{id:actor,role:'user'},access:{longboard:false,boardroom:false,shortscout:false,admin:false,botRooms:['social']},serverSession:false},
+ ]){
+  mocks.findLocation.mockClear();
+  mocks.auth.mockResolvedValue(authOverride);
+  const res=await POST(req(['/api/chat?room=social']));
+  const body=await res.json();
+  expect(mocks.findLocation).not.toHaveBeenCalled();
+  expect(body.access.member).toEqual(member);
+  for(const key of ['place_id','place_name','time_zone','show_city','profile_revision']){
+   expect(body.access.member[key]).toBeUndefined();
+  }
+ }
 });
