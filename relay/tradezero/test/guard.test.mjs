@@ -45,6 +45,41 @@ describe("relay guard: allow-listed TradeZero calls only", () => {
     );
   });
 
+  it("allows the exact five locate endpoints with strict path and body rules", () => {
+    const locateReads = [
+      "/v1/api/accounts/ACC-1/is-easy-to-borrow/symbol/AAPL",
+      "/v1/api/accounts/ACC-1/is-easy-to-borrow/symbol/BRK.B",
+      "/v1/api/accounts/ACC-1/locates/history",
+      "/v1/api/accounts/ACC-1/locates/inventory",
+    ];
+    for (const path of locateReads) {
+      assert.equal(isAllowedReadPath(path), true, path);
+      assert.doesNotThrow(() => assertAllowedTradeZeroCall("GET", path));
+    }
+
+    assert.doesNotThrow(() =>
+      assertAllowedTradeZeroCall(
+        "POST",
+        "/v1/api/accounts/locates/quote",
+        JSON.stringify({ account: "ACC-1", symbol: "ABCD", quantity: 100, quoteReqID: "q_1-abc" }),
+      ),
+    );
+    assert.doesNotThrow(() =>
+      assertAllowedTradeZeroCall(
+        "POST",
+        "/v1/api/accounts/locates/accept",
+        JSON.stringify({ accountId: "ACC-1", quoteReqID: "q_1-abc" }),
+      ),
+    );
+    assert.doesNotThrow(() =>
+      assertAllowedTradeZeroCall(
+        "POST",
+        "/v1/api/accounts/locates/accept",
+        JSON.stringify({ accountId: "ACC-1", quoteReqID: "q_1-abc.SU" }),
+      ),
+    );
+  });
+
   it("refuses PUT/PATCH, locates, disallowed order paths, bad IDs, and bad bodies before any network call", async () => {
     let fetchCalls = 0;
     const fakeFetch = async () => {
@@ -77,6 +112,36 @@ describe("relay guard: allow-listed TradeZero calls only", () => {
       ["POST", "/locates/quote", "{}"],
       ["POST", "/v1/api/locates/quote", "{}"],
       ["GET", "/v1/api/locates/quote", undefined],
+      ["POST", "/v1/api/accounts/locates/sell", JSON.stringify({ account: "X", symbol: "AAPL", quantity: 100 })],
+      ["POST", "/v1/api/accounts/X/locates/sell", "{}"],
+      ["DELETE", "/v1/api/accounts/locates/cancel", JSON.stringify({ accountId: "X", quoteReqID: "q1" })],
+      ["DELETE", "/v1/api/accounts/X/locates/cancel", undefined],
+      ["GET", "/v1/api/accounts/locates/quote", undefined],
+      ["GET", "/v1/api/accounts/locates/accept", undefined],
+      ["POST", "/v1/api/accounts/X/locates/history", "{}"],
+      ["POST", "/v1/api/accounts/X/locates/inventory", "{}"],
+      ["POST", "/v1/api/accounts/X/is-easy-to-borrow/symbol/AAPL", "{}"],
+      ["DELETE", "/v1/api/accounts/X/locates/history", undefined],
+      ["GET", "/v1/api/accounts/X/locates/history?limit=10", undefined],
+      ["GET", "/v1/api/accounts/X/locates/history/extra", undefined],
+      ["GET", "/v1/api/accounts/X/locates/inventory?all=1", undefined],
+      ["GET", "/v1/api/accounts/X/locates/inventory/", undefined],
+      ["GET", "/v1/api/accounts/X/is-easy-to-borrow/symbol/aapl", undefined],
+      ["GET", "/v1/api/accounts/X/is-easy-to-borrow/symbol/..", undefined],
+      ["GET", "/v1/api/accounts/X/is-easy-to-borrow/symbol/.", undefined],
+      ["GET", "/v1/api/accounts/X/is-easy-to-borrow/symbol/AA%2FPL", undefined],
+      ["GET", "/v1/api/accounts/X/is-easy-to-borrow/symbol/AAPL/extra", undefined],
+      ["GET", "/v1/api/accounts/X/is-easy-to-borrow/symbol/AAPL?x=1", undefined],
+      ["GET", "/v1/api/accounts/../accounts/X/locates/history", undefined],
+      ["POST", "/v1/api/accounts/locates/quote?x=1", JSON.stringify({ account: "X", symbol: "AAPL", quantity: 100, quoteReqID: "q1" })],
+      ["POST", "/v1/api/accounts/locates/quote", JSON.stringify({ accountId: "X", symbol: "AAPL", quantity: 100, quoteReqID: "q1" })],
+      ["POST", "/v1/api/accounts/locates/quote", JSON.stringify({ account: "X", symbol: "AAPL", quantity: 100, quoteReqID: "q1.SU" })],
+      ["POST", "/v1/api/accounts/locates/quote", JSON.stringify({ account: "X", symbol: "AAPL", quantity: 150, quoteReqID: "q1" })],
+      ["POST", "/v1/api/accounts/locates/quote", JSON.stringify({ account: "X", symbol: "AAPL", quantity: 100, quoteReqID: "q1", extra: 1 })],
+      ["POST", "/v1/api/accounts/locates/accept", JSON.stringify({ account: "X", quoteReqID: "q1" })],
+      ["POST", "/v1/api/accounts/locates/accept", JSON.stringify({ accountId: "X", quoteReqID: "q1.SUX" })],
+      ["POST", "/v1/api/accounts/locates/accept", JSON.stringify({ accountId: "X", quoteReqID: "q1..SU" })],
+      ["POST", "/v1/api/accounts/locates/accept", JSON.stringify({ accountId: "X", quoteReqID: "q1", extra: 1 })],
       ["POST", "/v1/api/accounts", "{}"],
       ["PUT", "/v1/api/oauth2/jwtexchange", "x=1"],
       ["DELETE", "/v1/api/oauth2/jwtexchange", "x=1"],

@@ -1240,11 +1240,25 @@ describe("#612 architectural invariant: chat app never calls TradeZero directly"
       resolve(root, "lib/tradingDesk.ts"),
     ];
 
+    const relayClientFile = resolve(root, "lib/tradeZeroRelay.ts");
     for (const file of files) {
       const source = readFileSync(file, "utf8");
       expect(source, file).not.toContain("webapi.tradezero.com");
       expect(source, file).not.toContain("/oauth2/jwtexchange");
-      expect(source, file).not.toContain("/locates/");
+      if (file === relayClientFile) {
+        // lib/tradeZeroRelay.ts may reference only the three allowed locate read paths.
+        const stripped = source
+          .replaceAll("/locates/history", "")
+          .replaceAll("/locates/inventory", "");
+        expect(stripped, file).not.toContain("/locates/");
+        expect(source, file).not.toContain("/locates/sell");
+        expect(source, file).not.toContain("/locates/cancel");
+        expect(source, file).not.toContain("/locates/quote");
+        expect(source, file).not.toContain("/locates/accept");
+      } else {
+        expect(source, file).not.toContain("/locates/");
+        expect(source, file).not.toContain("/is-easy-to-borrow/");
+      }
       expect(source, file).not.toContain("TZ_CLIENT_SECRET");
       expect(source, file).not.toContain("RELAY_SEAL_KEY");
     }

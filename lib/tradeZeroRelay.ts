@@ -3,8 +3,13 @@
 // Every request carries a fresh 16-byte base64url X-Relay-Nonce included in the HMAC signature.
 // Never logs request or response bodies, codes, tokens, nonces, or sealed strings.
 import { createHmac, randomBytes } from "node:crypto";
-import { readTradeZeroRelayConfig, type TradeZeroEnv, type TradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
-import type { ValidatedTradeZeroOrder } from "@/lib/tradeZeroOrders";
+import {
+  TRADEZERO_ACCOUNT_ID_RE,
+  readTradeZeroRelayConfig,
+  type TradeZeroEnv,
+  type TradeZeroRelayConfig,
+} from "@/lib/tradeZeroConnect";
+import { TRADEZERO_SYMBOL_RE, type ValidatedTradeZeroOrder } from "@/lib/tradeZeroOrders";
 
 export const RELAY_READ_TIMEOUT_MS = 15_000;
 export const RELAY_EXCHANGE_TIMEOUT_MS = 15_000;
@@ -22,7 +27,7 @@ export type RelayExchangeResult =
   | { ok: false; error: string; status?: number };
 
 export type RelayReadResult =
-  | { ok: true; status: number; data: unknown; sealed?: string; accessExpiresAt?: number }
+  | { ok: true; status: number; data: unknown; text?: string; sealed?: string; accessExpiresAt?: number }
   | { ok: false; reconnect: true; retry?: false; status: 401; sealed?: string; accessExpiresAt?: number }
   | {
       ok: false;
@@ -34,12 +39,46 @@ export type RelayReadResult =
       accessExpiresAt?: number;
     };
 
-export type RelayTradeParams =
+export type RelayLocateReadResult =
+  | { ok: true; status: number; data: unknown; sealed?: string; accessExpiresAt?: number }
+  | { ok: false; reconnect: true; retry?: false; rateLimited?: false; status: 401; sealed?: string; accessExpiresAt?: number }
+  | {
+      ok: false;
+      reconnect: false;
+      retry: boolean;
+      rateLimited?: boolean;
+      error: string;
+      status?: number;
+      text?: string;
+      data?: unknown;
+      sealed?: string;
+      accessExpiresAt?: number;
+    };
+
+export type TradeZeroLocateQuotePayload = {
+  account: string;
+  symbol: string;
+  quantity: number;
+  quoteReqID: string;
+};
+
+export type TradeZeroLocateAcceptPayload = {
+  accountId: string;
+  quoteReqID: string;
+};
+
+export type RelayOrderTradeParams =
   | { action: "place"; sealed: string; accountId: string; order: ValidatedTradeZeroOrder }
   | { action: "cancel"; sealed: string; accountId: string; clientOrderId: string }
   | { action: "cancelAll"; sealed: string; accountId: string; symbol?: string }
   | { action: "getOrder"; sealed: string; accountId: string; clientOrderId: string }
   | { action: "routes"; sealed: string; accountId: string };
+
+export type RelayLocateTradeParams =
+  | { action: "locateQuote"; sealed: string; accountId: string; quote: TradeZeroLocateQuotePayload }
+  | { action: "locateAccept"; sealed: string; accountId: string; accept: TradeZeroLocateAcceptPayload };
+
+export type RelayTradeParams = RelayOrderTradeParams | RelayLocateTradeParams;
 
 export type RelayTradeResult =
   | { ok: true; status: number; data: unknown; sealed?: string; accessExpiresAt?: number }
@@ -103,6 +142,58 @@ export type RelayTradeResult =
       reconnect?: false;
       liveTradingOff?: false;
       notFound?: false;
+      retry: boolean;
+      status?: number;
+      error: string;
+      text?: string;
+      sealed?: string;
+      accessExpiresAt?: number;
+    };
+
+export type RelayLocateTradeResult =
+  | { ok: true; status: number; data: unknown; sealed?: string; accessExpiresAt?: number }
+  | {
+      ok: false;
+      uncertain: true;
+      reconnect?: false;
+      liveTradingOff?: false;
+      retry?: false;
+      quoteReqID: string;
+      status: 0;
+      error?: string;
+      text?: string;
+      sealed?: string;
+      accessExpiresAt?: number;
+    }
+  | {
+      ok: false;
+      uncertain?: false;
+      reconnect: true;
+      liveTradingOff?: false;
+      retry?: false;
+      status: 401;
+      error?: string;
+      text?: string;
+      sealed?: string;
+      accessExpiresAt?: number;
+    }
+  | {
+      ok: false;
+      uncertain?: false;
+      reconnect?: false;
+      liveTradingOff: true;
+      retry?: false;
+      status: 403;
+      error: "live_trading_off";
+      text?: string;
+      sealed?: string;
+      accessExpiresAt?: number;
+    }
+  | {
+      ok: false;
+      uncertain?: false;
+      reconnect?: false;
+      liveTradingOff?: false;
       retry: boolean;
       status?: number;
       error: string;
@@ -245,34 +336,108 @@ export async function readTradeZeroRelay(
   }
 
   const status = typeof obj.status === "number" ? obj.status : 0;
+  const text = typeof obj.text === "string" && obj.text.trim().length > 0 ? obj.text.trim() : undefined;
 
   return {
     ok: true,
     status,
     data: obj.data ?? null,
+    ...(text ? { text } : {}),
     ...sealUpdate,
   };
 }
 
-/** Sends a signed `/trade` request to the fixed-IP TradeZero relay (place, cancel, cancelAll, getOrder, routes). */
+function isLocateTradeParams(params: RelayTradeParams): params is RelayLocateTradeParams {
+  return params.action === "locateQuote" || params.action === "locateAccept";
+}
+
+function isNoRetryTradeAction(action: RelayTradeParams["action"]): boolean {
+  return action === "place" || action === "locateQuote" || action === "locateAccept";
+}
+
+function parseLocateAckFlag(
+  data: unknown,
+  action: RelayLocateTradeParams["action"],
+): "true" | "false" | "missing" {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return "missing";
+  const key = action === "locateQuote" ? "locateQuoteSent" : "locateAcceptSent";
+  const obj = data as Record<string, unknown>;
+  if (!(key in obj)) return "missing";
+  const raw = obj[key];
+  if (raw === true) return "true";
+  if (raw === false) return "false";
+  if (typeof raw === "string") {
+    const lower = raw.trim().toLowerCase();
+    if (lower === "true") return "true";
+    if (lower === "false") return "false";
+  }
+  return "missing";
+}
+
+function buildUncertainResult(
+  params: RelayTradeParams,
+  extra: { error?: string; sealUpdate?: { sealed?: string; accessExpiresAt?: number }; obj?: Record<string, unknown> | null } = {},
+): RelayTradeResult | RelayLocateTradeResult {
+  const sealUpdate = extra.sealUpdate ?? {};
+  const errorPart = extra.error ? { error: extra.error } : {};
+  if (isLocateTradeParams(params)) {
+    const fallbackId = params.action === "locateQuote" ? params.quote.quoteReqID : params.accept.quoteReqID;
+    const quoteReqID =
+      typeof extra.obj?.quoteReqID === "string" && extra.obj.quoteReqID.length > 0 ? extra.obj.quoteReqID : fallbackId;
+    return {
+      ok: false,
+      uncertain: true,
+      quoteReqID,
+      status: 0,
+      ...errorPart,
+      ...sealUpdate,
+    };
+  }
+  const fallbackCid = params.action === "place" ? params.order.clientOrderId : "";
+  const clientOrderId =
+    typeof extra.obj?.clientOrderId === "string" && extra.obj.clientOrderId.length > 0
+      ? extra.obj.clientOrderId
+      : fallbackCid;
+  return {
+    ok: false,
+    uncertain: true,
+    clientOrderId,
+    status: 0,
+    ...errorPart,
+    ...sealUpdate,
+  };
+}
+
+/** Sends a signed `/trade` request to the fixed-IP TradeZero relay (orders and locate quote/accept). */
+export async function tradeTradeZeroRelay(
+  params: RelayOrderTradeParams,
+  options?: RelayCallOptions,
+): Promise<RelayTradeResult>;
+export async function tradeTradeZeroRelay(
+  params: RelayLocateTradeParams,
+  options?: RelayCallOptions,
+): Promise<RelayLocateTradeResult>;
+export async function tradeTradeZeroRelay(
+  params: RelayTradeParams,
+  options?: RelayCallOptions,
+): Promise<RelayTradeResult | RelayLocateTradeResult>;
 export async function tradeTradeZeroRelay(
   params: RelayTradeParams,
   options: RelayCallOptions = {},
-): Promise<RelayTradeResult> {
+): Promise<RelayTradeResult | RelayLocateTradeResult> {
+  const noRetry = isNoRetryTradeAction(params.action);
+  const isLocate = isLocateTradeParams(params);
   const res = await postRelay("/trade", params as unknown as Record<string, unknown>, RELAY_TRADE_TIMEOUT_MS, options);
   if (!res.ok) {
     const sealUpdate = extractSealUpdate(res.body);
-    // Safety #4: if a place POST fails at network level, times out, or hits 5xx talking to the
-    // relay, treat it as uncertain so the caller looks up the order instead of blindly resending.
-    if (params.action === "place" && (res.error === "relay_unreachable" || (res.status !== undefined && res.status >= 500))) {
-      return {
-        ok: false,
-        uncertain: true,
-        clientOrderId: params.order.clientOrderId,
-        status: 0,
-        error: res.error,
-        ...sealUpdate,
-      };
+    // Safety #4: if a place/locateQuote/locateAccept POST fails at network level, times out, or hits
+    // 5xx (or 408 on locate) talking to the relay, treat it as uncertain instead of resending.
+    if (
+      noRetry &&
+      (res.error === "relay_unreachable" ||
+        (res.status !== undefined && (res.status >= 500 || (isLocate && res.status === 408))))
+    ) {
+      return buildUncertainResult(params, { error: res.error, sealUpdate });
     }
     const errObj = res.body && typeof res.body === "object" ? (res.body as Record<string, unknown>) : null;
     if (errObj?.error === "live_trading_off") {
@@ -284,12 +449,13 @@ export async function tradeTradeZeroRelay(
         ...sealUpdate,
       };
     }
-    const text =
+    const rawText =
       typeof errObj?.message === "string"
         ? errObj.message
         : typeof errObj?.text === "string"
           ? errObj.text
           : undefined;
+    const text = rawText ? sanitizePlainReason(rawText) : undefined;
     return {
       ok: false,
       retry: Boolean(res.retryable),
@@ -302,14 +468,8 @@ export async function tradeTradeZeroRelay(
 
   const obj = res.body && typeof res.body === "object" ? (res.body as Record<string, unknown>) : null;
   if (!obj) {
-    if (params.action === "place") {
-      return {
-        ok: false,
-        uncertain: true,
-        clientOrderId: params.order.clientOrderId,
-        status: 0,
-        error: "relay_invalid_trade_reply",
-      };
+    if (noRetry) {
+      return buildUncertainResult(params, { error: "relay_invalid_trade_reply" });
     }
     return { ok: false, retry: true, error: "relay_invalid_trade_reply" };
   }
@@ -317,26 +477,14 @@ export async function tradeTradeZeroRelay(
   const sealUpdate = extractSealUpdate(obj);
 
   if (obj.uncertain === true) {
-    const cid =
-      typeof obj.clientOrderId === "string" && obj.clientOrderId.length > 0
-        ? obj.clientOrderId
-        : params.action === "place"
-          ? params.order.clientOrderId
-          : "";
-    return {
-      ok: false,
-      uncertain: true,
-      clientOrderId: cid,
-      status: 0,
-      ...sealUpdate,
-    };
+    return buildUncertainResult(params, { obj, sealUpdate });
   }
 
   if (obj.reconnect === true) {
     return { ok: false, reconnect: true, status: 401, ...sealUpdate };
   }
 
-  if (obj.error === "live_trading_off" || obj.status === 403 && obj.error === "live_trading_off") {
+  if (obj.error === "live_trading_off" || (obj.status === 403 && obj.error === "live_trading_off")) {
     return {
       ok: false,
       liveTradingOff: true,
@@ -347,19 +495,17 @@ export async function tradeTradeZeroRelay(
   }
 
   const status = typeof obj.status === "number" ? obj.status : 0;
-  const text = typeof obj.text === "string" && obj.text.trim().length > 0 ? obj.text.trim() : undefined;
+  const text = typeof obj.text === "string" ? sanitizePlainReason(obj.text) : undefined;
 
-  // Place: only a real TradeZero HTTP status (100-599) counts as an answer. Anything else
-  // ({} or a missing/odd status) means we don't know whether the order went in: uncertain.
-  if (params.action === "place" && obj.retry !== true && (!Number.isInteger(status) || status < 100 || status > 599)) {
-    return {
-      ok: false,
-      uncertain: true,
-      clientOrderId: params.order.clientOrderId,
-      status: 0,
-      error: "relay_unexpected_trade_reply",
-      ...sealUpdate,
-    };
+  // HTTP 408 on locate quote/accept is uncertain, never a definite failure.
+  if (isLocate && status === 408) {
+    return buildUncertainResult(params, { obj, sealUpdate });
+  }
+
+  // Place / locateQuote / locateAccept: only a real TradeZero HTTP status (100-599) counts as an
+  // answer. Anything else ({} or a missing/odd status) means we don't know whether it went through.
+  if (noRetry && obj.retry !== true && (!Number.isInteger(status) || status < 100 || status > 599)) {
+    return buildUncertainResult(params, { obj, error: "relay_unexpected_trade_reply", sealUpdate });
   }
 
   if (params.action === "getOrder" && (obj.found === false || status === 404)) {
@@ -398,14 +544,33 @@ export async function tradeTradeZeroRelay(
   }
 
   if (obj.ok === false || typeof obj.error === "string" || status < 200 || status >= 300) {
+    const resolvedText = text ?? extractReasonFromData(obj.data);
     return {
       ok: false,
       retry: status === 429 || status >= 500,
       ...(status > 0 ? { status } : {}),
       error: typeof obj.error === "string" ? obj.error : `tz_http_${status}`,
-      ...(text ? { text } : {}),
+      ...(resolvedText ? { text: resolvedText } : {}),
       ...sealUpdate,
     };
+  }
+
+  if (isLocate) {
+    const ack = parseLocateAckFlag(obj.data, params.action);
+    if (ack === "missing") {
+      return buildUncertainResult(params, { obj, error: "locate_missing_ack", sealUpdate });
+    }
+    if (ack === "false") {
+      const reason = text ?? extractReasonFromData(obj.data);
+      return {
+        ok: false,
+        retry: false,
+        status,
+        error: "locate_rejected",
+        ...(reason ? { text: reason } : {}),
+        ...sealUpdate,
+      };
+    }
   }
 
   return {
@@ -414,4 +579,231 @@ export async function tradeTradeZeroRelay(
     data: obj.data ?? null,
     ...sealUpdate,
   };
+}
+
+function sanitizePlainReason(raw: string): string | undefined {
+  const cleaned = raw
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/[<>]/g, "")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned ? cleaned.slice(0, 500) : undefined;
+}
+
+const REASON_KEYS = [
+  "message",
+  "Message",
+  "reason",
+  "Reason",
+  "errorMessage",
+  "ErrorMessage",
+  "error",
+  "Error",
+  "title",
+  "Title",
+  "detail",
+  "Detail",
+  "text",
+  "Text",
+  "error_description",
+] as const;
+
+function extractValidationErrors(errors: unknown): string[] {
+  const out: string[] = [];
+  const pushClean = (val: unknown) => {
+    if (typeof val === "string") {
+      const clean = sanitizePlainReason(val);
+      if (clean) out.push(clean);
+    }
+  };
+  const visitItem = (item: unknown) => {
+    if (typeof item === "string") {
+      pushClean(item);
+      return;
+    }
+    if (item && typeof item === "object" && !Array.isArray(item)) {
+      const rec = item as Record<string, unknown>;
+      for (const key of REASON_KEYS) {
+        if (typeof rec[key] === "string") {
+          pushClean(rec[key]);
+          return;
+        }
+      }
+    }
+  };
+  if (Array.isArray(errors)) {
+    for (const item of errors) visitItem(item);
+  } else if (errors && typeof errors === "object") {
+    for (const val of Object.values(errors as Record<string, unknown>)) {
+      if (Array.isArray(val)) {
+        for (const item of val) visitItem(item);
+      } else {
+        visitItem(val);
+      }
+    }
+  }
+  return out;
+}
+
+function extractReasonFromData(data: unknown): string | undefined {
+  if (typeof data === "string") return sanitizePlainReason(data);
+  if (!data || typeof data !== "object" || Array.isArray(data)) return undefined;
+  const obj = data as Record<string, unknown>;
+  let primary: string | undefined;
+  for (const key of REASON_KEYS) {
+    if (typeof obj[key] === "string") {
+      const clean = sanitizePlainReason(obj[key]);
+      if (clean) {
+        primary = clean;
+        break;
+      }
+    }
+  }
+  const details = extractValidationErrors(obj.errors ?? obj.Errors);
+  if (details.length > 0) {
+    const joined = details.join("; ");
+    if (primary) {
+      return sanitizePlainReason(`${primary} - ${joined}`);
+    }
+    return sanitizePlainReason(joined);
+  }
+  return primary;
+}
+
+async function readLocatePath(
+  params: { sealed: string; path: string },
+  options: RelayCallOptions = {},
+): Promise<RelayLocateReadResult> {
+  const res = await readTradeZeroRelay(params, options);
+  if (!res.ok) return res;
+
+  const sealUpdate = {
+    ...(res.sealed ? { sealed: res.sealed } : {}),
+    ...(res.accessExpiresAt !== undefined ? { accessExpiresAt: res.accessExpiresAt } : {}),
+  };
+
+  if (res.status >= 200 && res.status < 300) {
+    return {
+      ok: true,
+      status: res.status,
+      data: res.data,
+      ...sealUpdate,
+    };
+  }
+
+  const text = (res.text ? sanitizePlainReason(res.text) : undefined) ?? extractReasonFromData(res.data);
+
+  if (res.status === 429) {
+    return {
+      ok: false,
+      reconnect: false,
+      retry: true,
+      rateLimited: true,
+      status: 429,
+      error: "rate_limited",
+      ...(text ? { text } : {}),
+      ...(res.data !== null ? { data: res.data } : {}),
+      ...sealUpdate,
+    };
+  }
+
+  return {
+    ok: false,
+    reconnect: false,
+    retry: res.status >= 500,
+    status: res.status,
+    error: res.status === 400 ? "bad_request" : `tz_http_${res.status}`,
+    ...(text ? { text } : {}),
+    ...(res.data !== null ? { data: res.data } : {}),
+    ...sealUpdate,
+  };
+}
+
+/** Reads GET `/v1/api/accounts/{accountId}/is-easy-to-borrow/symbol/{symbol}` via the relay `/read` path. */
+export async function readTradeZeroEasyToBorrow(
+  params: { sealed: string; accountId: string; symbol: string },
+  options: RelayCallOptions = {},
+): Promise<RelayLocateReadResult> {
+  if (!TRADEZERO_ACCOUNT_ID_RE.test(params.accountId)) {
+    return { ok: false, reconnect: false, retry: false, status: 400, error: "invalid_account" };
+  }
+  const symbol = params.symbol.trim().toUpperCase();
+  if (!TRADEZERO_SYMBOL_RE.test(symbol) || symbol === "." || symbol === "..") {
+    return { ok: false, reconnect: false, retry: false, status: 400, error: "invalid_symbol" };
+  }
+  return readLocatePath(
+    { sealed: params.sealed, path: `/v1/api/accounts/${params.accountId}/is-easy-to-borrow/symbol/${symbol}` },
+    options,
+  );
+}
+
+/** Reads GET `/v1/api/accounts/{accountId}/locates/history` via the relay `/read` path. */
+export async function readTradeZeroLocateHistory(
+  params: { sealed: string; accountId: string },
+  options: RelayCallOptions = {},
+): Promise<RelayLocateReadResult> {
+  if (!TRADEZERO_ACCOUNT_ID_RE.test(params.accountId)) {
+    return { ok: false, reconnect: false, retry: false, status: 400, error: "invalid_account" };
+  }
+  return readLocatePath(
+    { sealed: params.sealed, path: `/v1/api/accounts/${params.accountId}/locates/history` },
+    options,
+  );
+}
+
+/** Reads GET `/v1/api/accounts/{accountId}/locates/inventory` via the relay `/read` path. */
+export async function readTradeZeroLocateInventory(
+  params: { sealed: string; accountId: string },
+  options: RelayCallOptions = {},
+): Promise<RelayLocateReadResult> {
+  if (!TRADEZERO_ACCOUNT_ID_RE.test(params.accountId)) {
+    return { ok: false, reconnect: false, retry: false, status: 400, error: "invalid_account" };
+  }
+  return readLocatePath(
+    { sealed: params.sealed, path: `/v1/api/accounts/${params.accountId}/locates/inventory` },
+    options,
+  );
+}
+
+/** Sends a signed locate quote request via the relay `/trade` path (never auto-retried). */
+export async function requestTradeZeroLocateQuote(
+  params: { sealed: string; accountId: string; symbol: string; quantity: number; quoteReqID: string },
+  options: RelayCallOptions = {},
+): Promise<RelayLocateTradeResult> {
+  return tradeTradeZeroRelay(
+    {
+      action: "locateQuote",
+      sealed: params.sealed,
+      accountId: params.accountId,
+      quote: {
+        account: params.accountId,
+        symbol: params.symbol.trim().toUpperCase(),
+        quantity: params.quantity,
+        quoteReqID: params.quoteReqID,
+      },
+    },
+    options,
+  );
+}
+
+/** Sends a signed locate accept request via the relay `/trade` path (never auto-retried). */
+export async function acceptTradeZeroLocateOffer(
+  params: { sealed: string; accountId: string; quoteReqID: string },
+  options: RelayCallOptions = {},
+): Promise<RelayLocateTradeResult> {
+  return tradeTradeZeroRelay(
+    {
+      action: "locateAccept",
+      sealed: params.sealed,
+      accountId: params.accountId,
+      accept: {
+        accountId: params.accountId,
+        quoteReqID: params.quoteReqID,
+      },
+    },
+    options,
+  );
 }
