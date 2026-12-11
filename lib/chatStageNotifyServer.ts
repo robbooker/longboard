@@ -18,6 +18,7 @@ import {
   syncStageNotice,
   type StageBroadcast,
   type StageNoticeStore,
+  type StageSyncResult,
 } from "./chatStageNotify";
 import {
   forgetStageState,
@@ -25,9 +26,16 @@ import {
   stageNoticeLookStarted,
   stageStoppedFor,
   stageVideoRoom,
+  type StageIngress,
   type StageVideoApi,
 } from "./chatStageVideo";
 import type { ChatRoom } from "./publicChat";
+import {
+  forgetStudioLive,
+  readStudioLiveStrict,
+  studioMembersEnabled,
+  type StudioLiveState,
+} from "./studioServer";
 
 const failed = (what: string): never => {
   throw new Error(`stage_notice_${what}`);
@@ -149,6 +157,93 @@ const STAGE_NOTICE_LOOK_SLACK_MS = 2_000;
  * announced, back, or over), everyone showing the room is told to ask its status again. The message
  * changes once however many servers look, so the room is told once.
  */
+/**
+ * Awaitable notice sync used by both `stageNoticeAfterResponse` and the Studio live route/webhook
+ * (which chains `syncLiveBroadcastAttendees` after it).
+ * - With the Studio member switch off: reads only `api.ingresses` (unchanged).
+ * - With the switch on: reads Studio strictly (LiveKit errors throw and do nothing, never closing a live broadcast).
+ *   - When both a real ingress and Studio are publishing: clamps publishing start times to the earliest
+ *     so overlap never produces a "new" broadcast verdict.
+ *   - When Studio is not live in a room with no StreamYard ingress: keeps a `{ publishing: false }`
+ *     placeholder so an open Studio broadcast gets the same 20 s drop grace before closing.
+ */
+export async function syncStageNoticeNow(
+  room: ChatRoom,
+  api: StageVideoApi,
+  actor?: string | null,
+  options?: {
+    tellRoom?: boolean;
+    store?: StageNoticeStore;
+    wait?: (ms: number) => Promise<unknown>;
+    now?: () => number;
+    origin?: string;
+    readStudioLive?: (room: ChatRoom) => Promise<StudioLiveState>;
+  },
+): Promise<StageSyncResult | null> {
+  // #524: a room that does not offer live video has no notice (and no look is owed for it).
+  if (!isStageRoom(room)) return null;
+  stageNoticeLookStarted(room, STAGE_DROP_GRACE_MS + STAGE_NOTICE_LOOK_SLACK_MS);
+  try {
+    let store = options?.store;
+    if (!store) {
+      const db = createChatAdminClient();
+      if (!db) return null;
+      store = stageNoticeStore(db, actor);
+    }
+    const readStudio = options?.readStudioLive ?? ((r: ChatRoom) => readStudioLiveStrict(r));
+    const ingresses = async () => {
+      const raw = await api.ingresses(stageVideoRoom(room));
+      const list: Pick<StageIngress, "publishing" | "startedAt" | "activeAt">[] = raw.map((ingress) => ({ ...ingress }));
+      if (studioMembersEnabled(room)) {
+        const studio = await readStudio(room);
+        if (studio.live) {
+          const realPublishing = list.filter((ingress) => ingress.publishing);
+          if (realPublishing.length > 0) {
+            const starts = [
+              ...realPublishing.map((ingress) => ingress.startedAt ?? 0),
+              studio.startedAt ?? 0,
+            ].filter((t) => t > 0);
+            const earliest = starts.length ? Math.min(...starts) : undefined;
+            for (const ingress of realPublishing) {
+              if (earliest !== undefined && ingress.startedAt) ingress.startedAt = earliest;
+            }
+            list.push({ publishing: true, ...(earliest !== undefined ? { startedAt: earliest } : {}) });
+          } else {
+            list.push({ publishing: true, ...(studio.startedAt ? { startedAt: studio.startedAt } : {}) });
+          }
+        } else if (list.length === 0) {
+          list.push({ publishing: false });
+        }
+      }
+      return list;
+    };
+    const result = await syncStageNotice(
+      {
+        store,
+        ingresses,
+        wait: options?.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+        now: options?.now ?? Date.now,
+        origin: options?.origin ?? aiInsightsOrigin(),
+        stoppedFor: () => stageStoppedFor(room),
+        // #524: a webhook or an admin's action says "now"; the status noticing by itself (tellRoom) does not.
+        timely: !options?.tellRoom,
+      },
+      room,
+    );
+    stageNoticeLookDone(room);
+    if (options?.tellRoom && (result === "announced" || result === "resumed" || result === "ended")) {
+      forgetStageState(room);
+      forgetStudioLive(room);
+      await publishRoomEvent(room, { kind: "changed", topics: ["stage"] });
+    }
+    return result;
+  } catch {
+    // No message text, key or address is ever logged from here.
+    console.info("[chat-stage] notice-failed");
+    return null;
+  }
+}
+
 export function stageNoticeAfterResponse(room: ChatRoom, api: StageVideoApi, actor?: string | null, options?: { tellRoom?: boolean }): void {
   // #524: a room that does not offer live video has no notice (and no look is owed for it).
   if (!isStageRoom(room)) return;
@@ -156,31 +251,7 @@ export function stageNoticeAfterResponse(room: ChatRoom, api: StageVideoApi, act
   // run again by the room's next status answer once the grace and a little more have passed.
   stageNoticeLookStarted(room, STAGE_DROP_GRACE_MS + STAGE_NOTICE_LOOK_SLACK_MS);
   const run = async () => {
-    try {
-      const db = createChatAdminClient();
-      if (!db) return;
-      const result = await syncStageNotice(
-        {
-          store: stageNoticeStore(db, actor),
-          ingresses: () => api.ingresses(stageVideoRoom(room)),
-          wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-          now: Date.now,
-          origin: aiInsightsOrigin(),
-          stoppedFor: () => stageStoppedFor(room),
-          // #524: a webhook or an admin's action says "now"; the status noticing by itself (tellRoom) does not.
-          timely: !options?.tellRoom,
-        },
-        room,
-      );
-      stageNoticeLookDone(room);
-      if (options?.tellRoom && (result === "announced" || result === "resumed" || result === "ended")) {
-        forgetStageState(room);
-        await publishRoomEvent(room, { kind: "changed", topics: ["stage"] });
-      }
-    } catch {
-      // No message text, key or address is ever logged from here.
-      console.info("[chat-stage] notice-failed");
-    }
+    await syncStageNoticeNow(room, api, actor, options);
   };
   try {
     after(run);

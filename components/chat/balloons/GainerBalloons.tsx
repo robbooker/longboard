@@ -69,6 +69,7 @@ import { QUALITY, cardSizeClass, labelBudget, labelTextPx, type SizeClass } from
 import type { BalloonScene } from "./scene/scene";
 import { useBalloonsFeed } from "./useBalloonsFeed";
 import { searchWeatherPlaces, useBalloonsWeather, type ChosenPlace } from "./useBalloonsWeather";
+import { useChatSavedPlace } from "../ChatUpdates";
 import WeatherIcon from "./WeatherIcon";
 import styles from "./GainerBalloons.module.css";
 
@@ -369,7 +370,8 @@ export default function GainerBalloons({
   metadataRef.current = metadata;
 
   // --- Weather. A card follows the remembered choice; only the full app can ask for a location.
-  const weather = useBalloonsWeather(onScreen);
+  const savedPlace = useChatSavedPlace();
+  const weather = useBalloonsWeather(onScreen, savedPlace);
   const sky = useRef<SkyWeather>(PLAIN_SKY);
   sky.current = skyWeather(weather.weather);
   // The clock and every time label read in the showing place's time (#532); the trading day itself stays New York's.

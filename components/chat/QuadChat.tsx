@@ -430,6 +430,7 @@ export default function QuadChat(props: PublicChatProps & { dual?: boolean }) {
   return (
     <ChatUpdatesProvider
       accountId={props.accountId}
+      initialMember={props.bootstrap?.member ?? null}
       room={props.room}
       rooms={props.allowedRooms}
       serverSession={!!props.serverSession}

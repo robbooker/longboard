@@ -32,11 +32,11 @@ const hostLimiter = new ChatTimingRateLimit(120, 60_000);
 /**
  * Studio (round 2) Raise-a-hand endpoint for `studio-<slug>` LiveKit rooms:
  * - `{ room, raised: boolean }`: raise or lower the caller's own hand across all of their
- *   `studio-watch-<member id>-<4 hex>` connections in `studio-<slug>`.
- * - `{ room, identity, raised: false }`: owner lowers one watcher's hand (all tabs for that member).
+ *   `studio-watch-<member id>-000N` seat connections in `studio-<slug>`.
+ * - `{ room, identity, raised: false }`: owner lowers one watcher's hand (all seats for that member).
  * - `{ room, all: true, raised: false }`: owner lowers every raised hand in `studio-<slug>`.
  *
- * Guarded by `studioWatchAllowed(auth, room)` (owner-only for now), browser sign-in only,
+ * Guarded by `studioWatchAllowed(auth, room)`, browser sign-in only,
  * same-origin, rate-limited, fails closed, and never logs tokens or secrets.
  */
 export async function POST(req: NextRequest) {

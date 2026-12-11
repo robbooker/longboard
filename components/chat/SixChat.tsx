@@ -700,6 +700,7 @@ export default function SixChat(props: PublicChatProps) {
   return (
     <ChatUpdatesProvider
       accountId={props.accountId}
+      initialMember={props.bootstrap?.member ?? null}
       room={props.room}
       rooms={props.allowedRooms}
       serverSession={!!props.serverSession}

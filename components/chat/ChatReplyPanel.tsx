@@ -63,7 +63,7 @@ import { appendToDraft, isOverMessageLimit } from "@/lib/chatMessageLimit";
 import { chatGroupActions, type GroupActions } from "@/lib/chatGroupActions";
 import { useRevealGroupedActions } from "./hooks/useRevealGroupedActions";
 import { canPinMessage, MessagePinButton, type MessagePinControls } from "./RoomMessagePins";
-import { useChatUpdates, useChatNameLabel, useChatSelfName } from "./ChatUpdates";
+import { useChatUpdates, useChatNameLabel, useChatSelfName, useChatTimeZone } from "./ChatUpdates";
 import { useAttachments } from "./hooks/useAttachments";
 import { answeredTarget } from "@/lib/chatAnswered";
 import { AvatarTile } from "./ChatAvatar";
@@ -145,6 +145,7 @@ export default function ChatReplyPanel({
   onSent: (message: PublicChatMessage) => void;
 }) {
   const updates = useChatUpdates();
+  const timeZone = useChatTimeZone();
   const nameLabel = useChatNameLabel();
   const selfName = useChatSelfName(memberId, selfMember);
   // #450: an agent's post shows the agent's name, never its owner's.
@@ -1145,8 +1146,8 @@ export default function ChatReplyPanel({
               <strong>{nameButton(parent, authorName(parent))}</strong>
               <BotBadge memberships={parent.memberships} />
               <AgentByline agent={parent.bot_slug ? undefined : parent.agent} />
-              <time dateTime={parent.created_at} title={chatTimestampTitle(parent.created_at)}>
-                {chatTimestamp(parent.created_at)}
+              <time dateTime={parent.created_at} title={chatTimestampTitle(parent.created_at, timeZone)}>
+                {chatTimestamp(parent.created_at, undefined, timeZone ? { timeZone } : undefined)}
                 {parent.edited_at && !parent.deleted_at ? " · edited" : ""}
               </time>
               {actions(parent)}
@@ -1215,6 +1216,7 @@ export default function ChatReplyPanel({
             const continued = threadReplyGroups(shown, {
               unreadStart,
               startsGroup: (reply) => !!replyingTo(reply) || reply.bot_slug === REQUEST_UPDATES_BOT,
+              timeZone,
             });
             const groups = chatGroupActions(shown, continued, (reply) => !reply.deleted_at);
             return shown.map((reply, index) => {
@@ -1234,8 +1236,8 @@ export default function ChatReplyPanel({
                     <strong>{nameButton(reply, authorName(reply), continued[index])}</strong>
                     <BotBadge memberships={reply.memberships} />
                     <AgentByline agent={reply.bot_slug ? undefined : reply.agent} />
-                    <time dateTime={reply.created_at} title={chatTimestampTitle(reply.created_at)}>
-                      {chatTimestamp(reply.created_at)}
+                    <time dateTime={reply.created_at} title={chatTimestampTitle(reply.created_at, timeZone)}>
+                      {chatTimestamp(reply.created_at, undefined, timeZone ? { timeZone } : undefined)}
                       {reply.edited_at && !reply.deleted_at ? " · edited" : ""}
                     </time>
                   </div>

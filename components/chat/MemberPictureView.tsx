@@ -14,7 +14,7 @@ import {
   type ReactNode,
 } from "react";
 import { chatAvatarColor, chatAvatarUrl, chatInitials } from "@/lib/chatAvatar";
-import { useChatAvatar } from "./ChatUpdates";
+import { useChatAvatar, useChatOwnPublicCity } from "./ChatUpdates";
 import pageStyles from "./PublicChat.module.css";
 import styles from "./MemberPictureView.module.css";
 import type { ChatMessageAgent } from "@/lib/chatAgents";
@@ -36,6 +36,8 @@ export type PicturePerson = {
   onMessage?: () => void;
   /** #450: an agent: the view says who runs it and offers Mute (it never shows a picture yet). */
   agent?: ChatMessageAgent;
+  /** #619: optional public city name when already known ("Austin, TX"). Never the time zone. */
+  city?: string | null;
 };
 type OpenPictureView = (person: PicturePerson, trigger?: HTMLElement | null) => void;
 const PictureView = createContext<OpenPictureView | null>(null);
@@ -83,14 +85,103 @@ export function MemberPictureProvider({
   );
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const PUBLIC_CITY_CACHE_TTL_MS = 5 * 60_000;
+const publicCityCache = new Map<string, { city: string | null; until: number }>();
+
+/** For tests: drop cached public city lookups. */
+export function resetPublicCityCache() {
+  publicCityCache.clear();
+}
+
+function readCachedPublicCity(memberId: string): { hit: true; city: string | null } | { hit: false } {
+  const key = memberId.toLowerCase();
+  const entry = publicCityCache.get(key);
+  if (!entry) return { hit: false };
+  if (Date.now() >= entry.until) {
+    publicCityCache.delete(key);
+    return { hit: false };
+  }
+  return { hit: true, city: entry.city };
+}
+
+function writeCachedPublicCity(memberId: string, city: string | null) {
+  const now = Date.now();
+  if (publicCityCache.size >= 500) {
+    for (const [k, v] of publicCityCache) if (now >= v.until) publicCityCache.delete(k);
+    if (publicCityCache.size >= 500) publicCityCache.clear();
+  }
+  publicCityCache.set(memberId.toLowerCase(), { city, until: now + PUBLIC_CITY_CACHE_TTL_MS });
+}
+
 function PictureDialog({ person, onClose }: { person: PicturePerson; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const heading = useId();
   const current = useChatAvatar(person.memberId, person.path);
+  const ownPublicCity = useChatOwnPublicCity(person.memberId);
   const url = person.bot ? null : chatAvatarUrl(current, 256);
   const [failed, setFailed] = useState<string | null>(null);
+  const [fetchedCity, setFetchedCity] = useState<string | null>(() => {
+    if (
+      !person.bot &&
+      !person.agent &&
+      ownPublicCity === undefined &&
+      person.city === undefined &&
+      typeof person.memberId === "string" &&
+      UUID_RE.test(person.memberId)
+    ) {
+      const cached = readCachedPublicCity(person.memberId);
+      return cached.hit ? cached.city : null;
+    }
+    return null;
+  });
   const picture = url && failed !== url ? url : null;
+  const shouldFetchCity =
+    !person.bot &&
+    !person.agent &&
+    ownPublicCity === undefined &&
+    person.city === undefined &&
+    typeof person.memberId === "string" &&
+    UUID_RE.test(person.memberId);
+  useEffect(() => {
+    if (!shouldFetchCity || !person.memberId) {
+      setFetchedCity(null);
+      return;
+    }
+    const cached = readCachedPublicCity(person.memberId);
+    if (cached.hit) {
+      setFetchedCity(cached.city);
+      return;
+    }
+    setFetchedCity(null);
+    const controller = new AbortController();
+    const targetId = person.memberId;
+    fetch("/api/chat/member/location", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "public_city", memberId: targetId }),
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { city?: unknown } | null) => {
+        if (controller.signal.aborted || !data) return;
+        const city = typeof data.city === "string" && data.city.trim() ? data.city.trim() : null;
+        writeCachedPublicCity(targetId, city);
+        setFetchedCity(city);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [shouldFetchCity, person.memberId]);
+  const displayCity =
+    person.bot || person.agent
+      ? null
+      : ownPublicCity !== undefined
+        ? ownPublicCity
+        : person.city !== undefined
+          ? person.city
+          : fetchedCity;
   useEffect(() => {
     const node = dialog.current;
     if (!node) return;
@@ -173,6 +264,11 @@ function PictureDialog({ person, onClose }: { person: PicturePerson; onClose: ()
         <h2 id={heading} className={styles.name}>
           {person.name}
         </h2>
+        {displayCity && (
+          <p className={styles.city} data-member-city="">
+            {displayCity}
+          </p>
+        )}
         {person.agent && <AgentViewDetails agent={person.agent} buttonClass={styles.message} />}
         {person.onMessage && (
           <button

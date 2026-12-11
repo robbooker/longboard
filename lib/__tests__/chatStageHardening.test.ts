@@ -333,6 +333,32 @@ describe("#522: a member who loses access stops watching", () => {
     };
     expect(await removeStageMember(flaky, "member-bob")).toBe(1);
   });
+  it("#620 also removes the member's two Studio seats from studio-<slug> rooms with token revocation", async () => {
+    const calls: string[] = [];
+    const inRoom = new Set([
+      "chat-main|member-bob#00000001",
+      "studio-main|studio-watch-member-bob-0001",
+      "studio-club|studio-watch-member-bob-0002",
+      "studio-main|studio-host",
+    ]);
+    const api = {
+      videoRooms: async () => ["chat-main", "studio-main", "studio-club", "studio-gainers", "other-room"],
+      removeViewer: async (room: string, identity: string, revoke?: boolean) => {
+        calls.push(`remove:${room}:${identity}:${revoke}`);
+        return inRoom.delete(`${room}|${identity}`);
+      },
+    };
+    expect(await removeStageMember(api, "member-bob")).toBe(3);
+    expect(calls).toEqual([
+      "remove:chat-main:member-bob#00000001:true",
+      "remove:chat-main:member-bob#00000002:true",
+      "remove:studio-main:studio-watch-member-bob-0001:true",
+      "remove:studio-main:studio-watch-member-bob-0002:true",
+      "remove:studio-club:studio-watch-member-bob-0001:true",
+      "remove:studio-club:studio-watch-member-bob-0002:true",
+    ]);
+    expect([...inRoom]).toEqual(["studio-main|studio-host"]);
+  });
 });
 
 describe("#522/#523: a player's own retries", () => {

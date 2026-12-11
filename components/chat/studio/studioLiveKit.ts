@@ -37,6 +37,7 @@ import {
   type StudioQualityPresetId,
   type StudioWatcher,
 } from "@/lib/studio";
+import type { StudioWatchDisconnectReason } from "@/lib/studioWatch";
 import {
   parseConnectionStats,
   parseOutboundTrackStats,
@@ -719,7 +720,7 @@ export type StudioWatchSnapshot = {
 
 export type StudioWatchCallbacks = {
   onConnectionState: (state: StudioConnectionState, detail?: string) => void;
-  onDisconnectedUnexpected: (reason: string) => void;
+  onDisconnectedUnexpected: (reason: StudioWatchDisconnectReason) => void;
   onWatcherCount: (count: number) => void;
   onHands: (hands: StageHand[]) => void;
   onLocalIdentity: (identity: string | null) => void;
@@ -897,7 +898,15 @@ export async function connectStudioWatchSession(opts: {
       });
       callbacks.onConnectionState("disconnected", disconnectReasonLabel(reason));
       if (reason !== DisconnectReason.CLIENT_INITIATED) {
-        callbacks.onDisconnectedUnexpected(disconnectReasonLabel(reason));
+        const mapped: StudioWatchDisconnectReason =
+          reason === DisconnectReason.ROOM_DELETED || reason === DisconnectReason.ROOM_CLOSED
+            ? "ended"
+            : reason === DisconnectReason.PARTICIPANT_REMOVED
+              ? "removed"
+              : reason === DisconnectReason.DUPLICATE_IDENTITY
+                ? "replaced"
+                : "failed";
+        callbacks.onDisconnectedUnexpected(mapped);
       }
     })
     .on(RoomEvent.ParticipantConnected, (p: RemoteParticipant) => {

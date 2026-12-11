@@ -69,6 +69,7 @@ export default function GoLiveNav({
   const isFolded = folded.has("golive");
   const [clockNow, setClockNow] = useState(() => Date.now());
   const [states, setStates] = useState<Partial<Record<ChatRoom, StageState>> | null>(null);
+  const [studioLive, setStudioLive] = useState<ReadonlySet<string>>(() => new Set());
   const checkedAtRef = useRef(0);
 
   const items = useMemo(() => orderedWebinars(clockNow), [clockNow]);
@@ -102,10 +103,15 @@ export default function GoLiveNav({
         signal: controller.signal,
       })
         .then((response) => (response.ok ? response.json() : null))
-        .then((body: { states?: unknown; video?: unknown } | null) => {
+        .then((body: { states?: unknown; studio?: unknown; video?: unknown } | null) => {
           if (controller.signal.aborted || !body || body.video === false) return;
           const next = parseStates(body.states);
           if (next) setStates(next);
+          setStudioLive(
+            new Set(
+              Array.isArray(body.studio) ? body.studio.filter((slug): slug is string => typeof slug === "string") : [],
+            ),
+          );
         })
         .catch(() => undefined);
     };
@@ -161,7 +167,8 @@ export default function GoLiveNav({
         items.map((item, index) => {
           const todayRun = webinarRunsToday(item, clockNow);
           const when = webinarWhenLabel(item, clockNow);
-          const mark = stageVideo && states ? webinarStatusMark(states[item.slug]) : null;
+          const mark =
+            stageVideo && states ? webinarStatusMark(studioLive.has(item.slug) ? "live" : states[item.slug]) : null;
           return (
             <a
               key={item.slug}

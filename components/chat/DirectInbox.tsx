@@ -73,7 +73,7 @@ import { readChatDraft } from "@/lib/chatRefreshDrafts";
 import { AttachmentPicker } from "./ChatAttachments";
 import { GifComposer } from "./ChatGif";
 import ChatMessageBody from "./ChatMessageBody";
-import { useChatUpdates, useChatSelfName } from "./ChatUpdates";
+import { useChatUpdates, useChatSelfName, useChatTimeZone } from "./ChatUpdates";
 import DirectAttachments from "./DirectAttachments";
 import styles from "./DirectInbox.module.css";
 import { AvatarBadge } from "./ChatAvatar";
@@ -224,6 +224,7 @@ export default function DirectInbox({
   const listFolded = foldable && sidebarFolds.folded.has("dms");
   const observeSounds = sounds.observe;
   const updates = useChatUpdates();
+  const timeZone = useChatTimeZone();
   const selfName = useChatSelfName(member.id, member) ?? member.display_name;
   const inbox = useCallback(
     (body?: Record<string, unknown>, query = "") => requestInbox(body, query, updates),
@@ -1819,7 +1820,7 @@ export default function DirectInbox({
       return chatMessagePlacement(
         previous && { created_at: previous.created_at, member_id: previous.sender_id },
         { created_at: message.created_at, member_id: message.sender_id },
-        { breakGroup: unreadStart === message.id },
+        { breakGroup: unreadStart === message.id, timeZone },
       );
     });
     // #331: one reaction button by the name, for the group's most recent message.
@@ -1853,6 +1854,7 @@ export default function DirectInbox({
             inGroup,
             groupHead,
             groupTargetId,
+            timeZone,
           ];
         seen.add(key);
         let cached = cache.get(key);
@@ -1889,8 +1891,8 @@ export default function DirectInbox({
                     />
                     <span>{name}</span>
                   </PictureName>
-                  <time dateTime={message.created_at} title={chatTimestampTitle(message.created_at)}>
-                    {chatTimestamp(message.created_at)}
+                  <time dateTime={message.created_at} title={chatTimestampTitle(message.created_at, timeZone)}>
+                    {chatTimestamp(message.created_at, undefined, timeZone ? { timeZone } : undefined)}
                     {message.edited_at && !message.deleted_at ? " · edited" : ""}
                   </time>
                 </div>
@@ -1985,6 +1987,7 @@ export default function DirectInbox({
     conversationVisible,
     clarity.originals,
     onMessageChanged,
+    timeZone,
   ]);
   // One keyed list (BUG-DM-SWIPE-ACK): an own confirmed message keeps its send clientId as
   // its React key, and both row shapes share child slots, so the ACK updates the touched
@@ -2009,7 +2012,11 @@ export default function DirectInbox({
           <div className={styles.messageIdentity}>
             <span className={styles.senderName}>{selfName}</span>
             <time dateTime={row.createdAt}>
-              {row.status === "sending" ? <SendingMark /> : chatTimestamp(row.createdAt)}
+              {row.status === "sending" ? (
+                <SendingMark />
+              ) : (
+                chatTimestamp(row.createdAt, undefined, timeZone ? { timeZone } : undefined)
+              )}
             </time>
           </div>
           <div className={styles.headerActions}>

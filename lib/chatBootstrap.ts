@@ -4,7 +4,7 @@ import { canAccessChatRoom } from "@/lib/chatAccess";
 import { createChatAdminClient, readPublicRoomState } from "@/lib/chatAdmin";
 import type { ChatAuthResult } from "@/lib/chatAuth";
 import { featureAccess } from "@/lib/chatFeatures";
-import { findChatMember } from "@/lib/chatMembers";
+import { findChatMember, findChatMemberLocation } from "@/lib/chatMembers";
 import { readRoomOpening } from "@/lib/chatRoomOpening";
 import { readHistory } from "@/lib/chatReads/history";
 import { readCounts } from "@/lib/chatReads/counts";
@@ -33,17 +33,25 @@ export async function loadChatBootstrap(auth: ChatAuthResult, room: ChatRoom): P
     return { ...data, counts: read.counts ?? {}, threads: read.threads ?? {} };
   };
   const memberRequest = findChatMember(db, auth.user.id);
+  // #619: private location & time zone are loaded only for browser sessions (never tokens/bots).
+  const isBrowserSession = !auth.apiToken && !auth.agent && !auth.access?.botRooms;
+  const locationRequest =
+    isBrowserSession && typeof findChatMemberLocation === "function"
+      ? findChatMemberLocation(db, auth.user.id).catch(() => null)
+      : Promise.resolve(null);
   // The landing spot is optional: on any failure the client falls back to /api/chat/opening.
   const openingRequest = memberRequest
     .then((member) => (member ? readRoomOpening(db, auth.user.id, member.id, room) : null))
     .catch(() => null);
-  const [member, roomState, latest, features, opening] = await Promise.all([
+  const [baseMember, location, roomState, latest, features, opening] = await Promise.all([
     memberRequest,
+    locationRequest,
     readPublicRoomState(db, room),
     history(),
     featureAccess(auth),
     openingRequest,
   ]);
+  const member = baseMember && location ? { ...baseMember, ...location } : baseMember;
   let initial = latest;
   let landing: ChatBootstrapOpening | undefined;
   if (opening?.ok) {

@@ -2,7 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { bookerTitle } from "@/lib/bookerTitle";
+import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
+import { validTimeZone } from "@/lib/chatMemberLocation";
+import { findChatMemberLocation } from "@/lib/chatMembers";
+import { formatShortZoneLabel } from "@/lib/webinarCalendar/ics";
 import { buildMemberWebinarCalendar } from "@/lib/webinarCalendar/memberCalendar";
 import WebinarCalendarView from "@/components/chat/webinarCalendar/WebinarCalendarView";
 import ChatUsageBeacon from "@/components/chat/ChatUsageBeacon";
@@ -20,7 +24,15 @@ export default async function ChatWebinarCalendarPage() {
   const auth = await requireChatUser();
   if (!auth.ok) redirect("/chat/login");
 
-  const calendar = await buildMemberWebinarCalendar(auth.access);
+  const db = createChatAdminClient();
+  const isBrowserSession = !auth.apiToken && !auth.agent && !auth.access?.botRooms;
+  const location =
+    db && isBrowserSession ? await findChatMemberLocation(db, auth.user.id).catch(() => null) : null;
+  const now = new Date();
+  const timeZone = validTimeZone(location?.time_zone);
+  const zoneLabel = timeZone ? formatShortZoneLabel(timeZone, now) : null;
+
+  const calendar = await buildMemberWebinarCalendar(auth.access, now, timeZone);
   const roomCards = calendar.ok ? calendar.rooms : [];
 
   return (
@@ -35,8 +47,9 @@ export default async function ChatWebinarCalendarPage() {
           <h1 className={styles.title}>Webinar calendar</h1>
           <p className={styles.lede}>
             Add your webinar rooms to Apple Calendar, Outlook or Google Calendar and get a reminder
-            10 minutes before each session starts. Times below are shown in US Central time — your
-            calendar app will convert them to your local time automatically.
+            10 minutes before each session starts. Times below are shown in{" "}
+            {zoneLabel ?? "US Central time"} — your calendar app will convert them to your local
+            time automatically.
           </p>
         </header>
 
@@ -60,6 +73,8 @@ export default async function ChatWebinarCalendarPage() {
               occurrences={calendar.occurrences}
               todayCentral={calendar.todayCentral}
               nowMinutesCentral={calendar.nowMinutesCentral}
+              timeZone={timeZone}
+              zoneLabel={zoneLabel}
             />
 
             <section
