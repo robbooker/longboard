@@ -181,7 +181,9 @@
 }
 
 .eyebrow {
-  display: inline-flex;
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
   align-items: center;
   gap: 8px;
   margin: 0 0 18px;
@@ -212,7 +214,7 @@
   line-height: 1.02;
   letter-spacing: -0.02em;
   text-wrap: balance;
-  background: linear-gradient(transparent 68%, rgba(255, 106, 19, 0.55) 68%, rgba(255, 106, 19, 0.55) 92%, transparent 92%);
+  background: linear-gradient(transparent 84%, #ff6a13 84%, #ff6a13 94%, transparent 94%);
   background-repeat: no-repeat;
   display: inline;
   box-decoration-break: clone;
@@ -375,6 +377,10 @@
 .submitButton {
   width: 100%;
   margin-top: 4px;
+  padding-left: 10px;
+  padding-right: 10px;
+  font-size: clamp(0.95rem, 4.2vw, 1.08rem);
+  white-space: nowrap;
 }
 
 .submitButton:disabled {
