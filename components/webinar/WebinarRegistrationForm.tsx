@@ -246,6 +246,7 @@ export default function WebinarRegistrationForm({ config }: { config: WebinarCon
 
   return (
     <div id="register" className={styles.registerBox}>
+      <p className={styles.registerTitle}>Reserve your free seat</p>
       <dl className={styles.detailsList}>
         <div className={styles.detailRow}>
           <dt>Date:</dt>
@@ -325,6 +326,7 @@ export default function WebinarRegistrationForm({ config }: { config: WebinarCon
           <p className={styles.formNote}>
             <em>Available for a limited time only.</em>
           </p>
+          <p className={styles.trustLine}>Free. No credit card needed.</p>
 
           <div className={styles.liveRegion} aria-live="polite">
             {error && (

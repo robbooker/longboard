@@ -1,6 +1,7 @@
 import { SECOND_PAYCHECK_WEBINAR, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
 import ScrollToRegisterButton from "./ScrollToRegisterButton";
 import WebinarRegistrationForm from "./WebinarRegistrationForm";
+import WebinarStickyBars from "./WebinarStickyBars";
 import styles from "./WebinarLanding.module.css";
 
 /** Set to a local public path (e.g. "/images/rob-booker.jpg") once the host photo is ready. */
@@ -15,12 +16,14 @@ export default function WebinarLanding({
 }) {
   return (
     <div className={`${styles.page} ${fontClass}`.trim()}>
+      <WebinarStickyBars config={config} />
       <main className={styles.main}>
         {/* Section 1: Above the fold / Hero */}
         <section className={styles.heroSection} aria-labelledby="webinar-hero-heading">
           <div className={styles.heroGrid}>
             <div className={styles.heroCopy}>
               <p className={styles.eyebrow}>
+                <span className={styles.eyebrowDot} aria-hidden="true" />
                 LIMITED-TIME BRIEFING • PREMIERES {config.dateLabel.toUpperCase()}
               </p>
               <h1 id="webinar-hero-heading" className={styles.heroTitle}>
@@ -43,6 +46,28 @@ export default function WebinarLanding({
           </div>
         </section>
 
+        {/* The numbers, each taken from the copy on this page */}
+        <section className={styles.statStrip} aria-label="By the numbers">
+          <ul className={styles.statList}>
+            <li className={styles.stat}>
+              <b>60%</b>
+              <span>of U.S. workers expect AI to eliminate more jobs than it creates</span>
+            </li>
+            <li className={styles.stat}>
+              <b>$2–$10</b>
+              <span>stocks: the corner of the market the big funds leave alone</span>
+            </li>
+            <li className={styles.stat}>
+              <b>15 min</b>
+              <span>to build a clean morning watchlist</span>
+            </li>
+            <li className={styles.stat}>
+              <b>2 hrs</b>
+              <span>a day, then back to your actual life</span>
+            </li>
+          </ul>
+        </section>
+
         {/* Section 2: The Reality Check */}
         <section className={styles.section} aria-labelledby="webinar-reality-heading">
           <div className={styles.sectionNarrow}>
@@ -53,12 +78,12 @@ export default function WebinarLanding({
               If you’ve been paying attention to the news lately, you’re getting squeezed from both
               sides:
             </p>
-            <ol className={styles.orderedList}>
-              <li>
+            <ol className={styles.squeezeList}>
+              <li className={styles.squeezeCard}>
                 <strong>Your career:</strong> Companies are actively looking for ways to replace
                 white-collar headcount with software.
               </li>
-              <li>
+              <li className={styles.squeezeCard}>
                 <strong>Your portfolio:</strong> If you’re passively invested in index funds, nearly
                 half your money is accidentally tied up in the exact same handful of mega-cap AI
                 stocks.
@@ -68,7 +93,7 @@ export default function WebinarLanding({
               You don’t need another side hustle that takes 30 hours a week, and you definitely
               don’t need to step into a fistfight with Citadel’s trading bots in Nvidia or Apple.
             </p>
-            <p className={styles.bodyParagraph}>
+            <p className={styles.callout}>
               You need a repeatable, rules-based skill in the <strong>only</strong> arena where a
               small retail account actually has a structural speed advantage over Wall Street:{" "}
               <strong>micro-cap and small-cap stocks.</strong>
@@ -77,8 +102,9 @@ export default function WebinarLanding({
         </section>
 
         {/* Section 3: What We're Covering Live on Wednesday */}
-        <section className={styles.section} aria-labelledby="webinar-breakdown-heading">
-          <div className={styles.sectionNarrow}>
+        <section className={`${styles.section} ${styles.sectionTint}`} aria-labelledby="webinar-breakdown-heading">
+          <div className={styles.sectionWide}>
+            <p className={styles.kicker}>In this briefing</p>
             <h2 id="webinar-breakdown-heading" className={styles.sectionHeading}>
               Here Is the Exact Breakdown You’ll Get:
             </h2>
@@ -110,18 +136,23 @@ export default function WebinarLanding({
                 every morning.
               </li>
             </ul>
+            <div className={styles.midCta}>
+              <ScrollToRegisterButton />
+              <p className={styles.midCtaNote}>Free · {config.dateLabel}{config.timeLabel ? ` · ${config.timeLabel}` : ""}</p>
+            </div>
           </div>
         </section>
 
         {/* Section 4: The Anti-Guru Filter */}
         <section className={styles.section} aria-labelledby="webinar-filter-heading">
+          <p className={styles.kicker}>The anti-guru filter</p>
           <h2 id="webinar-filter-heading" className={styles.sectionHeading}>
             Who This Is For (And Who Should Skip It)
           </h2>
           <div className={styles.filterGrid}>
-            <div className={styles.filterCard}>
+            <div className={`${styles.filterCard} ${styles.filterYes}`}>
               <h3 className={styles.filterCardTitle}>Show up on Wednesday if:</h3>
-              <ul className={styles.filterList}>
+              <ul className={`${styles.filterList} ${styles.checkList}`}>
                 <li>
                   You want a realistic, rules-based framework for trading volatile small-cap stocks
                   without staring at six monitors all day.
@@ -137,9 +168,9 @@ export default function WebinarLanding({
               </ul>
             </div>
 
-            <div className={styles.filterCard}>
+            <div className={`${styles.filterCard} ${styles.filterNo}`}>
               <h3 className={styles.filterCardTitle}>Skip this if:</h3>
-              <ul className={styles.filterList}>
+              <ul className={`${styles.filterList} ${styles.crossList}`}>
                 <li>You’re looking for a &quot;get rich by Friday&quot; lottery ticket.</li>
                 <li>You refuse to take small losses or follow basic risk management.</li>
                 <li>You want someone to yell at you in a Discord chat room with rocket emojis.</li>
@@ -149,7 +180,8 @@ export default function WebinarLanding({
         </section>
 
         {/* Section 5: About the Host */}
-        <section className={styles.section} aria-labelledby="webinar-host-heading">
+        <section className={`${styles.section} ${styles.sectionTint}`} aria-labelledby="webinar-host-heading">
+          <p className={styles.kicker}>Your host</p>
           <h2 id="webinar-host-heading" className={styles.sectionHeading}>
             Hosted by Rob Booker
           </h2>
@@ -163,6 +195,9 @@ export default function WebinarLanding({
               )}
             </div>
             <div className={styles.hostBio}>
+              <p className={styles.hostBadge}>
+                <b>25</b> years trading the markets
+              </p>
               <p className={styles.bodyParagraph}>
                 I’ve been trading the markets for 25 years. I’ve seen every indicator, every
                 &quot;foolproof&quot; bot, and every market cycle—and I’ve blown up enough trades in
@@ -189,7 +224,11 @@ export default function WebinarLanding({
               Join me this {config.dateLabel}, and see how the Second Paycheck Protocol works
               from the inside.
             </p>
-            <ScrollToRegisterButton />
+            <ScrollToRegisterButton variant="onDark" />
+            <p className={styles.finalNote}>
+              Free · {config.dateLabel}
+              {config.timeLabel ? ` · ${config.timeLabel}` : ""}
+            </p>
           </div>
         </section>
       </main>
