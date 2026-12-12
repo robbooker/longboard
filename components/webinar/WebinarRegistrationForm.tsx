@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { buildWebinarIcs, icsDownloadFilename } from "@/lib/webinar/ics";
+import { buildWebinarCalendarLinks } from "@/lib/webinar/calendarLinks";
 import { TIME_TBA_LABEL, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
 import styles from "./WebinarLanding.module.css";
 
@@ -84,7 +84,6 @@ export default function WebinarRegistrationForm({ config }: { config: WebinarCon
   const [error, setError] = useState<string | null>(null);
   const [errorField, setErrorField] = useState<ErrorField>(null);
   const [success, setSuccess] = useState<SuccessState | null>(null);
-  const [calendarHref, setCalendarHref] = useState<string | null>(null);
 
   const submittingRef = useRef(false);
   const firstNameRef = useRef<HTMLInputElement | null>(null);
@@ -99,28 +98,10 @@ export default function WebinarRegistrationForm({ config }: { config: WebinarCon
     else if (field === "email") emailRef.current?.focus();
   };
 
-  const icsText = useMemo(() => {
-    if (!success || !config.startsAtIso) return null;
-    const origin = typeof window !== "undefined" ? window.location.origin : undefined;
-    const joinUrl = origin ? `${origin}${config.joinPath}` : undefined;
-    return buildWebinarIcs(config, { joinUrl });
+  const calendarLinks = useMemo(() => {
+    if (!success || typeof window === "undefined") return null;
+    return buildWebinarCalendarLinks(config, `${window.location.origin}${config.joinPath}`);
   }, [config, success]);
-
-  useEffect(() => {
-    if (!icsText) {
-      setCalendarHref(null);
-      return;
-    }
-    if (typeof URL !== "undefined" && typeof Blob !== "undefined" && typeof URL.createObjectURL === "function") {
-      const blob = new Blob([icsText], { type: "text/calendar;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      setCalendarHref(url);
-      return () => {
-        URL.revokeObjectURL(url);
-      };
-    }
-    setCalendarHref(`data:text/calendar;charset=utf-8,${encodeURIComponent(icsText)}`);
-  }, [icsText]);
 
   useEffect(() => {
     if (success && confirmRef.current) {
@@ -227,14 +208,36 @@ export default function WebinarRegistrationForm({ config }: { config: WebinarCon
               <dd>{timeDisplay}</dd>
             </div>
           </dl>
-          {config.startsAtIso && calendarHref && (
-            <a
-              href={calendarHref}
-              download={icsDownloadFilename(config.slug)}
-              className={styles.calendarLink}
-            >
-              Add to calendar
-            </a>
+          {calendarLinks && (
+            <div className={styles.calendarGroup} role="group" aria-label="Add to your calendar">
+              <p className={styles.calendarHeading}>Add it to your calendar</p>
+              <div className={styles.calendarButtons}>
+                <a href={calendarLinks.file} className={styles.calendarLink} data-calendar="apple">
+                  Apple
+                </a>
+                <a
+                  href={calendarLinks.google}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.calendarLink}
+                  data-calendar="google"
+                >
+                  Google
+                </a>
+                <a
+                  href={calendarLinks.outlook}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.calendarLink}
+                  data-calendar="outlook"
+                >
+                  Outlook
+                </a>
+                <a href={calendarLinks.file} className={styles.calendarLink} data-calendar="other">
+                  Other
+                </a>
+              </div>
+            </div>
           )}
         </div>
       </div>

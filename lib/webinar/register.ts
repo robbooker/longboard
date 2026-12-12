@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeEmail } from "@/lib/memberAccess";
+import { buildWebinarCalendarLinks } from "@/lib/webinar/calendarLinks";
 import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/members/welcome";
 import { defaultWebinarRateLimiter, type WebinarRateLimiter } from "@/lib/webinar/rateLimit";
 import { SECOND_PAYCHECK_WEBINAR, TIME_TBA_LABEL, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
@@ -155,6 +156,12 @@ export function buildWebinarConfirmationEmail(
   const subject = `You're registered: ${config.title}`;
   const timeText = config.timeLabel ?? TIME_TBA_LABEL;
   const joinUrl = buildWebinarJoinUrl(config.joinPath, siteUrl);
+  const calendar = buildWebinarCalendarLinks(config, joinUrl, siteUrl());
+  const calLink = (href: string, label: string) =>
+    `<a href="${escapeHtml(href)}" style="color:#9b2c26">${label}</a>`;
+  const calendarHtml = calendar
+    ? `<p style="margin:0 0 22px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">Add it to your calendar: ${calLink(calendar.file, "Apple")} · ${calLink(calendar.google, "Google")} · ${calLink(calendar.outlook, "Outlook")} · ${calLink(calendar.file, "Other")}</p>`
+    : "";
 
   const text = [
     `Hi ${firstName},`,
@@ -165,6 +172,7 @@ export function buildWebinarConfirmationEmail(
     `Time: ${timeText}`,
     "",
     `On the day, join here: ${joinUrl}`,
+    ...(calendar ? ["", `Add it to your calendar (Apple, Outlook and others): ${calendar.file}`, `Google Calendar: ${calendar.google}`] : []),
     "",
     WEBINAR_EMAIL_RISK_LINE,
   ].join("\n");
@@ -180,7 +188,7 @@ export function buildWebinarConfirmationEmail(
 <p style="margin:0 0 6px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif"><strong>Date:</strong> ${escapeHtml(config.dateLabel)}</p>
 <p style="margin:0 0 18px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif"><strong>Time:</strong> ${escapeHtml(timeText)}</p>
 <p style="margin:0 0 22px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">On the day, join here:<br><a href="${escapeHtml(joinUrl)}" style="color:#9b2c26;word-break:break-all">${escapeHtml(joinUrl)}</a></p>
-<p style="margin:0;padding-top:16px;border-top:1px solid #dbc4b4;font-size:12px;line-height:1.55;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(WEBINAR_EMAIL_RISK_LINE)}</p>
+${calendarHtml}<p style="margin:0;padding-top:16px;border-top:1px solid #dbc4b4;font-size:12px;line-height:1.55;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(WEBINAR_EMAIL_RISK_LINE)}</p>
 </td></tr></table></td></tr></table></body></html>`;
 
   return { subject, text, html, tag: "webinar-registration" };
