@@ -341,6 +341,8 @@ export const TESTS = [
   { name: 'chat-timings' },
   // #468: the Trading Desk mock-up (owner only): its own page, route and sample data; no database.
   { name: 'chat-trading-desk', fixture: 'none', timeout: 300 },
+  // Trading Desk Locates panel: mocked desk + locate routes via Puppeteer interception; no database.
+  { name: 'chat-trading-desk-locates', fixture: 'none', timeout: 300 },
   { name: 'chat-typing', env: ['ably'] },
   { name: 'chat-u01-header', db: 54478 },
   { name: 'chat-unread-dms-button' },

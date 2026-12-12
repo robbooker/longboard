@@ -69,6 +69,8 @@ import {
   type TradeZeroUnconfirmedOrder,
   type UnresolvedOrderState,
 } from "@/lib/tradeZeroOrders";
+import { roundUpToLocateShares, type LiftedLocateNotice } from "@/lib/tradingDeskLocates";
+import LocatesPanel, { type LocatesFillEvent } from "./LocatesPanel";
 import styles from "./TradingDesk.module.css";
 
 const READ_EVERY_MS = 10_000;
@@ -368,10 +370,12 @@ function OrderTicket({
   typeLabel,
   accountId,
   generation,
+  canLocate = false,
   serverUnconfirmedOrder,
   editingOrderId,
   ticketFill,
   sectionRef,
+  onNeedLocate,
   onStopEditing,
   onOrderPlaced,
 }: {
@@ -381,10 +385,12 @@ function OrderTicket({
   typeLabel: string;
   accountId: string;
   generation: string;
+  canLocate?: boolean;
   serverUnconfirmedOrder: TradeZeroUnconfirmedOrder | null;
   editingOrderId: string | null;
   ticketFill: TicketFillEvent | null;
   sectionRef: RefObject<HTMLElement | null>;
+  onNeedLocate?: (symbol: string, shares: string) => void;
   onStopEditing: () => void;
   onOrderPlaced: () => void;
 }) {
@@ -1322,6 +1328,19 @@ function OrderTicket({
           </form>
         )}
 
+        {canLocate && env === "live" && action === "Short" && onNeedLocate && (
+          <div className={styles.locateTicketLinkRow}>
+            <button
+              type="button"
+              className={styles.locateTicketLink}
+              onClick={() => onNeedLocate(symbol, shares)}
+              data-ticket-locate-link
+            >
+              Need a locate?
+            </button>
+          </div>
+        )}
+
         {routesError && (
           <div className={styles.ticketAlert} role="alert">
             <span>{routesError}</span>
@@ -2009,8 +2028,12 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
   const [selectedPositionId, setSelectedPositionId] = useState<string | null>(null);
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [ticketFill, setTicketFill] = useState<TicketFillEvent | null>(null);
+  const [locateFill, setLocateFill] = useState<LocatesFillEvent | null>(null);
+  const [locateNoticesByAccount, setLocateNoticesByAccount] = useState<Record<string, LiftedLocateNotice>>({});
   const fillSeqRef = useRef(0);
+  const locateFillSeqRef = useRef(0);
   const ticketSectionRef = useRef<HTMLElement | null>(null);
+  const locatesSectionRef = useRef<HTMLElement | null>(null);
 
   const readyTradezero = state.kind === "ready" ? state.tradezero : undefined;
   const activeAccountId = readyTradezero?.accountId ?? null;
@@ -2020,6 +2043,7 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
     setSelectedPositionId(null);
     setEditingOrderId(null);
     setTicketFill(null);
+    setLocateFill(null);
   }, [activeAccountId, activeGeneration]);
 
   const scrollTicketIntoView = useCallback((alwaysIfOffscreen = false) => {
@@ -2077,6 +2101,38 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
     setEditingOrderId((prev) => (prev === orderId ? null : prev));
   }, []);
 
+  const handleLocateFillConsumed = useCallback((seq: number) => {
+    setLocateFill((prev) => (prev && prev.seq === seq ? null : prev));
+  }, []);
+
+  const handleLocateNotice = useCallback((notice: LiftedLocateNotice) => {
+    setLocateNoticesByAccount((prev) => ({
+      ...prev,
+      [notice.accountId]: notice,
+    }));
+  }, []);
+
+  const dismissLocateNotice = useCallback((noticeAccountId: string) => {
+    setLocateNoticesByAccount((prev) => {
+      if (!(noticeAccountId in prev)) return prev;
+      const next = { ...prev };
+      delete next[noticeAccountId];
+      return next;
+    });
+  }, []);
+
+  const handleNeedLocate = useCallback((ticketSymbol: string, ticketShares: string) => {
+    setLocateFill({
+      symbol: ticketSymbol.trim().toUpperCase(),
+      shares: roundUpToLocateShares(ticketShares),
+      seq: ++locateFillSeqRef.current,
+    });
+    const el = locatesSectionRef.current;
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, []);
+
   if (state.kind !== "ready")
     return (
       <div className={styles.scroll} data-trading-desk data-desk-state={state.kind}>
@@ -2099,6 +2155,10 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
   // Orders go to whichever account is connected, paper or real money (Rob 12-08).
   const tzAccountType = tzConnected && !desk.sample ? desk.accountType : null;
   const canTrade = tzConnected;
+  const canLocate = Boolean(canTrade && tradezero?.canLocate && tradezero.accountId && tradezero.generation);
+  const liftedLocateNotices = Object.values(locateNoticesByAccount).filter(
+    (notice) => !activeAccountId || notice.accountId === activeAccountId,
+  );
   return (
     <div className={styles.scroll} data-trading-desk data-desk-state="ready" data-compact={compact || undefined}>
       <div className={styles.desk} data-desk-stale={fresh.stale || undefined}>
@@ -2159,10 +2219,12 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
             typeLabel={tzTypeLabel(tzAccountType)}
             accountId={tradezero.accountId}
             generation={tradezero.generation}
+            canLocate={canLocate}
             serverUnconfirmedOrder={unconfirmedOrder ?? null}
             editingOrderId={editingOrderId}
             ticketFill={ticketFill}
             sectionRef={ticketSectionRef}
+            onNeedLocate={handleNeedLocate}
             onStopEditing={handleStopEditing}
             onOrderPlaced={refresh}
           />
@@ -2179,6 +2241,52 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
               </p>
             </div>
           )
+        )}
+        {liftedLocateNotices.map((notice) =>
+          notice.kind === "not_confirmed" ? (
+            <div
+              key={notice.accountId}
+              className={styles.ticketFeedback}
+              data-feedback-kind="uncertain"
+              role="alert"
+              data-locates-not-confirmed
+              data-locates-notice-account={notice.accountId}
+            >
+              <div className={styles.ticketFeedbackText}>
+                <span>{notice.message}</span>
+                {notice.reconnectHint && <span className={styles.muted}>{notice.reconnectHint}</span>}
+              </div>
+              <button
+                type="button"
+                className={styles.inlineBtn}
+                onClick={() => dismissLocateNotice(notice.accountId)}
+                data-locates-not-confirmed-dismiss
+              >
+                Dismiss
+              </button>
+            </div>
+          ) : (
+            <div
+              key={notice.accountId}
+              className={styles.ticketFeedback}
+              data-feedback-kind="ok"
+              role="status"
+              data-locates-accepted
+              data-locates-notice-account={notice.accountId}
+            >
+              <div className={styles.ticketFeedbackText}>
+                <span>{notice.message}</span>
+              </div>
+              <button
+                type="button"
+                className={styles.inlineBtn}
+                onClick={() => dismissLocateNotice(notice.accountId)}
+                data-locates-accepted-dismiss
+              >
+                Dismiss
+              </button>
+            </div>
+          ),
         )}
         <div className={styles.grid}>
           <div className={styles.tables}>
@@ -2203,6 +2311,18 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
               />
               <DoneOrdersTable desk={desk} />
             </div>
+            {canLocate && tradezero?.accountId && tradezero.generation && (
+              <LocatesPanel
+                accountId={tradezero.accountId}
+                generation={tradezero.generation}
+                accountType={tzAccountType}
+                fill={locateFill}
+                onFillConsumed={handleLocateFillConsumed}
+                sectionRef={locatesSectionRef}
+                onLocateNotice={handleLocateNotice}
+                onChanged={refresh}
+              />
+            )}
           </div>
           <ActivityFeed desk={desk} now={now} />
         </div>

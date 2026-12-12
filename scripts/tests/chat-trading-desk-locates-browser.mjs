@@ -1,0 +1,931 @@
+// Browser test for the Trading Desk Locates panel (fixture: none).
+// Bundles the real TradingDesk + LocatesPanel + CSS module inside <React.StrictMode> and mocks
+// all /api/chat/trading-desk and /api/trading-desk/tradezero/** calls via Puppeteer request
+// interception (zero real network calls, zero fixed sleeps).
+//
+// Usage: node scripts/tests/chat-trading-desk-locates-browser.mjs
+import { build } from 'esbuild';
+import { createServer } from 'node:http';
+import { mkdir, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import assert from 'node:assert/strict';
+import puppeteer from 'puppeteer';
+
+const root = new URL('../../', import.meta.url).pathname;
+const dir = join(root, 'node_modules', '.cache', `trading-desk-locates-test-${process.pid}`);
+await mkdir(dir, { recursive: true });
+
+await build({
+  stdin: {
+    contents: `
+      import React from 'react';
+      import { createRoot } from 'react-dom/client';
+      import TradingDesk from './components/chat/tradingDesk/TradingDesk';
+      createRoot(document.getElementById('root')).render(
+        <React.StrictMode>
+          <div data-theme="dark" style={{ minHeight: '100vh', background: '#0e1116', color: '#e6edf3' }}>
+            <TradingDesk />
+          </div>
+        </React.StrictMode>
+      );
+    `,
+    resolveDir: root,
+    loader: 'tsx',
+  },
+  bundle: true,
+  platform: 'browser',
+  format: 'esm',
+  target: 'es2022',
+  jsx: 'automatic',
+  outdir: dir,
+  entryNames: 'bundle',
+  alias: { '@': root },
+  loader: { '.module.css': 'local-css' },
+  define: { 'process.env.NODE_ENV': '"development"', 'process.env': '{}' },
+});
+
+const THEME_CSS = `
+  *{box-sizing:border-box}
+  body{margin:0;background:#0e1116;color:#e6edf3;font-family:system-ui,sans-serif}
+  [data-theme="dark"]{
+    --chat-bg:#0e1116;
+    --chat-panel:#161b22;
+    --chat-panel-raised:#1c2128;
+    --chat-line:#30363d;
+    --chat-text:#e6edf3;
+    --chat-muted:#8b949e;
+    --chat-dim:#6e7681;
+    --chat-palm:#2ea043;
+    --chat-palm-soft:rgba(46,160,67,0.08);
+    --chat-success:#3fb950;
+    --chat-error:#f85149;
+    --chat-draft:#f0b45a;
+    --chat-font-ui:system-ui,sans-serif;
+  }
+`;
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  if (url.pathname === '/') {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    return res.end(
+      `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>${THEME_CSS}</style><link rel="stylesheet" href="/bundle.css"><div id="root"></div><script type="module" src="/bundle.js"></script>`,
+    );
+  }
+  if (url.pathname === '/bundle.js' || url.pathname === '/bundle.css') {
+    res.writeHead(200, { 'Content-Type': url.pathname.endsWith('css') ? 'text/css' : 'text/javascript' });
+    return res.end(await readFile(join(dir, url.pathname.slice(1))));
+  }
+  res.writeHead(404);
+  res.end();
+});
+
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const base = `http://127.0.0.1:${server.address().port}`;
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function makeDeskPayload({
+  accountType = 'Live',
+  canLocate = true,
+  accountId = 'TZ-LIVE-1',
+  generation = 'gen-live-1',
+} = {}) {
+  const nowIso = new Date().toISOString();
+  return {
+    desk: {
+      sample: false,
+      accountType,
+      updatedAt: nowIso,
+      source: 'TradeZero',
+      automation: 'off',
+      staleAfterMs: 30000,
+      feedErrors: [],
+      account: {
+        equity: 50000,
+        buyingPower: 200000,
+        dayPnl: 120,
+        dayRealized: 120,
+        dayUnrealized: 0,
+        openPnl: 0,
+        exposure: { gross: 0, long: 0, short: 0 },
+      },
+      positions: [],
+      totals: { count: 0, openPnl: 0, openPnlPct: 0, dayPnl: 0, exposure: 0 },
+      orders: [],
+      doneOrders: [],
+      activity: [],
+    },
+    serverNow: nowIso,
+    tradezero: {
+      configured: true,
+      connected: true,
+      status: 'connected',
+      env: accountType === 'Paper' ? 'paper' : 'live',
+      accountId,
+      generation,
+      accounts: [{ accountId, accountType, accountStatus: 'Active' }],
+      source: 'tradezero',
+      canLocate,
+    },
+    unconfirmedOrder: null,
+  };
+}
+
+let browser;
+try {
+  browser = await puppeteer.launch({
+    executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
+    args: ['--no-sandbox'],
+  });
+  const p = await browser.newPage();
+  const pageErrors = [];
+  p.on('pageerror', (e) => {
+    pageErrors.push(e.message);
+    console.error('pageerror:', e.message);
+  });
+  await p.setViewport({ width: 1440, height: 1000 });
+  await p.setRequestInterception(true);
+
+  const state = {
+    desk: makeDeskPayload(),
+    routes: [{ routeName: 'SMART', orderTypes: ['Market', 'Limit'], securityTypes: ['Stock'], timesInForce: ['Day', 'Day_Plus'] }],
+    inventory: [],
+    totalLocateCosts: null,
+    quoteHandler: async () => ({ status: 200, body: { ok: true, kind: 'etb', symbol: 'AAPL' } }),
+    offersHandler: async () => ({
+      status: 200,
+      body: {
+        ok: true,
+        quoteReqId: 'rbl-0',
+        symbol: 'SYM',
+        quantity: 100,
+        state: 'pending',
+        keepPolling: false,
+        hasPendingSibling: false,
+        offers: [],
+      },
+    }),
+    acceptHandler: async () => ({ status: 200, body: { ok: true, status: 'accepted' } }),
+    allRequests: [],
+    pageRequests: [],
+  };
+
+  p.on('request', async (req) => {
+    const url = new URL(req.url());
+    if (url.origin !== base) {
+      return req.abort();
+    }
+    if (!url.pathname.startsWith('/api/')) {
+      return req.continue();
+    }
+
+    const method = req.method();
+    const rawBody = req.postData();
+    const parsedBody = rawBody ? JSON.parse(rawBody) : null;
+    const entry = { path: url.pathname, method, body: parsedBody, at: Date.now() };
+    state.allRequests.push(entry);
+    state.pageRequests.push(entry);
+
+    const replyJson = (status, body) =>
+      req.respond({
+        status,
+        contentType: 'application/json',
+        body: JSON.stringify(body),
+      });
+
+    if (url.pathname === '/api/chat/trading-desk') {
+      return replyJson(200, state.desk);
+    }
+    if (url.pathname === '/api/trading-desk/tradezero/routes') {
+      return replyJson(200, { ok: true, routes: state.routes });
+    }
+    if (url.pathname === '/api/trading-desk/tradezero/locates/inventory') {
+      return replyJson(200, { ok: true, inventory: state.inventory, totalLocateCosts: state.totalLocateCosts });
+    }
+    if (url.pathname === '/api/trading-desk/tradezero/locates/quote') {
+      const out = await state.quoteHandler(parsedBody);
+      return replyJson(out.status ?? 200, out.body);
+    }
+    if (url.pathname === '/api/trading-desk/tradezero/locates/offers') {
+      const out = await state.offersHandler(parsedBody);
+      return replyJson(out.status ?? 200, out.body);
+    }
+    if (url.pathname === '/api/trading-desk/tradezero/locates/accept') {
+      const out = await state.acceptHandler(parsedBody);
+      return replyJson(out.status ?? 200, out.body);
+    }
+    return replyJson(404, { error: 'unmocked_route' });
+  });
+
+  const openFresh = async () => {
+    state.pageRequests.length = 0;
+    await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
+    await p.waitForSelector('[data-trading-desk][data-desk-state="ready"]', { timeout: 15000 });
+  };
+
+  const triggerDeskRefresh = async () => {
+    const beforeCount = state.allRequests.filter((r) => r.path === '/api/chat/trading-desk').length;
+    await p.evaluate(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const deadline = Date.now() + 5000;
+    while (state.allRequests.filter((r) => r.path === '/api/chat/trading-desk').length === beforeCount) {
+      if (Date.now() > deadline) throw new Error('Timed out waiting for desk refresh request');
+      await new Promise((r) => setImmediate(r));
+    }
+  };
+
+  const setInput = async (selector, value) => {
+    await p.click(selector, { clickCount: 3 });
+    await p.keyboard.press('Backspace');
+    await p.type(selector, value);
+  };
+
+  const getBox = (selector) =>
+    p.$eval(selector, (el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    });
+
+  const assertBoxUnchanged = (before, after, label) => {
+    assert.ok(Math.abs(after.x - before.x) <= 0.5, `${label} x shifted: ${before.x} -> ${after.x}`);
+    assert.ok(Math.abs(after.y - before.y) <= 0.5, `${label} y shifted: ${before.y} -> ${after.y}`);
+    assert.ok(Math.abs(after.width - before.width) <= 0.5, `${label} width shifted: ${before.width} -> ${after.width}`);
+    assert.ok(Math.abs(after.height - before.height) <= 0.5, `${label} height shifted: ${before.height} -> ${after.height}`);
+  };
+
+  // 1. Paper account -> live-only line, no form, no inventory call, no ticket locate link.
+  state.desk = makeDeskPayload({ accountType: 'Paper', canLocate: true, accountId: 'TZ-PAPER-1', generation: 'gen-paper-1' });
+  await openFresh();
+  await p.waitForSelector('[data-desk-locates]');
+  assert.equal(
+    await p.$eval('[data-locates-live-only]', (el) => el.textContent.trim()),
+    'Locates work only on a live TradeZero account.',
+  );
+  assert.equal(await p.$('[data-locates-symbol]'), null, 'Paper account shows no symbol input');
+  assert.equal(await p.$('[data-locates-quote]'), null, 'Paper account shows no Get quote button');
+  await p.click('[data-action="short"]');
+  assert.equal(await p.$('[data-ticket-locate-link]'), null, 'Paper account shows no Need a locate link');
+  assert.equal(
+    state.pageRequests.filter((r) => r.path.includes('/locates/inventory')).length,
+    0,
+    'Paper account does not fetch locate inventory',
+  );
+
+  // 2. canLocate false -> no Locates panel at all and no ticket locate link.
+  state.desk = makeDeskPayload({ accountType: 'Live', canLocate: false, accountId: 'TZ-LIVE-1', generation: 'gen-live-1' });
+  await openFresh();
+  assert.equal(await p.$('[data-desk-locates]'), null, 'canLocate false hides the Locates panel');
+  await p.click('[data-action="short"]');
+  assert.equal(await p.$('[data-ticket-locate-link]'), null, 'canLocate false hides Need a locate link');
+
+  // 3. Easy-to-borrow reply (+ Need a locate? prefill from OrderTicket).
+  state.desk = makeDeskPayload({ accountType: 'Live', canLocate: true, accountId: 'TZ-LIVE-1', generation: 'gen-live-1' });
+  state.inventory = [];
+  state.totalLocateCosts = null;
+  state.quoteHandler = async (body) => ({
+    status: 200,
+    body: { ok: true, kind: 'etb', symbol: body.symbol },
+  });
+  await openFresh();
+  await p.waitForSelector('[data-locates-quote]');
+  await p.click('[data-action="short"]');
+  await setInput('[data-ticket-symbol]', 'aapl');
+  await setInput('[data-ticket-shares]', '150');
+  await p.waitForSelector('[data-ticket-locate-link]');
+  await p.click('[data-ticket-locate-link]');
+  await p.waitForFunction(() => document.querySelector('[data-locates-symbol]')?.value === 'AAPL', { timeout: 5000 });
+  assert.equal(await p.$eval('[data-locates-symbol]', (el) => el.value), 'AAPL', 'Need a locate prefills symbol');
+  assert.equal(await p.$eval('[data-locates-shares]', (el) => el.value), '200', 'Need a locate rounds shares up to next 100');
+  await p.click('[data-locates-quote]');
+  await p.waitForSelector('[data-locates-etb]');
+  assert.equal(
+    await p.$eval('[data-locates-etb]', (el) => el.textContent.trim()),
+    'AAPL is easy to borrow. No locate needed.',
+  );
+
+  // 4. Quote -> pending -> one Offered row -> Accept -> Confirm -> accepted; inventory shows row.
+  let poll4Count = 0;
+  state.inventory = [];
+  state.totalLocateCosts = null;
+  state.quoteHandler = async (body) => ({
+    status: 200,
+    body: { ok: true, kind: 'quoted', quoteReqId: 'rbl-q4', symbol: body.symbol, quantity: body.quantity },
+  });
+  state.offersHandler = async () => {
+    poll4Count += 1;
+    if (poll4Count === 1) {
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          quoteReqId: 'rbl-q4',
+          symbol: 'SYM',
+          quantity: 300,
+          state: 'pending',
+          keepPolling: true,
+          hasPendingSibling: false,
+          offers: [],
+        },
+      };
+    }
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        quoteReqId: 'rbl-q4',
+        symbol: 'SYM',
+        quantity: 300,
+        state: 'offered',
+        keepPolling: true,
+        hasPendingSibling: false,
+        offers: [
+          {
+            id: 'rbl-q4',
+            kind: 'Locate',
+            rawLocateType: 2,
+            status: 'offered',
+            rawStatus: 65,
+            pricePerShare: 0.04,
+            totalCost: 12,
+            quantity: 300,
+            text: null,
+          },
+        ],
+      },
+    };
+  };
+  state.acceptHandler = async () => {
+    state.inventory = [
+      {
+        symbol: 'SYM',
+        available: 300,
+        sold: 0,
+        toBeSold: 0,
+        unavailable: 0,
+        locateType: 'Locate',
+        rawLocateType: 2,
+      },
+    ];
+    state.totalLocateCosts = 12;
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        status: 'accepted',
+        quoteReqId: 'rbl-q4',
+        acceptId: 'rbl-q4',
+        offer: {
+          id: 'rbl-q4',
+          kind: 'Locate',
+          rawLocateType: 2,
+          status: 'filled',
+          rawStatus: 50,
+          pricePerShare: 0.04,
+          totalCost: 12,
+          quantity: 300,
+          text: null,
+        },
+      },
+    };
+  };
+  await setInput('[data-locates-symbol]', 'SYM');
+  await setInput('[data-locates-shares]', '300');
+  await p.click('[data-locates-quote]');
+  await p.waitForSelector('[data-locates-accept="rbl-q4"]', { timeout: 6000 });
+  assert.ok(poll4Count >= 2, 'polled through pending to offered');
+  await p.click('[data-locates-accept="rbl-q4"]');
+  await p.waitForSelector('[data-locates-accept-confirm="rbl-q4"]');
+  assert.match(
+    await p.$eval('[data-locates-offer="rbl-q4"]', (el) => el.textContent),
+    /Accept 300 SYM for \$12\.00\?/,
+  );
+  await p.click('[data-locates-accept-confirm="rbl-q4"]');
+  await p.waitForSelector('[data-locates-accepted]');
+  assert.equal(
+    await p.$eval('[data-locates-accepted]', (el) => el.textContent.trim()),
+    'Locate accepted: 300 SYM.',
+  );
+  await p.waitForSelector('[data-locates-inventory-row="SYM"]');
+  assert.match(await p.$eval('[data-locates-inventory-row="SYM"]', (el) => el.textContent), /SYM.*300/);
+  assert.match(await p.$eval('[data-locates-total-costs]', (el) => el.textContent), /Locate costs today:\s*\$12\.00/);
+
+  // 5. Two-offer case:
+  //    (a) hold second offers reply behind a deferred promise released ONLY after measuring row 1's box.
+  //    (b) verify row 1's Accept button does not move when row 2 arrives.
+  //    (c) verify row 2's Accept button does not move when row 1's inline confirmation opens.
+  let poll5Count = 0;
+  const secondPollGate = deferred();
+  state.quoteHandler = async (body) => ({
+    status: 200,
+    body: { ok: true, kind: 'quoted', quoteReqId: 'rbl-q5', symbol: body.symbol, quantity: body.quantity },
+  });
+  state.offersHandler = async () => {
+    poll5Count += 1;
+    const baseRow = {
+      id: 'rbl-q5',
+      kind: 'Locate',
+      rawLocateType: 2,
+      status: 'offered',
+      rawStatus: 65,
+      pricePerShare: 0.04,
+      totalCost: 12,
+      quantity: 300,
+      text: null,
+    };
+    const suRow = {
+      id: 'rbl-q5.SU',
+      kind: 'SingleUse',
+      rawLocateType: 4,
+      status: 'offered',
+      rawStatus: 65,
+      pricePerShare: 0.025,
+      totalCost: 7.5,
+      quantity: 300,
+      text: null,
+    };
+    if (poll5Count === 1) {
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          quoteReqId: 'rbl-q5',
+          symbol: 'DUAL',
+          quantity: 300,
+          state: 'offered',
+          keepPolling: true,
+          hasPendingSibling: true,
+          offers: [baseRow],
+        },
+      };
+    }
+    await secondPollGate.promise;
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        quoteReqId: 'rbl-q5',
+        symbol: 'DUAL',
+        quantity: 300,
+        state: 'offered',
+        keepPolling: false,
+        hasPendingSibling: false,
+        offers: [suRow, baseRow],
+      },
+    };
+  };
+  await setInput('[data-locates-symbol]', 'DUAL');
+  await setInput('[data-locates-shares]', '300');
+  await p.click('[data-locates-quote]');
+  await p.waitForSelector('[data-locates-accept="rbl-q5"]', { timeout: 6000 });
+  await p.waitForSelector('[data-locates-pending-sibling]');
+  const row1BoxBefore = await getBox('[data-locates-accept="rbl-q5"]');
+  secondPollGate.resolve();
+  await p.waitForSelector('[data-locates-offer="rbl-q5.SU"]', { timeout: 6000 });
+  const row1BoxAfter = await getBox('[data-locates-accept="rbl-q5"]');
+  assertBoxUnchanged(row1BoxBefore, row1BoxAfter, 'Row 1 Accept button (on row 2 arrival)');
+
+  const row2BoxBeforeConfirm = await getBox('[data-locates-accept="rbl-q5.SU"]');
+  await p.click('[data-locates-accept="rbl-q5"]');
+  await p.waitForSelector('[data-locates-accept-confirm="rbl-q5"]');
+  const row2BoxAfterConfirm = await getBox('[data-locates-accept="rbl-q5.SU"]');
+  assertBoxUnchanged(row2BoxBeforeConfirm, row2BoxAfterConfirm, 'Row 2 Accept button (on row 1 confirm open)');
+  // Escape closes confirmation when not in flight.
+  await p.keyboard.press('Escape');
+  await p.waitForFunction(() => document.querySelector('[data-locates-accept-confirm="rbl-q5"]') === null);
+
+  // 6. TradeZero refusal: verbatim message + <b>x</b> as literal text, AND offer row text with <b>x</b> as literal text.
+  state.quoteHandler = async () => ({
+    status: 400,
+    body: {
+      ok: false,
+      outcome: 'rejected',
+      error: 'tradezero_rejected',
+      message: 'TradeZero refused: <b>x</b> unavailable',
+    },
+  });
+  await setInput('[data-locates-symbol]', 'NOPE');
+  await setInput('[data-locates-shares]', '200');
+  await p.click('[data-locates-quote]');
+  await p.waitForSelector('[data-locates-error][data-locates-outcome="rejected"]');
+  assert.equal(
+    await p.$eval('[data-locates-error]', (el) => el.textContent.trim()),
+    'TradeZero refused: <b>x</b> unavailable',
+  );
+  assert.equal(await p.$('[data-locates-error] b'), null, '<b>x</b> in error must not be parsed as HTML');
+
+  // Offer row `text` containing <b>x</b> renders literally under the row.
+  state.quoteHandler = async (body) => ({
+    status: 200,
+    body: { ok: true, kind: 'quoted', quoteReqId: 'rbl-q6r', symbol: body.symbol, quantity: body.quantity },
+  });
+  state.offersHandler = async () => ({
+    status: 200,
+    body: {
+      ok: true,
+      quoteReqId: 'rbl-q6r',
+      symbol: 'REJR',
+      quantity: 200,
+      state: 'rejected',
+      keepPolling: false,
+      hasPendingSibling: false,
+      offers: [
+        {
+          id: 'rbl-q6r',
+          kind: 'Locate',
+          rawLocateType: 2,
+          status: 'rejected',
+          rawStatus: 56,
+          pricePerShare: null,
+          totalCost: null,
+          quantity: 200,
+          text: 'Desk says <b>x</b> restricted',
+        },
+      ],
+    },
+  });
+  await setInput('[data-locates-symbol]', 'REJR');
+  await setInput('[data-locates-shares]', '200');
+  await p.click('[data-locates-quote]');
+  await p.waitForSelector('[data-locates-reason]');
+  assert.equal(
+    await p.$eval('[data-locates-reason]', (el) => el.textContent.trim()),
+    'Desk says <b>x</b> restricted',
+  );
+  assert.equal(await p.$('[data-locates-reason] b'), null, '<b>x</b> in offer text must not be parsed as HTML');
+
+  // 7. Double click on Confirm sends one request + Escape is ignored while accept is in flight.
+  const accept7Arrived = deferred();
+  const accept7Gate = deferred();
+  state.quoteHandler = async (body) => ({
+    status: 200,
+    body: { ok: true, kind: 'quoted', quoteReqId: 'rbl-q7', symbol: body.symbol, quantity: body.quantity },
+  });
+  state.offersHandler = async () => ({
+    status: 200,
+    body: {
+      ok: true,
+      quoteReqId: 'rbl-q7',
+      symbol: 'DBL',
+      quantity: 300,
+      state: 'offered',
+      keepPolling: false,
+      hasPendingSibling: false,
+      offers: [
+        {
+          id: 'rbl-q7',
+          kind: 'Locate',
+          rawLocateType: 2,
+          status: 'offered',
+          rawStatus: 65,
+          pricePerShare: 0.05,
+          totalCost: 15,
+          quantity: 300,
+          text: null,
+        },
+      ],
+    },
+  });
+  state.acceptHandler = async () => {
+    accept7Arrived.resolve();
+    await accept7Gate.promise;
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        status: 'accepted',
+        quoteReqId: 'rbl-q7',
+        acceptId: 'rbl-q7',
+        offer: {
+          id: 'rbl-q7',
+          kind: 'Locate',
+          rawLocateType: 2,
+          status: 'filled',
+          rawStatus: 50,
+          pricePerShare: 0.05,
+          totalCost: 15,
+          quantity: 300,
+          text: null,
+        },
+      },
+    };
+  };
+  await setInput('[data-locates-symbol]', 'DBL');
+  await setInput('[data-locates-shares]', '300');
+  await p.click('[data-locates-quote]');
+  await p.waitForSelector('[data-locates-accept="rbl-q7"]');
+  await p.click('[data-locates-accept="rbl-q7"]');
+  await p.waitForSelector('[data-locates-accept-confirm="rbl-q7"]');
+  await p.evaluate(() => {
+    const btn = document.querySelector('[data-locates-accept-confirm="rbl-q7"]');
+    btn.click();
+    btn.click();
+  });
+  await accept7Arrived.promise;
+  // Escape while accept is in flight must be ignored (confirm UI remains mounted & disabled).
+  await p.keyboard.press('Escape');
+  assert.ok(await p.$('[data-locates-accept-confirm="rbl-q7"]'), 'Escape ignored while accept is in flight');
+  accept7Gate.resolve();
+  await p.waitForSelector('[data-locates-accepted]');
+
+  // 8. Price changed reply updates the row, shows server message, removes Accept from ALL rows of
+  //    that quote (including .SU sibling), and never sends a second accept request.
+  state.quoteHandler = async (body) => ({
+    status: 200,
+    body: { ok: true, kind: 'quoted', quoteReqId: 'rbl-q8', symbol: body.symbol, quantity: body.quantity },
+  });
+  state.offersHandler = async () => ({
+    status: 200,
+    body: {
+      ok: true,
+      quoteReqId: 'rbl-q8',
+      symbol: 'PRC',
+      quantity: 300,
+      state: 'offered',
+      keepPolling: true,
+      hasPendingSibling: false,
+      offers: [
+        {
+          id: 'rbl-q8',
+          kind: 'Locate',
+          rawLocateType: 2,
+          status: 'offered',
+          rawStatus: 65,
+          pricePerShare: 0.04,
+          totalCost: 12,
+          quantity: 300,
+          text: null,
+        },
+        {
+          id: 'rbl-q8.SU',
+          kind: 'SingleUse',
+          rawLocateType: 4,
+          status: 'offered',
+          rawStatus: 65,
+          pricePerShare: 0.03,
+          totalCost: 9,
+          quantity: 300,
+          text: null,
+        },
+      ],
+    },
+  });
+  state.acceptHandler = async () => ({
+    status: 409,
+    body: {
+      ok: false,
+      outcome: 'not_sent',
+      error: 'price_changed',
+      priceChanged: true,
+      pricePerShare: 0.06,
+      message: 'Offer price changed since you reviewed it. Request a new quote.',
+    },
+  });
+  await setInput('[data-locates-symbol]', 'PRC');
+  await setInput('[data-locates-shares]', '300');
+  await p.click('[data-locates-quote]');
+  await p.waitForSelector('[data-locates-accept="rbl-q8"]');
+  await p.waitForSelector('[data-locates-accept="rbl-q8.SU"]');
+  await p.click('[data-locates-accept="rbl-q8"]');
+  await p.waitForSelector('[data-locates-accept-confirm="rbl-q8"]');
+  await p.click('[data-locates-accept-confirm="rbl-q8"]');
+  await p.waitForSelector('[data-locates-error]');
+  assert.equal(
+    await p.$eval('[data-locates-error]', (el) => el.textContent.trim()),
+    'Offer price changed since you reviewed it. Request a new quote.',
+  );
+  assert.equal(await p.$('[data-locates-accept-confirm]'), null, 'confirmation closed on priceChanged');
+  assert.equal(await p.$('[data-locates-accept="rbl-q8"]'), null, 'Accept removed on base row after priceChanged');
+  assert.equal(await p.$('[data-locates-accept="rbl-q8.SU"]'), null, 'Accept removed on .SU sibling after priceChanged');
+  const updatedRowText = await p.$eval('[data-locates-offer="rbl-q8"]', (el) => el.textContent);
+  assert.match(updatedRowText, /\$0\.06/, 'row displays updated per-share price');
+  assert.match(updatedRowText, /\$18\.00/, 'row displays updated total cost');
+
+  // 9. 429 backoff: first offers poll gets 429, waits ~3 s, continues and receives Offered row.
+  const poll9Times = [];
+  state.quoteHandler = async (body) => ({
+    status: 200,
+    body: { ok: true, kind: 'quoted', quoteReqId: 'rbl-q9', symbol: body.symbol, quantity: body.quantity },
+  });
+  state.offersHandler = async () => {
+    poll9Times.push(Date.now());
+    if (poll9Times.length === 1) {
+      return { status: 429, body: { ok: false, rateLimited: true, message: 'Slow down' } };
+    }
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        quoteReqId: 'rbl-q9',
+        symbol: 'RLM',
+        quantity: 300,
+        state: 'offered',
+        keepPolling: false,
+        hasPendingSibling: false,
+        offers: [
+          {
+            id: 'rbl-q9',
+            kind: 'Locate',
+            rawLocateType: 2,
+            status: 'offered',
+            rawStatus: 65,
+            pricePerShare: 0.04,
+            totalCost: 12,
+            quantity: 300,
+            text: null,
+          },
+        ],
+      },
+    };
+  };
+  await setInput('[data-locates-symbol]', 'RLM');
+  await setInput('[data-locates-shares]', '300');
+  await p.click('[data-locates-quote]');
+  await p.waitForSelector('[data-locates-accept="rbl-q9"]', { timeout: 8000 });
+  assert.equal(poll9Times.length, 2, 'polled once on 429 then succeeded on second poll');
+  assert.ok(
+    poll9Times[1] - poll9Times[0] >= 2500,
+    `429 backoff should wait ~3 s (observed ${poll9Times[1] - poll9Times[0]} ms)`,
+  );
+
+  // 10. Lifted warning survives a desk refresh that turns canLocate false mid-accept (accept never aborted).
+  const accept10Arrived = deferred();
+  const accept10Gate = deferred();
+  state.quoteHandler = async (body) => ({
+    status: 200,
+    body: { ok: true, kind: 'quoted', quoteReqId: 'rbl-q10', symbol: body.symbol, quantity: body.quantity },
+  });
+  state.offersHandler = async () => ({
+    status: 200,
+    body: {
+      ok: true,
+      quoteReqId: 'rbl-q10',
+      symbol: 'UNC',
+      quantity: 300,
+      state: 'offered',
+      keepPolling: false,
+      hasPendingSibling: false,
+      offers: [
+        {
+          id: 'rbl-q10',
+          kind: 'Locate',
+          rawLocateType: 2,
+          status: 'offered',
+          rawStatus: 65,
+          pricePerShare: 0.04,
+          totalCost: 12,
+          quantity: 300,
+          text: null,
+        },
+      ],
+    },
+  });
+  state.acceptHandler = async () => {
+    accept10Arrived.resolve();
+    await accept10Gate.promise;
+    return {
+      status: 401,
+      body: {
+        ok: false,
+        outcome: 'not_confirmed',
+        error: 'reconnect_required',
+        reconnect: true,
+        message: 'We could not confirm this locate. Check your TradeZero account before you quote again.',
+      },
+    };
+  };
+  await setInput('[data-locates-symbol]', 'UNC');
+  await setInput('[data-locates-shares]', '300');
+  await p.click('[data-locates-quote]');
+  await p.waitForSelector('[data-locates-accept="rbl-q10"]');
+  await p.click('[data-locates-accept="rbl-q10"]');
+  await p.waitForSelector('[data-locates-accept-confirm="rbl-q10"]');
+  await p.click('[data-locates-accept-confirm="rbl-q10"]');
+  await accept10Arrived.promise;
+
+  // Turn canLocate false mid-accept so LocatesPanel unmounts before accept resolves.
+  state.desk = makeDeskPayload({ accountType: 'Live', canLocate: false, accountId: 'TZ-LIVE-1', generation: 'gen-live-1' });
+  await triggerDeskRefresh();
+  await p.waitForFunction(() => document.querySelector('[data-desk-locates]') === null, { timeout: 5000 });
+
+  accept10Gate.resolve();
+  await p.waitForSelector('[data-locates-not-confirmed]', { timeout: 5000 });
+  const warnText = await p.$eval('[data-locates-not-confirmed]', (el) => el.textContent);
+  assert.match(warnText, /We could not confirm this locate\./);
+  assert.match(warnText, /Reconnect TradeZero above\./);
+
+  // Another desk refresh + remounting LocatesPanel does NOT clear the lifted warning.
+  state.desk = makeDeskPayload({ accountType: 'Live', canLocate: true, accountId: 'TZ-LIVE-1', generation: 'gen-live-2' });
+  await triggerDeskRefresh();
+  await p.waitForSelector('[data-desk-locates]', { timeout: 5000 });
+  assert.ok(await p.$('[data-locates-not-confirmed]'), 'lifted warning survives generation change & remount');
+  // Prefill from scenario 3 was cleared when consumed -> remount starts with empty symbol.
+  assert.equal(await p.$eval('[data-locates-symbol]', (el) => el.value), '', 'cleared ticket prefill is not re-applied on remount');
+  await p.click('[data-locates-not-confirmed-dismiss]');
+  await p.waitForFunction(() => document.querySelector('[data-locates-not-confirmed]') === null);
+
+  // 11. Accept resolving as accepted AFTER the panel unmounted delivers to lifted notice area.
+  const accept11Arrived = deferred();
+  const accept11Gate = deferred();
+  state.quoteHandler = async (body) => ({
+    status: 200,
+    body: { ok: true, kind: 'quoted', quoteReqId: 'rbl-q11', symbol: body.symbol, quantity: body.quantity },
+  });
+  state.offersHandler = async () => ({
+    status: 200,
+    body: {
+      ok: true,
+      quoteReqId: 'rbl-q11',
+      symbol: 'UNM',
+      quantity: 300,
+      state: 'offered',
+      keepPolling: false,
+      hasPendingSibling: false,
+      offers: [
+        {
+          id: 'rbl-q11',
+          kind: 'Locate',
+          rawLocateType: 2,
+          status: 'offered',
+          rawStatus: 65,
+          pricePerShare: 0.04,
+          totalCost: 12,
+          quantity: 300,
+          text: null,
+        },
+      ],
+    },
+  });
+  state.acceptHandler = async () => {
+    accept11Arrived.resolve();
+    await accept11Gate.promise;
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        status: 'accepted',
+        quoteReqId: 'rbl-q11',
+        acceptId: 'rbl-q11',
+        offer: {
+          id: 'rbl-q11',
+          kind: 'Locate',
+          rawLocateType: 2,
+          status: 'filled',
+          rawStatus: 50,
+          pricePerShare: 0.04,
+          totalCost: 12,
+          quantity: 300,
+          text: null,
+        },
+      },
+    };
+  };
+  await setInput('[data-locates-symbol]', 'UNM');
+  await setInput('[data-locates-shares]', '300');
+  await p.click('[data-locates-quote]');
+  await p.waitForSelector('[data-locates-accept="rbl-q11"]');
+  await p.click('[data-locates-accept="rbl-q11"]');
+  await p.waitForSelector('[data-locates-accept-confirm="rbl-q11"]');
+  await p.click('[data-locates-accept-confirm="rbl-q11"]');
+  await accept11Arrived.promise;
+
+  state.desk = makeDeskPayload({ accountType: 'Live', canLocate: false, accountId: 'TZ-LIVE-1', generation: 'gen-live-2' });
+  await triggerDeskRefresh();
+  await p.waitForFunction(() => document.querySelector('[data-desk-locates]') === null, { timeout: 5000 });
+
+  accept11Gate.resolve();
+  await p.waitForSelector('[data-locates-accepted]', { timeout: 5000 });
+  assert.match(await p.$eval('[data-locates-accepted]', (el) => el.textContent), /Locate accepted: 300 UNM\./);
+  await p.click('[data-locates-accepted-dismiss]');
+  await p.waitForFunction(() => document.querySelector('[data-locates-accepted]') === null);
+
+  // Final assertion over ALL recorded requests across the entire run.
+  const allAccepts = state.allRequests.filter((r) => r.path === '/api/trading-desk/tradezero/locates/accept');
+  const acceptsFor = (qId) => allAccepts.filter((r) => r.body?.quoteReqId === qId);
+  assert.equal(acceptsFor('rbl-q4').length, 1, 'scenario 4 sent exactly one accept request');
+  assert.equal(acceptsFor('rbl-q7').length, 1, 'scenario 7 (double click) sent exactly one accept request');
+  assert.equal(acceptsFor('rbl-q8').length, 1, 'scenario 8 (price changed) sent exactly one accept request');
+  assert.equal(acceptsFor('rbl-q10').length, 1, 'scenario 10 (unmount not_confirmed) sent exactly one accept request');
+  assert.equal(acceptsFor('rbl-q11').length, 1, 'scenario 11 (unmount accepted) sent exactly one accept request');
+  assert.equal(allAccepts.length, 5, 'total accept requests across all scenarios');
+
+  assert.deepEqual(pageErrors, []);
+  console.log('Trading Desk Locates browser checks passed (11/11 scenarios under StrictMode).');
+} catch (err) {
+  console.error(err);
+  process.exitCode = 1;
+} finally {
+  server.closeAllConnections();
+  await browser?.close();
+  await new Promise((r) => server.close(r));
+  await rm(dir, { recursive: true, force: true });
+}
