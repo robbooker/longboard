@@ -9,6 +9,8 @@ export interface WebinarConfig {
   registrationOpen: boolean;
   /** Google tag for this webinar's pages (sign-ups are reported to it). */
   googleTagId: string | null;
+  /** Meta (Facebook) Pixel for this webinar's pages. */
+  metaPixelId: string | null;
 }
 
 export const TIME_TBA_LABEL = "Time to be announced";
@@ -23,4 +25,5 @@ export const SECOND_PAYCHECK_WEBINAR: WebinarConfig = {
   joinPath: "/join/webinar?stage=1",
   registrationOpen: true,
   googleTagId: "G-B2XNPMDPJT",
+  metaPixelId: "1828127695082775",
 };

@@ -12,6 +12,7 @@ const NULL_TIME_CONFIG: WebinarConfig = {
   joinPath: "/join/webinar?stage=1",
   registrationOpen: true,
   googleTagId: null,
+  metaPixelId: null,
 };
 
 const SET_TIME_CONFIG: WebinarConfig = {
@@ -24,6 +25,7 @@ const SET_TIME_CONFIG: WebinarConfig = {
   joinPath: "/join/webinar?stage=1",
   registrationOpen: true,
   googleTagId: null,
+  metaPixelId: null,
 };
 
 describe("webinar ICS calendar builder", () => {

@@ -174,6 +174,10 @@ export default function WebinarRegistrationForm({ config }: { config: WebinarCon
           const w = window as unknown as { gtag?: (...args: unknown[]) => void };
           w.gtag?.("event", "sign_up", { send_to: config.googleTagId, method: "webinar" });
         }
+        if (config.metaPixelId) {
+          const w = window as unknown as { fbq?: (...args: unknown[]) => void };
+          w.fbq?.("track", "CompleteRegistration", { content_name: config.slug });
+        }
         setSuccess({ firstName: normalizedName, emailed: Boolean(body.emailed) });
         return;
       }
