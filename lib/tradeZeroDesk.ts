@@ -25,6 +25,7 @@ export type DeskTradeZeroMeta = {
   generation: string | null;
   accounts: TradeZeroAccountSummary[];
   source: "tradezero" | "home-computer" | "sample";
+  canLocate?: boolean;
 };
 
 export type LoadedTradeZeroDeskOk = {

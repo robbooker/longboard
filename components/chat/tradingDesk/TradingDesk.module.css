@@ -973,3 +973,166 @@
   .ticketSubmitWrap { width: 100%; }
   .reviewBtn { width: 100%; }
 }
+
+/* Short locates panel (live TradeZero accounts only). */
+@container desk (min-width: 2300px) {
+  .tables > [data-desk-locates] {
+    grid-column: 1 / -1;
+  }
+}
+.locatesCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--desk-radius);
+  background: var(--chat-panel);
+}
+.locatesLiveOnly {
+  margin: 0;
+  color: var(--chat-muted);
+  font-size: 12.5px;
+}
+.locatesForm {
+  display: grid;
+  grid-template-columns: minmax(110px, 160px) minmax(110px, 150px) auto;
+  gap: 10px 12px;
+  align-items: end;
+}
+.locatesSubmitWrap {
+  display: flex;
+  align-items: center;
+}
+.locatesOffersFrame {
+  min-height: 124px;
+}
+.locatesOffersTable {
+  table-layout: fixed;
+  min-width: 960px;
+}
+.locatesColType { width: 104px; }
+.locatesColShares { width: 76px; }
+.locatesColPrice { width: 112px; }
+.locatesColTotal { width: 96px; }
+.locatesColStatus { width: 192px; }
+.locatesColAction { width: 380px; }
+.locatesOffersTable .confirmInline {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+.locatesOffersTable .inlineBtn {
+  padding: 3px 10px;
+  font-size: 11.5px;
+}
+.locatesOfferRow > td {
+  height: 42px;
+  box-sizing: border-box;
+  border-bottom: 1px solid color-mix(in srgb, var(--chat-line) 70%, transparent);
+}
+.locatesOffersTable tbody tr.locatesOfferRow:last-child > td {
+  border-bottom: 1px solid color-mix(in srgb, var(--chat-line) 70%, transparent);
+}
+.locatesStatusCell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.status[data-locate-status="offered"]::before { background: var(--chat-palm); }
+.status[data-locate-status="filled"]::before { background: var(--desk-up); }
+.status[data-locate-status="pending"] { color: var(--chat-muted); }
+.status[data-locate-status="pending"]::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--chat-muted);
+}
+.status[data-locate-status="expired"],
+.status[data-locate-status="canceled"],
+.status[data-locate-status="unknown"] { color: var(--chat-muted); }
+.status[data-locate-status="expired"]::before,
+.status[data-locate-status="canceled"]::before,
+.status[data-locate-status="unknown"]::before { background: var(--chat-muted); }
+.status[data-locate-status="rejected"] { color: var(--desk-down); }
+.status[data-locate-status="rejected"]::before { background: var(--desk-down); }
+.locatesAcceptBtn {
+  padding: 3px 12px;
+  border: 1px solid var(--chat-palm);
+  border-radius: var(--ui-radius-pill, 999px);
+  background: color-mix(in srgb, var(--chat-palm) 16%, transparent);
+  color: var(--chat-text);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.locatesAcceptBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chat-palm) 28%, transparent);
+}
+.locatesAcceptBtn:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 2px;
+}
+.locatesAcceptBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.locatesReasonRow > td {
+  padding-top: 4px;
+  padding-bottom: 8px;
+  white-space: normal;
+  background: color-mix(in srgb, var(--desk-down) 6%, transparent);
+}
+.locatesReasonText {
+  color: var(--chat-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.locatesErrorBody {
+  overflow-wrap: anywhere;
+}
+.locatesInventorySection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid color-mix(in srgb, var(--chat-line) 70%, transparent);
+}
+.locatesSubheading {
+  margin: 0;
+  color: var(--chat-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.locatesTotalCosts {
+  margin: 0;
+  color: var(--chat-muted);
+  font-size: 12px;
+}
+.locateTicketLinkRow {
+  display: flex;
+  align-items: center;
+}
+.locateTicketLink {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--chat-palm);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.locateTicketLink:hover,
+.locateTicketLink:focus-visible {
+  color: var(--chat-text);
+  outline: none;
+}
+@container desk (max-width: 480px) {
+  .locatesCard { padding: 12px; }
+  .locatesForm { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .locatesSubmitWrap { grid-column: 1 / -1; }
+  .locatesSubmitWrap .reviewBtn { width: 100%; }
+}
