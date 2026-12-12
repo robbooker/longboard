@@ -22,6 +22,15 @@ export default function WebinarLanding({
         <section className={styles.heroSection} aria-labelledby="webinar-hero-heading">
           <div className={styles.heroGrid}>
             <div className={styles.heroCopy}>
+              {HOST_HEADSHOT_PATH && (
+                <p className={styles.heroHost}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={HOST_HEADSHOT_PATH} alt="" className={styles.heroHostPhoto} width={148} height={148} />
+                  <span className={styles.heroHostText}>
+                    <span>Hosted by</span> <b>Rob Booker</b>
+                  </span>
+                </p>
+              )}
               <p className={styles.eyebrow}>
                 <span className={styles.eyebrowDot} aria-hidden="true" />
                 LIMITED-TIME BRIEFING • PREMIERES {config.dateLabel.toUpperCase()}
