@@ -73,7 +73,8 @@ describe("WebinarPage render", () => {
     expect(decoded).toContain("Reserve my seat for Wednesday →");
     expect(decoded).toContain("Available for a limited time only.");
     expect(decoded).toContain("Save my free seat for Wednesday →");
-    expect(decoded).toContain(">RB<");
+    expect(rawHtml).toContain('src="/webinar/rob-booker.jpg"');
+    expect(rawHtml).toContain('alt="Rob Booker"');
     expect(rawHtml).toContain('name="wb_hp"');
     expect(rawHtml).not.toContain('name="company"');
     expect(rawHtml).not.toContain(">Company<");

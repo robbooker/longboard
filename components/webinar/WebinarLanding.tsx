@@ -5,7 +5,7 @@ import WebinarStickyBars from "./WebinarStickyBars";
 import styles from "./WebinarLanding.module.css";
 
 /** Set to a local public path (e.g. "/images/rob-booker.jpg") once the host photo is ready. */
-export const HOST_HEADSHOT_PATH: string | null = null;
+export const HOST_HEADSHOT_PATH: string | null = "/webinar/rob-booker.jpg";
 
 export default function WebinarLanding({
   config = SECOND_PAYCHECK_WEBINAR,
