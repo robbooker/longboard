@@ -1,0 +1,447 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { normalizeEmail } from "@/lib/memberAccess";
+import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/members/welcome";
+import { defaultWebinarRateLimiter, type WebinarRateLimiter } from "@/lib/webinar/rateLimit";
+import { SECOND_PAYCHECK_WEBINAR, TIME_TBA_LABEL, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
+
+export const MAX_FIRST_NAME_LEN = 60;
+export const MAX_TRACKING_LEN = 200;
+export const MAX_CONFIRMATION_EMAILS_PER_HOUR = 500;
+
+export const WEBINAR_EMAIL_RISK_LINE =
+  "Standard Risk Disclosure: Trading micro-cap and small-cap stocks involves substantial risk of loss and is not suitable for every investor.";
+
+const CONTROL_OR_LINE_BREAK_RE = /[\u0000-\u001F\u007F-\u009F\u2028\u2029]/;
+const ALLOWED_FIRST_NAME_RE = /^[\p{L}\p{M} .'\u2019-]+$/u;
+const HAS_LETTER_RE = /\p{L}/u;
+const URL_LIKE_RE = /(?:https?:\/\/|www\.|\b[a-z0-9-]+\.[a-z]{2,}\b)/i;
+
+export interface RegistrationTracking {
+  utm_source: string | null;
+  utm_medium: string | null;
+  utm_campaign: string | null;
+  utm_content: string | null;
+  utm_term: string | null;
+  referrer: string | null;
+}
+
+export interface UpsertRegistrationInput extends RegistrationTracking {
+  webinarSlug: string;
+  firstName: string;
+  email: string;
+  flagged: boolean;
+}
+
+export interface SavedRegistration {
+  id: string;
+  confirmationSentAt: string | null;
+  flagged: boolean;
+}
+
+export interface WebinarRegistrationStore {
+  upsertRegistration(input: UpsertRegistrationInput): Promise<SavedRegistration>;
+  countConfirmationsSentSince(webinarSlug: string, sinceIso: string): Promise<number>;
+  claimConfirmationSend(id: string, claimedAtIso: string): Promise<boolean>;
+  releaseConfirmationClaim(id: string): Promise<void>;
+}
+
+export type RegisterReply =
+  | { status: 200; body: { ok: true; emailed: boolean } }
+  | { status: 400 | 409 | 429 | 503; body: { ok: false; error: string; message: string } };
+
+export type RegisterDeps = {
+  config?: WebinarConfig;
+  store: WebinarRegistrationStore;
+  rateLimiter?: WebinarRateLimiter;
+  mailer?: Mailer;
+  siteUrl?: () => string;
+  now?: () => Date;
+  maxEmailsPerHour?: number;
+};
+
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * Strip lone surrogates and C0/DEL/C1 control characters, trim, and slice by Unicode code points.
+ */
+export function sanitizeCodePoints(value: string, maxCodePoints = MAX_TRACKING_LEN): string {
+  const cleaned: string[] = [];
+  for (const ch of Array.from(value)) {
+    const cp = ch.codePointAt(0);
+    if (cp === undefined) continue;
+    if ((cp >= 0xd800 && cp <= 0xdfff) || cp <= 0x1f || (cp >= 0x7f && cp <= 0x9f)) {
+      continue;
+    }
+    cleaned.push(ch);
+  }
+  const trimmed = cleaned.join("").trim();
+  return Array.from(trimmed).slice(0, maxCodePoints).join("");
+}
+
+/**
+ * Validate and normalize a webinar registrant's first name:
+ * - rejects control characters / newlines / lone surrogates
+ * - trims and collapses inner spaces
+ * - accepts only Unicode letters & combining marks, spaces, '.', '\'', '’', '-'
+ * - rejects URL-like strings
+ * - 1–60 characters
+ */
+export function parseWebinarFirstName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  if (CONTROL_OR_LINE_BREAK_RE.test(value)) return null;
+  for (const ch of Array.from(value)) {
+    const cp = ch.codePointAt(0);
+    if (cp !== undefined && cp >= 0xd800 && cp <= 0xdfff) return null;
+  }
+  const normalized = value.trim().replace(/ +/g, " ");
+  const len = Array.from(normalized).length;
+  if (len < 1 || len > MAX_FIRST_NAME_LEN) return null;
+  if (!ALLOWED_FIRST_NAME_RE.test(normalized)) return null;
+  if (!HAS_LETTER_RE.test(normalized)) return null;
+  if (URL_LIKE_RE.test(normalized)) return null;
+  return normalized;
+}
+
+function sanitizeTrackingValue(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const cleaned = sanitizeCodePoints(value, MAX_TRACKING_LEN);
+  return cleaned || null;
+}
+
+/** Store only origin + pathname of an http(s) referrer (never query string or fragment). */
+export function sanitizeReferrer(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const preCleaned = sanitizeCodePoints(value, 2048);
+  if (!preCleaned) return null;
+  try {
+    const parsed = new URL(preCleaned);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    const stripped = sanitizeCodePoints(`${parsed.origin}${parsed.pathname}`, MAX_TRACKING_LEN);
+    return stripped || null;
+  } catch {
+    return null;
+  }
+}
+
+export function extractTracking(payload: Record<string, unknown>): RegistrationTracking {
+  return {
+    utm_source: sanitizeTrackingValue(payload.utm_source),
+    utm_medium: sanitizeTrackingValue(payload.utm_medium),
+    utm_campaign: sanitizeTrackingValue(payload.utm_campaign),
+    utm_content: sanitizeTrackingValue(payload.utm_content),
+    utm_term: sanitizeTrackingValue(payload.utm_term),
+    referrer: sanitizeReferrer(payload.referrer),
+  };
+}
+
+export function buildWebinarJoinUrl(joinPath: string, siteUrl: () => string = chatUrl): string {
+  const base = siteUrl().replace(/\/+$/, "");
+  const path = joinPath.startsWith("/") ? joinPath : `/${joinPath}`;
+  return `${base}${path}`;
+}
+
+export function buildWebinarConfirmationEmail(
+  firstName: string,
+  config: WebinarConfig,
+  siteUrl: () => string = chatUrl,
+): Omit<Mail, "to"> {
+  const subject = `You're registered: ${config.title}`;
+  const timeText = config.timeLabel ?? TIME_TBA_LABEL;
+  const joinUrl = buildWebinarJoinUrl(config.joinPath, siteUrl);
+
+  const text = [
+    `Hi ${firstName},`,
+    "",
+    `Your seat is reserved for ${config.title}.`,
+    "",
+    `Date: ${config.dateLabel}`,
+    `Time: ${timeText}`,
+    "",
+    `On the day, join here: ${joinUrl}`,
+    "",
+    WEBINAR_EMAIL_RISK_LINE,
+  ].join("\n");
+
+  const html = `<!doctype html><html><body style="margin:0;padding:0;background:#fff4e8">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff4e8;padding:32px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:540px;background:#fffaf3;border:1px solid #dbc4b4;border-radius:4px">
+<tr><td style="padding:32px 32px 24px;font-family:Georgia,serif;color:#17211f">
+<p style="margin:0 0 14px;font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:#9b2c26">Limited-Time Briefing</p>
+<h1 style="margin:0 0 18px;font-size:24px;line-height:1.25;font-weight:600">${escapeHtml(config.title)}</h1>
+<p style="margin:0 0 14px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">Hi ${escapeHtml(firstName)},</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">Your seat is reserved for ${escapeHtml(config.title)}.</p>
+<p style="margin:0 0 6px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif"><strong>Date:</strong> ${escapeHtml(config.dateLabel)}</p>
+<p style="margin:0 0 18px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif"><strong>Time:</strong> ${escapeHtml(timeText)}</p>
+<p style="margin:0 0 22px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">On the day, join here:<br><a href="${escapeHtml(joinUrl)}" style="color:#9b2c26;word-break:break-all">${escapeHtml(joinUrl)}</a></p>
+<p style="margin:0;padding-top:16px;border-top:1px solid #dbc4b4;font-size:12px;line-height:1.55;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(WEBINAR_EMAIL_RISK_LINE)}</p>
+</td></tr></table></td></tr></table></body></html>`;
+
+  return { subject, text, html, tag: "webinar-registration" };
+}
+
+type ExistingRow = {
+  id: string;
+  confirmation_sent_at: string | null;
+  flagged: boolean;
+  utm_source: string | null;
+  utm_medium: string | null;
+  utm_campaign: string | null;
+  utm_content: string | null;
+  utm_term: string | null;
+  referrer: string | null;
+};
+
+type SavedRow = {
+  id: string;
+  confirmation_sent_at: string | null;
+  flagged: boolean;
+};
+
+export function supabaseWebinarRegistrationStore(
+  db: SupabaseClient,
+  now: () => Date = () => new Date(),
+): WebinarRegistrationStore {
+  const updateExisting = async (
+    existing: ExistingRow,
+    input: UpsertRegistrationInput,
+    nowIso: string,
+  ): Promise<SavedRegistration> => {
+    const patch: Record<string, unknown> = {
+      first_name: input.firstName,
+      flagged: Boolean(existing.flagged || input.flagged),
+      updated_at: nowIso,
+    };
+    // Preserve first-touch attribution: only fill tracking columns that are currently null.
+    if (existing.utm_source === null && input.utm_source !== null) patch.utm_source = input.utm_source;
+    if (existing.utm_medium === null && input.utm_medium !== null) patch.utm_medium = input.utm_medium;
+    if (existing.utm_campaign === null && input.utm_campaign !== null) patch.utm_campaign = input.utm_campaign;
+    if (existing.utm_content === null && input.utm_content !== null) patch.utm_content = input.utm_content;
+    if (existing.utm_term === null && input.utm_term !== null) patch.utm_term = input.utm_term;
+    if (existing.referrer === null && input.referrer !== null) patch.referrer = input.referrer;
+
+    const updated = await db
+      .from("webinar_registrations")
+      .update(patch)
+      .eq("id", existing.id)
+      .select("id, confirmation_sent_at, flagged")
+      .single();
+
+    if (updated.error || !updated.data) throw new Error("registration_update_failed");
+    const row = updated.data as SavedRow;
+    return {
+      id: row.id,
+      confirmationSentAt: row.confirmation_sent_at,
+      flagged: Boolean(row.flagged),
+    };
+  };
+
+  const findExisting = async (webinarSlug: string, email: string): Promise<ExistingRow | null> => {
+    const res = await db
+      .from("webinar_registrations")
+      .select(
+        "id, confirmation_sent_at, flagged, utm_source, utm_medium, utm_campaign, utm_content, utm_term, referrer",
+      )
+      .eq("webinar_slug", webinarSlug)
+      .eq("email", email)
+      .maybeSingle();
+    if (res.error) throw new Error("registration_read_failed");
+    return (res.data as ExistingRow | null) ?? null;
+  };
+
+  return {
+    async upsertRegistration(input) {
+      const nowIso = now().toISOString();
+      const existing = await findExisting(input.webinarSlug, input.email);
+      if (existing) {
+        return updateExisting(existing, input, nowIso);
+      }
+
+      const inserted = await db
+        .from("webinar_registrations")
+        .insert({
+          webinar_slug: input.webinarSlug,
+          first_name: input.firstName,
+          email: input.email,
+          utm_source: input.utm_source,
+          utm_medium: input.utm_medium,
+          utm_campaign: input.utm_campaign,
+          utm_content: input.utm_content,
+          utm_term: input.utm_term,
+          referrer: input.referrer,
+          flagged: input.flagged,
+          updated_at: nowIso,
+        })
+        .select("id, confirmation_sent_at, flagged")
+        .single();
+
+      if (inserted.error) {
+        // Handle race where a concurrent request inserted the same (webinar_slug, email).
+        if (inserted.error.code === "23505") {
+          const concurrent = await findExisting(input.webinarSlug, input.email);
+          if (concurrent) return updateExisting(concurrent, input, nowIso);
+        }
+        throw new Error("registration_insert_failed");
+      }
+      if (!inserted.data) throw new Error("registration_insert_failed");
+
+      const row = inserted.data as SavedRow;
+      return {
+        id: row.id,
+        confirmationSentAt: row.confirmation_sent_at,
+        flagged: Boolean(row.flagged),
+      };
+    },
+
+    async countConfirmationsSentSince(webinarSlug, sinceIso) {
+      const { count, error } = await db
+        .from("webinar_registrations")
+        .select("id", { count: "exact", head: true })
+        .eq("webinar_slug", webinarSlug)
+        .gte("confirmation_sent_at", sinceIso);
+      if (error) throw new Error("confirmation_count_failed");
+      return count ?? 0;
+    },
+
+    async claimConfirmationSend(id, claimedAtIso) {
+      const { data, error } = await db
+        .from("webinar_registrations")
+        .update({ confirmation_sent_at: claimedAtIso, updated_at: claimedAtIso })
+        .eq("id", id)
+        .is("confirmation_sent_at", null)
+        .select("id");
+      if (error) throw new Error("confirmation_claim_failed");
+      return Array.isArray(data) && data.length > 0;
+    },
+
+    async releaseConfirmationClaim(id) {
+      const { error } = await db
+        .from("webinar_registrations")
+        .update({ confirmation_sent_at: null, updated_at: now().toISOString() })
+        .eq("id", id);
+      if (error) throw new Error("confirmation_release_failed");
+    },
+  };
+}
+
+/** Validate, rate-limit, store, and send confirmation email for a webinar registration. */
+export async function registerForWebinar(
+  rawBody: unknown,
+  clientIp: string,
+  deps: RegisterDeps,
+): Promise<RegisterReply> {
+  const config = deps.config ?? SECOND_PAYCHECK_WEBINAR;
+  if (!config.registrationOpen) {
+    return {
+      status: 409,
+      body: { ok: false, error: "registration_closed", message: "Registration is closed." },
+    };
+  }
+
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+    return {
+      status: 400,
+      body: { ok: false, error: "invalid_body", message: "Something went wrong. Please try again." },
+    };
+  }
+
+  const payload = rawBody as Record<string, unknown>;
+  const flagged = typeof payload.wb_hp === "string" && payload.wb_hp.trim().length > 0;
+
+  const firstName = parseWebinarFirstName(payload.firstName ?? payload.first_name);
+  if (!firstName) {
+    return {
+      status: 400,
+      body: { ok: false, error: "invalid_first_name", message: "Please enter your first name." },
+    };
+  }
+
+  const email = normalizeEmail(payload.email);
+  if (!email) {
+    return {
+      status: 400,
+      body: { ok: false, error: "invalid_email", message: "Please enter a valid email address." },
+    };
+  }
+
+  const limiter = deps.rateLimiter ?? defaultWebinarRateLimiter;
+  const limit = limiter.checkAndConsume(clientIp, email);
+  if (!limit.ok) {
+    return {
+      status: 429,
+      body: {
+        ok: false,
+        error: "rate_limited",
+        message: "Too many tries. Please wait a minute and try again.",
+      },
+    };
+  }
+
+  const tracking = extractTracking(payload);
+  let saved: SavedRegistration;
+  try {
+    saved = await deps.store.upsertRegistration({
+      webinarSlug: config.slug,
+      firstName,
+      email,
+      flagged,
+      ...tracking,
+    });
+  } catch {
+    return {
+      status: 503,
+      body: { ok: false, error: "unavailable", message: "Something went wrong. Please try again." },
+    };
+  }
+
+  // Honeypot-flagged submissions are stored with flagged = true; skip only the email.
+  if (flagged || saved.flagged) {
+    return { status: 200, body: { ok: true, emailed: false } };
+  }
+
+  // Repeat registration that already received a confirmation: return emailed:true without resending.
+  if (saved.confirmationSentAt !== null) {
+    return { status: 200, body: { ok: true, emailed: true } };
+  }
+
+  const now = deps.now?.() ?? new Date();
+  const maxPerHour = deps.maxEmailsPerHour ?? MAX_CONFIRMATION_EMAILS_PER_HOUR;
+  const oneHourAgoIso = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
+
+  let sentLastHour: number;
+  try {
+    sentLastHour = await deps.store.countConfirmationsSentSince(config.slug, oneHourAgoIso);
+  } catch {
+    return { status: 200, body: { ok: true, emailed: false } };
+  }
+  if (sentLastHour >= maxPerHour) {
+    return { status: 200, body: { ok: true, emailed: false } };
+  }
+
+  let claimed = false;
+  try {
+    claimed = await deps.store.claimConfirmationSend(saved.id, now.toISOString());
+  } catch {
+    return { status: 200, body: { ok: true, emailed: false } };
+  }
+  if (!claimed) {
+    // Another request already claimed confirmation_sent_at for this row.
+    return { status: 200, body: { ok: true, emailed: true } };
+  }
+
+  const mailer = deps.mailer ?? resendMailer;
+  const mail = buildWebinarConfirmationEmail(firstName, config, deps.siteUrl ?? chatUrl);
+  const sent = await mailer({ to: email, ...mail }).catch(() => ({ ok: false as const }));
+  if (!sent.ok) {
+    await deps.store.releaseConfirmationClaim(saved.id).catch(() => {});
+    return { status: 200, body: { ok: true, emailed: false } };
+  }
+
+  return { status: 200, body: { ok: true, emailed: true } };
+}

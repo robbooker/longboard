@@ -1,0 +1,53 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
+import { clientIpFromHeaders } from "@/lib/members/join";
+import { registerForWebinar, supabaseWebinarRegistrationStore } from "@/lib/webinar/register";
+import { SECOND_PAYCHECK_WEBINAR } from "@/lib/webinar/secondPaycheck";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const json = (body: unknown, status = 200) =>
+  NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
+
+export async function POST(request: NextRequest) {
+  if (!requestOriginAllowed(request)) {
+    return json(
+      { ok: false, error: "origin_not_allowed", message: "Something went wrong. Please try again." },
+      403,
+    );
+  }
+
+  if (!SECOND_PAYCHECK_WEBINAR.registrationOpen) {
+    return json(
+      { ok: false, error: "registration_closed", message: "Registration is closed." },
+      409,
+    );
+  }
+
+  let payload: unknown;
+  try {
+    payload = await request.json();
+  } catch {
+    return json(
+      { ok: false, error: "invalid_json", message: "Something went wrong. Please try again." },
+      400,
+    );
+  }
+
+  const db = createChatAdminClient();
+  if (!db) {
+    return json(
+      { ok: false, error: "unavailable", message: "Something went wrong. Please try again." },
+      503,
+    );
+  }
+
+  const clientIp = clientIpFromHeaders(request.headers);
+  const reply = await registerForWebinar(payload, clientIp, {
+    config: SECOND_PAYCHECK_WEBINAR,
+    store: supabaseWebinarRegistrationStore(db),
+  });
+
+  return json(reply.body, reply.status);
+}
