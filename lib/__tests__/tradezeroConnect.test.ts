@@ -802,6 +802,7 @@ describe("#612 cache, parallel reads, reconnect handling, account picker, and di
       accountId: "ACC-1",
       generation: GEN_1,
       source: "tradezero",
+      canLocate: true,
     });
     expect(deskJson.tradezero.accounts).toHaveLength(2);
 
@@ -965,6 +966,7 @@ describe("#612 cache, parallel reads, reconnect handling, account picker, and di
       connected: true,
       status: "reconnect",
       source: "sample",
+      canLocate: false,
     });
     expect(JSON.stringify(storedReconnectBody)).not.toContain("OWNERONLY");
     expect(readDeskSnapshotMock).not.toHaveBeenCalled();
@@ -991,6 +993,7 @@ describe("#612 cache, parallel reads, reconnect handling, account picker, and di
       connected: true,
       status: "reconnect",
       source: "sample",
+      canLocate: false,
     });
     expect(JSON.stringify(refreshReconnectBody)).not.toContain("OWNERONLY");
     expect(readDeskSnapshotMock).not.toHaveBeenCalled();
@@ -1012,7 +1015,7 @@ describe("#612 cache, parallel reads, reconnect handling, account picker, and di
     expect(ownerReconnectRes.status).toBe(200);
     const ownerReconnectBody = await ownerReconnectRes.json();
     expect(ownerReconnectBody.desk.sample).toBe(false);
-    expect(ownerReconnectBody.tradezero).toMatchObject({ status: "reconnect", source: "home-computer" });
+    expect(ownerReconnectBody.tradezero).toMatchObject({ status: "reconnect", source: "home-computer", canLocate: false });
     expect(ownerReconnectBody.desk.positions[0].symbol).toBe("OWNERONLY");
   });
 
@@ -1038,7 +1041,7 @@ describe("#612 cache, parallel reads, reconnect handling, account picker, and di
     expect(relayReadMock).not.toHaveBeenCalled();
     const disconnectedBody = await disconnectedRes.json();
     expect(disconnectedBody.desk.sample).toBe(true);
-    expect(disconnectedBody.tradezero).toMatchObject({ connected: false, status: "disconnected", source: "sample" });
+    expect(disconnectedBody.tradezero).toMatchObject({ connected: false, status: "disconnected", source: "sample", canLocate: false });
     expect(JSON.stringify(disconnectedBody)).not.toContain("ROB-LIVE-1");
 
     // Once the other admin connects their own account, the route reads OTHER's connection only
@@ -1078,6 +1081,7 @@ describe("#612 cache, parallel reads, reconnect handling, account picker, and di
       env: "paper",
       accountId: "OTHER-PAPER-1",
       source: "tradezero",
+      canLocate: false,
     });
     expect(ownBody.desk.account.dayPnl).toBe(42);
   });

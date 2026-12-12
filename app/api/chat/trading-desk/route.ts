@@ -4,7 +4,7 @@ import { isChatOwner } from "@/lib/chatOwner";
 import { deskFromTradeZero } from "@/lib/tradingDesk";
 import { sampleTradeZeroFeed } from "@/lib/tradingDeskSample";
 import { readDeskSnapshot } from "@/lib/tradingDeskStore";
-import { canConnectTradeZero, isTradeZeroConnectConfigured } from "@/lib/tradeZeroConnect";
+import { canConnectTradeZero, canUseTradeZeroLocates, isTradeZeroConnectConfigured } from "@/lib/tradeZeroConnect";
 import { loadTradeZeroDesk, type DeskTradeZeroMeta } from "@/lib/tradeZeroDesk";
 import { findUnconfirmedTradeZeroOrder, toUnconfirmedOrderSummary } from "@/lib/tradeZeroOrderLog";
 import type { TradeZeroUnconfirmedOrder } from "@/lib/tradeZeroOrders";
@@ -56,6 +56,7 @@ export async function GET() {
           generation: connection.generation,
           accounts: loaded.accounts,
           source: "tradezero",
+          canLocate: canUseTradeZeroLocates(auth),
         };
         return json({
           desk: loaded.desk,
@@ -76,6 +77,7 @@ export async function GET() {
         generation: connection.generation,
         accounts: [],
         source,
+        canLocate: false,
       };
       return json({
         desk: deskFromTradeZero(stored?.feed ?? sampleTradeZeroFeed(now)),
@@ -97,6 +99,7 @@ export async function GET() {
         generation: connection.generation,
         accounts: [],
         source,
+        canLocate: false,
       };
       return json({
         desk: deskFromTradeZero(stored?.feed ?? sampleTradeZeroFeed(now)),
@@ -118,6 +121,7 @@ export async function GET() {
     generation: null,
     accounts: [],
     source,
+    canLocate: false,
   };
   return json({
     desk: deskFromTradeZero(stored?.feed ?? sampleTradeZeroFeed(now)),
