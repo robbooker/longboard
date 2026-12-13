@@ -94,15 +94,29 @@ describe("WebinarPage render", () => {
   it("never leaks server-only media or offer URLs into the public landing page HTML", () => {
     SECOND_PAYCHECK_MEDIA.introVideoUrl = "https://secret-cdn.example.test/intro-private.mp4";
     SECOND_PAYCHECK_MEDIA.mainVideoUrl = "https://secret-cdn.example.test/main-private.mp4";
+    SECOND_PAYCHECK_MEDIA.mainVideoVerticalUrl = "https://secret-cdn.example.test/main-vertical-private.mp4";
     SECOND_PAYCHECK_MEDIA.offerUrl = "https://secret-offer.example.test/club-deal";
     SECOND_PAYCHECK_MEDIA.offerAtSeconds = 1234;
+    SECOND_PAYCHECK_MEDIA.offerAtSecondsVertical = 1111;
+    SECOND_PAYCHECK_MEDIA.captions = [
+      {
+        lang: "en",
+        label: "English",
+        introUrl: "https://secret-captions.example.test/intro-en.vtt",
+        mainUrl: "https://secret-captions.example.test/main-en.vtt",
+        mainVerticalUrl: "https://secret-captions.example.test/vertical-en.vtt",
+      },
+    ];
 
     const rawHtml = renderToStaticMarkup(createElement(WebinarPage));
     expect(rawHtml).not.toContain("secret-cdn.example.test");
     expect(rawHtml).not.toContain("intro-private.mp4");
     expect(rawHtml).not.toContain("main-private.mp4");
+    expect(rawHtml).not.toContain("main-vertical-private.mp4");
     expect(rawHtml).not.toContain("secret-offer.example.test");
     expect(rawHtml).not.toContain("club-deal");
+    expect(rawHtml).not.toContain("secret-captions.example.test");
+    expect(rawHtml).not.toContain("main-en.vtt");
   });
 
   it("ensures no client component under components/webinar/ imports server-only watch or media modules", () => {

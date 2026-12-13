@@ -10,19 +10,97 @@ import {
   type WebinarMediaConfig,
 } from "@/lib/webinar/secondPaycheckMedia";
 import {
+  AUTO_RESUME_COOLDOWN_MS,
+  BUFFER_SHOW_DELAY_MS,
+  BUFFER_STALL_TIMEOUT_MS,
+  CAPTION_BASE_BOTTOM_PHONE_PX,
+  CAPTION_BASE_BOTTOM_PX,
+  CAPTION_OFFER_GAP_PX,
+  CLIENT_FINAL_PROGRESS_THROTTLE_MS,
+  LOCAL_POSITION_WRITE_THROTTLE_MS,
   MAX_WATCH_POSITION_SECONDS,
-  SEEK_AHEAD_TOLERANCE_SECONDS,
-  clampSeekTarget,
+  PLAYBACK_WATCHDOG_TIMEOUT_MS,
+  RESUME_VERIFY_TOLERANCE_SECONDS,
+  SEEK_SNAP_TOLERANCE_SECONDS,
+  availableCaptionsForVideo,
+  captionUrlForVideo,
+  computeCaptionBottomPx,
+  decideSeekHandling,
+  decideVideoSourceLoad,
+  effectiveOfferTopPx,
+  evaluateAutoResume,
+  formatTimeRemaining,
+  isFatalPlayError,
+  nextExpectedPositionOnTimeUpdate,
+  nextMenuIndex,
+  offerAtSecondsForView,
+  oppositeWatchView,
+  pickDefaultCaptionLang,
+  pickDefaultView,
+  positionForViewSwitch,
+  shouldReapplyResumeSeek,
+  shouldSendClientFinalProgress,
+  shouldShowTapToContinue,
+  shouldSnapBack,
+  shouldTriggerPlaybackWatchdog,
+  shouldWriteLocalPosition,
+  type AutoResumeDecision,
+  type CaptionVideoTarget,
+  type VideoSourceLoadDecision,
   type WatchMediaPayload,
   type WatchPageData,
+  type WatchPhase,
+  type WatchView,
+  type WebinarCaptionChoice,
+  type WebinarCaptionLang,
+  type WebinarCaptionTrack,
 } from "@/lib/webinar/watchShared";
 
 export {
+  AUTO_RESUME_COOLDOWN_MS,
+  BUFFER_SHOW_DELAY_MS,
+  BUFFER_STALL_TIMEOUT_MS,
+  CAPTION_BASE_BOTTOM_PHONE_PX,
+  CAPTION_BASE_BOTTOM_PX,
+  CAPTION_OFFER_GAP_PX,
+  CLIENT_FINAL_PROGRESS_THROTTLE_MS,
+  LOCAL_POSITION_WRITE_THROTTLE_MS,
   MAX_WATCH_POSITION_SECONDS,
-  SEEK_AHEAD_TOLERANCE_SECONDS,
-  clampSeekTarget,
+  PLAYBACK_WATCHDOG_TIMEOUT_MS,
+  RESUME_VERIFY_TOLERANCE_SECONDS,
+  SEEK_SNAP_TOLERANCE_SECONDS,
+  availableCaptionsForVideo,
+  captionUrlForVideo,
+  computeCaptionBottomPx,
+  decideSeekHandling,
+  decideVideoSourceLoad,
+  effectiveOfferTopPx,
+  evaluateAutoResume,
+  formatTimeRemaining,
+  isFatalPlayError,
+  nextExpectedPositionOnTimeUpdate,
+  nextMenuIndex,
+  offerAtSecondsForView,
+  oppositeWatchView,
+  pickDefaultCaptionLang,
+  pickDefaultView,
+  positionForViewSwitch,
+  shouldReapplyResumeSeek,
+  shouldSendClientFinalProgress,
+  shouldShowTapToContinue,
+  shouldSnapBack,
+  shouldTriggerPlaybackWatchdog,
+  shouldWriteLocalPosition,
+  type AutoResumeDecision,
+  type CaptionVideoTarget,
+  type VideoSourceLoadDecision,
   type WatchMediaPayload,
   type WatchPageData,
+  type WatchPhase,
+  type WatchView,
+  type WebinarCaptionChoice,
+  type WebinarCaptionLang,
+  type WebinarCaptionTrack,
 };
 
 export const WATCH_COOKIE_NAME = "wb_watch";
@@ -266,21 +344,46 @@ export function supabaseWebinarWatchStore(db: SupabaseClient): WebinarWatchStore
   };
 }
 
+function safeNonNegativeSeconds(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+const ALLOWED_CAPTION_LANGS: readonly WebinarCaptionLang[] = ["en", "de", "es"];
+
+function sanitizeCaptionTracks(tracks: readonly WebinarCaptionTrack[] | undefined): WebinarCaptionTrack[] {
+  if (!Array.isArray(tracks)) return [];
+  const out: WebinarCaptionTrack[] = [];
+  for (const track of tracks) {
+    if (!track || !ALLOWED_CAPTION_LANGS.includes(track.lang)) continue;
+    const introUrl = safeHttpsUrl(track.introUrl);
+    const mainUrl = safeHttpsUrl(track.mainUrl);
+    const mainVerticalUrl = safeHttpsUrl(track.mainVerticalUrl);
+    if (!introUrl && !mainUrl && !mainVerticalUrl) continue;
+    const label = typeof track.label === "string" && track.label.trim() ? track.label.trim() : track.lang;
+    out.push({
+      lang: track.lang,
+      label,
+      introUrl,
+      mainUrl,
+      mainVerticalUrl,
+    });
+  }
+  return out;
+}
+
 export function buildWatchMediaPayload(
   media: WebinarMediaConfig,
   record: Pick<WatchRegistrationRecord, "maxPositionSeconds">,
 ): WatchMediaPayload {
-  const offerAt =
-    typeof media.offerAtSeconds === "number" && Number.isFinite(media.offerAtSeconds) && media.offerAtSeconds >= 0
-      ? media.offerAtSeconds
-      : null;
   return {
     introVideoUrl: safeHttpsUrl(media.introVideoUrl),
     mainVideoUrl: safeHttpsUrl(media.mainVideoUrl),
-    offerAtSeconds: offerAt,
+    mainVideoVerticalUrl: safeHttpsUrl(media.mainVideoVerticalUrl),
+    offerAtSeconds: safeNonNegativeSeconds(media.offerAtSeconds),
+    offerAtSecondsVertical: safeNonNegativeSeconds(media.offerAtSecondsVertical),
     offerUrl: safeHttpsUrl(media.offerUrl),
     offerLabel: media.offerLabel,
-    allowSeekAhead: Boolean(media.allowSeekAhead),
+    captions: sanitizeCaptionTracks(media.captions),
     resumeSeconds: Math.max(0, Math.min(MAX_WATCH_POSITION_SECONDS, record.maxPositionSeconds)),
   };
 }
