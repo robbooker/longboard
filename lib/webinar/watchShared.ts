@@ -12,6 +12,7 @@ export const LOCAL_POSITION_WRITE_THROTTLE_MS = 5_000;
 export const BUFFER_SHOW_DELAY_MS = 400;
 export const BUFFER_STALL_TIMEOUT_MS = 15_000;
 export const PLAYBACK_WATCHDOG_TIMEOUT_MS = 8_000;
+export const MAX_AUTO_WATCHDOG_RELOADS = 2;
 export const CAPTION_BASE_BOTTOM_PX = 16;
 export const CAPTION_BASE_BOTTOM_PHONE_PX = 20;
 export const CAPTION_OFFER_GAP_PX = 12;
@@ -197,28 +198,106 @@ export function decideVideoSourceLoad(params: {
 }
 
 /**
- * Choose the playback position (seconds) to preserve across a view switch.
- * When a pending seek exists or the current element's metadata has not loaded yet (`readyState < 1`),
- * never trust `video.currentTime` (which is 0 during a swap): use `pendingSeek` or `trackedTime`.
+ * Choose the playback position (seconds) to preserve across a view switch or retry.
+ * - Prefers an unapplied `pendingSeek` when present (unless it is < 1s while tracked/resume > 1s).
+ * - When `readyState < 1`, falls back to the larger of `trackedTime` and `verifyResumeTarget`.
+ * - Never falls back to 0 (or < 1s) if `trackedTime` or `verifyResumeTarget` is above 1 second.
  */
 export function positionForViewSwitch(params: {
   currentTime: number;
   readyState: number;
   pendingSeek: number | null;
   trackedTime: number;
+  verifyResumeTarget?: number | null;
 }): number {
   const safeTracked =
     Number.isFinite(params.trackedTime) && params.trackedTime > 0 ? params.trackedTime : 0;
+  const safeVerify =
+    params.verifyResumeTarget !== undefined &&
+    params.verifyResumeTarget !== null &&
+    Number.isFinite(params.verifyResumeTarget) &&
+    params.verifyResumeTarget > 0
+      ? params.verifyResumeTarget
+      : 0;
+  const fallbackBest = Math.max(safeTracked, safeVerify);
+
   if (params.pendingSeek !== null && Number.isFinite(params.pendingSeek) && params.pendingSeek >= 0) {
+    if (params.pendingSeek < 1 && fallbackBest > 1) {
+      return fallbackBest;
+    }
     return params.pendingSeek;
   }
   if (params.readyState < 1) {
-    return safeTracked;
+    return fallbackBest;
   }
   if (Number.isFinite(params.currentTime) && params.currentTime >= 0) {
+    if (params.currentTime < 1 && fallbackBest > 1) {
+      return fallbackBest;
+    }
     return params.currentTime;
   }
-  return safeTracked;
+  return fallbackBest;
+}
+
+/**
+ * Ignore a settled `video.play()` promise if the active source URL changed between calling
+ * `play()` and receiving the settlement/rejection (prevents a stale intro rejection from
+ * overwriting the main video with an error card).
+ */
+export function shouldIgnorePlayRejection(
+  srcAtCall: string | null,
+  srcNow: string | null,
+): boolean {
+  return srcAtCall !== srcNow;
+}
+
+export type TapToContinueAction = "play" | "reload";
+
+/**
+ * Decide whether tapping "Tap to continue" should call `play()` or reload the current source
+ * through the single loader:
+ * - Reload if the element is in an error state.
+ * - Reload if the watchdog tripped while the video is un-paused AND has buffered data
+ *   (`readyState >= 3`, meaning it is genuinely frozen rather than in ordinary buffering).
+ * - Otherwise call `play()` (leaving any 15-second stall timer running).
+ */
+export function decideTapToContinueAction(params: {
+  hasError: boolean;
+  watchdogTripped: boolean;
+  paused: boolean;
+  readyState: number;
+}): TapToContinueAction {
+  if (params.hasError) return "reload";
+  if (params.watchdogTripped && !params.paused && params.readyState >= 3) return "reload";
+  return "play";
+}
+
+export type WatchdogTripAction = "show_tap" | "reload" | "stall_error";
+
+/**
+ * Decide how to react when the 8-second playback watchdog trips:
+ * - First trip without progress (`consecutiveTrips < 2`): show "Tap to continue".
+ * - Second (or subsequent) consecutive trip without progress:
+ *   - After 2 automatic reloads without real progress (`autoReloadCount >= 2`): stop reloading
+ *     and return `"stall_error"` so the viewer gets the "Try again" card.
+ *   - If `readyState >= 3` (buffered data present but frozen): return `"reload"`.
+ *   - Otherwise (`readyState < 3`, ordinary buffering): return `"show_tap"` instead of reloading.
+ */
+export function decideWatchdogTripAction(params: {
+  consecutiveTrips: number;
+  readyState: number;
+  autoReloadCount: number;
+}): WatchdogTripAction {
+  if (params.consecutiveTrips < 2) {
+    return "show_tap";
+  }
+  if (params.autoReloadCount >= MAX_AUTO_WATCHDOG_RELOADS) {
+    return "stall_error";
+  }
+  if (params.readyState >= 3) {
+    return "reload";
+  }
+  return "show_tap";
 }
 
 /**

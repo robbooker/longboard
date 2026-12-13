@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import {
   TIME_TBA_LABEL,
   WEBINAR_RISK_DISCLOSURE,
@@ -14,7 +21,9 @@ import {
   captionUrlForVideo,
   computeCaptionBottomPx,
   decideSeekHandling,
+  decideTapToContinueAction,
   decideVideoSourceLoad,
+  decideWatchdogTripAction,
   effectiveOfferTopPx,
   evaluateAutoResume,
   formatTimeRemaining,
@@ -26,6 +35,7 @@ import {
   pickDefaultCaptionLang,
   pickDefaultView,
   positionForViewSwitch,
+  shouldIgnorePlayRejection,
   shouldReapplyResumeSeek,
   shouldSendClientFinalProgress,
   shouldShowTapToContinue,
@@ -341,6 +351,7 @@ export default function WebinarWatch({
   );
   const [offerBusy, setOfferBusy] = useState(false);
   const [offerHeightPx, setOfferHeightPx] = useState(0);
+  const [frameHeightPx, setFrameHeightPx] = useState(0);
   const [captionBottomPx, setCaptionBottomPx] = useState<number | null>(null);
 
   const phaseRef = useRef<WatchPhase>("ready");
@@ -377,7 +388,10 @@ export default function WebinarWatch({
   const watchdogLastTimeRef = useRef<number | null>(null);
   const watchdogLastAdvanceAtRef = useRef<number | null>(null);
   const watchdogTrippedRef = useRef(false);
+  const watchdogConsecutiveTripsRef = useRef(0);
+  const watchdogAutoReloadCountRef = useRef(0);
   const startMainFromIntroRef = useRef<() => void>(() => {});
+  const reloadCurrentTrackRef = useRef<() => void>(() => {});
   const playingRef = useRef(false);
   const joinFiredRef = useRef(false);
   const offerViewFiredRef = useRef(false);
@@ -477,6 +491,9 @@ export default function WebinarWatch({
       hasError: videoErrorKindRef.current !== "none",
       watchdogTriggered: watchdogTrippedRef.current,
     });
+    if (showTap) {
+      setCaptionMenuOpen(false);
+    }
     setNeedsTapToPlay(showTap);
   }, []);
 
@@ -486,15 +503,16 @@ export default function WebinarWatch({
       if (phaseRef.current === "intro") {
         clearBuffering();
         watchdogTrippedRef.current = false;
+        watchdogConsecutiveTripsRef.current = 0;
         startMainFromIntroRef.current();
         return;
       }
 
       playingRef.current = false;
       lastPlaybackTimeRef.current = null;
-      verifyResumeTargetRef.current = null;
       watchdogTrippedRef.current = false;
       clearBuffering();
+      setCaptionMenuOpen(false);
       setActiveCueText(null);
       setNeedsTapToPlay(false);
 
@@ -504,11 +522,13 @@ export default function WebinarWatch({
           readyState: video?.readyState ?? 0,
           pendingSeek: pendingSeekRef.current,
           trackedTime: currentMainTimeRef.current,
+          verifyResumeTarget: verifyResumeTargetRef.current,
         });
         retryPositionRef.current = pos;
       } else {
         retryPositionRef.current = 0;
       }
+      verifyResumeTargetRef.current = null;
 
       if (phaseRef.current !== "ended") {
         setVideoErrorKindSync(kind);
@@ -599,13 +619,17 @@ export default function WebinarWatch({
 
   const attemptPlay = useCallback(
     (video: HTMLVideoElement) => {
+      const srcAtCall = currentSrcRef.current;
       const playPromise = video.play();
       if (playPromise && typeof playPromise.then === "function") {
         playPromise
           .then(() => {
+            if (shouldIgnorePlayRejection(srcAtCall, currentSrcRef.current)) return;
             syncPlaybackOverlay();
           })
           .catch((err: unknown) => {
+            // Ignore stale rejections if the active source changed before this promise settled.
+            if (shouldIgnorePlayRejection(srcAtCall, currentSrcRef.current)) return;
             if (
               isFatalPlayError({
                 hasVideoError: Boolean(video.error),
@@ -666,11 +690,13 @@ export default function WebinarWatch({
         pendingSeekRef.current = decision.nextPendingSeek;
         deliberateSeekRef.current = false;
         seekingSinceLastTimeUpdateRef.current = false;
+        lastAdvancingTimeRef.current = null;
         video.src = url;
       } else if (decision.shouldCallLoad) {
         pendingSeekRef.current = decision.nextPendingSeek;
         deliberateSeekRef.current = false;
         seekingSinceLastTimeUpdateRef.current = false;
+        lastAdvancingTimeRef.current = null;
         video.load();
       } else {
         pendingSeekRef.current = decision.nextPendingSeek;
@@ -927,7 +953,7 @@ export default function WebinarWatch({
       if (event.key === "Escape") {
         event.preventDefault();
         setCaptionMenuOpen(false);
-        captionTriggerRef.current?.focus();
+        captionTriggerRef.current?.focus({ preventScroll: true });
       }
     };
     document.addEventListener("pointerdown", handlePointerDown);
@@ -946,15 +972,15 @@ export default function WebinarWatch({
     );
     if (items.length === 0) return;
     if (captionMenuFocusTargetRef.current === "last") {
-      items[items.length - 1]?.focus();
+      items[items.length - 1]?.focus({ preventScroll: true });
       return;
     }
     if (captionMenuFocusTargetRef.current === "first") {
-      items[0]?.focus();
+      items[0]?.focus({ preventScroll: true });
       return;
     }
     const activeIndex = items.findIndex((el) => el.getAttribute("aria-checked") === "true");
-    (items[activeIndex >= 0 ? activeIndex : 0] ?? items[0])?.focus();
+    (items[activeIndex >= 0 ? activeIndex : 0] ?? items[0])?.focus({ preventScroll: true });
   }, [captionMenuOpen]);
 
   // Close the captions menu whenever playback state is covered or leaves playback.
@@ -968,9 +994,9 @@ export default function WebinarWatch({
   useEffect(() => {
     if (!prevPremieredRef.current && premiered) {
       if (media?.mainVideoUrl) {
-        readyPrimaryBtnRef.current?.focus();
+        readyPrimaryBtnRef.current?.focus({ preventScroll: true });
       } else {
-        notReadyHeadingRef.current?.focus();
+        notReadyHeadingRef.current?.focus({ preventScroll: true });
       }
     }
     prevPremieredRef.current = premiered;
@@ -979,7 +1005,7 @@ export default function WebinarWatch({
   useEffect(() => {
     const prev = prevPhaseRef.current;
     if ((prev === "main" || prev === "intro") && phase === "ended") {
-      endedHeadingRef.current?.focus();
+      endedHeadingRef.current?.focus({ preventScroll: true });
     }
     prevPhaseRef.current = phase;
   }, [phase]);
@@ -988,9 +1014,9 @@ export default function WebinarWatch({
   useEffect(() => {
     const tapActive = needsTapToPlay && !videoError && (phase === "intro" || phase === "main");
     if (videoError && !prevErrorOverlayRef.current) {
-      retryVideoBtnRef.current?.focus();
+      retryVideoBtnRef.current?.focus({ preventScroll: true });
     } else if (tapActive && !prevTapOverlayRef.current) {
-      tapContinueBtnRef.current?.focus();
+      tapContinueBtnRef.current?.focus({ preventScroll: true });
     }
     prevErrorOverlayRef.current = videoError;
     prevTapOverlayRef.current = tapActive;
@@ -1065,15 +1091,22 @@ export default function WebinarWatch({
       }
       const now = Date.now();
       const current = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+      const hasAdvanced =
+        watchdogLastTimeRef.current !== null &&
+        Math.abs(current - watchdogLastTimeRef.current) > 0.05;
       if (
+        watchdogLastAdvanceAtRef.current === null ||
         watchdogLastTimeRef.current === null ||
-        Math.abs(current - watchdogLastTimeRef.current) > 0.05
+        hasAdvanced
       ) {
         watchdogLastTimeRef.current = current;
         watchdogLastAdvanceAtRef.current = now;
-        if (watchdogTrippedRef.current) {
-          watchdogTrippedRef.current = false;
-          syncPlaybackOverlay();
+        if (hasAdvanced) {
+          watchdogConsecutiveTripsRef.current = 0;
+          if (watchdogTrippedRef.current) {
+            watchdogTrippedRef.current = false;
+            syncPlaybackOverlay();
+          }
         }
         return;
       }
@@ -1088,13 +1121,34 @@ export default function WebinarWatch({
           lastProgressAtMs: watchdogLastAdvanceAtRef.current,
         })
       ) {
-        watchdogTrippedRef.current = true;
-        syncPlaybackOverlay();
+        watchdogConsecutiveTripsRef.current += 1;
+        watchdogLastAdvanceAtRef.current = now;
+        const tripAction = decideWatchdogTripAction({
+          consecutiveTrips: watchdogConsecutiveTripsRef.current,
+          readyState: video.readyState,
+          autoReloadCount: watchdogAutoReloadCountRef.current,
+        });
+        if (tripAction === "stall_error") {
+          watchdogConsecutiveTripsRef.current = 0;
+          watchdogTrippedRef.current = false;
+          enterVideoErrorState(video, "stall");
+        } else if (tripAction === "reload") {
+          watchdogConsecutiveTripsRef.current = 0;
+          if (phaseRef.current !== "intro" && activeTrackRef.current !== "intro") {
+            watchdogAutoReloadCountRef.current += 1;
+          }
+          reloadCurrentTrackRef.current();
+        } else {
+          watchdogTrippedRef.current = true;
+          // Make sure the 15-second stall timer is running so a "Try again" card always follows.
+          armStallTimeout();
+          syncPlaybackOverlay();
+        }
       }
     };
     const id = window.setInterval(tick, CLOCK_TICK_MS);
     return () => window.clearInterval(id);
-  }, [access, premiered, phase, syncProgressDisplay, syncPlaybackOverlay]);
+  }, [access, premiered, phase, syncProgressDisplay, syncPlaybackOverlay, enterVideoErrorState, armStallTimeout]);
 
   // Real countdown while in the waiting room, anchored to serverNowIso.
   useEffect(() => {
@@ -1216,10 +1270,13 @@ export default function WebinarWatch({
 
       const frameEl = stageFrameRef.current;
       if (!frameEl) {
+        setFrameHeightPx(0);
         setCaptionBottomPx(null);
         return;
       }
       const frameRect = frameEl.getBoundingClientRect();
+      const nextFrameHeight = Math.floor(frameRect.height);
+      setFrameHeightPx((prev) => (prev === nextFrameHeight ? prev : nextFrameHeight));
       const offerTop = offerRect
         ? effectiveOfferTopPx({
             rectTop: offerRect.top,
@@ -1247,15 +1304,17 @@ export default function WebinarWatch({
     window.addEventListener("scroll", scheduleMeasure, { passive: true });
 
     const offerEl = showOffer ? offerDrawerRef.current : null;
+    const frameEl = stageFrameRef.current;
     if (offerEl) {
       offerEl.addEventListener("animationend", scheduleMeasure);
       offerEl.addEventListener("transitionend", scheduleMeasure);
     }
 
     let observer: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== "undefined" && offerEl) {
+    if (typeof ResizeObserver !== "undefined" && (offerEl || frameEl)) {
       observer = new ResizeObserver(scheduleMeasure);
-      observer.observe(offerEl);
+      if (offerEl) observer.observe(offerEl);
+      if (frameEl) observer.observe(frameEl);
     }
 
     return () => {
@@ -1269,7 +1328,7 @@ export default function WebinarWatch({
       }
       if (observer) observer.disconnect();
     };
-  }, [showOffer, usePhoneFrame, phase, selectedView]);
+  }, [showOffer, usePhoneFrame, phase, selectedView, videoError]);
 
   const startTrack = useCallback(
     (track: TrackKind, seekSeconds: number | null, viewOverride?: WatchView, verifyResume = false) => {
@@ -1287,6 +1346,7 @@ export default function WebinarWatch({
       lastPlaybackTimeRef.current = null;
       lastAdvancingTimeRef.current = null;
       autoResumePendingRef.current = false;
+      watchdogConsecutiveTripsRef.current = 0;
       setActiveCueText(null);
       setPhaseSync(track);
 
@@ -1306,7 +1366,33 @@ export default function WebinarWatch({
   );
 
   startMainFromIntroRef.current = () => {
+    currentMainTimeRef.current = 0;
     startTrack("main", 0);
+  };
+
+  reloadCurrentTrackRef.current = () => {
+    // A frozen intro must never restart the intro or block the briefing: go straight to main.
+    if (phaseRef.current === "intro" || activeTrackRef.current === "intro") {
+      startMainFromIntroRef.current();
+      return;
+    }
+    const video = videoRef.current;
+    if (!video || !media?.mainVideoUrl) return;
+    const targetUrl = mainUrlForView(selectedViewRef.current) ?? media.mainVideoUrl;
+    const currentPos = positionForViewSwitch({
+      currentTime: video.currentTime,
+      readyState: video.readyState,
+      pendingSeek: pendingSeekRef.current,
+      trackedTime: currentMainTimeRef.current,
+      verifyResumeTarget: verifyResumeTargetRef.current,
+    });
+    expectedPositionRef.current = currentPos;
+    loadSource(targetUrl, {
+      seekTo: currentPos,
+      autoplay: true,
+      forceReload: true,
+      verifyResume: currentPos > 0,
+    });
   };
 
   const handleStart = useCallback(
@@ -1337,8 +1423,9 @@ export default function WebinarWatch({
 
       if (mode === "resume") {
         const target = Math.max(furthestRef.current, resumePosition);
+        currentMainTimeRef.current = target;
         startTrack("main", target, view, target > 0);
-        stageFrameRef.current?.focus();
+        stageFrameRef.current?.focus({ preventScroll: true });
         return;
       }
 
@@ -1354,16 +1441,17 @@ export default function WebinarWatch({
         setProgressPercent(0);
         setTimeLeftText(null);
         startTrack("main", 0, view, false);
-        stageFrameRef.current?.focus();
+        stageFrameRef.current?.focus({ preventScroll: true });
         return;
       }
 
+      currentMainTimeRef.current = 0;
       if (media.introVideoUrl) {
         startTrack("intro", 0, view, false);
       } else {
         startTrack("main", 0, view, false);
       }
-      stageFrameRef.current?.focus();
+      stageFrameRef.current?.focus({ preventScroll: true });
     },
     [
       media,
@@ -1411,6 +1499,7 @@ export default function WebinarWatch({
         readyState: video.readyState,
         pendingSeek: pendingSeekRef.current,
         trackedTime: currentMainTimeRef.current,
+        verifyResumeTarget: verifyResumeTargetRef.current,
       });
 
       setVideoDuration(null);
@@ -1446,8 +1535,9 @@ export default function WebinarWatch({
   );
 
   const handleSkipIntro = useCallback(() => {
+    currentMainTimeRef.current = 0;
     startTrack("main", 0);
-    stageFrameRef.current?.focus();
+    stageFrameRef.current?.focus({ preventScroll: true });
   }, [startTrack]);
 
   const handleToggleMute = useCallback(() => {
@@ -1464,42 +1554,31 @@ export default function WebinarWatch({
   const handleTapToContinue = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
+    const action = decideTapToContinueAction({
+      hasError: Boolean(video.error) || videoErrorKindRef.current !== "none",
+      watchdogTripped: watchdogTrippedRef.current,
+      paused: video.paused,
+      readyState: video.readyState,
+    });
     autoResumePendingRef.current = false;
     watchdogTrippedRef.current = false;
+    watchdogConsecutiveTripsRef.current = 0;
     watchdogLastAdvanceAtRef.current = Date.now();
     watchdogLastTimeRef.current = Number.isFinite(video.currentTime) ? video.currentTime : null;
 
-    // If the element is in an error state, reload at the current position through the single loader.
-    if ((Boolean(video.error) || videoErrorKindRef.current !== "none") && media?.mainVideoUrl) {
-      const track = activeTrackRef.current;
-      const targetUrl =
-        track === "intro" && media.introVideoUrl
-          ? media.introVideoUrl
-          : mainUrlForView(selectedViewRef.current) ?? media.mainVideoUrl;
-      const currentPos =
-        track === "main"
-          ? positionForViewSwitch({
-              currentTime: video.currentTime,
-              readyState: video.readyState,
-              pendingSeek: pendingSeekRef.current,
-              trackedTime: currentMainTimeRef.current,
-            })
-          : 0;
-      expectedPositionRef.current = currentPos;
-      loadSource(targetUrl, {
-        seekTo: currentPos,
-        autoplay: true,
-        forceReload: true,
-        verifyResume: currentPos > 0,
-      });
-      stageFrameRef.current?.focus();
+    if (action === "reload" && media?.mainVideoUrl) {
+      reloadCurrentTrackRef.current();
+      stageFrameRef.current?.focus({ preventScroll: true });
       return;
     }
 
+    // Leave any active 15-second stall timer running while hiding the overlay and calling play().
     setNeedsTapToPlay(false);
     attemptPlay(video);
-    stageFrameRef.current?.focus();
-  }, [media, mainUrlForView, loadSource, attemptPlay]);
+    // If nothing armed the stall timer yet, arm it now so a stuck video still reaches "Try again".
+    armStallTimeout();
+    stageFrameRef.current?.focus({ preventScroll: true });
+  }, [media, attemptPlay, armStallTimeout]);
 
   const handleRetryVideo = useCallback(() => {
     const video = videoRef.current;
@@ -1512,13 +1591,23 @@ export default function WebinarWatch({
         : mainUrlForView(selectedViewRef.current) ?? media.mainVideoUrl;
 
     autoResumePendingRef.current = false;
+    watchdogConsecutiveTripsRef.current = 0;
     if (isReadyPhase) {
       loadSource(targetUrl, { seekTo: null, autoplay: false, forceReload: true });
-      stageFrameRef.current?.focus();
+      stageFrameRef.current?.focus({ preventScroll: true });
       return;
     }
 
-    const retryPos = track === "main" ? retryPositionRef.current : 0;
+    const retryPos =
+      track === "main"
+        ? positionForViewSwitch({
+            currentTime: retryPositionRef.current,
+            readyState: video.readyState,
+            pendingSeek: pendingSeekRef.current,
+            trackedTime: currentMainTimeRef.current,
+            verifyResumeTarget: verifyResumeTargetRef.current,
+          })
+        : 0;
     expectedPositionRef.current = retryPos;
     loadSource(targetUrl, {
       seekTo: retryPos,
@@ -1526,7 +1615,7 @@ export default function WebinarWatch({
       forceReload: true,
       verifyResume: retryPos > 0,
     });
-    stageFrameRef.current?.focus();
+    stageFrameRef.current?.focus({ preventScroll: true });
   }, [media, mainUrlForView, loadSource]);
 
   const handleLoadStart = useCallback(() => {
@@ -1631,15 +1720,25 @@ export default function WebinarWatch({
     const current = video.currentTime;
     if (!Number.isFinite(current)) return;
 
-    // Reset auto-resume guard, watchdog, buffering, and any stall overlay once time advances.
+    // Reset auto-resume guard, watchdog, auto-reload cap, buffering, and any stall overlay once time advances.
     if (lastAdvancingTimeRef.current !== null && current > lastAdvancingTimeRef.current + 0.05) {
+      const wasWatchdogTripped = watchdogTrippedRef.current;
       autoResumePendingRef.current = false;
       watchdogTrippedRef.current = false;
+      watchdogConsecutiveTripsRef.current = 0;
+      // Only ordinary playback counts as progress for the reload cap; a jump of several seconds is a
+      // seek back to the saved place after a reload, not the video playing.
+      if (current < lastAdvancingTimeRef.current + 3) {
+        watchdogAutoReloadCountRef.current = 0;
+      }
       watchdogLastAdvanceAtRef.current = Date.now();
       watchdogLastTimeRef.current = current;
       clearBuffering();
       if (videoErrorKindRef.current === "stall") {
         setVideoErrorKindSync("none");
+      }
+      if (wasWatchdogTripped) {
+        syncPlaybackOverlay();
       }
     }
     lastAdvancingTimeRef.current = current;
@@ -1693,7 +1792,7 @@ export default function WebinarWatch({
     if (!offerVisible && media.offerUrl && threshold !== null && furthestRef.current >= threshold) {
       setOfferVisible(true);
     }
-  }, [media, offerVisible, clearBuffering, setVideoErrorKindSync, saveLocalPosition]);
+  }, [media, offerVisible, clearBuffering, setVideoErrorKindSync, syncPlaybackOverlay, saveLocalPosition]);
 
   const handleSeeking = useCallback(() => {
     const video = videoRef.current;
@@ -1775,6 +1874,7 @@ export default function WebinarWatch({
 
     if (activeTrackRef.current === "intro") {
       // Transition to main video on the same <video> element to preserve user-gesture playback.
+      currentMainTimeRef.current = 0;
       startTrack("main", 0);
       return;
     }
@@ -2096,19 +2196,23 @@ export default function WebinarWatch({
     const nextIdx = nextMenuIndex(index, captionMenuOptions.length, event.key);
     if (nextIdx !== null) {
       event.preventDefault();
-      captionMenuItemRefs.current[nextIdx]?.focus();
+      captionMenuItemRefs.current[nextIdx]?.focus({ preventScroll: true });
     }
   };
 
   const handleCaptionMenuSelect = (choice: WebinarCaptionChoice) => {
     handleCaptionChange(choice);
     setCaptionMenuOpen(false);
-    captionTriggerRef.current?.focus();
+    captionTriggerRef.current?.focus({ preventScroll: true });
   };
 
   const pageBottomPadding = showOffer
     ? { paddingBottom: `${offerHeightPx > 0 ? offerHeightPx : FALLBACK_OFFER_HEIGHT_PX}px` }
     : undefined;
+  const stageFrameStyle =
+    frameHeightPx > 0
+      ? ({ "--ww-frame-h": `${frameHeightPx}px` } as CSSProperties)
+      : undefined;
 
   return (
     <div
@@ -2130,6 +2234,7 @@ export default function WebinarWatch({
             ref={stageFrameRef}
             tabIndex={-1}
             aria-label="Briefing video player frame"
+            style={stageFrameStyle}
             className={`${styles.stageFrame} ${useAutoFrame ? styles.stageFrameAuto : ""} ${usePhoneFrame ? styles.stageFramePhone : ""}`.trim()}
           >
             <video
