@@ -23,7 +23,7 @@ export function formatIcsUtc(date: Date): string {
 }
 
 export type BuildWebinarIcsOptions = {
-  joinUrl?: string;
+  watchUrl?: string;
   description?: string;
   dtStamp?: Date;
 };
@@ -31,9 +31,10 @@ export type BuildWebinarIcsOptions = {
 /**
  * Build an RFC 5545 `.ics` calendar file for a webinar config.
  * Returns null when `startsAtIso` is unset or invalid so callers never offer a broken file.
+ * Never includes a personal watch token.
  */
 export function buildWebinarIcs(
-  config: Pick<WebinarConfig, "slug" | "title" | "startsAtIso" | "durationMinutes" | "joinPath">,
+  config: Pick<WebinarConfig, "slug" | "title" | "startsAtIso" | "durationMinutes">,
   options: BuildWebinarIcsOptions = {},
 ): string | null {
   if (!config.startsAtIso) return null;
@@ -50,11 +51,10 @@ export function buildWebinarIcs(
   const stampUtc = formatIcsUtc(stamp);
   const uid = `${config.slug}-${startUtc}@robbooker.com`;
 
-  const defaultDescription = options.joinUrl
-    ? `Limited-time briefing hosted by Rob Booker. On the day, join here: ${options.joinUrl}`
-    : "Limited-time briefing hosted by Rob Booker.";
-  const description = options.description ?? defaultDescription;
-  const location = options.joinUrl ?? "Online";
+  const description =
+    options.description ??
+    "Limited-time briefing hosted by Rob Booker. Use the link in your confirmation email to open the briefing.";
+  const location = options.watchUrl ?? "Online";
 
   const lines = [
     "BEGIN:VCALENDAR",
@@ -70,7 +70,7 @@ export function buildWebinarIcs(
     `SUMMARY:${escapeIcsText(config.title)}`,
     `DESCRIPTION:${escapeIcsText(description)}`,
     `LOCATION:${escapeIcsText(location)}`,
-    ...(options.joinUrl ? [`URL:${options.joinUrl}`] : []),
+    ...(options.watchUrl ? [`URL:${options.watchUrl}`] : []),
     "END:VEVENT",
     "END:VCALENDAR",
   ];

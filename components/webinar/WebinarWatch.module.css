@@ -1,0 +1,545 @@
+/* Scoped watch page styles for /webinar/watch. Matches landing page palette and typography. */
+.page {
+  --ww-night: #0d1726;
+  --ww-night-2: #14233a;
+  --ww-surface: #182a45;
+  --ww-ink: #ffffff;
+  --ww-muted: #c3cede;
+  --ww-cta: #ff6a13;
+  --ww-cta-hover: #ff7f33;
+  --ww-cta-ink: #1a0f05;
+  --ww-highlight: #ffd166;
+  --ww-line: rgba(255, 255, 255, 0.14);
+
+  color-scheme: dark;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(900px 480px at 85% -10%, rgba(255, 106, 19, 0.18), transparent 60%),
+    radial-gradient(700px 420px at -10% 110%, rgba(47, 111, 237, 0.22), transparent 60%),
+    var(--ww-night);
+  color: var(--ww-ink);
+  font-family: var(--gd-body), "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  font-size: 17px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+.page *,
+.page *::before,
+.page *::after {
+  box-sizing: border-box;
+}
+
+.page a:focus-visible,
+.page button:focus-visible,
+.page video:focus-visible,
+.page [tabindex]:focus-visible {
+  outline: 3px solid var(--ww-highlight);
+  outline-offset: 3px;
+}
+
+.page ::selection {
+  background: var(--ww-highlight);
+  color: #101828;
+}
+
+:global(html):has(.page) :global(.scanline) {
+  display: none;
+}
+
+:global(html):has(.page),
+:global(body):has(.page) {
+  background: #0d1726;
+}
+
+.main {
+  flex: 1;
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 28px 18px 48px;
+}
+
+.header {
+  margin-bottom: 24px;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--ww-highlight);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1.3;
+}
+
+.eyebrowDot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ww-cta);
+}
+
+.title {
+  margin: 0 0 8px;
+  font-family: var(--gd-head), Georgia, "Times New Roman", serif;
+  font-weight: 700;
+  font-size: clamp(1.85rem, 7vw, 3rem);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.subtitle {
+  margin: 0;
+  color: var(--ww-muted);
+  font-size: 1rem;
+}
+
+/* ---------- Cards (no access / waiting room / not ready / ended) ---------- */
+.card {
+  padding: 26px 20px;
+  border: 1px solid var(--ww-line);
+  border-top: 5px solid var(--ww-cta);
+  border-radius: 16px;
+  background: var(--ww-night-2);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38);
+}
+
+.centeredCard {
+  max-width: 680px;
+  margin: 18px auto 0;
+}
+
+.cardLead {
+  margin: 0 0 20px;
+  color: var(--ww-muted);
+  font-size: 1.05rem;
+}
+
+/* ---------- Countdown ---------- */
+.scheduleRow {
+  margin: 0 0 20px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--ww-line);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ww-ink);
+}
+
+.countdown {
+  margin: 0 0 22px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.countUnit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px 6px 10px;
+  border-radius: 12px;
+  background: var(--ww-night);
+  border: 1px solid var(--ww-line);
+  line-height: 1.1;
+}
+
+.countUnit b {
+  font-family: var(--gd-head), Georgia, serif;
+  font-size: clamp(1.5rem, 6vw, 2.4rem);
+  font-weight: 700;
+  color: var(--ww-highlight);
+}
+
+.countUnit i {
+  margin-top: 4px;
+  font-style: normal;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ww-muted);
+}
+
+.autoOpenNote {
+  margin: 20px 0 0;
+  font-size: 15px;
+  color: var(--ww-muted);
+}
+
+.checkingBox {
+  margin: 0 0 20px;
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(255, 209, 102, 0.12);
+  border: 1px solid rgba(255, 209, 102, 0.35);
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.checkingNote {
+  margin: 0;
+  color: var(--ww-highlight);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* ---------- Buttons ---------- */
+.primaryButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 54px;
+  padding: 14px 22px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ww-cta);
+  color: var(--ww-cta-ink);
+  font: inherit;
+  font-size: 1.04rem;
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow: 0 6px 0 #c94d05, 0 14px 26px rgba(255, 106, 19, 0.34);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease;
+}
+
+.primaryButton:hover:not(:disabled) {
+  background: var(--ww-cta-hover);
+  transform: translateY(-1px);
+}
+
+.primaryButton:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow: 0 2px 0 #c94d05, 0 6px 12px rgba(255, 106, 19, 0.28);
+}
+
+.primaryButton:disabled {
+  opacity: 0.75;
+  cursor: progress;
+}
+
+.secondaryButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 10px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  font: inherit;
+  font-size: 0.96rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.secondaryButton:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+/* ---------- Player stage ---------- */
+.stageFrame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #070d16;
+  border: 1px solid var(--ww-line);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+/* On phones, let the ready overlay and error overlay size naturally with zero clipping. */
+.stageFrameAuto {
+  aspect-ratio: auto;
+  overflow: visible;
+  min-height: 0;
+  display: flex;
+}
+
+.readyOverlay {
+  width: 100%;
+  padding: 28px 20px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 14px;
+  background:
+    radial-gradient(640px 320px at 50% 20%, rgba(255, 106, 19, 0.2), transparent 65%),
+    var(--ww-night-2);
+}
+
+.readyLabel {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ww-highlight);
+}
+
+.readyHeading {
+  margin: 0;
+  font-family: var(--gd-head), Georgia, serif;
+  font-size: clamp(1.35rem, 4.8vw, 2.1rem);
+  font-weight: 700;
+  line-height: 1.15;
+  max-width: 24ch;
+}
+
+.readyActions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 360px;
+  margin-top: 6px;
+}
+
+.readyActions .primaryButton,
+.readyActions .secondaryButton {
+  width: 100%;
+}
+
+.video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  object-fit: contain;
+}
+
+.videoHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tapOverlay {
+  position: absolute;
+  inset: 0;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgba(13, 23, 38, 0.82);
+}
+
+.errorOverlay {
+  width: 100%;
+  padding: 28px 20px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 16px;
+  background: var(--ww-night-2);
+}
+
+.errorText {
+  margin: 0;
+  max-width: 42ch;
+  font-size: 1rem;
+  color: var(--ww-ink);
+}
+
+.playerBar {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.playerStatus {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ww-muted);
+}
+
+/* ---------- Ended card (below the paused video player) ---------- */
+.endedCard {
+  margin-top: 20px;
+  padding: 24px 20px;
+  border-radius: 16px;
+  background: var(--ww-night-2);
+  border: 1px solid var(--ww-line);
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.endedHeading {
+  margin: 0;
+  font-family: var(--gd-head), Georgia, serif;
+  font-size: clamp(1.5rem, 5.5vw, 2rem);
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.endedText {
+  margin: 0;
+  color: var(--ww-muted);
+  max-width: 52ch;
+}
+
+/* ---------- Offer card ---------- */
+.offerCard {
+  margin-top: 20px;
+  padding: 24px 20px;
+  border-radius: 16px;
+  background: var(--ww-night-2);
+  border: 2px solid var(--ww-highlight);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.35);
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+
+.offerKicker {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ww-highlight);
+}
+
+.offerHeading {
+  margin: 0;
+  font-family: var(--gd-head), Georgia, serif;
+  font-size: clamp(1.4rem, 5vw, 1.9rem);
+  font-weight: 700;
+  line-height: 1.18;
+}
+
+.offerCard .primaryButton {
+  width: 100%;
+}
+
+/* ---------- Sticky mobile offer bar (only below 640px) ---------- */
+.stickyOfferBar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 39;
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+  background: rgba(13, 23, 38, 0.96);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.stickyOfferButton {
+  width: 100%;
+  min-height: 52px;
+}
+
+/* ---------- Footer ---------- */
+.footer {
+  margin-top: auto;
+  padding: 24px 18px 28px;
+  background: #09111d;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.footerWithSticky {
+  padding-bottom: calc(28px + 78px);
+}
+
+.disclosure {
+  max-width: 900px;
+  margin: 0 auto;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #9fb0c6;
+  text-align: center;
+}
+
+@media (min-width: 640px) {
+  .main {
+    padding: 40px 32px 56px;
+  }
+
+  .card {
+    padding: 34px 32px;
+  }
+
+  .stageFrameAuto {
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+  }
+
+  .readyOverlay,
+  .errorOverlay {
+    position: absolute;
+    inset: 0;
+  }
+
+  .offerCard {
+    padding: 28px 30px;
+  }
+
+  .offerCard .primaryButton {
+    width: auto;
+    min-width: 320px;
+  }
+
+  .stickyOfferBar {
+    display: none;
+  }
+
+  .footer {
+    padding: 26px 32px 30px;
+  }
+
+  .footerWithSticky {
+    padding-bottom: 30px;
+  }
+}
+
+@media (min-width: 960px) {
+  .main {
+    padding: 48px 40px 64px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .primaryButton,
+  .secondaryButton {
+    transition: none;
+  }
+}

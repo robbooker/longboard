@@ -4,6 +4,7 @@ import { buildWebinarCalendarLinks } from "@/lib/webinar/calendarLinks";
 import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/members/welcome";
 import { defaultWebinarRateLimiter, type WebinarRateLimiter } from "@/lib/webinar/rateLimit";
 import { SECOND_PAYCHECK_WEBINAR, TIME_TBA_LABEL, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
+import { hasPremiereStarted } from "@/lib/webinar/watch";
 
 export const MAX_FIRST_NAME_LEN = 60;
 export const MAX_TRACKING_LEN = 200;
@@ -35,6 +36,7 @@ export interface UpsertRegistrationInput extends RegistrationTracking {
 
 export interface SavedRegistration {
   id: string;
+  watchToken: string;
   confirmationSentAt: string | null;
   flagged: boolean;
 }
@@ -47,7 +49,12 @@ export interface WebinarRegistrationStore {
 }
 
 export type RegisterReply =
-  | { status: 200; body: { ok: true; emailed: boolean } }
+  | {
+      status: 200;
+      body: { ok: true; emailed: boolean; watchPath: string; onDemand: boolean };
+      /** Internal only: route sets httpOnly cookie from this and never returns it in JSON. */
+      watchToken?: string;
+    }
   | { status: 400 | 409 | 429 | 503; body: { ok: false; error: string; message: string } };
 
 export type RegisterDeps = {
@@ -142,21 +149,40 @@ export function extractTracking(payload: Record<string, unknown>): RegistrationT
   };
 }
 
-export function buildWebinarJoinUrl(joinPath: string, siteUrl: () => string = chatUrl): string {
+export function buildWebinarWatchUrl(
+  config: Pick<WebinarConfig, "watchPath">,
+  siteUrl: () => string = chatUrl,
+): string {
   const base = siteUrl().replace(/\/+$/, "");
-  const path = joinPath.startsWith("/") ? joinPath : `/${joinPath}`;
+  const path = config.watchPath.startsWith("/") ? config.watchPath : `/${config.watchPath}`;
   return `${base}${path}`;
+}
+
+export function buildWebinarTokenUrl(token: string, siteUrl: () => string = chatUrl): string {
+  const base = siteUrl().replace(/\/+$/, "");
+  return `${base}/webinar/w/${encodeURIComponent(token)}`;
 }
 
 export function buildWebinarConfirmationEmail(
   firstName: string,
   config: WebinarConfig,
+  watchToken: string,
   siteUrl: () => string = chatUrl,
+  now: Date = new Date(),
 ): Omit<Mail, "to"> {
   const subject = `You're registered: ${config.title}`;
   const timeText = config.timeLabel ?? TIME_TBA_LABEL;
-  const joinUrl = buildWebinarJoinUrl(config.joinPath, siteUrl);
-  const calendar = buildWebinarCalendarLinks(config, joinUrl, siteUrl());
+  const personalUrl = buildWebinarTokenUrl(watchToken, siteUrl);
+  const watchUrl = buildWebinarWatchUrl(config, siteUrl);
+  const calendar = buildWebinarCalendarLinks(config, watchUrl, siteUrl());
+  const premiered = hasPremiereStarted(config.startsAtIso, now);
+
+  const openingLine = premiered
+    ? "Your briefing is ready to watch now."
+    : config.timeLabel
+      ? `It opens ${config.dateLabel} at ${config.timeLabel}.`
+      : `Date: ${config.dateLabel}. Time: ${TIME_TBA_LABEL}.`;
+
   const calLink = (href: string, label: string) =>
     `<a href="${escapeHtml(href)}" style="color:#9b2c26">${label}</a>`;
   const calendarHtml = calendar
@@ -167,12 +193,19 @@ export function buildWebinarConfirmationEmail(
     `Hi ${firstName},`,
     "",
     `Your seat is reserved for ${config.title}.`,
+    openingLine,
     "",
     `Date: ${config.dateLabel}`,
     `Time: ${timeText}`,
     "",
-    `On the day, join here: ${joinUrl}`,
-    ...(calendar ? ["", `Add it to your calendar (Apple, Outlook and others): ${calendar.file}`, `Google Calendar: ${calendar.google}`] : []),
+    `Open your briefing page: ${personalUrl}`,
+    ...(calendar
+      ? [
+          "",
+          `Add it to your calendar (Apple, Outlook and others): ${calendar.file}`,
+          `Google Calendar: ${calendar.google}`,
+        ]
+      : []),
     "",
     WEBINAR_EMAIL_RISK_LINE,
   ].join("\n");
@@ -184,10 +217,11 @@ export function buildWebinarConfirmationEmail(
 <p style="margin:0 0 14px;font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:#9b2c26">Limited-Time Briefing</p>
 <h1 style="margin:0 0 18px;font-size:24px;line-height:1.25;font-weight:600">${escapeHtml(config.title)}</h1>
 <p style="margin:0 0 14px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">Hi ${escapeHtml(firstName)},</p>
-<p style="margin:0 0 16px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">Your seat is reserved for ${escapeHtml(config.title)}.</p>
+<p style="margin:0 0 10px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">Your seat is reserved for ${escapeHtml(config.title)}.</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">${escapeHtml(openingLine)}</p>
 <p style="margin:0 0 6px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif"><strong>Date:</strong> ${escapeHtml(config.dateLabel)}</p>
-<p style="margin:0 0 18px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif"><strong>Time:</strong> ${escapeHtml(timeText)}</p>
-<p style="margin:0 0 22px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">On the day, join here:<br><a href="${escapeHtml(joinUrl)}" style="color:#9b2c26;word-break:break-all">${escapeHtml(joinUrl)}</a></p>
+<p style="margin:0 0 20px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif"><strong>Time:</strong> ${escapeHtml(timeText)}</p>
+<p style="margin:0 0 22px;font-family:Helvetica,Arial,sans-serif"><a href="${escapeHtml(personalUrl)}" style="display:inline-block;padding:12px 22px;background:#ff6a13;color:#1a0f05;font-size:16px;font-weight:700;text-decoration:none;border-radius:8px">Open your briefing page</a></p>
 ${calendarHtml}<p style="margin:0;padding-top:16px;border-top:1px solid #dbc4b4;font-size:12px;line-height:1.55;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(WEBINAR_EMAIL_RISK_LINE)}</p>
 </td></tr></table></td></tr></table></body></html>`;
 
@@ -196,6 +230,7 @@ ${calendarHtml}<p style="margin:0;padding-top:16px;border-top:1px solid #dbc4b4;
 
 type ExistingRow = {
   id: string;
+  watch_token: string;
   confirmation_sent_at: string | null;
   flagged: boolean;
   utm_source: string | null;
@@ -208,6 +243,7 @@ type ExistingRow = {
 
 type SavedRow = {
   id: string;
+  watch_token: string;
   confirmation_sent_at: string | null;
   flagged: boolean;
 };
@@ -221,9 +257,19 @@ export function supabaseWebinarRegistrationStore(
     input: UpsertRegistrationInput,
     nowIso: string,
   ): Promise<SavedRegistration> => {
+    // A honeypot-flagged submission for an existing email must never alter or lock out the row.
+    if (input.flagged) {
+      return {
+        id: existing.id,
+        watchToken: existing.watch_token,
+        confirmationSentAt: existing.confirmation_sent_at,
+        flagged: true,
+      };
+    }
+
     const patch: Record<string, unknown> = {
       first_name: input.firstName,
-      flagged: Boolean(existing.flagged || input.flagged),
+      flagged: false,
       updated_at: nowIso,
     };
     // Preserve first-touch attribution: only fill tracking columns that are currently null.
@@ -238,13 +284,14 @@ export function supabaseWebinarRegistrationStore(
       .from("webinar_registrations")
       .update(patch)
       .eq("id", existing.id)
-      .select("id, confirmation_sent_at, flagged")
+      .select("id, watch_token, confirmation_sent_at, flagged")
       .single();
 
     if (updated.error || !updated.data) throw new Error("registration_update_failed");
     const row = updated.data as SavedRow;
     return {
       id: row.id,
+      watchToken: row.watch_token,
       confirmationSentAt: row.confirmation_sent_at,
       flagged: Boolean(row.flagged),
     };
@@ -254,7 +301,7 @@ export function supabaseWebinarRegistrationStore(
     const res = await db
       .from("webinar_registrations")
       .select(
-        "id, confirmation_sent_at, flagged, utm_source, utm_medium, utm_campaign, utm_content, utm_term, referrer",
+        "id, watch_token, confirmation_sent_at, flagged, utm_source, utm_medium, utm_campaign, utm_content, utm_term, referrer",
       )
       .eq("webinar_slug", webinarSlug)
       .eq("email", email)
@@ -286,7 +333,7 @@ export function supabaseWebinarRegistrationStore(
           flagged: input.flagged,
           updated_at: nowIso,
         })
-        .select("id, confirmation_sent_at, flagged")
+        .select("id, watch_token, confirmation_sent_at, flagged")
         .single();
 
       if (inserted.error) {
@@ -302,6 +349,7 @@ export function supabaseWebinarRegistrationStore(
       const row = inserted.data as SavedRow;
       return {
         id: row.id,
+        watchToken: row.watch_token,
         confirmationSentAt: row.confirmation_sent_at,
         flagged: Boolean(row.flagged),
       };
@@ -408,17 +456,29 @@ export async function registerForWebinar(
     };
   }
 
-  // Honeypot-flagged submissions are stored with flagged = true; skip only the email.
-  if (flagged || saved.flagged) {
-    return { status: 200, body: { ok: true, emailed: false } };
-  }
-
-  // Repeat registration that already received a confirmation: return emailed:true without resending.
-  if (saved.confirmationSentAt !== null) {
-    return { status: 200, body: { ok: true, emailed: true } };
-  }
-
   const now = deps.now?.() ?? new Date();
+  const onDemand = hasPremiereStarted(config.startsAtIso, now);
+  const watchPath = config.watchPath;
+
+  // Honeypot-flagged submissions are stored with flagged = true; skip email and set no cookie.
+  if (flagged || saved.flagged) {
+    return { status: 200, body: { ok: true, emailed: false, watchPath, onDemand } };
+  }
+
+  // Accepted trade-off: every clean registration (before or after the premiere) sets that
+  // registration's watch cookie, so someone who enters another person's email receives their
+  // watch cookie. The briefing is free, so this is acceptable.
+  const okWithCookie = (emailed: boolean): RegisterReply => ({
+    status: 200,
+    body: { ok: true, emailed, watchPath, onDemand },
+    watchToken: saved.watchToken,
+  });
+
+  // Repeat registration that already received a confirmation: return identical shape without resending.
+  if (saved.confirmationSentAt !== null) {
+    return okWithCookie(true);
+  }
+
   const maxPerHour = deps.maxEmailsPerHour ?? MAX_CONFIRMATION_EMAILS_PER_HOUR;
   const oneHourAgoIso = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
 
@@ -426,30 +486,36 @@ export async function registerForWebinar(
   try {
     sentLastHour = await deps.store.countConfirmationsSentSince(config.slug, oneHourAgoIso);
   } catch {
-    return { status: 200, body: { ok: true, emailed: false } };
+    return okWithCookie(false);
   }
   if (sentLastHour >= maxPerHour) {
-    return { status: 200, body: { ok: true, emailed: false } };
+    return okWithCookie(false);
   }
 
   let claimed = false;
   try {
     claimed = await deps.store.claimConfirmationSend(saved.id, now.toISOString());
   } catch {
-    return { status: 200, body: { ok: true, emailed: false } };
+    return okWithCookie(false);
   }
   if (!claimed) {
     // Another request already claimed confirmation_sent_at for this row.
-    return { status: 200, body: { ok: true, emailed: true } };
+    return okWithCookie(true);
   }
 
   const mailer = deps.mailer ?? resendMailer;
-  const mail = buildWebinarConfirmationEmail(firstName, config, deps.siteUrl ?? chatUrl);
+  const mail = buildWebinarConfirmationEmail(
+    firstName,
+    config,
+    saved.watchToken,
+    deps.siteUrl ?? chatUrl,
+    now,
+  );
   const sent = await mailer({ to: email, ...mail }).catch(() => ({ ok: false as const }));
   if (!sent.ok) {
     await deps.store.releaseConfirmationClaim(saved.id).catch(() => {});
-    return { status: 200, body: { ok: true, emailed: false } };
+    return okWithCookie(false);
   }
 
-  return { status: 200, body: { ok: true, emailed: true } };
+  return okWithCookie(true);
 }
