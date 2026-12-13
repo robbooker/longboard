@@ -1,0 +1,443 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  formatWatchedPosition,
+  type ClientRegistrantRow,
+  type WebinarAdminClientPayload,
+  type WebinarGroupStats,
+} from "@/lib/webinar/adminStats";
+import styles from "./WebinarRegistrationsAdmin.module.css";
+
+const PAGE_BATCH_SIZE = 100;
+
+const PREMIERE_FMT = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZoneName: "short",
+});
+
+const SIGNED_UP_FMT = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+const DAY_LABEL_FMT = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC",
+  month: "short",
+  day: "numeric",
+});
+
+function formatPremiereEastern(iso: string | null): string {
+  if (!iso) return "Premiere date to be announced";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  return `Premiere: ${PREMIERE_FMT.format(new Date(ms))}`;
+}
+
+function formatSignedUpEastern(iso: string): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  return `${SIGNED_UP_FMT.format(new Date(ms))} ET`;
+}
+
+function formatDayLabel(dateKey: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) return dateKey;
+  const dt = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return DAY_LABEL_FMT.format(dt);
+}
+
+function formatRateLabel(rate: number | null, suffix: string): string {
+  if (rate === null || !Number.isFinite(rate)) return "-";
+  const pct = Math.min(100, Math.max(0, Math.round(rate * 100)));
+  return `${pct}% ${suffix}`;
+}
+
+function formatSourceCell(source: string | null): string {
+  const trimmed = source?.trim();
+  return trimmed ? trimmed : "(direct)";
+}
+
+function GroupTable({
+  heading,
+  firstColumnLabel,
+  tableAriaLabel,
+  groups,
+}: {
+  heading: string;
+  firstColumnLabel: string;
+  tableAriaLabel: string;
+  groups: readonly WebinarGroupStats[];
+}) {
+  return (
+    <div className={styles.subSection}>
+      <h3 className={styles.subTitle}>{heading}</h3>
+      {groups.length === 0 ? (
+        <p className={styles.empty}>No sign-ups yet.</p>
+      ) : (
+        <div className={styles.tableWrap}>
+          <table className={styles.table} aria-label={tableAriaLabel}>
+            <thead>
+              <tr>
+                <th scope="col">{firstColumnLabel}</th>
+                <th scope="col" className={styles.numCol}>
+                  Registered
+                </th>
+                <th scope="col" className={styles.numCol}>
+                  Watched
+                </th>
+                <th scope="col" className={styles.numCol}>
+                  Clicked
+                </th>
+                <th scope="col" className={styles.numCol}>
+                  Bought
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map((group) => (
+                <tr key={group.key}>
+                  <th scope="row" className={styles.rowKey}>
+                    {group.key}
+                  </th>
+                  <td className={styles.numCell}>{group.registered.toLocaleString("en-US")}</td>
+                  <td className={styles.numCell}>{group.watched.toLocaleString("en-US")}</td>
+                  <td className={styles.numCell}>{group.clickedOffer.toLocaleString("en-US")}</td>
+                  <td className={styles.numCell}>{group.bought.toLocaleString("en-US")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function WebinarRegistrationsAdmin({
+  initialData,
+}: {
+  initialData: WebinarAdminClientPayload;
+}) {
+  const [data, setData] = useState<WebinarAdminClientPayload>(initialData);
+  const [refreshing, setRefreshing] = useState(false);
+  const [statusMessage, setStatusMessage] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [showFlagged, setShowFlagged] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(PAGE_BATCH_SIZE);
+
+  async function handleRefresh() {
+    setRefreshing(true);
+    setError(null);
+    setStatusMessage("");
+    try {
+      const res = await fetch("/api/admin/webinar-registrations", { cache: "no-store" });
+      if (!res.ok) {
+        throw new Error(`Could not refresh registrations (HTTP ${res.status}).`);
+      }
+      const next = (await res.json()) as WebinarAdminClientPayload;
+      setData(next);
+      setStatusMessage("Updated");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not refresh registrations.");
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  const { totals, rates, byDay, bySource, byCampaign } = data.summary;
+
+  const maxDayCount = useMemo(
+    () => byDay.reduce((max, item) => (item.count > max ? item.count : max), 0),
+    [byDay],
+  );
+
+  const filteredRows = useMemo<ClientRegistrantRow[]>(() => {
+    const query = search.trim().toLowerCase();
+    return data.rows.filter((row) => {
+      if (row.flagged && !showFlagged) return false;
+      if (!query) return true;
+      return (
+        row.firstName.toLowerCase().includes(query) || row.email.toLowerCase().includes(query)
+      );
+    });
+  }, [data.rows, search, showFlagged]);
+
+  const visibleRows = useMemo(
+    () => filteredRows.slice(0, visibleCount),
+    [filteredRows, visibleCount],
+  );
+
+  const hasMore = filteredRows.length > visibleRows.length;
+
+  const clickedSubLabel =
+    totals.reachedOffer !== null
+      ? formatRateLabel(rates.clickedOfferOfReachedOffer, "of reached")
+      : formatRateLabel(rates.clickedOfferOfWatched, "of watched");
+
+  const tiles: { label: string; value: string; sub: string }[] = [
+    {
+      label: "Registered",
+      value: totals.registered.toLocaleString("en-US"),
+      sub:
+        totals.registered > 0
+          ? `${totals.confirmationSent.toLocaleString("en-US")} confirmed`
+          : "-",
+    },
+    {
+      label: "Watched",
+      value: totals.watched.toLocaleString("en-US"),
+      sub: formatRateLabel(rates.watchedOfRegistered, "of registered"),
+    },
+    {
+      label: "Reached the offer",
+      value: totals.reachedOffer === null ? "-" : totals.reachedOffer.toLocaleString("en-US"),
+      sub: formatRateLabel(rates.reachedOfferOfWatched, "of watched"),
+    },
+    {
+      label: "Clicked the offer",
+      value: totals.clickedOffer.toLocaleString("en-US"),
+      sub: clickedSubLabel,
+    },
+    {
+      label: "Bought",
+      value: totals.bought.toLocaleString("en-US"),
+      sub: formatRateLabel(rates.boughtOfRegistered, "of registered"),
+    },
+  ];
+
+  return (
+    <main className={styles.page}>
+      <div className={styles.wrap}>
+        <nav className={styles.topBar} aria-label="Admin navigation">
+          <Link href="/admin" className={styles.topLink}>
+            ← Back to Admin
+          </Link>
+          <Link href="/admin/webinar-schedule" className={styles.topLink}>
+            Webinar Schedule →
+          </Link>
+        </nav>
+
+        <header className={styles.header}>
+          <div className={styles.headerText}>
+            <p className={styles.eyebrow}>Webinar Registrations</p>
+            <h1 className={styles.title}>{data.webinar.title}</h1>
+            <p className={styles.subtitle}>{formatPremiereEastern(data.webinar.startsAtIso)}</p>
+          </div>
+          <div className={styles.headActions}>
+            <button
+              type="button"
+              className={styles.primaryBtn}
+              disabled={refreshing}
+              onClick={handleRefresh}
+            >
+              {refreshing ? "Refreshing..." : "Refresh"}
+            </button>
+            <a
+              href="/api/admin/webinar-registrations?format=csv"
+              className={styles.secondaryBtn}
+            >
+              Download CSV
+            </a>
+            <span className={styles.refreshStatus} role="status" aria-live="polite">
+              {statusMessage}
+            </span>
+          </div>
+        </header>
+
+        {error && (
+          <div className={`${styles.banner} ${styles.bannerError}`} role="alert">
+            <span>{error}</span>
+            <button
+              type="button"
+              className={styles.dismissBtn}
+              aria-label="Dismiss error"
+              onClick={() => setError(null)}
+            >
+              ×
+            </button>
+          </div>
+        )}
+
+        <section className={styles.statsWrap} aria-label="Funnel totals">
+          <div className={styles.statGrid}>
+            {tiles.map((tile) => (
+              <div key={tile.label} className={styles.statTile}>
+                <div className={styles.statLabel}>{tile.label}</div>
+                <div className={styles.statValue}>{tile.value}</div>
+                <div className={styles.statSub}>{tile.sub}</div>
+              </div>
+            ))}
+          </div>
+          <p className={styles.hiddenNote}>
+            Spam-trap sign-ups hidden: {totals.flagged.toLocaleString("en-US")}
+          </p>
+        </section>
+
+        <section className={styles.section} aria-labelledby="by-day-heading">
+          <div className={styles.sectionHead}>
+            <h2 id="by-day-heading" className={styles.sectionTitle}>
+              Sign-ups by day
+            </h2>
+            <span className={styles.sectionMeta}>Eastern time</span>
+          </div>
+          {byDay.length === 0 ? (
+            <p className={styles.empty}>No sign-ups yet.</p>
+          ) : (
+            <ul className={styles.barList}>
+              {byDay.map((day) => {
+                const pct = maxDayCount > 0 ? Math.round((day.count / maxDayCount) * 100) : 0;
+                return (
+                  <li key={day.date} className={styles.barRow}>
+                    <span className={styles.barDay}>{formatDayLabel(day.date)}</span>
+                    <span className={styles.barTrack} aria-hidden="true">
+                      <span
+                        className={styles.barFill}
+                        style={{ width: `${day.count > 0 ? Math.max(pct, 2) : 0}%` }}
+                      />
+                    </span>
+                    <span className={styles.barCount}>{day.count.toLocaleString("en-US")}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        <section className={styles.section} aria-labelledby="sources-heading">
+          <h2 id="sources-heading" className={styles.sectionTitle}>
+            Where they came from
+          </h2>
+          <div className={styles.groupGrid}>
+            <GroupTable
+              heading="By source"
+              firstColumnLabel="Source"
+              tableAriaLabel="Sign-ups by source"
+              groups={bySource}
+            />
+            <GroupTable
+              heading="By campaign"
+              firstColumnLabel="Campaign"
+              tableAriaLabel="Sign-ups by campaign"
+              groups={byCampaign}
+            />
+          </div>
+        </section>
+
+        <section className={styles.section} aria-labelledby="registrants-heading">
+          <div className={styles.sectionHead}>
+            <h2 id="registrants-heading" className={styles.sectionTitle}>
+              Registrants
+            </h2>
+            <span className={styles.sectionMeta}>
+              Showing {visibleRows.length.toLocaleString("en-US")} of{" "}
+              {filteredRows.length.toLocaleString("en-US")}
+            </span>
+          </div>
+
+          <div className={styles.controls}>
+            <div className={styles.searchField}>
+              <label htmlFor="webinar-registrant-search" className={styles.label}>
+                Search name or email
+              </label>
+              <input
+                id="webinar-registrant-search"
+                type="search"
+                className={styles.input}
+                placeholder="Type a name or email"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setVisibleCount(PAGE_BATCH_SIZE);
+                }}
+              />
+            </div>
+
+            <label className={styles.checkboxLabel}>
+              <input
+                type="checkbox"
+                className={styles.checkbox}
+                checked={showFlagged}
+                onChange={(e) => {
+                  setShowFlagged(e.target.checked);
+                  setVisibleCount(PAGE_BATCH_SIZE);
+                }}
+              />
+              <span>Show spam-trap sign-ups</span>
+            </label>
+          </div>
+
+          {visibleRows.length === 0 ? (
+            <p className={styles.empty}>
+              {data.rows.length === 0 ? "No registrants yet." : "No matching registrants."}
+            </p>
+          ) : (
+            <div className={styles.tableWrap}>
+              <table className={styles.table} aria-label="Registrants">
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Email</th>
+                    <th scope="col">Signed up</th>
+                    <th scope="col">Source</th>
+                    <th scope="col" className={styles.numCol}>
+                      Watched
+                    </th>
+                    <th scope="col">Clicked offer</th>
+                    <th scope="col">Bought</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleRows.map((row) => (
+                    <tr key={row.id} className={row.flagged ? styles.flaggedRow : undefined}>
+                      <td className={styles.nameCell}>
+                        <span className={styles.nameWrap}>
+                          <span>{row.firstName}</span>
+                          {row.flagged && <span className={styles.flagPill}>Spam-trap</span>}
+                        </span>
+                      </td>
+                      <td className={styles.emailCell}>{row.email}</td>
+                      <td className={styles.nowrapCell}>
+                        {formatSignedUpEastern(row.createdAt)}
+                      </td>
+                      <td>{formatSourceCell(row.utmSource)}</td>
+                      <td className={styles.numCell}>
+                        {formatWatchedPosition(row.maxPositionSeconds, row.firstWatchedAt)}
+                      </td>
+                      <td>{row.offerClickedAt ? "Yes" : "-"}</td>
+                      <td>{row.boughtAt ? "Yes" : "-"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {hasMore && (
+            <div className={styles.moreRow}>
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                onClick={() => setVisibleCount((c) => c + PAGE_BATCH_SIZE)}
+              >
+                Show more
+              </button>
+            </div>
+          )}
+        </section>
+      </div>
+    </main>
+  );
+}
