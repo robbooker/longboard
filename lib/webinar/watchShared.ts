@@ -9,7 +9,9 @@ export const RESUME_VERIFY_TOLERANCE_SECONDS = 2;
 export const AUTO_RESUME_COOLDOWN_MS = 5_000;
 export const CLIENT_FINAL_PROGRESS_THROTTLE_MS = 5_000;
 export const LOCAL_POSITION_WRITE_THROTTLE_MS = 5_000;
+export const BUFFER_SHOW_DELAY_MS = 400;
 export const BUFFER_STALL_TIMEOUT_MS = 15_000;
+export const PLAYBACK_WATCHDOG_TIMEOUT_MS = 8_000;
 export const CAPTION_BASE_BOTTOM_PX = 16;
 export const CAPTION_BASE_BOTTOM_PHONE_PX = 20;
 export const CAPTION_OFFER_GAP_PX = 12;
@@ -140,8 +142,11 @@ export interface VideoSourceLoadDecision {
 
 /**
  * Single decision function for setting `video.src` and calling `video.load()`.
- * Sets `src` and reloads only when the target URL differs from the currently loaded URL,
- * when the video element is in an error state, or when a reload is explicitly forced.
+ * Setting `video.src` already runs the HTML media load algorithm, so `shouldSetSrc` and
+ * `shouldCallLoad` are mutually exclusive to avoid running the load algorithm twice per swap:
+ * - Different URL: sets `video.src` only (`shouldSetSrc: true, shouldCallLoad: false`).
+ * - Same URL with error or forced reload: calls `video.load()` only (`shouldSetSrc: false, shouldCallLoad: true`).
+ * - Same URL without error: seeks immediately if metadata is ready, otherwise queues `nextPendingSeek`.
  */
 export function decideVideoSourceLoad(params: {
   currentSrc: string | null;
@@ -151,11 +156,17 @@ export function decideVideoSourceLoad(params: {
   hasError: boolean;
   forceReload?: boolean;
 }): VideoSourceLoadDecision {
-  const needsReload =
-    Boolean(params.forceReload) || params.hasError || params.currentSrc !== params.nextSrc;
-  if (needsReload) {
+  if (params.currentSrc !== params.nextSrc) {
     return {
       shouldSetSrc: true,
+      shouldCallLoad: false,
+      nextPendingSeek: params.seekTo,
+      immediateSeek: null,
+    };
+  }
+  if (Boolean(params.forceReload) || params.hasError) {
+    return {
+      shouldSetSrc: false,
       shouldCallLoad: true,
       nextPendingSeek: params.seekTo,
       immediateSeek: null,
@@ -186,21 +197,75 @@ export function decideVideoSourceLoad(params: {
 }
 
 /**
+ * Choose the playback position (seconds) to preserve across a view switch.
+ * When a pending seek exists or the current element's metadata has not loaded yet (`readyState < 1`),
+ * never trust `video.currentTime` (which is 0 during a swap): use `pendingSeek` or `trackedTime`.
+ */
+export function positionForViewSwitch(params: {
+  currentTime: number;
+  readyState: number;
+  pendingSeek: number | null;
+  trackedTime: number;
+}): number {
+  const safeTracked =
+    Number.isFinite(params.trackedTime) && params.trackedTime > 0 ? params.trackedTime : 0;
+  if (params.pendingSeek !== null && Number.isFinite(params.pendingSeek) && params.pendingSeek >= 0) {
+    return params.pendingSeek;
+  }
+  if (params.readyState < 1) {
+    return safeTracked;
+  }
+  if (Number.isFinite(params.currentTime) && params.currentTime >= 0) {
+    return params.currentTime;
+  }
+  return safeTracked;
+}
+
+/**
  * Derived rule for the "Tap to continue" overlay: visible whenever the viewer is in intro or main,
- * the media element is paused, not ended, and no error overlay is showing.
+ * the media element is paused (or tripped the playback watchdog), not ended, and no error overlay
+ * is showing.
  */
 export function shouldShowTapToContinue(params: {
   phase: WatchPhase;
   paused: boolean;
   ended: boolean;
   hasError: boolean;
+  watchdogTriggered?: boolean;
 }): boolean {
   return (
     (params.phase === "intro" || params.phase === "main") &&
-    params.paused &&
+    (params.paused || Boolean(params.watchdogTriggered)) &&
     !params.ended &&
     !params.hasError
   );
+}
+
+/**
+ * Decide whether the 1-second playback watchdog should trigger "Tap to continue":
+ * fires when phase is intro or main, video is not paused, not ended, page is visible,
+ * no error is showing, and `currentTime` has not advanced for at least 8 seconds.
+ */
+export function shouldTriggerPlaybackWatchdog(params: {
+  phase: WatchPhase;
+  paused: boolean;
+  ended: boolean;
+  pageVisible: boolean;
+  hasError: boolean;
+  nowMs: number;
+  lastProgressAtMs: number | null;
+}): boolean {
+  if (
+    (params.phase !== "intro" && params.phase !== "main") ||
+    params.paused ||
+    params.ended ||
+    !params.pageVisible ||
+    params.hasError ||
+    params.lastProgressAtMs === null
+  ) {
+    return false;
+  }
+  return params.nowMs - params.lastProgressAtMs >= PLAYBACK_WATCHDOG_TIMEOUT_MS;
 }
 
 export type AutoResumeDecision = "ignore" | "resume" | "tap";
@@ -329,6 +394,28 @@ export function shouldWriteLocalPosition(
 ): boolean {
   if (force || lastWriteAtMs === null) return true;
   return nowMs - lastWriteAtMs >= LOCAL_POSITION_WRITE_THROTTLE_MS;
+}
+
+/**
+ * Return the resting top edge (px from viewport top) of a fixed bottom offer drawer.
+ * During its slide-up transform animation `rectTop` can still be off-screen, so using
+ * `Math.min(rectTop, viewportHeight - rectHeight)` lets captions lift immediately.
+ */
+export function effectiveOfferTopPx(params: {
+  rectTop: number;
+  rectHeight: number;
+  viewportHeight: number;
+}): number | null {
+  if (
+    !Number.isFinite(params.rectTop) ||
+    !Number.isFinite(params.rectHeight) ||
+    !Number.isFinite(params.viewportHeight) ||
+    params.rectHeight <= 0 ||
+    params.viewportHeight <= 0
+  ) {
+    return null;
+  }
+  return Math.min(params.rectTop, params.viewportHeight - params.rectHeight);
 }
 
 /**

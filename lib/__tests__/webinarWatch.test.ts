@@ -24,6 +24,7 @@ import {
   decideVideoSourceLoad,
   defaultProgressRateLimiter,
   defaultWatchIpRateLimiter,
+  effectiveOfferTopPx,
   evaluateAutoResume,
   formatTimeRemaining,
   getWatchStateReply,
@@ -34,6 +35,7 @@ import {
   oppositeWatchView,
   pickDefaultCaptionLang,
   pickDefaultView,
+  positionForViewSwitch,
   postWatchOfferClickReply,
   postWatchProgressReply,
   resolveWatchPageData,
@@ -41,6 +43,7 @@ import {
   shouldSendClientFinalProgress,
   shouldShowTapToContinue,
   shouldSnapBack,
+  shouldTriggerPlaybackWatchdog,
   shouldWriteLocalPosition,
   supabaseWebinarWatchStore,
   WATCH_COOKIE_NAME,
@@ -465,9 +468,14 @@ describe("no player controls, single-loader, & top-right toolbar source guards",
     expect(source).toContain('controlsList="nodownload noplaybackrate nofullscreen noremoteplayback"');
     expect(source).toContain('"x-webkit-airplay": "deny"');
     expect(source).not.toContain("switchingViewRef");
+    expect(source).not.toContain("autoplayStartingRef");
     expect(source).toContain('"Turn sound on"');
     expect(source).toContain('"Turn sound off"');
     expect(source).not.toMatch(/aria-label=\{soundLabel\}[\s\S]{0,120}aria-pressed/);
+    expect(source).toContain("pendingSeekRef.current !== null");
+    expect(source).toContain("inert={needsTapToPlay || videoError}");
+    expect(source).toContain("aria-hidden={needsTapToPlay || videoError || undefined}");
+    expect(source).toMatch(/ref=\{stageFrameRef\}[\s\S]{0,120}tabIndex=\{-1\}[\s\S]{0,120}aria-label=/);
   });
 
   it("renders the top-right toolbar inside the player frame element in Captions -> View -> Sound order with menu pattern and removes the old under-player control row", () => {
@@ -516,17 +524,24 @@ describe("no player controls, single-loader, & top-right toolbar source guards",
     expect(underPlayerSlice).not.toContain("handleSwitchView");
     expect(underPlayerSlice).not.toContain("handleCaptionChange");
 
-    // Verify CSS layering: video (1) < buffering (3) < captions (4) < toolbar (6) < tap/error (10).
+    // Skip intro stays available over Tap to continue during intro.
+    const tapSlice = source.slice(tapOverlayStart, underPlayerStart);
+    expect(tapSlice).toContain("Skip intro");
+
+    // Verify CSS layering: video (1) < buffering (3) < captions (4) < toolbar (6) < tap/error (10)
+    // and 2-column 44px-tall caption menu items on narrow phones.
     expect(css).toMatch(/\.videoToolbar\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?z-index:\s*6;/);
     expect(css).toMatch(/\.tapOverlay\s*\{[\s\S]*?z-index:\s*10;/);
     expect(css).toMatch(/\.errorOverlay\s*\{[\s\S]*?z-index:\s*10;/);
     expect(css).toMatch(/\.toolbarButton\s*\{[\s\S]*?min-width:\s*44px;[\s\S]*?min-height:\s*44px;[\s\S]*?height:\s*44px;/);
+    expect(css).toMatch(/\.captionMenu\s*\{[\s\S]*?grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
+    expect(css).toMatch(/\.captionMenuItem\s*\{[\s\S]*?min-height:\s*44px;/);
   });
 });
 
 describe("player state decision helpers (watchShared)", () => {
-  it("decideVideoSourceLoad sets src once per distinct swap and reloads on error or forceReload", () => {
-    // Initial preload on mount (currentSrc is null)
+  it("decideVideoSourceLoad sets src OR calls load() (never both per swap)", () => {
+    // Initial preload on mount (currentSrc is null): sets src only (setting src runs load algorithm once)
     expect(
       decideVideoSourceLoad({
         currentSrc: null,
@@ -537,7 +552,7 @@ describe("player state decision helpers (watchShared)", () => {
       }),
     ).toEqual({
       shouldSetSrc: true,
-      shouldCallLoad: true,
+      shouldCallLoad: false,
       nextPendingSeek: null,
       immediateSeek: null,
     });
@@ -574,7 +589,7 @@ describe("player state decision helpers (watchShared)", () => {
       immediateSeek: null,
     });
 
-    // Start with intro -> swaps src once from preloaded main to intro
+    // Start with intro -> swaps src once from preloaded main to intro without double load()
     expect(
       decideVideoSourceLoad({
         currentSrc: "https://cdn.example.test/main.mp4",
@@ -585,12 +600,12 @@ describe("player state decision helpers (watchShared)", () => {
       }),
     ).toEqual({
       shouldSetSrc: true,
-      shouldCallLoad: true,
+      shouldCallLoad: false,
       nextPendingSeek: 0,
       immediateSeek: null,
     });
 
-    // View switch (full -> phone): swaps src once and queues current position
+    // View switch (full -> phone): swaps src once without double load() and queues current position
     expect(
       decideVideoSourceLoad({
         currentSrc: "https://cdn.example.test/main.mp4",
@@ -601,12 +616,12 @@ describe("player state decision helpers (watchShared)", () => {
       }),
     ).toEqual({
       shouldSetSrc: true,
-      shouldCallLoad: true,
+      shouldCallLoad: false,
       nextPendingSeek: 245,
       immediateSeek: null,
     });
 
-    // Same src while in error state (Start or Try again): forces reload
+    // Same src while in error state (Start or Try again): calls load() without re-setting src
     expect(
       decideVideoSourceLoad({
         currentSrc: "https://cdn.example.test/main.mp4",
@@ -616,13 +631,13 @@ describe("player state decision helpers (watchShared)", () => {
         hasError: true,
       }),
     ).toEqual({
-      shouldSetSrc: true,
+      shouldSetSrc: false,
       shouldCallLoad: true,
       nextPendingSeek: 245,
       immediateSeek: null,
     });
 
-    // Force reload (e.g. after 15s buffering stall) even if video.error is null
+    // Force reload (e.g. after 15s buffering stall) on same src: calls load() once
     expect(
       decideVideoSourceLoad({
         currentSrc: "https://cdn.example.test/main.mp4",
@@ -633,21 +648,207 @@ describe("player state decision helpers (watchShared)", () => {
         forceReload: true,
       }),
     ).toEqual({
-      shouldSetSrc: true,
+      shouldSetSrc: false,
       shouldCallLoad: true,
       nextPendingSeek: 300,
       immediateSeek: null,
     });
   });
 
-  it("shouldShowTapToContinue shows whenever intro/main is paused, not ended, and not in error", () => {
+  it("positionForViewSwitch preserves pendingSeek or trackedTime before new metadata loads", () => {
+    // Rapid second view switch while pendingSeek is still queued and video.currentTime is 0
+    expect(
+      positionForViewSwitch({
+        currentTime: 0,
+        readyState: 0,
+        pendingSeek: 420,
+        trackedTime: 420,
+      }),
+    ).toBe(420);
+
+    // Even if readyState >= 1, an unapplied pendingSeek wins over currentTime = 0
+    expect(
+      positionForViewSwitch({
+        currentTime: 0,
+        readyState: 1,
+        pendingSeek: 315,
+        trackedTime: 300,
+      }),
+    ).toBe(315);
+
+    // No pendingSeek, readyState < 1 -> falls back to trackedTime instead of 0
+    expect(
+      positionForViewSwitch({
+        currentTime: 0,
+        readyState: 0,
+        pendingSeek: null,
+        trackedTime: 275,
+      }),
+    ).toBe(275);
+
+    // Normal switch after metadata is loaded -> uses currentTime
+    expect(
+      positionForViewSwitch({
+        currentTime: 512.4,
+        readyState: 4,
+        pendingSeek: null,
+        trackedTime: 510,
+      }),
+    ).toBe(512.4);
+
+    // Non-finite currentTime falls back safely to trackedTime (or 0)
+    expect(
+      positionForViewSwitch({
+        currentTime: Number.NaN,
+        readyState: 4,
+        pendingSeek: null,
+        trackedTime: 90,
+      }),
+    ).toBe(90);
+    expect(
+      positionForViewSwitch({
+        currentTime: Number.NaN,
+        readyState: 0,
+        pendingSeek: null,
+        trackedTime: -5,
+      }),
+    ).toBe(0);
+  });
+
+  it("shouldShowTapToContinue shows whenever intro/main is paused (or watchdog tripped), not ended, and not in error", () => {
     expect(shouldShowTapToContinue({ phase: "intro", paused: true, ended: false, hasError: false })).toBe(true);
     expect(shouldShowTapToContinue({ phase: "main", paused: true, ended: false, hasError: false })).toBe(true);
+    expect(
+      shouldShowTapToContinue({
+        phase: "main",
+        paused: false,
+        ended: false,
+        hasError: false,
+        watchdogTriggered: true,
+      }),
+    ).toBe(true);
     expect(shouldShowTapToContinue({ phase: "main", paused: false, ended: false, hasError: false })).toBe(false);
     expect(shouldShowTapToContinue({ phase: "main", paused: true, ended: true, hasError: false })).toBe(false);
     expect(shouldShowTapToContinue({ phase: "main", paused: true, ended: false, hasError: true })).toBe(false);
     expect(shouldShowTapToContinue({ phase: "ready", paused: true, ended: false, hasError: false })).toBe(false);
     expect(shouldShowTapToContinue({ phase: "ended", paused: true, ended: true, hasError: false })).toBe(false);
+  });
+
+  it("shouldTriggerPlaybackWatchdog fires only after 8 seconds of stuck visible unpaused playback", () => {
+    expect(
+      shouldTriggerPlaybackWatchdog({
+        phase: "main",
+        paused: false,
+        ended: false,
+        pageVisible: true,
+        hasError: false,
+        nowMs: 17_999,
+        lastProgressAtMs: 10_000,
+      }),
+    ).toBe(false);
+
+    expect(
+      shouldTriggerPlaybackWatchdog({
+        phase: "main",
+        paused: false,
+        ended: false,
+        pageVisible: true,
+        hasError: false,
+        nowMs: 18_000,
+        lastProgressAtMs: 10_000,
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldTriggerPlaybackWatchdog({
+        phase: "intro",
+        paused: false,
+        ended: false,
+        pageVisible: true,
+        hasError: false,
+        nowMs: 20_000,
+        lastProgressAtMs: 10_000,
+      }),
+    ).toBe(true);
+
+    // Paused, ended, hidden, error, ready, or null timestamp never triggers watchdog
+    expect(
+      shouldTriggerPlaybackWatchdog({
+        phase: "main",
+        paused: true,
+        ended: false,
+        pageVisible: true,
+        hasError: false,
+        nowMs: 25_000,
+        lastProgressAtMs: 10_000,
+      }),
+    ).toBe(false);
+    expect(
+      shouldTriggerPlaybackWatchdog({
+        phase: "main",
+        paused: false,
+        ended: true,
+        pageVisible: true,
+        hasError: false,
+        nowMs: 25_000,
+        lastProgressAtMs: 10_000,
+      }),
+    ).toBe(false);
+    expect(
+      shouldTriggerPlaybackWatchdog({
+        phase: "main",
+        paused: false,
+        ended: false,
+        pageVisible: false,
+        hasError: false,
+        nowMs: 25_000,
+        lastProgressAtMs: 10_000,
+      }),
+    ).toBe(false);
+    expect(
+      shouldTriggerPlaybackWatchdog({
+        phase: "main",
+        paused: false,
+        ended: false,
+        pageVisible: true,
+        hasError: true,
+        nowMs: 25_000,
+        lastProgressAtMs: 10_000,
+      }),
+    ).toBe(false);
+    expect(
+      shouldTriggerPlaybackWatchdog({
+        phase: "ready",
+        paused: false,
+        ended: false,
+        pageVisible: true,
+        hasError: false,
+        nowMs: 25_000,
+        lastProgressAtMs: 10_000,
+      }),
+    ).toBe(false);
+    expect(
+      shouldTriggerPlaybackWatchdog({
+        phase: "main",
+        paused: false,
+        ended: false,
+        pageVisible: true,
+        hasError: false,
+        nowMs: 25_000,
+        lastProgressAtMs: null,
+      }),
+    ).toBe(false);
+  });
+
+  it("effectiveOfferTopPx computes resting top immediately during slide-up transform animation", () => {
+    // Drawer starts off-screen at translateY(100%): rectTop=844, rectHeight=120, viewportHeight=844 -> resting top is 724
+    expect(effectiveOfferTopPx({ rectTop: 844, rectHeight: 120, viewportHeight: 844 })).toBe(724);
+    // Mid-animation: rectTop=790 -> still uses resting top 724 so captions lift at once
+    expect(effectiveOfferTopPx({ rectTop: 790, rectHeight: 120, viewportHeight: 844 })).toBe(724);
+    // Settled at bottom: rectTop=724 -> returns 724
+    expect(effectiveOfferTopPx({ rectTop: 724, rectHeight: 120, viewportHeight: 844 })).toBe(724);
+    // Zero or invalid height -> null
+    expect(effectiveOfferTopPx({ rectTop: 724, rectHeight: 0, viewportHeight: 844 })).toBeNull();
   });
 
   it("evaluateAutoResume allows at most one automatic resume per 5 seconds and waits for playing", () => {
