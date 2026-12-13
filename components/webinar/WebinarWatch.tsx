@@ -1140,13 +1140,15 @@ export default function WebinarWatch({
           reloadCurrentTrackRef.current();
         } else {
           watchdogTrippedRef.current = true;
+          // Make sure the 15-second stall timer is running so a "Try again" card always follows.
+          armStallTimeout();
           syncPlaybackOverlay();
         }
       }
     };
     const id = window.setInterval(tick, CLOCK_TICK_MS);
     return () => window.clearInterval(id);
-  }, [access, premiered, phase, syncProgressDisplay, syncPlaybackOverlay, enterVideoErrorState]);
+  }, [access, premiered, phase, syncProgressDisplay, syncPlaybackOverlay, enterVideoErrorState, armStallTimeout]);
 
   // Real countdown while in the waiting room, anchored to serverNowIso.
   useEffect(() => {
@@ -1573,8 +1575,10 @@ export default function WebinarWatch({
     // Leave any active 15-second stall timer running while hiding the overlay and calling play().
     setNeedsTapToPlay(false);
     attemptPlay(video);
+    // If nothing armed the stall timer yet, arm it now so a stuck video still reaches "Try again".
+    armStallTimeout();
     stageFrameRef.current?.focus({ preventScroll: true });
-  }, [media, attemptPlay]);
+  }, [media, attemptPlay, armStallTimeout]);
 
   const handleRetryVideo = useCallback(() => {
     const video = videoRef.current;
@@ -1722,7 +1726,11 @@ export default function WebinarWatch({
       autoResumePendingRef.current = false;
       watchdogTrippedRef.current = false;
       watchdogConsecutiveTripsRef.current = 0;
-      watchdogAutoReloadCountRef.current = 0;
+      // Only ordinary playback counts as progress for the reload cap; a jump of several seconds is a
+      // seek back to the saved place after a reload, not the video playing.
+      if (current < lastAdvancingTimeRef.current + 3) {
+        watchdogAutoReloadCountRef.current = 0;
+      }
       watchdogLastAdvanceAtRef.current = Date.now();
       watchdogLastTimeRef.current = current;
       clearBuffering();
