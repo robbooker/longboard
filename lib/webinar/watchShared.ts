@@ -12,6 +12,7 @@ export const LOCAL_POSITION_WRITE_THROTTLE_MS = 5_000;
 export const BUFFER_SHOW_DELAY_MS = 400;
 export const BUFFER_STALL_TIMEOUT_MS = 15_000;
 export const PLAYBACK_WATCHDOG_TIMEOUT_MS = 8_000;
+export const MAX_AUTO_WATCHDOG_RELOADS = 2;
 export const CAPTION_BASE_BOTTOM_PX = 16;
 export const CAPTION_BASE_BOTTOM_PHONE_PX = 20;
 export const CAPTION_OFFER_GAP_PX = 12;
@@ -254,29 +255,49 @@ export type TapToContinueAction = "play" | "reload";
 
 /**
  * Decide whether tapping "Tap to continue" should call `play()` or reload the current source
- * through the single loader: reload if the element is in an error state, or if the watchdog
- * tripped while the video is still un-paused (where calling `play()` would be a no-op).
+ * through the single loader:
+ * - Reload if the element is in an error state.
+ * - Reload if the watchdog tripped while the video is un-paused AND has buffered data
+ *   (`readyState >= 3`, meaning it is genuinely frozen rather than in ordinary buffering).
+ * - Otherwise call `play()` (leaving any 15-second stall timer running).
  */
 export function decideTapToContinueAction(params: {
   hasError: boolean;
   watchdogTripped: boolean;
   paused: boolean;
+  readyState: number;
 }): TapToContinueAction {
   if (params.hasError) return "reload";
-  if (params.watchdogTripped && !params.paused) return "reload";
+  if (params.watchdogTripped && !params.paused && params.readyState >= 3) return "reload";
   return "play";
 }
 
-export type WatchdogTripAction = "show_tap" | "reload";
+export type WatchdogTripAction = "show_tap" | "reload" | "stall_error";
 
 /**
  * Decide how to react when the 8-second playback watchdog trips:
- * - First trip without progress (`consecutiveTrips === 1`): show "Tap to continue".
- * - Second (or subsequent) consecutive trip without progress: automatically reload at the
- *   tracked position through the single loader.
+ * - First trip without progress (`consecutiveTrips < 2`): show "Tap to continue".
+ * - Second (or subsequent) consecutive trip without progress:
+ *   - After 2 automatic reloads without real progress (`autoReloadCount >= 2`): stop reloading
+ *     and return `"stall_error"` so the viewer gets the "Try again" card.
+ *   - If `readyState >= 3` (buffered data present but frozen): return `"reload"`.
+ *   - Otherwise (`readyState < 3`, ordinary buffering): return `"show_tap"` instead of reloading.
  */
-export function decideWatchdogTripAction(consecutiveTrips: number): WatchdogTripAction {
-  return consecutiveTrips >= 2 ? "reload" : "show_tap";
+export function decideWatchdogTripAction(params: {
+  consecutiveTrips: number;
+  readyState: number;
+  autoReloadCount: number;
+}): WatchdogTripAction {
+  if (params.consecutiveTrips < 2) {
+    return "show_tap";
+  }
+  if (params.autoReloadCount >= MAX_AUTO_WATCHDOG_RELOADS) {
+    return "stall_error";
+  }
+  if (params.readyState >= 3) {
+    return "reload";
+  }
+  return "show_tap";
 }
 
 /**

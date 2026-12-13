@@ -792,28 +792,91 @@ describe("player state decision helpers (watchShared)", () => {
     ).toBe(false);
   });
 
-  it("decideTapToContinueAction and decideWatchdogTripAction reload frozen un-paused video and second consecutive watchdog trips", () => {
+  it("decideTapToContinueAction and decideWatchdogTripAction respect readyState >= 3 buffering guard and 2 auto-reload cap", () => {
     // Normal paused video -> play()
     expect(
-      decideTapToContinueAction({ hasError: false, watchdogTripped: false, paused: true }),
+      decideTapToContinueAction({
+        hasError: false,
+        watchdogTripped: false,
+        paused: true,
+        readyState: 4,
+      }),
     ).toBe("play");
     // Watchdog tripped while paused -> play()
     expect(
-      decideTapToContinueAction({ hasError: false, watchdogTripped: true, paused: true }),
+      decideTapToContinueAction({
+        hasError: false,
+        watchdogTripped: true,
+        paused: true,
+        readyState: 4,
+      }),
     ).toBe("play");
-    // Watchdog tripped while video is NOT paused (frozen) -> reload through single loader
+    // Watchdog tripped while un-paused in ordinary buffering (readyState < 3) -> play(), NOT reload
     expect(
-      decideTapToContinueAction({ hasError: false, watchdogTripped: true, paused: false }),
+      decideTapToContinueAction({
+        hasError: false,
+        watchdogTripped: true,
+        paused: false,
+        readyState: 2,
+      }),
+    ).toBe("play");
+    expect(
+      decideTapToContinueAction({
+        hasError: false,
+        watchdogTripped: true,
+        paused: false,
+        readyState: 1,
+      }),
+    ).toBe("play");
+    // Watchdog tripped while un-paused with data buffered (readyState >= 3, frozen) -> reload
+    expect(
+      decideTapToContinueAction({
+        hasError: false,
+        watchdogTripped: true,
+        paused: false,
+        readyState: 3,
+      }),
     ).toBe("reload");
-    // Element in error state -> reload through single loader
     expect(
-      decideTapToContinueAction({ hasError: true, watchdogTripped: false, paused: true }),
+      decideTapToContinueAction({
+        hasError: false,
+        watchdogTripped: true,
+        paused: false,
+        readyState: 4,
+      }),
+    ).toBe("reload");
+    // Element in error state -> reload regardless of readyState
+    expect(
+      decideTapToContinueAction({
+        hasError: true,
+        watchdogTripped: false,
+        paused: true,
+        readyState: 0,
+      }),
     ).toBe("reload");
 
-    // First consecutive watchdog trip -> show "Tap to continue"; second consecutive -> auto reload
-    expect(decideWatchdogTripAction(1)).toBe("show_tap");
-    expect(decideWatchdogTripAction(2)).toBe("reload");
-    expect(decideWatchdogTripAction(3)).toBe("reload");
+    // First consecutive watchdog trip -> show "Tap to continue"
+    expect(
+      decideWatchdogTripAction({ consecutiveTrips: 1, readyState: 4, autoReloadCount: 0 }),
+    ).toBe("show_tap");
+    // Second consecutive trip during ordinary buffering (readyState < 3) -> show_tap, do NOT reload
+    expect(
+      decideWatchdogTripAction({ consecutiveTrips: 2, readyState: 2, autoReloadCount: 0 }),
+    ).toBe("show_tap");
+    // Second consecutive trip with readyState >= 3 and autoReloadCount < 2 -> automatic reload
+    expect(
+      decideWatchdogTripAction({ consecutiveTrips: 2, readyState: 3, autoReloadCount: 0 }),
+    ).toBe("reload");
+    expect(
+      decideWatchdogTripAction({ consecutiveTrips: 2, readyState: 4, autoReloadCount: 1 }),
+    ).toBe("reload");
+    // After two automatic reloads without real progress (autoReloadCount >= 2) -> stall_error ("Try again" card)
+    expect(
+      decideWatchdogTripAction({ consecutiveTrips: 2, readyState: 4, autoReloadCount: 2 }),
+    ).toBe("stall_error");
+    expect(
+      decideWatchdogTripAction({ consecutiveTrips: 2, readyState: 2, autoReloadCount: 2 }),
+    ).toBe("stall_error");
   });
 
   it("shouldShowTapToContinue shows whenever intro/main is paused (or watchdog tripped), not ended, and not in error", () => {

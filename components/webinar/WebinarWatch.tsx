@@ -389,6 +389,7 @@ export default function WebinarWatch({
   const watchdogLastAdvanceAtRef = useRef<number | null>(null);
   const watchdogTrippedRef = useRef(false);
   const watchdogConsecutiveTripsRef = useRef(0);
+  const watchdogAutoReloadCountRef = useRef(0);
   const startMainFromIntroRef = useRef<() => void>(() => {});
   const reloadCurrentTrackRef = useRef<() => void>(() => {});
   const playingRef = useRef(false);
@@ -689,11 +690,13 @@ export default function WebinarWatch({
         pendingSeekRef.current = decision.nextPendingSeek;
         deliberateSeekRef.current = false;
         seekingSinceLastTimeUpdateRef.current = false;
+        lastAdvancingTimeRef.current = null;
         video.src = url;
       } else if (decision.shouldCallLoad) {
         pendingSeekRef.current = decision.nextPendingSeek;
         deliberateSeekRef.current = false;
         seekingSinceLastTimeUpdateRef.current = false;
+        lastAdvancingTimeRef.current = null;
         video.load();
       } else {
         pendingSeekRef.current = decision.nextPendingSeek;
@@ -1120,9 +1123,20 @@ export default function WebinarWatch({
       ) {
         watchdogConsecutiveTripsRef.current += 1;
         watchdogLastAdvanceAtRef.current = now;
-        const tripAction = decideWatchdogTripAction(watchdogConsecutiveTripsRef.current);
-        if (tripAction === "reload") {
+        const tripAction = decideWatchdogTripAction({
+          consecutiveTrips: watchdogConsecutiveTripsRef.current,
+          readyState: video.readyState,
+          autoReloadCount: watchdogAutoReloadCountRef.current,
+        });
+        if (tripAction === "stall_error") {
           watchdogConsecutiveTripsRef.current = 0;
+          watchdogTrippedRef.current = false;
+          enterVideoErrorState(video, "stall");
+        } else if (tripAction === "reload") {
+          watchdogConsecutiveTripsRef.current = 0;
+          if (phaseRef.current !== "intro" && activeTrackRef.current !== "intro") {
+            watchdogAutoReloadCountRef.current += 1;
+          }
           reloadCurrentTrackRef.current();
         } else {
           watchdogTrippedRef.current = true;
@@ -1132,7 +1146,7 @@ export default function WebinarWatch({
     };
     const id = window.setInterval(tick, CLOCK_TICK_MS);
     return () => window.clearInterval(id);
-  }, [access, premiered, phase, syncProgressDisplay, syncPlaybackOverlay]);
+  }, [access, premiered, phase, syncProgressDisplay, syncPlaybackOverlay, enterVideoErrorState]);
 
   // Real countdown while in the waiting room, anchored to serverNowIso.
   useEffect(() => {
@@ -1288,15 +1302,17 @@ export default function WebinarWatch({
     window.addEventListener("scroll", scheduleMeasure, { passive: true });
 
     const offerEl = showOffer ? offerDrawerRef.current : null;
+    const frameEl = stageFrameRef.current;
     if (offerEl) {
       offerEl.addEventListener("animationend", scheduleMeasure);
       offerEl.addEventListener("transitionend", scheduleMeasure);
     }
 
     let observer: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== "undefined" && offerEl) {
+    if (typeof ResizeObserver !== "undefined" && (offerEl || frameEl)) {
       observer = new ResizeObserver(scheduleMeasure);
-      observer.observe(offerEl);
+      if (offerEl) observer.observe(offerEl);
+      if (frameEl) observer.observe(frameEl);
     }
 
     return () => {
@@ -1310,7 +1326,7 @@ export default function WebinarWatch({
       }
       if (observer) observer.disconnect();
     };
-  }, [showOffer, usePhoneFrame, phase, selectedView]);
+  }, [showOffer, usePhoneFrame, phase, selectedView, videoError]);
 
   const startTrack = useCallback(
     (track: TrackKind, seekSeconds: number | null, viewOverride?: WatchView, verifyResume = false) => {
@@ -1348,27 +1364,26 @@ export default function WebinarWatch({
   );
 
   startMainFromIntroRef.current = () => {
+    currentMainTimeRef.current = 0;
     startTrack("main", 0);
   };
 
   reloadCurrentTrackRef.current = () => {
+    // A frozen intro must never restart the intro or block the briefing: go straight to main.
+    if (phaseRef.current === "intro" || activeTrackRef.current === "intro") {
+      startMainFromIntroRef.current();
+      return;
+    }
     const video = videoRef.current;
     if (!video || !media?.mainVideoUrl) return;
-    const track = activeTrackRef.current;
-    const targetUrl =
-      track === "intro" && media.introVideoUrl
-        ? media.introVideoUrl
-        : mainUrlForView(selectedViewRef.current) ?? media.mainVideoUrl;
-    const currentPos =
-      track === "main"
-        ? positionForViewSwitch({
-            currentTime: video.currentTime,
-            readyState: video.readyState,
-            pendingSeek: pendingSeekRef.current,
-            trackedTime: currentMainTimeRef.current,
-            verifyResumeTarget: verifyResumeTargetRef.current,
-          })
-        : 0;
+    const targetUrl = mainUrlForView(selectedViewRef.current) ?? media.mainVideoUrl;
+    const currentPos = positionForViewSwitch({
+      currentTime: video.currentTime,
+      readyState: video.readyState,
+      pendingSeek: pendingSeekRef.current,
+      trackedTime: currentMainTimeRef.current,
+      verifyResumeTarget: verifyResumeTargetRef.current,
+    });
     expectedPositionRef.current = currentPos;
     loadSource(targetUrl, {
       seekTo: currentPos,
@@ -1406,6 +1421,7 @@ export default function WebinarWatch({
 
       if (mode === "resume") {
         const target = Math.max(furthestRef.current, resumePosition);
+        currentMainTimeRef.current = target;
         startTrack("main", target, view, target > 0);
         stageFrameRef.current?.focus({ preventScroll: true });
         return;
@@ -1427,6 +1443,7 @@ export default function WebinarWatch({
         return;
       }
 
+      currentMainTimeRef.current = 0;
       if (media.introVideoUrl) {
         startTrack("intro", 0, view, false);
       } else {
@@ -1516,6 +1533,7 @@ export default function WebinarWatch({
   );
 
   const handleSkipIntro = useCallback(() => {
+    currentMainTimeRef.current = 0;
     startTrack("main", 0);
     stageFrameRef.current?.focus({ preventScroll: true });
   }, [startTrack]);
@@ -1538,6 +1556,7 @@ export default function WebinarWatch({
       hasError: Boolean(video.error) || videoErrorKindRef.current !== "none",
       watchdogTripped: watchdogTrippedRef.current,
       paused: video.paused,
+      readyState: video.readyState,
     });
     autoResumePendingRef.current = false;
     watchdogTrippedRef.current = false;
@@ -1551,6 +1570,7 @@ export default function WebinarWatch({
       return;
     }
 
+    // Leave any active 15-second stall timer running while hiding the overlay and calling play().
     setNeedsTapToPlay(false);
     attemptPlay(video);
     stageFrameRef.current?.focus({ preventScroll: true });
@@ -1696,12 +1716,13 @@ export default function WebinarWatch({
     const current = video.currentTime;
     if (!Number.isFinite(current)) return;
 
-    // Reset auto-resume guard, watchdog, buffering, and any stall overlay once time advances.
+    // Reset auto-resume guard, watchdog, auto-reload cap, buffering, and any stall overlay once time advances.
     if (lastAdvancingTimeRef.current !== null && current > lastAdvancingTimeRef.current + 0.05) {
       const wasWatchdogTripped = watchdogTrippedRef.current;
       autoResumePendingRef.current = false;
       watchdogTrippedRef.current = false;
       watchdogConsecutiveTripsRef.current = 0;
+      watchdogAutoReloadCountRef.current = 0;
       watchdogLastAdvanceAtRef.current = Date.now();
       watchdogLastTimeRef.current = current;
       clearBuffering();
@@ -1845,6 +1866,7 @@ export default function WebinarWatch({
 
     if (activeTrackRef.current === "intro") {
       // Transition to main video on the same <video> element to preserve user-gesture playback.
+      currentMainTimeRef.current = 0;
       startTrack("main", 0);
       return;
     }
