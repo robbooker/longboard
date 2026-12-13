@@ -21,7 +21,9 @@ import {
   computeViewerKey,
   createProgressRateLimiter,
   decideSeekHandling,
+  decideTapToContinueAction,
   decideVideoSourceLoad,
+  decideWatchdogTripAction,
   defaultProgressRateLimiter,
   defaultWatchIpRateLimiter,
   effectiveOfferTopPx,
@@ -39,6 +41,7 @@ import {
   postWatchOfferClickReply,
   postWatchProgressReply,
   resolveWatchPageData,
+  shouldIgnorePlayRejection,
   shouldReapplyResumeSeek,
   shouldSendClientFinalProgress,
   shouldShowTapToContinue,
@@ -476,6 +479,12 @@ describe("no player controls, single-loader, & top-right toolbar source guards",
     expect(source).toContain("inert={needsTapToPlay || videoError}");
     expect(source).toContain("aria-hidden={needsTapToPlay || videoError || undefined}");
     expect(source).toMatch(/ref=\{stageFrameRef\}[\s\S]{0,120}tabIndex=\{-1\}[\s\S]{0,120}aria-label=/);
+    // Every programmatic focus() call in WebinarWatch.tsx must pass { preventScroll: true }.
+    const focusCalls = source.match(/\.focus\([^)]*\)/g) ?? [];
+    expect(focusCalls.length).toBeGreaterThan(0);
+    for (const call of focusCalls) {
+      expect(call).toBe(".focus({ preventScroll: true })");
+    }
   });
 
   it("renders the top-right toolbar inside the player frame element in Captions -> View -> Sound order with menu pattern and removes the old under-player control row", () => {
@@ -534,7 +543,7 @@ describe("no player controls, single-loader, & top-right toolbar source guards",
     expect(css).toMatch(/\.tapOverlay\s*\{[\s\S]*?z-index:\s*10;/);
     expect(css).toMatch(/\.errorOverlay\s*\{[\s\S]*?z-index:\s*10;/);
     expect(css).toMatch(/\.toolbarButton\s*\{[\s\S]*?min-width:\s*44px;[\s\S]*?min-height:\s*44px;[\s\S]*?height:\s*44px;/);
-    expect(css).toMatch(/\.captionMenu\s*\{[\s\S]*?grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
+    expect(css).toMatch(/\.captionMenu\s*\{[\s\S]*?max-height:\s*calc\(var\(--ww-frame-h,[\s\S]*?overflow-y:\s*auto;[\s\S]*?grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
     expect(css).toMatch(/\.captionMenuItem\s*\{[\s\S]*?min-height:\s*44px;/);
   });
 });
@@ -713,6 +722,98 @@ describe("player state decision helpers (watchShared)", () => {
         trackedTime: -5,
       }),
     ).toBe(0);
+
+    // Accidental 0 or < 1s video.currentTime when trackedTime or verifyResumeTarget > 1s uses larger tracked value
+    expect(
+      positionForViewSwitch({
+        currentTime: 0,
+        readyState: 4,
+        pendingSeek: null,
+        trackedTime: 320,
+      }),
+    ).toBe(320);
+    expect(
+      positionForViewSwitch({
+        currentTime: 0.4,
+        readyState: 4,
+        pendingSeek: null,
+        trackedTime: 185,
+      }),
+    ).toBe(185);
+    expect(
+      positionForViewSwitch({
+        currentTime: 0.2,
+        readyState: 2,
+        pendingSeek: null,
+        trackedTime: 0,
+        verifyResumeTarget: 450,
+      }),
+    ).toBe(450);
+    expect(
+      positionForViewSwitch({
+        currentTime: 0,
+        readyState: 2,
+        pendingSeek: 0,
+        trackedTime: 240,
+        verifyResumeTarget: 310,
+      }),
+    ).toBe(310);
+
+    // Legitimately near 0:00 when trackedTime and verifyResumeTarget are also <= 1s
+    expect(
+      positionForViewSwitch({
+        currentTime: 0.5,
+        readyState: 4,
+        pendingSeek: null,
+        trackedTime: 0.5,
+      }),
+    ).toBe(0.5);
+  });
+
+  it("shouldIgnorePlayRejection ignores stale rejections after source changes", () => {
+    expect(
+      shouldIgnorePlayRejection(
+        "https://cdn.example.test/intro.mp4",
+        "https://cdn.example.test/main.mp4",
+      ),
+    ).toBe(true);
+    expect(
+      shouldIgnorePlayRejection(
+        "https://cdn.example.test/main.mp4",
+        "https://cdn.example.test/main-vertical.mp4",
+      ),
+    ).toBe(true);
+    expect(shouldIgnorePlayRejection(null, "https://cdn.example.test/main.mp4")).toBe(true);
+    expect(
+      shouldIgnorePlayRejection(
+        "https://cdn.example.test/main.mp4",
+        "https://cdn.example.test/main.mp4",
+      ),
+    ).toBe(false);
+  });
+
+  it("decideTapToContinueAction and decideWatchdogTripAction reload frozen un-paused video and second consecutive watchdog trips", () => {
+    // Normal paused video -> play()
+    expect(
+      decideTapToContinueAction({ hasError: false, watchdogTripped: false, paused: true }),
+    ).toBe("play");
+    // Watchdog tripped while paused -> play()
+    expect(
+      decideTapToContinueAction({ hasError: false, watchdogTripped: true, paused: true }),
+    ).toBe("play");
+    // Watchdog tripped while video is NOT paused (frozen) -> reload through single loader
+    expect(
+      decideTapToContinueAction({ hasError: false, watchdogTripped: true, paused: false }),
+    ).toBe("reload");
+    // Element in error state -> reload through single loader
+    expect(
+      decideTapToContinueAction({ hasError: true, watchdogTripped: false, paused: true }),
+    ).toBe("reload");
+
+    // First consecutive watchdog trip -> show "Tap to continue"; second consecutive -> auto reload
+    expect(decideWatchdogTripAction(1)).toBe("show_tap");
+    expect(decideWatchdogTripAction(2)).toBe("reload");
+    expect(decideWatchdogTripAction(3)).toBe("reload");
   });
 
   it("shouldShowTapToContinue shows whenever intro/main is paused (or watchdog tripped), not ended, and not in error", () => {
