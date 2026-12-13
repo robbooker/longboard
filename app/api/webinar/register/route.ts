@@ -3,6 +3,7 @@ import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { clientIpFromHeaders } from "@/lib/members/join";
 import { registerForWebinar, supabaseWebinarRegistrationStore } from "@/lib/webinar/register";
 import { SECOND_PAYCHECK_WEBINAR } from "@/lib/webinar/secondPaycheck";
+import { isValidWatchToken, WATCH_COOKIE_NAME, watchCookieOptions } from "@/lib/webinar/watch";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,5 +50,9 @@ export async function POST(request: NextRequest) {
     store: supabaseWebinarRegistrationStore(db),
   });
 
-  return json(reply.body, reply.status);
+  const response = json(reply.body, reply.status);
+  if (reply.status === 200 && isValidWatchToken(reply.watchToken)) {
+    response.cookies.set(WATCH_COOKIE_NAME, reply.watchToken, watchCookieOptions());
+  }
+  return response;
 }

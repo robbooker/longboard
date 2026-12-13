@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { buildWebinarCalendarLinks } from "@/lib/webinar/calendarLinks";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { TIME_TBA_LABEL, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
+import WebinarCalendarButtons from "./WebinarCalendarButtons";
 import styles from "./WebinarLanding.module.css";
 
 const SIMPLE_EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -18,6 +18,7 @@ type ErrorField = "firstName" | "email" | "form" | null;
 type SuccessState = {
   firstName: string;
   emailed: boolean;
+  watchPath: string;
 };
 
 function sanitizeCodePoints(value: string, maxCodePoints = MAX_TRACKING): string {
@@ -98,11 +99,6 @@ export default function WebinarRegistrationForm({ config }: { config: WebinarCon
     else if (field === "email") emailRef.current?.focus();
   };
 
-  const calendarLinks = useMemo(() => {
-    if (!success || typeof window === "undefined") return null;
-    return buildWebinarCalendarLinks(config, `${window.location.origin}${config.joinPath}`);
-  }, [config, success]);
-
   useEffect(() => {
     if (success && confirmRef.current) {
       confirmRef.current.focus();
@@ -146,11 +142,18 @@ export default function WebinarRegistrationForm({ config }: { config: WebinarCon
         }),
       });
       const body = (await response.json().catch(() => null)) as
-        | { ok?: boolean; emailed?: boolean; error?: string; message?: string }
+        | {
+            ok?: boolean;
+            emailed?: boolean;
+            watchPath?: string;
+            onDemand?: boolean;
+            error?: string;
+            message?: string;
+          }
         | null;
 
       if (response.ok && body?.ok) {
-        // Report the sign-up to this webinar's Google tag (no name or email is sent).
+        // Report the sign-up to this webinar's Google tag and Meta Pixel (no name or email is sent).
         if (config.googleTagId) {
           const w = window as unknown as { gtag?: (...args: unknown[]) => void };
           w.gtag?.("event", "sign_up", { send_to: config.googleTagId, method: "webinar" });
@@ -159,7 +162,22 @@ export default function WebinarRegistrationForm({ config }: { config: WebinarCon
           const w = window as unknown as { fbq?: (...args: unknown[]) => void };
           w.fbq?.("track", "CompleteRegistration", { content_name: config.slug });
         }
-        setSuccess({ firstName: normalizedName, emailed: Boolean(body.emailed) });
+
+        const watchPath =
+          typeof body.watchPath === "string" && body.watchPath.startsWith("/")
+            ? body.watchPath
+            : config.watchPath;
+
+        if (body.onDemand) {
+          window.location.assign(watchPath);
+          return;
+        }
+
+        setSuccess({
+          firstName: normalizedName,
+          emailed: Boolean(body.emailed),
+          watchPath,
+        });
         return;
       }
 
@@ -208,37 +226,10 @@ export default function WebinarRegistrationForm({ config }: { config: WebinarCon
               <dd>{timeDisplay}</dd>
             </div>
           </dl>
-          {calendarLinks && (
-            <div className={styles.calendarGroup} role="group" aria-label="Add to your calendar">
-              <p className={styles.calendarHeading}>Add it to your calendar</p>
-              <div className={styles.calendarButtons}>
-                <a href={calendarLinks.file} className={styles.calendarLink} data-calendar="apple">
-                  Apple
-                </a>
-                <a
-                  href={calendarLinks.google}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={styles.calendarLink}
-                  data-calendar="google"
-                >
-                  Google
-                </a>
-                <a
-                  href={calendarLinks.outlook}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={styles.calendarLink}
-                  data-calendar="outlook"
-                >
-                  Outlook
-                </a>
-                <a href={calendarLinks.file} className={styles.calendarLink} data-calendar="other">
-                  Other
-                </a>
-              </div>
-            </div>
-          )}
+          <a href={success.watchPath} className={styles.watchPageLink}>
+            Go to your briefing page
+          </a>
+          <WebinarCalendarButtons config={config} variant="light" />
         </div>
       </div>
     );

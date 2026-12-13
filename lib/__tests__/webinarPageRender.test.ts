@@ -1,6 +1,8 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/fonts/gainersFonts", () => ({
   gainersHead: { variable: "font-head" },
@@ -10,6 +12,14 @@ vi.mock("@/lib/fonts/gainersFonts", () => ({
 import WebinarPage, { metadata } from "@/app/webinar/page";
 import WebinarLanding from "@/components/webinar/WebinarLanding";
 import type { WebinarConfig } from "@/lib/webinar/secondPaycheck";
+import { SECOND_PAYCHECK_MEDIA } from "@/lib/webinar/secondPaycheckMedia";
+
+const BASE_PUBLIC_FIELDS = {
+  watchPath: "/webinar/watch",
+  registrationOpen: true,
+  googleTagId: null,
+  metaPixelId: null,
+};
 
 const NULL_TIME_CONFIG: WebinarConfig = {
   slug: "second-paycheck",
@@ -18,10 +28,7 @@ const NULL_TIME_CONFIG: WebinarConfig = {
   startsAtIso: null,
   timeLabel: null,
   durationMinutes: 90,
-  joinPath: "/join/webinar?stage=1",
-  registrationOpen: true,
-  googleTagId: null,
-  metaPixelId: null,
+  ...BASE_PUBLIC_FIELDS,
 };
 
 const SET_TIME_CONFIG: WebinarConfig = {
@@ -31,11 +38,14 @@ const SET_TIME_CONFIG: WebinarConfig = {
   startsAtIso: "2026-12-16T17:00:00Z",
   timeLabel: "12:00 PM Eastern",
   durationMinutes: 90,
-  joinPath: "/join/webinar?stage=1",
-  registrationOpen: true,
-  googleTagId: null,
-  metaPixelId: null,
+  ...BASE_PUBLIC_FIELDS,
 };
+
+const originalMediaSnapshot = { ...SECOND_PAYCHECK_MEDIA };
+
+afterEach(() => {
+  Object.assign(SECOND_PAYCHECK_MEDIA, originalMediaSnapshot);
+});
 
 function decodeEntities(html: string): string {
   return html
@@ -79,6 +89,38 @@ describe("WebinarPage render", () => {
     expect(rawHtml).not.toContain('name="company"');
     expect(rawHtml).not.toContain(">Company<");
     expect(rawHtml).not.toContain("Add to calendar");
+  });
+
+  it("never leaks server-only media or offer URLs into the public landing page HTML", () => {
+    SECOND_PAYCHECK_MEDIA.introVideoUrl = "https://secret-cdn.example.test/intro-private.mp4";
+    SECOND_PAYCHECK_MEDIA.mainVideoUrl = "https://secret-cdn.example.test/main-private.mp4";
+    SECOND_PAYCHECK_MEDIA.offerUrl = "https://secret-offer.example.test/club-deal";
+    SECOND_PAYCHECK_MEDIA.offerAtSeconds = 1234;
+
+    const rawHtml = renderToStaticMarkup(createElement(WebinarPage));
+    expect(rawHtml).not.toContain("secret-cdn.example.test");
+    expect(rawHtml).not.toContain("intro-private.mp4");
+    expect(rawHtml).not.toContain("main-private.mp4");
+    expect(rawHtml).not.toContain("secret-offer.example.test");
+    expect(rawHtml).not.toContain("club-deal");
+  });
+
+  it("ensures no client component under components/webinar/ imports server-only watch or media modules", () => {
+    const dir = path.resolve(process.cwd(), "components/webinar");
+    const files = readdirSync(dir).filter((f) => f.endsWith(".ts") || f.endsWith(".tsx"));
+    expect(files.length).toBeGreaterThan(0);
+
+    for (const file of files) {
+      const source = readFileSync(path.join(dir, file), "utf8");
+      const trimmed = source.trimStart();
+      if (!trimmed.startsWith('"use client"') && !trimmed.startsWith("'use client'")) continue;
+      expect(source, `${file} must not import secondPaycheckMedia`).not.toMatch(
+        /secondPaycheckMedia/,
+      );
+      expect(source, `${file} must not import server lib/webinar/watch`).not.toMatch(
+        /lib\/webinar\/watch["']/,
+      );
+    }
   });
 
   it("renders Time to be announced when timeLabel is null", () => {

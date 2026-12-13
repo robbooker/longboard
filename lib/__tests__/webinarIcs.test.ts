@@ -2,6 +2,13 @@ import { describe, expect, it } from "vitest";
 import { buildWebinarIcs, escapeIcsText, icsDownloadFilename } from "@/lib/webinar/ics";
 import type { WebinarConfig } from "@/lib/webinar/secondPaycheck";
 
+const BASE_PUBLIC_FIELDS = {
+  watchPath: "/webinar/watch",
+  registrationOpen: true,
+  googleTagId: null,
+  metaPixelId: null,
+};
+
 const NULL_TIME_CONFIG: WebinarConfig = {
   slug: "second-paycheck",
   title: 'The "Second Paycheck" Protocol',
@@ -9,23 +16,17 @@ const NULL_TIME_CONFIG: WebinarConfig = {
   startsAtIso: null,
   timeLabel: null,
   durationMinutes: 90,
-  joinPath: "/join/webinar?stage=1",
-  registrationOpen: true,
-  googleTagId: null,
-  metaPixelId: null,
+  ...BASE_PUBLIC_FIELDS,
 };
 
 const SET_TIME_CONFIG: WebinarConfig = {
   slug: "second-paycheck",
-  title: 'The "Second Paycheck" Protocol, Live Edition',
+  title: 'The "Second Paycheck" Protocol, Special Edition',
   dateLabel: "Wednesday, December 16",
   startsAtIso: "2026-12-16T12:00:00-05:00",
   timeLabel: "12:00 PM Eastern",
   durationMinutes: 90,
-  joinPath: "/join/webinar?stage=1",
-  registrationOpen: true,
-  googleTagId: null,
-  metaPixelId: null,
+  ...BASE_PUBLIC_FIELDS,
 };
 
 describe("webinar ICS calendar builder", () => {
@@ -33,9 +34,9 @@ describe("webinar ICS calendar builder", () => {
     expect(buildWebinarIcs(NULL_TIME_CONFIG)).toBeNull();
   });
 
-  it("builds valid UTC stamps, 90-minute end time, and escaped commas for a known start time", () => {
+  it("builds valid UTC stamps, 90-minute end time, watch URL, and escaped commas without any token", () => {
     const ics = buildWebinarIcs(SET_TIME_CONFIG, {
-      joinUrl: "https://chat.robbooker.com/join/webinar?stage=1",
+      watchUrl: "https://chat.robbooker.com/webinar/watch",
       dtStamp: new Date("2026-12-12T16:30:00Z"),
     });
 
@@ -49,17 +50,17 @@ describe("webinar ICS calendar builder", () => {
     expect(lines).toContain("DTSTAMP:20261212T163000Z");
     expect(lines).toContain("DTSTART:20261216T170000Z");
     expect(lines).toContain("DTEND:20261216T183000Z");
-    expect(lines).toContain('SUMMARY:The "Second Paycheck" Protocol\\, Live Edition');
+    expect(lines).toContain('SUMMARY:The "Second Paycheck" Protocol\\, Special Edition');
     expect(
       lines.some(
         (line) =>
           line.startsWith("DESCRIPTION:") &&
-          line.includes("hosted by Rob Booker.") &&
-          line.includes("On the day\\, join here: https://chat.robbooker.com/join/webinar?stage=1"),
+          line.includes("Use the link in your confirmation email to open the briefing."),
       ),
     ).toBe(true);
-    expect(lines).toContain("LOCATION:https://chat.robbooker.com/join/webinar?stage=1");
-    expect(lines).toContain("URL:https://chat.robbooker.com/join/webinar?stage=1");
+    expect(lines).toContain("LOCATION:https://chat.robbooker.com/webinar/watch");
+    expect(lines).toContain("URL:https://chat.robbooker.com/webinar/watch");
+    expect(ics).not.toContain("/webinar/w/");
   });
 
   it("escapes backslashes, semicolons, commas, and newlines per RFC 5545", () => {

@@ -1,4 +1,8 @@
-import { SECOND_PAYCHECK_WEBINAR, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
+import {
+  SECOND_PAYCHECK_WEBINAR,
+  WEBINAR_RISK_DISCLOSURE,
+  type WebinarConfig,
+} from "@/lib/webinar/secondPaycheck";
 import ScrollToRegisterButton from "./ScrollToRegisterButton";
 import WebinarRegistrationForm from "./WebinarRegistrationForm";
 import WebinarStickyBars from "./WebinarStickyBars";
@@ -244,12 +248,7 @@ export default function WebinarLanding({
 
       <footer className={styles.footer}>
         <p className={styles.disclosure}>
-          <em>
-            Standard Risk Disclosure: Trading micro-cap and small-cap stocks involves substantial
-            risk of loss and is not suitable for every investor. Nothing presented in this
-            briefing is personalized financial advice or a guarantee of future results. We’re here
-            to teach process, risk management, and market mechanics—not magic.
-          </em>
+          <em>{WEBINAR_RISK_DISCLOSURE}</em>
         </p>
       </footer>
     </div>
