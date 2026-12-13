@@ -1,27 +1,67 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { TIME_TBA_LABEL, WEBINAR_RISK_DISCLOSURE } from "@/lib/webinar/secondPaycheck";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
-  clampSeekTarget,
+  TIME_TBA_LABEL,
+  WEBINAR_RISK_DISCLOSURE,
+  safeHttpsUrl,
+} from "@/lib/webinar/secondPaycheck";
+import { activeCueAt, parseVtt, type VttCue } from "@/lib/webinar/vtt";
+import {
+  BUFFER_STALL_TIMEOUT_MS,
+  availableCaptionsForVideo,
+  captionUrlForVideo,
+  computeCaptionBottomPx,
+  decideSeekHandling,
+  decideVideoSourceLoad,
+  evaluateAutoResume,
+  formatTimeRemaining,
+  isFatalPlayError,
+  nextExpectedPositionOnTimeUpdate,
+  nextMenuIndex,
+  offerAtSecondsForView,
+  oppositeWatchView,
+  pickDefaultCaptionLang,
+  pickDefaultView,
+  shouldReapplyResumeSeek,
+  shouldSendClientFinalProgress,
+  shouldShowTapToContinue,
+  shouldWriteLocalPosition,
+  type CaptionVideoTarget,
   type WatchMediaPayload,
   type WatchPageData,
+  type WatchPhase,
   type WatchStateResponse,
+  type WatchView,
+  type WebinarCaptionChoice,
+  type WebinarCaptionTrack,
 } from "@/lib/webinar/watchShared";
 import WebinarCalendarButtons from "./WebinarCalendarButtons";
 import styles from "./WebinarWatch.module.css";
 
 type Remaining = { days: number; hours: number; minutes: number; seconds: number } | "zero" | null;
-type WatchPhase = "ready" | "intro" | "main" | "ended";
 type TrackKind = "intro" | "main";
 
 const PROGRESS_INTERVAL_MS = 30_000;
+const CLOCK_TICK_MS = 1_000;
 const STATE_FAST_RETRY_MS = 5_000;
 const STATE_FAST_RETRY_MAX = 12;
 const STATE_SLOW_RETRY_MS = 30_000;
 const OFFER_CLICK_TIMEOUT_MS = 500;
-const RESUME_PROMPT_THRESHOLD_SECONDS = 30;
+const RESUME_PROMPT_THRESHOLD_SECONDS = 5;
 const NEAR_END_THRESHOLD_SECONDS = 15;
+const FALLBACK_OFFER_HEIGHT_PX = 132;
+
+const BLOCKED_MEDIA_ACTIONS = [
+  "pause",
+  "seekbackward",
+  "seekforward",
+  "seekto",
+  "previoustrack",
+  "nexttrack",
+] as const;
+
+const AIRPLAY_DENY_ATTR = { "x-webkit-airplay": "deny" } as Record<string, string>;
 
 function remainingUntil(startsAtIso: string | null, nowMs: number): Remaining {
   if (!startsAtIso) return null;
@@ -40,12 +80,34 @@ function remainingUntil(startsAtIso: string | null, nowMs: number): Remaining {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
+function getValidDuration(video: HTMLVideoElement | null): number | null {
+  if (!video) return null;
+  return Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null;
+}
+
+function getErrorName(err: unknown): string | null {
+  if (err instanceof Error && typeof err.name === "string") return err.name;
+  if (typeof err === "object" && err !== null && "name" in err) {
+    const name = (err as { name: unknown }).name;
+    return typeof name === "string" ? name : null;
+  }
+  return null;
+}
+
 function positionStorageKey(slug: string, viewerKey: string): string {
   return `wb_watch_pos:${slug}:${viewerKey}`;
 }
 
 function finishedStorageKey(slug: string, viewerKey: string): string {
   return `wb_watch_done:${slug}:${viewerKey}`;
+}
+
+function viewStorageKey(slug: string, viewerKey: string): string {
+  return `wb_watch_view:${slug}:${viewerKey}`;
+}
+
+function captionStorageKey(slug: string, viewerKey: string): string {
+  return `wb_watch_captions:${slug}:${viewerKey}`;
 }
 
 function readLocalPosition(slug: string, viewerKey: string): number {
@@ -90,6 +152,58 @@ function writeLocalFinished(slug: string, viewerKey: string) {
   }
 }
 
+function readLocalView(slug: string, viewerKey: string): WatchView | null {
+  if (!viewerKey) return null;
+  try {
+    const raw = window.localStorage.getItem(viewStorageKey(slug, viewerKey));
+    return raw === "phone" || raw === "full" ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalView(slug: string, viewerKey: string, view: WatchView) {
+  if (!viewerKey) return;
+  try {
+    window.localStorage.setItem(viewStorageKey(slug, viewerKey), view);
+  } catch {
+    // Ignore storage errors in private browsing modes.
+  }
+}
+
+function readLocalCaption(slug: string, viewerKey: string): WebinarCaptionChoice | null {
+  if (!viewerKey) return null;
+  try {
+    const raw = window.localStorage.getItem(captionStorageKey(slug, viewerKey));
+    return raw === "off" || raw === "en" || raw === "de" || raw === "es" ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalCaption(slug: string, viewerKey: string, choice: WebinarCaptionChoice) {
+  if (!viewerKey) return;
+  try {
+    window.localStorage.setItem(captionStorageKey(slug, viewerKey), choice);
+  } catch {
+    // Ignore storage errors in private browsing modes.
+  }
+}
+
+function detectViewportView(hasVertical: boolean): WatchView {
+  if (!hasVertical || typeof window === "undefined") return "full";
+  const coarsePointer =
+    typeof window.matchMedia === "function"
+      ? window.matchMedia("(pointer: coarse)").matches
+      : false;
+  return pickDefaultView({
+    width: window.innerWidth,
+    height: window.innerHeight,
+    coarsePointer,
+    hasVertical,
+  });
+}
+
 function fireTagEvent(
   gtagEvent: string,
   fbqMethod: "track" | "trackCustom",
@@ -107,6 +221,28 @@ function fireTagEvent(
   }
   if (typeof w.fbq === "function") {
     w.fbq(fbqMethod, fbqEvent);
+  }
+}
+
+function fireViewSwitchTag(view: WatchView, googleTagId: string | null) {
+  if (typeof window === "undefined") return;
+  const w = window as unknown as { gtag?: (...args: unknown[]) => void };
+  if (typeof w.gtag === "function") {
+    w.gtag("event", "webinar_view_switch", {
+      view,
+      ...(googleTagId ? { send_to: googleTagId } : {}),
+    });
+  }
+}
+
+function fireCaptionsTag(lang: WebinarCaptionChoice, googleTagId: string | null) {
+  if (typeof window === "undefined") return;
+  const w = window as unknown as { gtag?: (...args: unknown[]) => void };
+  if (typeof w.gtag === "function") {
+    w.gtag("event", "webinar_captions", {
+      lang,
+      ...(googleTagId ? { send_to: googleTagId } : {}),
+    });
   }
 }
 
@@ -148,23 +284,36 @@ export default function WebinarWatch({
       ? {
           introVideoUrl: initialData.introVideoUrl,
           mainVideoUrl: initialData.mainVideoUrl,
+          mainVideoVerticalUrl: initialData.mainVideoVerticalUrl,
           offerAtSeconds: initialData.offerAtSeconds,
+          offerAtSecondsVertical: initialData.offerAtSecondsVertical,
           offerUrl: initialData.offerUrl,
           offerLabel: initialData.offerLabel,
-          allowSeekAhead: initialData.allowSeekAhead,
+          captions: initialData.captions,
           resumeSeconds: initialData.resumeSeconds,
         }
       : null,
   );
 
   const [phase, setPhase] = useState<WatchPhase>("ready");
+  const [selectedView, setSelectedView] = useState<WatchView>("full");
+  const [captionChoice, setCaptionChoice] = useState<WebinarCaptionChoice>("off");
+  const [captionMenuOpen, setCaptionMenuOpen] = useState(false);
+  const [captionError, setCaptionError] = useState<string | null>(null);
+  const [activeCueText, setActiveCueText] = useState<string | null>(null);
+  const [muted, setMuted] = useState(false);
+  const [videoDuration, setVideoDuration] = useState<number | null>(null);
+  const [progressPercent, setProgressPercent] = useState(0);
+  const [timeLeftText, setTimeLeftText] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
   const [waitingStatus, setWaitingStatus] = useState<"countdown" | "checking" | "slow">("countdown");
 
-  // Resume position (localStorage-backed) is kept separate from furthestRef (server + watched in session).
+  // The wide and vertical recordings do not line up to the exact second, so we intentionally
+  // keep one shared resume position and one shared furthest point (in seconds) across both views.
   const [resumePosition, setResumePosition] = useState(initialServerMax);
   const [alreadyFinished, setAlreadyFinished] = useState(false);
   const [needsTapToPlay, setNeedsTapToPlay] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [videoError, setVideoError] = useState(false);
   const [offerVisible, setOfferVisible] = useState(
     Boolean(
@@ -176,17 +325,40 @@ export default function WebinarWatch({
     ),
   );
   const [offerBusy, setOfferBusy] = useState(false);
+  const [offerHeightPx, setOfferHeightPx] = useState(0);
+  const [captionBottomPx, setCaptionBottomPx] = useState<number | null>(null);
 
+  const phaseRef = useRef<WatchPhase>("ready");
+  const videoErrorRef = useRef(false);
+  const mutedRef = useRef(false);
+  const alreadyFinishedRef = useRef(false);
+  const hydratedSessionRef = useRef<string | null>(null);
+  const currentSrcRef = useRef<string | null>(null);
+  const autoplayStartingRef = useRef(false);
   const clockOffsetRef = useRef(0);
   const serverMaxRef = useRef(initialServerMax);
   const watchedInSessionRef = useRef(0);
   const furthestRef = useRef(initialServerMax);
+  const expectedPositionRef = useRef(initialServerMax);
+  const deliberateSeekRef = useRef(false);
+  const seekingSinceLastTimeUpdateRef = useRef(false);
+  const autoResumePendingRef = useRef(false);
+  const lastAutoResumeAtRef = useRef<number | null>(null);
+  const lastFinalProgressSentAtRef = useRef<number | null>(null);
+  const lastLocalSaveAtRef = useRef<number | null>(null);
+  const lastAdvancingTimeRef = useRef<number | null>(null);
   const lastPlaybackTimeRef = useRef<number | null>(null);
   const currentMainTimeRef = useRef(initialServerMax);
-  const durationRef = useRef<number | null>(null);
   const activeTrackRef = useRef<TrackKind>("main");
+  const selectedViewRef = useRef<WatchView>("full");
+  const viewDecidedRef = useRef(false);
+  const captionInitializedRef = useRef(false);
+  const activeCuesRef = useRef<VttCue[]>([]);
+  const vttCacheRef = useRef<Map<string, VttCue[]>>(new Map());
   const pendingSeekRef = useRef<number | null>(null);
+  const verifyResumeTargetRef = useRef<number | null>(null);
   const retryPositionRef = useRef(0);
+  const bufferTimerRef = useRef<number | null>(null);
   const playingRef = useRef(false);
   const joinFiredRef = useRef(false);
   const offerViewFiredRef = useRef(false);
@@ -194,6 +366,12 @@ export default function WebinarWatch({
   const prevPhaseRef = useRef<WatchPhase>("ready");
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const stageFrameRef = useRef<HTMLDivElement | null>(null);
+  const offerDrawerRef = useRef<HTMLElement | null>(null);
+  const captionMenuWrapRef = useRef<HTMLDivElement | null>(null);
+  const captionTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const captionMenuItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const captionMenuFocusTargetRef = useRef<"active" | "first" | "last">("active");
   const readyPrimaryBtnRef = useRef<HTMLButtonElement | null>(null);
   const notReadyHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const endedHeadingRef = useRef<HTMLHeadingElement | null>(null);
@@ -203,31 +381,453 @@ export default function WebinarWatch({
   const googleTagId = access ? initialData.googleTagId : null;
   const startsAtIso = access ? initialData.startsAtIso : null;
   const serverNowIso = access ? initialData.serverNowIso : null;
+  const hasVertical = Boolean(media?.mainVideoVerticalUrl);
 
-  // Hydrate localStorage resume position (never raising furthestRef above serverMax).
+  const setPhaseSync = useCallback((next: WatchPhase) => {
+    phaseRef.current = next;
+    setPhase(next);
+  }, []);
+
+  const setVideoErrorSync = useCallback((next: boolean) => {
+    videoErrorRef.current = next;
+    setVideoError(next);
+  }, []);
+
+  const mainUrlForView = useCallback(
+    (view: WatchView): string | null => {
+      if (!media) return null;
+      if (view === "phone" && media.mainVideoVerticalUrl) {
+        return media.mainVideoVerticalUrl;
+      }
+      return media.mainVideoUrl;
+    },
+    [media],
+  );
+
+  const currentVideoTarget: CaptionVideoTarget =
+    phase === "intro"
+      ? "intro"
+      : hasVertical && selectedView === "phone"
+        ? "mainVertical"
+        : "main";
+
+  const clearBuffering = useCallback(() => {
+    if (bufferTimerRef.current !== null) {
+      window.clearTimeout(bufferTimerRef.current);
+      bufferTimerRef.current = null;
+    }
+    setIsBuffering(false);
+  }, []);
+
+  const saveLocalPosition = useCallback(
+    (seconds: number, force = false) => {
+      const now = Date.now();
+      if (!shouldWriteLocalPosition(now, lastLocalSaveAtRef.current, force)) return;
+      lastLocalSaveAtRef.current = now;
+      writeLocalPosition(slug, viewerKey, seconds);
+    },
+    [slug, viewerKey],
+  );
+
+  const sendThrottledFinalProgress = useCallback((position: number, useBeacon: boolean) => {
+    if (position <= 0) return;
+    const now = Date.now();
+    if (!shouldSendClientFinalProgress(now, lastFinalProgressSentAtRef.current)) return;
+    lastFinalProgressSentAtRef.current = now;
+    sendProgressRequest(position, { final: true, useBeacon });
+  }, []);
+
+  const syncPlaybackOverlay = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) {
+      setNeedsTapToPlay(false);
+      return;
+    }
+    const showTap = shouldShowTapToContinue({
+      phase: phaseRef.current,
+      paused: video.paused,
+      ended: video.ended,
+      hasError: videoErrorRef.current,
+    });
+    setNeedsTapToPlay(showTap);
+  }, []);
+
+  const enterVideoErrorState = useCallback(
+    (video: HTMLVideoElement | null) => {
+      playingRef.current = false;
+      lastPlaybackTimeRef.current = null;
+      verifyResumeTargetRef.current = null;
+      clearBuffering();
+      setActiveCueText(null);
+      setNeedsTapToPlay(false);
+
+      if (activeTrackRef.current === "main") {
+        const pos =
+          video && Number.isFinite(video.currentTime) && video.currentTime > 0
+            ? video.currentTime
+            : currentMainTimeRef.current;
+        retryPositionRef.current = pos;
+      } else {
+        retryPositionRef.current = 0;
+      }
+
+      if (phaseRef.current !== "ended") {
+        setVideoErrorSync(true);
+      }
+    },
+    [clearBuffering, setVideoErrorSync],
+  );
+
+  const startBuffering = useCallback(() => {
+    const video = videoRef.current;
+    if (
+      !video ||
+      video.paused ||
+      video.ended ||
+      videoErrorRef.current ||
+      (phaseRef.current !== "intro" && phaseRef.current !== "main")
+    ) {
+      return;
+    }
+    setIsBuffering(true);
+    if (bufferTimerRef.current === null) {
+      bufferTimerRef.current = window.setTimeout(() => {
+        bufferTimerRef.current = null;
+        const currentVideo = videoRef.current;
+        if (
+          !currentVideo ||
+          currentVideo.paused ||
+          currentVideo.ended ||
+          videoErrorRef.current ||
+          (phaseRef.current !== "intro" && phaseRef.current !== "main")
+        ) {
+          setIsBuffering(false);
+          return;
+        }
+        enterVideoErrorState(currentVideo);
+      }, BUFFER_STALL_TIMEOUT_MS);
+    }
+  }, [enterVideoErrorState]);
+
+  const syncProgressDisplay = useCallback(() => {
+    const video = videoRef.current;
+    const duration = getValidDuration(video);
+    if (!video || !duration || activeTrackRef.current !== "main") return;
+    const current = Math.max(0, Math.min(duration, video.currentTime || 0));
+    setProgressPercent((current / duration) * 100);
+    setTimeLeftText(formatTimeRemaining(duration - current));
+  }, []);
+
+  const performDeliberateSeek = useCallback((video: HTMLVideoElement, seconds: number) => {
+    const duration = getValidDuration(video);
+    const clamped =
+      duration !== null
+        ? Math.min(Math.max(0, seconds), Math.max(0, duration - 0.5))
+        : Math.max(0, seconds);
+    expectedPositionRef.current = clamped;
+    deliberateSeekRef.current = true;
+    video.currentTime = clamped;
+  }, []);
+
+  const attemptPlay = useCallback(
+    (video: HTMLVideoElement) => {
+      const playPromise = video.play();
+      if (playPromise && typeof playPromise.then === "function") {
+        playPromise
+          .then(() => {
+            syncPlaybackOverlay();
+          })
+          .catch((err: unknown) => {
+            if (
+              isFatalPlayError({
+                hasVideoError: Boolean(video.error),
+                rejectionName: getErrorName(err),
+              })
+            ) {
+              enterVideoErrorState(video);
+              return;
+            }
+            syncPlaybackOverlay();
+          });
+      } else {
+        syncPlaybackOverlay();
+      }
+    },
+    [syncPlaybackOverlay, enterVideoErrorState],
+  );
+
+  /**
+   * Single media loader for every playback transition (mount preload, Start, Continue, intro end,
+   * Skip intro, view switch, Watch again, Try again). React never sets `<video src>` directly.
+   */
+  const loadSource = useCallback(
+    (
+      url: string,
+      options: {
+        seekTo?: number | null;
+        autoplay?: boolean;
+        forceReload?: boolean;
+        verifyResume?: boolean;
+      } = {},
+    ) => {
+      const video = videoRef.current;
+      if (!video || !url) return;
+
+      const seekTo = options.seekTo ?? null;
+      const autoplay = Boolean(options.autoplay);
+      const decision = decideVideoSourceLoad({
+        currentSrc: currentSrcRef.current,
+        nextSrc: url,
+        seekTo,
+        readyState: video.readyState,
+        hasError: Boolean(video.error) || videoErrorRef.current,
+        forceReload: options.forceReload,
+      });
+
+      clearBuffering();
+      setVideoErrorSync(false);
+      verifyResumeTargetRef.current =
+        options.verifyResume && seekTo !== null && seekTo > 0 ? seekTo : null;
+
+      if (decision.shouldSetSrc) {
+        currentSrcRef.current = url;
+        pendingSeekRef.current = decision.nextPendingSeek;
+        deliberateSeekRef.current = false;
+        seekingSinceLastTimeUpdateRef.current = false;
+        autoplayStartingRef.current = autoplay;
+        video.src = url;
+        if (decision.shouldCallLoad) {
+          video.load();
+        }
+        autoplayStartingRef.current = false;
+      } else {
+        pendingSeekRef.current = decision.nextPendingSeek;
+        if (decision.immediateSeek !== null) {
+          const currentPos = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+          if (Math.abs(currentPos - decision.immediateSeek) > 0.05) {
+            performDeliberateSeek(video, decision.immediateSeek);
+          }
+        }
+      }
+
+      if (autoplay) {
+        attemptPlay(video);
+      } else {
+        syncPlaybackOverlay();
+      }
+    },
+    [clearBuffering, setVideoErrorSync, performDeliberateSeek, attemptPlay, syncPlaybackOverlay],
+  );
+
+  const syncMetadataFromVideo = useCallback(
+    (video: HTMLVideoElement) => {
+      video.muted = mutedRef.current;
+      if (video.playbackRate !== 1) video.playbackRate = 1;
+
+      const isMainTrack = activeTrackRef.current === "main";
+      const duration = getValidDuration(video);
+      if (isMainTrack && duration !== null) {
+        setVideoDuration(duration);
+        // Cap any stored resume position to the video duration once known.
+        setResumePosition((prev) => {
+          const capped = Math.min(prev, Math.floor(duration));
+          if (capped !== prev) saveLocalPosition(capped, true);
+          return capped;
+        });
+
+        // If still in ready state and saved position is within 15s of the end, show ended state.
+        if (
+          phaseRef.current === "ready" &&
+          (alreadyFinishedRef.current ||
+            (currentMainTimeRef.current > 0 &&
+              currentMainTimeRef.current >= duration - NEAR_END_THRESHOLD_SECONDS))
+        ) {
+          alreadyFinishedRef.current = true;
+          setAlreadyFinished(true);
+          setPhaseSync("ended");
+          return;
+        }
+      }
+
+      // Apply pending seek once per start, view switch, or retry, never on mid-session reloads.
+      if (pendingSeekRef.current !== null) {
+        const target = pendingSeekRef.current;
+        pendingSeekRef.current = null;
+        performDeliberateSeek(video, target);
+      }
+
+      if (isMainTrack) {
+        syncProgressDisplay();
+      }
+    },
+    [saveLocalPosition, setPhaseSync, performDeliberateSeek, syncProgressDisplay],
+  );
+
+  // Clear buffering timer on unmount.
   useEffect(() => {
-    if (!access || !media || !viewerKey) return;
+    return () => {
+      if (bufferTimerRef.current !== null) {
+        window.clearTimeout(bufferTimerRef.current);
+        bufferTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Hydrate localStorage resume position, saved view preference, default caption language,
+  // check any pre-hydration media error/metadata, and preload the initial source without autoplay.
+  useEffect(() => {
+    if (!access || !premiered || !media || !viewerKey) return;
+    const sessionKey = `${slug}:${viewerKey}:${media.mainVideoUrl ?? ""}`;
+    if (hydratedSessionRef.current === sessionKey) return;
+    hydratedSessionRef.current = sessionKey;
+
     serverMaxRef.current = media.resumeSeconds;
     furthestRef.current = Math.max(furthestRef.current, media.resumeSeconds);
 
+    const video = videoRef.current;
+    const knownDuration = getValidDuration(video);
     const localPos = readLocalPosition(slug, viewerKey);
     const localDone = readLocalFinished(slug, viewerKey);
     const combinedResume = Math.max(media.resumeSeconds, localPos);
     const cappedResume =
-      durationRef.current !== null ? Math.min(combinedResume, durationRef.current) : combinedResume;
+      knownDuration !== null ? Math.min(combinedResume, Math.floor(knownDuration)) : combinedResume;
 
     setResumePosition(cappedResume);
     currentMainTimeRef.current = cappedResume;
+    expectedPositionRef.current = cappedResume;
 
-    if (media.offerUrl && media.offerAtSeconds !== null && media.resumeSeconds >= media.offerAtSeconds) {
+    let initialView: WatchView = "full";
+    if (media.mainVideoVerticalUrl) {
+      const savedView = readLocalView(slug, viewerKey);
+      if (savedView) {
+        initialView = savedView;
+        viewDecidedRef.current = true;
+      } else {
+        // Show the guessed default on the ready screen switch; final default is locked on Start.
+        initialView = detectViewportView(true);
+      }
+    }
+    selectedViewRef.current = initialView;
+    setSelectedView(initialView);
+
+    if (!captionInitializedRef.current && media.captions.length > 0) {
+      captionInitializedRef.current = true;
+      const availableLangs = media.captions.map((track) => track.lang);
+      const browserLanguage = typeof navigator !== "undefined" ? navigator.language : null;
+      const picked = pickDefaultCaptionLang({
+        storedChoice: readLocalCaption(slug, viewerKey),
+        browserLanguage,
+        availableLangs,
+      });
+      setCaptionChoice(picked);
+    }
+
+    const threshold = offerAtSecondsForView(
+      initialView,
+      media.offerAtSeconds,
+      media.offerAtSecondsVertical,
+    );
+    if (media.offerUrl && threshold !== null && media.resumeSeconds >= threshold) {
       setOfferVisible(true);
     }
 
     if (localDone) {
+      alreadyFinishedRef.current = true;
       setAlreadyFinished(true);
-      setPhase("ended");
+      setPhaseSync("ended");
+      return;
     }
-  }, [access, media, slug, viewerKey]);
+
+    if (video?.error) {
+      enterVideoErrorState(video);
+      return;
+    }
+
+    if (video && video.readyState >= 1) {
+      syncMetadataFromVideo(video);
+    }
+
+    if (phaseRef.current === "ready" && currentSrcRef.current === null && media.mainVideoUrl) {
+      const preloadUrl = mainUrlForView(initialView) ?? media.mainVideoUrl;
+      loadSource(preloadUrl, { seekTo: null, autoplay: false });
+    }
+  }, [
+    access,
+    premiered,
+    media,
+    slug,
+    viewerKey,
+    setPhaseSync,
+    enterVideoErrorState,
+    syncMetadataFromVideo,
+    mainUrlForView,
+    loadSource,
+  ]);
+
+  // Load and parse the WebVTT file for the active video and chosen caption language.
+  // Clears active cues immediately before any fetch and keeps captionChoice intact on fetch failure
+  // so an intro caption failure never turns off captions for the main video.
+  useEffect(() => {
+    activeCuesRef.current = [];
+    setActiveCueText(null);
+    setCaptionError(null);
+
+    if (
+      !access ||
+      !premiered ||
+      !media ||
+      (phase !== "intro" && phase !== "main") ||
+      captionChoice === "off"
+    ) {
+      return;
+    }
+
+    const track = media.captions.find((item) => item.lang === captionChoice);
+    const rawUrl = track ? captionUrlForVideo(track, currentVideoTarget) : null;
+    const url = safeHttpsUrl(rawUrl);
+    if (!url) {
+      return;
+    }
+
+    const cached = vttCacheRef.current.get(url);
+    if (cached) {
+      activeCuesRef.current = cached;
+      const current = videoRef.current?.currentTime ?? 0;
+      const cue = activeCueAt(cached, current);
+      setActiveCueText(cue ? cue.text : null);
+      return;
+    }
+
+    const controller = new AbortController();
+    let cancelled = false;
+
+    const loadCaptions = async () => {
+      try {
+        const res = await fetch(url, { credentials: "omit", signal: controller.signal });
+        if (!res.ok) throw new Error("caption_fetch_failed");
+        const text = await res.text();
+        if (cancelled) return;
+        const parsed = parseVtt(text);
+        vttCacheRef.current.set(url, parsed);
+        activeCuesRef.current = parsed;
+        setCaptionError(null);
+        const current = videoRef.current?.currentTime ?? 0;
+        const cue = activeCueAt(parsed, current);
+        setActiveCueText(cue ? cue.text : null);
+      } catch (err) {
+        if (cancelled || getErrorName(err) === "AbortError") return;
+        activeCuesRef.current = [];
+        setActiveCueText(null);
+        setCaptionError("Captions could not be loaded.");
+      }
+    };
+
+    void loadCaptions();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [access, premiered, media, phase, captionChoice, currentVideoTarget]);
 
   // Reset offer button busy state on pageshow (handles browser Back button / bfcache).
   useEffect(() => {
@@ -235,6 +835,58 @@ export default function WebinarWatch({
     window.addEventListener("pageshow", handlePageShow);
     return () => window.removeEventListener("pageshow", handlePageShow);
   }, []);
+
+  // Close captions menu on outside tap/click or Escape key.
+  useEffect(() => {
+    if (!captionMenuOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        captionMenuWrapRef.current &&
+        !captionMenuWrapRef.current.contains(event.target as Node)
+      ) {
+        setCaptionMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setCaptionMenuOpen(false);
+        captionTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [captionMenuOpen]);
+
+  // Focus the appropriate item when the captions menu opens.
+  useEffect(() => {
+    if (!captionMenuOpen) return;
+    const items = captionMenuItemRefs.current.filter(
+      (el): el is HTMLButtonElement => el !== null,
+    );
+    if (items.length === 0) return;
+    if (captionMenuFocusTargetRef.current === "last") {
+      items[items.length - 1]?.focus();
+      return;
+    }
+    if (captionMenuFocusTargetRef.current === "first") {
+      items[0]?.focus();
+      return;
+    }
+    const activeIndex = items.findIndex((el) => el.getAttribute("aria-checked") === "true");
+    (items[activeIndex >= 0 ? activeIndex : 0] ?? items[0])?.focus();
+  }, [captionMenuOpen]);
+
+  // Close the captions menu whenever playback state is covered or leaves playback.
+  useEffect(() => {
+    if (videoError || needsTapToPlay || (phase !== "intro" && phase !== "main")) {
+      setCaptionMenuOpen(false);
+    }
+  }, [videoError, needsTapToPlay, phase]);
 
   // Move keyboard focus when transitioning waiting -> ready/not-ready, or playing -> ended.
   useEffect(() => {
@@ -262,6 +914,49 @@ export default function WebinarWatch({
     offerViewFiredRef.current = true;
     fireTagEvent("view_item", "track", "ViewContent", googleTagId);
   }, [offerVisible, googleTagId]);
+
+  // Disable hardware / OS media key pause and seeking while the briefing is playing.
+  useEffect(() => {
+    if (!access || !premiered || (phase !== "intro" && phase !== "main")) return;
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator) || !navigator.mediaSession) {
+      return;
+    }
+    const ms = navigator.mediaSession;
+    for (const action of BLOCKED_MEDIA_ACTIONS) {
+      try {
+        ms.setActionHandler(action, () => {});
+      } catch {
+        // Ignore unsupported actions in older browsers.
+      }
+    }
+    return () => {
+      for (const action of BLOCKED_MEDIA_ACTIONS) {
+        try {
+          ms.setActionHandler(action, null);
+        } catch {
+          // Ignore unsupported actions in older browsers.
+        }
+      }
+    };
+  }, [access, premiered, phase]);
+
+  // Re-evaluate "Tap to continue" whenever the page visibility changes.
+  useEffect(() => {
+    if (!access || !premiered || (phase !== "intro" && phase !== "main")) return;
+    const handleVisibilityChange = () => {
+      syncPlaybackOverlay();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, [access, premiered, phase, syncPlaybackOverlay]);
+
+  // Update the thin progress line and "mm:ss left" indicator once a second during main playback.
+  useEffect(() => {
+    if (!access || !premiered || phase !== "main") return;
+    syncProgressDisplay();
+    const id = window.setInterval(syncProgressDisplay, CLOCK_TICK_MS);
+    return () => window.clearInterval(id);
+  }, [access, premiered, phase, syncProgressDisplay]);
 
   // Real countdown while in the waiting room, anchored to serverNowIso.
   useEffect(() => {
@@ -295,10 +990,12 @@ export default function WebinarWatch({
           setMedia({
             introVideoUrl: body.introVideoUrl,
             mainVideoUrl: body.mainVideoUrl,
+            mainVideoVerticalUrl: body.mainVideoVerticalUrl,
             offerAtSeconds: body.offerAtSeconds,
+            offerAtSecondsVertical: body.offerAtSecondsVertical,
             offerUrl: body.offerUrl,
             offerLabel: body.offerLabel,
-            allowSeekAhead: body.allowSeekAhead,
+            captions: Array.isArray(body.captions) ? body.captions : [],
             resumeSeconds: body.resumeSeconds,
           });
           setPremiered(true);
@@ -323,7 +1020,7 @@ export default function WebinarWatch({
     };
   }, [access, premiered, remaining]);
 
-  // Report progress every 30s while playing main video, and send a final save on pagehide.
+  // Report progress every 30s while playing main video, and save on pagehide.
   useEffect(() => {
     if (!access || !premiered || phase !== "main") return;
     const interval = window.setInterval(() => {
@@ -336,10 +1033,10 @@ export default function WebinarWatch({
       if (activeTrackRef.current === "main") {
         const savePos = Math.max(furthestRef.current, 0);
         if (currentMainTimeRef.current > 0) {
-          writeLocalPosition(slug, viewerKey, currentMainTimeRef.current);
+          saveLocalPosition(currentMainTimeRef.current, true);
         }
         if (savePos > 0) {
-          sendProgressRequest(savePos, { final: true, useBeacon: true });
+          sendThrottledFinalProgress(savePos, true);
         }
       }
     };
@@ -349,56 +1046,103 @@ export default function WebinarWatch({
       window.clearInterval(interval);
       window.removeEventListener("pagehide", handlePageHide);
     };
-  }, [access, premiered, phase, slug, viewerKey]);
+  }, [access, premiered, phase, saveLocalPosition, sendThrottledFinalProgress]);
 
-  const attemptPlay = useCallback((video: HTMLVideoElement) => {
-    const playPromise = video.play();
-    if (playPromise && typeof playPromise.then === "function") {
-      playPromise
-        .then(() => {
-          setNeedsTapToPlay(false);
-        })
-        .catch(() => {
-          setNeedsTapToPlay(true);
-        });
+  const currentOfferAt = media
+    ? offerAtSecondsForView(selectedView, media.offerAtSeconds, media.offerAtSecondsVertical)
+    : null;
+  const showOffer = Boolean(
+    premiered &&
+      media?.offerUrl &&
+      (offerVisible || (currentOfferAt !== null && phase === "ended")),
+  );
+  const useAutoFrame = phase === "ready" || phase === "ended" || videoError;
+  const usePhoneFrame =
+    hasVertical && selectedView === "phone" && !useAutoFrame && phase === "main";
+
+  // Measure real offer drawer height (for page bottom padding) and real overlap between the
+  // video frame and offer drawer (for caption lift), throttled with requestAnimationFrame.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let rafId: number | null = null;
+
+    const measure = () => {
+      rafId = null;
+      const offerEl = showOffer ? offerDrawerRef.current : null;
+      const offerRect = offerEl ? offerEl.getBoundingClientRect() : null;
+      const nextOfferHeight = offerRect ? Math.ceil(offerRect.height) : 0;
+      setOfferHeightPx((prev) => (prev === nextOfferHeight ? prev : nextOfferHeight));
+
+      const frameEl = stageFrameRef.current;
+      if (!frameEl) {
+        setCaptionBottomPx(null);
+        return;
+      }
+      const frameRect = frameEl.getBoundingClientRect();
+      const nextBottom = computeCaptionBottomPx({
+        frameBottom: frameRect.bottom,
+        frameHeight: frameRect.height,
+        offerTop: offerRect ? offerRect.top : null,
+        isPhoneFrame: usePhoneFrame,
+      });
+      setCaptionBottomPx((prev) => (prev === nextBottom ? prev : nextBottom));
+    };
+
+    const scheduleMeasure = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(measure);
+    };
+
+    scheduleMeasure();
+    window.addEventListener("resize", scheduleMeasure);
+    window.addEventListener("scroll", scheduleMeasure, { passive: true });
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && showOffer && offerDrawerRef.current) {
+      observer = new ResizeObserver(scheduleMeasure);
+      observer.observe(offerDrawerRef.current);
     }
-  }, []);
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener("resize", scheduleMeasure);
+      window.removeEventListener("scroll", scheduleMeasure);
+      if (observer) observer.disconnect();
+    };
+  }, [showOffer, usePhoneFrame, phase, selectedView]);
 
   const startTrack = useCallback(
-    (track: TrackKind, seekSeconds: number | null) => {
+    (track: TrackKind, seekSeconds: number | null, viewOverride?: WatchView, verifyResume = false) => {
       const video = videoRef.current;
       if (!video || !media?.mainVideoUrl) return;
-      const targetUrl = track === "intro" && media.introVideoUrl ? media.introVideoUrl : media.mainVideoUrl;
+      const view = viewOverride ?? selectedViewRef.current;
+      const targetUrl =
+        track === "intro" && media.introVideoUrl
+          ? media.introVideoUrl
+          : mainUrlForView(view) ?? media.mainVideoUrl;
 
+      const initialPos = seekSeconds !== null && seekSeconds > 0 ? seekSeconds : 0;
       activeTrackRef.current = track;
+      expectedPositionRef.current = initialPos;
       lastPlaybackTimeRef.current = null;
-      setVideoError(false);
-      setNeedsTapToPlay(false);
-      setPhase(track);
+      lastAdvancingTimeRef.current = null;
+      autoResumePendingRef.current = false;
+      setActiveCueText(null);
+      setPhaseSync(track);
 
-      const needsSrcSwap = video.getAttribute("src") !== targetUrl;
-      if (needsSrcSwap) {
-        pendingSeekRef.current = seekSeconds;
-        video.src = targetUrl;
-        video.load();
-      } else if (seekSeconds !== null) {
-        if (video.readyState >= 1) {
-          pendingSeekRef.current = null;
-          const clamped =
-            Number.isFinite(video.duration) && video.duration > 0
-              ? Math.min(seekSeconds, Math.max(0, video.duration - 0.5))
-              : seekSeconds;
-          video.currentTime = Math.max(0, clamped);
-        } else {
-          pendingSeekRef.current = seekSeconds;
-        }
-      } else {
-        pendingSeekRef.current = null;
+      const duration = getValidDuration(video);
+      if (track === "main" && duration !== null) {
+        setProgressPercent((initialPos / duration) * 100);
+        setTimeLeftText(formatTimeRemaining(duration - initialPos));
       }
 
-      attemptPlay(video);
+      loadSource(targetUrl, {
+        seekTo: seekSeconds,
+        autoplay: true,
+        verifyResume,
+      });
     },
-    [media, attemptPlay],
+    [media, mainUrlForView, setPhaseSync, loadSource],
   );
 
   const handleStart = useCallback(
@@ -409,101 +1153,294 @@ export default function WebinarWatch({
         fireTagEvent("join_webinar", "trackCustom", "WebinarJoined", googleTagId);
       }
 
+      // Decide the default view BEFORE loading so it never loads twice.
+      let view = selectedViewRef.current;
+      if (!viewDecidedRef.current) {
+        view = detectViewportView(hasVertical);
+        viewDecidedRef.current = true;
+        selectedViewRef.current = view;
+        setSelectedView(view);
+      }
+
+      const threshold = offerAtSecondsForView(
+        view,
+        media.offerAtSeconds,
+        media.offerAtSecondsVertical,
+      );
+      if (!offerVisible && media.offerUrl && threshold !== null && furthestRef.current >= threshold) {
+        setOfferVisible(true);
+      }
+
       if (mode === "resume") {
-        // Resuming skips the intro and seeks to the saved resume position.
-        startTrack("main", resumePosition);
+        const target = Math.max(furthestRef.current, resumePosition);
+        startTrack("main", target, view, target > 0);
         return;
       }
 
       if (mode === "replay" || alreadyFinished) {
-        // Watch again / Start from the beginning after finishing starts main at 0 without intro.
-        writeLocalPosition(slug, viewerKey, 0);
+        // Watch again starts main at 0 without replaying the intro, with the same no-controls rules.
+        saveLocalPosition(0, true);
         setResumePosition(0);
-        startTrack("main", 0);
+        setProgressPercent(0);
+        startTrack("main", 0, view, false);
         return;
       }
 
       if (media.introVideoUrl) {
-        startTrack("intro", null);
+        startTrack("intro", 0, view, false);
       } else {
-        startTrack("main", 0);
+        startTrack("main", 0, view, false);
       }
     },
-    [media, googleTagId, resumePosition, alreadyFinished, slug, viewerKey, startTrack],
+    [
+      media,
+      googleTagId,
+      hasVertical,
+      offerVisible,
+      resumePosition,
+      alreadyFinished,
+      saveLocalPosition,
+      startTrack,
+    ],
+  );
+
+  const handleSwitchView = useCallback(
+    (nextView: WatchView) => {
+      if (!hasVertical || !media || nextView === selectedViewRef.current) return;
+
+      viewDecidedRef.current = true;
+      selectedViewRef.current = nextView;
+      setSelectedView(nextView);
+      writeLocalView(slug, viewerKey, nextView);
+      fireViewSwitchTag(nextView, googleTagId);
+
+      // Once shown, the offer stays shown regardless of view. Check if the new view unlocks it.
+      const threshold = offerAtSecondsForView(
+        nextView,
+        media.offerAtSeconds,
+        media.offerAtSecondsVertical,
+      );
+      if (!offerVisible && media.offerUrl && threshold !== null && furthestRef.current >= threshold) {
+        setOfferVisible(true);
+      }
+
+      // On ready, intro, or ended: remember the choice without restarting or interrupting playback.
+      if (phaseRef.current !== "main") return;
+
+      const video = videoRef.current;
+      const nextSrc = mainUrlForView(nextView);
+      if (!video || !nextSrc) return;
+
+      const wasPlaying = !video.paused && !video.ended;
+      const currentPos =
+        Number.isFinite(video.currentTime) && video.currentTime >= 0
+          ? video.currentTime
+          : currentMainTimeRef.current;
+
+      setVideoDuration(null);
+      lastPlaybackTimeRef.current = null;
+      lastAdvancingTimeRef.current = null;
+      activeTrackRef.current = "main";
+      expectedPositionRef.current = currentPos;
+      autoResumePendingRef.current = false;
+      setActiveCueText(null);
+
+      loadSource(nextSrc, {
+        seekTo: currentPos,
+        autoplay: wasPlaying,
+        verifyResume: currentPos > 0,
+      });
+    },
+    [hasVertical, media, slug, viewerKey, googleTagId, offerVisible, mainUrlForView, loadSource],
+  );
+
+  const handleCaptionChange = useCallback(
+    (next: WebinarCaptionChoice) => {
+      setCaptionChoice(next);
+      setCaptionError(null);
+      if (next === "off") {
+        activeCuesRef.current = [];
+        setActiveCueText(null);
+      }
+      writeLocalCaption(slug, viewerKey, next);
+      fireCaptionsTag(next, googleTagId);
+    },
+    [slug, viewerKey, googleTagId],
   );
 
   const handleSkipIntro = useCallback(() => {
     startTrack("main", 0);
   }, [startTrack]);
 
+  const handleToggleMute = useCallback(() => {
+    setMuted((prev) => {
+      const next = !prev;
+      mutedRef.current = next;
+      if (videoRef.current) {
+        videoRef.current.muted = next;
+      }
+      return next;
+    });
+  }, []);
+
   const handleTapToContinue = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
-    setNeedsTapToPlay(false);
+    autoResumePendingRef.current = false;
     attemptPlay(video);
   }, [attemptPlay]);
 
   const handleRetryVideo = useCallback(() => {
     const video = videoRef.current;
     if (!video || !media?.mainVideoUrl) return;
-    const track = activeTrackRef.current;
-    const targetUrl = track === "intro" && media.introVideoUrl ? media.introVideoUrl : media.mainVideoUrl;
-    setVideoError(false);
-    setNeedsTapToPlay(false);
-    pendingSeekRef.current = track === "main" ? retryPositionRef.current : 0;
-    video.src = targetUrl;
-    video.load();
-    attemptPlay(video);
-  }, [media, attemptPlay]);
+    const isReadyPhase = phaseRef.current === "ready";
+    const track = isReadyPhase ? "main" : activeTrackRef.current;
+    const targetUrl =
+      track === "intro" && media.introVideoUrl
+        ? media.introVideoUrl
+        : mainUrlForView(selectedViewRef.current) ?? media.mainVideoUrl;
+
+    autoResumePendingRef.current = false;
+    if (isReadyPhase) {
+      loadSource(targetUrl, { seekTo: null, autoplay: false, forceReload: true });
+      return;
+    }
+
+    const retryPos = track === "main" ? retryPositionRef.current : 0;
+    expectedPositionRef.current = retryPos;
+    loadSource(targetUrl, {
+      seekTo: retryPos,
+      autoplay: true,
+      forceReload: true,
+      verifyResume: retryPos > 0,
+    });
+  }, [media, mainUrlForView, loadSource]);
+
+  const handleLoadStart = useCallback(() => {
+    deliberateSeekRef.current = false;
+    seekingSinceLastTimeUpdateRef.current = false;
+  }, []);
 
   const handleLoadedMetadata = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
+    syncMetadataFromVideo(video);
+  }, [syncMetadataFromVideo]);
 
-    const isMainTrack = activeTrackRef.current === "main";
-    if (isMainTrack && Number.isFinite(video.duration) && video.duration > 0) {
-      durationRef.current = video.duration;
-      // Cap any stored resume position to the video duration once known.
+  const handleDurationChange = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const duration = getValidDuration(video);
+    if (activeTrackRef.current === "main" && duration !== null) {
+      setVideoDuration(duration);
       setResumePosition((prev) => {
-        const capped = Math.min(prev, Math.floor(video.duration));
-        if (capped !== prev) writeLocalPosition(slug, viewerKey, capped);
+        const capped = Math.min(prev, Math.floor(duration));
+        if (capped !== prev) saveLocalPosition(capped, true);
         return capped;
       });
-
-      // If still in ready state and saved position is within 15s of the end, show ended state.
       if (
-        phase === "ready" &&
-        (alreadyFinished || (resumePosition > 0 && resumePosition >= video.duration - NEAR_END_THRESHOLD_SECONDS))
+        phaseRef.current === "ready" &&
+        (alreadyFinishedRef.current ||
+          (currentMainTimeRef.current > 0 &&
+            currentMainTimeRef.current >= duration - NEAR_END_THRESHOLD_SECONDS))
       ) {
+        alreadyFinishedRef.current = true;
         setAlreadyFinished(true);
-        setPhase("ended");
-        video.currentTime = Math.max(0, video.duration - 0.5);
+        setPhaseSync("ended");
         return;
       }
+      syncProgressDisplay();
     }
+  }, [saveLocalPosition, setPhaseSync, syncProgressDisplay]);
 
-    // Apply pending seek once per start or explicit retry, never on mid-session media reloads.
-    if (pendingSeekRef.current !== null) {
-      const target = pendingSeekRef.current;
-      pendingSeekRef.current = null;
-      const clamped =
-        Number.isFinite(video.duration) && video.duration > 0
-          ? Math.min(target, Math.max(0, video.duration - 0.5))
-          : target;
-      video.currentTime = Math.max(0, clamped);
+  const handleLoadedData = useCallback(() => {
+    syncPlaybackOverlay();
+  }, [syncPlaybackOverlay]);
+
+  const handleCanPlay = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const target = verifyResumeTargetRef.current;
+    if (target !== null && shouldReapplyResumeSeek(video.currentTime, target)) {
+      performDeliberateSeek(video, target);
     }
-  }, [phase, alreadyFinished, resumePosition, slug, viewerKey]);
+  }, [performDeliberateSeek]);
+
+  const handleEmptied = useCallback(() => {
+    deliberateSeekRef.current = false;
+    seekingSinceLastTimeUpdateRef.current = false;
+    if (autoplayStartingRef.current) return;
+    syncPlaybackOverlay();
+  }, [syncPlaybackOverlay]);
+
+  const handleWaiting = useCallback(() => {
+    syncPlaybackOverlay();
+    startBuffering();
+  }, [syncPlaybackOverlay, startBuffering]);
+
+  const handleStalled = useCallback(() => {
+    startBuffering();
+  }, [startBuffering]);
+
+  const handlePlay = useCallback(() => {
+    playingRef.current = true;
+    // Do NOT reset autoResumePendingRef here; reset only on `playing` or time advancing.
+  }, []);
+
+  const handlePlaying = useCallback(() => {
+    const video = videoRef.current;
+    playingRef.current = true;
+    autoResumePendingRef.current = false;
+    clearBuffering();
+    syncPlaybackOverlay();
+
+    if (video && verifyResumeTargetRef.current !== null) {
+      const target = verifyResumeTargetRef.current;
+      verifyResumeTargetRef.current = null;
+      if (shouldReapplyResumeSeek(video.currentTime, target)) {
+        performDeliberateSeek(video, target);
+      }
+    }
+  }, [clearBuffering, syncPlaybackOverlay, performDeliberateSeek]);
 
   const handleTimeUpdate = useCallback(() => {
     const video = videoRef.current;
-    if (!video || !media || activeTrackRef.current !== "main" || video.seeking) return;
+    if (!video || !media || video.seeking) return;
     const current = video.currentTime;
     if (!Number.isFinite(current)) return;
 
-    const maxDuration = durationRef.current;
+    // Reset auto-resume guard and clear buffering indicator once playback time genuinely advances.
+    if (lastAdvancingTimeRef.current !== null && current > lastAdvancingTimeRef.current + 0.05) {
+      autoResumePendingRef.current = false;
+      clearBuffering();
+    }
+    lastAdvancingTimeRef.current = current;
+
+    // Update active WebVTT caption cue for both intro and main tracks.
+    if (activeCuesRef.current.length > 0) {
+      const cue = activeCueAt(activeCuesRef.current, current);
+      const nextText = cue ? cue.text : null;
+      setActiveCueText((prev) => (prev === nextText ? prev : nextText));
+    } else {
+      setActiveCueText((prev) => (prev === null ? prev : null));
+    }
+
+    // Heal expected position whenever the element is not seeking and no seeking event fired
+    // since the previous timeupdate (handles frozen/throttled tabs cleanly).
+    expectedPositionRef.current = nextExpectedPositionOnTimeUpdate({
+      currentTime: current,
+      expectedPosition: expectedPositionRef.current,
+      isSeeking: video.seeking,
+      seekingSinceLastTimeUpdate: seekingSinceLastTimeUpdateRef.current,
+    });
+    seekingSinceLastTimeUpdateRef.current = false;
+
+    if (activeTrackRef.current !== "main") return;
+
+    const maxDuration = getValidDuration(video);
     const safeCurrent = maxDuration !== null ? Math.min(current, maxDuration) : current;
     currentMainTimeRef.current = safeCurrent;
-    writeLocalPosition(slug, viewerKey, safeCurrent);
+    saveLocalPosition(safeCurrent, false);
 
     // Track real forward playback delta so localStorage can never raise furthestRef above
     // serverMax + watchedInSession.
@@ -511,9 +1448,7 @@ export default function WebinarWatch({
       const delta = safeCurrent - lastPlaybackTimeRef.current;
       if (delta > 0 && delta <= 2.5) {
         watchedInSessionRef.current += delta;
-        const maxAllowed = media.allowSeekAhead
-          ? safeCurrent
-          : serverMaxRef.current + watchedInSessionRef.current;
+        const maxAllowed = serverMaxRef.current + watchedInSessionRef.current;
         const candidate = Math.min(safeCurrent, maxAllowed);
         if (candidate > furthestRef.current) {
           furthestRef.current = candidate;
@@ -522,50 +1457,93 @@ export default function WebinarWatch({
     }
     lastPlaybackTimeRef.current = safeCurrent;
 
-    if (
-      !offerVisible &&
-      media.offerUrl &&
-      media.offerAtSeconds !== null &&
-      furthestRef.current >= media.offerAtSeconds
-    ) {
+    const threshold = offerAtSecondsForView(
+      selectedViewRef.current,
+      media.offerAtSeconds,
+      media.offerAtSecondsVertical,
+    );
+    if (!offerVisible && media.offerUrl && threshold !== null && furthestRef.current >= threshold) {
       setOfferVisible(true);
     }
-  }, [media, offerVisible, slug, viewerKey]);
+  }, [media, offerVisible, clearBuffering, saveLocalPosition]);
 
   const handleSeeking = useCallback(() => {
     const video = videoRef.current;
-    if (!video || !media || activeTrackRef.current !== "main") return;
-    lastPlaybackTimeRef.current = null;
-    const clamped = clampSeekTarget(video.currentTime, furthestRef.current, media.allowSeekAhead);
-    if (clamped !== null) {
-      video.currentTime = clamped;
+    if (!video) return;
+    seekingSinceLastTimeUpdateRef.current = true;
+    const decision = decideSeekHandling({
+      targetSeconds: video.currentTime,
+      expectedSeconds: expectedPositionRef.current,
+      deliberateSeek: deliberateSeekRef.current,
+    });
+    if (decision.action === "snap_back" && decision.snapTo !== undefined) {
+      lastPlaybackTimeRef.current = null;
+      deliberateSeekRef.current = true;
+      video.currentTime = decision.snapTo;
     }
-  }, [media]);
+  }, []);
 
-  const handlePlay = useCallback(() => {
-    playingRef.current = true;
-    setNeedsTapToPlay(false);
-    if (phase === "ended" && activeTrackRef.current === "main") {
-      setPhase("main");
+  const handleSeeked = useCallback(() => {
+    deliberateSeekRef.current = false;
+  }, []);
+
+  const handleRateChange = useCallback(() => {
+    const video = videoRef.current;
+    if (video && video.playbackRate !== 1) {
+      video.playbackRate = 1;
     }
-  }, [phase]);
+  }, []);
 
   const handlePause = useCallback(() => {
+    const video = videoRef.current;
     playingRef.current = false;
     lastPlaybackTimeRef.current = null;
-    if (activeTrackRef.current === "main") {
-      if (currentMainTimeRef.current > 0) {
-        writeLocalPosition(slug, viewerKey, currentMainTimeRef.current);
-      }
-      if (furthestRef.current > 0) {
-        sendProgressRequest(furthestRef.current, { final: true, useBeacon: false });
-      }
+    clearBuffering();
+
+    if (activeTrackRef.current === "main" && currentMainTimeRef.current > 0) {
+      saveLocalPosition(currentMainTimeRef.current, true);
     }
-  }, [slug, viewerKey]);
+
+    if (!video) {
+      syncPlaybackOverlay();
+      return;
+    }
+
+    const now = Date.now();
+    const decision = evaluateAutoResume({
+      phase: phaseRef.current,
+      ended: video.ended,
+      hasError: videoErrorRef.current,
+      pageHidden: typeof document !== "undefined" && document.visibilityState === "hidden",
+      autoResumePending: autoResumePendingRef.current,
+      lastAutoResumeAtMs: lastAutoResumeAtRef.current,
+      nowMs: now,
+    });
+
+    if (decision === "resume") {
+      // Do not send a progress POST on a pause that is immediately auto-resumed.
+      autoResumePendingRef.current = true;
+      lastAutoResumeAtRef.current = now;
+      attemptPlay(video);
+      return;
+    }
+
+    if (activeTrackRef.current === "main" && furthestRef.current > 0) {
+      sendThrottledFinalProgress(furthestRef.current, false);
+    }
+
+    syncPlaybackOverlay();
+  }, [clearBuffering, saveLocalPosition, syncPlaybackOverlay, attemptPlay, sendThrottledFinalProgress]);
 
   const handleEnded = useCallback(() => {
     playingRef.current = false;
     lastPlaybackTimeRef.current = null;
+    lastAdvancingTimeRef.current = null;
+    autoResumePendingRef.current = false;
+    verifyResumeTargetRef.current = null;
+    clearBuffering();
+    setActiveCueText(null);
+    setNeedsTapToPlay(false);
 
     if (activeTrackRef.current === "intro") {
       // Transition to main video on the same <video> element to preserve user-gesture playback.
@@ -574,42 +1552,49 @@ export default function WebinarWatch({
     }
 
     const video = videoRef.current;
-    if (video && Number.isFinite(video.duration) && video.duration > 0) {
-      durationRef.current = video.duration;
-      currentMainTimeRef.current = video.duration;
-      if (video.duration > furthestRef.current) {
-        furthestRef.current = video.duration;
+    const duration = getValidDuration(video);
+    if (duration !== null) {
+      setVideoDuration(duration);
+      currentMainTimeRef.current = duration;
+      expectedPositionRef.current = duration;
+      if (duration > furthestRef.current) {
+        furthestRef.current = duration;
       }
-      writeLocalPosition(slug, viewerKey, video.duration);
+      saveLocalPosition(duration, true);
     }
+    setProgressPercent(100);
+    setTimeLeftText(formatTimeRemaining(0));
     writeLocalFinished(slug, viewerKey);
+    alreadyFinishedRef.current = true;
     setAlreadyFinished(true);
     if (furthestRef.current > 0) {
-      sendProgressRequest(furthestRef.current, { final: true, useBeacon: false });
+      sendThrottledFinalProgress(furthestRef.current, false);
     }
-    if (media?.offerUrl && media.offerAtSeconds !== null) {
+    const threshold = media
+      ? offerAtSecondsForView(
+          selectedViewRef.current,
+          media.offerAtSeconds,
+          media.offerAtSecondsVertical,
+        )
+      : null;
+    if (media?.offerUrl && threshold !== null) {
       setOfferVisible(true);
     }
-    setPhase("ended");
-  }, [media, slug, viewerKey, startTrack]);
+    setPhaseSync("ended");
+  }, [
+    clearBuffering,
+    startTrack,
+    saveLocalPosition,
+    slug,
+    viewerKey,
+    sendThrottledFinalProgress,
+    media,
+    setPhaseSync,
+  ]);
 
   const handleVideoError = useCallback(() => {
-    const video = videoRef.current;
-    playingRef.current = false;
-    lastPlaybackTimeRef.current = null;
-    setNeedsTapToPlay(false);
-    if (activeTrackRef.current === "main") {
-      const pos = video && Number.isFinite(video.currentTime) && video.currentTime > 0
-        ? video.currentTime
-        : currentMainTimeRef.current;
-      retryPositionRef.current = pos;
-    } else {
-      retryPositionRef.current = 0;
-    }
-    if (phase !== "ready") {
-      setVideoError(true);
-    }
-  }, [phase]);
+    enterVideoErrorState(videoRef.current);
+  }, [enterVideoErrorState]);
 
   const handleOfferClick = useCallback(async () => {
     if (!media?.offerUrl || offerBusy) return;
@@ -628,13 +1613,6 @@ export default function WebinarWatch({
     await Promise.race([postClick, timeout]);
     window.location.assign(media.offerUrl);
   }, [media, offerBusy, googleTagId]);
-
-  const showOffer = Boolean(
-    premiered &&
-      media?.offerUrl &&
-      media.offerAtSeconds !== null &&
-      (offerVisible || phase === "ended"),
-  );
 
   // State 1: No access
   if (!initialData.access) {
@@ -789,16 +1767,126 @@ export default function WebinarWatch({
   }
 
   const nearEnd =
-    durationRef.current !== null &&
+    videoDuration !== null &&
     resumePosition > 0 &&
-    resumePosition >= durationRef.current - NEAR_END_THRESHOLD_SECONDS;
-  const canResume = !alreadyFinished && !nearEnd && resumePosition > RESUME_PROMPT_THRESHOLD_SECONDS;
-  const useAutoFrame = phase === "ready" || videoError;
-  const activeSrc =
-    phase === "intro" && media.introVideoUrl ? media.introVideoUrl : media.mainVideoUrl;
+    resumePosition >= videoDuration - NEAR_END_THRESHOLD_SECONDS;
+  const canResume = !alreadyFinished && !nearEnd && resumePosition >= RESUME_PROMPT_THRESHOLD_SECONDS;
+
+  const readyCaptionTarget: CaptionVideoTarget =
+    hasVertical && selectedView === "phone" ? "mainVertical" : "main";
+  const readyCaptionTracks = availableCaptionsForVideo(media.captions, readyCaptionTarget);
+  const readyPickerTracks =
+    readyCaptionTracks.length > 0 ? readyCaptionTracks : media.captions;
+  const playbackPickerTracks = availableCaptionsForVideo(media.captions, currentVideoTarget);
+
+  const renderReadyViewSwitch = () => (
+    <div className={styles.viewSwitch} role="group" aria-label="Video view">
+      <button
+        type="button"
+        className={styles.viewSwitchButton}
+        aria-pressed={selectedView === "phone"}
+        onClick={() => handleSwitchView("phone")}
+      >
+        Phone view
+      </button>
+      <button
+        type="button"
+        className={styles.viewSwitchButton}
+        aria-pressed={selectedView === "full"}
+        onClick={() => handleSwitchView("full")}
+      >
+        Full view
+      </button>
+    </div>
+  );
+
+  const renderReadyCaptionsPicker = (tracks: readonly WebinarCaptionTrack[]) => {
+    if (tracks.length === 0) return null;
+    const activeValue: WebinarCaptionChoice =
+      captionChoice !== "off" && tracks.some((t) => t.lang === captionChoice)
+        ? captionChoice
+        : "off";
+    return (
+      <select
+        className={styles.captionSelect}
+        aria-label="Captions"
+        value={activeValue}
+        onChange={(e) => handleCaptionChange(e.target.value as WebinarCaptionChoice)}
+      >
+        <option value="off">Captions: Off</option>
+        {tracks.map((track) => (
+          <option key={track.lang} value={track.lang}>
+            Captions: {track.label}
+          </option>
+        ))}
+      </select>
+    );
+  };
+
+  const activeCaptionTrack =
+    captionChoice !== "off"
+      ? playbackPickerTracks.find((t) => t.lang === captionChoice) ?? null
+      : null;
+  const activeCaptionValue: WebinarCaptionChoice = activeCaptionTrack ? activeCaptionTrack.lang : "off";
+  const captionsAriaLabel = activeCaptionTrack
+    ? `Captions: ${activeCaptionTrack.label}`
+    : "Captions: Off";
+  const captionMenuOptions: Array<{ value: WebinarCaptionChoice; label: string }> = [
+    { value: "off", label: "Off" },
+    ...playbackPickerTracks.map((track) => ({ value: track.lang, label: track.label })),
+  ];
+  captionMenuItemRefs.current.length = captionMenuOptions.length;
+
+  const nextView = oppositeWatchView(selectedView);
+  const viewWideLabel = nextView === "phone" ? "Phone view" : "Full view";
+  const viewAriaLabel = nextView === "phone" ? "Switch to phone view" : "Switch to full view";
+  const soundLabel = muted ? "Turn sound on" : "Turn sound off";
+
+  const handleCaptionTriggerKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      captionMenuFocusTargetRef.current = "first";
+      setCaptionMenuOpen(true);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      captionMenuFocusTargetRef.current = "last";
+      setCaptionMenuOpen(true);
+    } else if (event.key === "Escape" && captionMenuOpen) {
+      event.preventDefault();
+      setCaptionMenuOpen(false);
+    }
+  };
+
+  const handleCaptionMenuItemKeyDown = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) => {
+    if (event.key === "Tab") {
+      setCaptionMenuOpen(false);
+      return;
+    }
+    const nextIdx = nextMenuIndex(index, captionMenuOptions.length, event.key);
+    if (nextIdx !== null) {
+      event.preventDefault();
+      captionMenuItemRefs.current[nextIdx]?.focus();
+    }
+  };
+
+  const handleCaptionMenuSelect = (choice: WebinarCaptionChoice) => {
+    handleCaptionChange(choice);
+    setCaptionMenuOpen(false);
+    captionTriggerRef.current?.focus();
+  };
+
+  const pageBottomPadding = showOffer
+    ? { paddingBottom: `${offerHeightPx > 0 ? offerHeightPx : FALLBACK_OFFER_HEIGHT_PX}px` }
+    : undefined;
 
   return (
-    <div className={`${styles.page} ${fontClass}`.trim()}>
+    <div
+      className={`${styles.page} ${usePhoneFrame ? styles.pagePhoneActive : ""} ${fontClass}`.trim()}
+      style={pageBottomPadding}
+    >
       <main className={styles.main}>
         <header className={styles.header}>
           <p className={styles.eyebrow}>
@@ -810,23 +1898,192 @@ export default function WebinarWatch({
         </header>
 
         <section aria-label="Briefing video player">
-          <div className={`${styles.stageFrame} ${useAutoFrame ? styles.stageFrameAuto : ""}`.trim()}>
+          <div
+            ref={stageFrameRef}
+            className={`${styles.stageFrame} ${useAutoFrame ? styles.stageFrameAuto : ""} ${usePhoneFrame ? styles.stageFramePhone : ""}`.trim()}
+          >
             <video
               ref={videoRef}
               className={useAutoFrame ? styles.videoHidden : styles.video}
-              src={activeSrc}
-              controls
               playsInline
               preload="metadata"
-              controlsList="nodownload"
+              muted={muted}
+              tabIndex={-1}
+              disablePictureInPicture
+              disableRemotePlayback
+              controlsList="nodownload noplaybackrate nofullscreen noremoteplayback"
+              {...AIRPLAY_DENY_ATTR}
+              onContextMenu={(e) => e.preventDefault()}
+              onLoadStart={handleLoadStart}
               onLoadedMetadata={handleLoadedMetadata}
+              onDurationChange={handleDurationChange}
+              onLoadedData={handleLoadedData}
+              onCanPlay={handleCanPlay}
+              onEmptied={handleEmptied}
+              onWaiting={handleWaiting}
+              onStalled={handleStalled}
               onPlay={handlePlay}
+              onPlaying={handlePlaying}
               onPause={handlePause}
               onTimeUpdate={handleTimeUpdate}
               onSeeking={handleSeeking}
+              onSeeked={handleSeeked}
+              onRateChange={handleRateChange}
               onEnded={handleEnded}
               onError={handleVideoError}
             />
+
+            {activeCueText && !videoError && !needsTapToPlay && (phase === "intro" || phase === "main") && (
+              <div
+                className={`${styles.captionOverlay} ${usePhoneFrame ? styles.captionOverlayPhone : ""}`.trim()}
+                style={captionBottomPx !== null ? { bottom: `${captionBottomPx}px` } : undefined}
+                aria-live="off"
+              >
+                <span className={styles.captionBox}>{activeCueText}</span>
+              </div>
+            )}
+
+            {isBuffering && !videoError && !needsTapToPlay && (phase === "intro" || phase === "main") && (
+              <div className={styles.bufferingOverlay} role="status" aria-live="polite">
+                <span className={styles.bufferingPill}>Loading...</span>
+              </div>
+            )}
+
+            {!videoError && (phase === "intro" || phase === "main") && (
+              <div className={styles.videoToolbar} role="toolbar" aria-label="Player controls">
+                {playbackPickerTracks.length > 0 && (
+                  <div ref={captionMenuWrapRef} className={styles.captionMenuWrap}>
+                    <button
+                      ref={captionTriggerRef}
+                      id="watch-captions-menu-button"
+                      type="button"
+                      className={`${styles.toolbarButton} ${activeCaptionValue !== "off" ? styles.toolbarButtonActive : ""}`.trim()}
+                      aria-haspopup="menu"
+                      aria-expanded={captionMenuOpen}
+                      aria-controls={captionMenuOpen ? "watch-captions-menu" : undefined}
+                      aria-label={captionsAriaLabel}
+                      onClick={() => {
+                        captionMenuFocusTargetRef.current = "active";
+                        setCaptionMenuOpen((prev) => !prev);
+                      }}
+                      onKeyDown={handleCaptionTriggerKeyDown}
+                    >
+                      <svg
+                        className={styles.toolbarIcon}
+                        viewBox="0 0 20 20"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.7"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                        focusable="false"
+                      >
+                        <rect x="2" y="4" width="16" height="12" rx="2.5" />
+                        <path d="M8.5 8.5a2 2 0 1 0 0 3M13.5 8.5a2 2 0 1 0 0 3" />
+                      </svg>
+                      <span className={styles.toolbarShortLabel}>CC</span>
+                      <span className={styles.toolbarWideLabel}>{captionsAriaLabel}</span>
+                    </button>
+
+                    {captionMenuOpen && (
+                      <div
+                        id="watch-captions-menu"
+                        role="menu"
+                        aria-labelledby="watch-captions-menu-button"
+                        className={styles.captionMenu}
+                      >
+                        {captionMenuOptions.map((option, idx) => {
+                          const checked = activeCaptionValue === option.value;
+                          return (
+                            <button
+                              key={option.value}
+                              ref={(el) => {
+                                captionMenuItemRefs.current[idx] = el;
+                              }}
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={checked}
+                              className={`${styles.captionMenuItem} ${checked ? styles.captionMenuItemActive : ""}`.trim()}
+                              onClick={() => handleCaptionMenuSelect(option.value)}
+                              onKeyDown={(e) => handleCaptionMenuItemKeyDown(e, idx)}
+                            >
+                              <span className={styles.captionMenuCheck} aria-hidden="true">
+                                {checked ? "✓" : ""}
+                              </span>
+                              <span>{option.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {hasVertical && (
+                  <button
+                    type="button"
+                    className={styles.toolbarButton}
+                    aria-label={viewAriaLabel}
+                    onClick={() => handleSwitchView(nextView)}
+                  >
+                    <svg
+                      className={styles.toolbarIcon}
+                      viewBox="0 0 20 20"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                      focusable="false"
+                    >
+                      {nextView === "phone" ? (
+                        <>
+                          <rect x="6" y="2.5" width="8" height="15" rx="1.8" />
+                          <path d="M9.5 14.8h1" />
+                        </>
+                      ) : (
+                        <>
+                          <rect x="2.5" y="4.5" width="15" height="11" rx="1.8" />
+                          <path d="M7.5 17.5h5" />
+                        </>
+                      )}
+                    </svg>
+                    <span className={styles.toolbarShortLabel}>View</span>
+                    <span className={styles.toolbarWideLabel}>{viewWideLabel}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className={`${styles.toolbarButton} ${muted ? styles.toolbarButtonActive : ""}`.trim()}
+                  aria-label={soundLabel}
+                  onClick={handleToggleMute}
+                >
+                  <svg
+                    className={styles.toolbarIcon}
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path d="M3.5 8v4h3.2L11 15.5v-11L6.7 8H3.5z" />
+                    {muted ? (
+                      <path d="M13.5 8l4 4m0-4l-4 4" />
+                    ) : (
+                      <path d="M14 7.5a3.5 3.5 0 0 1 0 5M16.2 5.3a6.5 6.5 0 0 1 0 9.4" />
+                    )}
+                  </svg>
+                  <span className={styles.toolbarShortLabel}>Sound</span>
+                  <span className={styles.toolbarWideLabel}>{soundLabel}</span>
+                </button>
+              </div>
+            )}
 
             {phase === "ready" && !videoError && (
               <div className={styles.readyOverlay}>
@@ -834,23 +2091,14 @@ export default function WebinarWatch({
                 <p className={styles.readyHeading}>{initialData.title}</p>
                 <div className={styles.readyActions}>
                   {canResume ? (
-                    <>
-                      <button
-                        ref={readyPrimaryBtnRef}
-                        type="button"
-                        className={styles.primaryButton}
-                        onClick={() => handleStart("resume")}
-                      >
-                        Continue where you left off
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.secondaryButton}
-                        onClick={() => handleStart("fresh")}
-                      >
-                        Start from the beginning
-                      </button>
-                    </>
+                    <button
+                      ref={readyPrimaryBtnRef}
+                      type="button"
+                      className={styles.primaryButton}
+                      onClick={() => handleStart("resume")}
+                    >
+                      Continue the briefing
+                    </button>
                   ) : (
                     <button
                       ref={readyPrimaryBtnRef}
@@ -862,6 +2110,37 @@ export default function WebinarWatch({
                     </button>
                   )}
                 </div>
+                {hasVertical && (
+                  <div className={styles.readySwitchWrap}>
+                    <p className={styles.readySwitchHint}>
+                      Watching on a phone? Phone view is made for your screen.
+                    </p>
+                    {renderReadyViewSwitch()}
+                  </div>
+                )}
+                {readyPickerTracks.length > 0 && (
+                  <div className={styles.readyCaptionsWrap}>
+                    {renderReadyCaptionsPicker(readyPickerTracks)}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {phase === "ended" && !videoError && (
+              <div className={styles.endedOverlay}>
+                <h2 ref={endedHeadingRef} tabIndex={-1} className={styles.endedHeading}>
+                  Thank you for watching.
+                </h2>
+                <p className={styles.endedText}>
+                  You have finished the briefing. You can watch it again from the beginning.
+                </p>
+                <button
+                  type="button"
+                  className={styles.secondaryButton}
+                  onClick={() => handleStart("replay")}
+                >
+                  Watch again
+                </button>
               </div>
             )}
 
@@ -880,7 +2159,7 @@ export default function WebinarWatch({
               </div>
             )}
 
-            {needsTapToPlay && !videoError && phase !== "ready" && (
+            {needsTapToPlay && !videoError && (phase === "intro" || phase === "main") && (
               <div className={styles.tapOverlay}>
                 <button
                   type="button"
@@ -893,68 +2172,70 @@ export default function WebinarWatch({
             )}
           </div>
 
-          {phase === "intro" && !videoError && (
-            <div className={styles.playerBar}>
-              <p className={styles.playerStatus}>Host introduction</p>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                onClick={handleSkipIntro}
-              >
-                Skip intro
-              </button>
+          {!videoError && phase === "main" && (
+            <div className={usePhoneFrame ? styles.underPlayerPhone : styles.underPlayer}>
+              <div className={styles.progressRow}>
+                <div className={styles.progressTrack} aria-hidden="true">
+                  <div className={styles.progressFill} style={{ width: `${progressPercent}%` }} />
+                </div>
+                {timeLeftText && <span className={styles.timeLeft}>{timeLeftText}</span>}
+              </div>
+              {captionError && (
+                <p className={styles.captionError} role="status">
+                  {captionError}
+                </p>
+              )}
+            </div>
+          )}
+
+          {!videoError && phase === "intro" && (
+            <div className={styles.underPlayer}>
+              <div className={styles.playerBar}>
+                <p className={styles.playerStatus}>Host introduction</p>
+                <button
+                  type="button"
+                  className={styles.secondaryButton}
+                  onClick={handleSkipIntro}
+                >
+                  Skip intro
+                </button>
+              </div>
+              {captionError && (
+                <p className={styles.captionError} role="status">
+                  {captionError}
+                </p>
+              )}
             </div>
           )}
         </section>
+      </main>
 
-        {phase === "ended" && (
-          <section className={styles.endedCard} aria-label="Briefing complete">
-            <h2 ref={endedHeadingRef} tabIndex={-1} className={styles.endedHeading}>
-              Thank you for watching.
-            </h2>
-            <p className={styles.endedText}>
-              You can rewind the video above or start again from the beginning.
-            </p>
+      <p className={styles.srOnly} aria-live="polite">
+        {showOffer ? "Ready to join the Booker Stock Club?" : ""}
+      </p>
+
+      {showOffer && media.offerUrl && (
+        <section
+          ref={offerDrawerRef}
+          className={styles.offerDrawer}
+          role="region"
+          aria-label="Booker Stock Club offer"
+        >
+          <div className={styles.offerDrawerInner}>
+            <h2 className={styles.offerDrawerHeading}>Ready to join the Booker Stock Club?</h2>
             <button
               type="button"
-              className={styles.secondaryButton}
-              onClick={() => handleStart("replay")}
-            >
-              Watch again
-            </button>
-          </section>
-        )}
-
-        {showOffer && media.offerUrl && (
-          <section className={styles.offerCard} aria-label="Special offer">
-            <p className={styles.offerKicker}>Next step</p>
-            <h2 className={styles.offerHeading}>Ready to join Rob Booker?</h2>
-            <button
-              type="button"
-              className={styles.primaryButton}
+              className={`${styles.primaryButton} ${styles.offerDrawerButton}`}
               disabled={offerBusy}
               onClick={() => void handleOfferClick()}
             >
               {media.offerLabel}
             </button>
-          </section>
-        )}
-      </main>
-
-      {showOffer && media.offerUrl && (
-        <div className={styles.stickyOfferBar}>
-          <button
-            type="button"
-            className={`${styles.primaryButton} ${styles.stickyOfferButton}`}
-            disabled={offerBusy}
-            onClick={() => void handleOfferClick()}
-          >
-            {media.offerLabel}
-          </button>
-        </div>
+          </div>
+        </section>
       )}
 
-      <footer className={`${styles.footer} ${showOffer ? styles.footerWithSticky : ""}`.trim()}>
+      <footer className={styles.footer}>
         <p className={styles.disclosure}>
           <em>{WEBINAR_RISK_DISCLOSURE}</em>
         </p>

@@ -35,7 +35,7 @@
 
 .page a:focus-visible,
 .page button:focus-visible,
-.page video:focus-visible,
+.page select:focus-visible,
 .page [tabindex]:focus-visible {
   outline: 3px solid var(--ww-highlight);
   outline-offset: 3px;
@@ -53,6 +53,18 @@
 :global(html):has(.page),
 :global(body):has(.page) {
   background: #0d1726;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .main {
@@ -108,7 +120,7 @@
   font-size: 1rem;
 }
 
-/* ---------- Cards (no access / waiting room / not ready / ended) ---------- */
+/* ---------- Cards (no access / waiting room / not ready) ---------- */
 .card {
   padding: 26px 20px;
   border: 1px solid var(--ww-line);
@@ -272,7 +284,7 @@
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
 }
 
-/* On phones, let the ready overlay and error overlay size naturally with zero clipping. */
+/* On phones, let the ready, ended, and error overlays size naturally with zero clipping. */
 .stageFrameAuto {
   aspect-ratio: auto;
   overflow: visible;
@@ -280,7 +292,20 @@
   display: flex;
 }
 
-.readyOverlay {
+/* Vertical 9:16 phone view: fills available viewport height above the thin progress row, centered. */
+.stageFramePhone {
+  aspect-ratio: 9 / 16;
+  width: min(100%, calc((100vh - 76px) * 9 / 16), 420px);
+  width: min(100%, calc((100svh - 76px) * 9 / 16), 420px);
+  max-height: calc(100vh - 76px);
+  max-height: calc(100svh - 76px);
+  margin: 0 auto;
+}
+
+.readyOverlay,
+.endedOverlay {
+  position: relative;
+  z-index: 10;
   width: 100%;
   padding: 28px 20px;
   border-radius: 16px;
@@ -304,13 +329,20 @@
   color: var(--ww-highlight);
 }
 
-.readyHeading {
+.readyHeading,
+.endedHeading {
   margin: 0;
   font-family: var(--gd-head), Georgia, serif;
-  font-size: clamp(1.35rem, 4.8vw, 2.1rem);
+  font-size: clamp(1.4rem, 4.8vw, 2.15rem);
   font-weight: 700;
   line-height: 1.15;
   max-width: 24ch;
+}
+
+.endedText {
+  margin: 0;
+  color: var(--ww-muted);
+  max-width: 44ch;
 }
 
 .readyActions {
@@ -323,17 +355,19 @@
   margin-top: 6px;
 }
 
-.readyActions .primaryButton,
-.readyActions .secondaryButton {
+.readyActions .primaryButton {
   width: 100%;
 }
 
 .video {
+  position: relative;
+  z-index: 1;
   display: block;
   width: 100%;
   height: 100%;
   background: #000;
   object-fit: contain;
+  user-select: none;
 }
 
 .videoHidden {
@@ -347,6 +381,7 @@
 .tapOverlay {
   position: absolute;
   inset: 0;
+  z-index: 10;
   padding: 20px;
   display: flex;
   flex-direction: column;
@@ -356,7 +391,149 @@
   background: rgba(13, 23, 38, 0.82);
 }
 
+.bufferingOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.bufferingPill {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(13, 23, 38, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* ---------- Top-right player toolbar (above video/captions/buffering, below tap/error overlays) ---------- */
+.videoToolbar {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  right: calc(8px + env(safe-area-inset-right, 0px));
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: calc(100% - 16px);
+}
+
+.toolbarButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 44px;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #ffffff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.toolbarButton:hover {
+  background: rgba(0, 0, 0, 0.78);
+  border-color: rgba(255, 255, 255, 0.65);
+}
+
+.toolbarButtonActive {
+  border-color: var(--ww-highlight);
+  color: var(--ww-highlight);
+}
+
+.toolbarIcon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.toolbarShortLabel {
+  display: inline;
+}
+
+.toolbarWideLabel {
+  display: none;
+}
+
+.captionMenuWrap {
+  position: relative;
+}
+
+.captionMenu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 7;
+  min-width: 124px;
+  max-width: 156px;
+  max-height: 128px;
+  overflow-y: auto;
+  padding: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  border-radius: 10px;
+  background: rgba(13, 23, 38, 0.96);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+  display: grid;
+  gap: 2px;
+}
+
+.captionMenuItem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 29px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #ffffff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.1s ease, color 0.1s ease;
+}
+
+.captionMenuItem:hover,
+.captionMenuItem:focus-visible {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.captionMenuItemActive {
+  color: var(--ww-highlight);
+}
+
+.captionMenuCheck {
+  width: 14px;
+  flex: none;
+  text-align: center;
+  font-size: 12px;
+}
+
 .errorOverlay {
+  position: relative;
+  z-index: 10;
   width: 100%;
   padding: 28px 20px;
   border-radius: 16px;
@@ -376,13 +553,47 @@
   color: var(--ww-ink);
 }
 
+/* ---------- Thin non-clickable progress line and time remaining ---------- */
+.underPlayer {
+  margin-top: 8px;
+}
+
+.underPlayerPhone {
+  margin: 8px auto 0;
+  width: min(100%, calc((100vh - 76px) * 9 / 16), 420px);
+  width: min(100%, calc((100svh - 76px) * 9 / 16), 420px);
+}
+
+.progressRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.progressTrack {
+  flex: 1;
+  min-width: 0;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.progressFill {
+  height: 100%;
+  background: var(--ww-cta);
+  border-radius: 999px;
+  transition: width 0.4s linear;
+}
+
 .playerBar {
-  margin-top: 12px;
+  margin-top: 10px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
 .playerStatus {
@@ -391,81 +602,192 @@
   color: var(--ww-muted);
 }
 
-/* ---------- Ended card (below the paused video player) ---------- */
-.endedCard {
-  margin-top: 20px;
-  padding: 24px 20px;
-  border-radius: 16px;
-  background: var(--ww-night-2);
-  border: 1px solid var(--ww-line);
-  display: grid;
-  gap: 12px;
-  justify-items: start;
-}
-
-.endedHeading {
-  margin: 0;
-  font-family: var(--gd-head), Georgia, serif;
-  font-size: clamp(1.5rem, 5.5vw, 2rem);
-  font-weight: 700;
-  line-height: 1.15;
-}
-
-.endedText {
-  margin: 0;
-  color: var(--ww-muted);
-  max-width: 52ch;
-}
-
-/* ---------- Offer card ---------- */
-.offerCard {
-  margin-top: 20px;
-  padding: 24px 20px;
-  border-radius: 16px;
-  background: var(--ww-night-2);
-  border: 2px solid var(--ww-highlight);
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.35);
-  display: grid;
-  gap: 14px;
-  justify-items: start;
-}
-
-.offerKicker {
-  margin: 0;
+.timeLeft {
+  flex: none;
   font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--ww-highlight);
+  font-weight: 600;
+  color: var(--ww-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.offerHeading {
-  margin: 0;
-  font-family: var(--gd-head), Georgia, serif;
-  font-size: clamp(1.4rem, 5vw, 1.9rem);
+/* ---------- Captions picker & overlay ---------- */
+.captionSelect {
+  min-height: 44px;
+  padding: 8px 34px 8px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 10px;
+  background-color: #14233a;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%23ffffff' d='M1.4 0L6 4.6 10.6 0 12 1.4l-6 6-6-6z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  color: #ffffff;
+  font: inherit;
+  font-size: 14px;
   font-weight: 700;
-  line-height: 1.18;
+  line-height: 1.2;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
-.offerCard .primaryButton {
+.captionSelect:hover {
+  background-color: #1c3152;
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+.captionSelect option {
+  background-color: #14233a;
+  color: #ffffff;
+}
+
+.readyCaptionsWrap {
+  margin-top: 6px;
+}
+
+.captionError {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--ww-muted);
+}
+
+.captionOverlay {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 16px;
+  z-index: 4;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.captionOverlayPhone {
+  bottom: 20px;
+}
+
+.captionBox {
+  display: inline-block;
+  max-width: min(92%, 44ch);
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.82);
+  color: #ffffff;
+  font-size: clamp(16px, 2.2vw, 22px);
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+  white-space: pre-line;
+  text-wrap: balance;
+}
+
+.captionOverlayPhone .captionBox {
+  font-size: 18px;
+}
+
+/* ---------- Phone view / Full view segmented switch ---------- */
+.readySwitchWrap {
+  margin-top: 8px;
   width: 100%;
+  max-width: 360px;
+  display: grid;
+  gap: 10px;
+  justify-items: center;
 }
 
-/* ---------- Sticky mobile offer bar (only below 640px) ---------- */
-.stickyOfferBar {
+.readySwitchHint {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--ww-muted);
+}
+
+.viewSwitch {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--ww-night);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  gap: 4px;
+  width: 100%;
+  max-width: 280px;
+}
+
+.viewSwitchButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ww-muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.viewSwitchButton:hover {
+  color: #ffffff;
+}
+
+.viewSwitchButton[aria-pressed="true"] {
+  background: var(--ww-highlight);
+  color: #101828;
+}
+
+/* ---------- Bottom slide-up offer drawer (all screen widths) ---------- */
+@keyframes offerSlideUp {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.offerDrawer {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 39;
-  padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
-  background: rgba(13, 23, 38, 0.96);
-  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  z-index: 40;
+  width: 100%;
+  background: rgba(20, 35, 58, 0.98);
+  border-top: 2px solid var(--ww-highlight);
+  box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.5);
+  padding: 12px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+  animation: offerSlideUp 300ms ease-out;
 }
 
-.stickyOfferButton {
+.offerDrawerInner {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  text-align: center;
+}
+
+.offerDrawerHeading {
+  margin: 0;
+  font-family: var(--gd-head), Georgia, serif;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #ffffff;
+}
+
+.offerDrawerButton {
   width: 100%;
-  min-height: 52px;
+  min-height: 48px;
+  padding: 11px 20px;
+  font-size: 1rem;
+  box-shadow: 0 4px 0 #c94d05, 0 10px 20px rgba(255, 106, 19, 0.3);
 }
 
 /* ---------- Footer ---------- */
@@ -474,10 +796,6 @@
   padding: 24px 18px 28px;
   background: #09111d;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.footerWithSticky {
-  padding-bottom: calc(28px + 78px);
 }
 
 .disclosure {
@@ -489,6 +807,63 @@
   text-align: center;
 }
 
+/* On small screens in phone view, make the player the page with a compact one-line title. */
+@media (max-width: 639px) {
+  .pagePhoneActive .main {
+    padding: 8px 10px 12px;
+  }
+
+  .pagePhoneActive .header {
+    margin-bottom: 6px;
+    text-align: center;
+  }
+
+  .pagePhoneActive .eyebrow,
+  .pagePhoneActive .subtitle {
+    display: none;
+  }
+
+  .pagePhoneActive .title {
+    margin: 0;
+    font-size: 0.96rem;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .pagePhoneActive .stageFramePhone {
+    max-height: calc(100vh - 68px);
+    max-height: calc(100svh - 68px);
+    width: min(100%, calc((100vh - 68px) * 9 / 16), 420px);
+    width: min(100%, calc((100svh - 68px) * 9 / 16), 420px);
+  }
+
+  .pagePhoneActive .underPlayerPhone {
+    width: min(100%, calc((100vh - 68px) * 9 / 16), 420px);
+    width: min(100%, calc((100svh - 68px) * 9 / 16), 420px);
+  }
+}
+
+@media (min-width: 600px) {
+  .offerDrawer {
+    max-width: 560px;
+    margin: 0 auto;
+    border-left: 2px solid var(--ww-highlight);
+    border-right: 2px solid var(--ww-highlight);
+    border-radius: 16px 16px 0 0;
+    padding: 16px 24px calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .offerDrawerHeading {
+    font-size: 1.12rem;
+  }
+
+  .offerDrawerButton {
+    max-width: 420px;
+  }
+}
+
 @media (min-width: 640px) {
   .main {
     padding: 40px 32px 56px;
@@ -498,36 +873,78 @@
     padding: 34px 32px;
   }
 
+  .stageFramePhone {
+    max-height: 80vh;
+    max-height: 80svh;
+    width: min(100%, calc(80vh * 9 / 16), 420px);
+    width: min(100%, calc(80svh * 9 / 16), 420px);
+  }
+
+  .underPlayerPhone {
+    width: min(100%, calc(80vh * 9 / 16), 420px);
+    width: min(100%, calc(80svh * 9 / 16), 420px);
+  }
+
+  .videoToolbar {
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    max-width: calc(100% - 24px);
+    gap: 8px;
+  }
+
+  .toolbarButton {
+    padding: 0 12px;
+    font-size: 13px;
+  }
+
+  .toolbarIcon,
+  .toolbarShortLabel {
+    display: none;
+  }
+
+  .toolbarWideLabel {
+    display: inline;
+  }
+
+  .stageFramePhone .videoToolbar {
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    right: calc(10px + env(safe-area-inset-right, 0px));
+    max-width: calc(100% - 20px);
+    gap: 4px;
+  }
+
+  .stageFramePhone .toolbarButton {
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  .captionMenu {
+    min-width: 144px;
+    max-height: 220px;
+    padding: 4px;
+  }
+
+  .captionMenuItem {
+    min-height: 36px;
+    padding: 7px 10px;
+    font-size: 14px;
+  }
+
   .stageFrameAuto {
     aspect-ratio: 16 / 9;
+    min-height: 440px;
     overflow: hidden;
   }
 
   .readyOverlay,
+  .endedOverlay,
   .errorOverlay {
     position: absolute;
     inset: 0;
   }
 
-  .offerCard {
-    padding: 28px 30px;
-  }
-
-  .offerCard .primaryButton {
-    width: auto;
-    min-width: 320px;
-  }
-
-  .stickyOfferBar {
-    display: none;
-  }
-
   .footer {
     padding: 26px 32px 30px;
-  }
-
-  .footerWithSticky {
-    padding-bottom: 30px;
   }
 }
 
@@ -539,7 +956,16 @@
 
 @media (prefers-reduced-motion: reduce) {
   .primaryButton,
-  .secondaryButton {
+  .secondaryButton,
+  .toolbarButton,
+  .captionMenuItem,
+  .captionSelect,
+  .viewSwitchButton,
+  .progressFill {
     transition: none;
+  }
+
+  .offerDrawer {
+    animation: none;
   }
 }
