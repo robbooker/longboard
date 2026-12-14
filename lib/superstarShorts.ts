@@ -240,7 +240,11 @@ export function shapeSuperstarCard(
   const changeFromAlertPct = computeChangeFromAlertPct(alertPrice, priceNow);
   const stopPrice = computeStopPrice(alertPrice);
   const firstMissedPivotAbove = selectFirstMissedPivotAbove(data.levels, alertPrice);
-  const borrow = parseBorrow(opts.fresh?.borrow) ?? parseBorrow(data.borrow);
+  // A fresh answer replaces the saved one only when it is a real answer: a failed or rate-limited
+  // check today must not hide what was known at the alert.
+  const freshBorrow = parseBorrow(opts.fresh?.borrow);
+  const freshBorrowUsable = freshBorrow !== null && (freshBorrow.etb === true || freshBorrow.status === "offered" || freshBorrow.status === "none");
+  const borrow = (freshBorrowUsable ? freshBorrow : null) ?? parseBorrow(data.borrow) ?? freshBorrow;
   const country = cleanString(opts.fresh?.country) ?? cleanString(data.country);
 
   const card: SuperstarCard = {
