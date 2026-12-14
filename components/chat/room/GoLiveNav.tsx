@@ -174,9 +174,11 @@ export default function GoLiveNav({
         items.map((item, index) => {
           const todayRun = webinarRunsToday(item, clockNow);
           const when = webinarWhenLabel(item, clockNow);
-          const mark =
-            stageVideo && states ? webinarStatusMark(studioLive.has(item.slug) ? "live" : states[item.slug]) : null;
           const studio = studioHost && isStudioRoom(item.slug) && !!allowedRooms?.includes(item.slug);
+          const rawMark =
+            stageVideo && states ? webinarStatusMark(studioLive.has(item.slug) ? "live" : states[item.slug]) : null;
+          // The Studio needs no stream key, so a StreamYard "set up" note would mislead the owner.
+          const mark = studio && rawMark?.kind === "setup" ? null : rawMark;
           return (
             <a
               key={item.slug}
