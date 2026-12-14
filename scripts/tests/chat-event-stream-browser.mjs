@@ -364,8 +364,13 @@ try{
  await shown(alice,reopenText);
  await waitFor(async()=>!await pausedNow(alice),15000*SCALE,'the reopen reaches Alice before disconnect');
  await alice.waitForSelector(`[role="log"] [data-reaction-message="${reopenRow.id}"]`,{timeout:15000*SCALE});
- await alice.evaluate(id=>document.getElementById(`chat-message-${id}`).scrollIntoView({block:'center'}),reopenRow.id);
- await waitFor(()=>reactionReads('alice',t).some(r=>r.ids.includes(reopenRow.id)),15000*SCALE,'Alice reads Open again reactions before disconnect');
+ // Put Alice's log at its end, where the missed message will be added. Step 10 left it centred on an
+ // older message, so the arrival scrolled rows into view for the first time and their first reaction
+ // read was counted as a re-read. At the end, nothing older can come into view when a message arrives.
+ await alice.evaluate(()=>{const log=document.querySelector('[role="log"]');let el=log;while(el&&el.scrollHeight<=el.clientHeight+1)el=el.parentElement;(el??log).scrollTop=(el??log).scrollHeight;log.lastElementChild?.scrollIntoView({block:'end'});});
+ await waitFor(()=>reactionReads('alice',0).some(r=>r.ids.includes(reopenRow.id)),15000*SCALE,'Alice reads Open again reactions before disconnect');
+ // Reads started by that scroll finish before the drop, so none of them lands after the reconnect.
+ await waitFor(()=>{const last=reactionReads('alice',0).at(-1);return !last||Date.now()-last.at>=750*SCALE;},15000*SCALE,'Alice\'s reaction reads go quiet before disconnect');
  await sleep(500*SCALE);t=Date.now();
  const beforeDrop=Math.max(...reads.get('alice').filter(r=>/after=/.test(r.path)).map(r=>Number(r.path.split('after=')[1])),0);
  const dropped=new Set([...conns.values()].filter(c=>c.page===alice||c.page===mallory));
