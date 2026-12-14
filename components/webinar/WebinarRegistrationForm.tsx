@@ -314,7 +314,7 @@ export default function WebinarRegistrationForm({ config }: { config: WebinarCon
           </div>
 
           <button type="submit" className={styles.submitButton} disabled={submitting}>
-            {submitting ? "Reserving your seat…" : "Reserve my seat for Wednesday →"}
+            {submitting ? "Reserving your seat…" : "Reserve my seat for Friday →"}
           </button>
 
           <p className={styles.formNote}>

@@ -25,7 +25,7 @@ export function scrollToRegister() {
 }
 
 export default function ScrollToRegisterButton({
-  label = "Save my free seat for Wednesday →",
+  label = "Save my free seat for Friday →",
   variant = "primary",
 }: {
   label?: string;
