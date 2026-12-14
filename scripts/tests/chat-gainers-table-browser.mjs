@@ -384,10 +384,11 @@ try{
   // Close with the menu button: after the pin changes, focus may no longer be inside the menu for Escape.
   await page.evaluate(()=>[...document.querySelectorAll('button[aria-label="Chat settings"]')].find(e=>e.checkVisibility()&&e.getAttribute('aria-expanded')==='true')?.click());
   await page.waitForFunction(()=>![...document.querySelectorAll('#chat-settings-panel')].some(e=>e.checkVisibility()),{timeout:15000});
-  // Navigate away to a room, then click the pinned Gainers Table entry in the sidebar to reopen it.
+  // Navigate away to a room, then click the pinned Gainers Table entry in the sidebar once to reopen it.
   await page.evaluate(()=>[...document.querySelectorAll('#chat-room-navigation a[href="/chat?room=social"]')].find(e=>e.checkVisibility())?.click());
   await page.waitForFunction(()=>[...document.querySelectorAll('header h1')].some(e=>e.checkVisibility()&&e.textContent==='Social'),{timeout:15000});
-  await page.evaluate(()=>[...document.querySelectorAll('[data-chat-pins="sidebar"] button[aria-label="Open pinned Gainers Table"]')].find(e=>e.checkVisibility())?.click());
+  await page.waitForFunction(()=>[...document.querySelectorAll('[data-chat-pins="sidebar"] button[aria-label="Open pinned Gainers Table"]')].some(e=>e.checkVisibility()&&!e.disabled),{timeout:15000});
+  await page.evaluate(()=>[...document.querySelectorAll('[data-chat-pins="sidebar"] button[aria-label="Open pinned Gainers Table"]')].find(e=>e.checkVisibility()&&!e.disabled).click());
   await page.waitForFunction(()=>[...document.querySelectorAll('[data-gainers-row]')].some(e=>e.checkVisibility()),{timeout:15000});
   assert.equal(await page.evaluate(()=>[...document.querySelectorAll('a[data-chat-gainers-table]')].find(e=>e.checkVisibility())?.getAttribute('aria-current')),'page');
   // Unpin from the header menu and confirm it leaves the sidebar Pinned section.
@@ -540,10 +541,15 @@ try{
   if(shots){await sleep(300);await page.screenshot({path:`${shots}/t412-phone-sorted.png`});}
   // #628: on a phone, the info sheet offers Pin/Unpin Gainers Table (without room Favorite) and the home list opens it.
   const phoneSheet='[role="dialog"][aria-label="Room info"]';
+  // Wait for the sheet's slide-up animation to finish before aiming a real touch tap inside it.
+  const waitPhoneSheet=async()=>{
+   await page.waitForSelector(phoneSheet,{visible:true,timeout:10000});
+   await page.waitForFunction(s=>{const d=document.querySelector(s);if(!d||!d.checkVisibility())return false;return d.getAnimations().every(a=>a.playState==='finished');},{timeout:10000},phoneSheet);
+   await page.waitForFunction(s=>{const b=document.querySelector(`${s} [data-chat-pins="option"] button`);return !!b&&!b.disabled;},{timeout:15000},phoneSheet);
+  };
   await page.waitForSelector('header[data-phone="true"] button[aria-label="Room info"]',{visible:true,timeout:15000});
   await page.tap('header[data-phone="true"] button[aria-label="Room info"]');
-  await page.waitForSelector(phoneSheet,{visible:true,timeout:10000});
-  await page.waitForFunction(s=>{const b=document.querySelector(`${s} [data-chat-pins="option"] button`);return !!b&&!b.disabled;},{timeout:15000},phoneSheet);
+  await waitPhoneSheet();
   const sheet=await page.evaluate(s=>{const d=document.querySelector(s);return {pinText:d?.querySelector('[data-chat-pins="option"] button')?.textContent.trim(),hasFavorite:!!d?.querySelector('[data-chat-favorite]')};},phoneSheet);
   assert.equal(sheet.pinText,'Pin Gainers Table','#628 phone: info sheet offers Pin Gainers Table');
   assert.equal(sheet.hasFavorite,false,'#628 phone: no room Favorite in info sheet on Gainers Table');
@@ -552,11 +558,14 @@ try{
   await page.tap(`${phoneSheet} button[aria-label="Close room info"]`);
   await page.waitForSelector(phoneSheet,{hidden:true,timeout:5000});
   await page.tap('header[data-phone="true"] button[aria-label="Back to all chats"]');
+  // Wait for the phone room list slide transition to settle before tapping the pinned row.
+  await page.waitForFunction(()=>{const nav=document.querySelector('#chat-room-navigation');if(!nav||!nav.checkVisibility())return false;const r=nav.getBoundingClientRect();return r.left>=-1&&r.left<innerWidth/2&&nav.getAnimations().every(a=>a.playState==='finished');},{timeout:15000});
   await page.waitForSelector('[data-chat-pins="sidebar"] button[aria-label="Open pinned Gainers Table"]',{visible:true,timeout:15000});
   await page.tap('[data-chat-pins="sidebar"] button[aria-label="Open pinned Gainers Table"]');
   await page.waitForFunction(()=>[...document.querySelectorAll('[data-gainers-row]')].some(e=>e.checkVisibility()),{timeout:15000});
+  await page.waitForFunction(()=>{const b=document.querySelector('header[data-phone="true"] button[aria-label="Room info"]');if(!b||!b.checkVisibility())return false;const sec=b.closest('section');return !sec?.inert&&sec.getAnimations().every(a=>a.playState==='finished');},{timeout:15000});
   await page.tap('header[data-phone="true"] button[aria-label="Room info"]');
-  await page.waitForSelector(phoneSheet,{visible:true,timeout:10000});
+  await waitPhoneSheet();
   await page.waitForFunction(s=>{const b=document.querySelector(`${s} [data-chat-pins="option"] button`);return !!b&&!b.disabled&&b.textContent.trim()==='Unpin Gainers Table';},{timeout:15000},phoneSheet);
   await page.tap(`${phoneSheet} [data-chat-pins="option"] button`);
   await page.waitForFunction(s=>{const b=document.querySelector(`${s} [data-chat-pins="option"] button`);return b?.getAttribute('aria-pressed')==='false'&&b.textContent.trim()==='Pin Gainers Table';},{timeout:15000},phoneSheet);
