@@ -268,7 +268,10 @@ try{
 
  // 7. Step 2, a reply: merged into Alice's open thread from the row (no thread read, no catch-up);
  // only the reply count it moves is re-read. Mallory (kill switch) re-reads the thread.
- await sleep(500);t=Date.now();
+ // Wait for any post-delete thread-counts reads to go quiet before starting step 7's clock.
+ let quietAt=Date.now(),seenCounts=counts('alice',0).length;
+ await waitFor(()=>{const n=counts('alice',0).length;if(n!==seenCounts){seenCounts=n;quietAt=Date.now();}return Date.now()-quietAt>=500*SCALE;},15000*SCALE,'post-delete reply counts quiet');
+ t=Date.now();
  const reply=await send(bob,`Live reply ${crypto.randomUUID().slice(0,6)}`,root.id);
  await inPanel(alice,reply.id);await inPanel(mallory,reply.id);
  await alice.waitForFunction(id=>/(^|\D)1 repl/.test(document.getElementById(`chat-message-${id}`)?.textContent??''),{timeout:15000*SCALE},root.id);
@@ -349,14 +352,21 @@ try{
  await sleep(500);t=Date.now();
  await fixture('longboard_chat_room_state?room_slug=eq.social',{is_open:true,paused_at:null,paused_by:null,pause_reason:null,updated_at:new Date().toISOString()},'PATCH');
  // (Bob's own message: an author his window already has badges for, so the row needs no history read.)
- await send(bob,`Open again ${crypto.randomUUID().slice(0,6)}`);
+ const reopenText=`Open again ${crypto.randomUUID().slice(0,6)}`,reopenRow=await send(bob,reopenText);
  await waitFor(async()=>!await pausedNow(bob),15000*SCALE,'the reopen reaches Bob at the next event');
  assert.equal(events('bob',t).length,1,'one catch-up');assert.equal(statusReads('bob',t).length,1);
  assert.equal(history('bob',t).length,0,`no history read: ${JSON.stringify(since('bob',t,/./).map(r=>[r.at-t,r.path.slice(0,70)]))}`);
 
  // 5. The connection drops; a message sent meanwhile is fetched after the reconnect. Step 2: the
  // reconnect re-reads none of the room's readers (Mallory, dropped alongside, re-reads them all).
- await sleep(500);t=Date.now();
+ // Let Alice finish step 12b's catch-up, reopen, and initial reaction read for `reopenRow` before
+ // dropping her socket, so `reopenRow` cannot arrive or read its reactions for the first time after reconnect.
+ await shown(alice,reopenText);
+ await waitFor(async()=>!await pausedNow(alice),15000*SCALE,'the reopen reaches Alice before disconnect');
+ await alice.waitForSelector(`[role="log"] [data-reaction-message="${reopenRow.id}"]`,{timeout:15000*SCALE});
+ await alice.evaluate(id=>document.getElementById(`chat-message-${id}`).scrollIntoView({block:'center'}),reopenRow.id);
+ await waitFor(()=>reactionReads('alice',t).some(r=>r.ids.includes(reopenRow.id)),15000*SCALE,'Alice reads Open again reactions before disconnect');
+ await sleep(500*SCALE);t=Date.now();
  const beforeDrop=Math.max(...reads.get('alice').filter(r=>/after=/.test(r.path)).map(r=>Number(r.path.split('after=')[1])),0);
  const dropped=new Set([...conns.values()].filter(c=>c.page===alice||c.page===mallory));
  await Promise.all([alice.evaluate(()=>window.__ablyFakeDrop()),mallory.evaluate(()=>window.__ablyFakeDrop())]);
