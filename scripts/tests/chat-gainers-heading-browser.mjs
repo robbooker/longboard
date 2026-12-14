@@ -111,7 +111,7 @@ try{
   await page.click(BAR);
   b=await bar(page);
   assert.deepEqual([b.expanded,b.panelShown,b.introShown,b.text],['true',true,true,'▾About this table'],'a click opens it');
-  assert.match(await page.$eval(PANEL,p=>p.innerText.replace(/\s+/g,' ')),/Every stock that alerted in Gainers today with at least 150,000 shares.*Click a stock for its press releases from the last 30 days\./,'the full heading words');
+  assert.match(await page.$eval(PANEL,p=>p.innerText.replace(/\s+/g,' ')),/Every stock that alerted in Gainers today with at least 150,000 shares.*Click a stock for its price levels and its press releases from the last 30 days\./,'the full heading words');
   assert.equal(await page.$eval('[data-gainers-icon-key]',e=>e.checkVisibility()),false,'no icon key on a computer');
   const openTop=await firstRowTop(page);
   assert(openTop>closedTop+30,`open, the rows sit under the words (${closedTop} → ${openTop})`);
@@ -185,7 +185,7 @@ try{
   await page.tap(BAR);
   b=await bar(page);
   assert.deepEqual([b.expanded,b.panelShown,b.introShown],['true',true,true],'phone: a tap opens it');
-  assert.match(await page.$eval(PANEL,p=>p.innerText),/Tap a stock for the rest and its press releases\./);
+  assert.match(await page.$eval(PANEL,p=>p.innerText),/Tap a stock for the rest, its price levels and its press releases\./);
   assert.doesNotMatch(await page.$eval(PANEL,p=>p.innerText),/Click a stock/,'phone: the computer\'s words are hidden');
   assert.equal(await page.$eval('[data-gainers-icon-key]',e=>e.checkVisibility()),true,'phone: the icon key shows when open');
   checkAligned(await heads(page),'phone open');

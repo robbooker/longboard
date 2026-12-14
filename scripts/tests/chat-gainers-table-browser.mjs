@@ -617,7 +617,7 @@ try{
   await page.goto(`${base}/chat?page=gainers-table`,{waitUntil:'domcontentloaded'});
   await page.waitForSelector('[data-gainers-row="NEWT"]',{visible:true,timeout:60000});
   assert.equal(await page.$('[data-gainers-news]'),null,'#437: closed at first');
-  assert.match(await page.$eval('[data-gainers-table] p',p=>p.textContent),/Click a stock for its press releases from the last 30 days\./,'the intro says so');
+  assert.match(await page.$eval('[data-gainers-table] p',p=>p.textContent),/Click a stock for its price levels and its press releases from the last 30 days\./,'the intro says so');
   const newsToggle=sym=>`[data-gainers-news-toggle="${sym}"]`;
   assert.equal(await page.$eval(newsToggle('NEWT'),b=>b.tagName+' '+b.getAttribute('aria-expanded')+' '+b.textContent),'BUTTON false NEWT');
   await page.click('[data-gainers-row="NEWT"] [data-price]');
@@ -675,7 +675,7 @@ try{
   await page.waitForSelector('[data-gainers-row="NEWT"]',{visible:true,timeout:60000});
   await page.tap('[data-gainers-about-toggle]');// #476: open the heading's words.
   await sleep(400);
-  assert.match(await page.$eval('[data-gainers-table] p',p=>p.innerText),/Tap a stock for the rest and its press releases\./);
+  assert.match(await page.$eval('[data-gainers-table] p',p=>p.innerText),/Tap a stock for the rest, its price levels and its press releases\./);
   assert.doesNotMatch(await page.$eval('[data-gainers-table] p',p=>p.innerText),/Click a stock/,'the computer\'s words are hidden on a phone');
   // #476: fold the words away again, so the rows have the room they had before.
   await page.tap('[data-gainers-about-toggle]');
