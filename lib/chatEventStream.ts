@@ -63,6 +63,14 @@ export const CHAT_EVENT_CURSOR_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** A failed catch-up is retried after 5 s, doubling up to 5 minutes; the timers cover the meantime. */
 export const CHAT_EVENT_RETRY_MS = 5000;
 export const CHAT_EVENT_RETRY_MAX_MS = 5 * 60 * 1000;
+/**
+ * #625: two people's sends are numbered in order but published by separate requests, so the later
+ * number can arrive a moment before the earlier one. A new message that is only ahead of the
+ * cursor waits this long for the missing number to arrive live before a catch-up is asked for.
+ */
+export const CHAT_EVENT_GAP_GRACE_MS = 200;
+/** New-message numbers remembered above a cursor; past this a catch-up settles it as before. */
+export const CHAT_EVENT_AHEAD_LIMIT = 64;
 
 /** What a reader needs numbered before the stream stands in for its timer. */
 export type ChatStreamNeed = "pins" | "reactions" | "state";
@@ -101,6 +109,25 @@ const seqOf = (value: unknown): number | undefined =>
 export function liveEventNumbers(data: unknown): { seq?: number; head?: number } {
   const event = data as { row?: { event_seq?: unknown }; seq?: unknown; head?: unknown } | null;
   return { seq: seqOf(event?.row?.event_seq) ?? seqOf(event?.seq), head: seqOf(event?.head) };
+}
+
+/**
+ * #625: whether a live event is a new message carrying its own number. Only these are remembered
+ * when they arrive ahead of the cursor: no earlier number can be a change to a row that did not
+ * exist yet, so an earlier event arriving late can never put an older state over this one.
+ * The same checks ablyRoomEventActions makes before it dispatches a row (the Ably message name,
+ * the kind and a row id), so nothing is remembered that the window would not apply.
+ */
+export function liveEventIsNewMessage(data: unknown, name = "message"): boolean {
+  const event = data as { kind?: unknown; eventType?: unknown; row?: { id?: unknown; event_seq?: unknown } } | null;
+  return (
+    name === "message" &&
+    event?.kind === "message" &&
+    event.eventType === "INSERT" &&
+    !!event.row &&
+    typeof event.row.id === "string" &&
+    seqOf(event.row.event_seq) !== undefined
+  );
 }
 
 /** Validates a catch-up response; anything malformed is treated as a failed read. */
@@ -149,6 +176,10 @@ export function parseCatchUp(body: unknown): ChatCatchUp | null {
  * One room's position in its event sequence. Invariant: every change numbered at or below
  * `head` has been applied here. `head` moves only by the next number arriving on its own row,
  * or by a catch-up (whose rows and head come from one database snapshot).
+ *
+ * #625: a new message that arrives ahead of the cursor (its own row applied, an earlier number
+ * still missing) is remembered, so when the missing number arrives live the cursor moves over
+ * both and no catch-up is needed. Each remembered number was applied here, so the invariant holds.
  */
 export class RoomEventCursor {
   /** null until the first sync answers. */
@@ -156,18 +187,57 @@ export class RoomEventCursor {
   /** The highest number this window has heard of. */
   known = 0;
   syncedAt = 0;
-  /** A live event's numbers. Returns true when a catch-up is needed. */
-  live(seq?: number, head?: number): boolean {
+  /** New messages applied live whose numbers are above `head` (an earlier number is missing). */
+  private ahead = new Set<number>();
+  /**
+   * The highest number heard that was not remembered (an edit, a reaction, a head claim, anything
+   * heard during a read): it will not arrive again as a live row, so only a catch-up brings it.
+   */
+  private unseen = 0;
+  /**
+   * A live event's numbers. Returns true when the cursor is behind. `newMessage`: the event is a
+   * new message's own row (liveEventIsNewMessage), applied by this window.
+   */
+  live(seq?: number, head?: number, newMessage = false): boolean {
     this.known = Math.max(this.known, seq ?? 0, head ?? 0);
-    if (this.head === null) return false;
-    if (seq !== undefined && seq === this.head + 1) this.head = seq;
+    if (this.head === null) {
+      // Heard before the first sync answered: applied or not, it is never remembered.
+      this.unseen = Math.max(this.unseen, seq ?? 0, head ?? 0);
+      return false;
+    }
+    if (seq !== undefined && seq === this.head + 1) {
+      this.head = seq;
+      this.advance();
+    } else if (newMessage && seq !== undefined && seq > this.head && this.ahead.size < CHAT_EVENT_AHEAD_LIMIT)
+      this.ahead.add(seq);
+    else this.unseen = Math.max(this.unseen, seq ?? 0);
+    this.unseen = Math.max(this.unseen, head ?? 0);
     return this.known > this.head;
   }
-  /** A catch-up (or first sync) answered with the room's head at its snapshot. */
-  caughtUp(head: number, now: number) {
+  /** Moves over the remembered numbers that now follow `head` without a break. */
+  private advance() {
+    while (this.head !== null && this.ahead.delete(this.head + 1)) this.head++;
+  }
+  /**
+   * A catch-up (or first sync) answered with the room's head at its snapshot. `listed` false: the
+   * answer listed no rows and a full read repairs the room instead, so nothing remembered is kept
+   * (exactly as before #625).
+   */
+  caughtUp(head: number, now: number, listed = true) {
     this.head = Math.max(this.head ?? 0, head);
+    if (!listed) this.ahead.clear();
+    for (const seq of this.ahead) if (seq <= this.head) this.ahead.delete(seq);
+    this.advance();
     this.known = Math.max(this.known, this.head);
     this.syncedAt = now;
+  }
+  /**
+   * Behind only by numbers below a new message this window has already applied, none of which
+   * is known to have gone by already (`unseen`): the missing event may simply be late, and its
+   * arrival would close the gap with no read.
+   */
+  gapMayClose() {
+    return this.head !== null && this.known > this.head && this.ahead.has(this.known) && this.unseen <= this.head;
   }
   behind() {
     return this.head !== null && this.known > this.head;
@@ -202,6 +272,8 @@ type RoomState = {
   running: boolean;
   failures: number;
   retry?: ReturnType<typeof setTimeout>;
+  /** #625: waiting CHAT_EVENT_GAP_GRACE_MS for a late event before catching up. */
+  grace?: ReturnType<typeof setTimeout>;
   generation: number;
   /** A catch-up carried `pins`: pin changes are numbered in this room (step 2 migration). */
   pins: boolean;
@@ -240,6 +312,7 @@ export class ChatEventStream {
     for (const [room, state] of [...this.rooms])
       if (!wanted.has(room)) {
         clearTimeout(state.retry);
+        this.clearGrace(state);
         this.rooms.delete(room);
         this.deps.ready(room, false);
       }
@@ -270,6 +343,7 @@ export class ChatEventStream {
     for (const [room, state] of this.rooms) {
       clearTimeout(state.retry);
       state.retry = undefined;
+      this.clearGrace(state);
       state.running = false;
       state.failures = 0;
       state.generation = this.generation;
@@ -292,12 +366,26 @@ export class ChatEventStream {
     if (state.cursor.head !== null) state.cursor.known = Math.max(state.cursor.known, state.cursor.head + 1);
     this.sync(room);
   }
-  /** A live room event's payload. Call for every event of a shown room. */
-  event(room: ChatRoom, data: unknown) {
+  /** A live room event's payload (and its Ably message name). Call for every event of a shown room. */
+  event(room: ChatRoom, data: unknown, name?: string) {
     const state = this.rooms.get(room);
     if (!state || this.off) return;
     const { seq, head } = liveEventNumbers(data);
-    if (state.cursor.live(seq, head) && this.live) this.sync(room);
+    if (!state.cursor.live(seq, head, liveEventIsNewMessage(data, name))) {
+      // The gap closed by itself. If a read had ended behind, the room was reported out of step
+      // and nothing else will report it back (no read is running and none is due): say so here.
+      const waited = !!state.grace;
+      this.clearGrace(state);
+      if (waited && !state.running && !state.retry && this.inStep(room)) this.deps.ready(room, true);
+      return;
+    }
+    if (!this.live) return;
+    // An event that carries the room's head is itself the news of a change this window has not
+    // seen (a signal has no row; an edit or delete may have changed other rows): no waiting.
+    if (head !== undefined) {
+      this.clearGrace(state);
+      this.sync(room);
+    } else this.chase(room, state);
   }
   /** Whether the room's stream is in step (its history reader may relax). */
   inStep(room: ChatRoom) {
@@ -345,11 +433,34 @@ export class ChatEventStream {
     this.generation++;
     for (const [room, state] of this.rooms) {
       clearTimeout(state.retry);
+      this.clearGrace(state);
       this.deps.ready(room, false);
     }
     this.rooms.clear();
     this.attachedRooms.clear();
     this.live = false;
+  }
+
+  private clearGrace(state: RoomState) {
+    clearTimeout(state.grace);
+    state.grace = undefined;
+  }
+  /**
+   * The cursor is behind: catch up, at once unless the gap may close by itself (#625: only numbers
+   * below a new message already applied here are missing, so the earlier event may just be late).
+   * Then wait CHAT_EVENT_GAP_GRACE_MS, counted from the first such event, and catch up only if the
+   * cursor is still behind. A read under way or a retry already reads again when it ends.
+   */
+  private chase(room: ChatRoom, state: RoomState) {
+    if (!state.cursor.gapMayClose()) {
+      this.clearGrace(state);
+      return this.sync(room);
+    }
+    if (state.running || state.retry || state.grace) return;
+    state.grace = setTimeout(() => {
+      state.grace = undefined;
+      if (this.rooms.get(room) === state && state.cursor.behind()) this.sync(room);
+    }, CHAT_EVENT_GAP_GRACE_MS);
   }
 
   private sync(room: ChatRoom) {
@@ -358,6 +469,7 @@ export class ChatEventStream {
     // One read at a time per room; when it ends it reads again if the cursor is still behind.
     // A scheduled retry likewise reads from the newest cursor.
     if (state.running || state.retry) return;
+    this.clearGrace(state);
     state.running = true;
     const generation = state.generation;
     const cursor = state.cursor;
@@ -385,7 +497,7 @@ export class ChatEventStream {
         if (after === null || !result.complete) {
           // A fresh cursor (or a gap too long to list): one full history read after this
           // snapshot covers every change up to its head.
-          cursor.caughtUp(result.head, this.deps.now());
+          cursor.caughtUp(result.head, this.deps.now(), false);
           this.deps.reconcile(room, after === null);
         } else {
           const pins = result.pins !== undefined && result.pins > after;
@@ -412,7 +524,9 @@ export class ChatEventStream {
       .finally(() => {
         if (state.generation !== generation) return;
         state.running = false;
-        if (current() && !state.retry && (cursor.head === null || cursor.behind())) this.sync(room);
+        if (!current() || state.retry) return;
+        if (cursor.head === null) this.sync(room);
+        else if (cursor.behind()) this.chase(room, state);
       });
   }
 }

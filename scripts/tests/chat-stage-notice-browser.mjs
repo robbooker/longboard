@@ -88,6 +88,31 @@ const hydrated=(page,selector,prop=null,timeout=60000*scale)=>page.waitForFuncti
  return Boolean(el&&Object.keys(el).some(k=>k.startsWith('__reactProps$')&&(!p||typeof el[k]?.[p]==='function')));
 },{timeout},selector,prop);
 const ready=page=>hydrated(page,'button[aria-label="Chat settings"]','onClick');
+const fillAndSubmitRecording=async(page,url,{beforeSubmit}={})=>{
+ await page.waitForFunction(()=>{
+  const form=document.querySelector('[data-stage-recording-form]');
+  const input=form?.querySelector('input');
+  return Boolean(form&&input&&input.checkVisibility()&&!input.disabled
+   &&Object.keys(form).some(k=>k.startsWith('__reactProps$')&&typeof form[k]?.onSubmit==='function')
+   &&Object.keys(input).some(k=>k.startsWith('__reactProps$')&&typeof input[k]?.onChange==='function'));
+ },{timeout:30000*scale});
+ await page.evaluate(()=>{const input=document.querySelector('[data-stage-recording-form] input');input.scrollIntoView({block:'center'});input.focus();input.select();});
+ if(await page.$eval('[data-stage-recording-form] input',e=>e.value!=='')){
+  await page.keyboard.press('Backspace');
+  await page.waitForFunction(()=>document.querySelector('[data-stage-recording-form] input')?.value==='',{timeout:15000*scale});
+ }
+ await page.waitForFunction(()=>document.activeElement===document.querySelector('[data-stage-recording-form] input'),{timeout:15000*scale});
+ await page.keyboard.type(url);
+ const state=await page.evaluate(()=>{const input=document.querySelector('[data-stage-recording-form] input'),active=document.activeElement;return {value:input?.value??null,activeTag:active?.tagName??null,activeName:active?.getAttribute?.('aria-label')||active?.getAttribute?.('name')||active?.textContent?.trim()?.slice(0,40)||null};});
+ assert.equal(state.value,url,`recording input did not hold expected URL (actual=${JSON.stringify(state.value)}, activeElement=${state.activeTag} ${JSON.stringify(state.activeName)})`);
+ if(beforeSubmit)await beforeSubmit();
+ await page.waitForFunction(expected=>{
+  const input=document.querySelector('[data-stage-recording-form] input');
+  const btn=document.querySelector('[data-stage-recording-form] button[type="submit"]');
+  return Boolean(input&&input.value===expected&&input.checkValidity()&&btn&&btn.checkVisibility()&&!btn.disabled&&Object.keys(btn).some(k=>k.startsWith('__reactProps$')));
+ },{timeout:15000*scale},url);
+ await page.evaluate(()=>{const btn=document.querySelector('[data-stage-recording-form] button[type="submit"]');btn.scrollIntoView({block:'center'});btn.click();});
+};
 const openMenu=async page=>{
  await ready(page);
  await page.waitForFunction(()=>{
@@ -206,20 +231,11 @@ try{
  await hydrated(a,'[data-stage-recording-control] button','onClick',30000*scale);
  assert.deepEqual(await a.$$eval('[data-stage-recording-control] button',bs=>bs.map(x=>x.textContent.trim())),['Add recording link']);
  await a.click('[data-stage-recording-control] button');
- await hydrated(a,'[data-stage-recording-form] input','onChange',30000*scale);
- await a.type('[data-stage-recording-form] input','https://example.test/not-a-video');
- await hydrated(a,'[data-stage-recording-form] button[type="submit"]',null,15000*scale);
- await a.click('[data-stage-recording-form] button[type="submit"]');
+ await fillAndSubmitRecording(a,'https://example.test/not-a-video');
  await a.waitForFunction(()=>document.querySelector('[data-stage-recording-form] [role="alert"]')?.textContent==='That is not a YouTube, Loom or StreamYard video link.',{timeout:15000*scale});
  assert.equal(alice.asked.filter(x=>x.includes('/recording')).length,0,'a link that is plainly not a video is not even sent');
  assert.equal(await body('club'),WILL_FOLLOW('Booker Stock Club'));
- await a.evaluate(()=>{const input=document.querySelector('[data-stage-recording-form] input');input.focus();input.select();});
- await a.keyboard.press('Backspace');
- await a.waitForFunction(()=>document.querySelector('[data-stage-recording-form] input')?.value==='');
- await a.type('[data-stage-recording-form] input',`https://youtu.be/${YT_ID}?si=tracking`);
- await shot(a,'admin-add-recording');
- await hydrated(a,'[data-stage-recording-form] button[type="submit"]',null,15000*scale);
- await a.click('[data-stage-recording-form] button[type="submit"]');
+ await fillAndSubmitRecording(a,`https://youtu.be/${YT_ID}?si=tracking`,{beforeSubmit:()=>shot(a,'admin-add-recording')});
  await until(async()=>(await body('club'))===RECORDED('Booker Stock Club',YT),'the notice carries the recording');
  await a.waitForSelector('[data-stage-recording-form]',{hidden:true,timeout:15000*scale});
  assert.deepEqual(await alerted(club.id),[],'nobody is notified when a recording is attached');
@@ -264,11 +280,9 @@ try{
  // Change (a Loom link) and Remove.
  await open(alice,'club','Booker Stock Club');
  await hydrated(a,'[data-stage-recording-control] button','onClick',30000*scale);
- await a.click('[data-stage-recording-control] button');await hydrated(a,'[data-stage-recording-form] input','onChange',30000*scale);
+ await a.click('[data-stage-recording-control] button');
  const LOOM='https://www.loom.com/share/0123456789abcdef0123456789abcdef';
- await a.type('[data-stage-recording-form] input',`${LOOM}?sid=abc`);
- await hydrated(a,'[data-stage-recording-form] button[type="submit"]',null,15000*scale);
- await a.click('[data-stage-recording-form] button[type="submit"]');
+ await fillAndSubmitRecording(a,`${LOOM}?sid=abc`);
  await until(async()=>(await body('club'))===RECORDED('Booker Stock Club',LOOM),'the link is changed');
  await open(alice,'club','Booker Stock Club');
  await a.waitForSelector(NOTICE+' [data-recording-video="loom"]',{visible:true,timeout:30000*scale});
