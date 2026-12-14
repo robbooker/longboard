@@ -31,6 +31,8 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
   padding: 16px 20px 24px;
 }
@@ -210,6 +212,8 @@
 
 /* Tables: the frame scrolls (both ways) and the headings stick to its top, the totals to its bottom. */
 .frame {
+  width: 100%;
+  min-width: 0;
   max-width: 100%;
   max-height: min(64vh, 560px);
   overflow: auto;
@@ -463,6 +467,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
+  min-width: 0;
 }
 .ticketBadges {
   display: inline-flex;
@@ -474,6 +479,8 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
   padding: 14px;
   border: 1px solid var(--chat-line);
   border-radius: var(--desk-radius);
@@ -763,6 +770,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   margin: 0;
   padding: 8px 12px;
   border: 1px solid color-mix(in srgb, var(--desk-down) 55%, var(--chat-line));
@@ -771,6 +780,7 @@
   background: color-mix(in srgb, var(--desk-down) 10%, var(--chat-bg));
   color: var(--chat-text);
   font-size: 12.5px;
+  overflow-wrap: anywhere;
 }
 .ticketFeedback {
   display: flex;
@@ -778,12 +788,15 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
+  min-width: 0;
+  max-width: 100%;
   padding: 9px 12px;
   border: 1px solid var(--chat-line);
   border-left: 3px solid var(--desk-up);
   border-radius: var(--ui-radius-sm, 6px);
   background: color-mix(in srgb, var(--desk-up) 10%, var(--chat-bg));
   font-size: 12.5px;
+  overflow-wrap: anywhere;
 }
 .ticketFeedback[data-feedback-kind="rejected"],
 .ticketFeedback[data-feedback-kind="error"] {
@@ -934,6 +947,8 @@
   cursor: not-allowed;
 }
 .cancelOkNote {
+  min-width: 0;
+  max-width: 100%;
   margin: 0;
   padding: 7px 12px;
   border: 1px solid color-mix(in srgb, var(--desk-up) 45%, var(--chat-line));
@@ -942,6 +957,7 @@
   background: color-mix(in srgb, var(--desk-up) 8%, var(--chat-panel));
   color: var(--chat-text);
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 @container desk (max-width: 720px) {
@@ -984,6 +1000,8 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
   padding: 14px;
   border: 1px solid var(--chat-line);
   border-radius: var(--desk-radius);
@@ -993,16 +1011,20 @@
   margin: 0;
   color: var(--chat-muted);
   font-size: 12.5px;
+  overflow-wrap: anywhere;
 }
 .locatesForm {
   display: grid;
   grid-template-columns: minmax(110px, 160px) minmax(110px, 150px) auto;
   gap: 10px 12px;
   align-items: end;
+  min-width: 0;
+  max-width: 100%;
 }
 .locatesSubmitWrap {
   display: flex;
   align-items: center;
+  min-width: 0;
 }
 .locatesOffersFrame {
   min-height: 124px;
@@ -1094,6 +1116,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   padding-top: 4px;
   border-top: 1px solid color-mix(in srgb, var(--chat-line) 70%, transparent);
 }
@@ -1109,12 +1133,17 @@
   margin: 0;
   color: var(--chat-muted);
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .locateTicketLinkRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
 }
 .locateTicketLink {
+  max-width: 100%;
   padding: 0;
   border: 0;
   background: transparent;
@@ -1122,7 +1151,10 @@
   font: inherit;
   font-size: 12px;
   font-weight: 600;
+  text-align: left;
   text-decoration: underline;
+  white-space: normal;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 .locateTicketLink:hover,
@@ -1130,9 +1162,262 @@
   color: var(--chat-text);
   outline: none;
 }
+
+/* 16px keeps iOS Safari from auto-zooming the viewport when tapping a field. */
+@media (pointer: coarse) {
+  .input,
+  .select,
+  .tzSelect {
+    font-size: 16px;
+  }
+}
+
+/* Narrow panes and phones (<= 720px): stack locate offers and inventory as blocks with zero sideways scroll. */
+@container desk (max-width: 720px) {
+  .locatesForm {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+  .locatesOffersFrame {
+    min-height: 0;
+    max-height: none;
+    overflow-x: hidden;
+    overflow-y: visible;
+  }
+  .locatesOffersTable {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    table-layout: auto;
+  }
+  .locatesOffersTable colgroup,
+  .locatesOffersTable thead {
+    display: none;
+  }
+  .locatesOffersTable tbody {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+  }
+  .locatesOffersTable tbody tr.locatesOfferRow {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+    width: 100%;
+    min-width: 0;
+    padding: 12px;
+    border-bottom: 1px solid var(--chat-line);
+  }
+  .locatesOffersTable tbody tr.locatesOfferRow:last-child {
+    border-bottom: 0;
+  }
+  .locatesOffersTable tbody tr.locatesOfferRow:has(+ .locatesReasonRow) {
+    border-bottom: 0;
+    padding-bottom: 6px;
+  }
+  .locatesOffersTable tbody tr.locatesOfferRow:hover > * {
+    background: transparent;
+  }
+  .locatesOffersTable tbody tr.locatesOfferRow > td,
+  .locatesOffersTable tbody tr.locatesOfferRow:last-child > td {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    border-bottom: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .locatesOffersTable tbody tr.locatesOfferRow > td.right .num {
+    display: inline;
+  }
+  .locatesOffersTable tbody tr.locatesOfferRow > td[data-label]::before {
+    content: attr(data-label);
+    color: var(--chat-muted);
+    font-family: var(--chat-font-ui, system-ui, sans-serif);
+    font-size: 10px;
+    font-weight: 650;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    line-height: 1.25;
+  }
+  .locatesOffersTable tbody tr.locatesOfferRow > td[colspan] {
+    grid-column: 1 / -1;
+  }
+  .locatesOffersTable tbody tr.locatesOfferRow > td.locatesStatusTd {
+    grid-column: 1 / -1;
+  }
+  .locatesOffersTable tbody tr.locatesOfferRow > td.locatesActionTd {
+    grid-column: 1 / -1;
+    width: 100%;
+    padding-top: 4px;
+  }
+  .locatesOffersTable tbody tr.locatesOfferRow > td.locatesActionEmpty {
+    padding-top: 0;
+  }
+  .locatesOffersTable .locatesStatusCell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-width: 0;
+  }
+  .locatesOffersTable .locatesAcceptBtn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 16px;
+    font-size: 14px;
+    white-space: normal;
+  }
+  .locatesOffersTable .confirmInline {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px;
+    align-items: stretch;
+    justify-content: stretch;
+    width: 100%;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--desk-down) 45%, var(--chat-line));
+    border-radius: var(--ui-radius-sm, 6px);
+    background: color-mix(in srgb, var(--desk-down) 6%, var(--chat-bg));
+  }
+  .locatesOffersTable .confirmPrompt {
+    grid-column: 1 / -1;
+    font-size: 13px;
+    line-height: 1.4;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .locatesOffersTable .cancelConfirmBtn,
+  .locatesOffersTable .inlineBtn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 13px;
+    white-space: normal;
+  }
+  .locatesOffersTable tbody tr.locatesReasonRow {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    border-bottom: 1px solid var(--chat-line);
+  }
+  .locatesOffersTable tbody tr.locatesReasonRow:last-child {
+    border-bottom: 0;
+  }
+  .locatesOffersTable tbody tr.locatesReasonRow:hover > * {
+    background: color-mix(in srgb, var(--desk-down) 6%, transparent);
+  }
+  .locatesOffersTable tbody tr.locatesReasonRow > td {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    padding: 8px 12px 10px;
+    border-bottom: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .locatesInventoryFrame {
+    max-height: none;
+    overflow-x: hidden;
+    overflow-y: visible;
+  }
+  .locatesInventoryTable {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .locatesInventoryTable thead {
+    display: none;
+  }
+  .locatesInventoryTable tbody {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+  }
+  .locatesInventoryTable tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    width: 100%;
+    min-width: 0;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--chat-line);
+  }
+  .locatesInventoryTable tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .locatesInventoryTable tbody tr:hover > *,
+  .locatesInventoryTable tbody tr:hover .symbol {
+    background: transparent;
+  }
+  .locatesInventoryTable tbody th.symbol {
+    position: static;
+    grid-column: 1 / -1;
+    min-width: 0;
+    padding: 0 0 6px;
+    border-bottom: 1px solid color-mix(in srgb, var(--chat-line) 70%, transparent);
+    background: transparent;
+    box-shadow: none;
+    font-size: 13.5px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .locatesInventoryTable tbody td {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+    padding: 0;
+    border-bottom: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .locatesInventoryTable tbody td[data-label]::before {
+    content: attr(data-label);
+    color: var(--chat-muted);
+    font-family: var(--chat-font-ui, system-ui, sans-serif);
+    font-size: 10px;
+    font-weight: 650;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    line-height: 1.25;
+  }
+}
+
 @container desk (max-width: 480px) {
   .locatesCard { padding: 12px; }
   .locatesForm { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .locatesForm .input { font-size: 16px; min-height: 44px; }
   .locatesSubmitWrap { grid-column: 1 / -1; }
-  .locatesSubmitWrap .reviewBtn { width: 100%; }
+  .locatesSubmitWrap .reviewBtn { width: 100%; min-height: 44px; }
+  .locatesOffersTable .confirmInline {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .locatesInventorySection .inlineBtn {
+    min-height: 36px;
+    padding: 6px 12px;
+  }
+  .locateTicketLink {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 6px 0;
+  }
 }
