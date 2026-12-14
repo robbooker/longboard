@@ -107,6 +107,7 @@ export default async function ChatPage({
             room === "club" ||
             room === "webinars" ||
             room === "public-webinar" ||
+            room === "ic-webinar" ||
             room === "admins" ||
             (room === "main" && !!auth.access.boardroom))
         }
@@ -123,6 +124,7 @@ export default async function ChatPage({
                   r === "club" ||
                   r === "webinars" ||
                   r === "public-webinar" ||
+                  r === "ic-webinar" ||
                   r === "admins" ||
                   (r === "main" && auth.access.boardroom),
               )

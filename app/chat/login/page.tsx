@@ -38,7 +38,7 @@ export default async function ChatLogin({
     </a>
   );
   const icOption = (
-    <a className={icFirst ? styles.option : `${styles.option} ${styles.secondary}`} href={icStage ? "/join/ic?room=ic-chat&stage=1" : "/join/ic"}>
+    <a className={icFirst ? styles.option : `${styles.option} ${styles.secondary}`} href={icStage ? "/join/ic?room=ic-webinar&stage=1" : "/join/ic"}>
       <span className={styles.optionTop}>
         <strong>IC Short Sellers</strong>
         <span aria-hidden="true">↗</span>
