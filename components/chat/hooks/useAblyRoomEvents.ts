@@ -237,7 +237,7 @@ export function useAblyRoomEvents(
           const { seq, head } = liveEventNumbers(message.data);
           const numbered = !!stream?.inStep(room) && (seq !== undefined || head !== undefined);
           // Only a row this window applies may move its cursor.
-          if ((visibleRooms.current ?? []).includes(room)) stream?.event(room, message.data);
+          if ((visibleRooms.current ?? []).includes(room)) stream?.event(room, message.data, message.name ?? "");
           invalidate(
             dispatch(room, message.name ?? "", message.data, undefined, streamState(room, numbered)),
           );
