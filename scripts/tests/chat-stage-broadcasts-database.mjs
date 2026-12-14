@@ -30,6 +30,8 @@ await db.exec(await readFile(`${root}supabase/rollbacks/20261216120000_chat_ic_g
 await db.exec(await readFile(`${root}supabase/rollbacks/20261210120000_chat_ss_mastermind_by_hand.down.sql`,'utf8'));
 // #572 (Rob Booker Bot rename) updates post_chat_longboard_announcement and enforce_chat_club_post after this migration: back it out first.
 await db.exec(await readFile(`${root}supabase/rollbacks/20261208120000_chat_rob_booker_bot.down.sql`,'utf8'));
+// Stock Club webinar chat clear hangs a column and trigger on chat_stage_broadcasts: back it out first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261228120000_chat_club_webinar_clear.down.sql`,'utf8'));
 // #570 (who watched) hangs a table and a trigger on chat_stage_broadcasts: back it out first.
 await db.exec(await readFile(`${root}supabase/rollbacks/20261207120000_chat_stage_attendees.down.sql`,'utf8'));
 // #569 (Options push), #568 (Public Webinar live chat) and #567 (The Options Guy room) came after this migration too: back them out first.

@@ -8,6 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { after } from "next/server";
 import { createChatAdminClient } from "./chatAdmin";
 import { aiInsightsOrigin } from "./chatAiInsightsServer";
+import { clearDueClubWebinarChats } from "./chatClubWebinarClear";
 import { publishRoomEvent } from "./chatRealtimePublish";
 import { isStageRoom } from "./chatStageLive";
 import {
@@ -185,8 +186,9 @@ export async function syncStageNoticeNow(
   stageNoticeLookStarted(room, STAGE_DROP_GRACE_MS + STAGE_NOTICE_LOOK_SLACK_MS);
   try {
     let store = options?.store;
+    let db: SupabaseClient | null = null;
     if (!store) {
-      const db = createChatAdminClient();
+      db = createChatAdminClient();
       if (!db) return null;
       store = stageNoticeStore(db, actor);
     }
@@ -235,6 +237,10 @@ export async function syncStageNoticeNow(
       forgetStageState(room);
       forgetStudioLive(room);
       await publishRoomEvent(room, { kind: "changed", topics: ["stage"] });
+    }
+    if (room === "club" && db) {
+      // Best-effort deferred sweep inside the existing after() work (never throws).
+      await clearDueClubWebinarChats(db);
     }
     return result;
   } catch {
