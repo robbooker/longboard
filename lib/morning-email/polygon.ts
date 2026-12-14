@@ -12,10 +12,10 @@ type SnapshotTicker = {
   ticker?: string;
   todaysChangePerc?: number;
   todaysChange?: number;
-  day?: { c?: number; v?: number };
+  day?: { c?: number; v?: number; h?: number; l?: number };
   prevDay?: { c?: number };
   lastTrade?: { p?: number; t?: number };
-  min?: { v?: number };
+  min?: { v?: number; t?: number };
 };
 
 export type ReferenceData = {
@@ -34,6 +34,8 @@ export type RawSnapshot = {
   lastPrice: number;
   volume: number;
   providerUpdatedAt: string | null;
+  dayHigh?: number | null;
+  dayLow?: number | null;
 };
 
 type ScannerSeenRow = {
@@ -116,7 +118,10 @@ function toRaw(t: SnapshotTicker): RawSnapshot | null {
   const prevClose = t.prevDay?.c ?? 0;
   const fallbackChangePct = prevClose > 0 ? ((lastPrice - prevClose) / prevClose) * 100 : 0;
   const fallbackDollarChange = prevClose > 0 ? lastPrice - prevClose : 0;
-  const tradeTs = typeof t.lastTrade?.t === "number" ? t.lastTrade.t : null;
+  const tradeTs = typeof t.lastTrade?.t === "number" && t.lastTrade.t > 0 ? t.lastTrade.t : null;
+  const minTs = typeof t.min?.t === "number" && t.min.t > 0 ? t.min.t : null;
+  const dayHigh = typeof t.day?.h === "number" && Number.isFinite(t.day.h) && t.day.h > 0 ? t.day.h : null;
+  const dayLow = typeof t.day?.l === "number" && Number.isFinite(t.day.l) && t.day.l > 0 ? t.day.l : null;
   // #403: before the open Polygon's snapshot can carry today's price and volume (day.c, day.v) while
   // todaysChangePerc/todaysChange are still exactly 0 and lastTrade is missing (seen on CIIT and ZNB
   // in the 7-8:30 AM refreshes). A 0 there made every stock "flat", so the 5:30 AM CT morning build
@@ -127,7 +132,13 @@ function toRaw(t: SnapshotTicker): RawSnapshot | null {
     dollarChange: t.todaysChange || fallbackDollarChange,
     lastPrice,
     volume: t.day?.v ?? 0,
-    providerUpdatedAt: tradeTs ? new Date(tradeTs / 1_000_000).toISOString() : null,
+    providerUpdatedAt: tradeTs
+      ? new Date(tradeTs / 1_000_000).toISOString()
+      : minTs
+        ? new Date(minTs).toISOString()
+        : null,
+    dayHigh,
+    dayLow,
   };
 }
 
