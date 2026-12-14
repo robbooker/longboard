@@ -88,6 +88,19 @@ been applied there.
 - A number above `head + 1`, or a published `head` above the cursor, is a gap: the window asks
   `GET /api/chat/events?room=R&after=head` (through the batched updates route) and applies the
   answer exactly like live events.
+- #625: two people's sends are numbered in order but published by separate requests, so the later
+  number can arrive first. A new message (an INSERT row) that arrives above `head + 1` is applied
+  and its number remembered (`RoomEventCursor.ahead`, at most 64); the window waits
+  `CHAT_EVENT_GAP_GRACE_MS` (200 ms, from the first such event) before asking. If the missing
+  number arrives live meanwhile, `head` moves over both and no catch-up (`/api/chat/events`) is
+  read. The late message itself is dispatched un-numbered (the room was behind when it arrived), so
+  when it is a reply the thread, counts and pins readers do one "room" reload, as for any event
+  heard while a room is out of step. The wait is skipped when a number that cannot arrive as a live
+  row is known to be missing (one heard during a read, an edit, a reaction). Only new messages are
+  remembered (no earlier number can be a change to a row that did not exist yet); an edit, a
+  reaction, or any event carrying the room's `head` still catches up at once. A catch-up that lists
+  rows keeps what arrived live after its snapshot; a full repair (fresh sync, incomplete answer)
+  keeps nothing, as before.
 - Edits, deletes and "changed" signals (when the flag is on) also carry the room's `head` at
   publish time, read after the write. That catches changes nobody published (cascaded deletes,
   Buddy's status change, direct writes) at the next event. A plain send does not read the head,
