@@ -1,4 +1,5 @@
 import { chatPushNotification, fitPushPayload } from "@/lib/chatPushPreview";
+import { pushIconKeyForRoom } from "@/lib/chatPushIcons";
 import webpush from "web-push";
 import { randomUUID } from "node:crypto";
 import { createChatAdminClient } from "@/lib/chatAdmin";
@@ -54,7 +55,7 @@ export function pushConfiguration() {
 }
 export async function sendChatPush(
   subscription: ChatPushSubscription,
-  payload: { title: string; body: string; url: string; tag: string },
+  payload: { title: string; body: string; url: string; tag: string; icon?: string },
 ) {
   const config = pushConfiguration();
   if (!config || !parsePushSubscription(subscription)) throw new Error("push_not_configured");
@@ -66,6 +67,15 @@ export async function sendChatPush(
     urgency: "normal",
     timeout: 8000,
   });
+}
+function roomFromChatUrl(url: unknown): string | null {
+  if (typeof url !== "string" || !url.startsWith("/chat?")) return null;
+  try {
+    const parsed = new URL(url, "https://chat.invalid");
+    return parsed.pathname === "/chat" ? parsed.searchParams.get("room") : null;
+  } catch {
+    return null;
+  }
 }
 /** Per-device jobs prevent retrying successful devices when another provider fails.
  * GAINERS-PUSH: one Gainers post queues a job per opted-in device, so several lanes deliver at
@@ -86,7 +96,9 @@ export async function processChatPushJobs(){
  const delivery=prepared.data as {subscription:ChatPushSubscription;url:string;preview:string;sender?:string;body?:string;kind:string;room?:string;category?:string;hasAttachments?:boolean};
  // #503: a room's "live now" notice says so and opens the stage link, whatever the preview setting (it quotes nobody).
  const live=delivery.kind==='room'?stageNoticePush(delivery.url,Date.now()):null;
- await sendChatPush(delivery.subscription,{...(live??{...chatPushNotification(delivery),url:delivery.url}),tag:`chat-${job.id}`});outcome='sent';}
+ const room=delivery.kind==='room'?(delivery.room||roomFromChatUrl(delivery.url)):delivery.kind==='gainers'?'gainers':null;
+ const icon=pushIconKeyForRoom(room);
+ await sendChatPush(delivery.subscription,{...(live??{...chatPushNotification(delivery),url:delivery.url}),tag:`chat-${job.id}`,...(icon?{icon}:{})});outcome='sent';}
  }catch(error){const status=(error as {statusCode?:number}).statusCode;if(status===404||status===410)outcome='expired';else if(status&&status>=400&&status<500&&status!==429)outcome='discard';}
  const finished=await db.rpc('finish_chat_push_job',{job_id:job.id,worker,outcome});if(finished.error)throw new Error('push_finish_failed');
  }};

@@ -25,6 +25,60 @@ describe('push delivery revalidation',()=>{
   mocks.send.mockClear();configure({subscription,url:`/chat?room=main&thread=${notice}`,kind:'dm',preview:'off'});await processChatPushJobs();
   expect(JSON.parse(mocks.send.mock.calls[0][1])).toMatchObject({title:'Rob Booker Chat',url:`/chat?room=main&thread=${notice}`});
  });
+ it('adds short icon key "club" for Booker Stock Club room pushes and omits icon for other sources',async()=>{
+  const clubNotice=stageNoticeId('club',Math.floor(Date.now()/STAGE_NOTICE_SLOT_MS));
+  // Live notice in club carries icon:"club" across all preview settings, including preview:"off" where prepare_chat_push_job omits room.
+  for(const prepared of [
+   {preview:'off'},
+   {preview:'sender',room:'club',sender:'Longboard Bot'},
+   {preview:'message',room:'club',sender:'Longboard Bot',body:'🔴 Booker Stock Club is live now.'},
+  ]){
+   mocks.send.mockClear();
+   configure({subscription,url:`/chat?room=club&thread=${clubNotice}`,kind:'room',category:'mention',...prepared});
+   await processChatPushJobs();
+   expect(JSON.parse(mocks.send.mock.calls[0][1])).toEqual({
+    title:'Booker Stock Club is live now',
+    body:'Live video has started. Tap to watch.',
+    url:'/chat?room=club&stage=1',
+    tag:'chat-job',
+    icon:'club',
+   });
+  }
+  // Regular club room alert (explicit room or preview:"off" room URL) carries icon:"club" without changing text, tag or url.
+  const msgId='0b0e7a52-8d0e-4d5e-9d39-0c1f7c1f2a77';
+  const clubUrl=`/chat?room=club&thread=${msgId}`;
+  mocks.send.mockClear();
+  configure({subscription,url:clubUrl,kind:'room',room:'club',category:'mention',preview:'message',sender:'Luke',body:'Hi @Bob'});
+  await processChatPushJobs();
+  expect(JSON.parse(mocks.send.mock.calls[0][1])).toEqual({
+   title:'Chat - Luke',
+   body:'Hi @Bob',
+   url:clubUrl,
+   tag:'chat-job',
+   icon:'club',
+  });
+  mocks.send.mockClear();
+  configure({subscription,url:clubUrl,kind:'room',preview:'off'});
+  await processChatPushJobs();
+  expect(JSON.parse(mocks.send.mock.calls[0][1])).toEqual({
+   title:'Rob Booker Chat',
+   body:'You have a new chat notification.',
+   url:clubUrl,
+   tag:'chat-job',
+   icon:'club',
+  });
+  // Non-club rooms (including club-recordings) and DMs never carry icon:"club".
+  for(const nonClub of [
+   {url:`/chat?room=club-recordings&thread=${msgId}`,kind:'room',room:'club-recordings',preview:'off'},
+   {url:`/chat?room=club&thread=${msgId}`,kind:'dm',room:'club',preview:'off'},
+  ]){
+   mocks.send.mockClear();
+   configure({subscription,...nonClub});
+   await processChatPushJobs();
+   const sent=JSON.parse(mocks.send.mock.calls[0][1]);
+   expect('icon' in sent).toBe(false);
+  }
+ });
  it('#569: delivers an options-alerts push with title "The Options Guy Alerts", alert text body, and room message target',async()=>{
   const msgId='0b0e7a52-8d0e-4d5e-9d39-0c1f7c1f2a99';
   const url=`/chat?room=options-alerts&thread=${msgId}`;

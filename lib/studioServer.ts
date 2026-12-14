@@ -132,6 +132,25 @@ export function studioLiveNews(room: ChatRoom, live: boolean): { before: boolean
 }
 
 /**
+ * Single decision point for who may open the Studio host page (/chat/studio?room=<slug>).
+ * - Must be the chat owner's own signed-in browser (never another admin, member, bot, apiToken, or agent).
+ * - With a room given: that room must be a Studio room the owner can access (matching app/chat/studio/page.tsx).
+ * - With no room given: the owner must be able to access at least one Studio room.
+ */
+export function studioHostAllowed(
+  auth: ChatAuthResult,
+  room?: ChatRoom | null,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  if (!auth.ok) return false;
+  if (!isChatOwner(auth, env)) return false;
+  if (room !== undefined && room !== null) {
+    return isStudioRoom(room) && canAccessChatRoom(auth.access, room);
+  }
+  return CHAT_ROOMS.some((known) => isStudioRoom(known.slug) && canAccessChatRoom(auth.access, known.slug));
+}
+
+/**
  * Single decision point for who may open or connect to the Studio watch page (/chat/studio/watch).
  * - Must be signed in via browser (never apiToken, agent, or botRooms).
  * - Owner: any studio room they can access (or with no room given).

@@ -75,6 +75,7 @@ import {
   forgetStudioLive,
   studioAccessibleRooms,
   studioGrant,
+  studioHostAllowed,
   studioMembersEnabled,
   studioSeatFor,
   studioWatchAllowed,
@@ -770,6 +771,54 @@ describe("#620 studio member switch, seats, webhook mappers, and attendance iden
     expect(studioWatchAllowed({ ...member, apiToken: true }, "main", allEnv)).toBe(false);
     expect(studioWatchAllowed({ ...member, agent: { id: "a1" } as never }, "main", allEnv)).toBe(false);
     expect(studioWatchAllowed({ ok: false, status: 401, error: "unauthenticated" }, "main", allEnv)).toBe(false);
+  });
+
+  it("allows studioHostAllowed only for the chat owner's signed-in browser on accessible Studio rooms", () => {
+    const offEnv = { [CHAT_OWNER_ENV]: ROB };
+    const allEnv = { [CHAT_OWNER_ENV]: ROB, [STUDIO_MEMBER_ROOMS_ENV]: "all" };
+    const member = memberAuthObj();
+    const otherAdmin = robAuth(OTHER_ADMIN);
+
+    // Owner on accessible Studio rooms (works even when CHAT_STUDIO_MEMBER_ROOMS is unset).
+    expect(studioHostAllowed(robAuth(), undefined, offEnv)).toBe(true);
+    expect(studioHostAllowed(robAuth(), "club", offEnv)).toBe(true);
+    expect(studioHostAllowed(robAuth(), "main", allEnv)).toBe(true);
+    expect(studioHostAllowed(robAuth(ROB.toUpperCase()), "club", offEnv)).toBe(true);
+
+    // Non-studio room is false even for the owner.
+    expect(studioHostAllowed(robAuth(), "gainers", offEnv)).toBe(false);
+    expect(studioHostAllowed(robAuth(), "whats-new", allEnv)).toBe(false);
+
+    // Owner without access to a room is false for that room, and false overall if they have no Studio rooms.
+    const limitedOwner = {
+      ...robAuth(),
+      access: { longboard: false, boardroom: false, shortscout: false, admin: true, member: ["club-room"] },
+    };
+    expect(studioHostAllowed(limitedOwner, "club", offEnv)).toBe(true);
+    expect(studioHostAllowed(limitedOwner, "main", offEnv)).toBe(false);
+    expect(studioHostAllowed(limitedOwner, undefined, offEnv)).toBe(true);
+    const noStudioOwner = {
+      ...robAuth(),
+      access: { longboard: false, boardroom: false, shortscout: false, admin: true },
+    };
+    expect(studioHostAllowed(noStudioOwner, undefined, offEnv)).toBe(false);
+    expect(studioHostAllowed(noStudioOwner, "club", offEnv)).toBe(false);
+
+    // Missing or malformed owner env fails closed.
+    expect(studioHostAllowed(robAuth(), "club", {})).toBe(false);
+    expect(studioHostAllowed(robAuth(), undefined, { [CHAT_OWNER_ENV]: "not-a-uuid" })).toBe(false);
+
+    // Every other account (other admin, member), bot, API token, agent, and signed-out: ALWAYS false, even with switch=all.
+    expect(studioHostAllowed(otherAdmin, undefined, allEnv)).toBe(false);
+    expect(studioHostAllowed(otherAdmin, "club", allEnv)).toBe(false);
+    expect(studioHostAllowed(member, undefined, allEnv)).toBe(false);
+    expect(studioHostAllowed(member, "club", allEnv)).toBe(false);
+    expect(studioHostAllowed({ ...robAuth(), apiToken: true }, undefined, allEnv)).toBe(false);
+    expect(studioHostAllowed({ ...robAuth(), apiToken: true }, "club", allEnv)).toBe(false);
+    expect(studioHostAllowed({ ...robAuth(), agent: { id: "a1" } as never }, undefined, allEnv)).toBe(false);
+    expect(studioHostAllowed({ ...robAuth(), agent: { id: "a1" } as never }, "club", allEnv)).toBe(false);
+    expect(studioHostAllowed({ ...robAuth(), access: { ...adminAccess, botRooms: ["club"] } }, "club", allEnv)).toBe(false);
+    expect(studioHostAllowed({ ok: false, status: 401, error: "unauthenticated" }, "club", allEnv)).toBe(false);
   });
 
   it("formats, parses, and picks Studio seats (1..2) and maps non-colliding attendance identities", async () => {

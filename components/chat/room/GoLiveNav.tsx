@@ -10,12 +10,13 @@ import {
   WEBINAR_ROOM_SLUGS,
   chicagoWeekday,
   orderedWebinars,
-  webinarHostHref,
+  webinarGoLiveHref,
   webinarRunsToday,
   webinarStatusMark,
   webinarWhenLabel,
 } from "@/lib/chatWebinarSchedule";
 import type { ChatRoom } from "@/lib/publicChat";
+import { isStudioRoom } from "@/lib/studio";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FoldHeading, useSidebarFolds } from "../SidebarFold";
 import styles from "../PublicChat.module.css";
@@ -61,9 +62,15 @@ function parseStates(raw: unknown): Partial<Record<ChatRoom, StageState>> | null
 export default function GoLiveNav({
   memberId,
   stageVideo,
+  studioHost = false,
+  allowedRooms,
 }: {
   memberId: string | null | undefined;
   stageVideo: boolean;
+  /** Server-verified chat owner who may open the browser Studio. */
+  studioHost?: boolean;
+  /** Rooms this signed-in account can access (matches the Studio host page's room check). */
+  allowedRooms?: readonly ChatRoom[];
 }) {
   const { folded, setFolded } = useSidebarFolds(memberId);
   const isFolded = folded.has("golive");
@@ -167,12 +174,15 @@ export default function GoLiveNav({
         items.map((item, index) => {
           const todayRun = webinarRunsToday(item, clockNow);
           const when = webinarWhenLabel(item, clockNow);
-          const mark =
+          const studio = studioHost && isStudioRoom(item.slug) && !!allowedRooms?.includes(item.slug);
+          const rawMark =
             stageVideo && states ? webinarStatusMark(studioLive.has(item.slug) ? "live" : states[item.slug]) : null;
+          // The Studio needs no stream key, so a StreamYard "set up" note would mislead the owner.
+          const mark = studio && rawMark?.kind === "setup" ? null : rawMark;
           return (
             <a
               key={item.slug}
-              href={webinarHostHref(item.slug)}
+              href={webinarGoLiveHref(item.slug, { studio })}
               title={item.name}
               className={styles.goLiveRow}
               data-golive-row={item.slug}

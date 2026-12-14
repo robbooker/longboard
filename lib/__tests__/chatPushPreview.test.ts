@@ -58,7 +58,7 @@ describe('native push preview disclosure',()=>{
   expect(chatPushNotification({preview:'message',body:'🦄'.repeat(1000)}).body).toBe('🦄'.repeat(599)+'…');
  });
  it('trims the body further if the whole payload would still be too big',()=>{
-  const payload={title:'DM - Luke',body:'word '.repeat(480).trim(),url:'/chat?dm='+'a'.repeat(1000),tag:'chat-x'};
+  const payload={title:'DM - Luke',body:'word '.repeat(480).trim(),url:'/chat?dm='+'a'.repeat(1000),tag:'chat-x',icon:'club'};
   const fitted=fitPushPayload(payload);expect(bytes(fitted)).toBeLessThanOrEqual(PUSH_PAYLOAD_MAX_BYTES);expect(fitted.body.endsWith('…')).toBe(true);expect({...fitted,body:''}).toEqual({...payload,body:''});
   const small={title:'DM - Luke',body:'ok',url:'/chat?dm=1',tag:'chat-1'};expect(fitPushPayload(small)).toBe(small);
  });

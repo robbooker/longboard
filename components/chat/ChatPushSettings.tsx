@@ -190,7 +190,9 @@ export default function ChatPushSettings({ accountId }: { accountId: string }) {
         throw new Error("Your account changed. Open notification settings again.");
       const registration =
         action === "enable"
-          ? await waitForChatWorker(await navigator.serviceWorker.register("/chat-sw.js", { scope: "/chat" }))
+          ? await waitForChatWorker(
+              await navigator.serviceWorker.register("/chat-sw.js", { scope: "/chat", updateViaCache: "none" }),
+            )
           : await navigator.serviceWorker.getRegistration("/chat");
       if (!isChatWorkerRegistration(registration))
         throw new Error("Enable notifications on this device first.");

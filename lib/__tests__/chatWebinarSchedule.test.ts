@@ -5,6 +5,7 @@ import {
   WEBINAR_SCHEDULE,
   chicagoWeekday,
   orderedWebinars,
+  webinarGoLiveHref,
   webinarHostHref,
   webinarRunsToday,
   webinarStatusMark,
@@ -95,5 +96,17 @@ describe("chatWebinarSchedule (#563)", () => {
     expect(webinarStatusMark("waiting")).toEqual({ kind: "ready", label: "Ready" });
     expect(webinarStatusMark("off")).toEqual({ kind: "setup", label: "Needs stream key" });
     expect(webinarStatusMark(undefined)).toBeNull();
+  });
+
+  it("points webinarGoLiveHref at Studio only when studio is enabled for a stage room, keeping webinarHostHref unchanged", () => {
+    for (const item of WEBINAR_SCHEDULE) {
+      expect(webinarHostHref(item.slug)).toBe(`/chat?room=${item.slug}&stage=1`);
+      expect(webinarGoLiveHref(item.slug, { studio: true })).toBe(`/chat/studio?room=${item.slug}`);
+      expect(webinarGoLiveHref(item.slug, { studio: false })).toBe(`/chat?room=${item.slug}&stage=1`);
+      expect(webinarGoLiveHref(item.slug)).toBe(`/chat?room=${item.slug}&stage=1`);
+    }
+    // Non-studio rooms never produce a /chat/studio link even if studio: true is passed.
+    expect(webinarGoLiveHref("gainers", { studio: true })).toBe("/chat?room=gainers&stage=1");
+    expect(webinarGoLiveHref("whats-new", { studio: true })).toBe("/chat?room=whats-new&stage=1");
   });
 });
