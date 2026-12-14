@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {chatPushNotification,pushPreviewText,pushMessageText,fitPushPayload,isChatPushPreview,gainersPushText,PUSH_BODY_MAX_BYTES,PUSH_PAYLOAD_MAX_BYTES} from '../chatPushPreview';
+import {chatPushNotification,clubPickPushText,pushPreviewText,pushMessageText,fitPushPayload,isChatPushPreview,gainersPushText,PUSH_BODY_MAX_BYTES,PUSH_PAYLOAD_MAX_BYTES} from '../chatPushPreview';
 const bytes=(v:unknown)=>new TextEncoder().encode(JSON.stringify(v)).length;
 const payloadFor=(n:{title:string;body:string})=>({...n,url:'/chat?room=shortscout&thread=00000000-0000-4000-8000-000000000001',tag:'chat-00000000-0000-4000-8000-000000000002'});
 const privateNotification={title:'Rob Booker Chat',body:'You have a new chat notification.'};
@@ -105,5 +105,37 @@ describe('native push preview disclosure',()=>{
    title:'The Options Guy Alerts',
    body:'Sent a message.',
   });
+ });
+ it('club_pick: formats "<TICKER> $<price> · up <N>%" with fallback when price is missing, no advice words or em dashes',()=>{
+  for(const preview of ['off','sender','message',undefined]){
+   expect(chatPushNotification({preview,kind:'club_pick',pick:{ticker:'ACME',price:4.5,changePct:52}})).toEqual({
+    title:'Booker Stock Club',
+    body:'ACME $4.50 · up 52%',
+   });
+  }
+  expect(clubPickPushText({ticker:'PENY',price:0.4512,changePct:120.4})).toBe('PENY $0.4512 · up 120.4%');
+  expect(clubPickPushText({ticker:'BRK.B',price:1234.5,changePct:15.04})).toBe('BRK.B $1,234.50 · up 15%');
+  expect(clubPickPushText({ticker:'BRK A',price:100,changePct:12})).toBe('BRK A $100.00 · up 12%');
+  expect(clubPickPushText({ticker:'BRK A',price:null,changePct:12})).toBe('New stock: BRK A');
+  expect(clubPickPushText({ticker:'ACME',price:'4.5',changePct:'52.6'})).toBe('ACME $4.50 · up 52.6%');
+  expect(clubPickPushText({ticker:'ACME',price:4.5,changePct:null})).toBe('ACME $4.50');
+  expect(clubPickPushText({ticker:'ACME',price:4.5,changePct:0})).toBe('ACME $4.50');
+  expect(clubPickPushText({ticker:'ACME',price:4.5,changePct:-5.2})).toBe('ACME $4.50 · down 5.2%');
+  for(const missing of [null,undefined,0,-1,'',Number.NaN]){
+   expect(clubPickPushText({ticker:'ACME',price:missing,changePct:52})).toBe('New stock: ACME');
+  }
+  expect(clubPickPushText({ticker:'brk.b',price:null,changePct:null})).toBe('New stock: BRK.B');
+  for(const invalid of [null,undefined,{},{ticker:''},{ticker:'<b>bad</b>'}]){
+   expect(clubPickPushText(invalid)).toBe('New stock pick.');
+  }
+  for(const sample of [
+   clubPickPushText({ticker:'ACME',price:4.5,changePct:52}),
+   clubPickPushText({ticker:'ACME',price:null,changePct:52}),
+   clubPickPushText({ticker:'ACME',price:4.5,changePct:-5.2}),
+   clubPickPushText(null),
+  ]){
+   expect(sample).not.toMatch(/\b(short|sell|buy)\b/i);
+   expect(sample).not.toContain('—');
+  }
  });
 });

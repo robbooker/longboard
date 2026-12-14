@@ -81,6 +81,8 @@ const snapshot = async () => ({
 });
 
 // 1. Rollback, MD5 drift guard, and re-apply for both #569 and #567.
+// Roll back the later club-pick push migration so this check tests #569 in its own chain position.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261227120000_chat_club_pick_push.down.sql`, 'utf8'));
 const pushSnapshot = async () => ({
   queue: (await one(`select md5(pg_get_functiondef(p.oid)) h from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='queue_chat_push'`)).h,
   target: (await one(`select md5(pg_get_functiondef(p.oid)) h from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='chat_push_target'`)).h,

@@ -4,6 +4,7 @@
 // the post itself: every error is logged and swallowed.
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { easternDay } from "@/lib/chatGainersFacts";
+import { kickChatPushAfterResponse } from "@/lib/chatPush";
 import { publishRoomEventAfterResponse } from "@/lib/chatRealtimePublish";
 import { postReportPick, type TickResult } from "@/lib/stockClubServer";
 
@@ -17,7 +18,10 @@ export async function clubAfterReportSaved(sentDate: string, now = new Date()): 
   if (!db) return null;
   try {
     const result = await postReportPick(db, now);
-    if (result.status === "posted") publishRoomEventAfterResponse("club", { kind: "changed", topics: ["history"] });
+    if (result.status === "posted") {
+      publishRoomEventAfterResponse("club", { kind: "changed", topics: ["history"] });
+      kickChatPushAfterResponse();
+    }
     return result;
   } catch (e) {
     console.error("stock-club report post failed:", e instanceof Error ? e.message : "unknown");

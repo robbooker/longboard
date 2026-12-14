@@ -33,6 +33,7 @@ await db.exec(await readFile(`${root}supabase/rollbacks/20261208120000_chat_rob_
 // #570 (who watched) hangs a table and a trigger on chat_stage_broadcasts: back it out first.
 await db.exec(await readFile(`${root}supabase/rollbacks/20261207120000_chat_stage_attendees.down.sql`,'utf8'));
 // #569 (Options push), #568 (Public Webinar live chat) and #567 (The Options Guy room) came after this migration too: back them out first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261227120000_chat_club_pick_push.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261206120000_chat_options_push.down.sql`,'utf8'));
 // #546 (IC live video moves to its chat room) came after this migration too.
 await db.exec(await readFile(`${root}supabase/rollbacks/20261205120000_chat_ic_chat_stage_copy.down.sql`,'utf8'));

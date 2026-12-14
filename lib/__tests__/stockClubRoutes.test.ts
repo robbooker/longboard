@@ -16,6 +16,8 @@ const server = vi.hoisted(() => ({
 vi.mock("@/lib/stockClubServer", () => server);
 const publish = vi.fn();
 vi.mock("@/lib/chatRealtimePublish", () => ({ publishRoomEventAfterResponse: (...a: unknown[]) => publish(...a) }));
+const kickPush = vi.fn();
+vi.mock("@/lib/chatPush", () => ({ kickChatPushAfterResponse: (...a: unknown[]) => kickPush(...a) }));
 const pickRow = { data: { ticker: "AAAA", day: "2026-11-06", country: null, instOwnPct: null, borrow: null, levels: [], chart: null, source: "auto" } };
 const rpc = vi.fn(async (name: string) => (name === "chat_gainers_table" ? { data: [], error: null } : { data: [], error: null }));
 const db = {
@@ -58,11 +60,13 @@ describe("/api/cron/stock-club", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ status: "posted", top: "AAAA" });
     expect(publish).toHaveBeenCalledWith("club", { kind: "changed", topics: ["history"] });
+    expect(kickPush).toHaveBeenCalledTimes(1);
   });
   it("does nothing outside market hours", async () => {
     server.inClubWindow.mockReturnValueOnce(false);
     expect(await (await call(`Bearer ${"c".repeat(40)}`)).json()).toMatchObject({ status: "skipped" });
     expect(server.runStockClubTick).not.toHaveBeenCalled();
+    expect(kickPush).not.toHaveBeenCalled();
   });
   it("a failure names no detail", async () => {
     server.runStockClubTick.mockRejectedValueOnce(new Error("Polygon /v2/snapshot returned 500: secret stuff"));
@@ -113,7 +117,9 @@ describe("/api/chat/club/admin", () => {
     expect(await response.json()).toEqual({ posted: true, ticker: "AAAA", messageId: "m1" });
     expect(server.postAdminPick).toHaveBeenCalledWith(db, "AAAA");
     expect(publish).toHaveBeenCalledWith("club", { kind: "changed", topics: ["history"] });
+    expect(kickPush).toHaveBeenCalledTimes(1);
     expect(await (await post({ action: "resume" })).json()).toEqual({ day: "2026-11-06", locked: false });
+    expect(kickPush).toHaveBeenCalledTimes(1);
   });
 });
 

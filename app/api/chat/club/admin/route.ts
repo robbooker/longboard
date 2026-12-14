@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
 import { easternDay } from "@/lib/chatGainersFacts";
+import { kickChatPushAfterResponse } from "@/lib/chatPush";
 import { publishRoomEventAfterResponse } from "@/lib/chatRealtimePublish";
 import { isChatAdmin } from "@/lib/chatRole";
 import { postAdminPick, readDayState, resumeAutomatic } from "@/lib/stockClubServer";
@@ -59,6 +60,7 @@ export async function POST(request: NextRequest) {
     if (!result.posted)
       return json({ error: result.reason ?? "not_posted" }, result.reason === "no_quote" ? 404 : 409);
     publishRoomEventAfterResponse("club", { kind: "changed", topics: ["history"] });
+    kickChatPushAfterResponse();
     return json({ posted: true, ticker, messageId: result.messageId });
   } catch (e) {
     const message = e instanceof Error ? e.message : "";
