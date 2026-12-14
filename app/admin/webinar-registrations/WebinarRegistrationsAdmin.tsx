@@ -74,14 +74,16 @@ function GroupTable({
   firstColumnLabel,
   tableAriaLabel,
   groups,
+  spanFull = false,
 }: {
   heading: string;
   firstColumnLabel: string;
   tableAriaLabel: string;
   groups: readonly WebinarGroupStats[];
+  spanFull?: boolean;
 }) {
   return (
-    <div className={styles.subSection}>
+    <div className={spanFull ? `${styles.subSection} ${styles.groupSpanFull}` : styles.subSection}>
       <h3 className={styles.subTitle}>{heading}</h3>
       {groups.length === 0 ? (
         <p className={styles.empty}>No sign-ups yet.</p>
@@ -157,7 +159,7 @@ export default function WebinarRegistrationsAdmin({
     }
   }
 
-  const { totals, rates, byDay, bySource, byCampaign } = data.summary;
+  const { totals, rates, byDay, bySource, byCampaign, byContent } = data.summary;
 
   const maxDayCount = useMemo(
     () => byDay.reduce((max, item) => (item.count > max ? item.count : max), 0),
@@ -332,6 +334,13 @@ export default function WebinarRegistrationsAdmin({
               firstColumnLabel="Campaign"
               tableAriaLabel="Sign-ups by campaign"
               groups={byCampaign}
+            />
+            <GroupTable
+              heading="By email (utm_content)"
+              firstColumnLabel="Content"
+              tableAriaLabel="Sign-ups by email"
+              groups={byContent}
+              spanFull
             />
           </div>
         </section>
