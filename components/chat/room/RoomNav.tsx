@@ -357,6 +357,13 @@ function RoomNav({
           key={`pins:${member.id}`}
           memberId={member.id}
           onNavigate={(pin) => {
+            if (pin.kind === "page") {
+              if (navigationBusy) return;
+              if (openPageId !== pin.page) saveSnapshot();
+              setSearchOpen(false);
+              onOpenPage(pin.page);
+              return;
+            }
             saveSnapshot();
             setSearchOpen(false);
             setMobileNavOpen(false);

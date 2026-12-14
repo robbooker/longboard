@@ -365,6 +365,38 @@ try{
   await page.waitForSelector('[data-gainers-row]',{visible:true,timeout:60000});
   assert.deepEqual(await order(page),['GONE','FRSH','NEWT','AEHL'],'the order is remembered');
   assert.deepEqual(await sortState(page),[['borrow','descending','desc']]);
+  // #628: pin and unpin Gainers Table from the header menu, and open it from the sidebar Pinned section.
+  const openSettingsMenu=async()=>{
+   await page.waitForFunction(()=>{const b=[...document.querySelectorAll('button[aria-label="Chat settings"]')].find(e=>e.checkVisibility());return b&&Object.keys(b).some(k=>k.startsWith('__reactProps$'));},{timeout:15000});
+   await page.evaluate(()=>[...document.querySelectorAll('button[aria-label="Chat settings"]')].find(e=>e.checkVisibility())?.click());
+   await page.waitForFunction(()=>[...document.querySelectorAll('#chat-settings-panel')].some(e=>e.checkVisibility()),{timeout:10000});
+  };
+  await openSettingsMenu();
+  await page.waitForFunction(()=>{const p=[...document.querySelectorAll('#chat-settings-panel')].find(e=>e.checkVisibility());const b=p?.querySelector('[data-chat-pins="option"] button');return !!b&&!b.disabled;},{timeout:15000});
+  const menu=await page.evaluate(()=>{const panel=[...document.querySelectorAll('#chat-settings-panel')].find(e=>e.checkVisibility());const items=[...panel.querySelectorAll('button,a')].filter(e=>e.checkVisibility()).map(e=>e.textContent.trim());return {text:panel.textContent,pinText:panel.querySelector('[data-chat-pins="option"] button')?.textContent.trim(),items};});
+  assert(menu.text.includes('This page')&&!menu.text.includes('This room'),`#628: header menu frames the open page: ${menu.text}`);
+  assert.equal(menu.pinText,'Pin Gainers Table',`#628: header menu offers Pin Gainers Table: ${menu.items.join(' | ')}`);
+  assert(!menu.items.some(t=>/^Favorite /.test(t)),`#628: no room Favorite item while Gainers Table is open: ${menu.items.join(' | ')}`);
+  assert(menu.items.includes('Pop out chat'),`#628: Pop out chat stays available: ${menu.items.join(' | ')}`);
+  await page.evaluate(()=>{const p=[...document.querySelectorAll('#chat-settings-panel')].find(e=>e.checkVisibility());p?.querySelector('[data-chat-pins="option"] button')?.click();});
+  await page.waitForFunction(()=>[...document.querySelectorAll('[data-chat-pins="sidebar"] button[aria-label="Open pinned Gainers Table"]')].some(e=>e.checkVisibility()),{timeout:15000});
+  await page.waitForFunction(()=>{const p=[...document.querySelectorAll('#chat-settings-panel')].find(e=>e.checkVisibility());const b=p?.querySelector('[data-chat-pins="option"] button');return b?.getAttribute('aria-pressed')==='true'&&b.textContent.trim()==='Unpin Gainers Table';},{timeout:15000});
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(()=>![...document.querySelectorAll('#chat-settings-panel')].some(e=>e.checkVisibility()),{timeout:5000});
+  // Navigate away to a room, then click the pinned Gainers Table entry in the sidebar to reopen it.
+  await page.evaluate(()=>[...document.querySelectorAll('#chat-room-navigation a[href="/chat?room=social"]')].find(e=>e.checkVisibility())?.click());
+  await page.waitForFunction(()=>[...document.querySelectorAll('header h1')].some(e=>e.checkVisibility()&&e.textContent==='Social'),{timeout:15000});
+  await page.evaluate(()=>[...document.querySelectorAll('[data-chat-pins="sidebar"] button[aria-label="Open pinned Gainers Table"]')].find(e=>e.checkVisibility())?.click());
+  await page.waitForFunction(()=>[...document.querySelectorAll('[data-gainers-row]')].some(e=>e.checkVisibility()),{timeout:15000});
+  assert.equal(await page.evaluate(()=>[...document.querySelectorAll('a[data-chat-gainers-table]')].find(e=>e.checkVisibility())?.getAttribute('aria-current')),'page');
+  // Unpin from the header menu and confirm it leaves the sidebar Pinned section.
+  await openSettingsMenu();
+  await page.waitForFunction(()=>{const p=[...document.querySelectorAll('#chat-settings-panel')].find(e=>e.checkVisibility());const b=p?.querySelector('[data-chat-pins="option"] button');return !!b&&!b.disabled&&b.textContent.trim()==='Unpin Gainers Table';},{timeout:15000});
+  await page.evaluate(()=>{const p=[...document.querySelectorAll('#chat-settings-panel')].find(e=>e.checkVisibility());p?.querySelector('[data-chat-pins="option"] button')?.click();});
+  await page.waitForFunction(()=>![...document.querySelectorAll('[data-chat-pins="sidebar"] button[aria-label="Open pinned Gainers Table"]')].some(e=>e.checkVisibility()),{timeout:15000});
+  await page.waitForFunction(()=>{const p=[...document.querySelectorAll('#chat-settings-panel')].find(e=>e.checkVisibility());const b=p?.querySelector('[data-chat-pins="option"] button');return b?.getAttribute('aria-pressed')==='false'&&b.textContent.trim()==='Pin Gainers Table';},{timeout:15000});
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(()=>![...document.querySelectorAll('#chat-settings-panel')].some(e=>e.checkVisibility()),{timeout:5000});
   assert.deepEqual(errors,[],errors.join('\n'));
   await context.close();
  }
@@ -504,6 +536,30 @@ try{
   assert.deepEqual(await order(page),['GONE','FRSH','NEWT','AEHL'],'Borrow at TZ, dearest first');
   await noSideways('sorted at 390px');
   if(shots){await sleep(300);await page.screenshot({path:`${shots}/t412-phone-sorted.png`});}
+  // #628: on a phone, the info sheet offers Pin/Unpin Gainers Table (without room Favorite) and the home list opens it.
+  const phoneSheet='[role="dialog"][aria-label="Room info"]';
+  await page.waitForSelector('header[data-phone="true"] button[aria-label="Room info"]',{visible:true,timeout:15000});
+  await page.tap('header[data-phone="true"] button[aria-label="Room info"]');
+  await page.waitForSelector(phoneSheet,{visible:true,timeout:10000});
+  await page.waitForFunction(s=>{const b=document.querySelector(`${s} [data-chat-pins="option"] button`);return !!b&&!b.disabled;},{timeout:15000},phoneSheet);
+  const sheet=await page.evaluate(s=>{const d=document.querySelector(s);return {pinText:d?.querySelector('[data-chat-pins="option"] button')?.textContent.trim(),hasFavorite:!!d?.querySelector('[data-chat-favorite]')};},phoneSheet);
+  assert.equal(sheet.pinText,'Pin Gainers Table','#628 phone: info sheet offers Pin Gainers Table');
+  assert.equal(sheet.hasFavorite,false,'#628 phone: no room Favorite in info sheet on Gainers Table');
+  await page.tap(`${phoneSheet} [data-chat-pins="option"] button`);
+  await page.waitForFunction(s=>{const b=document.querySelector(`${s} [data-chat-pins="option"] button`);return b?.getAttribute('aria-pressed')==='true'&&b.textContent.trim()==='Unpin Gainers Table';},{timeout:15000},phoneSheet);
+  await page.tap(`${phoneSheet} button[aria-label="Close room info"]`);
+  await page.waitForSelector(phoneSheet,{hidden:true,timeout:5000});
+  await page.tap('header[data-phone="true"] button[aria-label="Back to all chats"]');
+  await page.waitForSelector('[data-chat-pins="sidebar"] button[aria-label="Open pinned Gainers Table"]',{visible:true,timeout:15000});
+  await page.tap('[data-chat-pins="sidebar"] button[aria-label="Open pinned Gainers Table"]');
+  await page.waitForFunction(()=>[...document.querySelectorAll('[data-gainers-row]')].some(e=>e.checkVisibility()),{timeout:15000});
+  await page.tap('header[data-phone="true"] button[aria-label="Room info"]');
+  await page.waitForSelector(phoneSheet,{visible:true,timeout:10000});
+  await page.waitForFunction(s=>{const b=document.querySelector(`${s} [data-chat-pins="option"] button`);return !!b&&!b.disabled&&b.textContent.trim()==='Unpin Gainers Table';},{timeout:15000},phoneSheet);
+  await page.tap(`${phoneSheet} [data-chat-pins="option"] button`);
+  await page.waitForFunction(s=>{const b=document.querySelector(`${s} [data-chat-pins="option"] button`);return b?.getAttribute('aria-pressed')==='false'&&b.textContent.trim()==='Pin Gainers Table';},{timeout:15000},phoneSheet);
+  await page.tap(`${phoneSheet} button[aria-label="Close room info"]`);
+  await page.waitForSelector(phoneSheet,{hidden:true,timeout:5000});
   assert.deepEqual(errors,[],errors.join('\n'));
   await context.close();
  }
