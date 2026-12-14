@@ -53,7 +53,7 @@ describe("webinar calendar links", () => {
     expect(res.headers.get("content-disposition")).toContain("second-paycheck.ics");
     const body = await res.text();
     expect(body).toContain("BEGIN:VEVENT");
-    expect(body).toContain("DTSTART:20261216T170000Z");
+    expect(body).toContain("DTSTART:20261218T170000Z");
     expect(body).toContain("LOCATION:https://chat.robbooker.com/webinar/watch");
     expect(body).toContain("URL:https://chat.robbooker.com/webinar/watch");
     expect(body).toContain("Use the link in your confirmation email to open the briefing.");
@@ -72,7 +72,7 @@ describe("webinar calendar links", () => {
     );
     expect(mail.text).toContain(`https://chat.robbooker.com/webinar/w/${SAMPLE_TOKEN}`);
     expect(mail.text).toContain("Open your briefing page");
-    expect(mail.text).toContain("It opens Wednesday, December 16 at 12:00 PM Eastern.");
+    expect(mail.text).toContain("It opens Friday, December 18 at 12:00 PM Eastern.");
     expect(mail.text).toContain("https://chat.robbooker.com/api/webinar/calendar");
     expect(mail.text).toContain("https://calendar.google.com/calendar/render");
     expect(mail.html).toContain(">Open your briefing page</a>");
