@@ -5,7 +5,7 @@ import type { SidebarFoldGroup } from "./chatSidebarFold";
  * #546: rooms retired from navigation menus (sidebar and quick switcher). The rooms stay in
  * CHAT_ROOMS and in the database so direct links still open them, but they have no menu row.
  */
-export const SIDEBAR_RETIRED_ROOMS: readonly ChatRoom[] = ["ic-webinar", "webinars"];
+export const SIDEBAR_RETIRED_ROOMS: readonly ChatRoom[] = ["webinars"];
 
 /** Unheaded room row that sits above the product groups (below pins, above FAQ). */
 export const SIDEBAR_TOP_ROOM: ChatRoom = "whats-new";
@@ -74,9 +74,10 @@ export const SIDEBAR_PRODUCT_GROUPS: readonly SidebarProductGroupDef[] = [
   {
     label: "IC Short Sellers",
     fold: "ic",
-    slugs: ["ic-chat", "ic-announcements", "short-selling-news"],
+    slugs: ["ic-chat", "ic-webinar", "ic-announcements", "short-selling-news"],
     names: {
-      "ic-chat": "Chat + Webinars",
+      "ic-chat": "Chat",
+      "ic-webinar": "Webinar",
       "ic-announcements": "Announcements",
     },
   },
@@ -272,7 +273,7 @@ export type QuickSwitcherRoomItem = {
 
 /**
  * #546: rooms listed in RoomQuickSwitcher, in exact sidebar product order, omitting retired rooms
- * (`ic-webinar`), with the product name as the hint and each room's full label preserved.
+ * (`webinars`), with the product name as the hint and each room's full label preserved.
  */
 export function quickSwitcherRooms(allowedRooms: readonly ChatRoom[]): QuickSwitcherRoomItem[] {
   const items: QuickSwitcherRoomItem[] = [];

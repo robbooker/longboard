@@ -26,15 +26,24 @@ const DAY = {
 } as const;
 
 describe("chatWebinarSchedule (#563)", () => {
-  it("lists the five webinars and every slug is a stage room", () => {
-    expect(WEBINAR_SCHEDULE).toHaveLength(5);
+  it("lists the four webinars and every slug is a stage room", () => {
+    expect(WEBINAR_SCHEDULE).toHaveLength(4);
     expect(WEBINAR_ROOM_SLUGS).toEqual([
       "club",
       "shortscout",
       "rockwell",
-      "public-webinar",
-      "ic-chat",
+      "ic-webinar",
     ]);
+    const thu = WEBINAR_SCHEDULE.find((item) => item.slug === "ic-webinar");
+    expect(thu).toEqual({
+      name: "IC Short Sellers Webinar",
+      slug: "ic-webinar",
+      days: [4],
+      time: "7:15 AM",
+      minutes: 7 * 60 + 15,
+    });
+    expect(WEBINAR_ROOM_SLUGS).not.toContain("public-webinar");
+    expect(WEBINAR_ROOM_SLUGS).not.toContain("ic-chat");
     for (const item of WEBINAR_SCHEDULE) {
       expect(isStageRoom(item.slug)).toBe(true);
       expect(STAGE_ROOMS).toContain(item.slug);
@@ -42,15 +51,15 @@ describe("chatWebinarSchedule (#563)", () => {
     }
   });
 
-  it("orders webinars for every weekday: today first in time order, then upcoming days starting tomorrow, then undated", () => {
+  it("orders webinars for every weekday: today first in time order, then upcoming days starting tomorrow", () => {
     const slugsAt = (now: number) => orderedWebinars(now).map((item) => item.slug);
-    expect(slugsAt(DAY.Sun)).toEqual(["club", "shortscout", "rockwell", "public-webinar", "ic-chat"]);
-    expect(slugsAt(DAY.Mon)).toEqual(["club", "shortscout", "rockwell", "public-webinar", "ic-chat"]);
-    expect(slugsAt(DAY.Tue)).toEqual(["shortscout", "rockwell", "public-webinar", "club", "ic-chat"]);
-    expect(slugsAt(DAY.Wed)).toEqual(["shortscout", "public-webinar", "club", "rockwell", "ic-chat"]);
-    expect(slugsAt(DAY.Thu)).toEqual(["public-webinar", "club", "shortscout", "rockwell", "ic-chat"]);
-    expect(slugsAt(DAY.Fri)).toEqual(["club", "shortscout", "rockwell", "public-webinar", "ic-chat"]);
-    expect(slugsAt(DAY.Sat)).toEqual(["club", "shortscout", "rockwell", "public-webinar", "ic-chat"]);
+    expect(slugsAt(DAY.Sun)).toEqual(["club", "shortscout", "rockwell", "ic-webinar"]);
+    expect(slugsAt(DAY.Mon)).toEqual(["club", "shortscout", "rockwell", "ic-webinar"]);
+    expect(slugsAt(DAY.Tue)).toEqual(["shortscout", "rockwell", "ic-webinar", "club"]);
+    expect(slugsAt(DAY.Wed)).toEqual(["shortscout", "ic-webinar", "club", "rockwell"]);
+    expect(slugsAt(DAY.Thu)).toEqual(["ic-webinar", "club", "shortscout", "rockwell"]);
+    expect(slugsAt(DAY.Fri)).toEqual(["club", "shortscout", "rockwell", "ic-webinar"]);
+    expect(slugsAt(DAY.Sat)).toEqual(["club", "shortscout", "rockwell", "ic-webinar"]);
   });
 
   it("follows America/Chicago across UTC midnight in both standard time (CST) and daylight time (CDT)", () => {
@@ -82,14 +91,15 @@ describe("chatWebinarSchedule (#563)", () => {
     expect(webinarWhenLabel(bySlug.club, DAY.Mon)).toBe("Today 7:00 AM");
     expect(webinarWhenLabel(bySlug.shortscout, DAY.Mon)).toBe("Today 7:15 AM");
     expect(webinarWhenLabel(bySlug.rockwell, DAY.Mon)).toBe("Tue 10:00 AM");
-    expect(webinarWhenLabel(bySlug["public-webinar"], DAY.Mon)).toBe("Thu 7:15 AM");
-    expect(webinarWhenLabel(bySlug["ic-chat"], DAY.Mon)).toBe("");
+    expect(webinarWhenLabel(bySlug["ic-webinar"], DAY.Mon)).toBe("Thu 7:15 AM");
 
-    // On Thursday: public-webinar runs today; multi-day shortscout shows Mon–Wed.
+    // On Thursday: ic-webinar runs today; multi-day shortscout shows Mon-Wed.
     expect(webinarWhenLabel(bySlug.club, DAY.Thu)).toBe("Mon 7:00 AM");
     expect(webinarWhenLabel(bySlug.shortscout, DAY.Thu)).toBe("Mon\u2013Wed 7:15 AM");
     expect(webinarWhenLabel(bySlug.rockwell, DAY.Thu)).toBe("Tue 10:00 AM");
-    expect(webinarWhenLabel(bySlug["public-webinar"], DAY.Thu)).toBe("Today 7:15 AM");
+    expect(webinarWhenLabel(bySlug["ic-webinar"], DAY.Thu)).toBe("Today 7:15 AM");
+    // Undated items still render blank.
+    expect(webinarWhenLabel({ name: "Ad hoc", slug: "ic-chat", days: [], time: "", minutes: null }, DAY.Mon)).toBe("");
   });
 
   it("maps stage states to status marks and returns null while unknown", () => {

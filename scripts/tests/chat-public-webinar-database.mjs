@@ -40,6 +40,7 @@ const down = await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`, 'utf8'
 // Migrations stacked after #549 (#550 IC Short Sellers, #562 Club live chat, #567 Options Guy Alerts,
 // #568 Public Webinar live chat, #569 Options push) build on or extend these functions/checks: roll them back in reverse order first.
 for (const later of [
+  '20261230120000_chat_ic_webinar_open',
   '20261227120000_chat_club_pick_push',
   '20261216120000_chat_ic_gets_gainers_reader',
   '20261210120000_chat_ss_mastermind_by_hand',

@@ -11,6 +11,7 @@ const PREFERRED_WEBINAR_ORDER: readonly string[] = [
   "club",
   "shortscout",
   "rockwell",
+  "ic-webinar",
   "public-webinar",
   "ic-chat",
   "main",
