@@ -137,7 +137,8 @@ import { isNetworkError, isOutboxRow, useRoomOutbox } from "./room/useRoomOutbox
 import { MessageReactionProvider } from "./MessageReactions";
 import { ChatPollProvider } from "./ChatPoll";
 import { StockClubAdmin } from "./StockClubAdmin";
-import { DUAL_VIEW_MEDIA, dualViewChosen } from "@/lib/chatDualView";
+import { chooseDualView, DUAL_VIEW_MEDIA, dualViewChosen } from "@/lib/chatDualView";
+import type { HelperActionContext } from "@/lib/chatHelperActions";
 
 // Secondary tools are downloaded only when their visible gate first renders.
 /** A reply reached from search or a message link: its thread opens at it. */
@@ -160,6 +161,16 @@ const ChatSearch = dynamic(() => import("./ChatSearch"), {
     </p>
   ),
 });
+const ChatHelper = dynamic(() => import("./ChatHelper"), { ssr: false });
+
+type RoomHelperActions = {
+  openSearch: () => void;
+  closeSearch: () => void;
+  openQuickSwitcher: () => void;
+  openDmSettings: () => void;
+  openPopout: () => "opened" | "already_popout" | "blocked";
+  jumpToLatest: () => void;
+};
 const BUDDY_MENTION = ["Buddy"];
 // LB-PAGES (#321): downloaded the first time a page is opened from the sidebar.
 const ChatFaqPage = dynamic(() => import("./ChatFaqPage"), { ssr: false });
@@ -286,6 +297,8 @@ export type PublicChatProps = {
   canLinkShortScout?: boolean;
   hasShortScoutSignIn?: boolean;
   isAdmin?: boolean;
+  /** The in-app helper is switched on (CHAT_HELPER=on); admins only in this version. */
+  helperOn?: boolean;
   /** #501: this account may open stage mode at any time and start live video (chat admins only, decided on the server). */
   stageMode?: boolean;
   /** #502: live video is set up on this server (LiveKit). Off: no status is ever asked and members see no change. */
@@ -344,6 +357,9 @@ function PublicChatContent({
   hasShortScoutSignIn: initialHasShortScoutSignIn = false,
   featureChannel = false,
   phoneList = false,
+  helperActionsRef,
+  helpOpen = false,
+  onToggleHelp,
 }: PublicChatProps & {
   cold: boolean;
   snapshot: RoomSnapshot | null;
@@ -358,6 +374,9 @@ function PublicChatContent({
   viewId?: number;
   /** True while this kept room view is hidden behind the active room. */
   viewHidden?: boolean;
+  helperActionsRef?: React.RefObject<RoomHelperActions | null>;
+  helpOpen?: boolean;
+  onToggleHelp?: (trigger: HTMLButtonElement) => void;
 }) {
   const currentAccess = useChatAccess(accountId);
   useEffect(() => {
@@ -2800,6 +2819,46 @@ function PublicChatContent({
     timerRef.current = setTimeout(() => setPopoutState("default"), 1400);
   }, [popoutTarget]);
 
+  useEffect(() => {
+    if (!helperActionsRef || pane || viewHidden) return;
+    const actions: RoomHelperActions = {
+      openSearch: () => {
+        setRoomSelection((value) => value + 1);
+        setDmTarget(null);
+        setMobileNavOpen(false);
+        setSearchOpen(true);
+      },
+      closeSearch: () => setSearchOpen(false),
+      openQuickSwitcher: () => setSwitcherOpen(true),
+      openDmSettings: () => openDmSettings(),
+      openPopout: () => {
+        if (popout) return "already_popout";
+        const opened = openChatPopout(popoutTarget);
+        if (!opened) {
+          setError("Your browser blocked the chat window. Allow popups and try again.");
+          return "blocked";
+        }
+        return "opened";
+      },
+      jumpToLatest: () => jumpToLatest(),
+    };
+    helperActionsRef.current = actions;
+    return () => {
+      if (helperActionsRef.current === actions) helperActionsRef.current = null;
+    };
+  }, [
+    helperActionsRef,
+    pane,
+    viewHidden,
+    popout,
+    popoutTarget,
+    setRoomSelection,
+    setDmTarget,
+    setMobileNavOpen,
+    openDmSettings,
+    jumpToLatest,
+  ]);
+
   const webinarCalendarPage = useMemo(
     () => chatPages?.find((p) => p.kind === "webinar-calendar") ?? null,
     [chatPages],
@@ -3038,6 +3097,8 @@ function PublicChatContent({
               webinarCalendarHref={
                 webinarCalendarPage ? `/chat?page=${encodeURIComponent(webinarCalendarPage.slug)}` : undefined
               }
+              helpOpen={helpOpen}
+              onToggleHelp={onToggleHelp}
             />
           )}
           {phone && (
@@ -3518,7 +3579,20 @@ export default function PublicChat(props: PublicChatProps) {
     [cache],
   );
   // #407: the dialogs and notices below sit outside the room's page, so they take the theme here.
-  const { theme, palette } = useChatTheme(props.initialTheme, props.accountId);
+  const { theme, palette, setTheme } = useChatTheme(props.initialTheme, props.accountId);
+  const helperEnabled = !props.pane && !props.popout && !!props.isAdmin && !!props.helperOn;
+  const helperActionsRef = useRef<RoomHelperActions | null>(null);
+  const helperTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const [helperOpen, setHelperOpen] = useState(false);
+  // The helper's code is loaded and mounted only after its first open, so it never takes part in the
+  // page's first render.
+  const [helperMounted, setHelperMounted] = useState(false);
+  const toggleHelp = useCallback((trigger: HTMLButtonElement) => {
+    helperTriggerRef.current = trigger;
+    setHelperMounted(true);
+    setHelperOpen((open) => !open);
+  }, []);
+  const closeHelp = useCallback(() => setHelperOpen(false), []);
   // #493: with Dual view on, opening a folding phone (room for two chats again) goes back to Dual
   // view, unless a message is still sending or a file is waiting. Only the single chat page does this.
   const singlePage = !props.pane && !props.popout;
@@ -4081,6 +4155,9 @@ export default function PublicChat(props: PublicChatProps) {
         onNavigate={navigate}
         onRoomsUpdated={roomsUpdated}
         clearSession={clearSession}
+        helperActionsRef={helperEnabled ? helperActionsRef : undefined}
+        helpOpen={helperEnabled ? helperOpen : false}
+        onToggleHelp={helperEnabled ? toggleHelp : undefined}
       />
     );
     return view.id === 0 ? (
@@ -4109,6 +4186,93 @@ export default function PublicChat(props: PublicChatProps) {
     )
       hidden.parentNode!.insertBefore(shown, hidden);
   }, [shownView, keptView]);
+  const helperContext = useMemo<HelperActionContext>(
+    () => ({
+      allowedRooms: currentRooms ?? [],
+      isPopout: props.popout,
+      isSmallScreen: () => !window.matchMedia(DUAL_VIEW_MEDIA).matches,
+      hasAccount: Boolean(props.accountId),
+      hasMember: Boolean(member),
+      showFaq,
+      openView: (view, path) => {
+        if (view === "single") chooseDualView(false);
+        else if (view === "dual") chooseDualView(true);
+        if (window.location.pathname !== path) window.location.assign(path);
+      },
+      setTheme,
+      openRoom: (slug) => {
+        helperActionsRef.current?.closeSearch();
+        navigate(slug);
+      },
+      openSettings: (panel) => {
+        if (panel === "profile") {
+          window.dispatchEvent(new Event("chat-open-profile-settings"));
+          return true;
+        }
+        if (panel === "themes") {
+          window.dispatchEvent(new CustomEvent("chat-open-profile-settings", { detail: "look" }));
+          return true;
+        }
+        if (panel === "location") {
+          window.dispatchEvent(new CustomEvent("chat-open-profile-settings", { detail: "location" }));
+          return true;
+        }
+        if (panel === "notifications") {
+          window.dispatchEvent(new Event("chat-open-push-settings"));
+          return true;
+        }
+        if (panel === "install") {
+          window.dispatchEvent(new Event("chat-open-install-guide"));
+          return true;
+        }
+        if (panel === "dm") {
+          if (!helperActionsRef.current) return false;
+          helperActionsRef.current.openDmSettings();
+          return true;
+        }
+        return false;
+      },
+      openSearch: () => {
+        if (!helperActionsRef.current) return false;
+        helperActionsRef.current.openSearch();
+        return true;
+      },
+      openPopout: () => {
+        if (!helperActionsRef.current) return "unavailable";
+        return helperActionsRef.current.openPopout();
+      },
+      openQuickSwitcher: () => {
+        if (!helperActionsRef.current) return false;
+        helperActionsRef.current.openQuickSwitcher();
+        return true;
+      },
+      openPage: (page) => {
+        if (page === "faq") {
+          if (!showFaq) return false;
+          helperActionsRef.current?.closeSearch();
+          openChatPage(FAQ_CHAT_PAGE);
+          return true;
+        }
+        if (page === "webinar-calendar") {
+          const cal = chatPagesNow.current?.find((p) => p.kind === "webinar-calendar");
+          if (cal) {
+            helperActionsRef.current?.closeSearch();
+            openChatPage(cal.id);
+          } else {
+            window.location.assign("/chat/calendar");
+          }
+          return true;
+        }
+        return false;
+      },
+      jumpToLatest: () => {
+        if (!helperActionsRef.current) return false;
+        helperActionsRef.current.jumpToLatest();
+        return true;
+      },
+    }),
+    [currentRooms, props.popout, props.accountId, member, showFaq, setTheme, navigate, openChatPage],
+  );
   const realtime =
     !props.serverSession &&
     (props.realtimeRooms?.includes(room) ?? (room === props.room && !!props.roomRealtime));
@@ -4133,6 +4297,15 @@ export default function PublicChat(props: PublicChatProps) {
                 <ChatAppControls version={props.appVersion ?? "development"} />
                 {props.accountId && <ChatPushSettings accountId={props.accountId} />}
                 {props.accountId && <ChatPushPromptSheet />}
+                {helperEnabled && helperMounted && (
+                  <ChatHelper
+                    open={helperOpen}
+                    onClose={closeHelp}
+                    triggerRef={helperTriggerRef}
+                    phone={phone}
+                    context={helperContext}
+                  />
+                )}
               </div>
             )}
             {/* In mount order, so React never moves a room view (moving one is costly); the
