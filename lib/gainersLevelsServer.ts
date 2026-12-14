@@ -22,14 +22,21 @@ export type GainersLevelsDailyPart = {
 
 export type AggsFetcher = typeof polygonAggsAll;
 
+export type LoadGainersLevelsOptions = {
+  fetchAggs?: AggsFetcher;
+  onBackground?: (work: Promise<unknown>) => void;
+};
+
 /** In-memory cache duration per ticker on success (60 seconds). */
 export const GAINERS_LEVELS_CACHE_TTL_MS = 60_000;
 /** In-memory cache duration per ticker on failure (15 seconds). */
 export const GAINERS_LEVELS_FAILURE_TTL_MS = 15_000;
 /** In-memory cache duration for the daily/hourly part per ticker:day (60 minutes). */
 export const GAINERS_LEVELS_DAILY_TTL_MS = 60 * 60_000;
-/** Upstream lookup timeout (12 seconds). */
+/** Per-caller upstream lookup timeout (12 seconds). */
 export const GAINERS_LEVELS_TIMEOUT_MS = 12_000;
+/** Hard cap after which a hung in-flight entry is dropped (60 seconds). */
+export const GAINERS_LEVELS_HARD_CAP_MS = 60_000;
 /** Maximum entries kept in each in-memory cache map. */
 export const GAINERS_LEVELS_MAX_CACHE_ENTRIES = 500;
 
@@ -56,6 +63,7 @@ const cache = new Map<string, CacheEntry>();
 const inFlight = new Map<string, Promise<GainersLevelsResult>>();
 const dailyCache = new Map<string, DailyCacheEntry>();
 const dailyInFlight = new Map<string, Promise<GainersLevelsDailyPart | null>>();
+const capTimers = new Set<ReturnType<typeof setTimeout>>();
 
 function shiftDay(day: string, days: number): string {
   const d = new Date(`${day}T12:00:00Z`);
@@ -84,23 +92,40 @@ function pruneMap<T extends { day: string; expiresAt: number }>(
   }
 }
 
-function raceTimeout<T>(work: Promise<T>, timeoutMs: number, onTimeout: () => T): Promise<T> {
+function trackCapTimer(callback: () => void, ms: number): ReturnType<typeof setTimeout> {
+  const timer = setTimeout(() => {
+    capTimers.delete(timer);
+    callback();
+  }, ms);
+  capTimers.add(timer);
+  return timer;
+}
+
+function clearCapTimer(timer: ReturnType<typeof setTimeout> | undefined) {
+  if (timer === undefined) return;
+  clearTimeout(timer);
+  capTimers.delete(timer);
+}
+
+function capBackgroundWork(work: Promise<unknown>, capMs: number): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeoutPromise = new Promise<T>((resolve) => {
-    timer = setTimeout(() => resolve(onTimeout()), timeoutMs);
+  const cap = new Promise<void>((resolve) => {
+    timer = trackCapTimer(resolve, capMs);
   });
-  work.catch(() => {});
-  return Promise.race([work, timeoutPromise]).finally(() => {
-    if (timer !== undefined) clearTimeout(timer);
+  return Promise.race([work.then(() => undefined, () => undefined), cap]).finally(() => {
+    clearCapTimer(timer);
   });
 }
 
 /**
  * Loads the slow-changing daily/hourly inputs (monthly pivots and daily bars for previous close)
  * with its own 60-minute cache and single-flight map keyed by `ticker:day`.
- * Returns `null` on failure or timeout and does not cache failed results for the hour.
+ *
+ * The cache write is attached directly to the underlying work promise so a slow lookup still
+ * fills the cache even if an earlier caller timed out. A hung entry is dropped from
+ * `dailyInFlight` after GAINERS_LEVELS_HARD_CAP_MS (60 seconds).
  */
-export async function loadDailyPart(
+export function loadDailyPart(
   ticker: string,
   day: string,
   fetchAggs: AggsFetcher = polygonAggsAll,
@@ -110,7 +135,7 @@ export async function loadDailyPart(
 
   const cached = dailyCache.get(key);
   if (cached && now < cached.expiresAt) {
-    return cached.data;
+    return Promise.resolve(cached.data);
   }
 
   const existing = dailyInFlight.get(key);
@@ -118,18 +143,30 @@ export async function loadDailyPart(
     return existing;
   }
 
-  const work = (async (): Promise<GainersLevelsDailyPart | null> => {
+  let capTimer: ReturnType<typeof setTimeout> | undefined;
+  let work: Promise<GainersLevelsDailyPart | null> | undefined;
+  const created = (async (): Promise<GainersLevelsDailyPart | null> => {
     try {
       const [hours, dailyBars] = await Promise.all([
         fetchAggs(ticker, 1, "hour", shiftDay(day, -HOUR_HISTORY_DAYS), day),
         fetchAggs(ticker, 1, "day", shiftDay(day, -DAILY_HISTORY_DAYS), day),
       ]);
       const pivots = monthlyPivots(hours, day);
-      return {
+      const part: GainersLevelsDailyPart = {
         cmp: pivots.cmp,
         missed: pivots.missed,
         dailyBars,
       };
+      const storedAt = Date.now();
+      if (!dailyCache.has(key) && dailyCache.size >= GAINERS_LEVELS_MAX_CACHE_ENTRIES) {
+        pruneMap(dailyCache, storedAt, day);
+      }
+      dailyCache.set(key, {
+        data: part,
+        day,
+        expiresAt: storedAt + GAINERS_LEVELS_DAILY_TTL_MS,
+      });
+      return part;
     } catch (error) {
       console.error(
         "[gainers/levels] daily part lookup failed for",
@@ -137,33 +174,19 @@ export async function loadDailyPart(
         error instanceof Error ? error.message : String(error),
       );
       return null;
+    } finally {
+      clearCapTimer(capTimer);
+      if (dailyInFlight.get(key) === work) dailyInFlight.delete(key);
     }
   })();
+  work = created;
 
-  const request = raceTimeout(work, GAINERS_LEVELS_TIMEOUT_MS, () => {
-    console.error("[gainers/levels] daily part lookup timed out for", ticker);
-    return null;
-  })
-    .then((part) => {
-      if (part) {
-        const storedAt = Date.now();
-        if (!dailyCache.has(key) && dailyCache.size >= GAINERS_LEVELS_MAX_CACHE_ENTRIES) {
-          pruneMap(dailyCache, storedAt, day);
-        }
-        dailyCache.set(key, {
-          data: part,
-          day,
-          expiresAt: storedAt + GAINERS_LEVELS_DAILY_TTL_MS,
-        });
-      }
-      return part;
-    })
-    .finally(() => {
-      if (dailyInFlight.get(key) === request) dailyInFlight.delete(key);
-    });
+  capTimer = trackCapTimer(() => {
+    if (dailyInFlight.get(key) === work) dailyInFlight.delete(key);
+  }, GAINERS_LEVELS_HARD_CAP_MS);
 
-  dailyInFlight.set(key, request);
-  return request;
+  dailyInFlight.set(key, created);
+  return created;
 }
 
 async function fetchLevelsFromUpstream(
@@ -222,15 +245,35 @@ async function fetchLevelsFromUpstream(
   }
 }
 
+function storeCacheResult(key: string, day: string, result: GainersLevelsResult) {
+  const storedAt = Date.now();
+  if (!cache.has(key) && cache.size >= GAINERS_LEVELS_MAX_CACHE_ENTRIES) {
+    pruneMap(cache, storedAt, day);
+  }
+  const ttl = result.ok ? GAINERS_LEVELS_CACHE_TTL_MS : GAINERS_LEVELS_FAILURE_TTL_MS;
+  cache.set(key, {
+    data: result,
+    day,
+    expiresAt: storedAt + ttl,
+  });
+}
+
+function resolveOptions(arg?: AggsFetcher | LoadGainersLevelsOptions): LoadGainersLevelsOptions {
+  if (typeof arg === "function") return { fetchAggs: arg };
+  return arg ?? {};
+}
+
 /**
  * Loads price levels for one ticker with a 60-second success cache (15-second failure cache),
  * a 60-minute cache for the hourly/daily part, single-flight deduplication per ticker, and a
- * 12-second timeout. Never throws; returns `{ ok: false }` on any upstream error.
+ * per-caller 12-second timeout. Slow daily loads continue in the background to populate the
+ * cache (with a 60-second hard cap for hung entries). Never throws.
  */
 export async function loadGainersLevels(
   ticker: string,
-  fetchAggs: AggsFetcher = polygonAggsAll,
+  fetchAggsOrOptions?: AggsFetcher | LoadGainersLevelsOptions,
 ): Promise<GainersLevelsResult> {
+  const { fetchAggs = polygonAggsAll, onBackground } = resolveOptions(fetchAggsOrOptions);
   const now = Date.now();
   const day = easternDay(now);
   const key = `${ticker}:${day}`;
@@ -240,51 +283,82 @@ export async function loadGainersLevels(
     return cached.data;
   }
 
-  const existing = inFlight.get(key);
-  if (existing) {
-    return existing;
+  let sharedWork = inFlight.get(key);
+  if (!sharedWork) {
+    let capTimer: ReturnType<typeof setTimeout> | undefined;
+    const work = fetchLevelsFromUpstream(ticker, day, fetchAggs)
+      .then((result) => {
+        // Always cache successful completions (even after a caller timed out);
+        // only cache failures if this work is still the active entry.
+        if (result.ok || inFlight.get(key) === work) {
+          storeCacheResult(key, day, result);
+        }
+        return result;
+      })
+      .catch((error) => {
+        console.error(
+          "[gainers/levels] unexpected error for",
+          ticker,
+          error instanceof Error ? error.message : String(error),
+        );
+        const fail = { ok: false } as const;
+        if (inFlight.get(key) === work) storeCacheResult(key, day, fail);
+        return fail;
+      })
+      .finally(() => {
+        clearCapTimer(capTimer);
+        if (inFlight.get(key) === work) inFlight.delete(key);
+      });
+
+    capTimer = trackCapTimer(() => {
+      if (inFlight.get(key) === work) inFlight.delete(key);
+    }, GAINERS_LEVELS_HARD_CAP_MS);
+
+    inFlight.set(key, work);
+    sharedWork = work;
   }
 
-  const work = fetchLevelsFromUpstream(ticker, day, fetchAggs);
-  const request = raceTimeout(work, GAINERS_LEVELS_TIMEOUT_MS, () => {
-    console.error("[gainers/levels] upstream lookup timed out for", ticker);
-    return { ok: false } as const;
-  })
-    .then((result) => {
-      const storedAt = Date.now();
-      if (!cache.has(key) && cache.size >= GAINERS_LEVELS_MAX_CACHE_ENTRIES) {
-        pruneMap(cache, storedAt, day);
-      }
-      const ttl = result.ok ? GAINERS_LEVELS_CACHE_TTL_MS : GAINERS_LEVELS_FAILURE_TTL_MS;
-      cache.set(key, {
-        data: result,
-        day,
-        expiresAt: storedAt + ttl,
-      });
-      return result;
-    })
-    .catch((error) => {
-      console.error(
-        "[gainers/levels] unexpected error for",
-        ticker,
-        error instanceof Error ? error.message : String(error),
-      );
-      return { ok: false } as const;
-    })
-    .finally(() => {
-      if (inFlight.get(key) === request) inFlight.delete(key);
-    });
+  const activeWork = sharedWork;
+  let callerTimer: ReturnType<typeof setTimeout> | undefined;
+  const TIMEOUT_SENTINEL = Symbol("timeout");
 
-  inFlight.set(key, request);
-  return request;
+  const raced = await Promise.race([
+    activeWork,
+    new Promise<typeof TIMEOUT_SENTINEL>((resolve) => {
+      callerTimer = setTimeout(() => resolve(TIMEOUT_SENTINEL), GAINERS_LEVELS_TIMEOUT_MS);
+    }),
+  ]).finally(() => {
+    if (callerTimer !== undefined) clearTimeout(callerTimer);
+  });
+
+  if (raced !== TIMEOUT_SENTINEL) {
+    return raced;
+  }
+
+  console.error("[gainers/levels] upstream lookup timed out for", ticker);
+  const dailyStillInFlight = dailyInFlight.has(key);
+
+  if (dailyStillInFlight) {
+    // Do not cache a 15-second failure while the daily load is still in flight;
+    // keep the instance alive so the daily load finishes and fills the cache.
+    onBackground?.(capBackgroundWork(activeWork, GAINERS_LEVELS_HARD_CAP_MS));
+  } else {
+    // Only the 2-minute fetch hung: cache the failure briefly and release inFlight.
+    if (inFlight.get(key) === activeWork) inFlight.delete(key);
+    storeCacheResult(key, day, { ok: false });
+  }
+
+  return { ok: false };
 }
 
-/** Clears both in-memory caches and in-flight maps (for unit tests). */
+/** Clears both in-memory caches, in-flight maps, and hard-cap timers (for unit tests). */
 export function resetGainersLevelsCache() {
   cache.clear();
   inFlight.clear();
   dailyCache.clear();
   dailyInFlight.clear();
+  for (const timer of capTimers) clearTimeout(timer);
+  capTimers.clear();
 }
 
 /** Exposes current cache/in-flight sizes (for unit tests). */

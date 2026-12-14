@@ -70,9 +70,9 @@ export function levelDistancePct(levelPrice: number, price: number): number {
   return roundOneDecimal(((levelPrice - price) / price) * 100);
 }
 
-/** Format a signed percentage distance like "+12.4%" or "-3.1%". */
+/** Format a signed percentage distance like "+12.4%" or "-3.1%". Returns "" for non-finite input. */
 export function formatLevelPct(pct: number): string {
-  if (!Number.isFinite(pct)) return "—";
+  if (!Number.isFinite(pct)) return "";
   const rounded = roundOneDecimal(pct);
   const abs = Math.abs(rounded).toLocaleString("en-US", {
     minimumFractionDigits: 1,
@@ -163,7 +163,7 @@ export function pickGainersLevels(input: GainersLevelsInput): GainersLevelsSelec
     usedMissedBelow = 1;
   }
   if (below.length < MAX_PER_SIDE && isBelow(input.prevClose)) {
-    below.push(makeLevel("prevClose", input.prevClose, "Yesterday's close", price));
+    below.push(makeLevel("prevClose", input.prevClose, "Previous close", price));
   }
   if (below.length < MAX_PER_SIDE && isBelow(input.low)) {
     below.push(makeLevel("low", input.low, "Low of day", price));
@@ -249,13 +249,28 @@ export function latestCloseFromBars(bars: readonly Pick<AggBar, "c">[]): number 
   return null;
 }
 
-/** Yesterday's regular-session close: the last daily bar before `day`. */
+/** Previous session's regular close: the last daily bar before `day`. */
 export function prevCloseFromDailyBars(daily: readonly AggBar[], day: string): number | null {
   let prev: number | null = null;
   for (const bar of daily) {
     if (etDay(bar.t) < day && isRealPrice(bar.c)) prev = bar.c;
   }
   return prev;
+}
+
+/** Pure membership check: whether `ticker` is present in the current Gainers Table rows. */
+export function isTickerOnGainersTable(rows: unknown, ticker: string): boolean {
+  if (!Array.isArray(rows)) return false;
+  const wanted = parseGainersLevelsTicker(ticker);
+  if (!wanted) return false;
+  for (const raw of rows) {
+    if (!raw || typeof raw !== "object") continue;
+    const rowTicker = (raw as { ticker?: unknown }).ticker;
+    if (typeof rowTicker === "string" && rowTicker.trim().toUpperCase() === wanted) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function parseLevelItem(value: unknown): Level | null {

@@ -26,6 +26,8 @@ const isTabVisible = () => typeof document === "undefined" || document.visibilit
  */
 export function useGainersRowLevels(openSyms: readonly string[]) {
   const [levels, setLevels] = useState<Record<string, RowLevelsState>>({});
+  const levelsRef = useRef<Record<string, RowLevelsState>>({});
+  levelsRef.current = levels;
   const reads = useRef(new Map<string, AbortController>());
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const active = useRef(new Set<string>());
@@ -114,7 +116,7 @@ export function useGainersRowLevels(openSyms: readonly string[]) {
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") {
         for (const sym of active.current) {
-          fetchSym(sym, true);
+          fetchSym(sym, Boolean(levelsRef.current[sym]?.data));
         }
       } else {
         timers.current.forEach((timer) => clearTimeout(timer));

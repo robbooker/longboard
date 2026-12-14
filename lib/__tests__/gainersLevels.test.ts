@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { auth, aggs } = vi.hoisted(() => ({
+const { auth, admin, aggs } = vi.hoisted(() => ({
   auth: vi.fn(),
+  admin: vi.fn(),
   aggs: vi.fn(),
 }));
 
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: auth }));
+vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: admin }));
 vi.mock("@/lib/polygon/client", async (original) => {
   const real = await original<typeof import("@/lib/polygon/client")>();
   return {
@@ -19,6 +21,7 @@ import { GET } from "@/app/api/chat/gainers/levels/route";
 import {
   dayStatsFromTwoMinBars,
   formatLevelPct,
+  isTickerOnGainersTable,
   parseGainersLevelsData,
   parseGainersLevelsTicker,
   pickGainersLevels,
@@ -30,6 +33,7 @@ import {
   GAINERS_LEVELS_CACHE_TTL_MS,
   GAINERS_LEVELS_DAILY_TTL_MS,
   GAINERS_LEVELS_FAILURE_TTL_MS,
+  GAINERS_LEVELS_HARD_CAP_MS,
   GAINERS_LEVELS_MAX_CACHE_ENTRIES,
   GAINERS_LEVELS_TIMEOUT_MS,
   TWO_MIN_HISTORY_DAYS,
@@ -84,13 +88,10 @@ describe("pickGainersLevels", () => {
       prevClose: 3.6,
     });
 
-    // No missed pivots above -> fallback priority is cmp, sma200 (ignoring closer high)
-    // Sorted nearest first (lowest price first)
     expect(result.above).toEqual([
       { kind: "sma200", price: 4.6, label: "200 SMA (2 min)", pct: 15 },
       { kind: "cmp", price: 5.2, label: "Monthly pivot", pct: 30 },
     ]);
-    // Neither cmp nor sma200 below -> fallback priority is vwap, nearest missed pivot below, prevClose, low
     expect(result.below).toEqual([
       { kind: "vwap", price: 3.8, label: "VWAP", pct: -5 },
       { kind: "missed", price: 3.1, label: "Missed pivot · Aug 26", pct: -22.5 },
@@ -113,7 +114,7 @@ describe("pickGainersLevels", () => {
       { kind: "high", price: 11.5, label: "High of day", pct: 15 },
     ]);
     expect(res1.below).toEqual([
-      { kind: "prevClose", price: 9.2, label: "Yesterday's close", pct: -8 },
+      { kind: "prevClose", price: 9.2, label: "Previous close", pct: -8 },
       { kind: "low", price: 8.5, label: "Low of day", pct: -15 },
     ]);
 
@@ -149,7 +150,7 @@ describe("pickGainersLevels", () => {
     });
     expect(res.below).toEqual([
       { kind: "missed", price: 8.5, label: "Missed pivot · Oct 26", pct: -15 },
-      { kind: "prevClose", price: 8.0, label: "Yesterday's close", pct: -20 },
+      { kind: "prevClose", price: 8.0, label: "Previous close", pct: -20 },
     ]);
   });
 
@@ -179,25 +180,26 @@ describe("pickGainersLevels", () => {
       low: 4.0,
       high: 6.0,
       missed: [
-        { price: 3.5, month: "Jun 26" }, // below low -> kept
-        { price: 4.0, month: "Jul 26" }, // equal to low -> dropped (touched)
-        { price: 4.5, month: "Aug 26" }, // between low and high -> dropped (touched)
-        { price: 5.5, month: "Sep 26" }, // between low and high -> dropped (touched)
-        { price: 6.0, month: "Oct 26" }, // equal to high -> dropped (touched)
-        { price: 6.5, month: "May 26" }, // above high -> kept
+        { price: 3.5, month: "Jun 26" },
+        { price: 4.0, month: "Jul 26" },
+        { price: 4.5, month: "Aug 26" },
+        { price: 5.5, month: "Sep 26" },
+        { price: 6.0, month: "Oct 26" },
+        { price: 6.5, month: "May 26" },
       ],
-      cmp: 4.5, // CMP inside range is NOT a missed pivot, so it stays
+      cmp: 4.5,
     });
-    expect(res.above).toEqual([
-      { kind: "missed", price: 6.5, label: "Missed pivot · May 26", pct: 30 },
-      { kind: "high", price: 6.0, label: "High of day", pct: 20 },
-    ].sort((a, b) => a.price - b.price));
+    expect(res.above).toEqual(
+      [
+        { kind: "missed", price: 6.5, label: "Missed pivot · May 26", pct: 30 },
+        { kind: "high", price: 6.0, label: "High of day", pct: 20 },
+      ].sort((a, b) => a.price - b.price),
+    );
     expect(res.below).toEqual([
       { kind: "cmp", price: 4.5, label: "Monthly pivot", pct: -10 },
       { kind: "missed", price: 3.5, label: "Missed pivot · Jun 26", pct: -30 },
     ]);
 
-    // When only one of low/high is known, missed pivots are not dropped
     const partial = pickGainersLevels({
       price: 5.0,
       high: 6.0,
@@ -314,7 +316,7 @@ describe("pickGainersLevels", () => {
     ]);
   });
 
-  it("rounds signed pct to one decimal symmetrically", () => {
+  it("rounds signed pct to one decimal symmetrically and returns empty string for non-finite percent", () => {
     const res = pickGainersLevels({
       price: 10.0,
       cmp: 10.125,
@@ -325,6 +327,9 @@ describe("pickGainersLevels", () => {
     expect(formatLevelPct(12.4)).toBe("+12.4%");
     expect(formatLevelPct(-3.1)).toBe("-3.1%");
     expect(formatLevelPct(10)).toBe("+10.0%");
+    expect(formatLevelPct(Number.NaN)).toBe("");
+    expect(formatLevelPct(Number.POSITIVE_INFINITY)).toBe("");
+    expect(formatLevelPct(Number.NEGATIVE_INFINITY)).toBe("");
   });
 });
 
@@ -360,21 +365,18 @@ describe("bar calculation helpers", () => {
   });
 
   it("vwapFromTwoMinBars honors 4:00 AM New York on DST spring-forward (2026-03-08) and fall-back (2026-11-01)", () => {
-    // 2026-03-08: clocks spring forward at 2:00 AM EST -> 3:00 AM EDT (UTC-4). 4:00 AM EDT = 08:00:00Z.
     const springBars: PolygonAgg[] = [
-      { t: Date.parse("2026-03-08T07:58:00Z"), o: 100, h: 100, l: 100, c: 100, v: 500 }, // 3:58 AM EDT (excluded)
-      { t: Date.parse("2026-03-08T08:00:00Z"), o: 6, h: 6, l: 6, c: 6, v: 100 }, // 4:00 AM EDT (included)
-      { t: Date.parse("2026-03-08T08:02:00Z"), o: 8, h: 8, l: 8, c: 8, v: 100 }, // 4:02 AM EDT (included)
+      { t: Date.parse("2026-03-08T07:58:00Z"), o: 100, h: 100, l: 100, c: 100, v: 500 },
+      { t: Date.parse("2026-03-08T08:00:00Z"), o: 6, h: 6, l: 6, c: 6, v: 100 },
+      { t: Date.parse("2026-03-08T08:02:00Z"), o: 8, h: 8, l: 8, c: 8, v: 100 },
     ];
     expect(vwapFromTwoMinBars(springBars, "2026-03-08")).toBe(7);
 
-    // 2026-11-01: clocks fall back at 2:00 AM EDT -> 1:00 AM EST (UTC-5). 4:00 AM EST = 09:00:00Z.
     const fallBars: PolygonAgg[] = [
-      { t: Date.parse("2026-11-01T08:58:00Z"), o: 100, h: 100, l: 100, c: 100, v: 500 }, // 3:58 AM EST (excluded)
-      { t: Date.parse("2026-11-01T09:00:00Z"), o: 10, h: 10, l: 10, c: 10, v: 100 }, // 4:00 AM EST (included)
-      { t: Date.parse("2026-11-01T09:02:00Z"), o: 14, h: 14, l: 14, c: 14, v: 300 }, // 4:02 AM EST (included)
+      { t: Date.parse("2026-11-01T08:58:00Z"), o: 100, h: 100, l: 100, c: 100, v: 500 },
+      { t: Date.parse("2026-11-01T09:00:00Z"), o: 10, h: 10, l: 10, c: 10, v: 100 },
+      { t: Date.parse("2026-11-01T09:02:00Z"), o: 14, h: 14, l: 14, c: 14, v: 300 },
     ];
-    // (10 * 100 + 14 * 300) / 400 = 5200 / 400 = 13
     expect(vwapFromTwoMinBars(fallBars, "2026-11-01")).toBe(13);
   });
 
@@ -399,7 +401,7 @@ describe("bar calculation helpers", () => {
   });
 });
 
-describe("ticker and payload validation", () => {
+describe("ticker, membership, and payload validation", () => {
   it("validates tickers strictly (1-6 uppercase letters, optional dot class)", () => {
     expect(parseGainersLevelsTicker("A")).toBe("A");
     expect(parseGainersLevelsTicker("SMX")).toBe("SMX");
@@ -416,6 +418,17 @@ describe("ticker and payload validation", () => {
     expect(parseGainersLevelsTicker("SMX ")).toBeNull();
     expect(parseGainersLevelsTicker("")).toBeNull();
     expect(parseGainersLevelsTicker(null)).toBeNull();
+  });
+
+  it("checks whether a ticker is present on today's Gainers Table (pure helper)", () => {
+    const rows = [{ ticker: "SMX" }, { ticker: "BRK.B" }, { ticker: " AEHL " }, null, { ticker: 123 }];
+    expect(isTickerOnGainersTable(rows, "SMX")).toBe(true);
+    expect(isTickerOnGainersTable(rows, "BRK.B")).toBe(true);
+    expect(isTickerOnGainersTable(rows, "AEHL")).toBe(true);
+    expect(isTickerOnGainersTable(rows, "AAPL")).toBe(false);
+    expect(isTickerOnGainersTable(rows, "smx")).toBe(false);
+    expect(isTickerOnGainersTable([], "SMX")).toBe(false);
+    expect(isTickerOnGainersTable(null, "SMX")).toBe(false);
   });
 
   it("validates API response shape on the client", () => {
@@ -437,10 +450,15 @@ describe("ticker and payload validation", () => {
 describe("loadGainersLevels, loadDailyPart, and /api/chat/gainers/levels", () => {
   const NOW = Date.parse("2026-11-06T15:00:00Z"); // Friday 10:00 AM ET
   const member = { ok: true, user: { id: "acct-levels-1" }, access: { longboard: true, shortscout: false, admin: false } };
+  let tableRows: unknown[] | null = [];
+  const rpc = vi.fn(async (name: string) => {
+    if (name === "chat_gainers_table") {
+      return tableRows ? { data: tableRows, error: null } : { data: null, error: { message: "unavailable" } };
+    }
+    return { data: null, error: { message: "unexpected" } };
+  });
 
   function makeStandardBars() {
-    // Sept hours -> Oct pivot = (12 + 6 + 9)/3 = 9 (missed in Oct)
-    // Oct hours -> Nov CMP = (5 + 3 + 4)/3 = 4
     const hours: PolygonAgg[] = [
       { t: nyClockToUtcMs(2026, 9, 10, 10, 0), o: 9, h: 12, l: 6, c: 9, v: 1000 },
       { t: nyClockToUtcMs(2026, 10, 10, 10, 0), o: 4, h: 5, l: 3, c: 4, v: 1000 },
@@ -478,12 +496,15 @@ describe("loadGainersLevels, loadDailyPart, and /api/chat/gainers/levels", () =>
   beforeEach(() => {
     vi.clearAllMocks();
     resetGainersLevelsCache();
+    tableRows = [{ ticker: "SMX" }, { ticker: "BOOM" }];
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     auth.mockResolvedValue(member);
+    admin.mockReturnValue({ rpc });
   });
 
   afterEach(() => {
+    resetGainersLevelsCache();
     vi.useRealTimers();
   });
 
@@ -506,30 +527,147 @@ describe("loadGainersLevels, loadDailyPart, and /api/chat/gainers/levels", () =>
 
     expect(r1).toEqual(r2);
     expect(r1.ok).toBe(true);
-    // Initial cold fetch: 1 hour + 1 day + 1 two-minute call = 3 calls
     expect(aggs).toHaveBeenCalledTimes(3);
-    // Verify 7-day 2-minute lookback (2026-11-06 - 7 days = 2026-10-30)
     expect(TWO_MIN_HISTORY_DAYS).toBe(7);
     expect(aggs).toHaveBeenCalledWith("SMX", 2, "minute", "2026-10-30", "2026-11-06");
 
-    // Within 60s -> served from full cache (0 new calls)
     vi.advanceTimersByTime(GAINERS_LEVELS_CACHE_TTL_MS - 1_000);
     const r3 = await loadGainersLevels("SMX");
     expect(r3).toEqual(r1);
     expect(aggs).toHaveBeenCalledTimes(3);
 
-    // At 60s -> ONLY 2-minute bars reload; hourly & daily stay cached for 60 minutes!
     vi.advanceTimersByTime(1_000);
     const r4 = await loadGainersLevels("SMX");
     expect(r4.ok).toBe(true);
     expect(aggs).toHaveBeenCalledTimes(4);
     expect(aggs.mock.calls[3].slice(0, 3)).toEqual(["SMX", 2, "minute"]);
 
-    // After 60 minutes -> daily part expires too, so all 3 calls run again
     vi.advanceTimersByTime(GAINERS_LEVELS_DAILY_TTL_MS);
     const r5 = await loadGainersLevels("SMX");
     expect(r5.ok).toBe(true);
     expect(aggs).toHaveBeenCalledTimes(7);
+  });
+
+  it("slow daily load times out for the first caller, finishes later, and the second caller gets levels from cache with no new daily fetch", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { hours, twoMin, daily } = makeStandardBars();
+    let resolveHours!: (bars: PolygonAgg[]) => void;
+    const calls: string[] = [];
+
+    const fetcher: AggsFetcher = async (_ticker, _mult, span) => {
+      calls.push(span);
+      if (span === "hour") {
+        return new Promise<PolygonAgg[]>((resolve) => {
+          resolveHours = resolve;
+        });
+      }
+      if (span === "day") return daily;
+      return twoMin;
+    };
+
+    const backgroundTasks: Promise<unknown>[] = [];
+    const firstPending = loadGainersLevels("SLOW1", {
+      fetchAggs: fetcher,
+      onBackground: (p) => backgroundTasks.push(p),
+    });
+
+    // At 12s, caller 1 times out; daily load is still in flight
+    await vi.advanceTimersByTimeAsync(GAINERS_LEVELS_TIMEOUT_MS);
+    const firstResult = await firstPending;
+    expect(firstResult).toEqual({ ok: false });
+    // Logged once (no duplicate inner timeout)
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    // Background task registered for route after()
+    expect(backgroundTasks).toHaveLength(1);
+    // No 15-second failure cached while daily load is still in flight
+    expect(gainersLevelsCacheStats().cacheSize).toBe(0);
+    expect(gainersLevelsCacheStats().dailyInFlightSize).toBe(1);
+
+    // Caller 2 joins the still-in-flight load at t=14s (zero new upstream calls)
+    vi.advanceTimersByTime(2_000);
+    const secondPending = loadGainersLevels("SLOW1", fetcher);
+    expect(calls).toEqual(["hour", "day", "minute"]);
+
+    // Daily load finishes at t=16s -> fills dailyCache and cache, resolves caller 2
+    vi.advanceTimersByTime(2_000);
+    resolveHours(hours);
+    const secondResult = await secondPending;
+    await Promise.all(backgroundTasks);
+
+    expect(secondResult.ok).toBe(true);
+    expect(calls).toEqual(["hour", "day", "minute"]);
+    expect(gainersLevelsCacheStats().dailyCacheSize).toBe(1);
+    expect(gainersLevelsCacheStats().dailyInFlightSize).toBe(0);
+    expect(gainersLevelsCacheStats().inFlightSize).toBe(0);
+
+    // Caller 3 arrives after completion -> served directly from cache with zero new calls
+    const thirdResult = await loadGainersLevels("SLOW1", fetcher);
+    expect(thirdResult).toEqual(secondResult);
+    expect(calls).toEqual(["hour", "day", "minute"]);
+
+    // After 60s full cache expires -> reloads ONLY 2-minute bars, still zero new daily fetch
+    vi.advanceTimersByTime(GAINERS_LEVELS_CACHE_TTL_MS);
+    const fourthResult = await loadGainersLevels("SLOW1", fetcher);
+    expect(fourthResult.ok).toBe(true);
+    expect(calls).toEqual(["hour", "day", "minute", "minute"]);
+    errSpy.mockRestore();
+  });
+
+  it("drops a hung daily/in-flight entry at the 60-second hard cap", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const neverResolving: AggsFetcher = () => new Promise(() => {});
+
+    const pending = loadGainersLevels("HUNG", neverResolving);
+    expect(gainersLevelsCacheStats().inFlightSize).toBe(1);
+    expect(gainersLevelsCacheStats().dailyInFlightSize).toBe(1);
+
+    // At 12s, caller times out with a single log, while daily load remains in flight
+    await vi.advanceTimersByTimeAsync(GAINERS_LEVELS_TIMEOUT_MS);
+    expect(await pending).toEqual({ ok: false });
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(gainersLevelsCacheStats().dailyInFlightSize).toBe(1);
+    expect(gainersLevelsCacheStats().inFlightSize).toBe(1);
+
+    // Just before 60s hard cap -> still held
+    await vi.advanceTimersByTimeAsync(GAINERS_LEVELS_HARD_CAP_MS - GAINERS_LEVELS_TIMEOUT_MS - 1_000);
+    expect(gainersLevelsCacheStats().dailyInFlightSize).toBe(1);
+
+    // At 60s hard cap -> hung entries are dropped so future requests can start fresh
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(gainersLevelsCacheStats().dailyInFlightSize).toBe(0);
+    expect(gainersLevelsCacheStats().inFlightSize).toBe(0);
+    expect(gainersLevelsCacheStats().dailyCacheSize).toBe(0);
+
+    // Next caller starts a fresh lookup and succeeds
+    const { hours, twoMin, daily } = makeStandardBars();
+    const workingFetcher: AggsFetcher = async (_ticker, _mult, span) => {
+      if (span === "hour") return hours;
+      if (span === "day") return daily;
+      return twoMin;
+    };
+    const recovered = await loadGainersLevels("HUNG", workingFetcher);
+    expect(recovered.ok).toBe(true);
+    errSpy.mockRestore();
+  });
+
+  it("releases inFlight and caches 15s failure when only the 2-minute fetch hangs past 12s", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { hours, daily } = makeStandardBars();
+    const hungTwoMin: AggsFetcher = async (_ticker, _mult, span) => {
+      if (span === "hour") return hours;
+      if (span === "day") return daily;
+      return new Promise(() => {});
+    };
+
+    const pending = loadGainersLevels("HUNG2", hungTwoMin);
+    await vi.advanceTimersByTimeAsync(GAINERS_LEVELS_TIMEOUT_MS);
+    expect(await pending).toEqual({ ok: false });
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(gainersLevelsCacheStats().dailyCacheSize).toBe(1);
+    expect(gainersLevelsCacheStats().dailyInFlightSize).toBe(0);
+    expect(gainersLevelsCacheStats().inFlightSize).toBe(0);
+    expect(gainersLevelsCacheStats().cacheSize).toBe(1);
+    errSpy.mockRestore();
   });
 
   it("handles a failed 2-minute call while the daily part stays cached, caching failure for 15s only", async () => {
@@ -546,12 +684,10 @@ describe("loadGainersLevels, loadDailyPart, and /api/chat/gainers/levels", () =>
       return twoMin;
     };
 
-    // Initial success warms dailyCache (60m) and cache (60s)
     const first = await loadGainersLevels("SMX", fetcher);
     expect(first.ok).toBe(true);
     expect(calls).toEqual(["hour", "day", "minute"]);
 
-    // Expire 60s full cache while dailyCache is still warm; fail 2-minute fetch
     vi.advanceTimersByTime(GAINERS_LEVELS_CACHE_TTL_MS);
     failTwoMin = true;
     const failed = await loadGainersLevels("SMX", fetcher);
@@ -559,13 +695,10 @@ describe("loadGainersLevels, loadDailyPart, and /api/chat/gainers/levels", () =>
     expect(calls).toEqual(["hour", "day", "minute", "minute"]);
     expect(errSpy).toHaveBeenCalled();
 
-    // Within 15s failure cache -> returns cached { ok: false } without hitting upstream
     vi.advanceTimersByTime(GAINERS_LEVELS_FAILURE_TTL_MS - 1_000);
-    const cachedFail = await loadGainersLevels("SMX", fetcher);
-    expect(cachedFail).toEqual({ ok: false });
+    expect(await loadGainersLevels("SMX", fetcher)).toEqual({ ok: false });
     expect(calls).toEqual(["hour", "day", "minute", "minute"]);
 
-    // After 15s failure cache -> retries ONLY 2-minute bars against cached daily part and recovers
     vi.advanceTimersByTime(1_000);
     failTwoMin = false;
     const recovered = await loadGainersLevels("SMX", fetcher);
@@ -594,12 +727,10 @@ describe("loadGainersLevels, loadDailyPart, and /api/chat/gainers/levels", () =>
     expect(failed).toEqual({ ok: false });
     expect(gainersLevelsCacheStats().dailyCacheSize).toBe(0);
 
-    // Within 15s -> failure is cached
     vi.advanceTimersByTime(GAINERS_LEVELS_FAILURE_TTL_MS - 1_000);
     expect(await loadGainersLevels("FAIL", fetcher)).toEqual({ ok: false });
     const callsAfterCachedFail = calls.length;
 
-    // After 15s -> retries daily part (was NOT cached for the hour) and succeeds
     vi.advanceTimersByTime(1_000);
     failHours = false;
     const recovered = await loadGainersLevels("FAIL", fetcher);
@@ -610,30 +741,27 @@ describe("loadGainersLevels, loadDailyPart, and /api/chat/gainers/levels", () =>
   });
 
   it("uses the newest 2-minute bar's New York date as sessionDay when there are no bars today (Sunday and 2:00 AM NY)", async () => {
-    // Only Friday 2026-11-06 bars exist; Thursday 2026-11-05 daily close is 4.30; Friday daily close is 5.00
-    const { hours, daily } = makeStandardBars();
-    // Bar 1 typical = (5.6 + 4.7 + 5.0) / 3 = 5.1; Bar 2 typical = (5.2 + 4.9 + 5.1) / 3 = 5.0667 -> VWAP = 5.0833
+    const { daily } = makeStandardBars();
     const fridayOnly: PolygonAgg[] = [
       { t: nyClockToUtcMs(2026, 11, 6, 4, 0), o: 4.8, h: 5.6, l: 4.7, c: 5.0, v: 100 },
       { t: nyClockToUtcMs(2026, 11, 6, 15, 58), o: 5.0, h: 5.2, l: 4.9, c: 5.1, v: 100 },
     ];
     mockPolygonData({ hours: [], twoMin: fridayOnly, daily });
 
-    // 1. Sunday 2026-11-08 10:00 AM ET
+    // Sunday 2026-11-08 10:00 AM ET
     vi.setSystemTime(Date.parse("2026-11-08T15:00:00Z"));
     const sunday = await loadGainersLevels("WKND");
     expect(sunday.ok).toBe(true);
     if (sunday.ok) {
       expect(sunday.price).toBe(5.1);
       expect(sunday.above.map((l) => [l.kind, l.price])).toEqual([["high", 5.6]]);
-      // Support: Friday VWAP (5.0833) and Thursday prevClose (4.30, NOT Friday's 5.00!)
-      expect(sunday.below.map((l) => [l.kind, l.price])).toEqual([
-        ["vwap", 5.0833],
-        ["prevClose", 4.3],
+      expect(sunday.below.map((l) => [l.kind, l.price, l.label])).toEqual([
+        ["vwap", 5.0833, "VWAP"],
+        ["prevClose", 4.3, "Previous close"],
       ]);
     }
 
-    // 2. Monday 2026-11-09 2:00 AM ET (EST = UTC-5 -> 07:00:00Z), before 4:00 AM pre-market
+    // Monday 2026-11-09 2:00 AM ET
     resetGainersLevelsCache();
     vi.setSystemTime(Date.parse("2026-11-09T07:00:00Z"));
     const earlyMon = await loadGainersLevels("EARLY");
@@ -641,39 +769,33 @@ describe("loadGainersLevels, loadDailyPart, and /api/chat/gainers/levels", () =>
     if (earlyMon.ok) {
       expect(earlyMon.price).toBe(5.1);
       expect(earlyMon.above.map((l) => [l.kind, l.price])).toEqual([["high", 5.6]]);
-      expect(earlyMon.below.map((l) => [l.kind, l.price])).toEqual([
-        ["vwap", 5.0833],
-        ["prevClose", 4.3],
+      expect(earlyMon.below.map((l) => [l.kind, l.price, l.label])).toEqual([
+        ["vwap", 5.0833, "VWAP"],
+        ["prevClose", 4.3, "Previous close"],
       ]);
     }
-    expect(hours.length).toBeGreaterThan(0);
   });
 
   it("changes cache key across New York midnight even within 60 seconds", async () => {
     mockPolygonData();
-    // 2026-11-06 23:59:50 EST (UTC-5) = 2026-11-07T04:59:50Z
     vi.setSystemTime(Date.parse("2026-11-07T04:59:50Z"));
     const beforeMidnight = await loadGainersLevels("MID");
     expect(beforeMidnight.ok).toBe(true);
     expect(aggs).toHaveBeenCalledTimes(3);
 
-    // Advance 20 seconds -> 2026-11-07 00:00:10 EST (still < 60s, but new NY day!)
     vi.advanceTimersByTime(20_000);
     const afterMidnight = await loadGainersLevels("MID");
     expect(afterMidnight.ok).toBe(true);
-    // Both daily part and 2-minute bars refetched under the new day's key
     expect(aggs).toHaveBeenCalledTimes(6);
   });
 
   it("enforces the 500-entry bound and drops other-day entries on prune", async () => {
     mockPolygonData();
 
-    // Seed 2 entries on previous NY day (2026-11-05)
     vi.setSystemTime(Date.parse("2026-11-05T15:00:00Z"));
     expect((await loadGainersLevels("OLD1")).ok).toBe(true);
     expect((await loadGainersLevels("OLD2")).ok).toBe(true);
 
-    // Move to 2026-11-06 and load 500 distinct tickers
     vi.setSystemTime(Date.parse("2026-11-06T15:00:00Z"));
     for (let i = 0; i < GAINERS_LEVELS_MAX_CACHE_ENTRIES; i++) {
       const sym = `T${String(i).padStart(4, "0")}`;
@@ -681,55 +803,19 @@ describe("loadGainersLevels, loadDailyPart, and /api/chat/gainers/levels", () =>
       expect(res.ok).toBe(true);
     }
 
-    // Both caches stay bounded at 500 and OLD1/OLD2 were pruned
     const stats = gainersLevelsCacheStats();
     expect(stats.cacheSize).toBe(GAINERS_LEVELS_MAX_CACHE_ENTRIES);
     expect(stats.dailyCacheSize).toBe(GAINERS_LEVELS_MAX_CACHE_ENTRIES);
 
-    // Loading one more evicts oldest entry so size remains 500
     expect((await loadGainersLevels("EXTRA")).ok).toBe(true);
     const afterExtra = gainersLevelsCacheStats();
     expect(afterExtra.cacheSize).toBe(GAINERS_LEVELS_MAX_CACHE_ENTRIES);
     expect(afterExtra.dailyCacheSize).toBe(GAINERS_LEVELS_MAX_CACHE_ENTRIES);
 
-    // Confirm OLD1 from 2026-11-05 was evicted: switching back to 2026-11-05 triggers fresh calls
     const callsBefore = aggs.mock.calls.length;
     vi.setSystemTime(Date.parse("2026-11-05T15:00:10Z"));
     await loadGainersLevels("OLD1");
     expect(aggs.mock.calls.length).toBe(callsBefore + 3);
-  });
-
-  it("times out after 12 seconds on a hung upstream fetch, logs console.error, and clears inFlight", async () => {
-    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const neverResolving: AggsFetcher = () => new Promise(() => {});
-
-    const pending = loadGainersLevels("HUNG", neverResolving);
-    expect(gainersLevelsCacheStats().inFlightSize).toBe(1);
-    expect(gainersLevelsCacheStats().dailyInFlightSize).toBe(1);
-
-    await vi.advanceTimersByTimeAsync(GAINERS_LEVELS_TIMEOUT_MS);
-    const result = await pending;
-
-    expect(result).toEqual({ ok: false });
-    expect(errSpy).toHaveBeenCalled();
-    expect(gainersLevelsCacheStats().inFlightSize).toBe(0);
-    expect(gainersLevelsCacheStats().dailyInFlightSize).toBe(0);
-    expect(gainersLevelsCacheStats().dailyCacheSize).toBe(0);
-
-    // Also test a hung 2-minute fetch when daily part succeeds immediately
-    const { hours, daily } = makeStandardBars();
-    const hungTwoMin: AggsFetcher = async (_ticker, _mult, span) => {
-      if (span === "hour") return hours;
-      if (span === "day") return daily;
-      return new Promise(() => {});
-    };
-
-    const pending2 = loadGainersLevels("HUNG2", hungTwoMin);
-    await vi.advanceTimersByTimeAsync(GAINERS_LEVELS_TIMEOUT_MS);
-    const result2 = await pending2;
-    expect(result2).toEqual({ ok: false });
-    expect(gainersLevelsCacheStats().inFlightSize).toBe(0);
-    errSpy.mockRestore();
   });
 
   it("uses Date.now() at store time for asOf and expiresAt", async () => {
@@ -746,11 +832,9 @@ describe("loadGainersLevels, loadDailyPart, and /api/chat/gainers/levels", () =>
     const result = await pending;
     expect(result.ok).toBe(true);
     if (result.ok) {
-      // asOf is at store time (NOW + 2000), not request start time (NOW)
       expect(result.asOf).toBe(new Date(NOW + 2_000).toISOString());
     }
 
-    // At NOW + 61_000 (59s after store), still cached; at NOW + 62_000 (60s after store), refetches
     const spyFetcher = vi.fn(slowFetcher);
     vi.advanceTimersByTime(59_000);
     const cached = await loadGainersLevels("SLOW", spyFetcher);
@@ -762,7 +846,7 @@ describe("loadGainersLevels, loadDailyPart, and /api/chat/gainers/levels", () =>
     await vi.advanceTimersByTimeAsync(2_000);
     const refreshed = await pendingRefresh;
     expect(refreshed.ok).toBe(true);
-    expect(spyFetcher).toHaveBeenCalledTimes(1); // Only 2-minute bars
+    expect(spyFetcher).toHaveBeenCalledTimes(1);
   });
 
   it("loadDailyPart shares one in-flight call per ticker:day", async () => {
@@ -785,7 +869,7 @@ describe("loadGainersLevels, loadDailyPart, and /api/chat/gainers/levels", () =>
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
-  it("GET /api/chat/gainers/levels enforces auth, strict ticker validation, no-store header, and returns computed levels", async () => {
+  it("GET /api/chat/gainers/levels enforces auth, strict ticker validation, Gainers Table membership, and no-store header", async () => {
     const get = (query: string) => GET(new NextRequest(`https://chat.test/api/chat/gainers/levels${query}`));
 
     auth.mockResolvedValueOnce({ ok: false, status: 401, error: "sign_in_required" });
@@ -800,6 +884,21 @@ describe("loadGainersLevels, loadDailyPart, and /api/chat/gainers/levels", () =>
     expect((await get("?ticker=BRK-B")).status).toBe(400);
     expect(aggs).not.toHaveBeenCalled();
 
+    // Ticker NOT on today's Gainers Table -> 404 { ok: false } without calling Polygon
+    const missing = await get("?ticker=AAPL");
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get("cache-control")).toContain("no-store");
+    expect(await missing.json()).toEqual({ ok: false });
+    expect(rpc).toHaveBeenCalledWith("chat_gainers_table", { p_day: "2026-11-06" });
+    expect(aggs).not.toHaveBeenCalled();
+
+    // Gainers table unavailable -> 503 without calling Polygon
+    tableRows = null;
+    expect((await get("?ticker=SMX")).status).toBe(503);
+    expect(aggs).not.toHaveBeenCalled();
+    tableRows = [{ ticker: "SMX" }, { ticker: "BOOM" }];
+
+    // Valid ticker on today's Gainers Table
     mockPolygonData();
     const res = await get("?ticker=SMX");
     expect(res.status).toBe(200);
