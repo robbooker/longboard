@@ -1,0 +1,523 @@
+/* Superstar Shorts: theme-aware card radar using --chat-* tokens for light & dark themes. */
+
+.root {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 20px 24px;
+  overflow-y: auto;
+  color: var(--chat-text);
+  font: 400 14px/1.45 var(--chat-font-ui, system-ui, sans-serif);
+}
+
+.compact {
+  padding: 10px 12px 16px;
+  gap: 10px;
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--chat-line);
+}
+
+.titleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  color: var(--chat-text);
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--chat-muted);
+}
+
+.dayLabel {
+  font-weight: 600;
+  color: var(--chat-text);
+}
+
+.updated {
+  font-variant-numeric: tabular-nums;
+}
+
+.refreshBtn {
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid var(--chat-line);
+  border-radius: 8px;
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  font: 600 13px/1.2 var(--chat-font-ui, system-ui, sans-serif);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.refreshBtn:hover:not(:disabled) {
+  background: var(--chat-palm-soft);
+  border-color: var(--chat-palm);
+}
+
+.refreshBtn:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 2px;
+}
+
+.refreshBtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.stateMessage {
+  margin: 10px 0;
+  color: var(--chat-muted);
+  font-size: 14px;
+}
+
+.stateBox {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--chat-line);
+  border-radius: 12px;
+  background: var(--chat-panel);
+}
+
+.emptyState {
+  padding: 24px 18px;
+  border: 1px dashed var(--chat-line);
+  border-radius: 12px;
+  background: var(--chat-panel);
+  text-align: center;
+}
+
+.emptyTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--chat-muted);
+}
+
+.priorDayBanner {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 14px;
+  border: 1px solid var(--chat-line);
+  border-radius: 10px;
+  background: var(--chat-panel-raised);
+}
+
+.priorDayNotice {
+  margin: 0;
+  font-size: 13px;
+  color: var(--chat-muted);
+}
+
+.priorDayHeading {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--chat-text);
+}
+
+/* Container queries decide column count inside the chat page, Quad/Six panes, and standalone route */
+.grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+@container (min-width: 680px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 1080px) {
+  .grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--chat-line);
+  border-radius: 14px;
+  background: var(--chat-panel);
+  box-shadow: 0 3px 12px var(--chat-shadow, rgba(0, 0, 0, 0.12));
+  min-width: 0;
+}
+
+/* 200%+ Superstar tier: strongest visual treatment in both light and dark themes */
+.cardSuperstar {
+  border-color: #16a34a;
+  border-top: 4px solid #16a34a;
+  box-shadow:
+    0 0 0 1px rgba(22, 163, 74, 0.4),
+    0 8px 22px var(--chat-shadow, rgba(0, 0, 0, 0.18));
+}
+
+/* 100%+ Watch tier: quieter card border */
+.cardWatch {
+  border-color: var(--chat-line);
+}
+
+/* Other tier: plain card */
+.cardOther {
+  border-color: var(--chat-line);
+}
+
+.cardTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.identity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tickerRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.ticker {
+  margin: 0;
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1.1;
+  color: var(--chat-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.country {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid var(--chat-line);
+  border-radius: 999px;
+  background: var(--chat-panel-raised);
+  color: var(--chat-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.companyName {
+  margin: 2px 0 0;
+  color: var(--chat-muted);
+  font-size: 12.5px;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tierCol {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+  text-align: right;
+}
+
+/* Filled solid accent badge with crisp white text for 200%+ Superstar tier */
+.badgeSuperstar {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid #15803d;
+  border-radius: 999px;
+  background: #15803d;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+/* Quieter outlined badge for 100%+ Watch tier */
+.badgeWatch {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border: 1px solid var(--chat-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--chat-muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.exactUp {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--chat-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pricesRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--chat-line);
+  border-radius: 10px;
+  background: var(--chat-panel-raised);
+}
+
+.priceBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.priceLabel {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--chat-muted);
+}
+
+.priceValue {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--chat-text);
+  font-family: var(--chat-font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.alertTime,
+.dayRange {
+  font-size: 11.5px;
+  color: var(--chat-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Meter (compact vertical rhythm) */
+.meterBlock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px;
+}
+
+.gaugeBox {
+  width: 100%;
+  max-width: 268px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.gaugeSvg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.svgLabelCenter {
+  fill: var(--chat-text);
+  font-size: 10px;
+  font-weight: 700;
+  font-family: var(--chat-font-ui, system-ui, sans-serif);
+}
+
+.svgLabelStop {
+  fill: var(--chat-success, #169854);
+  font-size: 9.5px;
+  font-weight: 700;
+  font-family: var(--chat-font-mono, ui-monospace, monospace);
+}
+
+.emptyTrack {
+  stroke: var(--chat-line);
+  opacity: 0.95;
+}
+
+.tickMinor {
+  stroke: var(--chat-muted);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.tickCenter {
+  stroke: var(--chat-text);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+
+.tickStop {
+  stroke: var(--chat-success, #169854);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.needle {
+  fill: var(--chat-text);
+}
+
+.pivot {
+  fill: var(--chat-text);
+  stroke: var(--chat-panel);
+  stroke-width: 1.75;
+}
+
+.pivotPin {
+  fill: var(--chat-panel);
+}
+
+.scaleRow {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--chat-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.scaleLeft {
+  text-align: left;
+  flex-shrink: 0;
+}
+
+.scaleRight {
+  text-align: right;
+  font-weight: 600;
+  color: var(--chat-success, #169854);
+}
+
+.meterStatus {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.statusPositive {
+  color: var(--chat-success, #169854);
+}
+
+.statusNegative {
+  color: var(--chat-error, #d94841);
+}
+
+.statusNeutral {
+  color: var(--chat-text);
+}
+
+.statusMuted {
+  color: var(--chat-muted);
+  font-weight: 500;
+}
+
+.meterLegend {
+  margin: 0;
+  font-size: 11px;
+  color: var(--chat-muted);
+  text-align: center;
+  line-height: 1.3;
+}
+
+/* Facts row */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--chat-line);
+}
+
+.factItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.factItem dt {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--chat-muted);
+  line-height: 1.25;
+}
+
+.factItem dd {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--chat-text);
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 420px) {
+  .facts {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+
+  .factItem {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .factItem dd {
+    text-align: right;
+  }
+}

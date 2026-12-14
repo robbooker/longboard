@@ -24,6 +24,8 @@ const ReaderPane = dynamic(() => import("../../reader/ReaderPane"), { ssr: false
 const TradingDesk = dynamic(() => import("../tradingDesk/TradingDesk"), { ssr: false });
 // #528: Gainer Balloons on a pane or card (its three.js scene is a further download, made when shown).
 const GainerBalloons = dynamic(() => import("../balloons/GainerBalloons"), { ssr: false });
+// Superstar Shorts (admins only) on a pane or card.
+const SuperstarShorts = dynamic(() => import("../superstar/SuperstarShorts"), { ssr: false });
 
 /** Everything a card body gets from the view around it. */
 export type CardBodyProps = {
@@ -139,11 +141,21 @@ function BalloonsAppBody({ active, visible }: Pick<CardBodyProps, "active" | "vi
   );
 }
 
+function SuperstarShortsAppBody({ visible }: Pick<CardBodyProps, "visible">) {
+  const { theme, palette } = useChatTheme();
+  return (
+    <div className={`${publicStyles.page} ${styles.superstar}`} data-theme={theme} data-palette={palette} data-card-superstar>
+      <SuperstarShorts compact visible={visible} />
+    </div>
+  );
+}
+
 /** #406 How each app (lib/chatApps.ts) draws on a Six card or a Quad pane. */
 export const APP_COMPONENTS: Record<ChatAppId, ComponentType<Pick<CardBodyProps, "active" | "visible">>> = {
   reader: ReaderAppBody,
   "trading-desk": TradingDeskAppBody,
   balloons: BalloonsAppBody,
+  superstar: SuperstarShortsAppBody,
 };
 
 function AppCardBody({ source, active, visible }: CardBodyProps) {
