@@ -219,8 +219,8 @@ const ROUTE_CASES = [
   },
 ] as const;
 
-describe("app/api/trading-desk/tradezero/locates/* auth, origin, seal persistence, and owner-only gate", () => {
-  it("refuses cross-origin (403), signed-out (401), admin (403), member (403), API token (403), and agent token (403) on all four routes with zero relay calls", async () => {
+describe("app/api/trading-desk/tradezero/locates/* auth, origin, seal persistence, and owner-and-admin gate", () => {
+  it("refuses cross-origin (403), signed-out (401), admin API token (403), member (403), API token (403), and agent token (403) on all four routes with zero relay calls", async () => {
     for (const rc of ROUTE_CASES) {
       originAllowedMock.mockReturnValueOnce(false);
       const rOrigin = await rc.handler(makeReq(rc.url, rc.body));
@@ -231,9 +231,10 @@ describe("app/api/trading-desk/tradezero/locates/* auth, origin, seal persistenc
       const rSignedOut = await rc.handler(makeReq(rc.url, rc.body));
       expect(rSignedOut.status, `${rc.name} signed-out`).toBe(401);
 
-      requireChatUserMock.mockResolvedValueOnce(adminAuth());
+      // Rob 12-14: admins may use locates on their own signed-in browser, never through an API token.
+      requireChatUserMock.mockResolvedValueOnce({ ...adminAuth(), apiToken: true });
       const rAdmin = await rc.handler(makeReq(rc.url, rc.body));
-      expect(rAdmin.status, `${rc.name} admin`).toBe(403);
+      expect(rAdmin.status, `${rc.name} admin API token`).toBe(403);
 
       requireChatUserMock.mockResolvedValueOnce(memberAuth());
       const rMember = await rc.handler(makeReq(rc.url, rc.body));
