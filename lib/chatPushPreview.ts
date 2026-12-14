@@ -87,6 +87,7 @@ type ChatPushPreviewInput = {
   room?: unknown;
   category?: unknown;
   hasAttachments?: unknown;
+  pick?: unknown;
 };
 const PRIVATE_NOTIFICATION = { title: "Rob Booker Chat", body: "You have a new chat notification." };
 /** Only existing push categories get contextual labels; unrecognized metadata stays generic. */
@@ -137,8 +138,41 @@ export function gainersPushText(value: unknown): string {
   const move = alert[2].startsWith("-") || alert[2].startsWith("+") ? alert[2] : `+${alert[2]}`;
   return pushPreviewText(`${alert[1]} ${move}${session ? ` · ${session}` : ""}`, 40);
 }
+function finiteNumber(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+/**
+ * Stock Club picks are public market alerts, so they show whatever the preview setting.
+ * Formats "<TICKER> $<price> · up <N>%" from the saved pick, falling back to "New stock: <TICKER>"
+ * when price is missing. No advice wording.
+ */
+export function clubPickPushText(value: unknown): string {
+  const obj =
+    value && typeof value === "object"
+      ? (value as { ticker?: unknown; price?: unknown; changePct?: unknown })
+      : null;
+  const rawTicker = typeof obj?.ticker === "string" ? obj.ticker.trim().toUpperCase() : "";
+  const ticker = /^[A-Z][A-Z0-9. ]{0,11}$/.test(rawTicker) ? rawTicker : "";
+  if (!ticker) return "New stock pick.";
+  const price = finiteNumber(obj?.price);
+  if (price === null || price <= 0) return `New stock: ${ticker}`;
+  const digits = price < 1 ? 4 : 2;
+  const priceText = `$${price.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+  const changePct = finiteNumber(obj?.changePct);
+  if (changePct === null) return `${ticker} ${priceText}`;
+  const rounded = Math.round(Math.abs(changePct) * 10) / 10;
+  if (rounded === 0) return `${ticker} ${priceText}`;
+  const pctText = rounded.toLocaleString("en-US", { maximumFractionDigits: 1 });
+  return `${ticker} ${priceText} · ${changePct > 0 ? "up" : "down"} ${pctText}%`;
+}
 export function chatPushNotification(input: ChatPushPreviewInput): { title: string; body: string } {
   if (input.kind === "gainers") return { title: "Gainers", body: gainersPushText(input.body) };
+  if (input.kind === "club_pick") return { title: "Booker Stock Club", body: clubPickPushText(input.pick) };
   if (input.preview !== "sender" && input.preview !== "message") return { ...PRIVATE_NOTIFICATION };
   if (input.kind === "room" && input.room === "options-alerts") {
     return {

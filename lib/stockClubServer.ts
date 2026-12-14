@@ -205,7 +205,19 @@ export async function postPick(db: SupabaseClient, pick: ClubPick): Promise<{ po
     p_data: pick,
   });
   if (error) throw new Error(error.message.includes("longboard_chat_paused") ? "room_paused" : "club_unavailable");
-  return data as { posted: boolean; messageId?: string; reason?: string };
+  const result = data as { posted: boolean; messageId?: string; reason?: string };
+  if (result.posted && result.messageId) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const queued = await db.rpc("queue_chat_club_pick_push", { p_message_id: result.messageId });
+        if (!queued.error) break;
+        if (attempt === 1) console.error("stock-club pick push queue failed:", queued.error.message);
+      } catch (e) {
+        if (attempt === 1) console.error("stock-club pick push queue failed:", e instanceof Error ? e.message : "unknown");
+      }
+    }
+  }
+  return result;
 }
 
 /**
