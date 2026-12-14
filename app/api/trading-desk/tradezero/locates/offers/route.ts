@@ -1,5 +1,5 @@
 // Polls coalesced TradeZero short locate offers (and optional inventory) for a member's quote id.
-// POST body keeps accountId out of URLs. Owner-only during rollout.
+// POST body keeps accountId out of URLs. Owner and admins, each on their own browser and connection.
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
