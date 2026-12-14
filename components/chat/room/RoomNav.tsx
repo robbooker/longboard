@@ -87,6 +87,8 @@ export type RoomNavProps = {
   isAdmin: boolean;
   /** #563: whether live video is configured on the server (passed from PublicChat). */
   stageVideo?: boolean;
+  /** Server-verified chat owner who may open the browser Studio. */
+  studioHost?: boolean;
   canLinkShortScout: boolean;
   hasShortScoutSignIn?: boolean;
   roomCounts: Partial<Record<ChatRoom, number>> | undefined;
@@ -164,6 +166,7 @@ function RoomNav({
   allowedRooms,
   isAdmin,
   stageVideo = false,
+  studioHost = false,
   canLinkShortScout,
   hasShortScoutSignIn = false,
   roomCounts,
@@ -341,7 +344,14 @@ function RoomNav({
           Back to chat →
         </button>
       )}
-      {isAdmin && !popout && <GoLiveNav memberId={member?.id} stageVideo={stageVideo} />}
+      {isAdmin && !popout && (
+        <GoLiveNav
+          memberId={member?.id}
+          stageVideo={stageVideo}
+          studioHost={studioHost}
+          allowedRooms={allowedRooms}
+        />
+      )}
       {member && (
         <ChatPins
           key={`pins:${member.id}`}

@@ -175,6 +175,9 @@
 .scrub[data-off] .scrubKnob { display: none; }
 /* #502: the admin's "Live video" card (start, stream address and key, end). */
 .broadcast { display: flex; flex: none; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--stage-accent-line); border-radius: var(--stage-radius); background: var(--stage-panel-2); }
+.broadcastStudio { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--stage-line); }
+.broadcastStudioLink { display: inline-flex; min-height: 44px; align-items: center; padding: 0 16px; border: 1px solid var(--stage-accent-line); border-radius: 8px; background: var(--stage-accent-fill); color: var(--stage-on-accent); font-size: 13px; font-weight: 700; text-decoration: none; }
+.broadcastStudioLink:hover { color: var(--stage-on-accent); filter: brightness(1.06); }
 .broadcastState { color: var(--stage-text-2); font-size: 12px; }
 .broadcastState[data-live] { color: var(--stage-positive); font-weight: 600; }
 .broadcastRow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

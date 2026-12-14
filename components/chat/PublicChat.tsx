@@ -290,6 +290,8 @@ export type PublicChatProps = {
   stageMode?: boolean;
   /** #502: live video is set up on this server (LiveKit). Off: no status is ever asked and members see no change. */
   stageVideo?: boolean;
+  /** Server-verified chat owner who may host in the browser Studio (never true for other admins, tokens, or agents). */
+  studioHost?: boolean;
   room: ChatRoom;
   popout: boolean;
   fontVariableClass: string;
@@ -329,6 +331,7 @@ function PublicChatContent({
   isAdmin = false,
   stageMode = false,
   stageVideo = false,
+  studioHost = false,
   apps,
   developerAccess = false,
   canUseDms = true,
@@ -2868,6 +2871,7 @@ function PublicChatContent({
             presenceReady={presenceReady}
             chatterCount={chatterCount}
             admin={stageAdmin}
+            studioHost={studioHost && isStageRoom(room) && allowedRooms.includes(room)}
             video={stageVideoHere}
             stageState={stage.state}
             gainers={allowedRooms.includes("gainers")}
@@ -2911,6 +2915,7 @@ function PublicChatContent({
             allowedRooms={allowedRooms}
             isAdmin={isAdmin}
             stageVideo={stageVideo}
+            studioHost={studioHost}
             canLinkShortScout={canLinkShortScout}
             hasShortScoutSignIn={hasShortScoutSignIn}
             roomCounts={roomBadges}
