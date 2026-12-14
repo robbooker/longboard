@@ -268,7 +268,10 @@ try{
 
  // 7. Step 2, a reply: merged into Alice's open thread from the row (no thread read, no catch-up);
  // only the reply count it moves is re-read. Mallory (kill switch) re-reads the thread.
- await sleep(500);t=Date.now();
+ // Wait for any post-delete thread-counts reads to go quiet before starting step 7's clock.
+ let quietAt=Date.now(),seenCounts=counts('alice',0).length;
+ await waitFor(()=>{const n=counts('alice',0).length;if(n!==seenCounts){seenCounts=n;quietAt=Date.now();}return Date.now()-quietAt>=500*SCALE;},15000*SCALE,'post-delete reply counts quiet');
+ t=Date.now();
  const reply=await send(bob,`Live reply ${crypto.randomUUID().slice(0,6)}`,root.id);
  await inPanel(alice,reply.id);await inPanel(mallory,reply.id);
  await alice.waitForFunction(id=>/(^|\D)1 repl/.test(document.getElementById(`chat-message-${id}`)?.textContent??''),{timeout:15000*SCALE},root.id);
