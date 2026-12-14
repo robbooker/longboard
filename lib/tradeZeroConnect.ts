@@ -49,13 +49,14 @@ export function canTradeTradeZero(
 
 /**
  * Single gate for short locates on the Trading Desk.
- * Owner-only during rollout (never admins, members, bots, personal API tokens, or agents).
+ * Rob 12-14: the owner and any admin, each on their own signed-in browser with their own connection
+ * (same audience as canTradeTradeZero). Never members, bots, personal API tokens, or agents.
  */
 export function canUseTradeZeroLocates(
   auth: OwnerCheckAuth,
   env: Record<string, string | undefined> = process.env,
 ): boolean {
-  return isChatOwner(auth, env);
+  return canConnectTradeZero(auth, env);
 }
 
 export function parseTradeZeroEnv(value: string | null | undefined): TradeZeroEnv | null {

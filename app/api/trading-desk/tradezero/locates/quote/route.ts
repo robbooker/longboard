@@ -1,4 +1,4 @@
-// Requests a TradeZero short locate quote via the fixed-IP relay (owner-only during rollout).
+// Requests a TradeZero short locate quote via the fixed-IP relay (owner and admins, own browser).
 // Checks origin, browser auth, owner gate, connection binding, live accountType, cooldowns, and ETB.
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
