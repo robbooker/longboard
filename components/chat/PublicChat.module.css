@@ -1061,7 +1061,7 @@
 .searchTab:focus-visible { outline:2px solid var(--chat-palm); outline-offset:2px; }
 @media(max-width:540px) { .roomTabs>span { display:none; } .searchTab { margin-left:auto; } }
 
-.searchPane:not([hidden]) { display:flex; flex:1; min-height:0; }
+.searchPane:not([hidden]) { display:flex; flex:1; min-width:0; min-height:0; }
 
 .roomPane:not([hidden]) { display:flex; flex-direction:column; flex:1; min-height:0; }
 
