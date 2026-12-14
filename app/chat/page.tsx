@@ -21,7 +21,7 @@ import { createChatAdminClient } from "@/lib/chatAdmin";
 import { shortScoutProfileState } from "@/lib/chatShortScoutProfile";
 import { bookerTitle } from "@/lib/bookerTitle";
 import { hasDeveloperAccess } from "@/lib/chatDeveloperAccess";
-import { readStudioLive, studioMembersEnabled, studioWatchAllowed } from "@/lib/studioServer";
+import { readStudioLive, studioHostAllowed, studioMembersEnabled, studioWatchAllowed } from "@/lib/studioServer";
 
 export const metadata: Metadata = {
   title: bookerTitle(),
@@ -145,6 +145,7 @@ export default async function ChatPage({
         // #502: live video is set up (LiveKit). Only then does a page ask whether its room is live;
         // without it nothing is asked and a member's page is as it was. No key or address is passed.
         stageVideo={!!stageVideoConfig()}
+        studioHost={studioHostAllowed(auth)}
         apps={await chatAppsFor(auth)}
         developerAccess={await developerAccess}
         key={auth.user.id}

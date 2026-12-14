@@ -8,6 +8,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { CHAT_STAGE_EVENT, parseStageState, type ChatStageEventDetail, type StageState } from "@/lib/chatStageLive";
 import type { ChatRoom } from "@/lib/publicChat";
+import { isStudioRoom } from "@/lib/studio";
 import styles from "./StageMode.module.css";
 
 type Broadcast = { state: StageState; address?: string; streamKey?: string; extra?: number };
@@ -59,11 +60,14 @@ function CopyButton({ value, name }: { value: string; name: string }) {
 export default function StageBroadcastPanel({
   room,
   live,
+  studioHost = false,
   onChanged,
 }: {
   room: ChatRoom;
   /** The room is live: StreamYard is broadcasting to it. */
   live: boolean;
+  /** Server-verified chat owner on an accessible Studio room: shows the browser Studio link above StreamYard. */
+  studioHost?: boolean;
   /** After the room's key was made or reset: ask the room's status again. */
   onChanged: () => void;
 }) {
@@ -152,6 +156,14 @@ export default function StageBroadcastPanel({
           </span>
         )}
       </div>
+      {studioHost && isStudioRoom(room) && (
+        <div className={styles.broadcastStudio} data-stage-studio-cta>
+          <a href={`/chat/studio?room=${room}`} className={styles.broadcastStudioLink} data-stage-studio-link>
+            Go live from this browser
+          </a>
+          <p className={styles.newsNote}>Or broadcast from StreamYard with the address and key below.</p>
+        </div>
+      )}
       {!ready ? (
         !error && (
           <p className={styles.newsNote} role="status">

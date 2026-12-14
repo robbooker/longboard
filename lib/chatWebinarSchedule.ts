@@ -1,4 +1,4 @@
-import type { StageState } from "./chatStageLive";
+import { isStageRoom, type StageState } from "./chatStageLive";
 import type { ChatRoom } from "./publicChat";
 
 export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
@@ -117,4 +117,15 @@ export function webinarStatusMark(state: StageState | undefined): WebinarStatusM
 /** Host stage link for a webinar room (same tab). */
 export function webinarHostHref(slug: ChatRoom): string {
   return `/chat?room=${slug}&stage=1`;
+}
+
+/**
+ * Go-live link for a webinar room: opens the browser Studio when available to the signed-in owner
+ * (`studio: true` for a Studio room), and otherwise keeps the StreamYard stage link.
+ */
+export function webinarGoLiveHref(slug: ChatRoom, options?: { studio?: boolean }): string {
+  if (options?.studio && isStageRoom(slug)) {
+    return `/chat/studio?room=${slug}`;
+  }
+  return webinarHostHref(slug);
 }

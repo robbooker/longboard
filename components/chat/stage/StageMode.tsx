@@ -62,6 +62,7 @@ export default function StageMode({
   presenceReady,
   chatterCount,
   admin,
+  studioHost = false,
   video,
   stageState,
   hostOnScreen,
@@ -76,6 +77,8 @@ export default function StageMode({
   chatterCount: number;
   /** A chat admin: the preview's sample panels and the room's stream address and key. */
   admin: boolean;
+  /** The chat owner on a Studio room they can access: shows the browser Studio link at the top of the broadcast card. */
+  studioHost?: boolean;
   /** Live video is set up on the server (LiveKit). */
   video: boolean;
   /** The room's live video as the server last said. */
@@ -282,7 +285,12 @@ export default function StageMode({
           onFeed={setFeed}
         />
         {admin && video && (
-          <StageBroadcastPanel room={room} live={feed.live || stageState === "live"} onChanged={onStageRefresh} />
+          <StageBroadcastPanel
+            room={room}
+            live={feed.live || stageState === "live"}
+            studioHost={studioHost}
+            onChanged={onStageRefresh}
+          />
         )}
         {admin && (
           <div className={styles.chapters}>
