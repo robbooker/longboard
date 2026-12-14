@@ -49,7 +49,7 @@ export default function WebinarLanding({
               <p className={styles.heroLead}>
                 60% of U.S. workers expect AI to eliminate more jobs than it creates. Meanwhile,
                 Wall Street’s algorithms have turned the S&amp;P 500 into a meat grinder. On
-                Wednesday, I’m going to show you the one corner of the stock market that’s still too
+                Friday, I’m going to show you the one corner of the stock market that’s still too
                 small, too messy, and too human for the robots to ruin—and how we trade it in under
                 two hours a day.
               </p>
@@ -114,7 +114,7 @@ export default function WebinarLanding({
           </div>
         </section>
 
-        {/* Section 3: What We're Covering Live on Wednesday */}
+        {/* Section 3: What We're Covering Live on Friday */}
         <section className={`${styles.section} ${styles.sectionTint}`} aria-labelledby="webinar-breakdown-heading">
           <div className={styles.sectionWide}>
             <p className={styles.kicker}>In this briefing</p>
@@ -164,7 +164,7 @@ export default function WebinarLanding({
           </h2>
           <div className={styles.filterGrid}>
             <div className={`${styles.filterCard} ${styles.filterYes}`}>
-              <h3 className={styles.filterCardTitle}>Show up on Wednesday if:</h3>
+              <h3 className={styles.filterCardTitle}>Show up on Friday if:</h3>
               <ul className={`${styles.filterList} ${styles.checkList}`}>
                 <li>
                   You want a realistic, rules-based framework for trading volatile small-cap stocks

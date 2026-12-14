@@ -874,7 +874,7 @@ describe("GET /api/admin/webinar-registrations", () => {
     expect(parsed.webinar).toEqual({
       slug: "second-paycheck",
       title: 'The "Second Paycheck" Protocol',
-      startsAtIso: "2026-12-16T17:00:00Z",
+      startsAtIso: "2026-12-18T17:00:00Z",
     });
     expect(parsed.summary.totals).toEqual({
       registered: 1,
@@ -940,7 +940,7 @@ describe("Admin UI component, accessibility, & server-only boundaries", () => {
           webinar: {
             slug: "second-paycheck",
             title: 'The "Second Paycheck" Protocol',
-            startsAtIso: "2026-12-16T17:00:00Z",
+            startsAtIso: "2026-12-18T17:00:00Z",
           },
           summary: {
             totals: {
