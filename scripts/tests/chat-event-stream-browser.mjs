@@ -359,18 +359,12 @@ try{
 
  // 5. The connection drops; a message sent meanwhile is fetched after the reconnect. Step 2: the
  // reconnect re-reads none of the room's readers (Mallory, dropped alongside, re-reads them all).
- // Let Alice finish step 12b's catch-up, reopen, and initial reaction read for `reopenRow` before
- // dropping her socket, so `reopenRow` cannot arrive or read its reactions for the first time after reconnect.
+ // Let Alice finish step 12b's catch-up and reopen before dropping her socket, so the reopen cannot
+ // arrive after the reconnect. Her log is left where step 10 put it (not at its end): with the newest
+ // rows on screen, a message arriving re-reads the reactions of every row in view, which this step counts.
  await shown(alice,reopenText);
  await waitFor(async()=>!await pausedNow(alice),15000*SCALE,'the reopen reaches Alice before disconnect');
  await alice.waitForSelector(`[role="log"] [data-reaction-message="${reopenRow.id}"]`,{timeout:15000*SCALE});
- // Put Alice's log at its end, where the missed message will be added. Step 10 left it centred on an
- // older message, so the arrival scrolled rows into view for the first time and their first reaction
- // read was counted as a re-read. At the end, nothing older can come into view when a message arrives.
- await alice.evaluate(()=>{const log=document.querySelector('[role="log"]');let el=log;while(el&&el.scrollHeight<=el.clientHeight+1)el=el.parentElement;(el??log).scrollTop=(el??log).scrollHeight;log.lastElementChild?.scrollIntoView({block:'end'});});
- await waitFor(()=>reactionReads('alice',0).some(r=>r.ids.includes(reopenRow.id)),15000*SCALE,'Alice reads Open again reactions before disconnect');
- // Reads started by that scroll finish before the drop, so none of them lands after the reconnect.
- await waitFor(()=>{const last=reactionReads('alice',0).at(-1);return !last||Date.now()-last.at>=750*SCALE;},15000*SCALE,'Alice\'s reaction reads go quiet before disconnect');
  await sleep(500*SCALE);t=Date.now();
  const beforeDrop=Math.max(...reads.get('alice').filter(r=>/after=/.test(r.path)).map(r=>Number(r.path.split('after=')[1])),0);
  const dropped=new Set([...conns.values()].filter(c=>c.page===alice||c.page===mallory));
