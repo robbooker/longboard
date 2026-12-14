@@ -908,7 +908,7 @@ try {
   await p.click('[data-locates-accepted-dismiss]');
   await p.waitForFunction(() => document.querySelector('[data-locates-accepted]') === null);
 
-  // Final assertion over ALL recorded requests across the entire run.
+  // Final assertion over ALL recorded desktop requests across scenarios 1-11.
   const allAccepts = state.allRequests.filter((r) => r.path === '/api/trading-desk/tradezero/locates/accept');
   const acceptsFor = (qId) => allAccepts.filter((r) => r.body?.quoteReqId === qId);
   assert.equal(acceptsFor('rbl-q4').length, 1, 'scenario 4 sent exactly one accept request');
@@ -917,9 +917,438 @@ try {
   assert.equal(acceptsFor('rbl-q10').length, 1, 'scenario 10 (unmount not_confirmed) sent exactly one accept request');
   assert.equal(acceptsFor('rbl-q11').length, 1, 'scenario 11 (unmount accepted) sent exactly one accept request');
   assert.equal(allAccepts.length, 5, 'total accept requests across all scenarios');
+  const desktopAcceptBody = acceptsFor('rbl-q4')[0].body;
+
+  // 12. Phone & narrow-pane layout + accidental-tap safety pass at 390x844, 320x640, and 600x844:
+  //     no element inside [data-desk-locates] extends past the viewport right edge, no horizontal
+  //     page scroll, Accept button >= 44px tall, Confirm sits >= 12px clear of Accept's old rect
+  //     (second clicks at Accept's old centre and bottom edge send NO accept request), confirm
+  //     buttons comfortable & separated, reason row and inventory readable, and Accept -> Confirm
+  //     sends one request with the desktop body.
+  const assertNoLocatesOverflow = async (vp, stageLabel) => {
+    const check = await p.evaluate((vw) => {
+      const se = document.scrollingElement;
+      const root = document.querySelector('[data-desk-locates]');
+      const offenders = [];
+      if (root) {
+        for (const el of root.querySelectorAll('*')) {
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 && r.height === 0) continue;
+          if (r.right > vw + 0.5 || r.left < -0.5) {
+            offenders.push({
+              tag: el.tagName,
+              cls: String(el.className || ''),
+              left: Math.round(r.left * 10) / 10,
+              right: Math.round(r.right * 10) / 10,
+              width: Math.round(r.width * 10) / 10,
+            });
+          }
+        }
+      }
+      return {
+        scrollWidth: se.scrollWidth,
+        clientWidth: se.clientWidth,
+        hasRoot: Boolean(root),
+        offenders,
+      };
+    }, vp.width);
+    assert.ok(check.hasRoot, `${vp.width}x${vp.height} ${stageLabel}: [data-desk-locates] mounted`);
+    assert.ok(
+      check.scrollWidth <= check.clientWidth + 1,
+      `${vp.width}x${vp.height} ${stageLabel}: horizontal page scroll (${check.scrollWidth} > ${check.clientWidth} + 1)`,
+    );
+    assert.deepEqual(
+      check.offenders,
+      [],
+      `${vp.width}x${vp.height} ${stageLabel}: elements inside [data-desk-locates] extended past viewport`,
+    );
+  };
+
+  const assertRectFits = (rect, vw, label) => {
+    assert.ok(rect.width > 0 && rect.height > 0, `${label} must be visible (${rect.width}x${rect.height})`);
+    assert.ok(rect.left >= -0.5, `${label} left (${rect.left}) must be >= 0`);
+    assert.ok(rect.right <= vw + 0.5, `${label} right (${rect.right}) must fit within ${vw}px`);
+  };
+
+  const getRect = (selector) =>
+    p.$eval(selector, (el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+    });
+
+  const phoneViewports = [
+    { width: 390, height: 844 },
+    { width: 320, height: 640 },
+    { width: 600, height: 844 },
+  ];
+  const measuredTapSafety = [];
+
+  for (const vp of phoneViewports) {
+    await p.setViewport(vp);
+    state.desk = makeDeskPayload({
+      accountType: 'Live',
+      canLocate: true,
+      accountId: 'TZ-LIVE-1',
+      generation: 'gen-live-1',
+    });
+    state.inventory = [
+      {
+        symbol: 'HOLD',
+        available: 200,
+        sold: 0,
+        toBeSold: 0,
+        unavailable: 0,
+        locateType: 'Locate',
+        rawLocateType: 2,
+      },
+    ];
+    state.totalLocateCosts = 8;
+    state.quoteHandler = async (body) => ({
+      status: 200,
+      body: { ok: true, kind: 'quoted', quoteReqId: 'rbl-q4', symbol: body.symbol, quantity: body.quantity },
+    });
+    state.offersHandler = async () => ({
+      status: 200,
+      body: {
+        ok: true,
+        quoteReqId: 'rbl-q4',
+        symbol: 'SYM',
+        quantity: 300,
+        state: 'offered',
+        keepPolling: false,
+        hasPendingSibling: false,
+        offers: [
+          {
+            id: 'rbl-q4',
+            kind: 'Locate',
+            rawLocateType: 2,
+            status: 'offered',
+            rawStatus: 65,
+            pricePerShare: 0.04,
+            totalCost: 12,
+            quantity: 300,
+            text: null,
+          },
+          {
+            id: 'rbl-q4.SU',
+            kind: 'SingleUse',
+            rawLocateType: 4,
+            status: 'rejected',
+            rawStatus: 56,
+            pricePerShare: null,
+            totalCost: null,
+            quantity: 300,
+            text: 'Single-use locate unavailable for SYM right now.',
+          },
+        ],
+      },
+    });
+    state.acceptHandler = async () => {
+      state.inventory = [
+        {
+          symbol: 'SYM',
+          available: 300,
+          sold: 0,
+          toBeSold: 0,
+          unavailable: 0,
+          locateType: 'Locate',
+          rawLocateType: 2,
+        },
+      ];
+      state.totalLocateCosts = 12;
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          status: 'accepted',
+          quoteReqId: 'rbl-q4',
+          acceptId: 'rbl-q4',
+          offer: {
+            id: 'rbl-q4',
+            kind: 'Locate',
+            rawLocateType: 2,
+            status: 'filled',
+            rawStatus: 50,
+            pricePerShare: 0.04,
+            totalCost: 12,
+            quantity: 300,
+            text: null,
+          },
+        },
+      };
+    };
+
+    await openFresh();
+    await p.waitForSelector('[data-locates-inventory-row="HOLD"]');
+
+    // Check ticket's "Need a locate?" link row fits on phone/narrow widths too.
+    await p.click('[data-action="short"]');
+    await p.waitForSelector('[data-ticket-locate-link]');
+    assertRectFits(await getRect('[data-ticket-locate-link]'), vp.width, `${vp.width} ticket locate link`);
+
+    // Quote and verify offered row + rejected reason row + inventory + form controls.
+    await setInput('[data-locates-symbol]', 'SYM');
+    await setInput('[data-locates-shares]', '300');
+    await p.click('[data-locates-quote]');
+    await p.waitForSelector('[data-locates-accept="rbl-q4"]');
+    await p.waitForSelector('[data-locates-reason]');
+
+    await assertNoLocatesOverflow(vp, 'offer view');
+    assertRectFits(await getRect('[data-locates-symbol]'), vp.width, `${vp.width} symbol input`);
+    assertRectFits(await getRect('[data-locates-shares]'), vp.width, `${vp.width} shares input`);
+    assertRectFits(await getRect('[data-locates-quote]'), vp.width, `${vp.width} Get quote button`);
+    assertRectFits(await getRect('[data-locates-reason]'), vp.width, `${vp.width} reason row`);
+    assertRectFits(await getRect('[data-locates-inventory-refresh]'), vp.width, `${vp.width} Refresh button`);
+
+    if (vp.width <= 480) {
+      // Prevent iOS Safari input auto-zoom on phone width.
+      const inputFontSizes = await p.evaluate(() => [
+        parseFloat(getComputedStyle(document.querySelector('[data-locates-symbol]')).fontSize),
+        parseFloat(getComputedStyle(document.querySelector('[data-locates-shares]')).fontSize),
+      ]);
+      assert.ok(inputFontSizes[0] >= 16, `${vp.width} symbol input font-size >= 16px (got ${inputFontSizes[0]})`);
+      assert.ok(inputFontSizes[1] >= 16, `${vp.width} shares input font-size >= 16px (got ${inputFontSizes[1]})`);
+    }
+
+    const offerCells = await p.$$eval('[data-locates-offer] td', (cells) =>
+      cells.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, right: r.right, width: r.width, height: r.height, text: el.textContent.trim() };
+      }),
+    );
+    assert.ok(offerCells.length >= 12, `${vp.width} expected all offer cells to be rendered`);
+    for (const [idx, cell] of offerCells.entries()) {
+      assertRectFits(cell, vp.width, `${vp.width} offer cell #${idx} (${cell.text})`);
+    }
+
+    const inventoryCells = await p.$$eval('[data-locates-inventory-row] th, [data-locates-inventory-row] td', (cells) =>
+      cells.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, right: r.right, width: r.width, height: r.height, text: el.textContent.trim() };
+      }),
+    );
+    assert.ok(inventoryCells.length === 6, `${vp.width} expected 6 inventory cells`);
+    for (const [idx, cell] of inventoryCells.entries()) {
+      assertRectFits(cell, vp.width, `${vp.width} inventory cell #${idx} (${cell.text})`);
+    }
+
+    // Scroll Accept cleanly into view so Accept and Confirm rects share an identical viewport origin.
+    await p.$eval('[data-locates-accept="rbl-q4"]', (el) => {
+      el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    });
+    const acceptRect = await getRect('[data-locates-accept="rbl-q4"]');
+    assertRectFits(acceptRect, vp.width, `${vp.width} Accept button`);
+    assert.ok(acceptRect.height >= 44, `${vp.width} Accept button height must be >= 44px (got ${acceptRect.height})`);
+
+    // Open second confirmation step by clicking Accept's exact centre (no scroll shift).
+    const acceptCenterX = acceptRect.left + acceptRect.width / 2;
+    const acceptCenterY = acceptRect.top + acceptRect.height / 2;
+    const acceptBottomY = acceptRect.bottom - 1;
+    await p.mouse.click(acceptCenterX, acceptCenterY);
+    await p.waitForSelector('[data-locates-accept-confirm="rbl-q4"]');
+    await p.waitForSelector('[data-locates-accept-back="rbl-q4"]');
+    await assertNoLocatesOverflow(vp, 'confirm open');
+
+    const confirmRect = await getRect('[data-locates-accept-confirm="rbl-q4"]');
+    const backRect = await getRect('[data-locates-accept-back="rbl-q4"]');
+    assertRectFits(confirmRect, vp.width, `${vp.width} Confirm button`);
+    assertRectFits(backRect, vp.width, `${vp.width} Back button`);
+    assert.ok(confirmRect.height >= 44, `${vp.width} Confirm button height >= 44px (got ${confirmRect.height})`);
+    assert.ok(backRect.height >= 44, `${vp.width} Back button height >= 44px (got ${backRect.height})`);
+    const verticalGap = Math.max(backRect.top - confirmRect.bottom, confirmRect.top - backRect.bottom);
+    const horizontalGap = Math.max(backRect.left - confirmRect.right, confirmRect.left - backRect.right);
+    assert.ok(
+      Math.max(verticalGap, horizontalGap) >= 8,
+      `${vp.width} Confirm and Back must be clearly separated (vGap=${verticalGap}, hGap=${horizontalGap})`,
+    );
+
+    // Accidental-tap safety: Confirm must not intersect Accept's old rect with a 12px margin.
+    const margin = 12;
+    const confirmIntersectsOldAccept = !(
+      confirmRect.right <= acceptRect.left - margin ||
+      confirmRect.left >= acceptRect.right + margin ||
+      confirmRect.bottom <= acceptRect.top - margin ||
+      confirmRect.top >= acceptRect.bottom + margin
+    );
+    assert.equal(
+      confirmIntersectsOldAccept,
+      false,
+      `${vp.width} Confirm (${confirmRect.top.toFixed(1)}-${confirmRect.bottom.toFixed(1)}) must stay >= ${margin}px clear of Accept (${acceptRect.top.toFixed(1)}-${acceptRect.bottom.toFixed(1)})`,
+    );
+    measuredTapSafety.push({
+      vp: `${vp.width}x${vp.height}`,
+      accept: `${acceptRect.top.toFixed(1)}-${acceptRect.bottom.toFixed(1)}`,
+      back: `${backRect.top.toFixed(1)}-${backRect.bottom.toFixed(1)}`,
+      confirm: `${confirmRect.top.toFixed(1)}-${confirmRect.bottom.toFixed(1)}`,
+      clearancePx: Number((confirmRect.top - acceptRect.bottom).toFixed(1)),
+    });
+
+    // Second click at Accept's old centre must send NO accept request.
+    await p.mouse.click(acceptCenterX, acceptCenterY);
+    assert.equal(
+      state.pageRequests.filter((r) => r.path === '/api/trading-desk/tradezero/locates/accept').length,
+      0,
+      `${vp.width} second click at Accept's old centre must send no accept request`,
+    );
+    // If centre click hit Back and closed confirm, reopen confirm before testing bottom edge.
+    if ((await p.$('[data-locates-accept-confirm="rbl-q4"]')) === null) {
+      await p.mouse.click(acceptCenterX, acceptCenterY);
+      await p.waitForSelector('[data-locates-accept-confirm="rbl-q4"]');
+    }
+
+    // Second click at Accept's old bottom edge must send NO accept request.
+    await p.mouse.click(acceptCenterX, acceptBottomY);
+    assert.equal(
+      state.pageRequests.filter((r) => r.path === '/api/trading-desk/tradezero/locates/accept').length,
+      0,
+      `${vp.width} second click at Accept's old bottom edge must send no accept request`,
+    );
+    // If bottom-edge click hit Back (expected on 1-col phone), reopen confirm before real Confirm click.
+    if ((await p.$('[data-locates-accept-confirm="rbl-q4"]')) === null) {
+      await p.mouse.click(acceptCenterX, acceptCenterY);
+      await p.waitForSelector('[data-locates-accept-confirm="rbl-q4"]');
+    }
+
+    // Confirm accept and verify exactly one accept request with identical body to desktop.
+    await p.click('[data-locates-accept-confirm="rbl-q4"]');
+    await p.waitForSelector('[data-locates-accepted]');
+    await p.waitForSelector('[data-locates-inventory-row="SYM"]');
+    await assertNoLocatesOverflow(vp, 'post-accept');
+
+    const phoneAccepts = state.pageRequests.filter((r) => r.path === '/api/trading-desk/tradezero/locates/accept');
+    assert.equal(phoneAccepts.length, 1, `${vp.width} phone pass sent exactly one accept request`);
+    assert.deepEqual(phoneAccepts[0].body, desktopAcceptBody, `${vp.width} phone accept body matches desktop`);
+  }
+
+  // 13. Touch-emulated pass (hasTouch: true, isMobile: true -> @media (pointer: coarse) 16px inputs)
+  //     at 390x844 (phone) and 820x1180 (tablet): verify order ticket inputs/selects, route select,
+  //     TradeZero account picker (.tzSelect), and Review button fit without clipping or page scroll.
+  state.routes = [
+    {
+      routeName: 'SMART',
+      orderTypes: ['Market', 'Limit', 'Stop', 'StopLimit'],
+      securityTypes: ['Stock'],
+      timesInForce: ['Day', 'Day_Plus'],
+    },
+    {
+      routeName: 'NASDAQ_ARCA',
+      orderTypes: ['Market', 'Limit', 'Stop', 'StopLimit'],
+      securityTypes: ['Stock'],
+      timesInForce: ['Day'],
+    },
+  ];
+  for (const vp of [
+    { width: 390, height: 844, hasTouch: true, isMobile: true },
+    { width: 820, height: 1180, hasTouch: true, isMobile: true },
+  ]) {
+    await p.setViewport(vp);
+    const deskPayload = makeDeskPayload({
+      accountType: 'Live',
+      canLocate: true,
+      accountId: 'TZ-LIVE-123456',
+      generation: 'gen-live-touch',
+    });
+    deskPayload.tradezero.accounts = [
+      { accountId: 'TZ-LIVE-123456', accountType: 'Live', accountStatus: 'Active' },
+      { accountId: 'TZ-PAPER-987654', accountType: 'Paper', accountStatus: 'Active' },
+    ];
+    state.desk = deskPayload;
+    await openFresh();
+    await p.waitForSelector('[data-desk-tz-account-picker]');
+    await p.waitForSelector('[data-ticket-symbol]');
+    await p.waitForSelector('[data-ticket-route]');
+    // Select Stop limit so both Stop price and Limit price inputs render together.
+    await p.evaluate(() => {
+      const btn = [...document.querySelectorAll('[aria-label="Order type"] button')].find(
+        (b) => b.textContent.toLowerCase().includes('stop') && b.textContent.toLowerCase().includes('limit'),
+      );
+      btn?.click();
+    });
+    await p.waitForSelector('[data-ticket-stop]');
+    await p.waitForSelector('[data-ticket-limit]');
+
+    const touchCheck = await p.evaluate((vw) => {
+      const se = document.scrollingElement;
+      const coarse = window.matchMedia('(pointer: coarse)').matches;
+      const fieldSelectors = [
+        '[data-desk-tz-account-picker]',
+        '[data-ticket-symbol]',
+        '[data-ticket-shares]',
+        '[data-ticket-route]',
+        '[data-ticket-stop]',
+        '[data-ticket-limit]',
+        '[data-locates-symbol]',
+        '[data-locates-shares]',
+      ];
+      const fields = fieldSelectors.map((sel) => {
+        const el = document.querySelector(sel);
+        const r = el.getBoundingClientRect();
+        const wrap = el.parentElement;
+        const wr = wrap.getBoundingClientRect();
+        return {
+          sel,
+          fontSize: parseFloat(getComputedStyle(el).fontSize),
+          left: r.left,
+          right: r.right,
+          width: r.width,
+          height: r.height,
+          wrapLeft: wr.left,
+          wrapRight: wr.right,
+          wrapScrollWidth: wrap.scrollWidth,
+          wrapClientWidth: wrap.clientWidth,
+        };
+      });
+      const reviewEl = document.querySelector('[data-ticket-review-btn]');
+      const rr = reviewEl.getBoundingClientRect();
+      return {
+        vw,
+        coarse,
+        scrollWidth: se.scrollWidth,
+        clientWidth: se.clientWidth,
+        fields,
+        review: { left: rr.left, right: rr.right, width: rr.width, height: rr.height },
+      };
+    }, vp.width);
+
+    assert.equal(touchCheck.coarse, true, `${vp.width}x${vp.height} touch emulation matches (pointer: coarse)`);
+    assert.ok(
+      touchCheck.scrollWidth <= touchCheck.clientWidth + 1,
+      `${vp.width}x${vp.height} touch: no sideways page scroll (${touchCheck.scrollWidth} <= ${touchCheck.clientWidth} + 1)`,
+    );
+    for (const f of touchCheck.fields) {
+      assert.ok(f.fontSize >= 16, `${vp.width}x${vp.height} touch ${f.sel} font-size >= 16px (got ${f.fontSize})`);
+      assert.ok(f.width > 0 && f.height > 0, `${vp.width}x${vp.height} touch ${f.sel} visible`);
+      assert.ok(
+        f.left >= f.wrapLeft - 1 && f.right <= f.wrapRight + 1,
+        `${vp.width}x${vp.height} touch ${f.sel} fits inside wrapper`,
+      );
+      assert.ok(
+        f.right <= vp.width + 0.5 && f.wrapRight <= vp.width + 0.5,
+        `${vp.width}x${vp.height} touch ${f.sel} fits inside viewport (${f.right} <= ${vp.width})`,
+      );
+      assert.ok(
+        f.wrapScrollWidth <= f.wrapClientWidth + 1,
+        `${vp.width}x${vp.height} touch ${f.sel} wrapper not clipped (${f.wrapScrollWidth} <= ${f.wrapClientWidth} + 1)`,
+      );
+    }
+    assertRectFits(touchCheck.review, vp.width, `${vp.width}x${vp.height} touch Review button`);
+  }
+
+  // Final total accept count across the entire run (5 desktop + 3 phone/narrow = 8) to catch any late duplicate.
+  const totalAcceptsAfterAll = state.allRequests.filter(
+    (r) => r.path === '/api/trading-desk/tradezero/locates/accept',
+  );
+  assert.equal(
+    totalAcceptsAfterAll.length,
+    5 + phoneViewports.length,
+    `total accept requests across whole run must equal ${5 + phoneViewports.length}`,
+  );
 
   assert.deepEqual(pageErrors, []);
-  console.log('Trading Desk Locates browser checks passed (11/11 scenarios under StrictMode).');
+  console.log('Measured tap-safety rects:', JSON.stringify(measuredTapSafety));
+  console.log(
+    'Trading Desk Locates browser checks passed (11 desktop + 3 phone/narrow + 2 touch viewports under StrictMode).',
+  );
 } catch (err) {
   console.error(err);
   process.exitCode = 1;
