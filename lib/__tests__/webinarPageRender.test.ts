@@ -80,9 +80,9 @@ describe("WebinarPage render", () => {
       "Standard Risk Disclosure: Trading micro-cap and small-cap stocks involves substantial risk of loss and is not suitable for every investor. Nothing presented in this briefing is personalized financial advice or a guarantee of future results. We’re here to teach process, risk management, and market mechanics—not magic.",
     );
 
-    expect(decoded).toContain("Reserve my seat for Wednesday →");
+    expect(decoded).toContain("Reserve my seat for Friday →");
     expect(decoded).toContain("Available for a limited time only.");
-    expect(decoded).toContain("Save my free seat for Wednesday →");
+    expect(decoded).toContain("Save my free seat for Friday →");
     expect(rawHtml).toContain('src="/webinar/rob-booker.jpg"');
     expect(rawHtml).toContain('alt="Rob Booker"');
     expect(rawHtml).toContain('name="wb_hp"');
