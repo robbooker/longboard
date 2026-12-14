@@ -1,0 +1,675 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+const routeMocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  model: vi.fn(),
+}));
+
+vi.mock("@/lib/chatAuth", () => ({ requireChatUser: routeMocks.auth }));
+vi.mock("@anthropic-ai/sdk", () => ({
+  default: class {
+    constructor() {
+      throw new Error("never call the real Anthropic API in tests");
+    }
+  },
+}));
+vi.mock("@/lib/chatHelperModel", async (original) => {
+  const actual = await original<typeof import("@/lib/chatHelperModel")>();
+  return {
+    ...actual,
+    claudeChatHelperModel: routeMocks.model,
+  };
+});
+
+import {
+  buildHelperTools,
+  CHAT_HELPER_ACTION_IDS,
+  CHAT_HELPER_CATALOG,
+  CHAT_HELPER_ROOMS,
+  CHAT_HELPER_THEMES,
+  OFFER_CHOICES_TOOL_NAME,
+  runHelperAction,
+  validateHelperAction,
+  validateHelperChoices,
+  type HelperActionContext,
+} from "@/lib/chatHelperActions";
+import {
+  CHAT_HELPER_MODEL,
+  ChatHelperModelError,
+  type ChatHelperModel,
+  type ChatHelperModelRequest,
+} from "@/lib/chatHelperModel";
+import {
+  createChatHelperRateLimiter,
+  defaultChatHelperRateLimiter,
+} from "@/lib/chatHelperRateLimit";
+import {
+  CHAT_HELPER_MAX_MESSAGE_LENGTH,
+  CHAT_HELPER_MAX_MESSAGES,
+  CHAT_HELPER_SYSTEM_PROMPT,
+  handleChatHelperRequest,
+  mapHelperModelOutput,
+  validateHelperMessages,
+} from "@/lib/chatHelperServer";
+import { POST as helperRoutePost } from "@/app/api/chat/helper/route";
+import type { ChatAuthResult } from "@/lib/chatAuth";
+
+const ADMIN_ID = "00000000-0000-4000-8000-00000000aaaa";
+const ADMIN_EMAIL = "canary-admin-secret@example.test";
+
+function makeAdminAuth(overrides: Partial<Extract<ChatAuthResult, { ok: true }>> = {}): ChatAuthResult {
+  return {
+    ok: true,
+    user: { id: ADMIN_ID, email: ADMIN_EMAIL, role: "admin" },
+    access: {
+      longboard: true,
+      boardroom: true,
+      shortscout: true,
+      shortscoutMember: true,
+      admin: true,
+    },
+    serverSession: false,
+    ...overrides,
+  };
+}
+
+function makeRequest(body: unknown, headers: Record<string, string> = {}) {
+  return new NextRequest("https://chat.example.test/api/chat/helper", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      host: "chat.example.test",
+      origin: "https://chat.example.test",
+      ...headers,
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+function makeFakeContext(overrides: Partial<HelperActionContext> = {}): HelperActionContext {
+  return {
+    allowedRooms: ["main", "social", "gainers"],
+    isPopout: false,
+    hasAccount: true,
+    hasMember: true,
+    showFaq: true,
+    openView: vi.fn(),
+    setTheme: vi.fn(),
+    openRoom: vi.fn(),
+    openSettings: vi.fn(() => true),
+    openSearch: vi.fn(() => true),
+    openPopout: vi.fn((): "opened" | "already_popout" | "blocked" | "unavailable" => "opened"),
+    openQuickSwitcher: vi.fn(() => true),
+    openPage: vi.fn(() => true),
+    jumpToLatest: vi.fn(() => true),
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  defaultChatHelperRateLimiter.reset();
+  routeMocks.auth.mockResolvedValue(makeAdminAuth());
+  routeMocks.model.mockResolvedValue({
+    text: "Would you like me to open Six view for you?",
+    toolCalls: [{ name: "open_view", input: { view: "six" } }],
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("chatHelperActions catalog validation", () => {
+  it("accepts valid actions and params across the catalog", () => {
+    expect(validateHelperAction("open_view", { view: "six" })).toEqual({
+      ok: true,
+      proposal: { actionId: "open_view", params: { view: "six" }, label: "Open Six view" },
+    });
+    expect(validateHelperAction("set_theme", { theme: "pink-light" })).toEqual({
+      ok: true,
+      proposal: { actionId: "set_theme", params: { theme: "pink-light" }, label: "Switch theme to Pink light" },
+    });
+    expect(validateHelperAction("set_theme", { theme: "paper-terminal" })).toEqual({
+      ok: true,
+      proposal: {
+        actionId: "set_theme",
+        params: { theme: "paper-terminal" },
+        label: "Switch theme to Paper Terminal",
+      },
+    });
+    expect(validateHelperAction("open_room", { room: "gainers" })).toEqual({
+      ok: true,
+      proposal: { actionId: "open_room", params: { room: "gainers" }, label: "Open Gainers" },
+    });
+    expect(validateHelperAction("open_settings", { panel: "notifications" })).toEqual({
+      ok: true,
+      proposal: {
+        actionId: "open_settings",
+        params: { panel: "notifications" },
+        label: "Open Phone notifications",
+      },
+    });
+    expect(validateHelperAction("open_search", {})).toEqual({
+      ok: true,
+      proposal: { actionId: "open_search", params: {}, label: "Open chat search" },
+    });
+    expect(validateHelperAction("open_popout", {})).toEqual({
+      ok: true,
+      proposal: { actionId: "open_popout", params: {}, label: "Pop out current chat" },
+    });
+    expect(validateHelperAction("open_quick_switcher", {})).toEqual({
+      ok: true,
+      proposal: { actionId: "open_quick_switcher", params: {}, label: "Open quick switcher" },
+    });
+    expect(validateHelperAction("open_page", { page: "faq" })).toEqual({
+      ok: true,
+      proposal: { actionId: "open_page", params: { page: "faq" }, label: "Open FAQ" },
+    });
+    expect(validateHelperAction("jump_to_latest", {})).toEqual({
+      ok: true,
+      proposal: { actionId: "jump_to_latest", params: {}, label: "Jump to latest messages" },
+    });
+  });
+
+  it("rejects bad action ids", () => {
+    for (const badId of ["", "delete_room", "send_message", "toString", "__proto__", null, 42, {}]) {
+      const res = validateHelperAction(badId, {});
+      expect(res.ok).toBe(false);
+    }
+  });
+
+  it("rejects bad params, missing params, and non-object params", () => {
+    expect(validateHelperAction("open_view", { view: "eight" }).ok).toBe(false);
+    expect(validateHelperAction("open_view", {}).ok).toBe(false);
+    expect(validateHelperAction("open_view", null).ok).toBe(false);
+    expect(validateHelperAction("open_view", ["six"]).ok).toBe(false);
+    expect(validateHelperAction("open_view", { view: 6 }).ok).toBe(false);
+
+    expect(validateHelperAction("set_theme", { theme: "rainbow" }).ok).toBe(false);
+    // Private admins room is intentionally excluded from the catalog.
+    expect(validateHelperAction("open_room", { room: "admins" }).ok).toBe(false);
+    expect(validateHelperAction("open_settings", { panel: "billing" }).ok).toBe(false);
+    expect(validateHelperAction("open_page", { page: "trading-desk" }).ok).toBe(false);
+  });
+
+  it("rejects extra params on both parameterized and parameterless actions", () => {
+    expect(validateHelperAction("open_view", { view: "six", extra: "nope" }).ok).toBe(false);
+    expect(validateHelperAction("set_theme", { theme: "light", force: true }).ok).toBe(false);
+    expect(validateHelperAction("open_search", { query: "AAPL" }).ok).toBe(false);
+    expect(validateHelperAction("open_popout", { width: 500 }).ok).toBe(false);
+  });
+
+  it("exposes all themes including Pink and light/dark options, and builds tools including offer_choices without label", () => {
+    const themeIds = CHAT_HELPER_THEMES.map((t) => t.id);
+    expect(themeIds).toContain("light");
+    expect(themeIds).toContain("dark");
+    expect(themeIds).toContain("pink");
+    expect(themeIds).toContain("pink-light");
+    expect(themeIds).toContain("paper");
+    expect(CHAT_HELPER_ROOMS.some((r) => (r.slug as string) === "admins")).toBe(false);
+
+    const tools = buildHelperTools();
+    const names = tools.map((t) => t.name);
+    for (const id of CHAT_HELPER_ACTION_IDS) {
+      expect(names).toContain(id);
+    }
+    expect(names).toContain(OFFER_CHOICES_TOOL_NAME);
+    expect(tools.length).toBe(CHAT_HELPER_CATALOG.length + 1);
+
+    // Item 3: offer_choices schema must not include a model-provided label field.
+    const offerTool = tools.find((t) => t.name === OFFER_CHOICES_TOOL_NAME)!;
+    const choicesProp = (offerTool.input_schema.properties as Record<string, unknown>).choices as {
+      items: { properties: Record<string, unknown>; required: string[] };
+    };
+    expect(Object.keys(choicesProp.items.properties).sort()).toEqual(["actionId", "params"]);
+    expect(choicesProp.items.required).toEqual(["actionId", "params"]);
+  });
+
+  it("validates offer_choices strictly and builds choice labels from the server catalog", () => {
+    expect(
+      validateHelperChoices({
+        choices: [
+          { actionId: "set_theme", params: { theme: "light" } },
+          // Even if the model sends a spoofed label, the server replaces it with formatHelperActionLabel.
+          { label: "Spoofed model label", actionId: "set_theme", params: { theme: "paper" } },
+          { actionId: "set_theme", params: { theme: "fake-theme" } },
+          { actionId: "set_theme", params: { theme: "paper" } },
+          { actionId: "set_theme", params: { theme: "sky" } },
+        ],
+      }),
+    ).toEqual([
+      { label: "Switch theme to Light", actionId: "set_theme", params: { theme: "light" } },
+      { label: "Switch theme to Paper", actionId: "set_theme", params: { theme: "paper" } },
+      { label: "Switch theme to Sky", actionId: "set_theme", params: { theme: "sky" } },
+    ]);
+
+    // Fewer than 2 valid choices returns null.
+    expect(
+      validateHelperChoices({
+        choices: [
+          { actionId: "set_theme", params: { theme: "light" } },
+          { actionId: "open_room", params: { room: "admins" } },
+        ],
+      }),
+    ).toBeNull();
+
+    // Extra top-level key rejected.
+    expect(
+      validateHelperChoices({
+        choices: [
+          { actionId: "set_theme", params: { theme: "light" } },
+          { actionId: "set_theme", params: { theme: "paper" } },
+        ],
+        extra: 1,
+      }),
+    ).toBeNull();
+  });
+
+  it("runHelperAction blocks multi-pane views on small screens and in pop-out windows", () => {
+    const narrowCtx = makeFakeContext({ isSmallScreen: () => true });
+    for (const view of ["dual", "quad", "six"] as const) {
+      const res = runHelperAction("open_view", { view }, narrowCtx);
+      expect(res).toEqual({ ok: false, message: "That view needs a wider screen." });
+    }
+    expect(narrowCtx.openView).not.toHaveBeenCalled();
+
+    // Single view still works on a small screen.
+    const singleOnPhone = runHelperAction("open_view", { view: "single" }, narrowCtx);
+    expect(singleOnPhone).toEqual({ ok: true, message: "Done. You are now in Single chat." });
+    expect(narrowCtx.openView).toHaveBeenCalledWith("single", "/chat");
+
+    // Multi-pane views are also blocked in a pop-out window.
+    const popoutCtx = makeFakeContext({ isPopout: true, isSmallScreen: () => false });
+    for (const view of ["dual", "quad", "six"] as const) {
+      const res = runHelperAction("open_view", { view }, popoutCtx);
+      expect(res).toEqual({ ok: false, message: "That view needs a wider screen." });
+    }
+    expect(popoutCtx.openView).not.toHaveBeenCalled();
+  });
+
+  it("runHelperAction dispatches cleanly and enforces allowedRooms", () => {
+    const ctx = makeFakeContext({ allowedRooms: ["main", "social"] });
+
+    const viewRes = runHelperAction("open_view", { view: "six" }, ctx);
+    expect(viewRes).toEqual({ ok: true, message: "Done. Opening Six view." });
+    expect(ctx.openView).toHaveBeenCalledWith("six", "/chat/six");
+
+    const themeRes = runHelperAction("set_theme", { theme: "paper" }, ctx);
+    expect(themeRes).toEqual({ ok: true, message: "Done. Your theme is now Paper." });
+    expect(ctx.setTheme).toHaveBeenCalledWith("paper");
+
+    // Allowed room succeeds.
+    const roomOk = runHelperAction("open_room", { room: "social" }, ctx);
+    expect(roomOk).toEqual({ ok: true, message: "Done. You are now in Social." });
+    expect(ctx.openRoom).toHaveBeenCalledWith("social");
+
+    // Disallowed room is blocked on the client.
+    const roomDenied = runHelperAction("open_room", { room: "shortscout" }, ctx);
+    expect(roomDenied.ok).toBe(false);
+    expect(ctx.openRoom).toHaveBeenCalledTimes(1);
+
+    // Invalid action never calls any handler.
+    const bad = runHelperAction("open_view", { view: "six", extra: true }, ctx);
+    expect(bad.ok).toBe(false);
+    expect(ctx.openView).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("mapping model tool calls to proposals and choices", () => {
+  it("maps valid tool calls, drops invalid ones, and strips em dashes", () => {
+    const mapped = mapHelperModelOutput({
+      text: "Sure \u2014 would you like me to open Six view?",
+      toolCalls: [
+        { name: "open_view", input: { view: "six" } },
+        { name: "open_view", input: { view: "six" } }, // duplicate dropped
+        { name: "open_view", input: { view: "six", extra: 1 } }, // invalid dropped
+        { name: "send_message", input: { body: "hi" } }, // unknown tool dropped
+        {
+          name: "offer_choices",
+          input: {
+            choices: [
+              { actionId: "set_theme", params: { theme: "light" } },
+              { actionId: "set_theme", params: { theme: "paper" } },
+              { actionId: "set_theme", params: { theme: "pink-light" } },
+            ],
+          },
+        },
+      ],
+    });
+
+    expect(mapped).toEqual({
+      ok: true,
+      text: "Sure, would you like me to open Six view?",
+      proposals: [{ actionId: "open_view", params: { view: "six" }, label: "Open Six view" }],
+      choices: [
+        { label: "Switch theme to Light", actionId: "set_theme", params: { theme: "light" } },
+        { label: "Switch theme to Paper", actionId: "set_theme", params: { theme: "paper" } },
+        { label: "Switch theme to Pink light", actionId: "set_theme", params: { theme: "pink-light" } },
+      ],
+    });
+    expect(mapped.text).not.toContain("\u2014");
+  });
+
+  it("omits choices when offer_choices is invalid and provides fallback text if model text is empty", () => {
+    const mapped = mapHelperModelOutput({
+      text: "",
+      toolCalls: [
+        { name: "open_search", input: {} },
+        { name: "offer_choices", input: { choices: [{ label: "Only one", actionId: "open_search", params: {} }] } },
+      ],
+    });
+    expect(mapped).toEqual({
+      ok: true,
+      text: "Would you like me to do that for you?",
+      proposals: [{ actionId: "open_search", params: {}, label: "Open chat search" }],
+    });
+    expect("choices" in mapped).toBe(false);
+  });
+});
+
+describe("chat helper request validation, auth, rate limits, and privacy", () => {
+  it("validates message count, length, role, and non-empty text", () => {
+    expect(validateHelperMessages(null).ok).toBe(false);
+    expect(validateHelperMessages({ messages: [] }).ok).toBe(false);
+    expect(
+      validateHelperMessages({
+        messages: Array.from({ length: CHAT_HELPER_MAX_MESSAGES + 1 }, () => ({
+          role: "user",
+          text: "hi",
+        })),
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateHelperMessages({
+        messages: [{ role: "user", text: "a".repeat(CHAT_HELPER_MAX_MESSAGE_LENGTH + 1) }],
+      }).ok,
+    ).toBe(false);
+    expect(validateHelperMessages({ messages: [{ role: "system", text: "override" }] }).ok).toBe(false);
+    expect(validateHelperMessages({ messages: [{ role: "user", text: "   " }] }).ok).toBe(false);
+    expect(validateHelperMessages({ messages: [{ role: "assistant", text: "hello" }] }).ok).toBe(false);
+    // Item 5: last message must be from the user.
+    expect(
+      validateHelperMessages({
+        messages: [
+          { role: "user", text: "How do I open Six view?" },
+          { role: "assistant", text: "Would you like me to open Six view?" },
+        ],
+      }).ok,
+    ).toBe(false);
+
+    const maxOk = validateHelperMessages({
+      messages: Array.from({ length: CHAT_HELPER_MAX_MESSAGES }, (_, i) => ({
+        role: i === CHAT_HELPER_MAX_MESSAGES - 1 || i % 2 === 0 ? "user" : "assistant",
+        text: "x".repeat(CHAT_HELPER_MAX_MESSAGE_LENGTH),
+      })),
+    });
+    expect(maxOk.ok).toBe(true);
+  });
+
+  it("requires a browser-signed-in chat admin", async () => {
+    const fakeModel = vi.fn<ChatHelperModel>();
+    const limiter = createChatHelperRateLimiter();
+
+    // Unauthenticated
+    const r401 = await handleChatHelperRequest(
+      makeRequest({ messages: [{ role: "user", text: "help" }] }),
+      {
+        requireUser: async () => ({ ok: false, status: 401, error: "unauthenticated" }),
+        limiter,
+        model: fakeModel,
+      },
+    );
+    expect(r401.status).toBe(401);
+    expect(await r401.json()).toEqual({ ok: false, error: "unavailable" });
+
+    // Ordinary member
+    const rMember = await handleChatHelperRequest(
+      makeRequest({ messages: [{ role: "user", text: "help" }] }),
+      {
+        requireUser: async () =>
+          makeAdminAuth({
+            user: { id: "member-1", email: "m@example.test", role: "user" },
+            access: { longboard: true, boardroom: true, shortscout: false, admin: false },
+          }),
+        limiter,
+        model: fakeModel,
+      },
+    );
+    expect(rMember.status).toBe(403);
+    expect(await rMember.json()).toEqual({ ok: false, error: "unavailable" });
+
+    // Admin via API token is rejected
+    const rApiToken = await handleChatHelperRequest(
+      makeRequest({ messages: [{ role: "user", text: "help" }] }),
+      {
+        requireUser: async () => makeAdminAuth({ apiToken: true }),
+        limiter,
+        model: fakeModel,
+      },
+    );
+    expect(rApiToken.status).toBe(403);
+
+    // Disallowed origin is rejected
+    const rOrigin = await handleChatHelperRequest(
+      makeRequest(
+        { messages: [{ role: "user", text: "help" }] },
+        { origin: "https://evil.example.test" },
+      ),
+      {
+        requireUser: async () => makeAdminAuth(),
+        limiter,
+        model: fakeModel,
+      },
+    );
+    expect(rOrigin.status).toBe(403);
+    expect(fakeModel).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed payloads before calling the model or consuming rate limit", async () => {
+    const fakeModel = vi.fn<ChatHelperModel>();
+    const limiter = createChatHelperRateLimiter();
+
+    const rBadJson = await handleChatHelperRequest(makeRequest("{bad json"), {
+      requireUser: async () => makeAdminAuth(),
+      limiter,
+      model: fakeModel,
+    });
+    expect(rBadJson.status).toBe(400);
+
+    const rTooLong = await handleChatHelperRequest(
+      makeRequest({ messages: [{ role: "user", text: "a".repeat(501) }] }),
+      {
+        requireUser: async () => makeAdminAuth(),
+        limiter,
+        model: fakeModel,
+      },
+    );
+    expect(rTooLong.status).toBe(400);
+
+    const rTooMany = await handleChatHelperRequest(
+      makeRequest({
+        messages: Array.from({ length: 13 }, () => ({ role: "user", text: "hi" })),
+      }),
+      {
+        requireUser: async () => makeAdminAuth(),
+        limiter,
+        model: fakeModel,
+      },
+    );
+    expect(rTooMany.status).toBe(400);
+
+    const rEndsAssistant = await handleChatHelperRequest(
+      makeRequest({
+        messages: [
+          { role: "user", text: "hi" },
+          { role: "assistant", text: "hello" },
+        ],
+      }),
+      {
+        requireUser: async () => makeAdminAuth(),
+        limiter,
+        model: fakeModel,
+      },
+    );
+    expect(rEndsAssistant.status).toBe(400);
+
+    expect(fakeModel).not.toHaveBeenCalled();
+    expect(limiter.size()).toBe(0);
+  });
+
+  it("enforces per-account limits: 6 per minute and 30 per day", async () => {
+    let clock = 1_700_000_000_000;
+    const limiter = createChatHelperRateLimiter({ now: () => clock });
+    const fakeModel = vi.fn<ChatHelperModel>(async () => ({
+      text: "You can open Six view from the chat menu.",
+      toolCalls: [],
+    }));
+    const send = (accountId = ADMIN_ID) =>
+      handleChatHelperRequest(
+        makeRequest({ messages: [{ role: "user", text: "How do I open 6 view?" }] }),
+        {
+          requireUser: async () =>
+            makeAdminAuth({ user: { id: accountId, email: ADMIN_EMAIL, role: "admin" } }),
+          limiter,
+          model: fakeModel,
+        },
+      );
+
+    // 6 requests within one minute succeed; 7th is rate-limited.
+    for (let i = 0; i < 6; i++) {
+      expect((await send()).status).toBe(200);
+      clock += 1_000;
+    }
+    const seventh = await send();
+    expect(seventh.status).toBe(429);
+    expect(await seventh.json()).toEqual({ ok: false, error: "limit" });
+
+    // A different admin account still has its own quota.
+    expect((await send("00000000-0000-4000-8000-00000000bbbb")).status).toBe(200);
+
+    // Advance past the minute window and use up the remaining 24 of the 30/day limit (4 batches of 6).
+    for (let batch = 0; batch < 4; batch++) {
+      clock += 65_000;
+      for (let i = 0; i < 6; i++) {
+        expect((await send()).status).toBe(200);
+        clock += 1_000;
+      }
+    }
+
+    // Even after waiting another minute, the 31st request in 24 hours is blocked.
+    clock += 120_000;
+    const thirtyFirst = await send();
+    expect(thirtyFirst.status).toBe(429);
+    expect(await thirtyFirst.json()).toEqual({ ok: false, error: "limit" });
+
+    // After 24 hours, the account can send again.
+    clock += 24 * 60 * 60 * 1000;
+    expect((await send()).status).toBe(200);
+  });
+
+  it("sends ONLY conversation text plus the catalog to the model (no user id, email, name, room messages, or settings)", async () => {
+    let captured: ChatHelperModelRequest | null = null;
+    const fakeModel: ChatHelperModel = async (req) => {
+      captured = req;
+      return {
+        text: "Would you like me to open Six view for you?",
+        toolCalls: [{ name: "open_view", input: { view: "six" } }],
+      };
+    };
+
+    const req = makeRequest(
+      {
+        messages: [
+          { role: "user", text: "I want to open the 6 view" },
+          { role: "assistant", text: "Would you like me to open Six view for you?" },
+          { role: "user", text: "Wait, what light themes are there?" },
+        ],
+        // Extra fields must never reach the model.
+        memberName: "Canary Member Name",
+        roomMessages: ["secret room message"],
+        settings: { theme: "blade-runner" },
+      },
+      { "x-member-name": "Header Canary" },
+    );
+
+    const res = await handleChatHelperRequest(req, {
+      requireUser: async () =>
+        makeAdminAuth({
+          user: { id: "canary-uid-9999", email: "canary-private@example.test", role: "admin" },
+        }),
+      limiter: createChatHelperRateLimiter(),
+      model: fakeModel,
+    });
+
+    expect(res.status).toBe(200);
+    expect(captured).not.toBeNull();
+    const sent = captured!;
+    expect(Object.keys(sent).sort()).toEqual(["messages", "system", "tools"]);
+    expect(sent.system).toBe(CHAT_HELPER_SYSTEM_PROMPT);
+    expect(sent.tools).toEqual(buildHelperTools());
+    expect(sent.messages).toEqual([
+      { role: "user", text: "I want to open the 6 view" },
+      { role: "assistant", text: "Would you like me to open Six view for you?" },
+      { role: "user", text: "Wait, what light themes are there?" },
+    ]);
+
+    const serialized = JSON.stringify(sent);
+    expect(serialized).not.toContain("canary-uid-9999");
+    expect(serialized).not.toContain("canary-private@example.test");
+    expect(serialized).not.toContain("Canary Member Name");
+    expect(serialized).not.toContain("Header Canary");
+    expect(serialized).not.toContain("secret room message");
+  });
+
+  it("maps model errors to busy/unavailable, never throws, and logs without conversation text", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const secretQuestion = "SUPER_SECRET_USER_PROMPT_98765";
+
+    const busyRes = await handleChatHelperRequest(
+      makeRequest({ messages: [{ role: "user", text: secretQuestion }] }),
+      {
+        requireUser: async () => makeAdminAuth(),
+        limiter: createChatHelperRateLimiter(),
+        model: async () => {
+          throw new ChatHelperModelError("busy", "rate_limit");
+        },
+      },
+    );
+    expect(busyRes.status).toBe(503);
+    expect(await busyRes.json()).toEqual({ ok: false, error: "busy" });
+
+    const crashRes = await handleChatHelperRequest(
+      makeRequest({ messages: [{ role: "user", text: secretQuestion }] }),
+      {
+        requireUser: async () => makeAdminAuth(),
+        limiter: createChatHelperRateLimiter(),
+        model: async () => {
+          throw new Error(`boom containing ${secretQuestion}`);
+        },
+      },
+    );
+    expect(crashRes.status).toBe(503);
+    expect(await crashRes.json()).toEqual({ ok: false, error: "unavailable" });
+
+    expect(errorSpy).toHaveBeenCalled();
+    const logged = errorSpy.mock.calls.flat().map(String).join(" ");
+    expect(logged).not.toContain(secretQuestion);
+  });
+
+  it("works end-to-end through the exported POST route handler and uses the specified model constant", async () => {
+    expect(CHAT_HELPER_MODEL).toBe("claude-haiku-5-5");
+
+    const res = await helperRoutePost(
+      makeRequest({ messages: [{ role: "user", text: "Open the 6 view" }] }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: true,
+      text: "Would you like me to open Six view for you?",
+      proposals: [{ actionId: "open_view", params: { view: "six" }, label: "Open Six view" }],
+    });
+    expect(routeMocks.model).toHaveBeenCalledTimes(1);
+  });
+});
