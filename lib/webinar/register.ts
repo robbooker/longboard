@@ -9,6 +9,7 @@ import { hasPremiereStarted } from "@/lib/webinar/watch";
 export const MAX_FIRST_NAME_LEN = 60;
 export const MAX_TRACKING_LEN = 200;
 export const MAX_CONFIRMATION_EMAILS_PER_HOUR = 500;
+export const CONFIRMATION_RESEND_COOLDOWN_MS = 10 * 60 * 1000;
 
 export const WEBINAR_EMAIL_RISK_LINE =
   "Standard Risk Disclosure: Trading micro-cap and small-cap stocks involves substantial risk of loss and is not suitable for every investor.";
@@ -41,11 +42,24 @@ export interface SavedRegistration {
   flagged: boolean;
 }
 
+export interface ClaimConfirmationOptions {
+  previousSentAt: string | null;
+  resendCutoffIso?: string;
+}
+
 export interface WebinarRegistrationStore {
   upsertRegistration(input: UpsertRegistrationInput): Promise<SavedRegistration>;
   countConfirmationsSentSince(webinarSlug: string, sinceIso: string): Promise<number>;
-  claimConfirmationSend(id: string, claimedAtIso: string): Promise<boolean>;
-  releaseConfirmationClaim(id: string): Promise<void>;
+  claimConfirmationSend(
+    id: string,
+    claimedAtIso: string,
+    options?: ClaimConfirmationOptions,
+  ): Promise<boolean>;
+  releaseConfirmationClaim(
+    id: string,
+    previousSentAt?: string | null,
+    claimedAtIso?: string,
+  ): Promise<void>;
 }
 
 export type RegisterReply =
@@ -65,6 +79,7 @@ export type RegisterDeps = {
   siteUrl?: () => string;
   now?: () => Date;
   maxEmailsPerHour?: number;
+  resendCooldownMs?: number;
 };
 
 export function escapeHtml(value: string): string {
@@ -365,22 +380,36 @@ export function supabaseWebinarRegistrationStore(
       return count ?? 0;
     },
 
-    async claimConfirmationSend(id, claimedAtIso) {
-      const { data, error } = await db
+    async claimConfirmationSend(id, claimedAtIso, options) {
+      const previousSentAt = options?.previousSentAt ?? null;
+      let query = db
         .from("webinar_registrations")
         .update({ confirmation_sent_at: claimedAtIso, updated_at: claimedAtIso })
-        .eq("id", id)
-        .is("confirmation_sent_at", null)
-        .select("id");
+        .eq("id", id);
+
+      if (previousSentAt === null) {
+        query = query.is("confirmation_sent_at", null);
+      } else {
+        query = query.eq("confirmation_sent_at", previousSentAt);
+        if (options?.resendCutoffIso !== undefined) {
+          query = query.lte("confirmation_sent_at", options.resendCutoffIso);
+        }
+      }
+
+      const { data, error } = await query.select("id");
       if (error) throw new Error("confirmation_claim_failed");
       return Array.isArray(data) && data.length > 0;
     },
 
-    async releaseConfirmationClaim(id) {
-      const { error } = await db
+    async releaseConfirmationClaim(id, previousSentAt = null, claimedAtIso) {
+      let query = db
         .from("webinar_registrations")
-        .update({ confirmation_sent_at: null, updated_at: now().toISOString() })
+        .update({ confirmation_sent_at: previousSentAt, updated_at: now().toISOString() })
         .eq("id", id);
+      if (claimedAtIso !== undefined) {
+        query = query.eq("confirmation_sent_at", claimedAtIso);
+      }
+      const { error } = await query;
       if (error) throw new Error("confirmation_release_failed");
     },
   };
@@ -474,9 +503,16 @@ export async function registerForWebinar(
     watchToken: saved.watchToken,
   });
 
-  // Repeat registration that already received a confirmation: return identical shape without resending.
-  if (saved.confirmationSentAt !== null) {
-    return okWithCookie(true);
+  const cooldownMs = deps.resendCooldownMs ?? CONFIRMATION_RESEND_COOLDOWN_MS;
+  const previousSentAt = saved.confirmationSentAt;
+  const resendCutoffIso = new Date(now.getTime() - cooldownMs).toISOString();
+
+  // Repeat registration inside the cooldown window: return identical shape without resending.
+  if (previousSentAt !== null) {
+    const previousSentMs = Date.parse(previousSentAt);
+    if (!Number.isFinite(previousSentMs) || now.getTime() - previousSentMs < cooldownMs) {
+      return okWithCookie(true);
+    }
   }
 
   const maxPerHour = deps.maxEmailsPerHour ?? MAX_CONFIRMATION_EMAILS_PER_HOUR;
@@ -492,9 +528,14 @@ export async function registerForWebinar(
     return okWithCookie(false);
   }
 
+  const claimedAtIso = now.toISOString();
   let claimed = false;
   try {
-    claimed = await deps.store.claimConfirmationSend(saved.id, now.toISOString());
+    claimed = await deps.store.claimConfirmationSend(
+      saved.id,
+      claimedAtIso,
+      previousSentAt === null ? undefined : { previousSentAt, resendCutoffIso },
+    );
   } catch {
     return okWithCookie(false);
   }
@@ -513,7 +554,9 @@ export async function registerForWebinar(
   );
   const sent = await mailer({ to: email, ...mail }).catch(() => ({ ok: false as const }));
   if (!sent.ok) {
-    await deps.store.releaseConfirmationClaim(saved.id).catch(() => {});
+    await deps.store
+      .releaseConfirmationClaim(saved.id, previousSentAt, claimedAtIso)
+      .catch(() => {});
     return okWithCookie(false);
   }
 
