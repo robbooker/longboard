@@ -37,6 +37,7 @@ import { BORROW_CHECKING, BORROW_LIMIT, borrowTableLabel, borrowTitle } from "@/
 import { nexusWords, type GainersNexus } from "@/lib/chatGainersNexus";
 import { GainersHead, GainersIconKey } from "./ChatGainersTableHead";
 import GainersTableAbout from "./ChatGainersTableAbout";
+import GainersRowLevels, { useGainersRowLevels } from "./ChatGainersRowLevels";
 import GainersRowNews, { useGainersRowNews } from "./ChatGainersRowNews";
 import pageStyles from "./ChatPageView.module.css";
 import styles from "./ChatGainersTable.module.css";
@@ -403,6 +404,12 @@ export default function ChatGainersTable() {
   const phone = usePhone();
   // #398: a phone's row has its own columns, in its own order; the rest go in the details.
   const columns = phone ? GAINERS_PHONE_COLUMNS : GAINERS_COLUMNS;
+  const openLevelSyms = useMemo(() => {
+    const present = new Set(rows.map((row) => row.sym));
+    if (phone) return [...open].filter((sym) => present.has(sym));
+    return newsOpen && present.has(newsOpen) ? [newsOpen] : [];
+  }, [phone, open, newsOpen, rows]);
+  const levels = useGainersRowLevels(openLevelSyms);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -484,9 +491,12 @@ export default function ChatGainersTable() {
             Kong); hover or tap them for the name.
             <span className={styles.computerOnly}>
               {" "}
-              Click a stock for its press releases from the last 30 days.
+              Click a stock for its price levels and its press releases from the last 30 days.
             </span>
-            <span className={styles.phoneOnly}> Tap a stock for the rest and its press releases.</span>
+            <span className={styles.phoneOnly}>
+              {" "}
+              Tap a stock for the rest, its price levels and its press releases.
+            </span>
           </p>
           {data.rows.length > 0 && (
             <GainersIconKey columns={GAINERS_PHONE_COLUMNS.map(({ key, name }) => [key, name])} />
@@ -565,7 +575,7 @@ export default function ChatGainersTable() {
                               className={styles.newsToggle}
                               aria-expanded={newsShown}
                               aria-controls={newsShown ? newsId : undefined}
-                              aria-label={`${row.sym}: ${newsShown ? "hide" : "show"} press releases`}
+                              aria-label={`${row.sym}: ${newsShown ? "hide" : "show"} levels and press releases`}
                               data-gainers-news-toggle={row.sym}
                             >
                               {row.sym}
@@ -601,6 +611,7 @@ export default function ChatGainersTable() {
                                 );
                               })}
                             </dl>
+                            <GainersRowLevels sym={row.sym} state={levels[row.sym]} phone />
                             <GainersRowNews sym={row.sym} state={news[row.sym]} now={now} phone />
                           </td>
                         </tr>
@@ -608,7 +619,10 @@ export default function ChatGainersTable() {
                       {newsShown && (
                         <tr className={styles.newsRow} data-gainers-news={row.sym}>
                           <td colSpan={columns.length + 1} id={newsId}>
-                            <GainersRowNews sym={row.sym} state={news[row.sym]} now={now} />
+                            <div className={styles.rowPanel}>
+                              <GainersRowLevels sym={row.sym} state={levels[row.sym]} />
+                              <GainersRowNews sym={row.sym} state={news[row.sym]} now={now} />
+                            </div>
                           </td>
                         </tr>
                       )}

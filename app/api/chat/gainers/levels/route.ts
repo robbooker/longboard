@@ -1,0 +1,45 @@
+import { NextRequest, NextResponse } from "next/server";
+import { canAccessChatRoom } from "@/lib/chatAccess";
+import { requireChatUser } from "@/lib/chatAuth";
+import { ChatTimingRateLimit } from "@/lib/chatTimings";
+import { parseGainersLevelsTicker } from "@/lib/gainersLevels";
+import { loadGainersLevels } from "@/lib/gainersLevelsServer";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const json = (body: unknown, status = 200) =>
+  NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
+
+const RATE_LIMIT_MAX = 20;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const limiter = new ChatTimingRateLimit(RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MS);
+
+/**
+ * Gainers Table: two resistance levels above the current price and two support levels below it
+ * for one clicked stock. Restricted to members who can access the Gainers room, rate-limited per
+ * account, with a 60-second shared server cache per ticker.
+ */
+export async function GET(request: NextRequest) {
+  const auth = await requireChatUser(request);
+  if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status);
+  if (!canAccessChatRoom(auth.access, "gainers")) return json({ ok: false, error: "room_access_required" }, 403);
+
+  const ticker = parseGainersLevelsTicker(request.nextUrl.searchParams.get("ticker"));
+  if (!ticker) return json({ ok: false, error: "invalid_ticker" }, 400);
+
+  if (!limiter.allow(auth.user.id)) return json({ ok: false, error: "rate_limited" }, 429);
+
+  try {
+    const result = await loadGainersLevels(ticker);
+    if (!result.ok) return json({ ok: false }, 502);
+    return json(result, 200);
+  } catch (error) {
+    console.error(
+      "[gainers/levels] route error for",
+      ticker,
+      error instanceof Error ? error.message : String(error),
+    );
+    return json({ ok: false }, 502);
+  }
+}
