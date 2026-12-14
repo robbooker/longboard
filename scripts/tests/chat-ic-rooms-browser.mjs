@@ -245,12 +245,12 @@ try {
   // 1. Signed-out chooser ordering.
   console.log('STEP 1: /chat/login chooser ordering for IC rooms vs main');
   const out = await newPage();
-  await out.page.goto(`${base}/chat?room=ic-chat&stage=1`, { waitUntil: 'domcontentloaded' });
+  await out.page.goto(`${base}/chat?room=ic-webinar&stage=1`, { waitUntil: 'domcontentloaded' });
   await out.page.waitForFunction(() => location.pathname === '/chat/login', { timeout: 60000 * scale });
   {
     const options = await chooserOptions(out.page);
     assert.equal(options.length, 6, 'chooser has six options');
-    assert.deepEqual(options[0], { title: 'IC Short Sellers', href: '/join/ic?room=ic-chat&stage=1' }, 'IC Short Sellers FIRST with room=ic-chat&stage=1');
+    assert.deepEqual(options[0], { title: 'IC Short Sellers', href: '/join/ic?room=ic-webinar&stage=1' }, 'IC Short Sellers FIRST with room=ic-webinar&stage=1');
   }
 
   await out.page.goto(`${base}/chat?room=short-selling-news`, { waitUntil: 'domcontentloaded' });
@@ -336,18 +336,19 @@ try {
     assert.equal(landed.searchParams.get('room'), 'ic-chat', 'lands on /chat?room=ic-chat');
   }
 
-  // Verify "IC Short Sellers" heading and exact 3 rows in order for an IC-only member (ic-webinar retired from menus).
+  // Verify "IC Short Sellers" heading and exact 4 rows in order for an IC-only member.
   const nav = await sidebar(iris.page);
   const icGroup = groupOf(nav, 'ic');
   assert.deepEqual(icGroup, {
     heading: 'IC Short Sellers',
     locked: null,
     rows: [
-      ['ic-chat', 'Chat + Webinars', null],
+      ['ic-chat', 'Chat', null],
+      ['ic-webinar', 'Webinar', null],
       ['ic-announcements', 'Announcements', null],
       ['short-selling-news', 'Short Selling News', null],
     ],
-  }, 'IC Short Sellers group has heading and three rows in order for IC-only member');
+  }, 'IC Short Sellers group has heading and four rows in order for IC-only member');
   assert.deepEqual(
     groupOf(nav, 'rockwell'),
     { heading: 'Rockwell Team', locked: 'true', rows: [['/chat/access?product=rockwell', 'Chat + Webinars', 'true']] },
@@ -386,11 +387,12 @@ try {
     heading: 'IC Short Sellers',
     locked: null,
     rows: [
-      ['ic-chat', 'Chat + Webinars', null],
+      ['ic-chat', 'Chat', null],
+      ['ic-webinar', 'Webinar', null],
       ['ic-announcements', 'Announcements', null],
       ['short-selling-news', 'Short Selling News', null],
     ],
-  }, 'phone room list has IC Short Sellers heading and three rows for IC-only member');
+  }, 'phone room list has IC Short Sellers heading and four rows for IC-only member');
   await (await shown(phonePage, '[data-sidebar-fold="ic"]')).asElement().evaluate(e => e.scrollIntoView({ block: 'center' }));
   await shot(phonePage, 'sidebar-phone', PHONE);
   await phonePage.close();
@@ -429,15 +431,15 @@ try {
   });
   await iris.page.waitForFunction(tail => document.body.innerText.includes(tail) && [...document.querySelectorAll('button')].some(b => b.checkVisibility() && /Show less/i.test(b.textContent ?? '')), { timeout: 15000 * scale }, DIGEST_TAIL);
 
-  // Revisiting /join/ic?room=ic-chat&stage=1 (and legacy ?room=ic-webinar&stage=1) redirects to /chat?room=ic-chat&stage=1.
+  // Revisiting /join/ic?room=ic-webinar&stage=1 (and ?room=ic-chat&stage=1) redirects to /chat?room=ic-webinar&stage=1.
   for (const roomParam of ['ic-chat', 'ic-webinar']) {
     await iris.page.goto(`${base}/join/ic?room=${roomParam}&stage=1`, { waitUntil: 'domcontentloaded' });
-    await iris.page.waitForFunction(() => location.pathname === '/chat' && new URL(location.href).searchParams.get('room') === 'ic-chat' && new URL(location.href).searchParams.get('stage') === '1', { timeout: 30000 * scale });
+    await iris.page.waitForFunction(() => location.pathname === '/chat' && new URL(location.href).searchParams.get('room') === 'ic-webinar' && new URL(location.href).searchParams.get('stage') === '1', { timeout: 30000 * scale });
   }
   assert.deepEqual(iris.errors, [], 'iris: no page errors');
   await iris.context.close();
 
-  // 4. ShortScout mastermind member (without `ic` entitlement) sees IC Short Sellers (Chat + Webinars, Announcements) and Short Selling News once under SS Mastermind.
+  // 4. ShortScout mastermind member (without `ic` entitlement) sees IC Short Sellers (Chat, Webinar, Announcements) and Short Selling News once under SS Mastermind.
   console.log('STEP 4: ShortScout mastermind sees IC Short Sellers heading & rooms, Short Selling News once under SS Mastermind, posts in Chat');
   const scout = await newPage();
   await scout.context.setCookie({ name: 'lb-chat-session', value: scoutToken, url: base, httpOnly: true });
@@ -449,7 +451,8 @@ try {
       heading: 'IC Short Sellers',
       locked: null,
       rows: [
-        ['ic-chat', 'Chat + Webinars', null],
+        ['ic-chat', 'Chat', null],
+        ['ic-webinar', 'Webinar', null],
         ['ic-announcements', 'Announcements', null],
       ],
     }, 'ShortScout mastermind sees IC Short Sellers without duplicate Short Selling News');
@@ -474,18 +477,19 @@ try {
   assert.deepEqual(scout.errors, [], 'scout: no page errors');
   await scout.context.close();
 
-  // 5. Longboard Boardroom member (bob@example.test) sees IC Short Sellers strictly as a locked product (zero open IC rows) and gets 403 on all IC APIs.
-  console.log('STEP 5: Longboard member sees IC Short Sellers locked only and gets 403 on IC APIs');
+  // 5. Longboard Boardroom member (bob@example.test) sees IC Short Sellers open with ONLY ic-webinar (gets 200 on ic-webinar and 403 on ic-chat, ic-announcements, short-selling-news).
+  console.log('STEP 5: Longboard member sees IC Short Sellers Webinar open only, gets 200 on ic-webinar and 403 on other IC rooms');
   const bob = await newPage();
   await signIn(bob.page, base, 'bob@example.test', { composer: 'textarea[aria-label="Message LB"]' });
   {
     const bobNav = await sidebar(bob.page);
     assert.deepEqual(
       groupOf(bobNav, 'ic'),
-      { heading: 'IC Short Sellers', locked: 'true', rows: [['/chat/access?product=ic', 'Chat + Webinars', 'true']] },
-      'Longboard member sees IC Short Sellers strictly as a locked product linking to /chat/access?product=ic',
+      { heading: 'IC Short Sellers', locked: null, rows: [['ic-webinar', 'Webinar', null]] },
+      'Longboard member sees IC Short Sellers open with Webinar (ic-webinar) only',
     );
-    for (const slug of ['ic-chat', 'ic-webinar', 'ic-announcements', 'short-selling-news']) {
+    assert.equal(bobNav.some(x => x.room === 'ic-webinar'), true, 'Longboard member sees open ic-webinar row');
+    for (const slug of ['ic-chat', 'ic-announcements', 'short-selling-news']) {
       assert.equal(bobNav.some(x => x.room === slug), false, `Longboard member sees no open ${slug} row`);
     }
     const statuses = await bob.page.evaluate(async () => {
@@ -496,7 +500,9 @@ try {
       }
       return results;
     });
-    for (const [room, status] of statuses) assert.equal(status, 403, `Longboard member gets 403 on ${room}`);
+    for (const [room, status] of statuses) {
+      assert.equal(status, room === 'ic-webinar' ? 200 : 403, `Longboard member gets ${room === 'ic-webinar' ? 200 : 403} on ${room}`);
+    }
   }
   assert.deepEqual(bob.errors, [], 'bob: no page errors');
   await bob.context.close();

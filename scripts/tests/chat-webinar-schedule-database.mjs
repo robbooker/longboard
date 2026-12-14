@@ -30,6 +30,8 @@ const rejects = async (p, re, m) => { await assert.rejects(p, re, m); checks++; 
 const NAME = '20261211120000_chat_webinar_schedule';
 const up = await readFile(`${root}supabase/migrations/${NAME}.sql`, 'utf8');
 const down = await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`, 'utf8');
+// 20261230120000_chat_ic_webinar_open widened the room_slug checks to allow 'ic-webinar': roll it back first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261230120000_chat_ic_webinar_open.down.sql`, 'utf8'));
 const [alice] = people.map((p) => p.id);
 
 // 1. Both tables exist, start empty, RLS enabled, zero policies.

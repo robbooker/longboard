@@ -152,10 +152,11 @@ describe("#550 IC Short Sellers rooms & metadata", () => {
     }
 
     expect(isStageRoom("ic-chat")).toBe(true);
-    expect(isStageRoom("ic-webinar")).toBe(false);
+    expect(isStageRoom("ic-webinar")).toBe(true);
     expect(isStageRoom("ic-announcements")).toBe(false);
     expect(isStageRoom("short-selling-news")).toBe(false);
     expect(stageWatchPath("ic-chat")).toBe("/chat?room=ic-chat&stage=1");
+    expect(stageWatchPath("ic-webinar")).toBe("/chat?room=ic-webinar&stage=1");
 
     expect(isAnnouncementRoom("ic-chat")).toBe(false);
     expect(isAnnouncementRoom("ic-webinar")).toBe(false);
@@ -187,23 +188,32 @@ describe("#550 IC Short Sellers rooms & metadata", () => {
 });
 
 describe("#550 Access matrix & #549 gates", () => {
-  it("grants all four rooms to IC-only, SS mastermind and admins; denies everyone else; bots follow botRooms only", async () => {
-    for (const [label, access, expected] of [
-      ["IC-only", icOnly, true],
-      ["SS mastermind", ssMastermind, true],
-      ["Admin", admin, true],
-      ["Other SS tier", ssOtherTier, false],
-      ["Longboard boardroom", lbBoardroom, false],
-      ["Longboard non-boardroom", lbOther, false],
-      ["Club buyer", clubOnly, false],
-      ["Rockwell-only", rockwellOnly, false],
-      ["Public guest", publicOnly, false],
-      ["Empty/none", none, false],
+  it("grants ic-chat, ic-announcements, short-selling-news to IC-only, SS mastermind, and admins; opens ic-webinar to those plus all Longboard members; bots follow botRooms only", async () => {
+    for (const [label, access, icExpected, webinarExpected] of [
+      ["IC-only", icOnly, true, true],
+      ["SS mastermind", ssMastermind, true, true],
+      ["Admin", admin, true, true],
+      ["Longboard boardroom", lbBoardroom, false, true],
+      ["Longboard non-boardroom", lbOther, false, true],
+      ["Other SS tier", ssOtherTier, false, false],
+      ["Club buyer", clubOnly, false, false],
+      ["Rockwell-only", rockwellOnly, false, false],
+      ["Public guest", publicOnly, false, false],
+      ["Empty/none", none, false, false],
     ] as const) {
       for (const room of IC_ROOMS) {
+        const expected = room === "ic-webinar" ? webinarExpected : icExpected;
         expect(canAccessChatRoom(access, room), `${label} -> ${room}`).toBe(expected);
       }
-      if (label !== "Admin") expect(icRoomAccess(access), `${label}: icRoomAccess`).toBe(expected);
+      if (label !== "Admin") expect(icRoomAccess(access), `${label}: icRoomAccess`).toBe(icExpected);
+    }
+    // Longboard members (including Boardroom) can write in ic-webinar, not in the other 3 IC rooms.
+    for (const lb of [lbBoardroom, lbOther]) {
+      expect(canWriteChatRoom(lb, "ic-webinar", browser)).toBe(true);
+      expect(canStartChatPost(lb, "ic-webinar", browser)).toBe(true);
+      expect(canWriteChatRoom(lb, "ic-chat", browser)).toBe(false);
+      expect(canWriteChatRoom(lb, "ic-announcements", browser)).toBe(false);
+      expect(canWriteChatRoom(lb, "short-selling-news", browser)).toBe(false);
     }
 
     // Bots follow only botRooms.
@@ -324,9 +334,9 @@ describe("#550/#546 Closed IC door (/join/ic)", () => {
     expect(JOIN_DOORS.ic.open).toBe(false);
     expect(JOIN_DOORS.ic.collectsName).toBe(false);
     expect(doorLandingPath("ic", false)).toBe("/chat?room=ic-chat");
-    expect(doorLandingPath("ic", true)).toBe("/chat?room=ic-chat&stage=1");
+    expect(doorLandingPath("ic", true)).toBe("/chat?room=ic-webinar&stage=1");
     expect(doorLongboardLoginHref("ic", false)).toBe("/login?next=%2Fchat%3Froom%3Dic-chat");
-    expect(doorLongboardLoginHref("ic", true)).toBe("/login?next=%2Fchat%3Froom%3Dic-chat%26stage%3D1");
+    expect(doorLongboardLoginHref("ic", true)).toBe("/login?next=%2Fchat%3Froom%3Dic-webinar%26stage%3D1");
 
     // Strict entitlement matching (no cross-door leaks).
     expect(doorHasEntitlement("ic", ["ic"])).toBe(true);

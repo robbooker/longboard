@@ -23,7 +23,7 @@ const publicGuest: ChatEntitlements = { ...none, member: ["public-webinar"] };
 const admin: ChatEntitlements = { ...none, longboard: true, boardroom: true, shortscout: true, admin: true };
 
 describe("#546 chat sidebar grouped by product", () => {
-  it("places every room in CHAT_ROOMS except retired ic-webinar and webinars in exactly one sidebar slot for an admin", () => {
+  it("places every room in CHAT_ROOMS except retired webinars in exactly one sidebar slot for an admin", () => {
     const allowed = allowedChatRooms(admin);
     const groups = sidebarGroupsFor(allowed, { isAdmin: true });
     const seen: string[] = [];
@@ -36,9 +36,9 @@ describe("#546 chat sidebar grouped by product", () => {
     // No duplicates anywhere (Short Selling News appears once).
     expect(seen.length).toBe(new Set(seen).size);
     expect(seen.filter((slug) => slug === "short-selling-news")).toHaveLength(1);
-    expect(seen).not.toContain("ic-webinar");
+    expect(seen).toContain("ic-webinar");
     expect(seen).not.toContain("webinars");
-    expect(SIDEBAR_RETIRED_ROOMS).toEqual(["ic-webinar", "webinars"]);
+    expect(SIDEBAR_RETIRED_ROOMS).toEqual(["webinars"]);
 
     // Exact coverage of CHAT_ROOMS minus retired rooms.
     const expected = CHAT_ROOMS.map((r) => r.slug)
@@ -74,7 +74,8 @@ describe("#546 chat sidebar grouped by product", () => {
         fold: "ic",
         label: "IC Short Sellers",
         rows: [
-          ["ic-chat", "Chat + Webinars", false],
+          ["ic-chat", "Chat", false],
+          ["ic-webinar", "Webinar", false],
           ["ic-announcements", "Announcements", false],
         ],
       },
@@ -152,7 +153,7 @@ describe("#546 chat sidebar grouped by product", () => {
       ]);
 
       const allSlugs = groups.flatMap((g) => g.rows.map((r) => r.slug));
-      expect(allSlugs).not.toContain("ic-webinar");
+      expect(allSlugs.includes("ic-webinar")).toBe(allowed.includes("ic-webinar"));
       expect(allSlugs).not.toContain("webinars");
       expect(allSlugs.length).toBe(new Set(allSlugs).size);
       const newsCount = allSlugs.filter((s) => s === "short-selling-news").length;
@@ -165,7 +166,7 @@ describe("#546 chat sidebar grouped by product", () => {
       }));
     };
 
-    // 1. LB only: SS Mastermind and IC Short Sellers show as locked products (1 row -> /chat/access); no Admin.
+    // 1. LB only: SS Mastermind shows as locked product; IC Short Sellers opens with ic-webinar only; no Admin.
     expect(view(lbOnly)).toEqual([
       {
         fold: "lb",
@@ -174,7 +175,7 @@ describe("#546 chat sidebar grouped by product", () => {
         rows: ["main", "lb-announcements", "lb-recordings", "lb-review", "runner-watch"],
       },
       { fold: "ss", label: "SS Mastermind", lockedProduct: true, rows: ["shortscout:locked:access"] },
-      { fold: "ic", label: "IC Short Sellers", lockedProduct: true, rows: ["ic-chat:locked:access"] },
+      { fold: "ic", label: "IC Short Sellers", lockedProduct: false, rows: ["ic-webinar"] },
       { fold: "club", label: "Booker Stock Club", lockedProduct: false, rows: ["club", "club-recordings"] },
       { fold: "rockwell", label: "Rockwell Team", lockedProduct: false, rows: ["rockwell", "rockwell-announcements"] },
       { fold: "options", label: "The Options Guy", lockedProduct: false, rows: ["options-alerts"] },
@@ -198,7 +199,7 @@ describe("#546 chat sidebar grouped by product", () => {
         lockedProduct: false,
         rows: ["shortscout", "ai-insights", "short-selling-news", "ss-announcements", "ss-recordings"],
       },
-      { fold: "ic", label: "IC Short Sellers", lockedProduct: false, rows: ["ic-chat", "ic-announcements"] },
+      { fold: "ic", label: "IC Short Sellers", lockedProduct: false, rows: ["ic-chat", "ic-webinar", "ic-announcements"] },
       { fold: "club", label: "Booker Stock Club", lockedProduct: false, rows: ["club", "club-recordings"] },
       { fold: "rockwell", label: "Rockwell Team", lockedProduct: false, rows: ["rockwell", "rockwell-announcements"] },
       { fold: "options", label: "The Options Guy", lockedProduct: false, rows: ["options-alerts"] },
@@ -216,7 +217,7 @@ describe("#546 chat sidebar grouped by product", () => {
         fold: "ic",
         label: "IC Short Sellers",
         lockedProduct: false,
-        rows: ["ic-chat", "ic-announcements", "short-selling-news"],
+        rows: ["ic-chat", "ic-webinar", "ic-announcements", "short-selling-news"],
       },
       { fold: "club", label: "Booker Stock Club", lockedProduct: true, rows: ["club:locked:access"] },
       { fold: "rockwell", label: "Rockwell Team", lockedProduct: true, rows: ["rockwell:locked:access"] },
@@ -304,9 +305,9 @@ describe("#546 chat sidebar grouped by product", () => {
     expect(foldedRoomTotals(icGroups.ic.slugs, counts, {}, icAllowed)).toEqual({ unread: 6, mention: false });
   });
 
-  it("lists rooms in quickSwitcherRooms in exact product order with full room names and product hints, omitting ic-webinar and webinars", () => {
+  it("lists rooms in quickSwitcherRooms in exact product order with full room names and product hints, omitting webinars", () => {
     const adminItems = quickSwitcherRooms(allowedChatRooms(admin));
-    expect(adminItems.map((i) => i.slug)).not.toContain("ic-webinar");
+    expect(adminItems.map((i) => i.slug)).toContain("ic-webinar");
     expect(adminItems.map((i) => i.slug)).not.toContain("webinars");
     expect(adminItems.filter((i) => i.slug === "short-selling-news")).toEqual([
       { slug: "short-selling-news", label: "Short Selling News", hint: "SS Mastermind" },
@@ -338,6 +339,7 @@ describe("#546 chat sidebar grouped by product", () => {
     const icItems = quickSwitcherRooms(allowedChatRooms(icOnly));
     expect(icItems).toEqual([
       { slug: "ic-chat", label: "IC Short Sellers Chat", hint: "IC Short Sellers" },
+      { slug: "ic-webinar", label: "IC Short Sellers Webinar", hint: "IC Short Sellers" },
       { slug: "ic-announcements", label: "IC Short Sellers Announcements", hint: "IC Short Sellers" },
       { slug: "short-selling-news", label: "Short Selling News", hint: "IC Short Sellers" },
       { slug: "gainers", label: "Gainers", hint: "Gainers" },

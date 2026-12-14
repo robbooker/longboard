@@ -85,16 +85,30 @@ export function rockwellRoomAccess(access: ChatEntitlements): boolean {
 }
 
 /**
- * #550: who can open the four IC Short Sellers rooms ("ic-chat", "ic-webinar",
- * "ic-announcements", "short-selling-news"). One rule for all four:
+ * #550: who can open the three IC Short Sellers rooms ("ic-chat", "ic-announcements",
+ * "short-selling-news"):
  *  - an active "ic" entitlement (the owner's Inner Circle list, granted on /admin/members), OR
  *  - the SS chat (access.shortscout, i.e. ShortScout mastermind).
+ * "ic-webinar" uses icWebinarRoomAccess below (these members plus every Longboard member).
  * Admins are handled before this helper; bots follow only their explicit botRooms list.
- * Mirrors public.chat_account_has_ic (20261201120000_chat_ic_short_sellers.sql).
+ * Mirrors public.chat_account_has_ic (20261210120000_chat_ss_mastermind_by_hand.sql).
  */
 export function icRoomAccess(access: ChatEntitlements): boolean {
   if (access.botRooms) return false;
   return accessHasEntitlement(access, "ic") || !!access.shortscout;
+}
+
+/**
+ * Who can open the IC Short Sellers Webinar room ("ic-webinar"): everyone who has the IC Short
+ * Sellers rooms (active "ic" entitlement or ShortScout mastermind) PLUS every Longboard member
+ * (access.longboard, which includes all Longboard Boardroom members).
+ * Admins are handled before this helper; bots follow only their explicit botRooms list.
+ * Mirrors public.chat_account_has_room / chat_account_room_recipient_eligible / chat_account_rooms
+ * (20261230120000_chat_ic_webinar_open.sql).
+ */
+export function icWebinarRoomAccess(access: ChatEntitlements): boolean {
+  if (access.botRooms) return false;
+  return icRoomAccess(access) || access.longboard;
 }
 
 /**
@@ -179,8 +193,11 @@ export function allowedChatRooms(access: ChatEntitlements): ChatRoom[] {
   if (access.shortscout) rooms.push("ai-insights");
   // #541: Rockwell's webinar room (open chat) and its announcements room (admins post). One rule for both.
   if (rockwellRoomAccess(access)) rooms.push("rockwell", "rockwell-announcements");
-  // #550: IC Short Sellers (four rooms). One rule for all four; IC-only accounts land on ic-chat first.
-  if (icRoomAccess(access)) rooms.push("ic-chat", "ic-webinar", "ic-announcements", "short-selling-news");
+  // #550: IC Short Sellers rooms. IC-only accounts land on ic-chat first.
+  // ic-webinar has its own wider rule (icWebinarRoomAccess): IC + ShortScout mastermind + every Longboard member.
+  if (icRoomAccess(access)) rooms.push("ic-chat");
+  if (icWebinarRoomAccess(access)) rooms.push("ic-webinar");
+  if (icRoomAccess(access)) rooms.push("ic-announcements", "short-selling-news");
   // #597: IC-only accounts also get the Gainers room (after ic-chat so their default landing room stays ic-chat).
   if (!gainersBaseAccess(access) && gainersAccess(access)) rooms.push("gainers");
   // #567: The Options Guy Alerts reuses the Rockwell rule (all LB, SS, and Rockwell members).

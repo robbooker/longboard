@@ -217,6 +217,7 @@ describe("rooms list for each kind of account (shared buildChatEntitlements + al
     expect(groups).toEqual([
       { label: "Updates", rooms: ["whats-new"] },
       { label: "LB Boardroom", rooms: ["main", "lb-announcements", "lb-recordings", "lb-review", "runner-watch"] },
+      { label: "IC Short Sellers", rooms: ["ic-webinar"] },
       { label: "Booker Stock Club", rooms: ["club", "club-recordings"] },
       { label: "Rockwell Team", rooms: ["rockwell", "rockwell-announcements"] },
       { label: "The Options Guy", rooms: ["options-alerts"] },
@@ -247,7 +248,7 @@ describe("rooms list for each kind of account (shared buildChatEntitlements + al
   it("IC by hand", () => {
     const groups = groupSlugs({ longboard: false, boardroom: false, member: ["ic"] });
     expect(groups).toEqual([
-      { label: "IC Short Sellers", rooms: ["ic-chat", "ic-announcements", "short-selling-news"] },
+      { label: "IC Short Sellers", rooms: ["ic-chat", "ic-webinar", "ic-announcements", "short-selling-news"] },
       { label: "Gainers", rooms: ["gainers"] },
       { label: "Free Area", rooms: ["public-webinar"] },
     ]);
@@ -259,7 +260,7 @@ describe("rooms list for each kind of account (shared buildChatEntitlements + al
       { label: "Updates", rooms: ["whats-new"] },
       { label: "LB Boardroom", rooms: ["lb-review", "runner-watch"] },
       { label: "SS Mastermind", rooms: ["shortscout", "ai-insights", "short-selling-news", "ss-announcements", "ss-recordings"] },
-      { label: "IC Short Sellers", rooms: ["ic-chat", "ic-announcements"] },
+      { label: "IC Short Sellers", rooms: ["ic-chat", "ic-webinar", "ic-announcements"] },
       { label: "Booker Stock Club", rooms: ["club", "club-recordings"] },
       { label: "Rockwell Team", rooms: ["rockwell", "rockwell-announcements"] },
       { label: "The Options Guy", rooms: ["options-alerts"] },

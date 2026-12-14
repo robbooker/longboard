@@ -266,7 +266,8 @@ const EXPECTED_ADMIN_GROUPS = [
     label: 'IC Short Sellers',
     lockedProduct: false,
     rows: [
-      ['ic-chat', 'Chat + Webinars', false],
+      ['ic-chat', 'Chat', false],
+      ['ic-webinar', 'Webinar', false],
       ['ic-announcements', 'Announcements', false],
     ],
   },
@@ -352,16 +353,17 @@ try {
     assert.equal(adminUsageLinks[0].href.endsWith('/admin/usage'), true, `admin desktop: href ends with /admin/usage (${adminUsageLinks[0].href})`);
     assert.equal(adminUsageLinks[0].target, '_blank', 'admin desktop: target is _blank');
 
-    // Retired rooms absent; Short Selling News once; Go live has 5 rows (ic-chat, no ic-webinar or webinars).
+    // Retired rooms absent; Short Selling News once; Go live has 4 rows (ic-webinar, no public-webinar/ic-chat/webinars).
     const roomLinks = data.items.filter((i) => i.kind === 'link' && i.room).map((i) => i.room);
-    assert.equal(roomLinks.includes('ic-webinar'), false, 'ic-webinar omitted from sidebar');
+    assert.equal(roomLinks.includes('ic-webinar'), true, 'ic-webinar present in sidebar');
     assert.equal(roomLinks.includes('webinars'), false, 'webinars omitted from sidebar');
     assert.equal(roomLinks.filter((r) => r === 'short-selling-news').length, 1, 'Short Selling News appears exactly once');
 
     const goLiveSlugs = data.items.filter((i) => i.kind === 'link' && i.goLive).map((i) => i.goLive);
-    assert.equal(goLiveSlugs.length, 5, `Go live has 5 rows: ${goLiveSlugs.join(', ')}`);
-    assert.equal(goLiveSlugs.includes('ic-chat'), true, 'Go live includes ic-chat');
-    assert.equal(goLiveSlugs.includes('ic-webinar'), false, 'Go live omits ic-webinar');
+    assert.equal(goLiveSlugs.length, 4, `Go live has 4 rows: ${goLiveSlugs.join(', ')}`);
+    assert.equal(goLiveSlugs.includes('ic-webinar'), true, 'Go live includes ic-webinar');
+    assert.equal(goLiveSlugs.includes('public-webinar'), false, 'Go live omits public-webinar');
+    assert.equal(goLiveSlugs.includes('ic-chat'), false, 'Go live omits ic-chat');
     assert.equal(goLiveSlugs.includes('webinars'), false, 'Go live omits webinars');
 
     // Quick switcher (Ctrl+K): product order, product hints, full room names, retired rooms omitted.
@@ -375,7 +377,7 @@ try {
         (o.querySelector('small')?.textContent ?? '').trim(),
       ]),
     );
-    assert.equal(switcher.some((parts) => parts.includes('IC Short Sellers Webinar')), false, 'quick switcher omits ic-webinar');
+    assert.equal(switcher.some((parts) => parts.includes('IC Short Sellers Webinar')), true, 'quick switcher includes ic-webinar');
     assert.equal(switcher.some((parts) => parts[0] === 'Webinars'), false, 'quick switcher omits webinars');
     assert.deepEqual(switcher[0].slice(0, 2), ["What's New?", 'Updates'], 'quick switcher starts with What\'s New?');
     assert.deepEqual(switcher[1].slice(0, 2), ['LB', 'LB Boardroom'], 'quick switcher lists LB under LB Boardroom');
@@ -437,7 +439,7 @@ try {
       [
         ['lb', false],
         ['ss', true],
-        ['ic', true],
+        ['ic', false],
         ['club', false],
         ['rockwell', false],
         ['options', false],
@@ -445,7 +447,7 @@ try {
         ['community', false],
         ['free', false],
       ],
-      'LB Boardroom member sees SS Mastermind & IC Short Sellers locked (in product order), other 7 open, no Admin',
+      'LB Boardroom member sees SS Mastermind locked, IC Short Sellers open (ic-webinar only), other 7 open, no Admin',
     );
     assert.deepEqual(groups.find((g) => g.fold === 'ss'), {
       fold: 'ss',
@@ -456,7 +458,12 @@ try {
         ['/api/chat/login/start?link=1&room=shortscout', 'Connect ShortScout', false],
       ],
     });
-    assert.deepEqual(groups.find((g) => g.fold === 'ic'), lockedProductGroup('ic', 'IC Short Sellers', 'Chat + Webinars'));
+    assert.deepEqual(groups.find((g) => g.fold === 'ic'), {
+      fold: 'ic',
+      label: 'IC Short Sellers',
+      lockedProduct: false,
+      rows: [['ic-webinar', 'Webinar', false]],
+    });
     assert.equal(groups.every((g) => g.rows.length > 0), true, 'no empty heading for LB member');
     assert.equal((await readChatUsageLinks(page)).length, 0, 'ordinary LB member: no [data-sidebar-chat-usage] link in sidebar');
     await shot(page, 'sidebar-lb-member-desktop');
@@ -488,7 +495,7 @@ try {
       [
         lockedProductGroup('lb', 'LB Boardroom', 'Chat + Webinars'),
         lockedProductGroup('ss', 'SS Mastermind', 'Chat + Webinars'),
-        lockedProductGroup('ic', 'IC Short Sellers', 'Chat + Webinars'),
+        lockedProductGroup('ic', 'IC Short Sellers', 'Chat'),
         {
           fold: 'club',
           label: 'Booker Stock Club',
@@ -640,7 +647,8 @@ try {
           label: 'IC Short Sellers',
           lockedProduct: false,
           rows: [
-            ['ic-chat', 'Chat + Webinars', false],
+            ['ic-chat', 'Chat', false],
+            ['ic-webinar', 'Webinar', false],
             ['ic-announcements', 'Announcements', false],
             ['short-selling-news', 'Short Selling News', false],
           ],
@@ -710,7 +718,7 @@ try {
       },
       'lapsed ShortScout sign-in keeps SS Mastermind recovery links (no link=1) and no hidden-when-locked rows',
     );
-    assert.deepEqual(groups.find((g) => g.fold === 'ic'), lockedProductGroup('ic', 'IC Short Sellers', 'Chat + Webinars'));
+    assert.deepEqual(groups.find((g) => g.fold === 'ic'), lockedProductGroup('ic', 'IC Short Sellers', 'Chat'));
     assert.deepEqual(groups.find((g) => g.fold === 'rockwell'), lockedProductGroup('rockwell', 'Rockwell Team', 'Chat + Webinars'));
     assert.deepEqual(groups.find((g) => g.fold === 'options'), lockedProductGroup('options', 'The Options Guy', 'Alerts'));
     assert.equal(groups.some((g) => g.fold === 'admin'), false);
@@ -735,7 +743,7 @@ try {
       [
         lockedProductGroup('lb', 'LB Boardroom', 'Chat + Webinars'),
         lockedProductGroup('ss', 'SS Mastermind', 'Chat + Webinars'),
-        lockedProductGroup('ic', 'IC Short Sellers', 'Chat + Webinars'),
+        lockedProductGroup('ic', 'IC Short Sellers', 'Chat'),
         lockedProductGroup('club', 'Booker Stock Club', 'Alerts + Webinars'),
         lockedProductGroup('rockwell', 'Rockwell Team', 'Chat + Webinars'),
         lockedProductGroup('options', 'The Options Guy', 'Alerts'),
