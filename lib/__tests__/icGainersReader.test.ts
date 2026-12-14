@@ -134,7 +134,7 @@ describe("#597 IC Short Sellers get Gainers (room, Table, Balloons) and Reader â
         rooms: g.rooms.map((r) => r.slug),
       })),
     ).toEqual([
-      { label: "IC Short Sellers", rooms: ["ic-chat", "ic-announcements", "short-selling-news"] },
+      { label: "IC Short Sellers", rooms: ["ic-chat", "ic-webinar", "ic-announcements", "short-selling-news"] },
       { label: "Gainers", rooms: ["gainers"] },
       { label: "Free Area", rooms: ["public-webinar"] },
     ]);

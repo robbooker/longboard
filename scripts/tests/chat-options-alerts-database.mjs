@@ -102,6 +102,7 @@ await rejects(db.exec(`begin;${pushUp}\n-- guard target\n;commit;`), /2026120612
 await db.exec('rollback').catch(() => {});
 await db.exec(pushDown + '\n-- restore before #567 check');
 // Roll back #618 (Request Updates), #580 (SS Mastermind by hand), #572 (Rob Booker Bot) and #546's later stage-copy migration so this check tests 20261203120000 in its own chain position.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261230120000_chat_ic_webinar_open.down.sql`, 'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261222120000_chat_request_updates.down.sql`, 'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261216120000_chat_ic_gets_gainers_reader.down.sql`, 'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261210120000_chat_ss_mastermind_by_hand.down.sql`, 'utf8'));
