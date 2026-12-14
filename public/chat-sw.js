@@ -1,4 +1,6 @@
 /* Chat-only push worker. Deliberately no fetch handler or private-content cache. */
+const DEFAULT_ICON='/chat-rb-icon-v1-192.png';
+const ICONS={club:'/chat-rb-icon-club-v1-192.png'};
 self.addEventListener('install',()=>{});
 self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));
 self.addEventListener('message',event=>{
@@ -7,6 +9,9 @@ self.addEventListener('message',event=>{
 function chatUrl(value){
  try{const url=new URL(value,self.location.origin);if(url.origin===self.location.origin&&url.pathname==='/chat')return url.href;}catch{}
  return new URL('/chat',self.location.origin).href;
+}
+function notificationIcon(value){
+ return typeof value==='string'&&Object.prototype.hasOwnProperty.call(ICONS,value)?ICONS[value]:DEFAULT_ICON;
 }
 function notificationText(value,limit,fallback,keepLines){
  if(typeof value!=='string')return fallback;
@@ -22,7 +27,7 @@ self.addEventListener('push',event=>{
  let payload={};try{payload=event.data?.json()||{};}catch{}
  event.waitUntil(self.registration.showNotification(notificationText(payload.title,64,'Rob Booker Chat'),{
   body:notificationText(payload.body,1000,'You have new chat activity.',true),
-  icon:'/chat-rb-icon-v1-192.png',badge:'/chat-badge.png',
+  icon:notificationIcon(payload.icon),badge:'/chat-badge.png',
   tag:typeof payload.tag==='string'?payload.tag.slice(0,100):'chat-activity',
   data:{url:chatUrl(payload.url)},
  }));
