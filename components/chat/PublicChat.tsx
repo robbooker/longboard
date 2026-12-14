@@ -306,6 +306,8 @@ export type PublicChatProps = {
   stageVideo?: boolean;
   /** Server-verified chat owner who may host in the browser Studio (never true for other admins, tokens, or agents). */
   studioHost?: boolean;
+  /** Rooms whose members can watch the Studio (the Go live list opens the Studio only for these). */
+  studioMemberRooms?: readonly ChatRoom[];
   room: ChatRoom;
   popout: boolean;
   fontVariableClass: string;
@@ -346,6 +348,7 @@ function PublicChatContent({
   stageMode = false,
   stageVideo = false,
   studioHost = false,
+  studioMemberRooms,
   apps,
   developerAccess = false,
   canUseDms = true,
@@ -2976,6 +2979,7 @@ function PublicChatContent({
             isAdmin={isAdmin}
             stageVideo={stageVideo}
             studioHost={studioHost}
+            studioMemberRooms={studioMemberRooms}
             canLinkShortScout={canLinkShortScout}
             hasShortScoutSignIn={hasShortScoutSignIn}
             roomCounts={roomBadges}
