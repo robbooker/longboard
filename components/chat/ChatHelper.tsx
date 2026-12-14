@@ -1,0 +1,455 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type RefObject,
+} from "react";
+import {
+  runHelperAction,
+  type HelperActionContext,
+  type HelperActionId,
+  type HelperChoice,
+  type HelperProposal,
+} from "@/lib/chatHelperActions";
+import styles from "./ChatHelper.module.css";
+
+type ProposalState = HelperProposal & {
+  status: "pending" | "accepted" | "declined";
+  result?: string;
+  ok?: boolean;
+};
+
+type HelperTurn =
+  | {
+      id: number;
+      role: "user";
+      text: string;
+    }
+  | {
+      id: number;
+      role: "assistant";
+      text: string;
+      proposals: ProposalState[];
+      choices?: HelperChoice[];
+      chosenIndex?: number;
+      choiceResult?: string;
+      choiceOk?: boolean;
+    };
+
+type ApiReply =
+  | { ok: true; text: string; proposals: HelperProposal[]; choices?: HelperChoice[] }
+  | { ok: false; error: "busy" | "limit" | "unavailable" };
+
+const MAX_HISTORY_MESSAGES = 12;
+const MAX_INPUT_LENGTH = 500;
+const SHEET_MEDIA = "(max-width: 640px)";
+
+function errorTextFor(code: "busy" | "limit" | "unavailable"): string {
+  if (code === "busy") return "The helper is busy right now. Please try again in a moment.";
+  if (code === "limit") return "You have reached the helper limit for now. Please try again later.";
+  return "The helper is unavailable right now. Please try again later.";
+}
+
+function actionOpensDialog(actionId: HelperActionId): boolean {
+  return actionId === "open_settings" || actionId === "open_quick_switcher";
+}
+
+export default function ChatHelper({
+  open,
+  onClose,
+  triggerRef,
+  phone,
+  context,
+}: {
+  open: boolean;
+  onClose: () => void;
+  triggerRef: RefObject<HTMLButtonElement | null>;
+  phone: boolean;
+  context: HelperActionContext;
+}) {
+  const [turns, setTurns] = useState<HelperTurn[]>([]);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [narrow, setNarrow] = useState(false);
+  const [desktopStyle, setDesktopStyle] = useState<CSSProperties | undefined>(undefined);
+  const [sheetStyle, setSheetStyle] = useState<CSSProperties | undefined>(undefined);
+
+  const nextId = useRef(1);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const headingId = useId();
+  const isSheet = phone || narrow;
+
+  const closePanel = useCallback(() => {
+    onClose();
+    triggerRef.current?.focus();
+  }, [onClose, triggerRef]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const media = window.matchMedia(SHEET_MEDIA);
+    const update = () => setNarrow(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  // Anchor the desktop panel directly under the header trigger at the right of the chat column,
+  // reserving space at the bottom so it never covers the composer, send button, jump-to-latest
+  // dock, thread panel, or Stock Club admin block.
+  useEffect(() => {
+    if (!open || isSheet) {
+      setDesktopStyle(undefined);
+      return;
+    }
+    const updateAnchor = () => {
+      const trigger = triggerRef.current;
+      if (!trigger || !trigger.isConnected) {
+        setDesktopStyle(undefined);
+        return;
+      }
+      const rect = trigger.getBoundingClientRect();
+      const top = Math.max(8, Math.round(rect.bottom + 8));
+      const right = Math.max(12, Math.round(window.innerWidth - rect.right));
+      const maxHeight = Math.max(200, Math.min(400, Math.round(window.innerHeight - top - 180)));
+      setDesktopStyle({ top, right, maxHeight });
+    };
+    updateAnchor();
+    window.addEventListener("resize", updateAnchor);
+    return () => window.removeEventListener("resize", updateAnchor);
+  }, [open, isSheet, triggerRef]);
+
+  // Keep the phone bottom sheet above the on-screen keyboard using visualViewport (falling back to dvh).
+  useEffect(() => {
+    if (!open || !isSheet) {
+      setSheetStyle(undefined);
+      return;
+    }
+    const updateViewport = () => {
+      const vv = window.visualViewport;
+      if (!vv) {
+        setSheetStyle(undefined);
+        return;
+      }
+      const bottom = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
+      const maxHeight = Math.max(200, Math.min(Math.round(vv.height * 0.78), Math.round(vv.height - 56)));
+      setSheetStyle({ bottom, maxHeight });
+    };
+    updateViewport();
+    window.visualViewport?.addEventListener("resize", updateViewport);
+    window.visualViewport?.addEventListener("scroll", updateViewport);
+    window.addEventListener("resize", updateViewport);
+    return () => {
+      window.visualViewport?.removeEventListener("resize", updateViewport);
+      window.visualViewport?.removeEventListener("scroll", updateViewport);
+      window.removeEventListener("resize", updateViewport);
+    };
+  }, [open, isSheet]);
+
+  // Focus the input when opened and listen on document for Escape while open.
+  useEffect(() => {
+    if (!open) return;
+    inputRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closePanel();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open, closePanel]);
+
+  useEffect(() => {
+    if (!open) return;
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [open, turns, busy, error]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    const text = draft.trim().slice(0, MAX_INPUT_LENGTH);
+    if (!text) return;
+
+    const userTurn: HelperTurn = { id: nextId.current++, role: "user", text };
+    const nextTurns = [...turns, userTurn];
+    setTurns(nextTurns);
+    setDraft("");
+    setError("");
+    setBusy(true);
+
+    const payloadMessages = nextTurns
+      .slice(-MAX_HISTORY_MESSAGES)
+      .map((turn) => ({ role: turn.role, text: turn.text.slice(0, MAX_INPUT_LENGTH) }));
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    try {
+      const response = await fetch("/api/chat/helper", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: payloadMessages }),
+        signal: controller.signal,
+      });
+      const data = (await response.json().catch(() => null)) as ApiReply | null;
+      if (controller.signal.aborted) return;
+      if (!response.ok || !data || !data.ok) {
+        const code = data && !data.ok ? data.error : "unavailable";
+        setError(errorTextFor(code));
+        return;
+      }
+
+      const assistantTurn: HelperTurn = {
+        id: nextId.current++,
+        role: "assistant",
+        text: data.text,
+        proposals: (data.proposals ?? []).map((proposal) => ({
+          ...proposal,
+          status: "pending",
+        })),
+        choices: data.choices,
+      };
+      setTurns((current) => [...current, assistantTurn]);
+    } catch {
+      if (!controller.signal.aborted) {
+        setError(errorTextFor("unavailable"));
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setBusy(false);
+      }
+    }
+  }
+
+  function runWithFocus(actionId: HelperActionId, params: unknown) {
+    const opensDialog = actionOpensDialog(actionId);
+    if (opensDialog) inputRef.current?.focus();
+    const result = runHelperAction(actionId, params, context);
+    if (!opensDialog) inputRef.current?.focus();
+    return result;
+  }
+
+  function acceptProposal(turnId: number, proposalIndex: number) {
+    const turn = turns.find((item) => item.id === turnId);
+    if (!turn || turn.role !== "assistant") return;
+    const proposal = turn.proposals[proposalIndex];
+    if (!proposal || proposal.status !== "pending") return;
+
+    // Run synchronously inside the click handler so popup blockers allow pop-out actions.
+    const result = runWithFocus(proposal.actionId, proposal.params);
+    setTurns((current) =>
+      current.map((item) => {
+        if (item.id !== turnId || item.role !== "assistant") return item;
+        return {
+          ...item,
+          proposals: item.proposals.map((p, idx) =>
+            idx === proposalIndex
+              ? { ...p, status: "accepted", result: result.message, ok: result.ok }
+              : p,
+          ),
+        };
+      }),
+    );
+  }
+
+  function declineProposal(turnId: number, proposalIndex: number) {
+    setTurns((current) =>
+      current.map((item) => {
+        if (item.id !== turnId || item.role !== "assistant") return item;
+        return {
+          ...item,
+          proposals: item.proposals.map((p, idx) =>
+            idx === proposalIndex ? { ...p, status: "declined", result: "No problem." } : p,
+          ),
+        };
+      }),
+    );
+    inputRef.current?.focus();
+  }
+
+  function pickChoice(turnId: number, choiceIndex: number) {
+    const turn = turns.find((item) => item.id === turnId);
+    if (!turn || turn.role !== "assistant" || !turn.choices) return;
+    const choice = turn.choices[choiceIndex];
+    if (!choice) return;
+
+    // Pressing a choice button is the member's consent; run synchronously.
+    const result = runWithFocus(choice.actionId, choice.params);
+    setTurns((current) =>
+      current.map((item) => {
+        if (item.id !== turnId || item.role !== "assistant") return item;
+        return {
+          ...item,
+          chosenIndex: choiceIndex,
+          choiceResult: result.message,
+          choiceOk: result.ok,
+        };
+      }),
+    );
+  }
+
+  if (!open) return null;
+
+  return (
+    <>
+      {isSheet ? (
+        <div className={styles.scrim} aria-hidden="true" onClick={closePanel} />
+      ) : null}
+      <section
+        className={isSheet ? styles.sheet : styles.panel}
+        style={isSheet ? sheetStyle : desktopStyle}
+        role="dialog"
+        aria-modal={isSheet ? "true" : "false"}
+        aria-labelledby={headingId}
+      >
+        {isSheet ? <div className={styles.grab} aria-hidden="true" /> : null}
+        <header className={styles.header}>
+          <h2 id={headingId} className={styles.title}>
+            Chat helper
+          </h2>
+          <button
+            type="button"
+            className={styles.close}
+            aria-label="Close chat helper"
+            onClick={closePanel}
+          >
+            ×
+          </button>
+        </header>
+
+        <div ref={listRef} className={styles.messages} aria-live="polite">
+          {turns.length === 0 ? (
+            <p className={styles.empty}>
+              Ask how to switch views, change your theme, open a room, or find settings.
+            </p>
+          ) : null}
+
+          {turns.map((turn) =>
+            turn.role === "user" ? (
+              <div key={turn.id} className={styles.turn}>
+                <div className={styles.userBubble}>{turn.text}</div>
+              </div>
+            ) : (
+              <div key={turn.id} className={styles.turn}>
+                <div className={styles.assistantBubble}>
+                  <p className={styles.assistantText}>{turn.text}</p>
+
+                  {turn.proposals.map((proposal, index) => (
+                    <div key={`${turn.id}-p-${index}`} className={styles.proposalCard}>
+                      <span className={styles.proposalLabel}>{proposal.label}</span>
+                      {proposal.status === "pending" ? (
+                        <div className={styles.proposalActions}>
+                          <button
+                            type="button"
+                            className={styles.yesButton}
+                            onClick={() => acceptProposal(turn.id, index)}
+                          >
+                            Yes, do it
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.noButton}
+                            onClick={() => declineProposal(turn.id, index)}
+                          >
+                            No thanks
+                          </button>
+                        </div>
+                      ) : (
+                        <p
+                          className={
+                            proposal.status === "accepted" && proposal.ok
+                              ? styles.resultLine
+                              : styles.resultMuted
+                          }
+                          role="status"
+                        >
+                          {proposal.result}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+
+                  {turn.choices && turn.choices.length > 0 ? (
+                    <>
+                      <div className={styles.choices} role="group" aria-label="Helper options">
+                        {turn.choices.map((choice, index) => (
+                          <button
+                            key={`${turn.id}-c-${index}`}
+                            type="button"
+                            className={styles.choiceButton}
+                            aria-pressed={turn.chosenIndex === index}
+                            onClick={() => pickChoice(turn.id, index)}
+                          >
+                            {choice.label}
+                          </button>
+                        ))}
+                      </div>
+                      {turn.choiceResult ? (
+                        <p
+                          className={turn.choiceOk ? styles.resultLine : styles.resultMuted}
+                          role="status"
+                        >
+                          {turn.choiceResult}
+                        </p>
+                      ) : null}
+                    </>
+                  ) : null}
+                </div>
+              </div>
+            ),
+          )}
+
+          {busy ? (
+            <p className={styles.status} role="status">
+              Thinking...
+            </p>
+          ) : null}
+
+          {error ? (
+            <p className={styles.error} role="alert">
+              {error}
+            </p>
+          ) : null}
+        </div>
+
+        <form className={styles.form} onSubmit={handleSubmit}>
+          <input
+            ref={inputRef}
+            type="text"
+            className={styles.input}
+            value={draft}
+            maxLength={MAX_INPUT_LENGTH}
+            placeholder="Ask about chat..."
+            aria-label="Ask the chat helper"
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <button
+            type="submit"
+            className={styles.send}
+            disabled={busy || !draft.trim()}
+          >
+            Send
+          </button>
+        </form>
+      </section>
+    </>
+  );
+}

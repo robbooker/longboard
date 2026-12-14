@@ -109,6 +109,9 @@ export type ChatHeaderProps = {
   /** #584: opens the built-in Calendar of Events page inside the chat (falls back to /chat/calendar when absent). */
   onOpenWebinarCalendar?: () => void;
   webinarCalendarHref?: string;
+  /** Admin-only in-app helper toggle rendered alongside the header buttons (absent for members and pop-outs). */
+  helpOpen?: boolean;
+  onToggleHelp?: (trigger: HTMLButtonElement) => void;
 };
 
 /** The room (or inline DM) header: brand, presence, Latest, Search, the bell and the ••• menu. */
@@ -173,6 +176,8 @@ function ChatHeader({
   listBarHost,
   onOpenWebinarCalendar,
   webinarCalendarHref,
+  helpOpen = false,
+  onToggleHelp,
 }: ChatHeaderProps) {
   const roomTitle =
     announcement || gainers
@@ -615,6 +620,7 @@ function ChatHeader({
           data-phone="true"
           data-dm={inlineDm}
           data-push-prompt={pushPrompt !== "hidden" || undefined}
+          data-help={Boolean(onToggleHelp) || undefined}
         >
           <button
             ref={navTrigger}
@@ -657,6 +663,19 @@ function ChatHeader({
             )}
           </div>
           <ChatPushPromptButton state={pushPrompt} className={styles.phoneIconButton} />
+          {onToggleHelp && (
+            <button
+              type="button"
+              className={`${styles.phoneIconButton} ${styles.phoneHelpButton}`}
+              aria-label="Help"
+              title="Help"
+              aria-haspopup="dialog"
+              aria-expanded={helpOpen}
+              onClick={(event) => onToggleHelp(event.currentTarget)}
+            >
+              ?
+            </button>
+          )}
           <button
             ref={infoTrigger}
             type="button"
@@ -707,6 +726,19 @@ function ChatHeader({
               {unreadDms}
               <ChatRadio shape="pill" />
               <ChatPushPromptButton state={pushPrompt} className={styles.phoneIconButton} />
+              {onToggleHelp && (
+                <button
+                  type="button"
+                  className={`${styles.phoneIconButton} ${styles.phoneHelpButton}`}
+                  aria-label="Help"
+                  title="Help"
+                  aria-haspopup="dialog"
+                  aria-expanded={helpOpen}
+                  onClick={(event) => onToggleHelp(event.currentTarget)}
+                >
+                  ?
+                </button>
+              )}
               {bell}
               {menu}
             </>,
@@ -985,6 +1017,19 @@ function ChatHeader({
             onClick={openInfo}
           >
             <ChatIcon name="info" size={18} />
+          </button>
+        )}
+        {onToggleHelp && (
+          <button
+            type="button"
+            className={`${styles.headerSearch} ${styles.headerInfo} ${styles.headerHelp}`}
+            aria-label="Help"
+            title="Help"
+            aria-haspopup="dialog"
+            aria-expanded={helpOpen}
+            onClick={(event) => onToggleHelp(event.currentTarget)}
+          >
+            ?
           </button>
         )}
         {bell}
