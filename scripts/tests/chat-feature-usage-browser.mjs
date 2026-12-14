@@ -24,6 +24,21 @@ const shots = process.env.CHAT_SHOT_DIR || '';
 if (shots) mkdirSync(shots, { recursive: true });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const hydrated = (page, selector, prop = 'onClick', timeout = 90000) =>
+  page.waitForFunction(
+    (sel, p) => {
+      const el = [...document.querySelectorAll(sel)].find((e) => e.checkVisibility() && !e.disabled);
+      return Boolean(
+        el &&
+          Object.keys(el).some(
+            (k) => k.startsWith('__reactProps$') && (!p || typeof el[k]?.[p] === 'function'),
+          ),
+      );
+    },
+    { timeout },
+    selector,
+    prop,
+  );
 
 const sql = async (text, args = []) => {
   const r = await fetch(`${fixture}/test/sql`, {
@@ -82,21 +97,30 @@ try {
   await bobPage.waitForSelector('textarea[aria-label="Message LB"]');
 
   // Switch to Social room
+  await hydrated(bobPage, 'a[href*="room=social"]', null);
   await bobPage.click('a[href*="room=social"]');
   await bobPage.waitForSelector('textarea[aria-label="Message Social"]', { visible: true });
 
   // Open a Pages entry (Trader Links)
-  await bobPage.waitForSelector('a[data-chat-page="trader-links"]', { timeout: 20000 });
+  await hydrated(bobPage, 'a[data-chat-page="trader-links"]', 'onClick');
   await bobPage.click('a[data-chat-page="trader-links"]');
   await bobPage.waitForFunction(() => document.body.textContent.includes('Trader Links'), { timeout: 20000 });
 
-  // Flush the 5-second batch via visibilitychange or waiting
+  // Flush the 5-second batch via visibilitychange and wait for those opens to land before leaving the page.
   await bobPage.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
     Object.defineProperty(document, 'hidden', { value: true, configurable: true });
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  await sleep(600);
+  for (let i = 0; i < 40; i++) {
+    const rows = await sql(
+      `select feature from chat_feature_usage_daily where account_id = $1 and day = (now() at time zone 'America/Chicago')::date`,
+      [bobUser.id],
+    );
+    const seen = rows.map((r) => r.feature);
+    if (['room:main', 'room:social', 'trader-links'].every((f) => seen.includes(f))) break;
+    await sleep(250);
+  }
 
   // Open Dual layout
   await bobPage.goto(`${base}/chat/dual`, { waitUntil: 'load' });
@@ -178,6 +202,8 @@ try {
   assert.ok(!/\bBob\b/.test(adminView7.usageText), 'no member display name exposed');
 
   // Toggle to 30 days -> 15-day-old Booker Tube row appears.
+  // /admin/usage is SSR-rendered, so wait for React hydration on the button before clicking.
+  await hydrated(adminPage, 'button[data-usage-range="30"]', 'onClick');
   await adminPage.click('button[data-usage-range="30"]');
   await adminPage.waitForSelector('[data-usage-days="30"]');
   const has30BookerTube = await adminPage.evaluate(() => !!document.querySelector('[data-usage-feature="booker-tube"]'));
@@ -185,7 +211,8 @@ try {
 
   // 4. Mobile 390px check on /admin/usage: zero sideways scroll.
   await adminPage.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
-  await sleep(200);
+  await adminPage.waitForFunction(() => window.innerWidth === 390);
+  await adminPage.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const mobileMetrics = await adminPage.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
     innerWidth: window.innerWidth,
@@ -223,7 +250,8 @@ try {
 
   // Narrow to 1500x330 -> usage drops FIRST while the other 7 remain!
   await adminPage.setViewport({ width: 1500, height: 330 });
-  await sleep(200);
+  await adminPage.waitForFunction(() => window.innerWidth === 1500);
+  await adminPage.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const ds1500 = await adminPage.evaluate(() =>
     [...document.querySelectorAll('[data-desk-tile]')]
       .filter((el) => getComputedStyle(el).display !== 'none')
