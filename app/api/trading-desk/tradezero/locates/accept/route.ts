@@ -1,5 +1,5 @@
 // Accepts a confirmed TradeZero short locate offer once (single-attempt DB reservation per base id,
-// decimal price re-check, zero automatic retries, Filled confirmation). Owner-only during rollout.
+// decimal price re-check, zero automatic retries, Filled confirmation). Owner and admins, each on their own browser and connection.
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
