@@ -147,7 +147,11 @@ export default async function ChatPage({
         stageVideo={!!stageVideoConfig()}
         studioHost={studioHostAllowed(auth)}
         // The Go live list opens the Studio only for rooms whose members can watch it there.
-        studioMemberRooms={CHAT_ROOMS.filter((known) => studioMembersEnabled(known.slug)).map((known) => known.slug)}
+        studioMemberRooms={
+          studioHostAllowed(auth)
+            ? CHAT_ROOMS.filter((known) => studioMembersEnabled(known.slug)).map((known) => known.slug)
+            : undefined
+        }
         apps={await chatAppsFor(auth)}
         developerAccess={await developerAccess}
         key={auth.user.id}

@@ -6,6 +6,7 @@ import {
   chicagoWeekday,
   orderedWebinars,
   webinarGoLiveHref,
+  webinarGoesLiveInStudio,
   webinarHostHref,
   webinarRunsToday,
   webinarStatusMark,
@@ -108,5 +109,16 @@ describe("chatWebinarSchedule (#563)", () => {
     // Non-studio rooms never produce a /chat/studio link even if studio: true is passed.
     expect(webinarGoLiveHref("gainers", { studio: true })).toBe("/chat?room=gainers&stage=1");
     expect(webinarGoLiveHref("whats-new", { studio: true })).toBe("/chat?room=whats-new&stage=1");
+  });
+});
+
+describe("webinarGoesLiveInStudio", () => {
+  const rooms = ["club", "shortscout"] as const;
+  it("opens the Studio only for the owner in a room whose members can watch it", () => {
+    expect(webinarGoesLiveInStudio("shortscout", { studioHost: true, allowedRooms: rooms, studioMemberRooms: ["shortscout"] })).toBe(true);
+    expect(webinarGoesLiveInStudio("club", { studioHost: true, allowedRooms: rooms, studioMemberRooms: ["shortscout"] })).toBe(false);
+    expect(webinarGoesLiveInStudio("shortscout", { studioHost: true, allowedRooms: rooms })).toBe(false);
+    expect(webinarGoesLiveInStudio("shortscout", { studioHost: false, allowedRooms: rooms, studioMemberRooms: ["shortscout"] })).toBe(false);
+    expect(webinarGoesLiveInStudio("shortscout", { studioHost: true, allowedRooms: ["club"], studioMemberRooms: ["shortscout"] })).toBe(false);
   });
 });

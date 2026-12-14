@@ -11,12 +11,12 @@ import {
   chicagoWeekday,
   orderedWebinars,
   webinarGoLiveHref,
+  webinarGoesLiveInStudio,
   webinarRunsToday,
   webinarStatusMark,
   webinarWhenLabel,
 } from "@/lib/chatWebinarSchedule";
 import type { ChatRoom } from "@/lib/publicChat";
-import { isStudioRoom } from "@/lib/studio";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FoldHeading, useSidebarFolds } from "../SidebarFold";
 import styles from "../PublicChat.module.css";
@@ -177,11 +177,7 @@ export default function GoLiveNav({
         items.map((item, index) => {
           const todayRun = webinarRunsToday(item, clockNow);
           const when = webinarWhenLabel(item, clockNow);
-          const studio =
-            studioHost &&
-            isStudioRoom(item.slug) &&
-            !!allowedRooms?.includes(item.slug) &&
-            !!studioMemberRooms?.includes(item.slug);
+          const studio = webinarGoesLiveInStudio(item.slug, { studioHost, allowedRooms, studioMemberRooms });
           const rawMark =
             stageVideo && states ? webinarStatusMark(studioLive.has(item.slug) ? "live" : states[item.slug]) : null;
           // The Studio needs no stream key, so a StreamYard "set up" note would mislead the owner.
