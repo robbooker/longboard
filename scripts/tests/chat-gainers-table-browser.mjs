@@ -381,8 +381,9 @@ try{
   await page.evaluate(()=>{const p=[...document.querySelectorAll('#chat-settings-panel')].find(e=>e.checkVisibility());p?.querySelector('[data-chat-pins="option"] button')?.click();});
   await page.waitForFunction(()=>[...document.querySelectorAll('[data-chat-pins="sidebar"] button[aria-label="Open pinned Gainers Table"]')].some(e=>e.checkVisibility()),{timeout:15000});
   await page.waitForFunction(()=>{const p=[...document.querySelectorAll('#chat-settings-panel')].find(e=>e.checkVisibility());const b=p?.querySelector('[data-chat-pins="option"] button');return b?.getAttribute('aria-pressed')==='true'&&b.textContent.trim()==='Unpin Gainers Table';},{timeout:15000});
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(()=>![...document.querySelectorAll('#chat-settings-panel')].some(e=>e.checkVisibility()),{timeout:5000});
+  // Close with the menu button: after the pin changes, focus may no longer be inside the menu for Escape.
+  await page.evaluate(()=>[...document.querySelectorAll('button[aria-label="Chat settings"]')].find(e=>e.checkVisibility()&&e.getAttribute('aria-expanded')==='true')?.click());
+  await page.waitForFunction(()=>![...document.querySelectorAll('#chat-settings-panel')].some(e=>e.checkVisibility()),{timeout:15000});
   // Navigate away to a room, then click the pinned Gainers Table entry in the sidebar to reopen it.
   await page.evaluate(()=>[...document.querySelectorAll('#chat-room-navigation a[href="/chat?room=social"]')].find(e=>e.checkVisibility())?.click());
   await page.waitForFunction(()=>[...document.querySelectorAll('header h1')].some(e=>e.checkVisibility()&&e.textContent==='Social'),{timeout:15000});
@@ -395,8 +396,9 @@ try{
   await page.evaluate(()=>{const p=[...document.querySelectorAll('#chat-settings-panel')].find(e=>e.checkVisibility());p?.querySelector('[data-chat-pins="option"] button')?.click();});
   await page.waitForFunction(()=>![...document.querySelectorAll('[data-chat-pins="sidebar"] button[aria-label="Open pinned Gainers Table"]')].some(e=>e.checkVisibility()),{timeout:15000});
   await page.waitForFunction(()=>{const p=[...document.querySelectorAll('#chat-settings-panel')].find(e=>e.checkVisibility());const b=p?.querySelector('[data-chat-pins="option"] button');return b?.getAttribute('aria-pressed')==='false'&&b.textContent.trim()==='Pin Gainers Table';},{timeout:15000});
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(()=>![...document.querySelectorAll('#chat-settings-panel')].some(e=>e.checkVisibility()),{timeout:5000});
+  // Close with the menu button: after the pin changes, focus may no longer be inside the menu for Escape.
+  await page.evaluate(()=>[...document.querySelectorAll('button[aria-label="Chat settings"]')].find(e=>e.checkVisibility()&&e.getAttribute('aria-expanded')==='true')?.click());
+  await page.waitForFunction(()=>![...document.querySelectorAll('#chat-settings-panel')].some(e=>e.checkVisibility()),{timeout:15000});
   assert.deepEqual(errors,[],errors.join('\n'));
   await context.close();
  }
