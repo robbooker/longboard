@@ -35,7 +35,8 @@ type StoredRow = {
 type Filter =
   | { kind: "eq"; col: keyof StoredRow; val: unknown }
   | { kind: "is"; col: keyof StoredRow; val: null }
-  | { kind: "gte"; col: keyof StoredRow; val: string };
+  | { kind: "gte"; col: keyof StoredRow; val: string }
+  | { kind: "lte"; col: keyof StoredRow; val: string };
 
 function fakeWatchToken(seed: string): string {
   return createHash("sha256").update(`watch-token:${seed}`).digest("hex");
@@ -51,7 +52,9 @@ function createFakeSupabase(now: () => Date = () => new Date()) {
       if (f.kind === "eq") return row[f.col] === f.val;
       if (f.kind === "is") return row[f.col] === null;
       const cur = row[f.col];
-      return typeof cur === "string" && cur >= f.val;
+      if (typeof cur !== "string") return false;
+      if (f.kind === "gte") return cur >= f.val;
+      return cur <= f.val;
     });
 
   const pick = (row: StoredRow, columns: string) => {
@@ -150,6 +153,10 @@ function createFakeSupabase(now: () => Date = () => new Date()) {
           },
           gte(col: keyof StoredRow, val: string) {
             filters.push({ kind: "gte", col, val });
+            return builder;
+          },
+          lte(col: keyof StoredRow, val: string) {
+            filters.push({ kind: "lte", col, val });
             return builder;
           },
           select(cols: string) {
@@ -791,5 +798,276 @@ describe("POST /api/webinar/register (against fake Supabase client & real store)
       body: { ok: true, emailed: true, watchPath: "/webinar/watch", onDemand: false },
     });
     expect(sent[0].text).toContain("Time: Time to be announced");
+  });
+
+  it("resends confirmation after 10+ minutes with same token and fresh date/time, skips inside 10 minutes, and returns identical reply body", async () => {
+    const store = supabaseWebinarRegistrationStore(fake.db, () => clock);
+    const limiter = createWebinarRateLimiter({ now: () => clock.getTime() });
+    const sent: { to: string; subject: string; text: string; html: string }[] = [];
+    const mailer = vi.fn(async (mail: { to: string; subject: string; text: string; html: string }) => {
+      sent.push(mail);
+      return { ok: true as const };
+    });
+
+    const first = await registerForWebinar(
+      { firstName: "Alice", email: "alice@example.test" },
+      "198.51.100.10",
+      {
+        config: SET_TIME_CONFIG,
+        store,
+        rateLimiter: limiter,
+        mailer,
+        siteUrl: () => "https://chat.robbooker.com",
+        now: () => clock,
+      },
+    );
+    expect(first.status).toBe(200);
+    expect(sent).toHaveLength(1);
+    const rowAfterFirst = fake.find("alice@example.test")!;
+    const originalToken = rowAfterFirst.watch_token;
+    const originalSentAt = rowAfterFirst.confirmation_sent_at;
+    expect(originalSentAt).toBe("2026-12-12T15:00:00.000Z");
+
+    // Repeat inside 10 minutes (9m 59s later): sends nothing, identical reply body.
+    clock = new Date("2026-12-12T15:09:59Z");
+    const insideCooldown = await registerForWebinar(
+      { firstName: "Alice", email: "alice@example.test" },
+      "198.51.100.10",
+      {
+        config: SET_TIME_CONFIG,
+        store,
+        rateLimiter: limiter,
+        mailer,
+        siteUrl: () => "https://chat.robbooker.com",
+        now: () => clock,
+      },
+    );
+    expect(insideCooldown.status).toBe(200);
+    expect(insideCooldown.body).toEqual(first.body);
+    expect(Object.keys(insideCooldown.body).sort()).toEqual(Object.keys(first.body).sort());
+    expect(sent).toHaveLength(1);
+    expect(fake.find("alice@example.test")?.confirmation_sent_at).toBe(originalSentAt);
+
+    // Repeat at 10+ minutes with updated date/time in config: sends once more with same token and unchanged subject.
+    clock = new Date("2026-12-12T15:10:00Z");
+    const updatedConfig: WebinarConfig = {
+      ...SET_TIME_CONFIG,
+      dateLabel: "Thursday, December 17",
+      timeLabel: "2:00 PM Eastern",
+    };
+    const afterCooldown = await registerForWebinar(
+      { firstName: "Alice", email: "alice@example.test" },
+      "198.51.100.10",
+      {
+        config: updatedConfig,
+        store,
+        rateLimiter: limiter,
+        mailer,
+        siteUrl: () => "https://chat.robbooker.com",
+        now: () => clock,
+      },
+    );
+    expect(afterCooldown.status).toBe(200);
+    expect(afterCooldown.body).toEqual(first.body);
+    expect(afterCooldown.body).toEqual(insideCooldown.body);
+    expect(Object.keys(afterCooldown.body).sort()).toEqual(Object.keys(first.body).sort());
+    expect(JSON.stringify(afterCooldown.body)).not.toContain(originalToken);
+    expect(sent).toHaveLength(2);
+    expect(sent[1].subject).toBe(sent[0].subject);
+    expect(sent[1].text).toContain(`https://chat.robbooker.com/webinar/w/${originalToken}`);
+    expect(sent[1].html).toContain(`https://chat.robbooker.com/webinar/w/${originalToken}`);
+    expect(sent[1].text).toContain("Date: Thursday, December 17");
+    expect(sent[1].text).toContain("Time: 2:00 PM Eastern");
+    expect(fake.find("alice@example.test")?.watch_token).toBe(originalToken);
+    expect(fake.find("alice@example.test")?.confirmation_sent_at).toBe("2026-12-12T15:10:00.000Z");
+
+    // Another repeat 5 minutes after the re-send is blocked by the new cooldown.
+    clock = new Date("2026-12-12T15:15:00Z");
+    const insideSecondCooldown = await registerForWebinar(
+      { firstName: "Alice", email: "alice@example.test" },
+      "198.51.100.10",
+      {
+        config: updatedConfig,
+        store,
+        rateLimiter: limiter,
+        mailer,
+        siteUrl: () => "https://chat.robbooker.com",
+        now: () => clock,
+      },
+    );
+    expect(insideSecondCooldown.status).toBe(200);
+    expect(insideSecondCooldown.body).toEqual(first.body);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("sends exactly one email when two repeat registrations arrive simultaneously after 10+ minutes", async () => {
+    const baseStore = supabaseWebinarRegistrationStore(fake.db, () => clock);
+    const limiter = createWebinarRateLimiter({ now: () => clock.getTime() });
+    const mailer = vi.fn(async () => ({ ok: true as const }));
+
+    const first = await registerForWebinar(
+      { firstName: "Grace", email: "grace@example.test" },
+      "198.51.100.20",
+      { config: SET_TIME_CONFIG, store: baseStore, rateLimiter: limiter, mailer, now: () => clock },
+    );
+    expect(first.status).toBe(200);
+    expect(mailer).toHaveBeenCalledTimes(1);
+
+    clock = new Date("2026-12-12T15:15:00Z");
+    const claimResults: boolean[] = [];
+    const store = {
+      ...baseStore,
+      async claimConfirmationSend(
+        id: string,
+        claimedAtIso: string,
+        options?: { previousSentAt: string | null; resendCutoffIso?: string },
+      ) {
+        const won = await baseStore.claimConfirmationSend(id, claimedAtIso, options);
+        claimResults.push(won);
+        return won;
+      },
+    };
+
+    const [r1, r2] = await Promise.all([
+      registerForWebinar(
+        { firstName: "Grace", email: "grace@example.test" },
+        "198.51.100.20",
+        { config: SET_TIME_CONFIG, store, rateLimiter: limiter, mailer, now: () => clock },
+      ),
+      registerForWebinar(
+        { firstName: "Grace", email: "grace@example.test" },
+        "198.51.100.21",
+        { config: SET_TIME_CONFIG, store, rateLimiter: limiter, mailer, now: () => clock },
+      ),
+    ]);
+
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
+    expect(r1.body).toEqual(first.body);
+    expect(r2.body).toEqual(first.body);
+    expect(claimResults.sort()).toEqual([false, true]);
+    expect(mailer).toHaveBeenCalledTimes(2);
+    expect(fake.find("grace@example.test")?.confirmation_sent_at).toBe("2026-12-12T15:15:00.000Z");
+  });
+
+  it("blocks a repeat re-send when the site-wide hourly cap is reached", async () => {
+    const store = supabaseWebinarRegistrationStore(fake.db, () => clock);
+    const limiter = createWebinarRateLimiter({ ipLimit: 1000, emailLimit: 1000, now: () => clock.getTime() });
+    const mailer = vi.fn(async () => ({ ok: true as const }));
+
+    const first = await registerForWebinar(
+      { firstName: "Pat", email: "pat@example.test" },
+      "198.51.100.30",
+      { config: SET_TIME_CONFIG, store, rateLimiter: limiter, mailer, now: () => clock },
+    );
+    expect(first.status).toBe(200);
+    expect(mailer).toHaveBeenCalledTimes(1);
+    const originalSentAt = fake.find("pat@example.test")!.confirmation_sent_at;
+
+    // Move 2 hours forward and fill the current hour with 500 confirmation sends.
+    clock = new Date("2026-12-12T17:00:00Z");
+    const recentSentAt = new Date(clock.getTime() - 15 * 60 * 1000).toISOString();
+    for (let i = 0; i < 500; i++) {
+      fake.rows.push({
+        id: `cap-seed-${i}`,
+        webinar_slug: "second-paycheck",
+        first_name: "Seed",
+        email: `capseed${i}@example.test`,
+        utm_source: null,
+        utm_medium: null,
+        utm_campaign: null,
+        utm_content: null,
+        utm_term: null,
+        referrer: null,
+        flagged: false,
+        watch_token: fakeWatchToken(`cap-seed-${i}`),
+        confirmation_sent_at: recentSentAt,
+        created_at: recentSentAt,
+        updated_at: recentSentAt,
+      });
+    }
+
+    const cappedRepeat = await registerForWebinar(
+      { firstName: "Pat", email: "pat@example.test" },
+      "198.51.100.30",
+      { config: SET_TIME_CONFIG, store, rateLimiter: limiter, mailer, now: () => clock },
+    );
+    expect(cappedRepeat).toMatchObject({
+      status: 200,
+      body: { ok: true, emailed: false, watchPath: "/webinar/watch", onDemand: false },
+    });
+    expect(mailer).toHaveBeenCalledTimes(1);
+    expect(fake.find("pat@example.test")?.confirmation_sent_at).toBe(originalSentAt);
+  });
+
+  it("restores the earlier confirmation_sent_at timestamp (not null) when a repeat send fails", async () => {
+    const store = supabaseWebinarRegistrationStore(fake.db, () => clock);
+    const limiter = createWebinarRateLimiter({ now: () => clock.getTime() });
+    let shouldFail = false;
+    const mailer = vi.fn(async () => ({ ok: !shouldFail }));
+
+    const first = await registerForWebinar(
+      { firstName: "Bob", email: "bob@example.test" },
+      "198.51.100.40",
+      { config: SET_TIME_CONFIG, store, rateLimiter: limiter, mailer, now: () => clock },
+    );
+    expect(first.status).toBe(200);
+    const originalSentAt = fake.find("bob@example.test")!.confirmation_sent_at;
+    expect(originalSentAt).toBe("2026-12-12T15:00:00.000Z");
+
+    // Repeat after 15 minutes fails to send -> restores originalSentAt, not null.
+    clock = new Date("2026-12-12T15:15:00Z");
+    shouldFail = true;
+    const failedRepeat = await registerForWebinar(
+      { firstName: "Bob", email: "bob@example.test" },
+      "198.51.100.40",
+      { config: SET_TIME_CONFIG, store, rateLimiter: limiter, mailer, now: () => clock },
+    );
+    expect(failedRepeat).toMatchObject({
+      status: 200,
+      body: { ok: true, emailed: false, watchPath: "/webinar/watch", onDemand: false },
+    });
+    expect(fake.find("bob@example.test")?.confirmation_sent_at).toBe(originalSentAt);
+
+    // Mailer recovers 1 minute later -> retry succeeds because originalSentAt is >10m old.
+    clock = new Date("2026-12-12T15:16:00Z");
+    shouldFail = false;
+    const recoveredRepeat = await registerForWebinar(
+      { firstName: "Bob", email: "bob@example.test" },
+      "198.51.100.40",
+      { config: SET_TIME_CONFIG, store, rateLimiter: limiter, mailer, now: () => clock },
+    );
+    expect(recoveredRepeat.status).toBe(200);
+    expect(recoveredRepeat.body).toEqual(first.body);
+    expect(fake.find("bob@example.test")?.confirmation_sent_at).toBe("2026-12-12T15:16:00.000Z");
+    expect(mailer).toHaveBeenCalledTimes(3);
+  });
+
+  it("never resends on a honeypot-flagged repeat even after 10+ minutes", async () => {
+    const store = supabaseWebinarRegistrationStore(fake.db, () => clock);
+    const limiter = createWebinarRateLimiter({ now: () => clock.getTime() });
+    const mailer = vi.fn(async () => ({ ok: true as const }));
+
+    const first = await registerForWebinar(
+      { firstName: "Dana", email: "dana@example.test" },
+      "198.51.100.50",
+      { config: SET_TIME_CONFIG, store, rateLimiter: limiter, mailer, now: () => clock },
+    );
+    expect(first.status).toBe(200);
+    expect(mailer).toHaveBeenCalledTimes(1);
+    const snapshot = { ...fake.find("dana@example.test")! };
+
+    clock = new Date("2026-12-12T15:20:00Z");
+    const flaggedRepeat = await registerForWebinar(
+      { firstName: "Bot", email: "dana@example.test", wb_hp: "spam" },
+      "198.51.100.50",
+      { config: SET_TIME_CONFIG, store, rateLimiter: limiter, mailer, now: () => clock },
+    );
+    expect(flaggedRepeat).toEqual({
+      status: 200,
+      body: { ok: true, emailed: false, watchPath: "/webinar/watch", onDemand: false },
+    });
+    expect(mailer).toHaveBeenCalledTimes(1);
+    expect(fake.find("dana@example.test")).toEqual(snapshot);
   });
 });
