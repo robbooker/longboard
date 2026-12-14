@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  CHAT_EVENT_AHEAD_LIMIT,
   CHAT_EVENT_CURSOR_MAX_AGE_MS,
+  CHAT_EVENT_GAP_GRACE_MS,
   CHAT_EVENT_RETRY_MS,
   CHAT_STREAM_RECONCILE_MS,
   ChatEventStream,
   RoomEventCursor,
   chatEventStreamKilled,
   chatEventStreamRollout,
+  liveEventIsNewMessage,
   liveEventNumbers,
   parseCatchUp,
   type ChatCatchUp,
@@ -45,6 +48,74 @@ describe("RoomEventCursor", () => {
     expect(c.live(undefined, 15)).toBe(false);
     expect(c.live(undefined, 16)).toBe(true);
   });
+  it("#625: moves over a new message that arrived early once the missing number arrives", () => {
+    const c = new RoomEventCursor();
+    c.caughtUp(10, 0);
+    expect(c.live(12, undefined, true)).toBe(true); // 11 is missing
+    expect(c.head).toBe(10);
+    expect(c.gapMayClose()).toBe(true);
+    expect(c.live(14, undefined, true)).toBe(true);
+    expect(c.live(11)).toBe(true); // the late one: over 11 and 12, 13 still missing
+    expect(c.head).toBe(12);
+    expect(c.gapMayClose()).toBe(true);
+    expect(c.live(13, 14)).toBe(false); // an edit, in order now: over 13 and the remembered 14
+    expect(c.head).toBe(14);
+    expect(c.gapMayClose()).toBe(false);
+    expect(c.live(12, undefined, true)).toBe(false); // a duplicate of a counted number
+    expect(c.head).toBe(14);
+  });
+  it("#625: remembers only new messages, never an edit, a reaction or a head claim", () => {
+    const c = new RoomEventCursor();
+    c.caughtUp(10, 0);
+    expect(c.live(12)).toBe(true); // an edit or reaction ahead: not remembered
+    expect(c.gapMayClose()).toBe(false);
+    expect(c.live(11)).toBe(true);
+    expect(c.head).toBe(11); // 12 must come from a catch-up
+    c.caughtUp(12, 0);
+    expect(c.live(14, undefined, true)).toBe(true);
+    expect(c.live(undefined, 15)).toBe(true); // a signal's head: something unseen changed
+    expect(c.gapMayClose()).toBe(false);
+  });
+  it("#625: a catch-up keeps what arrived after its snapshot, and a full repair keeps nothing", () => {
+    const c = new RoomEventCursor();
+    c.caughtUp(10, 0);
+    c.live(12, undefined, true);
+    c.live(14, undefined, true);
+    c.caughtUp(13, 0); // listed 11..13; 14 was applied live meanwhile
+    expect(c.head).toBe(14);
+    expect(c.behind()).toBe(false);
+    c.live(16, undefined, true);
+    c.caughtUp(15, 0, false); // repaired by a full read: as before, 16 is asked for again
+    expect(c.head).toBe(15);
+    expect(c.behind()).toBe(true);
+    expect(c.gapMayClose()).toBe(false);
+    c.caughtUp(16, 0);
+    expect(c.live(17)).toBe(false);
+    expect(c.head).toBe(17);
+  });
+  it("#625: remembers a bounded number of early messages and nothing before the first sync", () => {
+    const c = new RoomEventCursor();
+    expect(c.live(5, undefined, true)).toBe(false);
+    c.caughtUp(4, 0);
+    expect(c.behind()).toBe(true); // heard before the snapshot: read again, as before
+    expect(c.gapMayClose()).toBe(false);
+    c.caughtUp(5, 0);
+    for (let n = 0; n < CHAT_EVENT_AHEAD_LIMIT + 5; n++) c.live(7 + n, undefined, true);
+    expect(c.gapMayClose()).toBe(false); // the newest was not remembered: a catch-up settles it
+    expect(c.live(6)).toBe(true);
+    expect(c.head).toBe(6 + CHAT_EVENT_AHEAD_LIMIT);
+  });
+  it("#625: does not wait for a number that already went by and was not remembered", () => {
+    const c = new RoomEventCursor();
+    c.caughtUp(10, 0);
+    c.live(13); // a reaction heard ahead (say during a read): dropped, only a catch-up brings it
+    c.caughtUp(12, 0);
+    expect(c.live(14, undefined, true)).toBe(true);
+    expect(c.gapMayClose()).toBe(false); // 13 will not arrive again
+    c.caughtUp(14, 0);
+    expect(c.live(16, undefined, true)).toBe(true);
+    expect(c.gapMayClose()).toBe(true); // past it: an early message waits again
+  });
   it("never moves backwards on an older snapshot", () => {
     const c = new RoomEventCursor();
     c.caughtUp(20, 0);
@@ -59,6 +130,17 @@ describe("parsing", () => {
     expect(liveEventNumbers({ kind: "message", row: { event_seq: "4" } })).toEqual({ seq: undefined, head: undefined });
     expect(liveEventNumbers({ kind: "changed", topics: ["room"], head: -1 })).toEqual({ seq: undefined, head: undefined });
     expect(liveEventNumbers(null)).toEqual({ seq: undefined, head: undefined });
+    expect(liveEventIsNewMessage({ kind: "message", eventType: "INSERT", row: row(1, 4) })).toBe(true);
+    expect(liveEventIsNewMessage({ kind: "message", eventType: "INSERT", row: row(1, 4) }, "message")).toBe(true);
+    // What ablyRoomEventActions would not dispatch is never remembered: another name, no row id.
+    expect(liveEventIsNewMessage({ kind: "message", eventType: "INSERT", row: row(1, 4) }, "changed")).toBe(false);
+    expect(liveEventIsNewMessage({ kind: "message", eventType: "INSERT", row: row(1, 4) }, "")).toBe(false);
+    expect(liveEventIsNewMessage({ kind: "message", eventType: "INSERT", row: { event_seq: 4 } })).toBe(false);
+    expect(liveEventIsNewMessage({ kind: "message", eventType: "UPDATE", row: row(1, 4) })).toBe(false);
+    expect(liveEventIsNewMessage({ kind: "message", eventType: "INSERT", row: { id: ID(1) } })).toBe(false);
+    expect(liveEventIsNewMessage({ kind: "changed", topics: ["reactions"], seq: 4 })).toBe(false);
+    expect(liveEventIsNewMessage({ row: { event_seq: 4 } })).toBe(false);
+    expect(liveEventIsNewMessage(null)).toBe(false);
   });
   it("accepts only well-formed catch-ups and orders their events", () => {
     const ok = parseCatchUp({
@@ -177,6 +259,8 @@ describe("ChatEventStream", () => {
     s.event("main", { kind: "message", eventType: "INSERT", row: row(4, 15) });
     expect(s.inStep("main")).toBe(false);
     await flush();
+    expect(paths).toEqual([]); // #625: a new message ahead of the cursor waits a moment for the late one
+    await vi.advanceTimersByTimeAsync(CHAT_EVENT_GAP_GRACE_MS);
     expect(paths).toEqual(["/api/chat/events?room=main&after=12"]);
     expect(applied).toEqual([{ room: "main", seqs: [13, 15] }]);
     expect(s.head("main")).toBe(15);
@@ -200,6 +284,155 @@ describe("ChatEventStream", () => {
     await flush();
     expect(s.head("main")).toBe(14);
     expect(paths).toHaveLength(2);
+  });
+
+  const sent = (n: number, seq: number) => ({ kind: "message", eventType: "INSERT", row: row(n, seq) });
+  it("#625: two sends published out of order need no catch-up", async () => {
+    const s = await synced(10);
+    s.event("main", sent(2, 12)); // the later send's publish won the race
+    expect(s.inStep("main")).toBe(false);
+    await vi.advanceTimersByTimeAsync(CHAT_EVENT_GAP_GRACE_MS - 1);
+    expect(paths).toEqual([]);
+    s.event("main", sent(1, 11));
+    expect(s.head("main")).toBe(12);
+    expect(s.inStep("main")).toBe(true);
+    await vi.advanceTimersByTimeAsync(CHAT_EVENT_GAP_GRACE_MS * 2);
+    expect(paths).toEqual([]);
+    expect(applied).toEqual([]);
+  });
+  it("#625: a publish that never arrives is caught up once, after the wait, from the cursor", async () => {
+    const s = await synced(10);
+    answers.push({ head: 13, complete: true, events: [{ seq: 11, row: row(1, 11) }, { seq: 12, row: row(2, 12) }, { seq: 13, row: row(3, 13) }] });
+    s.event("main", sent(2, 12));
+    await vi.advanceTimersByTimeAsync(CHAT_EVENT_GAP_GRACE_MS / 2);
+    s.event("main", sent(3, 13)); // does not restart the wait
+    await vi.advanceTimersByTimeAsync(CHAT_EVENT_GAP_GRACE_MS / 2);
+    expect(paths).toEqual(["/api/chat/events?room=main&after=10"]);
+    expect(applied).toEqual([{ room: "main", seqs: [11, 12, 13] }]);
+    expect(s.head("main")).toBe(13);
+    expect(s.inStep("main")).toBe(true);
+    await vi.advanceTimersByTimeAsync(CHAT_EVENT_GAP_GRACE_MS * 2);
+    expect(paths).toHaveLength(1);
+  });
+  it("#625: an edit, a reaction or a signal ahead of the cursor still catches up at once", async () => {
+    const s = await synced(10);
+    answers.push({ head: 12, complete: true, events: [] }, { head: 14, complete: true, events: [] }, { head: 16, complete: true, events: [] });
+    s.event("main", { kind: "message", eventType: "UPDATE", row: row(1, 12), head: 12 });
+    await flush();
+    expect(paths).toEqual(["/api/chat/events?room=main&after=10"]);
+    s.event("main", { kind: "changed", topics: ["reactions"], messageId: ID(1), seq: 14 });
+    await flush();
+    expect(paths).toHaveLength(2);
+    // A new message early, then a signal saying something unseen changed: no waiting.
+    s.event("main", sent(2, 16));
+    s.event("main", { kind: "changed", topics: ["history"], head: 16 });
+    await flush();
+    expect(paths).toEqual(["/api/chat/events?room=main&after=10", "/api/chat/events?room=main&after=12", "/api/chat/events?room=main&after=14"]);
+    await vi.advanceTimersByTimeAsync(CHAT_EVENT_GAP_GRACE_MS * 2);
+    expect(paths).toHaveLength(3);
+  });
+  it("#625: a new message that arrives during a catch-up is not asked for again", async () => {
+    const s = await synced(10);
+    hold = true;
+    answers.push({ head: 12, complete: true, events: [{ seq: 11, row: row(1, 11) }, { seq: 12, row: row(2, 12) }] });
+    s.event("main", { kind: "changed", topics: ["history"], head: 12 });
+    await flush();
+    expect(paths).toHaveLength(1);
+    s.event("main", sent(3, 13)); // written after the snapshot, applied live
+    pending.shift()!();
+    await flush();
+    expect(s.head("main")).toBe(13);
+    expect(s.inStep("main")).toBe(true);
+    await vi.advanceTimersByTimeAsync(CHAT_EVENT_GAP_GRACE_MS * 2);
+    expect(paths).toHaveLength(1);
+  });
+  it("#625: the wait ends with the connection, and the reconnect catches up from the cursor", async () => {
+    const s = await synced(10);
+    s.event("main", sent(2, 12));
+    s.setLive(false);
+    await vi.advanceTimersByTimeAsync(CHAT_EVENT_GAP_GRACE_MS * 2);
+    expect(paths).toEqual([]);
+    s.setLive(true);
+    answers.push({ head: 12, complete: true, events: [{ seq: 11, row: row(1, 11) }, { seq: 12, row: row(2, 12) }] });
+    s.attached("main");
+    await flush();
+    expect(paths).toEqual(["/api/chat/events?room=main&after=10"]);
+    expect(s.head("main")).toBe(12);
+    s.event("main", sent(4, 14));
+    s.setRooms([]); // the room left the screen during the wait
+    await vi.advanceTimersByTimeAsync(CHAT_EVENT_GAP_GRACE_MS * 2);
+    expect(paths).toHaveLength(1);
+  });
+
+  it("#625: reports the room back in step when a gap left by a read closes by itself", async () => {
+    const s = await synced(10);
+    hold = true;
+    answers.push({ head: 12, complete: true, events: [{ seq: 11, row: row(1, 11) }, { seq: 12, row: row(2, 12) }] });
+    s.event("main", { kind: "changed", topics: ["history"], head: 12 }, "changed");
+    await flush();
+    s.event("main", sent(4, 14), "message"); // live during the read; 13 is late
+    pending.shift()!();
+    await flush();
+    expect(s.head("main")).toBe(12);
+    expect(ready.get("main")).toBe(false); // the read ended behind
+    expect(paths).toHaveLength(1); // and waits for 13 instead of reading again
+    s.event("main", sent(3, 13), "message");
+    expect(s.head("main")).toBe(14);
+    expect(s.inStep("main")).toBe(true);
+    expect(ready.get("main")).toBe(true);
+    await vi.advanceTimersByTimeAsync(CHAT_EVENT_GAP_GRACE_MS * 2);
+    expect(paths).toHaveLength(1);
+  });
+  it("#625: a number heard during a read and not remembered is read at once, not waited for", async () => {
+    const s = await synced(10);
+    hold = true;
+    answers.push({ head: 12, complete: true, events: [] }, { head: 14, complete: true, events: [] });
+    s.event("main", { kind: "changed", topics: ["history"], head: 12 }, "changed");
+    await flush();
+    s.event("main", { kind: "changed", topics: ["reactions"], messageId: ID(1), seq: 13 }, "changed");
+    s.event("main", sent(4, 14), "message");
+    pending.shift()!();
+    await flush();
+    expect(paths).toEqual(["/api/chat/events?room=main&after=10", "/api/chat/events?room=main&after=12"]);
+    pending.shift()!();
+    await flush();
+    expect(s.head("main")).toBe(14);
+    expect(ready.get("main")).toBe(true);
+  });
+  it("#625: an event the window would not dispatch is not remembered", async () => {
+    const s = await synced(10);
+    answers.push({ head: 12, complete: true, events: [] });
+    s.event("main", sent(2, 12), "changed"); // a row under another message name: read at once
+    await flush();
+    expect(paths).toEqual(["/api/chat/events?room=main&after=10"]);
+  });
+  it("#625: stop() during the wait reads nothing and reports the room out of step", async () => {
+    const s = await synced(10);
+    s.event("main", sent(2, 12));
+    s.stop();
+    expect(ready.get("main")).toBe(false);
+    await vi.advanceTimersByTimeAsync(CHAT_EVENT_GAP_GRACE_MS * 2);
+    expect(paths).toEqual([]);
+    s.event("main", sent(1, 11)); // nothing left to move or report
+    expect(ready.get("main")).toBe(false);
+  });
+  it("#625: no wait starts beside a pending retry, and the retry reads from the cursor", async () => {
+    const s = await synced(10);
+    answers.push(503, { head: 14, complete: true, events: [] });
+    s.event("main", { kind: "changed", topics: ["history"], head: 12 });
+    await flush();
+    expect(paths).toHaveLength(1);
+    expect(ready.get("main")).toBe(false); // failed: a retry is due in CHAT_EVENT_RETRY_MS
+    s.event("main", sent(4, 14));
+    await vi.advanceTimersByTimeAsync(CHAT_EVENT_GAP_GRACE_MS * 2);
+    expect(paths).toHaveLength(1); // neither a wait's read nor an early one
+    // A late message that leaves the cursor behind does not report in step under a retry either.
+    s.event("main", sent(1, 11));
+    expect(ready.get("main")).toBe(false);
+    await vi.advanceTimersByTimeAsync(CHAT_EVENT_RETRY_MS);
+    expect(paths).toEqual(["/api/chat/events?room=main&after=10", "/api/chat/events?room=main&after=11"]);
+    expect(s.head("main")).toBe(14);
+    expect(ready.get("main")).toBe(true);
   });
 
   it("does not loop on a head claim the database never reaches", async () => {
