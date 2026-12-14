@@ -35,12 +35,16 @@ const NONE: ReadonlySet<ChatRoom> = new Set();
 export type StageRooms = {
   /** The rooms that are live now. */
   live: ReadonlySet<ChatRoom>;
-  /** One room's state as last answered ("off" until it is), and whether it has been answered. */
-  of: (room: ChatRoom) => { state: StageState; answered: boolean };
+  /** One room's state as last answered ("off" until it is), whether Studio is live, whether answered, and answer timestamp. */
+  of: (room: ChatRoom) => { state: StageState; studio: boolean; answered: boolean; answeredAt: number };
   /** Ask about one room again now (a card's player saw the broadcast arrive, drop or refuse it). */
   refresh: (room: ChatRoom) => void;
 };
-const NOTHING: StageRooms = { live: NONE, of: () => ({ state: "off", answered: false }), refresh: () => undefined };
+const NOTHING: StageRooms = {
+  live: NONE,
+  of: () => ({ state: "off", studio: false, answered: false, answeredAt: 0 }),
+  refresh: () => undefined,
+};
 
 /** #523: the page's one reader, for the cards inside it (a video-only card reads its room here). */
 export const StageRoomsContext = createContext<StageRooms>(NOTHING);
@@ -86,7 +90,7 @@ export function useStageLiveRooms(rooms: readonly ChatRoom[] | null): StageRooms
             const state = parseStageState(body.states[room]);
             const studio = studioSet.has(room);
             const before = known.current.get(room);
-            if (!before || before.state !== state || before.studio !== studio) changed = true;
+            if (!before || before.state !== state || before.studio !== studio || (fresh && studio)) changed = true;
             known.current.set(room, { state, studio, at });
           }
           if (changed) setVersion((value) => value + 1);
@@ -148,7 +152,12 @@ export function useStageLiveRooms(rooms: readonly ChatRoom[] | null): StageRooms
       live: live.length ? new Set(live) : NONE,
       of: (room) => {
         const answer = shown.includes(room) ? known.current.get(room) : undefined;
-        return { state: answer?.state ?? "off", answered: !!answer };
+        return {
+          state: answer?.state ?? "off",
+          studio: answer?.studio ?? false,
+          answered: !!answer,
+          answeredAt: answer?.at ?? 0,
+        };
       },
       refresh: (room) => ask.current(room),
     };
