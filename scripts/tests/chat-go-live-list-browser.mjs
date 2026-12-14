@@ -226,9 +226,9 @@ const waitStatusesLoaded = (page) =>
   until(
     async () => {
       const rows = await readGoLiveRows(page);
-      return rows.length === 5 && rows.every((r) => r.status.length > 0) ? rows : null;
+      return rows.length === SCHEDULE.length && rows.every((r) => r.status.length > 0) ? rows : null;
     },
-    'five Go live rows with status marks',
+    'every Go live row with a status mark',
   );
 
 try {
