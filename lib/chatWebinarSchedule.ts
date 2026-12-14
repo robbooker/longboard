@@ -129,3 +129,24 @@ export function webinarGoLiveHref(slug: ChatRoom, options?: { studio?: boolean }
   }
   return webinarHostHref(slug);
 }
+
+/**
+ * Whether the owner's Go live row for a room opens the browser Studio: only for the owner, in a stage
+ * room they can open, and only where that room's members can watch the Studio. Anywhere else the
+ * webinar goes live the usual way, so it never goes out where its members cannot see it.
+ */
+export function webinarGoesLiveInStudio(
+  slug: ChatRoom,
+  options: {
+    studioHost?: boolean;
+    allowedRooms?: readonly ChatRoom[];
+    studioMemberRooms?: readonly ChatRoom[];
+  },
+): boolean {
+  return (
+    !!options.studioHost &&
+    isStageRoom(slug) &&
+    !!options.allowedRooms?.includes(slug) &&
+    !!options.studioMemberRooms?.includes(slug)
+  );
+}

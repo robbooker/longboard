@@ -8,7 +8,7 @@ import { stageVideoConfig } from "@/lib/chatStageVideo";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
 import { chatAppsFor } from "@/lib/chatApps.server";
 export const dynamic = "force-dynamic";
-import { parseChatRoom } from "@/lib/publicChat";
+import { CHAT_ROOMS, parseChatRoom } from "@/lib/publicChat";
 import type { Metadata } from "next";
 import { michroma } from "@/lib/fonts/chatBladeFont";
 import { jetbrainsMono } from "@/lib/fonts/chatTerminalFont";
@@ -146,6 +146,12 @@ export default async function ChatPage({
         // without it nothing is asked and a member's page is as it was. No key or address is passed.
         stageVideo={!!stageVideoConfig()}
         studioHost={studioHostAllowed(auth)}
+        // The Go live list opens the Studio only for rooms whose members can watch it there.
+        studioMemberRooms={
+          studioHostAllowed(auth)
+            ? CHAT_ROOMS.filter((known) => studioMembersEnabled(known.slug)).map((known) => known.slug)
+            : undefined
+        }
         apps={await chatAppsFor(auth)}
         developerAccess={await developerAccess}
         key={auth.user.id}
