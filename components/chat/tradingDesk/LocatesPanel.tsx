@@ -982,7 +982,7 @@ export default function LocatesPanel({
           )}
 
           <div
-            className={styles.frame}
+            className={`${styles.frame} ${styles.locatesInventoryFrame}`}
             tabIndex={0}
             aria-label="Your locates, scrolls"
             data-locates-inventory
@@ -992,7 +992,7 @@ export default function LocatesPanel({
                 {inventoryLoading && !inventoryLoaded ? "Loading locates…" : "No locates today."}
               </p>
             ) : (
-              <table className={styles.table}>
+              <table className={`${styles.table} ${styles.locatesInventoryTable}`}>
                 <thead>
                   <tr>
                     <th className={styles.symbol} scope="col">Symbol</th>
@@ -1007,11 +1007,11 @@ export default function LocatesPanel({
                   {inventory.map((item, idx) => (
                     <tr key={`${item.symbol}-${item.locateType}-${idx}`} data-locates-inventory-row={item.symbol}>
                       <th className={styles.symbol} scope="row">{item.symbol}</th>
-                      <td className={`${styles.right} ${styles.num}`}>{formatShares(item.available)}</td>
-                      <td className={`${styles.right} ${styles.num}`}>{formatShares(item.sold)}</td>
-                      <td className={`${styles.right} ${styles.num}`}>{formatShares(item.toBeSold)}</td>
-                      <td className={`${styles.right} ${styles.num}`}>{formatShares(item.unavailable)}</td>
-                      <td>{formatLocateKindLabel(item.locateType)}</td>
+                      <td className={`${styles.right} ${styles.num}`} data-label="Available">{formatShares(item.available)}</td>
+                      <td className={`${styles.right} ${styles.num}`} data-label="Sold">{formatShares(item.sold)}</td>
+                      <td className={`${styles.right} ${styles.num}`} data-label="To be sold">{formatShares(item.toBeSold)}</td>
+                      <td className={`${styles.right} ${styles.num}`} data-label="Unavailable">{formatShares(item.unavailable)}</td>
+                      <td data-label="Type">{formatLocateKindLabel(item.locateType)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1063,17 +1063,17 @@ function FragmentOfferRows({
   return (
     <>
       <tr className={styles.locatesOfferRow} data-locates-offer={row.id}>
-        <td>{formatLocateKindLabel(row.kind)}</td>
-        <td className={`${styles.right} ${styles.num}`}>
+        <td data-label="Type">{formatLocateKindLabel(row.kind)}</td>
+        <td className={`${styles.right} ${styles.num}`} data-label="Shares">
           {row.quantity !== null ? formatShares(row.quantity) : <span className={styles.muted}>—</span>}
         </td>
-        <td className={`${styles.right} ${styles.num}`}>
+        <td className={`${styles.right} ${styles.num}`} data-label="Price per share">
           {formatLocatePricePerShare(row.pricePerShare)}
         </td>
-        <td className={`${styles.right} ${styles.num}`}>
+        <td className={`${styles.right} ${styles.num}`} data-label="Total cost">
           {formatLocateTotalCost(row.totalCost)}
         </td>
-        <td>
+        <td className={styles.locatesStatusTd} data-label="Status">
           <span className={styles.locatesStatusCell}>
             <span className={styles.status} data-locate-status={displayStatusKey}>
               {displayStatus}
@@ -1085,7 +1085,7 @@ function FragmentOfferRows({
             )}
           </span>
         </td>
-        <td className={styles.right}>
+        <td className={`${styles.right} ${styles.locatesActionTd}${canShowAccept ? "" : ` ${styles.locatesActionEmpty}`}`}>
           {!canShowAccept ? (
             <span className={styles.muted}>—</span>
           ) : activeConfirm ? (
