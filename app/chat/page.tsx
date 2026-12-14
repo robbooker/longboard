@@ -139,6 +139,7 @@ export default async function ChatPage({
         canLinkShortScout={canLinkShortScout(auth)}
         hasShortScoutSignIn={hasShortScoutSignIn(auth)}
         isAdmin={isChatAdmin(auth)}
+        helperOn={process.env.CHAT_HELPER === "on"}
         // #501: opening stage mode at any time (the preview) and starting live video are for admins.
         stageMode={stageModeAllowed(isChatAdmin(auth))}
         // #502: live video is set up (LiveKit). Only then does a page ask whether its room is live;

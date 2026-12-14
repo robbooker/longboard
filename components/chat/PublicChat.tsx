@@ -297,6 +297,8 @@ export type PublicChatProps = {
   canLinkShortScout?: boolean;
   hasShortScoutSignIn?: boolean;
   isAdmin?: boolean;
+  /** The in-app helper is switched on (CHAT_HELPER=on); admins only in this version. */
+  helperOn?: boolean;
   /** #501: this account may open stage mode at any time and start live video (chat admins only, decided on the server). */
   stageMode?: boolean;
   /** #502: live video is set up on this server (LiveKit). Off: no status is ever asked and members see no change. */
@@ -3573,12 +3575,16 @@ export default function PublicChat(props: PublicChatProps) {
   );
   // #407: the dialogs and notices below sit outside the room's page, so they take the theme here.
   const { theme, palette, setTheme } = useChatTheme(props.initialTheme, props.accountId);
-  const helperEnabled = !props.pane && !props.popout && !!props.isAdmin;
+  const helperEnabled = !props.pane && !props.popout && !!props.isAdmin && !!props.helperOn;
   const helperActionsRef = useRef<RoomHelperActions | null>(null);
   const helperTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [helperOpen, setHelperOpen] = useState(false);
+  // The helper's code is loaded and mounted only after its first open, so it never takes part in the
+  // page's first render.
+  const [helperMounted, setHelperMounted] = useState(false);
   const toggleHelp = useCallback((trigger: HTMLButtonElement) => {
     helperTriggerRef.current = trigger;
+    setHelperMounted(true);
     setHelperOpen((open) => !open);
   }, []);
   const closeHelp = useCallback(() => setHelperOpen(false), []);
@@ -4286,7 +4292,7 @@ export default function PublicChat(props: PublicChatProps) {
                 <ChatAppControls version={props.appVersion ?? "development"} />
                 {props.accountId && <ChatPushSettings accountId={props.accountId} />}
                 {props.accountId && <ChatPushPromptSheet />}
-                {helperEnabled && (
+                {helperEnabled && helperMounted && (
                   <ChatHelper
                     open={helperOpen}
                     onClose={closeHelp}
