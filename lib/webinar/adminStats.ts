@@ -50,6 +50,7 @@ export interface AdminRegistrantRow {
   createdAt: string;
   utmSource: string | null;
   utmCampaign: string | null;
+  utmContent: string | null;
   referrer: string | null;
   flagged: boolean;
   confirmationSent: boolean;
@@ -112,6 +113,7 @@ export interface WebinarSummary {
   byDay: WebinarDayCount[];
   bySource: WebinarGroupStats[];
   byCampaign: WebinarGroupStats[];
+  byContent: WebinarGroupStats[];
 }
 
 export interface WebinarAdminPayload {
@@ -336,9 +338,9 @@ function shiftDateKey(dateKey: string, deltaDays: number): string {
   return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, "0")}-${String(shifted.getUTCDate()).padStart(2, "0")}`;
 }
 
-function normalizeGroupKey(value: string | null | undefined): string {
+function normalizeGroupKey(value: string | null | undefined, emptyLabel = "(direct)"): string {
   const trimmed = typeof value === "string" ? value.trim().toLowerCase() : "";
-  return trimmed || "(direct)";
+  return trimmed || emptyLabel;
 }
 
 function ratio(numerator: number, denominator: number): number | null {
@@ -401,6 +403,7 @@ export function summarizeWebinar(
   const dayCounts = new Map<string, number>();
   const sourceMap = new Map<string, WebinarGroupStats>();
   const campaignMap = new Map<string, WebinarGroupStats>();
+  const contentMap = new Map<string, WebinarGroupStats>();
 
   const bumpGroup = (
     map: Map<string, WebinarGroupStats>,
@@ -449,6 +452,7 @@ export function summarizeWebinar(
 
     bumpGroup(sourceMap, normalizeGroupKey(row.utm_source), didWatch, didClick, didBuy);
     bumpGroup(campaignMap, normalizeGroupKey(row.utm_campaign), didWatch, didClick, didBuy);
+    bumpGroup(contentMap, normalizeGroupKey(row.utm_content, "(none)"), didWatch, didClick, didBuy);
   }
 
   const byDay: WebinarDayCount[] = [];
@@ -497,6 +501,7 @@ export function summarizeWebinar(
     byDay,
     bySource: sortGroups(sourceMap),
     byCampaign: sortGroups(campaignMap),
+    byContent: sortGroups(contentMap),
   };
 }
 
@@ -518,6 +523,7 @@ export function buildAdminRows(
       createdAt: row.created_at,
       utmSource: row.utm_source,
       utmCampaign: row.utm_campaign,
+      utmContent: row.utm_content,
       referrer: row.referrer,
       flagged: Boolean(row.flagged),
       confirmationSent: Boolean(row.confirmation_sent_at),
@@ -602,6 +608,7 @@ const CSV_HEADERS = [
   "created_at",
   "utm_source",
   "utm_campaign",
+  "utm_content",
   "referrer",
   "flagged",
   "confirmation_sent",
@@ -640,6 +647,7 @@ export function toCsv(rows: readonly AdminRegistrantRow[]): string {
       row.createdAt,
       row.utmSource,
       row.utmCampaign,
+      row.utmContent,
       row.referrer,
       row.flagged,
       row.confirmationSent,
