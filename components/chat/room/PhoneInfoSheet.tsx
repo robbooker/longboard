@@ -1,5 +1,6 @@
 "use client";
 import type { ChatMember } from "@/lib/chatDirectMessages";
+import { parsePinnableChatPage, pinLabel } from "@/lib/chatFavorite";
 import type { RoomMessagePin } from "@/lib/chatRoomMessagePins";
 import type { ChatRoom } from "@/lib/publicChat";
 import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
@@ -21,6 +22,7 @@ export type PhoneInfoSheetProps = {
   member: ChatMember | null;
   room: ChatRoom;
   roomLabel: string;
+  openPageId?: string | null;
   pins: RoomMessagePin[];
   pinControls: MessagePinControls;
   pinError: string;
@@ -52,6 +54,7 @@ export default function PhoneInfoSheet({
   member,
   room,
   roomLabel,
+  openPageId = null,
   pins,
   pinControls,
   pinError,
@@ -74,6 +77,7 @@ export default function PhoneInfoSheet({
   useEffect(() => {
     sheet.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus({ preventScroll: true });
   }, []);
+  const pinnablePage = !dm ? parsePinnableChatPage(openPageId) : null;
   const label = dm === "settings" ? "DM settings" : dm ? "Conversation info" : "Room info";
   return (
     <>
@@ -136,17 +140,19 @@ export default function PhoneInfoSheet({
           <>
             {member && (
               <div className={styles.phoneSheetActions}>
-                <ChatFavorite
-                  key={`favorite:${member.id}:${room}`}
-                  memberId={member.id}
-                  target={{ kind: "room", room }}
-                  label={roomLabel}
-                />
+                {!pinnablePage && (
+                  <ChatFavorite
+                    key={`favorite:${member.id}:${room}`}
+                    memberId={member.id}
+                    target={{ kind: "room", room }}
+                    label={roomLabel}
+                  />
+                )}
                 <ChatPins
-                  key={`pin:${member.id}:${room}`}
+                  key={`pin:${member.id}:${pinnablePage ? `page:${pinnablePage}` : room}`}
                   memberId={member.id}
-                  target={{ kind: "room", room }}
-                  label={roomLabel}
+                  target={pinnablePage ? { kind: "page", page: pinnablePage } : { kind: "room", room }}
+                  label={pinnablePage ? pinLabel({ kind: "page", page: pinnablePage }) : roomLabel}
                 />
                 <button
                   type="button"

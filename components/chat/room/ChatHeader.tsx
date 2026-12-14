@@ -5,6 +5,7 @@ import type { ChatActivity } from "@/lib/chatActivity";
 import type { ChatMember } from "@/lib/chatDirectMessages";
 import { disableCurrentChatPush } from "@/lib/chatPushBrowser";
 import { WHATS_NEW_DESCRIPTION, type ChatRoom } from "@/lib/publicChat";
+import { headerMenuSurface } from "@/lib/chatHeaderMenu";
 import { CLUB_DESCRIPTION } from "@/lib/stockClub";
 import { AI_INSIGHTS_DESCRIPTION } from "@/lib/chatAiInsightsText";
 import Link from "next/link";
@@ -62,6 +63,8 @@ export type ChatHeaderProps = {
   searchOpen: boolean;
   /** LB-PAGES (#321): the open sidebar page's name, shown instead of the room. */
   pageTitle?: string | null;
+  /** #628: the open sidebar page's id, if any (e.g. "gainers-table"), so pinnable pages can be pinned. */
+  openPageId?: string | null;
   mobileNavOpen: boolean;
   member: ChatMember | null;
   accountId: string | undefined;
@@ -137,6 +140,7 @@ function ChatHeader({
   latestShown,
   searchOpen,
   pageTitle = null,
+  openPageId = null,
   mobileNavOpen,
   member,
   accountId,
@@ -248,6 +252,7 @@ function ChatHeader({
     window.dispatchEvent(new Event(CHAT_SHOW_DMS_EVENT));
   };
   const unreadDms = member && <UnreadDmsButton shape={phone ? "phone" : "header"} onShow={showDms} />;
+  const menuSurface = headerMenuSurface({ inlineDm, openPageId, room, roomLabel });
   const menu = (
     <ChatHeaderMenu>
       {(close) => (
@@ -277,7 +282,7 @@ function ChatHeader({
           ) : (
             <>
               {/* UI-MENUS: three groups — This room, You, App. */}
-              <div className={styles.menuSectionLabel}>{inlineDm ? "This conversation" : "This room"}</div>
+              <div className={styles.menuSectionLabel}>{menuSurface.sectionLabel}</div>
               {room === "short-selling-news" && !inlineDm && (
                 <Link className={styles.menuItem} href="/chat/short-selling-news" onClick={close}>
                   <span className={styles.menuIconLabel}>
@@ -286,19 +291,19 @@ function ChatHeader({
                   </span>
                 </Link>
               )}
-              {member && !inlineDm && (
+              {member && menuSurface.pinTarget && (
                 <ChatPins
-                  key={`pin:${member.id}:${room}`}
+                  key={`pin:${member.id}:${menuSurface.pinTarget.kind === "page" ? `page:${menuSurface.pinTarget.page}` : `room:${room}`}`}
                   memberId={member.id}
-                  target={{ kind: "room", room }}
-                  label={roomLabel}
+                  target={menuSurface.pinTarget}
+                  label={menuSurface.pinLabel}
                 />
               )}
               {member && (
                 <ChatFavorite
                   key={member.id}
                   memberId={member.id}
-                  target={inlineDm ? null : { kind: "room", room }}
+                  target={menuSurface.favoriteTarget}
                   label={roomLabel}
                   shortcut
                   onNavigate={(favorite) => {

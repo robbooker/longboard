@@ -3045,6 +3045,7 @@ function PublicChatContent({
               latestShown={latestShown}
               searchOpen={searchActive}
               pageTitle={pageTitle}
+              openPageId={pageShown ? chatPage!.id : null}
               mobileNavOpen={mobileNavOpen}
               member={member}
               accountId={accountId}
@@ -3462,18 +3463,27 @@ function PublicChatContent({
             phone={phone}
             dm={sheet === "dm-settings" ? "settings" : inlineDm}
             title={
-              sheet === "dm-settings" ? "DM settings" : inlineDm ? (dmView ?? "Direct message") : roomTitle
+              sheet === "dm-settings"
+                ? "DM settings"
+                : inlineDm
+                  ? (dmView ?? "Direct message")
+                  : pageShown && chatPage?.id === GAINERS_TABLE_PAGE
+                    ? (pageTitle ?? roomTitle)
+                    : roomTitle
             }
             subtitle={
               sheet === "dm-settings"
                 ? "Sounds and message requests for all your DMs"
                 : inlineDm
                   ? "Direct message"
-                  : `${roomCaption} · ${roomPresence}`
+                  : pageShown && chatPage?.id === GAINERS_TABLE_PAGE
+                    ? "Page"
+                    : `${roomCaption} · ${roomPresence}`
             }
             member={member}
             room={room}
             roomLabel={roomLabel}
+            openPageId={pageShown ? chatPage!.id : null}
             pins={roomPins.pins}
             pinControls={pinControls}
             pinError={roomPins.error || pinJumpError}
