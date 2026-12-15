@@ -170,6 +170,7 @@ export default function LocatesPanel({
   const [totalLocateCosts, setTotalLocateCosts] = useState<number | null>(null);
   const [inventoryLoading, setInventoryLoading] = useState(false);
   const [inventoryLoaded, setInventoryLoaded] = useState(false);
+  const inventoryLoadedRef = useRef(false);
   const [inventoryError, setInventoryError] = useState<InventoryError | null>(null);
 
   const mountedRef = useRef(true);
@@ -236,10 +237,14 @@ export default function LocatesPanel({
       const body = await res.json().catch(() => null);
       if (controller.signal.aborted || !mountedRef.current || mySeq !== inventorySeqRef.current) return;
 
+      // The server's flood guard refused this read: keep the inventory already on screen.
+      if (res.status === 429 && inventoryLoadedRef.current) return;
+
       const classified = classifyLocateInventoryReply({ httpStatus: res.status, body });
       if (classified.kind === "ok") {
         setInventory(classified.inventory);
         setTotalLocateCosts(classified.totalLocateCosts);
+        inventoryLoadedRef.current = true;
         setInventoryLoaded(true);
         setInventoryError(null);
         return;
@@ -302,6 +307,7 @@ export default function LocatesPanel({
     setValidationError(null);
     setInventory([]);
     setTotalLocateCosts(null);
+    inventoryLoadedRef.current = false;
     setInventoryLoaded(false);
     setInventoryError(null);
 

@@ -1,9 +1,10 @@
 // #613 Clears an unconfirmed (`sending` / `uncertain` / `unresolved`) TradeZero place row
 // after the owner confirms they checked TradeZero directly.
-// Enforces origin check, owner gate, accountId + generation binding, and conditional status update.
+// Enforces origin check, desk gate (canTradeTradeZero), accountId + generation binding, and conditional status update.
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
+import { tradingDeskSlowDown } from "@/lib/tradeZeroRateGuard";
 import { canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
 import { invalidateTradeZeroOrdersCache } from "@/lib/tradeZeroDesk";
 import { clearUnconfirmedTradeZeroOrder, findTradeZeroPlaceLogRow, writeTradeZeroOrderLog } from "@/lib/tradeZeroOrderLog";
@@ -35,6 +36,9 @@ export async function POST(
 
   const auth = await requireChatUser(request);
   if (!auth.ok || !canTradeTradeZero(auth)) return json({ error: "not_found" }, 404);
+  // Flood protection (lib/tradeZeroRateGuard.ts): before the connection, the relay or any log write.
+  const slowDown = tradingDeskSlowDown(auth.user.id);
+  if (slowDown) return slowDown;
 
   const connection = await readTradeZeroConnection(auth.user.id);
   if (!connection || connection.status !== "connected") {
@@ -66,16 +70,6 @@ export async function POST(
     generation: mergeBindingField(bodyObj.generation, request.nextUrl.searchParams.get("generation")),
   });
   if (!binding.ok) {
-    await writeTradeZeroOrderLog({
-      userId: auth.user.id,
-      env: connection.env,
-      accountId: connection.accountId,
-      action: "clear",
-      clientOrderId: clientOrderId.slice(0, 64),
-      resultStatus: "refused",
-      resultText: binding.message,
-      httpStatus: 409,
-    });
     return json({ ok: false, error: binding.code, message: binding.message }, 409);
   }
 

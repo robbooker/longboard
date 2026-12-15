@@ -5,7 +5,7 @@
 // refresh refusal.
 import { deskFromTradeZero, type DeskView } from "@/lib/tradingDesk";
 import { parseTradeZeroAccounts, tradeZeroFeedFromRelay, type TradeZeroAccountSummary } from "@/lib/tradeZeroMapper";
-import { reconcileTradeZeroOpenOrders } from "@/lib/tradeZeroOrderLog";
+import { findTradeZeroAppPlacedOrderIds, reconcileTradeZeroOpenOrders } from "@/lib/tradeZeroOrderLog";
 import { extractTradeZeroOrderStatuses, type TradeZeroRouteInfo } from "@/lib/tradeZeroOrders";
 import { readTradeZeroRelay, type RelayCallOptions, type RelayReadResult } from "@/lib/tradeZeroRelay";
 import { updateTradeZeroConnection, type TradeZeroConnection } from "@/lib/tradeZeroStore";
@@ -24,7 +24,8 @@ export type DeskTradeZeroMeta = {
   accountId: string | null;
   generation: string | null;
   accounts: TradeZeroAccountSummary[];
-  source: "tradezero" | "home-computer" | "sample";
+  /** "none": an empty desk (anyone but the owner with no live connection). */
+  source: "tradezero" | "home-computer" | "sample" | "none";
   canLocate?: boolean;
 };
 
@@ -136,7 +137,35 @@ export function setCachedTradeZeroRoutes(
   routesCache.set(connectionKey(connection), { at: nowMs, routes });
 }
 
+/**
+ * Whose desk this is. "owner" (the default) keeps the labels the owner's desk has always had. For
+ * anyone else ("member": admins and members on their own account) an open order reads "You" only
+ * when this app placed it for them, and a dash otherwise: never "Rob", and never "Bot" because of
+ * an id that happens to start with "bot-".
+ */
+export type TradeZeroDeskViewer = "owner" | "member";
+
+/**
+ * A desk with nothing on it: what anyone but the owner gets while they have no live TradeZero
+ * connection (never connected, or it needs renewing). No positions, orders, activity or figures.
+ */
+export function emptyTradeZeroDesk(env: TradeZeroEnv | null, nowMs = Date.now()): DeskView {
+  return deskFromTradeZero(
+    tradeZeroFeedFromRelay({
+      accountRaw: null,
+      positionsRaw: [],
+      pnlRaw: null,
+      ordersRaw: [],
+      env: env ?? "paper",
+      updatedAt: new Date(nowMs).toISOString(),
+      errors: [],
+    }),
+  );
+}
+
 export type LoadTradeZeroDeskDeps = {
+  viewer?: TradeZeroDeskViewer;
+  findAppPlacedOrderIds?: typeof findTradeZeroAppPlacedOrderIds;
   relayOptions?: RelayCallOptions;
   readRelay?: typeof readTradeZeroRelay;
   updateConnection?: typeof updateTradeZeroConnection;
@@ -538,10 +567,20 @@ async function fetchTradeZeroDeskUncached(
     errors,
   });
 
+  let desk = deskFromTradeZero(feed);
+  if ((deps.viewer ?? "owner") === "member") {
+    const findAppPlaced = deps.findAppPlacedOrderIds ?? findTradeZeroAppPlacedOrderIds;
+    const mine =
+      activeAccountId && desk.orders.length > 0
+        ? await findAppPlaced(connection.userId, { accountId: activeAccountId, env: connection.env }, desk.orders.map((o) => o.id))
+        : new Set<string>();
+    desk = { ...desk, orders: desk.orders.map((o) => ({ ...o, placedBy: mine.has(o.id) ? ("You" as const) : null })) };
+  }
+
   return {
     result: {
       kind: "ok",
-      desk: deskFromTradeZero(feed),
+      desk,
       accountId: activeAccountId,
       accounts: accountSummaries,
       ...(sawRetryable ? { unavailable: true } : {}),

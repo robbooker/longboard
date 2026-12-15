@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createTokenRotationCoordinator, hashRefreshToken } from "../rotation.mjs";
 import { parseSealKey, unsealTokens } from "../seal.mjs";
-import { createNonceStore, computeRelaySignature, verifyRelaySignature } from "../signature.mjs";
+import { MAX_NONCE_ENTRIES, NONCE_TTL_MS, createNonceStore, computeRelaySignature, verifyRelaySignature } from "../signature.mjs";
 
 const SEAL_KEY = parseSealKey(Buffer.alloc(32, 0x33).toString("base64"));
 
@@ -163,5 +163,23 @@ describe("relay rotation coordinator & nonce replay store", () => {
     // After 2 minutes, old nonces expire
     fakeNow += 120_000;
     assert.equal(store.consume("nonce_dddddddddddddddd", fakeNow), true);
+  });
+
+  it("holds 100,000 nonces by default, refuses the next one, and never forgets one still in its window", () => {
+    assert.equal(MAX_NONCE_ENTRIES, 100_000);
+    const store = createNonceStore();
+    const t0 = 1_800_000_000_000;
+    const nonce = (i) => `n_${String(i).padStart(20, "0")}`;
+    for (let i = 0; i < MAX_NONCE_ENTRIES; i += 1) {
+      if (!store.consume(nonce(i), t0)) assert.fail(`nonce ${i} was refused before the store was full`);
+    }
+    assert.equal(store.size(), MAX_NONCE_ENTRIES);
+    // Full: a new request is refused rather than an old nonce being dropped (which could be replayed).
+    assert.equal(store.consume(nonce(MAX_NONCE_ENTRIES), t0 + 1), false);
+    assert.equal(store.consume(nonce(0), t0 + 1), false, "the first nonce is still a replay");
+    assert.equal(store.consume(nonce(MAX_NONCE_ENTRIES - 1), t0 + NONCE_TTL_MS - 1), false, "the last nonce is still a replay");
+    // Once the window has passed the store empties and takes new requests again.
+    assert.equal(store.consume(nonce(MAX_NONCE_ENTRIES), t0 + NONCE_TTL_MS), true);
+    assert.equal(store.size(), 1);
   });
 });

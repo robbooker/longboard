@@ -84,8 +84,13 @@ describe("#468/#617 Trading Desk in Apps and its route", () => {
       expect(response.status).toBe(200);
       expect(response.headers.get("cache-control")).toBe("private, no-store");
       const body = await response.json();
-      expect(body.desk.sample).toBe(true);
-      expect(body.desk.positions.length).toBeGreaterThan(0);
+      if (who === rob) {
+        // Only the owner ever gets the sample book.
+        expect(body.desk.sample).toBe(true);
+        expect(body.desk.positions.length).toBeGreaterThan(0);
+      } else {
+        expect(body.desk).toMatchObject({ sample: false, positions: [], orders: [], doneOrders: [], activity: [], account: { equity: null, buyingPower: null, dayPnl: null } });
+      }
       expect(typeof body.serverNow).toBe("string");
     }
   });

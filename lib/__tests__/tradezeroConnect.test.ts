@@ -907,7 +907,7 @@ describe("#612 cache, parallel reads, reconnect handling, account picker, and di
     expect(connStore.rows.get(ROB)?.status).toBe("connected");
   });
 
-  it("#617 GET /api/chat/trading-desk serves sample (never the owner's snapshot) to a non-owner admin whose connection needs reconnect", async () => {
+  it("#617 GET /api/chat/trading-desk serves an empty desk (never the sample or the owner's snapshot) to a non-owner admin whose connection needs reconnect", async () => {
     const ownerSnapshot = {
       receivedAt: "2026-12-09T15:00:00.000Z",
       feed: {
@@ -960,12 +960,13 @@ describe("#612 cache, parallel reads, reconnect handling, account picker, and di
     const storedReconnectRes = await deskGET();
     expect(storedReconnectRes.status).toBe(200);
     const storedReconnectBody = await storedReconnectRes.json();
-    expect(storedReconnectBody.desk.sample).toBe(true);
+    // F3: anyone but the owner gets an empty desk, never the made-up sample book.
+    expect(storedReconnectBody.desk).toMatchObject({ sample: false, positions: [], orders: [], doneOrders: [], activity: [], account: { equity: null, buyingPower: null, dayPnl: null } });
     expect(storedReconnectBody.tradezero).toMatchObject({
       configured: true,
       connected: true,
       status: "reconnect",
-      source: "sample",
+      source: "none",
       canLocate: false,
     });
     expect(JSON.stringify(storedReconnectBody)).not.toContain("OWNERONLY");
@@ -987,12 +988,13 @@ describe("#612 cache, parallel reads, reconnect handling, account picker, and di
     const refreshReconnectRes = await deskGET();
     expect(refreshReconnectRes.status).toBe(200);
     const refreshReconnectBody = await refreshReconnectRes.json();
-    expect(refreshReconnectBody.desk.sample).toBe(true);
+    // F3: anyone but the owner gets an empty desk, never the made-up sample book.
+    expect(refreshReconnectBody.desk).toMatchObject({ sample: false, positions: [], orders: [], doneOrders: [], activity: [], account: { equity: null, buyingPower: null, dayPnl: null } });
     expect(refreshReconnectBody.tradezero).toMatchObject({
       configured: true,
       connected: true,
       status: "reconnect",
-      source: "sample",
+      source: "none",
       canLocate: false,
     });
     expect(JSON.stringify(refreshReconnectBody)).not.toContain("OWNERONLY");
@@ -1040,8 +1042,9 @@ describe("#612 cache, parallel reads, reconnect handling, account picker, and di
     expect(readConnectionMock).not.toHaveBeenCalledWith(ROB);
     expect(relayReadMock).not.toHaveBeenCalled();
     const disconnectedBody = await disconnectedRes.json();
-    expect(disconnectedBody.desk.sample).toBe(true);
-    expect(disconnectedBody.tradezero).toMatchObject({ connected: false, status: "disconnected", source: "sample", canLocate: false });
+    // F3: anyone but the owner gets an empty desk, never the made-up sample book.
+    expect(disconnectedBody.desk).toMatchObject({ sample: false, positions: [], orders: [], doneOrders: [], activity: [], account: { equity: null, buyingPower: null, dayPnl: null } });
+    expect(disconnectedBody.tradezero).toMatchObject({ connected: false, status: "disconnected", source: "none", canLocate: false });
     expect(JSON.stringify(disconnectedBody)).not.toContain("ROB-LIVE-1");
 
     // Once the other admin connects their own account, the route reads OTHER's connection only
