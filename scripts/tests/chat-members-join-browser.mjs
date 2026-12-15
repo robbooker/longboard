@@ -113,8 +113,8 @@ try {
   await page.waitForSelector('a[data-chat-gainers-table]', { visible: true, timeout: 60000 });
   // Open rows (not the locked ones every member sees for rooms they don't have).
   const open = await page.evaluate(() => { const nav = [...document.querySelectorAll('#chat-room-navigation')].find(e => e.checkVisibility()); return [...nav.querySelectorAll('a:not([data-locked])')].filter(a => a.checkVisibility()).map(a => (a.querySelector('[data-initials]')?.nextElementSibling?.firstChild?.textContent ?? a.textContent).trim()); });
-  // #385/#386/#546: club buyer sees Booker Stock Club (Alerts + Webinars, Recordings), Gainers (Alerts, Gainers Table, News Feed), Free Area (Public Webinar), and Apps (Reader, Gainer Balloons).
-  assert.deepEqual(open.filter(n => n !== 'Features' && n !== 'FAQ'), ['Alerts + Webinars', 'Recordings', 'Alerts', 'Gainers Table', 'News Feed', 'Public Webinar', 'Reader', 'Gainer Balloons'], open.join(' | '));
+  // #385/#386/#546: club buyer sees Booker Stock Club (Alerts + Webinars, Recordings), Gainers (Alerts, Gainers Table, News Feed), Free Area (Public Webinar), and Apps (Reader, Gainer Balloons, Crossword).
+  assert.deepEqual(open.filter(n => n !== 'Features' && n !== 'FAQ'), ['Alerts + Webinars', 'Recordings', 'Alerts', 'Gainers Table', 'News Feed', 'Public Webinar', 'Reader', 'Gainer Balloons', 'Crossword'], open.join(' | '));
   // #546: Booker Stock Club heading holds club and club-recordings (webinars retired from menus).
   const club = await page.evaluate(() => { const nav = [...document.querySelectorAll('#chat-room-navigation')].find(e => e.checkVisibility()); const text = nav.innerText.replace(/\s+/g, ' ');
     return { headingThenRows: /Booker Stock Club.*Alerts \+ Webinars.*Recordings/.test(text), rooms: [...nav.querySelectorAll('a[href*="room="]:not([data-locked])')].filter(a => a.checkVisibility() && /club/.test(a.href)).map(a => new URL(a.href).searchParams.get('room')) }; });
