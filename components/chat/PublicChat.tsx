@@ -4225,6 +4225,20 @@ export default function PublicChat(props: PublicChatProps) {
         if (window.location.pathname !== path) window.location.assign(path);
       },
       setTheme,
+      setPopupAlert: async (alert, on) => {
+        try {
+          const response = await fetch("/api/chat/activity", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ kind: "toastPreferences", [alert]: on }),
+          });
+          if (!response.ok) return false;
+          window.dispatchEvent(new Event("chat-activity-refresh"));
+          return true;
+        } catch {
+          return false;
+        }
+      },
       openRoom: (slug) => {
         helperActionsRef.current?.closeSearch();
         navigate(slug);
