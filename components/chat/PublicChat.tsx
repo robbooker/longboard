@@ -263,6 +263,8 @@ async function invokeGuest(body: Record<string, unknown>): Promise<GuestResponse
         : "The chat service did not respond. Try again.";
   throw Object.assign(new Error(said), {
     status: response.status,
+    // False when the body is not the chat's own error (a firewall or challenge page, say).
+    appError: typeof result.error === "string" || typeof result.message === "string",
     code: typeof result.error === "string" ? result.error : undefined,
     retryAfter: response.headers.get("retry-after"),
   });
@@ -2679,6 +2681,29 @@ function PublicChatContent({
         return;
       }
       mobileSend.cancel();
+      if (outbox.queueFirst) {
+        // Older messages are waiting and the device cannot hold another. It must not overtake
+        // them, so it is not sent: "Not sent", with the text kept on the row.
+        setMessages((current) => [
+          ...current,
+          {
+            id: `pending-${crypto.randomUUID()}`,
+            guest_id: guestId,
+            member_id: member?.id ?? null,
+            author_label: displayName,
+            body: nextBody,
+            created_at: new Date().toISOString(),
+            pending: true,
+            send_client_id: crypto.randomUUID(),
+            send_error: "Too many messages are waiting to send. This one was not sent.",
+            send_error_permanent: true,
+          },
+        ]);
+        scrollOwner.dispatch({ type: "follow" });
+        setBody("");
+        setError("");
+        return;
+      }
     }
 
     const sendKey = JSON.stringify([room, nextBody, uploads.ids]);
@@ -2761,6 +2786,8 @@ function PublicChatContent({
         ),
       );
       chatTimingSendShown(pending.send_client_id, sent.id, room);
+      // The server took a send from this member: anything held as "signed out" may go again.
+      outbox.resume();
       if (historyWindow.current) void refreshSentWindow();
       return null;
     } catch (caught) {

@@ -513,7 +513,7 @@ const RoomMessageRow = memo(function RoomMessageRow({
           <p className={styles.sendWaiting} role="status">
             {message.send_retrying
               ? "Sending..."
-              : "Waiting for connection. It will send when you’re back online."}
+              : (message.send_wait_note ?? "Waiting for connection. It will send when you’re back online.")}
           </p>
           <button
             type="button"
@@ -531,6 +531,12 @@ const RoomMessageRow = memo(function RoomMessageRow({
       {message.send_error && (
         <div className={styles.sendFailed}>
           <p role="alert">{message.send_error}</p>
+          {/* A way to keep the text of a message that will not be sent again. */}
+          {message.send_error_permanent && (
+            <button type="button" onClick={() => void navigator.clipboard?.writeText(message.body).catch(() => {})}>
+              Copy text
+            </button>
+          )}
           {message.send_error_auth ? (
             <button
               type="button"

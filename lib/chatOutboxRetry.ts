@@ -83,7 +83,17 @@ export type SendFailureClassification = {
   retryAfterMs: number | null;
   /** Plain-English reason suitable for display under "Not sent". */
   reason: string;
+  /**
+   * The DM route's catch-all 409 (a database error it does not recognise): kept waiting, but not
+   * for ever. After UNSURE_ATTEMPT_LIMIT such answers in a row the message becomes "Not sent".
+   */
+  unsure?: boolean;
 };
+
+/** How many "unsure" answers in a row a message gets before it stops and stays as "Not sent". */
+export const UNSURE_ATTEMPT_LIMIT = 10;
+/** Shown on a waiting row while its room is paused (423). */
+export const PAUSED_ROOM_NOTE = "This room is paused. Your message will send when it reopens.";
 
 const RAW_CODE_REASONS: Record<string, string> = {
   unauthenticated: SIGNED_OUT_REASON,
@@ -233,6 +243,15 @@ export function classifySendFailure(
   // The DM route answers 409 both for a refusal it can name and for a database error it does not
   // recognise; only the first is a refusal.
   if (status === 409 && error instanceof Error && error.message === DM_UNRECOGNISED_ERROR) {
+    return { kind: "temporary", status, authRequired: false, retryAfterMs: null, reason: "Waiting for connection.", unsure: true };
+  }
+  // A refusal is only a refusal when the chat itself said so. An answer whose body is not the
+  // chat's own error (the sender marks it `appError: false`) may be a page put in front of it.
+  if (
+    status !== null &&
+    !isTemporaryHttpStatus(status) &&
+    (error as { appError?: unknown } | null)?.appError === false
+  ) {
     return { kind: "temporary", status, authRequired: false, retryAfterMs: null, reason: "Waiting for connection." };
   }
   if (status !== null) {

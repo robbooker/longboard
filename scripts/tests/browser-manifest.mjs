@@ -241,7 +241,7 @@ export const TESTS = [
   { name: 'chat-notification-order-live', variant: 'bell-counters', fixture: 'chat-social-label-fixture.mjs', preload: 'chat-social-label-preload.mjs', env: ['bellCounters'], sharedEnv: { CHAT_BELL_COUNTERS_EXPECTED: '1' } },
   { name: 'chat-offline-outbox' },
   // A message that could not be sent is never lost: signed out, refused, paused, lost answers (two sign-ins and several reloads).
-  { name: 'chat-outbox-keep', timeout: 360 },
+  { name: 'chat-outbox-keep', timeout: 600 },
   { name: 'chat-phone-nav' },
   { name: 'chat-phone-landing' },
   { name: 'chat-phone-notifications', fixture: 'none' },

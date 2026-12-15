@@ -15,6 +15,7 @@ import {
   canRetryNow,
   classifySendFailure,
   nextRetryDelayMs,
+  PAUSED_ROOM_NOTE,
   retryDelayForFailureMs,
   SIGNED_OUT_REASON,
   type SendFailureClassification,
@@ -36,6 +37,8 @@ type FlushOptions = {
   target?: string;
   manual?: boolean;
   respectBackoff?: boolean;
+  /** One attempt while signed out, to find out whether the member is back (never by timer). */
+  probe?: boolean;
 };
 
 /**
@@ -65,6 +68,8 @@ export function useRoomOutbox({
   const [sending, setSending] = useState<{ clientId: string; target: string } | null>(null);
   /** Signed out: every stored message shows "Not sent. Sign in again to send." */
   const [signedOut, setSignedOut] = useState(false);
+  /** Why a waiting message waits, when it is not the connection (a paused room), by clientId. */
+  const [waitNotes, setWaitNotes] = useState<Record<string, string>>({});
 
   const latest = useRef({ memberId, room, send, onSent });
   latest.current = { memberId, room, send, onSent };
@@ -91,6 +96,17 @@ export function useRoomOutbox({
   const markSignedOut = useCallback((value: boolean) => {
     signedOutRef.current = value;
     if (mounted.current) setSignedOut(value);
+  }, []);
+
+  const noteWait = useCallback((clientId: string, note: string | null) => {
+    if (!mounted.current) return;
+    setWaitNotes((current) => {
+      if ((current[clientId] ?? null) === note) return current;
+      const next = { ...current };
+      if (note) next[clientId] = note;
+      else delete next[clientId];
+      return next;
+    });
   }, []);
 
   const reload = useCallback(() => {
@@ -156,7 +172,10 @@ export function useRoomOutbox({
       if (!store || !id || !mounted.current) return;
       const online = typeof navigator === "undefined" ? true : navigator.onLine;
       const hidden = typeof document === "undefined" ? false : document.hidden;
-      if (!options.manual && (signedOutRef.current || !canRetryNow({ online, hidden, inFlight: false }))) {
+      if (
+        !options.manual &&
+        ((signedOutRef.current && !options.probe) || !canRetryNow({ online, hidden, inFlight: false }))
+      ) {
         clearTimer();
         return;
       }
@@ -208,12 +227,16 @@ export function useRoomOutbox({
                   message = await latest.current.send(item);
                 } catch (error) {
                   const verdict = classifySendFailure(error);
+                  // Any answer but "signed out" means the member is signed in: carry on as normal.
+                  if (verdict.kind !== "auth" && verdict.status !== null && signedOutRef.current) markSignedOut(false);
                   if (verdict.kind !== "delivered") {
                     verdicts.set(item.clientId, verdict);
                     throw error;
                   }
                   // The server already holds a message with this client id: the first send arrived.
                 }
+                if (signedOutRef.current) markSignedOut(false);
+                noteWait(item.clientId, null);
                 lastSent.current = Date.now();
                 backoff.current.delete(item.target);
                 if (!mounted.current) return;
@@ -240,6 +263,7 @@ export function useRoomOutbox({
               } else {
                 const prev = backoff.current.get(entry.item.target);
                 const attempt = prev && prev.clientId === entry.item.clientId ? prev.attempts : 0;
+                noteWait(entry.item.clientId, verdict?.status === 423 ? PAUSED_ROOM_NOTE : null);
                 const delay = verdict ? retryDelayForFailureMs(attempt, verdict) : nextRetryDelayMs(attempt);
                 backoff.current.set(entry.item.target, {
                   attempts: attempt + 1,
@@ -346,10 +370,25 @@ export function useRoomOutbox({
       }
       void flush();
     };
+    // Signed out here, but perhaps signed in again elsewhere: ONE attempt finds out. A 401 leaves
+    // everything stopped as it was; any other answer resumes. Never called by a timer.
+    const probe = () => {
+      if (!signedOutRef.current || running.current || inFlight.current.size > 0) return;
+      const current = browserOutboxStore();
+      if (!current) return;
+      if (!readOutbox(current, memberId).some((item) => item.kind === "room" && !item.failedReason)) {
+        // Nothing is held any more (another tab sent or removed it): there is nothing to protect.
+        markSignedOut(false);
+        return;
+      }
+      if (!canRetryNow({ online: navigator.onLine, hidden: document.hidden, inFlight: false })) return;
+      void flush({ probe: true });
+    };
     const onStorage = (event: StorageEvent) => {
       if (event.key === key || event.key === null) {
         reload();
-        scheduleRetry();
+        if (signedOutRef.current) probe();
+        else scheduleRetry();
       }
     };
     const onOffline = () => {
@@ -360,10 +399,12 @@ export function useRoomOutbox({
     };
     const onVisible = () => {
       if (document.hidden) clearTimer();
+      else if (signedOutRef.current) probe();
       else resumeNow(false);
     };
     const onFocus = () => {
-      resumeNow(false);
+      if (signedOutRef.current) probe();
+      else resumeNow(false);
     };
     window.addEventListener("storage", onStorage);
     window.addEventListener("offline", onOffline);
@@ -411,6 +452,16 @@ export function useRoomOutbox({
   );
 
   /**
+   * The server answered a send as a signed-in member (the caller saw it): leave signed-out mode and
+   * let the timer run again.
+   */
+  const resume = useCallback(() => {
+    if (!signedOutRef.current) return;
+    markSignedOut(false);
+    scheduleRetry();
+  }, [markSignedOut, scheduleRetry]);
+
+  /**
    * Keeps a message whose first, direct send just failed (same clientId), so its text is never
    * lost: waiting for a retry, "Not sent" for a refusal, or held until the member signs in again.
    * Returns false when it couldn't be stored on this device.
@@ -420,7 +471,7 @@ export function useRoomOutbox({
       body: string,
       clientId: string,
       createdAt: string,
-      failure: Pick<SendFailureClassification, "kind" | "reason" | "retryAfterMs">,
+      failure: Pick<SendFailureClassification, "kind" | "reason" | "retryAfterMs" | "status">,
     ) => {
       const store = browserOutboxStore();
       const id = latest.current.memberId;
@@ -429,10 +480,13 @@ export function useRoomOutbox({
         return false;
       if (failure.kind === "permanent") {
         markOutboxFailed(store, id, clientId, failure.reason);
+        if (signedOutRef.current) resume();
         reload();
         return true;
       }
       reload();
+      noteWait(clientId, failure.status === 423 ? PAUSED_ROOM_NOTE : null);
+      if (failure.kind !== "auth" && failure.status !== null && signedOutRef.current) resume();
       if (failure.kind === "auth") {
         backoff.current.clear();
         clearTimer();
@@ -453,7 +507,7 @@ export function useRoomOutbox({
       scheduleRetry();
       return true;
     },
-    [room, reload, scheduleRetry, clearTimer, markSignedOut],
+    [room, reload, scheduleRetry, clearTimer, markSignedOut, noteWait, resume],
   );
 
   const retry = useCallback(() => retryRoomNow(latest.current.room), [retryRoomNow]);
@@ -495,10 +549,15 @@ export function useRoomOutbox({
         if (item.failedReason) return { ...base, send_error: item.failedReason, send_error_permanent: true };
         if (sending?.clientId === item.clientId) return { ...base, send_retrying: true };
         if (signedOut) return { ...base, send_error: SIGNED_OUT_REASON, send_error_auth: true };
-        return { ...base, send_queued: true, ...(roomBusy ? { send_queue_busy: true } : {}) };
+        return {
+          ...base,
+          send_queued: true,
+          ...(roomBusy ? { send_queue_busy: true } : {}),
+          ...(waitNotes[item.clientId] ? { send_wait_note: waitNotes[item.clientId] } : {}),
+        };
       })
       .sort((a, b) => a.created_at.localeCompare(b.created_at));
-  }, [items, room, author.guestId, author.label, sending, signedOut]);
+  }, [items, room, author.guestId, author.label, sending, signedOut, waitNotes]);
 
   return {
     rows,
@@ -506,6 +565,7 @@ export function useRoomOutbox({
     queueFirst: items.some((item) => item.target === room && !item.failedReason),
     queue,
     park,
+    resume,
     retry,
     discard,
   };

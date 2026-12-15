@@ -56,6 +56,8 @@ export type PublicChatMessage = {
   send_retrying?: boolean;
   /** Client-only: another queued message in this room is currently in flight. */
   send_queue_busy?: boolean;
+  /** Client-only: why a waiting message waits, when it is not the connection (a paused room). */
+  send_wait_note?: string;
 };
 
 export type PublicChatRoomState = {

@@ -21,12 +21,18 @@ export type OutboxItem = {
    * reload, but it is never sent again and never holds up the messages after it.
    */
   failedReason?: string;
+  /** When it was marked refused; a refused item is kept for OUTBOX_KEEP_REFUSED from then. */
+  failedAt?: string;
 };
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 
 export const OUTBOX_PREFIX = "longboard-chat-outbox-v1:";
 export const OUTBOX_LIMIT = 50;
+/** A waiting message is retried for this long; after that it stops, and stays as "Not sent". */
 export const OUTBOX_TTL = 24 * 60 * 60 * 1000;
+/** A "Not sent" message stays on the device this long, unless the member deletes it first. */
+export const OUTBOX_KEEP_REFUSED = 7 * 24 * 60 * 60 * 1000;
+export const OUTBOX_EXPIRED_REASON = "This message was not sent.";
 /** A queued text is one message, so it fits the message limit (#367). */
 const BODY_LIMIT = CHAT_MESSAGE_MAX_LENGTH;
 
@@ -48,8 +54,29 @@ function valid(row: unknown, memberId: string, now: number): row is OutboxItem {
     item.memberId === memberId &&
     (item.failedReason === undefined || typeof item.failedReason === "string") &&
     Number.isFinite(at) &&
-    now - at < OUTBOX_TTL
+    // A waiting message is never dropped for its age (readOutbox turns it into "Not sent" instead);
+    // a "Not sent" one goes a week after it was marked.
+    (item.failedReason === undefined || now - refusedAt(item as OutboxItem) < OUTBOX_KEEP_REFUSED)
   );
+}
+
+function refusedAt(item: OutboxItem) {
+  const at = typeof item.failedAt === "string" ? Date.parse(item.failedAt) : NaN;
+  return Number.isFinite(at) ? at : Date.parse(item.createdAt);
+}
+
+/**
+ * Keeps the list within the cap without ever dropping a message that is still waiting: "Not sent"
+ * items give way first, oldest first. Returns null when only waiting items are left over the cap.
+ */
+function withinCap(items: OutboxItem[]): OutboxItem[] | null {
+  const kept = [...items];
+  while (kept.length > OUTBOX_LIMIT) {
+    const refused = kept.findIndex((row) => row.failedReason !== undefined);
+    if (refused < 0) return null;
+    kept.splice(refused, 1);
+  }
+  return kept;
 }
 
 function write(store: Store, memberId: string, items: OutboxItem[]) {
@@ -62,7 +89,10 @@ function write(store: Store, memberId: string, items: OutboxItem[]) {
   }
 }
 
-/** This member's queued items, oldest first. Expired, malformed and duplicate rows are dropped. */
+/**
+ * This member's stored items, oldest first. Malformed and duplicate rows are dropped. A message
+ * that has waited 24 hours is not dropped: it becomes "Not sent" (kept, never sent again).
+ */
 export function readOutbox(store: Store, memberId: string, now = Date.now()): OutboxItem[] {
   if (!memberId) return [];
   let raw: string | null = null;
@@ -85,18 +115,32 @@ export function readOutbox(store: Store, memberId: string, now = Date.now()): Ou
     seen.add(row.clientId);
     return true;
   });
-  const kept = items.slice(-OUTBOX_LIMIT);
-  if (!Array.isArray(rows) || kept.length !== rows.length) write(store, memberId, kept);
+  let expired = false;
+  const aged = items.map((row) => {
+    if (row.failedReason !== undefined || now - Date.parse(row.createdAt) < OUTBOX_TTL) return row;
+    expired = true;
+    return { ...row, failedReason: OUTBOX_EXPIRED_REASON, failedAt: new Date(now).toISOString() };
+  });
+  const kept = withinCap(aged) ?? aged;
+  if (!Array.isArray(rows) || expired || kept.length !== rows.length) write(store, memberId, kept);
   return kept;
 }
 
-/** Queues an item at the end. A clientId already queued is left where it is. */
+/**
+ * Stores an item, in the order typed (by createdAt). A clientId already stored is left where it is.
+ * Returns false when it could not be stored; the caller must then keep the text on screen itself.
+ * At the cap a "Not sent" item gives way (oldest first), never one that is still waiting: when
+ * only waiting items are left, the new one is not accepted.
+ */
 export function addToOutbox(store: Store, item: OutboxItem, now = Date.now()): boolean {
-  if (!valid(item, item.memberId, now)) return false;
+  if (!valid(item, item.memberId, now) || now - Date.parse(item.createdAt) >= OUTBOX_TTL) return false;
   const items = readOutbox(store, item.memberId, now);
   if (items.some((row) => row.clientId === item.clientId)) return true;
-  // Over the cap the oldest item gives way, so the newest typing is never the one lost.
-  return write(store, item.memberId, [...items, item].slice(-OUTBOX_LIMIT));
+  const after = items.findIndex((row) => row.createdAt > item.createdAt);
+  const next = after < 0 ? [...items, item] : [...items.slice(0, after), item, ...items.slice(after)];
+  // The item itself is never the one evicted here (it has no failedReason yet).
+  const kept = withinCap(next);
+  return kept ? write(store, item.memberId, kept) : false;
 }
 
 export function removeFromOutbox(store: Store, memberId: string, clientId: string, now = Date.now()) {
@@ -119,7 +163,13 @@ export function markOutboxFailed(
     store,
     memberId,
     items.map((row) =>
-      row.clientId === clientId ? { ...row, failedReason: reason || "This message could not be sent." } : row,
+      row.clientId === clientId
+        ? {
+            ...row,
+            failedReason: reason || "This message could not be sent.",
+            failedAt: row.failedAt ?? new Date(now).toISOString(),
+          }
+        : row,
     ),
   );
 }

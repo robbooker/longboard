@@ -10,6 +10,7 @@ import {
   parseRetryAfterMs,
   retryDelayForFailureMs,
   SIGNED_OUT_REASON,
+  UNSURE_ATTEMPT_LIMIT,
   unreadableAnswerError,
   withSendTimeout,
 } from "@/lib/chatOutboxRetry";
@@ -124,6 +125,29 @@ describe("temporary vs permanent failure classification", () => {
       expect(result.authRequired).toBe(false);
       expect(result.retryAfterMs).toBeNull();
     }
+  });
+
+  it("a 403 or 404 that is not the chat's own answer (a firewall page, a deploy glitch) waits", () => {
+    for (const status of [400, 403, 404, 409]) {
+      const page = classifySendFailure(
+        Object.assign(new Error("The chat service did not respond. Try again."), { status, appError: false }),
+        { online: true },
+      );
+      expect(page.kind).toBe("temporary");
+      expect(page.unsure).toBeUndefined();
+      const own = classifySendFailure(
+        Object.assign(new Error("Booker Stock Club is a read-only channel."), { status, appError: true }),
+        { online: true },
+      );
+      expect(own.kind).toBe("permanent");
+      expect(own.unsure).toBeUndefined();
+    }
+    // Only the DM route's catch-all is "unsure" (it stops after ten in a row); a page in front of
+    // the chat is waited out for as long as the message is kept.
+    expect(classifySendFailure(Object.assign(new Error(DM_UNRECOGNISED_ERROR), { status: 409 })).unsure).toBe(true);
+    // A real outage is not: it is retried for as long as the message is kept.
+    expect(classifySendFailure(Object.assign(new Error("x"), { status: 503, appError: false })).unsure).toBeUndefined();
+    expect(UNSURE_ATTEMPT_LIMIT).toBe(10);
   });
 
   it("signed out (401) is its own kind: never permanent, never retried by the timer", () => {

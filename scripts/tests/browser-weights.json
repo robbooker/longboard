@@ -74,7 +74,7 @@
 "chat-notification-order": 5,
 "chat-notification-order-live": 60,
 "chat-offline-outbox": 50,
-"chat-outbox-keep": 130,
+"chat-outbox-keep": 220,
 "chat-phone-landing": 50,
 "chat-phone-nav": 45,
 "chat-phone-notifications": 5,

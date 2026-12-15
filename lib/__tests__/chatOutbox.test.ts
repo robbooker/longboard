@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  OUTBOX_EXPIRED_REASON,
+  OUTBOX_KEEP_REFUSED,
   OUTBOX_LIMIT,
   OUTBOX_TTL,
   addToOutbox,
@@ -67,15 +69,55 @@ describe("chat outbox store", () => {
     expect(store.map.size).toBe(0);
   });
 
-  it("caps the queue (oldest give way) and drops items older than a day", () => {
+  it("at the cap never drops a waiting message: refused ones give way first, then a new one is not accepted", () => {
     const store = memoryStore();
-    for (let i = 0; i < OUTBOX_LIMIT + 5; i++) addToOutbox(store, item(`m${i}`), NOW);
-    const rows = readOutbox(store, "alice", NOW);
-    expect(rows).toHaveLength(OUTBOX_LIMIT);
-    expect(rows[0].clientId).toBe("m5");
-    expect(rows.at(-1)!.clientId).toBe(`m${OUTBOX_LIMIT + 4}`);
-    expect(readOutbox(store, "alice", NOW + OUTBOX_TTL)).toEqual([]);
+    for (let i = 0; i < OUTBOX_LIMIT; i++) addToOutbox(store, item(`m${i}`), NOW);
+    markOutboxFailed(store, "alice", "m3", "refused", NOW);
+    markOutboxFailed(store, "alice", "m7", "refused", NOW);
+    // Two refused items give way, oldest first, for two new messages.
+    expect(addToOutbox(store, item("n1"), NOW)).toBe(true);
+    expect(readOutbox(store, "alice", NOW).map((row) => row.clientId)).not.toContain("m3");
+    expect(readOutbox(store, "alice", NOW).map((row) => row.clientId)).toContain("m7");
+    expect(addToOutbox(store, item("n2"), NOW)).toBe(true);
+    const full = readOutbox(store, "alice", NOW);
+    expect(full).toHaveLength(OUTBOX_LIMIT);
+    expect(full.every((row) => row.failedReason === undefined)).toBe(true);
+    expect(full[0].clientId).toBe("m0");
+    // Only waiting messages are left: a new one is not taken (the caller keeps it on screen), and
+    // nothing that was waiting is lost.
+    expect(addToOutbox(store, item("n3"), NOW)).toBe(false);
+    expect(readOutbox(store, "alice", NOW).map((row) => row.clientId)).toEqual(full.map((row) => row.clientId));
+  });
+
+  it("a message that has waited 24 hours becomes Not sent (kept, never sent), and goes a week later", async () => {
+    const store = memoryStore();
+    addToOutbox(store, item("old"), NOW);
+    addToOutbox(store, item("new", { createdAt: new Date(NOW + OUTBOX_TTL - 60_000).toISOString() }), NOW + OUTBOX_TTL - 60_000);
+    const later = NOW + OUTBOX_TTL;
+    const rows = readOutbox(store, "alice", later);
+    expect(rows.map((row) => [row.clientId, row.failedReason])).toEqual([
+      ["old", OUTBOX_EXPIRED_REASON],
+      ["new", undefined],
+    ]);
+    expect(rows[0].body).toBe("body old");
+    expect(OUTBOX_EXPIRED_REASON).toBe("This message was not sent.");
+    // It is stored that way, and a delivery run leaves it alone.
+    const sent: string[] = [];
+    await flushOutbox({ store, memberId: "alice", kind: "room", now: () => later, send: async (row) => void sent.push(row.clientId) });
+    expect(sent).toEqual(["new"]);
+    expect(readOutbox(store, "alice", later).map((row) => row.clientId)).toEqual(["old"]);
+    // Kept for a week from when it stopped, then removed.
+    expect(readOutbox(store, "alice", later + OUTBOX_KEEP_REFUSED - 1)).toHaveLength(1);
+    expect(readOutbox(store, "alice", later + OUTBOX_KEEP_REFUSED)).toEqual([]);
     expect(store.map.has(outboxKey("alice"))).toBe(false);
+  });
+
+  it("stores a parked message in the order typed", () => {
+    const store = memoryStore();
+    addToOutbox(store, item("b", { createdAt: new Date(NOW - 2_000).toISOString() }), NOW);
+    addToOutbox(store, item("c", { createdAt: new Date(NOW - 1_000).toISOString() }), NOW);
+    addToOutbox(store, item("a", { createdAt: new Date(NOW - 3_000).toISOString() }), NOW);
+    expect(readOutbox(store, "alice", NOW).map((row) => row.clientId)).toEqual(["a", "b", "c"]);
   });
 
   it("drops malformed rows and survives broken JSON", () => {
