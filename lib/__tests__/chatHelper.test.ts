@@ -418,6 +418,15 @@ describe("chatHelperActions catalog validation", () => {
     const signedOut = await runHelperAction("set_popup_alert", { alert: "mentions", on: "on" }, signedOutCtx);
     expect(signedOutCtx.setPopupAlert).not.toHaveBeenCalled();
     expect(signedOut).toEqual({ ok: false, message: "Sign in to manage pop-up alerts." });
+
+    const missingAccountCtx = makeFakeContext({ hasAccount: undefined });
+    const missingAccount = await runHelperAction(
+      "set_popup_alert",
+      { alert: "webinar", on: "off" },
+      missingAccountCtx,
+    );
+    expect(missingAccountCtx.setPopupAlert).not.toHaveBeenCalled();
+    expect(missingAccount).toEqual({ ok: false, message: "Sign in to manage pop-up alerts." });
   });
 });
 

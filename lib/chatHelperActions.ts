@@ -601,7 +601,7 @@ export async function runHelperAction(
     }
     case "set_popup_alert": {
       const { alert, on } = validParams as HelperActionParamsById["set_popup_alert"];
-      if (ctx.hasAccount === false) {
+      if (ctx.hasAccount !== true) {
         return { ok: false, message: "Sign in to manage pop-up alerts." };
       }
       try {

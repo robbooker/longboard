@@ -141,6 +141,7 @@ import { ChatPollProvider } from "./ChatPoll";
 import { StockClubAdmin } from "./StockClubAdmin";
 import { chooseDualView, DUAL_VIEW_MEDIA, dualViewChosen } from "@/lib/chatDualView";
 import type { HelperActionContext } from "@/lib/chatHelperActions";
+import { saveToastPreference } from "@/lib/chatToasts";
 
 // Secondary tools are downloaded only when their visible gate first renders.
 /** A reply reached from search or a message link: its thread opens at it. */
@@ -4225,20 +4226,7 @@ export default function PublicChat(props: PublicChatProps) {
         if (window.location.pathname !== path) window.location.assign(path);
       },
       setTheme,
-      setPopupAlert: async (alert, on) => {
-        try {
-          const response = await fetch("/api/chat/activity", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ kind: "toastPreferences", [alert]: on }),
-          });
-          if (!response.ok) return false;
-          window.dispatchEvent(new Event("chat-activity-refresh"));
-          return true;
-        } catch {
-          return false;
-        }
-      },
+      setPopupAlert: (alert, on) => saveToastPreference(alert, on),
       openRoom: (slug) => {
         helperActionsRef.current?.closeSearch();
         navigate(slug);
