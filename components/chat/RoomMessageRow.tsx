@@ -522,7 +522,8 @@ const RoomMessageRow = memo(function RoomMessageRow({
           >
             Retry now
           </button>
-          <button type="button" onClick={() => onDiscardSend?.(message.id)}>
+          {/* Not while its send is on the way: it may still post. */}
+          <button type="button" disabled={Boolean(message.send_retrying)} onClick={() => onDiscardSend?.(message.id)}>
             Delete
           </button>
         </div>

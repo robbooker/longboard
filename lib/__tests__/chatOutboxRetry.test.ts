@@ -9,7 +9,11 @@ import {
   nextRetryDelayMs,
   parseRetryAfterMs,
   retryDelayForFailureMs,
+  SIGNED_OUT_REASON,
+  unreadableAnswerError,
+  withSendTimeout,
 } from "@/lib/chatOutboxRetry";
+import { DM_UNRECOGNISED_ERROR } from "@/lib/chatDirectMessages";
 
 describe("nextRetryDelayMs", () => {
   it("follows the 3s, 8s, 20s, 45s, 60s schedule with zero jitter", () => {
@@ -107,8 +111,8 @@ describe("temporary vs permanent failure classification", () => {
     }
   });
 
-  it("classifies permanent 4xx status codes and marks only 401 as authRequired", () => {
-    const permanentStatuses = [400, 401, 403, 404, 405, 409, 410, 413, 422, 423];
+  it("classifies refusals (other 4xx) as permanent", () => {
+    const permanentStatuses = [400, 403, 404, 405, 409, 410, 413, 422];
     for (const status of permanentStatuses) {
       expect(isTemporaryHttpStatus(status)).toBe(false);
       const result = classifySendFailure(Object.assign(new Error("Server refused"), { status }), {
@@ -117,12 +121,101 @@ describe("temporary vs permanent failure classification", () => {
       });
       expect(result.kind).toBe("permanent");
       expect(result.status).toBe(status);
-      expect(result.authRequired).toBe(status === 401);
+      expect(result.authRequired).toBe(false);
       expect(result.retryAfterMs).toBeNull();
     }
   });
 
-  it("classifies network errors and timeouts as temporary, and plain non-network errors as permanent", () => {
+  it("signed out (401) is its own kind: never permanent, never retried by the timer", () => {
+    for (const message of ["unauthenticated", "invalid_token", "The chat service did not respond. Try again.", ""]) {
+      const result = classifySendFailure(Object.assign(new Error(message), { status: 401 }), { online: true });
+      expect(result.kind).toBe("auth");
+      expect(result.authRequired).toBe(true);
+      expect(result.reason).toBe(SIGNED_OUT_REASON);
+    }
+    expect(SIGNED_OUT_REASON).toBe("Sign in again to send.");
+  });
+
+  it("a paused room (423) and the DM route's catch-all 409 keep the message waiting", () => {
+    expect(isTemporaryHttpStatus(423)).toBe(true);
+    const paused = classifySendFailure(
+      Object.assign(new Error("Chat is temporarily paused. History remains available below."), {
+        status: 423,
+        code: "chat_paused",
+      }),
+      { online: true },
+    );
+    expect(paused.kind).toBe("temporary");
+
+    const catchAll = classifySendFailure(Object.assign(new Error(DM_UNRECOGNISED_ERROR), { status: 409 }), {
+      online: true,
+    });
+    expect(catchAll.kind).toBe("temporary");
+    // A 409 the DM route can name is a refusal.
+    const named = classifySendFailure(
+      Object.assign(new Error("Messaging is unavailable for this conversation."), { status: 409 }),
+      { online: true },
+    );
+    expect(named.kind).toBe("permanent");
+    expect(named.reason).toBe("Messaging is unavailable for this conversation.");
+  });
+
+  it("a client id the server already holds with other content means the original was delivered", () => {
+    const room = classifySendFailure(
+      Object.assign(new Error("The chat service did not respond. Try again."), { status: 409, code: "send_conflict" }),
+      { online: true },
+    );
+    expect(room.kind).toBe("delivered");
+    const dm = classifySendFailure(Object.assign(new Error("invalid_client_id"), { status: 409 }), { online: true });
+    expect(dm.kind).toBe("delivered");
+    // A malformed client id (400) is a refusal, not a delivery.
+    const malformed = classifySendFailure(Object.assign(new Error("invalid_client_id"), { status: 400 }), {
+      online: true,
+    });
+    expect(malformed.kind).toBe("permanent");
+    expect(malformed.reason).toBe("This message could not be sent.");
+  });
+
+  it("an OK answer that is not the chat's JSON: sign-in page counts as signed out, anything else waits", () => {
+    const signIn = classifySendFailure(
+      unreadableAnswerError({ redirected: true, url: "https://example.test/login?next=%2Fchat" }),
+      { online: true },
+    );
+    expect(signIn.kind).toBe("auth");
+    const proxy = classifySendFailure(unreadableAnswerError({ redirected: false, url: "https://example.test/api/chat" }), {
+      online: true,
+    });
+    expect(proxy.kind).toBe("temporary");
+    const portal = classifySendFailure(
+      unreadableAnswerError({ redirected: true, url: "https://portal.example/welcome" }),
+      { online: true },
+    );
+    expect(portal.kind).toBe("temporary");
+  });
+
+  it("gives up a send that has no answer in time, as a temporary failure", async () => {
+    let aborted = false;
+    const hung = withSendTimeout(
+      (signal) =>
+        new Promise<never>((_resolve, reject) => {
+          signal.addEventListener("abort", () => {
+            aborted = true;
+            reject(new DOMException("The operation was aborted.", "AbortError"));
+          });
+        }),
+      20,
+    );
+    const error = await hung.catch((caught: unknown) => caught);
+    expect(aborted).toBe(true);
+    expect((error as Error).name).toBe("TimeoutError");
+    expect(classifySendFailure(error, { online: true }).kind).toBe("temporary");
+    // An answer in time passes through, and its own failure is not turned into a timeout.
+    await expect(withSendTimeout(async () => "ok", 1_000)).resolves.toBe("ok");
+    const refused = Object.assign(new Error("refused"), { status: 403 });
+    await expect(withSendTimeout(async () => Promise.reject(refused), 1_000)).rejects.toBe(refused);
+  });
+
+  it("classifies network errors, timeouts and anything it cannot read as a refusal as temporary", () => {
     expect(classifySendFailure(new TypeError("Failed to fetch"), { online: true }).kind).toBe("temporary");
     expect(classifySendFailure(new Error("anything"), { online: false }).kind).toBe("temporary");
 
@@ -136,10 +229,10 @@ describe("temporary vs permanent failure classification", () => {
     expect(classifySendFailure(timeoutErr, { online: true }).kind).toBe("temporary");
     expect(classifySendFailure(timedOutMsg, { online: true }).kind).toBe("temporary");
 
-    const paused = classifySendFailure(new Error("Chat is temporarily paused."), { online: true });
-    expect(paused.kind).toBe("permanent");
-    expect(paused.authRequired).toBe(false);
-    expect(paused.reason).toBe("Chat is temporarily paused.");
+    // When unsure, keep the message: an error with no status is never treated as a refusal.
+    const unknown = classifySendFailure(new Error("That message was not sent."), { online: true });
+    expect(unknown.kind).toBe("temporary");
+    expect(unknown.authRequired).toBe(false);
   });
 
   it("uses Retry-After on 429 (capped at 120s) and falls back to backoff when absent", () => {
@@ -180,7 +273,7 @@ describe("temporary vs permanent failure classification", () => {
       { online: true },
     );
     expect(authGeneric.authRequired).toBe(true);
-    expect(authGeneric.reason).toBe("You were signed out. Sign back in, then try again.");
+    expect(authGeneric.reason).toBe("Sign in again to send.");
 
     const rawCode = classifySendFailure(Object.assign(new Error("room_forbidden"), { status: 403 }), {
       online: true,

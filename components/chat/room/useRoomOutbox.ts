@@ -4,6 +4,7 @@ import {
   addToOutbox,
   browserOutboxStore,
   flushOutbox,
+  markOutboxFailed,
   outboxKey,
   readOutbox,
   removeFromOutbox,
@@ -15,6 +16,8 @@ import {
   classifySendFailure,
   nextRetryDelayMs,
   retryDelayForFailureMs,
+  SIGNED_OUT_REASON,
+  type SendFailureClassification,
 } from "@/lib/chatOutboxRetry";
 import type { ChatRoom, PublicChatMessage } from "@/lib/publicChat";
 
@@ -29,12 +32,6 @@ type TargetBackoff = {
   clientId: string;
 };
 
-type FailedOutboxRow = {
-  item: OutboxItem;
-  reason: string;
-  authRequired: boolean;
-};
-
 type FlushOptions = {
   target?: string;
   manual?: boolean;
@@ -43,8 +40,12 @@ type FlushOptions = {
 
 /**
  * Room messages waiting on this device. They retry automatically with backoff when online and
- * visible, preserve per-room order, keep different rooms independent, and let permanent failures
- * move on without blocking later messages. Nothing runs while the outbox is empty.
+ * visible, preserve per-room order, and keep different rooms independent. Nothing is ever dropped
+ * from the device except a message that was sent or that the member deleted:
+ * - a message the server refused stays stored as "Not sent" (never sent again, never in the way);
+ * - when the member is signed out (401) every message stays stored and nothing more is tried
+ *   until they press "Try again" or the chat is loaded again.
+ * Nothing runs while the outbox is empty.
  */
 export function useRoomOutbox({
   memberId,
@@ -61,18 +62,19 @@ export function useRoomOutbox({
   onSent: (item: OutboxItem, message: PublicChatMessage) => void;
 }) {
   const [items, setItems] = useState<OutboxItem[]>([]);
-  const [failed, setFailed] = useState<FailedOutboxRow[]>([]);
   const [sending, setSending] = useState<{ clientId: string; target: string } | null>(null);
+  /** Signed out: every stored message shows "Not sent. Sign in again to send." */
+  const [signedOut, setSignedOut] = useState(false);
 
   const latest = useRef({ memberId, room, send, onSent });
   latest.current = { memberId, room, send, onSent };
-  const failedRef = useRef<FailedOutboxRow[]>(failed);
-  failedRef.current = failed;
-  const sendingRef = useRef<{ clientId: string; target: string } | null>(sending);
-  sendingRef.current = sending;
+  const signedOutRef = useRef(false);
+  const mounted = useRef(true);
 
   const running = useRef(false);
   const inFlight = useRef(new Set<string>());
+  /** The room whose message is being sent right now (set at once, not on the next render). */
+  const sendingTarget = useRef<string | null>(null);
   const backoff = useRef(new Map<string, TargetBackoff>());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSent = useRef(0);
@@ -86,7 +88,13 @@ export function useRoomOutbox({
     }
   }, []);
 
+  const markSignedOut = useCallback((value: boolean) => {
+    signedOutRef.current = value;
+    if (mounted.current) setSignedOut(value);
+  }, []);
+
   const reload = useCallback(() => {
+    if (!mounted.current) return;
     const store = browserOutboxStore();
     const id = latest.current.memberId;
     setItems(store && id ? readOutbox(store, id).filter((item) => item.kind === "room") : []);
@@ -97,6 +105,8 @@ export function useRoomOutbox({
   const scheduleRetry = useCallback(
     (minimumDelayMs = 0) => {
       clearTimer();
+      // Never after the chat has gone from the page, and never while signed out.
+      if (!mounted.current || signedOutRef.current) return;
       const store = browserOutboxStore();
       const id = latest.current.memberId;
       if (!store || !id) return;
@@ -109,7 +119,7 @@ export function useRoomOutbox({
       ) {
         return;
       }
-      const queued = readOutbox(store, id).filter((item) => item.kind === "room");
+      const queued = readOutbox(store, id).filter((item) => item.kind === "room" && !item.failedReason);
       const heads = new Map<string, OutboxItem>();
       for (const item of queued) {
         if (!heads.has(item.target)) heads.set(item.target, item);
@@ -143,17 +153,17 @@ export function useRoomOutbox({
     async (options: FlushOptions = {}) => {
       const store = browserOutboxStore();
       const id = latest.current.memberId;
-      if (!store || !id) return;
+      if (!store || !id || !mounted.current) return;
       const online = typeof navigator === "undefined" ? true : navigator.onLine;
       const hidden = typeof document === "undefined" ? false : document.hidden;
-      if (!options.manual && !canRetryNow({ online, hidden, inFlight: false })) {
+      if (!options.manual && (signedOutRef.current || !canRetryNow({ online, hidden, inFlight: false }))) {
         clearTimer();
         return;
       }
       if (running.current) {
         if (options.manual) {
           // If the requested room already has an attempt in flight, respect one-in-flight.
-          if (options.target && sendingRef.current?.target === options.target) return;
+          if (options.target && sendingTarget.current === options.target) return;
           pendingManualTargets.current.add(options.target ?? "*");
         }
         return;
@@ -173,6 +183,9 @@ export function useRoomOutbox({
               if (entry.nextRetryAt > now) skipTargets.add(target);
             }
           }
+          // Each failure is judged once, when it happens, so a row can never be both "refused" and
+          // "waiting" because the connection changed in between.
+          const verdicts = new Map<string, SendFailureClassification>();
           const locked = await withOutboxLock(`longboard-chat-outbox:${id}:room`, async () => {
             const result = await flushOutbox({
               store,
@@ -181,45 +194,53 @@ export function useRoomOutbox({
               target: currentOptions.target,
               skipTargets: skipTargets.size ? skipTargets : undefined,
               inFlight: inFlight.current,
-              isPermanentError: (error) =>
-                classifySendFailure(error, {
-                  online: typeof navigator === "undefined" ? true : navigator.onLine,
-                }).kind === "permanent",
+              isAuthError: (_error, item) => verdicts.get(item.clientId)?.kind === "auth",
+              isPermanentError: (_error, item) => verdicts.get(item.clientId)?.kind === "permanent",
+              failureReason: (_error, item) => verdicts.get(item.clientId)?.reason,
               send: async (item) => {
-                setSending({ clientId: item.clientId, target: item.target });
+                sendingTarget.current = item.target;
+                if (mounted.current) setSending({ clientId: item.clientId, target: item.target });
                 // Space queued sends out so the server's one-per-1.5s limit doesn't refuse them.
                 const wait = lastSent.current + SPACING - Date.now();
                 if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-                const message = await latest.current.send(item);
+                let message: PublicChatMessage | null = null;
+                try {
+                  message = await latest.current.send(item);
+                } catch (error) {
+                  const verdict = classifySendFailure(error);
+                  if (verdict.kind !== "delivered") {
+                    verdicts.set(item.clientId, verdict);
+                    throw error;
+                  }
+                  // The server already holds a message with this client id: the first send arrived.
+                }
                 lastSent.current = Date.now();
                 backoff.current.delete(item.target);
+                if (!mounted.current) return;
                 // Swap the queued row for the real message in one render, so it never shows twice.
                 setItems((current) => current.filter((row) => row.clientId !== item.clientId));
-                setFailed((current) => current.filter((row) => row.item.clientId !== item.clientId));
-                latest.current.onSent(item, message);
+                if (message) latest.current.onSent(item, message);
+                else if (item.target === latest.current.room) window.dispatchEvent(new Event("chat-room-refresh"));
               },
             });
-            setSending(null);
+            sendingTarget.current = null;
+            if (mounted.current) setSending(null);
             for (const entry of result.failed ?? []) {
-              const classification = classifySendFailure(entry.error, {
-                online: typeof navigator === "undefined" ? true : navigator.onLine,
-              });
-              if (entry.permanent || classification.kind === "permanent") {
+              const verdict = verdicts.get(entry.item.clientId);
+              if (entry.auth) {
+                // Signed out: nothing was removed. Stop everything until the member comes back.
+                backoff.current.clear();
+                pendingManualTargets.current.clear();
+                pendingAutoFlush.current = false;
+                markSignedOut(true);
+              } else if (entry.permanent) {
                 if (backoff.current.get(entry.item.target)?.clientId === entry.item.clientId) {
                   backoff.current.delete(entry.item.target);
                 }
-                setFailed((current) => [
-                  ...current.filter((row) => row.item.clientId !== entry.item.clientId),
-                  {
-                    item: entry.item,
-                    reason: classification.reason,
-                    authRequired: classification.authRequired,
-                  },
-                ]);
               } else {
                 const prev = backoff.current.get(entry.item.target);
                 const attempt = prev && prev.clientId === entry.item.clientId ? prev.attempts : 0;
-                const delay = retryDelayForFailureMs(attempt, classification);
+                const delay = verdict ? retryDelayForFailureMs(attempt, verdict) : nextRetryDelayMs(attempt);
                 backoff.current.set(entry.item.target, {
                   attempts: attempt + 1,
                   nextRetryAt: Date.now() + delay,
@@ -230,7 +251,7 @@ export function useRoomOutbox({
           });
           if (!locked) lockBusy = true;
           if (latest.current.memberId === id) reload();
-          if (latest.current.memberId !== id) break;
+          if (latest.current.memberId !== id || signedOutRef.current) break;
 
           if (pendingManualTargets.current.size) {
             const first = pendingManualTargets.current.values().next().value as string;
@@ -248,48 +269,37 @@ export function useRoomOutbox({
         }
       } finally {
         running.current = false;
-        setSending(null);
-        scheduleRetry(lockBusy ? nextRetryDelayMs(0) : 0);
+        sendingTarget.current = null;
+        if (mounted.current) {
+          setSending(null);
+          scheduleRetry(lockBusy ? nextRetryDelayMs(0) : 0);
+        }
       }
     },
-    [clearTimer, reload, scheduleRetry],
+    [clearTimer, reload, scheduleRetry, markSignedOut],
   );
   flushRef.current = flush;
 
+  /** "Retry now" and "Try again": one immediate attempt for a room's queue. */
   const retryRoomNow = useCallback(
     (targetRoom: string) => {
-      if (sendingRef.current?.target === targetRoom) return;
+      if (sendingTarget.current === targetRoom) return;
+      // "Try again" after signing back in: everything may be tried again.
+      if (signedOutRef.current) markSignedOut(false);
       backoff.current.delete(targetRoom);
       void flush({ target: targetRoom, manual: true });
     },
-    [flush],
+    [flush, markSignedOut],
   );
 
-  const retryAuthFailed = useCallback(
-    (clientId?: string) => {
-      const store = browserOutboxStore();
-      const id = latest.current.memberId;
-      const targetRoom = latest.current.room;
-      if (!store || !id) return;
-      const matches = failedRef.current.filter(
-        (row) =>
-          row.authRequired &&
-          row.item.target === targetRoom &&
-          (!clientId || row.item.clientId === clientId) &&
-          !inFlight.current.has(row.item.clientId),
-      );
-      if (!matches.length) return;
-      for (const row of matches) {
-        addToOutbox(store, row.item);
-      }
-      const requeued = new Set(matches.map((row) => row.item.clientId));
-      setFailed((current) => current.filter((row) => !requeued.has(row.item.clientId)));
-      backoff.current.delete(targetRoom);
-      reload();
-      void flush({ target: targetRoom, manual: true });
-    },
-    [reload, flush],
-  );
+  // Nothing may be scheduled or shown once the chat has left the page.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      clearTimer();
+    };
+  }, [clearTimer]);
 
   // Load this member's queue, watch lifecycle events, and schedule automatic retries.
   useEffect(() => {
@@ -297,7 +307,8 @@ export function useRoomOutbox({
     backoff.current.clear();
     pendingManualTargets.current.clear();
     pendingAutoFlush.current = false;
-    setFailed([]);
+    // A fresh start for this member: what is stored on the device comes back as waiting rows.
+    markSignedOut(false);
     if (!memberId) {
       setItems([]);
       return;
@@ -306,7 +317,7 @@ export function useRoomOutbox({
     const store = browserOutboxStore();
     if (
       store &&
-      readOutbox(store, memberId).some((item) => item.kind === "room") &&
+      readOutbox(store, memberId).some((item) => item.kind === "room" && !item.failedReason) &&
       canRetryNow({ online: navigator.onLine, hidden: document.hidden, inFlight: false })
     ) {
       void flush();
@@ -314,6 +325,7 @@ export function useRoomOutbox({
     const key = outboxKey(memberId);
     const resumeNow = (resetAttempts: boolean) => {
       if (
+        signedOutRef.current ||
         !canRetryNow({
           online: navigator.onLine,
           hidden: document.hidden,
@@ -323,7 +335,8 @@ export function useRoomOutbox({
         return;
       }
       const current = browserOutboxStore();
-      if (!current || !readOutbox(current, memberId).some((item) => item.kind === "room")) return;
+      if (!current || !readOutbox(current, memberId).some((item) => item.kind === "room" && !item.failedReason))
+        return;
       if (resetAttempts) {
         backoff.current.clear();
       } else {
@@ -365,39 +378,28 @@ export function useRoomOutbox({
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [memberId, reload, flush, clearTimer, scheduleRetry]);
+  }, [memberId, reload, flush, clearTimer, scheduleRetry, markSignedOut]);
 
-  /** Queues a text message for later. Returns false when it couldn't be stored on this device. */
+  /** Queues a text message typed with no connection. Returns false when it couldn't be stored on this device. */
   const queue = useCallback(
-    (body: string, clientId: string, createdAt?: string, retryAfterMs?: number | null) => {
+    (body: string, clientId: string) => {
       const store = browserOutboxStore();
       const id = latest.current.memberId;
       if (!store || !id) return false;
-      const alreadyAttempted = createdAt !== undefined;
       const stored = addToOutbox(store, {
         kind: "room",
         target: room,
         body,
         clientId,
-        createdAt: createdAt ?? new Date().toISOString(),
+        createdAt: new Date().toISOString(),
         memberId: id,
       });
       if (!stored) return false;
       reload();
-      if (alreadyAttempted) {
-        // Attempt 1 just failed temporarily (e.g. mid-send drop or 5xx): wait on backoff first.
-        const existing = backoff.current.get(room);
-        if (!existing || existing.clientId === clientId) {
-          const attempt = existing?.clientId === clientId ? existing.attempts : 0;
-          backoff.current.set(room, {
-            attempts: attempt + 1,
-            // A 429 that said how long to wait (Retry-After, already capped) is taken at its word.
-            nextRetryAt: Date.now() + (retryAfterMs ?? nextRetryDelayMs(attempt)),
-            clientId,
-          });
-        }
-        scheduleRetry();
-      } else if (canRetryNow({ online: navigator.onLine, hidden: document.hidden, inFlight: false })) {
+      if (
+        !signedOutRef.current &&
+        canRetryNow({ online: navigator.onLine, hidden: document.hidden, inFlight: false })
+      ) {
         if (running.current) pendingAutoFlush.current = true;
         else void flush({ target: room, respectBackoff: true });
       } else {
@@ -408,40 +410,78 @@ export function useRoomOutbox({
     [room, reload, flush, scheduleRetry],
   );
 
-  const retry = useCallback(() => {
-    const targetRoom = latest.current.room;
-    const hasAuthFailed = failedRef.current.some(
-      (row) => row.authRequired && row.item.target === targetRoom,
-    );
-    if (hasAuthFailed) {
-      retryAuthFailed();
-      return;
-    }
-    retryRoomNow(targetRoom);
-  }, [retryAuthFailed, retryRoomNow]);
+  /**
+   * Keeps a message whose first, direct send just failed (same clientId), so its text is never
+   * lost: waiting for a retry, "Not sent" for a refusal, or held until the member signs in again.
+   * Returns false when it couldn't be stored on this device.
+   */
+  const park = useCallback(
+    (
+      body: string,
+      clientId: string,
+      createdAt: string,
+      failure: Pick<SendFailureClassification, "kind" | "reason" | "retryAfterMs">,
+    ) => {
+      const store = browserOutboxStore();
+      const id = latest.current.memberId;
+      if (!store || !id || failure.kind === "delivered") return false;
+      if (!addToOutbox(store, { kind: "room", target: room, body, clientId, createdAt, memberId: id }))
+        return false;
+      if (failure.kind === "permanent") {
+        markOutboxFailed(store, id, clientId, failure.reason);
+        reload();
+        return true;
+      }
+      reload();
+      if (failure.kind === "auth") {
+        backoff.current.clear();
+        clearTimer();
+        markSignedOut(true);
+        return true;
+      }
+      // Attempt 1 just failed for now (e.g. mid-send drop or 5xx): wait on backoff first.
+      const existing = backoff.current.get(room);
+      if (!existing || existing.clientId === clientId) {
+        const attempt = existing?.clientId === clientId ? existing.attempts : 0;
+        backoff.current.set(room, {
+          attempts: attempt + 1,
+          // A 429 that said how long to wait (Retry-After, already capped) is taken at its word.
+          nextRetryAt: Date.now() + (failure.retryAfterMs ?? nextRetryDelayMs(attempt)),
+          clientId,
+        });
+      }
+      scheduleRetry();
+      return true;
+    },
+    [room, reload, scheduleRetry, clearTimer, markSignedOut],
+  );
+
+  const retry = useCallback(() => retryRoomNow(latest.current.room), [retryRoomNow]);
 
   const discard = useCallback(
     (clientId: string) => {
+      // Not while its send is on the way: it may still post, so "deleted" would be untrue.
+      if (inFlight.current.has(clientId)) return;
       const store = browserOutboxStore();
       const id = latest.current.memberId;
       if (store && id) removeFromOutbox(store, id, clientId);
       for (const [target, entry] of backoff.current) {
         if (entry.clientId === clientId) backoff.current.delete(target);
       }
-      setFailed((current) => current.filter((row) => row.item.clientId !== clientId));
       reload();
+      if (store && id && signedOutRef.current && !readOutbox(store, id).some((item) => item.kind === "room" && !item.failedReason))
+        markSignedOut(false);
       scheduleRetry();
     },
-    [reload, scheduleRetry],
+    [reload, scheduleRetry, markSignedOut],
   );
 
   const rows = useMemo<PublicChatMessage[]>(() => {
     const roomBusy = sending?.target === room;
-    const queuedRows: PublicChatMessage[] = items
+    return items
       .filter((item) => item.target === room)
       .map((item) => {
-        const isThisSending = sending?.clientId === item.clientId;
-        return {
+        const base = {
           id: `${OUTBOX_ROW_PREFIX}${item.clientId}`,
           guest_id: author.guestId,
           member_id: item.memberId,
@@ -450,35 +490,22 @@ export function useRoomOutbox({
           created_at: item.createdAt,
           pending: true,
           send_client_id: item.clientId,
-          ...(isThisSending
-            ? { send_retrying: true }
-            : { send_queued: true, ...(roomBusy ? { send_queue_busy: true } : {}) }),
         };
-      });
-    const queuedIds = new Set(queuedRows.map((row) => row.send_client_id));
-    const failedRows: PublicChatMessage[] = failed
-      .filter((entry) => entry.item.target === room && !queuedIds.has(entry.item.clientId))
-      .map((entry) => ({
-        id: `${OUTBOX_ROW_PREFIX}${entry.item.clientId}`,
-        guest_id: author.guestId,
-        member_id: entry.item.memberId,
-        author_label: author.label,
-        body: entry.item.body,
-        created_at: entry.item.createdAt,
-        pending: true,
-        send_client_id: entry.item.clientId,
-        send_error: entry.reason,
-        send_error_permanent: !entry.authRequired,
-        send_error_auth: entry.authRequired || undefined,
-      }));
-    return [...queuedRows, ...failedRows].sort((a, b) => a.created_at.localeCompare(b.created_at));
-  }, [items, failed, room, author.guestId, author.label, sending]);
+        // Exactly one of: refused ("Not sent"), signed out ("Not sent"), sending, waiting.
+        if (item.failedReason) return { ...base, send_error: item.failedReason, send_error_permanent: true };
+        if (sending?.clientId === item.clientId) return { ...base, send_retrying: true };
+        if (signedOut) return { ...base, send_error: SIGNED_OUT_REASON, send_error_auth: true };
+        return { ...base, send_queued: true, ...(roomBusy ? { send_queue_busy: true } : {}) };
+      })
+      .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  }, [items, room, author.guestId, author.label, sending, signedOut]);
 
   return {
     rows,
-    /** New sends in this room wait behind queued ones in this room (permanent failures and other rooms do not block). */
-    queueFirst: items.some((item) => item.target === room),
+    /** New sends in this room wait behind queued ones in this room (refused messages and other rooms do not block). */
+    queueFirst: items.some((item) => item.target === room && !item.failedReason),
     queue,
+    park,
     retry,
     discard,
   };
@@ -486,16 +513,4 @@ export function useRoomOutbox({
 
 export function isOutboxRow(id: string) {
   return id.startsWith(OUTBOX_ROW_PREFIX);
-}
-
-/**
- * Used by PublicChat.tsx to decide whether a failed online room send should move into the
- * device outbox for automatic retries (network error, timeout, 408, 425, 429, 500-599).
- */
-export function isNetworkError(error: unknown) {
-  return (
-    classifySendFailure(error, {
-      online: typeof navigator === "undefined" ? true : navigator.onLine,
-    }).kind === "temporary"
-  );
 }

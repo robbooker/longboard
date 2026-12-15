@@ -4,6 +4,7 @@
  * Defines the backoff schedule, retry eligibility gates, temporary vs permanent
  * failure classification, and HTTP Retry-After parsing.
  */
+import { DM_UNRECOGNISED_ERROR } from "./chatDirectMessages";
 import { isNetworkError } from "./chatOutbox";
 
 /** Base backoff steps in milliseconds: 3s, 8s, 20s, 45s, then every 60s. */
@@ -21,12 +22,62 @@ export type RetryGateInput = {
   inFlight: boolean;
 };
 
-export type SendFailureKind = "temporary" | "permanent";
+/**
+ * - "temporary": keep the message on the device and retry it.
+ * - "auth": signed out (401). Keep every message stored, stop trying, offer "Try again".
+ * - "permanent": the server refused this message. Keep it as "Not sent" until the member deletes it.
+ * - "delivered": the server already has a message with this client id, so the original arrived.
+ */
+export type SendFailureKind = "temporary" | "auth" | "permanent" | "delivered";
+
+/** Shown under "Not sent" while the member is signed out. */
+export const SIGNED_OUT_REASON = "Sign in again to send.";
+
+/** A send request that has had no answer for this long is given up as a temporary failure. */
+export const SEND_TIMEOUT_MS = 30_000;
+
+/**
+ * Runs one send request with a time limit, so a request that hangs cannot hold a message "in
+ * flight" for ever. `run` must finish reading the answer before it returns.
+ */
+export async function withSendTimeout<T>(
+  run: (signal: AbortSignal) => Promise<T>,
+  ms: number = SEND_TIMEOUT_MS,
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await run(controller.signal);
+  } catch (error) {
+    if (controller.signal.aborted)
+      throw Object.assign(new Error("The chat service took too long to answer."), { name: "TimeoutError" });
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * An OK answer that is not the JSON the chat sends: a sign-in page reached by a redirect counts
+ * as signed out (401); any other page (a proxy or captive portal) as a temporary failure.
+ */
+export function unreadableAnswerError(response: { redirected?: boolean; url?: string }): Error {
+  let signIn = false;
+  try {
+    signIn = Boolean(response.redirected && response.url && /^\/(login|sign-?in)\b/i.test(new URL(response.url).pathname));
+  } catch {
+    signIn = false;
+  }
+  return Object.assign(
+    new Error("The chat service did not respond. Try again."),
+    signIn ? { status: 401 } : { temporary: true },
+  );
+}
 
 export type SendFailureClassification = {
   kind: SendFailureKind;
   status: number | null;
-  /** True for HTTP 401 (signed out): permanent (no auto-retry), offers manual "Try again". */
+  /** True exactly when `kind` is "auth" (HTTP 401, signed out): offers "Try again". */
   authRequired: boolean;
   /** Parsed 429 Retry-After wait in ms (capped at 120s), or null. */
   retryAfterMs: number | null;
@@ -35,8 +86,8 @@ export type SendFailureClassification = {
 };
 
 const RAW_CODE_REASONS: Record<string, string> = {
-  unauthenticated: "You were signed out. Sign back in, then try again.",
-  invalid_token: "You were signed out. Sign back in, then try again.",
+  unauthenticated: SIGNED_OUT_REASON,
+  invalid_token: SIGNED_OUT_REASON,
   invalid_message: "This message could not be sent.",
   invalid_room: "This room is no longer available.",
   room_forbidden: "You are not allowed to post in this room.",
@@ -44,21 +95,10 @@ const RAW_CODE_REASONS: Record<string, string> = {
   direct_messages_unavailable: "Direct messages are not available for this account.",
   conversation_not_found: "This conversation is no longer available.",
   member_required: "Choose your member chat name first.",
-  send_conflict: "This message could not be sent.",
   chat_paused: "Chat is temporarily paused. History remains available below.",
   invalid_client_id: "This message could not be sent.",
   invalid_target: "This conversation is no longer available.",
 };
-
-const GENERIC_AUTH_FALLBACKS = new Set([
-  "",
-  "unauthenticated",
-  "invalid_token",
-  "The chat service did not respond. Try again.",
-  "Your inbox could not load. Please try again.",
-  "That message was not sent.",
-  "Your message could not be sent.",
-]);
 
 /**
  * Computes the next backoff delay in milliseconds for 0-indexed `attempt`.
@@ -104,9 +144,29 @@ export function parseRetryAfterMs(header: string | null | undefined, now = Date.
   return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, at - now));
 }
 
-/** HTTP status codes that represent temporary failures and should be retried. */
+/**
+ * HTTP status codes that represent temporary failures and should be retried. 423 is a paused room:
+ * the message waits until the room is open again.
+ */
 export function isTemporaryHttpStatus(status: number): boolean {
-  return status === 408 || status === 425 || status === 429 || (status >= 500 && status <= 599);
+  return (
+    status === 408 || status === 423 || status === 425 || status === 429 || (status >= 500 && status <= 599)
+  );
+}
+
+/**
+ * Answers (409) that mean a message with this client id is already stored with other content: the
+ * original send arrived, so there is nothing left to send. Rooms say "send_conflict", DMs
+ * "invalid_client_id" (a 400 with that code is a malformed id, which is a refusal).
+ */
+const ALREADY_DELIVERED_CODES = new Set(["send_conflict", "invalid_client_id"]);
+
+function extractCode(error: unknown): string | null {
+  if (!error || typeof error !== "object") return null;
+  const code = (error as { code?: unknown }).code;
+  if (typeof code === "string" && code) return code;
+  const message = (error as { message?: unknown }).message;
+  return typeof message === "string" && /^[a-z0-9_]+$/.test(message) ? message : null;
 }
 
 /** Detects client-side request timeout / abort errors. */
@@ -137,12 +197,7 @@ function extractRetryAfterMs(error: unknown, now: number): number | null {
 
 function plainFailureReason(error: unknown, status: number | null): string {
   const rawMessage = error instanceof Error ? error.message.trim() : "";
-  if (status === 401) {
-    if (GENERIC_AUTH_FALLBACKS.has(rawMessage)) {
-      return RAW_CODE_REASONS.unauthenticated;
-    }
-    return rawMessage;
-  }
+  if (status === 401) return SIGNED_OUT_REASON;
   if (rawMessage && rawMessage in RAW_CODE_REASONS) {
     return RAW_CODE_REASONS[rawMessage];
   }
@@ -166,6 +221,20 @@ export function classifySendFailure(
   const status = extractStatus(error);
   const retryAfterMs = status === 429 ? extractRetryAfterMs(error, now) : null;
 
+  if (status === 409 && ALREADY_DELIVERED_CODES.has(extractCode(error) ?? "")) {
+    return { kind: "delivered", status, authRequired: false, retryAfterMs: null, reason: "" };
+  }
+  if (error && typeof error === "object" && (error as { temporary?: unknown }).temporary === true) {
+    return { kind: "temporary", status, authRequired: false, retryAfterMs: null, reason: "Waiting for connection." };
+  }
+  if (status === 401) {
+    return { kind: "auth", status, authRequired: true, retryAfterMs: null, reason: SIGNED_OUT_REASON };
+  }
+  // The DM route answers 409 both for a refusal it can name and for a database error it does not
+  // recognise; only the first is a refusal.
+  if (status === 409 && error instanceof Error && error.message === DM_UNRECOGNISED_ERROR) {
+    return { kind: "temporary", status, authRequired: false, retryAfterMs: null, reason: "Waiting for connection." };
+  }
   if (status !== null) {
     if (isTemporaryHttpStatus(status)) {
       return {
@@ -179,7 +248,7 @@ export function classifySendFailure(
     return {
       kind: "permanent",
       status,
-      authRequired: status === 401,
+      authRequired: false,
       retryAfterMs: null,
       reason: plainFailureReason(error, status),
     };
@@ -195,12 +264,13 @@ export function classifySendFailure(
     };
   }
 
+  // No answer we can read as a refusal: when unsure, keep the message and try again later.
   return {
-    kind: "permanent",
+    kind: "temporary",
     status: null,
     authRequired: false,
     retryAfterMs: null,
-    reason: plainFailureReason(error, null),
+    reason: "Waiting for connection.",
   };
 }
 

@@ -155,13 +155,15 @@ try{
  assert.ok(refused.text.includes('Not sent')&&refused.text.includes('This message could not be sent.'),`refused row says why: ${refused.text}`);
  assert.deepEqual(refused.buttons,['Delete'],'a refused message offers Delete and no retry');
  assert.equal(await page.$('article[data-send-queued], article[data-send-retrying]'),null,'a refused message does not wait for a retry');
- assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(k=>k.startsWith('longboard-chat-outbox-v1:')&&!k.includes(':lock:'))),false,'a refused message is not kept for a retry');
+ // It is kept on the device, marked as refused (so "Not sent" survives a reload: chat-outbox-keep-browser.mjs), never as a message to send.
+ assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('longboard-chat-outbox-v1:')&&!k.includes(':lock:')).flatMap(k=>JSON.parse(localStorage.getItem(k))).map(i=>[i.body,i.failedReason])),[[refusedText,'This message could not be sent.']],'a refused message is kept as refused, not for a retry');
  assert.equal(sends.length,1,'a refused message is tried once');assert.equal(sends[0].status,400);
  const afterRefusal=`After refusal ${stamp}`;await until(()=>Date.now()-sends[0].endedAt>=0&&settled(),1000,'the refusal');
  await send(afterRefusal);await page.waitForFunction(t=>[...document.querySelectorAll('article:not([data-pending])')].some(e=>e.textContent.includes(t)),{timeout:20000},afterRefusal);
  assert.equal(sends.filter(s=>s.body===refusedText).length,1,'the refused message was never sent again');
  await page.$$eval('article[data-send-failed]',(els,t)=>[...els.find(e=>e.textContent.includes(t)).querySelectorAll('button')].find(b=>b.textContent.trim()==='Delete').click(),refusedText);
  await page.waitForFunction(t=>![...document.querySelectorAll('article')].some(e=>e.textContent.includes(t)),{},refusedText);
+ assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(k=>k.startsWith('longboard-chat-outbox-v1:')&&!k.includes(':lock:'))),false,'Delete clears it from the device');
  await page.reload();await ready();await page.waitForFunction(t=>document.body.textContent.includes(t),{},afterRefusal);
  assert.equal((await roomOrder([refusedText])).length,0,'the refused message is not on the server');assert.equal((await roomOrder([afterRefusal])).length,1,'the next message was stored once');
  console.log('PASS room: a refused message is Not sent with Delete only, is not retried and does not block the next one');

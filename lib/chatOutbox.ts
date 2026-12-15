@@ -16,6 +16,11 @@ export type OutboxItem = {
   clientId: string;
   createdAt: string;
   memberId: string;
+  /**
+   * Set when the server refused this message for good. It stays stored, so "Not sent" survives a
+   * reload, but it is never sent again and never holds up the messages after it.
+   */
+  failedReason?: string;
 };
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 
@@ -41,6 +46,7 @@ function valid(row: unknown, memberId: string, now: number): row is OutboxItem {
     typeof item.clientId === "string" &&
     !!item.clientId &&
     item.memberId === memberId &&
+    (item.failedReason === undefined || typeof item.failedReason === "string") &&
     Number.isFinite(at) &&
     now - at < OUTBOX_TTL
   );
@@ -99,6 +105,25 @@ export function removeFromOutbox(store: Store, memberId: string, clientId: strin
   if (kept.length !== items.length) write(store, memberId, kept);
 }
 
+/** Marks a stored item as refused for good ("Not sent"): kept, never sent again. */
+export function markOutboxFailed(
+  store: Store,
+  memberId: string,
+  clientId: string,
+  reason: string,
+  now = Date.now(),
+) {
+  const items = readOutbox(store, memberId, now);
+  if (!items.some((row) => row.clientId === clientId)) return false;
+  return write(
+    store,
+    memberId,
+    items.map((row) =>
+      row.clientId === clientId ? { ...row, failedReason: reason || "This message could not be sent." } : row,
+    ),
+  );
+}
+
 /** Sign-out: forgets one member's outbox, or every member's when none is given. */
 export function clearChatOutbox(store: Store, memberId?: string) {
   try {
@@ -119,6 +144,8 @@ export type FlushFailure = {
   item: OutboxItem;
   error: unknown;
   permanent: boolean;
+  /** Signed out (401): the run stopped here and nothing was changed on the device. */
+  auth?: boolean;
 };
 
 export type FlushResult = {
@@ -127,6 +154,8 @@ export type FlushResult = {
   stopped?: { item: OutboxItem; error: unknown };
   /** Every temporary or permanent failure encountered during this run. */
   failed?: FlushFailure[];
+  /** True when the run stopped because the member is signed out; every item is still stored. */
+  authStopped?: boolean;
 };
 
 /**
@@ -134,8 +163,12 @@ export type FlushResult = {
  *
  * - Messages to the same target stay strictly ordered: a temporary failure or an in-flight attempt
  *   for target T holds later items for T, while other targets remain independent and continue.
- * - A permanent failure (when `isPermanentError` returns true) removes that item from the outbox
- *   and does NOT block later items for the same target or for other targets.
+ * - A permanent failure (when `isPermanentError` returns true) keeps the item stored, marked as
+ *   refused (`failedReason`): it is never sent again and does NOT block later items for the same
+ *   target or for other targets. Items already marked are skipped the same way.
+ * - Signed out (when `isAuthError` returns true): the run stops at once. Nothing is removed or
+ *   marked, and no other item is tried.
+ * - Nothing is ever removed here except an item that was sent.
  * - The store is re-read before every send, so items sent by another tab are skipped and items
  *   queued mid-run are still delivered in order.
  */
@@ -148,6 +181,8 @@ export async function flushOutbox({
   skipClientIds,
   inFlight,
   isPermanentError,
+  isAuthError,
+  failureReason,
   send,
   now = () => Date.now(),
 }: {
@@ -164,6 +199,10 @@ export async function flushOutbox({
   inFlight?: Set<string>;
   /** Returns true when an error is permanent and should not be retried or block later messages. */
   isPermanentError?: (error: unknown, item: OutboxItem) => boolean;
+  /** Returns true when the member is signed out (401): stop, keep everything. Checked first. */
+  isAuthError?: (error: unknown, item: OutboxItem) => boolean;
+  /** The plain reason stored with a permanently refused item. */
+  failureReason?: (error: unknown, item: OutboxItem) => string | undefined;
   send: (item: OutboxItem) => Promise<void>;
   now?: () => number;
 }): Promise<FlushResult> {
@@ -178,7 +217,7 @@ export async function flushOutbox({
     const busyTargets = new Set<string>(blockedTargets);
     let next: OutboxItem | undefined;
     for (const row of rows) {
-      if (row.kind !== kind) continue;
+      if (row.kind !== kind || row.failedReason !== undefined) continue;
       if (target !== undefined && row.target !== target) continue;
       if (skipTargets?.has(row.target) || busyTargets.has(row.target)) continue;
       if (inFlight?.has(row.clientId) || skipClientIds?.has(row.clientId)) {
@@ -198,9 +237,13 @@ export async function flushOutbox({
     try {
       await send(next);
     } catch (error) {
+      if (isAuthError?.(error, next)) {
+        failed.push({ item: next, error, permanent: false, auth: true });
+        return { sent, stopped: stopped ?? { item: next, error }, failed, authStopped: true };
+      }
       const permanent = isPermanentError ? isPermanentError(error, next) : false;
       if (permanent) {
-        removeFromOutbox(store, memberId, next.clientId, now());
+        markOutboxFailed(store, memberId, next.clientId, failureReason?.(error, next) ?? "", now());
       } else {
         blockedTargets.add(next.target);
       }

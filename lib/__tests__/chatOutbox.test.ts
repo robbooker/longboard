@@ -6,6 +6,7 @@ import {
   clearChatOutbox,
   flushOutbox,
   isNetworkError,
+  markOutboxFailed,
   outboxKey,
   readOutbox,
   removeFromOutbox,
@@ -207,7 +208,94 @@ describe("chat outbox flush", () => {
     expect(result.failed).toHaveLength(1);
     expect(result.failed![0].item.clientId).toBe("a1");
     expect(result.failed![0].permanent).toBe(true);
-    // Permanently failed item is removed so it never retries or blocks later messages.
+    // The refused item stays on the device, marked "Not sent" with its reason (it survives a reload).
+    const kept = readOutbox(store, "alice", NOW);
+    expect(kept.map((row) => row.clientId)).toEqual(["a1"]);
+    expect(kept[0].failedReason).toBe("This message could not be sent.");
+    expect(kept[0].body).toBe("body a1");
+
+    // It is never sent again and never blocks a later message for the same room.
+    addToOutbox(store, item("a3", { target: "main" }), NOW);
+    const again: string[] = [];
+    const second = await flushOutbox({
+      store,
+      memberId: "alice",
+      kind: "room",
+      now: () => NOW,
+      send: async (row) => void again.push(row.clientId),
+    });
+    expect(again).toEqual(["a3"]);
+    expect(second.sent).toEqual(["a3"]);
+    expect(readOutbox(store, "alice", NOW).map((row) => row.clientId)).toEqual(["a1"]);
+  });
+
+  it("stores the server's reason with a refused item, and only marks an item that is stored", () => {
+    const store = memoryStore();
+    addToOutbox(store, item("a1"), NOW);
+    expect(markOutboxFailed(store, "alice", "missing", "nope", NOW)).toBe(false);
+    expect(markOutboxFailed(store, "alice", "a1", "Booker Stock Club is a read-only channel.", NOW)).toBe(true);
+    expect(readOutbox(store, "alice", NOW)[0].failedReason).toBe("Booker Stock Club is a read-only channel.");
+    // Another member's key never sees it.
+    expect(readOutbox(store, "bob", NOW)).toEqual([]);
+  });
+
+  it("signed out (401): stops at once, tries nothing else and keeps every item stored unchanged", async () => {
+    const store = memoryStore();
+    addToOutbox(store, item("a1", { target: "main" }), NOW);
+    addToOutbox(store, item("a2", { target: "main" }), NOW);
+    addToOutbox(store, item("b1", { target: "social" }), NOW);
+    const before = store.getItem(outboxKey("alice"));
+    const calls: string[] = [];
+    const verdict = (error: unknown) => classifySendFailure(error, { online: true }).kind;
+    const result = await flushOutbox({
+      store,
+      memberId: "alice",
+      kind: "room",
+      now: () => NOW,
+      isAuthError: (error) => verdict(error) === "auth",
+      isPermanentError: (error) => verdict(error) === "permanent",
+      send: async (row) => {
+        calls.push(row.clientId);
+        throw Object.assign(new Error("unauthenticated"), { status: 401 });
+      },
+    });
+    expect(calls).toEqual(["a1"]);
+    expect(result.authStopped).toBe(true);
+    expect(result.sent).toEqual([]);
+    expect(result.failed).toEqual([expect.objectContaining({ auth: true, permanent: false })]);
+    expect(store.getItem(outboxKey("alice"))).toBe(before);
+
+    // Signed in again: the same stored items go out, in order, with their original client ids.
+    const sent: string[] = [];
+    await flushOutbox({ store, memberId: "alice", kind: "room", now: () => NOW, send: async (row) => void sent.push(row.clientId) });
+    expect(sent).toEqual(["a1", "a2", "b1"]);
+    expect(readOutbox(store, "alice", NOW)).toEqual([]);
+    // A different member on this device has nothing to send from it.
+    const other: string[] = [];
+    addToOutbox(store, item("a9"), NOW);
+    await flushOutbox({ store, memberId: "bob", kind: "room", now: () => NOW, send: async (row) => void other.push(row.clientId) });
+    expect(other).toEqual([]);
+    expect(readOutbox(store, "alice", NOW).map((row) => row.clientId)).toEqual(["a9"]);
+  });
+
+  it("several triggers at once (timer, button, online, focus) make one request for a message", async () => {
+    const store = memoryStore();
+    addToOutbox(store, item("a1"), NOW);
+    const inFlight = new Set<string>();
+    let release = () => {};
+    let requests = 0;
+    const send = async () => {
+      requests++;
+      await new Promise<void>((resolve) => (release = resolve));
+    };
+    const run = () => flushOutbox({ store, memberId: "alice", kind: "room", now: () => NOW, inFlight, send });
+    const all = [run(), run(), run(), run()];
+    await Promise.resolve();
+    expect(requests).toBe(1);
+    release();
+    const results = await Promise.all(all);
+    expect(requests).toBe(1);
+    expect(results.flatMap((result) => result.sent)).toEqual(["a1"]);
     expect(readOutbox(store, "alice", NOW)).toEqual([]);
   });
 

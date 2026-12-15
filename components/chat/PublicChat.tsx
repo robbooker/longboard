@@ -136,7 +136,7 @@ import PhoneInfoSheet from "./room/PhoneInfoSheet";
 import { roomBadgeCounts } from "@/lib/chatRoomNotify";
 import { useRoomHistory } from "./room/useRoomHistory";
 import { isOutboxRow, useRoomOutbox } from "./room/useRoomOutbox";
-import { classifySendFailure } from "@/lib/chatOutboxRetry";
+import { classifySendFailure, unreadableAnswerError, withSendTimeout } from "@/lib/chatOutboxRetry";
 import { MessageReactionProvider } from "./MessageReactions";
 import { ChatPollProvider } from "./ChatPoll";
 import { StockClubAdmin } from "./StockClubAdmin";
@@ -232,15 +232,27 @@ type GuestResponse = {
 };
 
 async function invokeGuest(body: Record<string, unknown>): Promise<GuestResponse> {
-  const response = await fetch("/api/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const result = (await response.json().catch(() => ({}))) as GuestResponse;
+  const post = async (signal?: AbortSignal) => {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+    return { response, result: (await response.json().catch(() => null)) as GuestResponse | null };
+  };
+  // A send that hangs is given up after 30s (a temporary failure), so it cannot stay "in flight".
+  const sending = body.action === "send";
+  const { response, result: parsed } = sending ? await withSendTimeout(post) : await post();
+  // An OK answer to a send that is not ours (a sign-in or proxy page) is not a sent message.
+  if (sending && response.ok && !parsed) throw unreadableAnswerError(response);
+  const result = parsed ?? {};
   if (response.ok) return result;
   if (result.error === "chat_paused")
-    throw new Error("Chat is temporarily paused. History remains available below.");
+    throw Object.assign(new Error("Chat is temporarily paused. History remains available below."), {
+      status: response.status,
+      code: "chat_paused",
+    });
   // The server's own sentence when it sent one (a code such as "invalid_message" is not one).
   const said =
     typeof result.message === "string" && result.message
@@ -924,8 +936,10 @@ function PublicChatContent({
     onSent: (item, sent) => {
       if (item.target !== roomRef.current) return;
       setMessages((current) => mergeRoomMessage(current, sent));
-      // As a normal send does: with an older page open, bring the sent message into view.
-      if (historyWindow.current) void refreshSentWindow();
+      // As a normal send does: with an older page open, bring the sent message into view; but only
+      // while the read hold of that send still stands. Once the member has moved on, a late
+      // delivery must not move their view or mark anything read.
+      if (historyWindow.current && sendReadHold.current) void refreshSentWindow();
     },
   });
   const outboxDiscard = outbox.discard;
@@ -2751,13 +2765,19 @@ function PublicChatContent({
     } catch (caught) {
       const reason = caught instanceof Error ? caught.message : "That message was not sent.";
       const failure = classifySendFailure(caught);
-      // A failure that may pass (no connection, timeout, 429, 5xx): move it to the outbox (same
-      // clientId) instead of "Not sent".
+      if (failure.kind === "delivered") {
+        // The server already holds a message with this client id: the first send arrived. Show
+        // what is there; there is nothing to send again.
+        setMessages((current) => current.filter((message) => message.id !== pending.id));
+        window.dispatchEvent(new Event("chat-room-refresh"));
+        return null;
+      }
+      // Keep the text on the device (same clientId) whatever went wrong: waiting for a retry, held
+      // until the member signs in again, or "Not sent" for a refusal. All three survive a reload.
       if (
         !attachmentIds.length &&
         pending.send_client_id &&
-        failure.kind === "temporary" &&
-        outbox.queue(pending.body, pending.send_client_id, pending.created_at, failure.retryAfterMs)
+        outbox.park(pending.body, pending.send_client_id, pending.created_at, failure)
       ) {
         setMessages((current) => current.filter((message) => message.id !== pending.id));
         return reason;
@@ -2770,12 +2790,10 @@ function PublicChatContent({
                   ...message,
                   // Refused for good: "Not sent" with the reason and Delete ("Try again" when signed out).
                   ...(failure.kind === "permanent"
-                    ? {
-                        send_error: failure.reason,
-                        send_error_permanent: !failure.authRequired,
-                        send_error_auth: failure.authRequired || undefined,
-                      }
-                    : { send_error: reason }),
+                    ? { send_error: failure.reason, send_error_permanent: true }
+                    : failure.kind === "auth"
+                      ? { send_error: failure.reason, send_error_auth: true }
+                      : { send_error: reason }),
                 }
               : message,
           ),
