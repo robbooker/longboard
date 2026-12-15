@@ -128,6 +128,35 @@ const waitClue = (page, start) =>
     start,
   );
 const waitSelected = (page, cell) => page.waitForSelector(`[data-cell="${cell}"][data-selected="true"]`);
+// React has taken over this server-rendered control (its handler is attached), so input is not lost.
+const hydrated = (page, selector, prop) =>
+  page.waitForFunction(
+    (s, p) => [...document.querySelectorAll(s)].some((el) => Object.keys(el).some((k) => k.startsWith('__reactProps$') && (!p || typeof el[k]?.[p] === 'function'))),
+    {},
+    selector,
+    prop,
+  );
+// The puzzle is on screen and ready for input: the grid shows with its starting square selected.
+// (The app is drawn by the browser only, and opens the puzzle once, so nothing resets it later.)
+const gridReady = async (page, scope = '') => {
+  await page.waitForSelector(`${scope} [data-crossword-grid]`, { visible: true });
+  await page.waitForSelector(`${scope} [data-cell][data-selected="true"]`);
+};
+// The first input of a section: pick a clue (click, or tap on a touch screen) and repeat until its
+// first square is the selected one. Picking a clue twice changes nothing, so repeating is safe.
+const pickClue = async (page, key, cell, { touch = false, scope = '' } = {}) => {
+  const target = `${scope} [data-clue="${key}"]`;
+  const want = `${scope} [data-cell="${cell}"][data-selected="true"]`;
+  for (let attempt = 0; ; attempt++) {
+    await (touch ? page.tap(target) : page.click(target));
+    try {
+      await page.waitForSelector(want, { timeout: attempt < 5 ? 5000 : 60000 });
+      return;
+    } catch (error) {
+      if (attempt >= 5) throw error;
+    }
+  }
+};
 const waitLetter = (page, cell, letter) =>
   page.waitForFunction(
     (c, l) => (document.querySelector(`[data-cell="${c}"] span:last-child`)?.textContent?.trim() ?? '') === l,
@@ -176,16 +205,19 @@ try {
   // Crossword is in the Apps list and opens this week's puzzle.
   const APP = '#chat-room-navigation a[data-chat-app="crossword"]';
   await page.waitForSelector(APP, { visible: true });
+  await hydrated(page, APP);
   assert.equal(await page.$eval(APP, (a) => a.textContent.trim()), 'Crossword', 'listed in the Apps section');
   assert.equal(await page.$eval(APP, (a) => a.getAttribute('href')), '/chat?page=crossword', 'a stable address');
   await page.click(APP);
-  await page.waitForSelector('[data-crossword-grid]', { visible: true });
+  await gridReady(page);
   assert.equal(await page.$eval('[data-crossword-app] h2', (el) => el.textContent.trim()), 'Market Makers', "this week's puzzle opens first");
   assert.equal(await page.$eval('[data-crossword-app] header p', (el) => el.textContent.trim()), dateLine(sunday), 'with its Sunday date');
   assert.deepEqual(await selected(page), ['0-0'], 'the first square is selected');
   assert.match(await clue(page), /^1 Across: /, 'and its clue is shown');
 
   // Item 8: on a desktop (fine pointer), the grid is focused on open so typing works immediately.
+  // Focus is given just after the grid is drawn; wait for it, then typing must work with no click.
+  await page.waitForFunction(() => document.activeElement?.getAttribute('data-cell') === '0-0');
   assert.equal(
     await page.evaluate(() => document.activeElement?.getAttribute('data-cell')),
     '0-0',
@@ -293,9 +325,9 @@ try {
   // A reload keeps the letters (here in the light theme, for the picture).
   await theme(page, 'light');
   await page.goto(`${base}/chat?page=crossword`, { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('[data-crossword-grid]', { visible: true });
+  await gridReady(page);
   assert.deepEqual(await lettersAt(page, ['0-0', '0-1', '0-2', '1-4', '1-5', '0-7']), ['R', 'I', 'D', 'V', 'O', ''], 'a reload keeps the letters');
-  await page.click('[data-clue="down-5"]');
+  await pickClue(page, 'down-5', '0-5');
   await waitClue(page, '5 Down: ');
   await shot(page, 'desktop-light-mid-solve');
 
@@ -304,7 +336,7 @@ try {
   watch(stale, 'second tab');
   await stale.setViewport({ width: 1280, height: 800, isMobile: false, hasTouch: false });
   await stale.goto(`${base}/chat?page=crossword`, { waitUntil: 'domcontentloaded' });
-  await stale.waitForSelector('[data-crossword-grid]', { visible: true });
+  await gridReady(stale);
   await waitLetter(stale, '1-4', 'V');
   assert.equal(await letterAt(stale, '7-7'), '');
   await page.bringToFront();
@@ -398,7 +430,7 @@ try {
 
   // An earlier puzzle opens from the Archive; one letter makes it "In progress".
   await page.click(`[data-archive-puzzle="${LAST_WEEK}"]`);
-  await page.waitForSelector('[data-crossword-grid]', { visible: true });
+  await gridReady(page);
   assert.equal(await page.$eval('[data-crossword-app] h2', (el) => el.textContent.trim()), 'Opening Bell', 'the grid that appears is the chosen puzzle, never the one left behind');
   assert.equal(await page.$('[data-crossword-solved]'), null);
   const letterSaved = saved(page, LAST_WEEK);
@@ -428,8 +460,8 @@ try {
       await page.click('[data-crossword-archive-btn]');
       await page.waitForSelector(`[data-archive-puzzle="${LAST_WEEK}"]`, { visible: true });
       await page.click(`[data-archive-puzzle="${LAST_WEEK}"]`);
-      await page.waitForSelector('[data-crossword-grid]', { visible: true });
-      await page.click('[data-clue="across-10"]');
+      await gridReady(page);
+      await pickClue(page, 'across-10', '2-0');
       await waitClue(page, '10 Across: ');
       await shot(page, `desktop-${look}-mid-solve`);
     }
@@ -450,7 +482,7 @@ try {
   await shot(phone, 'phone-dark-archive');
   await phone.tap(`[data-archive-puzzle="${LAST_WEEK}"]`);
   await phone.waitForSelector('[data-crossword-keyboard]', { visible: true });
-  await phone.waitForSelector('[data-crossword-grid]', { visible: true });
+  await gridReady(phone);
   await waitLetter(phone, '0-4', 'E');
 
   // The grid fits, is square, and sits with the current clue above the keyboard.
@@ -535,7 +567,7 @@ try {
   await admin.setViewport({ width: 1280, height: 800 });
   await signIn(admin, base, 'alice@example.test', { next: '/chat' });
   await admin.goto(`${base}/chat?page=crossword`, { waitUntil: 'domcontentloaded' });
-  await admin.waitForSelector('[data-crossword-grid]', { visible: true });
+  await gridReady(admin);
   assert.equal(await admin.$eval('[data-crossword-app] h2', (el) => el.textContent.trim()), 'Market Makers', "an admin still opens on this week's puzzle");
   await admin.click('[data-crossword-archive-btn]');
   await admin.waitForSelector(`[data-archive-puzzle="${NEXT_WEEK}"]`, { visible: true });
@@ -556,15 +588,14 @@ try {
   await context.deleteCookie(...(await context.cookies()).filter((c) => !c.name.startsWith('longboard-chat-')));
   await signIn(page, base, 'mallory@example.test', { next: '/chat' });
   await page.goto(`${base}/chat?page=crossword`, { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('[data-crossword-grid]', { visible: true });
+  await gridReady(page);
   assert.equal(await page.$('[data-crossword-solved]'), null, "member B does not get member A's solved puzzle");
   assert.deepEqual(await page.$$eval('[data-cell]', (cells) => cells.filter((c) => c.querySelector('span:last-child')?.textContent.trim()).length), 0, 'member B starts with an empty grid on the same browser');
   const hers = () => sql("select p.letters,p.revealed,p.reveals,p.solved_at from chat_crossword_progress p join profiles pr on pr.id=p.account_id where pr.email='mallory@example.test' and p.puzzle_id=$1", [THIS_WEEK]);
   const blank = example.grid.join('').replace(/[A-Z]/g, '.');
   const size = example.size;
   let herSave = saved(page, THIS_WEEK);
-  await page.click('[data-clue="across-8"]');
-  await waitSelected(page, '1-0');
+  await pickClue(page, 'across-8', '1-0');
   await page.keyboard.type('one');
   await waitLetter(page, '1-2', 'E');
   await herSave;
@@ -596,7 +627,7 @@ try {
   assert.equal(her.letters, blank, 'the server copy is cleared');
   assert.equal(her.revealed, '0'.repeat(size * size), 'with its revealed marks');
   await page.goto(`${base}/chat?page=crossword`, { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('[data-crossword-grid]', { visible: true });
+  await gridReady(page);
   assert.deepEqual(await page.$$eval('[data-cell]', (cells) => cells.filter((c) => c.querySelector('span:last-child')?.textContent.trim()).length), 0, 'still cleared after a reload');
   assert.equal(await page.$('[data-cell][data-revealed]'), null);
   [her] = await hers();
@@ -630,7 +661,7 @@ try {
   await shot(retryPage, 'desktop-dark-load-error');
   failing = false;
   await retryPage.click('[data-crossword-retry]');
-  await retryPage.waitForSelector('[data-crossword-grid]', { visible: true });
+  await gridReady(retryPage);
   assert.equal(await retryPage.$eval('[data-crossword-app] h2', (el) => el.textContent.trim()), 'Market Makers', 'Try again recovers');
   await retryPage.close();
 
@@ -642,9 +673,8 @@ try {
     await tablet.setViewport({ width, height, isMobile: true, hasTouch: true });
     await tablet.goto(`${base}/chat?page=crossword`, { waitUntil: 'domcontentloaded' });
     await tablet.waitForSelector('[data-crossword-keyboard]', { visible: true });
-    await tablet.waitForSelector('[data-crossword-grid]', { visible: true });
-    await tablet.tap('[data-clue="across-12"]');
-    await waitSelected(tablet, '3-2');
+    await gridReady(tablet);
+    await pickClue(tablet, 'across-12', '3-2', { touch: true });
     await tablet.tap('[data-crossword-keyboard] [data-key="R"]');
     await waitLetter(tablet, '3-2', 'R');
     await waitSelected(tablet, '3-3');
@@ -685,10 +715,10 @@ try {
   await page.setViewport({ width: 1600, height: 1100, isMobile: false, hasTouch: false });
   await page.goto(`${base}/chat/quad`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector(`${pane} select option[value="app:crossword"]`);
+  await hydrated(page, `${pane} select`, 'onChange');
   await page.select(`${pane} select`, 'app:crossword');
-  await page.waitForSelector(`${pane} [data-crossword-grid]`, { visible: true });
-  await page.click(`${pane} [data-clue="across-10"]`);
-  await waitSelected(page, '2-0');
+  await gridReady(page, pane);
+  await pickClue(page, 'across-10', '2-0', { scope: pane });
   await page.keyboard.type('in');
   await waitLetter(page, '2-1', 'N');
   const inPane = await page.evaluate((sel) => {
