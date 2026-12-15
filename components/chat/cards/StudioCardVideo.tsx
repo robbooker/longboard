@@ -28,11 +28,7 @@ import {
 } from "@/lib/studioWatch";
 import StudioStagePicture from "../studio/StudioStagePicture";
 import studioStyles from "../studio/Studio.module.css";
-import type {
-  StudioConnectionState,
-  StudioWatchSession,
-  StudioWatchSnapshot,
-} from "../studio/studioLiveKit";
+import type { StudioConnectionState, StudioWatchSession, StudioWatchSnapshot, connectStudioWatchSession } from "../studio/studioLiveKit";
 import cardStyles from "./cards.module.css";
 
 const EMPTY_SNAPSHOT: StudioWatchSnapshot = {
@@ -44,6 +40,17 @@ const EMPTY_SNAPSHOT: StudioWatchSnapshot = {
 
 const icon = { width: 18, height: 18, viewBox: "0 0 24 24", "aria-hidden": true } as const;
 const line = { fill: "none", stroke: "currentColor", strokeWidth: 2 } as const;
+
+type StudioWatchConnect = typeof connectStudioWatchSession;
+
+/** The connection to use: LiveKit. (Outside a production build, a browser test may supply its own, as stage/stageFeed.ts does.) */
+async function studioCardConnect(): Promise<StudioWatchConnect> {
+  if (process.env.NODE_ENV !== "production") {
+    const fake = (window as unknown as { __chatStudioWatchForTests?: StudioWatchConnect }).__chatStudioWatchForTests;
+    if (fake) return fake;
+  }
+  return (await import("../studio/studioLiveKit")).connectStudioWatchSession;
+}
 
 type WatchTokenResult = { kind: "ok"; url: string; token: string } | StudioWatchTokenOutcome;
 
@@ -284,8 +291,8 @@ export default function StudioCardVideo({
         if (cancelled) return;
         setLkState("connecting");
 
-        const [{ connectStudioWatchSession }, tokenResult] = await Promise.all([
-          import("../studio/studioLiveKit"),
+        const [connect, tokenResult] = await Promise.all([
+          studioCardConnect(),
           fetchCardWatchToken(room, tabRef.current, controller.signal),
         ]);
         if (cancelled) return;
@@ -296,7 +303,7 @@ export default function StudioCardVideo({
           return;
         }
 
-        const session = await connectStudioWatchSession({
+        const session = await connect({
           url: tokenResult.url,
           token: tokenResult.token,
           micAudioEl: micAudioRef.current,

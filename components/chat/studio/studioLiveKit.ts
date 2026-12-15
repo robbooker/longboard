@@ -734,9 +734,7 @@ export type StudioWatchSession = {
   disconnect: () => Promise<void>;
 };
 
-export type StudioAdaptiveStreamOption =
-  | boolean
-  | { pixelDensity?: "screen" | number; pauseVideoInBackground?: boolean };
+export type StudioAdaptiveStreamOption = boolean | { pixelDensity?: "screen" | number; pauseVideoInBackground?: boolean };
 
 export async function connectStudioWatchSession(opts: {
   url: string;
@@ -803,10 +801,6 @@ export async function connectStudioWatchSession(opts: {
     }
     if (next && next !== current && el) {
       next.attach(el);
-    }
-    if (el) {
-      el.volume = volume;
-      el.muted = volume === 0;
     }
     if (next) {
       next.setVolume(volume);
@@ -984,11 +978,6 @@ export async function connectStudioWatchSession(opts: {
   return {
     setVolume: (nextVolume) => {
       volume = Math.max(0, Math.min(1, nextVolume));
-      for (const el of [micAudioEl, screenAudioEl]) {
-        if (!el) continue;
-        el.volume = volume;
-        el.muted = volume === 0;
-      }
       attachedMic?.setVolume(volume);
       attachedScreenAudio?.setVolume(volume);
     },

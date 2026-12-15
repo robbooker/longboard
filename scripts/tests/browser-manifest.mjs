@@ -268,6 +268,8 @@ export const TESTS = [
   { name: 'chat-six-widths', fixture: 'none' },
   // #506: a Dual, Quad or Six view card that is just a room's live video; LiveKit is a stand-in inside the test.
   { name: 'chat-video-card', fixture: 'none' },
+  // The same card during a Studio broadcast, for a member: its own stand-in for the Studio's LiveKit connection.
+  { name: 'chat-studio-card', fixture: 'none' },
   // #407: the theme control and Terminal in Quad and Six (cards, headers, DMs).
   { name: 'chat-multiview-theme', fixture: 'none' },
   // #420: themes and colour combinations in Profile settings (its own fixture: chat-look-fixture.mjs).
