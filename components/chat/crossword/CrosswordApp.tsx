@@ -22,6 +22,7 @@ import {
   solutionLetters,
   stepBackspace,
   stepClue,
+  stepEmptyCell,
   toggleDirection,
   type CrosswordClue,
   type CrosswordDetailResponse,
@@ -804,6 +805,17 @@ export default function CrosswordApp({ compact = false, active = true, visible =
         setSelection(stepClue(puzzle, selection, e.shiftKey ? -1 : 1));
         return;
       }
+      if (e.key === "Tab") {
+        // Tab jumps to the next empty square (Shift+Tab the previous one). With no other empty
+        // square (a full or solved grid) Tab is left alone, so the keyboard can leave the grid.
+        if (solved) return;
+        const next = stepEmptyCell(puzzle, selection, letters, e.shiftKey ? -1 : 1);
+        if (next === selection) return;
+        e.preventDefault();
+        noteActivity();
+        setSelection(next);
+        return;
+      }
       if (e.key === " ") {
         e.preventDefault();
         noteActivity();
@@ -820,7 +832,7 @@ export default function CrosswordApp({ compact = false, active = true, visible =
         handleLetter(e.key);
       }
     },
-    [puzzle, selection, active, noteActivity, handleBackspace, handleLetter],
+    [puzzle, selection, active, solved, letters, noteActivity, handleBackspace, handleLetter],
   );
 
   const handleSelectCell = useCallback(

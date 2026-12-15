@@ -13,8 +13,8 @@
 // On a phone (390x844, touch): the on-screen keyboard types and deletes, its keys are at least
 // 40px tall, the grid is square and fits the width, nothing scrolls sideways, and the current clue
 // and the whole grid are on screen above the keyboard.
-// Round two: typing works on opening with no click; Enter and Shift+Enter move between clues and
-// Tab leaves the grid; a second tab still holding older letters cannot empty or un-solve a solved
+// Round two: typing works on opening with no click; Enter and Shift+Enter move between clues; Tab
+// jumps to the next empty square and Shift+Tab back (on a solved grid Tab leaves it); a second tab still holding older letters cannot empty or un-solve a solved
 // puzzle (its Clear puzzle, and a raw older save, both come back solved); revealed marks come back
 // from the server; a second member on the same browser gets a clean grid and only her own letters
 // are saved; Clear puzzle stays cleared after a reload; a failed load says so with Try again and
@@ -230,19 +230,40 @@ try {
   await waitLetter(page, '0-0', '');
   await waitSelected(page, '0-0');
 
-  // Item 7: Enter / Shift+Enter move between clues; Tab leaves the grid instead of trapping focus.
+  // Item 7: Enter / Shift+Enter move between clues.
   await page.keyboard.press('Enter');
   await waitClue(page, '4 Across: ');
   await page.keyboard.down('Shift');
   await page.keyboard.press('Enter');
   await page.keyboard.up('Shift');
   await waitClue(page, '1 Across: ');
+
+  // Tab jumps to the next empty square, skipping filled ones; Shift+Tab goes back.
+  await page.keyboard.type('ri');
+  await waitSelected(page, '0-2');
+  await page.keyboard.press('ArrowLeft');
+  await waitSelected(page, '0-1');
+  await page.keyboard.press('ArrowLeft');
+  await waitSelected(page, '0-0');
   await page.keyboard.press('Tab');
-  assert.equal(
-    await page.evaluate(() => Boolean(document.activeElement?.closest('[data-crossword-grid]'))),
-    false,
-    'Tab leaves the grid normally',
-  );
+  await waitSelected(page, '0-2');
+  assert.deepEqual(await selected(page), ['0-2'], 'Tab skips the filled square to the next empty one');
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-cell')), '0-2', 'and the keyboard stays on the grid');
+  await page.keyboard.press('Tab');
+  await waitSelected(page, '0-4');
+  await waitClue(page, '4 Across: ');
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('Tab');
+  await page.keyboard.up('Shift');
+  await waitSelected(page, '0-2');
+  await waitClue(page, '1 Across: ');
+  assert.deepEqual(await lettersAt(page, ['0-0', '0-1', '0-2']), ['R', 'I', ''], 'Tab changes no letters');
+  await page.keyboard.press('Backspace');
+  await waitLetter(page, '0-1', '');
+  await waitSelected(page, '0-1');
+  await page.keyboard.press('Backspace');
+  await waitLetter(page, '0-0', '');
+  await waitSelected(page, '0-0');
 
   // Typing fills the word and moves on.
   await page.click('[data-cell="0-4"]');
@@ -407,6 +428,12 @@ try {
     'revealed marks follow the member from the server after wiping localStorage',
   );
   await shot(page, 'desktop-dark-solved');
+
+  // On a solved grid there is no empty square: Tab leaves the grid instead of trapping the keyboard.
+  await page.focus('[data-cell][data-selected="true"]');
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-crossword-grid]'))), true);
+  await page.keyboard.press('Tab');
+  await page.waitForFunction(() => !document.activeElement?.closest('[data-crossword-grid]'));
 
   // The Archive: newest first, each with its status; next Sunday's puzzle is not there.
   await page.click('[data-crossword-archive-btn]');
@@ -738,7 +765,7 @@ try {
 
   assert.deepEqual(errors, [], `unexpected browser errors: ${errors.join('; ')}`);
   await context.close();
-  console.log('PASS chat-crossword: Apps row, typing at once on opening, Enter and Tab, direction switch, arrows, Backspace, next unfinished clue, Check word, reload keeps letters, Reveal puzzle solved and saved by the database function, a second tab cannot clear or un-solve it, revealed marks from the server, Archive statuses, unpublished hidden and 404 for a member and Upcoming for an admin, phone and tablet on-screen keyboard and layout, a second member on the same browser, Clear puzzle stays cleared, load failure and Try again, Quad pane.');
+  console.log('PASS chat-crossword: Apps row, typing at once on opening, Enter, Tab to the next empty square, direction switch, arrows, Backspace, next unfinished clue, Check word, reload keeps letters, Reveal puzzle solved and saved by the database function, a second tab cannot clear or un-solve it, revealed marks from the server, Archive statuses, unpublished hidden and 404 for a member and Upcoming for an admin, phone and tablet on-screen keyboard and layout, a second member on the same browser, Clear puzzle stays cleared, load failure and Try again, Quad pane.');
 } finally {
   await browser.close();
 }
