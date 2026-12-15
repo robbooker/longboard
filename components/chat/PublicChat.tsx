@@ -301,7 +301,7 @@ export type PublicChatProps = {
   canLinkShortScout?: boolean;
   hasShortScoutSignIn?: boolean;
   isAdmin?: boolean;
-  /** The in-app helper is switched on (CHAT_HELPER=on); admins only in this version. */
+  /** The in-app helper is enabled for this signed-in viewer. */
   helperOn?: boolean;
   /** #501: this account may open stage mode at any time and start live video (chat admins only, decided on the server). */
   stageMode?: boolean;
@@ -3600,7 +3600,7 @@ export default function PublicChat(props: PublicChatProps) {
   );
   // #407: the dialogs and notices below sit outside the room's page, so they take the theme here.
   const { theme, palette, setTheme } = useChatTheme(props.initialTheme, props.accountId);
-  const helperEnabled = !props.pane && !props.popout && !!props.isAdmin && !!props.helperOn;
+  const helperEnabled = !props.pane && !props.popout && !!props.helperOn;
   const helperActionsRef = useRef<RoomHelperActions | null>(null);
   const helperTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [helperOpen, setHelperOpen] = useState(false);

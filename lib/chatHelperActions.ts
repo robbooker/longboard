@@ -385,11 +385,20 @@ export type HelperValidationResult =
   | { ok: true; proposal: HelperProposal }
   | { ok: false; reason: string };
 
+export type HelperValidationOptions = {
+  allowedRooms?: readonly string[];
+};
+
 /**
  * Validates an action id and params strictly against the catalog schema.
  * Rejects unknown action ids, missing required params, invalid enum/string values, and extra keys.
+ * When `options.allowedRooms` is given, rejects `open_room` calls outside that list.
  */
-export function validateHelperAction(actionId: unknown, rawParams: unknown): HelperValidationResult {
+export function validateHelperAction(
+  actionId: unknown,
+  rawParams: unknown,
+  options?: HelperValidationOptions,
+): HelperValidationResult {
   if (typeof actionId !== "string") return { ok: false, reason: "invalid_action_id" };
   const spec = CATALOG_BY_ID.get(actionId);
   if (!spec) return { ok: false, reason: "unknown_action_id" };
@@ -437,6 +446,12 @@ export function validateHelperAction(actionId: unknown, rawParams: unknown): Hel
 
   const typedId = spec.id;
   const typedParams = cleanParams as HelperActionParamsById[typeof typedId];
+  if (typedId === "open_room" && options?.allowedRooms !== undefined) {
+    const room = (typedParams as HelperActionParamsById["open_room"]).room;
+    if (!options.allowedRooms.includes(room)) {
+      return { ok: false, reason: "room_not_allowed" };
+    }
+  }
   return {
     ok: true,
     proposal: {
@@ -452,7 +467,10 @@ export function validateHelperAction(actionId: unknown, rawParams: unknown): Hel
  * actions, builds each choice's label from formatHelperActionLabel (never from the model), and
  * returns 2 to 6 valid choices (or null if fewer than 2 remain).
  */
-export function validateHelperChoices(rawInput: unknown): HelperChoice[] | null {
+export function validateHelperChoices(
+  rawInput: unknown,
+  options?: HelperValidationOptions,
+): HelperChoice[] | null {
   if (!isPlainObject(rawInput)) return null;
   const keys = Object.keys(rawInput);
   if (keys.length !== 1 || keys[0] !== "choices") return null;
@@ -466,7 +484,7 @@ export function validateHelperChoices(rawInput: unknown): HelperChoice[] | null 
     const itemKeys = Object.keys(item);
     // Ignore any model-supplied label and reject unexpected keys; the server always builds the label.
     if (itemKeys.some((k) => k !== "actionId" && k !== "params" && k !== "label")) continue;
-    const checked = validateHelperAction(item.actionId, item.params);
+    const checked = validateHelperAction(item.actionId, item.params, options);
     if (!checked.ok) continue;
     const dedupeKey = `${checked.proposal.actionId}:${JSON.stringify(checked.proposal.params)}`;
     if (seen.has(dedupeKey)) continue;
@@ -482,9 +500,41 @@ export function validateHelperChoices(rawInput: unknown): HelperChoice[] | null 
   return valid.length >= HELPER_CHOICES_MIN ? valid : null;
 }
 
-/** Renders the catalog plus offer_choices as Anthropic Messages API tools. */
-export function buildHelperTools(): Anthropic.Tool[] {
-  const actionTools: Anthropic.Tool[] = CHAT_HELPER_CATALOG.map((spec) => {
+/**
+ * Renders the catalog plus offer_choices as Anthropic Messages API tools.
+ * When `allowedRooms` is provided, `open_room` lists only rooms in that list (never `admins`),
+ * and `open_room` is omitted entirely if the member has no accessible rooms.
+ */
+export function buildHelperTools(allowedRooms?: readonly string[]): Anthropic.Tool[] {
+  const roomsForMember =
+    allowedRooms === undefined
+      ? CHAT_HELPER_ROOMS
+      : CHAT_HELPER_ROOMS.filter((room) => allowedRooms.includes(room.slug));
+
+  const actionTools: Anthropic.Tool[] = [];
+  for (const spec of CHAT_HELPER_CATALOG) {
+    if (spec.id === "open_room") {
+      if (roomsForMember.length === 0) continue;
+      const memberRoomSlugs = roomsForMember.map((room) => room.slug);
+      const memberRoomList = roomsForMember.map((room) => `${room.slug} (${room.label})`).join(", ");
+      actionTools.push({
+        name: spec.id,
+        description: `Switch to a chat room by slug. Only rooms the member has access to will open. Rooms: ${memberRoomList}.`,
+        input_schema: {
+          type: "object",
+          properties: {
+            room: {
+              type: "string",
+              enum: [...memberRoomSlugs],
+              description: spec.params.room.description,
+            },
+          },
+          required: ["room"],
+          additionalProperties: false,
+        },
+      });
+      continue;
+    }
     const properties: Record<string, Record<string, unknown>> = {};
     const required = Object.keys(spec.params);
     for (const [name, schema] of Object.entries(spec.params)) {
@@ -493,7 +543,7 @@ export function buildHelperTools(): Anthropic.Tool[] {
           ? { type: "string", enum: [...schema.values], description: schema.description }
           : { type: "string", maxLength: schema.maxLength, description: schema.description };
     }
-    return {
+    actionTools.push({
       name: spec.id,
       description: spec.description,
       input_schema: {
@@ -502,8 +552,8 @@ export function buildHelperTools(): Anthropic.Tool[] {
         required,
         additionalProperties: false,
       },
-    };
-  });
+    });
+  }
 
   const offerChoicesTool: Anthropic.Tool = {
     name: OFFER_CHOICES_TOOL_NAME,
@@ -522,7 +572,7 @@ export function buildHelperTools(): Anthropic.Tool[] {
             properties: {
               actionId: {
                 type: "string",
-                enum: [...CHAT_HELPER_ACTION_IDS],
+                enum: actionTools.map((tool) => tool.name),
                 description: "Catalog action id to run when the member clicks this button.",
               },
               params: {

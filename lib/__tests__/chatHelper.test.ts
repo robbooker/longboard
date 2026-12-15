@@ -4,9 +4,17 @@ import { NextRequest } from "next/server";
 const routeMocks = vi.hoisted(() => ({
   auth: vi.fn(),
   model: vi.fn(),
+  rpc: vi.fn(),
 }));
 
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: routeMocks.auth }));
+vi.mock("@/lib/chatAdmin", async (original) => {
+  const actual = await original<typeof import("@/lib/chatAdmin")>();
+  return {
+    ...actual,
+    createChatAdminClient: () => ({ rpc: routeMocks.rpc }),
+  };
+});
 vi.mock("@anthropic-ai/sdk", () => ({
   default: class {
     constructor() {
@@ -44,7 +52,10 @@ import {
   type ChatHelperModelRequest,
 } from "@/lib/chatHelperModel";
 import {
+  CHAT_HELPER_PER_DAY,
+  CHAT_HELPER_PER_MINUTE,
   createChatHelperRateLimiter,
+  createDbChatHelperRateLimiter,
   defaultChatHelperRateLimiter,
 } from "@/lib/chatHelperRateLimit";
 import {
@@ -60,6 +71,7 @@ import type { ChatAuthResult } from "@/lib/chatAuth";
 
 const ADMIN_ID = "00000000-0000-4000-8000-00000000aaaa";
 const ADMIN_EMAIL = "canary-admin-secret@example.test";
+const MEMBER_ID = "00000000-0000-4000-8000-00000000cccc";
 
 function makeAdminAuth(overrides: Partial<Extract<ChatAuthResult, { ok: true }>> = {}): ChatAuthResult {
   return {
@@ -73,6 +85,23 @@ function makeAdminAuth(overrides: Partial<Extract<ChatAuthResult, { ok: true }>>
       admin: true,
     },
     serverSession: false,
+    ...overrides,
+  };
+}
+
+function makeMemberAuth(overrides: Partial<Extract<ChatAuthResult, { ok: true }>> = {}): ChatAuthResult {
+  return {
+    ok: true,
+    user: { id: MEMBER_ID, email: "member@example.test", role: "user" },
+    access: {
+      longboard: false,
+      boardroom: false,
+      shortscout: false,
+      shortscoutMember: false,
+      admin: false,
+      member: ["public-webinar"],
+    },
+    serverSession: true,
     ...overrides,
   };
 }
@@ -113,8 +142,11 @@ function makeFakeContext(overrides: Partial<HelperActionContext> = {}): HelperAc
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv("CHAT_HELPER", "on");
+  vi.stubEnv("CHAT_HELPER_AUDIENCE", "admins");
   defaultChatHelperRateLimiter.reset();
   routeMocks.auth.mockResolvedValue(makeAdminAuth());
+  routeMocks.rpc.mockResolvedValue({ data: "ok", error: null });
   routeMocks.model.mockResolvedValue({
     text: "Would you like me to open Six view for you?",
     toolCalls: [{ name: "open_view", input: { view: "six" } }],
@@ -122,6 +154,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -784,5 +817,270 @@ describe("chat helper request validation, auth, rate limits, and privacy", () =>
       proposals: [{ actionId: "open_view", params: { view: "six" }, label: "Open Six view" }],
     });
     expect(routeMocks.model).toHaveBeenCalledTimes(1);
+    expect(routeMocks.rpc).toHaveBeenCalledWith("chat_helper_consume", {
+      p_account: ADMIN_ID,
+      p_per_minute: CHAT_HELPER_PER_MINUTE,
+      p_per_day: CHAT_HELPER_PER_DAY,
+    });
+  });
+
+  it("enforces audience switch (off, admins, members) and blocks tokens, agents, and bots in every audience", async () => {
+    const fakeModel = vi.fn<ChatHelperModel>(async () => ({
+      text: "Here to help.",
+      toolCalls: [],
+    }));
+    const send = (auth: ChatAuthResult, audience: "off" | "admins" | "members") =>
+      handleChatHelperRequest(
+        makeRequest({ messages: [{ role: "user", text: "help" }] }),
+        {
+          requireUser: async () => auth,
+          audience,
+          limiter: createChatHelperRateLimiter(),
+          model: fakeModel,
+        },
+      );
+
+    // off gives 403 even for an admin
+    expect((await send(makeAdminAuth(), "off")).status).toBe(403);
+    expect((await send(makeMemberAuth(), "off")).status).toBe(403);
+
+    // audience admins gives 403 for a member and 200 for an admin
+    expect((await send(makeMemberAuth(), "admins")).status).toBe(403);
+    expect((await send(makeAdminAuth(), "admins")).status).toBe(200);
+
+    // audience members gives 200 for a member and an admin
+    expect((await send(makeMemberAuth(), "members")).status).toBe(200);
+    expect((await send(makeAdminAuth(), "members")).status).toBe(200);
+
+    // API token, agent, and bot-room accounts get 403 in every audience
+    const fakeAgent = {
+      id: "agent-1",
+      ownerId: MEMBER_ID,
+      name: "Agent",
+      readRooms: ["social"],
+      postRooms: [],
+      dm: false,
+      react: false,
+      thread: false,
+      perMinute: 6,
+      perDay: 30,
+      maxTurns: 5,
+    };
+    for (const audience of ["off", "admins", "members"] as const) {
+      expect((await send(makeAdminAuth({ apiToken: true }), audience)).status).toBe(403);
+      expect((await send(makeMemberAuth({ apiToken: true }), audience)).status).toBe(403);
+      expect((await send(makeMemberAuth({ agent: fakeAgent }), audience)).status).toBe(403);
+      expect(
+        (
+          await send(
+            makeMemberAuth({
+              access: {
+                longboard: false,
+                shortscout: false,
+                admin: false,
+                botRooms: ["social"],
+              },
+            }),
+            audience,
+          )
+        ).status,
+      ).toBe(403);
+    }
+
+    // Only the 3 allowed calls reached the model (admins+admin, members+member, members+admin).
+    expect(fakeModel).toHaveBeenCalledTimes(3);
+  });
+
+  it("sends only the member's allowed rooms in tools and drops disallowed open_room calls", async () => {
+    let captured: ChatHelperModelRequest | null = null;
+    const fakeModel: ChatHelperModel = async (req) => {
+      captured = req;
+      return {
+        text: "Opening rooms.",
+        toolCalls: [
+          { name: "open_room", input: { room: "public-webinar" } }, // allowed
+          { name: "open_room", input: { room: "shortscout" } }, // disallowed -> dropped
+          { name: "open_room", input: { room: "admins" } }, // never allowed -> dropped
+          {
+            name: "offer_choices",
+            input: {
+              choices: [
+                { actionId: "open_room", params: { room: "public-webinar" } },
+                { actionId: "open_room", params: { room: "shortscout" } }, // disallowed -> dropped
+                { actionId: "set_theme", params: { theme: "light" } },
+              ],
+            },
+          },
+        ],
+      };
+    };
+
+    const res = await handleChatHelperRequest(
+      makeRequest({ messages: [{ role: "user", text: "Open a room" }] }),
+      {
+        requireUser: async () => makeMemberAuth(),
+        audience: "members",
+        limiter: createChatHelperRateLimiter(),
+        model: fakeModel,
+      },
+    );
+
+    expect(res.status).toBe(200);
+    expect(captured).not.toBeNull();
+    const openRoomTool = captured!.tools.find((t) => t.name === "open_room");
+    expect(openRoomTool).toBeDefined();
+    const roomSchema = (openRoomTool!.input_schema.properties as Record<string, { enum: string[] }>).room;
+    expect(roomSchema.enum).toEqual(["public-webinar"]);
+    expect(openRoomTool!.description).toContain("public-webinar");
+    expect(openRoomTool!.description).not.toContain("shortscout");
+    expect(openRoomTool!.description).not.toContain("main (");
+    expect(openRoomTool!.description).not.toContain("admins");
+
+    const body = await res.json();
+    expect(body).toEqual({
+      ok: true,
+      text: "Opening rooms.",
+      proposals: [{ actionId: "open_room", params: { room: "public-webinar" }, label: "Open Public Webinar" }],
+      choices: [
+        { label: "Open Public Webinar", actionId: "open_room", params: { room: "public-webinar" } },
+        { label: "Switch theme to Light", actionId: "set_theme", params: { theme: "light" } },
+      ],
+    });
+  });
+
+  it("omits the open_room tool when a member has no accessible rooms", async () => {
+    let captured: ChatHelperModelRequest | null = null;
+    const res = await handleChatHelperRequest(
+      makeRequest({ messages: [{ role: "user", text: "What rooms do I have?" }] }),
+      {
+        requireUser: async () =>
+          makeMemberAuth({
+            access: {
+              longboard: false,
+              boardroom: false,
+              shortscout: false,
+              shortscoutMember: false,
+              admin: false,
+            },
+          }),
+        audience: "members",
+        limiter: createChatHelperRateLimiter(),
+        model: async (req) => {
+          captured = req;
+          return {
+            text: "No rooms available.",
+            toolCalls: [{ name: "open_room", input: { room: "social" } }],
+          };
+        },
+      },
+    );
+
+    expect(res.status).toBe(200);
+    expect(captured!.tools.some((t) => t.name === "open_room")).toBe(false);
+    const offerTool = captured!.tools.find((t) => t.name === OFFER_CHOICES_TOOL_NAME)!;
+    const choicesProp = (offerTool.input_schema.properties as Record<string, unknown>).choices as {
+      items: { properties: { actionId: { enum: string[] } } };
+    };
+    expect(choicesProp.items.properties.actionId.enum).not.toContain("open_room");
+    expect(await res.json()).toEqual({
+      ok: true,
+      text: "No rooms available.",
+      proposals: [],
+    });
+  });
+
+  it("returns 429 when an async limiter reports minute or day limits", async () => {
+    const fakeModel = vi.fn<ChatHelperModel>();
+    for (const scope of ["minute", "day"] as const) {
+      const res = await handleChatHelperRequest(
+        makeRequest({ messages: [{ role: "user", text: "help" }] }),
+        {
+          requireUser: async () => makeMemberAuth(),
+          audience: "members",
+          limiter: {
+            checkAndConsume: async () => ({ ok: false, scope }),
+          },
+          model: fakeModel,
+        },
+      );
+      expect(res.status).toBe(429);
+      expect(await res.json()).toEqual({ ok: false, error: "limit" });
+    }
+    expect(fakeModel).not.toHaveBeenCalled();
+  });
+});
+
+describe("database-backed chat helper rate limiter", () => {
+  it("maps ok, minute, and day from the chat_helper_consume RPC", async () => {
+    const rpc = vi
+      .fn()
+      .mockResolvedValueOnce({ data: "ok", error: null })
+      .mockResolvedValueOnce({ data: "minute", error: null })
+      .mockResolvedValueOnce({ data: "day", error: null });
+    const limiter = createDbChatHelperRateLimiter({
+      getClient: () => ({ rpc }) as never,
+      fallback: createChatHelperRateLimiter(),
+    });
+
+    expect(await limiter.checkAndConsume(MEMBER_ID)).toEqual({ ok: true });
+    expect(await limiter.checkAndConsume(MEMBER_ID)).toEqual({ ok: false, scope: "minute" });
+    expect(await limiter.checkAndConsume(MEMBER_ID)).toEqual({ ok: false, scope: "day" });
+
+    expect(rpc).toHaveBeenCalledTimes(3);
+    expect(rpc).toHaveBeenCalledWith("chat_helper_consume", {
+      p_account: MEMBER_ID,
+      p_per_minute: CHAT_HELPER_PER_MINUTE,
+      p_per_day: CHAT_HELPER_PER_DAY,
+    });
+  });
+
+  it("falls back to the in-memory limiter on RPC error, logs once, and still enforces limits", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const rpc = vi.fn().mockResolvedValue({
+      data: null,
+      error: { code: "42P01", message: "relation chat_helper_usage does not exist" },
+    });
+    const fallback = createChatHelperRateLimiter({ perMinute: 2, perDay: 5 });
+    const limiter = createDbChatHelperRateLimiter({
+      perMinute: 2,
+      perDay: 5,
+      getClient: () => ({ rpc }) as never,
+      fallback,
+    });
+
+    expect(await limiter.checkAndConsume(MEMBER_ID)).toEqual({ ok: true });
+    expect(await limiter.checkAndConsume(MEMBER_ID)).toEqual({ ok: true });
+    expect(await limiter.checkAndConsume(MEMBER_ID)).toEqual({ ok: false, scope: "minute" });
+
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    const logged = errorSpy.mock.calls.flat().map(String).join(" ");
+    expect(logged).not.toContain(MEMBER_ID);
+  });
+
+  it("falls back to the in-memory limiter when the RPC throws or the admin client is unavailable", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const throwingLimiter = createDbChatHelperRateLimiter({
+      perMinute: 1,
+      perDay: 5,
+      getClient: () =>
+        ({
+          rpc: vi.fn().mockRejectedValue(new Error("network down")),
+        }) as never,
+      fallback: createChatHelperRateLimiter({ perMinute: 1, perDay: 5 }),
+    });
+
+    expect(await throwingLimiter.checkAndConsume(MEMBER_ID)).toEqual({ ok: true });
+    expect(await throwingLimiter.checkAndConsume(MEMBER_ID)).toEqual({ ok: false, scope: "minute" });
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+
+    const noClientLimiter = createDbChatHelperRateLimiter({
+      perMinute: 1,
+      perDay: 5,
+      getClient: () => null,
+      fallback: createChatHelperRateLimiter({ perMinute: 1, perDay: 5 }),
+    });
+    expect(await noClientLimiter.checkAndConsume(MEMBER_ID)).toEqual({ ok: true });
+    expect(await noClientLimiter.checkAndConsume(MEMBER_ID)).toEqual({ ok: false, scope: "minute" });
+    expect(errorSpy).toHaveBeenCalledTimes(2);
   });
 });

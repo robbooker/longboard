@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
+import { allowedChatRooms } from "@/lib/chatAccess";
 import { requireChatUser, type ChatAuthResult } from "@/lib/chatAuth";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { isChatAdmin } from "@/lib/chatRole";
+import {
+  helperAllowedFor,
+  helperAudience,
+  type ChatHelperAudience,
+} from "@/lib/chatHelperAudience";
 import {
   buildHelperTools,
   OFFER_CHOICES_TOOL_NAME,
@@ -10,6 +16,7 @@ import {
   validateHelperChoices,
   type HelperChoice,
   type HelperProposal,
+  type HelperValidationOptions,
 } from "@/lib/chatHelperActions";
 import {
   ChatHelperModelError,
@@ -19,8 +26,8 @@ import {
   type ChatHelperModelResponse,
 } from "@/lib/chatHelperModel";
 import {
-  defaultChatHelperRateLimiter,
-  type ChatHelperRateLimiter,
+  defaultDbChatHelperRateLimiter,
+  type AnyChatHelperRateLimiter,
 } from "@/lib/chatHelperRateLimit";
 
 export const CHAT_HELPER_MAX_MESSAGES = 12;
@@ -109,7 +116,10 @@ export function validateHelperMessages(
  * Validates every model tool call against the catalog schema, dropping invalid calls, and builds
  * the strict response payload. Never passes raw model objects through.
  */
-export function mapHelperModelOutput(output: ChatHelperModelResponse): ChatHelperSuccessBody {
+export function mapHelperModelOutput(
+  output: ChatHelperModelResponse,
+  options?: HelperValidationOptions,
+): ChatHelperSuccessBody {
   const proposals: HelperProposal[] = [];
   const seenProposals = new Set<string>();
   let choices: HelperChoice[] | undefined;
@@ -118,13 +128,13 @@ export function mapHelperModelOutput(output: ChatHelperModelResponse): ChatHelpe
     if (!call || typeof call.name !== "string") continue;
     if (call.name === OFFER_CHOICES_TOOL_NAME) {
       if (!choices) {
-        const validated = validateHelperChoices(call.input);
+        const validated = validateHelperChoices(call.input, options);
         if (validated) choices = validated;
       }
       continue;
     }
     if (proposals.length >= MAX_PROPOSALS) continue;
-    const validated = validateHelperAction(call.name, call.input);
+    const validated = validateHelperAction(call.name, call.input, options);
     if (!validated.ok) continue;
     const key = `${validated.proposal.actionId}:${JSON.stringify(validated.proposal.params)}`;
     if (seenProposals.has(key)) continue;
@@ -154,7 +164,8 @@ export function mapHelperModelOutput(output: ChatHelperModelResponse): ChatHelpe
 export type ChatHelperDeps = {
   requireUser?: (req: NextRequest) => Promise<ChatAuthResult>;
   originAllowed?: (req: NextRequest) => boolean;
-  limiter?: ChatHelperRateLimiter;
+  audience?: ChatHelperAudience;
+  limiter?: AnyChatHelperRateLimiter;
   model?: ChatHelperModel;
 };
 
@@ -164,7 +175,8 @@ export async function handleChatHelperRequest(
 ): Promise<NextResponse> {
   const checkOrigin = deps.originAllowed ?? requestOriginAllowed;
   const checkUser = deps.requireUser ?? requireChatUser;
-  const limiter = deps.limiter ?? defaultChatHelperRateLimiter;
+  const audience = deps.audience ?? helperAudience();
+  const limiter = deps.limiter ?? defaultDbChatHelperRateLimiter;
   const model = deps.model ?? claudeChatHelperModel;
 
   try {
@@ -176,7 +188,14 @@ export async function handleChatHelperRequest(
     if (!auth.ok) {
       return helperJson({ ok: false, error: "unavailable" }, auth.status);
     }
-    if (!isChatAdmin(auth) || auth.apiToken || auth.agent || auth.access.botRooms) {
+    if (
+      !helperAllowedFor(audience, {
+        isAdmin: isChatAdmin(auth),
+        apiToken: auth.apiToken,
+        agent: auth.agent,
+        botRooms: auth.access.botRooms,
+      })
+    ) {
       return helperJson({ ok: false, error: "unavailable" }, 403);
     }
 
@@ -196,20 +215,22 @@ export async function handleChatHelperRequest(
       return helperJson({ ok: false, error: "unavailable" }, 400);
     }
 
-    const limit = limiter.checkAndConsume(auth.user.id);
+    const limit = await limiter.checkAndConsume(auth.user.id);
     if (!limit.ok) {
       return helperJson({ ok: false, error: "limit" }, 429);
     }
 
-    // Send only the system instructions, catalog tools, and conversation text to the model.
-    // Never include member name, email, id, room messages, or settings.
+    const allowedRooms = allowedChatRooms(auth.access);
+
+    // Send only the system instructions, catalog tools for this member's rooms, and conversation
+    // text to the model. Never include member name, email, id, room messages, or settings.
     const modelOutput = await model({
       system: CHAT_HELPER_SYSTEM_PROMPT,
-      tools: buildHelperTools(),
+      tools: buildHelperTools(allowedRooms),
       messages: validated.messages,
     });
 
-    return helperJson(mapHelperModelOutput(modelOutput), 200);
+    return helperJson(mapHelperModelOutput(modelOutput, { allowedRooms }), 200);
   } catch (error) {
     if (error instanceof ChatHelperModelError) {
       console.error("[api/chat/helper] model error", error.code, error.message);
