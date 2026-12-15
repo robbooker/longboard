@@ -1,0 +1,121 @@
+.container {
+  position: fixed;
+  right: max(20px, env(safe-area-inset-right));
+  /* Top right, under the header: never over the message box. */
+  top: calc(max(20px, env(safe-area-inset-top)) + 84px);
+  z-index: 84;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+  font-family: var(--chat-font-ui, system-ui, -apple-system, sans-serif);
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 10px 10px 12px;
+  border: 1px solid var(--chat-line);
+  border-left: 3px solid var(--chat-palm);
+  border-radius: 12px;
+  background: var(--chat-panel-raised, var(--chat-panel));
+  color: var(--chat-text);
+  box-shadow: 0 12px 32px var(--chat-shadow, rgba(0, 0, 0, 0.35));
+  pointer-events: auto;
+  box-sizing: border-box;
+  animation: toastEnter 180ms ease-out;
+}
+
+@keyframes toastEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.body:focus-visible,
+.close:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.title {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--chat-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.text {
+  display: block;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--chat-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.close {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--chat-muted);
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.close:hover {
+  background: var(--chat-palm-soft);
+  color: var(--chat-text);
+}
+
+@media (max-width: 600px) {
+  .container {
+    left: 12px;
+    right: 12px;
+    top: calc(max(12px, env(safe-area-inset-top)) + 64px);
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}

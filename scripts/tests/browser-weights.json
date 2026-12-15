@@ -94,6 +94,7 @@
 "chat-refresh": 5,
 "chat-reply-counts-hook": 5,
 "chat-reply-notifications": 50,
+"chat-toasts": 50,
 "chat-return-message": 55,
 "chat-rob-reaction": 5,
 "chat-rockwell-door": 45,

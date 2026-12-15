@@ -1,6 +1,7 @@
 import type { ChatRoom } from "./publicChat";
 import { isKnownChatReaction, type ChatReaction } from "./chatMessageReactions";
 import type { RoomNotifyLevels } from "./chatRoomNotify";
+import type { ToastPreferences } from "./chatToasts";
 export type ChatReactionNotification = {
   id: string;
   seq: number;
@@ -13,6 +14,7 @@ export type ChatReactionNotification = {
 } & ({ kind: "room"; room: ChatRoom } | { kind: "dm"; conversationId: string });
 export type ChatActivity = {
   replyNotifications?: boolean;
+  toastPreferences?: ToastPreferences;
   /** ROOM-NOTIFY: saved non-default room levels. Absent before that migration (setting hidden). */
   roomLevels?: RoomNotifyLevels;
   mentions: Array<{
@@ -122,7 +124,7 @@ export function boundChatActivity(data: ChatActivity): ChatActivity {
  * reaction (a reaction can be on a DM) and mark-all reads, and anything unknown, reload both.
  */
 export function chatReadTouchesDms(body: Record<string, unknown>) {
-  if (["room", "mention", "roomLevel", "preferences"].includes(body.kind as string)) return false;
+  if (["room", "mention", "roomLevel", "preferences", "toastPreferences"].includes(body.kind as string)) return false;
   if (body.kind === "visible") return (body.scope as { kind?: unknown } | null | undefined)?.kind !== "room";
   return true;
 }

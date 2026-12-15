@@ -1,13 +1,14 @@
 import {beforeEach,expect,it,vi} from 'vitest';
 import {NextRequest} from 'next/server';
-const mocks=vi.hoisted(()=>({auth:vi.fn(),rpc:vi.fn(),origin:vi.fn()}));
+const mocks=vi.hoisted(()=>({auth:vi.fn(),rpc:vi.fn(),from:vi.fn(),origin:vi.fn()}));
 vi.mock('@/lib/chatAuth',()=>({requireChatUser:mocks.auth}));
-vi.mock('@/lib/chatAdmin',()=>({createChatAdminClient:()=>({rpc:mocks.rpc}),requestOriginAllowed:mocks.origin}));
+vi.mock('@/lib/chatAdmin',()=>({createChatAdminClient:()=>({rpc:mocks.rpc,from:mocks.from}),requestOriginAllowed:mocks.origin}));
 import {GET,POST} from '@/app/api/chat/activity/route';
 import {activityMayUseRecent,forgetRecentActivity} from '@/lib/chatReads/activity';
 const id='10000000-0000-4000-8000-000000000001';
 const req=(body?:unknown)=>new NextRequest('https://example.test/api/chat/activity',body===undefined?{}:{method:'POST',body:JSON.stringify(body)});
-beforeEach(()=>{vi.restoreAllMocks();forgetRecentActivity(id);vi.clearAllMocks();mocks.origin.mockReturnValue(true);mocks.auth.mockResolvedValue({ok:true,user:{id},access:{longboard:true,boardroom:true,shortscout:false,admin:false}});mocks.rpc.mockResolvedValue({data:{mentionCount:2,dmCount:1},error:null});});
+const table={select:vi.fn(),eq:vi.fn(),maybeSingle:vi.fn(),upsert:vi.fn()};
+beforeEach(()=>{vi.restoreAllMocks();forgetRecentActivity(id);vi.clearAllMocks();mocks.origin.mockReturnValue(true);mocks.auth.mockResolvedValue({ok:true,user:{id},access:{longboard:true,boardroom:true,shortscout:false,admin:false}});mocks.rpc.mockResolvedValue({data:{mentionCount:2,dmCount:1},error:null});table.select.mockReturnValue(table);table.eq.mockReturnValue(table);table.maybeSingle.mockResolvedValue({data:null,error:null});table.upsert.mockResolvedValue({error:null});mocks.from.mockReturnValue(table);});
 it('requires authentication and rejects foreign origins',async()=>{
  mocks.auth.mockResolvedValue({ok:false,status:401,error:'unauthorized'});
  expect((await GET(req())).status).toBe(401);expect((await POST(req({kind:'all'}))).status).toBe(401);
@@ -89,4 +90,45 @@ it('does not keep a bell read that was in flight during a mark-read',async()=>{
  mocks.rpc.mockImplementation(async(name:string)=>{if(name==='chat_activity_inbox')await gate;return {data:{mentionCount:2},error:null};});
  const stale=GET(req());now+=5;await POST(req({kind:'all',mentionThrough:1,dmThrough:1}));release();await stale;
  mocks.rpc.mockClear();now+=5;await GET(req());expect(mocks.rpc).toHaveBeenCalledTimes(2);
+});
+it('returns default toastPreferences on GET when no row exists or the table read fails, and saved values when present',async()=>{
+ const defaultBody=await (await GET(req())).json();
+ expect(defaultBody.toastPreferences).toEqual({mentions:false,webinar:true});
+ expect(mocks.from).toHaveBeenCalledWith('chat_toast_preferences');
+
+ forgetRecentActivity(id);
+ table.maybeSingle.mockResolvedValueOnce({data:{mentions:true,webinar:false},error:null});
+ const savedBody=await (await GET(req())).json();
+ expect(savedBody.toastPreferences).toEqual({mentions:true,webinar:false});
+
+ forgetRecentActivity(id);
+ table.maybeSingle.mockResolvedValueOnce({data:null,error:{message:'relation does not exist'}});
+ const fallbackRes=await GET(req());
+ expect(fallbackRes.status).toBe(200);
+ expect((await fallbackRes.json()).toastPreferences).toEqual({mentions:false,webinar:true});
+});
+it('upserts valid toastPreferences patches and rejects invalid patches with 400',async()=>{
+ const res=await POST(req({kind:'toastPreferences',mentions:true}));
+ expect(res.status).toBe(200);
+ expect(mocks.from).toHaveBeenCalledWith('chat_toast_preferences');
+ expect(table.upsert).toHaveBeenCalledWith(
+  expect.objectContaining({account_id:id,mentions:true,updated_at:expect.any(String)}),
+  {onConflict:'account_id'},
+ );
+ expect(table.upsert.mock.calls[0][0]).not.toHaveProperty('webinar');
+
+ table.upsert.mockClear();
+ for(const bad of [
+  {kind:'toastPreferences'},
+  {kind:'toastPreferences',mentions:'true'},
+  {kind:'toastPreferences',webinar:1},
+  {kind:'toastPreferences',unknown:true},
+  {kind:'toastPreferences',mentions:true,account_id:'forged'},
+ ]){
+  expect((await POST(req(bad))).status,JSON.stringify(bad)).toBe(400);
+ }
+ expect(table.upsert).not.toHaveBeenCalled();
+
+ table.upsert.mockResolvedValueOnce({error:{message:'db error'}});
+ expect((await POST(req({kind:'toastPreferences',webinar:false}))).status).toBe(503);
 });

@@ -283,6 +283,7 @@ export const TESTS = [
   { name: 'chat-refresh', fixture: 'none' },
   { name: 'chat-reply-counts-hook', fixture: 'none' },
   { name: 'chat-reply-notifications' },
+  { name: 'chat-toasts' },
   { name: 'chat-reply-on-replies' },
   { name: 'chat-grouped-actions' },
   { name: 'chat-reply-path' },

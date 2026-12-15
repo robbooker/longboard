@@ -56,7 +56,15 @@ export function useChatActivity(memberId?: string) {
             const kept = previous.key === key ? previous.data : emptyChatActivity;
             return {
               key,
-              data: { ...result, mentions: kept.mentions, dms: kept.dms, reactions: kept.reactions ?? [] },
+              data: {
+                ...result,
+                mentions: kept.mentions,
+                dms: kept.dms,
+                reactions: kept.reactions ?? [],
+                ...(result.toastPreferences === undefined && kept.toastPreferences !== undefined
+                  ? { toastPreferences: kept.toastPreferences }
+                  : {}),
+              },
               error: "",
             };
           });

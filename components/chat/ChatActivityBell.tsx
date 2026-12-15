@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { isAnnouncementRoom, isRecordingRoom } from "@/lib/publicChat";
+import { isAnnouncementRoom, isRecordingRoom, type ChatRoom } from "@/lib/publicChat";
 import { STAGE_NOTICE_AUTHOR, isStageNoticeStoredAuthor, stageLiveLine, stageLiveNotice } from "@/lib/chatStageNotice";
 import { stageOpensInPlace, stageWatchClick, stageWatchLink } from "@/lib/chatStageWindow";
 import type { ChatActivity, ChatReactionNotification } from "@/lib/chatActivity";
+import { resolveToastPreferences } from "@/lib/chatToasts";
 import {
   holdUnreadNotifications,
   noHeldNotifications,
@@ -71,6 +72,16 @@ type BellProps = {
   error: string;
   read: (body: Record<string, unknown>) => Promise<void>;
 };
+/** Shared navigation actions used by both the activity bell and in-app toasts. */
+export function openChatMentionTarget(room: ChatRoom, messageId: string) {
+  window.location.href = `/chat?room=${room}#chat-message-${messageId}`;
+}
+export function openChatStageTarget(room: ChatRoom, messageId: string) {
+  window.location.href = `/chat?room=${room}&stage=1#chat-message-${messageId}`;
+}
+export function openChatDmTarget(conversationId: string) {
+  window.dispatchEvent(new CustomEvent("chat-open-dm", { detail: conversationId }));
+}
 /** One bell for chat activity; Features members also get their Product updates here (UI-MENUS). */
 export default function ChatActivityBell({
   productUpdates = false,
@@ -119,6 +130,7 @@ function Bell({ data, error, read, inbox }: BellProps & { inbox?: FeatureInbox }
   );
   const updates = inbox?.unread ?? 0;
   const total = data.mentionCount + data.dmCount + reactionCount + updates;
+  const toastPreferences = resolveToastPreferences(data.toastPreferences);
   useEffect(() => {
     if (!open) return;
     const outside = (e: PointerEvent) => {
@@ -269,6 +281,28 @@ function Bell({ data, error, read, inbox }: BellProps & { inbox?: FeatureInbox }
             Notify me when someone replies to a conversation I started or joined. This setting affects future
             alerts; existing alerts stay in your inbox.
           </p>
+          <fieldset className={styles.toastPreferences}>
+            <legend>Pop-up alerts</legend>
+            <label className={styles.preferences}>
+              <input
+                type="checkbox"
+                checked={toastPreferences.mentions}
+                disabled={busy}
+                onChange={(e) => void act({ kind: "toastPreferences", mentions: e.target.checked })}
+              />{" "}
+              Mentions and DMs from other rooms
+            </label>
+            <label className={styles.preferences}>
+              <input
+                type="checkbox"
+                checked={toastPreferences.webinar}
+                disabled={busy}
+                onChange={(e) => void act({ kind: "toastPreferences", webinar: e.target.checked })}
+              />{" "}
+              A webinar going live
+            </label>
+            <p>Small pop-ups inside the app while it is open.</p>
+          </fieldset>
           {items.map((item) => {
             if (item.kind === "mention") {
               const n = item.value;
@@ -314,7 +348,7 @@ function Bell({ data, error, read, inbox }: BellProps & { inbox?: FeatureInbox }
                           event.preventDefault();
                           if (!busy)
                             revisit(n.read === true, mark, () => {
-                              window.location.href = `/chat?room=${n.room}&stage=1#chat-message-${n.messageId}`;
+                              openChatStageTarget(n.room, n.messageId);
                             });
                           return;
                         }
@@ -330,7 +364,7 @@ function Bell({ data, error, read, inbox }: BellProps & { inbox?: FeatureInbox }
                       disabled={busy}
                       onClick={() =>
                         revisit(n.read === true, { kind: "mention", id: n.id, mentionThrough: n.seq }, () => {
-                          window.location.href = `/chat?room=${n.room}#chat-message-${n.messageId}`;
+                          openChatMentionTarget(n.room, n.messageId);
                         })
                       }
                     >
@@ -360,7 +394,7 @@ function Bell({ data, error, read, inbox }: BellProps & { inbox?: FeatureInbox }
                     onClick={() =>
                       revisit(dm.unread === 0, { kind: "dm", id: dm.id, dmThrough: dm.throughSeq }, () => {
                         setOpen(false);
-                        window.dispatchEvent(new CustomEvent("chat-open-dm", { detail: dm.id }));
+                        openChatDmTarget(dm.id);
                       })
                     }
                   >
@@ -392,10 +426,10 @@ function Bell({ data, error, read, inbox }: BellProps & { inbox?: FeatureInbox }
                   onClick={() =>
                     revisit(n.read === true, { kind: "reaction", id: n.id, reactionThrough: n.seq }, () => {
                       if (n.kind === "room")
-                        window.location.href = `/chat?room=${n.room}#chat-message-${n.messageId}`;
+                        openChatMentionTarget(n.room, n.messageId);
                       else {
                         setOpen(false);
-                        window.dispatchEvent(new CustomEvent("chat-open-dm", { detail: n.conversationId }));
+                        openChatDmTarget(n.conversationId);
                       }
                     })
                   }

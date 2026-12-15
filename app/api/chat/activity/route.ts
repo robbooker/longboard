@@ -5,6 +5,7 @@ import { CHAT_UUID } from "@/lib/chatMembers";
 import { forgetRecentActivity, readActivity } from "@/lib/chatReads/activity";
 import { parseChatRoom } from "@/lib/publicChat";
 import { parseRoomNotifyLevel } from "@/lib/chatRoomNotify";
+import { validToastPreferencePatch } from "@/lib/chatToasts";
 import { NextRequest, NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) =>
@@ -72,7 +73,10 @@ async function markRead(req: NextRequest, auth: Extract<ChatAuthResult, { ok: tr
       );
     return json({ ok: true });
   }
-  if (!body || !["mention", "room", "dm", "reaction", "all", "preferences", "roomLevel"].includes(body.kind))
+  if (
+    !body ||
+    !["mention", "room", "dm", "reaction", "all", "preferences", "toastPreferences", "roomLevel"].includes(body.kind)
+  )
     return json({ error: "Invalid action." }, 400);
   if (body.kind === "roomLevel") {
     // ROOM-NOTIFY: one row per changed room; "all" is the default, so it removes the row.
@@ -101,6 +105,21 @@ async function markRead(req: NextRequest, auth: Extract<ChatAuthResult, { ok: tr
       .from("chat_activity_preferences")
       .upsert({ account_id: auth.user.id, replies: body.replies }, { onConflict: "account_id" });
     return saved.error ? json({ error: "Could not save preferences." }, 503) : json({ ok: true });
+  }
+  if (body.kind === "toastPreferences") {
+    const { kind: _kind, ...rawPatch } = body;
+    void _kind;
+    const patch = validToastPreferencePatch(rawPatch);
+    if (!patch) return json({ error: "Choose at least one pop-up alert setting." }, 400);
+    const db = createChatAdminClient();
+    if (!db) return json({ error: "Notifications unavailable." }, 503);
+    const saved = await db
+      .from("chat_toast_preferences")
+      .upsert(
+        { account_id: auth.user.id, ...patch, updated_at: new Date().toISOString() },
+        { onConflict: "account_id" },
+      );
+    return saved.error ? json({ error: "Could not save pop-up alert preferences." }, 503) : json({ ok: true });
   }
   let rooms = allowedChatRooms(auth.access);
   if (body.kind === "room") {
