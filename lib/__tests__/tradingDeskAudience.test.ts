@@ -113,6 +113,10 @@ vi.mock("@/lib/tradeZeroRelay", async (importOriginal) => {
       note("locateAccept", params);
       return { ok: true, status: 200, data: { locateAcceptSent: "true" } };
     },
+    cancelTradeZeroLocateOffer: async (params: Record<string, unknown>) => {
+      note("locateCancel", params);
+      return { ok: true, status: 200, data: {} };
+    },
   };
 });
 
@@ -146,6 +150,7 @@ vi.mock("@/lib/tradeZeroLocateLog", () => ({
     },
     reserveAccept: async () => ({ status: "reserved", id: 2 }),
     releaseAccept: async () => "saved",
+    reserveCancel: async () => ({ status: "unavailable" }),
     updateLog: async () => "saved",
   },
 }));
@@ -163,6 +168,7 @@ import { GET as routesGET } from "@/app/api/trading-desk/tradezero/routes/route"
 import { POST as quotePOST } from "@/app/api/trading-desk/tradezero/locates/quote/route";
 import { POST as offersPOST } from "@/app/api/trading-desk/tradezero/locates/offers/route";
 import { POST as acceptPOST } from "@/app/api/trading-desk/tradezero/locates/accept/route";
+import { POST as locateCancelPOST } from "@/app/api/trading-desk/tradezero/locates/cancel/route";
 import { POST as inventoryPOST } from "@/app/api/trading-desk/tradezero/locates/inventory/route";
 import { chatAppsFor } from "@/lib/chatApps.server";
 import { CHAT_OWNER_ENV } from "@/lib/chatOwner";
@@ -285,6 +291,7 @@ const ROUTES: Array<{ name: string; refusal: number; call: () => Promise<Respons
   { name: "locate quote", refusal: 403, call: () => quotePOST(post("/api/trading-desk/tradezero/locates/quote")) },
   { name: "locate offers", refusal: 403, call: () => offersPOST(post("/api/trading-desk/tradezero/locates/offers")) },
   { name: "locate accept", refusal: 403, call: () => acceptPOST(post("/api/trading-desk/tradezero/locates/accept")) },
+  { name: "locate decline", refusal: 403, call: () => locateCancelPOST(post("/api/trading-desk/tradezero/locates/cancel")) },
   { name: "locate inventory", refusal: 403, call: () => inventoryPOST(post("/api/trading-desk/tradezero/locates/inventory")) },
 ];
 
@@ -552,7 +559,10 @@ describe("one member never reaches another member's connection, orders or locate
     const accept = await acceptPOST(post("/api/trading-desk/tradezero/locates/accept", { ...aliceClaim, quoteReqId: "q-ben", acceptId: "q-ben", shownPrice: "0.03" }));
     expect(accept.status).toBe(404);
     expect((await accept.json()).error).toBe("quote_not_found");
-    expect(calls().filter((c) => c.fn === "locateAccept" || c.fn === "locateHistory")).toEqual([]);
+    const decline = await locateCancelPOST(post("/api/trading-desk/tradezero/locates/cancel", { ...aliceClaim, quoteReqId: "q-ben" }));
+    expect(decline.status).toBe(404);
+    expect((await decline.json()).error).toBe("quote_not_found");
+    expect(calls().filter((c) => c.fn === "locateAccept" || c.fn === "locateCancel" || c.fn === "locateHistory")).toEqual([]);
     expectOnlyAlice();
   });
 
@@ -628,7 +638,7 @@ describe("F1 flood guard (a request rate per person, not a trading limit)", () =
     state.connections.set(ROB, connection(ROB, "sealed-rob", "ROB-1", "gen-rob"));
     state.connections.set(ADMIN, connection(ADMIN, "sealed-alice", "ALICE-1", "gen-alice"));
     const guarded = ROUTES.filter((r) => r.name !== "connect" && r.name !== "disconnect");
-    expect(guarded.length).toBe(13);
+    expect(guarded.length).toBe(14);
     for (const auth of [longboardMember, rob, otherAdmin]) {
       state.auth = auth;
       resetTradingDeskRateGuard();

@@ -9,7 +9,7 @@ import type {
   LocateQuoteOverallState,
   LocateRowStatus,
 } from "@/lib/tradeZeroLocates";
-import { TRADEZERO_SYMBOL_RE } from "@/lib/tradeZeroOrders";
+import { TRADEZERO_SYMBOL_RE, TRADING_DESK_SLOW_DOWN_CODE, TRADING_DESK_SLOW_DOWN_MESSAGE } from "@/lib/tradeZeroOrders";
 
 /** Mirrors LOCATE_MIN_QUANTITY in lib/tradeZeroLocates.ts (cross-checked in Vitest). */
 export const LOCATE_MIN_QUANTITY = 100;
@@ -1094,6 +1094,20 @@ export function classifyLocateCancelReply(params: {
       kind: "already_accepted",
       message: LOCATE_CANCEL_ALREADY_ACCEPTED_MESSAGE,
       offers,
+    };
+  }
+
+  // The server's flood guard (lib/tradeZeroRateGuard.ts) answered before the connection was read:
+  // nothing was sent, so Accept and Decline both stay, with the guard's one plain line.
+  if (body.error === TRADING_DESK_SLOW_DOWN_CODE) {
+    return {
+      kind: "error",
+      outcome: "not_sent",
+      error: TRADING_DESK_SLOW_DOWN_CODE,
+      message: TRADING_DESK_SLOW_DOWN_MESSAGE,
+      canAccept: true,
+      reconnect: false,
+      reconnectHint: null,
     };
   }
 

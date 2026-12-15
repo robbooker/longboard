@@ -58,7 +58,7 @@ try {
         if (await threadShown()) { await tap(`${thread} button[aria-label="Close replies"]`); await page.waitForFunction((s) => ![...document.querySelectorAll(s)].some((e) => e.getClientRects().length > 0), {}, thread); }
         await tap('button[aria-label="Back to all chats"]'); await pause(300);
       }
-      await tap(`nav a[href*="room=${slug}"]`);
+      await tap(`nav a[href*="room=${slug}"]:not([data-golive-row])`);
       await ready(ROOMS[slug]); await pause(1200 * scale);
     };
     const openThread = async (label, root) => {

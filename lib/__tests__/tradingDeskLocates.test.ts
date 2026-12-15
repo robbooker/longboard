@@ -911,6 +911,23 @@ describe("classifyLocateInventoryReply", () => {
 });
 
 describe("classifyLocateCancelReply", () => {
+  it("treats the flood guard's slow_down as nothing sent: one plain line, Accept and Decline both stay", () => {
+    expect(
+      classifyLocateCancelReply({
+        httpStatus: 429,
+        body: { ok: false, error: "slow_down", outcome: "not_sent", message: "Too many requests at once. Try again in a moment.", retryAfterSeconds: 1 },
+      }),
+    ).toEqual({
+      kind: "error",
+      outcome: "not_sent",
+      error: "slow_down",
+      message: "Too many requests at once. Try again in a moment.",
+      canAccept: true,
+      reconnect: false,
+      reconnectHint: null,
+    });
+  });
+
   it("classifies canceled, expired, rejected, already_accepted, reconnect, and failure replies", () => {
     const canceled = classifyLocateCancelReply({
       httpStatus: 200,

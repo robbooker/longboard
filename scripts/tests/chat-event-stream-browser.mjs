@@ -470,7 +470,7 @@ try{
   assert.equal(waits.length,1,`one wait, marked back: ${JSON.stringify(absence)}`);assert.ok(waits[0].v<2000,`the wait excludes the 2.5 s away: ${JSON.stringify(absence)}`);
   assert.ok(absence.every(r=>r.v<2000),`no raw age of the time away: ${JSON.stringify(absence)}`);
   await alice.evaluate(()=>{Object.defineProperty(document,'visibilityState',{value:'visible',configurable:true});Object.defineProperty(document,'hidden',{value:false,configurable:true});document.dispatchEvent(new Event('visibilitychange'));});
-  for(const target of ['main','social','main','social']){await alice.click(`a[href*="room=${target}"]`);await sleep(1500);}
+  for(const target of ['main','social','main','social']){await alice.click(`a[href*="room=${target}"]:not([data-golive-row])`);await sleep(1500);}
   await hideAgain();
   switches=(await drain()).filter(r=>r.m==='room_switch');
   assert.ok(switches.length>=3,`room switches recorded: ${JSON.stringify(switches)}`);

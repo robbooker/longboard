@@ -46,7 +46,7 @@ async function signIn(p,email){await p.setViewport({width:1440,height:1000});awa
 const phone=p=>p.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
 async function to(p,slug){
  const back='button[aria-label="Back to all chats"]';
- const link=`nav a[href*="room=${slug}"]`;
+ const link=`nav a[href*="room=${slug}"]:not([data-golive-row])`;
  await hydrated(p,back);
  await (await visibleEl(p,back)).tap();
  await hydrated(p,link);
