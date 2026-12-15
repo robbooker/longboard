@@ -22,6 +22,10 @@ let db, people;
 try { ({ db, people } = await import(target.href)); } finally { await unlink(target); }
 
 const one = async (sql, args = []) => (await db.query(sql, args)).rows[0];
+// Booker Bot DMs (20270104120000) redefines longboard_chat_dm_action later; that migration comes
+// off first so this one is the newest definition again. Its own test (chat-bot-dm-database.mjs)
+// covers it (the admin rule is kept there: its request is accepted at once).
+await db.exec(await readFile(`${root}supabase/rollbacks/20270104120000_chat_bot_dms.down.sql`, 'utf8'));
 let checks = 0;
 const eq = (a, b, m) => { assert.deepEqual(a, b, m); checks++; };
 const rejects = async (p, re, m) => { await assert.rejects(p, re, m); checks++; };

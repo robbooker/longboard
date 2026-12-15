@@ -394,4 +394,7 @@ export const TESTS = [
   { name: 'chat-feature-usage', env: ['deskStripOwner'], timeout: 360 },
   // Weekly Crossword app: play, Check/Reveal, reload persistence, Archive, and phone on-screen keyboard.
   { name: 'chat-crossword', timeout: 300 },
+  // Booker Bot DMs: the command-line tool, an unread DM with the bot label, the read-only line in
+  // place of the composer, member sends refused, a second note arriving, block/unblock, phone.
+  { name: 'chat-bot-dm', timeout: 420 },
 ];

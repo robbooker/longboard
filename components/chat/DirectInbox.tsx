@@ -58,6 +58,7 @@ import { useChatRefreshGuard } from "./hooks/useChatRefreshGuard";
 import VoiceRecorder from "./VoiceRecorder";
 import {
   canReply,
+  DM_ERRORS,
   type ChatMember,
   type DirectConversation,
   type DirectMessage,
@@ -87,6 +88,7 @@ import { useChatUpdates, useChatSelfName, useChatTimeZone } from "./ChatUpdates"
 import DirectAttachments from "./DirectAttachments";
 import styles from "./DirectInbox.module.css";
 import { AvatarBadge } from "./ChatAvatar";
+import { BotBadge } from "./MembershipBadges";
 import { PictureName } from "./MemberPictureView";
 import SendingMark from "./SendingMark";
 import ChatIcon from "./ChatIcon";
@@ -398,7 +400,9 @@ export default function DirectInbox({
   const dictation = useRef<ClarityDictateHandle>(null);
   const [dictating, setDictating] = useState(false);
   const clarity = useClarity(
-    active && !active.system && active.status === "accepted" && !recipient ? active.id : null,
+    active && !active.system && !active.otherBot && active.status === "accepted" && !recipient
+      ? active.id
+      : null,
     draft,
   );
   useChatRefreshGuard(
@@ -1334,7 +1338,9 @@ export default function DirectInbox({
             row,
             closed.blockedByMe
               ? "You blocked this member. No new messages can be sent."
-              : "Messaging is unavailable for this conversation.",
+              : closed.otherBot && !closed.unavailable
+                ? DM_ERRORS.bot_dm_read_only
+                : "Messaging is unavailable for this conversation.",
           );
         // Not in a fresh list at all: let the server say what happened to it (below).
         if (closed || !fresh) return { outcome: "skipped" };
@@ -2226,6 +2232,11 @@ export default function DirectInbox({
                       <AvatarBadge memberId={c.otherId} path={c.otherAvatar} px={22} />
                     </span>
                     <span className={styles.itemText}>{c.otherName}</span>
+                    {c.otherBot && (
+                      <span className={styles.itemBot}>
+                        <BotBadge memberships={["bot"]} />
+                      </span>
+                    )}
                   </span>
                   {c.unread > 0 && !c.unavailable ? (
                     <span className={styles.badge} aria-label={`${c.unread} unread messages or requests`}>
@@ -2267,7 +2278,8 @@ export default function DirectInbox({
     rowStatus = active?.status,
     rowUnavailable = active?.unavailable,
     rowOtherId = active?.otherId,
-    rowOtherAvatar = active?.otherAvatar;
+    rowOtherAvatar = active?.otherAvatar,
+    rowOtherBot = active?.otherBot;
   const rowConversation = useMemo(
     () =>
       rowId && rowStatus
@@ -2279,9 +2291,10 @@ export default function DirectInbox({
             unavailable: !!rowUnavailable,
             otherId: rowOtherId,
             otherAvatar: rowOtherAvatar,
+            otherBot: !!rowOtherBot,
           }
         : undefined,
-    [rowId, rowOtherName, rowSystem, rowStatus, rowUnavailable, rowOtherId, rowOtherAvatar],
+    [rowId, rowOtherName, rowSystem, rowStatus, rowUnavailable, rowOtherId, rowOtherAvatar, rowOtherBot],
   );
   const onMessageChanged = useCallback(
     (updated: DirectMessage) => {
@@ -2386,6 +2399,7 @@ export default function DirectInbox({
                       path: own ? undefined : rowConversation?.otherAvatar,
                       name: name ?? "Member",
                       colorKey: (own ? member.id : rowConversation?.otherId) ?? name ?? "Member",
+                      bot: !own && Boolean(rowConversation?.otherBot),
                     }}
                   >
                     <AvatarBadge
@@ -2396,6 +2410,7 @@ export default function DirectInbox({
                     />
                     <span>{name}</span>
                   </PictureName>
+                  {!own && !continued && rowConversation?.otherBot && <BotBadge memberships={["bot"]} />}
                   <time dateTime={message.created_at} title={chatTimestampTitle(message.created_at, timeZone)}>
                     {chatTimestamp(message.created_at, undefined, timeZone ? { timeZone } : undefined)}
                     {message.edited_at && !message.deleted_at ? " · edited" : ""}
@@ -2738,6 +2753,11 @@ export default function DirectInbox({
           {active?.system && (
             <p className={styles.banner}>
               Private summaries for you. Use /summary in a room to request another.
+            </p>
+          )}
+          {!recipient && active?.otherBot && !active.unavailable && (
+            <p className={styles.banner} data-bot-dm-readonly>
+              Booker Bot sends updates here and can&apos;t read replies. To ask it something, use the ? button.
             </p>
           )}
           {report !== null ? (
