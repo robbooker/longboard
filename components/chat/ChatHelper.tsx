@@ -576,12 +576,12 @@ export default function ChatHelper({
         {isSheet ? <div className={styles.grab} aria-hidden="true" /> : null}
         <header className={styles.header}>
           <h2 id={headingId} className={styles.title}>
-            Chat helper
+            Booker Bot
           </h2>
           <button
             type="button"
             className={styles.close}
-            aria-label="Close chat helper"
+            aria-label="Close Booker Bot"
             onClick={closePanel}
           >
             ×
@@ -591,7 +591,7 @@ export default function ChatHelper({
         <div ref={listRef} className={styles.messages} aria-live="polite">
           {turns.length === 0 ? (
             <p className={styles.empty}>
-              Ask how to switch views, change your theme, open a room, or find settings.
+              Hi, I&apos;m Booker Bot. Ask about upcoming webinars, switching views, changing your theme, opening a room, or finding settings.
             </p>
           ) : null}
 
@@ -656,7 +656,7 @@ export default function ChatHelper({
 
                   {turn.choices && turn.choices.length > 0 ? (
                     <>
-                      <div className={styles.choices} role="group" aria-label="Helper options">
+                      <div className={styles.choices} role="group" aria-label="Booker Bot options">
                         {turn.choices.map((choice, index) => (
                           <button
                             key={`${turn.id}-c-${index}`}
@@ -720,8 +720,8 @@ export default function ChatHelper({
             className={styles.input}
             value={draft}
             maxLength={MAX_INPUT_LENGTH}
-            placeholder="Ask about chat..."
-            aria-label="Ask the chat helper"
+            placeholder="Ask Booker Bot..."
+            aria-label="Ask Booker Bot"
             onChange={(event) => setDraft(event.target.value)}
           />
           <button
