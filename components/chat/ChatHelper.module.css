@@ -281,6 +281,41 @@
   line-height: 1.35;
 }
 
+.notSentNote {
+  align-self: flex-end;
+}
+
+.errorRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.retryRow {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.errorText {
+  margin: 0;
+  flex: 1 1 180px;
+}
+
+.noButton.retryButton {
+  flex: 0 0 auto;
+}
+
+.noButton.retryButton[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.noButton.retryButton[aria-disabled="true"]:hover {
+  border-color: var(--chat-line);
+}
+
 .form {
   display: flex;
   align-items: center;
@@ -348,5 +383,9 @@
   .noButton,
   .choiceButton {
     min-height: 40px;
+  }
+
+  .noButton.retryButton {
+    min-height: 44px;
   }
 }

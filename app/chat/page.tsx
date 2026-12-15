@@ -3,6 +3,7 @@ import { CHAT_COLUMN_WIDTHS_SCRIPT } from "@/lib/chatColumnWidths";
 import { allowedChatRooms, canCreateChatPolls, canUploadChatAttachments, canUseChatAi, canUseDirectMessages } from "@/lib/chatAccess";
 import { canLinkShortScout, hasShortScoutSignIn, requireChatUser } from "@/lib/chatAuth";
 import { isChatAdmin } from "@/lib/chatRole";
+import { helperAllowedFor, helperAudience } from "@/lib/chatHelperAudience";
 import { stageModeAllowed } from "@/lib/chatStageMode";
 import { stageVideoConfig } from "@/lib/chatStageVideo";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
@@ -141,7 +142,13 @@ export default async function ChatPage({
         canLinkShortScout={canLinkShortScout(auth)}
         hasShortScoutSignIn={hasShortScoutSignIn(auth)}
         isAdmin={isChatAdmin(auth)}
-        helperOn={process.env.CHAT_HELPER === "on"}
+        helperOn={helperAllowedFor(helperAudience(), {
+          isAdmin: isChatAdmin(auth),
+          canUseAi: canUseChatAi(auth.access),
+          apiToken: auth.apiToken,
+          agent: auth.agent,
+          botRooms: auth.access.botRooms,
+        })}
         // #501: opening stage mode at any time (the preview) and starting live video are for admins.
         stageMode={stageModeAllowed(isChatAdmin(auth))}
         // #502: live video is set up (LiveKit). Only then does a page ask whether its room is live;
