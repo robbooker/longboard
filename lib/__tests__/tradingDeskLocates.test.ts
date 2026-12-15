@@ -6,6 +6,12 @@ import {
 } from "@/lib/tradeZeroLocates";
 import {
   LOCATE_ACCEPT_UNCONFIRMED_MESSAGE,
+  LOCATE_CANCEL_ACCEPT_ATTEMPTED_MESSAGE,
+  LOCATE_CANCEL_ALREADY_ACCEPTED_MESSAGE,
+  LOCATE_CANCEL_FAILED_MESSAGE,
+  LOCATE_CANCEL_REFUSED_MESSAGE,
+  LOCATE_CANCEL_UNCONFIRMED_MESSAGE,
+  LOCATE_DECLINED_MESSAGE,
   LOCATE_FETCH_TIMEOUT_MS,
   LOCATE_MIN_QUANTITY,
   LOCATE_OFFER_EXPIRY_SECONDS,
@@ -20,6 +26,7 @@ import {
   LOCATE_UNREADABLE_REPLY_MESSAGE,
   applyLocateOfferPatch,
   classifyLocateAcceptReply,
+  classifyLocateCancelReply,
   classifyLocateInventoryReply,
   classifyLocateOffersReply,
   classifyLocateQuoteReply,
@@ -898,6 +905,153 @@ describe("classifyLocateInventoryReply", () => {
       expect(classifyLocateInventoryReply({ httpStatus: 200, body: bad })).toEqual({
         kind: "unreadable",
         message: LOCATE_UNREADABLE_REPLY_MESSAGE,
+      });
+    }
+  });
+});
+
+describe("classifyLocateCancelReply", () => {
+  it("classifies canceled, expired, rejected, already_accepted, reconnect, and failure replies", () => {
+    const canceled = classifyLocateCancelReply({
+      httpStatus: 200,
+      body: {
+        ok: true,
+        status: "canceled",
+        quoteReqId: "rbl-1",
+        offers: [
+          makeOffer({ id: "rbl-1.SU", status: "canceled", rawStatus: 52, text: "Quote canceled." }),
+          makeOffer({ id: "rbl-1", status: "canceled", rawStatus: 52, text: "Quote canceled." }),
+        ],
+      },
+    });
+    expect(canceled.kind).toBe("canceled");
+    if (canceled.kind === "canceled") {
+      expect(canceled.message).toBe(LOCATE_DECLINED_MESSAGE);
+      expect(canceled.offers.map((o) => o.id)).toEqual(["rbl-1", "rbl-1.SU"]);
+    }
+
+    const expired = classifyLocateCancelReply({
+      httpStatus: 200,
+      body: {
+        ok: true,
+        status: "expired",
+        quoteReqId: "rbl-2",
+        offers: [makeOffer({ id: "rbl-2", status: "expired", rawStatus: 67 })],
+      },
+    });
+    expect(expired).toMatchObject({ kind: "expired", quoteReqId: "rbl-2" });
+
+    const already = classifyLocateCancelReply({
+      httpStatus: 409,
+      body: {
+        ok: false,
+        outcome: "already_accepted",
+        error: "already_accepted",
+        offerStatus: "filled",
+        offers: [makeOffer({ id: "rbl-3", status: "filled", rawStatus: 50 })],
+        message: LOCATE_CANCEL_ALREADY_ACCEPTED_MESSAGE,
+      },
+    });
+    expect(already).toMatchObject({
+      kind: "already_accepted",
+      message: LOCATE_CANCEL_ALREADY_ACCEPTED_MESSAGE,
+    });
+
+    const reconn = classifyLocateCancelReply({
+      httpStatus: 401,
+      body: {
+        ok: false,
+        outcome: "not_sent",
+        error: "reconnect_required",
+        reconnect: true,
+        canAccept: true,
+        message: LOCATE_CANCEL_FAILED_MESSAGE,
+      },
+    });
+    expect(reconn).toEqual({
+      kind: "error",
+      outcome: "not_sent",
+      error: "reconnect_required",
+      message: LOCATE_CANCEL_FAILED_MESSAGE,
+      canAccept: true,
+      reconnect: true,
+      reconnectHint: LOCATE_RECONNECT_HINT,
+    });
+
+    // "Nothing was charged" can never be reported while any row of the quote is Filled, even if the
+    // server reply claimed canceled (for example one half of a pair Filled and the other Canceled).
+    const mixed = classifyLocateCancelReply({
+      httpStatus: 200,
+      body: {
+        ok: true,
+        status: "canceled",
+        quoteReqId: "rbl-4",
+        offers: [
+          makeOffer({ id: "rbl-4", status: "filled", rawStatus: 50 }),
+          makeOffer({ id: "rbl-4.SU", status: "canceled", rawStatus: 52 }),
+        ],
+      },
+    });
+    expect(mixed).toMatchObject({ kind: "already_accepted", message: LOCATE_CANCEL_ALREADY_ACCEPTED_MESSAGE });
+
+    // A "canceled" reply whose rows do not show Canceled is not trusted.
+    expect(
+      classifyLocateCancelReply({
+        httpStatus: 200,
+        body: {
+          ok: true,
+          status: "canceled",
+          quoteReqId: "rbl-5",
+          offers: [makeOffer({ id: "rbl-5", status: "offered", rawStatus: 65 })],
+        },
+      }),
+    ).toMatchObject({ kind: "error", canAccept: false, message: LOCATE_CANCEL_UNCONFIRMED_MESSAGE });
+
+    // TradeZero definitely refused the decline (server says Accept can still be sent): both buttons.
+    expect(
+      classifyLocateCancelReply({
+        httpStatus: 400,
+        body: { ok: false, outcome: "rejected", error: "bad_request", canAccept: true, message: "x" },
+      }),
+    ).toMatchObject({ kind: "error", canAccept: true, message: LOCATE_CANCEL_REFUSED_MESSAGE });
+
+    // The decline may have reached TradeZero: Accept must not be offered, whatever the outcome label.
+    for (const body of [
+      { ok: false, outcome: "not_confirmed", error: "not_confirmed", canAccept: false },
+      { ok: false, outcome: "rejected", error: "locate_rejected", canAccept: false },
+      { ok: false, outcome: "not_sent", error: "relay_not_configured", canAccept: false },
+      { ok: false, outcome: "not_sent", error: "decline_in_progress", canAccept: false },
+      { ok: false, outcome: "rejected", error: "bad_request" },
+    ]) {
+      expect(classifyLocateCancelReply({ httpStatus: 504, body })).toMatchObject({
+        kind: "error",
+        canAccept: false,
+        message: LOCATE_CANCEL_UNCONFIRMED_MESSAGE,
+      });
+    }
+
+    // A refusal by the route itself (never reached the decline code) leaves Accept as it was.
+    for (const [httpStatus, error] of [[401, "unauthorized"], [403, "forbidden"], [404, "not_found"], [400, "invalid_json"]] as const) {
+      expect(classifyLocateCancelReply({ httpStatus, body: { error } })).toMatchObject({
+        kind: "error",
+        canAccept: true,
+        message: LOCATE_CANCEL_FAILED_MESSAGE,
+      });
+    }
+
+    // Accept already pressed (not confirmed Filled): the decline was not sent, said plainly.
+    expect(
+      classifyLocateCancelReply({
+        httpStatus: 409,
+        body: { ok: false, outcome: "not_sent", error: "accept_attempted", message: "x" },
+      }),
+    ).toMatchObject({ kind: "error", error: "accept_attempted", message: LOCATE_CANCEL_ACCEPT_ATTEMPTED_MESSAGE });
+
+    for (const bad of [null, {}, { ok: true, status: "mystery", quoteReqId: "rbl-1", offers: [] }, { ok: false }]) {
+      expect(classifyLocateCancelReply({ httpStatus: 502, body: bad })).toMatchObject({
+        kind: "error",
+        canAccept: false,
+        message: LOCATE_CANCEL_UNCONFIRMED_MESSAGE,
       });
     }
   });

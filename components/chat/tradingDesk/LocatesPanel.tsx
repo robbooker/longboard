@@ -9,6 +9,10 @@ import type { LocateInventoryRow, LocateOfferRow } from "@/lib/tradeZeroLocates"
 import {
   LOCATE_ACCEPT_UNCONFIRMED_MESSAGE,
   LOCATE_API_ENDPOINTS,
+  LOCATE_CANCEL_NO_ANSWER_VIEW,
+  LOCATE_CANCEL_TIMEOUT_MS,
+  LOCATE_DECLINED_MESSAGE,
+  LOCATE_DECLINING_MESSAGE,
   LOCATE_FETCH_TIMEOUT_MS,
   LOCATE_LIVE_ONLY_MESSAGE,
   LOCATE_MIN_QUANTITY,
@@ -18,6 +22,7 @@ import {
   LOCATE_POLL_MAX_DURATION_MS,
   applyLocateOfferPatch,
   classifyLocateAcceptReply,
+  classifyLocateCancelReply,
   classifyLocateInventoryReply,
   classifyLocateOffersReply,
   classifyLocateQuoteReply,
@@ -155,6 +160,10 @@ export default function LocatesPanel({
 
   const [confirmAccept, setConfirmAccept] = useState<LocateAcceptConfirmation | null>(null);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
+  const [declining, setDeclining] = useState(false);
+  // Quote whose decline may have reached TradeZero without being confirmed. The server will refuse
+  // an Accept for it, so Accept is not offered again; only "Decline again".
+  const [declineUnconfirmedFor, setDeclineUnconfirmedFor] = useState<string | null>(null);
   const [quoteBanner, setQuoteBanner] = useState<QuoteBanner | null>(null);
 
   const [inventory, setInventory] = useState<LocateInventoryRow[]>([]);
@@ -172,10 +181,16 @@ export default function LocatesPanel({
   const lastFillSeqRef = useRef<number>(0);
   const quoteInFlightRef = useRef(false);
   const acceptInFlightRef = useRef(false);
+  const declineInFlightRef = useRef(false);
+  const activeQuoteReqIdRef = useRef<string | null>(null);
+  activeQuoteReqIdRef.current = activeQuote?.quoteReqId ?? null;
+  const offersRef = useRef<LocateOfferRow[]>(offers);
+  offersRef.current = offers;
   const pollSessionRef = useRef(0);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollDeadlineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quoteAbortRef = useRef<AbortController | null>(null);
+  const cancelAbortRef = useRef<AbortController | null>(null);
   const pollAbortRef = useRef<AbortController | null>(null);
   const inventoryAbortRef = useRef<AbortController | null>(null);
   const inventorySeqRef = useRef(0);
@@ -259,6 +274,7 @@ export default function LocatesPanel({
         pollDeadlineTimerRef.current = null;
       }
       quoteAbortRef.current?.abort();
+      cancelAbortRef.current?.abort();
       pollAbortRef.current?.abort();
       inventoryAbortRef.current?.abort();
     };
@@ -269,10 +285,14 @@ export default function LocatesPanel({
   useEffect(() => {
     stopPolling();
     quoteAbortRef.current?.abort();
+    cancelAbortRef.current?.abort();
     inventoryAbortRef.current?.abort();
     quoteInFlightRef.current = false;
+    declineInFlightRef.current = false;
 
     setQuoting(false);
+    setDeclining(false);
+    setDeclineUnconfirmedFor(null);
     setActiveQuote(null);
     setOffers([]);
     setHasPendingSibling(false);
@@ -483,7 +503,7 @@ export default function LocatesPanel({
 
   const handleQuoteSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!isLive || quoteInFlightRef.current || acceptInFlightRef.current) return;
+    if (!isLive || quoteInFlightRef.current || acceptInFlightRef.current || declineInFlightRef.current) return;
 
     const validated = validateLocateFormInput({ symbol, shares });
     if (!validated.ok) {
@@ -494,11 +514,14 @@ export default function LocatesPanel({
     setValidationError(null);
     stopPolling();
     quoteAbortRef.current?.abort();
+    cancelAbortRef.current?.abort();
     const controller = new AbortController();
     quoteAbortRef.current = controller;
 
     quoteInFlightRef.current = true;
     setQuoting(true);
+    setDeclining(false);
+    setDeclineUnconfirmedFor(null);
     setActiveQuote(null);
     setOffers([]);
     setHasPendingSibling(false);
@@ -585,7 +608,7 @@ export default function LocatesPanel({
   };
 
   const handleConfirmAccept = async (target: LocateAcceptConfirmation) => {
-    if (acceptInFlightRef.current) return;
+    if (acceptInFlightRef.current || declineInFlightRef.current) return;
     const checked = reconcileLocateAcceptConfirmation(target, {
       accountId,
       generation,
@@ -753,6 +776,112 @@ export default function LocatesPanel({
     }
   };
 
+  const handleDecline = async () => {
+    if (declineInFlightRef.current || acceptInFlightRef.current || !activeQuote || activeQuote.attemptUsed) {
+      return;
+    }
+    const liveOffers = offers.filter((row) => row.status === "offered" && !locallyExpiredIds.has(row.id));
+    if (liveOffers.length === 0) return;
+
+    const targetAccountId = accountId;
+    const targetGeneration = generation;
+    const targetQuoteReqId = activeQuote.quoteReqId;
+
+    declineInFlightRef.current = true;
+    setDeclining(true);
+    setConfirmAccept(null);
+    setQuoteBanner(null);
+    stopPolling();
+
+    cancelAbortRef.current?.abort();
+    const controller = new AbortController();
+    cancelAbortRef.current = controller;
+
+    const isStillCurrent = () =>
+      !controller.signal.aborted &&
+      mountedRef.current &&
+      currentAccountIdRef.current === targetAccountId &&
+      currentGenerationRef.current === targetGeneration &&
+      activeQuoteReqIdRef.current === targetQuoteReqId;
+
+    let shouldResumePolling = false;
+    try {
+      const fetched = await postJsonWithTimeout(
+        LOCATE_API_ENDPOINTS.cancel,
+        {
+          accountId: targetAccountId,
+          generation: targetGeneration,
+          quoteReqId: targetQuoteReqId,
+        },
+        controller,
+        LOCATE_CANCEL_TIMEOUT_MS,
+      );
+      if (!fetched.ok) {
+        if (fetched.aborted || !isStillCurrent()) return;
+        // No answer (network failure or timeout): the decline may have been sent.
+        setDeclineUnconfirmedFor(targetQuoteReqId);
+        setQuoteBanner({
+          kind: "error",
+          outcome: "network",
+          message: LOCATE_CANCEL_NO_ANSWER_VIEW.message,
+        });
+        shouldResumePolling = offersRef.current.some((row) => row.status === "offered");
+        return;
+      }
+
+      const res = fetched.response;
+      const body = await res.json().catch(() => null);
+      if (!isStillCurrent()) return;
+
+      const classified = classifyLocateCancelReply({ httpStatus: res.status, body });
+
+      if (classified.kind === "canceled" || classified.kind === "expired" || classified.kind === "rejected") {
+        setOffers(classified.offers);
+        setOfferedCountdowns({});
+        setQuoteBanner(null);
+        return;
+      }
+
+      if (classified.kind === "already_accepted") {
+        if (classified.offers) {
+          setOffers(classified.offers);
+        }
+        setOfferedCountdowns({});
+        setActiveQuote((prev) =>
+          prev && prev.quoteReqId === targetQuoteReqId ? { ...prev, attemptUsed: true } : prev,
+        );
+        setQuoteBanner({
+          kind: "error",
+          outcome: "already_accepted",
+          message: classified.message,
+        });
+        void fetchInventory();
+        onChanged();
+        return;
+      }
+
+      if (!classified.canAccept) setDeclineUnconfirmedFor(targetQuoteReqId);
+      setQuoteBanner({
+        kind: "error",
+        outcome: classified.outcome,
+        message: classified.message,
+        reconnectHint: classified.reconnectHint,
+      });
+      shouldResumePolling = offersRef.current.some((row) => row.status === "offered");
+    } finally {
+      if (cancelAbortRef.current === controller) {
+        cancelAbortRef.current = null;
+      }
+      declineInFlightRef.current = false;
+      if (mountedRef.current) {
+        setDeclining(false);
+        if (shouldResumePolling && isStillCurrent()) {
+          startPolling(targetQuoteReqId);
+        }
+      }
+    }
+  };
+
   if (!isLive) {
     return (
       <section ref={sectionRef} className={styles.panel} aria-labelledby="desk-locates" data-desk-locates>
@@ -769,6 +898,11 @@ export default function LocatesPanel({
   }
 
   const showPendingSiblingPlaceholder = hasPendingSibling && offers.length < 2;
+  const firstOfferedId = offers.find((row) => row.status === "offered")?.id ?? null;
+  // "Declined. Nothing was charged." must never show while any row of this quote is Filled
+  // (accepting one half of a two-row pair can leave the other half Canceled).
+  const quoteHasFill = offers.some((row) => row.status === "filled");
+  const acceptBlocked = activeQuote !== null && declineUnconfirmedFor === activeQuote.quoteReqId;
 
   return (
     <section ref={sectionRef} className={styles.panel} aria-labelledby="desk-locates" data-desk-locates>
@@ -820,7 +954,7 @@ export default function LocatesPanel({
             <button
               type="submit"
               className={styles.reviewBtn}
-              disabled={quoting || acceptingId !== null}
+              disabled={quoting || acceptingId !== null || declining}
               data-locates-quote
             >
               {quoting ? "Quoting…" : "Get quote"}
@@ -881,6 +1015,9 @@ export default function LocatesPanel({
                       row={row}
                       activeQuote={activeQuote}
                       isOffered={isOffered}
+                      showDecline={row.id === firstOfferedId}
+                      quoteHasFill={quoteHasFill}
+                      acceptBlocked={acceptBlocked}
                       countdown={countdown}
                       locallyExpired={locallyExpired}
                       displayStatus={displayStatus}
@@ -888,8 +1025,17 @@ export default function LocatesPanel({
                       activeConfirm={activeConfirm}
                       isAccepting={isAccepting}
                       anyAccepting={acceptingId !== null}
+                      declining={declining}
                       onOpenConfirm={() => {
-                        if (row.pricePerShare === null || locallyExpired || activeQuote.attemptUsed) return;
+                        if (
+                          row.pricePerShare === null ||
+                          locallyExpired ||
+                          activeQuote.attemptUsed ||
+                          declining ||
+                          acceptBlocked
+                        ) {
+                          return;
+                        }
                         setConfirmAccept({
                           accountId,
                           generation,
@@ -903,6 +1049,7 @@ export default function LocatesPanel({
                       }}
                       onCancelConfirm={() => setConfirmAccept(null)}
                       onConfirm={(target) => void handleConfirmAccept(target)}
+                      onDecline={() => void handleDecline()}
                     />
                   );
                 })}
@@ -1033,6 +1180,9 @@ function FragmentOfferRows({
   row,
   activeQuote,
   isOffered,
+  showDecline,
+  quoteHasFill,
+  acceptBlocked,
   countdown,
   locallyExpired,
   displayStatus,
@@ -1040,13 +1190,18 @@ function FragmentOfferRows({
   activeConfirm,
   isAccepting,
   anyAccepting,
+  declining,
   onOpenConfirm,
   onCancelConfirm,
   onConfirm,
+  onDecline,
 }: {
   row: LocateOfferRow;
   activeQuote: ActiveQuote;
   isOffered: boolean;
+  showDecline: boolean;
+  quoteHasFill: boolean;
+  acceptBlocked: boolean;
   countdown: { secondsLeft: number; expired: boolean; showCountdown: boolean; label: string | null } | null;
   locallyExpired: boolean;
   displayStatus: string;
@@ -1054,11 +1209,16 @@ function FragmentOfferRows({
   activeConfirm: LocateAcceptConfirmation | null;
   isAccepting: boolean;
   anyAccepting: boolean;
+  declining: boolean;
   onOpenConfirm: () => void;
   onCancelConfirm: () => void;
   onConfirm: (target: LocateAcceptConfirmation) => void;
+  onDecline: () => void;
 }) {
   const canShowAccept = isOffered && !activeQuote.attemptUsed;
+  const isCanceled = row.status === "canceled" && !quoteHasFill;
+  const showAcceptBtn = canShowAccept && !acceptBlocked;
+  const hasActionContent = (canShowAccept && (showAcceptBtn || showDecline)) || isCanceled;
 
   return (
     <>
@@ -1078,17 +1238,25 @@ function FragmentOfferRows({
             <span className={styles.status} data-locate-status={displayStatusKey}>
               {displayStatus}
             </span>
-            {isOffered && countdown?.showCountdown && countdown.label && (
+            {isOffered && declining ? (
+              <span className={styles.muted} role="status" data-locates-declining={row.id}>
+                {LOCATE_DECLINING_MESSAGE}
+              </span>
+            ) : isOffered && countdown?.showCountdown && countdown.label ? (
               <span className={`${styles.num} ${styles.muted}`} data-locates-countdown={row.id}>
                 {countdown.label}
               </span>
-            )}
+            ) : null}
           </span>
         </td>
-        <td className={`${styles.right} ${styles.locatesActionTd}${canShowAccept ? "" : ` ${styles.locatesActionEmpty}`}`}>
-          {!canShowAccept ? (
+        <td className={`${styles.right} ${styles.locatesActionTd}${hasActionContent ? "" : ` ${styles.locatesActionEmpty}`}`}>
+          {isCanceled ? (
+            <span className={styles.locatesDeclinedNote} role="status" data-locates-declined={row.id}>
+              {LOCATE_DECLINED_MESSAGE}
+            </span>
+          ) : !canShowAccept || (!showAcceptBtn && !showDecline) ? (
             <span className={styles.muted}>—</span>
-          ) : activeConfirm ? (
+          ) : activeConfirm && showAcceptBtn ? (
             <span
               className={styles.confirmInline}
               role="group"
@@ -1104,7 +1272,7 @@ function FragmentOfferRows({
               <button
                 type="button"
                 className={styles.cancelConfirmBtn}
-                disabled={anyAccepting || locallyExpired}
+                disabled={anyAccepting || locallyExpired || declining}
                 onClick={() => onConfirm(activeConfirm)}
                 data-locates-accept-confirm={row.id}
               >
@@ -1113,7 +1281,7 @@ function FragmentOfferRows({
               <button
                 type="button"
                 className={styles.inlineBtn}
-                disabled={anyAccepting}
+                disabled={anyAccepting || declining}
                 onClick={onCancelConfirm}
                 data-locates-accept-back={row.id}
               >
@@ -1121,19 +1289,35 @@ function FragmentOfferRows({
               </button>
             </span>
           ) : (
-            <button
-              type="button"
-              className={styles.locatesAcceptBtn}
-              disabled={locallyExpired || row.pricePerShare === null || anyAccepting}
-              onClick={onOpenConfirm}
-              data-locates-accept={row.id}
-            >
-              Accept
-            </button>
+            <span className={styles.locatesActionGroup}>
+              {showAcceptBtn && (
+                <button
+                  type="button"
+                  className={styles.locatesAcceptBtn}
+                  disabled={locallyExpired || row.pricePerShare === null || anyAccepting || declining}
+                  onClick={onOpenConfirm}
+                  data-locates-accept={row.id}
+                >
+                  Accept
+                </button>
+              )}
+              {showDecline && (
+                <button
+                  type="button"
+                  className={styles.locatesDeclineBtn}
+                  disabled={locallyExpired || anyAccepting || declining}
+                  onClick={onDecline}
+                  aria-label={`Decline this locate offer for ${activeQuote.symbol}`}
+                  data-locates-decline={row.id}
+                >
+                  {acceptBlocked ? "Decline again" : "Decline"}
+                </button>
+              )}
+            </span>
           )}
         </td>
       </tr>
-      {row.text && (
+      {row.text && !isCanceled && (
         <tr className={styles.locatesReasonRow}>
           <td colSpan={6}>
             <span className={styles.locatesReasonText} data-locates-reason>

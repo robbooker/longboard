@@ -20,6 +20,7 @@ const {
   readInventoryMock,
   requestQuoteMock,
   acceptOfferMock,
+  cancelOfferMock,
   logStoreMock,
 } = vi.hoisted(() => ({
   requireChatUserMock: vi.fn(),
@@ -32,11 +33,13 @@ const {
   readInventoryMock: vi.fn(),
   requestQuoteMock: vi.fn(),
   acceptOfferMock: vi.fn(),
+  cancelOfferMock: vi.fn(),
   logStoreMock: {
     reserveQuote: vi.fn(),
     findQuote: vi.fn(),
     reserveAccept: vi.fn(),
     releaseAccept: vi.fn(),
+    reserveCancel: vi.fn(),
     updateLog: vi.fn(),
   },
 }));
@@ -66,6 +69,7 @@ vi.mock("@/lib/tradeZeroRelay", () => ({
   readTradeZeroLocateInventory: (...args: unknown[]) => readInventoryMock(...args),
   requestTradeZeroLocateQuote: (...args: unknown[]) => requestQuoteMock(...args),
   acceptTradeZeroLocateOffer: (...args: unknown[]) => acceptOfferMock(...args),
+  cancelTradeZeroLocateOffer: (...args: unknown[]) => cancelOfferMock(...args),
 }));
 
 vi.mock("@/lib/tradeZeroLocateLog", () => ({
@@ -75,6 +79,7 @@ vi.mock("@/lib/tradeZeroLocateLog", () => ({
 import { POST as quotePOST } from "@/app/api/trading-desk/tradezero/locates/quote/route";
 import { POST as offersPOST } from "@/app/api/trading-desk/tradezero/locates/offers/route";
 import { POST as acceptPOST } from "@/app/api/trading-desk/tradezero/locates/accept/route";
+import { POST as cancelPOST } from "@/app/api/trading-desk/tradezero/locates/cancel/route";
 import { POST as inventoryPOST } from "@/app/api/trading-desk/tradezero/locates/inventory/route";
 import { clearLocateHistoryCache } from "@/lib/tradeZeroLocates";
 
@@ -159,6 +164,7 @@ beforeEach(() => {
   });
   requestQuoteMock.mockResolvedValue({ ok: true, status: 200, data: { locateQuoteSent: "true" } });
   acceptOfferMock.mockResolvedValue({ ok: true, status: 200, data: { locateAcceptSent: "true" } });
+  cancelOfferMock.mockResolvedValue({ ok: true, status: 200, data: { locateCancelSent: "true" } });
   logStoreMock.reserveQuote.mockResolvedValue({ status: "reserved", id: 99 });
   logStoreMock.findQuote.mockResolvedValue({
     status: "found",
@@ -183,6 +189,7 @@ beforeEach(() => {
   });
   logStoreMock.reserveAccept.mockResolvedValue({ status: "reserved", id: 100 });
   logStoreMock.releaseAccept.mockResolvedValue("saved");
+  logStoreMock.reserveCancel.mockResolvedValue({ status: "reserved", id: 101, repeat: false });
   logStoreMock.updateLog.mockResolvedValue("saved");
 });
 
@@ -212,6 +219,12 @@ const ROUTE_CASES = [
     body: { accountId: "2TZ35309", generation: GEN_1, quoteReqId: "rbl-abc", acceptId: "rbl-abc", shownPrice: 0.035 },
   },
   {
+    name: "cancel",
+    handler: cancelPOST,
+    url: "https://chat.robbooker.com/api/trading-desk/tradezero/locates/cancel",
+    body: { accountId: "2TZ35309", generation: GEN_1, quoteReqId: "rbl-abc" },
+  },
+  {
     name: "inventory",
     handler: inventoryPOST,
     url: "https://chat.robbooker.com/api/trading-desk/tradezero/locates/inventory",
@@ -220,7 +233,7 @@ const ROUTE_CASES = [
 ] as const;
 
 describe("app/api/trading-desk/tradezero/locates/* auth, origin, seal persistence, and owner-and-admin gate", () => {
-  it("refuses cross-origin (403), signed-out (401), admin API token (403), member (403), API token (403), and agent token (403) on all four routes with zero relay calls", async () => {
+  it("refuses cross-origin (403), signed-out (401), admin API token (403), member (403), API token (403), and agent token (403) on all five routes with zero relay calls", async () => {
     for (const rc of ROUTE_CASES) {
       originAllowedMock.mockReturnValueOnce(false);
       const rOrigin = await rc.handler(makeReq(rc.url, rc.body));
@@ -255,6 +268,7 @@ describe("app/api/trading-desk/tradezero/locates/* auth, origin, seal persistenc
     expect(readInventoryMock).not.toHaveBeenCalled();
     expect(requestQuoteMock).not.toHaveBeenCalled();
     expect(acceptOfferMock).not.toHaveBeenCalled();
+    expect(cancelOfferMock).not.toHaveBeenCalled();
   });
 
   it("allows owner browser sign-in on all four routes, persists rotated seals on every route (including errors), and never leaks sealed blobs", async () => {
@@ -343,7 +357,7 @@ describe("app/api/trading-desk/tradezero/locates/* auth, origin, seal persistenc
       reconnect: true,
       status: 401,
     });
-    const rInv = await inventoryPOST(makeReq(ROUTE_CASES[3].url, ROUTE_CASES[3].body));
+    const rInv = await inventoryPOST(makeReq(ROUTE_CASES[4].url, ROUTE_CASES[4].body));
     expect(rInv.status).toBe(200);
     const invBody = await rInv.json();
     expect(invBody).toEqual({
@@ -366,6 +380,91 @@ describe("app/api/trading-desk/tradezero/locates/* auth, origin, seal persistenc
       OWNER_ID,
       GEN_1,
       expect.objectContaining({ sealed: "sealed-inv-rot", expectSealed: CONNECTED_LIVE.sealed }),
+    );
+  });
+
+  it("handles cancel route bad ids, error seal persistence, reconnect, and admin browser access", async () => {
+    requireChatUserMock.mockResolvedValue(adminAuth());
+    readConnMock.mockResolvedValue({ ...CONNECTED_LIVE, userId: ADMIN_ID });
+    logStoreMock.findQuote.mockResolvedValue({
+      status: "found",
+      row: {
+        id: 99,
+        userId: ADMIN_ID,
+        accountId: "2TZ35309",
+        generation: GEN_1,
+        action: "quote",
+        quoteReqId: "rbl-abc",
+        acceptReqId: null,
+        symbol: "ABCD",
+        quantity: 500,
+        shownPrice: null,
+        locateType: null,
+        resultStatus: "quoted",
+        resultText: null,
+        httpStatus: 200,
+        createdAt: "2026-12-11T15:00:00.000Z",
+        updatedAt: "2026-12-11T15:00:00.000Z",
+      },
+    });
+
+    // Bad quoteReqIds -> 400 invalid_quote_req_id, 0 relay calls
+    for (const badId of ["", "../bad", "rbl/1", "rbl-abc.SU", "a".repeat(41), 123]) {
+      const rBad = await cancelPOST(
+        makeReq(ROUTE_CASES[3].url, { accountId: "2TZ35309", generation: GEN_1, quoteReqId: badId }),
+      );
+      expect(rBad.status, `bad quoteReqId ${String(badId)}`).toBe(400);
+      expect(await rBad.json()).toMatchObject({ ok: false, error: "invalid_quote_req_id" });
+    }
+    expect(cancelOfferMock).not.toHaveBeenCalled();
+
+    // Error path persists rotated seal and never leaks sealed blob
+    updateConnMock.mockClear();
+    cancelOfferMock.mockResolvedValueOnce({
+      ok: false,
+      retry: false,
+      status: 400,
+      error: "bad_request",
+      text: "Cancel failed",
+      sealed: "sealed-cancel-err-rot",
+      accessExpiresAt: 555555,
+    });
+    const rErr = await cancelPOST(makeReq(ROUTE_CASES[3].url, ROUTE_CASES[3].body));
+    expect(rErr.status).toBe(400);
+    const errBody = await rErr.json();
+    expect(errBody).toMatchObject({
+      ok: false,
+      outcome: "rejected",
+      canAccept: true,
+      message: "Could not decline. You can still accept, or the offer expires by itself in 30 seconds.",
+    });
+    expect(JSON.stringify(errBody)).not.toContain("sealed-");
+    expect(updateConnMock).toHaveBeenCalledWith(
+      ADMIN_ID,
+      GEN_1,
+      expect.objectContaining({ sealed: "sealed-cancel-err-rot", expectSealed: CONNECTED_LIVE.sealed }),
+    );
+
+    // Reconnect path returns 401 with reconnect: true
+    updateConnMock.mockClear();
+    cancelOfferMock.mockResolvedValueOnce({
+      ok: false,
+      reconnect: true,
+      status: 401,
+    });
+    const rReconn = await cancelPOST(makeReq(ROUTE_CASES[3].url, ROUTE_CASES[3].body));
+    expect(rReconn.status).toBe(401);
+    expect(await rReconn.json()).toMatchObject({
+      ok: false,
+      reconnect: true,
+      error: "reconnect_required",
+      canAccept: true,
+      message: "Could not decline. The offer expires by itself in 30 seconds.",
+    });
+    expect(updateConnMock).toHaveBeenCalledWith(
+      ADMIN_ID,
+      GEN_1,
+      expect.objectContaining({ status: "reconnect" }),
     );
   });
 });

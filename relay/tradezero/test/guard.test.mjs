@@ -78,6 +78,18 @@ describe("relay guard: allow-listed TradeZero calls only", () => {
         JSON.stringify({ accountId: "ACC-1", quoteReqID: "q_1-abc.SU" }),
       ),
     );
+    assert.doesNotThrow(() =>
+      assertAllowedTradeZeroCall(
+        "DELETE",
+        "/v1/api/accounts/locates/cancel/accounts/ACC-1/quoteReqID/q_1-abc",
+      ),
+    );
+    assert.doesNotThrow(() =>
+      assertAllowedTradeZeroCall(
+        "DELETE",
+        "/v1/api/accounts/locates/cancel/accounts/ACC-1/quoteReqID/q_1-abc.SU",
+      ),
+    );
   });
 
   it("refuses PUT/PATCH, locates, disallowed order paths, bad IDs, and bad bodies before any network call", async () => {
@@ -116,6 +128,25 @@ describe("relay guard: allow-listed TradeZero calls only", () => {
       ["POST", "/v1/api/accounts/X/locates/sell", "{}"],
       ["DELETE", "/v1/api/accounts/locates/cancel", JSON.stringify({ accountId: "X", quoteReqID: "q1" })],
       ["DELETE", "/v1/api/accounts/X/locates/cancel", undefined],
+      ["GET", "/v1/api/accounts/locates/cancel/accounts/X/quoteReqID/q1", undefined],
+      ["POST", "/v1/api/accounts/locates/cancel/accounts/X/quoteReqID/q1", "{}"],
+      ["PUT", "/v1/api/accounts/locates/cancel/accounts/X/quoteReqID/q1", undefined],
+      ["PATCH", "/v1/api/accounts/locates/cancel/accounts/X/quoteReqID/q1", undefined],
+      ["DELETE", "/v1/api/accounts/locates/cancel/accounts/X/quoteReqID/q1", "{}"],
+      ["DELETE", "/v1/api/accounts/locates/cancel/accounts/X/quoteReqID/q1", "unexpected"],
+      ["DELETE", "/v1/api/accounts/locates/cancel/accounts/bad_acct/quoteReqID/q1", undefined],
+      ["DELETE", `/v1/api/accounts/locates/cancel/accounts/${"A".repeat(41)}/quoteReqID/q1`, undefined],
+      ["DELETE", "/v1/api/accounts/locates/cancel/accounts/X/quoteReqID/q1.SUX", undefined],
+      ["DELETE", "/v1/api/accounts/locates/cancel/accounts/X/quoteReqID/q1..SU", undefined],
+      ["DELETE", "/v1/api/accounts/locates/cancel/accounts/X/quoteReqID/.SU", undefined],
+      ["DELETE", "/v1/api/accounts/locates/cancel/accounts/X/quoteReqID/q1.su", undefined],
+      ["DELETE", `/v1/api/accounts/locates/cancel/accounts/X/quoteReqID/${"a".repeat(41)}`, undefined],
+      ["DELETE", "/v1/api/accounts/locates/cancel/accounts/X/quoteReqID/..", undefined],
+      ["DELETE", "/v1/api/accounts/locates/cancel/accounts/X/quoteReqID/q1?x=1", undefined],
+      ["DELETE", "/v1/api/accounts/locates/cancel/accounts/X/quoteReqID/q1#frag", undefined],
+      ["DELETE", "/v1/api/accounts/locates/cancel/accounts/X/quoteReqID/q1%2Fextra", undefined],
+      ["DELETE", "/v1/api/accounts/locates/cancel/accounts/X/quoteReqID/q1/extra", undefined],
+      ["DELETE", "/v1/api/accounts/locates/cancel/accounts/../X/quoteReqID/q1", undefined],
       ["GET", "/v1/api/accounts/locates/quote", undefined],
       ["GET", "/v1/api/accounts/locates/accept", undefined],
       ["POST", "/v1/api/accounts/X/locates/history", "{}"],

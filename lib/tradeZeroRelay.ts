@@ -67,6 +67,11 @@ export type TradeZeroLocateAcceptPayload = {
   quoteReqID: string;
 };
 
+export type TradeZeroLocateCancelPayload = {
+  accountId: string;
+  quoteReqID: string;
+};
+
 export type RelayOrderTradeParams =
   | { action: "place"; sealed: string; accountId: string; order: ValidatedTradeZeroOrder }
   | { action: "cancel"; sealed: string; accountId: string; clientOrderId: string }
@@ -76,7 +81,8 @@ export type RelayOrderTradeParams =
 
 export type RelayLocateTradeParams =
   | { action: "locateQuote"; sealed: string; accountId: string; quote: TradeZeroLocateQuotePayload }
-  | { action: "locateAccept"; sealed: string; accountId: string; accept: TradeZeroLocateAcceptPayload };
+  | { action: "locateAccept"; sealed: string; accountId: string; accept: TradeZeroLocateAcceptPayload }
+  | { action: "locateCancel"; sealed: string; accountId: string; cancel: TradeZeroLocateCancelPayload };
 
 export type RelayTradeParams = RelayOrderTradeParams | RelayLocateTradeParams;
 
@@ -348,11 +354,11 @@ export async function readTradeZeroRelay(
 }
 
 function isLocateTradeParams(params: RelayTradeParams): params is RelayLocateTradeParams {
-  return params.action === "locateQuote" || params.action === "locateAccept";
+  return params.action === "locateQuote" || params.action === "locateAccept" || params.action === "locateCancel";
 }
 
 function isNoRetryTradeAction(action: RelayTradeParams["action"]): boolean {
-  return action === "place" || action === "locateQuote" || action === "locateAccept";
+  return action === "place" || action === "locateQuote" || action === "locateAccept" || action === "locateCancel";
 }
 
 function parseLocateAckFlag(
@@ -360,7 +366,12 @@ function parseLocateAckFlag(
   action: RelayLocateTradeParams["action"],
 ): "true" | "false" | "missing" {
   if (!data || typeof data !== "object" || Array.isArray(data)) return "missing";
-  const key = action === "locateQuote" ? "locateQuoteSent" : "locateAcceptSent";
+  const key =
+    action === "locateQuote"
+      ? "locateQuoteSent"
+      : action === "locateAccept"
+        ? "locateAcceptSent"
+        : "locateCancelSent";
   const obj = data as Record<string, unknown>;
   if (!(key in obj)) return "missing";
   const raw = obj[key];
@@ -381,7 +392,12 @@ function buildUncertainResult(
   const sealUpdate = extra.sealUpdate ?? {};
   const errorPart = extra.error ? { error: extra.error } : {};
   if (isLocateTradeParams(params)) {
-    const fallbackId = params.action === "locateQuote" ? params.quote.quoteReqID : params.accept.quoteReqID;
+    const fallbackId =
+      params.action === "locateQuote"
+        ? params.quote.quoteReqID
+        : params.action === "locateAccept"
+          ? params.accept.quoteReqID
+          : params.cancel.quoteReqID;
     const quoteReqID =
       typeof extra.obj?.quoteReqID === "string" && extra.obj.quoteReqID.length > 0 ? extra.obj.quoteReqID : fallbackId;
     return {
@@ -814,6 +830,25 @@ export async function acceptTradeZeroLocateOffer(
       sealed: params.sealed,
       accountId: params.accountId,
       accept: {
+        accountId: params.accountId,
+        quoteReqID: params.quoteReqID,
+      },
+    },
+    options,
+  );
+}
+
+/** Sends a signed locate cancel request via the relay `/trade` path. */
+export async function cancelTradeZeroLocateOffer(
+  params: { sealed: string; accountId: string; quoteReqID: string },
+  options: RelayCallOptions = {},
+): Promise<RelayLocateTradeResult> {
+  return tradeTradeZeroRelay(
+    {
+      action: "locateCancel",
+      sealed: params.sealed,
+      accountId: params.accountId,
+      cancel: {
         accountId: params.accountId,
         quoteReqID: params.quoteReqID,
       },

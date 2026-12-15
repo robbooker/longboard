@@ -1,33 +1,37 @@
 // TradeZero short-locate /trade request validation and request building for the fixed-IP relay
 // (plain Node, zero deps, in the style of orders.mjs).
-// Allows ONLY POST /v1/api/accounts/locates/quote and POST /v1/api/accounts/locates/accept.
+// Allows ONLY POST /v1/api/accounts/locates/quote, POST /v1/api/accounts/locates/accept,
+// and DELETE /v1/api/accounts/locates/cancel/accounts/{accountId}/quoteReqID/{quoteReqID}.
 
 import {
   ACCOUNT_ID_RE,
   LOCATE_ACCEPT_PATH,
   LOCATE_ACCEPT_REQ_ID_RE,
+  LOCATE_CANCEL_REQ_ID_RE,
   LOCATE_QUOTE_PATH,
   LOCATE_QUOTE_REQ_ID_RE,
   SYMBOL_RE,
 } from "./guard.mjs";
 
-export const LOCATE_ACTIONS = Object.freeze(["locateQuote", "locateAccept"]);
+export const LOCATE_ACTIONS = Object.freeze(["locateQuote", "locateAccept", "locateCancel"]);
 export const MIN_LOCATE_QUANTITY = 100;
 export const LOCATE_QUANTITY_STEP = 100;
 
 const ALLOWED_QUOTE_KEYS = new Set(["account", "symbol", "quantity", "quoteReqID"]);
 const ALLOWED_ACCEPT_KEYS = new Set(["accountId", "quoteReqID"]);
+const ALLOWED_CANCEL_KEYS = new Set(["accountId", "quoteReqID"]);
 
 const ALLOWED_LOCATE_TRADE_KEYS_BY_ACTION = Object.freeze({
   locateQuote: new Set(["sealed", "action", "accountId", "quote"]),
   locateAccept: new Set(["sealed", "action", "accountId", "accept"]),
+  locateCancel: new Set(["sealed", "action", "accountId", "cancel"]),
 });
 
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** True iff `action` is one of the two supported locate write actions on `/trade`. */
+/** True iff `action` is one of the supported locate write actions on `/trade`. */
 export function isLocateTradeAction(action) {
   return typeof action === "string" && LOCATE_ACTIONS.includes(action);
 }
@@ -135,9 +139,46 @@ export function validateLocateAccept(raw) {
 }
 
 /**
- * Validates a signed `POST /trade` JSON payload for `locateQuote` or `locateAccept`.
+ * Validates a TradeZero `DELETE /v1/api/accounts/locates/cancel/accounts/{accountId}/quoteReqID/{quoteReqID}`
+ * request payload `{ accountId, quoteReqID }`.
+ * Allows an optional `.SU` suffix on `quoteReqID` (Reg-SHO single-use offers).
+ */
+export function validateLocateCancel(raw) {
+  if (!isPlainObject(raw)) {
+    return { ok: false, code: "invalid_locate_cancel", message: "Locate cancel must be an object." };
+  }
+
+  for (const key of Object.keys(raw)) {
+    if (!ALLOWED_CANCEL_KEYS.has(key)) {
+      return { ok: false, code: "unknown_field", message: `Unknown locate cancel field: ${key}` };
+    }
+  }
+
+  if (typeof raw.accountId !== "string" || !ACCOUNT_ID_RE.test(raw.accountId)) {
+    return { ok: false, code: "invalid_account", message: "Invalid accountId." };
+  }
+
+  if (typeof raw.quoteReqID !== "string" || !LOCATE_CANCEL_REQ_ID_RE.test(raw.quoteReqID)) {
+    return {
+      ok: false,
+      code: "invalid_quote_req_id",
+      message: "quoteReqID must be 1-40 letters, digits, hyphens, or underscores, with an optional .SU suffix.",
+    };
+  }
+
+  return {
+    ok: true,
+    cancel: {
+      accountId: raw.accountId,
+      quoteReqID: raw.quoteReqID,
+    },
+  };
+}
+
+/**
+ * Validates a signed `POST /trade` JSON payload for `locateQuote`, `locateAccept`, or `locateCancel`.
  * Whitelists top-level fields and enforces account binding between the envelope `accountId`
- * and the inner TradeZero body (`quote.account` / `accept.accountId`).
+ * and the inner TradeZero fields (`quote.account` / `accept.accountId` / `cancel.accountId`).
  */
 export function validateLocateTradeRequest(bodyObj) {
   if (!isPlainObject(bodyObj)) {
@@ -187,16 +228,39 @@ export function validateLocateTradeRequest(bodyObj) {
     };
   }
 
-  // action === "locateAccept"
-  const acceptCheck = validateLocateAccept(bodyObj.accept);
-  if (!acceptCheck.ok) {
-    return acceptCheck;
+  if (action === "locateAccept") {
+    const acceptCheck = validateLocateAccept(bodyObj.accept);
+    if (!acceptCheck.ok) {
+      return acceptCheck;
+    }
+    if (acceptCheck.accept.accountId !== bodyObj.accountId) {
+      return {
+        ok: false,
+        code: "account_mismatch",
+        message: "accept.accountId must match accountId.",
+      };
+    }
+    return {
+      ok: true,
+      request: {
+        action,
+        sealed: bodyObj.sealed,
+        accountId: bodyObj.accountId,
+        accept: acceptCheck.accept,
+      },
+    };
   }
-  if (acceptCheck.accept.accountId !== bodyObj.accountId) {
+
+  // action === "locateCancel"
+  const cancelCheck = validateLocateCancel(bodyObj.cancel);
+  if (!cancelCheck.ok) {
+    return cancelCheck;
+  }
+  if (cancelCheck.cancel.accountId !== bodyObj.accountId) {
     return {
       ok: false,
       code: "account_mismatch",
-      message: "accept.accountId must match accountId.",
+      message: "cancel.accountId must match accountId.",
     };
   }
   return {
@@ -205,7 +269,7 @@ export function validateLocateTradeRequest(bodyObj) {
       action,
       sealed: bodyObj.sealed,
       accountId: bodyObj.accountId,
-      accept: acceptCheck.accept,
+      cancel: cancelCheck.cancel,
     },
   };
 }
@@ -229,6 +293,14 @@ export function buildLocateTradeZeroCall(req) {
       path: LOCATE_ACCEPT_PATH,
       body: JSON.stringify(req.accept),
       quoteReqID: req.accept.quoteReqID,
+    };
+  }
+  if (req.action === "locateCancel") {
+    return {
+      method: "DELETE",
+      path: `/v1/api/accounts/locates/cancel/accounts/${req.cancel.accountId}/quoteReqID/${req.cancel.quoteReqID}`,
+      body: undefined,
+      quoteReqID: req.cancel.quoteReqID,
     };
   }
   throw new Error(`Unsupported locate action: ${String(req?.action)}`);

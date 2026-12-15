@@ -8,6 +8,7 @@ import { parseSealKey, sealTokens, unsealTokens } from "../seal.mjs";
 import {
   buildLocateTradeZeroCall,
   validateLocateAccept,
+  validateLocateCancel,
   validateLocateQuote,
   validateLocateTradeRequest,
 } from "../locates.mjs";
@@ -41,6 +42,14 @@ function baseQuote(overrides = {}) {
 }
 
 function baseAccept(overrides = {}) {
+  return {
+    accountId: "2TZ35309",
+    quoteReqID: "rb_loc-123abc",
+    ...overrides,
+  };
+}
+
+function baseCancel(overrides = {}) {
   return {
     accountId: "2TZ35309",
     quoteReqID: "rb_loc-123abc",
@@ -103,6 +112,44 @@ describe("relay locate validator (locates.mjs)", () => {
       body: JSON.stringify(baseAccept({ quoteReqID: "rb_loc-123abc.SU" })),
       quoteReqID: "rb_loc-123abc.SU",
     });
+
+    const validCancels = [
+      ["base quoteReqID", baseCancel()],
+      ["single-use .SU suffix", baseCancel({ quoteReqID: "rb_loc-123abc.SU" })],
+      ["max-length base + .SU", baseCancel({ quoteReqID: `${"A".repeat(40)}.SU` })],
+    ];
+    for (const [label, input] of validCancels) {
+      const res = validateLocateCancel(input);
+      assert.equal(res.ok, true, `${label}: ${res.ok ? "" : res.message}`);
+    }
+
+    const reqCBase = validateLocateTradeRequest({
+      sealed: "sealed-tok",
+      action: "locateCancel",
+      accountId: "2TZ35309",
+      cancel: baseCancel(),
+    });
+    assert.equal(reqCBase.ok, true);
+    assert.deepEqual(buildLocateTradeZeroCall(reqCBase.request), {
+      method: "DELETE",
+      path: "/v1/api/accounts/locates/cancel/accounts/2TZ35309/quoteReqID/rb_loc-123abc",
+      body: undefined,
+      quoteReqID: "rb_loc-123abc",
+    });
+
+    const reqCSu = validateLocateTradeRequest({
+      sealed: "sealed-tok",
+      action: "locateCancel",
+      accountId: "2TZ35309",
+      cancel: baseCancel({ quoteReqID: "rb_loc-123abc.SU" }),
+    });
+    assert.equal(reqCSu.ok, true);
+    assert.deepEqual(buildLocateTradeZeroCall(reqCSu.request), {
+      method: "DELETE",
+      path: "/v1/api/accounts/locates/cancel/accounts/2TZ35309/quoteReqID/rb_loc-123abc.SU",
+      body: undefined,
+      quoteReqID: "rb_loc-123abc.SU",
+    });
   });
 
   it("refuses every near-miss on quote and accept payloads and /trade envelopes", () => {
@@ -158,6 +205,31 @@ describe("relay locate validator (locates.mjs)", () => {
       assert.equal(res.code, expectedCode, `accept error code for ${label}`);
     }
 
+    const invalidCancels = [
+      ["bad accountId", baseCancel({ accountId: "bad_acct" }), "invalid_account"],
+      ["accountId path traversal", baseCancel({ accountId: "../ACC-1" }), "invalid_account"],
+      ["accountId > 40 chars", baseCancel({ accountId: "A".repeat(41) }), "invalid_account"],
+      ["wrong field name account on cancel", { account: "2TZ35309", quoteReqID: "q-1" }, "unknown_field"],
+      ["missing quoteReqID", { accountId: "2TZ35309" }, "invalid_quote_req_id"],
+      ["extra body field on cancel", baseCancel({ reason: "nope" }), "unknown_field"],
+      ["quoteReqID .SUX", baseCancel({ quoteReqID: "q-1.SUX" }), "invalid_quote_req_id"],
+      ["quoteReqID ..SU", baseCancel({ quoteReqID: "q-1..SU" }), "invalid_quote_req_id"],
+      ["quoteReqID bare .SU", baseCancel({ quoteReqID: ".SU" }), "invalid_quote_req_id"],
+      ["quoteReqID lowercase .su", baseCancel({ quoteReqID: "q-1.su" }), "invalid_quote_req_id"],
+      ["quoteReqID internal dot", baseCancel({ quoteReqID: "q.1.SU" }), "invalid_quote_req_id"],
+      ["quoteReqID path traversal ..", baseCancel({ quoteReqID: "../q-1" }), "invalid_quote_req_id"],
+      ["quoteReqID slash", baseCancel({ quoteReqID: "q-1/extra" }), "invalid_quote_req_id"],
+      ["quoteReqID percent encoded", baseCancel({ quoteReqID: "q-1%2Fextra" }), "invalid_quote_req_id"],
+      ["quoteReqID query", baseCancel({ quoteReqID: "q-1?x=1" }), "invalid_quote_req_id"],
+      ["quoteReqID hash", baseCancel({ quoteReqID: "q-1#frag" }), "invalid_quote_req_id"],
+      ["quoteReqID base > 40 + .SU", baseCancel({ quoteReqID: `${"a".repeat(41)}.SU` }), "invalid_quote_req_id"],
+    ];
+    for (const [label, input, expectedCode] of invalidCancels) {
+      const res = validateLocateCancel(input);
+      assert.equal(res.ok, false, `cancel should fail: ${label}`);
+      assert.equal(res.code, expectedCode, `cancel error code for ${label}`);
+    }
+
     // Account binding mismatch between envelope accountId and inner body
     const qMismatch = validateLocateTradeRequest({
       sealed: "s",
@@ -177,14 +249,33 @@ describe("relay locate validator (locates.mjs)", () => {
     assert.equal(aMismatch.ok, false);
     assert.equal(aMismatch.code, "account_mismatch");
 
+    const cMismatch = validateLocateTradeRequest({
+      sealed: "s",
+      action: "locateCancel",
+      accountId: "ACC-1",
+      cancel: baseCancel({ accountId: "ACC-2" }),
+    });
+    assert.equal(cMismatch.ok, false);
+    assert.equal(cMismatch.code, "account_mismatch");
+
     // Disallowed actions & unknown top-level fields
     const sellAct = validateLocateTradeRequest({ sealed: "s", action: "locateSell", accountId: "ACC-1" });
     assert.equal(sellAct.ok, false);
     assert.equal(sellAct.code, "invalid_action");
 
-    const cancelAct = validateLocateTradeRequest({ sealed: "s", action: "locateCancel", accountId: "ACC-1" });
-    assert.equal(cancelAct.ok, false);
-    assert.equal(cancelAct.code, "invalid_action");
+    const missingCancelBody = validateLocateTradeRequest({ sealed: "s", action: "locateCancel", accountId: "ACC-1" });
+    assert.equal(missingCancelBody.ok, false);
+    assert.equal(missingCancelBody.code, "invalid_locate_cancel");
+
+    const extraCancelTop = validateLocateTradeRequest({
+      sealed: "s",
+      action: "locateCancel",
+      accountId: "2TZ35309",
+      cancel: baseCancel(),
+      path: "/v1/api/accounts/locates/cancel/accounts/2TZ35309/quoteReqID/rb_loc-123abc",
+    });
+    assert.equal(extraCancelTop.ok, false);
+    assert.equal(extraCancelTop.code, "unknown_field");
 
     const extraTop = validateLocateTradeRequest({
       sealed: "s",
@@ -376,6 +467,13 @@ describe("relay locate integration (/read and /trade)", () => {
         res.end(JSON.stringify({ locateAcceptSent: "true" }));
         return;
       }
+      if (
+        entry.method === "DELETE" &&
+        entry.url === "/v1/api/accounts/locates/cancel/accounts/2TZ35309/quoteReqID/q-100"
+      ) {
+        res.end(JSON.stringify({ locateCancelSent: "true" }));
+        return;
+      }
       res.writeHead(404);
       res.end();
     };
@@ -448,7 +546,24 @@ describe("relay locate integration (/read and /trade)", () => {
       quoteReqID: "q-100.SU",
     });
 
-    assert.equal(tzRequests.length, 5);
+    // 6. DELETE locates/cancel (no body)
+    const cancel = await (
+      await signedPost(relayLiveOnBase, "/trade", {
+        sealed: liveSealed,
+        action: "locateCancel",
+        accountId: "2TZ35309",
+        cancel: baseCancel({ quoteReqID: "q-100" }),
+      })
+    ).json();
+    assert.equal(cancel.ok, true);
+    assert.equal(cancel.status, 200);
+    assert.deepEqual(cancel.data, { locateCancelSent: "true" });
+    assert.equal(tzRequests[5].method, "DELETE");
+    assert.equal(tzRequests[5].url, "/v1/api/accounts/locates/cancel/accounts/2TZ35309/quoteReqID/q-100");
+    assert.equal(tzRequests[5].body, "");
+    assert.equal(tzRequests[5].headers["content-type"], undefined);
+
+    assert.equal(tzRequests.length, 6);
   });
 
   it("handles 200 locate ack flags strictly (true/'true' -> ok, false/'false' -> ok:false with message, missing -> uncertain)", async () => {
@@ -457,6 +572,7 @@ describe("relay locate integration (/read and /trade)", () => {
     for (const [action, bodyKey, flagKey, makePayload] of [
       ["locateQuote", "quote", "locateQuoteSent", (id) => baseQuote({ quoteReqID: id })],
       ["locateAccept", "accept", "locateAcceptSent", (id) => baseAccept({ quoteReqID: id })],
+      ["locateCancel", "cancel", "locateCancelSent", (id) => baseCancel({ quoteReqID: id })],
     ]) {
       // Boolean true -> ok: true
       tzHandler = (_entry, res) => {
@@ -570,6 +686,16 @@ describe("relay locate integration (/read and /trade)", () => {
     ).json();
     assert.deepEqual(acceptOff, { status: 403, error: "live_trading_off" });
 
+    const cancelOff = await (
+      await signedPost(relayLiveOffBase, "/trade", {
+        sealed: liveSealed,
+        action: "locateCancel",
+        accountId: "2TZ35309",
+        cancel: baseCancel(),
+      })
+    ).json();
+    assert.deepEqual(cancelOff, { status: 403, error: "live_trading_off" });
+
     // Refused read paths (sell, cancel, path tricks)
     for (const badPath of [
       "/v1/api/accounts/2TZ35309/locates/sell",
@@ -589,7 +715,41 @@ describe("relay locate integration (/read and /trade)", () => {
     // Refused trade payloads — assert exact error code for each case
     const badTrades = [
       ["locateSell action", { sealed: liveSealed, action: "locateSell", accountId: "2TZ35309" }, "invalid_action"],
-      ["locateCancel action", { sealed: liveSealed, action: "locateCancel", accountId: "2TZ35309" }, "invalid_action"],
+      [
+        "locateCancel missing cancel payload",
+        { sealed: liveSealed, action: "locateCancel", accountId: "2TZ35309" },
+        "invalid_locate_cancel",
+      ],
+      [
+        "locateCancel account mismatch",
+        {
+          sealed: liveSealed,
+          action: "locateCancel",
+          accountId: "2TZ35309",
+          cancel: baseCancel({ accountId: "OTHER-1" }),
+        },
+        "account_mismatch",
+      ],
+      [
+        "locateCancel path traversal quoteReqID",
+        {
+          sealed: liveSealed,
+          action: "locateCancel",
+          accountId: "2TZ35309",
+          cancel: baseCancel({ quoteReqID: "../q1" }),
+        },
+        "invalid_quote_req_id",
+      ],
+      [
+        "locateCancel extra field",
+        {
+          sealed: liveSealed,
+          action: "locateCancel",
+          accountId: "2TZ35309",
+          cancel: baseCancel({ extra: 1 }),
+        },
+        "unknown_field",
+      ],
       [
         "wrong field name accountId on quote",
         {
@@ -694,6 +854,7 @@ describe("relay locate integration (/read and /trade)", () => {
     for (const [action, bodyKey, makePayload] of [
       ["locateQuote", "quote", (id) => baseQuote({ quoteReqID: id })],
       ["locateAccept", "accept", (id) => baseAccept({ quoteReqID: id })],
+      ["locateCancel", "cancel", (id) => baseCancel({ quoteReqID: id })],
     ]) {
       const sealed = makeSealed("live");
 
