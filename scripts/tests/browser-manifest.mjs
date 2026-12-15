@@ -397,4 +397,6 @@ export const TESTS = [
   // Booker Bot DMs: the command-line tool, an unread DM with the bot label, the read-only line in
   // place of the composer, member sends refused, a second note arriving, block/unblock, phone.
   { name: 'chat-bot-dm', timeout: 420 },
+  // Superstar Shorts About card (collapsible + persisted) and "How the groups tested" tables on desktop and 390px phone.
+  { name: 'chat-superstar-about' },
 ];
