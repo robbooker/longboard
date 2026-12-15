@@ -1460,6 +1460,15 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   color: inherit;
   cursor: pointer;
 }
+.sendFailed button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+@media (pointer: coarse) {
+  .sendFailed button {
+    min-height: 44px;
+  }
+}
 
 /* On touch keyboards Return adds a new line (lib/chatKeyboard.ts), so hide the Enter hint. */
 @media (pointer: coarse) and (hover: none) {

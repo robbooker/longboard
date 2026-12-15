@@ -328,7 +328,8 @@ const RoomMessageRow = memo(function RoomMessageRow({
       {...touchHandlers}
       data-pending={message.pending || undefined}
       data-send-failed={message.send_error ? true : undefined}
-      data-send-queued={(message.send_queued && !message.send_error) || undefined}
+      data-send-queued={(message.send_queued && !message.send_error && !message.send_retrying) || undefined}
+      data-send-retrying={(message.send_retrying && !message.send_error) || undefined}
       data-send-client-id={message.send_client_id}
       data-bot={message.bot_slug === "buddy" || undefined}
     >
@@ -349,6 +350,8 @@ const RoomMessageRow = memo(function RoomMessageRow({
           >
             {message.send_error ? (
               "Not sent"
+            ) : message.send_retrying ? (
+              <SendingMark />
             ) : message.send_queued ? (
               "Waiting"
             ) : message.pending ? (
@@ -505,11 +508,20 @@ const RoomMessageRow = memo(function RoomMessageRow({
           )}
         </>
       )}
-      {message.send_queued && !message.send_error && (
+      {(message.send_queued || message.send_retrying) && !message.send_error && (
         <div className={styles.sendFailed} data-send-waiting>
           <p className={styles.sendWaiting} role="status">
-            Waiting for connection. It will send when you’re back online.
+            {message.send_retrying
+              ? "Sending..."
+              : "Waiting for connection. It will send when you’re back online."}
           </p>
+          <button
+            type="button"
+            disabled={roomPaused || Boolean(message.send_retrying || message.send_queue_busy)}
+            onClick={() => onRetrySend?.(original)}
+          >
+            Retry now
+          </button>
           <button type="button" onClick={() => onDiscardSend?.(message.id)}>
             Delete
           </button>
@@ -518,9 +530,19 @@ const RoomMessageRow = memo(function RoomMessageRow({
       {message.send_error && (
         <div className={styles.sendFailed}>
           <p role="alert">{message.send_error}</p>
-          <button type="button" disabled={roomPaused} onClick={() => onRetrySend?.(original)}>
-            Retry
-          </button>
+          {message.send_error_auth ? (
+            <button
+              type="button"
+              disabled={roomPaused}
+              onClick={() => onRetrySend?.(original)}
+            >
+              Try again
+            </button>
+          ) : !message.send_error_permanent ? (
+            <button type="button" disabled={roomPaused} onClick={() => onRetrySend?.(original)}>
+              Retry
+            </button>
+          ) : null}
           <button type="button" onClick={() => onDiscardSend?.(message.id)}>
             Delete
           </button>

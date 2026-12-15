@@ -12,6 +12,7 @@ import {
   withOutboxLock,
   type OutboxItem,
 } from "@/lib/chatOutbox";
+import { classifySendFailure } from "@/lib/chatOutboxRetry";
 
 function memoryStore() {
   const map = new Map<string, string>();
@@ -180,6 +181,131 @@ describe("chat outbox flush", () => {
       },
     });
     expect(attempts).toBe(1);
+  });
+
+  it("lets a permanent failure move on without blocking the next message or another room", async () => {
+    const store = memoryStore();
+    addToOutbox(store, item("a1", { target: "main" }), NOW);
+    addToOutbox(store, item("a2", { target: "main" }), NOW);
+    addToOutbox(store, item("b1", { target: "social" }), NOW);
+    const calls: string[] = [];
+    const result = await flushOutbox({
+      store,
+      memberId: "alice",
+      kind: "room",
+      now: () => NOW,
+      isPermanentError: (error) => classifySendFailure(error, { online: true }).kind === "permanent",
+      send: async (row) => {
+        calls.push(`${row.target}:${row.clientId}`);
+        if (row.clientId === "a1") {
+          throw Object.assign(new Error("You are not allowed to post in this room."), { status: 403 });
+        }
+      },
+    });
+    expect(calls).toEqual(["main:a1", "main:a2", "social:b1"]);
+    expect(result.sent).toEqual(["a2", "b1"]);
+    expect(result.failed).toHaveLength(1);
+    expect(result.failed![0].item.clientId).toBe("a1");
+    expect(result.failed![0].permanent).toBe(true);
+    // Permanently failed item is removed so it never retries or blocks later messages.
+    expect(readOutbox(store, "alice", NOW)).toEqual([]);
+  });
+
+  it("keeps same-room order on temporary failure while letting another room proceed independently", async () => {
+    const store = memoryStore();
+    addToOutbox(store, item("a1", { target: "main" }), NOW);
+    addToOutbox(store, item("a2", { target: "main" }), NOW);
+    addToOutbox(store, item("b1", { target: "social" }), NOW);
+    const calls: string[] = [];
+    const result = await flushOutbox({
+      store,
+      memberId: "alice",
+      kind: "room",
+      now: () => NOW,
+      isPermanentError: (error) => classifySendFailure(error, { online: true }).kind === "permanent",
+      send: async (row) => {
+        calls.push(`${row.target}:${row.clientId}`);
+        if (row.clientId === "a1") {
+          throw Object.assign(new Error("Service unavailable"), { status: 503 });
+        }
+      },
+    });
+    // a2 must NOT be sent before a1 succeeds or fails permanently; b1 in another room is independent.
+    expect(calls).toEqual(["main:a1", "social:b1"]);
+    expect(result.sent).toEqual(["b1"]);
+    expect(result.failed).toHaveLength(1);
+    expect(result.failed![0].item.clientId).toBe("a1");
+    expect(result.failed![0].permanent).toBe(false);
+    expect(readOutbox(store, "alice", NOW).map((row) => row.clientId)).toEqual(["a1", "a2"]);
+
+    // Retrying later reuses the exact same clientIds in same-room order.
+    const retried: string[] = [];
+    const second = await flushOutbox({
+      store,
+      memberId: "alice",
+      kind: "room",
+      now: () => NOW,
+      isPermanentError: (error) => classifySendFailure(error, { online: true }).kind === "permanent",
+      send: async (row) => {
+        retried.push(row.clientId);
+      },
+    });
+    expect(retried).toEqual(["a1", "a2"]);
+    expect(second.sent).toEqual(["a1", "a2"]);
+    expect(readOutbox(store, "alice", NOW)).toEqual([]);
+  });
+
+  it("never starts a second attempt while one is in flight and preserves same-room order", async () => {
+    const store = memoryStore();
+    addToOutbox(store, item("a1", { target: "main" }), NOW);
+    addToOutbox(store, item("a2", { target: "main" }), NOW);
+    addToOutbox(store, item("b1", { target: "social" }), NOW);
+    const inFlight = new Set<string>();
+    const started: string[] = [];
+    let releaseA1!: () => void;
+    let a1Entered!: () => void;
+    const a1Ready = new Promise<void>((resolve) => {
+      a1Entered = resolve;
+    });
+
+    const firstRun = flushOutbox({
+      store,
+      memberId: "alice",
+      kind: "room",
+      target: "main",
+      inFlight,
+      now: () => NOW,
+      send: async (row) => {
+        started.push(`run1:${row.clientId}`);
+        if (row.clientId === "a1") {
+          a1Entered();
+          await new Promise<void>((resolve) => {
+            releaseA1 = resolve;
+          });
+        }
+      },
+    });
+
+    await a1Ready;
+    // While a1 is still unresolved, a concurrent flush must not retry a1 or send a2 ahead of a1,
+    // while b1 in another room is still free to send.
+    const secondRun = await flushOutbox({
+      store,
+      memberId: "alice",
+      kind: "room",
+      inFlight,
+      now: () => NOW,
+      send: async (row) => {
+        started.push(`run2:${row.clientId}`);
+      },
+    });
+    expect(secondRun.sent).toEqual(["b1"]);
+    expect(started).toEqual(["run1:a1", "run2:b1"]);
+
+    releaseA1();
+    const firstResult = await firstRun;
+    expect(firstResult.sent).toEqual(["a1", "a2"]);
+    expect(started).toEqual(["run1:a1", "run2:b1", "run1:a2"]);
   });
 });
 

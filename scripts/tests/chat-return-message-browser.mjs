@@ -48,8 +48,9 @@ try {
   await page.click('button[aria-label="Back to LB room"]');await page.waitForSelector(room,{visible:true});
  }
  await page.evaluate(()=>{window.sendTest.mode='fail';});await send(room,'Enter','Keep failed room draft');
- // A failed send stays in the room as "Not sent" with Retry (OFFLINE-OUTBOX), so its text is kept there.
- await page.waitForFunction(()=>[...document.querySelectorAll('article')].some(a=>a.textContent.includes('Keep failed room draft')&&a.textContent.includes('Not sent')&&[...a.querySelectorAll('button')].some(b=>b.textContent.trim()==='Retry')));assert.equal(await page.$eval(room,e=>e===document.activeElement),true);
+ // A send that fails for now (503) stays in the room, waiting ("Waiting for connection") with "Retry now" and
+ // Delete (OFFLINE-OUTBOX), so its text is kept there; it is not "Not sent", and the composer is clear.
+ await page.waitForFunction(()=>[...document.querySelectorAll('article[data-send-queued]')].some(a=>a.textContent.includes('Keep failed room draft')&&a.textContent.includes('Waiting for connection')&&['Retry now','Delete'].every(label=>[...a.querySelectorAll('button')].some(b=>b.textContent.trim()===label&&!b.disabled))));assert.equal(await page.$('article[data-send-failed]'),null,'a 503 is not "Not sent"');assert.equal(await page.$$eval('article',els=>els.filter(a=>a.textContent.includes('Keep failed room draft')).length),1,'the waiting message is shown once');assert.equal(await page.$eval(room,e=>e.value),'');assert.equal(await page.$eval(room,e=>e===document.activeElement),true);
  assert.deepEqual(errors,[]);await page.screenshot({path:'/tmp/chat-return-message-mobile.png'});
  console.log('PASS real desktop/mobile room and DM Enter/button sends, success focus/caret, duplicate Enter guard, delayed settings focus preservation, failed room draft/focus, no page errors.');
 }finally{await browser.close();}

@@ -21,10 +21,13 @@ try{
   await page.setViewport({width,height:844,isMobile:width===390,hasTouch:width===390});await page.waitForSelector('nav button[data-active]');await open();
   // On phones Return adds a new line (U7), so only the button sends there.
   for(const method of width===390?['button']:['Enter','button']){await send(method,`focus ${width} ${method}`);await page.waitForFunction(()=>document.querySelector('#dm-body')?.value==='');await settled();await page.waitForFunction(()=>document.activeElement?.id==='dm-body');}
-  // Since #308 a send clears the composer at once and a failure shows "Not sent" with Retry on the message.
+  // Since #308 a send clears the composer at once and a failure shows on the message. A 503 is a temporary
+  // failure: the message waits ("Waiting for connection") with "Retry now", and a timer retries it too.
   mode='hold';await send('button','retry draft');await page.waitForFunction(()=>document.querySelector('#dm-body').value==='');while(!held)await new Promise(r=>setTimeout(r,10));await held.respond({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic send failure'})});held=null;
-  const failed='section[aria-label="Private conversation"] article[data-send-state="failed"]';await page.waitForFunction(s=>document.querySelector(s)?.textContent.includes('retry draft'),{},failed);assert.equal(await focused(),true);
-  mode='normal';for(const b of await page.$$(failed+' button'))if((await b.evaluate(e=>e.textContent)).trim()==='Retry message'){await b.click();break;}await page.waitForSelector(failed,{hidden:true});
+  const failed='section[aria-label="Private conversation"] article[data-send-state="waiting"]';await page.waitForFunction(s=>{const row=document.querySelector(s);return row?.textContent.includes('retry draft')&&row.textContent.includes('Waiting for connection')&&[...row.querySelectorAll('button')].some(b=>b.textContent.trim()==='Retry now'&&!b.disabled);},{},failed);assert.equal(await focused(),true);
+  assert.equal(await page.$('section[aria-label="Private conversation"] article[data-send-state="failed"]'),null,'a 503 is not "Not sent"');
+  // The timer may get there first; either way the waiting row must go once the message is delivered.
+  mode='normal';await page.evaluate(s=>[...document.querySelectorAll(s+' button')].find(b=>b.textContent.trim()==='Retry now'&&!b.disabled)?.click(),failed);await page.waitForSelector('section[aria-label="Private conversation"] article[data-client-id]',{hidden:true});
  }
  await page.setViewport({width:1440,height:1000});await page.waitForSelector('nav button[data-active]');
  for(const move of ['outside','modal','switch','close']){
