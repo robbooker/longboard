@@ -12,6 +12,12 @@ export type PendingChatMessage = {
   status: "sending" | "failed" | "sent" | "waiting";
   /** Also saved in the device outbox, so it survives a reload. */
   stored?: boolean;
+  /** True while a queued/waiting message is actively attempting delivery. */
+  retrying?: boolean;
+  /** True when failed permanently (non-retryable 4xx). */
+  permanent?: boolean;
+  /** True when failed due to HTTP 401 (signed out); offers "Try again". */
+  authRequired?: boolean;
   error?: string;
   serverId?: string;
   /** "Make clearer" metadata; sent only with the sender's own request and stored sender-only. */

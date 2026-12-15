@@ -135,7 +135,8 @@ import { isOverMessageLimit, messageLengthNotice } from "@/lib/chatMessageLimit"
 import PhoneInfoSheet from "./room/PhoneInfoSheet";
 import { roomBadgeCounts } from "@/lib/chatRoomNotify";
 import { useRoomHistory } from "./room/useRoomHistory";
-import { isNetworkError, isOutboxRow, useRoomOutbox } from "./room/useRoomOutbox";
+import { isOutboxRow, useRoomOutbox } from "./room/useRoomOutbox";
+import { classifySendFailure, unreadableAnswerError, withSendTimeout } from "@/lib/chatOutboxRetry";
 import { MessageReactionProvider } from "./MessageReactions";
 import { ChatPollProvider } from "./ChatPoll";
 import { StockClubAdmin } from "./StockClubAdmin";
@@ -233,21 +234,41 @@ type GuestResponse = {
 };
 
 async function invokeGuest(body: Record<string, unknown>): Promise<GuestResponse> {
-  const response = await fetch("/api/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const result = (await response.json().catch(() => ({}))) as GuestResponse;
+  const post = async (signal?: AbortSignal) => {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+    return { response, result: (await response.json().catch(() => null)) as GuestResponse | null };
+  };
+  // A send that hangs is given up after 30s (a temporary failure), so it cannot stay "in flight".
+  const sending = body.action === "send";
+  const { response, result: parsed } = sending ? await withSendTimeout(post) : await post();
+  // An OK answer to a send that is not ours (a sign-in or proxy page) is not a sent message.
+  if (sending && response.ok && !parsed) throw unreadableAnswerError(response);
+  const result = parsed ?? {};
   if (response.ok) return result;
   if (result.error === "chat_paused")
-    throw new Error("Chat is temporarily paused. History remains available below.");
-  throw Object.assign(
-    new Error(
-      typeof result.message === "string" ? result.message : "The chat service did not respond. Try again.",
-    ),
-    { status: response.status },
-  );
+    throw Object.assign(new Error("Chat is temporarily paused. History remains available below."), {
+      status: response.status,
+      code: "chat_paused",
+    });
+  // The server's own sentence when it sent one (a code such as "invalid_message" is not one).
+  const said =
+    typeof result.message === "string" && result.message
+      ? result.message
+      : typeof result.error === "string" && /\s/.test(result.error)
+        ? result.error
+        : "The chat service did not respond. Try again.";
+  throw Object.assign(new Error(said), {
+    status: response.status,
+    // False when the body is not the chat's own error (a firewall or challenge page, say).
+    appError: typeof result.error === "string" || typeof result.message === "string",
+    code: typeof result.error === "string" ? result.error : undefined,
+    retryAfter: response.headers.get("retry-after"),
+  });
 }
 
 // Next 15's bundled React (a 19.2 canary) renders <Activity> but does not export it yet; React
@@ -906,7 +927,9 @@ function PublicChatContent({
           });
         } catch (caught) {
           // Rooms allow one message every 1.5s; a queued burst waits its turn (same clientId).
-          if ((caught as { status?: number }).status !== 429 || attempt >= 2) throw caught;
+          // When the server says how long to wait (Retry-After), the outbox waits that long instead.
+          const refused = caught as { status?: number; retryAfter?: string | null };
+          if (refused.status !== 429 || attempt >= 2 || refused.retryAfter) throw caught;
           await new Promise((resolve) => setTimeout(resolve, ROOM_SEND_SPACING));
         }
       }
@@ -917,6 +940,10 @@ function PublicChatContent({
     onSent: (item, sent) => {
       if (item.target !== roomRef.current) return;
       setMessages((current) => mergeRoomMessage(current, sent));
+      // As a normal send does: with an older page open, bring the sent message into view; but only
+      // while the read hold of that send still stands. Once the member has moved on, a late
+      // delivery must not move their view or mark anything read.
+      if (historyWindow.current && sendReadHold.current) void refreshSentWindow();
     },
   });
   const outboxDiscard = outbox.discard;
@@ -950,13 +977,14 @@ function PublicChatContent({
     hasNewer: false,
   });
   const historyWindow = useRef<string | null>(null);
-  // Queued (offline) messages sit after the newest message; not while an older page is open.
+  // Queued (waiting) messages sit at the end of the list, where a just-sent message appears; also
+  // with an older page open, so a message that is waiting never drops out of sight.
   const outboxRows = outbox.rows;
   const outboxMessages = useMemo(() => {
-    if (!outboxRows.length || historyPage.hasNewer) return messages;
+    if (!outboxRows.length) return messages;
     const confirmed = new Set(messages.map((message) => message.client_id).filter(Boolean));
     return [...messages, ...outboxRows.filter((row) => !confirmed.has(row.send_client_id))];
-  }, [messages, outboxRows, historyPage.hasNewer]);
+  }, [messages, outboxRows]);
   const latestReadPending = useRef(0),
     latestReadConfirmed = useRef(0),
     latestIntentCleanup = useRef<(() => void) | null>(null);
@@ -2643,6 +2671,10 @@ function PublicChatContent({
       // No connection (or older messages still waiting): queue it so it goes, in order, when back.
       const mobileSend = beginMobileSend(event.currentTarget.querySelector("textarea"), messagesRef.current);
       if (outbox.queue(nextBody, crypto.randomUUID())) {
+        if (historyWindow.current) {
+          sendReadHold.current = true;
+          readIntentThrough.current = 0;
+        }
         scrollOwner.dispatch({ type: "follow" });
         setBody("");
         setError("");
@@ -2650,6 +2682,29 @@ function PublicChatContent({
         return;
       }
       mobileSend.cancel();
+      if (outbox.queueFirst) {
+        // Older messages are waiting and the device cannot hold another. It must not overtake
+        // them, so it is not sent: "Not sent", with the text kept on the row.
+        setMessages((current) => [
+          ...current,
+          {
+            id: `pending-${crypto.randomUUID()}`,
+            guest_id: guestId,
+            member_id: member?.id ?? null,
+            author_label: displayName,
+            body: nextBody,
+            created_at: new Date().toISOString(),
+            pending: true,
+            send_client_id: crypto.randomUUID(),
+            send_error: "Too many messages are waiting to send. This one was not sent.",
+            send_error_permanent: true,
+          },
+        ]);
+        scrollOwner.dispatch({ type: "follow" });
+        setBody("");
+        setError("");
+        return;
+      }
     }
 
     const sendKey = JSON.stringify([room, nextBody, uploads.ids]);
@@ -2732,16 +2787,26 @@ function PublicChatContent({
         ),
       );
       chatTimingSendShown(pending.send_client_id, sent.id, room);
+      // The server took a send from this member: anything held as "signed out" may go again.
+      outbox.resume();
       if (historyWindow.current) void refreshSentWindow();
       return null;
     } catch (caught) {
       const reason = caught instanceof Error ? caught.message : "That message was not sent.";
-      // Lost connection mid-send: move it to the outbox (same clientId) instead of "Not sent".
+      const failure = classifySendFailure(caught);
+      if (failure.kind === "delivered") {
+        // The server already holds a message with this client id: the first send arrived. Show
+        // what is there; there is nothing to send again.
+        setMessages((current) => current.filter((message) => message.id !== pending.id));
+        window.dispatchEvent(new Event("chat-room-refresh"));
+        return null;
+      }
+      // Keep the text on the device (same clientId) whatever went wrong: waiting for a retry, held
+      // until the member signs in again, or "Not sent" for a refusal. All three survive a reload.
       if (
         !attachmentIds.length &&
         pending.send_client_id &&
-        isNetworkError(caught) &&
-        outbox.queue(pending.body, pending.send_client_id, pending.created_at)
+        outbox.park(pending.body, pending.send_client_id, pending.created_at, failure)
       ) {
         setMessages((current) => current.filter((message) => message.id !== pending.id));
         return reason;
@@ -2749,25 +2814,36 @@ function PublicChatContent({
       if (!attachmentIds.length)
         setMessages((current) =>
           current.map((message) =>
-            message.id === pending.id ? { ...message, send_error: reason } : message,
+            message.id === pending.id
+              ? {
+                  ...message,
+                  // Refused for good: "Not sent" with the reason and Delete ("Try again" when signed out).
+                  ...(failure.kind === "permanent"
+                    ? { send_error: failure.reason, send_error_permanent: true }
+                    : failure.kind === "auth"
+                      ? { send_error: failure.reason, send_error_auth: true }
+                      : { send_error: reason }),
+                }
+              : message,
           ),
         );
       return reason;
     }
   }
   retrySendRef.current = (message) => {
-    if (!message.pending || !message.send_error || !message.send_client_id) return;
+    if (!message.pending || !message.send_client_id) return;
     if (isOutboxRow(message.id)) {
-      // Queued messages retry together, oldest first.
+      // Queued messages retry together, oldest first ("Retry now" on a waiting row comes here too).
       outbox.retry();
       return;
     }
+    if (!message.send_error) return;
     if (roomPaused) {
       setError(pauseNotice);
       return;
     }
     setMessages((current) =>
-      current.map((row) => (row.id === message.id ? { ...row, send_error: undefined } : row)),
+      current.map((row) => (row.id === message.id ? { ...row, send_error: undefined, send_error_permanent: undefined, send_error_auth: undefined } : row)),
     );
     // The same clientId makes a retry idempotent: it can never post twice.
     void deliverRoomMessage(message, []);

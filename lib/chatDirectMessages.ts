@@ -46,6 +46,8 @@ export type DirectMessage = {
   attachment_media?: ChatAttachmentMediaMap;
   revision?: number;
 };
+/** The inbox route's answer for a database error it does not recognise (it may well pass). */
+export const DM_UNRECOGNISED_ERROR = "Could not update your inbox. Please try again.";
 export const DM_ERRORS: Record<string, string> = {
   message_not_found: "This message is not available or is not yours.",
   message_deleted: "This message was already deleted.",

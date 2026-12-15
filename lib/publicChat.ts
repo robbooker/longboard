@@ -46,8 +46,18 @@ export type PublicChatMessage = {
   // Client-only: the retry-safe id of a pending send, and why it failed.
   send_client_id?: string;
   send_error?: string;
+  /** Client-only: permanent non-401 send error (no retry button, only Delete). */
+  send_error_permanent?: boolean;
+  /** Client-only: signed-out (401) send error (offers "Try again" after signing back in). */
+  send_error_auth?: boolean;
   /** Client-only: typed offline; waiting on this device to send when the connection returns. */
   send_queued?: boolean;
+  /** Client-only: queued message whose send attempt is currently in flight. */
+  send_retrying?: boolean;
+  /** Client-only: another queued message in this room is currently in flight. */
+  send_queue_busy?: boolean;
+  /** Client-only: why a waiting message waits, when it is not the connection (a paused room). */
+  send_wait_note?: string;
 };
 
 export type PublicChatRoomState = {
