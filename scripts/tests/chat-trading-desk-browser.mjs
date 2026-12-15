@@ -347,9 +347,9 @@ try {
   process.env.TRADEZERO_RELAY_SHARED_KEY = 'synthetic-relay-key-never-a-production-secret';
   try {
     globalThis.__deskTest.auth = MEMBER;
-    assert.deepEqual(await appsNow(), ['reader', 'trading-desk', 'balloons', 'crossword'], 'members audience: the server offers a member the Trading Desk');
+    assert.deepEqual(await appsNow(), ['reader', 'trading-desk', 'balloons', 'superstar', 'crossword'], 'members audience: the server offers a member the Trading Desk');
     await p.goto(base + '/chat'); await p.waitForSelector(ROW);
-    assert.deepEqual(await p.$$eval('a[data-chat-app]', (a) => a.map((e) => e.dataset.chatApp)), ['reader', 'trading-desk', 'balloons', 'crossword'], 'members audience: Trading Desk sits under Apps for a member');
+    assert.deepEqual(await p.$$eval('a[data-chat-app]', (a) => a.map((e) => e.dataset.chatApp)), ['reader', 'trading-desk', 'balloons', 'superstar', 'crossword'], 'members audience: Trading Desk sits under Apps for a member');
     assert.ok(await p.$eval(ROW, (a) => { const h = document.querySelector('[data-sidebar-group="apps"]'); return !!(h.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING); }), 'the row is in the Apps section');
     await p.click(ROW); await p.waitForSelector(DESK);
     assert.match(p.url(), /[?&]page=trading-desk/);
@@ -398,7 +398,7 @@ try {
     // Its deep link opens it, and it is a Quad pane choice.
     await p.goto(`${base}/chat?page=trading-desk`); await p.waitForSelector(DESK); await p.waitForSelector('[data-desk-tz-connect]');
     await p.goto(base + '/chat/quad'); await p.waitForSelector(`${pane(2)} select`);
-    assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:trading-desk', 'app:balloons', 'app:crossword'], 'members audience: Trading Desk is a pane choice for a member');
+    assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:trading-desk', 'app:balloons', 'app:superstar', 'app:crossword'], 'members audience: Trading Desk is a pane choice for a member');
     // The pane's desk is the same empty desk with the Connect card.
     await p.select(`${pane(2)} select`, 'app:trading-desk');
     await p.waitForSelector(`${pane(2)} [data-desk-empty] [data-desk-tz-connect]`);
