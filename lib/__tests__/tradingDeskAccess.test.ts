@@ -92,7 +92,26 @@ describe("#468/#617 Trading Desk in Apps and its route", () => {
         expect(body.desk).toMatchObject({ sample: false, positions: [], orders: [], doneOrders: [], activity: [], account: { equity: null, buyingPower: null, dayPnl: null } });
       }
       expect(typeof body.serverNow).toBe("string");
+      expect(body.canReadGainers).toBe(true);
     }
+  });
+
+  it("reports canReadGainers from the existing gainers-room access rule", async () => {
+    vi.stubEnv("TRADING_DESK_AUDIENCE", "members");
+    auth.mockResolvedValue(plainMember);
+    const withGainers = await GET();
+    expect(withGainers.status).toBe(200);
+    expect((await withGainers.json()).canReadGainers).toBe(true);
+
+    auth.mockResolvedValue({
+      ok: true as const,
+      user: { id: "acct-rockwell", email: "rockwell@example.test", role: "user" as const },
+      access: { longboard: false, shortscout: false, admin: false, member: ["rockwell"] },
+      serverSession: false,
+    });
+    const withoutGainers = await GET();
+    expect(withoutGainers.status).toBe(200);
+    expect((await withoutGainers.json()).canReadGainers).toBe(false);
   });
 
   it("answers everyone else with the same 404 as an unknown address", async () => {

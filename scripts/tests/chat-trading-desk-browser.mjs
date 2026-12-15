@@ -112,7 +112,14 @@ async function read(path) {
 const PLEX = [400, 500, 600].map((w) => `@font-face{font-family:"IBM Plex Mono";font-weight:${w};font-style:normal;src:url(/fonts/IBMPlexMono-${w}-latin.woff2) format("woff2")}`).join('');
 // Set by the stale check: the desk's data is this much older than the route says.
 let staleBy = 0;
+let connectedDeskOverride = null;
+let gainersTableOverride = null;
+let gainersReads = 0;
+let deskLocateMock = false;
+const deskTradeZeroRequests = [];
 const deskReads = [];
+// Everything the page asked TradeZero to DO (the routes list, Your locates and an offer's status are reads).
+const deskActions = () => deskTradeZeroRequests.filter((r) => r.method !== 'GET' && !/\/locates\/(inventory|offers)$/.test(r.path)).map((r) => r.path.split('/').pop());
 const body = async (req) => { const chunks = []; for await (const c of req) chunks.push(c); return Buffer.concat(chunks); };
 const server = createServer(async (req, res) => {
   const send = (data, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
@@ -122,8 +129,39 @@ const server = createServer(async (req, res) => {
   if (url.pathname.startsWith('/fonts/') && /^\/fonts\/IBMPlexMono-\d00-latin\.woff2$/.test(url.pathname)) { res.setHeader('Content-Type', 'font/woff2'); return res.end(await readFile(join(root, 'lib/fonts/ibm-plex-mono', url.pathname.slice(7)))); }
   if (url.pathname === '/chat-sw.js') { res.setHeader('Content-Type', 'text/javascript'); return res.end(''); }
   if (url.pathname === '/test/apps') return send(await appsNow());
+  if (url.pathname === '/api/chat/gainers/table') {
+    gainersReads += 1;
+    if (gainersTableOverride) {
+      return send(gainersTableOverride.body, gainersTableOverride.status ?? 200);
+    }
+    return send(await read(req.url));
+  }
+  if (url.pathname.startsWith('/api/trading-desk/tradezero/')) {
+    deskTradeZeroRequests.push({ path: url.pathname, method: req.method });
+    if (url.pathname === '/api/trading-desk/tradezero/routes') {
+      return send({
+        ok: true,
+        routes: [{ routeName: 'SMART', orderTypes: ['Market', 'Limit'], securityTypes: ['Stock'], timesInForce: ['Day', 'Day_Plus'] }],
+      });
+    }
+    if (url.pathname === '/api/trading-desk/tradezero/locates/inventory') {
+      return send({ ok: true, inventory: [], totalLocateCosts: null });
+    }
+    if (deskLocateMock && req.method === 'POST' && url.pathname.startsWith('/api/trading-desk/tradezero/locates/')) {
+      const sent = JSON.parse((await body(req)).toString() || '{}');
+      const offer = (status, rawStatus) => ({ id: 'rbl-desk9', kind: 'Locate', rawLocateType: 2, status, rawStatus, pricePerShare: 0.02, totalCost: 6, quantity: 300, text: null });
+      if (url.pathname.endsWith('/quote')) return send({ ok: true, kind: 'quoted', quoteReqId: 'rbl-desk9', symbol: sent.symbol, quantity: sent.quantity });
+      if (url.pathname.endsWith('/offers')) return send({ ok: true, quoteReqId: 'rbl-desk9', symbol: 'NEWT', quantity: 300, state: 'offered', keepPolling: false, hasPendingSibling: false, offers: [offer('offered', 65)] });
+      if (url.pathname.endsWith('/accept')) return send({ ok: true, status: 'accepted', quoteReqId: 'rbl-desk9', acceptId: 'rbl-desk9', offer: offer('filled', 50) });
+    }
+    return send({ ok: false, error: 'unexpected_trade_request' }, 500);
+  }
   // The Trading Desk route, called as Next would call it.
   if (url.pathname === '/api/chat/trading-desk') {
+    if (connectedDeskOverride) {
+      deskReads.push(200);
+      return send(connectedDeskOverride);
+    }
     const response = await server_.desk[req.method]?.(new Request(base + req.url, { method: req.method }));
     if (!response) { res.writeHead(405); return res.end(); }
     deskReads.push(response.status);
@@ -370,6 +408,11 @@ try {
       assert.doesNotMatch(text, /\$|\d{2,}|Sample|Bot\b|Rob\b|Equity|P&L|Buying power|Automated|home computer|ZQX|\u2014/i, `${who}: no figures, no sample tickers, no bot, no long dash (${JSON.stringify(text)})`);
     };
     await NO_BOOK('a member who has not connected');
+    // Desk speed-ups: with no order ticket there is nothing for a Gainers click to fill, so no list and no read.
+    const readsOnEmptyDesk = gainersReads;
+    await pause(400);
+    assert.equal(await p.$('[data-desk-gainers]'), null, 'a member who has not connected sees no Gainers list');
+    assert.equal(gainersReads, readsOnEmptyDesk, 'the empty desk reads no gainers');
     assert.equal(await p.$('[data-desk-strip-link]'), null, "a member: no link to Rob's desk strip");
     assert.equal(await p.$('[data-desk-automation]'), null, "a member: no pill for Rob's home-computer bot");
     assert.doesNotMatch(await p.$eval('[data-trading-desk]', (d) => d.innerText), /home computer/i, 'a member: nothing about the home computer');
@@ -431,6 +474,372 @@ try {
   globalThis.__deskTest.auth = MEMBER;
   assert.ok(!(await appsNow()).includes('trading-desk'), 'default again: no Trading Desk for a member');
   assert.equal((await fetch(`${base}/api/chat/trading-desk`)).status, 404, 'default again: the route refuses a member');
+
+  // 9. Desk Gainers list (click to fill both locate & order ticket symbol boxes, no quote/order sent,
+  //    collapsed by default under 700px, hidden without error when member has no gainers access).
+  {
+    const makeConnectedLiveDesk = ({ canReadGainers }) => {
+      const nowIso = new Date().toISOString();
+      return {
+        desk: {
+          sample: false,
+          accountType: 'Live',
+          updatedAt: nowIso,
+          source: 'TradeZero',
+          automation: 'off',
+          staleAfterMs: 30000,
+          feedErrors: [],
+          account: {
+            equity: 50000,
+            buyingPower: 200000,
+            dayPnl: 120,
+            dayRealized: 120,
+            dayUnrealized: 0,
+            openPnl: 0,
+            exposure: { gross: 0, long: 0, short: 0 },
+          },
+          positions: [],
+          totals: { count: 0, openPnl: 0, openPnlPct: 0, dayPnl: 0, exposure: 0 },
+          orders: [],
+          doneOrders: [],
+          activity: [],
+        },
+        serverNow: nowIso,
+        owner: false,
+        canReadGainers,
+        tradezero: {
+          configured: true,
+          connected: true,
+          status: 'connected',
+          env: 'live',
+          accountId: 'TZ-LIVE-9',
+          generation: 'gen-live-9',
+          accounts: [{ accountId: 'TZ-LIVE-9', accountType: 'Live', accountStatus: 'Active' }],
+          source: 'tradezero',
+          canLocate: true,
+        },
+        unconfirmedOrder: null,
+      };
+    };
+
+    const gainerRows = [
+      {
+        sym: 'NEWT',
+        lastAlertAt: '2026-12-15T14:25:00.000Z',
+        alerts: 1,
+        country: null,
+        countryChecked: true,
+        cashUsd: null,
+        cashMonthsLeft: null,
+        cashFlowPositive: false,
+        cashChecked: true,
+        instOwnPct: null,
+        instOwnChecked: true,
+        notFound: false,
+        quote: { price: 0.4512, changePct: -12.34, volume: 450000 },
+      },
+      {
+        sym: 'AEHL',
+        lastAlertAt: '2026-12-15T14:35:00.000Z',
+        alerts: 2,
+        country: null,
+        countryChecked: true,
+        cashUsd: null,
+        cashMonthsLeft: null,
+        cashFlowPositive: false,
+        cashChecked: true,
+        instOwnPct: null,
+        instOwnChecked: true,
+        notFound: false,
+        quote: { price: 2.5, changePct: 52.34, volume: 300000 },
+      },
+      {
+        sym: 'GONE',
+        lastAlertAt: '2026-12-15T14:10:00.000Z',
+        alerts: 1,
+        country: null,
+        countryChecked: true,
+        cashUsd: null,
+        cashMonthsLeft: null,
+        cashFlowPositive: false,
+        cashChecked: true,
+        instOwnPct: null,
+        instOwnChecked: true,
+        notFound: false,
+        quote: null,
+      },
+    ];
+
+    const DESK_GAINERS_STORAGE_KEY = 'longboard-desk-gainers-collapsed-v1';
+    try {
+      globalThis.__deskTest.auth = ROB;
+      connectedDeskOverride = makeConnectedLiveDesk({ canReadGainers: true });
+      gainersTableOverride = { status: 200, body: { day: '2026-12-15', rows: gainerRows } };
+      deskTradeZeroRequests.length = 0;
+
+      await p.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
+      await p.evaluate((k) => localStorage.removeItem(k), DESK_GAINERS_STORAGE_KEY);
+      const readsBeforeList = gainersReads;
+      await p.goto(`${base}/chat?page=trading-desk`, { waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('[data-desk-gainers-row="AEHL"]', { timeout: 15000 });
+      await p.waitForSelector('[data-ticket-symbol]', { timeout: 15000 });
+      await p.waitForSelector('[data-locates-symbol]', { timeout: 15000 });
+      await pause(600);
+      assert.equal(gainersReads - readsBeforeList, 1, 'opening the desk makes one gainers read, not one per render');
+      // A hidden tab stops reading; coming back reads once, at once.
+      const setVisibility = (v) => p.evaluate((value) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value }); document.dispatchEvent(new Event('visibilitychange')); }, v);
+      await setVisibility('hidden');
+      const readsHidden = gainersReads;
+      await setVisibility('visible');
+      { const end = Date.now() + 5000; while (gainersReads === readsHidden) { if (Date.now() > end) throw new Error('no gainers read when the tab came back'); await pause(25); } }
+      await pause(300);
+      assert.equal(gainersReads - readsHidden, 1, 'coming back to the tab reads once');
+      // The toggle and every row are real buttons with a name a screen reader can say.
+      const names = await p.$$eval('[data-desk-gainers] button', (bs) => bs.map((b) => ({ type: b.type, name: (b.getAttribute('aria-label') || b.textContent || '').trim(), tab: b.tabIndex })));
+      assert.ok(names.length === 4 && names.every((n) => n.type === 'button' && n.name.length > 0 && n.tab === 0), `gainers buttons are reachable and named: ${JSON.stringify(names)}`);
+      assert.match(await p.$eval('[data-desk-gainers-row="AEHL"]', (b) => b.getAttribute('aria-label')), /^Fill in AEHL, \S+ today, \S+$/);
+
+      // Ordered newest alert first, real buttons >= 32px tall, no em dashes, no data-source notes.
+      const gainerInfo = await p.$$eval('[data-desk-gainers-row]', (btns) =>
+        btns.map((b) => ({
+          sym: b.dataset.deskGainersRow,
+          tag: b.tagName,
+          height: b.getBoundingClientRect().height,
+          text: b.textContent.trim(),
+        })),
+      );
+      assert.deepEqual(gainerInfo.map((r) => r.sym), ['AEHL', 'NEWT', 'GONE'], 'desk gainers ordered newest first');
+      assert.ok(gainerInfo.every((r) => r.tag === 'BUTTON' && r.height >= 32), `gainer rows are >= 32px buttons: ${JSON.stringify(gainerInfo)}`);
+      const gainerPanelText = await p.$eval('[data-desk-gainers]', (el) => el.textContent || '');
+      assert.ok(!gainerPanelText.includes('\u2014'), 'desk gainers has no em dashes');
+      assert.doesNotMatch(gainerPanelText, /polygon|dilutiontracker|gainers room/i, 'desk gainers has no data-source note');
+
+      // Set non-default shares on the ticket before clicking to prove click does NOT alter shares or side.
+      await p.click('[data-ticket-shares]', { clickCount: 3 });
+      await p.keyboard.press('Backspace');
+      await p.type('[data-ticket-shares]', '250');
+
+      // Click AEHL -> fills BOTH locate box and order ticket box, marks row selected, sends NO quote or order.
+      await p.click('[data-desk-gainers-row="AEHL"]');
+      await p.waitForFunction(
+        () =>
+          document.querySelector('[data-locates-symbol]')?.value === 'AEHL' &&
+          document.querySelector('[data-ticket-symbol]')?.value === 'AEHL',
+        { timeout: 5000 },
+      );
+      assert.equal(await p.$eval('[data-desk-gainers-row="AEHL"]', (b) => b.getAttribute('data-selected')), 'true', 'clicked row shows selected');
+      assert.equal(await p.$eval('[data-desk-gainers-row="AEHL"]', (b) => b.getAttribute('aria-pressed')), 'true');
+      assert.equal(await p.$eval('[data-ticket-shares]', (el) => el.value), '250', 'gainer click leaves ticket shares unchanged');
+      assert.equal(await p.$eval('[data-action="buy"]', (el) => el.getAttribute('data-active')), 'true', 'gainer click leaves ticket side unchanged');
+      assert.equal(await p.$eval('[data-locates-shares]', (el) => el.value), '100', 'gainer click leaves locate shares unchanged');
+      assert.equal(
+        deskTradeZeroRequests.filter((r) => r.path.includes('/locates/quote') || r.path.includes('/order')).length,
+        0,
+        'clicking a gainer sends no quote and no order request',
+      );
+      // Focus stays on the row that was clicked (never a ticket or locate button), so a key still
+      // going down can only pick the same row again.
+      assert.equal(await p.evaluate(() => document.activeElement?.getAttribute('data-desk-gainers-row')), 'AEHL', 'focus stays on the clicked gainers row');
+      await p.keyboard.press('Enter');
+      await p.keyboard.press('Space');
+      await pause(250);
+      assert.equal(await p.$('[data-ticket-review]'), null, 'Enter or Space after a gainers click opens no confirmation');
+      assert.equal(await p.$('[data-locates-accept-confirm]'), null);
+      assert.deepEqual(deskActions(), [], 'Enter or Space after a gainers click sends nothing at all');
+      // By keyboard too: Enter on a focused row fills both boxes.
+      await p.focus('[data-desk-gainers-row="GONE"]');
+      await p.keyboard.press('Enter');
+      await p.waitForFunction(() => document.querySelector('[data-locates-symbol]')?.value === 'GONE' && document.querySelector('[data-ticket-symbol]')?.value === 'GONE', { timeout: 5000 });
+      await p.click('[data-desk-gainers-row="AEHL"]');
+      await p.waitForFunction(() => document.querySelector('[data-ticket-symbol]')?.value === 'AEHL' && document.querySelector('[data-desk-gainers-row="GONE"]')?.getAttribute('aria-pressed') === 'false', { timeout: 5000 });
+      assert.deepEqual(deskActions(), []);
+
+      // While an order Review confirmation is open, clicking a gainer ONLY fills the locate box.
+      await p.type('[data-ticket-limit]', '2.50');
+      await p.click('[data-ticket-review-btn]');
+      await p.waitForSelector('[data-ticket-review]');
+      await p.click('[data-desk-gainers-row="NEWT"]');
+      await p.waitForFunction(() => document.querySelector('[data-locates-symbol]')?.value === 'NEWT', { timeout: 5000 });
+      assert.ok(await p.$('[data-ticket-review]'), 'open confirmation stays open when clicking a gainer');
+      assert.match(
+        await p.$eval('[data-ticket-review-sentence]', (el) => el.textContent),
+        /Buy 250 AEHL/,
+        'open confirmation keeps AEHL intact when clicking NEWT',
+      );
+      assert.equal(
+        deskTradeZeroRequests.filter((r) => r.path.includes('/locates/quote') || r.path.includes('/order')).length,
+        0,
+        'still no quote or order request sent',
+      );
+      await p.click('[data-ticket-back]');
+      await p.waitForSelector('[data-ticket-symbol]');
+      // Back from the confirmation: the ticket is exactly what was reviewed, not what was clicked meanwhile.
+      assert.deepEqual(
+        await p.evaluate(() => ({ symbol: document.querySelector('[data-ticket-symbol]').value, shares: document.querySelector('[data-ticket-shares]').value, limit: document.querySelector('[data-ticket-limit]').value, buy: document.querySelector('[data-action="buy"]').getAttribute('aria-pressed') })),
+        { symbol: 'AEHL', shares: '250', limit: '2.50', buy: 'true' },
+        'a gainers click during a confirmation never reaches the ticket, even after Back',
+      );
+
+      // A locate accepted on the real desk page, with the list open: the ticket gets the symbol, 100
+      // shares, Short, a blank price, and nothing is sent but the locate requests the member pressed.
+      deskLocateMock = true;
+      const acceptNewtLocate = async () => {
+        await p.click('[data-locates-shares]', { clickCount: 3 });
+        await p.keyboard.press('Backspace');
+        await p.type('[data-locates-shares]', '300');
+        await p.click('[data-locates-quote]');
+        await p.waitForSelector('[data-locates-accept="rbl-desk9"]', { timeout: 10000 });
+        const before = await p.$eval('[data-ticket-symbol]', (el) => el.value);
+        await p.click('[data-locates-accept="rbl-desk9"]');
+        await p.waitForSelector('[data-locates-accept-confirm="rbl-desk9"]');
+        assert.equal(await p.$eval('[data-ticket-symbol]', (el) => el.value), before, 'a quote, an offer and pressing Accept fill nothing');
+        await p.focus('[data-locates-accept-confirm="rbl-desk9"]');
+        await p.keyboard.press('Enter');
+        await p.waitForFunction(() => document.querySelector('[data-ticket-symbol]')?.value === 'NEWT' && document.querySelector('[data-action="short"]')?.getAttribute('aria-pressed') === 'true', { timeout: 10000 });
+      };
+      await acceptNewtLocate();
+      assert.deepEqual(
+        await p.evaluate(() => ({ shares: document.querySelector('[data-ticket-shares]').value, limit: document.querySelector('[data-ticket-limit]').value, active: [...document.querySelectorAll('[data-action][data-active]')].map((b) => b.dataset.action) })),
+        { shares: '100', limit: '', active: ['short'] },
+        'the accepted locate fills 100 shares, Short only, and a blank price',
+      );
+      assert.equal(await p.$eval('[data-ticket-locate-notice]', (el) => el.textContent.trim()), 'Filled in from your NEWT locate.');
+      // Focus is on nothing in the ticket; Enter and Space, pressed again right away, start nothing.
+      assert.equal(await p.evaluate(() => Boolean(document.activeElement?.closest('[data-desk-section="ticket"]'))), false, 'the fill does not move focus into the ticket');
+      await p.keyboard.press('Enter');
+      await p.keyboard.press('Space');
+      await pause(250);
+      assert.equal(await p.$('[data-ticket-review]'), null, 'Enter or Space after the fill opens no order confirmation');
+      assert.equal(await p.$('[data-ticket-error]'), null, 'and does not even try to review');
+      assert.deepEqual(deskActions(), ['quote', 'accept'], 'only the quote and the accept the member pressed were sent: no order, no second accept');
+      // Review with no price typed is refused as it always is: the fill invents none.
+      await p.click('[data-ticket-review-btn]');
+      await p.waitForSelector('[data-ticket-error]');
+      assert.equal(await p.$('[data-ticket-review]'), null, 'no confirmation opens without a price');
+      assert.deepEqual(deskActions(), ['quote', 'accept']);
+
+      // Both looks: the list sits beside the locates panel, its text is 4.5:1 on its own background,
+      // and (with --shots) a picture of the list open with the ticket filled from a locate.
+      for (const look of ['dark', 'light']) {
+        await p.setViewport({ width: 1440, height: 1500, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
+        await openDesk(p, look);
+        await p.waitForSelector('[data-desk-gainers-row="NEWT"]', { timeout: 15000 });
+        await p.waitForSelector('[data-locates-symbol]', { timeout: 15000 });
+        assert.equal(await p.$eval('[data-theme]', (e) => e.dataset.theme), look);
+        assert.equal(await p.$eval('[data-ticket-symbol]', (el) => el.value), '', `${look}: a reload does not fill the ticket again`);
+        // The list sits directly above the locates panel and never squeezes its offers table.
+        const placed = await p.evaluate(() => { const g = document.querySelector('[data-desk-gainers]').getBoundingClientRect(), l = document.querySelector('[data-desk-locates]').getBoundingClientRect(); return { above: g.bottom <= l.top + 1 && l.top - g.bottom < 40, sameWidth: Math.abs(g.width - l.width) < 2 }; });
+        assert.deepEqual(placed, { above: true, sameWidth: true }, `${look}: the list sits right above the locates panel`);
+        await p.click('[data-desk-gainers-row="NEWT"]');
+        await p.waitForFunction(() => document.querySelector('[data-locates-symbol]')?.value === 'NEWT');
+        await acceptNewtLocate();
+        const ratios = await p.evaluate(() => {
+          const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1; const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          const rgba = (c) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+          const over = (top, under) => top.slice(0, 3).map((v, i) => v * top[3] + under[i] * (1 - top[3])).concat(1);
+          const bgOf = (el) => { const layers = []; for (let n = el; n; n = n.parentElement) { const c = rgba(getComputedStyle(n).backgroundColor); if (c[3] > 0) { layers.push(c); if (c[3] === 1) break; } } let base = [255, 255, 255, 1]; for (const l of layers.reverse()) base = over(l, base); return base; };
+          const lum = (c) => { const [r, g, b] = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+          const out = [];
+          for (const el of document.querySelectorAll('[data-desk-gainers] h3, [data-desk-gainers-count], [data-desk-gainers-toggle] span, [data-desk-gainers-scroll] > div > span, [data-desk-gainers-row] > span, [data-ticket-locate-notice]')) {
+            if (!el.textContent.trim()) continue;
+            const bg = bgOf(el), fg = over(rgba(getComputedStyle(el).color), bg);
+            const a = lum(fg), b = lum(bg);
+            out.push({ text: el.textContent.trim(), selected: el.closest('[data-selected]') !== null, ratio: Math.round(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * 100) / 100 });
+          }
+          return out;
+        });
+        assert.ok(ratios.length >= 15 && ratios.some((r) => r.selected), `${look}: measured the list's text, the selected row included (${ratios.length})`);
+        console.log(`gainers list contrast, ${look}: lowest ${Math.min(...ratios.map((r) => r.ratio))} of ${ratios.length}`);
+        assert.deepEqual(ratios.filter((r) => r.ratio < 4.5), [], `${look}: every text in the Gainers list is at least 4.5:1`);
+        const offers = await p.$eval('[data-locates-offer="rbl-desk9"]', (row) => { let f = row.parentElement; while (f && f.scrollWidth <= f.clientWidth && f.tagName !== 'SECTION') f = f.parentElement; return { cut: f.tagName !== 'SECTION', text: row.textContent }; });
+        assert.equal(offers.cut, false, `${look}: the offers table is not cut off beside or under the list`);
+        if (shots) {
+          await p.evaluate(() => document.activeElement?.blur());
+          await pause(300);
+          await p.screenshot({ path: join(shots, `desk-speed-desktop-${look}.png`) });
+        }
+      }
+      // A very wide desk: the list is a narrow column beside the locates panel, whose table still fits.
+      await p.setViewport({ width: 1900, height: 1200, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
+      await openDesk(p, 'dark');
+      await p.waitForSelector('[data-desk-gainers-row="NEWT"]', { timeout: 15000 });
+      await p.waitForSelector('[data-locates-symbol]', { timeout: 15000 });
+      await p.click('[data-desk-gainers-row="NEWT"]');
+      await p.waitForFunction(() => document.querySelector('[data-locates-symbol]')?.value === 'NEWT');
+      await acceptNewtLocate();
+      const wide = await p.evaluate(() => { const g = document.querySelector('[data-desk-gainers]').getBoundingClientRect(), l = document.querySelector('[data-desk-locates]').getBoundingClientRect(); let f = document.querySelector('[data-locates-offer="rbl-desk9"]').parentElement; while (f && f.scrollWidth <= f.clientWidth && f.tagName !== 'SECTION') f = f.parentElement; return { beside: g.right <= l.left && g.width < l.width / 2, cut: f.tagName !== 'SECTION' }; });
+      assert.deepEqual(wide, { beside: true, cut: false }, 'wide desk: list beside the locates panel, offers table whole');
+      if (shots) { await p.evaluate(() => document.activeElement?.blur()); await pause(300); await p.screenshot({ path: join(shots, 'desk-speed-desktop-wide-dark.png') }); }
+      await p.evaluate((k, t) => localStorage.setItem(k, t), THEME_KEY, 'dark');
+      deskLocateMock = false;
+
+      // Phone width (< 700px): collapsed by default, ticket buttons stay on screen, expanding gives >= 44px touch buttons.
+      await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+      await p.evaluate((k) => localStorage.removeItem(k), DESK_GAINERS_STORAGE_KEY);
+      await p.goto(`${base}/chat?page=trading-desk`, { waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('[data-desk-gainers][data-collapsed="true"]', { timeout: 15000 });
+      await p.waitForSelector('[data-ticket-review-btn]', { timeout: 15000 });
+      assert.equal(await p.$eval('[data-desk-gainers-toggle]', (b) => b.getAttribute('aria-expanded')), 'false', 'phone: gainers collapsed by default');
+      assert.equal(await p.$('[data-desk-gainers-body]'), null, 'phone: gainers body hidden when collapsed');
+      const phonePos = await p.evaluate(() => ({
+        reviewBottom: document.querySelector('[data-ticket-review-btn]').getBoundingClientRect().bottom,
+        gainersTop: document.querySelector('[data-desk-gainers]').getBoundingClientRect().top,
+      }));
+      assert.ok(phonePos.reviewBottom <= phonePos.gainersTop + 2, 'phone: gainers does not push the ticket buttons off screen');
+      assert.ok(await noSideScroll(p), 'phone: no sideways scroll with collapsed gainers');
+      await p.click('[data-desk-gainers-toggle]');
+      await p.waitForSelector('[data-desk-gainers-row="AEHL"]', { timeout: 5000 });
+      const phoneBtnHeight = await p.$eval('[data-desk-gainers-row="AEHL"]', (b) => b.getBoundingClientRect().height);
+      assert.ok(phoneBtnHeight >= 44, `phone touch target >= 44px (got ${phoneBtnHeight})`);
+      if (shots) {
+        await p.evaluate(() => window.scrollTo(0, 0));
+        await p.click('[data-desk-gainers-toggle]');
+        await p.waitForSelector('[data-desk-gainers][data-collapsed="true"]');
+        await p.evaluate(() => document.activeElement?.blur());
+        await p.screenshot({ path: join(shots, 'desk-speed-phone-dark-collapsed.png'), fullPage: true });
+        await p.click('[data-desk-gainers-toggle]');
+        await p.waitForSelector('[data-desk-gainers-row="AEHL"]');
+        await p.tap('[data-desk-gainers-row="AEHL"]');
+        await p.waitForFunction(() => document.querySelector('[data-ticket-symbol]')?.value === 'AEHL');
+        await p.evaluate(() => { document.activeElement?.blur(); document.querySelector('[data-desk-gainers]').scrollIntoView({ block: 'center' }); });
+        await pause(300);
+        await p.screenshot({ path: join(shots, 'desk-speed-phone-dark-open.png') });
+        await p.evaluate((k) => localStorage.removeItem(k), DESK_GAINERS_STORAGE_KEY);
+      }
+      assert.ok(await noSideScroll(p), 'phone: no sideways scroll with expanded gainers');
+
+      // Member without gainers access:
+      // (a) Server says canReadGainers: false -> no list, no error, zero /api/chat/gainers/table requests.
+      await p.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
+      await p.evaluate((k) => localStorage.removeItem(k), DESK_GAINERS_STORAGE_KEY);
+      connectedDeskOverride = makeConnectedLiveDesk({ canReadGainers: false });
+      const readsBeforeNoAccess = gainersReads;
+      await p.goto(`${base}/chat?page=trading-desk`, { waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('[data-ticket-symbol]', { timeout: 15000 });
+      await p.waitForSelector('[data-locates-symbol]', { timeout: 15000 });
+      assert.equal(await p.$('[data-desk-gainers]'), null, 'member without gainers access sees no gainers list');
+      assert.equal(await p.$('[data-trading-desk] [role="alert"]'), null, 'member without gainers access sees no error');
+      assert.equal(gainersReads, readsBeforeNoAccess, 'no gainers table fetch when canReadGainers is false');
+
+      // (b) 403 from /api/chat/gainers/table -> no list, no error.
+      connectedDeskOverride = makeConnectedLiveDesk({ canReadGainers: true });
+      gainersTableOverride = { status: 403, body: { error: 'room_access_required' } };
+      const readsBefore403 = gainersReads;
+      await p.goto(`${base}/chat?page=trading-desk`, { waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('[data-ticket-symbol]', { timeout: 15000 });
+      const deadline403 = Date.now() + 5000;
+      while (gainersReads === readsBefore403) {
+        if (Date.now() > deadline403) throw new Error('Timed out waiting for gainers 403 read');
+        await new Promise((r) => setImmediate(r));
+      }
+      await p.waitForFunction(() => document.querySelector('[data-desk-gainers]') === null, { timeout: 5000 });
+      assert.equal(await p.$('[data-desk-gainers]'), null, '403 hides the desk gainers list');
+      assert.equal(await p.$('[data-trading-desk] [role="alert"]'), null, '403 shows no error on the desk');
+    } finally {
+      connectedDeskOverride = null;
+      gainersTableOverride = null;
+    }
+  }
 
   assert.deepEqual(errors, []);
   console.log('Trading Desk browser checks passed: Apps row for Rob, sample badge, a real paper snapshot with its badge, — for missing fields and the feed\'s error, read-only automation pill, account strip with day P&L first, positions with totals, every order type and time in force, range low – high, activity newest first, no controls, sticky headings, tabular right-aligned numbers, gain/loss colours in all five looks, amber stale state, phone strip and pinned symbols with no sideways scroll, Quad pane, an empty desk for another admin (never the sample book or what is Rob\'s alone), no row, no page and a 404 for a member and a bot by default, and with TRADING_DESK_AUDIENCE=members the Apps row, an empty desk with the Connect card (or the reconnect line) and a pane choice for a member, with no sample numbers anywhere (a bot still refused).');

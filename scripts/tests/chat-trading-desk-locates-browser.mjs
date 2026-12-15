@@ -423,6 +423,24 @@ try {
   await p.waitForSelector('[data-locates-inventory-row="SYM"]');
   assert.match(await p.$eval('[data-locates-inventory-row="SYM"]', (el) => el.textContent), /SYM.*300/);
   assert.match(await p.$eval('[data-locates-total-costs]', (el) => el.textContent), /Locate costs today:\s*\$12\.00/);
+  // Confirmed locate pre-fills the order ticket (symbol, 100 shares, Short active, replacement notice) without placing an order.
+  await p.waitForFunction(() => document.querySelector('[data-ticket-symbol]')?.value === 'SYM', { timeout: 5000 });
+  assert.equal(await p.$eval('[data-ticket-shares]', (el) => el.value), '100', 'confirmed locate sets ticket shares to 100');
+  assert.equal(
+    await p.$eval('[data-action="short"]', (el) => el.getAttribute('data-active')),
+    'true',
+    'confirmed locate activates Short',
+  );
+  await p.waitForSelector('[data-ticket-locate-notice]');
+  assert.equal(
+    await p.$eval('[data-ticket-locate-notice]', (el) => el.textContent.trim()),
+    'Filled in from your SYM locate.',
+  );
+  assert.equal(
+    state.allRequests.filter((r) => r.path.startsWith('/api/trading-desk/tradezero/order')).length,
+    0,
+    'confirmed locate never sends an order request',
+  );
 
   // 5. Two-offer case:
   //    (a) hold second offers reply behind a deferred promise released ONLY after measuring row 1's box.
@@ -711,6 +729,7 @@ try {
   assert.equal(await p.$('[data-locates-accept-confirm]'), null, 'confirmation closed on priceChanged');
   assert.equal(await p.$('[data-locates-accept="rbl-q8"]'), null, 'Accept removed on base row after priceChanged');
   assert.equal(await p.$('[data-locates-accept="rbl-q8.SU"]'), null, 'Accept removed on .SU sibling after priceChanged');
+  assert.notEqual(await p.$eval('[data-ticket-symbol]', (el) => el.value), 'PRC', 'an accept that failed fills nothing into the order ticket');
   const updatedRowText = await p.$eval('[data-locates-offer="rbl-q8"]', (el) => el.textContent);
   assert.match(updatedRowText, /\$0\.06/, 'row displays updated per-share price');
   assert.match(updatedRowText, /\$18\.00/, 'row displays updated total cost');
@@ -827,6 +846,7 @@ try {
   const warnText = await p.$eval('[data-locates-not-confirmed]', (el) => el.textContent);
   assert.match(warnText, /We could not confirm this locate\./);
   assert.match(warnText, /Reconnect TradeZero above\./);
+  assert.notEqual(await p.$eval('[data-ticket-symbol]', (el) => el.value), 'UNC', 'an accept that could not be confirmed fills nothing into the order ticket');
 
   // Another desk refresh + remounting LocatesPanel does NOT clear the lifted warning.
   state.desk = makeDeskPayload({ accountType: 'Live', canLocate: true, accountId: 'TZ-LIVE-1', generation: 'gen-live-2' });
@@ -1399,6 +1419,7 @@ try {
   );
   await p.waitForFunction(() => document.querySelector('[data-locates-decline="rbl-q11f"]')?.disabled === false);
   assert.equal(await p.$('[data-locates-accept]'), null, 'Accept is not offered on any row after an unconfirmed decline');
+  assert.notEqual(await p.$eval('[data-ticket-symbol]', (el) => el.value), 'AAD', 'a declined offer fills nothing into the order ticket');
   assert.equal(await p.$('[data-locates-accept-confirm]'), null);
   assert.equal((await p.$$('[data-locates-decline]')).length, 1, 'one Decline again button for the pair');
   assert.equal(
@@ -1924,14 +1945,230 @@ try {
     assertRectFits(touchCheck.review, vp.width, `${vp.width}x${vp.height} touch Review button`);
   }
 
-  // Final total accept count across the entire run (5 desktop + 3 phone/narrow = 8) to catch any late duplicate.
+  // 14. Confirmed locate pre-fill end-to-end:
+  //     (a) Accepting a .SU locate fills real symbol (no .SU), 100 shares, Short active, clears stale price,
+  //         shows replacement notice, does not move focus to ticket submit/short, and sends NO order request.
+  //     (b) Reloading the page (with the locate in inventory) does NOT fill the ticket again.
+  //     (c) While an order Review confirmation is open, accepting a locate does NOT overwrite the ticket.
+  await p.setViewport({ width: 1440, height: 1000, hasTouch: false, isMobile: false });
+  state.desk = makeDeskPayload({
+    accountType: 'Live',
+    canLocate: true,
+    accountId: 'TZ-LIVE-14',
+    generation: 'gen-live-14',
+  });
+  state.inventory = [];
+  state.totalLocateCosts = null;
+  state.quoteHandler = async (body) => ({
+    status: 200,
+    body: { ok: true, kind: 'quoted', quoteReqId: 'rbl-q14', symbol: body.symbol, quantity: body.quantity },
+  });
+  state.offersHandler = async () => ({
+    status: 200,
+    body: {
+      ok: true,
+      quoteReqId: 'rbl-q14',
+      symbol: 'DUAL',
+      quantity: 400,
+      state: 'offered',
+      keepPolling: false,
+      hasPendingSibling: false,
+      offers: [
+        {
+          id: 'rbl-q14.SU',
+          kind: 'SingleUse',
+          rawLocateType: 4,
+          status: 'offered',
+          rawStatus: 65,
+          pricePerShare: 0.03,
+          totalCost: 12,
+          quantity: 400,
+          text: null,
+        },
+      ],
+    },
+  });
+  state.acceptHandler = async () => {
+    state.inventory = [
+      {
+        symbol: 'DUAL',
+        available: 400,
+        sold: 0,
+        toBeSold: 0,
+        unavailable: 0,
+        locateType: 'SingleUse',
+        rawLocateType: 4,
+      },
+    ];
+    state.totalLocateCosts = 12;
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        status: 'accepted',
+        quoteReqId: 'rbl-q14',
+        acceptId: 'rbl-q14.SU',
+        offer: {
+          id: 'rbl-q14.SU',
+          kind: 'SingleUse',
+          rawLocateType: 4,
+          status: 'filled',
+          rawStatus: 50,
+          pricePerShare: 0.03,
+          totalCost: 12,
+          quantity: 400,
+          text: null,
+        },
+      },
+    };
+  };
+  await openFresh();
+  await p.waitForSelector('[data-ticket-symbol]');
+  await p.waitForSelector('[data-locates-symbol]');
+  // Put a different symbol, shares, and limit price into the ticket before borrowing.
+  await p.click('[data-action="buy"]');
+  await setInput('[data-ticket-symbol]', 'AAPL');
+  await setInput('[data-ticket-shares]', '250');
+  await setInput('[data-ticket-limit]', '185.00');
+  await setInput('[data-locates-symbol]', 'DUAL');
+  await setInput('[data-locates-shares]', '400');
+  await p.click('[data-locates-quote]');
+  await p.waitForSelector('[data-locates-accept="rbl-q14.SU"]');
+  await p.click('[data-locates-accept="rbl-q14.SU"]');
+  await p.waitForSelector('[data-locates-accept-confirm="rbl-q14.SU"]');
+  await p.click('[data-locates-accept-confirm="rbl-q14.SU"]');
+  await p.waitForSelector('[data-locates-accepted]');
+  await p.waitForFunction(() => document.querySelector('[data-ticket-symbol]')?.value === 'DUAL', { timeout: 5000 });
+  assert.equal(await p.$eval('[data-ticket-symbol]', (el) => el.value), 'DUAL', 'fills real stock symbol without .SU');
+  assert.equal(await p.$eval('[data-ticket-shares]', (el) => el.value), '100', 'always fills 100 shares even on 400-share locate');
+  assert.equal(await p.$eval('[data-action="short"]', (el) => el.getAttribute('data-active')), 'true', 'Short is active');
+  assert.equal(await p.$eval('[data-ticket-limit]', (el) => el.value), '', 'leaves price blank as fresh default');
+  await p.waitForSelector('[data-ticket-locate-notice]');
+  assert.equal(
+    await p.$eval('[data-ticket-locate-notice]', (el) => el.textContent.trim()),
+    'Filled in from your DUAL locate.',
+  );
+  const activeTagAfterFill = await p.evaluate(() => ({
+    isReview: document.activeElement?.hasAttribute('data-ticket-review-btn') ?? false,
+    isShort: document.activeElement?.getAttribute('data-action') === 'short',
+  }));
+  assert.deepEqual(activeTagAfterFill, { isReview: false, isShort: false }, 'must not move keyboard focus to ticket buttons');
+  assert.equal(
+    state.allRequests.filter((r) => r.path.startsWith('/api/trading-desk/tradezero/order')).length,
+    0,
+    'no order request was made after locate accept',
+  );
+  // A key still going down when the fill lands starts nothing: focus is outside the ticket.
+  assert.equal(await p.evaluate(() => Boolean(document.activeElement?.closest('[data-desk-section="ticket"]'))), false, 'focus is not in the ticket after the fill');
+  await p.keyboard.press('Enter');
+  await p.keyboard.press('Space');
+  await new Promise((r) => setTimeout(r, 250));
+  assert.equal(await p.$('[data-ticket-review]'), null, 'Enter or Space after the fill opens no order confirmation');
+  assert.equal(state.allRequests.filter((r) => r.path.endsWith('/locates/accept') && r.body?.quoteReqId === 'rbl-q14').length, 1, 'and sends no second accept');
+
+  // Reload: wait for desk + locate inventory to finish loading, then assert ticket is NOT filled again.
+  await p.reload({ waitUntil: 'domcontentloaded' });
+  await p.waitForSelector('[data-trading-desk][data-desk-state="ready"]', { timeout: 15000 });
+  await p.waitForSelector('[data-locates-inventory-row="DUAL"]', { timeout: 5000 });
+  await p.waitForSelector('[data-ticket-symbol]', { timeout: 5000 });
+  assert.equal(await p.$eval('[data-ticket-symbol]', (el) => el.value), '', 'reload does not pre-fill symbol again');
+  assert.equal(await p.$eval('[data-action="buy"]', (el) => el.getAttribute('data-active')), 'true', 'reload keeps default Buy side');
+  assert.equal(await p.$eval('[data-action="short"]', (el) => el.getAttribute('data-active')), null, 'reload does not activate Short');
+  assert.equal(await p.$('[data-ticket-locate-notice]'), null, 'reload shows no locate fill notice');
+
+  // Open an order Review confirmation, then confirm a locate -> ticket confirmation stays intact.
+  await setInput('[data-ticket-symbol]', 'MSFT');
+  await setInput('[data-ticket-shares]', '200');
+  await setInput('[data-ticket-limit]', '410.00');
+  await p.click('[data-ticket-review-btn]');
+  await p.waitForSelector('[data-ticket-review]');
+  state.quoteHandler = async (body) => ({
+    status: 200,
+    body: { ok: true, kind: 'quoted', quoteReqId: 'rbl-q14b', symbol: body.symbol, quantity: body.quantity },
+  });
+  state.offersHandler = async () => ({
+    status: 200,
+    body: {
+      ok: true,
+      quoteReqId: 'rbl-q14b',
+      symbol: 'BUSY',
+      quantity: 200,
+      state: 'offered',
+      keepPolling: false,
+      hasPendingSibling: false,
+      offers: [
+        {
+          id: 'rbl-q14b',
+          kind: 'Locate',
+          rawLocateType: 2,
+          status: 'offered',
+          rawStatus: 65,
+          pricePerShare: 0.04,
+          totalCost: 8,
+          quantity: 200,
+          text: null,
+        },
+      ],
+    },
+  });
+  state.acceptHandler = async () => ({
+    status: 200,
+    body: {
+      ok: true,
+      status: 'accepted',
+      quoteReqId: 'rbl-q14b',
+      acceptId: 'rbl-q14b',
+      offer: {
+        id: 'rbl-q14b',
+        kind: 'Locate',
+        rawLocateType: 2,
+        status: 'filled',
+        rawStatus: 50,
+        pricePerShare: 0.04,
+        totalCost: 8,
+        quantity: 200,
+        text: null,
+      },
+    },
+  });
+  await setInput('[data-locates-symbol]', 'BUSY');
+  await setInput('[data-locates-shares]', '200');
+  await p.click('[data-locates-quote]');
+  await p.waitForSelector('[data-locates-accept="rbl-q14b"]');
+  await p.click('[data-locates-accept="rbl-q14b"]');
+  await p.waitForSelector('[data-locates-accept-confirm="rbl-q14b"]');
+  await p.click('[data-locates-accept-confirm="rbl-q14b"]');
+  await p.waitForSelector('[data-locates-accepted]');
+  assert.ok(await p.$('[data-ticket-review]'), 'open order confirmation is not closed by locate accept');
+  assert.match(
+    await p.$eval('[data-ticket-review-sentence]', (el) => el.textContent),
+    /Buy 200 MSFT/,
+    'open order confirmation keeps original order intact',
+  );
+  // The fill that was skipped is gone for good: Back shows the member's own ticket, and stays so.
+  await p.click('[data-ticket-back]');
+  await p.waitForSelector('[data-ticket-symbol]');
+  await new Promise((r) => setTimeout(r, 400));
+  assert.deepEqual(
+    await p.evaluate(() => ({ symbol: document.querySelector('[data-ticket-symbol]').value, shares: document.querySelector('[data-ticket-shares]').value, limit: document.querySelector('[data-ticket-limit]').value, short: document.querySelector('[data-action="short"]').getAttribute('data-active') })),
+    { symbol: 'MSFT', shares: '200', limit: '410.00', short: null },
+    'a locate accepted during a confirmation never fills the ticket later',
+  );
+  assert.equal(await p.$('[data-ticket-locate-notice]'), null);
+  assert.equal(
+    state.allRequests.filter((r) => r.path.startsWith('/api/trading-desk/tradezero/order')).length,
+    0,
+    'still zero order requests across entire run',
+  );
+
+  // Final total accept count across the entire run (5 desktop + 3 phone/narrow + 2 scenario 14 = 10) to catch any late duplicate.
   const totalAcceptsAfterAll = state.allRequests.filter(
     (r) => r.path === '/api/trading-desk/tradezero/locates/accept',
   );
   assert.equal(
     totalAcceptsAfterAll.length,
-    5 + phoneViewports.length,
-    `total accept requests across whole run must equal ${5 + phoneViewports.length}`,
+    5 + phoneViewports.length + 2,
+    `total accept requests across whole run must equal ${5 + phoneViewports.length + 2}`,
   );
 
   assert.deepEqual(pageErrors, []);

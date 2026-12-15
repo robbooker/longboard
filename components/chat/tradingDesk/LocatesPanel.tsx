@@ -40,12 +40,20 @@ import {
   type LocateAcceptConfirmation,
   type LocateOfferCountdownState,
 } from "@/lib/tradingDeskLocates";
+import { normalizeLocateAcceptedSymbol } from "@/lib/tradingDeskSpeed";
 import styles from "./TradingDesk.module.css";
 
 export type LocatesFillEvent = {
   symbol: string;
   shares?: string;
   seq: number;
+};
+
+export type LocateAcceptedEvent = {
+  acceptKey: string;
+  accountId: string;
+  generation: string;
+  symbol: string;
 };
 
 export type LocatesPanelProps = {
@@ -56,6 +64,7 @@ export type LocatesPanelProps = {
   onFillConsumed?: (seq: number) => void;
   sectionRef?: RefObject<HTMLElement | null>;
   onLocateNotice?: (notice: LiftedLocateNotice) => void;
+  onLocateAccepted?: (event: LocateAcceptedEvent) => void;
   onChanged: () => void;
 };
 
@@ -140,6 +149,7 @@ export default function LocatesPanel({
   onFillConsumed,
   sectionRef,
   onLocateNotice,
+  onLocateAccepted,
   onChanged,
 }: LocatesPanelProps) {
   const isLive = accountType === "Live";
@@ -693,6 +703,15 @@ export default function LocatesPanel({
             kind: "accepted",
             accountId: target.accountId,
             message: classified.message,
+          });
+        }
+        const acceptedSymbol = normalizeLocateAcceptedSymbol(target.symbol);
+        if (acceptedSymbol) {
+          onLocateAccepted?.({
+            acceptKey: `${target.accountId}:${classified.acceptId ?? target.acceptId}`,
+            accountId: target.accountId,
+            generation: target.generation,
+            symbol: acceptedSymbol,
           });
         }
         onChanged();
