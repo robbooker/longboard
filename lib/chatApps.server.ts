@@ -23,7 +23,7 @@ const APP_ACCESS: Record<ChatAppId, (auth: AppAccessAuth) => Promise<boolean>> =
   "trading-desk": async (auth) => canConnectTradeZero(auth),
   // #528: the same members as the Gainers Table: whoever can open the Gainers room.
   balloons: async (auth) => canAccessChatRoom(auth.access, "gainers"),
-  // Superstar Shorts: shared strict admin gate (isChatAdmin + isChatAdminBrowser).
+  // Superstar Shorts: every member, by the Crossword rule (no bots, no public-only guests).
   superstar: async (auth) => canAccessSuperstarShorts(auth),
   // Weekly Crossword: same member rule as the Reader (no bots, no public-only guests).
   crossword: async (auth) => canUseCrossword(auth),

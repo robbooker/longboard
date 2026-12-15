@@ -823,3 +823,20 @@ describe("diffSuperstarToasts and seen-id persistence", () => {
     expect(afterOn.toasts).toEqual([]);
   });
 });
+
+describe("superstarToastPollMs: how the Superstar Shorts pop-up hears of a new alert", () => {
+  it("never polls for a member who can open the Stock Club room: a new message there is the signal", async () => {
+    const { superstarToastPollMs } = await import("@/lib/chatToasts");
+    expect(superstarToastPollMs(["social", "club", "gainers"])).toBeNull();
+  });
+
+  it("polls every 30 seconds for an account with the page but not the Stock Club room", async () => {
+    const { superstarToastPollMs, SUPERSTAR_TOAST_POLL_MS, SUPERSTAR_TOAST_FOLLOW_UP_MS } = await import("@/lib/chatToasts");
+    expect(SUPERSTAR_TOAST_POLL_MS).toBe(30_000);
+    expect(superstarToastPollMs(["ic-chat", "gainers"])).toBe(30_000);
+    expect(superstarToastPollMs([])).toBe(30_000);
+    expect(superstarToastPollMs(undefined)).toBe(30_000);
+    // The second look after a Stock Club message comes after the server's 15-second answer has expired.
+    expect(SUPERSTAR_TOAST_FOLLOW_UP_MS).toBeGreaterThan(15_000);
+  });
+});

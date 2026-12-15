@@ -1,4 +1,4 @@
-// Superstar Shorts pop-up alert (toast) browser test against the shared synthetic fixture
+// Superstar Shorts pop-up alert (toast) browser test against its own synthetic fixture
 // (localhost:3614, database 127.0.0.1:54814). Synthetic data only.
 //
 // Checks:
@@ -8,14 +8,33 @@
 // - A 150% watch-tier alert produces no toast.
 // - Turning off the "Superstar Shorts (a stock alert at 200% or more)" checkbox suppresses toasts
 //   and pauses superstar requests, and persists across reload.
-// - A non-admin member sees no checkbox, no toast, and makes zero /api/chat/superstar requests.
+// - An ordinary member (Bob) has the same: the app in the list, the checkbox on by default, the feed
+//   open to them, a quiet baseline, and one toast for a new 200%+ alert. Bob can open the Stock Club
+//   room, so his pop-up does not poll: a new message in that room makes the app look by itself.
+// - A public-webinar-only guest has no app entry, no checkbox, no toast, 403 from the feed and from
+//   saving the choice, and the app makes zero /api/chat/superstar requests.
 import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
 import puppeteer from 'puppeteer';
 import { signIn } from './browser-login.mjs';
 
 const base = process.env.CHAT_TEST_URL || 'http://localhost:3614';
 assert(['localhost', '127.0.0.1'].includes(new URL(base).hostname));
+const fixture = process.env.CHAT_FIXTURE_URL || 'http://127.0.0.1:54814';
+assert(['localhost', '127.0.0.1'].includes(new URL(fixture).hostname));
 const SCALE = Number(process.env.CHAT_TIMING_SCALE) || 1;
+const sql = async (text, args = []) => {
+  const r = await fetch(`${fixture}/test/sql`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sql: text, args }),
+  });
+  const body = await r.text();
+  assert.equal(r.status, 200, body);
+  const j = JSON.parse(body);
+  return j.rows ?? j;
+};
+const sha256 = (v) => createHash('sha256').update(v).digest('hex');
 const CHECKBOX_LABEL = 'Superstar Shorts (a stock alert at 200% or more)';
 
 function makeCard({ id, ticker, name, upAtAlertPct, tier, alertAt }) {
@@ -83,6 +102,24 @@ const OFF_ALERT = makeCard({
   upAtAlertPct: 310,
   tier: 'superstar',
   alertAt: '2026-12-15T14:25:00.000Z',
+});
+
+const MEMBER_ALERT = makeCard({
+  id: 'pick-memb-5',
+  ticker: 'MEMB',
+  name: 'Member Runner Corp',
+  upAtAlertPct: 268.7,
+  tier: 'superstar',
+  alertAt: '2026-12-15T14:27:00.000Z',
+});
+
+const CLUB_ALERT = makeCard({
+  id: 'pick-club-6',
+  ticker: 'CLUB',
+  name: 'Club Message Corp',
+  upAtAlertPct: 301,
+  tier: 'superstar',
+  alertAt: '2026-12-15T14:28:00.000Z',
 });
 
 const browser = await puppeteer.launch({
@@ -210,7 +247,7 @@ const waitForBellLoaded = (page) =>
   });
 
 try {
-  // 1. Admin (Alice): baseline silent, 200%+ toast + click navigation, reload no-repeat, 150% silent, checkbox off silent.
+  // 1. Admin (Alice, tested as before): baseline silent, 200%+ toast + click navigation, reload no-repeat, 150% silent, checkbox off silent.
   {
     const context = await browser.createBrowserContext();
     const page = await context.newPage();
@@ -325,7 +362,7 @@ try {
     await context.close();
   }
 
-  // 2. Non-admin (Bob): no checkbox, no toast, and zero requests to /api/chat/superstar.
+  // 2. Ordinary member (Bob): the app, the checkbox (on), the feed, a quiet baseline, a toast.
   {
     const context = await browser.createBrowserContext();
     const page = await context.newPage();
@@ -333,32 +370,154 @@ try {
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
     await page.setViewport({ width: 1440, height: 900 });
 
+    let feed = makeFeed([BASE_ALERT]);
+    let passThrough = false;
     let bobSuperstarRequests = 0;
     await page.setRequestInterception(true);
     page.on('request', (req) => {
-      if (new URL(req.url()).pathname === '/api/chat/superstar') {
+      if (!passThrough && new URL(req.url()).pathname === '/api/chat/superstar') {
         bobSuperstarRequests += 1;
+        req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(feed) });
+      } else {
+        req.continue();
       }
-      req.continue();
     });
 
     await signIn(page, base, 'bob@example.test', { composer: 'textarea[aria-label="Message LB"]' });
     await page.waitForSelector('[role="status"][data-chat-toasts]');
+    // The app is in a member's Apps list.
+    await page.waitForSelector('a[data-chat-app="superstar"]', { visible: true, timeout: 30000 * SCALE });
+    assert.equal(await page.$eval('a[data-chat-app="superstar"]', (a) => a.textContent.trim()), 'Superstar Shorts');
+    // Baseline: the alert already there is remembered and stays quiet.
+    await waitForSeen(page, BASE_ALERT.id);
+    await settle(page);
+    assert.equal(await toastCount(page), 0, 'A member sees no toast on initial load');
+
+    const bobActivity = await readActivity(page);
+    assert.equal(bobActivity.toastPreferences?.superstar, true, 'The pop-up is on by default for a member');
+    assert.ok((bobActivity.roomMessageThrough ?? {}).club !== undefined, 'Bob can open the Stock Club room');
+
+    // The real feed lets a member in. (The shared fixture has no alerts table, so the answer past
+    // the door is "unavailable", never "not allowed".)
+    passThrough = true;
+    const feedStatus = await page.evaluate(async () => (await fetch('/api/chat/superstar')).status);
+    passThrough = false;
+    assert.ok(![401, 403].includes(feedStatus), `A member is let in to the feed (got ${feedStatus})`);
+
+    // The checkbox is there and ticked.
     await openBell(page);
-    // The other pop-up alert boxes are there (the panel has drawn), the Superstar one is not.
+    await page.waitForFunction(
+      (label) => {
+        const panel = document.querySelector('section[aria-label="Chat notifications"]');
+        const row = Array.from(panel?.querySelectorAll('label') || []).find((el) => el.textContent?.includes(label));
+        return row?.querySelector('input[type="checkbox"]')?.checked === true;
+      },
+      { timeout: 20000 * SCALE },
+      CHECKBOX_LABEL,
+    );
+    await page.click('button[aria-label="Close chat notifications"]');
+    await page.waitForFunction(() => !document.querySelector('section[aria-label="Chat notifications"]'));
+
+    // A new 200%+ alert: one toast.
+    feed = makeFeed([MEMBER_ALERT, BASE_ALERT]);
+    await refreshFeed(page, 'member superstar read after 200%+ alert');
+    await page.waitForSelector('[data-chat-toast="superstar"]', { timeout: 30000 * SCALE });
+    const toastText = await page.$eval('[data-chat-toast="superstar"]', (el) => el.textContent || '');
+    assert.ok(toastText.includes('Superstar Short: MEMB'), `Unexpected member toast title: ${toastText}`);
+    assert.ok(toastText.includes('Up 269% at the alert'), `Unexpected member toast line: ${toastText}`);
+    assert.equal(await toastCount(page), 1, 'Expected exactly one member toast');
+
+    // A 150% watch-tier alert: none.
+    feed = makeFeed([WATCH_ALERT, MEMBER_ALERT, BASE_ALERT]);
+    await refreshFeed(page, 'member superstar read after 150% alert');
+    assert.equal(await toastCount(page), 1, 'A watch-tier alert adds no toast for a member');
+    assert.ok(!(await seenIds(page)).includes(WATCH_ALERT.id));
+
+    // No poll of its own: a new message in the Stock Club room is what makes the app look. Nothing
+    // here asks the app to refresh; the alert must arrive through the room's message count.
+    feed = makeFeed([CLUB_ALERT, WATCH_ALERT, MEMBER_ALERT, BASE_ALERT]);
+    // The alert is posted the way the app posts one: the message and its pick in one step.
+    const [{ r: posted }] = await sql(
+      `select public.post_chat_club_pick('2026-12-15','CLUB','auto','#1 stock of the day: CLUB (Club Message Corp)',$1::jsonb) r`,
+      [JSON.stringify({ ticker: 'CLUB', name: 'Club Message Corp', price: 5, changePct: 301 })],
+    );
+    assert.equal(posted.posted, true, `The Stock Club alert was posted: ${JSON.stringify(posted)}`);
+    await waitForSeen(page, CLUB_ALERT.id);
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('[data-chat-toast="superstar"]')].some((el) => (el.textContent || '').includes('Superstar Short: CLUB')),
+      { timeout: 30000 * SCALE },
+    );
+
+    // Clicking a toast opens the page for a member too.
+    await page.evaluate(() => {
+      const toast = [...document.querySelectorAll('[data-chat-toast="superstar"]')].find((el) => (el.textContent || '').includes('CLUB'));
+      toast.querySelector('button:not([aria-label="Dismiss notification"])').click();
+    });
+    await page.waitForFunction(
+      () => location.search.includes('page=superstar') && !!document.querySelector('[data-superstar-shorts]'),
+      { timeout: 20000 * SCALE },
+    );
+    await page.waitForSelector('[data-superstar-card="CLUB"]', { visible: true, timeout: 30000 * SCALE });
+
+    assert.deepEqual(errors, [], 'Member flow had page errors');
+    await context.close();
+  }
+
+  // 3. Public-webinar-only guest: no app, no checkbox, no feed, no requests.
+  {
+    // A chat session secret is 43 characters: 7 here and the 36 of a UUID.
+    const guestToken = `pub770-${randomUUID()}`;
+    const [{ r: guestSession }] = await sql(
+      `select public.member_open_public_door_session($1, $2, 'public-webinar', 'Public webinar sign-up', $3, now() + interval '1 day') r`,
+      ['casey-superstar@example.test', 'Casey Guest', sha256(guestToken)],
+    );
+    assert.equal(guestSession.status, 'ok');
+    const [{ id: guestMemberId }] = await sql(
+      `insert into longboard_chat_guests(display_name, token_hash) values('Casey Guest', $1) returning id`,
+      [sha256(`guest-${guestSession.account}`)],
+    );
+    await sql(`insert into longboard_chat_members(id, user_id, display_name) values($1, $2, 'Casey Guest')`, [
+      guestMemberId,
+      guestSession.account,
+    ]);
+
+    const context = await browser.createBrowserContext();
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+    await page.setViewport({ width: 1440, height: 900 });
+
+    let guestSuperstarRequests = 0;
+    await page.setRequestInterception(true);
+    page.on('request', (req) => {
+      if (new URL(req.url()).pathname === '/api/chat/superstar') guestSuperstarRequests += 1;
+      req.continue();
+    });
+
+    await context.setCookie({ name: 'lb-chat-session', value: guestToken, url: base, httpOnly: true });
+    await page.goto(`${base}/chat?room=public-webinar`, { waitUntil: 'domcontentloaded' });
+    // The chat has drawn and is live (its settings button answers clicks), and the bell has loaded.
+    await page.waitForFunction(
+      () => {
+        const b = [...document.querySelectorAll('button[aria-label="Chat settings"]')].find((e) => e.checkVisibility());
+        return b && Object.keys(b).some((k) => k.startsWith('__reactProps$'));
+      },
+      { timeout: 60000 * SCALE },
+    );
+    await page.waitForSelector('#chat-room-navigation', { timeout: 30000 * SCALE });
+    await waitForBellLoaded(page);
+    assert.equal(await page.$('a[data-chat-app="superstar"]'), null, 'A guest has no Superstar Shorts in the list');
+
+    await openBell(page);
     await page.waitForFunction(
       () => !!document.querySelector('section[aria-label="Chat notifications"]')?.textContent?.includes('A webinar going live'),
       { timeout: 20000 * SCALE },
     );
-    assert.equal(
-      await findCheckboxState(page, CHECKBOX_LABEL),
-      null,
-      'Non-admin must not see the Superstar Shorts pop-up alert checkbox',
-    );
-    // The shared bell read tells a member nothing about Superstar Shorts, and saving is refused.
-    const bobActivity = await readActivity(page);
-    assert.deepEqual(bobActivity.toastPreferences, { mentions: false, webinar: true });
-    assert.ok(!JSON.stringify(bobActivity).toLowerCase().includes('superstar'), 'No superstar word in a member bell read');
+    assert.equal(await findCheckboxState(page, CHECKBOX_LABEL), null, 'A guest must not see the Superstar Shorts pop-up alert checkbox');
+    // The shared bell read tells a guest nothing about Superstar Shorts, and saving is refused.
+    const guestActivity = await readActivity(page);
+    assert.deepEqual(guestActivity.toastPreferences, { mentions: false, webinar: true });
+    assert.ok(!JSON.stringify(guestActivity).toLowerCase().includes('superstar'), 'No superstar word in a guest bell read');
     const refused = await page.evaluate(async () => {
       const res = await fetch('/api/chat/activity', {
         method: 'POST',
@@ -367,23 +526,32 @@ try {
       });
       return res.status;
     });
-    assert.equal(refused, 403, 'A member cannot save the Superstar Shorts pop-up alert choice');
-    assert.equal(bobSuperstarRequests, 0, 'Non-admin app made a /api/chat/superstar request while loading');
-    const feedStatus = await page.evaluate(async () => (await fetch('/api/chat/superstar')).status);
-    assert.equal(feedStatus, 403, 'A member cannot read the Superstar Shorts feed');
-    bobSuperstarRequests = 0; // the line above was this test's own request, not the app's
+    assert.equal(refused, 403, 'A guest cannot save the Superstar Shorts pop-up alert choice');
+    assert.equal(guestSuperstarRequests, 0, 'The app made a /api/chat/superstar request for a guest while loading');
+    const guestFeed = await page.evaluate(async () => {
+      const res = await fetch('/api/chat/superstar');
+      return { status: res.status, body: await res.json().catch(() => null) };
+    });
+    assert.equal(guestFeed.status, 403, 'A guest cannot read the Superstar Shorts feed');
+    assert.deepEqual(guestFeed.body, { ok: false, error: 'members_only' });
+    const apps = await page.evaluate(async () => (await (await fetch('/api/chat/quad-options')).json()).apps);
+    assert.ok(Array.isArray(apps) && !apps.includes('superstar'), `A guest's apps leave Superstar Shorts out: ${JSON.stringify(apps)}`);
+    guestSuperstarRequests = 0; // the feed read above was this test's own request, not the app's
     await page.evaluate(() => window.dispatchEvent(new Event('chat-superstar-refresh')));
     await settle(page);
     await new Promise((r) => setTimeout(r, 600 * SCALE));
-    assert.equal(bobSuperstarRequests, 0, 'Non-admin must make zero /api/chat/superstar requests');
-    assert.equal(await toastCount(page), 0, 'Non-admin must see zero superstar toasts');
+    assert.equal(guestSuperstarRequests, 0, 'A guest app must make zero /api/chat/superstar requests');
+    assert.equal(await toastCount(page), 0, 'A guest must see zero superstar toasts');
+    // The page itself is not there for a guest.
+    const pageStatus = await page.evaluate(async () => (await fetch('/chat/superstar')).status);
+    assert.equal(pageStatus, 404, 'A guest cannot open the Superstar Shorts page');
 
-    assert.deepEqual(errors, [], 'Non-admin flow had page errors');
+    assert.deepEqual(errors, [], 'Guest flow had page errors');
     await context.close();
   }
 
   console.log(
-    'PASS Superstar Shorts toasts: baseline silent; 200%+ alert shows one toast and click opens page; reload does not repeat; 150% alert silent; checkbox off silent and persists; non-admin sees no checkbox, no toast, and makes no superstar requests.',
+    'PASS Superstar Shorts toasts: baseline silent; 200%+ alert shows one toast and click opens page; reload does not repeat; 150% alert silent; checkbox off silent and persists; an ordinary member has the app, the checkbox on, the feed and the toast, and a new Stock Club message makes the app look without a poll; a public-only guest has no app, no checkbox, no toast, 403 from the feed and makes no superstar requests.',
   );
 } finally {
   await browser.close();

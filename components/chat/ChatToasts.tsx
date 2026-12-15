@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FocusEvent, type MouseEv
 import { emptyChatActivity } from "@/lib/chatActivity";
 import { stageOpensInPlace, stageWatchClick, stageWatchLink } from "@/lib/chatStageWindow";
 import {
-  SUPERSTAR_TOAST_POLL_MS,
+  SUPERSTAR_TOAST_FOLLOW_UP_MS,
   TOAST_DURATION_MS,
   diffChatToasts,
   diffSuperstarToasts,
@@ -13,6 +13,7 @@ import {
   mergeSuperstarToastSeen,
   readSuperstarToastSeen,
   resolveToastPreferences,
+  superstarToastPollMs,
   writeSuperstarToastSeen,
   type ChatToastItem,
   type SuperstarToastSeenState,
@@ -147,7 +148,7 @@ export function ChatToasts({
   const [toasts, setToasts] = useState<ChatToastItem[]>([]);
   const seenRef = useRef<ToastSeenState>(initialToastSeenState());
   const superstarSeenRef = useRef<SuperstarToastSeenState>(initialSuperstarToastSeenState());
-  const superstarPollRef = useRef<(() => Promise<void>) | null>(null);
+  const superstarClubMessageRef = useRef<(() => void) | null>(null);
   const lastClubThroughRef = useRef<number | null>(null);
   const ownerRef = useRef<string | undefined>(memberId);
   const lastThroughRef = useRef<{ mentionThrough: number; dmThrough: number } | null>(null);
@@ -180,11 +181,13 @@ export function ChatToasts({
   const activityReady = Boolean(memberId && data !== emptyChatActivity);
   const resolvedPreferences = resolveToastPreferences(data.toastPreferences);
   const superstarPollingEnabled = Boolean(canAccessSuperstar && activityReady && resolvedPreferences.superstar);
+  // null: no poll of its own, the pop-up looks when a new Stock Club message arrives.
+  const superstarPollMs = superstarToastPollMs(allowedRooms);
 
   useEffect(() => {
     if (!superstarPollingEnabled) {
       superstarSeenRef.current = { ...superstarSeenRef.current, initialized: false };
-      superstarPollRef.current = null;
+      superstarClubMessageRef.current = null;
       return;
     }
 
@@ -199,6 +202,7 @@ export function ChatToasts({
 
     const controller = new AbortController();
     let timer: number | null = null;
+    let followUp: number | null = null;
     let activeFetch = false;
     let queued = false;
     let stopped = false;
@@ -208,11 +212,18 @@ export function ChatToasts({
         window.clearTimeout(timer);
         timer = null;
       }
+      if (superstarPollMs === null) return;
       if (stopped || controller.signal.aborted || document.visibilityState !== "visible") return;
       timer = window.setTimeout(() => {
         timer = null;
         void poll();
-      }, SUPERSTAR_TOAST_POLL_MS);
+      }, superstarPollMs);
+    };
+    const clearFollowUp = () => {
+      if (followUp !== null) {
+        window.clearTimeout(followUp);
+        followUp = null;
+      }
     };
 
     const poll = async () => {
@@ -277,15 +288,29 @@ export function ChatToasts({
       }
     };
 
-    superstarPollRef.current = poll;
+    // A new Stock Club message: look now, and once more when the server's shared answer has
+    // certainly been rebuilt since the message.
+    superstarClubMessageRef.current = () => {
+      if (stopped || controller.signal.aborted || document.visibilityState !== "visible") return;
+      void poll();
+      clearFollowUp();
+      followUp = window.setTimeout(() => {
+        followUp = null;
+        if (document.visibilityState === "visible") void poll();
+      }, SUPERSTAR_TOAST_FOLLOW_UP_MS);
+    };
 
     const onVisibility = () => {
       if (stopped) return;
       if (document.visibilityState === "visible") {
         void poll();
-      } else if (timer !== null) {
-        window.clearTimeout(timer);
-        timer = null;
+      } else {
+        // A hidden tab asks nothing; it looks once when it is shown again.
+        clearFollowUp();
+        if (timer !== null) {
+          window.clearTimeout(timer);
+          timer = null;
+        }
       }
     };
 
@@ -302,13 +327,14 @@ export function ChatToasts({
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("chat-superstar-refresh", onRefresh);
     return () => {
-      superstarPollRef.current = null;
+      superstarClubMessageRef.current = null;
       controller.abort();
       if (timer !== null) window.clearTimeout(timer);
+      clearFollowUp();
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("chat-superstar-refresh", onRefresh);
     };
-  }, [superstarPollingEnabled, accountId, memberId]);
+  }, [superstarPollingEnabled, superstarPollMs, accountId, memberId]);
 
   useEffect(() => {
     if (!activityReady) return;
@@ -322,7 +348,7 @@ export function ChatToasts({
         superstarPollingEnabled &&
         document.visibilityState === "visible"
       ) {
-        void superstarPollRef.current?.();
+        superstarClubMessageRef.current?.();
       }
     }
   }, [activityReady, data.roomMessageThrough, superstarPollingEnabled]);

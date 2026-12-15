@@ -1267,12 +1267,14 @@ describe("chat helper request validation, auth, rate limits, and privacy", () =>
     });
   });
 
-  it("offers superstar in set_popup_alert only to members with Superstar Shorts access and drops disallowed proposals", async () => {
+  it("offers superstar in set_popup_alert only to accounts with Superstar Shorts access (every member, never a public-only guest) and drops disallowed proposals", async () => {
+    // A public-webinar-only guest has no Superstar Shorts.
     let memberTools: ChatHelperModelRequest["tools"] = [];
     const memberRes = await handleChatHelperRequest(
       makeRequest({ messages: [{ role: "user", text: "turn on superstar pop-ups" }] }),
       {
-        requireUser: async () => makeMemberAuth(),
+        requireUser: async () =>
+          makeMemberAuth({ access: { longboard: false, boardroom: false, shortscout: false, shortscoutMember: false, admin: false, member: ["public-webinar"] } }),
         audience: "members",
         limiter: createChatHelperRateLimiter(),
         model: async (req) => {
@@ -1287,27 +1289,21 @@ describe("chat helper request validation, auth, rate limits, and privacy", () =>
         },
       },
     );
-    expect(memberRes.status).toBe(200);
-    const memberPopupTool = memberTools.find((t) => t.name === "set_popup_alert");
-    expect(
-      (memberPopupTool!.input_schema.properties as Record<string, { enum: string[] }>).alert.enum,
-    ).toEqual(["mentions", "webinar"]);
-    expect(memberPopupTool!.description).not.toContain("superstar");
-    const memberBody = await memberRes.json();
-    expect(memberBody.proposals).toEqual([
-      {
-        actionId: "set_popup_alert",
-        params: { alert: "mentions", on: "on" },
-        label: "Turn on pop-up alerts for mentions and DMs from other rooms",
-      },
-    ]);
+    // The Helper is closed to public-only guests altogether, so the model is never asked.
+    expect(memberRes.status).toBe(403);
+    expect(memberTools).toEqual([]);
+    // The filter itself still drops a kind the account does not have.
+    const withoutSuperstar = buildHelperTools(undefined, ["mentions", "webinar"]).find((t) => t.name === "set_popup_alert");
+    expect((withoutSuperstar!.input_schema.properties as Record<string, { enum: string[] }>).alert.enum).toEqual(["mentions", "webinar"]);
+    expect(withoutSuperstar!.description).not.toContain("superstar");
 
+    // An ordinary member has it.
     let adminTools: ChatHelperModelRequest["tools"] = [];
     const adminRes = await handleChatHelperRequest(
       makeRequest({ messages: [{ role: "user", text: "turn on superstar pop-ups" }] }),
       {
-        requireUser: async () => makeAdminAuth(),
-        audience: "admins",
+        requireUser: async () => makeMemberAuth(),
+        audience: "members",
         limiter: createChatHelperRateLimiter(),
         model: async (req) => {
           adminTools = req.tools;

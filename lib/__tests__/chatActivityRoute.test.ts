@@ -92,7 +92,8 @@ it('does not keep a bell read that was in flight during a mark-read',async()=>{
  mocks.rpc.mockClear();now+=5;await GET(req());expect(mocks.rpc).toHaveBeenCalledTimes(2);
 });
 it('returns default toastPreferences on GET when no row exists or the table read fails, and saved values when present',async()=>{
- // A member without Superstar Shorts access: the same two columns and the same payload as before.
+ // A public-webinar-only guest has no Superstar Shorts: the same two columns and the same payload as before.
+ mocks.auth.mockResolvedValue({ok:true,user:{id},access:{longboard:false,shortscout:false,admin:false,member:['public-webinar']}});
  const defaultBody=await (await GET(req())).json();
  expect(defaultBody.toastPreferences).toEqual({mentions:false,webinar:true});
  expect(mocks.from).toHaveBeenCalledWith('chat_toast_preferences');
@@ -112,9 +113,9 @@ it('returns default toastPreferences on GET when no row exists or the table read
  expect((await fallbackRes.json()).toastPreferences).toEqual({mentions:false,webinar:true});
  expect(table.maybeSingle).toHaveBeenCalledTimes(3);
 });
-it('reads the superstar pop-up choice only for accounts that can open Superstar Shorts, in the same single read',async()=>{
+it('reads the superstar pop-up choice (on by default) for every member who can open Superstar Shorts, in the same single read',async()=>{
  resetBellCountersForTests();
- mocks.auth.mockResolvedValue({ok:true,user:{id,role:'admin'},access:{longboard:true,boardroom:true,shortscout:false,admin:true}});
+ // The default sign-in here is an ordinary member, not an admin.
  const defaultBody=await (await GET(req())).json();
  expect(defaultBody.toastPreferences).toEqual({mentions:false,webinar:true,superstar:true});
  expect(mocks.from).toHaveBeenCalledTimes(1);
@@ -139,7 +140,7 @@ it('reads the superstar pop-up choice only for accounts that can open Superstar 
  expect(table.select).toHaveBeenCalledWith('mentions,webinar');
  resetBellCountersForTests();
 });
-it('upserts valid toastPreferences patches, restricts superstar to admins, and rejects invalid patches with 400',async()=>{
+it('upserts valid toastPreferences patches, restricts superstar to accounts with the page, and rejects invalid patches with 400',async()=>{
  const res=await POST(req({kind:'toastPreferences',mentions:true}));
  expect(res.status).toBe(200);
  expect(mocks.from).toHaveBeenCalledWith('chat_toast_preferences');
@@ -149,17 +150,13 @@ it('upserts valid toastPreferences patches, restricts superstar to admins, and r
  );
  expect(table.upsert.mock.calls[0][0]).not.toHaveProperty('webinar');
 
- // Non-admin cannot change superstar pop-up alert preference.
+ // A public-webinar-only guest cannot change the superstar pop-up alert preference.
  table.upsert.mockClear();
+ mocks.auth.mockResolvedValueOnce({ok:true,user:{id},access:{longboard:false,shortscout:false,admin:false,member:['public-webinar']}});
  expect((await POST(req({kind:'toastPreferences',superstar:false}))).status).toBe(403);
  expect(table.upsert).not.toHaveBeenCalled();
 
- // Admin browser can change superstar pop-up alert preference.
- mocks.auth.mockResolvedValueOnce({
-  ok:true,
-  user:{id,role:'admin'},
-  access:{longboard:true,boardroom:true,shortscout:false,admin:true},
- });
+ // An ordinary member can change the superstar pop-up alert preference.
  const adminRes=await POST(req({kind:'toastPreferences',superstar:false}));
  expect(adminRes.status).toBe(200);
  expect(table.upsert).toHaveBeenCalledWith(

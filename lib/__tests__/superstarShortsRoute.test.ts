@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChatAuthResult } from "@/lib/chatAuth";
 import { CHAT_APPS, chatAppsIn, isChatAppId } from "@/lib/chatApps";
 import { chatAppsFor } from "@/lib/chatApps.server";
+import { canUseCrossword } from "@/lib/crosswordAccess";
 import {
   SUPERSTAR_CACHE_TTL_MS,
   canAccessSuperstarShorts,
@@ -11,6 +12,7 @@ import {
   loadSuperstarShortsCached,
   readClubPicksForDayOrLatest,
   resetSuperstarCache,
+  SUPERSTAR_FAILURE_HOLD_MS,
   type SuperstarFreshLoader,
   type SuperstarPicksLoader,
   type SuperstarSnapshotLoader,
@@ -69,6 +71,20 @@ const agentAdminAuth: ChatAuthResult = {
     perDay: 100,
     maxTurns: 5,
   },
+};
+
+const publicOnlyAccess = { longboard: false, shortscout: false, admin: false, member: ["public-webinar"] };
+const publicOnlyAuth: ChatAuthResult = {
+  ok: true,
+  user: { id: "acct-guest", email: "guest@example.test", role: "user" },
+  access: publicOnlyAccess,
+  serverSession: true,
+};
+const noAccessAuth: ChatAuthResult = {
+  ok: true,
+  user: { id: "acct-none", email: "none@example.test", role: "user" },
+  access: { longboard: false, shortscout: false, admin: false },
+  serverSession: true,
 };
 
 const botAdminAuth: ChatAuthResult = {
@@ -189,7 +205,7 @@ afterEach(() => {
 });
 
 describe("Superstar Shorts route gate (handleSuperstarGet)", () => {
-  it("rejects signed-out callers with 401 and non-admin, reader-only, role-mismatch, token, agent, and bot callers with 403", async () => {
+  it("rejects signed-out callers with 401 and public-only guests, accounts with no membership, and bots with 403", async () => {
     const load = vi.fn(async () => sampleResponse);
 
     const unauth = await handleSuperstarGet(req(), {
@@ -199,24 +215,28 @@ describe("Superstar Shorts route gate (handleSuperstarGet)", () => {
     expect(unauth.status).toBe(401);
     expect(unauth.headers.get("cache-control")).toBe("private, no-store");
 
-    for (const denied of [
-      memberAuth,
-      readerOnlyAuth,
-      roleMismatchAdminAuth,
-      apiTokenAdminAuth,
-      agentAdminAuth,
-      botAdminAuth,
-    ]) {
+    for (const denied of [publicOnlyAuth, noAccessAuth, botAdminAuth]) {
       const res = await handleSuperstarGet(req(), {
         requireUser: async () => denied,
         load,
       });
       expect(res.status).toBe(403);
       expect(res.headers.get("cache-control")).toBe("private, no-store");
-      expect(await res.json()).toEqual({ ok: false, error: "admin_only" });
+      expect(await res.json()).toEqual({ ok: false, error: "members_only" });
     }
 
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it("serves the same shared answer to every member: ordinary member, entitlement-only member, and admin", async () => {
+    const load = vi.fn(async () => sampleResponse);
+    for (const allowed of [memberAuth, readerOnlyAuth, roleMismatchAdminAuth, adminAuth]) {
+      const res = await handleSuperstarGet(req(), { requireUser: async () => allowed, load });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      expect(await res.json()).toEqual(sampleResponse);
+    }
+    expect(load).toHaveBeenCalledTimes(4);
   });
 
   it("serves 200 with private no-store cache headers to a signed-in admin browser", async () => {
@@ -377,8 +397,8 @@ describe("Superstar Shorts 15-second shared cache, fresh facts, and single-fligh
     expect(loadFresh).toHaveBeenCalledTimes(2);
   });
 
-  it("does not cache a failed load so the next request retries immediately", async () => {
-    const clock = Date.parse("2026-12-14T14:30:00.000Z");
+  it("holds a failed load for 5 seconds (no retry per request), never caches it as an answer, then retries", async () => {
+    let clock = Date.parse("2026-12-14T14:30:00.000Z");
     const loadPicks = vi
       .fn<SuperstarPicksLoader>()
       .mockRejectedValueOnce(new Error("temporary db outage"))
@@ -395,17 +415,35 @@ describe("Superstar Shorts 15-second shared cache, fresh facts, and single-fligh
         ],
       });
     const loadSnapshot = vi.fn<SuperstarSnapshotLoader>(async () => null);
+    const deps = { now: () => clock, loadPicks, loadSnapshot };
 
-    await expect(
-      loadSuperstarShortsCached({ now: () => clock, loadPicks, loadSnapshot }),
-    ).rejects.toThrow("temporary db outage");
+    await expect(loadSuperstarShortsCached(deps)).rejects.toThrow("temporary db outage");
 
-    // Immediately retry at the exact same timestamp -> must NOT serve a cached failure
-    const recovered = await loadSuperstarShortsCached({ now: () => clock, loadPicks, loadSnapshot });
+    // Many members asking during the hold get the same failure without another database read.
+    clock += SUPERSTAR_FAILURE_HOLD_MS - 1;
+    for (let i = 0; i < 50; i++) {
+      await expect(loadSuperstarShortsCached(deps)).rejects.toThrow("temporary db outage");
+    }
+    expect(loadPicks).toHaveBeenCalledTimes(1);
+
+    clock += 1;
+    const recovered = await loadSuperstarShortsCached(deps);
     expect(recovered.ok).toBe(true);
     expect(recovered.cards).toHaveLength(1);
     expect(recovered.cards[0].ticker).toBe("RECV");
     expect(loadPicks).toHaveBeenCalledTimes(2);
+  });
+
+  it("loads once per 15 seconds however many members ask", async () => {
+    let clock = Date.parse("2026-12-14T15:00:00.000Z");
+    const loadPicks = vi.fn<SuperstarPicksLoader>(async () => ({ day: "2026-12-14", isToday: true, rows: [] }));
+    const loadSnapshot = vi.fn<SuperstarSnapshotLoader>(async () => null);
+    const deps = { now: () => clock, loadPicks, loadSnapshot };
+    for (let second = 0; second < 60; second++) {
+      await Promise.all(Array.from({ length: 300 }, () => loadSuperstarShortsCached(deps)));
+      clock += 1000;
+    }
+    expect(loadPicks).toHaveBeenCalledTimes(4);
   });
 
   it("deduplicates concurrent requests via single-flight", async () => {
@@ -512,7 +550,7 @@ describe("Superstar Shorts 15-second shared cache, fresh facts, and single-fligh
   });
 });
 
-describe("Superstar Shorts shared admin gate and chat app mount", () => {
+describe("Superstar Shorts shared member gate and chat app mount", () => {
   it("registers Superstar Shorts in CHAT_APPS with clean copy", () => {
     expect(isChatAppId("superstar")).toBe(true);
     expect(chatAppsIn(["superstar"])).toEqual([
@@ -523,23 +561,25 @@ describe("Superstar Shorts shared admin gate and chat app mount", () => {
     }
   });
 
-  it("enforces the same strict admin rule (isChatAdmin + isChatAdminBrowser) in chatAppsFor and canAccessSuperstarShorts", async () => {
+  it("uses the Crossword's member rule in chatAppsFor and canAccessSuperstarShorts", async () => {
+    const every = [adminAuth, memberAuth, readerOnlyAuth, roleMismatchAdminAuth, apiTokenAdminAuth, agentAdminAuth, publicOnlyAuth, noAccessAuth, botAdminAuth];
+    for (const auth of every) {
+      if (!auth.ok) continue;
+      expect(canAccessSuperstarShorts(auth)).toBe(canUseCrossword(auth));
+      const apps = await chatAppsFor(auth);
+      expect(apps.includes("superstar")).toBe(apps.includes("crossword"));
+    }
     expect(canAccessSuperstarShorts(adminAuth)).toBe(true);
-    expect(canAccessSuperstarShorts(memberAuth)).toBe(false);
-    expect(canAccessSuperstarShorts(readerOnlyAuth)).toBe(false);
-    expect(canAccessSuperstarShorts(roleMismatchAdminAuth)).toBe(false);
-    expect(canAccessSuperstarShorts(apiTokenAdminAuth)).toBe(false);
-    expect(canAccessSuperstarShorts(agentAdminAuth)).toBe(false);
+    expect(canAccessSuperstarShorts(memberAuth)).toBe(true);
+    expect(canAccessSuperstarShorts(readerOnlyAuth)).toBe(true);
+    expect(canAccessSuperstarShorts(publicOnlyAuth)).toBe(false);
+    expect(canAccessSuperstarShorts(noAccessAuth)).toBe(false);
     expect(canAccessSuperstarShorts(botAdminAuth)).toBe(false);
     expect(canAccessSuperstarShorts({ ok: false })).toBe(false);
 
-    expect(await chatAppsFor({ user: { id: "a", role: "admin" }, access: adminAccess })).toContain("superstar");
-    expect(await chatAppsFor({ user: { id: "a", role: "user" }, access: adminAccess })).not.toContain("superstar");
-    expect(await chatAppsFor({ user: { id: "a" }, access: adminAccess })).not.toContain("superstar");
-    expect(await chatAppsFor({ user: { id: "a", role: "user" }, access: memberAccess })).not.toContain("superstar");
-    expect(await chatAppsFor({ user: { id: "a", role: "user" }, access: readerOnlyAccess })).not.toContain("superstar");
-    expect(await chatAppsFor({ user: { id: "a", role: "admin" }, access: adminAccess, apiToken: true })).not.toContain("superstar");
-    expect(await chatAppsFor({ user: { id: "a", role: "admin" }, access: adminAccess, agent: { id: "ag1" } })).not.toContain("superstar");
+    expect(await chatAppsFor({ user: { id: "a", role: "user" }, access: memberAccess })).toContain("superstar");
+    expect(await chatAppsFor({ user: { id: "a", role: "user" }, access: readerOnlyAccess })).toContain("superstar");
+    expect(await chatAppsFor({ user: { id: "a", role: "user" }, access: publicOnlyAccess })).not.toContain("superstar");
     expect(await chatAppsFor({ user: { id: "a", role: "admin" }, access: { ...adminAccess, botRooms: ["social"] } })).not.toContain("superstar");
   });
 });

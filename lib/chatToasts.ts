@@ -15,7 +15,13 @@ export const DEFAULT_TOAST_PREFERENCES: ToastPreferences = {
 
 export const MAX_VISIBLE_TOASTS = 3;
 export const TOAST_DURATION_MS = 6000;
-export const SUPERSTAR_TOAST_POLL_MS = 15_000;
+/** The pop-up's own poll, only for accounts that cannot see the Stock Club room (see superstarToastPollMs). */
+export const SUPERSTAR_TOAST_POLL_MS = 30_000;
+/**
+ * After a new Stock Club message the pop-up looks once at once and once more this much later: the
+ * server's shared answer may be up to 15 seconds old, so the second look is sure to include the alert.
+ */
+export const SUPERSTAR_TOAST_FOLLOW_UP_MS = 16_000;
 export const SUPERSTAR_TOAST_SEEN_STORAGE_KEY = "longboard-superstar-toast-seen-v1";
 const SUPERSTAR_SEEN_MAX_IDS = 200;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -235,6 +241,17 @@ export function enqueueToasts(
     }
   }
   return merged.slice(-max);
+}
+
+/**
+ * How often the Superstar Shorts pop-up asks the server on its own, or null for never.
+ * Every alert is a message in the Stock Club room, and a member who can open that room already
+ * hears of each new message there (roomMessageThrough.club in the bell's activity). Those members
+ * need no poll: the pop-up looks when a new Stock Club message arrives. Accounts with the page but
+ * not the room (for example IC-only or Rockwell-only) get no such signal, so they poll slowly.
+ */
+export function superstarToastPollMs(allowedRooms: readonly string[] | null | undefined): number | null {
+  return Array.isArray(allowedRooms) && allowedRooms.includes("club") ? null : SUPERSTAR_TOAST_POLL_MS;
 }
 
 export type SuperstarToastSeenState = {
