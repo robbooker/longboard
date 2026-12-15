@@ -309,7 +309,7 @@ try {
   await p.setViewport({ width: 1440, height: 900 });
   const pane = (i) => `section[aria-label^="Pane ${i}:"]`;
   await p.goto(base + '/chat/quad'); await p.waitForSelector(`${pane(2)} select`);
-  assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => [e.value, e.textContent])), [['app:reader', 'Reader']], 'Reader is a pane choice, under Apps');
+  assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => [e.value, e.textContent])), [['app:reader', 'Reader'], ['app:balloons', 'Gainer Balloons'], ['app:crossword', 'Crossword']], 'Reader is a pane choice, under Apps (with the other apps a member has)');
   await p.select(`${pane(2)} select`, 'app:reader');
   await p.waitForSelector(`${pane(2)} [data-reader-book="${SECOND_ID}"]`);
   assert.equal(await p.$(`${pane(2)} [data-reader-book="${PDF_ID}"]`), null, 'no PDF in the pane either');
@@ -352,7 +352,7 @@ try {
   await p.click(`${card(6)} button[aria-label="Choose card 6"]`); await p.waitForSelector(`${card(6)} [data-card-picker]`);
   await p.click(`${card(6)} [data-card-picker] input[value="app"]`);
   await p.waitForFunction((s) => document.querySelector(s)?.value === 'reader', {}, `${card(6)} [data-card-picker] select`);
-  assert.deepEqual(await p.$$eval(`${card(6)} [data-card-picker] select option`, (o) => o.map((e) => e.value).filter(Boolean)), ['reader'], 'Apps offers the Reader');
+  assert.deepEqual(await p.$$eval(`${card(6)} [data-card-picker] select option`, (o) => o.map((e) => e.value).filter(Boolean)), ['reader', 'balloons', 'crossword'], 'Apps offers the Reader (with the other apps a member has)');
   await p.click(`${card(6)} [data-card-picker] button[type=submit]`);
   await p.waitForSelector(`${card(6)} [data-card-reader] [data-reader-book="${SECOND_ID}"]`);
   assert.deepEqual(sixSaved[5], { type: 'app', source: 'reader' }, 'the card is saved');
@@ -419,7 +419,7 @@ try {
   const CLUB = { ok: true, user: { id: 'acct-club', role: 'user' }, access: { longboard: false, shortscout: false, admin: false, member: ['reader'] } };
   globalThis.__readerTest.auth = CLUB;
   assert.equal((await fetch(`${base}/api/chat/reader/books`)).status, 200, 'reader entitlement opens the shelf');
-  assert.deepEqual(await server_.chatAppsFor(CLUB), ['reader'], 'the server gives a reader-only member the Reader app');
+  assert.deepEqual(await server_.chatAppsFor(CLUB), ['reader', 'crossword'], 'the server gives a reader-only member the Reader app (and the Crossword, open to every signed-in member)');
   await p.goto(base + '/chat?rooms=' + encodeURIComponent(JSON.stringify(['club'])) + '&apps=' + encodeURIComponent(JSON.stringify(['reader']))); await p.waitForSelector(READER_ROW);
   assert.equal(await p.$('a[data-chat-gainers-table]'), null, 'no Gainers rows, but the Reader is there');
   await p.click(READER_ROW); await p.waitForSelector('[data-reader-library] [data-reader-book]');

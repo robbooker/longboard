@@ -38,6 +38,8 @@ export const TRADING_DESK_PAGE = "trading-desk";
 export const BALLOONS_PAGE = "balloons";
 /** Superstar Shorts app (admins only); its page id is its app id. */
 export const SUPERSTAR_PAGE = "superstar";
+/** Weekly Crossword app; its page id is its app id. */
+export const CROSSWORD_PAGE = "crossword";
 
 const REREAD_AFTER_MS = 60_000;
 /** #388: waits before each new try of a failed first read (after the last, a tab return re-reads). */

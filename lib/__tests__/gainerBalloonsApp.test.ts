@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 // #528 Gainer Balloons as an app: who has it in the sidebar's Apps section, and that it can be put
 // on a Dual or Quad pane and a Six card (the same registry the Reader uses).
 vi.mock("@/lib/readerAccess", () => ({ canUseReader: async () => false }));
+vi.mock("@/lib/crosswordAccess", () => ({ canUseCrossword: () => false }));
 import { CHAT_APPS, chatAppsIn, isChatAppId } from "@/lib/chatApps";
 import { chatAppsFor } from "@/lib/chatApps.server";
 import { CARD_DEFINITIONS, validateCardLayout, type CardOptions } from "@/lib/chatCards";

@@ -26,6 +26,8 @@ const TradingDesk = dynamic(() => import("../tradingDesk/TradingDesk"), { ssr: f
 const GainerBalloons = dynamic(() => import("../balloons/GainerBalloons"), { ssr: false });
 // Superstar Shorts (admins only) on a pane or card.
 const SuperstarShorts = dynamic(() => import("../superstar/SuperstarShorts"), { ssr: false });
+// Weekly Crossword on a pane or card.
+const CrosswordApp = dynamic(() => import("../crossword/CrosswordApp"), { ssr: false });
 
 /** Everything a card body gets from the view around it. */
 export type CardBodyProps = {
@@ -150,12 +152,23 @@ function SuperstarShortsAppBody({ visible }: Pick<CardBodyProps, "visible">) {
   );
 }
 
+function CrosswordAppBody({ active, visible }: Pick<CardBodyProps, "active" | "visible">) {
+  const { theme, palette } = useChatTheme();
+  useEffect(() => { if (visible) noteFeature(featureKeyForChatPage("crossword", null)); }, [visible]);
+  return (
+    <div className={`${publicStyles.page} ${styles.crossword}`} data-theme={theme} data-palette={palette} data-card-crossword>
+      <CrosswordApp compact active={active} visible={visible} />
+    </div>
+  );
+}
+
 /** #406 How each app (lib/chatApps.ts) draws on a Six card or a Quad pane. */
 export const APP_COMPONENTS: Record<ChatAppId, ComponentType<Pick<CardBodyProps, "active" | "visible">>> = {
   reader: ReaderAppBody,
   "trading-desk": TradingDeskAppBody,
   balloons: BalloonsAppBody,
   superstar: SuperstarShortsAppBody,
+  crossword: CrosswordAppBody,
 };
 
 function AppCardBody({ source, active, visible }: CardBodyProps) {

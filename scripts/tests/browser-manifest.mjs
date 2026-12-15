@@ -390,4 +390,6 @@ export const TESTS = [
   { name: 'chat-desk-strip', env: ['deskStripOwner', 'polygon'], timeout: 360, clock: '10:30' },
   // NEON-595: Chat feature usage intake, /admin/usage tables & guard, and Desk Strip Most used today tile.
   { name: 'chat-feature-usage', env: ['deskStripOwner'], timeout: 360 },
+  // Weekly Crossword app: play, Check/Reveal, reload persistence, Archive, and phone on-screen keyboard.
+  { name: 'chat-crossword', timeout: 300 },
 ];

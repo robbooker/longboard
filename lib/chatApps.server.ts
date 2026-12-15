@@ -4,6 +4,7 @@ import { type OwnerCheckAuth } from "@/lib/chatOwner";
 import { canAccessSuperstarShorts } from "@/lib/superstarShortsServer";
 import { canConnectTradeZero } from "@/lib/tradeZeroConnect";
 import { canUseReader } from "@/lib/readerAccess";
+import { canUseCrossword } from "@/lib/crosswordAccess";
 
 /** The verified sign-in (requireChatUser's ok result), as the app rules read it. */
 export type AppAccessAuth = OwnerCheckAuth & {
@@ -24,6 +25,8 @@ const APP_ACCESS: Record<ChatAppId, (auth: AppAccessAuth) => Promise<boolean>> =
   balloons: async (auth) => canAccessChatRoom(auth.access, "gainers"),
   // Superstar Shorts: shared strict admin gate (isChatAdmin + isChatAdminBrowser).
   superstar: async (auth) => canAccessSuperstarShorts(auth),
+  // Weekly Crossword: same member rule as the Reader (no bots, no public-only guests).
+  crossword: async (auth) => canUseCrossword(auth),
 };
 
 /** The apps this member may use, in sidebar order. */
