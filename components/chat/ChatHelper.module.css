@@ -281,6 +281,32 @@
   line-height: 1.35;
 }
 
+.errorRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.errorText {
+  margin: 0;
+  flex: 1 1 180px;
+}
+
+.retryButton {
+  flex: 0 0 auto;
+}
+
+.retryButton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.retryButton:disabled:hover {
+  border-color: var(--chat-line);
+}
+
 .form {
   display: flex;
   align-items: center;
@@ -348,5 +374,9 @@
   .noButton,
   .choiceButton {
     min-height: 40px;
+  }
+
+  .retryButton {
+    min-height: 44px;
   }
 }

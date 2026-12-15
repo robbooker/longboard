@@ -18,6 +18,12 @@ import {
   type HelperChoice,
   type HelperProposal,
 } from "@/lib/chatHelperActions";
+import {
+  buildHelperPayloadMessages,
+  classifyHelperFailure,
+  type ChatHelperClientErrorCode,
+  type ChatHelperRequestMessage,
+} from "@/lib/chatHelperRetry";
 import type { ToastKind } from "@/lib/chatToasts";
 import { useOptionalSharedChatActivity } from "./ChatActivityContext";
 import styles from "./ChatHelper.module.css";
@@ -33,6 +39,7 @@ type HelperTurn =
       id: number;
       role: "user";
       text: string;
+      failed?: boolean;
     }
   | {
       id: number;
@@ -48,7 +55,14 @@ type HelperTurn =
 
 type ApiReply =
   | { ok: true; text: string; proposals: HelperProposal[]; choices?: HelperChoice[] }
-  | { ok: false; error: "busy" | "busy_today" | "limit" | "unavailable" };
+  | { ok: false; error: ChatHelperClientErrorCode };
+
+type FailedAttemptState = {
+  turnId: number;
+  messages: readonly ChatHelperRequestMessage[];
+  text: string;
+  retryable: boolean;
+};
 
 const MAX_HISTORY_MESSAGES = 12;
 const MAX_INPUT_LENGTH = 500;
@@ -56,13 +70,6 @@ const SHEET_MEDIA = "(max-width: 640px)";
 const POPUP_REFRESH_HOLD_MS = 10_000;
 const WORKING_DELAY_MS = 150;
 const ACTION_ERROR_TEXT = "I could not do that. Please try again.";
-
-function errorTextFor(code: "busy" | "busy_today" | "limit" | "unavailable"): string {
-  if (code === "busy") return "The helper is busy right now. Please try again in a moment.";
-  if (code === "busy_today") return "The Helper is very busy today. Please try again tomorrow.";
-  if (code === "limit") return "You have reached the helper limit for now. Please try again later.";
-  return "The helper is unavailable right now. Please try again later.";
-}
 
 function actionOpensDialog(actionId: HelperActionId): boolean {
   return actionId === "open_settings" || actionId === "open_quick_switcher";
@@ -84,7 +91,7 @@ export default function ChatHelper({
   const [turns, setTurns] = useState<HelperTurn[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [failedAttempt, setFailedAttempt] = useState<FailedAttemptState | null>(null);
   const [narrow, setNarrow] = useState(false);
   const [desktopStyle, setDesktopStyle] = useState<CSSProperties | undefined>(undefined);
   const [sheetStyle, setSheetStyle] = useState<CSSProperties | undefined>(undefined);
@@ -216,7 +223,7 @@ export default function ChatHelper({
     if (!open) return;
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [open, turns, busy, error]);
+  }, [open, turns, busy, failedAttempt]);
 
   useEffect(() => {
     const hold = popupHoldRef.current;
@@ -240,22 +247,11 @@ export default function ChatHelper({
     };
   }, [releasePopupHold]);
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (busy) return;
-    const text = draft.trim().slice(0, MAX_INPUT_LENGTH);
-    if (!text) return;
-
-    const userTurn: HelperTurn = { id: nextId.current++, role: "user", text };
-    const nextTurns = [...turns, userTurn];
-    setTurns(nextTurns);
-    setDraft("");
-    setError("");
+  async function sendHelperRequest(
+    turnId: number,
+    payloadMessages: readonly ChatHelperRequestMessage[],
+  ) {
     setBusy(true);
-
-    const payloadMessages = nextTurns
-      .slice(-MAX_HISTORY_MESSAGES)
-      .map((turn) => ({ role: turn.role, text: turn.text.slice(0, MAX_INPUT_LENGTH) }));
 
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -271,8 +267,22 @@ export default function ChatHelper({
       const data = (await response.json().catch(() => null)) as ApiReply | null;
       if (controller.signal.aborted) return;
       if (!response.ok || !data || !data.ok) {
-        const code = data && !data.ok ? data.error : "unavailable";
-        setError(errorTextFor(code));
+        const failure = classifyHelperFailure({
+          kind: "response",
+          status: response.status,
+          errorCode: data && !data.ok ? data.error : undefined,
+        });
+        setTurns((current) =>
+          current.map((turn) =>
+            turn.id === turnId && turn.role === "user" ? { ...turn, failed: true } : turn,
+          ),
+        );
+        setFailedAttempt({
+          turnId,
+          messages: payloadMessages,
+          text: failure.text,
+          retryable: failure.retryable,
+        });
         return;
       }
 
@@ -286,16 +296,60 @@ export default function ChatHelper({
         })),
         choices: data.choices,
       };
-      setTurns((current) => [...current, assistantTurn]);
+      setTurns((current) => [
+        ...current.map((turn) =>
+          turn.id === turnId && turn.role === "user" ? { ...turn, failed: false } : turn,
+        ),
+        assistantTurn,
+      ]);
+      setFailedAttempt(null);
+      if (mountedRef.current) inputRef.current?.focus();
     } catch {
       if (!controller.signal.aborted) {
-        setError(errorTextFor("unavailable"));
+        const failure = classifyHelperFailure({ kind: "network" });
+        setTurns((current) =>
+          current.map((turn) =>
+            turn.id === turnId && turn.role === "user" ? { ...turn, failed: true } : turn,
+          ),
+        );
+        setFailedAttempt({
+          turnId,
+          messages: payloadMessages,
+          text: failure.text,
+          retryable: failure.retryable,
+        });
       }
     } finally {
       if (!controller.signal.aborted) {
         setBusy(false);
       }
     }
+  }
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    const text = draft.trim().slice(0, MAX_INPUT_LENGTH);
+    if (!text) return;
+
+    const userTurnId = nextId.current++;
+    const userTurn: HelperTurn = { id: userTurnId, role: "user", text };
+    const nextTurns = [...turns, userTurn];
+    const payloadMessages = buildHelperPayloadMessages(
+      nextTurns,
+      MAX_HISTORY_MESSAGES,
+      MAX_INPUT_LENGTH,
+    );
+    setTurns(nextTurns);
+    setDraft("");
+    setFailedAttempt(null);
+
+    await sendHelperRequest(userTurnId, payloadMessages);
+  }
+
+  async function handleRetry() {
+    if (busy || !failedAttempt || !failedAttempt.retryable) return;
+    await sendHelperRequest(failedAttempt.turnId, failedAttempt.messages);
   }
 
   async function runWithFocus(actionId: HelperActionId, params: unknown) {
@@ -599,10 +653,22 @@ export default function ChatHelper({
             </p>
           ) : null}
 
-          {error ? (
-            <p className={styles.error} role="alert">
-              {error}
-            </p>
+          {failedAttempt ? (
+            <div className={`${styles.error} ${styles.errorRow}`}>
+              <p className={styles.errorText} role="alert">
+                {failedAttempt.text}
+              </p>
+              {failedAttempt.retryable ? (
+                <button
+                  type="button"
+                  className={`${styles.noButton} ${styles.retryButton}`}
+                  disabled={busy}
+                  onClick={() => void handleRetry()}
+                >
+                  Try again
+                </button>
+              ) : null}
+            </div>
           ) : null}
         </div>
 
