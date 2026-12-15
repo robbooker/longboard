@@ -1,0 +1,212 @@
+{
+  "size": 8,
+  "grid": [
+    "RID#ERAS",
+    "ONE#VOLT",
+    "INCREASE",
+    "##RANDOM",
+    "AGENTS##",
+    "FLAGSHIP",
+    "ROSE#ORE",
+    "OWED#WAG"
+  ],
+  "across": [
+    {
+      "num": 1,
+      "row": 0,
+      "col": 0,
+      "answer": "RID",
+      "clue": "Free, as a house of pests",
+      "theme": false
+    },
+    {
+      "num": 4,
+      "row": 0,
+      "col": 4,
+      "answer": "ERAS",
+      "clue": "Chapters in history",
+      "theme": false
+    },
+    {
+      "num": 8,
+      "row": 1,
+      "col": 0,
+      "answer": "ONE",
+      "clue": "Bill with Washington on it",
+      "theme": true
+    },
+    {
+      "num": 9,
+      "row": 1,
+      "col": 4,
+      "answer": "VOLT",
+      "clue": "Unit on a battery label",
+      "theme": false
+    },
+    {
+      "num": 10,
+      "row": 2,
+      "col": 0,
+      "answer": "INCREASE",
+      "clue": "Go from $20 to $25 a share",
+      "theme": true
+    },
+    {
+      "num": 12,
+      "row": 3,
+      "col": 2,
+      "answer": "RANDOM",
+      "clue": "Like stock picks made by throwing darts",
+      "theme": true
+    },
+    {
+      "num": 13,
+      "row": 4,
+      "col": 0,
+      "answer": "AGENTS",
+      "clue": "Brokers acting on behalf of clients",
+      "theme": true
+    },
+    {
+      "num": 15,
+      "row": 5,
+      "col": 0,
+      "answer": "FLAGSHIP",
+      "clue": "A fund family’s showcase offering",
+      "theme": true
+    },
+    {
+      "num": 18,
+      "row": 6,
+      "col": 0,
+      "answer": "ROSE",
+      "clue": "Closed in the green",
+      "theme": true
+    },
+    {
+      "num": 19,
+      "row": 6,
+      "col": 5,
+      "answer": "ORE",
+      "clue": "Rock worth mining",
+      "theme": false
+    },
+    {
+      "num": 20,
+      "row": 7,
+      "col": 0,
+      "answer": "OWED",
+      "clue": "Had a balance due",
+      "theme": true
+    },
+    {
+      "num": 21,
+      "row": 7,
+      "col": 5,
+      "answer": "WAG",
+      "clue": "A tail’s way of saying hello",
+      "theme": false
+    }
+  ],
+  "down": [
+    {
+      "num": 1,
+      "row": 0,
+      "col": 0,
+      "answer": "ROI",
+      "clue": "Net gain as a percentage of cost, for short",
+      "theme": true
+    },
+    {
+      "num": 2,
+      "row": 0,
+      "col": 1,
+      "answer": "INN",
+      "clue": "Cozy place to spend the night",
+      "theme": false
+    },
+    {
+      "num": 3,
+      "row": 0,
+      "col": 2,
+      "answer": "DECREASE",
+      "clue": "Go from $25 to $20 a share",
+      "theme": true
+    },
+    {
+      "num": 4,
+      "row": 0,
+      "col": 4,
+      "answer": "EVENTS",
+      "clue": "Earnings calls and Fed meetings, for two",
+      "theme": true
+    },
+    {
+      "num": 5,
+      "row": 0,
+      "col": 5,
+      "answer": "ROADSHOW",
+      "clue": "Pre-IPO tour to woo investors",
+      "theme": true
+    },
+    {
+      "num": 6,
+      "row": 0,
+      "col": 6,
+      "answer": "ALSO",
+      "clue": "In addition",
+      "theme": false
+    },
+    {
+      "num": 7,
+      "row": 0,
+      "col": 7,
+      "answer": "STEM",
+      "clue": "Part of a wineglass between bowl and base",
+      "theme": false
+    },
+    {
+      "num": 11,
+      "row": 2,
+      "col": 3,
+      "answer": "RANGED",
+      "clue": "Moved between two prices",
+      "theme": true
+    },
+    {
+      "num": 13,
+      "row": 4,
+      "col": 0,
+      "answer": "AFRO",
+      "clue": "Rounded natural hairstyle",
+      "theme": false
+    },
+    {
+      "num": 14,
+      "row": 4,
+      "col": 1,
+      "answer": "GLOW",
+      "clue": "A firefly’s light",
+      "theme": false
+    },
+    {
+      "num": 16,
+      "row": 5,
+      "col": 6,
+      "answer": "IRA",
+      "clue": "Roth account, for short",
+      "theme": true
+    },
+    {
+      "num": 17,
+      "row": 5,
+      "col": 7,
+      "answer": "PEG",
+      "clue": "Tie one currency to another",
+      "theme": true
+    }
+  ],
+  "symmetric": true,
+  "targets_missed": [],
+  "notes": "Built offline in about 9 minutes. I screened 243 symmetric layouts, then used a C++ search with local English dictionaries, word-frequency lists and a hand-built finance list. The final search across three layouts produced 1,778 distinct candidate grids, counting transposes once. I ranked them by familiar fill, strong long theme answers and few abbreviations. The hardest part was keeping the short crossings natural. This grid pairs INCREASE with DECREASE and avoids an OWE/OWED repeat. A daily search looks feasible, but I’d keep a human editor for fill and clues and bank approved puzzles in advance."
+}
