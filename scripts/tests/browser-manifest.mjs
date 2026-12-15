@@ -79,6 +79,12 @@ export const PRESETS = {
   deskStripOwner: {
     CHAT_OWNER_ACCOUNT_ID: '00000000-0000-4000-8000-000000000001',
   },
+  // Go live list: Alice is the chat owner and the Longboard room's members can watch the Studio,
+  // so the Longboard row opens the Studio host page while every other row keeps the usual link.
+  goLiveStudio: {
+    CHAT_OWNER_ACCOUNT_ID: '00000000-0000-4000-8000-000000000001',
+    CHAT_STUDIO_MEMBER_ROOMS: 'main',
+  },
 };
 
 export const TESTS = [
@@ -193,7 +199,7 @@ export const TESTS = [
   // It waits out the real 20 seconds after a broadcast stops, once.
   { name: 'chat-webinars-room', env: ['ably', 'livekit'], timeout: 600, weight: 200 },
   // #563: admin-only "Go live" webinar list at the top of the sidebar; LiveKit is a stand-in inside the test.
-  { name: 'chat-go-live-list', env: ['livekit'], timeout: 360, clock: '09:00' },
+  { name: 'chat-go-live-list', env: ['livekit', 'goLiveStudio'], timeout: 360, clock: '09:00' },
   // #541: the Rockwell Team rooms (webinar with open chat, announcements with recordings), their own sidebar heading,
   // and the notice in those two rooms only; LiveKit and Ably are stand-ins inside the test. It waits out the real 20 seconds once.
   { name: 'chat-rockwell-rooms', env: ['ably', 'livekit'], timeout: 600, weight: 200 },

@@ -124,6 +124,7 @@ import { useChatTheme } from "./room/useChatTheme";
 import { useOffline } from "./room/useOffline";
 import { useRoomPresence } from "./room/useRoomPresence";
 import RoomQuickSwitcher, { publishDmList } from "./room/RoomQuickSwitcher";
+import type { GoLiveScheduleInput } from "@/lib/chatWebinarSchedule";
 import RoomNav from "./room/RoomNav";
 import type { ChatAppId } from "@/lib/chatApps";
 import { BALLOONS_PAGE, CROSSWORD_PAGE, FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, NEW_CHAT_PAGE, NEWS_FEED_PAGE, READER_PAGE, SUPERSTAR_PAGE, TRADING_DESK_PAGE, useChatPages, WAITING_CHAT_PAGES, type OpenChatPage } from "./hooks/useChatPages";
@@ -333,6 +334,8 @@ export type PublicChatProps = {
   studioHost?: boolean;
   /** Rooms whose members can watch the Studio (the Go live list opens the Studio only for these). */
   studioMemberRooms?: readonly ChatRoom[];
+  /** Admin-only real webinar schedule for the sidebar Go live list; undefined for members or on DB fallback. */
+  goLiveSchedule?: GoLiveScheduleInput;
   room: ChatRoom;
   popout: boolean;
   fontVariableClass: string;
@@ -374,6 +377,7 @@ function PublicChatContent({
   stageVideo = false,
   studioHost = false,
   studioMemberRooms,
+  goLiveSchedule,
   apps,
   developerAccess = false,
   canUseDms = true,
@@ -3060,6 +3064,7 @@ function PublicChatContent({
             stageVideo={stageVideo}
             studioHost={studioHost}
             studioMemberRooms={studioMemberRooms}
+            goLiveSchedule={goLiveSchedule}
             canLinkShortScout={canLinkShortScout}
             hasShortScoutSignIn={hasShortScoutSignIn}
             roomCounts={roomBadges}

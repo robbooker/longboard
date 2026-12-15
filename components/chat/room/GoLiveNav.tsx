@@ -7,14 +7,12 @@ import {
   type StageState,
 } from "@/lib/chatStageLive";
 import {
-  WEBINAR_ROOM_SLUGS,
-  chicagoWeekday,
-  orderedWebinars,
+  chicagoDateKey,
+  resolveGoLiveWebinars,
   webinarGoLiveHref,
   webinarGoesLiveInStudio,
-  webinarRunsToday,
   webinarStatusMark,
-  webinarWhenLabel,
+  type GoLiveScheduleInput,
 } from "@/lib/chatWebinarSchedule";
 import type { ChatRoom } from "@/lib/publicChat";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -29,9 +27,8 @@ const SETTLE_MS = 5_000;
 const STALE_MS = 30_000;
 /** Signals arriving closer than this belong to one change (matching useStageStatus). */
 const SIGNAL_BURST_MS = 1_000;
-
-const WEBINAR_ROOM_SET = new Set<string>(WEBINAR_ROOM_SLUGS);
-const ROOMS_QUERY = WEBINAR_ROOM_SLUGS.join(",");
+/** Matches MOST_ROOMS in /api/chat/stage/status. */
+const STATUS_BATCH_SIZE = 8;
 
 function webinarInitials(name: string) {
   const words = name
@@ -45,11 +42,11 @@ function webinarInitials(name: string) {
   return ((words[0]?.[0] ?? "") + (words[1]?.[0] ?? "")).toUpperCase() || "W";
 }
 
-function parseStates(raw: unknown): Partial<Record<ChatRoom, StageState>> | null {
+function parseStates(raw: unknown, slugs: readonly ChatRoom[]): Partial<Record<ChatRoom, StageState>> | null {
   if (!raw || typeof raw !== "object") return null;
   const result: Partial<Record<ChatRoom, StageState>> = {};
   const entries = raw as Record<string, unknown>;
-  for (const slug of WEBINAR_ROOM_SLUGS) {
+  for (const slug of slugs) {
     if (entries[slug] !== undefined) result[slug] = parseStageState(entries[slug]);
   }
   return result;
@@ -65,6 +62,7 @@ export default function GoLiveNav({
   studioHost = false,
   studioMemberRooms,
   allowedRooms,
+  schedule,
 }: {
   memberId: string | null | undefined;
   stageVideo: boolean;
@@ -74,6 +72,8 @@ export default function GoLiveNav({
   studioMemberRooms?: readonly ChatRoom[];
   /** Rooms this signed-in account can access (matches the Studio host page's room check). */
   allowedRooms?: readonly ChatRoom[];
+  /** Server-loaded real webinar schedule; undefined falls back to WEBINAR_SCHEDULE. */
+  schedule?: GoLiveScheduleInput;
 }) {
   const { folded, setFolded } = useSidebarFolds(memberId);
   const isFolded = folded.has("golive");
@@ -82,20 +82,27 @@ export default function GoLiveNav({
   const [studioLive, setStudioLive] = useState<ReadonlySet<string>>(() => new Set());
   const checkedAtRef = useRef(0);
 
-  const items = useMemo(() => orderedWebinars(clockNow), [clockNow]);
+  const items = useMemo(() => resolveGoLiveWebinars(schedule, clockNow), [schedule, clockNow]);
+  const roomsKey = useMemo(() => items.map((item) => item.slug).join(","), [items]);
 
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState !== "visible") return;
       const now = Date.now();
-      setClockNow((prev) => (chicagoWeekday(prev) === chicagoWeekday(now) ? prev : now));
+      setClockNow((prev) => (chicagoDateKey(prev) === chicagoDateKey(now) ? prev : now));
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
 
   useEffect(() => {
-    if (!stageVideo || isFolded) return;
+    if (!stageVideo || isFolded || !roomsKey) return;
+    const slugs = roomsKey.split(",") as ChatRoom[];
+    const roomSet = new Set<string>(slugs);
+    const batches: ChatRoom[][] = [];
+    for (let i = 0; i < slugs.length; i += STATUS_BATCH_SIZE) {
+      batches.push(slugs.slice(i, i + STATUS_BATCH_SIZE));
+    }
     const controller = new AbortController();
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const later = (run: () => void, ms: number) => {
@@ -108,20 +115,39 @@ export default function GoLiveNav({
     };
     const check = (fresh: boolean) => {
       checkedAtRef.current = Date.now();
-      fetch(`/api/chat/stage/status?rooms=${encodeURIComponent(ROOMS_QUERY)}${fresh ? "&fresh=1" : ""}`, {
-        cache: "no-store",
-        signal: controller.signal,
-      })
-        .then((response) => (response.ok ? response.json() : null))
-        .then((body: { states?: unknown; studio?: unknown; video?: unknown } | null) => {
-          if (controller.signal.aborted || !body || body.video === false) return;
-          const next = parseStates(body.states);
-          if (next) setStates(next);
-          setStudioLive(
-            new Set(
-              Array.isArray(body.studio) ? body.studio.filter((slug): slug is string => typeof slug === "string") : [],
-            ),
-          );
+      Promise.all(
+        batches.map((batch) =>
+          fetch(`/api/chat/stage/status?rooms=${encodeURIComponent(batch.join(","))}${fresh ? "&fresh=1" : ""}`, {
+            cache: "no-store",
+            signal: controller.signal,
+          })
+            .then((response) => (response.ok ? response.json() : null))
+            .catch(() => null),
+        ),
+      )
+        .then((responses: Array<{ states?: unknown; studio?: unknown; video?: unknown } | null>) => {
+          if (controller.signal.aborted) return;
+          const mergedStates: Partial<Record<ChatRoom, StageState>> = {};
+          const mergedStudio = new Set<string>();
+          let anyValid = false;
+          for (let i = 0; i < responses.length; i++) {
+            const body = responses[i];
+            if (!body || body.video === false) continue;
+            const parsed = parseStates(body.states, batches[i]);
+            if (parsed) {
+              Object.assign(mergedStates, parsed);
+              anyValid = true;
+            }
+            if (Array.isArray(body.studio)) {
+              for (const slug of body.studio) {
+                if (typeof slug === "string") mergedStudio.add(slug);
+              }
+            }
+          }
+          if (anyValid) {
+            setStates(mergedStates);
+            setStudioLive(mergedStudio);
+          }
         })
         .catch(() => undefined);
     };
@@ -137,7 +163,7 @@ export default function GoLiveNav({
     let settle: ReturnType<typeof setTimeout> | undefined;
     const onSignal = (event: Event) => {
       const detail = (event as CustomEvent<ChatStageEventDetail>).detail;
-      if (!detail?.room || !WEBINAR_ROOM_SET.has(detail.room)) return;
+      if (!detail?.room || !roomSet.has(detail.room)) return;
       if (detail.onScreen) return;
       const now = Date.now();
       if (now - signalledAt > SIGNAL_BURST_MS) check(true);
@@ -161,7 +187,9 @@ export default function GoLiveNav({
       window.removeEventListener(CHAT_STAGE_EVENT, onSignal);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [stageVideo, isFolded]);
+  }, [stageVideo, isFolded, roomsKey]);
+
+  if (items.length === 0) return null;
 
   return (
     <>
@@ -175,8 +203,8 @@ export default function GoLiveNav({
       </div>
       {!isFolded &&
         items.map((item, index) => {
-          const todayRun = webinarRunsToday(item, clockNow);
-          const when = webinarWhenLabel(item, clockNow);
+          const todayRun = item.today;
+          const when = item.when;
           const studio = webinarGoesLiveInStudio(item.slug, { studioHost, allowedRooms, studioMemberRooms });
           const rawMark =
             stageVideo && states ? webinarStatusMark(studioLive.has(item.slug) ? "live" : states[item.slug]) : null;

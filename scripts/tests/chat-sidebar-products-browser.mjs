@@ -6,8 +6,8 @@
 // Checks:
 //  1. Admin (desktop 1440x1200 + phone 390x844): exact 10 product headings and rows in exact
 //     order (none locked), Short Selling News once (under SS Mastermind, not IC Short Sellers),
-//     Features under Community, Gainers Table & News Feed under Gainers, no ic-webinar or webinars
-//     rows, Go live list has 5 rows (ic-chat, no ic-webinar/webinars), quick switcher (Ctrl+K) uses
+//     Features under Community, Gainers Table & News Feed under Gainers, no webinars
+//     row, Go live list has 5 rows (ic-webinar + main, no public-webinar/ic-chat/webinars), quick switcher (Ctrl+K) uses
 //     product order + product hints and omits ic-webinar and webinars.
 //  2. LB Boardroom member (desktop 1440x1200): SS Mastermind and IC Short Sellers show as locked
 //     products (1 locked row each -> /chat/access?product=...); LB, Club, Rockwell, Options,
@@ -353,15 +353,16 @@ try {
     assert.equal(adminUsageLinks[0].href.endsWith('/admin/usage'), true, `admin desktop: href ends with /admin/usage (${adminUsageLinks[0].href})`);
     assert.equal(adminUsageLinks[0].target, '_blank', 'admin desktop: target is _blank');
 
-    // Retired rooms absent; Short Selling News once; Go live has 4 rows (ic-webinar, no public-webinar/ic-chat/webinars).
+    // Retired rooms absent; Short Selling News once; Go live has 5 rows (ic-webinar + main, no public-webinar/ic-chat/webinars).
     const roomLinks = data.items.filter((i) => i.kind === 'link' && i.room).map((i) => i.room);
     assert.equal(roomLinks.includes('ic-webinar'), true, 'ic-webinar present in sidebar');
     assert.equal(roomLinks.includes('webinars'), false, 'webinars omitted from sidebar');
     assert.equal(roomLinks.filter((r) => r === 'short-selling-news').length, 1, 'Short Selling News appears exactly once');
 
     const goLiveSlugs = data.items.filter((i) => i.kind === 'link' && i.goLive).map((i) => i.goLive);
-    assert.equal(goLiveSlugs.length, 4, `Go live has 4 rows: ${goLiveSlugs.join(', ')}`);
+    assert.equal(goLiveSlugs.length, 5, `Go live has 5 rows: ${goLiveSlugs.join(', ')}`);
     assert.equal(goLiveSlugs.includes('ic-webinar'), true, 'Go live includes ic-webinar');
+    assert.equal(goLiveSlugs.includes('main'), true, 'Go live includes main');
     assert.equal(goLiveSlugs.includes('public-webinar'), false, 'Go live omits public-webinar');
     assert.equal(goLiveSlugs.includes('ic-chat'), false, 'Go live omits ic-chat');
     assert.equal(goLiveSlugs.includes('webinars'), false, 'Go live omits webinars');
