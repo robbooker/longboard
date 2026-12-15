@@ -502,6 +502,17 @@
 .ticketCard[data-ticket-editing] {
   border-color: color-mix(in srgb, var(--chat-palm) 55%, var(--chat-line));
 }
+.ticketCard[data-ticket-locate-filled="true"] {
+  border-color: color-mix(in srgb, var(--chat-palm) 70%, var(--chat-line));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--chat-palm) 18%, transparent);
+}
+.ticketLocateNotice {
+  margin: 0;
+  padding: 0 2px;
+  color: var(--chat-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
 .editingBar {
   display: flex;
   flex-wrap: wrap;
@@ -1003,10 +1014,312 @@
   .reviewBtn { width: 100%; }
 }
 
-/* Short locates panel (live TradeZero accounts only). */
+/* Short locates panel (live TradeZero accounts only) and Desk Gainers cluster. */
+.locatesCluster {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  align-items: start;
+}
+/* Nothing to show yet (the list is still loading and there is no locates panel): take no room. */
+.locatesCluster:empty {
+  display: none;
+}
+.scroll[data-compact] .locatesCluster {
+  gap: 10px;
+}
+/* Side by side only where the locates panel keeps room for its whole offers table (960px wide). */
+@container desk (min-width: 1340px) {
+  .locatesCluster:has([data-desk-gainers]):has([data-desk-locates]) {
+    grid-template-columns: minmax(240px, 280px) minmax(0, 1fr);
+  }
+}
 @container desk (min-width: 2300px) {
+  .tables > .locatesCluster,
   .tables > [data-desk-locates] {
     grid-column: 1 / -1;
+  }
+}
+
+/* Compact Gainers list on the Trading Desk (click-to-fill into locate + ticket symbol boxes).
+   Row tints stay light: the light look's loss red falls under 4.5:1 on anything stronger. */
+.gainersPanel {
+  min-width: 0;
+}
+.gainersCard {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--desk-radius);
+  background: var(--chat-panel);
+  overflow: hidden;
+}
+.gainersHeader {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 5px 10px 5px 12px;
+  background: var(--chat-panel-raised, var(--chat-panel));
+  overflow: hidden;
+}
+.gainersPanel[data-collapsed="false"] .gainersHeader {
+  border-bottom: 1px solid var(--chat-line);
+}
+.gainersHeaderPulse {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+.gainersTitle {
+  position: relative;
+  z-index: 1;
+}
+.gainersCount {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--chat-line);
+  border-radius: 999px;
+  background: var(--chat-bg);
+  color: var(--chat-text);
+  font-family: var(--desk-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+.gainersHeader[data-fresh="true"] .gainersCount {
+  border-color: color-mix(in srgb, var(--chat-palm) 70%, var(--chat-line));
+  background: color-mix(in srgb, var(--chat-palm) 16%, transparent);
+}
+.gainersSpacer {
+  flex: 1;
+  min-width: 0;
+}
+.gainersToggle {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--ui-radius-sm, 6px);
+  background: var(--chat-bg);
+  color: var(--chat-text);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.gainersToggle:hover {
+  border-color: var(--chat-palm);
+}
+.gainersToggle:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 1px;
+}
+.gainersChevron {
+  font-size: 10px;
+  line-height: 1;
+  color: var(--chat-muted);
+}
+.gainersBody {
+  min-width: 0;
+  background: var(--chat-panel);
+}
+.gainersEmpty {
+  margin: 0;
+  padding: 12px;
+  color: var(--chat-muted);
+  font-size: 12px;
+}
+.gainersScroll {
+  max-height: min(340px, 42dvh);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+.gainersColsHead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--chat-line);
+  background: var(--chat-panel-raised, var(--chat-panel));
+  color: var(--chat-muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.gainersList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gainersItem {
+  border-bottom: 1px solid color-mix(in srgb, var(--chat-line) 65%, transparent);
+}
+.gainersItem:last-child {
+  border-bottom: 0;
+}
+.gainersRowBtn {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--chat-text);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+}
+.gainersRowBtn:hover {
+  background: color-mix(in srgb, var(--chat-palm-soft) 100%, transparent);
+}
+.gainersRowBtn:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: -2px;
+}
+.gainersRowBtn[data-selected="true"] {
+  background: color-mix(in srgb, var(--chat-palm) 5%, transparent);
+  box-shadow: inset 3px 0 0 var(--chat-palm);
+}
+.gainersRowBtn[data-selected="true"]:hover {
+  background: color-mix(in srgb, var(--chat-palm) 7%, transparent);
+}
+.gainersTicker {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--desk-mono);
+  font-weight: 700;
+  color: var(--chat-text);
+}
+.gainersRight {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+}
+
+/* Stacked on a wide desk: keep the three figures together at the left, not spread across the row. */
+@container desk (min-width: 620px) and (max-width: 1339.98px) {
+  .gainersColsHead,
+  .gainersRowBtn {
+    grid-template-columns: 96px 88px 104px;
+    justify-content: start;
+    gap: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gainersRowBtn[data-fresh="true"][data-fresh-pulse="a"] {
+    animation: deskGainersRowGlowA 8s ease-out forwards;
+  }
+  .gainersRowBtn[data-fresh="true"][data-fresh-pulse="b"] {
+    animation: deskGainersRowGlowB 8s ease-out forwards;
+  }
+  .gainersHeader[data-fresh="true"] .gainersHeaderPulse {
+    animation: deskGainersHeaderPulse 2.4s ease-out 1 forwards;
+  }
+}
+
+@keyframes deskGainersRowGlowA {
+  0% {
+    background-color: color-mix(in srgb, var(--chat-palm) 7%, transparent);
+    box-shadow: inset 3px 0 0 color-mix(in srgb, var(--chat-palm) 75%, transparent);
+  }
+  20% {
+    background-color: color-mix(in srgb, var(--chat-palm) 5%, transparent);
+    box-shadow: inset 3px 0 0 color-mix(in srgb, var(--chat-palm) 55%, transparent);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: inset 3px 0 0 transparent;
+  }
+}
+
+@keyframes deskGainersRowGlowB {
+  0% {
+    background-color: color-mix(in srgb, var(--chat-palm) 7%, transparent);
+    box-shadow: inset 3px 0 0 color-mix(in srgb, var(--chat-palm) 75%, transparent);
+  }
+  20% {
+    background-color: color-mix(in srgb, var(--chat-palm) 5%, transparent);
+    box-shadow: inset 3px 0 0 color-mix(in srgb, var(--chat-palm) 55%, transparent);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: inset 3px 0 0 transparent;
+  }
+}
+
+@keyframes deskGainersHeaderPulse {
+  0% {
+    background-color: transparent;
+  }
+  22% {
+    background-color: color-mix(in srgb, var(--chat-palm) 20%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gainersRowBtn[data-fresh="true"] {
+    animation: none;
+    background-color: color-mix(in srgb, var(--chat-palm) 5%, transparent);
+    box-shadow: inset 3px 0 0 color-mix(in srgb, var(--chat-palm) 60%, transparent);
+  }
+  .gainersHeader[data-fresh="true"] {
+    background-color: color-mix(in srgb, var(--chat-palm) 14%, var(--chat-panel-raised, var(--chat-panel)));
+  }
+  .gainersHeaderPulse {
+    display: none;
+  }
+}
+
+@media (max-width: 699px) {
+  .gainersScroll {
+    max-height: 280px;
+  }
+  .gainersToggle {
+    min-height: 36px;
+    padding: 5px 11px;
+  }
+}
+
+@media (pointer: coarse) {
+  .gainersToggle,
+  .gainersRowBtn {
+    min-height: 44px;
   }
 }
 .locatesCard {

@@ -76,7 +76,15 @@ import {
   type UnresolvedOrderState,
 } from "@/lib/tradeZeroOrders";
 import { roundUpToLocateShares, type LiftedLocateNotice } from "@/lib/tradingDeskLocates";
-import LocatesPanel, { type LocatesFillEvent } from "./LocatesPanel";
+import {
+  LOCATE_FILL_HIGHLIGHT_MS,
+  LOCATE_FILL_NOTICE_MS,
+  canSubscribeDeskGainers,
+  resolveGainerClickFill,
+  resolveLocateAcceptedTicketFill,
+} from "@/lib/tradingDeskSpeed";
+import DeskGainersPanel from "./DeskGainersPanel";
+import LocatesPanel, { type LocateAcceptedEvent, type LocatesFillEvent } from "./LocatesPanel";
 import styles from "./TradingDesk.module.css";
 
 const READ_EVERY_MS = 10_000;
@@ -87,6 +95,8 @@ type Loaded = {
   skew: number;
   /** True only for the chat's owner (the server decides); everyone else is on their own account. */
   owner: boolean;
+  /** True only when the server says this member may read the gainers room. */
+  canReadGainers: boolean;
   tradezero?: DeskTradeZeroMeta;
   unconfirmedOrder?: TradeZeroUnconfirmedOrder | null;
 };
@@ -116,6 +126,7 @@ function useDesk(): { state: State; refresh: () => void } {
           desk: DeskView;
           serverNow: string;
           owner?: boolean;
+          canReadGainers?: boolean;
           tradezero?: DeskTradeZeroMeta;
           unconfirmedOrder?: TradeZeroUnconfirmedOrder | null;
         };
@@ -130,6 +141,7 @@ function useDesk(): { state: State; refresh: () => void } {
           desk: normalizedDesk,
           skew: Number.isFinite(server) ? Date.now() - server : 0,
           owner: body.owner === true,
+          canReadGainers: body.canReadGainers === true,
           tradezero: body.tradezero,
           unconfirmedOrder: body.unconfirmedOrder ?? null,
         });
@@ -379,7 +391,9 @@ function parseIntegerInput(raw: string): number {
 
 type TicketFillEvent =
   | { kind: "position"; seq: number; fill: PositionTicketFill }
-  | { kind: "edit"; seq: number; draft: OrderTicketDraft };
+  | { kind: "edit"; seq: number; draft: OrderTicketDraft }
+  | { kind: "locate"; seq: number; acceptKey: string; symbol: string }
+  | { kind: "gainer"; seq: number; symbol: string };
 
 function OrderTicket({
   env,
@@ -390,8 +404,11 @@ function OrderTicket({
   serverUnconfirmedOrder,
   editingOrderId,
   ticketFill,
+  handledLocateKeysRef,
   sectionRef,
   onNeedLocate,
+  onTicketFillConsumed,
+  onClearSelectedPosition,
   onStopEditing,
   onOrderPlaced,
 }: {
@@ -405,8 +422,11 @@ function OrderTicket({
   serverUnconfirmedOrder: TradeZeroUnconfirmedOrder | null;
   editingOrderId: string | null;
   ticketFill: TicketFillEvent | null;
+  handledLocateKeysRef: RefObject<ReadonlySet<string>>;
   sectionRef: RefObject<HTMLElement | null>;
   onNeedLocate?: (symbol: string, shares: string) => void;
+  onTicketFillConsumed: (seq: number) => void;
+  onClearSelectedPosition: () => void;
   onStopEditing: () => void;
   onOrderPlaced: () => void;
 }) {
@@ -439,6 +459,10 @@ function OrderTicket({
   );
   const [confirmClearUnresolved, setConfirmClearUnresolved] = useState(false);
   const [feedback, setFeedback] = useState<OrderTicketFeedback | null>(null);
+  const [locateFillNotice, setLocateFillNotice] = useState<string | null>(null);
+  const [locateFillNoticeSeq, setLocateFillNoticeSeq] = useState(0);
+  const [locateHighlightSeq, setLocateHighlightSeq] = useState(0);
+  const [locateHighlighted, setLocateHighlighted] = useState(false);
 
   const submittingRef = useRef(false);
   const checkingUnresolvedRef = useRef(false);
@@ -448,14 +472,71 @@ function OrderTicket({
   unresolvedRef.current = unresolvedOrder;
 
   const isEditing = editingOrderId !== null;
+  const symbolRef = useRef(symbol);
+  symbolRef.current = symbol;
+  const reviewSnapshotRef = useRef<OrderReviewSnapshot | null>(reviewSnapshot);
+  reviewSnapshotRef.current = reviewSnapshot;
+  const submittingStateRef = useRef(submitting);
+  submittingStateRef.current = submitting;
+  const isEditingRef = useRef(isEditing);
+  isEditingRef.current = isEditing;
 
-  // Apply external ticket fills lifted from TradingDesk (position tap or open-order edit).
+  // Apply external ticket fills lifted from TradingDesk (position tap, open-order edit, locate accept, or gainers click).
   useEffect(() => {
     if (!ticketFill || ticketFill.seq === lastFillSeqRef.current) return;
     lastFillSeqRef.current = ticketFill.seq;
+    onTicketFillConsumed(ticketFill.seq);
+
+    if (ticketFill.kind === "locate") {
+      const decision = resolveLocateAcceptedTicketFill({
+        input: { acceptKey: ticketFill.acceptKey, symbol: ticketFill.symbol },
+        current: { symbol: symbolRef.current },
+        busy: {
+          hasReviewOpen: reviewSnapshotRef.current !== null,
+          submitting: submittingRef.current || submittingStateRef.current,
+          editing: isEditingRef.current,
+        },
+        handledKeys: handledLocateKeysRef.current,
+      });
+      handledLocateKeysRef.current = decision.handledKeys;
+      if (!decision.applied) return;
+
+      onClearSelectedPosition();
+      setValidationError(null);
+      setFeedback(null);
+      setEditingSeenExecuted(0);
+      setAction(decision.next.action);
+      setSymbol(decision.next.symbol);
+      setShares(decision.next.shares);
+      setOrderType(decision.next.orderType);
+      setLimitPrice(decision.next.limitPrice);
+      setStopPrice(decision.next.stopPrice);
+      setLocateFillNotice(decision.notice);
+      if (decision.notice) {
+        setLocateFillNoticeSeq((n) => n + 1);
+      }
+      setLocateHighlightSeq((n) => n + 1);
+      return;
+    }
+
+    if (ticketFill.kind === "gainer") {
+      const decision = resolveGainerClickFill(ticketFill.symbol, {
+        hasReviewOpen: reviewSnapshotRef.current !== null,
+        submitting: submittingRef.current || submittingStateRef.current,
+        editing: isEditingRef.current,
+      });
+      if (!decision || !decision.fillTicket) return;
+
+      setSymbol(decision.symbol);
+      setValidationError(null);
+      setLocateFillNotice(null);
+      return;
+    }
+
     setReviewSnapshot(null);
     setValidationError(null);
     setFeedback(null);
+    setLocateFillNotice(null);
 
     if (ticketFill.kind === "position") {
       setEditingSeenExecuted(0);
@@ -478,7 +559,32 @@ function OrderTicket({
       setRoute(draft.route);
       setRouteManuallyPicked(true);
     }
-  }, [ticketFill]);
+  }, [ticketFill, handledLocateKeysRef, onTicketFillConsumed, onClearSelectedPosition]);
+
+  // Auto-hide the replaced-symbol locate notice after a few seconds.
+  useEffect(() => {
+    if (!locateFillNotice) return;
+    const timer = setTimeout(() => {
+      setLocateFillNotice(null);
+    }, LOCATE_FILL_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [locateFillNotice, locateFillNoticeSeq]);
+
+  // Brief visual highlight on the ticket after a locate fill (never moves keyboard focus).
+  useEffect(() => {
+    if (locateHighlightSeq === 0) return;
+    setLocateHighlighted(true);
+    const timer = setTimeout(() => {
+      setLocateHighlighted(false);
+    }, LOCATE_FILL_HIGHLIGHT_MS);
+    return () => clearTimeout(timer);
+  }, [locateHighlightSeq]);
+
+  // Clear transient locate notice/highlight if the connected account or generation changes.
+  useEffect(() => {
+    setLocateFillNotice(null);
+    setLocateHighlighted(false);
+  }, [accountId, generation]);
 
   useEffect(() => {
     if (!editingOrderId) {
@@ -1074,7 +1180,11 @@ function OrderTicket({
         </div>
       </div>
 
-      <div className={styles.ticketCard} data-ticket-editing={isEditing || undefined}>
+      <div
+        className={styles.ticketCard}
+        data-ticket-editing={isEditing || undefined}
+        data-ticket-locate-filled={locateHighlighted ? "true" : undefined}
+      >
         {isEditing && (
           <div className={styles.editingBar} data-ticket-editing-bar>
             <span>
@@ -1178,6 +1288,7 @@ function OrderTicket({
                   onChange={(e) => {
                     setSymbol(e.target.value.toUpperCase());
                     setValidationError(null);
+                    setLocateFillNotice(null);
                   }}
                   data-ticket-symbol
                 />
@@ -1458,6 +1569,11 @@ function OrderTicket({
           </div>
         )}
       </div>
+      {locateFillNotice && (
+        <p className={styles.ticketLocateNotice} role="status" data-ticket-locate-notice>
+          {locateFillNotice}
+        </p>
+      )}
     </section>
   );
 }
@@ -2050,21 +2166,28 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
   const { state, refresh } = useDesk();
   const nowMs = useNow();
   const [selectedPositionId, setSelectedPositionId] = useState<string | null>(null);
+  const [selectedGainerSymbol, setSelectedGainerSymbol] = useState<string | null>(null);
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [ticketFill, setTicketFill] = useState<TicketFillEvent | null>(null);
   const [locateFill, setLocateFill] = useState<LocatesFillEvent | null>(null);
   const [locateNoticesByAccount, setLocateNoticesByAccount] = useState<Record<string, LiftedLocateNotice>>({});
   const fillSeqRef = useRef(0);
   const locateFillSeqRef = useRef(0);
+  const handledLocateKeysRef = useRef<ReadonlySet<string>>(new Set<string>());
   const ticketSectionRef = useRef<HTMLElement | null>(null);
   const locatesSectionRef = useRef<HTMLElement | null>(null);
 
   const readyTradezero = state.kind === "ready" ? state.tradezero : undefined;
   const activeAccountId = readyTradezero?.accountId ?? null;
   const activeGeneration = readyTradezero?.generation ?? null;
+  const activeAccountIdRef = useRef<string | null>(null);
+  const activeGenerationRef = useRef<string | null>(null);
+  activeAccountIdRef.current = activeAccountId;
+  activeGenerationRef.current = activeGeneration;
 
   useEffect(() => {
     setSelectedPositionId(null);
+    setSelectedGainerSymbol(null);
     setEditingOrderId(null);
     setTicketFill(null);
     setLocateFill(null);
@@ -2125,8 +2248,46 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
     setEditingOrderId((prev) => (prev === orderId ? null : prev));
   }, []);
 
+  const handleTicketFillConsumed = useCallback((seq: number) => {
+    setTicketFill((prev) => (prev && prev.seq === seq ? null : prev));
+  }, []);
+
+  const handleClearSelectedPosition = useCallback(() => {
+    setSelectedPositionId(null);
+  }, []);
+
   const handleLocateFillConsumed = useCallback((seq: number) => {
     setLocateFill((prev) => (prev && prev.seq === seq ? null : prev));
+  }, []);
+
+  const handleLocateAccepted = useCallback((event: LocateAcceptedEvent) => {
+    if (
+      event.accountId !== activeAccountIdRef.current ||
+      event.generation !== activeGenerationRef.current
+    ) {
+      return;
+    }
+    setTicketFill({
+      kind: "locate",
+      seq: ++fillSeqRef.current,
+      acceptKey: event.acceptKey,
+      symbol: event.symbol,
+    });
+  }, []);
+
+  const handleSelectGainer = useCallback((rawSymbol: string) => {
+    const sym = rawSymbol.trim().toUpperCase();
+    if (!sym) return;
+    setSelectedGainerSymbol(sym);
+    setLocateFill({
+      symbol: sym,
+      seq: ++locateFillSeqRef.current,
+    });
+    setTicketFill({
+      kind: "gainer",
+      seq: ++fillSeqRef.current,
+      symbol: sym,
+    });
   }, []);
 
   const handleLocateNotice = useCallback((notice: LiftedLocateNotice) => {
@@ -2165,7 +2326,7 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
         </p>
       </div>
     );
-  const { desk, skew, owner, tradezero, unconfirmedOrder } = state;
+  const { desk, skew, owner, canReadGainers, tradezero, unconfirmedOrder } = state;
   // Ages come from the server's clock, so a browser clock that is off doesn't make the data look stale.
   const age = nowMs - skew - Date.parse(desk.updatedAt);
   const fresh = deskFreshness(age, desk.source, desk.staleAfterMs);
@@ -2180,6 +2341,11 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
   const tzAccountType = tzConnected && !desk.sample ? desk.accountType : null;
   const canTrade = tzConnected;
   const canLocate = Boolean(canTrade && tradezero?.canLocate && tradezero.accountId && tradezero.generation);
+  // The list only fills the ticket, so it shows only where the ticket does.
+  const showDeskGainers = canSubscribeDeskGainers({
+    canTrade: Boolean(canTrade && tradezero?.accountId && tradezero.generation),
+    canReadGainers,
+  });
   // Anyone but the owner with no live connection (never connected, or it needs renewing) gets an
   // empty desk: the Connect or Reconnect bar and nothing else. The server sends them no positions,
   // orders, activity or figures either (app/api/chat/trading-desk/route.ts).
@@ -2278,8 +2444,11 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
             serverUnconfirmedOrder={unconfirmedOrder ?? null}
             editingOrderId={editingOrderId}
             ticketFill={ticketFill}
+            handledLocateKeysRef={handledLocateKeysRef}
             sectionRef={ticketSectionRef}
             onNeedLocate={handleNeedLocate}
+            onTicketFillConsumed={handleTicketFillConsumed}
+            onClearSelectedPosition={handleClearSelectedPosition}
             onStopEditing={handleStopEditing}
             onOrderPlaced={refresh}
           />
@@ -2366,17 +2535,29 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
               />
               <DoneOrdersTable desk={desk} />
             </div>
-            {canLocate && tradezero?.accountId && tradezero.generation && (
-              <LocatesPanel
-                accountId={tradezero.accountId}
-                generation={tradezero.generation}
-                accountType={tzAccountType}
-                fill={locateFill}
-                onFillConsumed={handleLocateFillConsumed}
-                sectionRef={locatesSectionRef}
-                onLocateNotice={handleLocateNotice}
-                onChanged={refresh}
-              />
+            {(showDeskGainers || (canLocate && tradezero?.accountId && tradezero.generation)) && (
+              <div className={styles.locatesCluster} data-desk-locates-cluster>
+                {showDeskGainers && (
+                  <DeskGainersPanel
+                    enabled={showDeskGainers}
+                    selectedSymbol={selectedGainerSymbol}
+                    onSelectSymbol={handleSelectGainer}
+                  />
+                )}
+                {canLocate && tradezero?.accountId && tradezero.generation && (
+                  <LocatesPanel
+                    accountId={tradezero.accountId}
+                    generation={tradezero.generation}
+                    accountType={tzAccountType}
+                    fill={locateFill}
+                    onFillConsumed={handleLocateFillConsumed}
+                    sectionRef={locatesSectionRef}
+                    onLocateNotice={handleLocateNotice}
+                    onLocateAccepted={handleLocateAccepted}
+                    onChanged={refresh}
+                  />
+                )}
+              </div>
             )}
           </div>
           {/* The activity is the home computer's bot log: Rob's alone. */}

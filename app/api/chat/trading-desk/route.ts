@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { canAccessChatRoom } from "@/lib/chatAccess";
 import { requireChatUser } from "@/lib/chatAuth";
 import { isChatOwner } from "@/lib/chatOwner";
 import { deskFromTradeZero } from "@/lib/tradingDesk";
@@ -41,6 +42,7 @@ export async function GET() {
   // `owner` goes to the page only so it can leave out what is Rob's alone (the desk strip link, the
   // home computer's bot pill); it opens nothing.
   const owner = isChatOwner(auth);
+  const canReadGainers = canAccessChatRoom(auth.access, "gainers");
   const readOwnerSnapshot = async () => (owner ? readDeskSnapshot() : null);
   /** The desk for someone with no live connection, and where it came from. */
   const fallbackDesk = (stored: Awaited<ReturnType<typeof readOwnerSnapshot>>, env: DeskTradeZeroMeta["env"]) =>
@@ -76,6 +78,7 @@ export async function GET() {
           desk: loaded.desk,
           serverNow: now.toISOString(),
           owner,
+          canReadGainers,
           tradezero,
           unconfirmedOrder,
         });
@@ -97,6 +100,7 @@ export async function GET() {
         desk,
         serverNow: now.toISOString(),
         owner,
+        canReadGainers,
         tradezero,
         unconfirmedOrder,
       });
@@ -120,6 +124,7 @@ export async function GET() {
         desk,
         serverNow: now.toISOString(),
         owner,
+        canReadGainers,
         tradezero,
         unconfirmedOrder,
       });
@@ -143,6 +148,7 @@ export async function GET() {
     desk,
     serverNow: now.toISOString(),
     owner,
+    canReadGainers,
     tradezero,
     unconfirmedOrder,
   });
