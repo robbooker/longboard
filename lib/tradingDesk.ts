@@ -17,7 +17,8 @@ export function deskStaleAfterMs(pollEveryMs: number | null | undefined): number
 }
 
 export type DeskSide = "Long" | "Short";
-export type DeskBy = "Bot" | "Rob";
+/** "Bot" and "Rob" come from the owner's home computer; "You" is an order this app placed for a member. */
+export type DeskBy = "Bot" | "Rob" | "You";
 
 export type DeskPosition = {
   id: string;
@@ -75,7 +76,8 @@ export type DeskOrder = {
   route: string;
   status: DeskOrderStatus;
   placedAt: string | null;
-  placedBy: DeskBy;
+  /** Null (shown "—") for an order on a member's account that this app did not place. */
+  placedBy: DeskBy | null;
 };
 
 export type DeskDoneOrder = {

@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
+import { tradingDeskSlowDown } from "@/lib/tradeZeroRateGuard";
 import {
   TRADEZERO_ACCOUNT_ID_RE,
   canConnectTradeZero,
@@ -26,6 +27,9 @@ export async function POST(request: NextRequest) {
 
   const auth = await requireChatUser(request);
   if (!auth.ok || !canConnectTradeZero(auth)) return json({ error: "not_found" }, 404);
+  // Flood protection (lib/tradeZeroRateGuard.ts): before the connection, the relay or any log write.
+  const slowDown = tradingDeskSlowDown(auth.user.id);
+  if (slowDown) return slowDown;
 
   let body: unknown;
   try {

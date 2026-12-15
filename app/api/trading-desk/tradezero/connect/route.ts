@@ -27,6 +27,19 @@ export async function GET(request: NextRequest) {
   const auth = await requireChatUser(request);
   if (!auth.ok || !canConnectTradeZero(auth)) return json({ error: "not_found" }, 404);
 
+  // This GET starts a sign-in, so another site must not be able to send someone into it. The
+  // browser's own Sec-Fetch-Site (a page cannot set it) is "same-origin" for the desk's Connect and
+  // Reconnect links and "none" for a typed address or bookmark; anything else (a link, form, frame
+  // or script on another site) goes back to the desk, where the button is. Browsers that send no
+  // such header (Safari before 16.4) are let through as before.
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+    return new NextResponse(null, {
+      status: 303,
+      headers: { Location: "/chat?page=trading-desk", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
+    });
+  }
+
   const env = parseTradeZeroEnv(request.nextUrl.searchParams.get("env"));
   if (!env) return json({ error: "invalid_env" }, 400);
 

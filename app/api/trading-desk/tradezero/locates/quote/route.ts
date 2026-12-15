@@ -3,6 +3,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
+import { tradingDeskSlowDown } from "@/lib/tradeZeroRateGuard";
 import { canUseTradeZeroLocates, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
 import { quoteTradeZeroLocate } from "@/lib/tradeZeroLocates";
 import { readTradeZeroConnection } from "@/lib/tradeZeroStore";
@@ -23,6 +24,9 @@ export async function POST(request: NextRequest) {
   const auth = await requireChatUser(request);
   if (!auth.ok) return json({ error: auth.error }, auth.status);
   if (!canUseTradeZeroLocates(auth)) return json({ error: "forbidden" }, 403);
+  // Flood protection (lib/tradeZeroRateGuard.ts): before the connection, the relay or any log write.
+  const slowDown = tradingDeskSlowDown(auth.user.id);
+  if (slowDown) return slowDown;
 
   const connection = await readTradeZeroConnection(auth.user.id);
   if (!connection || connection.status !== "connected") {

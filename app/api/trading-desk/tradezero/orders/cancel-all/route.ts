@@ -3,6 +3,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
+import { tradingDeskSlowDown } from "@/lib/tradeZeroRateGuard";
 import { canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
 import { invalidateTradeZeroOrdersCache } from "@/lib/tradeZeroDesk";
 import { writeTradeZeroOrderLog } from "@/lib/tradeZeroOrderLog";
@@ -34,6 +35,9 @@ export async function POST(request: NextRequest) {
 
   const auth = await requireChatUser(request);
   if (!auth.ok || !canTradeTradeZero(auth)) return json({ error: "not_found" }, 404);
+  // Flood protection (lib/tradeZeroRateGuard.ts): before the connection, the relay or any log write.
+  const slowDown = tradingDeskSlowDown(auth.user.id);
+  if (slowDown) return slowDown;
 
   const connection = await readTradeZeroConnection(auth.user.id);
   if (!connection || connection.status !== "connected") {
@@ -64,16 +68,6 @@ export async function POST(request: NextRequest) {
     generation: mergeBindingField(bodyObj.generation, request.nextUrl.searchParams.get("generation")),
   });
   if (!binding.ok) {
-    await writeTradeZeroOrderLog({
-      userId: auth.user.id,
-      env: connection.env,
-      accountId: connection.accountId,
-      action: "cancel_all",
-      symbol: typeof bodyObj.symbol === "string" ? bodyObj.symbol.trim().toUpperCase().slice(0, 16) : null,
-      resultStatus: "refused",
-      resultText: binding.message,
-      httpStatus: 409,
-    });
     return json({ ok: false, error: binding.code, message: binding.message }, 409);
   }
 
@@ -81,15 +75,6 @@ export async function POST(request: NextRequest) {
   if (bodyObj.count !== undefined && bodyObj.count !== null) {
     if (typeof bodyObj.count !== "number" || !Number.isSafeInteger(bodyObj.count) || bodyObj.count < 1) {
       const msg = "Invalid order count.";
-      await writeTradeZeroOrderLog({
-        userId: auth.user.id,
-        env: connection.env,
-        accountId: connection.accountId,
-        action: "cancel_all",
-        resultStatus: "refused",
-        resultText: msg,
-        httpStatus: 400,
-      });
       return json({ ok: false, error: "invalid_count", message: msg }, 400);
     }
     confirmedCount = bodyObj.count;
@@ -98,30 +83,11 @@ export async function POST(request: NextRequest) {
   if (bodyObj.symbol !== undefined && bodyObj.symbol !== null && bodyObj.symbol !== "") {
     if (typeof bodyObj.symbol !== "string") {
       const msg = "Symbol must be a valid ticker.";
-      await writeTradeZeroOrderLog({
-        userId: auth.user.id,
-        env: connection.env,
-        accountId: connection.accountId,
-        action: "cancel_all",
-        resultStatus: "refused",
-        resultText: msg,
-        httpStatus: 400,
-      });
       return json({ ok: false, error: "invalid_symbol", message: msg }, 400);
     }
     const upper = bodyObj.symbol.trim().toUpperCase();
     if (!TRADEZERO_SYMBOL_RE.test(upper)) {
       const msg = "Symbol must be 1–12 characters (letters, numbers, ., _, -).";
-      await writeTradeZeroOrderLog({
-        userId: auth.user.id,
-        env: connection.env,
-        accountId: connection.accountId,
-        action: "cancel_all",
-        symbol: upper.slice(0, 16),
-        resultStatus: "refused",
-        resultText: msg,
-        httpStatus: 400,
-      });
       return json({ ok: false, error: "invalid_symbol", message: msg }, 400);
     }
     symbol = upper;

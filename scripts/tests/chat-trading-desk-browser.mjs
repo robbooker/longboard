@@ -9,11 +9,12 @@
 // coloured with the look's own gain and loss colours in all five looks; the table headings stick;
 // data over 30 seconds old turns amber; a phone (390 wide) has a 2-column strip, tables that scroll
 // inside their frame with the symbol pinned and no sideways page scroll; the desk works on a Quad
-// pane. Another admin has the desk too (sample data, never Rob's snapshot, bot pill or desk strip
-// link). With the default setting a member and a bot get no Trading Desk row, nothing opens at its
-// address and its route answers 404. With TRADING_DESK_AUDIENCE=members (Rob 12-15) an ordinary
-// member has the row under Apps and the desk opens on the Connect card with sample data; a bot is
-// still refused.
+// pane. Another admin has the desk too, but empty until they connect (never the sample book, Rob's
+// snapshot, bot pill or desk strip link). With the default setting a member and a bot get no Trading
+// Desk row, nothing opens at its address and its route answers 404. With TRADING_DESK_AUDIENCE=members
+// (Rob 12-15) an ordinary member has the row under Apps and the desk opens EMPTY on the Connect card
+// (no sample numbers, positions, orders or activity); with a connection that needs renewing it shows
+// the reconnect line and still nothing else; a bot is still refused.
 // #469: with a home-computer snapshot saved (the store is stubbed), the desk shows it instead: no
 // Sample data badge, a Paper badge, "Automated · Off", "—" where TradeZero sent nothing, and the
 // feed's problem when it has one.
@@ -56,8 +57,12 @@ await build({ stdin: { contents: `
     b.onResolve({ filter: /^next\/(server|navigation|headers)$/ }, (a) => ({ path: `${a.path}.js`, external: true }));
     b.onResolve({ filter: /^@\/lib\/chatAuth$/ }, (a) => ({ path: a.path, namespace: 'stub' }));
     b.onResolve({ filter: /^@\/lib\/tradingDeskStore$/ }, (a) => ({ path: a.path, namespace: 'stub' }));
+    b.onResolve({ filter: /^@\/lib\/tradeZeroStore$/ }, (a) => ({ path: a.path, namespace: 'stub' }));
     b.onLoad({ filter: /.*/, namespace: 'stub' }, (a) => ({ loader: 'ts', contents: a.path.endsWith('tradingDeskStore')
       ? 'export async function readDeskSnapshot(){const s=globalThis.__deskTest.snapshot;return s?{feed:s(),receivedAt:new Date().toISOString()}:null;}'
+      // The stored TradeZero connection of whoever is signed in (none unless a case sets one).
+      : a.path.endsWith('tradeZeroStore')
+      ? 'export async function readTradeZeroConnection(userId){const c=globalThis.__deskTest.connection;return c&&c.userId===userId?c:null;}export async function updateTradeZeroConnection(){return "saved";}export async function upsertTradeZeroConnection(){return "saved";}export async function deleteTradeZeroConnection(){return "deleted";}'
       : 'export async function requireChatUser(){return globalThis.__deskTest.auth;}' }));
   } }] });
 const server_ = await import(join(dir, 'server.mjs'));
@@ -304,14 +309,16 @@ try {
     const response = await fetch(`${base}/api/chat/trading-desk`);
     assert.equal(response.status, 200, 'another admin: the route answers');
     const body = await response.json();
-    assert.equal(body.desk.sample, true, "another admin: sample data, never Rob's snapshot");
-    assert.notEqual(body.tradezero?.source, 'home-computer', "another admin: not the home computer's feed");
+    assert.equal(body.desk.sample, false, "another admin: never the sample book");
+    assert.deepEqual([body.desk.positions, body.desk.orders, body.desk.activity, body.desk.account.equity], [[], [], [], null], "another admin: an empty desk, never Rob's snapshot");
+    assert.equal(body.tradezero?.source, 'none', "another admin: not the home computer's feed");
     await p.goto(`${base}/chat?page=trading-desk`); await p.waitForSelector(DESK);
-    assert.equal(await p.$eval('[data-desk-sample]', (e) => e.textContent.trim()), 'Sample data');
+    assert.ok(await p.$('[data-desk-empty]'), 'another admin with no connection: an empty desk');
+    assert.equal(await p.$('[data-desk-sample]'), null, 'another admin: no Sample data');
+    assert.equal(await p.$$eval('[data-desk-section]', (s) => s.length), 0, 'another admin: no account strip, tables or activity');
     assert.equal(body.owner, false, 'another admin is not told they are the owner');
     assert.equal(await p.$('[data-desk-strip-link]'), null, "another admin: no link to Rob's desk strip (it would not open for them)");
     assert.equal(await p.$('[data-desk-automation]'), null, "another admin: no pill for Rob's home-computer bot");
-    assert.match(await p.$eval('[data-desk-updated]', (e) => e.textContent), /^Updated \d+s ago from sample data$/);
   }
 
   // 7b. With the default setting, everyone else: no Trading Desk row, nothing opens at its address, the route says 404.
@@ -346,30 +353,56 @@ try {
     assert.ok(await p.$eval(ROW, (a) => { const h = document.querySelector('[data-sidebar-group="apps"]'); return !!(h.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING); }), 'the row is in the Apps section');
     await p.click(ROW); await p.waitForSelector(DESK);
     assert.match(p.url(), /[?&]page=trading-desk/);
-    // The first-run screen: the Connect card, in one plain sentence, over sample data.
+    // The first-run screen: the Connect card, in one plain sentence, on an EMPTY desk.
     const card = await p.$eval('[data-desk-tz-status="disconnected"]', (c) => ({ text: c.innerText, link: c.querySelector('[data-desk-tz-connect]').getAttribute('href'), button: c.querySelector('[data-desk-tz-connect]').textContent.trim() }));
     assert.match(card.text, /Connect your TradeZero account/);
     assert.match(card.text, /Sign in with your own TradeZero account, paper or real money\. Orders you place here go to that account, and the desk shows which one it is\./);
     assert.doesNotMatch(card.text, /admin|owner|Rob|\u2014/i, 'the Connect card says nothing admin-only and has no long dash');
     assert.equal(card.button, 'Connect TradeZero');
     assert.equal(card.link, '/api/trading-desk/tradezero/connect?env=paper');
-    assert.equal(await p.$eval('[data-desk-sample]', (e) => e.textContent.trim()), 'Sample data');
-    assert.match(await p.$eval('[data-desk-sample]', (e) => e.title), /Connect your TradeZero account to see your own/);
-    assert.match(await p.$eval('[data-desk-updated]', (e) => e.textContent), /^Updated \d+s ago from sample data$/);
+    // F3: nothing made up is ever shown to a member. No sample badge, numbers, positions, orders,
+    // bot rows or activity: only the heading and the Connect card.
+    const NO_BOOK = async (who) => {
+      assert.ok(await p.$('[data-desk-empty]'), `${who}: the desk is empty`);
+      assert.equal(await p.$('[data-desk-sample]'), null, `${who}: no Sample data badge`);
+      assert.equal(await p.$$eval('[data-desk-section], [data-desk-position], [data-desk-order], [data-desk-activity], [data-desk-totals], [data-desk-updated]', (e) => e.length), 0, `${who}: no account strip, positions, orders, activity or updated time`);
+      const text = await p.$eval('[data-trading-desk]', (d) => d.innerText);
+      assert.doesNotMatch(text, /\$|\d{2,}|Sample|Bot\b|Rob\b|Equity|P&L|Buying power|Automated|home computer|ZQX|\u2014/i, `${who}: no figures, no sample tickers, no bot, no long dash (${JSON.stringify(text)})`);
+    };
+    await NO_BOOK('a member who has not connected');
     assert.equal(await p.$('[data-desk-strip-link]'), null, "a member: no link to Rob's desk strip");
     assert.equal(await p.$('[data-desk-automation]'), null, "a member: no pill for Rob's home-computer bot");
     assert.doesNotMatch(await p.$eval('[data-trading-desk]', (d) => d.innerText), /home computer/i, 'a member: nothing about the home computer');
     assert.equal(await p.$$eval('[data-trading-desk] button, [data-trading-desk] input, [data-trading-desk] select, [data-trading-desk] form', (b) => b.length), 0, 'a member who has not connected has nothing to trade with yet');
     const memberDesk = await (await fetch(`${base}/api/chat/trading-desk`)).json();
     assert.equal(memberDesk.owner, false);
-    assert.equal(memberDesk.desk.sample, true, "a member: sample data, never Rob's snapshot");
-    assert.deepEqual({ configured: memberDesk.tradezero.configured, status: memberDesk.tradezero.status, source: memberDesk.tradezero.source }, { configured: true, status: 'disconnected', source: 'sample' });
+    assert.equal(memberDesk.desk.sample, false, "a member: never the sample book");
+    assert.deepEqual([memberDesk.desk.positions, memberDesk.desk.orders, memberDesk.desk.doneOrders, memberDesk.desk.activity, memberDesk.desk.account.equity, memberDesk.desk.account.buyingPower], [[], [], [], [], null, null], 'a member: the server sends an empty desk');
+    assert.deepEqual({ configured: memberDesk.tradezero.configured, status: memberDesk.tradezero.status, source: memberDesk.tradezero.source }, { configured: true, status: 'disconnected', source: 'none' });
     assert.ok(await noSideScroll(p));
     if (shots) await p.screenshot({ path: join(shots, 'desk-member-connect.png') });
+    // A connection that needs renewing: the Reconnect bar with its one line, and still an empty desk.
+    globalThis.__deskTest.connection = { userId: MEMBER.user.id, env: 'paper', sealed: 'synthetic-sealed-blob', accessExpiresAt: null, accountId: 'TEST-ACCT-1', status: 'reconnect', generation: 'gen-test-1', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    await p.goto(`${base}/chat?page=trading-desk`); await p.waitForSelector('[data-desk-tz-status="reconnect"]');
+    const renew = await p.$eval('[data-desk-tz-status="reconnect"]', (c) => ({ note: c.querySelector('[data-desk-tz-reconnect-note]').textContent.trim(), link: c.querySelector('[data-desk-tz-reconnect]').getAttribute('href'), disconnect: !!c.querySelector('[data-desk-tz-disconnect]') }));
+    assert.equal(renew.note, 'Your TradeZero connection needs to be renewed. Nothing here is live until you reconnect.');
+    assert.equal(renew.link, '/api/trading-desk/tradezero/connect?env=paper');
+    assert.ok(renew.disconnect, 'a member can still disconnect');
+    assert.ok(await p.$('[data-desk-empty]'), 'reconnect needed: the desk is empty');
+    assert.equal(await p.$$eval('[data-desk-section], [data-desk-position], [data-desk-order], [data-desk-activity], [data-desk-sample]', (e) => e.length), 0, 'reconnect needed: no positions, orders, activity or sample');
+    assert.doesNotMatch(await p.$eval('[data-trading-desk]', (d) => d.innerText), /\$|Sample|Bot\b|Rob\b|Equity|P&L|home computer/i, 'reconnect needed: no figures, nothing made up');
+    const renewDesk = await (await fetch(`${base}/api/chat/trading-desk`)).json();
+    assert.deepEqual([renewDesk.desk.sample, renewDesk.desk.positions, renewDesk.desk.orders, renewDesk.desk.activity, renewDesk.tradezero.status, renewDesk.tradezero.source], [false, [], [], [], 'reconnect', 'none']);
+    if (shots) await p.screenshot({ path: join(shots, 'desk-member-reconnect.png') });
+    globalThis.__deskTest.connection = null;
     // Its deep link opens it, and it is a Quad pane choice.
     await p.goto(`${base}/chat?page=trading-desk`); await p.waitForSelector(DESK); await p.waitForSelector('[data-desk-tz-connect]');
     await p.goto(base + '/chat/quad'); await p.waitForSelector(`${pane(2)} select`);
     assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:trading-desk', 'app:balloons', 'app:crossword'], 'members audience: Trading Desk is a pane choice for a member');
+    // The pane's desk is the same empty desk with the Connect card.
+    await p.select(`${pane(2)} select`, 'app:trading-desk');
+    await p.waitForSelector(`${pane(2)} [data-desk-empty] [data-desk-tz-connect]`);
+    assert.equal(await p.$$eval(`${pane(2)} [data-desk-section], ${pane(2)} [data-desk-sample], ${pane(2)} [data-desk-position]`, (e) => e.length), 0, 'a member\'s pane: no sample book either');
     // A phone: the Connect card fits.
     await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     await p.goto(`${base}/chat?page=trading-desk`); await p.waitForSelector('[data-desk-tz-connect]');
@@ -381,6 +414,9 @@ try {
     await p.goto(`${base}/chat?page=trading-desk`); await p.waitForSelector(DESK);
     assert.ok(await p.$('[data-desk-strip-link]'), 'members audience: Rob keeps his desk strip link');
     assert.ok(await p.$('[data-desk-automation]'), 'members audience: Rob keeps his bot pill');
+    assert.equal(await p.$eval('[data-desk-sample]', (e) => e.textContent.trim()), 'Sample data', 'members audience: Rob keeps his sample book');
+    assert.equal(await p.$$eval('[data-desk-position]', (r) => r.length), 6, 'members audience: Rob keeps his six sample positions');
+    assert.equal(await p.$$eval('[data-desk-activity]', (r) => r.length), 10, 'members audience: Rob keeps his activity');
     // A bot is refused whatever the setting.
     globalThis.__deskTest.auth = BOT;
     assert.ok(!(await appsNow()).includes('trading-desk'), 'members audience: a bot still gets no Trading Desk');
@@ -397,5 +433,5 @@ try {
   assert.equal((await fetch(`${base}/api/chat/trading-desk`)).status, 404, 'default again: the route refuses a member');
 
   assert.deepEqual(errors, []);
-  console.log('Trading Desk browser checks passed: Apps row for Rob, sample badge, a real paper snapshot with its badge, — for missing fields and the feed\'s error, read-only automation pill, account strip with day P&L first, positions with totals, every order type and time in force, range low – high, activity newest first, no controls, sticky headings, tabular right-aligned numbers, gain/loss colours in all five looks, amber stale state, phone strip and pinned symbols with no sideways scroll, Quad pane, the desk for another admin without what is Rob\'s alone, no row, no page and a 404 for a member and a bot by default, and with TRADING_DESK_AUDIENCE=members the Apps row, the Connect card and a pane choice for a member (a bot still refused).');
+  console.log('Trading Desk browser checks passed: Apps row for Rob, sample badge, a real paper snapshot with its badge, — for missing fields and the feed\'s error, read-only automation pill, account strip with day P&L first, positions with totals, every order type and time in force, range low – high, activity newest first, no controls, sticky headings, tabular right-aligned numbers, gain/loss colours in all five looks, amber stale state, phone strip and pinned symbols with no sideways scroll, Quad pane, an empty desk for another admin (never the sample book or what is Rob\'s alone), no row, no page and a 404 for a member and a bot by default, and with TRADING_DESK_AUDIENCE=members the Apps row, an empty desk with the Connect card (or the reconnect line) and a pane choice for a member, with no sample numbers anywhere (a bot still refused).');
 } catch (e) { console.error(e); process.exitCode = 1; } finally { server.closeAllConnections(); await browser?.close(); await new Promise((r) => server.close(r)); await rm(dir, { recursive: true, force: true }); }

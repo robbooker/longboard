@@ -20,6 +20,10 @@ export const TRADEZERO_REFERENCE_PRICE_UNAVAILABLE_MESSAGE =
   "Can't check this order's size right now — use a Limit order.";
 
 export const UNRESOLVED_POLL_INTERVAL_MS = 5_000;
+
+/** The flood guard's 429 (lib/tradeZeroRateGuard.ts): its code, and the one line a person sees. */
+export const TRADING_DESK_SLOW_DOWN_CODE = "slow_down";
+export const TRADING_DESK_SLOW_DOWN_MESSAGE = "Too many requests at once. Try again in a moment.";
 export const UNRESOLVED_POLL_DURATION_MS = 120_000;
 
 export const TRADEZERO_TRADER_ACTIONS = ["Buy", "Sell", "Short", "Cover"] as const;
@@ -1320,6 +1324,8 @@ export const EXPLICIT_PRE_SEND_REFUSAL_CODES = new Set([
   "duplicate_client_order_id",
   "already_replacing",
   "reconnect_required",
+  // The server's flood guard (lib/tradeZeroRateGuard.ts) answers before anything is sent or logged.
+  "slow_down",
 ]);
 
 export type PlaceOrderResponseInput =

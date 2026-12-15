@@ -5,12 +5,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
+import { tradingDeskSlowDown } from "@/lib/tradeZeroRateGuard";
 import { canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
-import { writeTradeZeroOrderLog } from "@/lib/tradeZeroOrderLog";
 import { generateClientOrderId, validateTradeZeroOrder } from "@/lib/tradeZeroOrders";
 import {
   executeTradeZeroOrderPlacement,
-  extractRawLogFields,
   prepareTradeZeroOrderPlacement,
   readClaimedBindingField,
 } from "@/lib/tradeZeroPlaceOrder";
@@ -31,6 +30,9 @@ export async function POST(request: NextRequest) {
 
   const auth = await requireChatUser(request);
   if (!auth.ok || !canTradeTradeZero(auth)) return json({ error: "not_found" }, 404);
+  // Flood protection (lib/tradeZeroRateGuard.ts): before the connection, the relay or any log write.
+  const slowDown = tradingDeskSlowDown(auth.user.id);
+  if (slowDown) return slowDown;
 
   const connection = await readTradeZeroConnection(auth.user.id);
   if (!connection || connection.status !== "connected") {
@@ -68,17 +70,6 @@ export async function POST(request: NextRequest) {
     generation: claimedGeneration,
   });
   if (!binding.ok) {
-    await writeTradeZeroOrderLog({
-      userId: auth.user.id,
-      env: boundConnection.env,
-      accountId: boundConnection.accountId,
-      action: "place",
-      clientOrderId: null,
-      ...extractRawLogFields(bodyObj.order),
-      resultStatus: "refused",
-      resultText: binding.message,
-      httpStatus: 409,
-    });
     return json({ error: binding.code, message: binding.message }, 409);
   }
 
@@ -96,17 +87,6 @@ export async function POST(request: NextRequest) {
   // Step 1: Basic order schema & rule validation (before any upstream calls).
   const basicValidated = validateTradeZeroOrder(candidateOrder);
   if (!basicValidated.ok) {
-    await writeTradeZeroOrderLog({
-      userId: auth.user.id,
-      env: boundConnection.env,
-      accountId: boundConnection.accountId,
-      action: "place",
-      clientOrderId: null,
-      ...extractRawLogFields(candidateOrder),
-      resultStatus: "refused",
-      resultText: basicValidated.message,
-      httpStatus: 400,
-    });
     return json({ error: basicValidated.code, message: basicValidated.message }, 400);
   }
 

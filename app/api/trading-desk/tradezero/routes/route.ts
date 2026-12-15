@@ -1,6 +1,7 @@
 // #613 Returns the available TradeZero order routes for the user's selected account.
 import { NextRequest, NextResponse } from "next/server";
 import { requireChatUser } from "@/lib/chatAuth";
+import { tradingDeskSlowDown } from "@/lib/tradeZeroRateGuard";
 import { canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
 import { getCachedTradeZeroRoutes, setCachedTradeZeroRoutes } from "@/lib/tradeZeroDesk";
 import { parseTradeZeroRoutes } from "@/lib/tradeZeroOrders";
@@ -20,6 +21,9 @@ export async function GET(request: NextRequest) {
 
   const auth = await requireChatUser(request);
   if (!auth.ok || !canTradeTradeZero(auth)) return json({ error: "not_found" }, 404);
+  // Flood protection (lib/tradeZeroRateGuard.ts): before the connection, the relay or any log write.
+  const slowDown = tradingDeskSlowDown(auth.user.id);
+  if (slowDown) return slowDown;
 
   const connection = await readTradeZeroConnection(auth.user.id);
   if (!connection || connection.status !== "connected") {

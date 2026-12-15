@@ -27,6 +27,8 @@ const { state } = vi.hoisted(() => ({
     placeLookups: [] as Array<{ userId: string; clientOrderId: string }>,
     quoteRows: [] as Array<Record<string, unknown>>,
     quoteLookups: [] as Array<Record<string, unknown>>,
+    logWrites: [] as Array<Record<string, unknown>>,
+    openOrders: new Map<string, unknown[]>(),
   },
 }));
 
@@ -60,7 +62,8 @@ vi.mock("@/lib/tradeZeroStore", () => ({
 // The stand-in relay answers from the sealed blob it is handed, as the real one does: a member's
 // blob only ever opens that member's own TradeZero sign-in.
 vi.mock("@/lib/tradeZeroRelay", async (importOriginal) => {
-  const accountOf = (sealed: string) => (sealed === "sealed-alice" ? "ALICE-1" : sealed === "sealed-ben" ? "BEN-1" : "NOBODY");
+  const accountOf = (sealed: string) =>
+    sealed === "sealed-alice" ? "ALICE-1" : sealed === "sealed-ben" ? "BEN-1" : sealed === "sealed-rob" ? "ROB-1" : "NOBODY";
   const symbolOf = (sealed: string) => (sealed === "sealed-alice" ? "AAAA" : "BBBB");
   const note = (fn: string, params: Record<string, unknown>) => state.relayCalls.push({ fn, ...params });
   return {
@@ -78,7 +81,7 @@ vi.mock("@/lib/tradeZeroRelay", async (importOriginal) => {
         return { ok: true, status: 200, data: [{ positionId: symbolOf(params.sealed), symbol: symbolOf(params.sealed), shares: 100, side: "Long", priceAvg: 2 }] };
       }
       if (params.path.endsWith("/pnl")) return { ok: true, status: 200, data: { pnl: [] } };
-      if (params.path.endsWith("/orders")) return { ok: true, status: 200, data: [] };
+      if (params.path.endsWith("/orders")) return { ok: true, status: 200, data: state.openOrders.get(params.sealed) ?? [] };
       return { ok: true, status: 200, data: { account, accountType: "Paper" } };
     },
     tradeTradeZeroRelay: async (params: Record<string, unknown>) => {
@@ -115,7 +118,12 @@ vi.mock("@/lib/tradeZeroRelay", async (importOriginal) => {
 
 vi.mock("@/lib/tradeZeroOrderLog", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/tradeZeroOrderLog")>()),
-  writeTradeZeroOrderLog: async () => "saved",
+  writeTradeZeroOrderLog: async (entry: Record<string, unknown>) => {
+    state.logWrites.push(entry);
+    return "saved";
+  },
+  findTradeZeroAppPlacedOrderIds: async (userId: string, scope: { accountId: string }, ids: string[]) =>
+    new Set(ids.filter((id) => state.placeRows.some((r) => r.userId === userId && r.accountId === scope.accountId && r.clientOrderId === id))),
   findUnconfirmedTradeZeroOrder: async () => ({ status: "none" }),
   reconcileTradeZeroOpenOrders: async () => undefined,
   reconcileTradeZeroOrderStatus: async () => "none",
@@ -169,6 +177,9 @@ import {
   tradingDeskAudience,
 } from "@/lib/tradeZeroConnect";
 import { invalidateTradeZeroDeskCache } from "@/lib/tradeZeroDesk";
+import { TRADING_DESK_SLOW_DOWN_MESSAGE, classifyPlaceOrderResponse, classifyReplaceOrderResponse } from "@/lib/tradeZeroOrders";
+import { classifyLocateAcceptReply, classifyLocateOffersReply, classifyLocateQuoteReply } from "@/lib/tradingDeskLocates";
+import { TRADING_DESK_RATE_BURST, TRADING_DESK_RATE_PER_SECOND, resetTradingDeskRateGuard, takeTradingDeskRequest, tradingDeskSlowDown } from "@/lib/tradeZeroRateGuard";
 import { clearLocateHistoryCache } from "@/lib/tradeZeroLocates";
 
 const adminAccess = { longboard: true, boardroom: true, shortscout: false, admin: true };
@@ -203,12 +214,15 @@ const MEMBERS = { [CHAT_OWNER_ENV]: ROB, [TRADING_DESK_AUDIENCE_ENV]: "members" 
 const gates = [canConnectTradeZero, canTradeTradeZero, canUseTradeZeroLocates];
 
 describe("TRADING_DESK_AUDIENCE switch", () => {
-  it("is admins unless it says exactly members", () => {
+  it("is admins unless it says members (any letter case, spaces or a newline around it ignored)", () => {
     expect(tradingDeskAudience({})).toBe("admins");
-    for (const value of ["", "admins", "member", "Members", "MEMBERS", " members ", "all", "on", "true", "1", "everyone"]) {
+    for (const value of ["", "   ", "admins", "member", "memberss", "mem bers", "members,admins", "all", "on", "true", "1", "everyone"]) {
       expect(tradingDeskAudience({ [TRADING_DESK_AUDIENCE_ENV]: value })).toBe("admins");
     }
-    expect(tradingDeskAudience({ [TRADING_DESK_AUDIENCE_ENV]: "members" })).toBe("members");
+    for (const value of ["members", "Members", "MEMBERS", " members ", "members\n", "\tMembers\r\n"]) {
+      expect(tradingDeskAudience({ [TRADING_DESK_AUDIENCE_ENV]: value })).toBe("members");
+      expect(canConnectTradeZero(longboardMember, { [TRADING_DESK_AUDIENCE_ENV]: value })).toBe(true);
+    }
   });
 
   it("by default allows the owner and admins only, on all three gates", () => {
@@ -305,6 +319,18 @@ const quoteRow = (userId: string, accountId: string, generation: string, quoteRe
   updatedAt: new Date().toISOString(),
 });
 
+/** A desk with nothing on it: no positions, orders, activity or figures. */
+const EMPTY_DESK = {
+  sample: false,
+  accountType: null,
+  positions: [],
+  orders: [],
+  doneOrders: [],
+  activity: [],
+  feedErrors: [],
+  account: { equity: null, buyingPower: null, dayPnl: null, dayRealized: null, dayUnrealized: null, exposure: { gross: 0, long: 0, short: 0 } },
+};
+
 beforeEach(() => {
   vi.stubEnv(CHAT_OWNER_ENV, ROB);
   vi.stubEnv(TRADEZERO_RELAY_URL_ENV, "https://relay.example.test");
@@ -319,6 +345,9 @@ beforeEach(() => {
   state.placeLookups.length = 0;
   state.quoteRows.length = 0;
   state.quoteLookups.length = 0;
+  state.logWrites.length = 0;
+  state.openOrders.clear();
+  resetTradingDeskRateGuard();
   invalidateTradeZeroDeskCache();
   clearLocateHistoryCache();
 });
@@ -343,17 +372,19 @@ describe("Trading Desk routes follow the switch", () => {
     vi.stubEnv(TRADING_DESK_AUDIENCE_ENV, "members");
     for (const member of realMembers) {
       state.auth = member;
+      resetTradingDeskRateGuard();
       for (const route of ROUTES) {
         const response = await route.call();
-        expect([403, 404], `${route.name} answered ${response.status}`).not.toContain(response.status);
+        expect([403, 404, 429], `${route.name} answered ${response.status}`).not.toContain(response.status);
       }
     }
-    // Not connected: the desk is the sample with the Connect button, and never the owner's view.
+    // Not connected: an empty desk with the Connect button, never the sample and never the owner's view.
+    resetTradingDeskRateGuard();
     state.auth = longboardMember;
     const desk = await (await deskGET()).json();
     expect(desk.owner).toBe(false);
-    expect(desk.desk.sample).toBe(true);
-    expect(desk.tradezero).toMatchObject({ configured: true, connected: false, status: "disconnected", source: "sample", canLocate: false });
+    expect(desk.desk).toMatchObject(EMPTY_DESK);
+    expect(desk.tradezero).toMatchObject({ configured: true, connected: false, status: "disconnected", source: "none", canLocate: false });
     // Connect sends them to TradeZero's own sign-in with a state cookie bound to their account.
     const connect = await connectGET(get("/api/trading-desk/tradezero/connect?env=paper"));
     expect(connect.status).toBe(302);
@@ -550,5 +581,282 @@ describe("one member never reaches another member's connection, orders or locate
     expect(state.connections.has(BEN)).toBe(true);
     expect(state.connectionWrites).toEqual([{ userId: ALICE, patch: { deleted: true } }]);
     expectOnlyAlice();
+  });
+});
+
+describe("F1 flood guard (a request rate per person, not a trading limit)", () => {
+  it("allows a burst, then refills at the stated rate, separately for each person", () => {
+    const t0 = 1_000_000;
+    for (let i = 0; i < TRADING_DESK_RATE_BURST; i += 1) expect(takeTradingDeskRequest(ALICE, t0)).toEqual({ ok: true });
+    expect(takeTradingDeskRequest(ALICE, t0)).toEqual({ ok: false, retryAfterSeconds: 1 });
+    // Someone else is not affected, and the id's letter case does not make a second bucket.
+    expect(takeTradingDeskRequest(BEN, t0)).toEqual({ ok: true });
+    expect(takeTradingDeskRequest(ALICE.toUpperCase(), t0)).toMatchObject({ ok: false });
+    // One second later exactly the refill rate is available again, and no more.
+    for (let i = 0; i < TRADING_DESK_RATE_PER_SECOND; i += 1) expect(takeTradingDeskRequest(ALICE, t0 + 1000)).toEqual({ ok: true });
+    expect(takeTradingDeskRequest(ALICE, t0 + 1000).ok).toBe(false);
+    // A long rest refills to the burst and never beyond it.
+    for (let i = 0; i < TRADING_DESK_RATE_BURST; i += 1) expect(takeTradingDeskRequest(ALICE, t0 + 3_600_000).ok).toBe(true);
+    expect(takeTradingDeskRequest(ALICE, t0 + 3_600_000).ok).toBe(false);
+  });
+
+  it("is far above the desk's own polling with six desks open", () => {
+    // Per desk each second: the desk every 10 s, locate offers every 1.5 s, an unconfirmed order every 5 s.
+    const perDesk = 1 / 10 + 1 / 1.5 + 1 / 5;
+    expect(perDesk * 6).toBeLessThan(TRADING_DESK_RATE_PER_SECOND * 0.6);
+    let now = 2_000_000;
+    for (let tick = 0; tick < 600; tick += 1) {
+      now += 100;
+      // Six desks, every poll a full second's worth at once every tenth of a second scaled down: 6 requests/s.
+      if (tick % 10 < 6) expect(takeTradingDeskRequest(ROB, now).ok).toBe(true);
+    }
+  });
+
+  it("answers 429 slow_down with Retry-After and one plain line", async () => {
+    for (let i = 0; i < TRADING_DESK_RATE_BURST; i += 1) expect(tradingDeskSlowDown(ALICE, 5_000)).toBeNull();
+    const refused = tradingDeskSlowDown(ALICE, 5_000);
+    expect(refused?.status).toBe(429);
+    expect(refused?.headers.get("retry-after")).toBe("1");
+    expect(refused?.headers.get("cache-control")).toBe("private, no-store");
+    expect(await refused?.json()).toEqual({ ok: false, error: "slow_down", outcome: "not_sent", message: "Too many requests at once. Try again in a moment.", retryAfterSeconds: 1 });
+    expect(TRADING_DESK_SLOW_DOWN_MESSAGE).not.toMatch(/\u2014/);
+  });
+
+  it("over the rate, every relay or log route refuses before the connection, the relay or the log (owner and admins too)", async () => {
+    vi.stubEnv(TRADING_DESK_AUDIENCE_ENV, "members");
+    state.connections.set(ALICE, connection(ALICE, "sealed-alice", "ALICE-1", "gen-alice"));
+    state.connections.set(ROB, connection(ROB, "sealed-rob", "ROB-1", "gen-rob"));
+    state.connections.set(ADMIN, connection(ADMIN, "sealed-alice", "ALICE-1", "gen-alice"));
+    const guarded = ROUTES.filter((r) => r.name !== "connect" && r.name !== "disconnect");
+    expect(guarded.length).toBe(13);
+    for (const auth of [longboardMember, rob, otherAdmin]) {
+      state.auth = auth;
+      resetTradingDeskRateGuard();
+      for (let i = 0; i < TRADING_DESK_RATE_BURST; i += 1) takeTradingDeskRequest(auth.user.id);
+      state.connectionReads.length = 0;
+      state.connectionWrites.length = 0;
+      state.relayCalls.length = 0;
+      state.logWrites.length = 0;
+      state.placeLookups.length = 0;
+      state.quoteLookups.length = 0;
+      for (const route of guarded) {
+        const response = await route.call();
+        expect(response.status, route.name).toBe(429);
+        expect(response.headers.get("retry-after"), route.name).toBe("1");
+        expect((await response.json()).error, route.name).toBe("slow_down");
+      }
+      expect(state.connectionReads).toEqual([]);
+      expect(state.connectionWrites).toEqual([]);
+      expect(state.relayCalls).toEqual([]);
+      expect(state.logWrites).toEqual([]);
+      expect(state.placeLookups).toEqual([]);
+      expect(state.quoteLookups).toEqual([]);
+    }
+    // One member being over the rate does not slow another.
+    state.auth = shortscoutMember;
+    expect((await deskGET()).status).toBe(200);
+  });
+
+  it("a looping order lookup stops reaching the relay once the burst is spent", async () => {
+    vi.stubEnv(TRADING_DESK_AUDIENCE_ENV, "members");
+    state.connections.set(ALICE, connection(ALICE, "sealed-alice", "ALICE-1", "gen-alice"));
+    state.auth = longboardMember;
+    const statuses: number[] = [];
+    for (let i = 0; i < 200; i += 1) {
+      statuses.push((await orderGET(get("/api/trading-desk/tradezero/order/o-1?accountId=ALICE-1&generation=gen-alice"), orderParams("o-1"))).status);
+    }
+    const sent = state.relayCalls.length;
+    expect(sent).toBeGreaterThanOrEqual(TRADING_DESK_RATE_BURST);
+    // The loop ran in well under a second: the burst, plus at most a second's refill.
+    expect(sent).toBeLessThanOrEqual(TRADING_DESK_RATE_BURST + TRADING_DESK_RATE_PER_SECOND);
+    expect(statuses.filter((s) => s === 429).length).toBe(200 - sent);
+  });
+});
+
+describe("F1 what the desk does with a slow_down answer", () => {
+  const body = { ok: false, error: "slow_down", outcome: "not_sent", message: TRADING_DESK_SLOW_DOWN_MESSAGE, retryAfterSeconds: 1 };
+
+  it("an order or an edit: not sent, with the one plain line, and never an unconfirmed-order banner", () => {
+    expect(classifyPlaceOrderResponse({ httpStatus: 429, body, reviewedClientOrderId: "o-1" })).toMatchObject({ kind: "not_sent", error: "slow_down", message: TRADING_DESK_SLOW_DOWN_MESSAGE });
+    expect(classifyReplaceOrderResponse({ httpStatus: 429, body, reviewedClientOrderId: "o-2", oldOrderId: "o-1" })).toMatchObject({ kind: "not_sent", error: "slow_down", message: TRADING_DESK_SLOW_DOWN_MESSAGE });
+  });
+
+  it("a locate accept: not sent, the one allowed attempt is not used up; the offers poll just waits", () => {
+    expect(classifyLocateAcceptReply({ httpStatus: 429, body, fallbackSymbol: "ABCD", fallbackQuantity: 100 })).toMatchObject({ kind: "error", outcome: "not_sent", message: TRADING_DESK_SLOW_DOWN_MESSAGE, attemptUsed: false });
+    expect(classifyLocateOffersReply({ httpStatus: 429, body }).kind).toBe("rate_limited");
+    expect(classifyLocateQuoteReply({ httpStatus: 429, body, fallbackSymbol: "ABCD", fallbackQuantity: 100 } as never)).toMatchObject({ message: TRADING_DESK_SLOW_DOWN_MESSAGE });
+  });
+});
+
+describe("F2 refusals that never had a chance of reaching TradeZero leave no log row", () => {
+  it("a wrong binding or an invalid order is answered without writing to the order log", async () => {
+    vi.stubEnv(TRADING_DESK_AUDIENCE_ENV, "members");
+    state.connections.set(ALICE, connection(ALICE, "sealed-alice", "ALICE-1", "gen-alice"));
+    state.auth = longboardMember;
+    const wrong = { accountId: "ALICE-1", generation: "an-old-generation" };
+    const mine = { accountId: "ALICE-1", generation: "gen-alice" };
+    const refusals = [
+      await orderPOST(post("/api/trading-desk/tradezero/order", { ...wrong, order: {} })),
+      await orderPOST(post("/api/trading-desk/tradezero/order", { ...mine, order: { symbol: "not a symbol" } })),
+      await orderDELETE(del("/api/trading-desk/tradezero/order/o-1", wrong), orderParams("o-1")),
+      await orderDELETE(del("/api/trading-desk/tradezero/order/bad_id!", mine), orderParams("bad_id!")),
+      await clearPOST(post("/api/trading-desk/tradezero/order/o-1/clear", wrong), orderParams("o-1")),
+      await replacePOST(post("/api/trading-desk/tradezero/order/o-1/replace", { ...wrong, order: {} }), orderParams("o-1")),
+      await replacePOST(post("/api/trading-desk/tradezero/order/o-1/replace", { ...mine, order: { symbol: "not a symbol" } }), orderParams("o-1")),
+      await cancelAllPOST(post("/api/trading-desk/tradezero/orders/cancel-all", wrong)),
+      await cancelAllPOST(post("/api/trading-desk/tradezero/orders/cancel-all", { ...mine, count: -1 })),
+      await cancelAllPOST(post("/api/trading-desk/tradezero/orders/cancel-all", { ...mine, symbol: "not a symbol" })),
+    ];
+    for (const response of refusals) expect([400, 409]).toContain(response.status);
+    expect(state.logWrites).toEqual([]);
+    expect(state.relayCalls).toEqual([]);
+  });
+});
+
+describe("F3 only the owner is ever shown the sample book", () => {
+  beforeEach(() => vi.stubEnv(TRADING_DESK_AUDIENCE_ENV, "members"));
+
+  const expectEmpty = (body: { desk: unknown; owner: boolean }) => {
+    expect(body.owner).toBe(false);
+    expect(body.desk).toMatchObject(EMPTY_DESK);
+    // Nothing from the made-up book: its equity, its tickers, its bot.
+    expect(JSON.stringify(body)).not.toMatch(/52,?418|sample":true|"Bot"|"Rob"|home computer|bot-/);
+  };
+
+  it("never connected: an empty desk with the Connect state, for a member and for a non-owner admin", async () => {
+    for (const auth of [longboardMember, clubMember, otherAdmin]) {
+      state.auth = auth;
+      const body = await (await deskGET()).json();
+      expectEmpty(body);
+      expect(body.tradezero).toMatchObject({ configured: true, connected: false, status: "disconnected", source: "none", accounts: [], canLocate: false });
+    }
+    expect(state.relayCalls).toEqual([]);
+  });
+
+  it("needs a reconnect (stored, or found out on this read): an empty desk with the Reconnect state", async () => {
+    state.auth = longboardMember;
+    state.connections.set(ALICE, { ...connection(ALICE, "sealed-alice", "ALICE-1", "gen-alice"), status: "reconnect" });
+    const stored = await (await deskGET()).json();
+    expectEmpty(stored);
+    expect(stored.tradezero).toMatchObject({ connected: true, status: "reconnect", source: "none", accountId: "ALICE-1", accounts: [], canLocate: false });
+    expect(state.relayCalls).toEqual([]);
+
+    // Connected on paper, but TradeZero refuses the token on this very read.
+    state.connections.set(ALICE, connection(ALICE, "sealed-expired", "ALICE-1", "gen-alice-2"));
+    const relay = await import("@/lib/tradeZeroRelay");
+    const spy = vi.spyOn(relay, "readTradeZeroRelay").mockResolvedValue({ ok: false, reconnect: true, status: 401 });
+    try {
+      const found = await (await deskGET()).json();
+      expectEmpty(found);
+      expect(found.tradezero).toMatchObject({ connected: true, status: "reconnect", source: "none", canLocate: false });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("with the relay settings missing, a non-owner still gets an empty desk", async () => {
+    vi.stubEnv(TRADEZERO_RELAY_URL_ENV, "");
+    state.auth = longboardMember;
+    const body = await (await deskGET()).json();
+    expectEmpty(body);
+    expect(body.tradezero).toMatchObject({ configured: false, status: "disconnected", source: "none" });
+  });
+
+  it("the owner keeps the sample book in every one of those states", async () => {
+    state.auth = rob;
+    const never = await (await deskGET()).json();
+    expect(never.owner).toBe(true);
+    expect(never.desk.sample).toBe(true);
+    expect(never.desk.positions.length).toBeGreaterThan(0);
+    expect(never.desk.activity.length).toBeGreaterThan(0);
+    expect(never.tradezero).toMatchObject({ status: "disconnected", source: "sample" });
+    state.connections.set(ROB, { ...connection(ROB, "sealed-rob", "ROB-1", "gen-rob"), status: "reconnect" });
+    const reconnect = await (await deskGET()).json();
+    expect(reconnect.desk.sample).toBe(true);
+    expect(reconnect.desk.positions.length).toBeGreaterThan(0);
+    expect(reconnect.tradezero).toMatchObject({ status: "reconnect", source: "sample" });
+  });
+});
+
+describe("F4 who placed an open order", () => {
+  const order = (clientOrderId: string) => ({ clientOrderId, symbol: "ABCD", side: "Buy", orderQuantity: 100, orderStatus: "New", limitPrice: 2, leavesQuantity: 100, orderType: "Limit", timeInForce: "Day" });
+  const labels = async () => {
+    const body = await (await deskGET()).json();
+    return Object.fromEntries(body.desk.orders.map((o: { id: string; placedBy: string | null }) => [o.id, o.placedBy]));
+  };
+
+  it("for a member: You only for an order this app placed for them, a dash for anything else, never Bot or Rob", async () => {
+    vi.stubEnv(TRADING_DESK_AUDIENCE_ENV, "members");
+    state.connections.set(ALICE, connection(ALICE, "sealed-alice", "ALICE-1", "gen-alice"));
+    state.openOrders.set("sealed-alice", [order("app-1"), order("placed-elsewhere"), order("bot-777"), order("ben-order-1")]);
+    state.placeRows.push(
+      { userId: ALICE, clientOrderId: "app-1", accountId: "ALICE-1", env: "paper" },
+      // Another member's log row, and Alice's own row for a different account: neither counts.
+      { userId: BEN, clientOrderId: "ben-order-1", accountId: "BEN-1", env: "paper" },
+      { userId: ALICE, clientOrderId: "placed-elsewhere", accountId: "ALICE-OTHER", env: "paper" },
+    );
+    state.auth = longboardMember;
+    expect(await labels()).toEqual({ "app-1": "You", "placed-elsewhere": null, "bot-777": null, "ben-order-1": null });
+    // The same for an admin who is not the owner.
+    state.connections.set(ADMIN, connection(ADMIN, "sealed-ben", "BEN-1", "gen-ben"));
+    state.openOrders.set("sealed-ben", [order("bot-1"), order("ben-order-1")]);
+    state.auth = otherAdmin;
+    expect(await labels()).toEqual({ "bot-1": null, "ben-order-1": null });
+  });
+
+  it("for the owner: the labels his desk has always had", async () => {
+    state.connections.set(ROB, connection(ROB, "sealed-rob", "ROB-1", "gen-rob"));
+    state.openOrders.set("sealed-rob", [order("bot-777"), order("TZ-1")]);
+    state.auth = rob;
+    expect(await labels()).toEqual({ "bot-777": "Bot", "TZ-1": "Rob" });
+  });
+
+  it("the order log lookup asks only for the member's own rows on that account", async () => {
+    const actual = await vi.importActual<typeof import("@/lib/tradeZeroOrderLog")>("@/lib/tradeZeroOrderLog");
+    const filters: Array<[string, unknown]> = [];
+    const query = {
+      select: () => query,
+      eq: (column: string, value: unknown) => (filters.push([column, value]), query),
+      or: (value: string) => (filters.push(["or", value]), query),
+      limit: async () => ({ data: [{ client_order_id: "app-1", tz_client_order_id: null }, { client_order_id: "ours-9", tz_client_order_id: "TZ-9" }, { client_order_id: "not-asked", tz_client_order_id: null }], error: null }),
+    };
+    const db = { from: () => query } as never;
+    const found = await actual.findTradeZeroAppPlacedOrderIds(ALICE, { accountId: "ALICE-1", env: "paper" }, ["app-1", "TZ-9", "x); drop", "other"], db);
+    expect([...found].sort()).toEqual(["TZ-9", "app-1"]);
+    expect(filters).toEqual([
+      ["user_id", ALICE],
+      ["action", "place"],
+      ["account_id", "ALICE-1"],
+      ["env", "paper"],
+      ["or", "client_order_id.in.(app-1,TZ-9,other),tz_client_order_id.in.(app-1,TZ-9,other)"],
+    ]);
+    // No database, or nothing to ask: an empty answer, so every order shows a dash.
+    expect((await actual.findTradeZeroAppPlacedOrderIds(ALICE, { accountId: "ALICE-1", env: "paper" }, ["app-1"], null)).size).toBe(0);
+    expect((await actual.findTradeZeroAppPlacedOrderIds(ALICE, { accountId: "ALICE-1", env: "paper" }, [], db)).size).toBe(0);
+  });
+});
+
+describe("F6 the Connect address only starts a sign-in from this site", () => {
+  const connect = (headers: Record<string, string>) =>
+    connectGET(new NextRequest("https://chat.example.test/api/trading-desk/tradezero/connect?env=paper", { headers }));
+
+  it("starts TradeZero's sign-in for the desk's own link, a typed address, and browsers that send no Sec-Fetch-Site", async () => {
+    state.auth = rob;
+    for (const headers of [{ "sec-fetch-site": "same-origin" }, { "sec-fetch-site": "none" }, {}] as Array<Record<string, string>>) {
+      const response = await connect(headers);
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toMatch(/^https:\/\/partner\.tradezero\.com\//);
+      expect(response.headers.get("set-cookie")).toContain("lb-tz-oauth-state=");
+    }
+  });
+
+  it("sends a request that came from another site back to the desk, with no sign-in started and no cookie", async () => {
+    state.auth = rob;
+    for (const site of ["cross-site", "same-site"]) {
+      const response = await connect({ "sec-fetch-site": site });
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe("/chat?page=trading-desk");
+      expect(response.headers.get("set-cookie")).toBeNull();
+    }
   });
 });

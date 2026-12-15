@@ -191,6 +191,8 @@
 .scroll[data-compact] .orderPanels { gap: 10px; }
 @container desk (min-width: 1180px) {
   .grid { grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); align-items: start; }
+  /* No activity column (anyone but the owner: the activity is the home computer's bot log). */
+  .grid[data-desk-no-activity] { grid-template-columns: minmax(0, 1fr); }
 }
 /* Very wide: positions and orders side by side, the activity beside them. */
 @container desk (min-width: 2300px) {
@@ -278,7 +280,7 @@
 .side[data-side="long"], .side[data-side="buy"], .side[data-side="cover"] { color: var(--desk-up); }
 .side[data-side="short"], .side[data-side="sell"] { color: var(--desk-down); }
 .by { display: inline-block; padding: 1px 6px; border: 1px solid var(--chat-line); border-radius: var(--ui-radius-sm, 4px); color: var(--chat-muted); font-size: 11px; font-weight: 600; }
-.by[data-by="rob"] { border-color: color-mix(in srgb, var(--chat-palm) 55%, var(--chat-line)); color: var(--chat-palm); }
+.by[data-by="rob"], .by[data-by="you"] { border-color: color-mix(in srgb, var(--chat-palm) 55%, var(--chat-line)); color: var(--chat-palm); }
 .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
 .status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--chat-palm); }
 .status[data-status="partial"]::before { background: linear-gradient(90deg, var(--chat-palm) 50%, transparent 50%); box-shadow: inset 0 0 0 1px var(--chat-palm); }

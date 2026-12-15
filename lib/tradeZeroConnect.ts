@@ -31,11 +31,12 @@ export type TradingDeskAudience = "admins" | "members";
 
 /**
  * Who the Trading Desk is open to, from the TRADING_DESK_AUDIENCE setting:
- * - "members" -> every real member (plus the owner and admins)
+ * - "members" (any letter case, spaces or a trailing newline around it ignored) -> every real
+ *   member (plus the owner and admins)
  * - anything else, including unset -> "admins" (the owner and admins only)
  */
 export function tradingDeskAudience(env: Record<string, string | undefined> = process.env): TradingDeskAudience {
-  return env[TRADING_DESK_AUDIENCE_ENV] === "members" ? "members" : "admins";
+  return env[TRADING_DESK_AUDIENCE_ENV]?.trim().toLowerCase() === "members" ? "members" : "admins";
 }
 
 /**

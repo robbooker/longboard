@@ -7,6 +7,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
+import { tradingDeskSlowDown } from "@/lib/tradeZeroRateGuard";
 import { canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
 import { invalidateTradeZeroOrdersCache } from "@/lib/tradeZeroDesk";
 import {
@@ -15,7 +16,6 @@ import {
   runTradeZeroReplaceCleanupWrite,
   updateTradeZeroPlaceOrderLog,
   updateTradeZeroReplaceClaimLog,
-  writeTradeZeroOrderLog,
   type UpdateTradeZeroReplaceClaimPatch,
 } from "@/lib/tradeZeroOrderLog";
 import {
@@ -30,7 +30,6 @@ import {
 import {
   ORDER_LOG_UNAVAILABLE_MESSAGE,
   executeTradeZeroOrderPlacement,
-  extractRawLogFields,
   prepareTradeZeroOrderPlacement,
   readClaimedBindingField,
   reserveTradeZeroOrderPlacement,
@@ -120,6 +119,9 @@ export async function POST(
 
   const auth = await requireChatUser(request);
   if (!auth.ok || !canTradeTradeZero(auth)) return json({ error: "not_found" }, 404);
+  // Flood protection (lib/tradeZeroRateGuard.ts): before the connection, the relay or any log write.
+  const slowDown = tradingDeskSlowDown(auth.user.id);
+  if (slowDown) return slowDown;
 
   const connection = await readTradeZeroConnection(auth.user.id);
   if (!connection || connection.status !== "connected") {
@@ -159,32 +161,11 @@ export async function POST(
     generation: claimedGeneration,
   });
   if (!binding.ok) {
-    await writeTradeZeroOrderLog({
-      userId: auth.user.id,
-      env: boundConnection.env,
-      accountId: boundConnection.accountId,
-      action: "cancel",
-      clientOrderId: oldClientOrderId.slice(0, 64),
-      ...extractRawLogFields(bodyObj.order),
-      resultStatus: "refused",
-      resultText: binding.message,
-      httpStatus: 409,
-    });
     return json({ ok: false, error: binding.code, message: binding.message }, 409);
   }
 
   if (!TRADEZERO_ORDER_PATH_ID_RE.test(oldClientOrderId)) {
     const msg = "Invalid order ID.";
-    await writeTradeZeroOrderLog({
-      userId: auth.user.id,
-      env: boundConnection.env,
-      accountId: boundConnection.accountId,
-      action: "cancel",
-      clientOrderId: oldClientOrderId.slice(0, 64),
-      resultStatus: "refused",
-      resultText: msg,
-      httpStatus: 400,
-    });
     return json({ ok: false, error: "invalid_client_order_id", message: msg }, 400);
   }
 
@@ -202,42 +183,12 @@ export async function POST(
   // Validate the new order before touching the existing open order.
   const basicValidated = validateTradeZeroOrder(candidateOrder);
   if (!basicValidated.ok) {
-    await writeTradeZeroOrderLog({
-      userId: auth.user.id,
-      env: boundConnection.env,
-      accountId: boundConnection.accountId,
-      action: "place",
-      clientOrderId: null,
-      ...extractRawLogFields(candidateOrder),
-      resultStatus: "refused",
-      resultText: basicValidated.message,
-      httpStatus: 400,
-    });
     return json({ ok: false, error: basicValidated.code, message: basicValidated.message }, 400);
   }
 
   const order = basicValidated.order;
   if (order.clientOrderId === oldClientOrderId) {
     const msg = "Replacement order must use a new clientOrderId.";
-    await writeTradeZeroOrderLog({
-      userId: auth.user.id,
-      env: boundConnection.env,
-      accountId: boundConnection.accountId,
-      action: "place",
-      clientOrderId: null,
-      symbol: order.symbol,
-      side: order.side,
-      openClose: order.openClose,
-      orderType: order.orderType,
-      quantity: order.orderQuantity,
-      limitPrice: order.limitPrice ?? null,
-      stopPrice: order.stopPrice ?? null,
-      timeInForce: order.timeInForce,
-      route: order.route,
-      resultStatus: "refused",
-      resultText: msg,
-      httpStatus: 400,
-    });
     return json({ ok: false, error: "invalid_client_order_id", message: msg }, 400);
   }
 
@@ -249,25 +200,6 @@ export async function POST(
       bodyObj.seenExecuted < 0
     ) {
       const msg = "seenExecuted must be a whole number 0 or greater.";
-      await writeTradeZeroOrderLog({
-        userId: auth.user.id,
-        env: boundConnection.env,
-        accountId: boundConnection.accountId,
-        action: "place",
-        clientOrderId: null,
-        symbol: order.symbol,
-        side: order.side,
-        openClose: order.openClose,
-        orderType: order.orderType,
-        quantity: order.orderQuantity,
-        limitPrice: order.limitPrice ?? null,
-        stopPrice: order.stopPrice ?? null,
-        timeInForce: order.timeInForce,
-        route: order.route,
-        resultStatus: "refused",
-        resultText: msg,
-        httpStatus: 400,
-      });
       return json({ ok: false, error: "invalid_seen_executed", message: msg }, 400);
     }
     seenExecuted = bodyObj.seenExecuted;

@@ -5,8 +5,10 @@
 // first), order ticket, open positions, open orders (with per-order Cancel and Cancel all), and
 // activity. Falls back to the home computer's snapshot (#469) or sample data when TradeZero OAuth
 // isn't connected. The automation status pill remains read-only. What is Rob's alone (the home
-// computer's snapshot and bot pill, the desk strip link) shows only when the server says `owner`.
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
+// computer's snapshot, sample book, bot pill and activity log, the desk strip link) shows only when
+// the server says `owner`. Anyone else with no live connection gets an empty desk: the Connect or
+// Reconnect bar and nothing that could be taken for their own account.
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import {
   deskClock,
   deskFreshness,
@@ -17,6 +19,7 @@ import {
   formatShares,
   staleLimitLabel,
   tone,
+  type DeskBy,
   type DeskDoneOrder,
   type DeskOrder,
   type DeskPosition,
@@ -26,6 +29,7 @@ import type { DeskTradeZeroMeta } from "@/lib/tradeZeroDesk";
 import {
   ACCOUNT_CHANGED_CONFIRMATION_MESSAGE,
   TRADEZERO_EXTRA_TIFS,
+  TRADING_DESK_SLOW_DOWN_MESSAGE,
   TRADEZERO_ORDER_TYPE_LABELS,
   TRADEZERO_ORDER_TYPES,
   TRADEZERO_STANDARD_TIFS,
@@ -104,7 +108,10 @@ function useDesk(): { state: State; refresh: () => void } {
         const response = await fetch("/api/chat/trading-desk", { cache: "no-store", signal: controller.signal });
         if (mine !== latest) return;
         if (response.status === 404) return setState({ kind: "missing" });
-        if (!response.ok) throw new Error(String(response.status));
+        // 429 (the server's flood guard): skip this read quietly and keep what is on screen; the
+        // next one is scheduled below as usual.
+        if (response.status !== 429 && !response.ok) throw new Error(String(response.status));
+        if (response.status !== 429) {
         const body = (await response.json()) as {
           desk: DeskView;
           serverNow: string;
@@ -126,6 +133,7 @@ function useDesk(): { state: State; refresh: () => void } {
           tradezero: body.tradezero,
           unconfirmedOrder: body.unconfirmedOrder ?? null,
         });
+        }
       } catch {
         if (controller.signal.aborted || mine !== latest) return;
         // Keep what is on screen (it turns amber as it ages); show the error only before a first read.
@@ -186,16 +194,13 @@ function Percent({ value }: { value: number }) {
   );
 }
 
-/** Whether the person looking is the chat's owner; false for admins and members on their own account. */
-const DeskOwnerContext = createContext(false);
-
-function By({ who }: { who: "Bot" | "Rob" | null }) {
-  const owner = useContext(DeskOwnerContext);
+/** Who placed it. The server decides: "Bot"/"Rob" on the owner's desk; "You" (an order this app
+ * placed for them) or nothing (a dash) on anyone else's. */
+function By({ who }: { who: DeskBy | null }) {
   if (!who) return <span className={styles.muted}>—</span>;
-  // The feed calls every hand-placed order "Rob" (it began as his desk); for anyone else it is theirs.
   return (
     <span className={styles.by} data-by={who.toLowerCase()}>
-      {who === "Rob" && !owner ? "You" : who}
+      {who}
     </span>
   );
 }
@@ -630,7 +635,7 @@ function OrderTicket({
     !chosenRoute || chosenRoute.timesInForce.includes(tif);
 
   const checkUnresolvedOrder = useCallback(
-    async (target: UnresolvedOrderState) => {
+    async (target: UnresolvedOrderState, auto = false) => {
       if (checkingUnresolvedRef.current) return;
       checkingUnresolvedRef.current = true;
       setCheckingUnresolved(true);
@@ -655,6 +660,8 @@ function OrderTicket({
 
         const current = unresolvedRef.current;
         if (!current || current.clientOrderId !== target.clientOrderId) return;
+        // The automatic check skips a tick the server's flood guard refused; a click shows its line.
+        if (auto && res.status === 429) return;
 
         if (res.ok && body?.ok && body.outcome && typeof body.outcome === "object") {
           const next = applyUnresolvedLookupResult(
@@ -777,7 +784,7 @@ function OrderTicket({
         clearInterval(timer);
         return;
       }
-      void checkUnresolvedOrder(current);
+      void checkUnresolvedOrder(current, true);
     }, UNRESOLVED_POLL_INTERVAL_MS);
     return () => clearInterval(timer);
   }, [unresolvedId, unresolvedStartedAt, checkUnresolvedOrder]);
@@ -1878,7 +1885,7 @@ function tzTypeLabel(accountType: "Paper" | "Live" | null | undefined): string {
   return accountType === "Paper" ? "Paper" : accountType === "Live" ? "Real money" : "Type not confirmed";
 }
 
-function TradeZeroConnectionBar({ tradezero, accountType, onRefresh }: { tradezero?: DeskTradeZeroMeta; accountType: "Paper" | "Live" | null; onRefresh: () => void }) {
+function TradeZeroConnectionBar({ tradezero, accountType, owner, onRefresh }: { tradezero?: DeskTradeZeroMeta; accountType: "Paper" | "Live" | null; owner: boolean; onRefresh: () => void }) {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -1893,6 +1900,10 @@ function TradeZeroConnectionBar({ tradezero, accountType, onRefresh }: { tradeze
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ accountId }),
       });
+      if (res.status === 429) {
+        setActionError(TRADING_DESK_SLOW_DOWN_MESSAGE);
+        return;
+      }
       if (!res.ok) throw new Error("account_switch_failed");
       onRefresh();
     } catch {
@@ -1951,8 +1962,10 @@ function TradeZeroConnectionBar({ tradezero, accountType, onRefresh }: { tradeze
             <div className={styles.tzBadgeRow}>
               <strong className={styles.tzTitle}>TradeZero session expired</strong>
             </div>
-            <span className={styles.tzHint}>
-              Sign in again to resume viewing and trading on your TradeZero account. You can also remove this app&rsquo;s access on TradeZero&rsquo;s side.
+            <span className={styles.tzHint} data-desk-tz-reconnect-note>
+              {owner
+                ? "Sign in again to resume viewing and trading on your TradeZero account. You can also remove this app\u2019s access on TradeZero\u2019s side."
+                : "Your TradeZero connection needs to be renewed. Nothing here is live until you reconnect."}
             </span>
           </div>
           <div className={styles.tzControls}>
@@ -2155,8 +2168,7 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
   const { desk, skew, owner, tradezero, unconfirmedOrder } = state;
   // Ages come from the server's clock, so a browser clock that is off doesn't make the data look stale.
   const age = nowMs - skew - Date.parse(desk.updatedAt);
-  // The sample's "home computer" is Rob's; for anyone else the sample is just sample data.
-  const fresh = deskFreshness(age, desk.sample && !owner ? "sample data" : desk.source, desk.staleAfterMs);
+  const fresh = deskFreshness(age, desk.source, desk.staleAfterMs);
   const now = new Date(nowMs - skew);
   const tzConnected =
     tradezero?.status === "connected" &&
@@ -2168,18 +2180,44 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
   const tzAccountType = tzConnected && !desk.sample ? desk.accountType : null;
   const canTrade = tzConnected;
   const canLocate = Boolean(canTrade && tradezero?.canLocate && tradezero.accountId && tradezero.generation);
+  // Anyone but the owner with no live connection (never connected, or it needs renewing) gets an
+  // empty desk: the Connect or Reconnect bar and nothing else. The server sends them no positions,
+  // orders, activity or figures either (app/api/chat/trading-desk/route.ts).
+  const emptyDesk = !owner && tradezero?.status !== "connected";
   const liftedLocateNotices = Object.values(locateNoticesByAccount).filter(
     (notice) => !activeAccountId || notice.accountId === activeAccountId,
   );
+  if (emptyDesk)
+    return (
+      <div className={styles.scroll} data-trading-desk data-desk-state="ready" data-desk-empty data-compact={compact || undefined}>
+        <div className={styles.desk}>
+          <header className={styles.head}>
+            <div className={styles.titleRow}>
+              <h2 className={styles.title}>TradeZero</h2>
+            </div>
+          </header>
+          <TradeZeroConnectionBar tradezero={tradezero} accountType={null} owner={false} onRefresh={refresh} />
+          {!tradezero?.configured && (
+            <p className={styles.footnote} data-desk-not-configured>
+              Connecting a TradeZero account isn&rsquo;t available right now.
+            </p>
+          )}
+          {unconfirmedOrder && (
+            <div className={styles.ticketFeedback} data-feedback-kind="uncertain" role="status" data-ticket-unresolved>
+              <p className={styles.unresolvedCopy}>{formatUnresolvedOrderBannerMessage(unconfirmedOrder.id)}</p>
+            </div>
+          )}
+        </div>
+      </div>
+    );
   return (
-    <DeskOwnerContext.Provider value={owner}>
     <div className={styles.scroll} data-trading-desk data-desk-state="ready" data-compact={compact || undefined}>
       <div className={styles.desk} data-desk-stale={fresh.stale || undefined}>
         <header className={styles.head}>
           <div className={styles.titleRow}>
             <h2 className={styles.title}>TradeZero</h2>
             {desk.sample ? (
-              <span className={styles.sample} data-desk-sample title={owner ? "Made-up numbers and tickers: the home computer hasn't sent TradeZero's numbers yet" : "Made-up numbers and tickers. Connect your TradeZero account to see your own."}>
+              <span className={styles.sample} data-desk-sample title="Made-up numbers and tickers: the home computer hasn't sent TradeZero's numbers yet">
                 Sample data
               </span>
             ) : (
@@ -2218,7 +2256,7 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
             )}
           </div>
         </header>
-        <TradeZeroConnectionBar tradezero={tradezero} accountType={tzAccountType} onRefresh={refresh} />
+        <TradeZeroConnectionBar tradezero={tradezero} accountType={tzAccountType} owner={owner} onRefresh={refresh} />
         {fresh.stale && (
           <p className={styles.staleNote} data-desk-stale-note>
             No fresh numbers from the {desk.source} for over {staleLimitLabel(desk.staleAfterMs)}. What you see may be out of date.
@@ -2305,7 +2343,7 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
             </div>
           ),
         )}
-        <div className={styles.grid}>
+        <div className={styles.grid} data-desk-no-activity={owner ? undefined : ""}>
           <div className={styles.tables}>
             <PositionsTable
               desk={desk}
@@ -2341,7 +2379,8 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
               />
             )}
           </div>
-          <ActivityFeed desk={desk} now={now} />
+          {/* The activity is the home computer's bot log: Rob's alone. */}
+          {owner && <ActivityFeed desk={desk} now={now} />}
         </div>
         <p className={styles.footnote}>
           {canTrade
@@ -2350,6 +2389,5 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
         </p>
       </div>
     </div>
-    </DeskOwnerContext.Provider>
   );
 }
