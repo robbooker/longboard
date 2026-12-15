@@ -48,35 +48,43 @@ describe("helperAudience", () => {
 });
 
 describe("helperAllowedFor", () => {
-  const adminViewer = { isAdmin: true };
-  const memberViewer = { isAdmin: false };
+  const adminViewer = { isAdmin: true, canUseAi: true };
+  const memberViewer = { isAdmin: false, canUseAi: true };
 
   it("returns false for everyone when audience is 'off'", () => {
     expect(helperAllowedFor("off", adminViewer)).toBe(false);
     expect(helperAllowedFor("off", memberViewer)).toBe(false);
-    expect(helperAllowedFor("off", { isAdmin: true, apiToken: true })).toBe(false);
-    expect(helperAllowedFor("off", { isAdmin: true, agent: { id: "agent-1" } })).toBe(false);
-    expect(helperAllowedFor("off", { isAdmin: true, botRooms: ["main"] })).toBe(false);
+    expect(helperAllowedFor("off", { isAdmin: true, canUseAi: false })).toBe(false);
+    expect(helperAllowedFor("off", { isAdmin: true, canUseAi: true, apiToken: true })).toBe(false);
+    expect(helperAllowedFor("off", { isAdmin: true, canUseAi: true, agent: { id: "agent-1" } })).toBe(false);
+    expect(helperAllowedFor("off", { isAdmin: true, canUseAi: true, botRooms: ["main"] })).toBe(false);
   });
 
-  it("allows only browser-signed-in admins when audience is 'admins'", () => {
+  it("returns false in every audience when canUseAi is false (public-webinar-only guest)", () => {
+    for (const audience of ["off", "admins", "members"] as const) {
+      expect(helperAllowedFor(audience, { isAdmin: false, canUseAi: false })).toBe(false);
+      expect(helperAllowedFor(audience, { isAdmin: true, canUseAi: false })).toBe(false);
+    }
+  });
+
+  it("allows only browser-signed-in admins with AI access when audience is 'admins'", () => {
     expect(helperAllowedFor("admins", adminViewer)).toBe(true);
     expect(helperAllowedFor("admins", memberViewer)).toBe(false);
-    expect(helperAllowedFor("admins", { isAdmin: true, apiToken: true })).toBe(false);
-    expect(helperAllowedFor("admins", { isAdmin: true, agent: { id: "agent-1" } })).toBe(false);
-    expect(helperAllowedFor("admins", { isAdmin: true, botRooms: ["main"] })).toBe(false);
-    expect(helperAllowedFor("admins", { isAdmin: true, botRooms: [] })).toBe(false);
+    expect(helperAllowedFor("admins", { isAdmin: true, canUseAi: true, apiToken: true })).toBe(false);
+    expect(helperAllowedFor("admins", { isAdmin: true, canUseAi: true, agent: { id: "agent-1" } })).toBe(false);
+    expect(helperAllowedFor("admins", { isAdmin: true, canUseAi: true, botRooms: ["main"] })).toBe(false);
+    expect(helperAllowedFor("admins", { isAdmin: true, canUseAi: true, botRooms: [] })).toBe(false);
   });
 
-  it("allows any browser-signed-in member when audience is 'members', except tokens, agents, and bots", () => {
+  it("allows any browser-signed-in member with AI access when audience is 'members', except tokens, agents, and bots", () => {
     expect(helperAllowedFor("members", adminViewer)).toBe(true);
     expect(helperAllowedFor("members", memberViewer)).toBe(true);
-    expect(helperAllowedFor("members", { isAdmin: false, apiToken: true })).toBe(false);
-    expect(helperAllowedFor("members", { isAdmin: true, apiToken: true })).toBe(false);
-    expect(helperAllowedFor("members", { isAdmin: false, agent: { id: "agent-1" } })).toBe(false);
-    expect(helperAllowedFor("members", { isAdmin: true, agent: { id: "agent-1" } })).toBe(false);
-    expect(helperAllowedFor("members", { isAdmin: false, botRooms: ["social"] })).toBe(false);
-    expect(helperAllowedFor("members", { isAdmin: false, botRooms: [] })).toBe(false);
+    expect(helperAllowedFor("members", { isAdmin: false, canUseAi: true, apiToken: true })).toBe(false);
+    expect(helperAllowedFor("members", { isAdmin: true, canUseAi: true, apiToken: true })).toBe(false);
+    expect(helperAllowedFor("members", { isAdmin: false, canUseAi: true, agent: { id: "agent-1" } })).toBe(false);
+    expect(helperAllowedFor("members", { isAdmin: true, canUseAi: true, agent: { id: "agent-1" } })).toBe(false);
+    expect(helperAllowedFor("members", { isAdmin: false, canUseAi: true, botRooms: ["social"] })).toBe(false);
+    expect(helperAllowedFor("members", { isAdmin: false, canUseAi: true, botRooms: [] })).toBe(false);
   });
 
   it("fails closed for any unexpected audience value", () => {

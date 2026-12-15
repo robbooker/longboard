@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { allowedChatRooms } from "@/lib/chatAccess";
+import { allowedChatRooms, canUseChatAi } from "@/lib/chatAccess";
 import { requireChatUser, type ChatAuthResult } from "@/lib/chatAuth";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { isChatAdmin } from "@/lib/chatRole";
@@ -47,7 +47,7 @@ export const CHAT_HELPER_SYSTEM_PROMPT = [
   "6. Never invent rooms, themes, settings panels, or tools that are not listed in the tool definitions.",
 ].join("\n");
 
-export type ChatHelperErrorCode = "busy" | "limit" | "unavailable";
+export type ChatHelperErrorCode = "busy" | "busy_today" | "limit" | "unavailable";
 
 export type ChatHelperSuccessBody = {
   ok: true;
@@ -188,9 +188,11 @@ export async function handleChatHelperRequest(
     if (!auth.ok) {
       return helperJson({ ok: false, error: "unavailable" }, auth.status);
     }
+    const isAdmin = isChatAdmin(auth);
     if (
       !helperAllowedFor(audience, {
-        isAdmin: isChatAdmin(auth),
+        isAdmin,
+        canUseAi: canUseChatAi(auth.access),
         apiToken: auth.apiToken,
         agent: auth.agent,
         botRooms: auth.access.botRooms,
@@ -215,8 +217,15 @@ export async function handleChatHelperRequest(
       return helperJson({ ok: false, error: "unavailable" }, 400);
     }
 
-    const limit = await limiter.checkAndConsume(auth.user.id);
+    const limit = await limiter.checkAndConsume(auth.user.id, { isAdmin });
     if (!limit.ok) {
+      if (limit.scope === "unavailable") {
+        return helperJson({ ok: false, error: "unavailable" }, 503);
+      }
+      if (limit.scope === "total") {
+        console.error("[api/chat/helper] daily total cap reached");
+        return helperJson({ ok: false, error: "busy_today" }, 429);
+      }
       return helperJson({ ok: false, error: "limit" }, 429);
     }
 

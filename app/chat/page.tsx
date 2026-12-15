@@ -144,6 +144,7 @@ export default async function ChatPage({
         isAdmin={isChatAdmin(auth)}
         helperOn={helperAllowedFor(helperAudience(), {
           isAdmin: isChatAdmin(auth),
+          canUseAi: canUseChatAi(auth.access),
           apiToken: auth.apiToken,
           agent: auth.agent,
           botRooms: auth.access.botRooms,

@@ -2,6 +2,7 @@ export type ChatHelperAudience = "off" | "admins" | "members";
 
 export type ChatHelperViewer = {
   isAdmin: boolean;
+  canUseAi: boolean;
   apiToken?: boolean;
   agent?: unknown;
   botRooms?: unknown;
@@ -23,13 +24,15 @@ export function helperAudience(
 
 /**
  * Returns whether a signed-in viewer may use the chat Helper under the given audience.
- * Always false when off, and never allowed for API tokens, agents, or bot-room accounts.
+ * Always false when off, when the account cannot use chat AI (e.g. public-webinar-only guests),
+ * or for API tokens, agents, or bot-room accounts.
  */
 export function helperAllowedFor(
   audience: ChatHelperAudience,
   viewer: ChatHelperViewer,
 ): boolean {
   if (audience === "off") return false;
+  if (!viewer.canUseAi) return false;
   if (viewer.apiToken || viewer.agent || viewer.botRooms) return false;
   if (audience === "admins") return viewer.isAdmin === true;
   if (audience === "members") return true;

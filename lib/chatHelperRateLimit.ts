@@ -4,11 +4,20 @@ import { createChatAdminClient } from "@/lib/chatAdmin";
 
 export const CHAT_HELPER_PER_MINUTE = 6;
 export const CHAT_HELPER_PER_DAY = 30;
+export const CHAT_HELPER_DAILY_TOTAL_DEFAULT = 5_000;
 export const CHAT_HELPER_MINUTE_MS = 60 * 1000;
 export const CHAT_HELPER_DAY_MS = 24 * 60 * 60 * 1000;
 export const CHAT_HELPER_RATE_MAX_KEYS = 5_000;
 
-export type ChatHelperRateLimitResult = { ok: true } | { ok: false; scope: "minute" | "day" };
+const PG_INT4_MAX = 2_147_483_647;
+
+export type ChatHelperRateLimitResult =
+  | { ok: true }
+  | { ok: false; scope: "minute" | "day" | "total" | "unavailable" };
+
+export type ChatHelperRateLimitContext = {
+  isAdmin?: boolean;
+};
 
 export type ChatHelperRateLimitOptions = {
   perMinute?: number;
@@ -20,25 +29,53 @@ export type ChatHelperRateLimitOptions = {
 };
 
 export interface ChatHelperRateLimiter {
-  checkAndConsume(accountId: string): ChatHelperRateLimitResult;
+  checkAndConsume(accountId: string, context?: ChatHelperRateLimitContext): ChatHelperRateLimitResult;
   size(): number;
   reset(): void;
 }
 
 export interface AsyncChatHelperRateLimiter {
-  checkAndConsume(accountId: string): Promise<ChatHelperRateLimitResult>;
+  checkAndConsume(
+    accountId: string,
+    context?: ChatHelperRateLimitContext,
+  ): Promise<ChatHelperRateLimitResult>;
 }
 
 export type AnyChatHelperRateLimiter = {
-  checkAndConsume(accountId: string): ChatHelperRateLimitResult | Promise<ChatHelperRateLimitResult>;
+  checkAndConsume(
+    accountId: string,
+    context?: ChatHelperRateLimitContext,
+  ): ChatHelperRateLimitResult | Promise<ChatHelperRateLimitResult>;
 };
 
 export type DbChatHelperRateLimitOptions = {
   perMinute?: number;
   perDay?: number;
+  dailyTotal?: number;
+  env?: Readonly<Record<string, string | undefined>>;
   getClient?: () => Pick<SupabaseClient, "rpc"> | null;
   fallback?: ChatHelperRateLimiter;
 };
+
+/**
+ * Parses CHAT_HELPER_DAILY_TOTAL from environment:
+ * - "0" turns the global daily cap off (returns 0).
+ * - A positive integer (up to Postgres int4 max) sets that daily cap.
+ * - Unset, empty, negative, decimal, or invalid values fall back to 5000.
+ */
+export function chatHelperDailyTotal(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): number {
+  const raw = env.CHAT_HELPER_DAILY_TOTAL?.trim();
+  if (!raw) return CHAT_HELPER_DAILY_TOTAL_DEFAULT;
+  if (raw === "0") return 0;
+  if (!/^[1-9]\d*$/.test(raw)) return CHAT_HELPER_DAILY_TOTAL_DEFAULT;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0 || parsed > PG_INT4_MAX) {
+    return CHAT_HELPER_DAILY_TOTAL_DEFAULT;
+  }
+  return parsed;
+}
 
 function hashAccount(accountId: string): string {
   return createHash("sha256").update(`helper:${accountId}`).digest("hex");
@@ -49,7 +86,7 @@ function hashAccount(accountId: string): string {
  * (modelled on lib/webinar/rateLimit.ts). Enforces both per-minute and per-day limits
  * with a hard key cap evicting the oldest entry on insert.
  *
- * Used directly in tests and as the per-instance fallback when the database counter
+ * Used directly in tests and as the admin-only fallback when the database counter
  * is unavailable.
  */
 export function createChatHelperRateLimiter(
@@ -113,9 +150,13 @@ export function createChatHelperRateLimiter(
 export const defaultChatHelperRateLimiter = createChatHelperRateLimiter();
 
 /**
- * Database-backed sliding-window per-account rate limiter calling public.chat_helper_consume
- * through the service-role client. Falls back to the in-memory limiter if the RPC errors
- * (table/function missing, client unconfigured, or network failure) and logs once.
+ * Database-backed sliding-window rate limiter calling public.chat_helper_consume
+ * through the service-role client. Enforces per-minute, per-day, and global daily caps.
+ *
+ * When the counter is unavailable (missing client, RPC error, or exception):
+ * - Logs once with console.error (no account ids).
+ * - Admins fall back to the in-memory limiter so staff keep access.
+ * - Non-admins fail closed with scope "unavailable" (503, no model call).
  */
 export function createDbChatHelperRateLimiter(
   options: DbChatHelperRateLimitOptions = {},
@@ -129,44 +170,63 @@ export function createDbChatHelperRateLimiter(
       ? createChatHelperRateLimiter({ perMinute, perDay })
       : defaultChatHelperRateLimiter);
 
-  let loggedFallback = false;
+  let loggedFailure = false;
   const logOnce = (reason: string) => {
-    if (loggedFallback) return;
-    loggedFallback = true;
-    console.error("[chat-helper-rate-limit] database counter failed, using in-memory fallback:", reason);
+    if (loggedFailure) return;
+    loggedFailure = true;
+    console.error("[chat-helper-rate-limit] database counter failed:", reason);
+  };
+
+  const onCounterFailure = (
+    reason: string,
+    accountId: string,
+    context?: ChatHelperRateLimitContext,
+  ): ChatHelperRateLimitResult => {
+    logOnce(reason);
+    if (context?.isAdmin === true) {
+      return fallback.checkAndConsume(accountId);
+    }
+    return { ok: false, scope: "unavailable" };
   };
 
   return {
-    async checkAndConsume(accountId: string): Promise<ChatHelperRateLimitResult> {
+    async checkAndConsume(
+      accountId: string,
+      context?: ChatHelperRateLimitContext,
+    ): Promise<ChatHelperRateLimitResult> {
       const db = getClient();
       if (!db) {
-        logOnce("admin_client_unavailable");
-        return fallback.checkAndConsume(accountId);
+        return onCounterFailure("admin_client_unavailable", accountId, context);
       }
+
+      const totalPerDay =
+        options.dailyTotal ?? chatHelperDailyTotal(options.env ?? process.env);
 
       try {
         const { data, error } = await db.rpc("chat_helper_consume", {
           p_account: accountId,
           p_per_minute: perMinute,
           p_per_day: perDay,
+          p_total_per_day: totalPerDay,
         });
         if (error) {
-          logOnce(error.code || error.message || "rpc_error");
-          return fallback.checkAndConsume(accountId);
+          return onCounterFailure(error.code || error.message || "rpc_error", accountId, context);
         }
         if (data === "ok") {
-          loggedFallback = false;
+          loggedFailure = false;
           return { ok: true };
         }
-        if (data === "minute" || data === "day") {
-          loggedFallback = false;
+        if (data === "minute" || data === "day" || data === "total") {
+          loggedFailure = false;
           return { ok: false, scope: data };
         }
-        logOnce("unexpected_rpc_result");
-        return fallback.checkAndConsume(accountId);
+        return onCounterFailure("unexpected_rpc_result", accountId, context);
       } catch (err) {
-        logOnce(err instanceof Error ? err.name : "rpc_exception");
-        return fallback.checkAndConsume(accountId);
+        return onCounterFailure(
+          err instanceof Error ? err.name : "rpc_exception",
+          accountId,
+          context,
+        );
       }
     },
   };

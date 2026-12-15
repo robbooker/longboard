@@ -48,7 +48,7 @@ type HelperTurn =
 
 type ApiReply =
   | { ok: true; text: string; proposals: HelperProposal[]; choices?: HelperChoice[] }
-  | { ok: false; error: "busy" | "limit" | "unavailable" };
+  | { ok: false; error: "busy" | "busy_today" | "limit" | "unavailable" };
 
 const MAX_HISTORY_MESSAGES = 12;
 const MAX_INPUT_LENGTH = 500;
@@ -57,8 +57,9 @@ const POPUP_REFRESH_HOLD_MS = 10_000;
 const WORKING_DELAY_MS = 150;
 const ACTION_ERROR_TEXT = "I could not do that. Please try again.";
 
-function errorTextFor(code: "busy" | "limit" | "unavailable"): string {
+function errorTextFor(code: "busy" | "busy_today" | "limit" | "unavailable"): string {
   if (code === "busy") return "The helper is busy right now. Please try again in a moment.";
+  if (code === "busy_today") return "The Helper is very busy today. Please try again tomorrow.";
   if (code === "limit") return "You have reached the helper limit for now. Please try again later.";
   return "The helper is unavailable right now. Please try again later.";
 }
