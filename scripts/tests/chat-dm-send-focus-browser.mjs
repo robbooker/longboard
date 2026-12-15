@@ -13,7 +13,7 @@ try{
  const open=async()=>{await page.evaluate(id=>window.dispatchEvent(new CustomEvent('chat-open-dm',{detail:id})),conversation);await page.waitForSelector('#dm-body',{visible:true});
   // A send while the conversation is still opening is ignored, so let it finish.
   await page.waitForSelector('section[aria-label="Private conversation"] [aria-label="Loading messages"]',{hidden:true});await new Promise(r=>setTimeout(r,500));await page.click('#dm-body');};await open();
- let held=null,mode='normal';await page.setRequestInterception(true);page.on('request',r=>{let body;try{body=JSON.parse(r.postData()||'null');}catch{}if(r.url().endsWith('/api/chat/inbox')&&body?.action==='send'&&mode!=='normal'){held=r;return;}void r.continue();});
+ let held=null,mode='normal';await page.setRequestInterception(true);page.on('request',r=>{let body;try{body=JSON.parse(r.postData()||'null');}catch{}if(r.url().endsWith('/api/chat/inbox')&&body?.action==='send'&&mode!=='normal'){if(mode==='fail'){void r.respond({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic send failure'})});return;}held=r;return;}void r.continue();});
  const settled=()=>page.waitForFunction(()=>!document.querySelector('#dm-body')?.disabled);
  const focused=()=>page.evaluate(()=>document.activeElement?.id==='dm-body');
  const send=async(method,text)=>{await page.type('#dm-body',text);if(method==='Enter')await page.keyboard.press('Enter');else{for(const button of await page.$$('section[aria-label="Private conversation"] form button'))if((await button.evaluate(e=>e.textContent)).trim()==='Send message'){await button.click();break;}}};
@@ -23,11 +23,11 @@ try{
   for(const method of width===390?['button']:['Enter','button']){await send(method,`focus ${width} ${method}`);await page.waitForFunction(()=>document.querySelector('#dm-body')?.value==='');await settled();await page.waitForFunction(()=>document.activeElement?.id==='dm-body');}
   // Since #308 a send clears the composer at once and a failure shows on the message. A 503 is a temporary
   // failure: the message waits ("Waiting for connection") with "Retry now", and a timer retries it too.
-  mode='hold';await send('button','retry draft');await page.waitForFunction(()=>document.querySelector('#dm-body').value==='');while(!held)await new Promise(r=>setTimeout(r,10));await held.respond({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic send failure'})});held=null;
+  mode='hold';await send('button','retry draft');await page.waitForFunction(()=>document.querySelector('#dm-body').value==='');while(!held)await new Promise(r=>setTimeout(r,10));await held.respond({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic send failure'})});held=null;mode='fail';
   const failed='section[aria-label="Private conversation"] article[data-send-state="waiting"]';await page.waitForFunction(s=>{const row=document.querySelector(s);return row?.textContent.includes('retry draft')&&row.textContent.includes('Waiting for connection')&&[...row.querySelectorAll('button')].some(b=>b.textContent.trim()==='Retry now'&&!b.disabled);},{},failed);assert.equal(await focused(),true);
   assert.equal(await page.$('section[aria-label="Private conversation"] article[data-send-state="failed"]'),null,'a 503 is not "Not sent"');
   // The timer may get there first; either way the waiting row must go once the message is delivered.
-  mode='normal';await page.evaluate(s=>[...document.querySelectorAll(s+' button')].find(b=>b.textContent.trim()==='Retry now'&&!b.disabled)?.click(),failed);await page.waitForSelector('section[aria-label="Private conversation"] article[data-client-id]',{hidden:true});
+  mode='normal';await page.waitForFunction(s=>{const row=document.querySelector(s);if(!row)return !document.querySelector('section[aria-label="Private conversation"] article[data-client-id]');[...row.querySelectorAll('button')].find(b=>b.textContent.trim()==='Retry now'&&!b.disabled)?.click();return false;},{timeout:90000,polling:500},failed);
  }
  await page.setViewport({width:1440,height:1000});await page.waitForSelector('nav button[data-active]');
  for(const move of ['outside','modal','switch','close']){
