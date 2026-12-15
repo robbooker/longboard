@@ -862,7 +862,22 @@
   font-size: 12px;
 }
 
-/* Right column: embedded room chat */
+/* Right column: host side column (mini Gainers above room chat) and embedded room chat */
+.hostSideColumn {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: 1px;
+  overflow: hidden;
+  background: var(--studio-line);
+}
+
+.hostSideColumn > .chatColumn {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
 .chatColumn {
   display: flex;
   flex-direction: column;
@@ -1014,6 +1029,20 @@
   overflow: visible;
 }
 
+.rootHost[data-studio-phone="true"] {
+  grid-template-rows: auto auto auto;
+}
+
+.root[data-studio-phone="true"] .hostSideColumn {
+  overflow: visible;
+  height: auto;
+}
+
+.root[data-studio-phone="true"] .hostSideColumn > .chatColumn {
+  flex: none;
+  min-height: 420px;
+}
+
 .root[data-studio-phone="true"] .topBar {
   gap: 8px;
   padding: 8px 10px;
@@ -1084,6 +1113,20 @@
     height: auto;
     min-height: 100dvh;
     overflow: visible;
+  }
+
+  .rootHost {
+    grid-template-rows: auto auto auto;
+  }
+
+  .hostSideColumn {
+    overflow: visible;
+    height: auto;
+  }
+
+  .hostSideColumn > .chatColumn {
+    flex: none;
+    min-height: 420px;
   }
 
   .stageColumn {

@@ -1,0 +1,354 @@
+/* Minimized Gainers table for the Studio host side column.
+   All tokens come from Studio.module.css (--studio-*) so it follows every chat theme
+   in dark and light modes without touching global styles. */
+
+.panel {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--studio-panel);
+  color: var(--studio-text);
+}
+
+.header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 4px 10px 4px 14px;
+  background: var(--studio-panel-2);
+  overflow: hidden;
+}
+
+.panel[data-collapsed="false"] .header {
+  border-bottom: 1px solid var(--studio-line);
+}
+
+.headerPulse {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.title {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--studio-text-2);
+}
+
+.count {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--studio-line);
+  border-radius: 999px;
+  background: var(--studio-panel);
+  color: var(--studio-text);
+  font-family: var(--studio-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* For the whole 8 seconds the count wears the accent, so a minimised panel still says "something popped". */
+.header[data-fresh="true"] .count {
+  border-color: var(--studio-accent-line);
+  background: var(--studio-accent-soft);
+}
+
+.spacer {
+  flex: 1;
+  min-width: 0;
+}
+
+.toggle {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 3px 9px;
+  border: 1px solid var(--studio-control-line);
+  border-radius: 7px;
+  background: var(--studio-control);
+  color: var(--studio-text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.toggle:hover {
+  border-color: var(--studio-text-2);
+}
+
+.chevron {
+  font-size: 10px;
+  line-height: 1;
+  color: var(--studio-text-2);
+}
+
+.body {
+  min-width: 0;
+  background: var(--studio-panel);
+}
+
+.empty {
+  margin: 0;
+  padding: 10px 14px;
+  color: var(--studio-text-2);
+  font-size: 12px;
+}
+
+/* Capped height (~12 compact rows + sticky header); scrolls inside itself so chat stays on screen. */
+.scroll {
+  max-height: min(338px, 38dvh);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  color: var(--studio-text);
+  font-size: 12px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--studio-line);
+  background: var(--studio-panel-2);
+  color: var(--studio-text-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.table thead th:first-child,
+.table tbody th {
+  padding-left: 12px;
+}
+
+.table thead th:last-child,
+.table tbody td:last-child {
+  padding-right: 12px;
+}
+
+.colTicker {
+  width: 27%;
+}
+
+.colChange {
+  width: 27%;
+}
+
+.colPrice {
+  width: 26%;
+}
+
+.colTime {
+  width: 20%;
+}
+
+.table thead th.colNum {
+  text-align: right;
+}
+
+.row > th,
+.row > td {
+  padding: 5px 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--studio-line) 65%, transparent);
+  background-color: transparent;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: default;
+}
+
+.row:last-child > th,
+.row:last-child > td {
+  border-bottom: 0;
+}
+
+.ticker {
+  text-align: left;
+  font-family: var(--studio-font-mono);
+  font-weight: 700;
+  color: var(--studio-text);
+}
+
+.num {
+  text-align: right;
+  font-family: var(--studio-font-mono);
+}
+
+.up {
+  color: var(--studio-positive);
+  font-weight: 600;
+}
+
+.down {
+  color: var(--studio-negative);
+  font-weight: 600;
+}
+
+/* A step quieter than the price, but still readable on the highlight in every theme. */
+.time {
+  color: color-mix(in srgb, var(--studio-text) 72%, var(--studio-text-2));
+}
+
+/* Gentle fresh-alert highlight: soft accent glow fading out over 8 seconds, and a single soft header pulse. */
+@media (prefers-reduced-motion: no-preference) {
+  .row[data-fresh="true"][data-fresh-pulse="a"] > th,
+  .row[data-fresh="true"][data-fresh-pulse="a"] > td {
+    animation: studioGainersRowGlowA 8s ease-out forwards;
+  }
+
+  .row[data-fresh="true"][data-fresh-pulse="b"] > th,
+  .row[data-fresh="true"][data-fresh-pulse="b"] > td {
+    animation: studioGainersRowGlowB 8s ease-out forwards;
+  }
+
+  .row[data-fresh="true"][data-fresh-pulse="a"] > .ticker {
+    animation: studioGainersTickerGlowA 8s ease-out forwards;
+  }
+
+  .row[data-fresh="true"][data-fresh-pulse="b"] > .ticker {
+    animation: studioGainersTickerGlowB 8s ease-out forwards;
+  }
+
+  .header[data-fresh="true"] .headerPulse {
+    animation: studioGainersHeaderPulse 2.4s ease-out 1 forwards;
+  }
+}
+
+@keyframes studioGainersRowGlowA {
+  0% {
+    background-color: color-mix(in srgb, var(--studio-accent) 20%, transparent);
+  }
+  20% {
+    background-color: color-mix(in srgb, var(--studio-accent) 16%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes studioGainersRowGlowB {
+  0% {
+    background-color: color-mix(in srgb, var(--studio-accent) 20%, transparent);
+  }
+  20% {
+    background-color: color-mix(in srgb, var(--studio-accent) 16%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes studioGainersTickerGlowA {
+  0% {
+    background-color: color-mix(in srgb, var(--studio-accent) 20%, transparent);
+    box-shadow: inset 3px 0 0 color-mix(in srgb, var(--studio-accent) 70%, transparent);
+  }
+  20% {
+    background-color: color-mix(in srgb, var(--studio-accent) 16%, transparent);
+    box-shadow: inset 3px 0 0 color-mix(in srgb, var(--studio-accent) 55%, transparent);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: inset 3px 0 0 transparent;
+  }
+}
+
+@keyframes studioGainersTickerGlowB {
+  0% {
+    background-color: color-mix(in srgb, var(--studio-accent) 20%, transparent);
+    box-shadow: inset 3px 0 0 color-mix(in srgb, var(--studio-accent) 70%, transparent);
+  }
+  20% {
+    background-color: color-mix(in srgb, var(--studio-accent) 16%, transparent);
+    box-shadow: inset 3px 0 0 color-mix(in srgb, var(--studio-accent) 55%, transparent);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: inset 3px 0 0 transparent;
+  }
+}
+
+@keyframes studioGainersHeaderPulse {
+  0% {
+    background-color: transparent;
+  }
+  22% {
+    background-color: color-mix(in srgb, var(--studio-accent) 20%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+/* Reduced motion: no animation, steady soft accent tint for the 8-second window. */
+@media (prefers-reduced-motion: reduce) {
+  .row[data-fresh="true"] > th,
+  .row[data-fresh="true"] > td {
+    animation: none;
+    background-color: color-mix(in srgb, var(--studio-accent) 14%, transparent);
+  }
+
+  .row[data-fresh="true"] > .ticker {
+    box-shadow: inset 3px 0 0 color-mix(in srgb, var(--studio-accent) 60%, transparent);
+  }
+
+  .header[data-fresh="true"] {
+    background-color: color-mix(in srgb, var(--studio-accent) 14%, var(--studio-panel-2));
+  }
+
+  .headerPulse {
+    display: none;
+  }
+}
+
+/* Narrow screen: fixed 12-row scroll cap and easier touch target. */
+@media (max-width: 699px) {
+  .scroll {
+    max-height: 338px;
+  }
+
+  .toggle {
+    min-height: 36px;
+    padding: 5px 11px;
+  }
+}
+
+@media (pointer: coarse) {
+  .toggle {
+    min-height: 44px;
+    padding: 6px 12px;
+  }
+}
