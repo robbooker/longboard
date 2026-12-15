@@ -54,15 +54,15 @@ describe("isHelperErrorRetryable", () => {
 describe("helperErrorTextFor", () => {
   it("returns plain-English messages with no em dashes and avoids 'try again later' on retryable unavailable", () => {
     const cases: Array<[string | null | undefined, string]> = [
-      ["busy", "The helper is busy right now. Please try again in a moment."],
-      ["busy_today", "The Helper is very busy today. Please try again tomorrow."],
-      ["limit", "You have reached the helper limit for now. Please try again later."],
+      ["busy", "Booker Bot is busy right now. Please try again in a moment."],
+      ["busy_today", "Booker Bot is very busy today. Please try again tomorrow."],
+      ["limit", "You have reached the Booker Bot limit for now. Please try again later."],
       ["timeout", "That took too long."],
-      ["unavailable", "The Helper could not answer just now."],
-      ["network", "The Helper could not answer just now."],
-      ["http", "The Helper could not answer just now."],
-      [undefined, "The Helper could not answer just now."],
-      [null, "The Helper could not answer just now."],
+      ["unavailable", "Booker Bot could not answer just now."],
+      ["network", "Booker Bot could not answer just now."],
+      ["http", "Booker Bot could not answer just now."],
+      [undefined, "Booker Bot could not answer just now."],
+      [null, "Booker Bot could not answer just now."],
     ];
     for (const [code, expected] of cases) {
       const text = helperErrorTextFor(code);
@@ -82,17 +82,17 @@ describe("classifyHelperFailure", () => {
     });
     expect(classifyHelperFailure({ kind: "response", status: 401, errorCode: "unavailable" })).toEqual({
       code: "unavailable",
-      text: "You are signed out. Sign in again to use the Helper.",
+      text: "You are signed out. Sign in again to use Booker Bot.",
       retryable: false,
     });
     expect(classifyHelperFailure({ kind: "response", status: 403, errorCode: "unavailable" })).toEqual({
       code: "unavailable",
-      text: "The Helper is not available for this account.",
+      text: "Booker Bot is not available for this account.",
       retryable: false,
     });
     expect(classifyHelperFailure({ kind: "response", status: 404 })).toEqual({
       code: "http",
-      text: "The Helper could not answer just now.",
+      text: "Booker Bot could not answer just now.",
       retryable: false,
     });
   });
@@ -100,22 +100,22 @@ describe("classifyHelperFailure", () => {
   it("classifies 429 according to each server error code", () => {
     expect(classifyHelperFailure({ kind: "response", status: 429, errorCode: "limit" })).toEqual({
       code: "limit",
-      text: "You have reached the helper limit for now. Please try again later.",
+      text: "You have reached the Booker Bot limit for now. Please try again later.",
       retryable: false,
     });
     expect(classifyHelperFailure({ kind: "response", status: 429, errorCode: "busy_today" })).toEqual({
       code: "busy_today",
-      text: "The Helper is very busy today. Please try again tomorrow.",
+      text: "Booker Bot is very busy today. Please try again tomorrow.",
       retryable: false,
     });
     expect(classifyHelperFailure({ kind: "response", status: 429, errorCode: "busy" })).toEqual({
       code: "busy",
-      text: "The helper is busy right now. Please try again in a moment.",
+      text: "Booker Bot is busy right now. Please try again in a moment.",
       retryable: true,
     });
     expect(classifyHelperFailure({ kind: "response", status: 429, errorCode: "unavailable" })).toEqual({
       code: "unavailable",
-      text: "The Helper could not answer just now.",
+      text: "Booker Bot could not answer just now.",
       retryable: true,
     });
   });
@@ -125,32 +125,32 @@ describe("classifyHelperFailure", () => {
 
     expect(classifyHelperFailure({ kind: "response", status: 500 })).toEqual({
       code: "http",
-      text: "The Helper could not answer just now.",
+      text: "Booker Bot could not answer just now.",
       retryable: true,
     });
     expect(classifyHelperFailure({ kind: "response", status: 503, errorCode: "busy" })).toEqual({
       code: "busy",
-      text: "The helper is busy right now. Please try again in a moment.",
+      text: "Booker Bot is busy right now. Please try again in a moment.",
       retryable: true,
     });
     expect(classifyHelperFailure({ kind: "response", status: 503, errorCode: "unavailable" })).toEqual({
       code: "unavailable",
-      text: "The Helper could not answer just now.",
+      text: "Booker Bot could not answer just now.",
       retryable: true,
     });
     expect(classifyHelperFailure({ kind: "response", status: 502, errorCode: undefined })).toEqual({
       code: "http",
-      text: "The Helper could not answer just now.",
+      text: "Booker Bot could not answer just now.",
       retryable: true,
     });
     expect(classifyHelperFailure({ kind: "response", status: 200, errorCode: null })).toEqual({
       code: "http",
-      text: "The Helper could not answer just now.",
+      text: "Booker Bot could not answer just now.",
       retryable: true,
     });
     expect(classifyHelperFailure({ kind: "network" })).toEqual({
       code: "network",
-      text: "The Helper could not answer just now.",
+      text: "Booker Bot could not answer just now.",
       retryable: true,
     });
     expect(classifyHelperFailure({ kind: "timeout" })).toEqual({
