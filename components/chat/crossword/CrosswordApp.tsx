@@ -22,6 +22,7 @@ import {
   solutionLetters,
   stepBackspace,
   stepClue,
+  stepEmptyCell,
   toggleDirection,
   type CrosswordClue,
   type CrosswordDetailResponse,
@@ -620,14 +621,18 @@ export default function CrosswordApp({ compact = false, active = true, visible =
   );
 
   // Initial load: fetch puzzle list, then open this week's puzzle automatically.
+  // `call.cancelled` is set when the effect that started this load has been cleaned up (the app
+  // closed, or React's development double-run of effects): a cancelled load changes nothing, so
+  // the puzzle is opened once and a late second opening cannot reset the selected square.
   const loadList = useCallback(
-    async (openLatest: boolean) => {
+    async (openLatest: boolean, call?: { cancelled: boolean }) => {
       setListLoading(true);
       setListError("");
       try {
         const res = await fetch("/api/chat/crossword", { cache: "no-store" });
         if (!res.ok) throw new Error("Could not load the crossword.");
         const data = (await res.json()) as ListResponse;
+        if (call?.cancelled) return;
         if (typeof data.accountId === "string" && data.accountId) {
           accountIdRef.current = data.accountId;
         }
@@ -643,16 +648,20 @@ export default function CrosswordApp({ compact = false, active = true, visible =
           }
         }
       } catch {
-        setListError("Could not load the crossword.");
+        if (!call?.cancelled) setListError("Could not load the crossword.");
       } finally {
-        setListLoading(false);
+        if (!call?.cancelled) setListLoading(false);
       }
     },
     [loadPuzzle],
   );
 
   useEffect(() => {
-    void loadList(true);
+    const call = { cancelled: false };
+    void loadList(true, call);
+    return () => {
+      call.cancelled = true;
+    };
   }, [loadList]);
 
   // Timer: ticks only while playing an unsolved puzzle that is visible and active (pauses after 2 min idle).
@@ -796,6 +805,17 @@ export default function CrosswordApp({ compact = false, active = true, visible =
         setSelection(stepClue(puzzle, selection, e.shiftKey ? -1 : 1));
         return;
       }
+      if (e.key === "Tab") {
+        // Tab jumps to the next empty square (Shift+Tab the previous one). With no other empty
+        // square (a full or solved grid) Tab is left alone, so the keyboard can leave the grid.
+        if (solved) return;
+        const next = stepEmptyCell(puzzle, selection, letters, e.shiftKey ? -1 : 1);
+        if (next === selection) return;
+        e.preventDefault();
+        noteActivity();
+        setSelection(next);
+        return;
+      }
       if (e.key === " ") {
         e.preventDefault();
         noteActivity();
@@ -812,7 +832,7 @@ export default function CrosswordApp({ compact = false, active = true, visible =
         handleLetter(e.key);
       }
     },
-    [puzzle, selection, active, noteActivity, handleBackspace, handleLetter],
+    [puzzle, selection, active, solved, letters, noteActivity, handleBackspace, handleLetter],
   );
 
   const handleSelectCell = useCallback(

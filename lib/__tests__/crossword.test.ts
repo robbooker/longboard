@@ -28,6 +28,7 @@ import {
   solutionLetters,
   stepBackspace,
   stepClue,
+  stepEmptyCell,
   toggleDirection,
   validateCrossword,
   type CrosswordPuzzleInput,
@@ -421,6 +422,53 @@ describe("keyboard navigation pure functions", () => {
       selection: { row: 0, col: 0, direction: "across" },
       clearIndex: 0,
     });
+  });
+
+  it("stepEmptyCell walks the rest of the word, then the following clues, to the next empty square", () => {
+    const at = (row: number, col: number, direction: "across" | "down") => ({ row, col, direction });
+    // The rest of the current word first.
+    expect(stepEmptyCell(puzzle, at(0, 0, "across"), empty, 1)).toEqual(at(0, 1, "across"));
+    // Filled squares are skipped.
+    expect(stepEmptyCell(puzzle, at(0, 0, "across"), "RI" + empty.slice(2), 1)).toEqual(at(0, 2, "across"));
+    // Word finished: on to the next clue.
+    expect(stepEmptyCell(puzzle, at(0, 0, "across"), "RID" + empty.slice(3), 1)).toEqual(at(0, 4, "across"));
+    // Next clue's own filled squares are skipped too.
+    expect(stepEmptyCell(puzzle, at(0, 2, "across"), "RID#E" + empty.slice(5), 1)).toEqual(at(0, 5, "across"));
+    // From the last Across square it crosses over to the first Down clue, turning Down.
+    expect(stepEmptyCell(puzzle, at(7, 7, "across"), empty, 1)).toEqual(at(0, 0, "down"));
+    // From the last Down square it wraps to 1 Across.
+    expect(stepEmptyCell(puzzle, at(7, 7, "down"), empty, 1)).toEqual(at(0, 0, "across"));
+  });
+
+  it("stepEmptyCell goes backwards with Shift+Tab", () => {
+    const at = (row: number, col: number, direction: "across" | "down") => ({ row, col, direction });
+    expect(stepEmptyCell(puzzle, at(0, 2, "across"), empty, -1)).toEqual(at(0, 1, "across"));
+    expect(stepEmptyCell(puzzle, at(0, 2, "across"), ".I" + empty.slice(2), -1)).toEqual(at(0, 0, "across"));
+    // From the first square it wraps back to the last square of the last Down clue.
+    expect(stepEmptyCell(puzzle, at(0, 0, "across"), empty, -1)).toEqual(at(7, 7, "down"));
+    // From the first Down clue it crosses back to the last Across clue.
+    expect(stepEmptyCell(puzzle, at(0, 0, "down"), empty, -1)).toEqual(at(7, 7, "across"));
+    // Forward then back returns to where it started.
+    const letters = "RI" + empty.slice(2);
+    const there = stepEmptyCell(puzzle, at(0, 2, "across"), letters, 1);
+    expect(there).toEqual(at(0, 4, "across"));
+    expect(stepEmptyCell(puzzle, there, letters, -1)).toEqual(at(0, 2, "across"));
+  });
+
+  it("stepEmptyCell stays put on a full grid, and a wrong letter counts as filled", () => {
+    const start = { row: 0, col: 4, direction: "across" as const };
+    const full = solutionLetters(puzzle.grid);
+    expect(stepEmptyCell(puzzle, start, full, 1)).toBe(start);
+    expect(stepEmptyCell(puzzle, start, full, -1)).toBe(start);
+    const wrong = "X" + full.slice(1);
+    expect(stepEmptyCell(puzzle, start, wrong, 1)).toBe(start);
+    // The current square being the only empty one is also "nowhere else to go".
+    const onlyHere = full.slice(0, 4) + "." + full.slice(5);
+    expect(stepEmptyCell(puzzle, start, onlyHere, 1)).toBe(start);
+    // One empty square elsewhere is found from either side.
+    const oneLeft = "." + full.slice(1);
+    expect(stepEmptyCell(puzzle, { row: 0, col: 2, direction: "across" }, oneLeft, -1)).toEqual({ row: 0, col: 0, direction: "across" });
+    expect(stepEmptyCell(puzzle, { row: 0, col: 2, direction: "across" }, oneLeft, 1)).toEqual({ row: 0, col: 0, direction: "down" });
   });
 
   it("stepClue and nextUnfinishedClue cycle cleanly across Across and Down clues", () => {
