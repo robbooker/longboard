@@ -20,8 +20,11 @@ import {
 } from "@/lib/chatHelperActions";
 import {
   buildHelperPayloadMessages,
+  CHAT_HELPER_CLIENT_TIMEOUT_MS,
   classifyHelperFailure,
+  shouldRefocusHelperInput,
   type ChatHelperClientErrorCode,
+  type ChatHelperFailureInfo,
   type ChatHelperRequestMessage,
 } from "@/lib/chatHelperRetry";
 import type { ToastKind } from "@/lib/chatToasts";
@@ -58,6 +61,7 @@ type ApiReply =
   | { ok: false; error: ChatHelperClientErrorCode };
 
 type FailedAttemptState = {
+  attemptId: number;
   turnId: number;
   messages: readonly ChatHelperRequestMessage[];
   text: string;
@@ -97,7 +101,10 @@ export default function ChatHelper({
   const [sheetStyle, setSheetStyle] = useState<CSSProperties | undefined>(undefined);
 
   const nextId = useRef(1);
+  const attemptIdRef = useRef(0);
+  const panelRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
@@ -250,12 +257,49 @@ export default function ChatHelper({
   async function sendHelperRequest(
     turnId: number,
     payloadMessages: readonly ChatHelperRequestMessage[],
+    fromRetry: boolean,
   ) {
+    const attemptId = ++attemptIdRef.current;
+    const startedOnRetryButton =
+      fromRetry && typeof document !== "undefined" && document.activeElement === retryButtonRef.current;
     setBusy(true);
 
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, CHAT_HELPER_CLIENT_TIMEOUT_MS);
+
+    const readFocusState = () => {
+      const active = typeof document !== "undefined" ? document.activeElement : null;
+      const activeInsidePanel = Boolean(active && panelRef.current?.contains(active));
+      const activeLostToBody = !active || active === document.body;
+      const wasOnRetryButton =
+        startedOnRetryButton && (active === retryButtonRef.current || activeLostToBody);
+      return { activeInsidePanel, wasOnRetryButton };
+    };
+
+    const applyFailure = (failure: ChatHelperFailureInfo) => {
+      const { wasOnRetryButton } = readFocusState();
+      setTurns((current) =>
+        current.map((turn) =>
+          turn.id === turnId && turn.role === "user" ? { ...turn, failed: true } : turn,
+        ),
+      );
+      setFailedAttempt({
+        attemptId,
+        turnId,
+        messages: payloadMessages,
+        text: failure.text,
+        retryable: failure.retryable,
+      });
+      if (failure.retryable && wasOnRetryButton && mountedRef.current) {
+        retryButtonRef.current?.focus();
+      }
+    };
 
     try {
       const response = await fetch("/api/chat/helper", {
@@ -265,27 +309,24 @@ export default function ChatHelper({
         signal: controller.signal,
       });
       const data = (await response.json().catch(() => null)) as ApiReply | null;
-      if (controller.signal.aborted) return;
+      if (!mountedRef.current) return;
+      if (controller.signal.aborted && !timedOut) return;
+      if (timedOut) {
+        applyFailure(classifyHelperFailure({ kind: "timeout" }));
+        return;
+      }
       if (!response.ok || !data || !data.ok) {
-        const failure = classifyHelperFailure({
-          kind: "response",
-          status: response.status,
-          errorCode: data && !data.ok ? data.error : undefined,
-        });
-        setTurns((current) =>
-          current.map((turn) =>
-            turn.id === turnId && turn.role === "user" ? { ...turn, failed: true } : turn,
-          ),
+        applyFailure(
+          classifyHelperFailure({
+            kind: "response",
+            status: response.status,
+            errorCode: data && !data.ok ? data.error : undefined,
+          }),
         );
-        setFailedAttempt({
-          turnId,
-          messages: payloadMessages,
-          text: failure.text,
-          retryable: failure.retryable,
-        });
         return;
       }
 
+      const { activeInsidePanel, wasOnRetryButton } = readFocusState();
       const assistantTurn: HelperTurn = {
         id: nextId.current++,
         role: "assistant",
@@ -303,24 +344,17 @@ export default function ChatHelper({
         assistantTurn,
       ]);
       setFailedAttempt(null);
-      if (mountedRef.current) inputRef.current?.focus();
-    } catch {
-      if (!controller.signal.aborted) {
-        const failure = classifyHelperFailure({ kind: "network" });
-        setTurns((current) =>
-          current.map((turn) =>
-            turn.id === turnId && turn.role === "user" ? { ...turn, failed: true } : turn,
-          ),
-        );
-        setFailedAttempt({
-          turnId,
-          messages: payloadMessages,
-          text: failure.text,
-          retryable: failure.retryable,
-        });
+      if (mountedRef.current && shouldRefocusHelperInput({ activeInsidePanel, wasOnRetryButton })) {
+        inputRef.current?.focus();
       }
+    } catch {
+      if (!mountedRef.current) return;
+      if (controller.signal.aborted && !timedOut) return;
+      applyFailure(classifyHelperFailure({ kind: timedOut ? "timeout" : "network" }));
     } finally {
-      if (!controller.signal.aborted) {
+      window.clearTimeout(timeoutId);
+      if (abortRef.current === controller) abortRef.current = null;
+      if (mountedRef.current && (!controller.signal.aborted || timedOut)) {
         setBusy(false);
       }
     }
@@ -344,12 +378,12 @@ export default function ChatHelper({
     setDraft("");
     setFailedAttempt(null);
 
-    await sendHelperRequest(userTurnId, payloadMessages);
+    await sendHelperRequest(userTurnId, payloadMessages, false);
   }
 
   async function handleRetry() {
     if (busy || !failedAttempt || !failedAttempt.retryable) return;
-    await sendHelperRequest(failedAttempt.turnId, failedAttempt.messages);
+    await sendHelperRequest(failedAttempt.turnId, failedAttempt.messages, true);
   }
 
   async function runWithFocus(actionId: HelperActionId, params: unknown) {
@@ -532,6 +566,7 @@ export default function ChatHelper({
         <div className={styles.scrim} aria-hidden="true" onClick={closePanel} />
       ) : null}
       <section
+        ref={panelRef}
         className={isSheet ? styles.sheet : styles.panel}
         style={isSheet ? sheetStyle : desktopStyle}
         role="dialog"
@@ -564,6 +599,9 @@ export default function ChatHelper({
             turn.role === "user" ? (
               <div key={turn.id} className={styles.turn}>
                 <div className={styles.userBubble}>{turn.text}</div>
+                {turn.failed && failedAttempt?.turnId !== turn.id ? (
+                  <span className={`${styles.resultMuted} ${styles.notSentNote}`}>Not sent</span>
+                ) : null}
               </div>
             ) : (
               <div key={turn.id} className={styles.turn}>
@@ -653,16 +691,19 @@ export default function ChatHelper({
             </p>
           ) : null}
 
-          {failedAttempt ? (
-            <div className={`${styles.error} ${styles.errorRow}`}>
-              <p className={styles.errorText} role="alert">
-                {failedAttempt.text}
-              </p>
+          {failedAttempt && (!busy || failedAttempt.retryable) ? (
+            <div className={busy ? styles.retryRow : `${styles.error} ${styles.errorRow}`}>
+              {!busy ? (
+                <p key={failedAttempt.attemptId} className={styles.errorText} role="alert">
+                  {failedAttempt.text}
+                </p>
+              ) : null}
               {failedAttempt.retryable ? (
                 <button
+                  ref={retryButtonRef}
                   type="button"
                   className={`${styles.noButton} ${styles.retryButton}`}
-                  disabled={busy}
+                  aria-disabled={busy ? "true" : undefined}
                   onClick={() => void handleRetry()}
                 >
                   Try again

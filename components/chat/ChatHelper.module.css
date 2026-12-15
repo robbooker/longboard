@@ -281,6 +281,10 @@
   line-height: 1.35;
 }
 
+.notSentNote {
+  align-self: flex-end;
+}
+
 .errorRow {
   display: flex;
   align-items: center;
@@ -289,21 +293,26 @@
   gap: 8px;
 }
 
+.retryRow {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .errorText {
   margin: 0;
   flex: 1 1 180px;
 }
 
-.retryButton {
+.noButton.retryButton {
   flex: 0 0 auto;
 }
 
-.retryButton:disabled {
+.noButton.retryButton[aria-disabled="true"] {
   opacity: 0.45;
   cursor: default;
 }
 
-.retryButton:disabled:hover {
+.noButton.retryButton[aria-disabled="true"]:hover {
   border-color: var(--chat-line);
 }
 
@@ -376,7 +385,7 @@
     min-height: 40px;
   }
 
-  .retryButton {
+  .noButton.retryButton {
     min-height: 44px;
   }
 }
