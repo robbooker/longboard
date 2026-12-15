@@ -40,14 +40,17 @@ export type CrosswordSummary = {
 
 export type CrosswordProgress = {
   letters: string;
+  revealed?: string;
   seconds: number;
   checks: number;
   reveals: number;
   solvedAt: string | null;
   updatedAt?: string | null;
+  changedAt?: string | null;
 };
 
 export type CrosswordDetailResponse = {
+  accountId?: string;
   puzzle: CrosswordPuzzle;
   progress: CrosswordProgress | null;
 };
@@ -78,6 +81,9 @@ export type CrosswordNumbering = {
 
 export const CROSSWORD_TIMEZONE = "America/New_York";
 export const CROSSWORD_MAX_BODY_BYTES = 4_096;
+export const CROSSWORD_MAX_SECONDS = 86_400;
+export const CROSSWORD_MAX_COUNTER = 10_000;
+export const CROSSWORD_MAX_SECONDS_SLACK = 120;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const GRID_ROW_RE = /^[A-Z#]+$/;
@@ -340,6 +346,57 @@ export function emptyLetters(grid: readonly string[]): string {
   return grid.join("").replace(/[^#]/g, ".");
 }
 
+/** Builds an all-zero revealed bitstring for a grid (size*size characters of '0'). */
+export function emptyRevealed(grid: readonly string[]): string {
+  return "0".repeat(solutionLetters(grid).length);
+}
+
+/**
+ * Validates and normalizes a revealed bitstring against the grid:
+ * forces black cells to '0', accepts '0'/'1' only, rejects wrong length or invalid characters.
+ */
+export function cleanRevealed(grid: readonly string[], input: unknown): string | null {
+  if (typeof input !== "string") return null;
+  const sol = solutionLetters(grid);
+  if (sol.length === 0) return null;
+  if (input === "") return "0".repeat(sol.length);
+  if (input.length !== sol.length) return null;
+  let out = "";
+  for (let i = 0; i < sol.length; i++) {
+    const ch = input[i];
+    if (ch !== "0" && ch !== "1") return null;
+    out += sol[i] === "#" ? "0" : ch;
+  }
+  return out;
+}
+
+/** Converts a revealed bitstring ('0'/'1') into a set of revealed cell indices. */
+export function revealedSetFromString(revealed: string | null | undefined): Set<number> {
+  const out = new Set<number>();
+  if (typeof revealed !== "string") return out;
+  for (let i = 0; i < revealed.length; i++) {
+    if (revealed[i] === "1") out.add(i);
+  }
+  return out;
+}
+
+/** Converts a set of revealed cell indices into a normalized '0'/'1' bitstring. */
+export function revealedStringFromSet(grid: readonly string[], set: ReadonlySet<number>): string {
+  const sol = solutionLetters(grid);
+  let out = "";
+  for (let i = 0; i < sol.length; i++) {
+    out += sol[i] !== "#" && set.has(i) ? "1" : "0";
+  }
+  return out;
+}
+
+/** Parses a bounded non-negative integer for crossword counters (rejects NaN, floats, negatives, > max). */
+export function parseCrosswordInt(value: unknown, max: number): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || !Number.isInteger(value)) return null;
+  if (value < 0 || value > max) return null;
+  return value;
+}
+
 /**
  * Validates and normalizes a letters string against the grid:
  * forces black cells to '#', uppercases A-Z, rejects wrong length or invalid characters.
@@ -405,23 +462,37 @@ export function progressStatus(
   return "new";
 }
 
+function parseIsoMs(value: string | null | undefined): number | null {
+  if (typeof value !== "string" || !value) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : null;
+}
+
 function sanitizeProgress(grid: readonly string[], p: CrosswordProgress | null | undefined): CrosswordProgress | null {
   if (!p || typeof p !== "object") return null;
   const cleaned = cleanLetters(grid, p.letters);
   if (!cleaned) return null;
+  const cleanedRev =
+    typeof p.revealed === "string"
+      ? (cleanRevealed(grid, p.revealed) ?? emptyRevealed(grid))
+      : emptyRevealed(grid);
   return {
     letters: cleaned,
-    seconds: Number.isFinite(p.seconds) && p.seconds >= 0 ? Math.floor(p.seconds) : 0,
-    checks: Number.isFinite(p.checks) && p.checks >= 0 ? Math.floor(p.checks) : 0,
-    reveals: Number.isFinite(p.reveals) && p.reveals >= 0 ? Math.floor(p.reveals) : 0,
+    revealed: cleanedRev,
+    seconds: Number.isFinite(p.seconds) && p.seconds >= 0 ? Math.min(CROSSWORD_MAX_SECONDS, Math.floor(p.seconds)) : 0,
+    checks: Number.isFinite(p.checks) && p.checks >= 0 ? Math.min(CROSSWORD_MAX_COUNTER, Math.floor(p.checks)) : 0,
+    reveals: Number.isFinite(p.reveals) && p.reveals >= 0 ? Math.min(CROSSWORD_MAX_COUNTER, Math.floor(p.reveals)) : 0,
     solvedAt: typeof p.solvedAt === "string" && p.solvedAt ? p.solvedAt : null,
-    updatedAt: typeof p.updatedAt === "string" ? p.updatedAt : null,
+    updatedAt: typeof p.updatedAt === "string" && p.updatedAt ? p.updatedAt : null,
+    changedAt: typeof p.changedAt === "string" && p.changedAt ? p.changedAt : null,
   };
 }
 
 /**
- * Picks whichever of server or local progress is further along:
- * solved always wins (server wins if both solved); otherwise more filled cells wins.
+ * Picks whichever of server or local progress should be used on load:
+ * solved always wins (server is authoritative when solved); otherwise the most recently
+ * changed copy wins (comparing local changedAt against server updatedAt), so Clear puzzle
+ * and deletions are never undone by an older copy.
  */
 export function pickFurtherProgress(
   grid: readonly string[],
@@ -431,14 +502,20 @@ export function pickFurtherProgress(
   const s = sanitizeProgress(grid, server);
   const l = sanitizeProgress(grid, local);
   if (!s && !l) {
-    return { letters: emptyLetters(grid), seconds: 0, checks: 0, reveals: 0, solvedAt: null };
+    return {
+      letters: emptyLetters(grid),
+      revealed: emptyRevealed(grid),
+      seconds: 0,
+      checks: 0,
+      reveals: 0,
+      solvedAt: null,
+    };
   }
   if (s && !l) return s;
   if (!s && l) return l;
 
   const sSolved = Boolean(s!.solvedAt) || isSolved(grid, s!.letters);
   const lSolved = Boolean(l!.solvedAt) || isSolved(grid, l!.letters);
-  if (sSolved && lSolved) return s!;
   if (sSolved) return s!;
   if (lSolved) {
     return {
@@ -449,9 +526,10 @@ export function pickFurtherProgress(
     };
   }
 
-  const sFilled = countFilledLetters(grid, s!.letters);
-  const lFilled = countFilledLetters(grid, l!.letters);
-  const winner = lFilled > sFilled ? l! : s!;
+  const sMs = parseIsoMs(s!.updatedAt ?? s!.changedAt);
+  const lMs = parseIsoMs(l!.changedAt ?? l!.updatedAt);
+  const localNewer = lMs !== null && (sMs === null || lMs > sMs);
+  const winner = localNewer ? l! : s!;
   return {
     ...winner,
     seconds: Math.max(s!.seconds, l!.seconds),
@@ -520,10 +598,16 @@ export function isClueFilled(
   });
 }
 
-/** Initial selection for a puzzle: first across clue, or first white cell. */
-export function initialSelection(puzzle: CrosswordPuzzleInput): CrosswordSelection | null {
+/** Initial selection for a puzzle: first empty cell of 1 Across (falling back to its start cell). */
+export function initialSelection(puzzle: CrosswordPuzzleInput, letters?: string): CrosswordSelection | null {
   if (puzzle.across.length > 0) {
-    return { row: puzzle.across[0].row, col: puzzle.across[0].col, direction: "across" };
+    const first = puzzle.across[0];
+    if (typeof letters === "string" && letters.length === puzzle.size * puzzle.size) {
+      const cells = getWordCells(puzzle.grid, first.row, first.col, "across");
+      const emptyCell = cells.find((c) => letters[c.row * puzzle.size + c.col] === ".");
+      if (emptyCell) return { row: emptyCell.row, col: emptyCell.col, direction: "across" };
+    }
+    return { row: first.row, col: first.col, direction: "across" };
   }
   if (puzzle.down.length > 0) {
     return { row: puzzle.down[0].row, col: puzzle.down[0].col, direction: "down" };

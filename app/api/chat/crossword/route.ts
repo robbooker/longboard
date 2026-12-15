@@ -60,7 +60,7 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    return crosswordJson({ puzzles });
+    return crosswordJson({ accountId: auth.user.id, puzzles });
   } catch {
     return crosswordJson({ error: "crossword_unavailable" }, 503);
   }

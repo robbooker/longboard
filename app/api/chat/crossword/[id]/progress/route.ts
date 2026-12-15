@@ -1,29 +1,29 @@
 import { NextRequest } from "next/server";
 import {
-  CROSSWORD_PROGRESS_COLUMNS,
   crosswordContext,
   crosswordJson,
   isCrosswordUuid,
   type CrosswordProgressRow,
   type CrosswordRow,
 } from "@/lib/crosswordServer";
-import { CROSSWORD_MAX_BODY_BYTES, cleanLetters, isPublished, isSolved } from "@/lib/crossword";
+import {
+  CROSSWORD_MAX_BODY_BYTES,
+  CROSSWORD_MAX_COUNTER,
+  CROSSWORD_MAX_SECONDS,
+  cleanLetters,
+  cleanRevealed,
+  emptyRevealed,
+  isPublished,
+  parseCrosswordInt,
+} from "@/lib/crossword";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const MAX_COUNTER = 10_000_000;
-
-function parseNonNegInt(value: unknown): number | null {
-  if (typeof value !== "number" || !Number.isFinite(value) || !Number.isInteger(value)) return null;
-  if (value < 0 || value > MAX_COUNTER) return null;
-  return value;
-}
-
 /**
- * Saves this member's progress for one puzzle: { letters, seconds, checks, reveals }.
- * Counters never decrease; the server decides solved_at from the grid, sets it once,
- * and stops advancing seconds once solved_at is set.
+ * Saves this member's progress for one puzzle via the atomic chat_crossword_save() SQL function.
+ * Counters are bounded and monotonic; once solved_at is set on the server, further saves change
+ * nothing and return 200 with the stored solved state.
  */
 export async function PUT(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const gate = await crosswordContext(req, { write: true });
@@ -54,12 +54,16 @@ export async function PUT(req: NextRequest, context: { params: Promise<{ id: str
   }
 
   const body = parsed as Record<string, unknown>;
-  const seconds = parseNonNegInt(body.seconds);
-  const checks = parseNonNegInt(body.checks);
-  const reveals = parseNonNegInt(body.reveals);
+  const seconds = parseCrosswordInt(body.seconds, CROSSWORD_MAX_SECONDS);
+  const checks = parseCrosswordInt(body.checks, CROSSWORD_MAX_COUNTER);
+  const reveals = parseCrosswordInt(body.reveals, CROSSWORD_MAX_COUNTER);
   if (seconds === null || checks === null || reveals === null) {
     return crosswordJson({ error: "invalid_progress" }, 400);
   }
+  if (body.clear !== undefined && typeof body.clear !== "boolean") {
+    return crosswordJson({ error: "invalid_progress" }, 400);
+  }
+  const clear = body.clear === true;
 
   try {
     const puzzleRes = await db
@@ -77,44 +81,38 @@ export async function PUT(req: NextRequest, context: { params: Promise<{ id: str
     const cleaned = cleanLetters(puzzle.grid, body.letters);
     if (!cleaned) return crosswordJson({ error: "invalid_progress" }, 400);
 
-    const existingRes = await db
-      .from("chat_crossword_progress")
-      .select(CROSSWORD_PROGRESS_COLUMNS)
-      .eq("account_id", auth.user.id)
-      .eq("puzzle_id", puzzle.id)
-      .maybeSingle();
-    if (existingRes.error) return crosswordJson({ error: "crossword_unavailable" }, 503);
-    const existing = existingRes.data as CrosswordProgressRow | null;
+    const cleanedRevealed =
+      body.revealed === undefined
+        ? emptyRevealed(puzzle.grid)
+        : cleanRevealed(puzzle.grid, body.revealed);
+    if (cleanedRevealed === null) return crosswordJson({ error: "invalid_progress" }, 400);
 
-    const nowIso = new Date().toISOString();
-    const alreadySolved = Boolean(existing?.solved_at);
-    const solvedNow = !alreadySolved && isSolved(puzzle.grid, cleaned);
+    const rpcRes = await db.rpc("chat_crossword_save", {
+      p_account: auth.user.id,
+      p_puzzle: puzzle.id,
+      p_letters: cleaned,
+      p_seconds: seconds,
+      p_checks: checks,
+      p_reveals: reveals,
+      p_revealed: cleanedRevealed,
+      p_clear: clear,
+    });
+    if (rpcRes.error || !rpcRes.data) {
+      return crosswordJson({ error: "crossword_unavailable" }, 503);
+    }
 
-    const nextSeconds = alreadySolved ? existing!.seconds : Math.max(existing?.seconds ?? 0, seconds);
-    const nextChecks = Math.max(existing?.checks ?? 0, checks);
-    const nextReveals = Math.max(existing?.reveals ?? 0, reveals);
-    const nextSolvedAt = alreadySolved ? existing!.solved_at : solvedNow ? nowIso : null;
-
-    const saved = await db.from("chat_crossword_progress").upsert({
-      account_id: auth.user.id,
-      puzzle_id: puzzle.id,
-      letters: cleaned,
-      seconds: nextSeconds,
-      checks: nextChecks,
-      reveals: nextReveals,
-      solved_at: nextSolvedAt,
-      updated_at: nowIso,
-    }, { onConflict: "account_id,puzzle_id" });
-    if (saved.error) return crosswordJson({ error: "crossword_unavailable" }, 503);
+    const row = (Array.isArray(rpcRes.data) ? rpcRes.data[0] : rpcRes.data) as CrosswordProgressRow | undefined;
+    if (!row) return crosswordJson({ error: "crossword_unavailable" }, 503);
 
     return crosswordJson({
       saved: true,
-      letters: cleaned,
-      seconds: nextSeconds,
-      checks: nextChecks,
-      reveals: nextReveals,
-      solvedAt: nextSolvedAt,
-      updatedAt: nowIso,
+      letters: row.letters,
+      revealed: row.revealed || emptyRevealed(puzzle.grid),
+      seconds: row.seconds,
+      checks: row.checks,
+      reveals: row.reveals,
+      solvedAt: row.solved_at,
+      updatedAt: row.updated_at,
     });
   } catch {
     return crosswordJson({ error: "crossword_unavailable" }, 503);

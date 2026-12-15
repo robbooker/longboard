@@ -36,6 +36,7 @@ export type CrosswordProgressRow = {
   account_id: string;
   puzzle_id: string;
   letters: string;
+  revealed: string;
   seconds: number;
   checks: number;
   reveals: number;
@@ -45,7 +46,7 @@ export type CrosswordProgressRow = {
 
 export const CROSSWORD_LIST_COLUMNS = "id,publish_on,title,size,grid";
 export const CROSSWORD_DETAIL_COLUMNS = "id,publish_on,title,size,grid,across,down,created_at";
-export const CROSSWORD_PROGRESS_COLUMNS = "account_id,puzzle_id,letters,seconds,checks,reveals,solved_at,updated_at";
+export const CROSSWORD_PROGRESS_COLUMNS = "account_id,puzzle_id,letters,revealed,seconds,checks,reveals,solved_at,updated_at";
 
 /** Signed in, allowed into Crossword, with the service-role client available. */
 export async function crosswordContext(

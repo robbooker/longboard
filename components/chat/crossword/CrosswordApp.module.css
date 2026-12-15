@@ -3,6 +3,18 @@
 .root {
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--chat-bg);
+  color: var(--chat-text);
+  font: 400 14px/1.45 var(--chat-font-ui, system-ui, sans-serif);
+}
+
+.scrollArea {
+  display: flex;
+  flex-direction: column;
   gap: 12px;
   flex: 1;
   min-width: 0;
@@ -10,12 +22,9 @@
   padding: 16px 20px 24px;
   overflow-y: auto;
   overflow-x: hidden;
-  background: var(--chat-bg);
-  color: var(--chat-text);
-  font: 400 14px/1.45 var(--chat-font-ui, system-ui, sans-serif);
 }
 
-.root[data-compact="true"] {
+.root[data-compact="true"] .scrollArea {
   padding: 10px 12px 16px;
   gap: 10px;
 }
@@ -71,6 +80,9 @@
 }
 
 .timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 4px 10px;
   border: 1px solid var(--chat-line);
   border-radius: var(--ui-radius-md, 8px);
@@ -78,6 +90,11 @@
   color: var(--chat-text);
   font: 600 13px/1.2 var(--chat-font-mono, ui-monospace, monospace);
   font-variant-numeric: tabular-nums;
+}
+
+.timerPaused {
+  font: 600 11px/1 var(--chat-font-ui, system-ui, sans-serif);
+  color: var(--chat-muted);
 }
 
 .menuWrap {
@@ -288,13 +305,23 @@
   max-width: 440px;
 }
 
+/* In a Quad pane or a Six card the app's box is short. The grid is kept small enough for the
+   current clue and the whole grid to show together in it (the title scrolls away above). */
+.root[data-compact="true"] {
+  container-type: size;
+}
+
+.root[data-compact="true"] .gridWrap {
+  max-width: min(440px, max(220px, calc(100cqh - 96px)));
+}
+
 .grid {
   /* The grid's lines and its black squares. On the dark looks the text colour is near white, and
      squares that bright would be the loudest thing on the page, so they are a mid tone there;
      the light looks keep the newspaper's solid ink. */
   --cw-ink: color-mix(in srgb, var(--chat-text) 34%, var(--chat-bg));
-  display: grid;
-  grid-template-columns: repeat(var(--cw-size, 8), minmax(0, 1fr));
+  display: flex;
+  flex-direction: column;
   width: 100%;
   border: 2px solid var(--cw-ink);
   border-radius: 4px;
@@ -303,6 +330,13 @@
   gap: 1px;
   user-select: none;
   touch-action: manipulation;
+}
+
+.gridRow {
+  display: grid;
+  grid-template-columns: repeat(var(--cw-size, 8), minmax(0, 1fr));
+  gap: 1px;
+  width: 100%;
 }
 
 .root[data-tone="light"] .grid {
@@ -417,9 +451,11 @@
   border-color: transparent var(--chat-on-fill, var(--chat-bg)) transparent transparent;
 }
 
+/* Across beside Down while each can be 200px wide; one under the other in a narrower space (a
+   tablet held upright, a narrow window), so clues are not squeezed to three words a line. */
 .cluesColumns {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
   gap: 16px;
   min-width: 0;
 }
@@ -595,35 +631,55 @@
   font-size: 15px;
 }
 
-/* On-screen keyboard: hidden on desktop mouse/trackpad, fixed at bottom on coarse pointer (phones/tablets). */
+.errorBox {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 20px 16px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--ui-radius-md, 8px);
+  background: var(--chat-panel);
+  max-width: 520px;
+}
+
+.errorActions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* On-screen keyboard: hidden on fine pointer, pinned at the bottom of the app container on coarse pointer. */
 .keyboard {
   display: none;
 }
 
 @media (pointer: coarse) {
-  .root[data-view="play"] {
-    padding-bottom: calc(176px + env(safe-area-inset-bottom, 0px));
+  /* The letter keyboard takes about 180px off the bottom of the app. So that the whole grid and
+     the current clue still show above it on a short screen (a tablet on its side, a small phone),
+     the grid is never taller than what is left: the app's own height less the keyboard and the
+     title and clue above the grid. */
+  .root {
+    container-type: size;
+  }
+
+  .gridWrap {
+    max-width: min(440px, max(240px, calc(100cqh - 318px)));
+  }
+
+  .root[data-compact="true"] .gridWrap {
+    max-width: min(440px, max(220px, calc(100cqh - 280px)));
   }
 
   .keyboard {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 40;
+    flex: none;
+    z-index: 10;
     display: flex;
     flex-direction: column;
     gap: 6px;
     padding: 8px 6px calc(8px + env(safe-area-inset-bottom, 0px));
     border-top: 1px solid var(--chat-line);
     background: var(--chat-panel-raised, var(--chat-panel));
-  }
-
-  .root[data-compact="true"] .keyboard {
-    position: sticky;
-    left: auto;
-    right: auto;
-    margin: 8px -12px -16px;
   }
 
   .keyRow {
@@ -635,7 +691,7 @@
 
   .keyBtn {
     flex: 1;
-    max-width: 42px;
+    max-width: 56px;
     min-width: 0;
     min-height: 44px;
     padding: 0 2px;
@@ -661,14 +717,14 @@
 
   .keyBack {
     flex: 1.5;
-    max-width: 64px;
+    max-width: 84px;
     font-size: 18px;
   }
 }
 
 @media (max-width: 720px) {
-  .root {
-    padding: 10px 12px 20px;
+  .scrollArea {
+    padding: 10px 12px 16px;
     gap: 10px;
   }
 
@@ -692,6 +748,13 @@
   .gridWrap {
     max-width: min(100%, 360px);
     margin: 0 auto;
+  }
+
+  @media (pointer: coarse) {
+    /* One column: the title and its buttons take two lines here. */
+    .gridWrap {
+      max-width: min(100%, 360px, max(240px, calc(100cqh - 372px)));
+    }
   }
 
   .cluesColumns {

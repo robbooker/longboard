@@ -8,7 +8,7 @@ import {
   type CrosswordProgressRow,
   type CrosswordRow,
 } from "@/lib/crosswordServer";
-import { isPublished, type CrosswordDetailResponse } from "@/lib/crossword";
+import { emptyRevealed, isPublished, type CrosswordDetailResponse } from "@/lib/crossword";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -48,6 +48,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
     const saved = progressRes.data as CrosswordProgressRow | null;
 
     const body: CrosswordDetailResponse = {
+      accountId: auth.user.id,
       puzzle: {
         id: row.id,
         publishOn: row.publish_on,
@@ -61,6 +62,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
       progress: saved
         ? {
             letters: saved.letters,
+            revealed: saved.revealed || emptyRevealed(row.grid),
             seconds: saved.seconds,
             checks: saved.checks,
             reveals: saved.reveals,

@@ -1,8 +1,12 @@
--- Weekly Crossword app: puzzles and per-member saved progress.
+-- Weekly Crossword app: puzzles, per-member saved progress, and atomic save function.
 --
 --  * chat_crosswords: one 8x8 (or NxN) puzzle per publish_on Sunday date. No foreign keys to accounts.
---  * chat_crossword_progress: each member's saved letters, elapsed seconds, checks, reveals, and
---    server-decided solved_at per puzzle.
+--  * chat_crossword_progress: each member's saved letters, revealed-cell bitstring, elapsed seconds,
+--    checks, reveals, and server-decided solved_at per puzzle.
+--  * chat_crossword_save(): atomic single-statement save (insert ... on conflict do update ...
+--    where solved_at is null). Keeps counters monotonic, caps seconds jump per save, merges
+--    revealed bits (0->1 unless explicit clear while unsolved), sets solved_at once on exact
+--    match, and leaves solved rows untouched. Service role only.
 --  * Both tables: RLS on, no policies; service_role only (mirrors reader_books / reader_progress).
 --  * chat_merge_account_columns(): updated from 20261231120000_chat_toast_preferences.sql to
 --    classify chat_crossword_progress.account_id as 'move'.
@@ -24,9 +28,10 @@ create table public.chat_crossword_progress(
  account_id uuid not null references public.chat_accounts(id) on delete cascade,
  puzzle_id uuid not null references public.chat_crosswords(id) on delete cascade,
  letters text not null default '',
- seconds int not null default 0 check(seconds >= 0),
- checks int not null default 0 check(checks >= 0),
- reveals int not null default 0 check(reveals >= 0),
+ revealed text not null default '' check(revealed = '' or revealed ~ '^[01]+$'),
+ seconds int not null default 0 check(seconds between 0 and 86400),
+ checks int not null default 0 check(checks between 0 and 10000),
+ reveals int not null default 0 check(reveals between 0 and 10000),
  solved_at timestamptz,
  updated_at timestamptz not null default now(),
  primary key(account_id, puzzle_id)
@@ -39,6 +44,107 @@ revoke all on public.chat_crosswords from public,anon,authenticated,service_role
 revoke all on public.chat_crossword_progress from public,anon,authenticated,service_role;
 grant select,insert,update,delete on public.chat_crosswords to service_role;
 grant select,insert,update,delete on public.chat_crossword_progress to service_role;
+
+-- Atomic per-member crossword save. Called only by service_role after route validation.
+-- Once solved_at is set, no column is modified and the stored solved row is returned as-is.
+create or replace function public.chat_crossword_save(
+  p_account uuid,
+  p_puzzle uuid,
+  p_letters text,
+  p_seconds int,
+  p_checks int,
+  p_reveals int,
+  p_revealed text default '',
+  p_clear boolean default false
+) returns public.chat_crossword_progress
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_solution text;
+  v_len int;
+  v_now timestamptz := now();
+  v_sec int := least(greatest(coalesce(p_seconds, 0), 0), 86400);
+  v_chk int := least(greatest(coalesce(p_checks, 0), 0), 10000);
+  v_rev int := least(greatest(coalesce(p_reveals, 0), 0), 10000);
+  v_clear boolean := coalesce(p_clear, false);
+  v_in_revealed text;
+  v_solved_at timestamptz;
+  v_row public.chat_crossword_progress;
+begin
+  select array_to_string(grid, '')
+    into v_solution
+    from public.chat_crosswords
+   where id = p_puzzle;
+
+  if v_solution is null then
+    raise exception 'crossword_not_found';
+  end if;
+
+  v_len := length(v_solution);
+  if p_letters is null or length(p_letters) <> v_len then
+    raise exception 'invalid_crossword_letters';
+  end if;
+
+  if v_clear or coalesce(p_revealed, '') = '' then
+    v_in_revealed := repeat('0', v_len);
+  elsif length(p_revealed) = v_len and p_revealed ~ '^[01]+$' then
+    v_in_revealed := p_revealed;
+  else
+    raise exception 'invalid_crossword_revealed';
+  end if;
+
+  v_solved_at := case when not v_clear and p_letters = v_solution then v_now else null end;
+
+  insert into public.chat_crossword_progress (
+    account_id, puzzle_id, letters, revealed, seconds, checks, reveals, solved_at, updated_at
+  )
+  values (
+    p_account, p_puzzle, p_letters, v_in_revealed, v_sec, v_chk, v_rev, v_solved_at, v_now
+  )
+  on conflict (account_id, puzzle_id) do update set
+    letters = excluded.letters,
+    revealed = case
+      when v_clear then repeat('0', v_len)
+      else (
+        (case when length(public.chat_crossword_progress.revealed) = v_len
+          then public.chat_crossword_progress.revealed
+          else repeat('0', v_len)
+        end)::varbit | v_in_revealed::varbit
+      )::text
+    end,
+    seconds = least(
+      86400,
+      public.chat_crossword_progress.seconds + greatest(
+        0,
+        floor(extract(epoch from (v_now - public.chat_crossword_progress.updated_at)))::int
+      ) + 120,
+      greatest(public.chat_crossword_progress.seconds, excluded.seconds)
+    ),
+    checks = greatest(public.chat_crossword_progress.checks, excluded.checks),
+    reveals = greatest(public.chat_crossword_progress.reveals, excluded.reveals),
+    solved_at = case
+      when not v_clear and excluded.letters = v_solution then v_now
+      else null
+    end,
+    updated_at = v_now
+  where public.chat_crossword_progress.solved_at is null
+  returning * into v_row;
+
+  if not found then
+    select * into v_row
+      from public.chat_crossword_progress
+     where account_id = p_account and puzzle_id = p_puzzle;
+  end if;
+
+  return v_row;
+end $$;
+
+revoke all on function
+  public.chat_crossword_save(uuid, uuid, text, int, int, int, text, boolean)
+  from public, anon, authenticated;
+
+grant execute on function
+  public.chat_crossword_save(uuid, uuid, text, int, int, int, text, boolean)
+  to service_role;
 
 -- A profile merge must know what to do with every column that points at chat_accounts, or it
 -- refuses to run (merge_unclassified_account_column). Same function as 20261231120000 with

@@ -13,6 +13,16 @@
 // On a phone (390x844, touch): the on-screen keyboard types and deletes, its keys are at least
 // 40px tall, the grid is square and fits the width, nothing scrolls sideways, and the current clue
 // and the whole grid are on screen above the keyboard.
+// Round two: typing works on opening with no click; Enter and Shift+Enter move between clues and
+// Tab leaves the grid; a second tab still holding older letters cannot empty or un-solve a solved
+// puzzle (its Clear puzzle, and a raw older save, both come back solved); revealed marks come back
+// from the server; a second member on the same browser gets a clean grid and only her own letters
+// are saved; Clear puzzle stays cleared after a reload; a failed load says so with Try again and
+// recovers; on a tablet (820x1180 and 1180x820, touch) the letter keyboard stays inside the app, and
+// off the sidebar when it shows; the app plays inside a Quad pane.
+//
+// The saves here go through the real public.chat_crossword_save() in the fixture's database (the
+// fixture answers /rest/v1/rpc/<name> by running the function), so its rules are what is tested.
 //
 // CHAT_SHOT_DIR=<dir> also saves pictures of each state there.
 import assert from 'node:assert/strict';
@@ -175,6 +185,33 @@ try {
   assert.deepEqual(await selected(page), ['0-0'], 'the first square is selected');
   assert.match(await clue(page), /^1 Across: /, 'and its clue is shown');
 
+  // Item 8: on a desktop (fine pointer), the grid is focused on open so typing works immediately.
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.getAttribute('data-cell')),
+    '0-0',
+    'fine pointer focuses the first empty cell of 1 Across on open',
+  );
+  await page.keyboard.type('r');
+  await waitLetter(page, '0-0', 'R');
+  await waitSelected(page, '0-1');
+  await page.keyboard.press('Backspace');
+  await waitLetter(page, '0-0', '');
+  await waitSelected(page, '0-0');
+
+  // Item 7: Enter / Shift+Enter move between clues; Tab leaves the grid instead of trapping focus.
+  await page.keyboard.press('Enter');
+  await waitClue(page, '4 Across: ');
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('Enter');
+  await page.keyboard.up('Shift');
+  await waitClue(page, '1 Across: ');
+  await page.keyboard.press('Tab');
+  assert.equal(
+    await page.evaluate(() => Boolean(document.activeElement?.closest('[data-crossword-grid]'))),
+    false,
+    'Tab leaves the grid normally',
+  );
+
   // Typing fills the word and moves on.
   await page.click('[data-cell="0-4"]');
   await waitSelected(page, '0-4');
@@ -262,6 +299,16 @@ try {
   await waitClue(page, '5 Down: ');
   await shot(page, 'desktop-light-mid-solve');
 
+  // A second tab on the same puzzle, left holding these older letters.
+  const stale = await context.newPage();
+  watch(stale, 'second tab');
+  await stale.setViewport({ width: 1280, height: 800, isMobile: false, hasTouch: false });
+  await stale.goto(`${base}/chat?page=crossword`, { waitUntil: 'domcontentloaded' });
+  await stale.waitForSelector('[data-crossword-grid]', { visible: true });
+  await waitLetter(stale, '1-4', 'V');
+  assert.equal(await letterAt(stale, '7-7'), '');
+  await page.bringToFront();
+
   // Reveal puzzle: solved, and saved to the server.
   const timeBefore = await page.$eval('[data-crossword-timer]', (el) => el.textContent.trim());
   assert.match(timeBefore, /^\d+:\d{2}$/, 'the timer reads m:ss');
@@ -283,6 +330,34 @@ try {
   assert(row.solved_at, 'with the time it was solved');
   await shot(page, 'desktop-light-solved');
 
+  // The second tab does not know. Its Clear puzzle is answered with the solved puzzle, which it
+  // then shows; nothing stored changes. The same for a plain older save.
+  const stored = () => sql("select p.letters,p.revealed,p.seconds,p.checks,p.reveals,p.solved_at from chat_crossword_progress p join profiles pr on pr.id=p.account_id where pr.email='bob@example.test' and p.puzzle_id=$1", [THIS_WEEK]);
+  const [solvedRow] = await stored();
+  await stale.bringToFront();
+  assert.equal(await stale.$('[data-crossword-solved]'), null, 'the second tab still shows the unfinished grid');
+  const staleSaved = saved(stale, THIS_WEEK);
+  await menu(stale, 'Clear puzzle');
+  await stale.waitForSelector('[data-crossword-confirm-clear]', { visible: true });
+  await stale.click('[data-crossword-confirm-clear]');
+  const staleRequest = (await staleSaved).request().postData();
+  assert.equal(JSON.parse(staleRequest).clear, true, 'the second tab really asked to clear');
+  assert.equal((await (await staleSaved).json()).letters, example.grid.join(''), 'the answer is the solved grid');
+  await stale.waitForSelector('[data-crossword-solved]', { visible: true });
+  await waitLetter(stale, '7-7', 'G');
+  assert.equal(await stale.$eval('[data-crossword-solved] p', (el) => el.textContent.trim()), solvedText, 'the second tab now shows it solved');
+  assert.deepEqual(await stored(), [solvedRow], 'a late Clear puzzle changes nothing once solved');
+  const older = await api(stale, `/api/chat/crossword/${THIS_WEEK}/progress`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ letters: example.grid.join('').replace(/[A-Z]/g, '.').replace(/^.../, 'RID'), seconds: 9000, checks: 50, reveals: 0 }),
+  });
+  assert.equal(older.status, 200);
+  assert.equal(older.body.letters, example.grid.join(''), 'an older save is answered with the solved grid');
+  assert.deepEqual(await stored(), [solvedRow], 'and changes nothing: letters, time, counts and solved time all stay');
+  await stale.close();
+  await page.bringToFront();
+
   // Still solved after a reload, from the server alone (this browser's own copy is wiped first).
   await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith('lb-crossword')) localStorage.removeItem(key); });
   await theme(page, 'dark');
@@ -294,6 +369,11 @@ try {
     'the same solved line after a reload',
   );
   assert.equal(await letterAt(page, '7-7'), 'G');
+  assert.equal(
+    await page.$$eval('[data-cell][data-revealed="true"]', (els) => els.length),
+    revealedCount,
+    'revealed marks follow the member from the server after wiping localStorage',
+  );
   await shot(page, 'desktop-dark-solved');
 
   // The Archive: newest first, each with its status; next Sunday's puzzle is not there.
@@ -463,9 +543,172 @@ try {
   assert.equal((await api(admin, `/api/chat/crossword/${NEXT_WEEK}`)).status, 200);
   await adminContext.close();
 
+  // 4. A second member signs in on the SAME browser. Bob's copy is still in its storage (and an
+  // old-style copy with no account in its name is planted too). She gets a clean grid, and what is
+  // saved for her is only what she types.
+  await page.evaluate((id) => {
+    localStorage.setItem(
+      `lb-crossword-v1:${id}`,
+      JSON.stringify({ letters: 'RID' + '.'.repeat(61), seconds: 30, checks: 0, reveals: 0, solvedAt: null }),
+    );
+  }, THIS_WEEK);
+  assert(await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('lb-crossword-v2:'))), "Bob's copy is on this browser");
+  await context.deleteCookie(...(await context.cookies()).filter((c) => !c.name.startsWith('longboard-chat-')));
+  await signIn(page, base, 'mallory@example.test', { next: '/chat' });
+  await page.goto(`${base}/chat?page=crossword`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('[data-crossword-grid]', { visible: true });
+  assert.equal(await page.$('[data-crossword-solved]'), null, "member B does not get member A's solved puzzle");
+  assert.deepEqual(await page.$$eval('[data-cell]', (cells) => cells.filter((c) => c.querySelector('span:last-child')?.textContent.trim()).length), 0, 'member B starts with an empty grid on the same browser');
+  const hers = () => sql("select p.letters,p.revealed,p.reveals,p.solved_at from chat_crossword_progress p join profiles pr on pr.id=p.account_id where pr.email='mallory@example.test' and p.puzzle_id=$1", [THIS_WEEK]);
+  const blank = example.grid.join('').replace(/[A-Z]/g, '.');
+  const size = example.size;
+  let herSave = saved(page, THIS_WEEK);
+  await page.click('[data-clue="across-8"]');
+  await waitSelected(page, '1-0');
+  await page.keyboard.type('one');
+  await waitLetter(page, '1-2', 'E');
+  await herSave;
+  let [her] = await hers();
+  assert.equal(her.letters, blank.slice(0, size) + 'ONE' + blank.slice(size + 3), "only her own letters are saved, none of member A's");
+  assert.equal(her.solved_at, null);
+  assert.deepEqual(await stored(), [solvedRow], "and member A's puzzle is untouched");
+
+  // Clear puzzle stays cleared: letters and revealed marks go, here and on the server, and a
+  // reload does not bring them back.
+  herSave = saved(page, THIS_WEEK);
+  await page.click('[data-clue="across-1"]');
+  await waitSelected(page, '0-0');
+  await menu(page, 'Reveal word');
+  await page.waitForSelector('[data-cell="0-2"][data-revealed="true"]');
+  assert.deepEqual(await lettersAt(page, ['0-0', '0-1', '0-2']), ['R', 'I', 'D']);
+  await herSave;
+  [her] = await hers();
+  assert.equal(her.revealed, '111' + '0'.repeat(size * size - 3), 'the revealed squares are stored');
+  assert.equal(her.reveals, 3);
+  herSave = saved(page, THIS_WEEK);
+  await menu(page, 'Clear puzzle');
+  await page.waitForSelector('[data-crossword-confirm-clear]', { visible: true });
+  assert.equal(await page.$eval('[data-crossword-menu]', (el) => el.textContent.includes('Clear your answers?')), true, 'it asks first, on the page');
+  await page.click('[data-crossword-confirm-clear]');
+  await waitLetter(page, '1-0', '');
+  await herSave;
+  [her] = await hers();
+  assert.equal(her.letters, blank, 'the server copy is cleared');
+  assert.equal(her.revealed, '0'.repeat(size * size), 'with its revealed marks');
+  await page.goto(`${base}/chat?page=crossword`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('[data-crossword-grid]', { visible: true });
+  assert.deepEqual(await page.$$eval('[data-cell]', (cells) => cells.filter((c) => c.querySelector('span:last-child')?.textContent.trim()).length), 0, 'still cleared after a reload');
+  assert.equal(await page.$('[data-cell][data-revealed]'), null);
+  [her] = await hers();
+  assert.equal(her.letters, blank, 'and the reload did not send the old letters back');
+
+  // 5. Item 6: a failed load shows "Could not load the crossword." with a "Try again" button
+  // (never "The first crossword arrives on Sunday."), and Try again recovers cleanly.
+  const retryPage = await context.newPage();
+  watch(retryPage, 'retry');
+  await retryPage.setViewport({ width: 1280, height: 800, isMobile: false, hasTouch: false });
+  await retryPage.setRequestInterception(true);
+  // Every list request fails until the member presses Try again (a dev server asks twice on opening).
+  let failing = true;
+  retryPage.on('request', (request) => {
+    const u = new URL(request.url());
+    if (failing && u.pathname === '/api/chat/crossword') {
+      return request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'crossword_unavailable' }) });
+    }
+    return request.continue();
+  });
+  await retryPage.goto(`${base}/chat?page=crossword`, { waitUntil: 'domcontentloaded' });
+  await retryPage.waitForSelector('[data-crossword-retry]', { visible: true });
+  const errText = await retryPage.$eval('[data-crossword-error]', (el) => el.textContent || '');
+  assert.ok(errText.includes('Could not load the crossword.'), `load error message shown (${errText})`);
+  assert.equal(
+    await retryPage.evaluate(() => document.body.innerText.includes('The first crossword arrives on Sunday.')),
+    false,
+    'failed load never claims no crossword is published yet',
+  );
+  assert.equal(await retryPage.$eval('[data-crossword-retry]', (b) => b.tagName + ':' + b.textContent.trim()), 'BUTTON:Try again');
+  await shot(retryPage, 'desktop-dark-load-error');
+  failing = false;
+  await retryPage.click('[data-crossword-retry]');
+  await retryPage.waitForSelector('[data-crossword-grid]', { visible: true });
+  assert.equal(await retryPage.$eval('[data-crossword-app] h2', (el) => el.textContent.trim()), 'Market Makers', 'Try again recovers');
+  await retryPage.close();
+
+  // 6. A tablet (touch). Upright (820x1180) the chat keeps its sidebar in a drawer; on its side
+  // (1180x820) the sidebar is showing, and the letter keyboard must stay inside the app beside it.
+  for (const [name, width, height, sidebar] of [['tablet', 820, 1180, false], ['tablet-landscape', 1180, 820, true]]) {
+    const tablet = await context.newPage();
+    watch(tablet, name);
+    await tablet.setViewport({ width, height, isMobile: true, hasTouch: true });
+    await tablet.goto(`${base}/chat?page=crossword`, { waitUntil: 'domcontentloaded' });
+    await tablet.waitForSelector('[data-crossword-keyboard]', { visible: true });
+    await tablet.waitForSelector('[data-crossword-grid]', { visible: true });
+    await tablet.tap('[data-clue="across-12"]');
+    await waitSelected(tablet, '3-2');
+    await tablet.tap('[data-crossword-keyboard] [data-key="R"]');
+    await waitLetter(tablet, '3-2', 'R');
+    await waitSelected(tablet, '3-3');
+    await tablet.tap('[data-crossword-keyboard] [data-key="Backspace"]');
+    await waitLetter(tablet, '3-2', '');
+    const t = await tablet.evaluate(() => {
+      const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
+      const nav = document.querySelector('#chat-room-navigation'), keysEl = document.querySelector('[data-crossword-keyboard]');
+      const navBox = box(nav), keys = box(keysEl), app = box(document.querySelector('[data-crossword-app]'));
+      const grid = box(document.querySelector('[data-crossword-grid]')), bar = box(document.querySelector('[data-crossword-active-clue]'));
+      const at = (x, y) => document.elementFromPoint(x, y);
+      return {
+        navBox, keys, app, grid, bar, width: innerWidth, height: innerHeight,
+        navVisible: nav.checkVisibility() && navBox.width > 100 && navBox.right > 0 && nav.contains(at(navBox.left + navBox.width / 2, navBox.top + 40)),
+        // Down the sidebar's middle, at the keyboard's height: still the sidebar.
+        navOnTop: [keys.top + 10, keys.bottom - 10].every((y) => nav.contains(at(navBox.left + navBox.width / 2, y))),
+        keysOnTop: keysEl.contains(at(keys.left + keys.width / 2, keys.top + keys.height / 2)),
+        sideways: document.documentElement.scrollWidth > innerWidth,
+      };
+    });
+    assert.equal(t.navVisible, sidebar, `${name}: the sidebar is ${sidebar ? 'showing' : 'in its drawer'}`);
+    if (sidebar) {
+      assert(t.keys.left >= t.navBox.right - 1, `${name}: the keyboard starts after the sidebar (${t.keys.left} vs ${t.navBox.right})`);
+      assert(t.navOnTop, `${name}: the keyboard does not cover the sidebar`);
+    }
+    assert(t.keysOnTop, `${name}: the keyboard is on screen`);
+    assert(t.keys.left >= t.app.left - 1 && t.keys.right <= t.app.right + 1 && Math.abs(t.keys.bottom - t.app.bottom) <= 1 && t.keys.bottom <= t.height + 1, `${name}: the keyboard is the bottom of the app, no wider`);
+    assert(t.grid.bottom <= t.keys.top && t.grid.top >= t.app.top && t.grid.left >= t.app.left && t.grid.right <= t.app.right, `${name}: the whole grid is on screen above the keyboard (${t.grid.top} to ${t.grid.bottom}, keyboard at ${t.keys.top})`);
+    assert(t.bar.top >= t.app.top && t.bar.bottom <= t.keys.top, `${name}: the current clue is on screen`);
+    assert(Math.abs(t.grid.width - t.grid.height) <= 1 && t.grid.width >= 300, `${name}: the grid is square and a good size (${t.grid.width})`);
+    assert.equal(t.sideways, false, `${name}: nothing scrolls sideways`);
+    await shot(tablet, `${name}-dark-mid-solve`);
+    await tablet.close();
+  }
+
+  // 7. In a Quad pane: the puzzle plays inside its own pane.
+  const pane = 'section[aria-label^="Pane 2:"]';
+  await page.setViewport({ width: 1600, height: 1100, isMobile: false, hasTouch: false });
+  await page.goto(`${base}/chat/quad`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector(`${pane} select option[value="app:crossword"]`);
+  await page.select(`${pane} select`, 'app:crossword');
+  await page.waitForSelector(`${pane} [data-crossword-grid]`, { visible: true });
+  await page.click(`${pane} [data-clue="across-10"]`);
+  await waitSelected(page, '2-0');
+  await page.keyboard.type('in');
+  await waitLetter(page, '2-1', 'N');
+  const inPane = await page.evaluate((sel) => {
+    const box = (q) => document.querySelector(q).getBoundingClientRect();
+    const paneBox = box(sel), grid = box(`${sel} [data-crossword-grid]`), bar = box(`${sel} [data-crossword-active-clue]`), app = box(`${sel} [data-crossword-app]`);
+    return {
+      inside: grid.left >= paneBox.left && grid.right <= paneBox.right,
+      together: bar.top >= app.top - 1 && grid.bottom <= app.bottom + 1,
+      square: Math.abs(grid.width - grid.height) <= 1, width: grid.width,
+      noKeyboard: !document.querySelector(`${sel} [data-crossword-keyboard]`)?.checkVisibility(),
+    };
+  }, pane);
+  assert(inPane.inside && inPane.square && inPane.width >= 220, `the grid fits its pane, square (${inPane.width}px)`);
+  assert(inPane.together, 'the current clue and the whole grid show together in the pane');
+  assert(inPane.noKeyboard, 'no letter keyboard on a computer');
+  await shot(page, 'card-dark');
+
   assert.deepEqual(errors, [], `unexpected browser errors: ${errors.join('; ')}`);
   await context.close();
-  console.log('PASS chat-crossword: Apps row, typing, direction switch, arrows, Backspace, next unfinished clue, Check word, reload keeps letters, Reveal puzzle solved and saved on the server, Archive statuses, unpublished hidden and 404 for a member and Upcoming for an admin, phone on-screen keyboard and layout.');
+  console.log('PASS chat-crossword: Apps row, typing at once on opening, Enter and Tab, direction switch, arrows, Backspace, next unfinished clue, Check word, reload keeps letters, Reveal puzzle solved and saved by the database function, a second tab cannot clear or un-solve it, revealed marks from the server, Archive statuses, unpublished hidden and 404 for a member and Upcoming for an admin, phone and tablet on-screen keyboard and layout, a second member on the same browser, Clear puzzle stays cleared, load failure and Try again, Quad pane.');
 } finally {
   await browser.close();
 }

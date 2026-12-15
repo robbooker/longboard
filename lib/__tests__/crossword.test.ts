@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import examplePuzzle from "./fixtures/crossword-example.json";
 import {
+  CROSSWORD_MAX_COUNTER,
+  CROSSWORD_MAX_SECONDS,
   cleanLetters,
+  cleanRevealed,
   countFilledLetters,
   crosswordNumbering,
   emptyLetters,
+  emptyRevealed,
   formatCrosswordTime,
   formatPublishDate,
   getActiveClue,
@@ -15,8 +19,11 @@ import {
   moveByArrow,
   nextCellAfterType,
   nextUnfinishedClue,
+  parseCrosswordInt,
   pickFurtherProgress,
   progressStatus,
+  revealedSetFromString,
+  revealedStringFromSet,
   selectCell,
   solutionLetters,
   stepBackspace,
@@ -51,7 +58,6 @@ describe("validateCrossword", () => {
   });
 
   it("reports an unchecked cell", () => {
-    // 5x5 grid with a single cell at (0,0) only belonging to Across (black square below it).
     const broken: CrosswordPuzzleInput = {
       size: 5,
       grid: [
@@ -81,14 +87,12 @@ describe("validateCrossword", () => {
 
   it("reports a 2-letter word", () => {
     const broken = cloneExample();
-    // Put a black square at (0,2) so 1-Across becomes "RI" (2 letters).
     broken.grid[0] = "RI##ERAS";
     const problems = validateCrossword(broken);
     expect(problems.some((m) => /shorter than 3 letters/i.test(m))).toBe(true);
   });
 
   it("reports a disconnected white region", () => {
-    // Two separate 3x3 blocks separated by a full black row and column.
     const broken: CrosswordPuzzleInput = {
       size: 7,
       grid: [
@@ -123,7 +127,6 @@ describe("validateCrossword", () => {
 
   it("reports duplicate answers", () => {
     const broken = cloneExample();
-    // Make 20-Across and 1-Across share the same answer by altering grid + clue, or duplicate entry check.
     broken.down[0].answer = "RID";
     const problems = validateCrossword(broken);
     expect(problems.some((m) => /duplicate answer "RID"/i.test(m))).toBe(true);
@@ -154,22 +157,18 @@ describe("crosswordNumbering", () => {
 
 describe("isPublished (New York calendar date)", () => {
   it("publishes at 12:00 am New York time during EST (winter)", () => {
-    // Sunday 2026-12-20 00:00:00 EST is 2026-12-20T05:00:00Z.
     expect(isPublished("2026-12-20", new Date("2026-12-20T04:59:59Z"))).toBe(false);
     expect(isPublished("2026-12-20", new Date("2026-12-20T05:00:00Z"))).toBe(true);
   });
 
   it("publishes at 12:00 am New York time during EDT (summer)", () => {
-    // Sunday 2026-06-14 00:00:00 EDT is 2026-06-14T04:00:00Z.
     expect(isPublished("2026-06-14", new Date("2026-06-14T03:59:59Z"))).toBe(false);
     expect(isPublished("2026-06-14", new Date("2026-06-14T04:00:00Z"))).toBe(true);
   });
 
   it("handles DST transition Sundays accurately", () => {
-    // Spring forward Sunday 2026-03-08: midnight is still EST (UTC-5 -> 05:00:00Z).
     expect(isPublished("2026-03-08", new Date("2026-03-08T04:59:59Z"))).toBe(false);
     expect(isPublished("2026-03-08", new Date("2026-03-08T05:00:00Z"))).toBe(true);
-    // Fall back Sunday 2026-11-01: midnight is still EDT (UTC-4 -> 04:00:00Z).
     expect(isPublished("2026-11-01", new Date("2026-11-01T03:59:59Z"))).toBe(false);
     expect(isPublished("2026-11-01", new Date("2026-11-01T04:00:00Z"))).toBe(true);
   });
@@ -182,7 +181,7 @@ describe("isPublished (New York calendar date)", () => {
   });
 });
 
-describe("letters helpers", () => {
+describe("letters, revealed, and bounds helpers", () => {
   const grid = examplePuzzle.grid;
 
   it("builds emptyLetters with dots for white cells and # for black cells", () => {
@@ -198,13 +197,37 @@ describe("letters helpers", () => {
     const sol = solutionLetters(grid);
     const lowerWithDotsOnBlack = sol.toLowerCase().replace(/#/g, ".");
     expect(cleanLetters(grid, lowerWithDotsOnBlack)).toBe(sol);
-
-    // Wrong length
     expect(cleanLetters(grid, "ABC")).toBeNull();
-    // Invalid character
     expect(cleanLetters(grid, "1" + sol.slice(1))).toBeNull();
-    // '#' placed on a white cell
     expect(cleanLetters(grid, "#" + sol.slice(1))).toBeNull();
+  });
+
+  it("cleanRevealed validates 0/1 bitstrings and forces black squares to 0", () => {
+    const emptyRev = emptyRevealed(grid);
+    expect(emptyRev).toBe("0".repeat(64));
+    expect(cleanRevealed(grid, "")).toBe(emptyRev);
+    // Index 3 is a black square (#) -> forced to '0'; index 0 is white -> stays '1'.
+    const withBlackSet = "1001" + "0".repeat(60);
+    expect(cleanRevealed(grid, withBlackSet)).toBe("1000" + "0".repeat(60));
+    expect(cleanRevealed(grid, "102" + "0".repeat(61))).toBeNull();
+    expect(cleanRevealed(grid, "101")).toBeNull();
+
+    const set = revealedSetFromString("101" + "0".repeat(61));
+    expect([...set]).toEqual([0, 2]);
+    expect(revealedStringFromSet(grid, new Set([0, 2, 3]))).toBe("1010" + "0".repeat(60));
+  });
+
+  it("parseCrosswordInt enforces integer bounds and rejects NaN, Infinity, floats, and negatives", () => {
+    expect(parseCrosswordInt(0, CROSSWORD_MAX_SECONDS)).toBe(0);
+    expect(parseCrosswordInt(86_400, CROSSWORD_MAX_SECONDS)).toBe(86_400);
+    expect(parseCrosswordInt(86_401, CROSSWORD_MAX_SECONDS)).toBeNull();
+    expect(parseCrosswordInt(10_000, CROSSWORD_MAX_COUNTER)).toBe(10_000);
+    expect(parseCrosswordInt(10_001, CROSSWORD_MAX_COUNTER)).toBeNull();
+    expect(parseCrosswordInt(-1, CROSSWORD_MAX_COUNTER)).toBeNull();
+    expect(parseCrosswordInt(1.5, CROSSWORD_MAX_COUNTER)).toBeNull();
+    expect(parseCrosswordInt(Number.NaN, CROSSWORD_MAX_COUNTER)).toBeNull();
+    expect(parseCrosswordInt(Number.POSITIVE_INFINITY, CROSSWORD_MAX_COUNTER)).toBeNull();
+    expect(parseCrosswordInt("12", CROSSWORD_MAX_COUNTER)).toBeNull();
   });
 
   it("detects solved, full-with-mistakes, and archive status", () => {
@@ -221,35 +244,122 @@ describe("letters helpers", () => {
   });
 });
 
-describe("pickFurtherProgress", () => {
+describe("pickFurtherProgress (solved wins, otherwise most recently changed)", () => {
   const grid = examplePuzzle.grid;
   const empty = emptyLetters(grid);
+  const emptyRev = emptyRevealed(grid);
   const sol = solutionLetters(grid);
-  const oneLetter = "R" + empty.slice(1);
+  const twoLetters = "RI." + empty.slice(3);
   const threeLetters = "RID" + empty.slice(3);
 
-  it("prefers solved over unsolved regardless of side", () => {
-    const serverSolved = { letters: sol, seconds: 120, checks: 1, reveals: 0, solvedAt: "2026-12-20T12:00:00Z" };
-    const localUnsolved = { letters: threeLetters, seconds: 150, checks: 2, reveals: 0, solvedAt: null };
-    expect(pickFurtherProgress(grid, serverSolved, localUnsolved).solvedAt).toBe("2026-12-20T12:00:00Z");
-
-    const localSolved = { letters: sol, seconds: 90, checks: 0, reveals: 1, solvedAt: "2026-12-20T12:01:00Z" };
-    const serverUnsolved = { letters: oneLetter, seconds: 100, checks: 2, reveals: 0, solvedAt: null };
-    const picked = pickFurtherProgress(grid, serverUnsolved, localSolved);
+  it("prefers solved over unsolved even if the unsolved copy has a newer timestamp", () => {
+    const serverSolved = {
+      letters: sol,
+      revealed: emptyRev,
+      seconds: 120,
+      checks: 1,
+      reveals: 0,
+      solvedAt: "2026-12-20T12:00:00Z",
+      updatedAt: "2026-12-20T12:00:00Z",
+    };
+    const localNewerUnsolved = {
+      letters: empty,
+      revealed: emptyRev,
+      seconds: 150,
+      checks: 2,
+      reveals: 0,
+      solvedAt: null,
+      changedAt: "2026-12-20T12:05:00Z",
+    };
+    const picked = pickFurtherProgress(grid, serverSolved, localNewerUnsolved);
+    expect(picked.solvedAt).toBe("2026-12-20T12:00:00Z");
     expect(picked.letters).toBe(sol);
-    expect(picked.seconds).toBe(100);
-    expect(picked.checks).toBe(2);
-    expect(picked.reveals).toBe(1);
+    expect(picked.seconds).toBe(120);
+
+    const localSolved = {
+      letters: sol,
+      revealed: emptyRev,
+      seconds: 90,
+      checks: 0,
+      reveals: 1,
+      solvedAt: "2026-12-20T12:01:00Z",
+      changedAt: "2026-12-20T12:01:00Z",
+    };
+    const serverUnsolved = {
+      letters: threeLetters,
+      revealed: emptyRev,
+      seconds: 100,
+      checks: 2,
+      reveals: 0,
+      solvedAt: null,
+      updatedAt: "2026-12-20T12:02:00Z",
+    };
+    const pickedLocal = pickFurtherProgress(grid, serverUnsolved, localSolved);
+    expect(pickedLocal.letters).toBe(sol);
+    expect(pickedLocal.seconds).toBe(100);
+    expect(pickedLocal.checks).toBe(2);
+    expect(pickedLocal.reveals).toBe(1);
   });
 
-  it("otherwise prefers whichever side has more filled cells while keeping max counters", () => {
-    const server = { letters: oneLetter, seconds: 50, checks: 2, reveals: 0, solvedAt: null };
-    const local = { letters: threeLetters, seconds: 40, checks: 1, reveals: 1, solvedAt: null };
-    const picked = pickFurtherProgress(grid, server, local);
-    expect(picked.letters).toBe(threeLetters);
-    expect(picked.seconds).toBe(50);
-    expect(picked.checks).toBe(2);
-    expect(picked.reveals).toBe(1);
+  it("uses the most recently changed copy so Clear puzzle and deletions are not undone", () => {
+    const serverOlder = {
+      letters: threeLetters,
+      revealed: "100" + "0".repeat(61),
+      seconds: 50,
+      checks: 2,
+      reveals: 1,
+      solvedAt: null,
+      updatedAt: "2026-12-20T12:00:00Z",
+    };
+    // Clear puzzle happened locally after server save: 0 letters but newer changedAt.
+    const localCleared = {
+      letters: empty,
+      revealed: emptyRev,
+      seconds: 55,
+      checks: 2,
+      reveals: 1,
+      solvedAt: null,
+      changedAt: "2026-12-20T12:01:00Z",
+    };
+    const pickedClear = pickFurtherProgress(grid, serverOlder, localCleared);
+    expect(pickedClear.letters).toBe(empty);
+    expect(pickedClear.revealed).toBe(emptyRev);
+    expect(pickedClear.seconds).toBe(55);
+
+    // Deleting a letter locally (2 letters) with newer changedAt beats older server copy (3 letters).
+    const localDeleted = {
+      letters: twoLetters,
+      revealed: emptyRev,
+      seconds: 52,
+      checks: 2,
+      reveals: 1,
+      solvedAt: null,
+      changedAt: "2026-12-20T12:00:30Z",
+    };
+    expect(pickFurtherProgress(grid, serverOlder, localDeleted).letters).toBe(twoLetters);
+
+    // Conversely, a newer server edit (2 letters) beats an older local copy (3 letters).
+    const serverNewer = {
+      letters: twoLetters,
+      revealed: emptyRev,
+      seconds: 60,
+      checks: 2,
+      reveals: 1,
+      solvedAt: null,
+      updatedAt: "2026-12-20T12:02:00Z",
+    };
+    const localOlder = {
+      letters: threeLetters,
+      revealed: emptyRev,
+      seconds: 40,
+      checks: 1,
+      reveals: 0,
+      solvedAt: null,
+      changedAt: "2026-12-20T12:00:00Z",
+    };
+    const pickedServer = pickFurtherProgress(grid, serverNewer, localOlder);
+    expect(pickedServer.letters).toBe(twoLetters);
+    expect(pickedServer.seconds).toBe(60);
   });
 });
 
@@ -257,19 +367,24 @@ describe("keyboard navigation pure functions", () => {
   const puzzle = cloneExample();
   const empty = emptyLetters(puzzle.grid);
 
+  it("initialSelection picks the first empty cell of 1 Across", () => {
+    expect(initialSelection(puzzle, empty)).toEqual({ row: 0, col: 0, direction: "across" });
+    const firstFilled = "R" + empty.slice(1);
+    expect(initialSelection(puzzle, firstFilled)).toEqual({ row: 0, col: 1, direction: "across" });
+    const allOneAcrossFilled = "RID" + empty.slice(3);
+    expect(initialSelection(puzzle, allOneAcrossFilled)).toEqual({ row: 0, col: 0, direction: "across" });
+  });
+
   it("selectCell selects white cells, switches direction on re-tap, and ignores black squares", () => {
     const first = initialSelection(puzzle)!;
     expect(first).toEqual({ row: 0, col: 0, direction: "across" });
-    // Re-tap toggles direction.
     expect(selectCell(puzzle.grid, first, 0, 0)).toEqual({ row: 0, col: 0, direction: "down" });
-    // Black square (0, 3) is ignored.
     expect(selectCell(puzzle.grid, first, 0, 3)).toEqual(first);
-    // Space toggles direction too.
     expect(toggleDirection(puzzle.grid, first)).toEqual({ row: 0, col: 0, direction: "down" });
   });
 
   it("nextCellAfterType steps through a word and jumps to the next unfinished clue when finished", () => {
-    let sel = initialSelection(puzzle)!; // 1 Across: RID at (0,0)..(0,2)
+    let sel = initialSelection(puzzle)!;
     let letters = "R" + empty.slice(1);
     sel = nextCellAfterType(puzzle, sel, letters, true);
     expect(sel).toEqual({ row: 0, col: 1, direction: "across" });
@@ -280,19 +395,15 @@ describe("keyboard navigation pure functions", () => {
 
     letters = "RID" + empty.slice(3);
     sel = nextCellAfterType(puzzle, sel, letters, true);
-    // Word 1 Across finished -> jumps to 4 Across at (0,4)!
     expect(sel).toEqual({ row: 0, col: 4, direction: "across" });
     expect(getActiveClue(puzzle, sel)?.num).toBe(4);
   });
 
   it("moveByArrow switches direction first when pressing perpendicular to current direction", () => {
     const start = { row: 0, col: 0, direction: "across" as const };
-    // ArrowDown while moving across switches to down on the same square first.
     const switched = moveByArrow(puzzle.grid, start, "ArrowDown");
     expect(switched).toEqual({ row: 0, col: 0, direction: "down" });
-    // Pressing ArrowDown again moves to row 1.
     expect(moveByArrow(puzzle.grid, switched, "ArrowDown")).toEqual({ row: 1, col: 0, direction: "down" });
-    // Pressing ArrowRight along across skips black square (0,3) to (0,4).
     expect(moveByArrow(puzzle.grid, { row: 0, col: 2, direction: "across" }, "ArrowRight")).toEqual({
       row: 0,
       col: 4,
@@ -302,12 +413,10 @@ describe("keyboard navigation pure functions", () => {
 
   it("stepBackspace clears filled cells in place and steps back from empty cells", () => {
     const letters = "R." + empty.slice(2);
-    // On filled cell (0,0), clears (0,0) and stays.
     expect(stepBackspace(puzzle, { row: 0, col: 0, direction: "across" }, letters)).toEqual({
       selection: { row: 0, col: 0, direction: "across" },
       clearIndex: 0,
     });
-    // On empty cell (0,1), steps back to (0,0) and clears it.
     expect(stepBackspace(puzzle, { row: 0, col: 1, direction: "across" }, letters)).toEqual({
       selection: { row: 0, col: 0, direction: "across" },
       clearIndex: 0,
@@ -319,10 +428,8 @@ describe("keyboard navigation pure functions", () => {
     const next = stepClue(puzzle, start, 1);
     expect(next).toEqual({ row: 0, col: 4, direction: "across" });
     const prev = stepClue(puzzle, start, -1);
-    // Wraps to last Down clue (17 Down at row 5, col 7).
     expect(prev).toEqual({ row: 5, col: 7, direction: "down" });
 
-    // If 4 Across is already filled, nextUnfinishedClue from 1 Across skips to 8 Across at (1,0).
     const withFourFilled = "RID#ERAS" + empty.slice(8);
     expect(nextUnfinishedClue(puzzle, start, withFourFilled)).toEqual({
       row: 1,

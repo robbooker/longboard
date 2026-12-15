@@ -1,4 +1,5 @@
 -- Rollback for 20270102120000_chat_crosswords.sql.
+drop function if exists public.chat_crossword_save(uuid, uuid, text, int, int, int, text, boolean);
 drop table if exists public.chat_crossword_progress;
 drop table if exists public.chat_crosswords;
 
