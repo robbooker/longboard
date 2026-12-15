@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { emptyChatActivity, type ChatActivity } from "@/lib/chatActivity";
 import { composeStageEndedNotice, composeStageLiveNotice, STAGE_NOTICE_STORED_AUTHOR } from "@/lib/chatStageNotice";
 import {
@@ -8,6 +8,7 @@ import {
   enqueueToasts,
   initialToastSeenState,
   resolveToastPreferences,
+  saveToastPreference,
   validToastPreferencePatch,
   type ToastPreferences,
 } from "@/lib/chatToasts";
@@ -79,6 +80,40 @@ describe("toast preferences and validation", () => {
     ]) {
       expect(validToastPreferencePatch(invalid), JSON.stringify(invalid)).toBeNull();
     }
+  });
+});
+
+describe("saveToastPreference", () => {
+  it("POSTs the expected request to /api/chat/activity and returns true on 200", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+
+    const okMentions = await saveToastPreference("mentions", true, fetchMock);
+    expect(okMentions).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith("/api/chat/activity", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "toastPreferences", mentions: true }),
+    });
+
+    const okWebinar = await saveToastPreference("webinar", false, fetchMock);
+    expect(okWebinar).toBe(true);
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/chat/activity", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "toastPreferences", webinar: false }),
+    });
+  });
+
+  it("returns false on non-2xx responses such as 500", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response("server error", { status: 500 }));
+    await expect(saveToastPreference("mentions", true, fetchMock)).resolves.toBe(false);
+  });
+
+  it("returns false when fetch rejects", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => {
+      throw new Error("network down");
+    });
+    await expect(saveToastPreference("webinar", false, fetchMock)).resolves.toBe(false);
   });
 });
 

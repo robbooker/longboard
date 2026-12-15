@@ -1,5 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { CHAT_PALETTES, CHAT_THEME_VALUES, type ChatLook, type ChatTheme } from "@/lib/chatTheme";
+import { TOAST_KINDS, type ToastKind } from "@/lib/chatToasts";
 import { CHAT_ROOMS, type ChatRoom } from "@/lib/publicChat";
 
 export const CHAT_HELPER_VIEWS = [
@@ -70,6 +71,14 @@ export const CHAT_HELPER_PAGES = [
 export type ChatHelperPageId = (typeof CHAT_HELPER_PAGES)[number]["id"];
 const PAGE_IDS = CHAT_HELPER_PAGES.map((page) => page.id) as readonly ChatHelperPageId[];
 
+export const CHAT_HELPER_POPUP_ALERT_STATES = ["on", "off"] as const;
+export type ChatHelperPopupAlertState = (typeof CHAT_HELPER_POPUP_ALERT_STATES)[number];
+
+const POPUP_ALERT_DESCRIPTIONS: Partial<Record<ToastKind, string>> = {
+  mentions: "a pop-up inside the app for mentions and DMs from other rooms",
+  webinar: "a pop-up inside the app when a webinar goes live",
+};
+
 export type HelperParamSchema =
   | {
       type: "enum";
@@ -85,6 +94,7 @@ export type HelperParamSchema =
 export type HelperActionParamsById = {
   open_view: { view: ChatHelperViewId };
   set_theme: { theme: ChatLook };
+  set_popup_alert: { alert: ToastKind; on: ChatHelperPopupAlertState };
   open_room: { room: ChatHelperRoomSlug };
   open_settings: { panel: ChatHelperSettingsPanel };
   open_search: Record<string, never>;
@@ -106,6 +116,9 @@ export type HelperActionSpec<Id extends HelperActionId = HelperActionId> = {
 
 const themeDescriptionList = CHAT_HELPER_THEMES.map((t) => `${t.id} (${t.label}, ${t.tone})`).join(", ");
 const roomDescriptionList = CHAT_HELPER_ROOMS.map((r) => `${r.slug} (${r.label})`).join(", ");
+const popupAlertDescriptionList = TOAST_KINDS.map((kind) =>
+  POPUP_ALERT_DESCRIPTIONS[kind] ? `${kind} (${POPUP_ALERT_DESCRIPTIONS[kind]})` : kind,
+).join(", ");
 
 export const CHAT_HELPER_CATALOG: ReadonlyArray<HelperActionSpec> = [
   {
@@ -131,6 +144,24 @@ export const CHAT_HELPER_CATALOG: ReadonlyArray<HelperActionSpec> = [
         type: "enum",
         values: THEME_IDS,
         description: "Theme or colour combination id.",
+      },
+    },
+    confirm: true,
+  },
+  {
+    id: "set_popup_alert",
+    title: "Change pop-up alerts",
+    description: `Turn an in-app pop-up (toast) alert on or off while the chat app is open. Available alerts: ${popupAlertDescriptionList}. These are in-app pop-ups only, different from phone notifications (use open_settings with panel notifications for phone notifications).`,
+    params: {
+      alert: {
+        type: "enum",
+        values: TOAST_KINDS,
+        description: `Which in-app pop-up alert to change: ${popupAlertDescriptionList}.`,
+      },
+      on: {
+        type: "enum",
+        values: CHAT_HELPER_POPUP_ALERT_STATES,
+        description: "Set to on to turn the pop-up alert on, or off to turn it off.",
       },
     },
     confirm: true,
@@ -270,6 +301,16 @@ export function formatHelperActionLabel<Id extends HelperActionId>(
       const theme = (params as HelperActionParamsById["set_theme"]).theme;
       return `Switch theme to ${themeLabel(theme)}`;
     }
+    case "set_popup_alert": {
+      const { alert, on } = params as HelperActionParamsById["set_popup_alert"];
+      if (alert === "mentions") {
+        return `Turn ${on} pop-up alerts for mentions and DMs from other rooms`;
+      }
+      if (alert === "webinar") {
+        return `Turn ${on} the pop-up alert for a webinar going live`;
+      }
+      return `Turn ${on} pop-up alerts for ${alert}`;
+    }
     case "open_room": {
       const room = (params as HelperActionParamsById["open_room"]).room;
       return `Open ${roomLabel(room)}`;
@@ -307,6 +348,16 @@ export function formatHelperDoneMessage<Id extends HelperActionId>(
       const theme = (params as HelperActionParamsById["set_theme"]).theme;
       return `Done. Your theme is now ${themeLabel(theme)}.`;
     }
+    case "set_popup_alert": {
+      const { alert, on } = params as HelperActionParamsById["set_popup_alert"];
+      if (alert === "mentions") {
+        return `Done. Pop-up alerts for mentions and DMs from other rooms are now ${on}.`;
+      }
+      if (alert === "webinar") {
+        return `Done. The pop-up alert for a webinar going live is now ${on}.`;
+      }
+      return `Done. Pop-up alerts for ${alert} are now ${on}.`;
+    }
     case "open_room": {
       const room = (params as HelperActionParamsById["open_room"]).room;
       return `Done. You are now in ${roomLabel(room)}.`;
@@ -334,11 +385,20 @@ export type HelperValidationResult =
   | { ok: true; proposal: HelperProposal }
   | { ok: false; reason: string };
 
+export type HelperValidationOptions = {
+  allowedRooms?: readonly string[];
+};
+
 /**
  * Validates an action id and params strictly against the catalog schema.
  * Rejects unknown action ids, missing required params, invalid enum/string values, and extra keys.
+ * When `options.allowedRooms` is given, rejects `open_room` calls outside that list.
  */
-export function validateHelperAction(actionId: unknown, rawParams: unknown): HelperValidationResult {
+export function validateHelperAction(
+  actionId: unknown,
+  rawParams: unknown,
+  options?: HelperValidationOptions,
+): HelperValidationResult {
   if (typeof actionId !== "string") return { ok: false, reason: "invalid_action_id" };
   const spec = CATALOG_BY_ID.get(actionId);
   if (!spec) return { ok: false, reason: "unknown_action_id" };
@@ -386,6 +446,12 @@ export function validateHelperAction(actionId: unknown, rawParams: unknown): Hel
 
   const typedId = spec.id;
   const typedParams = cleanParams as HelperActionParamsById[typeof typedId];
+  if (typedId === "open_room" && options?.allowedRooms !== undefined) {
+    const room = (typedParams as HelperActionParamsById["open_room"]).room;
+    if (!options.allowedRooms.includes(room)) {
+      return { ok: false, reason: "room_not_allowed" };
+    }
+  }
   return {
     ok: true,
     proposal: {
@@ -401,7 +467,10 @@ export function validateHelperAction(actionId: unknown, rawParams: unknown): Hel
  * actions, builds each choice's label from formatHelperActionLabel (never from the model), and
  * returns 2 to 6 valid choices (or null if fewer than 2 remain).
  */
-export function validateHelperChoices(rawInput: unknown): HelperChoice[] | null {
+export function validateHelperChoices(
+  rawInput: unknown,
+  options?: HelperValidationOptions,
+): HelperChoice[] | null {
   if (!isPlainObject(rawInput)) return null;
   const keys = Object.keys(rawInput);
   if (keys.length !== 1 || keys[0] !== "choices") return null;
@@ -415,7 +484,7 @@ export function validateHelperChoices(rawInput: unknown): HelperChoice[] | null 
     const itemKeys = Object.keys(item);
     // Ignore any model-supplied label and reject unexpected keys; the server always builds the label.
     if (itemKeys.some((k) => k !== "actionId" && k !== "params" && k !== "label")) continue;
-    const checked = validateHelperAction(item.actionId, item.params);
+    const checked = validateHelperAction(item.actionId, item.params, options);
     if (!checked.ok) continue;
     const dedupeKey = `${checked.proposal.actionId}:${JSON.stringify(checked.proposal.params)}`;
     if (seen.has(dedupeKey)) continue;
@@ -431,9 +500,41 @@ export function validateHelperChoices(rawInput: unknown): HelperChoice[] | null 
   return valid.length >= HELPER_CHOICES_MIN ? valid : null;
 }
 
-/** Renders the catalog plus offer_choices as Anthropic Messages API tools. */
-export function buildHelperTools(): Anthropic.Tool[] {
-  const actionTools: Anthropic.Tool[] = CHAT_HELPER_CATALOG.map((spec) => {
+/**
+ * Renders the catalog plus offer_choices as Anthropic Messages API tools.
+ * When `allowedRooms` is provided, `open_room` lists only rooms in that list (never `admins`),
+ * and `open_room` is omitted entirely if the member has no accessible rooms.
+ */
+export function buildHelperTools(allowedRooms?: readonly string[]): Anthropic.Tool[] {
+  const roomsForMember =
+    allowedRooms === undefined
+      ? CHAT_HELPER_ROOMS
+      : CHAT_HELPER_ROOMS.filter((room) => allowedRooms.includes(room.slug));
+
+  const actionTools: Anthropic.Tool[] = [];
+  for (const spec of CHAT_HELPER_CATALOG) {
+    if (spec.id === "open_room") {
+      if (roomsForMember.length === 0) continue;
+      const memberRoomSlugs = roomsForMember.map((room) => room.slug);
+      const memberRoomList = roomsForMember.map((room) => `${room.slug} (${room.label})`).join(", ");
+      actionTools.push({
+        name: spec.id,
+        description: `Switch to a chat room by slug. Only rooms the member has access to will open. Rooms: ${memberRoomList}.`,
+        input_schema: {
+          type: "object",
+          properties: {
+            room: {
+              type: "string",
+              enum: [...memberRoomSlugs],
+              description: spec.params.room.description,
+            },
+          },
+          required: ["room"],
+          additionalProperties: false,
+        },
+      });
+      continue;
+    }
     const properties: Record<string, Record<string, unknown>> = {};
     const required = Object.keys(spec.params);
     for (const [name, schema] of Object.entries(spec.params)) {
@@ -442,7 +543,7 @@ export function buildHelperTools(): Anthropic.Tool[] {
           ? { type: "string", enum: [...schema.values], description: schema.description }
           : { type: "string", maxLength: schema.maxLength, description: schema.description };
     }
-    return {
+    actionTools.push({
       name: spec.id,
       description: spec.description,
       input_schema: {
@@ -451,8 +552,8 @@ export function buildHelperTools(): Anthropic.Tool[] {
         required,
         additionalProperties: false,
       },
-    };
-  });
+    });
+  }
 
   const offerChoicesTool: Anthropic.Tool = {
     name: OFFER_CHOICES_TOOL_NAME,
@@ -471,7 +572,7 @@ export function buildHelperTools(): Anthropic.Tool[] {
             properties: {
               actionId: {
                 type: "string",
-                enum: [...CHAT_HELPER_ACTION_IDS],
+                enum: actionTools.map((tool) => tool.name),
                 description: "Catalog action id to run when the member clicks this button.",
               },
               params: {
@@ -507,6 +608,7 @@ export type HelperActionContext = {
   showFaq?: boolean;
   openView: (view: ChatHelperViewId, path: string) => void;
   setTheme: (look: ChatLook) => void;
+  setPopupAlert: (alert: ToastKind, on: boolean) => Promise<boolean>;
   openRoom: (room: ChatRoom) => void;
   openSettings: (panel: ChatHelperSettingsPanel) => boolean;
   openSearch: () => boolean;
@@ -520,11 +622,11 @@ export type HelperActionContext = {
  * Single client-side executor mapping validated catalog actions to real chat UI handlers.
  * Always re-validates inputs and checks room/feature access before running anything.
  */
-export function runHelperAction(
+export async function runHelperAction(
   id: unknown,
   params: unknown,
   ctx: HelperActionContext,
-): HelperActionResult {
+): Promise<HelperActionResult> {
   const checked = validateHelperAction(id, params);
   if (!checked.ok) {
     return { ok: false, message: "That action is not available." };
@@ -546,6 +648,21 @@ export function runHelperAction(
       const theme = (validParams as HelperActionParamsById["set_theme"]).theme;
       ctx.setTheme(theme);
       return { ok: true, message: formatHelperDoneMessage("set_theme", { theme }) };
+    }
+    case "set_popup_alert": {
+      const { alert, on } = validParams as HelperActionParamsById["set_popup_alert"];
+      if (ctx.hasAccount !== true) {
+        return { ok: false, message: "Sign in to manage pop-up alerts." };
+      }
+      try {
+        const saved = await ctx.setPopupAlert(alert, on === "on");
+        if (!saved) {
+          return { ok: false, message: "I could not change that setting. Please try again." };
+        }
+        return { ok: true, message: formatHelperDoneMessage("set_popup_alert", { alert, on }) };
+      } catch {
+        return { ok: false, message: "I could not change that setting. Please try again." };
+      }
     }
     case "open_room": {
       const room = (validParams as HelperActionParamsById["open_room"]).room;

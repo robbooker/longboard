@@ -14,13 +14,25 @@ import {
   runHelperAction,
   type HelperActionContext,
   type HelperActionId,
+  type HelperActionParamsById,
   type HelperChoice,
   type HelperProposal,
 } from "@/lib/chatHelperActions";
+import {
+  buildHelperPayloadMessages,
+  CHAT_HELPER_CLIENT_TIMEOUT_MS,
+  classifyHelperFailure,
+  shouldRefocusHelperInput,
+  type ChatHelperClientErrorCode,
+  type ChatHelperFailureInfo,
+  type ChatHelperRequestMessage,
+} from "@/lib/chatHelperRetry";
+import type { ToastKind } from "@/lib/chatToasts";
+import { useOptionalSharedChatActivity } from "./ChatActivityContext";
 import styles from "./ChatHelper.module.css";
 
 type ProposalState = HelperProposal & {
-  status: "pending" | "accepted" | "declined";
+  status: "pending" | "running" | "accepted" | "declined";
   result?: string;
   ok?: boolean;
 };
@@ -30,6 +42,7 @@ type HelperTurn =
       id: number;
       role: "user";
       text: string;
+      failed?: boolean;
     }
   | {
       id: number;
@@ -37,6 +50,7 @@ type HelperTurn =
       text: string;
       proposals: ProposalState[];
       choices?: HelperChoice[];
+      choiceRunning?: boolean;
       chosenIndex?: number;
       choiceResult?: string;
       choiceOk?: boolean;
@@ -44,17 +58,22 @@ type HelperTurn =
 
 type ApiReply =
   | { ok: true; text: string; proposals: HelperProposal[]; choices?: HelperChoice[] }
-  | { ok: false; error: "busy" | "limit" | "unavailable" };
+  | { ok: false; error: ChatHelperClientErrorCode };
+
+type FailedAttemptState = {
+  attemptId: number;
+  turnId: number;
+  messages: readonly ChatHelperRequestMessage[];
+  text: string;
+  retryable: boolean;
+};
 
 const MAX_HISTORY_MESSAGES = 12;
 const MAX_INPUT_LENGTH = 500;
 const SHEET_MEDIA = "(max-width: 640px)";
-
-function errorTextFor(code: "busy" | "limit" | "unavailable"): string {
-  if (code === "busy") return "The helper is busy right now. Please try again in a moment.";
-  if (code === "limit") return "You have reached the helper limit for now. Please try again later.";
-  return "The helper is unavailable right now. Please try again later.";
-}
+const POPUP_REFRESH_HOLD_MS = 10_000;
+const WORKING_DELAY_MS = 150;
+const ACTION_ERROR_TEXT = "I could not do that. Please try again.";
 
 function actionOpensDialog(actionId: HelperActionId): boolean {
   return actionId === "open_settings" || actionId === "open_quick_switcher";
@@ -76,17 +95,55 @@ export default function ChatHelper({
   const [turns, setTurns] = useState<HelperTurn[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [failedAttempt, setFailedAttempt] = useState<FailedAttemptState | null>(null);
   const [narrow, setNarrow] = useState(false);
   const [desktopStyle, setDesktopStyle] = useState<CSSProperties | undefined>(undefined);
   const [sheetStyle, setSheetStyle] = useState<CSSProperties | undefined>(undefined);
 
   const nextId = useRef(1);
+  const attemptIdRef = useRef(0);
+  const panelRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
+  const runningActionsRef = useRef(new Set<string>());
+  const workingTimersRef = useRef(new Set<number>());
+  const popupHoldRef = useRef<{
+    alert: ToastKind;
+    expected: boolean;
+    timer: number;
+    wantLists: (wanted: boolean) => void;
+  } | null>(null);
+  const [popupHoldVersion, setPopupHoldVersion] = useState(0);
+  const sharedActivity = useOptionalSharedChatActivity();
   const headingId = useId();
   const isSheet = phone || narrow;
+
+  const releasePopupHold = useCallback(() => {
+    const hold = popupHoldRef.current;
+    if (!hold) return;
+    popupHoldRef.current = null;
+    window.clearTimeout(hold.timer);
+    hold.wantLists(false);
+  }, []);
+
+  const startPopupHold = useCallback(
+    (alert: ToastKind, expected: boolean) => {
+      if (!sharedActivity) return;
+      // Release any previous hold first so every wantLists(true) matches exactly one wantLists(false).
+      releasePopupHold();
+      const wantListsFn = sharedActivity.wantLists;
+      wantListsFn(true);
+      const timer = window.setTimeout(() => {
+        releasePopupHold();
+      }, POPUP_REFRESH_HOLD_MS);
+      popupHoldRef.current = { alert, expected, timer, wantLists: wantListsFn };
+      setPopupHoldVersion((version) => version + 1);
+    },
+    [sharedActivity, releasePopupHold],
+  );
 
   const closePanel = useCallback(() => {
     onClose();
@@ -173,34 +230,76 @@ export default function ChatHelper({
     if (!open) return;
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [open, turns, busy, error]);
+  }, [open, turns, busy, failedAttempt]);
 
   useEffect(() => {
+    const hold = popupHoldRef.current;
+    if (!hold) return;
+    if (sharedActivity?.data.toastPreferences?.[hold.alert] === hold.expected) {
+      releasePopupHold();
+    }
+  }, [sharedActivity?.data, popupHoldVersion, releasePopupHold]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const workingTimers = workingTimersRef.current;
     return () => {
+      mountedRef.current = false;
       abortRef.current?.abort();
+      for (const timer of workingTimers) {
+        window.clearTimeout(timer);
+      }
+      workingTimers.clear();
+      releasePopupHold();
     };
-  }, []);
+  }, [releasePopupHold]);
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (busy) return;
-    const text = draft.trim().slice(0, MAX_INPUT_LENGTH);
-    if (!text) return;
-
-    const userTurn: HelperTurn = { id: nextId.current++, role: "user", text };
-    const nextTurns = [...turns, userTurn];
-    setTurns(nextTurns);
-    setDraft("");
-    setError("");
+  async function sendHelperRequest(
+    turnId: number,
+    payloadMessages: readonly ChatHelperRequestMessage[],
+    fromRetry: boolean,
+  ) {
+    const attemptId = ++attemptIdRef.current;
+    const startedOnRetryButton =
+      fromRetry && typeof document !== "undefined" && document.activeElement === retryButtonRef.current;
     setBusy(true);
-
-    const payloadMessages = nextTurns
-      .slice(-MAX_HISTORY_MESSAGES)
-      .map((turn) => ({ role: turn.role, text: turn.text.slice(0, MAX_INPUT_LENGTH) }));
 
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, CHAT_HELPER_CLIENT_TIMEOUT_MS);
+
+    const readFocusState = () => {
+      const active = typeof document !== "undefined" ? document.activeElement : null;
+      const activeInsidePanel = Boolean(active && panelRef.current?.contains(active));
+      const activeLostToBody = !active || active === document.body;
+      const wasOnRetryButton =
+        startedOnRetryButton && (active === retryButtonRef.current || activeLostToBody);
+      return { activeInsidePanel, wasOnRetryButton };
+    };
+
+    const applyFailure = (failure: ChatHelperFailureInfo) => {
+      const { wasOnRetryButton } = readFocusState();
+      setTurns((current) =>
+        current.map((turn) =>
+          turn.id === turnId && turn.role === "user" ? { ...turn, failed: true } : turn,
+        ),
+      );
+      setFailedAttempt({
+        attemptId,
+        turnId,
+        messages: payloadMessages,
+        text: failure.text,
+        retryable: failure.retryable,
+      });
+      if (failure.retryable && wasOnRetryButton && mountedRef.current) {
+        retryButtonRef.current?.focus();
+      }
+    };
 
     try {
       const response = await fetch("/api/chat/helper", {
@@ -210,13 +309,24 @@ export default function ChatHelper({
         signal: controller.signal,
       });
       const data = (await response.json().catch(() => null)) as ApiReply | null;
-      if (controller.signal.aborted) return;
+      if (!mountedRef.current) return;
+      if (controller.signal.aborted && !timedOut) return;
+      if (timedOut) {
+        applyFailure(classifyHelperFailure({ kind: "timeout" }));
+        return;
+      }
       if (!response.ok || !data || !data.ok) {
-        const code = data && !data.ok ? data.error : "unavailable";
-        setError(errorTextFor(code));
+        applyFailure(
+          classifyHelperFailure({
+            kind: "response",
+            status: response.status,
+            errorCode: data && !data.ok ? data.error : undefined,
+          }),
+        );
         return;
       }
 
+      const { activeInsidePanel, wasOnRetryButton } = readFocusState();
       const assistantTurn: HelperTurn = {
         id: nextId.current++,
         role: "assistant",
@@ -227,47 +337,144 @@ export default function ChatHelper({
         })),
         choices: data.choices,
       };
-      setTurns((current) => [...current, assistantTurn]);
-    } catch {
-      if (!controller.signal.aborted) {
-        setError(errorTextFor("unavailable"));
+      setTurns((current) => [
+        ...current.map((turn) =>
+          turn.id === turnId && turn.role === "user" ? { ...turn, failed: false } : turn,
+        ),
+        assistantTurn,
+      ]);
+      setFailedAttempt(null);
+      if (mountedRef.current && shouldRefocusHelperInput({ activeInsidePanel, wasOnRetryButton })) {
+        inputRef.current?.focus();
       }
+    } catch {
+      if (!mountedRef.current) return;
+      if (controller.signal.aborted && !timedOut) return;
+      applyFailure(classifyHelperFailure({ kind: timedOut ? "timeout" : "network" }));
     } finally {
-      if (!controller.signal.aborted) {
+      window.clearTimeout(timeoutId);
+      if (abortRef.current === controller) abortRef.current = null;
+      if (mountedRef.current && (!controller.signal.aborted || timedOut)) {
         setBusy(false);
       }
     }
   }
 
-  function runWithFocus(actionId: HelperActionId, params: unknown) {
-    const opensDialog = actionOpensDialog(actionId);
-    if (opensDialog) inputRef.current?.focus();
-    const result = runHelperAction(actionId, params, context);
-    if (!opensDialog) inputRef.current?.focus();
-    return result;
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    const text = draft.trim().slice(0, MAX_INPUT_LENGTH);
+    if (!text) return;
+
+    const userTurnId = nextId.current++;
+    const userTurn: HelperTurn = { id: userTurnId, role: "user", text };
+    const nextTurns = [...turns, userTurn];
+    const payloadMessages = buildHelperPayloadMessages(
+      nextTurns,
+      MAX_HISTORY_MESSAGES,
+      MAX_INPUT_LENGTH,
+    );
+    setTurns(nextTurns);
+    setDraft("");
+    setFailedAttempt(null);
+
+    await sendHelperRequest(userTurnId, payloadMessages, false);
   }
 
-  function acceptProposal(turnId: number, proposalIndex: number) {
+  async function handleRetry() {
+    if (busy || !failedAttempt || !failedAttempt.retryable) return;
+    await sendHelperRequest(failedAttempt.turnId, failedAttempt.messages, true);
+  }
+
+  async function runWithFocus(actionId: HelperActionId, params: unknown) {
+    const opensDialog = actionOpensDialog(actionId);
+    if (opensDialog) inputRef.current?.focus();
+    try {
+      // Runs synchronously up to the first await so popup blockers allow pop-out actions.
+      const result = await runHelperAction(actionId, params, context);
+      if (mountedRef.current && actionId === "set_popup_alert" && result.ok) {
+        const { alert, on } = params as HelperActionParamsById["set_popup_alert"];
+        startPopupHold(alert, on === "on");
+      }
+      return result;
+    } finally {
+      if (!opensDialog && mountedRef.current) inputRef.current?.focus();
+    }
+  }
+
+  async function acceptProposal(turnId: number, proposalIndex: number) {
     const turn = turns.find((item) => item.id === turnId);
     if (!turn || turn.role !== "assistant") return;
     const proposal = turn.proposals[proposalIndex];
     if (!proposal || proposal.status !== "pending") return;
 
-    // Run synchronously inside the click handler so popup blockers allow pop-out actions.
-    const result = runWithFocus(proposal.actionId, proposal.params);
-    setTurns((current) =>
-      current.map((item) => {
-        if (item.id !== turnId || item.role !== "assistant") return item;
-        return {
-          ...item,
-          proposals: item.proposals.map((p, idx) =>
-            idx === proposalIndex
-              ? { ...p, status: "accepted", result: result.message, ok: result.ok }
-              : p,
-          ),
-        };
-      }),
-    );
+    const runKey = `p:${turnId}:${proposalIndex}`;
+    if (runningActionsRef.current.has(runKey)) return;
+    runningActionsRef.current.add(runKey);
+
+    let finished = false;
+    const workingTimer = window.setTimeout(() => {
+      workingTimersRef.current.delete(workingTimer);
+      if (finished || !mountedRef.current) return;
+      setTurns((current) =>
+        current.map((item) => {
+          if (item.id !== turnId || item.role !== "assistant") return item;
+          return {
+            ...item,
+            proposals: item.proposals.map((p, idx) =>
+              idx === proposalIndex
+                ? { ...p, status: "running", result: undefined, ok: undefined }
+                : p,
+            ),
+          };
+        }),
+      );
+    }, WORKING_DELAY_MS);
+    workingTimersRef.current.add(workingTimer);
+
+    try {
+      const result = await runWithFocus(proposal.actionId, proposal.params);
+      finished = true;
+      window.clearTimeout(workingTimer);
+      workingTimersRef.current.delete(workingTimer);
+      if (!mountedRef.current) return;
+      setTurns((current) =>
+        current.map((item) => {
+          if (item.id !== turnId || item.role !== "assistant") return item;
+          return {
+            ...item,
+            proposals: item.proposals.map((p, idx) =>
+              idx === proposalIndex
+                ? { ...p, status: "accepted", result: result.message, ok: result.ok }
+                : p,
+            ),
+          };
+        }),
+      );
+    } catch {
+      finished = true;
+      window.clearTimeout(workingTimer);
+      workingTimersRef.current.delete(workingTimer);
+      if (!mountedRef.current) return;
+      setTurns((current) =>
+        current.map((item) => {
+          if (item.id !== turnId || item.role !== "assistant") return item;
+          return {
+            ...item,
+            proposals: item.proposals.map((p, idx) =>
+              idx === proposalIndex
+                ? { ...p, status: "pending", result: ACTION_ERROR_TEXT, ok: false }
+                : p,
+            ),
+          };
+        }),
+      );
+    } finally {
+      finished = true;
+      window.clearTimeout(workingTimer);
+      workingTimersRef.current.delete(workingTimer);
+      runningActionsRef.current.delete(runKey);
+    }
   }
 
   function declineProposal(turnId: number, proposalIndex: number) {
@@ -285,25 +492,70 @@ export default function ChatHelper({
     inputRef.current?.focus();
   }
 
-  function pickChoice(turnId: number, choiceIndex: number) {
+  async function pickChoice(turnId: number, choiceIndex: number) {
     const turn = turns.find((item) => item.id === turnId);
-    if (!turn || turn.role !== "assistant" || !turn.choices) return;
+    if (!turn || turn.role !== "assistant" || !turn.choices || turn.choiceRunning) return;
     const choice = turn.choices[choiceIndex];
     if (!choice) return;
 
-    // Pressing a choice button is the member's consent; run synchronously.
-    const result = runWithFocus(choice.actionId, choice.params);
-    setTurns((current) =>
-      current.map((item) => {
-        if (item.id !== turnId || item.role !== "assistant") return item;
-        return {
-          ...item,
-          chosenIndex: choiceIndex,
-          choiceResult: result.message,
-          choiceOk: result.ok,
-        };
-      }),
-    );
+    const runKey = `c:${turnId}`;
+    if (runningActionsRef.current.has(runKey)) return;
+    runningActionsRef.current.add(runKey);
+
+    let finished = false;
+    const workingTimer = window.setTimeout(() => {
+      workingTimersRef.current.delete(workingTimer);
+      if (finished || !mountedRef.current) return;
+      setTurns((current) =>
+        current.map((item) => {
+          if (item.id !== turnId || item.role !== "assistant") return item;
+          return { ...item, choiceRunning: true };
+        }),
+      );
+    }, WORKING_DELAY_MS);
+    workingTimersRef.current.add(workingTimer);
+
+    try {
+      // Pressing a choice button is the member's consent; runs synchronously up to the first await.
+      const result = await runWithFocus(choice.actionId, choice.params);
+      finished = true;
+      window.clearTimeout(workingTimer);
+      workingTimersRef.current.delete(workingTimer);
+      if (!mountedRef.current) return;
+      setTurns((current) =>
+        current.map((item) => {
+          if (item.id !== turnId || item.role !== "assistant") return item;
+          return {
+            ...item,
+            choiceRunning: false,
+            chosenIndex: choiceIndex,
+            choiceResult: result.message,
+            choiceOk: result.ok,
+          };
+        }),
+      );
+    } catch {
+      finished = true;
+      window.clearTimeout(workingTimer);
+      workingTimersRef.current.delete(workingTimer);
+      if (!mountedRef.current) return;
+      setTurns((current) =>
+        current.map((item) => {
+          if (item.id !== turnId || item.role !== "assistant") return item;
+          return {
+            ...item,
+            choiceRunning: false,
+            choiceResult: ACTION_ERROR_TEXT,
+            choiceOk: false,
+          };
+        }),
+      );
+    } finally {
+      finished = true;
+      window.clearTimeout(workingTimer);
+      workingTimersRef.current.delete(workingTimer);
+      runningActionsRef.current.delete(runKey);
+    }
   }
 
   if (!open) return null;
@@ -314,6 +566,7 @@ export default function ChatHelper({
         <div className={styles.scrim} aria-hidden="true" onClick={closePanel} />
       ) : null}
       <section
+        ref={panelRef}
         className={isSheet ? styles.sheet : styles.panel}
         style={isSheet ? sheetStyle : desktopStyle}
         role="dialog"
@@ -346,6 +599,9 @@ export default function ChatHelper({
             turn.role === "user" ? (
               <div key={turn.id} className={styles.turn}>
                 <div className={styles.userBubble}>{turn.text}</div>
+                {turn.failed && failedAttempt?.turnId !== turn.id ? (
+                  <span className={`${styles.resultMuted} ${styles.notSentNote}`}>Not sent</span>
+                ) : null}
               </div>
             ) : (
               <div key={turn.id} className={styles.turn}>
@@ -356,22 +612,33 @@ export default function ChatHelper({
                     <div key={`${turn.id}-p-${index}`} className={styles.proposalCard}>
                       <span className={styles.proposalLabel}>{proposal.label}</span>
                       {proposal.status === "pending" ? (
-                        <div className={styles.proposalActions}>
-                          <button
-                            type="button"
-                            className={styles.yesButton}
-                            onClick={() => acceptProposal(turn.id, index)}
-                          >
-                            Yes, do it
-                          </button>
-                          <button
-                            type="button"
-                            className={styles.noButton}
-                            onClick={() => declineProposal(turn.id, index)}
-                          >
-                            No thanks
-                          </button>
-                        </div>
+                        <>
+                          <div className={styles.proposalActions}>
+                            <button
+                              type="button"
+                              className={styles.yesButton}
+                              onClick={() => void acceptProposal(turn.id, index)}
+                            >
+                              Yes, do it
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.noButton}
+                              onClick={() => declineProposal(turn.id, index)}
+                            >
+                              No thanks
+                            </button>
+                          </div>
+                          {proposal.result ? (
+                            <p className={styles.resultMuted} role="status">
+                              {proposal.result}
+                            </p>
+                          ) : null}
+                        </>
+                      ) : proposal.status === "running" ? (
+                        <p className={styles.resultMuted} role="status">
+                          Working...
+                        </p>
                       ) : (
                         <p
                           className={
@@ -396,7 +663,8 @@ export default function ChatHelper({
                             type="button"
                             className={styles.choiceButton}
                             aria-pressed={turn.chosenIndex === index}
-                            onClick={() => pickChoice(turn.id, index)}
+                            disabled={turn.choiceRunning}
+                            onClick={() => void pickChoice(turn.id, index)}
                           >
                             {choice.label}
                           </button>
@@ -423,10 +691,25 @@ export default function ChatHelper({
             </p>
           ) : null}
 
-          {error ? (
-            <p className={styles.error} role="alert">
-              {error}
-            </p>
+          {failedAttempt && (!busy || failedAttempt.retryable) ? (
+            <div className={busy ? styles.retryRow : `${styles.error} ${styles.errorRow}`}>
+              {!busy ? (
+                <p key={failedAttempt.attemptId} className={styles.errorText} role="alert">
+                  {failedAttempt.text}
+                </p>
+              ) : null}
+              {failedAttempt.retryable ? (
+                <button
+                  ref={retryButtonRef}
+                  type="button"
+                  className={`${styles.noButton} ${styles.retryButton}`}
+                  aria-disabled={busy ? "true" : undefined}
+                  onClick={() => void handleRetry()}
+                >
+                  Try again
+                </button>
+              ) : null}
+            </div>
           ) : null}
         </div>
 
