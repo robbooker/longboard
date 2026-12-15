@@ -50,6 +50,23 @@ export function resolveToastPreferences(
   return resolved;
 }
 
+export async function saveToastPreference(
+  kind: ToastKind,
+  on: boolean,
+  fetchImpl: typeof fetch = fetch,
+): Promise<boolean> {
+  try {
+    const response = await fetchImpl("/api/chat/activity", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "toastPreferences", [kind]: on }),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 export type ChatToastTarget =
   | { type: "mention"; id: string; seq: number; room: ChatRoom; messageId: string }
   | { type: "dm"; id: string; throughSeq: number }

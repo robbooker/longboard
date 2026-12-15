@@ -28,12 +28,15 @@ import {
   CHAT_HELPER_CATALOG,
   CHAT_HELPER_ROOMS,
   CHAT_HELPER_THEMES,
+  formatHelperActionLabel,
+  formatHelperDoneMessage,
   OFFER_CHOICES_TOOL_NAME,
   runHelperAction,
   validateHelperAction,
   validateHelperChoices,
   type HelperActionContext,
 } from "@/lib/chatHelperActions";
+import { TOAST_KINDS } from "@/lib/chatToasts";
 import {
   CHAT_HELPER_MODEL,
   ChatHelperModelError,
@@ -96,6 +99,7 @@ function makeFakeContext(overrides: Partial<HelperActionContext> = {}): HelperAc
     showFaq: true,
     openView: vi.fn(),
     setTheme: vi.fn(),
+    setPopupAlert: vi.fn(async () => true),
     openRoom: vi.fn(),
     openSettings: vi.fn(() => true),
     openSearch: vi.fn(() => true),
@@ -137,6 +141,22 @@ describe("chatHelperActions catalog validation", () => {
         actionId: "set_theme",
         params: { theme: "paper-terminal" },
         label: "Switch theme to Paper Terminal",
+      },
+    });
+    expect(validateHelperAction("set_popup_alert", { alert: "mentions", on: "on" })).toEqual({
+      ok: true,
+      proposal: {
+        actionId: "set_popup_alert",
+        params: { alert: "mentions", on: "on" },
+        label: "Turn on pop-up alerts for mentions and DMs from other rooms",
+      },
+    });
+    expect(validateHelperAction("set_popup_alert", { alert: "webinar", on: "off" })).toEqual({
+      ok: true,
+      proposal: {
+        actionId: "set_popup_alert",
+        params: { alert: "webinar", on: "off" },
+        label: "Turn off the pop-up alert for a webinar going live",
       },
     });
     expect(validateHelperAction("open_room", { room: "gainers" })).toEqual({
@@ -188,6 +208,11 @@ describe("chatHelperActions catalog validation", () => {
     expect(validateHelperAction("open_view", { view: 6 }).ok).toBe(false);
 
     expect(validateHelperAction("set_theme", { theme: "rainbow" }).ok).toBe(false);
+    expect(validateHelperAction("set_popup_alert", { alert: "reactions", on: "on" }).ok).toBe(false);
+    expect(validateHelperAction("set_popup_alert", { alert: "mentions", on: "yes" }).ok).toBe(false);
+    expect(validateHelperAction("set_popup_alert", { alert: "mentions", on: true }).ok).toBe(false);
+    expect(validateHelperAction("set_popup_alert", { alert: "mentions" }).ok).toBe(false);
+    expect(validateHelperAction("set_popup_alert", { on: "on" }).ok).toBe(false);
     // Private admins room is intentionally excluded from the catalog.
     expect(validateHelperAction("open_room", { room: "admins" }).ok).toBe(false);
     expect(validateHelperAction("open_settings", { panel: "billing" }).ok).toBe(false);
@@ -197,6 +222,7 @@ describe("chatHelperActions catalog validation", () => {
   it("rejects extra params on both parameterized and parameterless actions", () => {
     expect(validateHelperAction("open_view", { view: "six", extra: "nope" }).ok).toBe(false);
     expect(validateHelperAction("set_theme", { theme: "light", force: true }).ok).toBe(false);
+    expect(validateHelperAction("set_popup_alert", { alert: "mentions", on: "on", extra: "nope" }).ok).toBe(false);
     expect(validateHelperAction("open_search", { query: "AAPL" }).ok).toBe(false);
     expect(validateHelperAction("open_popout", { width: 500 }).ok).toBe(false);
   });
@@ -267,53 +293,140 @@ describe("chatHelperActions catalog validation", () => {
     ).toBeNull();
   });
 
-  it("runHelperAction blocks multi-pane views on small screens and in pop-out windows", () => {
+  it("runHelperAction blocks multi-pane views on small screens and in pop-out windows", async () => {
     const narrowCtx = makeFakeContext({ isSmallScreen: () => true });
     for (const view of ["dual", "quad", "six"] as const) {
-      const res = runHelperAction("open_view", { view }, narrowCtx);
+      const res = await runHelperAction("open_view", { view }, narrowCtx);
       expect(res).toEqual({ ok: false, message: "That view needs a wider screen." });
     }
     expect(narrowCtx.openView).not.toHaveBeenCalled();
 
     // Single view still works on a small screen.
-    const singleOnPhone = runHelperAction("open_view", { view: "single" }, narrowCtx);
+    const singleOnPhone = await runHelperAction("open_view", { view: "single" }, narrowCtx);
     expect(singleOnPhone).toEqual({ ok: true, message: "Done. You are now in Single chat." });
     expect(narrowCtx.openView).toHaveBeenCalledWith("single", "/chat");
 
     // Multi-pane views are also blocked in a pop-out window.
     const popoutCtx = makeFakeContext({ isPopout: true, isSmallScreen: () => false });
     for (const view of ["dual", "quad", "six"] as const) {
-      const res = runHelperAction("open_view", { view }, popoutCtx);
+      const res = await runHelperAction("open_view", { view }, popoutCtx);
       expect(res).toEqual({ ok: false, message: "That view needs a wider screen." });
     }
     expect(popoutCtx.openView).not.toHaveBeenCalled();
   });
 
-  it("runHelperAction dispatches cleanly and enforces allowedRooms", () => {
+  it("runHelperAction dispatches cleanly and enforces allowedRooms", async () => {
     const ctx = makeFakeContext({ allowedRooms: ["main", "social"] });
 
-    const viewRes = runHelperAction("open_view", { view: "six" }, ctx);
+    const viewRes = await runHelperAction("open_view", { view: "six" }, ctx);
     expect(viewRes).toEqual({ ok: true, message: "Done. Opening Six view." });
     expect(ctx.openView).toHaveBeenCalledWith("six", "/chat/six");
 
-    const themeRes = runHelperAction("set_theme", { theme: "paper" }, ctx);
+    const themeRes = await runHelperAction("set_theme", { theme: "paper" }, ctx);
     expect(themeRes).toEqual({ ok: true, message: "Done. Your theme is now Paper." });
     expect(ctx.setTheme).toHaveBeenCalledWith("paper");
 
     // Allowed room succeeds.
-    const roomOk = runHelperAction("open_room", { room: "social" }, ctx);
+    const roomOk = await runHelperAction("open_room", { room: "social" }, ctx);
     expect(roomOk).toEqual({ ok: true, message: "Done. You are now in Social." });
     expect(ctx.openRoom).toHaveBeenCalledWith("social");
 
     // Disallowed room is blocked on the client.
-    const roomDenied = runHelperAction("open_room", { room: "shortscout" }, ctx);
+    const roomDenied = await runHelperAction("open_room", { room: "shortscout" }, ctx);
     expect(roomDenied.ok).toBe(false);
     expect(ctx.openRoom).toHaveBeenCalledTimes(1);
 
     // Invalid action never calls any handler.
-    const bad = runHelperAction("open_view", { view: "six", extra: true }, ctx);
+    const bad = await runHelperAction("open_view", { view: "six", extra: true }, ctx);
     expect(bad.ok).toBe(false);
     expect(ctx.openView).toHaveBeenCalledTimes(1);
+  });
+
+  it("exposes set_popup_alert in the catalog, formats labels/done messages, and runs via setPopupAlert", async () => {
+    const spec = CHAT_HELPER_CATALOG.find((item) => item.id === "set_popup_alert");
+    expect(spec).toBeDefined();
+    expect(spec!.confirm).toBe(true);
+    expect(spec!.params.alert).toMatchObject({ type: "enum", values: TOAST_KINDS });
+    expect(spec!.params.on).toMatchObject({ type: "enum", values: ["on", "off"] });
+    expect(spec!.description).toContain("mentions");
+    expect(spec!.description).toContain("webinar");
+    expect(spec!.description).toContain("phone notifications");
+    expect(spec!.description).not.toContain("\u2014");
+
+    // Preview labels and done messages for both alerts and both states.
+    expect(formatHelperActionLabel("set_popup_alert", { alert: "mentions", on: "on" })).toBe(
+      "Turn on pop-up alerts for mentions and DMs from other rooms",
+    );
+    expect(formatHelperActionLabel("set_popup_alert", { alert: "mentions", on: "off" })).toBe(
+      "Turn off pop-up alerts for mentions and DMs from other rooms",
+    );
+    expect(formatHelperActionLabel("set_popup_alert", { alert: "webinar", on: "on" })).toBe(
+      "Turn on the pop-up alert for a webinar going live",
+    );
+    expect(formatHelperActionLabel("set_popup_alert", { alert: "webinar", on: "off" })).toBe(
+      "Turn off the pop-up alert for a webinar going live",
+    );
+
+    expect(formatHelperDoneMessage("set_popup_alert", { alert: "mentions", on: "on" })).toBe(
+      "Done. Pop-up alerts for mentions and DMs from other rooms are now on.",
+    );
+    expect(formatHelperDoneMessage("set_popup_alert", { alert: "mentions", on: "off" })).toBe(
+      "Done. Pop-up alerts for mentions and DMs from other rooms are now off.",
+    );
+    expect(formatHelperDoneMessage("set_popup_alert", { alert: "webinar", on: "on" })).toBe(
+      "Done. The pop-up alert for a webinar going live is now on.",
+    );
+    expect(formatHelperDoneMessage("set_popup_alert", { alert: "webinar", on: "off" })).toBe(
+      "Done. The pop-up alert for a webinar going live is now off.",
+    );
+
+    const ctx = makeFakeContext();
+    const mentionsOn = await runHelperAction("set_popup_alert", { alert: "mentions", on: "on" }, ctx);
+    expect(ctx.setPopupAlert).toHaveBeenCalledWith("mentions", true);
+    expect(mentionsOn).toEqual({
+      ok: true,
+      message: "Done. Pop-up alerts for mentions and DMs from other rooms are now on.",
+    });
+
+    const webinarOff = await runHelperAction("set_popup_alert", { alert: "webinar", on: "off" }, ctx);
+    expect(ctx.setPopupAlert).toHaveBeenCalledWith("webinar", false);
+    expect(webinarOff).toEqual({
+      ok: true,
+      message: "Done. The pop-up alert for a webinar going live is now off.",
+    });
+
+    const failingCtx = makeFakeContext({ setPopupAlert: vi.fn(async () => false) });
+    const failed = await runHelperAction("set_popup_alert", { alert: "mentions", on: "on" }, failingCtx);
+    expect(failingCtx.setPopupAlert).toHaveBeenCalledWith("mentions", true);
+    expect(failed).toEqual({
+      ok: false,
+      message: "I could not change that setting. Please try again.",
+    });
+
+    const throwingCtx = makeFakeContext({
+      setPopupAlert: vi.fn(async () => {
+        throw new Error("network");
+      }),
+    });
+    const threw = await runHelperAction("set_popup_alert", { alert: "webinar", on: "on" }, throwingCtx);
+    expect(threw).toEqual({
+      ok: false,
+      message: "I could not change that setting. Please try again.",
+    });
+
+    const signedOutCtx = makeFakeContext({ hasAccount: false });
+    const signedOut = await runHelperAction("set_popup_alert", { alert: "mentions", on: "on" }, signedOutCtx);
+    expect(signedOutCtx.setPopupAlert).not.toHaveBeenCalled();
+    expect(signedOut).toEqual({ ok: false, message: "Sign in to manage pop-up alerts." });
+
+    const missingAccountCtx = makeFakeContext({ hasAccount: undefined });
+    const missingAccount = await runHelperAction(
+      "set_popup_alert",
+      { alert: "webinar", on: "off" },
+      missingAccountCtx,
+    );
+    expect(missingAccountCtx.setPopupAlert).not.toHaveBeenCalled();
+    expect(missingAccount).toEqual({ ok: false, message: "Sign in to manage pop-up alerts." });
   });
 });
 
