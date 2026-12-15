@@ -66,14 +66,14 @@ export type ChatToastItem = {
 export type ToastSeenState = {
   initialized: boolean;
   maxSeq: Record<ToastKind, number>;
-  dmUnread: Record<string, number>;
+  dmThroughSeq: Record<string, number>;
 };
 
 export function initialToastSeenState(): ToastSeenState {
   return {
     initialized: false,
     maxSeq: { mentions: 0, webinar: 0 },
-    dmUnread: {},
+    dmThroughSeq: {},
   };
 }
 
@@ -91,8 +91,10 @@ export function diffChatToasts(
 ): { nextSeen: ToastSeenState; toasts: ChatToastItem[] } {
   const mentions = activity.mentions ?? [];
   const dms = activity.dms ?? [];
-  const nextDmUnread: Record<string, number> = {};
-  for (const dm of dms) nextDmUnread[dm.id] = dm.unread;
+  const nextDmThroughSeq: Record<string, number> = { ...seen.dmThroughSeq };
+  for (const dm of dms) {
+    nextDmThroughSeq[dm.id] = Math.max(nextDmThroughSeq[dm.id] ?? 0, dm.throughSeq);
+  }
 
   if (!seen.initialized) {
     let highestSeq = Math.max(0, activity.mentionThrough ?? 0);
@@ -103,7 +105,7 @@ export function diffChatToasts(
       nextSeen: {
         initialized: true,
         maxSeq: { mentions: highestSeq, webinar: highestSeq },
-        dmUnread: nextDmUnread,
+        dmThroughSeq: nextDmThroughSeq,
       },
       toasts: [],
     };
@@ -115,33 +117,34 @@ export function diffChatToasts(
 
   const orderedMentions = [...mentions].sort((a, b) => a.seq - b.seq);
   for (const item of orderedMentions) {
-    const live =
-      isStageNoticeStoredAuthor(item.author) && item.category !== "reply"
-        ? stageLiveNotice(item.preview)
-        : null;
-
-    if (live) {
+    if (isStageNoticeStoredAuthor(item.author)) {
       if (item.seq > seen.maxSeq.webinar) {
         if (item.seq > nextWebinarSeq) nextWebinarSeq = item.seq;
-        const allowed = !context.allowedRooms || context.allowedRooms.includes(item.room);
-        if (context.preferences.webinar && item.read !== true && item.room !== context.currentRoom && allowed) {
-          const name = live.roomName || roomLabel(item.room);
-          toasts.push({
-            id: `webinar:${item.id}`,
-            kind: "webinar",
-            title: "Live now",
-            text: `${name} webinar has started`,
-            target: {
-              type: "webinar",
-              id: item.id,
-              seq: item.seq,
-              room: item.room,
-              messageId: item.messageId,
-            },
-          });
+        const live = item.category !== "reply" ? stageLiveNotice(item.preview) : null;
+        if (live) {
+          const allowed = !context.allowedRooms || context.allowedRooms.includes(item.room);
+          if (context.preferences.webinar && item.read !== true && item.room !== context.currentRoom && allowed) {
+            const name = live.roomName || roomLabel(item.room);
+            toasts.push({
+              id: `webinar:${item.id}`,
+              kind: "webinar",
+              title: "Live now",
+              text: `${name} webinar has started`,
+              target: {
+                type: "webinar",
+                id: item.id,
+                seq: item.seq,
+                room: item.room,
+                messageId: item.messageId,
+              },
+            });
+          }
         }
       }
-    } else if (item.seq > seen.maxSeq.mentions) {
+      continue;
+    }
+
+    if (item.seq > seen.maxSeq.mentions) {
       if (item.seq > nextMentionsSeq) nextMentionsSeq = item.seq;
       if (context.preferences.mentions && item.read !== true && item.room !== context.currentRoom) {
         toasts.push({
@@ -162,10 +165,15 @@ export function diffChatToasts(
   }
 
   for (const dm of [...dms].reverse()) {
-    const previousUnread = seen.dmUnread[dm.id] ?? 0;
-    if (dm.unread > previousUnread && context.preferences.mentions && dm.id !== context.currentDmId) {
+    const previousThroughSeq = seen.dmThroughSeq[dm.id] ?? 0;
+    if (
+      dm.throughSeq > previousThroughSeq &&
+      dm.unread > 0 &&
+      context.preferences.mentions &&
+      dm.id !== context.currentDmId
+    ) {
       toasts.push({
-        id: `dm:${dm.id}:${dm.throughSeq}:${dm.unread}`,
+        id: `dm:${dm.id}:${dm.throughSeq}`,
         kind: "mentions",
         title: dm.name,
         text: dm.preview || "Open conversation",
@@ -182,7 +190,7 @@ export function diffChatToasts(
     nextSeen: {
       initialized: true,
       maxSeq: { mentions: nextMentionsSeq, webinar: nextWebinarSeq },
-      dmUnread: nextDmUnread,
+      dmThroughSeq: nextDmThroughSeq,
     },
     toasts,
   };

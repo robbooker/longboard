@@ -107,6 +107,9 @@ function ToastCard({ toast, onDismiss, onActivate }: ToastCardProps) {
   );
 }
 
+const LIST_REFRESH_MIN_DELAY_MS = 2000;
+const LIST_REFRESH_MAX_DELAY_MS = 12000;
+
 export function ChatToasts({
   memberId,
   currentRoom,
@@ -121,35 +124,60 @@ export function ChatToasts({
   const seenRef = useRef<ToastSeenState>(initialToastSeenState());
   const ownerRef = useRef<string | undefined>(memberId);
   const lastThroughRef = useRef<{ mentionThrough: number; dmThrough: number } | null>(null);
+  const pendingListsTimerRef = useRef<number | null>(null);
 
   const contextRef = useRef({ currentRoom, currentDmId, allowedRooms });
   contextRef.current = { currentRoom, currentDmId, allowedRooms };
+
+  const cancelPendingLists = useCallback(() => {
+    if (pendingListsTimerRef.current !== null) {
+      window.clearTimeout(pendingListsTimerRef.current);
+      pendingListsTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => cancelPendingLists, [cancelPendingLists]);
 
   useEffect(() => {
     if (ownerRef.current !== memberId) {
       ownerRef.current = memberId;
       seenRef.current = initialToastSeenState();
       lastThroughRef.current = null;
+      cancelPendingLists();
       setToasts([]);
     }
-  }, [memberId]);
+  }, [memberId, cancelPendingLists]);
 
   useEffect(() => {
     if (!memberId || data === emptyChatActivity) return;
     const preferences = resolveToastPreferences(data.toastPreferences);
 
     if (data.lists === false) {
+      const anyPrefOn = preferences.mentions || preferences.webinar;
+      if (!anyPrefOn) {
+        cancelPendingLists();
+        return;
+      }
       const previous = lastThroughRef.current;
       const mentionAdvanced = !!previous && data.mentionThrough > previous.mentionThrough;
       const dmAdvanced = !!previous && data.dmThrough > previous.dmThrough;
-      lastThroughRef.current = { mentionThrough: data.mentionThrough, dmThrough: data.dmThrough };
-      if ((mentionAdvanced && (preferences.mentions || preferences.webinar)) || (dmAdvanced && preferences.mentions)) {
-        wantLists(true);
-        wantLists(false);
+      if (
+        ((mentionAdvanced && anyPrefOn) || (dmAdvanced && preferences.mentions)) &&
+        pendingListsTimerRef.current === null
+      ) {
+        const delay =
+          LIST_REFRESH_MIN_DELAY_MS +
+          Math.floor(Math.random() * (LIST_REFRESH_MAX_DELAY_MS - LIST_REFRESH_MIN_DELAY_MS + 1));
+        pendingListsTimerRef.current = window.setTimeout(() => {
+          pendingListsTimerRef.current = null;
+          wantLists(true);
+          wantLists(false);
+        }, delay);
       }
       return;
     }
 
+    cancelPendingLists();
     lastThroughRef.current = { mentionThrough: data.mentionThrough, dmThrough: data.dmThrough };
     const { nextSeen, toasts: incoming } = diffChatToasts(seenRef.current, data, {
       preferences,
@@ -161,7 +189,7 @@ export function ChatToasts({
     if (incoming.length > 0) {
       setToasts((previous) => enqueueToasts(previous, incoming));
     }
-  }, [data, memberId, wantLists]);
+  }, [data, memberId, wantLists, cancelPendingLists]);
 
   const dismiss = useCallback((id: string) => {
     setToasts((previous) => previous.filter((toast) => toast.id !== id));

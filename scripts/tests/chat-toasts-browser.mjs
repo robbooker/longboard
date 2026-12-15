@@ -208,7 +208,28 @@ try {
   await alice.waitForSelector('[role="status"][data-chat-toasts]');
   assert.equal(await toastCount(alice), 0, 'The clicked toast goes away');
 
-  // 4. A mention in the room that is currently open (social) shows no toast.
+  // 4. Prove toasts are live on this page state, then verify a same-room mention shows none.
+  const socialBaseline = (await readActivity(alice)).mentionCount;
+  await alice.waitForFunction(
+    (expected, count) => new Function(`return (${count})()`)() === expected,
+    { timeout: 20000 * SCALE },
+    socialBaseline,
+    bellCount.toString(),
+  );
+  await post(bob, 'main', '@Alice confirm toasts live');
+  await waitNudged(
+    alice,
+    'the other-room proof toast',
+    () => !!document.querySelector('[data-chat-toast="mentions"]'),
+  );
+  const proofText = await alice.$eval('[data-chat-toast="mentions"]', (el) => el.textContent || '');
+  assert.ok(proofText.includes('Bob in LB'), `Unexpected proof toast title: ${proofText}`);
+  assert.ok(proofText.includes('confirm toasts live'), `Unexpected proof toast preview: ${proofText}`);
+  await alice.click('[data-chat-toast="mentions"] button[aria-label="Dismiss notification"]');
+  await alice.waitForFunction(() => document.querySelectorAll('[data-chat-toast]').length === 0, {
+    timeout: 5000 * SCALE,
+  });
+
   await post(bob, 'social', '@Alice same room quiet');
   await openBell(alice);
   await waitNudged(alice, 'the same-room mention row', bellHasRow, 'same room quiet');

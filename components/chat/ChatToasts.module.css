@@ -3,7 +3,7 @@
   right: max(20px, env(safe-area-inset-right));
   /* Top right, under the header: never over the message box. */
   top: calc(max(20px, env(safe-area-inset-top)) + 84px);
-  z-index: 100;
+  z-index: 84;
   display: flex;
   flex-direction: column;
   gap: 10px;

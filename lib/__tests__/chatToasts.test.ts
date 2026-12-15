@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyChatActivity, type ChatActivity } from "@/lib/chatActivity";
-import { composeStageLiveNotice, STAGE_NOTICE_STORED_AUTHOR } from "@/lib/chatStageNotice";
+import { composeStageEndedNotice, composeStageLiveNotice, STAGE_NOTICE_STORED_AUTHOR } from "@/lib/chatStageNotice";
 import {
   DEFAULT_TOAST_PREFERENCES,
   TOAST_KINDS,
@@ -109,7 +109,7 @@ describe("diffChatToasts", () => {
     expect(first.toasts).toEqual([]);
     expect(first.nextSeen.initialized).toBe(true);
     expect(first.nextSeen.maxSeq).toEqual({ mentions: 10, webinar: 10 });
-    expect(first.nextSeen.dmUnread).toEqual({ "dm-1": 2 });
+    expect(first.nextSeen.dmThroughSeq).toEqual({ "dm-1": 5 });
 
     // Repeating the same data still produces nothing.
     const repeat = diffChatToasts(first.nextSeen, firstData, {
@@ -208,13 +208,67 @@ describe("diffChatToasts", () => {
 
     expect(second.toasts).toEqual([
       {
-        id: "dm:dm-other:3:1",
+        id: "dm:dm-other:3",
         kind: "mentions",
         title: "Mallory",
         text: "Got a minute?",
         target: { type: "dm", id: "dm-other", throughSeq: 3 },
       },
     ]);
+  });
+
+  it("toasts a new DM after reading previous unread messages (2 -> read -> 1 new) and does not duplicate on repeat polls", () => {
+    const first = diffChatToasts(
+      initialToastSeenState(),
+      {
+        ...emptyChatActivity,
+        dms: [dm({ id: "dm-a", name: "Bob", unread: 2, throughSeq: 10, preview: "Earlier" })],
+      },
+      {
+        preferences: ALL_ON,
+        currentRoom: "main",
+        currentDmId: null,
+      },
+    );
+    expect(first.toasts).toEqual([]);
+
+    // Member reads conversation A (2 -> 0) and one new DM arrives before the next poll (unread: 1, throughSeq: 11).
+    const afterReadAndNew = diffChatToasts(
+      first.nextSeen,
+      {
+        ...emptyChatActivity,
+        dms: [dm({ id: "dm-a", name: "Bob", unread: 1, throughSeq: 11, preview: "New message" })],
+      },
+      {
+        preferences: ALL_ON,
+        currentRoom: "main",
+        currentDmId: null,
+      },
+    );
+    expect(afterReadAndNew.toasts).toEqual([
+      {
+        id: "dm:dm-a:11",
+        kind: "mentions",
+        title: "Bob",
+        text: "New message",
+        target: { type: "dm", id: "dm-a", throughSeq: 11 },
+      },
+    ]);
+
+    // Repeat poll with the same state produces no duplicate toast.
+    const repeat = diffChatToasts(
+      afterReadAndNew.nextSeen,
+      {
+        ...emptyChatActivity,
+        dms: [dm({ id: "dm-a", name: "Bob", unread: 1, throughSeq: 11, preview: "New message" })],
+      },
+      {
+        preferences: ALL_ON,
+        currentRoom: "main",
+        currentDmId: null,
+      },
+    );
+    expect(repeat.toasts).toEqual([]);
   });
 
   it("treats stage live notices as webinar toasts and never as mentions toasts", () => {
@@ -312,6 +366,48 @@ describe("diffChatToasts", () => {
       },
     );
     expect(disallowed.toasts).toEqual([]);
+  });
+
+  it("never turns an ended stage bot notice into a mentions or webinar toast", () => {
+    const baseline = diffChatToasts(initialToastSeenState(), emptyChatActivity, {
+      preferences: ALL_ON,
+      currentRoom: "main",
+      currentDmId: null,
+      allowedRooms: ["main", "webinars"],
+    }).nextSeen;
+
+    const endedNotices = [
+      mention({
+        id: "ended-1",
+        seq: 7,
+        room: "webinars",
+        messageId: "msg-ended-1",
+        author: STAGE_NOTICE_STORED_AUTHOR,
+        preview: composeStageEndedNotice("Webinars"),
+        category: "mention",
+      }),
+      mention({
+        id: "ended-2",
+        seq: 8,
+        room: "webinars",
+        messageId: "msg-ended-2",
+        author: "Longboard Bot",
+        preview: composeStageEndedNotice("Webinars", "https://youtu.be/abc123"),
+        category: "mention",
+      }),
+    ];
+
+    const result = diffChatToasts(
+      baseline,
+      { ...emptyChatActivity, mentionThrough: 8, mentions: endedNotices },
+      {
+        preferences: { mentions: true, webinar: true },
+        currentRoom: "main",
+        currentDmId: null,
+        allowedRooms: ["main", "webinars"],
+      },
+    );
+    expect(result.toasts).toEqual([]);
   });
 
   it("produces no toast when the matching preference is off and does not replay when enabled later", () => {

@@ -4324,6 +4324,7 @@ export default function PublicChat(props: PublicChatProps) {
                 {props.accountId && <ChatPushPromptSheet />}
                 {!props.popout && member && (
                   <ChatToasts
+                    key={member.id}
                     memberId={member.id}
                     currentRoom={dmView !== null || mobileNavOpen || chatPage !== null ? null : room}
                     currentDmId={dmView !== null ? dmConversationId : null}
