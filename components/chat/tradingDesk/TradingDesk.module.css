@@ -1086,6 +1086,13 @@
 .status[data-locate-status="unknown"]::before { background: var(--chat-muted); }
 .status[data-locate-status="rejected"] { color: var(--desk-down); }
 .status[data-locate-status="rejected"]::before { background: var(--desk-down); }
+.locatesActionGroup {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
 .locatesAcceptBtn {
   padding: 3px 12px;
   border: 1px solid var(--chat-palm);
@@ -1108,6 +1115,35 @@
 .locatesAcceptBtn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+.locatesDeclineBtn {
+  padding: 3px 12px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--ui-radius-pill, 999px);
+  background: transparent;
+  color: var(--chat-text);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.locatesDeclineBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chat-line) 35%, transparent);
+}
+.locatesDeclineBtn:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 2px;
+}
+.locatesDeclineBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.locatesDeclinedNote {
+  color: var(--chat-muted);
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .locatesReasonRow > td {
   padding-top: 4px;
@@ -1277,7 +1313,17 @@
     gap: 4px 8px;
     min-width: 0;
   }
-  .locatesOffersTable .locatesAcceptBtn {
+  .locatesOffersTable .locatesActionGroup {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    width: 100%;
+  }
+  .locatesOffersTable .locatesActionGroup:has(> :only-child) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .locatesOffersTable .locatesAcceptBtn,
+  .locatesOffersTable .locatesDeclineBtn {
     display: flex;
     align-items: center;
     justify-content: center;

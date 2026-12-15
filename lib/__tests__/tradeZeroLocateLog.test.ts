@@ -4,6 +4,7 @@ import {
   findTradeZeroLocateQuote,
   releaseTradeZeroLocateAccept,
   reserveTradeZeroLocateAccept,
+  reserveTradeZeroLocateCancel,
   reserveTradeZeroLocateQuote,
   updateTradeZeroLocateLog,
 } from "@/lib/tradeZeroLocateLog";
@@ -15,6 +16,7 @@ type FakeDbRow = Record<string, unknown> & { id: number };
 function makeFakeSupabase(options: {
   rpcImpl?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
   failTable?: boolean;
+  failSelect?: boolean;
 } = {}) {
   let nextId = 1;
   const rows: FakeDbRow[] = [];
@@ -35,11 +37,12 @@ function makeFakeSupabase(options: {
                   if (options.failTable) {
                     return { data: null, error: { code: "42P01", message: "relation does not exist" } };
                   }
-                  // Model the partial unique index: (user_id, quote_req_id) where action='accept' and coalesce(result_status,'') <> 'not_sent'
-                  if (payload.action === "accept") {
+                  // Model the shared decision index: (user_id, quote_req_id) where action in ('accept','cancel')
+                  // and coalesce(result_status,'') <> 'not_sent' (it also implies the older accept-only index).
+                  if (payload.action === "accept" || payload.action === "cancel") {
                     const dup = rows.find(
                       (r) =>
-                        r.action === "accept" &&
+                        (r.action === "accept" || r.action === "cancel") &&
                         r.user_id === payload.user_id &&
                         r.quote_req_id === payload.quote_req_id &&
                         (r.result_status ?? "") !== "not_sent",
@@ -78,7 +81,21 @@ function makeFakeSupabase(options: {
         },
         select(_cols: string) {
           const filters: Array<[string, unknown]> = [];
+          const inFilters: Array<[string, unknown[]]> = [];
+          const runAll = async () => {
+            if (options.failTable || options.failSelect) {
+              return { data: null, error: { code: "42P01", message: "relation does not exist" } };
+            }
+            const matches = rows.filter(
+              (r) => filters.every(([c, v]) => r[c] === v) && inFilters.every(([c, vals]) => vals.includes(r[c])),
+            );
+            return { data: matches, error: null };
+          };
           const chain = {
+            in(col: string, vals: unknown[]) {
+              inFilters.push([col, vals]);
+              return chain;
+            },
             eq(col: string, val: unknown) {
               filters.push([col, val]);
               return chain;
@@ -89,6 +106,12 @@ function makeFakeSupabase(options: {
               }
               const match = rows.find((r) => filters.every(([c, v]) => r[c] === v)) ?? null;
               return { data: match, error: null };
+            },
+            then(
+              onFulfilled?: (v: { data: FakeDbRow[] | null; error: unknown }) => unknown,
+              onRejected?: (err: unknown) => unknown,
+            ) {
+              return runAll().then(onFulfilled, onRejected);
             },
           };
           return chain;
@@ -216,5 +239,105 @@ describe("lib/tradeZeroLocateLog against fake Supabase client", () => {
     expect(
       await findTradeZeroLocateQuote({ userId: USER_A, accountId: "2TZ35309", quoteReqId: "rbl-x" }, brokenDb, () => {}),
     ).toEqual({ status: "unavailable" });
+    const cancelEntry = {
+      userId: USER_A,
+      accountId: "2TZ35309",
+      generation: "gen-1",
+      quoteReqId: "rbl-x",
+      symbol: "ABCD",
+      quantity: 100,
+    };
+    expect(await reserveTradeZeroLocateCancel(cancelEntry, null, () => {})).toEqual({ status: "unavailable" });
+    expect(await reserveTradeZeroLocateCancel(cancelEntry, brokenDb, () => {})).toEqual({ status: "unavailable" });
+  });
+
+  it("shares one decision slot per quote between accept and cancel rows, released only by not_sent", async () => {
+    const { db, rows } = makeFakeSupabase();
+    const cancelEntry = {
+      userId: USER_A,
+      accountId: "2TZ35309",
+      generation: "gen-1",
+      quoteReqId: "rbl-cancel-1",
+      symbol: "ABCD",
+      quantity: 300,
+    };
+    const acceptEntry = {
+      userId: USER_A,
+      accountId: "2TZ35309",
+      generation: "gen-1",
+      quoteReqId: "rbl-cancel-1",
+      acceptReqId: "rbl-cancel-1",
+      symbol: "ABCD",
+      quantity: 300,
+      shownPrice: 0.04,
+    };
+
+    // First decline takes the slot with its own action='cancel' row.
+    expect(await reserveTradeZeroLocateCancel(cancelEntry, db, () => {})).toEqual({ status: "reserved", id: 1, repeat: false });
+    expect(rows[0]).toMatchObject({
+      action: "cancel",
+      quote_req_id: "rbl-cancel-1",
+      accept_req_id: null,
+      result_status: "sending",
+    });
+
+    // While that decline is still being sent: a second decline is "in progress", an accept is "already declined".
+    expect(await reserveTradeZeroLocateCancel(cancelEntry, db, () => {})).toEqual({ status: "in_progress" });
+    expect(await reserveTradeZeroLocateAccept(acceptEntry, db, () => {})).toEqual({ status: "already_declined" });
+    expect(rows).toHaveLength(1);
+
+    // Finished decline keeps the slot: accept stays refused, a repeat decline reuses the same row.
+    await updateTradeZeroLocateLog(1, { resultStatus: "canceled", resultText: "Quote canceled.", httpStatus: 200 }, db, () => {});
+    expect(await reserveTradeZeroLocateAccept(acceptEntry, db, () => {})).toEqual({ status: "already_declined" });
+    expect(await reserveTradeZeroLocateCancel(cancelEntry, db, () => {})).toEqual({ status: "reserved", id: 1, repeat: true });
+    expect(rows).toHaveLength(1);
+
+    // A decline that provably never reached TradeZero (not_sent) frees the slot for an accept.
+    await updateTradeZeroLocateLog(1, { resultStatus: "not_sent", httpStatus: 503 }, db, () => {});
+    expect(await reserveTradeZeroLocateAccept(acceptEntry, db, () => {})).toEqual({ status: "reserved", id: 2 });
+
+    // Accept attempt holds the slot: decline is refused and reports the accept's status; no cancel row is added.
+    expect(await reserveTradeZeroLocateCancel(cancelEntry, db, () => {})).toEqual({
+      status: "accept_attempted",
+      acceptStatus: "sending",
+    });
+    expect(await reserveTradeZeroLocateAccept(acceptEntry, db, () => {})).toEqual({ status: "already_attempted" });
+    await updateTradeZeroLocateLog(2, { resultStatus: "filled", httpStatus: 200 }, db, () => {});
+    expect(await reserveTradeZeroLocateCancel(cancelEntry, db, () => {})).toEqual({
+      status: "accept_attempted",
+      acceptStatus: "filled",
+    });
+    expect(rows.filter((r) => r.action === "cancel" && r.result_status !== "not_sent")).toHaveLength(0);
+
+    // An accept released as not_sent frees the slot for a decline.
+    await releaseTradeZeroLocateAccept(2, { resultText: "Not sent. Try again.", httpStatus: 503 }, db, () => {});
+    expect(await reserveTradeZeroLocateCancel(cancelEntry, db, () => {})).toEqual({ status: "reserved", id: 3, repeat: false });
+
+    // Another member's rows never collide with or reveal this member's slot.
+    expect(
+      await reserveTradeZeroLocateCancel({ ...cancelEntry, userId: "22222222-2222-4222-8222-222222222222" }, db, () => {}),
+    ).toEqual({ status: "reserved", id: 4, repeat: false });
+  });
+
+  it("fails closed when the slot holder cannot be read after a refused decline insert", async () => {
+    const { db } = makeFakeSupabase({ failSelect: true });
+    const entry = {
+      userId: USER_A,
+      accountId: "2TZ35309",
+      generation: "gen-1",
+      quoteReqId: "rbl-cancel-2",
+      symbol: "ABCD",
+      quantity: 300,
+    };
+    expect(await reserveTradeZeroLocateCancel(entry, db, () => {})).toEqual({ status: "reserved", id: 1, repeat: false });
+    expect(await reserveTradeZeroLocateCancel(entry, db, () => {})).toEqual({ status: "unavailable" });
+    // The accept was refused by the database either way; an unreadable holder falls back to "already attempted".
+    expect(
+      await reserveTradeZeroLocateAccept(
+        { ...entry, acceptReqId: "rbl-cancel-2", shownPrice: 0.04 },
+        db,
+        () => {},
+      ),
+    ).toEqual({ status: "already_attempted" });
   });
 });

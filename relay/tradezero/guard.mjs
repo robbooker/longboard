@@ -19,11 +19,12 @@
 //        GET    /v1/api/accounts/{accountId}/routes
 //        POST   /v1/api/accounts/locates/quote   (JSON `{account, symbol, quantity, quoteReqID}` only)
 //        POST   /v1/api/accounts/locates/accept  (JSON `{accountId, quoteReqID}` only)
+//        DELETE /v1/api/accounts/locates/cancel/accounts/{accountId}/quoteReqID/{quoteReqID}  (no body)
 //      where accountId matches ^[A-Za-z0-9-]{1,40}$, clientOrderId matches ^[A-Za-z0-9-]{1,40}$,
 //      symbol matches ^[A-Z0-9._-]{1,12}$ (not . or ..), and quoteReqID matches
-//      ^[A-Za-z0-9_-]{1,40}$ (with optional .SU suffix on accept only).
+//      ^[A-Za-z0-9_-]{1,40}$ (with optional .SU suffix on accept and cancel only).
 //
-// Anything else (PUT/PATCH, locates/sell, locates/cancel, other paths, bad IDs, extra queries/fields)
+// Anything else (PUT/PATCH, locates/sell, other paths, bad IDs, extra queries/fields)
 // is refused BEFORE any network call is made.
 
 export const DEFAULT_TZ_API_BASE = "https://webapi.tradezero.com";
@@ -42,6 +43,7 @@ export const ORDER_PATH_ID_RE = /^[A-Za-z0-9-]{1,40}$/;
 export const SYMBOL_RE = /^[A-Z0-9._-]{1,12}$/;
 export const LOCATE_QUOTE_REQ_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 export const LOCATE_ACCEPT_REQ_ID_RE = /^[A-Za-z0-9_-]{1,40}(?:\.SU)?$/;
+export const LOCATE_CANCEL_REQ_ID_RE = LOCATE_ACCEPT_REQ_ID_RE;
 
 const ALLOWED_READ_PATTERNS = Object.freeze([
   /^\/v1\/api\/accounts$/,
@@ -63,6 +65,8 @@ const PLACE_ORDER_PATH_RE = /^\/v1\/api\/accounts\/[A-Za-z0-9-]{1,40}\/order$/;
 const CANCEL_ONE_PATH_RE = /^\/v1\/api\/accounts\/[A-Za-z0-9-]{1,40}\/orders\/[A-Za-z0-9-]{1,40}$/;
 const CANCEL_ALL_PATH_RE = /^\/v1\/api\/accounts\/orders(?:\?symbol=[A-Z0-9._-]{1,12})?$/;
 const CANCEL_ALL_BODY_RE = /^account=[A-Za-z0-9-]{1,40}$/;
+const LOCATE_CANCEL_PATH_RE =
+  /^\/v1\/api\/accounts\/locates\/cancel\/accounts\/[A-Za-z0-9-]{1,40}\/quoteReqID\/[A-Za-z0-9_-]{1,40}(?:\.SU)?$/;
 
 export class GuardError extends Error {
   constructor(message) {
@@ -182,6 +186,11 @@ function isAllowedCancelAllPath(path) {
   return CANCEL_ALL_PATH_RE.test(path);
 }
 
+function isAllowedLocateCancelPath(path) {
+  if (hasUnsafePathChars(path, false)) return false;
+  return LOCATE_CANCEL_PATH_RE.test(path);
+}
+
 /** Validates the TradeZero API base URL: https://webapi.tradezero.com, or loopback http for tests. */
 export function checkApiBase(apiBase = DEFAULT_TZ_API_BASE) {
   let url;
@@ -240,6 +249,12 @@ export function assertAllowedTradeZeroCall(method, path, body = undefined) {
   if (upper === "DELETE" && isAllowedCancelAllPath(path)) {
     if (typeof body !== "string" || !CANCEL_ALL_BODY_RE.test(body)) {
       throw new GuardError("refused: DELETE cancel-all requires form body with account field only");
+    }
+    return;
+  }
+  if (upper === "DELETE" && isAllowedLocateCancelPath(path)) {
+    if (body !== undefined && body !== null) {
+      throw new GuardError("refused: DELETE locate cancel must not include a request body");
     }
     return;
   }

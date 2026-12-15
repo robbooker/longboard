@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ReleaseLocateAcceptPatch,
   ReserveLocateAcceptEntry,
+  ReserveLocateCancelEntry,
   ReserveLocateQuoteEntry,
   TradeZeroLocateLogRow,
   TradeZeroLocateLogStore,
@@ -9,10 +10,17 @@ import type {
 } from "@/lib/tradeZeroLocateLog";
 import {
   LIVE_ACCOUNT_REQUIRED_MESSAGE,
+  LOCATE_ALREADY_DECLINED_MESSAGE,
+  LOCATE_CANCEL_ACCEPT_ATTEMPTED_MESSAGE,
+  LOCATE_CANCEL_ALREADY_ACCEPTED_MESSAGE,
+  LOCATE_CANCEL_FAILED_MESSAGE,
+  LOCATE_CANCEL_REFUSED_MESSAGE,
+  LOCATE_CANCEL_UNCONFIRMED_MESSAGE,
   LOCATE_NOT_CONFIRMED_MESSAGE,
   LOCATE_NOT_SENT_MESSAGE,
   LOCATE_QUOTE_REQ_ID_RE,
   acceptTradeZeroLocate,
+  cancelTradeZeroLocate,
   clearLocateHistoryCache,
   computeLocateTotalCost,
   decimalsEqual,
@@ -23,6 +31,7 @@ import {
   quoteTradeZeroLocate,
   readTradeZeroLocateInventoryView,
   validateLocateAcceptInput,
+  validateLocateCancelInput,
   validateLocateQuoteInput,
 } from "@/lib/tradeZeroLocates";
 import type { TradeZeroConnection } from "@/lib/tradeZeroStore";
@@ -124,17 +133,17 @@ function makeFakeLogStore(nowRef: { ms: number }) {
     },
     async reserveAccept(entry: ReserveLocateAcceptEntry) {
       if (unavailable) return { status: "unavailable" };
-      // Models partial unique index: (user_id, quote_req_id) where action='accept' and coalesce(result_status,'') <> 'not_sent'.
-      if (
-        rows.some(
-          (r) =>
-            r.action === "accept" &&
-            r.userId === entry.userId &&
-            r.quoteReqId === entry.quoteReqId &&
-            (r.resultStatus ?? "") !== "not_sent",
-        )
-      ) {
-        return { status: "already_attempted" };
+      // Models the shared decision index: (user_id, quote_req_id) where action in ('accept','cancel')
+      // and coalesce(result_status,'') <> 'not_sent'. Synchronous check + insert models the database.
+      const holder = rows.find(
+        (r) =>
+          (r.action === "accept" || r.action === "cancel") &&
+          r.userId === entry.userId &&
+          r.quoteReqId === entry.quoteReqId &&
+          (r.resultStatus ?? "") !== "not_sent",
+      );
+      if (holder) {
+        return { status: holder.action === "cancel" ? "already_declined" : "already_attempted" };
       }
       const id = nextId++;
       const iso = new Date(nowRef.ms).toISOString();
@@ -167,6 +176,42 @@ function makeFakeLogStore(nowRef: { ms: number }) {
       if (patch.httpStatus !== undefined) row.httpStatus = patch.httpStatus;
       row.updatedAt = new Date(nowRef.ms).toISOString();
       return "saved";
+    },
+    async reserveCancel(entry: ReserveLocateCancelEntry) {
+      if (unavailable) return { status: "unavailable" };
+      const holder = rows.find(
+        (r) =>
+          (r.action === "accept" || r.action === "cancel") &&
+          r.userId === entry.userId &&
+          r.quoteReqId === entry.quoteReqId &&
+          (r.resultStatus ?? "") !== "not_sent",
+      );
+      if (holder) {
+        if (holder.action === "accept") return { status: "accept_attempted", acceptStatus: holder.resultStatus };
+        if (holder.resultStatus === "sending") return { status: "in_progress" };
+        return { status: "reserved", id: holder.id, repeat: true };
+      }
+      const id = nextId++;
+      const iso = new Date(nowRef.ms).toISOString();
+      rows.push({
+        id,
+        userId: entry.userId,
+        accountId: entry.accountId,
+        generation: entry.generation,
+        action: "cancel",
+        quoteReqId: entry.quoteReqId,
+        acceptReqId: null,
+        symbol: entry.symbol,
+        quantity: entry.quantity,
+        shownPrice: null,
+        locateType: null,
+        resultStatus: "sending",
+        resultText: entry.resultText ?? null,
+        httpStatus: null,
+        createdAt: iso,
+        updatedAt: iso,
+      });
+      return { status: "reserved", id, repeat: false };
     },
     async updateLog(id: number, patch: UpdateLocateLogPatch) {
       if (unavailable) return "unavailable";
@@ -205,10 +250,35 @@ function makeFakeLogStore(nowRef: { ms: number }) {
     return id;
   }
 
+  function seedAccept(overrides: Partial<TradeZeroLocateLogRow> & { quoteReqId: string }) {
+    const id = nextId++;
+    const iso = new Date(nowRef.ms).toISOString();
+    rows.push({
+      id,
+      userId: USER_A,
+      accountId: "2TZ35309",
+      generation: GEN_1,
+      action: "accept",
+      acceptReqId: overrides.quoteReqId,
+      symbol: "ABCD",
+      quantity: 100,
+      shownPrice: 0.04,
+      locateType: 1,
+      resultStatus: "filled",
+      resultText: "Filled",
+      httpStatus: 200,
+      createdAt: iso,
+      updatedAt: iso,
+      ...overrides,
+    });
+    return id;
+  }
+
   return {
     store,
     rows,
     seedQuote,
+    seedAccept,
     setUnavailable(flag: boolean) {
       unavailable = flag;
     },
@@ -1196,6 +1266,631 @@ describe("lib/tradeZeroLocates accept() confirmation, coalescing, hardening, and
           },
         ],
       });
+    }
+  });
+});
+
+describe("lib/tradeZeroLocates cancel() ownership, accept guard, history outcome, error, and reconnect", () => {
+  it("validates quoteReqId, enforces ownership and generation binding, and refuses after an accept attempt without sending cancel", async () => {
+    const nowRef = { ms: 1_750_000_000_000 };
+    const fakeLog = makeFakeLogStore(nowRef);
+    const conn = makeConn();
+    const { tracker } = makeTracker(conn);
+    const cancelSpy = vi.fn();
+
+    // Bad quoteReqId
+    expect(validateLocateCancelInput({ quoteReqId: "../bad" }).ok).toBe(false);
+    const rBadId = await cancelTradeZeroLocate({
+      connection: conn,
+      claimedAccountId: "2TZ35309",
+      claimedGeneration: GEN_1,
+      quoteReqId: "rbl-1.SU",
+      sealTracker: tracker,
+      deps: { logStore: fakeLog.store, cancelOffer: cancelSpy as never },
+    });
+    expect(rBadId).toMatchObject({ ok: false, httpStatus: 400, error: "invalid_quote_req_id" });
+
+    // Quote belongs to another user or account -> 404 quote_not_found
+    fakeLog.seedQuote({ userId: USER_B, quoteReqId: "rbl-other-user", quantity: 100 });
+    fakeLog.seedQuote({ userId: USER_A, accountId: "OTHER-ACCT", quoteReqId: "rbl-other-acct", quantity: 100 });
+    for (const qid of ["rbl-missing", "rbl-other-user", "rbl-other-acct"]) {
+      const res = await cancelTradeZeroLocate({
+        connection: conn,
+        claimedAccountId: "2TZ35309",
+        claimedGeneration: GEN_1,
+        quoteReqId: qid,
+        sealTracker: tracker,
+        deps: { logStore: fakeLog.store, cancelOffer: cancelSpy as never },
+      });
+      expect(res).toMatchObject({ ok: false, httpStatus: 404, error: "quote_not_found" });
+    }
+
+    // Quote belongs to an older connection generation -> 409 account_mismatch
+    fakeLog.seedQuote({ quoteReqId: "rbl-oldgen", generation: "gen-old", quantity: 100 });
+    const rOldGen = await cancelTradeZeroLocate({
+      connection: conn,
+      claimedAccountId: "2TZ35309",
+      claimedGeneration: GEN_1,
+      quoteReqId: "rbl-oldgen",
+      sealTracker: tracker,
+      deps: { logStore: fakeLog.store, cancelOffer: cancelSpy as never },
+    });
+    expect(rOldGen).toMatchObject({ ok: false, httpStatus: 409, error: "account_mismatch" });
+
+    // Refuse when log shows an accept was already attempted (sending or filled) -> never send cancel
+    fakeLog.seedQuote({ quoteReqId: "rbl-accepted", quantity: 200 });
+    fakeLog.seedAccept({ quoteReqId: "rbl-accepted", resultStatus: "sending" });
+    const rAlready = await cancelTradeZeroLocate({
+      connection: conn,
+      claimedAccountId: "2TZ35309",
+      claimedGeneration: GEN_1,
+      quoteReqId: "rbl-accepted",
+      sealTracker: tracker,
+      deps: { logStore: fakeLog.store, cancelOffer: cancelSpy as never },
+    });
+    // An accept still in flight is NOT called "already accepted" (it may yet fail): neutral wording.
+    expect(rAlready).toEqual({
+      ok: false,
+      httpStatus: 409,
+      outcome: "not_sent",
+      error: "accept_attempted",
+      message: LOCATE_CANCEL_ACCEPT_ATTEMPTED_MESSAGE,
+    });
+    expect(fakeLog.rows.some((r) => r.action === "cancel" && r.quoteReqId === "rbl-accepted")).toBe(false);
+
+    fakeLog.seedQuote({ quoteReqId: "rbl-filled", quantity: 200 });
+    fakeLog.seedAccept({ quoteReqId: "rbl-filled", resultStatus: "filled" });
+    const rFilledAccept = await cancelTradeZeroLocate({
+      connection: conn,
+      claimedAccountId: "2TZ35309",
+      claimedGeneration: GEN_1,
+      quoteReqId: "rbl-filled",
+      sealTracker: tracker,
+      deps: { logStore: fakeLog.store, cancelOffer: cancelSpy as never },
+    });
+    expect(rFilledAccept).toEqual({
+      ok: false,
+      httpStatus: 409,
+      outcome: "not_sent",
+      error: "already_accepted",
+      message: LOCATE_CANCEL_ALREADY_ACCEPTED_MESSAGE,
+    });
+
+    // An accept released as not_sent (provably never reached TradeZero) no longer blocks a decline.
+    fakeLog.seedQuote({ quoteReqId: "rbl-released", quantity: 200 });
+    fakeLog.seedAccept({ quoteReqId: "rbl-released", resultStatus: "not_sent" });
+    expect(cancelSpy).not.toHaveBeenCalled();
+    cancelSpy.mockResolvedValue({ ok: false, status: 503, retry: true, error: "relay_not_configured" });
+    await cancelTradeZeroLocate({
+      connection: conn,
+      claimedAccountId: "2TZ35309",
+      claimedGeneration: GEN_1,
+      quoteReqId: "rbl-released",
+      sealTracker: tracker,
+      deps: { logStore: fakeLog.store, cancelOffer: cancelSpy as never },
+    });
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("never treats the 200 acknowledgement as the outcome; reads real status from history (52 -> canceled, 67 -> expired, 50 -> already_accepted, stuck 65 -> not_confirmed)", async () => {
+    const nowRef = { ms: 1_750_000_000_000 };
+    const fakeLog = makeFakeLogStore(nowRef);
+    const conn = makeConn();
+    const { tracker } = makeTracker(conn);
+    const ackOk = vi.fn(async () => ({ ok: true as const, status: 200, data: { locateCancelSent: "true" } }));
+
+    // (1) History stays 65 Offered -> acknowledgement alone is NOT treated as canceled (returns 504 not_confirmed)
+    fakeLog.seedQuote({ quoteReqId: "rbl-stuck", quantity: 300 });
+    const rStuck = await cancelTradeZeroLocate({
+      connection: conn,
+      claimedAccountId: "2TZ35309",
+      claimedGeneration: GEN_1,
+      quoteReqId: "rbl-stuck",
+      sealTracker: tracker,
+      deps: {
+        logStore: fakeLog.store,
+        now: () => nowRef.ms,
+        sleep: async (ms) => {
+          nowRef.ms += ms;
+        },
+        confirmIntervalMs: 1_000,
+        confirmBudgetMs: 3_000,
+        cancelOffer: ackOk,
+        readHistory: vi.fn(async () => ({
+          ok: true as const,
+          status: 200,
+          data: [{ quoteReqID: "rbl-stuck", locateStatus: 65, locatePrice: 0.04, locateType: 1, quantity: 300 }],
+        })),
+      },
+    });
+    expect(rStuck).toMatchObject({
+      ok: false,
+      httpStatus: 504,
+      outcome: "not_confirmed",
+      error: "not_confirmed",
+      message: LOCATE_CANCEL_UNCONFIRMED_MESSAGE,
+      canAccept: false,
+    });
+    expect(fakeLog.rows.find((r) => r.action === "cancel" && r.quoteReqId === "rbl-stuck")?.resultStatus).toBe(
+      "not_confirmed",
+    );
+
+    // (2) History transitions 65 -> 52 Canceled (Reg SHO pair: both base and .SU become 52)
+    nowRef.ms += 2_000;
+    fakeLog.seedQuote({ quoteReqId: "rbl-pair", quantity: 300 });
+    let pairPoll = 0;
+    const rCanceled = await cancelTradeZeroLocate({
+      connection: conn,
+      claimedAccountId: "2TZ35309",
+      claimedGeneration: GEN_1,
+      quoteReqId: "rbl-pair",
+      sealTracker: tracker,
+      deps: {
+        logStore: fakeLog.store,
+        now: () => nowRef.ms,
+        sleep: async (ms) => {
+          nowRef.ms += ms;
+        },
+        confirmIntervalMs: 1_000,
+        confirmBudgetMs: 5_000,
+        cancelOffer: ackOk,
+        readHistory: vi.fn(async () => {
+          pairPoll += 1;
+          const st = pairPoll === 1 ? 65 : 52;
+          return {
+            ok: true as const,
+            status: 200,
+            data: [
+              { quoteReqID: "rbl-pair", locateStatus: st, locatePrice: 0.05, locateType: 3, quantity: 300, text: st === 52 ? "Quote canceled." : undefined },
+              { quoteReqID: "rbl-pair.SU", locateStatus: st, locatePrice: 0.03, locateType: 4, quantity: 300, text: st === 52 ? "Quote canceled." : undefined },
+            ],
+          };
+        }),
+      },
+    });
+    expect(rCanceled).toMatchObject({
+      ok: true,
+      httpStatus: 200,
+      status: "canceled",
+      quoteReqId: "rbl-pair",
+    });
+    if (rCanceled.ok) {
+      expect(rCanceled.offers).toHaveLength(2);
+      expect(rCanceled.offers.every((o) => o.status === "canceled")).toBe(true);
+    }
+    expect(pairPoll).toBe(2);
+    expect(fakeLog.rows.find((r) => r.action === "cancel" && r.quoteReqId === "rbl-pair")).toMatchObject({
+      action: "cancel",
+      resultStatus: "canceled",
+      resultText: "Quote canceled.",
+      httpStatus: 200,
+    });
+
+    // (3) History shows 67 Expired -> status: "expired"
+    nowRef.ms += 2_000;
+    fakeLog.seedQuote({ quoteReqId: "rbl-exp", quantity: 200 });
+    const rExpired = await cancelTradeZeroLocate({
+      connection: conn,
+      claimedAccountId: "2TZ35309",
+      claimedGeneration: GEN_1,
+      quoteReqId: "rbl-exp",
+      sealTracker: tracker,
+      deps: {
+        logStore: fakeLog.store,
+        now: () => nowRef.ms,
+        sleep: async () => {},
+        confirmIntervalMs: 0,
+        cancelOffer: ackOk,
+        readHistory: vi.fn(async () => ({
+          ok: true as const,
+          status: 200,
+          data: [{ quoteReqID: "rbl-exp", locateStatus: 67, locatePrice: 0.04, locateType: 1, quantity: 200 }],
+        })),
+      },
+    });
+    expect(rExpired).toMatchObject({ ok: true, httpStatus: 200, status: "expired", quoteReqId: "rbl-exp" });
+    expect(fakeLog.rows.find((r) => r.action === "cancel" && r.quoteReqId === "rbl-exp")?.resultStatus).toBe("expired");
+
+    // (4) History shows 50 Filled -> 409 already_accepted (cannot undo Filled)
+    nowRef.ms += 2_000;
+    fakeLog.seedQuote({ quoteReqId: "rbl-fill", quantity: 200 });
+    const rFilled = await cancelTradeZeroLocate({
+      connection: conn,
+      claimedAccountId: "2TZ35309",
+      claimedGeneration: GEN_1,
+      quoteReqId: "rbl-fill",
+      sealTracker: tracker,
+      deps: {
+        logStore: fakeLog.store,
+        now: () => nowRef.ms,
+        sleep: async () => {},
+        confirmIntervalMs: 0,
+        cancelOffer: ackOk,
+        readHistory: vi.fn(async () => ({
+          ok: true as const,
+          status: 200,
+          data: [{ quoteReqID: "rbl-fill", locateStatus: 50, locatePrice: 0.04, locateType: 1, quantity: 200 }],
+        })),
+      },
+    });
+    expect(rFilled).toMatchObject({
+      ok: false,
+      httpStatus: 409,
+      outcome: "already_accepted",
+      error: "already_accepted",
+      offerStatus: "filled",
+      message: LOCATE_CANCEL_ALREADY_ACCEPTED_MESSAGE,
+    });
+    expect(fakeLog.rows.find((r) => r.action === "cancel" && r.quoteReqId === "rbl-fill")?.resultStatus).toBe("filled");
+
+    // (5) Cancel may be attempted more than once for the same quote (no unique reservation)
+    nowRef.ms += 2_000;
+    const rSecondCancel = await cancelTradeZeroLocate({
+      connection: conn,
+      claimedAccountId: "2TZ35309",
+      claimedGeneration: GEN_1,
+      quoteReqId: "rbl-pair",
+      sealTracker: tracker,
+      deps: {
+        logStore: fakeLog.store,
+        now: () => nowRef.ms,
+        sleep: async () => {},
+        confirmIntervalMs: 0,
+        cancelOffer: ackOk,
+        readHistory: vi.fn(async () => ({
+          ok: true as const,
+          status: 200,
+          data: [{ quoteReqID: "rbl-pair", locateStatus: 52, locatePrice: 0.05, locateType: 3, quantity: 300 }],
+        })),
+      },
+    });
+    expect(rSecondCancel).toMatchObject({ ok: true, status: "canceled" });
+    expect(ackOk).toHaveBeenCalledTimes(5);
+    // The repeat decline reuses the first decline row, which keeps holding the quote's decision slot.
+    expect(fakeLog.rows.filter((r) => r.action === "cancel" && r.quoteReqId === "rbl-pair")).toHaveLength(1);
+  });
+
+  it("handles TradeZero errors and reconnect on both cancel send and history polling, persisting rotated seals", async () => {
+    const nowRef = { ms: 1_750_000_000_000 };
+    const fakeLog = makeFakeLogStore(nowRef);
+    const conn = makeConn();
+    fakeLog.seedQuote({ quoteReqId: "rbl-err", quantity: 100 });
+
+    // (1) TradeZero 400 error persists rotated seal and returns plain failure message
+    const { tracker: t1, updates: u1 } = makeTracker(conn);
+    const rTzErr = await cancelTradeZeroLocate({
+      connection: conn,
+      claimedAccountId: "2TZ35309",
+      claimedGeneration: GEN_1,
+      quoteReqId: "rbl-err",
+      sealTracker: t1,
+      deps: {
+        logStore: fakeLog.store,
+        now: () => nowRef.ms,
+        cancelOffer: vi.fn(async () => ({
+          ok: false as const,
+          retry: false,
+          status: 400,
+          error: "bad_request",
+          text: "Invalid cancel",
+          sealed: "sealed-cancel-err",
+        })),
+      },
+    });
+    expect(rTzErr).toMatchObject({
+      ok: false,
+      httpStatus: 400,
+      outcome: "rejected",
+      error: "bad_request",
+      message: LOCATE_CANCEL_REFUSED_MESSAGE,
+      canAccept: true,
+    });
+    // A definite 4xx refusal releases the decision slot (not_sent), keeping what TradeZero said.
+    expect(fakeLog.rows.filter((r) => r.action === "cancel" && r.quoteReqId === "rbl-err")).toMatchObject([
+      { resultStatus: "not_sent", httpStatus: 400, resultText: "Refused by TradeZero (400): Invalid cancel" },
+    ]);
+    expect(u1).toContainEqual(expect.objectContaining({ sealed: "sealed-cancel-err" }));
+
+    // (2) Reconnect on cancel send -> 401 reconnect: true and marks connection reconnect_required
+    const { tracker: t2, updates: u2 } = makeTracker(conn);
+    const rReconnSend = await cancelTradeZeroLocate({
+      connection: conn,
+      claimedAccountId: "2TZ35309",
+      claimedGeneration: GEN_1,
+      quoteReqId: "rbl-err",
+      sealTracker: t2,
+      deps: {
+        logStore: fakeLog.store,
+        now: () => nowRef.ms,
+        cancelOffer: vi.fn(async () => ({
+          ok: false as const,
+          reconnect: true as const,
+          status: 401 as const,
+        })),
+      },
+    });
+    expect(rReconnSend).toMatchObject({
+      ok: false,
+      httpStatus: 401,
+      outcome: "not_sent",
+      reconnect: true,
+      error: "reconnect_required",
+      message: LOCATE_CANCEL_FAILED_MESSAGE,
+      canAccept: true,
+    });
+    expect(u2).toContainEqual(expect.objectContaining({ status: "reconnect" }));
+
+    // (3) Reconnect during history polling -> 401 reconnect: true and marks connection reconnect_required
+    const { tracker: t3, updates: u3 } = makeTracker(conn);
+    const rReconnHist = await cancelTradeZeroLocate({
+      connection: conn,
+      claimedAccountId: "2TZ35309",
+      claimedGeneration: GEN_1,
+      quoteReqId: "rbl-err",
+      sealTracker: t3,
+      deps: {
+        logStore: fakeLog.store,
+        now: () => nowRef.ms,
+        sleep: async () => {},
+        confirmIntervalMs: 0,
+        cancelOffer: vi.fn(async () => ({ ok: true as const, status: 200, data: { locateCancelSent: "true" } })),
+        readHistory: vi.fn(async () => ({
+          ok: false as const,
+          reconnect: true as const,
+          status: 401 as const,
+        })),
+      },
+    });
+    expect(rReconnHist).toMatchObject({
+      ok: false,
+      httpStatus: 401,
+      outcome: "not_confirmed",
+      reconnect: true,
+      error: "reconnect_required",
+      message: LOCATE_CANCEL_UNCONFIRMED_MESSAGE,
+      canAccept: false,
+    });
+    expect(u3).toContainEqual(expect.objectContaining({ status: "reconnect" }));
+
+    // (4) That unconfirmed decline holds the slot. A repeat that TradeZero now refuses with a 4xx, or
+    //     that is not sent at all, must NOT release it: Accept stays impossible and is said so.
+    const repeatCases = [
+      { ok: false as const, retry: false as const, status: 400, error: "bad_request", text: "Invalid cancel" },
+      { ok: false as const, retry: true as const, status: 503, error: "relay_not_configured" },
+    ];
+    for (const reply of repeatCases) {
+      const { tracker: t4 } = makeTracker(conn);
+      const rRepeat = await cancelTradeZeroLocate({
+        connection: conn,
+        claimedAccountId: "2TZ35309",
+        claimedGeneration: GEN_1,
+        quoteReqId: "rbl-err",
+        sealTracker: t4,
+        deps: { logStore: fakeLog.store, now: () => nowRef.ms, cancelOffer: vi.fn(async () => reply) as never },
+      });
+      expect(rRepeat).toMatchObject({ ok: false, canAccept: false, message: LOCATE_CANCEL_UNCONFIRMED_MESSAGE });
+    }
+    const acceptOffer = vi.fn();
+    const { tracker: t5 } = makeTracker(conn);
+    expect(
+      await acceptTradeZeroLocate({
+        connection: conn,
+        claimedAccountId: "2TZ35309",
+        claimedGeneration: GEN_1,
+        quoteReqId: "rbl-err",
+        acceptId: "rbl-err",
+        shownPrice: 0.04,
+        sealTracker: t5,
+        deps: { logStore: fakeLog.store, now: () => nowRef.ms, acceptOffer: acceptOffer as never },
+      }),
+    ).toMatchObject({ ok: false, error: "already_declined" });
+    expect(acceptOffer).not.toHaveBeenCalled();
+
+    // (5) A 200 whose acknowledgement flag is false is not a definite refusal: the slot stays held.
+    fakeLog.seedQuote({ quoteReqId: "rbl-ackfalse", quantity: 100 });
+    const { tracker: t6 } = makeTracker(conn);
+    expect(
+      await cancelTradeZeroLocate({
+        connection: conn,
+        claimedAccountId: "2TZ35309",
+        claimedGeneration: GEN_1,
+        quoteReqId: "rbl-ackfalse",
+        sealTracker: t6,
+        deps: {
+          logStore: fakeLog.store,
+          now: () => nowRef.ms,
+          cancelOffer: vi.fn(async () => ({ ok: false as const, retry: false as const, status: 200, error: "locate_rejected" })) as never,
+        },
+      }),
+    ).toMatchObject({ ok: false, outcome: "rejected", canAccept: false, message: LOCATE_CANCEL_UNCONFIRMED_MESSAGE });
+    expect(fakeLog.rows.find((r) => r.action === "cancel" && r.quoteReqId === "rbl-ackfalse")?.resultStatus).toBe("locate_rejected");
+  });
+  it("closes the Accept/Decline race: once a decline row exists the accept is never sent, and whichever reserves first is the only one that reaches TradeZero", async () => {
+    const nowRef = { ms: 1_750_000_000_000 };
+    const conn = makeConn();
+    const offered = (qid: string) => [
+      { quoteReqID: qid, locateStatus: 65, locatePrice: 0.04, locateType: 1, quantity: 200 },
+    ];
+    const canceled = (qid: string) => [
+      { quoteReqID: qid, locateStatus: 52, locatePrice: 0.04, locateType: 1, quantity: 200, text: "Quote canceled." },
+    ];
+    const acceptArgs = (qid: string) => ({
+      connection: conn,
+      claimedAccountId: "2TZ35309",
+      claimedGeneration: GEN_1,
+      quoteReqId: qid,
+      acceptId: qid,
+      shownPrice: 0.04,
+    });
+    const cancelArgs = (qid: string) => ({
+      connection: conn,
+      claimedAccountId: "2TZ35309",
+      claimedGeneration: GEN_1,
+      quoteReqId: qid,
+    });
+
+    // (1) Decline finished (Canceled), then Accept: answered "already declined", TradeZero never called.
+    {
+      clearLocateHistoryCache();
+      const fakeLog = makeFakeLogStore(nowRef);
+      fakeLog.seedQuote({ quoteReqId: "rbl-r1", quantity: 200 });
+      const { tracker } = makeTracker(conn);
+      const acceptOffer = vi.fn();
+      const readHistory = vi.fn(async () => ({ ok: true as const, status: 200, data: canceled("rbl-r1") }));
+      const deps = {
+        logStore: fakeLog.store,
+        now: () => nowRef.ms,
+        sleep: async () => {},
+        confirmIntervalMs: 0,
+        cancelOffer: vi.fn(async () => ({ ok: true as const, status: 200, data: { locateCancelSent: "true" } })),
+        acceptOffer: acceptOffer as never,
+        readHistory,
+      };
+      const declined = await cancelTradeZeroLocate({ ...cancelArgs("rbl-r1"), sealTracker: tracker, deps });
+      expect(declined).toMatchObject({ ok: true, status: "canceled" });
+      const historyReadsBefore = readHistory.mock.calls.length;
+      const accepted = await acceptTradeZeroLocate({ ...acceptArgs("rbl-r1"), sealTracker: tracker, deps });
+      expect(accepted).toEqual({
+        ok: false,
+        httpStatus: 409,
+        outcome: "not_sent",
+        error: "already_declined",
+        message: LOCATE_ALREADY_DECLINED_MESSAGE,
+      });
+      expect(acceptOffer).not.toHaveBeenCalled();
+      // Refused at the reservation, before the accept pre-check read.
+      expect(readHistory.mock.calls.length).toBe(historyReadsBefore);
+      expect(fakeLog.rows.some((r) => r.action === "accept")).toBe(false);
+    }
+
+    // (2) Decline still in flight when Accept arrives: accept refused; a second decline is "in progress".
+    {
+      clearLocateHistoryCache();
+      const fakeLog = makeFakeLogStore(nowRef);
+      fakeLog.seedQuote({ quoteReqId: "rbl-r2", quantity: 200 });
+      const { tracker } = makeTracker(conn);
+      const acceptOffer = vi.fn();
+      let releaseCancel: () => void = () => {};
+      const cancelGate = new Promise<void>((resolve) => {
+        releaseCancel = resolve;
+      });
+      const cancelOffer = vi.fn(async () => {
+        await cancelGate;
+        return { ok: true as const, status: 200, data: { locateCancelSent: "true" } };
+      });
+      const deps = {
+        logStore: fakeLog.store,
+        now: () => nowRef.ms,
+        sleep: async () => {},
+        confirmIntervalMs: 0,
+        cancelOffer,
+        acceptOffer: acceptOffer as never,
+        readHistory: vi.fn(async () => ({ ok: true as const, status: 200, data: canceled("rbl-r2") })),
+      };
+      const declining = cancelTradeZeroLocate({ ...cancelArgs("rbl-r2"), sealTracker: tracker, deps });
+      const accepted = await acceptTradeZeroLocate({ ...acceptArgs("rbl-r2"), sealTracker: tracker, deps });
+      expect(accepted).toMatchObject({ ok: false, httpStatus: 409, error: "already_declined" });
+      const second = await cancelTradeZeroLocate({ ...cancelArgs("rbl-r2"), sealTracker: tracker, deps });
+      expect(second).toMatchObject({ ok: false, httpStatus: 409, outcome: "not_sent", error: "decline_in_progress" });
+      releaseCancel();
+      expect(await declining).toMatchObject({ ok: true, status: "canceled" });
+      expect(acceptOffer).not.toHaveBeenCalled();
+      expect(cancelOffer).toHaveBeenCalledTimes(1);
+    }
+
+    // (3) Accept reserved first (still in its pre-check read) when Decline arrives: decline never sent.
+    {
+      clearLocateHistoryCache();
+      const fakeLog = makeFakeLogStore(nowRef);
+      fakeLog.seedQuote({ quoteReqId: "rbl-r3", quantity: 200 });
+      const { tracker } = makeTracker(conn);
+      const cancelOffer = vi.fn();
+      let acceptSent = false;
+      let releaseHistory: () => void = () => {};
+      const historyGate = new Promise<void>((resolve) => {
+        releaseHistory = resolve;
+      });
+      const acceptOffer = vi.fn(async () => {
+        acceptSent = true;
+        return { ok: true as const, status: 200, data: { locateAcceptSent: "true" } };
+      });
+      const deps = {
+        logStore: fakeLog.store,
+        now: () => nowRef.ms,
+        sleep: async () => {},
+        confirmIntervalMs: 0,
+        cancelOffer: cancelOffer as never,
+        acceptOffer,
+        readHistory: vi.fn(async () => {
+          await historyGate;
+          return {
+            ok: true as const,
+            status: 200,
+            data: acceptSent
+              ? [{ quoteReqID: "rbl-r3", locateStatus: 50, locatePrice: 0.04, locateType: 1, quantity: 200 }]
+              : offered("rbl-r3"),
+          };
+        }),
+      };
+      const accepting = acceptTradeZeroLocate({ ...acceptArgs("rbl-r3"), sealTracker: tracker, deps });
+      // Let the accept reach its reservation and block on the pre-check history read.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(fakeLog.rows.some((r) => r.action === "accept" && r.resultStatus === "sending")).toBe(true);
+      const declined = await cancelTradeZeroLocate({ ...cancelArgs("rbl-r3"), sealTracker: tracker, deps });
+      expect(declined).toMatchObject({ ok: false, httpStatus: 409, outcome: "not_sent", error: "accept_attempted" });
+      expect(cancelOffer).not.toHaveBeenCalled();
+      releaseHistory();
+      expect(await accepting).toMatchObject({ ok: true, status: "accepted" });
+      expect(acceptOffer).toHaveBeenCalledTimes(1);
+      // After the accept is confirmed Filled, a decline is told plainly, and still never sent.
+      const late = await cancelTradeZeroLocate({ ...cancelArgs("rbl-r3"), sealTracker: tracker, deps });
+      expect(late).toMatchObject({ ok: false, error: "already_accepted", message: LOCATE_CANCEL_ALREADY_ACCEPTED_MESSAGE });
+      expect(cancelOffer).not.toHaveBeenCalled();
+    }
+
+    // (4) Fired together: exactly one of the two reaches TradeZero, whichever order they start in.
+    for (const order of ["accept-first", "decline-first"] as const) {
+      clearLocateHistoryCache();
+      const fakeLog = makeFakeLogStore(nowRef);
+      fakeLog.seedQuote({ quoteReqId: "rbl-r4", quantity: 200 });
+      const { tracker } = makeTracker(conn);
+      let sent: "accept" | "cancel" | null = null;
+      const acceptOffer = vi.fn(async () => {
+        sent = "accept";
+        return { ok: true as const, status: 200, data: { locateAcceptSent: "true" } };
+      });
+      const cancelOffer = vi.fn(async () => {
+        sent = "cancel";
+        return { ok: true as const, status: 200, data: { locateCancelSent: "true" } };
+      });
+      const deps = {
+        logStore: fakeLog.store,
+        now: () => nowRef.ms,
+        sleep: async () => {},
+        confirmIntervalMs: 0,
+        cancelOffer,
+        acceptOffer,
+        readHistory: vi.fn(async () => ({
+          ok: true as const,
+          status: 200,
+          data:
+            sent === "accept"
+              ? [{ quoteReqID: "rbl-r4", locateStatus: 50, locatePrice: 0.04, locateType: 1, quantity: 200 }]
+              : sent === "cancel"
+                ? canceled("rbl-r4")
+                : offered("rbl-r4"),
+        })),
+      };
+      const startAccept = () => acceptTradeZeroLocate({ ...acceptArgs("rbl-r4"), sealTracker: tracker, deps });
+      const startCancel = () => cancelTradeZeroLocate({ ...cancelArgs("rbl-r4"), sealTracker: tracker, deps });
+      const [first, second] =
+        order === "accept-first"
+          ? await Promise.all([startAccept(), startCancel()])
+          : await Promise.all([startCancel(), startAccept()]);
+      expect(acceptOffer.mock.calls.length + cancelOffer.mock.calls.length, order).toBe(1);
+      expect(first.ok, order).toBe(true);
+      expect(second.ok, order).toBe(false);
+      expect(sent, order).toBe(order === "accept-first" ? "accept" : "cancel");
     }
   });
 });
