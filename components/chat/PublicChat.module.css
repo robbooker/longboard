@@ -1061,7 +1061,7 @@
 .searchTab:focus-visible { outline:2px solid var(--chat-palm); outline-offset:2px; }
 @media(max-width:540px) { .roomTabs>span { display:none; } .searchTab { margin-left:auto; } }
 
-.searchPane:not([hidden]) { display:flex; flex:1; min-height:0; }
+.searchPane:not([hidden]) { display:flex; flex:1; min-width:0; min-height:0; }
 
 .roomPane:not([hidden]) { display:flex; flex-direction:column; flex:1; min-height:0; }
 
@@ -1459,6 +1459,15 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   background: transparent;
   color: inherit;
   cursor: pointer;
+}
+.sendFailed button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+@media (pointer: coarse) {
+  .sendFailed button {
+    min-height: 44px;
+  }
 }
 
 /* On touch keyboards Return adds a new line (lib/chatKeyboard.ts), so hide the Enter hint. */
@@ -1891,6 +1900,14 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 .header[data-phone="true"]:has(> [data-unread-dms]) { grid-template-columns: 44px 44px minmax(0, 1fr) 44px 44px; }
 .header[data-phone="true"]:has(> [data-unread-dms]) .phoneTitle { grid-column: 3; }
 .header[data-phone="true"]:has(> [data-unread-dms]) > :last-child { grid-column: 5; }
+.header[data-phone="true"][data-help="true"] { grid-template-columns: 44px 44px minmax(0, 1fr) 44px 44px; }
+.header[data-phone="true"][data-help="true"] .phoneTitle { grid-column: 3; }
+.header[data-phone="true"][data-help="true"] > :last-child { grid-column: 5; }
+.header[data-phone="true"][data-push-prompt="true"][data-help="true"] { grid-template-columns: 40px 40px minmax(0, 1fr) 40px 40px 40px; gap: 2px; }
+.header[data-phone="true"][data-push-prompt="true"][data-help="true"] .phoneIconButton { width: 40px; }
+.header[data-phone="true"][data-push-prompt="true"][data-help="true"] .phoneTitle { grid-column: 3; }
+.header[data-phone="true"][data-push-prompt="true"][data-help="true"] > :last-child { grid-column: 6; }
+.phoneHelpButton { font: 700 18px/1 var(--chat-font-ui); }
 .phoneIconButton:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: -2px; }
 
 /* Swipe back from the left edge. */
@@ -1949,6 +1966,8 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 .phoneSheetDm :focus-visible { outline: 2px solid var(--chat-palm); outline-offset: 2px; }
 .headerInfoTitle { cursor: pointer; }
 .headerActions > .headerInfo { padding: 10px 12px; }
+.headerActions > .headerHelp { font: 700 16px/1 var(--chat-font-ui); justify-content: center; }
+.headerActions > .headerHelp[aria-expanded="true"] { border-color: var(--chat-palm); background: var(--chat-palm-soft); color: var(--chat-palm); }
 @media (prefers-reduced-motion: reduce) {
   .shell[data-phone="true"] > .roomTabs, .shell[data-phone="true"] > .chat,
   .shell[data-phone="true"][data-nav-open="true"] > .roomTabs, .shell[data-phone="true"][data-nav-open="true"] > .chat { transition: none; }

@@ -74,6 +74,7 @@
 "chat-notification-order": 5,
 "chat-notification-order-live": 60,
 "chat-offline-outbox": 50,
+"chat-outbox-keep": 220,
 "chat-phone-landing": 50,
 "chat-phone-nav": 45,
 "chat-phone-notifications": 5,
@@ -94,6 +95,7 @@
 "chat-refresh": 5,
 "chat-reply-counts-hook": 5,
 "chat-reply-notifications": 50,
+"chat-toasts": 50,
 "chat-return-message": 55,
 "chat-rob-reaction": 5,
 "chat-rockwell-door": 45,
@@ -152,5 +154,6 @@
 "chat-voice": 70,
 "chat-whats-new": 90,
 "chat-whats-new-placement": 75,
-"chat-developers": 75
+"chat-developers": 75,
+"chat-crossword": 60
 }

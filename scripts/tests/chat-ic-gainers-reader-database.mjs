@@ -35,6 +35,8 @@ const rejects = async (p, re, m) => { await assert.rejects(p, re, m); checks++; 
 const NAME = '20261216120000_chat_ic_gets_gainers_reader';
 const up = await readFile(`${root}supabase/migrations/${NAME}.sql`, 'utf8');
 const down = await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`, 'utf8');
+// 20261230120000_chat_ic_webinar_open updated the same 3 room access functions after #597: roll it back first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261230120000_chat_ic_webinar_open.down.sql`, 'utf8'));
 
 const ALL_ROOMS = [
   'main', 'social', 'shortscout', 'lb-announcements', 'lb-recordings',

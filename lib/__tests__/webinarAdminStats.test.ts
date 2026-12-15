@@ -336,6 +336,10 @@ describe("summarizeWebinar", () => {
       { key: "launch-a", registered: 2, watched: 2, clickedOffer: 1, bought: 2 },
     ]);
 
+    expect(withOffer.byContent).toEqual([
+      { key: "(none)", registered: 4, watched: 3, clickedOffer: 2, bought: 2 },
+    ]);
+
     // offerAtSeconds null, 0, or negative -> reachedOffer is null and dependent rates are null
     for (const badOffer of [null, undefined, 0, -60]) {
       const noOffer = summarizeWebinar(rows, purchases, {
@@ -443,6 +447,7 @@ describe("summarizeWebinar", () => {
     expect(empty.byDay).toEqual([]);
     expect(empty.bySource).toEqual([]);
     expect(empty.byCampaign).toEqual([]);
+    expect(empty.byContent).toEqual([]);
 
     // Clicked offer (2) > reached offer (1) -> clickedOfferOfReachedOffer capped at 1
     const overHundred = summarizeWebinar(
@@ -489,6 +494,76 @@ describe("summarizeWebinar", () => {
     expect(formatWatchedPosition(65, "2026-12-16T17:00:00Z")).toBe("01:05");
     expect(formatWatchedPosition(5400, "2026-12-16T17:00:00Z")).toBe("90:00");
   });
+
+  it("groups byContent separately under one campaign, handles missing content as (none), groups case-insensitively, and excludes flagged rows", () => {
+    const rows: WebinarRegistrationRow[] = [
+      makeRow({
+        id: "c1",
+        email: "c1@e.test",
+        utm_source: "kit",
+        utm_campaign: "second-paycheck",
+        utm_content: " Inv01_Monday ",
+        first_watched_at: "2026-12-16T17:01:00.000Z",
+        offer_clicked_at: "2026-12-16T17:30:00.000Z",
+      }),
+      makeRow({
+        id: "c2",
+        email: "c2@e.test",
+        utm_source: "kit",
+        utm_campaign: "second-paycheck",
+        utm_content: "inv01_monday",
+        first_watched_at: "2026-12-16T17:02:00.000Z",
+      }),
+      makeRow({
+        id: "c3",
+        email: "c3@e.test",
+        utm_source: "kit",
+        utm_campaign: "second-paycheck",
+        utm_content: "PROMO01_MONDAY",
+        first_watched_at: null,
+      }),
+      makeRow({
+        id: "c4",
+        email: "c4@e.test",
+        utm_source: null,
+        utm_campaign: null,
+        utm_content: null,
+      }),
+      makeRow({
+        id: "c5",
+        email: "c5@e.test",
+        utm_source: "kit",
+        utm_campaign: "second-paycheck",
+        utm_content: "   ",
+      }),
+      makeRow({
+        id: "c-flagged",
+        email: "spam@e.test",
+        utm_source: "kit",
+        utm_campaign: "second-paycheck",
+        utm_content: "promo01_monday",
+        flagged: true,
+      }),
+    ];
+
+    const purchases = new Map<string, string[]>([
+      ["c1@e.test", ["2026-12-16T18:00:00.000Z"]],
+    ]);
+
+    const summary = summarizeWebinar(rows, purchases, {});
+
+    // Campaign keeps both daily and promo emails together; byContent separates them
+    expect(summary.byCampaign).toEqual([
+      { key: "second-paycheck", registered: 4, watched: 2, clickedOffer: 1, bought: 1 },
+      { key: "(direct)", registered: 1, watched: 0, clickedOffer: 0, bought: 0 },
+    ]);
+
+    expect(summary.byContent).toEqual([
+      { key: "(none)", registered: 2, watched: 0, clickedOffer: 0, bought: 0 },
+      { key: "inv01_monday", registered: 2, watched: 2, clickedOffer: 1, bought: 1 },
+      { key: "promo01_monday", registered: 1, watched: 0, clickedOffer: 0, bought: 0 },
+    ]);
+  });
 });
 
 describe("toCsv & escapeCsvCell", () => {
@@ -527,6 +602,7 @@ describe("toCsv & escapeCsvCell", () => {
         createdAt: "2026-12-12T15:00:00.000Z",
         utmSource: "newsletter",
         utmCampaign: 'winter, "special"',
+        utmContent: "inv01_monday",
         referrer: "https://example.test/a\nb",
         flagged: false,
         confirmationSent: true,
@@ -543,11 +619,12 @@ describe("toCsv & escapeCsvCell", () => {
     const withoutBom = csv.slice(1);
     const [header, line] = withoutBom.trimEnd().split("\r\n");
     expect(header).toBe(
-      "id,first_name,email,created_at,utm_source,utm_campaign,referrer,flagged,confirmation_sent,first_watched_at,last_watched_at,max_position_seconds,offer_clicked_at,bought_at",
+      "id,first_name,email,created_at,utm_source,utm_campaign,utm_content,referrer,flagged,confirmation_sent,first_watched_at,last_watched_at,max_position_seconds,offer_clicked_at,bought_at",
     );
     expect(header).not.toContain("watch_token");
     expect(line).toContain('"\'  =SUM(A1,B1)"');
     expect(line).toContain('"winter, ""special"""');
+    expect(line).toContain("inv01_monday");
     expect(csv).toContain('"https://example.test/a\nb"');
   });
 });
@@ -800,7 +877,7 @@ describe("GET /api/admin/webinar-registrations", () => {
           utm_source: "newsletter",
           utm_medium: "email",
           utm_campaign: "dec-launch",
-          utm_content: null,
+          utm_content: "inv01_monday",
           utm_term: null,
           referrer: "https://robbooker.com/",
           flagged: false,
@@ -874,7 +951,7 @@ describe("GET /api/admin/webinar-registrations", () => {
     expect(parsed.webinar).toEqual({
       slug: "second-paycheck",
       title: 'The "Second Paycheck" Protocol',
-      startsAtIso: "2026-12-16T17:00:00Z",
+      startsAtIso: "2026-12-18T17:00:00Z",
     });
     expect(parsed.summary.totals).toEqual({
       registered: 1,
@@ -885,6 +962,9 @@ describe("GET /api/admin/webinar-registrations", () => {
       clickedOffer: 1,
       bought: 1,
     });
+    expect(parsed.summary.byContent).toEqual([
+      { key: "inv01_monday", registered: 1, watched: 1, clickedOffer: 1, bought: 1 },
+    ]);
     expect(parsed.rows).toHaveLength(2);
     // Browser payload rows carry ONLY the 10 trimmed table/search fields
     expect(Object.keys(parsed.rows[0]).sort()).toEqual(
@@ -925,8 +1005,9 @@ describe("GET /api/admin/webinar-registrations", () => {
     expect(csvText).not.toContain(SECRET_TOKEN_B);
     expect(csvText).toContain("'  =EVIL(1)");
     expect(csvText).toContain("alice@example.test");
-    // CSV still keeps every field (utm_campaign, referrer, confirmation_sent, last_watched_at)
+    // CSV still keeps every field (utm_campaign, utm_content, referrer, confirmation_sent, last_watched_at)
     expect(csvText).toContain("dec-launch");
+    expect(csvText).toContain("inv01_monday");
     expect(csvText).toContain("https://robbooker.com/");
     expect(csvText).toContain("2026-12-16T17:35:00.000Z");
   });
@@ -940,7 +1021,7 @@ describe("Admin UI component, accessibility, & server-only boundaries", () => {
           webinar: {
             slug: "second-paycheck",
             title: 'The "Second Paycheck" Protocol',
-            startsAtIso: "2026-12-16T17:00:00Z",
+            startsAtIso: "2026-12-18T17:00:00Z",
           },
           summary: {
             totals: {
@@ -964,6 +1045,11 @@ describe("Admin UI component, accessibility, & server-only boundaries", () => {
             byDay: [{ date: "2026-12-12", count: 10 }],
             bySource: [{ key: "newsletter", registered: 10, watched: 6, clickedOffer: 3, bought: 1 }],
             byCampaign: [{ key: "(direct)", registered: 10, watched: 6, clickedOffer: 3, bought: 1 }],
+            byContent: [
+              { key: "inv01_monday", registered: 6, watched: 4, clickedOffer: 2, bought: 1 },
+              { key: "promo01_monday", registered: 3, watched: 2, clickedOffer: 1, bought: 0 },
+              { key: "(none)", registered: 1, watched: 0, clickedOffer: 0, bought: 0 },
+            ],
           },
           rows: [
             {
@@ -1011,6 +1097,11 @@ describe("Admin UI component, accessibility, & server-only boundaries", () => {
     expect(html).toContain('scope="col"');
     expect(html).toContain('aria-label="Sign-ups by source"');
     expect(html).toContain('aria-label="Sign-ups by campaign"');
+    expect(html).toContain('aria-label="Sign-ups by email"');
+    expect(html).toContain("By email (utm_content)");
+    expect(html).toContain("inv01_monday");
+    expect(html).toContain("promo01_monday");
+    expect(html).toContain("(none)");
     expect(html).toContain('aria-label="Registrants"');
     // Flagged row is hidden by default
     expect(html).not.toContain("BotUser");

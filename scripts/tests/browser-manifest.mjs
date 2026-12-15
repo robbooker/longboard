@@ -240,6 +240,8 @@ export const TESTS = [
   { name: 'chat-notification-order-live', fixture: 'chat-social-label-fixture.mjs', preload: 'chat-social-label-preload.mjs' },
   { name: 'chat-notification-order-live', variant: 'bell-counters', fixture: 'chat-social-label-fixture.mjs', preload: 'chat-social-label-preload.mjs', env: ['bellCounters'], sharedEnv: { CHAT_BELL_COUNTERS_EXPECTED: '1' } },
   { name: 'chat-offline-outbox' },
+  // A message that could not be sent is never lost: signed out, refused, paused, lost answers (two sign-ins and several reloads).
+  { name: 'chat-outbox-keep', timeout: 600 },
   { name: 'chat-phone-nav' },
   { name: 'chat-phone-landing' },
   { name: 'chat-phone-notifications', fixture: 'none' },
@@ -283,6 +285,7 @@ export const TESTS = [
   { name: 'chat-refresh', fixture: 'none' },
   { name: 'chat-reply-counts-hook', fixture: 'none' },
   { name: 'chat-reply-notifications' },
+  { name: 'chat-toasts' },
   { name: 'chat-reply-on-replies' },
   { name: 'chat-grouped-actions' },
   { name: 'chat-reply-path' },
@@ -389,4 +392,6 @@ export const TESTS = [
   { name: 'chat-desk-strip', env: ['deskStripOwner', 'polygon'], timeout: 360, clock: '10:30' },
   // NEON-595: Chat feature usage intake, /admin/usage tables & guard, and Desk Strip Most used today tile.
   { name: 'chat-feature-usage', env: ['deskStripOwner'], timeout: 360 },
+  // Weekly Crossword app: play, Check/Reveal, reload persistence, Archive, and phone on-screen keyboard.
+  { name: 'chat-crossword', timeout: 300 },
 ];

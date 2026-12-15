@@ -2,6 +2,7 @@ import { chatPushNotification, fitPushPayload } from "@/lib/chatPushPreview";
 import { pushIconKeyForRoom } from "@/lib/chatPushIcons";
 import webpush from "web-push";
 import { randomUUID } from "node:crypto";
+import { after } from "next/server";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { stageNoticePush } from "@/lib/chatStageNotify";
 export type ChatPushSubscription = { endpoint: string; keys: { p256dh: string; auth: string } };
@@ -77,6 +78,16 @@ function roomFromChatUrl(url: unknown): string | null {
     return null;
   }
 }
+function threadFromChatUrl(url: unknown): string | null {
+  if (typeof url !== "string" || !url.startsWith("/chat?")) return null;
+  try {
+    const parsed = new URL(url, "https://chat.invalid");
+    const thread = parsed.pathname === "/chat" ? parsed.searchParams.get("thread") : null;
+    return thread && /^[0-9a-f-]{36}$/i.test(thread) ? thread : null;
+  } catch {
+    return null;
+  }
+}
 /** Per-device jobs prevent retrying successful devices when another provider fails.
  * GAINERS-PUSH: one Gainers post queues a job per opted-in device, so several lanes deliver at
  * once (each claim is its own leased row) to reach every device well inside the 5-minute window. */
@@ -93,16 +104,56 @@ export async function processChatPushJobs(){
  const prepared=await db.rpc('prepare_chat_push_job',{job_id:job.id,worker});
  if(prepared.error)throw new Error('push_prepare_failed');
  if(!prepared.data){outcome='discard';}else{
- const delivery=prepared.data as {subscription:ChatPushSubscription;url:string;preview:string;sender?:string;body?:string;kind:string;room?:string;category?:string;hasAttachments?:boolean};
+ const delivery=prepared.data as {subscription:ChatPushSubscription;url:string;preview:string;sender?:string;body?:string;kind:string;room?:string;category?:string;hasAttachments?:boolean;pick?:unknown;sourceId?:string};
  // #503: a room's "live now" notice says so and opens the stage link, whatever the preview setting (it quotes nobody).
  const live=delivery.kind==='room'?stageNoticePush(delivery.url,Date.now()):null;
- const room=delivery.kind==='room'?(delivery.room||roomFromChatUrl(delivery.url)):delivery.kind==='gainers'?'gainers':null;
+ const room=delivery.kind==='room'?(delivery.room||roomFromChatUrl(delivery.url)):delivery.kind==='gainers'?'gainers':delivery.kind==='club_pick'?'club':null;
  const icon=pushIconKeyForRoom(room);
- await sendChatPush(delivery.subscription,{...(live??{...chatPushNotification(delivery),url:delivery.url}),tag:`chat-${job.id}`,...(icon?{icon}:{})});outcome='sent';}
+ const pickId=delivery.kind==='club_pick'?((typeof delivery.sourceId==='string'&&delivery.sourceId)||threadFromChatUrl(delivery.url)):null;
+ const tag=pickId?`club-pick-${pickId}`:`chat-${job.id}`;
+ await sendChatPush(delivery.subscription,{...(live??{...chatPushNotification(delivery),url:delivery.url}),tag,...(icon?{icon}:{})});outcome='sent';}
  }catch(error){const status=(error as {statusCode?:number}).statusCode;if(status===404||status===410)outcome='expired';else if(status&&status>=400&&status<500&&status!==429)outcome='discard';}
  const finished=await db.rpc('finish_chat_push_job',{job_id:job.id,worker,outcome});if(finished.error)throw new Error('push_finish_failed');
  }};
  const lanes=await Promise.allSettled(Array.from({length:PUSH_LANES},lane));
  const failed=lanes.find(r=>r.status==='rejected');if(failed)throw (failed as PromiseRejectedResult).reason;
  return {processed};
+}
+export const PUSH_KICK_MAX_ROUNDS = 5;
+export const PUSH_KICK_MAX_MS = 20_000;
+/**
+ * Drains pending push jobs in bounded rounds (at most 5 rounds or 20 seconds, whichever comes
+ * first), stopping early once a round finishes fewer than PUSH_JOBS_PER_RUN jobs (no jobs left).
+ * Errors are swallowed and logged without personal data; the cron retries the durable outbox.
+ */
+export async function drainChatPushJobs(
+  run: () => Promise<{ processed: number }> = processChatPushJobs,
+  now: () => number = Date.now,
+): Promise<{ rounds: number; processed: number }> {
+  const start = now();
+  let rounds = 0;
+  let processed = 0;
+  try {
+    while (rounds < PUSH_KICK_MAX_ROUNDS && now() - start < PUSH_KICK_MAX_MS) {
+      rounds++;
+      const result = await run();
+      const count = typeof result?.processed === "number" ? result.processed : 0;
+      processed += count;
+      if (count < PUSH_JOBS_PER_RUN) break;
+    }
+  } catch {
+    console.info("[chat-push] kick-failed");
+  }
+  return { rounds, processed };
+}
+/** Kicks push delivery after the response is sent (never fails or delays the caller). */
+export function kickChatPushAfterResponse(): void {
+  const run = async () => {
+    await drainChatPushJobs();
+  };
+  try {
+    after(run);
+  } catch {
+    void run();
+  }
 }

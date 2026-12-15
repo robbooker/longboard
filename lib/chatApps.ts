@@ -31,6 +31,18 @@ export const CHAT_APPS = [
     initials: "GB",
     description: "The day's gainers as balloons: size is volume, height is percent change",
   },
+  {
+    id: "superstar",
+    label: "Superstar Shorts",
+    initials: "SS",
+    description: "Today's Stock Club alerts with live price vs alert gauge",
+  },
+  {
+    id: "crossword",
+    label: "Crossword",
+    initials: "Cw",
+    description: "A new finance-flavored crossword every Sunday",
+  },
 ] as const;
 
 export type ChatApp = (typeof CHAT_APPS)[number];

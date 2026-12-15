@@ -26,13 +26,17 @@ const file=async path=>readFile(`${root}/supabase/${path}`,'utf8');
 const migration={up:await file('migrations/20261126120000_chat_stage_broadcasts.sql'),down:await file('rollbacks/20261126120000_chat_stage_broadcasts.down.sql')};
 // #550 (IC Short Sellers), #549 (Public Webinar), #541 (Rockwell) and #537 (Webinars) changed functions after this migration: roll them back first.
 // #580 (SS Mastermind by hand) updates room access functions after this migration: back it out first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261230120000_chat_ic_webinar_open.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261216120000_chat_ic_gets_gainers_reader.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261210120000_chat_ss_mastermind_by_hand.down.sql`,'utf8'));
 // #572 (Rob Booker Bot rename) updates post_chat_longboard_announcement and enforce_chat_club_post after this migration: back it out first.
 await db.exec(await readFile(`${root}supabase/rollbacks/20261208120000_chat_rob_booker_bot.down.sql`,'utf8'));
+// Stock Club webinar chat clear hangs a column and trigger on chat_stage_broadcasts: back it out first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261228120000_chat_club_webinar_clear.down.sql`,'utf8'));
 // #570 (who watched) hangs a table and a trigger on chat_stage_broadcasts: back it out first.
 await db.exec(await readFile(`${root}supabase/rollbacks/20261207120000_chat_stage_attendees.down.sql`,'utf8'));
 // #569 (Options push), #568 (Public Webinar live chat) and #567 (The Options Guy room) came after this migration too: back them out first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261227120000_chat_club_pick_push.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261206120000_chat_options_push.down.sql`,'utf8'));
 // #546 (IC live video moves to its chat room) came after this migration too.
 await db.exec(await readFile(`${root}supabase/rollbacks/20261205120000_chat_ic_chat_stage_copy.down.sql`,'utf8'));

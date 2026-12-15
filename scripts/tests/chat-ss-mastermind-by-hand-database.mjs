@@ -37,6 +37,7 @@ const NAME = '20261210120000_chat_ss_mastermind_by_hand';
 const up = await readFile(`${root}supabase/migrations/${NAME}.sql`, 'utf8');
 const down = await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`, 'utf8');
 // #597 (IC gets Gainers) updated the room access functions after #580: roll it back first so this test checks #580 in its own chain position.
+await db.exec(await readFile(`${root}supabase/rollbacks/20261230120000_chat_ic_webinar_open.down.sql`, 'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261216120000_chat_ic_gets_gainers_reader.down.sql`, 'utf8'));
 
 const ALL_ROOMS = [

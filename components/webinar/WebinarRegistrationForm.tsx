@@ -1,6 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  captureFirstTouch,
+  resolveSubmitTracking,
+  type TrackingPayload,
+} from "@/lib/webinar/firstTouch";
 import { TIME_TBA_LABEL, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
 import WebinarCalendarButtons from "./WebinarCalendarButtons";
 import styles from "./WebinarLanding.module.css";
@@ -11,7 +16,6 @@ const ALLOWED_FIRST_NAME_RE = /^[\p{L}\p{M} .'\u2019-]+$/u;
 const HAS_LETTER_RE = /\p{L}/u;
 const URL_LIKE_RE = /(?:https?:\/\/|www\.|\b[a-z0-9-]+\.[a-z]{2,}\b)/i;
 const MAX_FIRST_NAME = 60;
-const MAX_TRACKING = 200;
 
 type ErrorField = "firstName" | "email" | "form" | null;
 
@@ -20,19 +24,6 @@ type SuccessState = {
   emailed: boolean;
   watchPath: string;
 };
-
-function sanitizeCodePoints(value: string, maxCodePoints = MAX_TRACKING): string {
-  const cleaned: string[] = [];
-  for (const ch of Array.from(value)) {
-    const cp = ch.codePointAt(0);
-    if (cp === undefined) continue;
-    if ((cp >= 0xd800 && cp <= 0xdfff) || cp <= 0x1f || (cp >= 0x7f && cp <= 0x9f)) {
-      continue;
-    }
-    cleaned.push(ch);
-  }
-  return Array.from(cleaned.join("").trim()).slice(0, maxCodePoints).join("");
-}
 
 function normalizeClientFirstName(value: string): string | null {
   if (CONTROL_OR_LINE_BREAK_RE.test(value)) return null;
@@ -49,32 +40,10 @@ function normalizeClientFirstName(value: string): string | null {
   return normalized;
 }
 
-function readReferrerOriginPath(): string | null {
-  if (typeof document === "undefined" || !document.referrer) return null;
-  const cleaned = sanitizeCodePoints(document.referrer, 2048);
-  if (!cleaned) return null;
-  try {
-    const parsed = new URL(cleaned);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-    const stripped = sanitizeCodePoints(`${parsed.origin}${parsed.pathname}`, MAX_TRACKING);
-    return stripped || null;
-  } catch {
-    return null;
-  }
-}
-
-function readTracking(): Record<string, string> {
+function readTracking(webinarSlug: string): TrackingPayload {
   if (typeof window === "undefined") return {};
-  const params = new URLSearchParams(window.location.search);
-  const out: Record<string, string> = {};
-  for (const key of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"] as const) {
-    const raw = params.get(key);
-    const value = raw ? sanitizeCodePoints(raw, MAX_TRACKING) : "";
-    if (value) out[key] = value;
-  }
-  const referrer = readReferrerOriginPath();
-  if (referrer) out.referrer = referrer;
-  return out;
+  const referrer = typeof document !== "undefined" ? document.referrer : null;
+  return resolveSubmitTracking(webinarSlug, window.location.search, referrer);
 }
 
 export default function WebinarRegistrationForm({ config }: { config: WebinarConfig }) {
@@ -98,6 +67,12 @@ export default function WebinarRegistrationForm({ config }: { config: WebinarCon
     if (field === "firstName") firstNameRef.current?.focus();
     else if (field === "email") emailRef.current?.focus();
   };
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const referrer = typeof document !== "undefined" ? document.referrer : null;
+    captureFirstTouch(config.slug, window.location.search, referrer);
+  }, [config.slug]);
 
   useEffect(() => {
     if (success && confirmRef.current) {
@@ -138,7 +113,7 @@ export default function WebinarRegistrationForm({ config }: { config: WebinarCon
           firstName: normalizedName,
           email: trimmedEmail,
           wb_hp: wbHp,
-          ...readTracking(),
+          ...readTracking(config.slug),
         }),
       });
       const body = (await response.json().catch(() => null)) as
@@ -314,7 +289,7 @@ export default function WebinarRegistrationForm({ config }: { config: WebinarCon
           </div>
 
           <button type="submit" className={styles.submitButton} disabled={submitting}>
-            {submitting ? "Reserving your seat…" : "Reserve my seat for Wednesday →"}
+            {submitting ? "Reserving your seat…" : "Reserve my seat for Friday →"}
           </button>
 
           <p className={styles.formNote}>

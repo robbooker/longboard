@@ -62,10 +62,17 @@ function query(table: string) {
   return q;
 }
 let posts: { ticker: string; source: string; body: string; data: Row }[];
+let queuedPushIds: string[];
+let queuePushErrors: ({ message: string } | null)[];
 const db = {
   from: (table: string) => query(table),
   rpc: async (name: string, args: Row) => {
     if (name === "chat_gainers_borrow_day") return { data: tables.chat_gainers_borrow, error: null };
+    if (name === "queue_chat_club_pick_push") {
+      queuedPushIds.push(String(args.p_message_id));
+      const nextErr = queuePushErrors.length ? queuePushErrors.shift()! : null;
+      return nextErr ? { data: null, error: nextErr } : { data: 1, error: null };
+    }
     if (name !== "post_chat_club_pick") return { data: null, error: { message: "unknown" } };
     let day = tables.chat_club_days.find((d) => d.day === args.p_day);
     if (!day) tables.chat_club_days.push((day = { day: args.p_day, locked: false, candidates: [] }));
@@ -89,6 +96,8 @@ const country = (ticker: string, value: string | null) =>
 beforeEach(() => {
   tables = { chat_club_days: [], chat_club_picks: [], chat_gainers_facts: [], chat_gainers_borrow: [], morning_email_archive: [] };
   posts = [];
+  queuedPushIds = [];
+  queuePushErrors = [];
   aggs.mockClear();
   snapshots = [
     { ticker: "USAA", changePct: 150, lastPrice: 4, volume: 2_000_000 },
@@ -165,6 +174,31 @@ describe("the 15-minute run", () => {
   });
   it("an admin pick needs a price", async () => {
     expect(await postAdminPick(db, "NOPE", NOW)).toEqual({ posted: false, reason: "no_quote" });
+  });
+  it("queues a club pick push once per posted pick, retries once on failure, and ignores skipped posts", async () => {
+    const first = await runStockClubTick(db, NOW);
+    expect(first.status).toBe("posted");
+    expect(queuedPushIds).toEqual([first.messageId]);
+    // Same #1 skipped: no extra push queue call.
+    expect((await runStockClubTick(db, new Date(NOW.getTime() + 15 * 60_000))).status).toBe("same");
+    expect(queuedPushIds).toEqual([first.messageId]);
+    // Transient failure on first attempt: retries once and succeeds without logging an error.
+    queuePushErrors = [{ message: "transient_error" }, null];
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const retryOk = await postAdminPick(db, "NEWA", NOW);
+      expect(retryOk.posted).toBe(true);
+      expect(queuedPushIds).toEqual([first.messageId, retryOk.messageId, retryOk.messageId]);
+      expect(errSpy).not.toHaveBeenCalled();
+      // Persistent failure: retries once, logs once, and still returns posted: true.
+      queuePushErrors = [{ message: "down_1" }, { message: "down_2" }];
+      const retryFail = await postAdminPick(db, "CNAA", NOW);
+      expect(retryFail.posted).toBe(true);
+      expect(queuedPushIds).toEqual([first.messageId, retryOk.messageId, retryOk.messageId, retryFail.messageId, retryFail.messageId]);
+      expect(errSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      errSpy.mockRestore();
+    }
   });
   it("reads hour bars from 1130 days back and daily bars for the 200 SMA, and today's 2-minute bars", async () => {
     await runStockClubTick(db, NOW);

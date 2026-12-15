@@ -5,7 +5,7 @@ import { allowedSummaryRooms, canUseDirectMessages } from "@/lib/chatAccess";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { attachmentIds } from "@/lib/chatAttachments";
 import { requireChatUser, type ChatAuthResult } from "@/lib/chatAuth";
-import { DM_ERRORS } from "@/lib/chatDirectMessages";
+import { DM_ERRORS, DM_UNRECOGNISED_ERROR } from "@/lib/chatDirectMessages";
 import { CHAT_UUID } from "@/lib/chatMembers";
 import { forgetRecentActivity } from "@/lib/chatReads/activity";
 import { readInbox } from "@/lib/chatReads/inbox";
@@ -133,9 +133,12 @@ async function act(req: NextRequest, auth: Extract<ChatAuthResult, { ok: true }>
     ...(!sending ? { p_value: typeof payload.value === "boolean" ? payload.value : null } : {}),
   });
   if (error) {
+    // send_chat_dm_ack: this client id is already stored with other content, so that send arrived.
+    // The app needs to tell this from an error that may pass (the catch-all below).
+    if (sending && error.message === "invalid_client_id") return json({ error: "invalid_client_id" }, 409);
     const key = Object.keys(DM_ERRORS).find((code) => error.message === code);
     return json(
-      { error: key ? DM_ERRORS[key] : "Could not update your inbox. Please try again." },
+      { error: key ? DM_ERRORS[key] : DM_UNRECOGNISED_ERROR },
       key?.includes("rate_limited") ? 429 : 409,
     );
   }

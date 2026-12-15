@@ -68,14 +68,16 @@ export default function ChatProfileSettings({
     input = useId(),
     hint = useId();
   const look = useRef<HTMLElement>(null),
-    startAtLook = useRef(false);
+    locationSection = useRef<HTMLDivElement>(null),
+    startAt = useRef<"look" | "location" | null>(null);
   const picture = usePart(open && Boolean(accountId && current), loadPicture),
     location = usePart(open && Boolean(accountId && current), loadLocation),
     looks = usePart(open, loadLook);
   useEffect(() => {
     const show = (event: Event) => {
       trigger.current = document.activeElement as HTMLElement;
-      startAtLook.current = (event as CustomEvent).detail === "look";
+      const detail = (event as CustomEvent).detail;
+      startAt.current = detail === "look" || detail === "location" ? detail : null;
       setDraft(name);
       setEditing(false);
       setError("");
@@ -104,13 +106,16 @@ export default function ChatProfileSettings({
     noteFeature("settings-theme");
     const node = dialog.current;
     node?.showModal();
-    if (startAtLook.current) look.current?.focus({ preventScroll: true });
+    if (startAt.current === "look") look.current?.focus({ preventScroll: true });
+    else if (startAt.current === "location") locationSection.current?.focus({ preventScroll: true });
     return () => node?.close();
   }, [open]);
   // #420: "Themes and colours" in the chat menu lands on the Look section, not the top; and again
   // once the picture and the swatches (each loaded when the dialog opens) have taken their room.
   useEffect(() => {
-    if (open && startAtLook.current) look.current?.scrollIntoView({ block: "start" });
+    if (!open) return;
+    if (startAt.current === "look") look.current?.scrollIntoView({ block: "start" });
+    else if (startAt.current === "location") locationSection.current?.scrollIntoView({ block: "start" });
   }, [open, looks.Part, picture.Part, location.Part]);
   function close() {
     generation.current++;
@@ -282,19 +287,21 @@ export default function ChatProfileSettings({
               </p>
             )}
             <hr className={styles.rule} />
-            {location.Part ? (
-              <location.Part
-                accountId={accountId}
-                member={current}
-                onMember={(update) => identity?.publish(update)}
-              />
-            ) : (
-              <p className={styles.note} role={location.failed ? "status" : undefined}>
-                {location.failed
-                  ? "Location and time settings could not be loaded. Check your connection and open this again."
-                  : "Loading location and time settings…"}
-              </p>
-            )}
+            <div ref={locationSection} tabIndex={-1}>
+              {location.Part ? (
+                <location.Part
+                  accountId={accountId}
+                  member={current}
+                  onMember={(update) => identity?.publish(update)}
+                />
+              ) : (
+                <p className={styles.note} role={location.failed ? "status" : undefined}>
+                  {location.failed
+                    ? "Location and time settings could not be loaded. Check your connection and open this again."
+                    : "Loading location and time settings…"}
+                </p>
+              )}
+            </div>
             <hr className={styles.rule} />
           </>
         )}

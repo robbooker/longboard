@@ -22,8 +22,7 @@ export const WEBINAR_SCHEDULE: readonly WebinarScheduleItem[] = [
   { name: "Booker Stock Club Live", slug: "club", days: [1], time: "7:00 AM", minutes: 7 * 60 },
   { name: "Mastermind Live Trading", slug: "shortscout", days: [1, 2, 3], time: "7:15 AM", minutes: 7 * 60 + 15 },
   { name: "Rockwell Team Meeting", slug: "rockwell", days: [2], time: "10:00 AM", minutes: 10 * 60 },
-  { name: "Short Selling Private Group", slug: "public-webinar", days: [4], time: "7:15 AM", minutes: 7 * 60 + 15 },
-  { name: "IC Short Sellers Webinar", slug: "ic-chat", days: [], time: "", minutes: null },
+  { name: "IC Short Sellers Webinar", slug: "ic-webinar", days: [4], time: "7:15 AM", minutes: 7 * 60 + 15 },
 ];
 
 export const WEBINAR_ROOM_SLUGS: readonly ChatRoom[] = WEBINAR_SCHEDULE.map((item) => item.slug);
@@ -128,4 +127,25 @@ export function webinarGoLiveHref(slug: ChatRoom, options?: { studio?: boolean }
     return `/chat/studio?room=${slug}`;
   }
   return webinarHostHref(slug);
+}
+
+/**
+ * Whether the owner's Go live row for a room opens the browser Studio: only for the owner, in a stage
+ * room they can open, and only where that room's members can watch the Studio. Anywhere else the
+ * webinar goes live the usual way, so it never goes out where its members cannot see it.
+ */
+export function webinarGoesLiveInStudio(
+  slug: ChatRoom,
+  options: {
+    studioHost?: boolean;
+    allowedRooms?: readonly ChatRoom[];
+    studioMemberRooms?: readonly ChatRoom[];
+  },
+): boolean {
+  return (
+    !!options.studioHost &&
+    isStageRoom(slug) &&
+    !!options.allowedRooms?.includes(slug) &&
+    !!options.studioMemberRooms?.includes(slug)
+  );
 }

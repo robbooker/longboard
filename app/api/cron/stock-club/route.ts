@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient } from "@/lib/chatAdmin";
+import { kickChatPushAfterResponse } from "@/lib/chatPush";
 import { publishRoomEventAfterResponse } from "@/lib/chatRealtimePublish";
 import { inClubWindow, runStockClubTick } from "@/lib/stockClubServer";
 
@@ -29,7 +30,10 @@ export async function GET(req: NextRequest) {
   const testNow = anyHour ? Date.parse(req.headers.get("x-stock-club-test-now") ?? "") : NaN;
   try {
     const result = await runStockClubTick(db, Number.isFinite(testNow) ? new Date(testNow) : new Date());
-    if (result.status === "posted") publishRoomEventAfterResponse("club", { kind: "changed", topics: ["history"] });
+    if (result.status === "posted") {
+      publishRoomEventAfterResponse("club", { kind: "changed", topics: ["history"] });
+      kickChatPushAfterResponse();
+    }
     return NextResponse.json(result);
   } catch (e) {
     const message = e instanceof Error ? e.message : "unknown";

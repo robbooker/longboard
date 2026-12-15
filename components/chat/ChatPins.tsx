@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { sameFavorite, type ChatFavorite as Pin, type FavoriteTarget } from "@/lib/chatFavorite";
+import { samePin, type ChatPin as Pin, type PinTarget } from "@/lib/chatFavorite";
 import { useSharedChatActivity } from "./ChatActivityContext";
 import { roomBadgeCounts } from "@/lib/chatRoomNotify";
 import styles from "./ChatPins.module.css";
@@ -8,15 +8,19 @@ import ChatIcon from "./ChatIcon";
 import { FoldHeading, useSidebarFolds } from "./SidebarFold";
 import { countOf, roomHasMention, sumCounts } from "@/lib/chatSidebarFold";
 const changed = "chat-pins-changed";
-const keyFor = (pin: FavoriteTarget) =>
-  pin.kind === "room" ? `room:${pin.room}` : `dm:${pin.conversationId}`;
+// Keep the latest server-read pins in memory per member so switching rooms (which mounts a fresh
+// RoomNav/ChatPins) does not flash the Pinned section out and drop an immediate click while the
+// background re-read is in flight. Every mount and click still revalidates against /api/chat/pins.
+const cachedPins = new Map<string, Pin[]>();
+const keyFor = (pin: PinTarget) =>
+  pin.kind === "room" ? `room:${pin.room}` : pin.kind === "page" ? `page:${pin.page}` : `dm:${pin.conversationId}`;
 
-type Props = { memberId: string; target?: FavoriteTarget; label?: string; onNavigate?: (pin: Pin) => void };
+type Props = { memberId: string; target?: PinTarget; label?: string; onNavigate?: (pin: Pin) => void };
 export default function ChatPins({ memberId, target, label, onNavigate }: Props) {
   const activity = useSharedChatActivity(),
     badgeId = useId();
-  const [pins, setPins] = useState<Pin[]>([]),
-    [ready, setReady] = useState(false);
+  const [pins, setPins] = useState<Pin[]>(() => cachedPins.get(memberId) ?? []),
+    [ready, setReady] = useState(() => cachedPins.has(memberId));
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const generation = useRef(0),
@@ -40,12 +44,14 @@ export default function ChatPins({ memberId, target, label, onNavigate }: Props)
       try {
         const next = await read();
         if (alive && version === generation.current) {
+          cachedPins.set(memberId, next);
           setPins(next);
           setReady(true);
           setError("");
         }
       } catch {
         if (alive && version === generation.current) {
+          cachedPins.delete(memberId);
           setPins([]);
           setReady(false);
           setError("Pins could not load. Try again.");
@@ -67,8 +73,8 @@ export default function ChatPins({ memberId, target, label, onNavigate }: Props)
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [memberId, read, invalidate]);
-  const selected = !!target && pins.some((pin) => sameFavorite(pin, target));
-  async function save(pin: FavoriteTarget, remove: boolean) {
+  const selected = !!target && pins.some((pin) => samePin(pin, target));
+  async function save(pin: PinTarget, remove: boolean) {
     if (operation.current) return;
     operation.current = true;
     setBusy(true);
@@ -83,6 +89,7 @@ export default function ChatPins({ memberId, target, label, onNavigate }: Props)
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Pin could not save.");
       if (version === generation.current) {
+        cachedPins.set(memberId, body.pins);
         setPins(body.pins);
         setReady(true);
         window.dispatchEvent(new Event(changed));
@@ -104,12 +111,19 @@ export default function ChatPins({ memberId, target, label, onNavigate }: Props)
     try {
       const next = await read();
       if (version !== generation.current) return;
+      cachedPins.set(memberId, next);
       setPins(next);
-      const current = next.find((item) => sameFavorite(item, pin));
+      const current = next.find((item) => samePin(item, pin));
       if (current) onNavigate?.(current);
-      else setError("This pinned conversation is no longer available.");
+      else
+        setError(
+          pin.kind === "page"
+            ? "This pinned page is no longer available."
+            : "This pinned conversation is no longer available.",
+        );
     } catch (e) {
       if (version === generation.current) {
+        cachedPins.delete(memberId);
         setPins([]);
         setError(e instanceof Error ? e.message : "Pin could not open.");
       }
@@ -127,7 +141,9 @@ export default function ChatPins({ memberId, target, label, onNavigate }: Props)
       ? undefined
       : pin.kind === "room"
         ? roomBadgeCounts(activity.data)?.[pin.room]
-        : activity.data.pinnedDmUnread?.[pin.conversationId];
+        : pin.kind === "dm"
+          ? activity.data.pinnedDmUnread?.[pin.conversationId]
+          : undefined;
     return countOf(count) || undefined;
   };
   const folded = !target && folds.has("pinned");

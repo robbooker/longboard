@@ -1081,7 +1081,7 @@ describe("#612 cache, parallel reads, reconnect handling, account picker, and di
       env: "paper",
       accountId: "OTHER-PAPER-1",
       source: "tradezero",
-      canLocate: false,
+      canLocate: true,
     });
     expect(ownBody.desk.account.dayPnl).toBe(42);
   });
@@ -1266,5 +1266,18 @@ describe("#612 architectural invariant: chat app never calls TradeZero directly"
       expect(source, file).not.toContain("TZ_CLIENT_SECRET");
       expect(source, file).not.toContain("RELAY_SEAL_KEY");
     }
+  });
+});
+
+describe("locates gate (Rob 12-14: owner and admins, own browser only)", () => {
+  it("allows an admin browser and the owner; refuses members, API tokens and agents", async () => {
+    const { canUseTradeZeroLocates } = await import("@/lib/tradeZeroConnect");
+    const env = { CHAT_OWNER_USER_ID: "owner-1" };
+    const admin = { ok: true as const, user: { id: "admin-1", email: "a@example.test", role: "admin" }, access: { admin: true } };
+    const member = { ok: true as const, user: { id: "m-1", email: "m@example.test", role: "member" }, access: { admin: false } };
+    expect(canUseTradeZeroLocates(admin as never, env)).toBe(true);
+    expect(canUseTradeZeroLocates({ ...admin, apiToken: true } as never, env)).toBe(false);
+    expect(canUseTradeZeroLocates({ ...admin, agent: { id: "x", name: "Bot" } } as never, env)).toBe(false);
+    expect(canUseTradeZeroLocates(member as never, env)).toBe(false);
   });
 });

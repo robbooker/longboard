@@ -1,11 +1,16 @@
 import { canAccessChatRoom, type ChatEntitlements } from "@/lib/chatAccess";
 import { CHAT_APPS, type ChatAppId } from "@/lib/chatApps";
 import { type OwnerCheckAuth } from "@/lib/chatOwner";
+import { canAccessSuperstarShorts } from "@/lib/superstarShortsServer";
 import { canConnectTradeZero } from "@/lib/tradeZeroConnect";
 import { canUseReader } from "@/lib/readerAccess";
+import { canUseCrossword } from "@/lib/crosswordAccess";
 
 /** The verified sign-in (requireChatUser's ok result), as the app rules read it. */
-export type AppAccessAuth = OwnerCheckAuth & { access: ChatEntitlements };
+export type AppAccessAuth = OwnerCheckAuth & {
+  access: ChatEntitlements;
+  user: { id: string; role?: "user" | "admin" };
+};
 
 /**
  * #406 Who may use each app (lib/chatApps.ts), decided on the server from the verified sign-in.
@@ -18,6 +23,10 @@ const APP_ACCESS: Record<ChatAppId, (auth: AppAccessAuth) => Promise<boolean>> =
   "trading-desk": async (auth) => canConnectTradeZero(auth),
   // #528: the same members as the Gainers Table: whoever can open the Gainers room.
   balloons: async (auth) => canAccessChatRoom(auth.access, "gainers"),
+  // Superstar Shorts: shared strict admin gate (isChatAdmin + isChatAdminBrowser).
+  superstar: async (auth) => canAccessSuperstarShorts(auth),
+  // Weekly Crossword: same member rule as the Reader (no bots, no public-only guests).
+  crossword: async (auth) => canUseCrossword(auth),
 };
 
 /** The apps this member may use, in sidebar order. */

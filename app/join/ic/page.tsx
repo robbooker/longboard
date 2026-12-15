@@ -17,9 +17,9 @@ export const metadata: Metadata = {
 };
 
 /**
- * #550/#546: email-code sign-in for IC Short Sellers (Inner Circle) members:
+ * #550: email-code sign-in for IC Short Sellers (Inner Circle) members:
  *   /join/ic
- *   /join/ic?room=ic-chat&stage=1 (legacy ?room=ic-webinar&stage=1 also lands in ic-chat&stage=1)
+ *   /join/ic?room=ic-webinar&stage=1 (and ?room=ic-chat&stage=1) lands in ic-webinar&stage=1
  *   /join/ic?email=member@example.com
  */
 export default async function JoinIcPage({

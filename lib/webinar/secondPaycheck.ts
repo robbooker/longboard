@@ -34,8 +34,8 @@ export function safeHttpsUrl(value: string | null | undefined): string | null {
 export const SECOND_PAYCHECK_WEBINAR: WebinarConfig = {
   slug: "second-paycheck",
   title: 'The "Second Paycheck" Protocol',
-  dateLabel: "Wednesday, December 16",
-  startsAtIso: "2026-12-16T17:00:00Z",
+  dateLabel: "Friday, December 18",
+  startsAtIso: "2026-12-18T17:00:00Z",
   timeLabel: "12:00 PM Eastern",
   durationMinutes: 90,
   watchPath: "/webinar/watch",

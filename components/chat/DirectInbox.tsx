@@ -37,13 +37,23 @@ import {
   addToOutbox,
   browserOutboxStore,
   flushOutbox,
-  isNetworkError,
+  markOutboxFailed,
   outboxKey,
   readOutbox,
   removeFromOutbox,
   withOutboxLock,
   type OutboxItem,
 } from "@/lib/chatOutbox";
+import {
+  canRetryNow,
+  classifySendFailure,
+  nextRetryDelayMs,
+  retryDelayForFailureMs,
+  SIGNED_OUT_REASON,
+  UNSURE_ATTEMPT_LIMIT,
+  unreadableAnswerError,
+  withSendTimeout,
+} from "@/lib/chatOutboxRetry";
 import { useChatRefreshGuard } from "./hooks/useChatRefreshGuard";
 import VoiceRecorder from "./VoiceRecorder";
 import {
@@ -115,6 +125,9 @@ class InboxError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly retryAfter: string | null = null,
+    /** False when the body is not the chat's own error (a firewall or challenge page, say). */
+    readonly appError: boolean = true,
   ) {
     super(message);
   }
@@ -124,25 +137,55 @@ async function requestInbox(
   query = "",
   updates?: ChatUpdateCoordinator | null,
 ): Promise<InboxResult> {
-  const response = await (!body && updates
-    ? updates.read(`/api/chat/inbox${query}`)
-    : fetch(
-        `/api/chat/inbox${query}`,
-        body
-          ? {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(body),
-            }
-          : { cache: "no-store" },
-      ));
-  const result = await response.json();
+  const ask = async (signal?: AbortSignal) => {
+    const response = await (!body && updates
+      ? updates.read(`/api/chat/inbox${query}`)
+      : fetch(
+          `/api/chat/inbox${query}`,
+          body
+            ? {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body),
+                signal,
+              }
+            : { cache: "no-store" },
+        ));
+    return { response, parsed: (await response.json().catch(() => null)) as (InboxResult & { error?: string }) | null };
+  };
+  // A send that hangs is given up after 30s (a temporary failure), so it cannot stay "in flight".
+  const sending = body?.action === "send" || body?.action === "request";
+  const { response, parsed } = sending ? await withSendTimeout(ask) : await ask();
+  // An OK answer to a send that is not ours (a sign-in or proxy page) is not a sent message.
+  if (sending && response.ok && !parsed) throw unreadableAnswerError(response);
+  const result = parsed ?? {};
   if (!response.ok)
-    throw new InboxError(result.error || "Your inbox could not load. Please try again.", response.status);
+    throw new InboxError(
+      result.error || "Your inbox could not load. Please try again.",
+      response.status,
+      response.headers.get("retry-after"),
+      typeof result.error === "string",
+    );
   return result;
 }
 
 function waitingRow(ownerId: string, item: OutboxItem): PendingChatMessage {
+  // A message the server refused is kept on the device too: it comes back as "Not sent".
+  if (item.failedReason)
+    return {
+      ownerId,
+      scope: `conversation:${item.target}`,
+      clientId: item.clientId,
+      action: "send",
+      targetId: item.target,
+      body: item.body,
+      attachmentIds: [],
+      createdAt: item.createdAt,
+      status: "failed",
+      stored: true,
+      permanent: true,
+      error: item.failedReason,
+    };
   return {
     ownerId,
     scope: `conversation:${item.target}`,
@@ -309,6 +352,8 @@ export default function DirectInbox({
   const openingVersion = useRef(0);
   const openingUpdates = useRef<DirectMessage[]>([]);
   const listVersion = useRef(0);
+  /** When the conversation list last arrived from the server (0: not yet in this window). */
+  const listLoadedAt = useRef(0);
   const [outbox, setOutbox] = useState<PendingChatMessage[]>([]);
   const outboxRef = useRef<PendingChatMessage[]>([]);
   const inFlight = useRef(new Set<string>());
@@ -519,6 +564,7 @@ export default function DirectInbox({
         setLoading(false);
       }
       setConversations(rows);
+      listLoadedAt.current = Date.now();
       setListReady(true);
       return rows;
     },
@@ -1149,6 +1195,69 @@ export default function DirectInbox({
   /** Text DMs (no files, no "Make clearer") can wait in the device outbox while offline. */
   const canWait = (row: PendingChatMessage) =>
     row.action === "send" && !row.attachmentIds.length && !row.clarity;
+  const listReadyRef = useRef(listReady);
+  listReadyRef.current = listReady;
+  const dmBackoff = useRef(
+    new Map<string, { attempts: number; nextRetryAt: number; clientId: string }>(),
+  );
+  const dmRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Signed out (401): every stored DM is kept, nothing more is tried until "Try again" or a reload. */
+  const dmSignedOut = useRef(false);
+  const clearDmRetryTimer = useCallback(() => {
+    if (dmRetryTimer.current !== null) {
+      clearTimeout(dmRetryTimer.current);
+      dmRetryTimer.current = null;
+    }
+  }, []);
+  const syncWaitingRef = useRef<() => void>(() => {});
+  const flushWaitingRef = useRef<
+    (options?: { target?: string; manual?: boolean; respectBackoff?: boolean; probe?: boolean }) => Promise<void>
+  >(async () => {});
+  const scheduleDmRetry = useCallback(
+    (minimumDelayMs = 0) => {
+      clearDmRetryTimer();
+      // Never after the inbox has gone from the page, and never while signed out.
+      if (!alive.current || dmSignedOut.current) return;
+      const store = browserOutboxStore();
+      const id = owner.current;
+      if (!store || !id) return;
+      if (
+        !canRetryNow({
+          online: typeof navigator === "undefined" ? true : navigator.onLine,
+          hidden: typeof document === "undefined" ? false : document.hidden,
+          inFlight: false,
+        })
+      ) {
+        return;
+      }
+      const queued = readOutbox(store, id).filter((item) => item.kind === "dm" && !item.failedReason);
+      const heads = new Map<string, OutboxItem>();
+      for (const item of queued) {
+        if (!heads.has(item.target)) heads.set(item.target, item);
+      }
+      for (const [target, entry] of dmBackoff.current) {
+        const head = heads.get(target);
+        if (!head || head.clientId !== entry.clientId) dmBackoff.current.delete(target);
+      }
+      if (!heads.size) return;
+
+      const now = Date.now();
+      let earliestDue = Infinity;
+      for (const [target, head] of heads) {
+        if (inFlight.current.has(head.clientId)) continue;
+        const entry = dmBackoff.current.get(target);
+        const due = entry ? entry.nextRetryAt : now + minimumDelayMs;
+        if (due < earliestDue) earliestDue = due;
+      }
+      if (!Number.isFinite(earliestDue)) return;
+      const delay = Math.max(minimumDelayMs, earliestDue - now);
+      dmRetryTimer.current = setTimeout(() => {
+        dmRetryTimer.current = null;
+        void flushWaitingRef.current({ respectBackoff: true });
+      }, delay);
+    },
+    [clearDmRetryTimer],
+  );
   function storeWaiting(row: PendingChatMessage) {
     const store = browserOutboxStore();
     return (
@@ -1163,19 +1272,94 @@ export default function DirectInbox({
       })
     );
   }
-  async function deliver(row: PendingChatMessage): Promise<"sent" | "waiting" | "failed" | "skipped"> {
-    if (inFlight.current.has(row.clientId) || row.ownerId !== member.id) return "skipped";
-    if (row.action === "send" && !conversations.some((c) => c.id === row.targetId && canReply(c)))
-      return "skipped";
+  /** Keeps a refused text DM on the device as "Not sent", so it is still there after a reload. */
+  function storeRefused(row: PendingChatMessage, reason: string) {
+    const store = browserOutboxStore();
+    return storeWaiting(row) && !!store && markOutboxFailed(store, row.ownerId, row.clientId, reason);
+  }
+  /**
+   * The server answered a send as a signed-in member: leave signed-out mode. Every DM held while
+   * signed out waits again and the retry timer runs as normal.
+   */
+  function dmSignedIn() {
+    if (!dmSignedOut.current) return;
+    dmSignedOut.current = false;
+    updateOutbox((rows) =>
+      rows.map((item) =>
+        item.authRequired && item.stored && item.status === "failed"
+          ? { ...item, status: "waiting", retrying: false, error: undefined, permanent: false, authRequired: false }
+          : item,
+      ),
+    );
+    scheduleDmRetry();
+  }
+  /** Ends a DM for good: "Not sent" with the reason, the text kept on the row and on the device. */
+  function refuse(row: PendingChatMessage, reason: string): DeliverOutcome {
+    if (dmBackoff.current.get(row.targetId)?.clientId === row.clientId) dmBackoff.current.delete(row.targetId);
+    const kept = canWait(row) && storeRefused(row, reason);
+    if (alive.current && owner.current === row.ownerId)
+      updateOutbox((rows) =>
+        rows.map((item) =>
+          item.clientId === row.clientId
+            ? { ...item, status: "failed", stored: kept, retrying: false, permanent: true, authRequired: false, error: reason }
+            : item,
+        ),
+      );
+    return { outcome: "failed", permanent: true, reason, error: new Error(reason) };
+  }
+  type DeliverOutcome =
+    | { outcome: "sent" }
+    | { outcome: "waiting"; error: unknown }
+    | { outcome: "auth"; error: unknown }
+    | { outcome: "failed"; permanent: boolean; reason?: string; error: unknown }
+    | { outcome: "skipped" };
+  async function deliver(
+    row: PendingChatMessage,
+    options: { retrying?: boolean } = {},
+  ): Promise<DeliverOutcome> {
+    if (inFlight.current.has(row.clientId) || row.ownerId !== member.id) return { outcome: "skipped" };
+    if (row.action === "send") {
+      if (!listReadyRef.current) return { outcome: "skipped" };
+      const currentConversations = snapshotState.current.conversations;
+      // Not replyable in what this window knows right now (the list may be stale or still loading):
+      // keep the message and try later. Only the server's own refusal ends a message.
+      if (!currentConversations.some((c) => c.id === row.targetId && canReply(c))) {
+        const closed = currentConversations.find((c) => c.id === row.targetId);
+        const fresh = listLoadedAt.current >= Date.parse(row.createdAt);
+        // The list has come from the server since this was typed, and the conversation is still
+        // closed: it will not send, so say so (in the words the conversation itself shows) instead
+        // of waiting for ever. A stale list, or one that failed to load, keeps it waiting.
+        if (closed && fresh)
+          return refuse(
+            row,
+            closed.blockedByMe
+              ? "You blocked this member. No new messages can be sent."
+              : "Messaging is unavailable for this conversation.",
+          );
+        // Not in a fresh list at all: let the server say what happened to it (below).
+        if (closed || !fresh) return { outcome: "skipped" };
+      }
+    }
     const mobileSend = beginMobileSend(
       scopeRef.current === row.scope && openRef.current ? composer.current : null,
       scroll.current,
       () => scopeRef.current === row.scope && openRef.current,
     );
+    const showRetrying = Boolean(options.retrying || row.stored || row.status === "waiting");
+    let retryLater = false;
     inFlight.current.add(row.clientId);
     updateOutbox((rows) =>
       rows.map((item) =>
-        item.clientId === row.clientId ? { ...item, status: "sending", error: undefined } : item,
+        item.clientId === row.clientId
+          ? {
+              ...item,
+              status: "sending",
+              retrying: showRetrying,
+              error: undefined,
+              permanent: false,
+              authRequired: false,
+            }
+          : item,
       ),
     );
     try {
@@ -1193,10 +1377,12 @@ export default function DirectInbox({
         const store = browserOutboxStore();
         if (store) removeFromOutbox(store, row.ownerId, row.clientId);
       }
+      dmBackoff.current.delete(row.targetId);
       if (!alive.current || owner.current !== row.ownerId) {
         mobileSend.cancel();
-        return "sent";
+        return { outcome: "sent" };
       }
+      dmSignedIn();
       const id = result.conversationId ?? (row.action === "send" ? row.targetId : null);
       updateOutbox((rows) =>
         rows.map((item) =>
@@ -1204,6 +1390,7 @@ export default function DirectInbox({
             ? {
                 ...item,
                 status: "sent",
+                retrying: false,
                 serverId: result.message?.id,
                 ...(id ? { scope: `conversation:${id}` } : {}),
               }
@@ -1258,88 +1445,256 @@ export default function DirectInbox({
       void refreshList().catch(() => {});
       if (id && selected.current === id) void refreshMessages(id).catch(() => {});
       window.dispatchEvent(new Event("chat-activity-refresh"));
-      return "sent";
+      return { outcome: "sent" };
     } catch (e) {
       mobileSend.cancel();
-      // No connection: wait on the device (same clientId) and send when the signal returns.
-      if (canWait(row) && isNetworkError(e) && storeWaiting(row)) {
-        if (alive.current && owner.current === row.ownerId)
+      const classification = classifySendFailure(e, {
+        online: typeof navigator === "undefined" ? true : navigator.onLine,
+      });
+      const mine = alive.current && owner.current === row.ownerId;
+      const forgetBackoff = () => {
+        if (dmBackoff.current.get(row.targetId)?.clientId === row.clientId) dmBackoff.current.delete(row.targetId);
+      };
+      // Any answer from the server but "signed out" means the member is signed in.
+      if (mine && classification.kind !== "auth" && classification.status !== null) dmSignedIn();
+      // Ten answers in a row that are neither a yes nor a refusal: stop, and keep the text.
+      if (
+        classification.kind === "temporary" &&
+        classification.unsure &&
+        canWait(row) &&
+        dmBackoff.current.get(row.targetId)?.clientId === row.clientId &&
+        dmBackoff.current.get(row.targetId)!.attempts + 1 >= UNSURE_ATTEMPT_LIMIT
+      )
+        return refuse(row, "This message could not be sent.");
+      if (classification.kind === "delivered") {
+        // The server already holds a message with this client id: the first send arrived. Show
+        // what is there; there is nothing to send again and nothing to retype.
+        const store = browserOutboxStore();
+        if (store) removeFromOutbox(store, row.ownerId, row.clientId);
+        forgetBackoff();
+        if (mine) {
+          updateOutbox((rows) => rows.filter((item) => item.clientId !== row.clientId));
+          void refreshList().catch(() => {});
+          if (row.action === "send" && selected.current === row.targetId)
+            void refreshMessages(row.targetId).catch(() => {});
+        }
+        return { outcome: "sent" };
+      }
+      // Temporary failure (network, timeout, 408, 423, 425, 429, 5xx): wait on device with same clientId.
+      if (classification.kind === "temporary" && canWait(row) && storeWaiting(row)) {
+        const prev = dmBackoff.current.get(row.targetId);
+        const attempt = prev && prev.clientId === row.clientId ? prev.attempts : 0;
+        const delay = retryDelayForFailureMs(attempt, classification);
+        dmBackoff.current.set(row.targetId, {
+          attempts: attempt + 1,
+          nextRetryAt: Date.now() + delay,
+          clientId: row.clientId,
+        });
+        if (mine)
           updateOutbox((rows) =>
             rows.map((item) =>
               item.clientId === row.clientId
-                ? { ...item, status: "waiting", stored: true, error: undefined }
+                ? {
+                    ...item,
+                    status: "waiting",
+                    stored: true,
+                    retrying: false,
+                    error: undefined,
+                    permanent: false,
+                    authRequired: false,
+                  }
                 : item,
             ),
           );
-        return "waiting";
+        retryLater = true;
+        return { outcome: "waiting", error: e };
       }
-      if (alive.current && owner.current === row.ownerId)
+      // Signed out (401): keep this DM and every other stored one on the device, and stop trying
+      // until the member presses "Try again" or the chat is loaded again.
+      if (classification.kind === "auth" && canWait(row) && storeWaiting(row)) {
+        dmSignedOut.current = true;
+        dmBackoff.current.clear();
+        clearDmRetryTimer();
+        if (mine)
+          updateOutbox((rows) =>
+            rows.map((item) =>
+              item.ownerId === row.ownerId &&
+              (item.clientId === row.clientId || (item.stored && item.status === "waiting"))
+                ? {
+                    ...item,
+                    status: "failed",
+                    stored: true,
+                    retrying: false,
+                    permanent: false,
+                    authRequired: true,
+                    error: classification.reason,
+                  }
+                : item,
+            ),
+          );
+        return { outcome: "auth", error: e };
+      }
+      forgetBackoff();
+      // Refused by the server: a text DM stays on the device as "Not sent" (it survives a reload,
+      // is never sent again and never holds up the next one). Others stay in this window only.
+      const kept = classification.kind === "permanent" && canWait(row) && storeRefused(row, classification.reason);
+      const shown =
+        classification.kind !== "temporary"
+          ? classification.reason
+          : classification.status !== null && e instanceof Error && e.message
+            ? e.message
+            : "Your message could not be sent. Check your connection and try again.";
+      if (mine)
         updateOutbox((rows) =>
           rows.map((item) =>
             item.clientId === row.clientId
               ? {
                   ...item,
                   status: "failed",
-                  error: e instanceof Error ? e.message : "Your message could not be sent.",
+                  stored: kept,
+                  retrying: false,
+                  permanent: classification.kind === "permanent",
+                  authRequired: classification.kind === "auth",
+                  error: shown,
                 }
               : item,
           ),
         );
-      return "failed";
+      return {
+        outcome: "failed",
+        permanent: classification.kind === "permanent",
+        reason: classification.reason,
+        error: e,
+      };
     } finally {
       inFlight.current.delete(row.clientId);
+      // Only now: the retry timer skips a message that still counts as in flight.
+      if (retryLater) scheduleDmRetry();
     }
   }
   const deliverRef = useRef(deliver);
   deliverRef.current = deliver;
-  const flushing = useRef(false),
-    flushAgain = useRef(false);
-  /** Sends waiting DMs one at a time, oldest first; stops at the first one that doesn't go. */
-  const flushWaiting = useCallback(async () => {
-    const store = browserOutboxStore();
-    const id = owner.current;
-    if (!store || !navigator.onLine || !readOutbox(store, id).some((item) => item.kind === "dm")) return;
-    if (flushing.current) {
-      flushAgain.current = true;
-      return;
-    }
-    flushing.current = true;
-    try {
-      do {
-        flushAgain.current = false;
-        await withOutboxLock(`longboard-chat-outbox:${id}:dm`, async () => {
-          const result = await flushOutbox({
-            store,
-            memberId: id,
-            kind: "dm",
-            send: async (item) => {
-              let row = outboxRef.current.find((r) => r.clientId === item.clientId);
-              if (!row) {
-                // Queued by another tab since we last looked: show it here too.
-                const added = waitingRow(id, item);
-                updateOutbox((rows) => [...rows, added]);
-                row = added;
-              }
-              const outcome = await deliverRef.current(row);
-              if (outcome !== "sent") throw new Error(outcome);
-            },
+  const flushing = useRef(false);
+  const pendingDmManualTargets = useRef(new Set<string>());
+  const pendingDmAutoFlush = useRef(false);
+  /** Sends waiting DMs in per-conversation order; permanent failures and other conversations proceed independently. */
+  const flushWaiting = useCallback(
+    async (options: { target?: string; manual?: boolean; respectBackoff?: boolean; probe?: boolean } = {}) => {
+      const store = browserOutboxStore();
+      const id = owner.current;
+      if (!alive.current || !store || !id) return;
+      if (!readOutbox(store, id).some((item) => item.kind === "dm" && !item.failedReason)) {
+        syncWaitingRef.current();
+        return;
+      }
+      const online = typeof navigator === "undefined" ? true : navigator.onLine;
+      const hidden = typeof document === "undefined" ? false : document.hidden;
+      if (
+        !options.manual &&
+        ((dmSignedOut.current && !options.probe) || !canRetryNow({ online, hidden, inFlight: false }))
+      ) {
+        clearDmRetryTimer();
+        return;
+      }
+      if (flushing.current) {
+        if (options.manual) {
+          if (
+            options.target &&
+            outboxRef.current.some(
+              (item) =>
+                item.ownerId === id && item.targetId === options.target && inFlight.current.has(item.clientId),
+            )
+          ) {
+            return;
+          }
+          pendingDmManualTargets.current.add(options.target ?? "*");
+        }
+        return;
+      }
+      clearDmRetryTimer();
+      flushing.current = true;
+      let nextOptions: { target?: string; manual?: boolean; respectBackoff?: boolean; probe?: boolean } | null = options;
+      let lockBusy = false;
+      try {
+        while (nextOptions) {
+          const currentOptions = nextOptions;
+          nextOptions = null;
+          const now = Date.now();
+          const skipTargets = new Set<string>();
+          if (currentOptions.respectBackoff) {
+            for (const [target, entry] of dmBackoff.current) {
+              if (entry.nextRetryAt > now) skipTargets.add(target);
+            }
+          }
+          const locked = await withOutboxLock(`longboard-chat-outbox:${id}:dm`, async () => {
+            await flushOutbox({
+              store,
+              memberId: id,
+              kind: "dm",
+              target: currentOptions.target,
+              skipTargets: skipTargets.size ? skipTargets : undefined,
+              skipClientIds: inFlight.current,
+              isAuthError: (err) => (err as { __dm?: string })?.__dm === "auth",
+              isPermanentError: (err) => (err as { __dm?: string })?.__dm === "permanent",
+              failureReason: (err) => (err as { __dmReason?: string })?.__dmReason,
+              send: async (item) => {
+                let row = outboxRef.current.find((r) => r.clientId === item.clientId);
+                if (!row) {
+                  // Queued by another tab since we last looked: show it here too.
+                  const added = waitingRow(id, item);
+                  updateOutbox((rows) => [...rows, added]);
+                  row = added;
+                }
+                const result = await deliverRef.current(row, { retrying: true });
+                if (result.outcome === "sent") return;
+                if (result.outcome === "skipped") {
+                  // Could not be tried just now (the list is not ready, or the conversation is not
+                  // open for replies here): come back on the normal back-off, never at once.
+                  const prev = dmBackoff.current.get(item.target);
+                  const attempt = prev && prev.clientId === item.clientId ? prev.attempts : 0;
+                  dmBackoff.current.set(item.target, {
+                    attempts: attempt + 1,
+                    nextRetryAt: Date.now() + nextRetryDelayMs(attempt),
+                    clientId: item.clientId,
+                  });
+                }
+                throw Object.assign(new Error(result.outcome), {
+                  __dm:
+                    result.outcome === "auth"
+                      ? "auth"
+                      : result.outcome === "failed" && result.permanent
+                        ? "permanent"
+                        : "temporary",
+                  __dmReason: result.outcome === "failed" ? result.reason : undefined,
+                });
+              },
+            });
           });
-          const stopped = result.stopped;
-          if (stopped && (stopped.error as Error).message === "failed")
-            // The refused one shows "Not sent" with Retry; later ones wait behind it.
-            updateOutbox((rows) =>
-              rows.map((row) =>
-                row.status === "waiting" && row.ownerId === id && row.clientId !== stopped.item.clientId
-                  ? { ...row, status: "failed", error: "Waiting for the message above to send." }
-                  : row,
-              ),
-            );
-        });
-      } while (flushAgain.current && navigator.onLine && owner.current === id);
-    } finally {
-      flushing.current = false;
-    }
-  }, [updateOutbox]);
+          if (!locked) lockBusy = true;
+          if (owner.current !== id || dmSignedOut.current) break;
+
+          if (pendingDmManualTargets.current.size) {
+            const first = pendingDmManualTargets.current.values().next().value as string;
+            pendingDmManualTargets.current.delete(first);
+            nextOptions = { target: first === "*" ? undefined : first, manual: true };
+          } else if (pendingDmAutoFlush.current) {
+            pendingDmAutoFlush.current = false;
+            const stillReady = canRetryNow({
+              online: typeof navigator === "undefined" ? true : navigator.onLine,
+              hidden: typeof document === "undefined" ? false : document.hidden,
+              inFlight: false,
+            });
+            if (stillReady) nextOptions = { respectBackoff: true };
+          }
+        }
+      } finally {
+        flushing.current = false;
+        scheduleDmRetry(lockBusy ? nextRetryDelayMs(0) : 0);
+      }
+    },
+    [updateOutbox, clearDmRetryTimer, scheduleDmRetry],
+  );
+  flushWaitingRef.current = flushWaiting;
   // Restore waiting DMs saved on this device (after a reload, or sent by another tab) and send
   // them when online. Nothing runs while the device outbox is empty.
   const syncWaiting = useCallback(() => {
@@ -1350,48 +1705,168 @@ export default function DirectInbox({
     if (!saved.length && !outboxRef.current.some((row) => row.stored)) return;
     updateOutbox((rows) => {
       const known = new Set(rows.map((row) => row.clientId));
-      const kept = rows.filter((row) => !row.stored || row.status !== "waiting" || ids.has(row.clientId));
-      const restored = saved.filter((item) => !known.has(item.clientId)).map((item) => waitingRow(id, item));
-      return restored.length || kept.length !== rows.length ? [...kept, ...restored] : rows;
+      const kept = rows.filter(
+        (row) => !row.stored || (row.status !== "waiting" && row.status !== "failed") || ids.has(row.clientId),
+      );
+      const restored = saved
+        .filter((item) => !known.has(item.clientId))
+        .map((item) => waitingRow(id, item))
+        // While signed out nothing is "waiting for connection": it is held until the member is back.
+        .map((row) =>
+          dmSignedOut.current && row.status === "waiting"
+            ? { ...row, status: "failed" as const, authRequired: true, error: SIGNED_OUT_REASON }
+            : row,
+        );
+      // One that stopped while this window had it as waiting (24 hours passed, or another tab had
+      // it refused) is shown as "Not sent" here too.
+      const reasons = new Map(saved.map((item) => [item.clientId, item.failedReason]));
+      let stopped = false;
+      const shown = kept.map((row) => {
+        const reason = reasons.get(row.clientId);
+        if (!reason || !row.stored || row.status === "sending" || row.permanent) return row;
+        stopped = true;
+        return { ...row, status: "failed" as const, retrying: false, permanent: true, authRequired: false, error: reason };
+      });
+      return restored.length || stopped || kept.length !== rows.length ? [...shown, ...restored] : rows;
     });
   }, [updateOutbox]);
+  syncWaitingRef.current = syncWaiting;
   useEffect(() => {
+    clearDmRetryTimer();
+    dmBackoff.current.clear();
+    pendingDmManualTargets.current.clear();
+    pendingDmAutoFlush.current = false;
+    // A fresh start for this member: what is stored on the device comes back as waiting rows.
+    dmSignedOut.current = false;
     syncWaiting();
     const key = outboxKey(member.id);
+    const resumeNow = (resetAttempts: boolean) => {
+      if (
+        dmSignedOut.current ||
+        !canRetryNow({
+          online: navigator.onLine,
+          hidden: document.hidden,
+          inFlight: flushing.current || inFlight.current.size > 0,
+        })
+      ) {
+        return;
+      }
+      const store = browserOutboxStore();
+      if (!store || !readOutbox(store, owner.current).some((item) => item.kind === "dm" && !item.failedReason))
+        return;
+      if (resetAttempts) {
+        dmBackoff.current.clear();
+      } else {
+        for (const entry of dmBackoff.current.values()) {
+          entry.nextRetryAt = 0;
+        }
+      }
+      void flushWaiting();
+    };
+    // Signed out here, but perhaps signed in again elsewhere: ONE attempt finds out. A 401 leaves
+    // everything stopped as it was; any other answer resumes. Never called by a timer.
+    const probe = () => {
+      if (!dmSignedOut.current || flushing.current || inFlight.current.size > 0) return;
+      const store = browserOutboxStore();
+      if (!store) return;
+      if (!readOutbox(store, owner.current).some((item) => item.kind === "dm" && !item.failedReason)) {
+        // Nothing is held any more (another tab sent or removed it): there is nothing to protect.
+        dmSignedOut.current = false;
+        return;
+      }
+      if (!canRetryNow({ online: navigator.onLine, hidden: document.hidden, inFlight: false })) return;
+      void flushWaiting({ probe: true });
+    };
     const onStorage = (event: StorageEvent) => {
-      if (event.key === key || event.key === null) syncWaiting();
+      if (event.key === key || event.key === null) {
+        syncWaiting();
+        if (dmSignedOut.current) probe();
+        else scheduleDmRetry();
+      }
     };
-    const onOnline = () => void flushWaiting();
+    const onOffline = () => clearDmRetryTimer();
+    const onOnline = () => resumeNow(true);
     const onVisible = () => {
-      if (document.visibilityState === "visible") void flushWaiting();
+      if (document.hidden) clearDmRetryTimer();
+      else if (dmSignedOut.current) probe();
+      else resumeNow(false);
     };
+    const onFocus = () => (dmSignedOut.current ? probe() : resumeNow(false));
     window.addEventListener("storage", onStorage);
+    window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
+    window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      clearDmRetryTimer();
       window.removeEventListener("storage", onStorage);
+      window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
+      window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [member.id, syncWaiting, flushWaiting]);
+  }, [member.id, syncWaiting, flushWaiting, clearDmRetryTimer, scheduleDmRetry]);
   // Conversations must be known before a waiting DM can go (deliver checks the member can reply).
   const replyableCount = conversations.filter(canReply).length;
   useEffect(() => {
-    if (listReady && replyableCount) void flushWaiting();
+    if (
+      listReady &&
+      replyableCount &&
+      !dmSignedOut.current &&
+      canRetryNow({ online: navigator.onLine, hidden: document.hidden, inFlight: false })
+    ) {
+      void flushWaiting();
+    }
   }, [listReady, replyableCount, flushWaiting]);
-  /** Retry on a saved row resends the saved queue in order, starting with the oldest. */
-  function retryWaiting() {
-    updateOutbox((rows) =>
-      rows.map((row) =>
-        row.stored && row.status === "failed" ? { ...row, status: "waiting", error: undefined } : row,
-      ),
-    );
-    void flushWaiting();
+  /** Triggers an immediate attempt for one conversation's waiting queue (respecting order and one-in-flight). */
+  function retryConversationNow(targetId: string) {
+    if (
+      outboxRef.current.some(
+        (item) => item.ownerId === member.id && item.targetId === targetId && inFlight.current.has(item.clientId),
+      )
+    ) {
+      return;
+    }
+    dmBackoff.current.delete(targetId);
+    void flushWaiting({ target: targetId, manual: true });
+  }
+  /** Retries a signed-out (401) failed DM after the member signs back in, reusing the same clientId. */
+  function retryAuthFailed(row: PendingChatMessage) {
+    if (inFlight.current.has(row.clientId)) return;
+    if (canWait(row) && storeWaiting(row)) {
+      // Signed back in: every DM held while signed out waits again, and this conversation goes first.
+      dmSignedOut.current = false;
+      updateOutbox((rows) =>
+        rows.map((item) =>
+          item.ownerId === row.ownerId && item.authRequired && (item.stored || item.clientId === row.clientId)
+            ? {
+                ...item,
+                status: "waiting",
+                stored: true,
+                retrying: false,
+                error: undefined,
+                permanent: false,
+                authRequired: false,
+              }
+            : item,
+        ),
+      );
+      dmBackoff.current.clear();
+      void flushWaiting({ target: row.targetId, manual: true });
+      return;
+    }
+    void deliver(row, { retrying: true });
   }
   function discardWaiting(row: PendingChatMessage) {
+    // Not while its send is on the way: it may still post, so "deleted" would be untrue.
+    if (inFlight.current.has(row.clientId)) return;
     const store = browserOutboxStore();
     if (store) removeFromOutbox(store, row.ownerId, row.clientId);
+    if (dmBackoff.current.get(row.targetId)?.clientId === row.clientId) {
+      dmBackoff.current.delete(row.targetId);
+    }
     updateOutbox((rows) => rows.filter((item) => item.clientId !== row.clientId));
+    scheduleDmRetry();
   }
   function send(event: FormEvent) {
     event.preventDefault();
@@ -1425,15 +1900,35 @@ export default function DirectInbox({
       status: "sending",
       ...(clarityPayload && !recipient ? { clarity: clarityPayload } : {}),
     };
-    // Offline, or older DMs still waiting: queue it on the device so it goes, in order, later.
-    const waitFirst =
-      canWait(row) &&
-      (!navigator.onLine ||
-        outboxRef.current.some((item) => item.ownerId === member.id && item.status === "waiting")) &&
-      storeWaiting(row);
+    // Offline, or older messages in THIS conversation still waiting/sending: queue in order.
+    // Permanent failures and other conversations never block this send.
+    const sameConversationPending = outboxRef.current.some(
+      (item) =>
+        item.ownerId === member.id &&
+        item.targetId === row.targetId &&
+        // A queued message, also while its retry is in flight. A normal first send that is still
+        // in flight does not hold the next one back: online sends go at once, as before.
+        // One held until the member signs in again holds the next one back in the same way.
+        (item.status === "waiting" ||
+          (item.status === "sending" && item.stored === true) ||
+          (item.status === "failed" && item.stored === true && item.authRequired === true)),
+    );
+    const mustWait = canWait(row) && (!navigator.onLine || sameConversationPending);
+    const waitFirst = mustWait && storeWaiting(row);
     if (waitFirst) {
       row.status = "waiting";
       row.stored = true;
+      if (dmSignedOut.current) {
+        row.status = "failed";
+        row.authRequired = true;
+        row.error = SIGNED_OUT_REASON;
+      }
+    } else if (mustWait && sameConversationPending) {
+      // It must not overtake the ones before it, and the device cannot hold another: "Not sent",
+      // with the text kept on the row.
+      row.status = "failed";
+      row.permanent = true;
+      row.error = "Too many messages are waiting to send. This one was not sent.";
     }
     clarity.cancel();
     // D-198: sending always returns to the newest message (as rooms do), even after landing on an
@@ -1446,8 +1941,18 @@ export default function DirectInbox({
     setError("");
     // Focus belongs to this submit event, never a delayed network response.
     composer.current?.focus({ preventScroll: true });
-    if (waitFirst) void flushWaiting();
-    else void deliver(row);
+    if (row.status === "failed") {
+      // Held (signed out) or not accepted: nothing to send now.
+    } else if (waitFirst) {
+      if (canRetryNow({ online: navigator.onLine, hidden: document.hidden, inFlight: false })) {
+        if (flushing.current) pendingDmAutoFlush.current = true;
+        else void flushWaiting({ target: row.targetId, respectBackoff: true });
+      } else {
+        scheduleDmRetry();
+      }
+    } else {
+      void deliver(row);
+    }
   }
   async function older() {
     if (!activeId || !messages[0] || busy) return;
@@ -2034,28 +2539,69 @@ export default function DirectInbox({
             </>
           </div>
           <div className={styles.deliveryStatus} role="status">
-            {row.status === "sending"
-              ? null
-              : row.status === "sent"
-                ? "Sent"
-                : row.status === "waiting"
-                  ? "Waiting for connection. It will send when you’re back online."
-                  : "Not sent"}
-            {row.status === "waiting" && (
-              <button type="button" onClick={() => discardWaiting(row)}>
-                Delete
-              </button>
-            )}
-            {row.status === "failed" && (
+            {row.status === "sending" ? (
+              row.retrying ? (
+                <>
+                  <span>Sending...</span>
+                  <div className={styles.deliveryStatusActions}>
+                    <button type="button" disabled>
+                      Retry now
+                    </button>
+                    {/* Not while its send is on the way: it may still post. */}
+                    <button type="button" disabled>
+                      Delete
+                    </button>
+                  </div>
+                </>
+              ) : null
+            ) : row.status === "sent" ? (
+              "Sent"
+            ) : row.status === "waiting" ? (
               <>
-                <p>{row.error}</p>
-                <button
-                  type="button"
-                  disabled={busy || (!recipient && (!active || !canReply(active)))}
-                  onClick={() => void (row.stored ? retryWaiting() : deliver(row))}
-                >
-                  Retry message
-                </button>
+                <span>Waiting for connection. It will send when you’re back online.</span>
+                <div className={styles.deliveryStatusActions}>
+                  <button
+                    type="button"
+                    disabled={
+                      busy ||
+                      (!recipient && (!active || !canReply(active))) ||
+                      localRows.some((item) => item.targetId === row.targetId && item.status === "sending")
+                    }
+                    onClick={() => retryConversationNow(row.targetId)}
+                  >
+                    Retry now
+                  </button>
+                  <button type="button" onClick={() => discardWaiting(row)}>
+                    Delete
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <span>Not sent</span>
+                {row.error && <p>{row.error}</p>}
+                <div className={styles.deliveryStatusActions}>
+                  {row.authRequired ? (
+                    <button
+                      type="button"
+                      disabled={busy || (!recipient && (!active || !canReply(active)))}
+                      onClick={() => retryAuthFailed(row)}
+                    >
+                      Try again
+                    </button>
+                  ) : !row.permanent ? (
+                    <button
+                      type="button"
+                      disabled={busy || (!recipient && (!active || !canReply(active)))}
+                      onClick={() => void deliver(row)}
+                    >
+                      Retry message
+                    </button>
+                  ) : null}
+                  <button type="button" onClick={() => discardWaiting(row)}>
+                    Delete
+                  </button>
+                </div>
               </>
             )}
           </div>

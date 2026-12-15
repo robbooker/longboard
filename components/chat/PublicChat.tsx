@@ -109,6 +109,8 @@ import { newerChatMember } from "@/lib/chatMemberName";
 import ChatPushSettings from "./ChatPushSettings";
 import ChatInstallGuide from "./ChatInstallGuide";
 import ChatPushPromptSheet from "./ChatPushPrompt";
+import { openChatDmTarget, openChatMentionTarget, openChatStageTarget } from "./ChatActivityBell";
+import { ChatToasts } from "./ChatToasts";
 import { useAttachments } from "./hooks/useAttachments";
 import { ChatActivityProvider, useSharedChatActivity } from "./ChatActivityContext";
 import { useVisibleChatNotifications } from "./hooks/useVisibleChatNotifications";
@@ -124,7 +126,7 @@ import { useRoomPresence } from "./room/useRoomPresence";
 import RoomQuickSwitcher, { publishDmList } from "./room/RoomQuickSwitcher";
 import RoomNav from "./room/RoomNav";
 import type { ChatAppId } from "@/lib/chatApps";
-import { BALLOONS_PAGE, FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, NEW_CHAT_PAGE, NEWS_FEED_PAGE, READER_PAGE, TRADING_DESK_PAGE, useChatPages, WAITING_CHAT_PAGES, type OpenChatPage } from "./hooks/useChatPages";
+import { BALLOONS_PAGE, CROSSWORD_PAGE, FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, NEW_CHAT_PAGE, NEWS_FEED_PAGE, READER_PAGE, SUPERSTAR_PAGE, TRADING_DESK_PAGE, useChatPages, WAITING_CHAT_PAGES, type OpenChatPage } from "./hooks/useChatPages";
 import ChatHeader from "./room/ChatHeader";
 import NameGate from "./room/NameGate";
 import RoomMessageList from "./room/RoomMessageList";
@@ -133,11 +135,14 @@ import { isOverMessageLimit, messageLengthNotice } from "@/lib/chatMessageLimit"
 import PhoneInfoSheet from "./room/PhoneInfoSheet";
 import { roomBadgeCounts } from "@/lib/chatRoomNotify";
 import { useRoomHistory } from "./room/useRoomHistory";
-import { isNetworkError, isOutboxRow, useRoomOutbox } from "./room/useRoomOutbox";
+import { isOutboxRow, useRoomOutbox } from "./room/useRoomOutbox";
+import { classifySendFailure, unreadableAnswerError, withSendTimeout } from "@/lib/chatOutboxRetry";
 import { MessageReactionProvider } from "./MessageReactions";
 import { ChatPollProvider } from "./ChatPoll";
 import { StockClubAdmin } from "./StockClubAdmin";
-import { DUAL_VIEW_MEDIA, dualViewChosen } from "@/lib/chatDualView";
+import { chooseDualView, DUAL_VIEW_MEDIA, dualViewChosen } from "@/lib/chatDualView";
+import type { HelperActionContext } from "@/lib/chatHelperActions";
+import { saveToastPreference } from "@/lib/chatToasts";
 
 // Secondary tools are downloaded only when their visible gate first renders.
 /** A reply reached from search or a message link: its thread opens at it. */
@@ -160,6 +165,16 @@ const ChatSearch = dynamic(() => import("./ChatSearch"), {
     </p>
   ),
 });
+const ChatHelper = dynamic(() => import("./ChatHelper"), { ssr: false });
+
+type RoomHelperActions = {
+  openSearch: () => void;
+  closeSearch: () => void;
+  openQuickSwitcher: () => void;
+  openDmSettings: () => void;
+  openPopout: () => "opened" | "already_popout" | "blocked";
+  jumpToLatest: () => void;
+};
 const BUDDY_MENTION = ["Buddy"];
 // LB-PAGES (#321): downloaded the first time a page is opened from the sidebar.
 const ChatFaqPage = dynamic(() => import("./ChatFaqPage"), { ssr: false });
@@ -172,6 +187,8 @@ const ReaderLibrary = dynamic(() => import("../reader/ReaderLibrary"), { ssr: fa
 const TradingDesk = dynamic(() => import("./tradingDesk/TradingDesk"), { ssr: false });
 // #528: Gainer Balloons; its 3D scene (three.js) is a further download made only once it is open.
 const GainerBalloons = dynamic(() => import("./balloons/GainerBalloons"), { ssr: false });
+const SuperstarShorts = dynamic(() => import("./superstar/SuperstarShorts"), { ssr: false });
+const CrosswordApp = dynamic(() => import("./crossword/CrosswordApp"), { ssr: false });
 const ChatSuggestImprovement = dynamic(() => import("./ChatSuggestImprovement"), { ssr: false });
 // #501/#502: stage mode (a room's live video), downloaded only when someone opens it.
 const StageMode = dynamic(() => import("./stage/StageMode"), { ssr: false });
@@ -217,21 +234,41 @@ type GuestResponse = {
 };
 
 async function invokeGuest(body: Record<string, unknown>): Promise<GuestResponse> {
-  const response = await fetch("/api/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const result = (await response.json().catch(() => ({}))) as GuestResponse;
+  const post = async (signal?: AbortSignal) => {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+    return { response, result: (await response.json().catch(() => null)) as GuestResponse | null };
+  };
+  // A send that hangs is given up after 30s (a temporary failure), so it cannot stay "in flight".
+  const sending = body.action === "send";
+  const { response, result: parsed } = sending ? await withSendTimeout(post) : await post();
+  // An OK answer to a send that is not ours (a sign-in or proxy page) is not a sent message.
+  if (sending && response.ok && !parsed) throw unreadableAnswerError(response);
+  const result = parsed ?? {};
   if (response.ok) return result;
   if (result.error === "chat_paused")
-    throw new Error("Chat is temporarily paused. History remains available below.");
-  throw Object.assign(
-    new Error(
-      typeof result.message === "string" ? result.message : "The chat service did not respond. Try again.",
-    ),
-    { status: response.status },
-  );
+    throw Object.assign(new Error("Chat is temporarily paused. History remains available below."), {
+      status: response.status,
+      code: "chat_paused",
+    });
+  // The server's own sentence when it sent one (a code such as "invalid_message" is not one).
+  const said =
+    typeof result.message === "string" && result.message
+      ? result.message
+      : typeof result.error === "string" && /\s/.test(result.error)
+        ? result.error
+        : "The chat service did not respond. Try again.";
+  throw Object.assign(new Error(said), {
+    status: response.status,
+    // False when the body is not the chat's own error (a firewall or challenge page, say).
+    appError: typeof result.error === "string" || typeof result.message === "string",
+    code: typeof result.error === "string" ? result.error : undefined,
+    retryAfter: response.headers.get("retry-after"),
+  });
 }
 
 // Next 15's bundled React (a 19.2 canary) renders <Activity> but does not export it yet; React
@@ -286,12 +323,16 @@ export type PublicChatProps = {
   canLinkShortScout?: boolean;
   hasShortScoutSignIn?: boolean;
   isAdmin?: boolean;
+  /** The in-app helper is enabled for this signed-in viewer. */
+  helperOn?: boolean;
   /** #501: this account may open stage mode at any time and start live video (chat admins only, decided on the server). */
   stageMode?: boolean;
   /** #502: live video is set up on this server (LiveKit). Off: no status is ever asked and members see no change. */
   stageVideo?: boolean;
   /** Server-verified chat owner who may host in the browser Studio (never true for other admins, tokens, or agents). */
   studioHost?: boolean;
+  /** Rooms whose members can watch the Studio (the Go live list opens the Studio only for these). */
+  studioMemberRooms?: readonly ChatRoom[];
   room: ChatRoom;
   popout: boolean;
   fontVariableClass: string;
@@ -332,6 +373,7 @@ function PublicChatContent({
   stageMode = false,
   stageVideo = false,
   studioHost = false,
+  studioMemberRooms,
   apps,
   developerAccess = false,
   canUseDms = true,
@@ -344,6 +386,9 @@ function PublicChatContent({
   hasShortScoutSignIn: initialHasShortScoutSignIn = false,
   featureChannel = false,
   phoneList = false,
+  helperActionsRef,
+  helpOpen = false,
+  onToggleHelp,
 }: PublicChatProps & {
   cold: boolean;
   snapshot: RoomSnapshot | null;
@@ -358,6 +403,9 @@ function PublicChatContent({
   viewId?: number;
   /** True while this kept room view is hidden behind the active room. */
   viewHidden?: boolean;
+  helperActionsRef?: React.RefObject<RoomHelperActions | null>;
+  helpOpen?: boolean;
+  onToggleHelp?: (trigger: HTMLButtonElement) => void;
 }) {
   const currentAccess = useChatAccess(accountId);
   useEffect(() => {
@@ -879,7 +927,9 @@ function PublicChatContent({
           });
         } catch (caught) {
           // Rooms allow one message every 1.5s; a queued burst waits its turn (same clientId).
-          if ((caught as { status?: number }).status !== 429 || attempt >= 2) throw caught;
+          // When the server says how long to wait (Retry-After), the outbox waits that long instead.
+          const refused = caught as { status?: number; retryAfter?: string | null };
+          if (refused.status !== 429 || attempt >= 2 || refused.retryAfter) throw caught;
           await new Promise((resolve) => setTimeout(resolve, ROOM_SEND_SPACING));
         }
       }
@@ -890,6 +940,10 @@ function PublicChatContent({
     onSent: (item, sent) => {
       if (item.target !== roomRef.current) return;
       setMessages((current) => mergeRoomMessage(current, sent));
+      // As a normal send does: with an older page open, bring the sent message into view; but only
+      // while the read hold of that send still stands. Once the member has moved on, a late
+      // delivery must not move their view or mark anything read.
+      if (historyWindow.current && sendReadHold.current) void refreshSentWindow();
     },
   });
   const outboxDiscard = outbox.discard;
@@ -923,13 +977,14 @@ function PublicChatContent({
     hasNewer: false,
   });
   const historyWindow = useRef<string | null>(null);
-  // Queued (offline) messages sit after the newest message; not while an older page is open.
+  // Queued (waiting) messages sit at the end of the list, where a just-sent message appears; also
+  // with an older page open, so a message that is waiting never drops out of sight.
   const outboxRows = outbox.rows;
   const outboxMessages = useMemo(() => {
-    if (!outboxRows.length || historyPage.hasNewer) return messages;
+    if (!outboxRows.length) return messages;
     const confirmed = new Set(messages.map((message) => message.client_id).filter(Boolean));
     return [...messages, ...outboxRows.filter((row) => !confirmed.has(row.send_client_id))];
-  }, [messages, outboxRows, historyPage.hasNewer]);
+  }, [messages, outboxRows]);
   const latestReadPending = useRef(0),
     latestReadConfirmed = useRef(0),
     latestIntentCleanup = useRef<(() => void) | null>(null);
@@ -2616,6 +2671,10 @@ function PublicChatContent({
       // No connection (or older messages still waiting): queue it so it goes, in order, when back.
       const mobileSend = beginMobileSend(event.currentTarget.querySelector("textarea"), messagesRef.current);
       if (outbox.queue(nextBody, crypto.randomUUID())) {
+        if (historyWindow.current) {
+          sendReadHold.current = true;
+          readIntentThrough.current = 0;
+        }
         scrollOwner.dispatch({ type: "follow" });
         setBody("");
         setError("");
@@ -2623,6 +2682,29 @@ function PublicChatContent({
         return;
       }
       mobileSend.cancel();
+      if (outbox.queueFirst) {
+        // Older messages are waiting and the device cannot hold another. It must not overtake
+        // them, so it is not sent: "Not sent", with the text kept on the row.
+        setMessages((current) => [
+          ...current,
+          {
+            id: `pending-${crypto.randomUUID()}`,
+            guest_id: guestId,
+            member_id: member?.id ?? null,
+            author_label: displayName,
+            body: nextBody,
+            created_at: new Date().toISOString(),
+            pending: true,
+            send_client_id: crypto.randomUUID(),
+            send_error: "Too many messages are waiting to send. This one was not sent.",
+            send_error_permanent: true,
+          },
+        ]);
+        scrollOwner.dispatch({ type: "follow" });
+        setBody("");
+        setError("");
+        return;
+      }
     }
 
     const sendKey = JSON.stringify([room, nextBody, uploads.ids]);
@@ -2705,16 +2787,26 @@ function PublicChatContent({
         ),
       );
       chatTimingSendShown(pending.send_client_id, sent.id, room);
+      // The server took a send from this member: anything held as "signed out" may go again.
+      outbox.resume();
       if (historyWindow.current) void refreshSentWindow();
       return null;
     } catch (caught) {
       const reason = caught instanceof Error ? caught.message : "That message was not sent.";
-      // Lost connection mid-send: move it to the outbox (same clientId) instead of "Not sent".
+      const failure = classifySendFailure(caught);
+      if (failure.kind === "delivered") {
+        // The server already holds a message with this client id: the first send arrived. Show
+        // what is there; there is nothing to send again.
+        setMessages((current) => current.filter((message) => message.id !== pending.id));
+        window.dispatchEvent(new Event("chat-room-refresh"));
+        return null;
+      }
+      // Keep the text on the device (same clientId) whatever went wrong: waiting for a retry, held
+      // until the member signs in again, or "Not sent" for a refusal. All three survive a reload.
       if (
         !attachmentIds.length &&
         pending.send_client_id &&
-        isNetworkError(caught) &&
-        outbox.queue(pending.body, pending.send_client_id, pending.created_at)
+        outbox.park(pending.body, pending.send_client_id, pending.created_at, failure)
       ) {
         setMessages((current) => current.filter((message) => message.id !== pending.id));
         return reason;
@@ -2722,38 +2814,49 @@ function PublicChatContent({
       if (!attachmentIds.length)
         setMessages((current) =>
           current.map((message) =>
-            message.id === pending.id ? { ...message, send_error: reason } : message,
+            message.id === pending.id
+              ? {
+                  ...message,
+                  // Refused for good: "Not sent" with the reason and Delete ("Try again" when signed out).
+                  ...(failure.kind === "permanent"
+                    ? { send_error: failure.reason, send_error_permanent: true }
+                    : failure.kind === "auth"
+                      ? { send_error: failure.reason, send_error_auth: true }
+                      : { send_error: reason }),
+                }
+              : message,
           ),
         );
       return reason;
     }
   }
   retrySendRef.current = (message) => {
-    if (!message.pending || !message.send_error || !message.send_client_id) return;
+    if (!message.pending || !message.send_client_id) return;
     if (isOutboxRow(message.id)) {
-      // Queued messages retry together, oldest first.
+      // Queued messages retry together, oldest first ("Retry now" on a waiting row comes here too).
       outbox.retry();
       return;
     }
+    if (!message.send_error) return;
     if (roomPaused) {
       setError(pauseNotice);
       return;
     }
     setMessages((current) =>
-      current.map((row) => (row.id === message.id ? { ...row, send_error: undefined } : row)),
+      current.map((row) => (row.id === message.id ? { ...row, send_error: undefined, send_error_permanent: undefined, send_error_auth: undefined } : row)),
     );
     // The same clientId makes a retry idempotent: it can never post twice.
     void deliverRoomMessage(message, []);
   };
 
-  const pageTitle = pageShown ? (shownPage?.name ?? shownSuggestion?.name ?? (chatPage?.id === FAQ_CHAT_PAGE ? "FAQ" : chatPage?.id === GAINERS_TABLE_PAGE ? "Gainers Table" : chatPage?.id === NEWS_FEED_PAGE ? "News Feed" : chatPage?.id === READER_PAGE ? "Reader" : chatPage?.id === TRADING_DESK_PAGE ? "Trading Desk" : chatPage?.id === BALLOONS_PAGE ? "Gainer Balloons" : chatPage?.id === NEW_CHAT_PAGE ? (canManagePages ? "Add a page" : "Suggest a page") : chatPage?.id === WAITING_CHAT_PAGES ? "Waiting for approval" : "Page")) : null;
+  const pageTitle = pageShown ? (shownPage?.name ?? shownSuggestion?.name ?? (chatPage?.id === FAQ_CHAT_PAGE ? "FAQ" : chatPage?.id === GAINERS_TABLE_PAGE ? "Gainers Table" : chatPage?.id === NEWS_FEED_PAGE ? "News Feed" : chatPage?.id === READER_PAGE ? "Reader" : chatPage?.id === TRADING_DESK_PAGE ? "Trading Desk" : chatPage?.id === BALLOONS_PAGE ? "Gainer Balloons" : chatPage?.id === SUPERSTAR_PAGE ? "Superstar Shorts" : chatPage?.id === CROSSWORD_PAGE ? "Crossword" : chatPage?.id === NEW_CHAT_PAGE ? (canManagePages ? "Add a page" : "Suggest a page") : chatPage?.id === WAITING_CHAT_PAGES ? "Waiting for approval" : "Page")) : null;
   // #438: "Pop out" opens what is on screen (this room, the open DM, or the open page) in a window
   // of its own, so several chats can be popped out at once.
   const popoutPage = !pageShown || !chatPage
     ? null
     : shownPage
       ? shownPage.slug
-      : chatPage.id === FAQ_CHAT_PAGE || chatPage.id === GAINERS_TABLE_PAGE || chatPage.id === NEWS_FEED_PAGE || chatPage.id === READER_PAGE || chatPage.id === TRADING_DESK_PAGE || chatPage.id === BALLOONS_PAGE
+      : chatPage.id === FAQ_CHAT_PAGE || chatPage.id === GAINERS_TABLE_PAGE || chatPage.id === NEWS_FEED_PAGE || chatPage.id === READER_PAGE || chatPage.id === TRADING_DESK_PAGE || chatPage.id === BALLOONS_PAGE || chatPage.id === SUPERSTAR_PAGE || chatPage.id === CROSSWORD_PAGE
         ? chatPage.id
         : null;
   const popoutTarget = useMemo<ChatPopoutTarget>(
@@ -2799,6 +2902,46 @@ function PublicChatContent({
     setPopoutState("success");
     timerRef.current = setTimeout(() => setPopoutState("default"), 1400);
   }, [popoutTarget]);
+
+  useEffect(() => {
+    if (!helperActionsRef || pane || viewHidden) return;
+    const actions: RoomHelperActions = {
+      openSearch: () => {
+        setRoomSelection((value) => value + 1);
+        setDmTarget(null);
+        setMobileNavOpen(false);
+        setSearchOpen(true);
+      },
+      closeSearch: () => setSearchOpen(false),
+      openQuickSwitcher: () => setSwitcherOpen(true),
+      openDmSettings: () => openDmSettings(),
+      openPopout: () => {
+        if (popout) return "already_popout";
+        const opened = openChatPopout(popoutTarget);
+        if (!opened) {
+          setError("Your browser blocked the chat window. Allow popups and try again.");
+          return "blocked";
+        }
+        return "opened";
+      },
+      jumpToLatest: () => jumpToLatest(),
+    };
+    helperActionsRef.current = actions;
+    return () => {
+      if (helperActionsRef.current === actions) helperActionsRef.current = null;
+    };
+  }, [
+    helperActionsRef,
+    pane,
+    viewHidden,
+    popout,
+    popoutTarget,
+    setRoomSelection,
+    setDmTarget,
+    setMobileNavOpen,
+    openDmSettings,
+    jumpToLatest,
+  ]);
 
   const webinarCalendarPage = useMemo(
     () => chatPages?.find((p) => p.kind === "webinar-calendar") ?? null,
@@ -2916,6 +3059,7 @@ function PublicChatContent({
             isAdmin={isAdmin}
             stageVideo={stageVideo}
             studioHost={studioHost}
+            studioMemberRooms={studioMemberRooms}
             canLinkShortScout={canLinkShortScout}
             hasShortScoutSignIn={hasShortScoutSignIn}
             roomCounts={roomBadges}
@@ -2981,6 +3125,7 @@ function PublicChatContent({
               latestShown={latestShown}
               searchOpen={searchActive}
               pageTitle={pageTitle}
+              openPageId={pageShown ? chatPage!.id : null}
               mobileNavOpen={mobileNavOpen}
               member={member}
               accountId={accountId}
@@ -3038,6 +3183,8 @@ function PublicChatContent({
               webinarCalendarHref={
                 webinarCalendarPage ? `/chat?page=${encodeURIComponent(webinarCalendarPage.slug)}` : undefined
               }
+              helpOpen={helpOpen}
+              onToggleHelp={onToggleHelp}
             />
           )}
           {phone && (
@@ -3088,6 +3235,10 @@ function PublicChatContent({
                 <TradingDesk />
               ) : chatPage!.id === BALLOONS_PAGE ? (
                 <GainerBalloons />
+              ) : chatPage!.id === SUPERSTAR_PAGE ? (
+                <SuperstarShorts />
+              ) : chatPage!.id === CROSSWORD_PAGE ? (
+                <CrosswordApp />
               ) : (
                 <ChatPageView
                   key={chatPage!.id}
@@ -3394,18 +3545,27 @@ function PublicChatContent({
             phone={phone}
             dm={sheet === "dm-settings" ? "settings" : inlineDm}
             title={
-              sheet === "dm-settings" ? "DM settings" : inlineDm ? (dmView ?? "Direct message") : roomTitle
+              sheet === "dm-settings"
+                ? "DM settings"
+                : inlineDm
+                  ? (dmView ?? "Direct message")
+                  : pageShown && chatPage?.id === GAINERS_TABLE_PAGE
+                    ? (pageTitle ?? roomTitle)
+                    : roomTitle
             }
             subtitle={
               sheet === "dm-settings"
                 ? "Sounds and message requests for all your DMs"
                 : inlineDm
                   ? "Direct message"
-                  : `${roomCaption} · ${roomPresence}`
+                  : pageShown && chatPage?.id === GAINERS_TABLE_PAGE
+                    ? "Page"
+                    : `${roomCaption} · ${roomPresence}`
             }
             member={member}
             room={room}
             roomLabel={roomLabel}
+            openPageId={pageShown ? chatPage!.id : null}
             pins={roomPins.pins}
             pinControls={pinControls}
             pinError={roomPins.error || pinJumpError}
@@ -3518,7 +3678,20 @@ export default function PublicChat(props: PublicChatProps) {
     [cache],
   );
   // #407: the dialogs and notices below sit outside the room's page, so they take the theme here.
-  const { theme, palette } = useChatTheme(props.initialTheme, props.accountId);
+  const { theme, palette, setTheme } = useChatTheme(props.initialTheme, props.accountId);
+  const helperEnabled = !props.pane && !props.popout && !!props.helperOn;
+  const helperActionsRef = useRef<RoomHelperActions | null>(null);
+  const helperTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const [helperOpen, setHelperOpen] = useState(false);
+  // The helper's code is loaded and mounted only after its first open, so it never takes part in the
+  // page's first render.
+  const [helperMounted, setHelperMounted] = useState(false);
+  const toggleHelp = useCallback((trigger: HTMLButtonElement) => {
+    helperTriggerRef.current = trigger;
+    setHelperMounted(true);
+    setHelperOpen((open) => !open);
+  }, []);
+  const closeHelp = useCallback(() => setHelperOpen(false), []);
   // #493: with Dual view on, opening a folding phone (room for two chats again) goes back to Dual
   // view, unless a message is still sending or a file is waiting. Only the single chat page does this.
   const singlePage = !props.pane && !props.popout;
@@ -3715,6 +3888,18 @@ export default function PublicChat(props: PublicChatProps) {
     if (wanted === BALLOONS_PAGE && !props.pane && !!member && !!props.apps?.includes("balloons")) {
       pageLink.current = null;
       showChatPage(BALLOONS_PAGE);
+      return;
+    }
+    // Superstar Shorts: opens only for admins the server gave the app to.
+    if (wanted === SUPERSTAR_PAGE && !props.pane && !!member && !!props.apps?.includes("superstar")) {
+      pageLink.current = null;
+      showChatPage(SUPERSTAR_PAGE);
+      return;
+    }
+    // Weekly Crossword: opens for members the server gave the app to.
+    if (wanted === CROSSWORD_PAGE && !props.pane && !!member && !!props.apps?.includes("crossword")) {
+      pageLink.current = null;
+      showChatPage(CROSSWORD_PAGE);
       return;
     }
     if ((wanted === GAINERS_TABLE_PAGE || wanted === NEWS_FEED_PAGE) && showGainersPages && currentRooms) {
@@ -4081,6 +4266,9 @@ export default function PublicChat(props: PublicChatProps) {
         onNavigate={navigate}
         onRoomsUpdated={roomsUpdated}
         clearSession={clearSession}
+        helperActionsRef={helperEnabled ? helperActionsRef : undefined}
+        helpOpen={helperEnabled ? helperOpen : false}
+        onToggleHelp={helperEnabled ? toggleHelp : undefined}
       />
     );
     return view.id === 0 ? (
@@ -4109,6 +4297,94 @@ export default function PublicChat(props: PublicChatProps) {
     )
       hidden.parentNode!.insertBefore(shown, hidden);
   }, [shownView, keptView]);
+  const helperContext = useMemo<HelperActionContext>(
+    () => ({
+      allowedRooms: currentRooms ?? [],
+      isPopout: props.popout,
+      isSmallScreen: () => !window.matchMedia(DUAL_VIEW_MEDIA).matches,
+      hasAccount: Boolean(props.accountId),
+      hasMember: Boolean(member),
+      showFaq,
+      openView: (view, path) => {
+        if (view === "single") chooseDualView(false);
+        else if (view === "dual") chooseDualView(true);
+        if (window.location.pathname !== path) window.location.assign(path);
+      },
+      setTheme,
+      setPopupAlert: (alert, on) => saveToastPreference(alert, on),
+      openRoom: (slug) => {
+        helperActionsRef.current?.closeSearch();
+        navigate(slug);
+      },
+      openSettings: (panel) => {
+        if (panel === "profile") {
+          window.dispatchEvent(new Event("chat-open-profile-settings"));
+          return true;
+        }
+        if (panel === "themes") {
+          window.dispatchEvent(new CustomEvent("chat-open-profile-settings", { detail: "look" }));
+          return true;
+        }
+        if (panel === "location") {
+          window.dispatchEvent(new CustomEvent("chat-open-profile-settings", { detail: "location" }));
+          return true;
+        }
+        if (panel === "notifications") {
+          window.dispatchEvent(new Event("chat-open-push-settings"));
+          return true;
+        }
+        if (panel === "install") {
+          window.dispatchEvent(new Event("chat-open-install-guide"));
+          return true;
+        }
+        if (panel === "dm") {
+          if (!helperActionsRef.current) return false;
+          helperActionsRef.current.openDmSettings();
+          return true;
+        }
+        return false;
+      },
+      openSearch: () => {
+        if (!helperActionsRef.current) return false;
+        helperActionsRef.current.openSearch();
+        return true;
+      },
+      openPopout: () => {
+        if (!helperActionsRef.current) return "unavailable";
+        return helperActionsRef.current.openPopout();
+      },
+      openQuickSwitcher: () => {
+        if (!helperActionsRef.current) return false;
+        helperActionsRef.current.openQuickSwitcher();
+        return true;
+      },
+      openPage: (page) => {
+        if (page === "faq") {
+          if (!showFaq) return false;
+          helperActionsRef.current?.closeSearch();
+          openChatPage(FAQ_CHAT_PAGE);
+          return true;
+        }
+        if (page === "webinar-calendar") {
+          const cal = chatPagesNow.current?.find((p) => p.kind === "webinar-calendar");
+          if (cal) {
+            helperActionsRef.current?.closeSearch();
+            openChatPage(cal.id);
+          } else {
+            window.location.assign("/chat/calendar");
+          }
+          return true;
+        }
+        return false;
+      },
+      jumpToLatest: () => {
+        if (!helperActionsRef.current) return false;
+        helperActionsRef.current.jumpToLatest();
+        return true;
+      },
+    }),
+    [currentRooms, props.popout, props.accountId, member, showFaq, setTheme, navigate, openChatPage],
+  );
   const realtime =
     !props.serverSession &&
     (props.realtimeRooms?.includes(room) ?? (room === props.room && !!props.roomRealtime));
@@ -4133,6 +4409,27 @@ export default function PublicChat(props: PublicChatProps) {
                 <ChatAppControls version={props.appVersion ?? "development"} />
                 {props.accountId && <ChatPushSettings accountId={props.accountId} />}
                 {props.accountId && <ChatPushPromptSheet />}
+                {!props.popout && member && (
+                  <ChatToasts
+                    key={member.id}
+                    memberId={member.id}
+                    currentRoom={dmView !== null || mobileNavOpen || chatPage !== null ? null : room}
+                    currentDmId={dmView !== null ? dmConversationId : null}
+                    allowedRooms={currentRooms}
+                    onOpenMention={openChatMentionTarget}
+                    onOpenDm={openChatDmTarget}
+                    onOpenStage={openChatStageTarget}
+                  />
+                )}
+                {helperEnabled && helperMounted && (
+                  <ChatHelper
+                    open={helperOpen}
+                    onClose={closeHelp}
+                    triggerRef={helperTriggerRef}
+                    phone={phone}
+                    context={helperContext}
+                  />
+                )}
               </div>
             )}
             {/* In mount order, so React never moves a room view (moving one is costly); the

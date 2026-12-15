@@ -279,7 +279,7 @@ try {
   assert.equal(apiChecks.gainersTable, 200, 'IC-only gets 200 on /api/chat/gainers/table');
   assert.equal(apiChecks.quadStatus, 200, 'IC-only gets 200 on /api/chat/quad-options');
   assert.equal(apiChecks.quad.gainersTable, true, 'quad-options enables gainersTable');
-  assert.deepEqual(apiChecks.quad.apps, ['reader', 'balloons'], 'quad-options enables reader and balloons');
+  assert.deepEqual(apiChecks.quad.apps, ['reader', 'balloons', 'crossword'], 'quad-options enables reader and balloons (and the Crossword, open to every member)');
   assert.equal(apiChecks.quad.rooms.includes('gainers'), true, 'quad-options rooms includes gainers');
   for (const forbidden of ['club', 'club-recordings', 'main', 'shortscout']) {
     assert.equal(apiChecks.quad.rooms.includes(forbidden), false, `quad-options rooms excludes ${forbidden}`);

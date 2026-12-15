@@ -3,12 +3,13 @@ import { CHAT_COLUMN_WIDTHS_SCRIPT } from "@/lib/chatColumnWidths";
 import { allowedChatRooms, canCreateChatPolls, canUploadChatAttachments, canUseChatAi, canUseDirectMessages } from "@/lib/chatAccess";
 import { canLinkShortScout, hasShortScoutSignIn, requireChatUser } from "@/lib/chatAuth";
 import { isChatAdmin } from "@/lib/chatRole";
+import { helperAllowedFor, helperAudience } from "@/lib/chatHelperAudience";
 import { stageModeAllowed } from "@/lib/chatStageMode";
 import { stageVideoConfig } from "@/lib/chatStageVideo";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
 import { chatAppsFor } from "@/lib/chatApps.server";
 export const dynamic = "force-dynamic";
-import { parseChatRoom } from "@/lib/publicChat";
+import { CHAT_ROOMS, parseChatRoom } from "@/lib/publicChat";
 import type { Metadata } from "next";
 import { michroma } from "@/lib/fonts/chatBladeFont";
 import { jetbrainsMono } from "@/lib/fonts/chatTerminalFont";
@@ -107,6 +108,7 @@ export default async function ChatPage({
             room === "club" ||
             room === "webinars" ||
             room === "public-webinar" ||
+            room === "ic-webinar" ||
             room === "admins" ||
             (room === "main" && !!auth.access.boardroom))
         }
@@ -123,6 +125,7 @@ export default async function ChatPage({
                   r === "club" ||
                   r === "webinars" ||
                   r === "public-webinar" ||
+                  r === "ic-webinar" ||
                   r === "admins" ||
                   (r === "main" && auth.access.boardroom),
               )
@@ -139,12 +142,25 @@ export default async function ChatPage({
         canLinkShortScout={canLinkShortScout(auth)}
         hasShortScoutSignIn={hasShortScoutSignIn(auth)}
         isAdmin={isChatAdmin(auth)}
+        helperOn={helperAllowedFor(helperAudience(), {
+          isAdmin: isChatAdmin(auth),
+          canUseAi: canUseChatAi(auth.access),
+          apiToken: auth.apiToken,
+          agent: auth.agent,
+          botRooms: auth.access.botRooms,
+        })}
         // #501: opening stage mode at any time (the preview) and starting live video are for admins.
         stageMode={stageModeAllowed(isChatAdmin(auth))}
         // #502: live video is set up (LiveKit). Only then does a page ask whether its room is live;
         // without it nothing is asked and a member's page is as it was. No key or address is passed.
         stageVideo={!!stageVideoConfig()}
         studioHost={studioHostAllowed(auth)}
+        // The Go live list opens the Studio only for rooms whose members can watch it there.
+        studioMemberRooms={
+          studioHostAllowed(auth)
+            ? CHAT_ROOMS.filter((known) => studioMembersEnabled(known.slug)).map((known) => known.slug)
+            : undefined
+        }
         apps={await chatAppsFor(auth)}
         developerAccess={await developerAccess}
         key={auth.user.id}

@@ -33,6 +33,7 @@ export const CHAT_USAGE_FIXED_FEATURES = [
   { key: "news-feed", label: "News Feed" },
   { key: "faq", label: "FAQ" },
   { key: "reader", label: "Reader" },
+  { key: "crossword", label: "Crossword" },
   { key: "trading-desk", label: "Trading Desk" },
   { key: "short-selling-news-pages", label: "Short Selling News reports" },
   { key: "developers", label: "Developers page" },
@@ -111,6 +112,8 @@ export function featureKeyForChatPage(
       return "trading-desk";
     case "balloons":
       return "gainer-balloons";
+    case "crossword":
+      return "crossword";
     case "new":
     case "waiting":
       return null;

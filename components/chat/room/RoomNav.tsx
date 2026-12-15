@@ -89,6 +89,8 @@ export type RoomNavProps = {
   stageVideo?: boolean;
   /** Server-verified chat owner who may open the browser Studio. */
   studioHost?: boolean;
+  /** Rooms whose members can watch the Studio. */
+  studioMemberRooms?: readonly ChatRoom[];
   canLinkShortScout: boolean;
   hasShortScoutSignIn?: boolean;
   roomCounts: Partial<Record<ChatRoom, number>> | undefined;
@@ -167,6 +169,7 @@ function RoomNav({
   isAdmin,
   stageVideo = false,
   studioHost = false,
+  studioMemberRooms,
   canLinkShortScout,
   hasShortScoutSignIn = false,
   roomCounts,
@@ -349,6 +352,7 @@ function RoomNav({
           memberId={member?.id}
           stageVideo={stageVideo}
           studioHost={studioHost}
+          studioMemberRooms={studioMemberRooms}
           allowedRooms={allowedRooms}
         />
       )}
@@ -357,6 +361,13 @@ function RoomNav({
           key={`pins:${member.id}`}
           memberId={member.id}
           onNavigate={(pin) => {
+            if (pin.kind === "page") {
+              if (navigationBusy) return;
+              if (openPageId !== pin.page) saveSnapshot();
+              setSearchOpen(false);
+              onOpenPage(pin.page);
+              return;
+            }
             saveSnapshot();
             setSearchOpen(false);
             setMobileNavOpen(false);

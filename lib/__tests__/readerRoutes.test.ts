@@ -66,10 +66,10 @@ describe("#385/#406 Reader access", () => {
     // #528: Gainer Balloons is listed too, for everyone with the Gainers room (lib/__tests__/gainerBalloonsApp.test.ts).
     // #617: Trading Desk is listed for admins on their own signed-in browser (lib/__tests__/tradingDeskAccess.test.ts).
     const apps = async (who: Parameters<typeof chatAppsFor>[0]) => (await chatAppsFor(who)).filter((app) => app !== "balloons");
-    expect(await apps({ user: { id: "a" }, access: adminUser.access })).toEqual(["reader", "trading-desk"]);
-    expect(await apps({ user: { id: "a" }, access: member.access })).toEqual(["reader"]);
-    expect(await apps({ user: { id: "a" }, access: { longboard: false, shortscout: false, admin: false, member: ["reader"] } })).toEqual(["reader"]);
-    expect(await apps({ user: { id: "a" }, access: { longboard: false, shortscout: false, admin: false, member: ["club-room"] } })).toEqual(["reader"]);
+    expect(await apps({ user: { id: "a", role: "admin" }, access: adminUser.access })).toEqual(["reader", "trading-desk", "superstar", "crossword"]);
+    expect(await apps({ user: { id: "a" }, access: member.access })).toEqual(["reader", "crossword"]);
+    expect(await apps({ user: { id: "a" }, access: { longboard: false, shortscout: false, admin: false, member: ["reader"] } })).toEqual(["reader", "crossword"]);
+    expect(await apps({ user: { id: "a" }, access: { longboard: false, shortscout: false, admin: false, member: ["club-room"] } })).toEqual(["reader", "crossword"]);
     expect(await apps({ user: { id: "a" }, access: { longboard: false, shortscout: false, admin: false, member: ["public-webinar"] } })).toEqual([]);
     expect(await apps({ user: { id: "a" }, access: outsider.access })).toEqual([]);
     expect(await chatAppsFor({ user: { id: "a" }, access: bot.access })).toEqual([]);

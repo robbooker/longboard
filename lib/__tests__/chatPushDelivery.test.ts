@@ -2,7 +2,7 @@ import {beforeEach,describe,it,expect,vi} from 'vitest';
 const mocks=vi.hoisted(()=>({rpc:vi.fn(),send:vi.fn()}));
 vi.mock('@/lib/chatAdmin',()=>({createChatAdminClient:()=>({rpc:mocks.rpc})}));
 vi.mock('web-push',()=>({default:{sendNotification:mocks.send}}));
-import {processChatPushJobs,PUSH_LANES,PUSH_JOBS_PER_RUN} from '../chatPush';
+import {processChatPushJobs,drainChatPushJobs,PUSH_LANES,PUSH_JOBS_PER_RUN,PUSH_KICK_MAX_ROUNDS,PUSH_KICK_MAX_MS} from '../chatPush';
 import {stageNoticeId,STAGE_NOTICE_SLOT_MS} from '../chatStageNotify';
 const subscription={endpoint:'https://web.push.apple.com/device',keys:{p256dh:Buffer.concat([Buffer.from([4]),Buffer.alloc(64,1)]).toString('base64url'),auth:Buffer.alloc(16,1).toString('base64url')}};
 beforeEach(()=>{vi.clearAllMocks();process.env.CHAT_PUSH_PUBLIC_KEY='public';process.env.CHAT_PUSH_PRIVATE_KEY='private';process.env.CHAT_PUSH_SUBJECT='mailto:owner@example.test';mocks.send.mockResolvedValue({});});
@@ -100,6 +100,33 @@ describe('push delivery revalidation',()=>{
    tag:'chat-job',
   });
  });
+ it('club_pick: delivers "Booker Stock Club", formatted pick body, club icon, message URL, and per-pick tag regardless of preview mode',async()=>{
+  const pickId='0b0e7a52-8d0e-4d5e-9d39-0c1f7c1f2b11';
+  const url=`/chat?room=club&thread=${pickId}`;
+  for(const preview of ['off','sender','message']){
+   mocks.send.mockClear();
+   configure({subscription,url,kind:'club_pick',preview,sourceId:pickId,pick:{ticker:'ACME',price:4.5,changePct:52}});
+   await processChatPushJobs();
+   expect(JSON.parse(mocks.send.mock.calls[0][1])).toEqual({
+    title:'Booker Stock Club',
+    body:'ACME $4.50 · up 52%',
+    url,
+    tag:`club-pick-${pickId}`,
+    icon:'club',
+   });
+  }
+  // Missing price falls back to "New stock: <TICKER>", still using the club icon and per-pick tag.
+  mocks.send.mockClear();
+  configure({subscription,url,kind:'club_pick',preview:'off',sourceId:pickId,pick:{ticker:'ACME',price:null,changePct:52}});
+  await processChatPushJobs();
+  expect(JSON.parse(mocks.send.mock.calls[0][1])).toEqual({
+   title:'Booker Stock Club',
+   body:'New stock: ACME',
+   url,
+   tag:`club-pick-${pickId}`,
+   icon:'club',
+  });
+ });
  it('GAINERS-PUSH: delivers in parallel lanes, each job once, within the per-run cap',async()=>{
   let next=0,active=0,peak=0;const total=PUSH_JOBS_PER_RUN+30;const prepared=new Map<string,number>();
   mocks.rpc.mockImplementation(async(name:string,args:{job_id?:string})=>{
@@ -115,5 +142,28 @@ describe('push delivery revalidation',()=>{
   let next=0;mocks.rpc.mockImplementation(async(name:string)=>name==='claim_chat_push_job'?(next++===3?{data:null,error:{message:'down'}}:{data:next<10?{id:`job-${next}`,url:'/chat',subscription}:null,error:null}):name==='prepare_chat_push_job'?{data:{subscription,url:'/chat',kind:'dm',preview:'off'},error:null}:{data:null,error:null});
   await expect(processChatPushJobs()).rejects.toThrow('push_claim_failed');
   expect(mocks.rpc.mock.calls.filter(c=>c[0]==='finish_chat_push_job').length).toBe(mocks.rpc.mock.calls.filter(c=>c[0]==='prepare_chat_push_job').length);
+ });
+ it('drainChatPushJobs: loops until fewer than a full batch remain, capping at 5 rounds or 20s and swallowing errors',async()=>{
+  // Stops once a round processes fewer than PUSH_JOBS_PER_RUN jobs.
+  const counts=[PUSH_JOBS_PER_RUN,PUSH_JOBS_PER_RUN,42];
+  let idx=0;
+  const r1=await drainChatPushJobs(async()=>({processed:counts[idx++]??0}));
+  expect(r1).toEqual({rounds:3,processed:PUSH_JOBS_PER_RUN*2+42});
+  // Caps at PUSH_KICK_MAX_ROUNDS (5) when queue stays full.
+  const r2=await drainChatPushJobs(async()=>({processed:PUSH_JOBS_PER_RUN}));
+  expect(r2).toEqual({rounds:PUSH_KICK_MAX_ROUNDS,processed:PUSH_JOBS_PER_RUN*PUSH_KICK_MAX_ROUNDS});
+  // Caps at PUSH_KICK_MAX_MS (20s) even if fewer than 5 rounds ran.
+  let clock=1_000;
+  const r3=await drainChatPushJobs(async()=>{clock+=12_000;return {processed:PUSH_JOBS_PER_RUN};},()=>clock);
+  expect(r3).toEqual({rounds:2,processed:PUSH_JOBS_PER_RUN*2});
+  expect(PUSH_KICK_MAX_MS).toBe(20_000);
+  // Swallows errors and logs without personal data.
+  const infoSpy=vi.spyOn(console,'info').mockImplementation(()=>{});
+  try{
+   const r4=await drainChatPushJobs(async()=>{throw new Error('secret endpoint https://web.push.apple.com/private');});
+   expect(r4).toEqual({rounds:1,processed:0});
+   expect(infoSpy).toHaveBeenCalledWith('[chat-push] kick-failed');
+   expect(JSON.stringify(infoSpy.mock.calls)).not.toContain('secret');
+  }finally{infoSpy.mockRestore();}
  });
 });

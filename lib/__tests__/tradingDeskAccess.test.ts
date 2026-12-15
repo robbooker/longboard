@@ -66,15 +66,15 @@ describe("#468/#617 Trading Desk in Apps and its route", () => {
   it("lists the Trading Desk in Apps for the owner and other admins, not for members, bots, or tokens", async () => {
     // #528: Gainer Balloons is listed too, for everyone with the Gainers room; it is not what this test is about.
     const apps = async (who: Parameters<typeof chatAppsFor>[0]) => (await chatAppsFor(who)).filter((app) => app !== "balloons");
-    expect(await apps(rob)).toEqual(["reader", "trading-desk"]);
-    expect(await apps({ ...rob, user: { id: JAMMIE } })).toEqual(["reader", "trading-desk"]);
-    expect(await apps({ user: { id: "acct-member" }, access: member })).toEqual(["reader"]);
-    expect(await apps({ ...rob, apiToken: true })).toEqual(["reader"]);
-    expect(await apps({ ...rob, agent: { id: "agent-1" } })).toEqual(["reader"]);
+    expect(await apps(rob)).toEqual(["reader", "trading-desk", "superstar", "crossword"]);
+    expect(await apps(otherAdmin)).toEqual(["reader", "trading-desk", "superstar", "crossword"]);
+    expect(await apps({ user: { id: "acct-member" }, access: member })).toEqual(["reader", "crossword"]);
+    expect(await apps({ ...rob, apiToken: true })).toEqual(["reader", "crossword"]);
+    expect(await apps({ ...rob, agent: { id: "agent-1" } })).toEqual(["reader", "crossword"]);
     expect(await chatAppsFor({ ...rob, access: { ...admin, botRooms: ["social"] } })).toEqual([]);
     vi.stubEnv(CHAT_OWNER_ENV, "");
-    expect(await apps(rob)).toEqual(["reader", "trading-desk"]);
-    expect(await apps({ user: { id: "acct-member" }, access: member })).toEqual(["reader"]);
+    expect(await apps(rob)).toEqual(["reader", "trading-desk", "superstar", "crossword"]);
+    expect(await apps({ user: { id: "acct-member" }, access: member })).toEqual(["reader", "crossword"]);
   });
 
   it("serves the desk to the owner and another admin browser sign-in, read-only and not cached", async () => {

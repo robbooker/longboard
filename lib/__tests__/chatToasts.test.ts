@@ -1,0 +1,499 @@
+import { describe, expect, it, vi } from "vitest";
+import { emptyChatActivity, type ChatActivity } from "@/lib/chatActivity";
+import { composeStageEndedNotice, composeStageLiveNotice, STAGE_NOTICE_STORED_AUTHOR } from "@/lib/chatStageNotice";
+import {
+  DEFAULT_TOAST_PREFERENCES,
+  TOAST_KINDS,
+  diffChatToasts,
+  enqueueToasts,
+  initialToastSeenState,
+  resolveToastPreferences,
+  saveToastPreference,
+  validToastPreferencePatch,
+  type ToastPreferences,
+} from "@/lib/chatToasts";
+
+const ORIGIN = "https://chat.example.test";
+const ALL_ON: ToastPreferences = { mentions: true, webinar: true };
+
+function mention(overrides: Partial<ChatActivity["mentions"][number]> = {}): ChatActivity["mentions"][number] {
+  return {
+    id: "m-1",
+    seq: 1,
+    messageId: "msg-1",
+    room: "social",
+    author: "Bob",
+    preview: "@Alice check this out",
+    createdAt: "2026-12-14T12:00:00Z",
+    category: "mention",
+    ...overrides,
+  };
+}
+
+function dm(overrides: Partial<ChatActivity["dms"][number]> = {}): ChatActivity["dms"][number] {
+  return {
+    id: "dm-1",
+    name: "Bob",
+    unread: 1,
+    throughSeq: 1,
+    pending: false,
+    preview: "Hey Alice",
+    createdAt: "2026-12-14T12:00:00Z",
+    ...overrides,
+  };
+}
+
+describe("toast preferences and validation", () => {
+  it("exposes expected kinds and defaults", () => {
+    expect(TOAST_KINDS).toEqual(["mentions", "webinar"]);
+    expect(DEFAULT_TOAST_PREFERENCES).toEqual({ mentions: false, webinar: true });
+    expect(resolveToastPreferences(undefined)).toEqual({ mentions: false, webinar: true });
+    expect(resolveToastPreferences({ mentions: true })).toEqual({ mentions: true, webinar: true });
+  });
+
+  it("accepts valid single-key and multi-key boolean patches", () => {
+    expect(validToastPreferencePatch({ mentions: true })).toEqual({ mentions: true });
+    expect(validToastPreferencePatch({ webinar: false })).toEqual({ webinar: false });
+    expect(validToastPreferencePatch({ mentions: true, webinar: false })).toEqual({
+      mentions: true,
+      webinar: false,
+    });
+  });
+
+  it("rejects empty, non-object, unknown keys, and non-boolean values", () => {
+    for (const invalid of [
+      null,
+      undefined,
+      [],
+      "mentions",
+      42,
+      true,
+      {},
+      { unknown: true },
+      { mentions: true, extra: false },
+      { kind: "toastPreferences", mentions: true },
+      { mentions: "true" },
+      { mentions: 1 },
+      { mentions: null },
+      { webinar: undefined },
+      { webinar: 0 },
+    ]) {
+      expect(validToastPreferencePatch(invalid), JSON.stringify(invalid)).toBeNull();
+    }
+  });
+});
+
+describe("saveToastPreference", () => {
+  it("POSTs the expected request to /api/chat/activity and returns true on 200", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+
+    const okMentions = await saveToastPreference("mentions", true, fetchMock);
+    expect(okMentions).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith("/api/chat/activity", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "toastPreferences", mentions: true }),
+    });
+
+    const okWebinar = await saveToastPreference("webinar", false, fetchMock);
+    expect(okWebinar).toBe(true);
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/chat/activity", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "toastPreferences", webinar: false }),
+    });
+  });
+
+  it("returns false on non-2xx responses such as 500", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response("server error", { status: 500 }));
+    await expect(saveToastPreference("mentions", true, fetchMock)).resolves.toBe(false);
+  });
+
+  it("returns false when fetch rejects", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => {
+      throw new Error("network down");
+    });
+    await expect(saveToastPreference("webinar", false, fetchMock)).resolves.toBe(false);
+  });
+});
+
+describe("diffChatToasts", () => {
+  it("produces nothing on the first load and records existing items as seen", () => {
+    const firstData: ChatActivity = {
+      ...emptyChatActivity,
+      mentionThrough: 10,
+      mentions: [
+        mention({ id: "m-10", seq: 10, room: "social" }),
+        mention({
+          id: "w-9",
+          seq: 9,
+          room: "webinars",
+          author: STAGE_NOTICE_STORED_AUTHOR,
+          preview: composeStageLiveNotice("Webinars", ORIGIN, "webinars"),
+        }),
+      ],
+      dms: [dm({ id: "dm-1", unread: 2, throughSeq: 5 })],
+    };
+
+    const first = diffChatToasts(initialToastSeenState(), firstData, {
+      preferences: ALL_ON,
+      currentRoom: "main",
+      currentDmId: null,
+      allowedRooms: ["main", "social", "webinars"],
+    });
+    expect(first.toasts).toEqual([]);
+    expect(first.nextSeen.initialized).toBe(true);
+    expect(first.nextSeen.maxSeq).toEqual({ mentions: 10, webinar: 10 });
+    expect(first.nextSeen.dmThroughSeq).toEqual({ "dm-1": 5 });
+
+    // Repeating the same data still produces nothing.
+    const repeat = diffChatToasts(first.nextSeen, firstData, {
+      preferences: ALL_ON,
+      currentRoom: "main",
+      currentDmId: null,
+      allowedRooms: ["main", "social", "webinars"],
+    });
+    expect(repeat.toasts).toEqual([]);
+  });
+
+  it("produces a toast for a new mention in another room and none for the open room", () => {
+    const baseline = diffChatToasts(initialToastSeenState(), emptyChatActivity, {
+      preferences: ALL_ON,
+      currentRoom: "main",
+      currentDmId: null,
+    }).nextSeen;
+
+    const otherRoom = diffChatToasts(
+      baseline,
+      {
+        ...emptyChatActivity,
+        mentionThrough: 2,
+        mentions: [
+          mention({ id: "m-1", seq: 1, room: "main", messageId: "msg-main", preview: "In open room" }),
+          mention({ id: "m-2", seq: 2, room: "social", messageId: "msg-social", author: "Bob", preview: "@Alice hi" }),
+        ],
+      },
+      {
+        preferences: ALL_ON,
+        currentRoom: "main",
+        currentDmId: null,
+      },
+    );
+
+    expect(otherRoom.toasts).toEqual([
+      {
+        id: "mention:m-2",
+        kind: "mentions",
+        title: "Bob in Social",
+        text: "@Alice hi",
+        target: { type: "mention", id: "m-2", seq: 2, room: "social", messageId: "msg-social" },
+      },
+    ]);
+
+    // Switching rooms later does not retroactively toast the earlier open-room mention.
+    const afterSwitch = diffChatToasts(
+      otherRoom.nextSeen,
+      {
+        ...emptyChatActivity,
+        mentionThrough: 2,
+        mentions: [
+          mention({ id: "m-1", seq: 1, room: "main", messageId: "msg-main", preview: "In open room" }),
+          mention({ id: "m-2", seq: 2, room: "social", messageId: "msg-social", author: "Bob", preview: "@Alice hi" }),
+        ],
+      },
+      {
+        preferences: ALL_ON,
+        currentRoom: "social",
+        currentDmId: null,
+      },
+    );
+    expect(afterSwitch.toasts).toEqual([]);
+  });
+
+  it("produces a toast on DM unread increase, and none for the open DM", () => {
+    const first = diffChatToasts(
+      initialToastSeenState(),
+      {
+        ...emptyChatActivity,
+        dms: [dm({ id: "dm-open", name: "Alice", unread: 1, throughSeq: 1 })],
+      },
+      {
+        preferences: ALL_ON,
+        currentRoom: null,
+        currentDmId: "dm-open",
+      },
+    );
+    expect(first.toasts).toEqual([]);
+
+    const second = diffChatToasts(
+      first.nextSeen,
+      {
+        ...emptyChatActivity,
+        dms: [
+          dm({ id: "dm-open", name: "Alice", unread: 2, throughSeq: 2, preview: "Still here" }),
+          dm({ id: "dm-other", name: "Mallory", unread: 1, throughSeq: 3, preview: "Got a minute?" }),
+        ],
+      },
+      {
+        preferences: ALL_ON,
+        currentRoom: null,
+        currentDmId: "dm-open",
+      },
+    );
+
+    expect(second.toasts).toEqual([
+      {
+        id: "dm:dm-other:3",
+        kind: "mentions",
+        title: "Mallory",
+        text: "Got a minute?",
+        target: { type: "dm", id: "dm-other", throughSeq: 3 },
+      },
+    ]);
+  });
+
+  it("toasts a new DM after reading previous unread messages (2 -> read -> 1 new) and does not duplicate on repeat polls", () => {
+    const first = diffChatToasts(
+      initialToastSeenState(),
+      {
+        ...emptyChatActivity,
+        dms: [dm({ id: "dm-a", name: "Bob", unread: 2, throughSeq: 10, preview: "Earlier" })],
+      },
+      {
+        preferences: ALL_ON,
+        currentRoom: "main",
+        currentDmId: null,
+      },
+    );
+    expect(first.toasts).toEqual([]);
+
+    // Member reads conversation A (2 -> 0) and one new DM arrives before the next poll (unread: 1, throughSeq: 11).
+    const afterReadAndNew = diffChatToasts(
+      first.nextSeen,
+      {
+        ...emptyChatActivity,
+        dms: [dm({ id: "dm-a", name: "Bob", unread: 1, throughSeq: 11, preview: "New message" })],
+      },
+      {
+        preferences: ALL_ON,
+        currentRoom: "main",
+        currentDmId: null,
+      },
+    );
+    expect(afterReadAndNew.toasts).toEqual([
+      {
+        id: "dm:dm-a:11",
+        kind: "mentions",
+        title: "Bob",
+        text: "New message",
+        target: { type: "dm", id: "dm-a", throughSeq: 11 },
+      },
+    ]);
+
+    // Repeat poll with the same state produces no duplicate toast.
+    const repeat = diffChatToasts(
+      afterReadAndNew.nextSeen,
+      {
+        ...emptyChatActivity,
+        dms: [dm({ id: "dm-a", name: "Bob", unread: 1, throughSeq: 11, preview: "New message" })],
+      },
+      {
+        preferences: ALL_ON,
+        currentRoom: "main",
+        currentDmId: null,
+      },
+    );
+    expect(repeat.toasts).toEqual([]);
+  });
+
+  it("treats stage live notices as webinar toasts and never as mentions toasts", () => {
+    const baseline = diffChatToasts(initialToastSeenState(), emptyChatActivity, {
+      preferences: ALL_ON,
+      currentRoom: "main",
+      currentDmId: null,
+      allowedRooms: ["main", "webinars"],
+    }).nextSeen;
+
+    const liveNotice = mention({
+      id: "stage-1",
+      seq: 5,
+      room: "webinars",
+      messageId: "msg-stage-1",
+      author: STAGE_NOTICE_STORED_AUTHOR,
+      preview: composeStageLiveNotice("Webinars", ORIGIN, "webinars"),
+      category: "mention",
+    });
+
+    // Mentions ON, webinar OFF -> produces NO toast (never a mentions toast).
+    const webinarOff = diffChatToasts(
+      baseline,
+      { ...emptyChatActivity, mentionThrough: 5, mentions: [liveNotice] },
+      {
+        preferences: { mentions: true, webinar: false },
+        currentRoom: "main",
+        currentDmId: null,
+        allowedRooms: ["main", "webinars"],
+      },
+    );
+    expect(webinarOff.toasts).toEqual([]);
+
+    // Mentions OFF, webinar ON -> produces a webinar toast.
+    const webinarOn = diffChatToasts(
+      baseline,
+      { ...emptyChatActivity, mentionThrough: 5, mentions: [liveNotice] },
+      {
+        preferences: { mentions: false, webinar: true },
+        currentRoom: "main",
+        currentDmId: null,
+        allowedRooms: ["main", "webinars"],
+      },
+    );
+    expect(webinarOn.toasts).toEqual([
+      {
+        id: "webinar:stage-1",
+        kind: "webinar",
+        title: "Live now",
+        text: "Webinars webinar has started",
+        target: { type: "webinar", id: "stage-1", seq: 5, room: "webinars", messageId: "msg-stage-1" },
+      },
+    ]);
+
+    // Legacy bot author name also counts as a stage live notice.
+    const legacyAuthor = diffChatToasts(
+      baseline,
+      {
+        ...emptyChatActivity,
+        mentionThrough: 6,
+        mentions: [{ ...liveNotice, id: "stage-2", seq: 6, author: "Longboard Bot" }],
+      },
+      {
+        preferences: { mentions: false, webinar: true },
+        currentRoom: "main",
+        currentDmId: null,
+        allowedRooms: ["main", "webinars"],
+      },
+    );
+    expect(legacyAuthor.toasts).toHaveLength(1);
+    expect(legacyAuthor.toasts[0].kind).toBe("webinar");
+
+    // Skips when the webinar's room is currently open.
+    const inSameRoom = diffChatToasts(
+      baseline,
+      { ...emptyChatActivity, mentionThrough: 5, mentions: [liveNotice] },
+      {
+        preferences: { mentions: false, webinar: true },
+        currentRoom: "webinars",
+        currentDmId: null,
+        allowedRooms: ["main", "webinars"],
+      },
+    );
+    expect(inSameRoom.toasts).toEqual([]);
+
+    // Skips when the room is not in allowedRooms.
+    const disallowed = diffChatToasts(
+      baseline,
+      { ...emptyChatActivity, mentionThrough: 5, mentions: [liveNotice] },
+      {
+        preferences: { mentions: false, webinar: true },
+        currentRoom: "main",
+        currentDmId: null,
+        allowedRooms: ["main", "social"],
+      },
+    );
+    expect(disallowed.toasts).toEqual([]);
+  });
+
+  it("never turns an ended stage bot notice into a mentions or webinar toast", () => {
+    const baseline = diffChatToasts(initialToastSeenState(), emptyChatActivity, {
+      preferences: ALL_ON,
+      currentRoom: "main",
+      currentDmId: null,
+      allowedRooms: ["main", "webinars"],
+    }).nextSeen;
+
+    const endedNotices = [
+      mention({
+        id: "ended-1",
+        seq: 7,
+        room: "webinars",
+        messageId: "msg-ended-1",
+        author: STAGE_NOTICE_STORED_AUTHOR,
+        preview: composeStageEndedNotice("Webinars"),
+        category: "mention",
+      }),
+      mention({
+        id: "ended-2",
+        seq: 8,
+        room: "webinars",
+        messageId: "msg-ended-2",
+        author: "Longboard Bot",
+        preview: composeStageEndedNotice("Webinars", "https://youtu.be/abc123"),
+        category: "mention",
+      }),
+    ];
+
+    const result = diffChatToasts(
+      baseline,
+      { ...emptyChatActivity, mentionThrough: 8, mentions: endedNotices },
+      {
+        preferences: { mentions: true, webinar: true },
+        currentRoom: "main",
+        currentDmId: null,
+        allowedRooms: ["main", "webinars"],
+      },
+    );
+    expect(result.toasts).toEqual([]);
+  });
+
+  it("produces no toast when the matching preference is off and does not replay when enabled later", () => {
+    const baseline = diffChatToasts(initialToastSeenState(), emptyChatActivity, {
+      preferences: { mentions: false, webinar: false },
+      currentRoom: "main",
+      currentDmId: null,
+    }).nextSeen;
+
+    const whileOff = diffChatToasts(
+      baseline,
+      {
+        ...emptyChatActivity,
+        mentionThrough: 3,
+        mentions: [mention({ id: "m-3", seq: 3, room: "social" })],
+        dms: [dm({ id: "dm-2", unread: 1, throughSeq: 2 })],
+      },
+      {
+        preferences: { mentions: false, webinar: false },
+        currentRoom: "main",
+        currentDmId: null,
+      },
+    );
+    expect(whileOff.toasts).toEqual([]);
+
+    const afterEnabled = diffChatToasts(
+      whileOff.nextSeen,
+      {
+        ...emptyChatActivity,
+        mentionThrough: 3,
+        mentions: [mention({ id: "m-3", seq: 3, room: "social" })],
+        dms: [dm({ id: "dm-2", unread: 1, throughSeq: 2 })],
+      },
+      {
+        preferences: ALL_ON,
+        currentRoom: "main",
+        currentDmId: null,
+      },
+    );
+    expect(afterEnabled.toasts).toEqual([]);
+  });
+
+  it("caps visible toasts to 3, dropping older ones and deduplicating by id", () => {
+    const mk = (n: number) => ({
+      id: `mention:${n}`,
+      kind: "mentions" as const,
+      title: `Author ${n} in Social`,
+      text: `Message ${n}`,
+      target: { type: "mention" as const, id: `${n}`, seq: n, room: "social" as const, messageId: `msg-${n}` },
+    });
+    const stacked = enqueueToasts([mk(1), mk(2)], [mk(2), mk(3), mk(4)]);
+    expect(stacked.map((t) => t.id)).toEqual(["mention:2", "mention:3", "mention:4"]);
+  });
+});
