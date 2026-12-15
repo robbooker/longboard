@@ -521,3 +521,327 @@
     text-align: right;
   }
 }
+
+/* Collapsible "What is a Superstar Short?" card */
+.aboutCard {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--chat-line);
+  border-radius: 14px;
+  background: var(--chat-panel);
+  box-shadow: 0 3px 12px var(--chat-shadow, rgba(0, 0, 0, 0.12));
+}
+
+.aboutHeading {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.aboutToggle {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border: 0;
+  border-radius: 13px;
+  background: transparent;
+  color: var(--chat-text);
+  font: 700 15px/1.3 var(--chat-font-ui, system-ui, sans-serif);
+  text-align: left;
+  cursor: pointer;
+}
+
+.aboutToggle:hover {
+  background: var(--chat-palm-soft);
+}
+
+.aboutToggle:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: -2px;
+}
+
+.aboutChevron {
+  flex-shrink: 0;
+  color: var(--chat-muted);
+  transition: transform 0.16s ease;
+}
+
+.aboutChevronOpen {
+  transform: rotate(180deg);
+}
+
+.aboutBody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px 14px;
+  border-top: 1px solid var(--chat-line);
+}
+
+.aboutBody[hidden] {
+  display: none;
+}
+
+.aboutLine {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--chat-text);
+}
+
+/* "How the groups tested" results card */
+.resultsCard {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 16px;
+  border: 1px solid var(--chat-line);
+  border-radius: 14px;
+  background: var(--chat-panel);
+  box-shadow: 0 3px 12px var(--chat-shadow, rgba(0, 0, 0, 0.12));
+}
+
+.resultsHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.resultsTitle {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--chat-text);
+}
+
+.resultsIntro {
+  margin: 0;
+  max-width: 760px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--chat-muted);
+}
+
+.resultsSubBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.resultsSubTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--chat-text);
+}
+
+.tableWrap {
+  width: 100%;
+  /* Wide pages: keep the columns close enough to read across a row. */
+  max-width: 760px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border: 1px solid var(--chat-line);
+  border-radius: 10px;
+  background: var(--chat-panel);
+}
+
+.resultsTable {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  color: var(--chat-text);
+  font: 400 13.5px/1.35 var(--chat-font-ui, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+}
+
+.resultsTable thead th {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--chat-line);
+  background: var(--chat-panel-raised);
+  color: var(--chat-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  vertical-align: bottom;
+  white-space: normal;
+}
+
+.resultsTable tbody th,
+.resultsTable tbody td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--chat-line);
+  vertical-align: middle;
+}
+
+.resultsTable tbody tr:last-child th,
+.resultsTable tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.rowLabel {
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  color: var(--chat-text);
+}
+
+.resultsTable thead th.numCol {
+  text-align: right;
+}
+
+.numCell {
+  text-align: right;
+  white-space: nowrap;
+  font-family: var(--chat-font-mono, ui-monospace, monospace);
+  font-weight: 600;
+}
+
+.amountPositive {
+  color: var(--chat-success, #169854);
+  font-weight: 700;
+}
+
+.amountNegative {
+  color: var(--chat-error, #d94841);
+  font-weight: 700;
+}
+
+.amountMuted {
+  color: var(--chat-muted);
+  font-weight: 500;
+}
+
+/* 200%+ Superstar tier row in Table 1: matches .cardSuperstar green accent */
+.superstarRow th,
+.superstarRow td {
+  background: rgba(22, 163, 74, 0.11);
+  background: color-mix(in srgb, #16a34a 11%, var(--chat-panel));
+  border-top: 1px solid rgba(22, 163, 74, 0.45);
+}
+
+.superstarRow th {
+  box-shadow: inset 4px 0 0 #16a34a;
+  font-weight: 800;
+}
+
+.goodToKnow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--chat-line);
+}
+
+.goodToKnowList {
+  margin: 0;
+  padding-left: 18px;
+  max-width: 760px;
+  list-style: disc outside;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--chat-muted);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@container (max-width: 480px) {
+  .resultsCard {
+    padding: 12px;
+    gap: 14px;
+  }
+
+  .resultsTable {
+    font-size: 12.5px;
+  }
+
+  .resultsTable thead th,
+  .resultsTable tbody th,
+  .resultsTable tbody td {
+    padding: 8px 9px;
+  }
+
+  /* Six columns do not fit a phone. Like the cards' facts row, the second table stacks: each row
+     becomes a small block, its name on top and one "label ... value" line per column. The column
+     headings stay in the page for screen readers; the roles in the markup keep it a table. */
+  .stackTable,
+  .stackTable tbody,
+  .stackTable tr,
+  .stackTable tbody th,
+  .stackTable tbody td {
+    display: block;
+  }
+
+  .stackTable thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+
+  .stackTable tbody tr {
+    padding: 9px 11px 8px;
+    border-bottom: 1px solid var(--chat-line);
+  }
+
+  .stackTable tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .stackTable tbody th,
+  .stackTable tbody td {
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  .stackTable tbody th {
+    margin-bottom: 4px;
+    font-size: 13.5px;
+    font-weight: 700;
+  }
+
+  .stackTable tbody td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 2px 0;
+    font-size: 13px;
+  }
+
+  .stackTable tbody td::before {
+    content: attr(data-label);
+    content: attr(data-label) / "";
+    color: var(--chat-muted);
+    font: 500 12.5px/1.35 var(--chat-font-ui, system-ui, sans-serif);
+  }
+}
