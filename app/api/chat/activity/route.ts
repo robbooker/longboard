@@ -6,6 +6,7 @@ import { forgetRecentActivity, readActivity } from "@/lib/chatReads/activity";
 import { parseChatRoom } from "@/lib/publicChat";
 import { parseRoomNotifyLevel } from "@/lib/chatRoomNotify";
 import { validToastPreferencePatch } from "@/lib/chatToasts";
+import { canAccessSuperstarShorts } from "@/lib/superstarShortsServer";
 import { NextRequest, NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) =>
@@ -111,6 +112,9 @@ async function markRead(req: NextRequest, auth: Extract<ChatAuthResult, { ok: tr
     void _kind;
     const patch = validToastPreferencePatch(rawPatch);
     if (!patch) return json({ error: "Choose at least one pop-up alert setting." }, 400);
+    if ("superstar" in patch && !canAccessSuperstarShorts(auth)) {
+      return json({ error: "Superstar Shorts pop-up alerts are not available for this account." }, 403);
+    }
     const db = createChatAdminClient();
     if (!db) return json({ error: "Notifications unavailable." }, 503);
     const saved = await db

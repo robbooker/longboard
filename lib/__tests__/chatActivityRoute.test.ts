@@ -4,7 +4,7 @@ const mocks=vi.hoisted(()=>({auth:vi.fn(),rpc:vi.fn(),from:vi.fn(),origin:vi.fn(
 vi.mock('@/lib/chatAuth',()=>({requireChatUser:mocks.auth}));
 vi.mock('@/lib/chatAdmin',()=>({createChatAdminClient:()=>({rpc:mocks.rpc,from:mocks.from}),requestOriginAllowed:mocks.origin}));
 import {GET,POST} from '@/app/api/chat/activity/route';
-import {activityMayUseRecent,forgetRecentActivity} from '@/lib/chatReads/activity';
+import {activityMayUseRecent,forgetRecentActivity,resetBellCountersForTests} from '@/lib/chatReads/activity';
 const id='10000000-0000-4000-8000-000000000001';
 const req=(body?:unknown)=>new NextRequest('https://example.test/api/chat/activity',body===undefined?{}:{method:'POST',body:JSON.stringify(body)});
 const table={select:vi.fn(),eq:vi.fn(),maybeSingle:vi.fn(),upsert:vi.fn()};
@@ -92,22 +92,55 @@ it('does not keep a bell read that was in flight during a mark-read',async()=>{
  mocks.rpc.mockClear();now+=5;await GET(req());expect(mocks.rpc).toHaveBeenCalledTimes(2);
 });
 it('returns default toastPreferences on GET when no row exists or the table read fails, and saved values when present',async()=>{
+ // A public-webinar-only guest has no Superstar Shorts: the same two columns and the same payload as before.
+ mocks.auth.mockResolvedValue({ok:true,user:{id},access:{longboard:false,shortscout:false,admin:false,member:['public-webinar']}});
  const defaultBody=await (await GET(req())).json();
  expect(defaultBody.toastPreferences).toEqual({mentions:false,webinar:true});
  expect(mocks.from).toHaveBeenCalledWith('chat_toast_preferences');
+ expect(mocks.from).toHaveBeenCalledTimes(1);
+ expect(table.select).toHaveBeenCalledWith('mentions,webinar');
 
  forgetRecentActivity(id);
- table.maybeSingle.mockResolvedValueOnce({data:{mentions:true,webinar:false},error:null});
+ table.maybeSingle.mockResolvedValueOnce({data:{mentions:true,webinar:false,superstar:false},error:null});
  const savedBody=await (await GET(req())).json();
  expect(savedBody.toastPreferences).toEqual({mentions:true,webinar:false});
+ expect(JSON.stringify(savedBody)).not.toContain('superstar');
 
  forgetRecentActivity(id);
  table.maybeSingle.mockResolvedValueOnce({data:null,error:{message:'relation does not exist'}});
  const fallbackRes=await GET(req());
  expect(fallbackRes.status).toBe(200);
  expect((await fallbackRes.json()).toastPreferences).toEqual({mentions:false,webinar:true});
+ expect(table.maybeSingle).toHaveBeenCalledTimes(3);
 });
-it('upserts valid toastPreferences patches and rejects invalid patches with 400',async()=>{
+it('reads the superstar pop-up choice (on by default) for every member who can open Superstar Shorts, in the same single read',async()=>{
+ resetBellCountersForTests();
+ // The default sign-in here is an ordinary member, not an admin.
+ const defaultBody=await (await GET(req())).json();
+ expect(defaultBody.toastPreferences).toEqual({mentions:false,webinar:true,superstar:true});
+ expect(mocks.from).toHaveBeenCalledTimes(1);
+ expect(table.select).toHaveBeenCalledWith('mentions,webinar,superstar');
+
+ forgetRecentActivity(id);
+ table.maybeSingle.mockResolvedValueOnce({data:{mentions:true,webinar:false,superstar:false},error:null});
+ expect((await (await GET(req())).json()).toastPreferences).toEqual({mentions:true,webinar:false,superstar:false});
+
+ // Before the migration: the missing column costs one extra read once, then none for a minute.
+ forgetRecentActivity(id);
+ table.maybeSingle.mockClear();table.select.mockClear();
+ table.maybeSingle
+  .mockResolvedValueOnce({data:null,error:{code:'42703',message:'column chat_toast_preferences.superstar does not exist'}})
+  .mockResolvedValueOnce({data:{mentions:true,webinar:false},error:null});
+ expect((await (await GET(req())).json()).toastPreferences).toEqual({mentions:true,webinar:false,superstar:true});
+ expect(table.maybeSingle).toHaveBeenCalledTimes(2);
+ forgetRecentActivity(id);
+ table.maybeSingle.mockClear();table.select.mockClear();
+ expect((await (await GET(req())).json()).toastPreferences).toEqual({mentions:false,webinar:true,superstar:true});
+ expect(table.maybeSingle).toHaveBeenCalledTimes(1);
+ expect(table.select).toHaveBeenCalledWith('mentions,webinar');
+ resetBellCountersForTests();
+});
+it('upserts valid toastPreferences patches, restricts superstar to accounts with the page, and rejects invalid patches with 400',async()=>{
  const res=await POST(req({kind:'toastPreferences',mentions:true}));
  expect(res.status).toBe(200);
  expect(mocks.from).toHaveBeenCalledWith('chat_toast_preferences');
@@ -117,11 +150,26 @@ it('upserts valid toastPreferences patches and rejects invalid patches with 400'
  );
  expect(table.upsert.mock.calls[0][0]).not.toHaveProperty('webinar');
 
+ // A public-webinar-only guest cannot change the superstar pop-up alert preference.
+ table.upsert.mockClear();
+ mocks.auth.mockResolvedValueOnce({ok:true,user:{id},access:{longboard:false,shortscout:false,admin:false,member:['public-webinar']}});
+ expect((await POST(req({kind:'toastPreferences',superstar:false}))).status).toBe(403);
+ expect(table.upsert).not.toHaveBeenCalled();
+
+ // An ordinary member can change the superstar pop-up alert preference.
+ const adminRes=await POST(req({kind:'toastPreferences',superstar:false}));
+ expect(adminRes.status).toBe(200);
+ expect(table.upsert).toHaveBeenCalledWith(
+  expect.objectContaining({account_id:id,superstar:false,updated_at:expect.any(String)}),
+  {onConflict:'account_id'},
+ );
+
  table.upsert.mockClear();
  for(const bad of [
   {kind:'toastPreferences'},
   {kind:'toastPreferences',mentions:'true'},
   {kind:'toastPreferences',webinar:1},
+  {kind:'toastPreferences',superstar:'no'},
   {kind:'toastPreferences',unknown:true},
   {kind:'toastPreferences',mentions:true,account_id:'forged'},
  ]){

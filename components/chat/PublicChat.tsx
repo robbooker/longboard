@@ -3140,6 +3140,7 @@ function PublicChatContent({
               activityData={activity.data}
               activityError={activity.error}
               readActivity={activity.read}
+              canAccessSuperstar={!pane && !!accountId && !!member && !!apps?.includes("superstar")}
               isOwner={isOwner}
               // #509: no preview on a phone (starting a broadcast is done on a computer).
               onGoLive={stageAdmin && !stagePhone ? goLive : undefined}
@@ -4302,6 +4303,11 @@ export default function PublicChat(props: PublicChatProps) {
     )
       hidden.parentNode!.insertBefore(shown, hidden);
   }, [shownView, keptView]);
+  const canAccessSuperstar = !props.pane && !!props.accountId && !!member && !!props.apps?.includes("superstar");
+  const openSuperstarPage = useCallback(() => {
+    helperActionsRef.current?.closeSearch();
+    openChatPage(SUPERSTAR_PAGE);
+  }, [openChatPage]);
   const helperContext = useMemo<HelperActionContext>(
     () => ({
       allowedRooms: currentRooms ?? [],
@@ -4310,6 +4316,7 @@ export default function PublicChat(props: PublicChatProps) {
       hasAccount: Boolean(props.accountId),
       hasMember: Boolean(member),
       showFaq,
+      canAccessSuperstar,
       openView: (view, path) => {
         if (view === "single") chooseDualView(false);
         else if (view === "dual") chooseDualView(true);
@@ -4388,7 +4395,7 @@ export default function PublicChat(props: PublicChatProps) {
         return true;
       },
     }),
-    [currentRooms, props.popout, props.accountId, member, showFaq, setTheme, navigate, openChatPage],
+    [currentRooms, props.popout, props.accountId, member, showFaq, canAccessSuperstar, setTheme, navigate, openChatPage],
   );
   const realtime =
     !props.serverSession &&
@@ -4418,12 +4425,15 @@ export default function PublicChat(props: PublicChatProps) {
                   <ChatToasts
                     key={member.id}
                     memberId={member.id}
+                    accountId={props.accountId}
                     currentRoom={dmView !== null || mobileNavOpen || chatPage !== null ? null : room}
                     currentDmId={dmView !== null ? dmConversationId : null}
                     allowedRooms={currentRooms}
+                    canAccessSuperstar={canAccessSuperstar}
                     onOpenMention={openChatMentionTarget}
                     onOpenDm={openChatDmTarget}
                     onOpenStage={openChatStageTarget}
+                    onOpenSuperstar={openSuperstarPage}
                   />
                 )}
                 {helperEnabled && helperMounted && (

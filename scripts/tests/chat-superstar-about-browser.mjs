@@ -8,6 +8,8 @@
 //   "Good to know" list, both when there are no alerts today and when alert cards are shown
 //   (with About above the cards and results below the last card).
 // - No sideways page scroll at 390px phone width across themes.
+// - An ordinary member (Bob, not an admin) opens the page by its address and from the Apps list and
+//   sees the About card, the alert cards and both tables; the feed lets a member in.
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -98,7 +100,7 @@ const browser = await puppeteer.launch({
   args: ['--no-sandbox'],
 });
 
-async function openSignedIn(viewport) {
+async function openSignedIn(viewport, email = 'alice@example.test') {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   const errors = [];
@@ -110,7 +112,7 @@ async function openSignedIn(viewport) {
   });
   page.setDefaultTimeout(60000);
   await page.setViewport(viewport);
-  await signIn(page, base, 'alice@example.test');
+  await signIn(page, base, email);
   return { context, page, errors };
 }
 
@@ -387,6 +389,56 @@ try {
     await context.close();
   }
 
+  // 2c2. An ordinary member (Bob, not an admin): the page by its address and from the Apps list.
+  {
+    const { context, page, errors } = await openSignedIn(computer, 'bob@example.test');
+    // The real feed lets a member in: past the door the shared fixture (no alerts table) answers
+    // "unavailable", never "not allowed".
+    const real = await page.evaluate(async () => {
+      const res = await fetch('/api/chat/superstar');
+      return { status: res.status, body: await res.json().catch(() => null) };
+    });
+    assert.ok(![401, 403].includes(real.status), `member: the feed lets a member in (got ${real.status})`);
+    assert.notEqual(real.body?.error, 'members_only', 'member: not refused as a non-member');
+
+    await page.setRequestInterception(true);
+    page.on('request', (req) => {
+      if (new URL(req.url()).pathname === '/api/chat/superstar') {
+        req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(SAMPLE_FEED) });
+      } else {
+        req.continue();
+      }
+    });
+    const direct = await page.goto(`${base}/chat/superstar`);
+    assert.equal(direct.status(), 200, 'member: the page opens by its address');
+    await waitForSuperstar(page);
+    await page.waitForSelector('[data-superstar-card="SUPA"]', { visible: true });
+    await page.waitForSelector('[data-superstar-card="WATC"]', { visible: true });
+    const memberAbout = await readAboutState(page);
+    assert.equal(memberAbout.title, 'What is a Superstar Short?', 'member: About card title');
+    assert.equal(memberAbout.visible, true, 'member: About card open on a first visit');
+    assert.deepEqual(memberAbout.lines, EXPECTED_ABOUT_LINES, 'member: About lines');
+    await assertResultsSection(page, 'member by address');
+    const memberText = await page.$eval('[data-superstar-shorts]', (el) => el.innerText);
+    assert.ok(!/admin/i.test(memberText), 'member: nothing on the page speaks of admins');
+    assert.ok(!memberText.includes('not available for this account'), 'member: no refusal message');
+
+    await page.goto(`${base}/chat`);
+    await page.waitForSelector('a[data-chat-app="superstar"]', { visible: true });
+    await page.waitForFunction(() => {
+      const a = [...document.querySelectorAll('a[data-chat-app="superstar"]')].find((e) => e.checkVisibility());
+      return !!a && Object.keys(a).some((k) => k.startsWith('__reactProps$'));
+    });
+    await page.click('a[data-chat-app="superstar"]');
+    await waitForSuperstar(page);
+    await page.waitForSelector('[data-superstar-card="SUPA"]', { visible: true });
+    assert.deepEqual((await readAboutState(page)).lines, EXPECTED_ABOUT_LINES, 'member in chat: About lines');
+    await assertResultsSection(page, 'member in chat');
+
+    assert.deepEqual(errors, [], 'member: no page or console errors');
+    await context.close();
+  }
+
   // 2d. Computer, each theme: nothing spills sideways (and pictures, when asked for).
   {
     const { context, page, errors } = await openSignedIn(computer);
@@ -470,7 +522,7 @@ try {
     await context.close();
   }
 
-  console.log('PASS Superstar Shorts About card and test-results tables verified on desktop and 390px phone.');
+  console.log('PASS Superstar Shorts About card and test-results tables verified on desktop and 390px phone, for an admin and for an ordinary member.');
 } finally {
   await browser.close();
 }

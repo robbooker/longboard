@@ -36,7 +36,7 @@ export const READER_PAGE = "reader";
 export const TRADING_DESK_PAGE = "trading-desk";
 /** #528: the Gainer Balloons app (members with the Gainers room); its page id is its app id. */
 export const BALLOONS_PAGE = "balloons";
-/** Superstar Shorts app (admins only); its page id is its app id. */
+/** Superstar Shorts app (every member); its page id is its app id. */
 export const SUPERSTAR_PAGE = "superstar";
 /** Weekly Crossword app; its page id is its app id. */
 export const CROSSWORD_PAGE = "crossword";

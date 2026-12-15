@@ -74,10 +74,17 @@ const PAGE_IDS = CHAT_HELPER_PAGES.map((page) => page.id) as readonly ChatHelper
 export const CHAT_HELPER_POPUP_ALERT_STATES = ["on", "off"] as const;
 export type ChatHelperPopupAlertState = (typeof CHAT_HELPER_POPUP_ALERT_STATES)[number];
 
-const POPUP_ALERT_DESCRIPTIONS: Partial<Record<ToastKind, string>> = {
+const POPUP_ALERT_DESCRIPTIONS: Record<ToastKind, string> = {
   mentions: "a pop-up inside the app for mentions and DMs from other rooms",
   webinar: "a pop-up inside the app when a webinar goes live",
+  superstar: "a pop-up inside the app for a new Superstar Short stock alert at 200% or more",
 };
+
+function formatPopupAlertDescriptionList(kinds: readonly ToastKind[]): string {
+  return kinds
+    .map((kind) => (POPUP_ALERT_DESCRIPTIONS[kind] ? `${kind} (${POPUP_ALERT_DESCRIPTIONS[kind]})` : kind))
+    .join(", ");
+}
 
 export type HelperParamSchema =
   | {
@@ -116,9 +123,7 @@ export type HelperActionSpec<Id extends HelperActionId = HelperActionId> = {
 
 const themeDescriptionList = CHAT_HELPER_THEMES.map((t) => `${t.id} (${t.label}, ${t.tone})`).join(", ");
 const roomDescriptionList = CHAT_HELPER_ROOMS.map((r) => `${r.slug} (${r.label})`).join(", ");
-const popupAlertDescriptionList = TOAST_KINDS.map((kind) =>
-  POPUP_ALERT_DESCRIPTIONS[kind] ? `${kind} (${POPUP_ALERT_DESCRIPTIONS[kind]})` : kind,
-).join(", ");
+const popupAlertDescriptionList = formatPopupAlertDescriptionList(TOAST_KINDS);
 
 export const CHAT_HELPER_CATALOG: ReadonlyArray<HelperActionSpec> = [
   {
@@ -309,6 +314,9 @@ export function formatHelperActionLabel<Id extends HelperActionId>(
       if (alert === "webinar") {
         return `Turn ${on} the pop-up alert for a webinar going live`;
       }
+      if (alert === "superstar") {
+        return `Turn ${on} pop-up alerts for Superstar Shorts`;
+      }
       return `Turn ${on} pop-up alerts for ${alert}`;
     }
     case "open_room": {
@@ -356,6 +364,9 @@ export function formatHelperDoneMessage<Id extends HelperActionId>(
       if (alert === "webinar") {
         return `Done. The pop-up alert for a webinar going live is now ${on}.`;
       }
+      if (alert === "superstar") {
+        return `Done. Pop-up alerts for Superstar Shorts are now ${on}.`;
+      }
       return `Done. Pop-up alerts for ${alert} are now ${on}.`;
     }
     case "open_room": {
@@ -387,6 +398,7 @@ export type HelperValidationResult =
 
 export type HelperValidationOptions = {
   allowedRooms?: readonly string[];
+  allowedPopupAlerts?: readonly ToastKind[];
 };
 
 /**
@@ -452,6 +464,12 @@ export function validateHelperAction(
       return { ok: false, reason: "room_not_allowed" };
     }
   }
+  if (typedId === "set_popup_alert" && options?.allowedPopupAlerts !== undefined) {
+    const alert = (typedParams as HelperActionParamsById["set_popup_alert"]).alert;
+    if (!options.allowedPopupAlerts.includes(alert)) {
+      return { ok: false, reason: "popup_alert_not_allowed" };
+    }
+  }
   return {
     ok: true,
     proposal: {
@@ -504,15 +522,49 @@ export function validateHelperChoices(
  * Renders the catalog plus offer_choices as Anthropic Messages API tools.
  * When `allowedRooms` is provided, `open_room` lists only rooms in that list (never `admins`),
  * and `open_room` is omitted entirely if the member has no accessible rooms.
+ * When `allowedPopupAlerts` is provided, `set_popup_alert` lists only those alert kinds.
  */
-export function buildHelperTools(allowedRooms?: readonly string[]): Anthropic.Tool[] {
+export function buildHelperTools(
+  allowedRooms?: readonly string[],
+  allowedPopupAlerts?: readonly ToastKind[],
+): Anthropic.Tool[] {
   const roomsForMember =
     allowedRooms === undefined
       ? CHAT_HELPER_ROOMS
       : CHAT_HELPER_ROOMS.filter((room) => allowedRooms.includes(room.slug));
+  const popupAlertsForMember =
+    allowedPopupAlerts === undefined
+      ? TOAST_KINDS
+      : TOAST_KINDS.filter((kind) => allowedPopupAlerts.includes(kind));
 
   const actionTools: Anthropic.Tool[] = [];
   for (const spec of CHAT_HELPER_CATALOG) {
+    if (spec.id === "set_popup_alert") {
+      if (popupAlertsForMember.length === 0) continue;
+      const memberAlertList = formatPopupAlertDescriptionList(popupAlertsForMember);
+      actionTools.push({
+        name: spec.id,
+        description: `Turn an in-app pop-up (toast) alert on or off while the chat app is open. Available alerts: ${memberAlertList}. These are in-app pop-ups only, different from phone notifications (use open_settings with panel notifications for phone notifications).`,
+        input_schema: {
+          type: "object",
+          properties: {
+            alert: {
+              type: "string",
+              enum: [...popupAlertsForMember],
+              description: `Which in-app pop-up alert to change: ${memberAlertList}.`,
+            },
+            on: {
+              type: "string",
+              enum: [...CHAT_HELPER_POPUP_ALERT_STATES],
+              description: spec.params.on.description,
+            },
+          },
+          required: ["alert", "on"],
+          additionalProperties: false,
+        },
+      });
+      continue;
+    }
     if (spec.id === "open_room") {
       if (roomsForMember.length === 0) continue;
       const memberRoomSlugs = roomsForMember.map((room) => room.slug);
@@ -606,6 +658,7 @@ export type HelperActionContext = {
   hasAccount?: boolean;
   hasMember?: boolean;
   showFaq?: boolean;
+  canAccessSuperstar?: boolean;
   openView: (view: ChatHelperViewId, path: string) => void;
   setTheme: (look: ChatLook) => void;
   setPopupAlert: (alert: ToastKind, on: boolean) => Promise<boolean>;
@@ -653,6 +706,9 @@ export async function runHelperAction(
       const { alert, on } = validParams as HelperActionParamsById["set_popup_alert"];
       if (ctx.hasAccount !== true) {
         return { ok: false, message: "Sign in to manage pop-up alerts." };
+      }
+      if (alert === "superstar" && ctx.canAccessSuperstar !== true) {
+        return { ok: false, message: "That pop-up alert is not available for this account." };
       }
       try {
         const saved = await ctx.setPopupAlert(alert, on === "on");

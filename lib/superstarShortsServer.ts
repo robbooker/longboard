@@ -6,8 +6,8 @@ import { requireChatUser, type ChatAuthResult } from "@/lib/chatAuth";
 import type { GainersBorrow } from "@/lib/chatGainersBorrow";
 import { borrowForDay } from "@/lib/chatGainersBorrowDb";
 import { easternDay } from "@/lib/chatGainersFacts";
-import { isChatAdminBrowser, type OwnerCheckAuth } from "@/lib/chatOwner";
-import { isChatAdmin } from "@/lib/chatRole";
+import type { ChatEntitlements } from "@/lib/chatAccess";
+import { canUseCrossword } from "@/lib/crosswordAccess";
 import { fetchSingleSnapshot, type RawSnapshot } from "@/lib/morning-email/polygon";
 import { readFacts } from "@/lib/stockClubServer";
 import {
@@ -20,6 +20,8 @@ import {
 } from "@/lib/superstarShorts";
 
 export const SUPERSTAR_CACHE_TTL_MS = 15_000;
+/** After a failed load, nobody retries for this long: a failing database is not asked once per request. */
+export const SUPERSTAR_FAILURE_HOLD_MS = 5_000;
 const SNAPSHOT_TIMEOUT_MS = 5_000;
 
 export type SuperstarPicksLoader = (today: string) => Promise<{
@@ -48,9 +50,7 @@ export type SuperstarRouteDeps = {
   load?: () => Promise<SuperstarResponse>;
 };
 
-export type SuperstarAccessAuth =
-  | (OwnerCheckAuth & { ok?: true; user: { id: string; role?: "user" | "admin" } })
-  | { ok: false };
+export type SuperstarAccessAuth = { ok?: true; access: ChatEntitlements } | { ok: false };
 
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -64,18 +64,14 @@ function withTimeout<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
 }
 
 /**
- * Shared admin gate for Superstar Shorts: used by the sidebar (chatAppsFor),
- * the standalone page (/chat/superstar), and the API (/api/chat/superstar).
- * Enforces both isChatAdmin (role === "admin" && access.admin) and isChatAdminBrowser
- * (signed-in browser only: never members, bots, personal API tokens, or agent tokens).
+ * Who may open Superstar Shorts: every member. One rule for the sidebar (chatAppsFor), the
+ * standalone page (/chat/superstar), the API (/api/chat/superstar), the pop-up alert and the Helper.
+ * It is the Crossword's rule (canUseCrossword, itself the Reader's): any signed-in account with a
+ * real membership or entitlement; never bots, public-webinar-only guests or signed-out visitors.
  */
 export function canAccessSuperstarShorts(auth: SuperstarAccessAuth): boolean {
-  if ("ok" in auth && auth.ok === false) return false;
-  if (auth.user.role !== "admin") return false;
-  return (
-    isChatAdmin({ ok: true, user: { role: auth.user.role }, access: auth.access }) &&
-    isChatAdminBrowser(auth)
-  );
+  if (!auth || ("ok" in auth && auth.ok === false)) return false;
+  return canUseCrossword({ access: (auth as { access: ChatEntitlements }).access });
 }
 
 /** Read posted Booker Stock Club picks for `today`, or the most recent earlier day that has any. */
@@ -244,6 +240,8 @@ export async function loadSuperstarShorts(deps: SuperstarLoaderDeps = {}): Promi
 }
 
 // --- Shared 15-second server cache with single-flight deduplication.
+// One copy per server instance, shared by every member: however many people poll, an instance
+// loads at most once per SUPERSTAR_CACHE_TTL_MS (at most 3 database reads per load).
 type CacheEntry = {
   at: number;
   value: SuperstarResponse;
@@ -251,6 +249,7 @@ type CacheEntry = {
 
 let sharedCache: CacheEntry | null = null;
 let sharedInflight: Promise<SuperstarResponse> | null = null;
+let sharedFailure: { at: number; error: unknown } | null = null;
 
 /** Load Superstar Shorts with a 15-second shared server cache and single-flight deduplication. */
 export async function loadSuperstarShortsCached(deps: SuperstarLoaderDeps = {}): Promise<SuperstarResponse> {
@@ -262,11 +261,23 @@ export async function loadSuperstarShortsCached(deps: SuperstarLoaderDeps = {}):
   if (sharedInflight) {
     return sharedInflight;
   }
+  // A load that just failed is not tried again by every caller: they get the same failure
+  // until the hold is over.
+  if (sharedFailure && nowMs - sharedFailure.at < SUPERSTAR_FAILURE_HOLD_MS) {
+    throw sharedFailure.error;
+  }
   const work = loadSuperstarShorts(deps)
-    .then((value) => {
-      sharedCache = { at: nowFn(), value };
-      return value;
-    })
+    .then(
+      (value) => {
+        sharedCache = { at: nowFn(), value };
+        sharedFailure = null;
+        return value;
+      },
+      (error: unknown) => {
+        sharedFailure = { at: nowFn(), error };
+        throw error;
+      },
+    )
     .finally(() => {
       sharedInflight = null;
     });
@@ -278,6 +289,7 @@ export async function loadSuperstarShortsCached(deps: SuperstarLoaderDeps = {}):
 export function resetSuperstarCache() {
   sharedCache = null;
   sharedInflight = null;
+  sharedFailure = null;
 }
 
 /** GET /api/chat/superstar implementation with injectable loaders for testing. Never throws. */
@@ -292,7 +304,7 @@ export async function handleSuperstarGet(
       return json({ ok: false, error: auth.error }, auth.status);
     }
     if (!canAccessSuperstarShorts(auth)) {
-      return json({ ok: false, error: "admin_only" }, 403);
+      return json({ ok: false, error: "members_only" }, 403);
     }
     const load = deps.load ?? (() => loadSuperstarShortsCached());
     const data = await load();

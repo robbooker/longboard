@@ -85,11 +85,16 @@ export function openChatDmTarget(conversationId: string) {
 /** One bell for chat activity; Features members also get their Product updates here (UI-MENUS). */
 export default function ChatActivityBell({
   productUpdates = false,
+  canAccessSuperstar = false,
   ...props
-}: BellProps & { productUpdates?: boolean }) {
-  return productUpdates ? <BellWithProductUpdates {...props} /> : <Bell {...props} />;
+}: BellProps & { productUpdates?: boolean; canAccessSuperstar?: boolean }) {
+  return productUpdates ? (
+    <BellWithProductUpdates {...props} canAccessSuperstar={canAccessSuperstar} />
+  ) : (
+    <Bell {...props} canAccessSuperstar={canAccessSuperstar} />
+  );
 }
-function BellWithProductUpdates(props: BellProps) {
+function BellWithProductUpdates(props: BellProps & { canAccessSuperstar?: boolean }) {
   // Same single feature-inbox load/watch the separate Features bell used; no extra requests.
   const inbox = useFeatureNotifications();
   return (
@@ -101,7 +106,13 @@ function BellWithProductUpdates(props: BellProps) {
 }
 // #294: the counts are filters for the list below them; "All" again each time the bell opens.
 type Filter = "all" | "mention" | "dm" | "reaction";
-function Bell({ data, error, read, inbox }: BellProps & { inbox?: FeatureInbox }) {
+function Bell({
+  data,
+  error,
+  read,
+  inbox,
+  canAccessSuperstar = false,
+}: BellProps & { inbox?: FeatureInbox; canAccessSuperstar?: boolean }) {
   const [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false),
     [failure, setFailure] = useState(""),
@@ -301,6 +312,17 @@ function Bell({ data, error, read, inbox }: BellProps & { inbox?: FeatureInbox }
               />{" "}
               A webinar going live
             </label>
+            {canAccessSuperstar && (
+              <label className={styles.preferences}>
+                <input
+                  type="checkbox"
+                  checked={toastPreferences.superstar}
+                  disabled={busy}
+                  onChange={(e) => void act({ kind: "toastPreferences", superstar: e.target.checked })}
+                />{" "}
+                Superstar Shorts (a stock alert at 200% or more)
+              </label>
+            )}
             <p>Small pop-ups inside the app while it is open.</p>
           </fieldset>
           {items.map((item) => {

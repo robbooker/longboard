@@ -337,7 +337,7 @@ try {
   }
   globalThis.__deskTest.auth = MEMBER;
   await p.goto(base + '/chat/quad'); await p.waitForSelector(`${pane(2)} select`);
-  assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:balloons', 'app:crossword'], 'a member has no Trading Desk pane');
+  assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:balloons', 'app:superstar', 'app:crossword'], 'a member has no Trading Desk pane');
 
   // 8. Rob 12-15: TRADING_DESK_AUDIENCE=members opens the desk to every member, each on their own
   // TradeZero account. The relay settings are made up (nothing is ever sent to them here: with no
