@@ -79,6 +79,10 @@
     {
       "path": "/api/cron/shortscout-sync",
       "schedule": "0 8 * * *"
+    },
+    {
+      "path": "/api/cron/webinar-reminders",
+      "schedule": "*/5 * * * *"
     }
   ],
   "functions": {
