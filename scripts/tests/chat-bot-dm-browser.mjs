@@ -141,17 +141,22 @@ const botRow = (page) =>
       preview: row.querySelector('[class*="preview"]')?.textContent.trim() ?? '',
     };
   }, LIST);
-const waitRow = (page, unread, timeout = 60000 * scale) =>
+// Waits for the row's whole state. After a reload the list first paints from this device's saved
+// copy, which keeps names and counts but never message text (lib/chatDeviceStore.ts), so the
+// preview arrives a moment later with the list from the server: pass it to wait for that too.
+const waitRow = (page, unread, preview = null, timeout = 60000 * scale) =>
   page.waitForFunction(
-    (list, unread) => {
+    (list, unread, preview) => {
       const row = [...document.querySelectorAll(`${list} button`)].find(
         (b) => b.checkVisibility() && b.querySelector('[class*="itemText"]')?.textContent === 'Booker Bot',
       );
-      return row && (row.querySelector('[aria-label$="unread messages or requests"]')?.textContent.trim() ?? '0') === unread;
+      if (!row || (row.querySelector('[aria-label$="unread messages or requests"]')?.textContent.trim() ?? '0') !== unread) return false;
+      return preview === null || (row.querySelector('[class*="preview"]')?.textContent.trim() ?? '') === preview;
     },
     { timeout, polling: 250 },
     LIST,
     unread,
+    preview,
   );
 const openText = (page) => page.$eval(OPEN, (e) => e.innerText);
 const waitOpenText = (page, text, timeout = 90000 * scale) =>
@@ -186,7 +191,7 @@ try {
   await waitRow(page, '1');
   await setTheme(page, 'dark');
   await page.reload();
-  await waitRow(page, '1');
+  await waitRow(page, '1', noteText);
   assert.deepEqual(await botRow(page), { bot: 'bot', unread: '1', preview: noteText });
   const total = await page.$eval(`${LIST} h2`, (h) => h.querySelector('[aria-label$="unread messages or requests"]')?.getAttribute('aria-label') ?? '');
   assert.match(total, /^\d+ unread messages or requests$/, 'the Direct messages heading counts it');
@@ -196,7 +201,7 @@ try {
   await shot(page, 'desktop-dark-list-unread');
   await setTheme(page, 'light');
   await page.reload();
-  await waitRow(page, '1');
+  await waitRow(page, '1', noteText);
   await showList();
   await shot(page, 'desktop-light-list-unread');
   await setTheme(page, 'dark');
@@ -335,7 +340,7 @@ try {
     { timeout: 20000 * scale, polling: 100 },
     LIST,
   );
-  await waitRow(page, '1');
+  await waitRow(page, '1', fourth);
   assert.deepEqual(await botRow(page), { bot: 'bot', unread: '1', preview: fourth });
   assert.equal(await page.$(OPEN), null, 'the phone shows the list, no conversation is open yet');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'phone list: no sideways scroll');
