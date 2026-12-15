@@ -145,6 +145,46 @@ describe("claudeChatHelperModel SDK integration", () => {
     });
   });
 
+  it("sends systemFacts as an uncached second system text block so the first block still caches", async () => {
+    sdkMock.create.mockResolvedValue({
+      stop_reason: "end_turn",
+      content: [{ type: "text", text: "The next webinar is today at 7:15 AM Central in SS." }],
+    });
+
+    const facts = "Webinar facts (all times Central):\nCurrent time: Tuesday, December 15, 2026 at 6:30 AM Central";
+    await claudeChatHelperModel({
+      system: CHAT_HELPER_SYSTEM_PROMPT,
+      systemFacts: facts,
+      tools: buildHelperTools(),
+      messages: [{ role: "user", text: "When is the next webinar?" }],
+    });
+
+    const payload = sdkMock.create.mock.calls[0][0] as { system: Array<Record<string, unknown>> };
+    expect(payload.system).toEqual([
+      {
+        type: "text",
+        text: CHAT_HELPER_SYSTEM_PROMPT,
+        cache_control: { type: "ephemeral" },
+      },
+      {
+        type: "text",
+        text: facts,
+      },
+    ]);
+    expect("cache_control" in payload.system[1]).toBe(false);
+
+    // Whitespace-only systemFacts does not add a second block.
+    sdkMock.create.mockClear();
+    await claudeChatHelperModel({
+      system: CHAT_HELPER_SYSTEM_PROMPT,
+      systemFacts: "   ",
+      tools: buildHelperTools(),
+      messages: [{ role: "user", text: "Hello" }],
+    });
+    const payloadBlank = sdkMock.create.mock.calls[0][0] as { system: Array<Record<string, unknown>> };
+    expect(payloadBlank.system).toHaveLength(1);
+  });
+
   it("skips thinking and redacted_thinking blocks when reading a reply", async () => {
     sdkMock.create.mockResolvedValue({
       stop_reason: "tool_use",
@@ -200,7 +240,7 @@ describe("claudeChatHelperModel SDK integration", () => {
     });
 
     expect(res).toEqual({
-      text: "I can only help with using the chat app.",
+      text: "I can only help with using the chat app and your webinar schedule.",
       toolCalls: [],
     });
   });
