@@ -40,6 +40,7 @@ export type ClubPickDbRow = {
 };
 
 export type SuperstarCard = {
+  id?: string;
   ticker: string;
   name: string;
   alertAt: string | null;
@@ -247,7 +248,9 @@ export function shapeSuperstarCard(
   const borrow = (freshBorrowUsable ? freshBorrow : null) ?? parseBorrow(data.borrow) ?? freshBorrow;
   const country = cleanString(opts.fresh?.country) ?? cleanString(data.country);
 
+  const rowId = cleanString(row.id);
   const card: SuperstarCard = {
+    ...(rowId ? { id: rowId } : {}),
     ticker,
     name,
     alertAt,

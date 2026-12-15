@@ -1,8 +1,9 @@
 // #613 Look up (GET) or cancel (DELETE) a single TradeZero order by clientOrderId.
-// Enforces owner gate, accountId + generation binding, and strict 2xx-only cancel success.
+// Enforces desk gate (canTradeTradeZero), accountId + generation binding, and strict 2xx-only cancel success.
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
+import { tradingDeskSlowDown } from "@/lib/tradeZeroRateGuard";
 import { canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
 import { invalidateTradeZeroOrdersCache } from "@/lib/tradeZeroDesk";
 import { findTradeZeroPlaceLogRow, reconcileTradeZeroOrderStatus, writeTradeZeroOrderLog } from "@/lib/tradeZeroOrderLog";
@@ -39,6 +40,9 @@ export async function GET(
 
   const auth = await requireChatUser(request);
   if (!auth.ok || !canTradeTradeZero(auth)) return json({ error: "not_found" }, 404);
+  // Flood protection (lib/tradeZeroRateGuard.ts): before the connection, the relay or any log write.
+  const slowDown = tradingDeskSlowDown(auth.user.id);
+  if (slowDown) return slowDown;
 
   const { clientOrderId } = await params;
   if (!TRADEZERO_ORDER_PATH_ID_RE.test(clientOrderId)) {
@@ -152,6 +156,9 @@ export async function DELETE(
 
   const auth = await requireChatUser(request);
   if (!auth.ok || !canTradeTradeZero(auth)) return json({ error: "not_found" }, 404);
+  // Flood protection (lib/tradeZeroRateGuard.ts): before the connection, the relay or any log write.
+  const slowDown = tradingDeskSlowDown(auth.user.id);
+  if (slowDown) return slowDown;
 
   const connection = await readTradeZeroConnection(auth.user.id);
   if (!connection || connection.status !== "connected") {
@@ -183,31 +190,11 @@ export async function DELETE(
     generation: mergeBindingField(bodyObj.generation, request.nextUrl.searchParams.get("generation")),
   });
   if (!binding.ok) {
-    await writeTradeZeroOrderLog({
-      userId: auth.user.id,
-      env: connection.env,
-      accountId: connection.accountId,
-      action: "cancel",
-      clientOrderId: clientOrderId.slice(0, 64),
-      resultStatus: "refused",
-      resultText: binding.message,
-      httpStatus: 409,
-    });
     return json({ ok: false, error: binding.code, message: binding.message }, 409);
   }
 
   if (!TRADEZERO_ORDER_PATH_ID_RE.test(clientOrderId)) {
     const msg = "Invalid order ID.";
-    await writeTradeZeroOrderLog({
-      userId: auth.user.id,
-      env: connection.env,
-      accountId: connection.accountId,
-      action: "cancel",
-      clientOrderId: clientOrderId.slice(0, 64),
-      resultStatus: "refused",
-      resultText: msg,
-      httpStatus: 400,
-    });
     return json({ ok: false, error: "invalid_client_order_id", message: msg }, 400);
   }
 

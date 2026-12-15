@@ -16,6 +16,8 @@
 .itemName .itemWho { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: none; margin-left: 0; text-align: left; font-size: inherit; color: inherit; }
 .itemName .itemFace { display: inline-flex; flex: none; width: 22px; height: 22px; max-width: none; margin-left: 0; }
 .itemName .itemText { min-width: 0; max-width: none; margin-left: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; font-size: inherit; color: inherit; }
+.itemName .itemBot { display: inline-flex; align-items: center; flex: none; margin-left: 0; max-width: none; }
+.itemName .itemBot span { margin-left: 0; max-width: none; text-align: left; }
 .preview { display: block; margin-top: 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--chat-muted); font-size: 12px; }
 .conversation { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .conversationHeader { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 16px 20px; border-bottom: 1px solid var(--chat-line); font-size: 14px; }

@@ -32,11 +32,11 @@ export const GAINERS_TABLE_PAGE = "gainers-table";
 export const NEWS_FEED_PAGE = "news-feed";
 /** #385: the Reader's library (books for club members), under the News Feed; not a row in chat_pages. */
 export const READER_PAGE = "reader";
-/** #468: the Trading Desk app (the owner only); its page id is its app id. */
+/** #468: the Trading Desk app (whoever the server lists it for); its page id is its app id. */
 export const TRADING_DESK_PAGE = "trading-desk";
 /** #528: the Gainer Balloons app (members with the Gainers room); its page id is its app id. */
 export const BALLOONS_PAGE = "balloons";
-/** Superstar Shorts app (admins only); its page id is its app id. */
+/** Superstar Shorts app (every member); its page id is its app id. */
 export const SUPERSTAR_PAGE = "superstar";
 /** Weekly Crossword app; its page id is its app id. */
 export const CROSSWORD_PAGE = "crossword";

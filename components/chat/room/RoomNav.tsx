@@ -20,6 +20,7 @@ import type { ChatPage, ChatPageSuggestion } from "@/lib/chatPages";
 import { FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, NEW_CHAT_PAGE, NEWS_FEED_PAGE, WAITING_CHAT_PAGES } from "../hooks/useChatPages";
 import { chatAppsIn, type ChatAppId } from "@/lib/chatApps";
 import { DEVELOPERS_LINK_LABEL, DEVELOPERS_PAGE_HREF } from "@/lib/chatDeveloperAccess";
+import type { GoLiveScheduleInput } from "@/lib/chatWebinarSchedule";
 import styles from "../PublicChat.module.css";
 
 // #563: admin-only "Go live" webinar list; loaded dynamically so members download none of its code or data.
@@ -91,6 +92,8 @@ export type RoomNavProps = {
   studioHost?: boolean;
   /** Rooms whose members can watch the Studio. */
   studioMemberRooms?: readonly ChatRoom[];
+  /** Admin-only real webinar schedule for the sidebar Go live list; undefined for members or on DB fallback. */
+  goLiveSchedule?: GoLiveScheduleInput;
   canLinkShortScout: boolean;
   hasShortScoutSignIn?: boolean;
   roomCounts: Partial<Record<ChatRoom, number>> | undefined;
@@ -170,6 +173,7 @@ function RoomNav({
   stageVideo = false,
   studioHost = false,
   studioMemberRooms,
+  goLiveSchedule,
   canLinkShortScout,
   hasShortScoutSignIn = false,
   roomCounts,
@@ -354,6 +358,7 @@ function RoomNav({
           studioHost={studioHost}
           studioMemberRooms={studioMemberRooms}
           allowedRooms={allowedRooms}
+          schedule={goLiveSchedule}
         />
       )}
       {member && (

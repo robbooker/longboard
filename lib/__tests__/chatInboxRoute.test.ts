@@ -7,6 +7,7 @@ vi.mock("@/lib/chatAuth", () => ({ requireChatUser: mock.auth }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mock.client }));
 vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: mock.admin, requestOriginAllowed: (req: NextRequest) => !req.headers.get("origin") || req.headers.get("origin") === "https://longboard.test" }));
 import { GET, POST } from "@/app/api/chat/inbox/route";
+import { canReply, type DirectConversation } from "@/lib/chatDirectMessages";
 const actor="00000000-0000-4000-8000-000000000001";
 const target="00000000-0000-4000-8000-000000000002";
 const clientId="00000000-0000-4000-8000-000000000003";
@@ -67,5 +68,72 @@ describe('private summary inbox',()=>{
  });
  it('does not allow sending a human DM to the summary system thread',async()=>{
   expect((await POST(request({action:'send',target:'room-summaries',clientId,body:'hello'}))).status).toBe(400);expect(mock.rpc).not.toHaveBeenCalled();
+ });
+});
+
+describe('Booker Bot DM inbox behavior',()=>{
+ it('lists a bot conversation with otherBot=true and marks it not replyable',async()=>{
+  const botConversation: DirectConversation = {
+   id: target,
+   status: 'accepted',
+   incoming: true,
+   otherId: '00000000-0000-4000-8000-0000000000bb',
+   otherName: 'Booker Bot',
+   otherBot: true,
+   blockedByMe: false,
+   unavailable: false,
+   lastBody: 'Hourly webinar sign-ups: 42',
+   updatedAt: '2026-12-15T14:00:00.000Z',
+   unread: 1,
+   latestIncomingSeq: 5,
+  };
+  const humanConversation: DirectConversation = {
+   ...botConversation,
+   id: '00000000-0000-4000-8000-0000000000cc',
+   otherId: '00000000-0000-4000-8000-0000000000dd',
+   otherName: 'Alice',
+   otherBot: false,
+  };
+  const q = {
+   select: () => q,
+   eq: () => q,
+   in: () => q,
+   is: () => q,
+   not: () => q,
+   order: () => q,
+   limit: async () => ({ data: [], error: null }),
+   maybeSingle: async () => ({ data: null, error: null }),
+  };
+  mock.rpc.mockResolvedValue({ data: [botConversation, humanConversation], error: null });
+  mock.admin.mockReturnValue({ rpc: mock.rpc, from: () => q });
+  const response = await GET(new NextRequest('https://longboard.test/api/chat/inbox'));
+  expect(response.status).toBe(200);
+  const body = (await response.json()) as { conversations: DirectConversation[] };
+  const botRow = body.conversations.find((row) => row.id === botConversation.id)!;
+  const humanRow = body.conversations.find((row) => row.id === humanConversation.id)!;
+  expect(botRow.otherName).toBe('Booker Bot');
+  expect(botRow.otherBot).toBe(true);
+  expect(canReply(botRow)).toBe(false);
+  expect(canReply(humanRow)).toBe(true);
+ });
+
+ it('refuses sending or requesting a DM to Booker Bot with the read-only message',async()=>{
+  mock.rpc.mockResolvedValue({ data: null, error: { message: 'bot_dm_read_only' } });
+  const sendRes = await POST(request({ action: 'send', target, body: 'Hello bot', clientId }));
+  expect(sendRes.status).toBe(409);
+  expect((await sendRes.json()).error).toBe(
+   "Booker Bot sends updates here and can't read replies. To ask it something, use the ? button.",
+  );
+  const reqRes = await POST(request({ action: 'request', target, body: 'Hello bot', clientId }));
+  expect(reqRes.status).toBe(409);
+  expect((await reqRes.json()).error).toBe(
+   "Booker Bot sends updates here and can't read replies. To ask it something, use the ? button.",
+  );
+ });
+
+ it('still allows read, block, and unblock actions on a bot conversation',async()=>{
+  expect((await POST(request({ action: 'read', target, clientId }))).status).toBe(200);
+  expect((await POST(request({ action: 'block', target }))).status).toBe(200);
+  expect((await POST(request({ action: 'unblock', target }))).status).toBe(200);
  });
 });

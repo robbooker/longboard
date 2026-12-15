@@ -3,7 +3,11 @@
 // (the manifest's `livekit` preset points LIVEKIT_URL at it), one made-up ingress per room.
 // Synthetic members and messages only. Alice is a chat admin, Bob a member.
 //  - Bob has no Go live group and his page never asks /api/chat/stage/status?rooms=;
-//  - Alice sees the six rows in the right Central-time order for the test's clock, all "Needs stream key" at first;
+//  - the list is read from the real schedule in the database (chat_webinar_series + chat_webinar_dates), seeded
+//    here: five rooms, a paused series that must stay out, and a one-off Longboard webinar today at 9:30 AM;
+//  - Alice (also the chat owner here) sees the five rows in the right Central-time order for the test's clock,
+//    the Longboard row with "Today 9:30 AM" and a link to the Studio host page (/chat/studio?room=main,
+//    the Studio is on for main in this test), the others "Needs stream key" at first with the usual link;
 //  - after Alice opens club's stream key (POST /api/chat/stage/live {room:'club',action:'open'}) and reloads,
 //    the club row says Ready;
 //  - after opening shortscout's key and starting club's broadcast (starts('club')) and reloading,
@@ -62,8 +66,16 @@ const SCHEDULE = [
   { name: 'Mastermind Live Trading', slug: 'shortscout', days: [1, 2, 3], minutes: 7 * 60 + 15 },
   { name: 'Rockwell Team Meeting', slug: 'rockwell', days: [2], minutes: 10 * 60 },
   { name: 'IC Short Sellers Webinar', slug: 'ic-webinar', days: [4], minutes: 7 * 60 + 15 },
+  { name: 'Longboard AI Webinar', slug: 'main', days: [1, 3, 4], minutes: 10 * 60 },
 ];
 const WEEKDAY_INDEX = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+// The one-off Longboard webinar seeded for today: it wins over the room's usual 10:00 AM.
+const ONE_OFF = { slug: 'main', minutes: 9 * 60 + 30, when: 'Today 9:30 AM' };
+// The Studio is on for this room only (CHAT_STUDIO_MEMBER_ROOMS in the manifest's goLiveStudio preset).
+const STUDIO_ROOM = 'main';
+const expectedHref = (slug) => (slug === STUDIO_ROOM ? `/chat/studio?room=${slug}` : `/chat?room=${slug}&stage=1`);
+const chicagoDate = (now = Date.now()) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now));
 const expectedOrder = (now = Date.now()) => {
   const short = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', weekday: 'short' }).format(new Date(now));
   const today = WEEKDAY_INDEX[short];
@@ -73,7 +85,11 @@ const expectedOrder = (now = Date.now()) => {
     if (item.days.includes(today)) return 0;
     return Math.min(...item.days.map((d) => (d - today + 7) % 7));
   };
-  return SCHEDULE.map((item, index) => ({ item, index, off: offset(item) }))
+  return SCHEDULE.map((item, index) =>
+    item.slug === ONE_OFF.slug
+      ? { item: { ...item, minutes: ONE_OFF.minutes }, index, off: 0 }
+      : { item, index, off: offset(item) },
+  )
     .sort((a, b) => a.off - b.off || (a.item.minutes ?? 1e9) - (b.item.minutes ?? 1e9) || a.index - b.index)
     .map((x) => ({ ...x.item, today: x.off === 0 }));
 };
@@ -121,6 +137,8 @@ const stub = http.createServer(async (req, res) => {
     return send(info(room, i));
   }
   if (call === 'RoomService/ListRooms') return send({ rooms: [] });
+  // Nobody is in the Studio: the Studio's "live" read finds no host.
+  if (call === 'RoomService/GetParticipant') return send({ code: 'not_found', msg: 'participant does not exist' }, 404);
   if (call === 'RoomService/DeleteRoom') return send({});
   return send({ code: 'unimplemented', msg: call }, 501);
 });
@@ -149,6 +167,32 @@ const starts = async (room) => {
 
 await sql("update profiles set role='admin' where email='alice@example.test'");
 await sql("update profiles set role='user' where email='bob@example.test'");
+// The Studio link is for the chat owner: the manifest names this account as the owner.
+assert.equal(
+  (await sql("select id from profiles where email='alice@example.test'"))[0]?.id,
+  '00000000-0000-4000-8000-000000000001',
+  'Alice is the account the manifest names as the chat owner',
+);
+
+// The real schedule: one series per webinar (ISO weekdays; 1-4 are the same numbers as SCHEDULE's),
+// a paused series that must not be listed, and a one-off Longboard webinar today.
+for (const item of SCHEDULE) {
+  const hhmm = `${String(Math.floor(item.minutes / 60)).padStart(2, '0')}:${String(item.minutes % 60).padStart(2, '0')}:00`;
+  await sql(
+    `insert into chat_webinar_series(room_slug, title, weekdays, start_time, duration_minutes, starts_on)
+     values($1, $2, $3::smallint[], $4::time, 60, '2026-01-01')`,
+    [item.slug, item.name, `{${item.days.join(',')}}`, hhmm],
+  );
+}
+await sql(
+  `insert into chat_webinar_series(room_slug, title, weekdays, start_time, duration_minutes, starts_on, active)
+   values('public-webinar', 'Paused Public Webinar', '{1,2,3,4,5,6,7}'::smallint[], '06:00', 60, '2026-01-01', false)`,
+);
+await sql(
+  `insert into chat_webinar_dates(room_slug, kind, on_date, start_time, duration_minutes, title)
+   values('main', 'extra', $1::date, '09:30', 60, 'Longboard AI Webinar')`,
+  [chicagoDate()],
+);
 
 const browser = await puppeteer.launch({
   headless: true,
@@ -226,7 +270,10 @@ const waitStatusesLoaded = (page) =>
   until(
     async () => {
       const rows = await readGoLiveRows(page);
-      return rows.length === SCHEDULE.length && rows.every((r) => r.status.length > 0) ? rows : null;
+      // The Studio row shows no "Needs stream key" note (the Studio needs no key), so it is not waited on.
+      return rows.length === SCHEDULE.length && rows.every((r) => r.slug === STUDIO_ROOM || r.status.length > 0)
+        ? rows
+        : null;
     },
     'every Go live row with a status mark',
   );
@@ -248,7 +295,7 @@ try {
     'Bob has no Go live group and never asks status?rooms=',
   );
 
-  // 2. Alice (admin): sees the Go live heading at the very top of the sidebar and 6 rows in Central-time order, all "Needs stream key".
+  // 2. Alice (admin): sees the Go live heading at the very top of the sidebar and 5 rows in Central-time order, all "Needs stream key".
   await signIn(a, base, 'alice@example.test', { composer: composer('LB'), next: '/chat?room=main' });
   await ready(a);
   await a.waitForSelector('[data-sidebar-fold="golive"]', { visible: true, timeout: 60000 * scale });
@@ -269,12 +316,24 @@ try {
   );
   for (let i = 0; i < expected.length; i++) {
     assert.equal(initial[i].name, expected[i].name);
-    assert.equal(initial[i].href, `/chat?room=${expected[i].slug}&stage=1`);
+    assert.equal(initial[i].href, expectedHref(expected[i].slug), `${expected[i].slug} link`);
     assert.equal(initial[i].today, expected[i].today);
     if (expected[i].today) assert.match(initial[i].when, /^Today \d+:\d\d [AP]M$/, `${expected[i].slug} marked Today`);
-    if (!expected[i].days.length) assert.equal(initial[i].when, '', `undated ${expected[i].slug} shows no time`);
-    assert.equal(initial[i].status, 'Needs stream key', `${expected[i].slug} initially Needs stream key`);
+    else assert.match(initial[i].when, /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d+:\d\d [AP]M$/, `${expected[i].slug} shows its next day`);
+    assert.equal(
+      initial[i].status,
+      expected[i].slug === STUDIO_ROOM ? '' : 'Needs stream key',
+      `${expected[i].slug} initial status`,
+    );
   }
+  // The Longboard room is in the list, from the database: today's one-off time, not the usual 10:00 AM,
+  // and its link is the Studio host page.
+  const longboard = initial.find((r) => r.slug === 'main');
+  assert(longboard, 'the Longboard room has a Go live row');
+  assert.equal(longboard.name, 'Longboard AI Webinar');
+  assert.equal(longboard.when, ONE_OFF.when, 'the one-off time today wins over the usual time');
+  assert.equal(longboard.href, '/chat/studio?room=main', 'the Longboard row opens the Studio host page');
+  assert(!initial.some((r) => r.slug === 'public-webinar'), 'a paused series is not listed');
   assert(alice.asked.some((req) => req.includes('/api/chat/stage/status?rooms=')), 'Alice asked status?rooms=');
 
   // 3. Alice opens club's stream key and reloads -> club row says Ready.
@@ -300,6 +359,7 @@ try {
   for (const slug of ['rockwell', 'ic-webinar']) {
     assert.equal(liveMap[slug].status, 'Needs stream key', `${slug} still Needs stream key`);
   }
+  assert.equal(liveMap.main.status, '', 'the Studio row shows no stream key note');
   await shot(a, 'go-live-list-desktop');
 
   // 5. Phone room list (390x844): Go live group visible with the same Live/Ready/Needs stream key mix and no sideways scroll.
@@ -358,7 +418,7 @@ try {
   await alice.context.close();
   await bob.context.close();
   console.log(
-    'PASS go live list: hidden from members (no status?rooms=), ordered by Central day, Needs stream key -> Ready -> Live, opens /chat?room=club&stage=1, folds across reload, desktop and phone.',
+    'PASS go live list: hidden from members (no status?rooms=), read from the database schedule (Longboard row, one-off time, Studio link), ordered by Central day, Needs stream key -> Ready -> Live, opens /chat?room=club&stage=1, folds across reload, desktop and phone.',
   );
 } finally {
   await browser.close();

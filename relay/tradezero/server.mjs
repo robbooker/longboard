@@ -181,12 +181,17 @@ function extractTzReason(rawText) {
 }
 
 /**
- * Parses TradeZero's locate ack flag (`locateQuoteSent` / `locateAcceptSent`).
+ * Parses TradeZero's locate ack flag (`locateQuoteSent` / `locateAcceptSent` / `locateCancelSent`).
  * Returns `"true"`, `"false"`, or `"missing"` (missing, null, or unrecognized value).
  */
 function parseLocateAckFlag(data, action) {
   if (!data || typeof data !== "object" || Array.isArray(data)) return "missing";
-  const key = action === "locateQuote" ? "locateQuoteSent" : "locateAcceptSent";
+  const key =
+    action === "locateQuote"
+      ? "locateQuoteSent"
+      : action === "locateAccept"
+        ? "locateAcceptSent"
+        : "locateCancelSent";
   if (!(key in data)) return "missing";
   const raw = data[key];
   if (raw === true) return "true";
@@ -491,7 +496,8 @@ export function createRelayServer({
       req.action === "cancel" ||
       req.action === "cancelAll" ||
       req.action === "locateQuote" ||
-      req.action === "locateAccept";
+      req.action === "locateAccept" ||
+      req.action === "locateCancel";
     if (isOrderMutation && tokens.env === "live" && !liveTradingEnabled) {
       logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: null, outcome: "live_trading_off", startedAt });
       return sendJson(res, 200, { status: 403, error: "live_trading_off" });
@@ -575,8 +581,10 @@ export function createRelayServer({
         const built = buildLocateTradeZeroCall(req);
         method = built.method;
         path = built.path;
-        headers["content-type"] = "application/json";
-        body = built.body;
+        if (built.body !== undefined) {
+          headers["content-type"] = "application/json";
+          body = built.body;
+        }
       } else if (req.action === "cancel") {
         method = "DELETE";
         path = `/v1/api/accounts/${req.accountId}/orders/${req.clientOrderId}`;
@@ -676,9 +684,14 @@ export function createRelayServer({
       return sendJson(res, 200, withUpdatedSeal({ ok: true, status: tzRes.status, data }));
     }
 
-    // Safety #4: NEVER automatically retry locateQuote or locateAccept (not on timeout, 5xx, or 401 refresh).
+    // Safety #4: NEVER automatically retry locateQuote, locateAccept, or locateCancel (not on timeout, 5xx, or 401 refresh).
     if (isLocateTradeAction(req.action)) {
-      const quoteReqID = req.action === "locateQuote" ? req.quote.quoteReqID : req.accept.quoteReqID;
+      const quoteReqID =
+        req.action === "locateQuote"
+          ? req.quote.quoteReqID
+          : req.action === "locateAccept"
+            ? req.accept.quoteReqID
+            : req.cancel.quoteReqID;
       const tzRes = await executeTzCall(tokens.access);
       if (!tzRes) {
         logRequest({ endpoint: "/trade", action: req.action, status: 200, tzStatus: 0, outcome: "locate_uncertain_network", startedAt });

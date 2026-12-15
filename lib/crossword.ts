@@ -681,6 +681,48 @@ export function stepClue(
   return { row: next.clue.row, col: next.clue.col, direction: next.direction };
 }
 
+/**
+ * Tab / Shift+Tab: the next (delta = 1) or previous (delta = -1) square with no letter. Walks the
+ * rest of the current word, then the other clues in stepClue's order (Across then Down, wrapping,
+ * taking each clue's direction), and last the part of the current word on the other side.
+ * A wrong letter counts as filled. With no other empty square, returns `current` itself.
+ */
+export function stepEmptyCell(
+  puzzle: CrosswordPuzzleInput,
+  current: CrosswordSelection,
+  letters: string,
+  delta: 1 | -1,
+): CrosswordSelection {
+  const all = orderedClues(puzzle);
+  if (all.length === 0) return current;
+  const active = getActiveClue(puzzle, current);
+  const idx = active
+    ? all.findIndex((item) => item.direction === current.direction && item.clue.num === active.num)
+    : -1;
+
+  // Every square to look at, in forward order starting just after the current one.
+  const path: CrosswordSelection[] = [];
+  const add = (cells: CrosswordCellCoord[], direction: CrosswordDirection) => {
+    for (const cell of cells) path.push({ row: cell.row, col: cell.col, direction });
+  };
+  const own = idx === -1 ? [] : getWordCells(puzzle.grid, current.row, current.col, current.direction);
+  const pos = own.findIndex((c) => c.row === current.row && c.col === current.col);
+  add(own.slice(pos + 1), current.direction);
+  for (let offset = 1; offset <= (idx === -1 ? all.length : all.length - 1); offset++) {
+    const item = all[(idx + offset + all.length) % all.length];
+    add(getWordCells(puzzle.grid, item.clue.row, item.clue.col, item.direction), item.direction);
+  }
+  add(own.slice(0, Math.max(pos, 0)), current.direction);
+
+  // Backwards is the same ring of squares walked the other way.
+  if (delta === -1) path.reverse();
+  // The current square also sits in a crossing word; it is never its own "next" square.
+  const found = path.find(
+    (sel) => !(sel.row === current.row && sel.col === current.col) && letters[sel.row * puzzle.size + sel.col] === ".",
+  );
+  return found ?? current;
+}
+
 /** Finds the first empty cell of the next unfinished clue after the current clue. */
 export function nextUnfinishedClue(
   puzzle: CrosswordPuzzleInput,

@@ -13,10 +13,12 @@
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { CHAT_ROOMS, type ChatRoom } from "@/lib/publicChat";
+import { selectLiveVideoCardSource } from "@/lib/studioCard";
 import { useStageRoomsContext } from "../hooks/useStageLiveRooms";
 import styles from "./cards.module.css";
 
 const StageVideo = dynamic(() => import("../stage/StageVideo"), { ssr: false });
+const StudioCardVideo = dynamic(() => import("./StudioCardVideo"), { ssr: false });
 const nothing = () => undefined;
 /** How long a hidden card keeps its connection (a browser test may shorten it outside production). */
 export const LIVE_VIDEO_HIDDEN_GRACE_MS = 12_000;
@@ -29,8 +31,16 @@ export default function LiveVideoCard({ room, visible = true }: { room: ChatRoom
   const stage = rooms.of(room);
   // The member's sound choice outlives the player, so a broadcast that drops and returns keeps it.
   const soundOn = useRef(false);
+  // A terminal 401/403/404 Studio refusal outlives hide/show remounts for the same room; cleared on room change.
+  const studioRefused = useRef(false);
+  const studioRefusedRoom = useRef(room);
+  if (studioRefusedRoom.current !== room) {
+    studioRefusedRoom.current = room;
+    studioRefused.current = false;
+  }
   const label = CHAT_ROOMS.find((item) => item.slug === room)?.label ?? room;
-  const live = stage.state === "live";
+  const source = selectLiveVideoCardSource({ studio: stage.studio, stageState: stage.state });
+  const live = source !== "off";
   // #523: shown, or hidden for less than the grace. The timer exists only while a live card is hidden.
   const [held, setHeld] = useState(visible);
   useEffect(() => {
@@ -43,8 +53,25 @@ export default function LiveVideoCard({ room, visible = true }: { room: ChatRoom
   refresh.current = () => rooms.refresh(room);
   const onStageRefresh = useRef(() => refresh.current()).current;
   return (
-    <div className={styles.liveVideo} data-card-live-video={room} data-live={live || undefined} data-card-live-video-held={(live && held) || undefined}>
-      {live && held ? (
+    <div
+      className={styles.liveVideo}
+      data-card-live-video={room}
+      data-card-live-video-source={source}
+      data-live={live || undefined}
+      data-card-live-video-held={(live && held) || undefined}
+    >
+      {source === "studio" && held ? (
+        <StudioCardVideo
+          key={room}
+          room={room}
+          roomLabel={label}
+          studioLive={stage.studio}
+          studioAnsweredAt={stage.answeredAt}
+          onStageRefresh={onStageRefresh}
+          soundOn={soundOn}
+          refused={studioRefused}
+        />
+      ) : source === "streamyard" && held ? (
         // Watch-only, for an admin too: starting and ending the broadcast stay on the stage itself.
         <StageVideo
           fill

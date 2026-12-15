@@ -9,7 +9,7 @@ import type {
   LocateQuoteOverallState,
   LocateRowStatus,
 } from "@/lib/tradeZeroLocates";
-import { TRADEZERO_SYMBOL_RE } from "@/lib/tradeZeroOrders";
+import { TRADEZERO_SYMBOL_RE, TRADING_DESK_SLOW_DOWN_CODE, TRADING_DESK_SLOW_DOWN_MESSAGE } from "@/lib/tradeZeroOrders";
 
 /** Mirrors LOCATE_MIN_QUANTITY in lib/tradeZeroLocates.ts (cross-checked in Vitest). */
 export const LOCATE_MIN_QUANTITY = 100;
@@ -20,6 +20,7 @@ export const LOCATE_POLL_INTERVAL_MS = 1_500;
 export const LOCATE_POLL_RATE_LIMIT_MS = 3_000;
 export const LOCATE_POLL_MAX_DURATION_MS = 45_000;
 export const LOCATE_FETCH_TIMEOUT_MS = 10_000;
+export const LOCATE_CANCEL_TIMEOUT_MS = 25_000;
 export const LOCATE_OFFER_EXPIRY_SECONDS = 30;
 
 export const LOCATE_LIVE_ONLY_MESSAGE = "Locates work only on a live TradeZero account.";
@@ -32,6 +33,18 @@ export const LOCATE_ACCEPT_UNCONFIRMED_MESSAGE =
   "We could not confirm this locate. Check Your locates and your TradeZero account before you quote again.";
 export const LOCATE_UNCERTAIN_QUOTE_MESSAGE =
   "TradeZero did not confirm it received the request. Watching for an offer.";
+export const LOCATE_DECLINING_MESSAGE = "Declining...";
+export const LOCATE_DECLINED_MESSAGE = "Declined. Nothing was charged.";
+export const LOCATE_CANCEL_ALREADY_ACCEPTED_MESSAGE =
+  "This locate was already accepted. Declining did not undo it.";
+export const LOCATE_CANCEL_FAILED_MESSAGE =
+  "Could not decline. The offer expires by itself in 30 seconds.";
+export const LOCATE_CANCEL_REFUSED_MESSAGE =
+  "Could not decline. You can still accept, or the offer expires by itself in 30 seconds.";
+export const LOCATE_CANCEL_UNCONFIRMED_MESSAGE =
+  "Could not confirm the decline. The offer expires by itself in 30 seconds.";
+export const LOCATE_CANCEL_ACCEPT_ATTEMPTED_MESSAGE =
+  "Not declined. Accept was already pressed for this offer.";
 export const LOCATE_RECONNECT_HINT = "Reconnect TradeZero above.";
 
 export const LOCATE_ROUTE_401_MESSAGE = "You are signed out. Sign in again.";
@@ -42,6 +55,7 @@ export const LOCATE_API_ENDPOINTS = {
   quote: "/api/trading-desk/tradezero/locates/quote",
   offers: "/api/trading-desk/tradezero/locates/offers",
   accept: "/api/trading-desk/tradezero/locates/accept",
+  cancel: "/api/trading-desk/tradezero/locates/cancel",
   inventory: "/api/trading-desk/tradezero/locates/inventory",
 } as const;
 
@@ -75,6 +89,7 @@ const VALID_LOCATE_KINDS: ReadonlySet<LocateKind> = new Set([
 /** Server error codes that keep the single accept reservation consumed on the base quote id. */
 const ATTEMPT_CONSUMING_ERRORS: ReadonlySet<string> = new Set([
   "already_attempted",
+  "already_declined",
   "offer_not_available",
   "price_changed",
   "quantity_changed",
@@ -968,4 +983,159 @@ export function classifyLocateInventoryReply(params: {
   }
 
   return { kind: "unreadable", message: LOCATE_UNREADABLE_REPLY_MESSAGE };
+}
+
+export type LocateCancelViewState =
+  | {
+      kind: "canceled";
+      quoteReqId: string;
+      offers: LocateOfferRow[];
+      message: string;
+    }
+  | {
+      kind: "expired";
+      quoteReqId: string;
+      offers: LocateOfferRow[];
+    }
+  | {
+      kind: "rejected";
+      quoteReqId: string;
+      offers: LocateOfferRow[];
+    }
+  | {
+      kind: "already_accepted";
+      message: string;
+      offers: LocateOfferRow[] | null;
+    }
+  | {
+      kind: "error";
+      outcome: string;
+      error: string | null;
+      message: string;
+      /** False when the decline may have reached TradeZero: Accept must not be offered again. */
+      canAccept: boolean;
+      reconnect: boolean;
+      reconnectHint: string | null;
+    };
+
+/** What to show when the decline request got no readable answer: it may have been sent. */
+export const LOCATE_CANCEL_NO_ANSWER_VIEW: Extract<LocateCancelViewState, { kind: "error" }> = {
+  kind: "error",
+  outcome: "unreadable",
+  error: null,
+  message: LOCATE_CANCEL_UNCONFIRMED_MESSAGE,
+  canAccept: false,
+  reconnect: false,
+  reconnectHint: null,
+};
+
+export function classifyLocateCancelReply(params: {
+  httpStatus: number;
+  body: unknown;
+}): LocateCancelViewState {
+  const { httpStatus, body } = params;
+  if (!isPlainObject(body)) {
+    return LOCATE_CANCEL_NO_ANSWER_VIEW;
+  }
+
+  const parseOffersList = (raw: unknown, quoteReqId: string | null): LocateOfferRow[] | null => {
+    if (!Array.isArray(raw)) return null;
+    const parsed: LocateOfferRow[] = [];
+    for (const entry of raw) {
+      const row = parseOfferRow(entry);
+      if (!row) return null;
+      parsed.push(row);
+    }
+    return sortLocateOffers(parsed, quoteReqId);
+  };
+
+  if (body.ok === true) {
+    const quoteReqId = nonEmptyString(body.quoteReqId);
+    const offers = quoteReqId ? parseOffersList(body.offers, quoteReqId) : null;
+    if (!quoteReqId || !offers) {
+      return LOCATE_CANCEL_NO_ANSWER_VIEW;
+    }
+    // Never say "Nothing was charged" when any row of this quote shows Filled.
+    if (offers.some((row) => row.status === "filled")) {
+      return { kind: "already_accepted", message: LOCATE_CANCEL_ALREADY_ACCEPTED_MESSAGE, offers };
+    }
+    if (body.status === "canceled") {
+      if (!offers.some((row) => row.status === "canceled")) {
+        return LOCATE_CANCEL_NO_ANSWER_VIEW;
+      }
+      return {
+        kind: "canceled",
+        quoteReqId,
+        offers,
+        message: LOCATE_DECLINED_MESSAGE,
+      };
+    }
+    if (body.status === "expired") {
+      return {
+        kind: "expired",
+        quoteReqId,
+        offers,
+      };
+    }
+    if (body.status === "rejected") {
+      return {
+        kind: "rejected",
+        quoteReqId,
+        offers,
+      };
+    }
+    return LOCATE_CANCEL_NO_ANSWER_VIEW;
+  }
+
+  if (body.error === "already_accepted") {
+    const quoteReqId = nonEmptyString(body.quoteReqId);
+    const offers = Array.isArray(body.offers) ? parseOffersList(body.offers, quoteReqId) : null;
+    return {
+      kind: "already_accepted",
+      message: LOCATE_CANCEL_ALREADY_ACCEPTED_MESSAGE,
+      offers,
+    };
+  }
+
+  // The server's flood guard (lib/tradeZeroRateGuard.ts) answered before the connection was read:
+  // nothing was sent, so Accept and Decline both stay, with the guard's one plain line.
+  if (body.error === TRADING_DESK_SLOW_DOWN_CODE) {
+    return {
+      kind: "error",
+      outcome: "not_sent",
+      error: TRADING_DESK_SLOW_DOWN_CODE,
+      message: TRADING_DESK_SLOW_DOWN_MESSAGE,
+      canAccept: true,
+      reconnect: false,
+      reconnectHint: null,
+    };
+  }
+
+  const reconnect = body.reconnect === true;
+  const error = nonEmptyString(body.error);
+  const serverOutcome = nonEmptyString(body.outcome);
+  const outcome = serverOutcome ?? error ?? (httpStatus >= 400 ? `http_${httpStatus}` : "error");
+  // The server says whether Accept can still be sent. A refusal from the route itself (sign-in,
+  // permission, bad request: 4xx with an error code and no outcome) never reached TradeZero either.
+  // Anything else is treated as "the decline may have been sent".
+  const routeRefusal =
+    body.canAccept === undefined && serverOutcome === null && error !== null && httpStatus >= 400 && httpStatus < 500;
+  const canAccept = body.canAccept === true || routeRefusal;
+  const message =
+    error === "accept_attempted"
+      ? LOCATE_CANCEL_ACCEPT_ATTEMPTED_MESSAGE
+      : !canAccept
+        ? LOCATE_CANCEL_UNCONFIRMED_MESSAGE
+        : serverOutcome === "rejected"
+          ? LOCATE_CANCEL_REFUSED_MESSAGE
+          : LOCATE_CANCEL_FAILED_MESSAGE;
+  return {
+    kind: "error",
+    outcome,
+    error,
+    message,
+    canAccept: canAccept || error === "accept_attempted",
+    reconnect,
+    reconnectHint: reconnect ? LOCATE_RECONNECT_HINT : null,
+  };
 }

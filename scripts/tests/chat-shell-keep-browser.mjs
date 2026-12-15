@@ -52,7 +52,7 @@ try {
     };
   });
   const to = async (slug) => {
-    const link = `nav a[href*="room=${slug}"]`;
+    const link = `nav a[href*="room=${slug}"]:not([data-golive-row])`;
     await page.waitForSelector(link, { visible: true });
     await page.evaluate((s) => [...document.querySelectorAll(s)].find((e) => e.getClientRects().length > 0).click(), link);
     await ready(ROOMS[slug]); await pause(300);

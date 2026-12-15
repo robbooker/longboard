@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeEmail } from "@/lib/memberAccess";
-import { buildWebinarCalendarLinks } from "@/lib/webinar/calendarLinks";
+import { buildWebinarCalendarLinks, type WebinarCalendarLinks } from "@/lib/webinar/calendarLinks";
 import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/members/welcome";
 import { defaultWebinarRateLimiter, type WebinarRateLimiter } from "@/lib/webinar/rateLimit";
 import { SECOND_PAYCHECK_WEBINAR, TIME_TBA_LABEL, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
@@ -178,6 +178,47 @@ export function buildWebinarTokenUrl(token: string, siteUrl: () => string = chat
   return `${base}/webinar/w/${encodeURIComponent(token)}`;
 }
 
+export interface WebinarEmailShellInput {
+  title: string;
+  firstName: string;
+  bodyHtml: string;
+  buttonUrl: string;
+  buttonLabel?: string;
+  calendar?: WebinarCalendarLinks | null;
+}
+
+export function renderWebinarCalendarHtml(calendar: WebinarCalendarLinks | null): string {
+  if (!calendar) return "";
+  const calLink = (href: string, label: string) =>
+    `<a href="${escapeHtml(href)}" style="color:#9b2c26">${label}</a>`;
+  return `<p style="margin:0 0 22px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">Add it to your calendar: ${calLink(calendar.file, "Apple")} · ${calLink(calendar.google, "Google")} · ${calLink(calendar.outlook, "Outlook")} · ${calLink(calendar.file, "Other")}</p>`;
+}
+
+export function renderWebinarCalendarTextLines(calendar: WebinarCalendarLinks | null): string[] {
+  if (!calendar) return [];
+  return [
+    "",
+    `Add it to your calendar (Apple, Outlook and others): ${calendar.file}`,
+    `Google Calendar: ${calendar.google}`,
+  ];
+}
+
+export function renderWebinarEmailHtml(input: WebinarEmailShellInput): string {
+  const buttonLabel = input.buttonLabel ?? "Open your briefing page";
+  const calendarHtml = renderWebinarCalendarHtml(input.calendar ?? null);
+  return `<!doctype html><html><body style="margin:0;padding:0;background:#fff4e8">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff4e8;padding:32px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:540px;background:#fffaf3;border:1px solid #dbc4b4;border-radius:4px">
+<tr><td style="padding:32px 32px 24px;font-family:Georgia,serif;color:#17211f">
+<p style="margin:0 0 14px;font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:#9b2c26">Limited-Time Briefing</p>
+<h1 style="margin:0 0 18px;font-size:24px;line-height:1.25;font-weight:600">${escapeHtml(input.title)}</h1>
+<p style="margin:0 0 14px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">Hi ${escapeHtml(input.firstName)},</p>
+${input.bodyHtml}
+<p style="margin:0 0 22px;font-family:Helvetica,Arial,sans-serif"><a href="${escapeHtml(input.buttonUrl)}" style="display:inline-block;padding:12px 22px;background:#ff6a13;color:#1a0f05;font-size:16px;font-weight:700;text-decoration:none;border-radius:8px">${escapeHtml(buttonLabel)}</a></p>
+${calendarHtml}<p style="margin:0;padding-top:16px;border-top:1px solid #dbc4b4;font-size:12px;line-height:1.55;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(WEBINAR_EMAIL_RISK_LINE)}</p>
+</td></tr></table></td></tr></table></body></html>`;
+}
+
 export function buildWebinarConfirmationEmail(
   firstName: string,
   config: WebinarConfig,
@@ -198,12 +239,6 @@ export function buildWebinarConfirmationEmail(
       ? `It opens ${config.dateLabel} at ${config.timeLabel}.`
       : `Date: ${config.dateLabel}. Time: ${TIME_TBA_LABEL}.`;
 
-  const calLink = (href: string, label: string) =>
-    `<a href="${escapeHtml(href)}" style="color:#9b2c26">${label}</a>`;
-  const calendarHtml = calendar
-    ? `<p style="margin:0 0 22px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">Add it to your calendar: ${calLink(calendar.file, "Apple")} · ${calLink(calendar.google, "Google")} · ${calLink(calendar.outlook, "Outlook")} · ${calLink(calendar.file, "Other")}</p>`
-    : "";
-
   const text = [
     `Hi ${firstName},`,
     "",
@@ -214,31 +249,25 @@ export function buildWebinarConfirmationEmail(
     `Time: ${timeText}`,
     "",
     `Open your briefing page: ${personalUrl}`,
-    ...(calendar
-      ? [
-          "",
-          `Add it to your calendar (Apple, Outlook and others): ${calendar.file}`,
-          `Google Calendar: ${calendar.google}`,
-        ]
-      : []),
+    ...renderWebinarCalendarTextLines(calendar),
     "",
     WEBINAR_EMAIL_RISK_LINE,
   ].join("\n");
 
-  const html = `<!doctype html><html><body style="margin:0;padding:0;background:#fff4e8">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff4e8;padding:32px 12px"><tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:540px;background:#fffaf3;border:1px solid #dbc4b4;border-radius:4px">
-<tr><td style="padding:32px 32px 24px;font-family:Georgia,serif;color:#17211f">
-<p style="margin:0 0 14px;font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:#9b2c26">Limited-Time Briefing</p>
-<h1 style="margin:0 0 18px;font-size:24px;line-height:1.25;font-weight:600">${escapeHtml(config.title)}</h1>
-<p style="margin:0 0 14px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">Hi ${escapeHtml(firstName)},</p>
-<p style="margin:0 0 10px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">Your seat is reserved for ${escapeHtml(config.title)}.</p>
-<p style="margin:0 0 16px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">${escapeHtml(openingLine)}</p>
-<p style="margin:0 0 6px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif"><strong>Date:</strong> ${escapeHtml(config.dateLabel)}</p>
-<p style="margin:0 0 20px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif"><strong>Time:</strong> ${escapeHtml(timeText)}</p>
-<p style="margin:0 0 22px;font-family:Helvetica,Arial,sans-serif"><a href="${escapeHtml(personalUrl)}" style="display:inline-block;padding:12px 22px;background:#ff6a13;color:#1a0f05;font-size:16px;font-weight:700;text-decoration:none;border-radius:8px">Open your briefing page</a></p>
-${calendarHtml}<p style="margin:0;padding-top:16px;border-top:1px solid #dbc4b4;font-size:12px;line-height:1.55;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(WEBINAR_EMAIL_RISK_LINE)}</p>
-</td></tr></table></td></tr></table></body></html>`;
+  const bodyHtml = [
+    `<p style="margin:0 0 10px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">Your seat is reserved for ${escapeHtml(config.title)}.</p>`,
+    `<p style="margin:0 0 16px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">${escapeHtml(openingLine)}</p>`,
+    `<p style="margin:0 0 6px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif"><strong>Date:</strong> ${escapeHtml(config.dateLabel)}</p>`,
+    `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif"><strong>Time:</strong> ${escapeHtml(timeText)}</p>`,
+  ].join("\n");
+
+  const html = renderWebinarEmailHtml({
+    title: config.title,
+    firstName,
+    bodyHtml,
+    buttonUrl: personalUrl,
+    calendar,
+  });
 
   return { subject, text, html, tag: "webinar-registration" };
 }

@@ -3,6 +3,8 @@ import { allowedChatRooms, canUseChatAi } from "@/lib/chatAccess";
 import { requireChatUser, type ChatAuthResult } from "@/lib/chatAuth";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { isChatAdmin } from "@/lib/chatRole";
+import { TOAST_KINDS, type ToastKind } from "@/lib/chatToasts";
+import { canAccessSuperstarShorts } from "@/lib/superstarShortsServer";
 import {
   helperAllowedFor,
   helperAudience,
@@ -246,6 +248,10 @@ export async function handleChatHelperRequest(
     }
 
     const allowedRooms = allowedChatRooms(auth.access);
+    const allowedPopupAlerts: readonly ToastKind[] = canAccessSuperstarShorts(auth)
+      ? TOAST_KINDS
+      : TOAST_KINDS.filter((kind) => kind !== "superstar");
+
     const now = (deps.now ?? (() => new Date()))();
     const readSchedule = deps.loadSchedule ?? loadMemberHelperSchedule;
     const readLiveRooms = deps.loadLiveRooms ?? loadMemberLiveRooms;
@@ -284,11 +290,11 @@ export async function handleChatHelperRequest(
     const modelOutput = await model({
       system: CHAT_HELPER_SYSTEM_PROMPT,
       systemFacts,
-      tools: buildHelperTools(allowedRooms),
+      tools: buildHelperTools(allowedRooms, allowedPopupAlerts),
       messages: validated.messages,
     });
 
-    return helperJson(mapHelperModelOutput(modelOutput, { allowedRooms }), 200);
+    return helperJson(mapHelperModelOutput(modelOutput, { allowedRooms, allowedPopupAlerts }), 200);
   } catch (error) {
     if (error instanceof ChatHelperModelError) {
       console.error("[api/chat/helper] model error", error.code, error.message);

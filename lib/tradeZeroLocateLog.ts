@@ -7,7 +7,7 @@ import { createChatAdminClient } from "@/lib/chatAdmin";
 const TABLE = "chat_tradezero_locate_log";
 const RESERVE_QUOTE_RPC = "chat_tradezero_locate_reserve_quote";
 
-export type TradeZeroLocateLogAction = "quote" | "accept";
+export type TradeZeroLocateLogAction = "quote" | "accept" | "cancel";
 
 export type TradeZeroLocateLogRow = {
   id: number;
@@ -47,6 +47,27 @@ export type FindLocateQuoteResult =
   | { status: "none" }
   | { status: "unavailable" };
 
+export type ReserveLocateCancelEntry = {
+  userId: string;
+  accountId: string;
+  generation: string;
+  quoteReqId: string;
+  symbol: string | null;
+  quantity: number | null;
+  resultText?: string | null;
+};
+
+/**
+ * `reserved`: this decline holds (or already held, `repeat: true`) the quote's single decision slot.
+ * `accept_attempted`: an accept attempt holds the slot, so the decline must NOT be sent.
+ * `in_progress`: an earlier decline for this quote is still being sent.
+ */
+export type ReserveLocateCancelResult =
+  | { status: "reserved"; id: number; repeat: boolean }
+  | { status: "accept_attempted"; acceptStatus: string | null }
+  | { status: "in_progress" }
+  | { status: "unavailable" };
+
 export type ReserveLocateAcceptEntry = {
   userId: string;
   accountId: string;
@@ -63,6 +84,7 @@ export type ReserveLocateAcceptEntry = {
 export type ReserveLocateAcceptResult =
   | { status: "reserved"; id: number }
   | { status: "already_attempted" }
+  | { status: "already_declined" }
   | { status: "unavailable" };
 
 export type UpdateLocateLogPatch = {
@@ -82,6 +104,7 @@ export type TradeZeroLocateLogStore = {
   findQuote: (params: { userId: string; accountId: string; quoteReqId: string }) => Promise<FindLocateQuoteResult>;
   reserveAccept: (entry: ReserveLocateAcceptEntry) => Promise<ReserveLocateAcceptResult>;
   releaseAccept: (id: number, patch?: ReleaseLocateAcceptPatch) => Promise<"saved" | "unavailable">;
+  reserveCancel: (entry: ReserveLocateCancelEntry) => Promise<ReserveLocateCancelResult>;
   updateLog: (id: number, patch: UpdateLocateLogPatch) => Promise<"saved" | "unavailable">;
 };
 
@@ -124,7 +147,7 @@ function parseLogRow(raw: unknown): TradeZeroLocateLogRow | null {
   const userId = typeof r.user_id === "string" ? r.user_id : "";
   const accountId = typeof r.account_id === "string" ? r.account_id : "";
   const generation = typeof r.generation === "string" ? r.generation : "";
-  const action = r.action === "quote" || r.action === "accept" ? r.action : null;
+  const action = r.action === "quote" || r.action === "accept" || r.action === "cancel" ? r.action : null;
   const quoteReqId = typeof r.quote_req_id === "string" ? r.quote_req_id : "";
   if (id === null || !userId || !accountId || !generation || !action || !quoteReqId) return null;
   return {
@@ -288,8 +311,125 @@ export async function findTradeZeroLocateQuote(
 }
 
 /**
+ * Reads the row that currently holds the single "decision" slot for `(userId, quoteReqId)`:
+ * an `accept` or `cancel` row whose `result_status` is not `not_sent`. The database allows at most
+ * one such row (unique index `chat_tradezero_locate_log_decision_uidx`). Used only AFTER an insert
+ * was refused by that index, to say which kind of row refused it; it never decides whether to send.
+ */
+async function readLocateDecisionHolder(
+  db: SupabaseClient,
+  params: { userId: string; quoteReqId: string | null },
+): Promise<{ status: "found"; row: TradeZeroLocateLogRow } | { status: "none" } | { status: "unavailable" }> {
+  if (!params.quoteReqId) return { status: "none" };
+  try {
+    const { data, error } = await db
+      .from(TABLE)
+      .select(SELECT_COLUMNS)
+      .eq("user_id", params.userId)
+      .eq("quote_req_id", params.quoteReqId)
+      .in("action", ["accept", "cancel"]);
+    if (error) return { status: "unavailable" };
+    const rows = Array.isArray(data) ? data : [];
+    let cancelHolder: TradeZeroLocateLogRow | null = null;
+    for (const raw of rows) {
+      const parsed = parseLogRow(raw);
+      if (!parsed) continue;
+      if ((parsed.resultStatus ?? "") === "not_sent") continue;
+      // An accept row always wins the report: a decline must never be sent once one exists.
+      if (parsed.action === "accept") return { status: "found", row: parsed };
+      if (parsed.action === "cancel" && !cancelHolder) cancelHolder = parsed;
+    }
+    return cancelHolder ? { status: "found", row: cancelHolder } : { status: "none" };
+  } catch {
+    return { status: "unavailable" };
+  }
+}
+
+/**
+ * Reserves the quote's single decision slot for a decline BEFORE calling TradeZero, by inserting an
+ * `action='cancel'` row. The unique index `chat_tradezero_locate_log_decision_uidx` on
+ * `(user_id, quote_req_id)` covers accept AND cancel rows (not `not_sent`), so the database itself
+ * refuses the insert when an accept attempt is reserved for the quote, and refuses an accept
+ * reservation once a decline row exists. No check-then-act in JS.
+ *
+ * When the insert is refused:
+ *  - an accept row holds the slot -> `accept_attempted` (never send the decline);
+ *  - an earlier decline still being sent holds it -> `in_progress`;
+ *  - an earlier finished decline holds it -> `reserved` with `repeat: true` (declining again is harmless;
+ *    the slot stays held by that row, so the caller must never release it as `not_sent`).
+ * Fails closed (`"unavailable"`) if the table cannot be written or read.
+ */
+export async function reserveTradeZeroLocateCancel(
+  entry: ReserveLocateCancelEntry,
+  db: SupabaseClient | null = createChatAdminClient(),
+  log: (line: string) => void = (line) => console.warn(line),
+): Promise<ReserveLocateCancelResult> {
+  const fail = (reason: string): ReserveLocateCancelResult => {
+    log(
+      JSON.stringify({
+        time: new Date().toISOString(),
+        event: "tradezero_locate_cancel_reserve_failed",
+        reason,
+      }),
+    );
+    return { status: "unavailable" };
+  };
+  if (!db) return fail("db_unavailable");
+
+  const quoteReqId = cleanText(entry.quoteReqId, 64);
+  try {
+    // Two tries: the holder can be released as not_sent between the refused insert and the read.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const nowIso = new Date().toISOString();
+      const { data, error } = await db
+        .from(TABLE)
+        .insert({
+          user_id: entry.userId,
+          account_id: cleanText(entry.accountId, 40),
+          generation: cleanText(entry.generation, 64),
+          action: "cancel",
+          quote_req_id: quoteReqId,
+          accept_req_id: null,
+          symbol: cleanText(entry.symbol, 16),
+          quantity:
+            typeof entry.quantity === "number" && Number.isSafeInteger(entry.quantity) ? entry.quantity : null,
+          shown_price: null,
+          locate_type: null,
+          result_status: "sending",
+          result_text: cleanText(entry.resultText, 500),
+          http_status: null,
+          updated_at: nowIso,
+        })
+        .select("id")
+        .single();
+
+      if (!error && data) {
+        const id = optionalNum((data as Record<string, unknown>).id);
+        if (id !== null) return { status: "reserved", id, repeat: false };
+        return fail("insert_no_id");
+      }
+      if (!error || !isUniqueViolation(error)) return fail("insert_error");
+
+      const holder = await readLocateDecisionHolder(db, { userId: entry.userId, quoteReqId });
+      if (holder.status === "unavailable") return fail("holder_read_error");
+      if (holder.status === "none") continue;
+      if (holder.row.action === "accept") {
+        return { status: "accept_attempted", acceptStatus: holder.row.resultStatus };
+      }
+      if ((holder.row.resultStatus ?? "") === "sending") return { status: "in_progress" };
+      return { status: "reserved", id: holder.row.id, repeat: true };
+    }
+    return fail("holder_not_found");
+  } catch {
+    return fail("insert_exception");
+  }
+}
+
+/**
  * Reserves the single allowed `action='accept'` attempt for `(user_id, quote_req_id)` BEFORE
- * calling TradeZero. Unique violation on the base quote id returns `{ status: "already_attempted" }`.
+ * calling TradeZero. Unique violation on the base quote id returns `{ status: "already_attempted" }`,
+ * or `{ status: "already_declined" }` when the row that refused it is a decline (`action='cancel'`):
+ * either way the accept is never sent.
  * Fails closed (`"unavailable"`) if the table cannot be written.
  */
 export async function reserveTradeZeroLocateAccept(
@@ -341,6 +481,14 @@ export async function reserveTradeZeroLocateAccept(
     }
 
     if (error && isUniqueViolation(error)) {
+      // The database already refused this accept. This read only picks the wording.
+      const holder = await readLocateDecisionHolder(db, {
+        userId: entry.userId,
+        quoteReqId: cleanText(entry.quoteReqId, 64),
+      });
+      if (holder.status === "found" && holder.row.action === "cancel") {
+        return { status: "already_declined" };
+      }
       return { status: "already_attempted" };
     }
 
@@ -366,8 +514,8 @@ export async function reserveTradeZeroLocateAccept(
 
 /**
  * Releases a reserved accept row when the failure happened provably before reaching TradeZero
- * (`result_status = 'not_sent'`), freeing the partial unique index so the same quote id can be
- * attempted again while the offer is still live.
+ * (`result_status = 'not_sent'`), freeing the partial unique indexes so the same quote id can be
+ * attempted (or declined) again while the offer is still live.
  */
 export async function releaseTradeZeroLocateAccept(
   id: number,
@@ -450,5 +598,6 @@ export const defaultTradeZeroLocateLogStore: TradeZeroLocateLogStore = {
   findQuote: (params) => findTradeZeroLocateQuote(params),
   reserveAccept: (entry) => reserveTradeZeroLocateAccept(entry),
   releaseAccept: (id, patch) => releaseTradeZeroLocateAccept(id, patch),
+  reserveCancel: (entry) => reserveTradeZeroLocateCancel(entry),
   updateLog: (id, patch) => updateTradeZeroLocateLog(id, patch),
 };

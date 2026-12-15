@@ -77,9 +77,19 @@ export const PRESETS = {
     CHAT_OPTIONS_TELEGRAM_CHANNEL_ID: '-1003249968485',
     CHAT_OPTIONS_START_AT: '2026-11-01T00:00:00Z',
   },
+  // Rob 12-15: the Trading Desk for every member (default without it: the owner and admins). Add it
+  // to a test's env to run its Next server that way; the app lists that test asserts then gain
+  // 'trading-desk' for members. (chat-trading-desk sets it itself for its members case.)
+  tradingDeskMembers: { TRADING_DESK_AUDIENCE: 'members' },
   // NEON-589: Alice's synthetic fixture account id as the configured chat owner for chat-desk-strip.
   deskStripOwner: {
     CHAT_OWNER_ACCOUNT_ID: '00000000-0000-4000-8000-000000000001',
+  },
+  // Go live list: Alice is the chat owner and the Longboard room's members can watch the Studio,
+  // so the Longboard row opens the Studio host page while every other row keeps the usual link.
+  goLiveStudio: {
+    CHAT_OWNER_ACCOUNT_ID: '00000000-0000-4000-8000-000000000001',
+    CHAT_STUDIO_MEMBER_ROOMS: 'main',
   },
 };
 
@@ -195,7 +205,7 @@ export const TESTS = [
   // It waits out the real 20 seconds after a broadcast stops, once.
   { name: 'chat-webinars-room', env: ['ably', 'livekit'], timeout: 600, weight: 200 },
   // #563: admin-only "Go live" webinar list at the top of the sidebar; LiveKit is a stand-in inside the test.
-  { name: 'chat-go-live-list', env: ['livekit'], timeout: 360, clock: '09:00' },
+  { name: 'chat-go-live-list', env: ['livekit', 'goLiveStudio'], timeout: 360, clock: '09:00' },
   // #541: the Rockwell Team rooms (webinar with open chat, announcements with recordings), their own sidebar heading,
   // and the notice in those two rooms only; LiveKit and Ably are stand-ins inside the test. It waits out the real 20 seconds once.
   { name: 'chat-rockwell-rooms', env: ['ably', 'livekit'], timeout: 600, weight: 200 },
@@ -272,6 +282,8 @@ export const TESTS = [
   { name: 'chat-six-widths', fixture: 'none' },
   // #506: a Dual, Quad or Six view card that is just a room's live video; LiveKit is a stand-in inside the test.
   { name: 'chat-video-card', fixture: 'none' },
+  // The same card during a Studio broadcast, for a member: its own stand-in for the Studio's LiveKit connection.
+  { name: 'chat-studio-card', fixture: 'none' },
   // #407: the theme control and Terminal in Quad and Six (cards, headers, DMs).
   { name: 'chat-multiview-theme', fixture: 'none' },
   // #420: themes and colour combinations in Profile settings (its own fixture: chat-look-fixture.mjs).
@@ -398,6 +410,14 @@ export const TESTS = [
   { name: 'chat-feature-usage', env: ['deskStripOwner'], timeout: 360 },
   // Weekly Crossword app: play, Check/Reveal, reload persistence, Archive, and phone on-screen keyboard.
   { name: 'chat-crossword', timeout: 300 },
+  // Studio host mini Gainers table: side column placement, gentle highlight on new alert, minimize persistence, 403 hide,
+  // narrow layout, four themes, reduced motion. It waits out the real 15-second read and 8-second highlight several times.
+  { name: 'chat-studio-gainers-mini', preload: 'chat-gainers-table-preload.mjs', env: ['deskStripOwner', 'polygon'], timeout: 600, clock: '09:00' },
+  // Booker Bot DMs: the command-line tool, an unread DM with the bot label, the read-only line in
+  // place of the composer, member sends refused, a second note arriving, block/unblock, phone.
+  { name: 'chat-bot-dm', timeout: 420 },
   // Superstar Shorts About card (collapsible + persisted) and "How the groups tested" tables on desktop and 390px phone.
   { name: 'chat-superstar-about' },
+  // Superstar Shorts pop-up alert (toast): 200%+ only, click opens page, checkbox off/persist, ordinary member has it all, Stock Club message triggers the look, public-only guest silent & zero requests.
+  { name: 'chat-superstar-toast' },
 ];

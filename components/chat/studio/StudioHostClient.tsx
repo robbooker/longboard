@@ -36,6 +36,7 @@ import StageOnScreenControl from "../stage/StageOnScreenControl";
 import StageStockPanel from "../stage/StageStockPanel";
 import publicStyles from "../PublicChat.module.css";
 import StudioChatPane from "./StudioChatPane";
+import StudioGainersMini from "./StudioGainersMini";
 import StudioStagePicture from "./StudioStagePicture";
 import styles from "./Studio.module.css";
 import { useStudioPhone } from "./useStudioPhone";
@@ -731,7 +732,7 @@ function StudioHostInner({
 
   return (
     <div
-      className={`${publicStyles.themeScope} ${styles.root} ${fontVariableClass}`}
+      className={`${publicStyles.themeScope} ${styles.root} ${styles.rootHost} ${fontVariableClass}`}
       data-theme={theme}
       data-palette={palette}
       data-studio-host={room}
@@ -1230,19 +1231,22 @@ function StudioHostInner({
         </div>
       </section>
 
-      <StudioChatPane
-        initialTheme={initialTheme}
-        appVersion={appVersion}
-        accountId={accountId}
-        bootstrap={bootstrap}
-        allowedRooms={allowedRooms}
-        canCreatePolls={canCreatePolls}
-        serverSession={serverSession}
-        isAdmin
-        room={room}
-        popout={false}
-        fontVariableClass={fontVariableClass}
-      />
+      <div className={styles.hostSideColumn}>
+        {gainers && <StudioGainersMini phone={phone} />}
+        <StudioChatPane
+          initialTheme={initialTheme}
+          appVersion={appVersion}
+          accountId={accountId}
+          bootstrap={bootstrap}
+          allowedRooms={allowedRooms}
+          canCreatePolls={canCreatePolls}
+          serverSession={serverSession}
+          isAdmin
+          room={room}
+          popout={false}
+          fontVariableClass={fontVariableClass}
+        />
+      </div>
     </div>
   );
 }

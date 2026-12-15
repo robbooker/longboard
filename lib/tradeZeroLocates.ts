@@ -7,11 +7,13 @@ import type { TradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
 import {
   defaultTradeZeroLocateLogStore,
   type TradeZeroLocateLogStore,
+  type UpdateLocateLogPatch,
 } from "@/lib/tradeZeroLocateLog";
 import { mapTradeZeroAccount } from "@/lib/tradeZeroMapper";
 import { TRADEZERO_SYMBOL_RE } from "@/lib/tradeZeroOrders";
 import {
   acceptTradeZeroLocateOffer,
+  cancelTradeZeroLocateOffer,
   readTradeZeroAccountDetail,
   readTradeZeroEasyToBorrow,
   readTradeZeroLocateHistory,
@@ -47,6 +49,20 @@ export const LOCATE_NOT_SENT_MESSAGE = "Not sent. Try again.";
 export const LOCATE_NOT_CONFIRMED_MESSAGE =
   "We could not confirm this locate. Check your TradeZero account before you quote again.";
 export const LOCATE_ALREADY_ATTEMPTED_MESSAGE = "This locate offer has already been attempted.";
+export const LOCATE_CANCEL_ALREADY_ACCEPTED_MESSAGE =
+  "This locate was already accepted. Declining did not undo it.";
+export const LOCATE_CANCEL_FAILED_MESSAGE =
+  "Could not decline. The offer expires by itself in 30 seconds.";
+export const LOCATE_ALREADY_DECLINED_MESSAGE =
+  "You declined this offer, so it was not accepted. Request a new quote if you still want it.";
+export const LOCATE_CANCEL_ACCEPT_ATTEMPTED_MESSAGE =
+  "Not declined. Accept was already pressed for this offer.";
+export const LOCATE_CANCEL_IN_PROGRESS_MESSAGE = "This offer is already being declined.";
+export const LOCATE_CANCEL_REFUSED_MESSAGE =
+  "Could not decline. You can still accept, or the offer expires by itself in 30 seconds.";
+export const LOCATE_CANCEL_UNCONFIRMED_MESSAGE =
+  "Could not confirm the decline. The offer expires by itself in 30 seconds.";
+export const LOCATE_CANCEL_LOG_UNAVAILABLE_MESSAGE = "Can't record locate cancel right now. Try again.";
 
 export type LocateRowStatus =
   | "pending"
@@ -107,6 +123,7 @@ export type LocateOrchestrationDeps = {
   readInventory?: typeof readTradeZeroLocateInventory;
   requestQuote?: typeof requestTradeZeroLocateQuote;
   acceptOffer?: typeof acceptTradeZeroLocateOffer;
+  cancelOffer?: typeof cancelTradeZeroLocateOffer;
   generateId?: () => string;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -244,6 +261,20 @@ export function validateLocateAcceptInput(raw: {
     shownPrice: price,
     shownPriceDecimal: decimalStr,
   };
+}
+
+/** Validates `cancel()` inputs: requires a valid base `quoteReqId` matching `LOCATE_QUOTE_REQ_ID_RE`. */
+export function validateLocateCancelInput(raw: {
+  quoteReqId: unknown;
+}): { ok: true; quoteReqId: string } | { ok: false; code: "invalid_quote_req_id"; message: string } {
+  if (typeof raw.quoteReqId !== "string" || !LOCATE_QUOTE_REQ_ID_RE.test(raw.quoteReqId)) {
+    return {
+      ok: false,
+      code: "invalid_quote_req_id",
+      message: "Invalid quoteReqId.",
+    };
+  }
+  return { ok: true, quoteReqId: raw.quoteReqId };
 }
 
 /**
@@ -922,6 +953,32 @@ export type LocateAcceptResult =
       rateLimited?: true;
     };
 
+export type LocateCancelResult =
+  | {
+      ok: true;
+      httpStatus: 200;
+      status: "canceled" | "expired" | "rejected";
+      quoteReqId: string;
+      offers: LocateOfferRow[];
+    }
+  | {
+      ok: false;
+      httpStatus: number;
+      outcome: LocateFailureOutcome | "already_accepted";
+      error: string;
+      message: string;
+      /**
+       * True when no decline of this quote holds the decision slot after this request, so Accept can
+       * still be sent. False when a decline may have reached TradeZero (Accept would be refused).
+       */
+      canAccept?: boolean;
+      offerStatus?: LocateRowStatus;
+      offers?: LocateOfferRow[];
+      reconnect?: true;
+      liveTradingOff?: true;
+      rateLimited?: true;
+    };
+
 export type LocateInventoryResult =
   | {
       ok: true;
@@ -1425,6 +1482,16 @@ export async function acceptTradeZeroLocate(params: {
       message: LOCATE_LOG_UNAVAILABLE_MESSAGE,
     };
   }
+  if (reservation.status === "already_declined") {
+    // A decline row holds this quote's decision slot: the accept is never sent to TradeZero.
+    return {
+      ok: false,
+      httpStatus: 409,
+      outcome: "not_sent",
+      error: "already_declined",
+      message: LOCATE_ALREADY_DECLINED_MESSAGE,
+    };
+  }
   if (reservation.status === "already_attempted") {
     return {
       ok: false,
@@ -1758,6 +1825,357 @@ export async function acceptTradeZeroLocate(params: {
   } finally {
     endActiveAccept(key);
   }
+}
+
+/**
+ * Runs the short-locate cancel (decline) flow:
+ * validate quoteReqId -> binding check -> quote ownership & generation check
+ * -> reserve the quote's decision slot with an action='cancel' row (the database refuses it when an
+ * accept attempt is reserved, so the cancel is never sent in that case) -> send DELETE cancel via relay -> confirm real outcome via
+ * coalesced history polling (never treats TradeZero's 200 acknowledgement as the outcome).
+ */
+export async function cancelTradeZeroLocate(params: {
+  connection: BoundConnection;
+  claimedAccountId: string | null | undefined;
+  claimedGeneration: string | null | undefined;
+  quoteReqId: unknown;
+  sealTracker: SealTracker;
+  deps?: LocateOrchestrationDeps;
+}): Promise<LocateCancelResult> {
+  const { connection, sealTracker } = params;
+  const deps = params.deps ?? {};
+  const logStore = deps.logStore ?? defaultTradeZeroLocateLogStore;
+  const relayOptions = deps.relayOptions ?? (deps.config ? { config: deps.config } : {});
+  const cancelOffer = deps.cancelOffer ?? cancelTradeZeroLocateOffer;
+  const now = deps.now ?? Date.now;
+  const sleep = deps.sleep ?? defaultSleep;
+
+  const valid = validateLocateCancelInput({ quoteReqId: params.quoteReqId });
+  if (!valid.ok) {
+    return { ok: false, httpStatus: 400, outcome: "not_sent", error: valid.code, message: valid.message };
+  }
+  const { quoteReqId } = valid;
+
+  const binding = verifyConnectionBinding(connection, {
+    accountId: params.claimedAccountId,
+    generation: params.claimedGeneration,
+  });
+  if (!binding.ok) {
+    return { ok: false, httpStatus: 409, outcome: "not_sent", error: binding.code, message: binding.message };
+  }
+
+  const owned = await logStore.findQuote({
+    userId: connection.userId,
+    accountId: connection.accountId,
+    quoteReqId,
+  });
+  if (owned.status === "unavailable") {
+    return {
+      ok: false,
+      httpStatus: 503,
+      outcome: "not_sent",
+      error: "locate_log_unavailable",
+      message: LOCATE_CANCEL_LOG_UNAVAILABLE_MESSAGE,
+    };
+  }
+  if (owned.status === "none") {
+    return {
+      ok: false,
+      httpStatus: 404,
+      outcome: "not_sent",
+      error: "quote_not_found",
+      message: "Locate quote not found for this account.",
+    };
+  }
+
+  if (owned.row.generation !== connection.generation) {
+    return {
+      ok: false,
+      httpStatus: 409,
+      outcome: "not_sent",
+      error: "account_mismatch",
+      message: ACCOUNT_MISMATCH_MESSAGE,
+    };
+  }
+
+  // Reserve the quote's single decision slot for this decline BEFORE any relay call. The database
+  // (one unique index shared by accept and cancel rows) refuses it when an accept attempt is reserved.
+  const reservation = await logStore.reserveCancel({
+    userId: connection.userId,
+    accountId: connection.accountId,
+    generation: connection.generation,
+    quoteReqId,
+    symbol: owned.row.symbol,
+    quantity: owned.row.quantity,
+  });
+  if (reservation.status === "unavailable") {
+    return {
+      ok: false,
+      httpStatus: 503,
+      outcome: "not_sent",
+      error: "locate_log_unavailable",
+      message: LOCATE_CANCEL_LOG_UNAVAILABLE_MESSAGE,
+    };
+  }
+  if (reservation.status === "accept_attempted") {
+    // Never send a decline once an accept attempt exists. Only a confirmed Filled accept may be
+    // called "already accepted"; an accept still in flight or unconfirmed gets neutral wording.
+    const acceptFilled = reservation.acceptStatus === "filled";
+    return {
+      ok: false,
+      httpStatus: 409,
+      outcome: "not_sent",
+      error: acceptFilled ? "already_accepted" : "accept_attempted",
+      message: acceptFilled ? LOCATE_CANCEL_ALREADY_ACCEPTED_MESSAGE : LOCATE_CANCEL_ACCEPT_ATTEMPTED_MESSAGE,
+    };
+  }
+  if (reservation.status === "in_progress") {
+    return {
+      ok: false,
+      httpStatus: 409,
+      outcome: "not_sent",
+      error: "decline_in_progress",
+      message: LOCATE_CANCEL_IN_PROGRESS_MESSAGE,
+      canAccept: false,
+    };
+  }
+  const cancelRowId = reservation.id;
+  // The decline row keeps the decision slot unless THIS request created it and it provably never
+  // reached TradeZero. A repeat decline reuses an earlier row and must never release it.
+  const saveCancelOutcome = (patch: UpdateLocateLogPatch) => {
+    const resultStatus = patch.resultStatus === "not_sent" && reservation.repeat ? "repeat_not_sent" : patch.resultStatus;
+    return logStore.updateLog(cancelRowId, { ...patch, resultStatus });
+  };
+  // Accept stays possible only when this request's own row is released as not_sent and the write worked.
+  const releaseCancelSlot = async (patch: Omit<UpdateLocateLogPatch, "resultStatus">): Promise<boolean> => {
+    const saved = await saveCancelOutcome({ ...patch, resultStatus: "not_sent" });
+    return !reservation.repeat && saved === "saved";
+  };
+
+  const cancelSentAtMs = now();
+  const cancelSentSeq = nextHistorySeq();
+  const cancelRes = await cancelOffer(
+    {
+      sealed: sealTracker.currentSealed(),
+      accountId: connection.accountId,
+      quoteReqID: quoteReqId,
+    },
+    relayOptions,
+  );
+  await sealTracker.persistFromResult(cancelRes, "locate_cancel_send_seal_save");
+
+  const confirmCancelViaHistory = async (label: string): Promise<LocateCancelResult> => {
+    const intervalMs = deps.confirmIntervalMs ?? LOCATE_CONFIRM_INTERVAL_MS;
+    const budgetMs = deps.confirmBudgetMs ?? LOCATE_CONFIRM_BUDGET_MS;
+    const maxAttempts =
+      deps.confirmMaxAttempts ??
+      (intervalMs > 0 ? Math.max(1, Math.floor(budgetMs / intervalMs) + 1) : 4);
+    const deadline = cancelSentAtMs + budgetMs;
+
+    let nextAllowedAt = cancelSentAtMs + intervalMs;
+    let attempts = 0;
+
+    while (attempts < maxAttempts) {
+      const currentNow = now();
+      const waitMs = nextAllowedAt - currentNow;
+      if (waitMs > 0) {
+        if (currentNow + waitMs > deadline) break;
+        await sleep(waitMs);
+      } else if (attempts > 0 && currentNow > deadline) {
+        break;
+      }
+
+      const attemptStart = now();
+      attempts += 1;
+      nextAllowedAt = attemptStart + intervalMs;
+
+      const histRes = await readCoalescedLocateHistory({
+        connection,
+        sealTracker,
+        deps,
+        afterSeq: cancelSentSeq,
+        minStartedAtMs: cancelSentAtMs,
+        sealOutcome: `${label}_${attempts}`,
+      });
+      if (!histRes.ok) {
+        if (histRes.reconnect) {
+          await sealTracker.markReconnect(histRes, `${label}_reconnect`);
+          await saveCancelOutcome({
+            resultStatus: "not_confirmed",
+            resultText: LOCATE_CANCEL_UNCONFIRMED_MESSAGE,
+            httpStatus: 401,
+          });
+          return {
+            ok: false,
+            httpStatus: 401,
+            reconnect: true,
+            outcome: "not_confirmed",
+            error: "reconnect_required",
+            message: LOCATE_CANCEL_UNCONFIRMED_MESSAGE,
+            canAccept: false,
+          };
+        }
+        continue;
+      }
+
+      const mapped = mapLocateHistoryForQuote(histRes.data, quoteReqId, {
+        fallbackQuantity: owned.row.quantity,
+      });
+      if (mapped.offers.length === 0) continue;
+
+      if (mapped.offers.some((r) => r.status === "filled")) {
+        await saveCancelOutcome({
+          resultStatus: "filled",
+          resultText: LOCATE_CANCEL_ALREADY_ACCEPTED_MESSAGE,
+          httpStatus: 409,
+        });
+        return {
+          ok: false,
+          httpStatus: 409,
+          outcome: "already_accepted",
+          error: "already_accepted",
+          offerStatus: "filled",
+          offers: mapped.offers,
+          message: LOCATE_CANCEL_ALREADY_ACCEPTED_MESSAGE,
+        };
+      }
+
+      if (mapped.offers.some((r) => r.status === "offered" || r.status === "pending")) {
+        continue;
+      }
+
+      if (mapped.offers.some((r) => r.status === "canceled")) {
+        const canceledText = mapped.offers.find((r) => r.status === "canceled")?.text ?? "Quote canceled.";
+        await saveCancelOutcome({
+          resultStatus: "canceled",
+          resultText: canceledText,
+          httpStatus: 200,
+        });
+        return {
+          ok: true,
+          httpStatus: 200,
+          status: "canceled",
+          quoteReqId,
+          offers: mapped.offers,
+        };
+      }
+
+      if (mapped.offers.some((r) => r.status === "expired")) {
+        await saveCancelOutcome({
+          resultStatus: "expired",
+          resultText: "Offer expired before cancel.",
+          httpStatus: 200,
+        });
+        return {
+          ok: true,
+          httpStatus: 200,
+          status: "expired",
+          quoteReqId,
+          offers: mapped.offers,
+        };
+      }
+
+      if (mapped.offers.some((r) => r.status === "rejected")) {
+        const rejText = mapped.offers.find((r) => r.status === "rejected")?.text ?? "Offer rejected.";
+        await saveCancelOutcome({
+          resultStatus: "rejected",
+          resultText: rejText,
+          httpStatus: 200,
+        });
+        return {
+          ok: true,
+          httpStatus: 200,
+          status: "rejected",
+          quoteReqId,
+          offers: mapped.offers,
+        };
+      }
+    }
+
+    await saveCancelOutcome({
+      resultStatus: "not_confirmed",
+      resultText: LOCATE_CANCEL_UNCONFIRMED_MESSAGE,
+      httpStatus: 504,
+    });
+    return {
+      ok: false,
+      httpStatus: 504,
+      outcome: "not_confirmed",
+      error: "not_confirmed",
+      message: LOCATE_CANCEL_UNCONFIRMED_MESSAGE,
+      canAccept: false,
+    };
+  };
+
+  if (cancelRes.ok) {
+    return confirmCancelViaHistory("locate_cancel_confirm");
+  }
+
+  if (cancelRes.uncertain) {
+    await saveCancelOutcome({
+      resultStatus: "uncertain",
+      resultText: "Locate cancel outcome uncertain; checking history.",
+      httpStatus: 0,
+    });
+    return confirmCancelViaHistory("locate_cancel_uncertain_confirm");
+  }
+
+  if (isRelayNotSent(cancelRes)) {
+    const httpStatus = mapTradeFailureStatus(cancelRes);
+    if ("reconnect" in cancelRes && cancelRes.reconnect) {
+      await sealTracker.markReconnect(cancelRes, "locate_cancel_send_reconnect");
+    }
+    const canAccept = await releaseCancelSlot({ resultText: LOCATE_CANCEL_FAILED_MESSAGE, httpStatus });
+    return {
+      ok: false,
+      httpStatus,
+      outcome: "not_sent",
+      canAccept,
+      ...("reconnect" in cancelRes && cancelRes.reconnect ? { reconnect: true as const } : {}),
+      ...("liveTradingOff" in cancelRes && cancelRes.liveTradingOff ? { liveTradingOff: true as const } : {}),
+      error:
+        "reconnect" in cancelRes && cancelRes.reconnect
+          ? "reconnect_required"
+          : "liveTradingOff" in cancelRes && cancelRes.liveTradingOff
+            ? "live_trading_off"
+            : cancelRes.error || "not_sent",
+      message: canAccept ? LOCATE_CANCEL_FAILED_MESSAGE : LOCATE_CANCEL_UNCONFIRMED_MESSAGE,
+    };
+  }
+
+  const httpStatus = mapTradeFailureStatus(cancelRes);
+  const is429 = httpStatus === 429;
+  const logText =
+    cancelRes.text ||
+    (is429
+      ? "Rate limited by TradeZero."
+      : "TradeZero declined the locate cancel request.");
+
+  // A definite 4xx answer from TradeZero means the decline did not take effect: release the decision
+  // slot (not_sent) so Accept works again. Anything else here (for example a 200 whose acknowledgement
+  // flag was false) is not definite, so the slot stays held.
+  const tzStatus = typeof cancelRes.status === "number" ? cancelRes.status : 0;
+  const definiteRefusal = tzStatus >= 400 && tzStatus < 500;
+  let canAccept = false;
+  if (definiteRefusal) {
+    canAccept = await releaseCancelSlot({ resultText: `Refused by TradeZero (${tzStatus}): ${logText}`, httpStatus: tzStatus });
+  } else {
+    await saveCancelOutcome({
+      resultStatus: cancelRes.error && cancelRes.error !== "not_sent" ? cancelRes.error : "rejected",
+      resultText: logText,
+      httpStatus: cancelRes.status ?? httpStatus,
+    });
+  }
+
+  return {
+    ok: false,
+    httpStatus,
+    outcome: "rejected",
+    ...(is429 ? { rateLimited: true as const } : {}),
+    error: is429 ? "rate_limited" : cancelRes.error || "rejected",
+    message: canAccept ? LOCATE_CANCEL_REFUSED_MESSAGE : LOCATE_CANCEL_UNCONFIRMED_MESSAGE,
+    canAccept,
+  };
 }
 
 /**

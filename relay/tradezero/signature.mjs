@@ -8,7 +8,12 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const MAX_CLOCK_SKEW_MS = 60_000;
 export const NONCE_TTL_MS = 120_000;
-export const MAX_NONCE_ENTRIES = 10_000;
+// With the desk open to members, 10,000 per 2 minutes (about 83 requests a second) was a ceiling one
+// busy tab could reach, and a full store refuses everyone (cancels included). 100,000 is about 833 a
+// second. Memory: a full store of 22-character nonces measured about 9 MB of heap (about 90 bytes
+// an entry) in Node, on the relay's 256 MB machine. Replay protection is unchanged: a
+// nonce inside its window is still never evicted.
+export const MAX_NONCE_ENTRIES = 100_000;
 const UNIX_MS_RE = /^\d{10,16}$/;
 const NONCE_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const HEX_SIG_RE = /^[0-9a-f]{64}$/;

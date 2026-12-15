@@ -734,18 +734,22 @@ export type StudioWatchSession = {
   disconnect: () => Promise<void>;
 };
 
+export type StudioAdaptiveStreamOption = boolean | { pixelDensity?: "screen" | number; pauseVideoInBackground?: boolean };
+
 export async function connectStudioWatchSession(opts: {
   url: string;
   token: string;
   micAudioEl: HTMLAudioElement | null;
   screenAudioEl: HTMLAudioElement | null;
   initialVolume: number;
+  adaptiveStream?: StudioAdaptiveStreamOption;
+  signal?: AbortSignal;
   callbacks: StudioWatchCallbacks;
 }): Promise<StudioWatchSession> {
-  const { url, token, micAudioEl, screenAudioEl, callbacks } = opts;
+  const { url, token, micAudioEl, screenAudioEl, callbacks, signal } = opts;
 
   const room = new Room({
-    adaptiveStream: true,
+    adaptiveStream: opts.adaptiveStream ?? true,
     dynacast: false,
     disconnectOnPageLeave: true,
   });
@@ -939,13 +943,29 @@ export async function connectStudioWatchSession(opts: {
       callbacks.onAudioPlaybackBlocked(!room.canPlaybackAudio);
     });
 
+  const abandon = () => {
+    detachAudio();
+    void room.disconnect(true);
+  };
+  if (signal) {
+    if (signal.aborted) throw new Error("closed");
+    signal.addEventListener("abort", abandon, { once: true });
+  }
+
   callbacks.onConnectionState("connecting");
   try {
     await room.connect(url, token, { autoSubscribe: true });
   } catch (err) {
+    signal?.removeEventListener("abort", abandon);
     callbacks.onConnectionState("disconnected");
     void room.disconnect();
     throw err;
+  }
+  signal?.removeEventListener("abort", abandon);
+  if (signal?.aborted) {
+    detachAudio();
+    void room.disconnect(true);
+    throw new Error("closed");
   }
 
   callbacks.onConnectionState("connected");

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   acceptTradeZeroLocateOffer,
+  cancelTradeZeroLocateOffer,
   readTradeZeroEasyToBorrow,
   readTradeZeroLocateHistory,
   readTradeZeroLocateInventory,
@@ -327,5 +328,73 @@ describe("lib/tradeZeroRelay locate helpers", () => {
       { config: CFG, fetchImpl: mockJsonFetch({ ok: false, status: 429, error: "rate_limited", text: "Daily limit" }) as never },
     );
     expect(r429).toEqual({ ok: false, retry: true, status: 429, error: "rate_limited", text: "Daily limit" });
+  });
+
+  it("routes cancelTradeZeroLocateOffer through /trade and enforces locateCancelSent ack flags and uncertain outcomes", async () => {
+    // True / "true" -> ok
+    for (const flag of [true, "true"]) {
+      const f = mockJsonFetch({ ok: true, status: 200, data: { locateCancelSent: flag } });
+      const res = await cancelTradeZeroLocateOffer(
+        { sealed: "s-1", accountId: "2TZ35309", quoteReqID: "q-cancel-1" },
+        { config: CFG, fetchImpl: f as never },
+      );
+      expect(res).toEqual({ ok: true, status: 200, data: { locateCancelSent: flag } });
+      expect(JSON.parse(String(f.mock.calls[0]?.[1]?.body))).toEqual({
+        action: "locateCancel",
+        sealed: "s-1",
+        accountId: "2TZ35309",
+        cancel: { accountId: "2TZ35309", quoteReqID: "q-cancel-1" },
+      });
+    }
+
+    // False / "false" -> ok: false (locate_rejected)
+    for (const flag of [false, "false"]) {
+      const f = mockJsonFetch({
+        ok: true,
+        status: 200,
+        data: { locateCancelSent: flag, message: "Cancel rejected" },
+      });
+      const res = await cancelTradeZeroLocateOffer(
+        { sealed: "s-1", accountId: "2TZ35309", quoteReqID: "q-cancel-1" },
+        { config: CFG, fetchImpl: f as never },
+      );
+      expect(res).toEqual({
+        ok: false,
+        retry: false,
+        status: 200,
+        error: "locate_rejected",
+        text: "Cancel rejected",
+      });
+    }
+
+    // Missing ack flag -> uncertain: true with quoteReqID and NO clientOrderId
+    const cMissing = await cancelTradeZeroLocateOffer(
+      { sealed: "s-1", accountId: "2TZ35309", quoteReqID: "q-cancel-miss" },
+      { config: CFG, fetchImpl: mockJsonFetch({ ok: true, status: 200, data: {} }) as never },
+    );
+    expect(cMissing).toEqual({
+      ok: false,
+      uncertain: true,
+      quoteReqID: "q-cancel-miss",
+      status: 0,
+      error: "locate_missing_ack",
+    });
+    expect("clientOrderId" in cMissing).toBe(false);
+
+    // Network drop -> uncertain with quoteReqID
+    const netDrop = vi.fn(async () => {
+      throw new Error("timeout");
+    });
+    const cDrop = await cancelTradeZeroLocateOffer(
+      { sealed: "s-1", accountId: "2TZ35309", quoteReqID: "q-cancel-net" },
+      { config: CFG, fetchImpl: netDrop as never },
+    );
+    expect(cDrop).toEqual({
+      ok: false,
+      uncertain: true,
+      quoteReqID: "q-cancel-net",
+      status: 0,
+      error: "relay_unreachable",
+    });
   });
 });

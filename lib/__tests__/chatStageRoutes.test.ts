@@ -1313,6 +1313,23 @@ describe("#620 Studio status, on-screen, and token route matrix", () => {
     });
   });
 
+  it("a Dual/Quad/Six video card's status read and the watch token agree: a room where the Studio is live but not open to members is never reported as studio and gives a member no token", async () => {
+    mocks.lk.ingresses = live(false);
+    mocks.lk.studioHost.set("studio-main", { live: "1", startedAt: "1765465200000" });
+    mocks.lk.studioHost.set("studio-social", { live: "1", startedAt: "1765465200000" });
+    process.env.CHAT_STUDIO_MEMBER_ROOMS = "main";
+    forgetStageState();
+    forgetStudioLive();
+    mocks.auth.mockResolvedValue(member());
+
+    const multi = await (await status(get("/api/chat/stage/status?rooms=main,social&fresh=1"))).json();
+    expect(multi).toEqual({ states: { main: "waiting", social: "waiting" }, video: true, studio: ["main"] });
+    // The card plays only for a room listed in `studio`; the token route refuses the other room too.
+    const refused = await studioTokenPost(post("/api/chat/studio/token", { room: "social", role: "watch", seat: 2 }));
+    expect(refused.status).toBe(404);
+    expect(await refused.json()).toEqual({ error: "not_found" });
+  });
+
   it("writes on-screen metadata to studio-<slug> only when Studio is live or studio-<slug> exists (never creates empty room on StreamYard-only)", async () => {
     process.env.CHAT_STUDIO_MEMBER_ROOMS = "main";
     mocks.auth.mockResolvedValue(admin());

@@ -12,6 +12,7 @@ import {
   verifyTradeZeroStateCookie,
 } from "@/lib/tradeZeroConnect";
 import { invalidateTradeZeroDeskCache } from "@/lib/tradeZeroDesk";
+import { tradingDeskSlowDown } from "@/lib/tradeZeroRateGuard";
 import { exchangeTradeZeroCode } from "@/lib/tradeZeroRelay";
 import { upsertTradeZeroConnection } from "@/lib/tradeZeroStore";
 
@@ -87,6 +88,11 @@ export async function GET(request: NextRequest) {
       "Please sign in to Rob Booker Chat before connecting a TradeZero account. Nothing was saved.",
       403,
     );
+  }
+
+  // Flood protection (lib/tradeZeroRateGuard.ts): the code exchange below is a relay call.
+  if (tradingDeskSlowDown(auth.user.id)) {
+    return renderStatusPage("Too many requests at once", "Try again in a moment. Nothing was saved.", 429);
   }
 
   const params = request.nextUrl.searchParams;

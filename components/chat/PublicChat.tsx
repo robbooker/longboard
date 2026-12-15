@@ -124,6 +124,7 @@ import { useChatTheme } from "./room/useChatTheme";
 import { useOffline } from "./room/useOffline";
 import { useRoomPresence } from "./room/useRoomPresence";
 import RoomQuickSwitcher, { publishDmList } from "./room/RoomQuickSwitcher";
+import type { GoLiveScheduleInput } from "@/lib/chatWebinarSchedule";
 import RoomNav from "./room/RoomNav";
 import type { ChatAppId } from "@/lib/chatApps";
 import { BALLOONS_PAGE, CROSSWORD_PAGE, FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, NEW_CHAT_PAGE, NEWS_FEED_PAGE, READER_PAGE, SUPERSTAR_PAGE, TRADING_DESK_PAGE, useChatPages, WAITING_CHAT_PAGES, type OpenChatPage } from "./hooks/useChatPages";
@@ -183,7 +184,7 @@ const ChatGainersTable = dynamic(() => import("./ChatGainersTable"), { ssr: fals
 const ChatNewsFeed = dynamic(() => import("./ChatNewsFeed"), { ssr: false });
 // #385: the Reader's library (the books open full screen at /reader/<id>).
 const ReaderLibrary = dynamic(() => import("../reader/ReaderLibrary"), { ssr: false });
-// #468: the Trading Desk (owner only), downloaded only when it opens.
+// #468: the Trading Desk (whoever the server lists it for), downloaded only when it opens.
 const TradingDesk = dynamic(() => import("./tradingDesk/TradingDesk"), { ssr: false });
 // #528: Gainer Balloons; its 3D scene (three.js) is a further download made only once it is open.
 const GainerBalloons = dynamic(() => import("./balloons/GainerBalloons"), { ssr: false });
@@ -333,6 +334,8 @@ export type PublicChatProps = {
   studioHost?: boolean;
   /** Rooms whose members can watch the Studio (the Go live list opens the Studio only for these). */
   studioMemberRooms?: readonly ChatRoom[];
+  /** Admin-only real webinar schedule for the sidebar Go live list; undefined for members or on DB fallback. */
+  goLiveSchedule?: GoLiveScheduleInput;
   room: ChatRoom;
   popout: boolean;
   fontVariableClass: string;
@@ -374,6 +377,7 @@ function PublicChatContent({
   stageVideo = false,
   studioHost = false,
   studioMemberRooms,
+  goLiveSchedule,
   apps,
   developerAccess = false,
   canUseDms = true,
@@ -3060,6 +3064,7 @@ function PublicChatContent({
             stageVideo={stageVideo}
             studioHost={studioHost}
             studioMemberRooms={studioMemberRooms}
+            goLiveSchedule={goLiveSchedule}
             canLinkShortScout={canLinkShortScout}
             hasShortScoutSignIn={hasShortScoutSignIn}
             roomCounts={roomBadges}
@@ -3135,6 +3140,7 @@ function PublicChatContent({
               activityData={activity.data}
               activityError={activity.error}
               readActivity={activity.read}
+              canAccessSuperstar={!pane && !!accountId && !!member && !!apps?.includes("superstar")}
               isOwner={isOwner}
               // #509: no preview on a phone (starting a broadcast is done on a computer).
               onGoLive={stageAdmin && !stagePhone ? goLive : undefined}
@@ -4297,6 +4303,11 @@ export default function PublicChat(props: PublicChatProps) {
     )
       hidden.parentNode!.insertBefore(shown, hidden);
   }, [shownView, keptView]);
+  const canAccessSuperstar = !props.pane && !!props.accountId && !!member && !!props.apps?.includes("superstar");
+  const openSuperstarPage = useCallback(() => {
+    helperActionsRef.current?.closeSearch();
+    openChatPage(SUPERSTAR_PAGE);
+  }, [openChatPage]);
   const helperContext = useMemo<HelperActionContext>(
     () => ({
       allowedRooms: currentRooms ?? [],
@@ -4305,6 +4316,7 @@ export default function PublicChat(props: PublicChatProps) {
       hasAccount: Boolean(props.accountId),
       hasMember: Boolean(member),
       showFaq,
+      canAccessSuperstar,
       openView: (view, path) => {
         if (view === "single") chooseDualView(false);
         else if (view === "dual") chooseDualView(true);
@@ -4383,7 +4395,7 @@ export default function PublicChat(props: PublicChatProps) {
         return true;
       },
     }),
-    [currentRooms, props.popout, props.accountId, member, showFaq, setTheme, navigate, openChatPage],
+    [currentRooms, props.popout, props.accountId, member, showFaq, canAccessSuperstar, setTheme, navigate, openChatPage],
   );
   const realtime =
     !props.serverSession &&
@@ -4413,12 +4425,15 @@ export default function PublicChat(props: PublicChatProps) {
                   <ChatToasts
                     key={member.id}
                     memberId={member.id}
+                    accountId={props.accountId}
                     currentRoom={dmView !== null || mobileNavOpen || chatPage !== null ? null : room}
                     currentDmId={dmView !== null ? dmConversationId : null}
                     allowedRooms={currentRooms}
+                    canAccessSuperstar={canAccessSuperstar}
                     onOpenMention={openChatMentionTarget}
                     onOpenDm={openChatDmTarget}
                     onOpenStage={openChatStageTarget}
+                    onOpenSuperstar={openSuperstarPage}
                   />
                 )}
                 {helperEnabled && helperMounted && (

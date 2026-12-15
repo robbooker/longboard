@@ -187,16 +187,16 @@ describe("#469 GET /api/chat/trading-desk: real snapshot or sample", () => {
     }
   });
 
-  it("#617 serves the sample desk (never the owner's stored snapshot) to a non-owner admin with no connection, while still serving the snapshot to the owner", async () => {
+  it("#617 serves an empty desk (never the sample or the owner's stored snapshot) to a non-owner admin with no connection, while still serving the snapshot to the owner", async () => {
     await post(snapshot());
 
-    // Non-owner admin with a snapshot saved and no TradeZero connection -> 200 with sample desk, no snapshot data
+    // Non-owner admin with a snapshot saved and no TradeZero connection -> 200 with an empty desk, no sample and no snapshot data
     auth.mockResolvedValue(otherAdmin);
     const adminRes = await GET();
     expect(adminRes.status).toBe(200);
     const adminBody = await adminRes.json();
-    expect(adminBody.desk.sample).toBe(true);
-    expect(adminBody.tradezero).toMatchObject({ connected: false, status: "disconnected", source: "sample" });
+    expect(adminBody.desk).toMatchObject({ sample: false, positions: [], orders: [], doneOrders: [], activity: [], account: { equity: null, buyingPower: null, dayPnl: null } });
+    expect(adminBody.tradezero).toMatchObject({ connected: false, status: "disconnected", source: "none" });
     const serialized = JSON.stringify(adminBody);
     expect(serialized).not.toContain("ABCD");
     expect(serialized).not.toContain("o-1");

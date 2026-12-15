@@ -745,7 +745,7 @@ export default function SuperstarShorts({ compact = false, visible = true }: Sup
 
       {state.kind === "denied" && (
         <p className={styles.stateMessage} role="alert">
-          Admin access is required to view Superstar Shorts.
+          Superstar Shorts is not available for this account.
         </p>
       )}
 

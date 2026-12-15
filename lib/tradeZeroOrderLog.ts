@@ -1188,3 +1188,46 @@ export async function findTradeZeroPlaceLogRow(
     return { status: "unavailable" };
   }
 }
+
+const APP_PLACED_ID_RE = /^[A-Za-z0-9-]{1,64}$/;
+/** At most this many open-order ids are looked up at once (the rest show a dash). */
+const APP_PLACED_MAX_IDS = 200;
+
+/**
+ * Which of these TradeZero order ids this app placed for this member on this account (a `place`
+ * row in their own order log, by our id or by the id TradeZero gave back). The desk uses it to
+ * label an order "You"; anything not found here was placed somewhere else and shows a dash.
+ * One read, by the member's own user id. Returns an empty set when the log can't be read.
+ */
+export async function findTradeZeroAppPlacedOrderIds(
+  userId: string,
+  scope: { accountId: string; env: TradeZeroEnv },
+  orderIds: ReadonlyArray<string>,
+  db: SupabaseClient | null = createChatAdminClient(),
+): Promise<Set<string>> {
+  const found = new Set<string>();
+  const ids = [...new Set(orderIds.filter((id) => typeof id === "string" && APP_PLACED_ID_RE.test(id)))].slice(0, APP_PLACED_MAX_IDS);
+  if (!db || ids.length === 0 || !scope?.accountId) return found;
+  try {
+    const list = ids.join(",");
+    const { data, error } = await db
+      .from(TABLE)
+      .select("client_order_id, tz_client_order_id")
+      .eq("user_id", userId)
+      .eq("action", "place")
+      .eq("account_id", scope.accountId)
+      .eq("env", scope.env)
+      .or(`client_order_id.in.(${list}),tz_client_order_id.in.(${list})`)
+      .limit(APP_PLACED_MAX_IDS * 2);
+    if (error || !Array.isArray(data)) return found;
+    const wanted = new Set(ids);
+    for (const row of data as Array<Record<string, unknown>>) {
+      for (const value of [row.client_order_id, row.tz_client_order_id]) {
+        if (typeof value === "string" && wanted.has(value)) found.add(value);
+      }
+    }
+    return found;
+  } catch {
+    return found;
+  }
+}

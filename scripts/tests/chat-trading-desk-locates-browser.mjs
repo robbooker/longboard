@@ -175,6 +175,7 @@ try {
       },
     }),
     acceptHandler: async () => ({ status: 200, body: { ok: true, status: 'accepted' } }),
+    cancelHandler: async () => ({ status: 200, body: { ok: true, status: 'canceled', quoteReqId: 'rbl-0', offers: [] } }),
     allRequests: [],
     pageRequests: [],
   };
@@ -221,6 +222,10 @@ try {
     }
     if (url.pathname === '/api/trading-desk/tradezero/locates/accept') {
       const out = await state.acceptHandler(parsedBody);
+      return replyJson(out.status ?? 200, out.body);
+    }
+    if (url.pathname === '/api/trading-desk/tradezero/locates/cancel') {
+      const out = await state.cancelHandler(parsedBody);
       return replyJson(out.status ?? 200, out.body);
     }
     return replyJson(404, { error: 'unmocked_route' });
@@ -908,7 +913,563 @@ try {
   await p.click('[data-locates-accepted-dismiss]');
   await p.waitForFunction(() => document.querySelector('[data-locates-accepted]') === null);
 
-  // Final assertion over ALL recorded desktop requests across scenarios 1-11.
+  // Remount LocatesPanel for Decline scenarios 11b-11e.
+  state.desk = makeDeskPayload({ accountType: 'Live', canLocate: true, accountId: 'TZ-LIVE-1', generation: 'gen-live-2' });
+  await triggerDeskRefresh();
+  await p.waitForSelector('[data-desk-locates]', { timeout: 5000 });
+
+  // A small stand-in for TradeZero behind the mocked routes for the Decline scenarios: it records
+  // every cancel and accept that the (mocked) server would pass on, and remembers which quotes were
+  // declined so a later Accept is answered the way the real server answers it (409 already_declined,
+  // never passed on). The real server + relay + database version of this proof is in
+  // lib/__tests__/tradeZeroLocateDeclineStack.test.ts.
+  const fakeTz = { cancels: [], accepts: [], declined: new Set() };
+  const offerRow = (id, status, rawStatus, extra = {}) => ({
+    id,
+    kind: 'Locate',
+    rawLocateType: 2,
+    status,
+    rawStatus,
+    pricePerShare: 0.04,
+    totalCost: 8,
+    quantity: 200,
+    text: null,
+    ...extra,
+  });
+  const liveOffers = (quoteReqId, symbol, offers) => async () => ({
+    status: 200,
+    body: { ok: true, quoteReqId, symbol, quantity: 200, state: 'offered', keepPolling: false, hasPendingSibling: false, offers },
+  });
+  const quoted = (quoteReqId) => async (body) => ({
+    status: 200,
+    body: { ok: true, kind: 'quoted', quoteReqId, symbol: body.symbol, quantity: body.quantity },
+  });
+  const pageText = () => p.$eval('[data-desk-locates]', (el) => el.textContent);
+  // Optional pictures for review (LOCATES_SHOTS_DIR=...): the Locates panel in the chat's own dark
+  // and light colours (values from components/chat/PublicChat.module.css). Off in normal runs.
+  const SHOT_PALETTES = {
+    dark: '--chat-bg:#07110d;--chat-panel:#0d1914;--chat-panel-raised:#13231b;--chat-line:#284236;--chat-text:#edf5f0;--chat-muted:#8ba297;--chat-dim:#587066;--chat-palm:#65d68a;--chat-palm-soft:rgba(101,214,138,0.12);--chat-success:#38dfaf;--chat-error:#ff6a5e;',
+    light: '--chat-bg:#f2f7f3;--chat-panel:#ffffff;--chat-panel-raised:#edf4ef;--chat-line:#cfded4;--chat-text:#13231b;--chat-muted:#55695e;--chat-dim:#a0b1a7;--chat-palm:#1d7142;--chat-palm-soft:rgba(45,151,84,0.13);--chat-success:#087d68;--chat-error:#c73f35;',
+  };
+  const shots = async (name) => {
+    if (!process.env.LOCATES_SHOTS_DIR) return;
+    const scroll = await p.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
+    await p.evaluate(() => document.activeElement?.blur());
+    for (const [theme, vars] of Object.entries(SHOT_PALETTES)) {
+      const tag = await p.addStyleTag({
+        content: `[data-theme="dark"]{${vars}background:var(--chat-bg) !important;color:var(--chat-text) !important}body{background:var(--chat-bg)}`,
+      });
+      await (await p.$('[data-desk-locates]')).screenshot({ path: join(process.env.LOCATES_SHOTS_DIR, `${name}-${theme}.png`) });
+      await tag.evaluate((node) => node.remove());
+    }
+    await p.evaluate(({ x, y }) => window.scrollTo(x, y), scroll);
+  };
+
+  // 11b. Decline on a live Reg SHO pair: single Decline button, double click sends one request,
+  //      in-flight disables both buttons and shows "Declining...", canceled history shows
+  //      "Declined. Nothing was charged." and allows requesting a new quote.
+  const cancel11bArrived = deferred();
+  const cancel11bGate = deferred();
+  state.quoteHandler = async (body) => ({
+    status: 200,
+    body: { ok: true, kind: 'quoted', quoteReqId: 'rbl-q11b', symbol: body.symbol, quantity: body.quantity },
+  });
+  state.offersHandler = async () => ({
+    status: 200,
+    body: {
+      ok: true,
+      quoteReqId: 'rbl-q11b',
+      symbol: 'DCL',
+      quantity: 300,
+      state: 'offered',
+      keepPolling: false,
+      hasPendingSibling: false,
+      offers: [
+        {
+          id: 'rbl-q11b',
+          kind: 'PreBorrow',
+          rawLocateType: 3,
+          status: 'offered',
+          rawStatus: 65,
+          pricePerShare: 0.05,
+          totalCost: 15,
+          quantity: 300,
+          text: null,
+        },
+        {
+          id: 'rbl-q11b.SU',
+          kind: 'SingleUse',
+          rawLocateType: 4,
+          status: 'offered',
+          rawStatus: 65,
+          pricePerShare: 0.03,
+          totalCost: 9,
+          quantity: 300,
+          text: null,
+        },
+      ],
+    },
+  });
+  state.cancelHandler = async (body) => {
+    fakeTz.cancels.push(body.quoteReqId);
+    cancel11bArrived.resolve();
+    await cancel11bGate.promise;
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        status: 'canceled',
+        quoteReqId: 'rbl-q11b',
+        offers: [
+          {
+            id: 'rbl-q11b',
+            kind: 'PreBorrow',
+            rawLocateType: 3,
+            status: 'canceled',
+            rawStatus: 52,
+            pricePerShare: 0.05,
+            totalCost: 15,
+            quantity: 300,
+            text: 'Quote canceled.',
+          },
+          {
+            id: 'rbl-q11b.SU',
+            kind: 'SingleUse',
+            rawLocateType: 4,
+            status: 'canceled',
+            rawStatus: 52,
+            pricePerShare: 0.03,
+            totalCost: 9,
+            quantity: 300,
+            text: 'Quote canceled.',
+          },
+        ],
+      },
+    };
+  };
+  await setInput('[data-locates-symbol]', 'DCL');
+  await setInput('[data-locates-shares]', '300');
+  await p.click('[data-locates-quote]');
+  await p.waitForSelector('[data-locates-decline="rbl-q11b"]');
+  assert.equal((await p.$$('[data-locates-decline]')).length, 1, 'Reg SHO pair renders one Decline button');
+  assert.equal((await p.$$('[data-locates-accept]')).length, 2, 'Reg SHO pair keeps one Accept per row');
+  assert.equal(
+    await p.$eval('[data-locates-decline="rbl-q11b"]', (el) => el.textContent.trim()),
+    'Decline',
+  );
+  // Same size as Accept, and reachable by keyboard right after it.
+  const accept11bBox = await getBox('[data-locates-accept="rbl-q11b"]');
+  const decline11bBox = await getBox('[data-locates-decline="rbl-q11b"]');
+  assert.ok(Math.abs(accept11bBox.height - decline11bBox.height) <= 0.5, 'Decline is as tall as Accept');
+  assert.ok(decline11bBox.x >= accept11bBox.x + accept11bBox.width, 'Decline sits to the right of Accept');
+  await p.focus('[data-locates-accept="rbl-q11b"]');
+  await p.keyboard.press('Tab');
+  assert.equal(
+    await p.evaluate(() => document.activeElement?.getAttribute('data-locates-decline')),
+    'rbl-q11b',
+    'Tab from Accept lands on Decline',
+  );
+  await shots('desktop-offer-pair');
+  assert.equal(
+    await p.$eval('[data-locates-decline="rbl-q11b"]', (el) => el.getAttribute('aria-label')),
+    'Decline this locate offer for DCL',
+  );
+  await p.evaluate(() => {
+    const btn = document.querySelector('[data-locates-decline="rbl-q11b"]');
+    btn.click();
+    btn.click();
+  });
+  await cancel11bArrived.promise;
+  await p.waitForSelector('[data-locates-declining="rbl-q11b"]');
+  assert.equal(
+    await p.$eval('[data-locates-declining="rbl-q11b"]', (el) => el.textContent.trim()),
+    'Declining...',
+  );
+  assert.equal(
+    await p.$eval('[data-locates-accept="rbl-q11b"]', (el) => el.disabled),
+    true,
+    'Accept button disabled while declining',
+  );
+  assert.equal(
+    await p.$eval('[data-locates-decline="rbl-q11b"]', (el) => el.disabled),
+    true,
+    'Decline button disabled while declining',
+  );
+  await shots('desktop-declining');
+  cancel11bGate.resolve();
+  await p.waitForSelector('[data-locates-declined="rbl-q11b"]');
+  await shots('desktop-declined');
+  assert.match(
+    await p.$eval('[data-locates-offer="rbl-q11b"]', (el) => el.textContent),
+    /Declined\. Nothing was charged\./,
+  );
+  assert.equal((await p.$$('[data-locates-declined]')).length, 2, 'both rows of the pair read as declined');
+  assert.equal(await p.$('[data-locates-error]'), null, 'no error banner after a clean decline');
+  assert.equal(await p.$('[data-locates-accepted]'), null, 'a decline never shows the accepted notice');
+  assert.doesNotMatch(await pageText(), /locateCancelSent/, 'the raw acknowledgement is never shown');
+  assert.equal(await p.$('[data-locates-decline]'), null, 'Decline button removed after canceled');
+  assert.equal(await p.$('[data-locates-accept]'), null, 'Accept buttons removed after canceled');
+  assert.equal(
+    await p.$eval('[data-locates-quote]', (el) => el.disabled),
+    false,
+    'Member can request a new quote after declining',
+  );
+
+  // 11c. Decline after expiry -> existing expired wording (no declined text, no error banner).
+  state.quoteHandler = async (body) => ({
+    status: 200,
+    body: { ok: true, kind: 'quoted', quoteReqId: 'rbl-q11c', symbol: body.symbol, quantity: body.quantity },
+  });
+  state.offersHandler = async () => ({
+    status: 200,
+    body: {
+      ok: true,
+      quoteReqId: 'rbl-q11c',
+      symbol: 'EXP',
+      quantity: 200,
+      state: 'offered',
+      keepPolling: false,
+      hasPendingSibling: false,
+      offers: [
+        {
+          id: 'rbl-q11c',
+          kind: 'Locate',
+          rawLocateType: 2,
+          status: 'offered',
+          rawStatus: 65,
+          pricePerShare: 0.04,
+          totalCost: 8,
+          quantity: 200,
+          text: null,
+        },
+      ],
+    },
+  });
+  state.cancelHandler = async (body) => {
+    fakeTz.cancels.push(body.quoteReqId);
+    return cancel11cReply;
+  };
+  const cancel11cReply = ({
+    status: 200,
+    body: {
+      ok: true,
+      status: 'expired',
+      quoteReqId: 'rbl-q11c',
+      offers: [
+        {
+          id: 'rbl-q11c',
+          kind: 'Locate',
+          rawLocateType: 2,
+          status: 'expired',
+          rawStatus: 67,
+          pricePerShare: 0.04,
+          totalCost: 8,
+          quantity: 200,
+          text: null,
+        },
+      ],
+    },
+  });
+  await setInput('[data-locates-symbol]', 'EXP');
+  await setInput('[data-locates-shares]', '200');
+  await p.click('[data-locates-quote]');
+  await p.waitForSelector('[data-locates-decline="rbl-q11c"]');
+  // Keyboard: focus Decline and press Enter (one request, no confirmation step).
+  await p.focus('[data-locates-decline="rbl-q11c"]');
+  await p.keyboard.press('Enter');
+  await p.waitForSelector('[data-locates-offer="rbl-q11c"] [data-locate-status="expired"]');
+  assert.equal(
+    await p.$eval('[data-locates-offer="rbl-q11c"] [data-locate-status="expired"]', (el) => el.textContent.trim()),
+    'Expired',
+  );
+  assert.equal(await p.$('[data-locates-declined="rbl-q11c"]'), null);
+  assert.equal(await p.$('[data-locates-error]'), null);
+  assert.doesNotMatch(await pageText(), /Nothing was charged/, 'an expired offer is not called declined');
+  assert.equal(await p.$('[data-locates-accept]'), null, 'no Accept on an expired offer');
+  assert.equal(await p.$('[data-locates-decline]'), null, 'no Decline on an expired offer');
+  assert.equal(fakeTz.cancels.filter((id) => id === 'rbl-q11c').length, 1, 'keyboard Enter sent one cancel');
+
+  // 11d. TradeZero definitely refused the decline (4xx): the server released the decision slot and
+  //      says Accept can still be sent, so both buttons come back with the "you can still accept" line.
+  state.quoteHandler = async (body) => ({
+    status: 200,
+    body: { ok: true, kind: 'quoted', quoteReqId: 'rbl-q11d', symbol: body.symbol, quantity: body.quantity },
+  });
+  state.offersHandler = async () => ({
+    status: 200,
+    body: {
+      ok: true,
+      quoteReqId: 'rbl-q11d',
+      symbol: 'FAIL',
+      quantity: 200,
+      state: 'offered',
+      keepPolling: false,
+      hasPendingSibling: false,
+      offers: [
+        {
+          id: 'rbl-q11d',
+          kind: 'Locate',
+          rawLocateType: 2,
+          status: 'offered',
+          rawStatus: 65,
+          pricePerShare: 0.04,
+          totalCost: 8,
+          quantity: 200,
+          text: null,
+        },
+      ],
+    },
+  });
+  let cancel11dFails = true;
+  state.cancelHandler = async (body) => {
+    fakeTz.cancels.push(body.quoteReqId);
+    if (cancel11dFails) {
+      return {
+        status: 400,
+        body: {
+          ok: false,
+          outcome: 'rejected',
+          error: 'bad_request',
+          canAccept: true,
+          message: 'Could not decline. You can still accept, or the offer expires by itself in 30 seconds.',
+        },
+      };
+    }
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        status: 'canceled',
+        quoteReqId: 'rbl-q11d',
+        offers: [offerRow('rbl-q11d', 'canceled', 52, { text: 'Quote canceled.' })],
+      },
+    };
+  };
+  await setInput('[data-locates-symbol]', 'FAIL');
+  await setInput('[data-locates-shares]', '200');
+  await p.click('[data-locates-quote]');
+  await p.waitForSelector('[data-locates-decline="rbl-q11d"]');
+  await p.click('[data-locates-decline="rbl-q11d"]');
+  await p.waitForSelector('[data-locates-error]');
+  assert.equal(
+    await p.$eval('[data-locates-error]', (el) => el.textContent.trim()),
+    'Could not decline. You can still accept, or the offer expires by itself in 30 seconds.',
+  );
+  assert.equal(
+    await p.$eval('[data-locates-decline="rbl-q11d"]', (el) => el.textContent.trim()),
+    'Decline',
+    'Decline keeps its plain label after a definite refusal',
+  );
+  await shots('desktop-decline-refused');
+  assert.equal(
+    await p.$eval('[data-locates-accept="rbl-q11d"]', (el) => el.disabled),
+    false,
+    'Accept button comes back enabled after cancel failure while offer is live',
+  );
+  assert.equal(
+    await p.$eval('[data-locates-decline="rbl-q11d"]', (el) => el.disabled),
+    false,
+    'Decline button comes back enabled after cancel failure while offer is live',
+  );
+  assert.equal(await p.$('[data-locates-declining]'), null, '"Declining..." is gone after the failure');
+  assert.doesNotMatch(await pageText(), /Nothing was charged/, 'a failed decline is not called declined');
+  // Declining again is allowed (no limit): the second try goes through and the failure line clears.
+  cancel11dFails = false;
+  await p.click('[data-locates-decline="rbl-q11d"]');
+  await p.waitForSelector('[data-locates-declined="rbl-q11d"]');
+  assert.equal(
+    await p.$eval('[data-locates-declined="rbl-q11d"]', (el) => el.textContent.trim()),
+    'Declined. Nothing was charged.',
+  );
+  assert.equal(await p.$('[data-locates-error]'), null, 'failure line cleared once the decline went through');
+  assert.equal(fakeTz.cancels.filter((id) => id === 'rbl-q11d').length, 2, 'one cancel per Decline press');
+
+  // 11e. Decline when TradeZero history reports Filled (accepted elsewhere a moment before): plain
+  //      "already accepted" line, NEVER "Nothing was charged", even though the other half of the
+  //      pair shows Canceled. Buttons gone, Your locates re-read.
+  state.quoteHandler = quoted('rbl-q11e');
+  state.offersHandler = liveOffers('rbl-q11e', 'FIL', [
+    offerRow('rbl-q11e', 'offered', 65, { kind: 'PreBorrow', rawLocateType: 3 }),
+    offerRow('rbl-q11e.SU', 'offered', 65, { kind: 'SingleUse', rawLocateType: 4, pricePerShare: 0.03, totalCost: 6 }),
+  ]);
+  state.cancelHandler = async (body) => {
+    fakeTz.cancels.push(body.quoteReqId);
+    return {
+      status: 409,
+      body: {
+        ok: false,
+        outcome: 'already_accepted',
+        error: 'already_accepted',
+        offerStatus: 'filled',
+        message: 'This locate was already accepted. Declining did not undo it.',
+        offers: [
+          offerRow('rbl-q11e', 'filled', 50, { kind: 'PreBorrow', rawLocateType: 3 }),
+          offerRow('rbl-q11e.SU', 'canceled', 52, { kind: 'SingleUse', rawLocateType: 4, text: 'Quote canceled.' }),
+        ],
+      },
+    };
+  };
+  await setInput('[data-locates-symbol]', 'FIL');
+  await setInput('[data-locates-shares]', '200');
+  await p.click('[data-locates-quote]');
+  await p.waitForSelector('[data-locates-decline="rbl-q11e"]');
+  const inventoryReadsBefore11e = state.allRequests.filter((r) => r.path.includes('/locates/inventory')).length;
+  await p.click('[data-locates-decline="rbl-q11e"]');
+  await p.waitForSelector('[data-locates-error][data-locates-outcome="already_accepted"]');
+  assert.equal(
+    await p.$eval('[data-locates-error]', (el) => el.textContent.trim()),
+    'This locate was already accepted. Declining did not undo it.',
+  );
+  await p.waitForSelector('[data-locates-offer="rbl-q11e"] [data-locate-status="filled"]');
+  await shots('desktop-already-accepted');
+  assert.equal(await p.$('[data-locates-declined]'), null, 'no declined note on any row of a Filled quote');
+  assert.doesNotMatch(await pageText(), /Nothing was charged/, '"Nothing was charged" never appears for a Filled locate');
+  assert.equal(await p.$('[data-locates-accept]'), null, 'no Accept after the locate is Filled');
+  assert.equal(await p.$('[data-locates-decline]'), null, 'no Decline after the locate is Filled');
+  {
+    const deadline = Date.now() + 5000;
+    while (state.allRequests.filter((r) => r.path.includes('/locates/inventory')).length === inventoryReadsBefore11e) {
+      if (Date.now() > deadline) throw new Error('Your locates was not re-read after an already-accepted decline');
+      await new Promise((r) => setImmediate(r));
+    }
+  }
+
+  // 11f. Accept after Decline. The decline was sent but TradeZero had not confirmed it in time. The
+  //      server would refuse an Accept now (409 already_declined), so Accept is NOT offered again:
+  //      only "Decline again" with the "could not confirm" line. Nothing reaches TradeZero as an accept.
+  state.quoteHandler = quoted('rbl-q11f');
+  state.offersHandler = liveOffers('rbl-q11f', 'AAD', [
+    offerRow('rbl-q11f', 'offered', 65, { kind: 'PreBorrow', rawLocateType: 3 }),
+    offerRow('rbl-q11f.SU', 'offered', 65, { kind: 'SingleUse', rawLocateType: 4, pricePerShare: 0.03, totalCost: 6 }),
+  ]);
+  let cancel11fConfirms = false;
+  state.cancelHandler = async (body) => {
+    fakeTz.cancels.push(body.quoteReqId);
+    fakeTz.declined.add(body.quoteReqId);
+    if (cancel11fConfirms) {
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          status: 'canceled',
+          quoteReqId: 'rbl-q11f',
+          offers: [
+            offerRow('rbl-q11f', 'canceled', 52, { kind: 'PreBorrow', rawLocateType: 3, text: 'Quote canceled.' }),
+            offerRow('rbl-q11f.SU', 'canceled', 52, { kind: 'SingleUse', rawLocateType: 4, text: 'Quote canceled.' }),
+          ],
+        },
+      };
+    }
+    return {
+      status: 504,
+      body: {
+        ok: false,
+        outcome: 'not_confirmed',
+        error: 'not_confirmed',
+        canAccept: false,
+        message: 'Could not confirm the decline. The offer expires by itself in 30 seconds.',
+      },
+    };
+  };
+  state.acceptHandler = async (body) => {
+    // What the real server answers once a decline row holds the quote: refused, never passed on.
+    if (fakeTz.declined.has(body.quoteReqId)) {
+      return {
+        status: 409,
+        body: {
+          ok: false,
+          outcome: 'not_sent',
+          error: 'already_declined',
+          message: 'You declined this offer, so it was not accepted. Request a new quote if you still want it.',
+        },
+      };
+    }
+    fakeTz.accepts.push(body.quoteReqId);
+    return { status: 200, body: { ok: true, status: 'accepted' } };
+  };
+  await setInput('[data-locates-symbol]', 'AAD');
+  await setInput('[data-locates-shares]', '200');
+  await p.click('[data-locates-quote]');
+  await p.waitForSelector('[data-locates-decline="rbl-q11f"]');
+  await p.click('[data-locates-decline="rbl-q11f"]');
+  await p.waitForSelector('[data-locates-error][data-locates-outcome="not_confirmed"]');
+  assert.equal(
+    await p.$eval('[data-locates-error]', (el) => el.textContent.trim()),
+    'Could not confirm the decline. The offer expires by itself in 30 seconds.',
+  );
+  await p.waitForFunction(() => document.querySelector('[data-locates-decline="rbl-q11f"]')?.disabled === false);
+  assert.equal(await p.$('[data-locates-accept]'), null, 'Accept is not offered on any row after an unconfirmed decline');
+  assert.equal(await p.$('[data-locates-accept-confirm]'), null);
+  assert.equal((await p.$$('[data-locates-decline]')).length, 1, 'one Decline again button for the pair');
+  assert.equal(
+    await p.$eval('[data-locates-decline="rbl-q11f"]', (el) => el.textContent.trim()),
+    'Decline again',
+  );
+  assert.equal(
+    await p.$eval('[data-locates-decline="rbl-q11f"]', (el) => el.getAttribute('aria-label')),
+    'Decline this locate offer for AAD',
+  );
+  await p.waitForSelector('[data-locates-offer="rbl-q11f.SU"] [data-locate-status="offered"]');
+  await shots('desktop-decline-unconfirmed');
+  // The offer is still polled as live; Accept must stay hidden across re-renders.
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(await p.$('[data-locates-accept]'), null, 'Accept stays hidden while the offer is still live');
+  assert.equal(fakeTz.accepts.length, 0, 'no accept reached the stand-in TradeZero after the decline');
+  // Decline again goes out and this time is confirmed.
+  cancel11fConfirms = true;
+  await p.click('[data-locates-decline="rbl-q11f"]');
+  await p.waitForSelector('[data-locates-declined="rbl-q11f"]');
+  assert.equal(await p.$('[data-locates-error]'), null);
+  assert.equal(fakeTz.cancels.filter((id) => id === 'rbl-q11f').length, 2);
+  assert.equal(fakeTz.accepts.length, 0, 'Accept after Decline never reached the stand-in TradeZero');
+
+  // 11g. The decline never left our server (for example the relay could not be reached): slot released
+  //      as not_sent, the plain wording, both buttons back. A new quote also brings Accept back after
+  //      11f (the "no Accept" state belongs to that one quote only).
+  state.quoteHandler = quoted('rbl-q11g');
+  state.offersHandler = liveOffers('rbl-q11g', 'NSN', [offerRow('rbl-q11g', 'offered', 65)]);
+  state.cancelHandler = async (body) => {
+    fakeTz.cancels.push(body.quoteReqId);
+    return {
+      status: 503,
+      body: {
+        ok: false,
+        outcome: 'not_sent',
+        error: 'relay_unreachable',
+        canAccept: true,
+        message: 'Could not decline. The offer expires by itself in 30 seconds.',
+      },
+    };
+  };
+  await setInput('[data-locates-symbol]', 'NSN');
+  await setInput('[data-locates-shares]', '200');
+  await p.click('[data-locates-quote]');
+  await p.waitForSelector('[data-locates-decline="rbl-q11g"]');
+  assert.ok(await p.$('[data-locates-accept="rbl-q11g"]'), 'a new quote offers Accept again');
+  await p.click('[data-locates-decline="rbl-q11g"]');
+  await p.waitForSelector('[data-locates-error][data-locates-outcome="not_sent"]');
+  assert.equal(
+    await p.$eval('[data-locates-error]', (el) => el.textContent.trim()),
+    'Could not decline. The offer expires by itself in 30 seconds.',
+  );
+  await p.waitForFunction(() => document.querySelector('[data-locates-accept="rbl-q11g"]')?.disabled === false);
+  assert.equal(await p.$eval('[data-locates-decline="rbl-q11g"]', (el) => el.disabled), false);
+  assert.equal(await p.$eval('[data-locates-decline="rbl-q11g"]', (el) => el.textContent.trim()), 'Decline');
+
+  // Final assertion over ALL recorded desktop requests across scenarios 1-11g.
+  const allCancels = state.allRequests.filter((r) => r.path === '/api/trading-desk/tradezero/locates/cancel');
+  assert.equal(
+    allCancels.filter((r) => r.body?.quoteReqId === 'rbl-q11b').length,
+    1,
+    'scenario 11b (double click Decline) sent exactly one cancel request',
+  );
+  assert.equal(fakeTz.cancels.filter((id) => id === 'rbl-q11b').length, 1, 'double click reached the stand-in TradeZero once');
+  assert.equal(allCancels.length, 8, 'total cancel requests across scenarios 11b-11g');
+  assert.deepEqual(
+    allCancels.map((r) => Object.keys(r.body).sort().join(',')),
+    Array(8).fill('accountId,generation,quoteReqId'),
+    'the browser sends only accountId, generation and quoteReqId when declining',
+  );
   const allAccepts = state.allRequests.filter((r) => r.path === '/api/trading-desk/tradezero/locates/accept');
   const acceptsFor = (qId) => allAccepts.filter((r) => r.body?.quoteReqId === qId);
   assert.equal(acceptsFor('rbl-q4').length, 1, 'scenario 4 sent exactly one accept request');
@@ -916,6 +1477,7 @@ try {
   assert.equal(acceptsFor('rbl-q8').length, 1, 'scenario 8 (price changed) sent exactly one accept request');
   assert.equal(acceptsFor('rbl-q10').length, 1, 'scenario 10 (unmount not_confirmed) sent exactly one accept request');
   assert.equal(acceptsFor('rbl-q11').length, 1, 'scenario 11 (unmount accepted) sent exactly one accept request');
+  assert.equal(acceptsFor('rbl-q11f').length, 0, 'scenario 11f: no accept request at all after the unconfirmed decline');
   assert.equal(allAccepts.length, 5, 'total accept requests across all scenarios');
   const desktopAcceptBody = acceptsFor('rbl-q4')[0].body;
 
@@ -1132,6 +1694,8 @@ try {
       assertRectFits(cell, vp.width, `${vp.width} inventory cell #${idx} (${cell.text})`);
     }
 
+    if (vp.width === 390) await shots('phone-390-offer');
+
     // Scroll Accept cleanly into view so Accept and Confirm rects share an identical viewport origin.
     await p.$eval('[data-locates-accept="rbl-q4"]', (el) => {
       el.scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -1139,6 +1703,19 @@ try {
     const acceptRect = await getRect('[data-locates-accept="rbl-q4"]');
     assertRectFits(acceptRect, vp.width, `${vp.width} Accept button`);
     assert.ok(acceptRect.height >= 44, `${vp.width} Accept button height must be >= 44px (got ${acceptRect.height})`);
+
+    // Decline sits beside Accept on phone and narrow panes: same height, inside the viewport,
+    // clearly separated, one per quote.
+    assert.equal((await p.$$('[data-locates-decline]')).length, 1, `${vp.width} one Decline button`);
+    const declineRect = await getRect('[data-locates-decline="rbl-q4"]');
+    assertRectFits(declineRect, vp.width, `${vp.width} Decline button`);
+    assert.ok(declineRect.height >= 44, `${vp.width} Decline button height must be >= 44px (got ${declineRect.height})`);
+    assert.ok(Math.abs(declineRect.height - acceptRect.height) <= 0.5, `${vp.width} Decline is as tall as Accept`);
+    assert.ok(Math.abs(declineRect.top - acceptRect.top) <= 0.5, `${vp.width} Decline is on the same line as Accept`);
+    assert.ok(
+      declineRect.left - acceptRect.right >= 8,
+      `${vp.width} Accept and Decline must be clearly separated (gap=${declineRect.left - acceptRect.right})`,
+    );
 
     // Open second confirmation step by clicking Accept's exact centre (no scroll shift).
     const acceptCenterX = acceptRect.left + acceptRect.width / 2;
@@ -1160,6 +1737,19 @@ try {
     assert.ok(
       Math.max(verticalGap, horizontalGap) >= 8,
       `${vp.width} Confirm and Back must be clearly separated (vGap=${verticalGap}, hGap=${horizontalGap})`,
+    );
+
+    // Accidental-tap safety: a tap aimed at where Decline was must never land on Confirm.
+    const confirmIntersectsOldDecline = !(
+      confirmRect.right <= declineRect.left ||
+      confirmRect.left >= declineRect.right ||
+      confirmRect.bottom <= declineRect.top ||
+      confirmRect.top >= declineRect.bottom
+    );
+    assert.equal(
+      confirmIntersectsOldDecline,
+      false,
+      `${vp.width} Confirm must not sit where Decline was (confirm=${JSON.stringify(confirmRect)}, decline=${JSON.stringify(declineRect)})`,
     );
 
     // Accidental-tap safety: Confirm must not intersect Accept's old rect with a 12px margin.

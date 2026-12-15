@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** Admin-only standalone route for Superstar Shorts, respecting the member's chat theme. */
+/** Members' standalone route for Superstar Shorts, respecting the member's chat theme. */
 export default async function ChatSuperstarPage() {
   const auth = await requireChatUser();
   if (!auth.ok) {
