@@ -22,6 +22,7 @@ import { createChatAdminClient } from "@/lib/chatAdmin";
 import { shortScoutProfileState } from "@/lib/chatShortScoutProfile";
 import { bookerTitle } from "@/lib/bookerTitle";
 import { hasDeveloperAccess } from "@/lib/chatDeveloperAccess";
+import { loadGoLiveScheduleData } from "@/lib/chatWebinarScheduleServer";
 import { readStudioLive, studioHostAllowed, studioMembersEnabled, studioWatchAllowed } from "@/lib/studioServer";
 
 export const metadata: Metadata = {
@@ -72,8 +73,12 @@ export default async function ChatPage({
   ) {
     redirect(`/chat/studio/watch?room=${room}`);
   }
+  const admin = isChatAdmin(auth);
+  const isPopout = params.popout === "1";
   // #454: the Developers link in the sidebar, read alongside the first page (no extra browser request).
   const developerAccess = hasDeveloperAccess(createChatAdminClient(), auth);
+  // Admin-only real webinar schedule for the sidebar "Go live" list; never read or sent for members.
+  const goLiveSchedule = admin && !isPopout ? loadGoLiveScheduleData() : Promise.resolve(null);
   let bootstrap;
   try {
     bootstrap = await loadChatBootstrap(auth, room);
@@ -141,16 +146,16 @@ export default async function ChatPage({
         serverSession={auth.serverSession}
         canLinkShortScout={canLinkShortScout(auth)}
         hasShortScoutSignIn={hasShortScoutSignIn(auth)}
-        isAdmin={isChatAdmin(auth)}
+        isAdmin={admin}
         helperOn={helperAllowedFor(helperAudience(), {
-          isAdmin: isChatAdmin(auth),
+          isAdmin: admin,
           canUseAi: canUseChatAi(auth.access),
           apiToken: auth.apiToken,
           agent: auth.agent,
           botRooms: auth.access.botRooms,
         })}
         // #501: opening stage mode at any time (the preview) and starting live video are for admins.
-        stageMode={stageModeAllowed(isChatAdmin(auth))}
+        stageMode={stageModeAllowed(admin)}
         // #502: live video is set up (LiveKit). Only then does a page ask whether its room is live;
         // without it nothing is asked and a member's page is as it was. No key or address is passed.
         stageVideo={!!stageVideoConfig()}
@@ -161,11 +166,12 @@ export default async function ChatPage({
             ? CHAT_ROOMS.filter((known) => studioMembersEnabled(known.slug)).map((known) => known.slug)
             : undefined
         }
+        goLiveSchedule={(await goLiveSchedule) ?? undefined}
         apps={await chatAppsFor(auth)}
         developerAccess={await developerAccess}
         key={auth.user.id}
         room={room}
-        popout={params.popout === "1"}
+        popout={isPopout}
         phoneList={
           params.room === undefined &&
           params.dm === undefined &&
