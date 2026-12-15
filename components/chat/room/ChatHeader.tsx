@@ -74,6 +74,7 @@ export type ChatHeaderProps = {
   activityData: ChatActivity;
   activityError: string;
   readActivity: (body: Record<string, unknown>) => Promise<void>;
+  canAccessSuperstar?: boolean;
   isOwner: boolean;
   /** #501: opens stage mode; given only to accounts that may (chat admins), so members have no such item. */
   onGoLive?: () => void;
@@ -150,6 +151,7 @@ function ChatHeader({
   activityData,
   activityError,
   readActivity,
+  canAccessSuperstar = false,
   isOwner,
   onGoLive,
   watchLive,
@@ -241,6 +243,7 @@ function ChatHeader({
       error={activityError}
       read={readActivity}
       productUpdates={featureChannel}
+      canAccessSuperstar={canAccessSuperstar}
     />
   );
   // #453: bring the sidebar's DM list into view. A phone goes back to its list (where the DMs

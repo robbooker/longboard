@@ -396,4 +396,6 @@ export const TESTS = [
   { name: 'chat-crossword', timeout: 300 },
   // Superstar Shorts About card (collapsible + persisted) and "How the groups tested" tables on desktop and 390px phone.
   { name: 'chat-superstar-about' },
+  // Superstar Shorts pop-up alert (toast): 200%+ only, click opens page, checkbox off/persist, non-admin silent & zero requests.
+  { name: 'chat-superstar-toast' },
 ];

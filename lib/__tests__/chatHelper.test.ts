@@ -145,6 +145,7 @@ function makeFakeContext(overrides: Partial<HelperActionContext> = {}): HelperAc
     hasAccount: true,
     hasMember: true,
     showFaq: true,
+    canAccessSuperstar: true,
     openView: vi.fn(),
     setTheme: vi.fn(),
     setPopupAlert: vi.fn(async () => true),
@@ -211,6 +212,19 @@ describe("chatHelperActions catalog validation", () => {
         label: "Turn off the pop-up alert for a webinar going live",
       },
     });
+    expect(validateHelperAction("set_popup_alert", { alert: "superstar", on: "on" })).toEqual({
+      ok: true,
+      proposal: {
+        actionId: "set_popup_alert",
+        params: { alert: "superstar", on: "on" },
+        label: "Turn on pop-up alerts for Superstar Shorts",
+      },
+    });
+    expect(
+      validateHelperAction("set_popup_alert", { alert: "superstar", on: "on" }, {
+        allowedPopupAlerts: ["mentions", "webinar"],
+      }),
+    ).toEqual({ ok: false, reason: "popup_alert_not_allowed" });
     expect(validateHelperAction("open_room", { room: "gainers" })).toEqual({
       ok: true,
       proposal: { actionId: "open_room", params: { room: "gainers" }, label: "Open Gainers" },
@@ -402,10 +416,11 @@ describe("chatHelperActions catalog validation", () => {
     expect(spec!.params.on).toMatchObject({ type: "enum", values: ["on", "off"] });
     expect(spec!.description).toContain("mentions");
     expect(spec!.description).toContain("webinar");
+    expect(spec!.description).toContain("superstar");
     expect(spec!.description).toContain("phone notifications");
     expect(spec!.description).not.toContain("\u2014");
 
-    // Preview labels and done messages for both alerts and both states.
+    // Preview labels and done messages for all alerts and both states.
     expect(formatHelperActionLabel("set_popup_alert", { alert: "mentions", on: "on" })).toBe(
       "Turn on pop-up alerts for mentions and DMs from other rooms",
     );
@@ -417,6 +432,12 @@ describe("chatHelperActions catalog validation", () => {
     );
     expect(formatHelperActionLabel("set_popup_alert", { alert: "webinar", on: "off" })).toBe(
       "Turn off the pop-up alert for a webinar going live",
+    );
+    expect(formatHelperActionLabel("set_popup_alert", { alert: "superstar", on: "on" })).toBe(
+      "Turn on pop-up alerts for Superstar Shorts",
+    );
+    expect(formatHelperActionLabel("set_popup_alert", { alert: "superstar", on: "off" })).toBe(
+      "Turn off pop-up alerts for Superstar Shorts",
     );
 
     expect(formatHelperDoneMessage("set_popup_alert", { alert: "mentions", on: "on" })).toBe(
@@ -430,6 +451,12 @@ describe("chatHelperActions catalog validation", () => {
     );
     expect(formatHelperDoneMessage("set_popup_alert", { alert: "webinar", on: "off" })).toBe(
       "Done. The pop-up alert for a webinar going live is now off.",
+    );
+    expect(formatHelperDoneMessage("set_popup_alert", { alert: "superstar", on: "on" })).toBe(
+      "Done. Pop-up alerts for Superstar Shorts are now on.",
+    );
+    expect(formatHelperDoneMessage("set_popup_alert", { alert: "superstar", on: "off" })).toBe(
+      "Done. Pop-up alerts for Superstar Shorts are now off.",
     );
 
     const ctx = makeFakeContext();
@@ -445,6 +472,25 @@ describe("chatHelperActions catalog validation", () => {
     expect(webinarOff).toEqual({
       ok: true,
       message: "Done. The pop-up alert for a webinar going live is now off.",
+    });
+
+    const superstarOn = await runHelperAction("set_popup_alert", { alert: "superstar", on: "on" }, ctx);
+    expect(ctx.setPopupAlert).toHaveBeenCalledWith("superstar", true);
+    expect(superstarOn).toEqual({
+      ok: true,
+      message: "Done. Pop-up alerts for Superstar Shorts are now on.",
+    });
+
+    const noSuperstarCtx = makeFakeContext({ canAccessSuperstar: false });
+    const deniedSuperstar = await runHelperAction(
+      "set_popup_alert",
+      { alert: "superstar", on: "on" },
+      noSuperstarCtx,
+    );
+    expect(noSuperstarCtx.setPopupAlert).not.toHaveBeenCalled();
+    expect(deniedSuperstar).toEqual({
+      ok: false,
+      message: "That pop-up alert is not available for this account.",
     });
 
     const failingCtx = makeFakeContext({ setPopupAlert: vi.fn(async () => false) });
@@ -1018,6 +1064,73 @@ describe("chat helper request validation, auth, rate limits, and privacy", () =>
       text: "No rooms available.",
       proposals: [],
     });
+  });
+
+  it("offers superstar in set_popup_alert only to members with Superstar Shorts access and drops disallowed proposals", async () => {
+    let memberTools: ChatHelperModelRequest["tools"] = [];
+    const memberRes = await handleChatHelperRequest(
+      makeRequest({ messages: [{ role: "user", text: "turn on superstar pop-ups" }] }),
+      {
+        requireUser: async () => makeMemberAuth(),
+        audience: "members",
+        limiter: createChatHelperRateLimiter(),
+        model: async (req) => {
+          memberTools = req.tools;
+          return {
+            text: "Checking pop-up alerts.",
+            toolCalls: [
+              { name: "set_popup_alert", input: { alert: "superstar", on: "on" } },
+              { name: "set_popup_alert", input: { alert: "mentions", on: "on" } },
+            ],
+          };
+        },
+      },
+    );
+    expect(memberRes.status).toBe(200);
+    const memberPopupTool = memberTools.find((t) => t.name === "set_popup_alert");
+    expect(
+      (memberPopupTool!.input_schema.properties as Record<string, { enum: string[] }>).alert.enum,
+    ).toEqual(["mentions", "webinar"]);
+    expect(memberPopupTool!.description).not.toContain("superstar");
+    const memberBody = await memberRes.json();
+    expect(memberBody.proposals).toEqual([
+      {
+        actionId: "set_popup_alert",
+        params: { alert: "mentions", on: "on" },
+        label: "Turn on pop-up alerts for mentions and DMs from other rooms",
+      },
+    ]);
+
+    let adminTools: ChatHelperModelRequest["tools"] = [];
+    const adminRes = await handleChatHelperRequest(
+      makeRequest({ messages: [{ role: "user", text: "turn on superstar pop-ups" }] }),
+      {
+        requireUser: async () => makeAdminAuth(),
+        audience: "admins",
+        limiter: createChatHelperRateLimiter(),
+        model: async (req) => {
+          adminTools = req.tools;
+          return {
+            text: "Would you like me to turn on Superstar Shorts pop-up alerts?",
+            toolCalls: [{ name: "set_popup_alert", input: { alert: "superstar", on: "on" } }],
+          };
+        },
+      },
+    );
+    expect(adminRes.status).toBe(200);
+    const adminPopupTool = adminTools.find((t) => t.name === "set_popup_alert");
+    expect(
+      (adminPopupTool!.input_schema.properties as Record<string, { enum: string[] }>).alert.enum,
+    ).toEqual(["mentions", "webinar", "superstar"]);
+    expect(adminPopupTool!.description).toContain("superstar");
+    const adminBody = await adminRes.json();
+    expect(adminBody.proposals).toEqual([
+      {
+        actionId: "set_popup_alert",
+        params: { alert: "superstar", on: "on" },
+        label: "Turn on pop-up alerts for Superstar Shorts",
+      },
+    ]);
   });
 
   it("returns 429 for minute/day/total limits and 503 when counter is unavailable for a member", async () => {

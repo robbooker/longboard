@@ -62,7 +62,13 @@ import styles from "./SixChat.module.css";
 const EMPTY: CardLayout = Array(SIX_SLOTS).fill(null);
 
 /** #494: the single chat's bell, on the Six view's shared activity. */
-function SixBell({ productUpdates }: { productUpdates: boolean }) {
+function SixBell({
+  productUpdates,
+  canAccessSuperstar,
+}: {
+  productUpdates: boolean;
+  canAccessSuperstar: boolean;
+}) {
   const activity = useSharedChatActivity();
   return (
     <div className={styles.bell} data-six-bell>
@@ -71,6 +77,7 @@ function SixBell({ productUpdates }: { productUpdates: boolean }) {
         error={activity.error}
         read={activity.read}
         productUpdates={productUpdates}
+        canAccessSuperstar={canAccessSuperstar}
       />
     </div>
   );
@@ -544,7 +551,12 @@ function SixContents(props: PublicChatProps) {
         >
           Refresh app
         </button>
-        {member && <SixBell productUpdates={!!props.bootstrap?.featureChannel} />}
+        {member && (
+          <SixBell
+            productUpdates={!!props.bootstrap?.featureChannel}
+            canAccessSuperstar={Boolean(options?.apps?.includes("superstar"))}
+          />
+        )}
       </header>
       {(error || notice) && (
         <p className={quad.notice} role="status">

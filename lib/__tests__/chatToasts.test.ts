@@ -5,16 +5,24 @@ import {
   DEFAULT_TOAST_PREFERENCES,
   TOAST_KINDS,
   diffChatToasts,
+  diffSuperstarToasts,
   enqueueToasts,
+  initialSuperstarToastSeenState,
   initialToastSeenState,
+  mergeSuperstarToastSeen,
+  readSuperstarToastSeen,
   resolveToastPreferences,
   saveToastPreference,
+  superstarAlertId,
   validToastPreferencePatch,
+  writeSuperstarToastSeen,
+  type SuperstarToastStorageLike,
   type ToastPreferences,
 } from "@/lib/chatToasts";
+import type { SuperstarCard } from "@/lib/superstarShorts";
 
 const ORIGIN = "https://chat.example.test";
-const ALL_ON: ToastPreferences = { mentions: true, webinar: true };
+const ALL_ON: ToastPreferences = { mentions: true, webinar: true, superstar: true };
 
 function mention(overrides: Partial<ChatActivity["mentions"][number]> = {}): ChatActivity["mentions"][number] {
   return {
@@ -45,18 +53,29 @@ function dm(overrides: Partial<ChatActivity["dms"][number]> = {}): ChatActivity[
 
 describe("toast preferences and validation", () => {
   it("exposes expected kinds and defaults", () => {
-    expect(TOAST_KINDS).toEqual(["mentions", "webinar"]);
-    expect(DEFAULT_TOAST_PREFERENCES).toEqual({ mentions: false, webinar: true });
-    expect(resolveToastPreferences(undefined)).toEqual({ mentions: false, webinar: true });
-    expect(resolveToastPreferences({ mentions: true })).toEqual({ mentions: true, webinar: true });
+    expect(TOAST_KINDS).toEqual(["mentions", "webinar", "superstar"]);
+    expect(DEFAULT_TOAST_PREFERENCES).toEqual({ mentions: false, webinar: true, superstar: true });
+    expect(resolveToastPreferences(undefined)).toEqual({ mentions: false, webinar: true, superstar: true });
+    expect(resolveToastPreferences({ mentions: true })).toEqual({
+      mentions: true,
+      webinar: true,
+      superstar: true,
+    });
+    expect(resolveToastPreferences({ superstar: false })).toEqual({
+      mentions: false,
+      webinar: true,
+      superstar: false,
+    });
   });
 
   it("accepts valid single-key and multi-key boolean patches", () => {
     expect(validToastPreferencePatch({ mentions: true })).toEqual({ mentions: true });
     expect(validToastPreferencePatch({ webinar: false })).toEqual({ webinar: false });
-    expect(validToastPreferencePatch({ mentions: true, webinar: false })).toEqual({
+    expect(validToastPreferencePatch({ superstar: false })).toEqual({ superstar: false });
+    expect(validToastPreferencePatch({ mentions: true, webinar: false, superstar: true })).toEqual({
       mentions: true,
       webinar: false,
+      superstar: true,
     });
   });
 
@@ -101,6 +120,14 @@ describe("saveToastPreference", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ kind: "toastPreferences", webinar: false }),
+    });
+
+    const okSuperstar = await saveToastPreference("superstar", false, fetchMock);
+    expect(okSuperstar).toBe(true);
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/chat/activity", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "toastPreferences", superstar: false }),
     });
   });
 
@@ -329,7 +356,7 @@ describe("diffChatToasts", () => {
       baseline,
       { ...emptyChatActivity, mentionThrough: 5, mentions: [liveNotice] },
       {
-        preferences: { mentions: true, webinar: false },
+        preferences: { mentions: true, webinar: false, superstar: true },
         currentRoom: "main",
         currentDmId: null,
         allowedRooms: ["main", "webinars"],
@@ -342,7 +369,7 @@ describe("diffChatToasts", () => {
       baseline,
       { ...emptyChatActivity, mentionThrough: 5, mentions: [liveNotice] },
       {
-        preferences: { mentions: false, webinar: true },
+        preferences: { mentions: false, webinar: true, superstar: true },
         currentRoom: "main",
         currentDmId: null,
         allowedRooms: ["main", "webinars"],
@@ -367,7 +394,7 @@ describe("diffChatToasts", () => {
         mentions: [{ ...liveNotice, id: "stage-2", seq: 6, author: "Longboard Bot" }],
       },
       {
-        preferences: { mentions: false, webinar: true },
+        preferences: { mentions: false, webinar: true, superstar: true },
         currentRoom: "main",
         currentDmId: null,
         allowedRooms: ["main", "webinars"],
@@ -381,7 +408,7 @@ describe("diffChatToasts", () => {
       baseline,
       { ...emptyChatActivity, mentionThrough: 5, mentions: [liveNotice] },
       {
-        preferences: { mentions: false, webinar: true },
+        preferences: { mentions: false, webinar: true, superstar: true },
         currentRoom: "webinars",
         currentDmId: null,
         allowedRooms: ["main", "webinars"],
@@ -394,7 +421,7 @@ describe("diffChatToasts", () => {
       baseline,
       { ...emptyChatActivity, mentionThrough: 5, mentions: [liveNotice] },
       {
-        preferences: { mentions: false, webinar: true },
+        preferences: { mentions: false, webinar: true, superstar: true },
         currentRoom: "main",
         currentDmId: null,
         allowedRooms: ["main", "social"],
@@ -436,7 +463,7 @@ describe("diffChatToasts", () => {
       baseline,
       { ...emptyChatActivity, mentionThrough: 8, mentions: endedNotices },
       {
-        preferences: { mentions: true, webinar: true },
+        preferences: { mentions: true, webinar: true, superstar: true },
         currentRoom: "main",
         currentDmId: null,
         allowedRooms: ["main", "webinars"],
@@ -447,7 +474,7 @@ describe("diffChatToasts", () => {
 
   it("produces no toast when the matching preference is off and does not replay when enabled later", () => {
     const baseline = diffChatToasts(initialToastSeenState(), emptyChatActivity, {
-      preferences: { mentions: false, webinar: false },
+      preferences: { mentions: false, webinar: false, superstar: false },
       currentRoom: "main",
       currentDmId: null,
     }).nextSeen;
@@ -461,7 +488,7 @@ describe("diffChatToasts", () => {
         dms: [dm({ id: "dm-2", unread: 1, throughSeq: 2 })],
       },
       {
-        preferences: { mentions: false, webinar: false },
+        preferences: { mentions: false, webinar: false, superstar: false },
         currentRoom: "main",
         currentDmId: null,
       },
@@ -495,5 +522,304 @@ describe("diffChatToasts", () => {
     });
     const stacked = enqueueToasts([mk(1), mk(2)], [mk(2), mk(3), mk(4)]);
     expect(stacked.map((t) => t.id)).toEqual(["mention:2", "mention:3", "mention:4"]);
+  });
+});
+
+function superstarCard(overrides: Partial<SuperstarCard> = {}): SuperstarCard {
+  return {
+    id: "pick-1",
+    ticker: "SUPA",
+    name: "Superstar Corp",
+    alertAt: "2026-12-15T14:15:00.000Z",
+    alertPrice: 5.0,
+    upAtAlertPct: 212.4,
+    tier: "superstar",
+    priceNow: 5.4,
+    priceAt: "2026-12-15T14:20:00.000Z",
+    changeFromAlertPct: 8.0,
+    stopPrice: 10.0,
+    firstMissedPivotAbove: null,
+    borrow: null,
+    country: "US",
+    ...overrides,
+  };
+}
+
+function makeMemoryStorage(): SuperstarToastStorageLike {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+  };
+}
+
+describe("diffSuperstarToasts and seen-id persistence", () => {
+  it("baselines existing alerts on first load without firing a toast", () => {
+    const first = diffSuperstarToasts(
+      initialSuperstarToastSeenState(),
+      {
+        day: "2026-12-15",
+        isToday: true,
+        cards: [superstarCard({ id: "pick-1", ticker: "SUPA", upAtAlertPct: 245 })],
+      },
+      { enabled: true },
+    );
+
+    expect(first.toasts).toEqual([]);
+    expect(first.nextSeen).toEqual({
+      initialized: true,
+      day: "2026-12-15",
+      seenIds: ["pick-1"],
+    });
+
+    const repeat = diffSuperstarToasts(
+      first.nextSeen,
+      {
+        day: "2026-12-15",
+        isToday: true,
+        cards: [superstarCard({ id: "pick-1", ticker: "SUPA", upAtAlertPct: 245 })],
+      },
+      { enabled: true },
+    );
+    expect(repeat.toasts).toEqual([]);
+  });
+
+  it("fires once for a new 200%+ superstar alert with whole-number percent and never repeats", () => {
+    const baseline = diffSuperstarToasts(
+      initialSuperstarToastSeenState(),
+      { day: "2026-12-15", isToday: true, cards: [] },
+      { enabled: true },
+    ).nextSeen;
+
+    const second = diffSuperstarToasts(
+      baseline,
+      {
+        day: "2026-12-15",
+        isToday: true,
+        cards: [
+          superstarCard({ id: "pick-2", ticker: "MEGA", upAtAlertPct: 212.4, alertAt: "2026-12-15T14:30:00.000Z" }),
+          superstarCard({ id: "pick-3", ticker: "EDGE", upAtAlertPct: 200, alertAt: "2026-12-15T14:35:00.000Z" }),
+        ],
+      },
+      { enabled: true },
+    );
+
+    expect(second.toasts).toEqual([
+      {
+        id: "superstar:pick-2",
+        kind: "superstar",
+        title: "Superstar Short: MEGA",
+        text: "Up 212% at the alert",
+        target: { type: "superstar", id: "pick-2", ticker: "MEGA" },
+      },
+      {
+        id: "superstar:pick-3",
+        kind: "superstar",
+        title: "Superstar Short: EDGE",
+        text: "Up 200% at the alert",
+        target: { type: "superstar", id: "pick-3", ticker: "EDGE" },
+      },
+    ]);
+
+    for (const toast of second.toasts) {
+      expect(toast.title).not.toContain("\u2014");
+      expect(toast.text).not.toContain("\u2014");
+    }
+
+    const third = diffSuperstarToasts(
+      second.nextSeen,
+      {
+        day: "2026-12-15",
+        isToday: true,
+        cards: [
+          superstarCard({ id: "pick-2", ticker: "MEGA", upAtAlertPct: 212.4 }),
+          superstarCard({ id: "pick-3", ticker: "EDGE", upAtAlertPct: 200 }),
+        ],
+      },
+      { enabled: true },
+    );
+    expect(third.toasts).toEqual([]);
+  });
+
+  it("never fires for watch tier (100% to 199.9%) or other tier alerts", () => {
+    const baseline = diffSuperstarToasts(
+      initialSuperstarToastSeenState(),
+      { day: "2026-12-15", isToday: true, cards: [] },
+      { enabled: true },
+    ).nextSeen;
+
+    const result = diffSuperstarToasts(
+      baseline,
+      {
+        day: "2026-12-15",
+        isToday: true,
+        cards: [
+          superstarCard({ id: "w-1", ticker: "WATC", upAtAlertPct: 150, tier: "watch" }),
+          superstarCard({ id: "w-2", ticker: "NEAR", upAtAlertPct: 199.9, tier: "watch" }),
+          superstarCard({ id: "o-1", ticker: "LOW", upAtAlertPct: 80, tier: "other" }),
+          // Even a mismatched payload with < 200% cannot fire.
+          superstarCard({ id: "bad-1", ticker: "MISM", upAtAlertPct: 199.96, tier: "superstar" }),
+        ],
+      },
+      { enabled: true },
+    );
+
+    expect(result.toasts).toEqual([]);
+  });
+
+  it("never fires for prior-day fallback responses, and fires when today's first alert arrives or day rolls over", () => {
+    // First load when today has no alerts yet -> API falls back to yesterday with isToday: false.
+    const priorBaseline = diffSuperstarToasts(
+      initialSuperstarToastSeenState(),
+      {
+        day: "2026-12-14",
+        isToday: false,
+        cards: [superstarCard({ id: "old-1", ticker: "YEST", upAtAlertPct: 260 })],
+      },
+      { enabled: true },
+    );
+    expect(priorBaseline.toasts).toEqual([]);
+    expect(priorBaseline.nextSeen.initialized).toBe(true);
+
+    // First alert of today arrives -> fires!
+    const firstToday = diffSuperstarToasts(
+      priorBaseline.nextSeen,
+      {
+        day: "2026-12-15",
+        isToday: true,
+        cards: [superstarCard({ id: "today-1", ticker: "NEWD", upAtAlertPct: 230.6 })],
+      },
+      { enabled: true },
+    );
+    expect(firstToday.toasts).toEqual([
+      {
+        id: "superstar:today-1",
+        kind: "superstar",
+        title: "Superstar Short: NEWD",
+        text: "Up 231% at the alert",
+        target: { type: "superstar", id: "today-1", ticker: "NEWD" },
+      },
+    ]);
+    expect(firstToday.nextSeen).toEqual({
+      initialized: true,
+      day: "2026-12-15",
+      seenIds: ["today-1"],
+    });
+
+    // Next day rollover while app stays open -> resets seenIds and fires for new day's alert.
+    const nextDay = diffSuperstarToasts(
+      firstToday.nextSeen,
+      {
+        day: "2026-12-16",
+        isToday: true,
+        cards: [superstarCard({ id: "day2-1", ticker: "NEXT", upAtAlertPct: 305 })],
+      },
+      { enabled: true },
+    );
+    expect(nextDay.toasts).toHaveLength(1);
+    expect(nextDay.toasts[0].title).toBe("Superstar Short: NEXT");
+    expect(nextDay.nextSeen).toEqual({
+      initialized: true,
+      day: "2026-12-16",
+      seenIds: ["day2-1"],
+    });
+  });
+
+  it("remembers seen ids across reloads within the same day via storage and drops stale days", () => {
+    const storage = makeMemoryStorage();
+
+    const baseline = diffSuperstarToasts(
+      readSuperstarToastSeen(storage, "acct-1"),
+      { day: "2026-12-15", isToday: true, cards: [] },
+      { enabled: true },
+    );
+    writeSuperstarToastSeen(storage, baseline.nextSeen, "acct-1");
+
+    const fired = diffSuperstarToasts(
+      baseline.nextSeen,
+      {
+        day: "2026-12-15",
+        isToday: true,
+        cards: [superstarCard({ id: "pick-a", ticker: "SUPA", upAtAlertPct: 250 })],
+      },
+      { enabled: true },
+    );
+    expect(fired.toasts).toHaveLength(1);
+    writeSuperstarToastSeen(storage, fired.nextSeen, "acct-1");
+
+    // Simulate reload on the same day: restored state has pick-a, never repeats it.
+    const restored = readSuperstarToastSeen(storage, "acct-1");
+    expect(restored).toEqual({ initialized: false, day: "2026-12-15", seenIds: ["pick-a"] });
+    const afterReload = diffSuperstarToasts(
+      restored,
+      {
+        day: "2026-12-15",
+        isToday: true,
+        cards: [superstarCard({ id: "pick-a", ticker: "SUPA", upAtAlertPct: 250 })],
+      },
+      { enabled: true },
+    );
+    expect(afterReload.toasts).toEqual([]);
+
+    // Even if pick-a momentarily disappears and returns later the same day, it does not repeat.
+    const absent = diffSuperstarToasts(
+      afterReload.nextSeen,
+      { day: "2026-12-15", isToday: true, cards: [] },
+      { enabled: true },
+    );
+    const returned = diffSuperstarToasts(
+      absent.nextSeen,
+      {
+        day: "2026-12-15",
+        isToday: true,
+        cards: [superstarCard({ id: "pick-a", ticker: "SUPA", upAtAlertPct: 250 })],
+      },
+      { enabled: true },
+    );
+    expect(returned.toasts).toEqual([]);
+
+    // Cross-tab merge shares seen ids for the same day.
+    const merged = mergeSuperstarToastSeen(
+      { initialized: true, day: "2026-12-15", seenIds: ["pick-local"] },
+      readSuperstarToastSeen(storage, "acct-1"),
+    );
+    expect(merged.seenIds).toEqual(["pick-local", "pick-a"]);
+
+    // Fallback id uses ticker + alertAt when card.id is absent.
+    expect(superstarAlertId({ ticker: "NOID", alertAt: "2026-12-15T14:00:00.000Z" })).toBe(
+      "NOID:2026-12-15T14:00:00.000Z",
+    );
+  });
+
+  it("suppresses toasts when enabled is false and does not replay when enabled later", () => {
+    const baseline = diffSuperstarToasts(
+      initialSuperstarToastSeenState(),
+      { day: "2026-12-15", isToday: true, cards: [] },
+      { enabled: false },
+    ).nextSeen;
+
+    const whileOff = diffSuperstarToasts(
+      baseline,
+      {
+        day: "2026-12-15",
+        isToday: true,
+        cards: [superstarCard({ id: "pick-off", ticker: "QUIE", upAtAlertPct: 280 })],
+      },
+      { enabled: false },
+    );
+    expect(whileOff.toasts).toEqual([]);
+
+    const afterOn = diffSuperstarToasts(
+      whileOff.nextSeen,
+      {
+        day: "2026-12-15",
+        isToday: true,
+        cards: [superstarCard({ id: "pick-off", ticker: "QUIE", upAtAlertPct: 280 })],
+      },
+      { enabled: true },
+    );
+    expect(afterOn.toasts).toEqual([]);
   });
 });

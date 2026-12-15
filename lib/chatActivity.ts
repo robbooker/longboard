@@ -14,7 +14,8 @@ export type ChatReactionNotification = {
 } & ({ kind: "room"; room: ChatRoom } | { kind: "dm"; conversationId: string });
 export type ChatActivity = {
   replyNotifications?: boolean;
-  toastPreferences?: ToastPreferences;
+  // `superstar` is sent only to accounts that can open Superstar Shorts.
+  toastPreferences?: Partial<ToastPreferences>;
   /** ROOM-NOTIFY: saved non-default room levels. Absent before that migration (setting hidden). */
   roomLevels?: RoomNotifyLevels;
   mentions: Array<{
