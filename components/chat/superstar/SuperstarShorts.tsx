@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   clampMeterPct,
   describePriceLabel,
@@ -16,6 +16,25 @@ import {
   type SuperstarCard,
   type SuperstarResponse,
 } from "@/lib/superstarShorts";
+import {
+  SUPERSTAR_ABOUT_LINES,
+  SUPERSTAR_ABOUT_STORAGE_KEY,
+  SUPERSTAR_ABOUT_TITLE,
+  SUPERSTAR_CUMULATIVE_COLUMNS,
+  SUPERSTAR_CUMULATIVE_ROWS,
+  SUPERSTAR_CUMULATIVE_TITLE,
+  SUPERSTAR_GOOD_TO_KNOW_ITEMS,
+  SUPERSTAR_GOOD_TO_KNOW_TITLE,
+  SUPERSTAR_GROUP_TEST_COLUMNS,
+  SUPERSTAR_GROUP_TEST_ROWS,
+  SUPERSTAR_RESULTS_INTRO,
+  SUPERSTAR_RESULTS_TITLE,
+  formatSignedDollars,
+  formatWholePercent,
+  readSuperstarAboutOpen,
+  writeSuperstarAboutOpen,
+  type AboutStorageLike,
+} from "@/lib/superstarShortsResearch";
 import styles from "./SuperstarShorts.module.css";
 
 const REFRESH_EVERY_MS = 15_000;
@@ -447,6 +466,221 @@ function StockCard({
   );
 }
 
+function getBrowserStorage(): AboutStorageLike | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+// One small device store for the About card's open/closed choice (the same shape as the sidebar
+// folds): every copy of the card on screen stays in step, and so do other tabs. The server and the
+// hydrating render do not know the choice yet, so they draw the card closed, and React then applies
+// the saved choice (open the first time). A card that was closed therefore never flashes open, and
+// there is no hydration mismatch.
+const aboutListeners = new Set<() => void>();
+// Kept in memory too, so a toggle still holds for this visit when storage is blocked.
+let aboutMemory: boolean | null = null;
+
+function readAboutOpen(): boolean {
+  if (aboutMemory !== null) return aboutMemory;
+  return readSuperstarAboutOpen(getBrowserStorage());
+}
+
+function writeAboutOpen(open: boolean) {
+  aboutMemory = open;
+  writeSuperstarAboutOpen(getBrowserStorage(), open);
+  for (const listener of aboutListeners) listener();
+}
+
+function subscribeAbout(listener: () => void) {
+  aboutListeners.add(listener);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== null && event.key !== SUPERSTAR_ABOUT_STORAGE_KEY) return;
+    // Another tab changed it: drop this tab's copy and read the saved value again.
+    aboutMemory = null;
+    listener();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    aboutListeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+const aboutServerSnapshot = (): boolean | null => null;
+
+export function SuperstarAboutCard({ compact = false }: { compact?: boolean }) {
+  const saved = useSyncExternalStore<boolean | null>(subscribeAbout, readAboutOpen, aboutServerSnapshot);
+  const open = saved === true;
+  const bodyId = useId();
+  const Heading = compact ? "h3" : "h2";
+
+  const toggle = useCallback(() => writeAboutOpen(!readAboutOpen()), []);
+
+  return (
+    <section className={styles.aboutCard} aria-label={SUPERSTAR_ABOUT_TITLE} data-superstar-about>
+      <Heading className={styles.aboutHeading}>
+        <button
+          type="button"
+          className={styles.aboutToggle}
+          aria-expanded={open}
+          aria-controls={bodyId}
+          onClick={toggle}
+          data-superstar-about-toggle
+        >
+          <span>{SUPERSTAR_ABOUT_TITLE}</span>
+          <svg
+            className={open ? `${styles.aboutChevron} ${styles.aboutChevronOpen}` : styles.aboutChevron}
+            viewBox="0 0 16 16"
+            width="16"
+            height="16"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path
+              d="M4 6l4 4 4-4"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+      </Heading>
+      <div id={bodyId} className={styles.aboutBody} hidden={!open} data-superstar-about-body>
+        {SUPERSTAR_ABOUT_LINES.map((line) => (
+          <p key={line} className={styles.aboutLine}>
+            {line}
+          </p>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function amountClassName(amount: number | null): string {
+  if (amount === null) return styles.amountMuted;
+  if (amount > 0) return styles.amountPositive;
+  if (amount < 0) return styles.amountNegative;
+  return "";
+}
+
+export function SuperstarResultsSection({ compact = false }: { compact?: boolean }) {
+  const Heading = compact ? "h3" : "h2";
+  const SubHeading = compact ? "h4" : "h3";
+
+  return (
+    <section
+      className={styles.resultsCard}
+      aria-label={SUPERSTAR_RESULTS_TITLE}
+      data-superstar-results
+    >
+      <div className={styles.resultsHeader}>
+        <Heading className={styles.resultsTitle}>{SUPERSTAR_RESULTS_TITLE}</Heading>
+        <p className={styles.resultsIntro}>{SUPERSTAR_RESULTS_INTRO}</p>
+      </div>
+
+      <div className={styles.tableWrap} data-superstar-table-wrap="groups">
+        <table className={styles.resultsTable} data-superstar-table="groups">
+          <caption className={styles.srOnly}>{SUPERSTAR_RESULTS_TITLE}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{SUPERSTAR_GROUP_TEST_COLUMNS[0]}</th>
+              <th scope="col" className={styles.numCol}>
+                {SUPERSTAR_GROUP_TEST_COLUMNS[1]}
+              </th>
+              <th scope="col" className={styles.numCol}>
+                {SUPERSTAR_GROUP_TEST_COLUMNS[2]}
+              </th>
+              <th scope="col" className={styles.numCol}>
+                {SUPERSTAR_GROUP_TEST_COLUMNS[3]}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {SUPERSTAR_GROUP_TEST_ROWS.map((row) => (
+              <tr
+                key={row.group}
+                className={row.isSuperstarTier ? styles.superstarRow : undefined}
+                data-superstar-tier-row={row.isSuperstarTier ? "superstar" : undefined}
+              >
+                <th scope="row" className={styles.rowLabel}>
+                  {row.group}
+                </th>
+                <td className={styles.numCell}>{row.trades}</td>
+                <td className={`${styles.numCell} ${amountClassName(row.averagePerTrade)}`}>
+                  {formatSignedDollars(row.averagePerTrade)}
+                </td>
+                <td className={styles.numCell}>{formatWholePercent(row.wonPct)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className={styles.resultsSubBlock}>
+        <SubHeading className={styles.resultsSubTitle}>{SUPERSTAR_CUMULATIVE_TITLE}</SubHeading>
+        <div className={styles.tableWrap} data-superstar-table-wrap="cumulative">
+          <table className={`${styles.resultsTable} ${styles.stackTable}`} role="table" data-superstar-table="cumulative">
+            <caption className={styles.srOnly}>{SUPERSTAR_CUMULATIVE_TITLE}</caption>
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">{SUPERSTAR_CUMULATIVE_COLUMNS[0]}</th>
+                <th scope="col" role="columnheader" className={styles.numCol}>
+                  {SUPERSTAR_CUMULATIVE_COLUMNS[1]}
+                </th>
+                <th scope="col" role="columnheader" className={styles.numCol}>
+                  {SUPERSTAR_CUMULATIVE_COLUMNS[2]}
+                </th>
+                <th scope="col" role="columnheader" className={styles.numCol}>
+                  {SUPERSTAR_CUMULATIVE_COLUMNS[3]}
+                </th>
+                <th scope="col" role="columnheader" className={styles.numCol}>
+                  {SUPERSTAR_CUMULATIVE_COLUMNS[4]}
+                </th>
+                <th scope="col" role="columnheader" className={styles.numCol}>
+                  {SUPERSTAR_CUMULATIVE_COLUMNS[5]}
+                </th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              {SUPERSTAR_CUMULATIVE_ROWS.map((row) => (
+                <tr key={row.alertsCounted} role="row">
+                  <th scope="row" role="rowheader" className={styles.rowLabel}>
+                    {row.alertsCounted}
+                  </th>
+                  <td role="cell" data-label={SUPERSTAR_CUMULATIVE_COLUMNS[1]} className={styles.numCell}>{row.trades}</td>
+                  <td role="cell" data-label={SUPERSTAR_CUMULATIVE_COLUMNS[2]} className={`${styles.numCell} ${amountClassName(row.total)}`}>
+                    {formatSignedDollars(row.total)}
+                  </td>
+                  <td role="cell" data-label={SUPERSTAR_CUMULATIVE_COLUMNS[3]} className={styles.numCell}>{row.losingTrades}</td>
+                  <td role="cell" data-label={SUPERSTAR_CUMULATIVE_COLUMNS[4]} className={styles.numCell}>{row.stoppedOut}</td>
+                  <td role="cell" data-label={SUPERSTAR_CUMULATIVE_COLUMNS[5]} className={`${styles.numCell} ${amountClassName(row.deepestDip)}`}>
+                    {formatSignedDollars(row.deepestDip)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className={styles.goodToKnow} data-superstar-good-to-know>
+        <SubHeading className={styles.resultsSubTitle}>{SUPERSTAR_GOOD_TO_KNOW_TITLE}</SubHeading>
+        <ul className={styles.goodToKnowList}>
+          {SUPERSTAR_GOOD_TO_KNOW_ITEMS.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
 export default function SuperstarShorts({ compact = false, visible = true }: SuperstarShortsProps) {
   const { state, refreshing, refreshNow } = useSuperstarFeed(visible);
 
@@ -501,6 +735,8 @@ export default function SuperstarShorts({ compact = false, visible = true }: Sup
         </button>
       </header>
 
+      {state.kind !== "denied" && <SuperstarAboutCard compact={compact} />}
+
       {state.kind === "loading" && (
         <p className={styles.stateMessage} role="status">
           Loading alerts...
@@ -548,6 +784,8 @@ export default function SuperstarShorts({ compact = false, visible = true }: Sup
           </div>
         </>
       )}
+
+      {state.kind !== "denied" && <SuperstarResultsSection compact={compact} />}
     </section>
   );
 }
