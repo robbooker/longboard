@@ -109,6 +109,8 @@ import { newerChatMember } from "@/lib/chatMemberName";
 import ChatPushSettings from "./ChatPushSettings";
 import ChatInstallGuide from "./ChatInstallGuide";
 import ChatPushPromptSheet from "./ChatPushPrompt";
+import { openChatDmTarget, openChatMentionTarget, openChatStageTarget } from "./ChatActivityBell";
+import { ChatToasts } from "./ChatToasts";
 import { useAttachments } from "./hooks/useAttachments";
 import { ChatActivityProvider, useSharedChatActivity } from "./ChatActivityContext";
 import { useVisibleChatNotifications } from "./hooks/useVisibleChatNotifications";
@@ -4320,6 +4322,17 @@ export default function PublicChat(props: PublicChatProps) {
                 <ChatAppControls version={props.appVersion ?? "development"} />
                 {props.accountId && <ChatPushSettings accountId={props.accountId} />}
                 {props.accountId && <ChatPushPromptSheet />}
+                {!props.popout && member && (
+                  <ChatToasts
+                    memberId={member.id}
+                    currentRoom={dmView !== null || mobileNavOpen || chatPage !== null ? null : room}
+                    currentDmId={dmView !== null ? dmConversationId : null}
+                    allowedRooms={currentRooms}
+                    onOpenMention={openChatMentionTarget}
+                    onOpenDm={openChatDmTarget}
+                    onOpenStage={openChatStageTarget}
+                  />
+                )}
                 {helperEnabled && helperMounted && (
                   <ChatHelper
                     open={helperOpen}

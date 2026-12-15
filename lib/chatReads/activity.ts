@@ -9,6 +9,7 @@ import {
   chatBellCountersRollout,
   chatBellCountsOnly,
 } from "@/lib/chatBellCounters";
+import { DEFAULT_TOAST_PREFERENCES, resolveToastPreferences, type ToastPreferences } from "@/lib/chatToasts";
 import { NextRequest, NextResponse } from "next/server";
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -56,6 +57,25 @@ export function resetBellCountersForTests() {
   forgotten.clear();
 }
 
+async function readToastPreferences(
+  db: NonNullable<ReturnType<typeof createChatAdminClient>>,
+  accountId: string,
+): Promise<ToastPreferences> {
+  if (typeof db.from !== "function") return { ...DEFAULT_TOAST_PREFERENCES };
+  try {
+    const query = db.from("chat_toast_preferences");
+    if (!query || typeof query.select !== "function") return { ...DEFAULT_TOAST_PREFERENCES };
+    const { data, error } = await query
+      .select("mentions,webinar")
+      .eq("account_id", accountId)
+      .maybeSingle();
+    if (error || !data || typeof data !== "object") return { ...DEFAULT_TOAST_PREFERENCES };
+    return resolveToastPreferences(data as Record<string, unknown>);
+  } catch {
+    return { ...DEFAULT_TOAST_PREFERENCES };
+  }
+}
+
 export async function readActivity(req: NextRequest, auth: ChatAuthResult) {
   if (!auth.ok) return json({ error: auth.error }, auth.status);
   const rooms = allowedChatRooms(auth.access),
@@ -95,7 +115,7 @@ export async function readActivity(req: NextRequest, auth: ChatAuthResult) {
       body = boundChatActivity({ ...chatBellCountsOnly(counts.data), ...unread.data } as ChatActivity);
   }
   if (!body) {
-    const [result, unread, check] = await Promise.all([
+    const [result, unread, check, toastPreferences] = await Promise.all([
       db.rpc("chat_activity_inbox", { actor: auth.user.id, rooms }),
       roomUnread ?? db.rpc("chat_room_unread", { actor: auth.user.id, rooms }),
       // compare: every read. #462: with the counters on, a window's full read (the open bell and
@@ -103,6 +123,7 @@ export async function readActivity(req: NextRequest, auth: ChatAuthResult) {
       (rollout === "compare" && now >= countersMissingUntil) || (countersOn && !roomUnread && lists === "1")
         ? db.rpc("chat_activity_counts", { actor: auth.user.id, rooms })
         : null,
+      readToastPreferences(db, auth.user.id),
     ]);
     if (result.error || unread.error) return json({ error: "Notifications unavailable." }, 503);
     if (check?.error && missingFunction(check.error)) countersMissingUntil = Date.now() + 60_000;
@@ -126,7 +147,7 @@ export async function readActivity(req: NextRequest, auth: ChatAuthResult) {
           }`,
         );
     }
-    body = boundChatActivity({ ...result.data, ...unread.data });
+    body = boundChatActivity({ ...result.data, ...unread.data, toastPreferences });
   }
   recent.delete(key);
   if ((forgotten.get(auth.user.id) ?? -Infinity) < now) recent.set(key, { at: now, body });
