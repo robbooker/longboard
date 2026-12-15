@@ -18,11 +18,11 @@ export const CHAT_APPS = [
     description: "Books from Rob: read in this card, your place is saved",
   },
   {
-    // #468: Rob's TradeZero account at a glance (a mock-up with sample data for now). Owner only.
+    // #468: your own TradeZero account. Who has it: canConnectTradeZero (lib/tradeZeroConnect.ts).
     id: "trading-desk",
     label: "Trading Desk",
     initials: "TD",
-    description: "Your TradeZero account: P&L, positions, open orders and the bot's activity",
+    description: "Your TradeZero account: P&L, positions, orders and short locates",
   },
   {
     // #528: the day's gainers as balloons, for the members with the Gainers room.

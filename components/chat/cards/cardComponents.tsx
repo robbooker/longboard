@@ -20,7 +20,7 @@ const ChatGainersTable = dynamic(() => import("../ChatGainersTable"), { ssr: fal
 const ChatNewsFeed = dynamic(() => import("../ChatNewsFeed"), { ssr: false });
 // #406: the Reader (shelf and books) only downloads when a pane or card shows it.
 const ReaderPane = dynamic(() => import("../../reader/ReaderPane"), { ssr: false });
-// #468: the Trading Desk (owner only) on a pane or card.
+// #468: the Trading Desk (whoever canConnectTradeZero allows) on a pane or card.
 const TradingDesk = dynamic(() => import("../tradingDesk/TradingDesk"), { ssr: false });
 // #528: Gainer Balloons on a pane or card (its three.js scene is a further download, made when shown).
 const GainerBalloons = dynamic(() => import("../balloons/GainerBalloons"), { ssr: false });

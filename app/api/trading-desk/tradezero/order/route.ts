@@ -1,5 +1,5 @@
 // #613 Places a validated TradeZero stock order through the fixed-IP relay.
-// Enforces owner gate, account/generation binding, fail-closed route checks, DB idempotency
+// Enforces desk gate (canTradeTradeZero), account/generation binding, fail-closed route checks, DB idempotency
 // reservation before sending, compare-and-set sealed token updates, and uncertain -> unresolved
 // lookup (never auto-resends). Shared placement logic lives in lib/tradeZeroPlaceOrder.ts.
 import { NextRequest, NextResponse } from "next/server";

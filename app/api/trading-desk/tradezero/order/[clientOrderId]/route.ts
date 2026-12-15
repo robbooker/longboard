@@ -1,5 +1,5 @@
 // #613 Look up (GET) or cancel (DELETE) a single TradeZero order by clientOrderId.
-// Enforces owner gate, accountId + generation binding, and strict 2xx-only cancel success.
+// Enforces desk gate (canTradeTradeZero), accountId + generation binding, and strict 2xx-only cancel success.
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";

@@ -75,6 +75,10 @@ export const PRESETS = {
     CHAT_OPTIONS_TELEGRAM_CHANNEL_ID: '-1003249968485',
     CHAT_OPTIONS_START_AT: '2026-11-01T00:00:00Z',
   },
+  // Rob 12-15: the Trading Desk for every member (default without it: the owner and admins). Add it
+  // to a test's env to run its Next server that way; the app lists that test asserts then gain
+  // 'trading-desk' for members. (chat-trading-desk sets it itself for its members case.)
+  tradingDeskMembers: { TRADING_DESK_AUDIENCE: 'members' },
   // NEON-589: Alice's synthetic fixture account id as the configured chat owner for chat-desk-strip.
   deskStripOwner: {
     CHAT_OWNER_ACCOUNT_ID: '00000000-0000-4000-8000-000000000001',

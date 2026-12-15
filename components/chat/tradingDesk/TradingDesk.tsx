@@ -1,10 +1,12 @@
 "use client";
-// #468/#612/#613 Trading Desk: Rob's TradeZero account at a glance, with order placement and
-// cancellation when connected via TradeZero OAuth (owner only). Shows the account strip (day P&L
+// #468/#612/#613 Trading Desk: the signed-in person's own TradeZero account at a glance, with order
+// placement and cancellation when connected via TradeZero OAuth (who may: canConnectTradeZero in
+// lib/tradeZeroConnect.ts, decided on the server). Shows the account strip (day P&L
 // first), order ticket, open positions, open orders (with per-order Cancel and Cancel all), and
 // activity. Falls back to the home computer's snapshot (#469) or sample data when TradeZero OAuth
-// isn't connected. The automation status pill remains read-only.
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
+// isn't connected. The automation status pill remains read-only. What is Rob's alone (the home
+// computer's snapshot and bot pill, the desk strip link) shows only when the server says `owner`.
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import {
   deskClock,
   deskFreshness,
@@ -79,6 +81,8 @@ type Loaded = {
   desk: DeskView;
   /** Browser clock minus server clock when it was read. */
   skew: number;
+  /** True only for the chat's owner (the server decides); everyone else is on their own account. */
+  owner: boolean;
   tradezero?: DeskTradeZeroMeta;
   unconfirmedOrder?: TradeZeroUnconfirmedOrder | null;
 };
@@ -104,6 +108,7 @@ function useDesk(): { state: State; refresh: () => void } {
         const body = (await response.json()) as {
           desk: DeskView;
           serverNow: string;
+          owner?: boolean;
           tradezero?: DeskTradeZeroMeta;
           unconfirmedOrder?: TradeZeroUnconfirmedOrder | null;
         };
@@ -117,6 +122,7 @@ function useDesk(): { state: State; refresh: () => void } {
           kind: "ready",
           desk: normalizedDesk,
           skew: Number.isFinite(server) ? Date.now() - server : 0,
+          owner: body.owner === true,
           tradezero: body.tradezero,
           unconfirmedOrder: body.unconfirmedOrder ?? null,
         });
@@ -180,11 +186,16 @@ function Percent({ value }: { value: number }) {
   );
 }
 
+/** Whether the person looking is the chat's owner; false for admins and members on their own account. */
+const DeskOwnerContext = createContext(false);
+
 function By({ who }: { who: "Bot" | "Rob" | null }) {
+  const owner = useContext(DeskOwnerContext);
   if (!who) return <span className={styles.muted}>—</span>;
+  // The feed calls every hand-placed order "Rob" (it began as his desk); for anyone else it is theirs.
   return (
     <span className={styles.by} data-by={who.toLowerCase()}>
-      {who}
+      {who === "Rob" && !owner ? "You" : who}
     </span>
   );
 }
@@ -1911,7 +1922,7 @@ function TradeZeroConnectionBar({ tradezero, accountType, onRefresh }: { tradeze
         <div className={styles.tzRow}>
           <div className={styles.tzCopy}>
             <strong className={styles.tzTitle}>Connect your TradeZero account</strong>
-            <span className={styles.tzHint}>Sign in with the TradeZero account you want to trade, paper or real money. The desk shows which one it is.</span>
+            <span className={styles.tzHint}>Sign in with your own TradeZero account, paper or real money. Orders you place here go to that account, and the desk shows which one it is.</span>
           </div>
           <div className={styles.tzControls}>
             <a
@@ -2141,10 +2152,11 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
         </p>
       </div>
     );
-  const { desk, skew, tradezero, unconfirmedOrder } = state;
+  const { desk, skew, owner, tradezero, unconfirmedOrder } = state;
   // Ages come from the server's clock, so a browser clock that is off doesn't make the data look stale.
   const age = nowMs - skew - Date.parse(desk.updatedAt);
-  const fresh = deskFreshness(age, desk.source, desk.staleAfterMs);
+  // The sample's "home computer" is Rob's; for anyone else the sample is just sample data.
+  const fresh = deskFreshness(age, desk.sample && !owner ? "sample data" : desk.source, desk.staleAfterMs);
   const now = new Date(nowMs - skew);
   const tzConnected =
     tradezero?.status === "connected" &&
@@ -2160,13 +2172,14 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
     (notice) => !activeAccountId || notice.accountId === activeAccountId,
   );
   return (
+    <DeskOwnerContext.Provider value={owner}>
     <div className={styles.scroll} data-trading-desk data-desk-state="ready" data-compact={compact || undefined}>
       <div className={styles.desk} data-desk-stale={fresh.stale || undefined}>
         <header className={styles.head}>
           <div className={styles.titleRow}>
             <h2 className={styles.title}>TradeZero</h2>
             {desk.sample ? (
-              <span className={styles.sample} data-desk-sample title="Made-up numbers and tickers: the home computer hasn't sent TradeZero's numbers yet">
+              <span className={styles.sample} data-desk-sample title={owner ? "Made-up numbers and tickers: the home computer hasn't sent TradeZero's numbers yet" : "Made-up numbers and tickers. Connect your TradeZero account to see your own."}>
                 Sample data
               </span>
             ) : (
@@ -2178,27 +2191,31 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
             )}
           </div>
           <div className={styles.meta}>
-            <span
-              className={styles.pill}
-              data-desk-automation={desk.automation}
-              title="Read only: the bot is run from the home computer"
-            >
-              <i className={styles.dot} aria-hidden="true" />
-              Automated · {desk.automation === "running" ? "Running" : desk.automation === "paused" ? "Paused" : "Off"}
-            </span>
+            {owner && (
+              <span
+                className={styles.pill}
+                data-desk-automation={desk.automation}
+                title="Read only: the bot is run from the home computer"
+              >
+                <i className={styles.dot} aria-hidden="true" />
+                Automated · {desk.automation === "running" ? "Running" : desk.automation === "paused" ? "Paused" : "Off"}
+              </span>
+            )}
             <span className={styles.updated} data-desk-updated role="status" aria-live="off">
               {fresh.stale && <i className={styles.warnMark} aria-hidden="true">!</i>}
               {fresh.label}
             </span>
-            <a
-              className={styles.stripLink}
-              href="/chat/desk-strip"
-              target="_blank"
-              rel="noopener noreferrer"
-              data-desk-strip-link
-            >
-              Open desk strip
-            </a>
+            {owner && (
+              <a
+                className={styles.stripLink}
+                href="/chat/desk-strip"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-desk-strip-link
+              >
+                Open desk strip
+              </a>
+            )}
           </div>
         </header>
         <TradeZeroConnectionBar tradezero={tradezero} accountType={tzAccountType} onRefresh={refresh} />
@@ -2333,5 +2350,6 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
         </p>
       </div>
     </div>
+    </DeskOwnerContext.Provider>
   );
 }

@@ -29,8 +29,10 @@ export async function GET() {
   }
 
   const now = new Date();
-  // #617: the home computer's snapshot is Rob's own account. Only he ever gets it; an admin who has
-  // not connected (or needs to reconnect) sees sample data and the Connect button.
+  // #617: the home computer's snapshot is Rob's own account. Only he ever gets it; an admin or a
+  // member who has not connected (or needs to reconnect) sees sample data and the Connect button.
+  // `owner` goes to the page only so it can leave out what is Rob's alone (the desk strip link, the
+  // home computer's bot pill); it opens nothing.
   const owner = isChatOwner(auth);
   const readOwnerSnapshot = async () => (owner ? readDeskSnapshot() : null);
   const configured = isTradeZeroConnectConfigured() && canConnectTradeZero(auth);
@@ -61,6 +63,7 @@ export async function GET() {
         return json({
           desk: loaded.desk,
           serverNow: now.toISOString(),
+          owner,
           tradezero,
           unconfirmedOrder,
         });
@@ -82,6 +85,7 @@ export async function GET() {
       return json({
         desk: deskFromTradeZero(stored?.feed ?? sampleTradeZeroFeed(now)),
         serverNow: now.toISOString(),
+        owner,
         tradezero,
         unconfirmedOrder,
       });
@@ -104,6 +108,7 @@ export async function GET() {
       return json({
         desk: deskFromTradeZero(stored?.feed ?? sampleTradeZeroFeed(now)),
         serverNow: now.toISOString(),
+        owner,
         tradezero,
         unconfirmedOrder,
       });
@@ -126,6 +131,7 @@ export async function GET() {
   return json({
     desk: deskFromTradeZero(stored?.feed ?? sampleTradeZeroFeed(now)),
     serverNow: now.toISOString(),
+    owner,
     tradezero,
     unconfirmedOrder,
   });

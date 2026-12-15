@@ -1,6 +1,6 @@
 // #613 Clears an unconfirmed (`sending` / `uncertain` / `unresolved`) TradeZero place row
 // after the owner confirms they checked TradeZero directly.
-// Enforces origin check, owner gate, accountId + generation binding, and conditional status update.
+// Enforces origin check, desk gate (canTradeTradeZero), accountId + generation binding, and conditional status update.
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";

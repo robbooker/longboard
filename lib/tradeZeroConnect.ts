@@ -1,6 +1,7 @@
 // #612 TradeZero OAuth connect gate, settings, authorize URL, and signed state cookie.
 // Server-only helpers; never exposes secrets, tokens, or codes.
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { isPublicOnlyAccount } from "@/lib/chatAccess";
 import { isChatAdminBrowser, isChatOwner, type OwnerCheckAuth } from "@/lib/chatOwner";
 
 export type TradeZeroEnv = "paper" | "live";
@@ -24,39 +25,71 @@ export const TRADEZERO_ACCOUNT_ID_RE = /^[A-Za-z0-9-]{1,40}$/;
 
 const STATE_HMAC_LABEL = "longboard-tradezero-oauth-state-v1";
 
+export const TRADING_DESK_AUDIENCE_ENV = "TRADING_DESK_AUDIENCE";
+
+export type TradingDeskAudience = "admins" | "members";
+
 /**
- * Single gate for the Trading Desk and for connecting a TradeZero account.
+ * Who the Trading Desk is open to, from the TRADING_DESK_AUDIENCE setting:
+ * - "members" -> every real member (plus the owner and admins)
+ * - anything else, including unset -> "admins" (the owner and admins only)
+ */
+export function tradingDeskAudience(env: Record<string, string | undefined> = process.env): TradingDeskAudience {
+  return env[TRADING_DESK_AUDIENCE_ENV] === "members" ? "members" : "admins";
+}
+
+/**
+ * A real member on their own signed-in browser: the same member rule as the Reader and the
+ * Crossword (never a bot account, never a public-webinar-only guest), and never a personal API
+ * token or an agent's token.
+ */
+export function isTradingDeskMemberBrowser(auth: OwnerCheckAuth): boolean {
+  if (auth.apiToken || auth.agent) return false;
+  if (!auth.access || auth.access.botRooms) return false;
+  return !isPublicOnlyAccount(auth.access);
+}
+
+/** The one rule the three gates below share today. */
+function tradingDeskAllowed(auth: OwnerCheckAuth, env: Record<string, string | undefined>): boolean {
+  if (isChatOwner(auth, env) || isChatAdminBrowser(auth)) return true;
+  return tradingDeskAudience(env) === "members" && isTradingDeskMemberBrowser(auth);
+}
+
+/**
+ * Gate for the Trading Desk and for connecting a TradeZero account.
  * #617 (Rob 12-09): the owner and any admin, each on their own signed-in browser and each with their
- * own connection. Never bots, personal API tokens, agents or other members.
+ * own connection. Rob 12-15: with TRADING_DESK_AUDIENCE=members, every real member too, each with
+ * their own connection. Never bots, personal API tokens, agents or public-webinar-only guests.
  */
 export function canConnectTradeZero(
   auth: OwnerCheckAuth,
   env: Record<string, string | undefined> = process.env,
 ): boolean {
-  return isChatOwner(auth, env) || isChatAdminBrowser(auth);
+  return tradingDeskAllowed(auth, env);
 }
 
 /**
- * Single gate for placing or canceling TradeZero orders from the Trading Desk.
- * Matches canConnectTradeZero today (owner and admins); can be opened to members independently later.
+ * Gate for placing or canceling TradeZero orders from the Trading Desk.
+ * Follows the same TRADING_DESK_AUDIENCE switch as canConnectTradeZero today; kept separate so it
+ * can be narrowed or widened on its own later.
  */
 export function canTradeTradeZero(
   auth: OwnerCheckAuth,
   env: Record<string, string | undefined> = process.env,
 ): boolean {
-  return canConnectTradeZero(auth, env);
+  return tradingDeskAllowed(auth, env);
 }
 
 /**
- * Single gate for short locates on the Trading Desk.
- * Rob 12-14: the owner and any admin, each on their own signed-in browser with their own connection
- * (same audience as canTradeTradeZero). Never members, bots, personal API tokens, or agents.
+ * Gate for short locates on the Trading Desk.
+ * Follows the same TRADING_DESK_AUDIENCE switch as canTradeTradeZero today; kept separate so it can
+ * be narrowed or widened on its own later. Never bots, personal API tokens, or agents.
  */
 export function canUseTradeZeroLocates(
   auth: OwnerCheckAuth,
   env: Record<string, string | undefined> = process.env,
 ): boolean {
-  return canConnectTradeZero(auth, env);
+  return tradingDeskAllowed(auth, env);
 }
 
 export function parseTradeZeroEnv(value: string | null | undefined): TradeZeroEnv | null {

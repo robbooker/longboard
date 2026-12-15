@@ -183,7 +183,7 @@ const ChatGainersTable = dynamic(() => import("./ChatGainersTable"), { ssr: fals
 const ChatNewsFeed = dynamic(() => import("./ChatNewsFeed"), { ssr: false });
 // #385: the Reader's library (the books open full screen at /reader/<id>).
 const ReaderLibrary = dynamic(() => import("../reader/ReaderLibrary"), { ssr: false });
-// #468: the Trading Desk (owner only), downloaded only when it opens.
+// #468: the Trading Desk (whoever the server lists it for), downloaded only when it opens.
 const TradingDesk = dynamic(() => import("./tradingDesk/TradingDesk"), { ssr: false });
 // #528: Gainer Balloons; its 3D scene (three.js) is a further download made only once it is open.
 const GainerBalloons = dynamic(() => import("./balloons/GainerBalloons"), { ssr: false });

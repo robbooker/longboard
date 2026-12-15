@@ -1,5 +1,5 @@
 // #613 Cancels all open TradeZero orders (optionally for a single symbol) via the fixed-IP relay.
-// Enforces owner gate, accountId + generation binding, and strict 2xx + documented-message success.
+// Enforces desk gate (canTradeTradeZero), accountId + generation binding, and strict 2xx + documented-message success.
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
