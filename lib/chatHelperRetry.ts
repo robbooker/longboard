@@ -49,13 +49,13 @@ export function isHelperErrorRetryable(
   return true;
 }
 
-/** Plain-English error message for a Helper error code (no em dashes). */
+/** Plain-English error message for a Booker Bot error code (no em dashes). */
 export function helperErrorTextFor(code: ChatHelperErrorKind | string | null | undefined): string {
-  if (code === "busy") return "The helper is busy right now. Please try again in a moment.";
-  if (code === "busy_today") return "The Helper is very busy today. Please try again tomorrow.";
-  if (code === "limit") return "You have reached the helper limit for now. Please try again later.";
+  if (code === "busy") return "Booker Bot is busy right now. Please try again in a moment.";
+  if (code === "busy_today") return "Booker Bot is very busy today. Please try again tomorrow.";
+  if (code === "limit") return "You have reached the Booker Bot limit for now. Please try again later.";
   if (code === "timeout") return "That took too long.";
-  return "The Helper could not answer just now.";
+  return "Booker Bot could not answer just now.";
 }
 
 /** Classifies a failed Helper request (network error, 35s client timeout, or HTTP response). */
@@ -85,14 +85,14 @@ export function classifyHelperFailure(failure: ChatHelperFailureInput): ChatHelp
     if (status === 401) {
       return {
         code,
-        text: "You are signed out. Sign in again to use the Helper.",
+        text: "You are signed out. Sign in again to use Booker Bot.",
         retryable: false,
       };
     }
     if (status === 403) {
       return {
         code,
-        text: "The Helper is not available for this account.",
+        text: "Booker Bot is not available for this account.",
         retryable: false,
       };
     }

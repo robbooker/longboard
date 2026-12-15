@@ -17,6 +17,8 @@ export type ChatHelperToolCall = {
 export type ChatHelperModelRequest = {
   /** Stable instructions for the helper, cached by Anthropic. */
   system: string;
+  /** Per-request schedule/live facts sent as an uncached second system text block. */
+  systemFacts?: string;
   /** Catalog tools plus offer_choices. */
   tools: Anthropic.Tool[];
   /** Conversation turns only (no member identity, email, id, room messages, or settings). */
@@ -106,6 +108,13 @@ export const claudeChatHelperModel: ChatHelperModel = async (request) => {
       cache_control: { type: "ephemeral" },
     },
   ];
+  const facts = request.systemFacts?.trim();
+  if (facts) {
+    system.push({
+      type: "text",
+      text: facts,
+    });
+  }
 
   let response: Anthropic.Message;
   try {
@@ -125,7 +134,7 @@ export const claudeChatHelperModel: ChatHelperModel = async (request) => {
 
   if (response.stop_reason === "refusal") {
     return {
-      text: "I can only help with using the chat app.",
+      text: "I can only help with using the chat app and your webinar schedule.",
       toolCalls: [],
     };
   }

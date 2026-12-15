@@ -22,6 +22,8 @@
 // Every value here is synthetic; no production key ever belongs in this file.
 
 export const PRESETS = {
+  // Booker Bot: switched on for every member, with a made-up key; chat-helper-preload.mjs answers api.anthropic.com.
+  helper: { CHAT_HELPER: 'on', CHAT_HELPER_AUDIENCE: 'members', ANTHROPIC_API_KEY: 'synthetic-anthropic-key-never-a-production-secret' },
   attachments: {
     TRANSLOADIT_KEY: 'test-key', TRANSLOADIT_SECRET: 'test-secret', CHAT_TEST_SCANNER: 'isolated-fixture',
     NEXT_PUBLIC_GIPHY_API_KEY: 'test-key', require: './scripts/tests/chat-attachments-scanner-fixture.cjs',
@@ -198,6 +200,8 @@ export const TESTS = [
   // and the notice in those two rooms only; LiveKit and Ably are stand-ins inside the test. It waits out the real 20 seconds once.
   { name: 'chat-rockwell-rooms', env: ['ably', 'livekit'], timeout: 600, weight: 200 },
   { name: 'chat-header-cards' },
+  // Booker Bot (the "?" helper): on for members; chat-helper-preload.mjs answers the model and records the request (synthetic key).
+  { name: 'chat-helper', env: ['helper'] },
   { name: 'chat-jammie-admin' },
   { name: 'chat-jammie-approval' },
   { name: 'chat-jumping' },
