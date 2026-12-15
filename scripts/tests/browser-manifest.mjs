@@ -396,4 +396,6 @@ export const TESTS = [
   { name: 'chat-feature-usage', env: ['deskStripOwner'], timeout: 360 },
   // Weekly Crossword app: play, Check/Reveal, reload persistence, Archive, and phone on-screen keyboard.
   { name: 'chat-crossword', timeout: 300 },
+  // Superstar Shorts About card (collapsible + persisted) and "How the groups tested" tables on desktop and 390px phone.
+  { name: 'chat-superstar-about' },
 ];
