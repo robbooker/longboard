@@ -771,8 +771,12 @@ describe("chat helper request validation, auth, rate limits, and privacy", () =>
     expect(res.status).toBe(200);
     expect(captured).not.toBeNull();
     const sent = captured!;
-    expect(Object.keys(sent).sort()).toEqual(["messages", "system", "tools"]);
+    expect(Object.keys(sent).sort()).toEqual(["messages", "system", "systemFacts", "tools"]);
     expect(sent.system).toBe(CHAT_HELPER_SYSTEM_PROMPT);
+    expect(sent.system).toContain("Booker Bot");
+    expect(sent.system).not.toContain("\u2014");
+    expect(typeof sent.systemFacts).toBe("string");
+    expect(sent.systemFacts).not.toContain("\u2014");
     expect(sent.tools).toEqual(buildHelperTools());
     expect(sent.messages).toEqual([
       { role: "user", text: "I want to open the 6 view" },
@@ -786,6 +790,203 @@ describe("chat helper request validation, auth, rate limits, and privacy", () =>
     expect(serialized).not.toContain("Canary Member Name");
     expect(serialized).not.toContain("Header Canary");
     expect(serialized).not.toContain("secret room message");
+  });
+
+  it("passes webinar facts only for the member's allowed rooms and marks live rooms", async () => {
+    let captured: ChatHelperModelRequest | null = null;
+    const fakeModel: ChatHelperModel = async (req) => {
+      captured = req;
+      return {
+        text: "Booker Stock Club Live is live now in Booker Stock Club.",
+        toolCalls: [],
+      };
+    };
+
+    const res = await handleChatHelperRequest(
+      makeRequest({ messages: [{ role: "user", text: "When is the next webinar?" }] }),
+      {
+        requireUser: async () => makeMemberAuth(),
+        audience: "members",
+        limiter: createChatHelperRateLimiter(),
+        model: fakeModel,
+        now: () => new Date("2026-12-15T14:52:00Z"), // Tue Dec 15, 2026 8:52 AM Central
+        loadSchedule: async () => ({
+          ok: true,
+          items: [
+            {
+              name: "Booker Stock Club Live",
+              roomSlug: "club",
+              weekdays: [1],
+              startTime: "07:00",
+            },
+            {
+              name: "Mastermind Live Trading",
+              roomSlug: "shortscout",
+              weekdays: [1, 2, 3],
+              startTime: "07:15",
+            },
+            {
+              name: "Rockwell Team Meeting",
+              roomSlug: "rockwell",
+              weekdays: [2],
+              startTime: "10:00",
+            },
+          ],
+        }),
+        loadLiveRooms: async () => ({
+          ok: true,
+          liveRooms: new Set<string>(["club", "shortscout", "admins"]),
+        }),
+      },
+    );
+
+    expect(res.status).toBe(200);
+    expect(captured).not.toBeNull();
+    const facts = captured!.systemFacts ?? "";
+    expect(facts).toContain("Current time: Tuesday, December 15, 2026 at 8:52 AM Central");
+    expect(facts).toContain("Booker Stock Club Live");
+    expect(facts).toContain("Booker Stock Club");
+    expect(facts).toContain("LIVE NOW");
+    expect(facts).toContain("Monday, December 21 at 7:00 AM Central");
+    // Member only has gainers/club/webinars/public-webinar, NOT shortscout, rockwell, or admins.
+    expect(facts).not.toContain("Mastermind Live Trading");
+    expect(facts).not.toContain("shortscout");
+    expect(facts).not.toContain("Rockwell");
+    expect(facts).not.toContain("Admins");
+  });
+
+  it("still answers when schedule or live reads throw", async () => {
+    const capturedFacts: string[] = [];
+    const fakeModel: ChatHelperModel = async (req) => {
+      capturedFacts.push(req.systemFacts ?? "");
+      return { text: "I can't check the schedule right now.", toolCalls: [] };
+    };
+
+    // Schedule throws, live succeeds
+    const r1 = await handleChatHelperRequest(
+      makeRequest({ messages: [{ role: "user", text: "When is the next webinar?" }] }),
+      {
+        requireUser: async () => makeMemberAuth(),
+        audience: "members",
+        limiter: createChatHelperRateLimiter(),
+        model: fakeModel,
+        now: () => new Date("2026-12-15T14:52:00Z"),
+        loadSchedule: async () => {
+          throw new Error("db timeout");
+        },
+        loadLiveRooms: async () => ({ ok: true, liveRooms: new Set<string>(["club"]) }),
+      },
+    );
+    expect(r1.status).toBe(200);
+    expect(capturedFacts[0]).toContain("Booker Stock Club");
+    expect(capturedFacts[0]).toContain("LIVE NOW");
+    expect(capturedFacts[0]).toContain("I can't check the schedule right now.");
+
+    // Schedule succeeds, live throws
+    const r2 = await handleChatHelperRequest(
+      makeRequest({ messages: [{ role: "user", text: "When is the next webinar?" }] }),
+      {
+        requireUser: async () => makeMemberAuth(),
+        audience: "members",
+        limiter: createChatHelperRateLimiter(),
+        model: fakeModel,
+        now: () => new Date("2026-12-15T14:52:00Z"),
+        loadSchedule: async () => ({
+          ok: true,
+          items: [
+            {
+              name: "Booker Stock Club Live",
+              roomSlug: "club",
+              weekdays: [1],
+              startTime: "07:00",
+            },
+          ],
+        }),
+        loadLiveRooms: async () => {
+          throw new Error("broadcast query failed");
+        },
+      },
+    );
+    expect(r2.status).toBe(200);
+    expect(capturedFacts[1]).toContain("Booker Stock Club Live");
+    expect(capturedFacts[1]).toContain("Monday, December 21 at 7:00 AM Central");
+    expect(capturedFacts[1]).toContain("Live status could not be checked right now.");
+
+    // Both throw
+    const r3 = await handleChatHelperRequest(
+      makeRequest({ messages: [{ role: "user", text: "Open Six view" }] }),
+      {
+        requireUser: async () => makeMemberAuth(),
+        audience: "members",
+        limiter: createChatHelperRateLimiter(),
+        model: fakeModel,
+        now: () => new Date("2026-12-15T14:52:00Z"),
+        loadSchedule: async () => {
+          throw new Error("schedule boom");
+        },
+        loadLiveRooms: async () => {
+          throw new Error("live boom");
+        },
+      },
+    );
+    expect(r3.status).toBe(200);
+    expect(capturedFacts[2]).toContain("I can't check the schedule right now.");
+  });
+
+  it("answers without the webinar reads when they never come back", async () => {
+    let facts = "";
+    const fakeModel: ChatHelperModel = async (req) => {
+      facts = req.systemFacts ?? "";
+      return { text: "I can't check the schedule right now.", toolCalls: [] };
+    };
+    const started = Date.now();
+    const res = await handleChatHelperRequest(
+      makeRequest({ messages: [{ role: "user", text: "When is the next webinar?" }] }),
+      {
+        requireUser: async () => makeMemberAuth(),
+        audience: "members",
+        limiter: createChatHelperRateLimiter(),
+        model: fakeModel,
+        now: () => new Date("2026-12-15T14:52:00Z"),
+        factsTimeoutMs: 40,
+        loadSchedule: () => new Promise<never>(() => {}),
+        loadLiveRooms: () => new Promise<never>(() => {}),
+      },
+    );
+    expect(res.status).toBe(200);
+    expect(Date.now() - started).toBeLessThan(1500);
+    expect(facts).toContain("I can't check the schedule right now.");
+    expect(facts).not.toContain("LIVE NOW");
+  });
+
+  it("the facts are identical for two members with the same rooms: nothing about the member is in them", async () => {
+    const seen: ChatHelperModelRequest[] = [];
+    const fakeModel: ChatHelperModel = async (req) => {
+      seen.push(req);
+      return { text: "ok", toolCalls: [] };
+    };
+    const deps = {
+      audience: "members" as const,
+      model: fakeModel,
+      now: () => new Date("2026-12-15T14:52:00Z"),
+      loadSchedule: async () => ({ ok: true as const, items: [{ name: "Booker Stock Club Live", roomSlug: "club", weekdays: [1], startTime: "07:00" }] }),
+      loadLiveRooms: async () => ({ ok: true as const, liveRooms: new Set<string>() }),
+    };
+    const first = makeMemberAuth();
+    const second = makeMemberAuth();
+    if (second.ok) second.user = { ...second.user, id: "99999999-9999-4999-8999-999999999999", email: "someone.else@example.test" };
+    for (const auth of [first, second]) {
+      const res = await handleChatHelperRequest(
+        makeRequest({ messages: [{ role: "user", text: "When is the next webinar?" }] }),
+        { ...deps, requireUser: async () => auth, limiter: createChatHelperRateLimiter() },
+      );
+      expect(res.status).toBe(200);
+    }
+    expect(seen).toHaveLength(2);
+    expect(seen[0].system).toBe(seen[1].system);
+    expect(seen[0].systemFacts).toBe(seen[1].systemFacts);
+    expect(seen[1].systemFacts).not.toContain("someone.else");
+    expect(seen[1].systemFacts).not.toContain("99999999");
   });
 
   it("maps model errors to busy/unavailable, never throws, and logs without conversation text", async () => {

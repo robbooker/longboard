@@ -672,8 +672,8 @@ function ChatHeader({
             <button
               type="button"
               className={`${styles.phoneIconButton} ${styles.phoneHelpButton}`}
-              aria-label="Help"
-              title="Help"
+              aria-label="Ask Booker Bot"
+              title="Ask Booker Bot"
               aria-haspopup="dialog"
               aria-expanded={helpOpen}
               onClick={(event) => onToggleHelp(event.currentTarget)}
@@ -735,8 +735,8 @@ function ChatHeader({
                 <button
                   type="button"
                   className={`${styles.phoneIconButton} ${styles.phoneHelpButton}`}
-                  aria-label="Help"
-                  title="Help"
+                  aria-label="Ask Booker Bot"
+                  title="Ask Booker Bot"
                   aria-haspopup="dialog"
                   aria-expanded={helpOpen}
                   onClick={(event) => onToggleHelp(event.currentTarget)}
@@ -1028,8 +1028,8 @@ function ChatHeader({
           <button
             type="button"
             className={`${styles.headerSearch} ${styles.headerInfo} ${styles.headerHelp}`}
-            aria-label="Help"
-            title="Help"
+            aria-label="Ask Booker Bot"
+            title="Ask Booker Bot"
             aria-haspopup="dialog"
             aria-expanded={helpOpen}
             onClick={(event) => onToggleHelp(event.currentTarget)}
