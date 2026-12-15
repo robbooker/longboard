@@ -25,6 +25,8 @@ export type DirectConversation = {
   otherName: string;
   /** #410: the other member's picture name, when they have one. */
   otherAvatar?: string;
+  /** True when the other participant is a bot account (read-only conversation for the member). */
+  otherBot?: boolean;
   blockedByMe: boolean;
   unavailable: boolean;
   lastBody: string | null;
@@ -66,7 +68,13 @@ export const DM_ERRORS: Record<string, string> = {
   attachment_wrong_conversation: "This file belongs to another conversation. Upload it here instead.",
   invalid_attachments: "Attach up to three different files.",
   invalid_report: "Add a reason for your report (up to 1,000 characters).",
+  bot_dm_read_only: "Booker Bot sends updates here and can't read replies. To ask it something, use the ? button.",
 };
 export function canReply(conversation: DirectConversation) {
-  return !conversation.system && conversation.status === "accepted" && !conversation.unavailable;
+  return (
+    !conversation.system &&
+    !conversation.otherBot &&
+    conversation.status === "accepted" &&
+    !conversation.unavailable
+  );
 }

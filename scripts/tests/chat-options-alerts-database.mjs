@@ -31,6 +31,9 @@ const target = new URL(`.chat-options-alerts-db-${process.pid}.mjs`, import.meta
 await writeFile(target, source);
 let db, people;
 try { ({ db, people } = await import(target.href)); } finally { await unlink(target); }
+// Booker Bot DMs (20270104120000) redefines chat_activity_counts and chat_activity_inbox later; that migration comes off
+// first so this one is the newest definition again. Its own test (chat-bot-dm-database.mjs) covers it.
+await db.exec(await readFile(`${root}supabase/rollbacks/20270104120000_chat_bot_dms.down.sql`, 'utf8'));
 
 const one = async (sql, args = []) => (await db.query(sql, args)).rows[0];
 const all = async (sql, args = []) => (await db.query(sql, args)).rows;

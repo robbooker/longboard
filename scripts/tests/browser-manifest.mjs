@@ -403,6 +403,9 @@ export const TESTS = [
   // Studio host mini Gainers table: side column placement, gentle highlight on new alert, minimize persistence, 403 hide,
   // narrow layout, four themes, reduced motion. It waits out the real 15-second read and 8-second highlight several times.
   { name: 'chat-studio-gainers-mini', preload: 'chat-gainers-table-preload.mjs', env: ['deskStripOwner', 'polygon'], timeout: 600, clock: '09:00' },
+  // Booker Bot DMs: the command-line tool, an unread DM with the bot label, the read-only line in
+  // place of the composer, member sends refused, a second note arriving, block/unblock, phone.
+  { name: 'chat-bot-dm', timeout: 420 },
   // Superstar Shorts About card (collapsible + persisted) and "How the groups tested" tables on desktop and 390px phone.
   { name: 'chat-superstar-about' },
 ];
