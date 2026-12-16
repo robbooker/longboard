@@ -10,7 +10,7 @@
 //     redirects to the page; the mail apps' one-click POST works.
 //  3. The page fits a 390px phone with no sideways scroll.
 //  4. Admin Alice sees the Emails section on /admin/webinar-registrations: reminders and the
-//     thirteen v2 follow-ups (label, Eastern send time, group, Triggered / Deadline / Draft) with
+//     seventeen v2 follow-ups (label, Eastern send time, group, Triggered / Deadline / Draft) with
 //     sent and failed counts, the limits line (5 per person plus the deadline email, the
 //     clicked-offer extra, one per day, quiet hours, the one-hour trigger), "Skipped: watching"
 //     for someone active within the hour before a calendar email, segment counts, unsubscribes,
@@ -223,39 +223,42 @@ try {
   assert.deepEqual(row('Reminder: morning of').slice(4, 6), ['1', '0']);
   const followups = [
     ['No-show 01: Friday evening', 'Did not watch', 'Dec 18, 2026, 6:00 PM ET'],
-    ['Left early: first (Friday evening, or 1 hour after they stop)', 'Left early', 'Dec 18, 2026, 6:00 PM ET'],
-    ['Reached offer: first (Friday evening, or 1 hour after they stop)', 'Reached the offer', 'Dec 18, 2026, 6:00 PM ET'],
-    ['Clicked offer: first (Friday evening, or 1 hour after they stop)', 'Clicked the offer', 'Dec 18, 2026, 6:00 PM ET'],
+    ['Left early 03: first (Friday evening, or 1 hour after they stop)', 'Left early', 'Dec 18, 2026, 6:00 PM ET'],
+    ['Reached offer 05: first (Friday evening, or 1 hour after they stop)', 'Reached the offer', 'Dec 18, 2026, 6:00 PM ET'],
+    ['Clicked offer 08: first (Friday evening, or 1 hour after they stop)', 'Clicked the offer', 'Dec 18, 2026, 6:00 PM ET'],
     ['No-show 02: Saturday morning', 'Did not watch', 'Dec 19, 2026, 10:00 AM ET'],
-    ['Clicked offer: Saturday', 'Clicked the offer', 'Dec 19, 2026, 10:00 AM ET'],
-    ['Left early: Sunday', 'Left early', 'Dec 20, 2026, 10:00 AM ET'],
-    ['Reached offer: Sunday', 'Reached the offer', 'Dec 20, 2026, 10:00 AM ET'],
+    ['Clicked offer 09: Saturday', 'Clicked the offer', 'Dec 19, 2026, 10:00 AM ET'],
+    ['Left early 04: Sunday', 'Left early', 'Dec 20, 2026, 10:00 AM ET'],
+    ['Reached offer 06: Sunday', 'Reached the offer', 'Dec 20, 2026, 10:00 AM ET'],
     ['No-show 10: Tuesday Dec 22', 'Did not watch', 'Dec 22, 2026, 10:00 AM ET'],
-    ['Left early: Tuesday Dec 22', 'Left early', 'Dec 22, 2026, 10:00 AM ET'],
+    ['Left early 12: Tuesday Dec 22', 'Left early', 'Dec 22, 2026, 10:00 AM ET'],
+    ['Reached offer 14: Tuesday Dec 22', 'Reached the offer', 'Dec 22, 2026, 10:00 AM ET'],
+    ['Clicked offer 16: Tuesday Dec 22', 'Clicked the offer', 'Dec 22, 2026, 10:00 AM ET'],
     ['No-show 11: Monday Dec 28', 'Did not watch', 'Dec 28, 2026, 10:00 AM ET'],
-    ['Left early: Monday Dec 28', 'Left early', 'Dec 28, 2026, 10:00 AM ET'],
-    ['Last chance (deadline)', 'Did not watch, Left early, Reached the offer, Clicked the offer', 'Jan 1, 2027, 10:00 AM ET'],
+    ['Left early 13: Monday Dec 28', 'Left early', 'Dec 28, 2026, 10:00 AM ET'],
+    ['Reached offer 15: Monday Dec 28', 'Reached the offer', 'Dec 28, 2026, 10:00 AM ET'],
+    ['Clicked offer 17: Monday Dec 28', 'Clicked the offer', 'Dec 28, 2026, 10:00 AM ET'],
+    ['Deadline 07: Jan 1 (everyone who did not buy)', 'Did not watch, Left early, Reached the offer, Clicked the offer', 'Jan 1, 2027, 10:00 AM ET'],
   ];
   const firstLine = (cell) => cell.split('\n')[0];
-  assert.deepEqual(section.rows.slice(4).map((r) => [r[0], r[1], firstLine(r[2])]), followups, 'the thirteen follow-ups, in send order, with group and Eastern time');
+  assert.deepEqual(section.rows.slice(4).map((r) => [r[0], r[1], firstLine(r[2])]), followups, 'the seventeen follow-ups, in send order, with group and Eastern time');
   for (const [label] of followups) {
-    if (label.startsWith('No-show')) assert.doesNotMatch(row(label)[3], /Draft/, `${label} is Liz's final copy`);
-    else assert.match(row(label)[3], /Draft, held/, `${label} shows Draft`);
+    assert.doesNotMatch(row(label)[3], /Draft/, `${label} is Liz's final copy`);
   }
   for (const label of followups.slice(1, 4).map((f) => f[0])) {
     assert.match(row(label)[3], /Triggered/, `${label} is triggered`);
     assert.match(row(label)[2], /or about 60 min after someone moves up into this group and stops watching/);
   }
-  assert.match(row('Last chance (deadline)')[3], /Deadline/);
-  assert.deepEqual(row('Clicked offer: first (Friday evening, or 1 hour after they stop)').slice(4, 6), ['1', '0'], 'clicked offer first: 1 sent');
-  assert.match(row('Clicked offer: first (Friday evening, or 1 hour after they stop)')[3], /Upcoming/);
+  assert.match(row('Deadline 07: Jan 1 (everyone who did not buy)')[3], /Deadline/);
+  assert.deepEqual(row('Clicked offer 08: first (Friday evening, or 1 hour after they stop)').slice(4, 6), ['1', '0'], 'clicked offer first: 1 sent');
+  assert.match(row('Clicked offer 08: first (Friday evening, or 1 hour after they stop)')[3], /Upcoming/);
   assert.equal(row('No-show 01: Friday evening')[6], '1', 'one person (Ada) would get the first no-show email');
   assert.deepEqual(row('No-show 01: Friday evening').slice(7), ['1', '0'], 'Ada clicked its link, has not watched since');
-  assert.deepEqual(row('Reminder: day before').slice(4), ['2', '1', '-', '-', '-'], 'day-before reminder: 2 sent, 1 failed, clicks not tracked per reminder');
-  assert.doesNotMatch(row('Left early: first (Friday evening, or 1 hour after they stop)')[3], /Skipped/, 'Ben is not skipped: the first email waits for him');
-  assert.equal(row('Left early: first (Friday evening, or 1 hour after they stop)')[6], '1', 'Ben gets it about an hour after he stops');
-  assert.match(row('Clicked offer: Saturday')[3], /Skipped: watching 1/, 'Cleo was watching within the hour before 10 AM Saturday');
-  assert.equal(row('Left early: Sunday')[6], '1', 'Ben would get Sunday\'s');
+  assert.deepEqual(row('Reminder: day before').slice(4), ['2', '1', '-', '0', '0'], 'day-before reminder: 2 sent, 1 failed, no clicks yet (reminder clicks are tracked)');
+  assert.doesNotMatch(row('Left early 03: first (Friday evening, or 1 hour after they stop)')[3], /Skipped/, 'Ben is not skipped: the first email waits for him');
+  assert.equal(row('Left early 03: first (Friday evening, or 1 hour after they stop)')[6], '1', 'Ben gets it about an hour after he stops');
+  assert.match(row('Clicked offer 09: Saturday')[3], /Skipped: watching 1/, 'Cleo was watching within the hour before 10 AM Saturday');
+  assert.equal(row('Left early 04: Sunday')[6], '1', 'Ben would get Sunday\'s');
   const limit = await admin.$eval('[data-testid="followup-limit"]', (el) => el.innerText);
   assert.match(limit, /at most 5 follow-ups per person \(plus the deadline email; the clicked-offer first email may go 1 over, once\)/);
   assert.match(limit, /at most one per day \(Eastern\); none from 9 PM to 8 AM Eastern\./);
@@ -310,10 +313,10 @@ try {
   const previewRes = await admin.goto(`${base}/api/admin/webinar/followups/preview?email=reached_offer_1`, { waitUntil: 'networkidle2' });
   assert.equal(previewRes.status(), 200);
   const preview = await admin.evaluate(() => document.body.innerText);
-  assert.match(preview, /Hi Alex,/);
-  assert.match(preview, /\[DRAFT\]/);
+  assert.match(preview, /every Monday morning at 8 Eastern/i);
+  assert.doesNotMatch(preview, /Hi Alex|\[DRAFT\]/);
   assert.match(preview, /Unsubscribe/);
-  assert.match(preview, /Watch the briefing/);
+  assert.match(preview, /Come spend Monday morning with me/);
   if (shots) await admin.screenshot({ path: join(shots, 'followup-email-reached-offer-1.png'), fullPage: true });
   await adminCtx.close();
 
