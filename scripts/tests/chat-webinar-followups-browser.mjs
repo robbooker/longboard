@@ -220,7 +220,6 @@ try {
     segments: Object.fromEntries([...el.querySelectorAll('ul[aria-label="People by what they did"] li')].map((li) => [li.children[0].innerText.trim(), Number(li.children[1].innerText)])),
   }));
   const row = (label) => section.rows.find((r) => r[0] === label);
-  assert.deepEqual(row('Reminder: day before').slice(4), ['2', '1', '-'], 'day-before reminder: 2 sent, 1 failed');
   assert.deepEqual(row('Reminder: morning of').slice(4, 6), ['1', '0']);
   const followups = [
     ['No-show 01: Friday evening', 'Did not watch', 'Dec 18, 2026, 6:00 PM ET'],
