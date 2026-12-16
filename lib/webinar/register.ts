@@ -185,13 +185,32 @@ export interface WebinarEmailShellInput {
   buttonUrl: string;
   buttonLabel?: string;
   calendar?: WebinarCalendarLinks | null;
+  /** Inbox preview text, rendered as a hidden preheader at the top of the body. */
+  preheader?: string;
+  /** Greeting line (plain text, escaped here). Defaults to "Hi <first name>,". */
+  greeting?: string;
+  /** Show the fourth "Other" calendar link (same file as Apple). Defaults to true. */
+  calendarShowOther?: boolean;
+  /** Ready-made HTML paragraphs placed after the button and calendar line. */
+  afterButtonHtml?: string;
+  /** Sign-off line (plain text, escaped here) placed just above the risk line. */
+  signOff?: string;
 }
 
-export function renderWebinarCalendarHtml(calendar: WebinarCalendarLinks | null): string {
+/** Zero-width non-joiner + no-break space pairs that pad the preheader so body text stays out of the inbox preview. */
+const PREHEADER_PADDING = "&zwnj;&nbsp;".repeat(90);
+
+export function renderWebinarPreheaderHtml(preheader: string | undefined): string {
+  if (!preheader) return "";
+  return `<span style="display:none !important;visibility:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#fff4e8;max-height:0;max-width:0;opacity:0;overflow:hidden">${escapeHtml(preheader)}${PREHEADER_PADDING}</span>`;
+}
+
+export function renderWebinarCalendarHtml(calendar: WebinarCalendarLinks | null, showOther = true): string {
   if (!calendar) return "";
   const calLink = (href: string, label: string) =>
     `<a href="${escapeHtml(href)}" style="color:#9b2c26">${label}</a>`;
-  return `<p style="margin:0 0 22px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">Add it to your calendar: ${calLink(calendar.file, "Apple")} · ${calLink(calendar.google, "Google")} · ${calLink(calendar.outlook, "Outlook")} · ${calLink(calendar.file, "Other")}</p>`;
+  const other = showOther ? ` · ${calLink(calendar.file, "Other")}` : "";
+  return `<p style="margin:0 0 22px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">Add it to your calendar: ${calLink(calendar.file, "Apple")} · ${calLink(calendar.google, "Google")} · ${calLink(calendar.outlook, "Outlook")}${other}</p>`;
 }
 
 export function renderWebinarCalendarTextLines(calendar: WebinarCalendarLinks | null): string[] {
@@ -205,17 +224,24 @@ export function renderWebinarCalendarTextLines(calendar: WebinarCalendarLinks | 
 
 export function renderWebinarEmailHtml(input: WebinarEmailShellInput): string {
   const buttonLabel = input.buttonLabel ?? "Open your briefing page";
-  const calendarHtml = renderWebinarCalendarHtml(input.calendar ?? null);
-  return `<!doctype html><html><body style="margin:0;padding:0;background:#fff4e8">
+  const calendarHtml = renderWebinarCalendarHtml(input.calendar ?? null, input.calendarShowOther ?? true);
+  // Every optional part renders as "" when not given, so the sign-up confirmation stays byte-identical.
+  const preheaderHtml = renderWebinarPreheaderHtml(input.preheader);
+  const greeting = input.greeting ?? `Hi ${input.firstName},`;
+  const afterButtonHtml = input.afterButtonHtml ? `${input.afterButtonHtml}\n` : "";
+  const signOffHtml = input.signOff
+    ? `<p style="margin:0 0 22px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">${escapeHtml(input.signOff)}</p>\n`
+    : "";
+  return `<!doctype html><html><body style="margin:0;padding:0;background:#fff4e8">${preheaderHtml}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff4e8;padding:32px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:540px;background:#fffaf3;border:1px solid #dbc4b4;border-radius:4px">
 <tr><td style="padding:32px 32px 24px;font-family:Georgia,serif;color:#17211f">
 <p style="margin:0 0 14px;font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:#9b2c26">Limited-Time Briefing</p>
 <h1 style="margin:0 0 18px;font-size:24px;line-height:1.25;font-weight:600">${escapeHtml(input.title)}</h1>
-<p style="margin:0 0 14px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">Hi ${escapeHtml(input.firstName)},</p>
+<p style="margin:0 0 14px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">${escapeHtml(greeting)}</p>
 ${input.bodyHtml}
 <p style="margin:0 0 22px;font-family:Helvetica,Arial,sans-serif"><a href="${escapeHtml(input.buttonUrl)}" style="display:inline-block;padding:12px 22px;background:#ff6a13;color:#1a0f05;font-size:16px;font-weight:700;text-decoration:none;border-radius:8px">${escapeHtml(buttonLabel)}</a></p>
-${calendarHtml}<p style="margin:0;padding-top:16px;border-top:1px solid #dbc4b4;font-size:12px;line-height:1.55;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(WEBINAR_EMAIL_RISK_LINE)}</p>
+${calendarHtml}${afterButtonHtml}${signOffHtml}<p style="margin:0;padding-top:16px;border-top:1px solid #dbc4b4;font-size:12px;line-height:1.55;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(WEBINAR_EMAIL_RISK_LINE)}</p>
 </td></tr></table></td></tr></table></body></html>`;
 }
 
