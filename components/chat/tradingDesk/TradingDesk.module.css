@@ -1355,19 +1355,82 @@
 .locatesOffersFrame {
   min-height: 124px;
 }
+/* Offer rows fit the frame at every table width (above 720px; below that they become cards), so
+   Accept / Decline never sit behind a sideways scroll: the figures get narrow fixed columns, long
+   headings and the locate type may wrap, and the Action column takes the rest. */
 .locatesOffersTable {
   table-layout: fixed;
-  min-width: 960px;
 }
-.locatesColType { width: 104px; }
-.locatesColShares { width: 76px; }
-.locatesColPrice { width: 112px; }
-.locatesColTotal { width: 96px; }
-.locatesColStatus { width: 192px; }
-.locatesColAction { width: 380px; }
+.locatesOffersTable th,
+.locatesOffersTable td {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+.locatesOffersTable th:first-child,
+.locatesOffersTable td:first-child {
+  padding-left: 10px;
+}
+.locatesOffersTable th:last-child,
+.locatesOffersTable td:last-child {
+  padding-right: 10px;
+}
+.locatesOffersTable thead th {
+  white-space: normal;
+  vertical-align: bottom;
+}
+.locatesColTotal { width: 92px; }
+.locatesColPrice { width: 76px; }
+.locatesColAction { width: auto; }
+.locatesColStatus { width: 112px; }
+.locatesColShares { width: 70px; }
+.locatesColType { width: 82px; }
+.locatesOffersTable td[data-label="Type"] {
+  white-space: normal;
+}
+/* Wide desks: Action keeps room for the one-line confirmation and the spare width goes to the last
+   column, so the countdown stays next to the buttons. */
+@container desk (min-width: 1000px) {
+  .locatesColAction { width: 340px; }
+  .locatesColType { width: auto; }
+}
+/* The confirmation replaces Accept / Decline in place: the prompt sits where Accept was (it may wrap
+   onto two lines in a narrow pane) and Confirm / Back stay together to its right. */
 .locatesOffersTable .confirmInline {
+  display: flex;
   flex-wrap: nowrap;
-  justify-content: flex-end;
+  justify-content: flex-start;
+  max-width: 100%;
+}
+.locatesOffersTable .confirmPrompt {
+  flex: 0 1 auto;
+  min-width: 84px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.locatesOffersTable .confirmInline > button {
+  flex: 0 0 auto;
+}
+/* Seconds left on an offer: a small pill; the desk's amber in the last few seconds. */
+.locatesCountdown {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 3.4em;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--chat-muted) 45%, transparent);
+  border-radius: var(--ui-radius-pill, 999px);
+  color: var(--chat-muted);
+  font-family: var(--desk-mono);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.locatesCountdown[data-urgent] {
+  border-color: var(--desk-warn);
+  background: color-mix(in srgb, var(--desk-warn) 16%, transparent);
+  color: var(--chat-text);
 }
 .locatesOffersTable .inlineBtn {
   padding: 3px 10px;
@@ -1383,8 +1446,10 @@
 }
 .locatesStatusCell {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
+  max-width: 100%;
 }
 .status[data-locate-status="offered"]::before { background: var(--chat-palm); }
 .status[data-locate-status="filled"]::before { background: var(--desk-up); }
