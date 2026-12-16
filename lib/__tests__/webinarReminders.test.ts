@@ -3,12 +3,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthResult } from "@/lib/auth";
-import { WEBINAR_EMAIL_RISK_LINE, buildWebinarConfirmationEmail, buildWebinarTokenUrl } from "@/lib/webinar/register";
+import { buildWebinarCalendarLinks } from "@/lib/webinar/calendarLinks";
+import { WEBINAR_EMAIL_RISK_LINE, buildWebinarConfirmationEmail, buildWebinarTokenUrl, buildWebinarWatchUrl } from "@/lib/webinar/register";
 import {
+  AT_START_SEND_WINDOW_MS,
   WEBINAR_REMINDER_KEYS,
   WEBINAR_REMINDER_MAIL_TAG,
   buildWebinarReminderEmail,
   getActiveWebinarReminders,
+  getWebinarReminderDefinition,
   getWebinarReminderWindows,
   isWebinarRemindersEnabled,
   runWebinarReminders,
@@ -309,18 +312,22 @@ describe("webinar reminder due-window maths", () => {
   // day_before:  2026-12-17T17:00:00Z .. 2026-12-18T13:00:00Z
   // morning_of:  2026-12-18T13:00:00Z .. 2026-12-18T16:00:00Z
   // hour_before: 2026-12-18T16:00:00Z .. 2026-12-18T17:00:00Z
+  // at_start:    2026-12-18T17:00:00Z .. 2026-12-18T17:30:00Z
   it("computes non-overlapping windows relative to startsAtIso", () => {
     const windows = getWebinarReminderWindows(SECOND_PAYCHECK_WEBINAR);
-    expect(windows.map((w) => w.key)).toEqual(["day_before", "morning_of", "hour_before"]);
+    expect(windows.map((w) => w.key)).toEqual(["day_before", "morning_of", "hour_before", "at_start"]);
     expect(windows[0].dueAtIso).toBe("2026-12-17T17:00:00.000Z");
     expect(windows[0].closesAtIso).toBe("2026-12-18T13:00:00.000Z");
     expect(windows[1].dueAtIso).toBe("2026-12-18T13:00:00.000Z");
     expect(windows[1].closesAtIso).toBe("2026-12-18T16:00:00.000Z");
     expect(windows[2].dueAtIso).toBe("2026-12-18T16:00:00.000Z");
     expect(windows[2].closesAtIso).toBe("2026-12-18T17:00:00.000Z");
+    expect(windows[3].dueAtIso).toBe("2026-12-18T17:00:00.000Z");
+    expect(windows[3].closesAtIso).toBe("2026-12-18T17:30:00.000Z");
+    expect(AT_START_SEND_WINDOW_MS).toBe(30 * 60 * 1000);
   });
 
-  it("activates the right reminder before due, inside window, at next reminder due, and never at or after start", () => {
+  it("activates the right reminder before due, inside window, at next reminder due, and at_start only for 30 minutes from start", () => {
     const activeKeys = (iso: string) =>
       getActiveWebinarReminders(SECOND_PAYCHECK_WEBINAR, new Date(iso)).map((w) => w.key);
 
@@ -335,9 +342,12 @@ describe("webinar reminder due-window maths", () => {
     // Once hour_before is due, morning_of is closed
     expect(activeKeys("2026-12-18T16:00:00Z")).toEqual(["hour_before"]);
     expect(activeKeys("2026-12-18T16:59:59Z")).toEqual(["hour_before"]);
-    // At start and after start: never active
-    expect(activeKeys("2026-12-18T17:00:00Z")).toEqual([]);
+    // At exactly start time: at_start, never hour_before
+    expect(activeKeys("2026-12-18T17:00:00Z")).toEqual(["at_start"]);
+    expect(activeKeys("2026-12-18T17:29:59Z")).toEqual(["at_start"]);
+    // 30 minutes after start and later: nothing
     expect(activeKeys("2026-12-18T17:30:00Z")).toEqual([]);
+    expect(activeKeys("2026-12-18T19:00:00Z")).toEqual([]);
   });
 
   it("returns no windows when startsAtIso is null or invalid", () => {
@@ -361,77 +371,168 @@ describe("webinar reminder email builders", () => {
   const sampleToken = fakeToken("builder-sample");
   const siteUrl = () => "https://chat.robbooker.com";
   const expectedLink = buildWebinarTokenUrl(sampleToken, siteUrl);
+  const previewOf = (key: WebinarReminderKey, config: WebinarConfig = SECOND_PAYCHECK_WEBINAR) =>
+    getWebinarReminderDefinition(key).buildCopy(config, "Liz").preview;
 
-  it("renders exact subjects, bodies, personal link, risk line, tag, and never uses 'live' or em dashes", () => {
-    const dayBefore = buildWebinarReminderEmail(
-      "day_before",
-      "Alex",
+  it("renders all four reminders for the Second Paycheck webinar in Liz's exact words", () => {
+    const calendar = buildWebinarCalendarLinks(
       SECOND_PAYCHECK_WEBINAR,
-      sampleToken,
-      siteUrl,
+      buildWebinarWatchUrl(SECOND_PAYCHECK_WEBINAR, siteUrl),
+      siteUrl(),
     );
-    expect(dayBefore.subject).toBe('Tomorrow at noon Eastern: The "Second Paycheck" Protocol');
-    expect(dayBefore.text).toContain(
-      "Your briefing opens tomorrow, Friday, December 18 at 12:00 PM Eastern. It runs about 90 minutes.",
-    );
-    expect(dayBefore.text).toContain(
-      "Your personal link is below. Keep this email handy, or add it to your calendar now.",
-    );
-    expect(dayBefore.text).toContain("/api/webinar/calendar");
-    expect(dayBefore.html).toContain("Add it to your calendar:");
+    if (!calendar) throw new Error("calendar links expected");
+    const expected: Record<WebinarReminderKey, { subject: string; preview: string; text: string }> = {
+      day_before: {
+        subject: "Tomorrow at noon Eastern: The Second Paycheck Protocol",
+        preview: "Here's your personal link for tomorrow.",
+        text: [
+          "Hi Liz,",
+          "",
+          'The "Second Paycheck" Protocol premieres tomorrow at 12:00 PM Eastern.',
+          "",
+          "Here's your personal link. Keep it handy!",
+          "",
+          `Open your briefing page: ${expectedLink}`,
+          "",
+          "Add it to your calendar:",
+          `Apple: ${calendar.file}`,
+          `Google: ${calendar.google}`,
+          `Outlook: ${calendar.outlook}`,
+          "",
+          "I'll see you tomorrow!",
+          "",
+          "Rob",
+          "",
+          WEBINAR_EMAIL_RISK_LINE,
+        ].join("\n"),
+      },
+      morning_of: {
+        subject: "I'll see you at noon Eastern.",
+        preview: "Here's your link to today's briefing.",
+        text: [
+          "Good morning, Liz!",
+          "",
+          "Today's the day.",
+          "",
+          'The "Second Paycheck" Protocol premieres at 12:00 PM Eastern.',
+          "",
+          `Open your briefing page: ${expectedLink}`,
+          "",
+          "See you in a few hours!",
+          "",
+          "Rob",
+          "",
+          WEBINAR_EMAIL_RISK_LINE,
+        ].join("\n"),
+      },
+      hour_before: {
+        subject: "One hour to go!",
+        preview: "We get started at noon Eastern.",
+        text: [
+          "Hi Liz,",
+          "",
+          'We\'re one hour away from The "Second Paycheck" Protocol.',
+          "",
+          "Here's your link for noon Eastern:",
+          "",
+          `Open your briefing page: ${expectedLink}`,
+          "",
+          "See you shortly!",
+          "",
+          "Rob",
+          "",
+          WEBINAR_EMAIL_RISK_LINE,
+        ].join("\n"),
+      },
+      at_start: {
+        subject: "It's time!",
+        preview: "Your briefing is ready.",
+        text: [
+          "Hi Liz,",
+          "",
+          'The "Second Paycheck" Protocol is starting now.',
+          "",
+          "Come on in!",
+          "",
+          `Join the briefing now: ${expectedLink}`,
+          "",
+          "Rob",
+          "",
+          WEBINAR_EMAIL_RISK_LINE,
+        ].join("\n"),
+      },
+    };
 
-    const morningOf = buildWebinarReminderEmail(
-      "morning_of",
-      "Alex",
-      SECOND_PAYCHECK_WEBINAR,
-      sampleToken,
-      siteUrl,
-    );
-    expect(morningOf.subject).toBe("Today at noon Eastern: your briefing");
-    expect(morningOf.text).toContain(
-      'The "Second Paycheck" Protocol opens today at 12:00 PM Eastern.',
-    );
-    expect(morningOf.text).toContain(
-      "Set aside about 90 minutes and have something to take notes with. Your link will work right at noon.",
-    );
-    expect(morningOf.html).not.toContain("Add it to your calendar:");
-
-    const hourBefore = buildWebinarReminderEmail(
-      "hour_before",
-      "Alex",
-      SECOND_PAYCHECK_WEBINAR,
-      sampleToken,
-      siteUrl,
-    );
-    expect(hourBefore.subject).toBe("One hour to go");
-    expect(hourBefore.text).toContain("Your briefing opens in one hour, at 12:00 PM Eastern.");
-    expect(hourBefore.text).toContain(
-      "Click the button a minute or two before noon and you are in.",
-    );
-    expect(hourBefore.html).not.toContain("Add it to your calendar:");
-
-    for (const mail of [dayBefore, morningOf, hourBefore]) {
-      expect(mail.tag).toBe(WEBINAR_REMINDER_MAIL_TAG);
-      expect(mail.text).toContain("Hi Alex,");
-      expect(mail.text).toContain(expectedLink);
-      expect(mail.text).toContain(WEBINAR_EMAIL_RISK_LINE);
-      expect(mail.html).toContain("Hi Alex,");
-      expect(mail.html).toContain(expectedLink);
-      expect(mail.html).toContain("Open your briefing page");
-      expect(mail.html).toContain(WEBINAR_EMAIL_RISK_LINE);
-
-      // Never the word "live" and never em dashes in user-facing text
-      expect(mail.subject).not.toMatch(/\blive\b/i);
-      expect(mail.text).not.toMatch(/\blive\b/i);
-      const visibleHtmlText = mail.html.replace(/<[^>]+>/g, " ");
-      expect(visibleHtmlText).not.toMatch(/\blive\b/i);
-      expect(mail.subject).not.toContain("\u2014");
-      expect(mail.text).not.toContain("\u2014");
-      expect(mail.html).not.toMatch(/\u2014|&mdash;|&#8212;/i);
+    for (const key of WEBINAR_REMINDER_KEYS) {
+      const mail = buildWebinarReminderEmail(key, "Liz", SECOND_PAYCHECK_WEBINAR, sampleToken, siteUrl);
+      expect(mail.subject).toBe(expected[key].subject);
+      expect(previewOf(key)).toBe(expected[key].preview);
+      expect(mail.text).toBe(expected[key].text);
     }
   });
 
-  it("derives non-noon times and duration from config and HTML-escapes firstName", () => {
+  it("puts the preview in a hidden preheader, bolds the title, signs off as Rob above the risk line", () => {
+    const html = (key: WebinarReminderKey) =>
+      buildWebinarReminderEmail(key, "Liz", SECOND_PAYCHECK_WEBINAR, sampleToken, siteUrl).html;
+    const title = "The &quot;Second Paycheck&quot; Protocol";
+
+    const dayBefore = html("day_before");
+    expect(dayBefore).toContain(`<strong>${title}</strong> premieres tomorrow at 12:00 PM Eastern.</p>`);
+    expect(dayBefore).toContain("Add it to your calendar:");
+    expect(dayBefore).toContain(">Apple</a> · <a");
+    expect(dayBefore).toContain(">Outlook</a></p>");
+    expect(dayBefore).not.toContain(">Other</a>");
+    expect(dayBefore.indexOf("Add it to your calendar:")).toBeLessThan(dayBefore.indexOf("I&#39;ll see you tomorrow!"));
+
+    const morningOf = html("morning_of");
+    expect(morningOf).toContain(">Good morning, Liz!</p>");
+    expect(morningOf).toContain(`<strong>${title}</strong> premieres at 12:00 PM Eastern.</p>`);
+    expect(html("hour_before")).toContain(`We&#39;re one hour away from <strong>${title}.</strong></p>`);
+    const atStart = html("at_start");
+    expect(atStart).toContain(`<strong>${title}</strong> is starting now.</p>`);
+    expect(atStart).toContain(">Join the briefing now</a>");
+
+    for (const key of WEBINAR_REMINDER_KEYS) {
+      const mail = html(key);
+      const preview = previewOf(key).replace(/'/g, "&#39;");
+      // The preheader is the first thing in the body, hidden, and padded so body text stays out of the preview.
+      const bodyStart = mail.indexOf(">", mail.indexOf("<body")) + 1;
+      const preheader = mail.slice(bodyStart, mail.indexOf("</span>", bodyStart));
+      expect(preheader.startsWith("<span style=\"display:none !important;")).toBe(true);
+      expect(preheader).toContain("max-height:0");
+      expect(preheader).toContain("opacity:0");
+      expect(preheader).toContain("overflow:hidden");
+      expect(preheader).toContain(`>${preview}&zwnj;&nbsp;`);
+      expect(mail.match(/&zwnj;&nbsp;/g)?.length ?? 0).toBeGreaterThanOrEqual(50);
+      if (key !== "day_before") expect(mail).not.toContain("Add it to your calendar:");
+      expect(mail).not.toContain("→");
+      expect(mail).not.toContain("&rarr;");
+      // Sign-off "Rob" sits just above the risk line, which stays in small print at the bottom.
+      const robAt = mail.indexOf(">Rob</p>");
+      const riskAt = mail.indexOf(WEBINAR_EMAIL_RISK_LINE);
+      expect(robAt).toBeGreaterThan(0);
+      expect(riskAt).toBeGreaterThan(robAt);
+      expect(mail.slice(mail.lastIndexOf("<p", riskAt), riskAt)).toContain("font-size:12px");
+      expect(mail).toContain(expectedLink);
+    }
+  });
+
+  it("never uses 'live' or em dashes, and tags every reminder", () => {
+    for (const key of WEBINAR_REMINDER_KEYS) {
+      const mail = buildWebinarReminderEmail(key, "Alex", SECOND_PAYCHECK_WEBINAR, sampleToken, siteUrl);
+      expect(mail.tag).toBe(WEBINAR_REMINDER_MAIL_TAG);
+      expect(mail.subject).not.toMatch(/\blive\b/i);
+      // Links are left out: the Outlook calendar link is on outlook.live.com.
+      expect(mail.text.replace(/https:\/\/\S+/g, " ")).not.toMatch(/\blive\b/i);
+      const visibleHtmlText = mail.html.replace(/<[^>]+>/g, " ");
+      expect(visibleHtmlText).not.toMatch(/\blive\b/i);
+      for (const value of [mail.subject, mail.text, mail.html, previewOf(key)]) {
+        expect(value).not.toMatch(/—|&mdash;|&#8212;/i);
+      }
+    }
+  });
+
+  it("derives times from config, drops quote marks from the subject title, and HTML-escapes firstName", () => {
     const altConfig: WebinarConfig = {
       ...SECOND_PAYCHECK_WEBINAR,
       dateLabel: "Monday, December 21",
@@ -440,24 +541,29 @@ describe("webinar reminder email builders", () => {
       durationMinutes: 60,
     };
 
-    const dayBefore = buildWebinarReminderEmail(
-      "day_before",
-      "<Rob & 'Alex'>",
-      altConfig,
-      sampleToken,
-      siteUrl,
-    );
-    expect(dayBefore.subject).toBe('Tomorrow at 2:00 PM Eastern: The "Second Paycheck" Protocol');
-    expect(dayBefore.text).toContain("It runs about 60 minutes.");
+    const dayBefore = buildWebinarReminderEmail("day_before", "<Rob & 'Alex'>", altConfig, sampleToken, siteUrl);
+    expect(dayBefore.subject).toBe("Tomorrow at 2:00 PM Eastern: The Second Paycheck Protocol");
+    expect(dayBefore.text).toContain('The "Second Paycheck" Protocol premieres tomorrow at 2:00 PM Eastern.');
     expect(dayBefore.html).toContain("Hi &lt;Rob &amp; &#39;Alex&#39;&gt;,");
     expect(dayBefore.html).not.toContain("<Rob");
 
     const morningOf = buildWebinarReminderEmail("morning_of", "Rob", altConfig, sampleToken, siteUrl);
-    expect(morningOf.subject).toBe("Today at 2:00 PM Eastern: your briefing");
-    expect(morningOf.text).toContain("Your link will work right at 2:00 PM.");
+    expect(morningOf.subject).toBe("I'll see you at 2:00 PM Eastern.");
+    expect(morningOf.text).toContain("premieres at 2:00 PM Eastern.");
 
     const hourBefore = buildWebinarReminderEmail("hour_before", "Rob", altConfig, sampleToken, siteUrl);
-    expect(hourBefore.text).toContain("Click the button a minute or two before 2:00 PM and you are in.");
+    expect(previewOf("hour_before", altConfig)).toBe("We get started at 2:00 PM Eastern.");
+    expect(hourBefore.text).toContain("Here's your link for 2:00 PM Eastern:");
+
+    const noTime: WebinarConfig = { ...SECOND_PAYCHECK_WEBINAR, timeLabel: null };
+    expect(buildWebinarReminderEmail("day_before", "Rob", noTime, sampleToken, siteUrl).subject).toBe(
+      "Tomorrow: The Second Paycheck Protocol",
+    );
+    expect(buildWebinarReminderEmail("day_before", "Rob", noTime, sampleToken, siteUrl).text).toContain(
+      'The "Second Paycheck" Protocol premieres tomorrow.',
+    );
+    expect(buildWebinarReminderEmail("morning_of", "Rob", noTime, sampleToken, siteUrl).subject).toBe("I'll see you today.");
+    expect(previewOf("hour_before", noTime)).toBe("We get started in one hour.");
   });
 });
 
@@ -816,7 +922,7 @@ describe("GET /api/cron/webinar-reminders", () => {
     expect(rawJson).not.toContain("@");
     expect(outbox).toHaveLength(1);
     expect(outbox[0].to).toEqual(["private-alice@example.test"]);
-    expect(outbox[0].subject).toBe("One hour to go");
+    expect(outbox[0].subject).toBe("One hour to go!");
     expect(outbox[0].tags).toEqual([{ name: "kind", value: "webinar-reminder" }]);
   });
 });
@@ -853,9 +959,9 @@ describe("GET /api/admin/webinar/reminders/preview", () => {
       expect(res.headers.get("cache-control")).toBe("no-store");
       const html = await res.text();
       expect(html).toContain("<!doctype html>");
-      expect(html).toContain("Hi Alex,");
+      expect(html).toContain(key === "morning_of" ? "Good morning, Alex!" : "Hi Alex,");
       expect(html).toContain(`/webinar/w/${"0".repeat(64)}`);
-      expect(html).toContain("Open your briefing page");
+      expect(html).toContain(key === "at_start" ? "Join the briefing now" : "Open your briefing page");
       expect(html).toContain(WEBINAR_EMAIL_RISK_LINE);
       const visibleText = html.replace(/<[^>]+>/g, " ");
       expect(visibleText).not.toMatch(/\blive\b/i);
@@ -896,14 +1002,50 @@ describe("webinar reminder safety rails", () => {
     expect(mailer).toHaveBeenCalledTimes(2);
     expect(fake.sends).toHaveLength(2);
 
+    // Half an hour after the start even the at-start reminder is closed.
     const afterStart = await runWebinarReminders({
+      config: SECOND_PAYCHECK_WEBINAR,
+      store,
+      mailer,
+      now: () => new Date("2026-12-18T17:30:00Z"),
+      sleep: async () => {},
+    });
+    expect(afterStart).toEqual({ reminder: null, due: 0, sent: 0, failed: 0, remaining: 0 });
+    expect(mailer).toHaveBeenCalledTimes(2);
+  });
+
+  it("a run at exactly the start time sends the at-start reminder, not the hour-before one", async () => {
+    seedPeople(2);
+    const store = supabaseWebinarReminderStore(fake.db);
+    const mailer = vi.fn(async (_mail: { subject: string }) => ({ ok: true }));
+    const result = await runWebinarReminders({
       config: SECOND_PAYCHECK_WEBINAR,
       store,
       mailer,
       now: () => new Date("2026-12-18T17:00:00Z"),
       sleep: async () => {},
     });
-    expect(afterStart).toEqual({ reminder: null, due: 0, sent: 0, failed: 0, remaining: 0 });
+    expect(result).toEqual({ reminder: "at_start", due: 2, sent: 2, failed: 0, remaining: 0 });
+    expect(mailer.mock.calls.map((call) => call[0].subject)).toEqual(["It's time!", "It's time!"]);
+    expect(fake.sends.map((row) => row.reminder)).toEqual(["at_start", "at_start"]);
+  });
+
+  it("stops the at-start reminder near the end of its 30 minutes", async () => {
+    seedPeople(4);
+    const store = supabaseWebinarReminderStore(fake.db);
+    const mailer = vi.fn(async () => ({ ok: true }));
+    let elapsedMs = 0;
+    const result = await runWebinarReminders({
+      config: SECOND_PAYCHECK_WEBINAR,
+      store,
+      mailer,
+      // 70 s before the window closes at 17:30Z; every pause moves the clock 30 s on.
+      now: () => new Date(Date.parse("2026-12-18T17:28:50Z") + elapsedMs),
+      sleep: async () => {
+        elapsedMs += 30_000;
+      },
+    });
+    expect(result).toEqual({ reminder: "at_start", due: 4, sent: 2, failed: 0, remaining: 2 });
     expect(mailer).toHaveBeenCalledTimes(2);
   });
 
@@ -924,7 +1066,7 @@ describe("webinar reminder safety rails", () => {
     });
     expect(result).toEqual({ reminder: "day_before", due: 3, sent: 1, failed: 0, remaining: 2 });
     expect(mailer.mock.calls.map((call) => call[0].subject)).toEqual([
-      'Tomorrow at noon Eastern: The "Second Paycheck" Protocol',
+      "Tomorrow at noon Eastern: The Second Paycheck Protocol",
     ]);
   });
 
@@ -1030,6 +1172,7 @@ describe("webinar reminder safety rails", () => {
       ["day_before", "2026-12-17T17:00:00.000Z", "2026-12-18T13:00:00.000Z"],
       ["morning_of", "2026-12-18T13:00:00.000Z", "2026-12-18T16:00:00.000Z"],
       ["hour_before", "2026-12-18T16:00:00.000Z", "2026-12-18T17:00:00.000Z"],
+      ["at_start", "2026-12-18T17:00:00.000Z", "2026-12-18T17:30:00.000Z"],
     ]);
     // A start the day after a US clock change still gives exact 24 h / 4 h / 1 h offsets.
     const spring = getWebinarReminderWindows({ startsAtIso: "2027-03-14T16:00:00Z" });
@@ -1037,6 +1180,7 @@ describe("webinar reminder safety rails", () => {
       "2027-03-13T16:00:00.000Z",
       "2027-03-14T12:00:00.000Z",
       "2027-03-14T15:00:00.000Z",
+      "2027-03-14T16:00:00.000Z",
     ]);
   });
 
