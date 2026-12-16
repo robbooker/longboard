@@ -186,8 +186,24 @@ describe("tradingDeskLocates ordering, advisory countdown, reconciliation, and p
       secondsLeft: 24,
       expired: false,
       showCountdown: true,
-      label: "Expires in 24 s",
+      label: "24s",
+      ariaLabel: "Offer expires in 24 seconds",
+      urgent: false,
     });
+
+    // Last few seconds: still counting, flagged urgent; one second reads "1 second"
+    expect(getLocateOfferCountdownView(state1["rbl-1"], t0 + 25_000)).toMatchObject({
+      secondsLeft: 5,
+      label: "5s",
+      urgent: true,
+    });
+    expect(getLocateOfferCountdownView(state1["rbl-1"], t0 + 26_000)).toMatchObject({ urgent: true });
+    expect(getLocateOfferCountdownView(state1["rbl-1"], t0 + 29_000)).toMatchObject({
+      label: "1s",
+      ariaLabel: "Offer expires in 1 second",
+      urgent: true,
+    });
+    expect(getLocateOfferCountdownView(state1["rbl-1"], t0 + 24_000)).toMatchObject({ label: "6s", urgent: false });
 
     // Poll at +4 s with sibling preserves rbl-1 firstSeenMs and records rbl-1.SU
     const state2 = updateOfferedCountdowns(
@@ -207,6 +223,8 @@ describe("tradingDeskLocates ordering, advisory countdown, reconciliation, and p
       expired: true,
       showCountdown: false,
       label: "Expired",
+      ariaLabel: "Offer expired",
+      urgent: false,
     });
 
     // Later poll at +31.5 s still reports rbl-1 as Offered -> TradeZero's status wins!
@@ -228,6 +246,8 @@ describe("tradingDeskLocates ordering, advisory countdown, reconciliation, and p
       expired: false,
       showCountdown: false,
       label: null,
+      ariaLabel: null,
+      urgent: false,
     });
 
     // Once TradeZero marks rbl-1 expired, it is removed from the countdown map
