@@ -4,10 +4,11 @@ import { chatName } from "@/lib/chatDisplayName";
 import { memberKeys } from "@/lib/memberAccess";
 import { isLongboardEmail } from "@/lib/members/join";
 import type { MemberPerson } from "@/lib/members/types";
+import { tradingDeskAudience } from "@/lib/tradeZeroConnect";
 
 /**
  * #390: the Booker Stock Club welcome. When Stripe first grants a person access, we email them
- * "Welcome to the Booker Stock Club" with one button that signs them in (no typing). The link
+ * "Welcome to the Booker Stock Club!" with one button that signs them in (no typing). The link
  * carries a random token; only its sha256 is stored, it works once, for 7 days, for that person.
  * The thank-you page can make a short-lived token from the Stripe checkout session instead
  * (2 hours after the purchase, one sign-in per session). Email of a Longboard account: the welcome
@@ -129,39 +130,105 @@ export const resendMailer: Mailer = async (mail) => {
 
 const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/** The welcome email. 'club': the one-tap link; 'longboard': sign in with Rob Booker account. */
+/**
+ * What a Booker Stock Club buyer gets (the 'gainers', 'reader' and 'club-room' entitlements), after
+ * the Booker Stock Club room itself (CLUB_ROOM_ITEM): the welcome email's "You'll also have access
+ * to" list, in Liz's order and words. Each line follows the real rule: rooms from allowedChatRooms
+ * (lib/chatAccess.ts), apps from lib/chatApps.server.ts. The Trading Desk line appears only while
+ * TRADING_DESK_AUDIENCE=members opens it to every member (lib/tradeZeroConnect.ts).
+ */
+export function clubWelcomeItems(env: Record<string, string | undefined> = process.env): string[] {
+  return [
+    "Booker Stock Club Recordings",
+    "The Gainers room, Gainers Table and Gainer Balloons",
+    "The News Feed and The Reader",
+    "Superstar Shorts",
+    "The Webinars room",
+    ...(tradingDeskAudience(env) === "members" ? ["The Trading Desk, where you can connect your TradeZero account and trade directly from the chat"] : []),
+    "Our weekly Crossword",
+  ];
+}
+
+/** The club room, first on the web pages' list (the email gives it its own sentence). */
+export const CLUB_ROOM_ITEM = "The Booker Stock Club room, with the stock alerts posted each trading morning";
+
+/** The whole list for the club's web pages (welcome-link page and /join/club): the room, then the rest. */
+export function clubMembershipItems(env: Record<string, string | undefined> = process.env): string[] {
+  return [CLUB_ROOM_ITEM, ...clubWelcomeItems(env)];
+}
+
+/** Zero-width non-joiner + no-break space pairs after the preheader, so body text stays out of the inbox preview. */
+const PREHEADER_PADDING = "&zwnj;&nbsp;".repeat(90);
+export const WELCOME_PREHEADER = "Your access is ready. Here\u2019s where to get started.";
+
+/**
+ * The welcome email (Liz's copy, 12-16). 'club': the one-tap link (works once, for 7 days);
+ * 'longboard': sign in with the Rob Booker account (no one-time link, so no seven-day line).
+ */
 export function welcomeEmail(kind: WelcomeKind, link: string, name: string | null): Omit<Mail, "to"> {
   const first = (name ?? "").trim().split(/\s+/)[0]?.slice(0, 40) ?? "";
   const hello = first ? `Hi ${first},` : "Hi,";
-  const button = kind === "club" ? "Open the club chat" : "Sign in with your Rob Booker account";
-  const body =
+  const button = kind === "club" ? "Enter the Booker Stock Club \u2192" : "Sign in with your Rob Booker account";
+  const buttonText = kind === "club" ? "Enter the Booker Stock Club" : button;
+  const glad = "We\u2019re so glad you\u2019re here!";
+  const access =
     kind === "club"
-      ? [
-          "Thanks for joining. Your membership comes with the Gainers room, the Gainers Table, the News Feed, the Reader and the Booker Stock Club room.",
-          "Tap the button to open the club chat. No password needed. The button works once, for 7 days; after that you can ask for a new one.",
-        ]
-      : [
-          "Thanks for joining. The Booker Stock Club is now on your Rob Booker account: the Gainers room, the Gainers Table, the News Feed, the Reader and the Booker Stock Club room.",
-          "Sign in with your Rob Booker account as you always do, using this email address, and you'll find them in the chat.",
-        ];
-  const text = `${hello}\n\n${body.join("\n\n")}\n\n${button}: ${link}\n\nIf you didn't buy a Booker Stock Club membership, you can ignore this email.\n\nBooker Stock Club`;
-  const html = `<!doctype html><html><body style="margin:0;padding:0;background:#f4efe6">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4efe6;padding:32px 12px"><tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fffdf8;border:1px solid #e3dccd;border-radius:10px">
+      ? "Your Booker Stock Club membership is ready. Click the button below to get inside. No password needed."
+      : "The Booker Stock Club is now on your Rob Booker account. Click the button below and sign in with your Rob Booker account as you always do, using this email address.";
+  const startHeading = "Here\u2019s where to start";
+  const start = "Head over to the Booker Stock Club room, where you\u2019ll find the stock alerts posted each trading morning.";
+  const alsoLead = "You\u2019ll also have access to:";
+  const items = clubWelcomeItems();
+  const happy = "We\u2019re happy to have you with us!";
+  const linkNote = kind === "club" ? "Your personal sign-in link is valid for seven days and can be used once. You can request a new link if needed." : null;
+  const fallback = "If the button doesn\u2019t work, copy this address into your browser:";
+  const notYou = "If you didn\u2019t purchase a Booker Stock Club membership, you can disregard this email.";
+  const textList = items.map((item) => `- ${item}`).join("\n");
+  const text = [
+    hello,
+    glad,
+    access,
+    `${buttonText}: ${link}`,
+    startHeading,
+    start,
+    `${alsoLead}\n${textList}`,
+    happy,
+    "---",
+    ...(linkNote ? [linkNote] : []),
+    notYou,
+  ].join("\n\n");
+  // Typographic characters as HTML entities, so the body reads right whatever charset a mail client assumes.
+  const h = (value: string) => escapeHtml(value).replace(/\u2019/g, "&rsquo;").replace(/\u2192/g, "&rarr;");
+  const para = (value: string) => `<p style="margin:0 0 14px;font-size:16px;line-height:1.55">${h(value)}</p>`;
+  const html = `<!doctype html><html><body style="margin:0;padding:0;background:#fff4e8">
+<span style="display:none !important;visibility:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#fff4e8;max-height:0;max-width:0;opacity:0;overflow:hidden">${h(WELCOME_PREHEADER)}${PREHEADER_PADDING}</span>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff4e8;padding:32px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fffaf3;border:1px solid #dbc4b4;border-radius:4px">
 <tr><td style="padding:32px 32px 8px;font-family:Georgia,serif;color:#17211f">
-<p style="margin:0 0 18px;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:#a8342e">Booker Stock Club</p>
-<h1 style="margin:0 0 18px;font-size:26px;line-height:1.25;font-weight:600">Welcome to the Booker Stock Club</h1>
-<p style="margin:0 0 14px;font-size:16px;line-height:1.55">${escapeHtml(hello)}</p>
-${body.map((p) => `<p style="margin:0 0 14px;font-size:16px;line-height:1.55">${escapeHtml(p)}</p>`).join("\n")}
+<p style="margin:0 0 18px;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:#9b2c26">Booker Stock Club</p>
+<h1 style="margin:0 0 18px;font-size:26px;line-height:1.25;font-weight:600">${h("You\u2019re in!")}</h1>
+${para(hello)}
+${para(glad)}
+${para(access)}
 </td></tr>
 <tr><td style="padding:10px 32px 28px">
-<a href="${escapeHtml(link)}" style="display:inline-block;background:#17211f;color:#fffdf8;font-family:Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;text-decoration:none;padding:14px 26px;border-radius:8px">${button}</a>
+<a href="${escapeHtml(link)}" style="display:inline-block;background:#ff6a13;color:#1a0f05;font-family:Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;text-decoration:none;padding:14px 26px;border-radius:8px">${h(button)}</a>
+</td></tr>
+<tr><td style="padding:0 32px 14px;font-family:Georgia,serif;color:#17211f">
+<h2 style="margin:0 0 12px;font-size:20px;line-height:1.3;font-weight:600">${h(startHeading)}</h2>
+${para(start)}
+${para(alsoLead)}
+<ul style="margin:0 0 14px;padding:0 0 0 22px;font-size:16px;line-height:1.55">
+${items.map((item) => `<li style="margin:0 0 4px">${h(item)}</li>`).join("\n")}
+</ul>
+${para(happy)}
 </td></tr>
 <tr><td style="padding:0 32px 28px;font-family:Helvetica,Arial,sans-serif;font-size:13px;line-height:1.5;color:#53605a">
-If the button doesn't work, copy this address into your browser:<br><a href="${escapeHtml(link)}" style="color:#53605a;word-break:break-all">${escapeHtml(link)}</a><br><br>
-If you didn't buy a Booker Stock Club membership, you can ignore this email.
+<hr style="border:none;border-top:1px solid #dbc4b4;margin:0 0 18px">
+${linkNote ? `${h(linkNote)}<br><br>\n` : ""}${h(fallback)}<br><a href="${escapeHtml(link)}" style="color:#53605a;word-break:break-all">${escapeHtml(link)}</a><br><br>
+${h(notYou)}
 </td></tr></table></td></tr></table></body></html>`;
-  return { subject: "Welcome to the Booker Stock Club", text, html, tag: kind === "club" ? "club-welcome" : "club-welcome-longboard" };
+  return { subject: "Welcome to the Booker Stock Club!", text, html, tag: kind === "club" ? "club-welcome" : "club-welcome-longboard" };
 }
 
 type SendDeps = { mailer?: Mailer; now?: () => Date };
