@@ -318,7 +318,7 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     expect(WEBINAR_FOLLOWUPS.filter((d) => d.overCapOnce).map((d) => d.key)).toEqual(["clicked_offer_1"]);
     for (const d of WEBINAR_FOLLOWUPS) {
       expect(d.buttonTarget).toBe("briefing");
-      expect(d.buttonLabel).toMatch(/^Watch the briefing( →)?$/);
+      expect(d.buttonLabel).toMatch(/^(Watch the briefing|Continue watching)( →)?$/);
       expect(d.segments).not.toContain("bought");
     }
   });
@@ -420,8 +420,48 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
         for (const p of d.body) expect(liz).toContain(`\n${p}\n`);
       }
     }
-    for (const d of WEBINAR_FOLLOWUPS.filter((x) => !x.key.startsWith("no_show_"))) expect(isDraftFollowup(d)).toBe(true);
+    const FINAL = ["no_show_", "left_early_"];
+    for (const d of WEBINAR_FOLLOWUPS.filter((x) => !FINAL.some((f) => x.key.startsWith(f)))) expect(isDraftFollowup(d)).toBe(true);
     for (const d of WEBINAR_FOLLOWUPS) expect(JSON.stringify(d)).not.toContain("\u2014");
+  });
+
+  it("the four left-early emails are Liz's final copy (copy-seq02-left-early.md, emails 03, 04, 12, 13); the first is triggered", () => {
+    const leftEarly = WEBINAR_FOLLOWUPS.filter((d) => d.key.startsWith("left_early_"));
+    expect(leftEarly.map((d) => [d.key, d.subject, d.preview, d.sendAtIso, d.trigger === true])).toEqual([
+      ["left_early_1", "A little thing I thought you'd appreciate.", "You don't have to start all over again.", "2026-12-18T23:00:00Z", true],
+      ["left_early_2", "What if you started with $100?", "Would you look at the stock market differently?", "2026-12-20T15:00:00Z", false],
+      ["left_early_3", "What would I do if I had to start over?", "Knowing what I know now about trading.", "2026-12-22T15:00:00Z", false],
+      ["left_early_4", "You don't need another trading strategy.", "At least not a complicated one.", "2026-12-28T15:00:00Z", false],
+    ]);
+    for (const d of leftEarly) {
+      expect(isDraftFollowup(d)).toBe(false);
+      expect(d.segments).toEqual(["left_early"]);
+      expect(d.greeting).toBe("");
+      expect(d.buttonLabel).toBe("Continue watching →");
+      expect(d.buttonTarget).toBe("briefing");
+      expect(d.signOff).toBe("I love the heck out of you,\nRob");
+      expect(d.body.filter((p) => p.includes('**The "Second Paycheck" Protocol')).length).toBe(1);
+    }
+    expect(leftEarly[2].body).toEqual([
+      "If I had to start all over again as a trader, there are a lot of things I would do differently.",
+      "I'd certainly spend less money on trading software.",
+      "I'd spend less time looking at charts.",
+      "And I'd pay a lot more attention to a handful of stocks.",
+      "That's a big part of what I wanted to share with you in **The \"Second Paycheck\" Protocol.**",
+    ]);
+    let liz = "";
+    try {
+      liz = readFileSync(path.join(process.env.HOME ?? "", "Documents/webinar-specs/copy-seq02-left-early.md"), "utf8");
+    } catch {
+      // Not on this machine (CI): the checks above stand.
+    }
+    if (liz) {
+      for (const d of leftEarly) {
+        expect(liz).toContain(`**Subject:** ${d.subject}`);
+        expect(liz).toContain(`**Preview:** ${d.preview}`);
+        for (const p of d.body) expect(liz).toContain(`\n${p}\n`);
+      }
+    }
   });
 
   it("a ready email with no greeting starts straight with the text, and the two-line sign-off keeps its line break", () => {
@@ -1693,7 +1733,7 @@ describe("GET /api/cron/webinar-followups", () => {
       sent: 0,
     });
     expect(body.emails.find((e: { key: string }) => e.key === "no_show_1")).toMatchObject({ due: 1, refused: null });
-    expect(body.emails.find((e: { key: string }) => e.key === "left_early_1")).toMatchObject({ due: 1, refused: "draft" });
+    expect(body.emails.find((e: { key: string }) => e.key === "left_early_1")).toMatchObject({ due: 1, refused: "offer_time_not_set" });
     const text = JSON.stringify(body);
     expect(text).not.toContain("@");
     for (const secret of ["Zelda", "Yuri", "Buyer", "00000000-0000-4000"]) expect(text).not.toContain(secret);
@@ -1892,7 +1932,7 @@ describe("admin email numbers", () => {
     expect(raw).not.toContain(p.watch_token);
     const body = JSON.parse(raw) as { emails: WebinarEmailMetrics; rows: unknown[] };
     expect(body.emails.emails.find((e) => e.key === "no_show_1")).toMatchObject({ failed: 1, state: "open", blocked: null, draft: false });
-    expect(body.emails.emails.find((e) => e.key === "left_early_1")).toMatchObject({ blocked: "draft", draft: true });
+    expect(body.emails.emails.find((e) => e.key === "reached_offer_1")).toMatchObject({ blocked: "draft", draft: true });
     expect(body.emails.emails.filter((e) => e.kind === "followup").map((e) => e.key)).toEqual(WEBINAR_FOLLOWUPS.map((d) => d.key));
     expect(body.emails).toMatchObject({ maxPerPerson: 5, atLimit: 0, limits: { maxPerPerson: 5, perDay: 1, clickedOfferExtra: 1, quietStartHourEt: 21, quietEndHourEt: 8, triggerDelayMinutes: 60 } });
     expect(body.emails.people[p.id]).toEqual({ sent: ["day_before"], failed: ["no_show_1"] });

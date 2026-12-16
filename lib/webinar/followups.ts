@@ -184,13 +184,26 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  draft(
-    "Left early: first (Friday evening, or 1 hour after they stop)",
-    "Pick up where you left off",
-    "The best part is still ahead.",
-    "Liz's note for people who left before the offer (first note: Friday evening, or about an hour after someone who watched later stops)",
-    { key: "left_early_1", segments: ["left_early"], sendAtIso: "2026-12-18T23:00:00Z", trigger: true }, // Friday December 18, 6:00 PM Eastern
-  ),
+  // Liz's Email 03 (copy-seq02-left-early.md), final copy.
+  {
+    key: "left_early_1",
+    label: "Left early 03: first (Friday evening, or 1 hour after they stop)",
+    segments: ["left_early"],
+    sendAtIso: "2026-12-18T23:00:00Z", // Friday December 18, 6:00 PM Eastern
+    trigger: true,
+    subject: "A little thing I thought you'd appreciate.",
+    preview: "You don't have to start all over again.",
+    greeting: "",
+    body: [
+      "One of the nice things about **The \"Second Paycheck\" Protocol** is that you can watch it at your own pace.",
+      "Ten minutes here. Twenty minutes there.",
+      "Your personal link lets you pick up right where you left off.",
+    ],
+    buttonLabel: "Continue watching →",
+    buttonTarget: "briefing",
+    afterButton: [],
+    signOff: LIZ_SIGN_OFF,
+  },
   draft(
     "Reached offer: first (Friday evening, or 1 hour after they stop)",
     "About what you saw at the end",
@@ -233,13 +246,26 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     "Liz's note for people who clicked the offer and did not buy (second note, Saturday)",
     { key: "clicked_offer_2", segments: ["clicked_offer"], sendAtIso: "2026-12-19T15:00:00Z" }, // Saturday December 19, 10:00 AM Eastern
   ),
-  draft(
-    "Left early: Sunday",
-    "The part you missed",
-    "Worth the rest of the watch.",
-    "Liz's note for people who left before the offer (second note, Sunday)",
-    { key: "left_early_2", segments: ["left_early"], sendAtIso: "2026-12-20T15:00:00Z" }, // Sunday December 20, 10:00 AM Eastern
-  ),
+  // Liz's Email 04 (copy-seq02-left-early.md), final copy.
+  {
+    key: "left_early_2",
+    label: "Left early 04: Sunday",
+    segments: ["left_early"],
+    sendAtIso: "2026-12-20T15:00:00Z", // Sunday December 20, 10:00 AM Eastern
+    subject: "What if you started with $100?",
+    preview: "Would you look at the stock market differently?",
+    greeting: "",
+    body: [
+      "If I were starting out as a trader with $100, I wouldn't spend much time looking at the same stocks as the guys managing a billion dollars.",
+      "I'd be looking in an entirely different part of the stock market.",
+      "And there are some fascinating things happening in that little corner of the market.",
+      "That's what I get into in **The \"Second Paycheck\" Protocol.**",
+    ],
+    buttonLabel: "Continue watching →",
+    buttonTarget: "briefing",
+    afterButton: [],
+    signOff: LIZ_SIGN_OFF,
+  },
   draft(
     "Reached offer: Sunday",
     "A quick follow-up",
@@ -268,13 +294,27 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  draft(
-    "Left early: Tuesday Dec 22",
-    "Finish the briefing",
-    "The rest is on your page.",
-    "Liz's note for people who left before the offer (third note, Tuesday December 22)",
-    { key: "left_early_3", segments: ["left_early"], sendAtIso: "2026-12-22T15:00:00Z" }, // Tuesday December 22, 10:00 AM Eastern
-  ),
+  // Liz's Email 12 (copy-seq02-left-early.md), final copy.
+  {
+    key: "left_early_3",
+    label: "Left early 12: Tuesday Dec 22",
+    segments: ["left_early"],
+    sendAtIso: "2026-12-22T15:00:00Z", // Tuesday December 22, 10:00 AM Eastern
+    subject: "What would I do if I had to start over?",
+    preview: "Knowing what I know now about trading.",
+    greeting: "",
+    body: [
+      "If I had to start all over again as a trader, there are a lot of things I would do differently.",
+      "I'd certainly spend less money on trading software.",
+      "I'd spend less time looking at charts.",
+      "And I'd pay a lot more attention to a handful of stocks.",
+      "That's a big part of what I wanted to share with you in **The \"Second Paycheck\" Protocol.**",
+    ],
+    buttonLabel: "Continue watching →",
+    buttonTarget: "briefing",
+    afterButton: [],
+    signOff: LIZ_SIGN_OFF,
+  },
   // Liz's Email 11 (copy-seq01-no-show.md), final copy.
   {
     key: "no_show_4",
@@ -296,13 +336,26 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  draft(
-    "Left early: Monday Dec 28",
-    "Before the briefing closes",
-    "The briefing closes after January 2.",
-    "Liz's note for people who left before the offer (fourth note, Monday December 28)",
-    { key: "left_early_4", segments: ["left_early"], sendAtIso: "2026-12-28T15:00:00Z" }, // Monday December 28, 10:00 AM Eastern
-  ),
+  // Liz's Email 13 (copy-seq02-left-early.md), final copy.
+  {
+    key: "left_early_4",
+    label: "Left early 13: Monday Dec 28",
+    segments: ["left_early"],
+    sendAtIso: "2026-12-28T15:00:00Z", // Monday December 28, 10:00 AM Eastern
+    subject: "You don't need another trading strategy.",
+    preview: "At least not a complicated one.",
+    greeting: "",
+    body: [
+      "I think some of the best things I've learned about trading have come from making things simpler, not more complicated.",
+      "Fewer stocks. Fewer decisions. Less time in front of the computer.",
+      "And a much better idea of what I'm looking for when the market opens.",
+      "That's the kind of trading I want to show you in **The \"Second Paycheck\" Protocol.**",
+    ],
+    buttonLabel: "Continue watching →",
+    buttonTarget: "briefing",
+    afterButton: [],
+    signOff: LIZ_SIGN_OFF,
+  },
   draft(
     "Last chance (deadline)",
     "Last chance",
