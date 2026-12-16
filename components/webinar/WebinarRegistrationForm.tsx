@@ -167,7 +167,7 @@ export default function WebinarRegistrationForm({ config }: { config: WebinarCon
         setError(typeof body.message === "string" && body.message ? body.message : "Please enter your first name.");
         setErrorField("firstName");
         focusField("firstName");
-      } else if (response.status === 409) {
+      } else if (response.status === 409 || response.status === 410) {
         setError(typeof body?.message === "string" && body.message ? body.message : "Registration is closed.");
         setErrorField("form");
       } else {

@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { clientIpFromHeaders } from "@/lib/members/join";
-import { registerForWebinar, supabaseWebinarRegistrationStore } from "@/lib/webinar/register";
-import { SECOND_PAYCHECK_WEBINAR } from "@/lib/webinar/secondPaycheck";
+import {
+  BRIEFING_ENDED_REPLY,
+  registerForWebinar,
+  supabaseWebinarRegistrationStore,
+} from "@/lib/webinar/register";
+import { SECOND_PAYCHECK_WEBINAR, hasBriefingClosed } from "@/lib/webinar/secondPaycheck";
 import { isValidWatchToken, WATCH_COOKIE_NAME, watchCookieOptions } from "@/lib/webinar/watch";
 
 export const runtime = "nodejs";
@@ -24,6 +28,11 @@ export async function POST(request: NextRequest) {
       { ok: false, error: "registration_closed", message: "Registration is closed." },
       409,
     );
+  }
+
+  // After the briefing closes: refuse before touching the database, so nothing is stored or sent.
+  if (hasBriefingClosed(new Date(), SECOND_PAYCHECK_WEBINAR)) {
+    return json(BRIEFING_ENDED_REPLY.body, BRIEFING_ENDED_REPLY.status);
   }
 
   let payload: unknown;
