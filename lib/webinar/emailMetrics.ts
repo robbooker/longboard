@@ -2,17 +2,19 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { offerThresholdSeconds, type AdminRegistrantRow, type PurchaseTimeMap } from "@/lib/webinar/adminStats";
 import {
   chooseFollowupForPerson,
+  countSkippedForWatching,
   followupBlockReason,
   getFollowupState,
   isDraftFollowup,
   isWebinarFollowupsEnabled,
+  personAtFollowupLimit,
   personQualifiesForFollowup,
   toReceivedMap,
   type FollowupBlockReason,
   type FollowupPerson,
   type FollowupState,
 } from "@/lib/webinar/followupEngine";
-import { WEBINAR_FOLLOWUPS, type WebinarFollowupDefinition } from "@/lib/webinar/followups";
+import { WEBINAR_FOLLOWUPS, WEBINAR_FOLLOWUP_MAX_PER_PERSON, type WebinarFollowupDefinition } from "@/lib/webinar/followups";
 import { WEBINAR_REMINDER_KEYS, getWebinarReminderWindows, isWebinarRemindersEnabled } from "@/lib/webinar/reminders";
 import type { WebinarConfig } from "@/lib/webinar/secondPaycheck";
 import {
@@ -54,6 +56,8 @@ export interface WebinarEmailMetricRow {
   blocked: FollowupBlockReason | null;
   /** Follow-ups only: people who would get it if a run happened now (null once closed). */
   wouldGetNow: number | null;
+  /** Follow-ups only: people skipped for it because they were watching within the hour before its send time (or since). */
+  skippedWatching: number;
 }
 
 export interface WebinarEmailMetrics {
@@ -62,6 +66,9 @@ export interface WebinarEmailMetrics {
   flaggedSkipped: number;
   alreadyMembers: number;
   unsubscribed: number;
+  /** The most non-deadline follow-ups one person can get, and how many people have had that many. */
+  maxPerPerson: number;
+  atLimit: number;
   offerTimeSet: boolean;
   followupsOn: boolean;
   remindersOn: boolean;
@@ -96,6 +103,7 @@ function toPerson(row: AdminRegistrantRow, unsubscribedAt: ReadonlyMap<string, s
     flagged: row.flagged,
     created_at: row.createdAt,
     first_watched_at: row.firstWatchedAt,
+    last_watched_at: row.lastWatchedAt,
     max_position_seconds: row.maxPositionSeconds,
     offer_clicked_at: row.offerClickedAt,
     unsubscribed_at: unsubscribedAt.get(row.id) ?? null,
@@ -120,7 +128,7 @@ export function summarizeWebinarEmails(input: SummarizeWebinarEmailsInput): Webi
   const people = input.rows.map((row) => toPerson(row, input.unsubscribedAt));
   const startsAtIso = input.webinar.startsAtIso;
   const context: WebinarSegmentContext | null = startsAtIso ? { startsAtIso, offerThreshold, purchases: input.purchases } : null;
-  const received = toReceivedMap(input.followupSends.map((s) => ({ registrationId: s.registrationId, emailKey: s.key })));
+  const received = toReceivedMap(input.followupSends.map((s) => ({ registrationId: s.registrationId, emailKey: s.key, status: s.status })));
   const reminderTally = tally(input.reminderSends);
   const followupTally = tally(input.followupSends);
 
@@ -137,6 +145,7 @@ export function summarizeWebinarEmails(input: SummarizeWebinarEmailsInput): Webi
     draft: false,
     blocked: null,
     wouldGetNow: null,
+    skippedWatching: 0,
   }));
 
   const open = definitions.filter((d) => getFollowupState(d, input.now) === "open");
@@ -166,6 +175,7 @@ export function summarizeWebinarEmails(input: SummarizeWebinarEmailsInput): Webi
       draft: isDraftFollowup(definition),
       blocked: followupBlockReason(definition, { offerThreshold, offerUrl: input.offerUrl }),
       wouldGetNow,
+      skippedWatching: context ? countSkippedForWatching(people, context, definition, received, definitions) : 0,
     });
   }
 
@@ -187,6 +197,8 @@ export function summarizeWebinarEmails(input: SummarizeWebinarEmailsInput): Webi
     flaggedSkipped: counts?.flaggedSkipped ?? people.filter((p) => p.flagged).length,
     alreadyMembers: counts?.alreadyMembers ?? 0,
     unsubscribed: people.filter((p) => p.unsubscribed_at).length,
+    maxPerPerson: WEBINAR_FOLLOWUP_MAX_PER_PERSON,
+    atLimit: people.filter((p) => personAtFollowupLimit(p.id, received, definitions)).length,
     offerTimeSet: offerThreshold !== null,
     followupsOn: input.followupsOn ?? isWebinarFollowupsEnabled(),
     remindersOn: input.remindersOn ?? isWebinarRemindersEnabled(),

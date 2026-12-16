@@ -63,8 +63,8 @@ eq(Number((await one(`select count(*) n from webinar_registrations where unsubsc
 for (const bad of ['Replay', 'replay-no-show', '', 'x'.repeat(61), 'drop table;']) {
   await rejects(db.query(`insert into ${T} (registration_id, email_key) values ($1,$2)`, [a, bad]), /check constraint/, `email_key ${JSON.stringify(bad)} refused`);
 }
-await rejects(db.query(`insert into ${T} (registration_id, email_key, status) values ($1,'replay_no_show','queued')`, [a]), /check constraint/, 'unknown status refused');
-await rejects(db.query(`insert into ${T} (registration_id, email_key) values (gen_random_uuid(),'replay_no_show')`), /foreign key/, 'unknown registration refused');
+await rejects(db.query(`insert into ${T} (registration_id, email_key, status) values ($1,'no_show_1','queued')`, [a]), /check constraint/, 'unknown status refused');
+await rejects(db.query(`insert into ${T} (registration_id, email_key) values (gen_random_uuid(),'no_show_1')`), /foreign key/, 'unknown registration refused');
 const defaults = await one(`insert into ${T} (registration_id, email_key) values ($1,'defaults_check') returning status, error, sent_at is not null s`, [c]);
 eq(defaults, { status: 'sent', error: null, s: true }, 'defaults: sent, no error, sent_at now');
 await db.query(`delete from ${T} where email_key='defaults_check'`);
@@ -79,27 +79,27 @@ const claim = async (id, key) => (await all(
   `insert into ${T} (registration_id, email_key, sent_at, status, error) values ($1,$2,now(),'sent',null)
    on conflict (registration_id, email_key) do nothing returning registration_id`, [id, key])).length === 1;
 
-const firstList = await offered('replay_no_show', SEND_AT);
+const firstList = await offered('no_show_1', SEND_AT);
 eq([...firstList].sort(), [a, b, c].sort(), 'offered: right slug, not flagged, signed up by the send time');
 ok(!firstList.includes(flagged) && !firstList.includes(late) && !firstList.includes(other), 'flagged, late and other-webinar people are never offered');
 
-const runOne = await offered('replay_no_show', SEND_AT);
-const runTwo = await offered('replay_no_show', SEND_AT);
+const runOne = await offered('no_show_1', SEND_AT);
+const runTwo = await offered('no_show_1', SEND_AT);
 const sends = [];
 for (let i = 0; i < runOne.length; i++) {
-  if (await claim(runOne[i], 'replay_no_show')) sends.push(['one', runOne[i]]);
-  if (await claim(runTwo[i], 'replay_no_show')) sends.push(['two', runTwo[i]]);
+  if (await claim(runOne[i], 'no_show_1')) sends.push(['one', runOne[i]]);
+  if (await claim(runTwo[i], 'no_show_1')) sends.push(['two', runTwo[i]]);
 }
 eq(sends.length, 3, 'two overlapping runs send three mails for three people, not six');
 eq(new Set(sends.map((s) => s[1])).size, 3, 'each person exactly once');
 eq(sends.every((s) => s[0] === 'one'), true, 'the second run won no claim');
-eq(await offered('replay_no_show', SEND_AT), [], 'a later run is offered nobody');
-eq(await claim(a, 'replay_no_show'), false, 'a second claim for the same person and email inserts nothing');
-eq(await claim(a, 'day2_replay'), true, 'a different email is its own claim');
+eq(await offered('no_show_1', SEND_AT), [], 'a later run is offered nobody');
+eq(await claim(a, 'no_show_1'), false, 'a second claim for the same person and email inserts nothing');
+eq(await claim(a, 'no_show_2'), true, 'a different email is its own claim');
 
-await db.query(`update ${T} set status='failed', error='resend_500' where registration_id=$1 and email_key='replay_no_show'`, [b]);
-eq((await offered('replay_no_show', SEND_AT)).includes(b), false, 'a failed send is never offered again');
-eq(await claim(b, 'replay_no_show'), false, 'and cannot be claimed again');
+await db.query(`update ${T} set status='failed', error='resend_500' where registration_id=$1 and email_key='no_show_1'`, [b]);
+eq((await offered('no_show_1', SEND_AT)).includes(b), false, 'a failed send is never offered again');
+eq(await claim(b, 'no_show_1'), false, 'and cannot be claimed again');
 await rejects(db.query(`update ${T} set error=repeat('x',501) where registration_id=$1`, [b]), /check constraint/, 'error text capped at 500');
 
 // 4. Unsubscribe, the way lib/webinar/unsubscribe.ts does it.
@@ -111,7 +111,7 @@ eq(await unsubscribe(c, '2026-12-20T01:00:00Z'), false, 'a repeat changes nothin
 eq((await one(`select extract(epoch from unsubscribed_at)::bigint e from webinar_registrations where id=$1`, [c])).e, Date.parse('2026-12-19T01:00:00Z') / 1000, 'the first time is kept');
 eq(Number((await one(`select count(*) n from webinar_registrations`)).n), before, 'unsubscribing deletes nobody');
 eq(Number((await one(`select count(*) n from ${T} where registration_id=$1`, [c])).n), 1, 'and keeps their send history');
-eq((await offered('day2_replay', '2026-12-19T15:00:00Z')).includes(c), false, 'an unsubscribed person is offered no follow-up');
+eq((await offered('no_show_2', '2026-12-19T15:00:00Z')).includes(c), false, 'an unsubscribed person is offered no follow-up');
 
 // 6. Row level security and grants.
 eq((await one(`select relrowsecurity r from pg_class where oid='public.${T}'::regclass`)).r, true, 'row level security on');
@@ -130,8 +130,8 @@ eq([await priv('service_role', 'select'), await priv('service_role', 'insert'), 
   [true, true, true, false], 'service_role: select, insert, update, no delete');
 await db.exec('set role service_role');
 try {
-  eq(await claim(c, 'last_call'), true, 'service_role claims');
-  eq(await claim(c, 'last_call'), false, 'service_role second claim inserts nothing');
+  eq(await claim(c, 'reached_offer_last'), true, 'service_role claims');
+  eq(await claim(c, 'reached_offer_last'), false, 'service_role second claim inserts nothing');
   eq(await unsubscribe(a, '2026-12-19T02:00:00Z'), true, 'service_role records an unsubscribe');
   await rejects(db.query(`delete from ${T} where registration_id=$1`, [c]), /permission denied/, 'service_role cannot delete sends');
 } finally { await db.exec('reset role'); }
