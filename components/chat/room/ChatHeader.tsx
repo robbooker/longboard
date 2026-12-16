@@ -755,48 +755,39 @@ function ChatHeader({
       </>
     );
   }
+  // A DM or page's back arrow goes to the list of chats. Closing it shows the room behind; below
+  // 1100px the room list is hidden, so the navigation opens too (and takes focus).
+  const backToChats = (
+    <button
+      ref={navTrigger}
+      type="button"
+      className={styles.dmRoomBack}
+      aria-label="Back to all chats"
+      title="Back to all chats"
+      onClick={() => {
+        // Any new selection closes the page (#321).
+        setRoomSelection((value) => value + 1);
+        setDmTarget(null);
+        setSearchOpen(false);
+        if (window.matchMedia(COMPACT_LAYOUT).matches) setMobileNavOpen(true);
+      }}
+    >
+      <span aria-hidden="true">←</span>
+    </button>
+  );
   return (
     <header className={styles.header} data-dm={inlineDm}>
       <div className={styles.compactBrand}>
         {!inlineDm && pageTitle !== null ? (
           <>
-            <button
-              ref={navTrigger}
-              type="button"
-              className={styles.dmRoomBack}
-              aria-label={`Back to ${roomLabel} room`}
-              title={`Back to ${roomLabel} room`}
-              onClick={() => {
-                // Any new selection closes the page (#321).
-                setRoomSelection((value) => value + 1);
-                setDmTarget(null);
-                setSearchOpen(false);
-              }}
-            >
-              <span aria-hidden="true">←</span>
-              <span>{roomLabel}</span>
-            </button>
+            {backToChats}
             <div className={styles.communityTitle}>
               <h1 title={pageTitle}>{pageTitle}</h1>
             </div>
           </>
         ) : inlineDm ? (
           <>
-            <button
-              ref={navTrigger}
-              type="button"
-              className={styles.dmRoomBack}
-              aria-label={`Back to ${roomLabel} room`}
-              title={`Back to ${roomLabel} room`}
-              onClick={() => {
-                setRoomSelection((value) => value + 1);
-                setDmTarget(null);
-                setSearchOpen(false);
-              }}
-            >
-              <span aria-hidden="true">←</span>
-              <span>{roomLabel}</span>
-            </button>
+            {backToChats}
             {/* Clicking the name opens conversation info too; the info button is the labelled control. */}
             <div className={`${styles.communityTitle} ${styles.headerInfoTitle}`} onClick={openInfo}>
               <h1 title={dmView ?? undefined}>{dmView}</h1>

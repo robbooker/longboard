@@ -45,7 +45,10 @@ try {
   for(const method of ['Enter','button']){
    const before=await page.evaluate(()=>window.sendTest.done);await send(dmInput,method,`DM ${width} ${method}`);await page.waitForFunction(n=>window.sendTest.done>n,{},before);await focus(dmInput);
   }
-  await page.click('button[aria-label="Back to LB room"]');await page.waitForSelector(room,{visible:true});
+  await page.click('header[data-dm="true"] button[aria-label="Back to all chats"]');
+  // At 390 the back arrow opens the room navigation; the room is picked there.
+  if(width<1100){await page.waitForSelector('#chat-room-navigation',{visible:true});await page.click('nav a[href="/chat?room=main"]');}
+  await page.waitForSelector(room,{visible:true});
  }
  await page.evaluate(()=>{window.sendTest.mode='fail';});await send(room,'Enter','Keep failed room draft');
  // A send that fails for now (503) stays in the room, waiting ("Waiting for connection") with "Retry now" and
