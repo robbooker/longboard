@@ -496,6 +496,13 @@
   text-align: center;
 }
 
+.skipNote {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--wr-muted);
+}
+
 .limitLine {
   margin: 0;
   font-size: 13px;

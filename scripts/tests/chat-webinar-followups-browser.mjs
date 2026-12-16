@@ -11,7 +11,8 @@
 //  3. The page fits a 390px phone with no sideways scroll.
 //  4. Admin Alice sees the Emails section on /admin/webinar-registrations: reminders and the nine
 //     follow-ups (label, Eastern send time, group, Draft status) with sent and failed counts, the
-//     limits line (3 per person plus the deadline email, one per day), segment counts, unsubscribes, and the emails each person got; a
+//     limits line (3 per person plus the deadline email, one per day), "Skipped: watching" for
+//     someone active within the hour before a send, segment counts, unsubscribes, and the emails each person got; a
 //     non-admin is sent away.
 //  5. The admin preview renders a follow-up for a made-up person, with the unsubscribe line.
 //  When CHAT_SHOT_DIR is set: screenshots of the Emails section, one follow-up email and the
@@ -55,6 +56,7 @@ const reg = async (name, email, extra = {}) => (await sql(
 ))[0].id;
 const ada = await reg('Ada', 'ada@example.test');
 const ben = await reg('Ben', 'ben@example.test', { watchedAt: '2026-12-18T17:02:00Z', position: 600 });
+// Ben was watching at 5:30 PM ET Friday, within the hour before the 6 PM left-early email: skipped for it.
 const cleo = await reg('Cleo', 'cleo@example.test', { watchedAt: '2026-12-18T17:02:00Z', position: 3200, clickedAt: '2026-12-18T17:55:00Z' });
 const dev = await reg('Dev', 'dev@example.test');
 await reg('Eve', 'eve@example.test', { flagged: true });
@@ -65,6 +67,7 @@ const buyer = async (email, at) => {
   const person = (await sql(`insert into member_people (email) values ($1) returning id`, [email]))[0].id;
   await sql(`insert into member_purchases (person_id, product_key, kind, status, livemode, created_at) values ($1,'booker-stock-club','subscription','active',true,$2)`, [person, at]);
 };
+await sql(`update webinar_registrations set last_watched_at = '2026-12-18T22:30:00Z' where id = $1`, [ben]);
 await buyer('dev@example.test', '2026-12-18T18:30:00Z');
 await buyer('gus@example.test', '2025-03-01T12:00:00Z');
 await sql(`insert into webinar_reminder_sends (registration_id, reminder, status) values ($1,'day_before','sent'),($2,'day_before','sent'),($3,'day_before','failed'),($1,'morning_of','sent')`, [ada, cleo, ben]);
@@ -205,6 +208,10 @@ try {
   assert.deepEqual(row('Clicked offer: Friday evening').slice(4, 6), ['1', '0'], 'clicked offer Friday: 1 sent');
   assert.match(row('Clicked offer: Friday evening')[3], /Upcoming/);
   assert.equal(row('No-show: Friday afternoon')[6], '1', 'one person (Ada) would get the first no-show email now');
+  assert.match(row('Left early: Friday evening')[3], /Skipped: watching 1/, 'Ben was watching within the hour before 6 PM');
+  assert.equal(row('Left early: Friday evening')[6], '0', 'so nobody would get the Friday left-early email');
+  assert.doesNotMatch(row('Left early: Sunday')[3], /Skipped/);
+  assert.equal(row('Left early: Sunday')[6], '1', 'Ben still gets Sunday\'s');
   const limit = await admin.$eval('[data-testid="followup-limit"]', (el) => el.innerText);
   assert.match(limit, /at most 3 follow-ups per person \(plus the deadline email\)/);
   assert.match(limit, /at most one per day \(Eastern\)/);

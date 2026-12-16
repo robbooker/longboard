@@ -29,6 +29,8 @@ export const FOLLOWUP_SEND_WINDOW_MS = 12 * HOUR_MS;
 export const DEFAULT_FOLLOWUP_MAX_SENDS_PER_RUN = 200;
 export const DEFAULT_FOLLOWUP_PAUSE_MS = 600;
 export const DEFAULT_FOLLOWUP_MAX_RUNTIME_MS = 240_000;
+/** Anyone with watch activity this close before an email's send time (or later) is skipped for that email. */
+export const FOLLOWUP_WATCHING_SKIP_MS = 60 * 60 * 1000;
 /** No new send is started this close to the end of an email's window (a send can take 8 s). */
 export const FOLLOWUP_SEND_CLOSE_GUARD_MS = 30_000;
 /** Stop the run after this many failed sends in a row; the people left are tried by the next run. */
@@ -53,6 +55,8 @@ export interface FollowupPerson {
   flagged: boolean;
   created_at: string;
   first_watched_at: string | null;
+  /** Updated on every saved watch position (lib/webinar/watch.ts recordProgress). */
+  last_watched_at: string | null;
   max_position_seconds: number;
   offer_clicked_at: string | null;
   unsubscribed_at: string | null;
@@ -102,6 +106,8 @@ export interface WebinarFollowupEmailResult {
   remaining: number;
   /** Why a live run sent none of it (a dry run reports it too, but still counts). */
   refused: FollowupBlockReason | null;
+  /** People who would have got it but were watching within the hour before its send time (or since): skipped for good. */
+  skippedWatching: number;
 }
 
 export type WebinarFollowupStop = "no_start_time" | "unsubscribe_not_configured" | "rate_limited" | "failures" | "budget" | null;
@@ -238,6 +244,31 @@ export function personAtFollowupLimit(
   return sentFollowupCount(received.get(personId), definitions) >= maxPerPerson;
 }
 
+/** The latest watch activity on record: last saved position, first watch or offer click. */
+export function lastWatchActivityMs(person: Pick<FollowupPerson, "first_watched_at" | "last_watched_at" | "offer_clicked_at">): number | null {
+  let latest: number | null = null;
+  for (const iso of [person.last_watched_at, person.first_watched_at, person.offer_clicked_at]) {
+    const ms = iso ? Date.parse(iso) : Number.NaN;
+    if (Number.isFinite(ms) && (latest === null || ms > latest)) latest = ms;
+  }
+  return latest;
+}
+
+/**
+ * True when this person was watching close to this email's send time: any watch activity at or
+ * after (send time minus 60 minutes). They are skipped for this email for good, not sent it
+ * later: the rule is tied to the scheduled send time, so it gives the same answer all through the
+ * 12-hour window (watch activity only moves forward).
+ */
+export function skippedForWatching(
+  person: Pick<FollowupPerson, "first_watched_at" | "last_watched_at" | "offer_clicked_at">,
+  definition: Pick<WebinarFollowupDefinition, "sendAtIso">,
+): boolean {
+  const sendMs = Date.parse(definition.sendAtIso);
+  const activity = lastWatchActivityMs(person);
+  return Number.isFinite(sendMs) && activity !== null && activity >= sendMs - FOLLOWUP_WATCHING_SKIP_MS;
+}
+
 /**
  * May this person get this email (ignoring whether it is open now)? Their segment must be one it
  * goes to, they must not have unsubscribed, have signed up by its send time, and not have it.
@@ -248,16 +279,20 @@ export function personAtFollowupLimit(
  *    deadline email included.
  * Never an older email after a newer one: on the same track (buyer or sales), an email they
  * already have a record of (sent or failed) with the same or a later send time blocks it.
+ * Anyone watching within the hour before its send time (or since) is skipped for it
+ * (skippedForWatching); `ignoreWatching` leaves that out, to count how many were skipped for it.
  */
 export function personQualifiesForFollowup(
-  person: Pick<FollowupPerson, "id" | "created_at" | "unsubscribed_at">,
+  person: Pick<FollowupPerson, "id" | "created_at" | "unsubscribed_at" | "first_watched_at" | "last_watched_at" | "offer_clicked_at">,
   segment: WebinarSegment | null,
   definition: WebinarFollowupDefinition,
   received: FollowupReceived,
   definitions: readonly WebinarFollowupDefinition[],
+  options: { ignoreWatching?: boolean } = {},
 ): boolean {
   if (segment === null || !definition.segments.includes(segment)) return false;
   if (person.unsubscribed_at) return false;
+  if (!options.ignoreWatching && skippedForWatching(person, definition)) return false;
   const createdMs = Date.parse(person.created_at);
   const sendMs = Date.parse(definition.sendAtIso);
   if (!Number.isFinite(createdMs) || !Number.isFinite(sendMs) || createdMs > sendMs) return false;
@@ -274,6 +309,23 @@ export function personQualifiesForFollowup(
     if (Date.parse(other.sendAtIso) >= sendMs) return false;
   }
   return true;
+}
+
+/** People who would qualify for this email but are skipped for it because they were watching. */
+export function countSkippedForWatching(
+  people: readonly FollowupPerson[],
+  context: WebinarSegmentContext,
+  definition: WebinarFollowupDefinition,
+  received: FollowupReceived,
+  definitions: readonly WebinarFollowupDefinition[],
+): number {
+  let n = 0;
+  for (const person of people) {
+    if (!skippedForWatching(person, definition)) continue;
+    const segment = segmentForRegistration(person, context);
+    if (personQualifiesForFollowup(person, segment, definition, received, definitions, { ignoreWatching: true })) n += 1;
+  }
+  return n;
 }
 
 /** The one open email this person should get now: the newest they qualify for, or null. */
@@ -422,7 +474,7 @@ export function supabaseWebinarFollowupStore(db: SupabaseClient): WebinarFollowu
       for (let offset = 0; ; offset += PAGE_SIZE) {
         const { data, error } = await db
           .from("webinar_registrations")
-          .select("id, first_name, email, watch_token, flagged, created_at, first_watched_at, max_position_seconds, offer_clicked_at, unsubscribed_at")
+          .select("id, first_name, email, watch_token, flagged, created_at, first_watched_at, last_watched_at, max_position_seconds, offer_clicked_at, unsubscribed_at")
           .eq("webinar_slug", webinarSlug)
           .order("created_at", { ascending: true })
           .order("id", { ascending: true })
@@ -569,7 +621,8 @@ export async function runWebinarFollowups(deps: RunWebinarFollowupsDeps): Promis
     const candidates = plan.get(definition.key) ?? [];
     const window = getFollowupWindow(definition)!;
     const refused = followupBlockReason(definition, { offerThreshold, offerUrl: deps.offerUrl });
-    const email: WebinarFollowupEmailResult = { key: definition.key, due: candidates.length, sent: 0, failed: 0, remaining: 0, refused };
+    const skippedWatching = countSkippedForWatching(snapshot.people, snapshot.context, definition, snapshot.received, definitions);
+    const email: WebinarFollowupEmailResult = { key: definition.key, due: candidates.length, sent: 0, failed: 0, remaining: 0, refused, skippedWatching };
     result.emails.push(email);
     result.due += candidates.length;
     if (refused) reasons.add(refused);

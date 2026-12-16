@@ -20,8 +20,11 @@ import {
   isValidFollowupKey,
   isWebinarFollowupsEnabled,
   followupEasternDay,
+  FOLLOWUP_WATCHING_SKIP_MS,
+  lastWatchActivityMs,
   personAtFollowupLimit,
   runWebinarFollowups,
+  skippedForWatching,
   sentFollowupCount,
   toReceivedMap,
   supabaseWebinarFollowupStore,
@@ -101,6 +104,7 @@ function person(overrides: Partial<FollowupPerson> = {}): FollowupPerson {
     flagged: false,
     created_at: "2026-12-10T12:00:00Z",
     first_watched_at: null,
+    last_watched_at: null,
     max_position_seconds: 0,
     offer_clicked_at: null,
     unsubscribed_at: null,
@@ -770,6 +774,111 @@ describe("one follow-up per person per Eastern day", () => {
   });
 });
 
+describe("skipped while watching (activity within the hour before the send time, or since)", () => {
+  const ready = WEBINAR_FOLLOWUPS.map((d) => ({ ...d, subject: `Ready ${d.key}`, preview: "Ready", body: ["Ready copy."] }));
+  const keysSentTo = (outbox: Mail[], to: string) => outbox.filter((x) => x.to === to).map((x) => x.subject.replace("Ready ", ""));
+  const SEND = "2026-12-20T15:00:00Z"; // left_early_2 and reached_offer_2, Sun 10:00 AM ET
+  const at = (ms: number) => new Date(ms).toISOString();
+  const SEND_MS = Date.parse(SEND);
+
+  it("the window is 60 minutes and uses the latest of last watched, first watched and offer click", () => {
+    expect(FOLLOWUP_WATCHING_SKIP_MS).toBe(60 * 60_000);
+    const p = { first_watched_at: "2026-12-18T17:01:00Z", last_watched_at: "2026-12-20T14:30:00Z", offer_clicked_at: "2026-12-18T17:52:00Z" };
+    expect(lastWatchActivityMs(p)).toBe(Date.parse("2026-12-20T14:30:00Z"));
+    expect(lastWatchActivityMs({ first_watched_at: null, last_watched_at: null, offer_clicked_at: null })).toBeNull();
+    const d = { sendAtIso: SEND };
+    expect(skippedForWatching({ ...p, last_watched_at: at(SEND_MS - 60 * 60_000) }, d)).toBe(true);
+    expect(skippedForWatching({ ...p, last_watched_at: at(SEND_MS - 61 * 60_000) }, d)).toBe(false);
+    expect(skippedForWatching({ ...p, last_watched_at: null, offer_clicked_at: at(SEND_MS - 10 * 60_000) }, d)).toBe(true);
+    expect(skippedForWatching({ first_watched_at: null, last_watched_at: null, offer_clicked_at: null }, d)).toBe(false);
+  });
+
+  it("active within the hour before the send time: skipped", async () => {
+    const p = person({ ...watched, last_watched_at: at(SEND_MS - 20 * 60_000) });
+    const m = memoryStore([p]);
+    const { mailer, outbox } = fakeMailer();
+    const r = await runAt(new Date(SEND_MS + 5 * 60_000), { store: m.store, mailer, definitions: ready });
+    expect(r).toMatchObject({ due: 0, sent: 0 });
+    expect(r.emails.find((e) => e.key === "left_early_2")).toMatchObject({ due: 0, skippedWatching: 1 });
+    expect(outbox).toHaveLength(0);
+  });
+
+  it("last active 61 minutes before the send time: sent", async () => {
+    const p = person({ ...watched, last_watched_at: at(SEND_MS - 61 * 60_000) });
+    const m = memoryStore([p]);
+    const { mailer, outbox } = fakeMailer();
+    const r = await runAt(new Date(SEND_MS + 5 * 60_000), { store: m.store, mailer, definitions: ready });
+    expect(r.emails.find((e) => e.key === "left_early_2")).toMatchObject({ due: 1, sent: 1, skippedWatching: 0 });
+    expect(keysSentTo(outbox, p.email)).toEqual(["left_early_2"]);
+  });
+
+  it("active after the send time, during the window: skipped for good, not sent later in the window", async () => {
+    const p = person({ ...watched, last_watched_at: "2026-12-18T17:40:00Z" });
+    const m = memoryStore([p]);
+    const { mailer, outbox } = fakeMailer();
+    // Not due before the send time; they start watching at 10:20 AM, before the first run.
+    m.people[0] = { ...m.people[0], last_watched_at: at(SEND_MS + 20 * 60_000) };
+    expect(await runAt(new Date(SEND_MS + 30 * 60_000), { store: m.store, mailer, definitions: ready })).toMatchObject({ due: 0, sent: 0 });
+    // They stop; later runs in the same window still skip them.
+    for (const h of [2, 6, 11]) {
+      expect(await runAt(new Date(SEND_MS + h * HOUR), { store: m.store, mailer, definitions: ready })).toMatchObject({ due: 0, sent: 0 });
+    }
+    expect(outbox).toHaveLength(0);
+    expect(m.counters.claims).toBe(0);
+  });
+
+  it("someone who starts watching during a run is dropped (watch activity is read again)", async () => {
+    const a = person(watched);
+    const b = person(watched);
+    const m = memoryStore([a, b]);
+    let clock = SEND_MS + 60_000;
+    const { mailer, outbox } = fakeMailer(() => {
+      clock += FOLLOWUP_REFRESH_MS;
+      m.people[1].last_watched_at = new Date(clock).toISOString();
+      return { ok: true };
+    });
+    const r = await runAt(() => new Date(clock), { store: m.store, mailer, definitions: ready });
+    expect(outbox.map((x) => x.to)).toEqual([a.email]);
+    expect(r).toMatchObject({ sent: 1, dropped: 1 });
+  });
+
+  it("applies to the deadline email too", async () => {
+    const deadlineMs = Date.parse("2027-01-01T15:00:00Z");
+    const watching = person({ ...reached, last_watched_at: at(deadlineMs - 5 * 60_000) });
+    const notWatching = person(reached);
+    const m = memoryStore([watching, notWatching]);
+    const { mailer, outbox } = fakeMailer();
+    const r = await runAt(new Date(deadlineMs + 5 * 60_000), { store: m.store, mailer, definitions: ready });
+    expect(r.emails.find((e) => e.key === "reached_offer_last")).toMatchObject({ due: 1, sent: 1, skippedWatching: 1 });
+    expect(outbox.map((x) => x.to)).toEqual([notWatching.email]);
+  });
+
+  it("the admin numbers count who was skipped for watching", () => {
+    const watching = person({ ...watched, last_watched_at: at(SEND_MS - 5 * 60_000) });
+    const other = person(watched);
+    const toAdmin = (x: FollowupPerson): AdminRegistrantRow => ({
+      id: x.id, firstName: x.first_name, email: x.email, createdAt: x.created_at, utmSource: null, utmCampaign: null, utmContent: null,
+      referrer: null, flagged: false, confirmationSent: true, firstWatchedAt: x.first_watched_at, lastWatchedAt: x.last_watched_at,
+      maxPositionSeconds: x.max_position_seconds, offerClickedAt: x.offer_clicked_at, boughtAt: null,
+    });
+    const metrics = summarizeWebinarEmails({
+      webinar: { startsAtIso: START },
+      rows: [watching, other].map(toAdmin),
+      purchases: new Map(),
+      reminderSends: [],
+      followupSends: [],
+      unsubscribedAt: new Map(),
+      offerAtSeconds: OFFER_AT,
+      offerUrl: OFFER_URL,
+      now: new Date(SEND_MS + 10 * 60_000),
+      followupsOn: false,
+      remindersOn: false,
+    });
+    expect(metrics.emails.find((e) => e.key === "left_early_2")).toMatchObject({ state: "open", wouldGetNow: 1, skippedWatching: 1 });
+    expect(metrics.emails.find((e) => e.key === "no_show_2")).toMatchObject({ skippedWatching: 0 });
+  });
+});
+
 describe("buyers and unsubscribed people never get a follow-up", () => {
   const ready = WEBINAR_FOLLOWUPS.map((d) => ({ ...d, subject: `Ready ${d.key}`, preview: "Ready", body: ["Ready copy."] }));
 
@@ -1407,6 +1516,12 @@ describe("admin email numbers", () => {
     const visible = html.replace(/<[^>]+>/g, " ");
     expect(visible).not.toContain("\u2014");
     expect(visible.toLowerCase()).not.toMatch(/\blive\b/);
+
+    expect(html).not.toContain("Skipped: watching");
+    const withSkips = { ...body.emails, emails: body.emails.emails.map((e) => (e.key === "left_early_2" ? { ...e, skippedWatching: 2 } : e)) };
+    const skippedHtml = renderToStaticMarkup(createElement(WebinarRegistrationsAdmin, { initialData: { ...body, emails: withSkips } as never }));
+    expect(skippedHtml.replace(/<!-- -->/g, "")).toContain("Skipped: watching 2");
+    expect(skippedHtml).toContain('data-testid="skipped-watching-left_early_2"');
 
     const unavailable = renderToStaticMarkup(createElement(WebinarRegistrationsAdmin, { initialData: { ...body, emails: null } as never }));
     expect(unavailable).toContain("Email numbers are unavailable right now.");

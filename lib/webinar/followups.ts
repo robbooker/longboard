@@ -45,6 +45,10 @@ import type { WebinarSegment } from "@/lib/webinar/segments";
  *    limit this means one email per send time. (The plan has no emails for buyers; if one is
  *    ever added, i.e. its groups include "bought", it is its own track for this older/newer
  *    check, but the per-day and per-person limits still apply to it.)
+ *  - WATCHING: anyone with watch activity (a saved watch position, their first watch or an offer
+ *    click) at or after an email's send time minus 60 minutes is skipped for THAT email, for
+ *    good: it is not sent to them later in its window. Tied to the scheduled send time, so the
+ *    answer is the same all through the window. Applies to every follow-up, deadline included.
  *  - Nobody who unsubscribed gets any follow-up. Skipped entirely: spam-trap sign-ups and people
  *    who were already club members before the start.
  *  - People who signed up after an email's send time do not get that email.

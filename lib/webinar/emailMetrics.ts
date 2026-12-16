@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { offerThresholdSeconds, type AdminRegistrantRow, type PurchaseTimeMap } from "@/lib/webinar/adminStats";
 import {
   chooseFollowupForPerson,
+  countSkippedForWatching,
   followupBlockReason,
   getFollowupState,
   isDraftFollowup,
@@ -55,6 +56,8 @@ export interface WebinarEmailMetricRow {
   blocked: FollowupBlockReason | null;
   /** Follow-ups only: people who would get it if a run happened now (null once closed). */
   wouldGetNow: number | null;
+  /** Follow-ups only: people skipped for it because they were watching within the hour before its send time (or since). */
+  skippedWatching: number;
 }
 
 export interface WebinarEmailMetrics {
@@ -100,6 +103,7 @@ function toPerson(row: AdminRegistrantRow, unsubscribedAt: ReadonlyMap<string, s
     flagged: row.flagged,
     created_at: row.createdAt,
     first_watched_at: row.firstWatchedAt,
+    last_watched_at: row.lastWatchedAt,
     max_position_seconds: row.maxPositionSeconds,
     offer_clicked_at: row.offerClickedAt,
     unsubscribed_at: unsubscribedAt.get(row.id) ?? null,
@@ -141,6 +145,7 @@ export function summarizeWebinarEmails(input: SummarizeWebinarEmailsInput): Webi
     draft: false,
     blocked: null,
     wouldGetNow: null,
+    skippedWatching: 0,
   }));
 
   const open = definitions.filter((d) => getFollowupState(d, input.now) === "open");
@@ -170,6 +175,7 @@ export function summarizeWebinarEmails(input: SummarizeWebinarEmailsInput): Webi
       draft: isDraftFollowup(definition),
       blocked: followupBlockReason(definition, { offerThreshold, offerUrl: input.offerUrl }),
       wouldGetNow,
+      skippedWatching: context ? countSkippedForWatching(people, context, definition, received, definitions) : 0,
     });
   }
 

@@ -242,10 +242,17 @@ function EmailsSection({ emails }: { emails: WebinarEmailMetrics | null | undefi
                   {email.kind === "reminder" ? (
                     "-"
                   ) : (
-                    <span className={styles.nameWrap}>
-                      <span>{STATE_LABELS[email.state ?? "closed"]}</span>
-                      {email.blocked && <span className={styles.flagPill}>{BLOCK_LABELS[email.blocked]}</span>}
-                    </span>
+                    <>
+                      <span className={styles.nameWrap}>
+                        <span>{STATE_LABELS[email.state ?? "closed"]}</span>
+                        {email.blocked && <span className={styles.flagPill}>{BLOCK_LABELS[email.blocked]}</span>}
+                      </span>
+                      {email.skippedWatching > 0 && (
+                        <span className={styles.skipNote} data-testid={`skipped-watching-${email.key}`}>
+                          Skipped: watching {email.skippedWatching.toLocaleString("en-US")}
+                        </span>
+                      )}
+                    </>
                   )}
                 </td>
                 <td className={styles.numCell}>{fmt(email.sent)}</td>
