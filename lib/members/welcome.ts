@@ -200,19 +200,19 @@ export function welcomeEmail(kind: WelcomeKind, link: string, name: string | nul
   // Typographic characters as HTML entities, so the body reads right whatever charset a mail client assumes.
   const h = (value: string) => escapeHtml(value).replace(/\u2019/g, "&rsquo;").replace(/\u2192/g, "&rarr;");
   const para = (value: string) => `<p style="margin:0 0 14px;font-size:16px;line-height:1.55">${h(value)}</p>`;
-  const html = `<!doctype html><html><body style="margin:0;padding:0;background:#f4efe6">
-<span style="display:none !important;visibility:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#f4efe6;max-height:0;max-width:0;opacity:0;overflow:hidden">${h(WELCOME_PREHEADER)}${PREHEADER_PADDING}</span>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4efe6;padding:32px 12px"><tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fffdf8;border:1px solid #e3dccd;border-radius:10px">
+  const html = `<!doctype html><html><body style="margin:0;padding:0;background:#fff4e8">
+<span style="display:none !important;visibility:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#fff4e8;max-height:0;max-width:0;opacity:0;overflow:hidden">${h(WELCOME_PREHEADER)}${PREHEADER_PADDING}</span>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff4e8;padding:32px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fffaf3;border:1px solid #dbc4b4;border-radius:4px">
 <tr><td style="padding:32px 32px 8px;font-family:Georgia,serif;color:#17211f">
-<p style="margin:0 0 18px;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:#a8342e">Booker Stock Club</p>
+<p style="margin:0 0 18px;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:#9b2c26">Booker Stock Club</p>
 <h1 style="margin:0 0 18px;font-size:26px;line-height:1.25;font-weight:600">${h("You\u2019re in!")}</h1>
 ${para(hello)}
 ${para(glad)}
 ${para(access)}
 </td></tr>
 <tr><td style="padding:10px 32px 28px">
-<a href="${escapeHtml(link)}" style="display:inline-block;background:#17211f;color:#fffdf8;font-family:Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;text-decoration:none;padding:14px 26px;border-radius:8px">${h(button)}</a>
+<a href="${escapeHtml(link)}" style="display:inline-block;background:#ff6a13;color:#1a0f05;font-family:Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;text-decoration:none;padding:14px 26px;border-radius:8px">${h(button)}</a>
 </td></tr>
 <tr><td style="padding:0 32px 14px;font-family:Georgia,serif;color:#17211f">
 <h2 style="margin:0 0 12px;font-size:20px;line-height:1.3;font-weight:600">${h(startHeading)}</h2>
@@ -224,7 +224,7 @@ ${items.map((item) => `<li style="margin:0 0 4px">${h(item)}</li>`).join("\n")}
 ${para(happy)}
 </td></tr>
 <tr><td style="padding:0 32px 28px;font-family:Helvetica,Arial,sans-serif;font-size:13px;line-height:1.5;color:#53605a">
-<hr style="border:none;border-top:1px solid #e3dccd;margin:0 0 18px">
+<hr style="border:none;border-top:1px solid #dbc4b4;margin:0 0 18px">
 ${linkNote ? `${h(linkNote)}<br><br>\n` : ""}${h(fallback)}<br><a href="${escapeHtml(link)}" style="color:#53605a;word-break:break-all">${escapeHtml(link)}</a><br><br>
 ${h(notYou)}
 </td></tr></table></td></tr></table></body></html>`;

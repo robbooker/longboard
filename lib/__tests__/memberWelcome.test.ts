@@ -131,7 +131,7 @@ describe("the welcome email", () => {
     expect(mail.html).toMatch(/^<!doctype html><html><body[^>]*>\n<span style="display:none !important;[^"]*">Your access is ready\. Here&rsquo;s where to get started\.&zwnj;&nbsp;/);
     expect(mail.html).toContain(">You&rsquo;re in!</h1>");
     expect(mail.html).toContain(">Here&rsquo;s where to start</h2>");
-    expect(mail.html).toContain('<hr style="border:none;border-top:1px solid #e3dccd;margin:0 0 18px">');
+    expect(mail.html).toContain('<hr style="border:none;border-top:1px solid #dbc4b4;margin:0 0 18px">');
     expect(mail.html).toContain('<li style="margin:0 0 4px">Superstar Shorts</li>');
     expect(mail.text).toBe(
       [
