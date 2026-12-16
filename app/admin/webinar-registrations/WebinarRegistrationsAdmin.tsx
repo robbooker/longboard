@@ -203,6 +203,12 @@ function EmailsSection({ emails }: { emails: WebinarEmailMetrics | null | undefi
         </ul>
       </div>
 
+      <p className={styles.limitLine} data-testid="followup-limit">
+        Limit: at most {fmt(emails.maxPerPerson)} follow-ups per person (plus the deadline email), even if they
+        move between groups, and at most one per day (Eastern). People who have had {fmt(emails.maxPerPerson)} (only the
+        deadline email left): {fmt(emails.atLimit)}
+      </p>
+
       <div className={styles.tableWrap}>
         <table className={styles.table} aria-label="Emails sent">
           <thead>
@@ -236,10 +242,17 @@ function EmailsSection({ emails }: { emails: WebinarEmailMetrics | null | undefi
                   {email.kind === "reminder" ? (
                     "-"
                   ) : (
-                    <span className={styles.nameWrap}>
-                      <span>{STATE_LABELS[email.state ?? "closed"]}</span>
-                      {email.blocked && <span className={styles.flagPill}>{BLOCK_LABELS[email.blocked]}</span>}
-                    </span>
+                    <>
+                      <span className={styles.nameWrap}>
+                        <span>{STATE_LABELS[email.state ?? "closed"]}</span>
+                        {email.blocked && <span className={styles.flagPill}>{BLOCK_LABELS[email.blocked]}</span>}
+                      </span>
+                      {email.skippedWatching > 0 && (
+                        <span className={styles.skipNote} data-testid={`skipped-watching-${email.key}`}>
+                          Skipped: watching {email.skippedWatching.toLocaleString("en-US")}
+                        </span>
+                      )}
+                    </>
                   )}
                 </td>
                 <td className={styles.numCell}>{fmt(email.sent)}</td>
