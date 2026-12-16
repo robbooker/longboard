@@ -45,6 +45,8 @@ export type JoinDoor = {
   eyebrow: string;
   heading: string;
   lead: string;
+  /** Optional line after the lead's list (JoinClub's leadItems), e.g. the club's "Sign in once" line. */
+  leadAfter?: string;
   /** Email step copy. */
   emailHeading: string;
   emailPrompt: string;
@@ -83,7 +85,9 @@ export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
     wordmark: "BOOKER STOCK CLUB",
     eyebrow: "WELCOME TO THE CLUB",
     heading: "Let\u2019s open your club chat.",
-    lead: "Your membership comes with the Gainers room, the Gainers Table, the News Feed, the Reader and the Booker Stock Club room. Sign in once with the email you bought with.",
+    // The list itself comes from clubWelcomeItems (lib/members/welcome.ts), passed in by app/join/club/page.tsx.
+    lead: "Your membership comes with:",
+    leadAfter: "Sign in once with the email you bought with.",
     emailHeading: "Your purchase email",
     emailPrompt: "We\u2019ll email you a six-digit code. No password needed.",
     codeButton: "Open the club chat",
