@@ -5,6 +5,7 @@ import { bookerTitle } from "@/lib/bookerTitle";
 import { requireChatUser } from "@/lib/chatAuth";
 import { accessHasEntitlement, normalizeEmail } from "@/lib/memberAccess";
 import { CHECKOUT_SESSION_RE } from "@/lib/members/join";
+import { clubMembershipItems } from "@/lib/members/welcome";
 import { gainersBody, gainersHead } from "@/lib/fonts/gainersFonts";
 export const dynamic = "force-dynamic";
 
@@ -29,5 +30,12 @@ export default async function JoinClubPage({
   if (auth.ok && accessHasEntitlement(auth.access, "gainers")) redirect("/chat?room=gainers");
   const sessionId = typeof params.session_id === "string" && CHECKOUT_SESSION_RE.test(params.session_id) ? params.session_id : null;
   const email = normalizeEmail(typeof params.email === "string" ? params.email : null);
-  return <JoinClub sessionId={sessionId} initialEmail={email} fontClass={`${gainersHead.variable} ${gainersBody.variable}`} />;
+  return (
+    <JoinClub
+      sessionId={sessionId}
+      initialEmail={email}
+      fontClass={`${gainersHead.variable} ${gainersBody.variable}`}
+      leadItems={clubMembershipItems()}
+    />
+  );
 }

@@ -13,7 +13,18 @@ const RESEND_MESSAGES: Record<string, string> = {
 };
 
 /** #390: the welcome link's page: one button to open the club chat, then a chat name if needed. */
-export default function ClubWelcome({ token, initialState, fontClass }: { token: string | null; initialState: State; fontClass: string }) {
+export default function ClubWelcome({
+  token,
+  initialState,
+  fontClass,
+  items,
+}: {
+  token: string | null;
+  initialState: State;
+  fontClass: string;
+  /** What the membership opens (clubMembershipItems, worked out on the server). */
+  items: readonly string[];
+}) {
   const [state, setState] = useState<State>(initialState);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -105,10 +116,13 @@ export default function ClubWelcome({ token, initialState, fontClass }: { token:
         <section className={styles.intro}>
           <p className={styles.eyebrow}>WELCOME TO THE CLUB</p>
           <h1>Welcome to the Booker Stock Club.</h1>
-          <p className={styles.lead}>
-            Your membership comes with the Gainers room, the Gainers Table, the News Feed, the Reader and the Booker Stock Club room.
-            One tap and you&rsquo;re in. No password needed.
-          </p>
+          <p className={styles.lead}>Your membership comes with:</p>
+          <ul className={styles.leadList}>
+            {items.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+          <p className={styles.lead}>One tap and you&rsquo;re in. No password needed.</p>
         </section>
         <section className={styles.card} aria-live="polite">
           {state === "ready" && (

@@ -2,7 +2,7 @@
 // ports (localhost:3490, database 127.0.0.1:54490). Synthetic people, events and keys only; Stripe
 // and Resend are answered by chat-members-join-preload.mjs (nothing leaves the machine; emails go
 // to an outbox file). The Stripe events are signed here with stripe.webhooks.generateTestHeaderString.
-//  - a signed $1 lifetime purchase sends exactly one "Welcome to the Booker Stock Club" email with
+//  - a signed $1 lifetime purchase sends exactly one "Welcome to the Booker Stock Club!" email with
 //    one button to https://chat.robbooker.com/join/club/welcome?t=...; a resend of the event sends none;
 //  - opening the link doesn't use it; its "Open the club chat" button signs in, the chat name is
 //    filled in from Stripe, and the buyer lands in the Gainers room;
@@ -77,9 +77,9 @@ try {
   assert.deepEqual((await deliver(paid)).body, { received: true, status: 'duplicate', outcome: 'already_processed' });
   assert.equal(mails('dee@example.test').length, 1, 'exactly one welcome');
   const [welcome] = mails('dee@example.test');
-  assert.equal(welcome.subject, 'Welcome to the Booker Stock Club');
+  assert.equal(welcome.subject, 'Welcome to the Booker Stock Club!');
   assert.equal(welcome.from, 'Booker Stock Club <club@example.test>');
-  assert.equal((welcome.html.match(/>Open the club chat<\/a>/g) ?? []).length, 1, 'one button');
+  assert.equal((welcome.html.match(/>Enter the Booker Stock Club &rarr;<\/a>/g) ?? []).length, 1, 'one button');
   assert.deepEqual(await sql(`select welcome_status s,welcome_kind k,welcome_attempts a from member_people where email='dee@example.test'`), [{ s: 'sent', k: 'club', a: 1 }]);
   const tokens = await sql(`select token_hash,purpose,consumed_at from member_welcome_tokens`);
   assert.equal(tokens.length, 1);
@@ -100,7 +100,7 @@ try {
     const { context, page } = await fresh();
     await page.goto(link);
     await step(page, 'ready');
-    assert.match(await page.evaluate(() => document.body.innerText), /the News Feed, the Reader and the Booker Stock Club room/);
+    assert.match(await page.evaluate(() => document.body.innerText), /The Booker Stock Club room, with the stock alerts posted each trading morning/);
     assert.equal((await sql(`select count(*)::int n from member_welcome_tokens where consumed_at is not null`))[0].n, 0, 'opening never uses it');
     await hydrated(page);
     if (shots) { await sleep(300); await page.screenshot({ path: `${shots}/t390-welcome.png` }); }
