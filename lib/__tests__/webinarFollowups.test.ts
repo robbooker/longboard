@@ -658,14 +658,14 @@ describe("existing emails are unchanged", () => {
       out[`confirmation@${now}`] = h(JSON.stringify(buildWebinarConfirmationEmail("Alex", SECOND_PAYCHECK_WEBINAR, tok, site, new Date(now))));
     }
     for (const k of WEBINAR_REMINDER_KEYS) out[k] = h(JSON.stringify(buildWebinarReminderEmail(k, "Alex", SECOND_PAYCHECK_WEBINAR, tok, site)));
-    // Hashes taken on main (1c5e46dd) before this change.
+    // Hashes of the current emails (reminders updated to Liz’s final copy 12-16). Change on purpose only.
     expect(out).toEqual({
       "confirmation@2026-12-10T12:00:00Z": "26d640be429084d03dcb41d902be244f0b3f5767273f080c406b33b39e628bdc",
       "confirmation@2026-12-19T12:00:00Z": "8cdbe77fef0bfafd1bdbc64e0c63d740ccdd3d70fc75814f9e8a9cbf4739f18e",
-      day_before: "7eca108f28766bf4ad6a6ec99b417474896176a66f79eb5bb370eebf913e1bde",
-      morning_of: "930b53793e23cce61f97678c45851ad3b7bb20707b5814d5b0f6c572fd020d2a",
-      hour_before: "786fa99e448073a57abff6ec4f53e0214beb78b67b7e508d8ef72329fd8c2596",
-      at_start: "4f279b5ea476896fe4824876aa1abd39673d7688ee6cbc86b76c5da54755dc34",
+      day_before: "529b89558449c7eef28db936c0926cd04c97a0818517899f91a8e09aa2e76096",
+      morning_of: "291cf2119a5a976f8c916699ba00015ff96ee03daeaa55da73d0a9f94e856d31",
+      hour_before: "3de6fe1ea572b1037f9bcc31e40b43587adb8e7ce4d3bb01c8bcaee1aa6b63c0",
+      at_start: "d0ea1d3080fc741c163b637f43e348a17d45df8584e676d080d9f7633c9c4969",
     });
   });
 
