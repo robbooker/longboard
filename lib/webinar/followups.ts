@@ -9,12 +9,26 @@ import type { WebinarSegment } from "@/lib/webinar/segments";
  * subject, preview, greeting, body, button label, text after the button or sign-off (a dry run
  * still counts it). To make an email ready: replace all its words, with no "[DRAFT]" left.
  *
+ * The plan (Liz, approved): nine emails, listed below in send order. All times Eastern.
+ *    no_show        Fri 4:00 PM, Sat 10:00 AM
+ *    left_early     Fri 6:00 PM, Sun 10:00 AM
+ *    reached_offer  Fri 6:00 PM, Sun 10:00 AM, Sat Jan 2 10:00 AM (last chance; the briefing
+ *                   closes after January 2)
+ *    clicked_offer  Fri 6:00 PM, Sat 10:00 AM
+ *    bought         nothing: buyers get no follow-ups.
+ *  Every button goes to the person's own briefing page.
+ *
+ * PER-PERSON LIMIT: WEBINAR_FOLLOWUP_MAX_PER_PERSON (below, now 3) is the one number to change.
+ * Nobody is sent more follow-ups than that for this webinar, even if they move between groups
+ * (for example a no-show who later watches to the offer). Only emails really sent count: a dry
+ * run sends and records nothing, and a send that failed does not count.
+ *
  * How sending works (lib/webinar/followupEngine.ts):
  *  - At an email's send time, a person gets it if the group they are in AT THAT MOMENT is in its
  *    `segments` list. Groups: bought, clicked_offer, reached_offer, left_early, no_show (see
  *    lib/webinar/segments.ts). Someone who buys is in "bought" from then on, so they only ever
  *    get emails whose list includes "bought".
- *  - Each email goes to a person at most once.
+ *  - Each email goes to a person at most once, and nobody gets more than the per-person limit.
  *  - An email can go out from its send time until 12 hours later, then it is closed (if sending
  *    is switched on late, old emails are not sent).
  *  - One email per person per send time: if someone could get two emails that are both open,
@@ -59,91 +73,133 @@ export interface WebinarFollowupDefinition {
 
 export const WEBINAR_FOLLOWUP_DRAFT_PREFIX = "[DRAFT]";
 
+/** The most follow-ups one person can be sent for this webinar (see the header). */
+export const WEBINAR_FOLLOWUP_MAX_PER_PERSON = 3;
+
 export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
   {
-    key: "buyer_thanks",
-    label: "Thank you, buyers",
-    segments: ["bought"],
-    sendAtIso: "2026-12-18T20:00:00Z", // Friday December 18, 3:00 PM Eastern
-    subject: "[DRAFT] Thank you for joining",
-    preview: "[DRAFT] A quick thank-you from Rob.",
-    greeting: "Hi {firstName},",
-    body: [
-      "[DRAFT] Placeholder: Liz's thank-you for people who joined the Booker Stock Club from the briefing goes here.",
-      "[DRAFT] The replay of **the briefing** stays on your page.",
-    ],
-    buttonLabel: "Open your briefing page",
-    buttonTarget: "briefing",
-    afterButton: [],
-    signOff: "Rob",
-  },
-  {
-    key: "replay_no_show",
-    label: "Replay, did not watch",
+    key: "no_show_1",
+    label: "No-show: Friday afternoon",
     segments: ["no_show"],
-    sendAtIso: "2026-12-18T23:00:00Z", // Friday December 18, 6:00 PM Eastern
-    subject: "[DRAFT] You missed it, here's the replay",
-    preview: "[DRAFT] Your replay is ready.",
+    sendAtIso: "2026-12-18T21:00:00Z", // Friday December 18, 4:00 PM Eastern
+    subject: "[DRAFT] You missed it, the briefing is still on your page",
+    preview: "[DRAFT] Your briefing is waiting.",
     greeting: "Hi {firstName},",
-    body: ["[DRAFT] Placeholder: Liz's note for people who signed up but never opened the briefing goes here."],
-    buttonLabel: "Watch the replay",
+    body: ["[DRAFT] Placeholder: Liz's note for people who signed up but did not watch (first note, Friday afternoon) goes here."],
+    buttonLabel: "Watch the briefing",
     buttonTarget: "briefing",
     afterButton: [],
     signOff: "Rob",
   },
   {
-    key: "replay_left_early",
-    label: "Pick up where you left off",
+    key: "left_early_1",
+    label: "Left early: Friday evening",
     segments: ["left_early"],
     sendAtIso: "2026-12-18T23:00:00Z", // Friday December 18, 6:00 PM Eastern
     subject: "[DRAFT] Pick up where you left off",
     preview: "[DRAFT] The best part is still ahead.",
     greeting: "Hi {firstName},",
-    body: ["[DRAFT] Placeholder: Liz's note for people who left before the offer goes here."],
-    buttonLabel: "Finish the briefing",
+    body: ["[DRAFT] Placeholder: Liz's note for people who left before the offer (first note, Friday evening) goes here."],
+    buttonLabel: "Watch the briefing",
     buttonTarget: "briefing",
     afterButton: [],
     signOff: "Rob",
   },
   {
-    key: "offer_recap",
-    label: "Offer recap",
-    segments: ["reached_offer", "clicked_offer"],
+    key: "reached_offer_1",
+    label: "Reached offer: Friday evening",
+    segments: ["reached_offer"],
     sendAtIso: "2026-12-18T23:00:00Z", // Friday December 18, 6:00 PM Eastern
-    subject: "[DRAFT] About the offer",
+    subject: "[DRAFT] About what you saw at the end",
     preview: "[DRAFT] Everything in one place.",
     greeting: "Hi {firstName},",
-    body: ["[DRAFT] Placeholder: Liz's offer recap for people who saw the offer and did not buy goes here."],
-    buttonLabel: "Join the Booker Stock Club",
-    buttonTarget: "offer",
-    afterButton: [],
-    signOff: "Rob",
-  },
-  {
-    key: "day2_replay",
-    label: "Day 2 replay reminder",
-    segments: ["clicked_offer", "reached_offer", "left_early", "no_show"],
-    sendAtIso: "2026-12-19T15:00:00Z", // Saturday December 19, 10:00 AM Eastern
-    subject: "[DRAFT] The replay is still up",
-    preview: "[DRAFT] Watch it this weekend.",
-    greeting: "Hi {firstName},",
-    body: ["[DRAFT] Placeholder: Liz's day-two reminder for everyone who did not buy goes here."],
-    buttonLabel: "Open your briefing page",
+    body: ["[DRAFT] Placeholder: Liz's note for people who watched to the offer and did not click (first note, Friday evening) goes here."],
+    buttonLabel: "Watch the briefing",
     buttonTarget: "briefing",
     afterButton: [],
     signOff: "Rob",
   },
   {
-    key: "last_call",
-    label: "Last call",
-    segments: ["clicked_offer", "reached_offer", "left_early"],
-    sendAtIso: "2026-12-20T15:00:00Z", // Sunday December 20, 10:00 AM Eastern
-    subject: "[DRAFT] Last call",
-    preview: "[DRAFT] The offer closes soon.",
+    key: "clicked_offer_1",
+    label: "Clicked offer: Friday evening",
+    segments: ["clicked_offer"],
+    sendAtIso: "2026-12-18T23:00:00Z", // Friday December 18, 6:00 PM Eastern
+    subject: "[DRAFT] You were nearly in",
+    preview: "[DRAFT] A few answers before you decide.",
     greeting: "Hi {firstName},",
-    body: ["[DRAFT] Placeholder: Liz's last-call email for everyone who watched and did not buy goes here."],
-    buttonLabel: "Join the Booker Stock Club",
-    buttonTarget: "offer",
+    body: ["[DRAFT] Placeholder: Liz's note for people who clicked the offer and did not buy (first note, Friday evening) goes here."],
+    buttonLabel: "Watch the briefing",
+    buttonTarget: "briefing",
+    afterButton: [],
+    signOff: "Rob",
+  },
+  {
+    key: "no_show_2",
+    label: "No-show: Saturday morning",
+    segments: ["no_show"],
+    sendAtIso: "2026-12-19T15:00:00Z", // Saturday December 19, 10:00 AM Eastern
+    subject: "[DRAFT] The briefing is still up",
+    preview: "[DRAFT] Watch it this weekend.",
+    greeting: "Hi {firstName},",
+    body: ["[DRAFT] Placeholder: Liz's note for people who still have not watched (second note, Saturday morning) goes here."],
+    buttonLabel: "Watch the briefing",
+    buttonTarget: "briefing",
+    afterButton: [],
+    signOff: "Rob",
+  },
+  {
+    key: "clicked_offer_2",
+    label: "Clicked offer: Saturday",
+    segments: ["clicked_offer"],
+    sendAtIso: "2026-12-19T15:00:00Z", // Saturday December 19, 10:00 AM Eastern
+    subject: "[DRAFT] Still thinking it over?",
+    preview: "[DRAFT] Your briefing page has it all.",
+    greeting: "Hi {firstName},",
+    body: ["[DRAFT] Placeholder: Liz's note for people who clicked the offer and did not buy (second note, Saturday) goes here."],
+    buttonLabel: "Watch the briefing",
+    buttonTarget: "briefing",
+    afterButton: [],
+    signOff: "Rob",
+  },
+  {
+    key: "left_early_2",
+    label: "Left early: Sunday",
+    segments: ["left_early"],
+    sendAtIso: "2026-12-20T15:00:00Z", // Sunday December 20, 10:00 AM Eastern
+    subject: "[DRAFT] The part you missed",
+    preview: "[DRAFT] Worth the rest of the watch.",
+    greeting: "Hi {firstName},",
+    body: ["[DRAFT] Placeholder: Liz's note for people who left before the offer (second note, Sunday) goes here."],
+    buttonLabel: "Watch the briefing",
+    buttonTarget: "briefing",
+    afterButton: [],
+    signOff: "Rob",
+  },
+  {
+    key: "reached_offer_2",
+    label: "Reached offer: Sunday",
+    segments: ["reached_offer"],
+    sendAtIso: "2026-12-20T15:00:00Z", // Sunday December 20, 10:00 AM Eastern
+    subject: "[DRAFT] A quick follow-up",
+    preview: "[DRAFT] One more look this weekend.",
+    greeting: "Hi {firstName},",
+    body: ["[DRAFT] Placeholder: Liz's note for people who watched to the offer and did not click (second note, Sunday) goes here."],
+    buttonLabel: "Watch the briefing",
+    buttonTarget: "briefing",
+    afterButton: [],
+    signOff: "Rob",
+  },
+  {
+    key: "reached_offer_last",
+    label: "Reached offer: last chance",
+    segments: ["reached_offer"],
+    sendAtIso: "2027-01-02T15:00:00Z", // Saturday January 2, 10:00 AM Eastern (the briefing closes after January 2)
+    subject: "[DRAFT] Last chance",
+    preview: "[DRAFT] The briefing closes after today.",
+    greeting: "Hi {firstName},",
+    body: ["[DRAFT] Placeholder: Liz's note for people who watched to the offer and did not click (last chance, the day the briefing closes) goes here."],
+    buttonLabel: "Watch the briefing",
+    buttonTarget: "briefing",
     afterButton: [],
     signOff: "Rob",
   },

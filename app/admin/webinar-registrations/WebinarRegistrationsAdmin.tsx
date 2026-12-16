@@ -203,6 +203,11 @@ function EmailsSection({ emails }: { emails: WebinarEmailMetrics | null | undefi
         </ul>
       </div>
 
+      <p className={styles.limitLine} data-testid="followup-limit">
+        Limit: at most {fmt(emails.maxPerPerson)} follow-ups per person, even if they move between groups.
+        People who have had {fmt(emails.maxPerPerson)} (get no more): {fmt(emails.atLimit)}
+      </p>
+
       <div className={styles.tableWrap}>
         <table className={styles.table} aria-label="Emails sent">
           <thead>

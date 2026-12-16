@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/members/welcome";
 import { offerThresholdSeconds, type PurchaseTimeMap } from "@/lib/webinar/adminStats";
-import { WEBINAR_FOLLOWUPS, type WebinarFollowupDefinition } from "@/lib/webinar/followups";
+import { WEBINAR_FOLLOWUPS, WEBINAR_FOLLOWUP_MAX_PER_PERSON, type WebinarFollowupDefinition } from "@/lib/webinar/followups";
 import { WEBINAR_EMAIL_RISK_LINE, buildWebinarTokenUrl, escapeHtml, renderWebinarEmailHtml } from "@/lib/webinar/register";
 import { SECOND_PAYCHECK_WEBINAR, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
 import {
@@ -58,14 +58,19 @@ export interface FollowupPerson {
   unsubscribed_at: string | null;
 }
 
-/** Registration id -> keys of the follow-ups recorded for them (sent or failed). */
-export type FollowupReceived = ReadonlyMap<string, ReadonlySet<string>>;
+export type FollowupSendStatus = "sent" | "failed";
+
+/** Registration id -> each follow-up recorded for them (key -> sent or failed). */
+export type FollowupReceived = ReadonlyMap<string, ReadonlyMap<string, FollowupSendStatus>>;
+
+/** One recorded follow-up row. A row with no status counts as sent (the table's default). */
+export type FollowupReceivedRow = { registrationId: string; emailKey: string; status?: FollowupSendStatus };
 
 export interface WebinarFollowupStore {
   loadPeople(webinarSlug: string): Promise<FollowupPerson[]>;
   /** Lower-cased email -> every qualifying club purchase time (before and after the start). */
   loadPurchases(): Promise<PurchaseTimeMap>;
-  loadReceived(registrationIds: readonly string[]): Promise<Array<{ registrationId: string; emailKey: string }>>;
+  loadReceived(registrationIds: readonly string[]): Promise<FollowupReceivedRow[]>;
   claimSend(registrationId: string, emailKey: string, sentAtIso: string): Promise<boolean>;
   markSendFailed(registrationId: string, emailKey: string, error: string): Promise<void>;
 }
@@ -108,6 +113,10 @@ export interface WebinarFollowupsRunResult {
   flaggedSkipped: number;
   alreadyMembers: number;
   unsubscribed: number;
+  /** The most follow-ups one person can get (WEBINAR_FOLLOWUP_MAX_PER_PERSON). */
+  maxPerPerson: number;
+  /** People who have already been sent that many, so get no more. */
+  atLimit: number;
   emails: WebinarFollowupEmailResult[];
   due: number;
   sent: number;
@@ -191,11 +200,25 @@ export function getFollowupDefinition(key: string, definitions: readonly Webinar
   return definitions.find((d) => d.key === key) ?? null;
 }
 
+/** How many follow-ups this person was really sent (failed sends do not count). */
+export function sentFollowupCount(got: ReadonlyMap<string, FollowupSendStatus> | undefined): number {
+  if (!got) return 0;
+  let n = 0;
+  for (const status of got.values()) if (status !== "failed") n += 1;
+  return n;
+}
+
+/** True when this person has been sent the most follow-ups one person can get. */
+export function personAtFollowupLimit(personId: string, received: FollowupReceived, maxPerPerson: number = WEBINAR_FOLLOWUP_MAX_PER_PERSON): boolean {
+  return sentFollowupCount(received.get(personId)) >= maxPerPerson;
+}
+
 /**
  * May this person get this email (ignoring whether it is open now)? Their segment must be one it
  * goes to, they must not have unsubscribed, have signed up by its send time, and not have it.
- * On the same track (buyer or sales), an email they already got with the same or a later send
- * time blocks it: one email per send time, never an older one after a newer one.
+ * Nobody gets more than WEBINAR_FOLLOWUP_MAX_PER_PERSON follow-ups, whatever groups they moved
+ * through. On the same track (buyer or sales), an email they already got with the same or a later
+ * send time blocks it: one email per send time, never an older one after a newer one.
  */
 export function personQualifiesForFollowup(
   person: Pick<FollowupPerson, "id" | "created_at" | "unsubscribed_at">,
@@ -212,7 +235,8 @@ export function personQualifiesForFollowup(
   const got = received.get(person.id);
   if (!got) return true;
   if (got.has(definition.key)) return false;
-  for (const key of got) {
+  if (sentFollowupCount(got) >= WEBINAR_FOLLOWUP_MAX_PER_PERSON) return false;
+  for (const key of got.keys()) {
     const other = definitions.find((d) => d.key === key);
     if (!other || isBuyerFollowup(other) !== isBuyerFollowup(definition)) continue;
     if (Date.parse(other.sendAtIso) >= sendMs) return false;
@@ -253,15 +277,15 @@ export function planWebinarFollowups(
   return plan;
 }
 
-export function toReceivedMap(rows: readonly { registrationId: string; emailKey: string }[]): Map<string, Set<string>> {
-  const out = new Map<string, Set<string>>();
+export function toReceivedMap(rows: readonly FollowupReceivedRow[]): Map<string, Map<string, FollowupSendStatus>> {
+  const out = new Map<string, Map<string, FollowupSendStatus>>();
   for (const row of rows) {
     let keys = out.get(row.registrationId);
     if (!keys) {
-      keys = new Set();
+      keys = new Map();
       out.set(row.registrationId, keys);
     }
-    keys.add(row.emailKey);
+    keys.set(row.emailKey, row.status === "failed" ? "failed" : "sent");
   }
   return out;
 }
@@ -386,20 +410,22 @@ export function supabaseWebinarFollowupStore(db: SupabaseClient): WebinarFollowu
     loadPurchases: () => loadAllClubPurchases(db),
 
     async loadReceived(registrationIds) {
-      const out: Array<{ registrationId: string; emailKey: string }> = [];
+      const out: FollowupReceivedRow[] = [];
       for (let i = 0; i < registrationIds.length; i += LOOKUP_CHUNK_SIZE) {
         const chunk = registrationIds.slice(i, i + LOOKUP_CHUNK_SIZE);
         for (let offset = 0; ; offset += PAGE_SIZE) {
           const { data, error } = await db
             .from("webinar_followup_sends")
-            .select("registration_id, email_key")
+            .select("registration_id, email_key, status")
             .in("registration_id", chunk)
             .order("registration_id", { ascending: true })
             .order("email_key", { ascending: true })
             .range(offset, offset + PAGE_SIZE - 1);
           if (error) throw new Error("followup_sends_read_failed");
-          const page = (data ?? []) as Array<{ registration_id: string; email_key: string }>;
-          for (const row of page) out.push({ registrationId: row.registration_id, emailKey: row.email_key });
+          const page = (data ?? []) as Array<{ registration_id: string; email_key: string; status: string | null }>;
+          for (const row of page) {
+            out.push({ registrationId: row.registration_id, emailKey: row.email_key, status: row.status === "failed" ? "failed" : "sent" });
+          }
           if (page.length < PAGE_SIZE) break;
         }
       }
@@ -454,6 +480,8 @@ export async function runWebinarFollowups(deps: RunWebinarFollowupsDeps): Promis
     flaggedSkipped: 0,
     alreadyMembers: 0,
     unsubscribed: 0,
+    maxPerPerson: WEBINAR_FOLLOWUP_MAX_PER_PERSON,
+    atLimit: 0,
     emails: [],
     due: 0,
     sent: 0,
@@ -491,6 +519,7 @@ export async function runWebinarFollowups(deps: RunWebinarFollowupsDeps): Promis
   result.flaggedSkipped = counts.flaggedSkipped;
   result.alreadyMembers = counts.alreadyMembers;
   result.unsubscribed = snapshot.people.filter((p) => p.unsubscribed_at).length;
+  result.atLimit = snapshot.people.filter((p) => personAtFollowupLimit(p.id, snapshot.received)).length;
 
   const plan = planWebinarFollowups(snapshot.people, snapshot.context, snapshot.received, open, definitions);
   const maxPerRun = Math.max(0, deps.maxPerRun ?? DEFAULT_FOLLOWUP_MAX_SENDS_PER_RUN);

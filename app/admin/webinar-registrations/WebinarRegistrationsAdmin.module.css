@@ -496,6 +496,13 @@
   text-align: center;
 }
 
+.limitLine {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--wr-muted);
+}
+
 .emailNote {
   margin: 0;
   padding: 10px 12px;

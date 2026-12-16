@@ -9,9 +9,10 @@
 //  2. A tampered link says it isn't valid and changes nothing; GET /api/webinar/unsubscribe only
 //     redirects to the page; the mail apps' one-click POST works.
 //  3. The page fits a 390px phone with no sideways scroll.
-//  4. Admin Alice sees the Emails section on /admin/webinar-registrations: reminders and
-//     follow-ups with sent and failed counts, segment counts, unsubscribes, and the emails each
-//     person got; a non-admin is sent away.
+//  4. Admin Alice sees the Emails section on /admin/webinar-registrations: reminders and the nine
+//     follow-ups (label, Eastern send time, group, Draft status) with sent and failed counts, the
+//     per-person limit line, segment counts, unsubscribes, and the emails each person got; a
+//     non-admin is sent away.
 //  5. The admin preview renders a follow-up for a made-up person, with the unsubscribe line.
 //  When CHAT_SHOT_DIR is set: screenshots of the Emails section, one follow-up email and the
 //  unsubscribe page (desktop and phone).
@@ -67,7 +68,7 @@ const buyer = async (email, at) => {
 await buyer('dev@example.test', '2026-12-18T18:30:00Z');
 await buyer('gus@example.test', '2025-03-01T12:00:00Z');
 await sql(`insert into webinar_reminder_sends (registration_id, reminder, status) values ($1,'day_before','sent'),($2,'day_before','sent'),($3,'day_before','failed'),($1,'morning_of','sent')`, [ada, cleo, ben]);
-await sql(`insert into webinar_followup_sends (registration_id, email_key, status) values ($1,'offer_recap','sent')`, [cleo]);
+await sql(`insert into webinar_followup_sends (registration_id, email_key, status) values ($1,'clicked_offer_1','sent')`, [cleo]);
 
 const unsubscribedAt = async (id) => (await sql(`select unsubscribed_at from webinar_registrations where id=$1`, [id]))[0]?.unsubscribed_at ?? null;
 
@@ -167,7 +168,7 @@ try {
   await signIn(bobPage, base, 'bob@example.test');
   await bobPage.goto(`${base}/admin/webinar-registrations`, { waitUntil: 'networkidle2' });
   assert.equal(new URL(bobPage.url()).pathname, '/', 'a non-admin is sent away');
-  const bobPreview = await bobPage.goto(`${base}/api/admin/webinar/followups/preview?email=offer_recap`);
+  const bobPreview = await bobPage.goto(`${base}/api/admin/webinar/followups/preview?email=no_show_1`);
   assert.equal(bobPreview.status(), 403, 'a non-admin cannot preview');
   await bobCtx.close();
 
@@ -188,10 +189,25 @@ try {
   const row = (label) => section.rows.find((r) => r[0] === label);
   assert.deepEqual(row('Reminder: day before').slice(4), ['2', '1', '-'], 'day-before reminder: 2 sent, 1 failed');
   assert.deepEqual(row('Reminder: morning of').slice(4, 6), ['1', '0']);
-  assert.deepEqual(row('Offer recap').slice(4, 6), ['1', '0'], 'offer recap: 1 sent');
-  assert.match(row('Offer recap')[3], /Upcoming/);
-  assert.match(row('Offer recap')[3], /Draft, held/);
-  assert.equal(row('Replay, did not watch')[6], '1', 'one person (Ada) would get the no-show replay now');
+  const followups = [
+    ['No-show: Friday afternoon', 'Did not watch', 'Dec 18, 2026, 4:00 PM ET'],
+    ['Left early: Friday evening', 'Left early', 'Dec 18, 2026, 6:00 PM ET'],
+    ['Reached offer: Friday evening', 'Reached the offer', 'Dec 18, 2026, 6:00 PM ET'],
+    ['Clicked offer: Friday evening', 'Clicked the offer', 'Dec 18, 2026, 6:00 PM ET'],
+    ['No-show: Saturday morning', 'Did not watch', 'Dec 19, 2026, 10:00 AM ET'],
+    ['Clicked offer: Saturday', 'Clicked the offer', 'Dec 19, 2026, 10:00 AM ET'],
+    ['Left early: Sunday', 'Left early', 'Dec 20, 2026, 10:00 AM ET'],
+    ['Reached offer: Sunday', 'Reached the offer', 'Dec 20, 2026, 10:00 AM ET'],
+    ['Reached offer: last chance', 'Reached the offer', 'Jan 2, 2027, 10:00 AM ET'],
+  ];
+  assert.deepEqual(section.rows.slice(4).map((r) => [r[0], r[1], r[2]]), followups, 'the nine follow-ups, in send order, with group and Eastern time');
+  for (const [label] of followups) assert.match(row(label)[3], /Draft, held/, `${label} shows Draft`);
+  assert.deepEqual(row('Clicked offer: Friday evening').slice(4, 6), ['1', '0'], 'clicked offer Friday: 1 sent');
+  assert.match(row('Clicked offer: Friday evening')[3], /Upcoming/);
+  assert.equal(row('No-show: Friday afternoon')[6], '1', 'one person (Ada) would get the first no-show email now');
+  const limit = await admin.$eval('[data-testid="followup-limit"]', (el) => el.innerText);
+  assert.match(limit, /at most 3 follow-ups per person/);
+  assert.match(limit, /get no more\): 0$/);
   assert.deepEqual(section.segments, {
     Bought: 1, 'Clicked the offer': 1, 'Reached the offer': 0, 'Left early': 1, 'Did not watch': 3,
     Unsubscribed: 3, 'Members before the start (skipped)': 1,
@@ -219,13 +235,14 @@ try {
   }
 
   // 5. Preview.
-  const previewRes = await admin.goto(`${base}/api/admin/webinar/followups/preview?email=offer_recap`, { waitUntil: 'networkidle2' });
+  const previewRes = await admin.goto(`${base}/api/admin/webinar/followups/preview?email=reached_offer_1`, { waitUntil: 'networkidle2' });
   assert.equal(previewRes.status(), 200);
   const preview = await admin.evaluate(() => document.body.innerText);
   assert.match(preview, /Hi Alex,/);
   assert.match(preview, /\[DRAFT\]/);
   assert.match(preview, /Unsubscribe/);
-  if (shots) await admin.screenshot({ path: join(shots, 'followup-email-offer-recap.png'), fullPage: true });
+  assert.match(preview, /Watch the briefing/);
+  if (shots) await admin.screenshot({ path: join(shots, 'followup-email-reached-offer-1.png'), fullPage: true });
   await adminCtx.close();
 
   assert.deepEqual(errors, [], `unexpected page errors: ${JSON.stringify(errors)}`);
