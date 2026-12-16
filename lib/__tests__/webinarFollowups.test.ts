@@ -1088,7 +1088,7 @@ describe("existing emails are unchanged", () => {
     // Hashes of the current emails (reminders updated to Liz’s final copy 12-16). Change on purpose only.
     expect(out).toEqual({
       "confirmation@2026-12-10T12:00:00Z": "26d640be429084d03dcb41d902be244f0b3f5767273f080c406b33b39e628bdc",
-      "confirmation@2026-12-19T12:00:00Z": "8cdbe77fef0bfafd1bdbc64e0c63d740ccdd3d70fc75814f9e8a9cbf4739f18e",
+      "confirmation@2026-12-19T12:00:00Z": "431f225bd0bf5b33054d83cc6856dd3f349e9562e721c01683b8bd6e8ff82bfa",
       day_before: "529b89558449c7eef28db936c0926cd04c97a0818517899f91a8e09aa2e76096",
       morning_of: "291cf2119a5a976f8c916699ba00015ff96ee03daeaa55da73d0a9f94e856d31",
       hour_before: "3de6fe1ea572b1037f9bcc31e40b43587adb8e7ce4d3bb01c8bcaee1aa6b63c0",

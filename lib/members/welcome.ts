@@ -5,6 +5,8 @@ import { memberKeys } from "@/lib/memberAccess";
 import { isLongboardEmail } from "@/lib/members/join";
 import type { MemberPerson } from "@/lib/members/types";
 import { tradingDeskAudience } from "@/lib/tradeZeroConnect";
+import { memberReplyTo } from "@/lib/members/replyTo";
+export { DEFAULT_REPLY_TO } from "@/lib/members/replyTo";
 
 /**
  * #390: the Booker Stock Club welcome. When Stripe first grants a person access, we email them
@@ -118,9 +120,6 @@ export function senderWithName(from: string, name: string | undefined): string {
 }
 export type Mailer = (mail: Mail) => Promise<{ ok: boolean; error?: string }>;
 
-/** Where replies go: the sending address cannot receive mail (Liz, 12-16). */
-export const DEFAULT_REPLY_TO = "support@robbooker.com";
-
 /** Resend (RESEND_API_KEY), from MEMBERS_FROM_EMAIL; replies to MEMBERS_REPLY_TO (default support@robbooker.com). */
 export const resendMailer: Mailer = async (mail) => {
   const apiKey = process.env.RESEND_API_KEY;
@@ -128,7 +127,7 @@ export const resendMailer: Mailer = async (mail) => {
   if (!apiKey || !configuredFrom) return { ok: false, error: "email_not_configured" };
   const from = senderWithName(configuredFrom, mail.fromName);
   const extraHeaders = mail.headers && Object.keys(mail.headers).length > 0 ? { headers: mail.headers } : {};
-  const replyTo = process.env.MEMBERS_REPLY_TO?.trim() || DEFAULT_REPLY_TO;
+  const replyTo = memberReplyTo();
   try {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",

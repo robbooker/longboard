@@ -333,19 +333,24 @@ describe("landing page around the close", () => {
     expect(html).not.toContain("Watch now");
   });
 
-  it("from the premiere on: Watch now, available through January 2, no date, no seat, no calendar (Liz, 12-16)", () => {
+  it("from the premiere on: Watch now, no dates, no seat, no calendar (Liz, 12-16)", () => {
     for (const now of [new Date("2026-12-18T17:00:00Z"), new Date("2026-12-29T12:00:00Z")]) {
       const html = decode(renderToStaticMarkup(createElement(WebinarLanding, { now })));
-      expect(html).toContain("LIMITED-TIME BRIEFING • WATCH NOW • AVAILABLE THROUGH JANUARY 2");
-      expect(html).toContain("Free · Watch now · Available through January 2");
+      expect(html).toContain("LIMITED-TIME BRIEFING • WATCH NOW");
+      expect(html).toContain("Free · Watch now");
+      expect(html).not.toContain("January 2");
+      expect(html).not.toContain("Available:");
+      expect(html).not.toContain("Available through");
       expect(html).toContain("Watch it now, and see how the Second Paycheck Protocol works");
       expect(html).toContain("Get instant access →");
       expect(html).toContain("Watch it free");
-      expect(html).toContain("Through January 2");
       expect(html).not.toContain("PREMIERES");
       expect(html).not.toContain("for Friday");
       expect(html).not.toContain("December 18");
       expect(html).not.toContain("Reserve");
+      expect(html).not.toMatch(/On Friday|Show up on Friday/);
+      expect(html).toContain("In this briefing, I’m going to show you");
+      expect(html).toContain("Watch this if:");
     }
   });
 
@@ -376,5 +381,37 @@ describe("landing page around the close", () => {
     const html = decode(renderToStaticMarkup(createElement(WebinarPage)));
     expect(html).toContain(BRIEFING_ENDED_MESSAGE);
     expect(html).not.toContain('name="wb_hp"');
+  });
+});
+
+describe("confirmation email and replies after the premiere (Liz, 12-16)", () => {
+  it("someone signing up after the premiere: no seat, no date or time, no add-to-calendar, no close date", async () => {
+    const { buildWebinarConfirmationEmail } = await import("@/lib/webinar/register");
+    const mail = buildWebinarConfirmationEmail("Alex", SECOND_PAYCHECK_WEBINAR, "a".repeat(64), () => "https://chat.example.test", new Date("2026-12-20T12:00:00Z"));
+    for (const body of [mail.text, mail.html]) {
+      expect(body).toContain("Thanks for signing up for");
+      expect(body).toContain("Your briefing is ready to watch now.");
+      expect(body).not.toContain("January 2");
+      expect(body).not.toContain("seat");
+      expect(body).not.toContain("December 18");
+      expect(body).not.toContain("12:00 PM Eastern");
+      expect(body).not.toMatch(/calendar/i);
+    }
+    const before = buildWebinarConfirmationEmail("Alex", SECOND_PAYCHECK_WEBINAR, "a".repeat(64), () => "https://chat.example.test", new Date("2026-12-16T12:00:00Z"));
+    expect(before.text).toContain("Your seat is reserved for");
+    expect(before.text).toContain("Date: Friday, December 18");
+  });
+
+  it("MEMBERS_REPLY_TO is used only when it is one plain address", async () => {
+    const { memberReplyTo } = await import("@/lib/members/replyTo");
+    vi.stubEnv("MEMBERS_REPLY_TO", "");
+    expect(memberReplyTo()).toBe("support@robbooker.com");
+    vi.stubEnv("MEMBERS_REPLY_TO", " help@example.test ");
+    expect(memberReplyTo()).toBe("help@example.test");
+    for (const bad of ["a@b.c, d@e.f", "Rob <a@b.c>", "not-an-email"]) {
+      vi.stubEnv("MEMBERS_REPLY_TO", bad);
+      expect(memberReplyTo()).toBe("support@robbooker.com");
+    }
+    vi.unstubAllEnvs();
   });
 });

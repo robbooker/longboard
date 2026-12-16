@@ -51,7 +51,8 @@ export const SECOND_PAYCHECK_WEBINAR: WebinarConfig = {
   metaPixelId: "1828127695082775",
   // End of Saturday January 2, 2027, Eastern (midnight EST = 05:00 UTC on January 3).
   closesAtIso: "2027-01-03T05:00:00Z",
-  availableThroughLabel: "January 2",
+  // Liz 12-16: no "available through" date on the page or in emails (it takes the urgency away).
+  availableThroughLabel: null,
 };
 
 /** The one line shown on the landing page and on watch links once the briefing has closed. */
