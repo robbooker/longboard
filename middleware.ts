@@ -1,7 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
+import { isTvHost, tvHostRoute, TV_ROBOTS_TXT } from "@/lib/tv/host";
+
+/** Rob Booker TV's own domain: only the TV (see lib/tv/host.ts). */
+function tvHostResponse(request: NextRequest): NextResponse {
+  const { pathname, search } = request.nextUrl;
+  const route = tvHostRoute(pathname, search);
+  switch (route.kind) {
+    case "pass":
+      return NextResponse.next();
+    case "rewrite": {
+      const url = request.nextUrl.clone();
+      url.pathname = route.pathname;
+      return NextResponse.rewrite(url);
+    }
+    case "redirect":
+      return NextResponse.redirect(new URL(route.location, request.url), 307);
+    case "robots":
+      return new NextResponse(TV_ROBOTS_TXT, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
+    case "not_found":
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
+}
 
 export async function middleware(request: NextRequest) {
+  if (isTvHost(request.headers.get("host") ?? request.nextUrl.hostname)) return tvHostResponse(request);
+
   const { user, hasProfile, supabaseResponse } = await updateSession(request);
 
   const isApi = request.nextUrl.pathname.startsWith("/api/");
@@ -40,5 +64,7 @@ export const config = {
     "/api/settings/:path*",
     "/api/codex/:path*",
     "/api/admin/:path*",
+    // Rob Booker TV: every request on tv.robbooker.com except Next's built files (lib/tv/host.ts).
+    { source: "/((?!_next/static|_next/image).*)", has: [{ type: "host", value: "tv\\.robbooker\\.com" }] },
   ],
 };

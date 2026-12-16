@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
+import { isTvHost } from "@/lib/tv/host";
 
 declare global {
   interface Window {
@@ -43,7 +44,7 @@ type OneSignalSdk = {
 const APP_ID = process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID;
 const SAFARI_WEB_ID = process.env.NEXT_PUBLIC_ONESIGNAL_SAFARI_WEB_ID;
 const SDK_SRC = "https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js";
-const HIDDEN_PATHS = ["/charts", "/alert", "/chat", "/webinar"];
+const HIDDEN_PATHS = ["/charts", "/alert", "/chat", "/webinar", "/tv"];
 
 function loadOneSignalScript() {
   if (document.querySelector(`script[src="${SDK_SRC}"]`)) return;
@@ -60,6 +61,8 @@ export default function OneSignalProvider() {
   useEffect(() => {
     if (!APP_ID) return;
     if (HIDDEN_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))) return;
+    // Rob Booker TV's own domain shows "/" and "/e/<slug>" for its /tv pages.
+    if (isTvHost(window.location.hostname)) return;
     if (window.__longboardOneSignalInit) return;
     window.__longboardOneSignalInit = true;
 
