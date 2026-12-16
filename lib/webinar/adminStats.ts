@@ -244,7 +244,7 @@ export async function loadWebinarRegistrations(
 
 /** Postgres "undefined column": the link column's migration is not applied yet. */
 function isMissingLinkColumn(error: { code?: string; message?: string }): boolean {
-  return error.code === "42703" || /webinar_registration_id/.test(error.message ?? "");
+  return error.code === "42703" || error.code === "PGRST204";
 }
 
 /**
