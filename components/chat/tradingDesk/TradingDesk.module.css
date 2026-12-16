@@ -1354,9 +1354,10 @@
 }
 .locatesOffersFrame {
   min-height: 124px;
+  container: locoffers / inline-size;
 }
-/* Offer rows fit the frame at every table width (above 720px; below that they become cards), so
-   Accept / Decline never sit behind a sideways scroll: the figures get narrow fixed columns, long
+/* Offer rows fit the frame at every table width (a frame 760px or wider; narrower frames show cards),
+   so Accept / Decline never sit behind a sideways scroll: the figures get narrow fixed columns, long
    headings and the locate type may wrap, and the Action column takes the rest. */
 .locatesOffersTable {
   table-layout: fixed;
@@ -1387,14 +1388,16 @@
 .locatesOffersTable td[data-label="Type"] {
   white-space: normal;
 }
-/* Wide desks: Action keeps room for the one-line confirmation and the spare width goes to the last
-   column, so the countdown stays next to the buttons. */
-@container desk (min-width: 1000px) {
-  .locatesColAction { width: 340px; }
+/* Wide offers frame: Action keeps room for the one-line confirmation and the spare width goes to the
+   last column, so the countdown stays next to the buttons. */
+@container locoffers (min-width: 800px) {
+  .locatesColAction { width: 360px; }
   .locatesColType { width: auto; }
 }
-/* The confirmation replaces Accept / Decline in place: the prompt sits where Accept was (it may wrap
-   onto two lines in a narrow pane) and Confirm / Back stay together to its right. */
+/* The confirmation replaces Accept / Decline in place: the prompt covers where Accept and Decline were
+   (its minimum width is wider than the two buttons; it may wrap onto two lines) and Confirm / Back
+   sit to its right, so a second click on either old button never lands on Confirm. Confirm is wide
+   enough for "Accepting…", so the row does not change width mid-accept. */
 .locatesOffersTable .confirmInline {
   display: flex;
   flex-wrap: nowrap;
@@ -1403,12 +1406,15 @@
 }
 .locatesOffersTable .confirmPrompt {
   flex: 0 1 auto;
-  min-width: 84px;
+  min-width: 13.5em;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 .locatesOffersTable .confirmInline > button {
   flex: 0 0 auto;
+}
+.locatesOffersTable .cancelConfirmBtn {
+  min-width: 7.8em;
 }
 /* Seconds left on an offer: a small pill; the desk's amber in the last few seconds. */
 .locatesCountdown {
@@ -1599,7 +1605,7 @@
   }
 }
 
-/* Narrow panes and phones (<= 720px): stack locate offers and inventory as blocks with zero sideways scroll. */
+/* Narrow panes and phones (<= 720px): the locate form and frames. */
 @container desk (max-width: 720px) {
   .locatesForm {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
@@ -1610,6 +1616,12 @@
     overflow-x: hidden;
     overflow-y: visible;
   }
+}
+
+/* Offers frame narrower than the table needs (a phone, a narrow pane, or a narrow Locates column
+   beside the Gainers list on a wide desk): each offer becomes a card, with zero sideways scroll.
+   The frame is its own container, so this follows the room the offers really have. */
+@container locoffers (max-width: 759.98px) {
   .locatesOffersTable {
     display: block;
     width: 100%;
@@ -1729,6 +1741,7 @@
   .locatesOffersTable .confirmPrompt {
     grid-column: 1 / -1;
     grid-row: 1;
+    min-width: 0;
     display: flex;
     align-items: center;
     min-height: 44px;
@@ -1778,6 +1791,10 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
+}
+
+/* Narrow panes and phones (<= 720px): your locates as blocks too. */
+@container desk (max-width: 720px) {
   .locatesInventoryFrame {
     max-height: none;
     overflow-x: hidden;

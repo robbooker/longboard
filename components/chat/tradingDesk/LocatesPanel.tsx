@@ -1246,7 +1246,8 @@ function FragmentOfferRows({
   const canShowAccept = isOffered && !activeQuote.attemptUsed;
   const isCanceled = row.status === "canceled" && !quoteHasFill;
   const showAcceptBtn = canShowAccept && !acceptBlocked;
-  const hasActionContent = (canShowAccept && (showAcceptBtn || showDecline)) || isCanceled;
+  const showsActionButtons = canShowAccept && (showAcceptBtn || showDecline) && !isCanceled;
+  const hasActionContent = showsActionButtons || isCanceled;
 
   return (
     <>
@@ -1257,7 +1258,10 @@ function FragmentOfferRows({
         <td className={`${styles.right} ${styles.num}`} data-label="Price per share">
           {formatLocatePricePerShare(row.pricePerShare)}
         </td>
-        <td className={`${styles.locatesActionTd}${hasActionContent ? "" : ` ${styles.locatesActionEmpty}`}`}>
+        <td
+          className={`${styles.locatesActionTd}${hasActionContent ? "" : ` ${styles.locatesActionEmpty}`}`}
+          data-label={showsActionButtons ? undefined : "Action"}
+        >
           {isCanceled ? (
             <span className={styles.locatesDeclinedNote} role="status" data-locates-declined={row.id}>
               {LOCATE_DECLINED_MESSAGE}

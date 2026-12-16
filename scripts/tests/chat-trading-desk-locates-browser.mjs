@@ -1831,18 +1831,27 @@ try {
     assert.deepEqual(phoneAccepts[0].body, desktopAcceptBody, `${vp.width} phone accept body matches desktop`);
   }
 
-  // 12b. Table layout at pane and desktop widths (desk just over the 720px card breakpoint, a
-  //      1024px pane, and the full 1440px desk): a pending offer row fits its frame with no sideways
-  //      scroll; the cost and Accept/Decline come before the countdown, shares and type, in DOM and
-  //      on screen; the countdown is a short "NNs" with the full wording for screen readers and no
-  //      live announcement; opening the confirmation keeps Confirm clear of Accept's old spot and
-  //      still fits. No accept is sent here (Back closes the confirmation).
-  const tableViewports = [
-    { width: 760, height: 900 },
-    { width: 1024, height: 900 },
-    { width: 1440, height: 1000 },
+  // 12b. Offer rows at pane and desktop widths, and in a narrow Locates column on a wide desk (the
+  //      layout follows the offers frame's own width: a table when the frame is 760px or wider, cards
+  //      below that). In every case: no sideways scroll in the offers frame; the cost and
+  //      Accept/Decline come before the countdown, shares and type, in DOM and on screen; the
+  //      countdown is a short "NNs" with the full wording for screen readers and no live
+  //      announcement; opening the confirmation puts Confirm clear of both Accept's and Decline's old
+  //      spots and still fits, also while it reads "Accepting…". No accept is sent here (Back closes
+  //      the confirmation).
+  const offerLayoutCases = [
+    { name: 'pane-760', vp: { width: 760, height: 900 }, mode: 'cards' },
+    { name: 'pane-1024', vp: { width: 1024, height: 900 }, mode: 'table' },
+    { name: 'desk-1440', vp: { width: 1440, height: 1000 }, mode: 'table' },
+    // A wide desk whose Locates column is narrow (beside Gainers and the activity column): the
+    // narrowest table, and a frame just too narrow for it.
+    { name: 'narrow-table-1440', vp: { width: 1440, height: 1000 }, panelWidth: 794, mode: 'table' },
+    { name: 'narrow-cards-1440', vp: { width: 1440, height: 1000 }, panelWidth: 700, mode: 'cards' },
   ];
-  for (const vp of tableViewports) {
+  const rectsClear = (a, b, margin) =>
+    a.right <= b.left - margin || a.left >= b.right + margin || a.bottom <= b.top - margin || a.top >= b.bottom + margin;
+  for (const lc of offerLayoutCases) {
+    const { vp } = lc;
     await p.setViewport(vp);
     state.desk = makeDeskPayload({ accountType: 'Live', canLocate: true, accountId: 'TZ-LIVE-1', generation: 'gen-live-1' });
     state.inventory = [];
@@ -1857,26 +1866,30 @@ try {
         ok: true,
         quoteReqId: 'rbl-q12',
         symbol: 'WIDE',
-        quantity: 10000,
+        quantity: 100000,
         state: 'offered',
         keepPolling: false,
         hasPendingSibling: false,
         offers: [
-          { id: 'rbl-q12', kind: 'PreBorrow', rawLocateType: 3, status: 'offered', rawStatus: 65, pricePerShare: 0.0125, totalCost: 125, quantity: 10000, text: null },
-          { id: 'rbl-q12.SU', kind: 'SingleUse', rawLocateType: 4, status: 'offered', rawStatus: 65, pricePerShare: 0.0105, totalCost: 105, quantity: 10000, text: null },
+          // Large figures, so the confirmation prompt is long ("Accept 100,000 WIDE for $1,250.00?").
+          { id: 'rbl-q12', kind: 'PreBorrow', rawLocateType: 3, status: 'offered', rawStatus: 65, pricePerShare: 0.0125, totalCost: 1250, quantity: 100000, text: null },
+          { id: 'rbl-q12.SU', kind: 'SingleUse', rawLocateType: 4, status: 'offered', rawStatus: 65, pricePerShare: 0.0105, totalCost: 1050, quantity: 100000, text: null },
         ],
       },
     });
     state.acceptHandler = async () => ({ status: 500, body: { ok: false, error: 'step 12b must not send an accept' } });
 
     await openFresh();
+    if (lc.panelWidth) {
+      await p.addStyleTag({ content: `[data-desk-locates]{width:${lc.panelWidth}px !important;max-width:${lc.panelWidth}px !important}` });
+    }
     await setInput('[data-locates-symbol]', 'WIDE');
-    await setInput('[data-locates-shares]', '10000');
+    await setInput('[data-locates-shares]', '100000');
     await p.click('[data-locates-quote]');
     await p.waitForSelector('[data-locates-accept="rbl-q12"]');
     await p.waitForSelector('[data-locates-accept="rbl-q12.SU"]');
     await p.waitForSelector('[data-locates-countdown="rbl-q12"]');
-    await shots(`pane-${vp.width}-offer`);
+    await shots(`${lc.name}-offer`);
 
     const layout = await p.evaluate(() => {
       const box = (el) => {
@@ -1898,6 +1911,7 @@ try {
           decline: decline && box(decline),
           total: box(cells[labels.indexOf('Total cost')]),
           type: box(cells[labels.indexOf('Type')]),
+          countdown: countdown && box(countdown),
           countdownText: countdown?.textContent.trim() ?? null,
           countdownLabel: countdown?.getAttribute('aria-label') ?? null,
           countdownLive: countdown ? Boolean(countdown.closest('[aria-live]')) : null,
@@ -1910,8 +1924,8 @@ try {
         rows,
       };
     });
-    const tag = `${vp.width} table`;
-    assert.ok(layout.tableMode, `${tag}: offers show as a table`);
+    const tag = `${lc.name} (${lc.mode}, frame ${layout.frame.clientWidth}px)`;
+    assert.equal(layout.tableMode, lc.mode === 'table', `${tag}: offers show as ${lc.mode}`);
     assert.deepEqual(layout.headers, ['Total cost', 'Price per share', 'Action', 'Status', 'Shares', 'Type'], `${tag}: column order`);
     assert.ok(
       layout.frame.scrollWidth <= layout.frame.clientWidth + 1,
@@ -1925,9 +1939,15 @@ try {
       assert.ok(actionIdx < row.labels.indexOf('Status'), `${rowTag}: Accept before countdown in DOM (${row.labels})`);
       assert.ok(actionIdx < row.labels.indexOf('Type'), `${rowTag}: Accept/Decline before Type in DOM (${row.labels})`);
       assert.ok(row.accept, `${rowTag}: Accept shown`);
-      assert.ok(row.total.right <= row.accept.left + 0.5, `${rowTag}: cost sits left of Accept`);
       const lastButton = row.decline ?? row.accept;
-      assert.ok(lastButton.right <= row.type.left + 0.5, `${rowTag}: Accept/Decline sit left of Type`);
+      if (lc.mode === 'table') {
+        assert.ok(row.total.right <= row.accept.left + 0.5, `${rowTag}: cost sits left of Accept`);
+        assert.ok(lastButton.right <= row.type.left + 0.5, `${rowTag}: Accept/Decline sit left of Type`);
+        assert.ok(lastButton.right <= row.countdown.left + 0.5, `${rowTag}: Accept/Decline sit left of the countdown`);
+      } else {
+        assert.ok(row.total.bottom <= row.accept.top + 0.5, `${rowTag}: cost sits above Accept`);
+        assert.ok(lastButton.bottom <= row.type.top + 0.5, `${rowTag}: Accept/Decline sit above Type`);
+      }
       assert.ok(lastButton.right <= layout.frame.right - 1 + 0.5, `${rowTag}: Accept/Decline inside the frame without scrolling`);
       assert.ok(row.accept.left >= layout.frame.left, `${rowTag}: Accept inside the frame`);
       assert.match(row.countdownText, /^\d{1,2}s$/, `${rowTag}: countdown is short ("${row.countdownText}")`);
@@ -1936,27 +1956,61 @@ try {
     }
     assert.ok(layout.rows[0].decline, `${tag}: one Decline on the first row`);
 
-    // Open the confirmation on row 1: Confirm stays clear of Accept's old spot; the table still fits.
+    // Open the confirmation on row 1: Confirm stays clear of Accept's and Decline's old spots, and
+    // everything still fits, also once Confirm reads "Accepting…".
     const acceptBefore = layout.rows[0].accept;
+    const declineBefore = layout.rows[0].decline;
     await p.click('[data-locates-accept="rbl-q12"]');
     await p.waitForSelector('[data-locates-accept-confirm="rbl-q12"]');
-    await shots(`pane-${vp.width}-confirm`);
-    const confirmRect = await getRect('[data-locates-accept-confirm="rbl-q12"]');
-    const backRect = await getRect('[data-locates-accept-back="rbl-q12"]');
-    assert.ok(
-      confirmRect.left >= acceptBefore.right + 12 || confirmRect.top >= acceptBefore.bottom + 12,
-      `${tag}: Confirm (${confirmRect.left.toFixed(1)}) must sit clear of Accept's old spot (right ${acceptBefore.right.toFixed(1)})`,
-    );
-    const confirmFrame = await p.$eval('[data-locates-offer="rbl-q12"]', (tr) => {
-      const frame = tr.closest('table').parentElement;
-      const r = frame.getBoundingClientRect();
-      return { right: r.right, scrollWidth: frame.scrollWidth, clientWidth: frame.clientWidth };
+    await shots(`${lc.name}-confirm`);
+    const measureConfirm = () =>
+      p.$eval('[data-locates-offer="rbl-q12"]', (tr) => {
+        const box = (el) => {
+          const r = el.getBoundingClientRect();
+          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+        };
+        const frame = tr.closest('table').parentElement;
+        const countdown = tr.querySelector('[data-locates-countdown]');
+        return {
+          frame: { ...box(frame), scrollWidth: frame.scrollWidth, clientWidth: frame.clientWidth },
+          confirm: box(tr.querySelector('[data-locates-accept-confirm]')),
+          back: box(tr.querySelector('[data-locates-accept-back]')),
+          actionCell: box(tr.querySelector('[data-locates-accept-confirm]').closest('td')),
+          countdown: countdown && box(countdown),
+        };
+      });
+    const checkConfirm = (m, label) => {
+      assert.ok(
+        rectsClear(m.confirm, acceptBefore, 12),
+        `${tag} ${label}: Confirm ${JSON.stringify(m.confirm)} must sit >= 12px clear of Accept's old spot ${JSON.stringify(acceptBefore)}`,
+      );
+      assert.ok(
+        rectsClear(m.confirm, declineBefore, 8),
+        `${tag} ${label}: Confirm ${JSON.stringify(m.confirm)} must not overlap Decline's old spot ${JSON.stringify(declineBefore)}`,
+      );
+      assert.ok(m.frame.scrollWidth <= m.frame.clientWidth + 1, `${tag} ${label}: no sideways scroll with the confirmation open`);
+      for (const [name, rect] of [['Confirm', m.confirm], ['Back', m.back]]) {
+        assert.ok(rect.left >= m.actionCell.left - 0.5 && rect.right <= m.actionCell.right + 0.5, `${tag} ${label}: ${name} stays inside its cell`);
+        assert.ok(rect.right <= m.frame.right, `${tag} ${label}: ${name} fits inside the frame`);
+        if (lc.mode === 'table' && m.countdown) {
+          assert.ok(rect.right <= m.countdown.left + 0.5, `${tag} ${label}: ${name} does not run into the countdown`);
+        }
+      }
+    };
+    checkConfirm(await measureConfirm(), 'confirm open');
+    // Confirm reads "Accepting…" while the accept is in flight: swap the label in place to measure it.
+    await p.$eval('[data-locates-accept-confirm="rbl-q12"]', (btn) => {
+      btn.dataset.label = btn.textContent;
+      btn.textContent = 'Accepting…';
     });
-    assert.ok(confirmFrame.scrollWidth <= confirmFrame.clientWidth + 1, `${tag}: no sideways scroll with the confirmation open`);
-    assert.ok(backRect.right <= confirmFrame.right, `${tag}: Back fits inside the frame`);
+    checkConfirm(await measureConfirm(), 'while accepting');
+    await p.$eval('[data-locates-accept-confirm="rbl-q12"]', (btn) => {
+      btn.textContent = btn.dataset.label;
+      delete btn.dataset.label;
+    });
     await p.click('[data-locates-accept-back="rbl-q12"]');
     await p.waitForFunction(() => document.querySelector('[data-locates-accept-confirm="rbl-q12"]') === null);
-    await assertNoLocatesOverflow(vp, 'table offer view');
+    await assertNoLocatesOverflow(vp, `${lc.name} offer view`);
   }
   assert.equal(
     state.allRequests.filter((r) => r.path === '/api/trading-desk/tradezero/locates/accept' && r.body?.quoteReqId === 'rbl-q12').length,
@@ -2307,7 +2361,7 @@ try {
   assert.deepEqual(pageErrors, []);
   console.log('Measured tap-safety rects:', JSON.stringify(measuredTapSafety));
   console.log(
-    'Trading Desk Locates browser checks passed (11 desktop + 3 table widths + 3 phone/narrow + 2 touch viewports under StrictMode).',
+    'Trading Desk Locates browser checks passed (11 desktop + 5 offer-layout widths + 3 phone/narrow + 2 touch viewports under StrictMode).',
   );
 } catch (err) {
   console.error(err);
