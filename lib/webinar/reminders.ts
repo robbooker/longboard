@@ -6,17 +6,17 @@ import {
   buildWebinarTokenUrl,
   buildWebinarWatchUrl,
   escapeHtml,
-  renderWebinarCalendarTextLines,
   renderWebinarEmailHtml,
 } from "@/lib/webinar/register";
 import { SECOND_PAYCHECK_WEBINAR, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
 
-export type WebinarReminderKey = "day_before" | "morning_of" | "hour_before";
+export type WebinarReminderKey = "day_before" | "morning_of" | "hour_before" | "at_start";
 
 export const WEBINAR_REMINDER_KEYS: readonly WebinarReminderKey[] = [
   "day_before",
   "morning_of",
   "hour_before",
+  "at_start",
 ] as const;
 
 export const WEBINAR_REMINDER_MAIL_TAG = "webinar-reminder";
@@ -36,16 +36,35 @@ export const MAX_CONSECUTIVE_FAILURES = 3;
 const RATE_LIMITED_ERROR = "resend_429";
 
 const HOUR_MS = 60 * 60 * 1000;
+/** The at-start reminder is open from the start time until this long after it, never later. */
+export const AT_START_SEND_WINDOW_MS = 30 * 60 * 1000;
 const PAGE_SIZE = 1000;
 const SEND_LOOKUP_CHUNK_SIZE = 200;
+
+/** One piece of a paragraph: plain text, or text shown in bold in the HTML version. */
+export type ReminderTextPart = string | { bold: string };
+export type ReminderParagraph = ReminderTextPart[];
+
+/** Everything a reminder says. Written by Liz (webinar marketing); keep her wording. */
+export interface WebinarReminderCopy {
+  subject: string;
+  /** Inbox preview line (hidden preheader). */
+  preview: string;
+  greeting: string;
+  /** Paragraphs above the button. */
+  beforeButton: ReminderParagraph[];
+  buttonLabel: string;
+  /** Paragraphs below the button (and the calendar line, when shown). */
+  afterButton: ReminderParagraph[];
+  signOff: string;
+}
 
 export interface WebinarReminderDefinition {
   key: WebinarReminderKey;
   hoursBefore: number;
   offsetBeforeMs: number;
   includeCalendar: boolean;
-  buildSubject: (config: WebinarConfig) => string;
-  buildLines: (config: WebinarConfig) => string[];
+  buildCopy: (config: WebinarConfig, firstName: string) => WebinarReminderCopy;
 }
 
 export interface WebinarReminderWindow {
@@ -114,21 +133,18 @@ function naturalTimeLabel(timeLabel: string | null): string | null {
   return trimmed;
 }
 
-/** Derive short clock phrasing from config.timeLabel (e.g. "12:00 PM Eastern" -> "noon", "2:00 PM Eastern" -> "2:00 PM"). */
-function shortClockLabel(timeLabel: string | null): string | null {
-  if (!timeLabel) return null;
-  const trimmed = timeLabel.trim();
-  if (!trimmed) return null;
-  if (/^12:00\s*pm\b/i.test(trimmed)) return "noon";
-  if (/^12:00\s*am\b/i.test(trimmed)) return "midnight";
-  const match = trimmed.match(/^\d{1,2}:\d{2}\s*(?:AM|PM)/i);
-  return match ? match[0] : trimmed;
+const SIGN_OFF = "Rob";
+const BUTTON_OPEN_PAGE = "Open your briefing page";
+const BUTTON_JOIN_NOW = "Join the briefing now";
+
+/** The title without its quote marks, for subject lines ('The "Second Paycheck" Protocol' -> "The Second Paycheck Protocol"). */
+function subjectTitle(config: WebinarConfig): string {
+  return config.title.replace(/["\u201C\u201D]/g, "").replace(/\s+/g, " ").trim();
 }
 
-function durationLabel(config: WebinarConfig): number {
-  return Number.isFinite(config.durationMinutes) && config.durationMinutes > 0
-    ? Math.round(config.durationMinutes)
-    : 90;
+/** " at 12:00 PM Eastern" from config.timeLabel, or "" when the time is not set. */
+function atTimeLabel(config: WebinarConfig): string {
+  return config.timeLabel ? ` at ${config.timeLabel}` : "";
 }
 
 export const WEBINAR_REMINDERS: readonly WebinarReminderDefinition[] = [
@@ -137,16 +153,22 @@ export const WEBINAR_REMINDERS: readonly WebinarReminderDefinition[] = [
     hoursBefore: 24,
     offsetBeforeMs: 24 * HOUR_MS,
     includeCalendar: true,
-    buildSubject: (config) => {
+    buildCopy: (config, firstName) => {
       const natural = naturalTimeLabel(config.timeLabel);
-      return natural ? `Tomorrow at ${natural}: ${config.title}` : `Tomorrow: ${config.title}`;
-    },
-    buildLines: (config) => {
-      const atTime = config.timeLabel ? ` at ${config.timeLabel}` : "";
-      return [
-        `Your briefing opens tomorrow, ${config.dateLabel}${atTime}. It runs about ${durationLabel(config)} minutes.`,
-        "Your personal link is below. Keep this email handy, or add it to your calendar now.",
-      ];
+      return {
+        subject: natural
+          ? `Tomorrow at ${natural}: ${subjectTitle(config)}`
+          : `Tomorrow: ${subjectTitle(config)}`,
+        preview: "Here's your personal link for tomorrow.",
+        greeting: `Hi ${firstName},`,
+        beforeButton: [
+          [{ bold: config.title }, ` premieres tomorrow${atTimeLabel(config)}.`],
+          ["Here's your personal link. Keep it handy!"],
+        ],
+        buttonLabel: BUTTON_OPEN_PAGE,
+        afterButton: [["I'll see you tomorrow!"]],
+        signOff: SIGN_OFF,
+      };
     },
   },
   {
@@ -154,20 +176,20 @@ export const WEBINAR_REMINDERS: readonly WebinarReminderDefinition[] = [
     hoursBefore: 4,
     offsetBeforeMs: 4 * HOUR_MS,
     includeCalendar: false,
-    buildSubject: (config) => {
+    buildCopy: (config, firstName) => {
       const natural = naturalTimeLabel(config.timeLabel);
-      return natural ? `Today at ${natural}: your briefing` : "Today: your briefing";
-    },
-    buildLines: (config) => {
-      const atTime = config.timeLabel ? ` at ${config.timeLabel}` : "";
-      const clock = shortClockLabel(config.timeLabel);
-      const readyLine = clock
-        ? `Your link will work right at ${clock}.`
-        : "Your link will work right when the briefing opens.";
-      return [
-        `${config.title} opens today${atTime}.`,
-        `Set aside about ${durationLabel(config)} minutes and have something to take notes with. ${readyLine}`,
-      ];
+      return {
+        subject: natural ? `I'll see you at ${natural}.` : "I'll see you today.",
+        preview: "Here's your link to today's briefing.",
+        greeting: `Good morning, ${firstName}!`,
+        beforeButton: [
+          ["Today's the day."],
+          [{ bold: config.title }, ` premieres${atTimeLabel(config)}.`],
+        ],
+        buttonLabel: BUTTON_OPEN_PAGE,
+        afterButton: [["See you in a few hours!"]],
+        signOff: SIGN_OFF,
+      };
     },
   },
   {
@@ -175,18 +197,39 @@ export const WEBINAR_REMINDERS: readonly WebinarReminderDefinition[] = [
     hoursBefore: 1,
     offsetBeforeMs: 1 * HOUR_MS,
     includeCalendar: false,
-    buildSubject: () => "One hour to go",
-    buildLines: (config) => {
-      const atTime = config.timeLabel ? `, at ${config.timeLabel}` : "";
-      const clock = shortClockLabel(config.timeLabel);
-      const clickLine = clock
-        ? `Click the button a minute or two before ${clock} and you are in.`
-        : "Click the button a minute or two before it opens and you are in.";
-      return [
-        `Your briefing opens in one hour${atTime}.`,
-        clickLine,
-      ];
+    buildCopy: (config, firstName) => {
+      const natural = naturalTimeLabel(config.timeLabel);
+      return {
+        subject: "One hour to go!",
+        preview: natural ? `We get started at ${natural}.` : "We get started in one hour.",
+        greeting: `Hi ${firstName},`,
+        beforeButton: [
+          ["We're one hour away from ", { bold: `${config.title}.` }],
+          [natural ? `Here's your link for ${natural}:` : "Here's your link:"],
+        ],
+        buttonLabel: BUTTON_OPEN_PAGE,
+        afterButton: [["See you shortly!"]],
+        signOff: SIGN_OFF,
+      };
     },
+  },
+  {
+    key: "at_start",
+    hoursBefore: 0,
+    offsetBeforeMs: 0,
+    includeCalendar: false,
+    buildCopy: (config, firstName) => ({
+      subject: "It's time!",
+      preview: "Your briefing is ready.",
+      greeting: `Hi ${firstName},`,
+      beforeButton: [
+        [{ bold: config.title }, " is starting now."],
+        ["Come on in!"],
+      ],
+      buttonLabel: BUTTON_JOIN_NOW,
+      afterButton: [],
+      signOff: SIGN_OFF,
+    }),
   },
 ];
 
@@ -211,8 +254,9 @@ export function isWebinarRemindersEnabled(
 
 /**
  * Compute each reminder's open window [dueAtMs, closesAtMs) from the webinar's startsAtIso.
- * Each reminder is open from its due time until the next reminder's due time, or until start
- * for the last reminder. Never open at or after start.
+ * Each reminder is open from its due time until the next reminder's due time (so hour_before
+ * closes at start, and a run at exactly start time picks at_start). The last one, at_start, is
+ * open from start until start + AT_START_SEND_WINDOW_MS and is never sent after that.
  */
 export function getWebinarReminderWindows(
   config: Pick<WebinarConfig, "startsAtIso">,
@@ -227,7 +271,7 @@ export function getWebinarReminderWindows(
     const closesAtMs =
       index + 1 < ordered.length
         ? startsAtMs - ordered[index + 1].offsetBeforeMs
-        : startsAtMs;
+        : startsAtMs + AT_START_SEND_WINDOW_MS;
     return {
       key: definition.key,
       definition,
@@ -258,29 +302,43 @@ export function buildWebinarReminderEmail(
   siteUrl: () => string = chatUrl,
 ): Omit<Mail, "to"> {
   const definition = getWebinarReminderDefinition(reminderKey);
-  const subject = definition.buildSubject(config);
-  const lines = definition.buildLines(config);
+  const copy = definition.buildCopy(config, firstName);
   const personalUrl = buildWebinarTokenUrl(watchToken, siteUrl);
   const calendar = definition.includeCalendar
     ? buildWebinarCalendarLinks(config, buildWebinarWatchUrl(config, siteUrl), siteUrl())
     : null;
 
+  const paragraphText = (paragraph: ReminderParagraph) =>
+    paragraph.map((part) => (typeof part === "string" ? part : part.bold)).join("");
+  const paragraphHtml = (paragraph: ReminderParagraph, marginBottom: number) => {
+    const inner = paragraph
+      .map((part) => (typeof part === "string" ? escapeHtml(part) : `<strong>${escapeHtml(part.bold)}</strong>`))
+      .join("");
+    return `<p style="margin:0 0 ${marginBottom}px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">${inner}</p>`;
+  };
+  const textBlock = (paragraphs: ReminderParagraph[]) =>
+    paragraphs.flatMap((paragraph) => ["", paragraphText(paragraph)]);
+
   const text = [
-    `Hi ${firstName},`,
+    copy.greeting,
+    ...textBlock(copy.beforeButton),
     "",
-    ...lines,
+    `${copy.buttonLabel}: ${personalUrl}`,
+    ...(calendar
+      ? ["", "Add it to your calendar:", `Apple: ${calendar.file}`, `Google: ${calendar.google}`, `Outlook: ${calendar.outlook}`]
+      : []),
+    ...textBlock(copy.afterButton),
     "",
-    `Open your briefing page: ${personalUrl}`,
-    ...renderWebinarCalendarTextLines(calendar),
+    copy.signOff,
     "",
     WEBINAR_EMAIL_RISK_LINE,
   ].join("\n");
 
-  const bodyHtml = lines
-    .map((line, index) => {
-      const marginBottom = index === lines.length - 1 ? 20 : 12;
-      return `<p style="margin:0 0 ${marginBottom}px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">${escapeHtml(line)}</p>`;
-    })
+  const bodyHtml = copy.beforeButton
+    .map((paragraph, index) => paragraphHtml(paragraph, index === copy.beforeButton.length - 1 ? 20 : 12))
+    .join("\n");
+  const afterButtonHtml = copy.afterButton
+    .map((paragraph) => paragraphHtml(paragraph, 12))
     .join("\n");
 
   const html = renderWebinarEmailHtml({
@@ -288,10 +346,16 @@ export function buildWebinarReminderEmail(
     firstName,
     bodyHtml,
     buttonUrl: personalUrl,
+    buttonLabel: copy.buttonLabel,
     calendar,
+    calendarShowOther: false,
+    preheader: copy.preview,
+    greeting: copy.greeting,
+    afterButtonHtml: afterButtonHtml || undefined,
+    signOff: copy.signOff,
   });
 
-  return { subject, text, html, tag: WEBINAR_REMINDER_MAIL_TAG };
+  return { subject: copy.subject, text, html, tag: WEBINAR_REMINDER_MAIL_TAG };
 }
 
 type CandidateDbRow = {

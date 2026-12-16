@@ -1,4 +1,5 @@
-// Webinar reminder claim table database check (20270106120000_webinar_reminders.sql).
+// Webinar reminder claim table database check (20270106120000_webinar_reminders.sql and
+// 20270107120000_webinar_reminder_at_start.sql, which adds the fourth reminder 'at_start').
 // Runs on the full migration chain from the mobile fixture. Synthetic in-memory data only.
 //  1. shape: primary key (registration_id, reminder), reminder/status/error checks, defaults;
 //  2. claim-then-send in SQL exactly as the cron does it (insert ... on conflict do nothing
@@ -9,7 +10,8 @@
 //  4. deleting a registration deletes its reminder rows (cascade);
 //  5. row level security on with NO policies; anon and authenticated can do nothing;
 //     service_role can select, insert and update but not delete;
-//  6. rollback drops the table and the migration re-applies cleanly.
+//  6. rollback drops the table and the migration re-applies cleanly;
+//  7. the at_start migration: allows 'at_start', is idempotent, and its rollback narrows the check.
 // Usage: /usr/bin/node scripts/tests/webinar-reminders-database.mjs
 import assert from 'node:assert/strict';
 import { readFile, writeFile, unlink } from 'node:fs/promises';
@@ -32,6 +34,11 @@ const rejects = async (p, re, m) => { await assert.rejects(p, re, m); checks++; 
 const NAME = '20270106120000_webinar_reminders';
 const up = await readFile(`${root}supabase/migrations/${NAME}.sql`, 'utf8');
 const down = await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`, 'utf8');
+const AT_START = '20270107120000_webinar_reminder_at_start';
+const upAtStart = await readFile(`${root}supabase/migrations/${AT_START}.sql`, 'utf8');
+const downAtStart = await readFile(`${root}supabase/rollbacks/${AT_START}.down.sql`, 'utf8');
+const reminderCheck = async () => (await one(
+  `select pg_get_constraintdef(oid) d from pg_constraint where conrelid='public.webinar_reminder_sends'::regclass and conname='webinar_reminder_sends_reminder_check'`))?.d ?? null;
 const T = 'webinar_reminder_sends';
 const SLUG = 'second-paycheck';
 const DUE = '2026-12-18T16:00:00Z'; // hour_before for a 17:00Z start
@@ -54,6 +61,9 @@ const exact = await register('exact@example.test', { createdAt: DUE });
 const other = await register('a@example.test', { slug: 'another-webinar' });
 
 await rejects(db.query(`insert into ${T} (registration_id, reminder) values ($1,'two_days_before')`, [a]), /check constraint/, 'unknown reminder refused');
+ok(/'at_start'/.test(await reminderCheck()), 'the fixture chain (both migrations) allows at_start');
+eq(Number((await one(`select count(*) n from pg_constraint where conrelid='public.${T}'::regclass and contype='c' and pg_get_constraintdef(oid) like '%reminder%'`)).n), 1,
+  'exactly one reminder check (the old one was replaced, not added to)');
 await rejects(db.query(`insert into ${T} (registration_id, reminder, status) values ($1,'day_before','queued')`, [a]), /check constraint/, 'unknown status refused');
 await rejects(db.query(`insert into ${T} (registration_id, reminder) values (gen_random_uuid(),'day_before')`), /foreign key/, 'unknown registration refused');
 await rejects(db.query(`insert into webinar_registrations (webinar_slug, first_name, email) values ($1,'Again','a@example.test')`, [SLUG]),
@@ -135,6 +145,24 @@ await db.exec(`${up}\n-- re-apply`);
 eq(Number((await one(`select count(*) n from ${T}`)).n), 0, 're-applied empty');
 eq((await one(`select relrowsecurity r from pg_class where oid='public.${T}'::regclass`)).r, true, 'row level security on after re-apply');
 await rejects(db.exec(`${up}\n-- second apply`), /already exists/, 'applying twice fails loudly instead of changing anything');
+
+// 7. The at_start migration on the re-applied table.
+ok(!/'at_start'/.test(await reminderCheck()), 'the first migration alone does not allow at_start');
+const c = await register('c@example.test');
+await rejects(db.query(`insert into ${T} (registration_id, reminder) values ($1,'at_start')`, [c]), /check constraint/, 'at_start refused before the widen');
+await db.exec(`${upAtStart}\n-- widen`);
+for (const reminder of ['day_before', 'morning_of', 'hour_before', 'at_start']) eq(await claim(c, reminder), true, `${reminder} claimable after the widen`);
+eq(await claim(c, 'at_start'), false, 'at_start claimed once only');
+await rejects(db.query(`insert into ${T} (registration_id, reminder) values ($1,'two_days_before')`, [c]), /check constraint/, 'unknown reminder still refused');
+await db.exec(`${upAtStart}\n-- widen again`);
+eq(Number((await one(`select count(*) n from ${T} where registration_id=$1`, [c])).n), 4, 'running the widen again keeps every row');
+ok(/'at_start'/.test(await reminderCheck()), 'and still allows at_start');
+await db.exec(downAtStart);
+eq((await all(`select reminder from ${T} where registration_id=$1 order by reminder`, [c])).map((r) => r.reminder),
+  ['day_before', 'hour_before', 'morning_of'], 'rollback deletes only the at_start rows');
+ok(!/'at_start'/.test(await reminderCheck()), 'rollback narrows the check');
+await db.exec(`${upAtStart}\n-- widen after rollback`);
+ok(/'at_start'/.test(await reminderCheck()), 'the widen re-applies after rollback');
 
 console.log(`webinar-reminders-database: ${checks} checks passed`);
 await db.close();
