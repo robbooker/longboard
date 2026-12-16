@@ -297,8 +297,11 @@ function PersonEmails({
 
 export default function WebinarRegistrationsAdmin({
   initialData,
+  briefingEnded = false,
 }: {
   initialData: WebinarAdminClientPayload;
+  /** True once the briefing has closed (landing and watch pages show "This briefing has ended"). */
+  briefingEnded?: boolean;
 }) {
   const [data, setData] = useState<WebinarAdminClientPayload>(initialData);
   const [refreshing, setRefreshing] = useState(false);
@@ -409,7 +412,14 @@ export default function WebinarRegistrationsAdmin({
           <div className={styles.headerText}>
             <p className={styles.eyebrow}>Webinar Registrations</p>
             <h1 className={styles.title}>{data.webinar.title}</h1>
-            <p className={styles.subtitle}>{formatPremiereEastern(data.webinar.startsAtIso)}</p>
+            <p className={styles.subtitle}>
+              {formatPremiereEastern(data.webinar.startsAtIso)}
+              {briefingEnded && (
+                <span className={styles.endedBadge} data-testid="briefing-ended-badge">
+                  Ended
+                </span>
+              )}
+            </p>
           </div>
           <div className={styles.headActions}>
             <button
