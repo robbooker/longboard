@@ -1,9 +1,11 @@
 import {
   SECOND_PAYCHECK_WEBINAR,
   WEBINAR_RISK_DISCLOSURE,
+  hasBriefingClosed,
   type WebinarConfig,
 } from "@/lib/webinar/secondPaycheck";
 import ScrollToRegisterButton from "./ScrollToRegisterButton";
+import WebinarEnded from "./WebinarEnded";
 import WebinarRegistrationForm from "./WebinarRegistrationForm";
 import WebinarStickyBars from "./WebinarStickyBars";
 import styles from "./WebinarLanding.module.css";
@@ -14,10 +16,17 @@ export const HOST_HEADSHOT_PATH: string | null = "/webinar/rob-booker.jpg";
 export default function WebinarLanding({
   config = SECOND_PAYCHECK_WEBINAR,
   fontClass = "",
+  now,
 }: {
   config?: WebinarConfig;
   fontClass?: string;
+  /** The time to judge "has the briefing closed?" by (tests pass one; the page uses the clock). */
+  now?: Date;
 }) {
+  if (hasBriefingClosed(now ?? new Date(), config)) {
+    return <WebinarEnded config={config} fontClass={fontClass} />;
+  }
+
   return (
     <div className={`${styles.page} ${fontClass}`.trim()}>
       <WebinarStickyBars config={config} />

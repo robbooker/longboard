@@ -5,6 +5,10 @@ import { bookerTitle } from "@/lib/bookerTitle";
 import { gainersBody, gainersHead } from "@/lib/fonts/gainersFonts";
 import { SECOND_PAYCHECK_WEBINAR } from "@/lib/webinar/secondPaycheck";
 
+// Re-render at most once a minute, so the page switches to "This briefing has ended" on its own
+// shortly after the close time without a new deploy.
+export const revalidate = 60;
+
 const PAGE_TITLE = bookerTitle(SECOND_PAYCHECK_WEBINAR.title);
 const PAGE_DESCRIPTION =
   "How everyday traders are using small-cap momentum to build an income stream no HR department—or AI—can automate away.";

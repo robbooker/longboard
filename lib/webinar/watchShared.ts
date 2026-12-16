@@ -573,7 +573,7 @@ export interface WatchMediaPayload {
 }
 
 export type WatchPageData =
-  | { access: false }
+  | { access: false; ended?: true }
   | {
       access: true;
       premiered: false;
