@@ -4,6 +4,8 @@ import { isWebinarKitSegment, sanitizeKitError, type WebinarKitTagState, type We
 
 const STATE_CHUNK_SIZE = 200;
 const T = "webinar_kit_tags";
+/** All club purchases, before and after the start: before = already a member, after = bought. */
+const ALL_PURCHASES_SINCE = "1970-01-01T00:00:00.000Z";
 
 type StateRow = {
   registration_id: string;
@@ -15,13 +17,14 @@ type StateRow = {
 /**
  * webinar_kit_tags through the service-role client (supabase/migrations/20270108120000_webinar_kit_tags.sql).
  * Registrations and purchases are read with the admin page's own loaders, so "bought" here is
- * exactly the admin page's "bought" (counted from the webinar start instead of sign-up).
+ * exactly the admin page's "bought" (counted from the webinar start instead of sign-up), and a
+ * purchase before the start marks someone who was already a member.
  * Errors thrown are fixed codes, never row data.
  */
 export function supabaseWebinarKitTagStore(db: SupabaseClient): WebinarKitTagStore {
   return {
     loadRegistrations: (slug) => loadWebinarRegistrations(db, slug),
-    loadPurchases: (sinceIso) => loadClubPurchaseEmails(db, sinceIso),
+    loadPurchases: () => loadClubPurchaseEmails(db, ALL_PURCHASES_SINCE),
 
     async loadStates(registrationIds) {
       const out: WebinarKitTagState[] = [];
@@ -95,5 +98,6 @@ export function supabaseWebinarKitTagStore(db: SupabaseClient): WebinarKitTagSto
         .eq("claim_id", claimId);
       if (error) throw new Error("kit_tags_fail_failed");
     },
+
   };
 }

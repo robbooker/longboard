@@ -18,8 +18,10 @@ import { SECOND_PAYCHECK_WEBINAR, type WebinarConfig } from "@/lib/webinar/secon
  *   left_early     opened the watch page, left before the offer point
  *   no_show        never opened the watch page
  *
- * Flagged registrations are skipped. A run only touches people whose segment changed since the
- * last tag it applied: it adds the new tag, then removes the old one. Bought is final.
+ * Flagged registrations are skipped, and so is anyone who was already a club member before the
+ * start (a qualifying purchase created before it): they get no tag and no Kit call. A run only
+ * touches people whose segment changed since the last tag it applied: it adds the new tag, then
+ * removes the old one. Bought is final.
  */
 
 export type WebinarKitSegment = "bought" | "clicked_offer" | "reached_offer" | "left_early" | "no_show";
@@ -69,8 +71,8 @@ export interface WebinarKitTagState {
 
 export interface WebinarKitTagStore {
   loadRegistrations(webinarSlug: string): Promise<WebinarRegistrationRow[]>;
-  /** Lower-cased email -> completed Booker Stock Club purchase times at or after sinceIso. */
-  loadPurchases(sinceIso: string): Promise<PurchaseTimeMap>;
+  /** Lower-cased email -> every qualifying Booker Stock Club purchase time (before and after the start). */
+  loadPurchases(): Promise<PurchaseTimeMap>;
   loadStates(registrationIds: readonly string[]): Promise<WebinarKitTagState[]>;
   /**
    * Atomically take the person for this run, only if the tag on record is still expectedSegment
@@ -97,6 +99,7 @@ export interface WebinarKitChange {
 export interface WebinarKitPlan {
   segments: WebinarKitSegmentCounts;
   flaggedSkipped: number;
+  alreadyMembers: number;
   unchanged: number;
   stuck: number;
   changes: WebinarKitChange[];
@@ -124,6 +127,8 @@ export interface WebinarKitTagsRunResult {
   offerTimeSet: boolean;
   segments: WebinarKitSegmentCounts;
   flaggedSkipped: number;
+  /** Club members before the start: never tagged. */
+  alreadyMembers: number;
   unchanged: number;
   stuck: number;
   /** People whose tag should change. */
@@ -166,16 +171,38 @@ export function isInWebinarKitTagWindow(config: Pick<WebinarConfig, "startsAtIso
   return window !== null && nowMs >= window.opensAtMs && nowMs < window.closesAtMs;
 }
 
+type SegmentContext = { startsAtIso: string; offerThreshold: number | null; purchases: PurchaseTimeMap };
+
+/** True when this email has a qualifying club purchase created before the start. */
+export function wasMemberBeforeStart(email: string, startsAtIso: string, purchases: PurchaseTimeMap): boolean {
+  const entry = purchases.get(email.trim().toLowerCase());
+  const startMs = Date.parse(startsAtIso);
+  if (!entry || !Number.isFinite(startMs)) return false;
+  const times = typeof entry === "string" ? [entry] : entry;
+  return times.some((iso) => {
+    const ms = Date.parse(iso);
+    return Number.isFinite(ms) && ms < startMs;
+  });
+}
+
+/** Why a registration is left out entirely, or null when it gets a segment. */
+export function skipReasonForRegistration(row: Pick<WebinarRegistrationRow, "email" | "flagged">, context: SegmentContext): "flagged" | "member" | null {
+  if (row.flagged) return "flagged";
+  if (wasMemberBeforeStart(row.email, context.startsAtIso, context.purchases)) return "member";
+  return null;
+}
+
 /**
- * The one segment for a registration, or null for a flagged one (skipped entirely).
+ * The one segment for a registration, or null when it is skipped entirely (flagged, or already
+ * a club member before the start).
  * Bought = a purchase by the same email (case-insensitive) at or after the webinar start.
  * Reached offer uses the admin page's rule (furthest position at or past the offer point).
  */
 export function segmentForRegistration(
   row: Pick<WebinarRegistrationRow, "email" | "flagged" | "first_watched_at" | "max_position_seconds" | "offer_clicked_at">,
-  context: { startsAtIso: string; offerThreshold: number | null; purchases: PurchaseTimeMap },
+  context: SegmentContext,
 ): WebinarKitSegment | null {
-  if (row.flagged) return null;
+  if (skipReasonForRegistration(row, context) !== null) return null;
   if (matchBoughtAt(row.email, context.startsAtIso, context.purchases) !== null) return "bought";
   if (row.offer_clicked_at) return "clicked_offer";
   if (hasReachedOffer(row.max_position_seconds, context.offerThreshold)) return "reached_offer";
@@ -187,20 +214,21 @@ export function segmentForRegistration(
 export function planWebinarKitChanges(
   rows: readonly WebinarRegistrationRow[],
   states: ReadonlyMap<string, WebinarKitTagState>,
-  context: { startsAtIso: string; offerThreshold: number | null; purchases: PurchaseTimeMap },
+  context: SegmentContext,
 ): WebinarKitPlan {
   const segments = emptySegmentCounts();
   let flaggedSkipped = 0;
+  let alreadyMembers = 0;
   let unchanged = 0;
   let stuck = 0;
   const changes: WebinarKitChange[] = [];
 
   for (const row of rows) {
+    const skip = skipReasonForRegistration(row, context);
+    if (skip === "flagged") flaggedSkipped += 1;
+    if (skip === "member") alreadyMembers += 1;
     const segment = segmentForRegistration(row, context);
-    if (segment === null) {
-      flaggedSkipped += 1;
-      continue;
-    }
+    if (segment === null) continue;
     segments[segment] += 1;
     const state = states.get(row.id);
     const from = state?.segment ?? null;
@@ -228,7 +256,7 @@ export function planWebinarKitChanges(
   // Buyers first, then the rest in segment order; the list from the store is already oldest first.
   const rank = (s: WebinarKitSegment) => WEBINAR_KIT_SEGMENTS.indexOf(s);
   changes.sort((a, b) => rank(a.to) - rank(b.to));
-  return { segments, flaggedSkipped, unchanged, stuck, changes };
+  return { segments, flaggedSkipped, alreadyMembers, unchanged, stuck, changes };
 }
 
 export function moveKey(from: WebinarKitSegment | null, to: WebinarKitSegment): string {
@@ -269,6 +297,7 @@ export async function runWebinarKitTags(deps: RunWebinarKitTagsDeps): Promise<We
     offerTimeSet: offerThreshold !== null,
     segments: emptySegmentCounts(),
     flaggedSkipped: 0,
+    alreadyMembers: 0,
     unchanged: 0,
     stuck: 0,
     due: 0,
@@ -289,13 +318,14 @@ export async function runWebinarKitTags(deps: RunWebinarKitTagsDeps): Promise<We
   }
 
   const rows = await deps.store.loadRegistrations(config.slug);
-  const purchases = await deps.store.loadPurchases(config.startsAtIso);
+  const purchases = await deps.store.loadPurchases();
   const stateList = await deps.store.loadStates(rows.map((row) => row.id));
   const states = new Map(stateList.map((state) => [state.registrationId, state]));
   const plan = planWebinarKitChanges(rows, states, { startsAtIso: config.startsAtIso, offerThreshold, purchases });
 
   result.segments = plan.segments;
   result.flaggedSkipped = plan.flaggedSkipped;
+  result.alreadyMembers = plan.alreadyMembers;
   result.unchanged = plan.unchanged;
   result.stuck = plan.stuck;
   result.due = plan.changes.length;

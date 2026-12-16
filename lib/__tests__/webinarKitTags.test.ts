@@ -13,6 +13,8 @@ import {
   runWebinarKitTags,
   sanitizeKitError,
   segmentForRegistration,
+  skipReasonForRegistration,
+  wasMemberBeforeStart,
   type WebinarKitSegment,
   type WebinarKitTagState,
   type WebinarKitTagStore,
@@ -107,11 +109,10 @@ function memoryStore(rows: WebinarRegistrationRow[], purchases: Record<string, s
       counters.loads += 1;
       return rows;
     },
-    async loadPurchases(sinceIso) {
+    async loadPurchases() {
       const out = new Map<string, string[]>();
       for (const [email, times] of Object.entries(purchases)) {
-        const kept = times.filter((t) => Date.parse(t) >= Date.parse(sinceIso));
-        if (kept.length) out.set(email.toLowerCase(), kept);
+        if (times.length) out.set(email.toLowerCase(), [...times]);
       }
       return out;
     },
@@ -252,12 +253,35 @@ describe("segment rules", () => {
     expect(segmentForRegistration(reg({ email: "other@example.test" }), ctx(p))).toBe("no_show");
   });
 
-  it("counts a purchase at or after the start only", () => {
+  it("counts a purchase at or after the start as bought; one before the start means already a member", () => {
     const before = { "x@example.test": ["2026-12-18T16:59:59Z"] };
     const exact = { "x@example.test": [START] };
-    expect(segmentForRegistration(reg({ email: "x@example.test" }), ctx(before))).toBe("no_show");
     expect(segmentForRegistration(reg({ email: "x@example.test" }), ctx(exact))).toBe("bought");
-    expect(segmentForRegistration(reg({ email: "x@example.test" }), ctx({ "x@example.test": ["2026-12-18T16:00:00Z", "2026-12-19T09:00:00Z"] }))).toBe("bought");
+    expect(segmentForRegistration(reg({ email: "x@example.test", ...clicked }), ctx(exact))).toBe("bought");
+    // Not bought at the webinar: they were already a member, so they are skipped entirely.
+    expect(segmentForRegistration(reg({ email: "x@example.test" }), ctx(before))).toBeNull();
+    expect(skipReasonForRegistration(reg({ email: "x@example.test" }), ctx(before))).toBe("member");
+    expect(skipReasonForRegistration(reg({ email: "x@example.test" }), ctx(exact))).toBeNull();
+  });
+
+  it("skips anyone who was already a member before the start, whatever they did", () => {
+    const p = { "member@example.test": ["2025-06-01T12:00:00Z", "2026-12-18T18:00:00Z"] };
+    for (const what of [{}, watched, reached, clicked]) {
+      expect(segmentForRegistration(reg({ email: "Member@Example.test", ...what }), ctx(p))).toBeNull();
+    }
+    expect(wasMemberBeforeStart("member@example.test", START, new Map(Object.entries(p)))).toBe(true);
+    expect(wasMemberBeforeStart("member@example.test", START, new Map([["member@example.test", "2026-12-18T18:00:00Z"]]))).toBe(false);
+    expect(wasMemberBeforeStart("nobody@example.test", START, new Map(Object.entries(p)))).toBe(false);
+    // Flagged wins over member, so each skipped person is counted once.
+    expect(skipReasonForRegistration(reg({ email: "member@example.test", flagged: true }), ctx(p))).toBe("flagged");
+    const plan = planWebinarKitChanges(
+      [reg({ email: "member@example.test", ...clicked }), reg({ email: "member@example.test", flagged: true }), reg()],
+      new Map(),
+      ctx(p),
+    );
+    expect(plan).toMatchObject({ alreadyMembers: 1, flaggedSkipped: 1 });
+    expect(plan.changes).toHaveLength(1);
+    expect(plan.segments).toEqual({ bought: 0, clicked_offer: 0, reached_offer: 0, left_early: 0, no_show: 1 });
   });
 
   it("uses the admin page's offer rule, so with no offer time nobody has reached it", () => {
@@ -428,6 +452,16 @@ describe("live run", () => {
     await runAt(new Date("2026-12-19T11:00:00Z"), { store, kit: kit.client });
     expect(kit.calls.map((c) => `${c.op}:${c.tag ?? ""}`)).toEqual(["list:", "create:SP Bought", "tag:SP Bought", "untag:SP Clicked offer"]);
     expect(kit.tagsOf("c@example.test")).toEqual(["SP Bought"]);
+  });
+
+  it("makes no Kit call for someone who was already a member before the start", async () => {
+    const member = reg({ ...clicked, email: "old-member@example.test" });
+    const { store, table } = memoryStore([member], { "old-member@example.test": ["2026-03-01T12:00:00Z"] });
+    const kit = fakeKit();
+    const result = await runAt(IN_WINDOW, { store, kit: kit.client });
+    expect(result).toMatchObject({ alreadyMembers: 1, due: 0, done: 0, kitCalls: 0 });
+    expect(kit.calls).toHaveLength(0);
+    expect(table.has(member.id)).toBe(false);
   });
 
   it("tags buyers first", async () => {
