@@ -1,9 +1,11 @@
 // Rob Booker TV: who may watch, and the viewer behind a request. Server only.
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { requireChatUser, type ChatAuthResult } from "@/lib/chatAuth";
 import { CHAT_SESSION_COOKIE } from "@/lib/chatLoginConfig";
 import { canUseCrossword } from "@/lib/crosswordAccess";
+import { clientIpFromHeaders } from "@/lib/members/join";
+import { tvAudience, type TvAudience } from "@/lib/tv/host";
 import { createWebinarRateLimiter } from "@/lib/webinar/rateLimit";
 import {
   isTvViewerId,
@@ -12,12 +14,7 @@ import {
   TV_VIEWER_COOKIE_PATH,
 } from "@/lib/tv/engagement";
 
-export type TvAudience = "public" | "members";
-
-/** TV_AUDIENCE=members: signed-in chat members only. Anything else (or unset): everyone. */
-export function tvAudience(env: Readonly<Record<string, string | undefined>> = process.env): TvAudience {
-  return String(env.TV_AUDIENCE ?? "").trim().toLowerCase() === "members" ? "members" : "public";
-}
+export { tvAudience, type TvAudience };
 
 /** The members rule: the Crossword's and the Reader's (signed-in real members, never bots or public-only guests). */
 export function canWatchTv(auth: ChatAuthResult): auth is Extract<ChatAuthResult, { ok: true }> {
@@ -62,10 +59,23 @@ export function tvViewerFromRequest(req: NextRequest): string | null {
   return isTvViewerId(value) ? value.toLowerCase() : null;
 }
 
-/** The viewer id for a write: the cookie's, or a new random one the response must set. */
-export function tvViewerForWrite(req: NextRequest): { id: string; isNew: boolean } {
-  const existing = tvViewerFromRequest(req);
-  return existing ? { id: existing, isNew: false } : { id: randomUUID(), isNew: true };
+/** A new viewer id for tv_stats to create (the response then sets it as the cookie). */
+export const newTvViewerId = (): string => randomUUID();
+
+const TV_IP_HMAC_LABEL = "longboard-tv-ip-v1";
+
+/**
+ * Keyed HMAC-SHA256 of the client address (the same pattern as lib/members/join.ts openDoorIpHash,
+ * with the TV's own label), so the database can cap views and reactions per address without ever
+ * storing an address. Null when the server secret is missing (the routes then refuse to write).
+ */
+export function tvIpHash(
+  headers: Pick<Headers, "get">,
+  secret: string | undefined = process.env.SUPABASE_SERVICE_ROLE_KEY,
+): string | null {
+  if (!secret) return null;
+  const key = createHmac("sha256", secret).update(TV_IP_HMAC_LABEL).digest();
+  return createHmac("sha256", key).update(clientIpFromHeaders(headers)).digest("hex");
 }
 
 export function setTvViewerCookie(res: NextResponse, id: string): NextResponse {
@@ -81,3 +91,10 @@ export function setTvViewerCookie(res: NextResponse, id: string): NextResponse {
 
 /** Writes (views, reactions): 60 a minute per address, 30 a minute per viewer. In memory, per server. */
 export const tvWriteLimiter = createWebinarRateLimiter({ windowMs: 60_000, ipLimit: 60, emailLimit: 30 });
+
+/** New viewers (made by GET /api/tv/stats): 20 a minute per address. In memory, per server. */
+export const tvNewViewerLimiter = createWebinarRateLimiter({ windowMs: 60_000, ipLimit: 20, emailLimit: 20 });
+export function tvMayCreateViewer(headers: Pick<Headers, "get">): boolean {
+  const ip = clientIpFromHeaders(headers);
+  return tvNewViewerLimiter.checkAndConsume(ip, `tv-viewer:${ip}`).ok;
+}

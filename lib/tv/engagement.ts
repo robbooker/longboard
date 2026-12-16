@@ -86,6 +86,34 @@ export function shapeTvStats(raw: unknown, slugs: readonly string[]): TvStats {
   return { episodes, mine };
 }
 
+/** A whole non-negative count from the database (bigint totals can come back as strings), else null. */
+const strictCount = (value: unknown): number | null => {
+  const n = typeof value === "string" && /^\d{1,15}$/.test(value) ? Number(value) : value;
+  return typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : null;
+};
+
+/**
+ * public.tv_record_view()'s answer for the route: { counted, views }, "unknown_viewer", or null
+ * when the answer is broken (the route then says 503 rather than sending a made-up 0).
+ */
+export function readTvViewResult(raw: unknown): { counted: boolean; views: number } | "unknown_viewer" | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const source = raw as Record<string, unknown>;
+  if (source.error === "unknown_viewer") return "unknown_viewer";
+  const views = strictCount(source.views);
+  if (typeof source.counted !== "boolean" || views === null) return null;
+  return { counted: source.counted, views };
+}
+
+/** public.tv_set_reaction()'s answer for the route: { likes }, "unknown_viewer", or null when broken. */
+export function readTvReactionResult(raw: unknown): { likes: number } | "unknown_viewer" | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const source = raw as Record<string, unknown>;
+  if (source.error === "unknown_viewer") return "unknown_viewer";
+  const likes = strictCount(source.likes);
+  return likes === null ? null : { likes };
+}
+
 /** 1234 -> "1,234 views"; 1 -> "1 view". */
 export function tvViewsLabel(views: number): string {
   return `${views.toLocaleString("en-US")} ${views === 1 ? "view" : "views"}`;
