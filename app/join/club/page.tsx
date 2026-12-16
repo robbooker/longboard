@@ -5,7 +5,7 @@ import { bookerTitle } from "@/lib/bookerTitle";
 import { requireChatUser } from "@/lib/chatAuth";
 import { accessHasEntitlement, normalizeEmail } from "@/lib/memberAccess";
 import { CHECKOUT_SESSION_RE } from "@/lib/members/join";
-import { clubWelcomeItems } from "@/lib/members/welcome";
+import { clubMembershipItems } from "@/lib/members/welcome";
 import { gainersBody, gainersHead } from "@/lib/fonts/gainersFonts";
 export const dynamic = "force-dynamic";
 
@@ -35,7 +35,7 @@ export default async function JoinClubPage({
       sessionId={sessionId}
       initialEmail={email}
       fontClass={`${gainersHead.variable} ${gainersBody.variable}`}
-      leadItems={clubWelcomeItems()}
+      leadItems={clubMembershipItems()}
     />
   );
 }

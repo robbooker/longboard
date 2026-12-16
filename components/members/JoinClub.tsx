@@ -33,7 +33,7 @@ export default function JoinClub({
   sessionId: string | null;
   initialEmail: string | null;
   fontClass: string;
-  /** A list shown under the lead (the club door: clubWelcomeItems, worked out on the server). */
+  /** A list shown under the lead (the club door: clubMembershipItems, worked out on the server). */
   leadItems?: readonly string[];
 }) {
   const config = JOIN_DOORS[door];

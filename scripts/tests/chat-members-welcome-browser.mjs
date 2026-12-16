@@ -79,7 +79,7 @@ try {
   const [welcome] = mails('dee@example.test');
   assert.equal(welcome.subject, 'Welcome to the Booker Stock Club');
   assert.equal(welcome.from, 'Booker Stock Club <club@example.test>');
-  assert.equal((welcome.html.match(/>Open the club chat<\/a>/g) ?? []).length, 1, 'one button');
+  assert.equal((welcome.html.match(/>Enter the Booker Stock Club &rarr;<\/a>/g) ?? []).length, 1, 'one button');
   assert.deepEqual(await sql(`select welcome_status s,welcome_kind k,welcome_attempts a from member_people where email='dee@example.test'`), [{ s: 'sent', k: 'club', a: 1 }]);
   const tokens = await sql(`select token_hash,purpose,consumed_at from member_welcome_tokens`);
   assert.equal(tokens.length, 1);

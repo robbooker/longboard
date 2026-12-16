@@ -22,7 +22,7 @@ export default function ClubWelcome({
   token: string | null;
   initialState: State;
   fontClass: string;
-  /** What the membership opens (clubWelcomeItems, worked out on the server). */
+  /** What the membership opens (clubMembershipItems, worked out on the server). */
   items: readonly string[];
 }) {
   const [state, setState] = useState<State>(initialState);
