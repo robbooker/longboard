@@ -9,7 +9,7 @@ import {
   type WebinarAdminClientPayload,
 } from "@/lib/webinar/adminStats";
 import { loadWebinarEmailMetrics, type WebinarEmailMetrics } from "@/lib/webinar/emailMetrics";
-import { SECOND_PAYCHECK_WEBINAR, safeHttpsUrl } from "@/lib/webinar/secondPaycheck";
+import { SECOND_PAYCHECK_WEBINAR, hasBriefingClosed, safeHttpsUrl } from "@/lib/webinar/secondPaycheck";
 import { SECOND_PAYCHECK_MEDIA } from "@/lib/webinar/secondPaycheckMedia";
 import WebinarRegistrationsAdmin from "./WebinarRegistrationsAdmin";
 
@@ -75,5 +75,10 @@ export default async function AdminWebinarRegistrationsPage() {
     );
   }
 
-  return <WebinarRegistrationsAdmin initialData={initialData} />;
+  return (
+    <WebinarRegistrationsAdmin
+      initialData={initialData}
+      briefingEnded={hasBriefingClosed(new Date(), SECOND_PAYCHECK_WEBINAR)}
+    />
+  );
 }

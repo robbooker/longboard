@@ -3,7 +3,13 @@ import { normalizeEmail } from "@/lib/memberAccess";
 import { buildWebinarCalendarLinks, type WebinarCalendarLinks } from "@/lib/webinar/calendarLinks";
 import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/members/welcome";
 import { defaultWebinarRateLimiter, type WebinarRateLimiter } from "@/lib/webinar/rateLimit";
-import { SECOND_PAYCHECK_WEBINAR, TIME_TBA_LABEL, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
+import {
+  BRIEFING_ENDED_MESSAGE,
+  SECOND_PAYCHECK_WEBINAR,
+  TIME_TBA_LABEL,
+  hasBriefingClosed,
+  type WebinarConfig,
+} from "@/lib/webinar/secondPaycheck";
 import { hasPremiereStarted } from "@/lib/webinar/watch";
 
 
@@ -72,7 +78,13 @@ export type RegisterReply =
       /** Internal only: route sets httpOnly cookie from this and never returns it in JSON. */
       watchToken?: string;
     }
-  | { status: 400 | 409 | 429 | 503; body: { ok: false; error: string; message: string } };
+  | { status: 400 | 409 | 410 | 429 | 503; body: { ok: false; error: string; message: string } };
+
+/** The reply for a sign-up after the briefing has closed: nothing is stored and no email is sent. */
+export const BRIEFING_ENDED_REPLY = {
+  status: 410,
+  body: { ok: false, error: "briefing_ended", message: BRIEFING_ENDED_MESSAGE },
+} as const satisfies RegisterReply;
 
 export type RegisterDeps = {
   config?: WebinarConfig;
@@ -490,6 +502,11 @@ export async function registerForWebinar(
     };
   }
 
+  const now = deps.now?.() ?? new Date();
+  if (hasBriefingClosed(now, config)) {
+    return { status: BRIEFING_ENDED_REPLY.status, body: { ...BRIEFING_ENDED_REPLY.body } };
+  }
+
   if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
     return {
       status: 400,
@@ -546,7 +563,6 @@ export async function registerForWebinar(
     };
   }
 
-  const now = deps.now?.() ?? new Date();
   const onDemand = hasPremiereStarted(config.startsAtIso, now);
   const watchPath = config.watchPath;
 

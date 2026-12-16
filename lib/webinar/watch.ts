@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   SECOND_PAYCHECK_WEBINAR,
+  hasBriefingClosed,
   safeHttpsUrl,
   type WebinarConfig,
 } from "@/lib/webinar/secondPaycheck";
@@ -411,6 +412,10 @@ export async function resolveWatchPageData(
 ): Promise<WatchPageData> {
   const config = deps.config ?? SECOND_PAYCHECK_WEBINAR;
   const media = deps.media ?? SECOND_PAYCHECK_MEDIA;
+  const now = deps.now?.() ?? new Date();
+  // Once the briefing has closed, every watch link (whoever it belongs to) shows the ended state
+  // and nothing about the video reaches the page.
+  if (hasBriefingClosed(now, config)) return { access: false, ended: true };
   if (!isValidWatchToken(token)) return { access: false };
 
   let record: WatchRegistrationRecord | null;
@@ -421,7 +426,6 @@ export async function resolveWatchPageData(
   }
   if (!record || record.flagged) return { access: false };
 
-  const now = deps.now?.() ?? new Date();
   const premiered = hasPremiereStarted(config.startsAtIso, now);
   const base = {
     access: true as const,
@@ -447,6 +451,7 @@ export async function resolveWatchPageData(
 
 export type WatchStateReply =
   | { status: 401 | 503; body: { ok: false } }
+  | { status: 410; body: { ok: false; error: "briefing_ended" } }
   | {
       status: 200;
       body: {
@@ -479,6 +484,10 @@ export async function getWatchStateReply(
 ): Promise<WatchStateReply> {
   const config = deps.config ?? SECOND_PAYCHECK_WEBINAR;
   const media = deps.media ?? SECOND_PAYCHECK_MEDIA;
+  const now = deps.now?.() ?? new Date();
+  if (hasBriefingClosed(now, config)) {
+    return { status: 410, body: { ok: false, error: "briefing_ended" } };
+  }
   if (!isValidWatchToken(token)) return { status: 401, body: { ok: false } };
 
   let record: WatchRegistrationRecord | null;
@@ -489,7 +498,6 @@ export async function getWatchStateReply(
   }
   if (!record || record.flagged) return { status: 401, body: { ok: false } };
 
-  const now = deps.now?.() ?? new Date();
   const premiered = hasPremiereStarted(config.startsAtIso, now);
   const viewerKey = computeViewerKey(record.id);
   if (!premiered) {

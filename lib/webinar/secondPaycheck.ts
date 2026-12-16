@@ -11,6 +11,11 @@ export interface WebinarConfig {
   googleTagId: string | null;
   /** Meta (Facebook) Pixel for this webinar's pages. */
   metaPixelId: string | null;
+  /**
+   * When the briefing closes for good (UTC). From then on the landing page and every watch link
+   * show "This briefing has ended" and new sign-ups are refused. Unset means it never closes.
+   */
+  closesAtIso?: string | null;
 }
 
 export const TIME_TBA_LABEL = "Time to be announced";
@@ -42,4 +47,25 @@ export const SECOND_PAYCHECK_WEBINAR: WebinarConfig = {
   registrationOpen: true,
   googleTagId: "G-B2XNPMDPJT",
   metaPixelId: "1828127695082775",
+  // End of Saturday January 2, 2027, Eastern (midnight EST = 05:00 UTC on January 3).
+  closesAtIso: "2027-01-03T05:00:00Z",
 };
+
+/** The one line shown on the landing page and on watch links once the briefing has closed. */
+export const BRIEFING_ENDED_MESSAGE =
+  "The Second Paycheck Protocol briefing has ended. Thank you for your interest.";
+
+/**
+ * True once `now` reaches or passes the webinar's close time (the Second Paycheck briefing when no
+ * config is given). False when the config has no close time or it does not parse.
+ */
+export function hasBriefingClosed(
+  now: Date = new Date(),
+  config: Pick<WebinarConfig, "closesAtIso"> = SECOND_PAYCHECK_WEBINAR,
+): boolean {
+  const closesAtIso = config.closesAtIso;
+  if (!closesAtIso) return false;
+  const closeMs = Date.parse(closesAtIso);
+  if (!Number.isFinite(closeMs)) return false;
+  return now.getTime() >= closeMs;
+}
