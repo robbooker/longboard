@@ -4,7 +4,9 @@ import { join } from "node:path";
 import {
   CSP_PAGE_SOURCE,
   CSP_REPORT_ONLY_HEADER,
+  TV_STREAM_SOURCES,
   buildContentSecurityPolicy,
+  buildTvContentSecurityPolicy,
   cspDirectives,
   cspReportOnlyEnabled,
   cspReportOnlyHeaders,
@@ -17,7 +19,8 @@ const rule = (env: Record<string, string | undefined>, name: string) => cspDirec
 describe("#519 watch-only content security policy", () => {
   it("is only ever the Report-Only header, with both report addresses", () => {
     const [entry, ...rest] = cspReportOnlyHeaders(prod);
-    expect(rest).toEqual([]);
+    // The rest are Rob Booker TV's own entries (same header, its policy), checked below.
+    expect(rest.map((r) => r.source)).toEqual(["/tv", "/tv/:path*", entry.source]);
     expect(entry.headers.map((h) => h.key)).toEqual(["Content-Security-Policy-Report-Only", "Reporting-Endpoints"]);
     expect(CSP_REPORT_ONLY_HEADER).toBe("Content-Security-Policy-Report-Only");
     expect(entry.headers[1].value).toBe('csp-endpoint="/api/csp-report"');
@@ -103,5 +106,28 @@ describe("#519 watch-only content security policy", () => {
     expect(config).toContain("...cspReportOnlyHeaders()");
     expect(config.match(/Content-Security-Policy/g)).toBeNull();
     expect(readFileSync(join(__dirname, "../contentSecurityPolicy.mjs"), "utf8").match(/"Content-Security-Policy"/g)).toBeNull();
+  });
+
+  it("gives Rob Booker TV's pages Cloudflare Stream for video, pictures and requests, and nothing else changes", () => {
+    const chat = buildContentSecurityPolicy(prod);
+    const tv = buildTvContentSecurityPolicy(prod);
+    expect(chat).not.toContain("cloudflarestream");
+    expect(TV_STREAM_SOURCES).toEqual(["https://customer-sviw2kuatq9gzfo3.cloudflarestream.com", "https://*.cloudflarestream.com"]);
+    const parts = (policy: string) => Object.fromEntries(policy.split("; ").map((p) => [p.split(" ")[0], p.split(" ").slice(1)]));
+    const c = parts(chat), t = parts(tv);
+    expect(Object.keys(t)).toEqual(Object.keys(c));
+    for (const name of Object.keys(c)) {
+      if (["img-src", "media-src", "connect-src"].includes(name)) expect(t[name]).toEqual([...c[name], ...TV_STREAM_SOURCES]);
+      else expect(t[name]).toEqual(c[name]);
+    }
+    // hls.js plays through a blob: media source; both were already allowed.
+    expect(t["media-src"]).toContain("blob:");
+    expect(t["worker-src"]).toContain("blob:");
+    expect(tv).not.toContain("unsafe-eval");
+    const [, tvPath, tvSub, tvHost] = cspReportOnlyHeaders(prod);
+    for (const entry of [tvPath, tvSub, tvHost]) {
+      expect(entry.headers).toEqual([{ key: "Content-Security-Policy-Report-Only", value: tv }]);
+    }
+    expect(tvHost).toMatchObject({ has: [{ type: "host", value: "tv\\.robbooker\\.com" }] });
   });
 });
