@@ -380,17 +380,28 @@ export function matchBoughtAt(
   return earliestIso;
 }
 
+/**
+ * The offer point in seconds, or null when it is not set (null, not a number, or <= 0).
+ * With no offer point, "reached the offer" cannot be told and is reported as unknown.
+ */
+export function offerThresholdSeconds(offerAtSeconds: number | null | undefined): number | null {
+  return typeof offerAtSeconds === "number" && Number.isFinite(offerAtSeconds) && offerAtSeconds > 0
+    ? offerAtSeconds
+    : null;
+}
+
+/** A viewer reached the offer when their furthest position is at or past the offer point. */
+export function hasReachedOffer(maxPositionSeconds: number, threshold: number | null): boolean {
+  return threshold !== null && maxPositionSeconds >= threshold;
+}
+
 /** Pure summary computation over webinar registration rows and club purchases. */
 export function summarizeWebinar(
   rows: readonly WebinarRegistrationRow[],
   purchases: PurchaseTimeMap,
   options: SummarizeWebinarOptions,
 ): WebinarSummary {
-  const hasOfferAt =
-    typeof options.offerAtSeconds === "number" &&
-    Number.isFinite(options.offerAtSeconds) &&
-    options.offerAtSeconds > 0;
-  const offerThreshold = hasOfferAt ? options.offerAtSeconds! : null;
+  const offerThreshold = offerThresholdSeconds(options.offerAtSeconds);
 
   let registered = 0;
   let flagged = 0;
@@ -435,7 +446,7 @@ export function summarizeWebinar(
     const didWatch = Boolean(row.first_watched_at);
     if (didWatch) watched += 1;
 
-    if (offerThreshold !== null && row.max_position_seconds >= offerThreshold) {
+    if (hasReachedOffer(row.max_position_seconds, offerThreshold)) {
       reachedOfferCount += 1;
     }
 
