@@ -1210,8 +1210,10 @@ describe("webinar sender name (Liz 12-16)", () => {
     vi.stubEnv("RESEND_API_KEY", "re_synthetic");
     vi.stubEnv("MEMBERS_FROM_EMAIL", "Booker Stock Club <support@send.robbooker.com>");
     const froms: string[] = [];
+    const replyTos: unknown[] = [];
     vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
       froms.push(JSON.parse(String(init?.body)).from);
+      replyTos.push(JSON.parse(String(init?.body)).reply_to);
       return new Response("{}", { status: 200 });
     });
     for (const k of WEBINAR_REMINDER_KEYS) {
@@ -1219,6 +1221,11 @@ describe("webinar sender name (Liz 12-16)", () => {
     }
     await resendMailer({ to: "a@example.test", subject: "S", text: "T", html: "H", tag: "member-welcome" });
     expect(froms).toEqual([...WEBINAR_REMINDER_KEYS.map(() => "Rob Booker <support@send.robbooker.com>"), "Booker Stock Club <support@send.robbooker.com>"]);
+    // The sending address cannot receive mail: every reply goes to support@robbooker.com (Liz, 12-16).
+    expect(replyTos).toEqual(froms.map(() => ["support@robbooker.com"]));
+    vi.stubEnv("MEMBERS_REPLY_TO", " help@example.test ");
+    await resendMailer({ to: "a@example.test", subject: "S", text: "T", html: "H", tag: "member-welcome" });
+    expect(replyTos.at(-1)).toEqual(["help@example.test"]);
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });

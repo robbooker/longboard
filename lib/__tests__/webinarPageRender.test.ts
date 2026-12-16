@@ -139,7 +139,7 @@ describe("WebinarPage render", () => {
 
   it("renders Time to be announced when timeLabel is null", () => {
     const html = decodeEntities(
-      renderToStaticMarkup(createElement(WebinarLanding, { config: NULL_TIME_CONFIG })),
+      renderToStaticMarkup(createElement(WebinarLanding, { config: NULL_TIME_CONFIG, now: new Date("2026-12-15T12:00:00Z") })),
     );
     expect(html).toContain("Time to be announced");
     expect(html).not.toContain("12:00 PM Eastern");
@@ -147,7 +147,7 @@ describe("WebinarPage render", () => {
 
   it("renders the configured timeLabel when provided", () => {
     const html = decodeEntities(
-      renderToStaticMarkup(createElement(WebinarLanding, { config: SET_TIME_CONFIG })),
+      renderToStaticMarkup(createElement(WebinarLanding, { config: SET_TIME_CONFIG, now: new Date("2026-12-15T12:00:00Z") })),
     );
     expect(html).toContain("12:00 PM Eastern");
     expect(html).not.toContain("Time to be announced");

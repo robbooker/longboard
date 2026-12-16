@@ -118,18 +118,22 @@ export function senderWithName(from: string, name: string | undefined): string {
 }
 export type Mailer = (mail: Mail) => Promise<{ ok: boolean; error?: string }>;
 
-/** Resend (RESEND_API_KEY), from MEMBERS_FROM_EMAIL. */
+/** Where replies go: the sending address cannot receive mail (Liz, 12-16). */
+export const DEFAULT_REPLY_TO = "support@robbooker.com";
+
+/** Resend (RESEND_API_KEY), from MEMBERS_FROM_EMAIL; replies to MEMBERS_REPLY_TO (default support@robbooker.com). */
 export const resendMailer: Mailer = async (mail) => {
   const apiKey = process.env.RESEND_API_KEY;
   const configuredFrom = process.env.MEMBERS_FROM_EMAIL;
   if (!apiKey || !configuredFrom) return { ok: false, error: "email_not_configured" };
   const from = senderWithName(configuredFrom, mail.fromName);
   const extraHeaders = mail.headers && Object.keys(mail.headers).length > 0 ? { headers: mail.headers } : {};
+  const replyTo = process.env.MEMBERS_REPLY_TO?.trim() || DEFAULT_REPLY_TO;
   try {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to: [mail.to], subject: mail.subject, text: mail.text, html: mail.html, tags: [{ name: "kind", value: mail.tag }], ...extraHeaders }),
+      body: JSON.stringify({ from, to: [mail.to], subject: mail.subject, text: mail.text, html: mail.html, reply_to: [replyTo], tags: [{ name: "kind", value: mail.tag }], ...extraHeaders }),
       signal: AbortSignal.timeout(8000),
     });
     return response.ok ? { ok: true } : { ok: false, error: `resend_${response.status}` };

@@ -1096,7 +1096,7 @@ describe("existing emails are unchanged", () => {
     });
   });
 
-  it("a mail without headers is sent to Resend exactly as before", async () => {
+  it("a mail without headers is sent to Resend exactly as before (plus the reply-to)", async () => {
     vi.stubEnv("RESEND_API_KEY", "re_synthetic");
     vi.stubEnv("MEMBERS_FROM_EMAIL", "Rob <webinar@example.test>");
     const raw: string[] = [];
@@ -1106,7 +1106,7 @@ describe("existing emails are unchanged", () => {
     });
     await resendMailer({ to: "a@example.test", subject: "S", text: "T", html: "H", tag: "webinar-reminder" });
     await resendMailer({ to: "a@example.test", subject: "S", text: "T", html: "H", tag: "webinar-reminder", headers: {} });
-    const before = '{"from":"Rob <webinar@example.test>","to":["a@example.test"],"subject":"S","text":"T","html":"H","tags":[{"name":"kind","value":"webinar-reminder"}]}';
+    const before = '{"from":"Rob <webinar@example.test>","to":["a@example.test"],"subject":"S","text":"T","html":"H","reply_to":["support@robbooker.com"],"tags":[{"name":"kind","value":"webinar-reminder"}]}';
     expect(raw).toEqual([before, before]);
   });
 });

@@ -319,8 +319,34 @@ describe("landing page around the close", () => {
   it("shows the sign-up form just before the close", () => {
     const html = decode(renderToStaticMarkup(createElement(WebinarLanding, { now: JUST_BEFORE })));
     expect(html).toContain('name="wb_hp"');
-    expect(html).toContain("Reserve my seat for Friday →");
+    expect(html).toContain("Get instant access →");
     expect(html).not.toContain("This briefing has ended");
+  });
+
+  it("before the premiere: the premiere date and seat wording", () => {
+    const html = decode(renderToStaticMarkup(createElement(WebinarLanding, { now: new Date("2026-12-18T16:59:00Z") })));
+    expect(html).toContain("LIMITED-TIME BRIEFING • PREMIERES FRIDAY, DECEMBER 18");
+    expect(html).toContain("Reserve my seat for Friday →");
+    expect(html).toContain("Save my free seat for Friday →");
+    expect(html).toContain("Free · Friday, December 18 · 12:00 PM Eastern");
+    expect(html).toContain("Join me this Friday, December 18, and see how");
+    expect(html).not.toContain("Watch now");
+  });
+
+  it("from the premiere on: Watch now, available through January 2, no date, no seat, no calendar (Liz, 12-16)", () => {
+    for (const now of [new Date("2026-12-18T17:00:00Z"), new Date("2026-12-29T12:00:00Z")]) {
+      const html = decode(renderToStaticMarkup(createElement(WebinarLanding, { now })));
+      expect(html).toContain("LIMITED-TIME BRIEFING • WATCH NOW • AVAILABLE THROUGH JANUARY 2");
+      expect(html).toContain("Free · Watch now · Available through January 2");
+      expect(html).toContain("Watch it now, and see how the Second Paycheck Protocol works");
+      expect(html).toContain("Get instant access →");
+      expect(html).toContain("Watch it free");
+      expect(html).toContain("Through January 2");
+      expect(html).not.toContain("PREMIERES");
+      expect(html).not.toContain("for Friday");
+      expect(html).not.toContain("December 18");
+      expect(html).not.toContain("Reserve");
+    }
   });
 
   it("shows only the calm ended line from the close on: no form, no countdown, no scarcity text", () => {
