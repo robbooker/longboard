@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import styles from "@/app/tv/tv.module.css";
 import { TV_EPISODES, TV_SEASON, TV_SERIES, TV_SERIES_PICTURE, type TvEpisode } from "@/content/tv/financialTomfoolery";
-import { attachStream, type StreamHandle } from "@/components/tv/attachStream";
+import { attachStream, preloadStreamPlayer, type StreamHandle } from "@/components/tv/attachStream";
 import { ChevronIcon, InfoIcon, PauseIcon, PlayIcon, ThumbIcon } from "@/components/tv/TvIcons";
 import {
   readTvStatsResponse,
@@ -60,6 +60,25 @@ function Row({ title, note, children, label }: { title: string; note?: string; l
   );
 }
 
+/**
+ * A write to the TV's API. Views and likes need the viewer cookie that GET /api/tv/stats hands
+ * out; when it is missing or unknown (401, e.g. the page loaded while the database was busy), get
+ * one from the stats once and try again.
+ */
+async function postTv(path: string, body: unknown): Promise<Response> {
+  const send = () =>
+    fetch(path, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const res = await send();
+  if (res.status !== 401) return res;
+  const fresh = await fetch("/api/tv/stats", { cache: "no-store", credentials: "same-origin" }).catch(() => null);
+  return fresh?.ok ? send() : res;
+}
+
 export default function TvHome({ initialSlug = null }: { initialSlug?: string | null }) {
   const [onTvHost, setOnTvHost] = useState(false);
   const [stats, setStats] = useState<TvStats | null>(null);
@@ -81,6 +100,10 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
   const videoRef = useRef<HTMLVideoElement>(null);
   const heroVideoRef = useRef<HTMLVideoElement>(null);
   const stream = useRef<{ slug: string; handle: StreamHandle } | null>(null);
+  /** The player being set up for a Play that is still waiting on it (a second Play waits on the same one). */
+  const pending = useRef<{ slug: string; done: Promise<void> } | null>(null);
+  /** Bumped whenever the player is torn down, so a setup that finishes afterwards is thrown away. */
+  const attachToken = useRef(0);
   const slugRef = useRef<string | null>(null);
   const previewWanted = useRef(true);
   const watch = useRef({ played: 0, lastTime: 0, lastSave: 0, viewSent: false });
@@ -164,6 +187,8 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
   );
 
   const stopStream = useCallback(() => {
+    attachToken.current++;
+    pending.current = null;
     stream.current?.handle.destroy();
     stream.current = null;
     setStarted(false);
@@ -187,6 +212,8 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
       slugRef.current = next;
       setSlug(next);
       pausePreview();
+      // Fetch the player now, so a Play right after starts within the tap.
+      preloadStreamPlayer(videoRef.current);
       const dialog = detailsRef.current;
       if (dialog && !dialog.open) dialog.showModal();
       setUrl(next);
@@ -205,20 +232,33 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
       const time = at === "resume" ? tvResumeAt(target.durationSeconds, positions[next]) : at;
       setStarted(true);
       setProblem(null);
+      const seekTo = (to: number) => {
+        watch.current.lastTime = to;
+        if (to <= 0 && video.currentTime === 0) return;
+        if (video.readyState >= 1) video.currentTime = to;
+        else video.addEventListener("loadedmetadata", () => (video.currentTime = to), { once: true });
+      };
       if (stream.current?.slug !== next) {
-        stream.current?.handle.destroy();
-        const fail = () => setProblem("This episode can’t play right now. Please try again in a minute.");
-        const handle = await attachStream(video, tvHlsUrl(target.streamUid), { onFatal: fail });
-        if (slugRef.current !== next) return handle.destroy();
-        stream.current = { slug: next, handle };
-        watch.current.lastTime = time;
-        if (time > 0) {
-          const seek = () => {
-            video.currentTime = time;
+        // One player per episode: a second Play while the first is still loading waits on it.
+        const owner = pending.current?.slug !== next;
+        if (owner) {
+          stream.current?.handle.destroy();
+          stream.current = null;
+          const token = ++attachToken.current;
+          const fail = () => {
+            if (token === attachToken.current) setProblem("This episode can’t play right now. Please try again in a minute.");
           };
-          if (video.readyState >= 1) seek();
-          else video.addEventListener("loadedmetadata", seek, { once: true });
+          const done = attachStream(video, tvHlsUrl(target.streamUid), { onFatal: fail }).then((handle) => {
+            if (token !== attachToken.current || slugRef.current !== next) return handle.destroy();
+            stream.current = { slug: next, handle };
+          });
+          pending.current = { slug: next, done };
         }
+        const waiting = pending.current!;
+        await waiting.done;
+        if (pending.current === waiting) pending.current = null;
+        if (stream.current?.slug !== next || slugRef.current !== next) return;
+        if (owner || at !== "resume") seekTo(time);
       } else if (at !== "resume" || video.ended) {
         video.currentTime = time;
         watch.current.lastTime = time;
@@ -255,12 +295,7 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
 
   const sendView = useCallback((viewed: string) => {
     if (!tvViewCounts(readTvViewedAt(viewed))) return;
-    fetch("/api/tv/view", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ slug: viewed }),
-    })
+    postTv("/api/tv/view", { slug: viewed })
       .then((res) => (res.ok ? res.json() : null))
       .then((json: { views?: unknown } | null) => {
         if (!json) return;
@@ -308,12 +343,7 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
     setReacting(true);
     setMineMap(own);
     try {
-      const res = await fetch("/api/tv/reaction", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ slug: target, reaction: next }),
-      });
+      const res = await postTv("/api/tv/reaction", { slug: target, reaction: next });
       const json = res.ok ? ((await res.json()) as { likes?: unknown }) : null;
       if (!json) throw new Error("reaction_failed");
       const likes = json.likes;

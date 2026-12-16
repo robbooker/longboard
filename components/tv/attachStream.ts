@@ -20,21 +20,49 @@ function nativeHls(video: HTMLVideoElement): boolean {
   return !!video.canPlayType(HLS_TYPE) && /Apple/.test(navigator.vendor || "");
 }
 
+/**
+ * The handle that last took each video element. A superseded handle (a second Play while the first
+ * was still loading) still shuts its own player down but leaves the element to the newer one.
+ */
+const owners = new WeakMap<HTMLVideoElement, object>();
+
 function playNatively(video: HTMLVideoElement, url: string): StreamHandle {
+  const token = {};
+  owners.set(video, token);
   video.src = url;
   return {
     destroy() {
+      if (owners.get(video) !== token) return;
+      owners.delete(video);
       video.removeAttribute("src");
       video.load();
     },
   };
 }
 
+let hlsModule: Promise<typeof import("hls.js")> | null = null;
+const loadHls = () => {
+  hlsModule ??= import("hls.js").catch((error) => {
+    hlsModule = null;
+    throw error;
+  });
+  return hlsModule;
+};
+
+/**
+ * Start fetching hls.js before the viewer presses Play (when the details box opens), so the later
+ * play() call follows the tap closely enough for the browser to allow sound.
+ */
+export function preloadStreamPlayer(video: HTMLVideoElement | null): void {
+  if (!video || nativeHls(video)) return;
+  loadHls().catch(() => {});
+}
+
 export async function attachStream(video: HTMLVideoElement, url: string, options: AttachOptions = {}): Promise<StreamHandle> {
   if (nativeHls(video)) return playNatively(video, url);
   let Hls: typeof import("hls.js").default;
   try {
-    Hls = (await import("hls.js")).default;
+    Hls = (await loadHls()).default;
   } catch {
     options.onFatal?.();
     return { destroy() {} };
@@ -62,13 +90,18 @@ export async function attachStream(video: HTMLVideoElement, url: string, options
     }
     options.onFatal?.();
   });
+  const token = {};
+  owners.set(video, token);
   hls.loadSource(url);
   hls.attachMedia(video);
   return {
     destroy() {
+      const current = owners.get(video) === token;
+      if (current) owners.delete(video);
+      // A superseded player: hls.js sees the element now plays another source and leaves it alone.
       hls.destroy();
       // hls.js leaves its media-source address on the element when the stream never opened.
-      if (video.getAttribute("src")) {
+      if (current && video.getAttribute("src")) {
         video.removeAttribute("src");
         video.load();
       }
