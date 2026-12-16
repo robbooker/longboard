@@ -5,7 +5,7 @@ import { bookerTitle } from "@/lib/bookerTitle";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
 import { accessHasEntitlement } from "@/lib/memberAccess";
-import { GAINERS_PATH, supabaseWelcomeStore, welcomeTokenState } from "@/lib/members/welcome";
+import { GAINERS_PATH, clubMembershipItems, supabaseWelcomeStore, welcomeTokenState } from "@/lib/members/welcome";
 import { gainersBody, gainersHead } from "@/lib/fonts/gainersFonts";
 export const dynamic = "force-dynamic";
 
@@ -36,5 +36,12 @@ export default async function ClubWelcomePage({ searchParams }: { searchParams: 
       state = "unavailable";
     }
   }
-  return <ClubWelcome token={state === "invalid" ? null : token} initialState={state} fontClass={`${gainersHead.variable} ${gainersBody.variable}`} />;
+  return (
+    <ClubWelcome
+      token={state === "invalid" ? null : token}
+      initialState={state}
+      fontClass={`${gainersHead.variable} ${gainersBody.variable}`}
+      items={clubMembershipItems()}
+    />
+  );
 }

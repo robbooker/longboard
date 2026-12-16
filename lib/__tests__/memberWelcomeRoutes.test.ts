@@ -120,8 +120,8 @@ describe("the webhook's welcome", () => {
     const paid = event("checkout.session.completed", checkout());
     expect((await deliver(paid)).body).toEqual({ received: true, status: "processed", outcome: "granted:active" });
     expect(outbox).toHaveLength(1);
-    expect(outbox[0]).toMatchObject({ to: ["bea@example.test"], subject: "Welcome to the Booker Stock Club", from: "Booker Stock Club <club@example.test>" });
-    expect(outbox[0].html).toContain(">Open the club chat</a>");
+    expect(outbox[0]).toMatchObject({ to: ["bea@example.test"], subject: "Welcome to the Booker Stock Club!", from: "Booker Stock Club <club@example.test>" });
+    expect(outbox[0].html).toContain(">Enter the Booker Stock Club &rarr;</a>");
     expect(bea()).toMatchObject({ welcome_status: "sent", welcome_kind: "club", welcome_attempts: 1 });
     // Stripe resends the same event.
     expect((await deliver(paid)).body.status).toBe("duplicate");
