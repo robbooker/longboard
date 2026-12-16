@@ -77,6 +77,29 @@ describe("middleware on tv.robbooker.com", () => {
     expect(updateSession).not.toHaveBeenCalled();
   });
 
+  it("members only (TV_AUDIENCE=members): every page goes to the same place on chat.robbooker.com/tv", async () => {
+    expect(tvHostRoute("/", "?x=1", "members")).toEqual({ kind: "redirect", location: "https://chat.robbooker.com/tv?x=1" });
+    expect(tvHostRoute("/e/jacob-little", "", "members")).toEqual({ kind: "redirect", location: "https://chat.robbooker.com/tv/e/jacob-little" });
+    expect(tvHostRoute("/tv/e/jacob-little", "", "members")).toEqual({ kind: "redirect", location: "https://chat.robbooker.com/tv/e/jacob-little" });
+    expect(tvHostRoute("/chat", "", "members")).toEqual({ kind: "redirect", location: "https://chat.robbooker.com/chat" });
+    expect(tvHostRoute("/_next/static/x.js", "", "members")).toEqual({ kind: "pass" });
+    expect(tvHostRoute("/robots.txt", "", "members")).toEqual({ kind: "robots" });
+    const before = process.env.TV_AUDIENCE;
+    process.env.TV_AUDIENCE = "members";
+    try {
+      vi.mocked(updateSession).mockClear();
+      const home = await middleware(req("/"));
+      expect(home.status).toBe(307);
+      expect(home.headers.get("location")).toBe("https://chat.robbooker.com/tv");
+      const ep = await middleware(req("/e/jesse-livermore"));
+      expect(ep.headers.get("location")).toBe("https://chat.robbooker.com/tv/e/jesse-livermore");
+      expect(updateSession).not.toHaveBeenCalled();
+    } finally {
+      if (before === undefined) delete process.env.TV_AUDIENCE;
+      else process.env.TV_AUDIENCE = before;
+    }
+  });
+
   it("leaves other hosts to the sign-in check as before", async () => {
     vi.mocked(updateSession).mockClear();
     const res = await middleware(req("/admin/members", "www.longboardai.com"));

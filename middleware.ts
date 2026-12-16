@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
-import { isTvHost, tvHostRoute, TV_ROBOTS_TXT } from "@/lib/tv/host";
+import { isTvHost, tvAudience, tvHostRoute, TV_ROBOTS_TXT } from "@/lib/tv/host";
 
 /** Rob Booker TV's own domain: only the TV (see lib/tv/host.ts). */
 function tvHostResponse(request: NextRequest): NextResponse {
   const { pathname, search } = request.nextUrl;
-  const route = tvHostRoute(pathname, search);
+  // TV_AUDIENCE=members: the pages are only at chat.robbooker.com/tv (the sign-in lives there).
+  const route = tvHostRoute(pathname, search, tvAudience());
   switch (route.kind) {
     case "pass":
       return NextResponse.next();

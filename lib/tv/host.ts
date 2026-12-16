@@ -20,6 +20,13 @@ export function isTvHost(host: string | null | undefined): boolean {
   return hostname(host) === TV_HOST;
 }
 
+export type TvAudience = "public" | "members";
+
+/** TV_AUDIENCE=members: signed-in chat members only. Anything else (or unset): everyone. */
+export function tvAudience(env: Readonly<Record<string, string | undefined>> = process.env): TvAudience {
+  return String(env.TV_AUDIENCE ?? "").trim().toLowerCase() === "members" ? "members" : "public";
+}
+
 export type TvHostRoute =
   | { kind: "pass" }
   | { kind: "rewrite"; pathname: string }
@@ -27,11 +34,20 @@ export type TvHostRoute =
   | { kind: "robots" }
   | { kind: "not_found" };
 
-/** What a request on tv.robbooker.com becomes. `search` is the query string with its "?" (or ""). */
-export function tvHostRoute(pathname: string, search = ""): TvHostRoute {
+/**
+ * What a request on tv.robbooker.com becomes. `search` is the query string with its "?" (or "").
+ * Members only (TV_AUDIENCE=members): the chat's sign-in cookie belongs to chat.robbooker.com alone,
+ * so the TV cannot see a member here; every page goes to the same place under chat.robbooker.com/tv.
+ */
+export function tvHostRoute(pathname: string, search = "", audience: TvAudience = "public"): TvHostRoute {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   // Next's own files, the site icon, the TV's API and the watch-only CSP reports.
   if (path.startsWith("/_next/") || path === "/favicon.ico" || path === "/icon.svg") return { kind: "pass" };
+  if (audience === "members") {
+    if (path === "/robots.txt") return { kind: "robots" };
+    const short = path === "/" ? TV_BASE_PATH : /^\/e\/[^/]+$/.test(path) ? `${TV_BASE_PATH}${path}` : path;
+    return { kind: "redirect", location: `${TV_CHAT_ORIGIN}${short}${search}` };
+  }
   if (path === "/api/tv" || path.startsWith("/api/tv/") || path === "/api/csp-report") return { kind: "pass" };
   if (path === "/api" || path.startsWith("/api/")) return { kind: "not_found" };
   if (path === "/robots.txt") return { kind: "robots" };
