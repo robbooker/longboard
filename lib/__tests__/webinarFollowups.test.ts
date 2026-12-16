@@ -385,7 +385,7 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     }
   });
 
-  it("the four no-show emails are Liz's final copy (copy-seq01-no-show.md, emails 01, 02, 10, 11); the rest are placeholders; no em dashes", () => {
+  it("the four no-show emails are Liz's final copy (copy-seq01-no-show.md, emails 01, 02, 10, 11); no drafts left; no em dashes", () => {
     const noShow = WEBINAR_FOLLOWUPS.filter((d) => d.key.startsWith("no_show_"));
     expect(noShow.map((d) => [d.key, d.label, d.subject, d.preview])).toEqual([
       ["no_show_1", "No-show 01: Friday evening", "I left it up for you.", "In case you missed today's briefing."],
@@ -424,8 +424,8 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
         for (const p of d.body) expect(liz).toContain(`\n${p}\n`);
       }
     }
-    const FINAL = ["no_show_", "left_early_", "reached_offer_", "clicked_offer_"];
-    for (const d of WEBINAR_FOLLOWUPS.filter((x) => !FINAL.some((f) => x.key.startsWith(f)))) expect(isDraftFollowup(d)).toBe(true);
+    // All seventeen are Liz's final copy (the deadline email arrived last, 12-16).
+    for (const d of WEBINAR_FOLLOWUPS) expect(isDraftFollowup(d)).toBe(false);
     for (const d of WEBINAR_FOLLOWUPS) expect(JSON.stringify(d)).not.toContain("\u2014");
   });
 
@@ -1823,14 +1823,16 @@ describe("GET /api/cron/webinar-followups", () => {
     expect(fake.tables.webinar_followup_sends ?? []).toHaveLength(0);
   });
 
-  it("switched on: the [DRAFT] deadline email is refused on Jan 1 (nobody claimed, and it says why)", async () => {
+  it("switched on: Liz's Jan 1 deadline email goes to a no-show, once", async () => {
     const { fake, outbox } = setup("2027-01-01T15:05:00Z", [person({ first_name: "Nia" })]);
     vi.stubEnv("WEBINAR_FOLLOWUPS", "on");
     const body = await (await cron()).json();
-    expect(body).toMatchObject({ ok: true, sending: true, dry: false, sent: 0, refused: 1 });
-    expect(body.notes.join(" ")).toMatch(/DRAFT/);
-    expect(outbox).toHaveLength(0);
-    expect(fake.tables.webinar_followup_sends ?? []).toHaveLength(0);
+    expect(body).toMatchObject({ ok: true, sending: true, dry: false, sent: 1, refused: 0 });
+    expect(outbox.map((m) => (m as { subject: string }).subject)).toEqual(["Here's to a wonderful 2027."]);
+    expect(fake.tables.webinar_followup_sends ?? []).toHaveLength(1);
+    const again = await (await cron()).json();
+    expect(again).toMatchObject({ sent: 0 });
+    expect(outbox).toHaveLength(1);
   });
 
   it("switched on: Liz's no-show email (final copy) goes to a no-show, with the tagged personal link and no greeting", async () => {
@@ -1924,8 +1926,8 @@ describe("GET /api/admin/webinar/followups/preview", () => {
     }
     expect(WEBINAR_FOLLOWUPS).toHaveLength(17);
     const text = await (await preview("?email=deadline_jan1&format=text")).text();
-    expect(text).toMatch(/^Subject: \[DRAFT\] /);
-    expect(text).toMatch(new RegExp(`Watch the briefing: https://\\S+/webinar/w/${"0".repeat(64)}`));
+    expect(text).toMatch(/^Subject: Here's to a wonderful 2027\./);
+    expect(text).toMatch(new RegExp(`Watch the presentation \u2192?: https://\\S+/webinar/w/${"0".repeat(64)}`));
     expect(text).not.toContain("buy.stripe.com");
   });
 });
@@ -2012,7 +2014,7 @@ describe("admin email numbers", () => {
     expect(raw).not.toContain(p.watch_token);
     const body = JSON.parse(raw) as { emails: WebinarEmailMetrics; rows: unknown[] };
     expect(body.emails.emails.find((e) => e.key === "no_show_1")).toMatchObject({ failed: 1, state: "open", blocked: null, draft: false });
-    expect(body.emails.emails.find((e) => e.key === "deadline_jan1")).toMatchObject({ blocked: "draft", draft: true });
+    expect(body.emails.emails.find((e) => e.key === "deadline_jan1")).toMatchObject({ blocked: null, draft: false });
     expect(body.emails.emails.filter((e) => e.kind === "followup").map((e) => e.key)).toEqual(WEBINAR_FOLLOWUPS.map((d) => d.key));
     expect(body.emails).toMatchObject({ maxPerPerson: 5, atLimit: 0, limits: { maxPerPerson: 5, perDay: 1, clickedOfferExtra: 1, quietStartHourEt: 21, quietEndHourEt: 8, triggerDelayMinutes: 60 } });
     expect(body.emails.people[p.id]).toEqual({ sent: ["day_before"], failed: ["no_show_1"] });
@@ -2043,7 +2045,7 @@ describe("admin email numbers", () => {
     expect(limitText).toContain("Limits: at most 5 follow-ups per person (plus the deadline email; the clicked-offer first email may go 1 over, once)");
     expect(limitText).toContain("at most one per day (Eastern); none from 9 PM to 8 AM Eastern.");
     expect(limitText).toContain("A group's first email also goes about 60 minutes after someone moves up into it and stops watching.");
-    expect(html).toContain("Draft, held");
+    expect(html).not.toContain("Draft, held");
     expect(html).toContain("Sending now");
     expect(html).toContain("Members before the start (skipped)");
     expect(html).toContain("The offer time is not set");

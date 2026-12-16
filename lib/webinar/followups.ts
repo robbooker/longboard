@@ -501,16 +501,26 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  draft(
-    "Last chance (deadline)",
-    "Last chance",
-    "The briefing closes after January 2.",
-    "Liz's last-chance note before the deadline, for everyone who did not buy (no-show, left early, reached the offer, clicked the offer)",
-    {
-      key: "deadline_jan1",
-      segments: ["no_show", "left_early", "reached_offer", "clicked_offer"],
-      sendAtIso: "2027-01-01T15:00:00Z", // Friday January 1, 10:00 AM Eastern (the briefing closes after January 2)
-      deadline: true,
-    },
-  ),
+  // Liz's Email 07 (copy-07-deadline.md), final copy: the shared last-chance email.
+  {
+    key: "deadline_jan1",
+    label: "Deadline 07: Jan 1 (everyone who did not buy)",
+    segments: ["no_show", "left_early", "reached_offer", "clicked_offer"],
+    sendAtIso: "2027-01-01T15:00:00Z", // Friday January 1, 10:00 AM Eastern (the briefing closes after January 2)
+    deadline: true,
+    subject: "Here's to a wonderful 2027.",
+    preview: "And a quick note before tomorrow.",
+    greeting: "",
+    body: [
+      "Happy New Year!",
+      "I hope you do more of the things you love this year and spend more time with the people you love.",
+      "And if trading is one of those things, I hope I can be a little part of that.",
+      "I'm taking down **The \"Second Paycheck\" Protocol** tomorrow, January 2.",
+      "Here's your link.",
+    ],
+    buttonLabel: "Watch the presentation →",
+    buttonTarget: "briefing",
+    afterButton: [],
+    signOff: LIZ_SIGN_OFF,
+  },
 ];
