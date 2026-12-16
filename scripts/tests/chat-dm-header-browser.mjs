@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 const base='http://localhost:3272',nav='nav[aria-label="Chat rooms"]',pane='section[aria-label="Private conversation"]';
 const browser=await puppeteer.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
 const clickText=async(p,text)=>{for(const b of await p.$$('button'))if(await b.evaluate((e,t)=>e.textContent.trim()===t,text)){await b.click();return;}throw Error(text);};
+// The DM header's back arrow closes the DM; below 1100px it opens the room navigation, where LB is picked.
+async function backToRoom(p){const back='header[data-dm="true"] button[aria-label="Back to all chats"]';assert.equal(await p.$eval(back,e=>e.textContent.includes('LB')),false,'the back arrow has no room name');await p.click(back);if(await p.evaluate(()=>matchMedia('(max-width: 1099px)').matches)){const main='nav[aria-label="Chat rooms"] a[href="/chat?room=main"],nav[aria-label="Chat rooms"] a[href="/chat?room=main&popout=1"]';await p.waitForFunction(()=>{const n=document.querySelector('#chat-room-navigation');return n&&n.getBoundingClientRect().width>0&&n.contains(document.activeElement);});await p.waitForSelector(main,{visible:true});await p.click(main);}await p.waitForSelector('textarea[aria-label="Message LB"]',{visible:true});}
 async function select(p){if(await p.$eval(nav,e=>getComputedStyle(e).display==='none'))await p.click('button[aria-label="Open room navigation"]');await p.waitForSelector(`${nav} button[data-active]`,{visible:true});for(const b of await p.$$(`${nav} button[data-active]`))if(await b.evaluate(e=>e.textContent.includes('Bob'))){await b.click();break;}await p.waitForSelector('header[data-dm="true"]');}
 try{for(const [width,popout] of [[1440,false],[390,false],[320,true]]){
  console.log('Testing viewport',width);const context=await browser.createBrowserContext(),p=await context.newPage();await p.setViewport({width,height:900});
@@ -20,7 +22,7 @@ try{for(const [width,popout] of [[1440,false],[390,false],[320,true]]){
  await p.screenshot({path:`/tmp/dm-header-settings-${width}.png`});
  /* SIDEBAR-REST: DM settings are the conversation's info sheet now, on every width. */await p.click('button[aria-label="Close conversation info"]');await p.waitForFunction(()=>!document.querySelector('[role=dialog][aria-label="Conversation info"]'));
  await p.click('button[aria-label^="Chat notifications"]');await p.waitForSelector('section[aria-label="Chat notifications"]');await p.keyboard.press('Escape');
- console.log('back',width);await p.click('button[aria-label="Back to LB room"]');await p.waitForSelector('textarea[aria-label="Message LB"]',{visible:true});assert.equal(await p.$eval('textarea[aria-label="Message LB"]',e=>e.value),'Room draft stays');
+ console.log('back',width);await backToRoom(p);assert.equal(await p.$eval('textarea[aria-label="Message LB"]',e=>e.value),'Room draft stays');
  console.log('select',width);await select(p);console.log('selected',width);await p.click('button[aria-label="Search chat"]');await p.waitForSelector('header[data-dm="false"]');
  await context.close();
 }console.log('PASS compact single header at1440/390/320popout, request acceptance, menu-only sound access/test, bell, search and back navigation with preserved room draft');}finally{await browser.close();}

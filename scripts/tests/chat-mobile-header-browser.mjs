@@ -18,13 +18,19 @@ try {
   await page.click('button[aria-label="Close chat notifications"]');
   await page.click('button[aria-label="Open room navigation"]');await page.waitForSelector(`${nav} ${inbox}`,{visible:true});
   await page.click(`${nav} ${inbox}`);await page.waitForSelector('section[aria-label="Private conversation"]',{visible:true});
-  await page.click('header[data-dm="true"] button[aria-label="Back to LB room"]');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Open room navigation');
+  const back='header[data-dm="true"] button[aria-label="Back to all chats"]';assert.equal(await page.$eval(back,e=>e.textContent.trim()),'←','the back arrow shows only the arrow');
+  const tap=await page.$eval(back,e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44;});assert.ok(tap,'the back arrow keeps a 44px tap target');
+  // Below 1100px the back arrow goes to the list of rooms: the navigation opens and takes focus.
+  await page.click(back);await page.waitForFunction(()=>{const n=document.querySelector('#chat-room-navigation');return n&&n.getBoundingClientRect().width>0&&n.contains(document.activeElement);});
+  await page.waitForFunction(()=>!document.querySelector('header[data-dm="true"]'));// the DM closed
+  // Closing the navigation puts focus on its opener.
+  await page.evaluate(()=>[...document.querySelectorAll('#chat-room-navigation button')].find(b=>b.textContent.includes('Back to chat')).click());await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Open room navigation');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  }
  await page.setViewport({width:390,height:844});await page.screenshot({path:'/tmp/mobile-header-compact.png'});
  await page.click('button[aria-label="Open room navigation"]');await page.screenshot({path:'/tmp/mobile-header-nav.png'});
  await page.click(`${nav} ${inbox}`);await page.waitForSelector('section[aria-label="Private conversation"]',{visible:true});
  await page.setViewport({width:1440,height:900});await page.waitForSelector('section[aria-label="Private conversation"]',{visible:true});assert.equal(await page.$(feature),null);assert.ok(await page.$('header button[aria-label^="Chat notifications"][aria-label$="product updates"]'));assert.equal(await page.$('dialog[open]'),null);
- await page.setViewport({width:390,height:844});await page.waitForSelector('section[aria-label="Private conversation"]',{visible:true});await page.click('header[data-dm="true"] button[aria-label="Back to LB room"]');
+ await page.setViewport({width:390,height:844});await page.waitForSelector('section[aria-label="Private conversation"]',{visible:true});await page.click('header[data-dm="true"] button[aria-label="Back to all chats"]');await page.waitForSelector('#chat-room-navigation',{visible:true});
  assert.deepEqual(errors,[]);console.log('PASS mobile header/nav placement, notifications panel bounds, main-area DM, close focus, desktop relocation, resize with DM open, no overflow/runtime errors.');
 } finally {await browser.close();}

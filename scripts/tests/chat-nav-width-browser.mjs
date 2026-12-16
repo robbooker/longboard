@@ -7,8 +7,8 @@ try{
  await page.goto('http://localhost:3214/login?next=%2Fchat');await page.waitForSelector('#li-email');await page.reload({waitUntil:'networkidle0'});await page.type('#li-email','alice@example.test');await page.type('#li-password','demo-only');await page.click('button[type="submit"]');await page.waitForSelector(room);await page.waitForSelector(`${nav} button[data-active]`);
  const clickText=async(scope,text)=>page.evaluate(({scope,text})=>[...document.querySelectorAll(scope+' button')].find(b=>b.textContent.trim()===text).click(),{scope,text});
  const open=async()=>{if(await page.$eval(nav,e=>getComputedStyle(e).display==='none'))await page.click('button[aria-label="Open room navigation"]');await page.waitForSelector(nav,{visible:true});};
- // A DM shows "← LB" (Back to LB room) where the phone nav arrow was.
- const returnRoom=async()=>{const back=await page.$('header[data-dm="true"] button[aria-label="Back to LB room"]');if(back&&await page.$eval(nav,e=>getComputedStyle(e).display==='none')){await back.click();await page.waitForSelector(room,{visible:true});return;}await open();await page.click(`${nav} a[href="/chat?room=main"]`);await page.waitForSelector(room,{visible:true});};
+ // A DM shows a back arrow (Back to all chats) where the phone nav arrow was; with the sidebar hidden it opens the room navigation.
+ const returnRoom=async()=>{const back=await page.$('header[data-dm="true"] button[aria-label="Back to all chats"]');if(back&&await page.$eval(nav,e=>getComputedStyle(e).display==='none')){await back.click();await page.waitForSelector(nav,{visible:true});}else await open();await page.click(`${nav} a[href="/chat?room=main"]`);await page.waitForSelector(room,{visible:true});};
  await page.type(room,'Room draft survives nav width changes');
  await page.click(`${nav} button[data-active]`);await page.waitForSelector(dm,{visible:true});if(await page.$eval(dm,e=>e.textContent.includes('Accept this request')))await clickText(dm,'Accept request');await page.waitForSelector('#dm-body',{visible:true});await page.type('#dm-body','DM draft survives nav width changes');await returnRoom();
  async function stress(){await page.$eval(nav,e=>{
