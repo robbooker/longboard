@@ -21,6 +21,11 @@ import {
   isWebinarFollowupsEnabled,
   followupEasternDay,
   FOLLOWUP_WATCHING_SKIP_MS,
+  FOLLOWUP_TRIGGER_DELAY_MS,
+  FOLLOWUP_TRIGGER_VALID_MS,
+  decideFollowup,
+  isFollowupQuietHours,
+  triggerDueAtMs,
   lastWatchActivityMs,
   personAtFollowupLimit,
   runWebinarFollowups,
@@ -32,7 +37,16 @@ import {
   type RunWebinarFollowupsDeps,
   type WebinarFollowupStore,
 } from "@/lib/webinar/followupEngine";
-import { WEBINAR_FOLLOWUPS, WEBINAR_FOLLOWUP_MAX_PER_PERSON, type WebinarFollowupDefinition } from "@/lib/webinar/followups";
+import {
+  FOLLOWUP_CLICKED_OFFER_EXTRA,
+  FOLLOWUP_MAX_PER_DAY,
+  FOLLOWUP_QUIET_END_HOUR_ET,
+  FOLLOWUP_QUIET_START_HOUR_ET,
+  FOLLOWUP_TRIGGER_DELAY_MINUTES,
+  WEBINAR_FOLLOWUPS,
+  WEBINAR_FOLLOWUP_MAX_PER_PERSON,
+  type WebinarFollowupDefinition,
+} from "@/lib/webinar/followups";
 import { buildWebinarConfirmationEmail } from "@/lib/webinar/register";
 import { WEBINAR_REMINDER_KEYS, buildWebinarReminderEmail } from "@/lib/webinar/reminders";
 import { SECOND_PAYCHECK_WEBINAR } from "@/lib/webinar/secondPaycheck";
@@ -136,7 +150,7 @@ function def(overrides: Partial<WebinarFollowupDefinition> = {}): WebinarFollowu
 
 /** In-memory store with the same claim rule as the table's primary key. */
 function memoryStore(people: FollowupPerson[], purchases: Record<string, string[]> = {}) {
-  const sends = new Map<string, { status: "sent" | "failed"; error: string | null }>();
+  const sends = new Map<string, { status: "sent" | "failed"; error: string | null; sentAt?: string }>();
   const counters = { loads: 0, claims: 0 };
   const store: WebinarFollowupStore = {
     async loadPeople() {
@@ -149,14 +163,14 @@ function memoryStore(people: FollowupPerson[], purchases: Record<string, string[
     async loadReceived(ids) {
       const wanted = new Set(ids);
       return [...sends.entries()]
-        .map(([k, row]) => ({ registrationId: k.split("|")[0], emailKey: k.split("|")[1], status: row.status }))
+        .map(([k, row]) => ({ registrationId: k.split("|")[0], emailKey: k.split("|")[1], status: row.status, sentAt: row.sentAt ?? null }))
         .filter((row) => wanted.has(row.registrationId));
     },
-    async claimSend(id, key) {
+    async claimSend(id, key, sentAtIso) {
       counters.claims += 1;
       const k = `${id}|${key}`;
       if (sends.has(k)) return false;
-      sends.set(k, { status: "sent", error: null });
+      sends.set(k, { status: "sent", error: null, sentAt: sentAtIso });
       return true;
     },
     async markSendFailed(id, key, error) {
@@ -285,38 +299,62 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     for (const d of WEBINAR_FOLLOWUPS) if (d.segments.includes("bought")) expect(d.buttonTarget).toBe("briefing");
   });
 
-  it("is Liz's approved plan: exactly these nine, in send order, each to one group, every button to the briefing", () => {
-    expect(WEBINAR_FOLLOWUPS.map((d) => [d.key, d.label, d.segments.join(","), d.sendAtIso])).toEqual([
-      ["no_show_1", "No-show: Friday afternoon", "no_show", "2026-12-18T21:00:00Z"],
-      ["left_early_1", "Left early: Friday evening", "left_early", "2026-12-18T23:00:00Z"],
-      ["reached_offer_1", "Reached offer: Friday evening", "reached_offer", "2026-12-18T23:00:00Z"],
-      ["clicked_offer_1", "Clicked offer: Friday evening", "clicked_offer", "2026-12-18T23:00:00Z"],
-      ["no_show_2", "No-show: Saturday morning", "no_show", "2026-12-19T15:00:00Z"],
-      ["clicked_offer_2", "Clicked offer: Saturday", "clicked_offer", "2026-12-19T15:00:00Z"],
-      ["left_early_2", "Left early: Sunday", "left_early", "2026-12-20T15:00:00Z"],
-      ["reached_offer_2", "Reached offer: Sunday", "reached_offer", "2026-12-20T15:00:00Z"],
-      ["reached_offer_last", "Last chance (deadline)", "reached_offer,clicked_offer", "2027-01-01T15:00:00Z"],
+  it("is Liz's approved v2 plan: these seventeen, in send order, every button to the briefing", () => {
+    expect(WEBINAR_FOLLOWUPS.map((d) => [d.key, d.segments.join(","), d.sendAtIso, Boolean(d.trigger), Boolean(d.deadline)])).toEqual([
+      ["no_show_1", "no_show", "2026-12-18T23:00:00Z", false, false],
+      ["left_early_1", "left_early", "2026-12-18T23:00:00Z", true, false],
+      ["reached_offer_1", "reached_offer", "2026-12-18T23:00:00Z", true, false],
+      ["clicked_offer_1", "clicked_offer", "2026-12-18T23:00:00Z", true, false],
+      ["no_show_2", "no_show", "2026-12-19T15:00:00Z", false, false],
+      ["clicked_offer_2", "clicked_offer", "2026-12-19T15:00:00Z", false, false],
+      ["left_early_2", "left_early", "2026-12-20T15:00:00Z", false, false],
+      ["reached_offer_2", "reached_offer", "2026-12-20T15:00:00Z", false, false],
+      ["no_show_3", "no_show", "2026-12-22T15:00:00Z", false, false],
+      ["left_early_3", "left_early", "2026-12-22T15:00:00Z", false, false],
+      ["reached_offer_3", "reached_offer", "2026-12-22T15:00:00Z", false, false],
+      ["clicked_offer_3", "clicked_offer", "2026-12-22T15:00:00Z", false, false],
+      ["no_show_4", "no_show", "2026-12-28T15:00:00Z", false, false],
+      ["left_early_4", "left_early", "2026-12-28T15:00:00Z", false, false],
+      ["reached_offer_4", "reached_offer", "2026-12-28T15:00:00Z", false, false],
+      ["clicked_offer_4", "clicked_offer", "2026-12-28T15:00:00Z", false, false],
+      ["deadline_jan1", "no_show,left_early,reached_offer,clicked_offer", "2027-01-01T15:00:00Z", false, true],
     ]);
-    expect(WEBINAR_FOLLOWUPS.filter((d) => d.deadline).map((d) => d.key)).toEqual(["reached_offer_last"]);
+    expect(WEBINAR_FOLLOWUPS.filter((d) => d.overCapOnce).map((d) => d.key)).toEqual(["clicked_offer_1"]);
     for (const d of WEBINAR_FOLLOWUPS) {
       expect(d.buttonTarget).toBe("briefing");
-      expect(d.buttonLabel).toBe("Watch the briefing");
+      expect(d.buttonLabel.trim().length).toBeGreaterThan(0);
       expect(d.segments).not.toContain("bought");
     }
+  });
+
+  it("each group that can be moved into has exactly one first (triggered) email, for that group only; no-show has none", () => {
+    for (const group of ["left_early", "reached_offer", "clicked_offer"] as const) {
+      const firsts = WEBINAR_FOLLOWUPS.filter((d) => d.trigger && d.segments.includes(group));
+      expect(firsts.map((d) => d.segments)).toEqual([[group]]);
+      // It is the group's earliest email.
+      const groupEmails = WEBINAR_FOLLOWUPS.filter((d) => !d.deadline && d.segments.includes(group));
+      expect(Math.min(...groupEmails.map((d) => Date.parse(d.sendAtIso)))).toBe(Date.parse(firsts[0].sendAtIso));
+    }
+    expect(WEBINAR_FOLLOWUPS.filter((d) => d.trigger && d.segments.includes("no_show"))).toEqual([]);
+    expect(WEBINAR_FOLLOWUPS.filter((d) => d.trigger && d.deadline)).toEqual([]);
   });
 
   it("the send times are the planned Eastern times (noon premiere, 90 minutes)", () => {
     const eastern = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     const at = (key: string) => eastern.format(new Date(WEBINAR_FOLLOWUPS.find((d) => d.key === key)!.sendAtIso));
     expect(eastern.format(new Date(SECOND_PAYCHECK_WEBINAR.startsAtIso!))).toBe("Fri, Dec 18, 12:00 PM");
-    expect(at("no_show_1")).toBe("Fri, Dec 18, 4:00 PM");
-    expect(at("no_show_2")).toBe("Sat, Dec 19, 10:00 AM");
-    for (const k of ["left_early_1", "reached_offer_1", "clicked_offer_1"]) expect(at(k)).toBe("Fri, Dec 18, 6:00 PM");
-    expect(at("clicked_offer_2")).toBe("Sat, Dec 19, 10:00 AM");
+    for (const k of ["no_show_1", "left_early_1", "reached_offer_1", "clicked_offer_1"]) expect(at(k)).toBe("Fri, Dec 18, 6:00 PM");
+    for (const k of ["no_show_2", "clicked_offer_2"]) expect(at(k)).toBe("Sat, Dec 19, 10:00 AM");
     for (const k of ["left_early_2", "reached_offer_2"]) expect(at(k)).toBe("Sun, Dec 20, 10:00 AM");
-    expect(at("reached_offer_last")).toBe("Fri, Jan 1, 10:00 AM");
-    // Every email opens after the briefing has ended (90 minutes after the start).
-    for (const d of WEBINAR_FOLLOWUPS) expect(Date.parse(d.sendAtIso)).toBeGreaterThanOrEqual(START_MS + 90 * 60_000);
+    for (const k of ["no_show_3", "left_early_3"]) expect(at(k)).toBe("Tue, Dec 22, 10:00 AM");
+    for (const k of ["no_show_4", "left_early_4"]) expect(at(k)).toBe("Mon, Dec 28, 10:00 AM");
+    expect(at("deadline_jan1")).toBe("Fri, Jan 1, 10:00 AM");
+    // Every email opens after the briefing has ended (90 minutes after the start), outside quiet hours, before the close.
+    for (const d of WEBINAR_FOLLOWUPS) {
+      expect(Date.parse(d.sendAtIso)).toBeGreaterThanOrEqual(START_MS + 90 * 60_000);
+      expect(isFollowupQuietHours(Date.parse(d.sendAtIso))).toBe(false);
+      expect(Date.parse(d.sendAtIso)).toBeLessThan(Date.parse(SECOND_PAYCHECK_WEBINAR.closesAtIso!));
+    }
   });
 
   it("is in schedule order, and no group gets two emails on the same Eastern day", () => {
@@ -332,16 +370,178 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     }
   });
 
-  it("caps every person at 3 follow-ups", () => {
-    expect(WEBINAR_FOLLOWUP_MAX_PER_PERSON).toBe(3);
+  it("the settings are plain numbers at the top of followups.ts", () => {
+    expect(WEBINAR_FOLLOWUP_MAX_PER_PERSON).toBe(5);
+    expect(FOLLOWUP_MAX_PER_DAY).toBe(1);
+    expect(FOLLOWUP_CLICKED_OFFER_EXTRA).toBe(1);
+    expect([FOLLOWUP_QUIET_START_HOUR_ET, FOLLOWUP_QUIET_END_HOUR_ET]).toEqual([21, 8]);
+    expect(FOLLOWUP_TRIGGER_DELAY_MINUTES).toBe(60);
+    expect(FOLLOWUP_TRIGGER_DELAY_MS).toBe(HOUR);
+    expect(FOLLOWUP_TRIGGER_VALID_MS).toBe(48 * HOUR);
+    const source = readFileSync(path.join(process.cwd(), "lib/webinar/followups.ts"), "utf8");
+    const settings = source.slice(0, source.indexOf("export type WebinarFollowupButtonTarget"));
+    for (const name of ["FOLLOWUP_QUIET_START_HOUR_ET", "FOLLOWUP_QUIET_END_HOUR_ET", "FOLLOWUP_TRIGGER_DELAY_MINUTES", "FOLLOWUP_MAX_PER_DAY", "WEBINAR_FOLLOWUP_MAX_PER_PERSON", "FOLLOWUP_CLICKED_OFFER_EXTRA"]) {
+      expect(settings).toMatch(new RegExp(`export const ${name} = \\d+;`));
+    }
   });
 
-  it("is all placeholders until Liz's copy is in, and has no em dashes", () => {
-    for (const d of WEBINAR_FOLLOWUPS) {
-      expect(isDraftFollowup(d)).toBe(true);
-      const words = JSON.stringify(d);
-      expect(words).not.toContain("\u2014");
+  it("the four no-show emails are Liz's final copy (copy-seq01-no-show.md, emails 01, 02, 10, 11); no drafts left; no em dashes", () => {
+    const noShow = WEBINAR_FOLLOWUPS.filter((d) => d.key.startsWith("no_show_"));
+    expect(noShow.map((d) => [d.key, d.label, d.subject, d.preview])).toEqual([
+      ["no_show_1", "No-show 01: Friday evening", "I left it up for you.", "In case you missed today's briefing."],
+      ["no_show_2", "No-show 02: Saturday morning", "I don't want to trade all day.", "And I don't think you need to, either."],
+      ["no_show_3", "No-show 10: Tuesday Dec 22", "AI can't do everything.", "But it's changing an awful lot of things."],
+      ["no_show_4", "No-show 11: Monday Dec 28", "What would you do with an extra paycheck?", "I've been thinking about this a lot lately."],
+    ]);
+    for (const d of noShow) {
+      expect(isDraftFollowup(d)).toBe(false);
+      expect(d.greeting).toBe("");
+      expect(d.buttonLabel).toBe("Watch the briefing →");
+      expect(d.buttonTarget).toBe("briefing");
+      expect(d.afterButton).toEqual([]);
+      expect(d.signOff).toBe("I love the heck out of you,\nRob");
+      expect(d.body.filter((p) => p.includes('**The "Second Paycheck" Protocol.**'))).toHaveLength(1);
     }
+    expect(noShow[0].body).toEqual([
+      "The biggest firms on Wall Street have billions of dollars and some of the fastest computers in the world.",
+      "And there are stocks they have a hard time trading precisely because they have so much money.",
+      'That\'s what I talked about in today\'s briefing, **The "Second Paycheck" Protocol.**',
+      "If you missed it, I left it up for you.",
+    ]);
+    expect(noShow[3].body[0]).toBe("Pay off a credit card?");
+    // Matches Liz's file word for word, when it is on this machine.
+    const lizFile = path.join(process.env.HOME ?? "", "Documents/webinar-specs/copy-seq01-no-show.md");
+    let liz = "";
+    try {
+      liz = readFileSync(lizFile, "utf8");
+    } catch {
+      // Not on this machine (CI): the checks above stand.
+    }
+    if (liz) {
+      for (const d of noShow) {
+        expect(liz).toContain(`**Subject:** ${d.subject}`);
+        expect(liz).toContain(`**Preview:** ${d.preview}`);
+        for (const p of d.body) expect(liz).toContain(`\n${p}\n`);
+      }
+    }
+    // All seventeen are Liz's final copy (the deadline email arrived last, 12-16).
+    for (const d of WEBINAR_FOLLOWUPS) expect(isDraftFollowup(d)).toBe(false);
+    for (const d of WEBINAR_FOLLOWUPS) expect(JSON.stringify(d)).not.toContain("\u2014");
+  });
+
+  it("the four clicked-offer emails are Liz's final copy (copy-seq04-clicked-offer.md, emails 08, 09, 16, 17); the first is triggered and may go over the cap once", () => {
+    const clicked = WEBINAR_FOLLOWUPS.filter((d) => d.key.startsWith("clicked_offer_"));
+    expect(clicked.map((d) => [d.key, d.subject, d.buttonLabel, d.sendAtIso, d.trigger === true, d.overCapOnce === true])).toEqual([
+      ["clicked_offer_1", "Why just a dollar?", "Join me for $1 →", "2026-12-18T23:00:00Z", true, true],
+      ["clicked_offer_2", "A second paycheck.", "Join me in the Booker Stock Club →", "2026-12-19T15:00:00Z", false, false],
+      ["clicked_offer_3", "There are thousands of stocks.", "Come join me →", "2026-12-22T15:00:00Z", false, false],
+      ["clicked_offer_4", "You don't have to be good at this yet.", "Come join me →", "2026-12-28T15:00:00Z", false, false],
+    ]);
+    for (const d of clicked) {
+      expect(isDraftFollowup(d)).toBe(false);
+      expect(d.segments).toEqual(["clicked_offer"]);
+      expect(d.greeting).toBe("");
+      expect(d.buttonTarget).toBe("briefing");
+      expect(d.signOff).toBe("I love the heck out of you,\nRob");
+    }
+    let liz = "";
+    try {
+      liz = readFileSync(path.join(process.env.HOME ?? "", "Documents/webinar-specs/copy-seq04-clicked-offer.md"), "utf8");
+    } catch {
+      // Not on this machine (CI): the checks above stand.
+    }
+    if (liz) {
+      for (const d of clicked) {
+        expect(liz).toContain(`**Subject:** ${d.subject}`);
+        expect(liz).toContain(`**Preview:** ${d.preview}`);
+        expect(liz).toContain(`**Button:** ${d.buttonLabel}`);
+        for (const p of d.body) expect(liz).toContain(`\n${p}\n`);
+      }
+    }
+  });
+
+  it("the four reached-offer emails are Liz's final copy (copy-seq03-reached-offer.md, emails 05, 06, 14, 15); the first is triggered", () => {
+    const reached = WEBINAR_FOLLOWUPS.filter((d) => d.key.startsWith("reached_offer_"));
+    expect(reached.map((d) => [d.key, d.subject, d.buttonLabel, d.sendAtIso, d.trigger === true])).toEqual([
+      ["reached_offer_1", "I'd like to spend Monday morning with you.", "Come spend Monday morning with me →", "2026-12-18T23:00:00Z", true],
+      ["reached_offer_2", "What's moving, and why?", "Come see how it works →", "2026-12-20T15:00:00Z", false],
+      ["reached_offer_3", "What can you get for a dollar these days?", "Join me for $1 →", "2026-12-22T15:00:00Z", false],
+      ["reached_offer_4", "Let's do something different in 2027.", "Come join me →", "2026-12-28T15:00:00Z", false],
+    ]);
+    for (const d of reached) {
+      expect(isDraftFollowup(d)).toBe(false);
+      expect(d.segments).toEqual(["reached_offer"]);
+      expect(d.greeting).toBe("");
+      // Liz: buttons open the personal briefing page, never the checkout directly.
+      expect(d.buttonTarget).toBe("briefing");
+      expect(d.signOff).toBe("I love the heck out of you,\nRob");
+    }
+    let liz = "";
+    try {
+      liz = readFileSync(path.join(process.env.HOME ?? "", "Documents/webinar-specs/copy-seq03-reached-offer.md"), "utf8");
+    } catch {
+      // Not on this machine (CI): the checks above stand.
+    }
+    if (liz) {
+      for (const d of reached) {
+        expect(liz).toContain(`**Subject:** ${d.subject}`);
+        expect(liz).toContain(`**Preview:** ${d.preview}`);
+        expect(liz).toContain(`**Button:** ${d.buttonLabel}`);
+        for (const p of d.body) expect(liz).toContain(`\n${p}\n`);
+      }
+    }
+  });
+
+  it("the four left-early emails are Liz's final copy (copy-seq02-left-early.md, emails 03, 04, 12, 13); the first is triggered", () => {
+    const leftEarly = WEBINAR_FOLLOWUPS.filter((d) => d.key.startsWith("left_early_"));
+    expect(leftEarly.map((d) => [d.key, d.subject, d.preview, d.sendAtIso, d.trigger === true])).toEqual([
+      ["left_early_1", "A little thing I thought you'd appreciate.", "You don't have to start all over again.", "2026-12-18T23:00:00Z", true],
+      ["left_early_2", "What if you started with $100?", "Would you look at the stock market differently?", "2026-12-20T15:00:00Z", false],
+      ["left_early_3", "What would I do if I had to start over?", "Knowing what I know now about trading.", "2026-12-22T15:00:00Z", false],
+      ["left_early_4", "You don't need another trading strategy.", "At least not a complicated one.", "2026-12-28T15:00:00Z", false],
+    ]);
+    for (const d of leftEarly) {
+      expect(isDraftFollowup(d)).toBe(false);
+      expect(d.segments).toEqual(["left_early"]);
+      expect(d.greeting).toBe("");
+      expect(d.buttonLabel).toBe("Continue watching →");
+      expect(d.buttonTarget).toBe("briefing");
+      expect(d.signOff).toBe("I love the heck out of you,\nRob");
+      expect(d.body.filter((p) => p.includes('**The "Second Paycheck" Protocol')).length).toBe(1);
+    }
+    expect(leftEarly[2].body).toEqual([
+      "If I had to start all over again as a trader, there are a lot of things I would do differently.",
+      "I'd certainly spend less money on trading software.",
+      "I'd spend less time looking at charts.",
+      "And I'd pay a lot more attention to a handful of stocks.",
+      "That's a big part of what I wanted to share with you in **The \"Second Paycheck\" Protocol.**",
+    ]);
+    let liz = "";
+    try {
+      liz = readFileSync(path.join(process.env.HOME ?? "", "Documents/webinar-specs/copy-seq02-left-early.md"), "utf8");
+    } catch {
+      // Not on this machine (CI): the checks above stand.
+    }
+    if (liz) {
+      for (const d of leftEarly) {
+        expect(liz).toContain(`**Subject:** ${d.subject}`);
+        expect(liz).toContain(`**Preview:** ${d.preview}`);
+        for (const p of d.body) expect(liz).toContain(`\n${p}\n`);
+      }
+    }
+  });
+
+  it("a ready email with no greeting starts straight with the text, and the two-line sign-off keeps its line break", () => {
+    const d = WEBINAR_FOLLOWUPS[0];
+    const mail = buildWebinarFollowupEmail(d, { firstName: "Alex", watchToken: "a".repeat(64), unsubscribeToken: "TOKEN", config: CONFIG, offerUrl: OFFER_URL, siteUrl: SITE });
+    expect(mail.subject).toBe("I left it up for you.");
+    expect(mail.html).not.toContain("Hi Alex");
+    expect(mail.html).toContain("<strong>The &quot;Second Paycheck&quot; Protocol.</strong>");
+    expect(mail.html).toContain(">Watch the briefing →</a>");
+    expect(mail.html).toContain(`href="https://chat.example.test/webinar/w/${"a".repeat(64)}?e=no_show_1"`);
+    expect(mail.html).toContain("I love the heck out of you,<br>Rob</p>");
+    expect(mail.text.startsWith("The biggest firms on Wall Street")).toBe(true);
+    expect(mail.text).toContain(`If you missed it, I left it up for you.\n\nWatch the briefing →: https://chat.example.test/webinar/w/${"a".repeat(64)}?e=no_show_1\n\nI love the heck out of you,\nRob\n`);
   });
 });
 
@@ -370,13 +570,15 @@ describe("timing windows", () => {
   });
 
   it("sends inside the window, but starts no send in its last 30 seconds", async () => {
-    const at = Date.parse("2026-12-18T23:00:00Z");
+    // 8 AM Eastern, so the whole 12-hour window is outside quiet hours.
+    const morning = def({ sendAtIso: "2026-12-19T13:00:00Z" });
+    const at = Date.parse(morning.sendAtIso);
     const a = memoryStore([person()]);
     const sent = fakeMailer();
-    expect(await runAt(new Date(at + 5 * 60_000), { store: a.store, mailer: sent.mailer, definitions: [def()] })).toMatchObject({ due: 1, sent: 1 });
+    expect(await runAt(new Date(at + 5 * 60_000), { store: a.store, mailer: sent.mailer, definitions: [morning] })).toMatchObject({ due: 1, sent: 1 });
     const b = memoryStore([person()]);
     const late = fakeMailer();
-    expect(await runAt(new Date(at + 12 * HOUR - 10_000), { store: b.store, mailer: late.mailer, definitions: [def()] })).toMatchObject({ due: 1, sent: 0, remaining: 1 });
+    expect(await runAt(new Date(at + 12 * HOUR - 10_000), { store: b.store, mailer: late.mailer, definitions: [morning] })).toMatchObject({ due: 1, sent: 0, remaining: 1 });
     expect(late.outbox).toHaveLength(0);
   });
 
@@ -438,14 +640,14 @@ describe("timing windows", () => {
 
   it("if two emails are open for someone they get only the newer one, and never an older one after it", async () => {
     const p = person();
-    const older = def({ key: "older", sendAtIso: "2026-12-18T23:00:00Z", subject: "Older" });
-    const newer = def({ key: "newer", sendAtIso: "2026-12-19T05:00:00Z", subject: "Newer" });
+    const older = def({ key: "older", sendAtIso: "2026-12-19T13:00:00Z", subject: "Older" });
+    const newer = def({ key: "newer", sendAtIso: "2026-12-19T14:00:00Z", subject: "Newer" });
     const m = memoryStore([p]);
     const { mailer, outbox } = fakeMailer();
-    const r = await runAt(new Date("2026-12-19T06:00:00Z"), { store: m.store, mailer, definitions: [older, newer] });
+    const r = await runAt(new Date("2026-12-19T14:05:00Z"), { store: m.store, mailer, definitions: [older, newer] });
     expect(r.open).toEqual(["older", "newer"]);
     expect(outbox.map((x) => x.subject)).toEqual(["Newer"]);
-    await runAt(new Date("2026-12-19T06:15:00Z"), { store: m.store, mailer, definitions: [older, newer] });
+    await runAt(new Date("2026-12-19T14:20:00Z"), { store: m.store, mailer, definitions: [older, newer] });
     expect(outbox.map((x) => x.subject)).toEqual(["Newer"]);
   });
 });
@@ -562,9 +764,11 @@ describe("per-person limit", () => {
       { registrationId: "b", emailKey: "k1" },
       { registrationId: "b", emailKey: "k2" },
       { registrationId: "b", emailKey: "k3" },
+      { registrationId: "b", emailKey: "k4" },
+      { registrationId: "b", emailKey: "k5" },
       { registrationId: "c", emailKey: "no_show_1" },
       { registrationId: "c", emailKey: "no_show_2" },
-      { registrationId: "c", emailKey: "reached_offer_last" },
+      { registrationId: "c", emailKey: "deadline_jan1" },
     ]);
     expect(sentFollowupCount(received.get("a"))).toBe(2);
     expect(sentFollowupCount(received.get("nobody"))).toBe(0);
@@ -575,33 +779,33 @@ describe("per-person limit", () => {
     expect(personAtFollowupLimit("a", received, WEBINAR_FOLLOWUPS, 2)).toBe(true);
   });
 
-  it("someone already sent 3 gets no 4th, even when a new email is open for their group, but still gets the deadline email", async () => {
+  it("someone already sent 5 gets no 6th, even when a new email is open for their group, but still gets the deadline email", async () => {
     const p = person(reached);
     const m = memoryStore([p]);
-    for (const k of ["a", "b", "c"]) m.sends.set(`${p.id}|${k}`, { status: "sent", error: null });
+    for (const k of ["a", "b", "c", "d", "e"]) m.sends.set(`${p.id}|${k}`, { status: "sent", error: null });
     const { mailer, outbox } = fakeMailer();
     const r = await runAt(new Date("2026-12-18T23:05:00Z"), { store: m.store, mailer, definitions: ready });
-    expect(r).toMatchObject({ due: 0, sent: 0, atLimit: 1, maxPerPerson: 3 });
+    expect(r).toMatchObject({ due: 0, sent: 0, atLimit: 1, maxPerPerson: 5 });
+    expect(r.emails.find((e) => e.key === "reached_offer_1")).toMatchObject({ heldLimit: 1 });
     expect(outbox).toHaveLength(0);
     expect(m.counters.claims).toBe(0);
     const deadline = await runAt(new Date("2027-01-01T15:05:00Z"), { store: m.store, mailer, definitions: ready });
     expect(deadline).toMatchObject({ due: 1, sent: 1, atLimit: 1 });
-    expect(keysSentTo(outbox, p.email)).toEqual(["reached_offer_last"]);
+    expect(keysSentTo(outbox, p.email)).toEqual(["deadline_jan1"]);
   });
 
   it("a failed send does not use up the limit", async () => {
     const p = person(reached);
     const m = memoryStore([p]);
-    m.sends.set(`${p.id}|a`, { status: "sent", error: null });
-    m.sends.set(`${p.id}|b`, { status: "sent", error: null });
-    m.sends.set(`${p.id}|c`, { status: "failed", error: "resend_500" });
+    for (const k of ["a", "b", "c", "d"]) m.sends.set(`${p.id}|${k}`, { status: "sent", error: null });
+    m.sends.set(`${p.id}|e`, { status: "failed", error: "resend_500" });
     const { mailer, outbox } = fakeMailer();
     const r = await runAt(new Date("2026-12-18T23:05:00Z"), { store: m.store, mailer, definitions: ready });
     expect(r).toMatchObject({ sent: 1, atLimit: 0 });
     expect(keysSentTo(outbox, p.email)).toEqual(["reached_offer_1"]);
   });
 
-  it("someone who stays in one group gets that group's emails (the deadline email goes to reached and clicked)", async () => {
+  it("someone who stays in one group gets that group's emails, then the deadline email", async () => {
     const reachedOne = person(reached);
     const noShow = person();
     const clickedOne = person(clicked);
@@ -611,63 +815,54 @@ describe("per-person limit", () => {
     for (const def of ready) {
       await runAt(new Date(Date.parse(def.sendAtIso) + 5 * 60_000), { store: m.store, mailer, definitions: ready });
     }
-    expect(keysSentTo(outbox, reachedOne.email)).toEqual(["reached_offer_1", "reached_offer_2", "reached_offer_last"]);
-    expect(keysSentTo(outbox, noShow.email)).toEqual(["no_show_1", "no_show_2"]);
-    expect(keysSentTo(outbox, clickedOne.email)).toEqual(["clicked_offer_1", "clicked_offer_2", "reached_offer_last"]);
-    expect(keysSentTo(outbox, leftOne.email)).toEqual(["left_early_1", "left_early_2"]);
+    expect(keysSentTo(outbox, reachedOne.email)).toEqual(["reached_offer_1", "reached_offer_2", "reached_offer_3", "reached_offer_4", "deadline_jan1"]);
+    expect(keysSentTo(outbox, noShow.email)).toEqual(["no_show_1", "no_show_2", "no_show_3", "no_show_4", "deadline_jan1"]);
+    expect(keysSentTo(outbox, clickedOne.email)).toEqual(["clicked_offer_1", "clicked_offer_2", "clicked_offer_3", "clicked_offer_4", "deadline_jan1"]);
+    expect(keysSentTo(outbox, leftOne.email)).toEqual(["left_early_1", "left_early_2", "left_early_3", "left_early_4", "deadline_jan1"]);
   });
 
-  it("someone who clicked, already at 3 behavioral emails, still gets the deadline email", async () => {
+  it("someone who clicked, already at 5 behavioral emails, still gets the deadline email", async () => {
     const p = person(clicked);
     const m = memoryStore([p]);
-    for (const k of ["no_show_1", "no_show_2", "left_early_2"]) m.sends.set(`${p.id}|${k}`, { status: "sent", error: null });
+    for (const k of ["no_show_1", "no_show_2", "left_early_2", "left_early_3", "clicked_offer_1"]) m.sends.set(`${p.id}|${k}`, { status: "sent", error: null });
     const { mailer, outbox } = fakeMailer();
     expect(await runAt(new Date("2027-01-01T15:05:00Z"), { store: m.store, mailer, definitions: ready })).toMatchObject({ sent: 1, atLimit: 1 });
-    expect(keysSentTo(outbox, p.email)).toEqual(["reached_offer_last"]);
+    expect(keysSentTo(outbox, p.email)).toEqual(["deadline_jan1"]);
   });
 
-  it("the cap stops a 4th behavioral email after group changes, and the deadline email still goes", async () => {
-    // Four behavioral emails on four different Eastern days plus the deadline email, so only the cap can stop the 4th.
+  it("the cap stops a 6th behavioral email after group changes, and the deadline email still goes", async () => {
+    // Six behavioral emails on six different Eastern days plus the deadline email, so only the cap can stop the 6th.
     const defs = [
-      def({ key: "d1_no_show", segments: ["no_show"], sendAtIso: "2026-12-18T21:00:00Z", subject: "d1_no_show" }),
+      def({ key: "d1_no_show", segments: ["no_show"], sendAtIso: "2026-12-18T23:00:00Z", subject: "d1_no_show" }),
       def({ key: "d2_no_show", segments: ["no_show"], sendAtIso: "2026-12-19T15:00:00Z", subject: "d2_no_show" }),
       def({ key: "d3_left", segments: ["left_early"], sendAtIso: "2026-12-20T15:00:00Z", subject: "d3_left" }),
-      def({ key: "d4_reached", segments: ["reached_offer"], sendAtIso: "2026-12-21T15:00:00Z", subject: "d4_reached" }),
+      def({ key: "d4_left", segments: ["left_early"], sendAtIso: "2026-12-21T15:00:00Z", subject: "d4_left" }),
+      def({ key: "d5_reached", segments: ["reached_offer"], sendAtIso: "2026-12-22T15:00:00Z", subject: "d5_reached" }),
+      def({ key: "d6_reached", segments: ["reached_offer"], sendAtIso: "2026-12-23T15:00:00Z", subject: "d6_reached" }),
       def({ key: "deadline", segments: ["reached_offer"], sendAtIso: "2027-01-01T15:00:00Z", subject: "deadline", deadline: true }),
     ];
     const p = person();
     const m = memoryStore([p]);
     const { mailer, outbox } = fakeMailer();
     const run = (iso: string, dry = false) => runAt(new Date(iso), { store: m.store, mailer, definitions: defs, dry });
-    await run("2026-12-18T21:05:00Z");
+    await run("2026-12-18T23:05:00Z");
     await run("2026-12-19T15:05:00Z");
     m.people[0] = { ...m.people[0], ...watched };
     await run("2026-12-20T15:05:00Z");
+    await run("2026-12-21T15:05:00Z");
     m.people[0] = { ...m.people[0], ...reached };
-    expect(await run("2026-12-21T15:05:00Z", true)).toMatchObject({ due: 0, atLimit: 1 });
-    expect(await run("2026-12-21T15:05:00Z")).toMatchObject({ due: 0, sent: 0, atLimit: 1 });
+    await run("2026-12-22T15:05:00Z");
+    expect(await run("2026-12-23T15:05:00Z", true)).toMatchObject({ due: 0, atLimit: 1 });
+    expect(await run("2026-12-23T15:05:00Z")).toMatchObject({ due: 0, sent: 0, atLimit: 1 });
     expect(await run("2027-01-01T15:05:00Z")).toMatchObject({ due: 1, sent: 1, atLimit: 1 });
-    expect(outbox.map((x) => x.subject)).toEqual(["d1_no_show", "d2_no_show", "d3_left", "deadline"]);
-  });
-
-  it("the real plan: no-show Friday, still a no-show Saturday, then watches to the offer: 3 behavioral, then the deadline email", async () => {
-    const p = person();
-    const m = memoryStore([p]);
-    const { mailer, outbox } = fakeMailer();
-    const run = (iso: string) => runAt(new Date(iso), { store: m.store, mailer, definitions: ready });
-    await run("2026-12-18T21:05:00Z");
-    await run("2026-12-19T15:05:00Z");
-    m.people[0] = { ...m.people[0], ...reached };
-    await run("2026-12-20T15:05:00Z");
-    expect(await run("2027-01-01T15:05:00Z")).toMatchObject({ sent: 1, atLimit: 1 });
-    expect(keysSentTo(outbox, p.email)).toEqual(["no_show_1", "no_show_2", "reached_offer_2", "reached_offer_last"]);
+    expect(outbox.map((x) => x.subject)).toEqual(["d1_no_show", "d2_no_show", "d3_left", "d4_left", "d5_reached", "deadline"]);
   });
 
   it("dry runs never count towards the limit", async () => {
     const p = person(reached);
     const m = memoryStore([p]);
     const { mailer, outbox } = fakeMailer();
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 7; i++) {
       const dry = await runAt(new Date("2026-12-18T23:05:00Z"), { store: m.store, mailer, definitions: ready, dry: true });
       expect(dry).toMatchObject({ due: 1, sent: 0, atLimit: 0 });
     }
@@ -693,6 +888,8 @@ describe("per-person limit", () => {
         { registrationId: capped.id, key: "x1", status: "sent" },
         { registrationId: capped.id, key: "x2", status: "sent" },
         { registrationId: capped.id, key: "x3", status: "sent" },
+        { registrationId: capped.id, key: "x4", status: "sent" },
+        { registrationId: capped.id, key: "x5", status: "sent" },
         { registrationId: open.id, key: "x1", status: "sent" },
         { registrationId: open.id, key: "x2", status: "failed" },
         { registrationId: open.id, key: "x3", status: "failed" },
@@ -704,8 +901,8 @@ describe("per-person limit", () => {
       followupsOn: false,
       remindersOn: false,
     });
-    expect(metrics).toMatchObject({ maxPerPerson: 3, atLimit: 1 });
-    expect(metrics.emails.find((e) => e.key === "reached_offer_1")).toMatchObject({ state: "upcoming", wouldGetNow: 1 });
+    expect(metrics).toMatchObject({ maxPerPerson: 5, atLimit: 1 });
+    expect(metrics.emails.find((e) => e.key === "reached_offer_1")).toMatchObject({ state: "upcoming", wouldGetNow: 1, heldLimit: 1 });
   });
 });
 
@@ -713,19 +910,21 @@ describe("one follow-up per person per Eastern day", () => {
   const ready = WEBINAR_FOLLOWUPS.map((d) => ({ ...d, subject: `Ready ${d.key}`, preview: "Ready", body: ["Ready copy."] }));
   const keysSentTo = (outbox: Mail[], to: string) => outbox.filter((x) => x.to === to).map((x) => x.subject.replace("Ready ", ""));
 
-  it("the Friday 4 PM no-show who then watches does not get the Friday 6 PM left-early email; Sunday's comes", async () => {
+  it("the Friday 6 PM no-show who then watches gets the left-early first email next morning, never the same day", async () => {
     const p = person();
     const m = memoryStore([p]);
     const { mailer, outbox } = fakeMailer();
     const run = (iso: string) => runAt(new Date(iso), { store: m.store, mailer, definitions: ready });
-    await run("2026-12-18T21:05:00Z"); // Fri 4:05 PM ET: no_show_1
-    m.people[0] = { ...m.people[0], ...watched };
-    const sameDay = await run("2026-12-18T23:05:00Z"); // Fri 6:05 PM ET: left_early_1 is the same day
+    await run("2026-12-18T23:05:00Z"); // Fri 6:05 PM ET: no_show_1
+    m.people[0] = { ...m.people[0], first_watched_at: "2026-12-19T00:00:00Z", last_watched_at: "2026-12-19T00:30:00Z", max_position_seconds: 1800 };
+    const sameDay = await run("2026-12-19T01:35:00Z"); // Fri 8:35 PM ET: stopped an hour ago, but they had one today
     expect(sameDay).toMatchObject({ due: 0, sent: 0 });
-    await run("2026-12-19T03:30:00Z"); // Fri 10:30 PM ET, still open, still Friday
-    await run("2026-12-19T15:05:00Z"); // Sat: nothing for left early
+    expect(sameDay.emails.find((e) => e.key === "left_early_1")).toMatchObject({ heldToday: 1 });
+    expect((await run("2026-12-19T03:30:00Z")).quietHours).toBe(true); // Fri 10:30 PM ET: quiet hours
+    await run("2026-12-19T13:05:00Z"); // Sat 8:05 AM ET: left_early_1 (triggered)
+    await run("2026-12-19T15:05:00Z"); // Sat 10:05 AM: nothing (no_show_2 is not theirs any more)
     await run("2026-12-20T15:05:00Z"); // Sun: left_early_2
-    expect(keysSentTo(outbox, p.email)).toEqual(["no_show_1", "left_early_2"]);
+    expect(keysSentTo(outbox, p.email)).toEqual(["no_show_1", "left_early_1", "left_early_2"]);
   });
 
   it("a failed send that day does not use up the day", async () => {
@@ -745,32 +944,53 @@ describe("one follow-up per person per Eastern day", () => {
     expect(followupEasternDay({ sendAtIso: "nonsense" })).toBeNull();
   });
 
-  it("at the Eastern midnight boundary: 11:59 PM ET is the same day as 6 PM, 12:00 AM ET is the next", async () => {
-    const defs = [
-      def({ key: "fri_6pm", sendAtIso: "2026-12-18T23:00:00Z", subject: "fri_6pm" }),
-      def({ key: "fri_1159pm", sendAtIso: "2026-12-19T04:59:00Z", subject: "fri_1159pm" }), // UTC Saturday, Eastern Friday
-      def({ key: "sat_midnight", sendAtIso: "2026-12-19T05:00:00Z", subject: "sat_midnight" }), // UTC Saturday, Eastern Saturday
-    ];
+  it("at the Eastern midnight boundary: 11:59 PM ET is the same day as 6 PM, 12:00 AM ET is the next", () => {
     const p = person();
-    const m = memoryStore([p]);
-    const { mailer, outbox } = fakeMailer();
-    await runAt(new Date("2026-12-18T23:05:00Z"), { store: m.store, mailer, definitions: defs });
-    expect(await runAt(new Date("2026-12-19T04:59:30Z"), { store: m.store, mailer, definitions: defs })).toMatchObject({ due: 0, sent: 0 });
-    await runAt(new Date("2026-12-19T05:00:30Z"), { store: m.store, mailer, definitions: defs });
-    expect(outbox.map((x) => x.subject)).toEqual(["fri_6pm", "sat_midnight"]);
+    const other = def({ key: "other", sendAtIso: "2026-12-19T04:00:00Z" });
+    const defs = [def({ key: "fri_6pm" }), other];
+    const received = toReceivedMap([{ registrationId: p.id, emailKey: "fri_6pm", sentAt: "2026-12-18T23:05:00Z" }]);
+    // 11:59 PM Friday Eastern (Saturday in UTC): still Friday, so the one-a-day limit holds it.
+    expect(decideFollowup(p, "no_show", other, received, defs, Date.parse("2026-12-19T04:59:30Z"))).toEqual({ due: false, reason: "today" });
+    // 12:00 AM Saturday Eastern: a new day (then only quiet hours hold it).
+    expect(decideFollowup(p, "no_show", other, received, defs, Date.parse("2026-12-19T05:00:30Z"))).toEqual({ due: false, reason: "quiet_hours" });
   });
 
-  it("applies to the deadline email too", async () => {
+  it("the day is the day it really went, not its scheduled day (a triggered email sent Saturday counts for Saturday)", () => {
+    const p = person(watched);
+    const sat = def({ key: "sat_10am", segments: ["left_early"], sendAtIso: "2026-12-19T15:00:00Z" });
+    const defs = [def({ key: "first", segments: ["left_early"], trigger: true }), sat];
+    const received = toReceivedMap([{ registrationId: p.id, emailKey: "first", sentAt: "2026-12-19T13:05:00Z" }]);
+    expect(decideFollowup(p, "left_early", sat, received, defs, Date.parse("2026-12-19T15:05:00Z"))).toEqual({ due: false, reason: "today" });
+  });
+
+  it("the deadline email counts for its day too", async () => {
     const defs = [
-      def({ key: "jan1_morning", segments: ["reached_offer"], sendAtIso: "2027-01-01T13:00:00Z", subject: "jan1_morning" }),
       def({ key: "deadline", segments: ["reached_offer"], sendAtIso: "2027-01-01T15:00:00Z", subject: "deadline", deadline: true }),
+      def({ key: "jan1_evening", segments: ["reached_offer"], sendAtIso: "2027-01-01T22:00:00Z", subject: "jan1_evening" }),
     ];
     const p = person(reached);
     const m = memoryStore([p]);
     const { mailer, outbox } = fakeMailer();
-    await runAt(new Date("2027-01-01T13:05:00Z"), { store: m.store, mailer, definitions: defs });
-    expect(await runAt(new Date("2027-01-01T15:05:00Z"), { store: m.store, mailer, definitions: defs })).toMatchObject({ due: 0, sent: 0 });
-    expect(outbox.map((x) => x.subject)).toEqual(["jan1_morning"]);
+    await runAt(new Date("2027-01-01T15:05:00Z"), { store: m.store, mailer, definitions: defs });
+    expect(await runAt(new Date("2027-01-01T22:05:00Z"), { store: m.store, mailer, definitions: defs })).toMatchObject({ due: 0, sent: 0 });
+    expect(outbox.map((x) => x.subject)).toEqual(["deadline"]);
+  });
+
+  it("on the deadline's day nothing else goes before it (so the deadline email is never lost to the one-a-day limit)", async () => {
+    const defs = [
+      def({ key: "first", segments: ["reached_offer"], sendAtIso: "2026-12-18T23:00:00Z", subject: "first", trigger: true }),
+      def({ key: "deadline", segments: ["reached_offer"], sendAtIso: "2027-01-01T15:00:00Z", subject: "deadline", deadline: true }),
+    ];
+    // Watched to the offer late on New Year's Eve: their first email would be due at 8 AM on Jan 1.
+    const p = person({ ...reached, first_watched_at: "2027-01-01T03:00:00Z", last_watched_at: "2027-01-01T04:00:00Z" });
+    const m = memoryStore([p]);
+    const { mailer, outbox } = fakeMailer();
+    const r = await runAt(new Date("2027-01-01T13:05:00Z"), { store: m.store, mailer, definitions: defs });
+    expect(r).toMatchObject({ due: 0, sent: 0 });
+    await runAt(new Date("2027-01-01T15:05:00Z"), { store: m.store, mailer, definitions: defs });
+    await runAt(new Date("2027-01-01T20:05:00Z"), { store: m.store, mailer, definitions: defs });
+    await runAt(new Date("2027-01-02T13:05:00Z"), { store: m.store, mailer, definitions: defs }); // Sat 8:05 AM ET
+    expect(outbox.map((x) => x.subject)).toEqual(["deadline", "first"]);
   });
 });
 
@@ -803,9 +1023,14 @@ describe("skipped while watching (activity within the hour before the send time,
     expect(outbox).toHaveLength(0);
   });
 
+  // They already had the left-early first email on Friday, so only the calendar email is in play.
+  const hadFirst = (m: ReturnType<typeof memoryStore>, id: string) =>
+    m.sends.set(`${id}|left_early_1`, { status: "sent", error: null, sentAt: "2026-12-18T23:05:00Z" });
+
   it("last active 61 minutes before the send time: sent", async () => {
     const p = person({ ...watched, last_watched_at: at(SEND_MS - 61 * 60_000) });
     const m = memoryStore([p]);
+    hadFirst(m, p.id);
     const { mailer, outbox } = fakeMailer();
     const r = await runAt(new Date(SEND_MS + 5 * 60_000), { store: m.store, mailer, definitions: ready });
     expect(r.emails.find((e) => e.key === "left_early_2")).toMatchObject({ due: 1, sent: 1, skippedWatching: 0 });
@@ -815,6 +1040,7 @@ describe("skipped while watching (activity within the hour before the send time,
   it("active after the send time, during the window: skipped for good, not sent later in the window", async () => {
     const p = person({ ...watched, last_watched_at: "2026-12-18T17:40:00Z" });
     const m = memoryStore([p]);
+    hadFirst(m, p.id);
     const { mailer, outbox } = fakeMailer();
     // Not due before the send time; they start watching at 10:20 AM, before the first run.
     m.people[0] = { ...m.people[0], last_watched_at: at(SEND_MS + 20 * 60_000) };
@@ -849,7 +1075,7 @@ describe("skipped while watching (activity within the hour before the send time,
     const m = memoryStore([watching, notWatching]);
     const { mailer, outbox } = fakeMailer();
     const r = await runAt(new Date(deadlineMs + 5 * 60_000), { store: m.store, mailer, definitions: ready });
-    expect(r.emails.find((e) => e.key === "reached_offer_last")).toMatchObject({ due: 1, sent: 1, skippedWatching: 1 });
+    expect(r.emails.find((e) => e.key === "deadline_jan1")).toMatchObject({ due: 1, sent: 1, skippedWatching: 1 });
     expect(outbox.map((x) => x.to)).toEqual([notWatching.email]);
   });
 
@@ -866,7 +1092,8 @@ describe("skipped while watching (activity within the hour before the send time,
       rows: [watching, other].map(toAdmin),
       purchases: new Map(),
       reminderSends: [],
-      followupSends: [],
+      // Both had the left-early first email on Friday.
+      followupSends: [watching, other].map((x) => ({ registrationId: x.id, key: "left_early_1", status: "sent" as const, sentAt: "2026-12-18T23:05:00Z" })),
       unsubscribedAt: new Map(),
       offerAtSeconds: OFFER_AT,
       offerUrl: OFFER_URL,
@@ -876,6 +1103,265 @@ describe("skipped while watching (activity within the hour before the send time,
     });
     expect(metrics.emails.find((e) => e.key === "left_early_2")).toMatchObject({ state: "open", wouldGetNow: 1, skippedWatching: 1 });
     expect(metrics.emails.find((e) => e.key === "no_show_2")).toMatchObject({ skippedWatching: 0 });
+  });
+});
+
+describe("v2 journeys (Liz's examples, cron every 15 minutes)", () => {
+  const ready = WEBINAR_FOLLOWUPS.map((d) => ({ ...d, subject: `Ready ${d.key}`, preview: "Ready", body: ["Ready copy."] }));
+  const STEP = 15 * 60_000;
+  const et = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+  /** Runs the sender every 15 minutes from `fromIso` to `toIso`, applying `events` (person changes) as their time comes. */
+  async function simulate(
+    people: FollowupPerson[],
+    defs: readonly WebinarFollowupDefinition[],
+    fromIso: string,
+    toIso: string,
+    events: Array<[string, (m: ReturnType<typeof memoryStore>) => void]> = [],
+    purchases: Record<string, string[]> = {},
+  ) {
+    const m = memoryStore(people, purchases);
+    const log: Array<{ to: string; key: string; at: string }> = [];
+    let clock = Date.parse(fromIso);
+    const { mailer } = fakeMailer((mail) => {
+      log.push({ to: mail.to, key: mail.subject.replace("Ready ", ""), at: et.format(new Date(clock)) });
+      return { ok: true };
+    });
+    const pending = events.map(([iso, fn]) => ({ ms: Date.parse(iso), fn })).sort((a, b) => a.ms - b.ms);
+    for (; clock <= Date.parse(toIso); clock += STEP) {
+      while (pending.length && pending[0].ms <= clock) pending.shift()!.fn(m);
+      await runAt(() => new Date(clock), { store: m.store, mailer, definitions: defs });
+    }
+    const sentTo = (p: FollowupPerson) => log.filter((x) => x.to === p.email).map((x) => `${x.key} @ ${x.at}`);
+    return { m, log, sentTo };
+  }
+
+  it("late watcher (Dec 23) who reaches the offer: first email about an hour after they stop, then the next calendar email (Dec 28), then Jan 1; passed dates skipped", async () => {
+    // Liz's reached-offer emails are being rewritten; this uses her journey shape with a Dec 28 email.
+    const defs = [
+      def({ key: "reached_first", segments: ["reached_offer"], sendAtIso: "2026-12-18T23:00:00Z", trigger: true, subject: "Ready reached_first" }),
+      def({ key: "reached_sun", segments: ["reached_offer"], sendAtIso: "2026-12-20T15:00:00Z", subject: "Ready reached_sun" }),
+      def({ key: "reached_dec28", segments: ["reached_offer"], sendAtIso: "2026-12-28T15:00:00Z", subject: "Ready reached_dec28" }),
+      def({ key: "deadline", segments: ["no_show", "left_early", "reached_offer", "clicked_offer"], sendAtIso: "2027-01-01T15:00:00Z", deadline: true, subject: "Ready deadline" }),
+    ];
+    const p = person({ created_at: "2026-12-22T20:00:00Z" });
+    const { sentTo } = await simulate([p], defs, "2026-12-23T12:00:00Z", "2027-01-02T04:00:00Z", [
+      // Dec 23, 2:00 PM to 3:10 PM Eastern: watches to the offer.
+      ["2026-12-23T19:00:00Z", (m) => Object.assign(m.people[0], { first_watched_at: "2026-12-23T19:00:00Z", last_watched_at: "2026-12-23T19:00:00Z" })],
+      ["2026-12-23T20:10:00Z", (m) => Object.assign(m.people[0], { last_watched_at: "2026-12-23T20:10:00Z", max_position_seconds: OFFER_AT })],
+    ]);
+    expect(sentTo(p)).toEqual(["reached_first @ Dec 23, 4:15 PM", "reached_dec28 @ Dec 28, 10:00 AM", "deadline @ Jan 1, 10:00 AM"]);
+  });
+
+  it("the same with the real plan for someone who leaves early on Dec 23: first left-early email, Dec 28, Jan 1", async () => {
+    const p = person({ created_at: "2026-12-22T20:00:00Z" });
+    const { sentTo } = await simulate([p], ready, "2026-12-23T12:00:00Z", "2027-01-02T04:00:00Z", [
+      ["2026-12-23T19:00:00Z", (m) => Object.assign(m.people[0], { first_watched_at: "2026-12-23T19:00:00Z", last_watched_at: "2026-12-23T19:40:00Z", max_position_seconds: 1200 })],
+    ]);
+    expect(sentTo(p)).toEqual(["left_early_1 @ Dec 23, 3:45 PM", "left_early_4 @ Dec 28, 10:00 AM", "deadline_jan1 @ Jan 1, 10:00 AM"]);
+  });
+
+  it("moving up twice: no-show emails, then the left-early first email, then the reached-offer first email; old groups' emails stop", async () => {
+    const p = person();
+    const { sentTo } = await simulate([p], ready, "2026-12-18T22:00:00Z", "2027-01-02T04:00:00Z", [
+      // Sat Dec 19, 11:00 to 11:30 AM Eastern: watches part of it.
+      ["2026-12-19T16:00:00Z", (m) => Object.assign(m.people[0], { first_watched_at: "2026-12-19T16:00:00Z", last_watched_at: "2026-12-19T16:30:00Z", max_position_seconds: 1800 })],
+      // Mon Dec 21, 2:00 to 2:40 PM Eastern: comes back and watches to the offer.
+      ["2026-12-21T19:00:00Z", (m) => Object.assign(m.people[0], { last_watched_at: "2026-12-21T19:40:00Z", max_position_seconds: OFFER_AT })],
+    ]);
+    expect(sentTo(p)).toEqual([
+      "no_show_1 @ Dec 18, 6:00 PM",
+      "no_show_2 @ Dec 19, 10:00 AM",
+      // Due Saturday 12:30 PM, but they had one Saturday: next morning at 8 (then Sunday's left-early email is skipped).
+      "left_early_1 @ Dec 20, 8:00 AM",
+      "reached_offer_1 @ Dec 21, 3:45 PM",
+      "reached_offer_3 @ Dec 22, 10:00 AM",
+      // That is five: the cap, so Dec 28 is skipped; the deadline email does not count.
+      "deadline_jan1 @ Jan 1, 10:00 AM",
+    ]);
+  });
+
+  it("through several groups in one sitting: only the first email of the group they end in", async () => {
+    const p = person({ created_at: "2026-12-22T16:00:00Z" });
+    const { sentTo } = await simulate([p], ready, "2026-12-22T16:00:00Z", "2026-12-24T04:00:00Z", [
+      // Tue Dec 22, 1:00 to 2:10 PM Eastern: left early, reached the offer, clicked it.
+      ["2026-12-22T18:00:00Z", (m) => Object.assign(m.people[0], { first_watched_at: "2026-12-22T18:00:00Z", last_watched_at: "2026-12-22T18:00:00Z", max_position_seconds: 60 })],
+      ["2026-12-22T18:30:00Z", (m) => Object.assign(m.people[0], { last_watched_at: "2026-12-22T18:30:00Z", max_position_seconds: 1800 })],
+      ["2026-12-22T19:00:00Z", (m) => Object.assign(m.people[0], { last_watched_at: "2026-12-22T19:00:00Z", max_position_seconds: OFFER_AT })],
+      ["2026-12-22T19:10:00Z", (m) => Object.assign(m.people[0], { offer_clicked_at: "2026-12-22T19:10:00Z" })],
+    ]);
+    expect(sentTo(p)).toEqual(["clicked_offer_1 @ Dec 22, 3:15 PM"]);
+  });
+
+  it("an overnight trigger waits until 8 AM Eastern", async () => {
+    const p = person({ created_at: "2026-12-22T16:00:00Z" });
+    const { sentTo } = await simulate([p], ready, "2026-12-23T20:00:00Z", "2026-12-24T20:00:00Z", [
+      // Wed Dec 23, 10:00 to 10:30 PM Eastern.
+      ["2026-12-24T03:00:00Z", (m) => Object.assign(m.people[0], { first_watched_at: "2026-12-24T03:00:00Z", last_watched_at: "2026-12-24T03:30:00Z", max_position_seconds: 1800 })],
+    ]);
+    expect(sentTo(p)).toEqual(["left_early_1 @ Dec 24, 8:00 AM"]);
+  });
+
+  it("buyers and unsubscribed people get no triggered email either", async () => {
+    const buyer = person({ email: "late-buyer@example.test", created_at: "2026-12-22T16:00:00Z" });
+    const out = person({ created_at: "2026-12-22T16:00:00Z", unsubscribed_at: "2026-12-22T17:00:00Z" });
+    const control = person({ created_at: "2026-12-22T16:00:00Z" });
+    const watch = (i: number) => (m: ReturnType<typeof memoryStore>) =>
+      Object.assign(m.people[i], { first_watched_at: "2026-12-23T15:00:00Z", last_watched_at: "2026-12-23T15:50:00Z", max_position_seconds: OFFER_AT, offer_clicked_at: "2026-12-23T15:50:00Z" });
+    const { log, sentTo } = await simulate([buyer, out, control], ready, "2026-12-23T14:00:00Z", "2026-12-24T04:00:00Z",
+      [["2026-12-23T15:00:00Z", watch(0)], ["2026-12-23T15:00:00Z", watch(1)], ["2026-12-23T15:00:00Z", watch(2)]],
+      { "late-buyer@example.test": ["2026-12-23T15:55:00Z"] },
+    );
+    expect(log.map((x) => x.to)).toEqual([control.email]);
+    expect(sentTo(control)).toEqual(["clicked_offer_1 @ Dec 23, 12:00 PM"]);
+  });
+
+  it("sending switched on late: a trigger older than 48 hours is not sent; they get the group's next calendar email, and never the first after it", async () => {
+    const p = person({ ...watched, last_watched_at: "2026-12-19T17:00:00Z" }); // left early, stopped Sat noon
+    const { m, sentTo } = await simulate([p], ready, "2026-12-22T13:00:00Z", "2026-12-24T04:00:00Z", [
+      // They watch a little more on Dec 23 (still left early): the first email is not sent after a later one.
+      ["2026-12-23T15:00:00Z", (mm) => Object.assign(mm.people[0], { last_watched_at: "2026-12-23T15:20:00Z", max_position_seconds: 900 })],
+    ]);
+    expect(sentTo(p)).toEqual(["left_early_3 @ Dec 22, 10:00 AM"]);
+    const decision = decideFollowup(m.people[0], "left_early", ready[1], toReceivedMap([{ registrationId: p.id, emailKey: "left_early_3", sentAt: "2026-12-22T15:00:00Z" }]), ready, Date.parse("2026-12-23T18:00:00Z"));
+    expect(decision).toEqual({ due: false, reason: "superseded" });
+  });
+});
+
+describe("v2 rules, one at a time", () => {
+  const ready = WEBINAR_FOLLOWUPS.map((d) => ({ ...d, subject: `Ready ${d.key}`, preview: "Ready", body: ["Ready copy."] }));
+  const key = (k: string) => ready.find((d) => d.key === k)!;
+  const sent = (id: string, keys: string[], day = "2026-12-") =>
+    toReceivedMap(keys.map((k, i) => ({ registrationId: id, emailKey: k, sentAt: `${day}${String(10 + i).padStart(2, "0")}T15:00:00Z` })));
+
+  it("quiet hours are 9 PM to 8 AM Eastern", () => {
+    expect(isFollowupQuietHours(Date.parse("2026-12-19T01:59:00Z"))).toBe(false); // 8:59 PM ET
+    expect(isFollowupQuietHours(Date.parse("2026-12-19T02:00:00Z"))).toBe(true); // 9:00 PM ET
+    expect(isFollowupQuietHours(Date.parse("2026-12-19T12:59:00Z"))).toBe(true); // 7:59 AM ET
+    expect(isFollowupQuietHours(Date.parse("2026-12-19T13:00:00Z"))).toBe(false); // 8:00 AM ET
+  });
+
+  it("a live run in quiet hours reads nothing and sends nothing; a dry run counts who is waiting", async () => {
+    const p = person({ ...watched, last_watched_at: "2026-12-19T01:30:00Z" }); // stopped 8:30 PM ET Friday
+    const m = memoryStore([p]);
+    const { mailer, outbox } = fakeMailer();
+    const live = await runAt(new Date("2026-12-19T03:00:00Z"), { store: m.store, mailer, definitions: ready });
+    expect(live).toMatchObject({ quietHours: true, due: 0, sent: 0 });
+    expect(live.notes.join(" ")).toMatch(/Quiet hours/);
+    expect(m.counters.loads).toBe(0);
+    const dry = await runAt(new Date("2026-12-19T03:00:00Z"), { store: m.store, mailer, definitions: ready, dry: true });
+    expect(dry.emails.find((e) => e.key === "left_early_1")).toMatchObject({ due: 0, heldQuietHours: 1 });
+    expect(outbox).toHaveLength(0);
+  });
+
+  it("a first email waits until an hour after their last watch activity", () => {
+    const p = person({ ...watched, last_watched_at: "2026-12-23T15:00:00Z" });
+    expect(triggerDueAtMs(p, key("left_early_1"))).toBe(Date.parse("2026-12-23T16:00:00Z"));
+    const none = toReceivedMap([]);
+    expect(decideFollowup(p, "left_early", key("left_early_1"), none, ready, Date.parse("2026-12-23T15:59:00Z"))).toEqual({ due: false, reason: "waiting_inactive" });
+    expect(decideFollowup(p, "left_early", key("left_early_1"), none, ready, Date.parse("2026-12-23T16:00:00Z"))).toEqual({ due: true, triggered: true });
+    // People who stopped long before 6 PM Friday get it at 6 PM Friday, as a calendar email.
+    expect(decideFollowup(person(watched), "left_early", key("left_early_1"), none, ready, Date.parse("2026-12-18T23:00:00Z"))).toEqual({ due: true, triggered: false });
+    // And it is never sent before its calendar time.
+    expect(decideFollowup(person(watched), "left_early", key("left_early_1"), none, ready, Date.parse("2026-12-18T22:59:00Z"))).toEqual({ due: false, reason: "upcoming" });
+  });
+
+  it("someone who watched close to 6 PM Friday gets the first email an hour after they stop, not skipped", () => {
+    const p = person({ ...watched, last_watched_at: "2026-12-18T22:30:00Z" });
+    expect(decideFollowup(p, "left_early", key("left_early_1"), toReceivedMap([]), ready, Date.parse("2026-12-18T23:05:00Z"))).toEqual({ due: false, reason: "waiting_inactive" });
+    expect(decideFollowup(p, "left_early", key("left_early_1"), toReceivedMap([]), ready, Date.parse("2026-12-18T23:30:00Z"))).toEqual({ due: true, triggered: true });
+  });
+
+  it("at most 5 behavioral follow-ups; the clicked-offer first email may be the one extra, once; the deadline email is outside it", () => {
+    const p = person({ ...clicked, last_watched_at: "2026-12-23T14:00:00Z", offer_clicked_at: "2026-12-23T14:00:00Z" });
+    const five = sent(p.id, ["no_show_1", "no_show_2", "left_early_1", "left_early_2", "left_early_3"]);
+    const at = Date.parse("2026-12-23T15:00:00Z");
+    expect(decideFollowup(person(watched), "left_early", key("left_early_4"), five, ready, Date.parse("2026-12-28T15:05:00Z")).due).toBe(true);
+    expect(decideFollowup({ ...p, id: p.id }, "clicked_offer", key("clicked_offer_1"), five, ready, at)).toEqual({ due: true, triggered: true });
+    const six = sent(p.id, ["no_show_1", "no_show_2", "left_early_1", "left_early_2", "left_early_3", "clicked_offer_1"]);
+    expect(decideFollowup(p, "clicked_offer", key("deadline_jan1"), six, ready, Date.parse("2027-01-01T15:05:00Z")).due).toBe(true);
+    // Any other email stops at 5, the reached-offer first email included.
+    const q = person({ ...reached, last_watched_at: "2026-12-23T14:00:00Z" });
+    const fiveQ = sent(q.id, ["no_show_1", "no_show_2", "left_early_1", "left_early_2", "left_early_3"]);
+    expect(decideFollowup(q, "reached_offer", key("reached_offer_1"), fiveQ, ready, at)).toEqual({ due: false, reason: "limit" });
+  });
+
+  it("the clicked-offer extra in a run: someone with 5 who clicks the offer still gets its first email", async () => {
+    const p = person({ ...clicked, last_watched_at: "2026-12-23T15:00:00Z", offer_clicked_at: "2026-12-23T15:00:00Z" });
+    const m = memoryStore([p]);
+    ["no_show_1", "no_show_2", "left_early_1", "left_early_2", "left_early_3"].forEach((k, i) =>
+      m.sends.set(`${p.id}|${k}`, { status: "sent", error: null, sentAt: `2026-12-${18 + i}T23:05:00Z` }));
+    const { mailer, outbox } = fakeMailer();
+    const r = await runAt(new Date("2026-12-23T16:05:00Z"), { store: m.store, mailer, definitions: ready });
+    expect(r).toMatchObject({ sent: 1, atLimit: 1 });
+    expect(r.emails.find((e) => e.key === "clicked_offer_1")).toMatchObject({ due: 1, triggered: 1 });
+    expect(outbox.map((x) => x.subject)).toEqual(["Ready clicked_offer_1"]);
+  });
+
+  it("each email at most once, triggered or calendar: a first email already sent at 6 PM Friday is never triggered again", () => {
+    const p = person({ ...watched, last_watched_at: "2026-12-22T15:00:00Z" });
+    const got = sent(p.id, ["left_early_1"], "2026-12-");
+    expect(decideFollowup(p, "left_early", key("left_early_1"), got, ready, Date.parse("2026-12-23T15:00:00Z"))).toEqual({ due: false, reason: "has_it" });
+  });
+
+  it("no follow-up once the briefing has closed", () => {
+    const p = person(reached);
+    const closed = { closesAtIso: "2027-01-03T05:00:00Z" };
+    expect(decideFollowup(p, "reached_offer", key("reached_offer_1"), toReceivedMap([]), ready, Date.parse("2027-01-03T15:00:00Z"), { config: closed })).toEqual({ due: false, reason: "briefing_closed" });
+  });
+
+  it("the admin numbers show triggered emails, held counts, clicks and watch statistics", () => {
+    const a = person({ ...watched, last_watched_at: "2026-12-23T15:00:00Z" }); // left early, stopped 10 AM Dec 23
+    const b = person({ ...clicked, last_watched_at: "2026-12-23T15:00:00Z", offer_clicked_at: "2026-12-23T15:00:00Z" }); // clicked 10 AM Dec 23
+    const c = person();
+    const toAdmin = (x: FollowupPerson): AdminRegistrantRow => ({
+      id: x.id, firstName: x.first_name, email: x.email, createdAt: x.created_at, utmSource: null, utmCampaign: null, utmContent: null,
+      referrer: null, flagged: false, confirmationSent: true, firstWatchedAt: x.first_watched_at, lastWatchedAt: x.last_watched_at ?? x.first_watched_at,
+      maxPositionSeconds: x.max_position_seconds, offerClickedAt: x.offer_clicked_at, boughtAt: null,
+    });
+    const metrics = summarizeWebinarEmails({
+      webinar: { startsAtIso: START },
+      rows: [a, b, c].map(toAdmin),
+      purchases: new Map(),
+      reminderSends: [],
+      // b already had an email today (Eastern), at 8:05 AM.
+      followupSends: [{ registrationId: b.id, key: "no_show_3", status: "sent", sentAt: "2026-12-23T13:05:00Z" }],
+      unsubscribedAt: new Map(),
+      offerAtSeconds: OFFER_AT,
+      offerUrl: OFFER_URL,
+      now: new Date("2026-12-23T17:00:00Z"), // Wed Dec 23, noon Eastern
+      followupsOn: false,
+      remindersOn: false,
+      definitions: ready,
+      watchStats: [
+        { id: a.id, pageOpenedAt: "2026-12-18T17:00:00Z", pageOpenCount: 4, visitCount: 3, watchSecondsTotal: 1500 },
+        { id: b.id, pageOpenedAt: "2026-12-18T17:00:00Z", pageOpenCount: 1, visitCount: 1, watchSecondsTotal: 3300 },
+        { id: c.id, pageOpenedAt: "2026-12-20T17:00:00Z", pageOpenCount: 2, visitCount: 1, watchSecondsTotal: 0 },
+      ],
+      clicks: [
+        { registrationId: a.id, key: "left_early_2", clickedAt: "2026-12-20T15:30:00Z" },
+        { registrationId: c.id, key: "no_show_2", clickedAt: "2026-12-20T17:00:00Z" },
+        { registrationId: a.id, key: "no_show_2", clickedAt: "2026-12-23T16:00:00Z" },
+      ],
+    });
+    const row = (k: string) => metrics.emails.find((e) => e.key === k)!;
+    expect(row("left_early_1")).toMatchObject({ trigger: true, state: "closed", wouldGetNow: 1 });
+    expect(row("clicked_offer_1")).toMatchObject({ trigger: true, wouldGetNow: 0, heldToday: 1 });
+    expect(row("deadline_jan1")).toMatchObject({ deadline: true, state: "upcoming" });
+    expect(row("left_early_2")).toMatchObject({ clicked: 1, watchedAfterClick: 1 });
+    // a clicked no_show_2 after their last watch; c never watched.
+    expect(row("no_show_2")).toMatchObject({ clicked: 2, watchedAfterClick: 0 });
+    expect(row("day_before")).toMatchObject({ clicked: 0, watchedAfterClick: 0 });
+    expect(metrics.watchStats).toEqual({ openedPage: 3, pageOpens: 7, openedNotWatched: 1, returnVisitors: 1, returnVisits: 2, watchSecondsTotal: 4800, watchers: 2 });
+    expect(metrics.personStats[a.id]).toEqual({ opens: 4, visits: 3, watchSeconds: 1500 });
+    expect(metrics.quietHoursNow).toBe(false);
+    // Without the new columns or table: not available, not zero.
+    const without = summarizeWebinarEmails({
+      webinar: { startsAtIso: START }, rows: [a].map(toAdmin), purchases: new Map(), reminderSends: [], followupSends: [],
+      unsubscribedAt: new Map(), offerAtSeconds: OFFER_AT, offerUrl: OFFER_URL, now: new Date("2026-12-23T17:00:00Z"), followupsOn: false, remindersOn: false,
+    });
+    expect(without.watchStats).toBeNull();
+    expect(without.emails.find((e) => e.key === "no_show_1")).toMatchObject({ clicked: null, watchedAfterClick: null });
   });
 });
 
@@ -902,7 +1388,9 @@ describe("buyers and unsubscribed people never get a follow-up", () => {
     expect(outbox.filter((x) => x.to === control.email).map((x) => x.subject)).toEqual([
       "Ready reached_offer_1",
       "Ready reached_offer_2",
-      "Ready reached_offer_last",
+      "Ready reached_offer_3",
+      "Ready reached_offer_4",
+      "Ready deadline_jan1",
     ]);
   });
 });
@@ -987,7 +1475,7 @@ describe("guards", () => {
     const limited = fakeMailer((_, i) => (i === 1 ? { ok: false, error: "resend_429" } : { ok: true }));
     const r = await runAt(new Date("2026-12-18T23:01:00Z"), { store: m.store, mailer: limited.mailer, definitions: [def()] });
     expect(r).toMatchObject({ sent: 1, failed: 1, stopped: "rate_limited" });
-    expect(m.sends.get(`${people[1].id}|test_email`)).toEqual({ status: "failed", error: "resend_429" });
+    expect(m.sends.get(`${people[1].id}|test_email`)).toMatchObject({ status: "failed", error: "resend_429" });
     const next = await runAt(new Date("2026-12-18T23:16:00Z"), { store: m.store, mailer: limited.mailer, definitions: [def()] });
     expect(limited.outbox.filter((x) => x.to === people[1].email)).toHaveLength(1);
     expect(next.sent).toBe(3);
@@ -1027,17 +1515,32 @@ describe("guards", () => {
 describe("the email", () => {
   const input = { firstName: "Alex", watchToken: "a".repeat(64), unsubscribeToken: "TOKEN", config: CONFIG, offerUrl: OFFER_URL, siteUrl: SITE };
 
+  it("reads like a personal note: no heading, and the risk line in small italics without its label (Liz, 12-16)", () => {
+    const mail = buildWebinarFollowupEmail(def(), input);
+    expect(mail.html).not.toContain("Limited-Time Briefing");
+    expect(mail.html).not.toContain("<h1");
+    expect(mail.html + mail.text).not.toContain("Standard Risk Disclosure");
+    expect(mail.html).toContain("font-style:italic");
+    expect(mail.html).toContain("Trading micro-cap and small-cap stocks involves substantial risk of loss");
+    expect(mail.text).toContain("Trading micro-cap and small-cap stocks involves substantial risk of loss");
+    // The reminders keep the branded heading and the labelled risk line.
+    const reminder = buildWebinarReminderEmail("day_before", "Alex", SECOND_PAYCHECK_WEBINAR, "a".repeat(64), SITE);
+    expect(reminder.html).toContain("Limited-Time Briefing");
+    expect(reminder.html).toContain("Standard Risk Disclosure:");
+  });
+
   it("fills the name, bolds **words**, links the personal page, and has a one-click unsubscribe", () => {
     const mail = buildWebinarFollowupEmail(def(), input);
     expect(mail.subject).toBe("Your replay");
     expect(mail.tag).toBe("webinar-followup");
     expect(mail.html).toContain("Hi Alex,");
     expect(mail.html).toContain("The <strong>replay</strong> is ready, Alex.");
-    expect(mail.html).toContain(`href="https://chat.example.test/webinar/w/${"a".repeat(64)}"`);
+    // The personal link says which email it came from, so opening it counts as a click on this email.
+    expect(mail.html).toContain(`href="https://chat.example.test/webinar/w/${"a".repeat(64)}?e=test_email"`);
     expect(mail.html).toContain('href="https://chat.example.test/webinar/unsubscribe?t=TOKEN"');
     expect(mail.html).toContain(">Unsubscribe</a>");
     expect(mail.html).toContain("Inbox preview");
-    expect(mail.text).toContain("Watch the replay: https://chat.example.test/webinar/w/");
+    expect(mail.text).toContain(`Watch the replay: https://chat.example.test/webinar/w/${"a".repeat(64)}?e=test_email`);
     expect(mail.text).toContain("Unsubscribe: https://chat.example.test/webinar/unsubscribe?t=TOKEN");
     expect(mail.headers).toEqual({
       "List-Unsubscribe": "<https://chat.example.test/api/webinar/unsubscribe?t=TOKEN>",
@@ -1089,10 +1592,10 @@ describe("existing emails are unchanged", () => {
     expect(out).toEqual({
       "confirmation@2026-12-10T12:00:00Z": "26d640be429084d03dcb41d902be244f0b3f5767273f080c406b33b39e628bdc",
       "confirmation@2026-12-19T12:00:00Z": "8cdbe77fef0bfafd1bdbc64e0c63d740ccdd3d70fc75814f9e8a9cbf4739f18e",
-      day_before: "529b89558449c7eef28db936c0926cd04c97a0818517899f91a8e09aa2e76096",
-      morning_of: "291cf2119a5a976f8c916699ba00015ff96ee03daeaa55da73d0a9f94e856d31",
-      hour_before: "3de6fe1ea572b1037f9bcc31e40b43587adb8e7ce4d3bb01c8bcaee1aa6b63c0",
-      at_start: "d0ea1d3080fc741c163b637f43e348a17d45df8584e676d080d9f7633c9c4969",
+      day_before: "e6a92a4ccf387ae2735caade30d89ed2b425504c745f4a8ecea1bb9a8488da01",
+      morning_of: "fccff31a8d04da8512e40b9361a0dced1e4adf1571bf80b493685dc74f147f40",
+      hour_before: "ab26951d35c72a7fceef68f3353588b84bed0554fcb03340ba5af7f428fa62e4",
+      at_start: "aa9911f2651cca5ad1aa2542932b871fa431d7e4b89117e26d4a12dfbe67b552",
     });
   });
 
@@ -1294,13 +1797,14 @@ describe("GET /api/cron/webinar-followups", () => {
       open: ["no_show_1", "left_early_1", "reached_offer_1", "clicked_offer_1"],
       segments: { bought: 1, clicked_offer: 0, reached_offer: 0, left_early: 1, no_show: 1 },
       flaggedSkipped: 1,
-      maxPerPerson: 3,
+      maxPerPerson: 5,
       atLimit: 0,
+      quietHours: false,
       due: 2,
       sent: 0,
     });
-    expect(body.emails.find((e: { key: string }) => e.key === "no_show_1")).toMatchObject({ due: 1, refused: "draft" });
-    expect(body.emails.find((e: { key: string }) => e.key === "left_early_1")).toMatchObject({ due: 1, refused: "draft" });
+    expect(body.emails.find((e: { key: string }) => e.key === "no_show_1")).toMatchObject({ due: 1, refused: null });
+    expect(body.emails.find((e: { key: string }) => e.key === "left_early_1")).toMatchObject({ due: 1, refused: "offer_time_not_set" });
     const text = JSON.stringify(body);
     expect(text).not.toContain("@");
     for (const secret of ["Zelda", "Yuri", "Buyer", "00000000-0000-4000"]) expect(text).not.toContain(secret);
@@ -1309,15 +1813,40 @@ describe("GET /api/cron/webinar-followups", () => {
     expect(fake.ops.some((o) => o.op !== "select")).toBe(false);
   });
 
-  it("switched on with only [DRAFT] emails: refuses them all, claims nobody, and says why", async () => {
-    const { fake, outbox } = setup("2026-12-18T23:05:00Z", [person(), person(watched)]);
+  it("switched on: left-early emails are refused while the offer time is not set (nobody claimed, and it says why)", async () => {
+    const { fake, outbox } = setup("2026-12-18T23:05:00Z", [person({ ...watched, first_name: "Wes" }), person({ ...watched, first_name: "Vic" })]);
     vi.stubEnv("WEBINAR_FOLLOWUPS", " On ");
     const body = await (await cron()).json();
     expect(body).toMatchObject({ ok: true, sending: true, dry: false, sent: 0, refused: 2, offerTimeSet: false });
-    expect(body.notes.join(" ")).toMatch(/DRAFT/);
     expect(body.notes.join(" ")).toMatch(/offer time is not set/);
     expect(outbox).toHaveLength(0);
     expect(fake.tables.webinar_followup_sends ?? []).toHaveLength(0);
+  });
+
+  it("switched on: Liz's Jan 1 deadline email goes to a no-show, once", async () => {
+    const { fake, outbox } = setup("2027-01-01T15:05:00Z", [person({ first_name: "Nia" })]);
+    vi.stubEnv("WEBINAR_FOLLOWUPS", "on");
+    const body = await (await cron()).json();
+    expect(body).toMatchObject({ ok: true, sending: true, dry: false, sent: 1, refused: 0 });
+    expect(outbox.map((m) => (m as { subject: string }).subject)).toEqual(["Here's to a wonderful 2027."]);
+    expect(fake.tables.webinar_followup_sends ?? []).toHaveLength(1);
+    const again = await (await cron()).json();
+    expect(again).toMatchObject({ sent: 0 });
+    expect(outbox).toHaveLength(1);
+  });
+
+  it("switched on: Liz's no-show email (final copy) goes to a no-show, with the tagged personal link and no greeting", async () => {
+    const p = person({ first_name: "Una", email: "una@example.test" });
+    const { fake, outbox } = setup("2026-12-18T23:05:00Z", [p]);
+    vi.stubEnv("WEBINAR_FOLLOWUPS", "on");
+    const body = await (await cron()).json();
+    expect(body).toMatchObject({ ok: true, sending: true, sent: 1, refused: 0 });
+    expect(outbox).toHaveLength(1);
+    const mail = outbox[0] as { to: string | string[]; subject: string; html: string; text: string };
+    expect(mail.subject).toBe("I left it up for you.");
+    expect(mail.html).toContain(`/webinar/w/${p.watch_token}?e=no_show_1`);
+    expect(mail.html).not.toContain("Hi Una");
+    expect((fake.tables.webinar_followup_sends ?? []).map((r) => r.email_key)).toEqual(["no_show_1"]);
   });
 
   it("stops before claiming anyone when mail is not set up", async () => {
@@ -1344,8 +1873,8 @@ describe("GET /api/cron/webinar-followups", () => {
       { registration_id: p.id, email_key: "k2", sent_at: "2026-12-18T23:00:02Z", status: "failed", error: "resend_500 to [redacted]" },
     ]);
     expect(await store.loadReceived([p.id])).toEqual([
-      { registrationId: p.id, emailKey: "k1", status: "sent" },
-      { registrationId: p.id, emailKey: "k2", status: "failed" },
+      { registrationId: p.id, emailKey: "k1", status: "sent", sentAt: "2026-12-18T23:00:00Z" },
+      { registrationId: p.id, emailKey: "k2", status: "failed", sentAt: "2026-12-18T23:00:02Z" },
     ]);
   });
 
@@ -1390,13 +1919,15 @@ describe("GET /api/admin/webinar/followups/preview", () => {
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
       const html = await res.text();
-      expect(html).toContain("Hi Alex,");
+      // Liz's emails have no greeting line; the placeholders still say "Hi Alex,".
+      if (d.greeting) expect(html).toContain("Hi Alex,");
+      else expect(html).not.toContain("Hi Alex,");
       expect(html).toContain("Unsubscribe</a>");
     }
-    expect(WEBINAR_FOLLOWUPS).toHaveLength(9);
-    const text = await (await preview("?email=reached_offer_last&format=text")).text();
-    expect(text).toMatch(/^Subject: \[DRAFT\] /);
-    expect(text).toMatch(new RegExp(`Watch the briefing: https://\\S+/webinar/w/${"0".repeat(64)}`));
+    expect(WEBINAR_FOLLOWUPS).toHaveLength(17);
+    const text = await (await preview("?email=deadline_jan1&format=text")).text();
+    expect(text).toMatch(/^Subject: Here's to a wonderful 2027\./);
+    expect(text).toMatch(new RegExp(`Watch the presentation \u2192?: https://\\S+/webinar/w/${"0".repeat(64)}`));
     expect(text).not.toContain("buy.stripe.com");
   });
 });
@@ -1482,9 +2013,10 @@ describe("admin email numbers", () => {
     const raw = await res.text();
     expect(raw).not.toContain(p.watch_token);
     const body = JSON.parse(raw) as { emails: WebinarEmailMetrics; rows: unknown[] };
-    expect(body.emails.emails.find((e) => e.key === "no_show_1")).toMatchObject({ failed: 1, state: "open", blocked: "draft" });
+    expect(body.emails.emails.find((e) => e.key === "no_show_1")).toMatchObject({ failed: 1, state: "open", blocked: null, draft: false });
+    expect(body.emails.emails.find((e) => e.key === "deadline_jan1")).toMatchObject({ blocked: null, draft: false });
     expect(body.emails.emails.filter((e) => e.kind === "followup").map((e) => e.key)).toEqual(WEBINAR_FOLLOWUPS.map((d) => d.key));
-    expect(body.emails).toMatchObject({ maxPerPerson: 3, atLimit: 0 });
+    expect(body.emails).toMatchObject({ maxPerPerson: 5, atLimit: 0, limits: { maxPerPerson: 5, perDay: 1, clickedOfferExtra: 1, quietStartHourEt: 21, quietEndHourEt: 8, triggerDelayMinutes: 60 } });
     expect(body.emails.people[p.id]).toEqual({ sent: ["day_before"], failed: ["no_show_1"] });
     expect(Object.keys(body.rows[0] as object)).toHaveLength(10);
 
@@ -1502,12 +2034,18 @@ describe("admin email numbers", () => {
     expect(html).toContain("Would get it now");
     expect(html).toContain("Reminder: day before");
     for (const d of WEBINAR_FOLLOWUPS) expect(html).toContain(d.label);
-    expect(html).toContain("Dec 18, 2026, 4:00 PM ET");
+    expect(html).toContain("Dec 18, 2026, 6:00 PM ET");
+    expect(html).toContain("or about 60 min after someone moves up into this group and stops watching");
+    expect(html).toContain("Triggered");
+    expect(html).toContain("Watched after click");
+    expect(html).toContain("Briefing page");
     expect(html).toContain("Jan 1, 2027, 10:00 AM ET");
     expect(html).toContain("Did not watch");
-    expect(html.replace(/<!-- -->/g, "")).toContain("Limit: at most 3 follow-ups per person (plus the deadline email)");
-    expect(html.replace(/<!-- -->/g, "").replace(/\s+/g, " ")).toContain("and at most one per day (Eastern)");
-    expect(html).toContain("Draft, held");
+    const limitText = html.replace(/<!-- -->/g, "").replace(/\s+/g, " ").replace(/&#x27;/g, "'");
+    expect(limitText).toContain("Limits: at most 5 follow-ups per person (plus the deadline email; the clicked-offer first email may go 1 over, once)");
+    expect(limitText).toContain("at most one per day (Eastern); none from 9 PM to 8 AM Eastern.");
+    expect(limitText).toContain("A group's first email also goes about 60 minutes after someone moves up into it and stops watching.");
+    expect(html).not.toContain("Draft, held");
     expect(html).toContain("Sending now");
     expect(html).toContain("Members before the start (skipped)");
     expect(html).toContain("The offer time is not set");

@@ -304,7 +304,8 @@ export function buildWebinarReminderEmail(
 ): Omit<Mail, "to"> {
   const definition = getWebinarReminderDefinition(reminderKey);
   const copy = definition.buildCopy(config, firstName);
-  const personalUrl = buildWebinarTokenUrl(watchToken, siteUrl);
+  // The reminder key rides on the link so the admin page can count clicks per reminder.
+  const personalUrl = buildWebinarTokenUrl(watchToken, siteUrl, reminderKey);
   const calendar = definition.includeCalendar
     ? buildWebinarCalendarLinks(config, buildWebinarWatchUrl(config, siteUrl), siteUrl())
     : null;

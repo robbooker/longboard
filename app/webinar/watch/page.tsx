@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import WebinarEnded from "@/components/webinar/WebinarEnded";
+import WebinarOpenBeacon from "@/components/webinar/WebinarOpenBeacon";
 import WebinarTags from "@/components/webinar/WebinarTags";
 import WebinarWatch from "@/components/webinar/WebinarWatch";
 import { bookerTitle } from "@/lib/bookerTitle";
@@ -53,6 +54,7 @@ export default async function WebinarWatchPage() {
       ) : (
         <WebinarWatch initialData={data} fontClass={fontClass} />
       )}
+      {data.access && <WebinarOpenBeacon />}
       <WebinarTags
         googleTagId={SECOND_PAYCHECK_WEBINAR.googleTagId}
         metaPixelId={SECOND_PAYCHECK_WEBINAR.metaPixelId}

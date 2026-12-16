@@ -130,8 +130,8 @@ eq([await priv('service_role', 'select'), await priv('service_role', 'insert'), 
   [true, true, true, false], 'service_role: select, insert, update, no delete');
 await db.exec('set role service_role');
 try {
-  eq(await claim(c, 'reached_offer_last'), true, 'service_role claims');
-  eq(await claim(c, 'reached_offer_last'), false, 'service_role second claim inserts nothing');
+  eq(await claim(c, 'deadline_jan1'), true, 'service_role claims');
+  eq(await claim(c, 'deadline_jan1'), false, 'service_role second claim inserts nothing');
   eq(await unsubscribe(a, '2026-12-19T02:00:00Z'), true, 'service_role records an unsubscribe');
   await rejects(db.query(`delete from ${T} where registration_id=$1`, [c]), /permission denied/, 'service_role cannot delete sends');
 } finally { await db.exec('reset role'); }

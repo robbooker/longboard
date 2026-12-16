@@ -9,11 +9,16 @@
 //  2. A tampered link says it isn't valid and changes nothing; GET /api/webinar/unsubscribe only
 //     redirects to the page; the mail apps' one-click POST works.
 //  3. The page fits a 390px phone with no sideways scroll.
-//  4. Admin Alice sees the Emails section on /admin/webinar-registrations: reminders and the nine
-//     follow-ups (label, Eastern send time, group, Draft status) with sent and failed counts, the
-//     limits line (3 per person plus the deadline email, one per day), "Skipped: watching" for
-//     someone active within the hour before a send, segment counts, unsubscribes, and the emails each person got; a
-//     non-admin is sent away.
+//  4. Admin Alice sees the Emails section on /admin/webinar-registrations: reminders and the
+//     seventeen v2 follow-ups (label, Eastern send time, group, Triggered / Deadline / Draft) with
+//     sent and failed counts, the limits line (5 per person plus the deadline email, the
+//     clicked-offer extra, one per day, quiet hours, the one-hour trigger), "Skipped: watching"
+//     for someone active within the hour before a calendar email, segment counts, unsubscribes,
+//     the briefing-page numbers (opens, visits, watch time), Clicked and Watched after click per
+//     follow-up, and each person's visits, watch time and emails; a non-admin is sent away.
+//  4b. Opening a follow-up's personal link (/webinar/w/<token>?e=no_show_1) loads the briefing
+//     page, which records the page opening and one click on that email; a reload is another
+//     opening but not another click or visit.
 //  5. The admin preview renders a follow-up for a made-up person, with the unsubscribe line.
 //  When CHAT_SHOT_DIR is set: screenshots of the Emails section, one follow-up email and the
 //  unsubscribe page (desktop and phone).
@@ -56,7 +61,7 @@ const reg = async (name, email, extra = {}) => (await sql(
 ))[0].id;
 const ada = await reg('Ada', 'ada@example.test');
 const ben = await reg('Ben', 'ben@example.test', { watchedAt: '2026-12-18T17:02:00Z', position: 600 });
-// Ben was watching at 5:30 PM ET Friday, within the hour before the 6 PM left-early email: skipped for it.
+// Ben was watching at 5:30 PM ET Friday: his left-early first email waits until an hour after he stops (6:30 PM).
 const cleo = await reg('Cleo', 'cleo@example.test', { watchedAt: '2026-12-18T17:02:00Z', position: 3200, clickedAt: '2026-12-18T17:55:00Z' });
 const dev = await reg('Dev', 'dev@example.test');
 await reg('Eve', 'eve@example.test', { flagged: true });
@@ -68,6 +73,10 @@ const buyer = async (email, at) => {
   await sql(`insert into member_purchases (person_id, product_key, kind, status, livemode, created_at) values ($1,'booker-stock-club','subscription','active',true,$2)`, [person, at]);
 };
 await sql(`update webinar_registrations set last_watched_at = '2026-12-18T22:30:00Z' where id = $1`, [ben]);
+// Cleo was watching at 9:30 AM ET Saturday, within the hour before the 10 AM clicked-offer email: skipped for it.
+await sql(`update webinar_registrations set last_watched_at = '2026-12-19T14:30:00Z' where id = $1`, [cleo]);
+// Ben's briefing-page numbers (as the watch page records them).
+await sql(`update webinar_registrations set page_opened_at = '2026-12-18T17:00:00Z', page_open_count = 3, visit_count = 2, last_visit_at = '2026-12-18T22:00:00Z', watch_seconds_total = 1500 where id = $1`, [ben]);
 await buyer('dev@example.test', '2026-12-18T18:30:00Z');
 await buyer('gus@example.test', '2025-03-01T12:00:00Z');
 await sql(`insert into webinar_reminder_sends (registration_id, reminder, status) values ($1,'day_before','sent'),($2,'day_before','sent'),($3,'day_before','failed'),($1,'morning_of','sent')`, [ada, cleo, ben]);
@@ -164,6 +173,27 @@ try {
   assert.ok(await unsubscribedAt(gus), 'one-click POST recorded');
   await ctx.close();
 
+  // 4b. A follow-up's personal link: the page records the opening and a click on that email.
+  const adaToken = (await sql(`select watch_token from webinar_registrations where id=$1`, [ada]))[0].watch_token;
+  const stats = async (id) => (await sql(`select page_open_count, visit_count, page_opened_at is not null opened from webinar_registrations where id=$1`, [id]))[0];
+  const clicks = async (id) => (await sql(`select email_key from webinar_email_clicks where registration_id=$1 order by email_key`, [id])).map((r) => r.email_key);
+  const linkCtx = await browser.createBrowserContext();
+  const link = await linkCtx.newPage();
+  link.setDefaultTimeout(90000);
+  link.on('pageerror', (e) => errors.push(`watch: ${e.message}`));
+  await link.goto(`${base}/webinar/w/${adaToken}?e=no_show_1`, { waitUntil: 'networkidle2' });
+  assert.equal(new URL(link.url()).pathname, '/webinar/watch', 'the link lands on the briefing page');
+  assert.ok(!link.url().includes(adaToken) && !link.url().includes('no_show_1'), 'neither the token nor the email key is in the page address');
+  const waitFor = async (fn, what) => { for (let i = 0; i < 60; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 250)); } assert.fail(what); };
+  await waitFor(async () => (await stats(ada)).page_open_count === 1, 'the page opening is recorded');
+  assert.deepEqual(await stats(ada), { page_open_count: 1, visit_count: 1, opened: true });
+  assert.deepEqual(await clicks(ada), ['no_show_1'], 'one click on no_show_1');
+  await link.reload({ waitUntil: 'networkidle2' });
+  await waitFor(async () => (await stats(ada)).page_open_count === 2, 'the reload is another opening');
+  assert.deepEqual(await stats(ada), { page_open_count: 2, visit_count: 1, opened: true }, 'same visit');
+  assert.deepEqual(await clicks(ada), ['no_show_1'], 'a reload is not another click');
+  await linkCtx.close();
+
   // 4. Admin numbers.
   const bobCtx = await browser.createBrowserContext();
   const bobPage = await bobCtx.newPage();
@@ -187,35 +217,59 @@ try {
   const section = await admin.$eval('[data-testid="webinar-emails"]', (el) => ({
     text: el.innerText,
     rows: [...el.querySelectorAll('table tbody tr')].map((tr) => [...tr.children].map((c) => c.innerText.trim())),
-    segments: Object.fromEntries([...el.querySelectorAll('li')].map((li) => [li.children[0].innerText.trim(), Number(li.children[1].innerText)])),
+    segments: Object.fromEntries([...el.querySelectorAll('ul[aria-label="People by what they did"] li')].map((li) => [li.children[0].innerText.trim(), Number(li.children[1].innerText)])),
   }));
   const row = (label) => section.rows.find((r) => r[0] === label);
-  assert.deepEqual(row('Reminder: day before').slice(4), ['2', '1', '-'], 'day-before reminder: 2 sent, 1 failed');
   assert.deepEqual(row('Reminder: morning of').slice(4, 6), ['1', '0']);
   const followups = [
-    ['No-show: Friday afternoon', 'Did not watch', 'Dec 18, 2026, 4:00 PM ET'],
-    ['Left early: Friday evening', 'Left early', 'Dec 18, 2026, 6:00 PM ET'],
-    ['Reached offer: Friday evening', 'Reached the offer', 'Dec 18, 2026, 6:00 PM ET'],
-    ['Clicked offer: Friday evening', 'Clicked the offer', 'Dec 18, 2026, 6:00 PM ET'],
-    ['No-show: Saturday morning', 'Did not watch', 'Dec 19, 2026, 10:00 AM ET'],
-    ['Clicked offer: Saturday', 'Clicked the offer', 'Dec 19, 2026, 10:00 AM ET'],
-    ['Left early: Sunday', 'Left early', 'Dec 20, 2026, 10:00 AM ET'],
-    ['Reached offer: Sunday', 'Reached the offer', 'Dec 20, 2026, 10:00 AM ET'],
-    ['Last chance (deadline)', 'Reached the offer, Clicked the offer', 'Jan 1, 2027, 10:00 AM ET'],
+    ['No-show 01: Friday evening', 'Did not watch', 'Dec 18, 2026, 6:00 PM ET'],
+    ['Left early 03: first (Friday evening, or 1 hour after they stop)', 'Left early', 'Dec 18, 2026, 6:00 PM ET'],
+    ['Reached offer 05: first (Friday evening, or 1 hour after they stop)', 'Reached the offer', 'Dec 18, 2026, 6:00 PM ET'],
+    ['Clicked offer 08: first (Friday evening, or 1 hour after they stop)', 'Clicked the offer', 'Dec 18, 2026, 6:00 PM ET'],
+    ['No-show 02: Saturday morning', 'Did not watch', 'Dec 19, 2026, 10:00 AM ET'],
+    ['Clicked offer 09: Saturday', 'Clicked the offer', 'Dec 19, 2026, 10:00 AM ET'],
+    ['Left early 04: Sunday', 'Left early', 'Dec 20, 2026, 10:00 AM ET'],
+    ['Reached offer 06: Sunday', 'Reached the offer', 'Dec 20, 2026, 10:00 AM ET'],
+    ['No-show 10: Tuesday Dec 22', 'Did not watch', 'Dec 22, 2026, 10:00 AM ET'],
+    ['Left early 12: Tuesday Dec 22', 'Left early', 'Dec 22, 2026, 10:00 AM ET'],
+    ['Reached offer 14: Tuesday Dec 22', 'Reached the offer', 'Dec 22, 2026, 10:00 AM ET'],
+    ['Clicked offer 16: Tuesday Dec 22', 'Clicked the offer', 'Dec 22, 2026, 10:00 AM ET'],
+    ['No-show 11: Monday Dec 28', 'Did not watch', 'Dec 28, 2026, 10:00 AM ET'],
+    ['Left early 13: Monday Dec 28', 'Left early', 'Dec 28, 2026, 10:00 AM ET'],
+    ['Reached offer 15: Monday Dec 28', 'Reached the offer', 'Dec 28, 2026, 10:00 AM ET'],
+    ['Clicked offer 17: Monday Dec 28', 'Clicked the offer', 'Dec 28, 2026, 10:00 AM ET'],
+    ['Deadline 07: Jan 1 (everyone who did not buy)', 'Did not watch, Left early, Reached the offer, Clicked the offer', 'Jan 1, 2027, 10:00 AM ET'],
   ];
-  assert.deepEqual(section.rows.slice(4).map((r) => [r[0], r[1], r[2]]), followups, 'the nine follow-ups, in send order, with group and Eastern time');
-  for (const [label] of followups) assert.match(row(label)[3], /Draft, held/, `${label} shows Draft`);
-  assert.deepEqual(row('Clicked offer: Friday evening').slice(4, 6), ['1', '0'], 'clicked offer Friday: 1 sent');
-  assert.match(row('Clicked offer: Friday evening')[3], /Upcoming/);
-  assert.equal(row('No-show: Friday afternoon')[6], '1', 'one person (Ada) would get the first no-show email now');
-  assert.match(row('Left early: Friday evening')[3], /Skipped: watching 1/, 'Ben was watching within the hour before 6 PM');
-  assert.equal(row('Left early: Friday evening')[6], '0', 'so nobody would get the Friday left-early email');
-  assert.doesNotMatch(row('Left early: Sunday')[3], /Skipped/);
-  assert.equal(row('Left early: Sunday')[6], '1', 'Ben still gets Sunday\'s');
+  const firstLine = (cell) => cell.split('\n')[0];
+  assert.deepEqual(section.rows.slice(4).map((r) => [r[0], r[1], firstLine(r[2])]), followups, 'the seventeen follow-ups, in send order, with group and Eastern time');
+  for (const [label] of followups) {
+    assert.doesNotMatch(row(label)[3], /Draft/, `${label} is Liz's final copy`);
+  }
+  for (const label of followups.slice(1, 4).map((f) => f[0])) {
+    assert.match(row(label)[3], /Triggered/, `${label} is triggered`);
+    assert.match(row(label)[2], /or about 60 min after someone moves up into this group and stops watching/);
+  }
+  assert.match(row('Deadline 07: Jan 1 (everyone who did not buy)')[3], /Deadline/);
+  assert.deepEqual(row('Clicked offer 08: first (Friday evening, or 1 hour after they stop)').slice(4, 6), ['1', '0'], 'clicked offer first: 1 sent');
+  assert.match(row('Clicked offer 08: first (Friday evening, or 1 hour after they stop)')[3], /Upcoming/);
+  assert.equal(row('No-show 01: Friday evening')[6], '1', 'one person (Ada) would get the first no-show email');
+  assert.deepEqual(row('No-show 01: Friday evening').slice(7), ['1', '0'], 'Ada clicked its link, has not watched since');
+  assert.deepEqual(row('Reminder: day before').slice(4), ['2', '1', '-', '0', '0'], 'day-before reminder: 2 sent, 1 failed, no clicks yet (reminder clicks are tracked)');
+  assert.doesNotMatch(row('Left early 03: first (Friday evening, or 1 hour after they stop)')[3], /Skipped/, 'Ben is not skipped: the first email waits for him');
+  assert.equal(row('Left early 03: first (Friday evening, or 1 hour after they stop)')[6], '1', 'Ben gets it about an hour after he stops');
+  assert.match(row('Clicked offer 09: Saturday')[3], /Skipped: watching 1/, 'Cleo was watching within the hour before 10 AM Saturday');
+  assert.equal(row('Left early 04: Sunday')[6], '1', 'Ben would get Sunday\'s');
   const limit = await admin.$eval('[data-testid="followup-limit"]', (el) => el.innerText);
-  assert.match(limit, /at most 3 follow-ups per person \(plus the deadline email\)/);
-  assert.match(limit, /at most one per day \(Eastern\)/);
+  assert.match(limit, /at most 5 follow-ups per person \(plus the deadline email; the clicked-offer first email may go 1 over, once\)/);
+  assert.match(limit, /at most one per day \(Eastern\); none from 9 PM to 8 AM Eastern\./);
+  assert.match(limit, /about 60 minutes after someone moves up into it and stops watching/);
   assert.match(limit, /only the deadline email left\): 0$/);
+  const pageStats = await admin.$eval('[data-testid="watch-stats"]', (el) =>
+    Object.fromEntries([...el.querySelectorAll('li')].map((li) => [li.children[0].innerText.trim(), li.children[1].innerText.trim()])));
+  assert.deepEqual(pageStats, {
+    'Opened the page': '2', 'Opened, never played': '1', 'Page opens': '5', 'Came back': '1', 'Return visits': '1',
+    'Watch time, everyone': '25m', 'Average per watcher': '25m',
+  });
   assert.deepEqual(section.segments, {
     Bought: 1, 'Clicked the offer': 1, 'Reached the offer': 0, 'Left early': 1, 'Did not watch': 3,
     Unsubscribed: 3, 'Members before the start (skipped)': 1,
@@ -225,6 +279,11 @@ try {
   // Per person: Ben has one failed reminder, Ada two sent.
   const personEmails = await admin.$$eval('table[aria-label="Registrants"] tbody tr', (trs) =>
     Object.fromEntries(trs.map((tr) => [tr.children[0].innerText.trim(), tr.lastElementChild.innerText.trim()])));
+  const personVisits = await admin.$$eval('table[aria-label="Registrants"] tbody tr', (trs) =>
+    Object.fromEntries(trs.map((tr) => [tr.children[0].innerText.trim(), [tr.children[7].innerText.trim(), tr.children[8].innerText.trim()]])));
+  assert.deepEqual(personVisits.Ben, ['3 opens, 2 visits', '25m'], 'Ben: page visits and watch time');
+  assert.deepEqual(personVisits.Ada, ['2 opens, 1 visit', '-'], 'Ada: opened twice, never played');
+  assert.deepEqual(personVisits.Finn, ['-', '-']);
   assert.equal(personEmails.Ada.split('\n')[0], '2');
   assert.equal(personEmails.Ben.split('\n')[0], '0, 1 failed');
   assert.equal(personEmails.Cleo.split('\n')[0], '2');
@@ -243,18 +302,26 @@ try {
   }
 
   // 5. Preview.
+  const noShowPreview = await admin.goto(`${base}/api/admin/webinar/followups/preview?email=no_show_1`, { waitUntil: 'networkidle2' });
+  assert.equal(noShowPreview.status(), 200);
+  const noShowText = await admin.evaluate(() => document.body.innerText);
+  assert.match(noShowText, /The biggest firms on Wall Street/);
+  assert.match(noShowText, /Watch the briefing →/);
+  assert.match(noShowText, /I love the heck out of you,\nRob/);
+  assert.doesNotMatch(noShowText, /Hi Alex|\[DRAFT\]/);
+  if (shots) await admin.screenshot({ path: join(shots, 'followup-email-no-show-01.png'), fullPage: true });
   const previewRes = await admin.goto(`${base}/api/admin/webinar/followups/preview?email=reached_offer_1`, { waitUntil: 'networkidle2' });
   assert.equal(previewRes.status(), 200);
   const preview = await admin.evaluate(() => document.body.innerText);
-  assert.match(preview, /Hi Alex,/);
-  assert.match(preview, /\[DRAFT\]/);
+  assert.match(preview, /every Monday morning at 8 Eastern/i);
+  assert.doesNotMatch(preview, /Hi Alex|\[DRAFT\]/);
   assert.match(preview, /Unsubscribe/);
-  assert.match(preview, /Watch the briefing/);
+  assert.match(preview, /Come spend Monday morning with me/);
   if (shots) await admin.screenshot({ path: join(shots, 'followup-email-reached-offer-1.png'), fullPage: true });
   await adminCtx.close();
 
   assert.deepEqual(errors, [], `unexpected page errors: ${JSON.stringify(errors)}`);
-  console.log('PASS chat-webinar-followups: unsubscribe page (valid, repeat, tampered, phone), one-click POST, admin Emails numbers and preview');
+  console.log('PASS chat-webinar-followups: unsubscribe page (valid, repeat, tampered, phone), one-click POST, email link click + page opens, admin Emails numbers (v2) and preview');
 } finally {
   await browser.close();
 }
