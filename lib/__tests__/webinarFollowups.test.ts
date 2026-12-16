@@ -299,7 +299,7 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     for (const d of WEBINAR_FOLLOWUPS) if (d.segments.includes("bought")) expect(d.buttonTarget).toBe("briefing");
   });
 
-  it("is Liz's approved v2 plan: these thirteen, in send order, every button to the briefing", () => {
+  it("is Liz's approved v2 plan: these fifteen, in send order, every button to the briefing", () => {
     expect(WEBINAR_FOLLOWUPS.map((d) => [d.key, d.segments.join(","), d.sendAtIso, Boolean(d.trigger), Boolean(d.deadline)])).toEqual([
       ["no_show_1", "no_show", "2026-12-18T23:00:00Z", false, false],
       ["left_early_1", "left_early", "2026-12-18T23:00:00Z", true, false],
@@ -311,14 +311,16 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       ["reached_offer_2", "reached_offer", "2026-12-20T15:00:00Z", false, false],
       ["no_show_3", "no_show", "2026-12-22T15:00:00Z", false, false],
       ["left_early_3", "left_early", "2026-12-22T15:00:00Z", false, false],
+      ["reached_offer_3", "reached_offer", "2026-12-22T15:00:00Z", false, false],
       ["no_show_4", "no_show", "2026-12-28T15:00:00Z", false, false],
       ["left_early_4", "left_early", "2026-12-28T15:00:00Z", false, false],
+      ["reached_offer_4", "reached_offer", "2026-12-28T15:00:00Z", false, false],
       ["deadline_jan1", "no_show,left_early,reached_offer,clicked_offer", "2027-01-01T15:00:00Z", false, true],
     ]);
     expect(WEBINAR_FOLLOWUPS.filter((d) => d.overCapOnce).map((d) => d.key)).toEqual(["clicked_offer_1"]);
     for (const d of WEBINAR_FOLLOWUPS) {
       expect(d.buttonTarget).toBe("briefing");
-      expect(d.buttonLabel).toMatch(/^(Watch the briefing|Continue watching)( →)?$/);
+      expect(d.buttonLabel.trim().length).toBeGreaterThan(0);
       expect(d.segments).not.toContain("bought");
     }
   });
@@ -420,9 +422,41 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
         for (const p of d.body) expect(liz).toContain(`\n${p}\n`);
       }
     }
-    const FINAL = ["no_show_", "left_early_"];
+    const FINAL = ["no_show_", "left_early_", "reached_offer_"];
     for (const d of WEBINAR_FOLLOWUPS.filter((x) => !FINAL.some((f) => x.key.startsWith(f)))) expect(isDraftFollowup(d)).toBe(true);
     for (const d of WEBINAR_FOLLOWUPS) expect(JSON.stringify(d)).not.toContain("\u2014");
+  });
+
+  it("the four reached-offer emails are Liz's final copy (copy-seq03-reached-offer.md, emails 05, 06, 14, 15); the first is triggered", () => {
+    const reached = WEBINAR_FOLLOWUPS.filter((d) => d.key.startsWith("reached_offer_"));
+    expect(reached.map((d) => [d.key, d.subject, d.buttonLabel, d.sendAtIso, d.trigger === true])).toEqual([
+      ["reached_offer_1", "I'd like to spend Monday morning with you.", "Come spend Monday morning with me →", "2026-12-18T23:00:00Z", true],
+      ["reached_offer_2", "What's moving, and why?", "Come see how it works →", "2026-12-20T15:00:00Z", false],
+      ["reached_offer_3", "What can you get for a dollar these days?", "Join me for $1 →", "2026-12-22T15:00:00Z", false],
+      ["reached_offer_4", "Let's do something different in 2027.", "Come join me →", "2026-12-28T15:00:00Z", false],
+    ]);
+    for (const d of reached) {
+      expect(isDraftFollowup(d)).toBe(false);
+      expect(d.segments).toEqual(["reached_offer"]);
+      expect(d.greeting).toBe("");
+      // Liz: buttons open the personal briefing page, never the checkout directly.
+      expect(d.buttonTarget).toBe("briefing");
+      expect(d.signOff).toBe("I love the heck out of you,\nRob");
+    }
+    let liz = "";
+    try {
+      liz = readFileSync(path.join(process.env.HOME ?? "", "Documents/webinar-specs/copy-seq03-reached-offer.md"), "utf8");
+    } catch {
+      // Not on this machine (CI): the checks above stand.
+    }
+    if (liz) {
+      for (const d of reached) {
+        expect(liz).toContain(`**Subject:** ${d.subject}`);
+        expect(liz).toContain(`**Preview:** ${d.preview}`);
+        expect(liz).toContain(`**Button:** ${d.buttonLabel}`);
+        for (const p of d.body) expect(liz).toContain(`\n${p}\n`);
+      }
+    }
   });
 
   it("the four left-early emails are Liz's final copy (copy-seq02-left-early.md, emails 03, 04, 12, 13); the first is triggered", () => {
@@ -748,7 +782,7 @@ describe("per-person limit", () => {
     for (const def of ready) {
       await runAt(new Date(Date.parse(def.sendAtIso) + 5 * 60_000), { store: m.store, mailer, definitions: ready });
     }
-    expect(keysSentTo(outbox, reachedOne.email)).toEqual(["reached_offer_1", "reached_offer_2", "deadline_jan1"]);
+    expect(keysSentTo(outbox, reachedOne.email)).toEqual(["reached_offer_1", "reached_offer_2", "reached_offer_3", "reached_offer_4", "deadline_jan1"]);
     expect(keysSentTo(outbox, noShow.email)).toEqual(["no_show_1", "no_show_2", "no_show_3", "no_show_4", "deadline_jan1"]);
     expect(keysSentTo(outbox, clickedOne.email)).toEqual(["clicked_offer_1", "clicked_offer_2", "deadline_jan1"]);
     expect(keysSentTo(outbox, leftOne.email)).toEqual(["left_early_1", "left_early_2", "left_early_3", "left_early_4", "deadline_jan1"]);
@@ -1108,6 +1142,8 @@ describe("v2 journeys (Liz's examples, cron every 15 minutes)", () => {
       // Due Saturday 12:30 PM, but they had one Saturday: next morning at 8 (then Sunday's left-early email is skipped).
       "left_early_1 @ Dec 20, 8:00 AM",
       "reached_offer_1 @ Dec 21, 3:45 PM",
+      "reached_offer_3 @ Dec 22, 10:00 AM",
+      // That is five: the cap, so Dec 28 is skipped; the deadline email does not count.
       "deadline_jan1 @ Jan 1, 10:00 AM",
     ]);
   });
@@ -1319,6 +1355,8 @@ describe("buyers and unsubscribed people never get a follow-up", () => {
     expect(outbox.filter((x) => x.to === control.email).map((x) => x.subject)).toEqual([
       "Ready reached_offer_1",
       "Ready reached_offer_2",
+      "Ready reached_offer_3",
+      "Ready reached_offer_4",
       "Ready deadline_jan1",
     ]);
   });
@@ -1842,7 +1880,7 @@ describe("GET /api/admin/webinar/followups/preview", () => {
       else expect(html).not.toContain("Hi Alex,");
       expect(html).toContain("Unsubscribe</a>");
     }
-    expect(WEBINAR_FOLLOWUPS).toHaveLength(13);
+    expect(WEBINAR_FOLLOWUPS).toHaveLength(15);
     const text = await (await preview("?email=deadline_jan1&format=text")).text();
     expect(text).toMatch(/^Subject: \[DRAFT\] /);
     expect(text).toMatch(new RegExp(`Watch the briefing: https://\\S+/webinar/w/${"0".repeat(64)}`));
@@ -1932,7 +1970,7 @@ describe("admin email numbers", () => {
     expect(raw).not.toContain(p.watch_token);
     const body = JSON.parse(raw) as { emails: WebinarEmailMetrics; rows: unknown[] };
     expect(body.emails.emails.find((e) => e.key === "no_show_1")).toMatchObject({ failed: 1, state: "open", blocked: null, draft: false });
-    expect(body.emails.emails.find((e) => e.key === "reached_offer_1")).toMatchObject({ blocked: "draft", draft: true });
+    expect(body.emails.emails.find((e) => e.key === "clicked_offer_1")).toMatchObject({ blocked: "draft", draft: true });
     expect(body.emails.emails.filter((e) => e.kind === "followup").map((e) => e.key)).toEqual(WEBINAR_FOLLOWUPS.map((d) => d.key));
     expect(body.emails).toMatchObject({ maxPerPerson: 5, atLimit: 0, limits: { maxPerPerson: 5, perDay: 1, clickedOfferExtra: 1, quietStartHourEt: 21, quietEndHourEt: 8, triggerDelayMinutes: 60 } });
     expect(body.emails.people[p.id]).toEqual({ sent: ["day_before"], failed: ["no_show_1"] });

@@ -16,7 +16,7 @@ import type { WebinarSegment } from "@/lib/webinar/segments";
  * THE PLAN (all times Eastern; every button goes to the person's own briefing page):
  *    no_show        Fri Dec 18 6:00 PM, Sat Dec 19 10:00 AM, Tue Dec 22 10:00 AM, Mon Dec 28 10:00 AM
  *    left_early     Fri Dec 18 6:00 PM*, Sun Dec 20 10:00 AM, Tue Dec 22 10:00 AM, Mon Dec 28 10:00 AM
- *    reached_offer  Fri Dec 18 6:00 PM*, Sun Dec 20 10:00 AM          (Liz is rewriting these)
+ *    reached_offer  Fri Dec 18 6:00 PM*, Sun Dec 20 10:00 AM, Tue Dec 22 10:00 AM, Mon Dec 28 10:00 AM
  *    clicked_offer  Fri Dec 18 6:00 PM*, Sat Dec 19 10:00 AM          (Liz is rewriting these)
  *    everyone above Fri Jan 1 10:00 AM, the last-chance DEADLINE email (the briefing closes after
  *                   January 2). Liz's plan lists it at the end of every group, no-show included.
@@ -204,13 +204,26 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  draft(
-    "Reached offer: first (Friday evening, or 1 hour after they stop)",
-    "About what you saw at the end",
-    "Everything in one place.",
-    "Liz's note for people who watched to the offer and did not click (first note: Friday evening, or about an hour after someone who watched later stops)",
-    { key: "reached_offer_1", segments: ["reached_offer"], sendAtIso: "2026-12-18T23:00:00Z", trigger: true }, // Friday December 18, 6:00 PM Eastern
-  ),
+  // Liz's Email 05 (copy-seq03-reached-offer.md), final copy.
+  {
+    key: "reached_offer_1",
+    label: "Reached offer 05: first (Friday evening, or 1 hour after they stop)",
+    segments: ["reached_offer"],
+    sendAtIso: "2026-12-18T23:00:00Z", // Friday December 18, 6:00 PM Eastern
+    trigger: true,
+    subject: "I'd like to spend Monday morning with you.",
+    preview: "Before the stock market opens.",
+    greeting: "",
+    body: [
+      "Every Monday morning at 8 Eastern, I get together with members of the **Booker Stock Club** to look at stocks before the market opens.",
+      "It's one of my favorite parts of the week.",
+      "I'd love to have you there.",
+    ],
+    buttonLabel: "Come spend Monday morning with me →",
+    buttonTarget: "briefing",
+    afterButton: [],
+    signOff: LIZ_SIGN_OFF,
+  },
   draft(
     "Clicked offer: first (Friday evening, or 1 hour after they stop)",
     "You were nearly in",
@@ -266,13 +279,28 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  draft(
-    "Reached offer: Sunday",
-    "A quick follow-up",
-    "One more look this weekend.",
-    "Liz's note for people who watched to the offer and did not click (second note, Sunday)",
-    { key: "reached_offer_2", segments: ["reached_offer"], sendAtIso: "2026-12-20T15:00:00Z" }, // Sunday December 20, 10:00 AM Eastern
-  ),
+  // Liz's Email 06 (copy-seq03-reached-offer.md), final copy.
+  {
+    key: "reached_offer_2",
+    label: "Reached offer 06: Sunday",
+    segments: ["reached_offer"],
+    sendAtIso: "2026-12-20T15:00:00Z", // Sunday December 20, 10:00 AM Eastern
+    subject: "What's moving, and why?",
+    preview: "Two of my favorite questions to ask in the morning.",
+    greeting: "",
+    body: [
+      "One of my favorite things to do before the stock market opens is look at the stocks that are already moving.",
+      "Sometimes it's a company I've never even heard of.",
+      "And down the rabbit hole I go.",
+      "I built a little tool called Gainers that helps me find these stocks.",
+      "It's one of the things you get access to inside the **Booker Stock Club.**",
+      "I'll be looking at it tomorrow morning.",
+    ],
+    buttonLabel: "Come see how it works →",
+    buttonTarget: "briefing",
+    afterButton: [],
+    signOff: LIZ_SIGN_OFF,
+  },
   // Liz's Email 10 (copy-seq01-no-show.md), final copy.
   {
     key: "no_show_3",
@@ -315,6 +343,26 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
+  // Liz's Email 14 (copy-seq03-reached-offer.md), final copy.
+  {
+    key: "reached_offer_3",
+    label: "Reached offer 14: Tuesday Dec 22",
+    segments: ["reached_offer"],
+    sendAtIso: "2026-12-22T15:00:00Z", // Tuesday December 22, 10:00 AM Eastern
+    subject: "What can you get for a dollar these days?",
+    preview: "I've got something pretty cool for you.",
+    greeting: "",
+    body: [
+      "A dollar won't get you much at the grocery store these days.",
+      "But it'll get you into the **Booker Stock Club.**",
+      "I'll send you the #1 stock I'm watching every trading morning, and you can join me before the market opens every Monday.",
+      "And no, I'm not going to charge you another dollar next month.",
+    ],
+    buttonLabel: "Join me for $1 →",
+    buttonTarget: "briefing",
+    afterButton: [],
+    signOff: LIZ_SIGN_OFF,
+  },
   // Liz's Email 11 (copy-seq01-no-show.md), final copy.
   {
     key: "no_show_4",
@@ -352,6 +400,29 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
       "That's the kind of trading I want to show you in **The \"Second Paycheck\" Protocol.**",
     ],
     buttonLabel: "Continue watching →",
+    buttonTarget: "briefing",
+    afterButton: [],
+    signOff: LIZ_SIGN_OFF,
+  },
+  // Liz's Email 15 (copy-seq03-reached-offer.md), final copy.
+  {
+    key: "reached_offer_4",
+    label: "Reached offer 15: Monday Dec 28",
+    segments: ["reached_offer"],
+    sendAtIso: "2026-12-28T15:00:00Z", // Monday December 28, 10:00 AM Eastern
+    subject: "Let's do something different in 2027.",
+    preview: "I'd love to be a part of your mornings.",
+    greeting: "",
+    body: [
+      "I'd love for you to spend the first few trading days of 2027 with me.",
+      "I'll show you the stocks I'm looking at, why I'm interested in them, and the tools I use to find them.",
+      "You don't even have to place a trade.",
+      "Just come hang out with me, ask questions, and see if this is something you'd enjoy doing.",
+      "That's what the **Booker Stock Club** is there for.",
+      "And for $1, you can come see what it's all about.",
+      "Let's have some fun in 2027.",
+    ],
+    buttonLabel: "Come join me →",
     buttonTarget: "briefing",
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
