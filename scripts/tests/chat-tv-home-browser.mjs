@@ -15,6 +15,10 @@
 // without playing; a chapter card plays; a deep link opens the details box without playing, with the
 // content note; an unknown episode is a 404; the view API counts once per 6 hours and checks slugs;
 // on the tv.robbooker.com host "/" and "/e/<slug>" are the TV, other paths go to the chat's domain.
+// The viewer cookie comes only from the stats (on page load); a view or like without a known
+// cookie is refused (401) and writes nothing; views count once per 6 hours per viewer AND per
+// address; at most 3 likes per address per episode count; a double Play makes one player; on the
+// tv.robbooker.com host in the browser the TV works and neither Pedro nor OneSignal loads.
 // Nothing scrolls sideways at 1280 or 390 wide.
 //
 // CHAT_SHOT_DIR=<dir> also saves pictures: tv-1280.png, tv-390.png, tv-player-1280.png, tv-player-390.png.
@@ -48,10 +52,12 @@ step('seed');
 await sql('delete from tv_reactions');
 await sql('delete from tv_views');
 await sql('delete from tv_viewers');
+await sql('delete from tv_episode_counts');
 const SEED_VIEWER = '36880000-0000-4000-8000-000000000001';
 await sql('insert into tv_viewers(id) values($1)', [SEED_VIEWER]);
-await sql("insert into tv_views(episode_slug, viewer_id, created_at) select 'isaac-le-maire', $1, now() - interval '7 hours' from generate_series(1, 1234)", [SEED_VIEWER]);
-await sql("insert into tv_views(episode_slug, viewer_id, created_at) select 'jacob-little', $1, now() - interval '7 hours' from generate_series(1, 2)", [SEED_VIEWER]);
+const SEED_IP = 'c'.repeat(64);
+await sql("insert into tv_views(episode_slug, viewer_id, ip_hash, created_at) select 'isaac-le-maire', $1, $2, now() - interval '7 hours' from generate_series(1, 1234)", [SEED_VIEWER, SEED_IP]);
+await sql("insert into tv_views(episode_slug, viewer_id, ip_hash, created_at) select 'jacob-little', $1, $2, now() - interval '7 hours' from generate_series(1, 2)", [SEED_VIEWER, SEED_IP]);
 
 // ---- The tv.robbooker.com host, straight to the app (no browser) ----
 step('tv host');
@@ -97,9 +103,11 @@ const hostGet = (path) =>
 const browser = await puppeteer.launch({
   headless: true,
   executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
-  args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'],
+  // tv.robbooker.com reaches this test's app, so the TV's own domain can be opened in the browser.
+  args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--host-resolver-rules=MAP tv.robbooker.com 127.0.0.1'],
 });
 const errors = [];
+const requested = [];
 const STAND_IN = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#2b302b"/><circle cx="320" cy="180" r="60" fill="#c9a961" opacity=".4"/></svg>`;
 const open = async (width, height) => {
   const page = await browser.newPage();
@@ -109,6 +117,7 @@ const open = async (width, height) => {
   page.on('console', (m) => {
     if (m.type() === 'error' && !/Failed to load resource|favicon/.test(m.text())) errors.push(`console: ${m.text()}`);
   });
+  page.on('request', (r) => requested.push(r.url()));
   if (!realStream) {
     await page.setRequestInterception(true);
     page.on('request', (req) => {
@@ -178,6 +187,9 @@ assert.match(await page.$eval('section[aria-label="Featured episode"] > img', (i
 assert.match(await page.$eval('video[data-tv-preview]', (v) => v.getAttribute('poster')), /\?time=20s&width=1280$/, 'hero video poster: 20 s still');
 assert.match(await page.$eval('a[data-episode="jesse-livermore"] img', (i) => i.getAttribute('src')), /\?time=640s&width=640$/, 'Episode 3 card keeps the 640 s picture');
 await page.waitForFunction(() => document.querySelector('[data-tv-views="isaac-le-maire"]')?.textContent === '1,234 views');
+// The page's first request (the stats) gave this browser its viewer, before any view or like.
+assert((await page.cookies(`${base}/api/tv/stats`)).some((c) => c.name === 'rbtv_viewer'), 'stats set the viewer cookie');
+assert.equal((await sql('select count(*)::int as n from tv_viewers'))[0].n, 2, 'one new viewer row (plus the seed)');
 assert.equal(await page.$eval('[data-tv-views="jacob-little"]', (p) => p.textContent), '2 views');
 assert.equal(await page.$eval('[data-tv-views="jesse-livermore"]', (p) => p.textContent), '0 views');
 assert.equal(await page.$$eval('[data-tv-chapter]', (b) => b.length), 5 + 7 + 8, 'a chapter card for every chapter');
@@ -268,6 +280,18 @@ await waitPlaying(page);
 await page.keyboard.press('Escape');
 await page.waitForFunction(() => !document.querySelector('dialog[data-tv-details]')?.open);
 
+step('double Play makes one player');
+const ISAAC_UID = 'a3a31fd2d742e9a5f1448753eef8c231';
+await page.click('section[aria-label="Episodes"] a[data-episode="isaac-le-maire"]');
+await detailsOpen(page, 'isaac-le-maire');
+const manifestsBefore = requested.filter((u) => u.includes(`${ISAAC_UID}/manifest/video.m3u8`)).length;
+await page.$eval('[data-tv-play]', (b) => { b.click(); b.click(); });
+await waitPlaying(page);
+await new Promise((r) => setTimeout(r, 1500));
+assert.equal(requested.filter((u) => u.includes(`${ISAAC_UID}/manifest/video.m3u8`)).length - manifestsBefore, 1, 'two quick Plays: one player, one manifest request');
+await page.keyboard.press('Escape');
+await page.waitForFunction(() => !document.querySelector('dialog[data-tv-details]')?.open);
+
 step('view API');
 const api = (path, body) =>
   page.evaluate(
@@ -289,6 +313,51 @@ assert.deepEqual(stats, {
 }, 'stats: views, likes, my reaction; no dislike totals');
 const cross = await fetch(`${base}/api/tv/view`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' }, body: '{"slug":"jacob-little"}' });
 assert.equal(cross.status, 403, 'another site cannot post views');
+
+step('no counts without a known viewer');
+// Straight to the app (no browser), each "address" set by hand.
+const call = async (path, { body, cookie, ip }) => {
+  const headers = { 'x-forwarded-for': ip };
+  if (cookie) headers.cookie = `rbtv_viewer=${cookie}`;
+  if (body) headers['content-type'] = 'application/json';
+  const r = await fetch(`${base}${path}`, { method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined });
+  const set = /rbtv_viewer=([0-9a-f-]{36})/.exec(r.headers.get('set-cookie') ?? '')?.[1] ?? null;
+  return { status: r.status, json: await r.json().catch(() => null), set };
+};
+const rowCount = async () => (await sql('select (select count(*) from tv_viewers) + (select count(*) from tv_views) + (select count(*) from tv_reactions) as n'))[0].n;
+const before = await rowCount();
+for (const cookie of [null, '36880000-0000-4000-8000-0000000000ff', 'nonsense']) {
+  const v = await call('/api/tv/view', { body: { slug: 'jesse-livermore' }, cookie, ip: '198.51.100.1' });
+  assert.equal(v.status, 401, `view without a known viewer (${cookie}) refused`);
+  assert.equal(v.set, null, 'no cookie handed out by a view');
+  const l = await call('/api/tv/reaction', { body: { slug: 'jesse-livermore', reaction: 1 }, cookie, ip: '198.51.100.1' });
+  assert.equal(l.status, 401, `like without a known viewer (${cookie}) refused`);
+}
+assert.equal(await rowCount(), before, 'refused writes leave nothing behind');
+
+step('one view per address per 6 hours');
+const viewer = async (ip) => {
+  const r = await call('/api/tv/stats', { ip });
+  assert.equal(r.status, 200);
+  assert(r.set, 'stats hands out a viewer');
+  return r.set;
+};
+const v1 = await viewer('198.51.100.2');
+assert.deepEqual((await call('/api/tv/view', { body: { slug: 'jesse-livermore' }, cookie: v1, ip: '198.51.100.2' })).json, { counted: true, views: 2 }, 'a new address counts');
+const v2 = await viewer('198.51.100.2');
+assert.deepEqual((await call('/api/tv/view', { body: { slug: 'jesse-livermore' }, cookie: v2, ip: '198.51.100.2' })).json, { counted: false, views: 2 }, 'a fresh cookie on the same address does not');
+assert.equal((await call('/api/tv/stats', { cookie: v1, ip: '198.51.100.2' })).set, null, 'a known viewer gets no new cookie');
+
+step('at most 3 likes per address');
+const likesNow = async () => (await call('/api/tv/stats', { cookie: v1, ip: '198.51.100.3' })).json.episodes['isaac-le-maire'].likes;
+const likesBefore = await likesNow();
+for (let i = 0; i < 5; i++) {
+  const id = await viewer('198.51.100.3');
+  const r = await call('/api/tv/reaction', { body: { slug: 'isaac-le-maire', reaction: 1 }, cookie: id, ip: '198.51.100.3' });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.likes, likesBefore + Math.min(i + 1, 3), `like ${i + 1} from one address`);
+}
+assert.equal(await likesNow(), likesBefore + 3, 'five likes from one address count as three');
 
 step('deep link');
 const deep = await open(1280, 800);
@@ -320,6 +389,27 @@ assert(box.left >= 0 && box.right <= 390, `390 player box fits (${box.left}-${bo
 assert(box.scroll <= box.client, '390 player box does not scroll sideways');
 await shot(phone, 'tv-player-390');
 
+// ---- tv.robbooker.com in the browser ----
+step('tv host in the browser');
+const tvBase = `http://tv.robbooker.com:${new URL(base).port}`;
+const tv = await open(1280, 800);
+requested.length = 0;
+const tvRes = await tv.goto(`${tvBase}/`, { waitUntil: 'domcontentloaded' });
+assert.equal(tvRes.status(), 200, 'tv host home');
+await hydrated(tv);
+await tv.waitForFunction(() => document.querySelector('[data-tv-views="isaac-le-maire"]')?.textContent === '1,234 views');
+assert((await tv.cookies(`${tvBase}/api/tv/stats`)).some((c) => c.name === 'rbtv_viewer'), 'tv host: the stats set a viewer cookie');
+await tv.click('section[aria-label="Episodes"] a[data-episode="jesse-livermore"]');
+await detailsOpen(tv, 'jesse-livermore');
+assert.equal(new URL(tv.url()).pathname, '/e/jesse-livermore', 'tv host: short episode address');
+await tv.waitForSelector('[data-tv-like]:not([disabled])');
+await tv.click('[data-tv-like]');
+await waitPressed(tv, '[data-tv-like]', 'true');
+await new Promise((r) => setTimeout(r, 2000));
+const loaded = requested.filter((u) => /pedro|onesignal/i.test(u));
+assert.deepEqual(loaded, [], 'tv host: neither Pedro nor OneSignal is loaded');
+await tv.close();
+
 await browser.close();
 assert.deepEqual(errors, [], 'no page errors');
-console.log('PASS chat tv home: hero, rows, real view counts, details box without autoplay, Play plays, like/dislike/clear, series box, chapters, deep links, tv host routing, no sideways scroll at 1280 and 390');
+console.log('PASS chat tv home: hero, rows, real view counts, details box without autoplay, Play plays, like/dislike/clear, series box, chapters, deep links, tv host routing and browser, known viewers only, per-address caps, one player per double Play, no sideways scroll at 1280 and 390');
