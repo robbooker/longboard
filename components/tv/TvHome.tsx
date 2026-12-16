@@ -382,14 +382,15 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
       <main>
         <section className={`${styles.hero} ${styles.pad}`} aria-label="Featured episode">
           <img
-            src={still(newest, newest.posterTime, 1280)}
-            srcSet={stillSet(newest, newest.posterTime, [640, 1280, 1920])}
+            src={still(newest, newest.heroTime, 1280)}
+            srcSet={stillSet(newest, newest.heroTime, [640, 1280, 1920])}
             sizes="100vw"
             alt=""
             fetchPriority="high"
           />
           <video
             ref={heroVideoRef}
+            poster={still(newest, newest.heroTime, 1280)}
             muted
             playsInline
             preload="none"

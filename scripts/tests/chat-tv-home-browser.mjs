@@ -72,6 +72,7 @@ const hostGet = (path) =>
   const home = await hostGet('/');
   assert.equal(home.status, 200, 'tv host: / is the TV');
   assert.match(home.body, /Rob Booker <span[^>]*>TV<\/span>/, 'tv host: / shows the TV header');
+  assert.match(home.body, /property="og:image" content="https:\/\/customer-sviw2kuatq9gzfo3\.cloudflarestream\.com\/52a9c75a7fb2ddfc4127d9fc11f97c1a\/thumbnails\/thumbnail\.jpg\?time=20s&amp;width=1280"/, 'tv host: home share picture is the Episode 3 hero frame (20 s)');
   const ep = await hostGet('/e/jacob-little');
   assert.equal(ep.status, 200, 'tv host: /e/<slug> is the episode page');
   assert.match(ep.body, /Jacob Little and the Erie Railroad Short Squeeze \| Rob Booker/, 'tv host: episode title tag');
@@ -113,20 +114,27 @@ const open = async (width, height) => {
     page.on('request', (req) => {
       const url = req.url();
       if (!url.includes('cloudflarestream.com')) return req.continue();
-      if (url.includes('/thumbnails/')) return req.respond({ status: 200, contentType: 'image/svg+xml', body: STAND_IN });
+      // Stream sends CORS headers on stills too (the hero video's poster is fetched in CORS mode).
+      if (url.includes('/thumbnails/')) return req.respond({ status: 200, contentType: 'image/svg+xml', headers: { 'Access-Control-Allow-Origin': '*' }, body: STAND_IN });
       // Video: held open, never answered (the page must not depend on Cloudflare here).
     });
   }
   return page;
 };
-const shot = async (page, name) => {
+const shot = async (page, name, { still = false } = {}) => {
   if (!shots) return;
   await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' });
+  // still: show the hero picture (what loads first) rather than whichever preview frame is playing.
+  const hide = still ? await page.addStyleTag({ content: 'video[data-tv-preview]{visibility:hidden!important}' }) : null;
   await page.evaluate(async () => {
     await document.fonts.ready;
+    // Let the pictures on screen finish loading (real Stream stills can take a moment).
+    const imgs = [...document.images].filter((i) => i.getBoundingClientRect().top < window.innerHeight);
+    await Promise.race([Promise.all(imgs.map((i) => i.decode().catch(() => {}))), new Promise((r) => setTimeout(r, 8000))]);
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   });
   await page.screenshot({ path: `${shots}/${name}.png` });
+  if (hide) await hide.evaluate((el) => el.remove());
 };
 const noSideways = async (page, where) => {
   const { scroll, inner } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));
@@ -165,6 +173,10 @@ const res = await page.goto(`${base}/tv`, { waitUntil: 'domcontentloaded' });
 assert.equal(res.status(), 200);
 await hydrated(page);
 assert.equal(await page.$eval('h1', (h) => h.textContent), 'The Man Who Was Asked to Stop', 'hero: newest episode');
+// Episode 3's hero still is its 20 s frame (full-frame street scene), not the 640 s card picture.
+assert.match(await page.$eval('section[aria-label="Featured episode"] > img', (i) => i.getAttribute('src')), /52a9c75a7fb2ddfc4127d9fc11f97c1a\/thumbnails\/thumbnail\.jpg\?time=20s&width=1280$/, 'hero: 20 s still');
+assert.match(await page.$eval('video[data-tv-preview]', (v) => v.getAttribute('poster')), /\?time=20s&width=1280$/, 'hero video poster: 20 s still');
+assert.match(await page.$eval('a[data-episode="jesse-livermore"] img', (i) => i.getAttribute('src')), /\?time=640s&width=640$/, 'Episode 3 card keeps the 640 s picture');
 await page.waitForFunction(() => document.querySelector('[data-tv-views="isaac-le-maire"]')?.textContent === '1,234 views');
 assert.equal(await page.$eval('[data-tv-views="jacob-little"]', (p) => p.textContent), '2 views');
 assert.equal(await page.$eval('[data-tv-views="jesse-livermore"]', (p) => p.textContent), '0 views');
@@ -173,7 +185,7 @@ assert.equal(await page.$$eval('section[aria-label="Continue watching"]', (s) =>
 assert.equal(await page.$eval('footer', (f) => f.textContent.includes('For education only, not investment advice.')), true);
 assert.equal(await page.evaluate(() => /More rows we could add|Member/.test(document.body.innerText)), false, 'mock-up extras are gone');
 await noSideways(page, '1280 home');
-await shot(page, 'tv-1280');
+await shot(page, 'tv-1280', { still: true });
 
 step('card opens details without playing');
 await page.click('section[aria-label="Episodes"] a[data-episode="jacob-little"]');

@@ -29,8 +29,10 @@ export type TvEpisode = {
   contentNote?: string;
   /** Cloudflare Stream video id. */
   streamUid: string;
-  /** Second of the video used for the episode's picture. */
+  /** Second of the video used for the episode's picture (cards, details box, episode share picture). */
   posterTime: number;
+  /** Second of the video used for the home page hero still (and the home page's share picture). */
+  heroTime: number;
   chapters: TvChapter[];
 };
 
@@ -87,6 +89,7 @@ export const TV_EPISODES: readonly TvEpisode[] = [
     tags: ["Isaac Le Maire", "Dutch East India Company", "VOC", "Amsterdam", "Short selling", "Dividends"],
     streamUid: "a3a31fd2d742e9a5f1448753eef8c231",
     posterTime: 30,
+    heroTime: 30,
     chapters: [
       { start: 0, title: "What is short selling" },
       { start: 30, title: "A visit from the notary" },
@@ -115,6 +118,7 @@ export const TV_EPISODES: readonly TvEpisode[] = [
     tags: ["Jacob Little", "Erie Railroad", "Wall Street", "Short squeeze", "Market corners", "Forward contracts"],
     streamUid: "f2c15746a89053935b7f384e3ea50e99",
     posterTime: 3,
+    heroTime: 3,
     chapters: [
       { start: 0, title: "Meet Jacob Little" },
       { start: 41, title: "The Great Bear of Wall Street" },
@@ -153,6 +157,8 @@ export const TV_EPISODES: readonly TvEpisode[] = [
     contentNote: "Brief, non-graphic mention of suicide.",
     streamUid: "52a9c75a7fb2ddfc4127d9fc11f97c1a",
     posterTime: 640,
+    // The 640 s frame has a cream side panel; the hero uses the full-frame Lower Broadway 1902 street scene.
+    heroTime: 20,
     chapters: [
       { start: 0, title: "The Panic of 1907" },
       { start: 54, title: "The Boy Plunger" },

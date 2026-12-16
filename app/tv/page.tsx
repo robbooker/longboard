@@ -18,7 +18,7 @@ export const metadata: Metadata = {
     url: "/",
     title: `${TV_SERIES.title} | Rob Booker TV`,
     description: `Season ${TV_SEASON.number}, ${TV_SEASON.title}. ${TV_SEASON.description}`,
-    images: [{ url: tvThumbnailUrl(newest.streamUid, newest.posterTime, 1280), width: 1280, height: 720 }],
+    images: [{ url: tvThumbnailUrl(newest.streamUid, newest.heroTime, 1280), width: 1280, height: 720 }],
   },
   twitter: { card: "summary_large_image" },
 };
