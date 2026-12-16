@@ -1,0 +1,176 @@
+// Rob Booker TV (tv.robbooker.com): "A Brief History of Financial Tomfoolery", Season 1.
+// Text comes from Rob's show metadata (financial-tomfoolery-metadata.json). Each episode adds its
+// Cloudflare Stream video (public playback), its chapters and the second its card picture is taken from.
+
+export type TvChapter = {
+  /** Second the chapter starts at. */
+  start: number;
+  title: string;
+};
+
+export type TvEpisode = {
+  /** S01E01-style id from the metadata. */
+  id: string;
+  number: number;
+  title: string;
+  slug: string;
+  subject: string;
+  setting: string;
+  /** "4:34" */
+  runtime: string;
+  durationSeconds: number;
+  /** ISO 8601 duration, e.g. "PT4M34S". */
+  duration: string;
+  shortDescription: string;
+  description: string;
+  metaTitle: string;
+  metaDescription: string;
+  tags: string[];
+  contentNote?: string;
+  /** Cloudflare Stream video id. */
+  streamUid: string;
+  /** Second of the video used for the episode's picture (cards, details box, episode share picture). */
+  posterTime: number;
+  /** Second of the video used for the home page hero still (and the home page's share picture). */
+  heroTime: number;
+  chapters: TvChapter[];
+};
+
+export type TvSeason = {
+  number: number;
+  title: string;
+  description: string;
+};
+
+export type TvSeries = {
+  title: string;
+  host: string;
+  language: string;
+  genres: string[];
+  tagline: string;
+  description: string;
+};
+
+export const TV_SERIES: TvSeries = {
+  title: "A Brief History of Financial Tomfoolery",
+  host: "Rob Booker",
+  language: "en-US",
+  genres: ["Documentary", "Financial history", "Comedy"],
+  tagline: "The stock market has always been like this.",
+  description:
+    "Short seller Rob Booker digs through old newspapers, trading records and the occasional page of spectacularly bad handwriting to find out how people made fortunes on the stock market, how they lost them, and why they went back on Monday.",
+};
+
+export const TV_SEASON: TvSeason = {
+  number: 1,
+  title: "Short Selling",
+  description:
+    "What happens when you sell something you don’t own? In Season One, Rob follows three short sellers from the Amsterdam spice trade to the crash of 1929. Each man has a plan. Unfortunately, so does the person on the other side of the trade.",
+};
+
+export const TV_EPISODES: readonly TvEpisode[] = [
+  {
+    id: "S01E01",
+    number: 1,
+    title: "The Man Who Sold Something He Didn’t Have",
+    slug: "isaac-le-maire",
+    subject: "Isaac Le Maire",
+    setting: "Amsterdam, 1610",
+    runtime: "4:34",
+    durationSeconds: 274,
+    duration: "PT4M34S",
+    shortDescription:
+      "Isaac Le Maire sold shares he didn’t own. Then the buyer wanted to know what had happened to his pepper.",
+    description:
+      "In 1610, a notary paid Dutch merchant Isaac Le Maire a visit. Isaac had agreed to sell shares in the Dutch East India Company. Before he delivered them, the company offered shareholders a dividend in pepper. So who got the pepper? Rob follows the paperwork behind one of the earliest short-selling campaigns and discovers just how complicated a perfectly reasonable question can get.",
+    metaTitle: "Isaac Le Maire and the Origins of Short Selling | Rob Booker",
+    metaDescription:
+      "In 1610, Isaac Le Maire sold shares he didn’t own. Rob Booker traces an early short sale through Dutch trading records and a dispute over pepper.",
+    tags: ["Isaac Le Maire", "Dutch East India Company", "VOC", "Amsterdam", "Short selling", "Dividends"],
+    streamUid: "a3a31fd2d742e9a5f1448753eef8c231",
+    posterTime: 30,
+    heroTime: 30,
+    chapters: [
+      { start: 0, title: "What is short selling" },
+      { start: 30, title: "A visit from the notary" },
+      { start: 68, title: "How a short sale works" },
+      { start: 131, title: "The mace dividend" },
+      { start: 188, title: "An early short squeeze" },
+    ],
+  },
+  {
+    id: "S01E02",
+    number: 2,
+    title: "The Man They Couldn’t Squeeze",
+    slug: "jacob-little",
+    subject: "Jacob Little",
+    setting: "Wall Street, 1850s",
+    runtime: "6:58",
+    durationSeconds: 418,
+    duration: "PT6M58S",
+    shortDescription:
+      "A group of Wall Street traders bought up the shares Jacob Little needed to deliver. Then he arrived carrying a bag.",
+    description:
+      "A group of speculators known as the Happy Family had a plan to bankrupt Jacob Little, the Great Bear of Wall Street. He’d promised to deliver shares of the Erie Railroad, and they intended to be the only people who could sell them to him. Rob explains the trap with ten imaginary railroad shares and two increasingly irritated men. Then it’s delivery day, and Jacob walks in with a bag.",
+    metaTitle: "Jacob Little and the Erie Railroad Short Squeeze | Rob Booker",
+    metaDescription:
+      "How did Jacob Little escape a Wall Street corner? Rob Booker explains the Erie Railroad short squeeze, ten imaginary shares and one very real bag.",
+    tags: ["Jacob Little", "Erie Railroad", "Wall Street", "Short squeeze", "Market corners", "Forward contracts"],
+    streamUid: "f2c15746a89053935b7f384e3ea50e99",
+    posterTime: 3,
+    heroTime: 3,
+    chapters: [
+      { start: 0, title: "Meet Jacob Little" },
+      { start: 41, title: "The Great Bear of Wall Street" },
+      { start: 81, title: "Cornering the Erie" },
+      { start: 108, title: "How a corner works" },
+      { start: 234, title: "Showdown on Wall Street" },
+      { start: 278, title: "What was in the bag" },
+      { start: 379, title: "The mystery of the speculator" },
+    ],
+  },
+  {
+    id: "S01E03",
+    number: 3,
+    title: "The Man Who Was Asked to Stop",
+    slug: "jesse-livermore",
+    subject: "Jesse Livermore",
+    setting: "Boston and New York, 1890s–1940",
+    runtime: "12:16",
+    durationSeconds: 736,
+    duration: "PT12M16S",
+    shortDescription:
+      "During the Panic of 1907, a banker reportedly asked Jesse Livermore to stop selling stocks. For the good of the country.",
+    description:
+      "Jesse Livermore went from writing stock prices on a Boston chalkboard to making a fortune betting against Wall Street. But did he really make $100 million in the crash of 1929? Rob finds two accounts that disagree rather spectacularly. In Jesse’s own book, he finds a question much closer to home. Once you’ve made the money, why is it so hard to take it out of your trading account?",
+    metaTitle: "Jesse Livermore and the $100 Million Question | Rob Booker",
+    metaDescription:
+      "Did Jesse Livermore make $100 million in 1929? Rob Booker examines conflicting accounts and the trader’s own words about keeping a fortune.",
+    tags: [
+      "Jesse Livermore",
+      "Panic of 1907",
+      "1929 stock market crash",
+      "Bucket shops",
+      "Trading psychology",
+      "Franklin D. Roosevelt",
+    ],
+    contentNote: "Brief, non-graphic mention of suicide.",
+    streamUid: "52a9c75a7fb2ddfc4127d9fc11f97c1a",
+    posterTime: 640,
+    // The 640 s frame has a cream side panel; the hero uses the full-frame Lower Broadway 1902 street scene.
+    heroTime: 20,
+    chapters: [
+      { start: 0, title: "The Panic of 1907" },
+      { start: 54, title: "The Boy Plunger" },
+      { start: 93, title: "The bucket shops" },
+      { start: 162, title: "Slippage" },
+      { start: 310, title: "Asked to stop" },
+      { start: 422, title: "The crash of 1929" },
+      { start: 484, title: "The $100 million question" },
+      { start: 610, title: "Taking the money out" },
+    ],
+  },
+];
+
+/** The picture for the series band: Episode 2's bag ("What was in the bag"). */
+export const TV_SERIES_PICTURE = { slug: "jacob-little", time: 281 } as const;
