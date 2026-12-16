@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/members/welcome";
 import { buildWebinarCalendarLinks } from "@/lib/webinar/calendarLinks";
 import {
+  WEBINAR_EMAIL_FROM_NAME,
   WEBINAR_EMAIL_RISK_LINE,
   buildWebinarTokenUrl,
   buildWebinarWatchUrl,
@@ -355,7 +356,7 @@ export function buildWebinarReminderEmail(
     signOff: copy.signOff,
   });
 
-  return { subject: copy.subject, text, html, tag: WEBINAR_REMINDER_MAIL_TAG };
+  return { subject: copy.subject, text, html, tag: WEBINAR_REMINDER_MAIL_TAG, fromName: WEBINAR_EMAIL_FROM_NAME };
 }
 
 type CandidateDbRow = {

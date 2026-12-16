@@ -655,9 +655,9 @@ describe("existing emails are unchanged", () => {
     const tok = "a".repeat(64);
     const out: Record<string, string> = {};
     for (const now of ["2026-12-10T12:00:00Z", "2026-12-19T12:00:00Z"]) {
-      out[`confirmation@${now}`] = h(JSON.stringify(buildWebinarConfirmationEmail("Alex", SECOND_PAYCHECK_WEBINAR, tok, site, new Date(now))));
+      out[`confirmation@${now}`] = h(JSON.stringify({ ...buildWebinarConfirmationEmail("Alex", SECOND_PAYCHECK_WEBINAR, tok, site, new Date(now)), fromName: undefined }));
     }
-    for (const k of WEBINAR_REMINDER_KEYS) out[k] = h(JSON.stringify(buildWebinarReminderEmail(k, "Alex", SECOND_PAYCHECK_WEBINAR, tok, site)));
+    for (const k of WEBINAR_REMINDER_KEYS) out[k] = h(JSON.stringify({ ...buildWebinarReminderEmail(k, "Alex", SECOND_PAYCHECK_WEBINAR, tok, site), fromName: undefined }));
     // Hashes of the current emails (reminders updated to Liz’s final copy 12-16). Change on purpose only.
     expect(out).toEqual({
       "confirmation@2026-12-10T12:00:00Z": "26d640be429084d03dcb41d902be244f0b3f5767273f080c406b33b39e628bdc",

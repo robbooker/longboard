@@ -1190,10 +1190,36 @@ describe("webinar reminder safety rails", () => {
     const site = () => "https://chat.robbooker.com";
     const at = new Date("2026-12-15T12:00:00Z");
     const hash = (firstName: string, config: WebinarConfig) =>
-      createHash("sha256").update(JSON.stringify(buildWebinarConfirmationEmail(firstName, config, token, site, at))).digest("hex");
-    // Hashes taken from the code on main before this change.
+      createHash("sha256").update(JSON.stringify({ ...buildWebinarConfirmationEmail(firstName, config, token, site, at), fromName: undefined })).digest("hex");
+    // Hashes taken from the code on main before this change (sender name checked separately).
     expect(hash("Liz", SECOND_PAYCHECK_WEBINAR)).toBe("daf2a748147ee7fc3b84c9c1580af10ef1ae8aa252d05ff6c0502efed03c81aa");
     expect(hash('Rob & "Friends" <b>', SECOND_PAYCHECK_WEBINAR)).toBe("021c44a6664375af7a475ece37e077b83c90d478f78a3e8f142ec07dfdf03e0c");
     expect(hash("Liz", { ...SECOND_PAYCHECK_WEBINAR, startsAtIso: null, timeLabel: null })).toBe("9daacff4e5c166ad970a5cb58d874bccdecdbe9221c69172db65e7141d7e7732");
+  });
+});
+
+describe("webinar sender name (Liz 12-16)", () => {
+  it("briefing emails come from Rob Booker at the configured address; other mail keeps the configured name", async () => {
+    const { senderWithName, resendMailer } = await import("@/lib/members/welcome");
+    const { WEBINAR_EMAIL_FROM_NAME } = await import("@/lib/webinar/register");
+    expect(WEBINAR_EMAIL_FROM_NAME).toBe("Rob Booker");
+    expect(senderWithName("Booker Stock Club <support@send.robbooker.com>", "Rob Booker")).toBe("Rob Booker <support@send.robbooker.com>");
+    expect(senderWithName("support@send.robbooker.com", "Rob Booker")).toBe("Rob Booker <support@send.robbooker.com>");
+    expect(senderWithName("Booker Stock Club <support@send.robbooker.com>", undefined)).toBe("Booker Stock Club <support@send.robbooker.com>");
+    expect(senderWithName("Booker Stock Club <support@send.robbooker.com>", '"Evil" <x@y.z>')).toBe("Evil x@y.z <support@send.robbooker.com>");
+    vi.stubEnv("RESEND_API_KEY", "re_synthetic");
+    vi.stubEnv("MEMBERS_FROM_EMAIL", "Booker Stock Club <support@send.robbooker.com>");
+    const froms: string[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
+      froms.push(JSON.parse(String(init?.body)).from);
+      return new Response("{}", { status: 200 });
+    });
+    for (const k of WEBINAR_REMINDER_KEYS) {
+      await resendMailer({ to: "a@example.test", ...buildWebinarReminderEmail(k, "Alex", SECOND_PAYCHECK_WEBINAR, "a".repeat(64), () => "https://chat.example.test") });
+    }
+    await resendMailer({ to: "a@example.test", subject: "S", text: "T", html: "H", tag: "member-welcome" });
+    expect(froms).toEqual([...WEBINAR_REMINDER_KEYS.map(() => "Rob Booker <support@send.robbooker.com>"), "Booker Stock Club <support@send.robbooker.com>"]);
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 });

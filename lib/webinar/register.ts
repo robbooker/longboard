@@ -6,6 +6,9 @@ import { defaultWebinarRateLimiter, type WebinarRateLimiter } from "@/lib/webina
 import { SECOND_PAYCHECK_WEBINAR, TIME_TBA_LABEL, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
 import { hasPremiereStarted } from "@/lib/webinar/watch";
 
+
+/** Liz 12-16: briefing emails (confirmation, reminders, follow-ups) come from "Rob Booker"; the club welcome stays "Booker Stock Club". */
+export const WEBINAR_EMAIL_FROM_NAME = "Rob Booker";
 export const MAX_FIRST_NAME_LEN = 60;
 export const MAX_TRACKING_LEN = 200;
 export const MAX_CONFIRMATION_EMAILS_PER_HOUR = 500;
@@ -298,7 +301,7 @@ export function buildWebinarConfirmationEmail(
     calendar,
   });
 
-  return { subject, text, html, tag: "webinar-registration" };
+  return { subject, text, html, tag: "webinar-registration", fromName: WEBINAR_EMAIL_FROM_NAME };
 }
 
 type ExistingRow = {
