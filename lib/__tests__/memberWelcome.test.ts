@@ -12,6 +12,7 @@ import {
   suggestedName,
   validWelcomeToken,
   welcomeEmail,
+  clubWelcomeItems,
   welcomeTokenHash,
   welcomeTokenState,
   type Mail,
@@ -119,7 +120,31 @@ describe("the welcome email", () => {
     expect(mail.html).toContain(">Open the club chat</a>");
     expect(mail.html).toContain('href="https://chat.robbooker.com/join/club/welcome?t=abc"');
     expect(mail.text).toContain("Hi Bea,");
-    expect(mail.text).toContain("the Gainers room, the Gainers Table, the News Feed, the Reader and the Booker Stock Club room");
+    expect(mail.text).toContain("Thanks for joining. Your membership comes with:\n\n- The Booker Stock Club room, with Rob's Stock Club alerts\n");
+    expect(mail.text).toContain("- The Gainers room, the Gainers Table and Gainer Balloons\n");
+    expect(mail.text).toContain("- The Webinars room\n\nTap the button to open the club chat.");
+    expect(mail.html).toContain('<li style="margin:0 0 4px">Superstar Shorts</li>');
+    expect(mail.html).toContain('<li style="margin:0 0 4px">The weekly Crossword</li>');
+    expect(mail.html).toContain('<ul style="margin:0 0 14px;padding:0 0 0 22px;font-size:16px;line-height:1.55">');
+    expect(mail.text).not.toMatch(/\u2014/);
+  });
+  it("lists the Trading Desk only while it is open to every member", () => {
+    const desk = "The Trading Desk: connect your own TradeZero account and trade from the chat";
+    const open = clubWelcomeItems({ TRADING_DESK_AUDIENCE: "members" });
+    expect(open).toContain(desk);
+    expect(open).toEqual([
+      "The Booker Stock Club room, with Rob's Stock Club alerts",
+      "Booker Stock Club Recordings",
+      "The Gainers room, the Gainers Table and Gainer Balloons",
+      "The News Feed",
+      "The Reader",
+      "Superstar Shorts",
+      desk,
+      "The weekly Crossword",
+      "The Webinars room",
+    ]);
+    expect(clubWelcomeItems({})).not.toContain(desk);
+    expect(clubWelcomeItems({ TRADING_DESK_AUDIENCE: "admins" })).toHaveLength(8);
   });
   it("for a Longboard account says the club is on it and links to the Longboard sign-in", () => {
     const mail = welcomeEmail("longboard", "https://chat.robbooker.com/login?next=%2Fchat%3Froom%3Dgainers", null);

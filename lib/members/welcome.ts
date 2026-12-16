@@ -4,6 +4,7 @@ import { chatName } from "@/lib/chatDisplayName";
 import { memberKeys } from "@/lib/memberAccess";
 import { isLongboardEmail } from "@/lib/members/join";
 import type { MemberPerson } from "@/lib/members/types";
+import { tradingDeskAudience } from "@/lib/tradeZeroConnect";
 
 /**
  * #390: the Booker Stock Club welcome. When Stripe first grants a person access, we email them
@@ -129,22 +130,42 @@ export const resendMailer: Mailer = async (mail) => {
 
 const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+/**
+ * What a Booker Stock Club buyer gets (the 'gainers', 'reader' and 'club-room' entitlements), as
+ * listed in the welcome email. Each line follows the real rule: rooms from allowedChatRooms
+ * (lib/chatAccess.ts), apps from lib/chatApps.server.ts. The Trading Desk line appears only while
+ * TRADING_DESK_AUDIENCE=members opens it to every member (lib/tradeZeroConnect.ts).
+ */
+export function clubWelcomeItems(env: Record<string, string | undefined> = process.env): string[] {
+  return [
+    "The Booker Stock Club room, with Rob's Stock Club alerts",
+    "Booker Stock Club Recordings",
+    "The Gainers room, the Gainers Table and Gainer Balloons",
+    "The News Feed",
+    "The Reader",
+    "Superstar Shorts",
+    ...(tradingDeskAudience(env) === "members" ? ["The Trading Desk: connect your own TradeZero account and trade from the chat"] : []),
+    "The weekly Crossword",
+    "The Webinars room",
+  ];
+}
+
 /** The welcome email. 'club': the one-tap link; 'longboard': sign in with Rob Booker account. */
 export function welcomeEmail(kind: WelcomeKind, link: string, name: string | null): Omit<Mail, "to"> {
   const first = (name ?? "").trim().split(/\s+/)[0]?.slice(0, 40) ?? "";
   const hello = first ? `Hi ${first},` : "Hi,";
   const button = kind === "club" ? "Open the club chat" : "Sign in with your Rob Booker account";
-  const body =
+  const intro =
     kind === "club"
-      ? [
-          "Thanks for joining. Your membership comes with the Gainers room, the Gainers Table, the News Feed, the Reader and the Booker Stock Club room.",
-          "Tap the button to open the club chat. No password needed. The button works once, for 7 days; after that you can ask for a new one.",
-        ]
-      : [
-          "Thanks for joining. The Booker Stock Club is now on your Rob Booker account: the Gainers room, the Gainers Table, the News Feed, the Reader and the Booker Stock Club room.",
-          "Sign in with your Rob Booker account as you always do, using this email address, and you'll find them in the chat.",
-        ];
-  const text = `${hello}\n\n${body.join("\n\n")}\n\n${button}: ${link}\n\nIf you didn't buy a Booker Stock Club membership, you can ignore this email.\n\nBooker Stock Club`;
+      ? "Thanks for joining. Your membership comes with:"
+      : "Thanks for joining. The Booker Stock Club is now on your Rob Booker account. It comes with:";
+  const items = clubWelcomeItems();
+  const after =
+    kind === "club"
+      ? "Tap the button to open the club chat. No password needed. The button works once, for 7 days; after that you can ask for a new one."
+      : "Sign in with your Rob Booker account as you always do, using this email address, and you'll find them in the chat.";
+  const textList = items.map((item) => `- ${item}`).join("\n");
+  const text = `${hello}\n\n${intro}\n\n${textList}\n\n${after}\n\n${button}: ${link}\n\nIf you didn't buy a Booker Stock Club membership, you can ignore this email.\n\nBooker Stock Club`;
   const html = `<!doctype html><html><body style="margin:0;padding:0;background:#f4efe6">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4efe6;padding:32px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fffdf8;border:1px solid #e3dccd;border-radius:10px">
@@ -152,7 +173,11 @@ export function welcomeEmail(kind: WelcomeKind, link: string, name: string | nul
 <p style="margin:0 0 18px;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:#a8342e">Booker Stock Club</p>
 <h1 style="margin:0 0 18px;font-size:26px;line-height:1.25;font-weight:600">Welcome to the Booker Stock Club</h1>
 <p style="margin:0 0 14px;font-size:16px;line-height:1.55">${escapeHtml(hello)}</p>
-${body.map((p) => `<p style="margin:0 0 14px;font-size:16px;line-height:1.55">${escapeHtml(p)}</p>`).join("\n")}
+<p style="margin:0 0 14px;font-size:16px;line-height:1.55">${escapeHtml(intro)}</p>
+<ul style="margin:0 0 14px;padding:0 0 0 22px;font-size:16px;line-height:1.55">
+${items.map((item) => `<li style="margin:0 0 4px">${escapeHtml(item)}</li>`).join("\n")}
+</ul>
+<p style="margin:0 0 14px;font-size:16px;line-height:1.55">${escapeHtml(after)}</p>
 </td></tr>
 <tr><td style="padding:10px 32px 28px">
 <a href="${escapeHtml(link)}" style="display:inline-block;background:#17211f;color:#fffdf8;font-family:Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;text-decoration:none;padding:14px 26px;border-radius:8px">${button}</a>
