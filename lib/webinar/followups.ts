@@ -344,6 +344,8 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     signOff: LIZ_SIGN_OFF,
   },
   // Liz's Email 14 (copy-seq03-reached-offer.md), final copy.
+  // CHECK IF AN UPSELL IS ADDED: "I'm not going to charge you another dollar next month" is true
+  // only while the $1 offer is a one-time charge (Liz, 12-16). Change this line with any upsell or renewal.
   {
     key: "reached_offer_3",
     label: "Reached offer 14: Tuesday Dec 22",
