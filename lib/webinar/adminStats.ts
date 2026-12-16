@@ -139,7 +139,20 @@ export interface WebinarAdminClientPayload {
   emails?: WebinarEmailMetrics | null;
 }
 
+/**
+ * Lower-cased email -> qualifying club purchase times. A purchase whose checkout came from a
+ * registration's offer link (Stripe client_reference_id, member_purchases.webinar_registration_id)
+ * is also listed under registrationPurchaseKey(id), so a buyer who paid with another email still
+ * counts as bought. Emails always contain "@" and those keys never do, so the two cannot collide.
+ */
 export type PurchaseTimeMap = ReadonlyMap<string, readonly string[] | string>;
+
+const REGISTRATION_KEY_PREFIX = "registration:";
+
+/** The PurchaseTimeMap key for purchases linked to this registration through checkout. */
+export function registrationPurchaseKey(registrationId: string): string {
+  return `${REGISTRATION_KEY_PREFIX}${registrationId.trim().toLowerCase()}`;
+}
 
 export interface SummarizeWebinarOptions {
   offerAtSeconds?: number | null;
@@ -229,24 +242,31 @@ export async function loadWebinarRegistrations(
   return out;
 }
 
+/** Postgres "undefined column": the link column's migration is not applied yet. */
+function isMissingLinkColumn(error: { code?: string; message?: string }): boolean {
+  return error.code === "42703" || /webinar_registration_id/.test(error.message ?? "");
+}
+
 /**
  * Load lower-cased emails of people with an ever-paid, non-refunded, production-mode
  * booker-stock-club purchase created on or after sinceIso.
  * Returns a Map of lower-cased email -> all qualifying purchase created_at ISO timestamps
- * (sorted ascending).
+ * (sorted ascending). The same purchases are also listed under registrationPurchaseKey(id) when
+ * their checkout carried a registration's id. Until that column exists, matching is by email only.
  */
 export async function loadClubPurchaseEmails(
   db: SupabaseClient,
   sinceIso: string,
 ): Promise<Map<string, string[]>> {
-  const purchases: { id: string; person_id: string; created_at: string }[] = [];
+  const purchases: { id: string; person_id: string; created_at: string; registration_id: string | null }[] = [];
   const seenPurchaseIds = new Set<string>();
   let offset = 0;
+  let withLink = true;
 
   while (true) {
     const { data, error } = await db
       .from("member_purchases")
-      .select("id,person_id,created_at")
+      .select(withLink ? "id,person_id,created_at,webinar_registration_id" : "id,person_id,created_at")
       .eq("product_key", BOOKER_STOCK_CLUB_PRODUCT_KEY)
       .eq("refunded", false)
       .eq("livemode", true)
@@ -256,6 +276,10 @@ export async function loadClubPurchaseEmails(
       .order("id", { ascending: true })
       .range(offset, offset + PAGE_SIZE - 1);
 
+    if (error && withLink && isMissingLinkColumn(error)) {
+      withLink = false;
+      continue;
+    }
     if (error) {
       throw new Error(`load_club_purchases: ${error.message ?? "failed"}`);
     }
@@ -266,7 +290,8 @@ export async function loadClubPurchaseEmails(
         const purchaseId = typeof row.id === "string" ? row.id : `${row.person_id}:${row.created_at}`;
         if (seenPurchaseIds.has(purchaseId)) continue;
         seenPurchaseIds.add(purchaseId);
-        purchases.push({ id: purchaseId, person_id: row.person_id, created_at: row.created_at });
+        const registrationId = typeof row.webinar_registration_id === "string" && row.webinar_registration_id ? row.webinar_registration_id : null;
+        purchases.push({ id: purchaseId, person_id: row.person_id, created_at: row.created_at, registration_id: registrationId });
       }
     }
 
@@ -305,15 +330,18 @@ export async function loadClubPurchaseEmails(
   }
 
   const purchasesByEmail = new Map<string, string[]>();
-  for (const purchase of purchases) {
-    const email = personEmailById.get(purchase.person_id);
-    if (!email) continue;
-    let list = purchasesByEmail.get(email);
+  const add = (key: string, createdAt: string) => {
+    let list = purchasesByEmail.get(key);
     if (!list) {
       list = [];
-      purchasesByEmail.set(email, list);
+      purchasesByEmail.set(key, list);
     }
-    list.push(purchase.created_at);
+    list.push(createdAt);
+  };
+  for (const purchase of purchases) {
+    const email = personEmailById.get(purchase.person_id);
+    if (email) add(email, purchase.created_at);
+    if (purchase.registration_id) add(registrationPurchaseKey(purchase.registration_id), purchase.created_at);
   }
 
   for (const list of purchasesByEmail.values()) {
@@ -381,6 +409,36 @@ export function matchBoughtAt(
   }
 
   return earliestIso;
+}
+
+function earliestTime(times: readonly string[] | string | undefined): string | null {
+  if (!times) return null;
+  let best: string | null = null;
+  let bestMs = Number.POSITIVE_INFINITY;
+  for (const iso of typeof times === "string" ? [times] : times) {
+    const ms = Date.parse(iso);
+    if (Number.isFinite(ms) && ms < bestMs) {
+      bestMs = ms;
+      best = iso;
+    }
+  }
+  return best;
+}
+
+/**
+ * When this registration bought: the earliest of a purchase by the same email at or after
+ * sinceIso (matchBoughtAt) and a purchase whose checkout came from this registration's own offer
+ * link (any time: the link proves it), or null when neither qualifies.
+ */
+export function matchRegistrationBoughtAt(
+  row: { id?: string | null; email: string },
+  sinceIso: string,
+  purchases: PurchaseTimeMap,
+): string | null {
+  const byEmail = matchBoughtAt(row.email, sinceIso, purchases);
+  const linked = row.id ? earliestTime(purchases.get(registrationPurchaseKey(row.id))) : null;
+  if (!byEmail || !linked) return byEmail ?? linked;
+  return Date.parse(linked) < Date.parse(byEmail) ? linked : byEmail;
 }
 
 /**
@@ -456,7 +514,7 @@ export function summarizeWebinar(
     const didClick = Boolean(row.offer_clicked_at);
     if (didClick) clickedOffer += 1;
 
-    const didBuy = matchBoughtAt(row.email, row.created_at, purchases) !== null;
+    const didBuy = matchRegistrationBoughtAt(row, row.created_at, purchases) !== null;
     if (didBuy) bought += 1;
 
     const dayKey = toEasternDateKey(row.created_at);
@@ -545,7 +603,7 @@ export function buildAdminRows(
       lastWatchedAt: row.last_watched_at,
       maxPositionSeconds: row.max_position_seconds,
       offerClickedAt: row.offer_clicked_at,
-      boughtAt: matchBoughtAt(row.email, row.created_at, purchases),
+      boughtAt: matchRegistrationBoughtAt(row, row.created_at, purchases),
     }));
 }
 
