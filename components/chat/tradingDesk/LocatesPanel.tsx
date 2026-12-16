@@ -39,6 +39,7 @@ import {
   type LiftedLocateNotice,
   type LocateAcceptConfirmation,
   type LocateOfferCountdownState,
+  type LocateOfferCountdownView,
 } from "@/lib/tradingDeskLocates";
 import { normalizeLocateAcceptedSymbol } from "@/lib/tradingDeskSpeed";
 import styles from "./TradingDesk.module.css";
@@ -996,22 +997,24 @@ export default function LocatesPanel({
         {activeQuote && (
           <div className={`${styles.frame} ${styles.locatesOffersFrame}`} tabIndex={0} aria-label="Locate offers">
             <table className={`${styles.table} ${styles.locatesOffersTable}`}>
+              {/* What a member acts on comes first: the cost, then Accept / Decline, then the countdown;
+                  shares and the locate type last. */}
               <colgroup>
-                <col className={styles.locatesColType} />
-                <col className={styles.locatesColShares} />
-                <col className={styles.locatesColPrice} />
                 <col className={styles.locatesColTotal} />
-                <col className={styles.locatesColStatus} />
+                <col className={styles.locatesColPrice} />
                 <col className={styles.locatesColAction} />
+                <col className={styles.locatesColStatus} />
+                <col className={styles.locatesColShares} />
+                <col className={styles.locatesColType} />
               </colgroup>
               <thead>
                 <tr>
-                  <th scope="col">Type</th>
-                  <th className={styles.right} scope="col">Shares</th>
-                  <th className={styles.right} scope="col">Price per share</th>
                   <th className={styles.right} scope="col">Total cost</th>
+                  <th className={styles.right} scope="col">Price per share</th>
+                  <th scope="col">Action</th>
                   <th scope="col">Status</th>
-                  <th className={styles.right} scope="col">Action</th>
+                  <th className={styles.right} scope="col">Shares</th>
+                  <th scope="col">Type</th>
                 </tr>
               </thead>
               <tbody>
@@ -1227,7 +1230,7 @@ function FragmentOfferRows({
   showDecline: boolean;
   quoteHasFill: boolean;
   acceptBlocked: boolean;
-  countdown: { secondsLeft: number; expired: boolean; showCountdown: boolean; label: string | null } | null;
+  countdown: LocateOfferCountdownView | null;
   locallyExpired: boolean;
   displayStatus: string;
   displayStatusKey: string;
@@ -1243,38 +1246,22 @@ function FragmentOfferRows({
   const canShowAccept = isOffered && !activeQuote.attemptUsed;
   const isCanceled = row.status === "canceled" && !quoteHasFill;
   const showAcceptBtn = canShowAccept && !acceptBlocked;
-  const hasActionContent = (canShowAccept && (showAcceptBtn || showDecline)) || isCanceled;
+  const showsActionButtons = canShowAccept && (showAcceptBtn || showDecline) && !isCanceled;
+  const hasActionContent = showsActionButtons || isCanceled;
 
   return (
     <>
       <tr className={styles.locatesOfferRow} data-locates-offer={row.id}>
-        <td data-label="Type">{formatLocateKindLabel(row.kind)}</td>
-        <td className={`${styles.right} ${styles.num}`} data-label="Shares">
-          {row.quantity !== null ? formatShares(row.quantity) : <span className={styles.muted}>—</span>}
+        <td className={`${styles.right} ${styles.num}`} data-label="Total cost">
+          {formatLocateTotalCost(row.totalCost)}
         </td>
         <td className={`${styles.right} ${styles.num}`} data-label="Price per share">
           {formatLocatePricePerShare(row.pricePerShare)}
         </td>
-        <td className={`${styles.right} ${styles.num}`} data-label="Total cost">
-          {formatLocateTotalCost(row.totalCost)}
-        </td>
-        <td className={styles.locatesStatusTd} data-label="Status">
-          <span className={styles.locatesStatusCell}>
-            <span className={styles.status} data-locate-status={displayStatusKey}>
-              {displayStatus}
-            </span>
-            {isOffered && declining ? (
-              <span className={styles.muted} role="status" data-locates-declining={row.id}>
-                {LOCATE_DECLINING_MESSAGE}
-              </span>
-            ) : isOffered && countdown?.showCountdown && countdown.label ? (
-              <span className={`${styles.num} ${styles.muted}`} data-locates-countdown={row.id}>
-                {countdown.label}
-              </span>
-            ) : null}
-          </span>
-        </td>
-        <td className={`${styles.right} ${styles.locatesActionTd}${hasActionContent ? "" : ` ${styles.locatesActionEmpty}`}`}>
+        <td
+          className={`${styles.locatesActionTd}${hasActionContent ? "" : ` ${styles.locatesActionEmpty}`}`}
+          data-label={showsActionButtons ? undefined : "Action"}
+        >
           {isCanceled ? (
             <span className={styles.locatesDeclinedNote} role="status" data-locates-declined={row.id}>
               {LOCATE_DECLINED_MESSAGE}
@@ -1341,6 +1328,33 @@ function FragmentOfferRows({
             </span>
           )}
         </td>
+        <td className={styles.locatesStatusTd} data-label="Status">
+          <span className={styles.locatesStatusCell}>
+            {isOffered && !declining && countdown?.showCountdown && countdown.label ? (
+              <span
+                className={styles.locatesCountdown}
+                role="timer"
+                aria-label={countdown.ariaLabel ?? undefined}
+                data-urgent={countdown.urgent || undefined}
+                data-locates-countdown={row.id}
+              >
+                {countdown.label}
+              </span>
+            ) : null}
+            <span className={styles.status} data-locate-status={displayStatusKey}>
+              {displayStatus}
+            </span>
+            {isOffered && declining ? (
+              <span className={styles.muted} role="status" data-locates-declining={row.id}>
+                {LOCATE_DECLINING_MESSAGE}
+              </span>
+            ) : null}
+          </span>
+        </td>
+        <td className={`${styles.right} ${styles.num}`} data-label="Shares">
+          {row.quantity !== null ? formatShares(row.quantity) : <span className={styles.muted}>—</span>}
+        </td>
+        <td data-label="Type">{formatLocateKindLabel(row.kind)}</td>
       </tr>
       {row.text && !isCanceled && (
         <tr className={styles.locatesReasonRow}>

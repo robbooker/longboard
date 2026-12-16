@@ -330,12 +330,24 @@ export function updateOfferedCountdowns(
   return next;
 }
 
+/** Seconds left at which the offer countdown turns the desk's warning colour. */
+export const LOCATE_COUNTDOWN_URGENT_SECONDS = 5;
+
 export type LocateOfferCountdownView = {
   secondsLeft: number;
   expired: boolean;
   showCountdown: boolean;
+  /** Short visible countdown ("24s"), or "Expired". */
   label: string | null;
+  /** Full wording for screen readers ("Offer expires in 24 seconds"). */
+  ariaLabel: string | null;
+  /** True in the last few seconds before the advisory countdown runs out. */
+  urgent: boolean;
 };
+
+function formatCountdownAriaLabel(secondsLeft: number): string {
+  return `Offer expires in ${secondsLeft} ${secondsLeft === 1 ? "second" : "seconds"}`;
+}
 
 export function getLocateOfferCountdownView(
   entry: LocateOfferCountdownState | undefined,
@@ -347,7 +359,9 @@ export function getLocateOfferCountdownView(
       secondsLeft: durationSec,
       expired: false,
       showCountdown: true,
-      label: `Expires in ${durationSec} s`,
+      label: `${durationSec}s`,
+      ariaLabel: formatCountdownAriaLabel(durationSec),
+      urgent: durationSec <= LOCATE_COUNTDOWN_URGENT_SECONDS,
     };
   }
   if (entry.confirmedStillOffered) {
@@ -356,6 +370,8 @@ export function getLocateOfferCountdownView(
       expired: false,
       showCountdown: false,
       label: null,
+      ariaLabel: null,
+      urgent: false,
     };
   }
   const elapsedSec = Math.floor(Math.max(0, nowMs - entry.firstSeenMs) / 1000);
@@ -365,7 +381,9 @@ export function getLocateOfferCountdownView(
     secondsLeft,
     expired,
     showCountdown: !expired,
-    label: expired ? "Expired" : `Expires in ${secondsLeft} s`,
+    label: expired ? "Expired" : `${secondsLeft}s`,
+    ariaLabel: expired ? "Offer expired" : formatCountdownAriaLabel(secondsLeft),
+    urgent: !expired && secondsLeft <= LOCATE_COUNTDOWN_URGENT_SECONDS,
   };
 }
 
