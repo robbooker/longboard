@@ -198,7 +198,7 @@ describe("the email link says which email it came from", () => {
     expect(buildWebinarTokenUrl(TOKEN, site)).toBe(`https://chat.example.test/webinar/w/${TOKEN}`);
     expect(buildWebinarTokenUrl(TOKEN, site, "no_show_1")).toBe(`https://chat.example.test/webinar/w/${TOKEN}?e=no_show_1`);
     expect(buildWebinarTokenUrl(TOKEN, site, "Bad Key")).toBe(`https://chat.example.test/webinar/w/${TOKEN}`);
-    expect(isValidEmailKey("reached_offer_last")).toBe(true);
+    expect(isValidEmailKey("deadline_jan1")).toBe(true);
     expect(isValidEmailKey("x".repeat(61))).toBe(false);
   });
 

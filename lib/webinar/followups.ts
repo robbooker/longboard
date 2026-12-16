@@ -309,7 +309,7 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     "The briefing closes after January 2.",
     "Liz's last-chance note before the deadline, for everyone who did not buy (no-show, left early, reached the offer, clicked the offer)",
     {
-      key: "reached_offer_last",
+      key: "deadline_jan1",
       segments: ["no_show", "left_early", "reached_offer", "clicked_offer"],
       sendAtIso: "2027-01-01T15:00:00Z", // Friday January 1, 10:00 AM Eastern (the briefing closes after January 2)
       deadline: true,

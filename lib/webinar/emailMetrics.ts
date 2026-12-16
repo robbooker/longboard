@@ -246,9 +246,7 @@ export function summarizeWebinarEmails(input: SummarizeWebinarEmailsInput): Webi
     heldQuietHours: 0,
     heldLimit: 0,
     heldToday: 0,
-    // Reminder links do not say which reminder they came from yet: not counted per email.
-    clicked: null,
-    watchedAfterClick: null,
+    ...clickNumbers(key),
   }));
 
   const segmentOf = new Map(people.map((p) => [p.id, context ? segmentForRegistration(p, context) : null]));
