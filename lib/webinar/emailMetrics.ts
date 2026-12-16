@@ -194,21 +194,29 @@ export function summarizeWebinarEmails(input: SummarizeWebinarEmailsInput): Webi
   };
 }
 
-const CHUNK = 200;
+/** Up to 100 people per request, each request paged, so the 1000-row limit never cuts it short. */
+const CHUNK = 100;
 const PAGE = 1000;
 const EPOCH = "1970-01-01T00:00:00.000Z";
 
 async function loadSends(db: SupabaseClient, table: string, keyColumn: string, ids: readonly string[]): Promise<EmailSendRecord[]> {
   const out: EmailSendRecord[] = [];
   for (let i = 0; i < ids.length; i += CHUNK) {
-    const { data, error } = await db
-      .from(table)
-      .select(`registration_id,${keyColumn},status`)
-      .in("registration_id", ids.slice(i, i + CHUNK));
-    if (error) throw new Error(`load_${table}: ${error.message ?? "failed"}`);
-    for (const row of (data ?? []) as unknown as Record<string, unknown>[]) {
-      if (typeof row.registration_id !== "string" || typeof row[keyColumn] !== "string") continue;
-      out.push({ registrationId: row.registration_id, key: row[keyColumn] as string, status: row.status === "failed" ? "failed" : "sent" });
+    for (let offset = 0; ; offset += PAGE) {
+      const { data, error } = await db
+        .from(table)
+        .select(`registration_id,${keyColumn},status`)
+        .in("registration_id", ids.slice(i, i + CHUNK))
+        .order("registration_id", { ascending: true })
+        .order(keyColumn, { ascending: true })
+        .range(offset, offset + PAGE - 1);
+      if (error) throw new Error(`load_${table}: ${error.message ?? "failed"}`);
+      const batch = (data ?? []) as unknown as Record<string, unknown>[];
+      for (const row of batch) {
+        if (typeof row.registration_id !== "string" || typeof row[keyColumn] !== "string") continue;
+        out.push({ registrationId: row.registration_id, key: row[keyColumn] as string, status: row.status === "failed" ? "failed" : "sent" });
+      }
+      if (batch.length < PAGE) break;
     }
   }
   return out;

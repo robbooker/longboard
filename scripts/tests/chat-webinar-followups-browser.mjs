@@ -2,9 +2,10 @@
 // is sent (the follow-up sender is not run here; its rules are covered by
 // lib/__tests__/webinarFollowups.test.ts).
 // Verifies:
-//  1. /webinar/unsubscribe with a valid link records the unsubscribe and says, in plain words,
-//     "You won't get any more emails about this briefing."; opening it again is the same; the
-//     registration row is kept.
+//  1. Opening /webinar/unsubscribe with a valid link writes nothing (link checkers may run
+//     scripts); tapping Unsubscribe records it and says, in plain words, "You won't get any more
+//     emails about this briefing."; doing it again keeps the first time; the row is kept; with
+//     script off the button still works (form post and redirect back).
 //  2. A tampered link says it isn't valid and changes nothing; GET /api/webinar/unsubscribe only
 //     redirects to the page; the mail apps' one-click POST works.
 //  3. The page fits a 390px phone with no sideways scroll.
@@ -58,6 +59,7 @@ const dev = await reg('Dev', 'dev@example.test');
 await reg('Eve', 'eve@example.test', { flagged: true });
 const finn = await reg('Finn', 'finn@example.test');
 const gus = await reg('Gus', 'gus@example.test');
+const hal = await reg('Hal', 'hal@example.test');
 const buyer = async (email, at) => {
   const person = (await sql(`insert into member_people (email) values ($1) returning id`, [email]))[0].id;
   await sql(`insert into member_purchases (person_id, product_key, kind, status, livemode, created_at) values ($1,'booker-stock-club','subscription','active',true,$2)`, [person, at]);
@@ -80,7 +82,20 @@ try {
   page.setDefaultTimeout(90000);
   page.on('pageerror', (e) => errors.push(`unsubscribe: ${e.message}`));
   await page.setViewport({ width: 1280, height: 800 });
+  const formReady = () => page.waitForFunction(() => {
+    const form = document.querySelector('[data-view="ready"] form');
+    return !!form && Object.keys(form).some((k) => k.startsWith('__reactProps$') && typeof form[k]?.onSubmit === 'function');
+  });
   await page.goto(`${base}/webinar/unsubscribe?t=${encodeURIComponent(unsubscribeToken(finn))}`, { waitUntil: 'networkidle2' });
+  await formReady();
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(await unsubscribedAt(finn), null, 'opening the page writes nothing');
+  assert.match(await cardText(page), /Unsubscribe from these emails\?/);
+  if (shots) {
+    await page.evaluate(() => document.querySelectorAll('nextjs-portal').forEach((e) => e.remove()));
+    await page.screenshot({ path: join(shots, 'unsubscribe-page-before-tap.png') });
+  }
+  await page.click('[data-view="ready"] button[type="submit"]');
   await page.waitForSelector('[data-view="done"]');
   assert.match(await cardText(page), /You.re unsubscribed/);
   assert.ok((await cardText(page)).includes(DONE_TEXT), 'plain-words confirmation');
@@ -93,19 +108,36 @@ try {
   }
 
   await page.goto(`${base}/webinar/unsubscribe?t=${encodeURIComponent(unsubscribeToken(finn))}`, { waitUntil: 'networkidle2' });
+  await formReady();
+  await page.click('[data-view="ready"] button[type="submit"]');
   await page.waitForSelector('[data-view="done"]');
-  assert.equal(String(await unsubscribedAt(finn)), String(first), 'opening the link again keeps the first time');
+  assert.equal(String(await unsubscribedAt(finn)), String(first), 'unsubscribing again keeps the first time');
   assert.equal((await sql(`select count(*)::int n from webinar_registrations where id=$1`, [finn]))[0].n, 1, 'the registration is kept');
 
   // 3. Phone.
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await page.reload({ waitUntil: 'networkidle2' });
+  await formReady();
+  await page.click('[data-view="ready"] button[type="submit"]');
   await page.waitForSelector('[data-view="done"]');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'no sideways scroll at 390px');
   if (shots) {
     await page.evaluate(() => document.querySelectorAll('nextjs-portal').forEach((e) => e.remove()));
     await page.screenshot({ path: join(shots, 'unsubscribe-page-phone.png') });
   }
+
+  // Script off: the same button posts the form and the server sends the person back here.
+  const plain = await ctx.newPage();
+  plain.setDefaultTimeout(90000);
+  await plain.setJavaScriptEnabled(false);
+  await plain.goto(`${base}/webinar/unsubscribe?t=${encodeURIComponent(unsubscribeToken(hal))}`, { waitUntil: 'load' });
+  await plain.waitForSelector('[data-view="ready"] button[type="submit"]');
+  assert.equal(await unsubscribedAt(hal), null, 'no-script page writes nothing on open');
+  await Promise.all([plain.waitForNavigation({ waitUntil: 'load' }), plain.click('[data-view="ready"] button[type="submit"]')]);
+  assert.match(plain.url(), /\/webinar\/unsubscribe\?done=1$/);
+  assert.ok((await plain.$eval('[data-view]', (el) => el.textContent)).includes(DONE_TEXT));
+  assert.ok(await unsubscribedAt(hal), 'no-script tap recorded');
+  await plain.close();
 
   // 2. Tampered link, GET redirect, one-click POST.
   await page.setViewport({ width: 1280, height: 800 });
@@ -161,8 +193,8 @@ try {
   assert.match(row('Offer recap')[3], /Draft, held/);
   assert.equal(row('Replay, did not watch')[6], '1', 'one person (Ada) would get the no-show replay now');
   assert.deepEqual(section.segments, {
-    Bought: 1, 'Clicked the offer': 1, 'Reached the offer': 0, 'Left early': 1, 'Did not watch': 2,
-    Unsubscribed: 2, 'Members before the start (skipped)': 1,
+    Bought: 1, 'Clicked the offer': 1, 'Reached the offer': 0, 'Left early': 1, 'Did not watch': 3,
+    Unsubscribed: 3, 'Members before the start (skipped)': 1,
   });
   assert.match(section.text, /offer time is not set/);
   assert.ok(!/\blive\b/i.test(section.text), 'never the word live');

@@ -15,10 +15,9 @@ export const metadata: Metadata = {
 type SearchParams = Record<string, string | string[] | undefined>;
 
 /**
- * Where the unsubscribe link in a webinar follow-up lands. Opening the page does not write
- * anything by itself (link checkers in mail systems open links too): the page's script sends the
- * unsubscribe to /api/webinar/unsubscribe as soon as a person's browser shows it, and without
- * script a button does the same.
+ * Where the unsubscribe link in a webinar follow-up lands. Opening the page writes nothing (link
+ * checkers in mail systems open links, some run scripts too): the person taps Unsubscribe, which
+ * posts to /api/webinar/unsubscribe. Mail apps' one-click unsubscribe posts there directly.
  */
 export default async function WebinarUnsubscribePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
@@ -28,7 +27,8 @@ export default async function WebinarUnsubscribePage({ searchParams }: { searchP
   let view: UnsubscribeView = "invalid";
   if (params.done === "1") view = "done";
   else if (valid && params.failed === "unavailable") view = "error";
-  else if (valid) view = "pending";
+  else if (params.failed === "invalid_link") view = "invalid";
+  else if (valid) view = "ready";
 
   return <UnsubscribeClient title={SECOND_PAYCHECK_WEBINAR.title} token={valid ? token : null} initialView={view} />;
 }

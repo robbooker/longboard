@@ -1,12 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState, type FormEvent } from "react";
 import styles from "./unsubscribe.module.css";
 
-export type UnsubscribeView = "pending" | "done" | "invalid" | "error";
+export type UnsubscribeView = "ready" | "sending" | "done" | "invalid" | "error";
 
 const API_PATH = "/api/webinar/unsubscribe";
 
+/**
+ * Nothing happens until the person taps Unsubscribe (link checkers in mail systems open links and
+ * may run scripts). With script the tap posts in place; without it the form posts and the server
+ * redirects back here.
+ */
 export default function UnsubscribeClient({
   title,
   token,
@@ -17,11 +22,11 @@ export default function UnsubscribeClient({
   initialView: UnsubscribeView;
 }) {
   const [view, setView] = useState<UnsubscribeView>(initialView);
-  const started = useRef(false);
 
-  const send = useCallback(async () => {
-    if (!token) return;
-    setView("pending");
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!token || view === "sending") return;
+    setView("sending");
     try {
       const res = await fetch(API_PATH, {
         method: "POST",
@@ -34,13 +39,18 @@ export default function UnsubscribeClient({
     } catch {
       setView("error");
     }
-  }, [token]);
+  }
 
-  useEffect(() => {
-    if (initialView !== "pending" || started.current) return;
-    started.current = true;
-    void send();
-  }, [initialView, send]);
+  const form = (label: string) =>
+    token ? (
+      <form method="post" action={API_PATH} className={styles.form} onSubmit={handleSubmit}>
+        <input type="hidden" name="t" value={token} />
+        <input type="hidden" name="from" value="page" />
+        <button type="submit" className={styles.button} disabled={view === "sending"}>
+          {label}
+        </button>
+      </form>
+    ) : null;
 
   return (
     <main className={styles.page}>
@@ -54,23 +64,11 @@ export default function UnsubscribeClient({
             </p>
           </>
         )}
-        {view === "pending" && (
+        {(view === "ready" || view === "sending") && (
           <>
-            <h1 className={styles.heading}>Unsubscribing...</h1>
-            <p className={styles.text} role="status">
-              One moment.
-            </p>
-            {token && (
-              <noscript>
-                <form method="post" action={API_PATH} className={styles.form}>
-                  <input type="hidden" name="t" value={token} />
-                  <input type="hidden" name="from" value="page" />
-                  <button type="submit" className={styles.button}>
-                    Unsubscribe
-                  </button>
-                </form>
-              </noscript>
-            )}
+            <h1 className={styles.heading}>Unsubscribe from these emails?</h1>
+            <p className={styles.text}>Tap the button and you won&apos;t get any more emails about this briefing.</p>
+            {form(view === "sending" ? "Unsubscribing..." : "Unsubscribe")}
           </>
         )}
         {view === "error" && (
@@ -79,9 +77,7 @@ export default function UnsubscribeClient({
             <p className={styles.text} role="alert">
               Something went wrong on our side. Please try again.
             </p>
-            <button type="button" className={styles.button} onClick={() => void send()}>
-              Try again
-            </button>
+            {form("Try again")}
           </>
         )}
         {view === "invalid" && (

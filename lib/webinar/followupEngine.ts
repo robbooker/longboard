@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/members/welcome";
 import { offerThresholdSeconds, type PurchaseTimeMap } from "@/lib/webinar/adminStats";
-import { WEBINAR_FOLLOWUPS, WEBINAR_FOLLOWUP_DRAFT_PREFIX, type WebinarFollowupDefinition } from "@/lib/webinar/followups";
+import { WEBINAR_FOLLOWUPS, type WebinarFollowupDefinition } from "@/lib/webinar/followups";
 import { WEBINAR_EMAIL_RISK_LINE, buildWebinarTokenUrl, escapeHtml, renderWebinarEmailHtml } from "@/lib/webinar/register";
 import { SECOND_PAYCHECK_WEBINAR, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
 import {
@@ -37,7 +37,8 @@ export const FOLLOWUP_MAX_CONSECUTIVE_FAILURES = 3;
 export const FOLLOWUP_REFRESH_MS = 60_000;
 const RATE_LIMITED_ERROR = "resend_429";
 const PAGE_SIZE = 1000;
-const LOOKUP_CHUNK_SIZE = 200;
+/** Up to 100 people per request, and each request paged, so no row limit can cut the list short. */
+const LOOKUP_CHUNK_SIZE = 100;
 const KEY_RE = /^[a-z0-9_]{1,60}$/;
 
 export type FollowupState = "upcoming" | "open" | "closed";
@@ -129,8 +130,32 @@ export function isValidFollowupKey(key: unknown): key is string {
   return typeof key === "string" && KEY_RE.test(key);
 }
 
-export function isDraftFollowup(definition: Pick<WebinarFollowupDefinition, "subject">): boolean {
-  return definition.subject.trimStart().startsWith(WEBINAR_FOLLOWUP_DRAFT_PREFIX);
+/** Words that mark copy as not ready: "[DRAFT]" or "Placeholder" anywhere a reader would see (any case). */
+const NOT_READY_RE = /\[draft\]|placeholder/i;
+
+type FollowupCopy = Pick<WebinarFollowupDefinition, "subject" | "preview" | "greeting" | "body" | "buttonLabel" | "afterButton" | "signOff">;
+
+/** True when any words a reader would see still say "[DRAFT]" or "Placeholder". */
+export function isDraftFollowup(definition: FollowupCopy): boolean {
+  const words = [
+    definition.subject,
+    definition.preview,
+    definition.greeting,
+    ...definition.body,
+    definition.buttonLabel,
+    ...definition.afterButton,
+    definition.signOff,
+  ];
+  return words.some((text) => NOT_READY_RE.test(text));
+}
+
+/**
+ * Two tracks: buyer emails (their groups include "bought") and sales emails (everything else).
+ * Getting a sales email never blocks a later buyer email, so someone who buys after a sales
+ * email still gets the thank-you.
+ */
+export function isBuyerFollowup(definition: Pick<WebinarFollowupDefinition, "segments">): boolean {
+  return definition.segments.includes("bought");
 }
 
 /** True when an email goes to reached_offer or left_early but not both: it needs the offer time. */
@@ -168,8 +193,9 @@ export function getFollowupDefinition(key: string, definitions: readonly Webinar
 
 /**
  * May this person get this email (ignoring whether it is open now)? Their segment must be one it
- * goes to, they must not have unsubscribed, have signed up by its send time, and not have it or
- * any newer follow-up already.
+ * goes to, they must not have unsubscribed, have signed up by its send time, and not have it.
+ * On the same track (buyer or sales), an email they already got with the same or a later send
+ * time blocks it: one email per send time, never an older one after a newer one.
  */
 export function personQualifiesForFollowup(
   person: Pick<FollowupPerson, "id" | "created_at" | "unsubscribed_at">,
@@ -188,7 +214,8 @@ export function personQualifiesForFollowup(
   if (got.has(definition.key)) return false;
   for (const key of got) {
     const other = definitions.find((d) => d.key === key);
-    if (other && Date.parse(other.sendAtIso) > sendMs) return false;
+    if (!other || isBuyerFollowup(other) !== isBuyerFollowup(definition)) continue;
+    if (Date.parse(other.sendAtIso) >= sendMs) return false;
   }
   return true;
 }
@@ -362,13 +389,18 @@ export function supabaseWebinarFollowupStore(db: SupabaseClient): WebinarFollowu
       const out: Array<{ registrationId: string; emailKey: string }> = [];
       for (let i = 0; i < registrationIds.length; i += LOOKUP_CHUNK_SIZE) {
         const chunk = registrationIds.slice(i, i + LOOKUP_CHUNK_SIZE);
-        const { data, error } = await db
-          .from("webinar_followup_sends")
-          .select("registration_id, email_key")
-          .in("registration_id", chunk);
-        if (error) throw new Error("followup_sends_read_failed");
-        for (const row of (data ?? []) as Array<{ registration_id: string; email_key: string }>) {
-          out.push({ registrationId: row.registration_id, emailKey: row.email_key });
+        for (let offset = 0; ; offset += PAGE_SIZE) {
+          const { data, error } = await db
+            .from("webinar_followup_sends")
+            .select("registration_id, email_key")
+            .in("registration_id", chunk)
+            .order("registration_id", { ascending: true })
+            .order("email_key", { ascending: true })
+            .range(offset, offset + PAGE_SIZE - 1);
+          if (error) throw new Error("followup_sends_read_failed");
+          const page = (data ?? []) as Array<{ registration_id: string; email_key: string }>;
+          for (const row of page) out.push({ registrationId: row.registration_id, emailKey: row.email_key });
+          if (page.length < PAGE_SIZE) break;
         }
       }
       return out;
@@ -399,7 +431,7 @@ export function supabaseWebinarFollowupStore(db: SupabaseClient): WebinarFollowu
 
 const NOTE_OFFER_TIME =
   "The offer time is not set, so people who reached the offer cannot be told from people who left early. Emails for only one of those two groups were not sent.";
-const NOTE_DRAFT = "Emails still marked [DRAFT] were not sent.";
+const NOTE_DRAFT = 'Emails still marked [DRAFT] or with "Placeholder" in them were not sent.';
 const NOTE_OFFER_URL = "The offer link is not set, so emails with an offer button were not sent.";
 
 /** One run: work out who gets which open email now, then (unless dry) send, paced and claimed. */

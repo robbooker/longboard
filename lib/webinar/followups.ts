@@ -4,10 +4,10 @@ import type { WebinarSegment } from "@/lib/webinar/segments";
  * AFTER-WEBINAR FOLLOW-UP EMAILS for "The Second Paycheck Protocol" (start 2026-12-18T17:00:00Z,
  * Friday December 18, 12:00 PM Eastern). This is the ONE place the follow-ups are defined.
  *
- * Liz writes the copy. Until she does, every email below is a PLACEHOLDER: its subject starts
- * with "[DRAFT]", and the sender refuses to send any email whose subject starts with "[DRAFT]"
- * (a dry run still counts it). To make an email ready: replace its words and take "[DRAFT]" off
- * the subject.
+ * Liz writes the copy. Until she does, every email below is a PLACEHOLDER. The sender refuses
+ * to send any email with "[DRAFT]" or "Placeholder" (any case) anywhere a reader would see it:
+ * subject, preview, greeting, body, button label, text after the button or sign-off (a dry run
+ * still counts it). To make an email ready: replace all its words, with no "[DRAFT]" left.
  *
  * How sending works (lib/webinar/followupEngine.ts):
  *  - At an email's send time, a person gets it if the group they are in AT THAT MOMENT is in its
@@ -17,8 +17,10 @@ import type { WebinarSegment } from "@/lib/webinar/segments";
  *  - Each email goes to a person at most once.
  *  - An email can go out from its send time until 12 hours later, then it is closed (if sending
  *    is switched on late, old emails are not sent).
- *  - If someone could get two emails that are both open, they get only the newer one, and an
- *    email older than one they already got is skipped for them.
+ *  - One email per person per send time: if someone could get two emails that are both open,
+ *    they get only the newer one, and an email with the same or an earlier send time than one
+ *    they already got is skipped for them. Buyer emails (groups include "bought") are their own
+ *    track: a sales email someone got earlier never stops their buyer email.
  *  - Nobody who unsubscribed gets any follow-up. Skipped entirely: spam-trap sign-ups and people
  *    who were already club members before the start.
  *  - People who signed up after an email's send time do not get that email.
