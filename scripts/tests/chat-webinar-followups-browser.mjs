@@ -11,7 +11,7 @@
 //  3. The page fits a 390px phone with no sideways scroll.
 //  4. Admin Alice sees the Emails section on /admin/webinar-registrations: reminders and the nine
 //     follow-ups (label, Eastern send time, group, Draft status) with sent and failed counts, the
-//     per-person limit line, segment counts, unsubscribes, and the emails each person got; a
+//     limits line (3 per person plus the deadline email, one per day), segment counts, unsubscribes, and the emails each person got; a
 //     non-admin is sent away.
 //  5. The admin preview renders a follow-up for a made-up person, with the unsubscribe line.
 //  When CHAT_SHOT_DIR is set: screenshots of the Emails section, one follow-up email and the
@@ -198,7 +198,7 @@ try {
     ['Clicked offer: Saturday', 'Clicked the offer', 'Dec 19, 2026, 10:00 AM ET'],
     ['Left early: Sunday', 'Left early', 'Dec 20, 2026, 10:00 AM ET'],
     ['Reached offer: Sunday', 'Reached the offer', 'Dec 20, 2026, 10:00 AM ET'],
-    ['Reached offer: last chance', 'Reached the offer', 'Jan 2, 2027, 10:00 AM ET'],
+    ['Last chance (deadline)', 'Reached the offer, Clicked the offer', 'Jan 1, 2027, 10:00 AM ET'],
   ];
   assert.deepEqual(section.rows.slice(4).map((r) => [r[0], r[1], r[2]]), followups, 'the nine follow-ups, in send order, with group and Eastern time');
   for (const [label] of followups) assert.match(row(label)[3], /Draft, held/, `${label} shows Draft`);
@@ -206,8 +206,9 @@ try {
   assert.match(row('Clicked offer: Friday evening')[3], /Upcoming/);
   assert.equal(row('No-show: Friday afternoon')[6], '1', 'one person (Ada) would get the first no-show email now');
   const limit = await admin.$eval('[data-testid="followup-limit"]', (el) => el.innerText);
-  assert.match(limit, /at most 3 follow-ups per person/);
-  assert.match(limit, /get no more\): 0$/);
+  assert.match(limit, /at most 3 follow-ups per person \(plus the deadline email\)/);
+  assert.match(limit, /at most one per day \(Eastern\)/);
+  assert.match(limit, /only the deadline email left\): 0$/);
   assert.deepEqual(section.segments, {
     Bought: 1, 'Clicked the offer': 1, 'Reached the offer': 0, 'Left early': 1, 'Did not watch': 3,
     Unsubscribed: 3, 'Members before the start (skipped)': 1,

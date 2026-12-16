@@ -63,7 +63,7 @@ export interface WebinarEmailMetrics {
   flaggedSkipped: number;
   alreadyMembers: number;
   unsubscribed: number;
-  /** The most follow-ups one person can get, and how many people have had that many. */
+  /** The most non-deadline follow-ups one person can get, and how many people have had that many. */
   maxPerPerson: number;
   atLimit: number;
   offerTimeSet: boolean;
@@ -192,7 +192,7 @@ export function summarizeWebinarEmails(input: SummarizeWebinarEmailsInput): Webi
     alreadyMembers: counts?.alreadyMembers ?? 0,
     unsubscribed: people.filter((p) => p.unsubscribed_at).length,
     maxPerPerson: WEBINAR_FOLLOWUP_MAX_PER_PERSON,
-    atLimit: people.filter((p) => personAtFollowupLimit(p.id, received)).length,
+    atLimit: people.filter((p) => personAtFollowupLimit(p.id, received, definitions)).length,
     offerTimeSet: offerThreshold !== null,
     followupsOn: input.followupsOn ?? isWebinarFollowupsEnabled(),
     remindersOn: input.remindersOn ?? isWebinarRemindersEnabled(),

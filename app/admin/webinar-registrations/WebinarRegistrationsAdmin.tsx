@@ -204,8 +204,9 @@ function EmailsSection({ emails }: { emails: WebinarEmailMetrics | null | undefi
       </div>
 
       <p className={styles.limitLine} data-testid="followup-limit">
-        Limit: at most {fmt(emails.maxPerPerson)} follow-ups per person, even if they move between groups.
-        People who have had {fmt(emails.maxPerPerson)} (get no more): {fmt(emails.atLimit)}
+        Limit: at most {fmt(emails.maxPerPerson)} follow-ups per person (plus the deadline email), even if they
+        move between groups, and at most one per day (Eastern). People who have had {fmt(emails.maxPerPerson)} (only the
+        deadline email left): {fmt(emails.atLimit)}
       </p>
 
       <div className={styles.tableWrap}>

@@ -113,9 +113,9 @@ export interface WebinarFollowupsRunResult {
   flaggedSkipped: number;
   alreadyMembers: number;
   unsubscribed: number;
-  /** The most follow-ups one person can get (WEBINAR_FOLLOWUP_MAX_PER_PERSON). */
+  /** The most non-deadline follow-ups one person can get (WEBINAR_FOLLOWUP_MAX_PER_PERSON). */
   maxPerPerson: number;
-  /** People who have already been sent that many, so get no more. */
+  /** People who have already been sent that many, so get no more (except the deadline email). */
   atLimit: number;
   emails: WebinarFollowupEmailResult[];
   due: number;
@@ -159,9 +159,10 @@ export function isDraftFollowup(definition: FollowupCopy): boolean {
 }
 
 /**
- * Two tracks: buyer emails (their groups include "bought") and sales emails (everything else).
- * Getting a sales email never blocks a later buyer email, so someone who buys after a sales
- * email still gets the thank-you.
+ * Buyer emails (their groups include "bought") are a separate track from sales emails for the
+ * "never an older email after a newer one" check only. The current plan has no buyer emails; the
+ * track is kept so one could be added without a sales email stopping it. The per-day and
+ * per-person limits apply to every follow-up on both tracks.
  */
 export function isBuyerFollowup(definition: Pick<WebinarFollowupDefinition, "segments">): boolean {
   return definition.segments.includes("bought");
@@ -200,25 +201,53 @@ export function getFollowupDefinition(key: string, definitions: readonly Webinar
   return definitions.find((d) => d.key === key) ?? null;
 }
 
-/** How many follow-ups this person was really sent (failed sends do not count). */
-export function sentFollowupCount(got: ReadonlyMap<string, FollowupSendStatus> | undefined): number {
+const EASTERN_DATE_FMT = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/** The Eastern calendar day (YYYY-MM-DD) an email belongs to: the date of its send time in New York. */
+export function followupEasternDay(definition: Pick<WebinarFollowupDefinition, "sendAtIso">): string | null {
+  const ms = Date.parse(definition.sendAtIso);
+  return Number.isFinite(ms) ? EASTERN_DATE_FMT.format(new Date(ms)) : null;
+}
+
+/**
+ * How many follow-ups that count toward the per-person limit this person was really sent:
+ * failed sends do not count, and neither does the deadline email. A recorded key that is not
+ * in the definitions counts (safer to count it).
+ */
+export function sentFollowupCount(
+  got: ReadonlyMap<string, FollowupSendStatus> | undefined,
+  definitions: readonly WebinarFollowupDefinition[] = WEBINAR_FOLLOWUPS,
+): number {
   if (!got) return 0;
   let n = 0;
-  for (const status of got.values()) if (status !== "failed") n += 1;
+  for (const [key, status] of got) {
+    if (status === "failed") continue;
+    if (definitions.find((d) => d.key === key)?.deadline) continue;
+    n += 1;
+  }
   return n;
 }
 
-/** True when this person has been sent the most follow-ups one person can get. */
-export function personAtFollowupLimit(personId: string, received: FollowupReceived, maxPerPerson: number = WEBINAR_FOLLOWUP_MAX_PER_PERSON): boolean {
-  return sentFollowupCount(received.get(personId)) >= maxPerPerson;
+/** True when this person has been sent the most (non-deadline) follow-ups one person can get. */
+export function personAtFollowupLimit(
+  personId: string,
+  received: FollowupReceived,
+  definitions: readonly WebinarFollowupDefinition[] = WEBINAR_FOLLOWUPS,
+  maxPerPerson: number = WEBINAR_FOLLOWUP_MAX_PER_PERSON,
+): boolean {
+  return sentFollowupCount(received.get(personId), definitions) >= maxPerPerson;
 }
 
 /**
  * May this person get this email (ignoring whether it is open now)? Their segment must be one it
  * goes to, they must not have unsubscribed, have signed up by its send time, and not have it.
- * Nobody gets more than WEBINAR_FOLLOWUP_MAX_PER_PERSON follow-ups, whatever groups they moved
- * through. On the same track (buyer or sales), an email they already got with the same or a later
- * send time blocks it: one email per send time, never an older one after a newer one.
+ * Limits (real sends only, failed ones do not count):
+ *  - at most WEBINAR_FOLLOWUP_MAX_PER_PERSON non-deadline follow-ups, whatever groups they moved
+ *    through; the deadline email is outside this limit;
+ *  - at most one follow-up per Eastern calendar day (the day of each email's send time),
+ *    deadline email included.
+ * Never an older email after a newer one: on the same track (buyer or sales), an email they
+ * already have a record of (sent or failed) with the same or a later send time blocks it.
  */
 export function personQualifiesForFollowup(
   person: Pick<FollowupPerson, "id" | "created_at" | "unsubscribed_at">,
@@ -235,10 +264,13 @@ export function personQualifiesForFollowup(
   const got = received.get(person.id);
   if (!got) return true;
   if (got.has(definition.key)) return false;
-  if (sentFollowupCount(got) >= WEBINAR_FOLLOWUP_MAX_PER_PERSON) return false;
-  for (const key of got.keys()) {
+  if (!definition.deadline && sentFollowupCount(got, definitions) >= WEBINAR_FOLLOWUP_MAX_PER_PERSON) return false;
+  const day = followupEasternDay(definition);
+  for (const [key, status] of got) {
     const other = definitions.find((d) => d.key === key);
-    if (!other || isBuyerFollowup(other) !== isBuyerFollowup(definition)) continue;
+    if (!other) continue;
+    if (status !== "failed" && followupEasternDay(other) === day) return false;
+    if (isBuyerFollowup(other) !== isBuyerFollowup(definition)) continue;
     if (Date.parse(other.sendAtIso) >= sendMs) return false;
   }
   return true;
@@ -519,7 +551,7 @@ export async function runWebinarFollowups(deps: RunWebinarFollowupsDeps): Promis
   result.flaggedSkipped = counts.flaggedSkipped;
   result.alreadyMembers = counts.alreadyMembers;
   result.unsubscribed = snapshot.people.filter((p) => p.unsubscribed_at).length;
-  result.atLimit = snapshot.people.filter((p) => personAtFollowupLimit(p.id, snapshot.received)).length;
+  result.atLimit = snapshot.people.filter((p) => personAtFollowupLimit(p.id, snapshot.received, definitions)).length;
 
   const plan = planWebinarFollowups(snapshot.people, snapshot.context, snapshot.received, open, definitions);
   const maxPerRun = Math.max(0, deps.maxPerRun ?? DEFAULT_FOLLOWUP_MAX_SENDS_PER_RUN);
