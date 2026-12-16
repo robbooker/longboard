@@ -117,7 +117,7 @@ describe("welcome tokens", () => {
 describe("the welcome email", () => {
   it("has one button to the welcome link", () => {
     const mail = welcomeEmail("club", "https://chat.robbooker.com/join/club/welcome?t=abc", "Bea Buyer");
-    expect(mail.subject).toBe("Welcome to the Booker Stock Club");
+    expect(mail.subject).toBe("Welcome to the Booker Stock Club!");
     expect(mail.html.match(/<a /g)).toHaveLength(2); // the button and the copy-this-address fallback
     expect(mail.html).toContain(">Enter the Booker Stock Club &rarr;</a>");
     expect(mail.html).toContain('href="https://chat.robbooker.com/join/club/welcome?t=abc"');
@@ -140,7 +140,7 @@ describe("the welcome email", () => {
         "Your Booker Stock Club membership is ready. Click the button below to get inside. No password needed.",
         "Enter the Booker Stock Club: https://x.test/l",
         "Here\u2019s where to start",
-        "Head over to the Booker Stock Club room, where you\u2019ll find Rob\u2019s stock alerts every trading morning.",
+        "Head over to the Booker Stock Club room, where you\u2019ll find the stock alerts posted each trading morning.",
         `You\u2019ll also have access to:\n${clubWelcomeItems().map((item) => `- ${item}`).join("\n")}`,
         "We\u2019re happy to have you with us!",
         "---",

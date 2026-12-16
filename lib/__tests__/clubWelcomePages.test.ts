@@ -16,7 +16,7 @@ describe("the club welcome-link page", () => {
   it("lists everything the membership opens, then the one-tap line", () => {
     const html = renderToStaticMarkup(createElement(ClubWelcome, { token: "abc", initialState: "ready", fontClass: "f", items }));
     expect(html).toContain("Your membership comes with:</p>");
-    expect(html).toContain("<li>The Booker Stock Club room, with Rob\u2019s stock alerts every trading morning</li>");
+    expect(html).toContain("<li>The Booker Stock Club room, with the stock alerts posted each trading morning</li>");
     for (const item of items) expect(html).toContain(`<li>${escape(item)}</li>`);
     expect(html).toContain("The Trading Desk, where you can connect your TradeZero account and trade directly from the chat");
     expect(html.indexOf("Our weekly Crossword")).toBeLessThan(html.indexOf("One tap and you"));
@@ -30,7 +30,7 @@ describe("the /join/club door", () => {
     expect(JOIN_DOORS.club.leadAfter).toBe("Sign in once with the email you bought with.");
     const html = renderToStaticMarkup(createElement(JoinClub, { sessionId: null, initialEmail: null, fontClass: "f", leadItems: items }));
     for (const item of items) expect(html).toContain(`<li>${escape(item)}</li>`);
-    expect(html.indexOf("Your membership comes with:")).toBeLessThan(html.indexOf("The Booker Stock Club room, with Rob"));
+    expect(html.indexOf("Your membership comes with:")).toBeLessThan(html.indexOf("The Booker Stock Club room, with the stock alerts"));
     expect(html.indexOf("Our weekly Crossword")).toBeLessThan(html.indexOf("Sign in once with the email you bought with."));
     expect(html).not.toContain(OLD);
   });
