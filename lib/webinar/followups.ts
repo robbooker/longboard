@@ -17,7 +17,7 @@ import type { WebinarSegment } from "@/lib/webinar/segments";
  *    no_show        Fri Dec 18 6:00 PM, Sat Dec 19 10:00 AM, Tue Dec 22 10:00 AM, Mon Dec 28 10:00 AM
  *    left_early     Fri Dec 18 6:00 PM*, Sun Dec 20 10:00 AM, Tue Dec 22 10:00 AM, Mon Dec 28 10:00 AM
  *    reached_offer  Fri Dec 18 6:00 PM*, Sun Dec 20 10:00 AM, Tue Dec 22 10:00 AM, Mon Dec 28 10:00 AM
- *    clicked_offer  Fri Dec 18 6:00 PM*, Sat Dec 19 10:00 AM          (Liz is rewriting these)
+ *    clicked_offer  Fri Dec 18 6:00 PM*, Sat Dec 19 10:00 AM, Tue Dec 22 10:00 AM, Mon Dec 28 10:00 AM
  *    everyone above Fri Jan 1 10:00 AM, the last-chance DEADLINE email (the briefing closes after
  *                   January 2). Liz's plan lists it at the end of every group, no-show included.
  *    bought         nothing: buyers get no follow-ups.
@@ -224,13 +224,28 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  draft(
-    "Clicked offer: first (Friday evening, or 1 hour after they stop)",
-    "You were nearly in",
-    "A few answers before you decide.",
-    "Liz's note for people who clicked the offer and did not buy (first note: Friday evening, or about an hour after someone who clicked later stops)",
-    { key: "clicked_offer_1", segments: ["clicked_offer"], sendAtIso: "2026-12-18T23:00:00Z", trigger: true, overCapOnce: true }, // Friday December 18, 6:00 PM Eastern
-  ),
+  // Liz's Email 08 (copy-seq04-clicked-offer.md), final copy.
+  {
+    key: "clicked_offer_1",
+    label: "Clicked offer 08: first (Friday evening, or 1 hour after they stop)",
+    segments: ["clicked_offer"],
+    sendAtIso: "2026-12-18T23:00:00Z", // Friday December 18, 6:00 PM Eastern
+    trigger: true,
+    overCapOnce: true,
+    subject: "Why just a dollar?",
+    preview: "There's a reason I set it up this way.",
+    greeting: "",
+    body: [
+      "I've spent a lot of years building cool things for traders.",
+      "And one of the things I wanted to do with the **Booker Stock Club** was make it easy for just about anybody to come in and see what I do.",
+      "That's why it's a dollar.",
+      "I'd love to have you in there with me.",
+    ],
+    buttonLabel: "Join me for $1 →",
+    buttonTarget: "briefing",
+    afterButton: [],
+    signOff: LIZ_SIGN_OFF,
+  },
   // Liz's Email 02 (copy-seq01-no-show.md), final copy.
   {
     key: "no_show_2",
@@ -252,13 +267,27 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  draft(
-    "Clicked offer: Saturday",
-    "Still thinking it over?",
-    "Your briefing page has it all.",
-    "Liz's note for people who clicked the offer and did not buy (second note, Saturday)",
-    { key: "clicked_offer_2", segments: ["clicked_offer"], sendAtIso: "2026-12-19T15:00:00Z" }, // Saturday December 19, 10:00 AM Eastern
-  ),
+  // Liz's Email 09 (copy-seq04-clicked-offer.md), final copy.
+  {
+    key: "clicked_offer_2",
+    label: "Clicked offer 09: Saturday",
+    segments: ["clicked_offer"],
+    sendAtIso: "2026-12-19T15:00:00Z", // Saturday December 19, 10:00 AM Eastern
+    subject: "A second paycheck.",
+    preview: "It starts with learning something new.",
+    greeting: "",
+    body: [
+      "I don't think you need to quit your job to become a trader.",
+      "And I certainly don't think you need a hundred thousand dollars in a trading account to start learning.",
+      "That's the whole idea behind **The \"Second Paycheck\" Protocol.**",
+      "I'd love to help you learn a different way of looking at the stock market, one that doesn't require you to sit in front of a computer all day.",
+      "And I'd love to help you get started on Monday.",
+    ],
+    buttonLabel: "Join me in the Booker Stock Club →",
+    buttonTarget: "briefing",
+    afterButton: [],
+    signOff: LIZ_SIGN_OFF,
+  },
   // Liz's Email 04 (copy-seq02-left-early.md), final copy.
   {
     key: "left_early_2",
@@ -365,6 +394,27 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
+  // Liz's Email 16 (copy-seq04-clicked-offer.md), final copy.
+  {
+    key: "clicked_offer_3",
+    label: "Clicked offer 16: Tuesday Dec 22",
+    segments: ["clicked_offer"],
+    sendAtIso: "2026-12-22T15:00:00Z", // Tuesday December 22, 10:00 AM Eastern
+    subject: "There are thousands of stocks.",
+    preview: "You don't need to pay attention to all of them.",
+    greeting: "",
+    body: [
+      "One of the hardest things about trading is figuring out what to pay attention to.",
+      "I used to think I needed to know what was going on with just about everything in the stock market.",
+      "These days, I'm perfectly happy finding one really interesting stock to look at in the morning.",
+      "And every trading morning, I share the one stock that's at the top of my list with members of the **Booker Stock Club.**",
+      "I'd love for you to be one of them.",
+    ],
+    buttonLabel: "Come join me →",
+    buttonTarget: "briefing",
+    afterButton: [],
+    signOff: LIZ_SIGN_OFF,
+  },
   // Liz's Email 11 (copy-seq01-no-show.md), final copy.
   {
     key: "no_show_4",
@@ -423,6 +473,28 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
       "That's what the **Booker Stock Club** is there for.",
       "And for $1, you can come see what it's all about.",
       "Let's have some fun in 2027.",
+    ],
+    buttonLabel: "Come join me →",
+    buttonTarget: "briefing",
+    afterButton: [],
+    signOff: LIZ_SIGN_OFF,
+  },
+  // Liz's Email 17 (copy-seq04-clicked-offer.md), final copy.
+  {
+    key: "clicked_offer_4",
+    label: "Clicked offer 17: Monday Dec 28",
+    segments: ["clicked_offer"],
+    sendAtIso: "2026-12-28T15:00:00Z", // Monday December 28, 10:00 AM Eastern
+    subject: "You don't have to be good at this yet.",
+    preview: "I certainly wasn't when I started.",
+    greeting: "",
+    body: [
+      "I wish you could have seen me when I first started trading.",
+      "Boy, did I have a lot to learn.",
+      "And I would have loved to have somebody show me what they were doing every morning and explain why they were doing it.",
+      "That's something I get to do now inside the **Booker Stock Club.**",
+      "Whether you've been trading for twenty years or you've never bought a stock in your life, there's a place for you in there.",
+      "I'd love to have you with us.",
     ],
     buttonLabel: "Come join me →",
     buttonTarget: "briefing",
