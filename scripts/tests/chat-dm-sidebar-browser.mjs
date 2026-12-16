@@ -24,12 +24,12 @@ async function messagePrivately(page,name){
 }
 async function openNav(page){
  if(await page.$eval(nav,e=>getComputedStyle(e).display==='none')){
-  // On a phone a DM's header has '← LB' (back to the room) where the nav arrow was.
+  // A narrow DM header has a back arrow where the nav arrow was; below 1100px it opens the room list itself.
   // A reply panel that was open before the DM comes back with the room; close it too.
   // (Only a button on screen counts: the hidden room SHELL-KEEP keeps mounted has one too; CI 39267114829.)
-  if(!await page.evaluate(()=>[...document.querySelectorAll('button[aria-label="Open room navigation"]')].some(b=>b.checkVisibility()))){await page.click('header[data-dm="true"] button[aria-label^="Back to"]');await page.waitForSelector('header[data-dm="false"]');if(await page.$('aside[aria-label="Comment replies"]'))await page.click('button[aria-label="Close replies"]');await page.waitForSelector('button[aria-label="Open room navigation"]',{visible:true});}
+  if(!await page.evaluate(()=>[...document.querySelectorAll('button[aria-label="Open room navigation"]')].some(b=>b.checkVisibility()))){await page.click('header[data-dm="true"] button[aria-label^="Back to"]');await page.waitForSelector('header[data-dm="false"]');if(await page.$('aside[aria-label="Comment replies"]'))await page.$eval('button[aria-label="Close replies"]',b=>b.click());}
   // The room left last stays mounted, hidden, with its own copy of this button (SHELL-KEEP): click the one on screen.
-  await (await page.waitForSelector('button[aria-label="Open room navigation"]',{visible:true})).click();
+  if(await page.$eval(nav,e=>getComputedStyle(e).display==='none'))await (await page.waitForSelector('button[aria-label="Open room navigation"]',{visible:true})).click();
  }
  await page.waitForSelector(`${nav} button[data-active]`,{visible:true});
 }
