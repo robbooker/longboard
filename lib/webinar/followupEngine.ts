@@ -14,7 +14,7 @@ import {
   WEBINAR_FOLLOWUP_MAX_PER_PERSON,
   type WebinarFollowupDefinition,
 } from "@/lib/webinar/followups";
-import { WEBINAR_EMAIL_RISK_LINE, buildWebinarTokenUrl, escapeHtml, renderWebinarEmailHtml } from "@/lib/webinar/register";
+import { WEBINAR_EMAIL_FROM_NAME, WEBINAR_EMAIL_RISK_LINE, buildWebinarTokenUrl, escapeHtml, renderWebinarEmailHtml } from "@/lib/webinar/register";
 import { SECOND_PAYCHECK_WEBINAR, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
 import {
   countSegments,
@@ -629,6 +629,7 @@ export function buildWebinarFollowupEmail(definition: WebinarFollowupDefinition,
     text,
     html,
     tag: WEBINAR_FOLLOWUP_MAIL_TAG,
+    fromName: WEBINAR_EMAIL_FROM_NAME,
     headers: { "List-Unsubscribe": `<${oneClickUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
   };
 }

@@ -412,7 +412,7 @@ describe("webinar reminder email builders", () => {
         text: [
           "Good morning, Liz!",
           "",
-          "Today's the day.",
+          "I've got something pretty cool to show you today.",
           "",
           'The "Second Paycheck" Protocol premieres at 12:00 PM Eastern.',
           "",
@@ -426,12 +426,12 @@ describe("webinar reminder email builders", () => {
         ].join("\n"),
       },
       hour_before: {
-        subject: "One hour to go!",
-        preview: "We get started at noon Eastern.",
+        subject: "See you in an hour!",
+        preview: "The Second Paycheck Protocol starts at noon Eastern.",
         text: [
           "Hi Liz,",
           "",
-          'We\'re one hour away from The "Second Paycheck" Protocol.',
+          'Just an hour to go until The "Second Paycheck" Protocol.',
           "",
           "Here's your link for noon Eastern:",
           "",
@@ -445,8 +445,8 @@ describe("webinar reminder email builders", () => {
         ].join("\n"),
       },
       at_start: {
-        subject: "It's time!",
-        preview: "Your briefing is ready.",
+        subject: "It's time! The Second Paycheck Protocol",
+        preview: "Come on in!",
         text: [
           "Hi Liz,",
           "",
@@ -487,10 +487,10 @@ describe("webinar reminder email builders", () => {
     const morningOf = html("morning_of");
     expect(morningOf).toContain(">Good morning, Liz!</p>");
     expect(morningOf).toContain(`<strong>${title}</strong> premieres at 12:00 PM Eastern.</p>`);
-    expect(html("hour_before")).toContain(`We&#39;re one hour away from <strong>${title}.</strong></p>`);
+    expect(html("hour_before")).toContain(`Just an hour to go until <strong>${title}.</strong></p>`);
     const atStart = html("at_start");
     expect(atStart).toContain(`<strong>${title}</strong> is starting now.</p>`);
-    expect(atStart).toContain(">Join the briefing now</a>");
+    expect(atStart).toContain(">Join the briefing now \u2192</a>");
 
     for (const key of WEBINAR_REMINDER_KEYS) {
       const mail = html(key);
@@ -505,8 +505,9 @@ describe("webinar reminder email builders", () => {
       expect(preheader).toContain(`>${preview}&zwnj;&nbsp;`);
       expect(mail.match(/&zwnj;&nbsp;/g)?.length ?? 0).toBeGreaterThanOrEqual(50);
       if (key !== "day_before") expect(mail).not.toContain("Add it to your calendar:");
-      expect(mail).not.toContain("→");
-      expect(mail).not.toContain("&rarr;");
+      // Liz 12-16: the button label ends in an arrow; it appears once, inside the button only.
+      expect(mail.match(/→/g)?.length ?? 0).toBe(1);
+      expect(mail).toMatch(/ →<\/a>/);
       // Sign-off "Rob" sits just above the risk line, which stays in small print at the bottom.
       const robAt = mail.indexOf(">Rob</p>");
       const riskAt = mail.indexOf(WEBINAR_EMAIL_RISK_LINE);
@@ -552,7 +553,7 @@ describe("webinar reminder email builders", () => {
     expect(morningOf.text).toContain("premieres at 2:00 PM Eastern.");
 
     const hourBefore = buildWebinarReminderEmail("hour_before", "Rob", altConfig, sampleToken, siteUrl);
-    expect(previewOf("hour_before", altConfig)).toBe("We get started at 2:00 PM Eastern.");
+    expect(previewOf("hour_before", altConfig)).toBe("The Second Paycheck Protocol starts at 2:00 PM Eastern.");
     expect(hourBefore.text).toContain("Here's your link for 2:00 PM Eastern:");
 
     const noTime: WebinarConfig = { ...SECOND_PAYCHECK_WEBINAR, timeLabel: null };
@@ -563,7 +564,7 @@ describe("webinar reminder email builders", () => {
       'The "Second Paycheck" Protocol premieres tomorrow.',
     );
     expect(buildWebinarReminderEmail("morning_of", "Rob", noTime, sampleToken, siteUrl).subject).toBe("I'll see you today.");
-    expect(previewOf("hour_before", noTime)).toBe("We get started in one hour.");
+    expect(previewOf("hour_before", noTime)).toBe("The Second Paycheck Protocol starts in one hour.");
   });
 });
 
@@ -922,7 +923,7 @@ describe("GET /api/cron/webinar-reminders", () => {
     expect(rawJson).not.toContain("@");
     expect(outbox).toHaveLength(1);
     expect(outbox[0].to).toEqual(["private-alice@example.test"]);
-    expect(outbox[0].subject).toBe("One hour to go!");
+    expect(outbox[0].subject).toBe("See you in an hour!");
     expect(outbox[0].tags).toEqual([{ name: "kind", value: "webinar-reminder" }]);
   });
 });
@@ -1026,7 +1027,7 @@ describe("webinar reminder safety rails", () => {
       sleep: async () => {},
     });
     expect(result).toEqual({ reminder: "at_start", due: 2, sent: 2, failed: 0, remaining: 0 });
-    expect(mailer.mock.calls.map((call) => call[0].subject)).toEqual(["It's time!", "It's time!"]);
+    expect(mailer.mock.calls.map((call) => call[0].subject)).toEqual(["It's time! The Second Paycheck Protocol", "It's time! The Second Paycheck Protocol"]);
     expect(fake.sends.map((row) => row.reminder)).toEqual(["at_start", "at_start"]);
   });
 
@@ -1189,10 +1190,36 @@ describe("webinar reminder safety rails", () => {
     const site = () => "https://chat.robbooker.com";
     const at = new Date("2026-12-15T12:00:00Z");
     const hash = (firstName: string, config: WebinarConfig) =>
-      createHash("sha256").update(JSON.stringify(buildWebinarConfirmationEmail(firstName, config, token, site, at))).digest("hex");
-    // Hashes taken from the code on main before this change.
+      createHash("sha256").update(JSON.stringify({ ...buildWebinarConfirmationEmail(firstName, config, token, site, at), fromName: undefined })).digest("hex");
+    // Hashes taken from the code on main before this change (sender name checked separately).
     expect(hash("Liz", SECOND_PAYCHECK_WEBINAR)).toBe("daf2a748147ee7fc3b84c9c1580af10ef1ae8aa252d05ff6c0502efed03c81aa");
     expect(hash('Rob & "Friends" <b>', SECOND_PAYCHECK_WEBINAR)).toBe("021c44a6664375af7a475ece37e077b83c90d478f78a3e8f142ec07dfdf03e0c");
     expect(hash("Liz", { ...SECOND_PAYCHECK_WEBINAR, startsAtIso: null, timeLabel: null })).toBe("9daacff4e5c166ad970a5cb58d874bccdecdbe9221c69172db65e7141d7e7732");
+  });
+});
+
+describe("webinar sender name (Liz 12-16)", () => {
+  it("briefing emails come from Rob Booker at the configured address; other mail keeps the configured name", async () => {
+    const { senderWithName, resendMailer } = await import("@/lib/members/welcome");
+    const { WEBINAR_EMAIL_FROM_NAME } = await import("@/lib/webinar/register");
+    expect(WEBINAR_EMAIL_FROM_NAME).toBe("Rob Booker");
+    expect(senderWithName("Booker Stock Club <support@send.robbooker.com>", "Rob Booker")).toBe("Rob Booker <support@send.robbooker.com>");
+    expect(senderWithName("support@send.robbooker.com", "Rob Booker")).toBe("Rob Booker <support@send.robbooker.com>");
+    expect(senderWithName("Booker Stock Club <support@send.robbooker.com>", undefined)).toBe("Booker Stock Club <support@send.robbooker.com>");
+    expect(senderWithName("Booker Stock Club <support@send.robbooker.com>", '"Evil" <x@y.z>')).toBe("Evil x@y.z <support@send.robbooker.com>");
+    vi.stubEnv("RESEND_API_KEY", "re_synthetic");
+    vi.stubEnv("MEMBERS_FROM_EMAIL", "Booker Stock Club <support@send.robbooker.com>");
+    const froms: string[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
+      froms.push(JSON.parse(String(init?.body)).from);
+      return new Response("{}", { status: 200 });
+    });
+    for (const k of WEBINAR_REMINDER_KEYS) {
+      await resendMailer({ to: "a@example.test", ...buildWebinarReminderEmail(k, "Alex", SECOND_PAYCHECK_WEBINAR, "a".repeat(64), () => "https://chat.example.test") });
+    }
+    await resendMailer({ to: "a@example.test", subject: "S", text: "T", html: "H", tag: "member-welcome" });
+    expect(froms).toEqual([...WEBINAR_REMINDER_KEYS.map(() => "Rob Booker <support@send.robbooker.com>"), "Booker Stock Club <support@send.robbooker.com>"]);
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 });

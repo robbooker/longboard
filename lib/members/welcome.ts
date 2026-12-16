@@ -106,14 +106,24 @@ export async function welcomeTokenState(store: WelcomeStore, token: unknown, now
  * headers: optional extra email headers (e.g. List-Unsubscribe on webinar follow-ups). Left out,
  * the request to the provider is exactly what it was before the field existed.
  */
-export type Mail = { to: string; subject: string; text: string; html: string; tag: string; headers?: Record<string, string> };
+/** fromName: optional sender display name (e.g. "Rob Booker" on webinar emails); the address stays MEMBERS_FROM_EMAIL's. */
+export type Mail = { to: string; subject: string; text: string; html: string; tag: string; headers?: Record<string, string>; fromName?: string };
+
+/** MEMBERS_FROM_EMAIL with its display name swapped for `name` (address unchanged). */
+export function senderWithName(from: string, name: string | undefined): string {
+  const clean = (name ?? "").replace(/["<>\r\n]/g, "").trim();
+  if (!clean) return from;
+  const address = from.match(/<([^<>\s]+@[^<>\s]+)>\s*$/)?.[1] ?? (/^[^<>\s]+@[^<>\s]+$/.test(from.trim()) ? from.trim() : null);
+  return address ? `${clean} <${address}>` : from;
+}
 export type Mailer = (mail: Mail) => Promise<{ ok: boolean; error?: string }>;
 
 /** Resend (RESEND_API_KEY), from MEMBERS_FROM_EMAIL. */
 export const resendMailer: Mailer = async (mail) => {
   const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.MEMBERS_FROM_EMAIL;
-  if (!apiKey || !from) return { ok: false, error: "email_not_configured" };
+  const configuredFrom = process.env.MEMBERS_FROM_EMAIL;
+  if (!apiKey || !configuredFrom) return { ok: false, error: "email_not_configured" };
+  const from = senderWithName(configuredFrom, mail.fromName);
   const extraHeaders = mail.headers && Object.keys(mail.headers).length > 0 ? { headers: mail.headers } : {};
   try {
     const response = await fetch("https://api.resend.com/emails", {

@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/members/welcome";
 import { buildWebinarCalendarLinks } from "@/lib/webinar/calendarLinks";
 import {
+  WEBINAR_EMAIL_FROM_NAME,
   WEBINAR_EMAIL_RISK_LINE,
   buildWebinarTokenUrl,
   buildWebinarWatchUrl,
@@ -134,8 +135,8 @@ function naturalTimeLabel(timeLabel: string | null): string | null {
 }
 
 const SIGN_OFF = "Rob";
-const BUTTON_OPEN_PAGE = "Open your briefing page";
-const BUTTON_JOIN_NOW = "Join the briefing now";
+const BUTTON_OPEN_PAGE = "Open your briefing page \u2192";
+const BUTTON_JOIN_NOW = "Join the briefing now \u2192";
 
 /** The title without its quote marks, for subject lines ('The "Second Paycheck" Protocol' -> "The Second Paycheck Protocol"). */
 function subjectTitle(config: WebinarConfig): string {
@@ -183,7 +184,7 @@ export const WEBINAR_REMINDERS: readonly WebinarReminderDefinition[] = [
         preview: "Here's your link to today's briefing.",
         greeting: `Good morning, ${firstName}!`,
         beforeButton: [
-          ["Today's the day."],
+          ["I've got something pretty cool to show you today."],
           [{ bold: config.title }, ` premieres${atTimeLabel(config)}.`],
         ],
         buttonLabel: BUTTON_OPEN_PAGE,
@@ -200,11 +201,11 @@ export const WEBINAR_REMINDERS: readonly WebinarReminderDefinition[] = [
     buildCopy: (config, firstName) => {
       const natural = naturalTimeLabel(config.timeLabel);
       return {
-        subject: "One hour to go!",
-        preview: natural ? `We get started at ${natural}.` : "We get started in one hour.",
+        subject: "See you in an hour!",
+        preview: natural ? `${subjectTitle(config)} starts at ${natural}.` : `${subjectTitle(config)} starts in one hour.`,
         greeting: `Hi ${firstName},`,
         beforeButton: [
-          ["We're one hour away from ", { bold: `${config.title}.` }],
+          ["Just an hour to go until ", { bold: `${config.title}.` }],
           [natural ? `Here's your link for ${natural}:` : "Here's your link:"],
         ],
         buttonLabel: BUTTON_OPEN_PAGE,
@@ -219,8 +220,8 @@ export const WEBINAR_REMINDERS: readonly WebinarReminderDefinition[] = [
     offsetBeforeMs: 0,
     includeCalendar: false,
     buildCopy: (config, firstName) => ({
-      subject: "It's time!",
-      preview: "Your briefing is ready.",
+      subject: `It's time! ${subjectTitle(config)}`,
+      preview: "Come on in!",
       greeting: `Hi ${firstName},`,
       beforeButton: [
         [{ bold: config.title }, " is starting now."],
@@ -323,7 +324,7 @@ export function buildWebinarReminderEmail(
     copy.greeting,
     ...textBlock(copy.beforeButton),
     "",
-    `${copy.buttonLabel}: ${personalUrl}`,
+    `${copy.buttonLabel.replace(/\s*\u2192$/, "")}: ${personalUrl}`,
     ...(calendar
       ? ["", "Add it to your calendar:", `Apple: ${calendar.file}`, `Google: ${calendar.google}`, `Outlook: ${calendar.outlook}`]
       : []),
@@ -355,7 +356,7 @@ export function buildWebinarReminderEmail(
     signOff: copy.signOff,
   });
 
-  return { subject: copy.subject, text, html, tag: WEBINAR_REMINDER_MAIL_TAG };
+  return { subject: copy.subject, text, html, tag: WEBINAR_REMINDER_MAIL_TAG, fromName: WEBINAR_EMAIL_FROM_NAME };
 }
 
 type CandidateDbRow = {
