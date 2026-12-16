@@ -1,0 +1,313 @@
+// Rob Booker TV browser test against the synthetic fixture on this test's own ports
+// (localhost:3688, database 127.0.0.1:54888). Synthetic data only; no sign-in (TV_AUDIENCE is public).
+//
+// Cloudflare Stream is never reached: its pictures are answered with a small stand-in picture and
+// its video addresses are held open (never answered), so a started player stays "playing" while it
+// waits. TV_TEST_REAL_STREAM=1 lets the real pictures and video through (for screenshots by hand).
+//
+// Checks, on a computer (1280x800): /tv shows the newest episode in the hero, the season row and a
+// chapter row per episode; real view counts from the database ("1,234 views"), none invented;
+// clicking an episode card opens its details box WITHOUT playing (video paused, nothing loaded) and
+// moves the address to /tv/e/<slug>; Like sets aria-pressed and the like count, Dislike switches,
+// tapping again clears (all saved in the database for this browser's viewer cookie, which is httpOnly
+// and only sent to /api/tv); the box's Play starts the video; Escape closes it and the address goes
+// back to /tv; hero "Series info" opens the series box and an episode there opens its details
+// without playing; a chapter card plays; a deep link opens the details box without playing, with the
+// content note; an unknown episode is a 404; the view API counts once per 6 hours and checks slugs;
+// on the tv.robbooker.com host "/" and "/e/<slug>" are the TV, other paths go to the chat's domain.
+// Nothing scrolls sideways at 1280 or 390 wide.
+//
+// CHAT_SHOT_DIR=<dir> also saves pictures: tv-1280.png, tv-390.png, tv-player-1280.png, tv-player-390.png.
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
+import puppeteer from 'puppeteer';
+
+const base = process.env.CHAT_TEST_URL || 'http://localhost:3688';
+const fixture = process.env.CHAT_FIXTURE_URL || 'http://127.0.0.1:54888';
+for (const url of [base, fixture]) assert(['localhost', '127.0.0.1'].includes(new URL(url).hostname));
+const shots = process.env.CHAT_SHOT_DIR;
+if (shots) await mkdir(shots, { recursive: true });
+const realStream = process.env.TV_TEST_REAL_STREAM === '1';
+const step = (name) => console.log(`STEP ${name}`);
+
+const control = async (path, body = {}) => {
+  const r = await fetch(fixture + '/test/' + path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const text = await r.text();
+  assert.equal(r.status, 200, text);
+  return text ? JSON.parse(text) : null;
+};
+const sql = (text, args = []) => control('sql', { sql: text, args });
+
+// ---- Seed: 1,234 views of Episode 1 (one synthetic viewer), 2 of Episode 2, no likes. ----
+step('seed');
+await sql('delete from tv_reactions');
+await sql('delete from tv_views');
+await sql('delete from tv_viewers');
+const SEED_VIEWER = '36880000-0000-4000-8000-000000000001';
+await sql('insert into tv_viewers(id) values($1)', [SEED_VIEWER]);
+await sql("insert into tv_views(episode_slug, viewer_id, created_at) select 'isaac-le-maire', $1, now() - interval '7 hours' from generate_series(1, 1234)", [SEED_VIEWER]);
+await sql("insert into tv_views(episode_slug, viewer_id, created_at) select 'jacob-little', $1, now() - interval '7 hours' from generate_series(1, 2)", [SEED_VIEWER]);
+
+// ---- The tv.robbooker.com host, straight to the app (no browser) ----
+step('tv host');
+const hostGet = (path) =>
+  new Promise((resolve, reject) => {
+    const url = new URL(path, base);
+    const req = httpRequest({ hostname: url.hostname, port: url.port, path, headers: { host: 'tv.robbooker.com' } }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (d) => (body += d));
+      res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location, type: res.headers['content-type'], body }));
+    });
+    req.on('error', reject);
+    req.setTimeout(180000, () => req.destroy(new Error(`timeout ${path}`)));
+    req.end();
+  });
+{
+  const home = await hostGet('/');
+  assert.equal(home.status, 200, 'tv host: / is the TV');
+  assert.match(home.body, /Rob Booker <span[^>]*>TV<\/span>/, 'tv host: / shows the TV header');
+  const ep = await hostGet('/e/jacob-little');
+  assert.equal(ep.status, 200, 'tv host: /e/<slug> is the episode page');
+  assert.match(ep.body, /Jacob Little and the Erie Railroad Short Squeeze \| Rob Booker/, 'tv host: episode title tag');
+  assert.match(ep.body, /<link rel="canonical" href="https:\/\/tv\.robbooker\.com\/e\/jacob-little"/, 'tv host: canonical address');
+  assert.match(ep.body, /property="og:image" content="https:\/\/customer-sviw2kuatq9gzfo3\.cloudflarestream\.com\/f2c15746a89053935b7f384e3ea50e99\/thumbnails\/thumbnail\.jpg\?time=3s&amp;width=1280"/, 'tv host: Open Graph picture is the Stream still');
+  assert.doesNotMatch(ep.body, /noindex/, 'tv host: search engines allowed');
+  const chat = await hostGet('/chat?room=main');
+  assert.equal(chat.status, 307, 'tv host: /chat is not served here');
+  assert.equal(chat.location, 'https://chat.robbooker.com/chat?room=main', 'tv host: /chat goes to the chat domain');
+  const admin = await hostGet('/admin/members');
+  assert.equal(admin.location, 'https://chat.robbooker.com/admin/members', 'tv host: admin pages go to the chat domain');
+  const api = await hostGet('/api/chat/opening');
+  assert.equal(api.status, 404, 'tv host: other APIs are not there');
+  const robots = await hostGet('/robots.txt');
+  assert.equal(robots.status, 200);
+  assert.equal(robots.body, 'User-agent: *\nAllow: /\n', 'tv host: robots allow everything');
+  const long = await hostGet('/tv/e/jesse-livermore');
+  assert.equal(long.location, '/e/jesse-livermore', 'tv host: the long address moves to the short one');
+}
+
+// ---- The browser ----
+const browser = await puppeteer.launch({
+  headless: true,
+  executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
+  args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'],
+});
+const errors = [];
+const STAND_IN = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#2b302b"/><circle cx="320" cy="180" r="60" fill="#c9a961" opacity=".4"/></svg>`;
+const open = async (width, height) => {
+  const page = await browser.newPage();
+  await page.setViewport({ width, height, isMobile: width < 600, hasTouch: width < 600 });
+  page.setDefaultTimeout(60000);
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !/Failed to load resource|favicon/.test(m.text())) errors.push(`console: ${m.text()}`);
+  });
+  if (!realStream) {
+    await page.setRequestInterception(true);
+    page.on('request', (req) => {
+      const url = req.url();
+      if (!url.includes('cloudflarestream.com')) return req.continue();
+      if (url.includes('/thumbnails/')) return req.respond({ status: 200, contentType: 'image/svg+xml', body: STAND_IN });
+      // Video: held open, never answered (the page must not depend on Cloudflare here).
+    });
+  }
+  return page;
+};
+const shot = async (page, name) => {
+  if (!shots) return;
+  await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' });
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  });
+  await page.screenshot({ path: `${shots}/${name}.png` });
+};
+const noSideways = async (page, where) => {
+  const { scroll, inner } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));
+  assert(scroll <= inner, `${where}: page is ${scroll}px wide in a ${inner}px window`);
+};
+// React has attached its handlers to the page's buttons.
+const hydrated = (page) =>
+  page.waitForFunction(() => {
+    const el = document.querySelector('[data-tv-hero-play]');
+    return !!el && Object.keys(el).some((k) => k.startsWith('__reactProps$'));
+  });
+const detailsOpen = (page, slug) =>
+  page.waitForFunction(
+    (s) => {
+      const d = document.querySelector('dialog[data-tv-details]');
+      return !!d?.open && d.querySelector('#tv-episode-title') && location.pathname.endsWith(`/e/${s}`);
+    },
+    {},
+    slug,
+  );
+const videoState = (page) =>
+  page.$eval('video[data-tv-video]', (v) => ({ paused: v.paused, src: v.getAttribute('src') || '', empty: v.networkState === v.NETWORK_EMPTY }));
+const waitPlaying = (page) => page.waitForFunction(() => {
+  const v = document.querySelector('video[data-tv-video]');
+  return v && !v.paused && document.querySelector('dialog[data-tv-details]')?.dataset.playing === '1';
+});
+const pressed = (page, sel) => page.$eval(sel, (b) => b.getAttribute('aria-pressed'));
+const waitPressed = (page, sel, value) =>
+  page.waitForFunction((s, v) => document.querySelector(s)?.getAttribute('aria-pressed') === v && !document.querySelector(s)?.disabled, {}, sel, value);
+const waitLikes = (page, n) => page.waitForFunction((v) => document.querySelector('[data-tv-likes]')?.textContent === v, {}, n);
+
+// ---- Computer ----
+step('home 1280');
+const page = await open(1280, 800);
+const res = await page.goto(`${base}/tv`, { waitUntil: 'domcontentloaded' });
+assert.equal(res.status(), 200);
+await hydrated(page);
+assert.equal(await page.$eval('h1', (h) => h.textContent), 'The Man Who Was Asked to Stop', 'hero: newest episode');
+await page.waitForFunction(() => document.querySelector('[data-tv-views="isaac-le-maire"]')?.textContent === '1,234 views');
+assert.equal(await page.$eval('[data-tv-views="jacob-little"]', (p) => p.textContent), '2 views');
+assert.equal(await page.$eval('[data-tv-views="jesse-livermore"]', (p) => p.textContent), '0 views');
+assert.equal(await page.$$eval('[data-tv-chapter]', (b) => b.length), 5 + 7 + 8, 'a chapter card for every chapter');
+assert.equal(await page.$$eval('section[aria-label="Continue watching"]', (s) => s.length), 0, 'nothing to continue yet');
+assert.equal(await page.$eval('footer', (f) => f.textContent.includes('For education only, not investment advice.')), true);
+assert.equal(await page.evaluate(() => /More rows we could add|Member/.test(document.body.innerText)), false, 'mock-up extras are gone');
+await noSideways(page, '1280 home');
+await shot(page, 'tv-1280');
+
+step('card opens details without playing');
+await page.click('section[aria-label="Episodes"] a[data-episode="jacob-little"]');
+await detailsOpen(page, 'jacob-little');
+assert.equal(new URL(page.url()).pathname, '/tv/e/jacob-little');
+let state = await videoState(page);
+assert.equal(state.paused, true, 'card: video paused');
+assert.equal(state.src, '', 'card: nothing loaded');
+assert.equal(await page.$eval('[data-tv-player-views]', (s) => s.textContent), '2 views');
+assert.equal(await page.$$eval('dialog[data-tv-details] .chs button, dialog[data-tv-details] ol button', (b) => b.length) >= 7, true);
+await page.waitForSelector('[data-tv-like]:not([disabled])');
+assert.equal(await pressed(page, '[data-tv-like]'), 'false');
+assert.equal(await pressed(page, '[data-tv-dislike]'), 'false');
+await waitLikes(page, '0');
+
+step('like, switch, clear');
+await page.click('[data-tv-like]');
+await waitPressed(page, '[data-tv-like]', 'true');
+await waitLikes(page, '1');
+const cookie = (await page.cookies(`${base}/api/tv/view`)).find((c) => c.name === 'rbtv_viewer');
+assert(cookie, 'viewer cookie set');
+assert.equal(cookie.httpOnly, true, 'viewer cookie is httpOnly');
+assert.equal(cookie.path, '/api/tv', 'viewer cookie only goes to /api/tv');
+assert.equal(cookie.sameSite, 'Lax');
+let rows = await sql('select reaction from tv_reactions where viewer_id=$1 and episode_slug=$2', [cookie.value, 'jacob-little']);
+assert.deepEqual(rows.map((r) => r.reaction), [1], 'like saved');
+await page.click('[data-tv-dislike]');
+await waitPressed(page, '[data-tv-dislike]', 'true');
+assert.equal(await pressed(page, '[data-tv-like]'), 'false');
+await waitLikes(page, '0');
+rows = await sql('select reaction from tv_reactions where viewer_id=$1', [cookie.value]);
+assert.deepEqual(rows.map((r) => r.reaction), [-1], 'switched to dislike');
+await page.click('[data-tv-dislike]');
+await waitPressed(page, '[data-tv-dislike]', 'false');
+rows = await sql('select reaction from tv_reactions where viewer_id=$1', [cookie.value]);
+assert.deepEqual(rows, [], 'tapping again clears');
+await page.click('[data-tv-like]');
+await waitPressed(page, '[data-tv-like]', 'true');
+await waitLikes(page, '1');
+await shot(page, 'tv-player-1280');
+
+step('Play plays');
+await page.click('[data-tv-play]');
+await waitPlaying(page);
+state = await videoState(page);
+assert.match(state.src, /^(blob:|https:\/\/customer-sviw2kuatq9gzfo3\.cloudflarestream\.com\/)/, 'Play: the Stream video is attached');
+await noSideways(page, '1280 player');
+
+step('close');
+await page.keyboard.press('Escape');
+await page.waitForFunction(() => !document.querySelector('dialog[data-tv-details]')?.open && location.pathname === '/tv');
+await page.waitForFunction(() => !document.querySelector('video[data-tv-video]').getAttribute('src'));
+assert.equal((await videoState(page)).paused, true, 'closing stops the video');
+
+step('series info');
+await page.click('[data-tv-hero-series]');
+await page.waitForFunction(() => document.querySelector('dialog[data-tv-series-box]')?.open);
+const seriesText = await page.$eval('dialog[data-tv-series-box]', (d) => d.innerText);
+for (const text of ['A Brief History of Financial Tomfoolery', 'The stock market has always been like this.', 'Season 1: Short Selling', 'What happens when you sell something you don’t own?'])
+  assert(seriesText.includes(text), `series box: ${text}`);
+await page.click('[data-tv-series-episode="isaac-le-maire"]');
+await detailsOpen(page, 'isaac-le-maire');
+await page.waitForFunction(() => !document.querySelector('dialog[data-tv-series-box]')?.open);
+assert.equal((await videoState(page)).paused, true, 'series list: no autoplay');
+assert.equal(await page.$eval('[data-tv-player-views]', (s) => s.textContent), '1,234 views');
+await page.keyboard.press('Escape');
+await page.waitForFunction(() => !document.querySelector('dialog[data-tv-details]')?.open);
+
+step('hero Episode info: no autoplay');
+await page.click('[data-tv-hero-info]');
+await detailsOpen(page, 'jesse-livermore');
+assert.equal((await videoState(page)).paused, true, 'Episode info: no autoplay');
+await page.keyboard.press('Escape');
+await page.waitForFunction(() => !document.querySelector('dialog[data-tv-details]')?.open);
+
+step('chapter card plays');
+await page.click('[data-tv-chapter="jacob-little@234"]');
+await detailsOpen(page, 'jacob-little');
+await waitPlaying(page);
+await page.keyboard.press('Escape');
+await page.waitForFunction(() => !document.querySelector('dialog[data-tv-details]')?.open);
+
+step('view API');
+const api = (path, body) =>
+  page.evaluate(
+    async (p, b) => {
+      const r = await fetch(p, b ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) } : undefined);
+      return { status: r.status, json: await r.json().catch(() => null) };
+    },
+    path,
+    body,
+  );
+assert.equal((await api('/api/tv/view', { slug: 'not-a-show' })).status, 400, 'unknown slug refused');
+assert.equal((await api('/api/tv/reaction', { slug: 'jacob-little', reaction: 2 })).status, 400, 'bad reaction refused');
+assert.deepEqual((await api('/api/tv/view', { slug: 'jesse-livermore' })).json, { counted: true, views: 1 }, 'first view counts');
+assert.deepEqual((await api('/api/tv/view', { slug: 'jesse-livermore' })).json, { counted: false, views: 1 }, 'second view in 6 hours does not');
+const stats = (await api('/api/tv/stats')).json;
+assert.deepEqual(stats, {
+  episodes: { 'isaac-le-maire': { views: 1234, likes: 0 }, 'jacob-little': { views: 2, likes: 1 }, 'jesse-livermore': { views: 1, likes: 0 } },
+  mine: { 'jacob-little': 1 },
+}, 'stats: views, likes, my reaction; no dislike totals');
+const cross = await fetch(`${base}/api/tv/view`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' }, body: '{"slug":"jacob-little"}' });
+assert.equal(cross.status, 403, 'another site cannot post views');
+
+step('deep link');
+const deep = await open(1280, 800);
+await deep.goto(`${base}/tv/e/jesse-livermore`, { waitUntil: 'domcontentloaded' });
+await detailsOpen(deep, 'jesse-livermore');
+assert.equal(await deep.$eval('#tv-episode-title', (h) => h.textContent), 'The Man Who Was Asked to Stop');
+assert.equal(await deep.$eval('dialog[data-tv-details]', (d) => d.innerText.includes('Content note: Brief, non-graphic mention of suicide.')), true);
+assert.equal((await videoState(deep)).paused, true, 'deep link: no autoplay');
+assert.equal(await deep.title(), 'Jesse Livermore and the $100 Million Question | Rob Booker');
+await deep.close();
+const missing = await fetch(`${base}/tv/e/not-a-show`);
+assert.equal(missing.status, 404, 'unknown episode is a 404');
+
+// ---- Phone ----
+step('phone 390');
+const phone = await open(390, 844);
+await phone.goto(`${base}/tv`, { waitUntil: 'domcontentloaded' });
+await hydrated(phone);
+await phone.waitForFunction(() => document.querySelector('[data-tv-views="isaac-le-maire"]')?.textContent === '1,234 views');
+await noSideways(phone, '390 home');
+await shot(phone, 'tv-390');
+await phone.click('section[aria-label="Episodes"] a[data-episode="jacob-little"]');
+await detailsOpen(phone, 'jacob-little');
+await phone.waitForFunction(() => document.querySelector('[data-tv-like]')?.getAttribute('aria-pressed') === 'true');
+assert.equal((await videoState(phone)).paused, true);
+await noSideways(phone, '390 player');
+const box = await phone.$eval('dialog[data-tv-details]', (d) => { const r = d.getBoundingClientRect(); return { left: r.left, right: r.right, scroll: d.scrollWidth, client: d.clientWidth }; });
+assert(box.left >= 0 && box.right <= 390, `390 player box fits (${box.left}-${box.right})`);
+assert(box.scroll <= box.client, '390 player box does not scroll sideways');
+await shot(phone, 'tv-player-390');
+
+await browser.close();
+assert.deepEqual(errors, [], 'no page errors');
+console.log('PASS chat tv home: hero, rows, real view counts, details box without autoplay, Play plays, like/dislike/clear, series box, chapters, deep links, tv host routing, no sideways scroll at 1280 and 390');
