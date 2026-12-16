@@ -195,6 +195,8 @@ export interface WebinarEmailShellInput {
   afterButtonHtml?: string;
   /** Sign-off line (plain text, escaped here) placed just above the risk line. */
   signOff?: string;
+  /** Ready-made HTML placed under the risk line (the follow-ups' unsubscribe line). */
+  footerHtml?: string;
 }
 
 /** Zero-width non-joiner + no-break space pairs that pad the preheader so body text stays out of the inbox preview. */
@@ -232,6 +234,7 @@ export function renderWebinarEmailHtml(input: WebinarEmailShellInput): string {
   const signOffHtml = input.signOff
     ? `<p style="margin:0 0 22px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">${escapeHtml(input.signOff)}</p>\n`
     : "";
+  const footerHtml = input.footerHtml ? `\n${input.footerHtml}` : "";
   return `<!doctype html><html><body style="margin:0;padding:0;background:#fff4e8">${preheaderHtml}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff4e8;padding:32px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:540px;background:#fffaf3;border:1px solid #dbc4b4;border-radius:4px">
@@ -241,7 +244,7 @@ export function renderWebinarEmailHtml(input: WebinarEmailShellInput): string {
 <p style="margin:0 0 14px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">${escapeHtml(greeting)}</p>
 ${input.bodyHtml}
 <p style="margin:0 0 22px;font-family:Helvetica,Arial,sans-serif"><a href="${escapeHtml(input.buttonUrl)}" style="display:inline-block;padding:12px 22px;background:#ff6a13;color:#1a0f05;font-size:16px;font-weight:700;text-decoration:none;border-radius:8px">${escapeHtml(buttonLabel)}</a></p>
-${calendarHtml}${afterButtonHtml}${signOffHtml}<p style="margin:0;padding-top:16px;border-top:1px solid #dbc4b4;font-size:12px;line-height:1.55;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(WEBINAR_EMAIL_RISK_LINE)}</p>
+${calendarHtml}${afterButtonHtml}${signOffHtml}<p style="margin:0;padding-top:16px;border-top:1px solid #dbc4b4;font-size:12px;line-height:1.55;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(WEBINAR_EMAIL_RISK_LINE)}</p>${footerHtml}
 </td></tr></table></td></tr></table></body></html>`;
 }
 

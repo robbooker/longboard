@@ -420,4 +420,7 @@ export const TESTS = [
   { name: 'chat-superstar-about' },
   // Superstar Shorts pop-up alert (toast): 200%+ only, click opens page, checkbox off/persist, ordinary member has it all, Stock Club message triggers the look, public-only guest silent & zero requests.
   { name: 'chat-superstar-toast' },
+  // Webinar follow-ups: /webinar/unsubscribe (valid, repeat, tampered, phone), one-click POST, admin Emails numbers on
+  // /admin/webinar-registrations and the follow-up preview. No email is sent.
+  { name: 'chat-webinar-followups', timeout: 300 },
 ];

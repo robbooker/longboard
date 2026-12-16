@@ -8,6 +8,7 @@ import {
   type WebinarAdminClientPayload,
   type WebinarGroupStats,
 } from "@/lib/webinar/adminStats";
+import type { WebinarEmailMetricRow, WebinarEmailMetrics } from "@/lib/webinar/emailMetrics";
 import styles from "./WebinarRegistrationsAdmin.module.css";
 
 const PAGE_BATCH_SIZE = 100;
@@ -127,6 +128,160 @@ function GroupTable({
   );
 }
 
+function formatSendTime(iso: string | null): string {
+  if (!iso) return "-";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  return `${SIGNED_UP_FMT.format(new Date(ms))} ET`;
+}
+
+const STATE_LABELS: Record<string, string> = {
+  upcoming: "Upcoming",
+  open: "Sending now",
+  closed: "Closed",
+};
+
+const BLOCK_LABELS: Record<string, string> = {
+  draft: "Draft, held",
+  offer_time_not_set: "Held: offer time not set",
+  offer_url_missing: "Held: no offer link",
+};
+
+function previewHref(email: WebinarEmailMetricRow): string {
+  return email.kind === "reminder"
+    ? `/api/admin/webinar/reminders/preview?reminder=${encodeURIComponent(email.key)}`
+    : `/api/admin/webinar/followups/preview?email=${encodeURIComponent(email.key)}`;
+}
+
+function EmailsSection({ emails }: { emails: WebinarEmailMetrics | null | undefined }) {
+  if (!emails) {
+    return (
+      <section className={styles.section} aria-labelledby="emails-heading">
+        <h2 id="emails-heading" className={styles.sectionTitle}>
+          Emails
+        </h2>
+        <p className={styles.empty}>Email numbers are unavailable right now. Please refresh to try again.</p>
+      </section>
+    );
+  }
+  const fmt = (n: number) => n.toLocaleString("en-US");
+  return (
+    <section className={styles.section} aria-labelledby="emails-heading" data-testid="webinar-emails">
+      <div className={styles.sectionHead}>
+        <h2 id="emails-heading" className={styles.sectionTitle}>
+          Emails
+        </h2>
+        <span className={styles.sectionMeta}>
+          Reminders: {emails.remindersOn ? "on" : "off"} · Follow-ups: {emails.followupsOn ? "on" : "off"}
+        </span>
+      </div>
+
+      {!emails.offerTimeSet && (
+        <p className={styles.emailNote}>
+          The offer time is not set, so Reached the offer and Left early can&apos;t be told apart yet.
+          Follow-ups for only one of those two groups are held until it is set.
+        </p>
+      )}
+
+      <div className={styles.subSection}>
+        <h3 className={styles.subTitle}>Where people stand now</h3>
+        <ul className={styles.segmentList} aria-label="People by what they did">
+          {emails.segments.map((segment) => (
+            <li key={segment.key} className={styles.segmentItem}>
+              <span className={styles.segmentLabel}>{segment.label}</span>
+              <span className={styles.segmentCount}>{fmt(segment.count)}</span>
+            </li>
+          ))}
+          <li className={`${styles.segmentItem} ${styles.segmentQuiet}`}>
+            <span className={styles.segmentLabel}>Unsubscribed</span>
+            <span className={styles.segmentCount}>{fmt(emails.unsubscribed)}</span>
+          </li>
+          <li className={`${styles.segmentItem} ${styles.segmentQuiet}`}>
+            <span className={styles.segmentLabel}>Members before the start (skipped)</span>
+            <span className={styles.segmentCount}>{fmt(emails.alreadyMembers)}</span>
+          </li>
+        </ul>
+      </div>
+
+      <div className={styles.tableWrap}>
+        <table className={styles.table} aria-label="Emails sent">
+          <thead>
+            <tr>
+              <th scope="col">Email</th>
+              <th scope="col">Goes to</th>
+              <th scope="col">Sends</th>
+              <th scope="col">Status</th>
+              <th scope="col" className={styles.numCol}>
+                Sent
+              </th>
+              <th scope="col" className={styles.numCol}>
+                Failed
+              </th>
+              <th scope="col" className={styles.numCol}>
+                Would get it now
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {emails.emails.map((email) => (
+              <tr key={`${email.kind}-${email.key}`}>
+                <th scope="row" className={`${styles.rowKey} ${styles.emailLabelCell}`}>
+                  <a href={previewHref(email)} target="_blank" rel="noreferrer" className={styles.emailLink}>
+                    {email.label}
+                  </a>
+                </th>
+                <td className={styles.audienceCell}>{email.audience}</td>
+                <td className={styles.nowrapCell}>{formatSendTime(email.sendAtIso)}</td>
+                <td className={styles.statusCell}>
+                  {email.kind === "reminder" ? (
+                    "-"
+                  ) : (
+                    <span className={styles.nameWrap}>
+                      <span>{STATE_LABELS[email.state ?? "closed"]}</span>
+                      {email.blocked && <span className={styles.flagPill}>{BLOCK_LABELS[email.blocked]}</span>}
+                    </span>
+                  )}
+                </td>
+                <td className={styles.numCell}>{fmt(email.sent)}</td>
+                <td className={email.failed > 0 ? `${styles.numCell} ${styles.failedCount}` : styles.numCell}>
+                  {fmt(email.failed)}
+                </td>
+                <td className={styles.numCell}>{email.wouldGetNow === null ? "-" : fmt(email.wouldGetNow)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function PersonEmails({
+  record,
+  labels,
+}: {
+  record: { sent: string[]; failed: string[] } | undefined;
+  labels: ReadonlyMap<string, string>;
+}) {
+  if (!record || (record.sent.length === 0 && record.failed.length === 0)) return <>-</>;
+  const summary = `${record.sent.length}${record.failed.length > 0 ? `, ${record.failed.length} failed` : ""}`;
+  return (
+    <details className={styles.personEmails}>
+      <summary>{summary}</summary>
+      <ul>
+        {record.sent.map((key) => (
+          <li key={`s-${key}`}>{labels.get(key) ?? key}</li>
+        ))}
+        {record.failed.map((key) => (
+          <li key={`f-${key}`} className={styles.failedCount}>
+            {labels.get(key) ?? key} (failed)
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export default function WebinarRegistrationsAdmin({
   initialData,
 }: {
@@ -183,6 +338,11 @@ export default function WebinarRegistrationsAdmin({
   );
 
   const hasMore = filteredRows.length > visibleRows.length;
+
+  const emailLabels = useMemo(
+    () => new Map((data.emails?.emails ?? []).map((email) => [email.key, email.label])),
+    [data.emails],
+  );
 
   const clickedSubLabel =
     totals.reachedOffer !== null
@@ -345,6 +505,8 @@ export default function WebinarRegistrationsAdmin({
           </div>
         </section>
 
+        <EmailsSection emails={data.emails} />
+
         <section className={styles.section} aria-labelledby="registrants-heading">
           <div className={styles.sectionHead}>
             <h2 id="registrants-heading" className={styles.sectionTitle}>
@@ -406,6 +568,7 @@ export default function WebinarRegistrationsAdmin({
                     </th>
                     <th scope="col">Clicked offer</th>
                     <th scope="col">Bought</th>
+                    <th scope="col">Emails</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -427,6 +590,9 @@ export default function WebinarRegistrationsAdmin({
                       </td>
                       <td>{row.offerClickedAt ? "Yes" : "-"}</td>
                       <td>{row.boughtAt ? "Yes" : "-"}</td>
+                      <td className={styles.personEmailsCell}>
+                        <PersonEmails record={data.emails?.people[row.id]} labels={emailLabels} />
+                      </td>
                     </tr>
                   ))}
                 </tbody>

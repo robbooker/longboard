@@ -101,7 +101,11 @@ export async function welcomeTokenState(store: WelcomeStore, token: unknown, now
   return { state: "ready", token: row };
 }
 
-export type Mail = { to: string; subject: string; text: string; html: string; tag: string };
+/**
+ * headers: optional extra email headers (e.g. List-Unsubscribe on webinar follow-ups). Left out,
+ * the request to the provider is exactly what it was before the field existed.
+ */
+export type Mail = { to: string; subject: string; text: string; html: string; tag: string; headers?: Record<string, string> };
 export type Mailer = (mail: Mail) => Promise<{ ok: boolean; error?: string }>;
 
 /** Resend (RESEND_API_KEY), from MEMBERS_FROM_EMAIL. */
@@ -109,11 +113,12 @@ export const resendMailer: Mailer = async (mail) => {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.MEMBERS_FROM_EMAIL;
   if (!apiKey || !from) return { ok: false, error: "email_not_configured" };
+  const extraHeaders = mail.headers && Object.keys(mail.headers).length > 0 ? { headers: mail.headers } : {};
   try {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to: [mail.to], subject: mail.subject, text: mail.text, html: mail.html, tags: [{ name: "kind", value: mail.tag }] }),
+      body: JSON.stringify({ from, to: [mail.to], subject: mail.subject, text: mail.text, html: mail.html, tags: [{ name: "kind", value: mail.tag }], ...extraHeaders }),
       signal: AbortSignal.timeout(8000),
     });
     return response.ok ? { ok: true } : { ok: false, error: `resend_${response.status}` };

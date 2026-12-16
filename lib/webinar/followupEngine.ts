@@ -1,0 +1,607 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/members/welcome";
+import { offerThresholdSeconds, type PurchaseTimeMap } from "@/lib/webinar/adminStats";
+import { WEBINAR_FOLLOWUPS, type WebinarFollowupDefinition } from "@/lib/webinar/followups";
+import { WEBINAR_EMAIL_RISK_LINE, buildWebinarTokenUrl, escapeHtml, renderWebinarEmailHtml } from "@/lib/webinar/register";
+import { SECOND_PAYCHECK_WEBINAR, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
+import {
+  countSegments,
+  loadAllClubPurchases,
+  segmentForRegistration,
+  type WebinarSegment,
+  type WebinarSegmentContext,
+  type WebinarSegmentCounts,
+} from "@/lib/webinar/segments";
+import { buildWebinarUnsubscribeOneClickUrl, buildWebinarUnsubscribeUrl, webinarUnsubscribeToken } from "@/lib/webinar/unsubscribe";
+
+/**
+ * Sends the after-webinar follow-ups defined in lib/webinar/followups.ts. The same safety rails as
+ * the reminders (lib/webinar/reminders.ts): owner switch, claim before send (one row per person
+ * and email, so an email never goes twice), about one send a second, a run budget, a stop after
+ * failures, and a refused send is never retried.
+ */
+
+export const WEBINAR_FOLLOWUP_MAIL_TAG = "webinar-followup";
+const HOUR_MS = 60 * 60 * 1000;
+/** An email can go out from its send time until this long after it, never later. */
+export const FOLLOWUP_SEND_WINDOW_MS = 12 * HOUR_MS;
+/** See lib/webinar/reminders.ts: 600 ms pause plus the request is about one send a second. */
+export const DEFAULT_FOLLOWUP_MAX_SENDS_PER_RUN = 200;
+export const DEFAULT_FOLLOWUP_PAUSE_MS = 600;
+export const DEFAULT_FOLLOWUP_MAX_RUNTIME_MS = 240_000;
+/** No new send is started this close to the end of an email's window (a send can take 8 s). */
+export const FOLLOWUP_SEND_CLOSE_GUARD_MS = 30_000;
+/** Stop the run after this many failed sends in a row; the people left are tried by the next run. */
+export const FOLLOWUP_MAX_CONSECUTIVE_FAILURES = 3;
+/** During a run, purchases and unsubscribes are read again this often, so a buyer stops at once. */
+export const FOLLOWUP_REFRESH_MS = 60_000;
+const RATE_LIMITED_ERROR = "resend_429";
+const PAGE_SIZE = 1000;
+/** Up to 100 people per request, and each request paged, so no row limit can cut the list short. */
+const LOOKUP_CHUNK_SIZE = 100;
+const KEY_RE = /^[a-z0-9_]{1,60}$/;
+
+export type FollowupState = "upcoming" | "open" | "closed";
+export type FollowupBlockReason = "draft" | "offer_time_not_set" | "offer_url_missing";
+
+/** What the sender needs about one registration (the watch token makes the personal link). */
+export interface FollowupPerson {
+  id: string;
+  first_name: string;
+  email: string;
+  watch_token: string;
+  flagged: boolean;
+  created_at: string;
+  first_watched_at: string | null;
+  max_position_seconds: number;
+  offer_clicked_at: string | null;
+  unsubscribed_at: string | null;
+}
+
+/** Registration id -> keys of the follow-ups recorded for them (sent or failed). */
+export type FollowupReceived = ReadonlyMap<string, ReadonlySet<string>>;
+
+export interface WebinarFollowupStore {
+  loadPeople(webinarSlug: string): Promise<FollowupPerson[]>;
+  /** Lower-cased email -> every qualifying club purchase time (before and after the start). */
+  loadPurchases(): Promise<PurchaseTimeMap>;
+  loadReceived(registrationIds: readonly string[]): Promise<Array<{ registrationId: string; emailKey: string }>>;
+  claimSend(registrationId: string, emailKey: string, sentAtIso: string): Promise<boolean>;
+  markSendFailed(registrationId: string, emailKey: string, error: string): Promise<void>;
+}
+
+export interface RunWebinarFollowupsDeps {
+  config?: Pick<WebinarConfig, "slug" | "title" | "startsAtIso">;
+  definitions?: readonly WebinarFollowupDefinition[];
+  offerAtSeconds: number | null | undefined;
+  offerUrl: string | null | undefined;
+  store: WebinarFollowupStore;
+  mailer?: Mailer;
+  siteUrl?: () => string;
+  /** Secret behind the unsubscribe links (default SUPABASE_SERVICE_ROLE_KEY). */
+  unsubscribeSecret?: string;
+  now?: () => Date;
+  dry?: boolean;
+  maxPerRun?: number;
+  pauseMs?: number;
+  maxRuntimeMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/** Counts only: never an email address or a name. */
+export interface WebinarFollowupEmailResult {
+  key: string;
+  due: number;
+  sent: number;
+  failed: number;
+  remaining: number;
+  /** Why a live run sent none of it (a dry run reports it too, but still counts). */
+  refused: FollowupBlockReason | null;
+}
+
+export type WebinarFollowupStop = "no_start_time" | "unsubscribe_not_configured" | "rate_limited" | "failures" | "budget" | null;
+
+export interface WebinarFollowupsRunResult {
+  open: string[];
+  offerTimeSet: boolean;
+  segments: WebinarSegmentCounts | null;
+  flaggedSkipped: number;
+  alreadyMembers: number;
+  unsubscribed: number;
+  emails: WebinarFollowupEmailResult[];
+  due: number;
+  sent: number;
+  failed: number;
+  remaining: number;
+  /** People due an email a live run would not send (draft, offer time, offer link). */
+  refused: number;
+  /** People who stopped qualifying during the run (bought or unsubscribed). */
+  dropped: number;
+  stopped: WebinarFollowupStop;
+  /** Plain-words notes for whoever reads the answer. */
+  notes: string[];
+}
+
+export function isWebinarFollowupsEnabled(envValue: string | undefined = process.env.WEBINAR_FOLLOWUPS): boolean {
+  return typeof envValue === "string" && envValue.trim().toLowerCase() === "on";
+}
+
+export function isValidFollowupKey(key: unknown): key is string {
+  return typeof key === "string" && KEY_RE.test(key);
+}
+
+/** Words that mark copy as not ready: "[DRAFT]" or "Placeholder" anywhere a reader would see (any case). */
+const NOT_READY_RE = /\[draft\]|placeholder/i;
+
+type FollowupCopy = Pick<WebinarFollowupDefinition, "subject" | "preview" | "greeting" | "body" | "buttonLabel" | "afterButton" | "signOff">;
+
+/** True when any words a reader would see still say "[DRAFT]" or "Placeholder". */
+export function isDraftFollowup(definition: FollowupCopy): boolean {
+  const words = [
+    definition.subject,
+    definition.preview,
+    definition.greeting,
+    ...definition.body,
+    definition.buttonLabel,
+    ...definition.afterButton,
+    definition.signOff,
+  ];
+  return words.some((text) => NOT_READY_RE.test(text));
+}
+
+/**
+ * Two tracks: buyer emails (their groups include "bought") and sales emails (everything else).
+ * Getting a sales email never blocks a later buyer email, so someone who buys after a sales
+ * email still gets the thank-you.
+ */
+export function isBuyerFollowup(definition: Pick<WebinarFollowupDefinition, "segments">): boolean {
+  return definition.segments.includes("bought");
+}
+
+/** True when an email goes to reached_offer or left_early but not both: it needs the offer time. */
+export function followupNeedsOfferTime(definition: Pick<WebinarFollowupDefinition, "segments">): boolean {
+  return definition.segments.includes("reached_offer") !== definition.segments.includes("left_early");
+}
+
+/** Why a live run must not send this email right now, or null when it may. */
+export function followupBlockReason(
+  definition: WebinarFollowupDefinition,
+  options: { offerThreshold: number | null; offerUrl: string | null | undefined },
+): FollowupBlockReason | null {
+  if (isDraftFollowup(definition)) return "draft";
+  if (options.offerThreshold === null && followupNeedsOfferTime(definition)) return "offer_time_not_set";
+  if (definition.buttonTarget === "offer" && !options.offerUrl) return "offer_url_missing";
+  return null;
+}
+
+export function getFollowupWindow(definition: Pick<WebinarFollowupDefinition, "sendAtIso">): { opensAtMs: number; closesAtMs: number } | null {
+  const opensAtMs = Date.parse(definition.sendAtIso);
+  if (!Number.isFinite(opensAtMs)) return null;
+  return { opensAtMs, closesAtMs: opensAtMs + FOLLOWUP_SEND_WINDOW_MS };
+}
+
+export function getFollowupState(definition: Pick<WebinarFollowupDefinition, "sendAtIso">, now: Date): FollowupState {
+  const window = getFollowupWindow(definition);
+  const nowMs = now.getTime();
+  if (!window || nowMs >= window.closesAtMs) return "closed";
+  return nowMs < window.opensAtMs ? "upcoming" : "open";
+}
+
+export function getFollowupDefinition(key: string, definitions: readonly WebinarFollowupDefinition[] = WEBINAR_FOLLOWUPS): WebinarFollowupDefinition | null {
+  return definitions.find((d) => d.key === key) ?? null;
+}
+
+/**
+ * May this person get this email (ignoring whether it is open now)? Their segment must be one it
+ * goes to, they must not have unsubscribed, have signed up by its send time, and not have it.
+ * On the same track (buyer or sales), an email they already got with the same or a later send
+ * time blocks it: one email per send time, never an older one after a newer one.
+ */
+export function personQualifiesForFollowup(
+  person: Pick<FollowupPerson, "id" | "created_at" | "unsubscribed_at">,
+  segment: WebinarSegment | null,
+  definition: WebinarFollowupDefinition,
+  received: FollowupReceived,
+  definitions: readonly WebinarFollowupDefinition[],
+): boolean {
+  if (segment === null || !definition.segments.includes(segment)) return false;
+  if (person.unsubscribed_at) return false;
+  const createdMs = Date.parse(person.created_at);
+  const sendMs = Date.parse(definition.sendAtIso);
+  if (!Number.isFinite(createdMs) || !Number.isFinite(sendMs) || createdMs > sendMs) return false;
+  const got = received.get(person.id);
+  if (!got) return true;
+  if (got.has(definition.key)) return false;
+  for (const key of got) {
+    const other = definitions.find((d) => d.key === key);
+    if (!other || isBuyerFollowup(other) !== isBuyerFollowup(definition)) continue;
+    if (Date.parse(other.sendAtIso) >= sendMs) return false;
+  }
+  return true;
+}
+
+/** The one open email this person should get now: the newest they qualify for, or null. */
+export function chooseFollowupForPerson(
+  person: FollowupPerson,
+  context: WebinarSegmentContext,
+  received: FollowupReceived,
+  open: readonly WebinarFollowupDefinition[],
+  definitions: readonly WebinarFollowupDefinition[],
+): WebinarFollowupDefinition | null {
+  const segment = segmentForRegistration(person, context);
+  let best: WebinarFollowupDefinition | null = null;
+  for (const definition of open) {
+    if (!personQualifiesForFollowup(person, segment, definition, received, definitions)) continue;
+    if (!best || Date.parse(definition.sendAtIso) > Date.parse(best.sendAtIso)) best = definition;
+  }
+  return best;
+}
+
+/** Who gets which open email now, in sign-up order. Pure. */
+export function planWebinarFollowups(
+  people: readonly FollowupPerson[],
+  context: WebinarSegmentContext,
+  received: FollowupReceived,
+  open: readonly WebinarFollowupDefinition[],
+  definitions: readonly WebinarFollowupDefinition[],
+): Map<string, FollowupPerson[]> {
+  const plan = new Map<string, FollowupPerson[]>(open.map((d) => [d.key, []]));
+  for (const person of people) {
+    const chosen = chooseFollowupForPerson(person, context, received, open, definitions);
+    if (chosen) plan.get(chosen.key)?.push(person);
+  }
+  return plan;
+}
+
+export function toReceivedMap(rows: readonly { registrationId: string; emailKey: string }[]): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const row of rows) {
+    let keys = out.get(row.registrationId);
+    if (!keys) {
+      keys = new Set();
+      out.set(row.registrationId, keys);
+    }
+    keys.add(row.emailKey);
+  }
+  return out;
+}
+
+type TextPart = string | { bold: string };
+
+/** "{firstName}" filled in, "**words**" in bold. */
+function parseCopy(text: string, firstName: string): TextPart[] {
+  const filled = text.replace(/\{firstName\}/g, firstName);
+  const parts: TextPart[] = [];
+  const re = /\*\*(.+?)\*\*/g;
+  let last = 0;
+  for (let match = re.exec(filled); match; match = re.exec(filled)) {
+    if (match.index > last) parts.push(filled.slice(last, match.index));
+    parts.push({ bold: match[1] });
+    last = match.index + match[0].length;
+  }
+  if (last < filled.length) parts.push(filled.slice(last));
+  return parts;
+}
+
+const plainText = (parts: TextPart[]) => parts.map((p) => (typeof p === "string" ? p : p.bold)).join("");
+const paragraphHtml = (parts: TextPart[], marginBottom: number) =>
+  `<p style="margin:0 0 ${marginBottom}px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">${parts
+    .map((p) => (typeof p === "string" ? escapeHtml(p) : `<strong>${escapeHtml(p.bold)}</strong>`))
+    .join("")}</p>`;
+
+export interface BuildFollowupEmailInput {
+  firstName: string;
+  watchToken: string;
+  unsubscribeToken: string;
+  config: Pick<WebinarConfig, "title">;
+  offerUrl: string | null | undefined;
+  siteUrl?: () => string;
+}
+
+/** One follow-up email for one person, with the unsubscribe line and List-Unsubscribe headers. */
+export function buildWebinarFollowupEmail(definition: WebinarFollowupDefinition, input: BuildFollowupEmailInput): Omit<Mail, "to"> {
+  const siteUrl = input.siteUrl ?? chatUrl;
+  const buttonUrl = definition.buttonTarget === "offer" ? input.offerUrl : buildWebinarTokenUrl(input.watchToken, siteUrl);
+  if (!buttonUrl) throw new Error("followup_offer_url_missing");
+  const unsubscribeUrl = buildWebinarUnsubscribeUrl(input.unsubscribeToken, siteUrl);
+  const oneClickUrl = buildWebinarUnsubscribeOneClickUrl(input.unsubscribeToken, siteUrl);
+  const greeting = plainText(parseCopy(definition.greeting, input.firstName));
+  const body = definition.body.map((p) => parseCopy(p, input.firstName));
+  const after = definition.afterButton.map((p) => parseCopy(p, input.firstName));
+  const footerText = "You're getting this because you signed up for this briefing.";
+
+  const text = [
+    greeting,
+    ...body.flatMap((p) => ["", plainText(p)]),
+    "",
+    `${definition.buttonLabel}: ${buttonUrl}`,
+    ...after.flatMap((p) => ["", plainText(p)]),
+    "",
+    definition.signOff,
+    "",
+    WEBINAR_EMAIL_RISK_LINE,
+    "",
+    `${footerText} Unsubscribe: ${unsubscribeUrl}`,
+  ].join("\n");
+
+  const html = renderWebinarEmailHtml({
+    title: input.config.title,
+    firstName: input.firstName,
+    bodyHtml: body.map((p, i) => paragraphHtml(p, i === body.length - 1 ? 20 : 12)).join("\n"),
+    buttonUrl,
+    buttonLabel: definition.buttonLabel,
+    calendar: null,
+    preheader: definition.preview,
+    greeting,
+    afterButtonHtml: after.map((p) => paragraphHtml(p, 12)).join("\n") || undefined,
+    signOff: definition.signOff,
+    footerHtml: `<p style="margin:12px 0 0;font-size:12px;line-height:1.55;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(footerText)} <a href="${escapeHtml(unsubscribeUrl)}" style="color:#4b5651">Unsubscribe</a></p>`,
+  });
+
+  return {
+    subject: definition.subject,
+    text,
+    html,
+    tag: WEBINAR_FOLLOWUP_MAIL_TAG,
+    headers: { "List-Unsubscribe": `<${oneClickUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
+  };
+}
+
+function sanitizeFollowupError(raw: string): string {
+  const cleaned = raw.replace(/\S+@\S+/g, "[redacted]").trim();
+  return (cleaned || "send_failed").slice(0, 500);
+}
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+type PersonDbRow = Omit<FollowupPerson, "max_position_seconds"> & { max_position_seconds: number | null };
+
+export function supabaseWebinarFollowupStore(db: SupabaseClient): WebinarFollowupStore {
+  return {
+    async loadPeople(webinarSlug) {
+      const out: FollowupPerson[] = [];
+      const seen = new Set<string>();
+      for (let offset = 0; ; offset += PAGE_SIZE) {
+        const { data, error } = await db
+          .from("webinar_registrations")
+          .select("id, first_name, email, watch_token, flagged, created_at, first_watched_at, max_position_seconds, offer_clicked_at, unsubscribed_at")
+          .eq("webinar_slug", webinarSlug)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(offset, offset + PAGE_SIZE - 1);
+        if (error) throw new Error("followup_people_read_failed");
+        const page = Array.isArray(data) ? (data as PersonDbRow[]) : [];
+        for (const row of page) {
+          if (seen.has(row.id) || !row.watch_token) continue;
+          seen.add(row.id);
+          out.push({ ...row, flagged: Boolean(row.flagged), max_position_seconds: Number(row.max_position_seconds) || 0 });
+        }
+        if (page.length < PAGE_SIZE) break;
+      }
+      return out;
+    },
+
+    loadPurchases: () => loadAllClubPurchases(db),
+
+    async loadReceived(registrationIds) {
+      const out: Array<{ registrationId: string; emailKey: string }> = [];
+      for (let i = 0; i < registrationIds.length; i += LOOKUP_CHUNK_SIZE) {
+        const chunk = registrationIds.slice(i, i + LOOKUP_CHUNK_SIZE);
+        for (let offset = 0; ; offset += PAGE_SIZE) {
+          const { data, error } = await db
+            .from("webinar_followup_sends")
+            .select("registration_id, email_key")
+            .in("registration_id", chunk)
+            .order("registration_id", { ascending: true })
+            .order("email_key", { ascending: true })
+            .range(offset, offset + PAGE_SIZE - 1);
+          if (error) throw new Error("followup_sends_read_failed");
+          const page = (data ?? []) as Array<{ registration_id: string; email_key: string }>;
+          for (const row of page) out.push({ registrationId: row.registration_id, emailKey: row.email_key });
+          if (page.length < PAGE_SIZE) break;
+        }
+      }
+      return out;
+    },
+
+    async claimSend(registrationId, emailKey, sentAtIso) {
+      const { data, error } = await db
+        .from("webinar_followup_sends")
+        .upsert(
+          { registration_id: registrationId, email_key: emailKey, sent_at: sentAtIso, status: "sent", error: null },
+          { onConflict: "registration_id,email_key", ignoreDuplicates: true },
+        )
+        .select("registration_id");
+      if (error) throw new Error("followup_claim_failed");
+      return Array.isArray(data) && data.length > 0;
+    },
+
+    async markSendFailed(registrationId, emailKey, errorMessage) {
+      const { error } = await db
+        .from("webinar_followup_sends")
+        .update({ status: "failed", error: sanitizeFollowupError(errorMessage) })
+        .eq("registration_id", registrationId)
+        .eq("email_key", emailKey);
+      if (error) throw new Error("followup_mark_failed");
+    },
+  };
+}
+
+const NOTE_OFFER_TIME =
+  "The offer time is not set, so people who reached the offer cannot be told from people who left early. Emails for only one of those two groups were not sent.";
+const NOTE_DRAFT = 'Emails still marked [DRAFT] or with "Placeholder" in them were not sent.';
+const NOTE_OFFER_URL = "The offer link is not set, so emails with an offer button were not sent.";
+
+/** One run: work out who gets which open email now, then (unless dry) send, paced and claimed. */
+export async function runWebinarFollowups(deps: RunWebinarFollowupsDeps): Promise<WebinarFollowupsRunResult> {
+  const config = deps.config ?? SECOND_PAYCHECK_WEBINAR;
+  const definitions = deps.definitions ?? WEBINAR_FOLLOWUPS;
+  const nowFn = deps.now ?? (() => new Date());
+  const startedAt = nowFn();
+  const startedAtMs = startedAt.getTime();
+  const dry = Boolean(deps.dry);
+  const offerThreshold = offerThresholdSeconds(deps.offerAtSeconds);
+  const open = definitions
+    .filter((d) => isValidFollowupKey(d.key) && getFollowupState(d, startedAt) === "open")
+    .sort((a, b) => Date.parse(a.sendAtIso) - Date.parse(b.sendAtIso));
+
+  const result: WebinarFollowupsRunResult = {
+    open: open.map((d) => d.key),
+    offerTimeSet: offerThreshold !== null,
+    segments: null,
+    flaggedSkipped: 0,
+    alreadyMembers: 0,
+    unsubscribed: 0,
+    emails: [],
+    due: 0,
+    sent: 0,
+    failed: 0,
+    remaining: 0,
+    refused: 0,
+    dropped: 0,
+    stopped: null,
+    notes: [],
+  };
+
+  if (open.length === 0) return result;
+  const startsAtIso = config.startsAtIso;
+  if (!startsAtIso) {
+    result.stopped = "no_start_time";
+    return result;
+  }
+  const unsubscribeSecret = deps.unsubscribeSecret ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!dry && !webinarUnsubscribeToken("00000000-0000-4000-8000-000000000000", unsubscribeSecret)) {
+    result.stopped = "unsubscribe_not_configured";
+    return result;
+  }
+
+  const load = async () => {
+    const people = await deps.store.loadPeople(config.slug);
+    const purchases = await deps.store.loadPurchases();
+    const received = toReceivedMap(await deps.store.loadReceived(people.map((p) => p.id)));
+    const context: WebinarSegmentContext = { startsAtIso, offerThreshold, purchases };
+    return { at: nowFn().getTime(), people, byId: new Map(people.map((p) => [p.id, p])), context, received };
+  };
+  let snapshot = await load();
+
+  const counts = countSegments(snapshot.people, snapshot.context);
+  result.segments = counts.segments;
+  result.flaggedSkipped = counts.flaggedSkipped;
+  result.alreadyMembers = counts.alreadyMembers;
+  result.unsubscribed = snapshot.people.filter((p) => p.unsubscribed_at).length;
+
+  const plan = planWebinarFollowups(snapshot.people, snapshot.context, snapshot.received, open, definitions);
+  const maxPerRun = Math.max(0, deps.maxPerRun ?? DEFAULT_FOLLOWUP_MAX_SENDS_PER_RUN);
+  const pauseMs = Math.max(0, deps.pauseMs ?? DEFAULT_FOLLOWUP_PAUSE_MS);
+  const maxRuntimeMs = Math.max(0, deps.maxRuntimeMs ?? DEFAULT_FOLLOWUP_MAX_RUNTIME_MS);
+  const sleep = deps.sleep ?? defaultSleep;
+  const mailer = deps.mailer ?? resendMailer;
+  const siteUrl = deps.siteUrl ?? chatUrl;
+  const reasons = new Set<FollowupBlockReason>();
+
+  let attempted = 0;
+  let consecutiveFailures = 0;
+
+  for (const definition of open) {
+    const candidates = plan.get(definition.key) ?? [];
+    const window = getFollowupWindow(definition)!;
+    const refused = followupBlockReason(definition, { offerThreshold, offerUrl: deps.offerUrl });
+    const email: WebinarFollowupEmailResult = { key: definition.key, due: candidates.length, sent: 0, failed: 0, remaining: 0, refused };
+    result.emails.push(email);
+    result.due += candidates.length;
+    if (refused) reasons.add(refused);
+    // Said even when the email is also held for another reason (e.g. still a draft).
+    if (offerThreshold === null && followupNeedsOfferTime(definition)) reasons.add("offer_time_not_set");
+
+    if (dry) {
+      email.remaining = candidates.length;
+      continue;
+    }
+    if (refused) {
+      result.refused += candidates.length;
+      continue;
+    }
+
+    for (let i = 0; i < candidates.length; i++) {
+      const loopNowMs = nowFn().getTime();
+      if (
+        result.stopped !== null ||
+        attempted >= maxPerRun ||
+        loopNowMs - startedAtMs >= maxRuntimeMs ||
+        loopNowMs < window.opensAtMs ||
+        loopNowMs >= window.closesAtMs - FOLLOWUP_SEND_CLOSE_GUARD_MS
+      ) {
+        if (result.stopped === null && (attempted >= maxPerRun || loopNowMs - startedAtMs >= maxRuntimeMs)) result.stopped = "budget";
+        email.remaining += candidates.length - i;
+        break;
+      }
+
+      // Purchases and unsubscribes are read again now and then, so someone who bought or
+      // unsubscribed a minute ago is not sent a sales email.
+      if (loopNowMs - snapshot.at >= FOLLOWUP_REFRESH_MS) snapshot = await load();
+      const person = snapshot.byId.get(candidates[i].id);
+      if (!person || chooseFollowupForPerson(person, snapshot.context, snapshot.received, open, definitions)?.key !== definition.key) {
+        result.dropped += 1;
+        continue;
+      }
+
+      const claimed = await deps.store.claimSend(person.id, definition.key, nowFn().toISOString());
+      if (!claimed) continue;
+      attempted += 1;
+
+      let outcome: { ok: boolean; error?: string };
+      try {
+        const unsubscribeToken = webinarUnsubscribeToken(person.id, unsubscribeSecret);
+        if (!unsubscribeToken) throw new Error("unsubscribe_not_configured");
+        const mail = buildWebinarFollowupEmail(definition, {
+          firstName: person.first_name,
+          watchToken: person.watch_token,
+          unsubscribeToken,
+          config,
+          offerUrl: deps.offerUrl,
+          siteUrl,
+        });
+        outcome = await mailer({ to: person.email, ...mail });
+      } catch (err) {
+        outcome = { ok: false, error: err instanceof Error ? err.message : "send_failed" };
+      }
+
+      if (outcome.ok) {
+        email.sent += 1;
+        consecutiveFailures = 0;
+      } else {
+        email.failed += 1;
+        consecutiveFailures += 1;
+        // A refused or broken provider: stop here so the rest of the list is not burned as
+        // failed. The people not yet claimed are picked up by the next run.
+        if (outcome.error === RATE_LIMITED_ERROR) result.stopped = "rate_limited";
+        else if (consecutiveFailures >= FOLLOWUP_MAX_CONSECUTIVE_FAILURES) result.stopped = "failures";
+        await deps.store
+          .markSendFailed(person.id, definition.key, sanitizeFollowupError(outcome.error ?? "send_failed"))
+          .catch(() => {});
+      }
+
+      if (
+        pauseMs > 0 &&
+        i + 1 < candidates.length &&
+        result.stopped === null &&
+        attempted < maxPerRun &&
+        nowFn().getTime() - startedAtMs + pauseMs < maxRuntimeMs
+      ) {
+        await sleep(pauseMs);
+      }
+    }
+  }
+
+  for (const email of result.emails) {
+    result.sent += email.sent;
+    result.failed += email.failed;
+    result.remaining += email.remaining;
+  }
+  if (reasons.has("draft")) result.notes.push(NOTE_DRAFT);
+  if (reasons.has("offer_time_not_set")) result.notes.push(NOTE_OFFER_TIME);
+  if (reasons.has("offer_url_missing")) result.notes.push(NOTE_OFFER_URL);
+  return result;
+}

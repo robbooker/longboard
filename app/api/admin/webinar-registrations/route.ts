@@ -7,7 +7,8 @@ import {
   toCsv,
   toEasternDateKey,
 } from "@/lib/webinar/adminStats";
-import { SECOND_PAYCHECK_WEBINAR } from "@/lib/webinar/secondPaycheck";
+import { loadWebinarEmailMetrics, type WebinarEmailMetrics } from "@/lib/webinar/emailMetrics";
+import { SECOND_PAYCHECK_WEBINAR, safeHttpsUrl } from "@/lib/webinar/secondPaycheck";
 import { SECOND_PAYCHECK_MEDIA } from "@/lib/webinar/secondPaycheckMedia";
 
 export const runtime = "nodejs";
@@ -55,5 +56,19 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  return json(toClientPayload(data));
+  let emails: WebinarEmailMetrics | null = null;
+  try {
+    emails = await loadWebinarEmailMetrics(db, SECOND_PAYCHECK_WEBINAR, data.rows, {
+      offerAtSeconds: SECOND_PAYCHECK_MEDIA.offerAtSeconds,
+      offerUrl: safeHttpsUrl(SECOND_PAYCHECK_MEDIA.offerUrl),
+      now: new Date(nowIso),
+    });
+  } catch (err) {
+    console.error(
+      "[api/admin/webinar-registrations] email numbers failed:",
+      err instanceof Error ? err.message : "unknown_error",
+    );
+  }
+
+  return json({ ...toClientPayload(data), emails });
 }
