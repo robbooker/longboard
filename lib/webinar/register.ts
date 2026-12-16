@@ -23,6 +23,9 @@ export const CONFIRMATION_RESEND_COOLDOWN_MS = 10 * 60 * 1000;
 export const WEBINAR_EMAIL_RISK_LINE =
   "Standard Risk Disclosure: Trading micro-cap and small-cap stocks involves substantial risk of loss and is not suitable for every investor.";
 
+/** The risk line without its label, for the personal-note follow-ups (Liz, 12-16). */
+export const WEBINAR_EMAIL_RISK_TEXT = WEBINAR_EMAIL_RISK_LINE.replace(/^Standard Risk Disclosure:\s*/, "");
+
 const CONTROL_OR_LINE_BREAK_RE = /[\u0000-\u001F\u007F-\u009F\u2028\u2029]/;
 const ALLOWED_FIRST_NAME_RE = /^[\p{L}\p{M} .'\u2019-]+$/u;
 const HAS_LETTER_RE = /\p{L}/u;
@@ -218,6 +221,11 @@ export interface WebinarEmailShellInput {
   signOff?: string;
   /** Ready-made HTML placed under the risk line (the follow-ups' unsubscribe line). */
   footerHtml?: string;
+  /**
+   * "note": a personal email from Rob (the follow-ups). No kicker or title heading, a little
+   * less side padding for phones, and the risk line without its label in small italics.
+   */
+  style?: "note";
 }
 
 /** Zero-width non-joiner + no-break space pairs that pad the preheader so body text stays out of the inbox preview. */
@@ -262,6 +270,16 @@ export function renderWebinarEmailHtml(input: WebinarEmailShellInput): string {
     ? `<p style="margin:0 0 22px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">${input.signOff.split("\n").map(escapeHtml).join("<br>")}</p>\n`
     : "";
   const footerHtml = input.footerHtml ? `\n${input.footerHtml}` : "";
+  if (input.style === "note") {
+    return `<!doctype html><html><body style="margin:0;padding:0;background:#fff4e8">${preheaderHtml}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff4e8;padding:24px 8px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:540px;background:#fffaf3;border:1px solid #dbc4b4;border-radius:4px">
+<tr><td style="padding:28px 24px 22px;font-family:Georgia,serif;color:#17211f">
+${greetingHtml}${input.bodyHtml}
+<p style="margin:0 0 22px;font-family:Helvetica,Arial,sans-serif"><a href="${escapeHtml(input.buttonUrl)}" style="display:inline-block;padding:12px 22px;background:#ff6a13;color:#1a0f05;font-size:16px;font-weight:700;text-decoration:none;border-radius:8px">${escapeHtml(buttonLabel)}</a></p>
+${calendarHtml}${afterButtonHtml}${signOffHtml}<p style="margin:0;padding-top:16px;border-top:1px solid #dbc4b4;font-size:11px;line-height:1.55;font-style:italic;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(WEBINAR_EMAIL_RISK_TEXT)}</p>${footerHtml}
+</td></tr></table></td></tr></table></body></html>`;
+  }
   return `<!doctype html><html><body style="margin:0;padding:0;background:#fff4e8">${preheaderHtml}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff4e8;padding:32px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:540px;background:#fffaf3;border:1px solid #dbc4b4;border-radius:4px">

@@ -14,7 +14,7 @@ import {
   WEBINAR_FOLLOWUP_MAX_PER_PERSON,
   type WebinarFollowupDefinition,
 } from "@/lib/webinar/followups";
-import { WEBINAR_EMAIL_FROM_NAME, WEBINAR_EMAIL_RISK_LINE, buildWebinarTokenUrl, escapeHtml, renderWebinarEmailHtml } from "@/lib/webinar/register";
+import { WEBINAR_EMAIL_FROM_NAME, WEBINAR_EMAIL_RISK_TEXT, buildWebinarTokenUrl, escapeHtml, renderWebinarEmailHtml } from "@/lib/webinar/register";
 import { SECOND_PAYCHECK_WEBINAR, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
 import {
   countSegments,
@@ -605,7 +605,7 @@ export function buildWebinarFollowupEmail(definition: WebinarFollowupDefinition,
     "",
     definition.signOff,
     "",
-    WEBINAR_EMAIL_RISK_LINE,
+    WEBINAR_EMAIL_RISK_TEXT,
     "",
     `${footerText} Unsubscribe: ${unsubscribeUrl}`,
   ].join("\n");
@@ -621,7 +621,8 @@ export function buildWebinarFollowupEmail(definition: WebinarFollowupDefinition,
     greeting,
     afterButtonHtml: after.map((p) => paragraphHtml(p, 12)).join("\n") || undefined,
     signOff: definition.signOff,
-    footerHtml: `<p style="margin:12px 0 0;font-size:12px;line-height:1.55;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(footerText)} <a href="${escapeHtml(unsubscribeUrl)}" style="color:#4b5651">Unsubscribe</a></p>`,
+    style: "note",
+    footerHtml: `<p style="margin:10px 0 0;font-size:11px;line-height:1.55;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(footerText)} <a href="${escapeHtml(unsubscribeUrl)}" style="color:#4b5651">Unsubscribe</a></p>`,
   });
 
   return {

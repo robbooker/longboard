@@ -1404,6 +1404,20 @@ describe("guards", () => {
 describe("the email", () => {
   const input = { firstName: "Alex", watchToken: "a".repeat(64), unsubscribeToken: "TOKEN", config: CONFIG, offerUrl: OFFER_URL, siteUrl: SITE };
 
+  it("reads like a personal note: no heading, and the risk line in small italics without its label (Liz, 12-16)", () => {
+    const mail = buildWebinarFollowupEmail(def(), input);
+    expect(mail.html).not.toContain("Limited-Time Briefing");
+    expect(mail.html).not.toContain("<h1");
+    expect(mail.html + mail.text).not.toContain("Standard Risk Disclosure");
+    expect(mail.html).toContain("font-style:italic");
+    expect(mail.html).toContain("Trading micro-cap and small-cap stocks involves substantial risk of loss");
+    expect(mail.text).toContain("Trading micro-cap and small-cap stocks involves substantial risk of loss");
+    // The reminders keep the branded heading and the labelled risk line.
+    const reminder = buildWebinarReminderEmail("day_before", "Alex", SECOND_PAYCHECK_WEBINAR, "a".repeat(64), SITE);
+    expect(reminder.html).toContain("Limited-Time Briefing");
+    expect(reminder.html).toContain("Standard Risk Disclosure:");
+  });
+
   it("fills the name, bolds **words**, links the personal page, and has a one-click unsubscribe", () => {
     const mail = buildWebinarFollowupEmail(def(), input);
     expect(mail.subject).toBe("Your replay");
