@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import {usePathname} from 'next/navigation';
 import {useEffect,useState} from 'react';
 import {isPedroHiddenPath} from '@/lib/pedroVisibility';
+import {isTvHost} from '@/lib/tv/host';
 
 const PedroChat=dynamic(()=>import('./PedroChat'),{ssr:false});
 
@@ -13,6 +14,7 @@ export default function PedroChatLoader(){
  const pathname=usePathname();
  const hidden=isPedroHiddenPath(pathname);
  const [visited,setVisited]=useState(false);
- useEffect(()=>{if(!hidden)setVisited(true);},[hidden]);
+ // Rob Booker TV's own domain never shows the assistant (its short paths are not under /tv).
+ useEffect(()=>{if(!hidden&&!isTvHost(window.location.hostname))setVisited(true);},[hidden]);
  return visited?<PedroChat/>:null;
 }
