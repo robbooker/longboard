@@ -83,6 +83,10 @@
     {
       "path": "/api/cron/webinar-reminders",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/webinar-followups",
+      "schedule": "*/15 * * * *"
     }
   ],
   "functions": {

@@ -8,7 +8,8 @@ import {
   toClientPayload,
   type WebinarAdminClientPayload,
 } from "@/lib/webinar/adminStats";
-import { SECOND_PAYCHECK_WEBINAR } from "@/lib/webinar/secondPaycheck";
+import { loadWebinarEmailMetrics, type WebinarEmailMetrics } from "@/lib/webinar/emailMetrics";
+import { SECOND_PAYCHECK_WEBINAR, safeHttpsUrl } from "@/lib/webinar/secondPaycheck";
 import { SECOND_PAYCHECK_MEDIA } from "@/lib/webinar/secondPaycheckMedia";
 import WebinarRegistrationsAdmin from "./WebinarRegistrationsAdmin";
 
@@ -43,7 +44,19 @@ export default async function AdminWebinarRegistrationsPage() {
       const fullData = await loadWebinarAdminData(db, SECOND_PAYCHECK_WEBINAR, {
         offerAtSeconds: SECOND_PAYCHECK_MEDIA.offerAtSeconds,
       });
-      initialData = toClientPayload(fullData);
+      let emails: WebinarEmailMetrics | null = null;
+      try {
+        emails = await loadWebinarEmailMetrics(db, SECOND_PAYCHECK_WEBINAR, fullData.rows, {
+          offerAtSeconds: SECOND_PAYCHECK_MEDIA.offerAtSeconds,
+          offerUrl: safeHttpsUrl(SECOND_PAYCHECK_MEDIA.offerUrl),
+        });
+      } catch (err) {
+        console.error(
+          "[admin/webinar-registrations] email numbers failed:",
+          err instanceof Error ? err.message : "unknown_error",
+        );
+      }
+      initialData = { ...toClientPayload(fullData), emails };
     } catch (err) {
       console.error(
         "[admin/webinar-registrations] load failed:",

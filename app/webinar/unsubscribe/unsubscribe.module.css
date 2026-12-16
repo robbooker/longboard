@@ -1,0 +1,88 @@
+/* Scoped to the webinar unsubscribe page; the same warm paper colours as the webinar emails. */
+.page {
+  --unsub-paper: #fff4e8;
+  --unsub-card: #fffaf3;
+  --unsub-line: #dbc4b4;
+  --unsub-ink: #17211f;
+  --unsub-muted: #4b5651;
+  --unsub-accent: #9b2c26;
+  --unsub-button: #ff6a13;
+  min-height: 100vh;
+  margin: 0;
+  padding: 48px 16px;
+  box-sizing: border-box;
+  background: var(--unsub-paper);
+  color: var(--unsub-ink);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+.card {
+  width: 100%;
+  max-width: 520px;
+  box-sizing: border-box;
+  padding: 32px;
+  background: var(--unsub-card);
+  border: 1px solid var(--unsub-line);
+  border-radius: 4px;
+}
+
+.eyebrow {
+  margin: 0 0 14px;
+  font-family: Helvetica, Arial, sans-serif;
+  font-size: 12px;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: var(--unsub-accent);
+}
+
+.heading {
+  margin: 0 0 14px;
+  font-family: Georgia, serif;
+  font-size: 26px;
+  line-height: 1.25;
+  font-weight: 600;
+}
+
+.text {
+  margin: 0 0 18px;
+  font-family: Helvetica, Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--unsub-ink);
+}
+
+.form {
+  margin: 0;
+}
+
+.button {
+  display: inline-block;
+  padding: 12px 22px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--unsub-button);
+  color: #1a0f05;
+  font-family: Helvetica, Arial, sans-serif;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.button:focus-visible {
+  outline: 3px solid var(--unsub-accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+  .page {
+    padding: 24px 12px;
+  }
+  .card {
+    padding: 24px 20px;
+  }
+  .heading {
+    font-size: 22px;
+  }
+}
