@@ -14,6 +14,7 @@ import {
   WEBINAR_FOLLOWUP_MAX_PER_PERSON,
   type WebinarFollowupDefinition,
 } from "@/lib/webinar/followups";
+import { offerUrlForRegistration } from "@/lib/webinar/offerLink";
 import { WEBINAR_EMAIL_FROM_NAME, WEBINAR_EMAIL_RISK_TEXT, buildWebinarTokenUrl, escapeHtml, renderWebinarEmailHtml } from "@/lib/webinar/register";
 import { SECOND_PAYCHECK_WEBINAR, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
 import {
@@ -579,6 +580,8 @@ export interface BuildFollowupEmailInput {
   unsubscribeToken: string;
   config: Pick<WebinarConfig, "title">;
   offerUrl: string | null | undefined;
+  /** The registration's id: an offer button's Stripe link carries it (lib/webinar/offerLink.ts). */
+  registrationId?: string;
   siteUrl?: () => string;
 }
 
@@ -586,8 +589,9 @@ export interface BuildFollowupEmailInput {
 export function buildWebinarFollowupEmail(definition: WebinarFollowupDefinition, input: BuildFollowupEmailInput): Omit<Mail, "to"> {
   const siteUrl = input.siteUrl ?? chatUrl;
   // The personal link carries the email's key, so opening the page from it counts as a click on
-  // this email (lib/webinar/emailClicks.ts). The offer link is someone else's page: left as is.
-  const buttonUrl = definition.buttonTarget === "offer" ? input.offerUrl : buildWebinarTokenUrl(input.watchToken, siteUrl, definition.key);
+  // this email (lib/webinar/emailClicks.ts). The offer link is Stripe's page: it only gets the
+  // registration's id, so a buyer who pays with another email still counts as bought.
+  const buttonUrl = definition.buttonTarget === "offer" ? offerUrlForRegistration(input.offerUrl, input.registrationId) : buildWebinarTokenUrl(input.watchToken, siteUrl, definition.key);
   if (!buttonUrl) throw new Error("followup_offer_url_missing");
   const unsubscribeUrl = buildWebinarUnsubscribeUrl(input.unsubscribeToken, siteUrl);
   const oneClickUrl = buildWebinarUnsubscribeOneClickUrl(input.unsubscribeToken, siteUrl);
@@ -870,6 +874,7 @@ export async function runWebinarFollowups(deps: RunWebinarFollowupsDeps): Promis
           unsubscribeToken,
           config,
           offerUrl: deps.offerUrl,
+          registrationId: person.id,
           siteUrl,
         });
         outcome = await mailer({ to: person.email, ...mail });

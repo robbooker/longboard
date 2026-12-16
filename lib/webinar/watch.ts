@@ -10,6 +10,7 @@ import {
   SECOND_PAYCHECK_MEDIA,
   type WebinarMediaConfig,
 } from "@/lib/webinar/secondPaycheckMedia";
+import { offerUrlForRegistration } from "@/lib/webinar/offerLink";
 import {
   AUTO_RESUME_COOLDOWN_MS,
   BUFFER_SHOW_DELAY_MS,
@@ -440,7 +441,7 @@ function sanitizeCaptionTracks(tracks: readonly WebinarCaptionTrack[] | undefine
 
 export function buildWatchMediaPayload(
   media: WebinarMediaConfig,
-  record: Pick<WatchRegistrationRecord, "maxPositionSeconds">,
+  record: Pick<WatchRegistrationRecord, "maxPositionSeconds"> & { id?: string },
 ): WatchMediaPayload {
   return {
     introVideoUrl: safeHttpsUrl(media.introVideoUrl),
@@ -448,7 +449,9 @@ export function buildWatchMediaPayload(
     mainVideoVerticalUrl: safeHttpsUrl(media.mainVideoVerticalUrl),
     offerAtSeconds: safeNonNegativeSeconds(media.offerAtSeconds),
     offerAtSecondsVertical: safeNonNegativeSeconds(media.offerAtSecondsVertical),
-    offerUrl: safeHttpsUrl(media.offerUrl),
+    // The checkout link carries this registration's id, so a buyer who pays with another email
+    // still stops getting the follow-ups (lib/webinar/offerLink.ts).
+    offerUrl: offerUrlForRegistration(safeHttpsUrl(media.offerUrl), record.id),
     offerLabel: media.offerLabel,
     captions: sanitizeCaptionTracks(media.captions),
     resumeSeconds: Math.max(0, Math.min(MAX_WATCH_POSITION_SECONDS, record.maxPositionSeconds)),
