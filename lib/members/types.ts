@@ -41,6 +41,8 @@ export type MemberPurchase = {
   refunded_amount: number;
   last_event_at: string | null;
   event_ids: string[];
+  /** The webinar registration whose offer link this checkout came from (Stripe client_reference_id); null when none. */
+  webinar_registration_id?: string | null;
   created_at: string;
   updated_at?: string;
 };
@@ -87,4 +89,9 @@ export interface MemberStore {
   purchaseEntitlements(purchaseId: string): Promise<MemberEntitlement[]>;
   insertEntitlement(row: Omit<MemberEntitlement, "id" | "created_at">): Promise<MemberEntitlement>;
   updateEntitlement(id: string, patch: Partial<MemberEntitlement>): Promise<void>;
+  /**
+   * Link a purchase to the webinar registration its checkout came from. "unknown_registration"
+   * when no registration has that id (nothing is written). Optional: a store without it links nothing.
+   */
+  linkWebinarRegistration?(purchaseId: string, registrationId: string): Promise<"linked" | "unknown_registration">;
 }

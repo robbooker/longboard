@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Stripe from "stripe";
 import { memoryMemberStore } from "./memberMemoryStore";
 import { GRACE_MS, parseProductMap, purchaseAccess } from "@/lib/members/stripeEvents";
@@ -146,6 +146,86 @@ describe("checkout.session.completed", () => {
   });
   it("records an event it doesn't use and does nothing", async () => {
     expect(await deliver(event("customer.created", { id: "cus_x", object: "customer" }))).toMatchObject({ status: 200, body: { status: "ignored" } });
+  });
+});
+
+describe("checkout from a webinar offer link (client_reference_id)", () => {
+  const REG = "3f2b6c1e-8a4d-4c7e-9b1a-2d5e6f7a8b9c";
+  const outcomeOf = async (over: Record<string, unknown>) => (await deliver(event("checkout.session.completed", checkout(over)))).body.outcome;
+  let warn: ReturnType<typeof vi.spyOn>;
+  let error: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    error = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    warn.mockRestore();
+    error.mockRestore();
+  });
+
+  it("links the purchase to the registration, with the grant exactly as without it", async () => {
+    m.mem.webinarRegistrations.add(REG);
+    expect(await outcomeOf({ client_reference_id: REG.toUpperCase() })).toBe("granted:paid");
+    expect(m.mem.purchases).toEqual([expect.objectContaining({ webinar_registration_id: REG, status: "paid", product_key: "booker-stock-club" })]);
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual(["club-room", "gainers", "reader"]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("a retry of the same checkout (new event id) keeps one link and links nothing twice", async () => {
+    m.mem.webinarRegistrations.add(REG);
+    const session = checkout({ client_reference_id: REG });
+    await deliver(event("checkout.session.completed", session));
+    const link = vi.spyOn(m.mem.store, "linkWebinarRegistration" as never);
+    expect(await deliver(event("checkout.session.completed", session))).toMatchObject({ status: 200, body: { status: "processed", outcome: "granted:paid" } });
+    expect(link).not.toHaveBeenCalled();
+    expect(m.mem.purchases).toHaveLength(1);
+    expect(m.mem.purchases[0].webinar_registration_id).toBe(REG);
+    expect(m.mem.entitlements).toHaveLength(3);
+  });
+
+  it("ignores a missing, malformed or unknown id: same grant, nothing linked, nothing about the value logged", async () => {
+    for (const ref of [undefined, null, "", "not-a-uuid", "abc'; drop table x;--", `${REG}x`, 42, "00000000-0000-4000-8000-000000000000"]) {
+      m.mem = memoryMemberStore();
+      m.mem.webinarRegistrations.add(REG);
+      expect(await outcomeOf({ client_reference_id: ref })).toBe("granted:paid");
+      expect(m.mem.purchases[0].webinar_registration_id ?? null).toBeNull();
+      expect(m.mem.activeKeys("buyer@example.test")).toEqual(["club-room", "gainers", "reader"]);
+    }
+    const logged = warn.mock.calls.map((c: unknown[]) => String(c[0])).join("\n");
+    expect(logged).toContain("matches no webinar registration");
+    expect(logged).toContain("not a registration id");
+    expect(logged).not.toContain("00000000-0000-4000-8000-000000000000");
+    expect(logged).not.toContain("drop table");
+  });
+
+  it("a failed link is logged and never turns into a 500 or changes the grant", async () => {
+    m.mem.webinarRegistrations.add(REG);
+    (m.mem.store as { failNext?: string }).failNext = "linkWebinarRegistration";
+    const payload = event("checkout.session.completed", checkout({ client_reference_id: REG }));
+    expect(await deliver(payload)).toMatchObject({ status: 200, body: { status: "processed", outcome: "granted:paid" } });
+    expect(m.mem.events.get(payload.id)).toMatchObject({ processed: true, outcome: "granted:paid" });
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual(["club-room", "gainers", "reader"]);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("webinar registration link failed"));
+  });
+
+  it("an unpaid checkout links nothing until the payment succeeds", async () => {
+    m.mem.webinarRegistrations.add(REG);
+    const session = checkout({ payment_status: "unpaid", client_reference_id: REG });
+    expect((await deliver(event("checkout.session.completed", session))).body.outcome).toBe("awaiting_payment");
+    expect(m.mem.purchases).toHaveLength(0);
+    expect((await deliver(event("checkout.session.async_payment_succeeded", { ...session, payment_status: "paid" }))).body.outcome).toBe("granted:paid");
+    expect(m.mem.purchases[0].webinar_registration_id).toBe(REG);
+  });
+
+  it("a subscription checkout links too, and a purchase already linked keeps its first registration", async () => {
+    const OTHER = "9c8b7a6f-5e4d-4c3b-8a2f-1e0d9c8b7a6f";
+    m.mem.webinarRegistrations.add(REG);
+    m.mem.webinarRegistrations.add(OTHER);
+    const club = checkout({ mode: "subscription", subscription: "sub_test_club", payment_intent: null, client_reference_id: REG });
+    expect((await deliver(event("checkout.session.completed", club))).body.outcome).toBe("granted:active");
+    expect((await deliver(event("checkout.session.completed", { ...club, client_reference_id: OTHER }))).body.outcome).toBe("granted:active");
+    expect(m.mem.purchases).toHaveLength(1);
+    expect(m.mem.purchases[0].webinar_registration_id).toBe(REG);
   });
 });
 
