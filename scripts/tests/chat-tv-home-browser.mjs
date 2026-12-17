@@ -83,7 +83,7 @@ const hostGet = (path) =>
 {
   const home = await hostGet('/');
   assert.equal(home.status, 200, 'tv host: / is the TV');
-  assert.match(home.body, /aria-label="Rob Booker TV, home"[^>]*>RB<span[^>]*>TV<\/span>/, 'tv host: / shows the TV header (RBTV logo)');
+  assert.match(home.body, /aria-label="RBTV, Rob Booker TV home"[^>]*>RB<span[^>]*>TV<\/span>/, 'tv host: / shows the TV header (RBTV logo)');
   assert.match(home.body, /property="og:image" content="https:\/\/customer-sviw2kuatq9gzfo3\.cloudflarestream\.com\/52a9c75a7fb2ddfc4127d9fc11f97c1a\/thumbnails\/thumbnail\.jpg\?time=20s&amp;width=1280"/, 'tv host: home share picture is the Episode 3 hero frame (20 s)');
   const ep = await hostGet('/e/jacob-little');
   assert.equal(ep.status, 200, 'tv host: /e/<slug> is the episode page');
@@ -271,7 +271,7 @@ assert.equal(await page.$$eval('dialog[data-tv-series-box]', (d) => d.length), 0
 assert.deepEqual(await page.$eval('[data-tv-hero-series]', (a) => [a.tagName, a.getAttribute('href')]), ['A', '/tv/series'], 'hero: Series info is a link');
 assert.deepEqual(await page.$eval('header nav [data-tv-nav-series]', (a) => [a.tagName, a.getAttribute('href'), a.getAttribute('aria-current')]), ['A', '/tv/series', null], 'nav: Series is a link');
 assert.equal(await page.$eval('header nav a[aria-current="page"]', (a) => a.textContent), 'Home', 'nav: Home is the current page');
-assert.equal(await page.$eval('header [data-tv-logo]', (a) => [a.textContent, a.getAttribute('aria-label')].join('|')), 'RBTV|Rob Booker TV, home', 'logo: RBTV');
+assert.equal(await page.$eval('header [data-tv-logo]', (a) => [a.textContent, a.getAttribute('aria-label')].join('|')), 'RBTV|RBTV, Rob Booker TV home', 'logo: RBTV');
 {
   const sp = await open(1440, 900);
   await sp.goto(`${base}/tv`, { waitUntil: 'domcontentloaded' });

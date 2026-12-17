@@ -5,7 +5,7 @@ import { tvHref, tvSeriesHref } from "@/lib/tv/host";
 export function TvHeader({ onTvHost, current }: { onTvHost: boolean; current: "home" | "series" }) {
   return (
     <header className={`${styles.header} ${styles.pad}`}>
-      <a className={styles.logo} href={tvHref(onTvHost)} aria-label="Rob Booker TV, home" data-tv-logo>
+      <a className={styles.logo} href={tvHref(onTvHost)} aria-label="RBTV, Rob Booker TV home" data-tv-logo>
         RB<span>TV</span>
       </a>
       <nav className={styles.nav} aria-label="Main">

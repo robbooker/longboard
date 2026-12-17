@@ -46,7 +46,7 @@ describe("the Series page (/tv/series, /series on tv.robbooker.com)", () => {
     const picture = tvEpisodeBySlug(TV_SERIES_PICTURE.slug)!;
     expect(markup).toContain(`src="${tvThumbnailUrl(picture.streamUid, TV_SERIES_PICTURE.time, 1280).replace(/&/g, "&amp;")}"`);
     // The header: the short logo (named for screen readers) and Series marked as the page you are on.
-    expect(markup).toMatch(/aria-label="Rob Booker TV, home"[^>]*>RB<span>TV<\/span><\/a>/);
+    expect(markup).toMatch(/aria-label="RBTV, Rob Booker TV home"[^>]*>RB<span>TV<\/span><\/a>/);
     expect(markup).toMatch(/<a href="\/tv\/series" aria-current="page"[^>]*>Series<\/a>/);
     expect(markup).toMatch(/<a href="\/tv">Home<\/a>/);
     expect(markup).not.toContain("<dialog");
@@ -72,7 +72,7 @@ describe("the home page's Series buttons are links to that page", () => {
     expect(markup).toMatch(/<a href="\/tv\/series"[^>]*data-tv-nav-series[^>]*>Series<\/a>/);
     expect(markup).toMatch(/<a class="[^"]*" href="\/tv\/series" data-tv-hero-series[^>]*>Series info<\/a>/);
     expect(markup).toMatch(/<a href="\/tv" aria-current="page">Home<\/a>/);
-    expect(markup).toMatch(/aria-label="Rob Booker TV, home"[^>]*>RB<span>TV<\/span><\/a>/);
+    expect(markup).toMatch(/aria-label="RBTV, Rob Booker TV home"[^>]*>RB<span>TV<\/span><\/a>/);
     expect(markup).not.toContain("data-tv-series-box");
     // The "About the series" band stays on the home page.
     expect(markup).toContain('aria-label="About the series"');
