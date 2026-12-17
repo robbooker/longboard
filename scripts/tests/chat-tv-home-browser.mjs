@@ -78,7 +78,7 @@ const hostGet = (path) =>
   const home = await hostGet('/');
   assert.equal(home.status, 200, 'tv host: / is the TV');
   assert.match(home.body, /Rob Booker <span[^>]*>TV<\/span>/, 'tv host: / shows the TV header');
-  assert.match(home.body, /property="og:image" content="https:\/\/customer-sviw2kuatq9gzfo3\.cloudflarestream\.com\/52a9c75a7fb2ddfc4127d9fc11f97c1a\/thumbnails\/thumbnail\.jpg\?time=20s&amp;width=1280"/, 'tv host: home share picture is the Episode 3 hero frame (20 s)');
+  assert.match(home.body, /property="og:image" content="https:\/\/customer-sviw2kuatq9gzfo3\.cloudflarestream\.com\/267d879ff8d15abf7520ea57a2bc1839\/thumbnails\/thumbnail\.jpg\?time=20s&amp;width=1280"/, 'tv host: home share picture is the Episode 3 hero frame (20 s)');
   const ep = await hostGet('/e/jacob-little');
   assert.equal(ep.status, 200, 'tv host: /e/<slug> is the episode page');
   assert.match(ep.body, /Jacob Little and the Erie Railroad Short Squeeze \| Rob Booker/, 'tv host: episode title tag');
@@ -182,10 +182,10 @@ const res = await page.goto(`${base}/tv`, { waitUntil: 'domcontentloaded' });
 assert.equal(res.status(), 200);
 await hydrated(page);
 assert.equal(await page.$eval('h1', (h) => h.textContent), 'The Man Who Was Asked to Stop', 'hero: newest episode');
-// Episode 3's hero still is its 20 s frame (full-frame street scene), not the 640 s card picture.
-assert.match(await page.$eval('section[aria-label="Featured episode"] > img', (i) => i.getAttribute('src')), /52a9c75a7fb2ddfc4127d9fc11f97c1a\/thumbnails\/thumbnail\.jpg\?time=20s&width=1280$/, 'hero: 20 s still');
+// Episode 3's hero still is its 20 s frame (full-frame street scene), not the 704 s card picture.
+assert.match(await page.$eval('section[aria-label="Featured episode"] > img', (i) => i.getAttribute('src')), /267d879ff8d15abf7520ea57a2bc1839\/thumbnails\/thumbnail\.jpg\?time=20s&width=1280$/, 'hero: 20 s still');
 assert.match(await page.$eval('video[data-tv-preview]', (v) => v.getAttribute('poster')), /\?time=20s&width=1280$/, 'hero video poster: 20 s still');
-assert.match(await page.$eval('a[data-episode="jesse-livermore"] img', (i) => i.getAttribute('src')), /\?time=640s&width=640$/, 'Episode 3 card keeps the 640 s picture');
+assert.match(await page.$eval('a[data-episode="jesse-livermore"] img', (i) => i.getAttribute('src')), /\?time=704s&width=640$/, 'Episode 3 card keeps the 704 s picture');
 await page.waitForFunction(() => document.querySelector('[data-tv-views="isaac-le-maire"]')?.textContent === '1,234 views');
 // The page's first request (the stats) gave this browser its viewer, before any view or like.
 assert((await page.cookies(`${base}/api/tv/stats`)).some((c) => c.name === 'rbtv_viewer'), 'stats set the viewer cookie');
