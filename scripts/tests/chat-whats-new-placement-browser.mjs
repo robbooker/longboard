@@ -44,9 +44,10 @@ async function checkList(p,view,pinned){
  const order=await listOrder(p);
  const at=order.indexOf('room:whats-new'),firstHeading=order.indexOf('heading:LB Boardroom');
  assert(at>=0&&firstHeading>=0,`${view}: list has What's New? and LB Boardroom: ${order.join(' | ')}`);
- // #332/#546: the FAQ row sits between What's New? and the first product heading.
- assert.equal(order[at+1],'room:FAQ',`${view}: FAQ is directly under What's New?: ${order.join(' | ')}`);
- assert.equal(at,firstHeading-2,`${view}: What's New? and FAQ sit right above the first product heading: ${order.join(' | ')}`);
+ // #332/#546/#644: Calendar of Events then FAQ sit between What's New? and the first product heading.
+ assert.equal(order[at+1],'room:Calendar of Events',`${view}: Calendar of Events is directly under What's New?: ${order.join(' | ')}`);
+ assert.equal(order[at+2],'room:FAQ',`${view}: FAQ is directly under Calendar of Events: ${order.join(' | ')}`);
+ assert.equal(at,firstHeading-3,`${view}: What's New?, Calendar and FAQ sit right above the first product heading: ${order.join(' | ')}`);
  if(pinned.length){
   assert.equal(order[0],'Pinned:'+pinned.join(','),`${view}: pins first: ${order.join(' | ')}`);
   assert.equal(at,1,`${view}: What's New? right below the pins: ${order.join(' | ')}`);
