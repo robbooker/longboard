@@ -175,7 +175,7 @@ describe("GET /api/tv/stats", () => {
     admin.mockReturnValue(db);
     const res = await getStats(req("/api/tv/stats", { cookie: `rbtv_viewer=${VIEWER}` }));
     expect(await res.json()).toEqual({
-      episodes: { "isaac-le-maire": { views: 0, likes: 0 }, "jacob-little": { views: 1234, likes: 4 }, "jesse-livermore": { views: 0, likes: 0 } },
+      episodes: { "isaac-le-maire": { views: 0, likes: 0 }, "jacob-little": { views: 1234, likes: 4 }, "jesse-livermore": { views: 0, likes: 0 }, enron: { views: 0, likes: 0 } },
       mine: { "jacob-little": -1 },
     });
     expect(res.headers.get("set-cookie")).toBeNull();

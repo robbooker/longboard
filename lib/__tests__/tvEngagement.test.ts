@@ -15,10 +15,10 @@ import { TV_EPISODES } from "@/content/tv/financialTomfoolery";
 import { tvChapterStillTime, tvHlsUrl, tvThumbnailUrl } from "@/lib/tv/stream";
 import { tvContinueList, tvResumeAt } from "@/lib/tv/progress";
 
-const SLUGS = ["isaac-le-maire", "jacob-little", "jesse-livermore"];
+const SLUGS = ["isaac-le-maire", "jacob-little", "jesse-livermore", "enron"];
 
 describe("episode slugs", () => {
-  it("are the three from the show's metadata, checked exactly", () => {
+  it("are the four from the show's metadata, checked exactly", () => {
     expect(TV_EPISODE_SLUGS).toEqual(SLUGS);
     for (const slug of SLUGS) expect(isTvEpisodeSlug(slug)).toBe(true);
     for (const bad of ["", "Jacob-Little", " jacob-little", "jacob-little/", "jacob", "../chat", null, 3, {}, ["jacob-little"]])
@@ -35,8 +35,10 @@ describe("episode slugs", () => {
       ["f2c15746a89053935b7f384e3ea50e99", 418, 3, 3],
       // Episode 3's hero is the full-frame Lower Broadway 1902 scene; its cards keep the 640 s frame.
       ["267d879ff8d15abf7520ea57a2bc1839", 800, 704, 20],
+      // Episode 4 opens on the Enron towers at night, before the place-and-year label appears.
+      ["dabe0c1e515afdfa03151e2473fc4457", 380, 1, 1],
     ]);
-    expect(TV_EPISODES.map((e) => e.chapters.length)).toEqual([5, 7, 8]);
+    expect(TV_EPISODES.map((e) => e.chapters.length)).toEqual([5, 7, 8, 9]);
     for (const e of TV_EPISODES) {
       expect(e.chapters[0].start).toBe(0);
       const starts = e.chapters.map((c) => c.start);
@@ -44,7 +46,7 @@ describe("episode slugs", () => {
       expect(starts.at(-1)!).toBeLessThan(e.durationSeconds);
     }
     expect(tvEpisodeBySlug("jesse-livermore")?.contentNote).toBe("Brief, non-graphic mention of suicide.");
-    expect(tvNewestEpisode().slug).toBe("jesse-livermore");
+    expect(tvNewestEpisode().slug).toBe("enron");
   });
 
   it("build Stream addresses and chapter times", () => {
@@ -117,6 +119,7 @@ describe("stats shaping", () => {
         "isaac-le-maire": { views: 3, likes: 0 },
         "jacob-little": { views: 12, likes: 2 },
         "jesse-livermore": { views: 0, likes: 0 },
+        enron: { views: 0, likes: 0 },
       },
       mine: { "jacob-little": -1 },
     });
@@ -131,7 +134,7 @@ describe("stats shaping", () => {
     expect(shapeTvStats([], ["jacob-little"]).mine).toEqual({});
   });
   it("the page reads the route's answer, or shows nothing when it is broken", () => {
-    const good = { episodes: { "isaac-le-maire": { views: 1234, likes: 2 }, "jacob-little": { views: 0, likes: 0 }, "jesse-livermore": { views: 5, likes: 1 } }, mine: { "jesse-livermore": 1, "jacob-little": 7 } };
+    const good = { episodes: { "isaac-le-maire": { views: 1234, likes: 2 }, "jacob-little": { views: 0, likes: 0 }, "jesse-livermore": { views: 5, likes: 1 }, enron: { views: 0, likes: 0 } }, mine: { "jesse-livermore": 1, "jacob-little": 7 } };
     expect(readTvStatsResponse(good, SLUGS)).toEqual({ episodes: good.episodes, mine: { "jesse-livermore": 1 } });
     expect(readTvStatsResponse({ episodes: { "isaac-le-maire": { views: 1, likes: 0 } } }, SLUGS)).toBeNull();
     expect(readTvStatsResponse({ episodes: { ...good.episodes, "jacob-little": { views: -1, likes: 0 } } }, SLUGS)).toBeNull();
