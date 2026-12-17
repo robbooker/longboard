@@ -1,7 +1,10 @@
 import styles from "@/app/tv/tv.module.css";
 import { tvHref, tvSeriesHref } from "@/lib/tv/host";
 
-/** The TV's header: the RBTV logo (home) and the main nav, with the page the visitor is on marked. */
+/**
+ * The TV's header: the RBTV logo (home), the main nav with the page the visitor is on marked, and
+ * Subscribe (a jump to the page's email sign-up band; shown on phones too, where the nav is hidden).
+ */
 export function TvHeader({ onTvHost, current }: { onTvHost: boolean; current: "home" | "series" }) {
   return (
     <header className={`${styles.header} ${styles.pad}`}>
@@ -16,6 +19,9 @@ export function TvHeader({ onTvHost, current }: { onTvHost: boolean; current: "h
           Series
         </a>
       </nav>
+      <a className={styles.subscribe} href="#tv-subscribe" data-tv-subscribe-link>
+        Subscribe
+      </a>
     </header>
   );
 }

@@ -5,6 +5,7 @@ import styles from "@/app/tv/tv.module.css";
 import { TV_EPISODES, TV_SEASON, TV_SERIES, TV_SERIES_PICTURE, type TvEpisode } from "@/content/tv/financialTomfoolery";
 import { attachStream, preloadStreamPlayer, type StreamHandle } from "@/components/tv/attachStream";
 import { TvFooter, TvHeader } from "@/components/tv/TvChrome";
+import { TvSubscribeBand, TvSubscribeNotice } from "@/components/tv/TvSubscribe";
 import { ChevronIcon, InfoIcon, PauseIcon, PlayIcon, ThumbIcon } from "@/components/tv/TvIcons";
 import {
   readTvStatsResponse,
@@ -543,9 +544,12 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
             </p>
           </div>
         </section>
+
+        <TvSubscribeBand source={initialSlug ? "episode" : "home"} />
       </main>
 
       <TvFooter />
+      <TvSubscribeNotice />
 
       <dialog
         ref={detailsRef}
