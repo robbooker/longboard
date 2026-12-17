@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { ChatRoom } from "@/lib/publicChat";
 import {
   formatOccurrenceInZone,
@@ -29,14 +29,18 @@ type LoadState =
 
 type Props = {
   onOpenRoom?: (room: ChatRoom) => void;
+  /** On a Six card or Quad pane: tighter spacing and a smaller title. */
+  compact?: boolean;
 };
 
 /**
  * #584 In-chat "Calendar of Events" built-in page.
  * Renders the member's webinar rooms natively inside the chat using the chat's own theme tokens.
  */
-export default function WebinarCalendarPage({ onOpenRoom }: Props) {
+export default function WebinarCalendarPage({ onOpenRoom, compact = false }: Props) {
   const timeZone = useChatTimeZone();
+  // The page and a card can be on screen together, so heading ids are unique per copy.
+  const idPrefix = `chat-cal-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [state, setState] = useState<LoadState>({ kind: "loading" });
 
   useEffect(() => {
@@ -81,7 +85,11 @@ export default function WebinarCalendarPage({ onOpenRoom }: Props) {
   }, []);
 
   return (
-    <div className={styles.page} data-webinar-calendar={state.kind}>
+    <div
+      className={compact ? `${styles.page} ${styles.compact}` : styles.page}
+      data-webinar-calendar={state.kind}
+      data-webinar-calendar-compact={compact ? "true" : undefined}
+    >
       <div className={styles.inner}>
         <header className={styles.header}>
           <h2 className={styles.title}>Calendar of Events</h2>
@@ -123,9 +131,9 @@ export default function WebinarCalendarPage({ onOpenRoom }: Props) {
 
             <section
               className={styles.subscribeSection}
-              aria-labelledby="chat-cal-subscribe-heading"
+              aria-labelledby={`${idPrefix}-subscribe-heading`}
             >
-              <h3 id="chat-cal-subscribe-heading" className={styles.sectionHeading}>
+              <h3 id={`${idPrefix}-subscribe-heading`} className={styles.sectionHeading}>
                 Add these to your own calendar
               </h3>
               <div className={styles.cards}>
@@ -134,10 +142,10 @@ export default function WebinarCalendarPage({ onOpenRoom }: Props) {
                     key={card.slug}
                     className={styles.card}
                     data-calendar-room={card.slug}
-                    aria-labelledby={`chat-cal-room-${card.slug}`}
+                    aria-labelledby={`${idPrefix}-room-${card.slug}`}
                   >
                     <div className={styles.cardHead}>
-                      <h3 id={`chat-cal-room-${card.slug}`} className={styles.roomName}>
+                      <h3 id={`${idPrefix}-room-${card.slug}`} className={styles.roomName}>
                         {card.displayName}
                       </h3>
                       <a

@@ -20,6 +20,9 @@
 .superstar.superstar { height: 100%; min-height: 0; padding: 0; overflow: auto; background: var(--chat-bg); display: flex; flex-direction: column; }
 /* Weekly Crossword on a card or Quad pane: internal scrollArea scrolls above the bottom keyboard. */
 .crossword.crossword { height: 100%; min-height: 0; padding: 0; overflow: hidden; background: var(--chat-bg); display: flex; flex-direction: column; }
+/* The Calendar of Events on a card or Quad pane: the page scrolls inside the card and switches to its
+   list layout when the card is narrow (container queries in WebinarCalendarView.module.css). */
+.calendar.calendar { height: 100%; min-height: 0; padding: 0; overflow: hidden; background: var(--chat-bg); display: flex; flex-direction: column; }
 /* #528: Gainer Balloons on a card or Quad pane: the scene covers the card's body exactly (positioned
    against it, so the picture's own size can never push the card taller); nothing scrolls. Never taller
    than the screen, for a view whose cards are (Six, two across, with a long chat beside it). */

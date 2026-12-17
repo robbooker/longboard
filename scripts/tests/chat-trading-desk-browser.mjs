@@ -331,7 +331,7 @@ try {
   // 6. On a Quad pane.
   const pane = (i) => `section[aria-label^="Pane ${i}:"]`;
   await p.goto(base + '/chat/quad'); await p.waitForSelector(`${pane(2)} select`);
-  assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:trading-desk', 'app:balloons', 'app:superstar', 'app:crossword'], 'Trading Desk is a pane choice for Rob');
+  assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:trading-desk', 'app:balloons', 'app:superstar', 'app:crossword', 'app:calendar'], 'Trading Desk is a pane choice for Rob');
   await p.select(`${pane(2)} select`, 'app:trading-desk');
   await p.waitForSelector(`${pane(2)} ${DESK}`);
   const inPane = await p.$eval(pane(2), (s) => { const a = s.getBoundingClientRect(), b = s.querySelector('[data-trading-desk]').getBoundingClientRect(); return b.left >= a.left - 1 && b.right <= a.right + 1; });
@@ -375,7 +375,7 @@ try {
   }
   globalThis.__deskTest.auth = MEMBER;
   await p.goto(base + '/chat/quad'); await p.waitForSelector(`${pane(2)} select`);
-  assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:balloons', 'app:superstar', 'app:crossword'], 'a member has no Trading Desk pane');
+  assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:balloons', 'app:superstar', 'app:crossword', 'app:calendar'], 'a member has no Trading Desk pane');
 
   // 8. Rob 12-15: TRADING_DESK_AUDIENCE=members opens the desk to every member, each on their own
   // TradeZero account. The relay settings are made up (nothing is ever sent to them here: with no
@@ -385,7 +385,7 @@ try {
   process.env.TRADEZERO_RELAY_SHARED_KEY = 'synthetic-relay-key-never-a-production-secret';
   try {
     globalThis.__deskTest.auth = MEMBER;
-    assert.deepEqual(await appsNow(), ['reader', 'trading-desk', 'balloons', 'superstar', 'crossword'], 'members audience: the server offers a member the Trading Desk');
+    assert.deepEqual(await appsNow(), ['reader', 'trading-desk', 'balloons', 'superstar', 'crossword', 'calendar'], 'members audience: the server offers a member the Trading Desk');
     await p.goto(base + '/chat'); await p.waitForSelector(ROW);
     assert.deepEqual(await p.$$eval('a[data-chat-app]', (a) => a.map((e) => e.dataset.chatApp)), ['reader', 'trading-desk', 'balloons', 'superstar', 'crossword'], 'members audience: Trading Desk sits under Apps for a member');
     assert.ok(await p.$eval(ROW, (a) => { const h = document.querySelector('[data-sidebar-group="apps"]'); return !!(h.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING); }), 'the row is in the Apps section');
@@ -441,7 +441,7 @@ try {
     // Its deep link opens it, and it is a Quad pane choice.
     await p.goto(`${base}/chat?page=trading-desk`); await p.waitForSelector(DESK); await p.waitForSelector('[data-desk-tz-connect]');
     await p.goto(base + '/chat/quad'); await p.waitForSelector(`${pane(2)} select`);
-    assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:trading-desk', 'app:balloons', 'app:superstar', 'app:crossword'], 'members audience: Trading Desk is a pane choice for a member');
+    assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:trading-desk', 'app:balloons', 'app:superstar', 'app:crossword', 'app:calendar'], 'members audience: Trading Desk is a pane choice for a member');
     // The pane's desk is the same empty desk with the Connect card.
     await p.select(`${pane(2)} select`, 'app:trading-desk');
     await p.waitForSelector(`${pane(2)} [data-desk-empty] [data-desk-tz-connect]`);

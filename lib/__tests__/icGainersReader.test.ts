@@ -173,7 +173,8 @@ describe("#597 IC Short Sellers get Gainers (room, Table, Balloons) and Reader â
       expect(canAccessChatRoom(access, "club")).toBe(true);
       expect(canWriteChatRoom(access, "gainers", browser)).toBe(false);
       expect(await canUseReader("acct-member", access)).toBe(true);
-      expect(await chatAppsFor({ user: { id: "acct-member" }, access })).toEqual(["reader", "balloons", "superstar", "crossword"]);
+      // Plus the Calendar of Events: Longboard and ShortScout members have Pages.
+      expect(await chatAppsFor({ user: { id: "acct-member" }, access })).toEqual(["reader", "balloons", "superstar", "crossword", "calendar"]);
     }
     expect(icRoomAccess(longboardBoardroom)).toBe(false);
     expect(icRoomAccess(shortscoutMastermind)).toBe(true);

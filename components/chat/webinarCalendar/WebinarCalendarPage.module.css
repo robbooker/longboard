@@ -247,6 +247,28 @@
   color: var(--wc-muted);
 }
 
+/* On a Six card or Quad pane. */
+.page.compact {
+  padding: 12px 12px 24px;
+  font-size: 14px;
+}
+
+.compact .inner {
+  gap: 14px;
+}
+
+.compact .title {
+  font-size: 1.15rem;
+}
+
+.compact .lede {
+  font-size: 0.85rem;
+}
+
+.compact .card {
+  padding: 14px;
+}
+
 @container (max-width: 480px) {
   .card {
     padding: 15px;

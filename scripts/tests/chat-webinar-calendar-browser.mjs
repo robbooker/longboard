@@ -421,6 +421,8 @@ try {
   assert.equal(topOrder.calendar, topOrder.whatsNew + 1, `Calendar right under What's New: ${JSON.stringify(topOrder)}`);
   assert.equal(topOrder.faq, topOrder.calendar + 1, `FAQ right under Calendar: ${JSON.stringify(topOrder)}`);
   assert.equal(topOrder.calendarRows, 1, 'Calendar of Events shows once in the sidebar');
+  // The Calendar of Events is also an app (for Six cards and Quad panes), but never a second row under Apps.
+  assert.equal(await bobPage.$('nav[aria-label="Chat rooms"] a[data-chat-app="calendar"]'), null, 'Calendar of Events is not listed under Apps');
 
   await bobPage.waitForSelector('header[data-dm="false"] button[aria-label="Chat settings"]', { timeout: 60000 });
   await bobPage.waitForFunction(
@@ -904,6 +906,58 @@ try {
     await sleep(200);
     await bobPage.screenshot({ path: `${shots}/member-calendar-phone.png`, fullPage: true });
   }
+  // 4b. Calendar of Events as an app: Bob puts it on a Six card and sees the same calendar inside it.
+  await bobPage.setViewport({ width: 1920, height: 1080 });
+  await bobPage.goto(`${base}/chat/six`, { waitUntil: 'domcontentloaded' });
+  const sixCard = 'section[data-card="1"]';
+  await bobPage.waitForSelector(`${sixCard} button[aria-label$="card 1"][aria-expanded]`, { timeout: 60000 });
+  await bobPage.click(`${sixCard} button[aria-label$="card 1"][aria-expanded]`);
+  await bobPage.waitForSelector(`${sixCard} [data-card-picker] input[value="app"]`, { timeout: 30000 });
+  await bobPage.click(`${sixCard} [data-card-picker] input[value="app"]`);
+  const appChoices = await bobPage.$$eval(`${sixCard} [data-card-picker] select option`, (o) =>
+    o.filter((e) => e.value).map((e) => [e.value, e.textContent?.trim()]),
+  );
+  assert.ok(
+    appChoices.some(([value, label]) => value === 'calendar' && label === 'Calendar of Events'),
+    `Apps on a Six card offers Calendar of Events: ${JSON.stringify(appChoices)}`,
+  );
+  if (shots) {
+    await sleep(250);
+    await bobPage.screenshot({ path: `${shots}/six-card-picker.png` });
+  }
+  await bobPage.select(`${sixCard} [data-card-picker] select`, 'calendar');
+  await bobPage.click(`${sixCard} [data-card-picker] button[type=submit]`);
+  await bobPage.waitForSelector(`${sixCard} [data-card-picker]`, { hidden: true, timeout: 15000 });
+  await bobPage.waitForSelector(`${sixCard}[data-card-type="app"] [data-card-calendar] [data-webinar-calendar="ready"] [data-calendar-room="club"]`, { timeout: 30000 });
+  const sixCalendar = await bobPage.$eval(sixCard, (card) => {
+    const cal = card.querySelector('[data-webinar-calendar]');
+    const body = card.querySelector('[data-card-calendar]');
+    return {
+      title: card.querySelector('h2')?.textContent?.replace(/^Card \d+: /, '').trim(),
+      rooms: [...card.querySelectorAll('[data-calendar-room]')].map((el) => el.getAttribute('data-calendar-room')),
+      heading: cal?.querySelector('h2')?.textContent?.trim(),
+      compact: cal?.getAttribute('data-webinar-calendar-compact'),
+      text: cal?.textContent ?? '',
+      // Fits the card: no sideways scroll, and it scrolls inside the card rather than growing it.
+      sideways: cal ? cal.scrollWidth > cal.clientWidth + 1 : true,
+      inside: body && cal ? cal.getBoundingClientRect().bottom <= body.getBoundingClientRect().bottom + 1 : false,
+    };
+  });
+  assert.equal(sixCalendar.title, 'Calendar of Events', 'the card is titled Calendar of Events');
+  assert.equal(sixCalendar.heading, 'Calendar of Events', 'the card shows the calendar page');
+  assert.equal(sixCalendar.compact, 'true', 'the card uses the compact layout');
+  assert.deepEqual(sixCalendar.rooms, ['club', 'main'], `the card shows only Bob's rooms: ${JSON.stringify(sixCalendar.rooms)}`);
+  assert.ok(sixCalendar.text.includes('Weekly Market Briefing'), 'the card shows the real webinar names');
+  assert.ok(!sixCalendar.text.includes('Mastermind Live Trading'), 'the card hides rooms Bob cannot open');
+  assert.equal(sixCalendar.sideways, false, 'the calendar has no sideways scroll on the card');
+  assert.equal(sixCalendar.inside, true, 'the calendar stays inside its card');
+  if (shots) {
+    await sleep(300);
+    await bobPage.screenshot({ path: `${shots}/six-card-calendar.png` });
+  }
+  // A reload keeps the card (this fixture has no card layout table, so it comes back from the browser copy).
+  await bobPage.reload({ waitUntil: 'domcontentloaded' });
+  await bobPage.waitForSelector(`${sixCard}[data-card-type="app"] [data-card-calendar] [data-webinar-calendar="ready"] [data-calendar-room="club"]`, { timeout: 60000 });
   await bobCtx.close();
 
   // 5. Mallory (no Boardroom, no ShortScout) sees ONLY Booker Stock Club on both in-chat Calendar of Events and /chat/calendar.
