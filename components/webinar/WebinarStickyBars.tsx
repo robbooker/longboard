@@ -28,7 +28,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
  * The announcement bar at the top (a real countdown to the premiere, nothing invented) and the
  * phone-only "save my seat" bar that appears once the sign-up box has scrolled out of view.
  */
-export default function WebinarStickyBars({ config }: { config: WebinarConfig }) {
+export default function WebinarStickyBars({ config, onDemand = false }: { config: WebinarConfig; onDemand?: boolean }) {
   // Null until mounted so the server and the first client render match.
   const [nowMs, setNowMs] = useState<number | null>(null);
   const [formVisible, setFormVisible] = useState(true);
@@ -48,6 +48,8 @@ export default function WebinarStickyBars({ config }: { config: WebinarConfig })
   }, []);
 
   const remaining = nowMs === null ? null : remainingUntil(config.startsAtIso, nowMs);
+  // The server says when the premiere has started (onDemand), so the first render already matches.
+  const started = onDemand || remaining === "started";
   const when = config.timeLabel ? `${config.dateLabel} · ${config.timeLabel}` : config.dateLabel;
 
   return (
@@ -57,10 +59,10 @@ export default function WebinarStickyBars({ config }: { config: WebinarConfig })
           <p className={styles.topBarText}>
             <span className={styles.topBarTag}>Free briefing</span>
             <span className={styles.topBarWhen}>
-              {remaining === "started" ? "Now showing" : `Premieres ${when}`}
+              {started ? "Now showing" : `Premieres ${when}`}
             </span>
           </p>
-          {remaining && remaining !== "started" && (
+          {!started && remaining && (
             <p className={styles.countdown} aria-hidden="true">
               <span className={styles.countUnit}>
                 <b>{pad(remaining.days)}</b>
@@ -81,14 +83,14 @@ export default function WebinarStickyBars({ config }: { config: WebinarConfig })
             </p>
           )}
           <button type="button" className={styles.topBarButton} onClick={scrollToRegister}>
-            Save my seat
+            {started ? "Watch free" : "Save my seat"}
           </button>
         </div>
       </div>
 
       <div className={styles.bottomBar} data-show={!formVisible || undefined} aria-hidden={formVisible || undefined}>
         <button type="button" className={styles.bottomBarButton} onClick={scrollToRegister} tabIndex={formVisible ? -1 : 0}>
-          Save my free seat →
+          {started ? "Get instant access →" : "Save my free seat →"}
         </button>
       </div>
     </>

@@ -46,7 +46,7 @@ function readTracking(webinarSlug: string): TrackingPayload {
   return resolveSubmitTracking(webinarSlug, window.location.search, referrer);
 }
 
-export default function WebinarRegistrationForm({ config }: { config: WebinarConfig }) {
+export default function WebinarRegistrationForm({ config, onDemand = false }: { config: WebinarConfig; onDemand?: boolean }) {
   const [firstName, setFirstName] = useState("");
   const [email, setEmail] = useState("");
   const [wbHp, setWbHp] = useState("");
@@ -61,6 +61,32 @@ export default function WebinarRegistrationForm({ config }: { config: WebinarCon
   const confirmRef = useRef<HTMLDivElement | null>(null);
 
   const timeDisplay = config.timeLabel ?? TIME_TBA_LABEL;
+  // After the premiere starts: "When: Watch now" and "Available: Through January 2" (no premiere date).
+  const whenRows = onDemand ? (
+    <>
+      <div className={styles.detailRow}>
+        <dt>When:</dt>
+        <dd>Watch now</dd>
+      </div>
+      {config.availableThroughLabel ? (
+        <div className={styles.detailRow}>
+          <dt>Available:</dt>
+          <dd>Through {config.availableThroughLabel}</dd>
+        </div>
+      ) : null}
+    </>
+  ) : (
+    <>
+      <div className={styles.detailRow}>
+        <dt>Date:</dt>
+        <dd>{config.dateLabel}</dd>
+      </div>
+      <div className={styles.detailRow}>
+        <dt>Time:</dt>
+        <dd>{timeDisplay}</dd>
+      </div>
+    </>
+  );
   const errorId = "webinar-form-error";
 
   const focusField = (field: ErrorField) => {
@@ -192,19 +218,12 @@ export default function WebinarRegistrationForm({ config }: { config: WebinarCon
             {success.emailed ? "We sent the details to your email." : "Your seat is saved."}
           </p>
           <dl className={styles.confirmDetails}>
-            <div className={styles.detailRow}>
-              <dt>Date:</dt>
-              <dd>{config.dateLabel}</dd>
-            </div>
-            <div className={styles.detailRow}>
-              <dt>Time:</dt>
-              <dd>{timeDisplay}</dd>
-            </div>
+            {whenRows}
           </dl>
           <a href={success.watchPath} className={styles.watchPageLink}>
             Go to your briefing page
           </a>
-          <WebinarCalendarButtons config={config} variant="light" />
+          {onDemand ? null : <WebinarCalendarButtons config={config} variant="light" />}
         </div>
       </div>
     );
@@ -215,16 +234,9 @@ export default function WebinarRegistrationForm({ config }: { config: WebinarCon
 
   return (
     <div id="register" className={styles.registerBox}>
-      <p className={styles.registerTitle}>Reserve your free seat</p>
+      <p className={styles.registerTitle}>{onDemand ? "Watch it free" : "Reserve your free seat"}</p>
       <dl className={styles.detailsList}>
-        <div className={styles.detailRow}>
-          <dt>Date:</dt>
-          <dd>{config.dateLabel}</dd>
-        </div>
-        <div className={styles.detailRow}>
-          <dt>Time:</dt>
-          <dd>{timeDisplay}</dd>
-        </div>
+        {whenRows}
         <div className={styles.detailRow}>
           <dt>Cost:</dt>
           <dd>Free</dd>
@@ -289,7 +301,7 @@ export default function WebinarRegistrationForm({ config }: { config: WebinarCon
           </div>
 
           <button type="submit" className={styles.submitButton} disabled={submitting}>
-            {submitting ? "Reserving your seat…" : "Reserve my seat for Friday →"}
+            {onDemand ? (submitting ? "Getting your access…" : "Get instant access →") : submitting ? "Reserving your seat…" : "Reserve my seat for Friday →"}
           </button>
 
           <p className={styles.formNote}>

@@ -2,6 +2,8 @@ import {
   SECOND_PAYCHECK_WEBINAR,
   WEBINAR_RISK_DISCLOSURE,
   hasBriefingClosed,
+  isBriefingOnDemand,
+  onDemandWhenLabel,
   type WebinarConfig,
 } from "@/lib/webinar/secondPaycheck";
 import ScrollToRegisterButton from "./ScrollToRegisterButton";
@@ -11,6 +13,9 @@ import WebinarStickyBars from "./WebinarStickyBars";
 import styles from "./WebinarLanding.module.css";
 
 /** Set to a local public path (e.g. "/images/rob-booker.jpg") once the host photo is ready. */
+/** Button words once the briefing is on demand (no "seat", no "Friday"). */
+export const ON_DEMAND_CTA = "Get instant access \u2192";
+
 export const HOST_HEADSHOT_PATH: string | null = "/webinar/rob-booker.jpg";
 
 export default function WebinarLanding({
@@ -26,10 +31,13 @@ export default function WebinarLanding({
   if (hasBriefingClosed(now ?? new Date(), config)) {
     return <WebinarEnded config={config} fontClass={fontClass} />;
   }
+  // After the premiere starts, the page says "Watch now" instead of the premiere date (Liz, 12-16).
+  const onDemand = isBriefingOnDemand(config, now ?? new Date());
+  const whenNote = onDemand ? onDemandWhenLabel(config) : `${config.dateLabel}${config.timeLabel ? ` · ${config.timeLabel}` : ""}`;
 
   return (
     <div className={`${styles.page} ${fontClass}`.trim()}>
-      <WebinarStickyBars config={config} />
+      <WebinarStickyBars config={config} onDemand={onDemand} />
       <main className={styles.main}>
         {/* Section 1: Above the fold / Hero */}
         <section className={styles.heroSection} aria-labelledby="webinar-hero-heading">
@@ -46,7 +54,9 @@ export default function WebinarLanding({
               )}
               <p className={styles.eyebrow}>
                 <span className={styles.eyebrowDot} aria-hidden="true" />
-                LIMITED-TIME BRIEFING • PREMIERES {config.dateLabel.toUpperCase()}
+                {onDemand
+                  ? `LIMITED-TIME BRIEFING • ${onDemandWhenLabel(config).replace(" · ", " • ").toUpperCase()}`
+                  : `LIMITED-TIME BRIEFING • PREMIERES ${config.dateLabel.toUpperCase()}`}
               </p>
               <h1 id="webinar-hero-heading" className={styles.heroTitle}>
                 {config.title}
@@ -57,14 +67,14 @@ export default function WebinarLanding({
               </p>
               <p className={styles.heroLead}>
                 60% of U.S. workers expect AI to eliminate more jobs than it creates. Meanwhile,
-                Wall Street’s algorithms have turned the S&amp;P 500 into a meat grinder. On
-                Friday, I’m going to show you the one corner of the stock market that’s still too
+                Wall Street’s algorithms have turned the S&amp;P 500 into a meat grinder.{" "}
+                {onDemand ? "In this briefing" : "On Friday"}, I’m going to show you the one corner of the stock market that’s still too
                 small, too messy, and too human for the robots to ruin—and how we trade it in under
                 two hours a day.
               </p>
             </div>
 
-            <WebinarRegistrationForm config={config} />
+            <WebinarRegistrationForm config={config} onDemand={onDemand} />
           </div>
         </section>
 
@@ -159,8 +169,8 @@ export default function WebinarLanding({
               </li>
             </ul>
             <div className={styles.midCta}>
-              <ScrollToRegisterButton />
-              <p className={styles.midCtaNote}>Free · {config.dateLabel}{config.timeLabel ? ` · ${config.timeLabel}` : ""}</p>
+              <ScrollToRegisterButton {...(onDemand ? { label: ON_DEMAND_CTA } : {})} />
+              <p className={styles.midCtaNote}>Free · {whenNote}</p>
             </div>
           </div>
         </section>
@@ -173,7 +183,7 @@ export default function WebinarLanding({
           </h2>
           <div className={styles.filterGrid}>
             <div className={`${styles.filterCard} ${styles.filterYes}`}>
-              <h3 className={styles.filterCardTitle}>Show up on Friday if:</h3>
+              <h3 className={styles.filterCardTitle}>{onDemand ? "Watch this if:" : "Show up on Friday if:"}</h3>
               <ul className={`${styles.filterList} ${styles.checkList}`}>
                 <li>
                   You want a realistic, rules-based framework for trading volatile small-cap stocks
@@ -243,13 +253,12 @@ export default function WebinarLanding({
               Don’t Wait for Your Industry to &quot;Restructure.&quot;
             </h2>
             <p className={styles.bodyParagraph}>
-              Join me this {config.dateLabel}, and see how the Second Paycheck Protocol works
+              {onDemand ? "Watch it now" : `Join me this ${config.dateLabel}`}, and see how the Second Paycheck Protocol works
               from the inside.
             </p>
-            <ScrollToRegisterButton variant="onDark" />
+            <ScrollToRegisterButton variant="onDark" {...(onDemand ? { label: ON_DEMAND_CTA } : {})} />
             <p className={styles.finalNote}>
-              Free · {config.dateLabel}
-              {config.timeLabel ? ` · ${config.timeLabel}` : ""}
+              Free · {whenNote}
             </p>
           </div>
         </section>

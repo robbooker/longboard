@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { canAccessChatRoom, type ChatEntitlements } from "@/lib/chatAccess";
 import { accessHasEntitlement, memberKeys } from "@/lib/memberAccess";
 import { JOIN_DOORS, doorHasEntitlement, type JoinDoorKey } from "@/lib/members/doors";
+import { memberReplyTo } from "@/lib/members/replyTo";
 
 /** Whether an already-signed-in browser already has access to this door's destination. */
 export function doorHasSessionAccess(door: JoinDoorKey, access: ChatEntitlements): boolean {
@@ -199,6 +200,7 @@ export async function sendJoinCodeEmail(email: string, code: string, door: JoinD
     body: JSON.stringify({
       from,
       to: [email],
+      reply_to: [memberReplyTo()],
       ...buildJoinCodeEmail(code, door),
     }),
     signal: AbortSignal.timeout(8000),

@@ -303,8 +303,10 @@ export function buildWebinarConfirmationEmail(
   const timeText = config.timeLabel ?? TIME_TBA_LABEL;
   const personalUrl = buildWebinarTokenUrl(watchToken, siteUrl);
   const watchUrl = buildWebinarWatchUrl(config, siteUrl);
-  const calendar = buildWebinarCalendarLinks(config, watchUrl, siteUrl());
   const premiered = hasPremiereStarted(config.startsAtIso, now);
+  // After the premiere: no premiere date, time or add-to-calendar (it is on demand now).
+  const calendar = premiered ? null : buildWebinarCalendarLinks(config, watchUrl, siteUrl());
+  const availableLine = premiered && config.availableThroughLabel ? `Available through ${config.availableThroughLabel}.` : null;
 
   const openingLine = premiered
     ? "Your briefing is ready to watch now."
@@ -315,11 +317,7 @@ export function buildWebinarConfirmationEmail(
   const text = [
     `Hi ${firstName},`,
     "",
-    `Your seat is reserved for ${config.title}.`,
-    openingLine,
-    "",
-    `Date: ${config.dateLabel}`,
-    `Time: ${timeText}`,
+    ...(premiered ? [`Thanks for signing up for ${config.title}.`, openingLine, ...(availableLine ? [availableLine] : [])] : [`Your seat is reserved for ${config.title}.`, openingLine, "", `Date: ${config.dateLabel}`, `Time: ${timeText}`]),
     "",
     `Open your briefing page: ${personalUrl}`,
     ...renderWebinarCalendarTextLines(calendar),
@@ -327,7 +325,12 @@ export function buildWebinarConfirmationEmail(
     WEBINAR_EMAIL_RISK_LINE,
   ].join("\n");
 
-  const bodyHtml = [
+  const bodyHtml = premiered
+    ? [
+        `<p style="margin:0 0 10px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">Thanks for signing up for ${escapeHtml(config.title)}.</p>`,
+        `<p style="margin:0 0 20px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">${escapeHtml([openingLine, availableLine].filter(Boolean).join(" "))}</p>`,
+      ].join("\n")
+    : [
     `<p style="margin:0 0 10px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">Your seat is reserved for ${escapeHtml(config.title)}.</p>`,
     `<p style="margin:0 0 16px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">${escapeHtml(openingLine)}</p>`,
     `<p style="margin:0 0 6px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif"><strong>Date:</strong> ${escapeHtml(config.dateLabel)}</p>`,

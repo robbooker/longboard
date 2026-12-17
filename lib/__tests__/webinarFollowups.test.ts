@@ -1591,7 +1591,7 @@ describe("existing emails are unchanged", () => {
     // Hashes of the current emails (reminders updated to Liz’s final copy 12-16). Change on purpose only.
     expect(out).toEqual({
       "confirmation@2026-12-10T12:00:00Z": "26d640be429084d03dcb41d902be244f0b3f5767273f080c406b33b39e628bdc",
-      "confirmation@2026-12-19T12:00:00Z": "8cdbe77fef0bfafd1bdbc64e0c63d740ccdd3d70fc75814f9e8a9cbf4739f18e",
+      "confirmation@2026-12-19T12:00:00Z": "431f225bd0bf5b33054d83cc6856dd3f349e9562e721c01683b8bd6e8ff82bfa",
       day_before: "e6a92a4ccf387ae2735caade30d89ed2b425504c745f4a8ecea1bb9a8488da01",
       morning_of: "fccff31a8d04da8512e40b9361a0dced1e4adf1571bf80b493685dc74f147f40",
       hour_before: "ab26951d35c72a7fceef68f3353588b84bed0554fcb03340ba5af7f428fa62e4",
@@ -1599,7 +1599,7 @@ describe("existing emails are unchanged", () => {
     });
   });
 
-  it("a mail without headers is sent to Resend exactly as before", async () => {
+  it("a mail without headers is sent to Resend exactly as before (plus the reply-to)", async () => {
     vi.stubEnv("RESEND_API_KEY", "re_synthetic");
     vi.stubEnv("MEMBERS_FROM_EMAIL", "Rob <webinar@example.test>");
     const raw: string[] = [];
@@ -1609,7 +1609,7 @@ describe("existing emails are unchanged", () => {
     });
     await resendMailer({ to: "a@example.test", subject: "S", text: "T", html: "H", tag: "webinar-reminder" });
     await resendMailer({ to: "a@example.test", subject: "S", text: "T", html: "H", tag: "webinar-reminder", headers: {} });
-    const before = '{"from":"Rob <webinar@example.test>","to":["a@example.test"],"subject":"S","text":"T","html":"H","tags":[{"name":"kind","value":"webinar-reminder"}]}';
+    const before = '{"from":"Rob <webinar@example.test>","to":["a@example.test"],"subject":"S","text":"T","html":"H","reply_to":["support@robbooker.com"],"tags":[{"name":"kind","value":"webinar-reminder"}]}';
     expect(raw).toEqual([before, before]);
   });
 });

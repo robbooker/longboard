@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/fonts/gainersFonts", () => ({
   gainersHead: { variable: "font-head" },
@@ -57,6 +57,15 @@ function decodeEntities(html: string): string {
 }
 
 describe("WebinarPage render", () => {
+  // The page switches to "Watch now" wording at the premiere; these checks are about the pre-premiere page.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-15T12:00:00Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("renders exactly one h1, all six section headings, the risk disclosure, and wb_hp honeypot", () => {
     const rawHtml = renderToStaticMarkup(createElement(WebinarPage));
     const decoded = decodeEntities(rawHtml);
@@ -139,7 +148,7 @@ describe("WebinarPage render", () => {
 
   it("renders Time to be announced when timeLabel is null", () => {
     const html = decodeEntities(
-      renderToStaticMarkup(createElement(WebinarLanding, { config: NULL_TIME_CONFIG })),
+      renderToStaticMarkup(createElement(WebinarLanding, { config: NULL_TIME_CONFIG, now: new Date("2026-12-15T12:00:00Z") })),
     );
     expect(html).toContain("Time to be announced");
     expect(html).not.toContain("12:00 PM Eastern");
@@ -147,7 +156,7 @@ describe("WebinarPage render", () => {
 
   it("renders the configured timeLabel when provided", () => {
     const html = decodeEntities(
-      renderToStaticMarkup(createElement(WebinarLanding, { config: SET_TIME_CONFIG })),
+      renderToStaticMarkup(createElement(WebinarLanding, { config: SET_TIME_CONFIG, now: new Date("2026-12-15T12:00:00Z") })),
     );
     expect(html).toContain("12:00 PM Eastern");
     expect(html).not.toContain("Time to be announced");
