@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import styles from "@/app/tv/tv.module.css";
 import { TV_EPISODES, TV_SEASON, TV_SERIES, TV_SERIES_PICTURE, type TvEpisode } from "@/content/tv/financialTomfoolery";
 import { attachStream, preloadStreamPlayer, type StreamHandle } from "@/components/tv/attachStream";
+import { TvFooter, TvHeader } from "@/components/tv/TvChrome";
 import { ChevronIcon, InfoIcon, PauseIcon, PlayIcon, ThumbIcon } from "@/components/tv/TvIcons";
 import {
   readTvStatsResponse,
@@ -15,7 +16,7 @@ import {
   type TvStats,
 } from "@/lib/tv/engagement";
 import { TV_EPISODE_SLUGS, tvChapterIndexAt, tvClock, tvEpisodeBySlug, tvNewestEpisode } from "@/lib/tv/episodes";
-import { isTvHost, tvHref } from "@/lib/tv/host";
+import { isTvHost, tvHref, tvSeriesHref } from "@/lib/tv/host";
 import {
   readTvPositions,
   readTvViewedAt,
@@ -96,7 +97,6 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
   const [mineMap, setMineMap] = useState<Record<string, 1 | -1>>({});
 
   const detailsRef = useRef<HTMLDialogElement>(null);
-  const seriesRef = useRef<HTMLDialogElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const heroVideoRef = useRef<HTMLVideoElement>(null);
   const stream = useRef<{ slug: string; handle: StreamHandle } | null>(null);
@@ -198,7 +198,6 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
   /** Opens an episode's details box. Never starts playback. */
   const openDetails = useCallback(
     (next: string) => {
-      if (seriesRef.current?.open) seriesRef.current.close();
       if (slugRef.current !== next) {
         if (slugRef.current) {
           const video = videoRef.current;
@@ -291,6 +290,12 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
     setSaved(readTvPositions(TV_EPISODES));
     setUrl(null);
     playPreview();
+  };
+
+  /** Leaving for another page (the Series page): keep the spot in the episode playing now. */
+  const savePlace = () => {
+    const video = videoRef.current;
+    if (video && slugRef.current && stream.current) saveTvPosition(slugRef.current, video.ended ? 0 : video.currentTime);
   };
 
   const sendView = useCallback((viewed: string) => {
@@ -395,19 +400,7 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
 
   return (
     <div className={`${styles.tvPage} tv-page`}>
-      <header className={`${styles.header} ${styles.pad}`}>
-        <a className={styles.logo} href={tvHref(onTvHost)}>
-          Rob Booker <span>TV</span>
-        </a>
-        <nav className={styles.nav} aria-label="Main">
-          <a href={tvHref(onTvHost)} aria-current="page">
-            Home
-          </a>
-          <button type="button" onClick={() => seriesRef.current?.showModal()}>
-            Series
-          </button>
-        </nav>
-      </header>
+      <TvHeader onTvHost={onTvHost} current="home" />
 
       <main>
         <section className={`${styles.hero} ${styles.pad}`} aria-label="Featured episode">
@@ -450,9 +443,9 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
               <button type="button" className={styles.b2} onClick={() => openDetails(newest.slug)} data-tv-hero-info>
                 <InfoIcon /> Episode info
               </button>
-              <button type="button" className={styles.b2} onClick={() => seriesRef.current?.showModal()} data-tv-hero-series>
+              <a className={styles.b2} href={tvSeriesHref(onTvHost)} data-tv-hero-series>
                 Series info
-              </button>
+              </a>
             </div>
           </div>
           {previewAvailable ? (
@@ -552,12 +545,7 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
         </section>
       </main>
 
-      <footer className={`${styles.footer} ${styles.pad}`}>
-        <span className={styles.logo}>
-          Rob Booker <span>TV</span>
-        </span>
-        <span>For education only, not investment advice.</span>
-      </footer>
+      <TvFooter />
 
       <dialog
         ref={detailsRef}
@@ -654,9 +642,9 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
                 >
                   {playing ? <PauseIcon /> : <PlayIcon />} {playing ? "Pause" : "Play"}
                 </button>
-                <button type="button" className={styles.b2} onClick={() => seriesRef.current?.showModal()} data-tv-series>
+                <a className={styles.b2} href={tvSeriesHref(onTvHost)} onClick={savePlace} data-tv-series>
                   Series info
-                </button>
+                </a>
               </div>
             </div>
             <div>
@@ -680,41 +668,6 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
         ) : null}
       </dialog>
 
-      <dialog ref={seriesRef} className={`${styles.dialog} ${styles.narrow}`} aria-labelledby="tv-series-title" data-tv-series-box>
-        <button type="button" className={`${styles.close} ${styles.dialogClose}`} aria-label="Close" onClick={() => seriesRef.current?.close()}>
-          ×
-        </button>
-        <div className={styles.seriesBody}>
-          <p className={styles.kicker}>A series by {TV_SERIES.host}</p>
-          <h2 className={styles.infoTitle} id="tv-series-title">
-            {TV_SERIES.title}
-          </h2>
-          <p className={styles.soft}>{TV_SERIES.tagline}</p>
-          <p>{TV_SERIES.description}</p>
-          <h3 className={styles.chsHead}>
-            Season {TV_SEASON.number}: {TV_SEASON.title}
-          </h3>
-          <p className={styles.soft}>{TV_SEASON.description}</p>
-          <ol className={styles.epList}>
-            {TV_EPISODES.map((e) => (
-              <li key={e.slug}>
-                <button type="button" onClick={() => openDetails(e.slug)} data-tv-series-episode={e.slug}>
-                  <img src={still(e, e.posterTime, 320)} width={320} height={180} alt="" loading="lazy" />
-                  <span>
-                    <b>
-                      {e.number}. {e.title}
-                    </b>
-                    <small>
-                      {e.subject} · {e.setting} · {e.runtime}
-                      {viewsOf(e.slug) ? ` · ${viewsOf(e.slug)}` : ""}
-                    </small>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </dialog>
     </div>
   );
 }

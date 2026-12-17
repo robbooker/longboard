@@ -5,7 +5,7 @@ vi.mock("@/lib/supabase/middleware", () => ({
   updateSession: vi.fn(async () => ({ user: null, hasProfile: false, supabaseResponse: null })),
 }));
 
-import { isTvHost, tvHostRoute, tvHref, TV_ROBOTS_TXT } from "@/lib/tv/host";
+import { isTvHost, tvHostRoute, tvHref, tvSeriesHref, TV_ROBOTS_TXT } from "@/lib/tv/host";
 import { middleware, config } from "@/middleware";
 import { updateSession } from "@/lib/supabase/middleware";
 
@@ -19,6 +19,9 @@ describe("Rob Booker TV host routing", () => {
 
   it("turns the short addresses into the /tv pages", () => {
     expect(tvHostRoute("/")).toEqual({ kind: "rewrite", pathname: "/tv" });
+    expect(tvHostRoute("/series")).toEqual({ kind: "rewrite", pathname: "/tv/series" });
+    expect(tvHostRoute("/series/")).toEqual({ kind: "rewrite", pathname: "/tv/series" });
+    expect(tvHostRoute("/series/x")).toEqual({ kind: "redirect", location: "https://chat.robbooker.com/series/x" });
     expect(tvHostRoute("/e/jacob-little")).toEqual({ kind: "rewrite", pathname: "/tv/e/jacob-little" });
     expect(tvHostRoute("/e/jacob-little/")).toEqual({ kind: "rewrite", pathname: "/tv/e/jacob-little" });
     // Any well-formed slug goes to the episode page, which answers 404 for an unknown one.
@@ -39,6 +42,7 @@ describe("Rob Booker TV host routing", () => {
   it("sends the long /tv addresses to the short ones, and everything else to the chat's domain", () => {
     expect(tvHostRoute("/tv", "?a=1")).toEqual({ kind: "redirect", location: "/?a=1" });
     expect(tvHostRoute("/tv/e/jesse-livermore")).toEqual({ kind: "redirect", location: "/e/jesse-livermore" });
+    expect(tvHostRoute("/tv/series", "?a=1")).toEqual({ kind: "redirect", location: "/series?a=1" });
     expect(tvHostRoute("/chat", "?room=main")).toEqual({ kind: "redirect", location: "https://chat.robbooker.com/chat?room=main" });
     expect(tvHostRoute("/chat/login")).toEqual({ kind: "redirect", location: "https://chat.robbooker.com/chat/login" });
     expect(tvHostRoute("/admin/members")).toEqual({ kind: "redirect", location: "https://chat.robbooker.com/admin/members" });
@@ -50,6 +54,8 @@ describe("Rob Booker TV host routing", () => {
     expect(tvHref(true, "jacob-little")).toBe("/e/jacob-little");
     expect(tvHref(false)).toBe("/tv");
     expect(tvHref(false, "jacob-little")).toBe("/tv/e/jacob-little");
+    expect(tvSeriesHref(true)).toBe("/series");
+    expect(tvSeriesHref(false)).toBe("/tv/series");
   });
 });
 
@@ -61,6 +67,11 @@ describe("middleware on tv.robbooker.com", () => {
     vi.mocked(updateSession).mockClear();
     const home = await middleware(req("/"));
     expect(home.headers.get("x-middleware-rewrite")).toBe("https://tv.robbooker.com/tv");
+    const series = await middleware(req("/series"));
+    expect(series.headers.get("x-middleware-rewrite")).toBe("https://tv.robbooker.com/tv/series");
+    const longSeries = await middleware(req("/tv/series"));
+    expect(longSeries.status).toBe(307);
+    expect(longSeries.headers.get("location")).toBe("https://tv.robbooker.com/series");
     const ep = await middleware(req("/e/jacob-little?t=1"));
     expect(ep.headers.get("x-middleware-rewrite")).toBe("https://tv.robbooker.com/tv/e/jacob-little?t=1");
     const chat = await middleware(req("/chat"));
@@ -80,6 +91,8 @@ describe("middleware on tv.robbooker.com", () => {
   it("members only (TV_AUDIENCE=members): every page goes to the same place on chat.robbooker.com/tv", async () => {
     expect(tvHostRoute("/", "?x=1", "members")).toEqual({ kind: "redirect", location: "https://chat.robbooker.com/tv?x=1" });
     expect(tvHostRoute("/e/jacob-little", "", "members")).toEqual({ kind: "redirect", location: "https://chat.robbooker.com/tv/e/jacob-little" });
+    expect(tvHostRoute("/series", "", "members")).toEqual({ kind: "redirect", location: "https://chat.robbooker.com/tv/series" });
+    expect(tvHostRoute("/tv/series", "", "members")).toEqual({ kind: "redirect", location: "https://chat.robbooker.com/tv/series" });
     expect(tvHostRoute("/tv/e/jacob-little", "", "members")).toEqual({ kind: "redirect", location: "https://chat.robbooker.com/tv/e/jacob-little" });
     expect(tvHostRoute("/chat", "", "members")).toEqual({ kind: "redirect", location: "https://chat.robbooker.com/chat" });
     expect(tvHostRoute("/_next/static/x.js", "", "members")).toEqual({ kind: "pass" });
@@ -93,6 +106,8 @@ describe("middleware on tv.robbooker.com", () => {
       expect(home.headers.get("location")).toBe("https://chat.robbooker.com/tv");
       const ep = await middleware(req("/e/jesse-livermore"));
       expect(ep.headers.get("location")).toBe("https://chat.robbooker.com/tv/e/jesse-livermore");
+      const series = await middleware(req("/series?x=1"));
+      expect(series.headers.get("location")).toBe("https://chat.robbooker.com/tv/series?x=1");
       expect(updateSession).not.toHaveBeenCalled();
     } finally {
       if (before === undefined) delete process.env.TV_AUDIENCE;
