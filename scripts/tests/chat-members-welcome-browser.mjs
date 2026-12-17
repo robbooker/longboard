@@ -5,7 +5,7 @@
 //  - a signed $1 lifetime purchase sends exactly one "Welcome to the Booker Stock Club!" email with
 //    one button to https://chat.robbooker.com/join/club/welcome?t=...; a resend of the event sends none;
 //  - opening the link doesn't use it; its "Open the club chat" button signs in, the chat name is
-//    filled in from Stripe, and the buyer lands in the Gainers room;
+//    filled in from Stripe, and the buyer lands in the Booker Stock Club room;
 //  - the same link again says it was used and "Email me a new link" sends a fresh one;
 //  - the thank-you page (/join/club?session_id=...) waits for the purchase, then signs a second
 //    buyer in with one tap and nothing typed; the same session later only offers the code sign-in;
@@ -48,7 +48,7 @@ const pickNameAndGo = async page => {
   await page.waitForSelector('#join-name', { timeout: 20000 });
   const prefilled = await page.$eval('#join-name', e => e.value);
   await Promise.all([page.waitForNavigation({ timeout: 90000 }), page.click('button[type="submit"]')]);
-  assert.match(page.url(), /\/chat\?room=gainers$/, page.url());
+  assert.match(page.url(), /\/chat\?room=club$/, page.url());
   const status = await page.evaluate(async () => (await fetch('/api/chat/gainers/table')).status);
   assert.equal(status, 200, 'the Gainers Table opens');
   return prefilled;

@@ -5,8 +5,8 @@ import styles from "./JoinClub.module.css";
 
 type State = "ready" | "name" | "used" | "expired" | "invalid" | "unavailable" | "sent" | "longboard" | "no_access";
 
-const GAINERS = "/chat?room=gainers";
-const LONGBOARD = `/login?next=${encodeURIComponent(GAINERS)}`;
+const CLUB = "/chat?room=club";
+const LONGBOARD = `/login?next=${encodeURIComponent(CLUB)}`;
 const RESEND_MESSAGES: Record<string, string> = {
   too_many_links: "We've sent a few links already. Please check your inbox (and spam), or try again in an hour.",
   email_unavailable: "We couldn't send the email just now. Please try again in a minute.",
@@ -41,7 +41,7 @@ export default function ClubWelcome({
       });
       const body = await response.json().catch(() => ({}));
       if (response.ok) {
-        if (!body.needsName) return window.location.assign(body.next ?? GAINERS);
+        if (!body.needsName) return window.location.assign(body.next ?? CLUB);
         setName(typeof body.name === "string" ? body.name : "");
         return setState("name");
       }
@@ -90,7 +90,7 @@ export default function ClubWelcome({
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) return setError(typeof body.error === "string" ? body.error : "Something went wrong. Please try again.");
-      window.location.assign(GAINERS);
+      window.location.assign(CLUB);
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
@@ -141,7 +141,7 @@ export default function ClubWelcome({
               <label className={styles.label} htmlFor="join-name">Chat name</label>
               <input id="join-name" className={styles.input} autoComplete="nickname" minLength={2} maxLength={28} required value={name} onChange={(e) => setName(e.target.value)} />
               <button className={styles.button} type="submit" disabled={busy || name.trim().length < 2}>
-                {busy ? "Saving…" : "Go to the Gainers room"}
+                {busy ? "Saving…" : "Go to the Booker Stock Club room"}
               </button>
             </form>
           )}

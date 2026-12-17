@@ -169,11 +169,11 @@ describe("the welcome email", () => {
     expect(clubMembershipItems({ TRADING_DESK_AUDIENCE: "members" })).toEqual([CLUB_ROOM_ITEM, ...open]);
   });
   it("for a Longboard account says the club is on it and links to the Longboard sign-in", () => {
-    const mail = welcomeEmail("longboard", "https://chat.robbooker.com/login?next=%2Fchat%3Froom%3Dgainers", null);
+    const mail = welcomeEmail("longboard", "https://chat.robbooker.com/login?next=%2Fchat%3Froom%3Dclub", null);
     expect(mail.html).toContain(">Sign in with your Rob Booker account</a>");
     expect(mail.text).toMatch(/now on your Rob Booker account/);
     expect(mail.text).toContain("sign in with your Rob Booker account as you always do, using this email address.");
-    expect(mail.text).toContain("Sign in with your Rob Booker account: https://chat.robbooker.com/login?next=%2Fchat%3Froom%3Dgainers");
+    expect(mail.text).toContain("Sign in with your Rob Booker account: https://chat.robbooker.com/login?next=%2Fchat%3Froom%3Dclub");
     expect(mail.text).not.toMatch(/welcome\?t=/);
     // No one-time link for this variant, so no seven-day line and no "No password needed".
     expect(mail.text).not.toContain("seven days");
@@ -212,7 +212,7 @@ describe("sending", () => {
     w.longboard.add("lb@example.test");
     expect(await deliverWelcome(w.store, person.id, "first", deps())).toBe("sent");
     expect(w.tokens).toHaveLength(0);
-    expect(outbox[0].text).toContain("https://chat.robbooker.com/login?next=%2Fchat%3Froom%3Dgainers");
+    expect(outbox[0].text).toContain("https://chat.robbooker.com/login?next=%2Fchat%3Froom%3Dclub");
     expect(mem.people[0]).toMatchObject({ welcome_status: "sent", welcome_kind: "longboard" });
   });
   it("a failed send is recorded, retried once after two minutes, then left for an admin", async () => {

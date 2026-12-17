@@ -159,7 +159,7 @@ describe("the webhook's welcome", () => {
     m.w.longboard.add("bea@example.test");
     await deliver(event("checkout.session.completed", checkout()));
     expect(outbox).toHaveLength(1);
-    expect(outbox[0].text).toContain("https://chat.robbooker.com/login?next=%2Fchat%3Froom%3Dgainers");
+    expect(outbox[0].text).toContain("https://chat.robbooker.com/login?next=%2Fchat%3Froom%3Dclub");
     expect(outbox[0].html).toContain(">Sign in with your Rob Booker account</a>");
     expect(m.w.tokens).toHaveLength(0);
     expect(bea()).toMatchObject({ welcome_status: "sent", welcome_kind: "longboard" });
@@ -187,7 +187,7 @@ describe("the welcome link", () => {
     for (let i = 0; i < 3; i++) expect(await page(t)).toMatchObject({ initialState: "ready", token: t });
     expect(m.w.tokens[0].consumed_at).toBeNull();
     const first = await post(redeem, "/api/members/join/welcome", { t });
-    expect(first).toMatchObject({ status: 200, body: { ok: true, needsName: true, name: "Bea Buyer", next: "/chat?room=gainers" } });
+    expect(first).toMatchObject({ status: 200, body: { ok: true, needsName: true, name: "Bea Buyer", next: "/chat?room=club" } });
     expect(first.cookie).toMatch(/^lb-chat-session=/);
     expect(bea().chat_account_id).toBeTruthy();
     expect(m.w.sessions).toHaveLength(1);
@@ -206,8 +206,8 @@ describe("the welcome link", () => {
   });
   it("a signed-in club member opening it goes to the room, leaving it unused", async () => {
     const t = await welcomed();
-    m.chatUser = { ok: true, access: { member: ["gainers"] }, user: { id: "x" } };
-    await expect(page(t)).rejects.toThrow("redirect:/chat?room=gainers");
+    m.chatUser = { ok: true, access: { member: ["gainers", "club-room", "reader"] }, user: { id: "x" } };
+    await expect(page(t)).rejects.toThrow("redirect:/chat?room=club");
     expect(m.w.tokens[0].consumed_at).toBeNull();
   });
   it("Email me a new link: works from an expired or used link, only to the purchase email, 3 an hour", async () => {
