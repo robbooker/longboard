@@ -186,7 +186,7 @@ export const TV_EPISODES: readonly TvEpisode[] = [
       "In 2000, Enron was one of the most admired companies in America. Short seller Jim Chanos wanted to know when, exactly, it earned its money. Rob explains mark-to-market accounting with a ten-year employment contract and one very unimpressed wife, follows Chanos through Enron’s annual report, and meets a chief financial officer who was occasionally on both sides of the same deal. Then Enron goes bankrupt, and Rob turns to a man who had already earned his money.",
     metaTitle: "Jim Chanos, Enron and Mark-to-Market Accounting | Rob Booker",
     metaDescription:
-      "How did Jim Chanos spot trouble at Enron? Rob Booker explains mark-to-market accounting, Andrew Fastow’s LJM deals and what the collapse cost employees.",
+      "How did Jim Chanos spot trouble at Enron? Rob Booker explains mark-to-market accounting, Andrew Fastow’s LJM deals and what the collapse cost one retired employee.",
     tags: ["Enron", "Jim Chanos", "Mark-to-market accounting", "Andrew Fastow", "Short selling", "Accounting scandals"],
     streamUid: "dabe0c1e515afdfa03151e2473fc4457",
     // The opening shot of the Enron towers at night, before the "Houston, Texas / 2000" label appears.
