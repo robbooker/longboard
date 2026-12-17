@@ -163,5 +163,18 @@ export function supabaseMemberStore(db: SupabaseClient): MemberStore {
       fail("entitlement_update", error);
       forgetAllChatSessions();
     },
+    async linkWebinarRegistration(purchaseId, registrationId) {
+      const { data: registration, error: readError } = await db
+        .from("webinar_registrations")
+        .select("id")
+        .eq("id", registrationId)
+        .maybeSingle();
+      fail("webinar_registration_read", readError);
+      if (!registration) return "unknown_registration";
+      // Only this column: the purchase's state, its updated_at and its access are left alone.
+      const { error } = await db.from("member_purchases").update({ webinar_registration_id: registrationId }).eq("id", purchaseId).is("webinar_registration_id", null);
+      fail("purchase_webinar_link", error);
+      return "linked";
+    },
   };
 }
