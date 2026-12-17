@@ -230,6 +230,33 @@ function RoomNav({
     [visibleGroups, roomCounts, mentionCounts, allowedRooms],
   );
   const roomHref = (slug: ChatRoom) => `/chat?room=${slug}${popout ? "&popout=1" : ""}`;
+  // #644: the Calendar of Events sits at the top, right under What's New and above FAQ, for everyone
+  // who has it; it leaves the Pages list so it shows once.
+  const calendarPage = pages?.find((page) => page.kind === "webinar-calendar") ?? null;
+  const listedPages = calendarPage ? (pages ?? []).filter((page) => page.id !== calendarPage.id) : (pages ?? []);
+  const renderPageRow = (page: ChatPage) => (
+    <a
+      key={page.id}
+      href={`/chat?page=${encodeURIComponent(page.slug)}`}
+      onClick={(event) => {
+        event.preventDefault();
+        if (navigationBusy) return;
+        if (openPageId !== page.id) saveSnapshot();
+        setSearchOpen(false);
+        onOpenPage(page.id);
+      }}
+      aria-current={openPageId === page.id ? "page" : undefined}
+      data-chat-page={page.slug}
+    >
+      <span
+        className={styles.roomMark}
+        aria-hidden="true"
+        data-initials={pageInitials(page.name)}
+        style={{ background: chatAvatarColor(`page:${page.slug}`) }}
+      />
+      <span className={styles.roomRowText}>{page.name}</span>
+    </a>
+  );
   // A phone's list shows each room's unsent draft, read when the list opens.
   const [drafts, setDrafts] = useState<Partial<Record<ChatRoom, string>>>({});
   useLayoutEffect(() => {
@@ -544,6 +571,7 @@ function RoomNav({
           <>
             {allowedRooms.includes(SIDEBAR_TOP_ROOM) &&
               renderRoomRow({ slug: SIDEBAR_TOP_ROOM, label: WHATS_NEW_LABEL, locked: false })}
+            {calendarPage && renderPageRow(calendarPage)}
             {showFaq && (
               <a
                 href={`/chat?page=${FAQ_CHAT_PAGE}`}
@@ -680,30 +708,7 @@ function RoomNav({
               )}
             </FoldHeading>
           </div>
-          {!folded.has("pages") &&
-            pages.map((page) => (
-              <a
-                key={page.id}
-                href={`/chat?page=${encodeURIComponent(page.slug)}`}
-                onClick={(event) => {
-                  event.preventDefault();
-                  if (navigationBusy) return;
-                  if (openPageId !== page.id) saveSnapshot();
-                  setSearchOpen(false);
-                  onOpenPage(page.id);
-                }}
-                aria-current={openPageId === page.id ? "page" : undefined}
-                data-chat-page={page.slug}
-              >
-                <span
-                  className={styles.roomMark}
-                  aria-hidden="true"
-                  data-initials={pageInitials(page.name)}
-                  style={{ background: chatAvatarColor(`page:${page.slug}`) }}
-                />
-                <span className={styles.roomRowText}>{page.name}</span>
-              </a>
-            ))}
+          {!folded.has("pages") && listedPages.map(renderPageRow)}
           {!folded.has("pages") &&
             pageSuggestions.map((page) => (
               <a

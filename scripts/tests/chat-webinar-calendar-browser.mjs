@@ -406,6 +406,21 @@ try {
     (el) => el.textContent?.trim(),
   );
   assert.equal(sidebarEntryText, 'Calendar of Events', 'Pages sidebar lists built-in "Calendar of Events"');
+  // #644: Calendar of Events sits right under What's New and right above FAQ, once.
+  const topOrder = await bobPage.$eval('nav[aria-label="Chat rooms"]', (nav) => {
+    const rows = [...nav.querySelectorAll('a')];
+    const at = (test) => rows.findIndex(test);
+    return {
+      whatsNew: at((a) => (a.getAttribute('href') || '').includes('room=whats-new')),
+      calendar: at((a) => a.getAttribute('data-chat-page') === 'calendar-of-events'),
+      faq: at((a) => a.hasAttribute('data-chat-faq')),
+      calendarRows: rows.filter((a) => a.getAttribute('data-chat-page') === 'calendar-of-events').length,
+    };
+  });
+  assert.ok(topOrder.whatsNew >= 0 && topOrder.faq >= 0, `What's New and FAQ rows present: ${JSON.stringify(topOrder)}`);
+  assert.equal(topOrder.calendar, topOrder.whatsNew + 1, `Calendar right under What's New: ${JSON.stringify(topOrder)}`);
+  assert.equal(topOrder.faq, topOrder.calendar + 1, `FAQ right under Calendar: ${JSON.stringify(topOrder)}`);
+  assert.equal(topOrder.calendarRows, 1, 'Calendar of Events shows once in the sidebar');
 
   await bobPage.waitForSelector('header[data-dm="false"] button[aria-label="Chat settings"]', { timeout: 60000 });
   await bobPage.waitForFunction(
