@@ -47,7 +47,7 @@ const shots = process.env.CHAT_SHOT_DIR;
 if (shots) await mkdir(shots, { recursive: true });
 const realStream = process.env.TV_TEST_REAL_STREAM === '1';
 const step = (name) => console.log(`STEP ${name}`);
-const SLUGS = ['isaac-le-maire', 'jacob-little', 'jesse-livermore'];
+const SLUGS = ['isaac-le-maire', 'jacob-little', 'jesse-livermore', 'enron'];
 const SERIES_TITLE = 'A Brief History of Financial Tomfoolery';
 
 const control = async (path, body = {}) => {
@@ -93,7 +93,7 @@ const hostGet = (path) =>
   const home = await hostGet('/');
   assert.equal(home.status, 200, 'tv host: / is the TV');
   assert.match(home.body, /aria-label="RBTV, Rob Booker TV home"[^>]*>RB<span[^>]*>TV<\/span>/, 'tv host: / shows the TV header (RBTV logo)');
-  assert.match(home.body, /property="og:image" content="https:\/\/customer-sviw2kuatq9gzfo3\.cloudflarestream\.com\/267d879ff8d15abf7520ea57a2bc1839\/thumbnails\/thumbnail\.jpg\?time=20s&amp;width=1280"/, 'tv host: home share picture is the Episode 3 hero frame (20 s)');
+  assert.match(home.body, /property="og:image" content="https:\/\/customer-sviw2kuatq9gzfo3\.cloudflarestream\.com\/dabe0c1e515afdfa03151e2473fc4457\/thumbnails\/thumbnail\.jpg\?time=1s&amp;width=1280"/, 'tv host: home share picture is the Episode 4 hero frame (1 s)');
   const ep = await hostGet('/e/jacob-little');
   assert.equal(ep.status, 200, 'tv host: /e/<slug> is the episode page');
   assert.match(ep.body, /Jacob Little and the Erie Railroad Short Squeeze \| Rob Booker/, 'tv host: episode title tag');
@@ -220,10 +220,10 @@ const page = await open(1280, 800);
 const res = await page.goto(`${base}/tv`, { waitUntil: 'domcontentloaded' });
 assert.equal(res.status(), 200);
 await hydrated(page);
-assert.equal(await page.$eval('h1', (h) => h.textContent), 'The Man Who Was Asked to Stop', 'hero: newest episode');
+assert.equal(await page.$eval('h1', (h) => h.textContent), 'The Company Has No Clothes', 'hero: newest episode');
 // Episode 3's hero still is its 20 s frame (full-frame street scene), not the 704 s card picture.
-assert.match(await page.$eval('section[aria-label="Featured episode"] > img', (i) => i.getAttribute('src')), /267d879ff8d15abf7520ea57a2bc1839\/thumbnails\/thumbnail\.jpg\?time=20s&width=1280$/, 'hero: 20 s still');
-assert.match(await page.$eval('video[data-tv-preview]', (v) => v.getAttribute('poster')), /\?time=20s&width=1280$/, 'hero video poster: 20 s still');
+assert.match(await page.$eval('section[aria-label="Featured episode"] > img', (i) => i.getAttribute('src')), /dabe0c1e515afdfa03151e2473fc4457\/thumbnails\/thumbnail\.jpg\?time=1s&width=1280$/, 'hero: 1 s still');
+assert.match(await page.$eval('video[data-tv-preview]', (v) => v.getAttribute('poster')), /\?time=1s&width=1280$/, 'hero video poster: 1 s still');
 assert.match(await page.$eval('a[data-episode="jesse-livermore"] img', (i) => i.getAttribute('src')), /\?time=704s&width=640$/, 'Episode 3 card keeps the 704 s picture');
 await page.waitForFunction(() => document.querySelector('[data-tv-views="isaac-le-maire"]')?.textContent === '1,234 views');
 // The page's first request (the stats) gave this browser its viewer, before any view or like.
@@ -231,7 +231,7 @@ assert((await page.cookies(`${base}/api/tv/stats`)).some((c) => c.name === 'rbtv
 assert.equal((await sql('select count(*)::int as n from tv_viewers'))[0].n, 2, 'one new viewer row (plus the seed)');
 assert.equal(await page.$eval('[data-tv-views="jacob-little"]', (p) => p.textContent), '2 views');
 assert.equal(await page.$eval('[data-tv-views="jesse-livermore"]', (p) => p.textContent), '0 views');
-assert.equal(await page.$$eval('[data-tv-chapter]', (b) => b.length), 5 + 7 + 8, 'a chapter card for every chapter');
+assert.equal(await page.$$eval('[data-tv-chapter]', (b) => b.length), 5 + 7 + 8 + 9, 'a chapter card for every chapter');
 assert.equal(await page.$$eval('section[aria-label="Continue watching"]', (s) => s.length), 0, 'nothing to continue yet');
 assert.equal(await page.$eval('footer', (f) => f.textContent.includes('For education only, not investment advice.')), true);
 assert.equal(await page.evaluate(() => /More rows we could add|Member/.test(document.body.innerText)), false, 'mock-up extras are gone');
@@ -342,7 +342,7 @@ assert.equal(await page.$eval('header [data-tv-logo]', (a) => [a.textContent, a.
 
 step('hero Episode info: no autoplay');
 await page.click('[data-tv-hero-info]');
-await detailsOpen(page, 'jesse-livermore');
+await detailsOpen(page, 'enron');
 assert.equal((await videoState(page)).paused, true, 'Episode info: no autoplay');
 await page.keyboard.press('Escape');
 await page.waitForFunction(() => !document.querySelector('dialog[data-tv-details]')?.open);
@@ -382,7 +382,7 @@ assert.deepEqual((await api('/api/tv/view', { slug: 'jesse-livermore' })).json, 
 assert.deepEqual((await api('/api/tv/view', { slug: 'jesse-livermore' })).json, { counted: false, views: 1 }, 'second view in 6 hours does not');
 const stats = (await api('/api/tv/stats')).json;
 assert.deepEqual(stats, {
-  episodes: { 'isaac-le-maire': { views: 1234, likes: 0 }, 'jacob-little': { views: 2, likes: 1 }, 'jesse-livermore': { views: 1, likes: 0 } },
+  episodes: { 'isaac-le-maire': { views: 1234, likes: 0 }, 'jacob-little': { views: 2, likes: 1 }, 'jesse-livermore': { views: 1, likes: 0 }, enron: { views: 0, likes: 0 } },
   mine: { 'jacob-little': 1 },
 }, 'stats: views, likes, my reaction; no dislike totals');
 const cross = await fetch(`${base}/api/tv/view`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' }, body: '{"slug":"jacob-little"}' });

@@ -65,7 +65,7 @@ export const TV_SEASON: TvSeason = {
   number: 1,
   title: "Short Selling",
   description:
-    "What happens when you sell something you don’t own? In Season One, Rob follows three short sellers from the Amsterdam spice trade to the crash of 1929. Each man has a plan. Unfortunately, so does the person on the other side of the trade.",
+    "What happens when you sell something you don’t own? In Season One, Rob follows short sellers from the Amsterdam spice trade to the collapse of Enron. Each one has a plan. Unfortunately, so does the person on the other side of the trade.",
 };
 
 export const TV_EPISODES: readonly TvEpisode[] = [
@@ -168,6 +168,40 @@ export const TV_EPISODES: readonly TvEpisode[] = [
       { start: 470, title: "The crash of 1929" },
       { start: 532, title: "The $100 million question" },
       { start: 674, title: "Taking the money out" },
+    ],
+  },
+  {
+    id: "S01E04",
+    number: 4,
+    title: "The Company Has No Clothes",
+    slug: "enron",
+    subject: "Jim Chanos and Enron",
+    setting: "Houston, 2000–2001",
+    runtime: "6:20",
+    durationSeconds: 380,
+    duration: "PT6M20S",
+    shortDescription:
+      "Enron found a way to make money that skipped the tedious part: actually making it. Then a short seller read the annual report.",
+    description:
+      "In 2000, Enron was one of the most admired companies in America. Short seller Jim Chanos wanted to know when, exactly, it earned its money. Rob explains mark-to-market accounting with a ten-year employment contract and one very unimpressed wife, follows Chanos through Enron’s annual report, and meets a chief financial officer who was occasionally on both sides of the same deal. Then Enron goes bankrupt, and Rob turns to a man who had already earned his money.",
+    metaTitle: "Jim Chanos, Enron and Mark-to-Market Accounting | Rob Booker",
+    metaDescription:
+      "How did Jim Chanos spot trouble at Enron? Rob Booker explains mark-to-market accounting, Andrew Fastow’s LJM deals and what the collapse cost employees.",
+    tags: ["Enron", "Jim Chanos", "Mark-to-market accounting", "Andrew Fastow", "Short selling", "Accounting scandals"],
+    streamUid: "dabe0c1e515afdfa03151e2473fc4457",
+    // The opening shot of the Enron towers at night, before the "Houston, Texas / 2000" label appears.
+    posterTime: 1,
+    heroTime: 1,
+    chapters: [
+      { start: 0, title: "The most admired company in America" },
+      { start: 46, title: "A question about timing" },
+      { start: 68, title: "An exceptionally good Monday" },
+      { start: 104, title: "Mark-to-market accounting" },
+      { start: 155, title: "Reading the 10-K" },
+      { start: 193, title: "Andrew Fastow meets Andrew Fastow" },
+      { start: 256, title: "Right, and still losing" },
+      { start: 279, title: "The correction" },
+      { start: 320, title: "Charles Prestwood" },
     ],
   },
 ];
