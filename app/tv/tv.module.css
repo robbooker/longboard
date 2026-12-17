@@ -8,7 +8,8 @@
   --tv-soft: #b9b29f;
   --tv-gold: #c9a961;
   --tv-red: #a5402d;
-  --tv-display: var(--tv-serif), "Bodoni Moda", Didot, "Bodoni 72", Georgia, serif;
+  --tv-display: var(--tv-fraunces), Fraunces, Georgia, serif;
+  --tv-logo: var(--tv-serif), "Bodoni Moda", Didot, "Bodoni 72", Georgia, serif;
   --tv-text: var(--tv-sans), Inter, system-ui, sans-serif;
   color-scheme: dark;
   min-height: 100vh;
@@ -62,7 +63,7 @@
   background: linear-gradient(#121613e6, #12161300);
 }
 .logo {
-  font: 600 26px/1 var(--tv-display);
+  font: 600 26px/1 var(--tv-logo);
   letter-spacing: 0.01em;
   text-decoration: none;
   white-space: nowrap;
@@ -116,7 +117,7 @@
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, #121613e0 0%, #1216138a 34%, #12161300 62%),
+  background: linear-gradient(90deg, #121613e0 0%, #1216138c 50%, #1216131a 100%),
     linear-gradient(0deg, var(--tv-bg) 0%, #12161300 28%);
 }
 .heroText {
@@ -131,7 +132,9 @@
   margin: 0 0 10px;
 }
 .h1 {
-  font: 500 clamp(40px, 5.6vw, 68px)/1.02 var(--tv-display);
+  font: 600 clamp(40px, 5.6vw, 68px)/1.02 var(--tv-display);
+  letter-spacing: -0.005em;
+  text-shadow: 0 2px 18px #0000008c;
   margin: 0 0 14px;
 }
 .meta {
@@ -151,6 +154,8 @@
 }
 .heroDesc {
   font-size: 17px;
+  font-weight: 500;
+  text-shadow: 0 1px 10px #00000080;
   max-width: 52ch;
   margin: 0 0 22px;
 }
@@ -226,7 +231,7 @@
   margin-bottom: 10px;
 }
 .h2 {
-  font: 500 clamp(22px, 2.4vw, 28px)/1.1 var(--tv-display);
+  font: 600 clamp(22px, 2.4vw, 28px)/1.1 var(--tv-display);
   margin: 0;
 }
 .rh small {
@@ -316,7 +321,7 @@
   background: var(--tv-red);
 }
 .card h3 {
-  font: 500 17px/1.25 var(--tv-display);
+  font: 600 17px/1.25 var(--tv-display);
   margin: 10px 0 2px;
 }
 .card p {
@@ -343,7 +348,7 @@
   display: block;
 }
 .seriesTitle {
-  font: 500 clamp(30px, 4vw, 46px)/1.05 var(--tv-display);
+  font: 600 clamp(30px, 4vw, 46px)/1.05 var(--tv-display);
   margin: 0 0 14px;
 }
 .series p {
@@ -502,7 +507,7 @@
   padding: 24px clamp(16px, 3vw, 36px) 32px;
 }
 .infoTitle {
-  font: 500 clamp(26px, 3vw, 36px)/1.1 var(--tv-display);
+  font: 600 clamp(26px, 3vw, 36px)/1.1 var(--tv-display);
   margin: 0 0 8px;
 }
 .info p {
@@ -587,10 +592,10 @@
   font-size: 14px;
 }
 .chs span {
-  font: 500 16px/1.3 var(--tv-display);
+  font: 600 16px/1.3 var(--tv-display);
 }
 .chsHead {
-  font: 500 18px/1.2 var(--tv-display);
+  font: 600 18px/1.2 var(--tv-display);
   margin: 0 0 6px;
   color: var(--tv-soft);
 }
@@ -633,7 +638,7 @@
 }
 .epList b {
   display: block;
-  font: 500 clamp(18px, 1.8vw, 21px)/1.25 var(--tv-display);
+  font: 600 clamp(18px, 1.8vw, 21px)/1.25 var(--tv-display);
   margin-bottom: 2px;
 }
 .epList small {
@@ -719,7 +724,7 @@
 }
 .subDone {
   margin: 0;
-  font: 500 clamp(20px, 2vw, 24px)/1.3 var(--tv-display);
+  font: 600 clamp(20px, 2vw, 24px)/1.3 var(--tv-display);
   color: var(--tv-gold);
 }
 .hp {
