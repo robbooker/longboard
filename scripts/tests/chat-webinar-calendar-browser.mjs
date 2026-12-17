@@ -955,7 +955,7 @@ try {
     await sleep(300);
     await bobPage.screenshot({ path: `${shots}/six-card-calendar.png` });
   }
-  // A reload keeps the card (the layout was saved).
+  // A reload keeps the card (this fixture has no card layout table, so it comes back from the browser copy).
   await bobPage.reload({ waitUntil: 'domcontentloaded' });
   await bobPage.waitForSelector(`${sixCard}[data-card-type="app"] [data-card-calendar] [data-webinar-calendar="ready"] [data-calendar-room="club"]`, { timeout: 60000 });
   await bobCtx.close();
