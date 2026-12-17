@@ -442,6 +442,27 @@ export function matchRegistrationBoughtAt(
 }
 
 /**
+ * What the summary counts as a briefing purchase (Liz, 12-17): only purchases on or after the
+ * premiere (and after this person registered), so test and pre-launch purchases stay out of the
+ * conversion numbers. The per-person list still shows every matched purchase.
+ */
+export function briefingBoughtAt(
+  row: { id?: string | null; email: string; created_at: string },
+  premiereIso: string | null | undefined,
+  purchases: PurchaseTimeMap,
+): string | null {
+  const premiereMs = premiereIso ? Date.parse(premiereIso) : Number.NaN;
+  if (!premiereIso || !Number.isFinite(premiereMs)) return matchRegistrationBoughtAt(row, row.created_at, purchases);
+  const since = Date.parse(row.created_at) > premiereMs ? row.created_at : premiereIso;
+  const byEmail = matchBoughtAt(row.email, since, purchases);
+  const linkedTimes = row.id ? purchases.get(registrationPurchaseKey(row.id)) : undefined;
+  const linkedList = typeof linkedTimes === "string" ? [linkedTimes] : (linkedTimes ?? []);
+  const linked = earliestTime(linkedList.filter((iso) => Date.parse(iso) >= premiereMs));
+  if (!byEmail || !linked) return byEmail ?? linked;
+  return Date.parse(linked) < Date.parse(byEmail) ? linked : byEmail;
+}
+
+/**
  * The offer point in seconds, or null when it is not set (null, not a number, or <= 0).
  * With no offer point, "reached the offer" cannot be told and is reported as unknown.
  */
@@ -514,7 +535,7 @@ export function summarizeWebinar(
     const didClick = Boolean(row.offer_clicked_at);
     if (didClick) clickedOffer += 1;
 
-    const didBuy = matchRegistrationBoughtAt(row, row.created_at, purchases) !== null;
+    const didBuy = briefingBoughtAt(row, options.premiereIso, purchases) !== null;
     if (didBuy) bought += 1;
 
     const dayKey = toEasternDateKey(row.created_at);

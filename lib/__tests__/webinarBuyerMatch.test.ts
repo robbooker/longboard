@@ -138,6 +138,18 @@ describe("bought = same email OR linked through checkout", () => {
     expect(summarizeWebinar([reg], purchases, { offerAtSeconds: OFFER_AT }).totals.bought).toBe(1);
     expect(summarizeWebinar([reg], new Map(), { offerAtSeconds: OFFER_AT }).totals.bought).toBe(0);
     expect(buildAdminRows([reg], purchases)[0].boughtAt).toBe("2026-12-18T18:00:00Z");
+
+    // Liz 12-17: with the premiere known, the summary leaves out test and pre-launch purchases
+    // (linked or same-email); the per-person list still shows them.
+    const PREMIERE = "2026-12-18T17:00:00Z";
+    const early = linked(REG, "2026-12-17T17:59:00Z");
+    expect(summarizeWebinar([reg], early, { offerAtSeconds: OFFER_AT, premiereIso: PREMIERE }).totals.bought).toBe(0);
+    expect(summarizeWebinar([reg], purchases, { offerAtSeconds: OFFER_AT, premiereIso: PREMIERE }).totals.bought).toBe(1);
+    expect(buildAdminRows([reg], early)[0].boughtAt).toBe("2026-12-17T17:59:00Z");
+    const byEmailEarly: Map<string, string[]> = new Map([["registered@example.test", ["2026-12-15T10:00:00Z"]]]);
+    expect(summarizeWebinar([reg], byEmailEarly, { offerAtSeconds: OFFER_AT, premiereIso: PREMIERE }).totals.bought).toBe(0);
+    const byEmailLate: Map<string, string[]> = new Map([["registered@example.test", ["2026-12-15T10:00:00Z", "2026-12-19T10:00:00Z"]]]);
+    expect(summarizeWebinar([reg], byEmailLate, { offerAtSeconds: OFFER_AT, premiereIso: PREMIERE }).totals.bought).toBe(1);
   });
 });
 
