@@ -136,9 +136,9 @@ export const TV_EPISODES: readonly TvEpisode[] = [
     slug: "jesse-livermore",
     subject: "Jesse Livermore",
     setting: "Boston and New York, 1890s–1940",
-    runtime: "12:16",
-    durationSeconds: 736,
-    duration: "PT12M16S",
+    runtime: "13:20",
+    durationSeconds: 800,
+    duration: "PT13M20S",
     shortDescription:
       "During the Panic of 1907, a banker reportedly asked Jesse Livermore to stop selling stocks. For the good of the country.",
     description:
@@ -155,19 +155,19 @@ export const TV_EPISODES: readonly TvEpisode[] = [
       "Franklin D. Roosevelt",
     ],
     contentNote: "Brief, non-graphic mention of suicide.",
-    streamUid: "52a9c75a7fb2ddfc4127d9fc11f97c1a",
-    posterTime: 640,
-    // The 640 s frame has a cream side panel; the hero uses the full-frame Lower Broadway 1902 street scene.
+    streamUid: "267d879ff8d15abf7520ea57a2bc1839",
+    posterTime: 704,
+    // The 704 s frame has a cream side panel; the hero uses the full-frame Lower Broadway 1902 street scene.
     heroTime: 20,
     chapters: [
       { start: 0, title: "The Panic of 1907" },
       { start: 54, title: "The Boy Plunger" },
       { start: 93, title: "The bucket shops" },
-      { start: 162, title: "Slippage" },
-      { start: 310, title: "Asked to stop" },
-      { start: 422, title: "The crash of 1929" },
-      { start: 484, title: "The $100 million question" },
-      { start: 610, title: "Taking the money out" },
+      { start: 175, title: "Slippage" },
+      { start: 354, title: "Asked to stop" },
+      { start: 470, title: "The crash of 1929" },
+      { start: 532, title: "The $100 million question" },
+      { start: 674, title: "Taking the money out" },
     ],
   },
 ];
