@@ -1,8 +1,21 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/members/welcome";
 import { offerThresholdSeconds, type PurchaseTimeMap } from "@/lib/webinar/adminStats";
-import { WEBINAR_FOLLOWUPS, WEBINAR_FOLLOWUP_MAX_PER_PERSON, type WebinarFollowupDefinition } from "@/lib/webinar/followups";
-import { WEBINAR_EMAIL_FROM_NAME, WEBINAR_EMAIL_RISK_LINE, buildWebinarTokenUrl, escapeHtml, renderWebinarEmailHtml } from "@/lib/webinar/register";
+import {
+  FOLLOWUP_CLICKED_OFFER_EXTRA,
+  FOLLOWUP_MAX_PER_DAY,
+  FOLLOWUP_QUIET_END_HOUR_ET,
+  FOLLOWUP_QUIET_START_HOUR_ET,
+  FOLLOWUP_SEND_WINDOW_HOURS,
+  FOLLOWUP_TRIGGER_DELAY_MINUTES,
+  FOLLOWUP_TRIGGER_VALID_HOURS,
+  FOLLOWUP_WATCHING_SKIP_MINUTES,
+  WEBINAR_FOLLOWUPS,
+  WEBINAR_FOLLOWUP_MAX_PER_PERSON,
+  type WebinarFollowupDefinition,
+} from "@/lib/webinar/followups";
+import { offerUrlForRegistration } from "@/lib/webinar/offerLink";
+import { WEBINAR_EMAIL_FROM_NAME, WEBINAR_EMAIL_RISK_TEXT, buildWebinarTokenUrl, escapeHtml, renderWebinarEmailHtml } from "@/lib/webinar/register";
 import { SECOND_PAYCHECK_WEBINAR, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
 import {
   countSegments,
@@ -22,15 +35,20 @@ import { buildWebinarUnsubscribeOneClickUrl, buildWebinarUnsubscribeUrl, webinar
  */
 
 export const WEBINAR_FOLLOWUP_MAIL_TAG = "webinar-followup";
-const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
 /** An email can go out from its send time until this long after it, never later. */
-export const FOLLOWUP_SEND_WINDOW_MS = 12 * HOUR_MS;
+export const FOLLOWUP_SEND_WINDOW_MS = FOLLOWUP_SEND_WINDOW_HOURS * HOUR_MS;
 /** See lib/webinar/reminders.ts: 600 ms pause plus the request is about one send a second. */
 export const DEFAULT_FOLLOWUP_MAX_SENDS_PER_RUN = 200;
 export const DEFAULT_FOLLOWUP_PAUSE_MS = 600;
 export const DEFAULT_FOLLOWUP_MAX_RUNTIME_MS = 240_000;
-/** Anyone with watch activity this close before an email's send time (or later) is skipped for that email. */
-export const FOLLOWUP_WATCHING_SKIP_MS = 60 * 60 * 1000;
+/** Anyone with watch activity this close before a calendar email's send time (or later) is skipped for that email. */
+export const FOLLOWUP_WATCHING_SKIP_MS = FOLLOWUP_WATCHING_SKIP_MINUTES * MINUTE_MS;
+/** A group's first email goes once the person has had no watch activity for this long. */
+export const FOLLOWUP_TRIGGER_DELAY_MS = FOLLOWUP_TRIGGER_DELAY_MINUTES * MINUTE_MS;
+/** A triggered email can go out until this long after it became due. */
+export const FOLLOWUP_TRIGGER_VALID_MS = FOLLOWUP_TRIGGER_VALID_HOURS * HOUR_MS;
 /** No new send is started this close to the end of an email's window (a send can take 8 s). */
 export const FOLLOWUP_SEND_CLOSE_GUARD_MS = 30_000;
 /** Stop the run after this many failed sends in a row; the people left are tried by the next run. */
@@ -64,11 +82,17 @@ export interface FollowupPerson {
 
 export type FollowupSendStatus = "sent" | "failed";
 
-/** Registration id -> each follow-up recorded for them (key -> sent or failed). */
-export type FollowupReceived = ReadonlyMap<string, ReadonlyMap<string, FollowupSendStatus>>;
+/** One recorded follow-up for one person: sent or failed, and when it was claimed (null when unknown). */
+export interface FollowupSendRecord {
+  status: FollowupSendStatus;
+  sentAtMs: number | null;
+}
+
+/** Registration id -> each follow-up recorded for them (key -> record). */
+export type FollowupReceived = ReadonlyMap<string, ReadonlyMap<string, FollowupSendRecord>>;
 
 /** One recorded follow-up row. A row with no status counts as sent (the table's default). */
-export type FollowupReceivedRow = { registrationId: string; emailKey: string; status?: FollowupSendStatus };
+export type FollowupReceivedRow = { registrationId: string; emailKey: string; status?: FollowupSendStatus; sentAt?: string | null };
 
 export interface WebinarFollowupStore {
   loadPeople(webinarSlug: string): Promise<FollowupPerson[]>;
@@ -80,7 +104,7 @@ export interface WebinarFollowupStore {
 }
 
 export interface RunWebinarFollowupsDeps {
-  config?: Pick<WebinarConfig, "slug" | "title" | "startsAtIso">;
+  config?: Pick<WebinarConfig, "slug" | "title" | "startsAtIso" | "closesAtIso">;
   definitions?: readonly WebinarFollowupDefinition[];
   offerAtSeconds: number | null | undefined;
   offerUrl: string | null | undefined;
@@ -104,24 +128,35 @@ export interface WebinarFollowupEmailResult {
   sent: number;
   failed: number;
   remaining: number;
+  /** Of `due`, how many were triggered (a group's first email after its calendar time). */
+  triggered: number;
   /** Why a live run sent none of it (a dry run reports it too, but still counts). */
   refused: FollowupBlockReason | null;
-  /** People who would have got it but were watching within the hour before its send time (or since): skipped for good. */
+  /** Calendar emails: people who would have got it but were watching within the hour before its send time (or since): skipped for good. */
   skippedWatching: number;
+  /** People due it now but held until 8 AM Eastern (quiet hours). */
+  heldQuietHours: number;
+  /** People who would get it but have had the most follow-ups (the per-person limit). */
+  heldLimit: number;
+  /** People who would get it but already had a follow-up today (Eastern). */
+  heldToday: number;
 }
 
 export type WebinarFollowupStop = "no_start_time" | "unsubscribe_not_configured" | "rate_limited" | "failures" | "budget" | null;
 
 export interface WebinarFollowupsRunResult {
+  /** Emails that can be due now: calendar emails in their window, and first emails that can be triggered. */
   open: string[];
   offerTimeSet: boolean;
+  /** True when it is quiet hours in Eastern time: nothing is sent. */
+  quietHours: boolean;
   segments: WebinarSegmentCounts | null;
   flaggedSkipped: number;
   alreadyMembers: number;
   unsubscribed: number;
   /** The most non-deadline follow-ups one person can get (WEBINAR_FOLLOWUP_MAX_PER_PERSON). */
   maxPerPerson: number;
-  /** People who have already been sent that many, so get no more (except the deadline email). */
+  /** People who have already been sent that many, so get no more (except the deadline email and the clicked-offer extra). */
   atLimit: number;
   emails: WebinarFollowupEmailResult[];
   due: number;
@@ -130,7 +165,7 @@ export interface WebinarFollowupsRunResult {
   remaining: number;
   /** People due an email a live run would not send (draft, offer time, offer link). */
   refused: number;
-  /** People who stopped qualifying during the run (bought or unsubscribed). */
+  /** People who stopped qualifying during the run (bought, unsubscribed, watched, quiet hours began). */
   dropped: number;
   stopped: WebinarFollowupStop;
   /** Plain-words notes for whoever reads the answer. */
@@ -164,16 +199,6 @@ export function isDraftFollowup(definition: FollowupCopy): boolean {
   return words.some((text) => NOT_READY_RE.test(text));
 }
 
-/**
- * Buyer emails (their groups include "bought") are a separate track from sales emails for the
- * "never an older email after a newer one" check only. The current plan has no buyer emails; the
- * track is kept so one could be added without a sales email stopping it. The per-day and
- * per-person limits apply to every follow-up on both tracks.
- */
-export function isBuyerFollowup(definition: Pick<WebinarFollowupDefinition, "segments">): boolean {
-  return definition.segments.includes("bought");
-}
-
 /** True when an email goes to reached_offer or left_early but not both: it needs the offer time. */
 export function followupNeedsOfferTime(definition: Pick<WebinarFollowupDefinition, "segments">): boolean {
   return definition.segments.includes("reached_offer") !== definition.segments.includes("left_early");
@@ -190,12 +215,14 @@ export function followupBlockReason(
   return null;
 }
 
+/** A calendar email's window: from its send time for FOLLOWUP_SEND_WINDOW_HOURS. */
 export function getFollowupWindow(definition: Pick<WebinarFollowupDefinition, "sendAtIso">): { opensAtMs: number; closesAtMs: number } | null {
   const opensAtMs = Date.parse(definition.sendAtIso);
   if (!Number.isFinite(opensAtMs)) return null;
   return { opensAtMs, closesAtMs: opensAtMs + FOLLOWUP_SEND_WINDOW_MS };
 }
 
+/** The calendar state of an email (a first email can still be triggered after its window closes: see followupCanBeDue). */
 export function getFollowupState(definition: Pick<WebinarFollowupDefinition, "sendAtIso">, now: Date): FollowupState {
   const window = getFollowupWindow(definition);
   const nowMs = now.getTime();
@@ -203,16 +230,51 @@ export function getFollowupState(definition: Pick<WebinarFollowupDefinition, "se
   return nowMs < window.opensAtMs ? "upcoming" : "open";
 }
 
+/** True when the briefing has closed (config.closesAtIso): no follow-up is sent from then on. */
+function briefingClosedAt(config: Pick<WebinarConfig, "closesAtIso"> | undefined, nowMs: number): boolean {
+  const closeMs = config?.closesAtIso ? Date.parse(config.closesAtIso) : Number.NaN;
+  return Number.isFinite(closeMs) && nowMs >= closeMs;
+}
+
+/**
+ * True when this email can be due for someone right now: a calendar email inside its window, or
+ * a group's first email any time after its calendar time (until the briefing closes).
+ */
+export function followupCanBeDue(
+  definition: Pick<WebinarFollowupDefinition, "sendAtIso" | "trigger">,
+  now: Date,
+  config?: Pick<WebinarConfig, "closesAtIso">,
+): boolean {
+  if (briefingClosedAt(config, now.getTime())) return false;
+  const state = getFollowupState(definition, now);
+  if (state === "open") return true;
+  return Boolean(definition.trigger) && state === "closed" && Number.isFinite(Date.parse(definition.sendAtIso));
+}
+
 export function getFollowupDefinition(key: string, definitions: readonly WebinarFollowupDefinition[] = WEBINAR_FOLLOWUPS): WebinarFollowupDefinition | null {
   return definitions.find((d) => d.key === key) ?? null;
 }
 
 const EASTERN_DATE_FMT = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
+const EASTERN_HOUR_FMT = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" });
 
-/** The Eastern calendar day (YYYY-MM-DD) an email belongs to: the date of its send time in New York. */
+/** The Eastern calendar day (YYYY-MM-DD) of a moment. */
+export function easternDayOf(ms: number): string {
+  return EASTERN_DATE_FMT.format(new Date(ms));
+}
+
+/** The Eastern calendar day (YYYY-MM-DD) an email is scheduled for: the date of its send time in New York. */
 export function followupEasternDay(definition: Pick<WebinarFollowupDefinition, "sendAtIso">): string | null {
   const ms = Date.parse(definition.sendAtIso);
-  return Number.isFinite(ms) ? EASTERN_DATE_FMT.format(new Date(ms)) : null;
+  return Number.isFinite(ms) ? easternDayOf(ms) : null;
+}
+
+/** True from 9 PM until 8 AM Eastern (FOLLOWUP_QUIET_START_HOUR_ET / FOLLOWUP_QUIET_END_HOUR_ET). */
+export function isFollowupQuietHours(nowMs: number): boolean {
+  const hour = Number(EASTERN_HOUR_FMT.format(new Date(nowMs))) % 24;
+  return FOLLOWUP_QUIET_START_HOUR_ET > FOLLOWUP_QUIET_END_HOUR_ET
+    ? hour >= FOLLOWUP_QUIET_START_HOUR_ET || hour < FOLLOWUP_QUIET_END_HOUR_ET
+    : hour >= FOLLOWUP_QUIET_START_HOUR_ET && hour < FOLLOWUP_QUIET_END_HOUR_ET;
 }
 
 /**
@@ -221,15 +283,32 @@ export function followupEasternDay(definition: Pick<WebinarFollowupDefinition, "
  * in the definitions counts (safer to count it).
  */
 export function sentFollowupCount(
-  got: ReadonlyMap<string, FollowupSendStatus> | undefined,
+  got: ReadonlyMap<string, FollowupSendRecord> | undefined,
   definitions: readonly WebinarFollowupDefinition[] = WEBINAR_FOLLOWUPS,
 ): number {
   if (!got) return 0;
   let n = 0;
-  for (const [key, status] of got) {
-    if (status === "failed") continue;
+  for (const [key, record] of got) {
+    if (record.status === "failed") continue;
     if (definitions.find((d) => d.key === key)?.deadline) continue;
     n += 1;
+  }
+  return n;
+}
+
+/** How many follow-ups this person was really sent on this Eastern day (by the time each went; deadline included). */
+export function sentFollowupsOnDay(
+  got: ReadonlyMap<string, FollowupSendRecord> | undefined,
+  day: string,
+  definitions: readonly WebinarFollowupDefinition[] = WEBINAR_FOLLOWUPS,
+): number {
+  if (!got) return 0;
+  let n = 0;
+  for (const [key, record] of got) {
+    if (record.status === "failed") continue;
+    // A record without a time (none from the table: sent_at is never empty) falls back to the scheduled day.
+    const sentDay = record.sentAtMs !== null ? easternDayOf(record.sentAtMs) : followupEasternDay(definitions.find((d) => d.key === key) ?? { sendAtIso: "" });
+    if (sentDay === day) n += 1;
   }
   return n;
 }
@@ -255,10 +334,10 @@ export function lastWatchActivityMs(person: Pick<FollowupPerson, "first_watched_
 }
 
 /**
- * True when this person was watching close to this email's send time: any watch activity at or
- * after (send time minus 60 minutes). They are skipped for this email for good, not sent it
- * later: the rule is tied to the scheduled send time, so it gives the same answer all through the
- * 12-hour window (watch activity only moves forward).
+ * Calendar emails: true when this person was watching close to this email's send time: any watch
+ * activity at or after (send time minus 60 minutes). They are skipped for this email for good,
+ * not sent it later: the rule is tied to the scheduled send time, so it gives the same answer all
+ * through the window (watch activity only moves forward).
  */
 export function skippedForWatching(
   person: Pick<FollowupPerson, "first_watched_at" | "last_watched_at" | "offer_clicked_at">,
@@ -270,106 +349,204 @@ export function skippedForWatching(
 }
 
 /**
- * May this person get this email (ignoring whether it is open now)? Their segment must be one it
- * goes to, they must not have unsubscribed, have signed up by its send time, and not have it.
- * Limits (real sends only, failed ones do not count):
- *  - at most WEBINAR_FOLLOWUP_MAX_PER_PERSON non-deadline follow-ups, whatever groups they moved
- *    through; the deadline email is outside this limit;
- *  - at most one follow-up per Eastern calendar day (the day of each email's send time),
- *    deadline email included.
- * Never an older email after a newer one: on the same track (buyer or sales), an email they
- * already have a record of (sent or failed) with the same or a later send time blocks it.
- * Anyone watching within the hour before its send time (or since) is skipped for it
- * (skippedForWatching); `ignoreWatching` leaves that out, to count how many were skipped for it.
+ * A group's first email: when it becomes due for this person, the later of its calendar time and
+ * one hour after their last watch activity.
  */
-export function personQualifiesForFollowup(
+export function triggerDueAtMs(
+  person: Pick<FollowupPerson, "first_watched_at" | "last_watched_at" | "offer_clicked_at">,
+  definition: Pick<WebinarFollowupDefinition, "sendAtIso">,
+): number {
+  const sendMs = Date.parse(definition.sendAtIso);
+  const activity = lastWatchActivityMs(person);
+  return activity === null ? sendMs : Math.max(sendMs, activity + FOLLOWUP_TRIGGER_DELAY_MS);
+}
+
+/** Why a person does not get an email right now (or "due" when they do). */
+export type FollowupDecision =
+  | { due: true; triggered: boolean }
+  | { due: false; reason: FollowupHoldReason };
+
+export type FollowupHoldReason =
+  /** Not in a group this email goes to (or skipped entirely: flagged, member before the start). */
+  | "not_for_group"
+  | "unsubscribed"
+  /** Already has a record of it (sent or failed): each email at most once. */
+  | "has_it"
+  | "signed_up_later"
+  | "upcoming"
+  /** Calendar email past its window, or a triggered email past FOLLOWUP_TRIGGER_VALID_HOURS. */
+  | "closed"
+  /** Calendar email: watching within the hour before its send time (or since): skipped for good. */
+  | "watching"
+  /** Triggered email: still watching (or stopped less than an hour ago). */
+  | "waiting_inactive"
+  /** A group's first email after a later email of the same group already went. */
+  | "superseded"
+  | "limit"
+  | "today"
+  | "deadline_day"
+  | "quiet_hours"
+  | "briefing_closed";
+
+/**
+ * May this person get this email at `nowMs`? Pure. Checks in this order: group, unsubscribed,
+ * already had it, timing (calendar window and sign-up time, or the trigger), watching, the
+ * per-person limit, the per-day limit, the deadline day, quiet hours. See lib/webinar/followups.ts.
+ * `ignoreWatching` leaves out the watching rule (to count how many were skipped for it).
+ */
+export function decideFollowup(
   person: Pick<FollowupPerson, "id" | "created_at" | "unsubscribed_at" | "first_watched_at" | "last_watched_at" | "offer_clicked_at">,
   segment: WebinarSegment | null,
   definition: WebinarFollowupDefinition,
   received: FollowupReceived,
   definitions: readonly WebinarFollowupDefinition[],
-  options: { ignoreWatching?: boolean } = {},
-): boolean {
-  if (segment === null || !definition.segments.includes(segment)) return false;
-  if (person.unsubscribed_at) return false;
-  if (!options.ignoreWatching && skippedForWatching(person, definition)) return false;
-  const createdMs = Date.parse(person.created_at);
-  const sendMs = Date.parse(definition.sendAtIso);
-  if (!Number.isFinite(createdMs) || !Number.isFinite(sendMs) || createdMs > sendMs) return false;
+  nowMs: number,
+  options: { ignoreWatching?: boolean; config?: Pick<WebinarConfig, "closesAtIso"> } = {},
+): FollowupDecision {
+  const hold = (reason: FollowupHoldReason): FollowupDecision => ({ due: false, reason });
+  if (segment === null || !definition.segments.includes(segment)) return hold("not_for_group");
+  if (person.unsubscribed_at) return hold("unsubscribed");
   const got = received.get(person.id);
-  if (!got) return true;
-  if (got.has(definition.key)) return false;
-  if (!definition.deadline && sentFollowupCount(got, definitions) >= WEBINAR_FOLLOWUP_MAX_PER_PERSON) return false;
-  const day = followupEasternDay(definition);
-  for (const [key, status] of got) {
-    const other = definitions.find((d) => d.key === key);
-    if (!other) continue;
-    if (status !== "failed" && followupEasternDay(other) === day) return false;
-    if (isBuyerFollowup(other) !== isBuyerFollowup(definition)) continue;
-    if (Date.parse(other.sendAtIso) >= sendMs) return false;
+  if (got?.has(definition.key)) return hold("has_it");
+  const sendMs = Date.parse(definition.sendAtIso);
+  if (!Number.isFinite(sendMs)) return hold("closed");
+  if (briefingClosedAt(options.config, nowMs)) return hold("briefing_closed");
+
+  let triggered = false;
+  if (definition.trigger) {
+    if (nowMs < sendMs) return hold("upcoming");
+    const dueAt = triggerDueAtMs(person, definition);
+    if (nowMs < dueAt) return hold("waiting_inactive");
+    if (nowMs >= dueAt + FOLLOWUP_TRIGGER_VALID_MS) return hold("closed");
+    triggered = dueAt > sendMs || nowMs >= sendMs + FOLLOWUP_SEND_WINDOW_MS;
+    for (const [key, record] of got ?? []) {
+      if (record.status === "failed") continue;
+      const other = definitions.find((d) => d.key === key);
+      if (other && !other.deadline && other.segments.includes(segment) && Date.parse(other.sendAtIso) > sendMs) return hold("superseded");
+    }
+  } else {
+    const createdMs = Date.parse(person.created_at);
+    if (!Number.isFinite(createdMs) || createdMs > sendMs) return hold("signed_up_later");
+    if (nowMs < sendMs) return hold("upcoming");
+    if (nowMs >= sendMs + FOLLOWUP_SEND_WINDOW_MS) return hold("closed");
+    if (!options.ignoreWatching && skippedForWatching(person, definition)) return hold("watching");
   }
-  return true;
+
+  if (!definition.deadline) {
+    const limit = WEBINAR_FOLLOWUP_MAX_PER_PERSON + (definition.overCapOnce ? FOLLOWUP_CLICKED_OFFER_EXTRA : 0);
+    if (sentFollowupCount(got, definitions) >= limit) return hold("limit");
+  }
+  const today = easternDayOf(nowMs);
+  if (sentFollowupsOnDay(got, today, definitions) >= FOLLOWUP_MAX_PER_DAY) return hold("today");
+  if (!definition.deadline) {
+    for (const other of definitions) {
+      if (!other.deadline || other.key === definition.key || !other.segments.includes(segment) || got?.has(other.key)) continue;
+      const otherMs = Date.parse(other.sendAtIso);
+      if (followupEasternDay(other) === today && nowMs < otherMs + FOLLOWUP_SEND_WINDOW_MS) return hold("deadline_day");
+    }
+  }
+  if (isFollowupQuietHours(nowMs)) return hold("quiet_hours");
+  return { due: true, triggered };
 }
 
-/** People who would qualify for this email but are skipped for it because they were watching. */
-export function countSkippedForWatching(
+/** The one email this person should get now, or null. The deadline email first, then the group's first email, then the newest. */
+export function chooseFollowupForPerson(
+  person: FollowupPerson,
+  context: WebinarSegmentContext,
+  received: FollowupReceived,
+  candidates: readonly WebinarFollowupDefinition[],
+  definitions: readonly WebinarFollowupDefinition[],
+  nowMs: number,
+  config?: Pick<WebinarConfig, "closesAtIso">,
+): { definition: WebinarFollowupDefinition; triggered: boolean } | null {
+  const segment = segmentForRegistration(person, context);
+  const rank = (d: WebinarFollowupDefinition) => (d.deadline ? 2 : d.trigger ? 1 : 0);
+  let best: { definition: WebinarFollowupDefinition; triggered: boolean } | null = null;
+  for (const definition of candidates) {
+    const decision = decideFollowup(person, segment, definition, received, definitions, nowMs, { config });
+    if (!decision.due) continue;
+    if (
+      !best ||
+      rank(definition) > rank(best.definition) ||
+      (rank(definition) === rank(best.definition) && Date.parse(definition.sendAtIso) > Date.parse(best.definition.sendAtIso))
+    ) {
+      best = { definition, triggered: decision.triggered };
+    }
+  }
+  return best;
+}
+
+/** Who gets which email now, in sign-up order. Pure. */
+export function planWebinarFollowups(
+  people: readonly FollowupPerson[],
+  context: WebinarSegmentContext,
+  received: FollowupReceived,
+  candidates: readonly WebinarFollowupDefinition[],
+  definitions: readonly WebinarFollowupDefinition[],
+  nowMs: number,
+  config?: Pick<WebinarConfig, "closesAtIso">,
+): Map<string, Array<{ person: FollowupPerson; triggered: boolean }>> {
+  const plan = new Map<string, Array<{ person: FollowupPerson; triggered: boolean }>>(candidates.map((d) => [d.key, []]));
+  for (const person of people) {
+    const chosen = chooseFollowupForPerson(person, context, received, candidates, definitions, nowMs, config);
+    if (chosen) plan.get(chosen.definition.key)?.push({ person, triggered: chosen.triggered });
+  }
+  return plan;
+}
+
+export interface FollowupHoldCounts {
+  /** Calendar emails: skipped for good for watching near the send time. */
+  skippedWatching: number;
+  heldQuietHours: number;
+  heldLimit: number;
+  heldToday: number;
+}
+
+/**
+ * For one email at `nowMs`: how many people in its groups are skipped for watching, held by quiet
+ * hours, the per-person limit, or the per-day limit. Skipped-for-watching is counted whatever the
+ * time (it is for good); the held counts are for people who would otherwise get it at `nowMs`.
+ */
+export function countFollowupHolds(
   people: readonly FollowupPerson[],
   context: WebinarSegmentContext,
   definition: WebinarFollowupDefinition,
   received: FollowupReceived,
   definitions: readonly WebinarFollowupDefinition[],
-): number {
-  let n = 0;
+  nowMs: number,
+  config?: Pick<WebinarConfig, "closesAtIso">,
+): FollowupHoldCounts {
+  const out: FollowupHoldCounts = { skippedWatching: 0, heldQuietHours: 0, heldLimit: 0, heldToday: 0 };
+  const sendMs = Date.parse(definition.sendAtIso);
   for (const person of people) {
-    if (!skippedForWatching(person, definition)) continue;
     const segment = segmentForRegistration(person, context);
-    if (personQualifiesForFollowup(person, segment, definition, received, definitions, { ignoreWatching: true })) n += 1;
+    if (segment === null || !definition.segments.includes(segment)) continue;
+    if (!definition.trigger && skippedForWatching(person, definition)) {
+      // Counted as for the moment it was skipped: in the window, without the time-of-day limits.
+      const at = Number.isFinite(sendMs) ? Math.min(Math.max(nowMs, sendMs), sendMs + FOLLOWUP_SEND_WINDOW_MS - 1) : nowMs;
+      const decision = decideFollowup(person, segment, definition, received, definitions, at, { ignoreWatching: true, config });
+      if (decision.due || ["limit", "today", "deadline_day", "quiet_hours"].includes(decision.reason)) out.skippedWatching += 1;
+      continue;
+    }
+    const decision = decideFollowup(person, segment, definition, received, definitions, nowMs, { config });
+    if (decision.due) continue;
+    if (decision.reason === "quiet_hours") out.heldQuietHours += 1;
+    else if (decision.reason === "limit") out.heldLimit += 1;
+    else if (decision.reason === "today") out.heldToday += 1;
   }
-  return n;
+  return out;
 }
 
-/** The one open email this person should get now: the newest they qualify for, or null. */
-export function chooseFollowupForPerson(
-  person: FollowupPerson,
-  context: WebinarSegmentContext,
-  received: FollowupReceived,
-  open: readonly WebinarFollowupDefinition[],
-  definitions: readonly WebinarFollowupDefinition[],
-): WebinarFollowupDefinition | null {
-  const segment = segmentForRegistration(person, context);
-  let best: WebinarFollowupDefinition | null = null;
-  for (const definition of open) {
-    if (!personQualifiesForFollowup(person, segment, definition, received, definitions)) continue;
-    if (!best || Date.parse(definition.sendAtIso) > Date.parse(best.sendAtIso)) best = definition;
-  }
-  return best;
-}
-
-/** Who gets which open email now, in sign-up order. Pure. */
-export function planWebinarFollowups(
-  people: readonly FollowupPerson[],
-  context: WebinarSegmentContext,
-  received: FollowupReceived,
-  open: readonly WebinarFollowupDefinition[],
-  definitions: readonly WebinarFollowupDefinition[],
-): Map<string, FollowupPerson[]> {
-  const plan = new Map<string, FollowupPerson[]>(open.map((d) => [d.key, []]));
-  for (const person of people) {
-    const chosen = chooseFollowupForPerson(person, context, received, open, definitions);
-    if (chosen) plan.get(chosen.key)?.push(person);
-  }
-  return plan;
-}
-
-export function toReceivedMap(rows: readonly FollowupReceivedRow[]): Map<string, Map<string, FollowupSendStatus>> {
-  const out = new Map<string, Map<string, FollowupSendStatus>>();
+export function toReceivedMap(rows: readonly FollowupReceivedRow[]): Map<string, Map<string, FollowupSendRecord>> {
+  const out = new Map<string, Map<string, FollowupSendRecord>>();
   for (const row of rows) {
     let keys = out.get(row.registrationId);
     if (!keys) {
       keys = new Map();
       out.set(row.registrationId, keys);
     }
-    keys.set(row.emailKey, row.status === "failed" ? "failed" : "sent");
+    const sentAtMs = row.sentAt ? Date.parse(row.sentAt) : Number.NaN;
+    keys.set(row.emailKey, { status: row.status === "failed" ? "failed" : "sent", sentAtMs: Number.isFinite(sentAtMs) ? sentAtMs : null });
   }
   return out;
 }
@@ -403,13 +580,18 @@ export interface BuildFollowupEmailInput {
   unsubscribeToken: string;
   config: Pick<WebinarConfig, "title">;
   offerUrl: string | null | undefined;
+  /** The registration's id: an offer button's Stripe link carries it (lib/webinar/offerLink.ts). */
+  registrationId?: string;
   siteUrl?: () => string;
 }
 
 /** One follow-up email for one person, with the unsubscribe line and List-Unsubscribe headers. */
 export function buildWebinarFollowupEmail(definition: WebinarFollowupDefinition, input: BuildFollowupEmailInput): Omit<Mail, "to"> {
   const siteUrl = input.siteUrl ?? chatUrl;
-  const buttonUrl = definition.buttonTarget === "offer" ? input.offerUrl : buildWebinarTokenUrl(input.watchToken, siteUrl);
+  // The personal link carries the email's key, so opening the page from it counts as a click on
+  // this email (lib/webinar/emailClicks.ts). The offer link is Stripe's page: it only gets the
+  // registration's id, so a buyer who pays with another email still counts as bought.
+  const buttonUrl = definition.buttonTarget === "offer" ? offerUrlForRegistration(input.offerUrl, input.registrationId) : buildWebinarTokenUrl(input.watchToken, siteUrl, definition.key);
   if (!buttonUrl) throw new Error("followup_offer_url_missing");
   const unsubscribeUrl = buildWebinarUnsubscribeUrl(input.unsubscribeToken, siteUrl);
   const oneClickUrl = buildWebinarUnsubscribeOneClickUrl(input.unsubscribeToken, siteUrl);
@@ -419,15 +601,15 @@ export function buildWebinarFollowupEmail(definition: WebinarFollowupDefinition,
   const footerText = "You're getting this because you signed up for this briefing.";
 
   const text = [
-    greeting,
-    ...body.flatMap((p) => ["", plainText(p)]),
+    ...(greeting ? [greeting, ""] : []),
+    ...body.flatMap((p, i) => (i === 0 ? [plainText(p)] : ["", plainText(p)])),
     "",
     `${definition.buttonLabel}: ${buttonUrl}`,
     ...after.flatMap((p) => ["", plainText(p)]),
     "",
     definition.signOff,
     "",
-    WEBINAR_EMAIL_RISK_LINE,
+    WEBINAR_EMAIL_RISK_TEXT,
     "",
     `${footerText} Unsubscribe: ${unsubscribeUrl}`,
   ].join("\n");
@@ -443,7 +625,8 @@ export function buildWebinarFollowupEmail(definition: WebinarFollowupDefinition,
     greeting,
     afterButtonHtml: after.map((p) => paragraphHtml(p, 12)).join("\n") || undefined,
     signOff: definition.signOff,
-    footerHtml: `<p style="margin:12px 0 0;font-size:12px;line-height:1.55;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(footerText)} <a href="${escapeHtml(unsubscribeUrl)}" style="color:#4b5651">Unsubscribe</a></p>`,
+    style: "note",
+    footerHtml: `<p style="margin:10px 0 0;font-size:11px;line-height:1.55;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(footerText)} <a href="${escapeHtml(unsubscribeUrl)}" style="color:#4b5651">Unsubscribe</a></p>`,
   });
 
   return {
@@ -501,15 +684,15 @@ export function supabaseWebinarFollowupStore(db: SupabaseClient): WebinarFollowu
         for (let offset = 0; ; offset += PAGE_SIZE) {
           const { data, error } = await db
             .from("webinar_followup_sends")
-            .select("registration_id, email_key, status")
+            .select("registration_id, email_key, status, sent_at")
             .in("registration_id", chunk)
             .order("registration_id", { ascending: true })
             .order("email_key", { ascending: true })
             .range(offset, offset + PAGE_SIZE - 1);
           if (error) throw new Error("followup_sends_read_failed");
-          const page = (data ?? []) as Array<{ registration_id: string; email_key: string; status: string | null }>;
+          const page = (data ?? []) as Array<{ registration_id: string; email_key: string; status: string | null; sent_at: string | null }>;
           for (const row of page) {
-            out.push({ registrationId: row.registration_id, emailKey: row.email_key, status: row.status === "failed" ? "failed" : "sent" });
+            out.push({ registrationId: row.registration_id, emailKey: row.email_key, status: row.status === "failed" ? "failed" : "sent", sentAt: row.sent_at ?? null });
           }
           if (page.length < PAGE_SIZE) break;
         }
@@ -545,7 +728,9 @@ const NOTE_OFFER_TIME =
 const NOTE_DRAFT = 'Emails still marked [DRAFT] or with "Placeholder" in them were not sent.';
 const NOTE_OFFER_URL = "The offer link is not set, so emails with an offer button were not sent.";
 
-/** One run: work out who gets which open email now, then (unless dry) send, paced and claimed. */
+const NOTE_QUIET = "Quiet hours (9 PM to 8 AM Eastern): nothing is sent until 8 AM.";
+
+/** One run: work out who gets which email now, then (unless dry) send, paced and claimed. */
 export async function runWebinarFollowups(deps: RunWebinarFollowupsDeps): Promise<WebinarFollowupsRunResult> {
   const config = deps.config ?? SECOND_PAYCHECK_WEBINAR;
   const definitions = deps.definitions ?? WEBINAR_FOLLOWUPS;
@@ -555,12 +740,14 @@ export async function runWebinarFollowups(deps: RunWebinarFollowupsDeps): Promis
   const dry = Boolean(deps.dry);
   const offerThreshold = offerThresholdSeconds(deps.offerAtSeconds);
   const open = definitions
-    .filter((d) => isValidFollowupKey(d.key) && getFollowupState(d, startedAt) === "open")
+    .filter((d) => isValidFollowupKey(d.key) && followupCanBeDue(d, startedAt, config))
     .sort((a, b) => Date.parse(a.sendAtIso) - Date.parse(b.sendAtIso));
+  const quietHours = isFollowupQuietHours(startedAtMs);
 
   const result: WebinarFollowupsRunResult = {
     open: open.map((d) => d.key),
     offerTimeSet: offerThreshold !== null,
+    quietHours,
     segments: null,
     flaggedSkipped: 0,
     alreadyMembers: 0,
@@ -579,6 +766,11 @@ export async function runWebinarFollowups(deps: RunWebinarFollowupsDeps): Promis
   };
 
   if (open.length === 0) return result;
+  // Quiet hours: a live run has nothing to do (a dry run still counts who is waiting).
+  if (quietHours && !dry) {
+    result.notes.push(NOTE_QUIET);
+    return result;
+  }
   const startsAtIso = config.startsAtIso;
   if (!startsAtIso) {
     result.stopped = "no_start_time";
@@ -606,7 +798,7 @@ export async function runWebinarFollowups(deps: RunWebinarFollowupsDeps): Promis
   result.unsubscribed = snapshot.people.filter((p) => p.unsubscribed_at).length;
   result.atLimit = snapshot.people.filter((p) => personAtFollowupLimit(p.id, snapshot.received, definitions)).length;
 
-  const plan = planWebinarFollowups(snapshot.people, snapshot.context, snapshot.received, open, definitions);
+  const plan = planWebinarFollowups(snapshot.people, snapshot.context, snapshot.received, open, definitions, startedAtMs, config);
   const maxPerRun = Math.max(0, deps.maxPerRun ?? DEFAULT_FOLLOWUP_MAX_SENDS_PER_RUN);
   const pauseMs = Math.max(0, deps.pauseMs ?? DEFAULT_FOLLOWUP_PAUSE_MS);
   const maxRuntimeMs = Math.max(0, deps.maxRuntimeMs ?? DEFAULT_FOLLOWUP_MAX_RUNTIME_MS);
@@ -622,8 +814,17 @@ export async function runWebinarFollowups(deps: RunWebinarFollowupsDeps): Promis
     const candidates = plan.get(definition.key) ?? [];
     const window = getFollowupWindow(definition)!;
     const refused = followupBlockReason(definition, { offerThreshold, offerUrl: deps.offerUrl });
-    const skippedWatching = countSkippedForWatching(snapshot.people, snapshot.context, definition, snapshot.received, definitions);
-    const email: WebinarFollowupEmailResult = { key: definition.key, due: candidates.length, sent: 0, failed: 0, remaining: 0, refused, skippedWatching };
+    const holds = countFollowupHolds(snapshot.people, snapshot.context, definition, snapshot.received, definitions, startedAtMs, config);
+    const email: WebinarFollowupEmailResult = {
+      key: definition.key,
+      due: candidates.length,
+      sent: 0,
+      failed: 0,
+      remaining: 0,
+      triggered: candidates.filter((c) => c.triggered).length,
+      refused,
+      ...holds,
+    };
     result.emails.push(email);
     result.due += candidates.length;
     if (refused) reasons.add(refused);
@@ -641,23 +842,20 @@ export async function runWebinarFollowups(deps: RunWebinarFollowupsDeps): Promis
 
     for (let i = 0; i < candidates.length; i++) {
       const loopNowMs = nowFn().getTime();
-      if (
-        result.stopped !== null ||
-        attempted >= maxPerRun ||
-        loopNowMs - startedAtMs >= maxRuntimeMs ||
-        loopNowMs < window.opensAtMs ||
-        loopNowMs >= window.closesAtMs - FOLLOWUP_SEND_CLOSE_GUARD_MS
-      ) {
+      // A calendar email starts no send in the last moments of its window.
+      const calendarWindowEnding = !candidates[i].triggered && loopNowMs >= window.closesAtMs - FOLLOWUP_SEND_CLOSE_GUARD_MS;
+      if (result.stopped !== null || attempted >= maxPerRun || loopNowMs - startedAtMs >= maxRuntimeMs || calendarWindowEnding) {
         if (result.stopped === null && (attempted >= maxPerRun || loopNowMs - startedAtMs >= maxRuntimeMs)) result.stopped = "budget";
         email.remaining += candidates.length - i;
         break;
       }
 
-      // Purchases and unsubscribes are read again now and then, so someone who bought or
-      // unsubscribed a minute ago is not sent a sales email.
+      // Purchases, unsubscribes and watch activity are read again now and then, so someone who
+      // bought, unsubscribed or started watching a minute ago is not sent this email.
       if (loopNowMs - snapshot.at >= FOLLOWUP_REFRESH_MS) snapshot = await load();
-      const person = snapshot.byId.get(candidates[i].id);
-      if (!person || chooseFollowupForPerson(person, snapshot.context, snapshot.received, open, definitions)?.key !== definition.key) {
+      const person = snapshot.byId.get(candidates[i].person.id);
+      const again = person ? chooseFollowupForPerson(person, snapshot.context, snapshot.received, open, definitions, loopNowMs, config) : null;
+      if (!person || again?.definition.key !== definition.key) {
         result.dropped += 1;
         continue;
       }
@@ -676,6 +874,7 @@ export async function runWebinarFollowups(deps: RunWebinarFollowupsDeps): Promis
           unsubscribeToken,
           config,
           offerUrl: deps.offerUrl,
+          registrationId: person.id,
           siteUrl,
         });
         outcome = await mailer({ to: person.email, ...mail });
@@ -715,6 +914,7 @@ export async function runWebinarFollowups(deps: RunWebinarFollowupsDeps): Promis
     result.failed += email.failed;
     result.remaining += email.remaining;
   }
+  if (quietHours) result.notes.push(NOTE_QUIET);
   if (reasons.has("draft")) result.notes.push(NOTE_DRAFT);
   if (reasons.has("offer_time_not_set")) result.notes.push(NOTE_OFFER_TIME);
   if (reasons.has("offer_url_missing")) result.notes.push(NOTE_OFFER_URL);

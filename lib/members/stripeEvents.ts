@@ -7,7 +7,8 @@ import type { MemberProduct, MemberPurchase, MemberStore, StripeEventRecord } fr
  *
  * Events (enable exactly these on the webhook endpoint):
  *   checkout.session.completed, checkout.session.async_payment_succeeded
- *     -> the buyer (by email) and the purchase; entitlements when paid.
+ *     -> the buyer (by email) and the purchase; entitlements when paid. A client_reference_id
+ *        that is a webinar registration's id links the purchase to it (never affects access).
  *   customer.subscription.created / updated / deleted
  *     -> status and billing period; access follows them.
  *   invoice.paid            -> a renewal: the period moves on, access is extended.
@@ -237,7 +238,39 @@ async function checkoutCompleted(event: StripeLike, s: Obj, deps: Deps): Promise
     } else fields.status = "active"; // paid checkout; the subscription events will correct it
   }
   const purchase = await save(deps, existing, fields, person.id, kind, event.livemode === true);
-  return syncEntitlements(deps, purchase);
+  const outcome = await syncEntitlements(deps, purchase);
+  await linkWebinarRegistration(event, purchase, s.client_reference_id, deps);
+  return outcome;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * The webinar registration a checkout came from: the briefing's offer link carries the
+ * registration's id as client_reference_id. Recorded on the purchase so a buyer who paid with
+ * another email still counts as bought (lib/webinar/adminStats.ts). Runs after access is granted
+ * and never throws: a missing, malformed or unknown id is ignored (logged without the value), and
+ * a failure here changes neither the grant nor the webhook's answer. A retry finds the link made.
+ */
+async function linkWebinarRegistration(event: StripeLike, purchase: MemberPurchase, value: unknown, deps: Deps): Promise<void> {
+  const ref = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (!ref) return;
+  if (!UUID_RE.test(ref)) {
+    console.warn(`stripe webhook ${event.id}: client_reference_id is not a registration id, ignored`);
+    return;
+  }
+  if (purchase.webinar_registration_id === ref) return;
+  if (purchase.webinar_registration_id) {
+    console.warn(`stripe webhook ${event.id}: purchase already linked to another registration, kept`);
+    return;
+  }
+  if (!deps.store.linkWebinarRegistration) return;
+  try {
+    if ((await deps.store.linkWebinarRegistration(purchase.id, ref)) === "unknown_registration")
+      console.warn(`stripe webhook ${event.id}: client_reference_id matches no webinar registration, ignored`);
+  } catch (error) {
+    console.error(`stripe webhook ${event.id}: webinar registration link failed: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
+  }
 }
 
 /** The purchase row for a subscription, made from Stripe when its checkout hasn't arrived yet. */

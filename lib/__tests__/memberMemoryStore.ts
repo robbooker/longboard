@@ -3,6 +3,8 @@ import type { MemberEntitlement, MemberPerson, MemberProduct, MemberPurchase, Me
 
 /** #384 tests: the members tables in memory, with the same uniqueness rules as the migration. */
 export function memoryMemberStore() {
+  /** Webinar registration ids that exist (linkWebinarRegistration only links to these). */
+  const webinarRegistrations = new Set<string>();
   const events = new Map<string, { type: string; processed: boolean; error?: string; outcome?: string; attempts: number }>();
   const people: MemberPerson[] = [];
   const purchases: MemberPurchase[] = [];
@@ -84,6 +86,15 @@ export function memoryMemberStore() {
     async updateEntitlement(id, patch) {
       Object.assign(entitlements.find((e) => e.id === id)!, patch);
     },
+    async linkWebinarRegistration(purchaseId, registrationId) {
+      if (store.failNext === "linkWebinarRegistration") {
+        store.failNext = undefined;
+        throw new Error("purchase_webinar_link: connection reset");
+      }
+      if (!webinarRegistrations.has(registrationId)) return "unknown_registration";
+      purchases.find((p) => p.id === purchaseId)!.webinar_registration_id = registrationId;
+      return "linked";
+    },
   };
   /** Active keys of an email at a moment, the way member_email_entitlements decides. */
   const activeKeys = (email: string, at = new Date()) => {
@@ -97,5 +108,5 @@ export function memoryMemberStore() {
       ),
     ].sort();
   };
-  return { store, events, people, purchases, entitlements, products, stripeIds, activeKeys };
+  return { store, events, people, purchases, entitlements, products, stripeIds, activeKeys, webinarRegistrations };
 }

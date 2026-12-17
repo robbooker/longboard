@@ -10,6 +10,7 @@ import {
   SECOND_PAYCHECK_MEDIA,
   type WebinarMediaConfig,
 } from "@/lib/webinar/secondPaycheckMedia";
+import { offerUrlForRegistration } from "@/lib/webinar/offerLink";
 import {
   AUTO_RESUME_COOLDOWN_MS,
   BUFFER_SHOW_DELAY_MS,
@@ -125,6 +126,34 @@ export const PROGRESS_LIMITER_MAX_KEYS = 5_000;
 export const WATCH_IP_RATE_WINDOW_MS = 60_000;
 export const WATCH_IP_RATE_LIMIT = 60;
 export const WATCH_IP_LIMITER_MAX_KEYS = 5_000;
+/**
+ * Watch time: each saved progress adds the seconds since the previous save, at most this many
+ * (the page saves every 30 s while the main video plays, and once on pause or leaving). Wall
+ * clock, not position, so skipping ahead adds nothing and a long pause adds at most this much.
+ */
+export const WATCH_SECONDS_PER_SAVE_CAP = 30;
+/** A page opening is a new visit when nothing (no opening, no watching) happened this long before it. */
+export const WATCH_VISIT_GAP_SECONDS = 30 * 60;
+/** Cookie that carries "this opening came from the link in email <key>" from the email link to the page. */
+export const WATCH_EMAIL_COOKIE_NAME = "wb_from_email";
+export const WATCH_EMAIL_COOKIE_MAX_AGE_SECONDS = 60 * 60;
+const EMAIL_KEY_RE = /^[a-z0-9_]{1,60}$/;
+
+export function isValidEmailKey(value: unknown): value is string {
+  return typeof value === "string" && EMAIL_KEY_RE.test(value);
+}
+
+/**
+ * Seconds of real playing one progress save stands for: the time since the previous save (the
+ * last saved watch time), capped at WATCH_SECONDS_PER_SAVE_CAP. The very first save has no
+ * previous one: the position itself (the player cannot skip ahead past what was watched), capped.
+ */
+export function watchSecondsForSave(lastWatchedAtIso: string | null, nowMs: number, positionSeconds: number): number {
+  const lastMs = lastWatchedAtIso ? Date.parse(lastWatchedAtIso) : Number.NaN;
+  const raw = Number.isFinite(lastMs) ? (nowMs - lastMs) / 1000 : positionSeconds;
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
+  return Math.min(WATCH_SECONDS_PER_SAVE_CAP, Math.floor(raw));
+}
 
 export function isValidWatchToken(value: unknown): value is string {
   return typeof value === "string" && WATCH_TOKEN_RE.test(value);
@@ -275,6 +304,11 @@ export interface WebinarWatchStore {
   findByToken(webinarSlug: string, watchToken: string): Promise<WatchRegistrationRecord | null>;
   recordProgress(id: string, positionSeconds: number, nowIso: string): Promise<void>;
   recordOfferClick(id: string, nowIso: string): Promise<void>;
+  /** Watch statistics (lib/webinar/followups v2). Optional so older test stores still work; failures never block watching. */
+  addWatchSeconds?(id: string, seconds: number): Promise<void>;
+  recordPageOpen?(id: string, nowIso: string): Promise<void>;
+  /** First click on an email's link (unique per person and email); a repeat changes nothing. */
+  recordEmailClick?(id: string, emailKey: string, nowIso: string): Promise<void>;
 }
 
 type WatchDbRow = {
@@ -354,6 +388,27 @@ export function supabaseWebinarWatchStore(db: SupabaseClient): WebinarWatchStore
         .is("offer_clicked_at", null);
       if (error) throw new Error("watch_offer_click_failed");
     },
+
+    async addWatchSeconds(id, seconds) {
+      const { error } = await db.rpc("webinar_add_watch_seconds", { p_registration_id: id, p_seconds: seconds });
+      if (error) throw new Error("watch_seconds_failed");
+    },
+
+    async recordPageOpen(id, nowIso) {
+      const { error } = await db.rpc("webinar_record_page_open", {
+        p_registration_id: id,
+        p_now: nowIso,
+        p_visit_gap_seconds: WATCH_VISIT_GAP_SECONDS,
+      });
+      if (error) throw new Error("watch_page_open_failed");
+    },
+
+    async recordEmailClick(id, emailKey, nowIso) {
+      const { error } = await db
+        .from("webinar_email_clicks")
+        .upsert({ registration_id: id, email_key: emailKey, clicked_at: nowIso }, { onConflict: "registration_id,email_key", ignoreDuplicates: true });
+      if (error) throw new Error("watch_email_click_failed");
+    },
   };
 }
 
@@ -386,7 +441,7 @@ function sanitizeCaptionTracks(tracks: readonly WebinarCaptionTrack[] | undefine
 
 export function buildWatchMediaPayload(
   media: WebinarMediaConfig,
-  record: Pick<WatchRegistrationRecord, "maxPositionSeconds">,
+  record: Pick<WatchRegistrationRecord, "maxPositionSeconds"> & { id?: string },
 ): WatchMediaPayload {
   return {
     introVideoUrl: safeHttpsUrl(media.introVideoUrl),
@@ -394,7 +449,9 @@ export function buildWatchMediaPayload(
     mainVideoVerticalUrl: safeHttpsUrl(media.mainVideoVerticalUrl),
     offerAtSeconds: safeNonNegativeSeconds(media.offerAtSeconds),
     offerAtSecondsVertical: safeNonNegativeSeconds(media.offerAtSecondsVertical),
-    offerUrl: safeHttpsUrl(media.offerUrl),
+    // The checkout link carries this registration's id, so a buyer who pays with another email
+    // still stops getting the follow-ups (lib/webinar/offerLink.ts).
+    offerUrl: offerUrlForRegistration(safeHttpsUrl(media.offerUrl), record.id),
     offerLabel: media.offerLabel,
     captions: sanitizeCaptionTracks(media.captions),
     resumeSeconds: Math.max(0, Math.min(MAX_WATCH_POSITION_SECONDS, record.maxPositionSeconds)),
@@ -575,6 +632,11 @@ export async function postWatchProgressReply(
     await deps.store.recordProgress(record.id, position, now.toISOString());
     // Consume the limiter slot only after the database write succeeds.
     limiter.markWritten(token);
+    // Watch time (statistics only): never fails the save.
+    const seconds = watchSecondsForSave(record.lastWatchedAt, now.getTime(), position);
+    if (seconds > 0 && deps.store.addWatchSeconds) {
+      await deps.store.addWatchSeconds(record.id, seconds).catch(() => {});
+    }
     return {
       status: 200,
       body: { ok: true, maxPositionSeconds: Math.max(record.maxPositionSeconds, position) },
@@ -614,4 +676,41 @@ export async function postWatchOfferClickReply(
   } catch {
     return { status: 503, body: { ok: false } };
   }
+}
+
+export type WatchOpenReply =
+  | { status: 401 | 410 | 503; body: { ok: false; error?: string } }
+  | { status: 200; body: { ok: true } };
+
+/**
+ * The watch page was opened with this person's link (sent by the page after it loads, so link
+ * checkers that do not run scripts count nothing). Records the opening and visit, and, when the
+ * person came from the link in an email (`emailKey`, from the email-link cookie), a click on
+ * that email. Statistics only: a failure to record is answered 200 all the same, nothing waits.
+ */
+export async function postWatchOpenReply(
+  token: string | undefined,
+  emailKey: string | undefined,
+  deps: { config?: WebinarConfig; store: WebinarWatchStore; now?: () => Date },
+): Promise<WatchOpenReply> {
+  const config = deps.config ?? SECOND_PAYCHECK_WEBINAR;
+  const now = deps.now?.() ?? new Date();
+  if (hasBriefingClosed(now, config)) return { status: 410, body: { ok: false, error: "briefing_ended" } };
+  if (!isValidWatchToken(token)) return { status: 401, body: { ok: false } };
+
+  let record: WatchRegistrationRecord | null;
+  try {
+    record = await deps.store.findByToken(config.slug, token);
+  } catch {
+    return { status: 503, body: { ok: false } };
+  }
+  if (!record || record.flagged) return { status: 401, body: { ok: false } };
+
+  const nowIso = now.toISOString();
+  const { recordPageOpen, recordEmailClick } = deps.store;
+  const jobs: Promise<void>[] = [];
+  if (recordPageOpen) jobs.push(recordPageOpen.call(deps.store, record.id, nowIso));
+  if (recordEmailClick && isValidEmailKey(emailKey)) jobs.push(recordEmailClick.call(deps.store, record.id, emailKey, nowIso));
+  await Promise.allSettled(jobs);
+  return { status: 200, body: { ok: true } };
 }

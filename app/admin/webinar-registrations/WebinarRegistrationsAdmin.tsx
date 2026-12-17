@@ -8,7 +8,7 @@ import {
   type WebinarAdminClientPayload,
   type WebinarGroupStats,
 } from "@/lib/webinar/adminStats";
-import type { WebinarEmailMetricRow, WebinarEmailMetrics } from "@/lib/webinar/emailMetrics";
+import type { WebinarEmailMetricRow, WebinarEmailMetrics, WebinarFollowupLimits, WebinarPersonWatchStats } from "@/lib/webinar/emailMetrics";
 import styles from "./WebinarRegistrationsAdmin.module.css";
 
 const PAGE_BATCH_SIZE = 100;
@@ -141,6 +141,29 @@ const STATE_LABELS: Record<string, string> = {
   closed: "Closed",
 };
 
+/** "9 PM", "8 AM", "12 PM". */
+function hourLabel(hour: number): string {
+  const h = ((hour % 24) + 24) % 24;
+  return `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/** "1h 05m", "12m", "0m". */
+function formatWatchTime(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds / 60));
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  return hours > 0 ? `${hours}h ${String(minutes).padStart(2, "0")}m` : `${minutes}m`;
+}
+
+function limitsText(limits: WebinarFollowupLimits): string {
+  const extra = limits.clickedOfferExtra > 0 ? `; the clicked-offer first email may go ${limits.clickedOfferExtra} over, once` : "";
+  return (
+    `Limits: at most ${limits.maxPerPerson} follow-ups per person (plus the deadline email${extra}), even if they move between groups; ` +
+    `at most ${limits.perDay === 1 ? "one" : limits.perDay} per day (Eastern); none from ${hourLabel(limits.quietStartHourEt)} to ${hourLabel(limits.quietEndHourEt)} Eastern. ` +
+    `A group's first email also goes about ${limits.triggerDelayMinutes} minutes after someone moves up into it and stops watching.`
+  );
+}
+
 const BLOCK_LABELS: Record<string, string> = {
   draft: "Draft, held",
   offer_time_not_set: "Held: offer time not set",
@@ -204,10 +227,49 @@ function EmailsSection({ emails }: { emails: WebinarEmailMetrics | null | undefi
       </div>
 
       <p className={styles.limitLine} data-testid="followup-limit">
-        Limit: at most {fmt(emails.maxPerPerson)} follow-ups per person (plus the deadline email), even if they
-        move between groups, and at most one per day (Eastern). People who have had {fmt(emails.maxPerPerson)} (only the
-        deadline email left): {fmt(emails.atLimit)}
+        {limitsText(emails.limits)} People who have had {fmt(emails.maxPerPerson)} (only the deadline email left): {fmt(emails.atLimit)}
+        {emails.quietHoursNow ? " · Quiet hours now: nothing is sent until 8 AM." : ""}
       </p>
+
+      <div className={styles.subSection} data-testid="watch-stats">
+        <h3 className={styles.subTitle}>Briefing page</h3>
+        {emails.watchStats ? (
+          <ul className={styles.segmentList} aria-label="Briefing page numbers">
+            <li className={styles.segmentItem}>
+              <span className={styles.segmentLabel}>Opened the page</span>
+              <span className={styles.segmentCount}>{fmt(emails.watchStats.openedPage)}</span>
+            </li>
+            <li className={styles.segmentItem}>
+              <span className={styles.segmentLabel}>Opened, never played</span>
+              <span className={styles.segmentCount}>{fmt(emails.watchStats.openedNotWatched)}</span>
+            </li>
+            <li className={styles.segmentItem}>
+              <span className={styles.segmentLabel}>Page opens</span>
+              <span className={styles.segmentCount}>{fmt(emails.watchStats.pageOpens)}</span>
+            </li>
+            <li className={styles.segmentItem}>
+              <span className={styles.segmentLabel}>Came back</span>
+              <span className={styles.segmentCount}>{fmt(emails.watchStats.returnVisitors)}</span>
+            </li>
+            <li className={styles.segmentItem}>
+              <span className={styles.segmentLabel}>Return visits</span>
+              <span className={styles.segmentCount}>{fmt(emails.watchStats.returnVisits)}</span>
+            </li>
+            <li className={styles.segmentItem}>
+              <span className={styles.segmentLabel}>Watch time, everyone</span>
+              <span className={styles.segmentCount}>{formatWatchTime(emails.watchStats.watchSecondsTotal)}</span>
+            </li>
+            <li className={styles.segmentItem}>
+              <span className={styles.segmentLabel}>Average per watcher</span>
+              <span className={styles.segmentCount}>
+                {emails.watchStats.watchers > 0 ? formatWatchTime(emails.watchStats.watchSecondsTotal / emails.watchStats.watchers) : "-"}
+              </span>
+            </li>
+          </ul>
+        ) : (
+          <p className={styles.limitLine}>Page opens, visits and watch time are not available yet.</p>
+        )}
+      </div>
 
       <div className={styles.tableWrap}>
         <table className={styles.table} aria-label="Emails sent">
@@ -226,6 +288,12 @@ function EmailsSection({ emails }: { emails: WebinarEmailMetrics | null | undefi
               <th scope="col" className={styles.numCol}>
                 Would get it now
               </th>
+              <th scope="col" className={styles.numCol}>
+                Clicked
+              </th>
+              <th scope="col" className={styles.numCol}>
+                Watched after click
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -237,19 +305,43 @@ function EmailsSection({ emails }: { emails: WebinarEmailMetrics | null | undefi
                   </a>
                 </th>
                 <td className={styles.audienceCell}>{email.audience}</td>
-                <td className={styles.nowrapCell}>{formatSendTime(email.sendAtIso)}</td>
+                <td className={styles.nowrapCell}>
+                  {formatSendTime(email.sendAtIso)}
+                  {email.trigger && (
+                    <span className={styles.sendNote}>
+                      or about {emails.limits.triggerDelayMinutes} min after someone moves up into this group and stops watching
+                    </span>
+                  )}
+                </td>
                 <td className={styles.statusCell}>
                   {email.kind === "reminder" ? (
                     "-"
                   ) : (
                     <>
                       <span className={styles.nameWrap}>
-                        <span>{STATE_LABELS[email.state ?? "closed"]}</span>
+                        <span>{email.trigger && email.state === "closed" ? "Triggered only" : STATE_LABELS[email.state ?? "closed"]}</span>
+                        {email.trigger && <span className={styles.triggerPill}>Triggered</span>}
+                        {email.deadline && <span className={styles.triggerPill}>Deadline</span>}
                         {email.blocked && <span className={styles.flagPill}>{BLOCK_LABELS[email.blocked]}</span>}
                       </span>
                       {email.skippedWatching > 0 && (
                         <span className={styles.skipNote} data-testid={`skipped-watching-${email.key}`}>
                           Skipped: watching {email.skippedWatching.toLocaleString("en-US")}
+                        </span>
+                      )}
+                      {email.heldQuietHours > 0 && (
+                        <span className={styles.skipNote} data-testid={`held-quiet-${email.key}`}>
+                          Waiting: quiet hours {email.heldQuietHours.toLocaleString("en-US")}
+                        </span>
+                      )}
+                      {email.heldLimit > 0 && (
+                        <span className={styles.skipNote} data-testid={`held-limit-${email.key}`}>
+                          Held: {emails.limits.maxPerPerson}-email limit {email.heldLimit.toLocaleString("en-US")}
+                        </span>
+                      )}
+                      {email.heldToday > 0 && (
+                        <span className={styles.skipNote} data-testid={`held-today-${email.key}`}>
+                          Held: one per day {email.heldToday.toLocaleString("en-US")}
                         </span>
                       )}
                     </>
@@ -260,6 +352,8 @@ function EmailsSection({ emails }: { emails: WebinarEmailMetrics | null | undefi
                   {fmt(email.failed)}
                 </td>
                 <td className={styles.numCell}>{email.wouldGetNow === null ? "-" : fmt(email.wouldGetNow)}</td>
+                <td className={styles.numCell}>{email.clicked === null ? "-" : fmt(email.clicked)}</td>
+                <td className={styles.numCell}>{email.watchedAfterClick === null ? "-" : fmt(email.watchedAfterClick)}</td>
               </tr>
             ))}
           </tbody>
@@ -267,6 +361,17 @@ function EmailsSection({ emails }: { emails: WebinarEmailMetrics | null | undefi
       </div>
     </section>
   );
+}
+
+/** "3 opens, 2 visits", or "-" when never opened (or not available). */
+function visitsLabel(stats: WebinarPersonWatchStats | undefined): string {
+  if (!stats || stats.opens <= 0) return "-";
+  const opens = `${stats.opens.toLocaleString("en-US")} ${stats.opens === 1 ? "open" : "opens"}`;
+  return `${opens}, ${stats.visits.toLocaleString("en-US")} ${stats.visits === 1 ? "visit" : "visits"}`;
+}
+
+function watchTimeLabel(stats: WebinarPersonWatchStats | undefined): string {
+  return stats && stats.watchSeconds > 0 ? formatWatchTime(stats.watchSeconds) : "-";
 }
 
 function PersonEmails({
@@ -591,6 +696,10 @@ export default function WebinarRegistrationsAdmin({
                     </th>
                     <th scope="col">Clicked offer</th>
                     <th scope="col">Bought</th>
+                    <th scope="col">Page visits</th>
+                    <th scope="col" className={styles.numCol}>
+                      Watch time
+                    </th>
                     <th scope="col">Emails</th>
                   </tr>
                 </thead>
@@ -613,6 +722,8 @@ export default function WebinarRegistrationsAdmin({
                       </td>
                       <td>{row.offerClickedAt ? "Yes" : "-"}</td>
                       <td>{row.boughtAt ? "Yes" : "-"}</td>
+                      <td className={styles.nowrapCell}>{visitsLabel(data.emails?.personStats?.[row.id])}</td>
+                      <td className={styles.numCell}>{watchTimeLabel(data.emails?.personStats?.[row.id])}</td>
                       <td className={styles.personEmailsCell}>
                         <PersonEmails record={data.emails?.people[row.id]} labels={emailLabels} />
                       </td>

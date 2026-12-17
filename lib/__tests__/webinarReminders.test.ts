@@ -467,7 +467,8 @@ describe("webinar reminder email builders", () => {
       const mail = buildWebinarReminderEmail(key, "Liz", SECOND_PAYCHECK_WEBINAR, sampleToken, siteUrl);
       expect(mail.subject).toBe(expected[key].subject);
       expect(previewOf(key)).toBe(expected[key].preview);
-      expect(mail.text).toBe(expected[key].text);
+      // Each reminder link carries its key (?e=) so clicks are counted per reminder.
+      expect(mail.text).toBe(expected[key].text.replace(expectedLink, buildWebinarTokenUrl(sampleToken, siteUrl, key)));
     }
   });
 

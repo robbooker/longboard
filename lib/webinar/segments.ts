@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   hasReachedOffer,
   loadClubPurchaseEmails,
-  matchBoughtAt,
+  matchRegistrationBoughtAt,
   type PurchaseTimeMap,
   type WebinarRegistrationRow,
 } from "@/lib/webinar/adminStats";
@@ -11,7 +11,8 @@ import {
  * After the webinar: which group each registrant is in, by what they did. Pure, no mail and no
  * outside service. (Copied from the closed Kit branch, lb-webinar-kit, without its Kit parts.)
  *
- *   bought         a completed Booker Stock Club checkout by the same email at or after the start
+ *   bought         a completed Booker Stock Club checkout by the same email at or after the start,
+ *                  or one that came from this registration's own offer link (any email)
  *   clicked_offer  clicked the offer button, did not buy
  *   reached_offer  watched to the offer point, did not click
  *   left_early     opened the watch page, left before the offer point
@@ -39,7 +40,7 @@ export type WebinarSegmentCounts = Record<WebinarSegment, number>;
 
 export type WebinarSegmentContext = { startsAtIso: string; offerThreshold: number | null; purchases: PurchaseTimeMap };
 
-export type WebinarSegmentInput = Pick<WebinarRegistrationRow, "email" | "flagged" | "first_watched_at" | "max_position_seconds" | "offer_clicked_at">;
+export type WebinarSegmentInput = Pick<WebinarRegistrationRow, "email" | "flagged" | "first_watched_at" | "max_position_seconds" | "offer_clicked_at"> & { id?: string };
 
 /** All club purchases, before and after the start: before = already a member, after = bought. */
 const ALL_PURCHASES_SINCE = "1970-01-01T00:00:00.000Z";
@@ -74,12 +75,13 @@ export function skipReasonForRegistration(row: Pick<WebinarRegistrationRow, "ema
 /**
  * The one segment for a registration, or null when it is skipped entirely (flagged, or already
  * a club member before the start).
- * Bought = a purchase by the same email (case-insensitive) at or after the webinar start.
+ * Bought = a purchase by the same email (case-insensitive) at or after the webinar start, or a
+ * purchase linked to this registration through its offer link (client_reference_id).
  * Reached offer uses the admin page's rule (furthest position at or past the offer point).
  */
 export function segmentForRegistration(row: WebinarSegmentInput, context: WebinarSegmentContext): WebinarSegment | null {
   if (skipReasonForRegistration(row, context) !== null) return null;
-  if (matchBoughtAt(row.email, context.startsAtIso, context.purchases) !== null) return "bought";
+  if (matchRegistrationBoughtAt(row, context.startsAtIso, context.purchases) !== null) return "bought";
   if (row.offer_clicked_at) return "clicked_offer";
   if (hasReachedOffer(row.max_position_seconds, context.offerThreshold)) return "reached_offer";
   if (row.first_watched_at) return "left_early";
