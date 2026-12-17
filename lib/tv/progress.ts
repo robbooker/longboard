@@ -7,6 +7,17 @@ import type { TvEpisode } from "@/content/tv/financialTomfoolery";
 export const TV_RESUME_MIN_SECONDS = 15;
 /** Within this many seconds of the end counts as finished. */
 export const TV_RESUME_END_MARGIN = 20;
+/** Seconds of real playing (not jumps along the timeline) in one sitting before reaching the end counts as watching it. */
+export const TV_FINISH_PLAYED_SECONDS = 60;
+
+/**
+ * Whether reaching `at` (the end margin, or the end) counts as having watched the episode: only
+ * after real playing in this sitting, so a jump to the end does not mark it finished. Short
+ * episodes need a quarter of their length.
+ */
+export function tvCountsAsFinished(durationSeconds: number, at: number, playedSeconds: number): boolean {
+  return at >= durationSeconds - TV_RESUME_END_MARGIN && playedSeconds >= Math.min(TV_FINISH_PLAYED_SECONDS, durationSeconds / 4);
+}
 
 const POSITION_KEY = (slug: string) => `rbtv-pos-${slug}`;
 const LAST_KEY = "rbtv-last";
@@ -62,17 +73,15 @@ export function saveTvPosition(slug: string, seconds: number): void {
 }
 
 /**
- * Episodes this browser has watched to the end (for the home page's "Next up"). A saved spot of
- * exactly 0 also counts: the player saves 0 when an episode ends, which is how finished episodes
- * were remembered before the finished mark existed.
+ * Episodes this browser has watched to the end (for the home page's "Next up"). Only the finished
+ * mark counts: a saved spot of 0 is not proof (earlier versions also saved 0 for a play that never
+ * got going).
  */
 export function readTvFinished(episodes: readonly TvEpisode[]): string[] {
   const store = storage();
   if (!store) return [];
   try {
-    return episodes
-      .filter((episode) => store.getItem(FINISHED_KEY(episode.slug)) === "1" || store.getItem(POSITION_KEY(episode.slug)) === "0")
-      .map((episode) => episode.slug);
+    return episodes.filter((episode) => store.getItem(FINISHED_KEY(episode.slug)) === "1").map((episode) => episode.slug);
   } catch {
     return [];
   }
@@ -91,10 +100,7 @@ export function clearTvFinished(episodes: readonly TvEpisode[]): void {
   const store = storage();
   if (!store) return;
   try {
-    for (const episode of episodes) {
-      store.removeItem(FINISHED_KEY(episode.slug));
-      if (store.getItem(POSITION_KEY(episode.slug)) === "0") store.removeItem(POSITION_KEY(episode.slug));
-    }
+    for (const episode of episodes) store.removeItem(FINISHED_KEY(episode.slug));
   } catch {
     // Private browsing or a blocked store: nothing was remembered anyway.
   }

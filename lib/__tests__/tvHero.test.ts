@@ -7,7 +7,7 @@ import TvHome from "@/components/tv/TvHome";
 import { metadata } from "@/app/tv/page";
 import { TV_EPISODES, TV_SERIES, type TvEpisode } from "@/content/tv/financialTomfoolery";
 import { tvHeroAction, tvHeroActionLabel, tvSeriesTrailerStill, TV_SERIES_TRAILER } from "@/lib/tv/hero";
-import { clearTvFinished, readTvFinished, saveTvFinished, saveTvPosition } from "@/lib/tv/progress";
+import { clearTvFinished, readTvFinished, saveTvFinished, saveTvPosition, tvCountsAsFinished } from "@/lib/tv/progress";
 import { tvThumbnailUrl } from "@/lib/tv/stream";
 
 // The first three episodes (Season 1 grows: these tests hold whatever comes after them).
@@ -80,7 +80,7 @@ describe("the hero as the server sends it (a new viewer's, until the browser's p
     expect(hero).toContain("Season 1: Short Selling");
     expect(hero).toMatch(/data-tv-hero-play="true" data-tv-hero-action="start" data-tv-hero-episode="isaac-le-maire"[^>]*>.*Play Episode 1<\/button>/);
     expect(hero).toMatch(/data-tv-hero-next="start"><span>Start with<\/span> Episode 1 · The Man Who Sold Something He Didn’t Have/);
-    expect(hero).toMatch(/aria-pressed="false" aria-label="Turn sound on" data-tv-sound="true"/);
+    expect(hero).toMatch(/aria-pressed="false" aria-label="Sound" data-tv-sound="true"/);
     expect(hero).toContain(`src="${tvSeriesTrailerStill(1280).replace(/&/g, "&amp;")}"`);
     expect(hero).toMatch(/<video[^>]*loop=""[^>]*data-tv-preview/);
     expect(hero).not.toContain(ep3.title);
@@ -101,14 +101,30 @@ describe("finished episodes in this browser", () => {
     return data;
   };
 
-  it("are marked at the end, also read from a saved 0 (how older visits remembered a finish), and cleared for Watch again", () => {
+  it("come only from the finished mark (a saved 0 is not proof), and are cleared for Watch again", () => {
     const data = stubStorage();
     saveTvFinished(ep2.slug);
     saveTvPosition(ep1.slug, 0);
     saveTvPosition(ep3.slug, 100);
-    expect(readTvFinished(TV_EPISODES)).toEqual([ep1.slug, ep2.slug]);
+    expect(readTvFinished(TV_EPISODES)).toEqual([ep2.slug]);
     clearTvFinished(TV_EPISODES);
     expect(readTvFinished(TV_EPISODES)).toEqual([]);
     expect(data.get(`rbtv-pos-${ep3.slug}`)).toBe("100");
+  });
+});
+
+describe("what counts as finishing an episode", () => {
+  it("reaching the end credits after real playing, not a jump to the end", () => {
+    // Episode 3 (800 s): a minute of real playing, then into the last 20 s.
+    expect(tvCountsAsFinished(800, 780, 60)).toBe(true);
+    expect(tvCountsAsFinished(800, 800, 600)).toBe(true);
+    // Scrubbed to the end and played a few seconds there.
+    expect(tvCountsAsFinished(800, 790, 10)).toBe(false);
+    expect(tvCountsAsFinished(800, 800, 0)).toBe(false);
+    // Not near the end yet.
+    expect(tvCountsAsFinished(800, 700, 700)).toBe(false);
+    // A short episode needs a quarter of its length.
+    expect(tvCountsAsFinished(200, 190, 50)).toBe(true);
+    expect(tvCountsAsFinished(200, 190, 49)).toBe(false);
   });
 });

@@ -7,8 +7,8 @@
 //
 // Checks, on a computer (1280x800): /tv features the series in the hero (title, tagline, Episode 1's
 // still) with "Play Episode 1" for a new viewer, the season row and a chapter row per episode; the
-// series trailer loops behind the title (its 3 s still underneath), muted, and the sound button (aria-pressed, "Turn sound on" /
-// "Turn sound off") turns it on and off; a returning viewer gets "Resume Episode N" for the episode
+// series trailer loops behind the title (its 3 s still underneath), muted, and the sound button (labelled "Sound", aria-pressed)
+// turns it on and off; a returning viewer gets "Resume Episode N" for the episode
 // they left part-way, else "Play Episode N" for the first one they have not finished, else "Watch
 // again from Episode 1", with a "Next up" line, and no hydration warnings; with reduced motion the
 // hero is the still alone (no preview, no sound button); real view counts from the database ("1,234 views"), none invented;
@@ -243,16 +243,16 @@ for (let i = 0; i < 100 && !requested.some((u) => u.includes(TRAILER_MANIFEST));
 assert(requested.some((u) => u.includes(TRAILER_MANIFEST)), 'preview: the trailer is loading');
 assert.deepEqual(await page.$$eval('video[data-tv-preview]', (v) => v.map((x) => x.muted)), [true], 'preview: muted');
 const sound = (p) => p.$eval('[data-tv-sound]', (b) => [b.getAttribute('aria-pressed'), b.getAttribute('aria-label')].join('|'));
-assert.equal(await sound(page), 'false|Turn sound on', 'sound button: off by default');
+assert.equal(await sound(page), 'false|Sound', 'sound button: off by default');
 assert.equal(await page.$eval('[data-tv-preview-toggle]', (b) => b.getAttribute('aria-label')), 'Pause preview');
 await page.click('[data-tv-sound]');
 await page.waitForFunction(() => document.querySelector('[data-tv-sound]')?.getAttribute('aria-pressed') === 'true');
-assert.equal(await sound(page), 'true|Turn sound off', 'sound button: on');
+assert.equal(await sound(page), 'true|Sound', 'sound button: on');
 assert.deepEqual(await page.$$eval('video[data-tv-preview]', (v) => v.map((x) => x.muted)), [false], 'preview: sound on');
 assert.equal(await page.$eval('section[aria-label="Featured series"]', (s) => s.dataset.sound), '1');
 await page.click('[data-tv-sound]');
 await page.waitForFunction(() => document.querySelector('[data-tv-sound]')?.getAttribute('aria-pressed') === 'false');
-assert.equal(await sound(page), 'false|Turn sound on', 'sound button: off again');
+assert.equal(await sound(page), 'false|Sound', 'sound button: off again');
 assert.deepEqual(await page.$$eval('video[data-tv-preview]', (v) => v.map((x) => x.muted)), [true], 'preview: muted again');
 assert.match(await page.$eval('a[data-episode="jesse-livermore"] img', (i) => i.getAttribute('src')), /\?time=704s&width=640$/, 'Episode 3 card keeps the 704 s picture');
 await page.waitForFunction(() => document.querySelector('[data-tv-views="isaac-le-maire"]')?.textContent === '1,234 views');
@@ -377,6 +377,8 @@ await waitPlaying(page);
 assert.equal(await page.$$eval('video[data-tv-preview]', (v) => v.every((x) => x.paused)), true, 'the preview stops when an episode plays');
 await page.keyboard.press('Escape');
 await page.waitForFunction(() => !document.querySelector('dialog[data-tv-details]')?.open);
+// The player never got past 0 s (the video is held): closing saves no spot and no finish.
+assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter((k) => /^rbtv-(pos|done)-/.test(k))), [], 'a play that never got going saves nothing');
 
 step('chapter card plays');
 await page.click('[data-tv-chapter="jacob-little@234"]');
@@ -504,8 +506,12 @@ step('returning viewer');
   await waitPlaying(ret);
   await ret.keyboard.press('Escape');
   await ret.waitForFunction(() => !document.querySelector('dialog[data-tv-details]')?.open);
-  // Finished Episodes 1 and 2 (Episode 1 the old way, a saved 0): the first unfinished is Episode 3.
-  await visit({ 'rbtv-pos-isaac-le-maire': '0', 'rbtv-done-jacob-little': '1', 'rbtv-pos-jacob-little': '0', 'rbtv-last': 'jacob-little' });
+  // A saved 0 alone is not a finish (older visits saved 0 for plays that never got going).
+  await visit({ 'rbtv-pos-isaac-le-maire': '0', 'rbtv-last': 'isaac-le-maire' });
+  await waitAction('next');
+  assert.equal(await heroButton(ret), 'Play Episode 1|next|isaac-le-maire', 'returning: a saved 0 is not a finish');
+  // Finished Episodes 1 and 2: the first unfinished is Episode 3.
+  await visit({ 'rbtv-done-isaac-le-maire': '1', 'rbtv-pos-isaac-le-maire': '0', 'rbtv-done-jacob-little': '1', 'rbtv-pos-jacob-little': '0', 'rbtv-last': 'jacob-little' });
   await waitAction('next');
   assert.equal(await heroButton(ret), 'Play Episode 3|next|jesse-livermore', 'returning: the first episode not finished');
   assert.equal(await nextLine(), 'Next up: Episode 3 · The Man Who Was Asked to Stop');
