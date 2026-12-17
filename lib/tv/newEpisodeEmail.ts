@@ -69,6 +69,23 @@ export interface TvEpisodeSendStore {
   claim(subscriberId: string, slug: string): Promise<boolean>;
   finish(subscriberId: string, slug: string, ok: boolean, error: string | null): Promise<void>;
   setUnsubscribeHash(subscriberId: string, hash: string): Promise<void>;
+  /** Sends for this episode still 'sending' after this long (a run that stopped mid-send). */
+  stuckSends(slug: string, olderThanMs: number): Promise<number>;
+}
+
+/** A send still 'sending' after this long is stuck (a run stopped between claim and finish). */
+export const TV_STUCK_SEND_MS = 15 * 60 * 1000;
+
+/** The Resend Idempotency-Key for one subscriber's email about one episode. */
+export const tvEpisodeIdempotencyKey = (subscriberId: string, slug: string): string => `tv-${subscriberId}-${slug}`;
+
+/**
+ * The one-line SQL that marks this episode's stuck sends 'failed', so the next --send retries them.
+ * Only for after checking (in Resend's log) that those emails really did not go.
+ */
+export function tvStuckSendsResetSql(slug: string): string {
+  if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(slug)) throw new Error("tv_bad_episode");
+  return `update public.tv_subscriber_sends set status = 'failed', error = 'reset_by_hand' where episode_slug = '${slug}' and status = 'sending' and created_at < now() - interval '15 minutes';`;
 }
 
 const PAGE = 1000;
@@ -107,6 +124,12 @@ export function supabaseTvEpisodeSendStore(db: SupabaseClient): TvEpisodeSendSto
       const { error } = await db.from("tv_subscribers").update({ unsubscribe_token_hash: hash, updated_at: new Date().toISOString() }).eq("id", subscriberId);
       if (error) throw new Error("tv_subscribe_hash_failed");
     },
+    async stuckSends(slug, olderThanMs) {
+      const before = new Date(Date.now() - olderThanMs).toISOString();
+      const { count, error } = await db.from("tv_subscriber_sends").select("id", { count: "exact", head: true }).eq("episode_slug", slug).eq("status", "sending").lt("created_at", before);
+      if (error) throw new Error("tv_sends_read_failed");
+      return count ?? 0;
+    },
   };
 }
 
@@ -132,7 +155,8 @@ export async function sendTvNewEpisode(
       continue;
     }
     if (person.unsubscribeTokenHash !== tvTokenHash(token)) await deps.store.setUnsubscribeHash(person.id, tvTokenHash(token));
-    const result = await deps.mailer({ to: person.email, ...buildTvNewEpisodeEmail(episode, deps.site, token) }).catch(() => ({ ok: false, error: "mailer_threw" }));
+    const mail = { to: person.email, ...buildTvNewEpisodeEmail(episode, deps.site, token), idempotencyKey: tvEpisodeIdempotencyKey(person.id, episode.slug) };
+    const result = await deps.mailer(mail).catch(() => ({ ok: false, error: "mailer_threw" }));
     await deps.store.finish(person.id, episode.slug, result.ok, result.ok ? null : (result.error ?? "failed"));
     if (result.ok) summary.sent += 1;
     else summary.failed += 1;

@@ -28,13 +28,13 @@
 // field; the band is on the home and Series pages with its one line; a refused try shows the
 // server's message; a good one posts { email, source, tv_hp: "" } and shows "Check your inbox to
 // confirm."; ?subscribe=confirmed shows the "You're subscribed" note and is tidied from the address;
-// the unsubscribe page shows one button (or "didn't work" without a good link), also at /unsubscribe
-// on the TV's domain, and is not indexed.
+// the confirm and unsubscribe pages each show one button, a plain form post (or "didn't work"
+// without a good link), also at /confirm and /unsubscribe on the TV's domain, and are not indexed.
 //
 // CHAT_SHOT_DIR=<dir> also saves pictures: tv-1280.png, tv-390.png, tv-player-1280.png, tv-player-390.png,
 // tv-series-1440.png, tv-series-1440-full.png, tv-series-390.png, tv-series-390-full.png,
 // tv-subscribe-1440.png, tv-subscribe-done-1440.png, tv-subscribe-390.png, tv-subscribe-done-390.png,
-// tv-subscribed-note-1440.png, tv-subscribed-note-390.png, tv-unsubscribe-390.png.
+// tv-subscribed-note-1440.png, tv-subscribed-note-390.png, tv-confirm-390.png, tv-unsubscribe-390.png.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
@@ -123,6 +123,10 @@ const hostGet = (path) =>
   assert.equal(unsub.status, 200, 'tv host: /unsubscribe is the unsubscribe page');
   assert.match(unsub.body, /data-tv-unsubscribe="ready"/, 'tv host: unsubscribe page shows its button');
   assert.match(unsub.body, /noindex/, 'tv host: unsubscribe page is not indexed');
+  const confirmPage = await hostGet(`/confirm?t=${'c'.repeat(43)}`);
+  assert.equal(confirmPage.status, 200, 'tv host: /confirm is the confirm page');
+  assert.match(confirmPage.body, /data-tv-confirm="ready"/, 'tv host: confirm page shows its button');
+  assert.match(confirmPage.body, /noindex/, 'tv host: confirm page is not indexed');
   const longUnsub = await hostGet('/tv/unsubscribe?t=x');
   assert.equal(longUnsub.location, '/unsubscribe?t=x', 'tv host: the long unsubscribe address moves to the short one');
   const unknownApi = await hostGet('/api/tv/subscribers');
@@ -526,6 +530,14 @@ await narrow.goto(`${base}/tv?subscribe=confirmed`, { waitUntil: 'domcontentload
 await narrow.waitForSelector('[data-tv-subscribe-notice="confirmed"]');
 await noSideways(narrow, '390 subscribed note');
 await shot(narrow, 'tv-subscribed-note-390', { still: true });
+// The confirm page: one button (a plain form post), or "didn't work" without a good link.
+await narrow.goto(`${base}/tv/confirm?t=${'c'.repeat(43)}`, { waitUntil: 'domcontentloaded' });
+assert.equal(await narrow.$eval('main', (m) => m.dataset.tvConfirm), 'ready');
+assert.deepEqual(await narrow.$eval('[data-tv-confirm-button]', (b) => [b.form.getAttribute('method'), b.form.getAttribute('action'), b.form.querySelector('input[name="t"]').value.length]), ['post', '/api/tv/subscribe/confirm', 43]);
+await noSideways(narrow, '390 confirm');
+await shot(narrow, 'tv-confirm-390');
+await narrow.goto(`${base}/tv/confirm?t=short`, { waitUntil: 'domcontentloaded' });
+assert.equal(await narrow.$eval('main', (m) => m.dataset.tvConfirm), 'invalid');
 // The unsubscribe page: one button (a plain form post), or "didn't work" without a good link.
 await narrow.goto(`${base}/tv/unsubscribe?t=${'u'.repeat(43)}`, { waitUntil: 'domcontentloaded' });
 assert.equal(await narrow.$eval('main', (m) => m.dataset.tvUnsubscribe), 'ready');
@@ -573,4 +585,4 @@ await tv.close();
 
 await browser.close();
 assert.deepEqual(errors, [], 'no page errors');
-console.log('PASS chat tv home: hero, rows, subscribe button, band and states (mocked), unsubscribe page, real view counts, details box without autoplay, Play plays, like/dislike/clear, Series page and links, chapters, deep links, tv host routing and browser, known viewers only, per-address caps, one player per double Play, no sideways scroll at 1280 and 390');
+console.log('PASS chat tv home: hero, rows, subscribe button, band and states (mocked), confirm and unsubscribe pages, real view counts, details box without autoplay, Play plays, like/dislike/clear, Series page and links, chapters, deep links, tv host routing and browser, known viewers only, per-address caps, one player per double Play, no sideways scroll at 1280 and 390');

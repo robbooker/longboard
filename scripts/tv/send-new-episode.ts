@@ -14,18 +14,31 @@
 // ones whose send failed). Needs NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (from
 // .env.local when present), and RESEND_API_KEY and MEMBERS_FROM_EMAIL for --send. Links point at
 // tv.robbooker.com (or TV_SITE_URL; the chat's /tv when TV_AUDIENCE=members). Never prints addresses.
+// Each email carries a Resend Idempotency-Key (tv-<subscriber id>-<slug>). Both --dry and the end of
+// a --send say how many sends for the episode are stuck in 'sending' (a run that stopped between
+// claiming and finishing), with the SQL that marks them 'failed' so the next --send retries them:
+// check in Resend's log that those emails really did not go before running it.
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { resendMailer } from "@/lib/members/welcome";
 import { tvEpisodeBySlug } from "@/lib/tv/episodes";
-import { buildTvNewEpisodeEmail, sendTvNewEpisode, supabaseTvEpisodeSendStore } from "@/lib/tv/newEpisodeEmail";
-import { tvMailSite, tvUnsubscribeToken } from "@/lib/tv/subscribe";
+import { buildTvNewEpisodeEmail, sendTvNewEpisode, supabaseTvEpisodeSendStore, tvStuckSendsResetSql, TV_STUCK_SEND_MS, type TvEpisodeSendStore } from "@/lib/tv/newEpisodeEmail";
+import { tvMailSite, tvUnsubscribeSecret, tvUnsubscribeToken } from "@/lib/tv/subscribe";
 
 function arg(name: string): string | undefined {
   const index = process.argv.indexOf(`--${name}`);
   return index >= 0 ? process.argv[index + 1] : undefined;
+}
+
+async function reportStuck(store: TvEpisodeSendStore, slug: string) {
+  const stuck = await store.stuckSends(slug, TV_STUCK_SEND_MS);
+  console.log(`stuck in 'sending' over 15 minutes: ${stuck}`);
+  if (stuck > 0) {
+    console.log("after checking in Resend's log that they did not go, mark them failed (the next --send retries them):");
+    console.log(`  ${tvStuckSendsResetSql(slug)}`);
+  }
 }
 
 async function main() {
@@ -47,8 +60,9 @@ async function main() {
 
   const site = tvMailSite();
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const db = url && secret ? createClient(url, secret, { auth: { persistSession: false } }) : null;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const secret = tvUnsubscribeSecret();
+  const db = url && serviceKey ? createClient(url, serviceKey, { auth: { persistSession: false } }) : null;
   console.log(`Rob Booker TV new-episode email: Episode ${episode.number}, ${episode.title}`);
   console.log(`links: ${site.origin}`);
 
@@ -63,8 +77,10 @@ async function main() {
       console.log("would send to: unknown (no database settings)");
       return;
     }
-    const recipients = await supabaseTvEpisodeSendStore(db).recipients(episode.slug);
+    const store = supabaseTvEpisodeSendStore(db);
+    const recipients = await store.recipients(episode.slug);
     console.log(`would send to: ${recipients.length} confirmed subscriber(s) who have not had this episode`);
+    await reportStuck(store, episode.slug);
     console.log(`dry run: nothing sent. To send: TV_SEND_CONFIRM=${episode.slug} ... ${episode.slug} --send`);
     return;
   }
@@ -77,8 +93,9 @@ async function main() {
     console.error("send-new-episode: RESEND_API_KEY and MEMBERS_FROM_EMAIL are needed to send");
     process.exit(2);
   }
+  const store = supabaseTvEpisodeSendStore(db);
   const summary = await sendTvNewEpisode(episode, {
-    store: supabaseTvEpisodeSendStore(db),
+    store,
     mailer: resendMailer,
     site,
     secret,
@@ -86,6 +103,7 @@ async function main() {
     log: (line) => console.log(line),
   });
   console.log(`done: ${summary.sent} sent, ${summary.failed} failed, ${summary.skipped} already had it (of ${summary.recipients})`);
+  await reportStuck(store, episode.slug);
   if (summary.failed > 0) process.exitCode = 1;
 }
 

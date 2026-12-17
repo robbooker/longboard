@@ -109,7 +109,8 @@ export async function welcomeTokenState(store: WelcomeStore, token: unknown, now
  * the request to the provider is exactly what it was before the field existed.
  */
 /** fromName: optional sender display name (e.g. "Rob Booker" on webinar emails); the address stays MEMBERS_FROM_EMAIL's. */
-export type Mail = { to: string; subject: string; text: string; html: string; tag: string; headers?: Record<string, string>; fromName?: string };
+/** idempotencyKey: optional Resend Idempotency-Key request header (the same key within 24 hours sends once). */
+export type Mail = { to: string; subject: string; text: string; html: string; tag: string; headers?: Record<string, string>; fromName?: string; idempotencyKey?: string };
 
 /** MEMBERS_FROM_EMAIL with its display name swapped for `name` (address unchanged). */
 export function senderWithName(from: string, name: string | undefined): string {
@@ -131,7 +132,7 @@ export const resendMailer: Mailer = async (mail) => {
   try {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", ...(mail.idempotencyKey ? { "Idempotency-Key": mail.idempotencyKey } : {}) },
       body: JSON.stringify({ from, to: [mail.to], subject: mail.subject, text: mail.text, html: mail.html, reply_to: [replyTo], tags: [{ name: "kind", value: mail.tag }], ...extraHeaders }),
       signal: AbortSignal.timeout(8000),
     });

@@ -1,13 +1,17 @@
 // Rob Booker TV: email subscribers for new episodes (double opt-in). Server only.
 //
 // Sign-up (POST /api/tv/subscribe): one email address. Every well-formed address gets the same
-// answer whether it is new, pending, already confirmed or unsubscribed, so the form never tells
-// anyone who is subscribed. A confirm email goes to a new, pending or unsubscribed address, at most
-// once per 10 minutes per address; a confirmed address is never emailed by a sign-up.
-// The confirm link (GET /api/tv/subscribe/confirm?t=) carries a random token; only its sha256 is
-// stored, and it works for 7 days. Every TV email carries an unsubscribe link (a page with one
-// button, so mail scanners that open links change nothing) and List-Unsubscribe headers for mail
-// apps' one-click unsubscribe (POST /api/tv/subscribe/unsubscribe).
+// answer, on the same fast path, whether it is new, pending, already confirmed or unsubscribed: the
+// confirm email is sent after the answer has gone (the route hands it to next/server's after()),
+// so neither the answer nor its timing tells anyone who is subscribed. A confirm email goes to a
+// new, pending or unsubscribed address at most once per 10 minutes and 3 times per 24 hours per
+// address, and 300 an hour in all (counted in SQL, see tv_subscribe_request); a confirmed address
+// is never emailed by a sign-up.
+// The confirm link opens a page (/confirm, /tv/confirm on other hosts) with one button that posts
+// to /api/tv/subscribe/confirm, so mail scanners that open links confirm nobody. Its random token
+// is never stored, only its sha256, and it works for 7 days. Every TV email carries an unsubscribe
+// link (a page with one button, the same way) and List-Unsubscribe headers for mail apps'
+// one-click unsubscribe (POST /api/tv/subscribe/unsubscribe).
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeEmail } from "@/lib/memberAccess";
@@ -18,6 +22,8 @@ import { escapeHtml, renderWebinarEmailHtml, WEBINAR_EMAIL_FROM_NAME } from "@/l
 
 export const TV_CONFIRM_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const TV_CONFIRM_RESEND_COOLDOWN_MS = 10 * 60 * 1000;
+/** Confirm emails to one address per 24 hours. */
+export const TV_CONFIRM_DAILY_LIMIT = 3;
 /** Confirm emails across all addresses, per hour (a flood from many addresses stops here). */
 export const TV_MAX_CONFIRM_EMAILS_PER_HOUR = 300;
 export const TV_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -27,7 +33,7 @@ export const TV_SUBSCRIBE_HONEYPOT = "tv_hp";
 export const TV_MAIL_TAG_CONFIRM = "tv_confirm";
 export const TV_MAIL_TAG_EPISODE = "tv_new_episode";
 export const TV_MAIL_NOTE = "Rob Booker TV is for education only, not investment advice.";
-export const TV_CONFIRM_PATH = "/api/tv/subscribe/confirm";
+export const TV_CONFIRM_API_PATH = "/api/tv/subscribe/confirm";
 export const TV_UNSUBSCRIBE_API_PATH = "/api/tv/subscribe/unsubscribe";
 
 /** Sign-ups: 5 per 10 minutes per address (IP), 3 per 10 minutes per email. In memory, per server. */
@@ -42,12 +48,21 @@ export const validTvToken = (token: unknown): token is string => typeof token ==
 const UNSUBSCRIBE_KEY_LABEL = "longboard-tv-unsubscribe-v1";
 
 /**
- * A subscriber's unsubscribe token: a keyed HMAC of the row id (key from SUPABASE_SERVICE_ROLE_KEY
- * and a fixed label, the same pattern as lib/webinar/unsubscribe.ts), so every email can carry the
- * same link without the token being stored. The database keeps only its sha256 to find the row.
- * Null without the server secret.
+ * The secret behind unsubscribe tokens: TV_UNSUBSCRIBE_SECRET when set, else
+ * SUPABASE_SERVICE_ROLE_KEY. Changing it makes the links in emails already sent stop working (the
+ * next email fixes the stored hash).
  */
-export function tvUnsubscribeToken(subscriberId: string, secret: string | undefined = process.env.SUPABASE_SERVICE_ROLE_KEY): string | null {
+export function tvUnsubscribeSecret(env: Readonly<Record<string, string | undefined>> = process.env): string | undefined {
+  return env.TV_UNSUBSCRIBE_SECRET?.trim() || env.SUPABASE_SERVICE_ROLE_KEY || undefined;
+}
+
+/**
+ * A subscriber's unsubscribe token: a keyed HMAC of the row id (key from the secret above and a
+ * fixed label, the same pattern as lib/webinar/unsubscribe.ts), so every email can carry the same
+ * link without the token being stored. The database keeps only its sha256 to find the row.
+ * Null without a secret.
+ */
+export function tvUnsubscribeToken(subscriberId: string, secret: string | undefined = tvUnsubscribeSecret()): string | null {
   if (!secret) return null;
   const key = createHmac("sha256", secret).update(UNSUBSCRIBE_KEY_LABEL).digest();
   return createHmac("sha256", key).update(`tv-unsubscribe:${subscriberId.toLowerCase()}`).digest("base64url");
@@ -76,7 +91,8 @@ export function tvMailSite(env: Readonly<Record<string, string | undefined>> = p
 }
 
 export const tvUnsubscribePagePath = (onTvHost: boolean): string => (onTvHost ? "/unsubscribe" : `${TV_BASE_PATH}/unsubscribe`);
-export const tvConfirmUrl = (site: TvMailSite, token: string): string => `${site.origin}${TV_CONFIRM_PATH}?t=${encodeURIComponent(token)}`;
+export const tvConfirmPagePath = (onTvHost: boolean): string => (onTvHost ? "/confirm" : `${TV_BASE_PATH}/confirm`);
+export const tvConfirmUrl = (site: TvMailSite, token: string): string => `${site.origin}${tvConfirmPagePath(site.onTvHost)}?t=${encodeURIComponent(token)}`;
 export const tvUnsubscribeUrl = (site: TvMailSite, token: string): string => `${site.origin}${tvUnsubscribePagePath(site.onTvHost)}?t=${encodeURIComponent(token)}`;
 export const tvUnsubscribeOneClickUrl = (site: TvMailSite, token: string): string => `${site.origin}${TV_UNSUBSCRIBE_API_PATH}?t=${encodeURIComponent(token)}`;
 export const tvSiteUrl = (site: TvMailSite, slug?: string | null): string => `${site.origin}${tvHref(site.onTvHost, slug)}`;
@@ -106,7 +122,7 @@ export function buildTvConfirmEmail(site: TvMailSite, confirmToken: string, unsu
   const unsubscribeUrl = tvUnsubscribeUrl(site, unsubscribeToken);
   const body = [
     "Thanks for signing up for Rob Booker TV.",
-    "Tap the button to confirm, and I'll email you each time a new episode comes out.",
+    "Tap the button, then Confirm on the page it opens, and I'll email you each time a new episode comes out.",
   ];
   const after = "If you didn't ask for this, just ignore this email and you won't hear from us. The link works for 7 days.";
   const footer = tvMailFooter("You're getting this because someone entered this address on Rob Booker TV.", unsubscribeUrl);
@@ -138,18 +154,27 @@ export function buildTvConfirmEmail(site: TvMailSite, confirmToken: string, unsu
 
 // ---- Store ----
 
-export type TvSubscribeClaim = { id: string; send: boolean; sentAt: string | null; previousSentAt: string | null; unsubscribeTokenHash: string | null };
+export type TvSubscribeReason = "confirmed" | "cooldown" | "daily_limit" | "hourly_cap";
+export type TvSubscribeClaim = {
+  id: string;
+  send: boolean;
+  reason: TvSubscribeReason | null;
+  sendId: number | null;
+  sentAt: string | null;
+  previousSentAt: string | null;
+  previousHash: string | null;
+  previousStatus: "pending" | "unsubscribed" | null;
+  unsubscribeTokenHash: string | null;
+};
 export type TvConfirmOutcome = "confirmed" | "expired" | "invalid";
 export type TvUnsubscribeOutcome = "unsubscribed" | "already" | "not_found";
 
 /** What the subscriber flows read and write. Supabase (service role) in the app, memory in tests. */
 export interface TvSubscriberStore {
   /** Make the row if new, and claim a confirm email if one may go now (see tv_subscribe_request). */
-  request(input: { email: string; source: TvSubscribeSource; newId: string; unsubscribeHash: string; confirmHash: string; cooldownMs: number }): Promise<TvSubscribeClaim>;
-  /** The confirm email failed: put confirm_sent_at back. */
-  release(id: string, sentAt: string, previousSentAt: string | null): Promise<void>;
-  /** Confirm emails sent since this time (all addresses). */
-  countConfirmsSince(sinceIso: string): Promise<number>;
+  request(input: { email: string; source: TvSubscribeSource; newId: string; unsubscribeHash: string; confirmHash: string; cooldownMs: number; dailyLimit: number; hourlyCap: number }): Promise<TvSubscribeClaim>;
+  /** The confirm email failed: put the earlier token, time and status back, and un-log the send. */
+  release(claim: TvSubscribeClaim): Promise<void>;
   setUnsubscribeHash(id: string, hash: string): Promise<void>;
   confirm(confirmHash: string, ttlMs: number): Promise<TvConfirmOutcome>;
   unsubscribe(unsubscribeHash: string): Promise<TvUnsubscribeOutcome>;
@@ -167,21 +192,36 @@ export function supabaseTvSubscriberStore(db: SupabaseClient): TvSubscriberStore
         p_unsubscribe_hash: input.unsubscribeHash,
         p_confirm_hash: input.confirmHash,
         p_cooldown_seconds: seconds(input.cooldownMs),
+        p_daily_limit: input.dailyLimit,
+        p_hourly_cap: input.hourlyCap,
       });
       if (error || !data || typeof data !== "object") throw new Error("tv_subscribe_request_failed");
       const row = data as Record<string, unknown>;
       if (typeof row.id !== "string") throw new Error("tv_subscribe_request_failed");
       const text = (value: unknown) => (typeof value === "string" ? value : null);
-      return { id: row.id, send: row.send === true, sentAt: text(row.sent_at), previousSentAt: text(row.previous_sent_at), unsubscribeTokenHash: text(row.unsubscribe_token_hash) };
+      const reason = ["confirmed", "cooldown", "daily_limit", "hourly_cap"].find((r) => r === row.reason) as TvSubscribeReason | undefined;
+      return {
+        id: row.id,
+        send: row.send === true,
+        reason: reason ?? null,
+        sendId: typeof row.send_id === "number" ? row.send_id : typeof row.send_id === "string" && /^\d+$/.test(row.send_id) ? Number(row.send_id) : null,
+        sentAt: text(row.sent_at),
+        previousSentAt: text(row.previous_sent_at),
+        previousHash: text(row.previous_hash),
+        previousStatus: row.previous_status === "pending" || row.previous_status === "unsubscribed" ? row.previous_status : null,
+        unsubscribeTokenHash: text(row.unsubscribe_token_hash),
+      };
     },
-    async release(id, sentAt, previousSentAt) {
-      const { error } = await db.rpc("tv_subscribe_release", { p_id: id, p_sent_at: sentAt, p_previous_sent_at: previousSentAt });
+    async release(claim) {
+      const { error } = await db.rpc("tv_subscribe_release", {
+        p_id: claim.id,
+        p_send_id: claim.sendId,
+        p_sent_at: claim.sentAt,
+        p_previous_sent_at: claim.previousSentAt,
+        p_previous_hash: claim.previousHash,
+        p_previous_status: claim.previousStatus,
+      });
       if (error) throw new Error("tv_subscribe_release_failed");
-    },
-    async countConfirmsSince(sinceIso) {
-      const { count, error } = await db.from("tv_subscribers").select("id", { count: "exact", head: true }).gt("confirm_sent_at", sinceIso);
-      if (error) throw new Error("tv_subscribe_count_failed");
-      return count ?? 0;
     },
     async setUnsubscribeHash(id, hash) {
       const { error } = await db.from("tv_subscribers").update({ unsubscribe_token_hash: hash, updated_at: new Date().toISOString() }).eq("id", id);
@@ -208,13 +248,18 @@ export const TV_SUBSCRIBE_OK: TvSubscribeReply = { status: 200, body: { ok: true
 
 export type TvSubscribeDeps = {
   store: TvSubscriberStore | null;
+  /**
+   * Runs work after the answer has gone (the route passes next/server's after()), so every
+   * well-formed sign-up is answered just as fast whether or not an email goes.
+   */
+  defer: (task: () => Promise<void>) => void;
   mailer?: Mailer;
   limiter?: WebinarRateLimiter;
   site?: TvMailSite;
   secret?: string;
-  now?: () => Date;
   newId?: () => string;
   maxEmailsPerHour?: number;
+  dailyLimit?: number;
 };
 
 export function parseTvSubscribeSource(value: unknown): TvSubscribeSource {
@@ -222,9 +267,10 @@ export function parseTvSubscribeSource(value: unknown): TvSubscribeSource {
 }
 
 /**
- * Validate, rate-limit, store and (maybe) send the confirm email. A well-formed address always gets
- * TV_SUBSCRIBE_OK, whatever happened behind it (new, pending, confirmed, unsubscribed, cooling
- * down, mail failed), so the answer never says whether an address is subscribed.
+ * Validate, rate-limit and store; the confirm email (when one may go) is sent later, through
+ * deps.defer. A well-formed address always gets TV_SUBSCRIBE_OK, whatever happened behind it (new,
+ * pending, confirmed, unsubscribed, a limit reached, the mail failing later), so the answer never
+ * says whether an address is subscribed.
  */
 export async function subscribeToTv(rawBody: unknown, clientIp: string, deps: TvSubscribeDeps): Promise<TvSubscribeReply> {
   if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody))
@@ -241,18 +287,9 @@ export async function subscribeToTv(rawBody: unknown, clientIp: string, deps: Tv
     return { status: 429, body: { ok: false, error: "rate_limited", message: "Too many tries. Please wait a few minutes and try again." } };
 
   const unavailable: TvSubscribeReply = { status: 503, body: { ok: false, error: "unavailable", message: "Something went wrong. Please try again." } };
-  const secret = deps.secret ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const secret = deps.secret ?? tvUnsubscribeSecret();
   if (!deps.store || !secret) return unavailable;
   const store = deps.store;
-  const now = deps.now?.() ?? new Date();
-
-  try {
-    // Too many confirm emails this hour (from all addresses): answer as usual, send nothing.
-    const sentLastHour = await store.countConfirmsSince(new Date(now.getTime() - 60 * 60 * 1000).toISOString());
-    if (sentLastHour >= (deps.maxEmailsPerHour ?? TV_MAX_CONFIRM_EMAILS_PER_HOUR)) return TV_SUBSCRIBE_OK;
-  } catch {
-    return unavailable;
-  }
 
   const newId = deps.newId?.() ?? randomUUID();
   const confirmToken = newTvConfirmToken();
@@ -265,20 +302,28 @@ export async function subscribeToTv(rawBody: unknown, clientIp: string, deps: Tv
       unsubscribeHash: tvTokenHash(tvUnsubscribeToken(newId, secret) ?? ""),
       confirmHash: tvTokenHash(confirmToken),
       cooldownMs: TV_CONFIRM_RESEND_COOLDOWN_MS,
+      dailyLimit: deps.dailyLimit ?? TV_CONFIRM_DAILY_LIMIT,
+      hourlyCap: deps.maxEmailsPerHour ?? TV_MAX_CONFIRM_EMAILS_PER_HOUR,
     });
   } catch {
     return unavailable;
   }
   if (!claim.send || !claim.sentAt) return TV_SUBSCRIBE_OK;
 
-  const unsubscribeToken = tvUnsubscribeToken(claim.id, secret);
-  if (!unsubscribeToken) return TV_SUBSCRIBE_OK;
-  // The secret changed since this row was made: keep its stored hash in step with the link we send.
-  if (claim.unsubscribeTokenHash !== tvTokenHash(unsubscribeToken)) await store.setUnsubscribeHash(claim.id, tvTokenHash(unsubscribeToken)).catch(() => {});
-
-  const mail = buildTvConfirmEmail(deps.site ?? tvMailSite(), confirmToken, unsubscribeToken);
-  const sent = await (deps.mailer ?? resendMailer)({ to: email, ...mail }).catch(() => ({ ok: false }));
-  if (!sent.ok) await store.release(claim.id, claim.sentAt, claim.previousSentAt).catch(() => {});
+  const site = deps.site ?? tvMailSite();
+  const mailer = deps.mailer ?? resendMailer;
+  deps.defer(async () => {
+    const unsubscribeToken = tvUnsubscribeToken(claim.id, secret);
+    let sent = false;
+    if (unsubscribeToken) {
+      // The secret changed since this row was made: keep its stored hash in step with the link we send.
+      if (claim.unsubscribeTokenHash !== tvTokenHash(unsubscribeToken)) await store.setUnsubscribeHash(claim.id, tvTokenHash(unsubscribeToken)).catch(() => {});
+      const mail = buildTvConfirmEmail(site, confirmToken, unsubscribeToken);
+      sent = (await mailer({ to: email, ...mail }).catch(() => ({ ok: false }))).ok;
+    }
+    // Not sent: the earlier link keeps working and this try counts against no limit.
+    if (!sent) await store.release(claim).catch(() => {});
+  });
   return TV_SUBSCRIBE_OK;
 }
 

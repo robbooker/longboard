@@ -1,12 +1,18 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { memoryTvDb } from "./tvSubscribeMemoryStore";
 
-// Never reach Resend: the routes' default mailer is replaced by this fake.
-const { fakeResend, admin, memory } = vi.hoisted(() => ({
+// Never reach Resend: the routes' default mailer is replaced by this fake. after() is collected
+// here, so a test can see the answer go before the email does.
+const { fakeResend, admin, memory, deferred } = vi.hoisted(() => ({
   fakeResend: vi.fn(async (_mail: unknown) => ({ ok: true })),
   admin: vi.fn(),
   memory: { current: null as null | ReturnType<typeof import("./tvSubscribeMemoryStore").memoryTvDb> },
+  deferred: [] as Array<() => Promise<void>>,
+}));
+vi.mock("next/server", async (real) => ({
+  ...(await real<typeof import("next/server")>()),
+  after: (task: () => Promise<void>) => deferred.push(task),
 }));
 vi.mock("@/lib/members/welcome", async (real) => ({
   ...(await real<typeof import("@/lib/members/welcome")>()),
@@ -25,30 +31,34 @@ import type { Mail } from "@/lib/members/welcome";
 import { DEFAULT_REPLY_TO, senderWithName } from "@/lib/members/welcome";
 import { TV_EPISODES } from "@/content/tv/financialTomfoolery";
 import { tvEpisodeBySlug } from "@/lib/tv/episodes";
-import { buildTvNewEpisodeEmail, sendTvNewEpisode, tvNewEpisodeSubject } from "@/lib/tv/newEpisodeEmail";
+import { buildTvNewEpisodeEmail, sendTvNewEpisode, tvEpisodeIdempotencyKey, tvNewEpisodeSubject, tvStuckSendsResetSql } from "@/lib/tv/newEpisodeEmail";
 import {
   buildTvConfirmEmail,
   confirmTvSubscription,
   newTvConfirmToken,
   subscribeToTv,
+  TV_CONFIRM_DAILY_LIMIT,
   TV_CONFIRM_RESEND_COOLDOWN_MS,
   TV_CONFIRM_TTL_MS,
   TV_SUBSCRIBE_OK,
   tvMailSite,
   tvSubscribeLimiter,
   tvTokenHash,
+  tvUnsubscribeSecret,
   tvUnsubscribeToken,
   unsubscribeFromTv,
   validTvToken,
 } from "@/lib/tv/subscribe";
 import { createWebinarRateLimiter } from "@/lib/webinar/rateLimit";
 import { POST as postSubscribe } from "@/app/api/tv/subscribe/route";
-import { GET as getConfirm } from "@/app/api/tv/subscribe/confirm/route";
+import { GET as getConfirm, POST as postConfirm } from "@/app/api/tv/subscribe/confirm/route";
 import { GET as getUnsubscribe, POST as postUnsubscribe } from "@/app/api/tv/subscribe/unsubscribe/route";
 
 const SECRET = "tv-subscribe-test-secret";
 const TV_SITE = { origin: "https://tv.robbooker.com", onTvHost: true };
-const savedEnv = { secret: process.env.SUPABASE_SERVICE_ROLE_KEY, audience: process.env.TV_AUDIENCE, site: process.env.TV_SITE_URL, chat: process.env.MEMBERS_CHAT_URL };
+const MINUTE = 60_000;
+const ENV_KEYS = ["SUPABASE_SERVICE_ROLE_KEY", "TV_AUDIENCE", "TV_SITE_URL", "MEMBERS_CHAT_URL", "TV_UNSUBSCRIBE_SECRET", "RESEND_API_KEY", "MEMBERS_FROM_EMAIL"] as const;
+const savedEnv = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
 
 beforeEach(() => {
   fakeResend.mockReset();
@@ -56,20 +66,25 @@ beforeEach(() => {
   admin.mockReset();
   admin.mockReturnValue({});
   tvSubscribeLimiter.reset();
+  deferred.length = 0;
+  for (const key of ENV_KEYS) delete process.env[key];
   process.env.SUPABASE_SERVICE_ROLE_KEY = SECRET;
-  delete process.env.TV_AUDIENCE;
-  delete process.env.TV_SITE_URL;
-  delete process.env.MEMBERS_CHAT_URL;
   memory.current = memoryTvDb();
 });
+afterEach(() => vi.unstubAllGlobals());
 afterAll(() => {
-  for (const [key, value] of [["SUPABASE_SERVICE_ROLE_KEY", savedEnv.secret], ["TV_AUDIENCE", savedEnv.audience], ["TV_SITE_URL", savedEnv.site], ["MEMBERS_CHAT_URL", savedEnv.chat]] as const) {
+  for (const key of ENV_KEYS) {
+    const value = savedEnv[key];
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
 });
 
-/** A fresh world: memory tables, a clock, a mail outbox and a generous limiter. */
+const flushDeferred = async () => {
+  while (deferred.length) await deferred.shift()?.();
+};
+
+/** A fresh world: memory tables, a clock, a mail outbox, work kept for after the answer, a generous limiter. */
 function world() {
   const db = memoryTvDb();
   const outbox: Mail[] = [];
@@ -77,20 +92,34 @@ function world() {
     outbox.push(mail);
     return { ok: true };
   });
+  const later: Array<() => Promise<void>> = [];
   let ids = 0;
   const deps = {
     store: db.store,
     mailer,
     site: TV_SITE,
     secret: SECRET,
+    defer: (task: () => Promise<void>) => void later.push(task),
     limiter: createWebinarRateLimiter({ windowMs: 600_000, ipLimit: 1000, emailLimit: 1000 }),
-    now: () => new Date(db.clock.now),
     newId: () => `00000000-0000-4000-8000-${String(++ids).padStart(12, "0")}`,
   };
-  const subscribe = (email: string, ip = "203.0.113.9", extra: Record<string, unknown> = {}) => subscribeToTv({ email, source: "home", ...extra }, ip, deps);
+  const flush = async () => {
+    while (later.length) await later.shift()?.();
+  };
+  /** A sign-up, then whatever it left for after the answer. */
+  const subscribe = async (email: string, ip = "203.0.113.9", extra: Record<string, unknown> = {}) => {
+    const reply = await subscribeToTv({ email, source: "home", ...extra }, ip, deps);
+    await flush();
+    return reply;
+  };
+  /** A sign-up ten minutes and a second after the last, so the cooldown is never what stops it. */
+  const later11 = async (email: string) => {
+    db.clock.now += TV_CONFIRM_RESEND_COOLDOWN_MS + 1000;
+    return subscribe(email);
+  };
   const tokenFrom = (mail: Mail) => /confirm\?t=([A-Za-z0-9_-]{43})/.exec(mail.text)?.[1] ?? "";
   const unsubTokenFrom = (mail: Mail) => /unsubscribe\?t=([A-Za-z0-9_-]{43})/.exec(mail.text)?.[1] ?? "";
-  return { db, outbox, mailer, deps, subscribe, tokenFrom, unsubTokenFrom };
+  return { db, outbox, mailer, deps, later, flush, subscribe, later11, tokenFrom, unsubTokenFrom };
 }
 
 describe("sign-up validation", () => {
@@ -122,10 +151,12 @@ describe("sign-up validation", () => {
     expect(w.mailer).not.toHaveBeenCalled();
   });
 
-  it("fails closed (503) without the database or the server secret", async () => {
+  it("fails closed (503) without the database or any secret", async () => {
     const w = world();
     expect((await subscribeToTv({ email: "a@example.com" }, "1.1.1.1", { ...w.deps, store: null })).status).toBe(503);
-    expect((await subscribeToTv({ email: "a@example.com" }, "1.1.1.1", { ...w.deps, secret: "" })).status).toBe(503);
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const { secret: _unused, ...noSecret } = w.deps;
+    expect((await subscribeToTv({ email: "a@example.com" }, "1.1.1.1", noSecret)).status).toBe(503);
     const broken = { ...w.deps, store: { ...w.db.store, request: async () => Promise.reject(new Error("db down")) } };
     expect((await subscribeToTv({ email: "a@example.com" }, "1.1.1.1", broken)).status).toBe(503);
   });
@@ -151,14 +182,7 @@ describe("rate limits", () => {
     expect(w.db.rows).toHaveLength(2);
   });
 
-  it("sends no more confirm emails once the hourly cap is reached, with the same answer", async () => {
-    const w = world();
-    const deps = { ...w.deps, maxEmailsPerHour: 2 };
-    for (const email of ["a@example.com", "b@example.com", "c@example.com"]) expect(await subscribeToTv({ email }, "1.1.1.1", deps)).toEqual(TV_SUBSCRIBE_OK);
-    expect(w.outbox).toHaveLength(2);
-  });
-
-  it("emails a pending address again at most once per 10 minutes", async () => {
+  it("emails a pending address again at most once per 10 minutes; only the newest link works", async () => {
     const w = world();
     await w.subscribe("pat@example.com");
     w.db.clock.now += TV_CONFIRM_RESEND_COOLDOWN_MS - 1000;
@@ -167,21 +191,49 @@ describe("rate limits", () => {
     w.db.clock.now += 2000;
     await w.subscribe("pat@example.com");
     expect(w.outbox).toHaveLength(2);
-    // Only the newest confirm link works.
     expect(await confirmTvSubscription(w.tokenFrom(w.outbox[0]), { store: w.db.store })).toBe("invalid");
     expect(await confirmTvSubscription(w.tokenFrom(w.outbox[1]), { store: w.db.store })).toBe("confirmed");
+  });
+
+  it(`emails one address at most ${TV_CONFIRM_DAILY_LIMIT} times in 24 hours`, async () => {
+    expect(TV_CONFIRM_DAILY_LIMIT).toBe(3);
+    const w = world();
+    await w.subscribe("pat@example.com");
+    for (let i = 0; i < 5; i++) await w.later11("pat@example.com");
+    expect(w.outbox).toHaveLength(3);
+    expect(w.db.confirmSends).toHaveLength(3);
+    w.db.clock.now += 24 * 60 * MINUTE;
+    await w.subscribe("pat@example.com");
+    expect(w.outbox).toHaveLength(4);
+  });
+
+  it("counts every confirm email against the hourly cap, resends to one address included", async () => {
+    const w = world();
+    const deps = { ...w.deps, maxEmailsPerHour: 2 };
+    const sub = async (email: string) => {
+      const reply = await subscribeToTv({ email }, "1.1.1.1", deps);
+      await w.flush();
+      return reply;
+    };
+    expect(await sub("a@example.com")).toEqual(TV_SUBSCRIBE_OK);
+    w.db.clock.now += 11 * MINUTE;
+    expect(await sub("a@example.com")).toEqual(TV_SUBSCRIBE_OK);
+    expect(await sub("b@example.com")).toEqual(TV_SUBSCRIBE_OK);
+    expect(w.outbox.map((m) => m.to)).toEqual(["a@example.com", "a@example.com"]);
+    w.db.clock.now += 61 * MINUTE;
+    await sub("b@example.com");
+    expect(w.outbox).toHaveLength(3);
   });
 });
 
 describe("no enumeration", () => {
-  it("gives the same answer for new, pending, confirmed and unsubscribed addresses, and when mail fails", async () => {
+  it("gives the same answer for new, pending, confirmed and unsubscribed addresses, limits and mail failures", async () => {
     const w = world();
     const replies = [];
     replies.push(await w.subscribe("new@example.com"));
     replies.push(await w.subscribe("new@example.com")); // pending, cooling down
     await confirmTvSubscription(w.tokenFrom(w.outbox[0]), { store: w.db.store });
-    w.db.clock.now += TV_CONFIRM_RESEND_COOLDOWN_MS + 1;
-    replies.push(await w.subscribe("new@example.com")); // confirmed: no email
+    replies.push(await w.later11("new@example.com")); // confirmed: no email
     expect(w.outbox).toHaveLength(1);
     await unsubscribeFromTv(w.unsubTokenFrom(w.outbox[0]), { store: w.db.store });
     replies.push(await w.subscribe("new@example.com")); // unsubscribed: a new confirm email
@@ -191,13 +243,46 @@ describe("no enumeration", () => {
     for (const reply of replies) expect(reply).toEqual(TV_SUBSCRIBE_OK);
   });
 
-  it("puts confirm_sent_at back when the email fails, so the person can try again at once", async () => {
+  it("answers before any email is sent (the email waits for after the answer)", async () => {
     const w = world();
+    let release = () => {};
+    w.mailer.mockImplementationOnce(() => new Promise((resolve) => (release = () => resolve({ ok: true }))));
+    const reply = await subscribeToTv({ email: "pat@example.com" }, "1.1.1.1", w.deps);
+    expect(reply).toEqual(TV_SUBSCRIBE_OK);
+    expect(w.mailer).not.toHaveBeenCalled();
+    expect(w.later).toHaveLength(1);
+    const running = w.flush();
+    await vi.waitFor(() => expect(w.mailer).toHaveBeenCalledTimes(1));
+    release();
+    await running;
+    // A confirmed address leaves nothing for later.
+    await confirmTvSubscription(w.tokenFrom(w.mailer.mock.calls[0][0]), { store: w.db.store });
+    w.db.clock.now += 11 * MINUTE;
+    expect(await subscribeToTv({ email: "pat@example.com" }, "1.1.1.1", w.deps)).toEqual(TV_SUBSCRIBE_OK);
+    expect(w.later).toHaveLength(0);
+  });
+
+  it("a failed email keeps the earlier link working and counts against no limit", async () => {
+    const w = world();
+    await w.subscribe("pat@example.com");
+    const first = w.tokenFrom(w.outbox[0]);
     w.mailer.mockImplementationOnce(async () => ({ ok: false, error: "resend_500" }));
+    await w.later11("pat@example.com");
+    expect(w.db.rows[0].confirm_token_hash).toBe(tvTokenHash(first));
+    expect(w.db.confirmSends).toHaveLength(1);
+    // The failed try does not start a cooldown either: the person can try again at once.
     await w.subscribe("pat@example.com");
-    expect(w.db.rows[0].confirm_sent_at).toBeNull();
+    expect(w.outbox).toHaveLength(2);
+    expect(await confirmTvSubscription(w.tokenFrom(w.outbox[1]), { store: w.db.store })).toBe("confirmed");
+  });
+
+  it("a failed email to an unsubscribed address leaves it unsubscribed", async () => {
+    const w = world();
     await w.subscribe("pat@example.com");
-    expect(w.mailer).toHaveBeenCalledTimes(2);
+    await unsubscribeFromTv(w.unsubTokenFrom(w.outbox[0]), { store: w.db.store });
+    w.mailer.mockImplementationOnce(async () => ({ ok: false, error: "resend_500" }));
+    await w.later11("pat@example.com");
+    expect(w.db.rows[0]).toMatchObject({ status: "unsubscribed", confirm_token_hash: null });
   });
 });
 
@@ -213,7 +298,7 @@ describe("tokens", () => {
     expect(newTvConfirmToken()).not.toBe(newTvConfirmToken());
   });
 
-  it("makes the unsubscribe token from the row id with the server secret; stores only its hash", async () => {
+  it("makes the unsubscribe token from the row id with the secret; stores only its hash", async () => {
     const w = world();
     await w.subscribe("pat@example.com");
     const row = w.db.rows[0];
@@ -223,6 +308,30 @@ describe("tokens", () => {
     expect(row.unsubscribe_token_hash).toBe(tvTokenHash(token ?? ""));
     expect(tvUnsubscribeToken(row.id, "other-secret")).not.toBe(token);
     expect(tvUnsubscribeToken(row.id, "")).toBeNull();
+  });
+
+  it("uses TV_UNSUBSCRIBE_SECRET when it is set, else the service role key", () => {
+    expect(tvUnsubscribeSecret({ SUPABASE_SERVICE_ROLE_KEY: "service" })).toBe("service");
+    expect(tvUnsubscribeSecret({ SUPABASE_SERVICE_ROLE_KEY: "service", TV_UNSUBSCRIBE_SECRET: " own " })).toBe("own");
+    expect(tvUnsubscribeSecret({ SUPABASE_SERVICE_ROLE_KEY: "service", TV_UNSUBSCRIBE_SECRET: " " })).toBe("service");
+    expect(tvUnsubscribeSecret({})).toBeUndefined();
+    const id = "00000000-0000-4000-8000-000000000001";
+    expect(tvUnsubscribeToken(id)).toBe(tvUnsubscribeToken(id, SECRET));
+    process.env.TV_UNSUBSCRIBE_SECRET = "tv-own-secret";
+    expect(tvUnsubscribeToken(id)).toBe(tvUnsubscribeToken(id, "tv-own-secret"));
+    expect(tvUnsubscribeToken(id)).not.toBe(tvUnsubscribeToken(id, SECRET));
+  });
+
+  it("re-stores the unsubscribe hash when the secret has changed, so the new link works", async () => {
+    const w = world();
+    await w.subscribe("pat@example.com");
+    const v = { ...w.deps, secret: "rotated-secret" };
+    w.db.clock.now += 11 * MINUTE;
+    await subscribeToTv({ email: "pat@example.com" }, "1.1.1.1", v);
+    await w.flush();
+    const latest = w.outbox[w.outbox.length - 1];
+    expect(w.unsubTokenFrom(latest)).toBe(tvUnsubscribeToken(w.db.rows[0].id, "rotated-secret"));
+    expect(await unsubscribeFromTv(w.unsubTokenFrom(latest), { store: w.db.store })).toEqual({ status: 200, body: { ok: true } });
   });
 
   it("confirm links work for 7 days", async () => {
@@ -235,7 +344,7 @@ describe("tokens", () => {
 
     const v = world();
     await v.subscribe("sam@example.com");
-    v.db.clock.now += TV_CONFIRM_TTL_MS - 60_000;
+    v.db.clock.now += TV_CONFIRM_TTL_MS - MINUTE;
     expect(await confirmTvSubscription(v.tokenFrom(v.outbox[0]), { store: v.db.store })).toBe("confirmed");
   });
 
@@ -259,7 +368,6 @@ describe("confirm and unsubscribe", () => {
     expect(await unsubscribeFromTv(unsub, { store: w.db.store })).toEqual({ status: 200, body: { ok: true } });
     expect(await unsubscribeFromTv(unsub, { store: w.db.store })).toEqual({ status: 200, body: { ok: true } });
     expect(w.db.rows[0]).toMatchObject({ status: "unsubscribed", confirm_token_hash: null });
-    // The old confirm link cannot subscribe them again.
     expect(await confirmTvSubscription(token, { store: w.db.store })).toBe("invalid");
     expect(await unsubscribeFromTv("z".repeat(43), { store: w.db.store })).toEqual({ status: 400, body: { ok: false, error: "invalid_link" } });
     expect(await unsubscribeFromTv("bad", { store: w.db.store })).toEqual({ status: 400, body: { ok: false, error: "invalid_link" } });
@@ -270,7 +378,7 @@ describe("confirm and unsubscribe", () => {
 describe("the emails", () => {
   const noDashes = (text: string) => expect(text).not.toMatch(/[–—]/);
 
-  it("confirm email: from Rob Booker, a confirm button, unsubscribe link and List-Unsubscribe headers", () => {
+  it("confirm email: from Rob Booker, a button to the confirm page, unsubscribe link and List-Unsubscribe headers", () => {
     const confirm = "c".repeat(43);
     const unsub = "u".repeat(43);
     const mail = buildTvConfirmEmail(TV_SITE, confirm, unsub);
@@ -278,10 +386,10 @@ describe("the emails", () => {
     expect(senderWithName("Booker Stock Club <noreply@send.robbooker.com>", mail.fromName)).toBe("Rob Booker <noreply@send.robbooker.com>");
     expect(DEFAULT_REPLY_TO).toBe("support@robbooker.com");
     expect(mail.subject).toBe("Confirm your Rob Booker TV emails");
-    expect(mail.html).toContain(`href="https://tv.robbooker.com/api/tv/subscribe/confirm?t=${confirm}"`);
+    expect(mail.html).toContain(`href="https://tv.robbooker.com/confirm?t=${confirm}"`);
     expect(mail.html).toContain("Confirm my email");
     expect(mail.html).toContain(`href="https://tv.robbooker.com/unsubscribe?t=${unsub}"`);
-    expect(mail.text).toContain(`https://tv.robbooker.com/api/tv/subscribe/confirm?t=${confirm}`);
+    expect(mail.text).toContain(`https://tv.robbooker.com/confirm?t=${confirm}`);
     expect(mail.text).toContain("The link works for 7 days.");
     expect(mail.headers).toEqual({
       "List-Unsubscribe": `<https://tv.robbooker.com/api/tv/subscribe/unsubscribe?t=${unsub}>`,
@@ -299,7 +407,7 @@ describe("the emails", () => {
     expect(tvMailSite({ TV_SITE_URL: "https://longboard-git-x.vercel.app/" })).toEqual({ origin: "https://longboard-git-x.vercel.app", onTvHost: false });
     expect(tvMailSite({ TV_SITE_URL: "javascript:alert(1)" })).toEqual({ origin: "https://tv.robbooker.com", onTvHost: true });
     const members = buildTvConfirmEmail({ origin: "https://chat.robbooker.com", onTvHost: false }, "c".repeat(43), "u".repeat(43));
-    expect(members.html).toContain("https://chat.robbooker.com/api/tv/subscribe/confirm?t=");
+    expect(members.html).toContain(`https://chat.robbooker.com/tv/confirm?t=${"c".repeat(43)}`);
     expect(members.html).toContain(`https://chat.robbooker.com/tv/unsubscribe?t=${"u".repeat(43)}`);
   });
 
@@ -320,13 +428,35 @@ describe("the emails", () => {
     noDashes(mail.subject);
     noDashes(mail.text.replace(episode.shortDescription, "").replace(episode.title, ""));
   });
+
+  it("the Resend mailer passes an Idempotency-Key only when one is given", async () => {
+    process.env.RESEND_API_KEY = "re_test_not_real";
+    process.env.MEMBERS_FROM_EMAIL = "Booker Stock Club <noreply@send.robbooker.com>";
+    const calls: Array<Record<string, string>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      calls.push(init.headers as Record<string, string>);
+      return new Response("{}", { status: 200 });
+    }));
+    const { resendMailer } = await vi.importActual<typeof import("@/lib/members/welcome")>("@/lib/members/welcome");
+    const mail = { to: "a@example.com", subject: "s", text: "t", html: "<p>t</p>", tag: "x" };
+    expect(await resendMailer(mail)).toEqual({ ok: true });
+    expect(await resendMailer({ ...mail, idempotencyKey: "tv-abc-jacob-little" })).toEqual({ ok: true });
+    expect(calls[0]).not.toHaveProperty("Idempotency-Key");
+    expect(calls[1]["Idempotency-Key"]).toBe("tv-abc-jacob-little");
+  });
 });
 
 describe("sending a new episode", () => {
-  it("emails each confirmed subscriber once; a second run sends nothing; failures are retried", async () => {
+  async function confirmedWorld(emails: string[]) {
     const w = world();
-    for (const email of ["a@example.com", "b@example.com", "c@example.com", "pending@example.com"]) await w.subscribe(email);
-    for (const mail of w.outbox.slice(0, 3)) await confirmTvSubscription(w.tokenFrom(mail), { store: w.db.store });
+    for (const email of emails) await w.subscribe(email);
+    for (const mail of w.outbox.slice()) await confirmTvSubscription(w.tokenFrom(mail), { store: w.db.store });
+    return w;
+  }
+
+  it("emails each confirmed subscriber once; a second run sends nothing; failures are retried", async () => {
+    const w = await confirmedWorld(["a@example.com", "b@example.com", "c@example.com"]);
+    await w.subscribe("pending@example.com");
     const episode = tvEpisodeBySlug("jesse-livermore") ?? TV_EPISODES[0];
     const sent: Mail[] = [];
     let failB = true;
@@ -338,23 +468,22 @@ describe("sending a new episode", () => {
     const deps = { store: w.db.sendStore, mailer, site: TV_SITE, secret: SECRET };
     expect(await sendTvNewEpisode(episode, deps)).toEqual({ recipients: 3, sent: 2, failed: 1, skipped: 0 });
     expect(sent.map((m) => m.to).sort()).toEqual(["a@example.com", "c@example.com"]);
-    // Each person's own unsubscribe link.
     const a = w.db.rows.find((r) => r.email === "a@example.com");
-    expect(sent.find((m) => m.to === "a@example.com")?.html).toContain(`unsubscribe?t=${tvUnsubscribeToken(a?.id ?? "", SECRET)}`);
+    const toA = sent.find((m) => m.to === "a@example.com");
+    expect(toA?.html).toContain(`unsubscribe?t=${tvUnsubscribeToken(a?.id ?? "", SECRET)}`);
+    // Each email carries its own Resend Idempotency-Key.
+    expect(toA?.idempotencyKey).toBe(tvEpisodeIdempotencyKey(a?.id ?? "", episode.slug));
+    expect(toA?.idempotencyKey).toBe(`tv-${a?.id}-${episode.slug}`);
     failB = false;
     expect(await sendTvNewEpisode(episode, deps)).toEqual({ recipients: 1, sent: 1, failed: 0, skipped: 0 });
     expect(await sendTvNewEpisode(episode, deps)).toEqual({ recipients: 0, sent: 0, failed: 0, skipped: 0 });
     expect(sent.filter((m) => m.to === "a@example.com")).toHaveLength(1);
-    // Another episode is its own send.
     const other = TV_EPISODES.find((e) => e.slug !== episode.slug) ?? episode;
     expect((await sendTvNewEpisode(other, deps)).sent).toBe(3);
   });
 
-  it("skips anyone another run already claimed, and nobody who unsubscribed", async () => {
-    const w = world();
-    await w.subscribe("a@example.com");
-    await w.subscribe("b@example.com");
-    for (const mail of w.outbox) await confirmTvSubscription(w.tokenFrom(mail), { store: w.db.store });
+  it("skips anyone another run already claimed, and nobody who unsubscribed; reports stuck sends", async () => {
+    const w = await confirmedWorld(["a@example.com", "b@example.com"]);
     await unsubscribeFromTv(w.unsubTokenFrom(w.outbox[1]), { store: w.db.store });
     const episode = TV_EPISODES[0];
     const recipients = await w.db.sendStore.recipients(episode.slug);
@@ -364,6 +493,14 @@ describe("sending a new episode", () => {
     const store = { ...w.db.sendStore, recipients: async () => recipients };
     expect(await sendTvNewEpisode(episode, { store, mailer, site: TV_SITE, secret: SECRET })).toEqual({ recipients: 1, sent: 0, failed: 0, skipped: 1 });
     expect(mailer).not.toHaveBeenCalled();
+    expect(await w.db.sendStore.stuckSends(episode.slug, 0)).toBe(1);
+  });
+
+  it("gives a one-line SQL to mark stuck sends failed, for a real episode slug only", () => {
+    expect(tvStuckSendsResetSql("jacob-little")).toBe(
+      "update public.tv_subscriber_sends set status = 'failed', error = 'reset_by_hand' where episode_slug = 'jacob-little' and status = 'sending' and created_at < now() - interval '15 minutes';",
+    );
+    expect(() => tvStuckSendsResetSql("x'; drop table y; --")).toThrow();
   });
 });
 
@@ -377,20 +514,25 @@ const req = (url: string, init: { method?: string; body?: string; type?: string;
   return new NextRequest(url, { method: init.method ?? (init.body !== undefined ? "POST" : "GET"), headers, body: init.body });
 };
 const json = (value: unknown) => ({ body: JSON.stringify(value), type: "application/json" });
+const form = (value: Record<string, string>) => ({ body: new URLSearchParams(value).toString(), type: "application/x-www-form-urlencoded" });
 
 describe("POST /api/tv/subscribe", () => {
-  it("signs up with one confirm email through the app's mailer, and answers the same for a repeat", async () => {
+  it("answers first, then sends one confirm email through after(); a repeat sends nothing", async () => {
     const res = await postSubscribe(req("https://tv.robbooker.com/api/tv/subscribe", { ...json({ email: "Pat@Example.com", source: "series", tv_hp: "" }), origin: "https://tv.robbooker.com" }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(fakeResend).not.toHaveBeenCalled();
+    expect(deferred).toHaveLength(1);
+    await flushDeferred();
     expect(fakeResend).toHaveBeenCalledTimes(1);
     const mail = fakeResend.mock.calls[0][0] as Mail;
     expect(mail).toMatchObject({ to: "pat@example.com", fromName: "Rob Booker", tag: "tv_confirm" });
-    expect(mail.text).toContain("https://tv.robbooker.com/api/tv/subscribe/confirm?t=");
+    expect(mail.text).toContain("https://tv.robbooker.com/confirm?t=");
     const again = await postSubscribe(req("https://tv.robbooker.com/api/tv/subscribe", json({ email: "pat@example.com" })));
     expect(again.status).toBe(200);
     expect(await again.json()).toEqual({ ok: true });
+    expect(deferred).toHaveLength(0);
     expect(fakeResend).toHaveBeenCalledTimes(1);
   });
 
@@ -412,34 +554,53 @@ describe("POST /api/tv/subscribe", () => {
   it("answers 503 when the database is not configured", async () => {
     admin.mockReturnValue(null);
     expect((await postSubscribe(req("https://tv.robbooker.com/api/tv/subscribe", json({ email: "a@example.com" })))).status).toBe(503);
+    await flushDeferred();
     expect(fakeResend).not.toHaveBeenCalled();
   });
 });
 
-describe("GET /api/tv/subscribe/confirm", () => {
+describe("/api/tv/subscribe/confirm", () => {
   async function signedUpToken() {
     await postSubscribe(req("https://tv.robbooker.com/api/tv/subscribe", json({ email: "pat@example.com" })));
+    await flushDeferred();
     return /confirm\?t=([A-Za-z0-9_-]{43})/.exec((fakeResend.mock.calls[0][0] as Mail).text)?.[1] ?? "";
   }
 
-  it("confirms and goes to the TV home's 'subscribed' note on the TV's domain", async () => {
+  it("GET only goes to the confirm page (a mail scanner confirms nobody)", async () => {
     const token = await signedUpToken();
-    const res = await getConfirm(req(`https://tv.robbooker.com/api/tv/subscribe/confirm?t=${token}`));
-    expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("https://tv.robbooker.com/?subscribe=confirmed");
-    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
-    expect(memory.current?.rows[0].status).toBe("confirmed");
+    const tv = await getConfirm(req(`https://tv.robbooker.com/api/tv/subscribe/confirm?t=${token}`));
+    expect(tv.status).toBe(303);
+    expect(tv.headers.get("location")).toBe(`https://tv.robbooker.com/confirm?t=${token}`);
+    expect(tv.headers.get("referrer-policy")).toBe("no-referrer");
+    const chat = await getConfirm(req(`https://chat.robbooker.com/api/tv/subscribe/confirm?t=${token}`));
+    expect(chat.headers.get("location")).toBe(`https://chat.robbooker.com/tv/confirm?t=${token}`);
+    expect(memory.current?.rows[0].status).toBe("pending");
   });
 
-  it("goes to /tv on the chat's domain, and says when a link is bad or expired", async () => {
+  it("the page's POST confirms and goes to the TV home's note, with no token in the address", async () => {
     const token = await signedUpToken();
-    const bad = await getConfirm(req("https://chat.robbooker.com/api/tv/subscribe/confirm?t=nope"));
+    const res = await postConfirm(req("https://tv.robbooker.com/api/tv/subscribe/confirm", { ...form({ t: token }), origin: "https://tv.robbooker.com" }));
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("https://tv.robbooker.com/?subscribe=confirmed");
+    expect(res.headers.get("location")).not.toContain(token);
+    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(memory.current?.rows[0].status).toBe("confirmed");
+    const viaJson = await postConfirm(req("https://chat.robbooker.com/api/tv/subscribe/confirm", json({ t: token })));
+    expect(viaJson.headers.get("location")).toBe("https://chat.robbooker.com/tv?subscribe=confirmed");
+  });
+
+  it("says when a link is bad or expired, or the database is down; refuses another site's form", async () => {
+    const token = await signedUpToken();
+    const bad = await postConfirm(req("https://chat.robbooker.com/api/tv/subscribe/confirm", form({ t: "nope" })));
     expect(bad.headers.get("location")).toBe("https://chat.robbooker.com/tv?subscribe=invalid");
+    const evil = await postConfirm(req("https://tv.robbooker.com/api/tv/subscribe/confirm", { ...form({ t: token }), origin: "https://evil.example" }));
+    expect(evil.headers.get("location")).toBe("https://tv.robbooker.com/?subscribe=error");
+    expect(memory.current?.rows[0].status).toBe("pending");
     if (memory.current) memory.current.clock.now += TV_CONFIRM_TTL_MS + 1;
-    const late = await getConfirm(req(`https://chat.robbooker.com/api/tv/subscribe/confirm?t=${token}`));
+    const late = await postConfirm(req("https://chat.robbooker.com/api/tv/subscribe/confirm", form({ t: token })));
     expect(late.headers.get("location")).toBe("https://chat.robbooker.com/tv?subscribe=expired");
     admin.mockReturnValue(null);
-    const down = await getConfirm(req(`https://chat.robbooker.com/api/tv/subscribe/confirm?t=${token}`));
+    const down = await postConfirm(req("https://chat.robbooker.com/api/tv/subscribe/confirm", form({ t: token })));
     expect(down.headers.get("location")).toBe("https://chat.robbooker.com/tv?subscribe=error");
   });
 });
@@ -447,9 +608,11 @@ describe("GET /api/tv/subscribe/confirm", () => {
 describe("/api/tv/subscribe/unsubscribe", () => {
   async function confirmedUnsubToken() {
     await postSubscribe(req("https://tv.robbooker.com/api/tv/subscribe", json({ email: "pat@example.com" })));
+    await flushDeferred();
     const text = (fakeResend.mock.calls[0][0] as Mail).text;
     const confirm = /confirm\?t=([A-Za-z0-9_-]{43})/.exec(text)?.[1] ?? "";
-    await getConfirm(req(`https://tv.robbooker.com/api/tv/subscribe/confirm?t=${confirm}`));
+    await postConfirm(req("https://tv.robbooker.com/api/tv/subscribe/confirm", form({ t: confirm })));
+    expect(memory.current?.rows[0].status).toBe("confirmed");
     return /unsubscribe\?t=([A-Za-z0-9_-]{43})/.exec(text)?.[1] ?? "";
   }
 
@@ -473,10 +636,10 @@ describe("/api/tv/subscribe/unsubscribe", () => {
 
   it("the page's button posts and comes back to the page, done or failed", async () => {
     const token = await confirmedUnsubToken();
-    const done = await postUnsubscribe(req("https://tv.robbooker.com/api/tv/subscribe/unsubscribe", { body: `t=${token}&from=page`, type: "application/x-www-form-urlencoded" }));
+    const done = await postUnsubscribe(req("https://tv.robbooker.com/api/tv/subscribe/unsubscribe", form({ t: token, from: "page" })));
     expect(done.status).toBe(303);
     expect(done.headers.get("location")).toBe("https://tv.robbooker.com/unsubscribe?done=1");
-    const bad = await postUnsubscribe(req("https://chat.robbooker.com/api/tv/subscribe/unsubscribe", { body: `t=${"q".repeat(43)}&from=page`, type: "application/x-www-form-urlencoded" }));
+    const bad = await postUnsubscribe(req("https://chat.robbooker.com/api/tv/subscribe/unsubscribe", form({ t: "q".repeat(43), from: "page" })));
     expect(bad.headers.get("location")).toBe(`https://chat.robbooker.com/tv/unsubscribe?t=${"q".repeat(43)}&failed=invalid_link`);
     const viaJson = await postUnsubscribe(req("https://tv.robbooker.com/api/tv/subscribe/unsubscribe", json({ t: token })));
     expect(viaJson.status).toBe(200);
