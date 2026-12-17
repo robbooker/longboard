@@ -304,6 +304,8 @@ assert.equal(await page.$eval('header [data-tv-logo]', (a) => [a.textContent, a.
   await hydrated(sp);
   await Promise.all([sp.waitForNavigation({ waitUntil: 'domcontentloaded' }), sp.click('[data-tv-hero-series]')]);
   assert.equal(new URL(sp.url()).pathname, '/tv/series', 'hero Series info goes to the Series page');
+  // The dev server can stream the <title> a moment after the first paint on a cold compile.
+  await sp.waitForFunction(() => document.title.length > 0, { timeout: 15000 });
   assert.equal(await sp.title(), 'A Brief History of Financial Tomfoolery: Season 1, Short Selling | Rob Booker TV');
   const seriesText = await sp.$eval('main', (m) => m.innerText);
   for (const text of ['A series by Rob Booker', 'A Brief History of Financial Tomfoolery', 'The stock market has always been like this.', "Short seller Rob Booker digs through old newspapers", 'Season 1: Short Selling', 'What happens when you sell something you don’t own?'])
