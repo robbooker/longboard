@@ -263,7 +263,7 @@ try {
   assert.match(limit, /at most 5 follow-ups per person \(plus the deadline email; the clicked-offer first email may go 1 over, once\)/);
   assert.match(limit, /at most one per day \(Eastern\); none from 9 PM to 8 AM Eastern\./);
   assert.match(limit, /about 60 minutes after someone moves up into it and stops watching/);
-  assert.match(limit, /only the deadline email left\): 0$/);
+  assert.match(limit, /only the deadline email left\): 0(?: · |$)/, 'at-limit count (a quiet-hours note may follow after 9 PM Eastern)');
   const pageStats = await admin.$eval('[data-testid="watch-stats"]', (el) =>
     Object.fromEntries([...el.querySelectorAll('li')].map((li) => [li.children[0].innerText.trim(), li.children[1].innerText.trim()])));
   assert.deepEqual(pageStats, {
