@@ -10,11 +10,13 @@ import { tvHeroAction, tvHeroActionLabel, tvSeriesHeroStill, tvSeriesPreviewClip
 import { clearTvFinished, readTvFinished, saveTvFinished, saveTvPosition } from "@/lib/tv/progress";
 import { tvThumbnailUrl } from "@/lib/tv/stream";
 
-const [ep1, ep2, ep3] = TV_EPISODES;
+// The first three episodes (Season 1 grows: these tests hold whatever comes after them).
+const THREE = TV_EPISODES.filter((e) => e.number <= 3);
+const [ep1, ep2, ep3] = THREE;
 const none = { positions: {}, last: null, finished: [] };
 const at = (slug: string, seconds: number) => ({ [slug]: seconds });
 // A fourth episode, as the Enron episode will be once it is added.
-const ep4: TvEpisode = { ...ep3, id: "S01E04", number: 4, slug: "enron", title: "The Company Has No Clothes", streamUid: "dabe0c1e515afdfa03151e2473fc4457", durationSeconds: 900 };
+const ep4: TvEpisode = TV_EPISODES.find((e) => e.slug === "enron") ?? { ...ep3, id: "S01E04", number: 4, slug: "enron", title: "The Company Has No Clothes", streamUid: "dabe0c1e515afdfa03151e2473fc4457", durationSeconds: 900 };
 
 describe("the TV home hero: what the main button does", () => {
   it("a new viewer starts at Episode 1", () => {
@@ -51,7 +53,7 @@ describe("the TV home hero: what the main button does", () => {
   });
 
   it("works for any number of episodes; a new episode is next for someone who finished the rest", () => {
-    const four = [...TV_EPISODES, ep4];
+    const four = [...THREE, ep4];
     const action = tvHeroAction(four, { positions: {}, last: ep3.slug, finished: [ep1.slug, ep2.slug, ep3.slug] });
     expect([action.kind, action.episode.slug]).toEqual(["next", "enron"]);
     expect(tvHeroAction([ep1], none).episode.slug).toBe(ep1.slug);
@@ -62,13 +64,14 @@ describe("the TV home hero: what the main button does", () => {
 
 describe("the series preview", () => {
   it("is a montage of 6 s moments from each episode on the site, in order", () => {
-    expect(tvSeriesPreviewClips()).toEqual([
+    expect(tvSeriesPreviewClips(THREE)).toEqual([
       { streamUid: ep1.streamUid, start: 30, seconds: 6 },
       { streamUid: ep2.streamUid, start: 278, seconds: 6 },
       { streamUid: ep3.streamUid, start: 20, seconds: 6 },
     ]);
     // Episode 4's moment joins once the episode is on the site.
-    expect(tvSeriesPreviewClips([...TV_EPISODES, ep4]).at(-1)).toEqual({ streamUid: ep4.streamUid, start: 1, seconds: 6 });
+    expect(tvSeriesPreviewClips([...THREE, ep4]).at(-1)).toEqual({ streamUid: ep4.streamUid, start: 1, seconds: 6 });
+    expect(tvSeriesPreviewClips()).toHaveLength(TV_EPISODES.some((e) => e.slug === "enron") ? 4 : 3);
   });
 
   it("can be one trailer video instead", () => {

@@ -227,9 +227,10 @@ assert.equal(res.status(), 200);
 await hydrated(page);
 assert.equal(await page.$eval('h1', (h) => h.textContent), SERIES_TITLE, 'hero: the series, not the newest episode');
 const heroText = await page.$eval('section[aria-label="Featured series"]', (s) => s.innerText);
-for (const text of ['A series by Rob Booker', 'The stock market has always been like this.', 'Season 1: Short Selling', '3 episodes', 'Start with Episode 1 · The Man Who Sold Something He Didn’t Have'])
+for (const text of ['A series by Rob Booker', 'The stock market has always been like this.', 'Season 1: Short Selling', `${SLUGS.length} episodes`, 'Start with Episode 1 · The Man Who Sold Something He Didn’t Have'])
   assert(heroText.includes(text), `hero: ${text}`);
-assert(!heroText.includes('The Man Who Was Asked to Stop'), 'hero: the newest episode is not featured');
+for (const later of ['The Man Who Was Asked to Stop', 'The Company Has No Clothes'])
+  assert(!heroText.includes(later), `hero: a later episode (${later}) is not featured`);
 // The hero still is Episode 1's 30 s frame.
 assert.match(await page.$eval('section[aria-label="Featured series"] > img', (i) => i.getAttribute('src')), /a3a31fd2d742e9a5f1448753eef8c231\/thumbnails\/thumbnail\.jpg\?time=30s&width=1280$/, 'hero: Episode 1 still');
 const heroButton = (p) => p.$eval('[data-tv-hero-play]', (b) => [b.textContent.trim(), b.dataset.tvHeroAction, b.dataset.tvHeroEpisode].join('|'));
@@ -509,7 +510,7 @@ step('returning viewer');
   await waitAction('next');
   assert.equal(await heroButton(ret), 'Play Episode 1|next|isaac-le-maire', 'returning: catch up from Episode 1');
   // Finished all: watch again from Episode 1 (which forgets the finished marks).
-  await visit({ 'rbtv-done-isaac-le-maire': '1', 'rbtv-done-jacob-little': '1', 'rbtv-done-jesse-livermore': '1', 'rbtv-last': 'jesse-livermore' });
+  await visit({ ...Object.fromEntries(SLUGS.map((slug) => [`rbtv-done-${slug}`, '1'])), 'rbtv-last': SLUGS.at(-1) });
   await waitAction('again');
   assert.equal(await heroButton(ret), 'Watch again from Episode 1|again|isaac-le-maire', 'returning: watched them all');
   assert.equal(await nextLine(), 'You’ve watched every episode.');
