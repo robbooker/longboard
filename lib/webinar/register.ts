@@ -226,6 +226,8 @@ export interface WebinarEmailShellInput {
    * less side padding for phones, and the risk line without its label in small italics.
    */
   style?: "note";
+  /** "note" style only: the small italic line above the footer (default: the webinar risk line). */
+  noteRiskText?: string;
 }
 
 /** Zero-width non-joiner + no-break space pairs that pad the preheader so body text stays out of the inbox preview. */
@@ -277,7 +279,7 @@ export function renderWebinarEmailHtml(input: WebinarEmailShellInput): string {
 <tr><td style="padding:28px 24px 22px;font-family:Georgia,serif;color:#17211f">
 ${greetingHtml}${input.bodyHtml}
 <p style="margin:0 0 22px;font-family:Helvetica,Arial,sans-serif"><a href="${escapeHtml(input.buttonUrl)}" style="display:inline-block;padding:12px 22px;background:#ff6a13;color:#1a0f05;font-size:16px;font-weight:700;text-decoration:none;border-radius:8px">${escapeHtml(buttonLabel)}</a></p>
-${calendarHtml}${afterButtonHtml}${signOffHtml}<p style="margin:0;padding-top:16px;border-top:1px solid #dbc4b4;font-size:11px;line-height:1.55;font-style:italic;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(WEBINAR_EMAIL_RISK_TEXT)}</p>${footerHtml}
+${calendarHtml}${afterButtonHtml}${signOffHtml}<p style="margin:0;padding-top:16px;border-top:1px solid #dbc4b4;font-size:11px;line-height:1.55;font-style:italic;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(input.noteRiskText ?? WEBINAR_EMAIL_RISK_TEXT)}</p>${footerHtml}
 </td></tr></table></td></tr></table></body></html>`;
   }
   return `<!doctype html><html><body style="margin:0;padding:0;background:#fff4e8">${preheaderHtml}

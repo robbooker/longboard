@@ -34,6 +34,9 @@ const ok = (v, m) => { assert.ok(v, m); checks++; };
 const rejects = async (p, re, m) => { await assert.rejects(p, re, m); checks++; };
 
 const NAME = '20270110120000_tv_views_likes';
+// Other TV features' tables and functions (20270113120000_tv_subscribers.sql), left out of the
+// checks below, which are about this migration's own.
+const OTHER = "'tv_subscribers','tv_confirm_sends','tv_subscriber_sends','tv_subscribe_request','tv_subscribe_release','tv_subscribe_confirm','tv_unsubscribe','tv_claim_episode_send','tv_finish_episode_send'";
 const up = await readFile(`${root}supabase/migrations/${NAME}.sql`, 'utf8');
 const down = await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`, 'utf8');
 
@@ -55,7 +58,7 @@ const rowTotals = async (slug) => one(`select
   (select count(*)::int from tv_reactions where episode_slug=$1 and counted and reaction=-1) as dislikes`, [slug]);
 
 // 1. shape
-eq((await all("select table_name from information_schema.tables where table_schema='public' and table_name like 'tv\\_%' order by 1")).map(r => r.table_name), ['tv_episode_counts', 'tv_reactions', 'tv_viewers', 'tv_views'], 'four tables');
+eq((await all(`select table_name from information_schema.tables where table_schema='public' and table_name like 'tv\\_%' and table_name not in (${OTHER}) order by 1`)).map(r => r.table_name), ['tv_episode_counts', 'tv_reactions', 'tv_viewers', 'tv_views'], 'four tables');
 eq((await all("select column_name from information_schema.columns where table_schema='public' and table_name='tv_viewers' order by ordinal_position")).map(r => r.column_name), ['id', 'created_at', 'member_id'], 'viewer columns');
 eq((await all("select count(*)::int as n from pg_constraint where conrelid='public.tv_viewers'::regclass and contype='f'"))[0].n, 0, 'no foreign key from tv_viewers (no tie to chat accounts)');
 
@@ -163,8 +166,8 @@ for (const slug of ['jacob-little', 'isaac-le-maire', 'jesse-livermore']) eq(awa
 
 // 7. rollback and re-apply
 await db.exec(down);
-eq((await all("select table_name from information_schema.tables where table_schema='public' and table_name like 'tv\\_%'")).length, 0, 'rollback drops the tables');
-eq((await all("select proname from pg_proc where proname like 'tv\\_%'")).length, 0, 'rollback drops the functions');
+eq((await all(`select table_name from information_schema.tables where table_schema='public' and table_name like 'tv\\_%' and table_name not in (${OTHER})`)).length, 0, 'rollback drops the tables');
+eq((await all(`select proname from pg_proc where proname like 'tv\\_%' and proname not in (${OTHER})`)).length, 0, 'rollback drops the functions');
 // The fixture skips SQL it has already run; a trailing comment makes this a new text.
 await db.exec(`${up}\n-- re-apply`);
 await stats(null, A);

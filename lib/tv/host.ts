@@ -1,5 +1,5 @@
 // Rob Booker TV on its own domain. The site lives at /tv in this app; on tv.robbooker.com the
-// middleware turns the short addresses ("/", "/series", "/e/<slug>") into those paths, and nothing else of the
+// middleware turns the short addresses ("/", "/series", "/e/<slug>", "/confirm", "/unsubscribe") into those paths, and nothing else of the
 // app (the chat, sign-in, admin pages or other APIs) is reachable on that host.
 
 export const TV_HOST = "tv.robbooker.com";
@@ -9,6 +9,16 @@ export const TV_BASE_PATH = "/tv";
 export const TV_ROBOTS_TXT = "User-agent: *\nAllow: /\n";
 
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
+
+/** The only API addresses served on the TV's domain (each named here; any other /api path is a 404). */
+export const TV_API_PATHS: ReadonlySet<string> = new Set([
+  "/api/tv/stats",
+  "/api/tv/view",
+  "/api/tv/reaction",
+  "/api/tv/subscribe",
+  "/api/tv/subscribe/confirm",
+  "/api/tv/subscribe/unsubscribe",
+]);
 
 function hostname(host: string | null | undefined): string {
   if (typeof host !== "string") return "";
@@ -45,14 +55,16 @@ export function tvHostRoute(pathname: string, search = "", audience: TvAudience 
   if (path.startsWith("/_next/") || path === "/favicon.ico" || path === "/icon.svg") return { kind: "pass" };
   if (audience === "members") {
     if (path === "/robots.txt") return { kind: "robots" };
-    const short = path === "/" ? TV_BASE_PATH : path === "/series" || /^\/e\/[^/]+$/.test(path) ? `${TV_BASE_PATH}${path}` : path;
+    const short = path === "/" ? TV_BASE_PATH : path === "/series" || path === "/confirm" || path === "/unsubscribe" || /^\/e\/[^/]+$/.test(path) ? `${TV_BASE_PATH}${path}` : path;
     return { kind: "redirect", location: `${TV_CHAT_ORIGIN}${short}${search}` };
   }
-  if (path === "/api/tv" || path.startsWith("/api/tv/") || path === "/api/csp-report") return { kind: "pass" };
+  if (TV_API_PATHS.has(path) || path === "/api/csp-report") return { kind: "pass" };
   if (path === "/api" || path.startsWith("/api/")) return { kind: "not_found" };
   if (path === "/robots.txt") return { kind: "robots" };
   if (path === "/") return { kind: "rewrite", pathname: TV_BASE_PATH };
   if (path === "/series") return { kind: "rewrite", pathname: `${TV_BASE_PATH}/series` };
+  // The confirm and unsubscribe pages from the TV's emails (their API is under /api/tv above).
+  if (path === "/confirm" || path === "/unsubscribe") return { kind: "rewrite", pathname: `${TV_BASE_PATH}${path}` };
   const episode = /^\/e\/([^/]+)$/.exec(path);
   if (episode) {
     return SLUG_RE.test(episode[1])
@@ -62,6 +74,7 @@ export function tvHostRoute(pathname: string, search = "", audience: TvAudience 
   // The long /tv addresses also work here, but the short ones are the real ones.
   if (path === TV_BASE_PATH) return { kind: "redirect", location: `/${search}` };
   if (path === `${TV_BASE_PATH}/series`) return { kind: "redirect", location: `/series${search}` };
+  if (path === `${TV_BASE_PATH}/confirm` || path === `${TV_BASE_PATH}/unsubscribe`) return { kind: "redirect", location: `${path.slice(TV_BASE_PATH.length)}${search}` };
   const long = /^\/tv\/e\/([^/]+)$/.exec(path);
   if (long && SLUG_RE.test(long[1])) return { kind: "redirect", location: `/e/${long[1]}${search}` };
   // Anything else (the chat, sign-in, other pages) belongs to the chat's own address.

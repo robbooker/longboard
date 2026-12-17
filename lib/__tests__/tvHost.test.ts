@@ -5,7 +5,7 @@ vi.mock("@/lib/supabase/middleware", () => ({
   updateSession: vi.fn(async () => ({ user: null, hasProfile: false, supabaseResponse: null })),
 }));
 
-import { isTvHost, tvHostRoute, tvHref, tvSeriesHref, TV_ROBOTS_TXT } from "@/lib/tv/host";
+import { isTvHost, tvHostRoute, tvHref, tvSeriesHref, TV_API_PATHS, TV_ROBOTS_TXT } from "@/lib/tv/host";
 import { middleware, config } from "@/middleware";
 import { updateSession } from "@/lib/supabase/middleware";
 
@@ -37,6 +37,21 @@ describe("Rob Booker TV host routing", () => {
       expect(tvHostRoute(path), path).toEqual({ kind: "not_found" });
     expect(tvHostRoute("/robots.txt")).toEqual({ kind: "robots" });
     expect(TV_ROBOTS_TXT).toBe("User-agent: *\nAllow: /\n");
+  });
+
+  it("serves the subscribe API and the confirm and unsubscribe pages, each named, and no other /api/tv address", () => {
+    expect([...TV_API_PATHS].sort()).toEqual(["/api/tv/reaction", "/api/tv/stats", "/api/tv/subscribe", "/api/tv/subscribe/confirm", "/api/tv/subscribe/unsubscribe", "/api/tv/view"]);
+    for (const path of ["/api/tv/subscribe", "/api/tv/subscribe/", "/api/tv/subscribe/confirm", "/api/tv/subscribe/unsubscribe", "/api/tv/reaction"])
+      expect(tvHostRoute(path), path).toEqual({ kind: "pass" });
+    for (const path of ["/api/tv", "/api/tv/", "/api/tv/subscribers", "/api/tv/subscribe/list", "/api/tv/subscribe/confirm/x", "/api/tv/admin", "/api/tvsubscribe"])
+      expect(tvHostRoute(path), path).toEqual({ kind: "not_found" });
+    expect(tvHostRoute("/unsubscribe", "?t=x")).toEqual({ kind: "rewrite", pathname: "/tv/unsubscribe" });
+    expect(tvHostRoute("/tv/unsubscribe", "?t=x")).toEqual({ kind: "redirect", location: "/unsubscribe?t=x" });
+    expect(tvHostRoute("/unsubscribe/x")).toEqual({ kind: "redirect", location: "https://chat.robbooker.com/unsubscribe/x" });
+    expect(tvHostRoute("/unsubscribe", "?t=x", "members")).toEqual({ kind: "redirect", location: "https://chat.robbooker.com/tv/unsubscribe?t=x" });
+    expect(tvHostRoute("/confirm", "?t=x")).toEqual({ kind: "rewrite", pathname: "/tv/confirm" });
+    expect(tvHostRoute("/tv/confirm", "?t=x")).toEqual({ kind: "redirect", location: "/confirm?t=x" });
+    expect(tvHostRoute("/confirm", "?t=x", "members")).toEqual({ kind: "redirect", location: "https://chat.robbooker.com/tv/confirm?t=x" });
   });
 
   it("sends the long /tv addresses to the short ones, and everything else to the chat's domain", () => {
@@ -85,6 +100,14 @@ describe("middleware on tv.robbooker.com", () => {
     expect(await robots.text()).toBe("User-agent: *\nAllow: /\n");
     const pass = await middleware(req("/api/tv/stats"));
     expect(pass.headers.get("x-middleware-next")).toBe("1");
+    const subscribe = await middleware(req("/api/tv/subscribe/confirm?t=abc"));
+    expect(subscribe.headers.get("x-middleware-next")).toBe("1");
+    const confirmPage = await middleware(req("/confirm?t=abc"));
+    expect(confirmPage.headers.get("x-middleware-rewrite")).toBe("https://tv.robbooker.com/tv/confirm?t=abc");
+    const unsubscribe = await middleware(req("/unsubscribe?t=abc"));
+    expect(unsubscribe.headers.get("x-middleware-rewrite")).toBe("https://tv.robbooker.com/tv/unsubscribe?t=abc");
+    const unknownApi = await middleware(req("/api/tv/subscribers"));
+    expect(unknownApi.status).toBe(404);
     expect(updateSession).not.toHaveBeenCalled();
   });
 

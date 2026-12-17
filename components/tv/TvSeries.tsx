@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import styles from "@/app/tv/tv.module.css";
 import { TvFooter, TvHeader } from "@/components/tv/TvChrome";
+import { TvSubscribeBand } from "@/components/tv/TvSubscribe";
 import { TV_EPISODES, TV_SEASON, TV_SERIES, TV_SERIES_PICTURE } from "@/content/tv/financialTomfoolery";
 import { readTvStatsResponse, tvViewsLabel, type TvStats } from "@/lib/tv/engagement";
 import { TV_EPISODE_SLUGS, tvEpisodeBySlug, tvNewestEpisode } from "@/lib/tv/episodes";
@@ -89,6 +90,8 @@ export default function TvSeries() {
             </ol>
           </section>
         </div>
+
+        <TvSubscribeBand source="series" />
       </main>
 
       <TvFooter />

@@ -23,9 +23,18 @@
 // address; at most 3 likes per address per episode count; a double Play makes one player; on the
 // tv.robbooker.com host in the browser the TV works and neither Pedro nor OneSignal loads.
 // Nothing scrolls sideways at 1280 or 390 wide (the Series page: 1440 and 390).
+// Subscribe (the sign-up API is mocked in the browser; no email, no database): the header's Subscribe
+// button (also on phones, where the nav is hidden) jumps to the band and puts the cursor in the
+// field; the band is on the home and Series pages with its one line; a refused try shows the
+// server's message; a good one posts { email, source, tv_hp: "" } and shows "Check your inbox to
+// confirm."; ?subscribe=confirmed shows the "You're subscribed" note and is tidied from the address;
+// the confirm and unsubscribe pages each show one button, a plain form post (or "didn't work"
+// without a good link), also at /confirm and /unsubscribe on the TV's domain, and are not indexed.
 //
 // CHAT_SHOT_DIR=<dir> also saves pictures: tv-1280.png, tv-390.png, tv-player-1280.png, tv-player-390.png,
-// tv-series-1440.png, tv-series-1440-full.png, tv-series-390.png, tv-series-390-full.png.
+// tv-series-1440.png, tv-series-1440-full.png, tv-series-390.png, tv-series-390-full.png,
+// tv-subscribe-1440.png, tv-subscribe-done-1440.png, tv-subscribe-390.png, tv-subscribe-done-390.png,
+// tv-subscribed-note-1440.png, tv-subscribed-note-390.png, tv-confirm-390.png, tv-unsubscribe-390.png.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
@@ -110,6 +119,18 @@ const hostGet = (path) =>
   assert.equal(robots.body, 'User-agent: *\nAllow: /\n', 'tv host: robots allow everything');
   const long = await hostGet('/tv/e/jesse-livermore');
   assert.equal(long.location, '/e/jesse-livermore', 'tv host: the long address moves to the short one');
+  const unsub = await hostGet(`/unsubscribe?t=${'u'.repeat(43)}`);
+  assert.equal(unsub.status, 200, 'tv host: /unsubscribe is the unsubscribe page');
+  assert.match(unsub.body, /data-tv-unsubscribe="ready"/, 'tv host: unsubscribe page shows its button');
+  assert.match(unsub.body, /noindex/, 'tv host: unsubscribe page is not indexed');
+  const confirmPage = await hostGet(`/confirm?t=${'c'.repeat(43)}`);
+  assert.equal(confirmPage.status, 200, 'tv host: /confirm is the confirm page');
+  assert.match(confirmPage.body, /data-tv-confirm="ready"/, 'tv host: confirm page shows its button');
+  assert.match(confirmPage.body, /noindex/, 'tv host: confirm page is not indexed');
+  const longUnsub = await hostGet('/tv/unsubscribe?t=x');
+  assert.equal(longUnsub.location, '/unsubscribe?t=x', 'tv host: the long unsubscribe address moves to the short one');
+  const unknownApi = await hostGet('/api/tv/subscribers');
+  assert.equal(unknownApi.status, 404, 'tv host: only the named TV API addresses are served');
 }
 
 // ---- The browser ----
@@ -121,6 +142,8 @@ const browser = await puppeteer.launch({
 });
 const errors = [];
 const requested = [];
+const subscribePosts = [];
+let subscribeReply = { status: 200, body: { ok: true } };
 const STAND_IN = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#2b302b"/><circle cx="320" cy="180" r="60" fill="#c9a961" opacity=".4"/></svg>`;
 const open = async (width, height) => {
   const page = await browser.newPage();
@@ -131,16 +154,19 @@ const open = async (width, height) => {
     if (m.type() === 'error' && !/Failed to load resource|favicon/.test(m.text())) errors.push(`console: ${m.text()}`);
   });
   page.on('request', (r) => requested.push(r.url()));
-  if (!realStream) {
-    await page.setRequestInterception(true);
-    page.on('request', (req) => {
-      const url = req.url();
-      if (!url.includes('cloudflarestream.com')) return req.continue();
+  await page.setRequestInterception(true);
+  page.on('request', (req) => {
+    const url = req.url();
+    // The sign-up API is answered here (no email, no database): subscribeReply says how.
+    if (new URL(url).pathname === '/api/tv/subscribe' && req.method() === 'POST') {
+      subscribePosts.push(JSON.parse(req.postData() || 'null'));
+      return req.respond({ status: subscribeReply.status, contentType: 'application/json', body: JSON.stringify(subscribeReply.body) });
+    }
+    if (realStream || !url.includes('cloudflarestream.com')) return req.continue();
       // Stream sends CORS headers on stills too (the hero video's poster is fetched in CORS mode).
       if (url.includes('/thumbnails/')) return req.respond({ status: 200, contentType: 'image/svg+xml', headers: { 'Access-Control-Allow-Origin': '*' }, body: STAND_IN });
-      // Video: held open, never answered (the page must not depend on Cloudflare here).
-    });
-  }
+    // Video: held open, never answered (the page must not depend on Cloudflare here).
+  });
   return page;
 };
 const shot = async (page, name, { still = false } = {}) => {
@@ -278,6 +304,8 @@ assert.equal(await page.$eval('header [data-tv-logo]', (a) => [a.textContent, a.
   await hydrated(sp);
   await Promise.all([sp.waitForNavigation({ waitUntil: 'domcontentloaded' }), sp.click('[data-tv-hero-series]')]);
   assert.equal(new URL(sp.url()).pathname, '/tv/series', 'hero Series info goes to the Series page');
+  // The dev server can stream the <title> a moment after the first paint on a cold compile.
+  await sp.waitForFunction(() => document.title.length > 0, { timeout: 15000 });
   assert.equal(await sp.title(), 'A Brief History of Financial Tomfoolery: Season 1, Short Selling | Rob Booker TV');
   const seriesText = await sp.$eval('main', (m) => m.innerText);
   for (const text of ['A series by Rob Booker', 'A Brief History of Financial Tomfoolery', 'The stock market has always been like this.', "Short seller Rob Booker digs through old newspapers", 'Season 1: Short Selling', 'What happens when you sell something you don’t own?'])
@@ -444,6 +472,84 @@ if (shots) {
   await phone.screenshot({ path: `${shots}/tv-series-390-full.png`, fullPage: true });
 }
 
+// ---- Subscribe (the sign-up API mocked) ----
+step('subscribe');
+const BAND_LINE = 'Get an email when a new episode comes out.';
+const bandShot = async (page, name) => {
+  await page.$eval('#tv-subscribe', (el) => el.scrollIntoView({ block: 'center' }));
+  await shot(page, name);
+};
+const trySubscribe = async (page, width) => {
+  await page.goto(`${base}/tv`, { waitUntil: 'domcontentloaded' });
+  await hydrated(page);
+  await page.waitForFunction(() => Object.keys(document.querySelector('[data-tv-subscribe-form]') ?? {}).some((k) => k.startsWith('__reactProps$')));
+  // The header's Subscribe button is there on every width (the nav is hidden on phones).
+  const link = await page.$eval('header [data-tv-subscribe-link]', (a) => {
+    const r = a.getBoundingClientRect();
+    return { href: a.getAttribute('href'), text: a.textContent, visible: r.width > 0 && r.right <= window.innerWidth };
+  });
+  assert.deepEqual(link, { href: '#tv-subscribe', text: 'Subscribe', visible: true }, `${width}: header Subscribe button`);
+  assert.equal(await page.$eval('[data-tv-subscribe-band]', (b, line) => [b.dataset.tvSubscribeBand, b.innerText.includes(line)].join(), BAND_LINE), 'home,true');
+  await page.click('header [data-tv-subscribe-link]');
+  await page.waitForFunction(() => document.activeElement?.getAttribute('name') === 'email');
+  assert.equal(await page.$eval('[data-tv-subscribe-band]', (b) => { const r = b.getBoundingClientRect(); return r.top < window.innerHeight && r.bottom > 0; }), true, `${width}: Subscribe jumps to the band`);
+  // The honeypot is off screen and out of the tab order.
+  assert.equal(await page.$eval('input[name="tv_hp"]', (i) => i.getBoundingClientRect().right <= 0 && i.tabIndex === -1), true, `${width}: honeypot hidden`);
+  await noSideways(page, `${width} subscribe band`);
+  await bandShot(page, `tv-subscribe-${width}`);
+  // A refused try shows the server's message and keeps the form.
+  subscribeReply = { status: 429, body: { ok: false, error: 'rate_limited', message: 'Too many tries. Please wait a few minutes and try again.' } };
+  await page.type('input[name="email"]', 'viewer@example.com');
+  await page.click('[data-tv-subscribe-submit]');
+  await page.waitForFunction(() => document.querySelector('[data-tv-subscribe-error]')?.textContent === 'Too many tries. Please wait a few minutes and try again.');
+  subscribePosts.length = 0;
+  subscribeReply = { status: 200, body: { ok: true } };
+  await page.click('[data-tv-subscribe-submit]');
+  await page.waitForFunction(() => document.querySelector('[data-tv-subscribe-done]')?.textContent === 'Check your inbox to confirm.');
+  assert.deepEqual(subscribePosts, [{ email: 'viewer@example.com', source: 'home', tv_hp: '' }], `${width}: what the form sends`);
+  assert.equal(await page.$('[data-tv-subscribe-form]'), null, `${width}: the form gives way to the note`);
+  await noSideways(page, `${width} subscribe done`);
+  await bandShot(page, `tv-subscribe-done-${width}`);
+};
+const wide = await open(1440, 900);
+await trySubscribe(wide, 1440);
+// The Series page has the band too.
+await wide.goto(`${base}/tv/series`, { waitUntil: 'domcontentloaded' });
+await wide.waitForSelector('[data-tv-subscribe-band="series"]');
+assert.equal(await wide.$eval('[data-tv-subscribe-band="series"]', (b, line) => b.innerText.includes(line), BAND_LINE), true, 'series page: subscribe band');
+assert.equal(await wide.$eval('header [data-tv-subscribe-link]', (a) => a.getAttribute('href')), '#tv-subscribe');
+// After the confirm link: the note, and the address tidied.
+await wide.goto(`${base}/tv?subscribe=confirmed`, { waitUntil: 'domcontentloaded' });
+await wide.waitForFunction(() => document.querySelector('[data-tv-subscribe-notice="confirmed"]')?.textContent.includes('You’re subscribed. We’ll email you when a new episode comes out.'));
+await wide.waitForFunction(() => !location.search.includes('subscribe'));
+await shot(wide, 'tv-subscribed-note-1440', { still: true });
+await wide.goto(`${base}/tv?subscribe=expired`, { waitUntil: 'domcontentloaded' });
+await wide.waitForFunction(() => document.querySelector('[data-tv-subscribe-notice="expired"]')?.textContent.includes('expired'));
+await wide.close();
+const narrow = await open(390, 844);
+await trySubscribe(narrow, 390);
+await narrow.goto(`${base}/tv?subscribe=confirmed`, { waitUntil: 'domcontentloaded' });
+await narrow.waitForSelector('[data-tv-subscribe-notice="confirmed"]');
+await noSideways(narrow, '390 subscribed note');
+await shot(narrow, 'tv-subscribed-note-390', { still: true });
+// The confirm page: one button (a plain form post), or "didn't work" without a good link.
+await narrow.goto(`${base}/tv/confirm?t=${'c'.repeat(43)}`, { waitUntil: 'domcontentloaded' });
+assert.equal(await narrow.$eval('main', (m) => m.dataset.tvConfirm), 'ready');
+assert.deepEqual(await narrow.$eval('[data-tv-confirm-button]', (b) => [b.form.getAttribute('method'), b.form.getAttribute('action'), b.form.querySelector('input[name="t"]').value.length]), ['post', '/api/tv/subscribe/confirm', 43]);
+await noSideways(narrow, '390 confirm');
+await shot(narrow, 'tv-confirm-390');
+await narrow.goto(`${base}/tv/confirm?t=short`, { waitUntil: 'domcontentloaded' });
+assert.equal(await narrow.$eval('main', (m) => m.dataset.tvConfirm), 'invalid');
+// The unsubscribe page: one button (a plain form post), or "didn't work" without a good link.
+await narrow.goto(`${base}/tv/unsubscribe?t=${'u'.repeat(43)}`, { waitUntil: 'domcontentloaded' });
+assert.equal(await narrow.$eval('main', (m) => m.dataset.tvUnsubscribe), 'ready');
+assert.deepEqual(await narrow.$eval('[data-tv-unsubscribe-button]', (b) => [b.form.getAttribute('method'), b.form.getAttribute('action')]), ['post', '/api/tv/subscribe/unsubscribe']);
+await noSideways(narrow, '390 unsubscribe');
+await shot(narrow, 'tv-unsubscribe-390');
+await narrow.goto(`${base}/tv/unsubscribe`, { waitUntil: 'domcontentloaded' });
+assert.equal(await narrow.$eval('main', (m) => m.dataset.tvUnsubscribe), 'invalid');
+await narrow.close();
+
 // ---- tv.robbooker.com in the browser ----
 step('tv host in the browser');
 const tvBase = `http://tv.robbooker.com:${new URL(base).port}`;
@@ -481,4 +587,4 @@ await tv.close();
 
 await browser.close();
 assert.deepEqual(errors, [], 'no page errors');
-console.log('PASS chat tv home: hero, rows, real view counts, details box without autoplay, Play plays, like/dislike/clear, Series page and links, chapters, deep links, tv host routing and browser, known viewers only, per-address caps, one player per double Play, no sideways scroll at 1280 and 390');
+console.log('PASS chat tv home: hero, rows, subscribe button, band and states (mocked), confirm and unsubscribe pages, real view counts, details box without autoplay, Play plays, like/dislike/clear, Series page and links, chapters, deep links, tv host routing and browser, known viewers only, per-address caps, one player per double Play, no sideways scroll at 1280 and 390');
