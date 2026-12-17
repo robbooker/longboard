@@ -117,29 +117,6 @@
 .seriesHero {
   padding-top: 112px;
 }
-/* The home page's series preview: two videos that take turns (see components/tv/seriesPreview.ts).
-   The clip coming in fades in on top; the one leaving stays under it until the fade is done. */
-.heroPreview {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-}
-.heroVideo {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  opacity: 0;
-}
-.heroVideo[data-state="front"] {
-  z-index: 1;
-  opacity: 1;
-  transition: opacity 0.6s;
-}
-.heroVideo[data-state="back"] {
-  opacity: 1;
-}
 .hero::after {
   content: "";
   position: absolute;
@@ -251,6 +228,22 @@
   bottom: clamp(40px, 8vh, 90px);
   display: flex;
   gap: 10px;
+}
+/* The trailer's captions while its sound is on: above the hero buttons on the right, clear of the title. */
+.heroCaption {
+  position: absolute;
+  z-index: 3;
+  right: max(4vw, 16px);
+  bottom: calc(clamp(40px, 8vh, 90px) + 60px);
+  max-width: min(420px, 36vw);
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: #121613c7;
+  font-size: 17px;
+  line-height: 1.35;
+  text-align: right;
+  white-space: pre-line;
 }
 .previewToggle {
   width: 44px;
@@ -882,6 +875,18 @@
   .seriesHero {
     padding-top: 136px;
   }
+  /* With the sound on, the trailer's captions sit under the buttons at the top. */
+  .seriesHero[data-sound="1"] {
+    padding-top: 212px;
+  }
+  .heroCaption {
+    top: 128px;
+    bottom: auto;
+    left: max(4vw, 16px);
+    max-width: none;
+    font-size: 15px;
+    text-align: left;
+  }
   /* The series hero's text reaches higher up the picture than an episode's did: darken further up. */
   .seriesHero::after {
     background: linear-gradient(0deg, var(--tv-bg) 6%, #121613e0 50%, #121613a6 78%, #12161366 100%);
@@ -913,8 +918,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .thumb,
-  .hero > video,
-  .heroVideo[data-state="front"] {
+  .hero > video {
     transition: none;
   }
   .card:hover .thumb {

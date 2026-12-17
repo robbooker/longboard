@@ -1,54 +1,22 @@
 // Rob Booker TV: the home page hero. It features the series (not the newest episode), starts a new
 // viewer at Episode 1 and sends a returning viewer to whatever they need to catch up on. Behind the
-// title, a silent preview: a montage of short moments from the episodes (or, once there is one, a
-// single trailer video). Safe in the browser and on the server.
-import { TV_EPISODES, type TvEpisode } from "@/content/tv/financialTomfoolery";
+// title, the series trailer loops silently until the viewer turns the sound on. Safe in the browser
+// and on the server.
+import type { TvEpisode } from "@/content/tv/financialTomfoolery";
 import { tvResumeAt } from "@/lib/tv/progress";
-
-/** One moment of the series preview: `seconds` long from `start` in the episode `slug`. */
-export type TvPreviewMoment = { slug: string; start: number; seconds: number };
+import { tvThumbnailUrl } from "@/lib/tv/stream";
 
 /**
- * The series preview behind the hero title. Swap in a trailer by setting `trailer` to its Stream
- * video id and length (seconds): the hero then loops that one video and ignores `moments`.
- * Moments whose episode is not on the site yet are skipped.
+ * The series trailer behind the hero title: its Cloudflare Stream video, its length (seconds) and
+ * the second its still is taken from (under the video while it loads, the only picture with reduced
+ * motion, and the home page's share picture). 3 s: men at the exchange on the right, dark on the
+ * left where the title sits.
  */
-export const TV_SERIES_PREVIEW: { trailer: { streamUid: string; seconds: number } | null; moments: readonly TvPreviewMoment[] } = {
-  trailer: null,
-  moments: [
-    { slug: "isaac-le-maire", start: 30, seconds: 6 },
-    { slug: "jacob-little", start: 278, seconds: 6 },
-    { slug: "jesse-livermore", start: 20, seconds: 6 },
-    { slug: "enron", start: 1, seconds: 6 },
-  ],
-};
+export const TV_SERIES_TRAILER = { streamUid: "3ae277936540ac10be4281b3c950742f", seconds: 30, stillTime: 3 } as const;
 
-/** A clip the hero preview plays: a Stream video from `start` for `seconds`. */
-export type TvPreviewClip = { streamUid: string; start: number; seconds: number };
-
-export function tvSeriesPreviewClips(episodes: readonly TvEpisode[] = TV_EPISODES, preview = TV_SERIES_PREVIEW): TvPreviewClip[] {
-  if (preview.trailer) return [{ streamUid: preview.trailer.streamUid, start: 0, seconds: preview.trailer.seconds }];
-  const clips: TvPreviewClip[] = [];
-  for (const moment of preview.moments) {
-    const episode = episodes.find((e) => e.slug === moment.slug);
-    if (!episode || moment.seconds <= 0 || moment.start < 0 || moment.start >= episode.durationSeconds) continue;
-    clips.push({ streamUid: episode.streamUid, start: moment.start, seconds: Math.min(moment.seconds, episode.durationSeconds - moment.start) });
-  }
-  return clips;
-}
-
-/** The first episode in order (the one a new viewer starts with). */
-export function tvFirstEpisode(episodes: readonly TvEpisode[] = TV_EPISODES): TvEpisode {
-  return episodes.reduce((first, episode) => (episode.number < first.number ? episode : first));
-}
-
-/**
- * The hero's still (under the preview, and the only picture when the preview is off) and the home
- * page's share picture: Episode 1's hero frame.
- */
-export function tvSeriesHeroStill(episodes: readonly TvEpisode[] = TV_EPISODES): { episode: TvEpisode; time: number } {
-  const first = tvFirstEpisode(episodes);
-  return { episode: first, time: first.heroTime };
+/** The trailer's still, `width` pixels wide. */
+export function tvSeriesTrailerStill(width: number): string {
+  return tvThumbnailUrl(TV_SERIES_TRAILER.streamUid, TV_SERIES_TRAILER.stillTime, width);
 }
 
 /**

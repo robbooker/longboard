@@ -7,7 +7,7 @@
 //
 // Checks, on a computer (1280x800): /tv features the series in the hero (title, tagline, Episode 1's
 // still) with "Play Episode 1" for a new viewer, the season row and a chapter row per episode; the
-// series preview behind the title is muted, and the sound button (aria-pressed, "Turn sound on" /
+// series trailer loops behind the title (its 3 s still underneath), muted, and the sound button (aria-pressed, "Turn sound on" /
 // "Turn sound off") turns it on and off; a returning viewer gets "Resume Episode N" for the episode
 // they left part-way, else "Play Episode N" for the first one they have not finished, else "Watch
 // again from Episode 1", with a "Next up" line, and no hydration warnings; with reduced motion the
@@ -98,7 +98,7 @@ const hostGet = (path) =>
   const home = await hostGet('/');
   assert.equal(home.status, 200, 'tv host: / is the TV');
   assert.match(home.body, /aria-label="RBTV, Rob Booker TV home"[^>]*>RB<span[^>]*>TV<\/span>/, 'tv host: / shows the TV header (RBTV logo)');
-  assert.match(home.body, /property="og:image" content="https:\/\/customer-sviw2kuatq9gzfo3\.cloudflarestream\.com\/a3a31fd2d742e9a5f1448753eef8c231\/thumbnails\/thumbnail\.jpg\?time=30s&amp;width=1280"/, 'tv host: home share picture is the series hero still (Episode 1, 30 s)');
+  assert.match(home.body, /property="og:image" content="https:\/\/customer-sviw2kuatq9gzfo3\.cloudflarestream\.com\/3ae277936540ac10be4281b3c950742f\/thumbnails\/thumbnail\.jpg\?time=3s&amp;width=1280"/, 'tv host: home share picture is the trailer still (3 s)');
   const ep = await hostGet('/e/jacob-little');
   assert.equal(ep.status, 200, 'tv host: /e/<slug> is the episode page');
   assert.match(ep.body, /Jacob Little and the Erie Railroad Short Squeeze \| Rob Booker/, 'tv host: episode title tag');
@@ -232,24 +232,28 @@ for (const text of ['A series by Rob Booker', 'The stock market has always been 
 for (const later of ['The Man Who Was Asked to Stop', 'The Company Has No Clothes'])
   assert(!heroText.includes(later), `hero: a later episode (${later}) is not featured`);
 // The hero still is Episode 1's 30 s frame.
-assert.match(await page.$eval('section[aria-label="Featured series"] > img', (i) => i.getAttribute('src')), /a3a31fd2d742e9a5f1448753eef8c231\/thumbnails\/thumbnail\.jpg\?time=30s&width=1280$/, 'hero: Episode 1 still');
+assert.match(await page.$eval('section[aria-label="Featured series"] > img', (i) => i.getAttribute('src')), /3ae277936540ac10be4281b3c950742f\/thumbnails\/thumbnail\.jpg\?time=3s&width=1280$/, 'hero: the trailer still');
+assert.match(await page.$eval('video[data-tv-preview]', (v) => v.getAttribute('poster')), /3ae277936540ac10be4281b3c950742f\/thumbnails\/thumbnail\.jpg\?time=3s&width=1280$/, 'hero video poster: the trailer still');
+assert.equal(await page.$eval('video[data-tv-preview]', (v) => v.loop), true, 'the trailer loops');
 const heroButton = (p) => p.$eval('[data-tv-hero-play]', (b) => [b.textContent.trim(), b.dataset.tvHeroAction, b.dataset.tvHeroEpisode].join('|'));
 assert.equal(await heroButton(page), 'Play Episode 1|start|isaac-le-maire', 'new viewer: Play Episode 1');
-// The series preview: two muted videos taking turns behind the title, the first loading Episode 1 at 30 s.
-for (let i = 0; i < 100 && !requested.some((u) => u.includes('a3a31fd2d742e9a5f1448753eef8c231/manifest/video.m3u8')); i++) await new Promise((r) => setTimeout(r, 100));
-assert(requested.some((u) => u.includes('a3a31fd2d742e9a5f1448753eef8c231/manifest/video.m3u8')), 'preview: Episode 1 is loading');
-assert.deepEqual(await page.$$eval('video[data-tv-preview]', (v) => v.map((x) => x.muted)), [true, true], 'preview: muted');
+// The series trailer behind the title: loading, muted.
+const TRAILER_MANIFEST = '3ae277936540ac10be4281b3c950742f/manifest/video.m3u8';
+for (let i = 0; i < 100 && !requested.some((u) => u.includes(TRAILER_MANIFEST)); i++) await new Promise((r) => setTimeout(r, 100));
+assert(requested.some((u) => u.includes(TRAILER_MANIFEST)), 'preview: the trailer is loading');
+assert.deepEqual(await page.$$eval('video[data-tv-preview]', (v) => v.map((x) => x.muted)), [true], 'preview: muted');
 const sound = (p) => p.$eval('[data-tv-sound]', (b) => [b.getAttribute('aria-pressed'), b.getAttribute('aria-label')].join('|'));
 assert.equal(await sound(page), 'false|Turn sound on', 'sound button: off by default');
 assert.equal(await page.$eval('[data-tv-preview-toggle]', (b) => b.getAttribute('aria-label')), 'Pause preview');
 await page.click('[data-tv-sound]');
 await page.waitForFunction(() => document.querySelector('[data-tv-sound]')?.getAttribute('aria-pressed') === 'true');
 assert.equal(await sound(page), 'true|Turn sound off', 'sound button: on');
-assert.deepEqual(await page.$$eval('video[data-tv-preview]', (v) => v.map((x) => x.muted)), [false, false], 'preview: sound on');
+assert.deepEqual(await page.$$eval('video[data-tv-preview]', (v) => v.map((x) => x.muted)), [false], 'preview: sound on');
+assert.equal(await page.$eval('section[aria-label="Featured series"]', (s) => s.dataset.sound), '1');
 await page.click('[data-tv-sound]');
 await page.waitForFunction(() => document.querySelector('[data-tv-sound]')?.getAttribute('aria-pressed') === 'false');
 assert.equal(await sound(page), 'false|Turn sound on', 'sound button: off again');
-assert.deepEqual(await page.$$eval('video[data-tv-preview]', (v) => v.map((x) => x.muted)), [true, true], 'preview: muted again');
+assert.deepEqual(await page.$$eval('video[data-tv-preview]', (v) => v.map((x) => x.muted)), [true], 'preview: muted again');
 assert.match(await page.$eval('a[data-episode="jesse-livermore"] img', (i) => i.getAttribute('src')), /\?time=704s&width=640$/, 'Episode 3 card keeps the 704 s picture');
 await page.waitForFunction(() => document.querySelector('[data-tv-views="isaac-le-maire"]')?.textContent === '1,234 views');
 // The page's first request (the stats) gave this browser its viewer, before any view or like.
@@ -530,8 +534,8 @@ step('reduced motion: the still only');
   await hydrated(calm);
   await calm.waitForFunction(() => !document.querySelector('[data-tv-sound]'));
   assert.equal(await calm.$$eval('[data-tv-preview-toggle]', (b) => b.length), 0, 'reduced motion: no preview buttons');
-  assert.deepEqual(await calm.$$eval('video[data-tv-preview]', (v) => v.map((x) => x.getAttribute('src') || (x.networkState === x.NETWORK_EMPTY ? '' : 'loading'))), ['', ''], 'reduced motion: nothing loads');
-  assert.match(await calm.$eval('section[aria-label="Featured series"] > img', (i) => i.getAttribute('src')), /time=30s&width=1280$/, 'reduced motion: the still');
+  assert.deepEqual(await calm.$$eval('video[data-tv-preview]', (v) => v.map((x) => x.getAttribute('src') || (x.networkState === x.NETWORK_EMPTY ? '' : 'loading'))), [''], 'reduced motion: nothing loads');
+  assert.match(await calm.$eval('section[aria-label="Featured series"] > img', (i) => i.getAttribute('src')), /time=3s&width=1280$/, 'reduced motion: the still');
   await calm.close();
 }
 

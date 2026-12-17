@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import styles from "@/app/tv/tv.module.css";
 import { TV_EPISODES, TV_SEASON, TV_SERIES, TV_SERIES_PICTURE, type TvEpisode } from "@/content/tv/financialTomfoolery";
 import { attachStream, preloadStreamPlayer, type StreamHandle } from "@/components/tv/attachStream";
-import { startSeriesPreview, type SeriesPreview } from "@/components/tv/seriesPreview";
 import { TvFooter, TvHeader } from "@/components/tv/TvChrome";
 import { TvSubscribeBand, TvSubscribeNotice } from "@/components/tv/TvSubscribe";
 import { ChevronIcon, InfoIcon, PauseIcon, PlayIcon, SpeakerIcon, ThumbIcon } from "@/components/tv/TvIcons";
@@ -18,7 +17,7 @@ import {
   type TvStats,
 } from "@/lib/tv/engagement";
 import { TV_EPISODE_SLUGS, tvChapterIndexAt, tvClock, tvEpisodeBySlug, tvNewestEpisode } from "@/lib/tv/episodes";
-import { tvHeroAction, tvHeroActionLabel, tvSeriesHeroStill, tvSeriesPreviewClips } from "@/lib/tv/hero";
+import { tvHeroAction, tvHeroActionLabel, tvSeriesTrailerStill, TV_SERIES_TRAILER } from "@/lib/tv/hero";
 import { isTvHost, tvHref, tvSeriesHref } from "@/lib/tv/host";
 import {
   clearTvFinished,
@@ -35,8 +34,6 @@ import {
 import { tvChapterStillTime, tvHlsUrl, tvThumbnailUrl } from "@/lib/tv/stream";
 
 const newest = tvNewestEpisode();
-const heroStill = tvSeriesHeroStill();
-const PREVIEW_CLIPS = tvSeriesPreviewClips();
 const seriesPictureEpisode = tvEpisodeBySlug(TV_SERIES_PICTURE.slug) ?? newest;
 
 /**
@@ -116,7 +113,10 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
   const [chapter, setChapter] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
   const [previewOn, setPreviewOn] = useState(true);
+  const [previewReady, setPreviewReady] = useState(false);
   const [soundOn, setSoundOn] = useState(false);
+  /** The trailer's caption showing now (only while the sound is on). */
+  const [caption, setCaption] = useState("");
   const [reacting, setReacting] = useState(false);
   const [previewAvailable, setPreviewAvailable] = useState(true);
   /** This viewer's own likes (1) and dislikes (-1), from the stats and then from their taps. */
@@ -124,9 +124,7 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
 
   const detailsRef = useRef<HTMLDialogElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const heroVideoA = useRef<HTMLVideoElement>(null);
-  const heroVideoB = useRef<HTMLVideoElement>(null);
-  const preview = useRef<SeriesPreview | null>(null);
+  const heroVideoRef = useRef<HTMLVideoElement>(null);
   const stream = useRef<{ slug: string; handle: StreamHandle } | null>(null);
   /** The player being set up for a Play that is still waiting on it (a second Play waits on the same one). */
   const pending = useRef<{ slug: string; done: Promise<void> } | null>(null);
@@ -140,11 +138,19 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
   const continueItems = useMemo(() => tvContinueList(TV_EPISODES, saved.positions, saved.last), [saved]);
   const heroAction = useMemo(() => tvHeroAction(TV_EPISODES, saved), [saved]);
 
-  // ---- Hero preview: moments from the series behind the title, muted unless the viewer turns the sound on. ----
+  // ---- Hero preview: the series trailer behind the title, on a loop, muted unless the viewer turns the sound on. ----
   const playPreview = useCallback(() => {
-    if (previewWanted.current && !detailsRef.current?.open && !document.hidden) preview.current?.play();
+    const video = heroVideoRef.current;
+    if (!video || !previewWanted.current || detailsRef.current?.open || document.hidden) return;
+    video.play().catch((error: unknown) => {
+      // The browser would not play with sound (no tap yet): back to silent, still playing.
+      if (video.muted || (error as { name?: string } | null)?.name !== "NotAllowedError") return;
+      video.muted = true;
+      setSoundOn(false);
+      if (previewWanted.current) video.play().catch(() => {});
+    });
   }, []);
-  const pausePreview = useCallback(() => preview.current?.pause(), []);
+  const pausePreview = useCallback(() => heroVideoRef.current?.pause(), []);
 
   useEffect(() => {
     setOnTvHost(isTvHost(window.location.hostname));
@@ -160,32 +166,77 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
   }, []);
 
   useEffect(() => {
-    const a = heroVideoA.current;
-    const b = heroVideoB.current;
-    if (!a || !b) return;
+    const video = heroVideoRef.current;
+    if (!video) return;
     // Reduced motion or a data saver: the still only, nothing plays or downloads.
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
-    if (reduced || saveData || !PREVIEW_CLIPS.length) {
+    if (reduced || saveData) {
       previewWanted.current = false;
       setPreviewOn(false);
       setPreviewAvailable(false);
       return;
     }
-    const engine = startSeriesPreview([a, b], PREVIEW_CLIPS, { onSoundBlocked: () => setSoundOn(false) });
-    preview.current = engine;
+    let handle: StreamHandle | null = null;
+    let cancelled = false;
+    const ready = () => setPreviewReady(true);
+    // The video loops itself; this is a backstop for a player that stops at the end anyway.
+    const again = () => {
+      video.currentTime = 0;
+      playPreview();
+    };
+    video.addEventListener("playing", ready);
+    video.addEventListener("ended", again);
+    attachStream(video, tvHlsUrl(TV_SERIES_TRAILER.streamUid), { preview: true }).then((h) => {
+      if (cancelled) return h.destroy();
+      handle = h;
+      playPreview();
+    });
     // Off screen or in a hidden tab, the preview stops playing.
     const seen = new IntersectionObserver(([entry]) => (entry?.isIntersecting ? playPreview() : pausePreview()));
-    seen.observe(a);
+    seen.observe(video);
     const onVisibility = () => (document.hidden ? pausePreview() : playPreview());
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      cancelled = true;
       seen.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
-      preview.current = null;
-      engine.destroy();
+      video.removeEventListener("playing", ready);
+      video.removeEventListener("ended", again);
+      handle?.destroy();
     };
   }, [playPreview, pausePreview]);
+
+  // The trailer's English captions, shown while the sound is on (drawn by the page, clear of the title).
+  useEffect(() => {
+    const video = heroVideoRef.current;
+    if (!video || !previewAvailable || !soundOn) return;
+    const tracks = video.textTracks;
+    let track: TextTrack | null = null;
+    const show = () => {
+      const cue = track?.activeCues?.[0] as (TextTrackCue & { text?: string }) | undefined;
+      setCaption((cue?.text ?? "").replace(/<[^>]+>/g, "").trim());
+    };
+    const pick = () => {
+      const all = Array.from(tracks).filter((t) => t.kind === "subtitles" || t.kind === "captions");
+      const next = all.find((t) => t.language.startsWith("en")) ?? all[0] ?? null;
+      if (!next || next === track) return;
+      track?.removeEventListener("cuechange", show);
+      track = next;
+      // "hidden": the cues load and change, the browser draws nothing itself.
+      track.mode = "hidden";
+      track.addEventListener("cuechange", show);
+      show();
+    };
+    pick();
+    tracks.addEventListener("addtrack", pick);
+    return () => {
+      tracks.removeEventListener("addtrack", pick);
+      track?.removeEventListener("cuechange", show);
+      if (track) track.mode = "disabled";
+      setCaption("");
+    };
+  }, [previewAvailable, soundOn]);
 
   const togglePreview = () => {
     previewWanted.current = !previewOn;
@@ -198,7 +249,8 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
   const toggleSound = () => {
     const next = !soundOn;
     setSoundOn(next);
-    preview.current?.setMuted(!next);
+    const video = heroVideoRef.current;
+    if (video) video.muted = !next;
     if (next && !previewWanted.current) {
       previewWanted.current = true;
       setPreviewOn(true);
@@ -447,29 +499,27 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
       <TvHeader onTvHost={onTvHost} current="home" />
 
       <main>
-        <section className={`${styles.hero} ${styles.seriesHero} ${styles.pad}`} aria-label="Featured series" data-tv-hero>
+        <section className={`${styles.hero} ${styles.seriesHero} ${styles.pad}`} aria-label="Featured series" data-tv-hero data-sound={soundOn ? "1" : "0"}>
           <img
-            src={still(heroStill.episode, heroStill.time, 1280)}
-            srcSet={stillSet(heroStill.episode, heroStill.time, [640, 1280, 1920])}
+            src={tvSeriesTrailerStill(1280)}
+            srcSet={[640, 1280, 1920].map((w) => `${tvSeriesTrailerStill(w)} ${w}w`).join(", ")}
             sizes="100vw"
             alt=""
             fetchPriority="high"
           />
-          <div className={styles.heroPreview} aria-hidden="true">
-            {[heroVideoA, heroVideoB].map((ref, i) => (
-              <video
-                key={i}
-                ref={ref}
-                className={styles.heroVideo}
-                muted
-                playsInline
-                preload="none"
-                tabIndex={-1}
-                crossOrigin="anonymous"
-                data-tv-preview
-              />
-            ))}
-          </div>
+          <video
+            ref={heroVideoRef}
+            poster={tvSeriesTrailerStill(1280)}
+            muted
+            loop
+            playsInline
+            preload="none"
+            aria-hidden="true"
+            tabIndex={-1}
+            crossOrigin="anonymous"
+            data-ready={previewReady ? "1" : "0"}
+            data-tv-preview
+          />
           <div className={styles.heroText}>
             <p className={styles.kicker}>A series by {TV_SERIES.host}</p>
             <h1 className={styles.h1}>{TV_SERIES.title}</h1>
@@ -510,6 +560,11 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
               </a>
             </div>
           </div>
+          {previewAvailable && soundOn && caption ? (
+            <p className={styles.heroCaption} aria-hidden="true" data-tv-hero-caption>
+              {caption}
+            </p>
+          ) : null}
           {previewAvailable ? (
             <div className={styles.heroControls}>
               <button

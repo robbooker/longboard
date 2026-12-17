@@ -8,8 +8,6 @@ export type StreamHandle = { destroy(): void };
 export type AttachOptions = {
   /** The hero preview: start at the smallest size and keep a short buffer. */
   preview?: boolean;
-  /** Second to start loading and playing from (the hero preview's moments start part-way in). */
-  startAt?: number;
   /** The video cannot be played (no HLS support, or a fatal error that a retry did not fix). */
   onFatal?: () => void;
 };
@@ -28,10 +26,9 @@ function nativeHls(video: HTMLVideoElement): boolean {
  */
 const owners = new WeakMap<HTMLVideoElement, object>();
 
-function playNatively(video: HTMLVideoElement, url: string, startAt = 0): StreamHandle {
+function playNatively(video: HTMLVideoElement, url: string): StreamHandle {
   const token = {};
   owners.set(video, token);
-  if (startAt > 0) video.addEventListener("loadedmetadata", () => owners.get(video) === token && (video.currentTime = startAt), { once: true });
   video.src = url;
   return {
     destroy() {
@@ -62,7 +59,7 @@ export function preloadStreamPlayer(video: HTMLVideoElement | null): void {
 }
 
 export async function attachStream(video: HTMLVideoElement, url: string, options: AttachOptions = {}): Promise<StreamHandle> {
-  if (nativeHls(video)) return playNatively(video, url, options.startAt);
+  if (nativeHls(video)) return playNatively(video, url);
   let Hls: typeof import("hls.js").default;
   try {
     Hls = (await loadHls()).default;
@@ -71,14 +68,13 @@ export async function attachStream(video: HTMLVideoElement, url: string, options
     return { destroy() {} };
   }
   if (!Hls.isSupported()) {
-    if (video.canPlayType(HLS_TYPE)) return playNatively(video, url, options.startAt);
+    if (video.canPlayType(HLS_TYPE)) return playNatively(video, url);
     options.onFatal?.();
     return { destroy() {} };
   }
   const hls = new Hls({
     capLevelToPlayerSize: true,
     ...(options.preview ? { startLevel: 0, maxBufferLength: 12, maxMaxBufferLength: 12 } : {}),
-    ...(options.startAt && options.startAt > 0 ? { startPosition: options.startAt } : {}),
   });
   let networkRetries = 0;
   let mediaRetries = 0;

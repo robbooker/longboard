@@ -6,7 +6,7 @@ vi.mock("@/lib/chatAuth", () => ({ requireChatUser: vi.fn() }));
 import TvHome from "@/components/tv/TvHome";
 import { metadata } from "@/app/tv/page";
 import { TV_EPISODES, TV_SERIES, type TvEpisode } from "@/content/tv/financialTomfoolery";
-import { tvHeroAction, tvHeroActionLabel, tvSeriesHeroStill, tvSeriesPreviewClips, TV_SERIES_PREVIEW } from "@/lib/tv/hero";
+import { tvHeroAction, tvHeroActionLabel, tvSeriesTrailerStill, TV_SERIES_TRAILER } from "@/lib/tv/hero";
 import { clearTvFinished, readTvFinished, saveTvFinished, saveTvPosition } from "@/lib/tv/progress";
 import { tvThumbnailUrl } from "@/lib/tv/stream";
 
@@ -62,27 +62,12 @@ describe("the TV home hero: what the main button does", () => {
   });
 });
 
-describe("the series preview", () => {
-  it("is a montage of 6 s moments from each episode on the site, in order", () => {
-    expect(tvSeriesPreviewClips(THREE)).toEqual([
-      { streamUid: ep1.streamUid, start: 30, seconds: 6 },
-      { streamUid: ep2.streamUid, start: 278, seconds: 6 },
-      { streamUid: ep3.streamUid, start: 20, seconds: 6 },
-    ]);
-    // Episode 4's moment joins once the episode is on the site.
-    expect(tvSeriesPreviewClips([...THREE, ep4]).at(-1)).toEqual({ streamUid: ep4.streamUid, start: 1, seconds: 6 });
-    expect(tvSeriesPreviewClips()).toHaveLength(TV_EPISODES.some((e) => e.slug === "enron") ? 4 : 3);
-  });
-
-  it("can be one trailer video instead", () => {
-    const trailer = { streamUid: "0123456789abcdef0123456789abcdef", seconds: 45 };
-    expect(tvSeriesPreviewClips(TV_EPISODES, { ...TV_SERIES_PREVIEW, trailer })).toEqual([{ streamUid: trailer.streamUid, start: 0, seconds: 45 }]);
-  });
-
-  it("the hero still and the home page's share picture are Episode 1's hero frame", () => {
-    const still = tvSeriesHeroStill();
-    expect([still.episode.slug, still.time]).toEqual([ep1.slug, ep1.heroTime]);
-    expect(metadata.openGraph).toMatchObject({ images: [{ url: tvThumbnailUrl(ep1.streamUid, ep1.heroTime, 1280), width: 1280, height: 720 }] });
+describe("the series trailer behind the title", () => {
+  it("is Rob's 30 s trailer; its 3 s frame is the hero still and the home page's share picture", () => {
+    expect(TV_SERIES_TRAILER).toEqual({ streamUid: "3ae277936540ac10be4281b3c950742f", seconds: 30, stillTime: 3 });
+    const still = tvThumbnailUrl(TV_SERIES_TRAILER.streamUid, 3, 1280);
+    expect(tvSeriesTrailerStill(1280)).toBe(still);
+    expect(metadata.openGraph).toMatchObject({ images: [{ url: still, width: 1280, height: 720 }] });
   });
 });
 
@@ -96,6 +81,8 @@ describe("the hero as the server sends it (a new viewer's, until the browser's p
     expect(hero).toMatch(/data-tv-hero-play="true" data-tv-hero-action="start" data-tv-hero-episode="isaac-le-maire"[^>]*>.*Play Episode 1<\/button>/);
     expect(hero).toMatch(/data-tv-hero-next="start"><span>Start with<\/span> Episode 1 · The Man Who Sold Something He Didn’t Have/);
     expect(hero).toMatch(/aria-pressed="false" aria-label="Turn sound on" data-tv-sound="true"/);
+    expect(hero).toContain(`src="${tvSeriesTrailerStill(1280).replace(/&/g, "&amp;")}"`);
+    expect(hero).toMatch(/<video[^>]*loop=""[^>]*data-tv-preview/);
     expect(hero).not.toContain(ep3.title);
     expect(hero).not.toContain("—");
   });
