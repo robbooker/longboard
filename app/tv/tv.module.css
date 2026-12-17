@@ -171,6 +171,7 @@
   border: 0;
   font-weight: 600;
   font-size: 16px;
+  text-decoration: none;
 }
 .tvPage .b1,
 .dialog .b1 {
@@ -186,6 +187,10 @@
 }
 .b2:hover {
   background: #efe6d245;
+}
+/* "Series info" is a link (to the Series page) that looks like the buttons beside it. */
+.tvPage a.b2 {
+  font-weight: inherit;
 }
 .b1 svg,
 .b2 svg {
@@ -364,7 +369,43 @@
   color: var(--tv-cream);
 }
 
-/* Dialogs (episode details / player, series info) */
+/* Series page */
+.hero.pageHero {
+  min-height: min(64vh, 600px);
+}
+.pageHero .heroText {
+  padding-bottom: clamp(24px, 5vh, 56px);
+}
+.pageHero .heroDesc {
+  margin: 0;
+}
+.seriesPage {
+  display: grid;
+  gap: clamp(28px, 4vw, 48px);
+  max-width: 1180px;
+  padding-block: clamp(8px, 2vw, 20px) clamp(20px, 4vw, 48px);
+}
+.lede {
+  font: 400 clamp(19px, 1.9vw, 23px)/1.5 var(--tv-display);
+  max-width: 60ch;
+  margin: 0;
+}
+.seriesPage .h2 {
+  margin-bottom: 10px;
+}
+.seriesPage .soft {
+  max-width: 64ch;
+  margin: 0;
+}
+.epDesc {
+  display: block;
+  margin-top: 6px;
+  color: var(--tv-cream);
+  font-size: 15px;
+  max-width: 62ch;
+}
+
+/* Dialog (episode details / player) */
 .dialog {
   --tv-bg: #121613;
   --tv-bg2: #1a1f1b;
@@ -386,9 +427,6 @@
 }
 .dialog::backdrop {
   background: #000000c7;
-}
-.narrow {
-  width: min(760px, 96vw);
 }
 .screen {
   position: relative;
@@ -445,12 +483,6 @@
   background: #121613cc;
   font-size: 22px;
   line-height: 1;
-}
-.dialogClose {
-  position: sticky;
-  top: 10px;
-  float: right;
-  margin: 10px 10px 0 0;
 }
 .problem {
   position: absolute;
@@ -572,30 +604,25 @@
   outline: 2px solid var(--tv-gold);
   outline-offset: 3px;
 }
-.seriesBody {
-  padding: 28px clamp(16px, 4vw, 44px) 36px;
-}
 .epList {
   list-style: none;
-  margin: 18px 0 0;
+  margin: 20px 0 0;
   padding: 0;
   display: grid;
   gap: 10px;
 }
-.epList button {
+.epList a {
   display: grid;
-  grid-template-columns: 150px minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 18px;
   align-items: center;
-  width: 100%;
-  padding: 8px;
-  border: 0;
+  padding: 10px;
+  margin-inline: -10px;
   border-radius: 8px;
-  background: none;
-  text-align: left;
+  text-decoration: none;
   color: var(--tv-cream);
 }
-.epList button:hover {
+.epList a:hover {
   background: #efe6d214;
 }
 .epList img {
@@ -607,11 +634,13 @@
 }
 .epList b {
   display: block;
-  font: 500 17px/1.25 var(--tv-display);
+  font: 500 clamp(18px, 1.8vw, 21px)/1.25 var(--tv-display);
+  margin-bottom: 2px;
 }
 .epList small {
+  display: block;
   color: var(--tv-soft);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 /* Members-only sign-in */
@@ -645,6 +674,9 @@
   .hero {
     min-height: 88vh;
   }
+  .hero.pageHero {
+    min-height: 60vh;
+  }
   .hero::after {
     background: linear-gradient(0deg, var(--tv-bg) 6%, #121613d9 42%, #12161300 72%);
   }
@@ -662,8 +694,13 @@
   .b2 {
     padding: 0 18px;
   }
-  .epList button {
-    grid-template-columns: 110px minmax(0, 1fr);
+  .epList a {
+    grid-template-columns: 120px minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+  }
+  .epDesc {
+    font-size: 14px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

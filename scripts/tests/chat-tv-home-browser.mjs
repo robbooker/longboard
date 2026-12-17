@@ -11,17 +11,21 @@
 // moves the address to /tv/e/<slug>; Like sets aria-pressed and the like count, Dislike switches,
 // tapping again clears (all saved in the database for this browser's viewer cookie, which is httpOnly
 // and only sent to /api/tv); the box's Play starts the video; Escape closes it and the address goes
-// back to /tv; hero "Series info" opens the series box and an episode there opens its details
-// without playing; a chapter card plays; a deep link opens the details box without playing, with the
+// back to /tv; the header's Series, the hero's "Series info" and the details box's "Series info" are
+// plain links to the Series page (/tv/series): the series, the season and every episode with its real
+// views, Series marked as the current page, the short RBTV logo; an episode there goes to its own
+// page, which opens its details without playing; a chapter card plays; a deep link opens the details box without playing, with the
 // content note; an unknown episode is a 404; the view API counts once per 6 hours and checks slugs;
-// on the tv.robbooker.com host "/" and "/e/<slug>" are the TV, other paths go to the chat's domain.
+// on the tv.robbooker.com host "/", "/series" and "/e/<slug>" are the TV (with short links between
+// them), other paths go to the chat's domain.
 // The viewer cookie comes only from the stats (on page load); a view or like without a known
 // cookie is refused (401) and writes nothing; views count once per 6 hours per viewer AND per
 // address; at most 3 likes per address per episode count; a double Play makes one player; on the
 // tv.robbooker.com host in the browser the TV works and neither Pedro nor OneSignal loads.
-// Nothing scrolls sideways at 1280 or 390 wide.
+// Nothing scrolls sideways at 1280 or 390 wide (the Series page: 1440 and 390).
 //
-// CHAT_SHOT_DIR=<dir> also saves pictures: tv-1280.png, tv-390.png, tv-player-1280.png, tv-player-390.png.
+// CHAT_SHOT_DIR=<dir> also saves pictures: tv-1280.png, tv-390.png, tv-player-1280.png, tv-player-390.png,
+// tv-series-1440.png, tv-series-1440-full.png, tv-series-390.png, tv-series-390-full.png.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
@@ -34,6 +38,8 @@ const shots = process.env.CHAT_SHOT_DIR;
 if (shots) await mkdir(shots, { recursive: true });
 const realStream = process.env.TV_TEST_REAL_STREAM === '1';
 const step = (name) => console.log(`STEP ${name}`);
+const SLUGS = ['isaac-le-maire', 'jacob-little', 'jesse-livermore'];
+const SERIES_TITLE = 'A Brief History of Financial Tomfoolery';
 
 const control = async (path, body = {}) => {
   const r = await fetch(fixture + '/test/' + path, {
@@ -77,7 +83,7 @@ const hostGet = (path) =>
 {
   const home = await hostGet('/');
   assert.equal(home.status, 200, 'tv host: / is the TV');
-  assert.match(home.body, /Rob Booker <span[^>]*>TV<\/span>/, 'tv host: / shows the TV header');
+  assert.match(home.body, /aria-label="Rob Booker TV, home"[^>]*>RB<span[^>]*>TV<\/span>/, 'tv host: / shows the TV header (RBTV logo)');
   assert.match(home.body, /property="og:image" content="https:\/\/customer-sviw2kuatq9gzfo3\.cloudflarestream\.com\/52a9c75a7fb2ddfc4127d9fc11f97c1a\/thumbnails\/thumbnail\.jpg\?time=20s&amp;width=1280"/, 'tv host: home share picture is the Episode 3 hero frame (20 s)');
   const ep = await hostGet('/e/jacob-little');
   assert.equal(ep.status, 200, 'tv host: /e/<slug> is the episode page');
@@ -85,6 +91,13 @@ const hostGet = (path) =>
   assert.match(ep.body, /<link rel="canonical" href="https:\/\/tv\.robbooker\.com\/e\/jacob-little"/, 'tv host: canonical address');
   assert.match(ep.body, /property="og:image" content="https:\/\/customer-sviw2kuatq9gzfo3\.cloudflarestream\.com\/f2c15746a89053935b7f384e3ea50e99\/thumbnails\/thumbnail\.jpg\?time=3s&amp;width=1280"/, 'tv host: Open Graph picture is the Stream still');
   assert.doesNotMatch(ep.body, /noindex/, 'tv host: search engines allowed');
+  const series = await hostGet('/series');
+  assert.equal(series.status, 200, 'tv host: /series is the Series page');
+  assert.match(series.body, /<title>A Brief History of Financial Tomfoolery: Season 1, Short Selling \| Rob Booker TV<\/title>/, 'tv host: series title tag');
+  assert.match(series.body, /<link rel="canonical" href="https:\/\/tv\.robbooker\.com\/series"/, 'tv host: series canonical address');
+  assert.match(series.body, /property="og:image" content="https:\/\/customer-sviw2kuatq9gzfo3\.cloudflarestream\.com\/f2c15746a89053935b7f384e3ea50e99\/thumbnails\/thumbnail\.jpg\?time=281s&amp;width=1280"/, 'tv host: series share picture is the series picture (Episode 2, 281 s)');
+  const longSeries = await hostGet('/tv/series');
+  assert.equal(longSeries.location, '/series', 'tv host: the long series address moves to the short one');
   const chat = await hostGet('/chat?room=main');
   assert.equal(chat.status, 307, 'tv host: /chat is not served here');
   assert.equal(chat.location, 'https://chat.robbooker.com/chat?room=main', 'tv host: /chat goes to the chat domain');
@@ -207,6 +220,7 @@ let state = await videoState(page);
 assert.equal(state.paused, true, 'card: video paused');
 assert.equal(state.src, '', 'card: nothing loaded');
 assert.equal(await page.$eval('[data-tv-player-views]', (s) => s.textContent), '2 views');
+assert.deepEqual(await page.$eval('dialog[data-tv-details] [data-tv-series]', (a) => [a.tagName, a.getAttribute('href')]), ['A', '/tv/series'], 'details box: Series info is a link to the Series page');
 assert.equal(await page.$$eval('dialog[data-tv-details] .chs button, dialog[data-tv-details] ol button', (b) => b.length) >= 7, true);
 await page.waitForSelector('[data-tv-like]:not([disabled])');
 assert.equal(await pressed(page, '[data-tv-like]'), 'false');
@@ -252,19 +266,51 @@ await page.waitForFunction(() => !document.querySelector('dialog[data-tv-details
 await page.waitForFunction(() => !document.querySelector('video[data-tv-video]').getAttribute('src'));
 assert.equal((await videoState(page)).paused, true, 'closing stops the video');
 
-step('series info');
-await page.click('[data-tv-hero-series]');
-await page.waitForFunction(() => document.querySelector('dialog[data-tv-series-box]')?.open);
-const seriesText = await page.$eval('dialog[data-tv-series-box]', (d) => d.innerText);
-for (const text of ['A Brief History of Financial Tomfoolery', 'The stock market has always been like this.', 'Season 1: Short Selling', 'What happens when you sell something you don’t own?'])
-  assert(seriesText.includes(text), `series box: ${text}`);
-await page.click('[data-tv-series-episode="isaac-le-maire"]');
-await detailsOpen(page, 'isaac-le-maire');
-await page.waitForFunction(() => !document.querySelector('dialog[data-tv-series-box]')?.open);
-assert.equal((await videoState(page)).paused, true, 'series list: no autoplay');
-assert.equal(await page.$eval('[data-tv-player-views]', (s) => s.textContent), '1,234 views');
-await page.keyboard.press('Escape');
-await page.waitForFunction(() => !document.querySelector('dialog[data-tv-details]')?.open);
+step('Series is a page');
+assert.equal(await page.$$eval('dialog[data-tv-series-box]', (d) => d.length), 0, 'no series box');
+assert.deepEqual(await page.$eval('[data-tv-hero-series]', (a) => [a.tagName, a.getAttribute('href')]), ['A', '/tv/series'], 'hero: Series info is a link');
+assert.deepEqual(await page.$eval('header nav [data-tv-nav-series]', (a) => [a.tagName, a.getAttribute('href'), a.getAttribute('aria-current')]), ['A', '/tv/series', null], 'nav: Series is a link');
+assert.equal(await page.$eval('header nav a[aria-current="page"]', (a) => a.textContent), 'Home', 'nav: Home is the current page');
+assert.equal(await page.$eval('header [data-tv-logo]', (a) => [a.textContent, a.getAttribute('aria-label')].join('|')), 'RBTV|Rob Booker TV, home', 'logo: RBTV');
+{
+  const sp = await open(1440, 900);
+  await sp.goto(`${base}/tv`, { waitUntil: 'domcontentloaded' });
+  await hydrated(sp);
+  await Promise.all([sp.waitForNavigation({ waitUntil: 'domcontentloaded' }), sp.click('[data-tv-hero-series]')]);
+  assert.equal(new URL(sp.url()).pathname, '/tv/series', 'hero Series info goes to the Series page');
+  assert.equal(await sp.title(), 'A Brief History of Financial Tomfoolery: Season 1, Short Selling | Rob Booker TV');
+  const seriesText = await sp.$eval('main', (m) => m.innerText);
+  for (const text of ['A series by Rob Booker', 'A Brief History of Financial Tomfoolery', 'The stock market has always been like this.', "Short seller Rob Booker digs through old newspapers", 'Season 1: Short Selling', 'What happens when you sell something you don’t own?'])
+    assert(seriesText.includes(text), `series page: ${text}`);
+  assert.equal(await sp.$eval('h1', (h) => h.textContent), SERIES_TITLE);
+  assert.deepEqual(await sp.$eval('header nav a[aria-current="page"]', (a) => [a.textContent, a.getAttribute('href')]), ['Series', '/tv/series'], 'series page: Series is the current page');
+  assert.equal(await sp.$eval('header [data-tv-logo]', (a) => a.getAttribute('href')), '/tv', 'series page: the logo goes home');
+  assert.deepEqual(
+    await sp.$$eval('[data-tv-series-episode]', (a) => a.map((x) => x.getAttribute('href'))),
+    SLUGS.map((slug) => `/tv/e/${slug}`),
+    'series page: every episode links to its own page',
+  );
+  for (const title of ['1. The Man Who Sold Something He Didn’t Have', '2. The Man They Couldn’t Squeeze', '3. The Man Who Was Asked to Stop'])
+    assert(seriesText.includes(title), `series page lists ${title}`);
+  await sp.waitForFunction(() => document.querySelector('[data-tv-series-views="isaac-le-maire"]')?.textContent === '1,234 views');
+  assert.equal(await sp.$eval('[data-tv-series-views="jacob-little"]', (s) => s.textContent), '2 views');
+  assert.equal(await sp.$$eval('dialog', (d) => d.length), 0, 'series page: no pop-up');
+  assert.equal(await sp.evaluate(() => document.body.innerText.includes('\u2014')), false, 'series page: no em dashes');
+  await noSideways(sp, '1440 series');
+  if (shots) {
+    await shot(sp, 'tv-series-1440');
+    await sp.screenshot({ path: `${shots}/tv-series-1440-full.png`, fullPage: true });
+  }
+  await Promise.all([sp.waitForNavigation({ waitUntil: 'domcontentloaded' }), sp.click('[data-tv-series-episode="isaac-le-maire"]')]);
+  await detailsOpen(sp, 'isaac-le-maire');
+  assert.equal(new URL(sp.url()).pathname, '/tv/e/isaac-le-maire', 'series page episode: its own page');
+  assert.equal((await videoState(sp)).paused, true, 'series page episode: no autoplay');
+  await sp.waitForFunction(() => document.querySelector('[data-tv-player-views]')?.textContent === '1,234 views');
+  // The details box's Series info goes back to the Series page.
+  await Promise.all([sp.waitForNavigation({ waitUntil: 'domcontentloaded' }), sp.click('dialog[data-tv-details] [data-tv-series]')]);
+  assert.equal(new URL(sp.url()).pathname, '/tv/series', 'details Series info goes to the Series page');
+  await sp.close();
+}
 
 step('hero Episode info: no autoplay');
 await page.click('[data-tv-hero-info]');
@@ -388,6 +434,15 @@ const box = await phone.$eval('dialog[data-tv-details]', (d) => { const r = d.ge
 assert(box.left >= 0 && box.right <= 390, `390 player box fits (${box.left}-${box.right})`);
 assert(box.scroll <= box.client, '390 player box does not scroll sideways');
 await shot(phone, 'tv-player-390');
+await phone.goto(`${base}/tv/series`, { waitUntil: 'domcontentloaded' });
+await phone.waitForFunction(() => document.querySelector('[data-tv-series-views="isaac-le-maire"]')?.textContent);
+await noSideways(phone, '390 series');
+const firstEpisode = await phone.$eval('[data-tv-series-episode]', (a) => { const r = a.getBoundingClientRect(); return { left: r.left, right: r.right }; });
+assert(firstEpisode.left >= 0 && firstEpisode.right <= 390, `390 series: episode rows fit (${firstEpisode.left}-${firstEpisode.right})`);
+if (shots) {
+  await shot(phone, 'tv-series-390');
+  await phone.screenshot({ path: `${shots}/tv-series-390-full.png`, fullPage: true });
+}
 
 // ---- tv.robbooker.com in the browser ----
 step('tv host in the browser');
@@ -399,9 +454,23 @@ assert.equal(tvRes.status(), 200, 'tv host home');
 await hydrated(tv);
 await tv.waitForFunction(() => document.querySelector('[data-tv-views="isaac-le-maire"]')?.textContent === '1,234 views');
 assert((await tv.cookies(`${tvBase}/api/tv/stats`)).some((c) => c.name === 'rbtv_viewer'), 'tv host: the stats set a viewer cookie');
-await tv.click('section[aria-label="Episodes"] a[data-episode="jesse-livermore"]');
+assert.equal(await tv.$eval('[data-tv-hero-series]', (a) => a.getAttribute('href')), '/series', 'tv host: hero Series info is the short address');
+assert.equal(await tv.$eval('header nav [data-tv-nav-series]', (a) => a.getAttribute('href')), '/series', 'tv host: nav Series is the short address');
+await Promise.all([tv.waitForNavigation({ waitUntil: 'domcontentloaded' }), tv.click('header nav [data-tv-nav-series]')]);
+assert.equal(new URL(tv.url()).pathname, '/series', 'tv host: Series page at /series');
+await tv.waitForFunction(() => document.querySelector('[data-tv-series-episode]')?.getAttribute('href')?.startsWith('/e/'));
+assert.deepEqual(
+  await tv.$$eval('[data-tv-series-episode]', (a) => a.map((x) => x.getAttribute('href'))),
+  SLUGS.map((slug) => `/e/${slug}`),
+  'tv host: series episode links are the short addresses',
+);
+assert.deepEqual(await tv.$eval('header nav a[aria-current="page"]', (a) => [a.textContent, a.getAttribute('href')]), ['Series', '/series']);
+assert.equal(await tv.$eval('header [data-tv-logo]', (a) => a.getAttribute('href')), '/', 'tv host: the logo goes home');
+await Promise.all([tv.waitForNavigation({ waitUntil: 'domcontentloaded' }), tv.click('[data-tv-series-episode="jesse-livermore"]')]);
 await detailsOpen(tv, 'jesse-livermore');
 assert.equal(new URL(tv.url()).pathname, '/e/jesse-livermore', 'tv host: short episode address');
+// A fresh page: wait for the counts, which move the Like button when they arrive.
+await tv.waitForSelector('[data-tv-player-views]');
 await tv.waitForSelector('[data-tv-like]:not([disabled])');
 await tv.click('[data-tv-like]');
 await waitPressed(tv, '[data-tv-like]', 'true');
@@ -412,4 +481,4 @@ await tv.close();
 
 await browser.close();
 assert.deepEqual(errors, [], 'no page errors');
-console.log('PASS chat tv home: hero, rows, real view counts, details box without autoplay, Play plays, like/dislike/clear, series box, chapters, deep links, tv host routing and browser, known viewers only, per-address caps, one player per double Play, no sideways scroll at 1280 and 390');
+console.log('PASS chat tv home: hero, rows, real view counts, details box without autoplay, Play plays, like/dislike/clear, Series page and links, chapters, deep links, tv host routing and browser, known viewers only, per-address caps, one player per double Play, no sideways scroll at 1280 and 390');
