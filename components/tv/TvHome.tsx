@@ -28,30 +28,27 @@ import {
   saveTvPosition,
   saveTvViewedAt,
   tvContinueList,
-  tvCountsAsFinished,
+  tvPlaceToSave,
   tvResumeAt,
+  TV_RESUME_END_MARGIN,
+  TV_RESUME_MIN_SECONDS,
 } from "@/lib/tv/progress";
 import { tvChapterStillTime, tvHlsUrl, tvThumbnailUrl } from "@/lib/tv/stream";
 
 const newest = tvNewestEpisode();
 const seriesPictureEpisode = tvEpisodeBySlug(TV_SERIES_PICTURE.slug) ?? newest;
 
-/** A spot worth saving: at least a whole second in (a player that never got going saves nothing). */
-const worthSaving = (seconds: number) => Number.isFinite(seconds) && Math.floor(seconds) >= 1;
-
 /**
- * Remember where the viewer is in an episode. At the end the spot goes back to 0 (nothing to
- * continue), and the episode is marked finished only if they really played it (`played` seconds in
- * this sitting), not after a jump to the end.
+ * Remember where the viewer is in an episode (see tvPlaceToSave): the spot, or back to 0 and the
+ * finished mark at the end when they really watched it. `watched` is this sitting's real playing
+ * plus the spot it resumed from.
  */
-function keepPlace(slug: string, video: HTMLVideoElement, played: number): void {
-  if (video.ended) {
-    saveTvPosition(slug, 0);
-    const target = tvEpisodeBySlug(slug);
-    if (target && tvCountsAsFinished(target.durationSeconds, target.durationSeconds, played)) saveTvFinished(slug);
-  } else if (worthSaving(video.currentTime)) {
-    saveTvPosition(slug, video.currentTime);
-  }
+function keepPlace(slug: string, video: HTMLVideoElement, watched: number): void {
+  const target = tvEpisodeBySlug(slug);
+  if (!target) return;
+  const { save, finished } = tvPlaceToSave(target.durationSeconds, video.currentTime, video.ended, watched);
+  if (save !== null) saveTvPosition(slug, save);
+  if (finished) saveTvFinished(slug);
 }
 
 const still = (episode: TvEpisode, seconds: number, width: number) => tvThumbnailUrl(episode.streamUid, seconds, width);
@@ -59,6 +56,7 @@ const stillSet = (episode: TvEpisode, seconds: number, widths: number[]) =>
   widths.map((w) => `${still(episode, seconds, w)} ${w}w`).join(", ");
 
 type StartAt = number | "resume";
+const watchedSoFar = (w: { played: number; resumedFrom: number }) => w.played + w.resumedFrom;
 type Progress = { positions: Record<string, number>; last: string | null; finished: string[] };
 
 const NO_PROGRESS: Progress = { positions: {}, last: null, finished: [] };
@@ -139,7 +137,11 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
   const previewWanted = useRef(true);
   /** The hero is on screen (kept by an IntersectionObserver): the trailer only ever plays while it is. */
   const heroInView = useRef(false);
-  const watch = useRef({ played: 0, lastTime: 0, lastSave: 0, viewSent: false, finished: false });
+  /**
+   * This sitting with the open episode: `played` is real playing time (views count from it), and
+   * `resumedFrom` the saved spot it picked up at (credited toward finishing it, not toward a view).
+   */
+  const watch = useRef({ played: 0, resumedFrom: 0, lastTime: 0, lastSave: 0, viewSent: false, finished: false });
 
   const episode = slug ? tvEpisodeBySlug(slug) : null;
   const continueItems = useMemo(() => tvContinueList(TV_EPISODES, saved.positions, saved.last), [saved]);
@@ -296,12 +298,12 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
       if (slugRef.current !== next) {
         if (slugRef.current) {
           const video = videoRef.current;
-          if (video && stream.current) keepPlace(slugRef.current, video, watch.current.played);
+          if (video && stream.current) keepPlace(slugRef.current, video, watchedSoFar(watch.current));
         }
         stopStream();
         setProblem(null);
         setChapter(0);
-        watch.current = { played: 0, lastTime: 0, lastSave: 0, viewSent: false, finished: false };
+        watch.current = { played: 0, resumedFrom: 0, lastTime: 0, lastSave: 0, viewSent: false, finished: false };
       }
       slugRef.current = next;
       setSlug(next);
@@ -324,6 +326,8 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
       openDetails(next);
       const positions = readTvPositions(TV_EPISODES).positions;
       const time = at === "resume" ? tvResumeAt(target.durationSeconds, positions[next]) : at;
+      // Resuming a saved spot: what they watched before counts toward finishing it this time.
+      if (at === "resume" && time >= TV_RESUME_MIN_SECONDS) watch.current.resumedFrom = Math.max(watch.current.resumedFrom, time);
       setStarted(true);
       setProblem(null);
       const seekTo = (to: number) => {
@@ -384,7 +388,7 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
     const current = slugRef.current;
     if (video && current && stream.current) {
       video.pause();
-      keepPlace(current, video, watch.current.played);
+      keepPlace(current, video, watchedSoFar(watch.current));
     }
     stopStream();
     slugRef.current = null;
@@ -397,7 +401,7 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
   /** Leaving for another page (the Series page): keep the spot in the episode playing now. */
   const savePlace = () => {
     const video = videoRef.current;
-    if (video && slugRef.current && stream.current) keepPlace(slugRef.current, video, watch.current.played);
+    if (video && slugRef.current && stream.current) keepPlace(slugRef.current, video, watchedSoFar(watch.current));
   };
 
   const sendView = useCallback((viewed: string) => {
@@ -430,13 +434,16 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
       sendView(current);
     }
     // Played into the end credits counts as watched (for the home page's next episode); a jump there does not.
-    if (!w.finished && tvCountsAsFinished(target.durationSeconds, t, w.played)) {
-      w.finished = true;
-      saveTvFinished(current);
-    }
-    if (Math.abs(t - w.lastSave) > 3 && worthSaving(t)) {
-      w.lastSave = t;
-      saveTvPosition(current, t);
+    if (Math.abs(t - w.lastSave) > 3 || (!w.finished && t >= target.durationSeconds - TV_RESUME_END_MARGIN)) {
+      const { save, finished } = tvPlaceToSave(target.durationSeconds, t, false, watchedSoFar(w));
+      if (save !== null) {
+        w.lastSave = t;
+        saveTvPosition(current, save);
+      }
+      if (finished && !w.finished) {
+        w.finished = true;
+        saveTvFinished(current);
+      }
     }
     const index = tvChapterIndexAt(target, t);
     setChapter((c) => (c === index ? c : index));
@@ -710,10 +717,10 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
             onPlay={() => setPlaying(true)}
             onPause={() => {
               setPlaying(false);
-              if (slugRef.current && stream.current && videoRef.current) keepPlace(slugRef.current, videoRef.current, watch.current.played);
+              if (slugRef.current && stream.current && videoRef.current) keepPlace(slugRef.current, videoRef.current, watchedSoFar(watch.current));
             }}
             onEnded={() => {
-              if (slugRef.current && videoRef.current) keepPlace(slugRef.current, videoRef.current, watch.current.played);
+              if (slugRef.current && videoRef.current) keepPlace(slugRef.current, videoRef.current, watchedSoFar(watch.current));
             }}
             aria-label={episode ? `Episode ${episode.number}: ${episode.title}` : "Episode"}
             data-tv-video

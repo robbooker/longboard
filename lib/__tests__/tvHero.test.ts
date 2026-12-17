@@ -7,7 +7,7 @@ import TvHome from "@/components/tv/TvHome";
 import { metadata } from "@/app/tv/page";
 import { TV_EPISODES, TV_SERIES, type TvEpisode } from "@/content/tv/financialTomfoolery";
 import { tvHeroAction, tvHeroActionLabel, tvSeriesTrailerStill, TV_SERIES_TRAILER } from "@/lib/tv/hero";
-import { clearTvFinished, readTvFinished, saveTvFinished, saveTvPosition, tvCountsAsFinished } from "@/lib/tv/progress";
+import { clearTvFinished, readTvFinished, saveTvFinished, saveTvPosition, tvCountsAsFinished, tvPlaceToSave } from "@/lib/tv/progress";
 import { tvThumbnailUrl } from "@/lib/tv/stream";
 
 // The first three episodes (Season 1 grows: these tests hold whatever comes after them).
@@ -128,3 +128,25 @@ describe("what counts as finishing an episode", () => {
     expect(tvCountsAsFinished(200, 190, 49)).toBe(false);
   });
 });
+
+describe("what is saved when the viewer stops", () => {
+  it("resuming within the last minute and playing to the end finishes the episode (the resumed spot counts)", () => {
+    // Episode 3 (800 s), resumed at 760 s, played 40 s to the end: 760 + 40 watched.
+    expect(tvPlaceToSave(800, 800, true, 760 + 40)).toEqual({ save: 0, finished: true });
+    // Without the resumed spot it would not count: 40 s of playing alone.
+    expect(tvPlaceToSave(800, 800, true, 40)).toEqual({ save: null, finished: false });
+  });
+
+  it("a jump to the end keeps the spot they had (nothing is overwritten) and does not finish it", () => {
+    expect(tvPlaceToSave(800, 790, false, 10)).toEqual({ save: null, finished: false });
+    expect(tvPlaceToSave(800, 800, true, 5)).toEqual({ save: null, finished: false });
+  });
+
+  it("part-way saves the spot; under a whole second saves nothing", () => {
+    expect(tvPlaceToSave(800, 300.6, false, 300)).toEqual({ save: 300.6, finished: false });
+    expect(tvPlaceToSave(800, 0.4, false, 0.4)).toEqual({ save: null, finished: false });
+    expect(tvPlaceToSave(800, 0, false, 0)).toEqual({ save: null, finished: false });
+    expect(tvPlaceToSave(800, Number.NaN, false, 0)).toEqual({ save: null, finished: false });
+  });
+});
+

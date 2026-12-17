@@ -19,6 +19,23 @@ export function tvCountsAsFinished(durationSeconds: number, at: number, playedSe
   return at >= durationSeconds - TV_RESUME_END_MARGIN && playedSeconds >= Math.min(TV_FINISH_PLAYED_SECONDS, durationSeconds / 4);
 }
 
+/**
+ * What to remember when the viewer is at `at` (stopping, or every few seconds while playing):
+ * `save` is the spot to store (null: keep whatever is saved now) and `finished` whether the episode
+ * now counts as watched. `watchedSeconds` is this sitting's real playing plus the spot it resumed
+ * from. At the end (or in the end credits) the spot goes back to 0 only when the episode counts as
+ * finished; a jump there keeps the spot they had. Less than a whole second in saves nothing.
+ */
+export function tvPlaceToSave(durationSeconds: number, at: number, ended: boolean, watchedSeconds: number): { save: number | null; finished: boolean } {
+  const time = ended ? durationSeconds : at;
+  if (!Number.isFinite(time)) return { save: null, finished: false };
+  if (time >= durationSeconds - TV_RESUME_END_MARGIN) {
+    const finished = tvCountsAsFinished(durationSeconds, time, watchedSeconds);
+    return { save: finished ? 0 : null, finished };
+  }
+  return { save: Math.floor(time) >= 1 ? time : null, finished: false };
+}
+
 const POSITION_KEY = (slug: string) => `rbtv-pos-${slug}`;
 const LAST_KEY = "rbtv-last";
 const VIEWED_KEY = (slug: string) => `rbtv-viewed-${slug}`;
