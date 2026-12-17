@@ -28,7 +28,8 @@ export const NEW_LINKS_PER_HOUR = 3;
 /** Thank-you button presses per checkout session an hour. */
 export const CHECKOUT_TOKENS_PER_HOUR = 5;
 export const WELCOME_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
-export const GAINERS_PATH = "/chat?room=gainers";
+/** Where club buyers land after signing in: the Booker Stock Club room (Liz, 12-17). */
+export const CLUB_PATH = "/chat?room=club";
 
 export type WelcomeStatus = "pending" | "sent" | "failed" | "not_needed";
 export type WelcomeKind = "club" | "longboard";
@@ -75,7 +76,7 @@ export function chatUrl() {
   return (process.env.MEMBERS_CHAT_URL || "https://chat.robbooker.com").replace(/\/+$/, "");
 }
 export const welcomeLink = (token: string) => `${chatUrl()}/join/club/welcome?t=${encodeURIComponent(token)}`;
-export const longboardSignInLink = () => `${chatUrl()}/login?next=${encodeURIComponent(GAINERS_PATH)}`;
+export const longboardSignInLink = () => `${chatUrl()}/login?next=${encodeURIComponent(CLUB_PATH)}`;
 /** The Stripe name, if it works as a chat name, to fill in the name box. */
 export const suggestedName = (name: string | null | undefined) => chatName(name ?? "") ?? "";
 

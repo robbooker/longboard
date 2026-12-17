@@ -5,7 +5,7 @@ import { bookerTitle } from "@/lib/bookerTitle";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
 import { accessHasEntitlement } from "@/lib/memberAccess";
-import { GAINERS_PATH, clubMembershipItems, supabaseWelcomeStore, welcomeTokenState } from "@/lib/members/welcome";
+import { CLUB_PATH, clubMembershipItems, supabaseWelcomeStore, welcomeTokenState } from "@/lib/members/welcome";
 import { gainersBody, gainersHead } from "@/lib/fonts/gainersFonts";
 export const dynamic = "force-dynamic";
 
@@ -25,7 +25,7 @@ export const metadata: Metadata = {
 export default async function ClubWelcomePage({ searchParams }: { searchParams: Promise<{ t?: string | string[] }> }) {
   const params = await searchParams;
   const auth = await requireChatUser();
-  if (auth.ok && accessHasEntitlement(auth.access, "gainers")) redirect(GAINERS_PATH);
+  if (auth.ok && accessHasEntitlement(auth.access, "club-room")) redirect(CLUB_PATH);
   const token = typeof params.t === "string" ? params.t : "";
   const db = createChatAdminClient();
   let state: "ready" | "used" | "expired" | "invalid" | "unavailable" = "unavailable";
