@@ -309,7 +309,7 @@ try {
   await p.setViewport({ width: 1440, height: 900 });
   const pane = (i) => `section[aria-label^="Pane ${i}:"]`;
   await p.goto(base + '/chat/quad'); await p.waitForSelector(`${pane(2)} select`);
-  assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => [e.value, e.textContent])), [['app:reader', 'Reader'], ['app:balloons', 'Gainer Balloons'], ['app:superstar', 'Superstar Shorts'], ['app:crossword', 'Crossword']], 'Reader is a pane choice, under Apps (with the other apps a member has)');
+  assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => [e.value, e.textContent])), [['app:reader', 'Reader'], ['app:balloons', 'Gainer Balloons'], ['app:superstar', 'Superstar Shorts'], ['app:crossword', 'Crossword'], ['app:calendar', 'Calendar of Events']], 'Reader is a pane choice, under Apps (with the other apps a member has)');
   await p.select(`${pane(2)} select`, 'app:reader');
   await p.waitForSelector(`${pane(2)} [data-reader-book="${SECOND_ID}"]`);
   assert.equal(await p.$(`${pane(2)} [data-reader-book="${PDF_ID}"]`), null, 'no PDF in the pane either');
@@ -352,7 +352,7 @@ try {
   await p.click(`${card(6)} button[aria-label="Choose card 6"]`); await p.waitForSelector(`${card(6)} [data-card-picker]`);
   await p.click(`${card(6)} [data-card-picker] input[value="app"]`);
   await p.waitForFunction((s) => document.querySelector(s)?.value === 'reader', {}, `${card(6)} [data-card-picker] select`);
-  assert.deepEqual(await p.$$eval(`${card(6)} [data-card-picker] select option`, (o) => o.map((e) => e.value).filter(Boolean)), ['reader', 'balloons', 'superstar', 'crossword'], 'Apps offers the Reader (with the other apps a member has)');
+  assert.deepEqual(await p.$$eval(`${card(6)} [data-card-picker] select option`, (o) => o.map((e) => e.value).filter(Boolean)), ['reader', 'balloons', 'superstar', 'crossword', 'calendar'], 'Apps offers the Reader (with the other apps a member has)');
   await p.click(`${card(6)} [data-card-picker] button[type=submit]`);
   await p.waitForSelector(`${card(6)} [data-card-reader] [data-reader-book="${SECOND_ID}"]`);
   assert.deepEqual(sixSaved[5], { type: 'app', source: 'reader' }, 'the card is saved');

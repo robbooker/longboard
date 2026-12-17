@@ -66,8 +66,9 @@ describe("#385/#406 Reader access", () => {
     // #528: Gainer Balloons is listed too, for everyone with the Gainers room (lib/__tests__/gainerBalloonsApp.test.ts).
     // #617: Trading Desk is listed for admins on their own signed-in browser (lib/__tests__/tradingDeskAccess.test.ts).
     const apps = async (who: Parameters<typeof chatAppsFor>[0]) => (await chatAppsFor(who)).filter((app) => app !== "balloons");
-    expect(await apps({ user: { id: "a", role: "admin" }, access: adminUser.access })).toEqual(["reader", "trading-desk", "superstar", "crossword"]);
-    expect(await apps({ user: { id: "a" }, access: member.access })).toEqual(["reader", "superstar", "crossword"]);
+    // The Calendar of Events goes to whoever has Pages (Longboard and ShortScout members), not to entitlement-only members.
+    expect(await apps({ user: { id: "a", role: "admin" }, access: adminUser.access })).toEqual(["reader", "trading-desk", "superstar", "crossword", "calendar"]);
+    expect(await apps({ user: { id: "a" }, access: member.access })).toEqual(["reader", "superstar", "crossword", "calendar"]);
     expect(await apps({ user: { id: "a" }, access: { longboard: false, shortscout: false, admin: false, member: ["reader"] } })).toEqual(["reader", "superstar", "crossword"]);
     expect(await apps({ user: { id: "a" }, access: { longboard: false, shortscout: false, admin: false, member: ["club-room"] } })).toEqual(["reader", "superstar", "crossword"]);
     expect(await apps({ user: { id: "a" }, access: { longboard: false, shortscout: false, admin: false, member: ["public-webinar"] } })).toEqual([]);

@@ -437,7 +437,7 @@ describe("Trading Desk routes follow the switch", () => {
     expect(await apps(otherAdmin)).toBe(true);
     vi.stubEnv(TRADING_DESK_AUDIENCE_ENV, "members");
     for (const member of realMembers) expect(await apps(member)).toBe(true);
-    expect(await chatAppsFor(longboardMember)).toEqual(["reader", "trading-desk", "balloons", "superstar", "crossword"]);
+    expect(await chatAppsFor(longboardMember)).toEqual(["reader", "trading-desk", "balloons", "superstar", "crossword", "calendar"]);
     for (const refused of neverAllowed) expect(await apps(refused)).toBe(false);
     expect(await apps(rob)).toBe(true);
     expect(await apps(otherAdmin)).toBe(true);

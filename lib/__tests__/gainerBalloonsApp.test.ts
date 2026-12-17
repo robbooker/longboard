@@ -19,8 +19,10 @@ describe("Gainer Balloons in Apps", () => {
     for (const app of CHAT_APPS.filter((a) => a.id === "balloons")) expect(`${app.label} ${app.description}`).not.toMatch(/buy|sell|pump|source|polygon/i);
   });
   it("is given to exactly the members who can open the Gainers room", async () => {
-    expect(await chatAppsFor(who({ longboard: true, boardroom: true }))).toEqual(["balloons"]);
-    expect(await chatAppsFor(who({ shortscout: true }))).toEqual(["balloons"]);
+    // (Longboard and ShortScout members also get the Calendar of Events, which has its own test.)
+    const balloons = async (auth: Parameters<typeof chatAppsFor>[0]) => (await chatAppsFor(auth)).filter((app) => app !== "calendar");
+    expect(await balloons(who({ longboard: true, boardroom: true }))).toEqual(["balloons"]);
+    expect(await balloons(who({ shortscout: true }))).toEqual(["balloons"]);
     expect(await chatAppsFor(who({ member: ["gainers"] }))).toEqual(["balloons"]);
     // Not: an entitlement without Gainers, someone with no access, a bot (even one in the room list of a member).
     expect(await chatAppsFor(who({ member: ["reader"] }))).toEqual([]);
