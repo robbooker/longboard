@@ -64,3 +64,17 @@ export function ThumbIcon({ className, down }: IconProps & { down?: boolean }) {
     </svg>
   );
 }
+
+/** A speaker: with sound waves when the sound is on, crossed out when it is off. */
+export function SpeakerIcon({ className, off }: IconProps & { off?: boolean }) {
+  return (
+    <svg className={className} viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <path d="M2 6h2.6L8 3.2v9.6L4.6 10H2z" fill="currentColor" />
+      {off ? (
+        <path d="m10.5 6 4 4m0-4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      ) : (
+        <path d="M10.4 5.6a3.4 3.4 0 0 1 0 4.8M12.3 3.8a6 6 0 0 1 0 8.4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      )}
+    </svg>
+  );
+}

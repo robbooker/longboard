@@ -4,9 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import styles from "@/app/tv/tv.module.css";
 import { TV_EPISODES, TV_SEASON, TV_SERIES, TV_SERIES_PICTURE, type TvEpisode } from "@/content/tv/financialTomfoolery";
 import { attachStream, preloadStreamPlayer, type StreamHandle } from "@/components/tv/attachStream";
+import { startSeriesPreview, type SeriesPreview } from "@/components/tv/seriesPreview";
 import { TvFooter, TvHeader } from "@/components/tv/TvChrome";
 import { TvSubscribeBand, TvSubscribeNotice } from "@/components/tv/TvSubscribe";
-import { ChevronIcon, InfoIcon, PauseIcon, PlayIcon, ThumbIcon } from "@/components/tv/TvIcons";
+import { ChevronIcon, InfoIcon, PauseIcon, PlayIcon, SpeakerIcon, ThumbIcon } from "@/components/tv/TvIcons";
 import {
   readTvStatsResponse,
   tvNextReaction,
@@ -17,26 +18,49 @@ import {
   type TvStats,
 } from "@/lib/tv/engagement";
 import { TV_EPISODE_SLUGS, tvChapterIndexAt, tvClock, tvEpisodeBySlug, tvNewestEpisode } from "@/lib/tv/episodes";
+import { tvHeroAction, tvHeroActionLabel, tvSeriesHeroStill, tvSeriesPreviewClips } from "@/lib/tv/hero";
 import { isTvHost, tvHref, tvSeriesHref } from "@/lib/tv/host";
 import {
+  clearTvFinished,
+  readTvFinished,
   readTvPositions,
   readTvViewedAt,
+  saveTvFinished,
   saveTvPosition,
   saveTvViewedAt,
   tvContinueList,
   tvResumeAt,
+  TV_RESUME_END_MARGIN,
 } from "@/lib/tv/progress";
 import { tvChapterStillTime, tvHlsUrl, tvThumbnailUrl } from "@/lib/tv/stream";
 
-const PREVIEW_SECONDS = 9;
 const newest = tvNewestEpisode();
+const heroStill = tvSeriesHeroStill();
+const PREVIEW_CLIPS = tvSeriesPreviewClips();
 const seriesPictureEpisode = tvEpisodeBySlug(TV_SERIES_PICTURE.slug) ?? newest;
+
+/**
+ * Remember where the viewer is in an episode. A saved 0 means "finished" (the end of the episode),
+ * so a player that never got going (still at 0) saves nothing.
+ */
+function keepPlace(slug: string, video: HTMLVideoElement): void {
+  if (video.ended) {
+    saveTvPosition(slug, 0);
+    saveTvFinished(slug);
+  } else if (video.currentTime > 0) {
+    saveTvPosition(slug, video.currentTime);
+  }
+}
 
 const still = (episode: TvEpisode, seconds: number, width: number) => tvThumbnailUrl(episode.streamUid, seconds, width);
 const stillSet = (episode: TvEpisode, seconds: number, widths: number[]) =>
   widths.map((w) => `${still(episode, seconds, w)} ${w}w`).join(", ");
 
 type StartAt = number | "resume";
+type Progress = { positions: Record<string, number>; last: string | null; finished: string[] };
+
+const NO_PROGRESS: Progress = { positions: {}, last: null, finished: [] };
+const readProgress = (): Progress => ({ ...readTvPositions(TV_EPISODES), finished: readTvFinished(TV_EPISODES) });
 
 function Row({ title, note, children, label }: { title: string; note?: string; label: string; children: ReactNode }) {
   const strip = useRef<HTMLDivElement>(null);
@@ -84,14 +108,15 @@ async function postTv(path: string, body: unknown): Promise<Response> {
 export default function TvHome({ initialSlug = null }: { initialSlug?: string | null }) {
   const [onTvHost, setOnTvHost] = useState(false);
   const [stats, setStats] = useState<TvStats | null>(null);
-  const [saved, setSaved] = useState<{ positions: Record<string, number>; last: string | null }>({ positions: {}, last: null });
+  // Read from this browser after the first render, so the server's page (a new viewer's) matches.
+  const [saved, setSaved] = useState<Progress>(NO_PROGRESS);
   const [slug, setSlug] = useState<string | null>(null);
   const [started, setStarted] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [chapter, setChapter] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
   const [previewOn, setPreviewOn] = useState(true);
-  const [previewReady, setPreviewReady] = useState(false);
+  const [soundOn, setSoundOn] = useState(false);
   const [reacting, setReacting] = useState(false);
   const [previewAvailable, setPreviewAvailable] = useState(true);
   /** This viewer's own likes (1) and dislikes (-1), from the stats and then from their taps. */
@@ -99,7 +124,9 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
 
   const detailsRef = useRef<HTMLDialogElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const heroVideoRef = useRef<HTMLVideoElement>(null);
+  const heroVideoA = useRef<HTMLVideoElement>(null);
+  const heroVideoB = useRef<HTMLVideoElement>(null);
+  const preview = useRef<SeriesPreview | null>(null);
   const stream = useRef<{ slug: string; handle: StreamHandle } | null>(null);
   /** The player being set up for a Play that is still waiting on it (a second Play waits on the same one). */
   const pending = useRef<{ slug: string; done: Promise<void> } | null>(null);
@@ -107,21 +134,21 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
   const attachToken = useRef(0);
   const slugRef = useRef<string | null>(null);
   const previewWanted = useRef(true);
-  const watch = useRef({ played: 0, lastTime: 0, lastSave: 0, viewSent: false });
+  const watch = useRef({ played: 0, lastTime: 0, lastSave: 0, viewSent: false, finished: false });
 
   const episode = slug ? tvEpisodeBySlug(slug) : null;
   const continueItems = useMemo(() => tvContinueList(TV_EPISODES, saved.positions, saved.last), [saved]);
+  const heroAction = useMemo(() => tvHeroAction(TV_EPISODES, saved), [saved]);
 
-  // ---- Hero preview: the newest episode's first seconds, muted, on a loop. ----
+  // ---- Hero preview: moments from the series behind the title, muted unless the viewer turns the sound on. ----
   const playPreview = useCallback(() => {
-    const video = heroVideoRef.current;
-    if (video && previewWanted.current && !detailsRef.current?.open) video.play().catch(() => {});
+    if (previewWanted.current && !detailsRef.current?.open && !document.hidden) preview.current?.play();
   }, []);
-  const pausePreview = useCallback(() => heroVideoRef.current?.pause(), []);
+  const pausePreview = useCallback(() => preview.current?.pause(), []);
 
   useEffect(() => {
     setOnTvHost(isTvHost(window.location.hostname));
-    setSaved(readTvPositions(TV_EPISODES));
+    setSaved(readProgress());
     fetch("/api/tv/stats", { cache: "no-store", credentials: "same-origin" })
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
@@ -133,38 +160,30 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
   }, []);
 
   useEffect(() => {
-    const video = heroVideoRef.current;
-    if (!video) return;
+    const a = heroVideoA.current;
+    const b = heroVideoB.current;
+    if (!a || !b) return;
+    // Reduced motion or a data saver: the still only, nothing plays or downloads.
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
-    if (reduced || saveData) {
+    if (reduced || saveData || !PREVIEW_CLIPS.length) {
       previewWanted.current = false;
       setPreviewOn(false);
       setPreviewAvailable(false);
       return;
     }
-    let handle: StreamHandle | null = null;
-    let cancelled = false;
-    const loop = () => {
-      if (video.currentTime >= PREVIEW_SECONDS) video.currentTime = 0;
-    };
-    const ready = () => setPreviewReady(true);
-    video.addEventListener("timeupdate", loop);
-    video.addEventListener("playing", ready);
-    attachStream(video, tvHlsUrl(newest.streamUid), { preview: true }).then((h) => {
-      if (cancelled) return h.destroy();
-      handle = h;
-      playPreview();
-    });
-    // Off screen, the preview stops downloading and playing.
+    const engine = startSeriesPreview([a, b], PREVIEW_CLIPS, { onSoundBlocked: () => setSoundOn(false) });
+    preview.current = engine;
+    // Off screen or in a hidden tab, the preview stops playing.
     const seen = new IntersectionObserver(([entry]) => (entry?.isIntersecting ? playPreview() : pausePreview()));
-    seen.observe(video);
+    seen.observe(a);
+    const onVisibility = () => (document.hidden ? pausePreview() : playPreview());
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      cancelled = true;
       seen.disconnect();
-      video.removeEventListener("timeupdate", loop);
-      video.removeEventListener("playing", ready);
-      handle?.destroy();
+      document.removeEventListener("visibilitychange", onVisibility);
+      preview.current = null;
+      engine.destroy();
     };
   }, [playPreview, pausePreview]);
 
@@ -173,6 +192,18 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
     setPreviewOn(!previewOn);
     if (previewOn) pausePreview();
     else playPreview();
+  };
+
+  /** Sound is off until the viewer turns it on (never autoplays with sound). Sound on also plays a paused preview. */
+  const toggleSound = () => {
+    const next = !soundOn;
+    setSoundOn(next);
+    preview.current?.setMuted(!next);
+    if (next && !previewWanted.current) {
+      previewWanted.current = true;
+      setPreviewOn(true);
+    }
+    if (next) playPreview();
   };
 
   // ---- Episode details (and player) ----
@@ -202,12 +233,12 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
       if (slugRef.current !== next) {
         if (slugRef.current) {
           const video = videoRef.current;
-          if (video && stream.current) saveTvPosition(slugRef.current, video.currentTime);
+          if (video && stream.current) keepPlace(slugRef.current, video);
         }
         stopStream();
         setProblem(null);
         setChapter(0);
-        watch.current = { played: 0, lastTime: 0, lastSave: 0, viewSent: false };
+        watch.current = { played: 0, lastTime: 0, lastSave: 0, viewSent: false, finished: false };
       }
       slugRef.current = next;
       setSlug(next);
@@ -271,6 +302,13 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
     [openDetails],
   );
 
+  /** The hero's main button: Episode 1 for a new viewer, otherwise whatever they need to catch up on. */
+  const onHeroPlay = () => {
+    // "Watch again": the series counts from Episode 1 again, so the next visit offers Episode 2 after it.
+    if (heroAction.kind === "again") clearTvFinished(TV_EPISODES);
+    play(heroAction.episode.slug, heroAction.kind === "resume" ? "resume" : 0);
+  };
+
   // Deep link (/tv/e/<slug>, or /e/<slug> on the TV's own domain): the details box, never autoplay.
   useEffect(() => {
     if (initialSlug && tvEpisodeBySlug(initialSlug)) openDetails(initialSlug);
@@ -283,12 +321,12 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
     const current = slugRef.current;
     if (video && current && stream.current) {
       video.pause();
-      saveTvPosition(current, video.ended ? 0 : video.currentTime);
+      keepPlace(current, video);
     }
     stopStream();
     slugRef.current = null;
     setSlug(null);
-    setSaved(readTvPositions(TV_EPISODES));
+    setSaved(readProgress());
     setUrl(null);
     playPreview();
   };
@@ -296,7 +334,7 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
   /** Leaving for another page (the Series page): keep the spot in the episode playing now. */
   const savePlace = () => {
     const video = videoRef.current;
-    if (video && slugRef.current && stream.current) saveTvPosition(slugRef.current, video.ended ? 0 : video.currentTime);
+    if (video && slugRef.current && stream.current) keepPlace(slugRef.current, video);
   };
 
   const sendView = useCallback((viewed: string) => {
@@ -327,6 +365,11 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
     if (!w.viewSent && w.played >= TV_VIEW_AFTER_SECONDS) {
       w.viewSent = true;
       sendView(current);
+    }
+    // Into the end credits counts as watched (for the home page's next episode).
+    if (!w.finished && t >= target.durationSeconds - TV_RESUME_END_MARGIN) {
+      w.finished = true;
+      saveTvFinished(current);
     }
     if (Math.abs(t - w.lastSave) > 3) {
       w.lastSave = t;
@@ -404,60 +447,91 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
       <TvHeader onTvHost={onTvHost} current="home" />
 
       <main>
-        <section className={`${styles.hero} ${styles.pad}`} aria-label="Featured episode">
+        <section className={`${styles.hero} ${styles.seriesHero} ${styles.pad}`} aria-label="Featured series" data-tv-hero>
           <img
-            src={still(newest, newest.heroTime, 1280)}
-            srcSet={stillSet(newest, newest.heroTime, [640, 1280, 1920])}
+            src={still(heroStill.episode, heroStill.time, 1280)}
+            srcSet={stillSet(heroStill.episode, heroStill.time, [640, 1280, 1920])}
             sizes="100vw"
             alt=""
             fetchPriority="high"
           />
-          <video
-            ref={heroVideoRef}
-            poster={still(newest, newest.heroTime, 1280)}
-            muted
-            playsInline
-            preload="none"
-            aria-hidden="true"
-            tabIndex={-1}
-            crossOrigin="anonymous"
-            data-ready={previewReady ? "1" : "0"}
-            data-tv-preview
-          />
+          <div className={styles.heroPreview} aria-hidden="true">
+            {[heroVideoA, heroVideoB].map((ref, i) => (
+              <video
+                key={i}
+                ref={ref}
+                className={styles.heroVideo}
+                muted
+                playsInline
+                preload="none"
+                tabIndex={-1}
+                crossOrigin="anonymous"
+                data-tv-preview
+              />
+            ))}
+          </div>
           <div className={styles.heroText}>
-            <p className={styles.kicker}>
-              {TV_SERIES.title} · Season {TV_SEASON.number}, Episode {newest.number}
-            </p>
-            <h1 className={styles.h1}>{newest.title}</h1>
+            <p className={styles.kicker}>A series by {TV_SERIES.host}</p>
+            <h1 className={styles.h1}>{TV_SERIES.title}</h1>
             <div className={styles.meta}>
-              <span>New episode</span>
-              <span>{newest.runtime}</span>
+              <span>
+                Season {TV_SEASON.number}: {TV_SEASON.title}
+              </span>
+              <span>{TV_EPISODES.length === 1 ? "1 episode" : `${TV_EPISODES.length} episodes`}</span>
               <b>HD</b>
               <b>CC</b>
-              <span>{newest.setting}</span>
             </div>
-            <p className={styles.heroDesc}>{newest.shortDescription}</p>
+            <p className={styles.heroTag}>{TV_SERIES.tagline}</p>
+            <p className={styles.heroDesc}>{TV_SERIES.description}</p>
+            <p className={styles.nextUp} data-tv-hero-next={heroAction.kind}>
+              {heroAction.kind === "again" ? (
+                "You’ve watched every episode."
+              ) : (
+                <>
+                  <span>{heroAction.kind === "start" ? "Start with" : "Next up:"}</span> Episode {heroAction.episode.number} ·{" "}
+                  {heroAction.episode.title}
+                  {heroAction.kind === "resume" ? ` · ${tvClock(heroAction.episode.durationSeconds - heroAction.at)} left` : ""}
+                </>
+              )}
+            </p>
             <div className={styles.btns}>
-              <button type="button" className={styles.b1} onClick={() => play(newest.slug, "resume")} data-tv-hero-play>
-                <PlayIcon /> Play
-              </button>
-              <button type="button" className={styles.b2} onClick={() => openDetails(newest.slug)} data-tv-hero-info>
-                <InfoIcon /> Episode info
+              <button
+                type="button"
+                className={styles.b1}
+                onClick={onHeroPlay}
+                data-tv-hero-play
+                data-tv-hero-action={heroAction.kind}
+                data-tv-hero-episode={heroAction.episode.slug}
+              >
+                <PlayIcon /> {tvHeroActionLabel(heroAction)}
               </button>
               <a className={styles.b2} href={tvSeriesHref(onTvHost)} data-tv-hero-series>
-                Series info
+                <InfoIcon /> Series info
               </a>
             </div>
           </div>
           {previewAvailable ? (
-            <button
-              type="button"
-              className={styles.previewToggle}
-              onClick={togglePreview}
-              aria-label={previewOn ? "Pause preview" : "Play preview"}
-            >
-              {previewOn ? <PauseIcon /> : <PlayIcon />}
-            </button>
+            <div className={styles.heroControls}>
+              <button
+                type="button"
+                className={styles.previewToggle}
+                onClick={toggleSound}
+                aria-pressed={soundOn}
+                aria-label={soundOn ? "Turn sound off" : "Turn sound on"}
+                data-tv-sound
+              >
+                <SpeakerIcon off={!soundOn} />
+              </button>
+              <button
+                type="button"
+                className={styles.previewToggle}
+                onClick={togglePreview}
+                aria-label={previewOn ? "Pause preview" : "Play preview"}
+                data-tv-preview-toggle
+              >
+                {previewOn ? <PauseIcon /> : <PlayIcon />}
+              </button>
+            </div>
           ) : null}
         </section>
 
@@ -570,9 +644,13 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
             onPlay={() => setPlaying(true)}
             onPause={() => {
               setPlaying(false);
-              if (slugRef.current && stream.current && videoRef.current) saveTvPosition(slugRef.current, videoRef.current.currentTime);
+              if (slugRef.current && stream.current && videoRef.current) keepPlace(slugRef.current, videoRef.current);
             }}
-            onEnded={() => slugRef.current && saveTvPosition(slugRef.current, 0)}
+            onEnded={() => {
+              if (!slugRef.current) return;
+              saveTvPosition(slugRef.current, 0);
+              saveTvFinished(slugRef.current);
+            }}
             aria-label={episode ? `Episode ${episode.number}: ${episode.title}` : "Episode"}
             data-tv-video
           />

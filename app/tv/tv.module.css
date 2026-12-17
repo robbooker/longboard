@@ -113,6 +113,33 @@
 .hero > video[data-ready="1"] {
   opacity: 1;
 }
+/* The home page's series hero: the long series title never runs up under the header. */
+.seriesHero {
+  padding-top: 112px;
+}
+/* The home page's series preview: two videos that take turns (see components/tv/seriesPreview.ts).
+   The clip coming in fades in on top; the one leaving stays under it until the fade is done. */
+.heroPreview {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+.heroVideo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+.heroVideo[data-state="front"] {
+  z-index: 1;
+  opacity: 1;
+  transition: opacity 0.6s;
+}
+.heroVideo[data-state="back"] {
+  opacity: 1;
+}
 .hero::after {
   content: "";
   position: absolute;
@@ -159,6 +186,21 @@
   max-width: 52ch;
   margin: 0 0 22px;
 }
+.heroTag {
+  font: 500 clamp(20px, 2vw, 24px)/1.25 var(--tv-display);
+  margin: 0 0 10px;
+}
+.heroTag + .heroDesc {
+  margin-bottom: 16px;
+}
+.nextUp {
+  font-size: 15px;
+  color: var(--tv-soft);
+  margin: 0 0 16px;
+}
+.nextUp span {
+  color: var(--tv-gold);
+}
 .btns {
   display: flex;
   flex-wrap: wrap;
@@ -202,11 +244,15 @@
   height: 16px;
   flex: none;
 }
-.previewToggle {
+.heroControls {
   position: absolute;
   z-index: 3;
   right: max(4vw, 16px);
   bottom: clamp(40px, 8vh, 90px);
+  display: flex;
+  gap: 10px;
+}
+.previewToggle {
   width: 44px;
   height: 44px;
   border-radius: 50%;
@@ -218,6 +264,10 @@
 .previewToggle svg {
   width: 14px;
   height: 14px;
+}
+.previewToggle[aria-pressed] svg {
+  width: 18px;
+  height: 18px;
 }
 
 /* Rows */
@@ -825,9 +875,22 @@
   .hero::after {
     background: linear-gradient(0deg, var(--tv-bg) 6%, #121613d9 42%, #12161300 72%);
   }
-  .previewToggle {
+  .heroControls {
     top: 76px;
     bottom: auto;
+  }
+  .seriesHero {
+    padding-top: 136px;
+  }
+  /* The series hero's text reaches higher up the picture than an episode's did: darken further up. */
+  .seriesHero::after {
+    background: linear-gradient(0deg, var(--tv-bg) 6%, #121613e0 50%, #121613a6 78%, #12161366 100%);
+  }
+  .heroTag {
+    font-size: 19px;
+  }
+  .heroDesc {
+    font-size: 15px;
   }
   .rh {
     flex-wrap: wrap;
@@ -850,7 +913,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .thumb,
-  .hero > video {
+  .hero > video,
+  .heroVideo[data-state="front"] {
     transition: none;
   }
   .card:hover .thumb {

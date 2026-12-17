@@ -1,5 +1,6 @@
-// Rob Booker TV: where each episode was left, kept in this browser (localStorage) for
-// "Continue watching". Nothing here is sent to the server.
+// Rob Booker TV: where each episode was left and which were finished, kept in this browser
+// (localStorage) for "Continue watching" and the home page's next episode. Nothing here is sent to
+// the server.
 import type { TvEpisode } from "@/content/tv/financialTomfoolery";
 
 /** Saved spots shorter than this are a start-over, not a "continue". */
@@ -10,6 +11,7 @@ export const TV_RESUME_END_MARGIN = 20;
 const POSITION_KEY = (slug: string) => `rbtv-pos-${slug}`;
 const LAST_KEY = "rbtv-last";
 const VIEWED_KEY = (slug: string) => `rbtv-viewed-${slug}`;
+const FINISHED_KEY = (slug: string) => `rbtv-done-${slug}`;
 
 /** Where Play starts: the saved spot when it is a real "continue", otherwise the beginning. */
 export function tvResumeAt(durationSeconds: number, saved: number | null | undefined): number {
@@ -56,6 +58,45 @@ export function saveTvPosition(slug: string, seconds: number): void {
     storage()?.setItem(LAST_KEY, slug);
   } catch {
     // Private browsing or a full store: Continue watching just won't remember.
+  }
+}
+
+/**
+ * Episodes this browser has watched to the end (for the home page's "Next up"). A saved spot of
+ * exactly 0 also counts: the player saves 0 when an episode ends, which is how finished episodes
+ * were remembered before the finished mark existed.
+ */
+export function readTvFinished(episodes: readonly TvEpisode[]): string[] {
+  const store = storage();
+  if (!store) return [];
+  try {
+    return episodes
+      .filter((episode) => store.getItem(FINISHED_KEY(episode.slug)) === "1" || store.getItem(POSITION_KEY(episode.slug)) === "0")
+      .map((episode) => episode.slug);
+  } catch {
+    return [];
+  }
+}
+
+export function saveTvFinished(slug: string): void {
+  try {
+    storage()?.setItem(FINISHED_KEY(slug), "1");
+  } catch {
+    // Nothing to do: the home page just won't know this one was finished.
+  }
+}
+
+/** "Watch again": forget which episodes were finished, so the series counts from Episode 1 again. */
+export function clearTvFinished(episodes: readonly TvEpisode[]): void {
+  const store = storage();
+  if (!store) return;
+  try {
+    for (const episode of episodes) {
+      store.removeItem(FINISHED_KEY(episode.slug));
+      if (store.getItem(POSITION_KEY(episode.slug)) === "0") store.removeItem(POSITION_KEY(episode.slug));
+    }
+  } catch {
+    // Private browsing or a blocked store: nothing was remembered anyway.
   }
 }
 

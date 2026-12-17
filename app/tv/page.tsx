@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import TvHome from "@/components/tv/TvHome";
 import { TV_SEASON, TV_SERIES } from "@/content/tv/financialTomfoolery";
-import { tvNewestEpisode } from "@/lib/tv/episodes";
+import { tvSeriesHeroStill } from "@/lib/tv/hero";
 import { tvThumbnailUrl } from "@/lib/tv/stream";
 import { tvPageAccess } from "./access";
 import TvGate from "./TvGate";
 
-const newest = tvNewestEpisode();
+// The home page features the series, so its share picture is the hero's still (Episode 1's hero frame).
+const heroStill = tvSeriesHeroStill();
 
 export const metadata: Metadata = {
   title: `Rob Booker TV · ${TV_SERIES.title}`,
@@ -18,7 +19,7 @@ export const metadata: Metadata = {
     url: "/",
     title: `${TV_SERIES.title} | Rob Booker TV`,
     description: `Season ${TV_SEASON.number}, ${TV_SEASON.title}. ${TV_SEASON.description}`,
-    images: [{ url: tvThumbnailUrl(newest.streamUid, newest.heroTime, 1280), width: 1280, height: 720 }],
+    images: [{ url: tvThumbnailUrl(heroStill.episode.streamUid, heroStill.time, 1280), width: 1280, height: 720 }],
   },
   twitter: { card: "summary_large_image" },
 };
