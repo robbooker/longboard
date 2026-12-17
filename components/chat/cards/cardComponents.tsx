@@ -28,6 +28,8 @@ const GainerBalloons = dynamic(() => import("../balloons/GainerBalloons"), { ssr
 const SuperstarShorts = dynamic(() => import("../superstar/SuperstarShorts"), { ssr: false });
 // Weekly Crossword on a pane or card.
 const CrosswordApp = dynamic(() => import("../crossword/CrosswordApp"), { ssr: false });
+// The Calendar of Events page on a pane or card (it reads the same route the page does).
+const WebinarCalendarPage = dynamic(() => import("../webinarCalendar/WebinarCalendarPage"), { ssr: false });
 
 /** Everything a card body gets from the view around it. */
 export type CardBodyProps = {
@@ -162,6 +164,17 @@ function CrosswordAppBody({ active, visible }: Pick<CardBodyProps, "active" | "v
   );
 }
 
+/** The Calendar of Events on a card or pane: the page itself, laid out for the card's width. */
+function CalendarAppBody({ visible }: Pick<CardBodyProps, "visible">) {
+  const { theme, palette } = useChatTheme();
+  useEffect(() => { if (visible) noteFeature("calendar-of-events"); }, [visible]);
+  return (
+    <div className={`${publicStyles.page} ${styles.calendar}`} data-theme={theme} data-palette={palette} data-card-calendar>
+      <WebinarCalendarPage compact />
+    </div>
+  );
+}
+
 /** #406 How each app (lib/chatApps.ts) draws on a Six card or a Quad pane. */
 export const APP_COMPONENTS: Record<ChatAppId, ComponentType<Pick<CardBodyProps, "active" | "visible">>> = {
   reader: ReaderAppBody,
@@ -169,6 +182,7 @@ export const APP_COMPONENTS: Record<ChatAppId, ComponentType<Pick<CardBodyProps,
   balloons: BalloonsAppBody,
   superstar: SuperstarShortsAppBody,
   crossword: CrosswordAppBody,
+  calendar: CalendarAppBody,
 };
 
 function AppCardBody({ source, active, visible }: CardBodyProps) {

@@ -18,7 +18,7 @@ import StartDirectMessage from "../StartDirectMessage";
 import { FoldHeading, useSidebarFolds } from "../SidebarFold";
 import type { ChatPage, ChatPageSuggestion } from "@/lib/chatPages";
 import { FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, NEW_CHAT_PAGE, NEWS_FEED_PAGE, WAITING_CHAT_PAGES } from "../hooks/useChatPages";
-import { chatAppsIn, type ChatAppId } from "@/lib/chatApps";
+import { sidebarAppsIn, type ChatAppId } from "@/lib/chatApps";
 import { DEVELOPERS_LINK_LABEL, DEVELOPERS_PAGE_HREF } from "@/lib/chatDeveloperAccess";
 import type { GoLiveScheduleInput } from "@/lib/chatWebinarSchedule";
 import styles from "../PublicChat.module.css";
@@ -208,7 +208,8 @@ function RoomNav({
   openPageId,
   onOpenPage,
 }: RoomNavProps) {
-  const appRows = chatAppsIn(apps);
+  // The Calendar of Events app is not listed here: its page has its own row at the top.
+  const appRows = sidebarAppsIn(apps);
   // ROOM-NOTIFY: muted rooms are dimmed with a small mark; their badge is already 0 in roomCounts.
   const activityData = useSharedChatActivity().data;
   const roomLevels = activityData.roomLevels;

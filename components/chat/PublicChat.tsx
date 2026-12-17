@@ -25,7 +25,7 @@ import {
 } from "@/lib/chatScrollFollow";
 import { chatPagePath, chatPopoutTitle, openChatPopout, type ChatPopoutTarget } from "@/lib/chatPopout";
 import { chatPageId, chatPageName } from "@/lib/chatPageUrl";
-import { CHAT_APPS } from "@/lib/chatApps";
+import { CHAT_APPS, isPageApp } from "@/lib/chatApps";
 import { beginMobileSend, watchChatViewport } from "@/lib/chatMobileSend";
 import { waitForAttachments } from "@/lib/chatAttachmentWaits";
 import { historyAutoload } from "@/lib/chatHistoryAutoload";
@@ -155,7 +155,8 @@ const CHAT_PAGE_NAMES: readonly string[] = [
   NEWS_FEED_PAGE,
   NEW_CHAT_PAGE,
   WAITING_CHAT_PAGES,
-  ...CHAT_APPS.map((app) => app.id),
+  // An app that is a chat page (the Calendar of Events) opens at that page's own slug instead.
+  ...CHAT_APPS.filter((app) => !isPageApp(app)).map((app) => app.id),
 ];
 
 const ChatSearch = dynamic(() => import("./ChatSearch"), {
