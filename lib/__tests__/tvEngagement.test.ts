@@ -34,7 +34,7 @@ describe("episode slugs", () => {
       ["a3a31fd2d742e9a5f1448753eef8c231", 274, 30, 30],
       ["f2c15746a89053935b7f384e3ea50e99", 418, 3, 3],
       // Episode 3's hero is the full-frame Lower Broadway 1902 scene; its cards keep the 640 s frame.
-      ["52a9c75a7fb2ddfc4127d9fc11f97c1a", 736, 640, 20],
+      ["267d879ff8d15abf7520ea57a2bc1839", 800, 704, 20],
     ]);
     expect(TV_EPISODES.map((e) => e.chapters.length)).toEqual([5, 7, 8]);
     for (const e of TV_EPISODES) {
