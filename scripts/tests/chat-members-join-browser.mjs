@@ -5,7 +5,7 @@
 //  - the webhook refuses unsigned and wrongly signed deliveries, and a resend does nothing;
 //  - the thank-you link (/join/club?session_id=...) says "We're confirming your purchase…" until the
 //    checkout event arrives, then offers the purchase email; the emailed code signs in, the buyer
-//    picks a chat name and lands in the Gainers room: Gainers, Gainers Table, News Feed and
+//    picks a chat name and lands in the Booker Stock Club room (since 12-17): Gainers, Gainers Table, News Feed and
 //    Reader (#385), nothing else;
 //  - a wrong code is refused; a Longboard member's email is sent to the Longboard sign-in;
 //  - canceling the subscription ends the access at once;
@@ -108,7 +108,7 @@ try {
   assert(linked.chat_account_id, 'the person is linked to the new chat account');
   await page.type('#join-name', 'Bea Buyer');
   await Promise.all([page.waitForNavigation({ timeout: 90000 }), page.click('button[type="submit"]')]);
-  assert.match(page.url(), /\/chat\?room=gainers$/, page.url());
+  assert.match(page.url(), /\/chat\?room=club$/, page.url());
   await page.waitForFunction(() => [...document.querySelectorAll('#chat-room-navigation')].some(e => e.checkVisibility()), { timeout: 90000 });
   await page.waitForSelector('a[data-chat-gainers-table]', { visible: true, timeout: 60000 });
   // Open rows (not the locked ones every member sees for rooms they don't have).
@@ -140,7 +140,7 @@ try {
   assert.equal((await sql(`select display_name from longboard_chat_members where user_id=$1`, [linked.chat_account_id]))[0].display_name, 'Bea Buyer');
   // Going back to the join page when signed in goes straight to the room.
   await page.goto(`${base}/join/club`);
-  assert.match(page.url(), /\/chat\?room=gainers$/);
+  assert.match(page.url(), /\/chat\?room=club$/);
 
   // 5. Canceling the subscription ends it straight away.
   const deleted = event('customer.subscription.deleted', { id: 'sub_test_bea', object: 'subscription', customer: 'cus_test_bea', status: 'canceled', items: { data: [{ current_period_end: now() + 20 * 86400, price: { id: 'price_clubtest1', product: 'prod_clubtest1' } }] } });

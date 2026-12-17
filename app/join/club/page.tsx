@@ -27,7 +27,7 @@ export default async function JoinClubPage({
 }) {
   const params = await searchParams;
   const auth = await requireChatUser();
-  if (auth.ok && accessHasEntitlement(auth.access, "gainers")) redirect("/chat?room=gainers");
+  if (auth.ok && accessHasEntitlement(auth.access, "club-room")) redirect("/chat?room=club");
   const sessionId = typeof params.session_id === "string" && CHECKOUT_SESSION_RE.test(params.session_id) ? params.session_id : null;
   const email = normalizeEmail(typeof params.email === "string" ? params.email : null);
   return (

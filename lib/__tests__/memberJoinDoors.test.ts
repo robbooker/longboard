@@ -190,10 +190,10 @@ describe("door registry and allow-lists (#545)", () => {
     }
     expect(doorLandingPath("rockwell", false)).toBe("/chat?room=rockwell");
     expect(doorLandingPath("rockwell", true)).toBe("/chat?room=rockwell&stage=1");
-    expect(doorLandingPath("club", true)).toBe("/chat?room=gainers");
+    expect(doorLandingPath("club", true)).toBe("/chat?room=club");
     expect(doorLongboardLoginHref("rockwell", false)).toBe("/login?next=%2Fchat%3Froom%3Drockwell");
     expect(doorLongboardLoginHref("rockwell", true)).toBe("/login?next=%2Fchat%3Froom%3Drockwell%26stage%3D1");
-    expect(doorLongboardLoginHref("club", true)).toBe("/login?next=%2Fchat%3Froom%3Dgainers");
+    expect(doorLongboardLoginHref("club", true)).toBe("/login?next=%2Fchat%3Froom%3Dclub");
   });
 
   it("isolates entitlements between club and rockwell doors", () => {
@@ -236,7 +236,7 @@ describe("join API routes with doors (#545)", () => {
     expect(await get("/api/members/join/status?door=club&door=rockwell&email=ruth@example.test")).toEqual({ status: 400, body: { error: "invalid_door" } });
 
     // Already signed-in browser: club-only user is NOT signed_in for rockwell; rockwell user is.
-    m.chatUser = { ok: true, user: { id: "u1", email: "", role: "user" }, access: { longboard: false, shortscout: false, admin: false, member: ["gainers"] } };
+    m.chatUser = { ok: true, user: { id: "u1", email: "", role: "user" }, access: { longboard: false, shortscout: false, admin: false, member: ["gainers", "club-room", "reader"] } };
     expect(await get("/api/members/join/status?door=rockwell&email=bea@example.test")).toEqual({ status: 200, body: { status: "pending" } });
     expect(await get("/api/members/join/status?email=bea@example.test")).toEqual({ status: 200, body: { status: "signed_in" } });
 
@@ -355,12 +355,12 @@ describe("join API routes with doors (#545)", () => {
     expect(cross2.cookie).toBeNull();
     expect(m.store.sessions.length).toBe(sessionsBefore);
 
-    // 6) Club verify stays byte-for-byte unchanged (no name field, /chat?room=gainers even if stage="1" sent)
+    // 6) Club verify stays byte-for-byte unchanged (no name field, /chat?room=club (the club room since 12-17) even if stage="1" sent)
     await post(joinCodeRoute, "/api/members/join/code", { email: "bea@example.test" });
     const clubCode2 = outbox.at(-1)!.text.match(/\b(\d{6})\b/)![1];
     const clubOk = await post(joinVerifyRoute, "/api/members/join/verify", { email: "bea@example.test", code: clubCode2, stage: "1" });
     expect(clubOk.status).toBe(200);
-    expect(clubOk.body).toEqual({ ok: true, needsName: true, next: "/chat?room=gainers" });
+    expect(clubOk.body).toEqual({ ok: true, needsName: true, next: "/chat?room=club" });
     expect(clubOk.cookie).toContain("lb-chat-session=");
   });
 });

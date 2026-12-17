@@ -102,7 +102,7 @@ export default function JoinClub({
         const response = await fetch(`/api/members/join/status?${query()}`, { cache: "no-store" });
         const body = await response.json().catch(() => ({}));
         if (stopped) return;
-        if (body.status === "signed_in") return window.location.assign("/chat?room=gainers");
+        if (body.status === "signed_in") return window.location.assign(nextRef.current);
         if (body.status === "longboard_account") return setStep("longboard");
         if (body.status === "inactive") return setStep("inactive");
         if (body.status === "ready") {
@@ -160,7 +160,7 @@ export default function JoinClub({
         setName(typeof body.name === "string" ? body.name : "");
         return setStep("name");
       }
-      window.location.assign(body.next ?? "/chat?room=gainers");
+      window.location.assign(body.next ?? landingPath);
     } catch {
       setError(message(null));
     } finally {

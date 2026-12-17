@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { CHAT_SESSION_COOKIE, CHAT_SESSION_MAX_AGE, chatCookieOptions } from "@/lib/chatLoginConfig";
 import { chatSecretHash, newChatLoginSecret } from "@/lib/chatLoginProof";
-import { GAINERS_PATH, suggestedName, supabaseWelcomeStore, validWelcomeToken, welcomeTokenHash } from "@/lib/members/welcome";
+import { CLUB_PATH, suggestedName, supabaseWelcomeStore, validWelcomeToken, welcomeTokenHash } from "@/lib/members/welcome";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
     const status = result?.status ?? "unavailable";
     return json({ error: status }, STATUS[status] ?? 503);
   }
-  const response = json({ ok: true, needsName: result.member !== true, name: suggestedName(result.name), next: GAINERS_PATH });
+  const response = json({ ok: true, needsName: result.member !== true, name: suggestedName(result.name), next: CLUB_PATH });
   response.cookies.set(CHAT_SESSION_COOKIE, session, { ...chatCookieOptions, maxAge: CHAT_SESSION_MAX_AGE });
   return response;
 }
