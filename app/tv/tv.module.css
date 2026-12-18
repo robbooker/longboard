@@ -164,7 +164,8 @@
   margin: 0 0 22px;
 }
 .heroTag {
-  font: 500 clamp(20px, 2vw, 24px)/1.25 var(--tv-display);
+  font: 600 clamp(20px, 2vw, 24px)/1.25 var(--tv-display);
+  text-shadow: 0 1px 10px #00000080;
   margin: 0 0 10px;
 }
 .heroTag + .heroDesc {
