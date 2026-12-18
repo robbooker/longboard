@@ -64,7 +64,7 @@ describe("the TV home hero: what the main button does", () => {
 
 describe("the series trailer behind the title", () => {
   it("is Rob's 30 s trailer; its 3 s frame is the hero still and the home page's share picture", () => {
-    expect(TV_SERIES_TRAILER).toEqual({ streamUid: "3ae277936540ac10be4281b3c950742f", seconds: 30, stillTime: 3 });
+    expect(TV_SERIES_TRAILER).toEqual({ streamUid: "3ae277936540ac10be4281b3c950742f", seconds: 30, stillTime: 3, loopAt: 26 });
     const still = tvThumbnailUrl(TV_SERIES_TRAILER.streamUid, 3, 1280);
     expect(tvSeriesTrailerStill(1280)).toBe(still);
     expect(metadata.openGraph).toMatchObject({ images: [{ url: still, width: 1280, height: 720 }] });

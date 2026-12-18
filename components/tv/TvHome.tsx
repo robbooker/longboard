@@ -194,8 +194,13 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
       video.currentTime = 0;
       playPreview();
     };
+    // Start over at TV_SERIES_TRAILER.loopAt, before the trailer's own title card shows behind ours.
+    const early = () => {
+      if (video.currentTime >= TV_SERIES_TRAILER.loopAt) video.currentTime = 0;
+    };
     video.addEventListener("playing", ready);
     video.addEventListener("ended", again);
+    video.addEventListener("timeupdate", early);
     attachStream(video, tvHlsUrl(TV_SERIES_TRAILER.streamUid), { preview: true }).then((h) => {
       if (cancelled) return h.destroy();
       handle = h;
@@ -216,6 +221,7 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
       document.removeEventListener("visibilitychange", onVisibility);
       video.removeEventListener("playing", ready);
       video.removeEventListener("ended", again);
+      video.removeEventListener("timeupdate", early);
       handle?.destroy();
     };
   }, [playPreview, pausePreview]);

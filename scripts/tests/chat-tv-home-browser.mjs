@@ -235,6 +235,15 @@ for (const later of ['The Man Who Was Asked to Stop', 'The Company Has No Clothe
 assert.match(await page.$eval('section[aria-label="Featured series"] > img', (i) => i.getAttribute('src')), /3ae277936540ac10be4281b3c950742f\/thumbnails\/thumbnail\.jpg\?time=3s&width=1280$/, 'hero: the trailer still');
 assert.match(await page.$eval('video[data-tv-preview]', (v) => v.getAttribute('poster')), /3ae277936540ac10be4281b3c950742f\/thumbnails\/thumbnail\.jpg\?time=3s&width=1280$/, 'hero video poster: the trailer still');
 assert.equal(await page.$eval('video[data-tv-preview]', (v) => v.loop), true, 'the trailer loops');
+assert.equal(
+  await page.$eval('video[data-tv-preview]', (v) => {
+    v.currentTime = 26.2;
+    v.dispatchEvent(new Event('timeupdate'));
+    return v.currentTime < 1;
+  }),
+  true,
+  'the trailer starts over at 26 s, before its own title card',
+);
 const heroButton = (p) => p.$eval('[data-tv-hero-play]', (b) => [b.textContent.trim(), b.dataset.tvHeroAction, b.dataset.tvHeroEpisode].join('|'));
 assert.equal(await heroButton(page), 'Play Episode 1|start|isaac-le-maire', 'new viewer: Play Episode 1');
 // The series trailer behind the title: loading, muted.
