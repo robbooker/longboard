@@ -562,6 +562,7 @@ export function formatTimeRemaining(remainingSeconds: number): string {
 
 export interface WatchMediaPayload {
   introVideoUrl: string | null;
+  introVideoVerticalUrl: string | null;
   mainVideoUrl: string | null;
   mainVideoVerticalUrl: string | null;
   offerAtSeconds: number | null;

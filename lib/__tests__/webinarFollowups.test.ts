@@ -80,7 +80,8 @@ vi.mock("@/lib/webinar/secondPaycheckMedia", async (importOriginal) => {
     SECOND_PAYCHECK_MEDIA: {
       ...actual.SECOND_PAYCHECK_MEDIA,
       get offerAtSeconds() {
-        return hoisted.offerAt ?? actual.SECOND_PAYCHECK_MEDIA.offerAtSeconds;
+        // Independent of the real setting: unset in a test means "the offer time is not set".
+        return hoisted.offerAt ?? null;
       },
     },
   };
