@@ -589,6 +589,20 @@ describe("/api/tv/subscribe/confirm", () => {
     expect(viaJson.headers.get("location")).toBe("https://chat.robbooker.com/tv?subscribe=confirmed");
   });
 
+  // Regression (12-18): Chrome posts a form from a no-referrer page with "Origin: null"; the
+  // origin check turned that into ?subscribe=error and nobody could confirm.
+  it("confirms a form post that arrives with Origin: null (a no-referrer page's form)", async () => {
+    const token = await signedUpToken();
+    const res = await postConfirm(req("https://tv.robbooker.com/api/tv/subscribe/confirm", { ...form({ t: token }), origin: "null" }));
+    expect(res.headers.get("location")).toBe("https://tv.robbooker.com/?subscribe=confirmed");
+    expect(memory.current?.rows[0].status).toBe("confirmed");
+  });
+
+  it("the confirm page's referrer policy lets the browser send its real Origin and never the token", async () => {
+    const { metadata } = await import("@/app/tv/confirm/page");
+    expect(["strict-origin", "origin", "same-origin", "strict-origin-when-cross-origin"]).toContain(metadata.referrer);
+  });
+
   it("says when a link is bad or expired, or the database is down; refuses another site's form", async () => {
     const token = await signedUpToken();
     const bad = await postConfirm(req("https://chat.robbooker.com/api/tv/subscribe/confirm", form({ t: "nope" })));

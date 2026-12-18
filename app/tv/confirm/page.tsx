@@ -9,7 +9,9 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Confirm your email | Rob Booker TV",
   robots: { index: false, follow: false },
-  referrer: "no-referrer",
+  // Not no-referrer: with that, browsers post the Confirm form with "Origin: null". strict-origin
+  // still sends no path (so never the token), only https://tv.robbooker.com.
+  referrer: "strict-origin",
 };
 
 type SearchParams = Record<string, string | string[] | undefined>;
