@@ -17,8 +17,9 @@ const li = (item: { title: string; detail: string }) => `<li><strong>${item.titl
 describe("the list", () => {
   it("is Rob's eight club items, bold name then sentence, as in Email 01", () => {
     expect(items).toHaveLength(8);
-    expect(items[0]).toEqual({ title: "The #1 Stock of the Day.", detail: "My top stock to watch before the market opens." });
-    expect(items[7]).toEqual({ title: "Booker App Access.", detail: "Everything in one place." });
+    expect(items[0]).toEqual({ title: "The #1 Stock of the Day.", detail: "My top stock to watch before the market opens, every trading day." });
+    expect(items[7].title).toBe("January 30\u201331 Online Trading Workshop.");
+    expect(items.map((item) => item.title)).not.toContain("Booker App Access.");
     expect(innerCircleItems()).toHaveLength(7);
   });
   it("extras: Inner Circle items for a holder, the upgrade link for a club-only member, nothing otherwise", () => {
@@ -34,7 +35,8 @@ describe("the club welcome-link page", () => {
     const html = renderToStaticMarkup(createElement(ClubWelcome, { token: "abc", initialState: "ready", fontClass: "f", items }));
     expect(html).toContain("Your membership comes with:</p>");
     for (const item of items) expect(html).toContain(li(item));
-    expect(html.indexOf("Booker App Access.")).toBeLessThan(html.indexOf("One tap and you"));
+    expect(html.indexOf("Online Trading Workshop.")).toBeGreaterThan(-1);
+    expect(html.indexOf("Online Trading Workshop.")).toBeLessThan(html.indexOf("One tap and you"));
     expect(html).not.toContain("Inner Circle");
     expect(html).not.toContain("Trading Desk");
   });
@@ -56,7 +58,8 @@ describe("the /join/club door", () => {
     const html = renderToStaticMarkup(createElement(JoinClub, { sessionId: null, initialEmail: null, fontClass: "f", leadItems: items }));
     for (const item of items) expect(html).toContain(li(item));
     expect(html.indexOf("Your membership comes with:")).toBeLessThan(html.indexOf("The #1 Stock of the Day."));
-    expect(html.indexOf("Booker App Access.")).toBeLessThan(html.indexOf("Sign in once with the email you bought with."));
+    expect(html.indexOf("Online Trading Workshop.")).toBeGreaterThan(-1);
+    expect(html.indexOf("Online Trading Workshop.")).toBeLessThan(html.indexOf("Sign in once with the email you bought with."));
     const ic = renderToStaticMarkup(createElement(JoinClub, { sessionId: null, initialEmail: null, fontClass: "f", leadItems: items, ...membershipExtras(["bsc-inner-circle"]) }));
     expect(ic).toContain(IC_LEAD);
   });

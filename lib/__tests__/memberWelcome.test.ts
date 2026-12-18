@@ -120,14 +120,14 @@ describe("welcome tokens", () => {
 describe("the welcome email (Liz's copy, 12-18)", () => {
   const LINK = "https://chat.robbooker.com/join/club/welcome?t=abc";
   const clubList = [
-    "- The #1 Stock of the Day. My top stock to watch before the market opens.",
+    "- The #1 Stock of the Day. My top stock to watch before the market opens, every trading day.",
     "- The #1 Short of the Day. For those of you interested in short selling.",
     "- Real-Time Alerts. Delivered to your devices through the Booker App.",
-    "- Monday Morning Live Webinar. Join me every Monday at 8 AM Eastern before the market opens.",
-    "- Complete Training Library. Learn my trading system, including entries, exits, risk management and trade selection.",
-    "- The Actual Trading Indicator. Install and use the same indicator I use to plan my trades.",
-    "- The $5,000 Project. Follow along as I trade a real $5,000 account. The wins, the losses, the mistakes. All of it.",
-    "- Booker App Access. Everything in one place.",
+    "- Monday Morning Live Webinars. Join me every Monday at 8 AM Eastern before the market opens.",
+    "- Complete Training Library. Learn my trading system, including entries, exits, risk management and trade selection. Available January 1.",
+    "- My Trading Indicator. Install and use the same indicator I use to plan my trades. Coming soon.",
+    "- The $5,000 Project. Follow along as I trade $5,000 of my own money. The wins, the losses, the mistakes. All of it. We get started January 10.",
+    "- January 30–31 Online Trading Workshop. I’ll spend two days teaching you my trading systems and giving you a first look at some new ones I’m working on. If you can’t make it, you’ll get the recording. More details coming January 10.",
   ].join("\n");
   const icList = [
     "- Integrated Brokerage Trading. Connect a supported brokerage account and place trades directly from alerts inside the Booker App.",
@@ -138,13 +138,14 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
     "- Live Conference Streaming. Join us from anywhere in the world.",
     "- Full Conference Recordings. Revisit every session and learn at your own pace.",
   ].join("\n");
+  // Liz's final footer (12-18), the same on all three emails; the risk disclosure is the very last line.
   const footer = (link: string, seven = true) => [
     "---",
-    RISK_DISCLOSURE,
     ...(seven ? ["Your personal sign-in link is valid for seven days and can be used once. You can request a new link if needed."] : []),
     `If the button doesn’t work, copy this address into your browser: ${link}`,
-    "Need a little help? Email support@robbooker.com.",
-    "If you didn’t purchase a Booker Stock Club membership, you can disregard this email.",
+    "Need help? Contact support@robbooker.com.",
+    "If you did not make this purchase, you can disregard this email.",
+    RISK_DISCLOSURE,
   ];
 
   it("Email 01 (club only): Liz's words, in order, from Rob", () => {
@@ -158,10 +159,11 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
         "Here’s your personal link to get in. No password needed.",
         `Enter the Booker Stock Club: ${LINK}`,
         "Where to get started",
-        "I’d start in the Booker Stock Club room. That’s where I’ll be sharing the stocks I’m watching every trading morning.",
+        "I’d start in the Booker Stock Club room inside the Booker App. That’s where I’ll be sharing the stocks I’m watching every trading morning.",
         `Here’s what’s included in your membership:\n${clubList}`,
         "And all of that for a dollar.",
         "One time. Period.",
+        "No monthly fees. No annual renewal.",
         "I’m looking forward to spending some time with you!",
         "I love the heck out of you,\nRob",
         ...footer(LINK),
@@ -169,19 +171,25 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
     );
     expect(mail.text).not.toContain("Inner Circle");
     expect(mail.text).not.toMatch(/[—']/);
-    // Hidden preheader first in the body (Liz's preview line), padded so the inbox preview stops there.
-    expect(mail.html).toMatch(/^<!doctype html><html><body[^>]*>\n<span style="display:none !important;[^"]*">You&rsquo;re in! Here&rsquo;s where to get started\.&zwnj;&nbsp;/);
+    expect(mail.text.endsWith(RISK_DISCLOSURE)).toBe(true);
+    // Hidden preheader first in the body (Liz's club-only preview line), padded so the inbox preview stops there.
+    expect(mail.html).toMatch(/^<!doctype html><html><body[^>]*>\n<span style="display:none !important;[^"]*">Your membership is ready\. Here&rsquo;s where to get started\.&zwnj;&nbsp;/);
     expect(mail.html).toContain("I&rsquo;m really happy to have you in the <strong>Booker Stock Club!</strong>");
     expect(mail.html).toContain("<strong>Where to get started</strong>");
     expect(mail.html).toContain("<strong>Here&rsquo;s what&rsquo;s included in your membership:</strong>");
-    expect(mail.html).toContain("<li style=\"margin:0 0 12px\"><strong>The #1 Stock of the Day.</strong> My top stock to watch before the market opens.</li>");
+    expect(mail.html).toContain("<li style=\"margin:0 0 12px\"><strong>The #1 Stock of the Day.</strong> My top stock to watch before the market opens, every trading day.</li>");
     expect(mail.html).toContain("I love the heck out of you,<br>Rob</p>");
     expect(mail.html).toContain("<em>Your personal sign-in link is valid for seven days and can be used once. You can request a new link if needed.</em>");
-    expect(mail.html).toContain('Need a little help? Email <a href="mailto:support@robbooker.com" style="color:#53605a">support@robbooker.com</a>.');
+    expect(mail.html).toContain('Need help? Contact <a href="mailto:support@robbooker.com" style="color:#53605a">support@robbooker.com</a>.');
+    expect(mail.html).toContain("If you did not make this purchase, you can disregard this email.");
+    // The risk disclosure: small italic, the last line of the footer.
+    expect(mail.html).toMatch(/<em style="font-size:12px">Trading involves substantial risk[^<]*<\/em>\n<\/td><\/tr><\/table>/);
+    expect(mail.html.indexOf("Trading involves substantial risk")).toBeGreaterThan(mail.html.indexOf("If you did not make this purchase"));
     // The same cream card and orange button.
     expect(mail.html).toContain("background:#fffaf3;border:1px solid #dbc4b4");
     expect(mail.html).toContain(`<a href="${LINK}" style="display:inline-block;background:#9b2c26;color:#ffffff;`);
     expect(mail.html).toContain(">Enter the Booker Stock Club &rarr;</a>");
+    expect(mail.html).toContain("January 30&ndash;31 Online Trading Workshop.");
     expect(mail.html.match(/<a /g)).toHaveLength(3); // the button, the copy-this-address fallback, support
     expect(mail.html).not.toMatch(/[’→–]/); // entities only in the HTML
   });
@@ -239,13 +247,14 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
   it("Email 01's P.S.: after the sign-off, before the footer, a text link (not a button) to the upgrade page", () => {
     const mail = welcomeEmail("club", LINK, "Bea Buyer", "club", { ps: true });
     const ps = [
-      "P.S. With the Inner Circle, you can trade directly from alerts inside the Booker App, join my monthly masterclasses and Q&A, and attend our two-day trading conference.",
+      "P.S. With the Inner Circle, you can join my monthly masterclasses and Q&A sessions, and attend our two-day trading conference.",
       "It\u2019s $99. One time.",
       "Upgrade to the Inner Circle: https://chat.robbooker.com/chat/upgrade?src=email",
     ].join("\n\n");
     expect(mail.text).toContain(`I love the heck out of you,\nRob\n\n${ps}\n\n---\n\n`);
     expect(mail.html).toContain('<a href="https://chat.robbooker.com/chat/upgrade?src=email" style="color:#9b2c26"><strong>Upgrade to the Inner Circle &rarr;</strong></a>');
-    expect(mail.html).toContain("masterclasses and Q&amp;A");
+    expect(mail.html).toContain("masterclasses and Q&amp;A sessions");
+    expect(mail.text).not.toContain("trade directly from alerts");
     expect(mail.html.match(/background:#9b2c26;color:#ffffff/g)).toHaveLength(1); // still one burgundy button
     expect(mail.html.indexOf("Upgrade to the Inner Circle")).toBeGreaterThan(mail.html.indexOf("I love the heck out of you"));
     expect(mail.html.indexOf("Upgrade to the Inner Circle")).toBeLessThan(mail.html.lastIndexOf("<hr"));
@@ -254,7 +263,7 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
     expect(welcomeEmail("club", LINK, "Bea Buyer", "inner-circle", { ps: true }).text).not.toContain("P.S.");
   });
 
-  it("Email 03 (the upgrade): Liz's words, her subject and preview, her disregard line", () => {
+  it("Email 03 (the upgrade): Liz's words, her subject and preview, the shared footer", () => {
     const mail = upgradeEmail("club", LINK, "Bea Buyer");
     expect(mail).toMatchObject({ subject: "Welcome to the Inner Circle!", fromName: "Rob Booker", tag: "inner-circle-upgrade" });
     expect(mail.text).toBe(
@@ -268,12 +277,7 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
         "Your Inner Circle upgrade is a one-time payment. No monthly fees. No annual renewal.",
         "We\u2019re going to have a lot of fun together!",
         "I love the heck out of you,\nRob",
-        "---",
-        RISK_DISCLOSURE,
-        "Your personal sign-in link is valid for seven days and can be used once. You can request a new link if needed.",
-        `If the button doesn\u2019t work, copy this address into your browser: ${LINK}`,
-        "Need a little help? Email support@robbooker.com.",
-        "If you didn\u2019t purchase an Inner Circle upgrade, you can disregard this email.",
+        ...footer(LINK),
       ].join("\n\n"),
     );
     expect(mail.html).toMatch(/">I&rsquo;ve got some more cool stuff for you\.&zwnj;&nbsp;/);

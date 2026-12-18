@@ -100,7 +100,8 @@ try {
     const { context, page } = await fresh();
     await page.goto(link);
     await step(page, 'ready');
-    assert.match(await page.evaluate(() => document.body.innerText), /The #1 Stock of the Day\. My top stock to watch before the market opens\./);
+    assert.match(await page.evaluate(() => document.body.innerText), /The #1 Stock of the Day\. My top stock to watch before the market opens, every trading day\./);
+    assert.match(await page.evaluate(() => document.body.innerText), /January 30–31 Online Trading Workshop\./);
     assert.equal((await sql(`select count(*)::int n from member_welcome_tokens where consumed_at is not null`))[0].n, 0, 'opening never uses it');
     await hydrated(page);
     if (shots) { await sleep(300); await page.screenshot({ path: `${shots}/t390-welcome.png` }); }

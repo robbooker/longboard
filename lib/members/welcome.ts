@@ -173,6 +173,8 @@ const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g,
 const PREHEADER_PADDING = "&zwnj;&nbsp;".repeat(90);
 /** Liz's "Preview" line (both versions): the hidden preheader. */
 export const WELCOME_PREHEADER = "You’re in! Here’s where to get started.";
+/** Email 01's preview line (Liz, 12-18 final). */
+export const CLUB_WELCOME_PREHEADER = "Your membership is ready. Here\u2019s where to get started.";
 /** Sender display name on both welcomes (address stays MEMBERS_FROM_EMAIL's). One line to change. */
 export const WELCOME_FROM_NAME = "Rob Booker";
 export const SUPPORT_EMAIL = "support@robbooker.com";
@@ -183,15 +185,16 @@ export type WelcomeVersion = "club" | "inner-circle";
 /** A line of copy: plain parts and bold (<strong>) parts. */
 type Rich = (string | { b: string })[];
 
+/** Liz's final Email 01 list (12-18), with the dates Rob confirmed. Also on the club welcome pages. */
 const CLUB_ITEMS: Rich[] = [
-  [{ b: "The #1 Stock of the Day." }, " My top stock to watch before the market opens."],
+  [{ b: "The #1 Stock of the Day." }, " My top stock to watch before the market opens, every trading day."],
   [{ b: "The #1 Short of the Day." }, " For those of you interested in short selling."],
   [{ b: "Real-Time Alerts." }, " Delivered to your devices through the Booker App."],
-  [{ b: "Monday Morning Live Webinar." }, " Join me every Monday at 8 AM Eastern before the market opens."],
-  [{ b: "Complete Training Library." }, " Learn my trading system, including entries, exits, risk management and trade selection."],
-  [{ b: "The Actual Trading Indicator." }, " Install and use the same indicator I use to plan my trades."],
-  [{ b: "The $5,000 Project." }, " Follow along as I trade a real $5,000 account. The wins, the losses, the mistakes. All of it."],
-  [{ b: "Booker App Access." }, " Everything in one place."],
+  [{ b: "Monday Morning Live Webinars." }, " Join me every Monday at 8 AM Eastern before the market opens."],
+  [{ b: "Complete Training Library." }, " Learn my trading system, including entries, exits, risk management and trade selection. Available January 1."],
+  [{ b: "My Trading Indicator." }, " Install and use the same indicator I use to plan my trades. Coming soon."],
+  [{ b: "The $5,000 Project." }, " Follow along as I trade $5,000 of my own money. The wins, the losses, the mistakes. All of it. We get started January 10."],
+  [{ b: "January 30\u201331 Online Trading Workshop." }, " I\u2019ll spend two days teaching you my trading systems and giving you a first look at some new ones I\u2019m working on. If you can\u2019t make it, you\u2019ll get the recording. More details coming January 10."],
 ];
 
 const INNER_CIRCLE_ITEMS: Rich[] = [
@@ -226,7 +229,7 @@ type Letter = {
   notYou: string;
 };
 
-/** Liz's risk disclosure (12-18): small italic text at the top of the footer, before the account-access lines. */
+/** Liz's risk disclosure (12-18): small italic text, the last line of the footer on all three emails. */
 export const RISK_DISCLOSURE =
   "Trading involves substantial risk of loss and is not suitable for all investors. Past performance is not indicative of future results. All information provided is for educational and informational purposes only and should not be construed as investment advice.";
 const LINK_NOTE = "Your personal sign-in link is valid for seven days and can be used once. You can request a new link if needed.";
@@ -269,11 +272,11 @@ function renderLetter(letter: Letter): { text: string; html: string } {
     `${letter.button.textLabel}: ${link}`,
     ...letter.body.map(blockText),
     "---",
-    RISK_DISCLOSURE,
     ...(letter.linkNote ? [LINK_NOTE] : []),
     `${fallback} ${link}`,
-    `Need a little help? Email ${SUPPORT_EMAIL}.`,
+    `Need help? Contact ${SUPPORT_EMAIL}.`,
     letter.notYou,
+    RISK_DISCLOSURE,
   ].join("\n\n");
   const html = `<!doctype html><html><body style="margin:0;padding:0;background:#fff4e8">
 <span style="display:none !important;visibility:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#fff4e8;max-height:0;max-width:0;opacity:0;overflow:hidden">${ent(letter.preheader)}${PREHEADER_PADDING}</span>
@@ -293,10 +296,10 @@ ${letter.body.map(blockHtml).join("\n")}
 </td></tr>
 <tr><td style="padding:0 32px 28px;font-family:Helvetica,Arial,sans-serif;font-size:13px;line-height:1.5;color:#53605a">
 <hr style="border:none;border-top:1px solid #dbc4b4;margin:0 0 18px">
-<em style="font-size:12px">${ent(RISK_DISCLOSURE)}</em><br><br>
 ${letter.linkNote ? `<em>${ent(LINK_NOTE)}</em><br><br>\n` : ""}${ent(fallback)}<br><a href="${escapeHtml(link)}" style="color:#53605a;word-break:break-all">${escapeHtml(link)}</a><br><br>
-Need a little help? Email <a href="mailto:${SUPPORT_EMAIL}" style="color:#53605a">${SUPPORT_EMAIL}</a>.<br><br>
-${ent(letter.notYou)}
+Need help? Contact <a href="mailto:${SUPPORT_EMAIL}" style="color:#53605a">${SUPPORT_EMAIL}</a>.<br><br>
+${ent(letter.notYou)}<br><br>
+<em style="font-size:12px">${ent(RISK_DISCLOSURE)}</em>
 </td></tr></table></td></tr></table></body></html>`;
   return { text, html };
 }
@@ -317,7 +320,7 @@ export const upgradeLinkFromEmail = () => `${chatUrl()}${UPGRADE_PATH}?src=email
 /** Liz's P.S. for Email 01 (12-18, shortened): after the sign-off, a plain text link (not a button). */
 function innerCirclePs(): Block[] {
   return [
-    { p: ["P.S. With the Inner Circle, you can trade directly from alerts inside the Booker App, join my monthly masterclasses and Q&A, and attend our two-day trading conference."] },
+    { p: ["P.S. With the Inner Circle, you can join my monthly masterclasses and Q&A sessions, and attend our two-day trading conference."] },
     { p: ["It\u2019s $99. One time."] },
     { link: "Upgrade to the Inner Circle \u2192", href: upgradeLinkFromEmail() },
   ];
@@ -332,7 +335,7 @@ function innerCirclePs(): Block[] {
 export function welcomeEmail(kind: WelcomeKind, link: string, name: string | null, version: WelcomeVersion = "club", opts: { ps?: boolean } = {}): Omit<Mail, "to"> {
   const ic = version === "inner-circle";
   const { text, html } = renderLetter({
-    preheader: WELCOME_PREHEADER,
+    preheader: ic ? WELCOME_PREHEADER : CLUB_WELCOME_PREHEADER,
     innerCircle: ic,
     top: [
       { p: [helloLine(name)] },
@@ -343,7 +346,7 @@ export function welcomeEmail(kind: WelcomeKind, link: string, name: string | nul
     button: signInButton(kind, link),
     body: [
       { strong: "Where to get started" },
-      { p: ["I\u2019d start in the Booker Stock Club room. That\u2019s where I\u2019ll be sharing the stocks I\u2019m watching every trading morning."] },
+      { p: [`I\u2019d start in the Booker Stock Club room${ic ? "" : " inside the Booker App"}. That\u2019s where I\u2019ll be sharing the stocks I\u2019m watching every trading morning.`] },
       // Email 02: the Inner Circle benefits first, so they see what they unlocked (Liz, 12-18).
       ...(ic
         ? [
@@ -353,13 +356,13 @@ export function welcomeEmail(kind: WelcomeKind, link: string, name: string | nul
         : [{ lead: "Here\u2019s what\u2019s included in your membership:", list: CLUB_ITEMS }]),
       ...(ic
         ? ["Your Booker Stock Club membership and Inner Circle upgrade are both one-time payments.", "No monthly fees. No annual renewal.", "I\u2019m really looking forward to spending some time with you!"]
-        : ["And all of that for a dollar.", "One time. Period.", "I\u2019m looking forward to spending some time with you!"]
+        : ["And all of that for a dollar.", "One time. Period.", "No monthly fees. No annual renewal.", "I\u2019m looking forward to spending some time with you!"]
       ).map((line): Block => ({ p: [line] })),
       { signOff: true },
       ...(!ic && opts.ps ? innerCirclePs() : []),
     ],
     linkNote: kind === "club",
-    notYou: "If you didn\u2019t purchase a Booker Stock Club membership, you can disregard this email.",
+    notYou: "If you did not make this purchase, you can disregard this email.",
   });
   const subject = ic ? "Welcome to the Booker Stock Club Inner Circle!" : "Welcome to the Booker Stock Club!";
   const tag = `${ic ? "inner-circle" : "club"}-welcome${kind === "longboard" ? "-longboard" : ""}`;
@@ -390,7 +393,7 @@ export function upgradeEmail(kind: WelcomeKind, link: string, name: string | nul
       { signOff: true },
     ],
     linkNote: kind === "club",
-    notYou: "If you didn\u2019t purchase an Inner Circle upgrade, you can disregard this email.",
+    notYou: "If you did not make this purchase, you can disregard this email.",
   });
   return { subject: "Welcome to the Inner Circle!", text, html, tag: `inner-circle-upgrade${kind === "longboard" ? "-longboard" : ""}`, fromName: WELCOME_FROM_NAME };
 }
