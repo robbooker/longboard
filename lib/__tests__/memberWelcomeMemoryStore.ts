@@ -105,6 +105,36 @@ export function memoryWelcomeStore(mem: ReturnType<typeof memoryMemberStore>, op
     async finishUpgradeEmail(purchaseId, status) {
       Object.assign(mem.purchases.find((p) => p.id === purchaseId)!, { upgrade_email_status: status, upgrade_email_at: now().toISOString() });
     },
+    async claimPurchaseWelcome(purchaseId) {
+      const purchase = mem.purchases.find((p) => p.id === purchaseId);
+      if (!purchase || purchase.welcome_email_status !== "due") return null;
+      Object.assign(purchase, { welcome_email_status: "pending", welcome_email_attempts: 1, welcome_email_at: now().toISOString() });
+      return purchase.person_id;
+    },
+    async claimPurchaseWelcomeRetries(limit, at) {
+      const age = (p: { welcome_email_at?: string | null }) => at.getTime() - Date.parse(p.welcome_email_at ?? "1970-01-01");
+      return mem.purchases
+        .filter(
+          (p) =>
+            (p.welcome_email_attempts ?? 0) < 2 &&
+            ((p.welcome_email_status === "failed" && age(p) > 120_000) || (p.welcome_email_status === "pending" && age(p) > 600_000)),
+        )
+        .slice(0, limit)
+        .map((p) => {
+          const taken = { purchaseId: p.id, personId: p.person_id, was: p.welcome_email_status as "failed" | "pending", since: p.welcome_email_at ?? null };
+          Object.assign(p, { welcome_email_status: "pending", welcome_email_attempts: (p.welcome_email_attempts ?? 0) + 1, welcome_email_at: now().toISOString() });
+          return taken;
+        });
+    },
+    async finishPurchaseWelcome(purchaseId, status) {
+      Object.assign(mem.purchases.find((p) => p.id === purchaseId)!, { welcome_email_status: status, welcome_email_at: now().toISOString() });
+    },
+    async purchaseAddonKeys(purchaseId) {
+      return mem.purchases.filter((p) => p.parent_purchase_id === purchaseId && p.product_key && !p.refunded).map((p) => p.product_key as string);
+    },
+    async hasPurchaseWelcome(personId) {
+      return mem.purchases.some((p) => p.person_id === personId && ["pending", "sent", "failed", "not_needed"].includes(p.welcome_email_status ?? ""));
+    },
     async checkoutSessionUsed(sessionId) {
       return tokens.some((t) => t.checkout_session_id === sessionId && t.consumed_at);
     },

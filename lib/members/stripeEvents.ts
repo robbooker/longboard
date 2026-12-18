@@ -86,6 +86,12 @@ type Deps = {
   productMap?: Map<string, string>;
   /** #390: filled with the people this event gave access for the first time (new entitlement rows), to welcome. */
   granted?: Set<string>;
+  /**
+   * Filled with the purchase ids whose welcome email (Email 01 or 02) is asked for: the main
+   * purchase of a paid checkout, or one that just got its first entitlement rows. Each is sent
+   * once per purchase (claimed on the purchase row), whether or not the buyer has a chat account.
+   */
+  welcomes?: Set<string>;
   /** Filled with the purchase ids of Inner Circle upgrades (icup_ reference), to send Email 03 (once per purchase). */
   upgrades?: Set<string>;
 };
@@ -321,10 +327,13 @@ async function checkoutCompleted(event: StripeLike, s: Obj, deps: Deps): Promise
   const purchase = await save(deps, existing, fields, person.id, kind, event.livemode === true);
   const outcome = await syncEntitlements(deps, purchase);
   // A paid checkout always asks for the welcome, not only on new entitlement rows: if a later step
-  // (an add-on) fails and Stripe retries, the retry still welcomes the buyer. The welcome claim
-  // only takes someone never welcomed, so a resend never sends twice.
+  // (an add-on) fails and Stripe retries, the retry still welcomes the buyer. The welcome is
+  // claimed once on the purchase row, so a resend never sends twice.
   // An add-on bought on its own never asks for the welcome (see noteStandaloneAddon).
-  if (outcome.startsWith("granted") && !(productKey && ADDON_PRODUCT_KEYS.has(productKey))) deps.granted?.add(person.id);
+  if (outcome.startsWith("granted") && !(productKey && ADDON_PRODUCT_KEYS.has(productKey))) {
+    deps.granted?.add(person.id);
+    deps.welcomes?.add(purchase.id);
+  }
   await linkWebinarRegistration(event, purchase, s.client_reference_id, deps);
   if (productKey && ADDON_PRODUCT_KEYS.has(productKey)) {
     // An upgrade gets Email 03 (sent after the database work, once per purchase); bought on its
@@ -615,6 +624,9 @@ export async function syncEntitlements(deps: Deps, purchase: MemberPurchase): Pr
   // A renewal, a resend or a late event only moves existing rows; a new row is a first grant.
   // An add-on product never triggers the welcome by itself: with the club in the same checkout
   // the club's grant does (one welcome); bought alone, there's no welcome for now.
-  if (inserted && !ADDON_PRODUCT_KEYS.has(product.key)) deps.granted?.add(purchase.person_id);
+  if (inserted && !ADDON_PRODUCT_KEYS.has(product.key)) {
+    deps.granted?.add(purchase.person_id);
+    deps.welcomes?.add(purchase.id);
+  }
   return `granted:${access.reason}`;
 }

@@ -251,6 +251,40 @@ try {
     assert.equal((await sql(`select promo_opted_out_at is not null n from member_people where email='dee@example.test'`))[0].n, true, 'recorded');
     await context.close();
   }
+  // 8. Liz, 12-18: a purchase sends its welcome whether or not the buyer has a chat account. Eve
+  // signed in from the thank-you page (step 4); she buys again: one welcome for that purchase,
+  // none on replays, her one chat account, and the link signs that account in. A purchase recorded
+  // before per-purchase welcomes (status null) is never emailed.
+  {
+    assert.deepEqual(await sql(`select welcome_email_status s,welcome_email_attempts a from member_purchases where stripe_checkout_session_id=$1`, [EVE]), [{ s: 'sent', a: 1 }]);
+    const [eveBefore] = await sql(`select id,chat_account_id from member_people where email='eve@example.test'`);
+    assert(eveBefore.chat_account_id, 'Eve already has a chat account');
+    const before = mails('eve@example.test').length;
+    const AGAIN = 'cs_test_e2Eve3Again4Club5Welcome';
+    const again = event('checkout.session.completed', purchase(AGAIN, 'eve@example.test', 'Eve Early', 'pi_test_eve_again'));
+    assert.deepEqual((await deliver(again)).body, { received: true, status: 'processed', outcome: 'granted:paid' });
+    assert.deepEqual((await deliver(again)).body, { received: true, status: 'duplicate', outcome: 'already_processed' });
+    await deliver(event('checkout.session.completed', purchase(AGAIN, 'eve@example.test', 'Eve Early', 'pi_test_eve_again'))); // the same checkout under a new event id
+    const sent = mails('eve@example.test').slice(before);
+    assert.deepEqual(sent.map(m => m.subject), ['Welcome to the Booker Stock Club!'], 'one welcome for the new purchase, though she has a chat account');
+    assert.deepEqual(await sql(`select welcome_email_status s,welcome_email_attempts a from member_purchases where stripe_checkout_session_id=$1`, [AGAIN]), [{ s: 'sent', a: 1 }]);
+    assert.deepEqual(await sql(`select welcome_status s,welcome_kind k from member_people where email='eve@example.test'`), [{ s: 'sent', k: 'club' }]);
+    // An older purchase (status null, as every purchase before this change): nothing, whatever arrives.
+    await sql(`update member_purchases set welcome_email_status=null where stripe_checkout_session_id=$1`, [EVE]);
+    await deliver(event('checkout.session.completed', purchase(EVE, 'eve@example.test', 'Eve Early', 'pi_test_eve')));
+    assert.equal(mails('eve@example.test').length, before + 1, 'an already-recorded purchase is never emailed');
+    assert.deepEqual(await sql(`select welcome_email_status s from member_purchases where stripe_checkout_session_id=$1`, [EVE]), [{ s: null }]);
+    // The link signs her existing account in: no name step, no second account.
+    const { context, page } = await fresh();
+    await page.goto(welcomeLink(sent[0]));
+    await step(page, 'ready');
+    await hydrated(page);
+    await Promise.all([page.waitForNavigation({ timeout: 90000 }), clickText(page, 'Open the club chat')]);
+    assert.match(page.url(), /\/chat\?room=club$/, page.url());
+    assert.deepEqual(await sql(`select id,chat_account_id from member_people where email='eve@example.test'`), [eveBefore], 'the same person and chat account');
+    assert.equal(mails('eve@example.test').length, before + 1, 'signing in sends nothing');
+    await context.close();
+  }
   assert.deepEqual(errors, [], 'no page errors');
   console.log('chat-members-welcome: ok');
 } finally {

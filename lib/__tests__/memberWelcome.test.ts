@@ -6,6 +6,10 @@ import {
   WELCOME_TTL_MS,
   checkoutSignIn,
   deliverWelcome,
+  deliverPurchaseWelcome,
+  retryPurchaseWelcomes,
+  welcomeAfterWebhook,
+  purchaseWelcomeKey,
   issueWelcomeToken,
   newWelcomeToken,
   retryWelcomes,
@@ -532,6 +536,208 @@ describe("sending", () => {
     };
     expect(await deliverWelcome(w.store, person.id, "first", deps())).toBe("failed");
     expect(mem.people[0]).toMatchObject({ welcome_status: "failed", welcome_error: "token_insert: down" });
+  });
+});
+
+describe("the welcome of a purchase (Liz, 12-18: once per purchase, chat account or not)", () => {
+  const ACCOUNT = "11111111-1111-4111-8111-111111111111";
+  const purchaseOf = (person: { id: string }) => mem.purchases.filter((p) => p.person_id === person.id && !p.parent_purchase_id).at(-1)!;
+  /** The Inner Circle add-on, bought in the same checkout as `main` (its entitlement too). */
+  const withAddon = async (main: { id: string; person_id: string }) => {
+    const addon = await mem.store.insertPurchase({ ...mem.purchases.find((p) => p.id === main.id)!, id: undefined, stripe_checkout_session_id: null, product_key: "bsc-inner-circle", amount: 9900, parent_purchase_id: main.id, source: "checkout" } as never);
+    await mem.store.insertEntitlement({
+      person_id: main.person_id, entitlement_key: "bsc-inner-circle", product_key: "bsc-inner-circle", purchase_id: addon.id, starts_at: new Date(clock.getTime() - 1000).toISOString(),
+      ends_at: null, granted_by: "stripe", granted_by_user: null, note: null, revoked_at: null, revoked_by: null, revoked_by_user: null, revoked_reason: null,
+    });
+  };
+  /** A second club purchase for the same person. */
+  const buysAgain = async (person: { id: string; email: string }, sessionId: string) => {
+    await buyer(person.email, 30_000, sessionId);
+    return purchaseOf(person);
+  };
+
+  it("a new buyer: Email 01 once, with the purchase's idempotency key; replays and a second ask send nothing", async () => {
+    const bea = await buyer();
+    const purchase = purchaseOf(bea);
+    expect(purchase.welcome_email_status).toBe("due");
+    expect(await deliverPurchaseWelcome(w.store, purchase.id, deps())).toBe("sent");
+    expect(await deliverPurchaseWelcome(w.store, purchase.id, deps())).toBe("skipped");
+    await welcomeAfterWebhook(w.store, [purchase.id], deps());
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0]).toMatchObject({ to: "bea@example.test", subject: "Welcome to the Booker Stock Club!", idempotencyKey: purchaseWelcomeKey(purchase.id) });
+    expect(outbox[0].text).toContain("P.S. With the Inner Circle");
+    expect((await welcomeTokenState(w.store, linkToken(outbox[0])!, clock)).state).toBe("ready");
+    expect(mem.purchases.find((p) => p.id === purchase.id)).toMatchObject({ welcome_email_status: "sent", welcome_email_attempts: 1 });
+    expect(mem.people[0]).toMatchObject({ welcome_status: "sent", welcome_kind: "club", welcome_attempts: 1, welcome_sent_at: clock.toISOString() });
+  });
+  it("a buyer who already has a chat account gets it too: a one-tap link that signs that same account in", async () => {
+    const bea = await buyer();
+    Object.assign(bea, { chat_account_id: ACCOUNT, welcome_status: "not_needed" });
+    expect(await deliverPurchaseWelcome(w.store, purchaseOf(bea).id, deps())).toBe("sent");
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0].subject).toBe("Welcome to the Booker Stock Club!");
+    expect(outbox[0].text).toContain("Here\u2019s your personal link to get in. No password needed.");
+    expect(mem.people[0]).toMatchObject({ welcome_status: "sent", welcome_kind: "club", chat_account_id: ACCOUNT });
+    // The link signs the existing account in: no second account, and signing in sends nothing.
+    expect(await w.store.redeem(welcomeTokenHash(linkToken(outbox[0])!), "a".repeat(64), new Date(clock.getTime() + 1000))).toMatchObject({ status: "ok", account: ACCOUNT });
+    expect(mem.people).toHaveLength(1);
+    expect(mem.people[0].chat_account_id).toBe(ACCOUNT);
+    expect(outbox).toHaveLength(1);
+  });
+  it("a Rob Booker account with a chat account: the 'sign in with your Rob Booker account' link, no token", async () => {
+    const lb = await buyer("lb@example.test");
+    lb.chat_account_id = ACCOUNT;
+    w.longboard.add("lb@example.test");
+    expect(await deliverPurchaseWelcome(w.store, purchaseOf(lb).id, deps())).toBe("sent");
+    expect(w.tokens).toHaveLength(0);
+    expect(outbox[0].text).toContain("https://chat.robbooker.com/login?next=%2Fchat%3Froom%3Dclub");
+    expect(outbox[0].html).toContain(">Sign in with your Rob Booker account</a>");
+    expect(mem.people[0]).toMatchObject({ welcome_status: "sent", welcome_kind: "longboard" });
+  });
+  it("someone welcomed before who buys again gets the new purchase's welcome, once", async () => {
+    const bea = await buyer();
+    const first = purchaseOf(bea);
+    expect(await deliverPurchaseWelcome(w.store, first.id, deps())).toBe("sent");
+    bea.chat_account_id = ACCOUNT;
+    const second = await buysAgain(bea, "cs_test_welcomeAgain1234");
+    expect(second.id).not.toBe(first.id);
+    expect(await deliverPurchaseWelcome(w.store, second.id, deps())).toBe("sent");
+    expect(await deliverPurchaseWelcome(w.store, second.id, deps())).toBe("skipped");
+    expect(await deliverPurchaseWelcome(w.store, first.id, deps())).toBe("skipped");
+    expect(outbox.map((mail) => mail.idempotencyKey)).toEqual([purchaseWelcomeKey(first.id), purchaseWelcomeKey(second.id)]);
+    expect(mem.people[0]).toMatchObject({ welcome_status: "sent", welcome_attempts: 2 });
+  });
+  it("the club with the Inner Circle add-on: Email 02 only, no P.S. (new, with a chat account, or welcomed before)", async () => {
+    const fresh = await buyer("new@example.test", 60_000, "cs_test_welcomeIcNew12345");
+    const linked = await buyer("linked@example.test", 60_000, "cs_test_welcomeIcLinked12");
+    linked.chat_account_id = ACCOUNT;
+    const again = await buyer("again@example.test", 60_000, "cs_test_welcomeIcAgain123");
+    expect(await deliverPurchaseWelcome(w.store, purchaseOf(again).id, deps())).toBe("sent");
+    const second = await buysAgain(again, "cs_test_welcomeIcAgain456");
+    outbox.length = 0;
+    for (const purchase of [purchaseOf(fresh), purchaseOf(linked), second]) {
+      await withAddon(purchase);
+      expect(await deliverPurchaseWelcome(w.store, purchase.id, deps())).toBe("sent");
+      expect(await deliverPurchaseWelcome(w.store, purchase.id, deps())).toBe("skipped");
+    }
+    expect(outbox.map((mail) => [mail.to, mail.subject, mail.text.includes("P.S.")])).toEqual([
+      ["new@example.test", "Welcome to the Booker Stock Club Inner Circle!", false],
+      ["linked@example.test", "Welcome to the Booker Stock Club Inner Circle!", false],
+      ["again@example.test", "Welcome to the Booker Stock Club Inner Circle!", false],
+    ]);
+  });
+  it("Email 01's version follows the purchase: an Inner Circle holder buying the club alone gets Email 01 without the P.S.; an opted-out buyer too", async () => {
+    const holder = await buyer("holder@example.test", 60_000, "cs_test_welcomeHolder1234");
+    await withAddon(purchaseOf(holder));
+    expect(await deliverPurchaseWelcome(w.store, purchaseOf(holder).id, deps())).toBe("sent");
+    const second = await buysAgain(holder, "cs_test_welcomeHolder5678");
+    expect(await deliverPurchaseWelcome(w.store, second.id, deps())).toBe("sent");
+    const quiet = await buyer("quiet@example.test", 60_000, "cs_test_welcomeQuiet12345");
+    quiet.promo_opted_out_at = clock.toISOString();
+    expect(await deliverPurchaseWelcome(w.store, purchaseOf(quiet).id, deps())).toBe("sent");
+    expect(outbox.map((mail) => [mail.subject, mail.text.includes("P.S.")])).toEqual([
+      ["Welcome to the Booker Stock Club Inner Circle!", false],
+      ["Welcome to the Booker Stock Club!", false],
+      ["Welcome to the Booker Stock Club!", false],
+    ]);
+  });
+  it("a purchase recorded before per-purchase welcomes (status null) is never emailed", async () => {
+    const bea = await buyer();
+    const purchase = purchaseOf(bea);
+    mem.purchases.find((p) => p.id === purchase.id)!.welcome_email_status = null;
+    expect(await deliverPurchaseWelcome(w.store, purchase.id, deps())).toBe("skipped");
+    later(60 * 60 * 1000);
+    expect(await retryPurchaseWelcomes(w.store, 5, deps())).toEqual([]);
+    await welcomeAfterWebhook(w.store, [purchase.id], deps());
+    expect(outbox).toHaveLength(0);
+    expect(mem.people[0].welcome_status ?? null).toBeNull();
+  });
+  it("a failed send is retried once after two minutes with the same key, for a buyer with a chat account too; then left for an admin", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const bea = await buyer();
+    bea.chat_account_id = ACCOUNT;
+    const purchase = purchaseOf(bea);
+    failSend = "resend_500";
+    expect(await deliverPurchaseWelcome(w.store, purchase.id, deps())).toBe("failed");
+    expect(mem.purchases.find((p) => p.id === purchase.id)).toMatchObject({ welcome_email_status: "failed", welcome_email_attempts: 1 });
+    expect(mem.people[0]).toMatchObject({ welcome_status: "failed", welcome_error: "resend_500" });
+    expect(await deliverPurchaseWelcome(w.store, purchase.id, deps())).toBe("skipped"); // a replayed event never re-sends
+    expect(await retryPurchaseWelcomes(w.store, 5, deps())).toEqual([]); // too soon
+    later(3 * 60 * 1000);
+    expect(await retryPurchaseWelcomes(w.store, 5, deps())).toEqual(["failed"]);
+    later(3 * 60 * 1000);
+    expect(await retryPurchaseWelcomes(w.store, 5, deps())).toEqual([]); // only once
+    expect(mailer.mock.calls.map(([mail]) => mail.idempotencyKey)).toEqual([purchaseWelcomeKey(purchase.id), purchaseWelcomeKey(purchase.id)]);
+    failSend = null;
+    expect(await deliverWelcome(w.store, bea.id, "admin", deps())).toBe("sent");
+    expect(outbox).toHaveLength(1);
+    error.mockRestore();
+  });
+  it("a retry that works is one email; the per-person retry never sends a second one for the same purchase", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const bea = await buyer();
+    const purchase = purchaseOf(bea);
+    failSend = "resend_timeout";
+    expect(await deliverPurchaseWelcome(w.store, purchase.id, deps())).toBe("failed");
+    failSend = null;
+    later(3 * 60 * 1000);
+    // The per-person sweep runs first here (as another request could): it leaves the purchase's welcome alone.
+    expect(await retryWelcomes(w.store, 5, deps())).toEqual([]);
+    expect(outbox).toHaveLength(0);
+    expect(await retryPurchaseWelcomes(w.store, 5, deps())).toEqual(["sent"]);
+    expect(await retryWelcomes(w.store, 5, deps())).toEqual([]);
+    expect(await retryPurchaseWelcomes(w.store, 5, deps())).toEqual([]);
+    expect(outbox).toHaveLength(1);
+    expect(mem.purchases.find((p) => p.id === purchase.id)).toMatchObject({ welcome_email_status: "sent", welcome_email_attempts: 2 });
+    expect(mem.people[0]).toMatchObject({ welcome_status: "sent" });
+    error.mockRestore();
+  });
+  it("stuck in 'pending' over ten minutes: sent again once with the same key; if the person was already recorded sent, only the purchase is marked", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const bea = await buyer();
+    const stuck = purchaseOf(bea);
+    expect(await w.store.claimPurchaseWelcome(stuck.id)).toBe(bea.id); // claimed, then the run stopped
+    later(5 * 60 * 1000);
+    expect(await retryPurchaseWelcomes(w.store, 5, deps())).toEqual([]);
+    later(6 * 60 * 1000);
+    expect(await retryPurchaseWelcomes(w.store, 5, deps())).toEqual(["sent"]);
+    expect(await retryPurchaseWelcomes(w.store, 5, deps())).toEqual([]);
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0].idempotencyKey).toBe(purchaseWelcomeKey(stuck.id));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("stuck in pending"));
+    // The send went out and the person was recorded, but the purchase's own record was lost.
+    const cy = await buyer("cy@example.test", 60_000, "cs_test_welcomeStuckCy123");
+    const lost = purchaseOf(cy);
+    expect(await deliverPurchaseWelcome(w.store, lost.id, deps())).toBe("sent");
+    Object.assign(mem.purchases.find((p) => p.id === lost.id)!, { welcome_email_status: "pending" });
+    later(11 * 60 * 1000);
+    expect(await retryPurchaseWelcomes(w.store, 5, deps())).toEqual(["sent"]);
+    expect(outbox).toHaveLength(2); // nothing more to cy
+    expect(mem.purchases.find((p) => p.id === lost.id)).toMatchObject({ welcome_email_status: "sent" });
+    warn.mockRestore();
+  });
+  it("no access any more (refunded before the send): nothing is sent, recorded as not needed", async () => {
+    const bea = await buyer();
+    mem.entitlements[0].revoked_at = clock.toISOString();
+    expect(await deliverPurchaseWelcome(w.store, purchaseOf(bea).id, deps())).toBe("not_needed");
+    expect(outbox).toHaveLength(0);
+    expect(purchaseOf(bea)).toMatchObject({ welcome_email_status: "not_needed" });
+  });
+  it("a store failure is recorded on the purchase and the person, never thrown", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const bea = await buyer();
+    w.store.purchaseAddonKeys = async () => {
+      throw new Error("purchase_addons_read: down");
+    };
+    expect(await deliverPurchaseWelcome(w.store, purchaseOf(bea).id, deps())).toBe("failed");
+    expect(purchaseOf(bea)).toMatchObject({ welcome_email_status: "failed" });
+    expect(outbox).toHaveLength(0);
+    w.store.claimPurchaseWelcome = async () => {
+      throw new Error("purchase_welcome_claim: column does not exist");
+    };
+    const cy = await buyer("cy@example.test", 60_000, "cs_test_welcomeDownCy1234");
+    expect(await deliverPurchaseWelcome(w.store, purchaseOf(cy).id, deps())).toBe("skipped");
+    error.mockRestore();
   });
 });
 

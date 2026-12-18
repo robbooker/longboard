@@ -58,6 +58,13 @@ export type MemberPurchase = {
   /** The Inner Circle upgrade email (Email 03) for this purchase. */
   upgrade_email_status?: "pending" | "sent" | "failed" | null;
   upgrade_email_at?: string | null;
+  /**
+   * This purchase's welcome email (Email 01 or 02), once per purchase. null: recorded before
+   * per-purchase welcomes (never emailed); 'due': new, not claimed yet (the column's default).
+   */
+  welcome_email_status?: "due" | "pending" | "sent" | "failed" | "not_needed" | null;
+  welcome_email_attempts?: number;
+  welcome_email_at?: string | null;
   created_at: string;
   updated_at?: string;
 };

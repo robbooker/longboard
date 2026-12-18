@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient } from "@/lib/chatAdmin";
-import { resendQueuedWelcomes, retryUpgradeEmails, retryWelcomes, supabaseWelcomeStore } from "@/lib/members/welcome";
+import { resendQueuedWelcomes, retryPurchaseWelcomes, retryUpgradeEmails, retryWelcomes, supabaseWelcomeStore } from "@/lib/members/welcome";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -15,11 +15,13 @@ export async function GET(request: NextRequest) {
   const db = createChatAdminClient();
   if (!db) return NextResponse.json({ error: "unavailable" }, { status: 503 });
   const store = supabaseWelcomeStore(db);
+  // Purchases first: a buyer's own purchase welcome is never also retried by the per-person sweep.
+  const purchases = await retryPurchaseWelcomes(store, 10);
   const results = await retryWelcomes(store, 10);
   const resends = await resendQueuedWelcomes(store, 15);
   const upgrades = await retryUpgradeEmails(store, 10);
   return NextResponse.json(
-    { retried: results.length, sent: results.filter((r) => r === "sent").length, resendsClaimed: resends.length, resendsSent: resends.filter((r) => r === "sent").length, upgradesRetried: upgrades.length, upgradesSent: upgrades.filter((r) => r === "sent").length },
+    { retried: results.length, sent: results.filter((r) => r === "sent").length, purchasesRetried: purchases.length, purchasesSent: purchases.filter((r) => r === "sent").length, resendsClaimed: resends.length, resendsSent: resends.filter((r) => r === "sent").length, upgradesRetried: upgrades.length, upgradesSent: upgrades.filter((r) => r === "sent").length },
     { headers: { "Cache-Control": "no-store" } },
   );
 }
