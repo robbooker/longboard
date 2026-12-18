@@ -376,6 +376,7 @@ export default function WebinarWatch({
   const lastPlaybackTimeRef = useRef<number | null>(null);
   const currentMainTimeRef = useRef(initialServerMax);
   const activeTrackRef = useRef<TrackKind>("main");
+  const [introPhoneCut, setIntroPhoneCut] = useState(false);
   const selectedViewRef = useRef<WatchView>("full");
   const viewDecidedRef = useRef(false);
   const captionInitializedRef = useRef(false);
@@ -1251,8 +1252,10 @@ export default function WebinarWatch({
       (offerVisible || (currentOfferAt !== null && phase === "ended")),
   );
   const useAutoFrame = phase === "ready" || phase === "ended" || videoError;
+  // The intro uses the portrait frame only when its phone cut is the one loaded (introPhoneCut).
   const usePhoneFrame =
-    hasVertical && selectedView === "phone" && !useAutoFrame && phase === "main";
+    !useAutoFrame &&
+    ((hasVertical && selectedView === "phone" && phase === "main") || (phase === "intro" && introPhoneCut));
 
   // Measure real offer drawer height (for page bottom padding) and real overlap between the
   // video frame and offer drawer (for caption lift), throttled with requestAnimationFrame.
@@ -1343,6 +1346,7 @@ export default function WebinarWatch({
           : mainUrlForView(view) ?? media.mainVideoUrl;
 
       const initialPos = seekSeconds !== null && seekSeconds > 0 ? seekSeconds : 0;
+      if (track === "intro") setIntroPhoneCut(Boolean(media.introVideoVerticalUrl) && targetUrl === media.introVideoVerticalUrl);
       activeTrackRef.current = track;
       expectedPositionRef.current = initialPos;
       lastPlaybackTimeRef.current = null;
@@ -1592,6 +1596,7 @@ export default function WebinarWatch({
         ? (selectedViewRef.current === "phone" && media.introVideoVerticalUrl) || media.introVideoUrl
         : mainUrlForView(selectedViewRef.current) ?? media.mainVideoUrl;
 
+    if (track === "intro") setIntroPhoneCut(Boolean(media.introVideoVerticalUrl) && targetUrl === media.introVideoVerticalUrl);
     autoResumePendingRef.current = false;
     watchdogConsecutiveTripsRef.current = 0;
     if (isReadyPhase) {
