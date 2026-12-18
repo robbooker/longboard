@@ -25,6 +25,12 @@
 //     motion the 3D funnel is not loaded and the bars stay. Then, with a few hundred made-up
 //     sign-ups and purchases, the page still fits 390px and full-page pictures are taken.
 //  5. The admin preview renders a follow-up for a made-up person, with the unsubscribe line.
+//  The follow-up send times and the close (Jan 3, 2027) are real dates in the app, and the server
+//  reads the real clock, so this page moves on as the days pass: each email goes from Upcoming to
+//  Sending now to Closed, and after the close the personal link shows "This briefing has ended" and
+//  records nothing. The checks hold whenever the test runs: what is true for good is checked as it
+//  is, and what depends on the date is worked out from the clock (see "On the date" below). The
+//  rules themselves are tested at fixed times in lib/__tests__/webinarFollowups.test.ts.
 //  When CHAT_SHOT_DIR is set: screenshots of the Emails section, one follow-up email and the
 //  unsubscribe page (desktop and phone).
 import assert from 'node:assert/strict';
@@ -57,6 +63,11 @@ const sql = async (text, args = []) => {
 
 await sql(`update profiles set role = 'admin' where email = 'alice@example.test'`);
 await sql(`update profiles set role = 'user' where email = 'bob@example.test'`);
+
+// On the date. An email is open from its send time for 12 hours (FOLLOWUP_SEND_WINDOW_HOURS); the
+// briefing closes at SECOND_PAYCHECK_WEBINAR.closesAtIso.
+const SEND_WINDOW_MS = 12 * 3600e3;
+const briefingClosed = Date.now() >= Date.parse('2027-01-03T05:00:00Z');
 
 const SLUG = 'second-paycheck';
 const reg = async (name, email, extra = {}) => (await sql(
@@ -105,7 +116,8 @@ await purchase('jo@example.test', 'bsc-inner-circle', '2026-12-18T19:10:00Z', { 
 await purchase('kai@example.test', 'bsc-inner-circle', '2026-12-18T19:20:00Z', { refunded: true });
 await purchase('lou@example.test', 'bsc-inner-circle', '2026-12-17T12:00:00Z');
 await sql(`insert into webinar_reminder_sends (registration_id, reminder, status) values ($1,'day_before','sent'),($2,'day_before','sent'),($3,'day_before','failed'),($1,'morning_of','sent')`, [ada, cleo, ben]);
-await sql(`insert into webinar_followup_sends (registration_id, email_key, status) values ($1,'clicked_offer_1','sent')`, [cleo]);
+// Cleo's first clicked-offer email went on Friday evening (a fixed time, not today: one per day).
+await sql(`insert into webinar_followup_sends (registration_id, email_key, status, sent_at) values ($1,'clicked_offer_1','sent','2026-12-18T23:05:00Z')`, [cleo]);
 
 const unsubscribedAt = async (id) => (await sql(`select unsubscribed_at from webinar_registrations where id=$1`, [id]))[0]?.unsubscribed_at ?? null;
 
@@ -210,13 +222,23 @@ try {
   assert.equal(new URL(link.url()).pathname, '/webinar/watch', 'the link lands on the briefing page');
   assert.ok(!link.url().includes(adaToken) && !link.url().includes('no_show_1'), 'neither the token nor the email key is in the page address');
   const waitFor = async (fn, what) => { for (let i = 0; i < 60; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 250)); } assert.fail(what); };
-  await waitFor(async () => (await stats(ada)).page_open_count === 1, 'the page opening is recorded');
-  assert.deepEqual(await stats(ada), { page_open_count: 1, visit_count: 1, opened: true });
-  assert.deepEqual(await clicks(ada), ['no_show_1'], 'one click on no_show_1');
-  await link.reload({ waitUntil: 'networkidle2' });
-  await waitFor(async () => (await stats(ada)).page_open_count === 2, 'the reload is another opening');
-  assert.deepEqual(await stats(ada), { page_open_count: 2, visit_count: 1, opened: true }, 'same visit');
-  assert.deepEqual(await clicks(ada), ['no_show_1'], 'a reload is not another click');
+  if (briefingClosed) {
+    // After the close the link shows the ended page to everyone and records nothing.
+    await link.waitForSelector('[data-testid="webinar-ended"]');
+    assert.match(await link.$eval('[data-testid="webinar-ended"]', (el) => el.innerText), /This briefing has ended/);
+    await link.reload({ waitUntil: 'networkidle2' });
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.deepEqual(await stats(ada), { page_open_count: 0, visit_count: 0, opened: false }, 'after the close: no opening recorded');
+    assert.deepEqual(await clicks(ada), [], 'after the close: no click recorded');
+  } else {
+    await waitFor(async () => (await stats(ada)).page_open_count === 1, 'the page opening is recorded');
+    assert.deepEqual(await stats(ada), { page_open_count: 1, visit_count: 1, opened: true });
+    assert.deepEqual(await clicks(ada), ['no_show_1'], 'one click on no_show_1');
+    await link.reload({ waitUntil: 'networkidle2' });
+    await waitFor(async () => (await stats(ada)).page_open_count === 2, 'the reload is another opening');
+    assert.deepEqual(await stats(ada), { page_open_count: 2, visit_count: 1, opened: true }, 'same visit');
+    assert.deepEqual(await clicks(ada), ['no_show_1'], 'a reload is not another click');
+  }
   await linkCtx.close();
 
   // 4. Admin numbers.
@@ -237,8 +259,12 @@ try {
   await admin.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
   await admin.setViewport({ width: 1280, height: 1000 });
   await signIn(admin, base, 'alice@example.test');
+  // The server worked the Emails numbers out at some moment between these two times.
+  const loadedAfter = Date.now();
   await admin.goto(`${base}/admin/webinar-registrations`, { waitUntil: 'networkidle2' });
   await admin.waitForSelector('[data-testid="webinar-emails"]');
+  const loadedBefore = Date.now();
+  assert.equal(await admin.$$eval('[data-testid="briefing-ended-badge"]', (els) => els.length), briefingClosed ? 1 : 0, 'the Ended badge shows from the close on, not before');
   // Sales box: 2 club ($2), 2 Inner Circle ($198: one at checkout, one later), $200 in all.
   const salesBox = await admin.$('[data-testid="webinar-sales"]');
   const sales = await salesBox.evaluate((el) => ({
@@ -301,7 +327,7 @@ try {
   assert.equal((await chartText('retention-end')).trim(), 'End: 50%');
   assert.match(await chartText('chart-by-day'), /The busiest day was Dec 12, with 7/);
   assert.match(await chartText('chart-by-source'), /100% came from \(direct\)/);
-  assert.match(await chartText('chart-emails'), /4 emails sent, 1 click/);
+  assert.match(await chartText('chart-emails'), briefingClosed ? /4 emails sent, 0 clicks/ : /4 emails sent, 1 click(?!s)/, 'Ada\'s click counts while the briefing is open');
   assert.equal(await admin.$$eval('[data-testid="email-bar-row"]', (els) => els.length), 3, 'one row of bars per email that went out');
   assert.equal(await admin.$$eval('[data-testid="chart-empty"]', (els) => els.length), 0, 'no empty charts with data');
   const allCharts = await admin.$eval('main', (el) => [...el.querySelectorAll('[data-testid^="chart-"]')].map((c) => c.innerText).join('\n'));
@@ -322,27 +348,30 @@ try {
   }));
   const row = (label) => section.rows.find((r) => r[0] === label);
   assert.deepEqual(row('Reminder: morning of').slice(4, 6), ['1', '0']);
+  // Label, group, Eastern send time; then the same send time in UTC and how many people would get
+  // it, counted as at its send time, which is what the page shows while it is still upcoming
+  // (Ada: no-shows; Ben: left early; Cleo: clicked the offer, skipped on Saturday for watching).
   const followups = [
-    ['No-show 01: Friday evening', 'Did not watch', 'Dec 18, 2026, 6:00 PM ET'],
-    ['Left early 03: first (Friday evening, or 1 hour after they stop)', 'Left early', 'Dec 18, 2026, 6:00 PM ET'],
-    ['Reached offer 05: first (Friday evening, or 1 hour after they stop)', 'Reached the offer', 'Dec 18, 2026, 6:00 PM ET'],
-    ['Clicked offer 08: first (Friday evening, or 1 hour after they stop)', 'Clicked the offer', 'Dec 18, 2026, 6:00 PM ET'],
-    ['No-show 02: Saturday morning', 'Did not watch', 'Dec 19, 2026, 10:00 AM ET'],
-    ['Clicked offer 09: Saturday', 'Clicked the offer', 'Dec 19, 2026, 10:00 AM ET'],
-    ['Left early 04: Sunday', 'Left early', 'Dec 20, 2026, 10:00 AM ET'],
-    ['Reached offer 06: Sunday', 'Reached the offer', 'Dec 20, 2026, 10:00 AM ET'],
-    ['No-show 10: Tuesday Dec 22', 'Did not watch', 'Dec 22, 2026, 10:00 AM ET'],
-    ['Left early 12: Tuesday Dec 22', 'Left early', 'Dec 22, 2026, 10:00 AM ET'],
-    ['Reached offer 14: Tuesday Dec 22', 'Reached the offer', 'Dec 22, 2026, 10:00 AM ET'],
-    ['Clicked offer 16: Tuesday Dec 22', 'Clicked the offer', 'Dec 22, 2026, 10:00 AM ET'],
-    ['No-show 11: Monday Dec 28', 'Did not watch', 'Dec 28, 2026, 10:00 AM ET'],
-    ['Left early 13: Monday Dec 28', 'Left early', 'Dec 28, 2026, 10:00 AM ET'],
-    ['Reached offer 15: Monday Dec 28', 'Reached the offer', 'Dec 28, 2026, 10:00 AM ET'],
-    ['Clicked offer 17: Monday Dec 28', 'Clicked the offer', 'Dec 28, 2026, 10:00 AM ET'],
-    ['Deadline 07: Dec 31 (everyone who did not buy)', 'Did not watch, Left early, Reached the offer, Clicked the offer', 'Dec 31, 2026, 10:00 AM ET'],
+    ['No-show 01: Friday evening', 'Did not watch', 'Dec 18, 2026, 6:00 PM ET', '2026-12-18T23:00:00Z', 1],
+    ['Left early 03: first (Friday evening, or 1 hour after they stop)', 'Left early', 'Dec 18, 2026, 6:00 PM ET', '2026-12-18T23:00:00Z', 1],
+    ['Reached offer 05: first (Friday evening, or 1 hour after they stop)', 'Reached the offer', 'Dec 18, 2026, 6:00 PM ET', '2026-12-18T23:00:00Z', 0],
+    ['Clicked offer 08: first (Friday evening, or 1 hour after they stop)', 'Clicked the offer', 'Dec 18, 2026, 6:00 PM ET', '2026-12-18T23:00:00Z', 0],
+    ['No-show 02: Saturday morning', 'Did not watch', 'Dec 19, 2026, 10:00 AM ET', '2026-12-19T15:00:00Z', 1],
+    ['Clicked offer 09: Saturday', 'Clicked the offer', 'Dec 19, 2026, 10:00 AM ET', '2026-12-19T15:00:00Z', 0],
+    ['Left early 04: Sunday', 'Left early', 'Dec 20, 2026, 10:00 AM ET', '2026-12-20T15:00:00Z', 1],
+    ['Reached offer 06: Sunday', 'Reached the offer', 'Dec 20, 2026, 10:00 AM ET', '2026-12-20T15:00:00Z', 0],
+    ['No-show 10: Tuesday Dec 22', 'Did not watch', 'Dec 22, 2026, 10:00 AM ET', '2026-12-22T15:00:00Z', 1],
+    ['Left early 12: Tuesday Dec 22', 'Left early', 'Dec 22, 2026, 10:00 AM ET', '2026-12-22T15:00:00Z', 1],
+    ['Reached offer 14: Tuesday Dec 22', 'Reached the offer', 'Dec 22, 2026, 10:00 AM ET', '2026-12-22T15:00:00Z', 0],
+    ['Clicked offer 16: Tuesday Dec 22', 'Clicked the offer', 'Dec 22, 2026, 10:00 AM ET', '2026-12-22T15:00:00Z', 1],
+    ['No-show 11: Monday Dec 28', 'Did not watch', 'Dec 28, 2026, 10:00 AM ET', '2026-12-28T15:00:00Z', 1],
+    ['Left early 13: Monday Dec 28', 'Left early', 'Dec 28, 2026, 10:00 AM ET', '2026-12-28T15:00:00Z', 1],
+    ['Reached offer 15: Monday Dec 28', 'Reached the offer', 'Dec 28, 2026, 10:00 AM ET', '2026-12-28T15:00:00Z', 0],
+    ['Clicked offer 17: Monday Dec 28', 'Clicked the offer', 'Dec 28, 2026, 10:00 AM ET', '2026-12-28T15:00:00Z', 1],
+    ['Deadline 07: Dec 31 (everyone who did not buy)', 'Did not watch, Left early, Reached the offer, Clicked the offer', 'Dec 31, 2026, 10:00 AM ET', '2026-12-31T15:00:00Z', 3],
   ];
   const firstLine = (cell) => cell.split('\n')[0];
-  assert.deepEqual(section.rows.slice(4).map((r) => [r[0], r[1], firstLine(r[2])]), followups, 'the seventeen follow-ups, in send order, with group and Eastern time');
+  assert.deepEqual(section.rows.slice(4).map((r) => [r[0], r[1], firstLine(r[2])]), followups.map((f) => f.slice(0, 3)), 'the seventeen follow-ups, in send order, with group and Eastern time');
   for (const [label] of followups) {
     assert.doesNotMatch(row(label)[3], /Draft/, `${label} is Liz's final copy`);
   }
@@ -352,14 +381,30 @@ try {
   }
   assert.match(row('Deadline 07: Dec 31 (everyone who did not buy)')[3], /Deadline/);
   assert.deepEqual(row('Clicked offer 08: first (Friday evening, or 1 hour after they stop)').slice(4, 6), ['1', '0'], 'clicked offer first: 1 sent');
-  assert.match(row('Clicked offer 08: first (Friday evening, or 1 hour after they stop)')[3], /Upcoming/);
-  assert.equal(row('No-show 01: Friday evening')[6], '1', 'one person (Ada) would get the first no-show email');
-  assert.deepEqual(row('No-show 01: Friday evening').slice(7), ['1', '0'], 'Ada clicked its link, has not watched since');
+  // Status and "would get it now", by the clock: Upcoming before the send time (the count as at the
+  // send time), Sending now for 12 hours (the count is whoever is due this minute), then Closed with
+  // no count. A group's first email stays "Triggered only" with a count until the briefing closes.
+  const stateAt = (ms, sendAt, trigger) => (ms < sendAt ? 'Upcoming' : ms < sendAt + SEND_WINDOW_MS ? 'Sending now' : trigger ? 'Triggered only' : 'Closed');
+  const firstEmails = followups.slice(1, 4).map((f) => f[0]);
+  for (const [label, , , sendAtIso, ifUpcoming] of followups) {
+    const cells = row(label);
+    const trigger = firstEmails.includes(label);
+    assert.equal(/^Triggered$/m.test(cells[3]), trigger, `${label}: only a group's first email is marked Triggered`);
+    const states = [...new Set([loadedAfter, loadedBefore].map((ms) => stateAt(ms, Date.parse(sendAtIso), trigger)))];
+    const shown = firstLine(cells[3]);
+    assert.ok(states.includes(shown), `${label}: status ${JSON.stringify(shown)}, expected ${states.join(' or ')} at ${new Date(loadedBefore).toISOString()}`);
+    if (states.length > 1) continue; // the status changed while the page loaded: the count could be either
+    if (shown === 'Upcoming') assert.equal(cells[6], String(ifUpcoming), `${label}: people who would get it at its send time`);
+    else if (shown === 'Closed' || briefingClosed) assert.equal(cells[6], '-', `${label}: no count once it cannot be sent`);
+    else assert.match(cells[6], /^\d+$/, `${label}: a count while it can still be sent`);
+  }
+  assert.deepEqual(row('No-show 01: Friday evening').slice(7), [briefingClosed ? '0' : '1', '0'], 'Ada clicked its link (while the briefing is open), has not watched since');
   assert.deepEqual(row('Reminder: day before').slice(4), ['2', '1', '-', '0', '0'], 'day-before reminder: 2 sent, 1 failed, no clicks yet (reminder clicks are tracked)');
   assert.doesNotMatch(row('Left early 03: first (Friday evening, or 1 hour after they stop)')[3], /Skipped/, 'Ben is not skipped: the first email waits for him');
-  assert.equal(row('Left early 03: first (Friday evening, or 1 hour after they stop)')[6], '1', 'Ben gets it about an hour after he stops');
-  assert.match(row('Clicked offer 09: Saturday')[3], /Skipped: watching 1/, 'Cleo was watching within the hour before 10 AM Saturday');
-  assert.equal(row('Left early 04: Sunday')[6], '1', 'Ben would get Sunday\'s');
+  assert.match(row('Clicked offer 09: Saturday')[3], /Skipped: watching 1/, 'Cleo was watching within the hour before 10 AM Saturday: skipped for good');
+  for (const [label] of followups) {
+    if (label !== 'Clicked offer 09: Saturday') assert.doesNotMatch(row(label)[3], /Skipped/, `${label}: nobody else is skipped for watching`);
+  }
   const limit = await admin.$eval('[data-testid="followup-limit"]', (el) => el.innerText);
   assert.match(limit, /at most 5 follow-ups per person \(plus the deadline email; the clicked-offer first email may go 1 over, once\)/);
   assert.match(limit, /at most one per day \(Eastern\); none from 9 PM to 8 AM Eastern\./);
@@ -367,8 +412,9 @@ try {
   assert.match(limit, /only the deadline email left\): 0(?: · |$)/, 'at-limit count (a quiet-hours note may follow after 9 PM Eastern)');
   const pageStats = await admin.$eval('[data-testid="watch-stats"]', (el) =>
     Object.fromEntries([...el.querySelectorAll('li')].map((li) => [li.children[0].innerText.trim(), li.children[1].innerText.trim()])));
+  // Ben's seeded numbers, plus Ada's two openings from her link in 4b (none after the close).
   assert.deepEqual(pageStats, {
-    'Opened the page': '2', 'Opened, never played': '1', 'Page opens': '5', 'Came back': '1', 'Return visits': '1',
+    'Opened the page': briefingClosed ? '1' : '2', 'Opened, never played': briefingClosed ? '0' : '1', 'Page opens': briefingClosed ? '3' : '5', 'Came back': '1', 'Return visits': '1',
     'Watch time, everyone': '25m', 'Average per watcher': '25m',
   });
   assert.deepEqual(section.segments, {
@@ -383,7 +429,7 @@ try {
   const personVisits = await admin.$$eval('table[aria-label="Registrants"] tbody tr', (trs) =>
     Object.fromEntries(trs.map((tr) => [tr.children[0].innerText.trim(), [tr.children[7].innerText.trim(), tr.children[8].innerText.trim()]])));
   assert.deepEqual(personVisits.Ben, ['3 opens, 2 visits', '25m'], 'Ben: page visits and watch time');
-  assert.deepEqual(personVisits.Ada, ['2 opens, 1 visit', '-'], 'Ada: opened twice, never played');
+  assert.deepEqual(personVisits.Ada, briefingClosed ? ['-', '-'] : ['2 opens, 1 visit', '-'], 'Ada: opened twice, never played (nothing after the close)');
   assert.deepEqual(personVisits.Finn, ['-', '-']);
   assert.equal(personEmails.Ada.split('\n')[0], '2');
   assert.equal(personEmails.Ben.split('\n')[0], '0, 1 failed');
