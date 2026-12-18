@@ -9,6 +9,9 @@ import {
   issueWelcomeToken,
   newWelcomeToken,
   retryWelcomes,
+  resendQueuedWelcomes,
+  supabaseWelcomeStore,
+  WELCOME_RESEND_REQUESTED,
   suggestedName,
   validWelcomeToken,
   welcomeEmail,
@@ -529,6 +532,161 @@ describe("sending", () => {
     };
     expect(await deliverWelcome(w.store, person.id, "first", deps())).toBe("failed");
     expect(mem.people[0]).toMatchObject({ welcome_status: "failed", welcome_error: "token_insert: down" });
+  });
+});
+
+describe("queued re-sends (welcome_status 'failed' + welcome_error 'resend_requested')", () => {
+  /** What the queueing SQL does to a person. */
+  const queue = (person: { welcome_status?: string | null; welcome_error?: string | null; welcome_updated_at?: string | null }) =>
+    Object.assign(person, { welcome_status: "failed", welcome_error: WELCOME_RESEND_REQUESTED, welcome_updated_at: clock.toISOString() });
+  const innerCircle = (personId: string) =>
+    mem.store.insertEntitlement({
+      person_id: personId, entitlement_key: "bsc-inner-circle", product_key: "bsc-inner-circle", purchase_id: null,
+      starts_at: new Date(clock.getTime() - 86_400_000).toISOString(), ends_at: null, granted_by: "admin", granted_by_user: null, note: null,
+      revoked_at: null, revoked_by: null, revoked_by_user: null, revoked_reason: null,
+    });
+
+  it("a queued person is sent their welcome once, with a fresh link; a second run sends nothing", async () => {
+    const person = await buyer();
+    expect(await deliverWelcome(w.store, person.id, "first", deps())).toBe("sent");
+    const first = linkToken(outbox[0])!;
+    later(60 * 60 * 1000);
+    queue(person);
+    expect(await resendQueuedWelcomes(w.store, 15, deps())).toEqual(["sent"]);
+    expect(outbox).toHaveLength(2);
+    expect(outbox[1].to).toBe("bea@example.test");
+    const fresh = linkToken(outbox[1])!;
+    expect(fresh).not.toBe(first);
+    expect((await welcomeTokenState(w.store, fresh, clock)).state).toBe("ready");
+    expect(mem.people[0]).toMatchObject({ welcome_status: "sent", welcome_error: null, welcome_sent_at: clock.toISOString() });
+    later(30 * 60 * 1000);
+    expect(await resendQueuedWelcomes(w.store, 15, deps())).toEqual([]);
+    expect(await retryWelcomes(w.store, 5, deps())).toEqual([]);
+    expect(outbox).toHaveLength(2);
+  });
+  it("someone who already signed in gets it too (the automatic retry would never send theirs)", async () => {
+    const person = await buyer();
+    person.chat_account_id = "11111111-1111-4111-8111-111111111111";
+    person.welcome_attempts = 2;
+    queue(person);
+    later(3 * 60 * 1000);
+    expect(await retryWelcomes(w.store, 5, deps())).toEqual([]);
+    expect(await resendQueuedWelcomes(w.store, 15, deps())).toEqual(["sent"]);
+    expect(outbox).toHaveLength(1);
+    expect(mem.people[0]).toMatchObject({ welcome_status: "sent", welcome_attempts: 2 });
+  });
+  it("picks the version as usual: Email 01 with the P.S. and opt-out link, Email 02 for an Inner Circle holder, no P.S. for someone opted out", async () => {
+    const club = await buyer();
+    const both = await buyer("ic@example.test", 60_000, "cs_test_welcomeIc12345678");
+    await innerCircle(both.id);
+    const out = await buyer("cy@example.test", 60_000, "cs_test_welcomeCy12345678");
+    w.optedOut.add("cy@example.test");
+    for (const person of [club, both, out]) queue(person);
+    expect(await resendQueuedWelcomes(w.store, 15, deps())).toEqual(["sent", "sent", "sent"]);
+    expect(outbox.map((mail) => [mail.to, mail.subject, mail.text.includes("P.S. With the Inner Circle"), mail.text.includes("Unsubscribe from promotional emails")])).toEqual([
+      ["bea@example.test", "Welcome to the Booker Stock Club!", true, true],
+      ["ic@example.test", "Welcome to the Booker Stock Club Inner Circle!", false, false],
+      ["cy@example.test", "Welcome to the Booker Stock Club!", false, false],
+    ]);
+    expect(outbox[0].headers?.["List-Unsubscribe"]).toBeTruthy();
+  });
+  it("leaves other failed people alone, and honors the limit", async () => {
+    const failed = await buyer();
+    failSend = "resend_500";
+    expect(await deliverWelcome(w.store, failed.id, "first", deps())).toBe("failed");
+    failSend = null;
+    const never = await buyer("never@example.test", 60_000, "cs_test_welcomeNv12345678");
+    const queued = [await buyer("q1@example.test", 60_000, "cs_test_welcomeQa12345678"), await buyer("q2@example.test", 60_000, "cs_test_welcomeQb12345678")];
+    for (const person of queued) queue(person);
+    expect(await resendQueuedWelcomes(w.store, 1, deps())).toEqual(["sent"]);
+    expect(outbox.map((mail) => mail.to)).toEqual(["q1@example.test"]);
+    expect(await resendQueuedWelcomes(w.store, 15, deps())).toEqual(["sent"]);
+    expect(outbox.map((mail) => mail.to)).toEqual(["q1@example.test", "q2@example.test"]);
+    expect(mem.people.find((p) => p.id === failed.id)).toMatchObject({ welcome_status: "failed", welcome_error: "resend_500", welcome_attempts: 1 });
+    expect(mem.people.find((p) => p.id === never.id)!.welcome_status ?? null).toBeNull();
+  });
+  it("a re-send that fails is recorded with the real error and is not queued again", async () => {
+    const person = await buyer();
+    person.chat_account_id = "11111111-1111-4111-8111-111111111111";
+    queue(person);
+    failSend = "resend_500";
+    expect(await resendQueuedWelcomes(w.store, 15, deps())).toEqual(["failed"]);
+    expect(mem.people[0]).toMatchObject({ welcome_status: "failed", welcome_error: "resend_500" });
+    failSend = null;
+    later(60 * 60 * 1000);
+    expect(await resendQueuedWelcomes(w.store, 15, deps())).toEqual([]);
+    expect(await retryWelcomes(w.store, 5, deps())).toEqual([]);
+    expect(outbox).toHaveLength(0);
+  });
+  it("when the automatic retry takes a queued row first, it is still one email", async () => {
+    const person = await buyer(); // not signed in, no attempts: the automatic retry may claim it
+    queue(person);
+    later(3 * 60 * 1000);
+    expect(await retryWelcomes(w.store, 5, deps())).toEqual(["sent"]);
+    expect(await resendQueuedWelcomes(w.store, 15, deps())).toEqual([]);
+    expect(outbox).toHaveLength(1);
+    expect(mem.people[0]).toMatchObject({ welcome_status: "sent", welcome_error: null });
+  });
+  it("no access any more: nothing is sent", async () => {
+    const person = await mem.store.upsertPerson("gone@example.test", { name: "Gone" });
+    queue(mem.people.find((p) => p.id === person.id)!);
+    expect(await resendQueuedWelcomes(w.store, 15, deps())).toEqual(["not_needed"]);
+    expect(outbox).toHaveLength(0);
+  });
+
+  describe("the database claim", () => {
+    type Row = { id: string; welcome_status: string | null; welcome_error: string | null; welcome_updated_at: string; welcome_attempts: number };
+    /** member_people over the few supabase-js calls claimResends makes; each await is one statement. */
+    function fakeDb(rows: Row[]) {
+      const statements: string[] = [];
+      const from = (table: string) => {
+        expect(table).toBe("member_people");
+        let patch: Record<string, unknown> | null = null;
+        let max = Infinity;
+        const filters: ((row: Row) => boolean)[] = [];
+        const builder = {
+          select: () => builder,
+          update: (fields: Record<string, unknown>) => ((patch = fields), builder),
+          eq: (column: keyof Row, value: unknown) => (filters.push((row) => row[column] === value), builder),
+          in: (column: keyof Row, values: unknown[]) => (filters.push((row) => values.includes(row[column])), builder),
+          order: () => builder,
+          limit: (n: number) => ((max = n), builder),
+          then: (resolve: (result: { data: Row[]; error: null }) => unknown) => {
+            const hit = rows.filter((row) => filters.every((f) => f(row))).slice(0, max);
+            statements.push(patch ? "update" : "select");
+            if (patch) for (const row of hit) Object.assign(row, patch);
+            return Promise.resolve({ data: hit.map((row) => ({ ...row })), error: null }).then(resolve);
+          },
+        };
+        return builder;
+      };
+      return { db: { from } as never, statements };
+    }
+    const row = (id: string, welcome_status: string | null, welcome_error: string | null): Row => ({ id, welcome_status, welcome_error, welcome_updated_at: "2026-12-18T10:00:00.000Z", welcome_attempts: 2 });
+
+    it("takes only queued rows, up to the limit, in one update that sets them pending", async () => {
+      const rows = [row("a", "failed", "resend_requested"), row("b", "failed", "resend_500"), row("c", "sent", null), row("d", "failed", "resend_requested"), row("e", "failed", "resend_requested"), row("f", "pending", "resend_requested")];
+      const { db, statements } = fakeDb(rows);
+      const claimed = await supabaseWelcomeStore(db).claimResends(2);
+      expect(claimed.map((p) => p.id)).toEqual(["a", "d"]);
+      expect(statements).toEqual(["select", "update"]);
+      expect(rows.map((r) => [r.id, r.welcome_status, r.welcome_error])).toEqual([
+        ["a", "pending", null], ["b", "failed", "resend_500"], ["c", "sent", null], ["d", "pending", null], ["e", "failed", "resend_requested"], ["f", "pending", "resend_requested"],
+      ]);
+      expect(rows.every((r) => r.welcome_attempts === 2)).toBe(true);
+      expect(rows[0].welcome_updated_at).not.toBe("2026-12-18T10:00:00.000Z");
+    });
+    it("nothing queued: no update at all", async () => {
+      const { db, statements } = fakeDb([row("b", "failed", "resend_500")]);
+      expect(await supabaseWelcomeStore(db).claimResends(15)).toEqual([]);
+      expect(statements).toEqual(["select"]);
+    });
+    it("two overlapping runs that both read the same queued rows: each row goes to one of them", async () => {
+      const rows = [row("a", "failed", "resend_requested"), row("d", "failed", "resend_requested")];
+      const { db } = fakeDb(rows);
+      const [one, two] = await Promise.all([supabaseWelcomeStore(db).claimResends(15), supabaseWelcomeStore(db).claimResends(15)]);
+      expect([...one, ...two].map((p) => p.id).sort()).toEqual(["a", "d"]);
+    });
   });
 });
 

@@ -39,6 +39,16 @@ export function memoryWelcomeStore(mem: ReturnType<typeof memoryMemberStore>, op
         .slice(0, limit)
         .map(claimRow);
     },
+    async claimResends(limit) {
+      // No attempts bump: the supabase-js claim is a plain update (status, error, stamp).
+      return mem.people
+        .filter((p) => p.welcome_status === "failed" && p.welcome_error === "resend_requested")
+        .slice(0, limit)
+        .map((p) => {
+          Object.assign(p, { welcome_status: "pending", welcome_error: null, welcome_updated_at: now().toISOString() });
+          return { ...p };
+        });
+    },
     async finish(id, fields) {
       Object.assign(row(id)!, fields, { welcome_updated_at: now().toISOString() });
     },
