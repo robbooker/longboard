@@ -96,6 +96,8 @@ export interface MemberStore {
   productForStripeIds(ids: string[]): Promise<string | null>;
   product(key: string): Promise<MemberProduct | null>;
   purchaseEntitlements(purchaseId: string): Promise<MemberEntitlement[]>;
+  /** The person's active entitlement keys right now (any source), sorted. */
+  personEntitlementKeys(personId: string): Promise<string[]>;
   insertEntitlement(row: Omit<MemberEntitlement, "id" | "created_at">): Promise<MemberEntitlement>;
   updateEntitlement(id: string, patch: Partial<MemberEntitlement>): Promise<void>;
   /**

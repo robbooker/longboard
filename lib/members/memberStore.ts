@@ -163,6 +163,18 @@ export function supabaseMemberStore(db: SupabaseClient): MemberStore {
       fail("entitlement_read", error);
       return (data ?? []) as MemberEntitlement[];
     },
+    async personEntitlementKeys(personId) {
+      const now = new Date().toISOString();
+      const { data, error } = await db
+        .from("member_entitlements")
+        .select("entitlement_key,ends_at")
+        .eq("person_id", personId)
+        .is("revoked_at", null)
+        .lte("starts_at", now);
+      fail("entitlement_read", error);
+      const rows = (data ?? []) as { entitlement_key: string; ends_at: string | null }[];
+      return [...new Set(rows.filter((r) => !r.ends_at || r.ends_at > now).map((r) => r.entitlement_key))].sort();
+    },
     async insertEntitlement(row) {
       const { data, error } = await db.from("member_entitlements").insert(row).select("*").single();
       fail("entitlement_insert", error);

@@ -429,6 +429,53 @@ describe("BSC Inner Circle add-on on the club checkout", () => {
   });
 });
 
+describe("BSC Inner Circle bought on its own (the Inner Circle-only Payment Link)", () => {
+  const ic = { priceId: "price_1UnuYfHlkIPey37seHhHzE46", productId: "prod_test_ic", amount: 9900 };
+  const icOnly = (over: Record<string, unknown> = {}) => checkout({ id: "cs_test_icOnly1234567890", amount_total: 9900, payment_intent: "pi_test_ic_only", ...over });
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => warn.mockRestore());
+
+  it("a club member: a normal Inner Circle purchase, granted, no welcome, nothing to follow up", async () => {
+    m.api = fakeApi({ lineItems: vi.fn(async () => [{ priceId: "price_club_monthly", productId: "prod_club", amount: 100 }]) });
+    await deliver(event("checkout.session.completed", checkout({ amount_total: 100 })));
+    m.api = fakeApi({ lineItems: vi.fn(async () => [ic]) });
+    const granted = new Set<string>();
+    expect(await handleStripeEvent(event("checkout.session.completed", icOnly()), { store: m.mem.store, api: m.api as StripeApi, granted })).toEqual({ status: "processed", outcome: "granted:paid" });
+    expect(granted.size).toBe(0);
+    expect(m.mem.purchases).toHaveLength(2);
+    expect(m.mem.purchases[1]).toMatchObject({ product_key: "bsc-inner-circle", kind: "one_time", status: "paid", amount: 9900, stripe_price_id: ic.priceId, stripe_checkout_session_id: "cs_test_icOnly1234567890" });
+    expect(m.mem.purchases[1].parent_purchase_id ?? null).toBeNull();
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual(["bsc-inner-circle", "club-room", "gainers", "reader"]);
+    expect(warn).not.toHaveBeenCalled();
+    // A resend changes nothing.
+    await deliver(event("checkout.session.completed", icOnly()));
+    expect(m.mem.purchases).toHaveLength(2);
+    expect(m.mem.entitlements).toHaveLength(4);
+  });
+
+  it("someone without the club: recorded and granted, no welcome, one log line to follow up by hand", async () => {
+    m.api = fakeApi({ lineItems: vi.fn(async () => [ic]) });
+    const granted = new Set<string>();
+    const payload = event("checkout.session.completed", icOnly({ customer_details: { email: "other@example.test", name: "Oli Other" } }));
+    expect((await handleStripeEvent(payload, { store: m.mem.store, api: m.api as StripeApi, granted })).outcome).toBe("granted:paid");
+    expect(granted.size).toBe(0);
+    expect(m.mem.purchases).toEqual([expect.objectContaining({ product_key: "bsc-inner-circle", status: "paid" })]);
+    expect(m.mem.activeKeys("other@example.test")).toEqual(["bsc-inner-circle"]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    const line = String(warn.mock.calls[0][0]);
+    expect(line).toContain("bsc-inner-circle bought on its own");
+    expect(line).toContain("no club access");
+    expect(line).toContain("follow up by hand");
+    expect(line).not.toContain("other@example.test");
+    // A retry of the same checkout doesn't log again.
+    await deliver(event("checkout.session.completed", icOnly({ customer_details: { email: "other@example.test" } })));
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("access rules", () => {
   const base = { kind: "subscription", status: "active", refunded: false, cancel_at_period_end: false, current_period_end: "2026-12-01T00:00:00.000Z", created_at: "2026-11-01T00:00:00.000Z" } as never;
   const now = new Date("2026-11-08T00:00:00Z");

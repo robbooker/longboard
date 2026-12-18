@@ -158,6 +158,21 @@ describe("the webhook's welcome", () => {
     await deliver(event("checkout.session.completed", checkout({ mode: "payment", subscription: null, payment_intent: "pi_test_bea", amount_total: 10000 })));
     expect(outbox).toHaveLength(1);
     error.mockRestore();
+  it("the Inner Circle bought on its own sends no welcome (club member or not)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const payment = { mode: "payment", subscription: null };
+    m.api = { ...fakeApi(), lineItems: vi.fn(async () => [{ priceId: "price_club_monthly", productId: "prod_club", amount: 100 }]) };
+    await deliver(event("checkout.session.completed", checkout({ ...payment, payment_intent: "pi_test_club", amount_total: 100 })));
+    expect(outbox).toHaveLength(1);
+    m.api = { ...fakeApi(), lineItems: vi.fn(async () => [{ priceId: "price_1UnuYfHlkIPey37seHhHzE46", productId: "prod_test_ic", amount: 9900 }]) };
+    expect((await deliver(event("checkout.session.completed", checkout({ ...payment, id: "cs_test_icOnlyBea1234567", payment_intent: "pi_test_ic", amount_total: 9900 })))).body.outcome).toBe("granted:paid");
+    expect(outbox).toHaveLength(1);
+    // A new person who only bought the Inner Circle: no club welcome either.
+    await deliver(event("checkout.session.completed", checkout({ ...payment, id: "cs_test_icOnlyNew1234567", payment_intent: "pi_test_ic2", amount_total: 9900, customer: "cus_test_new", customer_details: { email: "new@example.test", name: "Ned New" } })));
+    expect(outbox).toHaveLength(1);
+    expect(m.mem.people.find((p) => p.email === "new@example.test")?.welcome_status ?? null).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
   it("a failed send doesn't fail the webhook; a later webhook retries it once", async () => {
     resendStatus = 500;

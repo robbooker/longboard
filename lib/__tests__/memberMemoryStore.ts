@@ -86,6 +86,10 @@ export function memoryMemberStore() {
     async purchaseEntitlements(purchaseId) {
       return entitlements.filter((e) => e.purchase_id === purchaseId).map((e) => ({ ...e }));
     },
+    async personEntitlementKeys(personId) {
+      const email = people.find((p) => p.id === personId)?.email;
+      return email ? activeKeys(email) : [];
+    },
     async insertEntitlement(row) {
       if (row.purchase_id && entitlements.some((e) => e.purchase_id === row.purchase_id && e.entitlement_key === row.entitlement_key))
         throw new Error("duplicate entitlement");

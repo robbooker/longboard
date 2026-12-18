@@ -53,6 +53,9 @@ export type LineItem = { priceId: string | null; productId: string | null; amoun
  */
 export const ADDON_PRODUCT_KEYS: ReadonlySet<string> = new Set(["bsc-inner-circle"]);
 
+/** The club's room entitlement: who counts as already in the Booker Stock Club. */
+export const CLUB_ENTITLEMENT_KEY = "club-room";
+
 /**
  * A one-time checkout above this (cents) may carry an add-on: if Stripe's line items can't be read
  * for it, the webhook fails (Stripe retries) rather than record the club alone. The $1 club alone
@@ -308,12 +311,29 @@ async function checkoutCompleted(event: StripeLike, s: Obj, deps: Deps): Promise
   // A paid checkout always asks for the welcome, not only on new entitlement rows: if a later step
   // (an add-on) fails and Stripe retries, the retry still welcomes the buyer. The welcome claim
   // only takes someone never welcomed, so a resend never sends twice.
-  if (outcome.startsWith("granted")) deps.granted?.add(person.id);
+  // An add-on bought on its own never asks for the welcome (see noteStandaloneAddon).
+  if (outcome.startsWith("granted") && !(productKey && ADDON_PRODUCT_KEYS.has(productKey))) deps.granted?.add(person.id);
   await linkWebinarRegistration(event, purchase, s.client_reference_id, deps);
+  if (productKey && ADDON_PRODUCT_KEYS.has(productKey) && !existing) await noteStandaloneAddon(event, deps, person.id, productKey);
   if (!addons.length) return outcome;
   const done: string[] = [];
   for (const addon of addons) done.push(`${addon.key}=${await saveAddon(event, deps, purchase, addon)}`);
   return `${outcome} addons:${done.join(",")}`;
+}
+
+/**
+ * An add-on bought on its own (Liz's Inner Circle-only Payment Link for existing club members): a
+ * normal purchase with the add-on's product, granted as usual, but no welcome (syncEntitlements
+ * leaves add-on products out of `granted`; an upgrade email comes later). A buyer without club
+ * access (often a different email than their club one) is logged for a hand follow-up. No email
+ * address in the log, only the person's id.
+ */
+async function noteStandaloneAddon(event: StripeLike, deps: Deps, personId: string, productKey: string): Promise<void> {
+  const keys = await deps.store.personEntitlementKeys(personId).catch(() => null);
+  if (keys?.includes(CLUB_ENTITLEMENT_KEY)) return;
+  console.warn(
+    `stripe webhook ${event.id}: ${productKey} bought on its own by member_people ${personId}, who has ${keys ? "no club access" : "unknown access (read failed)"}; recorded and granted, no welcome sent, follow up by hand`,
+  );
 }
 
 /**
@@ -575,6 +595,8 @@ export async function syncEntitlements(deps: Deps, purchase: MemberPurchase): Pr
     }
   }
   // A renewal, a resend or a late event only moves existing rows; a new row is a first grant.
-  if (inserted) deps.granted?.add(purchase.person_id);
+  // An add-on product never triggers the welcome by itself: with the club in the same checkout
+  // the club's grant does (one welcome); bought alone, there's no welcome for now.
+  if (inserted && !ADDON_PRODUCT_KEYS.has(product.key)) deps.granted?.add(purchase.person_id);
   return `granted:${access.reason}`;
 }
