@@ -187,7 +187,7 @@ const CLUB_ITEMS: Rich[] = [
   [{ b: "The #1 Stock of the Day." }, " My top stock to watch before the market opens."],
   [{ b: "The #1 Short of the Day." }, " For those of you interested in short selling."],
   [{ b: "Real-Time Alerts." }, " Delivered to your devices through the Booker App."],
-  [{ b: "Monday Morning Live Webinar." }, " Join me every Monday at 7 AM Central before the market opens."],
+  [{ b: "Monday Morning Live Webinar." }, " Join me every Monday at 8 AM Eastern before the market opens."],
   [{ b: "Complete Training Library." }, " Learn my trading system, including entries, exits, risk management and trade selection."],
   [{ b: "The Actual Trading Indicator." }, " Install and use the same indicator I use to plan my trades."],
   [{ b: "The $5,000 Project." }, " Follow along as I trade a real $5,000 account. The wins, the losses, the mistakes. All of it."],
@@ -226,6 +226,9 @@ type Letter = {
   notYou: string;
 };
 
+/** Liz's risk disclosure (12-18): small italic text at the top of the footer, before the account-access lines. */
+export const RISK_DISCLOSURE =
+  "Trading involves substantial risk of loss and is not suitable for all investors. Past performance is not indicative of future results. All information provided is for educational and informational purposes only and should not be construed as investment advice.";
 const LINK_NOTE = "Your personal sign-in link is valid for seven days and can be used once. You can request a new link if needed.";
 const LOVE = "I love the heck out of you,";
 const SIGNATURE = "Rob";
@@ -238,7 +241,7 @@ const P = '<p style="margin:0 0 14px;font-size:16px;line-height:1.55">';
 const H = '<p style="margin:24px 0 10px;font-size:18px;line-height:1.35;color:#17211f">';
 /** The header: the website's burgundy for the title, the Inner Circle gold (product image) for the label. */
 const BURGUNDY = "#9b2c26";
-const GOLD = "#b08d3c";
+const GOLD = "#8a6a24";
 
 function blockText(block: Block): string {
   if ("p" in block) return plainRich(block.p);
@@ -266,6 +269,7 @@ function renderLetter(letter: Letter): { text: string; html: string } {
     `${letter.button.textLabel}: ${link}`,
     ...letter.body.map(blockText),
     "---",
+    RISK_DISCLOSURE,
     ...(letter.linkNote ? [LINK_NOTE] : []),
     `${fallback} ${link}`,
     `Need a little help? Email ${SUPPORT_EMAIL}.`,
@@ -289,6 +293,7 @@ ${letter.body.map(blockHtml).join("\n")}
 </td></tr>
 <tr><td style="padding:0 32px 28px;font-family:Helvetica,Arial,sans-serif;font-size:13px;line-height:1.5;color:#53605a">
 <hr style="border:none;border-top:1px solid #dbc4b4;margin:0 0 18px">
+<em style="font-size:12px">${ent(RISK_DISCLOSURE)}</em><br><br>
 ${letter.linkNote ? `<em>${ent(LINK_NOTE)}</em><br><br>\n` : ""}${ent(fallback)}<br><a href="${escapeHtml(link)}" style="color:#53605a;word-break:break-all">${escapeHtml(link)}</a><br><br>
 Need a little help? Email <a href="mailto:${SUPPORT_EMAIL}" style="color:#53605a">${SUPPORT_EMAIL}</a>.<br><br>
 ${ent(letter.notYou)}
@@ -424,11 +429,18 @@ export async function welcomeVersionFor(store: Pick<WelcomeStore, "accessKeys">,
   return (await hasInnerCircle(store, email)) ? "inner-circle" : "club";
 }
 
-type SendDeps = { mailer?: Mailer; now?: () => Date };
+/** psOn: tests only, to send with the P.S. switched on (defaults to WELCOME_PS_ON). */
+type SendDeps = { mailer?: Mailer; now?: () => Date; psOn?: boolean };
+
+/**
+ * Liz, 12-18: the P.S. is held until the offer details are confirmed and promotional unsubscribes
+ * are fully respected. Turn back on here (the copy and the opt-out check stay ready).
+ */
+export const WELCOME_PS_ON = false;
 
 /** Email 01's Inner Circle P.S.: only on the club version, and not for someone who opted out of promotions. */
-export async function welcomePs(store: Pick<WelcomeStore, "promoOptedOut">, email: string, version: WelcomeVersion): Promise<boolean> {
-  if (version !== "club") return false;
+export async function welcomePs(store: Pick<WelcomeStore, "promoOptedOut">, email: string, version: WelcomeVersion, on: boolean = WELCOME_PS_ON): Promise<boolean> {
+  if (!on || version !== "club") return false;
   try {
     return !(await store.promoOptedOut(email));
   } catch (error) {
@@ -505,7 +517,7 @@ async function sendClaimed(store: WelcomeStore, person: MemberPerson, force: boo
     // webhook grants the add-on before the welcome runs, so a club + Inner Circle buyer is already
     // recognized here.
     const version = await welcomeVersionFor(store, person.email);
-    const ps = await welcomePs(store, person.email, version);
+    const ps = await welcomePs(store, person.email, version, deps.psOn ?? WELCOME_PS_ON);
     const link = kind === "club" ? welcomeLink(await issueWelcomeToken(store, person, "email", null, now)) : longboardSignInLink();
     const sent = await (deps.mailer ?? resendMailer)({ to: person.email, ...welcomeEmail(kind, link, person.name, version, { ps }) });
     await store.finish(

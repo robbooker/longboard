@@ -179,17 +179,13 @@ describe("the webhook's welcome", () => {
     const club = { priceId: "price_club_monthly", productId: "prod_club", amount: 100 };
     const ic = { priceId: "price_1UnuYfHlkIPey37seHhHzE46", productId: "prod_test_ic", amount: 9900 };
     const payment = (over: Record<string, unknown> = {}) => checkout({ mode: "payment", subscription: null, payment_intent: "pi_test_bea", ...over });
-    it("$1: Email 01 with the Inner Circle P.S.; without it for someone who unsubscribed", async () => {
+    it("$1: Email 01, without the P.S. while it is held (it is tested switched on in memberWelcome.test.ts)", async () => {
       m.api = { ...fakeApi(), lineItems: vi.fn(async () => [club]) };
       await deliver(event("checkout.session.completed", payment({ amount_total: 100 })));
       expect(outbox).toHaveLength(1);
       expect(outbox[0]).toMatchObject({ subject: "Welcome to the Booker Stock Club!", from: "Rob Booker <club@example.test>" });
-      expect(outbox[0].text).toContain("Upgrade to the Inner Circle: https://chat.robbooker.com/chat/upgrade?src=email");
-      m.w.optedOut.add("cy@example.test");
-      await deliver(event("checkout.session.completed", payment({ id: "cs_test_cyBuyer1234567", amount_total: 100, customer: "cus_test_cy", customer_details: { email: "cy@example.test" } })));
-      expect(outbox).toHaveLength(2);
-      expect(outbox[1].to).toEqual(["cy@example.test"]);
-      expect(outbox[1].text).not.toContain("P.S.");
+      expect(outbox[0].text).not.toContain("P.S.");
+      expect(outbox[0].text).toContain("Trading involves substantial risk of loss");
     });
     it("$100: Email 02 only, no P.S.", async () => {
       m.api = { ...fakeApi(), lineItems: vi.fn(async () => [club, ic]) };

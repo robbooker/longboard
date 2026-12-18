@@ -13,6 +13,8 @@ import {
   validWelcomeToken,
   welcomeEmail,
   welcomeVersionFor,
+  RISK_DISCLOSURE,
+  WELCOME_PS_ON,
   upgradeEmail,
   deliverUpgradeEmail,
   retryUpgradeEmails,
@@ -121,7 +123,7 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
     "- The #1 Stock of the Day. My top stock to watch before the market opens.",
     "- The #1 Short of the Day. For those of you interested in short selling.",
     "- Real-Time Alerts. Delivered to your devices through the Booker App.",
-    "- Monday Morning Live Webinar. Join me every Monday at 7 AM Central before the market opens.",
+    "- Monday Morning Live Webinar. Join me every Monday at 8 AM Eastern before the market opens.",
     "- Complete Training Library. Learn my trading system, including entries, exits, risk management and trade selection.",
     "- The Actual Trading Indicator. Install and use the same indicator I use to plan my trades.",
     "- The $5,000 Project. Follow along as I trade a real $5,000 account. The wins, the losses, the mistakes. All of it.",
@@ -138,6 +140,7 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
   ].join("\n");
   const footer = (link: string, seven = true) => [
     "---",
+    RISK_DISCLOSURE,
     ...(seven ? ["Your personal sign-in link is valid for seven days and can be used once. You can request a new link if needed."] : []),
     `If the button doesn’t work, copy this address into your browser: ${link}`,
     "Need a little help? Email support@robbooker.com.",
@@ -266,6 +269,7 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
         "We\u2019re going to have a lot of fun together!",
         "I love the heck out of you,\nRob",
         "---",
+        RISK_DISCLOSURE,
         "Your personal sign-in link is valid for seven days and can be used once. You can request a new link if needed.",
         `If the button doesn\u2019t work, copy this address into your browser: ${LINK}`,
         "Need a little help? Email support@robbooker.com.",
@@ -327,8 +331,9 @@ describe("sending", () => {
     const bea = await buyer();
     const cy = await buyer("cy@example.test", 60_000, "cs_test_welcomeCy12345678");
     w.optedOut.add("cy@example.test");
-    await deliverWelcome(w.store, bea.id, "first", deps());
-    await deliverWelcome(w.store, cy.id, "first", deps());
+    // The P.S. is held for now (WELCOME_PS_ON); this is how it behaves once switched on.
+    await deliverWelcome(w.store, bea.id, "first", { ...deps(), psOn: true });
+    await deliverWelcome(w.store, cy.id, "first", { ...deps(), psOn: true });
     expect(outbox.map((mail) => [mail.to, mail.text.includes("P.S. With the Inner Circle"), mail.text.includes("/chat/upgrade?src=email")])).toEqual([
       ["bea@example.test", true, true],
       ["cy@example.test", false, false],
@@ -355,13 +360,28 @@ describe("sending", () => {
     expect(error).toHaveBeenCalledWith(expect.stringContaining("upgrade email"));
     error.mockRestore();
   });
+  it("while the P.S. is held (the default), no Email 01 carries it and the opt-out isn't even read", async () => {
+    expect(WELCOME_PS_ON).toBe(false);
+    const bea = await buyer();
+    let reads = 0;
+    w.store.promoOptedOut = async () => {
+      reads++;
+      return false;
+    };
+    expect(await deliverWelcome(w.store, bea.id, "first", deps())).toBe("sent");
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0].subject).toBe("Welcome to the Booker Stock Club!");
+    expect(outbox[0].text).not.toContain("P.S.");
+    expect(outbox[0].text).not.toContain("/chat/upgrade");
+    expect(reads).toBe(0);
+  });
   it("an opt-out read that fails never breaks Email 01: the P.S. is left out and it is logged", async () => {
     const bea = await buyer();
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     w.store.promoOptedOut = async () => {
       throw new Error("promo_read: connection reset");
     };
-    expect(await deliverWelcome(w.store, bea.id, "first", deps())).toBe("sent");
+    expect(await deliverWelcome(w.store, bea.id, "first", { ...deps(), psOn: true })).toBe("sent");
     expect(outbox).toHaveLength(1);
     expect(outbox[0].text).not.toContain("P.S.");
     expect(error).toHaveBeenCalledWith(expect.stringContaining("P.S. left out"));
