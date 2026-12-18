@@ -85,7 +85,7 @@ export default function ChatUpgrade({
             </p>
             <div className={styles.actions}>
               <a className={styles.primaryLink} href={view.buyUrl} data-upgrade-buy>
-                Upgrade to the Inner Circle <span aria-hidden="true">&rarr;</span>
+                Join the Inner Circle for $99 <span aria-hidden="true">&rarr;</span>
               </a>
             </div>
           </>

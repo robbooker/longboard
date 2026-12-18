@@ -184,7 +184,7 @@ describe("the webhook's welcome", () => {
       await deliver(event("checkout.session.completed", payment({ amount_total: 100 })));
       expect(outbox).toHaveLength(1);
       expect(outbox[0]).toMatchObject({ subject: "Welcome to the Booker Stock Club!", from: "Rob Booker <club@example.test>" });
-      expect(outbox[0].text).toContain("Explore the Inner Circle: https://chat.robbooker.com/chat/upgrade?src=email");
+      expect(outbox[0].text).toContain("Upgrade to the Inner Circle: https://chat.robbooker.com/chat/upgrade?src=email");
       m.w.optedOut.add("cy@example.test");
       await deliver(event("checkout.session.completed", payment({ id: "cs_test_cyBuyer1234567", amount_total: 100, customer: "cus_test_cy", customer_details: { email: "cy@example.test" } })));
       expect(outbox).toHaveLength(2);

@@ -236,14 +236,14 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
       "P.S. If you\u2019d like to place trades directly inside the Booker App, you can do that as a member of the Inner Circle.",
       "You\u2019ll also get the Monthly Trading Masterclass, Members-Only Q&A, Big Trades Monthly Newsletter and access to our Two-Day Live Trading Conference in December 2027.",
       "It\u2019s $99. One time.",
-      "Explore the Inner Circle: https://chat.robbooker.com/chat/upgrade?src=email",
+      "Upgrade to the Inner Circle: https://chat.robbooker.com/chat/upgrade?src=email",
     ].join("\n\n");
     expect(mail.text).toContain(`I love the heck out of you,\nRob\n\n${ps}\n\n---\n\n`);
-    expect(mail.html).toContain('<a href="https://chat.robbooker.com/chat/upgrade?src=email" style="color:#9b2c26"><strong>Explore the Inner Circle &rarr;</strong></a>');
+    expect(mail.html).toContain('<a href="https://chat.robbooker.com/chat/upgrade?src=email" style="color:#9b2c26"><strong>Upgrade to the Inner Circle &rarr;</strong></a>');
     expect(mail.html).toContain("Members-Only Q&amp;A");
     expect(mail.html.match(/background:#ff6a13/g)).toHaveLength(1); // still one orange button
-    expect(mail.html.indexOf("Explore the Inner Circle")).toBeGreaterThan(mail.html.indexOf("I love the heck out of you"));
-    expect(mail.html.indexOf("Explore the Inner Circle")).toBeLessThan(mail.html.indexOf("<hr"));
+    expect(mail.html.indexOf("Upgrade to the Inner Circle")).toBeGreaterThan(mail.html.indexOf("I love the heck out of you"));
+    expect(mail.html.indexOf("Upgrade to the Inner Circle")).toBeLessThan(mail.html.indexOf("<hr"));
     // Off by default, and never on Email 02.
     expect(welcomeEmail("club", LINK, "Bea Buyer").text).not.toContain("P.S.");
     expect(welcomeEmail("club", LINK, "Bea Buyer", "inner-circle", { ps: true }).text).not.toContain("P.S.");

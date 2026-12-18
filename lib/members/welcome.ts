@@ -307,7 +307,7 @@ function innerCirclePs(): Block[] {
     { p: ["P.S. If you\u2019d like to place trades directly inside the Booker App, you can do that as a member of the Inner Circle."] },
     { p: ["You\u2019ll also get the Monthly Trading Masterclass, Members-Only Q&A, Big Trades Monthly Newsletter and access to our Two-Day Live Trading Conference in December 2027."] },
     { p: ["It\u2019s $99. One time."] },
-    { link: "Explore the Inner Circle \u2192", href: upgradeLinkFromEmail() },
+    { link: "Upgrade to the Inner Circle \u2192", href: upgradeLinkFromEmail() },
   ];
 }
 

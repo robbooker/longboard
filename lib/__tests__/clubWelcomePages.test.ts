@@ -11,7 +11,7 @@ import { clubItems, innerCircleItems, membershipExtras } from "@/lib/members/wel
 
 const items = clubItems();
 const IC_LEAD = "And because you\u2019re in the Inner Circle, you also get:";
-const UPGRADE = '<a href="/chat/upgrade?src=app" data-upgrade-link="true">Explore the Inner Circle <span aria-hidden="true">→</span></a>';
+const UPGRADE = '<a href="/chat/upgrade?src=app" data-upgrade-link="true">Upgrade to the Inner Circle <span aria-hidden="true">→</span></a>';
 const li = (item: { title: string; detail: string }) => `<li><strong>${item.title.replace(/&/g, "&amp;")}</strong> ${item.detail.replace(/&/g, "&amp;").replace(/'/g, "&#x27;").replace(/’/g, "’")}</li>`;
 
 describe("the list", () => {
@@ -42,7 +42,7 @@ describe("the club welcome-link page", () => {
     const ic = renderToStaticMarkup(createElement(ClubWelcome, { token: "abc", initialState: "ready", fontClass: "f", items, ...membershipExtras(["club-room", "bsc-inner-circle"]) }));
     expect(ic).toContain(IC_LEAD);
     for (const item of innerCircleItems()) expect(ic).toContain(`<strong>${item.title.replace(/&/g, "&amp;")}</strong>`);
-    expect(ic).not.toContain("Explore the Inner Circle");
+    expect(ic).not.toContain("Upgrade to the Inner Circle");
     const club = renderToStaticMarkup(createElement(ClubWelcome, { token: "abc", initialState: "ready", fontClass: "f", items, ...membershipExtras(["club-room"]) }));
     expect(club).toContain(UPGRADE);
     expect(club).not.toContain(IC_LEAD);

@@ -28,7 +28,7 @@ export default function MembershipItems({ items, innerCircle = null, upgradeHref
       {upgradeHref && (
         <p className={styles.lead}>
           <a href={upgradeHref} data-upgrade-link>
-            Explore the Inner Circle <span aria-hidden="true">&rarr;</span>
+            Upgrade to the Inner Circle <span aria-hidden="true">&rarr;</span>
           </a>
         </p>
       )}
