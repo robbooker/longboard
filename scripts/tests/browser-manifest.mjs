@@ -426,4 +426,6 @@ export const TESTS = [
   // Rob Booker TV (/tv, tv.robbooker.com): rows, real view counts, details box without autoplay, Play, like/dislike,
   // series box, deep links, tv host routing, 1280 and 390 wide. Cloudflare Stream is stubbed inside the test.
   { name: 'chat-tv-home', timeout: 360 },
+  // Booker Stock Club apps: Free Willy (steps, code, Copy code), The $5,000 Project and Big Trades in Apps, Quad, phone.
+  { name: 'chat-club-apps', timeout: 300 },
 ];

@@ -39,7 +39,8 @@
 // CHAT_SHOT_DIR=<dir> also saves pictures: tv-1280.png, tv-returning-1280.png, tv-390.png, tv-returning-390.png, tv-player-1280.png, tv-player-390.png,
 // tv-series-1440.png, tv-series-1440-full.png, tv-series-390.png, tv-series-390-full.png,
 // tv-subscribe-1440.png, tv-subscribe-done-1440.png, tv-subscribe-390.png, tv-subscribe-done-390.png,
-// tv-subscribed-note-1440.png, tv-subscribed-note-390.png, tv-confirm-390.png, tv-unsubscribe-390.png.
+// tv-subscribed-note-1440.png, tv-subscribed-note-390.png, tv-confirm-390.png, tv-unsubscribe-390.png,
+// tv-training-1280.png, tv-training-390.png (the Training Library band: "Coming January 1", no sign-in, above the email band).
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
@@ -337,6 +338,19 @@ assert.deepEqual(await page.$eval('[data-tv-hero-series]', (a) => [a.tagName, a.
 assert.deepEqual(await page.$eval('header nav [data-tv-nav-series]', (a) => [a.tagName, a.getAttribute('href'), a.getAttribute('aria-current')]), ['A', '/tv/series', null], 'nav: Series is a link');
 assert.equal(await page.$eval('header nav a[aria-current="page"]', (a) => a.textContent), 'Home', 'nav: Home is the current page');
 assert.equal(await page.$eval('header [data-tv-logo]', (a) => [a.textContent, a.getAttribute('aria-label')].join('|')), 'RBTV|RBTV, Rob Booker TV home', 'logo: RBTV');
+
+step('Training Library band');
+{
+  const band = await page.$eval('[data-tv-training]', (b) => ({ id: b.id, coming: b.querySelector('[data-tv-training-coming]')?.textContent, title: b.querySelector('h2')?.textContent, text: b.innerText, links: b.querySelectorAll('a').length, beforeSubscribe: !!(b.compareDocumentPosition(document.querySelector('[data-tv-subscribe-band]')) & Node.DOCUMENT_POSITION_FOLLOWING) }));
+  assert.deepEqual([band.id, band.coming, band.title], ['training', 'Coming January 1', 'Training Library'], 'training: coming January 1');
+  assert.match(band.text, /No sign-in needed/, 'training: no sign-in');
+  assert(!band.text.includes('\u2014'), 'training: no em dashes');
+  assert.equal(band.beforeSubscribe, true, 'training: above the email band');
+  if (shots) {
+    await page.$eval('[data-tv-training]', (b) => b.scrollIntoView({ block: 'center' }));
+    await shot(page, 'tv-training-1280');
+  }
+}
 {
   const sp = await open(1440, 900);
   await sp.goto(`${base}/tv`, { waitUntil: 'domcontentloaded' });
@@ -561,6 +575,11 @@ await phone.goto(`${base}/tv`, { waitUntil: 'domcontentloaded' });
 await hydrated(phone);
 await phone.waitForFunction(() => document.querySelector('[data-tv-views="isaac-le-maire"]')?.textContent === '1,234 views');
 await noSideways(phone, '390 home');
+if (shots) {
+  await phone.$eval('[data-tv-training]', (b) => b.scrollIntoView({ block: 'start' }));
+  await shot(phone, 'tv-training-390');
+  await phone.evaluate(() => window.scrollTo(0, 0));
+}
 await shot(phone, 'tv-390', { still: true });
 assert.equal(await heroButton(phone), 'Play Episode 1|start|isaac-le-maire', 'phone: Play Episode 1');
 if (shots) {
