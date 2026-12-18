@@ -445,7 +445,7 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  // Liz's Email 13 (copy-seq02-left-early.md), final copy.
+  // Liz's Email 13, revised copy (batch 4, 2026-12-18).
   {
     key: "left_early_4",
     label: "Left early 13: Monday Dec 28",
@@ -458,14 +458,15 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
       "I think some of the best things I've learned about trading have come from making things simpler, not more complicated.",
       "Fewer stocks. Fewer decisions. Less time in front of the computer.",
       "And a much better idea of what I'm looking for when the market opens.",
-      "That's the kind of trading I want to show you in **The \"Second Paycheck\" Protocol.**",
+      "That's the kind of trading I'd like to share with you.",
+      "If you didn't get a chance to finish **The \"Second Paycheck\" Protocol**, here's your link.",
     ],
     buttonLabel: "Continue watching →",
     buttonTarget: "briefing",
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  // Liz's Email 15 (copy-seq03-reached-offer.md), final copy.
+  // Liz's Email 15, revised copy (batch 4, 2026-12-18).
   {
     key: "reached_offer_4",
     label: "Reached offer 15: Monday Dec 28",
@@ -476,11 +477,9 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     greeting: "",
     body: [
       "I'd love for you to spend the first few trading days of 2027 with me.",
-      "I'll show you the stocks I'm looking at, why I'm interested in them, and the tools I use to find them.",
-      "You don't even have to place a trade.",
-      "Just come hang out with me, ask questions, and see if this is something you'd enjoy doing.",
+      "Every trading morning, I'll share the #1 stock I'm watching. And on Monday mornings, we'll get together before the market opens.",
       "That's what the **Booker Stock Club** is there for.",
-      "And for $1, you can come see what it's all about.",
+      "And if you join me in the next few days, it'll cost you a dollar.",
       "Let's have some fun in 2027.",
     ],
     buttonLabel: "Come join me →",
@@ -488,20 +487,21 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  // Liz's Email 17 (copy-seq04-clicked-offer.md), final copy.
+  // Liz's Email 17, revised copy (batch 4, 2026-12-18).
   {
     key: "clicked_offer_4",
     label: "Clicked offer 17: Monday Dec 28",
     segments: ["clicked_offer"],
     sendAtIso: "2026-12-28T15:00:00Z", // Monday December 28, 10:00 AM Eastern
-    subject: "You don't have to be good at this yet.",
-    preview: "I certainly wasn't when I started.",
+    subject: "I wish somebody had done this for me.",
+    preview: "So I'm going to do it for you in January.",
     greeting: "",
     body: [
       "I wish you could have seen me when I first started trading.",
       "Boy, did I have a lot to learn.",
-      "And I would have loved to have somebody show me what they were doing every morning and explain why they were doing it.",
-      "That's something I get to do now inside the **Booker Stock Club.**",
+      "And I would have loved to have somebody show me what they were doing and explain why they were doing it.",
+      "Starting January 10, I'm going to let you follow along as I trade $5,000 of my own money inside the **Booker Stock Club.**",
+      "The wins, the losses, the mistakes. All of it.",
       "Whether you've been trading for twenty years or you've never bought a stock in your life, there's a place for you in there.",
       "I'd love to have you with us.",
     ],
