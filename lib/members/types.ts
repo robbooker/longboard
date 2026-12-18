@@ -14,6 +14,8 @@ export type MemberPerson = {
   welcome_sent_at?: string | null;
   welcome_error?: string | null;
   welcome_updated_at?: string | null;
+  /** Liz, 12-18: opted out of promotional email (the link under Email 01's P.S.); null = not. */
+  promo_opted_out_at?: string | null;
 };
 
 export type MemberPurchase = {

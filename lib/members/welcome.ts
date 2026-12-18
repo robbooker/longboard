@@ -6,6 +6,7 @@ import { isLongboardEmail } from "@/lib/members/join";
 import type { MemberPerson } from "@/lib/members/types";
 import { memberReplyTo } from "@/lib/members/replyTo";
 import { UPGRADE_PATH } from "@/lib/members/upgrade";
+import { promoUnsubscribeOneClickUrl, promoUnsubscribeToken, promoUnsubscribeUrl } from "@/lib/members/promoUnsubscribe";
 export { DEFAULT_REPLY_TO } from "@/lib/members/replyTo";
 
 /**
@@ -66,8 +67,9 @@ export interface WelcomeStore {
   checkoutPurchase(sessionId: string): Promise<{ person_id: string; created_at: string } | null>;
   checkoutSessionUsed(sessionId: string): Promise<boolean>;
   /**
-   * Has this email opted out of promotional email? The only opt-out we keep is the webinar emails'
-   * unsubscribe link (webinar_registrations.unsubscribed_at, any webinar), so that is what counts.
+   * Has this email opted out of promotional email? Either opt-out we keep counts: the webinar
+   * emails' unsubscribe link (webinar_registrations.unsubscribed_at, any webinar) or the members'
+   * own "Unsubscribe from promotional emails" link (member_people.promo_opted_out_at, Liz 12-18).
    */
   promoOptedOut(email: string): Promise<boolean>;
   /** Claim a purchase's Inner Circle upgrade email (Email 03): its buyer, the first time only. */
@@ -172,7 +174,8 @@ const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g,
 /** Zero-width non-joiner + no-break space pairs after the preheader, so body text stays out of the inbox preview. */
 const PREHEADER_PADDING = "&zwnj;&nbsp;".repeat(90);
 /** Liz's "Preview" line (both versions): the hidden preheader. */
-export const WELCOME_PREHEADER = "You’re in! Here’s where to get started.";
+/** Email 02's preview line (Liz, 12-18 final). */
+export const WELCOME_PREHEADER = "We\u2019ve got some pretty cool things planned for 2027.";
 /** Email 01's preview line (Liz, 12-18 final). */
 export const CLUB_WELCOME_PREHEADER = "Your membership is ready. Here\u2019s where to get started.";
 /** Sender display name on both welcomes (address stays MEMBERS_FROM_EMAIL's). One line to change. */
@@ -198,12 +201,11 @@ const CLUB_ITEMS: Rich[] = [
 ];
 
 const INNER_CIRCLE_ITEMS: Rich[] = [
-  [{ b: "Integrated Brokerage Trading." }, " Connect a supported brokerage account and place trades directly from alerts inside the Booker App."],
-  [{ b: "Two-Day Live Trading Conference." }, " Join me on December 4–5, 2027, for an entire weekend dedicated to becoming a better trader."],
-  [{ b: "Monthly Members-Only Q&A." }, " Bring me your personal trading questions."],
-  [{ b: "Monthly Trading Masterclass." }, " We’ll dig into a specific trading strategy together every month."],
-  [{ b: "Big Trades Monthly Newsletter." }, " Follow my research into stocks with the potential for significant moves."],
-  [{ b: "Live Conference Streaming." }, " Join us from anywhere in the world."],
+  [{ b: "Monthly Trading Masterclasses." }, " Each month, I\u2019ll take you deeper into my trading strategies, beginning with our January 30\u201331 online workshop. More details coming January 10."],
+  [{ b: "Monthly Members-Only Q&A." }, " Bring your trading questions and let\u2019s talk through them together. Our first session is Saturday, January 16, at 10 AM Eastern. You\u2019ll receive the join link one week before the session."],
+  [{ b: "Big Trades Monthly Newsletter." }, " Follow my research into stocks I believe have the potential for significant moves. The first issue arrives January 1."],
+  [{ b: "Two-Day Live Trading Conference." }, " Join me in person on December 4\u20135, 2027, for an entire weekend dedicated to becoming a better trader. More details coming in April."],
+  [{ b: "Live Conference Streaming." }, " If you can\u2019t make it in person, you can attend the entire conference online."],
   [{ b: "Full Conference Recordings." }, " Revisit every session and learn at your own pace."],
 ];
 
@@ -213,6 +215,7 @@ type Block =
   | { strong: string }
   | { list: Rich[]; lead: string }
   | { link: string; href: string }
+  | { optOut: string; optOutLink: string; href: string }
   | { signOff: true };
 
 type Letter = {
@@ -247,6 +250,7 @@ const BURGUNDY = "#9b2c26";
 const GOLD = "#8a6a24";
 
 function blockText(block: Block): string {
+  if ("optOut" in block) return `${block.optOut} ${block.optOutLink}: ${block.href}`;
   if ("p" in block) return plainRich(block.p);
   if ("strong" in block) return block.strong;
   if ("list" in block) return `${block.lead}\n${block.list.map((item) => `- ${plainRich(item)}`).join("\n")}`;
@@ -255,6 +259,8 @@ function blockText(block: Block): string {
 }
 
 function blockHtml(block: Block): string {
+  if ("optOut" in block)
+    return `<p style="margin:0 0 14px;font-family:Helvetica,Arial,sans-serif;font-size:13px;line-height:1.5;color:#53605a">${ent(block.optOut)} <a href="${escapeHtml(block.href)}" style="color:#53605a">${ent(block.optOutLink)}</a>.</p>`;
   if ("p" in block) return `${P}${richHtml(block.p)}</p>`;
   if ("strong" in block) return `${H}<strong>${ent(block.strong)}</strong></p>`;
   if ("list" in block)
@@ -317,12 +323,27 @@ const LONGBOARD_LINK_LINE = "Click below and sign in with your Rob Booker accoun
 /** The Inner Circle upgrade page, from the club welcome's P.S. (src=email, so upgrades from the email are counted apart). */
 export const upgradeLinkFromEmail = () => `${chatUrl()}${UPGRADE_PATH}?src=email`;
 
-/** Liz's P.S. for Email 01 (12-18, shortened): after the sign-off, a plain text link (not a button). */
-function innerCirclePs(): Block[] {
+/** The small line under the P.S. (Liz, 12-18): the promotional-email opt-out. */
+export const PROMO_OPT_OUT_LINE = "Don\u2019t want offers like this?";
+export const PROMO_OPT_OUT_LINK = "Unsubscribe from promotional emails";
+
+/** The member's promotional opt-out links (signed member id, no email), or null when the server secret is missing. */
+export type PromoUnsubscribeLinks = { url: string; oneClickUrl: string };
+export function promoUnsubscribeLinks(personId: string, secret: string | undefined = process.env.SUPABASE_SERVICE_ROLE_KEY): PromoUnsubscribeLinks | null {
+  const token = promoUnsubscribeToken(personId, secret);
+  return token ? { url: promoUnsubscribeUrl(token, chatUrl()), oneClickUrl: promoUnsubscribeOneClickUrl(token, chatUrl()) } : null;
+}
+
+/**
+ * Liz's P.S. for Email 01 (12-18, shortened): after the sign-off, a plain text link (not a
+ * button), then the small promotional opt-out line.
+ */
+function innerCirclePs(unsubscribe: PromoUnsubscribeLinks): Block[] {
   return [
     { p: ["P.S. With the Inner Circle, you can join my monthly masterclasses and Q&A sessions, and attend our two-day trading conference."] },
     { p: ["It\u2019s $99. One time."] },
     { link: "Upgrade to the Inner Circle \u2192", href: upgradeLinkFromEmail() },
+    { optOut: PROMO_OPT_OUT_LINE, optOutLink: PROMO_OPT_OUT_LINK, href: unsubscribe.url },
   ];
 }
 
@@ -330,46 +351,57 @@ function innerCirclePs(): Block[] {
  * The welcome email (Liz's copy, 12-18), a personal note from Rob. version: 'club' (Email 01) or
  * 'inner-circle' (Email 02, the club list plus the Inner Circle list). kind: 'club' carries the
  * one-tap link (works once, for 7 days); 'longboard' signs in with the Rob Booker account (no
- * one-time link, so no seven-day line). opts.ps: Email 01's Inner Circle P.S. (never on Email 02).
+ * one-time link, so no seven-day line). opts.ps: Email 01's Inner Circle P.S. (never on Email 02),
+ * only with opts.promoUnsubscribe (its opt-out line, and the RFC 8058 List-Unsubscribe headers,
+ * which opt out of promotional email only).
  */
-export function welcomeEmail(kind: WelcomeKind, link: string, name: string | null, version: WelcomeVersion = "club", opts: { ps?: boolean } = {}): Omit<Mail, "to"> {
+export function welcomeEmail(
+  kind: WelcomeKind,
+  link: string,
+  name: string | null,
+  version: WelcomeVersion = "club",
+  opts: { ps?: boolean; promoUnsubscribe?: PromoUnsubscribeLinks | null } = {},
+): Omit<Mail, "to"> {
   const ic = version === "inner-circle";
+  const ps = !ic && opts.ps === true && opts.promoUnsubscribe ? opts.promoUnsubscribe : null;
   const { text, html } = renderLetter({
     preheader: ic ? WELCOME_PREHEADER : CLUB_WELCOME_PREHEADER,
     innerCircle: ic,
     top: [
       { p: [helloLine(name)] },
       { p: ["I\u2019m really happy to have you in the ", { b: ic ? "Booker Stock Club Inner Circle!" : "Booker Stock Club!" }] },
-      { p: ["I\u2019ve got some pretty cool stuff waiting for you inside."] },
+      { p: [ic ? "We\u2019ve got a lot to look forward to together." : "I\u2019ve got some pretty cool stuff waiting for you inside."] },
       { p: [kind === "club" ? "Here\u2019s your personal link to get in. No password needed." : LONGBOARD_LINK_LINE] },
     ],
     button: signInButton(kind, link),
     body: [
       { strong: "Where to get started" },
-      { p: [`I\u2019d start in the Booker Stock Club room${ic ? "" : " inside the Booker App"}. That\u2019s where I\u2019ll be sharing the stocks I\u2019m watching every trading morning.`] },
+      { p: ["I\u2019d start in the Booker Stock Club room inside the Booker App. That\u2019s where I\u2019ll be sharing the stocks I\u2019m watching every trading morning."] },
+      ...(ic ? [{ p: ["You can also use Integrated Brokerage Trading to connect your TradeZero account directly to the Booker App."] } as Block] : []),
       // Email 02: the Inner Circle benefits first, so they see what they unlocked (Liz, 12-18).
       ...(ic
         ? [
-            { lead: "Here\u2019s what you now have access to as an Inner Circle member:", list: INNER_CIRCLE_ITEMS },
+            { lead: "Your Inner Circle membership", list: INNER_CIRCLE_ITEMS },
             { lead: "And here\u2019s everything included in your Booker Stock Club membership:", list: CLUB_ITEMS },
           ]
         : [{ lead: "Here\u2019s what\u2019s included in your membership:", list: CLUB_ITEMS }]),
       ...(ic
-        ? ["Your Booker Stock Club membership and Inner Circle upgrade are both one-time payments.", "No monthly fees. No annual renewal.", "I\u2019m really looking forward to spending some time with you!"]
+        ? ["Your Booker Stock Club membership and Inner Circle upgrade are both one-time payments.", "No monthly fees. No annual renewal.", "We\u2019re going to have a lot of fun together."]
         : ["And all of that for a dollar.", "One time. Period.", "No monthly fees. No annual renewal.", "I\u2019m looking forward to spending some time with you!"]
       ).map((line): Block => ({ p: [line] })),
       { signOff: true },
-      ...(!ic && opts.ps ? innerCirclePs() : []),
+      ...(ps ? innerCirclePs(ps) : []),
     ],
     linkNote: kind === "club",
     notYou: "If you did not make this purchase, you can disregard this email.",
   });
   const subject = ic ? "Welcome to the Booker Stock Club Inner Circle!" : "Welcome to the Booker Stock Club!";
   const tag = `${ic ? "inner-circle" : "club"}-welcome${kind === "longboard" ? "-longboard" : ""}`;
-  return { subject, text, html, tag, fromName: WELCOME_FROM_NAME };
+  const headers = ps ? { "List-Unsubscribe": `<${ps.oneClickUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } : undefined;
+  return { subject, text, html, tag, fromName: WELCOME_FROM_NAME, ...(headers ? { headers } : {}) };
 }
 
-export const UPGRADE_PREHEADER = "I\u2019ve got some more cool stuff for you.";
+export const UPGRADE_PREHEADER = "Here are a few dates to put on your calendar.";
 
 /**
  * Email 03 (Liz, 12-18): an existing club member bought the Inner Circle upgrade. kind 'club': a
@@ -381,21 +413,24 @@ export function upgradeEmail(kind: WelcomeKind, link: string, name: string | nul
     innerCircle: true,
     top: [
       { p: [helloLine(name)] },
-      { p: ["I\u2019m really happy to have you in the ", { b: "Booker Stock Club Inner Circle!" }] },
-      { p: [kind === "club" ? "Here\u2019s your personal link to get in." : LONGBOARD_LINK_LINE] },
+      { p: ["I\u2019m really happy you\u2019ve decided to join me in the ", { b: "Inner Circle!" }] },
+      { p: ["We\u2019ve got some pretty cool things planned for 2027."] },
+      { p: [kind === "club" ? "Here\u2019s your personal link to get back into the Booker App. No password needed." : LONGBOARD_LINK_LINE] },
     ],
     button: signInButton(kind, link),
     body: [
-      { lead: "Here\u2019s what you now have access to as an Inner Circle member:", list: INNER_CIRCLE_ITEMS },
-      { p: ["And of course, you still have everything that comes with your Booker Stock Club membership."] },
-      { p: ["Your Inner Circle upgrade is a one-time payment. No monthly fees. No annual renewal."] },
-      { p: ["We\u2019re going to have a lot of fun together!"] },
+      { lead: "Your Inner Circle membership", list: INNER_CIRCLE_ITEMS },
+      { p: ["If you haven\u2019t connected your TradeZero account yet, you can do that through the Trading Desk inside the Booker App."] },
+      { p: ["And, of course, you still have everything that comes with your Booker Stock Club membership."] },
+      { p: ["Your Inner Circle upgrade is a one-time payment."] },
+      { p: ["No monthly fees. No annual renewal."] },
+      { p: ["We\u2019re going to have a lot of fun together."] },
       { signOff: true },
     ],
     linkNote: kind === "club",
     notYou: "If you did not make this purchase, you can disregard this email.",
   });
-  return { subject: "Welcome to the Inner Circle!", text, html, tag: `inner-circle-upgrade${kind === "longboard" ? "-longboard" : ""}`, fromName: WELCOME_FROM_NAME };
+  return { subject: "You\u2019re in the Inner Circle!", text, html, tag: `inner-circle-upgrade${kind === "longboard" ? "-longboard" : ""}`, fromName: WELCOME_FROM_NAME };
 }
 
 /** A list item for the web pages: the bold name, then the sentence (the email's wording). */
@@ -432,14 +467,17 @@ export async function welcomeVersionFor(store: Pick<WelcomeStore, "accessKeys">,
   return (await hasInnerCircle(store, email)) ? "inner-circle" : "club";
 }
 
-/** psOn: tests only, to send with the P.S. switched on (defaults to WELCOME_PS_ON). */
-type SendDeps = { mailer?: Mailer; now?: () => Date; psOn?: boolean };
+/**
+ * psOn: tests only, to send with the P.S. switched on or off (defaults to WELCOME_PS_ON).
+ * unsubscribeSecret: tests only, the opt-out link's signing secret (defaults to SUPABASE_SERVICE_ROLE_KEY).
+ */
+type SendDeps = { mailer?: Mailer; now?: () => Date; psOn?: boolean; unsubscribeSecret?: string };
 
 /**
- * Liz, 12-18: the P.S. is held until the offer details are confirmed and promotional unsubscribes
- * are fully respected. Turn back on here (the copy and the opt-out check stay ready).
+ * Liz, 12-18: the P.S. is on, with members' own promotional opt-out (the line under it, and
+ * List-Unsubscribe). Set false here to hold it again (the copy and the opt-out check stay ready).
  */
-export const WELCOME_PS_ON = false;
+export const WELCOME_PS_ON = true;
 
 /** Email 01's Inner Circle P.S.: only on the club version, and not for someone who opted out of promotions. */
 export async function welcomePs(store: Pick<WelcomeStore, "promoOptedOut">, email: string, version: WelcomeVersion, on: boolean = WELCOME_PS_ON): Promise<boolean> {
@@ -521,8 +559,11 @@ async function sendClaimed(store: WelcomeStore, person: MemberPerson, force: boo
     // recognized here.
     const version = await welcomeVersionFor(store, person.email);
     const ps = await welcomePs(store, person.email, version, deps.psOn ?? WELCOME_PS_ON);
+    // No opt-out link (server secret missing): no P.S., never a promotion without its opt-out.
+    const promoUnsubscribe = ps ? promoUnsubscribeLinks(person.id, deps.unsubscribeSecret ?? process.env.SUPABASE_SERVICE_ROLE_KEY) : null;
+    if (ps && !promoUnsubscribe) console.error("welcome P.S. left out: promotional unsubscribe link not configured");
     const link = kind === "club" ? welcomeLink(await issueWelcomeToken(store, person, "email", null, now)) : longboardSignInLink();
-    const sent = await (deps.mailer ?? resendMailer)({ to: person.email, ...welcomeEmail(kind, link, person.name, version, { ps }) });
+    const sent = await (deps.mailer ?? resendMailer)({ to: person.email, ...welcomeEmail(kind, link, person.name, version, { ps, promoUnsubscribe }) });
     await store.finish(
       person.id,
       sent.ok
@@ -662,7 +703,15 @@ export function supabaseWelcomeStore(db: SupabaseClient): WelcomeStore {
         .gt("unsubscribed_at", "1970-01-01T00:00:00Z") // = opted out (not null)
         .limit(1);
       fail("promo_read", error);
-      return (data ?? []).length > 0;
+      if ((data ?? []).length > 0) return true;
+      const member = await db
+        .from("member_people")
+        .select("id")
+        .eq("email", email)
+        .gt("promo_opted_out_at", "1970-01-01T00:00:00Z") // = opted out (not null)
+        .limit(1);
+      fail("promo_read", member.error);
+      return (member.data ?? []).length > 0;
     },
     async claimUpgradeEmail(purchaseId) {
       const { data, error } = await db

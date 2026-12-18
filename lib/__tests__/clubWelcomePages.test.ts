@@ -20,7 +20,7 @@ describe("the list", () => {
     expect(items[0]).toEqual({ title: "The #1 Stock of the Day.", detail: "My top stock to watch before the market opens, every trading day." });
     expect(items[7].title).toBe("January 30\u201331 Online Trading Workshop.");
     expect(items.map((item) => item.title)).not.toContain("Booker App Access.");
-    expect(innerCircleItems()).toHaveLength(7);
+    expect(innerCircleItems()).toHaveLength(6); // Liz's final list (12-18): no brokerage item
   });
   it("extras: Inner Circle items for a holder, the upgrade link for a club-only member, nothing otherwise", () => {
     expect(membershipExtras(["bsc-inner-circle", "club-room"])).toEqual({ innerCircle: innerCircleItems(), upgradeHref: null });

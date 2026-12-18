@@ -48,18 +48,22 @@ export function upgradeBuyUrl(personId: string, source: UpgradeSource): string {
 }
 
 export type UpgradeView =
-  | { state: "sign_in"; signInUrl: string }
+  | { state: "sign_in"; signInUrl: string; emailSignInUrl: string }
   | { state: "already" }
   | { state: "join_first"; joinUrl: string }
   | { state: "buy"; buyUrl: string };
 
 /**
- * What the upgrade page shows. Signed out: sign in (a Rob Booker account comes back here).
+ * What the upgrade page shows. Signed out: sign in (by email code or a Rob Booker account; both come back here).
  * Already holds the Inner Circle: no buy button. Not a club member (or no member record to attach
  * the purchase to): join the club first. Otherwise the buy button, tied to their member record.
  */
 export function upgradeView(input: { signedIn: boolean; keys: readonly string[]; personId: string | null; source: UpgradeSource }): UpgradeView {
-  if (!input.signedIn) return { state: "sign_in", signInUrl: `/login?next=${encodeURIComponent(`${UPGRADE_PATH}?src=${input.source}`)}` };
+  if (!input.signedIn) {
+    // Both sign-ins come back here with the same source (the club door checks it: parseJoinNext).
+    const next = encodeURIComponent(`${UPGRADE_PATH}?src=${input.source}`);
+    return { state: "sign_in", signInUrl: `/login?next=${next}`, emailSignInUrl: `/join/club?next=${next}` };
+  }
   if (input.keys.includes(INNER_CIRCLE_ENTITLEMENT)) return { state: "already" };
   if (!input.keys.includes(CLUB_ROOM_ENTITLEMENT) || !input.personId) return { state: "join_first", joinUrl: CLUB_PAYMENT_LINK };
   return { state: "buy", buyUrl: upgradeBuyUrl(input.personId, input.source) };

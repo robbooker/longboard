@@ -255,6 +255,16 @@ export function doorLandingPath(door: JoinDoorKey, stage = false): string {
   return config.landingPath;
 }
 
+/**
+ * Liz, 12-18: where a /join/club email sign-in may return to instead of the club room. Only the
+ * Inner Circle upgrade page with its source, matched as whole exact strings, so nothing off-site,
+ * absolute or unexpected can ride along (anything else is null: the door's usual landing).
+ */
+export const JOIN_NEXT_ALLOWED: readonly string[] = ["/chat/upgrade?src=app", "/chat/upgrade?src=email"];
+export function parseJoinNext(value: unknown): string | null {
+  return typeof value === "string" && JOIN_NEXT_ALLOWED.includes(value) ? value : null;
+}
+
 /** Longboard sign-in link that returns the member to this door's landing path. */
 export function doorLongboardLoginHref(door: JoinDoorKey, stage = false): string {
   return `/login?next=${encodeURIComponent(doorLandingPath(door, stage))}`;

@@ -73,7 +73,7 @@ export function memoryWelcomeStore(mem: ReturnType<typeof memoryMemberStore>, op
       return p ? { person_id: p.person_id, created_at: p.created_at } : null;
     },
     async promoOptedOut(email) {
-      return optedOut.has(email);
+      return optedOut.has(email) || mem.people.some((p) => p.email === email && Boolean(p.promo_opted_out_at));
     },
     async claimUpgradeEmail(purchaseId) {
       const purchase = mem.purchases.find((p) => p.id === purchaseId);

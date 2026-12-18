@@ -30,6 +30,19 @@ vi.mock("@/lib/members/join", async (original) => ({
   },
 }));
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: async () => m.chatUser }));
+// The opt-out write, on memory: sets promo_opted_out_at on the person the first time.
+vi.mock("@/lib/members/promoUnsubscribe", async (original) => ({
+  ...(await original<typeof import("@/lib/members/promoUnsubscribe")>()),
+  supabasePromoUnsubscribeStore: () => ({
+    async markOptedOut(id: string, nowIso: string) {
+      const person = m.mem.people.find((p) => p.id === id);
+      if (!person) return "not_found";
+      if (person.promo_opted_out_at) return "already";
+      person.promo_opted_out_at = nowIso;
+      return "unsubscribed";
+    },
+  }),
+}));
 vi.mock("@/lib/auth", () => ({ requireAdmin: async () => m.admin }));
 vi.mock("@/lib/memberManagerAuth", () => ({ requireMemberManager: async () => m.admin }));
 vi.mock("@/lib/fonts/gainersFonts", () => ({ gainersHead: { variable: "h" }, gainersBody: { variable: "b" } }));
@@ -41,13 +54,16 @@ import { POST as checkoutSession } from "@/app/api/members/join/session/route";
 import { GET as status } from "@/app/api/members/join/status/route";
 import { POST as adminResend } from "@/app/api/admin/members/welcome/route";
 import WelcomePage from "@/app/join/club/welcome/page";
+import JoinClubPage from "@/app/join/club/page";
+import { GET as unsubscribeGet, POST as unsubscribePost } from "@/app/api/members/unsubscribe/route";
+import { promoUnsubscribeToken } from "@/lib/members/promoUnsubscribe";
 import { hasInnerCircle, welcomeTokenHash } from "@/lib/members/welcome";
 
 const SECRET = "whsec_synthetic_welcome_test_secret_never_real";
 const DAY = 86400;
 const nowS = () => Math.floor(Date.now() / 1000);
 let seq = 0;
-let outbox: { to: string[]; subject: string; text: string; html: string }[];
+let outbox: { to: string[]; subject: string; text: string; html: string; headers?: Record<string, string> }[];
 let resendStatus = 200;
 const event = (type: string, object: Record<string, unknown>, created = nowS() + ++seq) => ({
   id: `evt_test_welcome_${++seq}`, object: "event", api_version: "2026-09-30.endive", created, livemode: false, pending_webhooks: 1,
@@ -103,6 +119,7 @@ beforeEach(() => {
   process.env.RESEND_API_KEY = "re_synthetic_never_real";
   process.env.MEMBERS_FROM_EMAIL = "Booker Stock Club <club@example.test>";
   process.env.MEMBERS_CHAT_URL = "https://chat.robbooker.com";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "synthetic_service_role_never_real";
   const real = globalThis.fetch;
   vi.stubGlobal("fetch", async (url: string | URL | Request, init?: RequestInit) => {
     if (String(url).startsWith("https://api.resend.com/")) {
@@ -141,7 +158,7 @@ describe("the webhook's welcome", () => {
     expect(m.mem.purchases).toHaveLength(2);
     expect(outbox).toHaveLength(1);
     expect(outbox[0]).toMatchObject({ to: ["bea@example.test"], subject: "Welcome to the Booker Stock Club Inner Circle!", from: "Rob Booker <club@example.test>" });
-    expect(outbox[0].text).toContain("Here\u2019s what you now have access to as an Inner Circle member:");
+    expect(outbox[0].text).toContain("Your Inner Circle membership\n- Monthly Trading Masterclasses.");
     expect(await hasInnerCircle(m.w.store, "bea@example.test")).toBe(true);
     await deliver(event("checkout.session.completed", checkout({ mode: "payment", subscription: null, payment_intent: "pi_test_bea", amount_total: 10000 })));
     expect(outbox).toHaveLength(1);
@@ -179,19 +196,43 @@ describe("the webhook's welcome", () => {
     const club = { priceId: "price_club_monthly", productId: "prod_club", amount: 100 };
     const ic = { priceId: "price_1UnuYfHlkIPey37seHhHzE46", productId: "prod_test_ic", amount: 9900 };
     const payment = (over: Record<string, unknown> = {}) => checkout({ mode: "payment", subscription: null, payment_intent: "pi_test_bea", ...over });
-    it("$1: Email 01, without the P.S. while it is held (it is tested switched on in memberWelcome.test.ts)", async () => {
+    it("$1: Email 01 only, with the P.S., its opt-out line and one-click List-Unsubscribe", async () => {
       m.api = { ...fakeApi(), lineItems: vi.fn(async () => [club]) };
       await deliver(event("checkout.session.completed", payment({ amount_total: 100 })));
       expect(outbox).toHaveLength(1);
       expect(outbox[0]).toMatchObject({ subject: "Welcome to the Booker Stock Club!", from: "Rob Booker <club@example.test>" });
-      expect(outbox[0].text).not.toContain("P.S.");
+      expect(outbox[0].text).toContain("P.S. With the Inner Circle");
+      expect(outbox[0].text).toContain("https://chat.robbooker.com/chat/upgrade?src=email");
+      expect(outbox[0].text).toContain("Unsubscribe from promotional emails: https://chat.robbooker.com/members/unsubscribe?t=");
+      expect(outbox[0].headers?.["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
       expect(outbox[0].text).toContain("Trading involves substantial risk of loss");
+      expect(m.mem.purchases.map((p) => p.product_key)).toEqual(["booker-stock-club"]);
     });
-    it("$100: Email 02 only, no P.S.", async () => {
+    it("$100: Email 02 only, no P.S., Inner Circle granted", async () => {
       m.api = { ...fakeApi(), lineItems: vi.fn(async () => [club, ic]) };
       await deliver(event("checkout.session.completed", payment({ amount_total: 10000 })));
       expect(outbox.map((mail) => mail.subject)).toEqual(["Welcome to the Booker Stock Club Inner Circle!"]);
       expect(outbox[0].text).not.toContain("P.S.");
+      expect(outbox[0].headers).toBeUndefined();
+      expect(await hasInnerCircle(m.w.store, "bea@example.test")).toBe(true);
+      expect(m.mem.purchases.find((p) => p.product_key === "bsc-inner-circle")).toMatchObject({ source: "checkout" });
+    });
+    it("$99 upgrade with the same email: Inner Circle granted, Email 03 only, no second club welcome", async () => {
+      m.api = { ...fakeApi(), lineItems: vi.fn(async () => [club]) };
+      await deliver(event("checkout.session.completed", payment({ amount_total: 100 })));
+      const member = bea();
+      m.api = { ...fakeApi(), lineItems: vi.fn(async () => [ic]) };
+      const up = payment({ id: "cs_test_upgradeSame123456", amount_total: 9900, payment_intent: "pi_test_same", client_reference_id: `icup_${member.id}_email` });
+      expect((await deliver(event("checkout.session.completed", up))).body.outcome).toBe("granted:paid");
+      expect(outbox.map((mail) => [mail.to[0], mail.subject])).toEqual([
+        ["bea@example.test", "Welcome to the Booker Stock Club!"],
+        ["bea@example.test", "You\u2019re in the Inner Circle!"],
+      ]);
+      expect(m.mem.people).toHaveLength(1);
+      expect(m.mem.purchases.find((p) => p.product_key === "bsc-inner-circle")).toMatchObject({ person_id: member.id, source: "email", checkout_email: null, upgrade_email_status: "sent" });
+      expect(await hasInnerCircle(m.w.store, "bea@example.test")).toBe(true);
+      await deliver(event("checkout.session.completed", up));
+      expect(outbox).toHaveLength(2);
     });
     it("$99 upgrade with another email: Email 03 only, to the member, once; the link signs them in", async () => {
       m.api = { ...fakeApi(), lineItems: vi.fn(async () => [club]) };
@@ -202,7 +243,7 @@ describe("the webhook's welcome", () => {
       expect((await deliver(event("checkout.session.completed", up))).body.outcome).toBe("granted:paid");
       expect(outbox.map((mail) => [mail.to[0], mail.subject])).toEqual([
         ["bea@example.test", "Welcome to the Booker Stock Club!"],
-        ["bea@example.test", "Welcome to the Inner Circle!"],
+        ["bea@example.test", "You\u2019re in the Inner Circle!"],
       ]);
       expect(m.mem.purchases.find((p) => p.product_key === "bsc-inner-circle")).toMatchObject({ person_id: member.id, source: "app", checkout_email: "bea.work@example.test", upgrade_email_status: "sent" });
       // Replays send nothing more.
@@ -325,6 +366,65 @@ describe("the welcome link", () => {
     ageEverything(8 * DAY * 1000);
     expect(await post(resend, "/api/members/join/welcome/resend", { t: icToken })).toMatchObject({ status: 200 });
     expect(outbox.map((mail) => mail.subject)).toEqual(Array(2).fill("Welcome to the Booker Stock Club Inner Circle!"));
+  });
+});
+
+describe("the promotional opt-out (Liz, 12-18)", () => {
+  const unsubscribe = async (url: string, init: RequestInit = {}) => {
+    const response = await unsubscribePost(new NextRequest(url, { method: "POST", ...init } as never));
+    return { status: response.status, location: response.headers.get("location"), body: response.headers.get("content-type")?.includes("json") ? await response.json() : null };
+  };
+  const member = async () => {
+    await deliver(event("checkout.session.completed", checkout()));
+    return bea();
+  };
+  it("one-click (RFC 8058) records it; the next welcome has no P.S.; transactional emails still go", async () => {
+    const person = await member();
+    const oneClick = outbox[0].headers!["List-Unsubscribe"].slice(1, -1);
+    expect(oneClick.startsWith("https://chat.robbooker.com/api/members/unsubscribe?t=")).toBe(true);
+    expect(oneClick).not.toContain("bea");
+    expect(await unsubscribe(oneClick, { headers: { "content-type": "application/x-www-form-urlencoded" }, body: "List-Unsubscribe=One-Click" })).toMatchObject({ status: 200, body: { ok: true } });
+    expect(person.promo_opted_out_at).toBeTruthy();
+    expect(await unsubscribe(oneClick, { headers: { "content-type": "application/x-www-form-urlencoded" }, body: "List-Unsubscribe=One-Click" })).toMatchObject({ status: 200, body: { ok: true } });
+    // "Email me a new link": still sent (it is transactional), now without the P.S.
+    const t = tokenIn(outbox[0])!;
+    ageEverything(8 * DAY * 1000);
+    expect(await post(resend, "/api/members/join/welcome/resend", { t })).toMatchObject({ status: 200, body: { sent: true } });
+    expect(outbox.at(-1)!.text).not.toContain("P.S.");
+    expect(outbox.at(-1)!.headers).toBeUndefined();
+  });
+  it("the page's button (JSON) and its no-script form (redirect back); GET only redirects to the page; bad links are refused", async () => {
+    const person = await member();
+    const token = promoUnsubscribeToken(person.id)!;
+    expect(await unsubscribe("https://chat.robbooker.com/api/members/unsubscribe", { headers: { "content-type": "application/json" }, body: JSON.stringify({ t: token }) })).toMatchObject({ status: 200, body: { ok: true } });
+    expect(await unsubscribe("https://chat.robbooker.com/api/members/unsubscribe", { headers: { "content-type": "application/x-www-form-urlencoded" }, body: `t=${encodeURIComponent(token)}&from=page` })).toMatchObject({ status: 303, location: "https://chat.robbooker.com/members/unsubscribe?done=1" });
+    expect(await unsubscribe("https://chat.robbooker.com/api/members/unsubscribe", { headers: { "content-type": "application/json" }, body: JSON.stringify({ t: `${person.id}.${"A".repeat(43)}` }) })).toMatchObject({ status: 400, body: { ok: false, error: "invalid_link" } });
+    expect(await unsubscribe("https://chat.robbooker.com/api/members/unsubscribe?t=00000000-0000-4000-8000-000000000000.x")).toMatchObject({ status: 400 });
+    const unknown = promoUnsubscribeToken("00000000-0000-4000-8000-000000000000")!;
+    expect(await unsubscribe(`https://chat.robbooker.com/api/members/unsubscribe?t=${unknown}`)).toMatchObject({ status: 400, body: { ok: false, error: "invalid_link" } });
+    const opened = await unsubscribeGet(new NextRequest(`https://chat.robbooker.com/api/members/unsubscribe?t=${token}`));
+    expect(opened.status).toBe(303);
+    expect(opened.headers.get("location")).toBe(`https://chat.robbooker.com/members/unsubscribe?t=${encodeURIComponent(token)}`);
+  });
+});
+
+describe("the club door's return to the upgrade page (?next=)", () => {
+  const render = async (params: Record<string, string>) => JoinClubPage({ searchParams: Promise.resolve(params) });
+  it("a signed-in club member goes back to the upgrade page; anything else the club room", async () => {
+    m.chatUser = { ok: true, access: { member: ["gainers", "club-room", "reader"] }, user: { id: "x" } };
+    await expect(render({ next: "/chat/upgrade?src=email" })).rejects.toThrow("redirect:/chat/upgrade?src=email");
+    await expect(render({ next: "/chat/upgrade?src=app" })).rejects.toThrow("redirect:/chat/upgrade?src=app");
+    for (const bad of ["https://evil.example/", "//evil.example/chat/upgrade?src=email", "/admin", "/chat/upgrade?src=email&x=1"]) {
+      await expect(render({ next: bad })).rejects.toThrow("redirect:/chat?room=club");
+    }
+    await expect(render({})).rejects.toThrow("redirect:/chat?room=club");
+  });
+  it("a signed-out visitor's sign-in form carries only the allow-listed page", async () => {
+    const element = (await render({ next: "/chat/upgrade?src=email" })) as { props: { next: string | null } };
+    expect(element.props.next).toBe("/chat/upgrade?src=email");
+    for (const bad of ["https://evil.example/", "javascript:alert(1)", "/chat?room=admin"]) {
+      expect(((await render({ next: bad })) as { props: { next: string | null } }).props.next).toBeNull();
+    }
   });
 });
 

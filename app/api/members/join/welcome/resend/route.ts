@@ -3,6 +3,7 @@ import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import {
   NEW_LINKS_PER_HOUR,
   issueWelcomeToken,
+  promoUnsubscribeLinks,
   resendMailer,
   supabaseWelcomeStore,
   validWelcomeToken,
@@ -39,7 +40,9 @@ export async function POST(request: NextRequest) {
     const token = await issueWelcomeToken(store, person, "email");
     const version = await welcomeVersionFor(store, person.email);
     const ps = await welcomePs(store, person.email, version);
-    const sent = await resendMailer({ to: person.email, ...welcomeEmail("club", welcomeLink(token), person.name, version, { ps }) });
+    // The P.S. only with its opt-out link (welcomeEmail leaves it out without one).
+    const promoUnsubscribe = ps ? promoUnsubscribeLinks(person.id) : null;
+    const sent = await resendMailer({ to: person.email, ...welcomeEmail("club", welcomeLink(token), person.name, version, { ps, promoUnsubscribe }) });
     if (!sent.ok) return json({ error: "email_unavailable" }, 503);
     return json({ sent: true });
   } catch {

@@ -47,7 +47,7 @@ export default function ChatUpgrade({
             <h1>Sign in to upgrade</h1>
             <p className={styles.copy}>The Inner Circle is an upgrade for Booker Stock Club members. Sign in first, then upgrade from here.</p>
             <div className={styles.actions}>
-              <a className={styles.primaryLink} href="/join/club">
+              <a className={styles.primaryLink} href={view.emailSignInUrl}>
                 Booker Stock Club: sign in with your email
               </a>
               <a className={styles.secondaryLink} href={view.signInUrl}>

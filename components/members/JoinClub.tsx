@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { JOIN_DOORS, doorLandingPath, doorLongboardLoginHref, type JoinDoorKey } from "@/lib/members/doors";
+import { JOIN_DOORS, doorLandingPath, doorLongboardLoginHref, parseJoinNext, type JoinDoorKey } from "@/lib/members/doors";
 import type { MembershipItem } from "@/lib/members/welcome";
 import MembershipItems from "./MembershipItems";
 import styles from "./JoinClub.module.css";
@@ -31,8 +31,11 @@ export default function JoinClub({
   leadItems,
   innerCircle = null,
   upgradeHref = null,
+  next = null,
 }: {
   door?: JoinDoorKey;
+  /** The club door only: an allow-listed page to return to after sign-in (parseJoinNext), e.g. the upgrade page. */
+  next?: string | null;
   stage?: boolean;
   sessionId: string | null;
   initialEmail: string | null;
@@ -45,8 +48,10 @@ export default function JoinClub({
   upgradeHref?: string | null;
 }) {
   const config = JOIN_DOORS[door];
-  const landingPath = doorLandingPath(door, stage);
-  const longboardHref = doorLongboardLoginHref(door, stage);
+  // Liz, 12-18: a visitor sent here by the upgrade page goes back to it once signed in.
+  const returnTo = door === "club" ? parseJoinNext(next) : null;
+  const landingPath = returnTo ?? doorLandingPath(door, stage);
+  const longboardHref = returnTo ? `/login?next=${encodeURIComponent(returnTo)}` : doorLongboardLoginHref(door, stage);
   const message = useCallback(
     (error: unknown) => {
       if (error === "no_purchase") return config.notFoundMessage;
@@ -168,7 +173,7 @@ export default function JoinClub({
         setName(typeof body.name === "string" ? body.name : "");
         return setStep("name");
       }
-      window.location.assign(body.next ?? landingPath);
+      window.location.assign(returnTo ?? body.next ?? landingPath);
     } catch {
       setError(message(null));
     } finally {
@@ -196,12 +201,12 @@ export default function JoinClub({
         if (body.error === "longboard_account") return setStep("longboard");
         return setError(message(body.error));
       }
-      if (typeof body.next === "string") nextRef.current = body.next;
+      if (typeof body.next === "string") nextRef.current = returnTo ?? body.next;
       if (body.needsName) {
         if (typeof body.name === "string" && body.name) setName(body.name);
         return setStep("name");
       }
-      window.location.assign(body.next ?? landingPath);
+      window.location.assign(returnTo ?? body.next ?? landingPath);
     } catch {
       setError(message(null));
     } finally {

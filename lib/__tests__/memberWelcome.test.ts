@@ -20,8 +20,11 @@ import {
   retryUpgradeEmails,
   welcomeTokenHash,
   welcomeTokenState,
+  welcomePs,
+  promoUnsubscribeLinks,
   type Mail,
 } from "@/lib/members/welcome";
+import { promoUnsubscribeToken, unsubscribeFromPromos, verifyPromoUnsubscribeToken } from "@/lib/members/promoUnsubscribe";
 
 // #390: the welcome email's tokens, sends and retries, on memory.
 let clock = new Date("2026-11-08T15:00:00Z");
@@ -35,7 +38,8 @@ const mailer = vi.fn(async (mail: Mail) => {
   outbox.push(mail);
   return { ok: true };
 });
-const deps = () => ({ mailer, now: () => clock });
+const UNSUB_SECRET = "synthetic_unsubscribe_secret_never_real";
+const deps = () => ({ mailer, now: () => clock, unsubscribeSecret: UNSUB_SECRET });
 
 /** A buyer with the club's entitlements, bought `ago` ms before the clock. */
 async function buyer(email = "bea@example.test", ago = 60_000, sessionId = "cs_test_welcome1234567") {
@@ -129,13 +133,13 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
     "- The $5,000 Project. Follow along as I trade $5,000 of my own money. The wins, the losses, the mistakes. All of it. We get started January 10.",
     "- January 30–31 Online Trading Workshop. I’ll spend two days teaching you my trading systems and giving you a first look at some new ones I’m working on. If you can’t make it, you’ll get the recording. More details coming January 10.",
   ].join("\n");
+  // Liz's final Inner Circle list (12-18, copy/liz-email02-1218.md): six items, no brokerage item.
   const icList = [
-    "- Integrated Brokerage Trading. Connect a supported brokerage account and place trades directly from alerts inside the Booker App.",
-    "- Two-Day Live Trading Conference. Join me on December 4–5, 2027, for an entire weekend dedicated to becoming a better trader.",
-    "- Monthly Members-Only Q&A. Bring me your personal trading questions.",
-    "- Monthly Trading Masterclass. We’ll dig into a specific trading strategy together every month.",
-    "- Big Trades Monthly Newsletter. Follow my research into stocks with the potential for significant moves.",
-    "- Live Conference Streaming. Join us from anywhere in the world.",
+    "- Monthly Trading Masterclasses. Each month, I’ll take you deeper into my trading strategies, beginning with our January 30–31 online workshop. More details coming January 10.",
+    "- Monthly Members-Only Q&A. Bring your trading questions and let’s talk through them together. Our first session is Saturday, January 16, at 10 AM Eastern. You’ll receive the join link one week before the session.",
+    "- Big Trades Monthly Newsletter. Follow my research into stocks I believe have the potential for significant moves. The first issue arrives January 1.",
+    "- Two-Day Live Trading Conference. Join me in person on December 4–5, 2027, for an entire weekend dedicated to becoming a better trader. More details coming in April.",
+    "- Live Conference Streaming. If you can’t make it in person, you can attend the entire conference online.",
     "- Full Conference Recordings. Revisit every session and learn at your own pace.",
   ].join("\n");
   // Liz's final footer (12-18), the same on all three emails; the risk disclosure is the very last line.
@@ -194,36 +198,37 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
     expect(mail.html).not.toMatch(/[’→–]/); // entities only in the HTML
   });
 
-  it("Email 02 (club + Inner Circle): both lists and its own subject", () => {
+  it("Email 02 (club + Inner Circle): Liz's final copy, both lists and its own subject", () => {
     const mail = welcomeEmail("club", LINK, "Bea Buyer", "inner-circle");
     expect(mail).toMatchObject({ subject: "Welcome to the Booker Stock Club Inner Circle!", fromName: "Rob Booker", tag: "inner-circle-welcome" });
     expect(mail.text).toBe(
       [
         "Hi Bea,",
         "I’m really happy to have you in the Booker Stock Club Inner Circle!",
-        "I’ve got some pretty cool stuff waiting for you inside.",
+        "We’ve got a lot to look forward to together.",
         "Here’s your personal link to get in. No password needed.",
         `Enter the Booker Stock Club: ${LINK}`,
         "Where to get started",
-        "I’d start in the Booker Stock Club room. That’s where I’ll be sharing the stocks I’m watching every trading morning.",
-        `Here’s what you now have access to as an Inner Circle member:\n${icList}`,
+        "I’d start in the Booker Stock Club room inside the Booker App. That’s where I’ll be sharing the stocks I’m watching every trading morning.",
+        "You can also use Integrated Brokerage Trading to connect your TradeZero account directly to the Booker App.",
+        `Your Inner Circle membership\n${icList}`,
         `And here’s everything included in your Booker Stock Club membership:\n${clubList}`,
         "Your Booker Stock Club membership and Inner Circle upgrade are both one-time payments.",
         "No monthly fees. No annual renewal.",
-        "I’m really looking forward to spending some time with you!",
+        "We’re going to have a lot of fun together.",
         "I love the heck out of you,\nRob",
         ...footer(LINK),
       ].join("\n\n"),
     );
     expect(mail.text).not.toContain("for a dollar");
     expect(mail.html).toContain("I&rsquo;m really happy to have you in the <strong>Booker Stock Club Inner Circle!</strong>");
-    expect(mail.html).toContain("<strong>Here&rsquo;s what you now have access to as an Inner Circle member:</strong>");
-    expect(mail.html.indexOf("Integrated Brokerage Trading")).toBeLessThan(mail.html.indexOf("The #1 Stock of the Day"));
+    expect(mail.html).toContain("<strong>Your Inner Circle membership</strong>");
+    expect(mail.html.indexOf("Monthly Trading Masterclasses")).toBeLessThan(mail.html.indexOf("The #1 Stock of the Day"));
     expect(mail.html).toContain(">Booker Stock Club</p>");
     expect(mail.html).toContain(">Inner Circle</p>");
     expect(mail.html).toContain("<strong>Monthly Members-Only Q&amp;A.</strong>");
     expect(mail.html).toContain("December 4&ndash;5, 2027");
-    expect(mail.html).toMatch(/">You&rsquo;re in! Here&rsquo;s where to get started\./);
+    expect(mail.html).toMatch(/">We&rsquo;ve got some pretty cool things planned for 2027\.&zwnj;&nbsp;/);
   });
 
   it("a Rob Booker account (both versions): sign in as always, no one-tap line, no seven-day note", () => {
@@ -244,13 +249,27 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
     }
   });
 
-  it("Email 01's P.S.: after the sign-off, before the footer, a text link (not a button) to the upgrade page", () => {
-    const mail = welcomeEmail("club", LINK, "Bea Buyer", "club", { ps: true });
+  it("Email 01's P.S.: after the sign-off, before the footer, a text link (not a button) to the upgrade page, then the opt-out line", () => {
+    const PERSON = "3f2b6c1e-8a4d-4c7e-9b1a-2d5e6f7a8b9c";
+    const promoUnsubscribe = promoUnsubscribeLinks(PERSON, "s3cret")!;
+    const token = promoUnsubscribeToken(PERSON, "s3cret")!;
+    expect(promoUnsubscribe).toEqual({ url: `https://chat.robbooker.com/members/unsubscribe?t=${token}`, oneClickUrl: `https://chat.robbooker.com/api/members/unsubscribe?t=${token}` });
+    const mail = welcomeEmail("club", LINK, "Bea Buyer", "club", { ps: true, promoUnsubscribe });
     const ps = [
       "P.S. With the Inner Circle, you can join my monthly masterclasses and Q&A sessions, and attend our two-day trading conference.",
       "It\u2019s $99. One time.",
       "Upgrade to the Inner Circle: https://chat.robbooker.com/chat/upgrade?src=email",
+      `Don\u2019t want offers like this? Unsubscribe from promotional emails: ${promoUnsubscribe.url}`,
     ].join("\n\n");
+    // No email address in the opt-out links, only the signed member id.
+    expect(promoUnsubscribe.url).not.toContain("@");
+    expect(mail.html).toContain(`Don&rsquo;t want offers like this? <a href="${promoUnsubscribe.url}" style="color:#53605a">Unsubscribe from promotional emails</a>.</p>`);
+    expect(mail.html.indexOf("Unsubscribe from promotional emails")).toBeGreaterThan(mail.html.indexOf("Upgrade to the Inner Circle"));
+    expect(mail.html.indexOf("Unsubscribe from promotional emails")).toBeLessThan(mail.html.lastIndexOf("<hr"));
+    // RFC 8058 one-click, opting out of promotions only.
+    expect(mail.headers).toEqual({ "List-Unsubscribe": `<${promoUnsubscribe.oneClickUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" });
+    // The fallback access link stays in the footer.
+    expect(mail.text).toContain(`If the button doesn\u2019t work, copy this address into your browser: ${LINK}`);
     expect(mail.text).toContain(`I love the heck out of you,\nRob\n\n${ps}\n\n---\n\n`);
     expect(mail.html).toContain('<a href="https://chat.robbooker.com/chat/upgrade?src=email" style="color:#9b2c26"><strong>Upgrade to the Inner Circle &rarr;</strong></a>');
     expect(mail.html).toContain("masterclasses and Q&amp;A sessions");
@@ -258,31 +277,45 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
     expect(mail.html.match(/background:#9b2c26;color:#ffffff/g)).toHaveLength(1); // still one burgundy button
     expect(mail.html.indexOf("Upgrade to the Inner Circle")).toBeGreaterThan(mail.html.indexOf("I love the heck out of you"));
     expect(mail.html.indexOf("Upgrade to the Inner Circle")).toBeLessThan(mail.html.lastIndexOf("<hr"));
-    // Off by default, and never on Email 02.
-    expect(welcomeEmail("club", LINK, "Bea Buyer").text).not.toContain("P.S.");
-    expect(welcomeEmail("club", LINK, "Bea Buyer", "inner-circle", { ps: true }).text).not.toContain("P.S.");
+    // Not asked for, never on Email 02, and never without its opt-out link.
+    for (const other of [
+      welcomeEmail("club", LINK, "Bea Buyer"),
+      welcomeEmail("club", LINK, "Bea Buyer", "inner-circle", { ps: true, promoUnsubscribe }),
+      welcomeEmail("club", LINK, "Bea Buyer", "club", { ps: true }),
+      welcomeEmail("club", LINK, "Bea Buyer", "club", { ps: true, promoUnsubscribe: null }),
+    ]) {
+      expect(other.text).not.toContain("P.S.");
+      expect(other.text).not.toContain("Unsubscribe from promotional emails");
+      expect(other.headers).toBeUndefined();
+    }
   });
 
-  it("Email 03 (the upgrade): Liz's words, her subject and preview, the shared footer", () => {
+  it("Email 03 (the upgrade): Liz's final words (12-18), her subject and preview, the shared footer", () => {
     const mail = upgradeEmail("club", LINK, "Bea Buyer");
-    expect(mail).toMatchObject({ subject: "Welcome to the Inner Circle!", fromName: "Rob Booker", tag: "inner-circle-upgrade" });
+    expect(mail).toMatchObject({ subject: "You\u2019re in the Inner Circle!", fromName: "Rob Booker", tag: "inner-circle-upgrade" });
     expect(mail.text).toBe(
       [
         "Hi Bea,",
-        "I\u2019m really happy to have you in the Booker Stock Club Inner Circle!",
-        "Here\u2019s your personal link to get in.",
+        "I\u2019m really happy you\u2019ve decided to join me in the Inner Circle!",
+        "We\u2019ve got some pretty cool things planned for 2027.",
+        "Here\u2019s your personal link to get back into the Booker App. No password needed.",
         `Enter the Booker Stock Club: ${LINK}`,
-        `Here\u2019s what you now have access to as an Inner Circle member:\n${icList}`,
-        "And of course, you still have everything that comes with your Booker Stock Club membership.",
-        "Your Inner Circle upgrade is a one-time payment. No monthly fees. No annual renewal.",
-        "We\u2019re going to have a lot of fun together!",
+        `Your Inner Circle membership\n${icList}`, // the same list as Email 02
+        "If you haven\u2019t connected your TradeZero account yet, you can do that through the Trading Desk inside the Booker App.",
+        "And, of course, you still have everything that comes with your Booker Stock Club membership.",
+        "Your Inner Circle upgrade is a one-time payment.",
+        "No monthly fees. No annual renewal.",
+        "We\u2019re going to have a lot of fun together.",
         "I love the heck out of you,\nRob",
         ...footer(LINK),
       ].join("\n\n"),
     );
-    expect(mail.html).toMatch(/">I&rsquo;ve got some more cool stuff for you\.&zwnj;&nbsp;/);
+    expect(mail.html).toMatch(/">Here are a few dates to put on your calendar\.&zwnj;&nbsp;/);
     expect(mail.html).toContain(">Enter the Booker Stock Club &rarr;</a>");
-    expect(mail.html).toContain("<strong>Here&rsquo;s what you now have access to as an Inner Circle member:</strong>");
+    expect(mail.html).toContain("I&rsquo;m really happy you&rsquo;ve decided to join me in the <strong>Inner Circle!</strong>");
+    expect(mail.html).toContain("<strong>Your Inner Circle membership</strong>");
+    expect(mail.html).toContain(">Inner Circle</p>");
+    expect(mail.text).not.toContain("P.S.");
     const lb = upgradeEmail("longboard", "https://chat.robbooker.com/login?next=%2Fchat%3Froom%3Dclub", null);
     expect(lb.tag).toBe("inner-circle-upgrade-longboard");
     expect(lb.text.startsWith("Hi there,\n\n")).toBe(true);
@@ -331,17 +364,62 @@ describe("sending", () => {
     expect(await welcomeVersionFor(w.store, "ic@example.test")).toBe("inner-circle");
     expect(await welcomeVersionFor(w.store, "bea@example.test")).toBe("club");
   });
-  it("Email 01 carries the Inner Circle P.S., except for someone who unsubscribed from the webinar emails", async () => {
+  it("Email 01 carries the Inner Circle P.S. (on by default), except for someone who unsubscribed from the webinar emails or from member promotions", async () => {
+    expect(WELCOME_PS_ON).toBe(true);
     const bea = await buyer();
     const cy = await buyer("cy@example.test", 60_000, "cs_test_welcomeCy12345678");
+    const di = await buyer("di@example.test", 60_000, "cs_test_welcomeDi12345678");
     w.optedOut.add("cy@example.test");
-    // The P.S. is held for now (WELCOME_PS_ON); this is how it behaves once switched on.
-    await deliverWelcome(w.store, bea.id, "first", { ...deps(), psOn: true });
-    await deliverWelcome(w.store, cy.id, "first", { ...deps(), psOn: true });
-    expect(outbox.map((mail) => [mail.to, mail.text.includes("P.S. With the Inner Circle"), mail.text.includes("/chat/upgrade?src=email")])).toEqual([
-      ["bea@example.test", true, true],
-      ["cy@example.test", false, false],
+    di.promo_opted_out_at = clock.toISOString();
+    await deliverWelcome(w.store, bea.id, "first", deps());
+    await deliverWelcome(w.store, cy.id, "first", deps());
+    await deliverWelcome(w.store, di.id, "first", deps());
+    expect(outbox.map((mail) => [mail.to, mail.text.includes("P.S. With the Inner Circle"), mail.text.includes("/chat/upgrade?src=email"), mail.text.includes("Unsubscribe from promotional emails")])).toEqual([
+      ["bea@example.test", true, true, true],
+      ["cy@example.test", false, false, false],
+      ["di@example.test", false, false, false],
     ]);
+    // Bea's opt-out link names her member record, signed.
+    const link = outbox[0].text.match(/\/members\/unsubscribe\?t=([^\s]+)/)?.[1];
+    expect(verifyPromoUnsubscribeToken(decodeURIComponent(link ?? ""), UNSUB_SECRET)).toBe(bea.id);
+    expect(outbox[0].headers?.["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
+  });
+  it("never to someone who already holds the Inner Circle (Email 02 instead, no P.S.), and never with the P.S. switched off", async () => {
+    const both = await buyer("ic@example.test", 60_000, "cs_test_welcomeIc12345678");
+    await mem.store.insertEntitlement({
+      person_id: both.id, entitlement_key: "bsc-inner-circle", product_key: "bsc-inner-circle", purchase_id: null,
+      starts_at: new Date(clock.getTime() - 86_400_000).toISOString(), ends_at: null, granted_by: "admin", granted_by_user: null, note: "bought earlier",
+      revoked_at: null, revoked_by: null, revoked_by_user: null, revoked_reason: null,
+    });
+    let reads = 0;
+    w.store.promoOptedOut = async () => {
+      reads++;
+      return false;
+    };
+    expect(await welcomePs(w.store, "ic@example.test", "inner-circle", true)).toBe(false);
+    expect(await deliverWelcome(w.store, both.id, "first", deps())).toBe("sent");
+    expect(outbox[0].subject).toBe("Welcome to the Booker Stock Club Inner Circle!");
+    expect(outbox[0].text).not.toContain("P.S.");
+    expect(outbox[0].text).not.toContain("/chat/upgrade");
+    expect(outbox[0].headers).toBeUndefined();
+    const bea = await buyer();
+    expect(await deliverWelcome(w.store, bea.id, "first", { ...deps(), psOn: false })).toBe("sent");
+    expect(outbox[1].text).not.toContain("P.S.");
+    expect(reads).toBe(0); // neither even reads the opt-out
+  });
+  it("no opt-out link (server secret missing): the P.S. is left out and it is logged", async () => {
+    const bea = await buyer();
+    const saved = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await deliverWelcome(w.store, bea.id, "first", { mailer, now: () => clock })).toBe("sent");
+    } finally {
+      if (saved !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = saved;
+    }
+    expect(outbox[0].text).not.toContain("P.S.");
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("P.S. left out"));
+    error.mockRestore();
   });
   it("Email 03 goes once per upgrade purchase, with a working one-tap link to the member's own email", async () => {
     const bea = await buyer();
@@ -349,7 +427,7 @@ describe("sending", () => {
     expect(await deliverUpgradeEmail(w.store, purchase.id, deps())).toBe("sent");
     expect(await deliverUpgradeEmail(w.store, purchase.id, deps())).toBe("skipped");
     expect(outbox).toHaveLength(1);
-    expect(outbox[0]).toMatchObject({ to: "bea@example.test", subject: "Welcome to the Inner Circle!", fromName: "Rob Booker" });
+    expect(outbox[0]).toMatchObject({ to: "bea@example.test", subject: "You\u2019re in the Inner Circle!", fromName: "Rob Booker" });
     const token = linkToken(outbox[0])!;
     expect((await welcomeTokenState(w.store, token, clock)).state).toBe("ready");
     expect(mem.purchases.find((p) => p.id === purchase.id)).toMatchObject({ upgrade_email_status: "sent" });
@@ -364,20 +442,18 @@ describe("sending", () => {
     expect(error).toHaveBeenCalledWith(expect.stringContaining("upgrade email"));
     error.mockRestore();
   });
-  it("while the P.S. is held (the default), no Email 01 carries it and the opt-out isn't even read", async () => {
-    expect(WELCOME_PS_ON).toBe(false);
+  it("a promotional opt-out never stops transactional emails: the welcome, a new link and Email 03 still go", async () => {
     const bea = await buyer();
-    let reads = 0;
-    w.store.promoOptedOut = async () => {
-      reads++;
-      return false;
-    };
+    bea.promo_opted_out_at = clock.toISOString();
     expect(await deliverWelcome(w.store, bea.id, "first", deps())).toBe("sent");
-    expect(outbox).toHaveLength(1);
-    expect(outbox[0].subject).toBe("Welcome to the Booker Stock Club!");
-    expect(outbox[0].text).not.toContain("P.S.");
-    expect(outbox[0].text).not.toContain("/chat/upgrade");
-    expect(reads).toBe(0);
+    expect(await deliverWelcome(w.store, bea.id, "admin", deps())).toBe("sent");
+    const purchase = await mem.store.insertPurchase({ ...mem.purchases[0], id: undefined, stripe_checkout_session_id: "cs_test_upgradeOptOut12", product_key: "bsc-inner-circle" } as never);
+    expect(await deliverUpgradeEmail(w.store, purchase.id, deps())).toBe("sent");
+    expect(outbox.map((mail) => [mail.subject, mail.text.includes("P.S.")])).toEqual([
+      ["Welcome to the Booker Stock Club!", false],
+      ["Welcome to the Booker Stock Club!", false],
+      ["You\u2019re in the Inner Circle!", false],
+    ]);
   });
   it("an opt-out read that fails never breaks Email 01: the P.S. is left out and it is logged", async () => {
     const bea = await buyer();
@@ -402,7 +478,7 @@ describe("sending", () => {
     expect(await retryUpgradeEmails(w.store, 5, deps())).toEqual(["sent"]);
     expect(await retryUpgradeEmails(w.store, 5, deps())).toEqual([]);
     expect(outbox).toHaveLength(1);
-    expect(outbox[0]).toMatchObject({ subject: "Welcome to the Inner Circle!", idempotencyKey: `inner-circle-upgrade-${purchase.id}` });
+    expect(outbox[0]).toMatchObject({ subject: "You\u2019re in the Inner Circle!", idempotencyKey: `inner-circle-upgrade-${purchase.id}` });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("stuck in pending"));
     expect(mem.purchases.find((p) => p.id === purchase.id)).toMatchObject({ upgrade_email_status: "sent" });
     warn.mockRestore();
@@ -477,5 +553,33 @@ describe("thank-you page sign-in by checkout session", () => {
     await buyer("lb@example.test", 1000, "cs_test_lbsession123456");
     w.longboard.add("lb@example.test");
     expect(await checkoutSignIn(w.store, "cs_test_lbsession123456", clock)).toEqual({ ok: false, reason: "longboard_account" });
+  });
+});
+
+describe("the promotional opt-out link (Liz, 12-18)", () => {
+  const PERSON = "3f2b6c1e-8a4d-4c7e-9b1a-2d5e6f7a8b9c";
+  it("signs only the member id; anything altered, foreign or unsigned is refused", () => {
+    const token = promoUnsubscribeToken(PERSON, "s3cret")!;
+    expect(token.startsWith(`${PERSON}.`)).toBe(true);
+    expect(verifyPromoUnsubscribeToken(token, "s3cret")).toBe(PERSON);
+    expect(verifyPromoUnsubscribeToken(token, "other")).toBeNull();
+    const other = "00000000-0000-4000-8000-000000000000";
+    for (const bad of [`${other}.${token.split(".")[1]}`, `${PERSON}.${"A".repeat(43)}`, PERSON, "", null, 42, `${token}x`, "x".repeat(200)]) {
+      expect(verifyPromoUnsubscribeToken(bad, "s3cret")).toBeNull();
+    }
+    expect(promoUnsubscribeToken(PERSON, undefined)).toBeNull();
+    expect(promoUnsubscribeToken("not-a-uuid", "s3cret")).toBeNull();
+  });
+  it("records the opt-out once, says done again, refuses a bad link, and answers 503 when it can't write", async () => {
+    const token = promoUnsubscribeToken(PERSON, "s3cret")!;
+    const marked: string[] = [];
+    const store = { markOptedOut: async (id: string) => (marked.push(id), marked.length === 1 ? ("unsubscribed" as const) : ("already" as const)) };
+    expect(await unsubscribeFromPromos(token, { store, secret: "s3cret" })).toEqual({ status: 200, body: { ok: true } });
+    expect(await unsubscribeFromPromos(token, { store, secret: "s3cret" })).toEqual({ status: 200, body: { ok: true } });
+    expect(marked).toEqual([PERSON, PERSON]);
+    expect(await unsubscribeFromPromos("nope", { store, secret: "s3cret" })).toEqual({ status: 400, body: { ok: false, error: "invalid_link" } });
+    expect(await unsubscribeFromPromos(token, { store: { markOptedOut: async () => "not_found" as const }, secret: "s3cret" })).toEqual({ status: 400, body: { ok: false, error: "invalid_link" } });
+    expect(await unsubscribeFromPromos(token, { store: { markOptedOut: async () => { throw new Error("db"); } }, secret: "s3cret" })).toEqual({ status: 503, body: { ok: false, error: "unavailable" } });
+    expect(await unsubscribeFromPromos(token, { store: null, secret: "s3cret" })).toEqual({ status: 503, body: { ok: false, error: "unavailable" } });
   });
 });

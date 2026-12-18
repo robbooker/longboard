@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { parseJoinNext } from "@/lib/members/doors";
 import { CLUB_PAYMENT_LINK, UPGRADE_PAYMENT_LINK, parseUpgradeRef, parseUpgradeSource, upgradeBuyUrl, upgradeReference, upgradeView } from "@/lib/members/upgrade";
 
 // The Inner Circle upgrade page's decision and its Stripe reference (Liz, 12-18).
@@ -19,8 +20,19 @@ describe("the upgrade page's decision", () => {
     expect(upgradeView({ signedIn: true, keys: ["gainers"], personId: PERSON, source: "app" })).toEqual({ state: "join_first", joinUrl: CLUB_PAYMENT_LINK });
     expect(upgradeView({ signedIn: true, keys: CLUB, personId: null, source: "app" })).toEqual({ state: "join_first", joinUrl: CLUB_PAYMENT_LINK });
   });
-  it("signed out: sign in, and a Rob Booker account comes back to the page with its source", () => {
-    expect(upgradeView({ signedIn: false, keys: [], personId: null, source: "email" })).toEqual({ state: "sign_in", signInUrl: "/login?next=%2Fchat%2Fupgrade%3Fsrc%3Demail" });
+  it("signed out: sign in, and both an email-code sign-in and a Rob Booker account come back to the page with its source", () => {
+    expect(upgradeView({ signedIn: false, keys: [], personId: null, source: "email" })).toEqual({
+      state: "sign_in",
+      signInUrl: "/login?next=%2Fchat%2Fupgrade%3Fsrc%3Demail",
+      emailSignInUrl: "/join/club?next=%2Fchat%2Fupgrade%3Fsrc%3Demail",
+    });
+    expect(upgradeView({ signedIn: false, keys: [], personId: null, source: "app" })).toMatchObject({ emailSignInUrl: "/join/club?next=%2Fchat%2Fupgrade%3Fsrc%3Dapp" });
+    // What the club door reads back from those links is exactly the allow-listed page.
+    for (const source of ["app", "email"] as const) {
+      const view = upgradeView({ signedIn: false, keys: [], personId: null, source });
+      if (view.state !== "sign_in") throw new Error("sign_in expected");
+      expect(parseJoinNext(new URL(view.emailSignInUrl, "https://chat.robbooker.com").searchParams.get("next"))).toBe(`/chat/upgrade?src=${source}`);
+    }
   });
   it("?src= takes only 'email'; anything else is 'app'", () => {
     expect(parseUpgradeSource("email")).toBe("email");
@@ -34,5 +46,39 @@ describe("the upgrade reference", () => {
     expect(parseUpgradeRef(` ICUP_${PERSON.toUpperCase()}_EMAIL `)).toEqual({ personId: PERSON, source: "email" });
     for (const value of [PERSON, `icup_${PERSON}_checkout`, `icup_${PERSON}`, `icup_not-a-uuid_app`, `icup_${PERSON}_app_x`, null, 42]) expect(parseUpgradeRef(value)).toBeNull();
     expect(upgradeReference(PERSON, "email").length).toBeLessThanOrEqual(200); // Stripe's limit
+  });
+});
+
+describe("the club door's return page (?next=)", () => {
+  it("takes only the upgrade page with src=app or src=email, as exact strings", () => {
+    expect(parseJoinNext("/chat/upgrade?src=email")).toBe("/chat/upgrade?src=email");
+    expect(parseJoinNext("/chat/upgrade?src=app")).toBe("/chat/upgrade?src=app");
+  });
+  it("refuses off-site, absolute, scheme, protocol-relative, encoded and look-alike values", () => {
+    for (const bad of [
+      "https://evil.example/chat/upgrade?src=email",
+      "http://chat.robbooker.com/chat/upgrade?src=email",
+      "//evil.example/chat/upgrade?src=email",
+      "/\\evil.example/chat/upgrade?src=email",
+      "\\\\evil.example",
+      "javascript:alert(1)",
+      "/chat/upgrade",
+      "/chat/upgrade?src=checkout",
+      "/chat/upgrade?src=email&next=https://evil.example",
+      "/chat/upgrade?src=email#x",
+      "/chat/upgrade/?src=email",
+      "/chat/upgrade?src=EMAIL",
+      " /chat/upgrade?src=email",
+      "%2Fchat%2Fupgrade%3Fsrc%3Demail",
+      "/chat?room=club",
+      "/admin/members",
+      "",
+      null,
+      undefined,
+      ["/chat/upgrade?src=email"],
+      42,
+    ]) {
+      expect(parseJoinNext(bad)).toBeNull();
+    }
   });
 });
