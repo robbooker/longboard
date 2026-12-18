@@ -32,8 +32,15 @@ const MEDIA = /\.(png|jpe?g|webp|avif|gif|vtt)$/i;
 // Each rule: which changed files it covers, why that is safe, and the browser tests to run for it.
 // First match wins. A file no rule covers sends the whole PR to the FULL lane.
 const RULES = [
-  { name: 'docs', match: f => f.startsWith('docs/') || (/\.md$/i.test(f) && !f.startsWith('content/') && !f.startsWith('public/')),
+  { name: "What's New pictures", match: f => f.startsWith('docs/whats-new/'),
+    why: "pictures and captions for What's New notes; the test posts a set of them", tests: ['chat-whats-new-pictures'], anyStatus: true },
+  // Not under lib/ (lib/clarity/COMMUNICATION_STANDARDS.md is read while the site runs) and not
+  // docs/strategies/: no rule covers those, so they go FULL.
+  { name: 'docs', match: f => !f.startsWith('lib/') && !f.startsWith('docs/strategies/')
+      && (f.startsWith('docs/') || (/\.md$/i.test(f) && !f.startsWith('content/') && !f.startsWith('public/'))),
     why: 'docs and markdown are not part of the running site', tests: [], anyStatus: true },
+  { name: 'crossword example', match: f => f === 'lib/__tests__/fixtures/crossword-example.json',
+    why: 'the puzzle the crossword browser test loads', tests: ['chat-crossword'] },
   { name: 'unit tests', match: f => /^lib\/(.+\/)?__tests__\//.test(f),
     why: 'vitest files; "Chat release checks" runs them', tests: [] },
   { name: 'briefing captions and media list', match: f => f.startsWith('public/captions/') && MEDIA.test(f) || f === 'lib/webinar/secondPaycheckMedia.ts',
@@ -42,7 +49,10 @@ const RULES = [
     why: 'pictures on the webinar pages', tests: ['chat-webinar-followups'] },
   { name: 'TV episode list', match: f => f.startsWith('content/tv/'),
     why: 'episode data for the TV pages', tests: ['chat-tv-home'] },
-  { name: 'content', match: f => f.startsWith('content/'),
+  { name: 'chat guide', match: f => f === 'content/chat-guide.md',
+    why: 'the guide the FAQ answers are drafted from', tests: ['chat-faq'] },
+  // Only written files: content/*.ts is code the site imports, so it goes FULL.
+  { name: 'content', match: f => f.startsWith('content/') && /\.mdx?$/i.test(f),
     why: 'essays and other written content; the build in "Chat release checks" compiles it', tests: [] },
   { name: 'pictures', match: f => /^public\/(images|og)\//.test(f) && MEDIA.test(f),
     why: 'pictures no browser test looks at', tests: [] },
