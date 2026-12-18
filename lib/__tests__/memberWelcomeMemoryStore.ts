@@ -47,6 +47,9 @@ export function memoryWelcomeStore(mem: ReturnType<typeof memoryMemberStore>, op
     async hasAccess(email) {
       return mem.activeKeys(email, now()).length > 0;
     },
+    async accessKeys(email) {
+      return mem.activeKeys(email, now());
+    },
     async isLongboardEmail(email) {
       return longboard.has(email);
     },

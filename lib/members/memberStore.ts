@@ -118,6 +118,20 @@ export function supabaseMemberStore(db: SupabaseClient): MemberStore {
       fail("purchase_update", error);
       return data as MemberPurchase;
     },
+    async purchaseById(id) {
+      const { data, error } = await db.from("member_purchases").select("*").eq("id", id).maybeSingle();
+      fail("purchase_read", error);
+      return (data as MemberPurchase) ?? null;
+    },
+    async addonPurchases(parentId) {
+      const { data, error } = await db
+        .from("member_purchases")
+        .select("*")
+        .eq("parent_purchase_id", parentId)
+        .order("created_at", { ascending: true });
+      fail("purchase_read", error);
+      return (data ?? []) as MemberPurchase[];
+    },
     async productForStripeIds(ids) {
       if (!ids.length) return null;
       const { data, error } = await db

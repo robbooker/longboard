@@ -41,7 +41,7 @@ import { POST as checkoutSession } from "@/app/api/members/join/session/route";
 import { GET as status } from "@/app/api/members/join/status/route";
 import { POST as adminResend } from "@/app/api/admin/members/welcome/route";
 import WelcomePage from "@/app/join/club/welcome/page";
-import { welcomeTokenHash } from "@/lib/members/welcome";
+import { hasInnerCircle, welcomeTokenHash } from "@/lib/members/welcome";
 
 const SECRET = "whsec_synthetic_welcome_test_secret_never_real";
 const DAY = 86400;
@@ -133,6 +133,17 @@ describe("the webhook's welcome", () => {
     await deliver(event("checkout.session.async_payment_succeeded", checkout()));
     expect(outbox).toHaveLength(1);
     expect(m.w.tokens).toHaveLength(1);
+  });
+  it("the club with the BSC Inner Circle add-on: still one welcome, and the welcome can tell", async () => {
+    m.api = { ...fakeApi(), lineItems: vi.fn(async () => [{ priceId: "price_1UnuYfHlkIPey37seHhHzE46", productId: "prod_test_ic", amount: 9900 }, { priceId: "price_club_monthly", productId: "prod_club", amount: 100 }]) };
+    const paid = event("checkout.session.completed", checkout({ mode: "payment", subscription: null, payment_intent: "pi_test_bea", amount_total: 10000 }));
+    expect((await deliver(paid)).body.outcome).toBe("granted:paid addons:bsc-inner-circle=granted:paid");
+    expect(m.mem.purchases).toHaveLength(2);
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0]).toMatchObject({ to: ["bea@example.test"], subject: "Welcome to the Booker Stock Club!" });
+    expect(await hasInnerCircle(m.w.store, "bea@example.test")).toBe(true);
+    await deliver(event("checkout.session.completed", checkout({ mode: "payment", subscription: null, payment_intent: "pi_test_bea", amount_total: 10000 })));
+    expect(outbox).toHaveLength(1);
   });
   it("a failed send doesn't fail the webhook; a later webhook retries it once", async () => {
     resendStatus = 500;

@@ -31,6 +31,7 @@ const ACCESS_LABELS: Record<string, string> = {
   ic: "IC Short Sellers",
   "ss-mastermind": "SS Mastermind rooms",
   "public-webinar": "Public Webinar",
+  "bsc-inner-circle": "BSC Inner Circle",
 };
 
 const PRODUCT_LABELS: Record<string, string> = {
@@ -38,6 +39,7 @@ const PRODUCT_LABELS: Record<string, string> = {
   rockwell: "Rockwell Team",
   ic: "IC Short Sellers",
   "public-webinar": "Public Webinar",
+  "bsc-inner-circle": "BSC Inner Circle",
 };
 
 const ROOM_FULL_LABELS = new Map<ChatRoom, string>(CHAT_ROOMS.map((r) => [r.slug, r.label]));

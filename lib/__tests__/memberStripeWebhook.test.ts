@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Stripe from "stripe";
 import { memoryMemberStore } from "./memberMemoryStore";
-import { GRACE_MS, parseProductMap, purchaseAccess } from "@/lib/members/stripeEvents";
+import { GRACE_MS, handleStripeEvent, parseProductMap, purchaseAccess } from "@/lib/members/stripeEvents";
 import type { StripeApi } from "@/lib/members/stripeEvents";
 
 // #384: the Stripe webhook end to end on memory: real Stripe signatures (generateTestHeaderString),
@@ -312,6 +312,120 @@ describe("charge.refunded", () => {
   });
   it("a refund for something we never sold is recorded and ignored", async () => {
     expect((await deliver(event("charge.refunded", { id: "ch_3", object: "charge", payment_intent: "pi_elsewhere", amount: 100, amount_refunded: 100, refunded: true }))).body.outcome).toBe("unknown_purchase");
+  });
+});
+
+describe("BSC Inner Circle add-on on the club checkout", () => {
+  const IC_PRICE = "price_1UnuYfHlkIPey37seHhHzE46";
+  const club = { priceId: "price_club_monthly", productId: "prod_club", amount: 100 };
+  const ic = { priceId: IC_PRICE, productId: "prod_test_ic", amount: 9900 };
+  const both = (over: Record<string, unknown> = {}) => checkout({ id: "cs_test_bothItems1234567", amount_total: 10000, payment_intent: "pi_test_both", ...over });
+  const main = () => m.mem.purchases.find((p) => !p.parent_purchase_id)!;
+  const addon = () => m.mem.purchases.find((p) => p.parent_purchase_id)!;
+  const ALL = ["bsc-inner-circle", "club-room", "gainers", "reader"];
+
+  it("club only: one purchase, exactly as before", async () => {
+    m.api = fakeApi({ lineItems: vi.fn(async () => [club]) });
+    expect((await deliver(event("checkout.session.completed", checkout({ amount_total: 100 }))))).toMatchObject({ status: 200, body: { status: "processed", outcome: "granted:paid" } });
+    expect(m.mem.purchases).toEqual([expect.objectContaining({ product_key: "booker-stock-club", amount: 100, stripe_price_id: "price_club_monthly" })]);
+    expect(m.mem.purchases[0].parent_purchase_id ?? null).toBeNull();
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual(["club-room", "gainers", "reader"]);
+  });
+
+  it("club + Inner Circle: two purchases, each with its own amount, both entitlements, one person to welcome", async () => {
+    m.api = fakeApi({ lineItems: vi.fn(async () => [club, ic]) });
+    expect((await deliver(event("checkout.session.completed", both()))).body.outcome).toBe("granted:paid addons:bsc-inner-circle=granted:paid");
+    expect(m.mem.purchases).toHaveLength(2);
+    expect(main()).toMatchObject({ product_key: "booker-stock-club", kind: "one_time", status: "paid", amount: 100, stripe_checkout_session_id: "cs_test_bothItems1234567", stripe_price_id: "price_club_monthly", stripe_payment_intent_id: "pi_test_both" });
+    expect(addon()).toMatchObject({ product_key: "bsc-inner-circle", kind: "one_time", status: "paid", amount: 9900, currency: "usd", parent_purchase_id: main().id, person_id: main().person_id, stripe_checkout_session_id: null, stripe_price_id: IC_PRICE, stripe_payment_intent_id: "pi_test_both" });
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual(ALL);
+    expect(m.mem.entitlements.find((e) => e.entitlement_key === "bsc-inner-circle")).toMatchObject({ product_key: "bsc-inner-circle", purchase_id: addon().id, ends_at: null });
+    // The welcome step gets the buyer once, not once per purchase row.
+    m.mem = memoryMemberStore();
+    const granted = new Set<string>();
+    await handleStripeEvent(event("checkout.session.completed", both()), { store: m.mem.store, api: m.api as StripeApi, granted });
+    expect(granted.size).toBe(1);
+    expect([...granted]).toEqual([m.mem.people[0].id]);
+  });
+
+  it("Inner Circle listed first: the club is still the main purchase", async () => {
+    m.api = fakeApi({ lineItems: vi.fn(async () => [ic, club]) });
+    expect((await deliver(event("checkout.session.completed", both()))).body.outcome).toBe("granted:paid addons:bsc-inner-circle=granted:paid");
+    expect(main()).toMatchObject({ product_key: "booker-stock-club", stripe_price_id: "price_club_monthly", amount: 100 });
+    expect(addon()).toMatchObject({ product_key: "bsc-inner-circle", amount: 9900 });
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual(ALL);
+  });
+
+  it("a resent or repeated event records nothing twice", async () => {
+    m.api = fakeApi({ lineItems: vi.fn(async () => [club, ic]) });
+    const payload = event("checkout.session.completed", both());
+    await deliver(payload);
+    expect((await deliver(payload)).body.status).toBe("duplicate");
+    // The same session again under new event ids (async_payment_succeeded, a second completed).
+    await deliver(event("checkout.session.async_payment_succeeded", both()));
+    await deliver(event("checkout.session.completed", both()));
+    expect(m.mem.purchases).toHaveLength(2);
+    expect(m.mem.entitlements).toHaveLength(4);
+    expect(addon().event_ids).toHaveLength(3);
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual(ALL);
+  });
+
+  it("a full refund of the payment ends both", async () => {
+    m.api = fakeApi({ lineItems: vi.fn(async () => [club, ic]) });
+    await deliver(event("checkout.session.completed", both()));
+    const charge = { id: "ch_both", object: "charge", payment_intent: "pi_test_both", amount: 10000, amount_refunded: 10000, refunded: true };
+    expect((await deliver(event("charge.refunded", charge))).body.outcome).toBe("revoked:refunded");
+    expect(main()).toMatchObject({ refunded: true, status: "refunded", refunded_amount: 100 });
+    expect(addon()).toMatchObject({ refunded: true, status: "refunded", refunded_amount: 9900 });
+    expect(m.mem.entitlements.every((e) => e.revoked_by === "stripe" && e.revoked_reason === "refunded")).toBe(true);
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual([]);
+    // A late resend of the checkout doesn't bring either back.
+    await deliver(event("checkout.session.completed", both()));
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual([]);
+    expect(m.mem.purchases).toHaveLength(2);
+  });
+
+  it("refunding only the $99 ends the Inner Circle and keeps the club; the rest later ends the club too", async () => {
+    m.api = fakeApi({ lineItems: vi.fn(async () => [club, ic]) });
+    await deliver(event("checkout.session.completed", both()));
+    const charge = { id: "ch_both", object: "charge", payment_intent: "pi_test_both", amount: 10000, amount_refunded: 9900, refunded: false };
+    expect((await deliver(event("charge.refunded", charge))).body.outcome).toBe("partial_refund addons:bsc-inner-circle=revoked:refunded");
+    expect(addon()).toMatchObject({ refunded: true, status: "refunded", refunded_amount: 9900 });
+    expect(main()).toMatchObject({ refunded: false, status: "paid", refunded_amount: 0 });
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual(["club-room", "gainers", "reader"]);
+    expect((await deliver(event("charge.refunded", { ...charge, amount_refunded: 10000, refunded: true }))).body.outcome).toBe("revoked:refunded");
+    expect(main()).toMatchObject({ refunded: true, status: "refunded", refunded_amount: 100 });
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual([]);
+  });
+
+  it("refunding only the $1 is a partial refund on the club row: both keep access, as before", async () => {
+    m.api = fakeApi({ lineItems: vi.fn(async () => [club, ic]) });
+    await deliver(event("checkout.session.completed", both()));
+    const charge = { id: "ch_both", object: "charge", payment_intent: "pi_test_both", amount: 10000, amount_refunded: 100, refunded: false };
+    expect((await deliver(event("charge.refunded", charge))).body.outcome).toBe("partial_refund");
+    expect(main()).toMatchObject({ refunded: false, refunded_amount: 100 });
+    expect(addon()).toMatchObject({ refunded: false, refunded_amount: 0, status: "paid" });
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual(ALL);
+  });
+
+  it("can't read the line items of a checkout over $1: fails so Stripe retries, and the retry records both", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    m.api = fakeApi({ lineItems: vi.fn(async () => { throw new Error("stripe unreachable"); }) });
+    const payload = event("checkout.session.completed", both());
+    expect(await deliver(payload)).toMatchObject({ status: 500, body: { error: "processing_failed" } });
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("line items unreadable"));
+    expect(m.mem.entitlements).toHaveLength(0);
+    m.api = fakeApi({ lineItems: vi.fn(async () => [club, ic]) });
+    expect((await deliver(payload)).body.outcome).toBe("granted:paid addons:bsc-inner-circle=granted:paid");
+    expect(m.mem.purchases).toHaveLength(2);
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual(ALL);
+    error.mockRestore();
+  });
+
+  it("can't read the line items of a $1 checkout: tolerant as before", async () => {
+    m.api = fakeApi({ lineItems: vi.fn(async () => { throw new Error("stripe unreachable"); }) });
+    expect(await deliver(event("checkout.session.completed", checkout({ amount_total: 100, metadata: { lb_product: "booker-stock-club" } })))).toMatchObject({ status: 200, body: { outcome: "granted:paid" } });
+    expect(m.mem.purchases).toHaveLength(1);
   });
 });
 

@@ -57,6 +57,8 @@ export interface WelcomeStore {
   finish(personId: string, fields: { welcome_status: WelcomeStatus; welcome_kind?: WelcomeKind | null; welcome_error?: string | null; welcome_sent_at?: string | null }): Promise<void>;
   person(id: string): Promise<MemberPerson | null>;
   hasAccess(email: string): Promise<boolean>;
+  /** The email's active entitlement keys (member_email_entitlements). */
+  accessKeys(email: string): Promise<string[]>;
   isLongboardEmail(email: string): Promise<boolean>;
   insertToken(row: Omit<WelcomeToken, "id" | "created_at" | "consumed_at">): Promise<void>;
   tokenByHash(hash: string): Promise<WelcomeToken | null>;
@@ -65,6 +67,19 @@ export interface WelcomeStore {
   checkoutSessionUsed(sessionId: string): Promise<boolean>;
   /** Use the token and open a chat session (hash of the cookie value) in one transaction. */
   redeem(tokenHash: string, sessionHash: string, expiresAt: Date): Promise<RedeemResult>;
+}
+
+/** The entitlement the BSC Inner Circle add-on grants (product 'bsc-inner-circle'). */
+export const INNER_CIRCLE_KEY = "bsc-inner-circle";
+
+/**
+ * Did this buyer also take the BSC Inner Circle add-on? The webhook records the add-on and grants
+ * it before the welcome runs (same request, after handleStripeEvent), so this is already true when
+ * the one welcome for that checkout goes out. Hook for an Inner Circle version of the welcome:
+ * sendClaimed can pick the email by this. The wording is unchanged for now.
+ */
+export async function hasInnerCircle(store: Pick<WelcomeStore, "accessKeys">, email: string): Promise<boolean> {
+  return (await store.accessKeys(email)).includes(INNER_CIRCLE_KEY);
 }
 
 export const newWelcomeToken = () => randomBytes(32).toString("base64url");
@@ -263,6 +278,7 @@ async function sendClaimed(store: WelcomeStore, person: MemberPerson, force: boo
       await store.finish(person.id, { welcome_status: "not_needed", welcome_error: "no_access" });
       return "not_needed";
     }
+    // One welcome per buyer, even with the Inner Circle add-on (hasInnerCircle tells them apart).
     const link = kind === "club" ? welcomeLink(await issueWelcomeToken(store, person, "email", null, now)) : longboardSignInLink();
     const sent = await (deps.mailer ?? resendMailer)({ to: person.email, ...welcomeEmail(kind, link, person.name) });
     await store.finish(
@@ -352,6 +368,11 @@ export function supabaseWelcomeStore(db: SupabaseClient): WelcomeStore {
       const { data, error } = await db.rpc("member_email_entitlements", { p_email: email });
       fail("access_read", error);
       return memberKeys(data).length > 0;
+    },
+    async accessKeys(email) {
+      const { data, error } = await db.rpc("member_email_entitlements", { p_email: email });
+      fail("access_read", error);
+      return memberKeys(data);
     },
     isLongboardEmail: (email) => isLongboardEmail(db, email),
     async insertToken(row) {
