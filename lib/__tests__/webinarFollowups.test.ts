@@ -411,6 +411,14 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       "I think you're going to like the answer I came up with.",
       "I put together a little presentation that's less than 10 minutes long. And if you missed it today, I left it up for you.",
     ]);
+    // Liz's revised Email 02 (batch 2, 12-18).
+    expect(noShow[1].body).toEqual([
+      "I love trading. But I don't want to spend my entire day doing it.",
+      "There are other things I love doing, too.",
+      "And I've put together something for people who feel the same way.",
+      'I talk about it in **The "Second Paycheck" Protocol.**',
+      "You can still watch it this weekend.",
+    ]);
     expect(noShow[3].body[0]).toBe("Pay off a credit card?");
     // Matches Liz's file word for word, when it is on this machine.
     const lizFile = path.join(process.env.HOME ?? "", "Documents/webinar-specs/copy-seq01-no-show.md");
@@ -421,8 +429,8 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       // Not on this machine (CI): the checks above stand.
     }
     if (liz) {
-      // Email 01 was revised after that file (batch 1, 12-18): pinned above instead.
-      for (const d of noShow.filter((x) => x.key !== "no_show_1")) {
+      // Emails 01 and 02 were revised after that file (batches 1 and 2, 12-18): pinned above instead.
+      for (const d of noShow.filter((x) => x.key !== "no_show_1" && x.key !== "no_show_2")) {
         expect(liz).toContain(`**Subject:** ${d.subject}`);
         expect(liz).toContain(`**Preview:** ${d.preview}`);
         for (const p of d.body) expect(liz).toContain(`\n${p}\n`);
@@ -437,7 +445,7 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     const clicked = WEBINAR_FOLLOWUPS.filter((d) => d.key.startsWith("clicked_offer_"));
     expect(clicked.map((d) => [d.key, d.subject, d.buttonLabel, d.sendAtIso, d.trigger === true, d.overCapOnce === true])).toEqual([
       ["clicked_offer_1", "Why just a dollar?", "Join me for $1 →", "2026-12-18T23:00:00Z", true, true],
-      ["clicked_offer_2", "A second paycheck.", "Join me in the Booker Stock Club →", "2026-12-19T15:00:00Z", false, false],
+      ["clicked_offer_2", "A second paycheck.", "Join me for $1 →", "2026-12-19T15:00:00Z", false, false],
       ["clicked_offer_3", "There are thousands of stocks.", "Come join me →", "2026-12-22T15:00:00Z", false, false],
       ["clicked_offer_4", "You don't have to be good at this yet.", "Come join me →", "2026-12-28T15:00:00Z", false, false],
     ]);
@@ -463,9 +471,19 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       "One time. Period.",
       "I'd love to have you in there with me.",
     ]);
+    // Liz's revised Email 09 (batch 2, 12-18).
+    expect(clicked[1].preview).toBe("I've set aside a weekend for you.");
+    expect(clicked[1].body).toEqual([
+      "I don't think you need to quit your job to learn how to trade.",
+      "And I certainly don't think you need a hundred thousand dollars in a trading account to start learning.",
+      "On January 30 and 31, I'm going to spend two days teaching you my trading systems.",
+      "You can join me from home. And if you can't make it, you'll get the recording.",
+      "That's included when you join the **Booker Stock Club** for a dollar.",
+      "I'd love to have you there.",
+    ]);
     if (liz) {
-      // Email 08 was revised after that file (batch 1, 12-18): pinned above instead.
-      for (const d of clicked.filter((x) => x.key !== "clicked_offer_1")) {
+      // Emails 08 and 09 were revised after that file (batches 1 and 2, 12-18): pinned above instead.
+      for (const d of clicked.filter((x) => x.key !== "clicked_offer_1" && x.key !== "clicked_offer_2")) {
         expect(liz).toContain(`**Subject:** ${d.subject}`);
         expect(liz).toContain(`**Preview:** ${d.preview}`);
         expect(liz).toContain(`**Button:** ${d.buttonLabel}`);
@@ -478,7 +496,7 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     const reached = WEBINAR_FOLLOWUPS.filter((d) => d.key.startsWith("reached_offer_"));
     expect(reached.map((d) => [d.key, d.subject, d.buttonLabel, d.sendAtIso, d.trigger === true])).toEqual([
       ["reached_offer_1", "I'd like to spend Monday morning with you.", "Come spend Monday morning with me →", "2026-12-18T23:00:00Z", true],
-      ["reached_offer_2", "What's moving, and why?", "Come see how it works →", "2026-12-20T15:00:00Z", false],
+      ["reached_offer_2", "I'll give you mine.", "Join me in the Booker Stock Club →", "2026-12-20T15:00:00Z", false],
       ["reached_offer_3", "What can you get for a dollar these days?", "Join me for $1 →", "2026-12-22T15:00:00Z", false],
       ["reached_offer_4", "Let's do something different in 2027.", "Come join me →", "2026-12-28T15:00:00Z", false],
     ]);
@@ -496,8 +514,19 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     } catch {
       // Not on this machine (CI): the checks above stand.
     }
+    // Liz's revised Email 06 (batch 2, 12-18).
+    expect(reached[1].preview).toBe("The trading indicator I use to plan my trades.");
+    expect(reached[1].body).toEqual([
+      "One of my favorite things to do before the stock market opens is look at the stocks that are already moving.",
+      "Sometimes it's a company I've never heard of. And boy, do I love finding out what these little companies are up to.",
+      "But just because I'm interested in a stock doesn't mean I want to trade it.",
+      "That's where my trading indicator comes in.",
+      "I'm going to give you the same one I use and teach you how to use it.",
+      "I'd love for you to be able to do this yourself.",
+    ]);
     if (liz) {
-      for (const d of reached) {
+      // Email 06 was revised after that file (batch 2, 12-18): pinned above instead.
+      for (const d of reached.filter((x) => x.key !== "reached_offer_2")) {
         expect(liz).toContain(`**Subject:** ${d.subject}`);
         expect(liz).toContain(`**Preview:** ${d.preview}`);
         expect(liz).toContain(`**Button:** ${d.buttonLabel}`);
@@ -510,7 +539,7 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     const leftEarly = WEBINAR_FOLLOWUPS.filter((d) => d.key.startsWith("left_early_"));
     expect(leftEarly.map((d) => [d.key, d.subject, d.preview, d.sendAtIso, d.trigger === true])).toEqual([
       ["left_early_1", "A little thing I thought you'd appreciate.", "Something I use in my own trading.", "2026-12-18T23:00:00Z", true],
-      ["left_early_2", "What if you started with $100?", "Would you look at the stock market differently?", "2026-12-20T15:00:00Z", false],
+      ["left_early_2", "I'd rather show you.", "With my own money.", "2026-12-20T15:00:00Z", false],
       ["left_early_3", "What would I do if I had to start over?", "Knowing what I know now about trading.", "2026-12-22T15:00:00Z", false],
       ["left_early_4", "You don't need another trading strategy.", "At least not a complicated one.", "2026-12-28T15:00:00Z", false],
     ]);
@@ -531,6 +560,15 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       'I talk a little bit about that in **The "Second Paycheck" Protocol.**',
       "If you didn't get a chance to finish it, you can pick up right where you left off.",
     ]);
+    // Liz's revised Email 04 (batch 2, 12-18).
+    expect(leftEarly[1].body).toEqual([
+      "It's easy to show you a chart of a stock that made a big move.",
+      "I'd rather show you what I actually did with my own money.",
+      "I've got a little project planned that I think you'll enjoy.",
+      "And you'll get to see the trades that don't work, too.",
+      'I talk about it in **The "Second Paycheck" Protocol.**',
+      "Here's your link if you didn't get a chance to finish it.",
+    ]);
     expect(leftEarly[2].body).toEqual([
       "If I had to start all over again as a trader, there are a lot of things I would do differently.",
       "I'd certainly spend less money on trading software.",
@@ -545,8 +583,8 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       // Not on this machine (CI): the checks above stand.
     }
     if (liz) {
-      // Email 03 was revised after that file (batch 1, 12-18): pinned above instead.
-      for (const d of leftEarly.filter((x) => x.key !== "left_early_1")) {
+      // Emails 03 and 04 were revised after that file (batches 1 and 2, 12-18): pinned above instead.
+      for (const d of leftEarly.filter((x) => x.key !== "left_early_1" && x.key !== "left_early_2")) {
         expect(liz).toContain(`**Subject:** ${d.subject}`);
         expect(liz).toContain(`**Preview:** ${d.preview}`);
         for (const p of d.body) expect(liz).toContain(`\n${p}\n`);
