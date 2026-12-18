@@ -128,7 +128,8 @@ export const SIDEBAR_PRODUCT_GROUPS: readonly SidebarProductGroupDef[] = [
   {
     label: "Admin",
     fold: "admin",
-    slugs: ["admins"],
+    // "mgmt" is the private Mgmt chat room: a row here only for the people it was given to.
+    slugs: ["admins", "mgmt"],
   },
 ] as const;
 

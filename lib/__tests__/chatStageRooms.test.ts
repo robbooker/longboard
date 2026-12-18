@@ -85,14 +85,20 @@ beforeEach(() => {
 describe("the list", () => {
   it("is the conversation rooms and Booker Stock Club, and nothing else", () => {
     expect([...STAGE_ROOMS].sort()).toEqual(["admins", "ai-insights", "club", "developers", "ic-chat", "ic-webinar", "lb-review", "main", "public-webinar", "rockwell", "runner-watch", "shortscout", "social"]);
-    expect(NOT_OFFERED.sort()).toEqual(["club-recordings", "gainers", "ic-announcements", "lb-announcements", "lb-recordings", "options-alerts", "rockwell-announcements", "short-selling-news", "ss-announcements", "ss-recordings", "webinars", "whats-new"]);
+    expect(NOT_OFFERED.sort()).toEqual(["club-recordings", "gainers", "ic-announcements", "lb-announcements", "lb-recordings", "mgmt", "options-alerts", "rockwell-announcements", "short-selling-news", "ss-announcements", "ss-recordings", "webinars", "whats-new"]);
     for (const room of STAGE_ROOMS) expect(CHAT_ROOMS.some((known) => known.slug === room), room).toBe(true);
     for (const value of [null, undefined, "", "nowhere", 7, ["main"]]) expect(isStageRoom(value)).toBe(false);
   });
 });
 
 describe("a room that does not offer live video", () => {
-  it.each(NOT_OFFERED)("%s: every stage route refuses, even for an admin, and LiveKit is asked nothing", async (room) => {
+  it("mgmt: an admin without the grant cannot even ask (the room is not theirs)", async () => {
+    const response = await status(get("/api/chat/stage/status?room=mgmt"));
+    expect(await response.json()).toEqual({ error: "room_forbidden" });
+    expect(mocks.lk.calls).toEqual([]);
+  });
+  // The private Mgmt chat room is not this admin's (no "mgmt-team" grant), so it is checked just above.
+  it.each(NOT_OFFERED.filter((room) => room !== "mgmt"))("%s: every stage route refuses, even for an admin, and LiveKit is asked nothing", async (room) => {
     // The room's status is simply off (an older page may still ask).
     expect(await (await status(get(`/api/chat/stage/status?room=${room}`))).json()).toEqual({ state: "off", video: false });
     // Dual, Quad and Six: the room is left out.
