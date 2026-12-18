@@ -525,14 +525,14 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       "I'd love for you to be able to do this yourself.",
     ]);
     // Liz's revised Email 14 (batch 3, 12-18).
-    expect(reached[2].preview).toBe("Two days with me in January, for starters.");
+    expect(reached[2].preview).toBe("Turns out, quite a bit.");
     expect(reached[2].body).toEqual([
       "A dollar won't get you much at the grocery store these days.",
-      "But it'll get you into the **Booker Stock Club**, including two days of trading education with me in January.",
-      "And you don't even need to have a trading account.",
-      "Come in. Spend a little time with me. See what I'm doing and learn a few things along the way.",
-      "You might find that you really enjoy it.",
-      "And no, I'm not going to charge you another dollar next month.",
+      "But it'll get you the #1 stock I'm watching every trading morning, the indicator I use to plan my trades, and Monday mornings with me.",
+      "That's the **Booker Stock Club**.",
+      "And it's not a dollar for the first month.",
+      "It's a dollar. Period.",
+      "I'd love to have you in there.",
     ]);
     if (liz) {
       // Emails 06 and 14 were revised after that file (batches 2 and 3, 12-18): pinned above instead.
