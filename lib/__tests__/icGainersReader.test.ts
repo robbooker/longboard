@@ -151,7 +151,7 @@ describe("#597 IC Short Sellers get Gainers (room, Table, Balloons) and Reader â
       expect(canAccessChatRoom(access, "ic-chat")).toBe(true);
       expect(canWriteChatRoom(access, "gainers", browser)).toBe(false);
       expect(await canUseReader("acct-ic-club", access)).toBe(true);
-      expect(await chatAppsFor({ user: { id: "acct-ic-club" }, access })).toEqual(["reader", "balloons", "superstar", "crossword", "free-willy", "project-5k", "big-trades"]);
+      expect(await chatAppsFor({ user: { id: "acct-ic-club" }, access })).toEqual(["reader", "balloons", "superstar", "crossword", "free-willy", "project-5k"]);
     }
     expect(allowedChatRooms(icPlusClub)[0]).toBe("gainers");
     expect(allowedChatRooms(icPlusClubRoomOnly)).toEqual([

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { TV_TRAINING } from "@/content/tv/training";
+import { TV_TRAINING } from "@/content/bscOfferCopy";
 
 // The Training Library on Rob Booker TV: a "Coming January 1" band on the home page, no sign-in.
 describe("TV Training Library", () => {

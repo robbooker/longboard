@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BIG_TRADES, FREE_WILLY, PROJECT_5K, type ClubAppId } from "@/lib/clubApps";
+import { BIG_TRADES, FREE_WILLY, PROJECT_5K } from "@/content/bscOfferCopy";
+import type { ClubAppId } from "@/lib/clubApps";
 import styles from "./ClubAppPage.module.css";
 
 type CodeState = { kind: "loading" } | { kind: "denied" } | { kind: "error" } | { kind: "ready"; code: string };
@@ -12,7 +13,10 @@ export type ClubAppPageProps = {
   compact?: boolean;
 };
 
-/** The Booker Stock Club apps (lib/clubApps.ts): Free Willy, The $5,000 Project and Big Trades. */
+/**
+ * The Booker Stock Club apps (lib/clubApps.ts): Free Willy, The $5,000 Project and Big Trades.
+ * Every word on these pages comes from content/bscOfferCopy.ts.
+ */
 export default function ClubAppPage({ app, compact = false }: ClubAppPageProps) {
   return (
     <div className={`${styles.page} ${compact ? styles.compact : ""}`} data-club-app={app}>
@@ -100,7 +104,7 @@ function FreeWilly() {
 
   const copyButton = (
     <button type="button" className={styles.copy} onClick={copy} disabled={state.kind !== "ready"} data-free-willy-copy>
-      {copied === "done" ? "Copied" : "Copy code"}
+      {copied === "done" ? FREE_WILLY.copiedButton : FREE_WILLY.copyButton}
     </button>
   );
 
@@ -120,7 +124,7 @@ function FreeWilly() {
         <div className={styles.copyRow}>
           {copyButton}
           <span className={styles.copyStatus} role="status">
-            {copied === "done" ? "The code is on your clipboard. Paste it into the Pine Editor." : copied === "failed" ? "The code is selected below. Copy it with your keyboard or a long press." : ""}
+            {copied === "done" ? FREE_WILLY.copiedStatus : copied === "failed" ? FREE_WILLY.copyFailedStatus : ""}
           </span>
         </div>
       </section>
@@ -141,12 +145,12 @@ function FreeWilly() {
           {copyButton}
         </div>
         {state.kind === "ready" ? (
-          <pre ref={preRef} className={styles.code} tabIndex={0} aria-label="Free Willy indicator code" data-free-willy-code>
+          <pre ref={preRef} className={styles.code} tabIndex={0} aria-label={FREE_WILLY.codeTitle} data-free-willy-code>
             <code>{state.code}</code>
           </pre>
         ) : (
           <p className={styles.soft} data-free-willy-code-state={state.kind}>
-            {state.kind === "loading" ? "Loading the code…" : state.kind === "denied" ? "The indicator is part of the Booker Stock Club." : "The code didn't load. Please try again in a minute."}
+            {state.kind === "loading" ? FREE_WILLY.codeLoading : state.kind === "denied" ? FREE_WILLY.codeDenied : FREE_WILLY.codeError}
           </p>
         )}
       </section>
@@ -160,9 +164,6 @@ function Project5k() {
   return (
     <>
       <Header kicker={PROJECT_5K.kicker} title={PROJECT_5K.title} lede={PROJECT_5K.lede} coming />
-      <section className={styles.section} aria-label="What we'll be doing">
-        <Terms items={PROJECT_5K.points} />
-      </section>
       <p className={styles.when} data-club-app-when>
         {PROJECT_5K.when}
       </p>
