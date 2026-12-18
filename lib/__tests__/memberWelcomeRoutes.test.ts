@@ -146,6 +146,19 @@ describe("the webhook's welcome", () => {
     await deliver(event("checkout.session.completed", checkout({ mode: "payment", subscription: null, payment_intent: "pi_test_bea", amount_total: 10000 })));
     expect(outbox).toHaveLength(1);
   });
+  it("the add-on's save fails after the club grant: Stripe's retry still sends exactly one welcome (the Inner Circle one)", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    m.api = { ...fakeApi(), lineItems: vi.fn(async () => [{ priceId: "price_club_monthly", productId: "prod_club", amount: 100 }, { priceId: "price_1UnuYfHlkIPey37seHhHzE46", productId: "prod_test_ic", amount: 9900 }]) };
+    const paid = event("checkout.session.completed", checkout({ mode: "payment", subscription: null, payment_intent: "pi_test_bea", amount_total: 10000 }));
+    (m.mem.store as { failNext?: string }).failNext = "insertAddonPurchase";
+    expect(await deliver(paid)).toMatchObject({ status: 500 });
+    expect(outbox).toHaveLength(0);
+    expect(await deliver(paid)).toMatchObject({ status: 200, body: { outcome: "granted:paid addons:bsc-inner-circle=granted:paid" } });
+    expect(outbox.map((mail) => mail.subject)).toEqual(["Welcome to the Booker Stock Club Inner Circle!"]);
+    await deliver(event("checkout.session.completed", checkout({ mode: "payment", subscription: null, payment_intent: "pi_test_bea", amount_total: 10000 })));
+    expect(outbox).toHaveLength(1);
+    error.mockRestore();
+  });
   it("a failed send doesn't fail the webhook; a later webhook retries it once", async () => {
     resendStatus = 500;
     expect(await deliver(event("checkout.session.completed", checkout()))).toMatchObject({ status: 200, body: { status: "processed", outcome: "granted:active" } });

@@ -52,7 +52,7 @@ export function memoryMemberStore() {
       return row ? { ...row } : null;
     },
     async insertPurchase(row) {
-      if (store.failNext === "insertPurchase") {
+      if (store.failNext === "insertPurchase" || (store.failNext === "insertAddonPurchase" && row.parent_purchase_id)) {
         store.failNext = undefined;
         throw new Error("purchase_insert: connection reset");
       }

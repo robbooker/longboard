@@ -305,6 +305,10 @@ async function checkoutCompleted(event: StripeLike, s: Obj, deps: Deps): Promise
   }
   const purchase = await save(deps, existing, fields, person.id, kind, event.livemode === true);
   const outcome = await syncEntitlements(deps, purchase);
+  // A paid checkout always asks for the welcome, not only on new entitlement rows: if a later step
+  // (an add-on) fails and Stripe retries, the retry still welcomes the buyer. The welcome claim
+  // only takes someone never welcomed, so a resend never sends twice.
+  if (outcome.startsWith("granted")) deps.granted?.add(person.id);
   await linkWebinarRegistration(event, purchase, s.client_reference_id, deps);
   if (!addons.length) return outcome;
   const done: string[] = [];
