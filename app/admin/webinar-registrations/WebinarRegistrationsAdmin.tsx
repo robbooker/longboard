@@ -9,6 +9,7 @@ import {
   type WebinarGroupStats,
 } from "@/lib/webinar/adminStats";
 import type { WebinarEmailMetricRow, WebinarEmailMetrics, WebinarFollowupLimits, WebinarPersonWatchStats } from "@/lib/webinar/emailMetrics";
+import { formatSalesDollars } from "@/lib/webinar/sales";
 import styles from "./WebinarRegistrationsAdmin.module.css";
 
 const PAGE_BATCH_SIZE = 100;
@@ -559,6 +560,40 @@ export default function WebinarRegistrationsAdmin({
               ×
             </button>
           </div>
+        )}
+
+        {data.sales && (
+          <section className={styles.statsWrap} aria-labelledby="sales-heading" data-testid="webinar-sales">
+            <div className={styles.sectionHead}>
+              <h2 id="sales-heading" className={styles.sectionTitle}>
+                Sales
+              </h2>
+              <span className={styles.sectionMeta}>Since the premiere</span>
+            </div>
+            <div className={styles.salesGrid}>
+              <div className={styles.statTile} data-testid="sales-club">
+                <div className={styles.statLabel}>$1 Booker Stock Club</div>
+                <div className={styles.statValue}>{data.sales.club.count.toLocaleString("en-US")}</div>
+                <div className={styles.statSub}>{formatSalesDollars(data.sales.club.cents)}</div>
+              </div>
+              <div className={styles.statTile} data-testid="sales-inner-circle">
+                <div className={styles.statLabel}>$99 Inner Circle</div>
+                <div className={styles.statValue}>{data.sales.innerCircle.count.toLocaleString("en-US")}</div>
+                <div className={styles.statSub}>{formatSalesDollars(data.sales.innerCircle.cents)}</div>
+                <div className={styles.statSub}>
+                  {data.sales.innerCircle.withClub.toLocaleString("en-US")} with the club at checkout,{" "}
+                  {data.sales.innerCircle.later.toLocaleString("en-US")} on their own later
+                </div>
+              </div>
+              <div className={styles.statTile} data-testid="sales-total">
+                <div className={styles.statLabel}>Total</div>
+                <div className={styles.statValue}>{formatSalesDollars(data.sales.totalCents)}</div>
+                <div className={styles.statSub}>
+                  {(data.sales.club.count + data.sales.innerCircle.count).toLocaleString("en-US")} purchases
+                </div>
+              </div>
+            </div>
+          </section>
         )}
 
         <section className={styles.statsWrap} aria-label="Funnel totals">

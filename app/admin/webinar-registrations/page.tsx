@@ -9,6 +9,7 @@ import {
   type WebinarAdminClientPayload,
 } from "@/lib/webinar/adminStats";
 import { loadWebinarEmailMetrics, type WebinarEmailMetrics } from "@/lib/webinar/emailMetrics";
+import { loadWebinarSales, type WebinarSales } from "@/lib/webinar/sales";
 import { SECOND_PAYCHECK_WEBINAR, hasBriefingClosed, safeHttpsUrl } from "@/lib/webinar/secondPaycheck";
 import { SECOND_PAYCHECK_MEDIA } from "@/lib/webinar/secondPaycheckMedia";
 import WebinarRegistrationsAdmin from "./WebinarRegistrationsAdmin";
@@ -56,7 +57,16 @@ export default async function AdminWebinarRegistrationsPage() {
           err instanceof Error ? err.message : "unknown_error",
         );
       }
-      initialData = { ...toClientPayload(fullData), emails };
+      let sales: WebinarSales | null = null;
+      try {
+        sales = await loadWebinarSales(db, SECOND_PAYCHECK_WEBINAR.startsAtIso);
+      } catch (err) {
+        console.error(
+          "[admin/webinar-registrations] sales numbers failed:",
+          err instanceof Error ? err.message : "unknown_error",
+        );
+      }
+      initialData = { ...toClientPayload(fullData), emails, sales };
     } catch (err) {
       console.error(
         "[admin/webinar-registrations] load failed:",

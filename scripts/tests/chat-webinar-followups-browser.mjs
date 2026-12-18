@@ -79,6 +79,26 @@ await sql(`update webinar_registrations set last_watched_at = '2026-12-19T14:30:
 await sql(`update webinar_registrations set page_opened_at = '2026-12-18T17:00:00Z', page_open_count = 3, visit_count = 2, last_visit_at = '2026-12-18T22:00:00Z', watch_seconds_total = 1500 where id = $1`, [ben]);
 await buyer('dev@example.test', '2026-12-18T18:30:00Z');
 await buyer('gus@example.test', '2025-03-01T12:00:00Z');
+// Sales box: purchases since the premiere (Dec 18, 5 PM UTC). Dev's club purchase is $1 with the
+// Inner Circle added at checkout; Ivy (not registered) bought the club, then the Inner Circle on
+// its own two days later. Test-mode, refunded and before-the-premiere purchases stay out.
+const purchase = async (email, productKey, at, extra = {}) => {
+  const person = (await sql(`insert into member_people (email) values ($1) on conflict (email) do update set email = excluded.email returning id`, [email]))[0].id;
+  return (await sql(
+    `insert into member_purchases (person_id, product_key, kind, status, livemode, refunded, amount, currency, parent_purchase_id, created_at)
+     values ($1,$2,$3,$4,$5,$6,$7,'usd',$8,$9) returning id`,
+    [person, productKey, productKey === 'booker-stock-club' ? 'subscription' : 'one_time', productKey === 'booker-stock-club' ? 'active' : 'paid',
+      extra.livemode ?? true, extra.refunded ?? false, extra.amount ?? (productKey === 'booker-stock-club' ? 100 : 9900), extra.parent ?? null, at],
+  ))[0].id;
+};
+const devClub = (await sql(`update member_purchases set amount = 100 where product_key = 'booker-stock-club' and created_at = '2026-12-18T18:30:00Z' returning id`))[0].id;
+await purchase('dev@example.test', 'bsc-inner-circle', '2026-12-18T18:30:00Z', { parent: devClub });
+await purchase('ivy@example.test', 'booker-stock-club', '2026-12-18T19:00:00Z');
+await purchase('ivy@example.test', 'bsc-inner-circle', '2026-12-20T15:00:00Z');
+const testClub = await purchase('jo@example.test', 'booker-stock-club', '2026-12-18T19:10:00Z', { livemode: false });
+await purchase('jo@example.test', 'bsc-inner-circle', '2026-12-18T19:10:00Z', { livemode: false, parent: testClub });
+await purchase('kai@example.test', 'bsc-inner-circle', '2026-12-18T19:20:00Z', { refunded: true });
+await purchase('lou@example.test', 'bsc-inner-circle', '2026-12-17T12:00:00Z');
 await sql(`insert into webinar_reminder_sends (registration_id, reminder, status) values ($1,'day_before','sent'),($2,'day_before','sent'),($3,'day_before','failed'),($1,'morning_of','sent')`, [ada, cleo, ben]);
 await sql(`insert into webinar_followup_sends (registration_id, email_key, status) values ($1,'clicked_offer_1','sent')`, [cleo]);
 
@@ -214,6 +234,23 @@ try {
   await signIn(admin, base, 'alice@example.test');
   await admin.goto(`${base}/admin/webinar-registrations`, { waitUntil: 'networkidle2' });
   await admin.waitForSelector('[data-testid="webinar-emails"]');
+  // Sales box: 2 club ($2), 2 Inner Circle ($198: one at checkout, one later), $200 in all.
+  const salesBox = await admin.$('[data-testid="webinar-sales"]');
+  const sales = await salesBox.evaluate((el) => ({
+    text: el.innerText,
+    tiles: [...el.querySelectorAll('[data-testid^="sales-"]')].map((t) => [...t.children].map((c) => c.innerText.trim())),
+  }));
+  assert.deepEqual(sales.tiles, [
+    ['$1 Booker Stock Club', '2', '$2'],
+    ['$99 Inner Circle', '2', '$198', '1 with the club at checkout, 1 on their own later'],
+    ['Total', '$200', '4 purchases'],
+  ], 'sales since the premiere, without test-mode, refunded or earlier purchases');
+  assert.ok(!/\blive\b/i.test(sales.text) && !sales.text.includes('\u2014'), 'sales box: never the word live, no long dashes');
+  if (shots) {
+    await admin.evaluate(() => document.querySelectorAll('nextjs-portal').forEach((e) => e.remove()));
+    await salesBox.screenshot({ path: join(shots, 'admin-sales-box.png') });
+    await admin.screenshot({ path: join(shots, 'admin-sales-page-top.png') });
+  }
   const section = await admin.$eval('[data-testid="webinar-emails"]', (el) => ({
     text: el.innerText,
     rows: [...el.querySelectorAll('table tbody tr')].map((tr) => [...tr.children].map((c) => c.innerText.trim())),

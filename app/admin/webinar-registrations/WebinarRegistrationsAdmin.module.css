@@ -219,6 +219,17 @@
   min-width: 0;
 }
 
+.salesGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+.salesGrid > .statTile {
+  align-content: start;
+}
+
 .statTile {
   background: var(--wr-surface);
   border: 1px solid var(--wr-line);
@@ -623,6 +634,10 @@
 @media (max-width: 720px) {
   .statGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .salesGrid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
