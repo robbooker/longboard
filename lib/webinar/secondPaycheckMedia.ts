@@ -33,9 +33,10 @@ export const SECOND_PAYCHECK_MEDIA: WebinarMediaConfig = {
   offerUrl: "https://buy.stripe.com/4gMeVd8iF3Vjdie0yy4Vy07",
   offerLabel: "Join the Booker Stock Club for $1",
   // The editor's SRT (BSC-Final.srt), as WebVTT. Same cut for both videos, so one file serves both.
+  // Absolute on purpose: safeHttpsUrl drops relative paths. Watch links are on chat.robbooker.com, so same origin.
   captions: [
-    { lang: "en", label: "English", introUrl: null, mainUrl: "/captions/second-paycheck/en.vtt", mainVerticalUrl: "/captions/second-paycheck/en.vtt" },
-    { lang: "de", label: "Deutsch", introUrl: null, mainUrl: "/captions/second-paycheck/de.vtt", mainVerticalUrl: "/captions/second-paycheck/de.vtt" },
-    { lang: "es", label: "Español", introUrl: null, mainUrl: "/captions/second-paycheck/es.vtt", mainVerticalUrl: "/captions/second-paycheck/es.vtt" },
+    { lang: "en", label: "English", introUrl: null, mainUrl: "https://chat.robbooker.com/captions/second-paycheck/en.vtt", mainVerticalUrl: "https://chat.robbooker.com/captions/second-paycheck/en.vtt" },
+    { lang: "de", label: "Deutsch", introUrl: null, mainUrl: "https://chat.robbooker.com/captions/second-paycheck/de.vtt", mainVerticalUrl: "https://chat.robbooker.com/captions/second-paycheck/de.vtt" },
+    { lang: "es", label: "Español", introUrl: null, mainUrl: "https://chat.robbooker.com/captions/second-paycheck/es.vtt", mainVerticalUrl: "https://chat.robbooker.com/captions/second-paycheck/es.vtt" },
   ],
 };
