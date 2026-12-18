@@ -6,6 +6,7 @@ import { isLongboardEmail } from "@/lib/members/join";
 import type { MemberPerson } from "@/lib/members/types";
 import { tradingDeskAudience } from "@/lib/tradeZeroConnect";
 import { memberReplyTo } from "@/lib/members/replyTo";
+import { UPGRADE_PATH } from "@/lib/members/upgrade";
 export { DEFAULT_REPLY_TO } from "@/lib/members/replyTo";
 
 /**
@@ -65,6 +66,14 @@ export interface WelcomeStore {
   countTokens(by: { personId: string } | { sessionId: string }, purpose: WelcomeToken["purpose"], since: Date): Promise<number>;
   checkoutPurchase(sessionId: string): Promise<{ person_id: string; created_at: string } | null>;
   checkoutSessionUsed(sessionId: string): Promise<boolean>;
+  /**
+   * Has this email opted out of promotional email? The only opt-out we keep is the webinar emails'
+   * unsubscribe link (webinar_registrations.unsubscribed_at, any webinar), so that is what counts.
+   */
+  promoOptedOut(email: string): Promise<boolean>;
+  /** Claim a purchase's Inner Circle upgrade email (Email 03): its buyer, the first time only. */
+  claimUpgradeEmail(purchaseId: string): Promise<MemberPerson | null>;
+  finishUpgradeEmail(purchaseId: string, status: "sent" | "failed"): Promise<void>;
   /** Use the token and open a chat session (hash of the cookie value) in one transaction. */
   redeem(tokenHash: string, sessionHash: string, expiresAt: Date): Promise<RedeemResult>;
 }
@@ -221,99 +230,183 @@ const INNER_CIRCLE_ITEMS: Rich[] = [
   [{ b: "Full Conference Recordings." }, " Revisit every session and learn at your own pace."],
 ];
 
+/** A block of a letter from Rob: a paragraph (with bold parts), a bold line, a list under a bold lead, a text link, the sign-off. */
+type Block =
+  | { p: Rich }
+  | { strong: string }
+  | { list: Rich[]; lead: string }
+  | { link: string; href: string }
+  | { signOff: true };
+
+type Letter = {
+  preheader: string;
+  eyebrow: string;
+  /** Before the button. */
+  top: Block[];
+  button: { label: string; textLabel: string; href: string };
+  /** After the button, down to the sign-off and any P.S. */
+  body: Block[];
+  /** The one-time link's seven-day note (club sign-in links only). */
+  linkNote: boolean;
+  notYou: string;
+};
+
+const LINK_NOTE = "Your personal sign-in link is valid for seven days and can be used once. You can request a new link if needed.";
+const LOVE = "I love the heck out of you,";
+const SIGNATURE = "Rob";
+const plainRich = (line: Rich) => line.map((part) => (typeof part === "string" ? part : part.b)).join("");
+// Typographic characters as HTML entities, so the body reads right whatever charset a mail client assumes.
+const ent = (value: string) => escapeHtml(value).replace(/\u2019/g, "&rsquo;").replace(/\u2192/g, "&rarr;").replace(/\u2013/g, "&ndash;");
+const richHtml = (line: Rich) => line.map((part) => (typeof part === "string" ? ent(part) : `<strong>${ent(part.b)}</strong>`)).join("");
+const P = '<p style="margin:0 0 14px;font-size:16px;line-height:1.55">';
+
+function blockText(block: Block): string {
+  if ("p" in block) return plainRich(block.p);
+  if ("strong" in block) return block.strong;
+  if ("list" in block) return `${block.lead}\n${block.list.map((item) => `- ${plainRich(item)}`).join("\n")}`;
+  if ("link" in block) return `${block.link.replace(/ \u2192$/, "")}: ${block.href}`;
+  return `${LOVE}\n${SIGNATURE}`;
+}
+
+function blockHtml(block: Block): string {
+  if ("p" in block) return `${P}${richHtml(block.p)}</p>`;
+  if ("strong" in block) return `${P}<strong>${ent(block.strong)}</strong></p>`;
+  if ("list" in block)
+    return `${P}<strong>${ent(block.lead)}</strong></p>\n<ul style="margin:0 0 14px;padding:0 0 0 22px;font-size:16px;line-height:1.55">\n${block.list.map((item) => `<li style="margin:0 0 6px">${richHtml(item)}</li>`).join("\n")}\n</ul>`;
+  if ("link" in block) return `${P}<a href="${escapeHtml(block.href)}" style="color:#9b2c26"><strong>${ent(block.link)}</strong></a></p>`;
+  return `${P}${ent(LOVE)}<br>${ent(SIGNATURE)}</p>`;
+}
+
+/** Rob's letter in the cream card with the orange button (Liz's design), as text and HTML. */
+function renderLetter(letter: Letter): { text: string; html: string } {
+  const link = letter.button.href;
+  const fallback = "If the button doesn\u2019t work, copy this address into your browser:";
+  const text = [
+    ...letter.top.map(blockText),
+    `${letter.button.textLabel}: ${link}`,
+    ...letter.body.map(blockText),
+    "---",
+    ...(letter.linkNote ? [LINK_NOTE] : []),
+    `${fallback} ${link}`,
+    `Need a little help? Email ${SUPPORT_EMAIL}.`,
+    letter.notYou,
+  ].join("\n\n");
+  const html = `<!doctype html><html><body style="margin:0;padding:0;background:#fff4e8">
+<span style="display:none !important;visibility:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#fff4e8;max-height:0;max-width:0;opacity:0;overflow:hidden">${ent(letter.preheader)}${PREHEADER_PADDING}</span>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff4e8;padding:32px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fffaf3;border:1px solid #dbc4b4;border-radius:4px">
+<tr><td style="padding:32px 32px 8px;font-family:Georgia,serif;color:#17211f">
+<p style="margin:0 0 18px;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:#9b2c26">${ent(letter.eyebrow)}</p>
+${letter.top.map(blockHtml).join("\n")}
+</td></tr>
+<tr><td style="padding:10px 32px 28px">
+<a href="${escapeHtml(link)}" style="display:inline-block;background:#ff6a13;color:#1a0f05;font-family:Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;text-decoration:none;padding:14px 26px;border-radius:8px">${ent(letter.button.label)}</a>
+</td></tr>
+<tr><td style="padding:0 32px 14px;font-family:Georgia,serif;color:#17211f">
+${letter.body.map(blockHtml).join("\n")}
+</td></tr>
+<tr><td style="padding:0 32px 28px;font-family:Helvetica,Arial,sans-serif;font-size:13px;line-height:1.5;color:#53605a">
+<hr style="border:none;border-top:1px solid #dbc4b4;margin:0 0 18px">
+${letter.linkNote ? `<em>${ent(LINK_NOTE)}</em><br><br>\n` : ""}${ent(fallback)}<br><a href="${escapeHtml(link)}" style="color:#53605a;word-break:break-all">${escapeHtml(link)}</a><br><br>
+Need a little help? Email <a href="mailto:${SUPPORT_EMAIL}" style="color:#53605a">${SUPPORT_EMAIL}</a>.<br><br>
+${ent(letter.notYou)}
+</td></tr></table></td></tr></table></body></html>`;
+  return { text, html };
+}
+
+const helloLine = (name: string | null) => {
+  const first = (name ?? "").trim().split(/\s+/)[0]?.slice(0, 40) ?? "";
+  return first ? `Hi ${first},` : "Hi there,";
+};
+const signInButton = (kind: WelcomeKind, href: string) =>
+  kind === "club"
+    ? { label: "Enter the Booker Stock Club \u2192", textLabel: "Enter the Booker Stock Club", href }
+    : { label: "Sign in with your Rob Booker account", textLabel: "Sign in with your Rob Booker account", href };
+const LONGBOARD_LINK_LINE = "Click below and sign in with your Rob Booker account as you always do, using this email address.";
+
+/** The Inner Circle upgrade page, from the club welcome's P.S. (src=email, so upgrades from the email are counted apart). */
+export const upgradeLinkFromEmail = () => `${chatUrl()}${UPGRADE_PATH}?src=email`;
+
+/** Liz's P.S. for Email 01 (12-18): after the sign-off, a plain text link (not a button). */
+function innerCirclePs(): Block[] {
+  return [
+    { p: ["P.S. If you\u2019d like to place trades directly inside the Booker App, you can do that as a member of the Inner Circle."] },
+    { p: ["You\u2019ll also get the Monthly Trading Masterclass, Members-Only Q&A, Big Trades Monthly Newsletter and access to our Two-Day Live Trading Conference in December 2027."] },
+    { p: ["It\u2019s $99. One time."] },
+    { link: "Explore the Inner Circle \u2192", href: upgradeLinkFromEmail() },
+  ];
+}
+
 /**
  * The welcome email (Liz's copy, 12-18), a personal note from Rob. version: 'club' (Email 01) or
  * 'inner-circle' (Email 02, the club list plus the Inner Circle list). kind: 'club' carries the
  * one-tap link (works once, for 7 days); 'longboard' signs in with the Rob Booker account (no
- * one-time link, so no seven-day line).
+ * one-time link, so no seven-day line). opts.ps: Email 01's Inner Circle P.S. (never on Email 02).
  */
-export function welcomeEmail(kind: WelcomeKind, link: string, name: string | null, version: WelcomeVersion = "club"): Omit<Mail, "to"> {
+export function welcomeEmail(kind: WelcomeKind, link: string, name: string | null, version: WelcomeVersion = "club", opts: { ps?: boolean } = {}): Omit<Mail, "to"> {
   const ic = version === "inner-circle";
-  const first = (name ?? "").trim().split(/\s+/)[0]?.slice(0, 40) ?? "";
-  const hello = first ? `Hi ${first},` : "Hi there,";
-  const clubName = ic ? "Booker Stock Club Inner Circle!" : "Booker Stock Club!";
-  const happyIn: Rich = ["I’m really happy to have you in the ", { b: clubName }];
-  const cool = "I’ve got some pretty cool stuff waiting for you inside.";
-  const linkLine =
-    kind === "club"
-      ? "Here’s your personal link to get in. No password needed."
-      : "Click below and sign in with your Rob Booker account as you always do, using this email address.";
-  const button = kind === "club" ? "Enter the Booker Stock Club →" : "Sign in with your Rob Booker account";
-  const buttonText = kind === "club" ? "Enter the Booker Stock Club" : button;
-  const startHeading = "Where to get started";
-  const start = "I’d start in the Booker Stock Club room. That’s where I’ll be sharing the stocks I’m watching every trading morning.";
-  const includedLead = ic ? "Here’s what’s included in your Booker Stock Club membership:" : "Here’s what’s included in your membership:";
-  const icLead = "And because you’re in the Inner Circle, you also get:";
-  const closing = ic
-    ? ["Your Booker Stock Club membership and Inner Circle upgrade are both one-time payments.", "No monthly fees. No annual renewal.", "I’m really looking forward to spending some time with you!"]
-    : ["And all of that for a dollar.", "One time. Period.", "I’m looking forward to spending some time with you!"];
-  const love = "I love the heck out of you,";
-  const signature = "Rob";
-  const linkNote = kind === "club" ? "Your personal sign-in link is valid for seven days and can be used once. You can request a new link if needed." : null;
-  const fallback = "If the button doesn’t work, copy this address into your browser:";
-  const help = `Need a little help? Email ${SUPPORT_EMAIL}.`;
-  const notYou = "If you didn’t purchase a Booker Stock Club membership, you can disregard this email.";
-
-  const plain = (line: Rich) => line.map((part) => (typeof part === "string" ? part : part.b)).join("");
-  const textList = (items: Rich[]) => items.map((item) => `- ${plain(item)}`).join("\n");
-  const text = [
-    hello,
-    plain(happyIn),
-    cool,
-    linkLine,
-    `${buttonText}: ${link}`,
-    startHeading,
-    start,
-    `${includedLead}\n${textList(CLUB_ITEMS)}`,
-    ...(ic ? [`${icLead}\n${textList(INNER_CIRCLE_ITEMS)}`] : []),
-    ...closing,
-    `${love}\n${signature}`,
-    "---",
-    ...(linkNote ? [linkNote] : []),
-    `${fallback} ${link}`,
-    help,
-    notYou,
-  ].join("\n\n");
-
-  // Typographic characters as HTML entities, so the body reads right whatever charset a mail client assumes.
-  const h = (value: string) => escapeHtml(value).replace(/’/g, "&rsquo;").replace(/→/g, "&rarr;").replace(/–/g, "&ndash;");
-  const rich = (line: Rich) => line.map((part) => (typeof part === "string" ? h(part) : `<strong>${h(part.b)}</strong>`)).join("");
-  const P = '<p style="margin:0 0 14px;font-size:16px;line-height:1.55">';
-  const para = (value: string) => `${P}${h(value)}</p>`;
-  const strongPara = (value: string) => `${P}<strong>${h(value)}</strong></p>`;
-  const list = (items: Rich[]) =>
-    `<ul style="margin:0 0 14px;padding:0 0 0 22px;font-size:16px;line-height:1.55">\n${items.map((item) => `<li style="margin:0 0 6px">${rich(item)}</li>`).join("\n")}\n</ul>`;
-  const html = `<!doctype html><html><body style="margin:0;padding:0;background:#fff4e8">
-<span style="display:none !important;visibility:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#fff4e8;max-height:0;max-width:0;opacity:0;overflow:hidden">${h(WELCOME_PREHEADER)}${PREHEADER_PADDING}</span>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff4e8;padding:32px 12px"><tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fffaf3;border:1px solid #dbc4b4;border-radius:4px">
-<tr><td style="padding:32px 32px 8px;font-family:Georgia,serif;color:#17211f">
-<p style="margin:0 0 18px;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:#9b2c26">${ic ? "Booker Stock Club Inner Circle" : "Booker Stock Club"}</p>
-${para(hello)}
-${P}${rich(happyIn)}</p>
-${para(cool)}
-${para(linkLine)}
-</td></tr>
-<tr><td style="padding:10px 32px 28px">
-<a href="${escapeHtml(link)}" style="display:inline-block;background:#ff6a13;color:#1a0f05;font-family:Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;text-decoration:none;padding:14px 26px;border-radius:8px">${h(button)}</a>
-</td></tr>
-<tr><td style="padding:0 32px 14px;font-family:Georgia,serif;color:#17211f">
-${strongPara(startHeading)}
-${para(start)}
-${strongPara(includedLead)}
-${list(CLUB_ITEMS)}
-${ic ? `${strongPara(icLead)}\n${list(INNER_CIRCLE_ITEMS)}\n` : ""}${closing.map(para).join("\n")}
-${P}${h(love)}<br>${h(signature)}</p>
-</td></tr>
-<tr><td style="padding:0 32px 28px;font-family:Helvetica,Arial,sans-serif;font-size:13px;line-height:1.5;color:#53605a">
-<hr style="border:none;border-top:1px solid #dbc4b4;margin:0 0 18px">
-${linkNote ? `<em>${h(linkNote)}</em><br><br>\n` : ""}${h(fallback)}<br><a href="${escapeHtml(link)}" style="color:#53605a;word-break:break-all">${escapeHtml(link)}</a><br><br>
-Need a little help? Email <a href="mailto:${SUPPORT_EMAIL}" style="color:#53605a">${SUPPORT_EMAIL}</a>.<br><br>
-${h(notYou)}
-</td></tr></table></td></tr></table></body></html>`;
+  const { text, html } = renderLetter({
+    preheader: WELCOME_PREHEADER,
+    eyebrow: ic ? "Booker Stock Club Inner Circle" : "Booker Stock Club",
+    top: [
+      { p: [helloLine(name)] },
+      { p: ["I\u2019m really happy to have you in the ", { b: ic ? "Booker Stock Club Inner Circle!" : "Booker Stock Club!" }] },
+      { p: ["I\u2019ve got some pretty cool stuff waiting for you inside."] },
+      { p: [kind === "club" ? "Here\u2019s your personal link to get in. No password needed." : LONGBOARD_LINK_LINE] },
+    ],
+    button: signInButton(kind, link),
+    body: [
+      { strong: "Where to get started" },
+      { p: ["I\u2019d start in the Booker Stock Club room. That\u2019s where I\u2019ll be sharing the stocks I\u2019m watching every trading morning."] },
+      { lead: ic ? "Here\u2019s what\u2019s included in your Booker Stock Club membership:" : "Here\u2019s what\u2019s included in your membership:", list: CLUB_ITEMS },
+      ...(ic ? [{ lead: "And because you\u2019re in the Inner Circle, you also get:", list: INNER_CIRCLE_ITEMS }] : []),
+      ...(ic
+        ? ["Your Booker Stock Club membership and Inner Circle upgrade are both one-time payments.", "No monthly fees. No annual renewal.", "I\u2019m really looking forward to spending some time with you!"]
+        : ["And all of that for a dollar.", "One time. Period.", "I\u2019m looking forward to spending some time with you!"]
+      ).map((line): Block => ({ p: [line] })),
+      { signOff: true },
+      ...(!ic && opts.ps ? innerCirclePs() : []),
+    ],
+    linkNote: kind === "club",
+    notYou: "If you didn\u2019t purchase a Booker Stock Club membership, you can disregard this email.",
+  });
   const subject = ic ? "Welcome to the Booker Stock Club Inner Circle!" : "Welcome to the Booker Stock Club!";
   const tag = `${ic ? "inner-circle" : "club"}-welcome${kind === "longboard" ? "-longboard" : ""}`;
   return { subject, text, html, tag, fromName: WELCOME_FROM_NAME };
+}
+
+export const UPGRADE_PREHEADER = "I\u2019ve got some more cool stuff for you.";
+
+/**
+ * Email 03 (Liz, 12-18): an existing club member bought the Inner Circle upgrade. kind 'club': a
+ * fresh one-tap sign-in link for their account; 'longboard': sign in with the Rob Booker account.
+ */
+export function upgradeEmail(kind: WelcomeKind, link: string, name: string | null): Omit<Mail, "to"> {
+  const { text, html } = renderLetter({
+    preheader: UPGRADE_PREHEADER,
+    eyebrow: "Booker Stock Club Inner Circle",
+    top: [
+      { p: [helloLine(name)] },
+      { p: ["I\u2019m really happy to have you in the ", { b: "Booker Stock Club Inner Circle!" }] },
+      { p: [kind === "club" ? "Here\u2019s your personal link to get in." : LONGBOARD_LINK_LINE] },
+    ],
+    button: signInButton(kind, link),
+    body: [
+      { lead: "Here\u2019s what you now have access to as an Inner Circle member:", list: INNER_CIRCLE_ITEMS },
+      { p: ["And of course, you still have everything that comes with your Booker Stock Club membership."] },
+      { p: ["Your Inner Circle upgrade is a one-time payment. No monthly fees. No annual renewal."] },
+      { p: ["We\u2019re going to have a lot of fun together!"] },
+      { signOff: true },
+    ],
+    linkNote: kind === "club",
+    notYou: "If you didn\u2019t purchase an Inner Circle upgrade, you can disregard this email.",
+  });
+  return { subject: "Welcome to the Inner Circle!", text, html, tag: `inner-circle-upgrade${kind === "longboard" ? "-longboard" : ""}`, fromName: WELCOME_FROM_NAME };
+}
+
+/** The seven Inner Circle items as plain lines (bold part, then the rest), for the upgrade page. */
+export function innerCircleItems(): { title: string; detail: string }[] {
+  return INNER_CIRCLE_ITEMS.map((item) => ({ title: plainRich(item.filter((part) => typeof part !== "string")), detail: plainRich(item.filter((part) => typeof part === "string")).trim() }));
 }
 
 /** Which welcome this person gets: Email 02 when they hold the Inner Circle entitlement, else Email 01. */
@@ -322,6 +415,35 @@ export async function welcomeVersionFor(store: Pick<WelcomeStore, "accessKeys">,
 }
 
 type SendDeps = { mailer?: Mailer; now?: () => Date };
+
+/** Email 01's Inner Circle P.S.: only on the club version, and not for someone who opted out of promotions. */
+export async function welcomePs(store: Pick<WelcomeStore, "promoOptedOut">, email: string, version: WelcomeVersion): Promise<boolean> {
+  return version === "club" && !(await store.promoOptedOut(email));
+}
+
+/**
+ * Email 03 for an Inner Circle upgrade purchase, once per purchase (claimed on the purchase row,
+ * so a resent webhook sends nothing). Goes to the member's own email with a fresh one-tap link (or
+ * the Rob Booker sign-in for a Rob Booker account). Never throws; a failed send is recorded on the
+ * purchase and logged for a hand resend.
+ */
+export async function deliverUpgradeEmail(store: WelcomeStore, purchaseId: string, deps: SendDeps = {}): Promise<"sent" | "failed" | "skipped"> {
+  const person = await store.claimUpgradeEmail(purchaseId).catch(() => null);
+  if (!person) return "skipped";
+  const now = deps.now?.() ?? new Date();
+  try {
+    const kind: WelcomeKind = (await store.isLongboardEmail(person.email)) ? "longboard" : "club";
+    const link = kind === "club" ? welcomeLink(await issueWelcomeToken(store, person, "email", null, now)) : longboardSignInLink();
+    const sent = await (deps.mailer ?? resendMailer)({ to: person.email, ...upgradeEmail(kind, link, person.name) });
+    await store.finishUpgradeEmail(purchaseId, sent.ok ? "sent" : "failed");
+    if (!sent.ok) console.error(`inner circle upgrade email for purchase ${purchaseId} failed: ${sent.error ?? "send_failed"}`);
+    return sent.ok ? "sent" : "failed";
+  } catch (error) {
+    await store.finishUpgradeEmail(purchaseId, "failed").catch(() => {});
+    console.error(`inner circle upgrade email for purchase ${purchaseId} failed: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
+    return "failed";
+  }
+}
 
 /** Send a claimed ('pending') welcome and record how it went. Never throws. */
 async function sendClaimed(store: WelcomeStore, person: MemberPerson, force: boolean, deps: SendDeps): Promise<WelcomeStatus> {
@@ -342,8 +464,9 @@ async function sendClaimed(store: WelcomeStore, person: MemberPerson, force: boo
     // webhook grants the add-on before the welcome runs, so a club + Inner Circle buyer is already
     // recognized here.
     const version = await welcomeVersionFor(store, person.email);
+    const ps = await welcomePs(store, person.email, version);
     const link = kind === "club" ? welcomeLink(await issueWelcomeToken(store, person, "email", null, now)) : longboardSignInLink();
-    const sent = await (deps.mailer ?? resendMailer)({ to: person.email, ...welcomeEmail(kind, link, person.name, version) });
+    const sent = await (deps.mailer ?? resendMailer)({ to: person.email, ...welcomeEmail(kind, link, person.name, version, { ps }) });
     await store.finish(
       person.id,
       sent.ok
@@ -375,8 +498,9 @@ export async function retryWelcomes(store: WelcomeStore, limit = 5, deps: SendDe
 }
 
 /** After a webhook's database work is done: welcome the people it first granted, then retry old failures. */
-export async function welcomeAfterWebhook(store: WelcomeStore, granted: Iterable<string>, deps: SendDeps = {}) {
+export async function welcomeAfterWebhook(store: WelcomeStore, granted: Iterable<string>, deps: SendDeps = {}, upgrades: Iterable<string> = []) {
   for (const id of granted) await deliverWelcome(store, id, "first", deps);
+  for (const purchaseId of upgrades) await deliverUpgradeEmail(store, purchaseId, deps);
   await retryWelcomes(store, 3, deps);
 }
 
@@ -472,6 +596,34 @@ export function supabaseWelcomeStore(db: SupabaseClient): WelcomeStore {
         .limit(1);
       fail("token_read", error);
       return (data ?? []).length > 0;
+    },
+    async promoOptedOut(email) {
+      const { data, error } = await db
+        .from("webinar_registrations")
+        .select("id")
+        .eq("email", email)
+        .gt("unsubscribed_at", "1970-01-01T00:00:00Z") // = opted out (not null)
+        .limit(1);
+      fail("promo_read", error);
+      return (data ?? []).length > 0;
+    },
+    async claimUpgradeEmail(purchaseId) {
+      const { data, error } = await db
+        .from("member_purchases")
+        .update({ upgrade_email_status: "pending", upgrade_email_at: new Date().toISOString() })
+        .eq("id", purchaseId)
+        .is("upgrade_email_status", null)
+        .select("person_id");
+      fail("upgrade_email_claim", error);
+      const personId = ((data ?? [])[0] as { person_id?: string } | undefined)?.person_id;
+      return personId ? this.person(personId) : null;
+    },
+    async finishUpgradeEmail(purchaseId, status) {
+      const { error } = await db
+        .from("member_purchases")
+        .update({ upgrade_email_status: status, upgrade_email_at: new Date().toISOString() })
+        .eq("id", purchaseId);
+      fail("upgrade_email_finish", error);
     },
     async redeem(tokenHash, sessionHash, expiresAt) {
       const { data, error } = await db.rpc("member_redeem_welcome_token", {

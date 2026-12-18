@@ -10,6 +10,7 @@ import {
   welcomeLink,
   welcomeTokenHash,
   welcomeVersionFor,
+  welcomePs,
 } from "@/lib/members/welcome";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,7 +38,8 @@ export async function POST(request: NextRequest) {
     if ((await store.countTokens({ personId: person.id }, "email", since)) >= NEW_LINKS_PER_HOUR) return json({ error: "too_many_links" }, 429);
     const token = await issueWelcomeToken(store, person, "email");
     const version = await welcomeVersionFor(store, person.email);
-    const sent = await resendMailer({ to: person.email, ...welcomeEmail("club", welcomeLink(token), person.name, version) });
+    const ps = await welcomePs(store, person.email, version);
+    const sent = await resendMailer({ to: person.email, ...welcomeEmail("club", welcomeLink(token), person.name, version, { ps }) });
     if (!sent.ok) return json({ error: "email_unavailable" }, 503);
     return json({ sent: true });
   } catch {

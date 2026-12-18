@@ -14,6 +14,8 @@ export function memoryWelcomeStore(mem: ReturnType<typeof memoryMemberStore>, op
   const sessions: { hash: string; account: string }[] = [];
   const longboard = new Set(opts.longboardEmails ?? []);
   const members = new Set<string>();
+  /** Emails with a webinar unsubscribe (webinar_registrations.unsubscribed_at). */
+  const optedOut = new Set<string>();
   const row = (id: string) => mem.people.find((p) => p.id === id);
   const claimRow = (p: MemberPerson) => {
     Object.assign(p, { welcome_status: "pending", welcome_attempts: (p.welcome_attempts ?? 0) + 1, welcome_error: null, welcome_updated_at: now().toISOString() });
@@ -70,6 +72,19 @@ export function memoryWelcomeStore(mem: ReturnType<typeof memoryMemberStore>, op
       const p = mem.purchases.find((x) => x.stripe_checkout_session_id === sessionId);
       return p ? { person_id: p.person_id, created_at: p.created_at } : null;
     },
+    async promoOptedOut(email) {
+      return optedOut.has(email);
+    },
+    async claimUpgradeEmail(purchaseId) {
+      const purchase = mem.purchases.find((p) => p.id === purchaseId);
+      if (!purchase || purchase.upgrade_email_status) return null;
+      Object.assign(purchase, { upgrade_email_status: "pending", upgrade_email_at: now().toISOString() });
+      const p = row(purchase.person_id);
+      return p ? { ...p } : null;
+    },
+    async finishUpgradeEmail(purchaseId, status) {
+      Object.assign(mem.purchases.find((p) => p.id === purchaseId)!, { upgrade_email_status: status, upgrade_email_at: now().toISOString() });
+    },
     async checkoutSessionUsed(sessionId) {
       return tokens.some((t) => t.checkout_session_id === sessionId && t.consumed_at);
     },
@@ -89,5 +104,5 @@ export function memoryWelcomeStore(mem: ReturnType<typeof memoryMemberStore>, op
       return { status: "ok", account: p.chat_account_id, member: members.has(p.chat_account_id), name: p.name };
     },
   };
-  return { store, tokens, sessions, members, longboard };
+  return { store, tokens, sessions, members, longboard, optedOut };
 }

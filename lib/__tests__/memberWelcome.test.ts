@@ -13,6 +13,8 @@ import {
   validWelcomeToken,
   welcomeEmail,
   welcomeVersionFor,
+  upgradeEmail,
+  deliverUpgradeEmail,
   clubWelcomeItems,
   clubMembershipItems,
   CLUB_ROOM_ITEM,
@@ -230,6 +232,57 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
     }
   });
 
+  it("Email 01's P.S.: after the sign-off, before the footer, a text link (not a button) to the upgrade page", () => {
+    const mail = welcomeEmail("club", LINK, "Bea Buyer", "club", { ps: true });
+    const ps = [
+      "P.S. If you\u2019d like to place trades directly inside the Booker App, you can do that as a member of the Inner Circle.",
+      "You\u2019ll also get the Monthly Trading Masterclass, Members-Only Q&A, Big Trades Monthly Newsletter and access to our Two-Day Live Trading Conference in December 2027.",
+      "It\u2019s $99. One time.",
+      "Explore the Inner Circle: https://chat.robbooker.com/chat/upgrade?src=email",
+    ].join("\n\n");
+    expect(mail.text).toContain(`I love the heck out of you,\nRob\n\n${ps}\n\n---\n\n`);
+    expect(mail.html).toContain('<a href="https://chat.robbooker.com/chat/upgrade?src=email" style="color:#9b2c26"><strong>Explore the Inner Circle &rarr;</strong></a>');
+    expect(mail.html).toContain("Members-Only Q&amp;A");
+    expect(mail.html.match(/background:#ff6a13/g)).toHaveLength(1); // still one orange button
+    expect(mail.html.indexOf("Explore the Inner Circle")).toBeGreaterThan(mail.html.indexOf("I love the heck out of you"));
+    expect(mail.html.indexOf("Explore the Inner Circle")).toBeLessThan(mail.html.indexOf("<hr"));
+    // Off by default, and never on Email 02.
+    expect(welcomeEmail("club", LINK, "Bea Buyer").text).not.toContain("P.S.");
+    expect(welcomeEmail("club", LINK, "Bea Buyer", "inner-circle", { ps: true }).text).not.toContain("P.S.");
+  });
+
+  it("Email 03 (the upgrade): Liz's words, her subject and preview, her disregard line", () => {
+    const mail = upgradeEmail("club", LINK, "Bea Buyer");
+    expect(mail).toMatchObject({ subject: "Welcome to the Inner Circle!", fromName: "Rob Booker", tag: "inner-circle-upgrade" });
+    expect(mail.text).toBe(
+      [
+        "Hi Bea,",
+        "I\u2019m really happy to have you in the Booker Stock Club Inner Circle!",
+        "Here\u2019s your personal link to get in.",
+        `Enter the Booker Stock Club: ${LINK}`,
+        `Here\u2019s what you now have access to as an Inner Circle member:\n${icList}`,
+        "And of course, you still have everything that comes with your Booker Stock Club membership.",
+        "Your Inner Circle upgrade is a one-time payment. No monthly fees. No annual renewal.",
+        "We\u2019re going to have a lot of fun together!",
+        "I love the heck out of you,\nRob",
+        "---",
+        "Your personal sign-in link is valid for seven days and can be used once. You can request a new link if needed.",
+        `If the button doesn\u2019t work, copy this address into your browser: ${LINK}`,
+        "Need a little help? Email support@robbooker.com.",
+        "If you didn\u2019t purchase an Inner Circle upgrade, you can disregard this email.",
+      ].join("\n\n"),
+    );
+    expect(mail.html).toMatch(/">I&rsquo;ve got some more cool stuff for you\.&zwnj;&nbsp;/);
+    expect(mail.html).toContain(">Enter the Booker Stock Club &rarr;</a>");
+    expect(mail.html).toContain("<strong>Here&rsquo;s what you now have access to as an Inner Circle member:</strong>");
+    const lb = upgradeEmail("longboard", "https://chat.robbooker.com/login?next=%2Fchat%3Froom%3Dclub", null);
+    expect(lb.tag).toBe("inner-circle-upgrade-longboard");
+    expect(lb.text.startsWith("Hi there,\n\n")).toBe(true);
+    expect(lb.text).toContain("Click below and sign in with your Rob Booker account as you always do, using this email address.");
+    expect(lb.html).toContain(">Sign in with your Rob Booker account</a>");
+    expect(lb.text).not.toContain("seven days");
+  });
+
   it("falls back to \"Hi there,\" and escapes the buyer's name", () => {
     expect(welcomeEmail("club", LINK, null).text.startsWith("Hi there,\n\n")).toBe(true);
     expect(welcomeEmail("club", LINK, "   ").text.startsWith("Hi there,\n\n")).toBe(true);
@@ -284,6 +337,38 @@ describe("sending", () => {
     ]);
     expect(await welcomeVersionFor(w.store, "ic@example.test")).toBe("inner-circle");
     expect(await welcomeVersionFor(w.store, "bea@example.test")).toBe("club");
+  });
+  it("Email 01 carries the Inner Circle P.S., except for someone who unsubscribed from the webinar emails", async () => {
+    const bea = await buyer();
+    const cy = await buyer("cy@example.test", 60_000, "cs_test_welcomeCy12345678");
+    w.optedOut.add("cy@example.test");
+    await deliverWelcome(w.store, bea.id, "first", deps());
+    await deliverWelcome(w.store, cy.id, "first", deps());
+    expect(outbox.map((mail) => [mail.to, mail.text.includes("P.S. If you\u2019d like"), mail.text.includes("/chat/upgrade?src=email")])).toEqual([
+      ["bea@example.test", true, true],
+      ["cy@example.test", false, false],
+    ]);
+  });
+  it("Email 03 goes once per upgrade purchase, with a working one-tap link to the member's own email", async () => {
+    const bea = await buyer();
+    const purchase = await mem.store.insertPurchase({ ...mem.purchases[0], id: undefined, stripe_checkout_session_id: "cs_test_upgrade123456", product_key: "bsc-inner-circle", amount: 9900, source: "app" } as never);
+    expect(await deliverUpgradeEmail(w.store, purchase.id, deps())).toBe("sent");
+    expect(await deliverUpgradeEmail(w.store, purchase.id, deps())).toBe("skipped");
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0]).toMatchObject({ to: "bea@example.test", subject: "Welcome to the Inner Circle!", fromName: "Rob Booker" });
+    const token = linkToken(outbox[0])!;
+    expect((await welcomeTokenState(w.store, token, clock)).state).toBe("ready");
+    expect(mem.purchases.find((p) => p.id === purchase.id)).toMatchObject({ upgrade_email_status: "sent" });
+    expect(mem.people.find((p) => p.id === bea.id)?.welcome_status ?? null).toBeNull(); // the club welcome is its own thing
+    // A failed send is recorded on the purchase, and not retried by a replay.
+    const second = await mem.store.insertPurchase({ ...mem.purchases[0], id: undefined, stripe_checkout_session_id: "cs_test_upgrade654321", product_key: "bsc-inner-circle" } as never);
+    failSend = "resend_500";
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await deliverUpgradeEmail(w.store, second.id, deps())).toBe("failed");
+    expect(await deliverUpgradeEmail(w.store, second.id, deps())).toBe("skipped");
+    expect(mem.purchases.find((p) => p.id === second.id)).toMatchObject({ upgrade_email_status: "failed" });
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("upgrade email"));
+    error.mockRestore();
   });
   it("isn't needed for someone who already has a chat account", async () => {
     const person = await buyer();

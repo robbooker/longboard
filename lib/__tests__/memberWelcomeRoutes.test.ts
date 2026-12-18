@@ -174,6 +174,48 @@ describe("the webhook's welcome", () => {
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
+  describe("Liz's three purchase scenarios", () => {
+    const club = { priceId: "price_club_monthly", productId: "prod_club", amount: 100 };
+    const ic = { priceId: "price_1UnuYfHlkIPey37seHhHzE46", productId: "prod_test_ic", amount: 9900 };
+    const payment = (over: Record<string, unknown> = {}) => checkout({ mode: "payment", subscription: null, payment_intent: "pi_test_bea", ...over });
+    it("$1: Email 01 with the Inner Circle P.S.; without it for someone who unsubscribed", async () => {
+      m.api = { ...fakeApi(), lineItems: vi.fn(async () => [club]) };
+      await deliver(event("checkout.session.completed", payment({ amount_total: 100 })));
+      expect(outbox).toHaveLength(1);
+      expect(outbox[0]).toMatchObject({ subject: "Welcome to the Booker Stock Club!", from: "Rob Booker <club@example.test>" });
+      expect(outbox[0].text).toContain("Explore the Inner Circle: https://chat.robbooker.com/chat/upgrade?src=email");
+      m.w.optedOut.add("cy@example.test");
+      await deliver(event("checkout.session.completed", payment({ id: "cs_test_cyBuyer1234567", amount_total: 100, customer: "cus_test_cy", customer_details: { email: "cy@example.test" } })));
+      expect(outbox).toHaveLength(2);
+      expect(outbox[1].to).toEqual(["cy@example.test"]);
+      expect(outbox[1].text).not.toContain("P.S.");
+    });
+    it("$100: Email 02 only, no P.S.", async () => {
+      m.api = { ...fakeApi(), lineItems: vi.fn(async () => [club, ic]) };
+      await deliver(event("checkout.session.completed", payment({ amount_total: 10000 })));
+      expect(outbox.map((mail) => mail.subject)).toEqual(["Welcome to the Booker Stock Club Inner Circle!"]);
+      expect(outbox[0].text).not.toContain("P.S.");
+    });
+    it("$99 upgrade with another email: Email 03 only, to the member, once; the link signs them in", async () => {
+      m.api = { ...fakeApi(), lineItems: vi.fn(async () => [club]) };
+      await deliver(event("checkout.session.completed", payment({ amount_total: 100 })));
+      const member = bea();
+      m.api = { ...fakeApi(), lineItems: vi.fn(async () => [ic]) };
+      const up = payment({ id: "cs_test_upgradeBea123456", amount_total: 9900, payment_intent: "pi_test_up", client_reference_id: `icup_${member.id}_app`, customer: "cus_test_work", customer_details: { email: "bea.work@example.test" } });
+      expect((await deliver(event("checkout.session.completed", up))).body.outcome).toBe("granted:paid");
+      expect(outbox.map((mail) => [mail.to[0], mail.subject])).toEqual([
+        ["bea@example.test", "Welcome to the Booker Stock Club!"],
+        ["bea@example.test", "Welcome to the Inner Circle!"],
+      ]);
+      expect(m.mem.purchases.find((p) => p.product_key === "bsc-inner-circle")).toMatchObject({ person_id: member.id, source: "app", checkout_email: "bea.work@example.test", upgrade_email_status: "sent" });
+      // Replays send nothing more.
+      await deliver(event("checkout.session.completed", up));
+      await deliver(event("checkout.session.async_payment_succeeded", up));
+      expect(outbox).toHaveLength(2);
+      const t = tokenIn(outbox[1])!;
+      expect(await post(redeem, "/api/members/join/welcome", { t })).toMatchObject({ status: 200, body: { ok: true, next: "/chat?room=club" } });
+    });
+  });
   it("a failed send doesn't fail the webhook; a later webhook retries it once", async () => {
     resendStatus = 500;
     expect(await deliver(event("checkout.session.completed", checkout()))).toMatchObject({ status: 200, body: { status: "processed", outcome: "granted:active" } });

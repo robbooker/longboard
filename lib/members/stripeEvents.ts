@@ -1,5 +1,6 @@
 import { isEntitlementKey, normalizeEmail } from "@/lib/memberAccess";
-import type { MemberProduct, MemberPurchase, MemberStore, StripeEventRecord } from "@/lib/members/types";
+import type { MemberPerson, MemberProduct, MemberPurchase, MemberStore, StripeEventRecord } from "@/lib/members/types";
+import { parseUpgradeRef } from "@/lib/members/upgrade";
 
 /**
  * #384: what each Stripe event does to the members tables. Pure logic over a MemberStore and a
@@ -85,6 +86,8 @@ type Deps = {
   productMap?: Map<string, string>;
   /** #390: filled with the people this event gave access for the first time (new entitlement rows), to welcome. */
   granted?: Set<string>;
+  /** Filled with the purchase ids of Inner Circle upgrades (icup_ reference), to send Email 03 (once per purchase). */
+  upgrades?: Set<string>;
 };
 
 /** STRIPE_PRODUCT_MAP="price_123:booker-stock-club,prod_456:booker-stock-club" (table rows work too). */
@@ -244,7 +247,12 @@ async function checkoutCompleted(event: StripeLike, s: Obj, deps: Deps): Promise
     name ??= found?.name ?? null;
   }
   if (!email) return "no_email";
-  const person = await deps.store.upsertPerson(email, { name, stripe_customer_id: customer });
+  // An upgrade from the app or the welcome email names the member it is for: attach it to them,
+  // whatever email they typed at checkout (kept on the purchase as checkout_email).
+  const upgrade = parseUpgradeRef(s.client_reference_id);
+  let person: MemberPerson | null = upgrade ? await deps.store.personById(upgrade.personId) : null;
+  if (upgrade && !person) console.warn(`stripe webhook ${event.id}: upgrade reference names no member, recorded on the checkout email`);
+  person ??= await deps.store.upsertPerson(email, { name, stripe_customer_id: customer });
   const kind: MemberPurchase["kind"] = s.mode === "subscription" ? "subscription" : "one_time";
   const sessionId = str(s.id)!;
   const subscriptionId = idOf(s.subscription);
@@ -291,6 +299,10 @@ async function checkoutCompleted(event: StripeLike, s: Obj, deps: Deps): Promise
     currency: str(s.currency) ?? existing?.currency ?? null,
     event_ids: addEvent(existing, event.id),
   };
+  if (upgrade) {
+    fields.source = upgrade.source;
+    fields.checkout_email = person.email !== email ? email : null;
+  }
   if (kind === "one_time") {
     if (!existing?.refunded) fields.status = "paid";
   } else if (!existing || existing.status === "incomplete") {
@@ -314,7 +326,12 @@ async function checkoutCompleted(event: StripeLike, s: Obj, deps: Deps): Promise
   // An add-on bought on its own never asks for the welcome (see noteStandaloneAddon).
   if (outcome.startsWith("granted") && !(productKey && ADDON_PRODUCT_KEYS.has(productKey))) deps.granted?.add(person.id);
   await linkWebinarRegistration(event, purchase, s.client_reference_id, deps);
-  if (productKey && ADDON_PRODUCT_KEYS.has(productKey) && !existing) await noteStandaloneAddon(event, deps, person.id, productKey);
+  if (productKey && ADDON_PRODUCT_KEYS.has(productKey)) {
+    // An upgrade gets Email 03 (sent after the database work, once per purchase); bought on its
+    // own without the reference, nothing is sent and a non-member is logged.
+    if (upgrade && outcome.startsWith("granted")) deps.upgrades?.add(purchase.id);
+    else if (!upgrade && !existing) await noteStandaloneAddon(event, deps, person.id, productKey);
+  }
   if (!addons.length) return outcome;
   const done: string[] = [];
   for (const addon of addons) done.push(`${addon.key}=${await saveAddon(event, deps, purchase, addon)}`);
@@ -355,6 +372,7 @@ async function saveAddon(event: StripeLike, deps: Deps, main: MemberPurchase, ad
     stripe_product_id: addon.productId ?? existing?.stripe_product_id ?? null,
     amount: addon.amount ?? existing?.amount ?? null,
     currency: main.currency ?? existing?.currency ?? null,
+    source: "checkout",
     event_ids: addEvent(existing, event.id),
   };
   // A refund of the payment ends the add-on with the main purchase.
@@ -375,7 +393,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  */
 async function linkWebinarRegistration(event: StripeLike, purchase: MemberPurchase, value: unknown, deps: Deps): Promise<void> {
   const ref = typeof value === "string" ? value.trim().toLowerCase() : "";
-  if (!ref) return;
+  if (!ref || parseUpgradeRef(ref)) return; // an Inner Circle upgrade reference, not a registration
   if (!UUID_RE.test(ref)) {
     console.warn(`stripe webhook ${event.id}: client_reference_id is not a registration id, ignored`);
     return;

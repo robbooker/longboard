@@ -33,6 +33,10 @@ export function memoryMemberStore() {
     async personByEmail(email) {
       return people.find((p) => p.email === email) ?? null;
     },
+    async personById(id) {
+      const person = people.find((p) => p.id === id);
+      return person ? { ...person } : null;
+    },
     async personByCustomer(id) {
       return people.find((p) => p.stripe_customer_id === id) ?? null;
     },

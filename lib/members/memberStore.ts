@@ -55,6 +55,11 @@ export function supabaseMemberStore(db: SupabaseClient): MemberStore {
       fail("person_read", error);
       return (data as MemberPerson) ?? null;
     },
+    async personById(id) {
+      const { data, error } = await db.from("member_people").select("*").eq("id", id).maybeSingle();
+      fail("person_read", error);
+      return (data as MemberPerson) ?? null;
+    },
     async personByCustomer(customerId) {
       const { data, error } = await db
         .from("member_people")
