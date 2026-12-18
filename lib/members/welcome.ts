@@ -282,7 +282,7 @@ ${letter.innerCircle ? `<p style="margin:0 0 18px;text-align:center;font-family:
 ${letter.top.map(blockHtml).join("\n")}
 </td></tr>
 <tr><td style="padding:10px 32px 28px">
-<a href="${escapeHtml(link)}" style="display:inline-block;background:#ff6a13;color:#1a0f05;font-family:Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;text-decoration:none;padding:14px 26px;border-radius:8px">${ent(letter.button.label)}</a>
+<a href="${escapeHtml(link)}" style="display:inline-block;background:${BURGUNDY};color:#ffffff;font-family:Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;text-decoration:none;padding:14px 26px;border-radius:8px">${ent(letter.button.label)}</a>
 </td></tr>
 <tr><td style="padding:0 32px 14px;font-family:Georgia,serif;color:#17211f">
 ${letter.body.map(blockHtml).join("\n")}

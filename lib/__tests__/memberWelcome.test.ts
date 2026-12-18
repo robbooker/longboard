@@ -177,7 +177,7 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
     expect(mail.html).toContain('Need a little help? Email <a href="mailto:support@robbooker.com" style="color:#53605a">support@robbooker.com</a>.');
     // The same cream card and orange button.
     expect(mail.html).toContain("background:#fffaf3;border:1px solid #dbc4b4");
-    expect(mail.html).toContain(`<a href="${LINK}" style="display:inline-block;background:#ff6a13;`);
+    expect(mail.html).toContain(`<a href="${LINK}" style="display:inline-block;background:#9b2c26;color:#ffffff;`);
     expect(mail.html).toContain(">Enter the Booker Stock Club &rarr;</a>");
     expect(mail.html.match(/<a /g)).toHaveLength(3); // the button, the copy-this-address fallback, support
     expect(mail.html).not.toMatch(/[’→–]/); // entities only in the HTML
@@ -243,7 +243,7 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
     expect(mail.text).toContain(`I love the heck out of you,\nRob\n\n${ps}\n\n---\n\n`);
     expect(mail.html).toContain('<a href="https://chat.robbooker.com/chat/upgrade?src=email" style="color:#9b2c26"><strong>Upgrade to the Inner Circle &rarr;</strong></a>');
     expect(mail.html).toContain("masterclasses and Q&amp;A");
-    expect(mail.html.match(/background:#ff6a13/g)).toHaveLength(1); // still one orange button
+    expect(mail.html.match(/background:#9b2c26;color:#ffffff/g)).toHaveLength(1); // still one burgundy button
     expect(mail.html.indexOf("Upgrade to the Inner Circle")).toBeGreaterThan(mail.html.indexOf("I love the heck out of you"));
     expect(mail.html.indexOf("Upgrade to the Inner Circle")).toBeLessThan(mail.html.lastIndexOf("<hr"));
     // Off by default, and never on Email 02.
