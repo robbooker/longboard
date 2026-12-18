@@ -164,27 +164,27 @@ const draft = (label: string, subject: string, preview: string, note: string, ex
 const LIZ_SIGN_OFF = "I love the heck out of you,\nRob";
 
 export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
-  // Liz's Email 01 (copy-seq01-no-show.md), final copy.
+  // Liz's Email 01, revised copy (batch 1, 2026-12-18).
   {
     key: "no_show_1",
     label: "No-show 01: Friday evening",
     segments: ["no_show"],
     sendAtIso: "2026-12-18T23:00:00Z", // Friday December 18, 6:00 PM Eastern
     subject: "I left it up for you.",
-    preview: "In case you missed today's briefing.",
+    preview: "It'll take less than 10 minutes of your time.",
     greeting: "",
     body: [
-      "The biggest firms on Wall Street have billions of dollars and some of the fastest computers in the world.",
-      "And there are stocks they have a hard time trading precisely because they have so much money.",
-      "That's what I talked about in today's briefing, **The \"Second Paycheck\" Protocol.**",
-      "If you missed it, I left it up for you.",
+      "I've been asking myself a question lately.",
+      "How much should it cost someone to learn how to trade?",
+      "I think you're going to like the answer I came up with.",
+      "I put together a little presentation that's less than 10 minutes long. And if you missed it today, I left it up for you.",
     ],
     buttonLabel: "Watch the briefing →",
     buttonTarget: "briefing",
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  // Liz's Email 03 (copy-seq02-left-early.md), final copy.
+  // Liz's Email 03, revised copy (batch 1, 2026-12-18).
   {
     key: "left_early_1",
     label: "Left early 03: first (Friday evening, or 1 hour after they stop)",
@@ -192,12 +192,14 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     sendAtIso: "2026-12-18T23:00:00Z", // Friday December 18, 6:00 PM Eastern
     trigger: true,
     subject: "A little thing I thought you'd appreciate.",
-    preview: "You don't have to start all over again.",
+    preview: "Something I use in my own trading.",
     greeting: "",
     body: [
-      "One of the nice things about **The \"Second Paycheck\" Protocol** is that you can watch it at your own pace.",
-      "Ten minutes here. Twenty minutes there.",
-      "Your personal link lets you pick up right where you left off.",
+      "I don't want to just give you the name of a stock.",
+      "I'd like you to understand why I'm interested in it in the first place.",
+      "And there's something I use in my own trading that I've decided to share with you.",
+      "I talk a little bit about that in **The \"Second Paycheck\" Protocol.**",
+      "If you didn't get a chance to finish it, you can pick up right where you left off.",
     ],
     buttonLabel: "Continue watching →",
     buttonTarget: "briefing",
@@ -224,7 +226,7 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  // Liz's Email 08 (copy-seq04-clicked-offer.md), final copy.
+  // Liz's Email 08, revised copy (batch 1, 2026-12-18): adds "One time. Period."
   {
     key: "clicked_offer_1",
     label: "Clicked offer 08: first (Friday evening, or 1 hour after they stop)",
@@ -239,6 +241,7 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
       "I've spent a lot of years building cool things for traders.",
       "And one of the things I wanted to do with the **Booker Stock Club** was make it easy for just about anybody to come in and see what I do.",
       "That's why it's a dollar.",
+      "One time. Period.",
       "I'd love to have you in there with me.",
     ],
     buttonLabel: "Join me for $1 →",

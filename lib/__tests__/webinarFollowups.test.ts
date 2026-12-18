@@ -389,7 +389,7 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
   it("the four no-show emails are Liz's final copy (copy-seq01-no-show.md, emails 01, 02, 10, 11); no drafts left; no em dashes", () => {
     const noShow = WEBINAR_FOLLOWUPS.filter((d) => d.key.startsWith("no_show_"));
     expect(noShow.map((d) => [d.key, d.label, d.subject, d.preview])).toEqual([
-      ["no_show_1", "No-show 01: Friday evening", "I left it up for you.", "In case you missed today's briefing."],
+      ["no_show_1", "No-show 01: Friday evening", "I left it up for you.", "It'll take less than 10 minutes of your time."],
       ["no_show_2", "No-show 02: Saturday morning", "I don't want to trade all day.", "And I don't think you need to, either."],
       ["no_show_3", "No-show 10: Tuesday Dec 22", "AI can't do everything.", "But it's changing an awful lot of things."],
       ["no_show_4", "No-show 11: Monday Dec 28", "What would you do with an extra paycheck?", "I've been thinking about this a lot lately."],
@@ -401,13 +401,15 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       expect(d.buttonTarget).toBe("briefing");
       expect(d.afterButton).toEqual([]);
       expect(d.signOff).toBe("I love the heck out of you,\nRob");
-      expect(d.body.filter((p) => p.includes('**The "Second Paycheck" Protocol.**'))).toHaveLength(1);
+      // Email 01 (revised 12-18, batch 1) does not name the briefing.
+      expect(d.body.filter((p) => p.includes('**The "Second Paycheck" Protocol.**'))).toHaveLength(d.key === "no_show_1" ? 0 : 1);
     }
+    // Liz's revised Email 01 (batch 1, 12-18).
     expect(noShow[0].body).toEqual([
-      "The biggest firms on Wall Street have billions of dollars and some of the fastest computers in the world.",
-      "And there are stocks they have a hard time trading precisely because they have so much money.",
-      'That\'s what I talked about in today\'s briefing, **The "Second Paycheck" Protocol.**',
-      "If you missed it, I left it up for you.",
+      "I've been asking myself a question lately.",
+      "How much should it cost someone to learn how to trade?",
+      "I think you're going to like the answer I came up with.",
+      "I put together a little presentation that's less than 10 minutes long. And if you missed it today, I left it up for you.",
     ]);
     expect(noShow[3].body[0]).toBe("Pay off a credit card?");
     // Matches Liz's file word for word, when it is on this machine.
@@ -419,7 +421,8 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       // Not on this machine (CI): the checks above stand.
     }
     if (liz) {
-      for (const d of noShow) {
+      // Email 01 was revised after that file (batch 1, 12-18): pinned above instead.
+      for (const d of noShow.filter((x) => x.key !== "no_show_1")) {
         expect(liz).toContain(`**Subject:** ${d.subject}`);
         expect(liz).toContain(`**Preview:** ${d.preview}`);
         for (const p of d.body) expect(liz).toContain(`\n${p}\n`);
@@ -451,8 +454,18 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     } catch {
       // Not on this machine (CI): the checks above stand.
     }
+    // Liz's revised Email 08 (batch 1, 12-18): adds "One time. Period."
+    expect(clicked[0].preview).toBe("There's a reason I set it up this way.");
+    expect(clicked[0].body).toEqual([
+      "I've spent a lot of years building cool things for traders.",
+      "And one of the things I wanted to do with the **Booker Stock Club** was make it easy for just about anybody to come in and see what I do.",
+      "That's why it's a dollar.",
+      "One time. Period.",
+      "I'd love to have you in there with me.",
+    ]);
     if (liz) {
-      for (const d of clicked) {
+      // Email 08 was revised after that file (batch 1, 12-18): pinned above instead.
+      for (const d of clicked.filter((x) => x.key !== "clicked_offer_1")) {
         expect(liz).toContain(`**Subject:** ${d.subject}`);
         expect(liz).toContain(`**Preview:** ${d.preview}`);
         expect(liz).toContain(`**Button:** ${d.buttonLabel}`);
@@ -496,7 +509,7 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
   it("the four left-early emails are Liz's final copy (copy-seq02-left-early.md, emails 03, 04, 12, 13); the first is triggered", () => {
     const leftEarly = WEBINAR_FOLLOWUPS.filter((d) => d.key.startsWith("left_early_"));
     expect(leftEarly.map((d) => [d.key, d.subject, d.preview, d.sendAtIso, d.trigger === true])).toEqual([
-      ["left_early_1", "A little thing I thought you'd appreciate.", "You don't have to start all over again.", "2026-12-18T23:00:00Z", true],
+      ["left_early_1", "A little thing I thought you'd appreciate.", "Something I use in my own trading.", "2026-12-18T23:00:00Z", true],
       ["left_early_2", "What if you started with $100?", "Would you look at the stock market differently?", "2026-12-20T15:00:00Z", false],
       ["left_early_3", "What would I do if I had to start over?", "Knowing what I know now about trading.", "2026-12-22T15:00:00Z", false],
       ["left_early_4", "You don't need another trading strategy.", "At least not a complicated one.", "2026-12-28T15:00:00Z", false],
@@ -510,6 +523,14 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       expect(d.signOff).toBe("I love the heck out of you,\nRob");
       expect(d.body.filter((p) => p.includes('**The "Second Paycheck" Protocol')).length).toBe(1);
     }
+    // Liz's revised Email 03 (batch 1, 12-18).
+    expect(leftEarly[0].body).toEqual([
+      "I don't want to just give you the name of a stock.",
+      "I'd like you to understand why I'm interested in it in the first place.",
+      "And there's something I use in my own trading that I've decided to share with you.",
+      'I talk a little bit about that in **The "Second Paycheck" Protocol.**',
+      "If you didn't get a chance to finish it, you can pick up right where you left off.",
+    ]);
     expect(leftEarly[2].body).toEqual([
       "If I had to start all over again as a trader, there are a lot of things I would do differently.",
       "I'd certainly spend less money on trading software.",
@@ -524,7 +545,8 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       // Not on this machine (CI): the checks above stand.
     }
     if (liz) {
-      for (const d of leftEarly) {
+      // Email 03 was revised after that file (batch 1, 12-18): pinned above instead.
+      for (const d of leftEarly.filter((x) => x.key !== "left_early_1")) {
         expect(liz).toContain(`**Subject:** ${d.subject}`);
         expect(liz).toContain(`**Preview:** ${d.preview}`);
         for (const p of d.body) expect(liz).toContain(`\n${p}\n`);
@@ -537,12 +559,11 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     const mail = buildWebinarFollowupEmail(d, { firstName: "Alex", watchToken: "a".repeat(64), unsubscribeToken: "TOKEN", config: CONFIG, offerUrl: OFFER_URL, siteUrl: SITE });
     expect(mail.subject).toBe("I left it up for you.");
     expect(mail.html).not.toContain("Hi Alex");
-    expect(mail.html).toContain("<strong>The &quot;Second Paycheck&quot; Protocol.</strong>");
     expect(mail.html).toContain(">Watch the briefing →</a>");
     expect(mail.html).toContain(`href="https://chat.example.test/webinar/w/${"a".repeat(64)}?e=no_show_1"`);
     expect(mail.html).toContain("I love the heck out of you,<br>Rob</p>");
-    expect(mail.text.startsWith("The biggest firms on Wall Street")).toBe(true);
-    expect(mail.text).toContain(`If you missed it, I left it up for you.\n\nWatch the briefing →: https://chat.example.test/webinar/w/${"a".repeat(64)}?e=no_show_1\n\nI love the heck out of you,\nRob\n`);
+    expect(mail.text.startsWith("I've been asking myself a question lately.")).toBe(true);
+    expect(mail.text).toContain(`And if you missed it today, I left it up for you.\n\nWatch the briefing →: https://chat.example.test/webinar/w/${"a".repeat(64)}?e=no_show_1\n\nI love the heck out of you,\nRob\n`);
   });
 });
 

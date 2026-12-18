@@ -361,7 +361,7 @@ try {
   const noShowPreview = await admin.goto(`${base}/api/admin/webinar/followups/preview?email=no_show_1`, { waitUntil: 'networkidle2' });
   assert.equal(noShowPreview.status(), 200);
   const noShowText = await admin.evaluate(() => document.body.innerText);
-  assert.match(noShowText, /The biggest firms on Wall Street/);
+  assert.match(noShowText, /I've been asking myself a question lately\./);
   assert.match(noShowText, /Watch the briefing →/);
   assert.match(noShowText, /I love the heck out of you,\nRob/);
   assert.doesNotMatch(noShowText, /Hi Alex|\[DRAFT\]/);
