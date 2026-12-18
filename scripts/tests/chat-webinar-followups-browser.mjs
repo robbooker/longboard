@@ -245,6 +245,25 @@ try {
     ['$99 Inner Circle', '2', '$198', '1 with the club at checkout, 1 on their own later'],
     ['Total', '$200', '4 purchases'],
   ], 'sales since the premiere, without test-mode, refunded or earlier purchases');
+  const rateLines = (id) => salesBox.$eval(`[data-testid="${id}"]`, (el) => [...el.querySelectorAll('dl > div')].map((r) => [...r.children].map((c) => c.innerText.trim())));
+  // 7 registered, 2 watched (Ben, Cleo), 1 reached and clicked (Cleo), 1 registrant bought (Dev); $200 in all, 4 emails sent.
+  assert.deepEqual(await rateLines('rates-conversion'), [
+    ['Registered to watched', '28.6%'],
+    ['Watched to reached the offer', '50.0%'],
+    ['Reached the offer to clicked', '100.0%'],
+    ['Clicked to bought', '100.0%'],
+    ['Bought, of everyone registered', '14.3%'],
+    ['Bought, of everyone who watched', '50.0%'],
+    ['Added the $99 Inner Circle, of club buyers', '100.0%'],
+  ], 'conversion percentages, to one decimal');
+  assert.deepEqual(await rateLines('rates-revenue'), [
+    ['Per registrant', '$29'],
+    ['Per viewer', '$100'],
+    ['Per person who reached the offer', '$200'],
+    ['Per buyer (average order)', '$100'],
+    ['Per email sent', '$50'],
+  ], 'revenue per registrant, viewer, offer viewer, buyer and email');
+  assert.match(await salesBox.$eval('[data-testid="buyers-note"]', (el) => el.innerText), /^1 of the 2 club buyers registered for the briefing\. Total sales and the revenue figures also include buyers who did not register/, 'Ivy bought without registering: the note says so');
   assert.ok(!/\blive\b/i.test(sales.text) && !sales.text.includes('\u2014'), 'sales box: never the word live, no long dashes');
   if (shots) {
     await admin.evaluate(() => document.querySelectorAll('nextjs-portal').forEach((e) => e.remove()));
