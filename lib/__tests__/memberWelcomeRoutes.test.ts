@@ -158,6 +158,7 @@ describe("the webhook's welcome", () => {
     await deliver(event("checkout.session.completed", checkout({ mode: "payment", subscription: null, payment_intent: "pi_test_bea", amount_total: 10000 })));
     expect(outbox).toHaveLength(1);
     error.mockRestore();
+  });
   it("the Inner Circle bought on its own sends no welcome (club member or not)", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const payment = { mode: "payment", subscription: null };
@@ -302,6 +303,17 @@ describe("the welcome link", () => {
     const fresh = tokenIn(outbox.at(-1)!)!;
     expect(await post(redeem, "/api/members/join/welcome", { t: fresh })).toMatchObject({ status: 200 });
     expect(await post(resend, "/api/members/join/welcome/resend", { t: "B".repeat(43) })).toMatchObject({ status: 404 });
+  });
+  it("Email me a new link still works when the P.S. opt-out read fails (the P.S. is left out)", async () => {
+    const t = await welcomed();
+    ageEverything(8 * DAY * 1000);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    m.w.store.promoOptedOut = async () => {
+      throw new Error("promo_read: down");
+    };
+    expect(await post(resend, "/api/members/join/welcome/resend", { t })).toMatchObject({ status: 200, body: { sent: true } });
+    expect(outbox.at(-1)!.text).not.toContain("P.S.");
+    error.mockRestore();
   });
   it("Email me a new link sends the version the person bought (club, or Inner Circle)", async () => {
     const t = await welcomed();

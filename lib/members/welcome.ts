@@ -73,6 +73,8 @@ export interface WelcomeStore {
   promoOptedOut(email: string): Promise<boolean>;
   /** Claim a purchase's Inner Circle upgrade email (Email 03): its buyer, the first time only. */
   claimUpgradeEmail(purchaseId: string): Promise<MemberPerson | null>;
+  /** Re-claim Email 03s still 'pending' since before `before` (their buyers), at most `limit`. */
+  claimStuckUpgradeEmails(limit: number, before: Date): Promise<{ purchaseId: string; person: MemberPerson }[]>;
   finishUpgradeEmail(purchaseId: string, status: "sent" | "failed"): Promise<void>;
   /** Use the token and open a chat session (hash of the cookie value) in one transaction. */
   redeem(tokenHash: string, sessionHash: string, expiresAt: Date): Promise<RedeemResult>;
@@ -418,7 +420,14 @@ type SendDeps = { mailer?: Mailer; now?: () => Date };
 
 /** Email 01's Inner Circle P.S.: only on the club version, and not for someone who opted out of promotions. */
 export async function welcomePs(store: Pick<WelcomeStore, "promoOptedOut">, email: string, version: WelcomeVersion): Promise<boolean> {
-  return version === "club" && !(await store.promoOptedOut(email));
+  if (version !== "club") return false;
+  try {
+    return !(await store.promoOptedOut(email));
+  } catch (error) {
+    // Never let the opt-out read break the welcome: without an answer, leave the P.S. out.
+    console.error(`welcome P.S. opt-out read failed, P.S. left out: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
+    return false;
+  }
 }
 
 /**
@@ -430,11 +439,35 @@ export async function welcomePs(store: Pick<WelcomeStore, "promoOptedOut">, emai
 export async function deliverUpgradeEmail(store: WelcomeStore, purchaseId: string, deps: SendDeps = {}): Promise<"sent" | "failed" | "skipped"> {
   const person = await store.claimUpgradeEmail(purchaseId).catch(() => null);
   if (!person) return "skipped";
+  return sendUpgradeClaimed(store, purchaseId, person, deps);
+}
+
+/** Email 03 stuck in 'pending' this long (a run that stopped between claim and send) is retried. */
+export const UPGRADE_EMAIL_STUCK_MS = 10 * 60 * 1000;
+
+/**
+ * Email 03s stuck in 'pending' over 10 minutes: logged and sent again. Idempotent: the row is
+ * re-claimed atomically (one sweep wins), and the send carries a Resend Idempotency-Key per
+ * purchase, so one that did go out within 24 hours is not delivered twice. 'failed' ones are only
+ * logged at the time (no automatic retry).
+ */
+export async function retryUpgradeEmails(store: WelcomeStore, limit = 5, deps: SendDeps = {}) {
+  const now = deps.now?.() ?? new Date();
+  const stuck = await store.claimStuckUpgradeEmails(limit, new Date(now.getTime() - UPGRADE_EMAIL_STUCK_MS)).catch(() => []);
+  const results: ("sent" | "failed")[] = [];
+  for (const { purchaseId, person } of stuck) {
+    console.warn(`inner circle upgrade email for purchase ${purchaseId} was stuck in pending over 10 minutes; sending again`);
+    results.push(await sendUpgradeClaimed(store, purchaseId, person, deps));
+  }
+  return results;
+}
+
+async function sendUpgradeClaimed(store: WelcomeStore, purchaseId: string, person: MemberPerson, deps: SendDeps): Promise<"sent" | "failed"> {
   const now = deps.now?.() ?? new Date();
   try {
     const kind: WelcomeKind = (await store.isLongboardEmail(person.email)) ? "longboard" : "club";
     const link = kind === "club" ? welcomeLink(await issueWelcomeToken(store, person, "email", null, now)) : longboardSignInLink();
-    const sent = await (deps.mailer ?? resendMailer)({ to: person.email, ...upgradeEmail(kind, link, person.name) });
+    const sent = await (deps.mailer ?? resendMailer)({ to: person.email, ...upgradeEmail(kind, link, person.name), idempotencyKey: `inner-circle-upgrade-${purchaseId}` });
     await store.finishUpgradeEmail(purchaseId, sent.ok ? "sent" : "failed");
     if (!sent.ok) console.error(`inner circle upgrade email for purchase ${purchaseId} failed: ${sent.error ?? "send_failed"}`);
     return sent.ok ? "sent" : "failed";
@@ -502,6 +535,7 @@ export async function welcomeAfterWebhook(store: WelcomeStore, granted: Iterable
   for (const id of granted) await deliverWelcome(store, id, "first", deps);
   for (const purchaseId of upgrades) await deliverUpgradeEmail(store, purchaseId, deps);
   await retryWelcomes(store, 3, deps);
+  await retryUpgradeEmails(store, 3, deps);
 }
 
 export type CheckoutSignIn =
@@ -617,6 +651,31 @@ export function supabaseWelcomeStore(db: SupabaseClient): WelcomeStore {
       fail("upgrade_email_claim", error);
       const personId = ((data ?? [])[0] as { person_id?: string } | undefined)?.person_id;
       return personId ? this.person(personId) : null;
+    },
+    async claimStuckUpgradeEmails(limit, before) {
+      const { data, error } = await db
+        .from("member_purchases")
+        .select("id")
+        .eq("upgrade_email_status", "pending")
+        .lt("upgrade_email_at", before.toISOString())
+        .limit(limit);
+      fail("upgrade_email_stuck_read", error);
+      const claimed: { purchaseId: string; person: MemberPerson }[] = [];
+      for (const { id } of (data ?? []) as { id: string }[]) {
+        // Only the sweep whose update still sees it stuck takes it.
+        const { data: row, error: claimError } = await db
+          .from("member_purchases")
+          .update({ upgrade_email_at: new Date().toISOString() })
+          .eq("id", id)
+          .eq("upgrade_email_status", "pending")
+          .lt("upgrade_email_at", before.toISOString())
+          .select("person_id");
+        fail("upgrade_email_reclaim", claimError);
+        const personId = ((row ?? [])[0] as { person_id?: string } | undefined)?.person_id;
+        const person = personId ? await this.person(personId) : null;
+        if (person) claimed.push({ purchaseId: id, person });
+      }
+      return claimed;
     },
     async finishUpgradeEmail(purchaseId, status) {
       const { error } = await db

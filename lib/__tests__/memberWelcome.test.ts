@@ -15,6 +15,7 @@ import {
   welcomeVersionFor,
   upgradeEmail,
   deliverUpgradeEmail,
+  retryUpgradeEmails,
   clubWelcomeItems,
   clubMembershipItems,
   CLUB_ROOM_ITEM,
@@ -369,6 +370,34 @@ describe("sending", () => {
     expect(mem.purchases.find((p) => p.id === second.id)).toMatchObject({ upgrade_email_status: "failed" });
     expect(error).toHaveBeenCalledWith(expect.stringContaining("upgrade email"));
     error.mockRestore();
+  });
+  it("an opt-out read that fails never breaks Email 01: the P.S. is left out and it is logged", async () => {
+    const bea = await buyer();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    w.store.promoOptedOut = async () => {
+      throw new Error("promo_read: connection reset");
+    };
+    expect(await deliverWelcome(w.store, bea.id, "first", deps())).toBe("sent");
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0].text).not.toContain("P.S.");
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("P.S. left out"));
+    error.mockRestore();
+  });
+  it("an Email 03 stuck in 'pending' over 10 minutes is logged and sent again, once, with a per-purchase idempotency key", async () => {
+    await buyer();
+    const purchase = await mem.store.insertPurchase({ ...mem.purchases[0], id: undefined, stripe_checkout_session_id: "cs_test_upgradeStuck1234", product_key: "bsc-inner-circle" } as never);
+    expect(await w.store.claimUpgradeEmail(purchase.id)).toBeTruthy(); // claimed, then the run stopped
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    later(5 * 60 * 1000);
+    expect(await retryUpgradeEmails(w.store, 5, deps())).toEqual([]); // not yet
+    later(6 * 60 * 1000);
+    expect(await retryUpgradeEmails(w.store, 5, deps())).toEqual(["sent"]);
+    expect(await retryUpgradeEmails(w.store, 5, deps())).toEqual([]);
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0]).toMatchObject({ subject: "Welcome to the Inner Circle!", idempotencyKey: `inner-circle-upgrade-${purchase.id}` });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("stuck in pending"));
+    expect(mem.purchases.find((p) => p.id === purchase.id)).toMatchObject({ upgrade_email_status: "sent" });
+    warn.mockRestore();
   });
   it("isn't needed for someone who already has a chat account", async () => {
     const person = await buyer();

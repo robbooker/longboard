@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient } from "@/lib/chatAdmin";
-import { retryWelcomes, supabaseWelcomeStore } from "@/lib/members/welcome";
+import { retryUpgradeEmails, retryWelcomes, supabaseWelcomeStore } from "@/lib/members/welcome";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -11,9 +11,11 @@ export async function GET(request: NextRequest) {
   if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const db = createChatAdminClient();
   if (!db) return NextResponse.json({ error: "unavailable" }, { status: 503 });
-  const results = await retryWelcomes(supabaseWelcomeStore(db), 10);
+  const store = supabaseWelcomeStore(db);
+  const results = await retryWelcomes(store, 10);
+  const upgrades = await retryUpgradeEmails(store, 10);
   return NextResponse.json(
-    { retried: results.length, sent: results.filter((r) => r === "sent").length },
+    { retried: results.length, sent: results.filter((r) => r === "sent").length, upgradesRetried: upgrades.length, upgradesSent: upgrades.filter((r) => r === "sent").length },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

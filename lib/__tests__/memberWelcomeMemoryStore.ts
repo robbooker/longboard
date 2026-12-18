@@ -82,6 +82,16 @@ export function memoryWelcomeStore(mem: ReturnType<typeof memoryMemberStore>, op
       const p = row(purchase.person_id);
       return p ? { ...p } : null;
     },
+    async claimStuckUpgradeEmails(limit, before) {
+      return mem.purchases
+        .filter((p) => p.upgrade_email_status === "pending" && Date.parse(p.upgrade_email_at ?? "") < before.getTime())
+        .slice(0, limit)
+        .flatMap((p) => {
+          p.upgrade_email_at = now().toISOString();
+          const person = row(p.person_id);
+          return person ? [{ purchaseId: p.id, person: { ...person } }] : [];
+        });
+    },
     async finishUpgradeEmail(purchaseId, status) {
       Object.assign(mem.purchases.find((p) => p.id === purchaseId)!, { upgrade_email_status: status, upgrade_email_at: now().toISOString() });
     },
