@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { JOIN_DOORS, doorLandingPath, doorLongboardLoginHref, type JoinDoorKey } from "@/lib/members/doors";
+import type { MembershipItem } from "@/lib/members/welcome";
+import MembershipItems from "./MembershipItems";
 import styles from "./JoinClub.module.css";
 
 type Step = "confirming" | "onetap" | "email" | "code" | "name" | "longboard" | "slow" | "inactive";
@@ -27,14 +29,20 @@ export default function JoinClub({
   initialEmail,
   fontClass,
   leadItems,
+  innerCircle = null,
+  upgradeHref = null,
 }: {
   door?: JoinDoorKey;
   stage?: boolean;
   sessionId: string | null;
   initialEmail: string | null;
   fontClass: string;
-  /** A list shown under the lead (the club door: clubMembershipItems, worked out on the server). */
-  leadItems?: readonly string[];
+  /** A list shown under the lead (the club door: clubItems, worked out on the server). */
+  leadItems?: readonly MembershipItem[];
+  /** The Inner Circle items, for a known Inner Circle member (membershipExtras). */
+  innerCircle?: readonly MembershipItem[] | null;
+  /** The upgrade page, for a known club-only member (membershipExtras). */
+  upgradeHref?: string | null;
 }) {
   const config = JOIN_DOORS[door];
   const landingPath = doorLandingPath(door, stage);
@@ -233,13 +241,7 @@ export default function JoinClub({
           <p className={styles.eyebrow}>{config.eyebrow}</p>
           <h1>{config.heading}</h1>
           <p className={styles.lead}>{config.lead}</p>
-          {leadItems && leadItems.length > 0 && (
-            <ul className={styles.leadList}>
-              {leadItems.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          )}
+          {leadItems && leadItems.length > 0 && <MembershipItems items={leadItems} innerCircle={innerCircle} upgradeHref={upgradeHref} />}
           {config.leadAfter && <p className={styles.lead}>{config.leadAfter}</p>}
           <ol className={styles.steps} aria-label="Steps">
             {config.supportsCheckout ? (

@@ -16,9 +16,6 @@ import {
   upgradeEmail,
   deliverUpgradeEmail,
   retryUpgradeEmails,
-  clubWelcomeItems,
-  clubMembershipItems,
-  CLUB_ROOM_ITEM,
   welcomeTokenHash,
   welcomeTokenState,
   type Mail,
@@ -290,21 +287,6 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
     expect(welcomeEmail("club", "https://x.test/", "<b>Bea</b>").html).not.toContain("<b>Bea");
   });
 
-  it("the web pages' list is unchanged (the Trading Desk only while open to every member)", () => {
-    const desk = "The Trading Desk, where you can connect your TradeZero account and trade directly from the chat";
-    const open = clubWelcomeItems({ TRADING_DESK_AUDIENCE: "members" });
-    expect(open).toEqual([
-      "Booker Stock Club Recordings",
-      "The Gainers room, Gainers Table and Gainer Balloons",
-      "The News Feed and The Reader",
-      "Superstar Shorts",
-      "The Webinars room",
-      desk,
-      "Our weekly Crossword",
-    ]);
-    expect(clubWelcomeItems({})).not.toContain(desk);
-    expect(clubMembershipItems({ TRADING_DESK_AUDIENCE: "members" })).toEqual([CLUB_ROOM_ITEM, ...open]);
-  });
 });
 
 describe("sending", () => {

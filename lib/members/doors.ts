@@ -85,7 +85,7 @@ export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
     wordmark: "BOOKER STOCK CLUB",
     eyebrow: "WELCOME TO THE CLUB",
     heading: "Let\u2019s open your club chat.",
-    // The list itself comes from clubWelcomeItems (lib/members/welcome.ts), passed in by app/join/club/page.tsx.
+    // The list itself comes from clubItems (lib/members/welcome.ts), passed in by app/join/club/page.tsx.
     lead: "Your membership comes with:",
     leadAfter: "Sign in once with the email you bought with.",
     emailHeading: "Your purchase email",

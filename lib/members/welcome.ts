@@ -4,7 +4,6 @@ import { chatName } from "@/lib/chatDisplayName";
 import { memberKeys } from "@/lib/memberAccess";
 import { isLongboardEmail } from "@/lib/members/join";
 import type { MemberPerson } from "@/lib/members/types";
-import { tradingDeskAudience } from "@/lib/tradeZeroConnect";
 import { memberReplyTo } from "@/lib/members/replyTo";
 import { UPGRADE_PATH } from "@/lib/members/upgrade";
 export { DEFAULT_REPLY_TO } from "@/lib/members/replyTo";
@@ -169,33 +168,6 @@ export const resendMailer: Mailer = async (mail) => {
 };
 
 const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
-/**
- * What a Booker Stock Club buyer gets (the 'gainers', 'reader' and 'club-room' entitlements), after
- * the Booker Stock Club room itself (CLUB_ROOM_ITEM): the list on the club's web pages (welcome
- * link page and /join/club), in Liz's order and words. The welcome email has its own list. Each line follows the real rule: rooms from allowedChatRooms
- * (lib/chatAccess.ts), apps from lib/chatApps.server.ts. The Trading Desk line appears only while
- * TRADING_DESK_AUDIENCE=members opens it to every member (lib/tradeZeroConnect.ts).
- */
-export function clubWelcomeItems(env: Record<string, string | undefined> = process.env): string[] {
-  return [
-    "Booker Stock Club Recordings",
-    "The Gainers room, Gainers Table and Gainer Balloons",
-    "The News Feed and The Reader",
-    "Superstar Shorts",
-    "The Webinars room",
-    ...(tradingDeskAudience(env) === "members" ? ["The Trading Desk, where you can connect your TradeZero account and trade directly from the chat"] : []),
-    "Our weekly Crossword",
-  ];
-}
-
-/** The club room, first on the web pages' list (the email gives it its own sentence). */
-export const CLUB_ROOM_ITEM = "The Booker Stock Club room, with the stock alerts posted each trading morning";
-
-/** The whole list for the club's web pages (welcome-link page and /join/club): the room, then the rest. */
-export function clubMembershipItems(env: Record<string, string | undefined> = process.env): string[] {
-  return [CLUB_ROOM_ITEM, ...clubWelcomeItems(env)];
-}
 
 /** Zero-width non-joiner + no-break space pairs after the preheader, so body text stays out of the inbox preview. */
 const PREHEADER_PADDING = "&zwnj;&nbsp;".repeat(90);
@@ -406,9 +378,33 @@ export function upgradeEmail(kind: WelcomeKind, link: string, name: string | nul
   return { subject: "Welcome to the Inner Circle!", text, html, tag: `inner-circle-upgrade${kind === "longboard" ? "-longboard" : ""}`, fromName: WELCOME_FROM_NAME };
 }
 
-/** The seven Inner Circle items as plain lines (bold part, then the rest), for the upgrade page. */
-export function innerCircleItems(): { title: string; detail: string }[] {
-  return INNER_CIRCLE_ITEMS.map((item) => ({ title: plainRich(item.filter((part) => typeof part !== "string")), detail: plainRich(item.filter((part) => typeof part === "string")).trim() }));
+/** A list item for the web pages: the bold name, then the sentence (the email's wording). */
+export type MembershipItem = { title: string; detail: string };
+const pageItems = (items: Rich[]): MembershipItem[] =>
+  items.map((item) => ({ title: plainRich(item.filter((part) => typeof part !== "string")), detail: plainRich(item.filter((part) => typeof part === "string")).trim() }));
+
+/** Rob's eight Booker Stock Club items (Email 01's list), for the club's web pages. */
+export function clubItems(): MembershipItem[] {
+  return pageItems(CLUB_ITEMS);
+}
+
+/** The seven Inner Circle items (Email 02's list), for the upgrade page and the club's web pages. */
+export function innerCircleItems(): MembershipItem[] {
+  return pageItems(INNER_CIRCLE_ITEMS);
+}
+
+/** The upgrade page from inside the app (src=app). */
+export const UPGRADE_LINK_FROM_APP = `${UPGRADE_PATH}?src=app`;
+
+/**
+ * What the club's web pages add under the club list, for a person they know (welcome token,
+ * checkout session or sign-in): the Inner Circle list for a holder, the upgrade link for a
+ * club-only member, nothing for anyone else or an unknown visitor.
+ */
+export function membershipExtras(keys: readonly string[] | null): { innerCircle: MembershipItem[] | null; upgradeHref: string | null } {
+  if (!keys) return { innerCircle: null, upgradeHref: null };
+  if (keys.includes(INNER_CIRCLE_KEY)) return { innerCircle: innerCircleItems(), upgradeHref: null };
+  return { innerCircle: null, upgradeHref: keys.includes("club-room") ? UPGRADE_LINK_FROM_APP : null };
 }
 
 /** Which welcome this person gets: Email 02 when they hold the Inner Circle entitlement, else Email 01. */
