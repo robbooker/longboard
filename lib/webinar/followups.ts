@@ -357,28 +357,29 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  // Liz's Email 12 (copy-seq02-left-early.md), final copy.
+  // Liz's Email 12, revised copy (batch 3, 2026-12-18).
   {
     key: "left_early_3",
     label: "Left early 12: Tuesday Dec 22",
     segments: ["left_early"],
     sendAtIso: "2026-12-22T15:00:00Z", // Tuesday December 22, 10:00 AM Eastern
     subject: "What would I do if I had to start over?",
-    preview: "Knowing what I know now about trading.",
+    preview: "I'd spend my time a little differently.",
     greeting: "",
     body: [
-      "If I had to start all over again as a trader, there are a lot of things I would do differently.",
-      "I'd certainly spend less money on trading software.",
-      "I'd spend less time looking at charts.",
-      "And I'd pay a lot more attention to a handful of stocks.",
-      "That's a big part of what I wanted to share with you in **The \"Second Paycheck\" Protocol.**",
+      "If I had to start all over again as a trader, I think I'd spend a lot less time looking for another trading system.",
+      "I'd spend more time learning how to use one.",
+      "When to get into a trade. When to get out. And when to leave it alone.",
+      "Particularly that last part.",
+      "I've been thinking about how I can make it a little easier for people to learn those things.",
+      "I talk about it in **The \"Second Paycheck\" Protocol.**",
     ],
     buttonLabel: "Continue watching →",
     buttonTarget: "briefing",
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  // Liz's Email 14 (copy-seq03-reached-offer.md), final copy.
+  // Liz's Email 14, revised copy (batch 3, 2026-12-18).
   // CHECK IF AN UPSELL IS ADDED: "I'm not going to charge you another dollar next month" is true
   // only while the $1 offer is a one-time charge (Liz, 12-16). Change this line with any upsell or renewal.
   {
@@ -387,12 +388,14 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     segments: ["reached_offer"],
     sendAtIso: "2026-12-22T15:00:00Z", // Tuesday December 22, 10:00 AM Eastern
     subject: "What can you get for a dollar these days?",
-    preview: "I've got something pretty cool for you.",
+    preview: "Two days with me in January, for starters.",
     greeting: "",
     body: [
       "A dollar won't get you much at the grocery store these days.",
-      "But it'll get you into the **Booker Stock Club.**",
-      "I'll send you the #1 stock I'm watching every trading morning, and you can join me before the market opens every Monday.",
+      "But it'll get you into the **Booker Stock Club**, including two days of trading education with me in January.",
+      "And you don't even need to have a trading account.",
+      "Come in. Spend a little time with me. See what I'm doing and learn a few things along the way.",
+      "You might find that you really enjoy it.",
       "And no, I'm not going to charge you another dollar next month.",
     ],
     buttonLabel: "Join me for $1 →",

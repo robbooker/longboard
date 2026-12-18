@@ -524,9 +524,19 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       "I'm going to give you the same one I use and teach you how to use it.",
       "I'd love for you to be able to do this yourself.",
     ]);
+    // Liz's revised Email 14 (batch 3, 12-18).
+    expect(reached[2].preview).toBe("Two days with me in January, for starters.");
+    expect(reached[2].body).toEqual([
+      "A dollar won't get you much at the grocery store these days.",
+      "But it'll get you into the **Booker Stock Club**, including two days of trading education with me in January.",
+      "And you don't even need to have a trading account.",
+      "Come in. Spend a little time with me. See what I'm doing and learn a few things along the way.",
+      "You might find that you really enjoy it.",
+      "And no, I'm not going to charge you another dollar next month.",
+    ]);
     if (liz) {
-      // Email 06 was revised after that file (batch 2, 12-18): pinned above instead.
-      for (const d of reached.filter((x) => x.key !== "reached_offer_2")) {
+      // Emails 06 and 14 were revised after that file (batches 2 and 3, 12-18): pinned above instead.
+      for (const d of reached.filter((x) => x.key !== "reached_offer_2" && x.key !== "reached_offer_3")) {
         expect(liz).toContain(`**Subject:** ${d.subject}`);
         expect(liz).toContain(`**Preview:** ${d.preview}`);
         expect(liz).toContain(`**Button:** ${d.buttonLabel}`);
@@ -540,7 +550,7 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     expect(leftEarly.map((d) => [d.key, d.subject, d.preview, d.sendAtIso, d.trigger === true])).toEqual([
       ["left_early_1", "A little thing I thought you'd appreciate.", "Something I use in my own trading.", "2026-12-18T23:00:00Z", true],
       ["left_early_2", "I'd rather show you.", "With my own money.", "2026-12-20T15:00:00Z", false],
-      ["left_early_3", "What would I do if I had to start over?", "Knowing what I know now about trading.", "2026-12-22T15:00:00Z", false],
+      ["left_early_3", "What would I do if I had to start over?", "I'd spend my time a little differently.", "2026-12-22T15:00:00Z", false],
       ["left_early_4", "You don't need another trading strategy.", "At least not a complicated one.", "2026-12-28T15:00:00Z", false],
     ]);
     for (const d of leftEarly) {
@@ -569,12 +579,14 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       'I talk about it in **The "Second Paycheck" Protocol.**',
       "Here's your link if you didn't get a chance to finish it.",
     ]);
+    // Liz's revised Email 12 (batch 3, 12-18).
     expect(leftEarly[2].body).toEqual([
-      "If I had to start all over again as a trader, there are a lot of things I would do differently.",
-      "I'd certainly spend less money on trading software.",
-      "I'd spend less time looking at charts.",
-      "And I'd pay a lot more attention to a handful of stocks.",
-      "That's a big part of what I wanted to share with you in **The \"Second Paycheck\" Protocol.**",
+      "If I had to start all over again as a trader, I think I'd spend a lot less time looking for another trading system.",
+      "I'd spend more time learning how to use one.",
+      "When to get into a trade. When to get out. And when to leave it alone.",
+      "Particularly that last part.",
+      "I've been thinking about how I can make it a little easier for people to learn those things.",
+      'I talk about it in **The "Second Paycheck" Protocol.**',
     ]);
     let liz = "";
     try {
@@ -583,8 +595,8 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       // Not on this machine (CI): the checks above stand.
     }
     if (liz) {
-      // Emails 03 and 04 were revised after that file (batches 1 and 2, 12-18): pinned above instead.
-      for (const d of leftEarly.filter((x) => x.key !== "left_early_1" && x.key !== "left_early_2")) {
+      // Emails 03, 04 and 12 were revised after that file (batches 1, 2 and 3, 12-18): pinned above instead.
+      for (const d of leftEarly.filter((x) => x.key !== "left_early_1" && x.key !== "left_early_2" && x.key !== "left_early_3")) {
         expect(liz).toContain(`**Subject:** ${d.subject}`);
         expect(liz).toContain(`**Preview:** ${d.preview}`);
         for (const p of d.body) expect(liz).toContain(`\n${p}\n`);
