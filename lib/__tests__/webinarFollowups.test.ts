@@ -548,11 +548,11 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     // Liz's revised Email 15 (batch 4, 12-18).
     expect(reached[3].preview).toBe("I'd love to be a part of your mornings.");
     expect(reached[3].body).toEqual([
-      "I'd love for you to spend the first few trading days of 2027 with me.",
+      "I've got a pretty simple plan for 2027.",
       "Every trading morning, I'll share the #1 stock I'm watching. And on Monday mornings, we'll get together before the market opens.",
       "That's what the **Booker Stock Club** is there for.",
-      "And if you join me in the next few days, it'll cost you a dollar.",
-      "Let's have some fun in 2027.",
+      "And if you join me before January 1, it'll cost you a dollar. One time.",
+      "After that, it'll be $99 a year.",
     ]);
     if (liz) {
       // Emails 06, 14 and 15 were revised after that file (batches 2, 3 and 4, 12-18): pinned above instead.
