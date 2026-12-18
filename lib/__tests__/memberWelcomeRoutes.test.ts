@@ -101,7 +101,10 @@ const bea = () => m.mem.people.find((p) => p.email === "bea@example.test")!;
 /** Make the clock jump by moving every stored time back (the routes use the real clock). */
 const ageEverything = (ms: number) => {
   for (const p of m.mem.people) if (p.welcome_updated_at) p.welcome_updated_at = new Date(Date.parse(p.welcome_updated_at) - ms).toISOString();
-  for (const p of m.mem.purchases) p.created_at = new Date(Date.parse(p.created_at) - ms).toISOString();
+  for (const p of m.mem.purchases) {
+    p.created_at = new Date(Date.parse(p.created_at) - ms).toISOString();
+    if (p.welcome_email_at) p.welcome_email_at = new Date(Date.parse(p.welcome_email_at) - ms).toISOString();
+  }
   for (const t of m.w.tokens) {
     t.created_at = new Date(Date.parse(t.created_at) - ms).toISOString();
     t.expires_at = new Date(Date.parse(t.expires_at) - ms).toISOString();
@@ -285,12 +288,170 @@ describe("the webhook's welcome", () => {
     expect(m.w.tokens).toHaveLength(0);
     expect(bea()).toMatchObject({ welcome_status: "sent", welcome_kind: "longboard" });
   });
-  it("someone who signed up with a code first doesn't need one", async () => {
+  it("someone who signed up with a code first gets the welcome for their purchase too (Liz, 12-18)", async () => {
     await m.mem.store.upsertPerson("bea@example.test", { name: "Bea Buyer" });
-    bea().chat_account_id = "22222222-2222-4222-8222-222222222222";
+    Object.assign(bea(), { chat_account_id: "22222222-2222-4222-8222-222222222222", welcome_status: "not_needed" });
     await deliver(event("checkout.session.completed", checkout()));
-    expect(outbox).toHaveLength(0);
-    expect(bea().welcome_status).toBe("not_needed");
+    expect(outbox.map((mail) => [mail.to[0], mail.subject])).toEqual([["bea@example.test", "Welcome to the Booker Stock Club!"]]);
+    expect(bea()).toMatchObject({ welcome_status: "sent", welcome_kind: "club", chat_account_id: "22222222-2222-4222-8222-222222222222" });
+  });
+
+  describe("Liz's rule (12-18): a purchase sends its email once, whether or not the buyer has a chat account", () => {
+    const ACCOUNT = "44444444-4444-4444-8444-444444444444";
+    const club = { priceId: "price_club_monthly", productId: "prod_club", amount: 100 };
+    const ic = { priceId: "price_1UnuYfHlkIPey37seHhHzE46", productId: "prod_test_ic", amount: 9900 };
+    const payment = (over: Record<string, unknown> = {}) => checkout({ mode: "payment", subscription: null, payment_intent: "pi_test_bea", ...over });
+    const buy = async (items: typeof club[], over: Record<string, unknown>) => {
+      m.api = { ...fakeApi(), lineItems: vi.fn(async () => items) };
+      const session = payment(over);
+      const paid = event("checkout.session.completed", session);
+      expect((await deliver(paid)).status).toBe(200);
+      return { paid, session };
+    };
+    /** Who the buyer is before this purchase. */
+    const buyers = {
+      "a new person": async () => {},
+      "an existing chat account": async () => {
+        // Joined with a code earlier: a person with a chat account, marked 'not_needed', no purchase.
+        await m.mem.store.upsertPerson("bea@example.test", { name: "Bea Buyer" });
+        Object.assign(bea(), { chat_account_id: ACCOUNT, welcome_status: "not_needed" });
+      },
+      "someone welcomed for an earlier purchase": async () => {
+        // Bought and was welcomed before this change: a signed-in member whose old purchase has no welcome status.
+        await buy([club], { id: "cs_test_earlierClub123456", payment_intent: "pi_test_earlier", amount_total: 100 });
+        expect(bea()).toMatchObject({ welcome_status: "sent" });
+        bea().chat_account_id = ACCOUNT;
+        for (const p of m.mem.purchases) Object.assign(p, { welcome_email_status: null, welcome_email_attempts: 0, welcome_email_at: null });
+        outbox.length = 0;
+      },
+    };
+    /** Every way the same purchase can come round again: none sends another email. */
+    const comesRoundAgain = async (paid: object, session: Record<string, unknown>) => {
+      const before = outbox.length;
+      expect((await deliver(paid)).body.status).toBe("duplicate"); // Stripe resends the event
+      await deliver(event("checkout.session.completed", session)); // the same checkout under a new event id
+      await deliver(event("checkout.session.async_payment_succeeded", session));
+      ageEverything(3 * 60 * 1000);
+      process.env.CRON_SECRET = "synthetic-cron";
+      await welcomeCron(new NextRequest("https://chat.robbooker.com/api/cron/member-welcomes", { headers: { authorization: "Bearer synthetic-cron" } }));
+      delete process.env.CRON_SECRET;
+      expect(outbox).toHaveLength(before);
+    };
+    for (const [who, setUp] of Object.entries(buyers)) {
+      const existing = who !== "a new person";
+      it(`$1 club, ${who}: Email 01 only, once; the link signs in the one account`, async () => {
+        await setUp();
+        const { paid, session } = await buy([club], { amount_total: 100 });
+        expect(outbox.map((mail) => [mail.to[0], mail.subject])).toEqual([["bea@example.test", "Welcome to the Booker Stock Club!"]]);
+        expect(outbox[0].text).toContain("P.S. With the Inner Circle");
+        expect(bea()).toMatchObject({ welcome_status: "sent", welcome_kind: "club" });
+        expect(m.mem.purchases.at(-1)).toMatchObject({ product_key: "booker-stock-club", welcome_email_status: "sent", welcome_email_attempts: 1 });
+        await comesRoundAgain(paid, session);
+        // Signing in with the link: the existing account (no second one), and no further email.
+        const signedIn = await post(redeem, "/api/members/join/welcome", { t: tokenIn(outbox[0]) });
+        expect(signedIn).toMatchObject({ status: 200, body: { ok: true, next: "/chat?room=club" } });
+        expect(m.mem.people).toHaveLength(1);
+        if (existing) expect(bea().chat_account_id).toBe(ACCOUNT);
+        expect(m.w.sessions.at(-1)?.account).toBe(bea().chat_account_id);
+        await comesRoundAgain(paid, session);
+        expect(outbox).toHaveLength(1);
+      });
+      it(`$1 + $99 together, ${who}: Email 02 only, once`, async () => {
+        await setUp();
+        const { paid, session } = await buy([club, ic], { amount_total: 10000 });
+        expect(outbox.map((mail) => [mail.to[0], mail.subject])).toEqual([["bea@example.test", "Welcome to the Booker Stock Club Inner Circle!"]]);
+        expect(outbox[0].text).not.toContain("P.S.");
+        expect(await hasInnerCircle(m.w.store, "bea@example.test")).toBe(true);
+        expect(m.mem.purchases.find((p) => p.stripe_checkout_session_id === SESSION)).toMatchObject({ welcome_email_status: "sent" });
+        expect(m.mem.purchases.at(-1)).toMatchObject({ product_key: "bsc-inner-circle", parent_purchase_id: expect.any(String) });
+        await comesRoundAgain(paid, session);
+        expect(await post(redeem, "/api/members/join/welcome", { t: tokenIn(outbox[0]) })).toMatchObject({ status: 200 });
+        if (existing) expect(bea().chat_account_id).toBe(ACCOUNT);
+        expect(m.mem.people).toHaveLength(1);
+        expect(outbox).toHaveLength(1);
+      });
+      it(`$99 upgrade on its own, ${who === "a new person" ? "a club member who never signed in" : who}: Email 03 only, once`, async () => {
+        await setUp();
+        // The upgrade is for a club member: make them one first (their club purchase is before this change).
+        if (!m.mem.purchases.length) {
+          await buy([club], { id: "cs_test_earlierClub123456", payment_intent: "pi_test_earlier", amount_total: 100 });
+          for (const p of m.mem.purchases) Object.assign(p, { welcome_email_status: null, welcome_email_attempts: 0, welcome_email_at: null });
+          outbox.length = 0;
+        }
+        const { paid, session } = await buy([ic], { id: "cs_test_upgradeMatrix12345", payment_intent: "pi_test_upgrade", amount_total: 9900, client_reference_id: `icup_${bea().id}_app` });
+        expect(outbox.map((mail) => [mail.to[0], mail.subject])).toEqual([["bea@example.test", "You\u2019re in the Inner Circle!"]]);
+        expect(m.mem.purchases.at(-1)).toMatchObject({ product_key: "bsc-inner-circle", upgrade_email_status: "sent" });
+        await comesRoundAgain(paid, session);
+        expect(await post(redeem, "/api/members/join/welcome", { t: tokenIn(outbox[0]) })).toMatchObject({ status: 200 });
+        if (existing) expect(bea().chat_account_id).toBe(ACCOUNT);
+        expect(m.mem.people).toHaveLength(1);
+        expect(outbox).toHaveLength(1);
+      });
+    }
+    it("a Rob Booker account that already signed in: the 'sign in with your Rob Booker account' email, no one-tap link", async () => {
+      await buyers["an existing chat account"]();
+      m.w.longboard.add("bea@example.test");
+      await buy([club], { amount_total: 100 });
+      expect(outbox).toHaveLength(1);
+      expect(outbox[0].html).toContain(">Sign in with your Rob Booker account</a>");
+      expect(m.w.tokens).toHaveLength(0);
+      expect(bea()).toMatchObject({ welcome_status: "sent", welcome_kind: "longboard" });
+    });
+    it("a purchase recorded before this change is never emailed, whatever arrives for it later", async () => {
+      await buyers["someone welcomed for an earlier purchase"]();
+      const old = payment({ id: "cs_test_earlierClub123456", payment_intent: "pi_test_earlier", amount_total: 100 });
+      m.api = { ...fakeApi(), lineItems: vi.fn(async () => [club]) };
+      await deliver(event("checkout.session.completed", old));
+      await deliver(event("checkout.session.async_payment_succeeded", old));
+      ageEverything(60 * 60 * 1000);
+      process.env.CRON_SECRET = "synthetic-cron";
+      await welcomeCron(new NextRequest("https://chat.robbooker.com/api/cron/member-welcomes", { headers: { authorization: "Bearer synthetic-cron" } }));
+      delete process.env.CRON_SECRET;
+      expect(outbox).toHaveLength(0);
+      expect(m.mem.purchases[0].welcome_email_status).toBeNull();
+    });
+    it("a failed send to a member with a chat account is retried once by the cron, then sent once", async () => {
+      await buyers["an existing chat account"]();
+      resendStatus = 500;
+      const { paid, session } = await buy([club], { amount_total: 100 });
+      expect(outbox).toHaveLength(0);
+      expect(m.mem.purchases[0]).toMatchObject({ welcome_email_status: "failed", welcome_email_attempts: 1 });
+      expect(bea()).toMatchObject({ welcome_status: "failed", welcome_error: "resend_500" });
+      await deliver(paid); // a replay of the event does not re-send
+      expect(outbox).toHaveLength(0);
+      resendStatus = 200;
+      ageEverything(3 * 60 * 1000);
+      process.env.CRON_SECRET = "synthetic-cron";
+      const run = await welcomeCron(new NextRequest("https://chat.robbooker.com/api/cron/member-welcomes", { headers: { authorization: "Bearer synthetic-cron" } }));
+      delete process.env.CRON_SECRET;
+      expect(await run.json()).toMatchObject({ purchasesRetried: 1, purchasesSent: 1, retried: 0 });
+      expect(outbox.map((mail) => mail.subject)).toEqual(["Welcome to the Booker Stock Club!"]);
+      expect(m.mem.purchases[0]).toMatchObject({ welcome_email_status: "sent", welcome_email_attempts: 2 });
+      await comesRoundAgain(paid, session);
+      expect(outbox).toHaveLength(1);
+    });
+    it("the admin's Resend welcome still works for a member with a chat account, and is its own email", async () => {
+      await buyers["an existing chat account"]();
+      await buy([club], { amount_total: 100 });
+      expect(await post(adminResend, "/api/admin/members/welcome", { person_id: bea().id })).toMatchObject({ status: 200, body: { welcome_status: "sent" } });
+      expect(outbox).toHaveLength(2);
+      expect(bea()).toMatchObject({ welcome_status: "sent", welcome_attempts: 2 });
+    });
+    it("access granted by an admin (no purchase) sends nothing, as before", async () => {
+      const person = await m.mem.store.upsertPerson("gift@example.test", { name: "Gil Gift" });
+      await m.mem.store.insertEntitlement({
+        person_id: person.id, entitlement_key: "club-room", product_key: "booker-stock-club", purchase_id: null, starts_at: new Date().toISOString(), ends_at: null,
+        granted_by: "admin", granted_by_user: "admin-1", note: null, revoked_at: null, revoked_by: null, revoked_by_user: null, revoked_reason: null,
+      });
+      // Another buyer's webhook and the cron run their sweeps: nothing for the gifted member.
+      await buy([club], { amount_total: 100 });
+      ageEverything(60 * 60 * 1000);
+      process.env.CRON_SECRET = "synthetic-cron";
+      await welcomeCron(new NextRequest("https://chat.robbooker.com/api/cron/member-welcomes", { headers: { authorization: "Bearer synthetic-cron" } }));
+      delete process.env.CRON_SECRET;
+      expect(outbox.map((mail) => mail.to[0])).toEqual(["bea@example.test"]);
+      expect(m.mem.people.find((p) => p.email === "gift@example.test")?.welcome_status ?? null).toBeNull();
+    });
   });
 });
 

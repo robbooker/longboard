@@ -64,7 +64,8 @@ export function memoryMemberStore() {
         if (row[key] && purchases.some((p) => p[key] === row[key])) throw new Error(`duplicate ${key}`);
       if (row.parent_purchase_id && purchases.some((p) => p.parent_purchase_id === row.parent_purchase_id && p.product_key === row.product_key))
         throw new Error("duplicate add-on");
-      const made = { ...row, id: randomUUID(), created_at: stamp() } as MemberPurchase;
+      // No default on welcome_email_status: only a row that sets it has one.
+      const made = { welcome_email_status: null, welcome_email_attempts: 0, ...row, id: randomUUID(), created_at: stamp() } as MemberPurchase;
       purchases.push(made);
       return { ...made };
     },
