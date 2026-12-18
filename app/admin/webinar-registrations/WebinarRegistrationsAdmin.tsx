@@ -10,6 +10,7 @@ import {
 } from "@/lib/webinar/adminStats";
 import type { WebinarEmailMetricRow, WebinarEmailMetrics, WebinarFollowupLimits, WebinarPersonWatchStats } from "@/lib/webinar/emailMetrics";
 import { computeWebinarSalesRates, formatSalesDollars, formatSalesPercent, formatSalesPerDollars } from "@/lib/webinar/sales";
+import { ChartGrid, EmailPerformance, FunnelChart, HeroTiles, RetentionChart, SalesOverTime, SignupsByDay, SignupsBySource, type HeroTile } from "./WebinarCharts";
 import styles from "./WebinarRegistrationsAdmin.module.css";
 
 const PAGE_BATCH_SIZE = 100;
@@ -34,12 +35,6 @@ const SIGNED_UP_FMT = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit",
 });
 
-const DAY_LABEL_FMT = new Intl.DateTimeFormat("en-US", {
-  timeZone: "UTC",
-  month: "short",
-  day: "numeric",
-});
-
 function formatPremiereEastern(iso: string | null): string {
   if (!iso) return "Premiere date to be announced";
   const ms = Date.parse(iso);
@@ -51,13 +46,6 @@ function formatSignedUpEastern(iso: string): string {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return iso;
   return `${SIGNED_UP_FMT.format(new Date(ms))} ET`;
-}
-
-function formatDayLabel(dateKey: string): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
-  if (!match) return dateKey;
-  const dt = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
-  return DAY_LABEL_FMT.format(dt);
 }
 
 function formatRateLabel(rate: number | null, suffix: string): string {
@@ -404,10 +392,13 @@ function PersonEmails({
 export default function WebinarRegistrationsAdmin({
   initialData,
   briefingEnded = false,
+  fontClassName,
 }: {
   initialData: WebinarAdminClientPayload;
   /** True once the briefing has closed (landing and watch pages show "This briefing has ended"). */
   briefingEnded?: boolean;
+  /** next/font variable classes for the headline and body fonts (set by the page). */
+  fontClassName?: string;
 }) {
   const [data, setData] = useState<WebinarAdminClientPayload>(initialData);
   const [refreshing, setRefreshing] = useState(false);
@@ -438,11 +429,6 @@ export default function WebinarRegistrationsAdmin({
 
   const { totals, rates, byDay, bySource, byCampaign, byContent } = data.summary;
 
-  const maxDayCount = useMemo(
-    () => byDay.reduce((max, item) => (item.count > max ? item.count : max), 0),
-    [byDay],
-  );
-
   const filteredRows = useMemo<ClientRegistrantRow[]>(() => {
     const query = search.trim().toLowerCase();
     return data.rows.filter((row) => {
@@ -465,11 +451,6 @@ export default function WebinarRegistrationsAdmin({
     () => new Map((data.emails?.emails ?? []).map((email) => [email.key, email.label])),
     [data.emails],
   );
-
-  const clickedSubLabel =
-    totals.reachedOffer !== null
-      ? formatRateLabel(rates.clickedOfferOfReachedOffer, "of reached")
-      : formatRateLabel(rates.clickedOfferOfWatched, "of watched");
 
   const salesRates = useMemo(() => {
     if (!data.sales) return null;
@@ -505,39 +486,42 @@ export default function WebinarRegistrationsAdmin({
       ]
     : [];
 
-  const tiles: { label: string; value: string; sub: string }[] = [
+  const tiles: HeroTile[] = [
     {
-      label: "Registered",
+      key: "registered",
+      label: "Registrations",
       value: totals.registered.toLocaleString("en-US"),
-      sub:
-        totals.registered > 0
-          ? `${totals.confirmationSent.toLocaleString("en-US")} confirmed`
-          : "-",
+      sub: totals.registered > 0 ? `${totals.confirmationSent.toLocaleString("en-US")} confirmed` : "-",
     },
     {
+      key: "watched",
       label: "Watched",
       value: totals.watched.toLocaleString("en-US"),
       sub: formatRateLabel(rates.watchedOfRegistered, "of registered"),
     },
     {
+      key: "reached",
       label: "Reached the offer",
       value: totals.reachedOffer === null ? "-" : totals.reachedOffer.toLocaleString("en-US"),
       sub: formatRateLabel(rates.reachedOfferOfWatched, "of watched"),
     },
     {
-      label: "Clicked the offer",
-      value: totals.clickedOffer.toLocaleString("en-US"),
-      sub: clickedSubLabel,
-    },
-    {
+      key: "bought",
       label: "Bought",
       value: totals.bought.toLocaleString("en-US"),
       sub: formatRateLabel(rates.boughtOfRegistered, "of registered"),
     },
+    {
+      key: "revenue",
+      label: "Revenue",
+      value: data.sales ? formatSalesDollars(data.sales.totalCents) : "-",
+      sub: salesRates && salesRates.centsPerRegistrant !== null ? `${formatSalesPerDollars(salesRates.centsPerRegistrant)} per registrant` : "-",
+      accent: true,
+    },
   ];
 
   return (
-    <main className={styles.page}>
+    <main className={fontClassName ? `${styles.page} ${fontClassName}` : styles.page}>
       <div className={styles.wrap}>
         <nav className={styles.topBar} aria-label="Admin navigation">
           <Link href="/admin" className={styles.topLink}>
@@ -595,6 +579,22 @@ export default function WebinarRegistrationsAdmin({
             </button>
           </div>
         )}
+
+        <section className={styles.statsWrap} aria-label="Headline numbers">
+          <HeroTiles tiles={tiles} />
+          <p className={styles.hiddenNote}>
+            Spam-trap sign-ups hidden: {totals.flagged.toLocaleString("en-US")}
+          </p>
+        </section>
+
+        <ChartGrid>
+          <FunnelChart totals={totals} />
+          <SalesOverTime timeline={data.sales?.timeline} totalCents={data.sales?.totalCents ?? 0} />
+          <RetentionChart curve={data.charts?.retention} offerAtSeconds={data.charts?.offerAtSeconds} />
+          <SignupsByDay byDay={byDay} />
+          <SignupsBySource bySource={bySource} registered={totals.registered} />
+          <EmailPerformance emails={data.emails?.emails} />
+        </ChartGrid>
 
         {data.sales && (
           <section className={styles.statsWrap} aria-labelledby="sales-heading" data-testid="webinar-sales">
@@ -662,51 +662,6 @@ export default function WebinarRegistrationsAdmin({
             )}
           </section>
         )}
-
-        <section className={styles.statsWrap} aria-label="Funnel totals">
-          <div className={styles.statGrid}>
-            {tiles.map((tile) => (
-              <div key={tile.label} className={styles.statTile}>
-                <div className={styles.statLabel}>{tile.label}</div>
-                <div className={styles.statValue}>{tile.value}</div>
-                <div className={styles.statSub}>{tile.sub}</div>
-              </div>
-            ))}
-          </div>
-          <p className={styles.hiddenNote}>
-            Spam-trap sign-ups hidden: {totals.flagged.toLocaleString("en-US")}
-          </p>
-        </section>
-
-        <section className={styles.section} aria-labelledby="by-day-heading">
-          <div className={styles.sectionHead}>
-            <h2 id="by-day-heading" className={styles.sectionTitle}>
-              Sign-ups by day
-            </h2>
-            <span className={styles.sectionMeta}>Eastern time</span>
-          </div>
-          {byDay.length === 0 ? (
-            <p className={styles.empty}>No sign-ups yet.</p>
-          ) : (
-            <ul className={styles.barList}>
-              {byDay.map((day) => {
-                const pct = maxDayCount > 0 ? Math.round((day.count / maxDayCount) * 100) : 0;
-                return (
-                  <li key={day.date} className={styles.barRow}>
-                    <span className={styles.barDay}>{formatDayLabel(day.date)}</span>
-                    <span className={styles.barTrack} aria-hidden="true">
-                      <span
-                        className={styles.barFill}
-                        style={{ width: `${day.count > 0 ? Math.max(pct, 2) : 0}%` }}
-                      />
-                    </span>
-                    <span className={styles.barCount}>{day.count.toLocaleString("en-US")}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
 
         <section className={styles.section} aria-labelledby="sources-heading">
           <h2 id="sources-heading" className={styles.sectionTitle}>

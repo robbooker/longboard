@@ -8,10 +8,12 @@ import {
   toClientPayload,
   type WebinarAdminClientPayload,
 } from "@/lib/webinar/adminStats";
+import { buildWebinarChartData } from "@/lib/webinar/charts";
 import { loadWebinarEmailMetrics, type WebinarEmailMetrics } from "@/lib/webinar/emailMetrics";
 import { loadWebinarSales, type WebinarSales } from "@/lib/webinar/sales";
 import { SECOND_PAYCHECK_WEBINAR, hasBriefingClosed, safeHttpsUrl } from "@/lib/webinar/secondPaycheck";
 import { SECOND_PAYCHECK_MEDIA } from "@/lib/webinar/secondPaycheckMedia";
+import { gainersBody, gainersHead } from "@/lib/fonts/gainersFonts";
 import WebinarRegistrationsAdmin from "./WebinarRegistrationsAdmin";
 
 export const dynamic = "force-dynamic";
@@ -66,7 +68,11 @@ export default async function AdminWebinarRegistrationsPage() {
           err instanceof Error ? err.message : "unknown_error",
         );
       }
-      initialData = { ...toClientPayload(fullData), emails, sales };
+      const charts = buildWebinarChartData(fullData.rows, {
+        offerAtSeconds: SECOND_PAYCHECK_MEDIA.offerAtSeconds,
+        durationSeconds: SECOND_PAYCHECK_MEDIA.mainDurationSeconds,
+      });
+      initialData = { ...toClientPayload(fullData), emails, sales, charts };
     } catch (err) {
       console.error(
         "[admin/webinar-registrations] load failed:",
@@ -88,6 +94,7 @@ export default async function AdminWebinarRegistrationsPage() {
   return (
     <WebinarRegistrationsAdmin
       initialData={initialData}
+      fontClassName={`${gainersHead.variable} ${gainersBody.variable}`}
       briefingEnded={hasBriefingClosed(new Date(), SECOND_PAYCHECK_WEBINAR)}
     />
   );

@@ -19,6 +19,11 @@
 //  4b. Opening a follow-up's personal link (/webinar/w/<token>?e=no_show_1) loads the briefing
 //     page, which records the page opening and one click on that email; a reload is another
 //     opening but not another click or visit.
+//  4c. The charts above the tables: headline tiles, the funnel (bars with count and share of the
+//     step before), sales since the premiere, audience retention with the offer mark at 6:36,
+//     sign-ups by day and by source, and email bars; hover boxes with exact values; with reduced
+//     motion the 3D funnel is not loaded and the bars stay. Then, with a few hundred made-up
+//     sign-ups and purchases, the page still fits 390px and full-page pictures are taken.
 //  5. The admin preview renders a follow-up for a made-up person, with the unsubscribe line.
 //  When CHAT_SHOT_DIR is set: screenshots of the Emails section, one follow-up email and the
 //  unsubscribe page (desktop and phone).
@@ -270,6 +275,46 @@ try {
     await salesBox.screenshot({ path: join(shots, 'admin-sales-box.png') });
     await admin.screenshot({ path: join(shots, 'admin-sales-page-top.png') });
   }
+  // 4c. Charts, with the small data set: 7 registered, 2 watched, 1 reached and clicked, 1 bought, $200.
+  const chartText = (id) => admin.$eval(`[data-testid="${id}"]`, (el) => el.innerText);
+  const heroTiles = await admin.$$eval('[data-testid="chart-hero"] > div', (els) => els.map((el) => [...el.children].map((c) => c.innerText.trim())));
+  assert.deepEqual(heroTiles, [
+    ['REGISTRATIONS', '7', '0 confirmed'],
+    ['WATCHED', '2', '29% of registered'],
+    ['REACHED THE OFFER', '1', '50% of watched'],
+    ['BOUGHT', '1', '14% of registered'],
+    ['REVENUE', '$200', '$29 per registrant'],
+  ], 'headline tiles');
+  const funnelRows = await admin.$$eval('[data-testid="chart-funnel"] ol > li', (els) => els.map((el) => [...el.children].map((c) => c.innerText.trim())));
+  assert.deepEqual(funnelRows, [
+    ['Registered', '7', ''],
+    ['Watched', '2', '28.6%'],
+    ['Reached the offer', '1', '50.0%'],
+    ['Clicked the offer', '1', '100.0%'],
+    ['Bought', '1', '100.0%'],
+  ], 'funnel: count and share of the step before');
+  assert.match(await chartText('chart-funnel'), /1 of 7 registrants bought \(14\.3%\)/);
+  assert.match(await chartText('chart-sales-time'), /\$200 from 4 purchases/);
+  assert.equal(await admin.$$eval('[data-testid="chart-sales-time"] svg polyline', (els) => els.length), 1, 'revenue line drawn');
+  assert.match(await chartText('chart-retention'), /50% of viewers were still watching when the offer appeared/);
+  assert.equal((await chartText('retention-offer')).trim(), 'Offer at 6:36: 50%');
+  assert.equal((await chartText('retention-end')).trim(), 'End: 50%');
+  assert.match(await chartText('chart-by-day'), /The busiest day was Dec 12, with 7/);
+  assert.match(await chartText('chart-by-source'), /100% came from \(direct\)/);
+  assert.match(await chartText('chart-emails'), /4 emails sent, 1 click/);
+  assert.equal(await admin.$$eval('[data-testid="email-bar-row"]', (els) => els.length), 3, 'one row of bars per email that went out');
+  assert.equal(await admin.$$eval('[data-testid="chart-empty"]', (els) => els.length), 0, 'no empty charts with data');
+  const allCharts = await admin.$eval('main', (el) => [...el.querySelectorAll('[data-testid^="chart-"]')].map((c) => c.innerText).join('\n'));
+  assert.ok(!/\blive\b/i.test(allCharts) && !allCharts.includes('\u2014'), 'charts: never the word live, no long dashes');
+  // Hover box with exact values and a crosshair on the retention chart.
+  const retentionPlot = await admin.$('[data-testid="chart-retention"] [role="img"]');
+  await retentionPlot.scrollIntoView();
+  const plotBox = await retentionPlot.boundingBox();
+  await admin.mouse.move(plotBox.x + plotBox.width * (150 / 474), plotBox.y + plotBox.height / 2);
+  await admin.waitForSelector('[data-testid="retention-readout"]');
+  assert.equal((await chartText('retention-readout')).replace(/\s+/g, ' ').trim(), 'At 2:30 Still watching 100% Viewers 2 of 2');
+  await admin.mouse.move(2, 2);
+  await admin.waitForSelector('[data-testid="retention-readout"]', { hidden: true });
   const section = await admin.$eval('[data-testid="webinar-emails"]', (el) => ({
     text: el.innerText,
     rows: [...el.querySelectorAll('table tbody tr')].map((tr) => [...tr.children].map((c) => c.innerText.trim())),
@@ -374,10 +419,115 @@ try {
   assert.match(preview, /Unsubscribe/);
   assert.match(preview, /Come spend Monday morning with me/);
   if (shots) await admin.screenshot({ path: join(shots, 'followup-email-reached-offer-1.png'), fullPage: true });
+  // 4c, continued: a few hundred made-up sign-ups, viewers, purchases and emails, so the charts have shape.
+  await admin.goto(`${base}/admin/webinar-registrations`, { waitUntil: 'networkidle2' });
+  let seed = 20261218;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
+  const SOURCES = [['kit', 0.46], ['newsletter', 0.2], ['chat', 0.12], ['youtube', 0.08], [null, 0.06], ['partner', 0.04], ['x', 0.02], ['podcast', 0.02]];
+  const pickSource = () => { let u = rnd(); for (const [key, share] of SOURCES) { if ((u -= share) < 0) return key; } return null; };
+  const DAY_SHARE = [0.02, 0.03, 0.04, 0.05, 0.05, 0.06, 0.08, 0.07, 0.09, 0.11, 0.13, 0.17, 0.1];
+  const pickDay = () => { let u = rnd(); for (let d = 0; d < DAY_SHARE.length; d++) { if ((u -= DAY_SHARE[d]) < 0) return d; } return DAY_SHARE.length - 1; };
+  const people = [];
+  for (let i = 0; i < 640; i++) {
+    const day = pickDay();
+    const created = new Date(Date.UTC(2026, 11, 6 + day, 12 + Math.floor(rnd() * (day === 12 ? 4 : 11)), Math.floor(rnd() * 60)));
+    const watched = rnd() < 0.64;
+    let position = 0;
+    if (watched) {
+      const u = rnd();
+      position = u < 0.34 ? 474 : u < 0.47 ? 396 + Math.floor(rnd() * 70) : u < 0.6 ? Math.floor(rnd() * 45) : 45 + Math.floor(rnd() ** 1.3 * 350);
+    }
+    const clicked = position >= 396 && rnd() < 0.42;
+    const startMin = 0.5 + rnd() ** 2 * 150;
+    people.push({
+      i, email: `fan${i}@example.test`, created: created.toISOString(), source: pickSource(), position,
+      watchedAt: watched ? new Date(Date.UTC(2026, 11, 18, 17, 0) + startMin * 60000).toISOString() : null,
+      clickedAt: clicked ? new Date(Date.UTC(2026, 11, 18, 17, 0) + (startMin + 6.8 + rnd() * 3) * 60000).toISOString() : null,
+      buys: clicked && rnd() < 0.72, innerCircle: rnd() < 0.3, buyMin: startMin + 8 + rnd() * 6,
+    });
+  }
+  for (let from = 0; from < people.length; from += 160) {
+    const batch = people.slice(from, from + 160);
+    const args = batch.flatMap((p) => [`Fan${p.i}`, p.email, p.created, p.watchedAt, p.position, p.clickedAt, p.source]);
+    await sql(
+      `insert into webinar_registrations (webinar_slug, first_name, email, created_at, first_watched_at, max_position_seconds, offer_clicked_at, utm_source, confirmation_sent_at)
+       values ${batch.map((_, n) => `('${SLUG}',$${n * 7 + 1},$${n * 7 + 2},$${n * 7 + 3},$${n * 7 + 4},$${n * 7 + 5},$${n * 7 + 6},$${n * 7 + 7},$${n * 7 + 3})`).join(',')}`,
+      args,
+    );
+  }
+  const lastSale = Math.max(20, Math.min(170, (Date.now() - Date.UTC(2026, 11, 18, 17, 0)) / 60000 - 2));
+  for (const p of people.filter((x) => x.buys)) {
+    const at = new Date(Date.UTC(2026, 11, 18, 17, 0) + Math.min(p.buyMin, lastSale) * 60000).toISOString();
+    const club = await purchase(p.email, 'booker-stock-club', at);
+    if (p.innerCircle) await purchase(p.email, 'bsc-inner-circle', at, { parent: club });
+  }
+  // Ivy's later Inner Circle purchase moves next to the others so the time axis covers the launch hours.
+  await sql(`update member_purchases set created_at = '2026-12-18T19:40:00Z' where created_at = '2026-12-20T15:00:00Z'`);
+  await sql(`insert into webinar_reminder_sends (registration_id, reminder, status)
+    select r.id, k.key, case when r.email like '%7@example.test' and k.key = 'day_before' then 'failed' else 'sent' end
+    from webinar_registrations r cross join (values ('day_before', '2026-12-17T17:00:00Z'), ('morning_of', '2026-12-18T13:00:00Z'), ('hour_before', '2026-12-18T16:00:00Z'), ('at_start', '2026-12-18T17:00:00Z')) as k(key, due)
+    where r.email like 'fan%' and r.created_at < k.due::timestamptz`);
+  await sql(`insert into webinar_followup_sends (registration_id, email_key, status)
+    select id, case when first_watched_at is null then 'no_show_1' when max_position_seconds < 396 then 'left_early_1' when offer_clicked_at is null then 'reached_offer_1' else 'clicked_offer_1' end, 'sent'
+    from webinar_registrations where email like 'fan%' and right(split_part(email, '@', 1), 1) in ('1','3','5','8')`);
+  await sql(`insert into webinar_email_clicks (registration_id, email_key)
+    select s.registration_id, s.reminder from webinar_reminder_sends s join webinar_registrations r on r.id = s.registration_id
+    where r.email like 'fan%' and s.status = 'sent' and r.first_watched_at is not null
+      and right(split_part(r.email, '@', 1), 1) in (case s.reminder when 'day_before' then '2' when 'morning_of' then '4' when 'hour_before' then '6' else '9' end, case s.reminder when 'at_start' then '0' else 'x' end, case s.reminder when 'at_start' then '5' else 'x' end)`);
+  await sql(`insert into webinar_email_clicks (registration_id, email_key)
+    select registration_id, email_key from webinar_followup_sends s join webinar_registrations r on r.id = s.registration_id
+    where r.email like 'fan%' and right(split_part(r.email, '@', 1), 1) = '3' on conflict do nothing`);
+
+  await admin.reload({ waitUntil: 'networkidle2' });
+  await admin.waitForSelector('[data-testid="chart-funnel"]');
+  assert.equal((await chartText('hero-registered')).split('\n')[1], '647', '640 more sign-ups');
+  assert.equal(await admin.$$eval('[data-testid="chart-empty"]', (els) => els.length), 0);
+  assert.equal(await admin.$$eval('[data-testid="chart-by-source"] li', (els) => els.length), 7, 'top six sources and one row for the rest');
+  assert.equal(await admin.$$eval('[data-testid="chart-by-source"] li', (els) => els.at(-1).innerText.split('\n')[0]), 'All others');
+  // Sales chart: the hover box gives one bucket's exact numbers, with a crosshair.
+  const salesPlot = await admin.$('[data-testid="chart-sales-time"] [role="img"]');
+  await salesPlot.scrollIntoView();
+  const salesPlotBox = await salesPlot.boundingBox();
+  await admin.mouse.move(salesPlotBox.x + 3, salesPlotBox.y + salesPlotBox.height / 2);
+  await admin.waitForSelector('[data-testid="sales-readout"]');
+  assert.match((await chartText('sales-readout')).replace(/\s+/g, ' '), /^\S.* ET \$1 club \d+ \$99 Inner Circle \d+ Sales \$[\d,]+ Total so far \$[\d,]+$/);
+  await admin.mouse.move(2, 2);
+  // The 3D funnel loads only where WebGL works; either way there is at most one and no page error.
+  await new Promise((r) => setTimeout(r, 1500));
+  const stages = await admin.$$eval('[data-testid="funnel-3d"]', (els) => els.map((el) => el.querySelectorAll('canvas').length));
+  assert.ok(stages.length <= 1 && stages.every((n) => n === 1), `3D funnel: one canvas or none (${JSON.stringify(stages)})`);
+  if (shots) {
+    await admin.evaluate(() => document.querySelectorAll('nextjs-portal').forEach((e) => e.remove()));
+    await admin.screenshot({ path: join(shots, 'webinar-charts-1280.png'), fullPage: true });
+  }
+  // Reduced motion: the 3D funnel is never loaded and the bars stay.
+  await admin.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
+  await admin.reload({ waitUntil: 'networkidle2' });
+  await admin.waitForSelector('[data-testid="funnel-bought"]');
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.equal(await admin.$$eval('[data-testid="funnel-3d"]', (els) => els.length), 0, 'reduced motion: bars only');
+  assert.equal(await admin.$$eval('[data-testid="chart-funnel"] ol > li', (els) => els.length), 5);
+  await admin.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
+  // Phone: nothing wider than the screen, a tap shows the hover box, and the page still scrolls.
+  await admin.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await admin.reload({ waitUntil: 'networkidle2' });
+  await admin.waitForSelector('[data-testid="chart-retention"]');
+  assert.equal(await admin.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'charts: no sideways scroll at 390px');
+  const overflowing = await admin.$$eval('[data-testid^="chart-"]', (els) => els.filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1).map((el) => el.dataset.testid));
+  assert.deepEqual(overflowing, [], 'every chart fits the phone');
+  if (shots) {
+    await admin.evaluate(() => document.querySelectorAll('nextjs-portal').forEach((e) => e.remove()));
+    await new Promise((r) => setTimeout(r, 800));
+    await admin.screenshot({ path: join(shots, 'webinar-charts-390.png'), fullPage: true });
+    await admin.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
+    await admin.setViewport({ width: 1280, height: 1000 });
+    await new Promise((r) => setTimeout(r, 800));
+    await admin.screenshot({ path: join(shots, 'webinar-charts-1280-dark.png'), fullPage: true });
+  }
   await adminCtx.close();
 
   assert.deepEqual(errors, [], `unexpected page errors: ${JSON.stringify(errors)}`);
-  console.log('PASS chat-webinar-followups: unsubscribe page (valid, repeat, tampered, phone), one-click POST, email link click + page opens, admin Emails numbers (v2) and preview');
+  console.log('PASS chat-webinar-followups: unsubscribe page (valid, repeat, tampered, phone), one-click POST, email link click + page opens, admin Emails numbers (v2), charts and preview');
 } finally {
   await browser.close();
 }
