@@ -7,6 +7,7 @@ import {
   toCsv,
   toEasternDateKey,
 } from "@/lib/webinar/adminStats";
+import { buildWebinarChartData } from "@/lib/webinar/charts";
 import { loadWebinarEmailMetrics, type WebinarEmailMetrics } from "@/lib/webinar/emailMetrics";
 import { loadWebinarSales, type WebinarSales } from "@/lib/webinar/sales";
 import { SECOND_PAYCHECK_WEBINAR, safeHttpsUrl } from "@/lib/webinar/secondPaycheck";
@@ -73,7 +74,7 @@ export async function GET(request: NextRequest) {
 
   let sales: WebinarSales | null = null;
   try {
-    sales = await loadWebinarSales(db, SECOND_PAYCHECK_WEBINAR.startsAtIso);
+    sales = await loadWebinarSales(db, SECOND_PAYCHECK_WEBINAR.startsAtIso, nowIso);
   } catch (err) {
     console.error(
       "[api/admin/webinar-registrations] sales numbers failed:",
@@ -81,5 +82,10 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  return json({ ...toClientPayload(data), emails, sales });
+  const charts = buildWebinarChartData(data.rows, {
+    offerAtSeconds: SECOND_PAYCHECK_MEDIA.offerAtSeconds,
+    durationSeconds: SECOND_PAYCHECK_MEDIA.mainDurationSeconds,
+  });
+
+  return json({ ...toClientPayload(data), emails, sales, charts });
 }

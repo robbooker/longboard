@@ -1,0 +1,788 @@
+/* Charts on the admin Webinar Registrations page. Colors and fonts come from the --wr-* variables
+   that WebinarRegistrationsAdmin.module.css sets on its .page element. */
+
+.hero {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+.heroTile {
+  background: var(--wr-surface);
+  border: 1px solid var(--wr-line);
+  border-top: 3px solid var(--wr-line-strong);
+  border-radius: 4px 4px 12px 12px;
+  padding: 14px 16px 16px;
+  box-shadow: var(--wr-shadow);
+  display: grid;
+  gap: 2px;
+  align-content: start;
+  min-width: 0;
+}
+
+.heroAccent {
+  border-top-color: var(--wr-accent);
+}
+
+.heroLabel {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--wr-muted);
+}
+
+.heroValue {
+  font-size: clamp(30px, 3.6vw, 42px);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.heroSub {
+  font-size: 13px;
+  color: var(--wr-muted);
+}
+
+.chartGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 16px;
+  min-width: 0;
+}
+
+.card {
+  background: var(--wr-surface);
+  border: 1px solid var(--wr-line);
+  border-radius: 14px;
+  padding: 20px 22px 22px;
+  box-shadow: var(--wr-shadow);
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  min-width: 0;
+}
+
+.cardWide {
+  grid-column: 1 / -1;
+}
+
+.cardHead {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kickerRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.kicker {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--wr-accent);
+}
+
+.meta {
+  font-size: 12px;
+  color: var(--wr-muted);
+}
+
+.cardTitle {
+  margin: 0;
+  font-family: var(--wr-head);
+  font-size: clamp(20px, 2.6vw, 26px);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.quiet {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  color: var(--wr-muted);
+  font-size: 14px;
+}
+
+.quietDash {
+  font-size: 28px;
+  line-height: 1;
+  color: var(--wr-line-strong);
+}
+
+/* Funnel */
+
+.funnelSplit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: center;
+  min-width: 0;
+}
+
+.funnelSplitOn {
+  grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
+}
+
+.funnel {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.funnelRow {
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr) 58px;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 8px;
+  margin: 0 -8px;
+  border-radius: 8px;
+  font-size: 14px;
+  transition: background-color 0.12s ease;
+}
+
+.funnelRowOn {
+  background: var(--wr-bar-track);
+}
+
+.funnelLabel {
+  font-weight: 500;
+}
+
+.funnelBarCell,
+.hbarCell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.funnelBar {
+  flex: 0 1 auto;
+  height: 22px;
+  min-width: 2px;
+  background: var(--wr-accent);
+  border-radius: 0 4px 4px 0;
+}
+
+.funnelCount,
+.hbarValue {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.funnelRate {
+  text-align: right;
+  font-size: 13px;
+  color: var(--wr-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The turnable 3D funnel */
+
+.stage3d {
+  position: relative;
+  height: 320px;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: radial-gradient(ellipse at 35% 45%, var(--wr-surface-alt), transparent 72%);
+}
+
+.stageCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+  /* Up and down swipes still scroll the page; side to side turns the funnel. */
+  touch-action: pan-y;
+}
+
+.stageCanvas:active {
+  cursor: grabbing;
+}
+
+.stageLabel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--wr-muted);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.stageLabelCount {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--wr-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.stageLabelOn {
+  color: var(--wr-ink);
+}
+
+.stageHint {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--wr-muted);
+  pointer-events: none;
+}
+
+/* Time charts */
+
+.timePlot {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  touch-action: pan-y;
+}
+
+.panelLabel {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--wr-muted);
+}
+
+.panelValue {
+  font-weight: 600;
+  color: var(--wr-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.linePlot {
+  position: relative;
+  height: 170px;
+  border-bottom: 1px solid var(--wr-line-strong);
+  margin-top: 8px;
+}
+
+.linePlotTall {
+  height: 230px;
+  margin-top: 14px;
+}
+
+.svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.area {
+  fill: var(--wr-accent);
+  opacity: 0.1;
+}
+
+.line {
+  fill: none;
+  stroke: var(--wr-accent);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.grid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px solid var(--wr-line);
+  pointer-events: none;
+}
+
+.gridLabel {
+  position: absolute;
+  left: 0;
+  bottom: 3px;
+  font-size: 11px;
+  color: var(--wr-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.endDot,
+.crossDot {
+  position: absolute;
+  right: -5px;
+  width: 10px;
+  height: 10px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--wr-accent);
+  box-shadow: 0 0 0 2px var(--wr-surface);
+  pointer-events: none;
+}
+
+.crossDot {
+  right: auto;
+  margin-left: -5px;
+}
+
+.endLabel {
+  position: absolute;
+  right: 10px;
+  transform: translateY(45%);
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--wr-surface);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.endLabelAbove {
+  transform: translateY(-150%);
+}
+
+.marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1.5px dashed var(--wr-muted);
+  pointer-events: none;
+}
+
+.markerLabel {
+  position: absolute;
+  top: 0;
+  right: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--wr-surface);
+  padding: 0 2px;
+}
+
+.crosshair {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px solid var(--wr-ink);
+  opacity: 0.45;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.tip {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  margin: 0 10px;
+  display: grid;
+  gap: 2px;
+  min-width: 150px;
+  padding: 8px 10px;
+  border: 1px solid var(--wr-line-strong);
+  border-radius: 8px;
+  background: var(--wr-surface);
+  box-shadow: 0 6px 20px rgba(23, 33, 31, 0.14);
+  font-size: 12px;
+  color: var(--wr-muted);
+  pointer-events: none;
+}
+
+.tipTitle {
+  font-weight: 600;
+  color: var(--wr-ink);
+}
+
+.tipRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  white-space: nowrap;
+}
+
+.tipValue {
+  font-weight: 600;
+  color: var(--wr-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.colsPanel {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cols {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  height: 72px;
+  padding-top: 18px;
+  border-bottom: 1px solid var(--wr-line-strong);
+  min-width: 0;
+}
+
+.colsTall {
+  height: 204px;
+  padding-top: 0;
+  margin-top: 14px;
+}
+
+.colSlot {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 1px;
+}
+
+.colsDense .colSlot {
+  padding: 0 0.5px;
+}
+
+.col {
+  display: block;
+  width: 100%;
+  max-width: 24px;
+  background: var(--wr-accent);
+  border-radius: 4px 4px 0 0;
+}
+
+.colsDense .col {
+  border-radius: 2px 2px 0 0;
+}
+
+.colSlotOn {
+  background: var(--wr-bar-track);
+}
+
+.colCap {
+  position: absolute;
+  top: -2px;
+  left: 50%;
+  transform: translate(-50%, -100%);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.xAxis {
+  position: relative;
+  height: 16px;
+  margin-top: -8px;
+  font-size: 11px;
+  color: var(--wr-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.xTick {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+}
+
+.xTickEnd {
+  right: 0;
+}
+
+/* Horizontal bars: sources and emails */
+
+.hbars,
+.emailRows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.hbarRow {
+  display: grid;
+  grid-template-columns: minmax(0, 110px) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  padding: 3px 8px;
+  margin: 0 -8px;
+  border-radius: 8px;
+}
+
+.hbarRow:hover,
+.emailRow:hover {
+  background: var(--wr-bar-track);
+}
+
+.hbarLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hbar {
+  flex: 0 1 auto;
+  height: 16px;
+  min-width: 2px;
+  background: var(--wr-accent);
+  border-radius: 0 4px 4px 0;
+}
+
+.hbarThin {
+  height: 9px;
+  border-radius: 0 3px 3px 0;
+}
+
+.hbarContext {
+  background: var(--wr-context);
+}
+
+.key {
+  display: flex;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--wr-muted);
+}
+
+.keyItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.keySwatch {
+  width: 14px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--wr-accent);
+}
+
+.keySwatch.hbarContext {
+  background: var(--wr-context);
+}
+
+.emailRows {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 32px;
+}
+
+.emailRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  font-size: 13px;
+  padding: 6px 8px;
+  margin: 0 -8px;
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.emailName {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.emailBars {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* "Show the numbers": the table twin of a chart */
+
+.numbers {
+  font-size: 13px;
+}
+
+.numbers summary {
+  cursor: pointer;
+  color: var(--wr-accent);
+  font-weight: 500;
+  width: fit-content;
+}
+
+.numbersWrap {
+  margin-top: 10px;
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--wr-line);
+  border-radius: 10px;
+}
+
+.numbersTable {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.numbersTable th,
+.numbersTable td {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--wr-line);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.numbersTable thead th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--wr-muted);
+  background: var(--wr-surface-alt);
+  position: sticky;
+  top: 0;
+}
+
+.numbersTable tbody tr:last-child th,
+.numbersTable tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.numRight {
+  text-align: right;
+}
+
+@media (max-width: 900px) {
+  .hero {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .heroTile {
+    grid-column: span 2;
+  }
+
+  .heroTile:nth-child(n + 4) {
+    grid-column: span 3;
+  }
+
+  .chartGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .funnelSplitOn {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stage3d {
+    height: 280px;
+  }
+}
+
+@media (max-width: 560px) {
+  .hero {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .heroTile,
+  .heroTile:nth-child(n + 4) {
+    grid-column: auto;
+    padding: 12px;
+  }
+
+  .heroTile:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .card {
+    padding: 16px 14px 18px;
+  }
+
+  .funnelRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 10px;
+  }
+
+  .funnelLabel {
+    grid-column: 1;
+  }
+
+  .funnelRate {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .funnelBarCell {
+    grid-column: 1 / -1;
+  }
+
+  .funnelBar {
+    height: 18px;
+  }
+
+  .linePlot {
+    height: 140px;
+  }
+
+  .linePlotTall {
+    height: 190px;
+  }
+
+  .colsTall {
+    height: 160px;
+  }
+
+  .xTick:nth-child(even):not(.xTickEnd) {
+    display: none;
+  }
+
+  .emailRows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hbarRow {
+    grid-template-columns: minmax(0, 84px) minmax(0, 1fr);
+  }
+
+  .tip {
+    min-width: 132px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .funnelRow {
+    transition: none;
+  }
+}

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { WebinarEmailMetrics } from "@/lib/webinar/emailMetrics";
+import type { WebinarChartData } from "@/lib/webinar/charts";
 import type { WebinarSales } from "@/lib/webinar/sales";
 import type { WebinarConfig } from "@/lib/webinar/secondPaycheck";
 
@@ -140,6 +141,8 @@ export interface WebinarAdminClientPayload {
   emails?: WebinarEmailMetrics | null;
   /** Club and Inner Circle purchases since the premiere (null when they could not be loaded). */
   sales?: WebinarSales | null;
+  /** Viewer retention and the offer point, for the charts (absent when not loaded). */
+  charts?: WebinarChartData | null;
 }
 
 /**

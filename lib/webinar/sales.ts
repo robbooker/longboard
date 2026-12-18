@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { BOOKER_STOCK_CLUB_PRODUCT_KEY, PAID_PURCHASE_STATUSES } from "@/lib/webinar/adminStats";
+import { buildSalesTimeline, type ChartSale, type SalesTimeline } from "@/lib/webinar/charts";
 
 export const INNER_CIRCLE_PRODUCT_KEY = "bsc-inner-circle";
 
@@ -30,6 +31,8 @@ export interface WebinarSales {
     later: number;
   };
   totalCents: number;
+  /** Purchases per time bucket and running revenue since the premiere, for the sales chart. */
+  timeline?: SalesTimeline;
 }
 
 function cents(value: number | string | null | undefined): number {
@@ -80,10 +83,32 @@ export function summarizeWebinarSales(
   return sales;
 }
 
+/** The purchases the Sales box counts, in the shape the sales chart buckets (same rules as summarizeWebinarSales). */
+export function chartSalesFromPurchases(purchases: readonly WebinarSalePurchase[], sinceIso: string): ChartSale[] {
+  const sinceMs = Date.parse(sinceIso);
+  const paid: readonly string[] = PAID_PURCHASE_STATUSES;
+  const seen = new Set<string>();
+  const out: ChartSale[] = [];
+  for (const row of purchases) {
+    if (row.livemode === false || row.refunded === true) continue;
+    if (typeof row.status === "string" && !paid.includes(row.status)) continue;
+    const ms = Date.parse(row.created_at);
+    if (!Number.isFinite(ms) || !Number.isFinite(sinceMs) || ms < sinceMs) continue;
+    if (row.id) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+    }
+    const product = row.product_key === BOOKER_STOCK_CLUB_PRODUCT_KEY ? "club" : row.product_key === INNER_CIRCLE_PRODUCT_KEY ? "innerCircle" : null;
+    if (product) out.push({ createdAt: row.created_at, product, cents: cents(row.amount) });
+  }
+  return out;
+}
+
 /** Load the Sales box numbers with the service-role client. Null when there is no premiere time. */
 export async function loadWebinarSales(
   db: SupabaseClient,
   premiereIso: string | null | undefined,
+  nowIso: string = new Date().toISOString(),
 ): Promise<WebinarSales | null> {
   if (!premiereIso || !Number.isFinite(Date.parse(premiereIso))) return null;
   const rows: WebinarSalePurchase[] = [];
@@ -109,7 +134,10 @@ export async function loadWebinarSales(
     offset += PAGE_SIZE;
   }
 
-  return summarizeWebinarSales(rows, premiereIso);
+  return {
+    ...summarizeWebinarSales(rows, premiereIso),
+    timeline: buildSalesTimeline(chartSalesFromPurchases(rows, premiereIso), premiereIso, nowIso),
+  };
 }
 
 /** "$1", "$1,287", "$12.50": whole dollars without cents. */
