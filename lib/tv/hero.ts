@@ -10,9 +10,10 @@ import { tvThumbnailUrl } from "@/lib/tv/stream";
  * The series trailer behind the hero title: its Cloudflare Stream video, its length (seconds) and
  * the second its still is taken from (under the video while it loads, the only picture with reduced
  * motion, and the home page's share picture). 3 s: men at the exchange on the right, dark on the
- * left where the title sits.
+ * left where the title sits. `loopAt`: the loop starts over at 26 s, before the trailer's own title
+ * card (its last few seconds) shows behind our title.
  */
-export const TV_SERIES_TRAILER = { streamUid: "3ae277936540ac10be4281b3c950742f", seconds: 30, stillTime: 3 } as const;
+export const TV_SERIES_TRAILER = { streamUid: "3ae277936540ac10be4281b3c950742f", seconds: 30, stillTime: 3, loopAt: 26 } as const;
 
 /** The trailer's still, `width` pixels wide. */
 export function tvSeriesTrailerStill(width: number): string {
