@@ -12,6 +12,7 @@ import {
   suggestedName,
   validWelcomeToken,
   welcomeEmail,
+  welcomeVersionFor,
   clubWelcomeItems,
   clubMembershipItems,
   CLUB_ROOM_ITEM,
@@ -114,45 +115,128 @@ describe("welcome tokens", () => {
   });
 });
 
-describe("the welcome email", () => {
-  it("has one button to the welcome link", () => {
-    const mail = welcomeEmail("club", "https://chat.robbooker.com/join/club/welcome?t=abc", "Bea Buyer");
-    expect(mail.subject).toBe("Welcome to the Booker Stock Club!");
-    expect(mail.html.match(/<a /g)).toHaveLength(2); // the button and the copy-this-address fallback
-    expect(mail.html).toContain(">Enter the Booker Stock Club &rarr;</a>");
-    expect(mail.html).toContain('href="https://chat.robbooker.com/join/club/welcome?t=abc"');
-    expect(mail.text).toContain("Hi Bea,");
-    expect(mail.text).toContain("Enter the Booker Stock Club: https://chat.robbooker.com/join/club/welcome?t=abc");
-    expect(mail.text).not.toMatch(/\u2014/);
-  });
-  it("is Liz's copy: preheader, heading, the room, the list, the seven-day line", () => {
-    const mail = welcomeEmail("club", "https://x.test/l", "Bea Buyer");
-    // Hidden preheader first in the body, padded so the inbox preview stops there.
-    expect(mail.html).toMatch(/^<!doctype html><html><body[^>]*>\n<span style="display:none !important;[^"]*">Your access is ready\. Here&rsquo;s where to get started\.&zwnj;&nbsp;/);
-    expect(mail.html).toContain(">You&rsquo;re in!</h1>");
-    expect(mail.html).toContain(">Here&rsquo;s where to start</h2>");
-    expect(mail.html).toContain('<hr style="border:none;border-top:1px solid #dbc4b4;margin:0 0 18px">');
-    expect(mail.html).toContain('<li style="margin:0 0 4px">Superstar Shorts</li>');
+describe("the welcome email (Liz's copy, 12-18)", () => {
+  const LINK = "https://chat.robbooker.com/join/club/welcome?t=abc";
+  const clubList = [
+    "- The #1 Stock of the Day. My top stock to watch before the market opens.",
+    "- The #1 Short of the Day. For those of you interested in short selling.",
+    "- Real-Time Alerts. Delivered to your devices through the Booker App.",
+    "- Monday Morning Live Webinar. Join me every Monday at 7 AM Central before the market opens.",
+    "- Complete Training Library. Learn my trading system, including entries, exits, risk management and trade selection.",
+    "- The Actual Trading Indicator. Install and use the same indicator I use to plan my trades.",
+    "- The $5,000 Project. Follow along as I trade a real $5,000 account. The wins, the losses, the mistakes. All of it.",
+    "- Booker App Access. Everything in one place.",
+  ].join("\n");
+  const icList = [
+    "- Integrated Brokerage Trading. Connect a supported brokerage account and place trades directly from alerts inside the Booker App.",
+    "- Two-Day Live Trading Conference. Join me on December 4–5, 2027, for an entire weekend dedicated to becoming a better trader.",
+    "- Monthly Members-Only Q&A. Bring me your personal trading questions.",
+    "- Monthly Trading Masterclass. We’ll dig into a specific trading strategy together every month.",
+    "- Big Trades Monthly Newsletter. Follow my research into stocks with the potential for significant moves.",
+    "- Live Conference Streaming. Join us from anywhere in the world.",
+    "- Full Conference Recordings. Revisit every session and learn at your own pace.",
+  ].join("\n");
+  const footer = (link: string, seven = true) => [
+    "---",
+    ...(seven ? ["Your personal sign-in link is valid for seven days and can be used once. You can request a new link if needed."] : []),
+    `If the button doesn’t work, copy this address into your browser: ${link}`,
+    "Need a little help? Email support@robbooker.com.",
+    "If you didn’t purchase a Booker Stock Club membership, you can disregard this email.",
+  ];
+
+  it("Email 01 (club only): Liz's words, in order, from Rob", () => {
+    const mail = welcomeEmail("club", LINK, "Bea Buyer");
+    expect(mail).toMatchObject({ subject: "Welcome to the Booker Stock Club!", fromName: "Rob Booker", tag: "club-welcome" });
     expect(mail.text).toBe(
       [
         "Hi Bea,",
-        "We\u2019re so glad you\u2019re here!",
-        "Your Booker Stock Club membership is ready. Click the button below to get inside. No password needed.",
-        "Enter the Booker Stock Club: https://x.test/l",
-        "Here\u2019s where to start",
-        "Head over to the Booker Stock Club room, where you\u2019ll find the stock alerts posted each trading morning.",
-        `You\u2019ll also have access to:\n${clubWelcomeItems().map((item) => `- ${item}`).join("\n")}`,
-        "We\u2019re happy to have you with us!",
-        "---",
-        "Your personal sign-in link is valid for seven days and can be used once. You can request a new link if needed.",
-        "If you didn\u2019t purchase a Booker Stock Club membership, you can disregard this email.",
+        "I’m really happy to have you in the Booker Stock Club!",
+        "I’ve got some pretty cool stuff waiting for you inside.",
+        "Here’s your personal link to get in. No password needed.",
+        `Enter the Booker Stock Club: ${LINK}`,
+        "Where to get started",
+        "I’d start in the Booker Stock Club room. That’s where I’ll be sharing the stocks I’m watching every trading morning.",
+        `Here’s what’s included in your membership:\n${clubList}`,
+        "And all of that for a dollar.",
+        "One time. Period.",
+        "I’m looking forward to spending some time with you!",
+        "I love the heck out of you,\nRob",
+        ...footer(LINK),
       ].join("\n\n"),
     );
-    expect(mail.text).not.toContain("'");
-    expect(mail.html).not.toMatch(/[\u2019\u2192]/); // entities only in the HTML
-    expect(welcomeEmail("club", "https://x.test/l", null).text.startsWith("Hi,\n\n")).toBe(true);
+    expect(mail.text).not.toContain("Inner Circle");
+    expect(mail.text).not.toMatch(/[—']/);
+    // Hidden preheader first in the body (Liz's preview line), padded so the inbox preview stops there.
+    expect(mail.html).toMatch(/^<!doctype html><html><body[^>]*>\n<span style="display:none !important;[^"]*">You&rsquo;re in! Here&rsquo;s where to get started\.&zwnj;&nbsp;/);
+    expect(mail.html).toContain("I&rsquo;m really happy to have you in the <strong>Booker Stock Club!</strong>");
+    expect(mail.html).toContain("<strong>Where to get started</strong>");
+    expect(mail.html).toContain("<strong>Here&rsquo;s what&rsquo;s included in your membership:</strong>");
+    expect(mail.html).toContain("<li style=\"margin:0 0 6px\"><strong>The #1 Stock of the Day.</strong> My top stock to watch before the market opens.</li>");
+    expect(mail.html).toContain("I love the heck out of you,<br>Rob</p>");
+    expect(mail.html).toContain("<em>Your personal sign-in link is valid for seven days and can be used once. You can request a new link if needed.</em>");
+    expect(mail.html).toContain('Need a little help? Email <a href="mailto:support@robbooker.com" style="color:#53605a">support@robbooker.com</a>.');
+    // The same cream card and orange button.
+    expect(mail.html).toContain("background:#fffaf3;border:1px solid #dbc4b4");
+    expect(mail.html).toContain(`<a href="${LINK}" style="display:inline-block;background:#ff6a13;`);
+    expect(mail.html).toContain(">Enter the Booker Stock Club &rarr;</a>");
+    expect(mail.html.match(/<a /g)).toHaveLength(3); // the button, the copy-this-address fallback, support
+    expect(mail.html).not.toMatch(/[’→–]/); // entities only in the HTML
   });
-  it("lists the Trading Desk only while it is open to every member", () => {
+
+  it("Email 02 (club + Inner Circle): both lists and its own subject", () => {
+    const mail = welcomeEmail("club", LINK, "Bea Buyer", "inner-circle");
+    expect(mail).toMatchObject({ subject: "Welcome to the Booker Stock Club Inner Circle!", fromName: "Rob Booker", tag: "inner-circle-welcome" });
+    expect(mail.text).toBe(
+      [
+        "Hi Bea,",
+        "I’m really happy to have you in the Booker Stock Club Inner Circle!",
+        "I’ve got some pretty cool stuff waiting for you inside.",
+        "Here’s your personal link to get in. No password needed.",
+        `Enter the Booker Stock Club: ${LINK}`,
+        "Where to get started",
+        "I’d start in the Booker Stock Club room. That’s where I’ll be sharing the stocks I’m watching every trading morning.",
+        `Here’s what’s included in your Booker Stock Club membership:\n${clubList}`,
+        `And because you’re in the Inner Circle, you also get:\n${icList}`,
+        "Your Booker Stock Club membership and Inner Circle upgrade are both one-time payments.",
+        "No monthly fees. No annual renewal.",
+        "I’m really looking forward to spending some time with you!",
+        "I love the heck out of you,\nRob",
+        ...footer(LINK),
+      ].join("\n\n"),
+    );
+    expect(mail.text).not.toContain("for a dollar");
+    expect(mail.html).toContain("I&rsquo;m really happy to have you in the <strong>Booker Stock Club Inner Circle!</strong>");
+    expect(mail.html).toContain("<strong>And because you&rsquo;re in the Inner Circle, you also get:</strong>");
+    expect(mail.html).toContain("<strong>Monthly Members-Only Q&amp;A.</strong>");
+    expect(mail.html).toContain("December 4&ndash;5, 2027");
+    expect(mail.html).toMatch(/">You&rsquo;re in! Here&rsquo;s where to get started\./);
+  });
+
+  it("a Rob Booker account (both versions): sign in as always, no one-tap line, no seven-day note", () => {
+    const signIn = "https://chat.robbooker.com/login?next=%2Fchat%3Froom%3Dclub";
+    for (const version of ["club", "inner-circle"] as const) {
+      const mail = welcomeEmail("longboard", signIn, null, version);
+      expect(mail.tag).toBe(`${version}-welcome-longboard`);
+      expect(mail.fromName).toBe("Rob Booker");
+      expect(mail.text.startsWith("Hi there,\n\n")).toBe(true);
+      expect(mail.text).toContain("Click below and sign in with your Rob Booker account as you always do, using this email address.");
+      expect(mail.text).toContain(`Sign in with your Rob Booker account: ${signIn}`);
+      expect(mail.html).toContain(">Sign in with your Rob Booker account</a>");
+      expect(mail.text).not.toContain("No password needed");
+      expect(mail.text).not.toContain("seven days");
+      expect(mail.html).not.toContain("seven days");
+      expect(mail.text).toContain("I love the heck out of you,\nRob");
+      expect(mail.text).toContain(footer(signIn, false).join("\n\n"));
+    }
+  });
+
+  it("falls back to \"Hi there,\" and escapes the buyer's name", () => {
+    expect(welcomeEmail("club", LINK, null).text.startsWith("Hi there,\n\n")).toBe(true);
+    expect(welcomeEmail("club", LINK, "   ").text.startsWith("Hi there,\n\n")).toBe(true);
+    expect(welcomeEmail("club", "https://x.test/", "<b>Bea</b>").html).not.toContain("<b>Bea");
+  });
+
+  it("the web pages' list is unchanged (the Trading Desk only while open to every member)", () => {
     const desk = "The Trading Desk, where you can connect your TradeZero account and trade directly from the chat";
     const open = clubWelcomeItems({ TRADING_DESK_AUDIENCE: "members" });
     expect(open).toEqual([
@@ -165,25 +249,7 @@ describe("the welcome email", () => {
       "Our weekly Crossword",
     ]);
     expect(clubWelcomeItems({})).not.toContain(desk);
-    expect(clubWelcomeItems({ TRADING_DESK_AUDIENCE: "admins" })).toHaveLength(6);
     expect(clubMembershipItems({ TRADING_DESK_AUDIENCE: "members" })).toEqual([CLUB_ROOM_ITEM, ...open]);
-  });
-  it("for a Longboard account says the club is on it and links to the Longboard sign-in", () => {
-    const mail = welcomeEmail("longboard", "https://chat.robbooker.com/login?next=%2Fchat%3Froom%3Dclub", null);
-    expect(mail.html).toContain(">Sign in with your Rob Booker account</a>");
-    expect(mail.text).toMatch(/now on your Rob Booker account/);
-    expect(mail.text).toContain("sign in with your Rob Booker account as you always do, using this email address.");
-    expect(mail.text).toContain("Sign in with your Rob Booker account: https://chat.robbooker.com/login?next=%2Fchat%3Froom%3Dclub");
-    expect(mail.text).not.toMatch(/welcome\?t=/);
-    // No one-time link for this variant, so no seven-day line and no "No password needed".
-    expect(mail.text).not.toContain("seven days");
-    expect(mail.html).not.toContain("seven days");
-    expect(mail.text).not.toContain("No password needed");
-    expect(mail.text).toContain("Head over to the Booker Stock Club room");
-    expect(mail.html).toContain(">You&rsquo;re in!</h1>");
-  });
-  it("escapes the buyer's name", () => {
-    expect(welcomeEmail("club", "https://x.test/", "<b>Bea</b>").html).not.toContain("<b>Bea");
   });
 });
 
@@ -198,6 +264,26 @@ describe("sending", () => {
     expect(outbox[0].html).toContain(`https://chat.robbooker.com/join/club/welcome?t=${token}`);
     expect((await welcomeTokenState(w.store, token, clock)).state).toBe("ready");
     expect(mem.people[0]).toMatchObject({ welcome_status: "sent", welcome_kind: "club", welcome_attempts: 1, welcome_sent_at: clock.toISOString() });
+  });
+  it("picks Email 02 for a buyer who has the Inner Circle, Email 01 otherwise; one email each", async () => {
+    const club = await buyer();
+    const both = await buyer("ic@example.test", 60_000, "cs_test_welcomeIC1234567");
+    const icPurchase = mem.purchases.find((p) => p.person_id === both.id)!;
+    await mem.store.insertEntitlement({
+      person_id: both.id, entitlement_key: "bsc-inner-circle", product_key: "bsc-inner-circle", purchase_id: null,
+      starts_at: new Date(clock.getTime() - 60_000).toISOString(), ends_at: null, granted_by: "stripe", granted_by_user: null, note: null,
+      revoked_at: null, revoked_by: null, revoked_by_user: null, revoked_reason: null,
+    });
+    expect(icPurchase).toBeTruthy();
+    expect(await deliverWelcome(w.store, club.id, "first", deps())).toBe("sent");
+    expect(await deliverWelcome(w.store, both.id, "first", deps())).toBe("sent");
+    expect(await deliverWelcome(w.store, both.id, "first", deps())).toBe("skipped");
+    expect(outbox.map((mail) => [mail.to, mail.subject, mail.fromName])).toEqual([
+      ["bea@example.test", "Welcome to the Booker Stock Club!", "Rob Booker"],
+      ["ic@example.test", "Welcome to the Booker Stock Club Inner Circle!", "Rob Booker"],
+    ]);
+    expect(await welcomeVersionFor(w.store, "ic@example.test")).toBe("inner-circle");
+    expect(await welcomeVersionFor(w.store, "bea@example.test")).toBe("club");
   });
   it("isn't needed for someone who already has a chat account", async () => {
     const person = await buyer();

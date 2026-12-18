@@ -120,7 +120,7 @@ describe("the webhook's welcome", () => {
     const paid = event("checkout.session.completed", checkout());
     expect((await deliver(paid)).body).toEqual({ received: true, status: "processed", outcome: "granted:active" });
     expect(outbox).toHaveLength(1);
-    expect(outbox[0]).toMatchObject({ to: ["bea@example.test"], subject: "Welcome to the Booker Stock Club!", from: "Booker Stock Club <club@example.test>" });
+    expect(outbox[0]).toMatchObject({ to: ["bea@example.test"], subject: "Welcome to the Booker Stock Club!", from: "Rob Booker <club@example.test>" });
     expect(outbox[0].html).toContain(">Enter the Booker Stock Club &rarr;</a>");
     expect(bea()).toMatchObject({ welcome_status: "sent", welcome_kind: "club", welcome_attempts: 1 });
     // Stripe resends the same event.
@@ -134,13 +134,14 @@ describe("the webhook's welcome", () => {
     expect(outbox).toHaveLength(1);
     expect(m.w.tokens).toHaveLength(1);
   });
-  it("the club with the BSC Inner Circle add-on: still one welcome, and the welcome can tell", async () => {
+  it("the club with the BSC Inner Circle add-on: one welcome, the Inner Circle one", async () => {
     m.api = { ...fakeApi(), lineItems: vi.fn(async () => [{ priceId: "price_1UnuYfHlkIPey37seHhHzE46", productId: "prod_test_ic", amount: 9900 }, { priceId: "price_club_monthly", productId: "prod_club", amount: 100 }]) };
     const paid = event("checkout.session.completed", checkout({ mode: "payment", subscription: null, payment_intent: "pi_test_bea", amount_total: 10000 }));
     expect((await deliver(paid)).body.outcome).toBe("granted:paid addons:bsc-inner-circle=granted:paid");
     expect(m.mem.purchases).toHaveLength(2);
     expect(outbox).toHaveLength(1);
-    expect(outbox[0]).toMatchObject({ to: ["bea@example.test"], subject: "Welcome to the Booker Stock Club!" });
+    expect(outbox[0]).toMatchObject({ to: ["bea@example.test"], subject: "Welcome to the Booker Stock Club Inner Circle!", from: "Rob Booker <club@example.test>" });
+    expect(outbox[0].text).toContain("And because you\u2019re in the Inner Circle, you also get:");
     expect(await hasInnerCircle(m.w.store, "bea@example.test")).toBe(true);
     await deliver(event("checkout.session.completed", checkout({ mode: "payment", subscription: null, payment_intent: "pi_test_bea", amount_total: 10000 })));
     expect(outbox).toHaveLength(1);
@@ -231,6 +232,21 @@ describe("the welcome link", () => {
     const fresh = tokenIn(outbox.at(-1)!)!;
     expect(await post(redeem, "/api/members/join/welcome", { t: fresh })).toMatchObject({ status: 200 });
     expect(await post(resend, "/api/members/join/welcome/resend", { t: "B".repeat(43) })).toMatchObject({ status: 404 });
+  });
+  it("Email me a new link sends the version the person bought (club, or Inner Circle)", async () => {
+    const t = await welcomed();
+    ageEverything(8 * DAY * 1000);
+    expect(await post(resend, "/api/members/join/welcome/resend", { t })).toMatchObject({ status: 200 });
+    expect(outbox.at(-1)).toMatchObject({ subject: "Welcome to the Booker Stock Club!", from: "Rob Booker <club@example.test>" });
+    m.mem = memoryMemberStore();
+    m.w = memoryWelcomeStore(m.mem);
+    outbox = [];
+    m.api = { ...fakeApi(), lineItems: vi.fn(async () => [{ priceId: "price_club_monthly", productId: "prod_club", amount: 100 }, { priceId: "price_1UnuYfHlkIPey37seHhHzE46", productId: "prod_test_ic", amount: 9900 }]) };
+    await deliver(event("checkout.session.completed", checkout({ mode: "payment", subscription: null, payment_intent: "pi_test_bea", amount_total: 10000 })));
+    const icToken = tokenIn(outbox[0])!;
+    ageEverything(8 * DAY * 1000);
+    expect(await post(resend, "/api/members/join/welcome/resend", { t: icToken })).toMatchObject({ status: 200 });
+    expect(outbox.map((mail) => mail.subject)).toEqual(Array(2).fill("Welcome to the Booker Stock Club Inner Circle!"));
   });
 });
 
