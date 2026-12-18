@@ -35,6 +35,7 @@ export async function POST(request: NextRequest) {
   const db = createChatAdminClient();
   if (!db) return json({ error: "members_unavailable" }, 503);
   const granted = new Set<string>();
+  const upgrades = new Set<string>();
   let result;
   try {
     result = await handleStripeEvent(event as unknown as Parameters<typeof handleStripeEvent>[0], {
@@ -42,13 +43,14 @@ export async function POST(request: NextRequest) {
       api: stripeApi(),
       productMap: parseProductMap(process.env.STRIPE_PRODUCT_MAP),
       granted,
+      upgrades,
     });
   } catch (error) {
     console.error(`stripe webhook ${event.type} ${event.id}: ${error instanceof Error ? error.message : "failed"}`);
     return json({ error: "processing_failed" }, 500);
   }
   try {
-    await welcomeAfterWebhook(supabaseWelcomeStore(db), granted);
+    await welcomeAfterWebhook(supabaseWelcomeStore(db), granted, {}, upgrades);
   } catch (error) {
     console.error(`stripe webhook ${event.id}: welcome ${error instanceof Error ? error.message : "failed"}`);
   }

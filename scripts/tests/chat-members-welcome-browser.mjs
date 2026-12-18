@@ -9,7 +9,11 @@
 //  - the same link again says it was used and "Email me a new link" sends a fresh one;
 //  - the thank-you page (/join/club?session_id=...) waits for the purchase, then signs a second
 //    buyer in with one tap and nothing typed; the same session later only offers the code sign-in;
-//  - the Members admin page shows the welcome as sent and "Resend welcome" sends another.
+//  - the Members admin page shows the welcome as sent and "Resend welcome" sends another;
+//  - (Liz, 12-18) the welcome's Inner Circle P.S.: signed out, /chat/upgrade?src=email's email
+//    sign-in comes back to the page; the $99 checkout with another email is attached to the
+//    member, sends Email 03 once to the account email, and the page then says "already in";
+//    the opt-out link under the P.S. records a promotional opt-out only when its button is tapped.
 // CHAT_SHOT_DIR saves t390-email.png (the welcome email's HTML) and t390-welcome.png (the link's page).
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
@@ -78,7 +82,7 @@ try {
   assert.equal(mails('dee@example.test').length, 1, 'exactly one welcome');
   const [welcome] = mails('dee@example.test');
   assert.equal(welcome.subject, 'Welcome to the Booker Stock Club!');
-  assert.equal(welcome.from, 'Booker Stock Club <club@example.test>');
+  assert.equal(welcome.from, 'Rob Booker <club@example.test>');
   assert.equal((welcome.html.match(/>Enter the Booker Stock Club &rarr;<\/a>/g) ?? []).length, 1, 'one button');
   assert.deepEqual(await sql(`select welcome_status s,welcome_kind k,welcome_attempts a from member_people where email='dee@example.test'`), [{ s: 'sent', k: 'club', a: 1 }]);
   const tokens = await sql(`select token_hash,purpose,consumed_at from member_welcome_tokens`);
@@ -100,7 +104,8 @@ try {
     const { context, page } = await fresh();
     await page.goto(link);
     await step(page, 'ready');
-    assert.match(await page.evaluate(() => document.body.innerText), /The Booker Stock Club room, with the stock alerts posted each trading morning/);
+    assert.match(await page.evaluate(() => document.body.innerText), /The #1 Stock of the Day\. My top stock to watch before the market opens, every trading day\./);
+    assert.match(await page.evaluate(() => document.body.innerText), /January 30–31 Online Trading Workshop\./);
     assert.equal((await sql(`select count(*)::int n from member_welcome_tokens where consumed_at is not null`))[0].n, 0, 'opening never uses it');
     await hydrated(page);
     if (shots) { await sleep(300); await page.screenshot({ path: `${shots}/t390-welcome.png` }); }
@@ -174,6 +179,76 @@ try {
     for (let i = 0; i < 100 && mails('dee@example.test').length < 3; i++) await sleep(200);
     assert.equal(mails('dee@example.test').length, 3, 'the admin resend went out');
     assert.deepEqual(await sql(`select welcome_status s,welcome_attempts a from member_people where email='dee@example.test'`), [{ s: 'sent', a: 2 }]);
+    await context.close();
+  }
+
+  // 6. Liz, 12-18: the Inner Circle upgrade from the welcome's P.S. Dee's Email 01 carries the P.S.
+  // and its opt-out line; signed out, the upgrade page's email sign-in comes back to the page (same
+  // src); the buy link names her member record; she pays with another email; Email 03 goes to her
+  // account email only, once; the page then says she's already in.
+  const [deeRow] = await sql(`select id from member_people where email='dee@example.test'`);
+  assert.match(welcome.text, /P\.S\. With the Inner Circle/);
+  assert.match(welcome.text, /https:\/\/chat\.robbooker\.com\/chat\/upgrade\?src=email/);
+  const optOut = welcome.text.match(/Unsubscribe from promotional emails: (https:\/\/chat\.robbooker\.com\/members\/unsubscribe\?t=\S+)/)?.[1];
+  assert(optOut, 'the opt-out line is under the P.S.');
+  assert(!optOut.includes('dee'), 'no email in the opt-out link');
+  assert.equal(welcome.headers?.['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click');
+  {
+    const { context, page } = await fresh();
+    await page.goto(`${base}/chat/upgrade?src=email`);
+    await page.waitForSelector('[data-upgrade-state="sign_in"]', { timeout: 90000 });
+    const emailSignIn = await page.$eval('a[href^="/join/club?next="]', a => a.getAttribute('href'));
+    assert.equal(emailSignIn, '/join/club?next=%2Fchat%2Fupgrade%3Fsrc%3Demail');
+    await page.goto(base + emailSignIn);
+    await page.waitForSelector('#join-email', { timeout: 90000 });
+    await page.type('#join-email', 'dee@example.test');
+    const before = mails('dee@example.test').length;
+    await page.click('button[type="submit"]');
+    await page.waitForSelector('[data-join-step="code"]', { timeout: 20000 });
+    assert.equal(mails('dee@example.test').length, before + 1, 'a sign-in code went out');
+    const code = mails('dee@example.test').at(-1).text.match(/\b(\d{6})\b/)?.[1];
+    assert(code, 'the code email has a six-digit code');
+    await page.type('#join-code', code);
+    // Dee already has a chat name: straight back to the upgrade page, same source.
+    await Promise.all([page.waitForNavigation({ timeout: 90000 }), page.click('button[type="submit"]')]);
+    assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, '/chat/upgrade?src=email', page.url());
+    await page.waitForSelector('[data-upgrade-state="buy"]', { timeout: 90000 });
+    const buy = new URL(await page.$eval('a[data-upgrade-buy]', a => a.href));
+    assert.equal(buy.origin + buy.pathname, 'https://buy.stripe.com/6oU8wP9mJgI55PM0yy4Vy08');
+    assert.equal(buy.searchParams.get('client_reference_id'), `icup_${deeRow.id}_email`);
+
+    // Stripe: the $99 checkout, paid with Dee's work email.
+    const mailsBefore = mails('dee@example.test').length;
+    const upgrade = { ...purchase('cs_test_u1DeeUpgrade2Work3Email', 'Dee.Work@Example.test', 'Dee At Work', 'pi_test_dee_upgrade'), amount_total: 9900, client_reference_id: `icup_${deeRow.id}_email` };
+    const paidUp = event('checkout.session.completed', upgrade);
+    assert.deepEqual((await deliver(paidUp)).body, { received: true, status: 'processed', outcome: 'granted:paid' });
+    assert.deepEqual((await deliver(paidUp)).body, { received: true, status: 'duplicate', outcome: 'already_processed' });
+    await deliver(event('checkout.session.completed', upgrade)); // the same checkout under a new event id
+    const sent = mails('dee@example.test').slice(mailsBefore);
+    assert.deepEqual(sent.map(m => m.subject), ['You’re in the Inner Circle!'], 'Email 03 only, once, no club welcome');
+    assert.equal(mails('dee.work@example.test').length, 0, 'nothing to the checkout email');
+    assert.deepEqual(await sql(`select person_id=$1 mine,product_key p,source s,checkout_email c,upgrade_email_status u from member_purchases where stripe_checkout_session_id='cs_test_u1DeeUpgrade2Work3Email'`, [deeRow.id]),
+      [{ mine: true, p: 'bsc-inner-circle', s: 'email', c: 'dee.work@example.test', u: 'sent' }]);
+    assert.equal((await sql(`select count(*)::int n from member_people where email='dee.work@example.test'`))[0].n, 0, 'no new person for the work email');
+    assert.equal((await sql(`select count(*)::int n from member_entitlements where person_id=$1 and entitlement_key='bsc-inner-circle' and revoked_at is null`, [deeRow.id]))[0].n, 1, 'the Inner Circle is on her account');
+
+    // Back on the page: already in, no buy button.
+    await page.goto(`${base}/chat/upgrade?src=email`);
+    await page.waitForSelector('[data-upgrade-state="already"]', { timeout: 90000 });
+    assert.equal(await page.$('a[data-upgrade-buy]'), null);
+    await context.close();
+  }
+
+  // 7. The opt-out link under the P.S.: opening it changes nothing; the button records it.
+  {
+    const { context, page } = await fresh();
+    await page.goto(base + new URL(optOut).pathname + new URL(optOut).search);
+    await page.waitForSelector('[data-view="ready"]', { timeout: 90000 });
+    assert.equal((await sql(`select promo_opted_out_at is null n from member_people where email='dee@example.test'`))[0].n, true, 'opening it changes nothing');
+    await hydrated(page);
+    await page.click('button[type="submit"]');
+    await page.waitForSelector('[data-view="done"]', { timeout: 20000 });
+    assert.equal((await sql(`select promo_opted_out_at is not null n from member_people where email='dee@example.test'`))[0].n, true, 'recorded');
     await context.close();
   }
   assert.deepEqual(errors, [], 'no page errors');

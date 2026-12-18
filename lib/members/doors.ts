@@ -85,7 +85,7 @@ export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
     wordmark: "BOOKER STOCK CLUB",
     eyebrow: "WELCOME TO THE CLUB",
     heading: "Let\u2019s open your club chat.",
-    // The list itself comes from clubWelcomeItems (lib/members/welcome.ts), passed in by app/join/club/page.tsx.
+    // The list itself comes from clubItems (lib/members/welcome.ts), passed in by app/join/club/page.tsx.
     lead: "Your membership comes with:",
     leadAfter: "Sign in once with the email you bought with.",
     emailHeading: "Your purchase email",
@@ -253,6 +253,16 @@ export function doorLandingPath(door: JoinDoorKey, stage = false): string {
   const config = JOIN_DOORS[door];
   if (config.supportsStage && stage) return config.stageLandingPath ?? `${config.landingPath}&stage=1`;
   return config.landingPath;
+}
+
+/**
+ * Liz, 12-18: where a /join/club email sign-in may return to instead of the club room. Only the
+ * Inner Circle upgrade page with its source, matched as whole exact strings, so nothing off-site,
+ * absolute or unexpected can ride along (anything else is null: the door's usual landing).
+ */
+export const JOIN_NEXT_ALLOWED: readonly string[] = ["/chat/upgrade?src=app", "/chat/upgrade?src=email"];
+export function parseJoinNext(value: unknown): string | null {
+  return typeof value === "string" && JOIN_NEXT_ALLOWED.includes(value) ? value : null;
 }
 
 /** Longboard sign-in link that returns the member to this door's landing path. */

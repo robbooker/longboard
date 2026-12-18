@@ -5,7 +5,7 @@ import { bookerTitle } from "@/lib/bookerTitle";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
 import { accessHasEntitlement } from "@/lib/memberAccess";
-import { CLUB_PATH, clubMembershipItems, supabaseWelcomeStore, welcomeTokenState } from "@/lib/members/welcome";
+import { CLUB_PATH, clubItems, membershipExtras, supabaseWelcomeStore, welcomeTokenState } from "@/lib/members/welcome";
 import { gainersBody, gainersHead } from "@/lib/fonts/gainersFonts";
 export const dynamic = "force-dynamic";
 
@@ -29,19 +29,28 @@ export default async function ClubWelcomePage({ searchParams }: { searchParams: 
   const token = typeof params.t === "string" ? params.t : "";
   const db = createChatAdminClient();
   let state: "ready" | "used" | "expired" | "invalid" | "unavailable" = "unavailable";
+  // The person, when the page knows them (the token's, else the signed-in user's): their keys pick
+  // the extras under the list (Inner Circle items, or the upgrade link). Never fails the page.
+  let keys: string[] | null = auth.ok && Array.isArray(auth.access.member) ? auth.access.member : null;
   if (db) {
     try {
-      state = (await welcomeTokenState(supabaseWelcomeStore(db), token)).state;
+      const store = supabaseWelcomeStore(db);
+      const found = await welcomeTokenState(store, token);
+      state = found.state;
+      if ("token" in found) keys = await store.accessKeys(found.token.email).catch(() => keys);
     } catch {
       state = "unavailable";
     }
   }
+  const extras = membershipExtras(keys);
   return (
     <ClubWelcome
       token={state === "invalid" ? null : token}
       initialState={state}
       fontClass={`${gainersHead.variable} ${gainersBody.variable}`}
-      items={clubMembershipItems()}
+      items={clubItems()}
+      innerCircle={extras.innerCircle}
+      upgradeHref={extras.upgradeHref}
     />
   );
 }

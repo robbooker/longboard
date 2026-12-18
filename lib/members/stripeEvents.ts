@@ -1,5 +1,6 @@
 import { isEntitlementKey, normalizeEmail } from "@/lib/memberAccess";
-import type { MemberProduct, MemberPurchase, MemberStore, StripeEventRecord } from "@/lib/members/types";
+import type { MemberPerson, MemberProduct, MemberPurchase, MemberStore, StripeEventRecord } from "@/lib/members/types";
+import { parseUpgradeRef } from "@/lib/members/upgrade";
 
 /**
  * #384: what each Stripe event does to the members tables. Pure logic over a MemberStore and a
@@ -53,6 +54,9 @@ export type LineItem = { priceId: string | null; productId: string | null; amoun
  */
 export const ADDON_PRODUCT_KEYS: ReadonlySet<string> = new Set(["bsc-inner-circle"]);
 
+/** The club's room entitlement: who counts as already in the Booker Stock Club. */
+export const CLUB_ENTITLEMENT_KEY = "club-room";
+
 /**
  * A one-time checkout above this (cents) may carry an add-on: if Stripe's line items can't be read
  * for it, the webhook fails (Stripe retries) rather than record the club alone. The $1 club alone
@@ -82,6 +86,8 @@ type Deps = {
   productMap?: Map<string, string>;
   /** #390: filled with the people this event gave access for the first time (new entitlement rows), to welcome. */
   granted?: Set<string>;
+  /** Filled with the purchase ids of Inner Circle upgrades (icup_ reference), to send Email 03 (once per purchase). */
+  upgrades?: Set<string>;
 };
 
 /** STRIPE_PRODUCT_MAP="price_123:booker-stock-club,prod_456:booker-stock-club" (table rows work too). */
@@ -241,7 +247,12 @@ async function checkoutCompleted(event: StripeLike, s: Obj, deps: Deps): Promise
     name ??= found?.name ?? null;
   }
   if (!email) return "no_email";
-  const person = await deps.store.upsertPerson(email, { name, stripe_customer_id: customer });
+  // An upgrade from the app or the welcome email names the member it is for: attach it to them,
+  // whatever email they typed at checkout (kept on the purchase as checkout_email).
+  const upgrade = parseUpgradeRef(s.client_reference_id);
+  let person: MemberPerson | null = upgrade ? await deps.store.personById(upgrade.personId) : null;
+  if (upgrade && !person) console.warn(`stripe webhook ${event.id}: upgrade reference names no member, recorded on the checkout email`);
+  person ??= await deps.store.upsertPerson(email, { name, stripe_customer_id: customer });
   const kind: MemberPurchase["kind"] = s.mode === "subscription" ? "subscription" : "one_time";
   const sessionId = str(s.id)!;
   const subscriptionId = idOf(s.subscription);
@@ -288,6 +299,10 @@ async function checkoutCompleted(event: StripeLike, s: Obj, deps: Deps): Promise
     currency: str(s.currency) ?? existing?.currency ?? null,
     event_ids: addEvent(existing, event.id),
   };
+  if (upgrade) {
+    fields.source = upgrade.source;
+    fields.checkout_email = person.email !== email ? email : null;
+  }
   if (kind === "one_time") {
     if (!existing?.refunded) fields.status = "paid";
   } else if (!existing || existing.status === "incomplete") {
@@ -305,11 +320,37 @@ async function checkoutCompleted(event: StripeLike, s: Obj, deps: Deps): Promise
   }
   const purchase = await save(deps, existing, fields, person.id, kind, event.livemode === true);
   const outcome = await syncEntitlements(deps, purchase);
+  // A paid checkout always asks for the welcome, not only on new entitlement rows: if a later step
+  // (an add-on) fails and Stripe retries, the retry still welcomes the buyer. The welcome claim
+  // only takes someone never welcomed, so a resend never sends twice.
+  // An add-on bought on its own never asks for the welcome (see noteStandaloneAddon).
+  if (outcome.startsWith("granted") && !(productKey && ADDON_PRODUCT_KEYS.has(productKey))) deps.granted?.add(person.id);
   await linkWebinarRegistration(event, purchase, s.client_reference_id, deps);
+  if (productKey && ADDON_PRODUCT_KEYS.has(productKey)) {
+    // An upgrade gets Email 03 (sent after the database work, once per purchase); bought on its
+    // own without the reference, nothing is sent and a non-member is logged.
+    if (upgrade && outcome.startsWith("granted")) deps.upgrades?.add(purchase.id);
+    else if (!upgrade && !existing) await noteStandaloneAddon(event, deps, person.id, productKey);
+  }
   if (!addons.length) return outcome;
   const done: string[] = [];
   for (const addon of addons) done.push(`${addon.key}=${await saveAddon(event, deps, purchase, addon)}`);
   return `${outcome} addons:${done.join(",")}`;
+}
+
+/**
+ * An add-on bought on its own (Liz's Inner Circle-only Payment Link for existing club members): a
+ * normal purchase with the add-on's product, granted as usual, but no welcome (syncEntitlements
+ * leaves add-on products out of `granted`; an upgrade email comes later). A buyer without club
+ * access (often a different email than their club one) is logged for a hand follow-up. No email
+ * address in the log, only the person's id.
+ */
+async function noteStandaloneAddon(event: StripeLike, deps: Deps, personId: string, productKey: string): Promise<void> {
+  const keys = await deps.store.personEntitlementKeys(personId).catch(() => null);
+  if (keys?.includes(CLUB_ENTITLEMENT_KEY)) return;
+  console.warn(
+    `stripe webhook ${event.id}: ${productKey} bought on its own by member_people ${personId}, who has ${keys ? "no club access" : "unknown access (read failed)"}; recorded and granted, no welcome sent, follow up by hand`,
+  );
 }
 
 /**
@@ -331,6 +372,7 @@ async function saveAddon(event: StripeLike, deps: Deps, main: MemberPurchase, ad
     stripe_product_id: addon.productId ?? existing?.stripe_product_id ?? null,
     amount: addon.amount ?? existing?.amount ?? null,
     currency: main.currency ?? existing?.currency ?? null,
+    source: "checkout",
     event_ids: addEvent(existing, event.id),
   };
   // A refund of the payment ends the add-on with the main purchase.
@@ -351,7 +393,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  */
 async function linkWebinarRegistration(event: StripeLike, purchase: MemberPurchase, value: unknown, deps: Deps): Promise<void> {
   const ref = typeof value === "string" ? value.trim().toLowerCase() : "";
-  if (!ref) return;
+  if (!ref || parseUpgradeRef(ref)) return; // an Inner Circle upgrade reference, not a registration
   if (!UUID_RE.test(ref)) {
     console.warn(`stripe webhook ${event.id}: client_reference_id is not a registration id, ignored`);
     return;
@@ -571,6 +613,8 @@ export async function syncEntitlements(deps: Deps, purchase: MemberPurchase): Pr
     }
   }
   // A renewal, a resend or a late event only moves existing rows; a new row is a first grant.
-  if (inserted) deps.granted?.add(purchase.person_id);
+  // An add-on product never triggers the welcome by itself: with the club in the same checkout
+  // the club's grant does (one welcome); bought alone, there's no welcome for now.
+  if (inserted && !ADDON_PRODUCT_KEYS.has(product.key)) deps.granted?.add(purchase.person_id);
   return `granted:${access.reason}`;
 }

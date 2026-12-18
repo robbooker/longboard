@@ -33,6 +33,10 @@ export function memoryMemberStore() {
     async personByEmail(email) {
       return people.find((p) => p.email === email) ?? null;
     },
+    async personById(id) {
+      const person = people.find((p) => p.id === id);
+      return person ? { ...person } : null;
+    },
     async personByCustomer(id) {
       return people.find((p) => p.stripe_customer_id === id) ?? null;
     },
@@ -52,7 +56,7 @@ export function memoryMemberStore() {
       return row ? { ...row } : null;
     },
     async insertPurchase(row) {
-      if (store.failNext === "insertPurchase") {
+      if (store.failNext === "insertPurchase" || (store.failNext === "insertAddonPurchase" && row.parent_purchase_id)) {
         store.failNext = undefined;
         throw new Error("purchase_insert: connection reset");
       }
@@ -85,6 +89,10 @@ export function memoryMemberStore() {
     },
     async purchaseEntitlements(purchaseId) {
       return entitlements.filter((e) => e.purchase_id === purchaseId).map((e) => ({ ...e }));
+    },
+    async personEntitlementKeys(personId) {
+      const email = people.find((p) => p.id === personId)?.email;
+      return email ? activeKeys(email) : [];
     },
     async insertEntitlement(row) {
       if (row.purchase_id && entitlements.some((e) => e.purchase_id === row.purchase_id && e.entitlement_key === row.entitlement_key))
