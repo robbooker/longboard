@@ -12,13 +12,21 @@ const MAX_BODY_CHARS = 2000;
 const onTvHost = (req: NextRequest) => isTvHost(req.headers.get("host") ?? req.nextUrl.hostname);
 
 /**
+ * Our own page's form, or no Origin at all. Browsers send "Origin: null" for a form post from a
+ * page whose referrer policy is no-referrer (the Fetch standard says so), which is how the confirm
+ * page shipped, so "null" passes too: the 43-character token is what proves the click is real.
+ * Another site's origin is still refused.
+ */
+const confirmOriginAllowed = (req: NextRequest) => req.headers.get("origin")?.trim() === "null" || requestOriginAllowed(req);
+
+/**
  * POST (the confirm page's button; form field t, or JSON {"t"}): confirms the address when the link
  * is good and less than 7 days old, then goes to the TV home with ?subscribe=confirmed | expired |
  * invalid | error (no token in that address), which the page shows as a short note.
  */
 export async function POST(req: NextRequest) {
   const home = new URL(tvHref(onTvHost(req)), req.url);
-  if (!requestOriginAllowed(req)) {
+  if (!confirmOriginAllowed(req)) {
     home.searchParams.set("subscribe", "error");
     return NextResponse.redirect(home, { status: 303, headers: NO_STORE });
   }
