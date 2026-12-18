@@ -55,6 +55,8 @@ export interface WelcomeStore {
   claim(personId: string, mode: "first" | "admin"): Promise<MemberPerson | null>;
   /** Claim the welcomes due their one automatic retry. */
   claimRetries(limit: number): Promise<MemberPerson[]>;
+  /** Takes up to `limit` queued re-sends (welcome_status 'failed' + welcome_error 'resend_requested'), marking each 'pending'. One caller wins a row. */
+  claimResends(limit: number): Promise<MemberPerson[]>;
   finish(personId: string, fields: { welcome_status: WelcomeStatus; welcome_kind?: WelcomeKind | null; welcome_error?: string | null; welcome_sent_at?: string | null }): Promise<void>;
   person(id: string): Promise<MemberPerson | null>;
   hasAccess(email: string): Promise<boolean>;
@@ -594,6 +596,23 @@ export async function retryWelcomes(store: WelcomeStore, limit = 5, deps: SendDe
   return results;
 }
 
+/** welcome_error on a 'failed' person that asks for a one-time re-send of their welcome (queued by SQL). */
+export const WELCOME_RESEND_REQUESTED = "resend_requested";
+
+/**
+ * Queued re-sends of the welcome email (the cron): a person set by hand to welcome_status 'failed'
+ * with welcome_error 'resend_requested' gets their welcome once more, the usual version (Email 01
+ * or 02, P.S. as usual) with a fresh link, also when they already have a chat account. Claiming
+ * flips the row to 'pending' and clears the marker in one update, so a request is sent once; a
+ * send that fails is recorded 'failed' with its real error, so it is not queued again.
+ */
+export async function resendQueuedWelcomes(store: WelcomeStore, limit = 15, deps: SendDeps = {}) {
+  const queued = await store.claimResends(limit).catch(() => [] as MemberPerson[]);
+  const results: WelcomeStatus[] = [];
+  for (const person of queued) results.push(await sendClaimed(store, person, true, deps));
+  return results;
+}
+
 /** After a webhook's database work is done: welcome the people it first granted, then retry old failures. */
 export async function welcomeAfterWebhook(store: WelcomeStore, granted: Iterable<string>, deps: SendDeps = {}, upgrades: Iterable<string> = []) {
   for (const id of granted) await deliverWelcome(store, id, "first", deps);
@@ -635,6 +654,30 @@ export function supabaseWelcomeStore(db: SupabaseClient): WelcomeStore {
       const { data, error } = await db.rpc("member_welcome_claim_retries", { p_limit: limit });
       fail("welcome_retries", error);
       return Array.isArray(data) ? (data as MemberPerson[]) : [];
+    },
+    async claimResends(limit) {
+      const { data: queued, error: readError } = await db
+        .from("member_people")
+        .select("id")
+        .eq("welcome_status", "failed")
+        .eq("welcome_error", WELCOME_RESEND_REQUESTED)
+        .order("welcome_updated_at", { ascending: true })
+        .limit(Math.min(Math.max(Math.trunc(limit) || 0, 0), 50));
+      fail("welcome_resend_read", readError);
+      const ids = ((queued ?? []) as { id: string }[]).map((row) => row.id);
+      if (!ids.length) return [];
+      // One statement: only rows that are still queued are taken, so of two overlapping runs (or a
+      // run and the automatic retry) exactly one gets each row.
+      const stamp = new Date().toISOString();
+      const { data, error } = await db
+        .from("member_people")
+        .update({ welcome_status: "pending", welcome_error: null, welcome_updated_at: stamp, updated_at: stamp })
+        .in("id", ids)
+        .eq("welcome_status", "failed")
+        .eq("welcome_error", WELCOME_RESEND_REQUESTED)
+        .select("*");
+      fail("welcome_resend_claim", error);
+      return (data ?? []) as MemberPerson[];
     },
     async finish(personId, fields) {
       const stamp = new Date().toISOString();

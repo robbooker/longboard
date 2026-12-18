@@ -53,6 +53,7 @@ import { POST as resend } from "@/app/api/members/join/welcome/resend/route";
 import { POST as checkoutSession } from "@/app/api/members/join/session/route";
 import { GET as status } from "@/app/api/members/join/status/route";
 import { POST as adminResend } from "@/app/api/admin/members/welcome/route";
+import { GET as welcomeCron } from "@/app/api/cron/member-welcomes/route";
 import WelcomePage from "@/app/join/club/welcome/page";
 import JoinClubPage from "@/app/join/club/page";
 import { GET as unsubscribeGet, POST as unsubscribePost } from "@/app/api/members/unsubscribe/route";
@@ -483,5 +484,29 @@ describe("admin resend", () => {
     expect(await post(adminResend, "/api/admin/members/welcome", { person_id: "33333333-3333-4333-8333-333333333333" })).toMatchObject({ status: 404 });
     m.admin = { ok: false, status: 403, error: "forbidden" };
     expect(await post(adminResend, "/api/admin/members/welcome", { person_id: bea().id })).toMatchObject({ status: 403 });
+  });
+});
+
+describe("the welcome cron's queued re-sends", () => {
+  const run = async (auth = "Bearer synthetic-cron") => {
+    const response = await welcomeCron(new NextRequest("https://chat.robbooker.com/api/cron/member-welcomes", { headers: { authorization: auth } }));
+    return { status: response.status, body: await response.json() };
+  };
+  it("sends a queued person's welcome once (also when they have signed in), reports it, and sends nothing on the next run", async () => {
+    process.env.CRON_SECRET = "synthetic-cron";
+    await deliver(event("checkout.session.completed", checkout()));
+    expect(outbox).toHaveLength(1);
+    expect(await run("Bearer wrong")).toMatchObject({ status: 401 });
+    expect(await run()).toMatchObject({ status: 200, body: { retried: 0, sent: 0, resendsClaimed: 0, resendsSent: 0 } });
+    Object.assign(bea(), { chat_account_id: "11111111-1111-4111-8111-111111111111", welcome_status: "failed", welcome_error: "resend_requested" });
+    expect(await run()).toMatchObject({ status: 200, body: { retried: 0, sent: 0, resendsClaimed: 1, resendsSent: 1 } });
+    expect(outbox).toHaveLength(2);
+    expect(outbox[1].to).toEqual(["bea@example.test"]);
+    expect(outbox[1].subject).toBe(outbox[0].subject);
+    expect(outbox[1].text).toMatch(/\/join\/club\/welcome\?t=[A-Za-z0-9_-]{43}/);
+    expect(bea()).toMatchObject({ welcome_status: "sent", welcome_error: null });
+    expect(await run()).toMatchObject({ status: 200, body: { resendsClaimed: 0, resendsSent: 0 } });
+    expect(outbox).toHaveLength(2);
+    delete process.env.CRON_SECRET;
   });
 });
