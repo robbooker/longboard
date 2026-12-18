@@ -417,6 +417,47 @@
   color: var(--tv-cream);
 }
 
+/* Training Library band (home page): what is coming and when. */
+.training {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: clamp(20px, 4vw, 60px);
+  align-items: center;
+  margin-top: clamp(28px, 4vw, 56px);
+  padding-block: clamp(32px, 4.5vw, 56px);
+  border-top: 1px solid #efe6d226;
+}
+.trainingText p {
+  max-width: 54ch;
+  margin: 0 0 12px;
+}
+.trainingText .trainingComing {
+  display: inline-block;
+  margin: 0 0 14px;
+  padding: 4px 12px;
+  border: 1px solid var(--tv-gold);
+  border-radius: 999px;
+  color: var(--tv-gold);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.trainingTopics {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.trainingTopics li {
+  padding: 18px 16px;
+  border-radius: 6px;
+  background: var(--tv-bg2);
+  font: 600 clamp(17px, 1.6vw, 20px)/1.2 var(--tv-display);
+}
+
 /* Series page */
 .hero.pageHero {
   min-height: min(64vh, 600px);
@@ -848,6 +889,7 @@
     display: none;
   }
   .series,
+  .training,
   .info,
   .subBand {
     grid-template-columns: minmax(0, 1fr);
