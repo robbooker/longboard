@@ -43,7 +43,8 @@ const THEME_IDS = CHAT_HELPER_THEMES.map((item) => item.id) as readonly ChatLook
  * helper never advertises or navigates to it. The client still checks allowedRooms before switching.
  */
 export const CHAT_HELPER_ROOMS = CHAT_ROOMS.filter(
-  (room): room is Exclude<(typeof CHAT_ROOMS)[number], { slug: "admins" }> => room.slug !== "admins",
+  (room): room is Exclude<(typeof CHAT_ROOMS)[number], { slug: "admins" | "mgmt" }> =>
+    room.slug !== "admins" && room.slug !== "mgmt",
 );
 
 export type ChatHelperRoomSlug = (typeof CHAT_HELPER_ROOMS)[number]["slug"];

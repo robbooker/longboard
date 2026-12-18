@@ -17,6 +17,7 @@ export const KNOWN_ACCESS_KEYS = [
   "ic",
   "ss-mastermind",
   "public-webinar",
+  "mgmt-team",
 ] as const;
 
 export type SignInMethod = "longboard" | "shortscout" | "email_link";
@@ -32,6 +33,7 @@ const ACCESS_LABELS: Record<string, string> = {
   "ss-mastermind": "SS Mastermind rooms",
   "public-webinar": "Public Webinar",
   "bsc-inner-circle": "BSC Inner Circle",
+  "mgmt-team": "Mgmt chat room",
 };
 
 const PRODUCT_LABELS: Record<string, string> = {

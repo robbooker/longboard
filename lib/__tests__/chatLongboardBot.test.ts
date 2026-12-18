@@ -59,8 +59,8 @@ beforeEach(() => {
 });
 
 describe("what all covers", () => {
-  it("is every room except Gainers, in room order", () => {
-    expect(ANNOUNCE_ROOMS).toEqual(CHAT_ROOMS.map((room) => room.slug).filter((slug) => slug !== "gainers"));
+  it("is every room except Gainers and the private Mgmt chat, in room order", () => {
+    expect(ANNOUNCE_ROOMS).toEqual(CHAT_ROOMS.map((room) => room.slug).filter((slug) => slug !== "gainers" && slug !== "mgmt"));
     expect(ANNOUNCE_ROOMS).toHaveLength(24);
   });
 });
