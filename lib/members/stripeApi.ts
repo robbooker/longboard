@@ -23,6 +23,7 @@ export function stripeApi(client = stripeClient()): StripeApi | null {
         return {
           priceId: price?.id ?? null,
           productId: typeof product === "string" ? product : (product?.id ?? null),
+          amount: typeof item.amount_total === "number" ? item.amount_total : null,
         };
       });
     },

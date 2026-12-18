@@ -12,8 +12,9 @@ export function memoryMemberStore() {
   const products = new Map<string, MemberProduct>([
     ["booker-stock-club", { key: "booker-stock-club", name: "Booker Stock Club", access_days: null, active: true, entitlements: ["club-room", "gainers", "reader"] }],
     ["one-month-pass", { key: "one-month-pass", name: "One month", access_days: 30, active: true, entitlements: ["gainers"] }],
+    ["bsc-inner-circle", { key: "bsc-inner-circle", name: "BSC Inner Circle", access_days: null, active: true, entitlements: ["bsc-inner-circle"] }],
   ]);
-  const stripeIds = new Map<string, string>([["price_club_monthly", "booker-stock-club"], ["price_month_pass", "one-month-pass"]]);
+  const stripeIds = new Map<string, string>([["price_club_monthly", "booker-stock-club"], ["price_month_pass", "one-month-pass"], ["price_1UnuYfHlkIPey37seHhHzE46", "bsc-inner-circle"]]);
   let clock = 0;
   const stamp = () => new Date(Date.UTC(2026, 10, 1) + ++clock * 1000).toISOString();
   const store: MemberStore & { failNext?: string } = {
@@ -57,6 +58,8 @@ export function memoryMemberStore() {
       }
       for (const key of ["stripe_checkout_session_id", "stripe_subscription_id"] as const)
         if (row[key] && purchases.some((p) => p[key] === row[key])) throw new Error(`duplicate ${key}`);
+      if (row.parent_purchase_id && purchases.some((p) => p.parent_purchase_id === row.parent_purchase_id && p.product_key === row.product_key))
+        throw new Error("duplicate add-on");
       const made = { ...row, id: randomUUID(), created_at: stamp() } as MemberPurchase;
       purchases.push(made);
       return { ...made };
@@ -65,6 +68,13 @@ export function memoryMemberStore() {
       const row = purchases.find((p) => p.id === id)!;
       Object.assign(row, patch);
       return { ...row };
+    },
+    async purchaseById(id) {
+      const row = purchases.find((p) => p.id === id);
+      return row ? { ...row } : null;
+    },
+    async addonPurchases(parentId) {
+      return purchases.filter((p) => p.parent_purchase_id === parentId).map((p) => ({ ...p }));
     },
     async productForStripeIds(ids) {
       for (const id of ids) if (stripeIds.has(id)) return stripeIds.get(id)!;

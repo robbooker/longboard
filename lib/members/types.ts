@@ -43,6 +43,12 @@ export type MemberPurchase = {
   event_ids: string[];
   /** The webinar registration whose offer link this checkout came from (Stripe client_reference_id); null when none. */
   webinar_registration_id?: string | null;
+  /**
+   * An add-on bought in the same checkout (e.g. BSC Inner Circle on the club's Payment Link): the
+   * main purchase's id. The add-on row has no checkout session id of its own (that stays unique to
+   * the main row); (parent_purchase_id, product_key) is unique. Null on every main purchase.
+   */
+  parent_purchase_id?: string | null;
   created_at: string;
   updated_at?: string;
 };
@@ -83,6 +89,9 @@ export interface MemberStore {
   purchaseBy(field: PurchaseLookup, value: string): Promise<MemberPurchase | null>;
   insertPurchase(row: Omit<MemberPurchase, "id" | "created_at" | "updated_at">): Promise<MemberPurchase>;
   updatePurchase(id: string, patch: Partial<MemberPurchase>): Promise<MemberPurchase>;
+  purchaseById(id: string): Promise<MemberPurchase | null>;
+  /** The add-on purchases recorded under a main purchase (parent_purchase_id), oldest first. */
+  addonPurchases(parentId: string): Promise<MemberPurchase[]>;
   /** Our product key for the first of these Stripe ids (price_, prod_, plink_) that is mapped. */
   productForStripeIds(ids: string[]): Promise<string | null>;
   product(key: string): Promise<MemberProduct | null>;
