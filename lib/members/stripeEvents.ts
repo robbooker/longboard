@@ -17,7 +17,8 @@ import type { MemberProduct, MemberPurchase, MemberStore, StripeEventRecord } fr
  *   invoice.payment_failed  -> past_due: access stays until the period end + grace, while Stripe
  *                              retries; if Stripe finally cancels, subscription.deleted ends it.
  *   charge.refunded         -> a full refund ends the purchase's access (and its add-ons'); a
- *                              partial one is recorded on the main purchase.
+ *                              partial one ends each add-on it fully covers (e.g. the $99 only)
+ *                              and is otherwise recorded on the main purchase.
  * Anything else is recorded and ignored.
  *
  * Access rules (syncEntitlements):
@@ -51,6 +52,13 @@ export type LineItem = { priceId: string | null; productId: string | null; amoun
  * order Stripe lists the line items in. Bought on its own, it is the main purchase.
  */
 export const ADDON_PRODUCT_KEYS: ReadonlySet<string> = new Set(["bsc-inner-circle"]);
+
+/**
+ * A one-time checkout above this (cents) may carry an add-on: if Stripe's line items can't be read
+ * for it, the webhook fails (Stripe retries) rather than record the club alone. The $1 club alone
+ * stays tolerant, as before.
+ */
+export const ADDON_CHECK_ABOVE_CENTS = 100;
 
 export type HandleResult = { status: "processed" | "duplicate" | "ignored"; outcome: string };
 
@@ -240,7 +248,18 @@ async function checkoutCompleted(event: StripeLike, s: Obj, deps: Deps): Promise
   const existing =
     (await deps.store.purchaseBy("stripe_checkout_session_id", sessionId)) ??
     (subscriptionId ? await deps.store.purchaseBy("stripe_subscription_id", subscriptionId) : null);
-  const items: LineItem[] = deps.api ? await deps.api.lineItems(sessionId).catch(() => []) : [];
+  let items: LineItem[] = [];
+  if (deps.api) {
+    try {
+      items = await deps.api.lineItems(sessionId);
+    } catch (error) {
+      const total = num(s.amount_total);
+      if (kind === "one_time" && total !== null && total > ADDON_CHECK_ABOVE_CENTS) {
+        console.error(`stripe webhook ${event.id}: line items unreadable for a ${total} cent checkout (may include an add-on); failing so Stripe retries`);
+        throw new Error(`line_items_unavailable: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
+      }
+    }
+  }
   // One item (the usual club checkout): no add-on possible, so no extra lookups.
   const keyed = items.length > 1 ? await Promise.all(items.map(async (item) => ({ item, key: await itemProduct(deps, item) }))) : items.map((item) => ({ item, key: null as string | null }));
   // The main purchase comes from the items that aren't add-ons, whatever order Stripe lists them in.
@@ -463,26 +482,36 @@ async function chargeRefunded(event: StripeLike, ch: Obj, deps: Deps): Promise<s
   const amount = num(ch.amount) ?? 0;
   const refundedAmount = num(ch.amount_refunded) ?? 0;
   const full = ch.refunded === true || (amount > 0 && refundedAmount >= amount);
-  // A full refund of a checkout with add-ons: each row records its own part.
-  const addonPart = addons.reduce((sum, a) => sum + (a.amount ?? 0), 0);
+  // Which add-ons the refund covers. Full: all of them. Partial: amount_refunded is the charge's
+  // running total, so walk the add-ons newest first and end each one it fully covers (refunding
+  // just the $99 ends the Inner Circle and leaves the club). What's left is the main row's part.
+  let remaining = refundedAmount;
+  const ending: MemberPurchase[] = [];
+  for (const addon of [...addons].reverse()) {
+    const price = addon.amount ?? 0;
+    if (full || (price > 0 && remaining >= price)) {
+      ending.push(addon);
+      remaining = Math.max(0, remaining - price);
+    }
+  }
   const updated = await deps.store.updatePurchase(purchase.id, {
     refunded: purchase.refunded || full,
-    refunded_amount: full && addons.length ? Math.max(0, refundedAmount - addonPart) : Math.max(purchase.refunded_amount ?? 0, refundedAmount),
+    refunded_amount: addons.length ? remaining : Math.max(purchase.refunded_amount ?? 0, refundedAmount),
     status: full && purchase.kind === "one_time" ? "refunded" : purchase.status,
     event_ids: addEvent(purchase, event.id),
   });
-  if (!full) return "partial_refund";
-  const outcome = await syncEntitlements(deps, updated);
-  for (const addon of addons) {
-    const ended = await deps.store.updatePurchase(addon.id, {
+  const ended: string[] = [];
+  for (const addon of ending) {
+    const row = await deps.store.updatePurchase(addon.id, {
       refunded: true,
       refunded_amount: Math.max(addon.refunded_amount ?? 0, addon.amount ?? 0),
       status: "refunded",
       event_ids: addEvent(addon, event.id),
     });
-    await syncEntitlements(deps, ended);
+    ended.push(`${addon.product_key}=${await syncEntitlements(deps, row)}`);
   }
-  return outcome;
+  if (full) return syncEntitlements(deps, updated);
+  return ended.length ? `partial_refund addons:${ended.join(",")}` : "partial_refund";
 }
 
 /** Whether a purchase gives access now, and until when. */
