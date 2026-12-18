@@ -23,11 +23,19 @@ export interface WebinarMediaConfig {
 
 export const SECOND_PAYCHECK_MEDIA: WebinarMediaConfig = {
   introVideoUrl: null,
-  mainVideoUrl: null,
-  mainVideoVerticalUrl: null,
-  offerAtSeconds: null,
-  offerAtSecondsVertical: null,
+  // Cloudflare Stream MP4 downloads (faststart, byte ranges): BSC-Desktop.mp4 (1280x720) and
+  // BSC-Phone.mp4 (1080x1920), both 7:53.6, uploaded by Rob 12-18.
+  mainVideoUrl: "https://customer-sviw2kuatq9gzfo3.cloudflarestream.com/4857055e96029e4c1f855324d5034549/downloads/default.mp4",
+  mainVideoVerticalUrl: "https://customer-sviw2kuatq9gzfo3.cloudflarestream.com/05134cbe12960ae7fc06fca44785bf0d/downloads/default.mp4",
+  // Rob 12-18: the checkout button at 6:36, after both offers (the editor's sheet said 5:03.9).
+  offerAtSeconds: 396,
+  offerAtSecondsVertical: 396,
   offerUrl: "https://buy.stripe.com/4gMeVd8iF3Vjdie0yy4Vy07",
   offerLabel: "Join the Booker Stock Club for $1",
-  captions: [],
+  // The editor's SRT (BSC-Final.srt), as WebVTT. Same cut for both videos, so one file serves both.
+  captions: [
+    { lang: "en", label: "English", introUrl: null, mainUrl: "/captions/second-paycheck/en.vtt", mainVerticalUrl: "/captions/second-paycheck/en.vtt" },
+    { lang: "de", label: "Deutsch", introUrl: null, mainUrl: "/captions/second-paycheck/de.vtt", mainVerticalUrl: "/captions/second-paycheck/de.vtt" },
+    { lang: "es", label: "Español", introUrl: null, mainUrl: "/captions/second-paycheck/es.vtt", mainVerticalUrl: "/captions/second-paycheck/es.vtt" },
+  ],
 };
