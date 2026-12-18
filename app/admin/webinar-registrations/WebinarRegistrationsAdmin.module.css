@@ -230,6 +230,45 @@
   align-content: start;
 }
 
+.ratesGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+.ratesGrid > .statTile {
+  align-content: start;
+}
+
+.ratesList {
+  margin: 4px 0 0;
+  display: grid;
+  gap: 0;
+}
+
+.ratesRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--wr-line);
+  font-size: 14px;
+}
+
+.ratesRow dt {
+  color: var(--wr-muted);
+  min-width: 0;
+}
+
+.ratesRow dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .statTile {
   background: var(--wr-surface);
   border: 1px solid var(--wr-line);
@@ -637,6 +676,10 @@
   }
 
   .salesGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ratesGrid {
     grid-template-columns: minmax(0, 1fr);
   }
 }

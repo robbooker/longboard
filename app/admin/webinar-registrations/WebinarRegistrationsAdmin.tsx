@@ -9,7 +9,7 @@ import {
   type WebinarGroupStats,
 } from "@/lib/webinar/adminStats";
 import type { WebinarEmailMetricRow, WebinarEmailMetrics, WebinarFollowupLimits, WebinarPersonWatchStats } from "@/lib/webinar/emailMetrics";
-import { formatSalesDollars } from "@/lib/webinar/sales";
+import { computeWebinarSalesRates, formatSalesDollars, formatSalesPercent, formatSalesPerDollars } from "@/lib/webinar/sales";
 import styles from "./WebinarRegistrationsAdmin.module.css";
 
 const PAGE_BATCH_SIZE = 100;
@@ -471,6 +471,40 @@ export default function WebinarRegistrationsAdmin({
       ? formatRateLabel(rates.clickedOfferOfReachedOffer, "of reached")
       : formatRateLabel(rates.clickedOfferOfWatched, "of watched");
 
+  const salesRates = useMemo(() => {
+    if (!data.sales) return null;
+    return computeWebinarSalesRates(data.sales, {
+      registered: totals.registered,
+      watched: totals.watched,
+      reachedOffer: totals.reachedOffer,
+      clickedOffer: totals.clickedOffer,
+      bought: totals.bought,
+      emailsSent: data.emails ? data.emails.emails.reduce((sum, email) => sum + email.sent, 0) : null,
+    });
+  }, [data.sales, data.emails, totals]);
+
+  const conversionLines: [string, string][] = salesRates
+    ? [
+        ["Registered to watched", formatSalesPercent(salesRates.watchedOfRegistered)],
+        ["Watched to reached the offer", formatSalesPercent(salesRates.reachedOfWatched)],
+        ["Reached the offer to clicked", formatSalesPercent(salesRates.clickedOfReached)],
+        ["Clicked to bought", formatSalesPercent(salesRates.boughtOfClicked)],
+        ["Bought, of everyone registered", formatSalesPercent(salesRates.boughtOfRegistered)],
+        ["Bought, of everyone who watched", formatSalesPercent(salesRates.boughtOfWatched)],
+        ["Added the $99 Inner Circle, of club buyers", formatSalesPercent(salesRates.innerCircleOfClub)],
+      ]
+    : [];
+
+  const revenueLines: [string, string][] = salesRates
+    ? [
+        ["Per registrant", formatSalesPerDollars(salesRates.centsPerRegistrant)],
+        ["Per viewer", formatSalesPerDollars(salesRates.centsPerViewer)],
+        ["Per person who reached the offer", formatSalesPerDollars(salesRates.centsPerReachedOffer)],
+        ["Per buyer (average order)", formatSalesPerDollars(salesRates.centsPerBuyer)],
+        ["Per email sent", formatSalesPerDollars(salesRates.centsPerEmailSent)],
+      ]
+    : [];
+
   const tiles: { label: string; value: string; sub: string }[] = [
     {
       label: "Registered",
@@ -593,6 +627,39 @@ export default function WebinarRegistrationsAdmin({
                 </div>
               </div>
             </div>
+            {salesRates && (
+              <div className={styles.ratesGrid}>
+                <div className={styles.statTile} data-testid="rates-conversion">
+                  <div className={styles.statLabel}>Conversion</div>
+                  <dl className={styles.ratesList}>
+                    {conversionLines.map(([label, value]) => (
+                      <div key={label} className={styles.ratesRow}>
+                        <dt>{label}</dt>
+                        <dd>{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+                <div className={styles.statTile} data-testid="rates-revenue">
+                  <div className={styles.statLabel}>Revenue</div>
+                  <dl className={styles.ratesList}>
+                    {revenueLines.map(([label, value]) => (
+                      <div key={label} className={styles.ratesRow}>
+                        <dt>{label}</dt>
+                        <dd>{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              </div>
+            )}
+            {salesRates && salesRates.buyersNotRegistered > 0 && (
+              <p className={styles.hiddenNote} data-testid="buyers-note">
+                {totals.bought.toLocaleString("en-US")} of the {data.sales.club.count.toLocaleString("en-US")} club
+                buyers registered for the briefing. Total sales and the revenue figures also include buyers who did
+                not register; the bought percentages count registrants only.
+              </p>
+            )}
           </section>
         )}
 

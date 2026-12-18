@@ -122,3 +122,85 @@ export function formatSalesDollars(amountCents: number): string {
     maximumFractionDigits: whole ? 0 : 2,
   });
 }
+
+/** The funnel counts the page already shows, plus the briefing emails sent so far. */
+export interface WebinarSalesRatesInput {
+  registered: number;
+  watched: number;
+  /** Null when the offer point is not set. */
+  reachedOffer: number | null;
+  clickedOffer: number;
+  /** Registrants who bought the club (the page's "Bought" rule). */
+  bought: number;
+  /** Reminders plus follow-ups sent; null when the email numbers could not be loaded. */
+  emailsSent: number | null;
+}
+
+/** Shares are 0 to 1, money is in cents; null wherever there is nothing to divide by. */
+export interface WebinarSalesRates {
+  watchedOfRegistered: number | null;
+  reachedOfWatched: number | null;
+  clickedOfReached: number | null;
+  boughtOfClicked: number | null;
+  boughtOfRegistered: number | null;
+  boughtOfWatched: number | null;
+  /** Inner Circle purchases as a share of club purchases. */
+  innerCircleOfClub: number | null;
+  centsPerRegistrant: number | null;
+  centsPerViewer: number | null;
+  centsPerReachedOffer: number | null;
+  /** Total sales over club purchases (every buyer, registered or not). */
+  centsPerBuyer: number | null;
+  centsPerEmailSent: number | null;
+  /** Club purchases in the Sales box that are not matched to a registrant. */
+  buyersNotRegistered: number;
+}
+
+function share(part: number, whole: number | null): number | null {
+  if (whole === null || !Number.isFinite(whole) || whole <= 0 || !Number.isFinite(part)) return null;
+  return Math.min(1, Math.max(0, part / whole));
+}
+
+function per(totalCents: number, count: number | null): number | null {
+  if (count === null || !Number.isFinite(count) || count <= 0 || !Number.isFinite(totalCents)) return null;
+  return totalCents / count;
+}
+
+/** Conversion shares and revenue-per figures for the Sales box. Every division by zero gives null. */
+export function computeWebinarSalesRates(sales: WebinarSales, funnel: WebinarSalesRatesInput): WebinarSalesRates {
+  const total = sales.totalCents;
+  return {
+    watchedOfRegistered: share(funnel.watched, funnel.registered),
+    reachedOfWatched: funnel.reachedOffer === null ? null : share(funnel.reachedOffer, funnel.watched),
+    clickedOfReached: share(funnel.clickedOffer, funnel.reachedOffer),
+    boughtOfClicked: share(funnel.bought, funnel.clickedOffer),
+    boughtOfRegistered: share(funnel.bought, funnel.registered),
+    boughtOfWatched: share(funnel.bought, funnel.watched),
+    innerCircleOfClub: share(sales.innerCircle.count, sales.club.count),
+    centsPerRegistrant: per(total, funnel.registered),
+    centsPerViewer: per(total, funnel.watched),
+    centsPerReachedOffer: per(total, funnel.reachedOffer),
+    centsPerBuyer: per(total, sales.club.count),
+    centsPerEmailSent: per(total, funnel.emailsSent),
+    buyersNotRegistered: Math.max(0, sales.club.count - funnel.bought),
+  };
+}
+
+/** "33.3%" (one decimal), or "-" when there is nothing to divide by. */
+export function formatSalesPercent(rate: number | null): string {
+  if (rate === null || !Number.isFinite(rate)) return "-";
+  return `${(rate * 100).toFixed(1)}%`;
+}
+
+/** "$0.43" with cents under $10, "$29" in whole dollars from there up, "-" when there is no figure. */
+export function formatSalesPerDollars(amountCents: number | null): string {
+  if (amountCents === null || !Number.isFinite(amountCents)) return "-";
+  const rounded = Math.round(amountCents);
+  const digits = rounded < 1000 ? 2 : 0;
+  return (rounded / 100).toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
