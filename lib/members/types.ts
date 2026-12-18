@@ -60,7 +60,8 @@ export type MemberPurchase = {
   upgrade_email_at?: string | null;
   /**
    * This purchase's welcome email (Email 01 or 02), once per purchase. null: recorded before
-   * per-purchase welcomes (never emailed); 'due': new, not claimed yet (the column's default).
+   * per-purchase welcomes, or not a welcome purchase (never emailed); 'due': new, not claimed yet
+   * (set by the Stripe handler on the insert that first records a qualifying purchase).
    */
   welcome_email_status?: "due" | "pending" | "sent" | "failed" | "not_needed" | null;
   welcome_email_attempts?: number;

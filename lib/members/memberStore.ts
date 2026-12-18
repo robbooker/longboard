@@ -109,9 +109,18 @@ export function supabaseMemberStore(db: SupabaseClient): MemberStore {
       return ((data ?? [])[0] as MemberPurchase) ?? null;
     },
     async insertPurchase(row) {
-      const { data, error } = await db.from("member_purchases").insert(row).select("*").single();
-      fail("purchase_insert", error);
-      return data as MemberPurchase;
+      const first = await db.from("member_purchases").insert(row).select("*").single();
+      // The app went live before the welcome_email_* migration: never fail a purchase over it.
+      // Record the purchase without the column (its welcome then goes the per-person way).
+      if (first.error && row.welcome_email_status !== undefined && /welcome_email_status/.test(first.error.message ?? "")) {
+        console.error(`purchase_insert: welcome_email_status not writable (${(first.error.message ?? "").slice(0, 200)}); recorded without it`);
+        const { welcome_email_status: _left, ...rest } = row;
+        const { data, error } = await db.from("member_purchases").insert(rest).select("*").single();
+        fail("purchase_insert", error);
+        return data as MemberPurchase;
+      }
+      fail("purchase_insert", first.error);
+      return first.data as MemberPurchase;
     },
     async updatePurchase(id, patch) {
       const { data, error } = await db

@@ -8,6 +8,7 @@ import {
   deliverWelcome,
   deliverPurchaseWelcome,
   retryPurchaseWelcomes,
+  sweepDuePurchaseWelcomes,
   welcomeAfterWebhook,
   purchaseWelcomeKey,
   issueWelcomeToken,
@@ -56,7 +57,7 @@ async function buyer(email = "bea@example.test", ago = 60_000, sessionId = "cs_t
     stripe_checkout_session_id: sessionId, stripe_subscription_id: null, stripe_payment_intent_id: null, stripe_invoice_id: null,
     stripe_price_id: null, stripe_product_id: null, amount: 100, currency: "usd", livemode: false, current_period_start: null,
     current_period_end: null, cancel_at_period_end: false, canceled: false, canceled_at: null, refunded: false, refunded_amount: 0,
-    last_event_at: null, event_ids: [],
+    last_event_at: null, event_ids: [], welcome_email_status: "due",
   });
   mem.purchases.find((p) => p.id === purchase.id)!.created_at = new Date(clock.getTime() - ago).toISOString();
   await mem.store.insertEntitlement({
@@ -562,7 +563,7 @@ describe("the welcome of a purchase (Liz, 12-18: once per purchase, chat account
     expect(purchase.welcome_email_status).toBe("due");
     expect(await deliverPurchaseWelcome(w.store, purchase.id, deps())).toBe("sent");
     expect(await deliverPurchaseWelcome(w.store, purchase.id, deps())).toBe("skipped");
-    await welcomeAfterWebhook(w.store, [purchase.id], deps());
+    await welcomeAfterWebhook(w.store, [[purchase.id, bea.id]], deps());
     expect(outbox).toHaveLength(1);
     expect(outbox[0]).toMatchObject({ to: "bea@example.test", subject: "Welcome to the Booker Stock Club!", idempotencyKey: purchaseWelcomeKey(purchase.id) });
     expect(outbox[0].text).toContain("P.S. With the Inner Circle");
@@ -648,7 +649,8 @@ describe("the welcome of a purchase (Liz, 12-18: once per purchase, chat account
     expect(await deliverPurchaseWelcome(w.store, purchase.id, deps())).toBe("skipped");
     later(60 * 60 * 1000);
     expect(await retryPurchaseWelcomes(w.store, 5, deps())).toEqual([]);
-    await welcomeAfterWebhook(w.store, [purchase.id], deps());
+    expect(await sweepDuePurchaseWelcomes(w.store, 5, deps())).toEqual([]);
+    await welcomeAfterWebhook(w.store, [[purchase.id, bea.id]], deps());
     expect(outbox).toHaveLength(0);
     expect(mem.people[0].welcome_status ?? null).toBeNull();
   });
@@ -732,11 +734,77 @@ describe("the welcome of a purchase (Liz, 12-18: once per purchase, chat account
     expect(await deliverPurchaseWelcome(w.store, purchaseOf(bea).id, deps())).toBe("failed");
     expect(purchaseOf(bea)).toMatchObject({ welcome_email_status: "failed" });
     expect(outbox).toHaveLength(0);
+    error.mockRestore();
+  });
+  it("a claim that errors (the columns not there yet) falls back to the per-person first welcome and logs; never no email, never two", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const claim = w.store.claimPurchaseWelcome;
     w.store.claimPurchaseWelcome = async () => {
-      throw new Error("purchase_welcome_claim: column does not exist");
+      throw new Error("purchase_welcome_claim: column member_purchases.welcome_email_status does not exist");
     };
     const cy = await buyer("cy@example.test", 60_000, "cs_test_welcomeDownCy1234");
-    expect(await deliverPurchaseWelcome(w.store, purchaseOf(cy).id, deps())).toBe("skipped");
+    const purchase = purchaseOf(cy);
+    mem.purchases.find((p) => p.id === purchase.id)!.event_ids = ["evt_test_cy"];
+    mem.events.set("evt_test_cy", { type: "checkout.session.completed", processed: true, attempts: 1 });
+    await welcomeAfterWebhook(w.store, [[purchase.id, cy.id]], deps());
+    await welcomeAfterWebhook(w.store, [[purchase.id, cy.id]], deps()); // a second event for the checkout
+    expect(outbox.map((mail) => [mail.to, mail.subject])).toEqual([["cy@example.test", "Welcome to the Booker Stock Club!"]]);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("falling back to the per-person welcome"));
+    expect(mem.people[0]).toMatchObject({ welcome_status: "sent" });
+    // The claim works again and the purchase is still 'due': the sweep sees the person welcomed since and only marks it.
+    w.store.claimPurchaseWelcome = claim;
+    later(6 * 60 * 1000);
+    expect(await sweepDuePurchaseWelcomes(w.store, 5, deps())).toEqual(["sent"]);
+    expect(outbox).toHaveLength(1);
+    expect(purchaseOf(cy)).toMatchObject({ welcome_email_status: "sent" });
+    error.mockRestore();
+    warn.mockRestore();
+  });
+  it("the cron's sweep: a purchase still 'due' five minutes on (its event done, access granted) is sent once; not sooner, not with its event unfinished, not without access", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const bea = await buyer("bea@example.test", 0);
+    bea.chat_account_id = ACCOUNT;
+    const purchase = purchaseOf(bea);
+    mem.purchases.find((p) => p.id === purchase.id)!.event_ids = ["evt_test_due"];
+    mem.events.set("evt_test_due", { type: "checkout.session.completed", processed: false, attempts: 1 });
+    later(4 * 60 * 1000);
+    mem.events.get("evt_test_due")!.processed = true;
+    expect(await sweepDuePurchaseWelcomes(w.store, 5, deps())).toEqual([]); // under five minutes
+    later(2 * 60 * 1000);
+    mem.events.get("evt_test_due")!.processed = false;
+    expect(await sweepDuePurchaseWelcomes(w.store, 5, deps())).toEqual([]); // Stripe will retry the event
+    mem.events.get("evt_test_due")!.processed = true;
+    mem.entitlements[0].revoked_at = clock.toISOString();
+    expect(await sweepDuePurchaseWelcomes(w.store, 5, deps())).toEqual([]); // no access from it
+    mem.entitlements[0].revoked_at = null;
+    expect(await sweepDuePurchaseWelcomes(w.store, 5, deps())).toEqual(["sent"]);
+    expect(await sweepDuePurchaseWelcomes(w.store, 5, deps())).toEqual([]);
+    expect(await deliverPurchaseWelcome(w.store, purchase.id, deps())).toBe("skipped"); // a late event for it
+    expect(outbox.map((mail) => mail.idempotencyKey)).toEqual([purchaseWelcomeKey(purchase.id)]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("still due"));
+    warn.mockRestore();
+  });
+  it("the per-person retry leaves a person to their purchase's retry with a settled status (never 'pending'), and still sends a queued re-send once the purchase welcome is done", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const bea = await buyer();
+    const purchase = purchaseOf(bea);
+    failSend = "resend_500";
+    expect(await deliverPurchaseWelcome(w.store, purchase.id, deps())).toBe("failed");
+    failSend = null;
+    later(3 * 60 * 1000);
+    expect(await retryWelcomes(w.store, 5, deps())).toEqual([]);
+    expect(mem.people[0]).toMatchObject({ welcome_status: "failed", welcome_error: "left_to_purchase_retry" });
+    expect(await retryPurchaseWelcomes(w.store, 5, deps())).toEqual(["sent"]);
+    expect(outbox).toHaveLength(1);
+    // Later, queued by hand for a re-send (#809), no chat account: the retry or the queue sends it, once.
+    later(30 * 60 * 1000);
+    Object.assign(mem.people[0], { welcome_status: "failed", welcome_error: WELCOME_RESEND_REQUESTED, welcome_attempts: 1, welcome_updated_at: new Date(clock.getTime() - 5 * 60 * 1000).toISOString() });
+    const retried = await retryWelcomes(w.store, 5, deps());
+    const queued = await resendQueuedWelcomes(w.store, 15, deps());
+    expect([...retried, ...queued]).toEqual(["sent"]);
+    expect(outbox).toHaveLength(2);
+    expect(mem.people[0]).toMatchObject({ welcome_status: "sent", welcome_error: null });
     error.mockRestore();
   });
 });

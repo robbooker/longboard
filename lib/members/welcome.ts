@@ -100,8 +100,14 @@ export interface WelcomeStore {
   finishPurchaseWelcome(purchaseId: string, status: "sent" | "failed" | "not_needed"): Promise<void>;
   /** Product keys of the add-ons bought in the same checkout as this purchase (not refunded). */
   purchaseAddonKeys(purchaseId: string): Promise<string[]>;
-  /** Does this person have a purchase whose welcome was claimed (pending, sent, failed or not needed)? */
-  hasPurchaseWelcome(personId: string): Promise<boolean>;
+  /** The person's purchase welcome that last changed (claimed ones only: pending, sent, failed or not needed), or null. */
+  latestPurchaseWelcome(personId: string): Promise<{ status: "pending" | "sent" | "failed" | "not_needed"; attempts: number; at: string | null } | null>;
+  /**
+   * Claim purchase welcomes left 'due' (a webhook that recorded the purchase and stopped before
+   * its welcome): recorded between a day and five minutes before `now`, their last Stripe event
+   * processed, access granted. The same atomic 'due' -> 'pending' claim as claimPurchaseWelcome.
+   */
+  claimDuePurchaseWelcomes(limit: number, now: Date): Promise<{ purchaseId: string; personId: string; createdAt: string }[]>;
   /** Use the token and open a chat session (hash of the cookie value) in one transaction. */
   redeem(tokenHash: string, sessionHash: string, expiresAt: Date): Promise<RedeemResult>;
 }
@@ -638,8 +644,17 @@ export const purchaseWelcomeKey = (purchaseId: string) => `club-welcome-${purcha
  * makes a second one). Email 02 when the checkout included the Inner Circle add-on, else Email 01.
  * Never throws.
  */
-export async function deliverPurchaseWelcome(store: WelcomeStore, purchaseId: string, deps: SendDeps = {}): Promise<WelcomeStatus | "skipped"> {
-  const personId = await store.claimPurchaseWelcome(purchaseId).catch(() => null);
+export async function deliverPurchaseWelcome(store: WelcomeStore, purchaseId: string, deps: SendDeps = {}, buyerId: string | null = null): Promise<WelcomeStatus | "skipped"> {
+  let personId: string | null;
+  try {
+    personId = await store.claimPurchaseWelcome(purchaseId);
+  } catch (error) {
+    // The claim could not be made (e.g. the welcome_email_* columns are not there yet): never leave
+    // the buyer with no email. Fall back to the per-person first welcome (once per person). If the
+    // purchase was recorded 'due', the cron's sweep sees the person already welcomed and only marks it.
+    console.error(`welcome claim for purchase ${purchaseId} failed, falling back to the per-person welcome: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
+    return buyerId ? deliverWelcome(store, buyerId, "first", deps) : "skipped";
+  }
   if (!personId) return "skipped";
   return sendPurchaseClaimed(store, purchaseId, personId, deps);
 }
@@ -675,7 +690,10 @@ async function sendPurchaseClaimed(store: WelcomeStore, purchaseId: string, pers
  */
 export async function retryPurchaseWelcomes(store: WelcomeStore, limit = 5, deps: SendDeps = {}) {
   const now = deps.now?.() ?? new Date();
-  const due = await store.claimPurchaseWelcomeRetries(limit, now).catch(() => []);
+  const due = await store.claimPurchaseWelcomeRetries(limit, now).catch((error) => {
+    console.error(`purchase welcome retries could not be read: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
+    return [];
+  });
   const results: WelcomeStatus[] = [];
   for (const { purchaseId, personId, was, since } of due) {
     if (was === "pending") {
@@ -693,17 +711,62 @@ export async function retryPurchaseWelcomes(store: WelcomeStore, limit = 5, deps
   return results;
 }
 
+/** A purchase welcome 'left due' this long (and under a day) is swept by the cron. */
+export const PURCHASE_WELCOME_DUE_MS = 5 * 60 * 1000;
+export const PURCHASE_WELCOME_DUE_MAX_MS = 24 * 60 * 60 * 1000;
+
 /**
- * The one automatic retry of failed (or stuck) per-person welcomes (admin sends, and welcomes from
- * before per-purchase welcomes). A person whose purchase carries its own welcome is left to
- * retryPurchaseWelcomes (never sent from here too, which would be a second email).
+ * The cron's sweep of purchase welcomes still 'due' five minutes after the purchase was recorded
+ * (the webhook recorded and granted it, then stopped before its welcome): claimed with the same
+ * atomic claim and sent once. If the person was welcomed since the purchase (the per-person
+ * fallback), the purchase is only marked 'sent'.
+ */
+export async function sweepDuePurchaseWelcomes(store: WelcomeStore, limit = 5, deps: SendDeps = {}) {
+  const now = deps.now?.() ?? new Date();
+  const due = await store.claimDuePurchaseWelcomes(limit, now).catch((error) => {
+    console.error(`due purchase welcomes could not be read: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
+    return [];
+  });
+  const results: WelcomeStatus[] = [];
+  for (const { purchaseId, personId, createdAt } of due) {
+    console.warn(`welcome email for purchase ${purchaseId} was still due over 5 minutes after the purchase; sending now`);
+    const person = await store.person(personId).catch(() => null);
+    const sentAt = person?.welcome_status === "sent" && person.welcome_sent_at ? Date.parse(person.welcome_sent_at) : NaN;
+    if (sentAt >= Date.parse(createdAt)) {
+      await store.finishPurchaseWelcome(purchaseId, "sent").catch(() => {});
+      results.push("sent");
+      continue;
+    }
+    results.push(await sendPurchaseClaimed(store, purchaseId, personId, deps));
+  }
+  return results;
+}
+
+/** How long after a purchase welcome last changed the per-person retry still leaves the person to it. */
+export const PURCHASE_WELCOME_RECENT_MS = 3 * 60 * 1000;
+
+/**
+ * The one automatic retry of failed (or stuck) per-person welcomes (admin sends, queued re-sends
+ * taken here first, and welcomes from before per-purchase welcomes). A person whose purchase
+ * welcome is in flight (pending, or failed with its retry to come) or changed in the last three
+ * minutes is left to the purchase's own retry, never sent from here too (a second email); their
+ * claim is undone to a settled status (never left 'pending').
  */
 export async function retryWelcomes(store: WelcomeStore, limit = 5, deps: SendDeps = {}) {
+  const now = deps.now?.() ?? new Date();
   const due = await store.claimRetries(limit).catch(() => [] as MemberPerson[]);
   const results: WelcomeStatus[] = [];
   for (const person of due) {
-    // Unknown (read failed) counts as "has one": better no retry than a second welcome.
-    if (await store.hasPurchaseWelcome(person.id).catch(() => true)) continue;
+    // Unknown (read failed) counts as in flight: better no retry than a second welcome.
+    const latest = await store.latestPurchaseWelcome(person.id).catch(() => ({ status: "pending" as const, attempts: 0, at: null }));
+    const inFlight = latest && (latest.status === "pending" || (latest.status === "failed" && latest.attempts < 2));
+    const recent = latest && latest.at && now.getTime() - Date.parse(latest.at) < PURCHASE_WELCOME_RECENT_MS;
+    if (latest && (inFlight || recent)) {
+      await store
+        .finish(person.id, latest.status === "sent" || latest.status === "not_needed" ? { welcome_status: latest.status, welcome_error: null } : { welcome_status: "failed", welcome_error: "left_to_purchase_retry" })
+        .catch(() => {});
+      continue;
+    }
     results.push(await sendClaimed(store, person, false, deps));
   }
   return results;
@@ -727,8 +790,8 @@ export async function resendQueuedWelcomes(store: WelcomeStore, limit = 15, deps
 }
 
 /** After a webhook's database work is done: the welcome of each purchase it granted (once per purchase), then retry old failures. */
-export async function welcomeAfterWebhook(store: WelcomeStore, purchases: Iterable<string>, deps: SendDeps = {}, upgrades: Iterable<string> = []) {
-  for (const purchaseId of purchases) await deliverPurchaseWelcome(store, purchaseId, deps);
+export async function welcomeAfterWebhook(store: WelcomeStore, purchases: Iterable<readonly [purchaseId: string, personId: string]>, deps: SendDeps = {}, upgrades: Iterable<string> = []) {
+  for (const [purchaseId, personId] of purchases) await deliverPurchaseWelcome(store, purchaseId, deps, personId);
   for (const purchaseId of upgrades) await deliverUpgradeEmail(store, purchaseId, deps);
   // Purchases first: a buyer's own purchase welcome is never also retried by the per-person sweep.
   await retryPurchaseWelcomes(store, 3, deps);
@@ -969,15 +1032,53 @@ export function supabaseWelcomeStore(db: SupabaseClient): WelcomeStore {
       fail("purchase_addons_read", error);
       return ((data ?? []) as { product_key: string | null; refunded: boolean }[]).filter((row) => row.product_key && !row.refunded).map((row) => row.product_key as string);
     },
-    async hasPurchaseWelcome(personId) {
+    async latestPurchaseWelcome(personId) {
       const { data, error } = await db
         .from("member_purchases")
-        .select("id")
+        .select("welcome_email_status,welcome_email_attempts,welcome_email_at")
         .eq("person_id", personId)
         .in("welcome_email_status", ["pending", "sent", "failed", "not_needed"])
+        .order("welcome_email_at", { ascending: false })
         .limit(1);
       fail("purchase_welcome_read", error);
-      return (data ?? []).length > 0;
+      const row = (data ?? [])[0] as { welcome_email_status: "pending" | "sent" | "failed" | "not_needed"; welcome_email_attempts: number; welcome_email_at: string | null } | undefined;
+      return row ? { status: row.welcome_email_status, attempts: row.welcome_email_attempts ?? 0, at: row.welcome_email_at } : null;
+    },
+    async claimDuePurchaseWelcomes(limit, now) {
+      const max = Math.min(Math.max(Math.trunc(limit) || 0, 0), 20);
+      const { data, error } = await db
+        .from("member_purchases")
+        .select("id,created_at,event_ids")
+        .eq("welcome_email_status", "due")
+        .lt("created_at", new Date(now.getTime() - PURCHASE_WELCOME_DUE_MS).toISOString())
+        .gt("created_at", new Date(now.getTime() - PURCHASE_WELCOME_DUE_MAX_MS).toISOString())
+        .order("created_at", { ascending: false })
+        .limit(50);
+      fail("purchase_welcome_due_read", error);
+      const claimed: { purchaseId: string; personId: string; createdAt: string }[] = [];
+      for (const row of (data ?? []) as { id: string; created_at: string; event_ids: string[] | null }[]) {
+        if (claimed.length >= max) break;
+        // Its last Stripe event must be done: one that failed is Stripe's to retry (and may still add the add-on).
+        const lastEvent = (row.event_ids ?? []).at(-1);
+        if (!lastEvent) continue;
+        const event = await db.from("member_stripe_events").select("processed_at").eq("event_id", lastEvent).maybeSingle();
+        fail("purchase_welcome_due_event", event.error);
+        if (!(event.data as { processed_at: string | null } | null)?.processed_at) continue;
+        // Access granted by this purchase (a subscription not yet active has none).
+        const access = await db.from("member_entitlements").select("id,revoked_at").eq("purchase_id", row.id);
+        fail("purchase_welcome_due_access", access.error);
+        if (!((access.data ?? []) as { revoked_at: string | null }[]).some((e) => !e.revoked_at)) continue;
+        const { data: taken, error: claimError } = await db
+          .from("member_purchases")
+          .update({ welcome_email_status: "pending", welcome_email_attempts: 1, welcome_email_at: new Date().toISOString() })
+          .eq("id", row.id)
+          .eq("welcome_email_status", "due")
+          .select("person_id");
+        fail("purchase_welcome_due_claim", claimError);
+        const personId = ((taken ?? [])[0] as { person_id?: string } | undefined)?.person_id;
+        if (personId) claimed.push({ purchaseId: row.id, personId, createdAt: row.created_at });
+      }
+      return claimed;
     },
     async redeem(tokenHash, sessionHash, expiresAt) {
       const { data, error } = await db.rpc("member_redeem_welcome_token", {

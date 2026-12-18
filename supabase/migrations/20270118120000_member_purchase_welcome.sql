@@ -5,17 +5,21 @@
 -- had a chat account was marked 'not_needed' and got nothing, and a person welcomed once never got
 -- another for a later purchase. Now each purchase carries its own welcome, like Email 03
 -- (upgrade_email_status):
---  * member_purchases.welcome_email_status: null = recorded before this change (never emailed by
---    it); 'due' = a new purchase whose welcome has not been claimed; 'pending' = being sent;
---    'sent'; 'failed'; 'not_needed' (no access to welcome into).
+--  * member_purchases.welcome_email_status: null = not a per-purchase welcome (recorded before
+--    this change, or by the older app, or an add-on row): never emailed by it; 'due' = a new
+--    purchase whose welcome has not been claimed (set by the app when it first records a
+--    qualifying purchase); 'pending' = being sent; 'sent'; 'failed'; 'not_needed' (no access to
+--    welcome into).
 --  * member_purchases.welcome_email_attempts / welcome_email_at: sends started, and when the
 --    status last changed (a failed send gets one automatic retry; a stuck 'pending' is re-taken).
 --
 -- Backfill rule: every purchase already recorded stays NULL, and only 'due' rows are ever
--- claimed, so NO existing purchase gets an email when this goes live. The column is added with no
--- default (existing rows: null, no table rewrite) and only then given the default 'due', which
--- applies to rows inserted from here on. The default (not the app) marks new rows, so a deploy
--- that lands before or after this migration never fails a purchase insert.
+-- claimed, so NO existing purchase gets an email when this goes live. The column has NO default:
+-- a row written by the older app (migration applied first) is NULL too, and that app keeps sending
+-- its per-person welcome as before. Only the newer app writes 'due', on the insert that first
+-- records a qualifying purchase. Safe in either order: applied before the deploy nothing changes;
+-- if the deploy lands first the app records the purchase without the column and falls back to the
+-- per-person welcome.
 --
 -- Additive only: no existing column, function, policy or grant changes. member_purchases keeps
 -- its RLS (on, no policies) and its grants (service_role only). member_people.welcome_* stay and
@@ -30,9 +34,6 @@ alter table public.member_purchases
   add column welcome_email_attempts integer not null default 0,
   add column welcome_email_at timestamptz;
 
--- From here on only: rows that exist now keep null.
-alter table public.member_purchases alter column welcome_email_status set default 'due';
-
--- The retry sweep reads the few rows mid-send or failed.
-create index member_purchases_welcome_email_open_idx on public.member_purchases (welcome_email_at)
-  where welcome_email_status in ('pending', 'failed');
+-- The sweeps read the few rows waiting, mid-send or failed.
+create index member_purchases_welcome_email_open_idx on public.member_purchases (welcome_email_status, created_at)
+  where welcome_email_status in ('due', 'pending', 'failed');

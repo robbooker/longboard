@@ -87,11 +87,12 @@ type Deps = {
   /** #390: filled with the people this event gave access for the first time (new entitlement rows), to welcome. */
   granted?: Set<string>;
   /**
-   * Filled with the purchase ids whose welcome email (Email 01 or 02) is asked for: the main
-   * purchase of a paid checkout, or one that just got its first entitlement rows. Each is sent
-   * once per purchase (claimed on the purchase row), whether or not the buyer has a chat account.
+   * Filled with the purchases (id -> buyer's person id) whose welcome email (Email 01 or 02) is
+   * asked for: the main purchase of a paid checkout, or one that just got its first entitlement
+   * rows. Each is sent once per purchase (claimed on the purchase row), whether or not the buyer
+   * has a chat account.
    */
-  welcomes?: Set<string>;
+  welcomes?: Map<string, string>;
   /** Filled with the purchase ids of Inner Circle upgrades (icup_ reference), to send Email 03 (once per purchase). */
   upgrades?: Set<string>;
 };
@@ -234,11 +235,18 @@ function blankPurchase(personId: string, kind: MemberPurchase["kind"], livemode:
   };
 }
 
-async function save(deps: Deps, existing: MemberPurchase | null, fields: Partial<MemberPurchase>, personId: string, kind: MemberPurchase["kind"], livemode: boolean) {
+/**
+ * welcomeDue: a new main purchase of a membership (not an add-on). Only the insert that first
+ * records it marks its welcome 'due'; a refresh of an existing row never touches the welcome.
+ */
+async function save(deps: Deps, existing: MemberPurchase | null, fields: Partial<MemberPurchase>, personId: string, kind: MemberPurchase["kind"], livemode: boolean, welcomeDue = false) {
   return existing
     ? deps.store.updatePurchase(existing.id, fields)
-    : deps.store.insertPurchase({ ...blankPurchase(personId, kind, livemode), ...fields } as Omit<MemberPurchase, "id" | "created_at" | "updated_at">);
+    : deps.store.insertPurchase({ ...blankPurchase(personId, kind, livemode), ...fields, ...(welcomeDue ? { welcome_email_status: "due" as const } : {}) } as Omit<MemberPurchase, "id" | "created_at" | "updated_at">);
 }
+
+/** A membership whose purchase gets a welcome: a mapped product that is not an add-on. */
+const welcomeProduct = (productKey: string | null) => !!productKey && !ADDON_PRODUCT_KEYS.has(productKey);
 
 async function checkoutCompleted(event: StripeLike, s: Obj, deps: Deps): Promise<string> {
   const paid = s.payment_status === "paid" || s.payment_status === "no_payment_required";
@@ -324,7 +332,7 @@ async function checkoutCompleted(event: StripeLike, s: Obj, deps: Deps): Promise
       });
     } else fields.status = "active"; // paid checkout; the subscription events will correct it
   }
-  const purchase = await save(deps, existing, fields, person.id, kind, event.livemode === true);
+  const purchase = await save(deps, existing, fields, person.id, kind, event.livemode === true, welcomeProduct(productKey));
   const outcome = await syncEntitlements(deps, purchase);
   // A paid checkout always asks for the welcome, not only on new entitlement rows: if a later step
   // (an add-on) fails and Stripe retries, the retry still welcomes the buyer. The welcome is
@@ -332,7 +340,7 @@ async function checkoutCompleted(event: StripeLike, s: Obj, deps: Deps): Promise
   // An add-on bought on its own never asks for the welcome (see noteStandaloneAddon).
   if (outcome.startsWith("granted") && !(productKey && ADDON_PRODUCT_KEYS.has(productKey))) {
     deps.granted?.add(person.id);
-    deps.welcomes?.add(purchase.id);
+    deps.welcomes?.set(purchase.id, purchase.person_id);
   }
   await linkWebinarRegistration(event, purchase, s.client_reference_id, deps);
   if (productKey && ADDON_PRODUCT_KEYS.has(productKey)) {
@@ -462,6 +470,7 @@ async function subscriptionChanged(event: StripeLike, sub: Obj, deps: Deps): Pro
     personId,
     "subscription",
     event.livemode === true,
+    welcomeProduct(productKey),
   );
   return syncEntitlements(deps, purchase);
 }
@@ -626,7 +635,7 @@ export async function syncEntitlements(deps: Deps, purchase: MemberPurchase): Pr
   // the club's grant does (one welcome); bought alone, there's no welcome for now.
   if (inserted && !ADDON_PRODUCT_KEYS.has(product.key)) {
     deps.granted?.add(purchase.person_id);
-    deps.welcomes?.add(purchase.id);
+    deps.welcomes?.set(purchase.id, purchase.person_id);
   }
   return `granted:${access.reason}`;
 }

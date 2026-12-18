@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
   if (!db) return json({ error: "members_unavailable" }, 503);
   const granted = new Set<string>();
   const upgrades = new Set<string>();
-  const welcomes = new Set<string>();
+  const welcomes = new Map<string, string>();
   let result;
   try {
     result = await handleStripeEvent(event as unknown as Parameters<typeof handleStripeEvent>[0], {
