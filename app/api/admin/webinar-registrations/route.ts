@@ -8,6 +8,7 @@ import {
   toEasternDateKey,
 } from "@/lib/webinar/adminStats";
 import { loadWebinarEmailMetrics, type WebinarEmailMetrics } from "@/lib/webinar/emailMetrics";
+import { loadWebinarSales, type WebinarSales } from "@/lib/webinar/sales";
 import { SECOND_PAYCHECK_WEBINAR, safeHttpsUrl } from "@/lib/webinar/secondPaycheck";
 import { SECOND_PAYCHECK_MEDIA } from "@/lib/webinar/secondPaycheckMedia";
 
@@ -70,5 +71,15 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  return json({ ...toClientPayload(data), emails });
+  let sales: WebinarSales | null = null;
+  try {
+    sales = await loadWebinarSales(db, SECOND_PAYCHECK_WEBINAR.startsAtIso);
+  } catch (err) {
+    console.error(
+      "[api/admin/webinar-registrations] sales numbers failed:",
+      err instanceof Error ? err.message : "unknown_error",
+    );
+  }
+
+  return json({ ...toClientPayload(data), emails, sales });
 }
