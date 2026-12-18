@@ -60,7 +60,7 @@ const reg = async (name, email, extra = {}) => (await sql(
   [SLUG, name, email, extra.flagged ?? false, extra.createdAt ?? '2026-12-12T15:00:00Z', extra.watchedAt ?? null, extra.position ?? 0, extra.clickedAt ?? null],
 ))[0].id;
 const ada = await reg('Ada', 'ada@example.test');
-const ben = await reg('Ben', 'ben@example.test', { watchedAt: '2026-12-18T17:02:00Z', position: 600 });
+const ben = await reg('Ben', 'ben@example.test', { watchedAt: '2026-12-18T17:02:00Z', position: 300 });
 // Ben was watching at 5:30 PM ET Friday: his left-early first email waits until an hour after he stops (6:30 PM).
 const cleo = await reg('Cleo', 'cleo@example.test', { watchedAt: '2026-12-18T17:02:00Z', position: 3200, clickedAt: '2026-12-18T17:55:00Z' });
 const dev = await reg('Dev', 'dev@example.test');
@@ -274,7 +274,7 @@ try {
     Bought: 1, 'Clicked the offer': 1, 'Reached the offer': 0, 'Left early': 1, 'Did not watch': 3,
     Unsubscribed: 3, 'Members before the start (skipped)': 1,
   });
-  assert.match(section.text, /offer time is not set/);
+  assert.doesNotMatch(section.text, /offer time is not set/, 'the offer minute is set (6:36)');
   assert.ok(!/\blive\b/i.test(section.text), 'never the word live');
   // Per person: Ben has one failed reminder, Ada two sent.
   const personEmails = await admin.$$eval('table[aria-label="Registrants"] tbody tr', (trs) =>

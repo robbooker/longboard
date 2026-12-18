@@ -445,6 +445,7 @@ export function buildWatchMediaPayload(
 ): WatchMediaPayload {
   return {
     introVideoUrl: safeHttpsUrl(media.introVideoUrl),
+    introVideoVerticalUrl: safeHttpsUrl(media.introVideoVerticalUrl),
     mainVideoUrl: safeHttpsUrl(media.mainVideoUrl),
     mainVideoVerticalUrl: safeHttpsUrl(media.mainVideoVerticalUrl),
     offerAtSeconds: safeNonNegativeSeconds(media.offerAtSeconds),
