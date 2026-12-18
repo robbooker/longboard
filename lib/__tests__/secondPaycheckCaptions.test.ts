@@ -16,6 +16,9 @@ describe("Second Paycheck captions", () => {
         expect(vtt.startsWith("WEBVTT")).toBe(true);
         expect((vtt.match(/-->/g) ?? []).length).toBe(174);
       }
+      const intro = readFileSync(path.join(process.cwd(), "public", new URL(track.introUrl!).pathname), "utf8");
+      expect(safeHttpsUrl(track.introUrl)).toBe(track.introUrl);
+      expect((intro.match(/-->/g) ?? []).length).toBe(31);
     }
   });
 });

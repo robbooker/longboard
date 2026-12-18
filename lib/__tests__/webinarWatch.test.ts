@@ -190,6 +190,7 @@ const PUBLIC_CONFIG: WebinarConfig = {
 
 const MEDIA_CONFIG: WebinarMediaConfig = {
   introVideoUrl: "https://cdn.example.test/intro.mp4",
+  introVideoVerticalUrl: "https://cdn.example.test/intro-vertical.mp4",
   mainVideoUrl: "https://cdn.example.test/main.mp4",
   mainVideoVerticalUrl: "https://cdn.example.test/main-vertical.mp4",
   offerAtSeconds: 1800,
@@ -1328,6 +1329,7 @@ describe("watch state API", () => {
       serverNowIso: "2026-12-16T17:00:00.000Z",
       startsAtIso: "2026-12-16T17:00:00Z",
       introVideoUrl: "https://cdn.example.test/intro.mp4",
+      introVideoVerticalUrl: "https://cdn.example.test/intro-vertical.mp4",
       mainVideoUrl: "https://cdn.example.test/main.mp4",
       mainVideoVerticalUrl: "https://cdn.example.test/main-vertical.mp4",
       offerAtSeconds: 1800,

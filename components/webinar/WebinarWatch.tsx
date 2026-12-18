@@ -307,6 +307,7 @@ export default function WebinarWatch({
     initialData.access && initialData.premiered
       ? {
           introVideoUrl: initialData.introVideoUrl,
+          introVideoVerticalUrl: initialData.introVideoVerticalUrl,
           mainVideoUrl: initialData.mainVideoUrl,
           mainVideoVerticalUrl: initialData.mainVideoVerticalUrl,
           offerAtSeconds: initialData.offerAtSeconds,
@@ -1181,6 +1182,7 @@ export default function WebinarWatch({
           setViewerKey(body.viewerKey);
           setMedia({
             introVideoUrl: body.introVideoUrl,
+            introVideoVerticalUrl: body.introVideoVerticalUrl ?? null,
             mainVideoUrl: body.mainVideoUrl,
             mainVideoVerticalUrl: body.mainVideoVerticalUrl,
             offerAtSeconds: body.offerAtSeconds,
@@ -1337,7 +1339,7 @@ export default function WebinarWatch({
       const view = viewOverride ?? selectedViewRef.current;
       const targetUrl =
         track === "intro" && media.introVideoUrl
-          ? media.introVideoUrl
+          ? (view === "phone" && media.introVideoVerticalUrl) || media.introVideoUrl
           : mainUrlForView(view) ?? media.mainVideoUrl;
 
       const initialPos = seekSeconds !== null && seekSeconds > 0 ? seekSeconds : 0;
@@ -1587,7 +1589,7 @@ export default function WebinarWatch({
     const track = isReadyPhase ? "main" : activeTrackRef.current;
     const targetUrl =
       track === "intro" && media.introVideoUrl
-        ? media.introVideoUrl
+        ? (selectedViewRef.current === "phone" && media.introVideoVerticalUrl) || media.introVideoUrl
         : mainUrlForView(selectedViewRef.current) ?? media.mainVideoUrl;
 
     autoResumePendingRef.current = false;
