@@ -235,9 +235,9 @@ const ent = (value: string) => escapeHtml(value).replace(/\u2019/g, "&rsquo;").r
 const richHtml = (line: Rich) => line.map((part) => (typeof part === "string" ? ent(part) : `<strong>${ent(part.b)}</strong>`)).join("");
 const P = '<p style="margin:0 0 14px;font-size:16px;line-height:1.55">';
 /** Section headings: a little larger, with room above, so the email scans easily (Liz, 12-18). */
-const H = '<p style="margin:24px 0 10px;font-size:18px;line-height:1.35;color:#0f2c22">';
-/** Booker Stock Club forest green and the Inner Circle gold (from the product images). */
-const FOREST = "#0f2c22";
+const H = '<p style="margin:24px 0 10px;font-size:18px;line-height:1.35;color:#17211f">';
+/** The header: the website's burgundy for the title, the Inner Circle gold (product image) for the label. */
+const BURGUNDY = "#9b2c26";
 const GOLD = "#b08d3c";
 
 function blockText(block: Block): string {
@@ -276,8 +276,9 @@ function renderLetter(letter: Letter): { text: string; html: string } {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff4e8;padding:32px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fffaf3;border:1px solid #dbc4b4;border-radius:4px">
 <tr><td style="padding:32px 32px 8px;font-family:Georgia,serif;color:#17211f">
-<p style="margin:0 0 ${letter.innerCircle ? "6px" : "22px"};font-size:22px;line-height:1.2;font-weight:700;letter-spacing:0.5px;color:${FOREST}">Booker Stock Club</p>
-${letter.innerCircle ? `<p style="margin:0 0 22px;font-family:Helvetica,Arial,sans-serif;font-size:12px;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:${GOLD}">Inner Circle</p>` : ""}
+<p style="margin:0 0 ${letter.innerCircle ? "8px" : "18px"};text-align:center;font-size:26px;line-height:1.2;font-weight:700;letter-spacing:0.5px;color:${BURGUNDY}">Booker Stock Club</p>
+${letter.innerCircle ? `<p style="margin:0 0 18px;text-align:center;font-family:Helvetica,Arial,sans-serif;font-size:12px;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:${GOLD}">Inner Circle</p>` : ""}
+<hr style="border:none;border-top:1px solid #dbc4b4;margin:0 0 24px">
 ${letter.top.map(blockHtml).join("\n")}
 </td></tr>
 <tr><td style="padding:10px 32px 28px">
@@ -308,11 +309,10 @@ const LONGBOARD_LINK_LINE = "Click below and sign in with your Rob Booker accoun
 /** The Inner Circle upgrade page, from the club welcome's P.S. (src=email, so upgrades from the email are counted apart). */
 export const upgradeLinkFromEmail = () => `${chatUrl()}${UPGRADE_PATH}?src=email`;
 
-/** Liz's P.S. for Email 01 (12-18): after the sign-off, a plain text link (not a button). */
+/** Liz's P.S. for Email 01 (12-18, shortened): after the sign-off, a plain text link (not a button). */
 function innerCirclePs(): Block[] {
   return [
-    { p: ["P.S. If you\u2019d like to place trades directly inside the Booker App, you can do that as a member of the Inner Circle."] },
-    { p: ["You\u2019ll also get the Monthly Trading Masterclass, Members-Only Q&A, Big Trades Monthly Newsletter and access to our Two-Day Live Trading Conference in December 2027."] },
+    { p: ["P.S. With the Inner Circle, you can trade directly from alerts inside the Booker App, join my monthly masterclasses and Q&A, and attend our two-day trading conference."] },
     { p: ["It\u2019s $99. One time."] },
     { link: "Upgrade to the Inner Circle \u2192", href: upgradeLinkFromEmail() },
   ];
