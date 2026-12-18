@@ -113,6 +113,10 @@
 .hero > video[data-ready="1"] {
   opacity: 1;
 }
+/* The home page's series hero: the long series title never runs up under the header. */
+.seriesHero {
+  padding-top: 112px;
+}
 .hero::after {
   content: "";
   position: absolute;
@@ -159,6 +163,22 @@
   max-width: 52ch;
   margin: 0 0 22px;
 }
+.heroTag {
+  font: 600 clamp(20px, 2vw, 24px)/1.25 var(--tv-display);
+  text-shadow: 0 1px 10px #00000080;
+  margin: 0 0 10px;
+}
+.heroTag + .heroDesc {
+  margin-bottom: 16px;
+}
+.nextUp {
+  font-size: 15px;
+  color: var(--tv-soft);
+  margin: 0 0 16px;
+}
+.nextUp span {
+  color: var(--tv-gold);
+}
 .btns {
   display: flex;
   flex-wrap: wrap;
@@ -202,11 +222,31 @@
   height: 16px;
   flex: none;
 }
-.previewToggle {
+.heroControls {
   position: absolute;
   z-index: 3;
   right: max(4vw, 16px);
   bottom: clamp(40px, 8vh, 90px);
+  display: flex;
+  gap: 10px;
+}
+/* The trailer's captions while its sound is on: above the hero buttons on the right, clear of the title. */
+.heroCaption {
+  position: absolute;
+  z-index: 3;
+  right: max(4vw, 16px);
+  bottom: calc(clamp(40px, 8vh, 90px) + 60px);
+  max-width: min(420px, 36vw);
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: #121613c7;
+  font-size: 17px;
+  line-height: 1.35;
+  text-align: right;
+  white-space: pre-line;
+}
+.previewToggle {
   width: 44px;
   height: 44px;
   border-radius: 50%;
@@ -218,6 +258,10 @@
 .previewToggle svg {
   width: 14px;
   height: 14px;
+}
+.previewToggle[aria-pressed] svg {
+  width: 18px;
+  height: 18px;
 }
 
 /* Rows */
@@ -825,9 +869,34 @@
   .hero::after {
     background: linear-gradient(0deg, var(--tv-bg) 6%, #121613d9 42%, #12161300 72%);
   }
-  .previewToggle {
+  .heroControls {
     top: 76px;
     bottom: auto;
+  }
+  .seriesHero {
+    padding-top: 136px;
+  }
+  /* With the sound on, the trailer's captions sit under the buttons at the top. */
+  .seriesHero[data-sound="1"] {
+    padding-top: 212px;
+  }
+  .heroCaption {
+    top: 128px;
+    bottom: auto;
+    left: max(4vw, 16px);
+    max-width: none;
+    font-size: 15px;
+    text-align: left;
+  }
+  /* The series hero's text reaches higher up the picture than an episode's did: darken further up. */
+  .seriesHero::after {
+    background: linear-gradient(0deg, var(--tv-bg) 6%, #121613e0 50%, #121613a6 78%, #12161366 100%);
+  }
+  .heroTag {
+    font-size: 19px;
+  }
+  .heroDesc {
+    font-size: 15px;
   }
   .rh {
     flex-wrap: wrap;

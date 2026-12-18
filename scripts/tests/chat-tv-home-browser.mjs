@@ -5,8 +5,13 @@
 // its video addresses are held open (never answered), so a started player stays "playing" while it
 // waits. TV_TEST_REAL_STREAM=1 lets the real pictures and video through (for screenshots by hand).
 //
-// Checks, on a computer (1280x800): /tv shows the newest episode in the hero, the season row and a
-// chapter row per episode; real view counts from the database ("1,234 views"), none invented;
+// Checks, on a computer (1280x800): /tv features the series in the hero (title, tagline, Episode 1's
+// still) with "Play Episode 1" for a new viewer, the season row and a chapter row per episode; the
+// series trailer loops behind the title (its 3 s still underneath), muted, and the sound button (labelled "Sound", aria-pressed)
+// turns it on and off; a returning viewer gets "Resume Episode N" for the episode
+// they left part-way, else "Play Episode N" for the first one they have not finished, else "Watch
+// again from Episode 1", with a "Next up" line, and no hydration warnings; with reduced motion the
+// hero is the still alone (no preview, no sound button); real view counts from the database ("1,234 views"), none invented;
 // clicking an episode card opens its details box WITHOUT playing (video paused, nothing loaded) and
 // moves the address to /tv/e/<slug>; Like sets aria-pressed and the like count, Dislike switches,
 // tapping again clears (all saved in the database for this browser's viewer cookie, which is httpOnly
@@ -31,7 +36,7 @@
 // the confirm and unsubscribe pages each show one button, a plain form post (or "didn't work"
 // without a good link), also at /confirm and /unsubscribe on the TV's domain, and are not indexed.
 //
-// CHAT_SHOT_DIR=<dir> also saves pictures: tv-1280.png, tv-390.png, tv-player-1280.png, tv-player-390.png,
+// CHAT_SHOT_DIR=<dir> also saves pictures: tv-1280.png, tv-returning-1280.png, tv-390.png, tv-returning-390.png, tv-player-1280.png, tv-player-390.png,
 // tv-series-1440.png, tv-series-1440-full.png, tv-series-390.png, tv-series-390-full.png,
 // tv-subscribe-1440.png, tv-subscribe-done-1440.png, tv-subscribe-390.png, tv-subscribe-done-390.png,
 // tv-subscribed-note-1440.png, tv-subscribed-note-390.png, tv-confirm-390.png, tv-unsubscribe-390.png.
@@ -93,7 +98,7 @@ const hostGet = (path) =>
   const home = await hostGet('/');
   assert.equal(home.status, 200, 'tv host: / is the TV');
   assert.match(home.body, /aria-label="RBTV, Rob Booker TV home"[^>]*>RB<span[^>]*>TV<\/span>/, 'tv host: / shows the TV header (RBTV logo)');
-  assert.match(home.body, /property="og:image" content="https:\/\/customer-sviw2kuatq9gzfo3\.cloudflarestream\.com\/dabe0c1e515afdfa03151e2473fc4457\/thumbnails\/thumbnail\.jpg\?time=1s&amp;width=1280"/, 'tv host: home share picture is the Episode 4 hero frame (1 s)');
+  assert.match(home.body, /property="og:image" content="https:\/\/customer-sviw2kuatq9gzfo3\.cloudflarestream\.com\/3ae277936540ac10be4281b3c950742f\/thumbnails\/thumbnail\.jpg\?time=3s&amp;width=1280"/, 'tv host: home share picture is the trailer still (3 s)');
   const ep = await hostGet('/e/jacob-little');
   assert.equal(ep.status, 200, 'tv host: /e/<slug> is the episode page');
   assert.match(ep.body, /Jacob Little and the Erie Railroad Short Squeeze \| Rob Booker/, 'tv host: episode title tag');
@@ -220,10 +225,35 @@ const page = await open(1280, 800);
 const res = await page.goto(`${base}/tv`, { waitUntil: 'domcontentloaded' });
 assert.equal(res.status(), 200);
 await hydrated(page);
-assert.equal(await page.$eval('h1', (h) => h.textContent), 'The Company Has No Clothes', 'hero: newest episode');
-// Episode 3's hero still is its 20 s frame (full-frame street scene), not the 704 s card picture.
-assert.match(await page.$eval('section[aria-label="Featured episode"] > img', (i) => i.getAttribute('src')), /dabe0c1e515afdfa03151e2473fc4457\/thumbnails\/thumbnail\.jpg\?time=1s&width=1280$/, 'hero: 1 s still');
-assert.match(await page.$eval('video[data-tv-preview]', (v) => v.getAttribute('poster')), /\?time=1s&width=1280$/, 'hero video poster: 1 s still');
+assert.equal(await page.$eval('h1', (h) => h.textContent), SERIES_TITLE, 'hero: the series, not the newest episode');
+const heroText = await page.$eval('section[aria-label="Featured series"]', (s) => s.innerText);
+for (const text of ['A series by Rob Booker', 'The stock market has always been like this.', 'Season 1: Short Selling', `${SLUGS.length} episodes`, 'Start with Episode 1 · The Man Who Sold Something He Didn’t Have'])
+  assert(heroText.includes(text), `hero: ${text}`);
+for (const later of ['The Man Who Was Asked to Stop', 'The Company Has No Clothes'])
+  assert(!heroText.includes(later), `hero: a later episode (${later}) is not featured`);
+// The hero still is Episode 1's 30 s frame.
+assert.match(await page.$eval('section[aria-label="Featured series"] > img', (i) => i.getAttribute('src')), /3ae277936540ac10be4281b3c950742f\/thumbnails\/thumbnail\.jpg\?time=3s&width=1280$/, 'hero: the trailer still');
+assert.match(await page.$eval('video[data-tv-preview]', (v) => v.getAttribute('poster')), /3ae277936540ac10be4281b3c950742f\/thumbnails\/thumbnail\.jpg\?time=3s&width=1280$/, 'hero video poster: the trailer still');
+assert.equal(await page.$eval('video[data-tv-preview]', (v) => v.loop), true, 'the trailer loops');
+const heroButton = (p) => p.$eval('[data-tv-hero-play]', (b) => [b.textContent.trim(), b.dataset.tvHeroAction, b.dataset.tvHeroEpisode].join('|'));
+assert.equal(await heroButton(page), 'Play Episode 1|start|isaac-le-maire', 'new viewer: Play Episode 1');
+// The series trailer behind the title: loading, muted.
+const TRAILER_MANIFEST = '3ae277936540ac10be4281b3c950742f/manifest/video.m3u8';
+for (let i = 0; i < 100 && !requested.some((u) => u.includes(TRAILER_MANIFEST)); i++) await new Promise((r) => setTimeout(r, 100));
+assert(requested.some((u) => u.includes(TRAILER_MANIFEST)), 'preview: the trailer is loading');
+assert.deepEqual(await page.$$eval('video[data-tv-preview]', (v) => v.map((x) => x.muted)), [true], 'preview: muted');
+const sound = (p) => p.$eval('[data-tv-sound]', (b) => [b.getAttribute('aria-pressed'), b.getAttribute('aria-label')].join('|'));
+assert.equal(await sound(page), 'false|Sound', 'sound button: off by default');
+assert.equal(await page.$eval('[data-tv-preview-toggle]', (b) => b.getAttribute('aria-label')), 'Pause preview');
+await page.click('[data-tv-sound]');
+await page.waitForFunction(() => document.querySelector('[data-tv-sound]')?.getAttribute('aria-pressed') === 'true');
+assert.equal(await sound(page), 'true|Sound', 'sound button: on');
+assert.deepEqual(await page.$$eval('video[data-tv-preview]', (v) => v.map((x) => x.muted)), [false], 'preview: sound on');
+assert.equal(await page.$eval('section[aria-label="Featured series"]', (s) => s.dataset.sound), '1');
+await page.click('[data-tv-sound]');
+await page.waitForFunction(() => document.querySelector('[data-tv-sound]')?.getAttribute('aria-pressed') === 'false');
+assert.equal(await sound(page), 'false|Sound', 'sound button: off again');
+assert.deepEqual(await page.$$eval('video[data-tv-preview]', (v) => v.map((x) => x.muted)), [true], 'preview: muted again');
 assert.match(await page.$eval('a[data-episode="jesse-livermore"] img', (i) => i.getAttribute('src')), /\?time=704s&width=640$/, 'Episode 3 card keeps the 704 s picture');
 await page.waitForFunction(() => document.querySelector('[data-tv-views="isaac-le-maire"]')?.textContent === '1,234 views');
 // The page's first request (the stats) gave this browser its viewer, before any view or like.
@@ -340,12 +370,15 @@ assert.equal(await page.$eval('header [data-tv-logo]', (a) => [a.textContent, a.
   await sp.close();
 }
 
-step('hero Episode info: no autoplay');
-await page.click('[data-tv-hero-info]');
-await detailsOpen(page, 'enron');
-assert.equal((await videoState(page)).paused, true, 'Episode info: no autoplay');
+step('hero Play Episode 1 plays');
+await page.click('[data-tv-hero-play]');
+await detailsOpen(page, 'isaac-le-maire');
+await waitPlaying(page);
+assert.equal(await page.$$eval('video[data-tv-preview]', (v) => v.every((x) => x.paused)), true, 'the preview stops when an episode plays');
 await page.keyboard.press('Escape');
 await page.waitForFunction(() => !document.querySelector('dialog[data-tv-details]')?.open);
+// The player never got past 0 s (the video is held): closing saves no spot and no finish.
+assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter((k) => /^rbtv-(pos|done)-/.test(k))), [], 'a play that never got going saves nothing');
 
 step('chapter card plays');
 await page.click('[data-tv-chapter="jacob-little@234"]');
@@ -445,6 +478,73 @@ await deep.close();
 const missing = await fetch(`${base}/tv/e/not-a-show`);
 assert.equal(missing.status, 404, 'unknown episode is a 404');
 
+step('returning viewer');
+{
+  const ret = await open(1280, 800);
+  // This browser's progress (as the player saves it): set, then load the page fresh.
+  const visit = async (store) => {
+    await ret.evaluate((entries) => {
+      localStorage.clear();
+      for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v);
+    }, store);
+    await ret.goto(`${base}/tv`, { waitUntil: 'domcontentloaded' });
+    await hydrated(ret);
+  };
+  const waitAction = (kind) => ret.waitForFunction((k) => document.querySelector('[data-tv-hero-play]')?.dataset.tvHeroAction === k, {}, kind);
+  const nextLine = () => ret.$eval('[data-tv-hero-next]', (p) => p.textContent);
+  await ret.goto(`${base}/tv`, { waitUntil: 'domcontentloaded' });
+  // Finished Episode 1, stopped Episode 2 at 2:00: resume Episode 2.
+  await visit({ 'rbtv-done-isaac-le-maire': '1', 'rbtv-pos-jacob-little': '120', 'rbtv-last': 'jacob-little' });
+  await waitAction('resume');
+  assert.equal(await heroButton(ret), 'Resume Episode 2|resume|jacob-little', 'returning: resume the last episode');
+  assert.equal(await nextLine(), 'Next up: Episode 2 · The Man They Couldn’t Squeeze · 4:58 left');
+  assert.equal(await ret.$$eval('section[aria-label="Continue watching"] a[data-episode="jacob-little"]', (a) => a.length), 1, 'returning: Continue watching row stays');
+  await noSideways(ret, '1280 returning');
+  await shot(ret, 'tv-returning-1280', { still: true });
+  await ret.click('[data-tv-hero-play]');
+  await detailsOpen(ret, 'jacob-little');
+  await waitPlaying(ret);
+  await ret.keyboard.press('Escape');
+  await ret.waitForFunction(() => !document.querySelector('dialog[data-tv-details]')?.open);
+  // A saved 0 alone is not a finish (older visits saved 0 for plays that never got going).
+  await visit({ 'rbtv-pos-isaac-le-maire': '0', 'rbtv-last': 'isaac-le-maire' });
+  await waitAction('next');
+  assert.equal(await heroButton(ret), 'Play Episode 1|next|isaac-le-maire', 'returning: a saved 0 is not a finish');
+  // Finished Episodes 1 and 2: the first unfinished is Episode 3.
+  await visit({ 'rbtv-done-isaac-le-maire': '1', 'rbtv-pos-isaac-le-maire': '0', 'rbtv-done-jacob-little': '1', 'rbtv-pos-jacob-little': '0', 'rbtv-last': 'jacob-little' });
+  await waitAction('next');
+  assert.equal(await heroButton(ret), 'Play Episode 3|next|jesse-livermore', 'returning: the first episode not finished');
+  assert.equal(await nextLine(), 'Next up: Episode 3 · The Man Who Was Asked to Stop');
+  // Watched only the newest: start at Episode 1.
+  await visit({ 'rbtv-done-jesse-livermore': '1', 'rbtv-last': 'jesse-livermore' });
+  await waitAction('next');
+  assert.equal(await heroButton(ret), 'Play Episode 1|next|isaac-le-maire', 'returning: catch up from Episode 1');
+  // Finished all: watch again from Episode 1 (which forgets the finished marks).
+  await visit({ ...Object.fromEntries(SLUGS.map((slug) => [`rbtv-done-${slug}`, '1'])), 'rbtv-last': SLUGS.at(-1) });
+  await waitAction('again');
+  assert.equal(await heroButton(ret), 'Watch again from Episode 1|again|isaac-le-maire', 'returning: watched them all');
+  assert.equal(await nextLine(), 'You’ve watched every episode.');
+  await ret.click('[data-tv-hero-play]');
+  await detailsOpen(ret, 'isaac-le-maire');
+  assert.equal(await ret.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('rbtv-done-')).length), 0, 'Watch again forgets the finished marks');
+  await ret.keyboard.press('Escape');
+  await ret.evaluate(() => localStorage.clear());
+  await ret.close();
+}
+
+step('reduced motion: the still only');
+{
+  const calm = await open(1280, 800);
+  await calm.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+  await calm.goto(`${base}/tv`, { waitUntil: 'domcontentloaded' });
+  await hydrated(calm);
+  await calm.waitForFunction(() => !document.querySelector('[data-tv-sound]'));
+  assert.equal(await calm.$$eval('[data-tv-preview-toggle]', (b) => b.length), 0, 'reduced motion: no preview buttons');
+  assert.deepEqual(await calm.$$eval('video[data-tv-preview]', (v) => v.map((x) => x.getAttribute('src') || (x.networkState === x.NETWORK_EMPTY ? '' : 'loading'))), [''], 'reduced motion: nothing loads');
+  assert.match(await calm.$eval('section[aria-label="Featured series"] > img', (i) => i.getAttribute('src')), /time=3s&width=1280$/, 'reduced motion: the still');
+  await calm.close();
+}
+
 // ---- Phone ----
 step('phone 390');
 const phone = await open(390, 844);
@@ -452,7 +552,22 @@ await phone.goto(`${base}/tv`, { waitUntil: 'domcontentloaded' });
 await hydrated(phone);
 await phone.waitForFunction(() => document.querySelector('[data-tv-views="isaac-le-maire"]')?.textContent === '1,234 views');
 await noSideways(phone, '390 home');
-await shot(phone, 'tv-390');
+await shot(phone, 'tv-390', { still: true });
+assert.equal(await heroButton(phone), 'Play Episode 1|start|isaac-le-maire', 'phone: Play Episode 1');
+if (shots) {
+  await phone.evaluate(() => {
+    localStorage.setItem('rbtv-done-isaac-le-maire', '1');
+    localStorage.setItem('rbtv-pos-jacob-little', '120');
+    localStorage.setItem('rbtv-last', 'jacob-little');
+  });
+  await phone.reload({ waitUntil: 'domcontentloaded' });
+  await phone.waitForFunction(() => document.querySelector('[data-tv-hero-play]')?.dataset.tvHeroAction === 'resume');
+  await noSideways(phone, '390 returning');
+  await shot(phone, 'tv-returning-390', { still: true });
+  await phone.evaluate(() => localStorage.clear());
+  await phone.reload({ waitUntil: 'domcontentloaded' });
+  await hydrated(phone);
+}
 await phone.click('section[aria-label="Episodes"] a[data-episode="jacob-little"]');
 await detailsOpen(phone, 'jacob-little');
 await phone.waitForFunction(() => document.querySelector('[data-tv-like]')?.getAttribute('aria-pressed') === 'true');
@@ -587,4 +702,4 @@ await tv.close();
 
 await browser.close();
 assert.deepEqual(errors, [], 'no page errors');
-console.log('PASS chat tv home: hero, rows, subscribe button, band and states (mocked), confirm and unsubscribe pages, real view counts, details box without autoplay, Play plays, like/dislike/clear, Series page and links, chapters, deep links, tv host routing and browser, known viewers only, per-address caps, one player per double Play, no sideways scroll at 1280 and 390');
+console.log('PASS chat tv home: series hero (new viewer, returning viewer, sound button, reduced motion), rows, subscribe button, band and states (mocked), confirm and unsubscribe pages, real view counts, details box without autoplay, Play plays, like/dislike/clear, Series page and links, chapters, deep links, tv host routing and browser, known viewers only, per-address caps, one player per double Play, no sideways scroll at 1280 and 390');

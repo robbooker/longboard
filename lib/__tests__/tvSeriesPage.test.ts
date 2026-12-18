@@ -70,7 +70,7 @@ describe("the home page's Series buttons are links to that page", () => {
   it("nav Series, hero Series info: plain links; no series box", () => {
     const markup = renderToStaticMarkup(createElement(TvHome));
     expect(markup).toMatch(/<a href="\/tv\/series"[^>]*data-tv-nav-series[^>]*>Series<\/a>/);
-    expect(markup).toMatch(/<a class="[^"]*" href="\/tv\/series" data-tv-hero-series[^>]*>Series info<\/a>/);
+    expect(markup).toMatch(/<a class="[^"]*" href="\/tv\/series" data-tv-hero-series[^>]*>(<svg.*?<\/svg> )?Series info<\/a>/);
     expect(markup).toMatch(/<a href="\/tv" aria-current="page">Home<\/a>/);
     expect(markup).toMatch(/aria-label="RBTV, Rob Booker TV home"[^>]*>RB<span>TV<\/span><\/a>/);
     expect(markup).not.toContain("data-tv-series-box");
