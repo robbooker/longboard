@@ -437,6 +437,7 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
     stopStream();
     slugRef.current = null;
     setSlug(null);
+    setUpNextBlocked(null);
     setSaved(readProgress());
     setUrl(null);
     playPreview();
