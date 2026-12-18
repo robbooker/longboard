@@ -33,6 +33,11 @@ export type TvEpisode = {
   posterTime: number;
   /** Second of the video used for the home page hero still (and the home page's share picture). */
   heroTime: number;
+  /**
+   * Second the end credits start: the "Up next" card (next episode, with a countdown to the end of
+   * the video) appears here. Null or missing: the card shows for the last 15 seconds.
+   */
+  creditsAtSeconds?: number | null;
   chapters: TvChapter[];
 };
 
@@ -90,6 +95,7 @@ export const TV_EPISODES: readonly TvEpisode[] = [
     streamUid: "a3a31fd2d742e9a5f1448753eef8c231",
     posterTime: 30,
     heroTime: 30,
+    creditsAtSeconds: null,
     chapters: [
       { start: 0, title: "What is short selling" },
       { start: 30, title: "A visit from the notary" },
@@ -119,6 +125,7 @@ export const TV_EPISODES: readonly TvEpisode[] = [
     streamUid: "f2c15746a89053935b7f384e3ea50e99",
     posterTime: 3,
     heroTime: 3,
+    creditsAtSeconds: null,
     chapters: [
       { start: 0, title: "Meet Jacob Little" },
       { start: 41, title: "The Great Bear of Wall Street" },
@@ -159,6 +166,7 @@ export const TV_EPISODES: readonly TvEpisode[] = [
     posterTime: 704,
     // The 704 s frame has a cream side panel; the hero uses the full-frame Lower Broadway 1902 street scene.
     heroTime: 20,
+    creditsAtSeconds: null,
     chapters: [
       { start: 0, title: "The Panic of 1907" },
       { start: 54, title: "The Boy Plunger" },
@@ -192,6 +200,7 @@ export const TV_EPISODES: readonly TvEpisode[] = [
     // The opening shot of the Enron towers at night, before the "Houston, Texas / 2000" label appears.
     posterTime: 1,
     heroTime: 1,
+    creditsAtSeconds: null,
     chapters: [
       { start: 0, title: "The most admired company in America" },
       { start: 46, title: "A question about timing" },
