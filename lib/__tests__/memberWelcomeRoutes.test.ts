@@ -141,7 +141,7 @@ describe("the webhook's welcome", () => {
     expect(m.mem.purchases).toHaveLength(2);
     expect(outbox).toHaveLength(1);
     expect(outbox[0]).toMatchObject({ to: ["bea@example.test"], subject: "Welcome to the Booker Stock Club Inner Circle!", from: "Rob Booker <club@example.test>" });
-    expect(outbox[0].text).toContain("And because you\u2019re in the Inner Circle, you also get:");
+    expect(outbox[0].text).toContain("Here\u2019s what you now have access to as an Inner Circle member:");
     expect(await hasInnerCircle(m.w.store, "bea@example.test")).toBe(true);
     await deliver(event("checkout.session.completed", checkout({ mode: "payment", subscription: null, payment_intent: "pi_test_bea", amount_total: 10000 })));
     expect(outbox).toHaveLength(1);

@@ -171,7 +171,7 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
     expect(mail.html).toContain("I&rsquo;m really happy to have you in the <strong>Booker Stock Club!</strong>");
     expect(mail.html).toContain("<strong>Where to get started</strong>");
     expect(mail.html).toContain("<strong>Here&rsquo;s what&rsquo;s included in your membership:</strong>");
-    expect(mail.html).toContain("<li style=\"margin:0 0 6px\"><strong>The #1 Stock of the Day.</strong> My top stock to watch before the market opens.</li>");
+    expect(mail.html).toContain("<li style=\"margin:0 0 12px\"><strong>The #1 Stock of the Day.</strong> My top stock to watch before the market opens.</li>");
     expect(mail.html).toContain("I love the heck out of you,<br>Rob</p>");
     expect(mail.html).toContain("<em>Your personal sign-in link is valid for seven days and can be used once. You can request a new link if needed.</em>");
     expect(mail.html).toContain('Need a little help? Email <a href="mailto:support@robbooker.com" style="color:#53605a">support@robbooker.com</a>.');
@@ -195,8 +195,8 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
         `Enter the Booker Stock Club: ${LINK}`,
         "Where to get started",
         "I’d start in the Booker Stock Club room. That’s where I’ll be sharing the stocks I’m watching every trading morning.",
-        `Here’s what’s included in your Booker Stock Club membership:\n${clubList}`,
-        `And because you’re in the Inner Circle, you also get:\n${icList}`,
+        `Here’s what you now have access to as an Inner Circle member:\n${icList}`,
+        `And here’s everything included in your Booker Stock Club membership:\n${clubList}`,
         "Your Booker Stock Club membership and Inner Circle upgrade are both one-time payments.",
         "No monthly fees. No annual renewal.",
         "I’m really looking forward to spending some time with you!",
@@ -206,7 +206,10 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
     );
     expect(mail.text).not.toContain("for a dollar");
     expect(mail.html).toContain("I&rsquo;m really happy to have you in the <strong>Booker Stock Club Inner Circle!</strong>");
-    expect(mail.html).toContain("<strong>And because you&rsquo;re in the Inner Circle, you also get:</strong>");
+    expect(mail.html).toContain("<strong>Here&rsquo;s what you now have access to as an Inner Circle member:</strong>");
+    expect(mail.html.indexOf("Integrated Brokerage Trading")).toBeLessThan(mail.html.indexOf("The #1 Stock of the Day"));
+    expect(mail.html).toContain(">Booker Stock Club</p>");
+    expect(mail.html).toContain(">Inner Circle</p>");
     expect(mail.html).toContain("<strong>Monthly Members-Only Q&amp;A.</strong>");
     expect(mail.html).toContain("December 4&ndash;5, 2027");
     expect(mail.html).toMatch(/">You&rsquo;re in! Here&rsquo;s where to get started\./);

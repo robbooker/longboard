@@ -214,7 +214,8 @@ type Block =
 
 type Letter = {
   preheader: string;
-  eyebrow: string;
+  /** The gold "Inner Circle" label under the Booker Stock Club heading (Inner Circle emails). */
+  innerCircle: boolean;
   /** Before the button. */
   top: Block[];
   button: { label: string; textLabel: string; href: string };
@@ -233,6 +234,11 @@ const plainRich = (line: Rich) => line.map((part) => (typeof part === "string" ?
 const ent = (value: string) => escapeHtml(value).replace(/\u2019/g, "&rsquo;").replace(/\u2192/g, "&rarr;").replace(/\u2013/g, "&ndash;");
 const richHtml = (line: Rich) => line.map((part) => (typeof part === "string" ? ent(part) : `<strong>${ent(part.b)}</strong>`)).join("");
 const P = '<p style="margin:0 0 14px;font-size:16px;line-height:1.55">';
+/** Section headings: a little larger, with room above, so the email scans easily (Liz, 12-18). */
+const H = '<p style="margin:24px 0 10px;font-size:18px;line-height:1.35;color:#0f2c22">';
+/** Booker Stock Club forest green and the Inner Circle gold (from the product images). */
+const FOREST = "#0f2c22";
+const GOLD = "#b08d3c";
 
 function blockText(block: Block): string {
   if ("p" in block) return plainRich(block.p);
@@ -244,9 +250,9 @@ function blockText(block: Block): string {
 
 function blockHtml(block: Block): string {
   if ("p" in block) return `${P}${richHtml(block.p)}</p>`;
-  if ("strong" in block) return `${P}<strong>${ent(block.strong)}</strong></p>`;
+  if ("strong" in block) return `${H}<strong>${ent(block.strong)}</strong></p>`;
   if ("list" in block)
-    return `${P}<strong>${ent(block.lead)}</strong></p>\n<ul style="margin:0 0 14px;padding:0 0 0 22px;font-size:16px;line-height:1.55">\n${block.list.map((item) => `<li style="margin:0 0 6px">${richHtml(item)}</li>`).join("\n")}\n</ul>`;
+    return `${H}<strong>${ent(block.lead)}</strong></p>\n<ul style="margin:0 0 18px;padding:0 0 0 22px;font-size:16px;line-height:1.55">\n${block.list.map((item) => `<li style="margin:0 0 12px">${richHtml(item)}</li>`).join("\n")}\n</ul>`;
   if ("link" in block) return `${P}<a href="${escapeHtml(block.href)}" style="color:#9b2c26"><strong>${ent(block.link)}</strong></a></p>`;
   return `${P}${ent(LOVE)}<br>${ent(SIGNATURE)}</p>`;
 }
@@ -270,7 +276,8 @@ function renderLetter(letter: Letter): { text: string; html: string } {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff4e8;padding:32px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fffaf3;border:1px solid #dbc4b4;border-radius:4px">
 <tr><td style="padding:32px 32px 8px;font-family:Georgia,serif;color:#17211f">
-<p style="margin:0 0 18px;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:#9b2c26">${ent(letter.eyebrow)}</p>
+<p style="margin:0 0 ${letter.innerCircle ? "6px" : "22px"};font-size:22px;line-height:1.2;font-weight:700;letter-spacing:0.5px;color:${FOREST}">Booker Stock Club</p>
+${letter.innerCircle ? `<p style="margin:0 0 22px;font-family:Helvetica,Arial,sans-serif;font-size:12px;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:${GOLD}">Inner Circle</p>` : ""}
 ${letter.top.map(blockHtml).join("\n")}
 </td></tr>
 <tr><td style="padding:10px 32px 28px">
@@ -321,7 +328,7 @@ export function welcomeEmail(kind: WelcomeKind, link: string, name: string | nul
   const ic = version === "inner-circle";
   const { text, html } = renderLetter({
     preheader: WELCOME_PREHEADER,
-    eyebrow: ic ? "Booker Stock Club Inner Circle" : "Booker Stock Club",
+    innerCircle: ic,
     top: [
       { p: [helloLine(name)] },
       { p: ["I\u2019m really happy to have you in the ", { b: ic ? "Booker Stock Club Inner Circle!" : "Booker Stock Club!" }] },
@@ -332,8 +339,13 @@ export function welcomeEmail(kind: WelcomeKind, link: string, name: string | nul
     body: [
       { strong: "Where to get started" },
       { p: ["I\u2019d start in the Booker Stock Club room. That\u2019s where I\u2019ll be sharing the stocks I\u2019m watching every trading morning."] },
-      { lead: ic ? "Here\u2019s what\u2019s included in your Booker Stock Club membership:" : "Here\u2019s what\u2019s included in your membership:", list: CLUB_ITEMS },
-      ...(ic ? [{ lead: "And because you\u2019re in the Inner Circle, you also get:", list: INNER_CIRCLE_ITEMS }] : []),
+      // Email 02: the Inner Circle benefits first, so they see what they unlocked (Liz, 12-18).
+      ...(ic
+        ? [
+            { lead: "Here\u2019s what you now have access to as an Inner Circle member:", list: INNER_CIRCLE_ITEMS },
+            { lead: "And here\u2019s everything included in your Booker Stock Club membership:", list: CLUB_ITEMS },
+          ]
+        : [{ lead: "Here\u2019s what\u2019s included in your membership:", list: CLUB_ITEMS }]),
       ...(ic
         ? ["Your Booker Stock Club membership and Inner Circle upgrade are both one-time payments.", "No monthly fees. No annual renewal.", "I\u2019m really looking forward to spending some time with you!"]
         : ["And all of that for a dollar.", "One time. Period.", "I\u2019m looking forward to spending some time with you!"]
@@ -358,7 +370,7 @@ export const UPGRADE_PREHEADER = "I\u2019ve got some more cool stuff for you.";
 export function upgradeEmail(kind: WelcomeKind, link: string, name: string | null): Omit<Mail, "to"> {
   const { text, html } = renderLetter({
     preheader: UPGRADE_PREHEADER,
-    eyebrow: "Booker Stock Club Inner Circle",
+    innerCircle: true,
     top: [
       { p: [helloLine(name)] },
       { p: ["I\u2019m really happy to have you in the ", { b: "Booker Stock Club Inner Circle!" }] },
