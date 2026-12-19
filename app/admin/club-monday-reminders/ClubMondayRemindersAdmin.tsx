@@ -6,12 +6,11 @@ import type { MondayAdminView, MondayEmailView, MondaySessionView } from "@/lib/
 import type { MondayEmailKey } from "@/lib/club/mondayReminders";
 import styles from "./ClubMondayRemindersAdmin.module.css";
 
-type CopyDraft = { subject: string; preview: string; body: string; button: string };
+type CopyDraft = { subject: string; preview: string; body: string; button: string; after: string };
 type Draft = {
   sessionDate: string;
   sessionTime: string;
   dayBefore: { date: string; time: string };
-  morningOf: { date: string; time: string };
   sendTimesTouched: boolean;
   copy: Record<MondayEmailKey, CopyDraft>;
 };
@@ -24,27 +23,27 @@ const addDays = (date: string, days: number) => {
   const t = new Date(Date.UTC(y, m - 1, d + days));
   return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, "0")}-${String(t.getUTCDate()).padStart(2, "0")}`;
 };
-/** The default send times for a session (Eastern wall clock): the day before at 6 PM, and 15 minutes before. */
-function defaultSends(date: string, time: string) {
+/** Reminder 01's default send time (Eastern wall clock): the day before at 6 PM. */
+const defaultDayBefore = (date: string) => ({ dayBefore: { date: addDays(date, -1), time: "18:00" } });
+/** Reminder 02's time: always 15 minutes before the session (Liz, 12-19). */
+function fifteenBefore(time: string) {
   const [h, m] = time.split(":").map(Number);
-  let minutes = h * 60 + m - 15;
-  let day = date;
-  if (minutes < 0) {
-    minutes += 24 * 60;
-    day = addDays(date, -1);
-  }
-  return {
-    dayBefore: { date: addDays(date, -1), time: "18:00" },
-    morningOf: { date: day, time: `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}` },
-  };
+  const minutes = (h * 60 + m - 15 + 24 * 60) % (24 * 60);
+  const hour = Math.floor(minutes / 60);
+  return `${hour % 12 === 0 ? 12 : hour % 12}${minutes % 60 ? `:${String(minutes % 60).padStart(2, "0")}` : ""} ${hour >= 12 ? "PM" : "AM"}`;
 }
 
-const copyDraft = (e: MondayEmailView): CopyDraft => ({ subject: e.template.subject, preview: e.template.preview, body: e.template.paragraphs.join("\n\n"), button: e.template.button });
+const copyDraft = (e: MondayEmailView): CopyDraft => ({
+  subject: e.template.subject,
+  preview: e.template.preview,
+  body: e.template.paragraphs.join("\n\n"),
+  button: e.template.button,
+  after: (e.template.after ?? []).join("\n\n"),
+});
 const draftFor = (s: MondaySessionView): Draft => ({
   sessionDate: s.sessionDate,
   sessionTime: s.sessionTime,
   dayBefore: s.emails[0].sendAt,
-  morningOf: s.emails[1].sendAt,
   sendTimesTouched: false,
   copy: { day_before: copyDraft(s.emails[0]), morning_of: copyDraft(s.emails[1]) },
 });
@@ -89,23 +88,24 @@ export default function ClubMondayRemindersAdmin({ initialView, fontClassName }:
     const copy: Record<string, unknown> = {};
     for (const key of KEYS) {
       const c = draft.copy[key];
-      copy[key] = { subject: c.subject, preview: c.preview, paragraphs: c.body.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean), button: c.button };
+      const lines = (v: string) => v.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+      copy[key] = { subject: c.subject, preview: c.preview, paragraphs: lines(c.body), button: c.button, after: lines(c.after) };
     }
     return {
       action: "change",
       sessionId: s.id,
       version: s.version,
-      change: { sessionDate: draft.sessionDate, sessionTime: draft.sessionTime, dayBefore: draft.dayBefore, morningOf: draft.morningOf, copy },
+      change: { sessionDate: draft.sessionDate, sessionTime: draft.sessionTime, dayBefore: draft.dayBefore, copy },
     };
   }, [draft, s.id, s.version]);
 
   const setSession = (field: "sessionDate" | "sessionTime", value: string) =>
     setDraft((d) => {
       const next = { ...d, [field]: value };
-      if (!d.sendTimesTouched && next.sessionDate && next.sessionTime) Object.assign(next, defaultSends(next.sessionDate, next.sessionTime));
+      if (!d.sendTimesTouched && next.sessionDate) Object.assign(next, defaultDayBefore(next.sessionDate));
       return next;
     });
-  const setSend = (which: "dayBefore" | "morningOf", field: "date" | "time", value: string) => setDraft((d) => ({ ...d, sendTimesTouched: true, [which]: { ...d[which], [field]: value } }));
+  const setSend = (field: "date" | "time", value: string) => setDraft((d) => ({ ...d, sendTimesTouched: true, dayBefore: { ...d.dayBefore, [field]: value } }));
   const setCopy = (key: MondayEmailKey, field: keyof CopyDraft, value: string) => setDraft((d) => ({ ...d, copy: { ...d.copy, [key]: { ...d.copy[key], [field]: value } } }));
 
   return (
@@ -208,14 +208,16 @@ export default function ClubMondayRemindersAdmin({ initialView, fontClassName }:
             </fieldset>
             <fieldset>
               <legend>Send times (Eastern)</legend>
-              {(["dayBefore", "morningOf"] as const).map((which, i) => (
-                <div className={styles.row} key={which}>
-                  <span>{SHORT[KEYS[i]]}</span>
-                  <input type="date" aria-label={`${SHORT[KEYS[i]]} date`} value={draft[which].date} onChange={(e) => setSend(which, "date", e.target.value)} required />
-                  <input type="time" aria-label={`${SHORT[KEYS[i]]} time`} data-testid={`monday-send-${which}`} value={draft[which].time} onChange={(e) => setSend(which, "time", e.target.value)} required />
-                </div>
-              ))}
-              <p className={styles.hint}>These follow the session (the day before at 6 PM, and 15 minutes before) until you change them.</p>
+              <div className={styles.row}>
+                <span>{SHORT.day_before}</span>
+                <input type="date" aria-label={`${SHORT.day_before} date`} value={draft.dayBefore.date} onChange={(e) => setSend("date", e.target.value)} required />
+                <input type="time" aria-label={`${SHORT.day_before} time`} data-testid="monday-send-dayBefore" value={draft.dayBefore.time} onChange={(e) => setSend("time", e.target.value)} required />
+              </div>
+              <div className={styles.row}>
+                <span>{SHORT.morning_of}</span>
+                <span data-testid="monday-send-morningOf">{draft.sessionTime ? `${fifteenBefore(draft.sessionTime)}, 15 minutes before the session` : "15 minutes before the session"}</span>
+              </div>
+              <p className={styles.hint}>Reminder 01 follows the session (the day before at 6 PM) until you change it. Reminder 02 always goes 15 minutes before the session.</p>
             </fieldset>
             {KEYS.map((key, i) => (
               <fieldset key={key}>
@@ -232,6 +234,10 @@ export default function ClubMondayRemindersAdmin({ initialView, fontClassName }:
                 </label>
                 <label>
                   Button <input value={draft.copy[key].button} onChange={(e) => setCopy(key, "button", e.target.value)} required />
+                </label>
+                <label>
+                  After the button (optional)
+                  <textarea rows={2} value={draft.copy[key].after} onChange={(e) => setCopy(key, "after", e.target.value)} />
                 </label>
               </fieldset>
             ))}

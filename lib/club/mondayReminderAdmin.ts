@@ -147,7 +147,7 @@ export const ACTION_ERROR_TEXT: Record<MondayActionError | "not_found" | "invali
   already_approved: "Already approved.",
   invalid_date: "Pick a session date within the same week.",
   invalid_time: "Pick a session time.",
-  invalid_send_times: "Reminder 01 must go before Reminder 02, and Reminder 02 before the session starts.",
+  invalid_send_times: "Reminder 01 must go before Reminder 02 (15 minutes before the session) and no more than a week before the session.",
   invalid_copy: "Every email needs a subject, preview, at least one paragraph and button words (one line each).",
   no_change: "Nothing changed.",
   not_found: "That session wasn’t found.",
@@ -177,16 +177,12 @@ export function parseMondayAction(body: unknown): MondayAdminAction | null {
     if (!validTime(c.sessionTime)) return null;
     input.sessionTime = c.sessionTime;
   }
-  for (const [field, target] of [["dayBefore", "dayBeforeAt"], ["morningOf", "morningOfAt"]] as const) {
-    const v = c[field];
-    if (v === undefined) continue;
-    if (v === null) {
-      input[target] = null;
-      continue;
-    }
-    const at = v as Record<string, unknown>;
+  // Reminder 01's send time only: Reminder 02 always goes 15 minutes before the start.
+  if (c.dayBefore === null) input.dayBeforeAt = null;
+  else if (c.dayBefore !== undefined) {
+    const at = c.dayBefore as Record<string, unknown>;
     if (!validDate(at.date) || !validTime(at.time)) return null;
-    input[target] = easternToIso(at.date, at.time);
+    input.dayBeforeAt = easternToIso(at.date, at.time);
   }
   if (c.copy && typeof c.copy === "object") {
     input.copy = {};

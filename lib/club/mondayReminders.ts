@@ -39,26 +39,39 @@ export const MONDAY_ADMIN_PATH = "/admin/club-monday-reminders";
 export const MONDAY_MAIL_TAG: Record<MondayEmailKey, string> = { day_before: "club-monday-day-before", morning_of: "club-monday-morning-of" };
 export const MONDAY_EMAIL_LABEL: Record<MondayEmailKey, string> = { day_before: "Weekly Reminder 01 — Day Before", morning_of: "Weekly Reminder 02 — Morning Of" };
 
-/** One email's words. Placeholders fill in from the session: {day}, {time}, {when}, {countdown}. */
-export type MondayCopy = { subject: string; preview: string; paragraphs: string[]; button: string };
+/**
+ * One email's words: paragraphs before the button, the button, and any lines after it (before the
+ * sign-off). Placeholders fill in from the session: {day}, {time}, {when}, {countdown}.
+ */
+export type MondayCopy = { subject: string; preview: string; paragraphs: string[]; button: string; after?: string[] };
 export type MondayCopyOverrides = Partial<Record<MondayEmailKey, MondayCopy>>;
 
 /**
- * Liz's standing templates (12-16 22:02), word for word once filled in for the default session:
- * {day} Monday, {time} 8 AM, {when} tomorrow, {countdown} 15 minutes. Typographic apostrophes and
- * arrow, as in the other finalized emails.
+ * Liz's standing templates (revised 12-19), word for word once filled in for the default session:
+ * {when} tomorrow, {time} 8 AM, {countdown} 15 minutes. Typographic apostrophes and arrow, as in
+ * the other finalized emails.
  */
 export const MONDAY_DEFAULT_COPY: Record<MondayEmailKey, MondayCopy> = {
   day_before: {
-    subject: "Let’s spend {day} morning together.",
-    preview: "I’ll be live before the market opens.",
-    paragraphs: ["I’d love to spend a little time with you before the stock market opens {when}.", "I’ll be live at {time} Eastern.", "See you there!"],
-    button: "Join me live →",
+    subject: "Before the opening bell {when}.",
+    preview: "Let’s get a head start on the trading week.",
+    paragraphs: [
+      "Let’s get a little head start on the trading week {when}.",
+      "I’ll show you the stocks I’m watching, why I’m watching them, and what I’d want to see before taking a trade.",
+      "I’ll be live in the Booker Stock Club room {when} at {time} Eastern.",
+    ],
+    button: "Open the Booker Stock Club →",
+    after: ["See you in the morning!"],
   },
   morning_of: {
-    subject: "Good morning!",
-    preview: "I’ll be live in {countdown}.",
-    paragraphs: ["I’m getting ready to look at some stocks, and I’d love for you to join me.", "I’ll be live in {countdown}."],
+    subject: "I’ll be live in {countdown}!",
+    preview: "Let’s get ready for the trading week.",
+    paragraphs: [
+      "Good morning!",
+      "Before the stock market opens, let’s take a look at what’s moving, what I’m watching, and why.",
+      "I’ll be live in the Booker Stock Club room at {time} Eastern.",
+      "Come on in!",
+    ],
     button: "Join me live →",
   },
 };
@@ -210,7 +223,13 @@ export function templateFor(s: Pick<MondaySession, "copy">, key: MondayEmailKey)
 export function filledCopy(s: Pick<MondaySession, "copy" | "session_date" | "session_time" | "day_before_at" | "morning_of_at">, key: MondayEmailKey): MondayCopy {
   const t = templateFor(s, key);
   const ctx = copyContext(s, key);
-  return { subject: fillPlaceholders(t.subject, ctx), preview: fillPlaceholders(t.preview, ctx), paragraphs: t.paragraphs.map((p) => fillPlaceholders(p, ctx)), button: fillPlaceholders(t.button, ctx) };
+  return {
+    subject: fillPlaceholders(t.subject, ctx),
+    preview: fillPlaceholders(t.preview, ctx),
+    paragraphs: t.paragraphs.map((p) => fillPlaceholders(p, ctx)),
+    button: fillPlaceholders(t.button, ctx),
+    ...(t.after?.length ? { after: t.after.map((p) => fillPlaceholders(p, ctx)) } : {}),
+  };
 }
 
 export function validCopy(value: unknown): value is MondayCopy {
@@ -224,7 +243,8 @@ export function validCopy(value: unknown): value is MondayCopy {
     Array.isArray(c.paragraphs) &&
     c.paragraphs.length >= 1 &&
     c.paragraphs.length <= 12 &&
-    c.paragraphs.every((p) => typeof p === "string" && p.trim().length > 0 && p.length <= 1000)
+    c.paragraphs.every((p) => typeof p === "string" && p.trim().length > 0 && p.length <= 1000) &&
+    (c.after === undefined || (Array.isArray(c.after) && c.after.length <= 6 && c.after.every((p) => typeof p === "string" && p.trim().length > 0 && p.length <= 1000)))
   );
 }
 
@@ -232,12 +252,15 @@ export function validCopy(value: unknown): value is MondayCopy {
 export function normalizeCopy(value: unknown): MondayCopy | null {
   if (!value || typeof value !== "object") return null;
   const c = value as Record<string, unknown>;
-  const paragraphs = Array.isArray(c.paragraphs) ? c.paragraphs : typeof c.body === "string" ? c.body.split(/\n\s*\n/) : [];
-  const copy = {
+  const lines = (v: unknown) =>
+    (Array.isArray(v) ? v : typeof v === "string" ? v.split(/\n\s*\n/) : []).map((p) => (typeof p === "string" ? p.replace(/\s*\n\s*/g, " ").trim() : "")).filter(Boolean);
+  const after = lines(c.after);
+  const copy: MondayCopy = {
     subject: typeof c.subject === "string" ? c.subject.trim() : "",
     preview: typeof c.preview === "string" ? c.preview.trim() : "",
+    paragraphs: lines(c.paragraphs ?? c.body),
     button: typeof c.button === "string" ? c.button.trim() : "",
-    paragraphs: paragraphs.map((p) => (typeof p === "string" ? p.replace(/\s*\n\s*/g, " ").trim() : "")).filter(Boolean),
+    ...(after.length ? { after } : {}),
   };
   return validCopy(copy) ? copy : null;
 }
@@ -247,9 +270,13 @@ export function copyWarnings(s: Pick<MondaySession, "copy" | "session_date" | "s
   const warnings: string[] = [];
   const start = sessionStart(s);
   const { hour, minute } = parseTimeParts(s.session_time);
-  if (hour * 60 + minute >= 9 * 60 + 30 && filledCopy(s, "day_before").paragraphs.some((p) => /before the stock market opens/i.test(p)))
-    warnings.push("The session starts at or after 9:30 AM, but Reminder 01 says “before the stock market opens”.");
-  if (hour >= 12 && /morning/i.test(filledCopy(s, "day_before").subject)) warnings.push("The session is in the afternoon, but Reminder 01’s subject says “morning”.");
+  const words = MONDAY_EMAIL_KEYS.map((key) => {
+    const c = filledCopy(s, key);
+    return [c.subject, c.preview, ...c.paragraphs, ...(c.after ?? [])].join("\n");
+  }).join("\n");
+  if (hour * 60 + minute >= 9 * 60 + 30 && /before the stock market opens|opening bell/i.test(words))
+    warnings.push("The session starts at or after 9:30 AM, but the emails mention the market opening (“before the stock market opens”, “opening bell”).");
+  if (hour >= 12 && /morning/i.test(words)) warnings.push("The session is in the afternoon, but the emails say “morning”.");
   if (weekdayName(s.session_date) !== "Monday") warnings.push(`The session is on a ${weekdayName(s.session_date)}: check that the copy doesn’t mention Monday.`);
   if (Date.parse(s.morning_of_at) >= start.getTime()) warnings.push("Reminder 02 is set to go at or after the session starts.");
   if (Date.parse(s.day_before_at) >= Date.parse(s.morning_of_at)) warnings.push("Reminder 01 is set to go after Reminder 02.");
@@ -313,17 +340,17 @@ export function skip(s: MondaySession, seenVersion: number, by: string, now: Dat
 export type MondayChangeInput = {
   sessionDate?: string;
   sessionTime?: string;
-  /** Send times; left out, they follow the session (the defaults). */
+  /** Reminder 01's send time; left out, it follows the session (the day before at 6 PM). Reminder 02 always goes 15 minutes before the start (Liz, 12-19). */
   dayBeforeAt?: string | null;
-  morningOfAt?: string | null;
   /** Edited copy per email; null puts Liz's standing template back. */
   copy?: Partial<Record<MondayEmailKey, MondayCopy | null>>;
 };
 
 /**
- * A change (date, time, send times or copy). Always needs approval again: status 'waiting',
- * version + 1. A skipped week can be brought back the same way. A new session time without new
- * send times moves both send times with it (Liz: "the delivery times should adjust accordingly").
+ * A change (date, time, Reminder 01's send time or copy). Always needs approval again: status
+ * 'waiting', version + 1. A skipped week can be brought back the same way. A new session time
+ * without a new send time moves Reminder 01 with it; Reminder 02 always goes 15 minutes before the
+ * confirmed start (Liz, 12-19).
  */
 export function change(s: MondaySession, seenVersion: number, input: MondayChangeInput, by: string, now: Date): MondayActionResult {
   if (seenVersion !== s.version) return { ok: false, error: "stale" };
@@ -343,7 +370,7 @@ export function change(s: MondaySession, seenVersion: number, input: MondayChang
     return Number.isFinite(ms) ? new Date(ms).toISOString() : "";
   };
   const dayBeforeAt = pick(input.dayBeforeAt, s.day_before_at, defaults.day_before_at);
-  const morningOfAt = pick(input.morningOfAt, s.morning_of_at, defaults.morning_of_at);
+  const morningOfAt = defaults.morning_of_at;
   const startMs = localWallTimeToUtc(sessionDate, sessionTime, MONDAY_TZ).getTime();
   if (!dayBeforeAt || !morningOfAt || Date.parse(dayBeforeAt) >= Date.parse(morningOfAt) || Date.parse(morningOfAt) >= startMs || startMs - Date.parse(dayBeforeAt) > 7 * 24 * 3600_000)
     return { ok: false, error: "invalid_send_times" };
@@ -418,9 +445,11 @@ export function buildMondayEmail(s: Pick<MondaySession, "copy" | "session_date" 
   const c = filledCopy(s, key);
   const link = opts.link;
   const fallback = "If the button doesn’t work, copy this address into your browser:";
+  const after = c.after ?? [];
   const text = [
     ...c.paragraphs,
     `${c.button.replace(/\s*→$/, "")}: ${link}`,
+    ...after,
     `${LOVE}\n\n${SIGNATURE}`,
     "---",
     ...(opts.oneTap ? [LINK_NOTE] : []),
@@ -442,7 +471,7 @@ ${c.paragraphs.map((p) => `${P}${ent(p)}</p>`).join("\n")}
 <a href="${escapeHtml(link)}" style="display:inline-block;background:${BURGUNDY};color:#ffffff;font-family:Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;text-decoration:none;padding:14px 26px;border-radius:8px">${ent(c.button)}</a>
 </td></tr>
 <tr><td style="padding:0 32px 14px;font-family:Georgia,serif;color:#17211f">
-${P}${ent(LOVE)}<br><br>${ent(SIGNATURE)}</p>
+${after.map((p) => `${P}${ent(p)}</p>`).join("\n")}${after.length ? "\n" : ""}${P}${ent(LOVE)}<br><br>${ent(SIGNATURE)}</p>
 </td></tr>
 <tr><td style="padding:0 32px 28px;font-family:Helvetica,Arial,sans-serif;font-size:13px;line-height:1.5;color:#53605a">
 <hr style="border:none;border-top:1px solid #dbc4b4;margin:0 0 18px">

@@ -5,8 +5,9 @@
 // Verifies:
 //  1. A non-admin is sent away from /admin/club-monday-reminders and refused by its API.
 //  2. Admin Alice sees the next session (Monday 8 AM Eastern, Booker Stock Club room), "Waiting
-//     for approval", the switch-off note, the audience count (active club members only, without a
-//     refunded or opted-out one), and both email previews with Liz's subjects and send times.
+//     for approval", the switch-off note, the audience count (active club and Inner Circle members,
+//     without a refunded, test-mode or opted-out one), and both email previews with Liz's revised
+//     subjects and send times.
 //  3. Approve: "Approved", approved by her. Change the time to 9:00: both send times move (Sunday
 //     6 PM stays, Monday 8:45 AM), the copy says 9 AM, and it is waiting for approval again with the
 //     "changed since it was approved" line. Approve again. Skip (confirm): "Skipped", Approve off.
@@ -39,14 +40,17 @@ await sql(`update profiles set role = 'user' where email = 'bob@example.test'`);
 await sql(`delete from club_monday_sessions`);
 const member = async (email, extra = {}) => {
   const person = (await sql(`insert into member_people (email, promo_opted_out_at) values ($1, $2) returning id`, [email, extra.optedOut ? new Date().toISOString() : null]))[0].id;
-  const purchase = (await sql(`insert into member_purchases (person_id, product_key, kind, status, livemode, refunded) values ($1, 'booker-stock-club', 'one_time', $2, true, $3) returning id`, [person, extra.refunded ? 'refunded' : 'paid', extra.refunded ?? false]))[0].id;
-  await sql(`insert into member_entitlements (person_id, entitlement_key, product_key, purchase_id, granted_by) values ($1, 'club-room', 'booker-stock-club', $2, 'stripe')`, [person, purchase]);
+  const product = extra.innerCircleOnly ? 'bsc-inner-circle' : 'booker-stock-club';
+  const purchase = (await sql(`insert into member_purchases (person_id, product_key, kind, status, livemode, refunded) values ($1, $2, 'one_time', $3, $4, $5) returning id`, [person, product, extra.refunded ? 'refunded' : 'paid', !extra.testMode, extra.refunded ?? false]))[0].id;
+  await sql(`insert into member_entitlements (person_id, entitlement_key, product_key, purchase_id, granted_by) values ($1, $2, $3, $4, 'stripe')`, [person, extra.innerCircleOnly ? 'bsc-inner-circle' : 'club-room', product, purchase]);
   return person;
 };
 const ann = await member('ann.member@example.test');
 await member('cal.member@example.test');
 await member('refunded.member@example.test', { refunded: true });
 await member('optout.member@example.test', { optedOut: true });
+await member('ic.member@example.test', { innerCircleOnly: true });
+await member('testmode.member@example.test', { testMode: true });
 
 const browser = await puppeteer.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
 const errors = [];
@@ -86,13 +90,14 @@ try {
   assert.equal(await statusOf(page), 'Waiting for approval');
   assert.match(await text(page, '[data-testid="monday-session"]'), /Booker Stock Club room/);
   assert.match(await text(page, '[data-testid="monday-switch-off"]'), /Sending is switched off/);
-  assert.match(await text(page, 'header'), /\(2 today\)/, 'audience: the two active members only');
-  assert.equal(await text(page, '[data-testid="monday-preview-subject-day_before"]'), 'Let’s spend Monday morning together.');
-  assert.equal(await text(page, '[data-testid="monday-preview-subject-morning_of"]'), 'Good morning!');
+  assert.match(await text(page, 'header'), /\(3 today\)/, 'audience: the two club members and the Inner Circle member');
+  assert.equal(await text(page, '[data-testid="monday-preview-subject-day_before"]'), 'Before the opening bell tomorrow.');
+  assert.equal(await text(page, '[data-testid="monday-preview-subject-morning_of"]'), 'I\u2019ll be live in 15 minutes!');
   assert.match(await text(page, '[data-testid="monday-email-day_before"]'), /Sunday, [A-Z][a-z]+ \d{1,2}, 6 PM Eastern/);
   assert.match(await text(page, '[data-testid="monday-email-morning_of"]'), /Monday, [A-Z][a-z]+ \d{1,2}, 7:45 AM Eastern/);
   const frameHtml = await page.$eval('[data-testid="monday-email-day_before"] iframe', (f) => f.getAttribute('srcdoc'));
-  assert.match(frameHtml, /I&rsquo;ll be live at 8 AM Eastern\./);
+  assert.match(frameHtml, /I&rsquo;ll be live in the Booker Stock Club room tomorrow at 8 AM Eastern\./);
+  assert.match(frameHtml, /Open the Booker Stock Club &rarr;[\s\S]*See you in the morning![\s\S]*I love the heck out of you,<br><br>Rob/);
   assert.match(frameHtml, />Booker Stock Club<\/p>/);
   if (shots) await page.screenshot({ path: join(shots, 'monday-reminders-waiting-1280.png'), fullPage: true });
 
@@ -107,14 +112,15 @@ try {
     set.call(el, '09:00');
     el.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  assert.equal(await page.$eval('[data-testid="monday-send-morningOf"]', (el) => el.value), '08:45', 'Reminder 02 follows the new time');
+  assert.match(await text(page, '[data-testid="monday-send-morningOf"]'), /^8:45 AM, 15 minutes before the session$/, 'Reminder 02 follows the new time');
   await page.click('[data-testid="monday-save"]');
   await waitStatus(page, 'Waiting for approval');
   assert.match(await text(page, '[data-testid="monday-session-label"]'), /at 9 AM Eastern$/);
   assert.match(await text(page, '[data-testid="monday-session"]'), /Changed since it was approved: please approve again/);
   assert.match(await text(page, '[data-testid="monday-email-morning_of"]'), /Monday, [A-Z][a-z]+ \d{1,2}, 8:45 AM Eastern/);
   assert.match(await text(page, '[data-testid="monday-email-day_before"]'), /Sunday, [A-Z][a-z]+ \d{1,2}, 6 PM Eastern/);
-  assert.match(await page.$eval('[data-testid="monday-email-day_before"] iframe', (f) => f.getAttribute('srcdoc')), /I&rsquo;ll be live at 9 AM Eastern\./);
+  assert.match(await page.$eval('[data-testid="monday-email-day_before"] iframe', (f) => f.getAttribute('srcdoc')), /room tomorrow at 9 AM Eastern\./);
+  assert.match(await page.$eval('[data-testid="monday-email-morning_of"] iframe', (f) => f.getAttribute('srcdoc')), /room at 9 AM Eastern\./);
   assert.equal(await page.$('[data-testid="monday-warnings"]'), null, 'no copy warning at 9 AM (before the open)');
   if (shots) await page.screenshot({ path: join(shots, 'monday-reminders-changed-1280.png'), fullPage: true });
   await page.click('[data-testid="monday-approve"]');

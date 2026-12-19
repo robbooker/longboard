@@ -153,15 +153,28 @@ describe("Liz's copy and the schedule", () => {
 
   it("the default session's emails are Liz's words exactly", () => {
     const straight = (s: string) => s.replace(/’/g, "'");
+    // Liz's revised copy (12-19).
     const one = filledCopy(dec21, "day_before");
-    expect(straight(one.subject)).toBe("Let's spend Monday morning together.");
-    expect(straight(one.preview)).toBe("I'll be live before the market opens.");
-    expect(one.paragraphs.map(straight)).toEqual(["I'd love to spend a little time with you before the stock market opens tomorrow.", "I'll be live at 8 AM Eastern.", "See you there!"]);
-    expect(one.button).toBe("Join me live →");
+    expect(one.subject).toBe("Before the opening bell tomorrow.");
+    expect(straight(one.preview)).toBe("Let's get a head start on the trading week.");
+    expect(one.paragraphs.map(straight)).toEqual([
+      "Let's get a little head start on the trading week tomorrow.",
+      "I'll show you the stocks I'm watching, why I'm watching them, and what I'd want to see before taking a trade.",
+      "I'll be live in the Booker Stock Club room tomorrow at 8 AM Eastern.",
+    ]);
+    expect(one.button).toBe("Open the Booker Stock Club →");
+    expect(one.after).toEqual(["See you in the morning!"]);
     const two = filledCopy(dec21, "morning_of");
-    expect(two.subject).toBe("Good morning!");
-    expect(straight(two.preview)).toBe("I'll be live in 15 minutes.");
-    expect(two.paragraphs.map(straight)).toEqual(["I'm getting ready to look at some stocks, and I'd love for you to join me.", "I'll be live in 15 minutes."]);
+    expect(two.subject).toBe("I’ll be live in 15 minutes!");
+    expect(straight(two.preview)).toBe("Let's get ready for the trading week.");
+    expect(two.paragraphs.map(straight)).toEqual([
+      "Good morning!",
+      "Before the stock market opens, let's take a look at what's moving, what I'm watching, and why.",
+      "I'll be live in the Booker Stock Club room at 8 AM Eastern.",
+      "Come on in!",
+    ]);
+    expect(two.button).toBe("Join me live →");
+    expect(two.after).toBeUndefined();
     expect(copyWarnings(dec21)).toEqual([]);
   });
 
@@ -169,14 +182,19 @@ describe("Liz's copy and the schedule", () => {
     const link = mondayClickUrl("https://chat.example.test", "11111111-1111-4111-8111-111111111111", "a".repeat(43));
     const mail = buildMondayEmail(dec21, "day_before", { link, oneTap: true, unsubscribeOneClickUrl: "https://chat.example.test/u" });
     expect(mail.fromName).toBe("Booker Stock Club");
-    expect(mail.subject).toBe("Let’s spend Monday morning together.");
+    expect(mail.subject).toBe("Before the opening bell tomorrow.");
     expect(mail.html).toContain(">Booker Stock Club</p>");
     expect(mail.html).not.toMatch(/See you Monday morning!|Live in 15 minutes\./);
+    // The order: Rob's lines, the button, "See you in the morning!", then the sign-off.
+    const order = ["tomorrow at 8 AM Eastern.", "Open the Booker Stock Club &rarr;", "See you in the morning!", "I love the heck out of you,<br><br>Rob", "If the button doesn&rsquo;t work"].map((t) => mail.html.indexOf(t));
+    expect(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1]))).toBe(true);
+    expect(mail.text.indexOf("See you in the morning!")).toBeGreaterThan(mail.text.indexOf("Open the Booker Stock Club: "));
+    expect(mail.html).toContain("Trading involves substantial risk of loss");
     expect(mail.html).toContain(`href="${link.replace(/&/g, "&amp;")}"`);
     expect(link).toBe(`https://chat.example.test/api/club/monday-reminders/click?c=11111111-1111-4111-8111-111111111111&t=${"a".repeat(43)}`);
-    expect(mail.html).toContain("Join me live &rarr;");
+    expect(buildMondayEmail(dec21, "morning_of", { link }).html).toContain("Join me live &rarr;");
     expect(mail.html).toContain("I love the heck out of you,<br><br>Rob");
-    expect(mail.text).toContain("I’ll be live at 8 AM Eastern.");
+    expect(mail.text).toContain("I’ll be live in the Booker Stock Club room tomorrow at 8 AM Eastern.");
     expect(mail.text).toContain("support@robbooker.com");
     expect(mail.headers).toEqual({ "List-Unsubscribe": "<https://chat.example.test/u>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" });
     expect(mail.tag).toBe("club-monday-day-before");
@@ -278,8 +296,9 @@ describe("changes and re-approval", () => {
     if (!r.ok) return;
     expect(r.patch).toMatchObject({ status: "waiting", version: 2, approved_version: null, morning_of_at: "2026-12-21T13:45:00.000Z", day_before_at: ET_SUN_6PM });
     const moved = { ...s, ...r.patch } as MondaySession;
-    expect(filledCopy(moved, "day_before").paragraphs[1]).toBe("I’ll be live at 9 AM Eastern.");
-    expect(filledCopy(moved, "morning_of").paragraphs[1]).toBe("I’ll be live in 15 minutes.");
+    expect(filledCopy(moved, "day_before").paragraphs[2]).toBe("I’ll be live in the Booker Stock Club room tomorrow at 9 AM Eastern.");
+    expect(filledCopy(moved, "morning_of").paragraphs[2]).toBe("I’ll be live in the Booker Stock Club room at 9 AM Eastern.");
+    expect(filledCopy(moved, "morning_of").subject).toBe("I’ll be live in 15 minutes!");
   });
 
   it("a new day changes the subject's weekday and moves Reminder 01 to the evening before", async () => {
@@ -290,20 +309,26 @@ describe("changes and re-approval", () => {
     const moved = { ...s, ...r.patch } as MondaySession;
     expect(moved.day_before_at).toBe("2026-12-21T23:00:00.000Z");
     expect(moved.morning_of_at).toBe("2026-12-22T13:15:00.000Z");
-    expect(filledCopy(moved, "day_before").subject).toBe("Let’s spend Tuesday morning together.");
-    expect(filledCopy(moved, "day_before").paragraphs[1]).toBe("I’ll be live at 8:30 AM Eastern.");
+    expect(filledCopy(moved, "day_before").subject).toBe("Before the opening bell tomorrow.");
+    expect(filledCopy(moved, "day_before").paragraphs[2]).toBe("I’ll be live in the Booker Stock Club room tomorrow at 8:30 AM Eastern.");
     expect(copyWarnings(moved)).toEqual([expect.stringContaining("Tuesday")]);
   });
 
-  it("send times Liz sets herself: the countdown and 'tomorrow' follow them", async () => {
+  it("Reminder 01's time Liz sets herself: 'tomorrow' follows it; Reminder 02 always goes 15 minutes before the start", async () => {
     const h = harness();
     const s = await weekRow(h);
-    const r = change(s, s.version, { dayBeforeAt: "2026-12-21T11:00:00Z", morningOfAt: "2026-12-21T12:30:00Z" }, "liz", h.now());
+    const r = change(s, s.version, { dayBeforeAt: "2026-12-21T11:00:00Z" }, "liz", h.now());
     if (!r.ok) throw new Error(r.error);
     const moved = { ...s, ...r.patch } as MondaySession;
-    expect(filledCopy(moved, "morning_of").paragraphs[1]).toBe("I’ll be live in 30 minutes.");
-    expect(filledCopy(moved, "day_before").paragraphs[0]).toContain("opens today.");
-    expect(change(s, s.version, { morningOfAt: "2026-12-21T13:30:00Z" }, "liz", h.now())).toEqual({ ok: false, error: "invalid_send_times" });
+    expect(moved.morning_of_at).toBe(ET_MON_745);
+    expect(filledCopy(moved, "day_before").subject).toBe("Before the opening bell today.");
+    expect(filledCopy(moved, "day_before").paragraphs[2]).toBe("I’ll be live in the Booker Stock Club room today at 8 AM Eastern.");
+    expect(filledCopy(moved, "morning_of").subject).toBe("I’ll be live in 15 minutes!");
+    // A Reminder 02 time can't be set: a 10:30 session sends it at 10:15.
+    const later = change(s, s.version, { sessionTime: "10:30", morningOfAt: "2026-12-21T12:30:00Z" } as never, "liz", h.now());
+    if (!later.ok) throw new Error(later.error);
+    expect(later.patch.morning_of_at).toBe("2026-12-21T15:15:00.000Z");
+    expect(change(s, s.version, { dayBeforeAt: "2026-12-21T12:50:00Z" }, "liz", h.now())).toEqual({ ok: false, error: "invalid_send_times" });
     expect(change(s, s.version, { sessionDate: "2027-01-05" }, "liz", h.now())).toEqual({ ok: false, error: "invalid_date" });
   });
 
@@ -339,7 +364,7 @@ describe("changes and re-approval", () => {
     await act(h, (s) => approve(s, s.version, "liz", h.now()));
     await h.run();
     expect(h.mails).toHaveLength(6);
-    expect(h.mails.slice(3).every((m) => m.tag === "club-monday-morning-of" && m.text.includes("live in 15 minutes"))).toBe(true);
+    expect(h.mails.slice(3).every((m) => m.tag === "club-monday-morning-of" && m.subject === "I’ll be live in 15 minutes!" && m.text.includes("room at 8:30 AM Eastern."))).toBe(true);
     // Reminder 01 is not sent again after re-approval.
     expect(h.mails.filter((m) => m.tag === "club-monday-day-before")).toHaveLength(3);
   });
@@ -485,13 +510,15 @@ describe("the admin page's data and actions", () => {
       ["day_before", "Sunday, December 20, 6 PM Eastern"],
       ["morning_of", "Monday, December 21, 7:45 AM Eastern"],
     ]);
-    const parsed = parseMondayAction({ action: "change", sessionId: view.next.id, version: 1, change: { sessionTime: "09:00", dayBefore: null, morningOf: { date: "2026-12-21", time: "08:30" } } });
-    expect(parsed).toMatchObject({ action: "change", change: { sessionTime: "09:00", dayBeforeAt: null, morningOfAt: "2026-12-21T13:30:00.000Z" } });
+    const parsed = parseMondayAction({ action: "change", sessionId: view.next.id, version: 1, change: { sessionTime: "09:00", dayBefore: { date: "2026-12-20", time: "19:00" } } });
+    expect(parsed).toEqual({ action: "change", sessionId: view.next.id, version: 1, change: { sessionTime: "09:00", dayBeforeAt: "2026-12-21T00:00:00.000Z" } });
     expect(await applyMondayAction(h.store, parsed as never, "liz@example.test", h.now())).toMatchObject({ ok: true });
     const after = await loadMondayAdminView(h.store, h.now());
     expect(after.next).toMatchObject({ version: 2, displayStatus: "Waiting for approval", sessionLabel: "Monday, December 21 at 9 AM Eastern" });
-    expect(after.next.emails[1].subject).toBe("Good morning!");
-    expect(after.next.emails[1].html).toContain("live in 30 minutes");
+    expect(after.next.emails[1].subject).toBe("I’ll be live in 15 minutes!");
+    expect(after.next.emails[1].sendAtLabel).toBe("Monday, December 21, 8:45 AM Eastern");
+    expect(after.next.emails[0].sendAtLabel).toBe("Sunday, December 20, 7 PM Eastern");
+    expect(after.next.emails[1].html).toContain("room at 9 AM Eastern.");
     expect(await applyMondayAction(h.store, { action: "approve", sessionId: after.next.id, version: 2 }, "liz@example.test", h.now())).toMatchObject({ ok: true });
     expect((await loadMondayAdminView(h.store, h.now())).next).toMatchObject({ displayStatus: "Approved", approvedBy: "liz@example.test" });
     expect(parseMondayAction({ action: "change", sessionId: "x", version: 1, change: { sessionTime: "9am" } })).toBeNull();
@@ -506,8 +533,8 @@ describe("the admin page's data and actions", () => {
       { key: "morning_of", ok: true },
     ]);
     expect(h.mails.map((m) => [m.to, m.subject])).toEqual([
-      ["liz@example.test", "[TEST] Let’s spend Monday morning together."],
-      ["liz@example.test", "[TEST] Good morning!"],
+      ["liz@example.test", "[TEST] Before the opening bell tomorrow."],
+      ["liz@example.test", "[TEST] I’ll be live in 15 minutes!"],
     ]);
     expect(h.store.rows).toEqual([]);
   });
@@ -522,35 +549,36 @@ describe("migration (PGlite)", () => {
     await pg.exec(`
       create role anon; create role authenticated; create role service_role;
       create table public.member_people(id uuid primary key default gen_random_uuid(), email text not null unique, name text, chat_account_id uuid, promo_opted_out_at timestamptz);
-      create table public.member_purchases(id uuid primary key default gen_random_uuid(), person_id uuid not null references public.member_people(id), product_key text, status text not null, refunded boolean not null default false);
+      create table public.member_purchases(id uuid primary key default gen_random_uuid(), person_id uuid not null references public.member_people(id), product_key text, status text not null, refunded boolean not null default false, livemode boolean not null default true);
       create table public.member_entitlements(id uuid primary key default gen_random_uuid(), person_id uuid not null references public.member_people(id), entitlement_key text not null, product_key text, purchase_id uuid references public.member_purchases(id), starts_at timestamptz not null default now(), ends_at timestamptz, granted_by text not null default 'stripe', revoked_at timestamptz);
     `);
-    await pg.exec(readFileSync(join(process.cwd(), "supabase/migrations/20270122120000_club_monday_reminders.sql"), "utf8"));
+    for (const file of ["20270122120000_club_monday_reminders.sql", "20270123120000_club_monday_reminders_v2.sql"]) await pg.exec(readFileSync(join(process.cwd(), "supabase/migrations", file), "utf8"));
   }, 60_000);
   afterAll(async () => {
     await pg?.close();
   });
 
-  const member = async (email: string, opts: { refunded?: boolean; status?: string; revoked?: boolean; ended?: boolean; key?: string; optedOut?: boolean; admin?: boolean; twice?: boolean } = {}) => {
+  const member = async (email: string, opts: { refunded?: boolean; status?: string; revoked?: boolean; ended?: boolean; key?: string; keys?: string[]; optedOut?: boolean; admin?: boolean; twice?: boolean; testMode?: boolean } = {}) => {
     const person = (await pg.query<{ id: string }>(`insert into member_people(email, name, promo_opted_out_at) values ($1, 'X', $2) returning id`, [email, opts.optedOut ? new Date().toISOString() : null])).rows[0].id;
     for (let i = 0; i < (opts.twice ? 2 : 1); i++) {
       const purchase = opts.admin
         ? null
-        : (await pg.query<{ id: string }>(`insert into member_purchases(person_id, product_key, status, refunded) values ($1, 'booker-stock-club', $2, $3) returning id`, [person, opts.status ?? "paid", opts.refunded ?? false])).rows[0].id;
-      await pg.query(`insert into member_entitlements(person_id, entitlement_key, product_key, purchase_id, granted_by, revoked_at, ends_at) values ($1, $2, $3, $4, $5, $6, $7)`, [
-        person,
-        opts.key ?? "club-room",
-        opts.admin ? null : "booker-stock-club",
-        purchase,
-        opts.admin ? "admin" : "stripe",
-        opts.revoked ? new Date().toISOString() : null,
-        opts.ended ? "2020-01-01T00:00:00Z" : null,
-      ]);
+        : (await pg.query<{ id: string }>(`insert into member_purchases(person_id, product_key, status, refunded, livemode) values ($1, 'booker-stock-club', $2, $3, $4) returning id`, [person, opts.status ?? "paid", opts.refunded ?? false, !opts.testMode])).rows[0].id;
+      for (const key of opts.keys ?? [opts.key ?? "club-room"])
+        await pg.query(`insert into member_entitlements(person_id, entitlement_key, product_key, purchase_id, granted_by, revoked_at, ends_at) values ($1, $2, $3, $4, $5, $6, $7)`, [
+          person,
+          key,
+          opts.admin ? null : key === "bsc-inner-circle" ? "bsc-inner-circle" : "booker-stock-club",
+          purchase,
+          opts.admin ? "admin" : "stripe",
+          opts.revoked ? new Date().toISOString() : null,
+          opts.ended ? "2020-01-01T00:00:00Z" : null,
+        ]);
     }
     return person;
   };
 
-  it("audience: active club members only, once each; refunded, disputed, revoked, ended and opted-out members are left out", async () => {
+  it("audience: active club and Inner Circle members, once each; test-mode, refunded, disputed, revoked, ended and opted-out members are left out", async () => {
     await member("active@example.test");
     await member("twice@example.test", { twice: true });
     await member("granted@example.test", { admin: true });
@@ -560,8 +588,12 @@ describe("migration (PGlite)", () => {
     await member("ended@example.test", { ended: true });
     await member("gainers-only@example.test", { key: "gainers" });
     await member("optout@example.test", { optedOut: true });
+    await member("both@example.test", { keys: ["club-room", "gainers", "bsc-inner-circle"] });
+    await member("ic-only@example.test", { key: "bsc-inner-circle" });
+    await member("test-mode@example.test", { testMode: true });
+    await member("ic-test-mode@example.test", { key: "bsc-inner-circle", testMode: true });
     const rows = (await pg.query<{ email: string }>(`select email from public.club_monday_reminder_audience() order by email`)).rows.map((r) => r.email);
-    expect(rows).toEqual(["active@example.test", "granted@example.test", "twice@example.test"]);
+    expect(rows).toEqual(["active@example.test", "both@example.test", "granted@example.test", "ic-only@example.test", "twice@example.test"]);
   });
 
   it("one send row per (session, email, person); this week's session is recorded as approved by Liz", async () => {
@@ -582,7 +614,7 @@ describe("migration (PGlite)", () => {
     const s = { ...week, session_date: "2026-12-21", day_before_at: new Date(week.day_before_at).toISOString(), morning_of_at: new Date(week.morning_of_at).toISOString() } as MondaySession;
     for (const key of ["day_before", "morning_of"] as MondayEmailKey[]) {
       const d = MONDAY_DEFAULT_COPY[key];
-      expect(filledCopy(s, key).subject).toBe(d.subject.replace("{day}", "Monday"));
+      expect(filledCopy(s, key).subject).toBe(d.subject.replace("{when}", "tomorrow").replace("{countdown}", "15 minutes"));
     }
     expect(copyWarnings(s)).toEqual([]);
   });
