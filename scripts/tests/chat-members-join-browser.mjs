@@ -178,6 +178,7 @@ try {
     assert.deepEqual(await keys(), ['bsc-inner-circle'], 'only the disputed purchase is switched off');
     assert.deepEqual(await sql(`select product_key,dispute_id,dispute_status,dispute_reason,dispute_amount::int amount from member_purchases p join member_people m on m.id=p.person_id where m.email='dana@example.test' order by p.created_at`),
       [{ product_key: 'booker-stock-club', dispute_id: 'du_test_dana1', dispute_status: 'needs_response', dispute_reason: 'fraudulent', amount: 100 }, { product_key: 'bsc-inner-circle', dispute_id: null, dispute_status: null, dispute_reason: null, amount: null }]);
+    assert.deepEqual(await sql(`select d.dispute_id,d.status,d.inquiry,p.dispute_hold from member_purchase_disputes d join member_purchases p on p.id=d.purchase_id`), [{ dispute_id: 'du_test_dana1', status: 'needs_response', inquiry: false, dispute_hold: 'open' }], 'one dispute row, holding the club purchase');
     // A renewal-style resend of the checkout never brings it back while the dispute is open.
     assert.equal((await deliver(event('checkout.session.completed', { ...dana, id: 'cs_test_d1Dana2Club3Members45', payment_intent: 'pi_test_dana_club' }))).body.outcome, 'revoked:disputed');
     const alerts = () => readFileSync(outbox, 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(m => m.tags?.[0]?.value === 'member-dispute');

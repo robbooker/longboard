@@ -1,4 +1,5 @@
 import { memberReplyTo } from "@/lib/members/replyTo";
+import type { MemberDispute, MemberPurchase } from "@/lib/members/types";
 import type { Mail, Mailer } from "@/lib/members/welcome";
 
 /**
@@ -12,30 +13,58 @@ import type { Mail, Mailer } from "@/lib/members/welcome";
  * only the dispute and purchase ids.
  */
 
-/** Statuses that end a dispute in our favour: the purchase's access follows the usual rules again. */
+/** Statuses that end a dispute in our favour: it no longer holds the purchase's access. */
 export const DISPUTE_RESTORES: ReadonlySet<string> = new Set(["won", "warning_closed", "prevented"]);
 /** Statuses Stripe never moves on from. */
 export const DISPUTE_FINAL: ReadonlySet<string> = new Set([...DISPUTE_RESTORES, "lost"]);
 
-/** Open (any status not listed as ending in our favour, so a new Stripe status is safe) or lost: no access. */
-export function disputeBlocksAccess(status: string | null | undefined): boolean {
-  return !!status && !DISPUTE_RESTORES.has(status);
+/**
+ * An inquiry (the bank asking about a payment; not a chargeback yet): Stripe's warning_* statuses,
+ * or a dispute whose charge can still be refunded (is_charge_refundable) that hasn't ended. It
+ * never switches access off. If it turns into a chargeback, Stripe opens a new dispute (or the
+ * same one moves on to needs_response with the funds taken), which then does.
+ */
+export function isInquiry(status: string, isChargeRefundable: unknown): boolean {
+  return status.startsWith("warning_") || (isChargeRefundable === true && !DISPUTE_FINAL.has(status));
 }
 
-/** Short label for the admin page: open, won, lost or closed. */
-export function disputeLabel(status: string | null | undefined): "open" | "won" | "lost" | "closed" | null {
-  if (!status) return null;
-  if (status === "won") return "won";
-  if (status === "lost") return "lost";
-  if (DISPUTE_RESTORES.has(status)) return "closed";
+/** What one dispute does to its purchase's access: open or lost chargeback holds it; inquiries and wins don't. */
+export function disputeHoldOf(row: Pick<MemberDispute, "status" | "inquiry">): "open" | "lost" | null {
+  if (row.status === "lost") return "lost";
+  if (row.inquiry || DISPUTE_RESTORES.has(row.status)) return null;
   return "open";
 }
 
-export type DisputeNoticeKind = "opened" | "won" | "lost" | "closed";
+/** A purchase's hold from all its disputes: lost if any was lost, open if any chargeback is open, else none. */
+export function purchaseDisputeHold(rows: Pick<MemberDispute, "status" | "inquiry">[]): "open" | "lost" | null {
+  const holds = rows.map(disputeHoldOf);
+  return holds.includes("lost") ? "lost" : holds.includes("open") ? "open" : null;
+}
 
-export function disputeNoticeKind(status: string): DisputeNoticeKind {
-  const label = disputeLabel(status);
-  return label === "open" || !label ? "opened" : label;
+/** The dispute the purchase row shows: a lost one, else an open chargeback, else an open inquiry, else the latest. */
+export function governingDispute(rows: MemberDispute[]): MemberDispute | null {
+  const rank = (r: MemberDispute) => (disputeHoldOf(r) === "lost" ? 0 : disputeHoldOf(r) === "open" ? 1 : !DISPUTE_FINAL.has(r.status) ? 2 : 3);
+  const time = (r: MemberDispute) => Date.parse(r.disputed_at ?? r.created_at ?? "") || 0;
+  return [...rows].sort((a, b) => rank(a) - rank(b) || time(b) - time(a))[0] ?? null;
+}
+
+/** Short label for the admin page. */
+export function disputeLabel(purchase: Pick<MemberPurchase, "dispute_status" | "dispute_hold" | "dispute_inquiry">): "open" | "won" | "lost" | "closed" | "inquiry" | null {
+  if (!purchase.dispute_status) return null;
+  if (purchase.dispute_hold) return purchase.dispute_hold;
+  if (purchase.dispute_inquiry && !DISPUTE_FINAL.has(purchase.dispute_status)) return "inquiry";
+  if (purchase.dispute_status === "won") return "won";
+  if (purchase.dispute_status === "lost") return "lost";
+  return "closed";
+}
+
+export type DisputeNoticeKind = "opened" | "inquiry" | "won" | "lost" | "closed";
+
+export function disputeNoticeKind(status: string, inquiry: boolean): DisputeNoticeKind {
+  if (status === "won") return "won";
+  if (status === "lost") return "lost";
+  if (DISPUTE_RESTORES.has(status)) return "closed";
+  return inquiry ? "inquiry" : "opened";
 }
 
 export type DisputeNoticePurchase = {
@@ -47,6 +76,8 @@ export type DisputeNoticePurchase = {
   subscriptionId: string | null;
   canceled: boolean;
   refunded: boolean;
+  /** Held by a chargeback after the event (this one or another on the same purchase). */
+  hold: "open" | "lost" | null;
 };
 
 export type DisputeNotice = {
@@ -67,8 +98,8 @@ export type DisputeNotice = {
   purchases: DisputeNoticePurchase[];
   /** Lost on a subscription that still runs: Liz cancels these in Stripe (the app's key is read-only). */
   cancelSubscriptionIds: string[];
-  /** Another dispute on the same purchase is still open or was lost (this one changed nothing). */
-  otherDisputeHolds?: boolean;
+  /** An inquiry: the bank is asking, not a chargeback yet; no access was switched off. */
+  inquiry: boolean;
 };
 
 const REASONS: Record<string, string> = {
@@ -122,51 +153,48 @@ export function disputeAlertMail(n: DisputeNotice, to = disputeAlertTo()): Mail 
   const money = disputeMoney(n.amount, n.currency);
   const products = n.purchases.map((p) => p.productName);
   const what = products.length ? products.join(" + ") : "a payment we can't match";
-  const subject =
-    n.kind === "opened"
-      ? `${test}Chargeback opened: ${what} (${money})`
-      : n.kind === "won"
-        ? `${test}Chargeback won: ${what} (${money})`
-        : n.kind === "lost"
-          ? `${test}Chargeback lost: ${what} (${money})`
-          : `${test}Dispute closed: ${what} (${money})`;
+  const subject = `${test}${
+    n.kind === "opened" ? "Chargeback opened" : n.kind === "inquiry" ? "Bank inquiry (not a chargeback yet)" : n.kind === "won" ? "Chargeback won" : n.kind === "lost" ? "Chargeback lost" : n.inquiry ? "Bank inquiry closed" : "Dispute closed"
+  }: ${what} (${money})`;
   const lines: string[] = [];
   const who = n.person ? `${n.person.name ? `${n.person.name} ` : ""}<${n.person.email}>` : "Unknown: no member purchase matches this payment";
   if (n.kind === "opened") lines.push("A customer has disputed a payment with their bank (a chargeback).");
+  else if (n.kind === "inquiry") lines.push("A customer's bank is asking about a payment (an inquiry). This is not a chargeback yet.");
   else if (n.kind === "won") lines.push("The bank decided this chargeback in our favour.");
   else if (n.kind === "lost") lines.push("The bank decided this chargeback for the customer. The money is gone.");
-  else lines.push("This dispute was closed without a chargeback against us.");
+  else lines.push(n.inquiry ? "The bank's inquiry was closed without a chargeback." : "This dispute was closed without a chargeback against us.");
   lines.push("");
   lines.push(`Customer: ${who}`);
   lines.push(`Product: ${products.length ? products.join(", ") : "unknown"}`);
   lines.push(`Amount disputed: ${money}`);
   lines.push(`Reason: ${disputeReasonText(n.reason)}`);
   lines.push(`Stripe dispute: ${n.disputeId} (status: ${n.status})`);
-  if (n.kind === "opened") lines.push(`Evidence due: ${easternTime(n.evidenceDueBy)}`);
+  if (n.kind === "opened" || n.kind === "inquiry") lines.push(`${n.kind === "inquiry" ? "Answer due" : "Evidence due"}: ${easternTime(n.evidenceDueBy)}`);
   lines.push(`Open in Stripe: ${dashboard(n.livemode, `disputes/${n.disputeId}`)}`);
   lines.push("");
+  const heldBy = (p: DisputeNoticePurchase) =>
+    p.hold === "lost" ? (n.kind === "lost" ? " (stays off)" : " (another chargeback on this purchase was lost, so it stays off)") : p.hold === "open" ? " (a chargeback on this purchase is still open)" : p.refunded ? " (refunded)" : p.canceled ? " (canceled)" : " (ended or removed by other rules)";
   if (!n.purchases.length) {
     lines.push("Access: nothing was switched off, because this payment matches no member purchase. Please look it up in Stripe.");
-  } else if (n.otherDisputeHolds) {
-    lines.push("Access: unchanged. Another dispute on this purchase is still open or was lost, so its access stays off.");
+  } else if (n.kind === "inquiry") {
+    lines.push("Access: nothing was switched off. If the bank turns this into a chargeback, Stripe tells us and the access is switched off then.");
+    for (const p of n.purchases.filter((p) => !p.accessOn)) lines.push(`Already off: ${p.productName}${heldBy(p)}.`);
   } else if (n.kind === "opened") {
     lines.push(`Access switched off: ${products.join(", ")}. Anything else this customer paid for is untouched.`);
-    lines.push("It comes back by itself if we win, and stays off if we lose.");
+    lines.push("It comes back by itself if we win (and no other chargeback on it is open or lost), and stays off if we lose.");
   } else {
     const on = n.purchases.filter((p) => p.accessOn).map((p) => p.productName);
-    const off = n.purchases.filter((p) => !p.accessOn);
-    if (on.length) lines.push(`Access back on: ${on.join(", ")}.`);
-    for (const p of off)
-      lines.push(`Access off: ${p.productName}${n.kind === "lost" ? " (stays off)" : p.refunded ? " (refunded)" : p.canceled ? " (canceled)" : " (ended or removed by other rules)"}.`);
+    if (on.length) lines.push(`Access ${n.inquiry ? "on" : "back on"}: ${on.join(", ")}.`);
+    for (const p of n.purchases.filter((p) => !p.accessOn)) lines.push(`Access off: ${p.productName}${heldBy(p)}.`);
   }
   if (n.cancelSubscriptionIds.length) {
     lines.push("");
     lines.push("Action needed: please cancel this subscription in Stripe so it stops billing (the app can't cancel it):");
     for (const id of n.cancelSubscriptionIds) lines.push(`  ${id}: ${dashboard(n.livemode, `subscriptions/${id}`)}`);
   }
-  if (n.kind === "opened") {
+  if (n.kind === "opened" || n.kind === "inquiry") {
     lines.push("");
-    lines.push("Next: answer the dispute in Stripe with evidence before the due date.");
+    lines.push(n.kind === "inquiry" ? "Next: answer the inquiry in Stripe before the due date." : "Next: answer the dispute in Stripe with evidence before the due date.");
   }
   const text = lines.join("\n");
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1d1d1d">${lines

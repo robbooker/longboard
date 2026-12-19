@@ -1390,7 +1390,7 @@ export default function MembersAdmin() {
                                     : ""}
                                 {p.cancelAtPeriodEnd && !p.canceled ? " · cancels at period end" : ""}
                                 {p.dispute ? (
-                                  <strong data-purchase-dispute={p.dispute.label}>{` · Disputed (${p.dispute.label})`}</strong>
+                                  <strong data-purchase-dispute={p.dispute.label}>{p.dispute.label === "inquiry" ? " · Bank inquiry (access kept)" : ` · Disputed (${p.dispute.label})`}</strong>
                                 ) : null}
                                 {p.currentPeriodEnd ? ` · Renews/ends ${formatDay(p.currentPeriodEnd)}` : ""}
                                 {` · Bought ${formatDay(p.createdAt)}`}

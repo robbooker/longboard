@@ -67,12 +67,16 @@ export type MemberPurchase = {
   welcome_email_attempts?: number;
   welcome_email_at?: string | null;
   /**
-   * A chargeback (Stripe dispute) on the charge that paid for this purchase. While open or lost
-   * the purchase grants nothing; won (or an inquiry closed) lets the usual rules apply again.
-   * See lib/members/disputes.ts and migration 20270119120000_member_purchase_disputes.sql.
+   * Chargebacks (Stripe disputes) on charges that paid for this purchase: each one is a row of
+   * member_purchase_disputes. dispute_hold is the access rule from all of them: 'open' while any
+   * chargeback is open, 'lost' once any was lost (no access either way); null otherwise (none,
+   * all won or closed, or only inquiries). The other dispute_* fields show the one that matters
+   * most (lost, then open, then an open inquiry, then the latest). See lib/members/disputes.ts.
    */
+  dispute_hold?: "open" | "lost" | null;
   dispute_id?: string | null;
   dispute_status?: string | null;
+  dispute_inquiry?: boolean | null;
   dispute_reason?: string | null;
   dispute_amount?: number | null;
   disputed_at?: string | null;
@@ -98,6 +102,26 @@ export type MemberEntitlement = {
   revoked_by_user: string | null;
   revoked_reason: string | null;
   created_at?: string;
+};
+
+/** One Stripe dispute on one purchase (member_purchase_disputes); a dispute on a club + Inner Circle checkout has a row for each. */
+export type MemberDispute = {
+  dispute_id: string;
+  purchase_id: string;
+  status: string;
+  /** An inquiry (not a chargeback yet): never switches access off. */
+  inquiry: boolean;
+  reason: string | null;
+  amount: number | null;
+  currency: string | null;
+  charge_id: string | null;
+  payment_intent_id: string | null;
+  disputed_at: string | null;
+  evidence_due_by: string | null;
+  closed_at: string | null;
+  event_ids: string[];
+  created_at?: string;
+  updated_at?: string;
 };
 
 export type MemberProduct = { key: string; name: string; access_days: number | null; active: boolean; entitlements: string[] };
@@ -135,4 +159,8 @@ export interface MemberStore {
    * when no registration has that id (nothing is written). Optional: a store without it links nothing.
    */
   linkWebinarRegistration?(purchaseId: string, registrationId: string): Promise<"linked" | "unknown_registration">;
+  /** The disputes recorded on a purchase (any order). */
+  purchaseDisputes(purchaseId: string): Promise<MemberDispute[]>;
+  /** Insert or replace one dispute's row for one purchase (by dispute_id + purchase_id). */
+  saveDispute(row: Omit<MemberDispute, "created_at" | "updated_at">): Promise<MemberDispute>;
 }

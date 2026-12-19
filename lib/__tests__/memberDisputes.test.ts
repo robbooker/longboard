@@ -3,7 +3,7 @@ import Stripe from "stripe";
 import { memoryMemberStore } from "./memberMemoryStore";
 import { handleStripeEvent, purchaseAccess } from "@/lib/members/stripeEvents";
 import type { StripeApi } from "@/lib/members/stripeEvents";
-import { disputeAlertMail, disputeBlocksAccess, disputeLabel, type DisputeNotice } from "@/lib/members/disputes";
+import { disputeAlertMail, disputeHoldOf, disputeLabel, isInquiry, purchaseDisputeHold, type DisputeNotice } from "@/lib/members/disputes";
 
 // Chargebacks (Stripe disputes), Liz 12-18: flag the purchase, tell the team, switch off the
 // disputed purchase only (and the Inner Circle bought in the same checkout), keep everything else
@@ -231,12 +231,47 @@ describe("the dispute ends", () => {
     expect(m.mem.activeKeys("buyer@example.test")).toEqual(PASS_ONLY);
   });
 
-  it("an inquiry closed without a chargeback (warning_closed) gives access back", async () => {
+});
+
+describe("inquiries (the bank asking; not a chargeback yet)", () => {
+  it("are recorded and reported, never switch access off, and a real chargeback that follows does", async () => {
     await clubWithInnerCircleAndPass();
-    expect((await handle(event("charge.dispute.created", dispute({ status: "warning_needs_response" })))).outcome).toContain("revoked:disputed");
-    const closed = await handle(event("charge.dispute.closed", dispute({ status: "warning_closed" })));
-    expect(closed.outcome).toContain("granted:paid");
-    expect(closed.disputes).toEqual([expect.objectContaining({ kind: "closed" })]);
+    const opened = await handle(event("charge.dispute.created", dispute({ id: "du_test_inq", status: "warning_needs_response" })));
+    expect(opened.outcome).toBe("inquiry_warning_needs_response granted:paid addons:bsc-inner-circle=granted:paid");
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual(WITH_PASS);
+    expect(m.mem.disputes.map((x) => [x.dispute_id, x.status, x.inquiry])).toEqual([["du_test_inq", "warning_needs_response", true], ["du_test_inq", "warning_needs_response", true]]);
+    expect(byProduct("booker-stock-club")).toMatchObject({ dispute_hold: null, dispute_id: "du_test_inq", dispute_inquiry: true });
+    expect(disputeLabel(byProduct("booker-stock-club"))).toBe("inquiry");
+    expect(opened.disputes).toEqual([expect.objectContaining({ kind: "inquiry", inquiry: true, purchases: [expect.objectContaining({ accessOn: true }), expect.objectContaining({ accessOn: true })] })]);
+    const mail = disputeAlertMail(opened.disputes[0], "support@example.test");
+    expect(mail.subject).toBe("[TEST] Bank inquiry (not a chargeback yet): Booker Stock Club + BSC Inner Circle ($100.00)");
+    expect(mail.text).toContain("This is not a chargeback yet");
+    expect(mail.text).toContain("Access: nothing was switched off");
+    // An update while still an inquiry: nothing more.
+    expect((await handle(event("charge.dispute.updated", dispute({ id: "du_test_inq", status: "warning_under_review" })))).disputes).toEqual([]);
+    // It ends without a chargeback.
+    const closed = await handle(event("charge.dispute.closed", dispute({ id: "du_test_inq", status: "warning_closed" })));
+    expect(closed.outcome).toBe("inquiry_warning_closed granted:paid addons:bsc-inner-circle=granted:paid");
+    expect(closed.disputes).toEqual([expect.objectContaining({ kind: "closed", inquiry: true })]);
+    expect(disputeAlertMail(closed.disputes[0], "support@example.test").subject).toMatch(/^\[TEST\] Bank inquiry closed:/);
+    // Later the bank files a real chargeback: Stripe opens a new dispute, which switches access off.
+    const real = await handle(event("charge.dispute.created", dispute({ id: "du_test_real" })));
+    expect(real.outcome).toBe("dispute_needs_response revoked:disputed addons:bsc-inner-circle=revoked:disputed");
+    expect(real.disputes).toEqual([expect.objectContaining({ kind: "opened", inquiry: false })]);
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual(PASS_ONLY);
+  });
+
+  it("a dispute whose charge can still be refunded (is_charge_refundable) is an inquiry; once it becomes a chargeback, access goes", async () => {
+    await clubWithInnerCircleAndPass();
+    const first = await handle(event("charge.dispute.created", dispute({ is_charge_refundable: true })));
+    expect(first.outcome).toBe("inquiry_needs_response granted:paid addons:bsc-inner-circle=granted:paid");
+    expect(first.disputes).toEqual([expect.objectContaining({ kind: "inquiry" })]);
+    // The same dispute moves on with the funds taken: now a chargeback, and the team hears once.
+    const escalated = await handle(event("charge.dispute.funds_withdrawn", dispute({ is_charge_refundable: false })));
+    expect(escalated.outcome).toBe("dispute_needs_response revoked:disputed addons:bsc-inner-circle=revoked:disputed");
+    expect(escalated.disputes).toEqual([expect.objectContaining({ kind: "opened" })]);
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual(PASS_ONLY);
+    expect((await handle(event("charge.dispute.updated", dispute({ status: "under_review" })))).disputes).toEqual([]);
   });
 });
 
@@ -285,6 +320,69 @@ describe("subscriptions", () => {
   });
 });
 
+describe("several disputes on one purchase (e.g. two renewals of one subscription)", () => {
+  const clubSub = () => checkout({ mode: "subscription", subscription: "sub_test_club", payment_intent: null, amount_total: 2900 });
+  const jan = (over: Record<string, unknown> = {}) => dispute({ id: "du_test_jan", amount: 2900, payment_intent: "pi_renewal_jan", ...over });
+  const feb = (over: Record<string, unknown> = {}) => dispute({ id: "du_test_feb", amount: 2900, payment_intent: "pi_renewal_feb", ...over });
+  beforeEach(() => {
+    m.api = fakeApi({ subscriptionForPaymentIntent: vi.fn(async () => "sub_test_club") });
+  });
+
+  it("Feb lost, then Jan won: access stays off, and the won email still asks Liz to cancel the subscription", async () => {
+    await deliver(event("checkout.session.completed", clubSub()));
+    expect((await handle(event("charge.dispute.created", jan()))).outcome).toBe("dispute_needs_response revoked:disputed");
+    const febOpened = await handle(event("charge.dispute.created", feb()));
+    expect(febOpened.outcome).toBe("dispute_needs_response revoked:disputed");
+    expect(febOpened.disputes).toEqual([expect.objectContaining({ kind: "opened", disputeId: "du_test_feb" })]);
+    expect(m.mem.disputes.map((x) => [x.dispute_id, x.status])).toEqual([["du_test_jan", "needs_response"], ["du_test_feb", "needs_response"]]);
+    const febLost = await handle(event("charge.dispute.closed", feb({ status: "lost" })));
+    expect(febLost.outcome).toBe("dispute_lost revoked:dispute_lost");
+    expect(febLost.disputes).toEqual([expect.objectContaining({ kind: "lost", cancelSubscriptionIds: ["sub_test_club"] })]);
+    const janWon = await handle(event("charge.dispute.closed", jan({ status: "won" })));
+    expect(janWon.outcome).toBe("dispute_won revoked:dispute_lost");
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual([]);
+    expect(byProduct("booker-stock-club")).toMatchObject({ dispute_hold: "lost", dispute_id: "du_test_feb", dispute_status: "lost" });
+    expect(janWon.disputes).toEqual([expect.objectContaining({ kind: "won", disputeId: "du_test_jan", cancelSubscriptionIds: ["sub_test_club"], purchases: [expect.objectContaining({ accessOn: false, hold: "lost" })] })]);
+    const mail = disputeAlertMail(janWon.disputes[0], "support@example.test");
+    expect(mail.text).toContain("another chargeback on this purchase was lost, so it stays off");
+    expect(mail.text).toContain("please cancel this subscription in Stripe");
+    // Renewals never bring it back.
+    await deliver(event("customer.subscription.updated", subscription()));
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual([]);
+  });
+
+  it("both open: winning one keeps access off until the other is won too", async () => {
+    await deliver(event("checkout.session.completed", clubSub()));
+    await handle(event("charge.dispute.created", jan()));
+    await handle(event("charge.dispute.created", feb()));
+    const janWon = await handle(event("charge.dispute.closed", jan({ status: "won" })));
+    expect(janWon.outcome).toBe("dispute_won revoked:disputed");
+    expect(janWon.disputes[0].purchases[0]).toMatchObject({ accessOn: false, hold: "open" });
+    expect(disputeAlertMail(janWon.disputes[0], "support@example.test").text).toContain("a chargeback on this purchase is still open");
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual([]);
+    expect(byProduct("booker-stock-club")).toMatchObject({ dispute_hold: "open", dispute_id: "du_test_feb" });
+    expect((await handle(event("charge.dispute.closed", feb({ status: "won" })))).outcome).toBe("dispute_won granted:active");
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual(["club-room", "gainers", "reader"]);
+    expect(byProduct("booker-stock-club").dispute_hold).toBeNull();
+  });
+
+  it("a Stripe read that fails while finding the purchase answers 500 so Stripe resends; the resend records it", async () => {
+    await deliver(event("checkout.session.completed", clubSub()));
+    m.api = fakeApi({ subscriptionForPaymentIntent: vi.fn(async () => { throw new Error("stripe unreachable"); }) });
+    const payload = event("charge.dispute.created", jan());
+    expect(await deliver(payload)).toMatchObject({ status: 500, body: { error: "processing_failed" } });
+    expect(m.mem.events.get(payload.id)).toMatchObject({ processed: false, error: "stripe unreachable" });
+    expect(m.mem.disputes).toHaveLength(0);
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual(["club-room", "gainers", "reader"]);
+    m.api = fakeApi({ subscriptionForPaymentIntent: vi.fn(async () => "sub_test_club") });
+    expect(await deliver(payload)).toMatchObject({ status: 200, body: { status: "processed", outcome: "dispute_needs_response revoked:disputed" } });
+    expect(m.mem.activeKeys("buyer@example.test")).toEqual([]);
+    // A real "no subscription for this payment" is still a no-match (200, recorded).
+    m.api = fakeApi({ subscriptionForPaymentIntent: vi.fn(async () => null) });
+    expect((await deliver(event("charge.dispute.created", dispute({ id: "du_test_none", payment_intent: "pi_nobody" })))).body).toMatchObject({ status: "processed", outcome: "dispute_needs_response:unknown_purchase" });
+  });
+});
+
 describe("a dispute we can't match", () => {
   it("is recorded on the event, the team is told, nothing else changes, and Stripe gets a 200", async () => {
     await clubWithInnerCircleAndPass();
@@ -314,16 +412,6 @@ describe("repeats", () => {
     expect(byProduct("booker-stock-club").event_ids.filter((id) => id === payload.id)).toHaveLength(1);
     // A different event for the same open dispute (Stripe's funds_withdrawn) sends no second "opened" alert.
     expect((await handle(event("charge.dispute.funds_withdrawn", dispute()))).disputes).toEqual([]);
-    expect(m.mem.activeKeys("buyer@example.test")).toEqual(PASS_ONLY);
-  });
-
-  it("a second dispute never replaces one that is still open", async () => {
-    await clubWithInnerCircleAndPass();
-    await handle(event("charge.dispute.created", dispute()));
-    const other = await handle(event("charge.dispute.closed", dispute({ id: "du_test_other", status: "won" })));
-    expect(other.outcome).toBe("dispute_won:other_dispute_holds revoked:disputed addons:bsc-inner-circle=revoked:disputed");
-    expect(byProduct("booker-stock-club")).toMatchObject({ dispute_id: "du_test_both", dispute_status: "needs_response" });
-    expect(other.disputes).toEqual([expect.objectContaining({ otherDisputeHolds: true })]);
     expect(m.mem.activeKeys("buyer@example.test")).toEqual(PASS_ONLY);
   });
 });
@@ -370,13 +458,18 @@ describe("the team's email", () => {
 describe("the access rule", () => {
   const base = { kind: "one_time", status: "paid", refunded: false, created_at: "2026-11-01T00:00:00.000Z" } as never;
   const now = new Date("2026-11-08T00:00:00Z");
-  it("open or lost grants nothing; won, an inquiry closed or prevented follows the usual rules", () => {
-    for (const status of ["needs_response", "under_review", "warning_needs_response", "warning_under_review", "some_new_status"])
-      expect(purchaseAccess({ ...(base as object), dispute_status: status } as never, { access_days: null }, now)).toMatchObject({ active: false, reason: "disputed" });
-    expect(purchaseAccess({ ...(base as object), dispute_status: "lost" } as never, { access_days: null }, now)).toMatchObject({ active: false, reason: "dispute_lost" });
-    for (const status of ["won", "warning_closed", "prevented", null])
-      expect(purchaseAccess({ ...(base as object), dispute_status: status } as never, { access_days: null }, now)).toMatchObject({ active: true, reason: "paid" });
-    expect(disputeBlocksAccess(undefined)).toBe(false);
-    expect([disputeLabel("under_review"), disputeLabel("won"), disputeLabel("lost"), disputeLabel("warning_closed"), disputeLabel(null)]).toEqual(["open", "won", "lost", "closed", null]);
+  it("a held purchase grants nothing; a chargeback holds while open or once lost, never an inquiry or a win", () => {
+    expect(purchaseAccess({ ...(base as object), dispute_hold: "open" } as never, { access_days: null }, now)).toMatchObject({ active: false, reason: "disputed" });
+    expect(purchaseAccess({ ...(base as object), dispute_hold: "lost" } as never, { access_days: null }, now)).toMatchObject({ active: false, reason: "dispute_lost" });
+    expect(purchaseAccess({ ...(base as object), dispute_hold: null, dispute_status: "won" } as never, { access_days: null }, now)).toMatchObject({ active: true, reason: "paid" });
+    for (const status of ["needs_response", "under_review", "some_new_status"]) expect(disputeHoldOf({ status, inquiry: false })).toBe("open");
+    for (const status of ["won", "warning_closed", "prevented"]) expect(disputeHoldOf({ status, inquiry: false })).toBeNull();
+    for (const status of ["warning_needs_response", "warning_under_review", "needs_response"]) expect(disputeHoldOf({ status, inquiry: true })).toBeNull();
+    expect(disputeHoldOf({ status: "lost", inquiry: false })).toBe("lost");
+    expect(purchaseDisputeHold([{ status: "won", inquiry: false }, { status: "lost", inquiry: false }, { status: "needs_response", inquiry: false }])).toBe("lost");
+    expect(purchaseDisputeHold([{ status: "won", inquiry: false }, { status: "under_review", inquiry: false }])).toBe("open");
+    expect(purchaseDisputeHold([{ status: "won", inquiry: false }, { status: "warning_needs_response", inquiry: true }])).toBeNull();
+    expect([isInquiry("warning_under_review", false), isInquiry("needs_response", true), isInquiry("needs_response", false), isInquiry("won", true)]).toEqual([true, true, false, false]);
+    expect([disputeLabel({ dispute_status: "under_review", dispute_hold: "open" }), disputeLabel({ dispute_status: "won" }), disputeLabel({ dispute_status: "lost", dispute_hold: "lost" }), disputeLabel({ dispute_status: "warning_closed", dispute_inquiry: true }), disputeLabel({ dispute_status: null })]).toEqual(["open", "won", "lost", "closed", null]);
   });
 });

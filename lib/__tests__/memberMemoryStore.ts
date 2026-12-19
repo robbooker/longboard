@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { MemberEntitlement, MemberPerson, MemberProduct, MemberPurchase, MemberStore } from "@/lib/members/types";
+import type { MemberDispute, MemberEntitlement, MemberPerson, MemberProduct, MemberPurchase, MemberStore } from "@/lib/members/types";
 
 /** #384 tests: the members tables in memory, with the same uniqueness rules as the migration. */
 export function memoryMemberStore() {
@@ -9,6 +9,7 @@ export function memoryMemberStore() {
   const people: MemberPerson[] = [];
   const purchases: MemberPurchase[] = [];
   const entitlements: MemberEntitlement[] = [];
+  const disputes: MemberDispute[] = [];
   const products = new Map<string, MemberProduct>([
     ["booker-stock-club", { key: "booker-stock-club", name: "Booker Stock Club", access_days: null, active: true, entitlements: ["club-room", "gainers", "reader"] }],
     ["one-month-pass", { key: "one-month-pass", name: "One month", access_days: 30, active: true, entitlements: ["gainers"] }],
@@ -114,6 +115,16 @@ export function memoryMemberStore() {
       purchases.find((p) => p.id === purchaseId)!.webinar_registration_id = registrationId;
       return "linked";
     },
+    async purchaseDisputes(purchaseId) {
+      return disputes.filter((d) => d.purchase_id === purchaseId).map((d) => ({ ...d }));
+    },
+    async saveDispute(row) {
+      const at = stamp();
+      const existing = disputes.find((d) => d.dispute_id === row.dispute_id && d.purchase_id === row.purchase_id);
+      if (existing) Object.assign(existing, row, { updated_at: at });
+      else disputes.push({ ...row, created_at: at, updated_at: at });
+      return { ...(existing ?? disputes.at(-1)!) };
+    },
   };
   /** Active keys of an email at a moment, the way member_email_entitlements decides. */
   const activeKeys = (email: string, at = new Date()) => {
@@ -127,5 +138,5 @@ export function memoryMemberStore() {
       ),
     ].sort();
   };
-  return { store, events, people, purchases, entitlements, products, stripeIds, activeKeys, webinarRegistrations };
+  return { store, events, people, purchases, entitlements, disputes, products, stripeIds, activeKeys, webinarRegistrations };
 }

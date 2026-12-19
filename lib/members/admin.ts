@@ -166,8 +166,8 @@ export type MemberPurchaseRow = {
   canceled: boolean;
   refunded: boolean;
   refundedAmount: number;
-  /** A chargeback on this purchase: open (access off), won (access back), lost (off for good) or closed. */
-  dispute: { status: string; label: "open" | "won" | "lost" | "closed"; disputedAt: string | null; evidenceDueBy: string | null } | null;
+  /** A chargeback on this purchase: open (access off), won (access back), lost (off for good), closed, or a bank inquiry (access kept). */
+  dispute: { status: string; label: "open" | "won" | "lost" | "closed" | "inquiry"; disputedAt: string | null; evidenceDueBy: string | null } | null;
   createdAt: string;
 };
 
@@ -879,7 +879,7 @@ export async function getMemberDetail(db: SupabaseClient, rawMemberKey: string):
     refunded: p.refunded,
     refundedAmount: p.refunded_amount,
     dispute: (() => {
-      const label = disputeLabel(p.dispute_status);
+      const label = disputeLabel(p);
       return label && p.dispute_status
         ? { status: p.dispute_status, label, disputedAt: p.disputed_at ?? null, evidenceDueBy: p.dispute_evidence_due_by ?? null }
         : null;
