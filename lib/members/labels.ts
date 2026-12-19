@@ -88,6 +88,8 @@ export function accessStateLabel(row: {
         return "Removed (payment failed)";
       case "disputed":
         return "Removed (disputed)";
+      case "dispute_lost":
+        return "Removed (chargeback lost)";
       case "admin":
       case null:
       case undefined:
