@@ -87,6 +87,10 @@
     {
       "path": "/api/cron/webinar-followups",
       "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/cron/member-access-reminders",
+      "schedule": "*/15 * * * *"
     }
   ],
   "functions": {

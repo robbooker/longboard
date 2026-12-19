@@ -14,6 +14,8 @@
 //    sign-in comes back to the page; the $99 checkout with another email is attached to the
 //    member, sends Email 03 once to the account email, and the page then says "already in";
 //    the opt-out link under the P.S. records a promotional opt-out only when its button is tapped.
+//  - (#640) the member access reminders cron: Reminder 01 to a buyer who never signed in, 24 hours on;
+//    nothing to signed-in buyers, nothing twice, the link signs her in, then no Reminder 02.
 // CHAT_SHOT_DIR saves t390-email.png (the welcome email's HTML) and t390-welcome.png (the link's page).
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
@@ -284,6 +286,60 @@ try {
     assert.deepEqual(await sql(`select id,chat_account_id from member_people where email='eve@example.test'`), [eveBefore], 'the same person and chat account');
     assert.equal(mails('eve@example.test').length, before + 1, 'signing in sends nothing');
     await context.close();
+  }
+  // 9. #640 member access reminders (Liz, 12-16): Fay buys and never signs in. 25 hours later the
+  // cron sends her Reminder 01 from "Booker Stock Club" with a fresh one-tap link; Dee and Eve
+  // (signed in) get nothing; a second run sends nothing; the link signs her in; then no 02.
+  {
+    const cron = async (query = '') => {
+      const r = await fetch(`${base}/api/cron/member-access-reminders${query}`, { headers: { authorization: 'Bearer synthetic-local-cron' } });
+      const body = await r.json();
+      assert.equal(r.status, 200, JSON.stringify(body));
+      return body;
+    };
+    assert.equal((await fetch(`${base}/api/cron/member-access-reminders`)).status, 401, 'cron secret required');
+    const FAY = 'cs_test_f1Fay2Never3Signed4In';
+    assert.equal((await deliver(event('checkout.session.completed', purchase(FAY, 'fay@example.test', 'Fay Later', 'pi_test_fay')))).body.outcome, 'granted:paid');
+    assert.equal(mails('fay@example.test').length, 1, 'her welcome');
+    // Live-mode club purchases, made 25 hours ago (the test events are test mode).
+    const dayAgo = new Date(Date.now() - 25 * 3600_000).toISOString();
+    await sql(`update member_purchases set livemode=true, created_at=$1 where product_key='booker-stock-club' and parent_purchase_id is null`, [dayAgo]);
+    const dry = await cron('?dry=1');
+    assert.deepEqual([dry.dry, dry.quietHours, dry.due], [true, false, { access_1: 1, access_2: 0 }], JSON.stringify(dry));
+    assert.equal((await sql(`select count(*)::int n from member_access_reminders`))[0].n, 0, 'the dry run writes nothing');
+    const live = await cron();
+    assert.deepEqual([live.sending, live.sent], [true, { access_1: 1, access_2: 0 }], JSON.stringify(live));
+    assert.equal((await cron()).sent.access_1, 0, 'a second run sends nothing');
+    const reminders = mails('fay@example.test').slice(1);
+    assert.deepEqual(reminders.map(m => [m.subject, m.from]), [['Here’s your key to the Booker Stock Club.', 'Booker Stock Club <club@example.test>']]);
+    assert.equal(mails('dee@example.test').filter(m => m.subject.includes('key to the Booker')).length + mails('eve@example.test').filter(m => m.subject.includes('key to the Booker')).length, 0, 'signed-in buyers get nothing');
+    assert.match(reminders[0].text, /I’m excited to have you in the Booker Stock Club!/);
+    assert.match(reminders[0].text, /I love the heck out of you,\n\nRob/);
+    const [row] = await sql(`select r.reminder_key k, r.status s, t.consumed_at is null unused from member_access_reminders r join member_welcome_tokens t on t.token_hash=r.token_hash`);
+    assert.deepEqual(row, { k: 'access_1', s: 'sent', unused: true }, 'the row holds the hash of the link it sent');
+    if (shots) {
+      const { context, page } = await fresh();
+      await page.setViewport({ width: 720, height: 760 });
+      await page.setContent(reminders[0].html, { waitUntil: 'load' });
+      await page.screenshot({ path: `${shots}/t640-reminder-1.png`, fullPage: true });
+      await context.close();
+    }
+    // The reminder's link signs her in.
+    const { context, page } = await fresh();
+    await page.goto(welcomeLink(reminders[0]));
+    await step(page, 'ready');
+    await hydrated(page);
+    await clickText(page, 'Open the club chat');
+    await step(page, 'name');
+    assert.equal(await pickNameAndGo(page), 'Fay Later');
+    await context.close();
+    assert.equal((await sql(`select count(*)::int n from member_access_reminders r join member_welcome_tokens t on t.token_hash=r.token_hash where t.consumed_at is not null`))[0].n, 1, 'signed in from the reminder');
+    // 48 hours after the purchase, a day after 01: she has signed in, so no 02.
+    await sql(`update member_purchases set created_at=$1 where stripe_checkout_session_id=$2`, [new Date(Date.now() - 49 * 3600_000).toISOString(), FAY]);
+    await sql(`update member_access_reminders set sent_at=$1`, [new Date(Date.now() - 25 * 3600_000).toISOString()]);
+    const after = await cron();
+    assert.deepEqual(after.sent, { access_1: 0, access_2: 0 }, JSON.stringify(after));
+    assert.equal(mails('fay@example.test').length, 2, 'no Reminder 02 after signing in');
   }
   assert.deepEqual(errors, [], 'no page errors');
   console.log('chat-members-welcome: ok');
