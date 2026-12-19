@@ -89,6 +89,10 @@
       "schedule": "*/15 * * * *"
     },
     {
+      "path": "/api/cron/club-monday-reminders",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/member-access-reminders",
       "schedule": "*/15 * * * *"
     }

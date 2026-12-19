@@ -18,8 +18,9 @@ import type { WebinarSegment } from "@/lib/webinar/segments";
  *    left_early     Fri Dec 18 6:00 PM*, Sun Dec 20 10:00 AM, Tue Dec 22 10:00 AM, Mon Dec 28 10:00 AM
  *    reached_offer  Fri Dec 18 6:00 PM*, Sun Dec 20 10:00 AM, Tue Dec 22 10:00 AM, Mon Dec 28 10:00 AM
  *    clicked_offer  Fri Dec 18 6:00 PM*, Sat Dec 19 10:00 AM, Tue Dec 22 10:00 AM, Mon Dec 28 10:00 AM
- *    everyone above Fri Jan 1 10:00 AM, the last-chance DEADLINE email (the briefing closes after
- *                   January 2). Liz's plan lists it at the end of every group, no-show included.
+ *    everyone above Thu Dec 31 10:00 AM, the last-chance DEADLINE email (the last day of the $1
+ *                   offer; Liz moved it from Jan 1 on 2026-12-18). Liz's plan lists it at the end
+ *                   of every group, no-show included.
  *    bought         nothing: buyers get no follow-ups.
  *  * = the group's FIRST email (`trigger: true`), see "Triggered emails" below.
  *
@@ -357,28 +358,29 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  // Liz's Email 12 (copy-seq02-left-early.md), final copy.
+  // Liz's Email 12, revised copy (batch 3, 2026-12-18).
   {
     key: "left_early_3",
     label: "Left early 12: Tuesday Dec 22",
     segments: ["left_early"],
     sendAtIso: "2026-12-22T15:00:00Z", // Tuesday December 22, 10:00 AM Eastern
     subject: "What would I do if I had to start over?",
-    preview: "Knowing what I know now about trading.",
+    preview: "I'd spend my time a little differently.",
     greeting: "",
     body: [
-      "If I had to start all over again as a trader, there are a lot of things I would do differently.",
-      "I'd certainly spend less money on trading software.",
-      "I'd spend less time looking at charts.",
-      "And I'd pay a lot more attention to a handful of stocks.",
-      "That's a big part of what I wanted to share with you in **The \"Second Paycheck\" Protocol.**",
+      "If I had to start all over again as a trader, I think I'd spend a lot less time looking for another trading system.",
+      "I'd spend more time learning how to use one.",
+      "When to get into a trade. When to get out. And when to leave it alone.",
+      "Particularly that last part.",
+      "I've been thinking about how I can make it a little easier for people to learn those things.",
+      "I talk about it in **The \"Second Paycheck\" Protocol.**",
     ],
     buttonLabel: "Continue watching →",
     buttonTarget: "briefing",
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  // Liz's Email 14 (copy-seq03-reached-offer.md), final copy.
+  // Liz's Email 14, revised copy (batch 3, 2026-12-18).
   // CHECK IF AN UPSELL IS ADDED: "I'm not going to charge you another dollar next month" is true
   // only while the $1 offer is a one-time charge (Liz, 12-16). Change this line with any upsell or renewal.
   {
@@ -387,13 +389,15 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     segments: ["reached_offer"],
     sendAtIso: "2026-12-22T15:00:00Z", // Tuesday December 22, 10:00 AM Eastern
     subject: "What can you get for a dollar these days?",
-    preview: "I've got something pretty cool for you.",
+    preview: "Turns out, quite a bit.",
     greeting: "",
     body: [
       "A dollar won't get you much at the grocery store these days.",
-      "But it'll get you into the **Booker Stock Club.**",
-      "I'll send you the #1 stock I'm watching every trading morning, and you can join me before the market opens every Monday.",
-      "And no, I'm not going to charge you another dollar next month.",
+      "But it'll get you the #1 stock I'm watching every trading morning, the indicator I use to plan my trades, and Monday mornings with me.",
+      "That's the **Booker Stock Club**.",
+      "And it's not a dollar for the first month.",
+      "It's a dollar. Period.",
+      "I'd love to have you in there.",
     ],
     buttonLabel: "Join me for $1 →",
     buttonTarget: "briefing",
@@ -442,7 +446,7 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  // Liz's Email 13 (copy-seq02-left-early.md), final copy.
+  // Liz's Email 13, revised copy (batch 4, 2026-12-18).
   {
     key: "left_early_4",
     label: "Left early 13: Monday Dec 28",
@@ -455,14 +459,15 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
       "I think some of the best things I've learned about trading have come from making things simpler, not more complicated.",
       "Fewer stocks. Fewer decisions. Less time in front of the computer.",
       "And a much better idea of what I'm looking for when the market opens.",
-      "That's the kind of trading I want to show you in **The \"Second Paycheck\" Protocol.**",
+      "That's the kind of trading I'd like to share with you.",
+      "If you didn't get a chance to finish **The \"Second Paycheck\" Protocol**, here's your link.",
     ],
     buttonLabel: "Continue watching →",
     buttonTarget: "briefing",
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  // Liz's Email 15 (copy-seq03-reached-offer.md), final copy.
+  // Liz's Email 15, revised copy (batch 4, 2026-12-18).
   {
     key: "reached_offer_4",
     label: "Reached offer 15: Monday Dec 28",
@@ -472,33 +477,32 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     preview: "I'd love to be a part of your mornings.",
     greeting: "",
     body: [
-      "I'd love for you to spend the first few trading days of 2027 with me.",
-      "I'll show you the stocks I'm looking at, why I'm interested in them, and the tools I use to find them.",
-      "You don't even have to place a trade.",
-      "Just come hang out with me, ask questions, and see if this is something you'd enjoy doing.",
+      "I've got a pretty simple plan for 2027.",
+      "Every trading morning, I'll share the #1 stock I'm watching. And on Monday mornings, we'll get together before the market opens.",
       "That's what the **Booker Stock Club** is there for.",
-      "And for $1, you can come see what it's all about.",
-      "Let's have some fun in 2027.",
+      "And if you join me before January 1, it'll cost you a dollar. One time.",
+      "After that, it'll be $99 a year.",
     ],
     buttonLabel: "Come join me →",
     buttonTarget: "briefing",
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  // Liz's Email 17 (copy-seq04-clicked-offer.md), final copy.
+  // Liz's Email 17, revised copy (batch 4, 2026-12-18).
   {
     key: "clicked_offer_4",
     label: "Clicked offer 17: Monday Dec 28",
     segments: ["clicked_offer"],
     sendAtIso: "2026-12-28T15:00:00Z", // Monday December 28, 10:00 AM Eastern
-    subject: "You don't have to be good at this yet.",
-    preview: "I certainly wasn't when I started.",
+    subject: "I wish somebody had done this for me.",
+    preview: "So I'm going to do it for you in January.",
     greeting: "",
     body: [
       "I wish you could have seen me when I first started trading.",
       "Boy, did I have a lot to learn.",
-      "And I would have loved to have somebody show me what they were doing every morning and explain why they were doing it.",
-      "That's something I get to do now inside the **Booker Stock Club.**",
+      "And I would have loved to have somebody show me what they were doing and explain why they were doing it.",
+      "Starting January 10, I'm going to let you follow along as I trade $5,000 of my own money inside the **Booker Stock Club.**",
+      "The wins, the losses, the mistakes. All of it.",
       "Whether you've been trading for twenty years or you've never bought a stock in your life, there's a place for you in there.",
       "I'd love to have you with us.",
     ],
@@ -507,24 +511,27 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  // Liz's Email 07 (copy-07-deadline.md), final copy: the shared last-chance email.
+  // Liz's Email 07, revised copy (batch 5, 2026-12-18): the shared last-chance email, moved from
+  // Jan 1 to Dec 31 (the last day of the $1 / $99 one-time offer; annual pricing starts Jan 1).
+  // The key keeps its old name on purpose: keys are stored with each send and are never renamed.
   {
     key: "deadline_jan1",
-    label: "Deadline 07: Jan 1 (everyone who did not buy)",
+    label: "Deadline 07: Dec 31 (everyone who did not buy)",
     segments: ["no_show", "left_early", "reached_offer", "clicked_offer"],
-    sendAtIso: "2027-01-01T15:00:00Z", // Friday January 1, 10:00 AM Eastern (the briefing closes after January 2)
+    sendAtIso: "2026-12-31T15:00:00Z", // Thursday December 31, 10:00 AM Eastern
     deadline: true,
     subject: "Here's to a wonderful 2027.",
-    preview: "And a quick note before tomorrow.",
+    preview: "A quick note before the price changes tomorrow.",
     greeting: "",
     body: [
-      "Happy New Year!",
-      "I hope you do more of the things you love this year and spend more time with the people you love.",
+      "I hope you do more of the things you love in 2027 and spend more time with the people you love.",
       "And if trading is one of those things, I hope I can be a little part of that.",
-      "I'm taking down **The \"Second Paycheck\" Protocol** tomorrow, January 2.",
-      "Here's your link.",
+      "A quick note before we get there.",
+      "Today is the last day to join the **Booker Stock Club** for $1 and add the Inner Circle for $99. Both are one-time payments.",
+      "Starting tomorrow, the **Booker Stock Club** will be $99 a year, and the Inner Circle upgrade will be $299 a year.",
+      "If you've been thinking about joining me, here's your link.",
     ],
-    buttonLabel: "Watch the presentation →",
+    buttonLabel: "Watch the briefing →",
     buttonTarget: "briefing",
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
