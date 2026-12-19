@@ -318,7 +318,7 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       ["left_early_4", "left_early", "2026-12-28T15:00:00Z", false, false],
       ["reached_offer_4", "reached_offer", "2026-12-28T15:00:00Z", false, false],
       ["clicked_offer_4", "clicked_offer", "2026-12-28T15:00:00Z", false, false],
-      ["deadline_jan1", "no_show,left_early,reached_offer,clicked_offer", "2027-01-01T15:00:00Z", false, true],
+      ["deadline_jan1", "no_show,left_early,reached_offer,clicked_offer", "2026-12-31T15:00:00Z", false, true],
     ]);
     expect(WEBINAR_FOLLOWUPS.filter((d) => d.overCapOnce).map((d) => d.key)).toEqual(["clicked_offer_1"]);
     for (const d of WEBINAR_FOLLOWUPS) {
@@ -349,7 +349,7 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     for (const k of ["left_early_2", "reached_offer_2"]) expect(at(k)).toBe("Sun, Dec 20, 10:00 AM");
     for (const k of ["no_show_3", "left_early_3"]) expect(at(k)).toBe("Tue, Dec 22, 10:00 AM");
     for (const k of ["no_show_4", "left_early_4"]) expect(at(k)).toBe("Mon, Dec 28, 10:00 AM");
-    expect(at("deadline_jan1")).toBe("Fri, Jan 1, 10:00 AM");
+    expect(at("deadline_jan1")).toBe("Thu, Dec 31, 10:00 AM");
     // Every email opens after the briefing has ended (90 minutes after the start), outside quiet hours, before the close.
     for (const d of WEBINAR_FOLLOWUPS) {
       expect(Date.parse(d.sendAtIso)).toBeGreaterThanOrEqual(START_MS + 90 * 60_000);
@@ -563,6 +563,36 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
         for (const p of d.body) expect(liz).toContain(`\n${p}\n`);
       }
     }
+  });
+
+  it("the deadline email is Liz's batch 5 copy: Thursday December 31, 10 AM Eastern, the last day of the one-time offer", () => {
+    const d = WEBINAR_FOLLOWUPS.find((x) => x.deadline)!;
+    expect(WEBINAR_FOLLOWUPS.filter((x) => x.deadline)).toHaveLength(1);
+    // The key keeps its old name: keys are stored with each send and never renamed.
+    expect(d.key).toBe("deadline_jan1");
+    expect(d.label).toBe("Deadline 07: Dec 31 (everyone who did not buy)");
+    expect(d.sendAtIso).toBe("2026-12-31T15:00:00Z");
+    expect(followupEasternDay(d)).toBe("2026-12-31");
+    expect(d.segments).toEqual(["no_show", "left_early", "reached_offer", "clicked_offer"]);
+    expect(d.subject).toBe("Here's to a wonderful 2027.");
+    expect(d.preview).toBe("A quick note before the price changes tomorrow.");
+    expect(d.greeting).toBe("");
+    expect(d.body).toEqual([
+      "I hope you do more of the things you love in 2027 and spend more time with the people you love.",
+      "And if trading is one of those things, I hope I can be a little part of that.",
+      "A quick note before we get there.",
+      "Today is the last day to join the **Booker Stock Club** for $1 and add the Inner Circle for $99. Both are one-time payments.",
+      "Starting tomorrow, the **Booker Stock Club** will be $99 a year, and the Inner Circle upgrade will be $299 a year.",
+      "If you've been thinking about joining me, here's your link.",
+    ]);
+    expect(d.buttonLabel).toBe("Watch the briefing \u2192");
+    expect(d.buttonTarget).toBe("briefing");
+    expect(d.afterButton).toEqual([]);
+    expect(d.signOff).toBe("I love the heck out of you,\nRob");
+    // It is the last email of the plan and goes out on the last day of the offer, before the briefing closes.
+    expect(Math.max(...WEBINAR_FOLLOWUPS.map((x) => Date.parse(x.sendAtIso)))).toBe(Date.parse(d.sendAtIso));
+    expect(Date.parse(d.sendAtIso)).toBeLessThan(Date.parse(SECOND_PAYCHECK_WEBINAR.closesAtIso!));
+    expect(JSON.stringify(d)).not.toContain("\u2014");
   });
 
   it("the four left-early emails are Liz's final copy (copy-seq02-left-early.md, emails 03, 04, 12, 13); the first is triggered", () => {
@@ -889,7 +919,7 @@ describe("per-person limit", () => {
     expect(r.emails.find((e) => e.key === "reached_offer_1")).toMatchObject({ heldLimit: 1 });
     expect(outbox).toHaveLength(0);
     expect(m.counters.claims).toBe(0);
-    const deadline = await runAt(new Date("2027-01-01T15:05:00Z"), { store: m.store, mailer, definitions: ready });
+    const deadline = await runAt(new Date("2026-12-31T15:05:00Z"), { store: m.store, mailer, definitions: ready });
     expect(deadline).toMatchObject({ due: 1, sent: 1, atLimit: 1 });
     expect(keysSentTo(outbox, p.email)).toEqual(["deadline_jan1"]);
   });
@@ -926,7 +956,7 @@ describe("per-person limit", () => {
     const m = memoryStore([p]);
     for (const k of ["no_show_1", "no_show_2", "left_early_2", "left_early_3", "clicked_offer_1"]) m.sends.set(`${p.id}|${k}`, { status: "sent", error: null });
     const { mailer, outbox } = fakeMailer();
-    expect(await runAt(new Date("2027-01-01T15:05:00Z"), { store: m.store, mailer, definitions: ready })).toMatchObject({ sent: 1, atLimit: 1 });
+    expect(await runAt(new Date("2026-12-31T15:05:00Z"), { store: m.store, mailer, definitions: ready })).toMatchObject({ sent: 1, atLimit: 1 });
     expect(keysSentTo(outbox, p.email)).toEqual(["deadline_jan1"]);
   });
 
@@ -1169,7 +1199,7 @@ describe("skipped while watching (activity within the hour before the send time,
   });
 
   it("applies to the deadline email too", async () => {
-    const deadlineMs = Date.parse("2027-01-01T15:00:00Z");
+    const deadlineMs = Date.parse("2026-12-31T15:00:00Z");
     const watching = person({ ...reached, last_watched_at: at(deadlineMs - 5 * 60_000) });
     const notWatching = person(reached);
     const m = memoryStore([watching, notWatching]);
@@ -1253,12 +1283,12 @@ describe("v2 journeys (Liz's examples, cron every 15 minutes)", () => {
     expect(sentTo(p)).toEqual(["reached_first @ Dec 23, 4:15 PM", "reached_dec28 @ Dec 28, 10:00 AM", "deadline @ Jan 1, 10:00 AM"]);
   });
 
-  it("the same with the real plan for someone who leaves early on Dec 23: first left-early email, Dec 28, Jan 1", async () => {
+  it("the same with the real plan for someone who leaves early on Dec 23: first left-early email, Dec 28, Dec 31", async () => {
     const p = person({ created_at: "2026-12-22T20:00:00Z" });
     const { sentTo } = await simulate([p], ready, "2026-12-23T12:00:00Z", "2027-01-02T04:00:00Z", [
       ["2026-12-23T19:00:00Z", (m) => Object.assign(m.people[0], { first_watched_at: "2026-12-23T19:00:00Z", last_watched_at: "2026-12-23T19:40:00Z", max_position_seconds: 1200 })],
     ]);
-    expect(sentTo(p)).toEqual(["left_early_1 @ Dec 23, 3:45 PM", "left_early_4 @ Dec 28, 10:00 AM", "deadline_jan1 @ Jan 1, 10:00 AM"]);
+    expect(sentTo(p)).toEqual(["left_early_1 @ Dec 23, 3:45 PM", "left_early_4 @ Dec 28, 10:00 AM", "deadline_jan1 @ Dec 31, 10:00 AM"]);
   });
 
   it("moving up twice: no-show emails, then the left-early first email, then the reached-offer first email; old groups' emails stop", async () => {
@@ -1277,7 +1307,7 @@ describe("v2 journeys (Liz's examples, cron every 15 minutes)", () => {
       "reached_offer_1 @ Dec 21, 3:45 PM",
       "reached_offer_3 @ Dec 22, 10:00 AM",
       // That is five: the cap, so Dec 28 is skipped; the deadline email does not count.
-      "deadline_jan1 @ Jan 1, 10:00 AM",
+      "deadline_jan1 @ Dec 31, 10:00 AM",
     ]);
   });
 
@@ -1372,6 +1402,30 @@ describe("v2 rules, one at a time", () => {
     expect(decideFollowup(p, "left_early", key("left_early_1"), toReceivedMap([]), ready, Date.parse("2026-12-18T23:30:00Z"))).toEqual({ due: true, triggered: true });
   });
 
+  it("the real plan on Thursday December 31: quiet hours, the deadline-day hold and the one-per-day rule all apply to the moved deadline email", () => {
+    const none = toReceivedMap([]);
+    const p = person(reached);
+    const deadline = key("deadline_jan1");
+    // Before 10 AM Eastern it is upcoming; from 10 AM until 10 PM (12 hours) it is due; after that it is closed, never sent late.
+    expect(decideFollowup(p, "reached_offer", deadline, none, ready, Date.parse("2026-12-31T14:55:00Z"))).toEqual({ due: false, reason: "upcoming" });
+    expect(decideFollowup(p, "reached_offer", deadline, none, ready, Date.parse("2026-12-31T15:05:00Z"))).toEqual({ due: true, triggered: false });
+    // 9:30 PM Eastern on Dec 31 is inside its window but in quiet hours.
+    expect(decideFollowup(p, "reached_offer", deadline, none, ready, Date.parse("2027-01-01T02:30:00Z"))).toEqual({ due: false, reason: "quiet_hours" });
+    expect(decideFollowup(p, "reached_offer", deadline, none, ready, Date.parse("2027-01-01T03:00:00Z"))).toEqual({ due: false, reason: "closed" });
+    expect(decideFollowup(p, "reached_offer", deadline, none, ready, Date.parse("2027-01-01T15:05:00Z"))).toEqual({ due: false, reason: "closed" });
+    // The Dec 28 emails are three days earlier: no clash with the one-per-day rule.
+    const hadDec28 = toReceivedMap([{ registrationId: p.id, emailKey: "reached_offer_4", status: "sent", sentAt: "2026-12-28T15:05:00Z" }]);
+    expect(decideFollowup(p, "reached_offer", deadline, hadDec28, ready, Date.parse("2026-12-31T15:05:00Z")).due).toBe(true);
+    // Someone who reaches the offer late on Dec 30: their first email would be due at 8 AM on Dec 31,
+    // but it is held that morning so the deadline email goes first, then held for the rest of the day.
+    const late = person({ ...reached, first_watched_at: "2026-12-31T02:00:00Z", last_watched_at: "2026-12-31T03:00:00Z" });
+    expect(decideFollowup(late, "reached_offer", key("reached_offer_1"), none, ready, Date.parse("2026-12-31T13:05:00Z"))).toEqual({ due: false, reason: "deadline_day" });
+    const hadDeadline = toReceivedMap([{ registrationId: late.id, emailKey: "deadline_jan1", status: "sent", sentAt: "2026-12-31T15:05:00Z" }]);
+    expect(decideFollowup(late, "reached_offer", key("reached_offer_1"), hadDeadline, ready, Date.parse("2026-12-31T20:05:00Z"))).toEqual({ due: false, reason: "today" });
+    // Anyone who buys is in no group the deadline email goes to.
+    expect(decideFollowup(p, "bought", deadline, none, ready, Date.parse("2026-12-31T15:05:00Z"))).toEqual({ due: false, reason: "not_for_group" });
+  });
+
   it("at most 5 behavioral follow-ups; the clicked-offer first email may be the one extra, once; the deadline email is outside it", () => {
     const p = person({ ...clicked, last_watched_at: "2026-12-23T14:00:00Z", offer_clicked_at: "2026-12-23T14:00:00Z" });
     const five = sent(p.id, ["no_show_1", "no_show_2", "left_early_1", "left_early_2", "left_early_3"]);
@@ -1379,7 +1433,7 @@ describe("v2 rules, one at a time", () => {
     expect(decideFollowup(person(watched), "left_early", key("left_early_4"), five, ready, Date.parse("2026-12-28T15:05:00Z")).due).toBe(true);
     expect(decideFollowup({ ...p, id: p.id }, "clicked_offer", key("clicked_offer_1"), five, ready, at)).toEqual({ due: true, triggered: true });
     const six = sent(p.id, ["no_show_1", "no_show_2", "left_early_1", "left_early_2", "left_early_3", "clicked_offer_1"]);
-    expect(decideFollowup(p, "clicked_offer", key("deadline_jan1"), six, ready, Date.parse("2027-01-01T15:05:00Z")).due).toBe(true);
+    expect(decideFollowup(p, "clicked_offer", key("deadline_jan1"), six, ready, Date.parse("2026-12-31T15:05:00Z")).due).toBe(true);
     // Any other email stops at 5, the reached-offer first email included.
     const q = person({ ...reached, last_watched_at: "2026-12-23T14:00:00Z" });
     const fiveQ = sent(q.id, ["no_show_1", "no_show_2", "left_early_1", "left_early_2", "left_early_3"]);
@@ -1923,8 +1977,8 @@ describe("GET /api/cron/webinar-followups", () => {
     expect(fake.tables.webinar_followup_sends ?? []).toHaveLength(0);
   });
 
-  it("switched on: Liz's Jan 1 deadline email goes to a no-show, once", async () => {
-    const { fake, outbox } = setup("2027-01-01T15:05:00Z", [person({ first_name: "Nia" })]);
+  it("switched on: Liz's Dec 31 deadline email goes to a no-show, once", async () => {
+    const { fake, outbox } = setup("2026-12-31T15:05:00Z", [person({ first_name: "Nia" })]);
     vi.stubEnv("WEBINAR_FOLLOWUPS", "on");
     const body = await (await cron()).json();
     expect(body).toMatchObject({ ok: true, sending: true, dry: false, sent: 1, refused: 0 });
@@ -2027,7 +2081,7 @@ describe("GET /api/admin/webinar/followups/preview", () => {
     expect(WEBINAR_FOLLOWUPS).toHaveLength(17);
     const text = await (await preview("?email=deadline_jan1&format=text")).text();
     expect(text).toMatch(/^Subject: Here's to a wonderful 2027\./);
-    expect(text).toMatch(new RegExp(`Watch the presentation \u2192?: https://\\S+/webinar/w/${"0".repeat(64)}`));
+    expect(text).toMatch(new RegExp(`Watch the briefing \u2192?: https://\\S+/webinar/w/${"0".repeat(64)}`));
     expect(text).not.toContain("buy.stripe.com");
   });
 });
@@ -2139,7 +2193,7 @@ describe("admin email numbers", () => {
     expect(html).toContain("Triggered");
     expect(html).toContain("Watched after click");
     expect(html).toContain("Briefing page");
-    expect(html).toContain("Jan 1, 2027, 10:00 AM ET");
+    expect(html).toContain("Dec 31, 2026, 10:00 AM ET");
     expect(html).toContain("Did not watch");
     const limitText = html.replace(/<!-- -->/g, "").replace(/\s+/g, " ").replace(/&#x27;/g, "'");
     expect(limitText).toContain("Limits: at most 5 follow-ups per person (plus the deadline email; the clicked-offer first email may go 1 over, once)");

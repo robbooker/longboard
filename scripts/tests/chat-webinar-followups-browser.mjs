@@ -368,7 +368,7 @@ try {
     ['Left early 13: Monday Dec 28', 'Left early', 'Dec 28, 2026, 10:00 AM ET', '2026-12-28T15:00:00Z', 1],
     ['Reached offer 15: Monday Dec 28', 'Reached the offer', 'Dec 28, 2026, 10:00 AM ET', '2026-12-28T15:00:00Z', 0],
     ['Clicked offer 17: Monday Dec 28', 'Clicked the offer', 'Dec 28, 2026, 10:00 AM ET', '2026-12-28T15:00:00Z', 1],
-    ['Deadline 07: Jan 1 (everyone who did not buy)', 'Did not watch, Left early, Reached the offer, Clicked the offer', 'Jan 1, 2027, 10:00 AM ET', '2027-01-01T15:00:00Z', 3],
+    ['Deadline 07: Dec 31 (everyone who did not buy)', 'Did not watch, Left early, Reached the offer, Clicked the offer', 'Dec 31, 2026, 10:00 AM ET', '2026-12-31T15:00:00Z', 3],
   ];
   const firstLine = (cell) => cell.split('\n')[0];
   assert.deepEqual(section.rows.slice(4).map((r) => [r[0], r[1], firstLine(r[2])]), followups.map((f) => f.slice(0, 3)), 'the seventeen follow-ups, in send order, with group and Eastern time');
@@ -379,7 +379,7 @@ try {
     assert.match(row(label)[3], /Triggered/, `${label} is triggered`);
     assert.match(row(label)[2], /or about 60 min after someone moves up into this group and stops watching/);
   }
-  assert.match(row('Deadline 07: Jan 1 (everyone who did not buy)')[3], /Deadline/);
+  assert.match(row('Deadline 07: Dec 31 (everyone who did not buy)')[3], /Deadline/);
   assert.deepEqual(row('Clicked offer 08: first (Friday evening, or 1 hour after they stop)').slice(4, 6), ['1', '0'], 'clicked offer first: 1 sent');
   // Status and "would get it now", by the clock: Upcoming before the send time (the count as at the
   // send time), Sending now for 12 hours (the count is whoever is due this minute), then Closed with

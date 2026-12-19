@@ -18,8 +18,9 @@ import type { WebinarSegment } from "@/lib/webinar/segments";
  *    left_early     Fri Dec 18 6:00 PM*, Sun Dec 20 10:00 AM, Tue Dec 22 10:00 AM, Mon Dec 28 10:00 AM
  *    reached_offer  Fri Dec 18 6:00 PM*, Sun Dec 20 10:00 AM, Tue Dec 22 10:00 AM, Mon Dec 28 10:00 AM
  *    clicked_offer  Fri Dec 18 6:00 PM*, Sat Dec 19 10:00 AM, Tue Dec 22 10:00 AM, Mon Dec 28 10:00 AM
- *    everyone above Fri Jan 1 10:00 AM, the last-chance DEADLINE email (the briefing closes after
- *                   January 2). Liz's plan lists it at the end of every group, no-show included.
+ *    everyone above Thu Dec 31 10:00 AM, the last-chance DEADLINE email (the last day of the $1
+ *                   offer; Liz moved it from Jan 1 on 2026-12-18). Liz's plan lists it at the end
+ *                   of every group, no-show included.
  *    bought         nothing: buyers get no follow-ups.
  *  * = the group's FIRST email (`trigger: true`), see "Triggered emails" below.
  *
@@ -510,24 +511,27 @@ export const WEBINAR_FOLLOWUPS: readonly WebinarFollowupDefinition[] = [
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
   },
-  // Liz's Email 07 (copy-07-deadline.md), final copy: the shared last-chance email.
+  // Liz's Email 07, revised copy (batch 5, 2026-12-18): the shared last-chance email, moved from
+  // Jan 1 to Dec 31 (the last day of the $1 / $99 one-time offer; annual pricing starts Jan 1).
+  // The key keeps its old name on purpose: keys are stored with each send and are never renamed.
   {
     key: "deadline_jan1",
-    label: "Deadline 07: Jan 1 (everyone who did not buy)",
+    label: "Deadline 07: Dec 31 (everyone who did not buy)",
     segments: ["no_show", "left_early", "reached_offer", "clicked_offer"],
-    sendAtIso: "2027-01-01T15:00:00Z", // Friday January 1, 10:00 AM Eastern (the briefing closes after January 2)
+    sendAtIso: "2026-12-31T15:00:00Z", // Thursday December 31, 10:00 AM Eastern
     deadline: true,
     subject: "Here's to a wonderful 2027.",
-    preview: "And a quick note before tomorrow.",
+    preview: "A quick note before the price changes tomorrow.",
     greeting: "",
     body: [
-      "Happy New Year!",
-      "I hope you do more of the things you love this year and spend more time with the people you love.",
+      "I hope you do more of the things you love in 2027 and spend more time with the people you love.",
       "And if trading is one of those things, I hope I can be a little part of that.",
-      "I'm taking down **The \"Second Paycheck\" Protocol** tomorrow, January 2.",
-      "Here's your link.",
+      "A quick note before we get there.",
+      "Today is the last day to join the **Booker Stock Club** for $1 and add the Inner Circle for $99. Both are one-time payments.",
+      "Starting tomorrow, the **Booker Stock Club** will be $99 a year, and the Inner Circle upgrade will be $299 a year.",
+      "If you've been thinking about joining me, here's your link.",
     ],
-    buttonLabel: "Watch the presentation →",
+    buttonLabel: "Watch the briefing →",
     buttonTarget: "briefing",
     afterButton: [],
     signOff: LIZ_SIGN_OFF,
