@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ACCESS_REMINDER_COPY,
+  ACCESS_REMINDERS_START_ISO,
   accessReminderEmail,
   decideAccessReminder,
   isAccessRemindersEnabled,
@@ -12,8 +13,8 @@ import {
 import type { Mail } from "@/lib/members/welcome";
 
 const HOUR = 3_600_000;
-// 2026-12-21 is a Monday; 15:00 UTC = 10 AM Eastern (outside quiet hours).
-const NOON = Date.parse("2026-12-21T15:00:00Z");
+// 2026-12-28 is a Monday (after the 12-18 launch); 15:00 UTC = 10 AM Eastern (outside quiet hours).
+const NOON = Date.parse("2026-12-28T15:00:00Z");
 const ago = (hours: number, from = NOON) => new Date(from - hours * HOUR).toISOString();
 
 type Purchase = { id: string; person_id: string; created_at: string; product_key: string; livemode: boolean; status: string; refunded: boolean; canceled: boolean; parent: string | null };
@@ -134,6 +135,52 @@ describe("decideAccessReminder", () => {
   });
   it("a failed 01 still counts as tried: 02 follows on schedule, never a second 01", () => {
     expect(decideAccessReminder({ purchasedAtMs: at(30), lastClubAtMs: null, rows: [{ reminder_key: "access_1", sent_at: ago(6) }] }, now)).toEqual({ due: null, reason: "waiting" });
+  });
+});
+
+describe("launch start (Liz, 12-18)", () => {
+  const START = Date.parse(ACCESS_REMINDERS_START_ISO);
+  it("is the premiere, noon Eastern on 12-18", () => {
+    expect(ACCESS_REMINDERS_START_ISO).toBe("2026-12-18T17:00:00Z");
+  });
+  it("purchases before the launch never qualify; at or after it they do", () => {
+    const now = START + 30 * HOUR;
+    expect(decideAccessReminder({ purchasedAtMs: START - 1, lastClubAtMs: null, rows: [] }, now)).toEqual({ due: null, reason: "before_launch" });
+    expect(decideAccessReminder({ purchasedAtMs: START, lastClubAtMs: null, rows: [] }, now)).toEqual({ due: "access_1" });
+  });
+  it("pre-launch buyers from Dec 14, 15 and 17 get nothing; a buyer after the launch does", async () => {
+    const now = Date.parse("2026-12-19T16:00:00Z"); // 11 AM Eastern, Dec 19
+    const iso = (s: string) => ({ created_at: s });
+    const { store } = memoryStore({
+      people: [person("dec14"), person("dec15"), person("dec17"), person("justBefore"), person("launch")],
+      purchases: [
+        { ...purchase("p1", "dec14", 0), ...iso("2026-12-14T18:00:00Z") },
+        { ...purchase("p2", "dec15", 0), ...iso("2026-12-15T18:00:00Z") },
+        { ...purchase("p3", "dec17", 0), ...iso("2026-12-17T18:00:00Z") },
+        { ...purchase("p4", "justBefore", 0), ...iso("2026-12-18T16:59:59Z") },
+        { ...purchase("p5", "launch", 0), ...iso("2026-12-18T17:00:00Z") },
+      ],
+    });
+    const { sent, mailer } = recordingMailer();
+    const dry = await run(store, now, mailer, { dry: true });
+    expect(dry.due).toEqual({ access_1: 0, access_2: 0 }); // the launch buyer is 23 hours in
+    const result = await run(store, now + 2 * HOUR, mailer);
+    expect(result.sent).toEqual({ access_1: 1, access_2: 0 });
+    expect(sent.map((m) => m.to)).toEqual(["launch@example.test"]);
+    // A day later still only the launch buyer (now Reminder 02).
+    await run(store, now + 26 * HOUR, mailer);
+    expect(sent.map((m) => m.to)).toEqual(["launch@example.test", "launch@example.test"]);
+  });
+  it("an earlier purchase before the launch does not set the timing of a later one", async () => {
+    const { store } = memoryStore({
+      people: [person("again")],
+      purchases: [{ ...purchase("p1", "again", 0), created_at: "2026-12-16T15:00:00Z" }, { ...purchase("p2", "again", 0), created_at: "2026-12-19T15:00:00Z" }],
+    });
+    const { sent, mailer } = recordingMailer();
+    await run(store, Date.parse("2026-12-20T14:00:00Z"), mailer); // 23 hours after the later purchase
+    expect(sent).toHaveLength(0);
+    await run(store, Date.parse("2026-12-20T15:00:00Z"), mailer);
+    expect(sent).toHaveLength(1);
   });
 });
 
@@ -330,17 +377,17 @@ describe("runAccessReminders", () => {
   });
 
   it("quiet hours: nothing sent 9 PM to 8 AM Eastern; the dry run still counts", async () => {
-    const make = () => memoryStore({ people: [person("a")], purchases: [{ ...purchase("p1", "a", 0), created_at: "2026-12-20T00:00:00Z" }] });
+    const make = () => memoryStore({ people: [person("a")], purchases: [{ ...purchase("p1", "a", 0), created_at: "2026-12-27T00:00:00Z" }] });
     const { sent, mailer } = recordingMailer();
-    for (const iso of ["2026-12-22T02:00:00Z" /* 9 PM ET */, "2026-12-22T12:59:00Z" /* 7:59 AM ET */]) {
+    for (const iso of ["2026-12-29T02:00:00Z" /* 9 PM ET */, "2026-12-29T12:59:00Z" /* 7:59 AM ET */]) {
       const result = await run(make().store, Date.parse(iso), mailer);
       expect(result.quietHours).toBe(true);
       expect(result.sent.access_1).toBe(0);
     }
     expect(sent).toHaveLength(0);
-    const dry = await run(make().store, Date.parse("2026-12-22T03:00:00Z"), mailer, { dry: true });
+    const dry = await run(make().store, Date.parse("2026-12-29T03:00:00Z"), mailer, { dry: true });
     expect(dry).toMatchObject({ quietHours: true, due: { access_1: 1, access_2: 0 } });
-    const morning = await run(make().store, Date.parse("2026-12-22T13:00:00Z") /* 8 AM ET */, mailer);
+    const morning = await run(make().store, Date.parse("2026-12-29T13:00:00Z") /* 8 AM ET */, mailer);
     expect(morning.sent.access_1).toBe(1);
   });
 

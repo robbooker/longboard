@@ -21,6 +21,8 @@ import { isFollowupQuietHours } from "@/lib/webinar/followupEngine";
  * time (member_club_last_visits; a visit before the purchase does not count). That log keeps the
  * last counted open per half hour, so an open within 30 minutes of an earlier one is not a new time.
  *
+ * Only purchases at or after ACCESS_REMINDERS_START_ISO (the launch) qualify.
+ *
  * Timing (simplest safe rule): 01 only for purchases at most 7 days old, so turning this on
  * never reaches old buyers. 02 only once 01 went out at least 24 hours before (and at most 3 days
  * before), so a buyer already past 48 hours when this goes live gets 01 now and 02 a day later,
@@ -37,6 +39,12 @@ export const CLUB_PRODUCT_KEY = "booker-stock-club";
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
+/**
+ * Liz, 12-18: only buyers from the launch on (the premiere, noon Eastern 12-18) and future buyers.
+ * A purchase before this never qualifies, so earlier members are never reminded.
+ */
+export const ACCESS_REMINDERS_START_ISO = "2026-12-18T17:00:00Z";
+const ACCESS_REMINDERS_START_MS = Date.parse(ACCESS_REMINDERS_START_ISO);
 /** Reminder 01: this long after the purchase. */
 export const REMINDER_1_AFTER_MS = DAY_MS;
 /** Reminder 02: this long after the purchase. */
@@ -69,7 +77,7 @@ export type AccessReminderRow = { person_id: string; reminder_key: AccessReminde
 
 export type AccessDecision =
   | { due: AccessReminderKey }
-  | { due: null; reason: "visited" | "too_new" | "too_old" | "done" | "waiting" };
+  | { due: null; reason: "before_launch" | "visited" | "too_new" | "too_old" | "done" | "waiting" };
 
 /** Did they open the club at or after the purchase? (A visit before it does not count.) */
 export const visitedSincePurchase = (lastClubAtMs: number | null | undefined, purchasedAtMs: number) =>
@@ -81,6 +89,7 @@ export const visitedSincePurchase = (lastClubAtMs: number | null | undefined, pu
  * rows: their reminder rows (any status).
  */
 export function decideAccessReminder(input: { purchasedAtMs: number; lastClubAtMs: number | null; rows: Pick<AccessReminderRow, "reminder_key" | "sent_at">[] }, nowMs: number): AccessDecision {
+  if (!(input.purchasedAtMs >= ACCESS_REMINDERS_START_MS)) return { due: null, reason: "before_launch" };
   if (visitedSincePurchase(input.lastClubAtMs, input.purchasedAtMs)) return { due: null, reason: "visited" };
   const age = nowMs - input.purchasedAtMs;
   const first = input.rows.find((r) => r.reminder_key === "access_1");
@@ -232,6 +241,8 @@ export async function listDueAccessReminders(store: AccessReminderStore, now: Da
   const candidates = await store.candidates(since);
   const byPerson = new Map<string, AccessCandidate>();
   for (const c of candidates) {
+    // Purchases before the launch never qualify (and never set the timing).
+    if (!(Date.parse(c.purchasedAt) >= ACCESS_REMINDERS_START_MS)) continue;
     const seen = byPerson.get(c.person.id);
     if (!seen || Date.parse(c.purchasedAt) < Date.parse(seen.purchasedAt)) byPerson.set(c.person.id, c);
   }
