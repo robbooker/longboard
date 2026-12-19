@@ -43,6 +43,9 @@ grant select, insert, update on public.member_access_reminders to service_role;
 -- member_account_entitlements matches them: their linked chat account (chat_account_id), or the
 -- chat account of the Rob Booker (Longboard) profile with their email. People with no open since
 -- p_since are left out. Read-only, security invoker, service_role only.
+-- The body reads chat_feature_usage_daily; don't check it at create time (test fixtures that skip
+-- that table still load this file).
+set check_function_bodies = off;
 create function public.member_club_last_visits(p_people uuid[], p_since timestamptz)
 returns table (person_id uuid, last_club_at timestamptz)
 language sql stable security invoker set search_path = '' as $$
@@ -62,4 +65,5 @@ language sql stable security invoker set search_path = '' as $$
 $$;
 
 revoke all on function public.member_club_last_visits(uuid[], timestamptz) from public, anon, authenticated, service_role;
+reset check_function_bodies;
 grant execute on function public.member_club_last_visits(uuid[], timestamptz) to service_role;
