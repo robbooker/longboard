@@ -97,20 +97,20 @@ await buyer('dev@example.test', '2026-12-18T18:30:00Z');
 await buyer('gus@example.test', '2025-03-01T12:00:00Z');
 // Sales box: purchases since the premiere (Dec 18, 5 PM UTC). Dev's club purchase is $1 with the
 // Inner Circle added at checkout; Ivy (not registered) bought the club, then the Inner Circle on
-// its own two days later. Test-mode, refunded and before-the-premiere purchases stay out.
+// its own two days later (from the welcome email P.S.). Test-mode, refunded and before-the-premiere purchases stay out.
 const purchase = async (email, productKey, at, extra = {}) => {
   const person = (await sql(`insert into member_people (email) values ($1) on conflict (email) do update set email = excluded.email returning id`, [email]))[0].id;
   return (await sql(
-    `insert into member_purchases (person_id, product_key, kind, status, livemode, refunded, amount, currency, parent_purchase_id, created_at)
-     values ($1,$2,$3,$4,$5,$6,$7,'usd',$8,$9) returning id`,
+    `insert into member_purchases (person_id, product_key, kind, status, livemode, refunded, amount, currency, parent_purchase_id, created_at, source)
+     values ($1,$2,$3,$4,$5,$6,$7,'usd',$8,$9,$10) returning id`,
     [person, productKey, productKey === 'booker-stock-club' ? 'subscription' : 'one_time', productKey === 'booker-stock-club' ? 'active' : 'paid',
-      extra.livemode ?? true, extra.refunded ?? false, extra.amount ?? (productKey === 'booker-stock-club' ? 100 : 9900), extra.parent ?? null, at],
+      extra.livemode ?? true, extra.refunded ?? false, extra.amount ?? (productKey === 'booker-stock-club' ? 100 : 9900), extra.parent ?? null, at, extra.source ?? null],
   ))[0].id;
 };
 const devClub = (await sql(`update member_purchases set amount = 100 where product_key = 'booker-stock-club' and created_at = '2026-12-18T18:30:00Z' returning id`))[0].id;
 await purchase('dev@example.test', 'bsc-inner-circle', '2026-12-18T18:30:00Z', { parent: devClub });
 await purchase('ivy@example.test', 'booker-stock-club', '2026-12-18T19:00:00Z');
-await purchase('ivy@example.test', 'bsc-inner-circle', '2026-12-20T15:00:00Z');
+await purchase('ivy@example.test', 'bsc-inner-circle', '2026-12-20T15:00:00Z', { source: 'email' });
 const testClub = await purchase('jo@example.test', 'booker-stock-club', '2026-12-18T19:10:00Z', { livemode: false });
 await purchase('jo@example.test', 'bsc-inner-circle', '2026-12-18T19:10:00Z', { livemode: false, parent: testClub });
 await purchase('kai@example.test', 'bsc-inner-circle', '2026-12-18T19:20:00Z', { refunded: true });
@@ -273,7 +273,7 @@ try {
   }));
   assert.deepEqual(sales.tiles, [
     ['$1 Booker Stock Club', '2', '$2'],
-    ['$99 Inner Circle', '2', '$198', '1 with the club at checkout, 1 on their own later'],
+    ['$99 Inner Circle', '2', '$198', '1 with the club at checkout, 1 on their own later', 'Later: 1 from the welcome email, 0 from the app'],
     ['Total', '$200', '4 purchases'],
   ], 'sales since the premiere, without test-mode, refunded or earlier purchases');
   const rateLines = (id) => salesBox.$eval(`[data-testid="${id}"]`, (el) => [...el.querySelectorAll('dl > div')].map((r) => [...r.children].map((c) => c.innerText.trim())));

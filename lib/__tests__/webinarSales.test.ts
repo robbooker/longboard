@@ -40,9 +40,34 @@ describe("summarizeWebinarSales", () => {
     expect(sales).toEqual({
       sinceIso: PREMIERE,
       club: { count: 3, cents: 300 },
-      innerCircle: { count: 3, cents: 29700, withClub: 2, later: 1 },
+      innerCircle: { count: 3, cents: 29700, withClub: 2, later: 1, laterFrom: { email: 0, app: 0, other: 1 } },
       totalCents: 30000,
     });
+  });
+
+  it("splits the later Inner Circle purchases into welcome email, app and other", () => {
+    const ic = (over: Partial<WebinarSalePurchase>) => row({ product_key: "bsc-inner-circle", amount: 9900, status: "paid", ...over });
+    const sales = summarizeWebinarSales(
+      [
+        row({ id: "c1" }),
+        ic({ id: "i1", parent_purchase_id: "c1", source: "checkout" }),
+        ic({ id: "i2", source: "email" }),
+        ic({ id: "i3", source: "email" }),
+        ic({ id: "i4", source: "app" }),
+        ic({ id: "i5", source: null }),
+        ic({ id: "i6", source: "checkout" }),
+        ic({ id: "i7", source: "email", refunded: true }),
+      ],
+      PREMIERE,
+    );
+    expect(sales.innerCircle).toEqual({
+      count: 6,
+      cents: 59400,
+      withClub: 1,
+      later: 5,
+      laterFrom: { email: 2, app: 1, other: 2 },
+    });
+    expect(sales.totalCents).toBe(59500);
   });
 
   it("leaves out test-mode, refunded, unpaid, earlier, repeated and other-product rows", () => {
@@ -63,7 +88,7 @@ describe("summarizeWebinarSales", () => {
       PREMIERE,
     );
     expect(sales.club).toEqual({ count: 2, cents: 100 });
-    expect(sales.innerCircle).toEqual({ count: 0, cents: 0, withClub: 0, later: 0 });
+    expect(sales.innerCircle).toEqual({ count: 0, cents: 0, withClub: 0, later: 0, laterFrom: { email: 0, app: 0, other: 0 } });
     expect(sales.totalCents).toBe(100);
   });
 });
@@ -89,7 +114,8 @@ describe("loadWebinarSales", () => {
     const { db, calls } = fakeDb([...many, row({ id: "i1", product_key: "bsc-inner-circle", amount: 9900, parent_purchase_id: "c0" })]);
     const sales = await loadWebinarSales(db, PREMIERE);
     expect(sales?.club.count).toBe(1001);
-    expect(sales?.innerCircle).toEqual({ count: 1, cents: 9900, withClub: 1, later: 0 });
+    expect(sales?.innerCircle).toEqual({ count: 1, cents: 9900, withClub: 1, later: 0, laterFrom: { email: 0, app: 0, other: 0 } });
+    expect(calls).toContainEqual(["select", "id,product_key,amount,parent_purchase_id,created_at,livemode,refunded,status,source"]);
     expect(sales?.totalCents).toBe(110000);
     expect(calls).toContainEqual(["from", "member_purchases"]);
     expect(calls).toContainEqual(["in", "product_key", ["booker-stock-club", "bsc-inner-circle"]]);
@@ -117,7 +143,7 @@ describe("computeWebinarSalesRates", () => {
   const sales = (clubCount: number, icCount: number): WebinarSales => ({
     sinceIso: PREMIERE,
     club: { count: clubCount, cents: clubCount * 100 },
-    innerCircle: { count: icCount, cents: icCount * 9900, withClub: icCount, later: 0 },
+    innerCircle: { count: icCount, cents: icCount * 9900, withClub: icCount, later: 0, laterFrom: { email: 0, app: 0, other: 0 } },
     totalCents: clubCount * 100 + icCount * 9900,
   });
 

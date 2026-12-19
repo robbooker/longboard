@@ -618,6 +618,14 @@ export default function WebinarRegistrationsAdmin({
                   {data.sales.innerCircle.withClub.toLocaleString("en-US")} with the club at checkout,{" "}
                   {data.sales.innerCircle.later.toLocaleString("en-US")} on their own later
                 </div>
+                {data.sales.innerCircle.later > 0 && (
+                  <div className={styles.statSub} data-testid="inner-circle-later-from">
+                    Later: {data.sales.innerCircle.laterFrom.email.toLocaleString("en-US")} from the welcome email,{" "}
+                    {data.sales.innerCircle.laterFrom.app.toLocaleString("en-US")} from the app
+                    {data.sales.innerCircle.laterFrom.other > 0 &&
+                      `, ${data.sales.innerCircle.laterFrom.other.toLocaleString("en-US")} other`}
+                  </div>
+                )}
               </div>
               <div className={styles.statTile} data-testid="sales-total">
                 <div className={styles.statLabel}>Total</div>
