@@ -175,7 +175,7 @@ describe("Liz's copy and the schedule", () => {
     expect(mail.html).toContain(`href="${link.replace(/&/g, "&amp;")}"`);
     expect(link).toBe(`https://chat.example.test/api/club/monday-reminders/click?c=11111111-1111-4111-8111-111111111111&t=${"a".repeat(43)}`);
     expect(mail.html).toContain("Join me live &rarr;");
-    expect(mail.html).toContain("I love the heck out of you,<br>Rob");
+    expect(mail.html).toContain("I love the heck out of you,<br><br>Rob");
     expect(mail.text).toContain("I’ll be live at 8 AM Eastern.");
     expect(mail.text).toContain("support@robbooker.com");
     expect(mail.headers).toEqual({ "List-Unsubscribe": "<https://chat.example.test/u>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" });

@@ -421,7 +421,7 @@ export function buildMondayEmail(s: Pick<MondaySession, "copy" | "session_date" 
   const text = [
     ...c.paragraphs,
     `${c.button.replace(/\s*→$/, "")}: ${link}`,
-    `${LOVE}\n${SIGNATURE}`,
+    `${LOVE}\n\n${SIGNATURE}`,
     "---",
     ...(opts.oneTap ? [LINK_NOTE] : []),
     `${fallback} ${link}`,
@@ -442,7 +442,7 @@ ${c.paragraphs.map((p) => `${P}${ent(p)}</p>`).join("\n")}
 <a href="${escapeHtml(link)}" style="display:inline-block;background:${BURGUNDY};color:#ffffff;font-family:Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;text-decoration:none;padding:14px 26px;border-radius:8px">${ent(c.button)}</a>
 </td></tr>
 <tr><td style="padding:0 32px 14px;font-family:Georgia,serif;color:#17211f">
-${P}${ent(LOVE)}<br>${ent(SIGNATURE)}</p>
+${P}${ent(LOVE)}<br><br>${ent(SIGNATURE)}</p>
 </td></tr>
 <tr><td style="padding:0 32px 28px;font-family:Helvetica,Arial,sans-serif;font-size:13px;line-height:1.5;color:#53605a">
 <hr style="border:none;border-top:1px solid #dbc4b4;margin:0 0 18px">
