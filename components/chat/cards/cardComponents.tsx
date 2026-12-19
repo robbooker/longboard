@@ -8,6 +8,7 @@ import { featureKeyForChatPage } from "@/lib/chatUsageKeys";
 import dynamic from "next/dynamic";
 import type { CardType } from "@/lib/chatCards";
 import type { ChatAppId } from "@/lib/chatApps";
+import type { ClubAppId } from "@/lib/clubApps";
 import type { ChatRoom } from "@/lib/publicChat";
 import PublicChat, { type PublicChatProps } from "../PublicChat";
 import { useChatTheme } from "../room/useChatTheme";
@@ -28,6 +29,8 @@ const GainerBalloons = dynamic(() => import("../balloons/GainerBalloons"), { ssr
 const SuperstarShorts = dynamic(() => import("../superstar/SuperstarShorts"), { ssr: false });
 // Weekly Crossword on a pane or card.
 const CrosswordApp = dynamic(() => import("../crossword/CrosswordApp"), { ssr: false });
+// Booker Stock Club apps on a pane or card.
+const ClubAppPage = dynamic(() => import("../clubApps/ClubAppPage"), { ssr: false });
 // The Calendar of Events page on a pane or card (it reads the same route the page does).
 const WebinarCalendarPage = dynamic(() => import("../webinarCalendar/WebinarCalendarPage"), { ssr: false });
 
@@ -175,6 +178,19 @@ function CalendarAppBody({ visible }: Pick<CardBodyProps, "visible">) {
   );
 }
 
+/** A Booker Stock Club app (Free Willy, The $5,000 Project, Big Trades) on a card or pane. */
+function clubAppBody(app: ClubAppId) {
+  function ClubAppBody() {
+    const { theme, palette } = useChatTheme();
+    return (
+      <div className={`${publicStyles.page} ${styles.clubApp}`} data-theme={theme} data-palette={palette} data-card-club-app={app}>
+        <ClubAppPage app={app} compact />
+      </div>
+    );
+  }
+  return ClubAppBody;
+}
+
 /** #406 How each app (lib/chatApps.ts) draws on a Six card or a Quad pane. */
 export const APP_COMPONENTS: Record<ChatAppId, ComponentType<Pick<CardBodyProps, "active" | "visible">>> = {
   reader: ReaderAppBody,
@@ -183,6 +199,9 @@ export const APP_COMPONENTS: Record<ChatAppId, ComponentType<Pick<CardBodyProps,
   superstar: SuperstarShortsAppBody,
   crossword: CrosswordAppBody,
   calendar: CalendarAppBody,
+  "free-willy": clubAppBody("free-willy"),
+  "project-5k": clubAppBody("project-5k"),
+  "big-trades": clubAppBody("big-trades"),
 };
 
 function AppCardBody({ source, active, visible }: CardBodyProps) {

@@ -40,6 +40,8 @@ export const BALLOONS_PAGE = "balloons";
 export const SUPERSTAR_PAGE = "superstar";
 /** Weekly Crossword app; its page id is its app id. */
 export const CROSSWORD_PAGE = "crossword";
+/** Booker Stock Club apps (lib/clubApps.ts); each page id is its app id. */
+export const CLUB_APP_PAGES = ["free-willy", "project-5k", "big-trades"] as const;
 
 const REREAD_AFTER_MS = 60_000;
 /** #388: waits before each new try of a failed first read (after the last, a tab return re-reads). */

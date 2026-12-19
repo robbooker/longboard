@@ -352,7 +352,7 @@ try {
   await p.click(`${card(6)} button[aria-label="Choose card 6"]`); await p.waitForSelector(`${card(6)} [data-card-picker]`);
   await p.click(`${card(6)} [data-card-picker] input[value="app"]`);
   await p.waitForFunction((s) => document.querySelector(s)?.value === 'reader', {}, `${card(6)} [data-card-picker] select`);
-  assert.deepEqual(await p.$$eval(`${card(6)} [data-card-picker] select option`, (o) => o.map((e) => e.value).filter(Boolean)), ['reader', 'balloons', 'superstar', 'crossword', 'calendar'], 'Apps offers the Reader (with the other apps a member has)');
+  assert.deepEqual(await p.$$eval(`${card(6)} [data-card-picker] select option`, (o) => o.map((e) => e.value).filter(Boolean)), ['reader', 'balloons', 'superstar', 'crossword', 'calendar', 'free-willy', 'project-5k', 'big-trades'], 'Apps offers the Reader (with the other apps a member has)');
   await p.click(`${card(6)} [data-card-picker] button[type=submit]`);
   await p.waitForSelector(`${card(6)} [data-card-reader] [data-reader-book="${SECOND_ID}"]`);
   assert.deepEqual(sixSaved[5], { type: 'app', source: 'reader' }, 'the card is saved');

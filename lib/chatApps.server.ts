@@ -6,6 +6,7 @@ import { canConnectTradeZero } from "@/lib/tradeZeroConnect";
 import { canUseReader } from "@/lib/readerAccess";
 import { canUseCrossword } from "@/lib/crosswordAccess";
 import { canUseChatPages } from "@/lib/chatPages";
+import { canUseClubApps, canUseInnerCircleApps } from "@/lib/clubAppsAccess";
 
 /** The verified sign-in (requireChatUser's ok result), as the app rules read it. */
 export type AppAccessAuth = OwnerCheckAuth & {
@@ -32,6 +33,12 @@ const APP_ACCESS: Record<ChatAppId, (auth: AppAccessAuth) => Promise<boolean>> =
   // Calendar of Events: the members who see its page in the sidebar today, i.e. who can read Pages
   // (canUseChatPages, the /api/chat/pages rule, which is also who has the Social room). Never bots.
   calendar: async (auth) => !auth.access.botRooms && canUseChatPages(auth.access),
+  // Booker Stock Club apps: whoever can open the Booker Stock Club room (club buyers and every LB and
+  // SS member, admins too); never bots, guests, or IC-only and Rockwell-only accounts.
+  "free-willy": async (auth) => canUseClubApps(auth.access),
+  "project-5k": async (auth) => canUseClubApps(auth.access),
+  // Big Trades is an Inner Circle benefit: the bsc-inner-circle entitlement, admins, LB and SS members.
+  "big-trades": async (auth) => canUseInnerCircleApps(auth.access),
 };
 
 /** The apps this member may use, in sidebar order. */
