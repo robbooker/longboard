@@ -423,6 +423,9 @@ export const TESTS = [
   // Webinar follow-ups: /webinar/unsubscribe (valid, repeat, tampered, phone), one-click POST, admin Emails numbers on
   // /admin/webinar-registrations and the follow-up preview. No email is sent.
   { name: 'chat-webinar-followups', timeout: 300 },
+  // Monday session reminders admin page (/admin/club-monday-reminders): non-admin refused, next session, previews,
+  // audience, approve / change (send times follow) / re-approve / stale page / skip, test send, click link, phone. No email.
+  { name: 'chat-club-monday-reminders', timeout: 300, clock: '15:00' },
   // Rob Booker TV (/tv, tv.robbooker.com): rows, real view counts, details box without autoplay, Play, like/dislike,
   // series box, deep links, tv host routing, 1280 and 390 wide. Cloudflare Stream is stubbed inside the test.
   { name: 'chat-tv-home', timeout: 360 },
