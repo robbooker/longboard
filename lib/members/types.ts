@@ -66,6 +66,18 @@ export type MemberPurchase = {
   welcome_email_status?: "due" | "pending" | "sent" | "failed" | "not_needed" | null;
   welcome_email_attempts?: number;
   welcome_email_at?: string | null;
+  /**
+   * A chargeback (Stripe dispute) on the charge that paid for this purchase. While open or lost
+   * the purchase grants nothing; won (or an inquiry closed) lets the usual rules apply again.
+   * See lib/members/disputes.ts and migration 20270119120000_member_purchase_disputes.sql.
+   */
+  dispute_id?: string | null;
+  dispute_status?: string | null;
+  dispute_reason?: string | null;
+  dispute_amount?: number | null;
+  disputed_at?: string | null;
+  dispute_evidence_due_by?: string | null;
+  dispute_closed_at?: string | null;
   created_at: string;
   updated_at?: string;
 };
