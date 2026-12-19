@@ -18,12 +18,12 @@ async function main() {
   const db = createChatAdminClient();
   if (!db) throw new Error("NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are needed");
   const now = new Date();
-  const { due, signedIn } = await listDueAccessReminders(supabaseAccessReminderStore(db), now);
+  const { due, visited } = await listDueAccessReminders(supabaseAccessReminderStore(db), now);
   const first = due.filter((d) => d.key === "access_1");
   const second = due.filter((d) => d.key === "access_2");
   console.log(`Reminder 01 due now: ${first.length}`);
   console.log(`Reminder 02 due now: ${second.length}`);
-  console.log(`Recent buyers already signed in (no reminder): ${signedIn}`);
+  console.log(`Recent buyers who opened the club after buying (no reminder): ${visited}`);
   if (isFollowupQuietHours(now.getTime())) console.log("Quiet hours (9 PM to 8 AM Eastern): the cron would hold these until 8 AM.");
   if (list) {
     for (const d of due) {

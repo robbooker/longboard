@@ -1,21 +1,25 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { MemberPerson } from "@/lib/members/types";
-import { WELCOME_TTL_MS, newWelcomeToken, resendMailer, supabaseWelcomeStore, welcomeLink, welcomeTokenHash, type Mail, type Mailer, type WelcomeStore } from "@/lib/members/welcome";
+import { WELCOME_TTL_MS, longboardSignInLink, newWelcomeToken, resendMailer, supabaseWelcomeStore, welcomeLink, welcomeTokenHash, type Mail, type Mailer, type WelcomeKind, type WelcomeStore } from "@/lib/members/welcome";
 import { isFollowupQuietHours } from "@/lib/webinar/followupEngine";
 
 /**
- * Booker Stock Club member access reminders (Liz, 12-16, ticket #640). A club buyer who has never
- * signed in gets:
+ * Booker Stock Club member access reminders (Liz, 12-16, ticket #640). A club buyer who has not
+ * opened the club since buying gets:
  *   01 "Here's your key to the Booker Stock Club." 24 hours after the purchase;
- *   02 "Need a little help getting in?" 48 hours after the purchase, if still never signed in.
- * Each carries a fresh one-tap sign-in link (the welcome email's kind: member_welcome_tokens,
- * once, seven days). Sign-in is checked again right before each send; the sequence stops as soon
- * as they sign in; at most two per member (member_access_reminders, primary key person + key).
+ *   02 "Need a little help getting in?" 48 hours after the purchase, if still not in.
+ * Each carries the sign-in link the welcome email gives that person: a fresh one-tap link
+ * (member_welcome_tokens, once, seven days; it signs an existing chat account in, never makes a
+ * second one), or for a Rob Booker (Longboard) account the "sign in with your account" link. The
+ * visit is checked again right before each send; the sequence stops as soon as they open the club;
+ * at most two per member (member_access_reminders, primary key person + key).
  *
  * Who: a live, paid, not refunded, not canceled Booker Stock Club purchase (the main purchase, not
- * an add-on). "Never signed in": member_people.chat_account_id is empty (it is set the first time
- * the person opens a chat session: one-tap link, sign-in code or the public door) and the email is
- * not a Rob Booker (Longboard) account (those sign in with their account; every one on record has).
+ * an add-on), whose buyer has not opened the club since that purchase, whether or not they had a
+ * chat account before. "Opened the club" = the chat's own usage log has a Booker Stock Club room
+ * open (chat_feature_usage_daily 'room:club') on one of their accounts at or after the purchase
+ * time (member_club_last_visits; a visit before the purchase does not count). That log keeps the
+ * last counted open per half hour, so an open within 30 minutes of an earlier one is not a new time.
  *
  * Timing (simplest safe rule): 01 only for purchases at most 7 days old, so turning this on
  * never reaches old buyers. 02 only once 01 went out at least 24 hours before (and at most 3 days
@@ -65,14 +69,19 @@ export type AccessReminderRow = { person_id: string; reminder_key: AccessReminde
 
 export type AccessDecision =
   | { due: AccessReminderKey }
-  | { due: null; reason: "signed_in" | "too_new" | "too_old" | "done" | "waiting" };
+  | { due: null; reason: "visited" | "too_new" | "too_old" | "done" | "waiting" };
+
+/** Did they open the club at or after the purchase? (A visit before it does not count.) */
+export const visitedSincePurchase = (lastClubAtMs: number | null | undefined, purchasedAtMs: number) =>
+  typeof lastClubAtMs === "number" && Number.isFinite(lastClubAtMs) && lastClubAtMs >= purchasedAtMs;
 
 /**
- * Which reminder (if any) is due for one never-signed-in check. purchasedAtMs: the buyer's
- * earliest qualifying purchase in the window. rows: their reminder rows (any status).
+ * Which reminder (if any) is due for one buyer. purchasedAtMs: the buyer's earliest qualifying
+ * purchase in the window. lastClubAtMs: their latest club room open on record (null: none).
+ * rows: their reminder rows (any status).
  */
-export function decideAccessReminder(input: { purchasedAtMs: number; signedIn: boolean; rows: Pick<AccessReminderRow, "reminder_key" | "sent_at">[] }, nowMs: number): AccessDecision {
-  if (input.signedIn) return { due: null, reason: "signed_in" };
+export function decideAccessReminder(input: { purchasedAtMs: number; lastClubAtMs: number | null; rows: Pick<AccessReminderRow, "reminder_key" | "sent_at">[] }, nowMs: number): AccessDecision {
+  if (visitedSincePurchase(input.lastClubAtMs, input.purchasedAtMs)) return { due: null, reason: "visited" };
   const age = nowMs - input.purchasedAtMs;
   const first = input.rows.find((r) => r.reminder_key === "access_1");
   const second = input.rows.find((r) => r.reminder_key === "access_2");
@@ -132,17 +141,19 @@ const P = '<p style="margin:0 0 14px;font-size:16px;line-height:1.55">';
 
 /**
  * One reminder for one member: Rob's note in the welcome emails' cream card with the burgundy
- * "Booker Stock Club" title and button, no headline. link: their fresh one-tap sign-in link.
+ * "Booker Stock Club" title and button, no headline. link: their sign-in link; kind 'club' (a
+ * one-tap link, with its seven-day note) or 'longboard' (sign in with the Rob Booker account).
  */
-export function accessReminderEmail(key: AccessReminderKey, link: string): Omit<Mail, "to"> {
+export function accessReminderEmail(key: AccessReminderKey, link: string, kind: WelcomeKind = "club"): Omit<Mail, "to"> {
   const copy = ACCESS_REMINDER_COPY[key];
+  const linkNote = kind === "club";
   const text = [
     ...copy.top.map(plain),
     `${BUTTON_TEXT_LABEL}: ${link}`,
     ...copy.body.map(plain),
     `${LOVE}\n\n${SIGNATURE}`,
     "---",
-    LINK_NOTE,
+    ...(linkNote ? [LINK_NOTE] : []),
     `${FALLBACK} ${link}`,
     `Need help? Contact ${SUPPORT_EMAIL}.`,
     NOT_YOU,
@@ -166,8 +177,7 @@ ${P}${ent(LOVE)}<br><br>${ent(SIGNATURE)}</p>
 </td></tr>
 <tr><td style="padding:0 32px 28px;font-family:Helvetica,Arial,sans-serif;font-size:13px;line-height:1.5;color:#53605a">
 <hr style="border:none;border-top:1px solid #dbc4b4;margin:0 0 18px">
-<em>${ent(LINK_NOTE)}</em><br><br>
-${ent(FALLBACK)}<br><a href="${escapeHtml(link)}" style="color:#53605a;word-break:break-all">${escapeHtml(link)}</a><br><br>
+${linkNote ? `<em>${ent(LINK_NOTE)}</em><br><br>\n` : ""}${ent(FALLBACK)}<br><a href="${escapeHtml(link)}" style="color:#53605a;word-break:break-all">${escapeHtml(link)}</a><br><br>
 Need help? Contact <a href="mailto:${SUPPORT_EMAIL}" style="color:#53605a">${SUPPORT_EMAIL}</a>.<br><br>
 ${ent(NOT_YOU)}<br><br>
 <em style="font-size:12px">${ent(RISK_DISCLOSURE)}</em>
@@ -185,14 +195,16 @@ export interface AccessReminderStore {
   candidates(since: Date): Promise<AccessCandidate[]>;
   /** Every reminder row of these people. */
   reminders(personIds: string[]): Promise<AccessReminderRow[]>;
-  /** The person as they are now (fresh sign-in check). */
+  /** The person as they are now. */
   person(id: string): Promise<Pick<MemberPerson, "id" | "email" | "name" | "chat_account_id"> | null>;
+  /** Each person's latest club room open at or after `since` (people with none are left out). */
+  clubVisits(personIds: string[], since: Date): Promise<Map<string, string>>;
   /** Is this purchase still live, paid, not refunded and not canceled? */
   purchaseQualifies(purchaseId: string): Promise<boolean>;
   isLongboardEmail(email: string): Promise<boolean>;
   hasAccess(email: string): Promise<boolean>;
   /** Insert the reminder's row ('sent'); false when it already exists (another run has it). */
-  claim(row: { person_id: string; reminder_key: AccessReminderKey; purchase_id: string; token_hash: string; sent_at: string }): Promise<boolean>;
+  claim(row: { person_id: string; reminder_key: AccessReminderKey; purchase_id: string; token_hash: string | null; sent_at: string }): Promise<boolean>;
   markFailed(personId: string, key: AccessReminderKey, error: string): Promise<void>;
   insertToken: WelcomeStore["insertToken"];
 }
@@ -202,11 +214,11 @@ export type AccessReminderResult = {
   quietHours: boolean;
   /** Never-signed-in buyers each reminder is due for now (before quiet hours). */
   due: Record<AccessReminderKey, number>;
-  /** Buyers in the window skipped because they have signed in (or have a Rob Booker account). */
-  signedIn: number;
+  /** Buyers in the window who opened the club after buying (no reminder). */
+  visited: number;
   sent: Record<AccessReminderKey, number>;
   failed: number;
-  /** Stopped qualifying between the list and the send (signed in, refunded, access ended, another run took it). */
+  /** Stopped qualifying between the list and the send (opened the club, refunded, access ended, another run took it). */
   skipped: number;
   /** Due but left for the next run (batch size). */
   leftForNextRun: number;
@@ -214,45 +226,42 @@ export type AccessReminderResult = {
 
 type Due = { key: AccessReminderKey; candidate: AccessCandidate };
 
-/** Who is due what now: one entry per never-signed-in buyer, from their earliest qualifying purchase in the window. */
-export async function listDueAccessReminders(store: AccessReminderStore, now: Date): Promise<{ due: Due[]; signedIn: number }> {
-  const candidates = await store.candidates(new Date(now.getTime() - CANDIDATE_WINDOW_MS));
+/** Who is due what now: one entry per buyer not in the club since buying, from their earliest qualifying purchase in the window. */
+export async function listDueAccessReminders(store: AccessReminderStore, now: Date): Promise<{ due: Due[]; visited: number }> {
+  const since = new Date(now.getTime() - CANDIDATE_WINDOW_MS);
+  const candidates = await store.candidates(since);
   const byPerson = new Map<string, AccessCandidate>();
   for (const c of candidates) {
     const seen = byPerson.get(c.person.id);
     if (!seen || Date.parse(c.purchasedAt) < Date.parse(seen.purchasedAt)) byPerson.set(c.person.id, c);
   }
-  const rows = byPerson.size ? await store.reminders([...byPerson.keys()]) : [];
+  const ids = [...byPerson.keys()];
+  const rows = ids.length ? await store.reminders(ids) : [];
+  const visits = ids.length ? await store.clubVisits(ids, since) : new Map<string, string>();
   const due: Due[] = [];
-  let signedIn = 0;
+  let visited = 0;
   for (const candidate of byPerson.values()) {
-    const linked = Boolean(candidate.person.chat_account_id);
+    const last = visits.get(candidate.person.id);
     const decision = decideAccessReminder(
-      { purchasedAtMs: Date.parse(candidate.purchasedAt), signedIn: linked, rows: rows.filter((r) => r.person_id === candidate.person.id) },
+      { purchasedAtMs: Date.parse(candidate.purchasedAt), lastClubAtMs: last ? Date.parse(last) : null, rows: rows.filter((r) => r.person_id === candidate.person.id) },
       now.getTime(),
     );
-    if (!decision.due) {
-      if (decision.reason === "signed_in") signedIn += 1;
-      continue;
-    }
-    // A Rob Booker account signs in with that account (the one-tap link is not for them): counted as signed in.
-    if (await store.isLongboardEmail(candidate.person.email)) {
-      signedIn += 1;
-      continue;
-    }
-    due.push({ key: decision.due, candidate });
+    if (decision.due) due.push({ key: decision.due, candidate });
+    else if (decision.reason === "visited") visited += 1;
   }
   due.sort((a, b) => Date.parse(a.candidate.purchasedAt) - Date.parse(b.candidate.purchasedAt));
-  return { due, signedIn };
+  return { due, visited };
 }
 
-/** The checks right before a send: still never signed in, still a paying member with access. */
-async function stillQualifies(store: AccessReminderStore, candidate: AccessCandidate): Promise<boolean> {
+/** The checks right before a send: still no club visit since the purchase, still a paying member with access. */
+async function stillQualifies(store: AccessReminderStore, candidate: AccessCandidate): Promise<Pick<MemberPerson, "id" | "email" | "name" | "chat_account_id"> | null> {
+  const purchasedAt = new Date(candidate.purchasedAt);
+  const last = (await store.clubVisits([candidate.person.id], purchasedAt)).get(candidate.person.id);
+  if (visitedSincePurchase(last ? Date.parse(last) : null, purchasedAt.getTime())) return null;
   const person = await store.person(candidate.person.id);
-  if (!person || person.chat_account_id) return false;
-  if (await store.isLongboardEmail(person.email)) return false;
-  if (!(await store.purchaseQualifies(candidate.purchaseId))) return false;
-  return store.hasAccess(person.email);
+  if (!person) return null;
+  if (!(await store.purchaseQualifies(candidate.purchaseId))) return null;
+  return (await store.hasAccess(person.email)) ? person : null;
 }
 
 export async function runAccessReminders(opts: { store: AccessReminderStore; mailer?: Mailer; now?: () => Date; dry?: boolean; limit?: number }): Promise<AccessReminderResult> {
@@ -260,11 +269,11 @@ export async function runAccessReminders(opts: { store: AccessReminderStore; mai
   const now = nowFn();
   const dry = opts.dry === true;
   const quietHours = isFollowupQuietHours(now.getTime());
-  const result: AccessReminderResult = { dry, quietHours, due: { access_1: 0, access_2: 0 }, signedIn: 0, sent: { access_1: 0, access_2: 0 }, failed: 0, skipped: 0, leftForNextRun: 0 };
+  const result: AccessReminderResult = { dry, quietHours, due: { access_1: 0, access_2: 0 }, visited: 0, sent: { access_1: 0, access_2: 0 }, failed: 0, skipped: 0, leftForNextRun: 0 };
   // Quiet hours: a live run does nothing (a dry run still counts who is waiting).
   if (quietHours && !dry) return result;
-  const { due, signedIn } = await listDueAccessReminders(opts.store, now);
-  result.signedIn = signedIn;
+  const { due, visited } = await listDueAccessReminders(opts.store, now);
+  result.visited = visited;
   for (const d of due) result.due[d.key] += 1;
   if (dry) return result;
 
@@ -282,13 +291,17 @@ export async function runAccessReminders(opts: { store: AccessReminderStore; mai
       continue;
     }
     try {
-      if (!(await stillQualifies(opts.store, candidate))) {
+      const person = await stillQualifies(opts.store, candidate);
+      if (!person) {
         result.skipped += 1;
         continue;
       }
+      // The welcome's link for this person: a Rob Booker account signs in with it; anyone else gets
+      // a one-tap link (it signs their existing chat account in, or makes their first one).
+      const kind: WelcomeKind = (await opts.store.isLongboardEmail(person.email)) ? "longboard" : "club";
       const sendAt = nowFn();
-      const token = newWelcomeToken();
-      const tokenHash = welcomeTokenHash(token);
+      const token = kind === "club" ? newWelcomeToken() : null;
+      const tokenHash = token ? welcomeTokenHash(token) : null;
       // Claim first (primary key person + reminder): a second run, or a repeat, sends nothing.
       if (!(await opts.store.claim({ person_id: candidate.person.id, reminder_key: key, purchase_id: candidate.purchaseId, token_hash: tokenHash, sent_at: sendAt.toISOString() }))) {
         result.skipped += 1;
@@ -296,15 +309,18 @@ export async function runAccessReminders(opts: { store: AccessReminderStore; mai
       }
       attempted += 1;
       try {
-        await opts.store.insertToken({
-          person_id: candidate.person.id,
-          email: candidate.person.email,
-          token_hash: tokenHash,
-          purpose: "email",
-          checkout_session_id: null,
-          expires_at: new Date(sendAt.getTime() + WELCOME_TTL_MS).toISOString(),
-        });
-        const sent = await mailer({ to: candidate.person.email, ...accessReminderEmail(key, welcomeLink(token)), idempotencyKey: accessReminderIdempotencyKey(key, candidate.person.id) });
+        if (token && tokenHash) {
+          await opts.store.insertToken({
+            person_id: person.id,
+            email: person.email,
+            token_hash: tokenHash,
+            purpose: "email",
+            checkout_session_id: null,
+            expires_at: new Date(sendAt.getTime() + WELCOME_TTL_MS).toISOString(),
+          });
+        }
+        const link = token ? welcomeLink(token) : longboardSignInLink();
+        const sent = await mailer({ to: person.email, ...accessReminderEmail(key, link, kind), idempotencyKey: accessReminderIdempotencyKey(key, person.id) });
         if (sent.ok) result.sent[key] += 1;
         else {
           result.failed += 1;
@@ -373,6 +389,15 @@ export function supabaseAccessReminderStore(db: SupabaseClient): AccessReminderS
       const { data, error } = await db.from("member_people").select("id,email,name,chat_account_id").eq("id", id).maybeSingle();
       fail("access_person_read", error);
       return (data as AccessCandidate["person"] | null) ?? null;
+    },
+    async clubVisits(personIds, since) {
+      const out = new Map<string, string>();
+      for (let i = 0; i < personIds.length; i += 200) {
+        const { data, error } = await db.rpc("member_club_last_visits", { p_people: personIds.slice(i, i + 200), p_since: since.toISOString() });
+        fail("access_club_visits_read", error);
+        for (const row of (data ?? []) as { person_id: string; last_club_at: string | null }[]) if (row.last_club_at) out.set(row.person_id, row.last_club_at);
+      }
+      return out;
     },
     async purchaseQualifies(purchaseId) {
       const { data, error } = await qualifying().eq("id", purchaseId).limit(1);
