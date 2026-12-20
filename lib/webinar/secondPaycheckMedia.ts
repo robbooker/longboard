@@ -16,6 +16,8 @@ export interface WebinarMediaConfig {
   introVideoVerticalUrl: string | null;
   mainVideoUrl: string | null;
   mainVideoVerticalUrl: string | null;
+  /** Length of the main video in whole seconds (for the admin retention chart); null when not known. */
+  mainDurationSeconds?: number | null;
   offerAtSeconds: number | null;
   offerAtSecondsVertical: number | null;
   offerUrl: string | null;
@@ -31,6 +33,7 @@ export const SECOND_PAYCHECK_MEDIA: WebinarMediaConfig = {
   // BSC-Phone.mp4 (1080x1920), both 7:53.6, uploaded by Rob 12-18.
   mainVideoUrl: "https://customer-sviw2kuatq9gzfo3.cloudflarestream.com/4857055e96029e4c1f855324d5034549/downloads/default.mp4",
   mainVideoVerticalUrl: "https://customer-sviw2kuatq9gzfo3.cloudflarestream.com/05134cbe12960ae7fc06fca44785bf0d/downloads/default.mp4",
+  mainDurationSeconds: 474,
   // Rob 12-18: the checkout button at 6:36, after both offers (the editor's sheet said 5:03.9).
   offerAtSeconds: 396,
   offerAtSecondsVertical: 396,

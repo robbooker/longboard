@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { JOIN_DOORS, doorLandingPath, doorLongboardLoginHref, type JoinDoorKey } from "@/lib/members/doors";
+import { JOIN_DOORS, doorLandingPath, doorLongboardLoginHref, parseJoinNext, type JoinDoorKey } from "@/lib/members/doors";
+import type { MembershipItem } from "@/lib/members/welcome";
+import MembershipItems from "./MembershipItems";
 import styles from "./JoinClub.module.css";
 
 type Step = "confirming" | "onetap" | "email" | "code" | "name" | "longboard" | "slow" | "inactive";
@@ -27,18 +29,29 @@ export default function JoinClub({
   initialEmail,
   fontClass,
   leadItems,
+  innerCircle = null,
+  upgradeHref = null,
+  next = null,
 }: {
   door?: JoinDoorKey;
+  /** The club door only: an allow-listed page to return to after sign-in (parseJoinNext), e.g. the upgrade page. */
+  next?: string | null;
   stage?: boolean;
   sessionId: string | null;
   initialEmail: string | null;
   fontClass: string;
-  /** A list shown under the lead (the club door: clubMembershipItems, worked out on the server). */
-  leadItems?: readonly string[];
+  /** A list shown under the lead (the club door: clubItems, worked out on the server). */
+  leadItems?: readonly MembershipItem[];
+  /** The Inner Circle items, for a known Inner Circle member (membershipExtras). */
+  innerCircle?: readonly MembershipItem[] | null;
+  /** The upgrade page, for a known club-only member (membershipExtras). */
+  upgradeHref?: string | null;
 }) {
   const config = JOIN_DOORS[door];
-  const landingPath = doorLandingPath(door, stage);
-  const longboardHref = doorLongboardLoginHref(door, stage);
+  // Liz, 12-18: a visitor sent here by the upgrade page goes back to it once signed in.
+  const returnTo = door === "club" ? parseJoinNext(next) : null;
+  const landingPath = returnTo ?? doorLandingPath(door, stage);
+  const longboardHref = returnTo ? `/login?next=${encodeURIComponent(returnTo)}` : doorLongboardLoginHref(door, stage);
   const message = useCallback(
     (error: unknown) => {
       if (error === "no_purchase") return config.notFoundMessage;
@@ -160,7 +173,7 @@ export default function JoinClub({
         setName(typeof body.name === "string" ? body.name : "");
         return setStep("name");
       }
-      window.location.assign(body.next ?? landingPath);
+      window.location.assign(returnTo ?? body.next ?? landingPath);
     } catch {
       setError(message(null));
     } finally {
@@ -188,12 +201,12 @@ export default function JoinClub({
         if (body.error === "longboard_account") return setStep("longboard");
         return setError(message(body.error));
       }
-      if (typeof body.next === "string") nextRef.current = body.next;
+      if (typeof body.next === "string") nextRef.current = returnTo ?? body.next;
       if (body.needsName) {
         if (typeof body.name === "string" && body.name) setName(body.name);
         return setStep("name");
       }
-      window.location.assign(body.next ?? landingPath);
+      window.location.assign(returnTo ?? body.next ?? landingPath);
     } catch {
       setError(message(null));
     } finally {
@@ -233,13 +246,7 @@ export default function JoinClub({
           <p className={styles.eyebrow}>{config.eyebrow}</p>
           <h1>{config.heading}</h1>
           <p className={styles.lead}>{config.lead}</p>
-          {leadItems && leadItems.length > 0 && (
-            <ul className={styles.leadList}>
-              {leadItems.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          )}
+          {leadItems && leadItems.length > 0 && <MembershipItems items={leadItems} innerCircle={innerCircle} upgradeHref={upgradeHref} />}
           {config.leadAfter && <p className={styles.lead}>{config.leadAfter}</p>}
           <ol className={styles.steps} aria-label="Steps">
             {config.supportsCheckout ? (

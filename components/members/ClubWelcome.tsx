@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import type { MembershipItem } from "@/lib/members/welcome";
+import MembershipItems from "./MembershipItems";
 import styles from "./JoinClub.module.css";
 
 type State = "ready" | "name" | "used" | "expired" | "invalid" | "unavailable" | "sent" | "longboard" | "no_access";
@@ -18,12 +20,18 @@ export default function ClubWelcome({
   initialState,
   fontClass,
   items,
+  innerCircle = null,
+  upgradeHref = null,
 }: {
   token: string | null;
   initialState: State;
   fontClass: string;
-  /** What the membership opens (clubMembershipItems, worked out on the server). */
-  items: readonly string[];
+  /** Rob's club items (clubItems, worked out on the server). */
+  items: readonly MembershipItem[];
+  /** The Inner Circle items, for a known Inner Circle member (membershipExtras). */
+  innerCircle?: readonly MembershipItem[] | null;
+  /** The upgrade page, for a known club-only member (membershipExtras). */
+  upgradeHref?: string | null;
 }) {
   const [state, setState] = useState<State>(initialState);
   const [name, setName] = useState("");
@@ -117,11 +125,7 @@ export default function ClubWelcome({
           <p className={styles.eyebrow}>WELCOME TO THE CLUB</p>
           <h1>Welcome to the Booker Stock Club.</h1>
           <p className={styles.lead}>Your membership comes with:</p>
-          <ul className={styles.leadList}>
-            {items.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
+          <MembershipItems items={items} innerCircle={innerCircle} upgradeHref={upgradeHref} />
           <p className={styles.lead}>One tap and you&rsquo;re in. No password needed.</p>
         </section>
         <section className={styles.card} aria-live="polite">

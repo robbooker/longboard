@@ -318,7 +318,7 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       ["left_early_4", "left_early", "2026-12-28T15:00:00Z", false, false],
       ["reached_offer_4", "reached_offer", "2026-12-28T15:00:00Z", false, false],
       ["clicked_offer_4", "clicked_offer", "2026-12-28T15:00:00Z", false, false],
-      ["deadline_jan1", "no_show,left_early,reached_offer,clicked_offer", "2027-01-01T15:00:00Z", false, true],
+      ["deadline_jan1", "no_show,left_early,reached_offer,clicked_offer", "2026-12-31T15:00:00Z", false, true],
     ]);
     expect(WEBINAR_FOLLOWUPS.filter((d) => d.overCapOnce).map((d) => d.key)).toEqual(["clicked_offer_1"]);
     for (const d of WEBINAR_FOLLOWUPS) {
@@ -349,7 +349,7 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     for (const k of ["left_early_2", "reached_offer_2"]) expect(at(k)).toBe("Sun, Dec 20, 10:00 AM");
     for (const k of ["no_show_3", "left_early_3"]) expect(at(k)).toBe("Tue, Dec 22, 10:00 AM");
     for (const k of ["no_show_4", "left_early_4"]) expect(at(k)).toBe("Mon, Dec 28, 10:00 AM");
-    expect(at("deadline_jan1")).toBe("Fri, Jan 1, 10:00 AM");
+    expect(at("deadline_jan1")).toBe("Thu, Dec 31, 10:00 AM");
     // Every email opens after the briefing has ended (90 minutes after the start), outside quiet hours, before the close.
     for (const d of WEBINAR_FOLLOWUPS) {
       expect(Date.parse(d.sendAtIso)).toBeGreaterThanOrEqual(START_MS + 90 * 60_000);
@@ -389,7 +389,7 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
   it("the four no-show emails are Liz's final copy (copy-seq01-no-show.md, emails 01, 02, 10, 11); no drafts left; no em dashes", () => {
     const noShow = WEBINAR_FOLLOWUPS.filter((d) => d.key.startsWith("no_show_"));
     expect(noShow.map((d) => [d.key, d.label, d.subject, d.preview])).toEqual([
-      ["no_show_1", "No-show 01: Friday evening", "I left it up for you.", "In case you missed today's briefing."],
+      ["no_show_1", "No-show 01: Friday evening", "I left it up for you.", "It'll take less than 10 minutes of your time."],
       ["no_show_2", "No-show 02: Saturday morning", "I don't want to trade all day.", "And I don't think you need to, either."],
       ["no_show_3", "No-show 10: Tuesday Dec 22", "AI can't do everything.", "But it's changing an awful lot of things."],
       ["no_show_4", "No-show 11: Monday Dec 28", "What would you do with an extra paycheck?", "I've been thinking about this a lot lately."],
@@ -401,13 +401,23 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       expect(d.buttonTarget).toBe("briefing");
       expect(d.afterButton).toEqual([]);
       expect(d.signOff).toBe("I love the heck out of you,\nRob");
-      expect(d.body.filter((p) => p.includes('**The "Second Paycheck" Protocol.**'))).toHaveLength(1);
+      // Email 01 (revised 12-18, batch 1) does not name the briefing.
+      expect(d.body.filter((p) => p.includes('**The "Second Paycheck" Protocol.**'))).toHaveLength(d.key === "no_show_1" ? 0 : 1);
     }
+    // Liz's revised Email 01 (batch 1, 12-18).
     expect(noShow[0].body).toEqual([
-      "The biggest firms on Wall Street have billions of dollars and some of the fastest computers in the world.",
-      "And there are stocks they have a hard time trading precisely because they have so much money.",
-      'That\'s what I talked about in today\'s briefing, **The "Second Paycheck" Protocol.**',
-      "If you missed it, I left it up for you.",
+      "I've been asking myself a question lately.",
+      "How much should it cost someone to learn how to trade?",
+      "I think you're going to like the answer I came up with.",
+      "I put together a little presentation that's less than 10 minutes long. And if you missed it today, I left it up for you.",
+    ]);
+    // Liz's revised Email 02 (batch 2, 12-18).
+    expect(noShow[1].body).toEqual([
+      "I love trading. But I don't want to spend my entire day doing it.",
+      "There are other things I love doing, too.",
+      "And I've put together something for people who feel the same way.",
+      'I talk about it in **The "Second Paycheck" Protocol.**',
+      "You can still watch it this weekend.",
     ]);
     expect(noShow[3].body[0]).toBe("Pay off a credit card?");
     // Matches Liz's file word for word, when it is on this machine.
@@ -419,7 +429,8 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       // Not on this machine (CI): the checks above stand.
     }
     if (liz) {
-      for (const d of noShow) {
+      // Emails 01 and 02 were revised after that file (batches 1 and 2, 12-18): pinned above instead.
+      for (const d of noShow.filter((x) => x.key !== "no_show_1" && x.key !== "no_show_2")) {
         expect(liz).toContain(`**Subject:** ${d.subject}`);
         expect(liz).toContain(`**Preview:** ${d.preview}`);
         for (const p of d.body) expect(liz).toContain(`\n${p}\n`);
@@ -434,9 +445,9 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     const clicked = WEBINAR_FOLLOWUPS.filter((d) => d.key.startsWith("clicked_offer_"));
     expect(clicked.map((d) => [d.key, d.subject, d.buttonLabel, d.sendAtIso, d.trigger === true, d.overCapOnce === true])).toEqual([
       ["clicked_offer_1", "Why just a dollar?", "Join me for $1 →", "2026-12-18T23:00:00Z", true, true],
-      ["clicked_offer_2", "A second paycheck.", "Join me in the Booker Stock Club →", "2026-12-19T15:00:00Z", false, false],
+      ["clicked_offer_2", "A second paycheck.", "Join me for $1 →", "2026-12-19T15:00:00Z", false, false],
       ["clicked_offer_3", "There are thousands of stocks.", "Come join me →", "2026-12-22T15:00:00Z", false, false],
-      ["clicked_offer_4", "You don't have to be good at this yet.", "Come join me →", "2026-12-28T15:00:00Z", false, false],
+      ["clicked_offer_4", "I wish somebody had done this for me.", "Come join me →", "2026-12-28T15:00:00Z", false, false],
     ]);
     for (const d of clicked) {
       expect(isDraftFollowup(d)).toBe(false);
@@ -451,8 +462,39 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     } catch {
       // Not on this machine (CI): the checks above stand.
     }
+    // Liz's revised Email 08 (batch 1, 12-18): adds "One time. Period."
+    expect(clicked[0].preview).toBe("There's a reason I set it up this way.");
+    expect(clicked[0].body).toEqual([
+      "I've spent a lot of years building cool things for traders.",
+      "And one of the things I wanted to do with the **Booker Stock Club** was make it easy for just about anybody to come in and see what I do.",
+      "That's why it's a dollar.",
+      "One time. Period.",
+      "I'd love to have you in there with me.",
+    ]);
+    // Liz's revised Email 09 (batch 2, 12-18).
+    expect(clicked[1].preview).toBe("I've set aside a weekend for you.");
+    expect(clicked[1].body).toEqual([
+      "I don't think you need to quit your job to learn how to trade.",
+      "And I certainly don't think you need a hundred thousand dollars in a trading account to start learning.",
+      "On January 30 and 31, I'm going to spend two days teaching you my trading systems.",
+      "You can join me from home. And if you can't make it, you'll get the recording.",
+      "That's included when you join the **Booker Stock Club** for a dollar.",
+      "I'd love to have you there.",
+    ]);
+    // Liz's revised Email 17 (batch 4, 12-18).
+    expect(clicked[3].preview).toBe("So I'm going to do it for you in January.");
+    expect(clicked[3].body).toEqual([
+      "I wish you could have seen me when I first started trading.",
+      "Boy, did I have a lot to learn.",
+      "And I would have loved to have somebody show me what they were doing and explain why they were doing it.",
+      "Starting January 10, I'm going to let you follow along as I trade $5,000 of my own money inside the **Booker Stock Club.**",
+      "The wins, the losses, the mistakes. All of it.",
+      "Whether you've been trading for twenty years or you've never bought a stock in your life, there's a place for you in there.",
+      "I'd love to have you with us.",
+    ]);
     if (liz) {
-      for (const d of clicked) {
+      // Emails 08, 09 and 17 were revised after that file (batches 1, 2 and 4, 12-18): pinned above instead.
+      for (const d of clicked.filter((x) => x.key !== "clicked_offer_1" && x.key !== "clicked_offer_2" && x.key !== "clicked_offer_4")) {
         expect(liz).toContain(`**Subject:** ${d.subject}`);
         expect(liz).toContain(`**Preview:** ${d.preview}`);
         expect(liz).toContain(`**Button:** ${d.buttonLabel}`);
@@ -465,7 +507,7 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     const reached = WEBINAR_FOLLOWUPS.filter((d) => d.key.startsWith("reached_offer_"));
     expect(reached.map((d) => [d.key, d.subject, d.buttonLabel, d.sendAtIso, d.trigger === true])).toEqual([
       ["reached_offer_1", "I'd like to spend Monday morning with you.", "Come spend Monday morning with me →", "2026-12-18T23:00:00Z", true],
-      ["reached_offer_2", "What's moving, and why?", "Come see how it works →", "2026-12-20T15:00:00Z", false],
+      ["reached_offer_2", "I'll give you mine.", "Join me in the Booker Stock Club →", "2026-12-20T15:00:00Z", false],
       ["reached_offer_3", "What can you get for a dollar these days?", "Join me for $1 →", "2026-12-22T15:00:00Z", false],
       ["reached_offer_4", "Let's do something different in 2027.", "Come join me →", "2026-12-28T15:00:00Z", false],
     ]);
@@ -483,8 +525,38 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     } catch {
       // Not on this machine (CI): the checks above stand.
     }
+    // Liz's revised Email 06 (batch 2, 12-18).
+    expect(reached[1].preview).toBe("The trading indicator I use to plan my trades.");
+    expect(reached[1].body).toEqual([
+      "One of my favorite things to do before the stock market opens is look at the stocks that are already moving.",
+      "Sometimes it's a company I've never heard of. And boy, do I love finding out what these little companies are up to.",
+      "But just because I'm interested in a stock doesn't mean I want to trade it.",
+      "That's where my trading indicator comes in.",
+      "I'm going to give you the same one I use and teach you how to use it.",
+      "I'd love for you to be able to do this yourself.",
+    ]);
+    // Liz's revised Email 14 (batch 3, 12-18).
+    expect(reached[2].preview).toBe("Turns out, quite a bit.");
+    expect(reached[2].body).toEqual([
+      "A dollar won't get you much at the grocery store these days.",
+      "But it'll get you the #1 stock I'm watching every trading morning, the indicator I use to plan my trades, and Monday mornings with me.",
+      "That's the **Booker Stock Club**.",
+      "And it's not a dollar for the first month.",
+      "It's a dollar. Period.",
+      "I'd love to have you in there.",
+    ]);
+    // Liz's revised Email 15 (batch 4, 12-18).
+    expect(reached[3].preview).toBe("I'd love to be a part of your mornings.");
+    expect(reached[3].body).toEqual([
+      "I've got a pretty simple plan for 2027.",
+      "Every trading morning, I'll share the #1 stock I'm watching. And on Monday mornings, we'll get together before the market opens.",
+      "That's what the **Booker Stock Club** is there for.",
+      "And if you join me before January 1, it'll cost you a dollar. One time.",
+      "After that, it'll be $99 a year.",
+    ]);
     if (liz) {
-      for (const d of reached) {
+      // Emails 06, 14 and 15 were revised after that file (batches 2, 3 and 4, 12-18): pinned above instead.
+      for (const d of reached.filter((x) => x.key !== "reached_offer_2" && x.key !== "reached_offer_3" && x.key !== "reached_offer_4")) {
         expect(liz).toContain(`**Subject:** ${d.subject}`);
         expect(liz).toContain(`**Preview:** ${d.preview}`);
         expect(liz).toContain(`**Button:** ${d.buttonLabel}`);
@@ -493,12 +565,42 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     }
   });
 
+  it("the deadline email is Liz's batch 5 copy: Thursday December 31, 10 AM Eastern, the last day of the one-time offer", () => {
+    const d = WEBINAR_FOLLOWUPS.find((x) => x.deadline)!;
+    expect(WEBINAR_FOLLOWUPS.filter((x) => x.deadline)).toHaveLength(1);
+    // The key keeps its old name: keys are stored with each send and never renamed.
+    expect(d.key).toBe("deadline_jan1");
+    expect(d.label).toBe("Deadline 07: Dec 31 (everyone who did not buy)");
+    expect(d.sendAtIso).toBe("2026-12-31T15:00:00Z");
+    expect(followupEasternDay(d)).toBe("2026-12-31");
+    expect(d.segments).toEqual(["no_show", "left_early", "reached_offer", "clicked_offer"]);
+    expect(d.subject).toBe("Here's to a wonderful 2027.");
+    expect(d.preview).toBe("A quick note before the price changes tomorrow.");
+    expect(d.greeting).toBe("");
+    expect(d.body).toEqual([
+      "I hope you do more of the things you love in 2027 and spend more time with the people you love.",
+      "And if trading is one of those things, I hope I can be a little part of that.",
+      "A quick note before we get there.",
+      "Today is the last day to join the **Booker Stock Club** for $1 and add the Inner Circle for $99. Both are one-time payments.",
+      "Starting tomorrow, the **Booker Stock Club** will be $99 a year, and the Inner Circle upgrade will be $299 a year.",
+      "If you've been thinking about joining me, here's your link.",
+    ]);
+    expect(d.buttonLabel).toBe("Watch the briefing \u2192");
+    expect(d.buttonTarget).toBe("briefing");
+    expect(d.afterButton).toEqual([]);
+    expect(d.signOff).toBe("I love the heck out of you,\nRob");
+    // It is the last email of the plan and goes out on the last day of the offer, before the briefing closes.
+    expect(Math.max(...WEBINAR_FOLLOWUPS.map((x) => Date.parse(x.sendAtIso)))).toBe(Date.parse(d.sendAtIso));
+    expect(Date.parse(d.sendAtIso)).toBeLessThan(Date.parse(SECOND_PAYCHECK_WEBINAR.closesAtIso!));
+    expect(JSON.stringify(d)).not.toContain("\u2014");
+  });
+
   it("the four left-early emails are Liz's final copy (copy-seq02-left-early.md, emails 03, 04, 12, 13); the first is triggered", () => {
     const leftEarly = WEBINAR_FOLLOWUPS.filter((d) => d.key.startsWith("left_early_"));
     expect(leftEarly.map((d) => [d.key, d.subject, d.preview, d.sendAtIso, d.trigger === true])).toEqual([
-      ["left_early_1", "A little thing I thought you'd appreciate.", "You don't have to start all over again.", "2026-12-18T23:00:00Z", true],
-      ["left_early_2", "What if you started with $100?", "Would you look at the stock market differently?", "2026-12-20T15:00:00Z", false],
-      ["left_early_3", "What would I do if I had to start over?", "Knowing what I know now about trading.", "2026-12-22T15:00:00Z", false],
+      ["left_early_1", "A little thing I thought you'd appreciate.", "Something I use in my own trading.", "2026-12-18T23:00:00Z", true],
+      ["left_early_2", "I'd rather show you.", "With my own money.", "2026-12-20T15:00:00Z", false],
+      ["left_early_3", "What would I do if I had to start over?", "I'd spend my time a little differently.", "2026-12-22T15:00:00Z", false],
       ["left_early_4", "You don't need another trading strategy.", "At least not a complicated one.", "2026-12-28T15:00:00Z", false],
     ]);
     for (const d of leftEarly) {
@@ -510,12 +612,39 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       expect(d.signOff).toBe("I love the heck out of you,\nRob");
       expect(d.body.filter((p) => p.includes('**The "Second Paycheck" Protocol')).length).toBe(1);
     }
+    // Liz's revised Email 03 (batch 1, 12-18).
+    expect(leftEarly[0].body).toEqual([
+      "I don't want to just give you the name of a stock.",
+      "I'd like you to understand why I'm interested in it in the first place.",
+      "And there's something I use in my own trading that I've decided to share with you.",
+      'I talk a little bit about that in **The "Second Paycheck" Protocol.**',
+      "If you didn't get a chance to finish it, you can pick up right where you left off.",
+    ]);
+    // Liz's revised Email 04 (batch 2, 12-18).
+    expect(leftEarly[1].body).toEqual([
+      "It's easy to show you a chart of a stock that made a big move.",
+      "I'd rather show you what I actually did with my own money.",
+      "I've got a little project planned that I think you'll enjoy.",
+      "And you'll get to see the trades that don't work, too.",
+      'I talk about it in **The "Second Paycheck" Protocol.**',
+      "Here's your link if you didn't get a chance to finish it.",
+    ]);
+    // Liz's revised Email 12 (batch 3, 12-18).
     expect(leftEarly[2].body).toEqual([
-      "If I had to start all over again as a trader, there are a lot of things I would do differently.",
-      "I'd certainly spend less money on trading software.",
-      "I'd spend less time looking at charts.",
-      "And I'd pay a lot more attention to a handful of stocks.",
-      "That's a big part of what I wanted to share with you in **The \"Second Paycheck\" Protocol.**",
+      "If I had to start all over again as a trader, I think I'd spend a lot less time looking for another trading system.",
+      "I'd spend more time learning how to use one.",
+      "When to get into a trade. When to get out. And when to leave it alone.",
+      "Particularly that last part.",
+      "I've been thinking about how I can make it a little easier for people to learn those things.",
+      'I talk about it in **The "Second Paycheck" Protocol.**',
+    ]);
+    // Liz's revised Email 13 (batch 4, 12-18).
+    expect(leftEarly[3].body).toEqual([
+      "I think some of the best things I've learned about trading have come from making things simpler, not more complicated.",
+      "Fewer stocks. Fewer decisions. Less time in front of the computer.",
+      "And a much better idea of what I'm looking for when the market opens.",
+      "That's the kind of trading I'd like to share with you.",
+      'If you didn\'t get a chance to finish **The "Second Paycheck" Protocol**, here\'s your link.',
     ]);
     let liz = "";
     try {
@@ -524,7 +653,8 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
       // Not on this machine (CI): the checks above stand.
     }
     if (liz) {
-      for (const d of leftEarly) {
+      // All four were revised after that file (batches 1 to 4, 12-18): pinned above instead.
+      for (const d of leftEarly.filter((x) => x.key !== "left_early_1" && x.key !== "left_early_2" && x.key !== "left_early_3" && x.key !== "left_early_4")) {
         expect(liz).toContain(`**Subject:** ${d.subject}`);
         expect(liz).toContain(`**Preview:** ${d.preview}`);
         for (const p of d.body) expect(liz).toContain(`\n${p}\n`);
@@ -537,12 +667,11 @@ describe("the follow-up config (lib/webinar/followups.ts)", () => {
     const mail = buildWebinarFollowupEmail(d, { firstName: "Alex", watchToken: "a".repeat(64), unsubscribeToken: "TOKEN", config: CONFIG, offerUrl: OFFER_URL, siteUrl: SITE });
     expect(mail.subject).toBe("I left it up for you.");
     expect(mail.html).not.toContain("Hi Alex");
-    expect(mail.html).toContain("<strong>The &quot;Second Paycheck&quot; Protocol.</strong>");
     expect(mail.html).toContain(">Watch the briefing →</a>");
     expect(mail.html).toContain(`href="https://chat.example.test/webinar/w/${"a".repeat(64)}?e=no_show_1"`);
     expect(mail.html).toContain("I love the heck out of you,<br>Rob</p>");
-    expect(mail.text.startsWith("The biggest firms on Wall Street")).toBe(true);
-    expect(mail.text).toContain(`If you missed it, I left it up for you.\n\nWatch the briefing →: https://chat.example.test/webinar/w/${"a".repeat(64)}?e=no_show_1\n\nI love the heck out of you,\nRob\n`);
+    expect(mail.text.startsWith("I've been asking myself a question lately.")).toBe(true);
+    expect(mail.text).toContain(`And if you missed it today, I left it up for you.\n\nWatch the briefing →: https://chat.example.test/webinar/w/${"a".repeat(64)}?e=no_show_1\n\nI love the heck out of you,\nRob\n`);
   });
 });
 
@@ -790,7 +919,7 @@ describe("per-person limit", () => {
     expect(r.emails.find((e) => e.key === "reached_offer_1")).toMatchObject({ heldLimit: 1 });
     expect(outbox).toHaveLength(0);
     expect(m.counters.claims).toBe(0);
-    const deadline = await runAt(new Date("2027-01-01T15:05:00Z"), { store: m.store, mailer, definitions: ready });
+    const deadline = await runAt(new Date("2026-12-31T15:05:00Z"), { store: m.store, mailer, definitions: ready });
     expect(deadline).toMatchObject({ due: 1, sent: 1, atLimit: 1 });
     expect(keysSentTo(outbox, p.email)).toEqual(["deadline_jan1"]);
   });
@@ -827,7 +956,7 @@ describe("per-person limit", () => {
     const m = memoryStore([p]);
     for (const k of ["no_show_1", "no_show_2", "left_early_2", "left_early_3", "clicked_offer_1"]) m.sends.set(`${p.id}|${k}`, { status: "sent", error: null });
     const { mailer, outbox } = fakeMailer();
-    expect(await runAt(new Date("2027-01-01T15:05:00Z"), { store: m.store, mailer, definitions: ready })).toMatchObject({ sent: 1, atLimit: 1 });
+    expect(await runAt(new Date("2026-12-31T15:05:00Z"), { store: m.store, mailer, definitions: ready })).toMatchObject({ sent: 1, atLimit: 1 });
     expect(keysSentTo(outbox, p.email)).toEqual(["deadline_jan1"]);
   });
 
@@ -1070,7 +1199,7 @@ describe("skipped while watching (activity within the hour before the send time,
   });
 
   it("applies to the deadline email too", async () => {
-    const deadlineMs = Date.parse("2027-01-01T15:00:00Z");
+    const deadlineMs = Date.parse("2026-12-31T15:00:00Z");
     const watching = person({ ...reached, last_watched_at: at(deadlineMs - 5 * 60_000) });
     const notWatching = person(reached);
     const m = memoryStore([watching, notWatching]);
@@ -1154,12 +1283,12 @@ describe("v2 journeys (Liz's examples, cron every 15 minutes)", () => {
     expect(sentTo(p)).toEqual(["reached_first @ Dec 23, 4:15 PM", "reached_dec28 @ Dec 28, 10:00 AM", "deadline @ Jan 1, 10:00 AM"]);
   });
 
-  it("the same with the real plan for someone who leaves early on Dec 23: first left-early email, Dec 28, Jan 1", async () => {
+  it("the same with the real plan for someone who leaves early on Dec 23: first left-early email, Dec 28, Dec 31", async () => {
     const p = person({ created_at: "2026-12-22T20:00:00Z" });
     const { sentTo } = await simulate([p], ready, "2026-12-23T12:00:00Z", "2027-01-02T04:00:00Z", [
       ["2026-12-23T19:00:00Z", (m) => Object.assign(m.people[0], { first_watched_at: "2026-12-23T19:00:00Z", last_watched_at: "2026-12-23T19:40:00Z", max_position_seconds: 1200 })],
     ]);
-    expect(sentTo(p)).toEqual(["left_early_1 @ Dec 23, 3:45 PM", "left_early_4 @ Dec 28, 10:00 AM", "deadline_jan1 @ Jan 1, 10:00 AM"]);
+    expect(sentTo(p)).toEqual(["left_early_1 @ Dec 23, 3:45 PM", "left_early_4 @ Dec 28, 10:00 AM", "deadline_jan1 @ Dec 31, 10:00 AM"]);
   });
 
   it("moving up twice: no-show emails, then the left-early first email, then the reached-offer first email; old groups' emails stop", async () => {
@@ -1178,7 +1307,7 @@ describe("v2 journeys (Liz's examples, cron every 15 minutes)", () => {
       "reached_offer_1 @ Dec 21, 3:45 PM",
       "reached_offer_3 @ Dec 22, 10:00 AM",
       // That is five: the cap, so Dec 28 is skipped; the deadline email does not count.
-      "deadline_jan1 @ Jan 1, 10:00 AM",
+      "deadline_jan1 @ Dec 31, 10:00 AM",
     ]);
   });
 
@@ -1273,6 +1402,30 @@ describe("v2 rules, one at a time", () => {
     expect(decideFollowup(p, "left_early", key("left_early_1"), toReceivedMap([]), ready, Date.parse("2026-12-18T23:30:00Z"))).toEqual({ due: true, triggered: true });
   });
 
+  it("the real plan on Thursday December 31: quiet hours, the deadline-day hold and the one-per-day rule all apply to the moved deadline email", () => {
+    const none = toReceivedMap([]);
+    const p = person(reached);
+    const deadline = key("deadline_jan1");
+    // Before 10 AM Eastern it is upcoming; from 10 AM until 10 PM (12 hours) it is due; after that it is closed, never sent late.
+    expect(decideFollowup(p, "reached_offer", deadline, none, ready, Date.parse("2026-12-31T14:55:00Z"))).toEqual({ due: false, reason: "upcoming" });
+    expect(decideFollowup(p, "reached_offer", deadline, none, ready, Date.parse("2026-12-31T15:05:00Z"))).toEqual({ due: true, triggered: false });
+    // 9:30 PM Eastern on Dec 31 is inside its window but in quiet hours.
+    expect(decideFollowup(p, "reached_offer", deadline, none, ready, Date.parse("2027-01-01T02:30:00Z"))).toEqual({ due: false, reason: "quiet_hours" });
+    expect(decideFollowup(p, "reached_offer", deadline, none, ready, Date.parse("2027-01-01T03:00:00Z"))).toEqual({ due: false, reason: "closed" });
+    expect(decideFollowup(p, "reached_offer", deadline, none, ready, Date.parse("2027-01-01T15:05:00Z"))).toEqual({ due: false, reason: "closed" });
+    // The Dec 28 emails are three days earlier: no clash with the one-per-day rule.
+    const hadDec28 = toReceivedMap([{ registrationId: p.id, emailKey: "reached_offer_4", status: "sent", sentAt: "2026-12-28T15:05:00Z" }]);
+    expect(decideFollowup(p, "reached_offer", deadline, hadDec28, ready, Date.parse("2026-12-31T15:05:00Z")).due).toBe(true);
+    // Someone who reaches the offer late on Dec 30: their first email would be due at 8 AM on Dec 31,
+    // but it is held that morning so the deadline email goes first, then held for the rest of the day.
+    const late = person({ ...reached, first_watched_at: "2026-12-31T02:00:00Z", last_watched_at: "2026-12-31T03:00:00Z" });
+    expect(decideFollowup(late, "reached_offer", key("reached_offer_1"), none, ready, Date.parse("2026-12-31T13:05:00Z"))).toEqual({ due: false, reason: "deadline_day" });
+    const hadDeadline = toReceivedMap([{ registrationId: late.id, emailKey: "deadline_jan1", status: "sent", sentAt: "2026-12-31T15:05:00Z" }]);
+    expect(decideFollowup(late, "reached_offer", key("reached_offer_1"), hadDeadline, ready, Date.parse("2026-12-31T20:05:00Z"))).toEqual({ due: false, reason: "today" });
+    // Anyone who buys is in no group the deadline email goes to.
+    expect(decideFollowup(p, "bought", deadline, none, ready, Date.parse("2026-12-31T15:05:00Z"))).toEqual({ due: false, reason: "not_for_group" });
+  });
+
   it("at most 5 behavioral follow-ups; the clicked-offer first email may be the one extra, once; the deadline email is outside it", () => {
     const p = person({ ...clicked, last_watched_at: "2026-12-23T14:00:00Z", offer_clicked_at: "2026-12-23T14:00:00Z" });
     const five = sent(p.id, ["no_show_1", "no_show_2", "left_early_1", "left_early_2", "left_early_3"]);
@@ -1280,7 +1433,7 @@ describe("v2 rules, one at a time", () => {
     expect(decideFollowup(person(watched), "left_early", key("left_early_4"), five, ready, Date.parse("2026-12-28T15:05:00Z")).due).toBe(true);
     expect(decideFollowup({ ...p, id: p.id }, "clicked_offer", key("clicked_offer_1"), five, ready, at)).toEqual({ due: true, triggered: true });
     const six = sent(p.id, ["no_show_1", "no_show_2", "left_early_1", "left_early_2", "left_early_3", "clicked_offer_1"]);
-    expect(decideFollowup(p, "clicked_offer", key("deadline_jan1"), six, ready, Date.parse("2027-01-01T15:05:00Z")).due).toBe(true);
+    expect(decideFollowup(p, "clicked_offer", key("deadline_jan1"), six, ready, Date.parse("2026-12-31T15:05:00Z")).due).toBe(true);
     // Any other email stops at 5, the reached-offer first email included.
     const q = person({ ...reached, last_watched_at: "2026-12-23T14:00:00Z" });
     const fiveQ = sent(q.id, ["no_show_1", "no_show_2", "left_early_1", "left_early_2", "left_early_3"]);
@@ -1824,8 +1977,8 @@ describe("GET /api/cron/webinar-followups", () => {
     expect(fake.tables.webinar_followup_sends ?? []).toHaveLength(0);
   });
 
-  it("switched on: Liz's Jan 1 deadline email goes to a no-show, once", async () => {
-    const { fake, outbox } = setup("2027-01-01T15:05:00Z", [person({ first_name: "Nia" })]);
+  it("switched on: Liz's Dec 31 deadline email goes to a no-show, once", async () => {
+    const { fake, outbox } = setup("2026-12-31T15:05:00Z", [person({ first_name: "Nia" })]);
     vi.stubEnv("WEBINAR_FOLLOWUPS", "on");
     const body = await (await cron()).json();
     expect(body).toMatchObject({ ok: true, sending: true, dry: false, sent: 1, refused: 0 });
@@ -1928,7 +2081,7 @@ describe("GET /api/admin/webinar/followups/preview", () => {
     expect(WEBINAR_FOLLOWUPS).toHaveLength(17);
     const text = await (await preview("?email=deadline_jan1&format=text")).text();
     expect(text).toMatch(/^Subject: Here's to a wonderful 2027\./);
-    expect(text).toMatch(new RegExp(`Watch the presentation \u2192?: https://\\S+/webinar/w/${"0".repeat(64)}`));
+    expect(text).toMatch(new RegExp(`Watch the briefing \u2192?: https://\\S+/webinar/w/${"0".repeat(64)}`));
     expect(text).not.toContain("buy.stripe.com");
   });
 });
@@ -2040,7 +2193,7 @@ describe("admin email numbers", () => {
     expect(html).toContain("Triggered");
     expect(html).toContain("Watched after click");
     expect(html).toContain("Briefing page");
-    expect(html).toContain("Jan 1, 2027, 10:00 AM ET");
+    expect(html).toContain("Dec 31, 2026, 10:00 AM ET");
     expect(html).toContain("Did not watch");
     const limitText = html.replace(/<!-- -->/g, "").replace(/\s+/g, " ").replace(/&#x27;/g, "'");
     expect(limitText).toContain("Limits: at most 5 follow-ups per person (plus the deadline email; the clicked-offer first email may go 1 over, once)");
