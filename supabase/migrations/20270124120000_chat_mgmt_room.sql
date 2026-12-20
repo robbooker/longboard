@@ -28,6 +28,8 @@
 -- Rollback: supabase/rollbacks/20270124120000_chat_mgmt_room.down.sql.
 
 -- Fail before changing anything if any replaced function or constraint moved.
+set local lock_timeout = '5s';
+
 do $$
 declare
  fn record;
