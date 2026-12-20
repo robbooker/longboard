@@ -49,6 +49,7 @@ const labels = {
   "options-alerts": "The Options Guy Alerts",
   "ai-insights": "AI Insights",
   admins: "Admins",
+  mgmt: "Mgmt chat",
 };
 function ReactionIcon({ notification: n }: { notification: ChatReactionNotification }) {
   return (

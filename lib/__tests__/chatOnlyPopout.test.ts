@@ -16,7 +16,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const adminRooms = allowedChatRooms({ longboard: true, boardroom: true, shortscout: false, admin: true });
+// With the "mgmt-team" grant: the private Mgmt chat room is the one room the admin role alone does not open.
+const adminRooms = allowedChatRooms({ longboard: true, boardroom: true, shortscout: false, admin: true, member: ["mgmt-team"] });
 const memberRooms = allowedChatRooms({ longboard: true, boardroom: true, shortscout: false, admin: false });
 const admin: ChatOnlyViewer = { state: "signed-in", admin: true, rooms: adminRooms };
 const member: ChatOnlyViewer = { state: "signed-in", admin: false, rooms: memberRooms };

@@ -42,9 +42,16 @@ describe("#546 chat sidebar grouped by product", () => {
 
     // Exact coverage of CHAT_ROOMS minus retired rooms.
     const expected = CHAT_ROOMS.map((r) => r.slug)
-      .filter((slug) => !SIDEBAR_RETIRED_ROOMS.includes(slug))
+      // The private Mgmt chat room is not an admin's without the "mgmt-team" grant: no row, not even locked.
+      .filter((slug) => !SIDEBAR_RETIRED_ROOMS.includes(slug) && slug !== "mgmt")
       .sort();
     expect([...seen].sort()).toEqual(expected);
+    // With the grant it is a second row under Admin.
+    const granted = sidebarGroupsFor(allowedChatRooms({ ...admin, member: ["mgmt-team"] }), { isAdmin: true });
+    expect(granted.find((g) => g.fold === "admin")?.rows.map((r) => [r.slug, r.label, r.locked])).toEqual([
+      ["admins", "Admins", false],
+      ["mgmt", "Mgmt chat", false],
+    ]);
 
     // Exact heading and row order for an admin.
     expect(groups.map((g) => ({ fold: g.fold, label: g.label, rows: g.rows.map((r) => [r.slug, r.short ?? r.label, r.locked]) }))).toEqual([
