@@ -117,7 +117,7 @@ export function icWebinarRoomAccess(access: ChatEntitlements): boolean {
  * the admin role (allowedChatRooms leaves it out of an admin's rooms unless they hold the grant).
  * A bot account opens it only when its allowed_rooms lists it (Booker Bot, which posts there).
  * Mirrors the 'mgmt' rule in public.chat_account_has_room / chat_account_room_recipient_eligible /
- * chat_account_rooms (20270117120000_chat_mgmt_room.sql).
+ * chat_account_rooms (20270124120000_chat_mgmt_room.sql).
  */
 export function mgmtRoomAccess(access: ChatEntitlements): boolean {
   if (access.botRooms) return false;

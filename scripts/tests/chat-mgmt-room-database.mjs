@@ -1,4 +1,4 @@
-// The private Mgmt chat room database check (supabase/migrations/20270117120000_chat_mgmt_room.sql).
+// The private Mgmt chat room database check (supabase/migrations/20270124120000_chat_mgmt_room.sql).
 // Runs on the full migration chain from the mobile fixture. Synthetic data only.
 //  1. Only an active 'mgmt-team' entitlement opens 'mgmt': an admin WITHOUT it cannot (has_room,
 //     recipient-eligible and chat_account_rooms all agree), an admin WITH it can, and so can a
@@ -28,7 +28,7 @@ const eq = (a, b, m) => { assert.deepEqual(a, b, m); checks++; };
 const ok = (v, m) => { assert.ok(v, m); checks++; };
 const rejects = async (p, re, m) => { await assert.rejects(p, re, m); checks++; };
 
-const NAME = '20270117120000_chat_mgmt_room';
+const NAME = '20270124120000_chat_mgmt_room';
 const up = await readFile(`${root}supabase/migrations/${NAME}.sql`, 'utf8');
 const down = await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`, 'utf8');
 

@@ -1,4 +1,4 @@
--- Rollback of supabase/migrations/20270117120000_chat_mgmt_room.sql (the private Mgmt chat room).
+-- Rollback of supabase/migrations/20270124120000_chat_mgmt_room.sql (the private Mgmt chat room).
 -- Restores the 8 replaced functions and 8 check constraints to their exact earlier definitions.
 --
 -- WARNING: this deletes the Mgmt chat room and everything posted in it (the old check constraints do

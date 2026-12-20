@@ -25,7 +25,7 @@
 --    queue_chat_push (phone push for a mention or reply in the room);
 --  * 8 room-slug check constraints (accept the slug).
 --
--- Rollback: supabase/rollbacks/20270117120000_chat_mgmt_room.down.sql.
+-- Rollback: supabase/rollbacks/20270124120000_chat_mgmt_room.down.sql.
 
 -- Fail before changing anything if any replaced function or constraint moved.
 do $$
@@ -50,7 +50,7 @@ begin
   from pg_proc p join pg_namespace n on n.oid=p.pronamespace
   where n.nspname='public' and p.proname=fn.name;
   if actual is distinct from fn.hash then
-   raise exception '20270117120000_chat_mgmt_room: % is not the expected definition (got %, expected %)', fn.name, actual, fn.hash;
+   raise exception '20270124120000_chat_mgmt_room: % is not the expected definition (got %, expected %)', fn.name, actual, fn.hash;
   end if;
  end loop;
 
@@ -70,7 +70,7 @@ begin
   from pg_constraint c join pg_class t on t.oid=c.conrelid join pg_namespace n on n.oid=t.relnamespace
   where n.nspname='public' and t.relname=chk.tbl and c.conname=chk.con;
   if actual is distinct from chk.hash then
-   raise exception '20270117120000_chat_mgmt_room: %.% is not the expected definition (got %, expected %)', chk.tbl, chk.con, actual, chk.hash;
+   raise exception '20270124120000_chat_mgmt_room: %.% is not the expected definition (got %, expected %)', chk.tbl, chk.con, actual, chk.hash;
   end if;
  end loop;
 end $$;

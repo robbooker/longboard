@@ -36,8 +36,8 @@ const rejects = async (p, re, m) => { await assert.rejects(p, re, m); checks++; 
 const NAME = '20261230120000_chat_ic_webinar_open';
 const up = await readFile(`${root}supabase/migrations/${NAME}.sql`, 'utf8');
 const down = await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`, 'utf8');
-// The Mgmt chat room (20270117120000) redefines the room functions and room-slug checks later; it comes off first.
-await db.exec(await readFile(`${root}supabase/rollbacks/20270117120000_chat_mgmt_room.down.sql`, 'utf8'));
+// The Mgmt chat room (20270124120000) redefines the room functions and room-slug checks later; it comes off first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20270124120000_chat_mgmt_room.down.sql`, 'utf8'));
 
 const ALL_ROOMS = [
   'main', 'social', 'shortscout', 'lb-announcements', 'lb-recordings',

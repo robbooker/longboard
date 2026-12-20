@@ -22,8 +22,8 @@ const eligible=async(account,room)=>(await one('select public.chat_account_room_
 const NAME='20261121130000_chat_ai_insights';
 const up=await readFile(`${root}supabase/migrations/${NAME}.sql`,'utf8');
 const down=await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`,'utf8');
-// The Mgmt chat room (20270117120000) redefines the room functions and room-slug checks later; it comes off first.
-await db.exec(await readFile(`${root}supabase/rollbacks/20270117120000_chat_mgmt_room.down.sql`, 'utf8'));
+// The Mgmt chat room (20270124120000) redefines the room functions and room-slug checks later; it comes off first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20270124120000_chat_mgmt_room.down.sql`, 'utf8'));
 // #580 (SS Mastermind by hand), #572 (Rob Booker Bot), #569 (Options push), #567 (Options Guy Alerts), #550 (IC Short Sellers), #549 (Public Webinar), #541 (Rockwell) and #537 (Webinars) changed functions and checks after this migration: roll them back first.
 await db.exec(await readFile(`${root}supabase/rollbacks/20261230120000_chat_ic_webinar_open.down.sql`,'utf8'));
 await db.exec(await readFile(`${root}supabase/rollbacks/20261227120000_chat_club_pick_push.down.sql`,'utf8'));

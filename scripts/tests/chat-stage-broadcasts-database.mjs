@@ -24,8 +24,8 @@ const one=async(sql,args=[])=>(await db.query(sql,args)).rows[0];
 const all=async(sql,args=[])=>(await db.query(sql,args)).rows;
 const file=async path=>readFile(`${root}/supabase/${path}`,'utf8');
 const migration={up:await file('migrations/20261126120000_chat_stage_broadcasts.sql'),down:await file('rollbacks/20261126120000_chat_stage_broadcasts.down.sql')};
-// The Mgmt chat room (20270117120000) redefines the room functions and room-slug checks later; it comes off first.
-await db.exec(await readFile(`${root}supabase/rollbacks/20270117120000_chat_mgmt_room.down.sql`, 'utf8'));
+// The Mgmt chat room (20270124120000) redefines the room functions and room-slug checks later; it comes off first.
+await db.exec(await readFile(`${root}supabase/rollbacks/20270124120000_chat_mgmt_room.down.sql`, 'utf8'));
 // #550 (IC Short Sellers), #549 (Public Webinar), #541 (Rockwell) and #537 (Webinars) changed functions after this migration: roll them back first.
 // #580 (SS Mastermind by hand) updates room access functions after this migration: back it out first.
 await db.exec(await readFile(`${root}supabase/rollbacks/20261230120000_chat_ic_webinar_open.down.sql`,'utf8'));
