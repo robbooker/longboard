@@ -16,8 +16,11 @@ const kb = n => `${(n / 1000).toFixed(1)} kB`;
 const signed = n => `${n > 0 ? '+' : n < 0 ? '−' : '±'}${(Math.abs(n) / 1000).toFixed(1)} kB`;
 
 const labels = (process.env.PR_LABELS || '').split(',').map(l => l.trim()).filter(Boolean);
-const bodyNote = (process.env.PR_BODY || '').match(/^\s*Size note:[ \t]*(\S.*)$/im);
-const note = labels.includes(budget.noteLabel) ? `label \`${budget.noteLabel}\`` : bodyNote ? `"Size note: ${bodyNote[1].trim()}"` : '';
+// HTML comments (a PR template's hints) are dropped first, so a "Size note:" inside one does not count.
+const bodyNote = (process.env.PR_BODY || '').replace(/<!--[\s\S]*?-->/g, '').match(/^\s*Size note:[ \t]*(\S.*)$/im);
+// The note goes into a Markdown table cell in a PR comment: no pipes, backticks, @mentions or markup.
+const esc = t => t.replace(/[<>]/g, '').replace(/[|`\\*_~\[\]]/g, ' ').replace(/@/g, '@\u200b').replace(/\s+/g, ' ').trim().slice(0, 120);
+const note = labels.includes(budget.noteLabel) ? `label \`${budget.noteLabel}\`` : bodyNote ? `"Size note: ${esc(bodyNote[1])}"` : '';
 const rows = [], over = [], noted = [];
 for (const route of budget.routes) {
   const h = head[route], b = base[route];
