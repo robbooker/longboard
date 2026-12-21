@@ -1,0 +1,53 @@
+"use client";
+// The "?" (Ask Booker Bot) in the toolbar of the Dual, Quad and Six views. Only this button is part
+// of the page; the panel and everything it needs download when the "?" is first pressed.
+import dynamic from "next/dynamic";
+import { useCallback, useRef, useState } from "react";
+import type { MultiViewHelperHost } from "@/lib/chatHelperMultiView";
+import type { ChatLook } from "@/lib/chatTheme";
+
+const ChatHelperMultiView = dynamic(() => import("./ChatHelperMultiView"), { ssr: false });
+
+export default function MultiViewHelp({
+  accountId,
+  initialTheme,
+  host,
+}: {
+  accountId: string;
+  initialTheme?: ChatLook | null;
+  host: MultiViewHelperHost;
+}) {
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        data-multiview-help
+        aria-label="Ask Booker Bot"
+        title="Ask Booker Bot"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => {
+          setMounted(true);
+          setOpen((now) => !now);
+        }}
+      >
+        ?
+      </button>
+      {mounted && (
+        <ChatHelperMultiView
+          open={open}
+          onClose={close}
+          triggerRef={trigger}
+          accountId={accountId}
+          initialTheme={initialTheme}
+          host={host}
+        />
+      )}
+    </>
+  );
+}

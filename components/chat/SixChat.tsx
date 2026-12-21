@@ -19,6 +19,7 @@ import ChatProfileSettings from "./ChatProfileSettings";
 import ChatAppControls from "./ChatAppControls";
 import ChatRadio from "./ChatRadio";
 import ChatActivityBell from "./ChatActivityBell";
+import MultiViewHelp from "./MultiViewHelp";
 import { ChatActivityProvider, useSharedChatActivity } from "./ChatActivityContext";
 import { StageRoomsContext, useStageLiveRooms } from "./hooks/useStageLiveRooms";
 import StageWatchLive from "./StageWatchLive";
@@ -551,6 +552,33 @@ function SixContents(props: PublicChatProps) {
         >
           Refresh app
         </button>
+        {/* Booker Bot, for whoever has it in the single chat. Its actions name the card they act on. */}
+        {props.helperOn && props.accountId && (
+          <MultiViewHelp
+            accountId={props.accountId}
+            initialTheme={props.initialTheme}
+            host={{
+              unit: "card",
+              allowedRooms,
+              hasMember: !!member,
+              canAccessSuperstar: Boolean(options?.apps?.includes("superstar")),
+              panes: layout.map((slot, index) => ({
+                label: (slot && options && cardSource(slot, options)?.label) || null,
+                room: slot?.type === "room" ? (slot.source as ChatRoom) : null,
+                jumpToLatest: skipHandlers[index],
+              })),
+              active,
+              guard,
+              focus: (index) => {
+                setActive(index);
+                requestAnimationFrame(() =>
+                  root.current?.querySelector(`section[data-card="${index + 1}"]`)?.scrollIntoView({ block: "nearest" }),
+                );
+              },
+              place: (index, room) => change(index, { type: "room", source: room }),
+            }}
+          />
+        )}
         {member && (
           <SixBell
             productUpdates={!!props.bootstrap?.featureChannel}

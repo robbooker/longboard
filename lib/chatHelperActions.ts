@@ -651,6 +651,12 @@ export type HelperActionResult = {
   message: string;
 };
 
+/**
+ * A handler may answer with its own result instead of the usual yes/no. The Dual, Quad and Six
+ * views do, so the line the member reads names the card it acted on (or says why it could not).
+ */
+type HelperHandled<T> = T | HelperActionResult;
+
 export type HelperActionContext = {
   allowedRooms: readonly ChatRoom[];
   isPopout?: boolean;
@@ -660,17 +666,21 @@ export type HelperActionContext = {
   hasMember?: boolean;
   showFaq?: boolean;
   canAccessSuperstar?: boolean;
-  openView: (view: ChatHelperViewId, path: string) => void;
+  openView: (view: ChatHelperViewId, path: string) => HelperHandled<void>;
   setTheme: (look: ChatLook) => void;
   setPopupAlert: (alert: ToastKind, on: boolean) => Promise<boolean>;
-  openRoom: (room: ChatRoom) => void;
-  openSettings: (panel: ChatHelperSettingsPanel) => boolean;
-  openSearch: () => boolean;
-  openPopout: () => "opened" | "already_popout" | "blocked" | "unavailable";
-  openQuickSwitcher: () => boolean;
-  openPage: (page: ChatHelperPageId) => boolean;
-  jumpToLatest: () => boolean;
+  openRoom: (room: ChatRoom) => HelperHandled<void>;
+  openSettings: (panel: ChatHelperSettingsPanel) => HelperHandled<boolean>;
+  openSearch: () => HelperHandled<boolean>;
+  openPopout: () => HelperHandled<"opened" | "already_popout" | "blocked" | "unavailable">;
+  openQuickSwitcher: () => HelperHandled<boolean>;
+  openPage: (page: ChatHelperPageId) => HelperHandled<boolean>;
+  jumpToLatest: () => HelperHandled<boolean>;
 };
+
+function isOwnResult(value: unknown): value is HelperActionResult {
+  return typeof value === "object" && value !== null;
+}
 
 /**
  * Single client-side executor mapping validated catalog actions to real chat UI handlers.
@@ -695,7 +705,8 @@ export async function runHelperAction(
       if (view !== "single" && (ctx.isPopout || ctx.isSmallScreen?.())) {
         return { ok: false, message: "That view needs a wider screen." };
       }
-      ctx.openView(view, spec.path);
+      const own = ctx.openView(view, spec.path);
+      if (isOwnResult(own)) return own;
       return { ok: true, message: formatHelperDoneMessage("open_view", { view }) };
     }
     case "set_theme": {
@@ -726,7 +737,8 @@ export async function runHelperAction(
       if (!ctx.allowedRooms.includes(room)) {
         return { ok: false, message: `You do not have access to ${roomLabel(room)}.` };
       }
-      ctx.openRoom(room);
+      const own = ctx.openRoom(room);
+      if (isOwnResult(own)) return own;
       return { ok: true, message: formatHelperDoneMessage("open_room", { room }) };
     }
     case "open_settings": {
@@ -738,11 +750,13 @@ export async function runHelperAction(
         return { ok: false, message: "Link your member name first to open those settings." };
       }
       const opened = ctx.openSettings(panel);
+      if (isOwnResult(opened)) return opened;
       if (!opened) return { ok: false, message: `Could not open ${settingsPanelLabel(panel)} right now.` };
       return { ok: true, message: formatHelperDoneMessage("open_settings", { panel }) };
     }
     case "open_search": {
       const opened = ctx.openSearch();
+      if (isOwnResult(opened)) return opened;
       if (!opened) return { ok: false, message: "Search is not available in this view." };
       return { ok: true, message: formatHelperDoneMessage("open_search", {}) };
     }
@@ -751,6 +765,7 @@ export async function runHelperAction(
         return { ok: false, message: "This chat is already in a pop-out window." };
       }
       const outcome = ctx.openPopout();
+      if (isOwnResult(outcome)) return outcome;
       if (outcome === "already_popout") {
         return { ok: false, message: "This chat is already in a pop-out window." };
       }
@@ -764,6 +779,7 @@ export async function runHelperAction(
     }
     case "open_quick_switcher": {
       const opened = ctx.openQuickSwitcher();
+      if (isOwnResult(opened)) return opened;
       if (!opened) return { ok: false, message: "Quick switcher is not available right now." };
       return { ok: true, message: formatHelperDoneMessage("open_quick_switcher", {}) };
     }
@@ -773,11 +789,13 @@ export async function runHelperAction(
         return { ok: false, message: "The FAQ page is not available for this account." };
       }
       const opened = ctx.openPage(page);
+      if (isOwnResult(opened)) return opened;
       if (!opened) return { ok: false, message: `Could not open ${pageLabel(page)} right now.` };
       return { ok: true, message: formatHelperDoneMessage("open_page", { page }) };
     }
     case "jump_to_latest": {
       const jumped = ctx.jumpToLatest();
+      if (isOwnResult(jumped)) return jumped;
       if (!jumped) return { ok: false, message: "Could not jump to the latest messages right now." };
       return { ok: true, message: formatHelperDoneMessage("jump_to_latest", {}) };
     }
