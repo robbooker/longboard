@@ -31,7 +31,7 @@ export type OwnerCheckAuth = {
 /**
  * #617 An admin's own signed-in browser: never a bot account, a personal API token or an agent's
  * token. The Trading Desk is open to these (each connects their OWN TradeZero account), and to
- * members when TRADING_DESK_AUDIENCE says so (lib/tradeZeroConnect.ts); things that
+ * members when TRADING_DESK_AUDIENCE says so (lib/tradingDeskAccess.ts); things that
  * are Rob's alone (his home computer's snapshot, the desk strip, the studio) stay on isChatOwner.
  */
 export function isChatAdminBrowser(auth: OwnerCheckAuth): boolean {
