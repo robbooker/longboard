@@ -7,7 +7,26 @@ import { accessHasEntitlement } from "@/lib/memberAccess";
 export const INNER_CIRCLE_ENTITLEMENT = "bsc-inner-circle";
 
 /**
- * Free Willy and The $5,000 Project: whoever can open the Booker Stock Club room (clubRoomAccess: a
+ * Free Willy Indicator (Rob 12-21): Booker Stock Club buyers (an active "club-room" or "gainers"
+ * entitlement), every Longboard member, ShortScout Mastermind members (`shortscout`, the verified
+ * mastermind flag, same field as holdsTradingDeskMembership) and admins. NOT the lower paid ShortScout
+ * tiers (`shortscoutMember`): they can open the club room, so this checks the club entitlement keys
+ * directly instead of "can open the club room". Never bots (accessHasEntitlement refuses them too),
+ * IC-only, Rockwell-only or public-webinar guests.
+ */
+export function canUseFreeWilly(access: ChatEntitlements | null | undefined): boolean {
+  if (!access || access.botRooms) return false;
+  return (
+    access.admin === true ||
+    access.longboard === true ||
+    access.shortscout === true ||
+    accessHasEntitlement(access, "club-room") ||
+    accessHasEntitlement(access, "gainers")
+  );
+}
+
+/**
+ * The $5,000 Project: whoever can open the Booker Stock Club room (clubRoomAccess: a
  * club buyer's "club-room" or "gainers" entitlement, and every Longboard and ShortScout member, admins
  * included). Never bots, public-webinar guests, or IC-only and Rockwell-only accounts.
  */

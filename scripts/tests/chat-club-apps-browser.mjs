@@ -1,5 +1,5 @@
 // Booker Stock Club apps browser test against the shared synthetic fixture (localhost:3622).
-// Bob is a Longboard member, so he can open the Booker Stock Club room and has the club apps.
+// Bob is a Longboard member, so he has all three club apps (Free Willy is for club buyers, Longboard, Mastermind and admins).
 //
 // Checks, on a computer (1280x800) and a phone (390x844, touch):
 // - The Apps section lists Free Willy Indicator, The $5,000 Project and Big Trades Newsletter, in that

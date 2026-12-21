@@ -4,7 +4,8 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Booker Stock Club apps (Dec 18): Free Willy Indicator, The $5,000 Project and Big Trades Newsletter,
-// in the chat's Apps section: the first two for whoever can open the Booker Stock Club room, Big Trades
+// in the chat's Apps section: Free Willy for club buyers, Longboard, Mastermind and admins, the $5,000 Project
+// for whoever can open the Booker Stock Club room, Big Trades
 // for Inner Circle members (and the broad memberships that already see everything).
 const { auth } = vi.hoisted(() => ({ auth: vi.fn() }));
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: auth }));
@@ -18,7 +19,7 @@ import { quadChoices, validateQuadLayout } from "@/lib/chatQuad";
 import * as COPY from "@/content/bscOfferCopy";
 import { BIG_TRADES, FREE_WILLY, PROJECT_5K } from "@/content/bscOfferCopy";
 import { CLUB_APP_IDS, isClubAppId } from "@/lib/clubApps";
-import { canUseClubApps, canUseInnerCircleApps } from "@/lib/clubAppsAccess";
+import { canUseClubApps, canUseFreeWilly, canUseInnerCircleApps } from "@/lib/clubAppsAccess";
 import { FREE_WILLY_CODE } from "@/lib/freeWillyCode";
 
 const access = (extra: Partial<ChatEntitlements>): ChatEntitlements => ({ longboard: false, shortscout: false, admin: false, ...extra });
@@ -41,7 +42,10 @@ const BROAD: Array<[string, ChatEntitlements]> = [
   ["ShortScout Mastermind", access({ shortscout: true })],
   ["ShortScout other tier", access({ shortscoutMember: true })],
 ];
+// Free Willy is narrower (Rob 12-21): the lower paid ShortScout tier opens the club room but not Free Willy.
+const LOWER_SS: Array<[string, ChatEntitlements]> = [["ShortScout other tier", access({ shortscoutMember: true })]];
 const MEMBERS = [...CLUB_ONLY, ...INNER_CIRCLE, ...BROAD];
+const FW_MEMBERS = MEMBERS.filter(([label]) => label !== "ShortScout other tier");
 const NOT_MEMBERS: Array<[string, ChatEntitlements]> = [
   ["Reader-only", access({ member: ["reader"] })],
   ["IC-only", access({ member: ["ic"] })],
@@ -70,21 +74,36 @@ describe("Booker Stock Club apps: who has them", () => {
     expect(isClubAppId(undefined)).toBe(false);
   });
 
-  it("Free Willy and The $5,000 Project go to everyone who can open the Booker Stock Club room", async () => {
+  it("The $5,000 Project goes to everyone who can open the Booker Stock Club room", async () => {
     for (const [label, a] of MEMBERS) {
       expect(canUseClubApps(a), label).toBe(true);
-      expect((await clubAppsOf(a, a.admin ? "admin" : "user")).slice(0, 2), label).toEqual(["free-willy", "project-5k"]);
+      expect(await clubAppsOf(a, a.admin ? "admin" : "user"), label).toContain("project-5k");
     }
+  });
+
+  it("Free Willy: club buyers, Longboard, Mastermind and admins; not the lower ShortScout tier, IC-only, Rockwell-only", async () => {
+    for (const [label, a] of [...FW_MEMBERS, ["admin only", access({ admin: true })] as [string, ChatEntitlements]]) {
+      expect(canUseFreeWilly(a), label).toBe(true);
+      expect(await clubAppsOf(a, a.admin ? "admin" : "user"), label).toContain("free-willy");
+    }
+    for (const [label, a] of [...LOWER_SS, ...NOT_MEMBERS]) {
+      expect(canUseFreeWilly(a), label).toBe(false);
+      expect(await clubAppsOf(a), label).not.toContain("free-willy");
+    }
+    // The lower tier still has The $5,000 Project (unchanged), just not Free Willy.
+    expect(await clubAppsOf(access({ shortscoutMember: true }))).toEqual(["project-5k", "big-trades"]);
+    expect(canUseFreeWilly(access({ longboard: true, botRooms: ["club"] }))).toBe(false);
+    expect(canUseFreeWilly(null)).toBe(false);
   });
 
   it("Big Trades goes to Inner Circle members and the broad memberships, not to $1 club members", async () => {
     for (const [label, a] of [...INNER_CIRCLE, ...BROAD]) {
       expect(canUseInnerCircleApps(a), label).toBe(true);
-      expect(await clubAppsOf(a, a.admin ? "admin" : "user"), label).toEqual([...CLUB_APP_IDS]);
+      expect(await clubAppsOf(a, a.admin ? "admin" : "user"), label).toEqual(canUseFreeWilly(a) ? [...CLUB_APP_IDS] : ["project-5k", "big-trades"]);
     }
     for (const [label, a] of CLUB_ONLY) {
       expect(canUseInnerCircleApps(a), label).toBe(false);
-      expect(await clubAppsOf(a), label).toEqual(["free-willy", "project-5k"]);
+      expect(await clubAppsOf(a), label).toEqual(a.member?.some((k) => k === "club-room" || k === "gainers") ? ["free-willy", "project-5k"] : []);
     }
     // The Inner Circle key alone (no club purchase) opens Big Trades only; bots never.
     expect(await clubAppsOf(access({ member: ["bsc-inner-circle"] }))).toEqual(["big-trades"]);
@@ -182,7 +201,7 @@ describe("/api/chat/free-willy", () => {
   });
 
   it("refuses everyone without the club apps, and anyone signed out", async () => {
-    for (const [label, a] of NOT_MEMBERS) {
+    for (const [label, a] of [...LOWER_SS, ...NOT_MEMBERS]) {
       auth.mockResolvedValue({ ok: true, user: { id: "acct-x", role: "user" }, access: a });
       const res = await get();
       expect(res.status, label).toBe(403);
