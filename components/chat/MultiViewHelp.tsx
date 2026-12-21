@@ -2,7 +2,7 @@
 // The "?" (Ask Booker Bot) in the toolbar of the Dual, Quad and Six views. Only this button is part
 // of the page; the panel and everything it needs download when the "?" is first pressed.
 import dynamic from "next/dynamic";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState, type RefObject } from "react";
 import type { MultiViewHelperHost } from "@/lib/chatHelperMultiView";
 import type { ChatLook } from "@/lib/chatTheme";
 
@@ -12,7 +12,10 @@ export default function MultiViewHelp({
   accountId,
   initialTheme,
   host,
+  root,
 }: {
+  /** The view's themed root element: the panel is drawn there, not inside the toolbar. */
+  root: RefObject<HTMLElement | null>;
   accountId: string;
   initialTheme?: ChatLook | null;
   host: MultiViewHelperHost;
@@ -46,6 +49,7 @@ export default function MultiViewHelp({
           accountId={accountId}
           initialTheme={initialTheme}
           host={host}
+          into={root.current}
         />
       )}
     </>

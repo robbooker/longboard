@@ -116,13 +116,27 @@ try {
   await bob.click('section[data-card="2"] h2');
   const jumped = await act(bob, 'jump_to_latest', {}, 'Jump to latest messages', 'Done. Jumped to the latest messages in');
   assert.ok(jumped.includes(`Done. Jumped to the latest messages in ${titles[1]} (card 2).`), jumped);
-  // A room already on a card is found, not opened a second time.
-  const social = titles.indexOf('Social');
-  assert.ok(social >= 0, `Social is on a card: ${titles}`);
-  const before = JSON.stringify(titles);
-  const opened = await act(bob, 'open_room', { room: 'social' }, 'Open Social', 'Done. Social is on card');
-  assert.ok(opened.includes(`Done. Social is on card ${social + 1}.`), opened);
-  assert.equal(JSON.stringify(await bob.$$eval('section[data-card] h2', hs => hs.map(h => h.lastChild.textContent.trim()))), before, 'no card changed');
+  // Every card is taken, so a new room would replace one. The offer names the card before Bob agrees:
+  // the one he last clicked (card 2).
+  const titlesNow = () => bob.$$eval('section[data-card] h2', hs => hs.map(h => h.lastChild.textContent.trim()));
+  assert.ok(!titles.includes("What's New?") && titles.every(Boolean), `six full cards, none of them What's New?: ${titles}`);
+  const offer = () => bob.$$eval(`${PANEL} span`, ss => ss.map(s => s.textContent.trim()).filter(t => t.startsWith("Open What's New?")).at(-1));
+  await ask(bob, 'tool open_room {"room":"whats-new"}', `Open What's New? on card 2, in place of ${titles[1]}`);
+  // Scrolling another card to read it does not move the offer away from the card he is working in.
+  const five = await (await bob.$('section[data-card="5"]')).boundingBox();
+  await bob.mouse.move(five.x + five.width / 2, five.y + five.height / 2);
+  await bob.mouse.wheel({ deltaY: 200 });
+  await new Promise(r => setTimeout(r, 400));
+  assert.equal(await offer(), `Open What's New? on card 2, in place of ${titles[1]}`);
+  // Clicking another card does, and the offer says so before he agrees.
+  await bob.click('section[data-card="5"] h2');
+  await said(bob, `Open What's New? on card 5, in place of ${titles[4]}`);
+  assert.equal(JSON.stringify(await titlesNow()), JSON.stringify(titles), 'nothing changed before "Yes, do it"');
+  await bob.evaluate(sel => [...document.querySelectorAll(`${sel} button`)].find(b => b.textContent.trim() === 'Yes, do it').click(), PANEL);
+  await said(bob, `Done. What's New? is now on card 5, in place of ${titles[4]}.`);
+  assert.deepEqual(await titlesNow(), titles.map((t, i) => (i === 4 ? "What's New?" : t)), 'only card 5 changed');
+  // CHAT_HELPER_SHOTS: the panel at its tallest, to see what it covers in the top right card.
+  if (shots) await bob.screenshot({ path: join(shots, 'six-helper-1440-long.png') });
 
   step('Quad view at 1440');
   const alice = await open('alice@example.test', 'quad');
@@ -131,6 +145,7 @@ try {
   await ask(alice, 'Is there a webinar today?', 'Your next webinar is');
   await fits(alice, 1440);
   const paneTitles = await alice.$$eval('section select', ss => ss.map(s => s.selectedOptions[0]?.textContent.replace(/^# /, '').trim()));
+  if (shots) await alice.screenshot({ path: join(shots, 'quad-helper-1440.png') });
   const quadJump = await act(alice, 'jump_to_latest', {}, 'Jump to latest messages', 'Done. Jumped to the latest messages in');
   assert.ok(quadJump.includes(`Done. Jumped to the latest messages in ${paneTitles[0]} (pane 1).`), quadJump);
   await act(alice, 'set_theme', { theme: 'terminal' }, 'Switch theme to Terminal', 'Done. Your theme is now Terminal.');
@@ -152,6 +167,20 @@ try {
   await ask(phone, 'Is there a webinar today?', 'Your next webinar is');
   await fits(phone, 390);
   if (shots) await phone.screenshot({ path: join(shots, 'quad-helper-390.png') });
+  // Asking for the view already on screen says so (not "needs a wider screen").
+  await act(phone, 'open_view', { view: 'quad' }, 'Open Quad view', 'You are already in Quad view.');
+  assert.doesNotMatch(await phone.$eval(PANEL, d => d.innerText), /wider screen/);
+
+  step('Six view on a phone: the room list could not be read');
+  let failRooms = true;
+  await phone.setRequestInterception(true);
+  phone.on('request', req => (failRooms && req.url().includes('/api/chat/quad-options') ? req.respond({ status: 500, contentType: 'application/json', body: '{}' }) : req.continue()));
+  await phone.goto(`${base}/chat/six`, { waitUntil: 'domcontentloaded', timeout: 60000 * SCALE });
+  await phone.waitForFunction(() => document.body.innerText.includes('Could not refresh conversations'), { timeout: 60000 * SCALE });
+  await openBot(phone);
+  const noRooms = await act(phone, 'open_room', { room: 'social' }, 'Open Social', 'Your room list could not be loaded. Try again in a moment.');
+  assert.doesNotMatch(noRooms, /do not have access/);
+  failRooms = false;
 
   step('Six view on a phone (390)');
   await go(phone, 'six');

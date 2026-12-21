@@ -610,7 +610,9 @@ export default function ChatHelper({
 
                   {turn.proposals.map((proposal, index) => (
                     <div key={`${turn.id}-p-${index}`} className={styles.proposalCard}>
-                      <span className={styles.proposalLabel}>{proposal.label}</span>
+                      <span className={styles.proposalLabel}>
+                        {(proposal.status === "pending" && context.describeAction?.(proposal.actionId, proposal.params)) || proposal.label}
+                      </span>
                       {proposal.status === "pending" ? (
                         <>
                           <div className={styles.proposalActions}>
@@ -666,7 +668,7 @@ export default function ChatHelper({
                             disabled={turn.choiceRunning}
                             onClick={() => void pickChoice(turn.id, index)}
                           >
-                            {choice.label}
+                            {(turn.chosenIndex === undefined && context.describeAction?.(choice.actionId, choice.params)) || choice.label}
                           </button>
                         ))}
                       </div>

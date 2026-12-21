@@ -29,11 +29,14 @@ export type HelperPane = {
 export type MultiViewHelperHost = {
   /** Six calls them cards; Dual and Quad call them panes. */
   unit: "card" | "pane";
+  view: "dual" | "quad" | "six";
+  /** The member's rooms: known, still being read, or the read failed. */
+  rooms: "ready" | "loading" | "failed";
   allowedRooms: readonly ChatRoom[];
   hasMember: boolean;
   canAccessSuperstar: boolean;
   panes: readonly HelperPane[];
-  /** The one the member last touched (the first, until they touch another). */
+  /** The one the member last clicked, tapped or typed in (the first, until then). Scrolling does not count. */
   active: number;
   /** False while a message is sending or a dialog is open; the view shows its own notice. */
   guard: () => boolean;
@@ -45,7 +48,6 @@ export type MultiViewHelperHost = {
 
 /** The browser, passed in so this file can be tested without one. */
 export type MultiViewHelperBrowser = {
-  path: () => string;
   go: (path: string) => void;
   isSmallScreen: () => boolean;
   chooseDualView: (on: boolean) => void;
@@ -65,6 +67,18 @@ function roomName(room: ChatRoom): string {
   return CHAT_ROOMS.find((known) => known.slug === room)?.label ?? room;
 }
 
+export const MULTI_VIEW_ROOMS_LOADING = "Your room list is still loading. Try again in a moment.";
+export const MULTI_VIEW_ROOMS_FAILED = "Your room list could not be loaded. Try again in a moment.";
+
+/** Where a room would go: the card already showing it, else an empty one, else the one last touched. */
+function roomTarget(host: MultiViewHelperHost, room: ChatRoom): { index: number; how: "shown" | "empty" | "replace"; before: string | null } {
+  const shown = host.panes.findIndex((pane) => pane.room === room);
+  if (shown >= 0) return { index: shown, how: "shown", before: null };
+  const empty = host.panes.findIndex((pane) => pane.label === null);
+  if (empty >= 0) return { index: empty, how: "empty", before: null };
+  return { index: host.active, how: "replace", before: host.panes[host.active]?.label ?? null };
+}
+
 export function multiViewHelperContext(host: MultiViewHelperHost, browser: MultiViewHelperBrowser): HelperActionContext {
   const { unit } = host;
   const place = (index: number) => `${unit} ${index + 1}`;
@@ -79,10 +93,22 @@ export function multiViewHelperContext(host: MultiViewHelperHost, browser: Multi
     hasMember: host.hasMember,
     showFaq: host.hasMember && host.allowedRooms.includes("social"),
     canAccessSuperstar: host.canAccessSuperstar,
+    currentView: host.view,
+    roomsNotReady: host.rooms === "ready" ? undefined : host.rooms === "failed" ? MULTI_VIEW_ROOMS_FAILED : MULTI_VIEW_ROOMS_LOADING,
+
+    // Replacing what is on a card is said in the offer itself, before the member agrees. The offer is
+    // worked out the same way as the action, so it follows the card the member touches meanwhile.
+    describeAction: (actionId, params) => {
+      if (actionId !== "open_room" || host.rooms !== "ready") return null;
+      const room = (params as { room?: ChatRoom } | null)?.room;
+      if (!room || !host.allowedRooms.includes(room)) return null;
+      const target = roomTarget(host, room);
+      if (target.how !== "replace" || target.before === null) return null;
+      return `Open ${roomName(room)} on ${place(target.index)}, in place of ${target.before}`;
+    },
 
     openView: (view: ChatHelperViewId, path: string) => {
       const label = CHAT_HELPER_VIEWS.find((known) => known.id === view)?.label ?? view;
-      if (browser.path() === path) return ok(`You are already in ${label}.`);
       if (!host.guard()) return no(MULTI_VIEW_BUSY);
       if (view === "single") browser.chooseDualView(false);
       else if (view === "dual") browser.chooseDualView(true);
@@ -97,20 +123,17 @@ export function multiViewHelperContext(host: MultiViewHelperHost, browser: Multi
 
     openRoom: (room: ChatRoom) => {
       const name = roomName(room);
-      const shown = host.panes.findIndex((pane) => pane.room === room);
-      if (shown >= 0) {
-        host.focus(shown);
-        return ok(`Done. ${name} is on ${place(shown)}.`);
+      const { index, how, before } = roomTarget(host, room);
+      if (how === "shown") {
+        host.focus(index);
+        return ok(`Done. ${name} is on ${place(index)}.`);
       }
-      const empty = host.panes.findIndex((pane) => pane.label === null);
-      const target = empty >= 0 ? empty : host.active;
-      const before = host.panes[target]?.label ?? null;
-      if (!host.place(target, room)) return no(MULTI_VIEW_BUSY);
-      host.focus(target);
+      if (!host.place(index, room)) return no(MULTI_VIEW_BUSY);
+      host.focus(index);
       return ok(
         before === null
-          ? `Done. ${name} is now on ${place(target)}.`
-          : `Done. ${name} is now on ${place(target)}, in place of ${before}.`,
+          ? `Done. ${name} is now on ${place(index)}.`
+          : `Done. ${name} is now on ${place(index)}, in place of ${before}.`,
       );
     },
 

@@ -5,6 +5,7 @@
 // The two dialogs the helper can open that these views do not have of their own (phone
 // notifications, the install guide) come with it.
 import { useEffect, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import ChatHelper from "./ChatHelper";
 import ChatInstallGuide from "./ChatInstallGuide";
 import ChatPushSettings from "./ChatPushSettings";
@@ -23,6 +24,7 @@ export default function ChatHelperMultiView({
   accountId,
   initialTheme,
   host,
+  into,
 }: {
   open: boolean;
   onClose: () => void;
@@ -30,6 +32,8 @@ export default function ChatHelperMultiView({
   accountId: string;
   initialTheme?: ChatLook | null;
   host: MultiViewHelperHost;
+  /** The page's themed root. The panel and dialogs are drawn there, outside the toolbar, so the toolbar's own link and button styles never reach them. */
+  into: HTMLElement | null;
 }) {
   // The one theme every chat surface on the page shares: setting it here repaints every card.
   const { setTheme } = useChatTheme(initialTheme, accountId);
@@ -42,7 +46,6 @@ export default function ChatHelperMultiView({
     return () => media.removeEventListener("change", update);
   }, []);
   const context = multiViewHelperContext(host, {
-    path: () => window.location.pathname,
     go: (path) => window.location.assign(path),
     isSmallScreen: () => !window.matchMedia(DUAL_VIEW_MEDIA).matches,
     chooseDualView,
@@ -51,11 +54,13 @@ export default function ChatHelperMultiView({
     setTheme,
     setPopupAlert: (alert, on) => saveToastPreference(alert, on),
   });
-  return (
+  if (!into) return null;
+  return createPortal(
     <>
       <ChatInstallGuide signedIn />
       <ChatPushSettings accountId={accountId} />
       <ChatHelper open={open} onClose={onClose} triggerRef={triggerRef} phone={phone} context={context} />
-    </>
+    </>,
+    into,
   );
 }

@@ -666,6 +666,12 @@ export type HelperActionContext = {
   hasMember?: boolean;
   showFaq?: boolean;
   canAccessSuperstar?: boolean;
+  /** Dual, Quad and Six: the view on screen. Asking for it again is answered before anything else. */
+  currentView?: ChatHelperViewId;
+  /** Dual, Quad and Six: set while the member's rooms are not known yet. open_room answers with it and does nothing. */
+  roomsNotReady?: string;
+  /** Dual, Quad and Six: the offer's own wording when it must name a card before the member agrees. */
+  describeAction?: (actionId: HelperActionId, params: unknown) => string | null;
   openView: (view: ChatHelperViewId, path: string) => HelperHandled<void>;
   setTheme: (look: ChatLook) => void;
   setPopupAlert: (alert: ToastKind, on: boolean) => Promise<boolean>;
@@ -702,6 +708,7 @@ export async function runHelperAction(
       const view = (validParams as HelperActionParamsById["open_view"]).view;
       const spec = CHAT_HELPER_VIEWS.find((v) => v.id === view);
       if (!spec) return { ok: false, message: "That view is not available." };
+      if (ctx.currentView === view) return { ok: true, message: `You are already in ${spec.label}.` };
       if (view !== "single" && (ctx.isPopout || ctx.isSmallScreen?.())) {
         return { ok: false, message: "That view needs a wider screen." };
       }
@@ -734,6 +741,7 @@ export async function runHelperAction(
     }
     case "open_room": {
       const room = (validParams as HelperActionParamsById["open_room"]).room;
+      if (ctx.roomsNotReady) return { ok: false, message: ctx.roomsNotReady };
       if (!ctx.allowedRooms.includes(room)) {
         return { ok: false, message: `You do not have access to ${roomLabel(room)}.` };
       }

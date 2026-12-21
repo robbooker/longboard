@@ -46,6 +46,9 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
   const [mobile, setMobile] = useState(false),
     [active, setActive] = useState(0),
     [expanded, setExpanded] = useState<number | null>(null);
+  // Booker Bot's "this pane": the one last clicked, tapped or typed in. Unlike `active`, scrolling
+  // another pane to read it does not move it. A phone shows one pane, so there it is that one.
+  const [touched, setTouched] = useState(0);
   const observedNames = useRef(new Map<string, string>());
   const restored = useRef(false),
     root = useRef<HTMLDivElement>(null);
@@ -251,8 +254,11 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
           <MultiViewHelp
             accountId={props.accountId}
             initialTheme={props.initialTheme}
+            root={root}
             host={{
               unit: "pane",
+              view: dual ? "dual" : "quad",
+              rooms: ready ? "ready" : error ? "failed" : "loading",
               allowedRooms: choices.flatMap((c) => (c.room ? [c.room] : [])),
               hasMember: !!member,
               canAccessSuperstar: choices.some((c) => c.app === "superstar"),
@@ -264,11 +270,12 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                   jumpToLatest: choice && !choice.app && !choice.video ? skipHandlers[index] : null,
                 };
               }),
-              active,
+              active: mobile ? active : expanded ?? touched,
               guard,
               // An expanded pane hides the others, so the one asked for takes its place.
               focus: (index) => {
                 setActive(index);
+                setTouched(index);
                 setExpanded((now) => (now === null ? null : index));
               },
               place: (index, room) => change(index, `room:${room}`),
@@ -300,8 +307,14 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
               <section
                 key={index}
                 className={styles.pane}
-                onFocusCapture={() => setActive(index)}
-                onPointerDownCapture={() => setActive(index)}
+                onFocusCapture={() => {
+                  setActive(index);
+                  setTouched(index);
+                }}
+                onPointerDownCapture={() => {
+                  setActive(index);
+                  setTouched(index);
+                }}
                 onWheelCapture={() => setActive(index)}
                 onTouchStartCapture={() => setActive(index)}
                 hidden={!visible}

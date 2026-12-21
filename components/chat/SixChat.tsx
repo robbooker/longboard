@@ -225,6 +225,9 @@ function SixContents(props: PublicChatProps) {
   const [mobile, setMobile] = useState(false),
     [active, setActive] = useState(0),
     [picking, setPicking] = useState<number | null>(null);
+  // Booker Bot's "this card": the one last clicked, tapped or typed in. Unlike `active`, scrolling
+  // another card to read it does not move it. A phone shows one card, so there it is that one.
+  const [touched, setTouched] = useState(0);
   const restored = useRef(false),
     saves = useRef(0),
     root = useRef<HTMLDivElement>(null),
@@ -557,8 +560,11 @@ function SixContents(props: PublicChatProps) {
           <MultiViewHelp
             accountId={props.accountId}
             initialTheme={props.initialTheme}
+            root={root}
             host={{
               unit: "card",
+              view: "six",
+              rooms: options ? "ready" : error ? "failed" : "loading",
               allowedRooms,
               hasMember: !!member,
               canAccessSuperstar: Boolean(options?.apps?.includes("superstar")),
@@ -567,10 +573,11 @@ function SixContents(props: PublicChatProps) {
                 room: slot?.type === "room" ? (slot.source as ChatRoom) : null,
                 jumpToLatest: skipHandlers[index],
               })),
-              active,
+              active: mobile ? active : touched,
               guard,
               focus: (index) => {
                 setActive(index);
+                setTouched(index);
                 requestAnimationFrame(() =>
                   root.current?.querySelector(`section[data-card="${index + 1}"]`)?.scrollIntoView({ block: "nearest" }),
                 );
@@ -625,8 +632,14 @@ function SixContents(props: PublicChatProps) {
                   <section
                     key={index}
                     className={quad.pane}
-                    onFocusCapture={() => setActive(index)}
-                    onPointerDownCapture={() => setActive(index)}
+                    onFocusCapture={() => {
+                      setActive(index);
+                      setTouched(index);
+                    }}
+                    onPointerDownCapture={() => {
+                      setActive(index);
+                      setTouched(index);
+                    }}
                     onWheelCapture={() => setActive(index)}
                     onTouchStartCapture={() => setActive(index)}
                     hidden={!visible}

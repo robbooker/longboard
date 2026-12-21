@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { CHAT_HELPER_ACTION_IDS, runHelperAction, type HelperActionContext } from "@/lib/chatHelperActions";
-import { MULTI_VIEW_BUSY, multiViewHelperContext, type HelperPane, type MultiViewHelperBrowser, type MultiViewHelperHost } from "@/lib/chatHelperMultiView";
+import { MULTI_VIEW_BUSY, MULTI_VIEW_ROOMS_FAILED, MULTI_VIEW_ROOMS_LOADING, multiViewHelperContext, type HelperPane, type MultiViewHelperBrowser, type MultiViewHelperHost } from "@/lib/chatHelperMultiView";
 
 const pane = (label: string | null, room: HelperPane["room"] = null, chat = !!room): HelperPane => ({
   label,
@@ -11,6 +11,8 @@ const pane = (label: string | null, room: HelperPane["room"] = null, chat = !!ro
 function setup(host: Partial<MultiViewHelperHost> = {}, browser: Partial<MultiViewHelperBrowser> = {}) {
   const fullHost: MultiViewHelperHost = {
     unit: "card",
+    view: "six",
+    rooms: "ready",
     allowedRooms: ["main", "social", "gainers"],
     hasMember: true,
     canAccessSuperstar: false,
@@ -22,7 +24,6 @@ function setup(host: Partial<MultiViewHelperHost> = {}, browser: Partial<MultiVi
     ...host,
   };
   const fullBrowser: MultiViewHelperBrowser = {
-    path: () => "/chat/six",
     go: vi.fn(),
     isSmallScreen: () => false,
     chooseDualView: vi.fn(),
@@ -173,8 +174,43 @@ describe("Booker Bot in the Dual, Quad and Six views", () => {
     expect(busy.browser.go).not.toHaveBeenCalled();
 
     // A phone has no room for the wider views (the same rule as the single chat).
-    const phone = setup({}, { path: () => "/chat/quad", isSmallScreen: () => true });
+    const phone = setup({ unit: "pane", view: "quad" }, { isSmallScreen: () => true });
     expect(await runHelperAction("open_view", { view: "six" }, phone.ctx)).toEqual({ ok: false, message: "That view needs a wider screen." });
+    // The view already on screen is answered first, on a phone too.
+    expect(await runHelperAction("open_view", { view: "quad" }, phone.ctx)).toEqual({ ok: true, message: "You are already in Quad view." });
+    expect(phone.browser.go).not.toHaveBeenCalled();
+  });
+
+  it("names the card in the offer itself when something on it would be replaced", async () => {
+    const full = [pane("LB", "main"), pane("Bob", null, true), pane("Gainers Table")];
+    const { ctx } = setup({ panes: full, active: 1 });
+    expect(ctx.describeAction!("open_room", { room: "social" })).toBe("Open Social on card 2, in place of Bob");
+    // The offer follows the card the member touches before agreeing, exactly as the action does.
+    const moved = setup({ panes: full, active: 2 });
+    expect(moved.ctx.describeAction!("open_room", { room: "social" })).toBe("Open Social on card 3, in place of Gainers Table");
+    expect(await runHelperAction("open_room", { room: "social" }, moved.ctx)).toEqual({ ok: true, message: "Done. Social is now on card 3, in place of Gainers Table." });
+    expect(moved.host.place).toHaveBeenCalledWith(2, "social");
+    // Nothing is replaced: the plain offer stays (null means "use the usual wording").
+    expect(ctx.describeAction!("open_room", { room: "main" })).toBeNull();
+    expect(setup().ctx.describeAction!("open_room", { room: "social" })).toBeNull();
+    // Other actions, a room the member cannot open, and a room list not read yet keep the usual wording.
+    expect(ctx.describeAction!("set_theme", { theme: "light" })).toBeNull();
+    expect(ctx.describeAction!("open_room", { room: "shortscout" })).toBeNull();
+    expect(setup({ panes: full, rooms: "loading" }).ctx.describeAction!("open_room", { room: "social" })).toBeNull();
+    expect(ctx.describeAction!("open_room", null)).toBeNull();
+  });
+
+  it("while the room list is loading or failed to load, open_room says so and acts on nothing", async () => {
+    const loading = setup({ rooms: "loading", allowedRooms: [], panes: [pane(null), pane(null)] });
+    expect(await runHelperAction("open_room", { room: "social" }, loading.ctx)).toEqual({ ok: false, message: MULTI_VIEW_ROOMS_LOADING });
+    const failed = setup({ rooms: "failed", allowedRooms: [], panes: [pane(null), pane(null)] });
+    expect(await runHelperAction("open_room", { room: "social" }, failed.ctx)).toEqual({ ok: false, message: MULTI_VIEW_ROOMS_FAILED });
+    for (const { host } of [loading, failed]) {
+      expect(host.place).not.toHaveBeenCalled();
+      expect(host.focus).not.toHaveBeenCalled();
+    }
+    expect(MULTI_VIEW_ROOMS_LOADING).toBe("Your room list is still loading. Try again in a moment.");
+    expect(MULTI_VIEW_ROOMS_FAILED).toBe("Your room list could not be loaded. Try again in a moment.");
   });
 
   it("opens the FAQ in the single chat and the calendar at its own address", async () => {
@@ -207,7 +243,11 @@ describe("Booker Bot in the Dual, Quad and Six views", () => {
   });
 
   it("the single chat's plain yes/no answers still read as before", async () => {
-    const plain: HelperActionContext = { ...setup().ctx, openSearch: () => false, jumpToLatest: () => true, openRoom: () => undefined };
+    const plain: HelperActionContext = { ...setup().ctx, currentView: undefined, roomsNotReady: undefined, describeAction: undefined, allowedRooms: ["social"], isSmallScreen: () => true, openView: () => undefined, openSearch: () => false, jumpToLatest: () => true, openRoom: () => undefined };
+    // Without the multi-pane fields nothing new is said: the wider-screen and access answers are as they were.
+    expect(await runHelperAction("open_view", { view: "quad" }, plain)).toEqual({ ok: false, message: "That view needs a wider screen." });
+    expect(await runHelperAction("open_view", { view: "single" }, plain)).toEqual({ ok: true, message: "Done. You are now in Single chat." });
+    expect(await runHelperAction("open_room", { room: "main" }, plain)).toEqual({ ok: false, message: "You do not have access to LB." });
     expect(await runHelperAction("open_search", {}, plain)).toEqual({ ok: false, message: "Search is not available in this view." });
     expect(await runHelperAction("jump_to_latest", {}, plain)).toEqual({ ok: true, message: "Done. Jumped to the latest messages." });
     expect(await runHelperAction("open_room", { room: "social" }, plain)).toEqual({ ok: true, message: "Done. You are now in Social." });
