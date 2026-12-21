@@ -106,6 +106,7 @@ import ChatPushPromptSheet from "./ChatPushPrompt";
 import ChatPushSettings from "./ChatPushSettings";
 import ChatInstallGuide from "./ChatInstallGuide";
 import AdminPanel from "./room/AdminPanel";
+import { StockClubAdmin } from "./StockClubAdmin";
 import ChatAppControls from "./ChatAppControls";
 import ChatColumnHandle from "./ChatColumnHandle";
 import { MemberLinkProvider, type MentionMember } from "./MemberMention";
@@ -166,7 +167,6 @@ const ChatSearch = dynamic(() => import("./ChatSearch"), {
   ),
 });
 const ChatHelper = dynamic(() => import("./ChatHelper"), { ssr: false });
-const StockClubAdmin = dynamic(() => import("./StockClubAdmin").then((m) => ({ default: m.StockClubAdmin })), { ssr: false });
 const PhoneInfoSheet = dynamic(() => import("./room/PhoneInfoSheet"), { ssr: false });
 
 type RoomHelperActions = {
