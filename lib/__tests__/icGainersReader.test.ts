@@ -173,9 +173,9 @@ describe("#597 IC Short Sellers get Gainers (room, Table, Balloons) and Reader â
       expect(canAccessChatRoom(access, "club")).toBe(true);
       expect(canWriteChatRoom(access, "gainers", browser)).toBe(false);
       expect(await canUseReader("acct-member", access)).toBe(true);
-      // Plus the Calendar of Events (Longboard and ShortScout members have Pages) and the Booker Stock Club apps (Free Willy and Big Trades skip the lower ShortScout tier).
+      // Plus the Calendar of Events (Longboard and ShortScout members have Pages) and the Booker Stock Club apps (which skip the lower ShortScout tier: its apps are exactly as before them).
       expect(await chatAppsFor({ user: { id: "acct-member" }, access })).toEqual(
-        ["reader", "balloons", "superstar", "crossword", "calendar", "free-willy", "project-5k", "big-trades"].filter((id) => (id !== "free-willy" && id !== "big-trades") || access !== shortscoutOther),
+        ["reader", "balloons", "superstar", "crossword", "calendar", "free-willy", "project-5k", "big-trades"].filter((id) => !["free-willy", "project-5k", "big-trades"].includes(id) || access !== shortscoutOther),
       );
     }
     expect(icRoomAccess(longboardBoardroom)).toBe(false);

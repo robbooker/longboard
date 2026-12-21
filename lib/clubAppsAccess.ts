@@ -1,6 +1,6 @@
 // Who has the Booker Stock Club apps (lib/clubApps.ts). Server side: lib/chatAccess.ts reads member
 // entitlements through server-only modules, so the browser never imports this file.
-import { canAccessChatRoom, type ChatEntitlements } from "@/lib/chatAccess";
+import type { ChatEntitlements } from "@/lib/chatAccess";
 import { accessHasEntitlement } from "@/lib/memberAccess";
 
 /** The entitlement the $99 BSC Inner Circle add-on grants (product 'bsc-inner-circle'). */
@@ -26,12 +26,13 @@ export function canUseFreeWilly(access: ChatEntitlements | null | undefined): bo
 }
 
 /**
- * The $5,000 Project: whoever can open the Booker Stock Club room (clubRoomAccess: a
- * club buyer's "club-room" or "gainers" entitlement, and every Longboard and ShortScout member, admins
- * included). Never bots, public-webinar guests, or IC-only and Rockwell-only accounts.
+ * The $5,000 Project (Liz 12-21): the same rule as Free Willy, so the three apps are consistent: club
+ * buyers, every Longboard member, ShortScout Mastermind and admins. The lower paid ShortScout tiers do
+ * not get it through ShortScout alone (they still open the club room, unchanged); one who also bought
+ * the Booker Stock Club has it through that entitlement, because every active membership is checked.
  */
 export function canUseClubApps(access: ChatEntitlements | null | undefined): boolean {
-  return !!access && !access.botRooms && canAccessChatRoom(access, "club");
+  return canUseFreeWilly(access);
 }
 
 /**

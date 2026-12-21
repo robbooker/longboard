@@ -4,14 +4,14 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Booker Stock Club apps (Dec 18): Free Willy Indicator, The $5,000 Project and Big Trades Newsletter,
-// in the chat's Apps section: Free Willy for club buyers, Longboard, Mastermind and admins, the $5,000 Project
-// for whoever can open the Booker Stock Club room, Big Trades
+// in the chat's Apps section: Free Willy and the $5,000 Project for club buyers, Longboard, Mastermind and
+// admins (one rule, Liz 12-21), Big Trades
 // for Inner Circle members, Longboard, ShortScout Mastermind and admins (not the lower ShortScout tiers).
 const { auth } = vi.hoisted(() => ({ auth: vi.fn() }));
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: auth }));
 
 import { GET as freeWillyRoute } from "@/app/api/chat/free-willy/route";
-import { canAccessChatRoom, type ChatEntitlements } from "@/lib/chatAccess";
+import { allowedChatRooms, canAccessChatRoom, type ChatEntitlements } from "@/lib/chatAccess";
 import { CHAT_APPS, chatAppsIn, isPageApp, sidebarAppsIn } from "@/lib/chatApps";
 import { chatAppsFor } from "@/lib/chatApps.server";
 import { CARD_DEFINITIONS, quadKeyToCard, validateCardLayout, type CardOptions } from "@/lib/chatCards";
@@ -22,6 +22,7 @@ import { CLUB_APP_IDS, isClubAppId } from "@/lib/clubApps";
 import { canUseClubApps, canUseFreeWilly, canUseInnerCircleApps } from "@/lib/clubAppsAccess";
 import { FREE_WILLY_CODE } from "@/lib/freeWillyCode";
 
+const MAIN_LOWER_SS_ROOMS = ["social", "gainers", "whats-new", "developers", "lb-review", "runner-watch", "club", "webinars", "club-recordings", "public-webinar"];
 const access = (extra: Partial<ChatEntitlements>): ChatEntitlements => ({ longboard: false, shortscout: false, admin: false, ...extra });
 const clubAppsOf = async (a: ChatEntitlements, role: "user" | "admin" = "user") =>
   (await chatAppsFor({ user: { id: "acct-club-apps", role }, access: a })).filter(isClubAppId);
@@ -42,8 +43,8 @@ const BROAD: Array<[string, ChatEntitlements]> = [
   ["ShortScout Mastermind", access({ shortscout: true })],
   ["ShortScout other tier", access({ shortscoutMember: true })],
 ];
-// Free Willy and Big Trades are narrower (Rob 12-21): the lower paid ShortScout tier opens the club room
-// (so it has The $5,000 Project) but has neither of those.
+// The three apps are narrower than the club room (Rob and Liz 12-21): the lower paid ShortScout tier still
+// opens the club room, but has none of them through ShortScout alone.
 const LOWER_SS: Array<[string, ChatEntitlements]> = [["ShortScout other tier", access({ shortscoutMember: true })]];
 const MEMBERS = [...CLUB_ONLY, ...INNER_CIRCLE, ...BROAD];
 const FW_MEMBERS = MEMBERS.filter(([label]) => label !== "ShortScout other tier");
@@ -75,10 +76,14 @@ describe("Booker Stock Club apps: who has them", () => {
     expect(isClubAppId(undefined)).toBe(false);
   });
 
-  it("The $5,000 Project goes to everyone who can open the Booker Stock Club room", async () => {
-    for (const [label, a] of MEMBERS) {
+  it("The $5,000 Project follows the Free Willy rule: not the lower ShortScout tier on its own", async () => {
+    for (const [label, a] of FW_MEMBERS) {
       expect(canUseClubApps(a), label).toBe(true);
       expect(await clubAppsOf(a, a.admin ? "admin" : "user"), label).toContain("project-5k");
+    }
+    for (const [label, a] of [...LOWER_SS, ...NOT_MEMBERS]) {
+      expect(canUseClubApps(a), label).toBe(false);
+      expect(await clubAppsOf(a), label).not.toContain("project-5k");
     }
   });
 
@@ -91,8 +96,7 @@ describe("Booker Stock Club apps: who has them", () => {
       expect(canUseFreeWilly(a), label).toBe(false);
       expect(await clubAppsOf(a), label).not.toContain("free-willy");
     }
-    // The lower tier still has The $5,000 Project (unchanged), just not Free Willy.
-    expect(await clubAppsOf(access({ shortscoutMember: true }))).toEqual(["project-5k"]);
+    expect(await clubAppsOf(access({ shortscoutMember: true }))).toEqual([]);
     expect(canUseFreeWilly(access({ longboard: true, botRooms: ["club"] }))).toBe(false);
     expect(canUseFreeWilly(null)).toBe(false);
   });
@@ -129,10 +133,39 @@ describe("Booker Stock Club apps: who has them", () => {
     expect(canUseClubApps(null)).toBe(false);
   });
 
-  it("follow the club room's own rule exactly", async () => {
-    for (const [label, a] of [...MEMBERS, ...NOT_MEMBERS]) {
-      expect(canUseClubApps(a), label).toBe(!a.botRooms && canAccessChatRoom(a, "club"));
-    }
+  it("Free Willy and The $5,000 Project share one rule", () => {
+    for (const [label, a] of [...MEMBERS, ...NOT_MEMBERS]) expect(canUseClubApps(a), label).toBe(canUseFreeWilly(a));
+  });
+
+  // Liz 12-21: every active membership is checked, so memberships add up.
+  const BSC = ["gainers", "reader", "club-room"];
+  const SCENARIOS: Array<[string, ChatEntitlements, string[]]> = [
+    ["lower ShortScout only", access({ shortscoutMember: true }), []],
+    ["lower ShortScout + BSC", access({ shortscoutMember: true, member: BSC }), ["free-willy", "project-5k"]],
+    ["lower ShortScout + BSC + Inner Circle", access({ shortscoutMember: true, member: [...BSC, "bsc-inner-circle"] }), ["free-willy", "project-5k", "big-trades"]],
+    // The Inner Circle key without a club purchase: Big Trades (the Inner Circle's own benefit) and nothing
+    // else, because Free Willy and the $5,000 Project come with the club purchase, which this account lacks.
+    ["lower ShortScout + Inner Circle, no BSC", access({ shortscoutMember: true, member: ["bsc-inner-circle"] }), ["big-trades"]],
+    ["ShortScout Mastermind only", access({ shortscout: true }), ["free-willy", "project-5k", "big-trades"]],
+    ["Longboard only", access({ longboard: true }), ["free-willy", "project-5k", "big-trades"]],
+    ["BSC only", access({ member: BSC }), ["free-willy", "project-5k"]],
+    ["BSC + Inner Circle", access({ member: [...BSC, "bsc-inner-circle"] }), ["free-willy", "project-5k", "big-trades"]],
+    ["IC Short Sellers only", access({ member: ["ic"] }), []],
+    ["Rockwell only", access({ member: ["rockwell"] }), []],
+    ["admin", access({ admin: true }), ["free-willy", "project-5k", "big-trades"]],
+    ["bot", access({ longboard: true, shortscout: true, member: [...BSC, "bsc-inner-circle"], botRooms: ["club"] }), []],
+  ];
+  it.each(SCENARIOS)("overlapping memberships: %s", async (_label, a, expected) => {
+    expect(await clubAppsOf(a, a.admin ? "admin" : "user")).toEqual(expected);
+    expect([canUseFreeWilly(a), canUseClubApps(a), canUseInnerCircleApps(a)]).toEqual(["free-willy", "project-5k", "big-trades"].map((id) => expected.includes(id)));
+  });
+
+  it("the lower ShortScout tier keeps exactly main's rooms and other apps", async () => {
+    // Recorded from main (lib/chatAccess.ts is the same file there): the club room, Gainers, Social and the rest stay.
+    const lower = access({ shortscoutMember: true });
+    expect(allowedChatRooms(lower)).toEqual(MAIN_LOWER_SS_ROOMS);
+    expect(await chatAppsFor({ user: { id: "acct-club-apps", role: "user" }, access: lower })).toEqual(["reader", "balloons", "superstar", "crossword", "calendar"]);
+    for (const room of ["club", "gainers", "social"] as const) expect(canAccessChatRoom(lower, room), room).toBe(true);
   });
 
   it("can be put on a Six card and a Quad pane by a member who has them, and are emptied for one who doesn't", async () => {
