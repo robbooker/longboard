@@ -1,0 +1,115 @@
+.page {
+  --sa-ink: #17211f;
+  --sa-muted: #53605a;
+  --sa-line: #dbc4b4;
+  --sa-paper: #fffaf3;
+  --sa-cream: #fff4e8;
+  --sa-burgundy: #9b2c26;
+  min-height: 100vh;
+  background: var(--sa-cream);
+  color: var(--sa-ink);
+  font-family: var(--gd-body), Georgia, serif;
+  padding: 28px 20px 60px;
+  box-sizing: border-box;
+}
+.page * {
+  box-sizing: border-box;
+}
+.header,
+.days,
+.note {
+  max-width: 720px;
+  margin-left: auto;
+  margin-right: auto;
+}
+.crumbs {
+  font: 13px/1.4 Helvetica, Arial, sans-serif;
+  color: var(--sa-muted);
+  margin: 0 0 6px;
+}
+.crumbs a {
+  color: var(--sa-muted);
+}
+.header h1 {
+  font-family: var(--gd-head), Georgia, serif;
+  font-size: 30px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+.sub {
+  margin: 0 0 20px;
+  color: var(--sa-muted);
+  line-height: 1.5;
+}
+.note {
+  background: var(--sa-paper);
+  border: 1px solid var(--sa-line);
+  border-radius: 8px;
+  padding: 18px 22px;
+}
+.days,
+.alerts {
+  list-style: none;
+  padding: 0;
+}
+.days {
+  margin-top: 0;
+  margin-bottom: 0;
+  background: var(--sa-paper);
+  border: 1px solid var(--sa-line);
+  border-radius: 8px;
+}
+.day {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 4px 20px;
+  padding: 14px 22px;
+  border-top: 1px solid var(--sa-line);
+}
+.day:first-child {
+  border-top: 0;
+}
+.day h2 {
+  font-family: var(--gd-head), Georgia, serif;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 26px;
+  margin: 0;
+}
+.alerts {
+  margin: 0;
+}
+.alert {
+  display: grid;
+  grid-template-columns: 90px 110px 1fr;
+  gap: 12px;
+  align-items: baseline;
+  line-height: 26px;
+}
+.ticker {
+  font: 700 15px/26px Helvetica, Arial, sans-serif;
+  letter-spacing: 0.5px;
+}
+.time {
+  font: 15px/26px Helvetica, Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.hand {
+  font: 13px/26px Helvetica, Arial, sans-serif;
+  color: var(--sa-burgundy);
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .page {
+    padding: 20px 12px 48px;
+  }
+  .day {
+    grid-template-columns: 1fr;
+    padding: 12px 16px;
+  }
+  .alert {
+    grid-template-columns: 80px 100px 1fr;
+  }
+}

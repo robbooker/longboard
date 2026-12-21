@@ -435,6 +435,9 @@ export const TESTS = [
   // Monday session reminders admin page (/admin/club-monday-reminders): non-admin refused, next session, previews,
   // audience, approve / change (send times follow) / re-approve / stale page / skip, test send, click link, phone. No email.
   { name: 'chat-club-monday-reminders', timeout: 300, clock: '15:00' },
+  // Stock Club Alerts admin page (/admin/stock-club-alerts): non-admin sent away, days newest first, posting order,
+  // Eastern times, "by hand", phone. Uses the Monday reminders fixture for its /test/sql.
+  { name: 'chat-stock-club-alerts', fixture: 'chat-club-monday-reminders-fixture.mjs' },
   // Rob Booker TV (/tv, tv.robbooker.com): rows, real view counts, details box without autoplay, Play, like/dislike,
   // series box, deep links, tv host routing, 1280 and 390 wide. Cloudflare Stream is stubbed inside the test.
   { name: 'chat-tv-home', timeout: 360 },
