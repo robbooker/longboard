@@ -219,8 +219,14 @@ try{
   const before=await chat();
   assert(before.scrolls,'the stage chat has more messages than fit');
   assert(before.fromEnd<=2,`the stage chat is at its newest message: ${JSON.stringify(before)}`);
-  await sleep(3100);await bob.type('textarea[aria-label="Message LB"]','Typing while the stage is open',{delay:20});
-  await alice.waitForSelector('[data-stage-root] ~ section p[data-chat-typing="true"]',{visible:true,timeout:10000});
+  // A typing signal is heard only by a window whose connection has the channel attached at that moment, and the sender
+  // repeats it at most every 3 s. A member keeps typing, so Bob does too, until Alice's window shows the line.
+  let heard=false;
+  for(let attempt=0;attempt<4&&!heard;attempt++){
+   await sleep(3100);await bob.type('textarea[aria-label="Message LB"]',attempt?'.':'Typing while the stage is open',{delay:20});
+   heard=await alice.waitForSelector('[data-stage-root] ~ section p[data-chat-typing="true"]',{visible:true,timeout:3500}).then(()=>true,()=>false);
+  }
+  assert(heard,`the typing line shows in the stage chat; Alice's connections: ${JSON.stringify([...conns.values()].filter(c=>c.who==='alice').map(c=>[c.id,[...c.channels]]))}; typing signals published: ${log.filter(l=>l.message.name==='typing').length}`);
   await sleep(300);
   const during=await chat();
   assert(during.line,'the typing line shows in the stage chat');

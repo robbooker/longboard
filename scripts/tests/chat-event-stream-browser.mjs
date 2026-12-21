@@ -45,9 +45,12 @@ const decode=token=>JSON.parse(Buffer.from(token.replace(/^fake\./,''),'base64ur
 function deliver(conn,frame){void conn.page.evaluate((id,f)=>window.__ablyFakeDeliver(id,f),conn.id,JSON.stringify(frame)).catch(()=>{});}
 function connected(conn){deliver(conn,{action:4,connectionId:`c${conn.key}:${++serial}`,connectionDetails:{clientId:conn.clientId,connectionKey:`k${conn.key}:${serial}`,maxMessageSize:65536,maxFrameSize:524288,maxInboundRate:250,connectionStateTtl:120000,maxIdleInterval:0,serverId:'fake'}});}
 function grant(conn,token){const t=decode(token);conn.clientId=t.clientId;conn.capability=JSON.parse(t.capability);}
+// Reconnects the test holds back: a socket opened while holdOpen is set is not answered until releaseHeld().
+let holdOpen=false;const held=[];
+const releaseHeld=()=>{holdOpen=false;for(const c of held.splice(0))connected(c);};
 function frame(page,who,id,kind,data){
  const key=`${who}:${id}`;
- if(kind==='open'){const conn={page,who,id,key,channels:new Set()};grant(conn,new URL(data).searchParams.get('access_token'));conns.set(key,conn);connected(conn);return;}
+ if(kind==='open'){const conn={page,who,id,key,channels:new Set()};grant(conn,new URL(data).searchParams.get('access_token'));conns.set(key,conn);if(holdOpen)held.push(conn);else connected(conn);return;}
  const conn=conns.get(key);if(!conn)return;
  if(kind==='close'){conns.delete(key);return;}
  const m=JSON.parse(data),can=op=>conn.capability[m.channel]?.includes(op);
@@ -362,13 +365,20 @@ try{
  await sleep(500);t=Date.now();
  const beforeDrop=Math.max(...reads.get('alice').filter(r=>/after=/.test(r.path)).map(r=>Number(r.path.split('after=')[1])),0);
  const dropped=new Set([...conns.values()].filter(c=>c.page===alice||c.page===mallory));
+ // Ably reconnects on a new socket at once, so keep Alice and Mallory away until the message is sent: otherwise it can be sent after they are back and reach them live, not by the catch-up this step is about.
+ holdOpen=true;
  await Promise.all([alice.evaluate(()=>window.__ablyFakeDrop()),mallory.evaluate(()=>window.__ablyFakeDrop())]);
  // Ably reconnects on a new socket at once; wait for the old ones to be gone.
  await waitFor(()=>![...conns.values()].some(c=>dropped.has(c)),5000*SCALE,'Alice and Mallory disconnected');
  const missed=`While away ${crypto.randomUUID().slice(0,6)}`,missedRow=await send(bob,missed);
+ releaseHeld();
  await waitFor(()=>[alice,mallory].every(page=>[...conns.values()].some(c=>c.page===page&&!dropped.has(c)&&c.channels.has('private:chat:room:social'))),30000*SCALE,'Alice and Mallory reconnected');
  const back=Date.now();
  await shown(alice,missed);await shown(mallory,missed);
+ // The catch-up has been applied once the message it fetched is on screen, and the app is back in step with it. Reads that started before
+ // then are the app finding its way back (the 2-second offline cadence runs until it notices the reconnect, which on a slow runner is well
+ // over half a second after the socket is up). Reads that start after it are re-reads the stream should have made unnecessary.
+ const settled=Date.now();
  const resumed=events('alice',t);
  assert.ok(resumed.length>=1&&resumed.every(r=>/after=\d+/.test(r.path)),`catch-up after the cursor, not a fresh sync: ${resumed.map(r=>r.path)}`);
  assert.ok(Number(resumed[0].path.split('after=')[1])>=beforeDrop);
@@ -376,16 +386,16 @@ try{
  // The 2-second offline cadence can land one read in the moment before the reconnect is noticed.
  // Reported: the whole episode (the drop's offline re-read, the fallback cadence, the reconnect)
  // and what follows the reconnect itself.
- reconnect={episode:{alice:roomReads('alice',t).length,mallory:roomReads('mallory',t).length},afterReconnect:{alice:roomReads('alice',back+500).length,mallory:roomReads('mallory',back).length},
-  step3Episode:{alice:step3Reads('alice',t),mallory:step3Reads('mallory',t)},step3AfterReconnect:{alice:step3Reads('alice',back+500)}};
- assert.equal(roomReads('alice',back+500).length,0,`no re-read of history, thread, counts or pins after the reconnect: ${JSON.stringify(roomReads('alice',back+500).map(r=>[r.at-back,r.path.slice(0,50)]))} (ms after the reconnect; the app's catch-up at ${JSON.stringify(resumed.map(r=>r.at-back))})`);
+ reconnect={episode:{alice:roomReads('alice',t).length,mallory:roomReads('mallory',t).length},afterReconnect:{alice:roomReads('alice',settled+500).length,mallory:roomReads('mallory',back).length},
+  step3Episode:{alice:step3Reads('alice',t),mallory:step3Reads('mallory',t)},step3AfterReconnect:{alice:step3Reads('alice',settled+500)}};
+ assert.equal(roomReads('alice',settled+500).length,0,`no re-read of history, thread, counts or pins after the reconnect: ${JSON.stringify(roomReads('alice',settled+500).map(r=>[r.at-back,r.path.slice(0,50)]))} (ms after the reconnect; the app's catch-up at ${JSON.stringify(resumed.map(r=>r.at-back))})`);
  // (Mallory may be back before Alice, so hers count from the drop: the offline re-read and the reconnect's.)
  assert.ok(history('mallory',t).length>=2,`the kill-switch window re-reads its history: back at ${back-t} ms, ${JSON.stringify(since('mallory',t,/./).map(r=>[r.at-t,r.path.slice(0,50)]))}`);
  // #461: the message sent while away is new to Alice's window, and a message that comes on screen has
  // its reactions read once (as for the new message in step 3 above). On a slow runner the catch-up
  // shows it more than 500 ms after the reconnect, and that first read was counted as a re-read
  // (4 of 5 CI flakes of this test). Only reads of messages the window already had count.
- const reread=since('alice',back+500,/message-reactions|chat\?room=/).filter(r=>!(r.action==='read'&&r.ids.every(id=>id===missedRow.id))).filter(r=>r.action==='read'||r.path.startsWith('/api/chat?room='));
+ const reread=since('alice',settled+500,/message-reactions|chat\?room=/).filter(r=>!(r.action==='read'&&r.ids.every(id=>id===missedRow.id))).filter(r=>r.action==='read'||r.path.startsWith('/api/chat?room='));
  assert.equal(reread.length,0,`no reactions or status re-read after the reconnect: ${JSON.stringify(reread.map(r=>[r.at-back,r.path,r.ids?.map(id=>id.slice(0,8))]))} (missed message ${missedRow.id.slice(0,8)})`);
  assert.ok(step3Reads('mallory',t)>=4,'the kill-switch window re-reads its reactions and status (offline and again on the reconnect)');
 
