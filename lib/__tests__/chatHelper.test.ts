@@ -196,6 +196,10 @@ describe("chatHelperActions catalog validation", () => {
         label: "Switch theme to Paper Terminal",
       },
     });
+    expect(validateHelperAction("set_theme", { theme: "paper-mono" })).toEqual({
+      ok: true,
+      proposal: { actionId: "set_theme", params: { theme: "paper-mono" }, label: "Switch theme to Paper Mono" },
+    });
     expect(validateHelperAction("set_popup_alert", { alert: "mentions", on: "on" })).toEqual({
       ok: true,
       proposal: {

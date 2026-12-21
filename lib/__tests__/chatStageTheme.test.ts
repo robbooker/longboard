@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { CHAT_PALETTES, CHAT_THEME_VALUES } from "@/lib/chatTheme";
+import { CHAT_PALETTES, CHAT_THEME_VALUES, isLightChatTheme } from "@/lib/chatTheme";
 
 const read = (file: string) =>
   readFileSync(path.resolve(__dirname, "../..", file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -129,7 +129,7 @@ const themeTokens = (theme: string): Tokens => ({
 const LOOKS: Array<{ id: string; light: boolean; tokens: Tokens }> = [
   ...CHAT_THEME_VALUES.map((theme) => ({
     id: theme,
-    light: theme === "light" || theme === "paper-terminal",
+    light: isLightChatTheme(theme),
     tokens: themeTokens(theme),
   })),
   ...CHAT_PALETTES.map((palette) => ({
@@ -275,7 +275,7 @@ function check(where: string, result: { text: Record<string, number>; shapes: Re
 describe("stage mode follows the member's theme (#510)", () => {
   it("covers every theme and colour combination the chat offers", () => {
     expect(LOOKS.map((look) => look.id)).toEqual([...CHAT_THEME_VALUES, ...CHAT_PALETTES.map((palette) => palette.id)]);
-    expect(LOOKS).toHaveLength(17);
+    expect(LOOKS).toHaveLength(18);
   });
 
   it("maps the stage's colours onto the chat's theme tokens, never onto a colour of its own", () => {
