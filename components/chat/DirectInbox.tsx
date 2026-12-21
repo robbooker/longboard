@@ -27,7 +27,7 @@ import {
   reconcilePendingMessages,
   type PendingChatMessage,
 } from "@/lib/chatPendingMessages";
-import { ChatDmCache } from "@/lib/chatDmCache";
+import { ChatDmCache, dmReadRefused } from "@/lib/chatDmCache";
 import { chatDeviceStore, type DeviceContents } from "@/lib/chatDeviceStore";
 import MessageReactions, { openRowReactionPicker } from "./MessageReactions";
 
@@ -519,6 +519,27 @@ export default function DirectInbox({
     observedNames.current.clear();
   }, [member.id]);
   const latestList = useRef<Promise<DirectConversation[]> | null>(null);
+  /**
+   * The server refused this member's read of one conversation (signed out, access removed, or the
+   * conversation is gone): its kept copy goes and, when it is the one on screen, its rows leave at
+   * once. A late or superseded answer counts too (it used to leave the rows up beside the error
+   * until the next refresh), and whatever else was in flight for the conversation is dropped.
+   */
+  const dropRefused = useCallback(
+    (id: string, e: unknown) => {
+      if (!(e instanceof InboxError) || !dmReadRefused(e.status)) return;
+      if (!alive.current || owner.current !== member.id) return;
+      if (e.status === 401) cache.current.reset(member.id);
+      else cache.current.delete(id);
+      if (selected.current !== id) return;
+      loadVersion.current++;
+      messagesRef.current = [];
+      setMessages([]);
+      setDraft("");
+      setLoading(false);
+    },
+    [member.id, setDraft],
+  );
   const loadList = useCallback(
     async (run: { promise?: Promise<DirectConversation[]> }) => {
       const version = ++listVersion.current;
@@ -609,21 +630,7 @@ export default function DirectInbox({
           result = await inbox(undefined, `?conversation=${id}${after ? `&after=${after}` : ""}`);
         }
       } catch (e) {
-        if (
-          e instanceof InboxError &&
-          [401, 403, 404].includes(e.status) &&
-          alive.current &&
-          owner.current === member.id
-        ) {
-          if (e.status === 401) cache.current.reset(member.id);
-          else cache.current.delete(id);
-          if (owner.current === member.id && selected.current === id && latest()) {
-            messagesRef.current = [];
-            setMessages([]);
-            setDraft("");
-            setLoading(false);
-          }
-        }
+        dropRefused(id, e);
         throw e;
       }
       if (!alive.current || owner.current !== member.id || selected.current !== id || !latest()) return;
@@ -640,15 +647,7 @@ export default function DirectInbox({
       try {
         olderPages = await Promise.all(pages);
       } catch (e) {
-        if (e instanceof InboxError && [401, 403, 404].includes(e.status) && owner.current === member.id) {
-          cache.current.delete(id);
-          if (selected.current === id && latest()) {
-            messagesRef.current = [];
-            setMessages([]);
-            setDraft("");
-            setLoading(false);
-          }
-        }
+        dropRefused(id, e);
         throw e;
       }
       if (!alive.current || owner.current !== member.id || selected.current !== id || !latest()) return;
@@ -676,7 +675,7 @@ export default function DirectInbox({
       }
       setLoading(false);
     },
-    [inbox, member.id, updateOutbox, setDraft],
+    [inbox, member.id, updateOutbox, dropRefused],
   );
 
   useEffect(() => {
@@ -784,7 +783,10 @@ export default function DirectInbox({
           if (id !== "room-summaries") {
             const response = await fetch(`/api/chat/opening?conversation=${id}`, { cache: "no-store" });
             if (!response.ok)
-              throw new Error("Could not find your unread messages. Reopen this conversation to retry.");
+              throw new InboxError(
+                "Could not find your unread messages. Reopen this conversation to retry.",
+                response.status,
+              );
             anchor = (await response.json()).messageId;
           }
           // Fetch fresh history after the marker snapshot, bypassing coordinator caches.
@@ -818,6 +820,8 @@ export default function DirectInbox({
           opening.current = false;
           setLoading(false);
         })().catch((e) => {
+          // A refused open must not leave the kept rows (drawn above while it loaded) on screen.
+          dropRefused(id, e);
           if (selected.current === id && openingVersion.current === version) {
             setError(e.message);
             setLoading(false); /* Keep reads paused on a failed snapshot. */
@@ -825,7 +829,7 @@ export default function DirectInbox({
         });
       }
     },
-    [refreshMessages, saveSnapshot, member.id, setDraft],
+    [refreshMessages, saveSnapshot, member.id, setDraft, dropRefused],
   );
   useEffect(() => {
     if (!target) return;
@@ -1131,6 +1135,7 @@ export default function DirectInbox({
       }
       throw new Error("Messages changed while loading the latest history. Please try again.");
     } catch (e) {
+      dropRefused(id, e);
       if (current()) {
         skipFailure.current = e instanceof Error ? e.message : "Could not load the most recent message.";
         setError(skipFailure.current);
@@ -1142,7 +1147,7 @@ export default function DirectInbox({
         skipIntentCleanup.current?.();
       }
     }
-  }, [activeId, open, conversationVisible, loading, busy, member.id]);
+  }, [activeId, open, conversationVisible, loading, busy, member.id, dropRefused]);
   useEffect(() => {
     if (!skipLatestRef) return;
     skipLatestRef.current = () => void skipLatest();
@@ -1172,6 +1177,7 @@ export default function DirectInbox({
         mergeConfirmedMessages(current, page.messages ?? []).sort((a, b) => a.seq - b.seq),
       );
     } catch (e) {
+      dropRefused(id, e);
       setError(e instanceof Error ? e.message : "Newer messages could not load.");
     } finally {
       setBusy(false);
@@ -1979,14 +1985,7 @@ export default function DirectInbox({
       );
       setHasMore(Boolean(result.hasMore));
     } catch (e) {
-      if (e instanceof InboxError && [401, 403, 404].includes(e.status) && owner.current === member.id) {
-        cache.current.delete(id);
-        if (selected.current === id) {
-          messagesRef.current = [];
-          setMessages([]);
-          setDraft("");
-        }
-      }
+      dropRefused(id, e);
       setError(e instanceof Error ? e.message : "Earlier messages could not load.");
     } finally {
       setBusy(false);
