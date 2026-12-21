@@ -76,7 +76,7 @@ export default function ClubWelcome({
       const response = await fetch("/api/members/join/welcome/resend", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ t: token }),
+        body: JSON.stringify({ t: token, ...(next ? { next } : {}) }),
       });
       const body = await response.json().catch(() => ({}));
       if (response.ok) return setState("sent");

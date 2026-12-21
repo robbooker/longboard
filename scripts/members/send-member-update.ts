@@ -7,7 +7,8 @@
 //                                                                     the database, sends and writes nothing
 //   npm run members:send-update -- <key> --test-to-liz                the two test copies (Booker Stock
 //                                                                     Club, then Inner Circle) to Liz only;
-//                                                                     writes nothing
+//                                                                     writes nothing (--test-label v2
+//                                                                     marks a later round in the subjects)
 //   npm run members:send-update -- <key> --send --confirm-send <key>  sends it (refused unless
 //                                                                     --confirm-send names the same update)
 //
@@ -24,7 +25,7 @@ async function main() {
   const command = parseMemberUpdateArgs(process.argv.slice(2));
   if (!command.ok) {
     console.error(`send-member-update: ${command.error}`);
-    console.error("usage: send-member-update <key> [--dry-run | --test-to-liz | --send --confirm-send <key>]");
+    console.error("usage: send-member-update <key> [--dry-run | --test-to-liz [--test-label v2] | --send --confirm-send <key>]");
     process.exit(2);
   }
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -43,7 +44,7 @@ async function main() {
   if (command.mode === "test-to-liz") {
     const to = await testReviewerEmail(db);
     if (!to) throw new Error("the reviewer's address was not found (nothing sent)");
-    const results = await sendMemberUpdateTests(command.key, to, resendMailer);
+    const results = await sendMemberUpdateTests(command.key, to, resendMailer, command.label);
     for (const r of results) console.log(`test ${r.version}: ${r.ok ? "sent" : `not sent (${r.error})`}`);
     if (results.some((r) => !r.ok)) process.exitCode = 1;
     return;

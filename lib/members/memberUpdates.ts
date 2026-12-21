@@ -51,7 +51,7 @@ type MemberUpdate = {
 export const FREE_WILLY_UPDATE_KEY = "free-willy-2026-12";
 export const TV_URL = "https://tv.robbooker.com";
 
-/** Liz's copy (12-21), word for word; a colon after each date (no long dashes in member text). */
+/** Liz's copy (12-21), word for word; a colon after each date (no long dashes in member text; "January 30–31" is a date range, as in the welcome). */
 const FREE_WILLY_UPDATE: MemberUpdate = {
   key: FREE_WILLY_UPDATE_KEY,
   subject: "My trading indicator is ready for you.",
@@ -72,6 +72,7 @@ const FREE_WILLY_UPDATE: MemberUpdate = {
       ...(ic ? [{ p: [{ b: "January 1: Big Trades." }, " You’ll get the first issue of my monthly research newsletter, where I’ll share the stocks I’m researching for potentially significant moves and explain why I’m interested in them."] } as Block] : []),
       { p: [{ b: "January 10: The $5,000 Project." }, " I’m going to trade a real $5,000 account, and you get to follow along. The wins, the losses, the mistakes. All of it."] },
       ...(ic ? [{ p: [{ b: "January 16: Inner Circle Q&A." }, " Join me live on Saturday at 10 AM Eastern for our first monthly members-only Q&A. Bring your trading questions, and we’ll work through them together. We’ll send you the link a week before."] } as Block] : []),
+      { p: [{ b: "January 30–31: Live Trading Workshop." }, " Spend two days with me online as I teach you my trading systems and give you a first look at some new ones I’m working on. If you can’t make it live, you’ll get the recording. I’ll share more details in January."] },
       { p: ["I’m excited to get these things into your hands and spend some more time trading together in 2027."] },
     ];
   },
@@ -302,38 +303,45 @@ export async function runMemberUpdate(deps: { key: string; store: MemberUpdateSt
 // ---- The command line (scripts/members/send-member-update.ts) ----
 
 export type MemberUpdateCommand =
-  | { ok: true; key: string; mode: "dry-run" | "test-to-liz" }
+  | { ok: true; key: string; mode: "dry-run" }
+  | { ok: true; key: string; mode: "test-to-liz"; label: string | null }
   | { ok: true; key: string; mode: "send"; confirm: string }
   | { ok: false; error: string };
 
 /**
- * <key> [--dry-run] | --test-to-liz | --send --confirm-send <key>. No mode means --dry-run. --send
- * is refused unless --confirm-send names the same update, exactly.
+ * <key> [--dry-run] | --test-to-liz [--test-label v2] | --send --confirm-send <key>. No mode means
+ * --dry-run. --send is refused unless --confirm-send names the same update, exactly. --test-label
+ * (letters and digits) marks a later round of test copies in their subjects.
  */
 export function parseMemberUpdateArgs(argv: readonly string[]): MemberUpdateCommand {
   const confirmAt = argv.indexOf("--confirm-send");
   const confirm = confirmAt >= 0 ? argv[confirmAt + 1] : undefined;
-  const key = argv.find((value, i) => !value.startsWith("--") && !(confirmAt >= 0 && i === confirmAt + 1));
-  const known = ["--dry-run", "--test-to-liz", "--send", "--confirm-send"];
+  const labelAt = argv.indexOf("--test-label");
+  const label = labelAt >= 0 ? argv[labelAt + 1] : undefined;
+  const key = argv.find((value, i) => !value.startsWith("--") && !(confirmAt >= 0 && i === confirmAt + 1) && !(labelAt >= 0 && i === labelAt + 1));
+  const known = ["--dry-run", "--test-to-liz", "--send", "--confirm-send", "--test-label"];
   const unknown = argv.find((value) => value.startsWith("--") && !known.includes(value));
   if (unknown) return { ok: false, error: `unknown option ${unknown}` };
   if (!key || !isMemberUpdateKey(key)) return { ok: false, error: `unknown update "${key ?? ""}" (known: ${memberUpdateKeys().join(", ")})` };
   const modes = ["--dry-run", "--test-to-liz", "--send"].filter((flag) => argv.includes(flag));
   if (modes.length > 1) return { ok: false, error: "choose one of --dry-run, --test-to-liz, --send" };
+  if (labelAt >= 0 && (modes[0] !== "--test-to-liz" || !label || !/^[A-Za-z0-9]{1,12}$/.test(label))) return { ok: false, error: "--test-label <letters or digits> only goes with --test-to-liz (nothing sent)" };
   if (modes[0] === "--send") {
     if (confirm !== key) return { ok: false, error: `--send needs --confirm-send ${key} (nothing sent)` };
     return { ok: true, key, mode: "send", confirm };
   }
   if (confirmAt >= 0) return { ok: false, error: "--confirm-send only goes with --send (nothing sent)" };
-  return { ok: true, key, mode: modes[0] === "--test-to-liz" ? "test-to-liz" : "dry-run" };
+  return modes[0] === "--test-to-liz" ? { ok: true, key, mode: "test-to-liz", label: label ?? null } : { ok: true, key, mode: "dry-run" };
 }
 
 /** Liz's chat member id (longboard_chat_members.id): the only person --test-to-liz writes to. */
 export const TEST_REVIEWER_MEMBER_ID = "007f4568-9cf0-4e66-9993-503c82a68e00";
-export const MEMBER_UPDATE_TEST_VERSIONS: readonly { version: MemberUpdateVersion; prefix: string }[] = [
-  { version: "club", prefix: "[TEST 1 of 2: Booker Stock Club] " },
-  { version: "inner-circle", prefix: "[TEST 2 of 2: Inner Circle] " },
+export const MEMBER_UPDATE_TEST_VERSIONS: readonly { version: MemberUpdateVersion; n: number; name: string }[] = [
+  { version: "club", n: 1, name: "Booker Stock Club" },
+  { version: "inner-circle", n: 2, name: "Inner Circle" },
 ];
+/** "[TEST 1 of 2: Booker Stock Club] ", or with a round label "[TEST 1 of 2, v2: Booker Stock Club] ". */
+export const memberUpdateTestPrefix = (n: number, name: string, label: string | null = null) => `[TEST ${n} of ${MEMBER_UPDATE_TEST_VERSIONS.length}${label ? `, ${label}` : ""}: ${name}] `;
 
 /**
  * The two test copies (Booker Stock Club, then Inner Circle) to one reviewer address. Nothing is
@@ -341,12 +349,13 @@ export const MEMBER_UPDATE_TEST_VERSIONS: readonly { version: MemberUpdateVersio
  * Rob Booker account and returns to the update's page; the unsubscribe link is a sample that works
  * for nobody.
  */
-export async function sendMemberUpdateTests(key: string, to: string, mailer: Mailer): Promise<{ version: MemberUpdateVersion; ok: boolean; error?: string }[]> {
+export async function sendMemberUpdateTests(key: string, to: string, mailer: Mailer, label: string | null = null): Promise<{ version: MemberUpdateVersion; ok: boolean; error?: string }[]> {
   const path = memberUpdatePath(key);
   if (!path) throw new Error("unknown_member_update");
   const sample = promoUnsubscribeLinks("00000000-0000-4000-8000-000000000000", "preview-only");
   const results: { version: MemberUpdateVersion; ok: boolean; error?: string }[] = [];
-  for (const { version, prefix } of MEMBER_UPDATE_TEST_VERSIONS) {
+  for (const { version, n, name } of MEMBER_UPDATE_TEST_VERSIONS) {
+    const prefix = memberUpdateTestPrefix(n, name, label);
     const mail = memberUpdateEmail(key, version, { link: longboardSignInLinkTo(path), oneTap: false, unsubscribe: sample });
     // No List-Unsubscribe on a test: its sample link is nobody's.
     const sent = await mailer({ to, subject: `${prefix}${mail.subject}`, text: mail.text, html: mail.html, tag: `${mail.tag}-test`, fromName: mail.fromName });

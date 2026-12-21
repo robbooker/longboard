@@ -42,6 +42,11 @@ describe("the Free Willy member update email", () => {
       expect(mail.text).toContain("You’ll find the indicator, step-by-step instructions for adding it to your TradingView chart, and an explanation of what each of the signals means.");
       expect(mail.text).toContain("January 1: The Training Library. I’ll start sharing training videos on Rob Booker TV (https://tv.robbooker.com) covering how I find stocks, plan my trades, manage risk and decide when to get out.");
       expect(mail.text).toContain("January 10: The $5,000 Project. I’m going to trade a real $5,000 account, and you get to follow along. The wins, the losses, the mistakes. All of it.");
+      expect(mail.text).toContain("January 30–31: Live Trading Workshop. Spend two days with me online as I teach you my trading systems and give you a first look at some new ones I’m working on. If you can’t make it live, you’ll get the recording. I’ll share more details in January.");
+      expect(mail.html).toContain("<strong>January 30&ndash;31: Live Trading Workshop.</strong>");
+      // The last calendar item in both versions.
+      for (const lead of ["The Training Library.", "Big Trades.", "The $5,000 Project.", "Inner Circle Q&A."]) expect(mail.text.indexOf(lead)).toBeLessThan(mail.text.indexOf("Live Trading Workshop."));
+      expect(mail.text.indexOf("Live Trading Workshop.")).toBeLessThan(mail.text.indexOf("I’m excited to get these things"));
       expect(mail.text).toContain("I’m excited to get these things into your hands and spend some more time trading together in 2027.");
       expect(mail.text).toContain("I love the heck out of you,\nRob");
       expect(mail.html).toContain('<a href="https://tv.robbooker.com" style="color:#9b2c26">Rob Booker TV</a>');
@@ -84,10 +89,12 @@ describe("the Free Willy member update email", () => {
     expect(ic.tag).toBe("member-update-free-willy-2026-12-inner-circle");
   });
 
-  it("has no long dashes anywhere, in either version", () => {
+  it("has no long dashes anywhere, in either version (the only en dash is the January 30–31 date range)", () => {
     for (const version of ["club", "inner-circle"] as const) {
       const mail = email(version);
-      for (const part of [mail.subject, mail.text, mail.html]) expect(part).not.toMatch(/[—–]|&mdash;|&ndash;|&#8212;/);
+      for (const part of [mail.subject, mail.text, mail.html]) expect(part).not.toMatch(/\u2014|&mdash;|&#8212;/);
+      expect(mail.text.match(/\u2013/g)).toEqual(["\u2013"]);
+      expect(mail.html.match(/&ndash;|\u2013/g)).toEqual(["&ndash;"]);
     }
   });
 
@@ -333,7 +340,9 @@ describe("the command line", () => {
   it("defaults to a dry run", () => {
     expect(parseMemberUpdateArgs([KEY])).toEqual({ ok: true, key: KEY, mode: "dry-run" });
     expect(parseMemberUpdateArgs([KEY, "--dry-run"])).toEqual({ ok: true, key: KEY, mode: "dry-run" });
-    expect(parseMemberUpdateArgs([KEY, "--test-to-liz"])).toEqual({ ok: true, key: KEY, mode: "test-to-liz" });
+    expect(parseMemberUpdateArgs([KEY, "--test-to-liz"])).toEqual({ ok: true, key: KEY, mode: "test-to-liz", label: null });
+    expect(parseMemberUpdateArgs([KEY, "--test-to-liz", "--test-label", "v2"])).toEqual({ ok: true, key: KEY, mode: "test-to-liz", label: "v2" });
+    for (const argv of [[KEY, "--test-label", "v2"], [KEY, "--test-to-liz", "--test-label"], [KEY, "--test-to-liz", "--test-label", "a b"], [KEY, "--send", "--confirm-send", KEY, "--test-label", "v2"]]) expect(parseMemberUpdateArgs(argv).ok).toBe(false);
   });
 
   it("refuses --send unless --confirm-send names the same update", () => {
@@ -365,5 +374,8 @@ describe("the command line", () => {
       expect(mail.idempotencyKey).toBeUndefined();
       expect(mail.tag.endsWith("-test")).toBe(true);
     }
+    const round2 = outbox();
+    await sendMemberUpdateTests(KEY, "reviewer@example.com", round2.mailer, "v2");
+    expect(round2.sent.map((m) => m.subject)).toEqual(["[TEST 1 of 2, v2: Booker Stock Club] My trading indicator is ready for you.", "[TEST 2 of 2, v2: Inner Circle] My trading indicator is ready for you."]);
   });
 });
