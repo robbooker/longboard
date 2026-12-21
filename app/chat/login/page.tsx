@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { bookerTitle } from "@/lib/bookerTitle";
 import { parseChatRoom } from "@/lib/publicChat";
 import { parseJoinStage } from "@/lib/members/doors";
+import { chatLoginPageQuery, chatPageReturnPath } from "@/lib/chatLoginPage";
 import { CHAT_SUPPORT_EMAIL } from "@/lib/chatBrand";
 import Link from "next/link";
 import { chatLoginFonts } from "@/components/login/chatLoginFonts";
@@ -14,11 +15,13 @@ export const metadata: Metadata = {
 export default async function ChatLogin({
   searchParams,
 }: {
-  searchParams: Promise<{ room?: string; popout?: string; stage?: string }>;
+  searchParams: Promise<{ room?: string; popout?: string; stage?: string; page?: string | string[] }>;
 }) {
   const params = await searchParams;
   const room = parseChatRoom(params.room) ?? "main";
-  const query = `room=${room}${params.popout === "1" ? "&popout=1" : ""}${params.stage === "1" ? "&stage=1" : ""}`;
+  const query = `room=${room}${params.popout === "1" ? "&popout=1" : ""}${params.stage === "1" ? "&stage=1" : ""}${chatLoginPageQuery(params.page)}`;
+  // The club's email sign-in returns to the same page (its own allow-list: parseJoinNext).
+  const clubReturn = chatPageReturnPath(params.page);
   const rockwellFirst = room === "rockwell" || room === "rockwell-announcements";
   const rockwellStage = room === "rockwell" && parseJoinStage(params.stage);
   const icFirst = room === "ic-chat" || room === "ic-webinar" || room === "ic-announcements" || room === "short-selling-news";
@@ -120,7 +123,7 @@ export default async function ChatLogin({
               Sign in with your ShortScout account <span aria-hidden="true">→</span>
             </span>
           </a>
-          <a className={`${styles.option} ${styles.secondary}`} href="/join/club">
+          <a className={`${styles.option} ${styles.secondary}`} href={clubReturn ? `/join/club?next=${encodeURIComponent(clubReturn)}` : "/join/club"}>
             <span className={styles.optionTop}>
               <strong>Booker Stock Club</strong>
               <span aria-hidden="true">↗</span>

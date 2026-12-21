@@ -8,6 +8,7 @@ import { stageModeAllowed } from "@/lib/chatStageMode";
 import { stageVideoConfig } from "@/lib/chatStageVideo";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
 import { chatAppsFor } from "@/lib/chatApps.server";
+import { chatLoginPageQuery } from "@/lib/chatLoginPage";
 export const dynamic = "force-dynamic";
 import { CHAT_ROOMS, parseChatRoom } from "@/lib/publicChat";
 import type { Metadata } from "next";
@@ -48,9 +49,10 @@ export default async function ChatPage({
   const room = parseChatRoom(params.room) ?? "main";
   const auth = await requireChatUser();
   if (!auth.ok) {
+    // A known page (/chat?page=free-willy) rides through the sign-in; anything else is dropped.
     if (auth.status === 401)
       redirect(
-        `/chat/login?room=${room}${params.popout === "1" ? "&popout=1" : ""}${params.stage === "1" ? "&stage=1" : ""}`,
+        `/chat/login?room=${room}${params.popout === "1" ? "&popout=1" : ""}${params.stage === "1" ? "&stage=1" : ""}${chatLoginPageQuery(params.page)}`,
       );
     return (
       <main style={{ padding: 32 }}>

@@ -544,7 +544,10 @@ describe("the promotional opt-out (Liz, 12-18)", () => {
     const person = await member();
     const oneClick = outbox[0].headers!["List-Unsubscribe"].slice(1, -1);
     expect(oneClick.startsWith("https://chat.robbooker.com/api/members/unsubscribe?t=")).toBe(true);
-    expect(oneClick).not.toContain("bea");
+    // The link names nobody: no email address in it. (Its token is random letters and numbers,
+    // which can spell "bea" by chance, so the check is for the address itself.)
+    expect(decodeURIComponent(oneClick).toLowerCase()).not.toContain("example.test");
+    expect(decodeURIComponent(oneClick)).not.toContain("@");
     expect(await unsubscribe(oneClick, { headers: { "content-type": "application/x-www-form-urlencoded" }, body: "List-Unsubscribe=One-Click" })).toMatchObject({ status: 200, body: { ok: true } });
     expect(person.promo_opted_out_at).toBeTruthy();
     expect(await unsubscribe(oneClick, { headers: { "content-type": "application/x-www-form-urlencoded" }, body: "List-Unsubscribe=One-Click" })).toMatchObject({ status: 200, body: { ok: true } });
