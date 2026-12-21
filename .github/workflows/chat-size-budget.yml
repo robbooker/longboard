@@ -1,12 +1,15 @@
 name: Chat size budget
 # ENG-HEALTH part 1. Builds this branch and main, measures the JavaScript a phone downloads for the
 # chat routes (scripts/size/route-sizes.mjs), and fails "Chat size budget" when a route grows past
-# scripts/size/chat-size-budget.json. "Chat speed check (phone)" times room taps on a production
+# scripts/size/chat-size-budget.json (/chat and /chat/quad: +5 kB over main fails unless the PR has the
+# size-ok label or a "Size note: <why>" line). "Chat speed check (phone)" times room taps on a production
 # build against the synthetic fixture and only reports. Neither is required in branch protection.
 # Only synthetic values are used; no secret is read.
 on:
   pull_request:
     branches: [main]
+    # labeled/edited re-run the check so a "size-ok" label or a "Size note:" line takes effect.
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited]
   push:
     # eng-health: lets the branch that adds these checks run them before there is a PR; harmless after merge.
     branches: [eng-health]
@@ -86,6 +89,9 @@ jobs:
           merge-multiple: true
       - name: Compare with main
         id: compare
+        env:
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           test -f sizes-branch.json || { echo "This branch did not build; see the measure job."; exit 1; }
           node scripts/size/compare.mjs sizes-main.json sizes-branch.json --md comment.md

@@ -99,7 +99,6 @@ import {
 } from "react";
 import type { ReplyDraft } from "./ChatReplyPanel";
 import dynamic from "next/dynamic";
-import DirectInbox from "./DirectInbox";
 import ChatAppControls from "./ChatAppControls";
 import ChatColumnHandle from "./ChatColumnHandle";
 import ChatProfileSettings from "./ChatProfileSettings";
@@ -117,7 +116,6 @@ import { useVisibleChatNotifications } from "./hooks/useVisibleChatNotifications
 import { useReplyThreads } from "./hooks/useReplyCounts";
 import { useReplyNavigation } from "./hooks/useReplyNavigation";
 import styles from "./PublicChat.module.css";
-import AdminPanel from "./room/AdminPanel";
 import { useRoomAdmin } from "./room/useRoomAdmin";
 import type { ActionState, IdentityStatus } from "./room/types";
 import { useChatTheme } from "./room/useChatTheme";
@@ -168,6 +166,9 @@ const ChatSearch = dynamic(() => import("./ChatSearch"), {
   ),
 });
 const ChatHelper = dynamic(() => import("./ChatHelper"), { ssr: false });
+// #651: the DM inbox (about 3,000 lines) and the owner Admin controls download right after the page opens, not inside the first load.
+const DirectInbox = dynamic(() => import("./DirectInbox"), { ssr: false });
+const AdminPanel = dynamic(() => import("./room/AdminPanel"), { ssr: false });
 
 type RoomHelperActions = {
   openSearch: () => void;

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Compares two route-sizes.mjs results (main vs this branch) against scripts/size/chat-size-budget.json.
 // Prints a Markdown table (also to $GITHUB_STEP_SUMMARY and --md FILE); exits 1 when a route grew
-// past its budget: more than max(growthPercent% of main, growthBytes).
+// past its budget: more than growthBytes over main. A PR can explain the growth with the label in
+// noteLabel or a 'Size note: <reason>' line in its description (env PR_LABELS, comma separated, and PR_BODY).
 //   node scripts/size/compare.mjs base.json head.json [--md comment.md]
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 
@@ -14,17 +15,20 @@ const head = JSON.parse(readFileSync(headFile, 'utf8'));
 const kb = n => `${(n / 1000).toFixed(1)} kB`;
 const signed = n => `${n > 0 ? '+' : n < 0 ? '−' : '±'}${(Math.abs(n) / 1000).toFixed(1)} kB`;
 
-const rows = [], over = [];
+const labels = (process.env.PR_LABELS || '').split(',').map(l => l.trim()).filter(Boolean);
+const bodyNote = (process.env.PR_BODY || '').match(/^\s*Size note:[ \t]*(\S.*)$/im);
+const note = labels.includes(budget.noteLabel) ? `label \`${budget.noteLabel}\`` : bodyNote ? `"Size note: ${bodyNote[1].trim()}"` : '';
+const rows = [], over = [], noted = [];
 for (const route of budget.routes) {
   const h = head[route], b = base[route];
   if (!h) { rows.push(`| \`${route}\` | – | ${b ? kb(b.firstLoad) : '–'} | route not built on this branch | |`); continue; }
   if (!b) { rows.push(`| \`${route}\` | ${kb(h.firstLoad)} | – | new route | |`); continue; }
   const diff = h.firstLoad - b.firstLoad;
-  const allowed = Math.max(b.firstLoad * budget.growthPercent / 100, budget.growthBytes);
+  const allowed = budget.growthBytes;
   const pct = b.firstLoad ? (100 * diff / b.firstLoad).toFixed(1) : '0';
   const bad = diff > allowed;
-  if (bad) over.push(route);
-  rows.push(`| \`${route}\` | ${kb(h.firstLoad)} | ${kb(b.firstLoad)} | ${signed(diff)} (${diff >= 0 ? '+' : ''}${pct}%) | ${bad ? `❌ over budget (+${kb(allowed)} allowed)` : '✅'} |`);
+  if (bad) (note ? noted : over).push(route);
+  rows.push(`| \`${route}\` | ${kb(h.firstLoad)} | ${kb(b.firstLoad)} | ${signed(diff)} (${diff >= 0 ? '+' : ''}${pct}%) | ${bad ? (note ? `⚠️ over +${kb(allowed)}, explained by ${note}` : `❌ over budget (+${kb(allowed)} allowed)`) : '✅'} |`);
 }
 const md = [
   '<!-- chat-size-budget -->',
@@ -36,9 +40,9 @@ const md = [
   '|---|---|---|---|---|',
   ...rows,
   '',
-  `Budget: a route may grow by ${budget.growthPercent}% or ${kb(budget.growthBytes)}, whichever is larger (scripts/size/chat-size-budget.json).` +
+  `Budget: a route may grow by ${kb(budget.growthBytes)} over main (scripts/size/chat-size-budget.json). To explain bigger growth, add the \`${budget.noteLabel}\` label or a line \`Size note: <why>\` to the PR description.` +
     (Object.keys(base).length ? '' : ' main was not measured, so nothing is compared.'),
-  over.length ? `\n**Over budget:** ${over.map(r => `\`${r}\``).join(', ')}. Trim the new code, load it lazily (\`next/dynamic\`), or raise the budget in the JSON file with a reason in the PR.` : '',
+  over.length ? `\n**Over budget:** ${over.map(r => `\`${r}\``).join(', ')}. Trim the new code, load it lazily (\`next/dynamic\`), or explain it with the \`size-ok\` label or a \`Size note: <why>\` line in the PR description.` : '',
 ].join('\n') + '\n';
 console.log(md);
 if (mdFile) writeFileSync(mdFile, md);
