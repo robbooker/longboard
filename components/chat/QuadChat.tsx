@@ -1,4 +1,5 @@
 "use client";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openChatPopout } from "@/lib/chatPopout";
 import SkipLatestButton from "./SkipLatestButton";
@@ -11,15 +12,15 @@ import type { ChatRoom } from "@/lib/publicChat";
 import { useDmSound } from "./hooks/useDmSound";
 import ChatProfileSettings from "./ChatProfileSettings";
 import ChatAppControls from "./ChatAppControls";
+const LiveVideoCard = dynamic(() => import("./cards/LiveVideoCard"), { ssr: false });
+const StageWatchLive = dynamic(() => import("./StageWatchLive"), { ssr: false });
 import ChatRadio from "./ChatRadio";
 import { APP_COMPONENTS } from "./cards/cardComponents";
-import LiveVideoCard from "./cards/LiveVideoCard";
 import { useChatTheme } from "./room/useChatTheme";
 import { chooseDualView } from "@/lib/chatDualView";
 import { CHAT_PHONE_QUERY } from "@/lib/chatPhoneNav";
 import { noteFeature } from "@/lib/chatUsage";
 import { StageRoomsContext, useStageLiveRooms } from "./hooks/useStageLiveRooms";
-import StageWatchLive from "./StageWatchLive";
 import publicStyles from "./PublicChat.module.css";
 import styles from "./QuadChat.module.css";
 // #492: Dual view is this page with two panes side by side.

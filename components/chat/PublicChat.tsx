@@ -99,17 +99,19 @@ import {
 } from "react";
 import type { ReplyDraft } from "./ChatReplyPanel";
 import dynamic from "next/dynamic";
+import DirectInbox from "./DirectInbox";
+import { ChatToasts } from "./ChatToasts";
+import ChatProfileSettings from "./ChatProfileSettings";
+import ChatPushPromptSheet from "./ChatPushPrompt";
+import ChatPushSettings from "./ChatPushSettings";
+import ChatInstallGuide from "./ChatInstallGuide";
+import AdminPanel from "./room/AdminPanel";
 import ChatAppControls from "./ChatAppControls";
 import ChatColumnHandle from "./ChatColumnHandle";
-import ChatProfileSettings from "./ChatProfileSettings";
 import { MemberLinkProvider, type MentionMember } from "./MemberMention";
 import { MemberPictureProvider } from "./MemberPictureView";
 import { newerChatMember } from "@/lib/chatMemberName";
-import ChatPushSettings from "./ChatPushSettings";
-import ChatInstallGuide from "./ChatInstallGuide";
-import ChatPushPromptSheet from "./ChatPushPrompt";
 import { openChatDmTarget, openChatMentionTarget, openChatStageTarget } from "./ChatActivityBell";
-import { ChatToasts } from "./ChatToasts";
 import { useAttachments } from "./hooks/useAttachments";
 import { ChatActivityProvider, useSharedChatActivity } from "./ChatActivityContext";
 import { useVisibleChatNotifications } from "./hooks/useVisibleChatNotifications";
@@ -131,14 +133,12 @@ import NameGate from "./room/NameGate";
 import RoomMessageList from "./room/RoomMessageList";
 import RoomComposer from "./room/RoomComposer";
 import { isOverMessageLimit, messageLengthNotice } from "@/lib/chatMessageLimit";
-import PhoneInfoSheet from "./room/PhoneInfoSheet";
 import { roomBadgeCounts } from "@/lib/chatRoomNotify";
 import { useRoomHistory } from "./room/useRoomHistory";
 import { isOutboxRow, useRoomOutbox } from "./room/useRoomOutbox";
 import { classifySendFailure, unreadableAnswerError, withSendTimeout } from "@/lib/chatOutboxRetry";
 import { MessageReactionProvider } from "./MessageReactions";
 import { ChatPollProvider } from "./ChatPoll";
-import { StockClubAdmin } from "./StockClubAdmin";
 import { chooseDualView, DUAL_VIEW_MEDIA, dualViewChosen } from "@/lib/chatDualView";
 import type { HelperActionContext } from "@/lib/chatHelperActions";
 import { saveToastPreference } from "@/lib/chatToasts";
@@ -166,9 +166,8 @@ const ChatSearch = dynamic(() => import("./ChatSearch"), {
   ),
 });
 const ChatHelper = dynamic(() => import("./ChatHelper"), { ssr: false });
-// #651: the DM inbox (about 3,000 lines) and the owner Admin controls download right after the page opens, not inside the first load.
-const DirectInbox = dynamic(() => import("./DirectInbox"), { ssr: false });
-const AdminPanel = dynamic(() => import("./room/AdminPanel"), { ssr: false });
+const StockClubAdmin = dynamic(() => import("./StockClubAdmin").then((m) => ({ default: m.StockClubAdmin })), { ssr: false });
+const PhoneInfoSheet = dynamic(() => import("./room/PhoneInfoSheet"), { ssr: false });
 
 type RoomHelperActions = {
   openSearch: () => void;
