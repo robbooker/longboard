@@ -9,7 +9,8 @@
 //   preload  <name>-preload.mjs when it exists (loaded into the Next server with --import).
 //   env      preset names from PRESETS, added to the Next server's environment.
 //   portEnv  pass CHAT_FIXTURE_PORT/CHAT_APP_PORT to the fixture (default: when the test names its db port).
-//   weight   seconds on CI, used to balance shards (default: browser-weights.json, else 45).
+//   weight   seconds on CI, used to balance shards until browser-weights.json has a measured time for the test
+//            (update-browser-weights.mjs writes that file); with neither, the median test.
 //   timeout  seconds before the test is stopped (default 240).
 //   variant/args  run the same test file again with these arguments, reported as <name>:<variant>.
 //   sharedEnv     extra environment for both the fixture and the test.
