@@ -38,7 +38,8 @@ const APP_ACCESS: Record<ChatAppId, (auth: AppAccessAuth) => Promise<boolean>> =
   // SS member, admins too); never bots, guests, or IC-only and Rockwell-only accounts.
   "free-willy": async (auth) => canUseFreeWilly(auth.access),
   "project-5k": async (auth) => canUseClubApps(auth.access),
-  // Big Trades is an Inner Circle benefit: the bsc-inner-circle entitlement, admins, LB and SS members.
+  // Big Trades is an Inner Circle benefit: the bsc-inner-circle entitlement, admins, LB and SS
+  // Mastermind members (not the lower paid ShortScout tiers).
   "big-trades": async (auth) => canUseInnerCircleApps(auth.access),
 };
 

@@ -35,11 +35,17 @@ export function canUseClubApps(access: ChatEntitlements | null | undefined): boo
 }
 
 /**
- * Big Trades Newsletter, an Inner Circle benefit: the "bsc-inner-circle" entitlement, or the broad
- * memberships that already see everything (admins, Longboard and every paid ShortScout tier).
+ * Big Trades Newsletter, an Inner Circle benefit (Rob 12-21): the "bsc-inner-circle" entitlement,
+ * admins, every Longboard member and ShortScout Mastermind members (`shortscout`, the verified
+ * mastermind flag, as in canUseFreeWilly). NOT the lower paid ShortScout tiers (`shortscoutMember`).
  * A $1 club member without the Inner Circle does not have it (the row is not listed for them).
  */
 export function canUseInnerCircleApps(access: ChatEntitlements | null | undefined): boolean {
   if (!access || access.botRooms) return false;
-  return accessHasEntitlement(access, INNER_CIRCLE_ENTITLEMENT) || access.admin || access.longboard || access.shortscout || !!access.shortscoutMember;
+  return (
+    accessHasEntitlement(access, INNER_CIRCLE_ENTITLEMENT) ||
+    access.admin === true ||
+    access.longboard === true ||
+    access.shortscout === true
+  );
 }
