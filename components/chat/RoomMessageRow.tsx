@@ -19,6 +19,7 @@ import { recordingVideosFromText } from "@/lib/chatRecordingVideos";
 import { CHAT_IMPROVEMENTS_BOT } from "@/lib/chatImprovements";
 import { ChatAttachments } from "./ChatAttachments";
 import MessageActions from "./MessageActions";
+import PanelErrorBoundary from "./PanelErrorBoundary";
 import ChatIcon from "./ChatIcon";
 import { BotBadge } from "./MembershipBadges";
 import { AgentByline, agentPerson, useAgentMuted } from "./AgentByline";
@@ -460,18 +461,29 @@ const RoomMessageRow = memo(function RoomMessageRow({
         </button>
       )}
       {reportPageHref && (
+        <PanelErrorBoundary name="Short-selling report link" detail={message.id} variant="inline" label="This link">
         <Suspense fallback={null}>
           <ShortSellingReportLink href={reportPageHref} tickers={reportTickers} />
         </Suspense>
+        </PanelErrorBoundary>
       )}
       {message.deleted_at ? (
         <p className={styles.deletedMessage}>Message deleted</p>
       ) : room === "club" && message.bot_slug === CLUB_BOT ? (
+        <PanelErrorBoundary
+          name="Stock Club card"
+          detail={message.id}
+          variant="inline"
+          label="This card"
+          fallbackContent={<MessageBody body={message.body} names={mentionNames} plain />}
+        >
         <StockClubCard
           messageId={message.id}
           fallback={<MessageBody body={message.body} names={mentionNames} plain />}
         />
+        </PanelErrorBoundary>
       ) : isPollBody(message.body) && !message.pending ? (
+        <PanelErrorBoundary name="Poll card" detail={message.id} variant="inline" label="This poll">
         <ChatPollCard
           room={room}
           messageId={message.id}
@@ -486,6 +498,7 @@ const RoomMessageRow = memo(function RoomMessageRow({
             />
           }
         />
+        </PanelErrorBoundary>
       ) : (
         <MessageBody
           body={message.body}
@@ -498,13 +511,13 @@ const RoomMessageRow = memo(function RoomMessageRow({
       )}
       {!message.deleted_at && (
         <>
-          {videos.length > 0 && <ChatRecordingVideos videos={videos} />}
-          {endedNotice && <StageRecordingControl room={room} messageId={original.id} recordingUrl={endedNotice.recordingUrl} />}
-          {endedNotice && <StageWhoWatchedNotice room={room} messageId={original.id} />}
-          <ChatAttachments ids={message.attachment_ids} room={room} media={message.attachment_media} />
+          {videos.length > 0 && <PanelErrorBoundary name="Recording videos" detail={message.id} variant="inline" label="This video"><ChatRecordingVideos videos={videos} /></PanelErrorBoundary>}
+          {endedNotice && <PanelErrorBoundary name="Stage recording control" detail={message.id} variant="inline" label="This card"><StageRecordingControl room={room} messageId={original.id} recordingUrl={endedNotice.recordingUrl} /></PanelErrorBoundary>}
+          {endedNotice && <PanelErrorBoundary name="Stage who watched" detail={message.id} variant="inline" label="This card"><StageWhoWatchedNotice room={room} messageId={original.id} /></PanelErrorBoundary>}
+          <PanelErrorBoundary name="Message attachments" detail={message.id} variant="inline" label="This attachment"><ChatAttachments ids={message.attachment_ids} room={room} media={message.attachment_media} /></PanelErrorBoundary>
           <BuddyStatus status={message.buddy_status} />
           {alert && message.gainers_news && (
-            <GainersAlertNews news={message.gainers_news} alertAt={message.created_at} />
+            <PanelErrorBoundary name="Gainers alert news" detail={message.id} variant="inline" label="This card"><GainersAlertNews news={message.gainers_news} alertAt={message.created_at} /></PanelErrorBoundary>
           )}
         </>
       )}

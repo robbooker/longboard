@@ -413,6 +413,8 @@ export const TESTS = [
   { name: 'chat-desk-strip', env: ['deskStripOwner', 'polygon'], timeout: 360, clock: '10:30' },
   // NEON-595: Chat feature usage intake, /admin/usage tables & guard, and Desk Strip Most used today tile.
   { name: 'chat-feature-usage', env: ['deskStripOwner'], timeout: 360 },
+  // Crash containment: a throwing DM inbox, message card, Quad pane or Trading Desk leaves the rest up (and an open order ticket untouched).
+  { name: 'chat-crash-guards', timeout: 300 },
   // Weekly Crossword app: play, Check/Reveal, reload persistence, Archive, and phone on-screen keyboard.
   { name: 'chat-crossword', timeout: 300 },
   // Studio host mini Gainers table: side column placement, gentle highlight on new alert, minimize persistence, 403 hide,

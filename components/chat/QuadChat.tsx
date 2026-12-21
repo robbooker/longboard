@@ -16,6 +16,7 @@ const LiveVideoCard = dynamic(() => import("./cards/LiveVideoCard"), { ssr: fals
 import ChatRadio from "./ChatRadio";
 import StageWatchLive from "./StageWatchLive";
 import { APP_COMPONENTS } from "./cards/cardComponents";
+import PanelErrorBoundary from "./PanelErrorBoundary";
 import { useChatTheme } from "./room/useChatTheme";
 import { chooseDualView } from "@/lib/chatDualView";
 import { CHAT_PHONE_QUERY } from "@/lib/chatPhoneNav";
@@ -369,6 +370,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                   </button>
                 </header>
                 <div className={styles.body}>
+                  <PanelErrorBoundary key={key || "empty"} name={`Quad pane ${index + 1}`} detail={key || undefined}>
                   {choice?.app ? (
                     (() => {
                       const App = APP_COMPONENTS[choice.app];
@@ -417,6 +419,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                       <small>Only conversations you can access appear here.</small>
                     </div>
                   )}
+                  </PanelErrorBoundary>
                 </div>
               </section>
             );
