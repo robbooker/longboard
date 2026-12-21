@@ -8,6 +8,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CHAT_PALETTES, CHAT_THEME_VALUES } from "@/lib/chatTheme";
 import { CHAT_HELPER_THEMES } from "@/lib/chatHelperActions";
+import { CHAT_PAPER_FONT_CSS, CHAT_PAPER_FONT_URL, ensureChatPaperFont } from "@/lib/chatPaperFont";
 
 const root = path.resolve(__dirname, "../..");
 const read = (file: string) => readFileSync(path.join(root, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -155,18 +156,42 @@ describe("Paper Mono", () => {
     expect(pageCss.lastIndexOf('--chat-font-ui: "Paper Mono"')).toBeGreaterThan(pageCss.lastIndexOf('--chat-font-ui: "JetBrainsMono Nerd Font"'));
   });
 
-  it("serves the font from this repo, not preloaded, swapping in when it arrives", () => {
-    const face = rule(read("components/chat/chatPaperFont.css"), "@font-face");
-    expect(face["font-family"]).toBe('"Paper Mono"');
-    expect(face.src).toBe('url("../../lib/fonts/paper-mono/PaperMono-var.woff2") format("woff2")');
-    expect(face["font-weight"]).toBe("100 800");
-    expect(face["font-display"]).toBe("swap");
-    // Never preloaded: only a theme hook loads the rule, and no page or layout asks for the file itself.
-    expect(readFileSync(path.join(root, "components/chat/room/useChatTheme.ts"), "utf8")).toContain('import "../chatPaperFont.css";');
-    expect(statSync(path.join(root, "lib/fonts/paper-mono/PaperMono-var.woff2")).size).toBeGreaterThan(30_000);
+  it("serves the font from this repo as a static file, declared only at runtime", () => {
+    expect(CHAT_PAPER_FONT_URL).toBe("/fonts/paper-mono/PaperMono-var.woff2");
+    expect(statSync(path.join(root, "public", CHAT_PAPER_FONT_URL)).size).toBeGreaterThan(30_000);
+    expect(CHAT_PAPER_FONT_CSS).toContain('font-family:"Paper Mono"');
+    expect(CHAT_PAPER_FONT_CSS).toContain(`src:url("${CHAT_PAPER_FONT_URL}") format("woff2")`);
+    expect(CHAT_PAPER_FONT_CSS).toContain("font-weight:100 800");
+    expect(CHAT_PAPER_FONT_CSS).toContain("font-display:swap");
     // The SIL Open Font License travels with the file.
-    expect(existsSync(path.join(root, "lib/fonts/paper-mono/OFL.txt"))).toBe(true);
-    expect(readFileSync(path.join(root, "lib/fonts/paper-mono/OFL.txt"), "utf8")).toContain("SIL Open Font License");
+    expect(readFileSync(path.join(root, "public/fonts/paper-mono/OFL.txt"), "utf8")).toContain("SIL Open Font License");
+    // No stylesheet or module import names the file: chat's CSS, its bundles and the tests that
+    // bundle chat components never see a .woff2.
+    expect(existsSync(path.join(root, "components/chat/chatPaperFont.css"))).toBe(false);
+    expect(existsSync(path.join(root, "lib/fonts/paper-mono"))).toBe(false);
+    expect(pageCss).not.toContain("woff2");
+    const hook = readFileSync(path.join(root, "components/chat/room/useChatTheme.ts"), "utf8");
+    expect(hook).not.toContain("chatPaperFont.css");
+    expect(hook).toContain("if (paperMono) ensureChatPaperFont();");
+  });
+
+  it("adds the font rule to the page once, and nothing on the server", () => {
+    const added: Array<{ attrs: Record<string, string>; textContent: string }> = [];
+    const doc = {
+      createElement: () => {
+        const el = { attrs: {} as Record<string, string>, textContent: "", setAttribute(name: string, value: string) { this.attrs[name] = value; } };
+        return el as unknown as HTMLElement;
+      },
+      querySelector: (selector: string) => (selector === "style[data-chat-paper-font]" && added.length ? (added[0] as unknown as Element) : null),
+      head: { appendChild: <T extends Node>(node: T) => { added.push(node as unknown as (typeof added)[number]); return node; } },
+    };
+    ensureChatPaperFont(doc as unknown as Document);
+    ensureChatPaperFont(doc as unknown as Document);
+    expect(added).toHaveLength(1);
+    expect(added[0].attrs).toEqual({ "data-chat-paper-font": "" });
+    expect(added[0].textContent).toBe(CHAT_PAPER_FONT_CSS);
+    // No document (the server): nothing to do, no error.
+    expect(() => ensureChatPaperFont(undefined)).not.toThrow();
   });
 
   it("the account may save it once its migration has run", () => {

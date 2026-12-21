@@ -2107,7 +2107,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   --chat-dm-received-border: #e0cbb8;
 }
 /* ---------------------------------------------------------------------------
-   Paper Mono: a paper-and-ink theme built around the Paper Mono font (chatPaperFont.css,
+   Paper Mono: a paper-and-ink theme built around the Paper Mono font (lib/chatPaperFont.ts,
    which only downloads when this theme draws text). Warm off-white paper, near-black ink, thin
    ruled lines in place of shadows and gradient edges, and one accent: a deep ink blue for links,
    focus, mentions, Send and unread counts (red and green stay free for losses and gains). It shares

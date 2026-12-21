@@ -295,11 +295,11 @@ try{
   await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.checkVisibility()&&b.textContent.trim()==='Themes and colours').click());
   await page.waitForSelector('dialog[open] button[data-look="paper-mono"]',{visible:true,timeout:60000});
   assert.equal(await page.$eval('dialog[open] button[data-look="paper-mono"]',b=>b.textContent.trim()),'Paper Mono');
-  // Not picked yet: the page knows the font (its @font-face rule) but has not downloaded the file,
-  // even with the picker and its Paper Mono swatch on screen.
+  // Not picked yet: the page has no rule for the font and has not downloaded the file, even with
+  // the picker and its Paper Mono swatch on screen.
   await page.evaluate(()=>document.fonts.ready);await sleep(1000);
   assert.deepEqual(paperFiles(),[],'no Paper Mono file is downloaded in another theme');
-  assert.equal(await page.evaluate(()=>[...document.fonts].filter(f=>/Paper Mono/.test(f.family)).map(f=>f.status).join()),'unloaded','the font is declared but not loaded');
+  assert.equal(await page.evaluate(()=>[...document.fonts].filter(f=>/Paper Mono/.test(f.family)).length+document.querySelectorAll('style[data-chat-paper-font]').length),0,'the font is not even declared in another theme');
   assert.doesNotMatch(await page.$eval('textarea[aria-label^="Message "]',e=>getComputedStyle(e).fontFamily),/Paper Mono/);
   const savedToAccount=page.waitForResponse(r=>r.url().endsWith('/api/chat/theme')&&r.request().method()==='POST',{timeout:15000});
   await page.click('dialog[open] button[data-look="paper-mono"]');
@@ -310,7 +310,8 @@ try{
   assert.match(await page.$eval('dialog[open] button[data-look="paper-mono"]',b=>getComputedStyle(b).fontFamily),PAPER,'the picker follows Paper Mono');
   // Picked: now the file is downloaded (once), and the text is drawn in it.
   await page.waitForFunction(()=>[...document.fonts].some(f=>/Paper Mono/.test(f.family)&&f.status==='loaded'),{timeout:30000});
-  assert.equal(paperFiles().length,1,`one Paper Mono file after picking it (${paperFiles()})`);
+  assert.deepEqual(paperFiles(),['/fonts/paper-mono/PaperMono-var.woff2'],'one Paper Mono file after picking it');
+  assert.equal(await page.evaluate(()=>document.querySelectorAll('style[data-chat-paper-font]').length),1,'its rule is on the page once');
   assert.ok(await page.evaluate(()=>document.fonts.check('400 14px "Paper Mono"')),'Paper Mono is ready to draw');
   await sleep(500);await shot(page,'paper-mono-picker.png');
   assert.equal(await page.evaluate(()=>localStorage.getItem('longboard-public-chat-theme-v1')),'paper-mono');

@@ -11,13 +11,11 @@ import {
   type ChatLook,
   type ChatTheme,
 } from "@/lib/chatTheme";
+import { ensureChatPaperFont } from "@/lib/chatPaperFont";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ChatIconName } from "../ChatIcon";
 // #420: the colour combinations' colours. Loaded here so every themed surface has them.
 import "../chatPalettes.css";
-// Paper Mono's font: only its @font-face rule is loaded here, so every themed surface can draw the
-// theme; the font file itself downloads only when that theme is on screen.
-import "../chatPaperFont.css";
 
 export const CHAT_THEMES: Array<{ value: ChatTheme; label: string; icon: ChatIconName }> = [
   { value: "dark", label: "Dark", icon: "moon" },
@@ -138,6 +136,11 @@ export function useChatTheme(initialLook?: ChatLook | null, accountId?: string |
       .catch(() => {});
   }, [accountId]);
   const parts = chatLookParts(look);
+  const paperMono = parts?.theme === "paper-mono";
+  useEffect(() => {
+    // Paper Mono's font is declared only while that theme is the one on screen (lib/chatPaperFont.ts).
+    if (paperMono) ensureChatPaperFont();
+  }, [paperMono]);
   return {
     theme: parts?.theme ?? "dark",
     palette: parts?.palette ?? undefined,
