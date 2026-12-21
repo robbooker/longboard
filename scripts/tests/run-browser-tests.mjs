@@ -55,9 +55,12 @@ function plan(t) {
   return { ...t, file, fixture, app, db, preload, portEnv: t.portEnv ?? Boolean(namedDb && fixture !== 'shared') };
 }
 
-// Seconds each test took on CI (browser-weights.json, from a recent run's log), to balance the shards.
+// Seconds each test took on CI (browser-weights.json, written by update-browser-weights.mjs from
+// recent green runs), to balance the shards. The measured time wins over a weight in the manifest;
+// a test with neither counts as the median test, so a batch of new tests does not pile onto one shard.
 const WEIGHTS = existsSync(join(dir, 'browser-weights.json')) ? JSON.parse(src('browser-weights.json')) : {};
-const all = TESTS.map(t => t.retired ? t : plan(t)).map(t => ({ ...t, weight: t.weight ?? WEIGHTS[t.name] ?? 45 }));
+const typical = (v => v.length ? v.sort((a, b) => a - b)[v.length >> 1] : 45)(Object.values(WEIGHTS));
+const all = TESTS.map(t => t.retired ? t : plan(t)).map(t => ({ ...t, weight: WEIGHTS[t.name] ?? t.weight ?? typical }));
 const selected = all.filter(t => !only.size || only.has(t.name) || only.has(t.test));
 const runnable = selected.filter(t => !t.retired);
 // Longest-first onto the lightest shard: deterministic, and every test lands on exactly one shard.
@@ -141,8 +144,9 @@ const listening = port => new Promise(r => { const s = connect(port, '127.0.0.1'
 // connection closes (TIME-WAIT); connecting to it is refused, so `listening` calls it free, and the
 // fixture then fails with EADDRINUSE. Binding it is the real question, so ask that.
 const bindable = port => new Promise(r => { const s = createServer(); s.once('error', () => r(false)); s.listen(port, '127.0.0.1', () => s.close(() => r(true))); });
+// Asked every quarter second (it was every half): 240 tests each wait here three or four times.
 async function until(check, seconds, alive) {
-  for (let i = 0; i < seconds * 2; i++) { if (await check()) return true; if (alive && !alive()) return false; await sleep(500); }
+  for (const end = Date.now() + seconds * 1000; Date.now() < end;) { if (await check()) return true; if (alive && !alive()) return false; await sleep(250); }
   return false;
 }
 const alive = c => () => c.exitCode === null && c.signalCode === null;
@@ -233,7 +237,8 @@ async function runOnce(t, base) {
   const fixtureFile = t.fixture === 'shared' ? sharedFixture(t) : t.fixture;
   const names = isolate([fixtureFile, t.file, ...(t.preload ? [t.preload] : [])], off);
   const app = t.app + off, db = t.db + off;
-  let fixture, dev;
+  let fixture, dev, setup = 0;
+  const began = Date.now();
   try {
     // Another run on this machine may hold a port for a moment; wait for it rather than fail. #516:
     // "free" means the fixture can bind its port, waited for longer than a closed connection keeps
@@ -263,11 +268,14 @@ async function runOnce(t, base) {
     // Compile the chat pages and the read routes before the test's clock starts: a dev server
     // compiles each route on its first request, which on CI can outlast a test's short waits.
     // Signed-out GETs only (a POST-only route answers 405), so nothing is written.
+    // /chat first and alone (most of the modules), then every other route at once: the dev server
+    // compiles routes asked for together in one pass, where three at a time made twelve passes
+    // (about 13 s a test on CI, for the same compiled routes).
     await fetchOk(`http://localhost:${app}/chat`, 180000);
-    const warm = [...WARM];
-    await Promise.all([0, 1, 2].map(async () => { for (let path; (path = warm.shift());) await fetchOk(`http://localhost:${app}${path}`, 120000); }));
+    await Promise.all(WARM.map(path => fetchOk(`http://localhost:${app}${path}`, 120000)));
+    setup = Date.now() - began;
     if (serve) { console.log(`serving: ${t.clock ? `CHAT_TEST_CLOCK_OFFSET_MS=${clockEnv.CHAT_TEST_CLOCK_OFFSET_MS} ` : ''}NODE_OPTIONS='${testEnv.NODE_OPTIONS}' CHAT_BROWSER_DEBUG_DIR=${testEnv.CHAT_BROWSER_DEBUG_DIR} node scripts/tests/${names[t.file]}`); await new Promise(() => {}); }
-    return { code: await runTest(names[t.file]) };
+    return { code: await runTest(names[t.file]), setup };
   } finally {
     await stop(dev); await stop(fixture);
     // Fixtures built on another fixture write a .<name>-<pid>.mjs copy and remove it on exit; a stopped one cannot.
@@ -305,7 +313,8 @@ for (const t of mine) {
   const passed = r.code === 0;
   const status = passed ? (attempt ? 'flaky' : 'pass') : t.quarantine ? 'quarantined-fail' : 'fail';
   const seconds = Math.round((Date.now() - started) / 1000);
-  results.push({ name: t.name, status, exit: r.code, error: r.error, seconds, quarantine: t.quarantine, ...(failures.length ? { failures } : {}) });
+  // `setup`: the part of `seconds` (last try) spent starting the fixture and the dev server and compiling the routes.
+  results.push({ name: t.name, status, exit: r.code, error: r.error, seconds, ...(r.setup ? { setup: Math.round(r.setup / 1000) } : {}), quarantine: t.quarantine, ...(failures.length ? { failures } : {}) });
   console.log(`${status.padEnd(16)} ${t.name} (${seconds}s)${r.error ? ` ${r.error}` : ''}`);
   if (!passed) {
     console.log(`::group::${t.name} logs\n--- test\n${headTail(`${base}.test.log`)}\n--- fixture\n${tail(`${base}.fixture.log`, 15)}\n--- next dev\n${tail(`${base}.dev.log`, 25)}\n::endgroup::`);
@@ -315,7 +324,9 @@ cleanup();
 const retired = selected.filter(t => t.retired).map(t => ({ name: t.name, status: 'retired', reason: t.retired }));
 writeFileSync(join(out, 'results.json'), JSON.stringify({ shard, results, retired: shard[0] === 1 ? retired : [] }, null, 1));
 const failed = results.filter(r => r.status === 'fail');
-const lines = [`### Chat browser tests, shard ${shard.join('/')}`, '', '| Test | Result | Time |', '|---|---|---|',
+const took = results.reduce((a, r) => a + r.seconds, 0), planned = Math.round(loads[shard[0] - 1].total), mean = Math.round(loads.reduce((a, l) => a + l.total, 0) / loads.length);
+// Planned against real: when these drift apart on every shard, run update-browser-weights.mjs.
+const lines = [`### Chat browser tests, shard ${shard.join('/')}`, '', `Tests took ${took}s (${results.reduce((a, r) => a + (r.setup ?? 0), 0)}s of it starting servers); planned ${planned}s, the average shard ${mean}s.`, '', '| Test | Result | Time |', '|---|---|---|',
   ...results.map(r => `| ${r.name} | ${r.status}${r.quarantine ? ` (quarantined: ${r.quarantine})` : ''} | ${r.seconds}s |`),
   ...(shard[0] === 1 ? retired.map(r => `| ${r.name} | retired: ${r.reason} | |`) : []), ''];
 // #461: every failed attempt (a flake's first try, or both tries of a failure) with its first error
