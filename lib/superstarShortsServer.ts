@@ -6,8 +6,7 @@ import { requireChatUser, type ChatAuthResult } from "@/lib/chatAuth";
 import type { GainersBorrow } from "@/lib/chatGainersBorrow";
 import { borrowForDay } from "@/lib/chatGainersBorrowDb";
 import { easternDay } from "@/lib/chatGainersFacts";
-import type { ChatEntitlements } from "@/lib/chatAccess";
-import { canUseCrossword } from "@/lib/crosswordAccess";
+import { canAccessSuperstarShorts } from "@/lib/superstarShortsAccess";
 import { fetchSingleSnapshot, type RawSnapshot } from "@/lib/morning-email/polygon";
 import { readFacts } from "@/lib/stockClubServer";
 import {
@@ -50,8 +49,6 @@ export type SuperstarRouteDeps = {
   load?: () => Promise<SuperstarResponse>;
 };
 
-export type SuperstarAccessAuth = { ok?: true; access: ChatEntitlements } | { ok: false };
-
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 
@@ -61,17 +58,6 @@ function withTimeout<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
     timer = setTimeout(() => resolve(fallback), ms);
   });
   return Promise.race([work.catch(() => fallback), timeout]).finally(() => clearTimeout(timer));
-}
-
-/**
- * Who may open Superstar Shorts: every member. One rule for the sidebar (chatAppsFor), the
- * standalone page (/chat/superstar), the API (/api/chat/superstar), the pop-up alert and the Helper.
- * It is the Crossword's rule (canUseCrossword, itself the Reader's): any signed-in account with a
- * real membership or entitlement; never bots, public-webinar-only guests or signed-out visitors.
- */
-export function canAccessSuperstarShorts(auth: SuperstarAccessAuth): boolean {
-  if (!auth || ("ok" in auth && auth.ok === false)) return false;
-  return canUseCrossword({ access: (auth as { access: ChatEntitlements }).access });
 }
 
 /** Read posted Booker Stock Club picks for `today`, or the most recent earlier day that has any. */

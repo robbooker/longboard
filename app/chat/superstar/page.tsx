@@ -7,7 +7,7 @@ import { requireChatUser } from "@/lib/chatAuth";
 import { chatLookFromCookies } from "@/lib/chatTheme";
 import { michroma } from "@/lib/fonts/chatBladeFont";
 import { jetbrainsMono } from "@/lib/fonts/chatTerminalFont";
-import { canAccessSuperstarShorts } from "@/lib/superstarShortsServer";
+import { canAccessSuperstarShorts } from "@/lib/superstarShortsAccess";
 
 export const dynamic = "force-dynamic";
 

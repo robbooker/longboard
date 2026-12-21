@@ -4,7 +4,7 @@ import { requireChatUser, type ChatAuthResult } from "@/lib/chatAuth";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { isChatAdmin } from "@/lib/chatRole";
 import { TOAST_KINDS, type ToastKind } from "@/lib/chatToasts";
-import { canAccessSuperstarShorts } from "@/lib/superstarShortsServer";
+import { canAccessSuperstarShorts } from "@/lib/superstarShortsAccess";
 import {
   helperAllowedFor,
   helperAudience,

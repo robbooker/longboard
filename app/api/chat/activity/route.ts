@@ -6,7 +6,7 @@ import { forgetRecentActivity, readActivity } from "@/lib/chatReads/activity";
 import { parseChatRoom } from "@/lib/publicChat";
 import { parseRoomNotifyLevel } from "@/lib/chatRoomNotify";
 import { validToastPreferencePatch } from "@/lib/chatToasts";
-import { canAccessSuperstarShorts } from "@/lib/superstarShortsServer";
+import { canAccessSuperstarShorts } from "@/lib/superstarShortsAccess";
 import { NextRequest, NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) =>
