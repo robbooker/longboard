@@ -1,0 +1,9 @@
+/* app/chat/error.tsx: the chat's own colours (the theme tokens come from PublicChat's themeScope). */
+.page { box-sizing: border-box; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--chat-bg); color: var(--chat-text); font: 15px/1.5 var(--chat-font-ui); }
+.card { max-width: 420px; padding: 28px 24px; border: 1px solid var(--chat-line); border-radius: 14px; background: var(--chat-panel); text-align: center; }
+.card h1 { margin: 0 0 8px; font-size: 20px; line-height: 1.25; }
+.card p { margin: 0; color: var(--chat-muted); }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 20px; }
+.actions button { min-height: 40px; padding: 8px 16px; border: 1px solid var(--chat-line); border-radius: 10px; background: transparent; color: var(--chat-text); font: inherit; cursor: pointer; }
+.actions button[data-primary] { border-color: var(--chat-palm-fill); background: var(--chat-palm-fill); color: var(--chat-on-fill); font-weight: 700; }
+.actions button:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: 2px; }

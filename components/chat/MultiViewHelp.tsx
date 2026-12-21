@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useRef, useState, type RefObject } from "react";
 import type { MultiViewHelperHost } from "@/lib/chatHelperMultiView";
 import type { ChatLook } from "@/lib/chatTheme";
+import PanelErrorBoundary from "./PanelErrorBoundary";
 
 const ChatHelperMultiView = dynamic(() => import("./ChatHelperMultiView"), { ssr: false });
 
@@ -42,6 +43,16 @@ export default function MultiViewHelp({
         ?
       </button>
       {mounted && (
+        // Crash guard: a Booker Bot failure shows a small notice (drawn in the themed root, like
+        // the panel) and every pane stays up. Closing it, or pressing "?" again, mounts it afresh.
+        <PanelErrorBoundary
+          name="Booker Bot"
+          label="Booker Bot"
+          variant="floating"
+          fallbackHost={root.current}
+          onDismiss={close}
+          resetKey={open}
+        >
         <ChatHelperMultiView
           open={open}
           onClose={close}
@@ -51,6 +62,7 @@ export default function MultiViewHelp({
           host={host}
           into={root.current}
         />
+        </PanelErrorBoundary>
       )}
     </>
   );

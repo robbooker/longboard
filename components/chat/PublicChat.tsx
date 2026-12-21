@@ -100,6 +100,8 @@ import {
 import type { ReplyDraft } from "./ChatReplyPanel";
 import dynamic from "next/dynamic";
 import DirectInbox from "./DirectInbox";
+import PanelErrorBoundary from "./PanelErrorBoundary";
+import { DESK_FALLBACK } from "@/lib/chatPanelErrors";
 import { ChatToasts } from "./ChatToasts";
 import ChatProfileSettings from "./ChatProfileSettings";
 import ChatPushPromptSheet from "./ChatPushPrompt";
@@ -3225,6 +3227,7 @@ function PublicChatContent({
           <div ref={setDmConversationHost} className={styles.dmConversationHost} hidden={!inlineDm} />
           <div className={styles.searchPane} hidden={!searchActive || pageShown || inlineDm}>
             {(searchVisited || (searchActive && !inlineDm)) && (
+              <PanelErrorBoundary name="Search">
               <ChatSearch
                 key={JSON.stringify([accountId, member?.id, room, allowedRooms, canUseAi])}
                 room={room}
@@ -3233,29 +3236,31 @@ function PublicChatContent({
                 onOpen={openSearchResult}
                 canOpen={(slug) => slug === room || (!pane && allowedRooms.includes(slug as ChatRoom))}
               />
+              </PanelErrorBoundary>
             )}
           </div>
           {pageShown && (
             <div className={styles.searchPane}>
               {chatPage!.id === FAQ_CHAT_PAGE ? (
-                <ChatFaqPage />
+                <PanelErrorBoundary key="faq" name="FAQ page"><ChatFaqPage /></PanelErrorBoundary>
               ) : chatPage!.id === GAINERS_TABLE_PAGE ? (
-                <ChatGainersTable />
+                <PanelErrorBoundary key="gainers-table" name="Gainers Table page"><ChatGainersTable /></PanelErrorBoundary>
               ) : chatPage!.id === NEWS_FEED_PAGE ? (
-                <ChatNewsFeed />
+                <PanelErrorBoundary key="news-feed" name="News Feed page"><ChatNewsFeed /></PanelErrorBoundary>
               ) : chatPage!.id === READER_PAGE ? (
-                <ReaderLibrary />
+                <PanelErrorBoundary key="reader" name="Reader page"><ReaderLibrary /></PanelErrorBoundary>
               ) : chatPage!.id === TRADING_DESK_PAGE ? (
-                <TradingDesk />
+                <PanelErrorBoundary key="trading-desk" name="Trading Desk" {...DESK_FALLBACK}><TradingDesk /></PanelErrorBoundary>
               ) : chatPage!.id === BALLOONS_PAGE ? (
-                <GainerBalloons />
+                <PanelErrorBoundary key="balloons" name="Gainer Balloons page"><GainerBalloons /></PanelErrorBoundary>
               ) : chatPage!.id === SUPERSTAR_PAGE ? (
-                <SuperstarShorts />
+                <PanelErrorBoundary key="superstar" name="Superstar Shorts page"><SuperstarShorts /></PanelErrorBoundary>
               ) : chatPage!.id === CROSSWORD_PAGE ? (
-                <CrosswordApp />
+                <PanelErrorBoundary key="crossword" name="Crossword page"><CrosswordApp /></PanelErrorBoundary>
               ) : isClubAppId(chatPage!.id) ? (
-                <ClubAppPage key={chatPage!.id} app={chatPage!.id} />
+                <PanelErrorBoundary key={chatPage!.id} name="Club app page" detail={chatPage!.id}><ClubAppPage key={chatPage!.id} app={chatPage!.id} /></PanelErrorBoundary>
               ) : (
+                <PanelErrorBoundary key={`page:${chatPage!.id}`} name="Chat page" detail={chatPage!.id}>
                 <ChatPageView
                   key={chatPage!.id}
                   page={shownPage}
@@ -3267,6 +3272,7 @@ function PublicChatContent({
                   onOpenPage={openChatPage}
                   onOpenRoom={openRoomFromPage}
                 />
+                </PanelErrorBoundary>
               )}
             </div>
           )}
@@ -3612,6 +3618,13 @@ function PublicChatContent({
           <ChatColumnHandle side="right" replyOpen />
         )}
         {!roomDenied && !noReplies && replyTarget && !inlineDm && (
+          <PanelErrorBoundary
+            key={`${member?.id ?? "anonymous"}:${room}:${replyTarget}`}
+            name="Reply panel"
+            detail={replyTarget}
+            className={styles.replyPanel}
+            onDismiss={closeReplies}
+          >
           <ChatReplyPanel
             openingUnread={unreadThread?.parentId === replyTarget ? unreadThread : undefined}
             onUnreadVisible={(through) => {
@@ -3651,6 +3664,7 @@ function PublicChatContent({
             onClose={closeReplies}
             onSent={(message) => setMessages((current) => mergeRoomMessage(current, message))}
           />
+          </PanelErrorBoundary>
         )}
       </div>
     </main>
@@ -4151,6 +4165,10 @@ export default function PublicChat(props: PublicChatProps) {
     if (name) setMobileNavOpen(false);
   }, []);
   const onTargetClosed = useCallback(() => setDmTarget(null), []);
+  const onDmInboxError = useCallback(() => {
+    setDmView(null);
+    setDmTarget(null);
+  }, []);
   // SHELL-KEEP: the DM list renders into one lasting node that moves into the navigation of the
   // room view on screen, so a room switch moves it instead of building it again.
   const [dmSidebarNode] = useState(() =>
@@ -4439,6 +4457,7 @@ export default function PublicChat(props: PublicChatProps) {
                 {props.accountId && <ChatPushSettings accountId={props.accountId} />}
                 {props.accountId && <ChatPushPromptSheet />}
                 {!props.popout && member && (
+                  <PanelErrorBoundary key={member.id} name="Pop-up alerts" label="Pop-up alerts" variant="floating">
                   <ChatToasts
                     key={member.id}
                     memberId={member.id}
@@ -4452,8 +4471,10 @@ export default function PublicChat(props: PublicChatProps) {
                     onOpenStage={openChatStageTarget}
                     onOpenSuperstar={openSuperstarPage}
                   />
+                  </PanelErrorBoundary>
                 )}
                 {helperEnabled && helperMounted && (
+                  <PanelErrorBoundary name="Booker Bot" label="Booker Bot" variant="floating" onDismiss={closeHelp} resetKey={helperOpen}>
                   <ChatHelper
                     open={helperOpen}
                     onClose={closeHelp}
@@ -4461,6 +4482,7 @@ export default function PublicChat(props: PublicChatProps) {
                     phone={phone}
                     context={helperContext}
                   />
+                  </PanelErrorBoundary>
                 )}
               </div>
             )}
@@ -4470,6 +4492,16 @@ export default function PublicChat(props: PublicChatProps) {
             {roomView(selection, true)}
             {kept && kept.selection.id > selection.id && roomView(kept.selection, false)}
             {member && props.canUseDms !== false && (!props.pane || props.pane.conversationId) && (
+              // The inbox draws only through its hosts, so its fallback goes where its list (or, on
+              // a DM pane, its conversation) was; the room comes back if a DM was open over it.
+              <PanelErrorBoundary
+                key={member.id}
+                name="DM inbox"
+                label="Direct messages"
+                variant={props.pane ? "panel" : "inline"}
+                fallbackHost={props.pane ? dmConversationHost : dmSidebarHost}
+                onError={onDmInboxError}
+              >
               <DirectInbox
                 notificationActive={props.pane?.active !== false}
                 skipLatestRef={dmSkipLatest}
@@ -4496,6 +4528,7 @@ export default function PublicChat(props: PublicChatProps) {
                 onLinkedConversation={props.pane ? undefined : onLinkedConversation}
                 onConversations={props.pane ? undefined : publishDmList}
               />
+              </PanelErrorBoundary>
             )}
           </ChatActivityProvider>
         </ChatPollProvider>

@@ -70,6 +70,17 @@ jobs:
       - name: Build
         working-directory: ${{ matrix.side == 'main' && 'base' || '.' }}
         run: npm ci && npx next build
+      - name: The test-only panel fault switch is not in the production build
+        # Crash guards: browser tests make a panel throw with a "chat-panel-fault" event
+        # (components/chat/PanelErrorBoundary.tsx). A production build must drop that code entirely.
+        if: matrix.side == 'branch'
+        run: |
+          for built in .next/static .next/server; do
+            test -d "$built" || { echo "$built is missing, so there is nothing to check."; exit 1; }
+          done
+          # The boundary itself must be there, or this looked in the wrong place.
+          grep -rlq "chat-panel-error" .next/static || { echo "The panel boundary was not found in the build."; exit 1; }
+          if grep -rl "chat-panel-fault" .next/static .next/server; then echo "The test-only fault switch reached the production build."; exit 1; fi
       - name: Measure the chat routes
         # This branch's measuring script reads either build, so both sides are counted the same way.
         run: node scripts/size/route-sizes.mjs --dir ${{ matrix.side == 'main' && 'base/.next' || '.next' }} --out sizes-${{ matrix.side }}.json && cat sizes-${{ matrix.side }}.json

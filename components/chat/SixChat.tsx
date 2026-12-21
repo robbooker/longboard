@@ -25,6 +25,8 @@ import { StageRoomsContext, useStageLiveRooms } from "./hooks/useStageLiveRooms"
 import StageWatchLive from "./StageWatchLive";
 import { useDmSound } from "./hooks/useDmSound";
 import { CARD_COMPONENTS } from "./cards/cardComponents";
+import PanelErrorBoundary from "./PanelErrorBoundary";
+import { DESK_FALLBACK, OTHER_PANES_RELOAD_NOTE } from "@/lib/chatPanelErrors";
 import { isChatAppId } from "@/lib/chatApps";
 import { CHAT_PHONE_QUERY } from "@/lib/chatPhoneNav";
 import { noteFeature } from "@/lib/chatUsage";
@@ -702,6 +704,13 @@ function SixContents(props: PublicChatProps) {
                         />
                       )}
                       {slot && source && component ? (
+                        <PanelErrorBoundary
+                          key={cardKey(slot)}
+                          name={`Six card ${index + 1}`}
+                          detail={cardKey(slot)}
+                          reloadNote={OTHER_PANES_RELOAD_NOTE}
+                          {...(slot.type === "app" && slot.source === "trading-desk" ? DESK_FALLBACK : null)}
+                        >
                         <component.Body
                           key={cardKey(slot)}
                           type={slot.type}
@@ -726,6 +735,7 @@ function SixContents(props: PublicChatProps) {
                             else change(index, { type: "dm", source: dm.source });
                           }}
                         />
+                        </PanelErrorBoundary>
                       ) : (
                         picking !== index && (
                           <div className={quad.empty}>
