@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { bookerTitle } from "@/lib/bookerTitle";
 import { parseChatRoom } from "@/lib/publicChat";
 import { chatLoginStageFlag } from "@/lib/chatLoginStage";
+import { chatLoginPageParam } from "@/lib/chatLoginPage";
 import { requestHostFromHeaders, signInBrand } from "@/lib/chatBrand";
 import LoginForm from "@/components/login/LoginForm";
 import { chatLoginFonts } from "@/components/login/chatLoginFonts";
@@ -32,6 +33,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         if (room && parseChatRoom(room)) params.set("room", room);
         if (target.searchParams.get("popout") === "1") params.set("popout", "1");
         if (chatLoginStageFlag(target.searchParams)) params.set("stage", "1");
+        const page = chatLoginPageParam(target.searchParams);
+        if (page) params.set("page", page);
         chatBackHref += params.size ? `?${params}` : "";
       }
     } catch { /* Keep the standard login for invalid destinations. */ }

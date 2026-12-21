@@ -1,0 +1,39 @@
+// A signed-out visitor to /chat?page=<name> comes back to that page after signing in.
+// Only the names below ride through the sign-in: the chat's own built-in pages and the apps with a
+// /chat?page=<id> link of their own (lib/chatApps.ts). Anything else (a web address, a made-up name,
+// a repeated value) is dropped and the visitor lands in the room, as before. Because the value is
+// one of a fixed list of plain words, it can never send anyone to another site.
+// No database or browser here, so it is safe in pages, routes and client components.
+import { CHAT_APPS, isPageApp } from "@/lib/chatApps";
+
+/** Built-in pages every signed-in member's chat knows by name (components/chat/hooks/useChatPages.ts). */
+const BUILT_IN_LOGIN_PAGES: readonly string[] = ["faq", "gainers-table", "news-feed"];
+
+/** Every ?page= name the sign-in may carry. */
+export const CHAT_LOGIN_PAGES: readonly string[] = [
+  ...BUILT_IN_LOGIN_PAGES,
+  ...CHAT_APPS.filter((app) => !isPageApp(app)).map((app) => app.id),
+];
+
+/** The page name when it is exactly one known name, else null. */
+export function parseChatLoginPage(value: unknown): string | null {
+  return typeof value === "string" && CHAT_LOGIN_PAGES.includes(value) ? value : null;
+}
+
+/** The same, read from an address's query: one `page` value only. */
+export function chatLoginPageParam(params: URLSearchParams): string | null {
+  const values = params.getAll("page");
+  return values.length === 1 ? parseChatLoginPage(values[0]) : null;
+}
+
+/** "&page=<name>" for a known page, else "". The name is a plain word, so it needs no encoding. */
+export function chatLoginPageQuery(value: unknown): string {
+  const page = parseChatLoginPage(value);
+  return page ? `&page=${page}` : "";
+}
+
+/** The /chat address that opens a known page: where the club's email sign-in returns to (parseJoinNext). */
+export function chatPageReturnPath(value: unknown): string | null {
+  const page = parseChatLoginPage(value);
+  return page ? `/chat?page=${page}` : null;
+}
