@@ -42,7 +42,7 @@ afterEach(() => {
 
 describe("PanelErrorBoundary", () => {
   it("adds nothing around its children while nothing throws", () => {
-    expect(renderToStaticMarkup(createElement(PanelErrorBoundary, { name: "Trading Desk", children: createElement("p", null, "ticket") }))).toBe("<p>ticket</p>");
+    expect(renderToStaticMarkup(createElement(PanelErrorBoundary, { name: "Trading Desk" } as PanelErrorBoundaryProps, createElement("p", null, "ticket")))).toBe("<p>ticket</p>");
   });
 
   it("catches a crash and shows the fallback in place, reported once with the panel's name", () => {
