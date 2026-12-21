@@ -1,0 +1,75 @@
+{
+  "about": "The Trading Desk wall. Checked on every pull request by scripts/desk-wall/check.mjs (the 'Chat release checks' job). Every crossing of the wall is listed here with a reason and an owner. To allow a new crossing, add it here in the same pull request; the owner named on the entry answers for it.",
+  "scan": ["app", "components", "lib", "middleware.ts"],
+  "ignore": ["**/__tests__/**", "**/*.test.*"],
+  "deskFiles": [
+    "lib/tradingDesk*.ts",
+    "lib/tradeZero*.ts",
+    "components/chat/tradingDesk/**",
+    "app/api/trading-desk/**",
+    "app/api/chat/trading-desk/**"
+  ],
+  "deskRoutes": ["app/api/trading-desk/**", "app/api/chat/trading-desk/**"],
+  "into": [
+    {
+      "from": "components/chat/PublicChat.tsx",
+      "mayImport": ["components/chat/tradingDesk/TradingDesk.tsx"],
+      "reason": "The chat screen opens the desk page, loaded on demand.",
+      "owner": "Rob"
+    },
+    {
+      "from": "components/chat/cards/cardComponents.tsx",
+      "mayImport": ["components/chat/tradingDesk/TradingDesk.tsx"],
+      "reason": "The desk as a card in the Six and Quad views, loaded on demand.",
+      "owner": "Rob"
+    },
+    {
+      "from": "lib/chatApps.server.ts",
+      "mayImport": ["lib/tradingDeskAccess.ts"],
+      "reason": "The Apps list asks who may see the desk (canConnectTradeZero).",
+      "owner": "Rob"
+    },
+    {
+      "from": "lib/deskStripServer.ts",
+      "mayImport": ["lib/tradingDeskStore.ts"],
+      "reason": "Desk Strip reads the owner's stored desk snapshot (readDeskSnapshot).",
+      "owner": "Rob"
+    },
+    {
+      "from": "lib/deskStrip.ts",
+      "mayImport": ["lib/tradingDesk.ts", "lib/tradeZeroFeed.ts"],
+      "reason": "Desk Strip shapes the snapshot for its row (deskFromTradeZero, and the feed's type only).",
+      "owner": "Rob"
+    },
+    {
+      "from": "components/chat/deskStrip/DeskStrip.tsx",
+      "mayImport": ["lib/tradingDesk.ts"],
+      "reason": "Desk Strip uses the desk's money formatting (formatMoney, tone).",
+      "owner": "Rob"
+    }
+  ],
+  "outOf": [
+    { "file": "lib/chatAuth.ts", "reason": "Sign-in: requireChatUser in the desk's routes.", "owner": "Rob" },
+    { "file": "lib/chatAdmin.ts", "reason": "Sign-in: the same-site request check and the database client.", "owner": "Rob" },
+    { "file": "lib/chatAccess.ts", "reason": "Sign-in: membership facts the access rules read.", "owner": "Rob" },
+    { "file": "lib/chatOwner.ts", "reason": "Sign-in: the owner and admin checks.", "owner": "Rob" },
+    { "file": "lib/memberAccess.ts", "reason": "Members: the entitlement check in the desk's access rules.", "owner": "Rob" },
+    { "file": "lib/members/upgrade.ts", "reason": "Members: the Inner Circle entitlement name.", "owner": "Rob" },
+    { "file": "lib/polygon-api.ts", "reason": "Price lookup for the order ticket.", "owner": "Rob" },
+    { "file": "lib/chatGainers.ts", "reason": "The token-compare helper used by the desk feed upload route.", "owner": "Rob" },
+    { "file": "lib/chatGainersBorrow.ts", "reason": "A borrow type only, for locates.", "owner": "Rob" },
+    { "file": "lib/chatGainersFacts.ts", "reason": "changeTone for the desk's mini gainers list.", "owner": "Rob" },
+    { "file": "lib/studioGainersMini.ts", "reason": "Labels for the desk's mini gainers list.", "owner": "Rob" },
+    { "file": "components/chat/useMiniGainersFeed.ts", "reason": "The feed behind the desk's mini gainers list.", "owner": "Rob" }
+  ],
+  "bannedFromDeskRoutes": [
+    "@ably/*",
+    "livekit-server-sdk",
+    "stripe",
+    "@anthropic-ai/sdk",
+    "web-push",
+    "openai",
+    "node:child_process"
+  ],
+  "exceptions": []
+}
