@@ -834,10 +834,25 @@ await shot(narrow, 'tv-subscribed-note-390', { still: true });
 await narrow.goto(`${base}/tv/confirm?t=${'c'.repeat(43)}`, { waitUntil: 'domcontentloaded' });
 assert.equal(await narrow.$eval('main', (m) => m.dataset.tvConfirm), 'ready');
 assert.deepEqual(await narrow.$eval('[data-tv-confirm-button]', (b) => [b.form.getAttribute('method'), b.form.getAttribute('action'), b.form.querySelector('input[name="t"]').value.length]), ['post', '/api/tv/subscribe/confirm', 43]);
+// tv-confirm-token-analytics: the token leaves the page address before anything can report it (the
+// Google tag loads after the page is interactive), stays out once the page is fully loaded, and a
+// reload still shows the button with the same token.
+const confirmAddress = (page) => page.evaluate(() => location.pathname + location.search);
+assert.equal(await confirmAddress(narrow), '/tv/confirm', 'confirm: the token is out of the address as soon as the page is read');
+await narrow.waitForNetworkIdle({ idleTime: 500, timeout: 15000 }).catch(() => {});
+assert.equal(await confirmAddress(narrow), '/tv/confirm', 'confirm: the token stays out of the address once the page is running');
 await noSideways(narrow, '390 confirm');
 await shot(narrow, 'tv-confirm-390');
+await narrow.reload({ waitUntil: 'domcontentloaded' });
+await narrow.waitForFunction(() => document.querySelector('main')?.dataset.tvConfirm === 'ready' && !location.search);
+assert.equal(await narrow.$eval('[data-tv-confirm-button]', (b) => b.form.querySelector('input[name="t"]').value), 'c'.repeat(43), 'confirm: a reload keeps the button and its token');
+assert.equal(await narrow.evaluate(() => getComputedStyle(document.documentElement).visibility), 'visible');
 await narrow.goto(`${base}/tv/confirm?t=short`, { waitUntil: 'domcontentloaded' });
 assert.equal(await narrow.$eval('main', (m) => m.dataset.tvConfirm), 'invalid');
+assert.equal(await confirmAddress(narrow), '/tv/confirm', 'confirm: a bad token is taken out of the address too');
+await narrow.reload({ waitUntil: 'domcontentloaded' });
+await narrow.waitForNetworkIdle({ idleTime: 500, timeout: 15000 }).catch(() => {});
+assert.equal(await narrow.$eval('main', (m) => m.dataset.tvConfirm), 'invalid', 'confirm: a bad link stays bad on reload');
 // The unsubscribe page: one button (a plain form post), or "didn't work" without a good link.
 await narrow.goto(`${base}/tv/unsubscribe?t=${'u'.repeat(43)}`, { waitUntil: 'domcontentloaded' });
 assert.equal(await narrow.$eval('main', (m) => m.dataset.tvUnsubscribe), 'ready');
