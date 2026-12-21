@@ -11,7 +11,7 @@ import type { ChatAppId } from "@/lib/chatApps";
 import type { ChatRoom } from "@/lib/publicChat";
 import PublicChat, { type PublicChatProps } from "../PublicChat";
 import { useChatTheme } from "../room/useChatTheme";
-import LiveVideoCard from "./LiveVideoCard";
+const LiveVideoCard = dynamic(() => import("./LiveVideoCard"), { ssr: false });
 import publicStyles from "../PublicChat.module.css";
 import styles from "./cards.module.css";
 

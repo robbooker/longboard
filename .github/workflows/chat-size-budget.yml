@@ -1,12 +1,15 @@
 name: Chat size budget
 # ENG-HEALTH part 1. Builds this branch and main, measures the JavaScript a phone downloads for the
 # chat routes (scripts/size/route-sizes.mjs), and fails "Chat size budget" when a route grows past
-# scripts/size/chat-size-budget.json. "Chat speed check (phone)" times room taps on a production
+# scripts/size/chat-size-budget.json (/chat and /chat/quad: +5 kB over main fails unless the PR has the
+# size-ok label or a "Size note: <why>" line). "Chat speed check (phone)" times room taps on a production
 # build against the synthetic fixture and only reports. Neither is required in branch protection.
 # Only synthetic values are used; no secret is read.
 on:
   pull_request:
     branches: [main]
+    # labeled/edited re-run the check so a "size-ok" label or a "Size note:" line takes effect.
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited]
   push:
     # eng-health: lets the branch that adds these checks run them before there is a PR; harmless after merge.
     branches: [eng-health]
@@ -14,7 +17,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: chat-size-budget-${{ github.event.pull_request.number || github.ref }}
+  # Label and description edits get their own group, so they never cancel a push run (and its speed check).
+  group: chat-size-budget-${{ github.event.pull_request.number || github.ref }}-${{ contains(fromJSON('["labeled","unlabeled","edited"]'), github.event.action) && 'meta' || 'code' }}
   cancel-in-progress: true
 env:
   NEXT_TELEMETRY_DISABLED: '1'
@@ -37,11 +41,18 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Check out main beside this branch
-        if: matrix.side == 'main'
+          # Two commits deep, so the merge commit's first parent (main as this PR was merged with it) is there.
+          fetch-depth: 2
+      - name: Check out main beside this branch (pull request)
+        if: matrix.side == 'main' && github.event_name == 'pull_request'
+        # A pull request is built as GitHub's merge commit; its first parent is the main that merge used,
+        # so both sides share the same main even when main has moved since the PR was opened.
+        run: git worktree add --detach base "$(git rev-parse HEAD^1)"
+      - name: Check out main beside this branch (push or manual run)
+        if: matrix.side == 'main' && github.event_name != 'pull_request'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ github.event.pull_request.base.sha || 'main' }}
+          ref: main
           path: base
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -70,7 +81,8 @@ jobs:
   budget:
     name: Chat size budget
     needs: measure
-    if: always()
+    # A cancelled run (a newer push, label or edit replaced it) is not a failure to report.
+    if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -86,7 +98,11 @@ jobs:
           merge-multiple: true
       - name: Compare with main
         id: compare
+        env:
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
+          if [ "${{ needs.measure.result }}" = cancelled ]; then echo "The measure jobs were cancelled; nothing to compare."; exit 0; fi
           test -f sizes-branch.json || { echo "This branch did not build; see the measure job."; exit 1; }
           node scripts/size/compare.mjs sizes-main.json sizes-branch.json --md comment.md
       - name: Comment on the pull request
@@ -103,6 +119,8 @@ jobs:
           else gh api "repos/$REPO/issues/$PR/comments" -F body=@comment.md > /dev/null; fi
   speed:
     name: Chat speed check (phone)
+    # Label, description and title edits only change the size note; skip the long timing run for them.
+    if: ${{ !contains(fromJSON('["labeled","unlabeled","edited"]'), github.event.action) }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
