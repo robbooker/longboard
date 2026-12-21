@@ -29,8 +29,9 @@ import {
 import {
   CHAT_REALTIME_TOKEN_URL,
   chatRealtimeAccount,
+  chatRealtimeTokenKeeper,
   forgetChatRealtimeToken,
-  keepChatRealtimeToken,
+  forgetOtherAccountsChatRealtimeToken,
   readChatRealtimeToken,
   takeChatRealtimeEarly,
   type ChatRealtimeExpectation,
@@ -58,8 +59,8 @@ const loadAbly = () => (ablyLibrary ??= import("@ably/pubsub-device"));
  * (renewal, re-authorization, a rejected token) is always a fresh request.
  */
 type FirstToken = { stored: TokenDetails | null; request: Promise<TokenRequest | null> | null; expect: ChatRealtimeExpectation | null };
-function firstToken(): FirstToken {
-  const { expect, early } = takeChatRealtimeEarly();
+function firstToken(accountId: string | undefined): FirstToken {
+  const { expect, early } = takeChatRealtimeEarly(accountId);
   const stored = readChatRealtimeToken(expect) as TokenDetails | null;
   if (stored) {
     chatTimingRealtimeStage("token");
@@ -130,6 +131,8 @@ const caughtUpType = (row: Record<string, unknown>) =>
 export function useAblyRoomEvents(
   updates: ChatUpdateCoordinator,
   visibleRooms: RefObject<ChatRoom[]>,
+  /** #652: the signed-in account this window is for; without it no stored token is used or kept. */
+  accountId?: string,
 ): AblyRoomLink {
   const [link, setLink] = useState<AblyRoomLink>("pending");
   useEffect(() => {
@@ -251,7 +254,7 @@ export function useAblyRoomEvents(
     // request at all. A refused token (rollout off, signed out) leaves this window on its existing
     // transport. `useStored` is false for the second try after a stored token failed to connect.
     const start = async (useStored: boolean) => {
-      const first0: FirstToken = useStored ? firstToken() : { stored: null, request: requestToken(), expect: null };
+      const first0: FirstToken = useStored ? firstToken(accountId) : { stored: null, request: requestToken(), expect: null };
       const stored = first0.stored;
       // The library loads alongside the token only where a token is expected (or stored);
       // elsewhere it waits for the token, so a window without realtime never downloads it.
@@ -291,6 +294,7 @@ export function useAblyRoomEvents(
         closeOnUnload: true,
       });
       client = realtime;
+      if (stored) keeper.seen(stored.token);
       setChatTypingClient(realtime);
       // Events from a client this window has since replaced (or after unmount) are ignored.
       const active = () => !disposed && client === realtime;
@@ -298,9 +302,7 @@ export function useAblyRoomEvents(
       // #652: keep each new token for other tabs and reloads (on a page whose server named the
       // account), and drop a stored one Ably refuses.
       realtime.connection.on(["connected", "update"], () => {
-        const details = currentTokenDetails(realtime) as { token?: unknown } | null;
-        if (!active() || !keepFor || !details || (stored && details.token === stored.token)) return;
-        keepChatRealtimeToken(details, keepFor, handedAt);
+        if (active()) keeper.keep(currentTokenDetails(realtime), handedAt);
       });
       let everConnected = false;
       realtime.connection.on((change) => {
@@ -368,7 +370,9 @@ export function useAblyRoomEvents(
       if (!disposed) setLink((current) => (current === "pending" ? "off" : "down"));
     };
     // The account this window keeps tokens for: named by the page's server (none: nothing is kept).
-    const keepFor = chatRealtimeAccount();
+    // A token labelled with another account than this window's is deleted, not just ignored.
+    forgetOtherAccountsChatRealtimeToken(accountId);
+    const keeper = chatRealtimeTokenKeeper(chatRealtimeAccount(accountId), Date.now());
     void start(true).catch(failed);
     return () => {
       disposed = true;
@@ -381,6 +385,6 @@ export function useAblyRoomEvents(
       releaseChatTypingClient(client);
       client?.close();
     };
-  }, [updates, visibleRooms]);
+  }, [updates, visibleRooms, accountId]);
   return link;
 }

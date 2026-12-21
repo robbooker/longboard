@@ -19,7 +19,10 @@
 //    stretch it, and nothing ever lives past the expiry Ably gave it.
 //  - Every later token (renewal, re-authorization, a rejected token) is fetched fresh from the
 //    server, never taken from storage. A token Ably rejects is removed.
-//  - Sign-out (clearChatDeviceStore) removes it.
+//  - Sign-out (clearChatDeviceStore) and a revoked or expired session remove it, and mark the
+//    store cleared: no window that was open before then stores a token again. A token labelled
+//    with another account than the one a window mounts for is deleted.
+//  - The page's early state counts only for the account the window mounted for.
 // Token capabilities are unchanged: the server signs exactly what it did before.
 import type { ChatCapability } from "./chatTyping";
 
@@ -161,17 +164,71 @@ export function readChatRealtimeToken(expect: ChatRealtimeExpectation | null | u
   }
 }
 
-export function keepChatRealtimeToken(details: unknown, account: string | undefined, receivedAt: number, store = browserStore()) {
-  if (!account || !store) return;
-  const stored = storedChatRealtimeToken(details, account, receivedAt);
-  if (!stored) return;
+/**
+ * Device time (ms) this account's stored token was last cleared (sign-out, a revoked or expired
+ * session, another account signing in), or -Infinity. A window that started before it never
+ * stores a token again, in this tab or any other (the marker is in localStorage).
+ */
+export const CHAT_REALTIME_TOKEN_CLEARED_KEY = "longboard-chat-realtime-token-cleared-v1";
+function clearedAt(store: TokenStore): number {
   try {
-    store.setItem(CHAT_REALTIME_TOKEN_KEY, JSON.stringify(stored));
-  } catch {}
+    const value = Number(store.getItem(CHAT_REALTIME_TOKEN_CLEARED_KEY));
+    return Number.isFinite(value) && value > 0 ? value : -Infinity;
+  } catch {
+    return Infinity;
+  }
 }
 
-/** Removes the stored token: all of it, or only if it is `token` (one Ably rejected). */
-export function forgetChatRealtimeToken(token?: string, store = browserStore()) {
+export function keepChatRealtimeToken(details: unknown, account: string | undefined, receivedAt: number, store = browserStore()) {
+  if (!account || !store) return false;
+  const stored = storedChatRealtimeToken(details, account, receivedAt);
+  if (!stored) return false;
+  try {
+    store.setItem(CHAT_REALTIME_TOKEN_KEY, JSON.stringify(stored));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * One window's writer of the stored token. It stores a token only once (a later "connected" with
+ * the same token writes nothing), and never again once the account's store was cleared at or
+ * after `since` (the window's start): a window still connected after sign-out in another tab, or
+ * after its own session was revoked, cannot put the token back.
+ */
+export function chatRealtimeTokenKeeper(account: string | null | undefined, since: number, store = browserStore()) {
+  let last: string | null = null;
+  let stopped = !account || !store;
+  return {
+    keep(details: unknown, receivedAt: number) {
+      if (stopped || !store) return false;
+      if (clearedAt(store) >= since) {
+        stopped = true;
+        return false;
+      }
+      const token = (details as { token?: unknown } | null)?.token;
+      if (typeof token !== "string" || token === last) return false;
+      if (!keepChatRealtimeToken(details, account ?? undefined, receivedAt, store)) return false;
+      last = token;
+      return true;
+    },
+    /** The token this window connected with came from storage: it is not stored again. */
+    seen(token: string) {
+      last = token;
+    },
+    get stopped() {
+      return stopped;
+    },
+  };
+}
+
+/**
+ * Removes the stored token. With `token`: only if it is still that one (one Ably rejected).
+ * Without: all of it, and marks the store cleared so no window that started before now stores
+ * one again (sign-out, a revoked or expired session).
+ */
+export function forgetChatRealtimeToken(token?: string, store = browserStore(), now = Date.now()) {
   if (!store) return;
   try {
     if (token !== undefined) {
@@ -182,8 +239,31 @@ export function forgetChatRealtimeToken(token?: string, store = browserStore()) 
         held = (JSON.parse(raw) as Partial<StoredChatRealtimeToken>)?.details?.token;
       } catch {}
       if (held !== undefined && held !== token) return;
-    }
+    } else store.setItem(CHAT_REALTIME_TOKEN_CLEARED_KEY, String(now));
     store.removeItem(CHAT_REALTIME_TOKEN_KEY);
+  } catch {}
+}
+
+/**
+ * A chat view's session ended (revoked, expired, or another account answered): the stored token
+ * is cleared (and marked cleared) before the view leaves, in every chat view (#652).
+ */
+export function chatSessionEnded(leave: () => void, store = browserStore()) {
+  forgetChatRealtimeToken(undefined, store);
+  leave();
+}
+
+/** A stored token labelled with another account than `account` is deleted, not just ignored. */
+export function forgetOtherAccountsChatRealtimeToken(account: string | null | undefined, store = browserStore()) {
+  if (!account || !store) return;
+  try {
+    const raw = store.getItem(CHAT_REALTIME_TOKEN_KEY);
+    if (!raw) return;
+    let owner: unknown;
+    try {
+      owner = (JSON.parse(raw) as Partial<StoredChatRealtimeToken>)?.account;
+    } catch {}
+    if (owner !== account) store.removeItem(CHAT_REALTIME_TOKEN_KEY);
   } catch {}
 }
 
@@ -219,22 +299,27 @@ export function chatRealtimeEarlyScript(expect: ChatRealtimeExpectation) {
   return `(function(){try{var w=window,now=Date.now(),e={expect:${data},path:location.pathname,at:now},s=null;w.${CHAT_REALTIME_EARLY_GLOBAL}=e;try{s=JSON.parse(localStorage.getItem(${JSON.stringify(CHAT_REALTIME_TOKEN_KEY)})||"null")}catch(x){}if(s&&s.v===1&&s.account===e.expect.account&&s.details&&s.receivedAt<=now){var l=s.details.expires-s.details.issued;if(l>0&&l<=${CHAT_REALTIME_TOKEN_MAX_LIFE_MS}&&s.receivedAt+l-now>=${CHAT_REALTIME_TOKEN_MIN_LIFE_MS})return}var p=w.performance;e.sentAt=p.now();e.token=fetch(${JSON.stringify(CHAT_REALTIME_TOKEN_URL)},{cache:"no-store",credentials:"same-origin"}).then(function(r){e.answeredAt=p.now();return r.ok?r.json():null},function(){e.answeredAt=p.now();return null})}catch(x){}})()`;
 }
 
-/** The early script's state, if this document had it. The token request it started is handed out once. */
+/**
+ * The early script's state, if this document had it and it was for `accountId` (the account the
+ * window mounted for: a page left from another sign-in is never trusted). The token request it
+ * started is handed out once.
+ */
 export function takeChatRealtimeEarly(
+  accountId: string | null | undefined,
   view: { path: string; now: number } | null = typeof window === "undefined" ? null : { path: window.location.pathname, now: Date.now() },
 ): { expect: ChatRealtimeExpectation | null; early: ChatRealtimeEarly | null } {
-  if (!view) return { expect: null, early: null };
+  if (!view || !accountId) return { expect: null, early: null };
   const early = (window as unknown as Record<string, ChatRealtimeEarly | undefined>)[CHAT_REALTIME_EARLY_GLOBAL];
-  if (!early || !early.expect) return { expect: null, early: null };
+  if (!early || !early.expect || early.expect.account !== accountId) return { expect: null, early: null };
   const handed = { ...early };
   delete early.token;
   const current = early.path === view.path && view.now >= early.at && view.now - early.at <= CHAT_REALTIME_EXPECT_MAX_AGE_MS;
   return { expect: current ? early.expect : null, early: handed };
 }
 
-/** The account the page's server named for this document (tokens are kept only for it), or null. */
-export function chatRealtimeAccount(): string | null {
-  if (typeof window === "undefined") return null;
+/** The account tokens are kept for in this window: `accountId`, if the page's server named it too, or null. */
+export function chatRealtimeAccount(accountId: string | null | undefined): string | null {
+  if (typeof window === "undefined" || !accountId) return null;
   const early = (window as unknown as Record<string, ChatRealtimeEarly | undefined>)[CHAT_REALTIME_EARLY_GLOBAL];
-  return typeof early?.expect?.account === "string" && early.expect.account ? early.expect.account : null;
+  return early?.expect?.account === accountId ? accountId : null;
 }

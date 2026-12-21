@@ -1,9 +1,15 @@
 // #652: the stored realtime token (reuse across tabs and reloads) and the page's early token request.
+import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import {
   CHAT_REALTIME_EARLY_GLOBAL,
+  CHAT_REALTIME_TOKEN_CLEARED_KEY,
+  chatRealtimeAccount,
+  chatRealtimeTokenKeeper,
+  chatSessionEnded,
+  forgetOtherAccountsChatRealtimeToken,
   CHAT_REALTIME_EXPECT_MAX_AGE_MS,
   CHAT_REALTIME_TOKEN_KEY,
   CHAT_REALTIME_TOKEN_MIN_LIFE_MS,
@@ -134,6 +140,65 @@ describe("keeping and forgetting the stored token", () => {
     expect(other.map.size).toBe(0);
   });
 
+  it("a window stores each token once, and never again once the account's store was cleared (sign-out, revoked session)", () => {
+    const store = memory();
+    const keeper = chatRealtimeTokenKeeper("acct-1", 10_000, store);
+    expect(keeper.keep(details(), 50_000)).toBe(true);
+    // A later "connected" with the same token writes nothing, even after the entry was removed.
+    store.map.delete(CHAT_REALTIME_TOKEN_KEY);
+    expect(keeper.keep(details(), 60_000)).toBe(false);
+    expect(store.map.has(CHAT_REALTIME_TOKEN_KEY)).toBe(false);
+    // A renewed token is stored.
+    expect(keeper.keep(details({ token: "tok-2" }), 70_000)).toBe(true);
+    // Sign-out in this or another tab (same localStorage) after the window started: it stops for good.
+    forgetChatRealtimeToken(undefined, store, 80_000);
+    expect(store.map.get(CHAT_REALTIME_TOKEN_CLEARED_KEY)).toBe("80000");
+    expect(keeper.keep(details({ token: "tok-3" }), 90_000)).toBe(false);
+    expect(keeper.stopped).toBe(true);
+    expect(store.map.has(CHAT_REALTIME_TOKEN_KEY)).toBe(false);
+    // A window opened after that (signed in again) stores as usual.
+    expect(chatRealtimeTokenKeeper("acct-1", 85_000, store).keep(details({ token: "tok-4" }), 90_000)).toBe(true);
+  });
+
+  it("a window started from a stored token does not store it again, and without an account stores nothing", () => {
+    const store = memory();
+    const keeper = chatRealtimeTokenKeeper("acct-1", 10_000, store);
+    keeper.seen("tok-1");
+    expect(keeper.keep(details(), 50_000)).toBe(false);
+    expect(chatRealtimeTokenKeeper(null, 10_000, store).keep(details({ token: "x" }), 50_000)).toBe(false);
+    expect(store.map.size).toBe(0);
+  });
+
+  it("a revoked or expired session clears the stored token (and marks it cleared) before the view leaves, in every chat view", () => {
+    const store = memory();
+    keepChatRealtimeToken(details(), "acct-1", 50_000, store);
+    const order: string[] = [];
+    chatSessionEnded(() => order.push(store.map.has(CHAT_REALTIME_TOKEN_KEY) ? "left with token" : "left cleared"), store);
+    expect(order).toEqual(["left cleared"]);
+    expect(store.map.has(CHAT_REALTIME_TOKEN_CLEARED_KEY)).toBe(true);
+    // Every chat view (PublicChat, Quad, Six, Dual, popouts, Studio) gets its updates from
+    // ChatUpdatesProvider, whose two session-ended paths both go through chatSessionEnded.
+    const source = readFileSync("components/chat/ChatUpdates.tsx", "utf8");
+    expect(source.match(/chatSessionEnded\(leave\)/g)).toHaveLength(2);
+    expect(source).toContain("useAblyRoomEvents(updates, roomRef, accountId)");
+    // And sign-out everywhere clears it with the rest of the device's chat data.
+    expect(readFileSync("lib/chatDeviceStore.ts", "utf8")).toMatch(/clearChatDeviceStore\(\) \{\n[^\n]*\n\s*forgetChatRealtimeToken\(\);/);
+  });
+
+  it("deletes a token labelled with another account than the one mounting", () => {
+    const store = memory();
+    keepChatRealtimeToken(details(), "acct-2", 50_000, store);
+    forgetOtherAccountsChatRealtimeToken("acct-2", store);
+    expect(store.map.has(CHAT_REALTIME_TOKEN_KEY)).toBe(true);
+    forgetOtherAccountsChatRealtimeToken("acct-1", store);
+    expect(store.map.has(CHAT_REALTIME_TOKEN_KEY)).toBe(false);
+    // Not a sign-out: no cleared marker.
+    expect(store.map.has(CHAT_REALTIME_TOKEN_CLEARED_KEY)).toBe(false);
+    store.map.set(CHAT_REALTIME_TOKEN_KEY, "{");
+    forgetOtherAccountsChatRealtimeToken("acct-1", store);
+    expect(store.map.has(CHAT_REALTIME_TOKEN_KEY)).toBe(false);
+  });
+
   it("forgets a token Ably refused only if it is still the stored one, and everything on sign-out", () => {
     const store = memory();
     keepChatRealtimeToken(details({ token: "newer" }), "acct-1", 50_000, store);
@@ -143,7 +208,8 @@ describe("keeping and forgetting the stored token", () => {
     expect(store.map.size).toBe(0);
     keepChatRealtimeToken(details(), "acct-1", 50_000, store);
     forgetChatRealtimeToken(undefined, store);
-    expect(store.map.size).toBe(0);
+    expect(store.map.has(CHAT_REALTIME_TOKEN_KEY)).toBe(false);
+    expect(store.map.has(CHAT_REALTIME_TOKEN_CLEARED_KEY)).toBe(true);
   });
 });
 
@@ -198,23 +264,34 @@ describe("the page's early token request", () => {
 
     it("hands out its request once", () => {
       early(1000);
-      const first = takeChatRealtimeEarly({ path: "/chat", now: 2000 });
+      const first = takeChatRealtimeEarly("acct-1", { path: "/chat", now: 2000 });
       expect(first.expect).toEqual(expect1);
       expect(first.early?.token).toBeDefined();
-      expect(takeChatRealtimeEarly({ path: "/chat", now: 2000 }).early?.token).toBeUndefined();
+      expect(takeChatRealtimeEarly("acct-1", { path: "/chat", now: 2000 }).early?.token).toBeUndefined();
     });
 
     it("trusts what the server said only on that page and only for a while", () => {
       early(1000);
-      expect(takeChatRealtimeEarly({ path: "/chat/quad", now: 2000 }).expect).toBeNull();
-      expect(takeChatRealtimeEarly({ path: "/chat", now: 1000 + CHAT_REALTIME_EXPECT_MAX_AGE_MS + 1 }).expect).toBeNull();
-      expect(takeChatRealtimeEarly({ path: "/chat", now: 999 }).expect).toBeNull();
-      expect(takeChatRealtimeEarly({ path: "/chat", now: 1000 + CHAT_REALTIME_EXPECT_MAX_AGE_MS }).expect).toEqual(expect1);
+      expect(takeChatRealtimeEarly("acct-1", { path: "/chat/quad", now: 2000 }).expect).toBeNull();
+      expect(takeChatRealtimeEarly("acct-1", { path: "/chat", now: 1000 + CHAT_REALTIME_EXPECT_MAX_AGE_MS + 1 }).expect).toBeNull();
+      expect(takeChatRealtimeEarly("acct-1", { path: "/chat", now: 999 }).expect).toBeNull();
+      expect(takeChatRealtimeEarly("acct-1", { path: "/chat", now: 1000 + CHAT_REALTIME_EXPECT_MAX_AGE_MS }).expect).toEqual(expect1);
+    });
+
+    it("is trusted only for the account the window mounted for", () => {
+      early(1000);
+      expect(takeChatRealtimeEarly("acct-2", { path: "/chat", now: 2000 })).toEqual({ expect: null, early: null });
+      expect(takeChatRealtimeEarly(undefined, { path: "/chat", now: 2000 })).toEqual({ expect: null, early: null });
+      // The other account's attempt did not use up the request.
+      expect(takeChatRealtimeEarly("acct-1", { path: "/chat", now: 2000 }).early?.token).toBeDefined();
+      expect(chatRealtimeAccount("acct-1")).toBe("acct-1");
+      expect(chatRealtimeAccount("acct-2")).toBeNull();
+      expect(chatRealtimeAccount(undefined)).toBeNull();
     });
 
     it("has nothing for a page without the script", () => {
-      expect(takeChatRealtimeEarly({ path: "/chat", now: 1 })).toEqual({ expect: null, early: null });
-      expect(takeChatRealtimeEarly(null)).toEqual({ expect: null, early: null });
+      expect(takeChatRealtimeEarly("acct-1", { path: "/chat", now: 1 })).toEqual({ expect: null, early: null });
+      expect(takeChatRealtimeEarly("acct-1", null)).toEqual({ expect: null, early: null });
     });
   });
 });
