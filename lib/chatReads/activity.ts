@@ -10,7 +10,7 @@ import {
   chatBellCountsOnly,
 } from "@/lib/chatBellCounters";
 import { resolveToastPreferences, type ToastPreferences } from "@/lib/chatToasts";
-import { canAccessSuperstarShorts } from "@/lib/superstarShortsServer";
+import { canAccessSuperstarShorts } from "@/lib/superstarShortsAccess";
 import { NextRequest, NextResponse } from "next/server";
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });

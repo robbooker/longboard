@@ -5,9 +5,9 @@ import type { ChatAuthResult } from "@/lib/chatAuth";
 import { CHAT_APPS, chatAppsIn, isChatAppId } from "@/lib/chatApps";
 import { chatAppsFor } from "@/lib/chatApps.server";
 import { canUseCrossword } from "@/lib/crosswordAccess";
+import { canAccessSuperstarShorts } from "@/lib/superstarShortsAccess";
 import {
   SUPERSTAR_CACHE_TTL_MS,
-  canAccessSuperstarShorts,
   handleSuperstarGet,
   loadSuperstarShortsCached,
   readClubPicksForDayOrLatest,

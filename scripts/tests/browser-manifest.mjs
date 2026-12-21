@@ -217,6 +217,8 @@ export const TESTS = [
   { name: 'chat-header-cards' },
   // Booker Bot (the "?" helper): on for members; chat-helper-preload.mjs answers the model and records the request (synthetic key).
   { name: 'chat-helper', env: ['helper'] },
+  // Booker Bot in the Six, Quad and Dual views: the "?" in their toolbar, the same panel and stand-in model, and actions that name the card.
+  { name: 'chat-helper-multiview', env: ['helper'], preload: 'chat-helper-preload.mjs', timeout: 360 },
   { name: 'chat-jammie-admin' },
   { name: 'chat-jammie-approval' },
   { name: 'chat-jumping' },

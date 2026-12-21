@@ -23,7 +23,7 @@ export const CHAT_APPS = [
     description: "Books from Rob: read in this card, your place is saved",
   },
   {
-    // #468: your own TradeZero account. Who has it: canConnectTradeZero (lib/tradeZeroConnect.ts).
+    // #468: your own TradeZero account. Who has it: canConnectTradeZero (lib/tradingDeskAccess.ts).
     id: "trading-desk",
     label: "Trading Desk",
     initials: "TD",

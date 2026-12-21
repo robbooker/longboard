@@ -1,8 +1,8 @@
 import { canAccessChatRoom, type ChatEntitlements } from "@/lib/chatAccess";
 import { CHAT_APPS, type ChatAppId } from "@/lib/chatApps";
 import { type OwnerCheckAuth } from "@/lib/chatOwner";
-import { canAccessSuperstarShorts } from "@/lib/superstarShortsServer";
-import { canConnectTradeZero } from "@/lib/tradeZeroConnect";
+import { canAccessSuperstarShorts } from "@/lib/superstarShortsAccess";
+import { canConnectTradeZero } from "@/lib/tradingDeskAccess";
 import { canUseReader } from "@/lib/readerAccess";
 import { canUseCrossword } from "@/lib/crosswordAccess";
 import { canUseChatPages } from "@/lib/chatPages";
