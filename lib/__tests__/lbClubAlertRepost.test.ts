@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { LB_CLUB_ALERT_COPY } from "@/content/lbClubAlertCopy";
-import { lbClubAlertBody, lbClubAlertMessageId, lbClubAlertRepostOn, repostClubPickToLb } from "@/lib/lbClubAlertRepost";
+import { LB_CLUB_ALERT_TIMEOUT_MS, lbClubAlertBody, lbClubAlertMessageId, lbClubAlertRepostOn, repostClubPickToLb } from "@/lib/lbClubAlertRepost";
 import type { ClubPick } from "@/lib/stockClub";
 import { postPick } from "@/lib/stockClubServer";
 
@@ -131,6 +131,38 @@ describe("a failure in LB never reaches the club post", () => {
     expect(logged).toHaveBeenCalledTimes(1);
   });
 
+  it("a call that hangs is given up after the cap: logged as a timeout, and the club post still answers posted", async () => {
+    vi.stubEnv("LB_CLUB_ALERT_REPOST", "on");
+    vi.useFakeTimers();
+    try {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { db } = fakeDb();
+      const real = db.rpc.bind(db) as unknown as (name: string, args: Record<string, unknown>) => Promise<unknown>;
+      (db as unknown as { rpc: unknown }).rpc = (name: string, args: Record<string, unknown>) => (name === "post_chat_longboard_announcement" ? new Promise(() => {}) : real(name, args));
+      let done: unknown = null;
+      const work = postPick(db, pick()).then((result) => (done = result));
+      await vi.advanceTimersByTimeAsync(LB_CLUB_ALERT_TIMEOUT_MS - 1);
+      expect(done).toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      await work;
+      expect(done).toEqual({ posted: true, messageId: CLUB_ID });
+      expect(logged.mock.calls).toEqual([["stock-club LB repost failed: timeout"]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the cap is 5 seconds, and a post that answers in time leaves no timer behind", async () => {
+    expect(LB_CLUB_ALERT_TIMEOUT_MS).toBe(5_000);
+    vi.useFakeTimers();
+    try {
+      expect((await repostClubPickToLb(fakeDb().db, pick(), CLUB_ID, ON)).status).toBe("posted");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("on its own it answers failed and never throws", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect((await repostClubPickToLb(fakeDb({ lbThrows: true }).db, pick(), CLUB_ID, ON)).status).toBe("failed");
@@ -150,6 +182,10 @@ describe("the message", () => {
         "The rule Rob backtested on these alerts: buy after the alert, sell 30 minutes later, with a 10% stop. For education only, not a recommendation to buy or sell anything.",
       ].join("\n"),
     );
+  });
+
+  it("a ticker is put in as it is, whatever characters it has", () => {
+    expect(lbClubAlertBody(pick({ ticker: "$&$'$`" })).split("\n")[0]).toBe("Booker Stock Club #1 Stock of the Day: $$&$'$`");
   });
 
   it("a dash for every missing value, and no long dash anywhere", () => {

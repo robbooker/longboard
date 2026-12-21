@@ -40,7 +40,7 @@ export function lbClubAlertBody(pick: ClubPick): string {
   const copy = LB_CLUB_ALERT_COPY;
   const quote = { price: pick.price, changePct: pick.changePct, volume: pick.volume };
   const lines = [
-    copy.headline.replace("TICKER", pick.ticker),
+    copy.headline.replace("TICKER", () => pick.ticker),
     `${priceLabel(quote)} · ${changeLabel(quote)} ${copy.today} · ${copy.volume} ${volumeLabel(quote)}`,
     `${copy.country}: ${pick.country ?? copy.missing} · ${copy.instOwn}: ${instOwnText(pick.instOwnPct)} · ${copy.borrow}: ${pick.borrow ? borrowLabel(pick.borrow) : copy.missing}`,
   ];
@@ -52,17 +52,37 @@ export function lbClubAlertBody(pick: ClubPick): string {
 
 export type LbClubAlertResult = { status: "off" | "posted" | "duplicate" | "failed"; messageId?: string };
 
+/** The longest the LB step may hold up the club's own work (the cron, an admin's pick, the report save). */
+export const LB_CLUB_ALERT_TIMEOUT_MS = 5_000;
+
 /**
  * Posts one club pick in the LB room, once. Call it only after the club post succeeded, with that
- * post's id. Never throws.
+ * post's id. Never throws, and never takes longer than `timeoutMs`: a call that hangs is logged as
+ * a timeout and left behind (if it lands later, the id still keeps it to one post).
  */
 export async function repostClubPickToLb(
   db: SupabaseClient,
   pick: ClubPick,
   clubMessageId: string,
   env: Record<string, string | undefined> = process.env,
+  timeoutMs = LB_CLUB_ALERT_TIMEOUT_MS,
 ): Promise<LbClubAlertResult> {
   if (!lbClubAlertRepostOn(env)) return { status: "off" };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<LbClubAlertResult>((resolve) => {
+    timer = setTimeout(() => {
+      console.error("stock-club LB repost failed: timeout");
+      resolve({ status: "failed" });
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([postToLb(db, pick, clubMessageId), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function postToLb(db: SupabaseClient, pick: ClubPick, clubMessageId: string): Promise<LbClubAlertResult> {
   try {
     const messageId = lbClubAlertMessageId(clubMessageId);
     const { data, error } = await db.rpc("post_chat_longboard_announcement", {
