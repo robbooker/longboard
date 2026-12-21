@@ -11,6 +11,8 @@
 // and no /chat?page=<id> link of its own, and is only offered on Quad panes and Six cards.
 // Nothing here touches the database or the browser, so it is safe on both sides.
 
+import { CLUB_APP_ROWS } from "@/content/bscOfferCopy";
+
 export const CHAT_APPS = [
   {
     id: "reader",
@@ -55,6 +57,10 @@ export const CHAT_APPS = [
     description: "Upcoming webinars and live sessions",
     chatPageKind: "webinar-calendar",
   },
+  // Booker Stock Club apps (lib/clubApps.ts). Their names and lines: content/bscOfferCopy.ts.
+  { id: "free-willy", ...CLUB_APP_ROWS["free-willy"] },
+  { id: "project-5k", ...CLUB_APP_ROWS["project-5k"] },
+  { id: "big-trades", ...CLUB_APP_ROWS["big-trades"] },
 ] as const;
 
 export type ChatApp = (typeof CHAT_APPS)[number];

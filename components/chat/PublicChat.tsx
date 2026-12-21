@@ -128,7 +128,8 @@ import RoomQuickSwitcher, { publishDmList } from "./room/RoomQuickSwitcher";
 import type { GoLiveScheduleInput } from "@/lib/chatWebinarSchedule";
 import RoomNav from "./room/RoomNav";
 import type { ChatAppId } from "@/lib/chatApps";
-import { BALLOONS_PAGE, CROSSWORD_PAGE, FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, NEW_CHAT_PAGE, NEWS_FEED_PAGE, READER_PAGE, SUPERSTAR_PAGE, TRADING_DESK_PAGE, useChatPages, WAITING_CHAT_PAGES, type OpenChatPage } from "./hooks/useChatPages";
+import { isClubAppId } from "@/lib/clubApps";
+import { BALLOONS_PAGE, CLUB_APP_PAGES, CROSSWORD_PAGE, FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, NEW_CHAT_PAGE, NEWS_FEED_PAGE, READER_PAGE, SUPERSTAR_PAGE, TRADING_DESK_PAGE, useChatPages, WAITING_CHAT_PAGES, type OpenChatPage } from "./hooks/useChatPages";
 import ChatHeader from "./room/ChatHeader";
 import NameGate from "./room/NameGate";
 import RoomMessageList from "./room/RoomMessageList";
@@ -191,6 +192,8 @@ const TradingDesk = dynamic(() => import("./tradingDesk/TradingDesk"), { ssr: fa
 const GainerBalloons = dynamic(() => import("./balloons/GainerBalloons"), { ssr: false });
 const SuperstarShorts = dynamic(() => import("./superstar/SuperstarShorts"), { ssr: false });
 const CrosswordApp = dynamic(() => import("./crossword/CrosswordApp"), { ssr: false });
+// Booker Stock Club apps: Free Willy, The $5,000 Project, Big Trades.
+const ClubAppPage = dynamic(() => import("./clubApps/ClubAppPage"), { ssr: false });
 const ChatSuggestImprovement = dynamic(() => import("./ChatSuggestImprovement"), { ssr: false });
 // #501/#502: stage mode (a room's live video), downloaded only when someone opens it.
 const StageMode = dynamic(() => import("./stage/StageMode"), { ssr: false });
@@ -2858,14 +2861,14 @@ function PublicChatContent({
     void deliverRoomMessage(message, []);
   };
 
-  const pageTitle = pageShown ? (shownPage?.name ?? shownSuggestion?.name ?? (chatPage?.id === FAQ_CHAT_PAGE ? "FAQ" : chatPage?.id === GAINERS_TABLE_PAGE ? "Gainers Table" : chatPage?.id === NEWS_FEED_PAGE ? "News Feed" : chatPage?.id === READER_PAGE ? "Reader" : chatPage?.id === TRADING_DESK_PAGE ? "Trading Desk" : chatPage?.id === BALLOONS_PAGE ? "Gainer Balloons" : chatPage?.id === SUPERSTAR_PAGE ? "Superstar Shorts" : chatPage?.id === CROSSWORD_PAGE ? "Crossword" : chatPage?.id === NEW_CHAT_PAGE ? (canManagePages ? "Add a page" : "Suggest a page") : chatPage?.id === WAITING_CHAT_PAGES ? "Waiting for approval" : "Page")) : null;
+  const pageTitle = pageShown ? (shownPage?.name ?? shownSuggestion?.name ?? (chatPage?.id === FAQ_CHAT_PAGE ? "FAQ" : chatPage?.id === GAINERS_TABLE_PAGE ? "Gainers Table" : chatPage?.id === NEWS_FEED_PAGE ? "News Feed" : chatPage?.id === READER_PAGE ? "Reader" : chatPage?.id === TRADING_DESK_PAGE ? "Trading Desk" : chatPage?.id === BALLOONS_PAGE ? "Gainer Balloons" : chatPage?.id === SUPERSTAR_PAGE ? "Superstar Shorts" : chatPage?.id === CROSSWORD_PAGE ? "Crossword" : isClubAppId(chatPage?.id) ? (CHAT_APPS.find((app) => app.id === chatPage?.id)?.label ?? "Page") : chatPage?.id === NEW_CHAT_PAGE ? (canManagePages ? "Add a page" : "Suggest a page") : chatPage?.id === WAITING_CHAT_PAGES ? "Waiting for approval" : "Page")) : null;
   // #438: "Pop out" opens what is on screen (this room, the open DM, or the open page) in a window
   // of its own, so several chats can be popped out at once.
   const popoutPage = !pageShown || !chatPage
     ? null
     : shownPage
       ? shownPage.slug
-      : chatPage.id === FAQ_CHAT_PAGE || chatPage.id === GAINERS_TABLE_PAGE || chatPage.id === NEWS_FEED_PAGE || chatPage.id === READER_PAGE || chatPage.id === TRADING_DESK_PAGE || chatPage.id === BALLOONS_PAGE || chatPage.id === SUPERSTAR_PAGE || chatPage.id === CROSSWORD_PAGE
+      : chatPage.id === FAQ_CHAT_PAGE || chatPage.id === GAINERS_TABLE_PAGE || chatPage.id === NEWS_FEED_PAGE || chatPage.id === READER_PAGE || chatPage.id === TRADING_DESK_PAGE || chatPage.id === BALLOONS_PAGE || chatPage.id === SUPERSTAR_PAGE || chatPage.id === CROSSWORD_PAGE || isClubAppId(chatPage.id)
         ? chatPage.id
         : null;
   const popoutTarget = useMemo<ChatPopoutTarget>(
@@ -3250,6 +3253,8 @@ function PublicChatContent({
                 <SuperstarShorts />
               ) : chatPage!.id === CROSSWORD_PAGE ? (
                 <CrosswordApp />
+              ) : isClubAppId(chatPage!.id) ? (
+                <ClubAppPage key={chatPage!.id} app={chatPage!.id} />
               ) : (
                 <ChatPageView
                   key={chatPage!.id}
@@ -3911,6 +3916,13 @@ export default function PublicChat(props: PublicChatProps) {
     if (wanted === CROSSWORD_PAGE && !props.pane && !!member && !!props.apps?.includes("crossword")) {
       pageLink.current = null;
       showChatPage(CROSSWORD_PAGE);
+      return;
+    }
+    // Booker Stock Club apps: open for the members the server gave them to (the club room's rule).
+    const clubApp = CLUB_APP_PAGES.find((id) => id === wanted);
+    if (clubApp && !props.pane && !!member && !!props.apps?.includes(clubApp)) {
+      pageLink.current = null;
+      showChatPage(clubApp);
       return;
     }
     if ((wanted === GAINERS_TABLE_PAGE || wanted === NEWS_FEED_PAGE) && showGainersPages && currentRooms) {

@@ -151,7 +151,7 @@ describe("#597 IC Short Sellers get Gainers (room, Table, Balloons) and Reader â
       expect(canAccessChatRoom(access, "ic-chat")).toBe(true);
       expect(canWriteChatRoom(access, "gainers", browser)).toBe(false);
       expect(await canUseReader("acct-ic-club", access)).toBe(true);
-      expect(await chatAppsFor({ user: { id: "acct-ic-club" }, access })).toEqual(["reader", "balloons", "superstar", "crossword"]);
+      expect(await chatAppsFor({ user: { id: "acct-ic-club" }, access })).toEqual(["reader", "balloons", "superstar", "crossword", "free-willy", "project-5k"]);
     }
     expect(allowedChatRooms(icPlusClub)[0]).toBe("gainers");
     expect(allowedChatRooms(icPlusClubRoomOnly)).toEqual([
@@ -173,8 +173,10 @@ describe("#597 IC Short Sellers get Gainers (room, Table, Balloons) and Reader â
       expect(canAccessChatRoom(access, "club")).toBe(true);
       expect(canWriteChatRoom(access, "gainers", browser)).toBe(false);
       expect(await canUseReader("acct-member", access)).toBe(true);
-      // Plus the Calendar of Events: Longboard and ShortScout members have Pages.
-      expect(await chatAppsFor({ user: { id: "acct-member" }, access })).toEqual(["reader", "balloons", "superstar", "crossword", "calendar"]);
+      // Plus the Calendar of Events (Longboard and ShortScout members have Pages) and the Booker Stock Club apps (which skip the lower ShortScout tier: its apps are exactly as before them).
+      expect(await chatAppsFor({ user: { id: "acct-member" }, access })).toEqual(
+        ["reader", "balloons", "superstar", "crossword", "calendar", "free-willy", "project-5k", "big-trades"].filter((id) => !["free-willy", "project-5k", "big-trades"].includes(id) || access !== shortscoutOther),
+      );
     }
     expect(icRoomAccess(longboardBoardroom)).toBe(false);
     expect(icRoomAccess(shortscoutMastermind)).toBe(true);

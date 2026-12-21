@@ -6,6 +6,7 @@ import { TV_EPISODES, TV_SEASON, TV_SERIES, TV_SERIES_PICTURE, type TvEpisode } 
 import { attachStream, preloadStreamPlayer, type StreamHandle } from "@/components/tv/attachStream";
 import { TvFooter, TvHeader } from "@/components/tv/TvChrome";
 import { TvSubscribeBand, TvSubscribeNotice } from "@/components/tv/TvSubscribe";
+import { TvTrainingBand } from "@/components/tv/TvTraining";
 import { ChevronIcon, InfoIcon, PauseIcon, PlayIcon, SpeakerIcon, ThumbIcon } from "@/components/tv/TvIcons";
 import {
   readTvStatsResponse,
@@ -813,6 +814,8 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
             </p>
           </div>
         </section>
+
+        <TvTrainingBand />
 
         <TvSubscribeBand source={initialSlug ? "episode" : "home"} />
       </main>
