@@ -19,8 +19,12 @@ const limiter = new ChatTimingRateLimit();
 /** Until the chat_timings migration is applied, stop calling the database for a while. */
 let missingUntil = 0;
 const MISSING_TABLE = new Set(["42P01", "42883", "PGRST202", "PGRST205"]);
-const OPEN_PHASES = new Set<string>(CHAT_TIMING_OPEN_PHASES);
+/** #652: the newest metric names, the first stripped for a database without their migration. */
+const ABLY_STAGES = new Set<string>(["open_ably_token_start", "open_ably_token", "open_ably_library"]);
+const OPEN_PHASES = new Set<string>(CHAT_TIMING_OPEN_PHASES.filter((m) => !ABLY_STAGES.has(m)));
 const DELIVERY_PATHS = new Set<string>(CHAT_TIMING_DELIVERY_PATHS);
+/** Newest first: each step strips one more generation of metric names (#652, #605, #495). */
+const GENERATIONS = [ABLY_STAGES, DELIVERY_PATHS, OPEN_PHASES];
 
 const quiet = () => new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
 
@@ -48,20 +52,19 @@ export async function POST(req: NextRequest) {
   const db = createChatAdminClient();
   if (!db) return quiet();
   try {
-    const { error } = await db.rpc("record_chat_timings", { p_device: batch.device, p_rows: batch.rows });
+    let { error } = await db.rpc("record_chat_timings", { p_device: batch.device, p_rows: batch.rows });
     if (error && MISSING_TABLE.has(String(error.code))) missingUntil = Date.now() + 10 * 60_000;
-    // #495 / #605: a database without the latest metric check migration rejects the whole insert
-    // on chat_timings_metric_check (23514). Keep the rest of the batch: strip the newest metric
-    // names first (#605 delivery paths), and if the database also lacks #495, strip open phases too.
-    if (error && String(error.code) === "23514") {
-      const older = batch.rows.filter((row) => !DELIVERY_PATHS.has(row.m));
-      if (older.length && older.length < batch.rows.length) {
-        const retry = await db.rpc("record_chat_timings", { p_device: batch.device, p_rows: older });
-        if (!retry.error || String(retry.error.code) !== "23514") return quiet();
-      }
-      const oldest = older.filter((row) => !OPEN_PHASES.has(row.m));
-      if (oldest.length && oldest.length < older.length)
-        await db.rpc("record_chat_timings", { p_device: batch.device, p_rows: oldest });
+    // #495 / #605 / #652: a database without the latest metric check migration rejects the whole
+    // insert on chat_timings_metric_check (23514). Keep the rest of the batch: strip the newest
+    // metric names first (#652 Ably stages), then #605 delivery paths, then #495 open phases.
+    let rows = batch.rows;
+    for (const generation of GENERATIONS) {
+      if (!error || String(error.code) !== "23514") break;
+      const older = rows.filter((row) => !generation.has(row.m));
+      if (!older.length) break;
+      if (older.length === rows.length) continue;
+      rows = older;
+      ({ error } = await db.rpc("record_chat_timings", { p_device: batch.device, p_rows: rows }));
     }
   } catch {}
   return quiet();
