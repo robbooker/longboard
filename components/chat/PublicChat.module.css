@@ -2124,7 +2124,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   --chat-line: #d3cab7;
   --chat-text: #1b1a17;
   --chat-muted: #55504a;
-  --chat-dim: #8b8475;
+  --chat-dim: #686153;
   --chat-palm: #1c3d8f;
   --chat-palm-fill: #1c3d8f;
   --chat-on-fill: #ffffff;
