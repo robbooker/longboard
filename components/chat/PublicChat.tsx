@@ -101,6 +101,7 @@ import type { ReplyDraft } from "./ChatReplyPanel";
 import dynamic from "next/dynamic";
 import DirectInbox from "./DirectInbox";
 import PanelErrorBoundary from "./PanelErrorBoundary";
+import { DESK_FALLBACK } from "@/lib/chatPanelErrors";
 import { ChatToasts } from "./ChatToasts";
 import ChatProfileSettings from "./ChatProfileSettings";
 import ChatPushPromptSheet from "./ChatPushPrompt";
@@ -3249,7 +3250,7 @@ function PublicChatContent({
               ) : chatPage!.id === READER_PAGE ? (
                 <PanelErrorBoundary key="reader" name="Reader page"><ReaderLibrary /></PanelErrorBoundary>
               ) : chatPage!.id === TRADING_DESK_PAGE ? (
-                <PanelErrorBoundary key="trading-desk" name="Trading Desk"><TradingDesk /></PanelErrorBoundary>
+                <PanelErrorBoundary key="trading-desk" name="Trading Desk" {...DESK_FALLBACK}><TradingDesk /></PanelErrorBoundary>
               ) : chatPage!.id === BALLOONS_PAGE ? (
                 <PanelErrorBoundary key="balloons" name="Gainer Balloons page"><GainerBalloons /></PanelErrorBoundary>
               ) : chatPage!.id === SUPERSTAR_PAGE ? (

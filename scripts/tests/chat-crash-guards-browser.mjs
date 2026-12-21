@@ -10,7 +10,8 @@
 // order typed into the ticket, the DM inbox throws: the very same ticket fields are still there
 // with their values and nothing was sent to the order endpoint; then the desk itself throws: the
 // rest of the chat stays, the fallback sends nothing by itself, and Try again opens an empty
-// ticket (nothing is sent again); (c) one Quad pane throws: the other panes still work; (d) one
+// ticket (nothing is sent again). The desk throws right after an order was submitted (still on its
+// way): its fallback says the order may have gone through, and "Reopen the desk" sends no order; (c) one Quad pane throws: the other panes still work; (d) one
 // message's card throws: that message keeps its text and the rest of the room is there; (e) a
 // panel whose code cannot be downloaded offers Reload.
 //
@@ -57,6 +58,8 @@ async function answer(request) {
   if (url.pathname === '/api/chat/trading-desk') return request.respond(json(connectedDesk()));
   if (url.pathname.startsWith('/api/trading-desk/tradezero/')) {
     deskRequests.push({ path: url.pathname, method: request.method() });
+    // A placed order is left unanswered: on its way, outcome unknown, the case the desk's fallback is worded for.
+    if (url.pathname === '/api/trading-desk/tradezero/order' && request.method() === 'POST') return;
     if (url.pathname.endsWith('/routes')) return request.respond(json({ ok: true, routes: [{ routeName: 'SMART', orderTypes: ['Market', 'Limit'], securityTypes: ['Stock'], timesInForce: ['Day', 'Day_Plus'] }] }));
     if (url.pathname.endsWith('/locates/inventory')) return request.respond(json({ ok: true, inventory: [], totalLocateCosts: null }));
     return request.respond(json({ ok: false, error: 'unexpected_trade_request' }, 500));
@@ -159,11 +162,22 @@ try {
   assert.equal((await ticket()).shares, '2500');
   await shot('desk-ticket-kept-dm-inbox-crashed-1440', fallback('DM inbox'));
 
-  step('(b) the Trading Desk itself throws: the chat stays, and nothing is sent or sent again');
+  step('(b) the Trading Desk throws right after an order is submitted: its own wording, and nothing is sent again');
+  await page.click('[data-ticket-review-btn]');
+  await page.waitForSelector('[data-ticket-place]:not([disabled])', { visible: true, timeout: WAIT });
+  await page.click('[data-ticket-place]');
+  // The order is on its way and has not been answered (the test never answers it).
+  { const end = Date.now() + WAIT; while (!orderRequests().length) { if (Date.now() > end) throw new Error('the order request was never sent'); await pause(25); } }
+  assert.deepEqual(orderRequests(), [{ path: '/api/trading-desk/tradezero/order', method: 'POST' }], 'one order request, in flight');
   const before = deskRequests.length;
   await fault('Trading Desk');
   await page.waitForSelector(fallback('Trading Desk'), { visible: true, timeout: WAIT });
   assert.equal(await page.$('[data-ticket-symbol]'), null);
+  assert.deepEqual(await page.$$eval(`${fallback('Trading Desk')} p`, (ps) => ps.map((p) => p.textContent)), [
+    'The Trading Desk had a problem.',
+    'If you just placed an order or accepted a locate, it may have gone through. Check your open orders before placing it again.',
+  ], 'the desk says an order may have gone through');
+  assert.deepEqual(await page.$$eval(`${fallback('Trading Desk')} button`, (bs) => bs.map((b) => b.textContent.trim())), ['Reopen the desk'], 'no "Try again" on the desk');
   assert.equal(await visible(`${NAV} a[href*="room="]`), true, 'the room list is still there');
   assert.ok(await page.$(`${NAV} ${fallback('DM inbox')}`), "the DM inbox's own fallback is untouched");
   await pause(1500);
@@ -171,16 +185,18 @@ try {
   await shot('desk-crashed-1440');
   await page.click(`${fallback('Trading Desk')} [data-panel-error-retry]`);
   await page.waitForSelector('[data-ticket-symbol]', { visible: true, timeout: WAIT });
-  assert.equal((await ticket()).symbol, '', 'Try again opens an empty ticket');
-  await pause(500);
-  assert.deepEqual(orderRequests(), [], 'still nothing sent to the order endpoint');
-  assert.deepEqual(deskActions(), [], 'Try again only reads');
+  assert.equal((await ticket()).symbol, '', 'Reopen the desk opens an empty ticket');
+  assert.equal(await page.$('[data-ticket-review]'), null, 'and no order confirmation');
+  await pause(1000);
+  assert.equal(orderRequests().length, 1, 'Reopen the desk sends no order request (the one in flight is the only one ever sent)');
+  assert.deepEqual(deskActions().map((r) => r.path.split('/').pop()), ['order'], 'Reopen the desk only reads');
 
   step('(e) a panel whose code cannot be downloaded offers Reload');
   blockChunk = /ChatFaqPage/;
   await page.goto(`${base}/chat?page=faq`);
   await page.waitForSelector(`${fallback('FAQ page')}[data-panel-error-kind="load"]`, { visible: true, timeout: 90000 * scale });
   assert.equal(await page.$eval(`${fallback('FAQ page')} p`, (e) => e.textContent), 'This panel could not load.');
+  assert.equal(await page.$eval(`${fallback('FAQ page')} [data-panel-error-reload]`, (e) => e.textContent.trim()), 'Reload the page');
   assert.ok(await page.$(`${fallback('FAQ page')} [data-panel-error-reload]`));
   assert.equal(await page.$(`${fallback('FAQ page')} [data-panel-error-retry]`), null);
   assert.equal(await visible(`${NAV} a[href*="room="]`), true, 'the room list is still there');
@@ -205,13 +221,18 @@ try {
   assert.equal(await page.$('[data-panel-error]'), null);
 
   if (shots) {
-    step('picture at 390');
+    step('pictures at 390');
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     await page.goto(`${base}/chat/quad`);
     await page.waitForSelector('section[aria-label^="Pane "] textarea[aria-label^="Message "]', { visible: true, timeout: 90000 * scale });
     await fault('Quad pane 1');
     await page.waitForSelector(fallback('Quad pane 1'), { visible: true, timeout: WAIT });
     await shot('quad-pane-crashed-390');
+    await page.goto(`${base}/chat?page=trading-desk`);
+    await page.waitForSelector('[data-ticket-symbol]', { visible: true, timeout: 90000 * scale });
+    await fault('Trading Desk');
+    await page.waitForSelector(fallback('Trading Desk'), { visible: true, timeout: WAIT });
+    await shot('desk-crashed-390');
   }
   console.log('chat-crash-guards: all checks passed');
 } finally {

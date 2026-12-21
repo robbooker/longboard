@@ -24,6 +24,12 @@ export type PanelErrorBoundaryProps = {
   variant?: "panel" | "inline" | "floating";
   /** What the line calls it: "This panel had a problem." */
   label?: string;
+  /** A second sentence under the line (the Trading Desk: check your open orders first). */
+  note?: string;
+  /** The retry button's words when "Try again" would mislead ("Reopen the desk"). */
+  retryLabel?: string;
+  /** Said beside "Reload the page" where a reload costs something (other panes lose what was typed). */
+  reloadNote?: string;
   /** Drawn above the line (a message's plain text when its card failed). */
   fallbackContent?: ReactNode;
   /** Extra class for the fallback, so it can take the failed panel's place in a layout. */
@@ -32,7 +38,10 @@ export type PanelErrorBoundaryProps = {
   fallbackHost?: Element | null;
   /** Shows a Close button (a panel the member must be able to leave). */
   onDismiss?: () => void;
-  /** When this changes after a failure, the children are mounted again (Booker Bot: opened or closed). */
+  /**
+   * When this changes after a failure is on screen, the children are mounted again (Booker Bot:
+   * opened or closed). A change in the very render that failed does not count: no retry by itself.
+   */
   resetKey?: unknown;
   /** Called once per failure, after the fallback is up. Must not start a request. */
   onError?: () => void;
@@ -46,6 +55,14 @@ type State = { error: unknown; failed: boolean; attempt: number; hidden: boolean
 // the test harness's synthetic Supabase key; both are fixed at build time, so a production build
 // drops the probe and its listener entirely (the "Chat size budget" workflow fails a build whose
 // files still carry the event's name; lib/__tests__/chatPanelErrorBoundary.test.ts has the rest).
+/** The harness's synthetic key. Read with care: a test bundle may define no `process` at all. */
+function onTestHarness(): boolean {
+  try {
+    return process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY === "test-anon";
+  } catch {
+    return false;
+  }
+}
 function PanelFaultProbe({ name, detail }: { name: string; detail?: string }) {
   const [fault, setFault] = useState<string | null>(null);
   useEffect(() => {
@@ -79,8 +96,11 @@ export default class PanelErrorBoundary extends Component<PanelErrorBoundaryProp
     } catch {}
   }
 
-  componentDidUpdate(previous: PanelErrorBoundaryProps): void {
-    if (this.state.failed && previous.resetKey !== this.props.resetKey) this.retry();
+  componentDidUpdate(previous: PanelErrorBoundaryProps, previousState: State): void {
+    // Only a failure that was already on screen: when the children fail in the same render that
+    // changed resetKey (Booker Bot crashing as it opens), mounting them again would be an
+    // automatic retry.
+    if (this.state.failed && previousState.failed && previous.resetKey !== this.props.resetKey) this.retry();
   }
 
   retry = () => this.setState((state) => ({ error: null, failed: false, hidden: false, attempt: state.attempt + 1 }));
@@ -91,11 +111,11 @@ export default class PanelErrorBoundary extends Component<PanelErrorBoundaryProp
   };
 
   render() {
-    const { name, detail, children, variant = "panel", label = "This panel", fallbackContent, className, fallbackHost, onDismiss } = this.props;
+    const { name, detail, children, variant = "panel", label = "This panel", note, retryLabel = "Try again", reloadNote, fallbackContent, className, fallbackHost, onDismiss } = this.props;
     if (!this.state.failed) {
       return (
         <Fragment key={this.state.attempt}>
-          {process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY === "test-anon" ? (
+          {process.env.NODE_ENV !== "production" && onTestHarness() ? (
             <PanelFaultProbe name={name} detail={detail} />
           ) : null}
           {children}
@@ -114,14 +134,16 @@ export default class PanelErrorBoundary extends Component<PanelErrorBoundaryProp
       >
         {fallbackContent}
         <p className={styles.line}>{chunk ? `${label} could not load.` : `${label} had a problem.`}</p>
+        {note && <p className={styles.note}>{note}</p>}
+        {chunk && reloadNote && <p className={styles.note}>{reloadNote}</p>}
         <span className={styles.actions}>
           {chunk ? (
             <button type="button" onClick={this.reload} data-panel-error-reload>
-              Reload
+              Reload the page
             </button>
           ) : (
             <button type="button" onClick={this.retry} data-panel-error-retry>
-              Try again
+              {retryLabel}
             </button>
           )}
           {(onDismiss || variant === "floating") && (

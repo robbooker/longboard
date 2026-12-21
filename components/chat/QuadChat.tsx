@@ -17,6 +17,7 @@ import ChatRadio from "./ChatRadio";
 import StageWatchLive from "./StageWatchLive";
 import { APP_COMPONENTS } from "./cards/cardComponents";
 import PanelErrorBoundary from "./PanelErrorBoundary";
+import { DESK_FALLBACK, OTHER_PANES_RELOAD_NOTE } from "@/lib/chatPanelErrors";
 import { useChatTheme } from "./room/useChatTheme";
 import { chooseDualView } from "@/lib/chatDualView";
 import { CHAT_PHONE_QUERY } from "@/lib/chatPhoneNav";
@@ -370,7 +371,13 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                   </button>
                 </header>
                 <div className={styles.body}>
-                  <PanelErrorBoundary key={key || "empty"} name={`Quad pane ${index + 1}`} detail={key || undefined}>
+                  <PanelErrorBoundary
+                    key={key || "empty"}
+                    name={`Quad pane ${index + 1}`}
+                    detail={key || undefined}
+                    reloadNote={OTHER_PANES_RELOAD_NOTE}
+                    {...(choice?.app === "trading-desk" ? DESK_FALLBACK : null)}
+                  >
                   {choice?.app ? (
                     (() => {
                       const App = APP_COMPONENTS[choice.app];

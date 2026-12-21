@@ -44,3 +44,16 @@ export function reportPanelError(
     return false;
   }
 }
+
+/**
+ * The Trading Desk's fallback. "This panel had a problem. Try again" reads as "the order failed,
+ * send it again"; an order or locate already on its way may still have gone through.
+ */
+export const DESK_FALLBACK = {
+  label: "The Trading Desk",
+  note: "If you just placed an order or accepted a locate, it may have gone through. Check your open orders before placing it again.",
+  retryLabel: "Reopen the desk",
+} as const;
+
+/** Quad and Six: reloading the page for one pane's sake costs the others what was typed in them. */
+export const OTHER_PANES_RELOAD_NOTE = "Reloading clears anything typed in your other panes.";

@@ -6,7 +6,7 @@ import { createElement, isValidElement, type ReactElement, type ReactNode } from
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import PanelErrorBoundary, { type PanelErrorBoundaryProps } from "@/components/chat/PanelErrorBoundary";
-import { PANEL_FAULT_EVENT, isChunkLoadError, panelFaultMatches, reportPanelError } from "@/lib/chatPanelErrors";
+import { DESK_FALLBACK, OTHER_PANES_RELOAD_NOTE, PANEL_FAULT_EVENT, isChunkLoadError, panelFaultMatches, reportPanelError } from "@/lib/chatPanelErrors";
 
 type Driven = PanelErrorBoundary & { html: () => string; fail: (error: unknown) => void };
 
@@ -95,12 +95,47 @@ describe("PanelErrorBoundary", () => {
     const html = b.html();
     expect(html).toContain("Booker Bot could not load.");
     expect(html).toContain("data-panel-error-reload");
+    expect(html).toContain(">Reload the page</button>");
+    // Only Quad and Six say what a reload costs.
+    expect(html).not.toContain(OTHER_PANES_RELOAD_NOTE);
     expect(html).toContain('data-panel-error-kind="load"');
     expect(html).not.toContain("Try again");
     const reload = vi.fn();
     vi.stubGlobal("window", { location: { reload } });
     b.reload();
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("says what a reload costs where there are other panes, and only beside Reload", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const pane = boundary({ name: "Quad pane 2", reloadNote: OTHER_PANES_RELOAD_NOTE });
+    pane.fail(new Error("Loading chunk 77 failed."));
+    expect(pane.html()).toContain("Reloading clears anything typed in your other panes.");
+    const crashed = boundary({ name: "Quad pane 2", reloadNote: OTHER_PANES_RELOAD_NOTE });
+    crashed.fail(new Error("boom"));
+    expect(crashed.html()).not.toContain(OTHER_PANES_RELOAD_NOTE);
+  });
+
+  it("the Trading Desk's fallback never reads as 'the order failed, send it again'", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const desk = boundary({ name: "Trading Desk", ...DESK_FALLBACK });
+    desk.fail(new Error("boom"));
+    const html = desk.html();
+    expect(html).toContain("The Trading Desk had a problem.");
+    expect(html).toContain("If you just placed an order or accepted a locate, it may have gone through. Check your open orders before placing it again.");
+    expect(html).toContain(">Reopen the desk</button>");
+    expect(html).not.toContain("Try again");
+    // The same warning when the desk's code could not be downloaded.
+    const missing = boundary({ name: "Trading Desk", ...DESK_FALLBACK });
+    missing.fail(Object.assign(new Error("x"), { name: "ChunkLoadError" }));
+    expect(missing.html()).toContain("The Trading Desk could not load.");
+    expect(missing.html()).toContain("it may have gone through");
+    // No fallback anywhere claims that nothing was sent.
+    for (const file of ["../../components/chat/PanelErrorBoundary.tsx", "../chatPanelErrors.ts", "../../app/chat/error.tsx", "../../app/global-error.tsx"]) {
+      const text = readFileSync(new URL(file, import.meta.url), "utf8").replace(/^\s*\/\/.*$/gm, "");
+      expect(text).not.toMatch(/nothing was sent|nothing was (sent or )?changed|was not sent/i);
+    }
+    expect(readFileSync(new URL("../../app/chat/error.tsx", import.meta.url), "utf8")).toContain("check your open orders in TradeZero before doing it again");
   });
 
   it("a reporting or onError failure never escapes the boundary", () => {
@@ -122,8 +157,33 @@ describe("PanelErrorBoundary", () => {
     b.hide();
     expect(b.render()).toBeNull();
     expect(onDismiss).toHaveBeenCalledTimes(1);
-    b.componentDidUpdate({ ...b.props, resetKey: false });
+    b.componentDidUpdate({ ...b.props, resetKey: false }, { ...b.state });
     expect(b.state).toMatchObject({ failed: false, hidden: false, attempt: 1 });
+  });
+
+  it("Booker Bot crashing in the very render that opens it is caught once and reported once (no retry by itself)", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onError = vi.fn();
+    // Closed and fine; then opened (resetKey false -> true) and its children throw in that render.
+    const b = boundary({ name: "Booker Bot", label: "Booker Bot", variant: "floating", resetKey: true, onError });
+    const before = { ...b.state };
+    const error = new Error("crashed while opening");
+    b.setState(PanelErrorBoundary.getDerivedStateFromError(error) as typeof b.state);
+    // React's order in that commit: componentDidUpdate (previous props and state), then componentDidCatch.
+    b.componentDidUpdate({ ...b.props, resetKey: false }, before);
+    b.componentDidCatch(error, { componentStack: "" });
+    expect(b.state).toMatchObject({ failed: true, attempt: 0 });
+    expect(b.html()).toContain("Booker Bot had a problem.");
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledTimes(1);
+    // An update that changes nothing keeps the fallback; closing it later mounts the children again.
+    b.componentDidUpdate({ ...b.props }, { ...b.state });
+    expect(b.state.failed).toBe(true);
+    const failed = { ...b.state };
+    (b as { props: PanelErrorBoundaryProps }).props = { ...b.props, resetKey: false };
+    b.componentDidUpdate({ ...b.props, resetKey: true }, failed);
+    expect(b.state).toMatchObject({ failed: false, attempt: 1 });
+    expect(log).toHaveBeenCalledTimes(1);
   });
 
   it("draws nothing itself when its fallback host is not there yet", () => {
@@ -151,7 +211,10 @@ describe("the test-only fault switch", () => {
   it("is written so a production build can drop it: one build-time condition guards the only use", () => {
     const source = readFileSync(new URL("../../components/chat/PanelErrorBoundary.tsx", import.meta.url), "utf8");
     expect(source.match(/<PanelFaultProbe\b/g)).toHaveLength(1);
-    expect(source).toMatch(/process\.env\.NODE_ENV !== "production" && process\.env\.NEXT_PUBLIC_SUPABASE_ANON_KEY === "test-anon" \? \(\s*<PanelFaultProbe\b/);
+    expect(source).toMatch(/process\.env\.NODE_ENV !== "production" && onTestHarness\(\) \? \(\s*<PanelFaultProbe\b/);
+    // The key is read where a bundle with no `process` cannot break the page (chat-membership-badges).
+    expect(source).toMatch(/try \{\s*return process\.env\.NEXT_PUBLIC_SUPABASE_ANON_KEY === "test-anon";\s*\} catch \{\s*return false;/);
+    expect(source.match(/process\.env\.NEXT_PUBLIC_SUPABASE_ANON_KEY/g)).toHaveLength(1);
     // No query string or storage flag can turn it on.
     expect(source).not.toMatch(/localStorage|sessionStorage|location\.search|URLSearchParams/);
     expect(PANEL_FAULT_EVENT).toBe("chat-panel-fault");
