@@ -269,7 +269,8 @@ describe("reading imports", () => {
   });
 });
 
-describe("the real repo", () => {
+// Reading the whole repo took 3.5 s on a CI runner, close to the 5 s default limit per test.
+describe("the real repo", { timeout: 30_000 }, () => {
   const root = process.cwd();
   const rules = JSON.parse(readFileSync(resolve(root, "scripts/desk-wall/rules.json"), "utf8"));
 

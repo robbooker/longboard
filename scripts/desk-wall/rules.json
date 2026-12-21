@@ -3,8 +3,8 @@
   "scan": ["app", "components", "lib", "middleware.ts"],
   "ignore": ["**/__tests__/**", "**/*.test.*"],
   "deskFiles": [
-    "lib/tradingDesk*.ts",
-    "lib/tradeZero*.ts",
+    "lib/tradingDesk**",
+    "lib/tradeZero**",
     "components/chat/tradingDesk/**",
     "app/api/trading-desk/**",
     "app/api/chat/trading-desk/**"
