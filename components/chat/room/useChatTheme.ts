@@ -15,6 +15,9 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ChatIconName } from "../ChatIcon";
 // #420: the colour combinations' colours. Loaded here so every themed surface has them.
 import "../chatPalettes.css";
+// Paper Mono's font: only its @font-face rule is loaded here, so every themed surface can draw the
+// theme; the font file itself downloads only when that theme is on screen.
+import "../chatPaperFont.css";
 
 export const CHAT_THEMES: Array<{ value: ChatTheme; label: string; icon: ChatIconName }> = [
   { value: "dark", label: "Dark", icon: "moon" },
@@ -23,6 +26,8 @@ export const CHAT_THEMES: Array<{ value: ChatTheme; label: string; icon: ChatIco
   { value: "terminal", label: "Terminal", icon: "terminal" },
   // #464: Terminal on warm salmon paper, for daylight.
   { value: "paper-terminal", label: "Paper Terminal", icon: "terminal" },
+  // Off-white paper and ink, set in the Paper Mono font.
+  { value: "paper-mono", label: "Paper Mono", icon: "terminal" },
 ];
 
 function saved(key: string): string | null {

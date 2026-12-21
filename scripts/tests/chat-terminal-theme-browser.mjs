@@ -15,9 +15,14 @@
 //    shapes on light salmon paper (key text WCAG AA on it), saves it to the account, device and cookie,
 //    and it survives a reload (the server draws it on the first paint); the Gainers Table and a phone
 //    render in it with no sideways scroll.
+//  - Paper Mono: listed last; its font file is not downloaded in any other theme, and is once it is
+//    picked; the chat is then in the Paper Mono family on light paper with dark ink (text at least 7:1,
+//    labels, links and errors at least 4.5:1), saved to the account, device and cookie; the server draws
+//    it on the first paint; the Gainers Table and a phone render in it with no sideways scroll.
 // CHAT_SHOT_DIR saves t378-before-desktop.png (Dark), t378-picker.png, t378-desktop.png,
 // t378-desktop-gainers.png and t378-phone.png, and t464-picker.png, t464-desktop.png,
-// t464-desktop-gainers.png and t464-phone.png (Paper Terminal).
+// t464-desktop-gainers.png and t464-phone.png (Paper Terminal), and paper-mono-picker.png,
+// paper-mono-desktop.png, paper-mono-gainers.png and paper-mono-phone.png (Paper Mono).
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import puppeteer from 'puppeteer';
@@ -87,7 +92,7 @@ try{
   await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.checkVisibility()&&b.textContent.trim()==='Themes and colours').click());
   await page.waitForSelector('dialog[open] [role="group"][aria-label="Chat theme"] button',{visible:true,timeout:60000});
   const options=await page.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.map(b=>b.textContent.trim()));
-  assert.deepEqual(options,['Dark','Light','Blade Runner','Terminal','Paper Terminal'],'every member can pick Terminal');
+  assert.deepEqual(options,['Dark','Light','Blade Runner','Terminal','Paper Terminal','Paper Mono'],'every member can pick Terminal');
   const savedToAccount=page.waitForResponse(r=>r.url().endsWith('/api/chat/theme')&&r.request().method()==='POST',{timeout:15000});
   await page.click('dialog[open] button[data-look="terminal"]');
   // #407: the choice is saved to the account (shortly after, without holding up the screen).
@@ -267,6 +272,105 @@ try{
   await page.goto(`${base}/chat?page=gainers-table`,{waitUntil:'domcontentloaded'});
   await page.waitForSelector('[data-gainers-row]',{visible:true,timeout:60000});
   assert.equal(await theme(page),'paper-terminal');
+  assert.ok((await overflow(page))<=0,'gainers-table: no sideways scroll on a phone');
+  assert.deepEqual(errors,[]);
+  await context.close();
+ }
+ // Paper Mono: a computer, starting in Paper Terminal (the account's theme from above).
+ {
+  const context=await browser.createBrowserContext(),page=await context.newPage(),errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  // Every font file the page downloads, by address.
+  const fontFiles=[];page.on('response',r=>{if(r.request().resourceType()==='font')fontFiles.push(new URL(r.url()).pathname);});
+  const paperFiles=()=>fontFiles.filter(f=>/PaperMono/i.test(f));
+  const PAPER=/^"Paper Mono", ui-monospace/;
+  await page.setViewport(desktop);
+  await context.setCookie({name:'longboard-chat-theme',value:'paper-terminal',domain:'localhost',path:'/'});
+  await page.evaluateOnNewDocument(()=>{try{if(!sessionStorage.getItem('tpm'))localStorage.setItem('longboard-public-chat-theme-v1','paper-terminal');sessionStorage.setItem('tpm','1');}catch{}});
+  await signIn(page,base,'alice@example.test',{next:'/chat?room=main'});
+  await page.waitForFunction(()=>document.querySelector('main[data-theme]')?.dataset.theme==='paper-terminal',{timeout:30000});
+  await page.waitForFunction(()=>{const b=document.querySelector('header[data-dm] button[aria-label^="Chat settings"]');return b&&Object.keys(b).some(k=>k.startsWith('__reactProps$'));},{timeout:60000});
+  await page.click('header[data-dm] button[aria-label^="Chat settings"]');
+  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.checkVisibility()&&b.textContent.trim()==='Themes and colours'),{timeout:30000});
+  await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.checkVisibility()&&b.textContent.trim()==='Themes and colours').click());
+  await page.waitForSelector('dialog[open] button[data-look="paper-mono"]',{visible:true,timeout:60000});
+  assert.equal(await page.$eval('dialog[open] button[data-look="paper-mono"]',b=>b.textContent.trim()),'Paper Mono');
+  // Not picked yet: the page knows the font (its @font-face rule) but has not downloaded the file,
+  // even with the picker and its Paper Mono swatch on screen.
+  await page.evaluate(()=>document.fonts.ready);await sleep(1000);
+  assert.deepEqual(paperFiles(),[],'no Paper Mono file is downloaded in another theme');
+  assert.equal(await page.evaluate(()=>[...document.fonts].filter(f=>/Paper Mono/.test(f.family)).map(f=>f.status).join()),'unloaded','the font is declared but not loaded');
+  assert.doesNotMatch(await page.$eval('textarea[aria-label^="Message "]',e=>getComputedStyle(e).fontFamily),/Paper Mono/);
+  const savedToAccount=page.waitForResponse(r=>r.url().endsWith('/api/chat/theme')&&r.request().method()==='POST',{timeout:15000});
+  await page.click('dialog[open] button[data-look="paper-mono"]');
+  await page.waitForFunction(()=>document.querySelector('main[data-theme]').dataset.theme==='paper-mono');
+  assert.equal((await savedToAccount).status(),200,'the account takes Paper Mono (migration 20270127120000)');
+  assert.deepEqual((await sql("select p.theme from public.chat_activity_preferences p join public.profiles u on u.id=p.account_id where u.email='alice@example.test'")),[{theme:'paper-mono'}]);
+  assert.deepEqual(await page.$$eval('dialog[open] [data-look][aria-pressed="true"]',bs=>bs.map(b=>b.dataset.look)),['paper-mono']);
+  assert.match(await page.$eval('dialog[open] button[data-look="paper-mono"]',b=>getComputedStyle(b).fontFamily),PAPER,'the picker follows Paper Mono');
+  // Picked: now the file is downloaded (once), and the text is drawn in it.
+  await page.waitForFunction(()=>[...document.fonts].some(f=>/Paper Mono/.test(f.family)&&f.status==='loaded'),{timeout:30000});
+  assert.equal(paperFiles().length,1,`one Paper Mono file after picking it (${paperFiles()})`);
+  assert.ok(await page.evaluate(()=>document.fonts.check('400 14px "Paper Mono"')),'Paper Mono is ready to draw');
+  await sleep(500);await shot(page,'paper-mono-picker.png');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('longboard-public-chat-theme-v1')),'paper-mono');
+  assert.ok((await context.cookies(`${base}/chat`)).some(c=>c.name==='longboard-chat-theme'&&c.value==='paper-mono'),'cookie for the first paint');
+  await page.keyboard.press('Escape');await page.waitForSelector('dialog[open]',{hidden:true});
+  const paperMonoLook=async()=>{
+   const f=await fonts(page);
+   for(const [where,family] of Object.entries(f))assert.match(family??'',PAPER,`Paper Mono ${where}: ${family}`);
+   const paper=await page.evaluate(()=>{const lum=c=>{const [r,g,b]=c.match(/[\d.]+/g).slice(0,3).map(Number).map(x=>{x/=255;return x<=0.03928?x/12.92:((x+0.055)/1.055)**2.4;});return 0.2126*r+0.7152*g+0.0722*b;};
+    const shell=document.querySelector('main[data-theme] [class*="shell"]'),article=[...document.querySelectorAll('main[data-theme] article')].find(x=>x.checkVisibility());
+    return {panel:lum(getComputedStyle(document.querySelector('main[data-theme]')).getPropertyValue('--chat-panel').trim().replace(/^#(..)(..)(..)$/,(m,r,g,b)=>`rgb(${parseInt(r,16)},${parseInt(g,16)},${parseInt(b,16)})`)),
+     text:article?lum(getComputedStyle(article).color):null,shell:parseFloat(getComputedStyle(shell).borderTopLeftRadius),shadow:getComputedStyle(shell).boxShadow};});
+   assert.ok(paper.panel>0.8,`light paper ${JSON.stringify(paper)}`);
+   assert.ok(paper.text!==null&&paper.text<0.05,`dark ink ${JSON.stringify(paper)}`);
+   assert.ok(paper.shell<=3,`square-ish corners ${JSON.stringify(paper)}`);
+   assert.equal(paper.shadow,'none','a ruled edge, no shadow');
+   const c=await contrast(page);
+   assert.ok(c['--chat-text']>=7,`Paper Mono text ${c['--chat-text'].toFixed(2)}:1 on the panel`);
+   for(const [name,ratio] of Object.entries(c))assert.ok(ratio>=4.5,`Paper Mono ${name} ${ratio.toFixed(2)}:1 on the panel`);
+   assert.ok((await overflow(page))<=0,'no sideways scroll');
+  };
+  await paperMonoLook();
+  await sleep(600);await shot(page,'paper-mono-desktop.png');
+  // It survives a reload: the server draws it on the first paint, and the page keeps it.
+  await context.deleteCookie(...(await context.cookies()).filter(c=>c.name==='longboard-chat-theme'&&c.path==='/'));
+  assert.deepEqual((await context.cookies(`${base}/chat`)).filter(c=>c.name==='longboard-chat-theme').map(c=>c.value),['paper-mono']);
+  const firstPaint=page.waitForResponse(r=>new URL(r.url()).pathname==='/chat'&&r.request().resourceType()==='document',{timeout:60000});
+  await page.reload({waitUntil:'domcontentloaded'});
+  assert.match(await (await firstPaint).text(),/<main[^>]*data-theme="paper-mono"/,'the server draws Paper Mono on the first paint');
+  await page.waitForFunction(()=>{const e=[...document.querySelectorAll('main[data-theme] article')].find(x=>x.checkVisibility());return !!e;},{timeout:60000});
+  await sleep(1500);
+  assert.equal(await theme(page),'paper-mono','still Paper Mono after the reload');
+  await paperMonoLook();
+  // The Gainers Table in Paper Mono: fixed-width figures, spaced capital headings.
+  await openPage(page,'data-chat-gainers-table');
+  await page.waitForSelector('[data-gainers-row]',{visible:true,timeout:30000});
+  assert.match(await page.$eval('[data-gainers-table] thead th',th=>getComputedStyle(th).fontFamily),PAPER);
+  assert.equal(await page.$eval('[data-gainers-table] thead th',th=>getComputedStyle(th).textTransform),'uppercase');
+  assert.ok((await overflow(page))<=0);
+  await sleep(500);await shot(page,'paper-mono-gainers.png');
+  assert.deepEqual(errors,[]);
+  await context.close();
+ }
+ // Paper Mono on a phone, already picked.
+ {
+  const context=await browser.createBrowserContext(),page=await context.newPage(),errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.setViewport(phone);
+  await context.setCookie({name:'longboard-chat-theme',value:'paper-mono',domain:'localhost',path:'/'});
+  await page.evaluateOnNewDocument(()=>{try{localStorage.setItem('longboard-public-chat-theme-v1','paper-mono');}catch{}});
+  await signIn(page,base,'alice@example.test',{next:'/chat?room=main'});
+  assert.equal(await theme(page),'paper-mono');
+  await page.waitForFunction(()=>{const e=[...document.querySelectorAll('main[data-theme] article')].find(x=>x.checkVisibility());return !!e;},{timeout:30000});
+  const f=await fonts(page);
+  for(const where of ['page','message','composer'])assert.match(f[where]??'',/^"Paper Mono", ui-monospace/,`phone ${where}: ${f[where]}`);
+  assert.ok((await overflow(page))<=0,'room: no sideways scroll on a phone');
+  await sleep(600);await shot(page,'paper-mono-phone.png');
+  await page.goto(`${base}/chat?page=gainers-table`,{waitUntil:'domcontentloaded'});
+  await page.waitForSelector('[data-gainers-row]',{visible:true,timeout:60000});
+  assert.equal(await theme(page),'paper-mono');
   assert.ok((await overflow(page))<=0,'gainers-table: no sideways scroll on a phone');
   assert.deepEqual(errors,[]);
   await context.close();

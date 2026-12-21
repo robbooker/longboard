@@ -72,6 +72,49 @@ describe("Paper Terminal (#464)", () => {
   });
 });
 
+// Paper Mono: paper and ink in the Paper Mono font.
+describe("Paper Mono", () => {
+  it("is a theme of its own, from storage and from the cookie", () => {
+    expect(parseChatTheme("paper-mono")).toBe("paper-mono");
+    expect(resolveChatTheme("paper-mono", false)).toBe("paper-mono");
+    for (const value of ["Paper-Mono", "paper mono", "paper-mono;path=/", "papermono", "paper"])
+      expect(parseChatTheme(value)).toBeNull();
+  });
+
+  it("sets its cookie for the server's first paint and reads it back", () => {
+    expect(chatThemeCookie("paper-mono")).toBe("longboard-chat-theme=paper-mono; Path=/chat; Max-Age=31536000; SameSite=Lax");
+    const jar = (values: Record<string, string>) => ({
+      get: (name: string) => (name in values ? { value: values[name] } : undefined),
+    });
+    expect(chatLookFromCookies(jar({ "longboard-chat-theme": "paper-mono" }))).toBe("paper-mono");
+    // It takes no colour combination: one left behind is ignored.
+    expect(chatLookFromCookies(jar({ "longboard-chat-theme": "paper-mono", "longboard-chat-palette": "paper" }))).toBe("paper-mono");
+    expect(chatLookOf("paper-mono", "sky")).toBe("paper-mono");
+  });
+
+  it("is a plain look, and leaves the Paper colour combination as it was", () => {
+    expect(chatLookParts("paper-mono")).toEqual({ theme: "paper-mono", palette: null });
+    expect(chatLookParts("paper")).toEqual({ theme: "light", palette: "paper" });
+    expect(parseChatPalette("paper-mono")).toBeNull();
+  });
+
+  it("is drawn light: the gainers pages show it in their light theme", () => {
+    expect(isLightChatTheme("paper-mono")).toBe(true);
+    expect(gainersThemeOf("paper-mono")).toBe("light");
+  });
+
+  it("the store shows, caches and saves it like any theme", () => {
+    const { themes, writes, accountSaves, flush } = store("dark");
+    themes.set("paper-mono");
+    expect(themes.get()).toBe("paper-mono");
+    expect(writes).toEqual(["paper-mono"]);
+    flush();
+    expect(accountSaves).toEqual(["paper-mono"]);
+    themes.sync("dark");
+    expect(themes.get()).toBe("dark");
+  });
+});
+
 it("scopes the theme cookie to chat for a year", () => {
   expect(chatThemeCookie("dark")).toBe("longboard-chat-theme=dark; Path=/chat; Max-Age=31536000; SameSite=Lax");
 });

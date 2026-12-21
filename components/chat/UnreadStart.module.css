@@ -1,3 +1,6 @@
 .marker { display:block; grid-column:1 / -1; width:fit-content; margin:0 0 8px; padding:3px 8px; border:1px solid var(--chat-palm); border-radius:4px; color:var(--chat-text); background:var(--chat-bg); font:600 12px/1.5 var(--chat-font-ui); }
 
 :global(article):has(> .marker) { outline:2px solid var(--chat-palm); outline-offset:-2px; }
+/* Paper Mono: one thin ruled line above the first unread message, in place of the box around it. */
+[data-theme="paper-mono"] :global(article):has(> .marker) { outline:0; box-shadow:0 -1px 0 var(--chat-palm); }
+[data-theme="paper-mono"] .marker { margin-top:6px; background:var(--chat-panel); }

@@ -1,0 +1,11 @@
+/* Paper Mono (paper-design/paper-mono v1.000) for the chat's Paper Mono theme, served from a file in
+   this repo: one variable file, weights 100-800. Only this rule ships with the chat; nothing is
+   preloaded, so the browser downloads the file only when a page draws text in this family, which
+   only the Paper Mono theme does. The other themes cost nothing. Licence: lib/fonts/paper-mono/OFL.txt. */
+@font-face {
+  font-family: "Paper Mono";
+  src: url("../../lib/fonts/paper-mono/PaperMono-var.woff2") format("woff2");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
