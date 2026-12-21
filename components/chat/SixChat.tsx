@@ -19,6 +19,7 @@ import ChatProfileSettings from "./ChatProfileSettings";
 import ChatAppControls from "./ChatAppControls";
 import ChatRadio from "./ChatRadio";
 import ChatActivityBell from "./ChatActivityBell";
+import MultiViewHelp from "./MultiViewHelp";
 import { ChatActivityProvider, useSharedChatActivity } from "./ChatActivityContext";
 import { StageRoomsContext, useStageLiveRooms } from "./hooks/useStageLiveRooms";
 import StageWatchLive from "./StageWatchLive";
@@ -224,6 +225,9 @@ function SixContents(props: PublicChatProps) {
   const [mobile, setMobile] = useState(false),
     [active, setActive] = useState(0),
     [picking, setPicking] = useState<number | null>(null);
+  // Booker Bot's "this card": the one last clicked, tapped or typed in. Unlike `active`, scrolling
+  // another card to read it does not move it. A phone shows one card, so there it is that one.
+  const [touched, setTouched] = useState(0);
   const restored = useRef(false),
     saves = useRef(0),
     root = useRef<HTMLDivElement>(null),
@@ -551,6 +555,37 @@ function SixContents(props: PublicChatProps) {
         >
           Refresh app
         </button>
+        {/* Booker Bot, for whoever has it in the single chat. Its actions name the card they act on. */}
+        {props.helperOn && props.accountId && (
+          <MultiViewHelp
+            accountId={props.accountId}
+            initialTheme={props.initialTheme}
+            root={root}
+            host={{
+              unit: "card",
+              view: "six",
+              rooms: options ? "ready" : error ? "failed" : "loading",
+              allowedRooms,
+              hasMember: !!member,
+              canAccessSuperstar: Boolean(options?.apps?.includes("superstar")),
+              panes: layout.map((slot, index) => ({
+                label: (slot && options && cardSource(slot, options)?.label) || null,
+                room: slot?.type === "room" ? (slot.source as ChatRoom) : null,
+                jumpToLatest: skipHandlers[index],
+              })),
+              active: mobile ? active : touched,
+              guard,
+              focus: (index) => {
+                setActive(index);
+                setTouched(index);
+                requestAnimationFrame(() =>
+                  root.current?.querySelector(`section[data-card="${index + 1}"]`)?.scrollIntoView({ block: "nearest" }),
+                );
+              },
+              place: (index, room) => change(index, { type: "room", source: room }),
+            }}
+          />
+        )}
         {member && (
           <SixBell
             productUpdates={!!props.bootstrap?.featureChannel}
@@ -597,8 +632,14 @@ function SixContents(props: PublicChatProps) {
                   <section
                     key={index}
                     className={quad.pane}
-                    onFocusCapture={() => setActive(index)}
-                    onPointerDownCapture={() => setActive(index)}
+                    onFocusCapture={() => {
+                      setActive(index);
+                      setTouched(index);
+                    }}
+                    onPointerDownCapture={() => {
+                      setActive(index);
+                      setTouched(index);
+                    }}
                     onWheelCapture={() => setActive(index)}
                     onTouchStartCapture={() => setActive(index)}
                     hidden={!visible}
