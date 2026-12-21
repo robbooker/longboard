@@ -219,6 +219,9 @@ try{
   const before=await chat();
   assert(before.scrolls,'the stage chat has more messages than fit');
   assert(before.fromEnd<=2,`the stage chat is at its newest message: ${JSON.stringify(before)}`);
+  // A signal is heard only by a window whose connection has the typing channel attached, so wait for that (and for Bob's right to
+  // publish) before the one signal; the wait for the line is the original single one.
+  await waitFor(()=>[...conns.values()].some(c=>c.page===alice&&c.channels.has(lb))&&[...conns.values()].some(c=>c.page===bob&&c.capability[lb]?.includes('publish')),20000,'typing channel attached in the stage chat');
   await sleep(3100);await bob.type('textarea[aria-label="Message LB"]','Typing while the stage is open',{delay:20});
   await alice.waitForSelector('[data-stage-root] ~ section p[data-chat-typing="true"]',{visible:true,timeout:10000});
   await sleep(300);

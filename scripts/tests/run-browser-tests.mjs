@@ -161,6 +161,11 @@ function failureLine(base, r) {
   return [(error ?? `exit ${r.code}`).replace(/\s+/g, ' ').slice(0, 300), at && `(${at.replace(/^\.iso\d+-/, '')})`].filter(Boolean).join(' ');
 }
 const tail = (file, n = 40) => existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(-n).join('\n') : '';
+// A long error (a React hydration diff runs past 40 lines) lost its first lines to the tail alone, which hid what the error said.
+const headTail = (file, n = 40, head = 25) => {
+  const lines = existsSync(file) ? readFileSync(file, 'utf8').split('\n') : [];
+  return lines.length <= n + head ? lines.join('\n') : [...lines.slice(0, head), `... ${lines.length - n - head} lines left out ...`, ...lines.slice(-n)].join('\n');
+};
 async function fetchOk(url, ms) { try { await fetch(url, { signal: AbortSignal.timeout(ms) }); return true; } catch { return false; } }
 
 // `off`: a preset value that names a port on this machine (the stand-in LiveKit) moves with --offset too.
@@ -303,7 +308,7 @@ for (const t of mine) {
   results.push({ name: t.name, status, exit: r.code, error: r.error, seconds, quarantine: t.quarantine, ...(failures.length ? { failures } : {}) });
   console.log(`${status.padEnd(16)} ${t.name} (${seconds}s)${r.error ? ` ${r.error}` : ''}`);
   if (!passed) {
-    console.log(`::group::${t.name} logs\n--- test\n${tail(`${base}.test.log`)}\n--- fixture\n${tail(`${base}.fixture.log`, 15)}\n--- next dev\n${tail(`${base}.dev.log`, 25)}\n::endgroup::`);
+    console.log(`::group::${t.name} logs\n--- test\n${headTail(`${base}.test.log`)}\n--- fixture\n${tail(`${base}.fixture.log`, 15)}\n--- next dev\n${tail(`${base}.dev.log`, 25)}\n::endgroup::`);
   }
 }
 cleanup();
