@@ -8,6 +8,8 @@ import { loadChatBootstrap } from "@/lib/chatBootstrap";
 import SixChat from "@/components/chat/SixChat";
 import { bookerTitle } from "@/lib/bookerTitle";
 import { stageVideoConfig } from "@/lib/chatStageVideo";
+import { chatRealtimeExpectation } from "@/lib/chatRealtimeGrant";
+import { chatRealtimeEarlyScript } from "@/lib/chatRealtimeToken";
 export const dynamic = "force-dynamic";
 export const metadata = { title: bookerTitle("Six View") };
 export default async function SixPage() {
@@ -35,25 +37,30 @@ export default async function SixPage() {
     );
   }
   if (!bootstrap.member) redirect("/chat");
+  // #652: start the realtime token request while the page loads (see app/chat/page.tsx).
+  const realtimeExpect = chatRealtimeExpectation(auth, bootstrap.member.id);
   return (
-    <SixChat
-      key={auth.user.id}
-      initialTheme={chatLookFromCookies(await cookies())}
-      accountId={auth.user.id}
-      bootstrap={bootstrap}
-      allowedRooms={rooms}
-      canUseDms={canUseDirectMessages(auth.access)}
-      canAttach={canUploadChatAttachments(auth.access)}
-      canUseAi={canUseChatAi(auth.access)}
-      canCreatePolls={canCreateChatPolls(auth.access)}
-      serverSession={auth.serverSession}
-      isAdmin={isChatAdmin(auth)}
-      // #505: live video is set up (LiveKit): a live room's card gets the Watch live button.
-      stageVideo={!!stageVideoConfig()}
-      room={room}
-      popout
-      fontVariableClass=""
-      appVersion={process.env.VERCEL_GIT_COMMIT_SHA || "development"}
-    />
+    <>
+      {realtimeExpect && <script dangerouslySetInnerHTML={{ __html: chatRealtimeEarlyScript(realtimeExpect) }} />}
+      <SixChat
+        key={auth.user.id}
+        initialTheme={chatLookFromCookies(await cookies())}
+        accountId={auth.user.id}
+        bootstrap={bootstrap}
+        allowedRooms={rooms}
+        canUseDms={canUseDirectMessages(auth.access)}
+        canAttach={canUploadChatAttachments(auth.access)}
+        canUseAi={canUseChatAi(auth.access)}
+        canCreatePolls={canCreateChatPolls(auth.access)}
+        serverSession={auth.serverSession}
+        isAdmin={isChatAdmin(auth)}
+        // #505: live video is set up (LiveKit): a live room's card gets the Watch live button.
+        stageVideo={!!stageVideoConfig()}
+        room={room}
+        popout
+        fontVariableClass=""
+        appVersion={process.env.VERCEL_GIT_COMMIT_SHA || "development"}
+      />
+    </>
   );
 }
