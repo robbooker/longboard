@@ -24,6 +24,7 @@ import {
   chatTimingTagWaits,
   decideChatTimingSample,
   encodeChatTimingBatch,
+  type ChatAblyStage,
   type ChatArrivalRow,
   type ChatDeliveryVia,
   type ChatOpenMarks,
@@ -333,6 +334,19 @@ function chatTimingRecorder(): ChatTimingRecorder | null {
 export function chatTimingRealtimeConnected() {
   if (recorder === null || openMarks.ably !== undefined) return;
   openMarks.ably = performance.now();
+  recorder?.openPhases();
+}
+
+/**
+ * #652: call for each part of the realtime connection's first start in this page load: its token
+ * request going out, the token in hand, the realtime library loaded. `at` (page ms) when it happened
+ * earlier than the call (the page's early token request). Only the first mark of each part counts.
+ */
+export function chatTimingRealtimeStage(stage: ChatAblyStage, at = performance.now()) {
+  if (recorder === null || openMarks.ably !== undefined) return;
+  const stages = (openMarks.ablyStages ??= {});
+  if (stages[stage] !== undefined || !Number.isFinite(at)) return;
+  stages[stage] = at;
   recorder?.openPhases();
 }
 

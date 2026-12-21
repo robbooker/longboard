@@ -35,6 +35,7 @@ import {
   TV_RESUME_MIN_SECONDS,
 } from "@/lib/tv/progress";
 import { tvChapterStillTime, tvHlsUrl, tvThumbnailUrl } from "@/lib/tv/stream";
+import { tvNextEpisode, tvUpNextAnnouncement, tvUpNextCountdown, tvUpNextSpokenSeconds, type TvUpNextCountdown } from "@/lib/tv/upNext";
 
 const newest = tvNewestEpisode();
 const seriesPictureEpisode = tvEpisodeBySlug(TV_SERIES_PICTURE.slug) ?? newest;
@@ -62,6 +63,10 @@ type Progress = { positions: Record<string, number>; last: string | null; finish
 
 const NO_PROGRESS: Progress = { positions: {}, last: null, finished: [] };
 const readProgress = (): Progress => ({ ...readTvPositions(TV_EPISODES), finished: readTvFinished(TV_EPISODES) });
+
+/** The video's real length once the player knows it, else the episode's listed length. */
+const lengthOf = (video: HTMLVideoElement, target: TvEpisode) =>
+  Number.isFinite(video.duration) && video.duration > 0 ? video.duration : target.durationSeconds;
 
 function Row({ title, note, children, label }: { title: string; note?: string; label: string; children: ReactNode }) {
   const strip = useRef<HTMLDivElement>(null);
@@ -125,6 +130,14 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
   const [previewAvailable, setPreviewAvailable] = useState(true);
   /** This viewer's own likes (1) and dislikes (-1), from the stats and then from their taps. */
   const [mineMap, setMineMap] = useState<Record<string, 1 | -1>>({});
+  /** "Up next": the countdown while the end credits roll (null before them). */
+  const [upNext, setUpNext] = useState<TvUpNextCountdown | null>(null);
+  /** The viewer pressed Cancel on the "Up next" card (until they go back before the credits, or change episode). */
+  const [upNextOff, setUpNextOff] = useState(false);
+  /** The seconds the screen reader was last told (see tvUpNextSpokenSeconds). */
+  const [upNextSpoken, setUpNextSpoken] = useState<number | null>(null);
+  /** The episode the countdown started but the browser would not play by itself: the card stays with its Play button. */
+  const [upNextBlocked, setUpNextBlocked] = useState<string | null>(null);
 
   const detailsRef = useRef<HTMLDialogElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -310,6 +323,9 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
         stopStream();
         setProblem(null);
         setChapter(0);
+        setUpNext(null);
+        setUpNextOff(false);
+        setUpNextSpoken(null);
         watch.current = { played: 0, resumedFrom: 0, lastTime: 0, lastSave: 0, viewSent: false, finished: false };
       }
       slugRef.current = next;
@@ -324,12 +340,16 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
     [pausePreview, setUrl, stopStream],
   );
 
-  /** An explicit Play (or a chapter): opens the details box if needed and plays. */
+  /**
+   * An explicit Play (or a chapter, or the next episode from "Up next"): opens the details box if
+   * needed and plays. Resolves true when the browser refused to start it by itself (no tap).
+   */
   const play = useCallback(
-    async (next: string, at: StartAt) => {
+    async (next: string, at: StartAt): Promise<boolean> => {
       const target = tvEpisodeBySlug(next);
       const video = videoRef.current;
-      if (!target || !video) return;
+      if (!target || !video) return false;
+      setUpNextBlocked(null);
       openDetails(next);
       const positions = readTvPositions(TV_EPISODES).positions;
       const time = at === "resume" ? tvResumeAt(target.durationSeconds, positions[next]) : at;
@@ -362,19 +382,37 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
         const waiting = pending.current!;
         await waiting.done;
         if (pending.current === waiting) pending.current = null;
-        if (stream.current?.slug !== next || slugRef.current !== next) return;
+        if (stream.current?.slug !== next || slugRef.current !== next) return false;
         if (owner || at !== "resume") seekTo(time);
       } else if (at !== "resume" || video.ended) {
         video.currentTime = time;
         watch.current.lastTime = time;
       }
       setChapter(tvChapterIndexAt(target, time));
-      video.play().catch(() => {
-        // Blocked (no tap) or not loaded yet: the video's own controls still play it.
-      });
+      // Blocked (no tap) or not loaded yet: the video's own controls still play it.
+      return video.play().then(
+        () => false,
+        (error: unknown) => (error as { name?: string } | null)?.name === "NotAllowedError",
+      );
     },
     [openDetails],
   );
+
+  /** "Up next": the next episode from the start (the countdown ran out, or Play now). */
+  const playNext = useCallback(
+    async (next: string) => {
+      const refused = await play(next, 0);
+      if (refused && slugRef.current === next) setUpNextBlocked(next);
+    },
+    [play],
+  );
+
+  /** Cancel on the "Up next" card: no next episode this time; the keyboard goes back to the video. */
+  const cancelUpNext = () => {
+    setUpNextOff(true);
+    setUpNextBlocked(null);
+    videoRef.current?.focus();
+  };
 
   /** The hero's main button: Episode 1 for a new viewer, otherwise whatever they need to catch up on. */
   const onHeroPlay = () => {
@@ -400,6 +438,7 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
     stopStream();
     slugRef.current = null;
     setSlug(null);
+    setUpNextBlocked(null);
     setSaved(readProgress());
     setUrl(null);
     playPreview();
@@ -454,6 +493,25 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
     }
     const index = tvChapterIndexAt(target, t);
     setChapter((c) => (c === index ? c : index));
+    // "Up next" while the end credits roll (not after the last episode).
+    const countdown = tvNextEpisode(TV_EPISODES, current) ? tvUpNextCountdown(target, lengthOf(video, target), t) : null;
+    setUpNext((u) => (u && countdown && Math.abs(u.left - countdown.left) < 0.1 && u.total === countdown.total ? u : countdown));
+    if (countdown) setUpNextSpoken((s) => tvUpNextSpokenSeconds(s, countdown.shown));
+    else {
+      // Back before the credits: a Cancel was for that viewing only.
+      setUpNextSpoken(null);
+      setUpNextOff(false);
+    }
+  };
+
+  const onEnded = () => {
+    const current = slugRef.current;
+    const video = videoRef.current;
+    if (!current || !video) return;
+    keepPlace(current, video, watchedSoFar(watch.current));
+    // The credits are over: on to the next episode unless the viewer cancelled.
+    const next = tvNextEpisode(TV_EPISODES, current);
+    if (next && !upNextOff) playNext(next.slug);
   };
 
   // ---- Like / dislike ----
@@ -518,6 +576,64 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
       {sub}
     </a>
   );
+
+  // ---- "Up next" card (over the player while the end credits roll) ----
+  const blockedEpisode = episode && upNextBlocked === episode.slug ? episode : null;
+  const nextEpisode = episode && upNext && !upNextOff ? tvNextEpisode(TV_EPISODES, episode.slug) : null;
+  const upNextTarget = blockedEpisode ?? nextEpisode;
+  const upNextWords = blockedEpisode
+    ? `Episode ${blockedEpisode.number} is ready. Press Play now to start it.`
+    : nextEpisode && upNext
+      ? tvUpNextAnnouncement(nextEpisode, upNextSpoken ?? upNext.shown)
+      : "";
+  const upNextCard = upNextTarget ? (
+    <div className={styles.upNext} role="group" aria-labelledby="tv-up-next-kicker tv-up-next-title" data-tv-up-next={upNextTarget.slug}>
+      <img
+        className={styles.upNextThumb}
+        src={still(upNextTarget, upNextTarget.posterTime, 320)}
+        srcSet={stillSet(upNextTarget, upNextTarget.posterTime, [320, 480])}
+        sizes="160px"
+        width={320}
+        height={180}
+        alt=""
+      />
+      <div className={styles.upNextText}>
+        <p className={styles.upNextKicker} id="tv-up-next-kicker">
+          {blockedEpisode ? "Ready" : "Up next"} · Episode {upNextTarget.number}
+        </p>
+        <p className={styles.upNextTitle} id="tv-up-next-title">
+          {upNextTarget.title}
+        </p>
+        <div className={styles.upNextBtns}>
+          <button type="button" className={styles.upNextPlay} onClick={() => playNext(upNextTarget.slug)} data-tv-up-next-play>
+            {upNext && !blockedEpisode ? (
+              <span className={styles.ring} aria-hidden="true" data-tv-up-next-count={upNext.shown}>
+                <svg viewBox="0 0 36 36">
+                  <circle className={styles.ringTrack} cx="18" cy="18" r="16" />
+                  <circle
+                    className={styles.ringArc}
+                    cx="18"
+                    cy="18"
+                    r="16"
+                    pathLength={100}
+                    strokeDasharray="100"
+                    strokeDashoffset={upNext.total > 0 ? 100 * (1 - upNext.left / upNext.total) : 100}
+                  />
+                </svg>
+                <b>{upNext.shown}</b>
+              </span>
+            ) : (
+              <PlayIcon />
+            )}
+            Play now
+          </button>
+          <button type="button" className={styles.upNextCancel} onClick={cancelUpNext} data-tv-up-next-cancel>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
 
   return (
     <div className={`${styles.tvPage} tv-page`}>
@@ -723,14 +839,15 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
             preload="none"
             crossOrigin="anonymous"
             onTimeUpdate={onTimeUpdate}
-            onPlay={() => setPlaying(true)}
+            onPlay={() => {
+              setPlaying(true);
+              setUpNextBlocked(null);
+            }}
             onPause={() => {
               setPlaying(false);
               if (slugRef.current && stream.current && videoRef.current) keepPlace(slugRef.current, videoRef.current, watchedSoFar(watch.current));
             }}
-            onEnded={() => {
-              if (slugRef.current && videoRef.current) keepPlace(slugRef.current, videoRef.current, watchedSoFar(watch.current));
-            }}
+            onEnded={onEnded}
             aria-label={episode ? `Episode ${episode.number}: ${episode.title}` : "Episode"}
             data-tv-video
           />
@@ -747,6 +864,10 @@ export default function TvHome({ initialSlug = null }: { initialSlug?: string | 
               </span>
             </button>
           ) : null}
+          {upNextCard}
+          <p className={styles.srOnly} role="status" aria-live="polite" data-tv-up-next-live>
+            {upNextWords}
+          </p>
           {problem ? (
             <p className={styles.problem} role="status">
               {problem}

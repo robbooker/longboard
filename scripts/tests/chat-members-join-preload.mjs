@@ -23,8 +23,12 @@ globalThis.fetch = async (url, init) => {
   if (!address.startsWith('https://api.stripe.com/')) return real(url, init);
   const path = new URL(address).pathname;
   let match;
+  // A session id with "Upgrade" in it is the $99 Inner Circle-only Payment Link (its live price id,
+  // mapped by migration 20270114120000); any other session is the club.
   if ((match = path.match(/^\/v1\/checkout\/sessions\/([^/]+)\/line_items$/)))
-    return reply({ object: 'list', url: path, has_more: false, data: [{ id: 'li_test', object: 'item', quantity: 1, price: { id: 'price_clubtest1', object: 'price', product: 'prod_clubtest1' } }] });
+    return reply({ object: 'list', url: path, has_more: false, data: [/Upgrade/.test(match[1])
+      ? { id: 'li_test_ic', object: 'item', quantity: 1, amount_total: 9900, price: { id: 'price_1UnuYfHlkIPey37seHhHzE46', object: 'price', product: 'prod_test_ic' } }
+      : { id: 'li_test', object: 'item', quantity: 1, price: { id: 'price_clubtest1', object: 'price', product: 'prod_clubtest1' } }] });
   if ((match = path.match(/^\/v1\/subscriptions\/([^/]+)$/))) return reply(subscription(match[1]));
   if ((match = path.match(/^\/v1\/customers\/([^/]+)$/))) return reply({ id: match[1], object: 'customer', email: 'bea@example.test', name: 'Bea Buyer' });
   return reply({ error: { type: 'invalid_request_error', message: 'not stubbed' } }, 404);

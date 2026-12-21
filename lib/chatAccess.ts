@@ -112,6 +112,19 @@ export function icWebinarRoomAccess(access: ChatEntitlements): boolean {
 }
 
 /**
+ * Who can open the private Mgmt chat room ("mgmt"): only an account holding an active "mgmt-team"
+ * entitlement, given by hand to a named person. Nothing else opens it: not a membership, and NOT
+ * the admin role (allowedChatRooms leaves it out of an admin's rooms unless they hold the grant).
+ * A bot account opens it only when its allowed_rooms lists it (Booker Bot, which posts there).
+ * Mirrors the 'mgmt' rule in public.chat_account_has_room / chat_account_room_recipient_eligible /
+ * chat_account_rooms (20270124120000_chat_mgmt_room.sql).
+ */
+export function mgmtRoomAccess(access: ChatEntitlements): boolean {
+  if (access.botRooms) return false;
+  return accessHasEntitlement(access, "mgmt-team");
+}
+
+/**
  * #549: who can open the Public Webinar room ("public-webinar"): every signed-in non-bot chat
  * account that holds a real membership (Longboard, any paid ShortScout tier) or any active
  * entitlement (Booker Stock Club, Rockwell, public-webinar, or future doors). An account with no
@@ -161,7 +174,9 @@ export function allowedChatRooms(access: ChatEntitlements): ChatRoom[] {
     return CHAT_ROOMS.map((room) => room.slug).filter((room) => room !== "admins" && rooms.includes(room));
   }
   // #332: the admins room is reached only through this line; no other tier below ever lists it.
-  if (access.longboard && access.admin) return CHAT_ROOMS.map((room) => room.slug);
+  // The private Mgmt chat room is the one room an admin does not get by being an admin (mgmtRoomAccess).
+  if (access.longboard && access.admin)
+    return CHAT_ROOMS.map((room) => room.slug).filter((room) => room !== "mgmt" || mgmtRoomAccess(access));
   const rooms: ChatRoom[] = [];
   if (access.longboard && access.boardroom) rooms.push("main");
   if (access.longboard || access.shortscout || access.shortscoutMember) rooms.push("social");
@@ -204,6 +219,9 @@ export function allowedChatRooms(access: ChatEntitlements): ChatRoom[] {
   if (rockwellRoomAccess(access)) rooms.push("options-alerts");
   // #549: Public Webinar: appended last so nobody's default first room changes.
   if (publicWebinarRoomAccess(access)) rooms.push("public-webinar");
+  // The private Mgmt chat room: only the people it was given to. After everything else, so it is
+  // never anyone's default first room.
+  if (mgmtRoomAccess(access)) rooms.push("mgmt");
   return rooms;
 }
 

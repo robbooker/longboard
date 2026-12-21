@@ -22,7 +22,8 @@ const APP_ACCESS: Record<ChatAppId, (auth: AppAccessAuth) => Promise<boolean>> =
   // Non-public signed-in members (LB, SS, club, Rockwell, IC, admins); never bots or public-only guests.
   reader: (auth) => canUseReader(auth.user.id, auth.access),
   // #468/#617: Rob and admins on their own signed-in browser; with TRADING_DESK_AUDIENCE=members,
-  // every real member too (the Reader's member rule). Never bots, tokens or agents.
+  // also members with BSC Inner Circle, IC Short Sellers, SS Mastermind or Longboard (Rob 12-21;
+  // a $1 club-only member has no row). Never bots, tokens or agents.
   "trading-desk": async (auth) => canConnectTradeZero(auth),
   // #528: the same members as the Gainers Table: whoever can open the Gainers room.
   balloons: async (auth) => canAccessChatRoom(auth.access, "gainers"),

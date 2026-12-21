@@ -190,6 +190,7 @@ const PUBLIC_CONFIG: WebinarConfig = {
 
 const MEDIA_CONFIG: WebinarMediaConfig = {
   introVideoUrl: "https://cdn.example.test/intro.mp4",
+  introVideoVerticalUrl: "https://cdn.example.test/intro-vertical.mp4",
   mainVideoUrl: "https://cdn.example.test/main.mp4",
   mainVideoVerticalUrl: "https://cdn.example.test/main-vertical.mp4",
   offerAtSeconds: 1800,
@@ -256,6 +257,10 @@ const originalPublicSnapshot = { ...SECOND_PAYCHECK_WEBINAR };
 const originalMediaSnapshot = { ...SECOND_PAYCHECK_MEDIA };
 
 beforeEach(() => {
+  // The routes read the real clock, and the briefing closes on Jan 3, 2027 (closesAtIso): from then
+  // on they answer "closed". These tests are about the open briefing, so the date is pinned inside it
+  // (only Date is faked; timers still run). The close itself is covered in webinarBriefingClose.test.ts.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-20T15:00:00Z") });
   fake = createFakeWatchSupabase([
     {
       id: "row-1",
@@ -1328,6 +1333,7 @@ describe("watch state API", () => {
       serverNowIso: "2026-12-16T17:00:00.000Z",
       startsAtIso: "2026-12-16T17:00:00Z",
       introVideoUrl: "https://cdn.example.test/intro.mp4",
+      introVideoVerticalUrl: "https://cdn.example.test/intro-vertical.mp4",
       mainVideoUrl: "https://cdn.example.test/main.mp4",
       mainVideoVerticalUrl: "https://cdn.example.test/main-vertical.mp4",
       offerAtSeconds: 1800,

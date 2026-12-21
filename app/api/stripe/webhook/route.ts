@@ -15,8 +15,8 @@ const json = (body: unknown, status = 200) => NextResponse.json(body, { status, 
  * is read. Each event id is processed once (member_stripe_events). A failure answers 500 so Stripe
  * delivers it again later. See lib/members/stripeEvents.ts for what each event does.
  *
- * #390: once the event's database work is done, a person it gave access for the first time gets
- * the welcome email (lib/members/welcome.ts), and older failed welcomes get their one retry. That
+ * #390: once the event's database work is done, each new purchase it granted gets its welcome
+ * email, once per purchase (lib/members/welcome.ts), and older failed welcomes get their one retry. That
  * part never changes the answer: a failed send is recorded and retried by us, not by Stripe.
  */
 export async function POST(request: NextRequest) {
@@ -35,6 +35,8 @@ export async function POST(request: NextRequest) {
   const db = createChatAdminClient();
   if (!db) return json({ error: "members_unavailable" }, 503);
   const granted = new Set<string>();
+  const upgrades = new Set<string>();
+  const welcomes = new Map<string, string>();
   let result;
   try {
     result = await handleStripeEvent(event as unknown as Parameters<typeof handleStripeEvent>[0], {
@@ -42,13 +44,15 @@ export async function POST(request: NextRequest) {
       api: stripeApi(),
       productMap: parseProductMap(process.env.STRIPE_PRODUCT_MAP),
       granted,
+      upgrades,
+      welcomes,
     });
   } catch (error) {
     console.error(`stripe webhook ${event.type} ${event.id}: ${error instanceof Error ? error.message : "failed"}`);
     return json({ error: "processing_failed" }, 500);
   }
   try {
-    await welcomeAfterWebhook(supabaseWelcomeStore(db), granted);
+    await welcomeAfterWebhook(supabaseWelcomeStore(db), welcomes, {}, upgrades);
   } catch (error) {
     console.error(`stripe webhook ${event.id}: welcome ${error instanceof Error ? error.message : "failed"}`);
   }

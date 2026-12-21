@@ -153,8 +153,8 @@ describe("who can open them: one rule for both rooms", () => {
     expect(rooms[0]).toBe("main");
     expect(allowedChatRooms(granted)).toEqual(["rockwell", "rockwell-announcements", "options-alerts", "public-webinar"]);
   });
-  it("a member without them never sees them, not even as a locked row; Admins, IC and Options Alerts are the only other such rooms", () => {
-    expect(CHAT_ROOMS.map((room) => room.slug).filter(roomHiddenWhenLocked)).toEqual(["rockwell", "rockwell-announcements", "ic-chat", "ic-webinar", "ic-announcements", "short-selling-news", "options-alerts", "admins"]);
+  it("a member without them never sees them, not even as a locked row; Admins, Mgmt chat, IC and Options Alerts are the only other such rooms", () => {
+    expect(CHAT_ROOMS.map((room) => room.slug).filter(roomHiddenWhenLocked)).toEqual(["rockwell", "rockwell-announcements", "ic-chat", "ic-webinar", "ic-announcements", "short-selling-news", "options-alerts", "admins", "mgmt"]);
   });
 });
 

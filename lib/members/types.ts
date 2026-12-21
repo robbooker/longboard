@@ -14,6 +14,8 @@ export type MemberPerson = {
   welcome_sent_at?: string | null;
   welcome_error?: string | null;
   welcome_updated_at?: string | null;
+  /** Liz, 12-18: opted out of promotional email (the link under Email 01's P.S.); null = not. */
+  promo_opted_out_at?: string | null;
 };
 
 export type MemberPurchase = {
@@ -49,6 +51,21 @@ export type MemberPurchase = {
    * the main row); (parent_purchase_id, product_key) is unique. Null on every main purchase.
    */
   parent_purchase_id?: string | null;
+  /** Where an Inner Circle purchase came from: the club checkout's box, the app's upgrade page or the welcome email's P.S. */
+  source?: "checkout" | "app" | "email" | null;
+  /** The email typed at checkout, when an upgrade reference attached the purchase to another person. */
+  checkout_email?: string | null;
+  /** The Inner Circle upgrade email (Email 03) for this purchase. */
+  upgrade_email_status?: "pending" | "sent" | "failed" | null;
+  upgrade_email_at?: string | null;
+  /**
+   * This purchase's welcome email (Email 01 or 02), once per purchase. null: recorded before
+   * per-purchase welcomes, or not a welcome purchase (never emailed); 'due': new, not claimed yet
+   * (set by the Stripe handler on the insert that first records a qualifying purchase).
+   */
+  welcome_email_status?: "due" | "pending" | "sent" | "failed" | "not_needed" | null;
+  welcome_email_attempts?: number;
+  welcome_email_at?: string | null;
   created_at: string;
   updated_at?: string;
 };
@@ -84,6 +101,7 @@ export interface MemberStore {
   finishEvent(id: string, result: { outcome?: string; error?: string }): Promise<void>;
   personByEmail(email: string): Promise<MemberPerson | null>;
   personByCustomer(customerId: string): Promise<MemberPerson | null>;
+  personById(id: string): Promise<MemberPerson | null>;
   /** Insert or update by email; a name or customer id fills in when given. */
   upsertPerson(email: string, fields: { name?: string | null; stripe_customer_id?: string | null }): Promise<MemberPerson>;
   purchaseBy(field: PurchaseLookup, value: string): Promise<MemberPurchase | null>;
@@ -96,6 +114,8 @@ export interface MemberStore {
   productForStripeIds(ids: string[]): Promise<string | null>;
   product(key: string): Promise<MemberProduct | null>;
   purchaseEntitlements(purchaseId: string): Promise<MemberEntitlement[]>;
+  /** The person's active entitlement keys right now (any source), sorted. */
+  personEntitlementKeys(personId: string): Promise<string[]>;
   insertEntitlement(row: Omit<MemberEntitlement, "id" | "created_at">): Promise<MemberEntitlement>;
   updateEntitlement(id: string, patch: Partial<MemberEntitlement>): Promise<void>;
   /**

@@ -2526,6 +2526,8 @@ function PublicChatContent({
                 ? "What the AI learned from SS · Replies only"
               : room === "admins"
                 ? "Private to admins"
+              : room === "mgmt"
+                ? "Private to the management team"
               : "Trading & the markets";
   const pauseNotice = roomStatus?.notice || "Chat temporarily paused by Rob Booker.";
   const roomTitle =
@@ -2557,6 +2559,8 @@ function PublicChatContent({
               ? "AI Insights"
             : room === "admins"
               ? "Admins"
+            : room === "mgmt"
+              ? "Mgmt chat"
               : "Rob Booker Chat";
   const roomPresence = roomPaused ? "Paused" : presenceReady ? `${chatterCount} online` : "Connecting…";
 

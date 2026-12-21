@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildWebinarTokenUrl } from "@/lib/webinar/register";
 import {
   WATCH_COOKIE_NAME,
@@ -189,8 +189,15 @@ describe("page opens, visits and email clicks (POST /api/webinar/watch/open)", (
 
 describe("the email link says which email it came from", () => {
   beforeEach(() => {
+    // The routes read the real clock, and the briefing closes on Jan 3, 2027 (closesAtIso): from then
+    // on they answer "closed". These tests are about the open briefing, so the date is pinned inside it
+    // (only Date is faked; timers still run). The close itself is covered in webinarBriefingClose.test.ts.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-20T15:00:00Z") });
     hoisted.originAllowed = true;
     defaultWatchIpRateLimiter.reset();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("buildWebinarTokenUrl adds ?e=<key> only when asked (confirmation and reminder links are unchanged)", () => {

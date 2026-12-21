@@ -125,6 +125,36 @@ describe("POST /api/chat/timings", () => {
       p_rows: [mixed[0]],
     });
   });
+  it("stores the realtime connection stages and strips them first on a database without them (#652)", async () => {
+    const { POST } = await import("@/app/api/chat/timings/route");
+    const rows = [
+      { m: "open_first_message", v: 2400, r: "main", s: "on" },
+      { m: "open_ably_connect", v: 1900, r: "main", s: "on" },
+      { m: "open_ably_token_start", v: 120, r: "main", s: "on" },
+      { m: "open_ably_token", v: 480, r: "main", s: "on" },
+      { m: "open_ably_library", v: 900, r: "main", s: "on" },
+      { m: "delivery_lag_ably", v: 200, r: "main", s: "on" },
+    ];
+    expect((await POST(post(JSON.stringify({ device: "desktop", rows })))).status).toBe(204);
+    expect(mock.insert).toHaveBeenCalledWith("record_chat_timings", { p_device: "desktop", p_rows: rows });
+
+    // A database with #605 but not #652: only the three stages go.
+    mock.insert.mockClear();
+    mock.insert.mockResolvedValueOnce({ error: { code: "23514", message: "violates check constraint" } });
+    expect((await POST(post(JSON.stringify({ device: "desktop", rows })))).status).toBe(204);
+    expect(mock.insert).toHaveBeenCalledTimes(2);
+    expect(mock.insert).toHaveBeenLastCalledWith("record_chat_timings", { p_device: "desktop", p_rows: [rows[0], rows[1], rows[5]] });
+
+    // Lacking #652, #605 and #495: each generation goes in turn, newest first.
+    mock.insert.mockClear();
+    mock.insert
+      .mockResolvedValueOnce({ error: { code: "23514", message: "violates check constraint" } })
+      .mockResolvedValueOnce({ error: { code: "23514", message: "violates check constraint" } })
+      .mockResolvedValueOnce({ error: { code: "23514", message: "violates check constraint" } });
+    expect((await POST(post(JSON.stringify({ device: "desktop", rows })))).status).toBe(204);
+    expect(mock.insert).toHaveBeenCalledTimes(4);
+    expect(mock.insert).toHaveBeenLastCalledWith("record_chat_timings", { p_device: "desktop", p_rows: [rows[0]] });
+  });
   it("quietly ignores invalid batches before auth or the database", async () => {
     const { POST } = await import("@/app/api/chat/timings/route");
     const text = JSON.stringify({ device: "desktop", rows: [{ m: "room_switch", v: 1, r: "main", body: "secret message" }] });

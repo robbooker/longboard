@@ -25,5 +25,7 @@ export function parseSummaryCommand(
   if (parts.length > 2 || (parts[1] && !rooms[parts[1].toLowerCase()]))
     return { error: "Use /summary, /summary LB, /summary SOCIAL or /summary SS." };
   const room = parts[1] ? rooms[parts[1].toLowerCase()] : currentRoom;
-  return roomHasSummaries(room) ? { room } : { error: "Summaries are off for the Admins room." };
+  return roomHasSummaries(room)
+    ? { room }
+    : { error: room === "mgmt" ? "Summaries are off for the Mgmt chat room." : "Summaries are off for the Admins room." };
 }

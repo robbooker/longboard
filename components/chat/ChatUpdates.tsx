@@ -29,6 +29,7 @@ import {
 import type { ChatMember } from "@/lib/chatDirectMessages";
 import { validTimeZone, type ProfileSavedPlace } from "@/lib/chatMemberLocation";
 import type { ChatDeliveryVia } from "@/lib/chatTimings";
+import { chatSessionEnded } from "@/lib/chatRealtimeToken";
 /**
  * This window's timer phase (CoordinatorEnvironment.phase): random, unless this tab's session
  * pins it. Browser tests that count reads (chat-event-stream) pin it so the five-minute stream
@@ -255,6 +256,11 @@ export function ChatUpdatesProvider({
   expectedAccount.current = accountId;
   const unauthorized = useRef(onUnauthorized);
   unauthorized.current = onUnauthorized;
+  // A session that ended (revoked, expired, another account): clear this view's session and sign in again.
+  const leave = () => {
+    unauthorized.current?.();
+    window.location.replace("/chat/login");
+  };
   const [updates] = useState(
     () =>
       new ChatUpdateCoordinator(
@@ -265,18 +271,15 @@ export function ChatUpdatesProvider({
           phase: chatUpdatePhase(),
           access: (value) => {
             if (expectedAccount.current && value.accountId !== expectedAccount.current) {
-              unauthorized.current?.();
-              window.location.replace("/chat/login");
+              // #652: the stored realtime token goes first, in every chat view.
+              chatSessionEnded(leave);
               return;
             }
             setAccess(value);
             if (value.member && !(value.memberCached && Date.now() - publishedAt.current < 35_000))
               applyRef.current(value.member);
           },
-          unauthorized: () => {
-            unauthorized.current?.();
-            window.location.replace("/chat/login");
-          },
+          unauthorized: () => chatSessionEnded(leave),
         },
         pollingRoom,
       ),
@@ -312,7 +315,7 @@ export function ChatUpdatesProvider({
     );
   }, [accountId]);
   // A live Ably connection replaces 2-second polling for every room, including ShortScout sign-ins.
-  const ablyLink = useAblyRoomEvents(updates, roomRef);
+  const ablyLink = useAblyRoomEvents(updates, roomRef, accountId);
   const ablyLive = ablyLink === "live";
   const ablyLinkRef = useRef(ablyLink);
   ablyLinkRef.current = ablyLink;
