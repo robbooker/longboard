@@ -13,7 +13,8 @@
 // ticket (nothing is sent again). The desk throws right after an order was submitted (still on its
 // way): its fallback says the order may have gone through, and "Reopen the desk" sends no order; (c) one Quad pane throws: the other panes still work; (d) one
 // message's card throws: that message keeps its text and the rest of the room is there; (e) a
-// panel whose code cannot be downloaded offers Reload.
+// panel whose code cannot be downloaded offers Reload; (f) Booker Bot throws on the Quad view:
+// every pane stays up, it is reported once, and it opens again after Close.
 //
 // Usage: node scripts/tests/chat-crash-guards-browser.mjs [--shots <dir>]
 import puppeteer from 'puppeteer';
@@ -219,6 +220,35 @@ try {
   await page.click(`${PANE(2)} [data-panel-error-retry]`);
   await page.waitForSelector(`${PANE(2)} textarea[aria-label^="Message "]`, { visible: true, timeout: WAIT });
   assert.equal(await page.$('[data-panel-error]'), null);
+
+  step('(f) Booker Bot throws on the Quad view: every pane stays up');
+  const HELP = 'header button[aria-label="Ask Booker Bot"]';
+  const botOpen = () => page.evaluate(() => [...document.querySelectorAll('section[role="dialog"]')].some((d) => d.checkVisibility() && d.querySelector('h2')?.textContent.trim() === 'Booker Bot'));
+  // The "?" can be on screen before React has wired its click: press it until the panel is there.
+  const openBot = async () => { for (const end = Date.now() + 90000 * scale; !(await botOpen());) { if (Date.now() > end) throw new Error('Booker Bot did not open'); await page.click(HELP); await pause(700); } };
+  const composers = () => page.$$eval('section[aria-label^="Pane "] textarea[aria-label^="Message "]', (t) => t.filter((e) => e.checkVisibility()).length);
+  const panesBefore = await composers();
+  assert.ok(panesBefore >= 2, `several panes have a composer: ${panesBefore}`);
+  await openBot();
+  const botReports = () => reports.filter((r) => r.includes('Booker Bot')).length;
+  const botBefore = botReports();
+  await fault('Booker Bot');
+  await page.waitForSelector(fallback('Booker Bot'), { visible: true, timeout: WAIT });
+  assert.equal(await page.$eval(`${fallback('Booker Bot')} p`, (e) => e.textContent), 'Booker Bot had a problem.');
+  assert.equal(await botOpen(), false, 'the panel is gone');
+  assert.equal(await page.$$eval('[data-panel-error]', (e) => e.length), 1, 'no pane shows a fallback');
+  assert.equal(await composers(), panesBefore, 'every pane still has its composer');
+  await send(`${PANE(1)} textarea[aria-label="${label}"]`, 'Panes work while Booker Bot is down');
+  await pause(800);
+  assert.equal(botReports() - botBefore, 1, 'the Booker Bot failure is reported once, and it is not retried by itself');
+  assert.ok(await page.$(fallback('Booker Bot')), 'the notice stays until the member acts');
+  await shot('quad-booker-bot-crashed-1440');
+  await page.click(`${fallback('Booker Bot')} [data-panel-error-close]`);
+  await page.waitForFunction((s) => !document.querySelector(s), { timeout: WAIT }, '[data-panel-error]');
+  assert.equal(await composers(), panesBefore);
+  await openBot();
+  assert.equal(await page.$('[data-panel-error]'), null, 'Booker Bot opens again after Close');
+  assert.equal(botReports() - botBefore, 1);
 
   if (shots) {
     step('pictures at 390');
