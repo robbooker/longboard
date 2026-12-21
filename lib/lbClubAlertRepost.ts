@@ -16,7 +16,6 @@ import { LB_CLUB_ALERT_COPY } from "@/content/lbClubAlertCopy";
 import { borrowLabel } from "@/lib/chatGainersBorrow";
 import { changeLabel, priceLabel, volumeLabel } from "@/lib/chatGainersFacts";
 import { uuidFrom } from "@/lib/chatLongboardBot";
-import { publishRoomEventAfterResponse } from "@/lib/chatRealtimePublish";
 import { cardLevels, instOwnText, levelPrice, type ClubPick } from "@/lib/stockClub";
 
 export const LB_CLUB_ALERT_REPOST_ENV = "LB_CLUB_ALERT_REPOST";
@@ -95,7 +94,14 @@ async function postToLb(db: SupabaseClient, pick: ClubPick, clubMessageId: strin
       return { status: "failed", messageId };
     }
     if (!(data as { posted?: boolean } | null)?.posted) return { status: "duplicate", messageId };
-    publishRoomEventAfterResponse(LB_CLUB_ALERT_ROOM, { kind: "changed", topics: ["history"] });
+    try {
+      // Loaded here, not at the top: lib/stockClubServer.ts imports this file, and the room-event
+      // publisher brings the Ably server client with it. Only a post that just landed needs it.
+      const { publishRoomEventAfterResponse } = await import("@/lib/chatRealtimePublish");
+      publishRoomEventAfterResponse(LB_CLUB_ALERT_ROOM, { kind: "changed", topics: ["history"] });
+    } catch (e) {
+      console.error("stock-club LB repost live update failed:", e instanceof Error ? e.message : "unknown");
+    }
     return { status: "posted", messageId };
   } catch (e) {
     console.error("stock-club LB repost failed:", e instanceof Error ? e.message : "unknown");
