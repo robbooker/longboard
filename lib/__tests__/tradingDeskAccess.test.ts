@@ -106,8 +106,9 @@ describe("#468/#617 Trading Desk in Apps and its route", () => {
 
     auth.mockResolvedValue({
       ok: true as const,
-      user: { id: "acct-rockwell", email: "rockwell@example.test", role: "user" as const },
-      access: { longboard: false, shortscout: false, admin: false, member: ["rockwell"] },
+      user: { id: "acct-inner-circle", email: "inner-circle@example.test", role: "user" as const },
+      // Holds the desk (BSC Inner Circle) but not the Gainers room.
+      access: { longboard: false, shortscout: false, admin: false, member: ["bsc-inner-circle"] },
       serverSession: false,
     });
     const withoutGainers = await GET();

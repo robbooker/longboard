@@ -17,6 +17,7 @@
  */
 import type { DirectConversation } from "./chatDirectMessages";
 import type { ChatRoom, PublicChatMessage, PublicChatReaction, PublicChatRoomState } from "./publicChat";
+import { forgetChatRealtimeToken } from "./chatRealtimeToken";
 
 export const DEVICE_DB = "longboard-chat-device-v1";
 /** What a room shows (the server's newest page): every cached row is covered by its next read. */
@@ -412,6 +413,8 @@ export function chatDeviceStore(): ChatDeviceStore | null {
 
 /** Sign-out: deletes this device's stored chat (every member's). Resolves within ~1.5 s. */
 export async function clearChatDeviceStore() {
+  // #652: the stored realtime token goes with the rest of the account's device data.
+  forgetChatRealtimeToken();
   try {
     if (typeof window === "undefined" || !window.indexedDB) return;
     if (browserStore) await browserStore.clear();

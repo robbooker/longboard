@@ -45,9 +45,12 @@ const decode=token=>JSON.parse(Buffer.from(token.replace(/^fake\./,''),'base64ur
 function deliver(conn,frame){void conn.page.evaluate((id,f)=>window.__ablyFakeDeliver(id,f),conn.id,JSON.stringify(frame)).catch(()=>{});}
 function connected(conn){deliver(conn,{action:4,connectionId:`c${conn.key}:${++serial}`,connectionDetails:{clientId:conn.clientId,connectionKey:`k${conn.key}:${serial}`,maxMessageSize:65536,maxFrameSize:524288,maxInboundRate:250,connectionStateTtl:120000,maxIdleInterval:0,serverId:'fake'}});}
 function grant(conn,token){const t=decode(token);conn.clientId=t.clientId;conn.capability=JSON.parse(t.capability);}
+// Reconnects the test holds back: a socket opened while holdOpen is set is not answered until releaseHeld().
+let holdOpen=false;const held=[];
+const releaseHeld=()=>{holdOpen=false;for(const c of held.splice(0))connected(c);};
 function frame(page,who,id,kind,data){
  const key=`${who}:${id}`;
- if(kind==='open'){const conn={page,who,id,key,channels:new Set()};grant(conn,new URL(data).searchParams.get('access_token'));conns.set(key,conn);connected(conn);return;}
+ if(kind==='open'){const conn={page,who,id,key,channels:new Set()};grant(conn,new URL(data).searchParams.get('access_token'));conns.set(key,conn);if(holdOpen)held.push(conn);else connected(conn);return;}
  const conn=conns.get(key);if(!conn)return;
  if(kind==='close'){conns.delete(key);return;}
  const m=JSON.parse(data),can=op=>conn.capability[m.channel]?.includes(op);
@@ -362,10 +365,13 @@ try{
  await sleep(500);t=Date.now();
  const beforeDrop=Math.max(...reads.get('alice').filter(r=>/after=/.test(r.path)).map(r=>Number(r.path.split('after=')[1])),0);
  const dropped=new Set([...conns.values()].filter(c=>c.page===alice||c.page===mallory));
+ // Ably reconnects on a new socket at once, so keep Alice and Mallory away until the message is sent: otherwise it can be sent after they are back and reach them live, not by the catch-up this step is about.
+ holdOpen=true;
  await Promise.all([alice.evaluate(()=>window.__ablyFakeDrop()),mallory.evaluate(()=>window.__ablyFakeDrop())]);
  // Ably reconnects on a new socket at once; wait for the old ones to be gone.
  await waitFor(()=>![...conns.values()].some(c=>dropped.has(c)),5000*SCALE,'Alice and Mallory disconnected');
  const missed=`While away ${crypto.randomUUID().slice(0,6)}`,missedRow=await send(bob,missed);
+ releaseHeld();
  await waitFor(()=>[alice,mallory].every(page=>[...conns.values()].some(c=>c.page===page&&!dropped.has(c)&&c.channels.has('private:chat:room:social'))),30000*SCALE,'Alice and Mallory reconnected');
  const back=Date.now();
  await shown(alice,missed);await shown(mallory,missed);

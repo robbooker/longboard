@@ -12,9 +12,11 @@
 // pane. Another admin has the desk too, but empty until they connect (never the sample book, Rob's
 // snapshot, bot pill or desk strip link). With the default setting a member and a bot get no Trading
 // Desk row, nothing opens at its address and its route answers 404. With TRADING_DESK_AUDIENCE=members
-// (Rob 12-15) an ordinary member has the row under Apps and the desk opens EMPTY on the Connect card
+// (Rob 12-15) a Longboard member has the row under Apps and the desk opens EMPTY on the Connect card
 // (no sample numbers, positions, orders or activity); with a connection that needs renewing it shows
-// the reconnect line and still nothing else; a bot is still refused.
+// the reconnect line and still nothing else; a bot is still refused. Rob 12-21: a $1 Booker Stock
+// Club member without the Inner Circle is refused the same way (no row, no page, 404), and one with
+// the Inner Circle has the row.
 // #469: with a home-computer snapshot saved (the store is stubbed), the desk shows it instead: no
 // Sample data badge, a Paper badge, "Automated · Off", "—" where TradeZero sent nothing, and the
 // feed's problem when it has one.
@@ -45,6 +47,9 @@ const ADMIN_ACCESS = { longboard: true, boardroom: true, shortscout: false, admi
 const ROB = { ok: true, user: { id: ROB_ID, email: 'rob@example.test', role: 'admin' }, access: ADMIN_ACCESS, serverSession: false };
 const OTHER_ADMIN = { ok: true, user: { id: '0000468a-0000-4000-8000-00000000000b', email: 'admin@example.test', role: 'admin' }, access: ADMIN_ACCESS, serverSession: false };
 const MEMBER = { ok: true, user: { id: '0000468a-0000-4000-8000-00000000000c', email: 'member@example.test', role: 'user' }, access: { longboard: true, boardroom: true, shortscout: false, admin: false }, serverSession: false };
+// Rob 12-21: the $1 Booker Stock Club on its own, and the same member with the $99 Inner Circle.
+const CLUB_ONLY = { ok: true, user: { id: '0000468a-0000-4000-8000-00000000000d', email: 'club@example.test', role: 'user' }, access: { longboard: false, shortscout: false, admin: false, member: ['club-room', 'gainers', 'reader'] }, serverSession: false };
+const INNER_CIRCLE = { ok: true, user: { id: '0000468a-0000-4000-8000-00000000000e', email: 'inner@example.test', role: 'user' }, access: { longboard: false, shortscout: false, admin: false, member: ['bsc-inner-circle', 'club-room', 'gainers', 'reader'] }, serverSession: false };
 const BOT = { ok: true, user: { id: ROB_ID, email: '', role: 'user' }, access: { longboard: false, shortscout: false, admin: false, botRooms: ['social'] }, serverSession: false, apiToken: true };
 globalThis.__deskTest = { auth: ROB };
 
@@ -377,8 +382,8 @@ try {
   await p.goto(base + '/chat/quad'); await p.waitForSelector(`${pane(2)} select`);
   assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:balloons', 'app:superstar', 'app:crossword', 'app:calendar'], 'a member has no Trading Desk pane');
 
-  // 8. Rob 12-15: TRADING_DESK_AUDIENCE=members opens the desk to every member, each on their own
-  // TradeZero account. The relay settings are made up (nothing is ever sent to them here: with no
+  // 8. Rob 12-15: TRADING_DESK_AUDIENCE=members opens the desk to members, each on their own
+  // TradeZero account. Rob 12-21: only Longboard, SS Mastermind, BSC Inner Circle and IC Short Sellers. The relay settings are made up (nothing is ever sent to them here: with no
   // connection the desk makes no relay call).
   process.env.TRADING_DESK_AUDIENCE = 'members';
   process.env.TRADEZERO_RELAY_URL = 'http://127.0.0.1:9/never-called';
@@ -460,6 +465,26 @@ try {
     assert.equal(await p.$eval('[data-desk-sample]', (e) => e.textContent.trim()), 'Sample data', 'members audience: Rob keeps his sample book');
     assert.equal(await p.$$eval('[data-desk-position]', (r) => r.length), 6, 'members audience: Rob keeps his six sample positions');
     assert.equal(await p.$$eval('[data-desk-activity]', (r) => r.length), 10, 'members audience: Rob keeps his activity');
+    // Rob 12-21: a $1 club member without the Inner Circle has no row, no page and a 404, even with
+    // an earlier connection still stored.
+    globalThis.__deskTest.auth = CLUB_ONLY;
+    globalThis.__deskTest.connection = { userId: CLUB_ONLY.user.id, env: 'paper', sealed: 'synthetic-sealed-blob', accessExpiresAt: null, accountId: 'TEST-ACCT-2', status: 'connected', generation: 'gen-test-2', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    assert.ok(!(await appsNow()).includes('trading-desk'), 'members audience: the server gives a $1 club member no Trading Desk');
+    const clubReads = deskReads.length;
+    await p.goto(`${base}/chat?page=trading-desk`); await p.waitForSelector('nav'); await pause(600);
+    assert.equal(await p.$(ROW), null, 'members audience: a $1 club member has no Trading Desk row');
+    assert.equal(await p.$('[data-trading-desk]'), null, 'members audience: nothing opens at its address for a $1 club member');
+    assert.equal(deskReads.length, clubReads, "members audience: a $1 club member's page doesn't even ask for it");
+    const clubResponse = await fetch(`${base}/api/chat/trading-desk`);
+    assert.equal(clubResponse.status, 404, 'members audience: the route refuses a $1 club member');
+    assert.deepEqual(await clubResponse.json(), { error: 'not_found' });
+    globalThis.__deskTest.connection = null;
+    // The same member with the Inner Circle has it.
+    globalThis.__deskTest.auth = INNER_CIRCLE;
+    assert.ok((await appsNow()).includes('trading-desk'), 'members audience: the server offers a BSC Inner Circle member the Trading Desk');
+    await p.goto(`${base}/chat?page=trading-desk`); await p.waitForSelector(DESK); await p.waitForSelector('[data-desk-tz-connect]');
+    assert.ok(await p.$(ROW), 'members audience: a BSC Inner Circle member has the Trading Desk row');
+    assert.equal((await fetch(`${base}/api/chat/trading-desk`)).status, 200, 'members audience: the route answers a BSC Inner Circle member');
     // A bot is refused whatever the setting.
     globalThis.__deskTest.auth = BOT;
     assert.ok(!(await appsNow()).includes('trading-desk'), 'members audience: a bot still gets no Trading Desk');
@@ -842,5 +867,5 @@ try {
   }
 
   assert.deepEqual(errors, []);
-  console.log('Trading Desk browser checks passed: Apps row for Rob, sample badge, a real paper snapshot with its badge, — for missing fields and the feed\'s error, read-only automation pill, account strip with day P&L first, positions with totals, every order type and time in force, range low – high, activity newest first, no controls, sticky headings, tabular right-aligned numbers, gain/loss colours in all five looks, amber stale state, phone strip and pinned symbols with no sideways scroll, Quad pane, an empty desk for another admin (never the sample book or what is Rob\'s alone), no row, no page and a 404 for a member and a bot by default, and with TRADING_DESK_AUDIENCE=members the Apps row, an empty desk with the Connect card (or the reconnect line) and a pane choice for a member, with no sample numbers anywhere (a bot still refused).');
+  console.log('Trading Desk browser checks passed: Apps row for Rob, sample badge, a real paper snapshot with its badge, — for missing fields and the feed\'s error, read-only automation pill, account strip with day P&L first, positions with totals, every order type and time in force, range low – high, activity newest first, no controls, sticky headings, tabular right-aligned numbers, gain/loss colours in all five looks, amber stale state, phone strip and pinned symbols with no sideways scroll, Quad pane, an empty desk for another admin (never the sample book or what is Rob\'s alone), no row, no page and a 404 for a member and a bot by default, and with TRADING_DESK_AUDIENCE=members the Apps row, an empty desk with the Connect card (or the reconnect line) and a pane choice for a member, with no sample numbers anywhere (a bot still refused), and no row, no page and a 404 for a $1 club member without the Inner Circle (a BSC Inner Circle member has the desk).');
 } catch (e) { console.error(e); process.exitCode = 1; } finally { server.closeAllConnections(); await browser?.close(); await new Promise((r) => server.close(r)); await rm(dir, { recursive: true, force: true }); }
