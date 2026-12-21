@@ -120,6 +120,24 @@ export function canUseTradeZeroLocates(
   return tradingDeskAllowed(auth, env);
 }
 
+/**
+ * Gate for winding down: disconnecting your own TradeZero connection and canceling your own open
+ * orders (one order, or all of them). Everyone the desk is open to, plus, when the audience is
+ * "members", any real member on their own signed-in browser whatever their membership. So a member
+ * who connected and no longer holds a Trading Desk membership (the $1 club on its own) can still
+ * cancel a working order and remove their stored connection. It opens nothing else: no connect, no
+ * placing or changing orders, no locates, no account choice, no desk page and no Apps row.
+ * Never bots, personal API tokens, agents or public-webinar-only guests. With the audience on
+ * "admins" it is the owner and admins only, as before.
+ */
+export function canWindDownTradeZero(
+  auth: OwnerCheckAuth,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  if (tradingDeskAllowed(auth, env)) return true;
+  return tradingDeskAudience(env) === "members" && isTradingDeskMemberBrowser(auth);
+}
+
 export function parseTradeZeroEnv(value: string | null | undefined): TradeZeroEnv | null {
   if (value === "paper" || value === "live") return value;
   return null;

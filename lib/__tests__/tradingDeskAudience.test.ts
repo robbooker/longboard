@@ -180,6 +180,7 @@ import {
   canConnectTradeZero,
   canTradeTradeZero,
   canUseTradeZeroLocates,
+  canWindDownTradeZero,
   holdsTradingDeskMembership,
   isTradingDeskMemberBrowser,
   tradingDeskAudience,
@@ -343,6 +344,9 @@ const ROUTES: Array<{ name: string; refusal: number; call: () => Promise<Respons
   { name: "locate inventory", refusal: 403, call: () => inventoryPOST(post("/api/trading-desk/tradezero/locates/inventory")) },
 ];
 
+/** The routes a member may still use to wind down after losing the desk (canWindDownTradeZero). */
+const WIND_DOWN = ["disconnect", "cancel order", "cancel all"];
+
 const connection = (userId: string, sealed: string, accountId: string, generation: string): TradeZeroConnection => ({
   userId,
   env: "paper",
@@ -454,13 +458,13 @@ describe("Trading Desk routes follow the switch", () => {
     expect(state.relayCalls).toEqual([]);
   });
 
-  it("with members, a $1 club member (and any member without a desk membership) is refused on every route before anything is read, even with a stored connection", async () => {
+  it("with members, a $1 club member (and any member without a desk membership) is refused on every route but the wind-down ones before anything is read, even with a stored connection", async () => {
     vi.stubEnv(TRADING_DESK_AUDIENCE_ENV, "members");
-    // An earlier TradeZero connection stays stored; it is simply out of reach.
+    // An earlier TradeZero connection stays stored; nothing here reads or uses it.
     state.connections.set(BEN, connection(BEN, "sealed-ben", "BEN-1", "gen-ben"));
     for (const member of otherMembers) {
       state.auth = member;
-      for (const route of ROUTES) {
+      for (const route of ROUTES.filter((r) => !WIND_DOWN.includes(r.name))) {
         const response = await route.call();
         expect(response.status, route.name).toBe(route.refusal);
         if (route.refusal === 404) expect(await response.json(), route.name).toEqual({ error: "not_found" });
@@ -469,6 +473,50 @@ describe("Trading Desk routes follow the switch", () => {
     expect(state.connectionReads).toEqual([]);
     expect(state.relayCalls).toEqual([]);
     expect(state.connections.has(BEN)).toBe(true);
+  });
+
+  it("winding down: a $1 club member with a stored connection can cancel one order, cancel all and disconnect, and nothing else", async () => {
+    vi.stubEnv(TRADING_DESK_AUDIENCE_ENV, "members");
+    const mine = { accountId: "BEN-1", generation: "gen-ben" };
+    for (const member of otherMembers) {
+      state.connections.set(BEN, connection(BEN, "sealed-ben", "BEN-1", "gen-ben"));
+      state.relayCalls.length = 0;
+      state.connectionWrites.length = 0;
+      resetTradingDeskRateGuard();
+      state.auth = member;
+      const one = await orderDELETE(del("/api/trading-desk/tradezero/order/o-1", mine), orderParams("o-1"));
+      // Past the gate and on to the relay (the stand-in relay answers "no such order").
+      expect((await one.json()).error).toBe("order_not_found");
+      const all = await cancelAllPOST(post("/api/trading-desk/tradezero/orders/cancel-all", mine));
+      expect([403, 404, 409, 429], `cancel all answered ${all.status}`).not.toContain(all.status);
+      expect(await all.json()).not.toEqual({ error: "not_found" });
+      // Both went to the relay as cancels on their own account with their own sealed connection.
+      expect((state.relayCalls as RelayCall[]).map((c) => [c.action, c.sealed, c.accountId])).toEqual([["cancel", "sealed-ben", "BEN-1"], ["cancelAll", "sealed-ben", "BEN-1"]]);
+      // Everything else still refuses them, and sends nothing more.
+      for (const route of ROUTES.filter((r) => !WIND_DOWN.includes(r.name))) expect((await route.call()).status, route.name).toBe(route.refusal);
+      expect(state.relayCalls.length).toBe(2);
+      expect(await chatAppsFor(member as never)).not.toContain("trading-desk");
+      // Disconnect removes their own stored connection.
+      const gone = await disconnectPOST(post("/api/trading-desk/tradezero/disconnect"));
+      expect(gone.status).toBe(200);
+      expect(await gone.json()).toEqual({ ok: true, disconnected: true });
+      expect(state.connections.has(BEN)).toBe(false);
+      expect(state.connectionWrites.filter((w) => w.patch.deleted)).toEqual([{ userId: BEN, patch: { deleted: true } }]);
+    }
+  });
+
+  it("winding down opens only for real member browsers with members, and never widens the admins setting", () => {
+    for (const member of realMembers) {
+      expect(canWindDownTradeZero(member, MEMBERS)).toBe(true);
+      for (const env of [OWNER_ONLY, {}, { [TRADING_DESK_AUDIENCE_ENV]: "admins" }]) expect(canWindDownTradeZero(member, env)).toBe(false);
+    }
+    for (const env of [OWNER_ONLY, MEMBERS]) {
+      expect(canWindDownTradeZero(rob, env)).toBe(true);
+      expect(canWindDownTradeZero(otherAdmin, env)).toBe(true);
+      for (const refused of [...neverAllowed, adminToken, ownerAgent]) expect(canWindDownTradeZero(refused, env)).toBe(false);
+    }
+    // It never opens connecting, trading or locates.
+    for (const member of otherMembers) for (const gate of gates) expect(gate(member, MEMBERS)).toBe(false);
   });
 
   it("with members, bots, tokens, agents and webinar-only guests are still refused everywhere", async () => {
