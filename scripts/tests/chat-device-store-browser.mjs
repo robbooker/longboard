@@ -1,7 +1,9 @@
 // DEVICE-STORE: recent chat kept on the device (IndexedDB) draws a room at once on a phone, before
 // the server answers, then the server's copy replaces it (edits, deletions, new messages; no
-// duplicates). Rooms with unread messages wait for the server's landing spot. Another member
-// signing in on the same browser never sees the first member's copy, and "Sign out of chat" deletes it.
+// duplicates). A room tapped before the unread counts are in draws from the device as soon as they
+// say nothing is unread, however long the server takes. Rooms with unread messages wait for the
+// server's landing spot. Another member signing in on the same browser never sees the first member's
+// copy, and "Sign out of chat" deletes it.
 // Actual production UI/API/current SQL; exclusively synthetic local accounts/data.
 import assert from 'node:assert/strict';
 import { signIn as sharedSignIn } from './browser-login.mjs';
@@ -63,8 +65,13 @@ async function to(p,slug){
 // Holds this room's history (direct or batched via /api/chat/updates) and opening replies until
 // released: whatever shows meanwhile is the device's.
 const holds=new WeakMap();
-function hold(p,room){let state=holds.get(p);if(!state){state={room:null,held:[]};holds.set(p,state);p.on('request',r=>{if(r.isInterceptResolutionHandled())return;const u=r.url();const body=r.postData()||'';if(state.room&&(u.includes(`/api/chat/history?room=${state.room}`)||u.includes(`/api/chat/opening?room=${state.room}`)||(u.includes('/api/chat/updates')&&body.includes(`/api/chat/history?room=${state.room}`))))state.held.push(r);else r.continue();});}
+const asksCounts=r=>r.url().includes('/api/chat/updates')&&(r.postData()||'').includes('/api/chat/activity?');
+function hold(p,room){let state=holds.get(p);if(!state){state={room:null,held:[],counts:null};holds.set(p,state);p.on('request',r=>{if(r.isInterceptResolutionHandled())return;const u=r.url();const body=r.postData()||'';if(state.room&&(u.includes(`/api/chat/history?room=${state.room}`)||u.includes(`/api/chat/opening?room=${state.room}`)||(u.includes('/api/chat/updates')&&body.includes(`/api/chat/history?room=${state.room}`))))state.held.push(r);else if(state.counts&&asksCounts(r))state.counts.push(r);else r.continue();});}
  if(room)state.room=room;return {get held(){return state.held;},async stop(){state.room=null;for(const r of state.held.splice(0))r.continue();}};}
+// Holds the unread counts (the bell's read) until the returned function lets them go.
+function holdCounts(p){const state=holds.get(p);state.counts=[];return ()=>{const waiting=state.counts;state.counts=null;for(const r of waiting)r.continue();return waiting.length;};}
+// The unread count the page is told for this room (its next answer that has one).
+const countTold=(p,room)=>p.waitForResponse(async res=>{if(!asksCounts(res.request())||res.status()!==200)return false;const body=await res.json().catch(()=>null);return (body?.results??[]).some(x=>x.path.startsWith('/api/chat/activity?')&&x.status===200&&x.data.roomMessageCounts?.[room]>0);});
 try{
  const context=await browser.createBrowserContext(),p=await context.newPage();p.setDefaultTimeout(30000*scale);p.on('pageerror',e=>errors.push(e.message));
  await p.setRequestInterception(true);hold(p,null);
@@ -107,6 +114,26 @@ try{
  await waitGap(p,'Social',2);
  assert.ok((await gap(p,'Social'))<=2,'still at the newest message');
  console.log(`PASS after a reload SOCIAL drew from the device in ${drawn} ms (server held), then the server's edit, deletion and new message replaced it with no duplicates.`);
+ // 2b. The same, tapped before the unread counts are in (the first moments after the page opens, or a slow
+ // connection): the kept copy is ready but waits, since the room may have unread messages. The counts then
+ // say it has none, and it shows at once, with the server still not answering for the room.
+ await until(async()=>JSON.stringify((await stored(p))?.find(r=>r.key==='room:social')??'').includes('Device social 81'),'the new message is kept on the device');
+ await to(p,'main');await shown(p,'LB');
+ let releaseCounts=holdCounts(p);
+ await p.goto(base+'/chat?room=main');await shown(p,'LB');await p.waitForSelector('main[data-chat-view][data-device-ready]');
+ server=hold(p,'social');await to(p,'social');
+ await p.waitForSelector(`${log('Social')}[data-positioning] [id^="chat-message-"]`);
+ await until(()=>server.held.length>0,'the server has not answered yet',5000);
+ await stays(async()=>Boolean(await p.$(`${log('Social')}[data-positioning]`)),'without the counts the room waits',500);
+ assert.ok(releaseCounts()>0,'the counts were asked for and held');
+ await shown(p,'Social',3000*scale);
+ assert.ok(server.held.length>0,'still nothing from the server');
+ rows=await texts(p,'Social');assert.ok(rows.at(-1).text.includes('Device social 81'),'the kept page: '+rows.at(-1).text);
+ await waitGap(p,'Social',2);
+ const answered=p.waitForResponse(r=>r.url().includes('/api/chat/opening?room=social'));await server.stop();await answered;await pause(500);
+ rows=await texts(p,'Social');assert.equal(new Set(rows.map(r=>r.id)).size,rows.length,'no duplicate rows');
+ await shown(p,'Social');await waitGap(p,'Social',2);
+ console.log('PASS a room tapped before the unread counts were in drew from the device once they said nothing is unread (server held).');
  // 3. Unread messages: wait for the server's landing spot (the device can't know it).
  await to(p,'main');await shown(p,'LB');
  const unread=await sql("insert into longboard_chat_messages(guest_id,member_id,author_label,body,room_slug) select $1,$1,'Bob','Device unread '||n,'social' from generate_series(1,3)n returning *",[bob.member.id]);
@@ -119,6 +146,17 @@ try{
  await server.stop();await shown(p,'Social');
  await p.waitForFunction((s,id)=>{const e=document.querySelector(s),r=document.getElementById(id);if(!e||!r)return false;const a=e.getBoundingClientRect(),b=r.getBoundingClientRect();return b.bottom>a.top&&b.top<a.bottom;},{},log('Social'),'chat-message-'+unread[0].id);
  console.log('PASS a room with unread messages waits for the server and lands on the first unread.');
+ // 3b. Tapped before the counts are in, and they say there are unread messages: still the server's landing spot.
+ await to(p,'main');await shown(p,'LB');await storedRow(p,'room:social');
+ await sql("insert into longboard_chat_messages(guest_id,member_id,author_label,body,room_slug) select $1,$1,'Bob','Device later '||n,'social' from generate_series(1,3)n",[bob.member.id]);
+ releaseCounts=holdCounts(p);
+ await p.goto(base+'/chat?room=main');await shown(p,'LB');await p.waitForSelector('main[data-chat-view][data-device-ready]');
+ server=hold(p,'social');await to(p,'social');
+ await p.waitForSelector(`${log('Social')}[data-positioning] [id^="chat-message-"]`);
+ const told=countTold(p,'social');releaseCounts();await told;
+ await stays(async()=>Boolean(await p.$(`${log('Social')}[data-positioning]`)),'late counts with unread messages keep the room waiting for the server',1000);
+ await server.stop();await shown(p,'Social');
+ console.log('PASS a room tapped before the counts were in, with unread messages, still waits for the server.');
 
  // 4. Another member on the same browser (the first one's session simply ended): the copy is wiped.
  await to(p,'main');await shown(p,'LB');await storedRow(p,'room:social');
