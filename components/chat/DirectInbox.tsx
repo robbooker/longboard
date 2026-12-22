@@ -111,7 +111,8 @@ import { useDmSound } from "./hooks/useDmSound";
 import { isDmChoice } from "@/lib/dmSound";
 import { useAttachments } from "./hooks/useAttachments";
 import { FoldHeading, useSidebarFolds } from "./SidebarFold";
-import { CHAT_SHOW_DMS_EVENT, publishUnreadDms } from "@/lib/chatUnreadDms";
+import { CHAT_SHOW_DMS_EVENT, CHAT_SHOW_DMS_HASH, publishUnreadDms, unreadDmsTotal } from "@/lib/chatUnreadDms";
+import DirectConversationList from "./DirectConversationList";
 
 const EMPTY_DIRECT_MESSAGES: DirectMessage[] = [];
 type Target = { id: string; name: string };
@@ -428,7 +429,7 @@ export default function DirectInbox({
       window.history.replaceState(window.history.state, "", url);
     },
   );
-  const badge = conversations.reduce((sum, c) => sum + (c.unavailable ? 0 : c.unread), 0);
+  const badge = unreadDmsTotal(conversations);
   // #453: the header's Unread DMs button shows this same total (the sidebar's inbox only).
   useEffect(() => {
     if (!foldable) return;
@@ -464,6 +465,14 @@ export default function DirectInbox({
       frame = requestAnimationFrame(reveal);
     };
     window.addEventListener(CHAT_SHOW_DMS_EVENT, show);
+    // #660: the Unread DMs button of a multi-card view with no Direct messages card opens the single
+    // chat with this mark on its address: show the list once, then take the mark off.
+    if (window.location.hash === CHAT_SHOW_DMS_HASH) {
+      const url = new URL(window.location.href);
+      url.hash = "";
+      window.history.replaceState(window.history.state, "", url);
+      show();
+    }
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener(CHAT_SHOW_DMS_EVENT, show);
@@ -2245,71 +2254,19 @@ export default function DirectInbox({
           send a request.
         </p>
       ) : null}
-      {(listFolded ? [] : (["Requests", "Conversations"] as const)).map((group) => {
-        const rows = conversations.filter(
-          (c) => (c.status === "pending" && c.incoming && !c.unavailable) === (group === "Requests"),
-        );
-        return rows.length ? (
-          <section key={group}>
-            <h3 className={styles.group}>{group}</h3>
-            {rows.map((c) => (
-              <button
-                type="button"
-                key={c.id}
-                className={styles.item}
-                data-active={open && activeId === c.id}
-                aria-current={open && activeId === c.id ? "page" : undefined}
-                disabled={busy}
-                onClick={() => {
-                  setOpen(true);
-                  selectConversation(c.id);
-                  onViewChange?.(c.otherName);
-                }}
-              >
-                <span className={styles.itemName}>
-                  {/* #418: the picture slot keeps its width without a picture, so every name starts
-                      at the same spot. */}
-                  <span className={styles.itemWho}>
-                    <span className={styles.itemFace} aria-hidden="true">
-                      <AvatarBadge memberId={c.otherId} path={c.otherAvatar} px={22} />
-                    </span>
-                    <span className={styles.itemText}>{c.otherName}</span>
-                    {c.otherBot && (
-                      <span className={styles.itemBot}>
-                        <BotBadge memberships={["bot"]} />
-                      </span>
-                    )}
-                  </span>
-                  {c.unread > 0 && !c.unavailable ? (
-                    <span className={styles.badge} aria-label={`${c.unread} unread messages or requests`}>
-                      {c.unread}
-                    </span>
-                  ) : null}
-                </span>
-                <span className={styles.preview}>
-                  {showDrafts && savedDraft(c.id) ? (
-                    <>
-                      <span className={styles.draftTag}>Draft:</span> {savedDraft(c.id)}
-                    </>
-                  ) : c.unavailable ? (
-                    "Messaging unavailable"
-                  ) : c.status === "pending" ? (
-                    c.incoming ? (
-                      "Wants to message you"
-                    ) : (
-                      "Request sent · awaiting acceptance"
-                    )
-                  ) : c.status === "declined" ? (
-                    "Request closed"
-                  ) : (
-                    c.lastBody
-                  )}
-                </span>
-              </button>
-            ))}
-          </section>
-        ) : null;
-      })}
+      {!listFolded && (
+        <DirectConversationList
+          conversations={conversations}
+          activeId={open ? activeId : null}
+          disabled={busy}
+          draftFor={showDrafts ? savedDraft : undefined}
+          onOpen={(c) => {
+            setOpen(true);
+            selectConversation(c.id);
+            onViewChange?.(c.otherName);
+          }}
+        />
+      )}
     </aside>
   );
   // The list reads only these fields of the conversation; a refreshed conversation list (after

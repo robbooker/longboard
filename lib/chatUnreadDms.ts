@@ -32,10 +32,26 @@ function unreadDmsCount(count: number): number {
 /** Fired by the button; the sidebar's inbox opens (unfolds) its DM list and scrolls it into view. */
 export const CHAT_SHOW_DMS_EVENT = "chat-show-dms";
 
+/**
+ * #660: the address a multi-card view (Dual, Quad, Six) sends the button to when none of its cards
+ * shows Direct messages: the single chat, which then brings its DM list into view. The mark also
+ * keeps a device with Dual view on from being sent straight back (lib/chatDualView.ts).
+ */
+export const CHAT_SHOW_DMS_HASH = "#dms";
+export const CHAT_SHOW_DMS_HREF = `/chat${CHAT_SHOW_DMS_HASH}`;
+
+/**
+ * The Direct messages total: unread messages plus new message requests, across every conversation
+ * that is still available. The sidebar's heading, the button and the multi-card views all use it.
+ */
+export function unreadDmsTotal(conversations: ReadonlyArray<{ unread: number; unavailable?: boolean }>): number {
+  return conversations.reduce((sum, c) => sum + (c.unavailable ? 0 : c.unread), 0);
+}
+
 let current = 0;
 const listeners = new Set<() => void>();
 
-/** The sidebar's inbox calls this whenever its Direct messages total changes. */
+/** The sidebar's inbox (or a multi-card view, #660) calls this whenever its Direct messages total changes. */
 export function publishUnreadDms(count: number) {
   const next = unreadDmsCount(count);
   if (next === current) return;
