@@ -6,7 +6,7 @@ import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
 import { chatLookFromCookies } from "@/lib/chatTheme";
 import { innerCircleItems } from "@/lib/members/welcome";
-import { CLUB_ROOM_ENTITLEMENT, INNER_CIRCLE_ENTITLEMENT, memberPersonIdForChatUser, parseUpgradeSource, upgradeView } from "@/lib/members/upgrade";
+import { parseUpgradeSource, upgradeViewForChatUser } from "@/lib/members/upgrade";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -25,13 +25,7 @@ export default async function ChatUpgradePage({ searchParams }: { searchParams: 
   const params = await searchParams;
   const source = parseUpgradeSource(params.src);
   const auth = await requireChatUser();
-  const keys = auth.ok && !auth.access.botRooms && Array.isArray(auth.access.member) ? auth.access.member : [];
-  let personId: string | null = null;
   // Only a club member without the Inner Circle gets a buy link, so only they need their record.
-  if (auth.ok && keys.includes(CLUB_ROOM_ENTITLEMENT) && !keys.includes(INNER_CIRCLE_ENTITLEMENT)) {
-    const db = createChatAdminClient();
-    personId = db ? await memberPersonIdForChatUser(db, auth.user).catch(() => null) : null;
-  }
-  const view = upgradeView({ signedIn: auth.ok, keys, personId, source });
+  const view = await upgradeViewForChatUser(auth.ok ? auth : null, createChatAdminClient, source);
   return <ChatUpgrade initialTheme={chatLookFromCookies(await cookies())} accountId={auth.ok ? auth.user.id : ""} view={view} items={innerCircleItems()} />;
 }

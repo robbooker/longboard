@@ -8,6 +8,7 @@ import { stageModeAllowed } from "@/lib/chatStageMode";
 import { stageVideoConfig } from "@/lib/chatStageVideo";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
 import { chatAppsFor } from "@/lib/chatApps.server";
+import { canSeeUpgradeRow } from "@/lib/members/upgrade";
 import { chatLoginPageQuery } from "@/lib/chatLoginPage";
 export const dynamic = "force-dynamic";
 import { CHAT_ROOMS, parseChatRoom } from "@/lib/publicChat";
@@ -176,6 +177,8 @@ export default async function ChatPage({
         }
         goLiveSchedule={(await goLiveSchedule) ?? undefined}
         apps={await chatAppsFor(auth)}
+        // The "Upgrade to Inner Circle" row in Apps: yes or no, by the upgrade page's own rule.
+        innerCircleUpgrade={await canSeeUpgradeRow(auth, createChatAdminClient)}
         developerAccess={await developerAccess}
         key={auth.user.id}
         room={room}

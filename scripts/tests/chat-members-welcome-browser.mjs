@@ -220,6 +220,28 @@ try {
     assert.equal(buy.origin + buy.pathname, 'https://buy.stripe.com/6oU8wP9mJgI55PM0yy4Vy08');
     assert.equal(buy.searchParams.get('client_reference_id'), `icup_${deeRow.id}_email`);
 
+    // The chat's sidebar: "Upgrade to Inner Circle" is the last row in Apps, after the apps she has,
+    // and goes to the upgrade page (no price in its name). Folding Apps puts it away with the rest.
+    const UPGRADE_ROW = '#chat-room-navigation a[data-chat-app-link="inner-circle-upgrade"]';
+    const appsRows = () => page.$$eval('#chat-room-navigation a[data-chat-app], #chat-room-navigation a[data-chat-app-link]', a => a.filter(e => e.checkVisibility()).map(e => [e.dataset.chatApp ?? e.dataset.chatAppLink, e.textContent.trim(), e.getAttribute('href')]));
+    await page.goto(`${base}/chat?room=club`);
+    await page.waitForSelector(UPGRADE_ROW, { visible: true, timeout: 90000 });
+    const rowsBefore = await appsRows();
+    assert.deepEqual(rowsBefore.at(-1), ['inner-circle-upgrade', 'Upgrade to Inner Circle', '/chat/upgrade?src=app'], 'the upgrade row is last in Apps');
+    assert(rowsBefore.length > 1 && rowsBefore.slice(0, -1).every(r => r[2].startsWith('/chat?page=')), 'her apps come first, unchanged');
+    assert.equal(await page.$eval(UPGRADE_ROW, a => a.getAttribute('aria-current')), null, 'not the current item in the chat');
+    const sameBox = await page.evaluate(sel => { const a = document.querySelector(sel).getBoundingClientRect(), b = document.querySelector('#chat-room-navigation a[data-chat-app]').getBoundingClientRect(); return [a.height === b.height, a.left === b.left, a.width === b.width]; }, UPGRADE_ROW);
+    assert.deepEqual(sameBox, [true, true, true], 'drawn like the other Apps rows');
+    const appsFold = '#chat-room-navigation [data-sidebar-group="apps"] button';
+    await page.waitForFunction(sel => { const b = document.querySelector(sel); return !!b && Object.keys(b).some(k => k.startsWith('__reactProps')); }, { timeout: 90000 }, appsFold);
+    await page.click(appsFold);
+    await page.waitForFunction(sel => !document.querySelector(sel), { timeout: 20000 }, UPGRADE_ROW);
+    await page.click(appsFold);
+    await page.waitForSelector(UPGRADE_ROW, { visible: true, timeout: 20000 });
+    await Promise.all([page.waitForNavigation({ timeout: 90000 }), page.click(UPGRADE_ROW)]);
+    assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, '/chat/upgrade?src=app', page.url());
+    await page.waitForSelector('[data-upgrade-state="buy"]', { timeout: 90000 });
+
     // Stripe: the $99 checkout, paid with Dee's work email.
     const mailsBefore = mails('dee@example.test').length;
     const upgrade = { ...purchase('cs_test_u1DeeUpgrade2Work3Email', 'Dee.Work@Example.test', 'Dee At Work', 'pi_test_dee_upgrade'), amount_total: 9900, client_reference_id: `icup_${deeRow.id}_email` };
@@ -239,6 +261,11 @@ try {
     await page.goto(`${base}/chat/upgrade?src=email`);
     await page.waitForSelector('[data-upgrade-state="already"]', { timeout: 90000 });
     assert.equal(await page.$('a[data-upgrade-buy]'), null);
+    // And the chat no longer offers the upgrade: her Apps are there, the row is not.
+    await page.goto(`${base}/chat?room=club`);
+    await page.waitForSelector('#chat-room-navigation a[data-chat-app]', { visible: true, timeout: 90000 });
+    assert.equal(await page.$(UPGRADE_ROW), null, 'no upgrade row once she has the Inner Circle');
+    assert((await appsRows()).some(r => r[0] === 'big-trades'), 'her Inner Circle app is listed instead');
     await context.close();
   }
 

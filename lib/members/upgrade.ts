@@ -80,3 +80,27 @@ export async function memberPersonIdForChatUser(db: SupabaseClient, user: { id: 
   if (byEmail.error) throw new Error("member_read");
   return (byEmail.data as { id: string } | null)?.id ?? null;
 }
+
+/** A verified chat sign-in, as far as the upgrade reads it (requireChatUser's ok result fits). */
+export type UpgradeAuth = { user: { id: string; email: string }; access: { botRooms?: unknown; member?: unknown } };
+
+/**
+ * The upgrade page's decision for a chat sign-in (null: signed out). The one rule for the page
+ * (/chat/upgrade) and for the "Upgrade to Inner Circle" row in the sidebar's Apps: the row is shown
+ * exactly when this says "buy". `openDb` is only called for a club member without the Inner Circle,
+ * the only people who need their member record.
+ */
+export async function upgradeViewForChatUser(auth: UpgradeAuth | null, openDb: () => SupabaseClient | null, source: UpgradeSource): Promise<UpgradeView> {
+  const keys: string[] = auth && !auth.access.botRooms && Array.isArray(auth.access.member) ? auth.access.member : [];
+  let personId: string | null = null;
+  if (auth && keys.includes(CLUB_ROOM_ENTITLEMENT) && !keys.includes(INNER_CIRCLE_ENTITLEMENT)) {
+    const db = openDb();
+    personId = db ? await memberPersonIdForChatUser(db, auth.user).catch(() => null) : null;
+  }
+  return upgradeView({ signedIn: !!auth, keys, personId, source });
+}
+
+/** Whether the sidebar's Apps section offers the upgrade: only to someone the page would give its buy button. */
+export async function canSeeUpgradeRow(auth: UpgradeAuth, openDb: () => SupabaseClient | null): Promise<boolean> {
+  return (await upgradeViewForChatUser(auth, openDb, "app")).state === "buy";
+}
