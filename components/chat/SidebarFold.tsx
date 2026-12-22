@@ -210,8 +210,19 @@ const arrangingSnapshot = () => arranging;
 const arrangingServer = () => false;
 
 export function setSidebarArranging(open: boolean) {
+  if (open && arranging) {
+    // Asked for again while it is open (the ••• menu): no panel will draw anew to take the focus, so
+    // go to the one on screen now and leave nothing pending for a later room switch.
+    arrangeFocus = false;
+    const panel = [...document.querySelectorAll<HTMLElement>("[data-sidebar-arrange]")].find((node) => node.checkVisibility?.() ?? true);
+    panel?.scrollIntoView({ block: "start" });
+    panel?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+    return;
+  }
   arranging = open;
   arrangeFocus = open;
+  // No panel may draw at all (a list with a single section): the request does not wait for one.
+  if (open) setTimeout(() => (arrangeFocus = false), 1500);
   for (const listener of listeners) listener();
 }
 

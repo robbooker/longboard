@@ -248,6 +248,18 @@ function RoomNav({
   const calendarPage = pages?.find((page) => page.kind === "webinar-calendar") ?? null;
   // #663: the group holding the row that is marked as the current one (none for the rows without a
   // heading, a DM, or search). It shows open so the mark can be seen.
+  // Only a page with a row under the Pages heading opens that group: the Calendar of Events and the FAQ
+  // have their rows at the top, and a page opened some other way has no row to mark.
+  const pageRowIds = new Set<string>(
+    pages
+      ? [
+          ...pages.filter((page) => page.id !== calendarPage?.id).map((page) => page.id),
+          ...pageSuggestions.map((page) => page.id),
+          ...(waitingPageCount > 0 ? [WAITING_CHAT_PAGES] : []),
+          NEW_CHAT_PAGE,
+        ]
+      : [],
+  );
   const hasGainersGroup = visibleGroups.some((group) => group.fold === "gainers");
   const roomGroup =
     visibleGroups.find((group) => group.rows.some((row) => row.slug === room && !row.locked))?.fold ?? null;
@@ -258,9 +270,9 @@ function RoomNav({
         ? hasGainersGroup
           ? "gainers"
           : null
-        : openPageId === FAQ_CHAT_PAGE || openPageId === calendarPage?.id || !pages
-          ? null
-          : "pages"
+        : pageRowIds.has(openPageId)
+          ? "pages"
+          : null
     : searchOpen || inlineDm
       ? null
       : roomGroup;
@@ -269,6 +281,9 @@ function RoomNav({
   // #663: this person's own order of the sections, and whether the Arrange panel is open.
   const order = useSidebarOrder(member?.id);
   const arranging = useSidebarArranging();
+  // Go live and Pinned draw nothing when there is nothing in them; each says whether it is on screen.
+  const [goLiveShown, setGoLiveShown] = useState(false);
+  const [pinsShown, setPinsShown] = useState(false);
   const listedPages = calendarPage
     ? (pages ?? []).filter((page) => page.id !== calendarPage.id)
     : (pages ?? []);
@@ -371,10 +386,12 @@ function RoomNav({
   );
   // #663: the list as sections, so each person can put them in their own order. Standard order:
   // lib/chatSidebarOrder.ts. A section is only here when this person may see it, as before.
-  const sections: Partial<Record<SidebarSection, { label: string; node: ReactNode; fixed?: boolean }>> = {};
+  const sections: Partial<Record<SidebarSection, { label: string; node: ReactNode; unlisted?: boolean }>> =
+    {};
   if (isAdmin && !popout)
     sections.golive = {
       label: "Go live",
+      unlisted: !goLiveShown,
       node: (
         <GoLiveNav
           memberId={member?.id}
@@ -383,16 +400,19 @@ function RoomNav({
           studioMemberRooms={studioMemberRooms}
           allowedRooms={allowedRooms}
           schedule={goLiveSchedule}
+          onShown={setGoLiveShown}
         />
       ),
     };
   if (member)
     sections.pinned = {
       label: "Pinned",
+      unlisted: !pinsShown,
       node: (
         <ChatPins
           key={`pins:${member.id}`}
           memberId={member.id}
+          onShown={setPinsShown}
           onNavigate={(pin) => {
             if (pin.kind === "page") {
               if (navigationBusy) return;
@@ -612,7 +632,8 @@ function RoomNav({
             />
           </div>
           {!groupFolded && group.rows.map((row) => renderRoomRow(row, group.fold))}
-          {!groupFolded && group.fold === "ss" && group.lockedProduct && canLinkShortScout && (
+          {/* #663: outside the fold. It is how a member fixes a ShortScout link, so it shows under the folded heading too. */}
+          {group.fold === "ss" && group.lockedProduct && canLinkShortScout && (
             <div className={styles.connectShortScoutBox} data-sidebar-connect-shortscout="true">
               <p className={styles.connectShortScoutCopy}>
                 Already a ShortScout Mastermind member? Connect your ShortScout account and these rooms open.
@@ -816,7 +837,7 @@ function RoomNav({
   // The DM list's place is always in the list (the DM code draws into it); it can be moved once signed in.
   sections.dms = {
     label: "Direct messages",
-    fixed: !member,
+    unlisted: !member,
     node: (
       <>
         {member && canUseDms && (
@@ -834,7 +855,8 @@ function RoomNav({
   };
   const present = SIDEBAR_SECTIONS.filter((id) => sections[id]);
   const shown = orderSidebarSections(order.saved, present);
-  const movable = shown.filter((id) => !sections[id]?.fixed);
+  // The Arrange panel lists what is on screen; a section that is empty for now keeps its saved place.
+  const movable = shown.filter((id) => !sections[id]?.unlisted);
   const canArrange = movable.length > 1;
   return (
     <nav
