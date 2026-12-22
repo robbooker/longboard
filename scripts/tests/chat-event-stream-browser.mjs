@@ -48,6 +48,8 @@ function grant(conn,token){const t=decode(token);conn.clientId=t.clientId;conn.c
 // Reconnects the test holds back: a socket opened while holdOpen is set is not answered until releaseHeld().
 let holdOpen=false;const held=[];
 const releaseHeld=()=>{holdOpen=false;for(const c of held.splice(0))connected(c);};
+// Holds Alice's catch-up request (the batch asking for /api/chat/events) this long, as a slow server answers it late.
+let slowCatchUp=0;
 function frame(page,who,id,kind,data){
  const key=`${who}:${id}`;
  if(kind==='open'){const conn={page,who,id,key,channels:new Set()};grant(conn,new URL(data).searchParams.get('access_token'));conns.set(key,conn);if(holdOpen)held.push(conn);else connected(conn);return;}
@@ -82,6 +84,7 @@ async function fakeAbly(page,who){
  });
  await page.setRequestInterception(true);
  page.on('request',request=>{
+  if(slowCatchUp&&who==='alice'&&request.url().includes('/api/chat/updates')&&(request.postData()??'').includes('/api/chat/events?'))return void setTimeout(()=>request.continue().catch(()=>{}),slowCatchUp);
   if(!request.url().includes('/requestToken'))return void request.continue();
   const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'POST,OPTIONS'};
   if(request.method()==='OPTIONS')return void request.respond({status:204,headers:cors});
@@ -371,10 +374,12 @@ try{
  // Ably reconnects on a new socket at once; wait for the old ones to be gone.
  await waitFor(()=>![...conns.values()].some(c=>dropped.has(c)),5000*SCALE,'Alice and Mallory disconnected');
  const missed=`While away ${crypto.randomUUID().slice(0,6)}`,missedRow=await send(bob,missed);
- releaseHeld();
+ // The catch-up is always answered late here, past the 500 ms allowed below: CI's slow runners did that by chance, and what the late answer brings must not be taken for a re-read.
+ slowCatchUp=700;releaseHeld();
  await waitFor(()=>[alice,mallory].every(page=>[...conns.values()].some(c=>c.page===page&&!dropped.has(c)&&c.channels.has('private:chat:room:social'))),30000*SCALE,'Alice and Mallory reconnected');
  const back=Date.now();
  await shown(alice,missed);await shown(mallory,missed);
+ slowCatchUp=0;
  const resumed=events('alice',t);
  assert.ok(resumed.length>=1&&resumed.every(r=>/after=\d+/.test(r.path)),`catch-up after the cursor, not a fresh sync: ${resumed.map(r=>r.path)}`);
  assert.ok(Number(resumed[0].path.split('after=')[1])>=beforeDrop);
@@ -384,7 +389,12 @@ try{
  // and what follows the reconnect itself.
  reconnect={episode:{alice:roomReads('alice',t).length,mallory:roomReads('mallory',t).length},afterReconnect:{alice:roomReads('alice',back+500).length,mallory:roomReads('mallory',back).length},
   step3Episode:{alice:step3Reads('alice',t),mallory:step3Reads('mallory',t)},step3AfterReconnect:{alice:step3Reads('alice',back+500)}};
- assert.equal(roomReads('alice',back+500).length,0,`no re-read of history, thread, counts or pins after the reconnect: ${JSON.stringify(roomReads('alice',back+500).map(r=>[r.at-back,r.path.slice(0,50)]))} (ms after the reconnect; the app's catch-up at ${JSON.stringify(resumed.map(r=>r.at-back))})`);
+ // The message sent while away is new to Alice's window, so the reply counts are asked for with it in the list, exactly as when a message
+ // arrives live. That first read can only follow the catch-up's answer; every other read after the reconnect is a re-read.
+ const firstCounts=counts('alice',t).find(r=>r.path.includes(missedRow.id));
+ assert.ok(firstCounts,"the missed message's reply counts are read");
+ const again=roomReads('alice',back+500).filter(r=>r!==firstCounts);
+ assert.equal(again.length,0,`no re-read of history, thread, counts or pins after the reconnect: ${JSON.stringify(again.map(r=>[r.at-back,r.path.slice(0,50)]))} (ms after the reconnect; the app's catch-up at ${JSON.stringify(resumed.map(r=>r.at-back))})`);
  // (Mallory may be back before Alice, so hers count from the drop: the offline re-read and the reconnect's.)
  assert.ok(history('mallory',t).length>=2,`the kill-switch window re-reads its history: back at ${back-t} ms, ${JSON.stringify(since('mallory',t,/./).map(r=>[r.at-t,r.path.slice(0,50)]))}`);
  // #461: the message sent while away is new to Alice's window, and a message that comes on screen has

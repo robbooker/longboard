@@ -1026,6 +1026,9 @@ function PublicChatContent({
     // The owner request of the unread-opening jump, so a gesture can give up exactly that one.
     openingJump = useRef(0);
   const openingInstant = useRef(false);
+  // DEVICE-STORE: this opening has a kept copy to show but began before the bell's counts were in,
+  // and the server has not answered it yet (see the effect after the opening's).
+  const openingAwaitsCounts = useRef(false);
   const behindPhoneList = useRef(false);
   behindPhoneList.current = phone && mobileNavOpen;
   const openingCancelled = useRef(false),
@@ -1459,6 +1462,7 @@ function PublicChatContent({
     const instant =
       !preset && messagesNow.current.length > 0 && activityNow.current.roomMessageCounts?.[room] === 0;
     openingInstant.current = instant;
+    openingAwaitsCounts.current = false;
     const deepLink =
       window.location.hash.startsWith("#chat-message-") ||
       new URL(window.location.href).searchParams.has("thread");
@@ -1521,6 +1525,8 @@ function PublicChatContent({
       return cleanup;
     }
     if (instant) setOpeningReady(true);
+    openingAwaitsCounts.current =
+      !instant && messagesNow.current.length > 0 && activityNow.current.roomMessageCounts?.[room] === undefined;
     void (async () => {
       const response = await fetch(`/api/chat/opening?room=${room}`, {
         cache: "no-store",
@@ -1529,6 +1535,7 @@ function PublicChatContent({
       if (!response.ok) throw new Error("Could not find your unread messages. Reopen this room to retry.");
       const result = await response.json();
       if (controller.signal.aborted || intent !== pinJumpRequest.current) return;
+      openingAwaitsCounts.current = false;
       openingReadThrough.current = result.parentId ? 0 : Number(result.readThrough) || 0;
       if (openingCancelled.current) {
         openingPending.current = false;
@@ -1571,7 +1578,7 @@ function PublicChatContent({
       if (controller.signal.aborted || intent !== pinJumpRequest.current) return;
       openingPending.current = false;
       setOpeningReady(true);
-      if (instant) {
+      if (openingInstant.current) {
         // Already showing the newest message: the landing is confirmed; reads may count now.
         if (!result.messageId && !openingCancelled.current && scrollOwner.following()) settleOpening();
         setRoomScrollVersion((v) => v + 1);
@@ -1601,6 +1608,17 @@ function PublicChatContent({
     quadPane,
     openReplies,
   ]);
+  // DEVICE-STORE: a room tapped in the first moments after the page opens starts before the bell's
+  // counts are in, so its kept copy waited for the server's landing spot, for as long as that took.
+  // Once the counts say nothing is unread, show the kept copy, exactly as if they had been in.
+  const roomUnreadCount = activityData.roomMessageCounts?.[room];
+  useEffect(() => {
+    if (roomUnreadCount === undefined || !openingAwaitsCounts.current) return;
+    openingAwaitsCounts.current = false;
+    if (roomUnreadCount !== 0 || !openingPending.current) return;
+    openingInstant.current = true;
+    setOpeningReady(true);
+  }, [roomUnreadCount]);
   // After the opening's effect, so these timings see each opening's own marks (cancelled, anchor),
   // also when a kept room is shown again or React replays effects (SHELL-KEEP).
   useChatTimings({
