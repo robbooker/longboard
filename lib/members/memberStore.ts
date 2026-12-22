@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { forgetAllChatSessions } from "@/lib/chatSessionCache";
-import type { MemberEntitlement, MemberPerson, MemberProduct, MemberPurchase, MemberStore } from "@/lib/members/types";
+import type { MemberDispute, MemberEntitlement, MemberPerson, MemberProduct, MemberPurchase, MemberStore } from "@/lib/members/types";
 
 /** #384: the members tables through the service-role client (RLS on, no client access). */
 export function supabaseMemberStore(db: SupabaseClient): MemberStore {
@@ -215,6 +215,20 @@ export function supabaseMemberStore(db: SupabaseClient): MemberStore {
       const { error } = await db.from("member_purchases").update({ webinar_registration_id: registrationId }).eq("id", purchaseId).is("webinar_registration_id", null);
       fail("purchase_webinar_link", error);
       return "linked";
+    },
+    async purchaseDisputes(purchaseId) {
+      const { data, error } = await db.from("member_purchase_disputes").select("*").eq("purchase_id", purchaseId);
+      fail("dispute_read", error);
+      return (data ?? []) as MemberDispute[];
+    },
+    async saveDispute(row) {
+      const { data, error } = await db
+        .from("member_purchase_disputes")
+        .upsert({ ...row, updated_at: stamp() }, { onConflict: "dispute_id,purchase_id" })
+        .select("*")
+        .single();
+      fail("dispute_save", error);
+      return data as MemberDispute;
     },
   };
 }
