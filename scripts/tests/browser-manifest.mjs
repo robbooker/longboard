@@ -310,7 +310,9 @@ export const TESTS = [
   { name: 'chat-reply-notifications' },
   { name: 'chat-toasts' },
   { name: 'chat-reply-on-replies' },
-  { name: 'chat-grouped-actions' },
+  // Its three-message runs are written 10 to 12 minutes back and must fall on one day: started just
+  // after midnight (00:00 to about 00:30 UTC on CI) the day line split the run and the test failed.
+  { name: 'chat-grouped-actions', clock: '12:00' },
   { name: 'chat-reply-path' },
   { name: 'chat-return-message', fixture: 'chat-recordings-fixture.mjs', portEnv: true },
   { name: 'chat-rob-reaction', fixture: 'none' },
