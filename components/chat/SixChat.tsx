@@ -52,6 +52,7 @@ import {
   cardSource,
   defaultSixLayout,
   validateCardLayout,
+  type CardDefinition,
   type CardLayout,
   type CardOptions,
   type CardSlot,
@@ -94,6 +95,7 @@ function CardPicker({
   current,
   options,
   layout,
+  openInCards,
   onApply,
   onClose,
 }: {
@@ -101,6 +103,8 @@ function CardPicker({
   current: CardSlot | null;
   options: CardOptions;
   layout: CardLayout;
+  /** #660: the conversations open in Direct messages cards; they are in use, like one on a card. */
+  openInCards: Array<string | null>;
   onApply: (slot: CardSlot) => void;
   onClose: () => void;
 }) {
@@ -109,10 +113,10 @@ function CardPicker({
   const [type, setType] = useState<CardType>(current?.type ?? types[0]?.type ?? "room");
   const definition = CARD_DEFINITIONS[type];
   const taken = new Set(layout.flatMap((slot, i) => (slot && i !== index ? [cardKey(slot)] : [])));
-  const sources = definition.sources(options).map((s) => ({
-    ...s,
-    taken: !definition.allowDuplicates && taken.has(cardKey({ type, source: s.source })),
-  }));
+  const inUse = (kind: CardDefinition, value: string) =>
+    (!kind.allowDuplicates && taken.has(cardKey({ type: kind.type, source: value }))) ||
+    (kind.type === "dm" && openInCards.includes(value));
+  const sources = definition.sources(options).map((s) => ({ ...s, taken: inUse(definition, s.source) }));
   const firstFree = sources.find((s) => !s.taken)?.source ?? "";
   const [source, setSource] = useState(current?.source ?? firstFree);
   const chosen = sources.find((s) => s.source === source && !s.taken);
@@ -155,9 +159,7 @@ function CardPicker({
                   // #538: switching between a room's chat and its live video keeps the same room
                   // (Booker Stock Club's chat -> Booker Stock Club's video), when the new type
                   // offers it; otherwise, and on an empty card, the first one free.
-                  const free = t
-                    .sources(options)
-                    .filter((s) => t.allowDuplicates || !taken.has(cardKey({ type: t.type, source: s.source })));
+                  const free = t.sources(options).filter((s) => !inUse(t, s.source));
                   const same =
                     !!current && ((type === "room" && t.type === "video") || (type === "video" && t.type === "room"));
                   const next = (same ? free.find((s) => s.source === source) : undefined) ?? free[0];
@@ -731,6 +733,7 @@ function SixContents(props: PublicChatProps) {
                           current={slot}
                           options={options}
                           layout={layout}
+                          openInCards={dms.open}
                           onClose={() => closePicker(index)}
                           onApply={(next) => {
                             if (change(index, next)) closePicker(index);

@@ -18,9 +18,13 @@ export type QuadChoice = {
 /** #660: the Direct messages list on a pane or card. */
 export const DMS_QUAD_KEY = "dms";
 export const DMS_CARD_LABEL = "Direct messages";
-/** A conversation a pane or card can open: not blocked, gone, declined or a summary thread. */
-export const dmOpensInPane = (c: DirectConversation) =>
-  !c.system && !c.unavailable && !c.blockedByMe && c.status !== "declined";
+/**
+ * A conversation the Direct messages card lists and can open: not blocked, gone or declined. The
+ * room summaries thread is one of them (it carries unread of its own, counted by the Unread DMs button).
+ */
+export const dmOpensInCard = (c: DirectConversation) => !c.unavailable && !c.blockedByMe && c.status !== "declined";
+/** A conversation a pane or card of its own can show: those, without the summaries thread. */
+export const dmOpensInPane = (c: DirectConversation) => !c.system && dmOpensInCard(c);
 /** #506: the name of a room's live video choice, in the pickers and on the card. */
 export const liveVideoLabel = (roomLabel: string) => `${roomLabel} live video`;
 export function quadChoices(

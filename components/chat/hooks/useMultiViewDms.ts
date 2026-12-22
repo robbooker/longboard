@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DirectConversation } from "@/lib/chatDirectMessages";
-import { dmOpensInPane } from "@/lib/chatQuad";
+import { dmOpensInCard } from "@/lib/chatQuad";
 import { CHAT_SHOW_DMS_HREF, publishUnreadDms, unreadDmsTotal } from "@/lib/chatUnreadDms";
 
 /**
@@ -13,7 +13,9 @@ import { CHAT_SHOW_DMS_HREF, publishUnreadDms, unreadDmsTotal } from "@/lib/chat
  *   own, so two cards can have two different conversations open. This is not saved: a card set to
  *   Direct messages opens on its list.
  * - What the button does here: a Direct messages card goes back to its list and comes forward;
- *   with no such card, the single chat opens with its DM list in view.
+ *   with no such card, the single chat opens with its DM list in view. The same happens when
+ *   something unread is in a conversation the card does not list (a blocked or closed one), so the
+ *   member can always reach what the number counts.
  */
 export function useMultiViewDms({
   conversations,
@@ -39,7 +41,7 @@ export function useMultiViewDms({
   onNotice: (text: string) => void;
 }) {
   const [chosen, setChosen] = useState<Array<string | null>>([]);
-  const openable = useMemo(() => conversations.filter(dmOpensInPane), [conversations]);
+  const openable = useMemo(() => conversations.filter(dmOpensInCard), [conversations]);
   // A conversation that can no longer be opened (blocked, declined, gone) puts its card back on the list.
   const open = useMemo(
     () => cards.map((card, i) => (card && chosen[i] && openable.some((c) => c.id === chosen[i]) ? chosen[i] : null)),
@@ -72,6 +74,8 @@ export function useMultiViewDms({
       focus(elsewhere);
       return;
     }
+    // Leaving a conversation that is open in this card (for another one) must not lose unsent work.
+    if (open[index] && open[index] !== id && !guard()) return;
     onNotice("");
     set(index, id);
   };
@@ -92,7 +96,7 @@ export function useMultiViewDms({
   /** The Unread DMs button. */
   const show = () => {
     const mine = cards.flatMap((card, i) => (card ? [i] : []));
-    if (!mine.length) {
+    if (!mine.length || total > unreadDmsTotal(openable)) {
       if (guard()) window.location.href = CHAT_SHOW_DMS_HREF;
       return;
     }

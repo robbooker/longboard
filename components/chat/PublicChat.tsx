@@ -132,7 +132,8 @@ import RoomNav from "./room/RoomNav";
 import type { ChatAppId } from "@/lib/chatApps";
 import { isClubAppId } from "@/lib/clubApps";
 import { BALLOONS_PAGE, CLUB_APP_PAGES, CROSSWORD_PAGE, FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, NEW_CHAT_PAGE, NEWS_FEED_PAGE, READER_PAGE, SUPERSTAR_PAGE, TRADING_DESK_PAGE, useChatPages, WAITING_CHAT_PAGES, type OpenChatPage } from "./hooks/useChatPages";
-import ChatHeader from "./room/ChatHeader";
+import ChatHeader, { COMPACT_LAYOUT } from "./room/ChatHeader";
+import { CHAT_SHOW_DMS_EVENT, CHAT_SHOW_DMS_HASH } from "@/lib/chatUnreadDms";
 import NameGate from "./room/NameGate";
 import RoomMessageList from "./room/RoomMessageList";
 import RoomComposer from "./room/RoomComposer";
@@ -3837,6 +3838,32 @@ export default function PublicChat(props: PublicChatProps) {
     if (chatPhoneScreen(window.history.state) === "conversation") window.history.back();
     else setMobileNavOpen(true);
   }, []);
+  // #660: the Unread DMs button of a multi-card view with no Direct messages card opens this page
+  // at /chat#dms. Once the member (and so the DM list) is here, do what this page's own Unread DMs
+  // button does (ChatHeader showDms): a phone shows its list, a compact window opens its
+  // navigation, and the DM list comes into view. The mark is taken off, so it happens once.
+  const showDmsOnArrival = !props.pane && !props.popout && !!member && props.canUseDms !== false;
+  useEffect(() => {
+    if (!showDmsOnArrival || window.location.hash !== CHAT_SHOW_DMS_HASH) return;
+    // Two frames on: the page's first screen has settled by then (a room that has just appeared
+    // closes the compact navigation once, which would undo this if it ran at once).
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        if (window.location.hash !== CHAT_SHOW_DMS_HASH) return;
+        const url = new URL(window.location.href);
+        url.hash = "";
+        window.history.replaceState(window.history.state, "", url);
+        if (phoneRef.current) phoneBack();
+        else if (window.matchMedia(COMPACT_LAYOUT).matches) setMobileNavOpen(true);
+        // The list is brought into view once the navigation has opened and taken focus (its focus
+        // would otherwise pull the view back to the top).
+        frame = requestAnimationFrame(() => {
+          frame = requestAnimationFrame(() => window.dispatchEvent(new Event(CHAT_SHOW_DMS_EVENT)));
+        });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [showDmsOnArrival, phoneBack]);
   const navTrigger = useRef<HTMLButtonElement>(null);
   const room = selection.room;
   const [currentRooms, setCurrentRooms] = useState(props.allowedRooms);

@@ -1,14 +1,16 @@
 // #660 Unread DMs in multi-view: the actual React components and transport with synthetic,
 // in-memory API responses. Never connects to production services or sends member messages.
 //
-// Checks, in Quad and Six (Dual is Quad with two panes): the Unread DMs button appears in the
+// Checks, in Quad and Six (Dual is Quad with two panes), with the single chat's real page for /chat: the Unread DMs button appears in the
 // toolbar when a DM arrives, with the DM list's own total, and counts down as conversations are
 // read; "Direct messages" is offered right after the rooms and may be on more than one card; the
 // card lists the conversations with unread marked; clicking a person opens the conversation in
 // that card only, a reply sends, and the back button returns to the list; two cards hold two
 // different conversations; one conversation is never open twice; the button, with a Direct
 // messages card, stays in the view and puts a card on its list, and with none opens the single
-// chat's DM list; the choice is saved and old saved layouts still load; a phone gets the compact
+// chat's DM list (also when something unread is in a conversation no card lists, and with the
+// navigation opened at 900px wide); the room summaries thread is listed, counted and cleared in a
+// card; a gone or blocked conversation is not listed; the choice is saved and old saved layouts still load; a phone gets the compact
 // button and the same card.
 //
 // Usage: node scripts/tests/chat-multiview-dms-browser.mjs [--shots <dir>]
@@ -23,18 +25,25 @@ import puppeteer from 'puppeteer';
 const args=process.argv.slice(2),shots=args.includes('--shots')?args[args.indexOf('--shots')+1]:null;
 const root=new URL('../../',import.meta.url).pathname,dir=await mkdtemp(join(tmpdir(),'multiview-dms-test-'));
 const member={id:'11111111-1111-4111-8111-111111111111',display_name:'Alice',accepts_requests:true};
-const conversations=['Bob','Carol','Dave','Erin'].map((name,i)=>({id:`22222222-2222-4222-8222-22222222222${i}`,otherId:`33333333-3333-4333-8333-33333333333${i}`,otherName:name,status:'accepted',incoming:false,blockedByMe:false,unavailable:false,unread:0,lastBody:`Hello from ${name}`,updatedAt:new Date().toISOString()}));
-const [bob,carol,dave,erin]=conversations;
+const conversations=['Bob','Carol','Dave','Erin','Gone','Blocked'].map((name,i)=>({id:`22222222-2222-4222-8222-22222222222${i}`,otherId:`33333333-3333-4333-8333-33333333333${i}`,otherName:name,status:'accepted',incoming:false,blockedByMe:false,unavailable:false,unread:0,lastBody:`Hello from ${name}`,updatedAt:new Date().toISOString()}));
+const [bob,carol,dave,erin,gone,blocked]=conversations;
+// A conversation that is gone (its unread is never counted) and one this member blocked: neither is listed in a card.
+Object.assign(gone,{unavailable:true,unread:5});blocked.blockedByMe=true;
+// The room summaries thread: a system row with unread of its own, which the button counts.
+const summaryName='@Buddy · Room summaries',summary={id:'room-summaries',system:true,status:'accepted',incoming:false,otherId:'room-summaries',otherName:summaryName,blockedByMe:false,unavailable:false,unread:0,lastBody:'Summary of main',updatedAt:new Date().toISOString()};
+conversations.push(summary);
+// What a Direct messages card lists, with each row's unread count.
+const listed=(unread={})=>['Bob','Carol','Dave','Erin',summaryName].map(n=>[n,unread[n]??'']);
 const roomState={isOpen:true,notice:null,pausedAt:null,updatedAt:new Date().toISOString()};
 const rooms=['main','social','shortscout','gainers'];
 let saved=null;
 const messages=Object.fromEntries(rooms.map(room=>[room,[{id:randomUUID(),room_slug:room,member_id:bob.otherId,guest_id:null,author_label:'Bob',body:`Welcome to ${room}`,created_at:new Date(Date.now()-60000).toISOString(),unread_seq:1}]]));
-const dms=Object.fromEntries(conversations.map(c=>[c.id,[{id:randomUUID(),seq:1,sender_id:c.otherId,body:`Hello from ${c.otherName}`,created_at:new Date().toISOString()}]]));
+const dms=Object.fromEntries(conversations.map(c=>[c.id,[{id:randomUUID(),seq:1,sender_id:c.otherId,body:c.system?'Summary of main':`Hello from ${c.otherName}`,created_at:new Date().toISOString()}]]));
 // A DM arrives from someone: one more message in their conversation, one more unread.
 const arrive=(c,text)=>{dms[c.id].push({id:randomUUID(),seq:dms[c.id].length+1,sender_id:c.otherId,body:text,created_at:new Date().toISOString()});c.unread++;c.lastBody=text;};
 const writes=[];
 const activity={mentions:[],dms:[],mentionCount:0,dmCount:0,mentionThrough:0,dmThrough:0,roomCounts:{},roomThrough:{},roomMessageCounts:{},roomMessageThrough:{}};
-await build({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import QuadChat from './components/chat/QuadChat';import SixChat from './components/chat/SixChat';const Shell=location.pathname==='/chat/six'?SixChat:QuadChat;createRoot(document.getElementById('root')).render(<Shell accountId="test-account" bootstrap={${JSON.stringify({accountId:'test-account',room:'main',member,roomState,messages:[],reactions:[],counts:{},featureChannel:false})}} allowedRooms={${JSON.stringify(rooms)}} serverSession={false} room="main" popout fontVariableClass="" appVersion="test"/>);`,resolveDir:root,loader:'tsx'},bundle:true,platform:'browser',jsx:'automatic',outfile:join(dir,'bundle.js'),define:{'process.env.NODE_ENV':'"development"','process.env':'{}'},plugins:[{name:'test-platform',setup(b){
+await build({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import QuadChat from './components/chat/QuadChat';import SixChat from './components/chat/SixChat';import PublicChat from './components/chat/PublicChat';const single=location.pathname==='/chat';const Shell=single?PublicChat:location.pathname==='/chat/six'?SixChat:QuadChat;createRoot(document.getElementById('root')).render(<Shell accountId="test-account" bootstrap={${JSON.stringify({accountId:'test-account',room:'main',member,roomState,messages:[],reactions:[],counts:{},featureChannel:false})}} allowedRooms={${JSON.stringify(rooms)}} serverSession={false} room="main" popout={!single} fontVariableClass="" appVersion="test"/>);`,resolveDir:root,loader:'tsx'},bundle:true,platform:'browser',jsx:'automatic',outfile:join(dir,'bundle.js'),define:{'process.env.NODE_ENV':'"development"','process.env':'{}'},plugins:[{name:'test-platform',setup(b){
  b.onResolve({filter:/^(next\/(link|image|dynamic|navigation)|@\/lib\/supabase\/client)$/},a=>({path:a.path,namespace:'mock'}));
  b.onLoad({filter:/.*/,namespace:'mock'},a=>({loader:'tsx',resolveDir:root,contents:a.path==='next/dynamic'?`import React from 'react';export default function dynamic(load){const C=React.lazy(load);return props=><React.Suspense fallback={<p>Loading…</p>}><C {...props}/></React.Suspense>;}`:a.path==='next/navigation'?`export const useRouter=()=>({push:url=>location.href=url,refresh:()=>{}});export const useSearchParams=()=>new URLSearchParams(location.search);export const usePathname=()=>location.pathname;`:a.path.includes('supabase')?`export function createClient(){const channel={on(){return this},subscribe(cb){cb?.('SUBSCRIBED');return this},track:async()=>{},presenceState:()=>({})};return {channel:()=>channel,removeChannel:()=>{},auth:{onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}}}`:`import React from 'react';export default function Component({children,unoptimized,fill,priority,scroll,...props}){return React.createElement(${a.path==='next/link'?"'a'":"'img'"},props,children);}`}));
 }}]});
@@ -54,9 +63,7 @@ function read(path){const u=new URL(path,'http://localhost');const room=u.search
 const allowed=c=>c===null||(c.type==='room'&&rooms.includes(c.source))||(c.type==='dm'&&conversations.some(d=>d.id===c.source))||(c.type==='dms'&&c.source==='');
 const server=createServer(async(req,res)=>{
  const send=(data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
- if(req.url.startsWith('/chat/quad')||req.url.startsWith('/chat/six')){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0}</style><link rel="stylesheet" href="/bundle.css"><div id="root"></div><script src="/bundle.js"></script>');}
- // The single chat is not under test: a blank page stands in for it.
- if(req.url==='/chat'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><title>Single chat</title>');}
+ if(req.url.startsWith('/chat/quad')||req.url.startsWith('/chat/six')||req.url==='/chat'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0}</style><link rel="stylesheet" href="/bundle.css"><div id="root"></div><script src="/bundle.js"></script>');}
  if(['/bundle.js','/bundle.css'].includes(req.url)){res.setHeader('Content-Type',req.url.endsWith('css')?'text/css':'text/javascript');return res.end(await readFile(join(dir,req.url.slice(1))));}
  if(req.url==='/chat-sw.js'){res.setHeader('Content-Type','text/javascript');return res.end('');}
  if(req.url.startsWith('/api/chat/card-layout')){
@@ -72,6 +79,7 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/api/chat/inbox'&&body.action==='send'){const message={id:randomUUID(),sender_id:member.id,body:body.body,seq:dms[body.target].length+1,client_id:body.clientId,created_at:new Date().toISOString()};dms[body.target].push(message);return send({message});}
  // Reading a conversation clears its unread count, as the real inbox does.
  if(req.url==='/api/chat/inbox'&&body.action==='read'){const c=conversations.find(c=>c.id===body.target);if(c)c.unread=0;return send({});}
+ if(req.url==='/api/chat/dm-sound-preferences'||req.url==='/api/chat/sidebar-folds')return send({});
  return send({});
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${server.address().port}`;
@@ -91,6 +99,9 @@ try{
  const state=scope=>p.$eval(scope,e=>e.querySelector('[data-dm-card]')?.dataset.dmCard??'');
  const openPerson=async(scope,name)=>{const row=await p.evaluateHandle((s,n)=>[...document.querySelectorAll(`${s} [data-dm-card="list"] button`)].find(b=>b.textContent.includes(n)),scope,name);await row.asElement().click();};
  const openIn=async(scope,name)=>{await openPerson(scope,name);await p.waitForFunction((s,n)=>document.querySelector(`${s} [data-dm-card="conversation"]`)?.textContent.includes(`Hello from ${n}`),{timeout:20000},scope,name);};
+ // The single chat's DM list: showing, with its heading inside the window.
+ const dmList='aside[aria-label="Private conversations"]';
+ const dmListInView=()=>p.waitForFunction(l=>{const a=document.querySelector(l);if(!a||!a.checkVisibility({visibilityProperty:true}))return false;const h=a.querySelector('h2').getBoundingClientRect();return h.height>0&&h.top>=0&&h.bottom<=innerHeight&&h.left>=0&&h.right<=innerWidth;},{timeout:20000,polling:100},dmList);
  const back=async scope=>{await p.click(`${scope} [data-dm-card-back]`);await p.waitForSelector(`${scope} [data-dm-card="list"]`);};
 
  // ---- Quad ----
@@ -117,7 +128,10 @@ try{
 
  // No Direct messages card yet: the button opens the single chat's DM list.
  await Promise.all([p.waitForNavigation(),p.click(button)]);
- assert.equal(new URL(p.url()).pathname+new URL(p.url()).hash,'/chat#dms');
+ assert.equal(new URL(p.url()).pathname,'/chat');
+ await dmListInView();
+ await p.waitForFunction(()=>location.hash==='');
+ assert.ok(await p.$eval(dmList,a=>a.textContent.includes('Bob')&&a.textContent.includes('Dave')),'the single chat with its DM list');
  await p.goto(base+'/chat/quad');await p.waitForSelector('select');await unread('3 unread DMs');
 
  // Two panes set to Direct messages (it may repeat; rooms and single conversations may not).
@@ -127,8 +141,8 @@ try{
  assert.equal(await p.$eval(`${pane(2)} select option[value="room:main"]`,o=>o.disabled),true,'a room is still one pane only');
  assert.deepEqual(await p.evaluate(()=>JSON.parse(localStorage.getItem('rb-chat-quad-v1:test-account'))),['room:main','dms',`dm:${carol.id}`,'dms'],'saved the way pane choices are saved');
  // The list, with unread marked as in the DM list.
- assert.deepEqual(await rows(pane(2)),[['Bob','2'],['Carol',''],['Dave','1'],['Erin','']]);
- assert.deepEqual(await rows(pane(4)),[['Bob','2'],['Carol',''],['Dave','1'],['Erin','']]);
+ assert.deepEqual(await rows(pane(2)),listed({Bob:'2',Dave:'1'}));
+ assert.deepEqual(await rows(pane(4)),listed({Bob:'2',Dave:'1'}));
  await shot('quad-list');
 
  // Clicking a person opens the conversation in that card only.
@@ -137,10 +151,13 @@ try{
  assert.equal(await state(pane(4)),'list','the other Direct messages card is unchanged');
  assert.ok(await p.$eval(pane(1),e=>e.textContent.includes('Welcome to main')),'the room card is unchanged');
  assert.ok(await p.$eval(pane(3),e=>e.textContent.includes('Hello from Carol')),'the single conversation card is unchanged');
+ // While a Direct messages card has Bob open, the pickers treat him as in use (no second live copy).
+ assert.equal(await p.$eval(`${pane(1)} select option[value="dm:${bob.id}"]`,o=>o.disabled),true,'Bob cannot be put on a pane of his own while a card has him open');
+ assert.equal(await p.$eval(`${pane(1)} select option[value="dm:${dave.id}"]`,o=>o.disabled),false);
  // Reading it lowers the count.
  await unread('1 unread DM');
  assert.ok(writes.some(w=>w.path==='/api/chat/inbox'&&w.body.action==='read'&&w.body.target===bob.id),'read through the DM pane');
- assert.deepEqual(await rows(pane(4)),[['Bob',''],['Carol',''],['Dave','1'],['Erin','']],'the other card\'s list follows');
+ assert.deepEqual(await rows(pane(4)),listed({Dave:'1'}),'the other card\'s list follows');
  // A reply sends from the card.
  const box=`${pane(2)} textarea[placeholder="Write a private message…"]`;
  await p.waitForSelector(box,{visible:true});await p.type(box,'Reply from the card');await p.$eval(box,e=>e.form.requestSubmit());
@@ -166,8 +183,23 @@ try{
 
  // Back returns that card to the list; the other keeps its conversation.
  await back(pane(4));
- assert.deepEqual(await rows(pane(4)),[['Bob',''],['Carol',''],['Dave',''],['Erin','']]);
+ assert.deepEqual(await rows(pane(4)),listed(),'the gone and the blocked conversation are not listed');
  assert.equal(await state(pane(2)),'conversation');
+
+ assert.equal(await p.$eval(`${pane(1)} select option[value="dm:${dave.id}"]`,o=>o.disabled),false,'free again once the card is back on its list');
+
+ // A room summary arrives: the button counts it, and the card lists it, opens it and clears it.
+ dms[summary.id].push({id:randomUUID(),seq:2,sender_id:summary.id,body:'Summary of social',created_at:new Date().toISOString()});summary.unread=1;summary.lastBody='Summary of social';await refresh();
+ await unread('1 unread DM');
+ await p.waitForFunction((s,n)=>[...document.querySelectorAll(`${s} [data-dm-card="list"] button`)].some(b=>b.textContent.includes(n)&&b.querySelector('[class*="badge"]')),{},pane(4),summaryName);
+ assert.deepEqual(await rows(pane(4)),listed({[summaryName]:'1'}));
+ await openPerson(pane(4),summaryName);
+ await p.waitForFunction(s=>document.querySelector(`${s} [data-dm-card="conversation"]`)?.textContent.includes('Summary of social'),{timeout:20000},pane(4));
+ assert.equal(await p.$eval(`${pane(4)} [data-dm-card="conversation"] strong`,e=>e.textContent),summaryName);
+ await unread(null);
+ assert.ok(writes.some(w=>w.path==='/api/chat/inbox'&&w.body.action==='read'&&w.body.target===summary.id),'the summaries thread is read in the card');
+ await back(pane(4));
+ assert.deepEqual(await rows(pane(4)),listed());
 
  // The button with Direct messages cards: stays in Quad. A card already on its list comes forward...
  // (Erin has no card of her own, so nothing on screen reads her message.)
@@ -183,8 +215,25 @@ try{
  assert.equal(await state(pane(2)),'conversation','the other card keeps its conversation');
  assert.equal(await notice(),'');
 
+ // Something unread that no card lists (a blocked conversation): the button opens the single chat's
+ // DM list instead, where it can be reached. In a window too narrow for the sidebar (900px) that
+ // means the navigation opens with the DM list in view, as the single chat's own button does.
+ blocked.unread=1;await refresh();await unread('2 unread DMs');
+ assert.deepEqual(await rows(pane(4)),listed({Erin:'1'}),'still not listed in the card');
+ await p.setViewport({width:900,height:800});await pause(200);
+ await Promise.all([p.waitForNavigation(),p.click(button)]);
+ assert.equal(new URL(p.url()).pathname,'/chat');
+ await dmListInView();
+ await p.waitForFunction(()=>location.hash==='');
+ assert.ok(await p.$eval(dmList,a=>a.textContent.includes('Blocked')),'the conversation the card could not show is here');
+ if(shots)await p.screenshot({path:join(shots,'single-900-arrival.png')});
+ // Arriving by the address alone does the same, once.
+ await p.goto(base+'/chat/quad');await p.waitForSelector('select');await p.goto(base+'/chat#dms');
+ await dmListInView();await p.waitForFunction(()=>location.hash==='');
+ blocked.unread=0;await p.setViewport({width:1440,height:1000});
+
  // A reload keeps the choice; a Direct messages card opens on its list.
- await p.reload();await p.waitForSelector(`${pane(4)} [data-dm-card="list"]`);
+ await p.goto(base+'/chat/quad');await p.waitForSelector(`${pane(4)} [data-dm-card="list"]`);
  assert.deepEqual(await p.$$eval('section[aria-label^="Pane "] select',s=>s.map(e=>e.value)),['room:main','dms',`dm:${carol.id}`,'dms']);
  assert.equal(await state(pane(2)),'list');
 
@@ -220,10 +269,16 @@ try{
  await shot('six-picker');
  await p.click(`${card(5)} [data-card-picker] button[type=submit]`);await p.waitForSelector(`${card(5)} [data-dm-card="list"]`);
  assert.deepEqual(writes.filter(w=>w.path==='/api/chat/card-layout').at(-1).body.layout.map(c=>c&&c.type).slice(0,5),['room','dms','dm','dms','dms'],'saved with the layout, on more than one card');
- assert.deepEqual(await rows(card(5)),[['Bob',''],['Carol',''],['Dave',''],['Erin','1']]);
+ assert.deepEqual(await rows(card(5)),listed({Erin:'1'}));
  // Open, reply, back, all in the one card; the others stay as they were.
  await openIn(card(2),'Bob');await openIn(card(5),'Dave');
  assert.equal(await state(card(4)),'list');
+ // The Six picker treats a conversation open in a Direct messages card as on another card.
+ await p.click(`${card(6)} button[aria-label="Change card 6"]`);await p.waitForSelector(`${card(6)} [data-card-picker]`);
+ await p.click(`${card(6)} [data-card-picker] input[value="dm"]`);
+ assert.deepEqual(await p.$$eval(`${card(6)} [data-card-picker] option:disabled`,o=>o.map(e=>e.value)),[carol.id,bob.id,dave.id].sort(),'Carol has a card; Bob and Dave are open in Direct messages cards');
+ assert.equal(await p.$eval(`${card(6)} [data-card-picker] select`,e=>e.value),erin.id,'the first one free is offered');
+ await p.keyboard.press('Escape');await p.waitForSelector(`${card(6)} [data-card-picker]`,{hidden:true});
  assert.equal(await p.$eval(`${card(2)} [data-dm-card="conversation"] strong`,e=>e.textContent),'Bob');
  assert.equal(await p.$eval(`${card(5)} [data-dm-card="conversation"] strong`,e=>e.textContent),'Dave');
  const sixBox=`${card(5)} textarea[placeholder="Write a private message…"]`;
@@ -244,4 +299,4 @@ try{
  assert.deepEqual(await p.$$eval('section[data-card]',s=>s.slice(0,5).map(e=>e.dataset.cardType)),['room','dms','dm','dms','dms']);
  assert.deepEqual(errors,[]);
  console.log('PASS multi-view DMs: the Unread DMs button in Quad, Six and on a phone with the list total, counting down as DMs are read; Direct messages offered after the rooms, on more than one card; list with unread marked; open, reply and back inside one card; two cards with two conversations; no conversation open twice; the button keeps the view and shows a list, or opens the single chat with no such card; choices saved, older layouts kept.');
-}catch(e){console.error(e);process.exitCode=1;}finally{server.closeAllConnections();await browser?.close();await new Promise(r=>server.close(r));await rm(dir,{recursive:true,force:true});}
+}catch(e){console.error(e);process.exitCode=1;if(shots&&browser){const open=(await browser.pages()).at(-1);await open?.screenshot({path:join(shots,'failure.png')}).catch(()=>{});console.log('at failure:',await open?.evaluate(()=>({url:location.href,nav:document.querySelector('[data-nav-open]')?.dataset.navOpen,w:innerWidth})).catch(()=>null));}}finally{server.closeAllConnections();await browser?.close();await new Promise(r=>server.close(r));await rm(dir,{recursive:true,force:true});}

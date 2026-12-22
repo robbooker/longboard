@@ -111,7 +111,7 @@ import { useDmSound } from "./hooks/useDmSound";
 import { isDmChoice } from "@/lib/dmSound";
 import { useAttachments } from "./hooks/useAttachments";
 import { FoldHeading, useSidebarFolds } from "./SidebarFold";
-import { CHAT_SHOW_DMS_EVENT, CHAT_SHOW_DMS_HASH, publishUnreadDms, unreadDmsTotal } from "@/lib/chatUnreadDms";
+import { CHAT_SHOW_DMS_EVENT, publishUnreadDms, unreadDmsTotal } from "@/lib/chatUnreadDms";
 import DirectConversationList from "./DirectConversationList";
 
 const EMPTY_DIRECT_MESSAGES: DirectMessage[] = [];
@@ -465,14 +465,6 @@ export default function DirectInbox({
       frame = requestAnimationFrame(reveal);
     };
     window.addEventListener(CHAT_SHOW_DMS_EVENT, show);
-    // #660: the Unread DMs button of a multi-card view with no Direct messages card opens the single
-    // chat with this mark on its address: show the list once, then take the mark off.
-    if (window.location.hash === CHAT_SHOW_DMS_HASH) {
-      const url = new URL(window.location.href);
-      url.hash = "";
-      window.history.replaceState(window.history.state, "", url);
-      show();
-    }
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener(CHAT_SHOW_DMS_EVENT, show);

@@ -369,8 +369,12 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                           <option
                             key={c.key}
                             value={c.key}
-                            // #660: the Direct messages list may be on more than one pane.
-                            disabled={!c.dms && layout.includes(c.key) && c.key !== key}
+                            // #660: the Direct messages list may be on more than one pane; a
+                            // conversation open in one of them is in use, like one on a pane.
+                            disabled={
+                              (!c.dms && layout.includes(c.key) && c.key !== key) ||
+                              (!!c.conversationId && dms.open.includes(c.conversationId))
+                            }
                           >
                             {c.room ? "# " : ""}
                             {c.label}
