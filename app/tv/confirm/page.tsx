@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { isTvHost, tvHref } from "@/lib/tv/host";
+import { tvConfirmAddressScript } from "@/lib/tv/confirmAddress";
 import { TV_CONFIRM_API_PATH, validTvToken } from "@/lib/tv/subscribe";
 import styles from "../tv.module.css";
 
@@ -20,6 +21,8 @@ type SearchParams = Record<string, string | string[] | undefined>;
  * Where the confirm link in the sign-up email lands (open to everyone, also when the TV is for
  * members only). Opening it writes nothing (mail systems open links to check them): the person taps
  * Confirm, a plain form post to /api/tv/subscribe/confirm, which goes on to the TV home's note.
+ * The script at the top takes the token out of the page address before the site's Google tag can
+ * report it (lib/tv/confirmAddress.ts).
  */
 export default async function TvConfirmPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
@@ -28,6 +31,7 @@ export default async function TvConfirmPage({ searchParams }: { searchParams: Pr
 
   return (
     <div className={`${styles.tvPage} tv-page`}>
+      <script dangerouslySetInnerHTML={{ __html: tvConfirmAddressScript(token ? "ready" : "invalid") }} />
       <main className={styles.gate} data-tv-confirm={token ? "ready" : "invalid"}>
         <div>
           <p className={styles.kicker}>Rob Booker TV</p>
