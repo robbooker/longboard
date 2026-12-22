@@ -17,6 +17,7 @@ import { useChatTheme } from "../room/useChatTheme";
 const LiveVideoCard = dynamic(() => import("./LiveVideoCard"), { ssr: false });
 import publicStyles from "../PublicChat.module.css";
 import styles from "./cards.module.css";
+import DmInboxCard, { type DmInboxCardProps } from "./DmInboxCard";
 
 // Loaded only when someone puts the table on a card, as the single chat does.
 const ChatGainersTable = dynamic(() => import("../ChatGainersTable"), { ssr: false });
@@ -52,6 +53,8 @@ export type CardBodyProps = {
   onSkipLatest: (handler: (() => void) | null) => void;
   /** A name in a chat card was asked to message privately. */
   onPrivateMessage: (otherId: string) => void;
+  /** #660: for a Direct messages card: the conversations, and which one this card has open. */
+  dms?: Pick<DmInboxCardProps, "conversations" | "openId" | "onOpen" | "onBack">;
 };
 
 export type CardComponent = {
@@ -88,6 +91,12 @@ function ChatCardBody({ type, source, visible, active, chat, allowedRooms, onSki
     />
     </PanelErrorBoundary>
   );
+}
+
+/** #660: the member's Direct messages list; a conversation opens in the card. */
+function DmInboxCardBody({ dms, visible, active, chat, allowedRooms, onSkipLatest, onPrivateMessage }: CardBodyProps) {
+  if (!dms) return null;
+  return <DmInboxCard {...dms} visible={visible} active={active} chat={chat} allowedRooms={allowedRooms} onSkipLatest={onSkipLatest} onPrivateMessage={onPrivateMessage} />;
 }
 
 /**
@@ -220,6 +229,7 @@ function LiveVideoCardBody({ source, visible }: CardBodyProps) {
 
 export const CARD_COMPONENTS: Record<CardType, CardComponent> = {
   room: { Body: ChatCardBody, skipLatest: true },
+  dms: { Body: DmInboxCardBody, skipLatest: true },
   dm: { Body: ChatCardBody, skipLatest: true },
   video: { Body: LiveVideoCardBody },
   "gainers-table": { Body: GainersTableCardBody },

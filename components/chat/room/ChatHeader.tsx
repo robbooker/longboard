@@ -37,7 +37,8 @@ import type { ActionState, IdentityStatus } from "./types";
 type Setter<T> = Dispatch<SetStateAction<T>>;
 
 /** Below this width the room navigation (and the DM list in it) is hidden until opened. */
-const COMPACT_LAYOUT = "(max-width: 1099px)";
+/** Windows too narrow for the sidebar: the room list (and the DM list) is in the navigation. */
+export const COMPACT_LAYOUT = "(max-width: 1099px)";
 
 export type ChatHeaderProps = {
   inlineDm: boolean;

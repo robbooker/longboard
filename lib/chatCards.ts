@@ -11,11 +11,11 @@
 //   3. add its component to CARD_COMPONENTS (TypeScript fails until you do).
 import { CHAT_ROOMS, type ChatRoom } from "./publicChat";
 import type { DirectConversation } from "./chatDirectMessages";
-import { liveVideoLabel, quadChoices } from "./chatQuad";
+import { DMS_CARD_LABEL, DMS_QUAD_KEY, liveVideoLabel, quadChoices } from "./chatQuad";
 import { chatAppsIn, type ChatAppId } from "./chatApps";
 
 /** Card types in this release. Future: "shortscout-stock" (source: ticker), "chart" (source: ticker + timeframe). */
-export const CARD_TYPES = ["room", "dm", "video", "gainers-table", "news", "app"] as const;
+export const CARD_TYPES = ["room", "dms", "dm", "video", "gainers-table", "news", "app"] as const;
 export type CardType = (typeof CARD_TYPES)[number];
 
 /** One filled slot. `source` is what the card shows: a room slug, a conversation id, "" for a one-of-a-kind card. */
@@ -36,6 +36,8 @@ export type CardOptions = {
   apps: ChatAppId[];
   /** #506: live video (LiveKit) is set up on the server, so a card may show a room's live video. */
   stageVideo?: boolean;
+  /** #660: the member can use direct messages, so a card may show their whole DM list. */
+  dms?: boolean;
   // Future: shortscout?: boolean (ShortScout stock details), charts?: boolean.
 };
 
@@ -71,6 +73,16 @@ export const CARD_DEFINITIONS: Record<CardType, CardDefinition> = {
         source: room.slug,
         label: room.label,
       })),
+  },
+  // #660: the member's whole DM list; a conversation opens inside the card. Several cards may show
+  // it (each opens its own conversation), so it is the one chat card allowed to repeat.
+  dms: {
+    type: "dms",
+    label: DMS_CARD_LABEL,
+    description: "All your private conversations; open one right in this card",
+    hasSource: false,
+    allowDuplicates: true,
+    sources: (options) => (options.dms ? [{ source: "", label: DMS_CARD_LABEL }] : []),
   },
   dm: {
     type: "dm",
@@ -186,9 +198,10 @@ export function isCardLayoutShape(value: unknown, size = SIX_SLOTS): value is un
   );
 }
 
-/** Quad compat: Quad still saves "room:main" / "dm:<id>" / "app:reader" (#406) / "video:main" (#506) keys in this browser. */
+/** Quad compat: Quad still saves "room:main" / "dm:<id>" / "app:reader" (#406) / "video:main" (#506) / "dms" (#660) keys in this browser. */
 export function quadKeyToCard(key: unknown): CardSlot | null {
   if (typeof key !== "string") return null;
+  if (key === DMS_QUAD_KEY) return { type: "dms", source: "" };
   const [type, ...rest] = key.split(":");
   const source = rest.join(":");
   return (type === "room" || type === "dm" || type === "app" || type === "video") && source ? { type, source } : null;
