@@ -35,6 +35,8 @@ export const PRESETS = {
   },
   scanner: { TRANSLOADIT_KEY: 'test-key', TRANSLOADIT_SECRET: 'test-secret', CHAT_TEST_SCANNER: 'isolated-fixture' },
   openai: { OPENAI_API_KEY: 'test-key' },
+  // #663: the sidebar as members get it (groups start folded); every other test starts with them open.
+  sidebarFolded: { NEXT_PUBLIC_CHAT_SIDEBAR_START: 'folded' },
   cron: { CRON_SECRET: 'synthetic-local-cron' },
   // The typing test answers the page's Ably socket itself; no real Ably is reached.
   ably: { CHAT_ABLY_API_KEY: 'fake.key:secret', CHAT_ABLY_ROLLOUT: 'all' },
@@ -272,6 +274,8 @@ export const TESTS = [
   { name: 'chat-pinned-message-jump' },
   { name: 'chat-pinned-unread' },
   { name: 'chat-sidebar-fold' },
+  // #663: groups start folded (a saved choice wins), the current row is marked, each person orders the sections.
+  { name: 'chat-sidebar-arrange', env: ['sidebarFolded'] },
   // #601: clicking an unread room, folded section header, or DM keeps the sidebar's scroll position.
   { name: 'chat-sidebar-scroll-keep' },
   { name: 'chat-column-resize' },
