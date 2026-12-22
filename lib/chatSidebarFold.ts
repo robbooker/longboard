@@ -3,7 +3,8 @@ import { isAnnouncementRoom, type ChatRoom } from "./publicChat";
 /**
  * D-324: each group in the chat's left column can be folded to just its heading. The choice is
  * each person's own and lives on this device only (localStorage), keyed by their chat member id.
- * Nothing folded is the default, so a new device or a cleared browser shows every group open.
+ * #663: a group nobody has opened or closed starts folded, except the one holding the room, page
+ * or app on screen. A choice the person made (before or after #663) always wins over that.
  */
 export const SIDEBAR_FOLD_GROUPS = [
   // #563: admin-only "Go live" webinar list at the very top of the sidebar.
@@ -105,4 +106,71 @@ export function sumCounts(values: Iterable<unknown>) {
   let total = 0;
   for (const value of values) total += countOf(value);
   return total;
+}
+
+/**
+ * #663: what the person chose for each group, both ways. A group in neither list has no choice yet
+ * and follows the default (folded, unless it holds what is on screen).
+ */
+export const SIDEBAR_FOLD_CHOICE_PREFIX = "longboard-chat-sidebar-folds:v2:";
+export type SidebarFoldChoices = { open: SidebarFoldGroup[]; closed: SidebarFoldGroup[] };
+
+export function sidebarFoldChoiceKey(memberId: string | null | undefined) {
+  return SIDEBAR_FOLD_CHOICE_PREFIX + (memberId || "guest");
+}
+
+/**
+ * The saved choices. `raw` is the #663 value; `legacyRaw` the older list of folded groups (D-324).
+ * When only the older value exists, it is that person's whole choice from before: the groups in it
+ * stay folded and every other group stays open, exactly as they left their list.
+ */
+export function parseSidebarFoldChoices(raw: string | null | undefined, legacyRaw?: string | null): SidebarFoldChoices {
+  if (raw) {
+    try {
+      const value = JSON.parse(raw) as { open?: unknown; closed?: unknown } | null;
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        const closed = SIDEBAR_FOLD_GROUPS.filter((group) => Array.isArray(value.closed) && value.closed.includes(group));
+        const open = SIDEBAR_FOLD_GROUPS.filter(
+          (group) => !closed.includes(group) && Array.isArray(value.open) && value.open.includes(group),
+        );
+        return { open, closed };
+      }
+    } catch {
+      /* Unreadable: fall through to the older value, then to no choices. */
+    }
+  }
+  if (legacyRaw) {
+    const closed = parseSidebarFolds(legacyRaw);
+    return { open: SIDEBAR_FOLD_GROUPS.filter((group) => !closed.includes(group)), closed };
+  }
+  return { open: [], closed: [] };
+}
+
+/** The stored value after the person opens or folds `group`; the other choices are kept. */
+export function setSidebarFoldChoice(choices: SidebarFoldChoices, group: SidebarFoldGroup, folded: boolean) {
+  const closed = new Set(choices.closed),
+    open = new Set(choices.open);
+  (folded ? closed : open).add(group);
+  (folded ? open : closed).delete(group);
+  return JSON.stringify({
+    open: SIDEBAR_FOLD_GROUPS.filter((name) => open.has(name)),
+    closed: SIDEBAR_FOLD_GROUPS.filter((name) => closed.has(name)),
+  });
+}
+
+/**
+ * The groups that show folded. A saved choice wins. Without one, a group is folded unless it is in
+ * `keepOpen` (it holds what is on screen now, or did earlier in this visit). `startOpen` is the
+ * pre-#663 default (nothing folded without a choice), kept for the browser tests written for it.
+ */
+export function foldedSidebarGroups(
+  choices: SidebarFoldChoices,
+  keepOpen: Iterable<SidebarFoldGroup> = [],
+  startOpen = false,
+): Set<SidebarFoldGroup> {
+  const folded = new Set<SidebarFoldGroup>(choices.closed);
+  if (startOpen) return folded;
+  const stay = new Set<SidebarFoldGroup>([...choices.open, ...keepOpen]);
+  for (const group of SIDEBAR_FOLD_GROUPS) if (!stay.has(group)) folded.add(group);
+  return folded;
 }

@@ -179,7 +179,11 @@ function appEnv(t, dbPort, appPort, preload, off = 0) {
     // #489: these tests change roles, tags and ShortScout levels straight in the fixture database
     // and expect the next request to see it. In production such outside changes take up to 30 s
     // (lib/chatSessionCache.ts); the cache itself is covered by its unit tests.
-    CHAT_SESSION_CACHE: 'off' };
+    CHAT_SESSION_CACHE: 'off',
+    // #663: sidebar groups now start folded. The tests written before that click rows in every
+    // group, so they keep the earlier start (every group open); a test with the 'sidebarFolded'
+    // preset runs with the real default.
+    NEXT_PUBLIC_CHAT_SIDEBAR_START: 'open' };
   const node = [];
   const presets = [...(t.env ?? [])];
   if (preload) {

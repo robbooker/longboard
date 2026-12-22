@@ -226,6 +226,10 @@ try{
  await dmListInView();
  await p.waitForFunction(()=>location.hash==='');
  assert.ok(await p.$eval(dmList,a=>a.textContent.includes('Blocked')),'the conversation the card could not show is here');
+ // #663: the list was folded when the page opened (the start for everyone; this page has no open-start switch),
+ // and arriving opened it: the choice saved is "open", which is only written when it was folded.
+ assert.equal(await p.$eval(`${dmList} h2 button`,b=>b.getAttribute('aria-expanded')),'true','the folded list opened on arrival');
+ assert.ok(JSON.parse(await p.evaluate(()=>Object.entries(localStorage).find(([k])=>k.startsWith('longboard-chat-sidebar-folds:v2:'))?.[1]??'{}')).open?.includes('dms'),'it started folded and the arrival opened it');
  if(shots)await p.screenshot({path:join(shots,'single-900-arrival.png')});
  // Arriving by the address alone does the same, once.
  await p.goto(base+'/chat/quad');await p.waitForSelector('select');await p.goto(base+'/chat#dms');
