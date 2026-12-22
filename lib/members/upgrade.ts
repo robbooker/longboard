@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { ChatEntitlements } from "@/lib/chatAccess";
+import { canUseInnerCircleApps } from "@/lib/clubAppsAccess";
 import { normalizeEmail } from "@/lib/memberAccess";
 
 /**
@@ -100,7 +102,14 @@ export async function upgradeViewForChatUser(auth: UpgradeAuth | null, openDb: (
   return upgradeView({ signedIn: !!auth, keys, personId, source });
 }
 
-/** Whether the sidebar's Apps section offers the upgrade: only to someone the page would give its buy button. */
-export async function canSeeUpgradeRow(auth: UpgradeAuth, openDb: () => SupabaseClient | null): Promise<boolean> {
+/**
+ * Whether the sidebar's Apps section offers the upgrade. Two conditions, both needed:
+ *  - the page would give this person its buy button (upgradeViewForChatUser says "buy"), and
+ *  - they do not already get what the Inner Circle buys another way (canUseInnerCircleApps: Longboard,
+ *    SS Mastermind and admins have its apps already), so nobody is offered an upgrade to what they have.
+ * The second is for this row only: the page itself is unchanged and still follows upgradeView alone.
+ */
+export async function canSeeUpgradeRow(auth: UpgradeAuth & { access: ChatEntitlements }, openDb: () => SupabaseClient | null): Promise<boolean> {
+  if (canUseInnerCircleApps(auth.access)) return false;
   return (await upgradeViewForChatUser(auth, openDb, "app")).state === "buy";
 }

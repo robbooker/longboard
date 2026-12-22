@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseJoinNext } from "@/lib/members/doors";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { ChatEntitlements } from "@/lib/chatAccess";
 import { CHAT_APPS, INNER_CIRCLE_UPGRADE_ROW } from "@/lib/chatApps";
 import { UPGRADE_LINK_FROM_APP } from "@/lib/members/welcome";
 import { CLUB_PAYMENT_LINK, UPGRADE_PAYMENT_LINK, canSeeUpgradeRow, parseUpgradeRef, parseUpgradeSource, upgradeBuyUrl, upgradeReference, upgradeView, upgradeViewForChatUser } from "@/lib/members/upgrade";
@@ -108,7 +109,7 @@ describe("who sees the upgrade row in Apps", () => {
     return { open: () => db, calls };
   }
   const user = { id: "acct-1", email: "member@example.test" };
-  const auth = (member: string[] | undefined, extra: Record<string, unknown> = {}) => ({ user, access: { member, ...extra } });
+  const auth = (member: string[] | undefined, extra: Partial<ChatEntitlements> = {}) => ({ user, access: { longboard: false, shortscout: false, admin: false, member, ...extra } as ChatEntitlements });
 
   it("a club member without the Inner Circle sees it", async () => {
     expect(await canSeeUpgradeRow(auth(CLUB), fakeDb({ linked: PERSON }).open)).toBe(true);
@@ -126,6 +127,18 @@ describe("who sees the upgrade row in Apps", () => {
     // Longboard, Mastermind and admin flags alone are not a club membership, as on the page.
     expect(await canSeeUpgradeRow(auth(undefined, { longboard: true, shortscout: true, admin: true }), db.open)).toBe(false);
     expect(db.calls).toEqual([]);
+  });
+  it("someone who already gets the Inner Circle another way does not, even as a club member without it (the page itself is unchanged)", async () => {
+    const db = fakeDb({ linked: PERSON });
+    // A Longboard member holding club-room without bsc-inner-circle: no row.
+    expect(await canSeeUpgradeRow(auth(CLUB, { longboard: true }), db.open)).toBe(false);
+    expect(await canSeeUpgradeRow(auth(CLUB, { shortscout: true }), db.open)).toBe(false);
+    expect(await canSeeUpgradeRow(auth(CLUB, { admin: true }), db.open)).toBe(false);
+    expect(db.calls).toEqual([]);
+    // The lower paid ShortScout tier does not have the Inner Circle apps, so a club member there still sees it.
+    expect(await canSeeUpgradeRow(auth(CLUB, { shortscoutMember: true }), db.open)).toBe(true);
+    // The page keeps its own rule for them.
+    expect(await upgradeViewForChatUser(auth(CLUB, { longboard: true }), db.open, "app")).toMatchObject({ state: "buy" });
   });
   it("a bot never does, and a club member with no member record (or no database) does not: the page would not sell to them", async () => {
     expect(await canSeeUpgradeRow(auth(CLUB, { botRooms: ["club"] }), fakeDb({ linked: PERSON }).open)).toBe(false);
