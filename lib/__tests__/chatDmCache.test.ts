@@ -1,4 +1,5 @@
 import {describe,it,expect} from 'vitest';
+import {readFileSync} from 'node:fs';
 import {ChatDmCache,DmReadOrder,dmReadRefused,type DmSnapshot} from '../chatDmCache';
 const snapshot=(draft='draft'):DmSnapshot=>({messages:[],hasMore:true,draft,scrollTop:123});
 describe('private DM snapshot cache',()=>{
@@ -9,4 +10,11 @@ describe('private DM snapshot cache',()=>{
  it('does not treat a firewall, proxy or mid-deploy page as lost access: rows and draft stay',()=>{for(const status of [401,403,404]){expect(dmReadRefused(status,false)).toBe(false);expect(dmReadRefused(status,false,'Your inbox could not load. Please try again.')).toBe(false);expect(dmReadRefused(status,true,'conversation_not_found')).toBe(true);}});
  it('does not treat one missing message (the unread marker on open) as lost access',()=>{expect(dmReadRefused(404,true,'message_not_found')).toBe(false);expect(dmReadRefused(404,true,'conversation_not_found')).toBe(true);});
  it('ignores a refusal that started before the latest good read of the same conversation',()=>{const o=new DmReadOrder();const slow=o.start(),good=o.start();o.answered('a',good);expect(o.outdated('a',slow)).toBe(true);expect(o.outdated('b',slow)).toBe(false);const later=o.start();expect(o.outdated('a',later)).toBe(false);o.answered('a',slow);expect(o.outdated('a',later)).toBe(false);expect(o.outdated('a',slow)).toBe(true);o.reset();expect(o.outdated('a',slow)).toBe(false);});
+ it('a second-stage read needs its own number: with the first stage\'s number a newer refusal looks out of date',()=>{const o=new DmReadOrder();const first=o.start();o.answered('a',first);const other=o.start();o.answered('a',other);expect(o.outdated('a',first)).toBe(true);const second=o.start();expect(o.outdated('a',second)).toBe(false);});
+});
+describe('DirectInbox read ordering (source checks)',()=>{
+ const source=readFileSync(new URL('../../components/chat/DirectInbox.tsx',import.meta.url),'utf8');
+ const part=(from:string,to:string)=>{const start=source.indexOf(from);expect(start).toBeGreaterThan(-1);const end=source.indexOf(to,start);expect(end).toBeGreaterThan(start);return source.slice(start,end);};
+ it('"Earlier messages" drops its page when a refusal, selection or skip happened while it was out',()=>{const older=part('async function older()','function close()');expect(older).toMatch(/version = loadVersion\.current/);const asked=older.indexOf('await inbox('),checked=older.indexOf('version !== loadVersion.current'),merged=older.indexOf('setMessages(');expect(asked).toBeGreaterThan(-1);expect(checked).toBeGreaterThan(asked);expect(merged).toBeGreaterThan(checked);});
+ it('a refresh takes a fresh number for its second-stage requests and judges their refusal by it',()=>{const refresh=part('const refreshMessages = useCallback(','[inbox, member.id, updateOutbox, dropRefused]');const fresh=refresh.indexOf('const startedOlder = readOrder.current.start()'),sent=refresh.indexOf('pages.push(inbox('),waited=refresh.indexOf('olderPages = await Promise.all(pages)');expect(fresh).toBeGreaterThan(refresh.indexOf('readOrder.current.answered(id, started)'));expect(sent).toBeGreaterThan(fresh);expect(waited).toBeGreaterThan(sent);expect(refresh.slice(waited)).toMatch(/dropRefused\(id, e, startedOlder\)/);expect(refresh.slice(waited)).not.toMatch(/dropRefused\(id, e, started\)/);});
 });

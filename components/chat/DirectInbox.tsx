@@ -656,14 +656,18 @@ export default function DirectInbox({
         id === "room-summaries"
           ? []
           : messagesRef.current.filter((message) => !newestIds.has(message.id)).map((message) => message.id);
+      // These start after the first answer, so they take their own number: a refusal here is newer
+      // than that answer and must not be mistaken for an out-of-date one.
+      const startedOlder = readOrder.current.start();
       const pages: Promise<InboxResult>[] = [];
       for (let i = 0; i < olderIds.length; i += 100)
         pages.push(inbox(undefined, `?conversation=${id}&ids=${olderIds.slice(i, i + 100).join(",")}`));
       let olderPages: InboxResult[];
       try {
         olderPages = await Promise.all(pages);
+        if (pages.length) readOrder.current.answered(id, startedOlder);
       } catch (e) {
-        if (dropRefused(id, e, started)) return;
+        if (dropRefused(id, e, startedOlder)) return;
         throw e;
       }
       if (!alive.current || owner.current !== member.id || selected.current !== id || !latest()) return;
@@ -1999,13 +2003,22 @@ export default function DirectInbox({
     cancelOpening();
     nearBottom.current = false;
     scrollIntent.current = null;
-    const id = activeId;
+    const id = activeId,
+      version = loadVersion.current;
     setBusy(true);
     const started = readOrder.current.start();
     try {
       const result = await inbox(undefined, `?conversation=${id}&before=${messages[0].seq}`);
       readOrder.current.answered(id, started);
-      if (!alive.current || owner.current !== member.id || selected.current !== id) return;
+      // A refusal, a new selection or a skip to latest since this was asked: the page is dropped,
+      // so it cannot put rows back that were just cleared.
+      if (
+        !alive.current ||
+        owner.current !== member.id ||
+        selected.current !== id ||
+        version !== loadVersion.current
+      )
+        return;
       holdPage();
       setMessages((current) =>
         mergeConfirmedMessages(current, result.messages ?? []).sort((a, b) => a.seq - b.seq),
