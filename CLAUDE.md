@@ -104,3 +104,19 @@ posted automatically by "Booker Chat Updates". The note text comes from the PR d
   `pictures_for_pr` = the PR number, `dry_run` off
   (`gh workflow run whats-new.yml -f pictures_for_pr=<pr> -f dry_run=false`).
   The folder is outside `public/`, so nothing is added to the app bundle.
+
+## How much to test (builders and subagents)
+
+GitHub runs the full unit tests, type check, build and every browser test on each PR, and
+nothing merges until both required checks pass. Do not repeat all of that locally.
+
+- Run the tests for what you changed, once: the unit test files that cover it, plus
+  `npx tsc --noEmit -p .`, plus the one or two browser tests for that area. Leave the full
+  `npx vitest run` and the full browser set to GitHub.
+- Browser tests on this desktop run one at a time. No benchmarks, no comparing old and new,
+  and no re-running tests that already passed, unless asked.
+- Check as much as you need to for: a bug that is hard to reproduce, anything touching
+  orders or the Trading Desk, sign-in or access rules, database migrations, and deleting data.
+- Do what was asked. If you notice other work worth doing, list it at the end and leave it alone.
+- A reviewing agent gets at most two rounds on a PR. Check another agent's claims against
+  the code or the logs yourself before acting on them.
