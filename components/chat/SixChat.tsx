@@ -24,6 +24,8 @@ import { ChatActivityProvider, useSharedChatActivity } from "./ChatActivityConte
 import { StageRoomsContext, useStageLiveRooms } from "./hooks/useStageLiveRooms";
 import StageWatchLive from "./StageWatchLive";
 import { useDmSound } from "./hooks/useDmSound";
+import { useMultiViewDms } from "./hooks/useMultiViewDms";
+import UnreadDmsButton from "./UnreadDmsButton";
 import { CARD_COMPONENTS } from "./cards/cardComponents";
 import PanelErrorBoundary from "./PanelErrorBoundary";
 import { DESK_FALLBACK, OTHER_PANES_RELOAD_NOTE } from "@/lib/chatPanelErrors";
@@ -63,6 +65,7 @@ import publicStyles from "./PublicChat.module.css";
 import styles from "./SixChat.module.css";
 
 const EMPTY: CardLayout = Array(SIX_SLOTS).fill(null);
+const NO_CONVERSATIONS: DirectConversation[] = [];
 
 /** #494: the single chat's bell, on the Six view's shared activity. */
 function SixBell({
@@ -317,6 +320,8 @@ function SixContents(props: PublicChatProps) {
           apps?: string[];
           /** #506: live video is set up, so a card may show a room's live video. */
           stageVideo?: boolean;
+          /** #660: a card may show the member's whole Direct messages list. */
+          dms?: boolean;
         };
         if (cancelled) return;
         if (data.accountId !== props.accountId) {
@@ -340,6 +345,7 @@ function SixContents(props: PublicChatProps) {
           gainersTable: !!data.gainersTable,
           apps: (data.apps ?? []).filter(isChatAppId),
           stageVideo: !!data.stageVideo,
+          dms: !!data.dms,
         };
         observe(conversations);
         if (!restored.current) {
@@ -469,11 +475,13 @@ function SixContents(props: PublicChatProps) {
     guardRef = useRef(guard);
   layoutRef.current = layout;
   guardRef.current = guard;
+  const dmOpenRef = useRef<Array<string | null>>([]);
   useEffect(() => {
     const openDm = (event: Event) => {
       const id = (event as CustomEvent<string>).detail;
       if (!id) return;
-      const index = layoutRef.current.findIndex((slot) => slot?.type === "dm" && slot.source === id);
+      const inCard = dmOpenRef.current.indexOf(id);
+      const index = inCard >= 0 ? inCard : layoutRef.current.findIndex((slot) => slot?.type === "dm" && slot.source === id);
       if (index >= 0) {
         setActive(index);
         requestAnimationFrame(() => {
@@ -487,6 +495,25 @@ function SixContents(props: PublicChatProps) {
     return () => window.removeEventListener("chat-open-dm", openDm);
   }, []);
 
+  // #660: the Direct messages cards (each with its own open conversation) and the Unread DMs button.
+  const dmCards = useMemo(() => layout.map((slot) => slot?.type === "dms"), [layout]);
+  const dmSingle = useMemo(() => layout.map((slot) => (slot?.type === "dm" ? slot.source : null)), [layout]);
+  const dms = useMultiViewDms({
+    conversations: options?.conversations ?? NO_CONVERSATIONS,
+    cards: dmCards,
+    single: dmSingle,
+    active: mobile ? active : touched,
+    guard,
+    focus: (index) => {
+      setActive(index);
+      setTouched(index);
+      requestAnimationFrame(() =>
+        root.current?.querySelector(`section[data-card="${index + 1}"]`)?.scrollIntoView({ block: "nearest" }),
+      );
+    },
+    onNotice: setNotice,
+  });
+  dmOpenRef.current = dms.open;
   const allowedRooms = options?.rooms ?? [];
   // #505: which cards' rooms have live video: one shared check for the page (never one per card),
   // only where live video is set up, and not on a phone-sized screen (no stage there yet).
@@ -521,6 +548,13 @@ function SixContents(props: PublicChatProps) {
           ← Single chat
         </a>
         <h1>Six view</h1>
+        {/* #660: the single chat's Unread DMs button, with the same number. The wrapper (no box of its
+            own) keeps the toolbar's plain button look off it, so it stays red. */}
+        {member && (
+          <span style={{ display: "contents" }}>
+            <UnreadDmsButton shape={mobile ? "phone" : "header"} onShow={dms.show} />
+          </span>
+        )}
         {/* #415: a pause marker while Trader Radio plays and no Gainers card is on screen. */}
         {!layout.some((slot, index) => (mobile ? index === active : true) && slot?.type === "room" && slot.source === "gainers") && (
           <ChatRadio shape="pill" />
@@ -720,7 +754,23 @@ function SixContents(props: PublicChatProps) {
                           chat={props}
                           allowedRooms={allowedRooms}
                           onSkipLatest={registerSkip[index]}
+                          dms={
+                            slot.type === "dms"
+                              ? {
+                                  conversations: dms.openable,
+                                  openId: dms.open[index],
+                                  onOpen: (id) => dms.openConversation(index, id),
+                                  onBack: () => dms.back(index),
+                                }
+                              : undefined
+                          }
                           onPrivateMessage={(otherId) => {
+                            // #660: inside a Direct messages card, that person opens in the same card.
+                            if (slot.type === "dms") {
+                              if (!dms.message(index, otherId))
+                                setNotice("Start a new DM in Single chat; it will then appear in the picker.");
+                              return;
+                            }
                             const dm = CARD_DEFINITIONS.dm
                               .sources(options)
                               .find((s) => s.otherId === otherId);
@@ -728,9 +778,9 @@ function SixContents(props: PublicChatProps) {
                               return setNotice(
                                 "Start a new DM in Single chat; it will then appear in the picker.",
                               );
-                            const existing = layout.findIndex(
-                              (c) => c?.type === "dm" && c.source === dm.source,
-                            );
+                            const inCard = dms.open.indexOf(dm.source);
+                            const existing =
+                              inCard >= 0 ? inCard : layout.findIndex((c) => c?.type === "dm" && c.source === dm.source);
                             if (existing >= 0) setActive(existing);
                             else change(index, { type: "dm", source: dm.source });
                           }}
@@ -739,7 +789,7 @@ function SixContents(props: PublicChatProps) {
                       ) : (
                         picking !== index && (
                           <div className={quad.empty}>
-                            Choose what this card shows: a room, a DM, the Gainers Table, the News Feed or an
+                            Choose what this card shows: a room, your direct messages, the Gainers Table, the News Feed or an
                             app like the Reader.
                             <small>Only things you can access appear in the picker.</small>
                           </div>

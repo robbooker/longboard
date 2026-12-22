@@ -293,6 +293,8 @@ export const TESTS = [
   { name: 'chat-studio-card', fixture: 'none' },
   // #407: the theme control and Terminal in Quad and Six (cards, headers, DMs).
   { name: 'chat-multiview-theme', fixture: 'none' },
+  // #660: the Unread DMs button and the Direct messages card in Quad, Six and on a phone.
+  { name: 'chat-multiview-dms', fixture: 'none' },
   // #420: themes and colour combinations in Profile settings (its own fixture: chat-look-fixture.mjs).
   { name: 'chat-look', timeout: 360 },
   // #434: the ShortScout rooms follow the theme and colour combination (its own fixture: chat-ss-theme-fixture.mjs).
