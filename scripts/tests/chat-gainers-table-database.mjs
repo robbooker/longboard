@@ -10,6 +10,8 @@
 // #466: float_shares and float_checked_at (the float the lookup reads from the DilutionTracker page),
 // saved by save_chat_gainers_float (a known float is never replaced by an empty one), at the end of
 // chat_gainers_table's rows; the same stocks and columns as before; and that migration's rollback.
+// #661: every stock that alerts is listed (no 150K rule): on the chain as it ends, rolled back (the
+// rule again, which is what the older migrations' checks below then run against) and re-applied.
 // Usage: node scripts/tests/chat-gainers-table-database.mjs
 import assert from 'node:assert/strict';
 import {readFile,writeFile,unlink} from 'node:fs/promises';
@@ -39,13 +41,13 @@ await alert('2026-11-06T13:00:00Z',body('AEHL',90000));
 await alert('2026-11-06T14:00:00Z',body('AEHL',400000));
 await alert('2026-11-06T15:30:00Z',body('AEHL',120000)); // a later small alert still counts as the latest
 await alert('2026-11-06T14:30:00Z',body('NEWT',200000));
-await alert('2026-11-06T14:40:00Z',body('SMAL',149999)); // never reaches 150K
+await alert('2026-11-06T14:40:00Z',body('SMAL',149999)); // never reaches 150K: listed since #661
 const AH='\n🕔 After-Hours';
 await alert('2026-11-06T21:30:00Z',body('LATE',9000000,AH)); // #412: after hours only: counts
 await alert('2026-11-06T22:00:00Z',body('NEWT',900000,AH)); // #412: after hours, now NEWT's latest
 await alert('2026-11-06T15:00:00Z',body('TANH',141261)); // #412: under 150K in regular hours...
 await alert('2026-11-06T21:45:00Z',body('TANH',507757,AH)); // ...over it after hours: in, tagged AH
-await alert('2026-11-06T21:50:00Z',body('AHSM',149999,AH)); // after hours never reaching 150K: out
+await alert('2026-11-06T21:50:00Z',body('AHSM',149999,AH)); // after hours never reaching 150K: listed since #661
 await alert('2026-11-07T06:00:00Z',body('NEXT',500000)); // the next Eastern day
 await alert('2026-11-06T03:59:00Z',body('PREV',500000)); // the day before, in Eastern time
 await alert('2026-11-06T16:00:00Z',body('BRK.B',300000));
@@ -53,7 +55,19 @@ await alert('2026-11-06T16:01:00Z','No ticker here\nVolume: 900,000');
 const table=async()=>(await db.query(`select ticker,last_alert_at,alerts,country,cash_usd,not_found,last_after_hours from chat_gainers_table('2026-11-06')`)).rows;
 let rows=await table();
 eq(Object.keys((await db.query(`select * from chat_gainers_table('2026-11-06')`)).rows[0]).slice(-4),['any_not_after_hours','after_hours_high','float_shares','float_checked_at'],'#433, #466: the migration chain ends with their new columns');
-eq(rows.map(r=>r.ticker),['NEWT','TANH','LATE','BRK.B','AEHL'],'150K stocks (after hours too), newest alert first, that day');
+// #661: the chain ends with every stock that alerted that day, whatever its volume.
+const allUp=await readFile(`${root}supabase/migrations/20270128120000_chat_gainers_all_alerts.sql`,'utf8');
+const allDown=await readFile(`${root}supabase/rollbacks/20270128120000_chat_gainers_all_alerts.down.sql`,'utf8');
+const settings=()=>one(`select p.proacl::text acl,p.proconfig::text cfg,p.provolatile::text vol,p.prosecdef def,pg_get_function_result(p.oid) result from pg_proc p where p.oid='public.chat_gainers_table(date)'::regprocedure`);
+eq(rows.map(r=>r.ticker),['NEWT','AHSM','TANH','LATE','BRK.B','AEHL','SMAL'],'#661: every stock that alerted that day (small alerts too), newest alert first');
+eq(rows.filter(r=>r.ticker==='SMAL'||r.ticker==='AHSM').map(r=>[r.ticker,r.alerts,r.last_after_hours]),[['AHSM',1,true],['SMAL',1,false]],'#661: a stock with one small alert is a row like any other');
+const allSettings=await settings();
+// #661 rolled back: the 150K rule again, same columns, settings and grants. The older migrations'
+// checks below run against that rule; #661 is applied again after them.
+await db.exec(allDown);
+eq(await settings(),allSettings,'#661 rollback: same columns, settings and grants');
+rows=await table();
+eq(rows.map(r=>r.ticker),['NEWT','TANH','LATE','BRK.B','AEHL'],'#661 rollback: 150K stocks (after hours too), newest alert first, that day');
 eq(rows.map(r=>r.last_after_hours),[true,true,true,false,false],'#412: whether the latest alert was after hours');
 eq([rows[0].last_alert_at.toISOString(),rows[0].alerts],['2026-11-06T22:00:00.000Z',2],'NEWT: its after-hours re-alert is the latest and counts');
 eq(rows[1].alerts,2,'TANH: both alerts count');
@@ -158,6 +172,19 @@ const saveFloat=(t,n)=>db.query('select public.save_chat_gainers_float($1,$2)',[
  eq([(await one(`select to_regprocedure('public.save_chat_gainers_float(text,numeric)') f`)).f,(await one(`select count(*)::int n from information_schema.columns where table_name='chat_gainers_facts' and column_name like 'float%'`)).n],[null,0],'#466 rollback: no float function or columns');
  await db.exec(floatUp+"\n-- again");
  eq((await cols()).find(r=>r.ticker==='NEWT').fl,null,'#466 re-applies (empty)');}
+
+// #661 again, on top of #466 as the chain has it: every stock that alerted, and the saved facts and
+// float still joined to their rows.
+{const before=(await db.query(`select * from chat_gainers_table('2026-11-06')`)).rows;
+ await db.exec(allUp+"\n-- again");
+ const now=(await db.query(`select * from chat_gainers_table('2026-11-06')`)).rows;
+ eq(now.map(r=>r.ticker),['NEWT','AHSM','TANH','PREM','LATE','AHDN','AHUP','BRK.B','AEHL','SMAL'],'#661 re-applies: every stock that alerted that day, newest alert first');
+ eq(now.filter(r=>r.ticker!=='SMAL'&&r.ticker!=='AHSM'),before,'#661: the rows that were there are unchanged');
+ eq(await settings(),allSettings,'#661: same columns, settings and grants (service role only)');
+ await save('SMAL','Canada',1000000,6,false,3);await saveFloat('SMAL',750000);
+ const s=await one(`select country,cash_usd::float8 cash,float_shares::float8 fl,alerts from chat_gainers_table('2026-11-06') where ticker='SMAL'`);
+ eq(s,{country:'Canada',cash:1000000,fl:750000,alerts:1},'#661: a small-alert row gets its facts and float like any other');
+ eq((await db.query(`select ticker from chat_gainers_table('2026-11-05')`)).rows.map(r=>r.ticker),['PREV'],'#661: still that Eastern day only');}
 
 // #376: Interactive Brokers' rows: saved per ticker, an older file never replaces a newer one.
 const ibUp=await readFile(`${root}supabase/migrations/20261108140000_chat_gainers_ib.sql`,'utf8');

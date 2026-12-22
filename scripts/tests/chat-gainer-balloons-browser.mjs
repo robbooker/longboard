@@ -54,7 +54,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // Pictures leave out the Next dev server's own corner badge: it isn't part of the app.
 const shot=async(page,name)=>{if(shots){await page.addStyleTag({content:'nextjs-portal{display:none!important}'});await sleep(700);await page.screenshot({path:`${shots}/${name}`});}};
 
-// --- Today's gainers (all with 150K+ shares so the Gainers Table lists them) and their company facts.
+// --- Today's gainers and their company facts.
 // #533: the third value is the institutional ownership % (null: looked up, none found). CHNA and USAA
 // also have shares outstanding in the fake Polygon (a market cap); ISRL has neither (two dashes).
 const STOCKS={CHNA:['China',600_000,12.4],HKGO:['Hong Kong',2_000_000,0],CHHK:['China Hong Kong',900_000,null],SGPR:['Singapore',1_500_000,null],MLYS:['Malaysia',2_400_000,null],ISRL:['Israel',null,null],

@@ -31,7 +31,7 @@ assert(etMinutes>=15,'run by hand, without run-browser-tests.mjs and its 9:00 AM
 
 await alert('AEHL',60,300000);
 await alert('NEWT',300,450000);
-await alert('GONE',720,200000);
+await alert('GONE',720,90000); // #661: a small alert is listed too
 const save=async body=>{const r=await fetch(`${base}/api/chat/gainers/facts`,{method:'POST',headers:{authorization:`Bearer ${TOKEN}`,'content-type':'application/json'},body:JSON.stringify({notFound:false,country:null,cashUsd:null,cashMonthsLeft:null,cashFlowPositive:false,instOwnPct:null,...body})});assert.equal(r.status,200,await r.text());};
 await save({ticker:'AEHL',country:'China',cashUsd:8_400_000,cashMonthsLeft:7.2,instOwnPct:3.1});
 await save({ticker:'NEWT',country:'U.S.',cashUsd:31_500_000,cashMonthsLeft:304.7,instOwnPct:12.5,floatShares:1_240_000_000});
@@ -111,7 +111,7 @@ try{
   await page.click(BAR);
   b=await bar(page);
   assert.deepEqual([b.expanded,b.panelShown,b.introShown,b.text],['true',true,true,'▾About this table'],'a click opens it');
-  assert.match(await page.$eval(PANEL,p=>p.innerText.replace(/\s+/g,' ')),/Every stock that alerted in Gainers today with at least 150,000 shares.*Click a stock for its price levels and its press releases from the last 30 days\./,'the full heading words');
+  assert.match(await page.$eval(PANEL,p=>p.innerText.replace(/\s+/g,' ')),/Every stock that alerted in Gainers today \(pre-market, regular and after hours.*Click a stock for its price levels and its press releases from the last 30 days\./,'the full heading words');
   assert.equal(await page.$eval('[data-gainers-icon-key]',e=>e.checkVisibility()),false,'no icon key on a computer');
   const openTop=await firstRowTop(page);
   assert(openTop>closedTop+30,`open, the rows sit under the words (${closedTop} → ${openTop})`);
