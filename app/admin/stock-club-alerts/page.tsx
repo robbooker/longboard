@@ -11,11 +11,11 @@ import styles from "./StockClubAlerts.module.css";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: bookerTitle("Stock Club Alerts"),
+  title: bookerTitle("Stock Club Journal"),
   robots: { index: false, follow: false },
 };
 
-/** Every Booker Stock Club alert by day, with the time it was posted. Admins only. */
+/** The Booker Stock Club journal: every alert by day, the time it was posted and its chart. Admins only. */
 export default async function AdminStockClubAlertsPage() {
   const supabase = await createClient();
   const {
@@ -39,10 +39,10 @@ export default async function AdminStockClubAlertsPage() {
     <main className={`${styles.page} ${gainersHead.variable} ${gainersBody.variable}`}>
       <header className={styles.header}>
         <p className={styles.crumbs}>
-          <Link href="/admin">Admin</Link> / Stock Club Alerts
+          <Link href="/admin">Admin</Link> / Stock Club Journal
         </p>
-        <h1>Stock Club Alerts</h1>
-        <p className={styles.sub}>Every Booker Stock Club alert, by day, with the time it was posted.</p>
+        <h1>Stock Club Journal</h1>
+        <p className={styles.sub}>Every Booker Stock Club alert, day by day: the symbol, the time it was posted and its chart.</p>
       </header>
       {!days ? (
         <p className={styles.note} data-testid="club-alerts-unavailable">
@@ -60,9 +60,22 @@ export default async function AdminStockClubAlertsPage() {
               <ol className={styles.alerts}>
                 {day.alerts.map((alert, i) => (
                   <li key={i} className={styles.alert} data-testid="club-alert">
-                    <span className={styles.ticker}>{alert.ticker}</span>
-                    <span className={styles.time}>{alert.time}</span>
-                    <span className={styles.hand}>{alert.byHand ? "by hand" : ""}</span>
+                    <p className={styles.line}>
+                      <span className={styles.ticker}>{alert.ticker}</span>
+                      <span className={styles.time}>{alert.time}</span>
+                      {alert.byHand ? <span className={styles.hand}>by hand</span> : null}
+                    </p>
+                    {alert.note ? (
+                      <p className={styles.alertNote} data-testid="club-alert-note">
+                        {alert.note}
+                      </p>
+                    ) : null}
+                    {alert.chart ? (
+                      <a className={styles.chart} href={alert.chart.src} target="_blank" rel="noopener noreferrer" title="Open the chart full size" data-testid="club-alert-chart">
+                        {/* eslint-disable-next-line @next/next/no-img-element -- admin-only file from our own route */}
+                        <img src={alert.chart.src} width={alert.chart.width} height={alert.chart.height} alt={`${alert.ticker} chart, ${day.label}`} loading="lazy" decoding="async" />
+                      </a>
+                    ) : null}
                   </li>
                 ))}
               </ol>

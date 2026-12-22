@@ -21,6 +21,8 @@ const nextConfig = {
     // #344: the FAQ drafting AI reads the chat guide at runtime.
     '/api/chat/faq/suggestions': ['./content/chat-guide.md'],
     '/api/chat/faq/suggestions/reanswer': ['./content/chat-guide.md'],
+    // Stock Club journal: the admin-only chart route reads its pictures (kept outside public/) at runtime.
+    '/api/admin/stock-club-alerts/chart/[day]/[ticker]': ['./content/club-journal/**/*.webp'],
   },
   // #519: pages also carry a watch-only content security policy (reports, blocks nothing). It is a
   // fixed string worked out here at build time; CSP_REPORT_ONLY=off leaves it out.

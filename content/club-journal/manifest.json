@@ -1,0 +1,12 @@
+[
+  { "day": "2026-12-21", "ticker": "CSBR", "file": "2026-12-21/CSBR.webp", "width": 1600, "height": 1255 },
+  { "day": "2026-12-18", "ticker": "JUNS", "file": "2026-12-18/JUNS.webp", "width": 1600, "height": 1255 },
+  { "day": "2026-12-18", "ticker": "CNEY", "note": "Halted, not reopened. No chart." },
+  { "day": "2026-12-17", "ticker": "WIMI", "file": "2026-12-17/WIMI.webp", "width": 1600, "height": 1255 },
+  { "day": "2026-12-16", "ticker": "LIDR", "file": "2026-12-16/LIDR.webp", "width": 1600, "height": 1255 },
+  { "day": "2026-12-15", "ticker": "AUUD", "file": "2026-12-15/AUUD.webp", "width": 1600, "height": 1255 },
+  { "day": "2026-12-14", "ticker": "SPRC", "file": "2026-12-14/SPRC.webp", "width": 1600, "height": 1255 },
+  { "day": "2026-12-14", "ticker": "GNLN", "file": "2026-12-14/GNLN.webp", "width": 1600, "height": 1255 },
+  { "day": "2026-12-14", "ticker": "MSAI", "file": "2026-12-14/MSAI.webp", "width": 1600, "height": 1255 },
+  { "day": "2026-12-11", "ticker": "GNLN", "file": "2026-12-11/GNLN.webp", "width": 1600, "height": 1255 }
+]

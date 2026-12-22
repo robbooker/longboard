@@ -18,7 +18,7 @@
 .header,
 .days,
 .note {
-  max-width: 720px;
+  max-width: 1080px;
   margin-left: auto;
   margin-right: auto;
 }
@@ -51,49 +51,44 @@
 .alerts {
   list-style: none;
   padding: 0;
-}
-.days {
   margin-top: 0;
   margin-bottom: 0;
-  background: var(--sa-paper);
-  border: 1px solid var(--sa-line);
-  border-radius: 8px;
-}
-.day {
-  display: grid;
-  grid-template-columns: 150px 1fr;
-  gap: 4px 20px;
-  padding: 14px 22px;
-  border-top: 1px solid var(--sa-line);
-}
-.day:first-child {
-  border-top: 0;
-}
-.day h2 {
-  font-family: var(--gd-head), Georgia, serif;
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 26px;
-  margin: 0;
 }
 .alerts {
   margin: 0;
 }
+.day {
+  background: var(--sa-paper);
+  border: 1px solid var(--sa-line);
+  border-radius: 8px;
+  padding: 18px 22px 8px;
+  margin: 0 0 18px;
+}
+.day h2 {
+  font-family: var(--gd-head), Georgia, serif;
+  font-size: 21px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
 .alert {
-  display: grid;
-  grid-template-columns: 90px 110px 1fr;
-  gap: 12px;
+  padding: 10px 0 14px;
+  border-top: 1px solid var(--sa-line);
+}
+.line {
+  display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  line-height: 26px;
+  gap: 2px 14px;
+  margin: 0;
 }
 .ticker {
-  font: 700 15px/26px Helvetica, Arial, sans-serif;
+  font: 700 17px/26px Helvetica, Arial, sans-serif;
   letter-spacing: 0.5px;
+  min-width: 76px;
 }
 .time {
   font: 15px/26px Helvetica, Arial, sans-serif;
   font-variant-numeric: tabular-nums;
-  text-align: right;
   white-space: nowrap;
 }
 .hand {
@@ -101,15 +96,30 @@
   color: var(--sa-burgundy);
   white-space: nowrap;
 }
+.alertNote {
+  font: 14px/1.5 Helvetica, Arial, sans-serif;
+  color: var(--sa-muted);
+  margin: 4px 0 0;
+}
+.chart {
+  display: block;
+  margin-top: 10px;
+  border: 1px solid var(--sa-line);
+  border-radius: 4px;
+  overflow: hidden;
+  background: #fff;
+  cursor: zoom-in;
+}
+.chart img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
 @media (max-width: 560px) {
   .page {
     padding: 20px 12px 48px;
   }
   .day {
-    grid-template-columns: 1fr;
-    padding: 12px 16px;
-  }
-  .alert {
-    grid-template-columns: 80px 100px 1fr;
+    padding: 14px 14px 4px;
   }
 }
