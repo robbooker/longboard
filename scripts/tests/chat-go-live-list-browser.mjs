@@ -409,7 +409,9 @@ try {
   await a.goto(`${base}/chat?room=main`);
   await ready(a);
   await a.waitForSelector('[data-sidebar-fold="golive"]', { visible: true, timeout: 60000 * scale });
-  assert.equal(await a.$eval('[data-sidebar-fold="golive"]', (el) => el.getAttribute('aria-expanded')), 'true');
+  // Alice opened the list in step 2. A saved choice is applied just after the page starts up (the first paint
+  // is the folded start), so wait for it; reading at once was 'false' on a slow machine.
+  await a.waitForFunction(() => document.querySelector('[data-sidebar-fold="golive"]')?.getAttribute('aria-expanded') === 'true', { timeout: 30000 * scale });
   await a.click('[data-sidebar-fold="golive"]');
   await a.waitForFunction(
     () =>

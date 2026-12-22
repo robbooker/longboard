@@ -57,6 +57,7 @@ try{
    assert.ok(reads.every(r=>!r.roomThrough||r.roomThrough<=80),'room prematurely marked newer history read');
    // A normal room switch and return ignores the stale cached scroll snapshot.
    anchor=null;
+   /* #663: Community starts folded here (no open-start switch on this page): open it, as a member does, to reach Social. */ await page.evaluate(()=>document.querySelector('[data-sidebar-fold="community"][aria-expanded="false"]')?.click());await page.waitForSelector('a[href="/chat?room=social"]');
    await page.evaluate(()=>document.querySelector('a[href="/chat?room=social"]').click());await pause(150);
    await page.evaluate(()=>document.querySelector('a[href="/chat?room=main"]').click());await pause(250);
    assert.ok(await page.$eval(`#chat-message-${id(80)}`,n=>{const p=n.parentElement;return p.scrollHeight-p.scrollTop-p.clientHeight<5;}),'cached room reopen latest');assert.ok(reads.every(r=>!r.roomThrough||r.roomThrough<=80),'activity ahead of loaded room history was marked read');
