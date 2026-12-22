@@ -1,7 +1,5 @@
+import { TV_CONFIRM_TOKEN_KEY } from "./confirmToken";
 import { TV_TOKEN_RE } from "./subscribe";
-
-/** Where this tab keeps the confirm token once it is out of the address, so a reload still works. */
-export const TV_CONFIRM_TOKEN_KEY = "tv-confirm-token";
 
 /**
  * The confirm link carries its token in the page address (?t=...), and the site's Google tag

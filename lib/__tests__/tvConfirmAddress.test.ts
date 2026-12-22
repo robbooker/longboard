@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { TV_CONFIRM_TOKEN_KEY, tvConfirmAddressScript } from "@/lib/tv/confirmAddress";
+import { tvConfirmAddressScript } from "@/lib/tv/confirmAddress";
+import { TV_CONFIRM_TOKEN_KEY, forgetTvConfirmToken } from "@/lib/tv/confirmToken";
 
 const TOKEN = "c".repeat(43);
 
@@ -94,5 +95,18 @@ describe("TV confirm page: the token stays out of the page address", () => {
       expect(world.store.has(TV_CONFIRM_TOKEN_KEY)).toBe(false);
       expect(world.replaced).toBeNull();
     }
+  });
+
+  it("forgets the kept token after a confirm that worked, and copes with blocked storage", () => {
+    const store = new Map([[TV_CONFIRM_TOKEN_KEY, TOKEN], ["other", "kept"]]);
+    forgetTvConfirmToken({ removeItem: (key) => void store.delete(key) });
+    expect([...store.keys()]).toEqual(["other"]);
+    expect(run("invalid", "https://tv.robbooker.com/confirm", Object.fromEntries(store)).replaced).toBeNull();
+    forgetTvConfirmToken(null);
+    forgetTvConfirmToken({
+      removeItem: () => {
+        throw new Error("storage is blocked");
+      },
+    });
   });
 });

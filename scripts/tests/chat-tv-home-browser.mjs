@@ -853,6 +853,15 @@ assert.equal(await confirmAddress(narrow), '/tv/confirm', 'confirm: a bad token 
 await narrow.reload({ waitUntil: 'domcontentloaded' });
 await narrow.waitForNetworkIdle({ idleTime: 500, timeout: 15000 }).catch(() => {});
 assert.equal(await narrow.$eval('main', (m) => m.dataset.tvConfirm), 'invalid', 'confirm: a bad link stays bad on reload');
+// After a confirm that worked, the tab no longer keeps the token: the cleaned address has no button.
+await narrow.goto(`${base}/tv/confirm?t=${'c'.repeat(43)}`, { waitUntil: 'domcontentloaded' });
+assert.equal(await narrow.evaluate(() => sessionStorage.getItem('tv-confirm-token')), 'c'.repeat(43));
+await narrow.goto(`${base}/tv?subscribe=confirmed`, { waitUntil: 'domcontentloaded' });
+await narrow.waitForSelector('[data-tv-subscribe-notice="confirmed"]');
+assert.equal(await narrow.evaluate(() => sessionStorage.getItem('tv-confirm-token')), null, 'confirm: the kept token is forgotten after a confirm that worked');
+await narrow.goto(`${base}/tv/confirm`, { waitUntil: 'domcontentloaded' });
+await narrow.waitForNetworkIdle({ idleTime: 500, timeout: 15000 }).catch(() => {});
+assert.equal(await narrow.$eval('main', (m) => m.dataset.tvConfirm), 'invalid');
 // The unsubscribe page: one button (a plain form post), or "didn't work" without a good link.
 await narrow.goto(`${base}/tv/unsubscribe?t=${'u'.repeat(43)}`, { waitUntil: 'domcontentloaded' });
 assert.equal(await narrow.$eval('main', (m) => m.dataset.tvUnsubscribe), 'ready');
