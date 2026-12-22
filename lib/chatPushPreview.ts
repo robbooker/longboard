@@ -121,6 +121,8 @@ function notificationContext(input: ChatPushPreviewInput): string {
               ? "IC Short Sellers Webinar"
             : input.room === "admins"
               ? "Admins"
+            : input.room === "mgmt"
+              ? "Mgmt chat"
               : null;
   const category = input.category === "reply" ? "reply" : input.category === "mention" ? "mention" : null;
   return room && category ? `${room} ${category}` : "Chat";

@@ -1,10 +1,10 @@
 // #613 Look up (GET) or cancel (DELETE) a single TradeZero order by clientOrderId.
-// Enforces desk gate (canTradeTradeZero), accountId + generation binding, and strict 2xx-only cancel success.
+// Enforces desk gate (canTradeTradeZero for the lookup, canWindDownTradeZero for the cancel), accountId + generation binding, and strict 2xx-only cancel success.
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
 import { tradingDeskSlowDown } from "@/lib/tradeZeroRateGuard";
-import { canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
+import { canTradeTradeZero, canWindDownTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
 import { invalidateTradeZeroOrdersCache } from "@/lib/tradeZeroDesk";
 import { findTradeZeroPlaceLogRow, reconcileTradeZeroOrderStatus, writeTradeZeroOrderLog } from "@/lib/tradeZeroOrderLog";
 import {
@@ -155,7 +155,8 @@ export async function DELETE(
   if (!config) return json({ error: "not_found" }, 404);
 
   const auth = await requireChatUser(request);
-  if (!auth.ok || !canTradeTradeZero(auth)) return json({ error: "not_found" }, 404);
+  // Wind-down gate: a member who no longer has the desk can still cancel their own open order.
+  if (!auth.ok || !canWindDownTradeZero(auth)) return json({ error: "not_found" }, 404);
   // Flood protection (lib/tradeZeroRateGuard.ts): before the connection, the relay or any log write.
   const slowDown = tradingDeskSlowDown(auth.user.id);
   if (slowDown) return slowDown;

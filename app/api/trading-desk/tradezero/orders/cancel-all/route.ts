@@ -1,10 +1,10 @@
 // #613 Cancels all open TradeZero orders (optionally for a single symbol) via the fixed-IP relay.
-// Enforces desk gate (canTradeTradeZero), accountId + generation binding, and strict 2xx + documented-message success.
+// Enforces the wind-down gate (canWindDownTradeZero), accountId + generation binding, and strict 2xx + documented-message success.
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
 import { tradingDeskSlowDown } from "@/lib/tradeZeroRateGuard";
-import { canTradeTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
+import { canWindDownTradeZero, readTradeZeroRelayConfig } from "@/lib/tradeZeroConnect";
 import { invalidateTradeZeroOrdersCache } from "@/lib/tradeZeroDesk";
 import { writeTradeZeroOrderLog } from "@/lib/tradeZeroOrderLog";
 import { TRADEZERO_SYMBOL_RE } from "@/lib/tradeZeroOrders";
@@ -34,7 +34,8 @@ export async function POST(request: NextRequest) {
   if (!config) return json({ error: "not_found" }, 404);
 
   const auth = await requireChatUser(request);
-  if (!auth.ok || !canTradeTradeZero(auth)) return json({ error: "not_found" }, 404);
+  // Wind-down gate: a member who no longer has the desk can still cancel their own open orders.
+  if (!auth.ok || !canWindDownTradeZero(auth)) return json({ error: "not_found" }, 404);
   // Flood protection (lib/tradeZeroRateGuard.ts): before the connection, the relay or any log write.
   const slowDown = tradingDeskSlowDown(auth.user.id);
   if (slowDown) return slowDown;

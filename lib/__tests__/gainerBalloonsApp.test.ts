@@ -6,6 +6,7 @@ vi.mock("@/lib/readerAccess", () => ({ canUseReader: async () => false }));
 vi.mock("@/lib/crosswordAccess", () => ({ canUseCrossword: () => false }));
 import { CHAT_APPS, chatAppsIn, isChatAppId } from "@/lib/chatApps";
 import { chatAppsFor } from "@/lib/chatApps.server";
+import { isClubAppId } from "@/lib/clubApps";
 import { CARD_DEFINITIONS, validateCardLayout, type CardOptions } from "@/lib/chatCards";
 import { quadChoices, validateQuadLayout } from "@/lib/chatQuad";
 
@@ -19,11 +20,12 @@ describe("Gainer Balloons in Apps", () => {
     for (const app of CHAT_APPS.filter((a) => a.id === "balloons")) expect(`${app.label} ${app.description}`).not.toMatch(/buy|sell|pump|source|polygon/i);
   });
   it("is given to exactly the members who can open the Gainers room", async () => {
-    // (Longboard and ShortScout members also get the Calendar of Events, which has its own test.)
-    const balloons = async (auth: Parameters<typeof chatAppsFor>[0]) => (await chatAppsFor(auth)).filter((app) => app !== "calendar");
+    // (Longboard and ShortScout members also get the Calendar of Events, and club members the Booker Stock
+    // Club apps; each has its own test.)
+    const balloons = async (auth: Parameters<typeof chatAppsFor>[0]) => (await chatAppsFor(auth)).filter((app) => app !== "calendar" && !isClubAppId(app));
     expect(await balloons(who({ longboard: true, boardroom: true }))).toEqual(["balloons"]);
     expect(await balloons(who({ shortscout: true }))).toEqual(["balloons"]);
-    expect(await chatAppsFor(who({ member: ["gainers"] }))).toEqual(["balloons"]);
+    expect(await balloons(who({ member: ["gainers"] }))).toEqual(["balloons"]);
     // Not: an entitlement without Gainers, someone with no access, a bot (even one in the room list of a member).
     expect(await chatAppsFor(who({ member: ["reader"] }))).toEqual([]);
     expect(await chatAppsFor(who({}))).toEqual([]);

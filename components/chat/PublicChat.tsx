@@ -100,24 +100,27 @@ import {
 import type { ReplyDraft } from "./ChatReplyPanel";
 import dynamic from "next/dynamic";
 import DirectInbox from "./DirectInbox";
+import PanelErrorBoundary from "./PanelErrorBoundary";
+import { DESK_FALLBACK } from "@/lib/chatPanelErrors";
+import { ChatToasts } from "./ChatToasts";
+import ChatProfileSettings from "./ChatProfileSettings";
+import ChatPushPromptSheet from "./ChatPushPrompt";
+import ChatPushSettings from "./ChatPushSettings";
+import ChatInstallGuide from "./ChatInstallGuide";
+import AdminPanel from "./room/AdminPanel";
+import { StockClubAdmin } from "./StockClubAdmin";
 import ChatAppControls from "./ChatAppControls";
 import ChatColumnHandle from "./ChatColumnHandle";
-import ChatProfileSettings from "./ChatProfileSettings";
 import { MemberLinkProvider, type MentionMember } from "./MemberMention";
 import { MemberPictureProvider } from "./MemberPictureView";
 import { newerChatMember } from "@/lib/chatMemberName";
-import ChatPushSettings from "./ChatPushSettings";
-import ChatInstallGuide from "./ChatInstallGuide";
-import ChatPushPromptSheet from "./ChatPushPrompt";
 import { openChatDmTarget, openChatMentionTarget, openChatStageTarget } from "./ChatActivityBell";
-import { ChatToasts } from "./ChatToasts";
 import { useAttachments } from "./hooks/useAttachments";
 import { ChatActivityProvider, useSharedChatActivity } from "./ChatActivityContext";
 import { useVisibleChatNotifications } from "./hooks/useVisibleChatNotifications";
 import { useReplyThreads } from "./hooks/useReplyCounts";
 import { useReplyNavigation } from "./hooks/useReplyNavigation";
 import styles from "./PublicChat.module.css";
-import AdminPanel from "./room/AdminPanel";
 import { useRoomAdmin } from "./room/useRoomAdmin";
 import type { ActionState, IdentityStatus } from "./room/types";
 import { useChatTheme } from "./room/useChatTheme";
@@ -127,20 +130,20 @@ import RoomQuickSwitcher, { publishDmList } from "./room/RoomQuickSwitcher";
 import type { GoLiveScheduleInput } from "@/lib/chatWebinarSchedule";
 import RoomNav from "./room/RoomNav";
 import type { ChatAppId } from "@/lib/chatApps";
-import { BALLOONS_PAGE, CROSSWORD_PAGE, FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, NEW_CHAT_PAGE, NEWS_FEED_PAGE, READER_PAGE, SUPERSTAR_PAGE, TRADING_DESK_PAGE, useChatPages, WAITING_CHAT_PAGES, type OpenChatPage } from "./hooks/useChatPages";
-import ChatHeader from "./room/ChatHeader";
+import { isClubAppId } from "@/lib/clubApps";
+import { BALLOONS_PAGE, CLUB_APP_PAGES, CROSSWORD_PAGE, FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, NEW_CHAT_PAGE, NEWS_FEED_PAGE, READER_PAGE, SUPERSTAR_PAGE, TRADING_DESK_PAGE, useChatPages, WAITING_CHAT_PAGES, type OpenChatPage } from "./hooks/useChatPages";
+import ChatHeader, { COMPACT_LAYOUT } from "./room/ChatHeader";
+import { CHAT_SHOW_DMS_EVENT, CHAT_SHOW_DMS_HASH } from "@/lib/chatUnreadDms";
 import NameGate from "./room/NameGate";
 import RoomMessageList from "./room/RoomMessageList";
 import RoomComposer from "./room/RoomComposer";
 import { isOverMessageLimit, messageLengthNotice } from "@/lib/chatMessageLimit";
-import PhoneInfoSheet from "./room/PhoneInfoSheet";
 import { roomBadgeCounts } from "@/lib/chatRoomNotify";
 import { useRoomHistory } from "./room/useRoomHistory";
 import { isOutboxRow, useRoomOutbox } from "./room/useRoomOutbox";
 import { classifySendFailure, unreadableAnswerError, withSendTimeout } from "@/lib/chatOutboxRetry";
 import { MessageReactionProvider } from "./MessageReactions";
 import { ChatPollProvider } from "./ChatPoll";
-import { StockClubAdmin } from "./StockClubAdmin";
 import { chooseDualView, DUAL_VIEW_MEDIA, dualViewChosen } from "@/lib/chatDualView";
 import type { HelperActionContext } from "@/lib/chatHelperActions";
 import { saveToastPreference } from "@/lib/chatToasts";
@@ -168,6 +171,7 @@ const ChatSearch = dynamic(() => import("./ChatSearch"), {
   ),
 });
 const ChatHelper = dynamic(() => import("./ChatHelper"), { ssr: false });
+const PhoneInfoSheet = dynamic(() => import("./room/PhoneInfoSheet"), { ssr: false });
 
 type RoomHelperActions = {
   openSearch: () => void;
@@ -191,6 +195,8 @@ const TradingDesk = dynamic(() => import("./tradingDesk/TradingDesk"), { ssr: fa
 const GainerBalloons = dynamic(() => import("./balloons/GainerBalloons"), { ssr: false });
 const SuperstarShorts = dynamic(() => import("./superstar/SuperstarShorts"), { ssr: false });
 const CrosswordApp = dynamic(() => import("./crossword/CrosswordApp"), { ssr: false });
+// Booker Stock Club apps: Free Willy, The $5,000 Project, Big Trades.
+const ClubAppPage = dynamic(() => import("./clubApps/ClubAppPage"), { ssr: false });
 const ChatSuggestImprovement = dynamic(() => import("./ChatSuggestImprovement"), { ssr: false });
 // #501/#502: stage mode (a room's live video), downloaded only when someone opens it.
 const StageMode = dynamic(() => import("./stage/StageMode"), { ssr: false });
@@ -1021,6 +1027,9 @@ function PublicChatContent({
     // The owner request of the unread-opening jump, so a gesture can give up exactly that one.
     openingJump = useRef(0);
   const openingInstant = useRef(false);
+  // DEVICE-STORE: this opening has a kept copy to show but began before the bell's counts were in,
+  // and the server has not answered it yet (see the effect after the opening's).
+  const openingAwaitsCounts = useRef(false);
   const behindPhoneList = useRef(false);
   behindPhoneList.current = phone && mobileNavOpen;
   const openingCancelled = useRef(false),
@@ -1454,6 +1463,7 @@ function PublicChatContent({
     const instant =
       !preset && messagesNow.current.length > 0 && activityNow.current.roomMessageCounts?.[room] === 0;
     openingInstant.current = instant;
+    openingAwaitsCounts.current = false;
     const deepLink =
       window.location.hash.startsWith("#chat-message-") ||
       new URL(window.location.href).searchParams.has("thread");
@@ -1516,6 +1526,8 @@ function PublicChatContent({
       return cleanup;
     }
     if (instant) setOpeningReady(true);
+    openingAwaitsCounts.current =
+      !instant && messagesNow.current.length > 0 && activityNow.current.roomMessageCounts?.[room] === undefined;
     void (async () => {
       const response = await fetch(`/api/chat/opening?room=${room}`, {
         cache: "no-store",
@@ -1524,6 +1536,7 @@ function PublicChatContent({
       if (!response.ok) throw new Error("Could not find your unread messages. Reopen this room to retry.");
       const result = await response.json();
       if (controller.signal.aborted || intent !== pinJumpRequest.current) return;
+      openingAwaitsCounts.current = false;
       openingReadThrough.current = result.parentId ? 0 : Number(result.readThrough) || 0;
       if (openingCancelled.current) {
         openingPending.current = false;
@@ -1566,7 +1579,7 @@ function PublicChatContent({
       if (controller.signal.aborted || intent !== pinJumpRequest.current) return;
       openingPending.current = false;
       setOpeningReady(true);
-      if (instant) {
+      if (openingInstant.current) {
         // Already showing the newest message: the landing is confirmed; reads may count now.
         if (!result.messageId && !openingCancelled.current && scrollOwner.following()) settleOpening();
         setRoomScrollVersion((v) => v + 1);
@@ -1596,6 +1609,17 @@ function PublicChatContent({
     quadPane,
     openReplies,
   ]);
+  // DEVICE-STORE: a room tapped in the first moments after the page opens starts before the bell's
+  // counts are in, so its kept copy waited for the server's landing spot, for as long as that took.
+  // Once the counts say nothing is unread, show the kept copy, exactly as if they had been in.
+  const roomUnreadCount = activityData.roomMessageCounts?.[room];
+  useEffect(() => {
+    if (roomUnreadCount === undefined || !openingAwaitsCounts.current) return;
+    openingAwaitsCounts.current = false;
+    if (roomUnreadCount !== 0 || !openingPending.current) return;
+    openingInstant.current = true;
+    setOpeningReady(true);
+  }, [roomUnreadCount]);
   // After the opening's effect, so these timings see each opening's own marks (cancelled, anchor),
   // also when a kept room is shown again or React replays effects (SHELL-KEEP).
   useChatTimings({
@@ -2523,6 +2547,8 @@ function PublicChatContent({
                 ? "What the AI learned from SS · Replies only"
               : room === "admins"
                 ? "Private to admins"
+              : room === "mgmt"
+                ? "Private to the management team"
               : "Trading & the markets";
   const pauseNotice = roomStatus?.notice || "Chat temporarily paused by Rob Booker.";
   const roomTitle =
@@ -2554,6 +2580,8 @@ function PublicChatContent({
               ? "AI Insights"
             : room === "admins"
               ? "Admins"
+            : room === "mgmt"
+              ? "Mgmt chat"
               : "Rob Booker Chat";
   const roomPresence = roomPaused ? "Paused" : presenceReady ? `${chatterCount} online` : "Connecting…";
 
@@ -2854,14 +2882,14 @@ function PublicChatContent({
     void deliverRoomMessage(message, []);
   };
 
-  const pageTitle = pageShown ? (shownPage?.name ?? shownSuggestion?.name ?? (chatPage?.id === FAQ_CHAT_PAGE ? "FAQ" : chatPage?.id === GAINERS_TABLE_PAGE ? "Gainers Table" : chatPage?.id === NEWS_FEED_PAGE ? "News Feed" : chatPage?.id === READER_PAGE ? "Reader" : chatPage?.id === TRADING_DESK_PAGE ? "Trading Desk" : chatPage?.id === BALLOONS_PAGE ? "Gainer Balloons" : chatPage?.id === SUPERSTAR_PAGE ? "Superstar Shorts" : chatPage?.id === CROSSWORD_PAGE ? "Crossword" : chatPage?.id === NEW_CHAT_PAGE ? (canManagePages ? "Add a page" : "Suggest a page") : chatPage?.id === WAITING_CHAT_PAGES ? "Waiting for approval" : "Page")) : null;
+  const pageTitle = pageShown ? (shownPage?.name ?? shownSuggestion?.name ?? (chatPage?.id === FAQ_CHAT_PAGE ? "FAQ" : chatPage?.id === GAINERS_TABLE_PAGE ? "Gainers Table" : chatPage?.id === NEWS_FEED_PAGE ? "News Feed" : chatPage?.id === READER_PAGE ? "Reader" : chatPage?.id === TRADING_DESK_PAGE ? "Trading Desk" : chatPage?.id === BALLOONS_PAGE ? "Gainer Balloons" : chatPage?.id === SUPERSTAR_PAGE ? "Superstar Shorts" : chatPage?.id === CROSSWORD_PAGE ? "Crossword" : isClubAppId(chatPage?.id) ? (CHAT_APPS.find((app) => app.id === chatPage?.id)?.label ?? "Page") : chatPage?.id === NEW_CHAT_PAGE ? (canManagePages ? "Add a page" : "Suggest a page") : chatPage?.id === WAITING_CHAT_PAGES ? "Waiting for approval" : "Page")) : null;
   // #438: "Pop out" opens what is on screen (this room, the open DM, or the open page) in a window
   // of its own, so several chats can be popped out at once.
   const popoutPage = !pageShown || !chatPage
     ? null
     : shownPage
       ? shownPage.slug
-      : chatPage.id === FAQ_CHAT_PAGE || chatPage.id === GAINERS_TABLE_PAGE || chatPage.id === NEWS_FEED_PAGE || chatPage.id === READER_PAGE || chatPage.id === TRADING_DESK_PAGE || chatPage.id === BALLOONS_PAGE || chatPage.id === SUPERSTAR_PAGE || chatPage.id === CROSSWORD_PAGE
+      : chatPage.id === FAQ_CHAT_PAGE || chatPage.id === GAINERS_TABLE_PAGE || chatPage.id === NEWS_FEED_PAGE || chatPage.id === READER_PAGE || chatPage.id === TRADING_DESK_PAGE || chatPage.id === BALLOONS_PAGE || chatPage.id === SUPERSTAR_PAGE || chatPage.id === CROSSWORD_PAGE || isClubAppId(chatPage.id)
         ? chatPage.id
         : null;
   const popoutTarget = useMemo<ChatPopoutTarget>(
@@ -3218,6 +3246,7 @@ function PublicChatContent({
           <div ref={setDmConversationHost} className={styles.dmConversationHost} hidden={!inlineDm} />
           <div className={styles.searchPane} hidden={!searchActive || pageShown || inlineDm}>
             {(searchVisited || (searchActive && !inlineDm)) && (
+              <PanelErrorBoundary name="Search">
               <ChatSearch
                 key={JSON.stringify([accountId, member?.id, room, allowedRooms, canUseAi])}
                 room={room}
@@ -3226,27 +3255,31 @@ function PublicChatContent({
                 onOpen={openSearchResult}
                 canOpen={(slug) => slug === room || (!pane && allowedRooms.includes(slug as ChatRoom))}
               />
+              </PanelErrorBoundary>
             )}
           </div>
           {pageShown && (
             <div className={styles.searchPane}>
               {chatPage!.id === FAQ_CHAT_PAGE ? (
-                <ChatFaqPage />
+                <PanelErrorBoundary key="faq" name="FAQ page"><ChatFaqPage /></PanelErrorBoundary>
               ) : chatPage!.id === GAINERS_TABLE_PAGE ? (
-                <ChatGainersTable />
+                <PanelErrorBoundary key="gainers-table" name="Gainers Table page"><ChatGainersTable /></PanelErrorBoundary>
               ) : chatPage!.id === NEWS_FEED_PAGE ? (
-                <ChatNewsFeed />
+                <PanelErrorBoundary key="news-feed" name="News Feed page"><ChatNewsFeed /></PanelErrorBoundary>
               ) : chatPage!.id === READER_PAGE ? (
-                <ReaderLibrary />
+                <PanelErrorBoundary key="reader" name="Reader page"><ReaderLibrary /></PanelErrorBoundary>
               ) : chatPage!.id === TRADING_DESK_PAGE ? (
-                <TradingDesk />
+                <PanelErrorBoundary key="trading-desk" name="Trading Desk" {...DESK_FALLBACK}><TradingDesk /></PanelErrorBoundary>
               ) : chatPage!.id === BALLOONS_PAGE ? (
-                <GainerBalloons />
+                <PanelErrorBoundary key="balloons" name="Gainer Balloons page"><GainerBalloons /></PanelErrorBoundary>
               ) : chatPage!.id === SUPERSTAR_PAGE ? (
-                <SuperstarShorts />
+                <PanelErrorBoundary key="superstar" name="Superstar Shorts page"><SuperstarShorts /></PanelErrorBoundary>
               ) : chatPage!.id === CROSSWORD_PAGE ? (
-                <CrosswordApp />
+                <PanelErrorBoundary key="crossword" name="Crossword page"><CrosswordApp /></PanelErrorBoundary>
+              ) : isClubAppId(chatPage!.id) ? (
+                <PanelErrorBoundary key={chatPage!.id} name="Club app page" detail={chatPage!.id}><ClubAppPage key={chatPage!.id} app={chatPage!.id} /></PanelErrorBoundary>
               ) : (
+                <PanelErrorBoundary key={`page:${chatPage!.id}`} name="Chat page" detail={chatPage!.id}>
                 <ChatPageView
                   key={chatPage!.id}
                   page={shownPage}
@@ -3258,6 +3291,7 @@ function PublicChatContent({
                   onOpenPage={openChatPage}
                   onOpenRoom={openRoomFromPage}
                 />
+                </PanelErrorBoundary>
               )}
             </div>
           )}
@@ -3603,6 +3637,13 @@ function PublicChatContent({
           <ChatColumnHandle side="right" replyOpen />
         )}
         {!roomDenied && !noReplies && replyTarget && !inlineDm && (
+          <PanelErrorBoundary
+            key={`${member?.id ?? "anonymous"}:${room}:${replyTarget}`}
+            name="Reply panel"
+            detail={replyTarget}
+            className={styles.replyPanel}
+            onDismiss={closeReplies}
+          >
           <ChatReplyPanel
             openingUnread={unreadThread?.parentId === replyTarget ? unreadThread : undefined}
             onUnreadVisible={(through) => {
@@ -3642,6 +3683,7 @@ function PublicChatContent({
             onClose={closeReplies}
             onSent={(message) => setMessages((current) => mergeRoomMessage(current, message))}
           />
+          </PanelErrorBoundary>
         )}
       </div>
     </main>
@@ -3796,6 +3838,32 @@ export default function PublicChat(props: PublicChatProps) {
     if (chatPhoneScreen(window.history.state) === "conversation") window.history.back();
     else setMobileNavOpen(true);
   }, []);
+  // #660: the Unread DMs button of a multi-card view with no Direct messages card opens this page
+  // at /chat#dms. Once the member (and so the DM list) is here, do what this page's own Unread DMs
+  // button does (ChatHeader showDms): a phone shows its list, a compact window opens its
+  // navigation, and the DM list comes into view. The mark is taken off, so it happens once.
+  const showDmsOnArrival = !props.pane && !props.popout && !!member && props.canUseDms !== false;
+  useEffect(() => {
+    if (!showDmsOnArrival || window.location.hash !== CHAT_SHOW_DMS_HASH) return;
+    // Two frames on: the page's first screen has settled by then (a room that has just appeared
+    // closes the compact navigation once, which would undo this if it ran at once).
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        if (window.location.hash !== CHAT_SHOW_DMS_HASH) return;
+        const url = new URL(window.location.href);
+        url.hash = "";
+        window.history.replaceState(window.history.state, "", url);
+        if (phoneRef.current) phoneBack();
+        else if (window.matchMedia(COMPACT_LAYOUT).matches) setMobileNavOpen(true);
+        // The list is brought into view once the navigation has opened and taken focus (its focus
+        // would otherwise pull the view back to the top).
+        frame = requestAnimationFrame(() => {
+          frame = requestAnimationFrame(() => window.dispatchEvent(new Event(CHAT_SHOW_DMS_EVENT)));
+        });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [showDmsOnArrival, phoneBack]);
   const navTrigger = useRef<HTMLButtonElement>(null);
   const room = selection.room;
   const [currentRooms, setCurrentRooms] = useState(props.allowedRooms);
@@ -3907,6 +3975,13 @@ export default function PublicChat(props: PublicChatProps) {
     if (wanted === CROSSWORD_PAGE && !props.pane && !!member && !!props.apps?.includes("crossword")) {
       pageLink.current = null;
       showChatPage(CROSSWORD_PAGE);
+      return;
+    }
+    // Booker Stock Club apps: open for the members the server gave them to (the club room's rule).
+    const clubApp = CLUB_APP_PAGES.find((id) => id === wanted);
+    if (clubApp && !props.pane && !!member && !!props.apps?.includes(clubApp)) {
+      pageLink.current = null;
+      showChatPage(clubApp);
       return;
     }
     if ((wanted === GAINERS_TABLE_PAGE || wanted === NEWS_FEED_PAGE) && showGainersPages && currentRooms) {
@@ -4135,6 +4210,10 @@ export default function PublicChat(props: PublicChatProps) {
     if (name) setMobileNavOpen(false);
   }, []);
   const onTargetClosed = useCallback(() => setDmTarget(null), []);
+  const onDmInboxError = useCallback(() => {
+    setDmView(null);
+    setDmTarget(null);
+  }, []);
   // SHELL-KEEP: the DM list renders into one lasting node that moves into the navigation of the
   // room view on screen, so a room switch moves it instead of building it again.
   const [dmSidebarNode] = useState(() =>
@@ -4423,6 +4502,7 @@ export default function PublicChat(props: PublicChatProps) {
                 {props.accountId && <ChatPushSettings accountId={props.accountId} />}
                 {props.accountId && <ChatPushPromptSheet />}
                 {!props.popout && member && (
+                  <PanelErrorBoundary key={member.id} name="Pop-up alerts" label="Pop-up alerts" variant="floating">
                   <ChatToasts
                     key={member.id}
                     memberId={member.id}
@@ -4436,8 +4516,10 @@ export default function PublicChat(props: PublicChatProps) {
                     onOpenStage={openChatStageTarget}
                     onOpenSuperstar={openSuperstarPage}
                   />
+                  </PanelErrorBoundary>
                 )}
                 {helperEnabled && helperMounted && (
+                  <PanelErrorBoundary name="Booker Bot" label="Booker Bot" variant="floating" onDismiss={closeHelp} resetKey={helperOpen}>
                   <ChatHelper
                     open={helperOpen}
                     onClose={closeHelp}
@@ -4445,6 +4527,7 @@ export default function PublicChat(props: PublicChatProps) {
                     phone={phone}
                     context={helperContext}
                   />
+                  </PanelErrorBoundary>
                 )}
               </div>
             )}
@@ -4454,6 +4537,16 @@ export default function PublicChat(props: PublicChatProps) {
             {roomView(selection, true)}
             {kept && kept.selection.id > selection.id && roomView(kept.selection, false)}
             {member && props.canUseDms !== false && (!props.pane || props.pane.conversationId) && (
+              // The inbox draws only through its hosts, so its fallback goes where its list (or, on
+              // a DM pane, its conversation) was; the room comes back if a DM was open over it.
+              <PanelErrorBoundary
+                key={member.id}
+                name="DM inbox"
+                label="Direct messages"
+                variant={props.pane ? "panel" : "inline"}
+                fallbackHost={props.pane ? dmConversationHost : dmSidebarHost}
+                onError={onDmInboxError}
+              >
               <DirectInbox
                 notificationActive={props.pane?.active !== false}
                 skipLatestRef={dmSkipLatest}
@@ -4480,6 +4573,7 @@ export default function PublicChat(props: PublicChatProps) {
                 onLinkedConversation={props.pane ? undefined : onLinkedConversation}
                 onConversations={props.pane ? undefined : publishDmList}
               />
+              </PanelErrorBoundary>
             )}
           </ChatActivityProvider>
         </ChatPollProvider>

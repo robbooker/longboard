@@ -227,7 +227,7 @@ const seenIds = (page) =>
     return out;
   });
 
-const waitForSeen = (page, id) =>
+const waitForSeen = (page, id, ms = 30000) =>
   page.waitForFunction(
     (want) => {
       for (let i = 0; i < localStorage.length; i += 1) {
@@ -236,7 +236,7 @@ const waitForSeen = (page, id) =>
       }
       return false;
     },
-    { timeout: 30000 * SCALE },
+    { timeout: ms * SCALE },
     id,
   );
 
@@ -442,7 +442,12 @@ try {
       [JSON.stringify({ ticker: 'CLUB', name: 'Club Message Corp', price: 5, changePct: 301 })],
     );
     assert.equal(posted.posted, true, `The Stock Club alert was posted: ${JSON.stringify(posted)}`);
-    await waitForSeen(page, CLUB_ALERT.id);
+    // The app hears of the message on the bell's next routine re-check. With a live connection that
+    // comes once every 30 s, at a moment that differs per window (a random share of the cycle, so
+    // windows do not all ask at once), and a re-check within 10 s of the bell's last read gets the
+    // server's recent answer from before the message, so the news comes one cycle later. The wait
+    // covers that worst case: a full cycle, the 10 s answer, and room to spare.
+    await waitForSeen(page, CLUB_ALERT.id, 50000);
     await page.waitForFunction(
       () => [...document.querySelectorAll('[data-chat-toast="superstar"]')].some((el) => (el.textContent || '').includes('Superstar Short: CLUB')),
       { timeout: 30000 * SCALE },

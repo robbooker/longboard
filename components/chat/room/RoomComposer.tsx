@@ -235,6 +235,8 @@ export default function RoomComposer({
                 ? "Messages are saved and visible to verified ShortScout members and chat admins."
                 : room === "admins"
                   ? "Messages are saved, visible only to chat admins, and may be processed for AI search."
+                : room === "mgmt"
+                  ? "Messages are saved and visible only to the management team. They are not searchable and not summarized."
                   : "Messages are saved, searchable by members, and may be processed for AI search and private summaries."}
               {showSummaryHint ? " Type /summary for a private recap of this room." : ""}
               {room === "main" ? " Buddy replies only to @Buddy." : ""}

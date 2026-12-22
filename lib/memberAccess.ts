@@ -32,6 +32,8 @@ export const ENTITLEMENTS = {
   ssMastermind: "ss-mastermind",
   /** #549: opens the Public Webinar room (publicWebinarRoomAccess, lib/chatAccess.ts). Granted by the open /join/webinar door. */
   publicWebinar: "public-webinar",
+  /** Opens the private Mgmt chat room (mgmtRoomAccess, lib/chatAccess.ts). Granted by hand; being an admin is not enough. */
+  mgmtTeam: "mgmt-team",
 } as const;
 export type EntitlementKey = (typeof ENTITLEMENTS)[keyof typeof ENTITLEMENTS] | (string & {});
 

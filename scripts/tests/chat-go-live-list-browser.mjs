@@ -307,8 +307,19 @@ try {
     'golive',
     'Go live sits at the very top of the sidebar',
   );
-  const initial = await waitStatusesLoaded(a);
   const expected = expectedOrder(Date.now());
+  // #663: this test runs with the real start, so Go live is folded until its heading is clicked. Folded, it
+  // shows no rows, says a webinar is due today, and has asked about today's rooms only.
+  const foldedMark = () => a.$eval('[data-sidebar-fold="golive"]', (el) => el.querySelector('[data-golive-folded]')?.getAttribute('data-golive-folded') ?? null);
+  assert.equal(await a.$eval('[data-sidebar-fold="golive"]', (el) => el.getAttribute('aria-expanded')), 'false', 'Go live starts folded');
+  assert.equal(await a.$$eval('a[data-golive-row]', (els) => els.length), 0, 'no Go live rows while folded');
+  assert.equal(await foldedMark(), 'today', 'the folded heading says a webinar is due today');
+  const todaySlugs = expected.filter((e) => e.today).map((e) => e.slug).sort();
+  const askedRooms = () => alice.asked.filter((req) => req.includes('/status?rooms=')).map((req) => new URL(req.split(' ')[1], base).searchParams.get('rooms').split(',').sort().join(','));
+  await until(async () => askedRooms().length > 0, 'the folded list asks about today\'s webinars');
+  assert.deepEqual([...new Set(askedRooms())], [todaySlugs.join(',')], 'folded: only the rooms due today are checked');
+  await a.click('[data-sidebar-fold="golive"]');
+  const initial = await waitStatusesLoaded(a);
   assert.deepEqual(
     initial.map((r) => r.slug),
     expected.map((e) => e.slug),
@@ -366,6 +377,10 @@ try {
   const phone = await newPage({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await signIn(phone.page, base, 'alice@example.test', { next: '/chat' });
   await phone.page.waitForSelector('[data-sidebar-fold="golive"]', { visible: true, timeout: 60000 * scale });
+  // #663: a new device starts folded here too; the heading carries the mark and a tap opens the list.
+  assert.equal(await phone.page.$eval('[data-sidebar-fold="golive"]', (el) => el.getAttribute('aria-expanded')), 'false', 'phone: Go live starts folded');
+  await phone.page.waitForSelector('[data-sidebar-fold="golive"] [data-golive-folded]', { visible: true, timeout: 60000 * scale });
+  await phone.page.tap('[data-sidebar-fold="golive"]');
   const phoneRows = await waitStatusesLoaded(phone.page);
   assert.equal(bySlug(phoneRows).club.status, 'Live', 'phone shows club Live');
   assert.equal(bySlug(phoneRows).shortscout.status, 'Ready', 'phone shows shortscout Ready');
@@ -394,7 +409,9 @@ try {
   await a.goto(`${base}/chat?room=main`);
   await ready(a);
   await a.waitForSelector('[data-sidebar-fold="golive"]', { visible: true, timeout: 60000 * scale });
-  assert.equal(await a.$eval('[data-sidebar-fold="golive"]', (el) => el.getAttribute('aria-expanded')), 'true');
+  // Alice opened the list in step 2. A saved choice is applied just after the page starts up (the first paint
+  // is the folded start), so wait for it; reading at once was 'false' on a slow machine.
+  await a.waitForFunction(() => document.querySelector('[data-sidebar-fold="golive"]')?.getAttribute('aria-expanded') === 'true', { timeout: 30000 * scale });
   await a.click('[data-sidebar-fold="golive"]');
   await a.waitForFunction(
     () =>
@@ -412,6 +429,18 @@ try {
     'Go live stays folded after reload',
   );
   assert.equal(await a.$$eval('a[data-golive-row]', (els) => els.length), 0, 'Go live rows stay hidden after reload');
+
+  // 8. #663: folded, the heading says Live once a webinar due today is live (today's one-off is in the Longboard room).
+  assert.equal(await foldedMark(), 'today', 'folded again: still marked for today');
+  const openedMain = await api(a, '/api/chat/stage/live', { room: 'main', action: 'open' });
+  assert.equal(openedMain.status, 200, JSON.stringify(openedMain));
+  await starts('main');
+  await a.reload();
+  await ready(a);
+  await a.waitForSelector('[data-sidebar-fold="golive"] [data-golive-folded="live"]', { visible: true, timeout: 60000 * scale });
+  assert.equal(await a.$eval('[data-sidebar-fold="golive"]', (el) => el.getAttribute('aria-expanded')), 'false', 'still folded while it says Live');
+  assert.equal(await a.$$eval('a[data-golive-row]', (els) => els.length), 0);
+  await shot(a, 'go-live-folded-live');
 
   assert.deepEqual(alice.errors, [], 'no Alice page errors');
   assert.deepEqual(bob.errors, [], 'no Bob page errors');

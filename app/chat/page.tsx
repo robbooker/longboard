@@ -8,6 +8,7 @@ import { stageModeAllowed } from "@/lib/chatStageMode";
 import { stageVideoConfig } from "@/lib/chatStageVideo";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
 import { chatAppsFor } from "@/lib/chatApps.server";
+import { chatLoginPageQuery } from "@/lib/chatLoginPage";
 export const dynamic = "force-dynamic";
 import { CHAT_ROOMS, parseChatRoom } from "@/lib/publicChat";
 import type { Metadata } from "next";
@@ -18,6 +19,8 @@ import { cookies } from "next/headers";
 import { chatLookFromCookies } from "@/lib/chatTheme";
 import { CHAT_EARLY_DRAFT_SCRIPT } from "@/lib/chatEarlyDraft";
 import { CHAT_DUAL_VIEW_SCRIPT } from "@/lib/chatDualView";
+import { chatRealtimeExpectation } from "@/lib/chatRealtimeGrant";
+import { chatRealtimeEarlyScript } from "@/lib/chatRealtimeToken";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { shortScoutProfileState } from "@/lib/chatShortScoutProfile";
 import { bookerTitle } from "@/lib/bookerTitle";
@@ -46,9 +49,10 @@ export default async function ChatPage({
   const room = parseChatRoom(params.room) ?? "main";
   const auth = await requireChatUser();
   if (!auth.ok) {
+    // A known page (/chat?page=free-willy) rides through the sign-in; anything else is dropped.
     if (auth.status === 401)
       redirect(
-        `/chat/login?room=${room}${params.popout === "1" ? "&popout=1" : ""}${params.stage === "1" ? "&stage=1" : ""}`,
+        `/chat/login?room=${room}${params.popout === "1" ? "&popout=1" : ""}${params.stage === "1" ? "&stage=1" : ""}${chatLoginPageQuery(params.page)}`,
       );
     return (
       <main style={{ padding: 32 }}>
@@ -92,10 +96,14 @@ export default async function ChatPage({
   }
   // #444: one profile once the linked ShortScout profile was merged into this one.
   const shortScoutProfile = await shortScoutProfileState(createChatAdminClient(), auth);
+  // #652: the realtime token request starts while the page loads (or a stored token whose rights
+  // still match these is used). Nothing is fetched here: the browser asks the token route itself.
+  const realtimeExpect = chatRealtimeExpectation(auth, bootstrap.member?.id);
   return (
     <>
       {/* #492: with Dual view on and room for two chats, a plain /chat opens Dual view. */}
       {Object.keys(params).length === 0 && <script dangerouslySetInnerHTML={{ __html: CHAT_DUAL_VIEW_SCRIPT }} />}
+      {realtimeExpect && <script dangerouslySetInnerHTML={{ __html: chatRealtimeEarlyScript(realtimeExpect) }} />}
       <script dangerouslySetInnerHTML={{ __html: CHAT_EARLY_DRAFT_SCRIPT }} />
       <script dangerouslySetInnerHTML={{ __html: CHAT_COLUMN_WIDTHS_SCRIPT }} />
       <PublicChat

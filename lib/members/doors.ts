@@ -2,6 +2,7 @@ import { bookerTitle } from "@/lib/bookerTitle";
 import { chatName } from "@/lib/chatDisplayName";
 import type { EntitlementKey } from "@/lib/memberAccess";
 import { isReservedChatName, type ChatRoom } from "@/lib/publicChat";
+import { CHAT_LOGIN_PAGES } from "@/lib/chatLoginPage";
 
 /**
  * #545/#549: email-code sign-in doors. Pure config + strict allow-list helpers (no server imports,
@@ -259,8 +260,14 @@ export function doorLandingPath(door: JoinDoorKey, stage = false): string {
  * Liz, 12-18: where a /join/club email sign-in may return to instead of the club room. Only the
  * Inner Circle upgrade page with its source, matched as whole exact strings, so nothing off-site,
  * absolute or unexpected can ride along (anything else is null: the door's usual landing).
+ * Also a known chat page (/chat?page=free-willy, lib/chatLoginPage.ts), for a signed-out visitor
+ * who opened that page's link: the same whole-string match against a fixed list.
  */
-export const JOIN_NEXT_ALLOWED: readonly string[] = ["/chat/upgrade?src=app", "/chat/upgrade?src=email"];
+export const JOIN_NEXT_ALLOWED: readonly string[] = [
+  "/chat/upgrade?src=app",
+  "/chat/upgrade?src=email",
+  ...CHAT_LOGIN_PAGES.map((page) => `/chat?page=${page}`),
+];
 export function parseJoinNext(value: unknown): string | null {
   return typeof value === "string" && JOIN_NEXT_ALLOWED.includes(value) ? value : null;
 }

@@ -22,6 +22,7 @@ export default function ClubWelcome({
   items,
   innerCircle = null,
   upgradeHref = null,
+  next = null,
 }: {
   token: string | null;
   initialState: State;
@@ -32,6 +33,8 @@ export default function ClubWelcome({
   innerCircle?: readonly MembershipItem[] | null;
   /** The upgrade page, for a known club-only member (membershipExtras). */
   upgradeHref?: string | null;
+  /** An allow-listed page to open after signing in instead of the club room (parseWelcomeNext, checked on the server). */
+  next?: string | null;
 }) {
   const [state, setState] = useState<State>(initialState);
   const [name, setName] = useState("");
@@ -49,7 +52,7 @@ export default function ClubWelcome({
       });
       const body = await response.json().catch(() => ({}));
       if (response.ok) {
-        if (!body.needsName) return window.location.assign(body.next ?? CLUB);
+        if (!body.needsName) return window.location.assign(next ?? body.next ?? CLUB);
         setName(typeof body.name === "string" ? body.name : "");
         return setState("name");
       }
@@ -73,7 +76,7 @@ export default function ClubWelcome({
       const response = await fetch("/api/members/join/welcome/resend", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ t: token }),
+        body: JSON.stringify({ t: token, ...(next ? { next } : {}) }),
       });
       const body = await response.json().catch(() => ({}));
       if (response.ok) return setState("sent");
@@ -98,7 +101,7 @@ export default function ClubWelcome({
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) return setError(typeof body.error === "string" ? body.error : "Something went wrong. Please try again.");
-      window.location.assign(CLUB);
+      window.location.assign(next ?? CLUB);
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
@@ -185,7 +188,7 @@ export default function ClubWelcome({
             <div>
               <h2>You already have a Rob Booker Chat account.</h2>
               <p className={styles.muted}>Sign in with your Rob Booker account using this email; your club membership is already on your account.</p>
-              <a className={styles.button} href={LONGBOARD}>Sign in with your Rob Booker account</a>
+              <a className={styles.button} href={next ? `/login?next=${encodeURIComponent(next)}` : LONGBOARD}>Sign in with your Rob Booker account</a>
             </div>
           )}
           {state === "no_access" && (

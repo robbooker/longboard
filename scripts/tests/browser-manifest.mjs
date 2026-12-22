@@ -9,7 +9,8 @@
 //   preload  <name>-preload.mjs when it exists (loaded into the Next server with --import).
 //   env      preset names from PRESETS, added to the Next server's environment.
 //   portEnv  pass CHAT_FIXTURE_PORT/CHAT_APP_PORT to the fixture (default: when the test names its db port).
-//   weight   seconds on CI, used to balance shards (default: browser-weights.json, else 45).
+//   weight   seconds on CI, used to balance shards until browser-weights.json has a measured time for the test
+//            (update-browser-weights.mjs writes that file); with neither, the median test.
 //   timeout  seconds before the test is stopped (default 240).
 //   variant/args  run the same test file again with these arguments, reported as <name>:<variant>.
 //   sharedEnv     extra environment for both the fixture and the test.
@@ -34,6 +35,8 @@ export const PRESETS = {
   },
   scanner: { TRANSLOADIT_KEY: 'test-key', TRANSLOADIT_SECRET: 'test-secret', CHAT_TEST_SCANNER: 'isolated-fixture' },
   openai: { OPENAI_API_KEY: 'test-key' },
+  // #663: the sidebar as members get it (groups start folded); every other test starts with them open.
+  sidebarFolded: { NEXT_PUBLIC_CHAT_SIDEBAR_START: 'folded' },
   cron: { CRON_SECRET: 'synthetic-local-cron' },
   // The typing test answers the page's Ably socket itself; no real Ably is reached.
   ably: { CHAT_ABLY_API_KEY: 'fake.key:secret', CHAT_ABLY_ROLLOUT: 'all' },
@@ -61,6 +64,8 @@ export const PRESETS = {
     STRIPE_WEBHOOK_SECRET: 'whsec_synthetic_members_test_secret_never_real', STRIPE_SECRET_KEY: 'sk_test_synthetic_never_a_real_key',
     RESEND_API_KEY: 're_synthetic_never_a_real_key', MEMBERS_FROM_EMAIL: 'Booker Stock Club <club@example.test>',
   },
+  // #640: the Booker Stock Club member access reminders switched on (chat-members-welcome's last step).
+  accessReminders: { MEMBER_ACCESS_REMINDERS: 'on' },
   // #502: made-up LiveKit settings; LIVEKIT_URL is chat-stage-video-browser.mjs's own stand-in on this machine.
   livekit: { LIVEKIT_URL: 'ws://127.0.0.1:54633', LIVEKIT_API_KEY: 'APIsyntheticNeverReal', LIVEKIT_API_SECRET: 'synthetic-livekit-secret-never-a-production-secret' },
   // #509: the same made-up LiveKit settings, pointed at chat-stage-phone-browser.mjs's own stand-in.
@@ -77,7 +82,8 @@ export const PRESETS = {
     CHAT_OPTIONS_TELEGRAM_CHANNEL_ID: '-1003249968485',
     CHAT_OPTIONS_START_AT: '2026-11-01T00:00:00Z',
   },
-  // Rob 12-15: the Trading Desk for every member (default without it: the owner and admins). Add it
+  // Rob 12-15 and 12-21: the Trading Desk for Longboard, SS Mastermind, BSC Inner Circle and IC
+  // Short Sellers members (default without it: the owner and admins). Add it
   // to a test's env to run its Next server that way; the app lists that test asserts then gain
   // 'trading-desk' for members. (chat-trading-desk sets it itself for its members case.)
   tradingDeskMembers: { TRADING_DESK_AUDIENCE: 'members' },
@@ -171,7 +177,8 @@ export const TESTS = [
   // #597: IC-only members also get Gainers (room, Table, Balloons) and the Reader; fake Polygon (chat-gainer-balloons-preload.mjs).
   { name: 'chat-ic-gainers-reader', preload: 'chat-gainer-balloons-preload.mjs', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
   // #390: the welcome email and one-tap sign-in; the same fake Stripe and Resend as chat-members-join.
-  { name: 'chat-members-welcome', preload: 'chat-members-join-preload.mjs', env: ['members'], timeout: 360 },
+  // #640: 10 AM Eastern so the access reminders' cron is outside its 9 PM to 8 AM quiet hours.
+  { name: 'chat-members-welcome', preload: 'chat-members-join-preload.mjs', env: ['members', 'cron', 'accessReminders'], timeout: 360, clock: '10:00' },
   { name: 'chat-gainers-table', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
   // #476: the heading as one slim "About this table" bar; reuses the Gainers Table's fake Polygon.
   // #528: Gainer Balloons (the app and the Dual, Quad and Six card), with a fake Polygon (chat-gainer-balloons-preload.mjs).
@@ -205,13 +212,15 @@ export const TESTS = [
   // It waits out the real 20 seconds after a broadcast stops, once.
   { name: 'chat-webinars-room', env: ['ably', 'livekit'], timeout: 600, weight: 200 },
   // #563: admin-only "Go live" webinar list at the top of the sidebar; LiveKit is a stand-in inside the test.
-  { name: 'chat-go-live-list', env: ['livekit', 'goLiveStudio'], timeout: 360, clock: '09:00' },
+  { name: 'chat-go-live-list', env: ['livekit', 'goLiveStudio', 'sidebarFolded'], timeout: 360, clock: '09:00' },
   // #541: the Rockwell Team rooms (webinar with open chat, announcements with recordings), their own sidebar heading,
   // and the notice in those two rooms only; LiveKit and Ably are stand-ins inside the test. It waits out the real 20 seconds once.
   { name: 'chat-rockwell-rooms', env: ['ably', 'livekit'], timeout: 600, weight: 200 },
   { name: 'chat-header-cards' },
   // Booker Bot (the "?" helper): on for members; chat-helper-preload.mjs answers the model and records the request (synthetic key).
   { name: 'chat-helper', env: ['helper'] },
+  // Booker Bot in the Six, Quad and Dual views: the "?" in their toolbar, the same panel and stand-in model, and actions that name the card.
+  { name: 'chat-helper-multiview', env: ['helper'], preload: 'chat-helper-preload.mjs', timeout: 360 },
   { name: 'chat-jammie-admin' },
   { name: 'chat-jammie-approval' },
   { name: 'chat-jumping' },
@@ -256,15 +265,17 @@ export const TESTS = [
   { name: 'chat-offline-outbox' },
   // A message that could not be sent is never lost: signed out, refused, paused, lost answers (two sign-ins and several reloads).
   { name: 'chat-outbox-keep', timeout: 600 },
-  { name: 'chat-phone-nav' },
+  { name: 'chat-phone-nav', env: ['sidebarFolded'] },
   { name: 'chat-phone-landing' },
   { name: 'chat-phone-notifications', fixture: 'none' },
   { name: 'chat-phone-notify-prompt' },
   // #414: the larger picture view; it uses the profile-picture fixture (uploads, the public bucket).
   { name: 'chat-picture-view', fixture: 'chat-avatars-fixture.mjs' },
   { name: 'chat-pinned-message-jump' },
-  { name: 'chat-pinned-unread' },
+  { name: 'chat-pinned-unread', env: ['sidebarFolded'] },
   { name: 'chat-sidebar-fold' },
+  // #663: groups start folded (a saved choice wins), the current row is marked, each person orders the sections.
+  { name: 'chat-sidebar-arrange', env: ['sidebarFolded'] },
   // #601: clicking an unread room, folded section header, or DM keeps the sidebar's scroll position.
   { name: 'chat-sidebar-scroll-keep' },
   { name: 'chat-column-resize' },
@@ -286,6 +297,8 @@ export const TESTS = [
   { name: 'chat-studio-card', fixture: 'none' },
   // #407: the theme control and Terminal in Quad and Six (cards, headers, DMs).
   { name: 'chat-multiview-theme', fixture: 'none' },
+  // #660: the Unread DMs button and the Direct messages card in Quad, Six and on a phone.
+  { name: 'chat-multiview-dms', fixture: 'none' },
   // #420: themes and colour combinations in Profile settings (its own fixture: chat-look-fixture.mjs).
   { name: 'chat-look', timeout: 360 },
   // #434: the ShortScout rooms follow the theme and colour combination (its own fixture: chat-ss-theme-fixture.mjs).
@@ -303,7 +316,9 @@ export const TESTS = [
   { name: 'chat-reply-notifications' },
   { name: 'chat-toasts' },
   { name: 'chat-reply-on-replies' },
-  { name: 'chat-grouped-actions' },
+  // Its three-message runs are written 10 to 12 minutes back and must fall on one day: started just
+  // after midnight (00:00 to about 00:30 UTC on CI) the day line split the run and the test failed.
+  { name: 'chat-grouped-actions', clock: '12:00' },
   { name: 'chat-reply-path' },
   { name: 'chat-return-message', fixture: 'chat-recordings-fixture.mjs', portEnv: true },
   { name: 'chat-rob-reaction', fixture: 'none' },
@@ -364,7 +379,7 @@ export const TESTS = [
   { name: 'chat-trading-desk-locates', fixture: 'none', timeout: 300 },
   { name: 'chat-typing', env: ['ably'] },
   { name: 'chat-u01-header', db: 54478 },
-  { name: 'chat-unread-dms-button' },
+  { name: 'chat-unread-dms-button', env: ['sidebarFolded'] },
   { name: 'chat-unread-opening', fixture: 'none' },
   // Waits out up to five documented background refresh cycles (30-65 s each); takes 150-260 s on CI.
   { name: 'chat-user-name-updates', timeout: 420 },
@@ -393,7 +408,7 @@ export const TESTS = [
   // #570: webinar attendees (live Watching list for admins on desktop & phone, Who watched after broadcast).
   { name: 'chat-stage-attendees', env: ['ably', 'livekitAttendees'], timeout: 600, weight: 180 },
   // #546: Chat sidebar grouped by product (desktop + phone, member visibility, Short Selling News once, quick switcher).
-  { name: 'chat-sidebar-products' },
+  { name: 'chat-sidebar-products', env: ['sidebarFolded'] },
   // #573: pop-out host panel (two columns, collapsible Watching, Hands up, Polls, Stock on screen, narrow toggle).
   { name: 'chat-host-panel', env: ['ably', 'livekitHostPanel'], timeout: 600, weight: 180 },
   // #574: Member Management page (named managers gate, name/email search, tags, access, live rooms, phone).
@@ -401,13 +416,15 @@ export const TESTS = [
   // #578: Short Selling News reports page (members only: front page, single report, room "All reports" link, access & phone layout).
   { name: 'chat-short-selling-news', timeout: 360 },
   // #580: Connect ShortScout button on locked SS Mastermind sidebar row, /chat/access?product=ss, and hand-given member menu.
-  { name: 'chat-connect-shortscout', timeout: 360 },
+  { name: 'chat-connect-shortscout', env: ['sidebarFolded'], timeout: 360 },
   // #581: Webinar calendar (admin schedule CRUD, member /chat/calendar access filtering, room menu link, public .ics feed & phone layout).
   { name: 'chat-webinar-calendar', timeout: 360 },
   // NEON-589: Owner's one-row Desk Strip dashboard (/chat/desk-strip, /api/chat/desk-strip).
   { name: 'chat-desk-strip', env: ['deskStripOwner', 'polygon'], timeout: 360, clock: '10:30' },
   // NEON-595: Chat feature usage intake, /admin/usage tables & guard, and Desk Strip Most used today tile.
   { name: 'chat-feature-usage', env: ['deskStripOwner'], timeout: 360 },
+  // Crash containment: a throwing DM inbox, message card, Quad pane or Trading Desk leaves the rest up (and an open order ticket untouched).
+  { name: 'chat-crash-guards', env: ['helper'], timeout: 300 },
   // Weekly Crossword app: play, Check/Reveal, reload persistence, Archive, and phone on-screen keyboard.
   { name: 'chat-crossword', timeout: 300 },
   // Studio host mini Gainers table: side column placement, gentle highlight on new alert, minimize persistence, 403 hide,
@@ -423,7 +440,15 @@ export const TESTS = [
   // Webinar follow-ups: /webinar/unsubscribe (valid, repeat, tampered, phone), one-click POST, admin Emails numbers on
   // /admin/webinar-registrations and the follow-up preview. No email is sent.
   { name: 'chat-webinar-followups', timeout: 300 },
+  // Monday session reminders admin page (/admin/club-monday-reminders): non-admin refused, next session, previews,
+  // audience, approve / change (send times follow) / re-approve / stale page / skip, test send, click link, phone. No email.
+  { name: 'chat-club-monday-reminders', timeout: 300, clock: '15:00' },
   // Rob Booker TV (/tv, tv.robbooker.com): rows, real view counts, details box without autoplay, Play, like/dislike,
   // series box, deep links, tv host routing, 1280 and 390 wide. Cloudflare Stream is stubbed inside the test.
   { name: 'chat-tv-home', timeout: 360 },
+  // Booker Stock Club apps: Free Willy (steps, code, Copy code), The $5,000 Project and Big Trades in Apps, Quad, phone.
+  { name: 'chat-club-apps', timeout: 300 },
+  // Signed out at /chat?page=free-willy: the sign-in page keeps the page, and signing in lands on Free Willy
+  // (1280 and 390 wide); a made-up or off-site page is dropped; no page is as before.
+  { name: 'chat-login-keeps-page', timeout: 300 },
 ];

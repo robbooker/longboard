@@ -2106,8 +2106,57 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   --chat-dm-received-link: #0a6872;
   --chat-dm-received-border: #e0cbb8;
 }
-/* Both Terminals (#464): one monospace font, the same sizes and square-ish corners. */
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) {
+/* ---------------------------------------------------------------------------
+   Paper Mono: a paper-and-ink theme built around the Paper Mono font (lib/chatPaperFont.ts,
+   which only downloads when this theme draws text). Warm off-white paper, near-black ink, thin
+   ruled lines in place of shadows and gradient edges, and one accent: a deep ink blue for links,
+   focus, mentions, Send and unread counts (red and green stay free for losses and gains). It shares
+   the monospace themes' shapes and layout rules below; its own font, sizes and flat edges follow them.
+   Every colour is checked by lib/__tests__/chatPaperMono.test.ts (text at least 7:1, everything else
+   at least 4.5:1, on every paper it sits on). On the panel #faf7ef: text #1b1a17 16.3:1, labels
+   #55504a 7.5:1, blue #1c3d8f 9.3:1, gains #0a6638 6.6:1, losses #ad1f1b 6.6:1, the draft tag
+   #734b00 7.2:1; white on the blue fill 9.9:1.
+   --------------------------------------------------------------------------- */
+:is(.page, .themeScope)[data-theme="paper-mono"] {
+  --chat-bg: #ece6d8;
+  --chat-panel: #faf7ef;
+  --chat-panel-raised: #f2ecdf;
+  --chat-line: #d3cab7;
+  --chat-text: #1b1a17;
+  --chat-muted: #55504a;
+  --chat-dim: #686153;
+  --chat-palm: #1c3d8f;
+  --chat-palm-fill: #1c3d8f;
+  --chat-on-fill: #ffffff;
+  --chat-accent: #1c3d8f;
+  /* Hover and selection: a slightly deeper paper, not a tint of the blue. */
+  --chat-palm-soft: rgba(60, 48, 24, 0.07);
+  --chat-success: #0a6638;
+  --chat-error: #ad1f1b;
+  --chat-header: #faf7ef;
+  --chat-composer: #faf7ef;
+  --chat-grid: transparent;
+  --chat-shadow: rgba(60, 48, 24, 0.14);
+  --chat-draft: #734b00;
+  --chat-scrim: rgba(40, 34, 22, 0.36);
+  --chat-term-select: #e9e2d1;
+  /* The panel's edge is one plain ruled line. */
+  --chat-term-edge: linear-gradient(#c9bfaa, #c9bfaa);
+  /* DMs on paper too: received a slightly deeper block; yours a shade deeper again (a tint of warm
+     ink: a blue tint over warm paper turns grey) with a pale blue edge. */
+  --chat-dm-sent-bg: #3c3018;
+  --chat-dm-sent-text: #1b1a17;
+  --chat-dm-sent-muted: #55504a;
+  --chat-dm-sent-link: #1c3d8f;
+  --chat-dm-sent-border: #a9b6d6;
+  --chat-dm-received-bg: #f2ecdf;
+  --chat-dm-received-text: #1b1a17;
+  --chat-dm-received-muted: #55504a;
+  --chat-dm-received-link: #1c3d8f;
+  --chat-dm-received-border: #d3cab7;
+}
+/* The monospace themes (both Terminals, #464, and Paper Mono): one monospace font, the same sizes and square-ish corners. */
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) {
   --chat-font-ui: "JetBrainsMono Nerd Font", "JetBrainsMono NF", var(--font-chat-terminal, "JetBrains Mono"), "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --chat-font-mono: var(--chat-font-ui);
   --ui-radius-sm: 2px;
@@ -2118,86 +2167,86 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   background: var(--chat-bg);
   font-family: var(--chat-font-ui);
 }
-@media (pointer: coarse) { :is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) { --ui-text-body: 15px; } }
+@media (pointer: coarse) { :is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) { --ui-text-body: 15px; } }
 
 /* One font everywhere, including buttons, inputs and the rooms' own pages, which set their own. */
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]),
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) *:not(svg, svg *) { font-family: var(--chat-font-ui) !important; }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]),
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) *:not(svg, svg *) { font-family: var(--chat-font-ui) !important; }
 /* Square-ish corners throughout; dots and avatars become small blocks, like a terminal's. */
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) *:not(svg, svg *, table, thead, tbody, tr, th, td) { border-radius: 2px !important; }
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .shell { border-radius: 3px !important; }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) *:not(svg, svg *, table, thead, tbody, tr, th, td) { border-radius: 2px !important; }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .shell { border-radius: 3px !important; }
 
 /* The thin gradient edge: main panel, menus and dialogs. */
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .shell,
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .headerMenuPanel,
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) dialog,
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) [role="dialog"],
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) [role="menu"],
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .messageMeta details[open] > summary + div {
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .shell,
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .headerMenuPanel,
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) dialog,
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) [role="dialog"],
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) [role="menu"],
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .messageMeta details[open] > summary + div {
   border: 1px solid transparent;
   background:
     linear-gradient(var(--chat-panel), var(--chat-panel)) padding-box,
     var(--chat-term-edge) border-box;
   box-shadow: 0 18px 60px var(--chat-shadow);
 }
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"])[data-popout="true"] .shell { border: 0; background: var(--chat-panel); box-shadow: none; }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"])[data-popout="true"] .shell { border: 0; background: var(--chat-panel); box-shadow: none; }
 
 /* Header: the room name in bold mono, the line under it as a small spaced subtitle. */
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .header { background: var(--chat-panel); box-shadow: none; }
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .brandCopy strong { font-weight: 700; letter-spacing: 0; }
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .brandCopy span { color: var(--chat-muted); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .onlineCount { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .palmMark { border-color: var(--chat-line); background: var(--chat-panel-raised); box-shadow: none; }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .header { background: var(--chat-panel); box-shadow: none; }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .brandCopy strong { font-weight: 700; letter-spacing: 0; }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .brandCopy span { color: var(--chat-muted); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .onlineCount { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .palmMark { border-color: var(--chat-line); background: var(--chat-panel-raised); box-shadow: none; }
 
 /* Section headings: small, spaced capitals in the muted grey. */
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .navHeading,
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .roomTabs > .navHeading,
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .menuSectionLabel,
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) aside[aria-label="Private conversations"] > h2,
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .dayDivider {
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .navHeading,
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .roomTabs > .navHeading,
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .menuSectionLabel,
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) aside[aria-label="Private conversations"] > h2,
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .dayDivider {
   color: var(--chat-muted); font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
 }
 
 /* Selected things are a lighter filled block with bright text, not a tint of the accent. */
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .roomTabs a[aria-current="page"],
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .menuItem[aria-pressed="true"],
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) [aria-selected="true"],
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) [aria-pressed="true"]:not(.reactionButton) {
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .roomTabs a[aria-current="page"],
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .menuItem[aria-pressed="true"],
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) [aria-selected="true"],
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) [aria-pressed="true"]:not(.reactionButton) {
   background: var(--chat-term-select); color: var(--chat-text); box-shadow: inset 0 0 0 1px var(--chat-line);
 }
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .roomTabs a:hover,
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .menuItem:hover,
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .menuTrigger:hover { background: var(--chat-panel-raised); }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .roomTabs a:hover,
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .menuItem:hover,
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .menuTrigger:hover { background: var(--chat-panel-raised); }
 
 /* Buttons: square, outlined, filled slightly lighter when pressed. The send button keeps the accent. */
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .textButton,
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .themeButton,
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .menuTrigger,
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .headerActions button:not(.menuItem) {
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .textButton,
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .themeButton,
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .menuTrigger,
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .headerActions button:not(.menuItem) {
   border: 1px solid var(--chat-line); background: transparent; color: var(--chat-text); box-shadow: none;
 }
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .headerActions button:not(.menuItem):hover,
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .textButton:hover { background: var(--chat-panel-raised); }
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .primaryButton { border-color: var(--chat-palm-fill); background: var(--chat-palm-fill); color: #0f1a18; }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .headerActions button:not(.menuItem):hover,
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .textButton:hover { background: var(--chat-panel-raised); }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .primaryButton { border-color: var(--chat-palm-fill); background: var(--chat-palm-fill); color: #0f1a18; }
 
 /* Messages: names bright, times muted, a 1px rule for your own messages. */
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .author,
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .memberAuthor { font-weight: 700; }
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .youTag { background: transparent; box-shadow: inset 0 0 0 1px var(--chat-line); color: var(--chat-muted); }
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .message[data-own="true"]::before { width: 1px; opacity: 1; background: var(--chat-palm); }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .author,
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .memberAuthor { font-weight: 700; }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .youTag { background: transparent; box-shadow: inset 0 0 0 1px var(--chat-line); color: var(--chat-muted); }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .message[data-own="true"]::before { width: 1px; opacity: 1; background: var(--chat-palm); }
 
 /* Composer: a lighter block like the panel's list row. */
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .composer { border: 1px solid var(--chat-line); background: var(--chat-panel-raised); }
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .composer:focus-visible { outline: 1px solid var(--chat-palm); outline-offset: 0; }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .composer { border: 1px solid var(--chat-line); background: var(--chat-panel-raised); }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .composer:focus-visible { outline: 1px solid var(--chat-palm); outline-offset: 0; }
 
 /* Reaction chips: outlined blocks; yours is filled. */
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .reactionButton { border: 1px solid var(--chat-line); background: transparent; box-shadow: none; }
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) .reactionButton[aria-pressed="true"] { background: var(--chat-term-select); border-color: var(--chat-muted); }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .reactionButton { border: 1px solid var(--chat-line); background: transparent; box-shadow: none; }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .reactionButton[aria-pressed="true"] { background: var(--chat-term-select); border-color: var(--chat-muted); }
 
 /* Gainers Table: column names as small spaced capitals, the hovered row a lighter block. */
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) [data-gainers-table] thead th { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) [data-gainers-table] tbody tr:hover,
-:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"]) [data-gainers-table] tbody tr:hover th { background: var(--chat-term-select); }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) [data-gainers-table] thead th { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) [data-gainers-table] tbody tr:hover,
+:is(.page, .themeScope):is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) [data-gainers-table] tbody tr:hover th { background: var(--chat-term-select); }
 
 /* #464 Paper Terminal only: mentions in claret, a softer shadow under menus and dialogs. */
 :is(.page, .themeScope)[data-theme="paper-terminal"] .primaryButton { color: var(--chat-on-fill); }
@@ -2210,6 +2259,24 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 :is(.page, .themeScope)[data-theme="paper-terminal"] [role="menu"],
 :is(.page, .themeScope)[data-theme="paper-terminal"] .messageMeta details[open] > summary + div { box-shadow: 0 10px 30px var(--chat-shadow); }
 :is(.page, .themeScope)[data-theme="paper-terminal"][data-popout="true"] .shell { box-shadow: none; }
+
+/* Paper Mono only: its own font, a slightly smaller message text with more room between lines
+   (fixed-width letters run wide), white on the blue fill, blue mentions, and flat ruled edges: no
+   shadow on the main panel, a light one under menus and dialogs so they still lift off the page. */
+:is(.page, .themeScope)[data-theme="paper-mono"] {
+  --chat-font-ui: "Paper Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  --chat-font-mono: var(--chat-font-ui);
+}
+:is(.page, .themeScope)[data-theme="paper-mono"] .body { font-size: 14px; line-height: 1.62; }
+:is(.page, .themeScope)[data-theme="paper-mono"] .primaryButton { color: var(--chat-on-fill); }
+:is(.page, .themeScope)[data-theme="paper-mono"] .activityBadge { background: var(--chat-palm-fill); color: var(--chat-on-fill); }
+:is(.page, .themeScope)[data-theme="paper-mono"] .mention { background: rgba(28, 61, 143, 0.09); color: var(--chat-palm); }
+:is(.page, .themeScope)[data-theme="paper-mono"] .shell { box-shadow: none; }
+:is(.page, .themeScope)[data-theme="paper-mono"] .headerMenuPanel,
+:is(.page, .themeScope)[data-theme="paper-mono"] dialog,
+:is(.page, .themeScope)[data-theme="paper-mono"] [role="dialog"],
+:is(.page, .themeScope)[data-theme="paper-mono"] [role="menu"],
+:is(.page, .themeScope)[data-theme="paper-mono"] .messageMeta details[open] > summary + div { box-shadow: 0 8px 24px var(--chat-shadow); }
 
 /* #492: Dual view needs room for two chats side by side; regular phones and closed folding phones don't get it. */
 @media (max-width: 599px) {
@@ -2275,3 +2342,19 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   margin: 6px 18px 10px;
   padding: 12px 14px;
 }
+
+/* #663: one "you are here" mark for every row of the left column on a computer or tablet: the room,
+   page or app on screen and the open DM get the same fill, bold name and accent bar in every theme
+   (the Terminal and Paper themes fill with their own selection colour). A phone's list is its home
+   screen, where nothing is open, so it keeps its plain rows. */
+:is(.page, .themeScope) .shell:not([data-phone="true"]) > .roomTabs > a[aria-current="page"],
+:is(.page, .themeScope) .shell:not([data-phone="true"]) > .roomTabs [data-dm-list] button[aria-current="page"] {
+  background: var(--chat-term-select, var(--chat-palm-soft)); color: var(--chat-text); font-weight: 600;
+  border-color: transparent; box-shadow: inset 3px 0 var(--chat-palm);
+}
+/* #663: the folded Go live heading says when a webinar is due today, or live now. */
+.roomTabs .navHeading .goLiveStatus {
+  flex: 0 0 auto; max-width: none; margin: 0; font: 600 10.5px/1.35 var(--chat-font-ui); letter-spacing: 0; text-transform: none;
+}
+.goLiveStatus[data-status="today"] { background: var(--chat-palm-soft); color: var(--chat-text); }
+.roomTabs .navHeading .goLiveStatus[data-status="live"] { color: #fff; font-weight: 700; }

@@ -137,7 +137,7 @@ describe("the welcome email (Liz's copy, 12-18)", () => {
     "- Real-Time Alerts. Delivered to your devices through the Booker App.",
     "- Monday Morning Live Webinars. Join me every Monday at 8 AM Eastern before the market opens.",
     "- Complete Training Library. Learn my trading system, including entries, exits, risk management and trade selection. Available January 1.",
-    "- My Trading Indicator. Install and use the same indicator I use to plan my trades. Coming soon.",
+    "- My Trading Indicator. Install and use the same indicator I use to plan my trades. Available now in the Booker App.",
     "- The $5,000 Project. Follow along as I trade $5,000 of my own money. The wins, the losses, the mistakes. All of it. We get started January 10.",
     "- January 30–31 Online Trading Workshop. I’ll spend two days teaching you my trading systems and giving you a first look at some new ones I’m working on. If you can’t make it, you’ll get the recording. More details coming January 10.",
   ].join("\n");

@@ -149,4 +149,25 @@ describe("Quad compatibility", () => {
       null,
     ]);
   });
+
+describe("#660 the Direct messages card", () => {
+  const withDms: CardOptions = { ...options, dms: true };
+  it("is offered next to the rooms, only to members who can use DMs", () => {
+    expect(availableCardTypes(options).some((d) => d.type === "dms")).toBe(false);
+    expect(availableCardTypes(withDms).map((d) => d.type).slice(0, 3)).toEqual(["room", "dms", "dm"]);
+    expect(CARD_DEFINITIONS.dms.sources(withDms)).toEqual([{ source: "", label: "Direct messages" }]);
+  });
+  it("may fill more than one card, and is cleared for a member without DMs", () => {
+    const layout = [{ type: "dms", source: "" }, { type: "room", source: "main" }, { type: "dms", source: "" }, { type: "dm", source: dm.id }];
+    expect(validateCardLayout(layout, withDms).slice(0, 4)).toEqual(layout);
+    expect(validateCardLayout(layout, options).slice(0, 4)).toEqual([null, layout[1], null, layout[3]]);
+    expect(isCardLayoutShape(layout)).toBe(true);
+  });
+  it("keeps layouts saved before it existed, and carries Quad's choice into a first Six", () => {
+    const old = [{ type: "room", source: "main" }, { type: "dm", source: dm.id }, { type: "gainers-table", source: "" }];
+    expect(validateCardLayout(old, withDms).slice(0, 3)).toEqual(old);
+    expect(quadKeyToCard("dms")).toEqual({ type: "dms", source: "" });
+    expect(defaultSixLayout(["dms", "room:main", "dms"], withDms).slice(0, 3)).toEqual([{ type: "dms", source: "" }, { type: "room", source: "main" }, { type: "dms", source: "" }]);
+  });
+});
 });

@@ -27,7 +27,7 @@ import {
   reconcilePendingMessages,
   type PendingChatMessage,
 } from "@/lib/chatPendingMessages";
-import { ChatDmCache } from "@/lib/chatDmCache";
+import { ChatDmCache, DmReadOrder, dmReadRefused } from "@/lib/chatDmCache";
 import { chatDeviceStore, type DeviceContents } from "@/lib/chatDeviceStore";
 import MessageReactions, { openRowReactionPicker } from "./MessageReactions";
 
@@ -111,7 +111,8 @@ import { useDmSound } from "./hooks/useDmSound";
 import { isDmChoice } from "@/lib/dmSound";
 import { useAttachments } from "./hooks/useAttachments";
 import { FoldHeading, useSidebarFolds } from "./SidebarFold";
-import { CHAT_SHOW_DMS_EVENT, publishUnreadDms } from "@/lib/chatUnreadDms";
+import { CHAT_SHOW_DMS_EVENT, publishUnreadDms, unreadDmsTotal } from "@/lib/chatUnreadDms";
+import DirectConversationList from "./DirectConversationList";
 
 const EMPTY_DIRECT_MESSAGES: DirectMessage[] = [];
 type Target = { id: string; name: string };
@@ -265,8 +266,6 @@ export default function DirectInbox({
   const generatedId = useId();
   const inputId = controlledConversation ? `dm-${generatedId}` : "dm-body";
   const sounds = useDmSound(member.id, !controlledConversation);
-  const sidebarFolds = useSidebarFolds(member.id);
-  const listFolded = foldable && sidebarFolds.folded.has("dms");
   const observeSounds = sounds.observe;
   const updates = useChatUpdates();
   const timeZone = useChatTimeZone();
@@ -280,6 +279,10 @@ export default function DirectInbox({
   const [conversationRows, setConversations] = useState<DirectConversation[]>([]);
   const conversations = stateOwner === member.id ? conversationRows : [];
   const [activeId, setActiveId] = useState<string | null>(null);
+  // #663: the list starts folded; it shows open while one of its conversations is on screen.
+  const dmOnScreen = foldable && open && !!activeId;
+  const sidebarFolds = useSidebarFolds(member.id, dmOnScreen ? "dms" : null);
+  const listFolded = foldable && sidebarFolds.folded.has("dms");
   const [recipientState, setRecipient] = useState<Target | null>(null);
   const recipient = stateOwner === member.id ? recipientState : null;
   const [messageRows, setMessages] = useState<DirectMessage[]>([]);
@@ -296,6 +299,7 @@ export default function DirectInbox({
     setDraftState(value);
   }, []);
   const cache = useRef(new ChatDmCache(member.id));
+  const readOrder = useRef(new DmReadOrder());
   // DEVICE-STORE: only this member's copy is ever used (the owner names account and member).
   // Only the conversation list is kept, never message text: a DM deleted on either side must not
   // draw again from this device before the server answers.
@@ -427,7 +431,7 @@ export default function DirectInbox({
       window.history.replaceState(window.history.state, "", url);
     },
   );
-  const badge = conversations.reduce((sum, c) => sum + (c.unavailable ? 0 : c.unread), 0);
+  const badge = unreadDmsTotal(conversations);
   // #453: the header's Unread DMs button shows this same total (the sidebar's inbox only).
   useEffect(() => {
     if (!foldable) return;
@@ -493,6 +497,7 @@ export default function DirectInbox({
   }, []);
   useEffect(() => {
     cache.current.reset(member.id);
+    readOrder.current.reset();
     setStateOwner(member.id);
     outboxRef.current = [];
     setOutbox([]);
@@ -519,6 +524,39 @@ export default function DirectInbox({
     observedNames.current.clear();
   }, [member.id]);
   const latestList = useRef<Promise<DirectConversation[]> | null>(null);
+  /**
+   * The server refused this member's read of one conversation (signed out, access removed, or the
+   * conversation is gone): its kept copy goes and, when it is the one on screen, its rows leave at
+   * once. A superseded answer counts too (it used to leave the rows up beside the error until the
+   * next refresh), and whatever else was in flight for the conversation is dropped. Not a refusal
+   * (lib/chatDmCache.ts dmReadRefused): a firewall or proxy page, or one missing message. A refusal
+   * that started before the latest good read of the conversation is out of date and does nothing.
+   * `started` is the read's number from readOrder. Returns true for that out-of-date refusal, so a
+   * background refresh can stay quiet about it instead of showing its error beside good rows.
+   */
+  const dropRefused = useCallback(
+    (id: string, e: unknown, started: number) => {
+      if (!(e instanceof InboxError) || !dmReadRefused(e.status, e.appError, e.message)) return false;
+      if (!alive.current || owner.current !== member.id) return false;
+      if (readOrder.current.outdated(id, started)) return true;
+      if (e.status === 401) cache.current.reset(member.id);
+      else cache.current.delete(id);
+      if (selected.current !== id) return false;
+      loadVersion.current++;
+      messagesRef.current = [];
+      setMessages([]);
+      setDraft("");
+      setLoading(false);
+      // If access returns, the next read starts clean: "Earlier messages" is offered again.
+      historyLoaded.current = false;
+      setHasMore(false);
+      hasNewerRef.current = false;
+      gapCursor.current = null;
+      setHasNewer(false);
+      return false;
+    },
+    [member.id, setDraft],
+  );
   const loadList = useCallback(
     async (run: { promise?: Promise<DirectConversation[]> }) => {
       const version = ++listVersion.current;
@@ -593,7 +631,8 @@ export default function DirectInbox({
       // and a selection, skip to latest or send still drops a refresh (loadVersion).
       const version = loadVersion.current,
         refresh = ++refreshVersion.current,
-        latest = () => version === loadVersion.current && refresh === refreshVersion.current;
+        latest = () => version === loadVersion.current && refresh === refreshVersion.current,
+        started = readOrder.current.start();
       let result: InboxResult;
       try {
         // An old context page is not contiguous with the newest page. Refresh its exact IDs
@@ -609,23 +648,10 @@ export default function DirectInbox({
           result = await inbox(undefined, `?conversation=${id}${after ? `&after=${after}` : ""}`);
         }
       } catch (e) {
-        if (
-          e instanceof InboxError &&
-          [401, 403, 404].includes(e.status) &&
-          alive.current &&
-          owner.current === member.id
-        ) {
-          if (e.status === 401) cache.current.reset(member.id);
-          else cache.current.delete(id);
-          if (owner.current === member.id && selected.current === id && latest()) {
-            messagesRef.current = [];
-            setMessages([]);
-            setDraft("");
-            setLoading(false);
-          }
-        }
+        if (dropRefused(id, e, started)) return;
         throw e;
       }
+      readOrder.current.answered(id, started);
       if (!alive.current || owner.current !== member.id || selected.current !== id || !latest()) return;
       // Refresh previously paged messages too; edits/deletes must not leave old text on screen.
       const newestIds = new Set((result.messages ?? []).map((message) => message.id));
@@ -633,22 +659,18 @@ export default function DirectInbox({
         id === "room-summaries"
           ? []
           : messagesRef.current.filter((message) => !newestIds.has(message.id)).map((message) => message.id);
+      // These start after the first answer, so they take their own number: a refusal here is newer
+      // than that answer and must not be mistaken for an out-of-date one.
+      const startedOlder = readOrder.current.start();
       const pages: Promise<InboxResult>[] = [];
       for (let i = 0; i < olderIds.length; i += 100)
         pages.push(inbox(undefined, `?conversation=${id}&ids=${olderIds.slice(i, i + 100).join(",")}`));
       let olderPages: InboxResult[];
       try {
         olderPages = await Promise.all(pages);
+        if (pages.length) readOrder.current.answered(id, startedOlder);
       } catch (e) {
-        if (e instanceof InboxError && [401, 403, 404].includes(e.status) && owner.current === member.id) {
-          cache.current.delete(id);
-          if (selected.current === id && latest()) {
-            messagesRef.current = [];
-            setMessages([]);
-            setDraft("");
-            setLoading(false);
-          }
-        }
+        if (dropRefused(id, e, startedOlder)) return;
         throw e;
       }
       if (!alive.current || owner.current !== member.id || selected.current !== id || !latest()) return;
@@ -676,7 +698,7 @@ export default function DirectInbox({
       }
       setLoading(false);
     },
-    [inbox, member.id, updateOutbox, setDraft],
+    [inbox, member.id, updateOutbox, dropRefused],
   );
 
   useEffect(() => {
@@ -778,13 +800,22 @@ export default function DirectInbox({
       setNotice("");
       setLoading(Boolean(id));
       if (id) {
-        const version = openingVersion.current;
+        const version = openingVersion.current,
+          started = readOrder.current.start();
         void (async () => {
           let anchor: string | null = null;
           if (id !== "room-summaries") {
             const response = await fetch(`/api/chat/opening?conversation=${id}`, { cache: "no-store" });
-            if (!response.ok)
-              throw new Error("Could not find your unread messages. Reopen this conversation to retry.");
+            if (!response.ok) {
+              // Only the chat's own JSON error is a refusal; a firewall or proxy page is a failed load.
+              const answer = (await response.json().catch(() => null)) as { error?: unknown } | null;
+              throw new InboxError(
+                "Could not find your unread messages. Reopen this conversation to retry.",
+                response.status,
+                null,
+                typeof answer?.error === "string",
+              );
+            }
             anchor = (await response.json()).messageId;
           }
           // Fetch fresh history after the marker snapshot, bypassing coordinator caches.
@@ -792,6 +823,7 @@ export default function DirectInbox({
             undefined,
             `?conversation=${id}${anchor ? `&around=${anchor}` : ""}`,
           );
+          readOrder.current.answered(id, started);
           if (
             !alive.current ||
             owner.current !== member.id ||
@@ -818,6 +850,8 @@ export default function DirectInbox({
           opening.current = false;
           setLoading(false);
         })().catch((e) => {
+          // A refused open must not leave the kept rows (drawn above while it loaded) on screen.
+          dropRefused(id, e, started);
           if (selected.current === id && openingVersion.current === version) {
             setError(e.message);
             setLoading(false); /* Keep reads paused on a failed snapshot. */
@@ -825,7 +859,7 @@ export default function DirectInbox({
         });
       }
     },
-    [refreshMessages, saveSnapshot, member.id, setDraft],
+    [refreshMessages, saveSnapshot, member.id, setDraft, dropRefused],
   );
   useEffect(() => {
     if (!target) return;
@@ -1104,10 +1138,13 @@ export default function DirectInbox({
         skipIntentCleanup.current?.();
       }
     });
+    let started = 0;
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
         const version = loadVersion.current;
+        started = readOrder.current.start();
         const page = await requestInbox(undefined, `?conversation=${id}`);
+        readOrder.current.answered(id, started);
         if (!current()) return;
         if (version !== loadVersion.current) continue;
         const previousFailure = skipFailure.current;
@@ -1131,6 +1168,7 @@ export default function DirectInbox({
       }
       throw new Error("Messages changed while loading the latest history. Please try again.");
     } catch (e) {
+      dropRefused(id, e, started);
       if (current()) {
         skipFailure.current = e instanceof Error ? e.message : "Could not load the most recent message.";
         setError(skipFailure.current);
@@ -1142,7 +1180,7 @@ export default function DirectInbox({
         skipIntentCleanup.current?.();
       }
     }
-  }, [activeId, open, conversationVisible, loading, busy, member.id]);
+  }, [activeId, open, conversationVisible, loading, busy, member.id, dropRefused]);
   useEffect(() => {
     if (!skipLatestRef) return;
     skipLatestRef.current = () => void skipLatest();
@@ -1156,11 +1194,13 @@ export default function DirectInbox({
       version = loadVersion.current;
     if (!id || busy || !messages.length) return;
     setBusy(true);
+    const started = readOrder.current.start();
     try {
       const page = await inbox(
         undefined,
         `?conversation=${id}&after=${gapCursor.current ?? messages.at(-1)!.seq}`,
       );
+      readOrder.current.answered(id, started);
       if (selected.current !== id || version !== loadVersion.current) return;
       hasNewerRef.current = Boolean(page.hasNewer);
       gapCursor.current = page.hasNewer ? (page.messages?.at(-1)?.seq ?? null) : null;
@@ -1172,6 +1212,7 @@ export default function DirectInbox({
         mergeConfirmedMessages(current, page.messages ?? []).sort((a, b) => a.seq - b.seq),
       );
     } catch (e) {
+      dropRefused(id, e, started);
       setError(e instanceof Error ? e.message : "Newer messages could not load.");
     } finally {
       setBusy(false);
@@ -1965,11 +2006,22 @@ export default function DirectInbox({
     cancelOpening();
     nearBottom.current = false;
     scrollIntent.current = null;
-    const id = activeId;
+    const id = activeId,
+      version = loadVersion.current;
     setBusy(true);
+    const started = readOrder.current.start();
     try {
       const result = await inbox(undefined, `?conversation=${id}&before=${messages[0].seq}`);
-      if (!alive.current || owner.current !== member.id || selected.current !== id) return;
+      readOrder.current.answered(id, started);
+      // A refusal, a new selection or a skip to latest since this was asked: the page is dropped,
+      // so it cannot put rows back that were just cleared.
+      if (
+        !alive.current ||
+        owner.current !== member.id ||
+        selected.current !== id ||
+        version !== loadVersion.current
+      )
+        return;
       holdPage();
       setMessages((current) =>
         mergeConfirmedMessages(current, result.messages ?? []).sort((a, b) => a.seq - b.seq),
@@ -1979,14 +2031,7 @@ export default function DirectInbox({
       );
       setHasMore(Boolean(result.hasMore));
     } catch (e) {
-      if (e instanceof InboxError && [401, 403, 404].includes(e.status) && owner.current === member.id) {
-        cache.current.delete(id);
-        if (selected.current === id) {
-          messagesRef.current = [];
-          setMessages([]);
-          setDraft("");
-        }
-      }
+      dropRefused(id, e, started);
       setError(e instanceof Error ? e.message : "Earlier messages could not load.");
     } finally {
       setBusy(false);
@@ -2081,6 +2126,7 @@ export default function DirectInbox({
             group="dms"
             label="Direct messages"
             folded={listFolded}
+            current={dmOnScreen}
             onToggle={(value) => sidebarFolds.setFolded("dms", value)}
           >
             {badge > 0 && (
@@ -2203,71 +2249,19 @@ export default function DirectInbox({
           send a request.
         </p>
       ) : null}
-      {(listFolded ? [] : (["Requests", "Conversations"] as const)).map((group) => {
-        const rows = conversations.filter(
-          (c) => (c.status === "pending" && c.incoming && !c.unavailable) === (group === "Requests"),
-        );
-        return rows.length ? (
-          <section key={group}>
-            <h3 className={styles.group}>{group}</h3>
-            {rows.map((c) => (
-              <button
-                type="button"
-                key={c.id}
-                className={styles.item}
-                data-active={open && activeId === c.id}
-                aria-current={open && activeId === c.id ? "page" : undefined}
-                disabled={busy}
-                onClick={() => {
-                  setOpen(true);
-                  selectConversation(c.id);
-                  onViewChange?.(c.otherName);
-                }}
-              >
-                <span className={styles.itemName}>
-                  {/* #418: the picture slot keeps its width without a picture, so every name starts
-                      at the same spot. */}
-                  <span className={styles.itemWho}>
-                    <span className={styles.itemFace} aria-hidden="true">
-                      <AvatarBadge memberId={c.otherId} path={c.otherAvatar} px={22} />
-                    </span>
-                    <span className={styles.itemText}>{c.otherName}</span>
-                    {c.otherBot && (
-                      <span className={styles.itemBot}>
-                        <BotBadge memberships={["bot"]} />
-                      </span>
-                    )}
-                  </span>
-                  {c.unread > 0 && !c.unavailable ? (
-                    <span className={styles.badge} aria-label={`${c.unread} unread messages or requests`}>
-                      {c.unread}
-                    </span>
-                  ) : null}
-                </span>
-                <span className={styles.preview}>
-                  {showDrafts && savedDraft(c.id) ? (
-                    <>
-                      <span className={styles.draftTag}>Draft:</span> {savedDraft(c.id)}
-                    </>
-                  ) : c.unavailable ? (
-                    "Messaging unavailable"
-                  ) : c.status === "pending" ? (
-                    c.incoming ? (
-                      "Wants to message you"
-                    ) : (
-                      "Request sent · awaiting acceptance"
-                    )
-                  ) : c.status === "declined" ? (
-                    "Request closed"
-                  ) : (
-                    c.lastBody
-                  )}
-                </span>
-              </button>
-            ))}
-          </section>
-        ) : null;
-      })}
+      {!listFolded && (
+        <DirectConversationList
+          conversations={conversations}
+          activeId={open ? activeId : null}
+          disabled={busy}
+          draftFor={showDrafts ? savedDraft : undefined}
+          onOpen={(c) => {
+            setOpen(true);
+            selectConversation(c.id);
+            onViewChange?.(c.otherName);
+          }}
+        />
+      )}
     </aside>
   );
   // The list reads only these fields of the conversation; a refreshed conversation list (after

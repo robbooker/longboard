@@ -18,7 +18,14 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      # The Trading Desk wall: fails when another area reaches into the desk, the desk leans on a
+      # file that is not on its list, or a desk route would load Ably, LiveKit, Stripe, an AI
+      # client, web push or child processes. Rules and exceptions: scripts/desk-wall/rules.json.
+      - run: node scripts/desk-wall/check.mjs
       - run: npm test
       - run: npx tsc --noEmit
       - run: npm run build
       - run: node --test scripts/tests/chat-release-service-test.mjs
+      # The TradeZero relay's own tests (the files `npm run test:relay` runs). Named one by one
+      # because Node 22 does not take a folder here.
+      - run: node --test relay/tradezero/test/*.test.mjs

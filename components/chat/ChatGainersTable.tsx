@@ -67,8 +67,8 @@ import styles from "./ChatGainersTable.module.css";
 // to the top of the default order and its minutes count from that latest alert. Borrow at TZ drops
 // the dollar sign and leading zero (".0045"). IB avail is gone; Updated says when the row's facts or
 // borrow were last checked, in the viewer's own time (the alert's time until then). After-hours
-// alerts count now (the 150,000-share rule is the same); a row whose latest alert was after hours has
-// a small "AH" tag beside its symbol.
+// alerts count now; a row whose latest alert was after hours has a small "AH" tag beside its symbol.
+// #661: every stock that alerts today is listed (the old 150,000-share rule is gone).
 // #429: tighter columns: "IB overnight fee" is headed "ON fee" and "Updated" is headed "Time"; a
 // country name longer than "China" shows a short form ("Singapore" → "SG", "Cayman Islands" → "CYM")
 // with the whole name in the cell's title (countryShort in lib/chatGainersFacts.ts).
@@ -481,7 +481,7 @@ export default function ChatGainersTable() {
         {/* #476: the heading folds into one slim "About this table" bar (ChatGainersTableAbout.tsx). */}
         <GainersTableAbout>
           <p className={styles.intro}>
-            Every stock that alerted in Gainers today with at least 150,000 shares (pre-market, regular and
+            Every stock that alerted in Gainers today (pre-market, regular and
             after hours; AH means its latest alert was after hours), newest alert first; an alert again moves
             a stock back to the top. A stock that alerted only after hours while still below yesterday’s close
             is left off. Tap a heading to sort (again to reverse, a third time for newest first). Company

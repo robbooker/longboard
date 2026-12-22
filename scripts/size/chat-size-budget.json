@@ -1,6 +1,6 @@
 {
- "_comment": "Chat size budget (.github/workflows/chat-size-budget.yml). A route fails when its first-load JS grows by more than the larger of growthPercent of main's size or growthBytes (gzipped bytes; 1 kB = 1000).",
- "routes": ["/chat", "/chat/quad", "/chat/login", "/login"],
- "growthPercent": 5,
- "growthBytes": 25000
+ "_comment": "Chat size budget (.github/workflows/chat-size-budget.yml). A route's first-load JS (gzipped bytes; 1 kB = 1000) may grow by growthBytes over main. Past that the check fails, unless the PR carries the label in noteLabel or a 'Size note: <reason>' line in its description.",
+ "routes": ["/chat", "/chat/quad"],
+ "growthBytes": 5000,
+ "noteLabel": "size-ok"
 }

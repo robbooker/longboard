@@ -15,8 +15,8 @@ const cachedPins = new Map<string, Pin[]>();
 const keyFor = (pin: PinTarget) =>
   pin.kind === "room" ? `room:${pin.room}` : pin.kind === "page" ? `page:${pin.page}` : `dm:${pin.conversationId}`;
 
-type Props = { memberId: string; target?: PinTarget; label?: string; onNavigate?: (pin: Pin) => void };
-export default function ChatPins({ memberId, target, label, onNavigate }: Props) {
+type Props = { memberId: string; target?: PinTarget; label?: string; onNavigate?: (pin: Pin) => void; onShown?: (shown: boolean) => void };
+export default function ChatPins({ memberId, target, label, onNavigate, onShown }: Props) {
   const activity = useSharedChatActivity(),
     badgeId = useId();
   const [pins, setPins] = useState<Pin[]>(() => cachedPins.get(memberId) ?? []),
@@ -132,6 +132,11 @@ export default function ChatPins({ memberId, target, label, onNavigate }: Props)
       if (version === generation.current) setBusy(false);
     }
   }
+  // #663: the Arrange panel lists Pinned only while the section draws something.
+  const sectionShown = !target && (!!error || pins.length > 0);
+  useEffect(() => {
+    if (!target) onShown?.(sectionShown);
+  }, [onShown, sectionShown, target]);
   // An empty Pinned section is noise in the sidebar; it appears with the first pin. Nothing shows
   // while they load: a "Loading pins" block that vanished moved every row under a reader's finger,
   // and each room a phone keeps has its own list, so a tap could open the room next to the one meant.

@@ -25,3 +25,9 @@
 .fold .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Touch screens get a full-size target; the heading's text stays the same size. */
 @media (pointer: coarse) { .fold.fold { min-height: 44px; } .fold .mark { width: 14px; height: 14px; } }
+/* #663: a folded group that holds the room, page or app on screen: a small accent dot and a brighter name. */
+.fold[data-fold-current="true"] .name { color: var(--chat-text); font-weight: 700; }
+.fold[data-fold-current="true"] .name::before {
+  content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%;
+  background: var(--chat-palm); vertical-align: middle;
+}

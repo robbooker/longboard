@@ -67,8 +67,10 @@ try{
  await shot(mallory,'desktop-two');
 
  // 3. Computer: the DM list (folded, and scrolled out of view) comes into view.
- await mallory.$eval(`${list} h2 button`,b=>b.click());
- await mallory.waitForFunction(l=>document.querySelector(`${l} h2 button`).getAttribute('aria-expanded')==='false',{},list);
+ // #663: this test runs with the real start, so the list is folded without anyone folding it; its heading
+ // already carries the count (sidebarTotal above).
+ assert.equal(await mallory.$eval(`${list} h2 button`,b=>b.getAttribute('aria-expanded')),'false','the DM list starts folded');
+ assert.equal(await mallory.evaluate(l=>[...document.querySelectorAll(`${l} button`)].some(b=>b.textContent.includes('Bob')),list),false,'no rows while folded');
  await scrollListAway(mallory);
  const before=await listInView(mallory);
  await clickShown(mallory,`header ${button}`);
@@ -103,6 +105,8 @@ try{
  await phone.tap(`${room} header ${button}`);
  await phone.waitForFunction(r=>document.querySelector(r).inert,{timeout:15000},room);
  await waitInView(phone);
+ // #663: on this phone the list started folded as well; the tap opened it.
+ await phone.waitForFunction(l=>document.querySelector(`${l} h2 button`)?.getAttribute('aria-expanded')==='true'&&[...document.querySelectorAll(`${l} button`)].some(b=>b.textContent.includes('Bob')),{timeout:15000},list);
  await shot(phone,'phone-tapped');
  // On the list itself the button sits in the top bar and scrolls down to the DMs.
  await scrollListAway(phone);

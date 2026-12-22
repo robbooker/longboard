@@ -1,25 +1,32 @@
 "use client";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openChatPopout } from "@/lib/chatPopout";
 import SkipLatestButton from "./SkipLatestButton";
 import PublicChat, { type PublicChatProps } from "./PublicChat";
 import { ChatUpdatesProvider, useChatUpdates, useChatIdentity } from "./ChatUpdates";
 import { ChatActivityProvider } from "./ChatActivityContext";
-import { quadChoices, validateQuadLayout, type QuadChoice } from "@/lib/chatQuad";
+import { DMS_QUAD_KEY, quadChoices, validateQuadLayout, type QuadChoice } from "@/lib/chatQuad";
 import { type DirectConversation } from "@/lib/chatDirectMessages";
 import type { ChatRoom } from "@/lib/publicChat";
 import { useDmSound } from "./hooks/useDmSound";
+import { useMultiViewDms } from "./hooks/useMultiViewDms";
+import UnreadDmsButton from "./UnreadDmsButton";
+import DmInboxCard from "./cards/DmInboxCard";
 import ChatProfileSettings from "./ChatProfileSettings";
 import ChatAppControls from "./ChatAppControls";
+import MultiViewHelp from "./MultiViewHelp";
+const LiveVideoCard = dynamic(() => import("./cards/LiveVideoCard"), { ssr: false });
 import ChatRadio from "./ChatRadio";
+import StageWatchLive from "./StageWatchLive";
 import { APP_COMPONENTS } from "./cards/cardComponents";
-import LiveVideoCard from "./cards/LiveVideoCard";
+import PanelErrorBoundary from "./PanelErrorBoundary";
+import { DESK_FALLBACK, OTHER_PANES_RELOAD_NOTE } from "@/lib/chatPanelErrors";
 import { useChatTheme } from "./room/useChatTheme";
 import { chooseDualView } from "@/lib/chatDualView";
 import { CHAT_PHONE_QUERY } from "@/lib/chatPhoneNav";
 import { noteFeature } from "@/lib/chatUsage";
 import { StageRoomsContext, useStageLiveRooms } from "./hooks/useStageLiveRooms";
-import StageWatchLive from "./StageWatchLive";
 import publicStyles from "./PublicChat.module.css";
 import styles from "./QuadChat.module.css";
 // #492: Dual view is this page with two panes side by side.
@@ -36,6 +43,8 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
     identity.member.id === props.bootstrap?.member?.id
       ? identity.member
       : props.bootstrap?.member;
+  // #660: the conversation list itself, for the Direct messages panes and the Unread DMs button.
+  const [conversations, setConversations] = useState<DirectConversation[]>([]);
   const [choices, setChoices] = useState<QuadChoice[]>([]),
     [layout, setLayout] = useState<string[]>(() => Array(panes).fill(""));
   const [ready, setReady] = useState(false),
@@ -44,6 +53,9 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
   const [mobile, setMobile] = useState(false),
     [active, setActive] = useState(0),
     [expanded, setExpanded] = useState<number | null>(null);
+  // Booker Bot's "this pane": the one last clicked, tapped or typed in. Unlike `active`, scrolling
+  // another pane to read it does not move it. A phone shows one pane, so there it is that one.
+  const [touched, setTouched] = useState(0);
   const observedNames = useRef(new Map<string, string>());
   const restored = useRef(false),
     root = useRef<HTMLDivElement>(null);
@@ -80,6 +92,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
         const response = await fetch("/api/chat/quad-options", { cache: "no-store" });
         if (response.status === 401 || response.status === 403) {
           setChoices([]);
+          setConversations([]);
           setLayout(Array(panes).fill(""));
           window.location.replace("/chat/login");
           return;
@@ -93,10 +106,13 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
           apps?: string[];
           /** #506: live video is set up, so a pane may show just a room's live video. */
           stageVideo?: boolean;
+          /** #660: a pane may show the member's whole Direct messages list. */
+          dms?: boolean;
         };
         if (cancelled) return;
         if (data.accountId !== props.accountId) {
           setChoices([]);
+          setConversations([]);
           window.location.reload();
           return;
         }
@@ -110,8 +126,9 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
           window.dispatchEvent(
             new CustomEvent("chat-peer-names-changed", { detail: { memberId: props.bootstrap?.member?.id } }),
           );
-        const next = quadChoices(data.rooms, data.conversations ?? [], data.apps ?? [], !!data.stageVideo);
+        const next = quadChoices(data.rooms, data.conversations ?? [], data.apps ?? [], !!data.stageVideo, !!data.dms);
         setChoices(next);
+        setConversations(data.conversations ?? []);
         observe(data.conversations ?? []);
         if (!restored.current) {
           restored.current = true;
@@ -165,7 +182,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
     return true;
   }, []);
   function change(index: number, key: string) {
-    if (!guard()) return;
+    if (!guard()) return false;
     setNotice("");
     setLayout((current) =>
       validateQuadLayout(
@@ -174,7 +191,28 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
         panes,
       ),
     );
+    return true;
   }
+  // #660: the Direct messages panes (each with its own open conversation) and the Unread DMs button.
+  const dmCards = useMemo(() => layout.map((key) => key === DMS_QUAD_KEY), [layout]);
+  const dmSingle = useMemo(
+    () => layout.map((key) => choices.find((c) => c.key === key)?.conversationId ?? null),
+    [layout, choices],
+  );
+  const dms = useMultiViewDms({
+    conversations,
+    cards: dmCards,
+    single: dmSingle,
+    active: mobile ? active : (expanded ?? touched),
+    guard,
+    // An expanded pane hides the others, so the one asked for takes its place.
+    focus: (index) => {
+      setActive(index);
+      setTouched(index);
+      setExpanded((now) => (now === null ? null : index));
+    },
+    onNotice: setNotice,
+  });
   // #505: which panes' rooms have live video: one shared check for the page (never one per pane),
   // only where live video is set up, and not on a phone-sized screen (no stage there yet).
   const paneRooms = useMemo(
@@ -218,6 +256,13 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
           ← Single chat
         </a>
         <h1>{dual ? "Dual view" : "Quad view"}</h1>
+        {/* #660: the single chat's Unread DMs button, with the same number. The wrapper (no box of its
+            own) keeps the toolbar's plain button look off it, so it stays red. */}
+        {member && (
+          <span style={{ display: "contents" }}>
+            <UnreadDmsButton shape={mobile ? "phone" : "header"} onShow={dms.show} />
+          </span>
+        )}
         {/* #415: a pause marker while Trader Radio plays and no Gainers pane is on screen. */}
         {!gainersShown && <ChatRadio shape="pill" />}
         {/* #379: Six is a sibling view; offered only where three cards across fit. */}
@@ -243,6 +288,39 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
         >
           Refresh app
         </button>
+        {/* Booker Bot, for whoever has it in the single chat. Its actions name the pane they act on. */}
+        {props.helperOn && props.accountId && (
+          <MultiViewHelp
+            accountId={props.accountId}
+            initialTheme={props.initialTheme}
+            root={root}
+            host={{
+              unit: "pane",
+              view: dual ? "dual" : "quad",
+              rooms: ready ? "ready" : error ? "failed" : "loading",
+              allowedRooms: choices.flatMap((c) => (c.room ? [c.room] : [])),
+              hasMember: !!member,
+              canAccessSuperstar: choices.some((c) => c.app === "superstar"),
+              panes: layout.map((key, index) => {
+                const choice = choices.find((c) => c.key === key);
+                return {
+                  label: choice?.label ?? null,
+                  room: choice?.room ?? null,
+                  jumpToLatest: choice && !choice.app && !choice.video ? skipHandlers[index] : null,
+                };
+              }),
+              active: mobile ? active : expanded ?? touched,
+              guard,
+              // An expanded pane hides the others, so the one asked for takes its place.
+              focus: (index) => {
+                setActive(index);
+                setTouched(index);
+                setExpanded((now) => (now === null ? null : index));
+              },
+              place: (index, room) => change(index, `room:${room}`),
+            }}
+          />
+        )}
       </header>
       {(error || notice) && (
         <p className={styles.notice} role="status">
@@ -268,8 +346,14 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
               <section
                 key={index}
                 className={styles.pane}
-                onFocusCapture={() => setActive(index)}
-                onPointerDownCapture={() => setActive(index)}
+                onFocusCapture={() => {
+                  setActive(index);
+                  setTouched(index);
+                }}
+                onPointerDownCapture={() => {
+                  setActive(index);
+                  setTouched(index);
+                }}
                 onWheelCapture={() => setActive(index)}
                 onTouchStartCapture={() => setActive(index)}
                 hidden={!visible}
@@ -285,7 +369,12 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                           <option
                             key={c.key}
                             value={c.key}
-                            disabled={layout.includes(c.key) && c.key !== key}
+                            // #660: the Direct messages list may be on more than one pane; a
+                            // conversation open in one of them is in use, like one on a pane.
+                            disabled={
+                              (!c.dms && layout.includes(c.key) && c.key !== key) ||
+                              (!!c.conversationId && dms.open.includes(c.conversationId))
+                            }
                           >
                             {c.room ? "# " : ""}
                             {c.label}
@@ -368,6 +457,13 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                   </button>
                 </header>
                 <div className={styles.body}>
+                  <PanelErrorBoundary
+                    key={key || "empty"}
+                    name={`Quad pane ${index + 1}`}
+                    detail={key || undefined}
+                    reloadNote={OTHER_PANES_RELOAD_NOTE}
+                    {...(choice?.app === "trading-desk" ? DESK_FALLBACK : null)}
+                  >
                   {choice?.app ? (
                     (() => {
                       const App = APP_COMPONENTS[choice.app];
@@ -375,6 +471,22 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                     })()
                   ) : choice?.video ? (
                     <LiveVideoCard key={key} room={choice.video} visible={visible} />
+                  ) : choice?.dms ? (
+                    <DmInboxCard
+                      conversations={dms.openable}
+                      openId={dms.open[index]}
+                      onOpen={(id) => dms.openConversation(index, id)}
+                      onBack={() => dms.back(index)}
+                      visible={visible}
+                      active={active === index}
+                      chat={props}
+                      allowedRooms={choices.flatMap((c) => (c.room ? [c.room] : []))}
+                      onSkipLatest={registerSkip[index]}
+                      onPrivateMessage={(id) => {
+                        if (!dms.message(index, id))
+                          setNotice("Start a new DM in Single chat; it will then appear in the picker.");
+                      }}
+                    />
                   ) : choice ? (
                     <PublicChat
                       key={key}
@@ -398,7 +510,8 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                         onPrivateMessage: (id) => {
                           const dm = choices.find((c) => c.otherId === id);
                           if (dm) {
-                            const existing = layout.indexOf(dm.key);
+                            const inCard = dms.open.indexOf(dm.conversationId ?? "");
+                            const existing = inCard >= 0 ? inCard : layout.indexOf(dm.key);
                             if (existing >= 0) {
                               setActive(existing);
                               if (!mobile) setExpanded(existing);
@@ -416,6 +529,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                       <small>Only conversations you can access appear here.</small>
                     </div>
                   )}
+                  </PanelErrorBoundary>
                 </div>
               </section>
             );

@@ -4,11 +4,11 @@ import type { ChatAnswered } from './chatAnswered';
 import type { GainersAlertNews } from './chatGainersAlertNews';
 import type { ChatMessageAgent } from './chatAgents';
 // Room names in Title Case (D-216); LB and SS stay abbreviations.
-export const CHAT_ROOMS = [{ slug: "main", label: "LB" }, { slug: "social", label: "Social" }, { slug: "shortscout", label: "SS" }, { slug: "lb-announcements", label: "LB Announcements" }, { slug: "ss-announcements", label: "SS Announcements" }, { slug: "gainers", label: "Gainers" }, { slug: "lb-recordings", label: "LB Recordings" }, { slug: "ss-recordings", label: "SS Recordings" }, { slug: "club-recordings", label: "Booker Stock Club Recordings" }, { slug: "whats-new", label: "What's New?" }, { slug: "developers", label: "Developers" }, { slug: "lb-review", label: "LB Review" }, { slug: "runner-watch", label: "Runner Watch" }, { slug: "club", label: "Booker Stock Club" }, { slug: "webinars", label: "Webinars" }, { slug: "public-webinar", label: "Public Webinar" }, { slug: "rockwell", label: "Rockwell Webinar" }, { slug: "rockwell-announcements", label: "Rockwell Announcements" }, { slug: "ic-chat", label: "IC Short Sellers Chat" }, { slug: "ic-webinar", label: "IC Short Sellers Webinar" }, { slug: "ic-announcements", label: "IC Short Sellers Announcements" }, { slug: "short-selling-news", label: "Short Selling News" }, { slug: "options-alerts", label: "The Options Guy Alerts" }, { slug: "ai-insights", label: "AI Insights" }, { slug: "admins", label: "Admins" }] as const;
+export const CHAT_ROOMS = [{ slug: "main", label: "LB" }, { slug: "social", label: "Social" }, { slug: "shortscout", label: "SS" }, { slug: "lb-announcements", label: "LB Announcements" }, { slug: "ss-announcements", label: "SS Announcements" }, { slug: "gainers", label: "Gainers" }, { slug: "lb-recordings", label: "LB Recordings" }, { slug: "ss-recordings", label: "SS Recordings" }, { slug: "club-recordings", label: "Booker Stock Club Recordings" }, { slug: "whats-new", label: "What's New?" }, { slug: "developers", label: "Developers" }, { slug: "lb-review", label: "LB Review" }, { slug: "runner-watch", label: "Runner Watch" }, { slug: "club", label: "Booker Stock Club" }, { slug: "webinars", label: "Webinars" }, { slug: "public-webinar", label: "Public Webinar" }, { slug: "rockwell", label: "Rockwell Webinar" }, { slug: "rockwell-announcements", label: "Rockwell Announcements" }, { slug: "ic-chat", label: "IC Short Sellers Chat" }, { slug: "ic-webinar", label: "IC Short Sellers Webinar" }, { slug: "ic-announcements", label: "IC Short Sellers Announcements" }, { slug: "short-selling-news", label: "Short Selling News" }, { slug: "options-alerts", label: "The Options Guy Alerts" }, { slug: "ai-insights", label: "AI Insights" }, { slug: "admins", label: "Admins" }, { slug: "mgmt", label: "Mgmt chat" }] as const;
 export type ChatRoom = typeof CHAT_ROOMS[number]["slug"];
 export function parseChatRoom(value: unknown): ChatRoom | null {
   if (value === undefined || value === null) return "main";
-  return value === "main" || value === "social" || value === "shortscout" || value === "lb-announcements" || value === "ss-announcements" || value === "gainers" || value === "lb-recordings" || value === "ss-recordings" || value === "club-recordings" || value === "whats-new" || value === "developers" || value === "lb-review" || value === "runner-watch" || value === "club" || value === "webinars" || value === "public-webinar" || value === "rockwell" || value === "rockwell-announcements" || value === "ic-chat" || value === "ic-webinar" || value === "ic-announcements" || value === "short-selling-news" || value === "options-alerts" || value === "ai-insights" || value === "admins" ? value : null;
+  return value === "main" || value === "social" || value === "shortscout" || value === "lb-announcements" || value === "ss-announcements" || value === "gainers" || value === "lb-recordings" || value === "ss-recordings" || value === "club-recordings" || value === "whats-new" || value === "developers" || value === "lb-review" || value === "runner-watch" || value === "club" || value === "webinars" || value === "public-webinar" || value === "rockwell" || value === "rockwell-announcements" || value === "ic-chat" || value === "ic-webinar" || value === "ic-announcements" || value === "short-selling-news" || value === "options-alerts" || value === "ai-insights" || value === "admins" || value === "mgmt" ? value : null;
 }
 
 export type PublicChatMessage = {
@@ -147,8 +147,9 @@ export function mergeRoomMessage(list:PublicChatMessage[],incoming:PublicChatMes
 export function isAnnouncementRoom(room:ChatRoom){return room === "lb-announcements" || room === "ss-announcements" || room === "rockwell-announcements" || room === "ic-announcements" || room === "short-selling-news" || room === "options-alerts" || isRecordingRoom(room) || isWhatsNewRoom(room);}
 
 /** #334: the private admins room has no summaries of any kind. Search and embeddings are separate.
- * #482: nor AI Insights, which is itself a summary of SS. */
-export function roomHasSummaries(room: ChatRoom) { return room !== "admins" && room !== "ai-insights"; }
+ * #482: nor AI Insights, which is itself a summary of SS. Nor the private Mgmt chat room (which also
+ * has no search and no embeddings). */
+export function roomHasSummaries(room: ChatRoom) { return room !== "admins" && room !== "ai-insights" && room !== "mgmt"; }
 
 /** #537: "club-recordings" holds the recordings of all-member webinars (Recordings > Booker Stock Club). */
 export function isRecordingRoom(room: ChatRoom) { return room === "lb-recordings" || room === "ss-recordings" || room === "club-recordings"; }
@@ -161,9 +162,9 @@ export function roomPlaysRecordings(room: ChatRoom) { return isRecordingRoom(roo
 
 /**
  * #541/#550/#567: rooms a member who cannot open them never sees, not even as a locked row in the sidebar:
- * the private Admins room (#332), the two Rockwell rooms, the four IC Short Sellers rooms, and The Options Guy Alerts.
+ * the private Admins room (#332), the private Mgmt chat room, the two Rockwell rooms, the four IC Short Sellers rooms, and The Options Guy Alerts.
  */
-export function roomHiddenWhenLocked(room: ChatRoom) { return room === "admins" || room === "rockwell" || room === "rockwell-announcements" || room === "ic-chat" || room === "ic-webinar" || room === "ic-announcements" || room === "short-selling-news" || room === "options-alerts"; }
+export function roomHiddenWhenLocked(room: ChatRoom) { return room === "admins" || room === "mgmt" || room === "rockwell" || room === "rockwell-announcements" || room === "ic-chat" || room === "ic-webinar" || room === "ic-announcements" || room === "short-selling-news" || room === "options-alerts"; }
 
 /** #302: Longboard update notes. Admin posts and automatic notes only; no replies, no alerts. */
 export function isWhatsNewRoom(room: ChatRoom) { return room === "whats-new"; }

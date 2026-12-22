@@ -16,6 +16,8 @@ export interface WebinarSalePurchase {
   livemode?: boolean | null;
   refunded?: boolean | null;
   status?: string | null;
+  /** Where an Inner Circle purchase came from: 'checkout', 'app' (in-app upgrade link) or 'email' (welcome email P.S.). */
+  source?: string | null;
 }
 
 export interface WebinarSales {
@@ -29,6 +31,8 @@ export interface WebinarSales {
     withClub: number;
     /** Bought separately, after the club. */
     later: number;
+    /** The later purchases by where they came from; other is any other or missing source. */
+    laterFrom: { email: number; app: number; other: number };
   };
   totalCents: number;
   /** Purchases per time bucket and running revenue since the premiere, for the sales chart. */
@@ -53,7 +57,7 @@ export function summarizeWebinarSales(
   const sales: WebinarSales = {
     sinceIso,
     club: { count: 0, cents: 0 },
-    innerCircle: { count: 0, cents: 0, withClub: 0, later: 0 },
+    innerCircle: { count: 0, cents: 0, withClub: 0, later: 0, laterFrom: { email: 0, app: 0, other: 0 } },
     totalCents: 0,
   };
   const seen = new Set<string>();
@@ -75,7 +79,13 @@ export function summarizeWebinarSales(
       sales.innerCircle.count += 1;
       sales.innerCircle.cents += amount;
       if (row.parent_purchase_id) sales.innerCircle.withClub += 1;
-      else sales.innerCircle.later += 1;
+      else {
+        sales.innerCircle.later += 1;
+        const from = sales.innerCircle.laterFrom;
+        if (row.source === "email") from.email += 1;
+        else if (row.source === "app") from.app += 1;
+        else from.other += 1;
+      }
     }
   }
 
@@ -117,7 +127,7 @@ export async function loadWebinarSales(
   while (true) {
     const { data, error } = await db
       .from("member_purchases")
-      .select("id,product_key,amount,parent_purchase_id,created_at,livemode,refunded,status")
+      .select("id,product_key,amount,parent_purchase_id,created_at,livemode,refunded,status,source")
       .in("product_key", [BOOKER_STOCK_CLUB_PRODUCT_KEY, INNER_CIRCLE_PRODUCT_KEY])
       .eq("refunded", false)
       .eq("livemode", true)

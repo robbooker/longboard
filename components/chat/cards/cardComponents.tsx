@@ -8,12 +8,16 @@ import { featureKeyForChatPage } from "@/lib/chatUsageKeys";
 import dynamic from "next/dynamic";
 import type { CardType } from "@/lib/chatCards";
 import type { ChatAppId } from "@/lib/chatApps";
+import type { ClubAppId } from "@/lib/clubApps";
 import type { ChatRoom } from "@/lib/publicChat";
 import PublicChat, { type PublicChatProps } from "../PublicChat";
+import PanelErrorBoundary from "../PanelErrorBoundary";
+import { DESK_FALLBACK, OTHER_PANES_RELOAD_NOTE } from "@/lib/chatPanelErrors";
 import { useChatTheme } from "../room/useChatTheme";
-import LiveVideoCard from "./LiveVideoCard";
+const LiveVideoCard = dynamic(() => import("./LiveVideoCard"), { ssr: false });
 import publicStyles from "../PublicChat.module.css";
 import styles from "./cards.module.css";
+import DmInboxCard, { type DmInboxCardProps } from "./DmInboxCard";
 
 // Loaded only when someone puts the table on a card, as the single chat does.
 const ChatGainersTable = dynamic(() => import("../ChatGainersTable"), { ssr: false });
@@ -28,6 +32,8 @@ const GainerBalloons = dynamic(() => import("../balloons/GainerBalloons"), { ssr
 const SuperstarShorts = dynamic(() => import("../superstar/SuperstarShorts"), { ssr: false });
 // Weekly Crossword on a pane or card.
 const CrosswordApp = dynamic(() => import("../crossword/CrosswordApp"), { ssr: false });
+// Booker Stock Club apps on a pane or card.
+const ClubAppPage = dynamic(() => import("../clubApps/ClubAppPage"), { ssr: false });
 // The Calendar of Events page on a pane or card (it reads the same route the page does).
 const WebinarCalendarPage = dynamic(() => import("../webinarCalendar/WebinarCalendarPage"), { ssr: false });
 
@@ -47,6 +53,8 @@ export type CardBodyProps = {
   onSkipLatest: (handler: (() => void) | null) => void;
   /** A name in a chat card was asked to message privately. */
   onPrivateMessage: (otherId: string) => void;
+  /** #660: for a Direct messages card: the conversations, and which one this card has open. */
+  dms?: Pick<DmInboxCardProps, "conversations" | "openId" | "onOpen" | "onBack">;
 };
 
 export type CardComponent = {
@@ -59,6 +67,7 @@ export type CardComponent = {
 function ChatCardBody({ type, source, visible, active, chat, allowedRooms, onSkipLatest, onPrivateMessage }: CardBodyProps) {
   const room = type === "room" ? (source as ChatRoom) : chat.room;
   return (
+    <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name={type === "dm" ? "DM card" : "Room card"} detail={source}>
     <PublicChat
       {...chat}
       allowedRooms={allowedRooms}
@@ -80,7 +89,14 @@ function ChatCardBody({ type, source, visible, active, chat, allowedRooms, onSki
         onPrivateMessage,
       }}
     />
+    </PanelErrorBoundary>
   );
+}
+
+/** #660: the member's Direct messages list; a conversation opens in the card. */
+function DmInboxCardBody({ dms, visible, active, chat, allowedRooms, onSkipLatest, onPrivateMessage }: CardBodyProps) {
+  if (!dms) return null;
+  return <DmInboxCard {...dms} visible={visible} active={active} chat={chat} allowedRooms={allowedRooms} onSkipLatest={onSkipLatest} onPrivateMessage={onPrivateMessage} />;
 }
 
 /**
@@ -92,7 +108,7 @@ function GainersTableCardBody({ visible }: Pick<CardBodyProps, "visible">) {
   useEffect(() => { if (visible) noteFeature("gainers-table"); }, [visible]);
   return (
     <div className={`${publicStyles.page} ${styles.gainers}`} data-theme={theme} data-palette={palette} data-card-gainers>
-      <ChatGainersTable />
+      <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name="Gainers Table card"><ChatGainersTable /></PanelErrorBoundary>
     </div>
   );
 }
@@ -103,7 +119,7 @@ function NewsCardBody({ visible }: Pick<CardBodyProps, "visible">) {
   useEffect(() => { if (visible) noteFeature("news-feed"); }, [visible]);
   return (
     <div className={`${publicStyles.page} ${styles.news}`} data-theme={theme} data-palette={palette} data-card-news>
-      <ChatNewsFeed compact />
+      <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name="News Feed card"><ChatNewsFeed compact /></PanelErrorBoundary>
     </div>
   );
 }
@@ -114,7 +130,7 @@ function ReaderAppBody({ active, visible }: Pick<CardBodyProps, "active" | "visi
   useEffect(() => { if (visible) noteFeature(featureKeyForChatPage("reader", null)); }, [visible]);
   return (
     <div className={`${publicStyles.page} ${styles.reader}`} data-theme={theme} data-palette={palette} data-card-reader>
-      <ReaderPane active={active} />
+      <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name="Reader card"><ReaderPane active={active} /></PanelErrorBoundary>
     </div>
   );
 }
@@ -125,7 +141,7 @@ function TradingDeskAppBody({ visible }: Pick<CardBodyProps, "visible">) {
   useEffect(() => { if (visible) noteFeature(featureKeyForChatPage("trading-desk", null)); }, [visible]);
   return (
     <div className={`${publicStyles.page} ${styles.tradingDesk}`} data-theme={theme} data-palette={palette} data-card-trading-desk>
-      <TradingDesk compact />
+      <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name="Trading Desk card" {...DESK_FALLBACK}><TradingDesk compact /></PanelErrorBoundary>
     </div>
   );
 }
@@ -140,7 +156,7 @@ function BalloonsAppBody({ active, visible }: Pick<CardBodyProps, "active" | "vi
   useEffect(() => { if (visible) noteFeature(featureKeyForChatPage("balloons", null)); }, [visible]);
   return (
     <div className={`${publicStyles.page} ${styles.balloons}`} data-theme={theme} data-palette={palette} data-card-balloons>
-      <GainerBalloons compact active={active} visible={visible} />
+      <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name="Gainer Balloons card"><GainerBalloons compact active={active} visible={visible} /></PanelErrorBoundary>
     </div>
   );
 }
@@ -149,7 +165,7 @@ function SuperstarShortsAppBody({ visible }: Pick<CardBodyProps, "visible">) {
   const { theme, palette } = useChatTheme();
   return (
     <div className={`${publicStyles.page} ${styles.superstar}`} data-theme={theme} data-palette={palette} data-card-superstar>
-      <SuperstarShorts compact visible={visible} />
+      <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name="Superstar Shorts card"><SuperstarShorts compact visible={visible} /></PanelErrorBoundary>
     </div>
   );
 }
@@ -159,7 +175,7 @@ function CrosswordAppBody({ active, visible }: Pick<CardBodyProps, "active" | "v
   useEffect(() => { if (visible) noteFeature(featureKeyForChatPage("crossword", null)); }, [visible]);
   return (
     <div className={`${publicStyles.page} ${styles.crossword}`} data-theme={theme} data-palette={palette} data-card-crossword>
-      <CrosswordApp compact active={active} visible={visible} />
+      <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name="Crossword card"><CrosswordApp compact active={active} visible={visible} /></PanelErrorBoundary>
     </div>
   );
 }
@@ -170,9 +186,22 @@ function CalendarAppBody({ visible }: Pick<CardBodyProps, "visible">) {
   useEffect(() => { if (visible) noteFeature("calendar-of-events"); }, [visible]);
   return (
     <div className={`${publicStyles.page} ${styles.calendar}`} data-theme={theme} data-palette={palette} data-card-calendar>
-      <WebinarCalendarPage compact />
+      <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name="Calendar card"><WebinarCalendarPage compact /></PanelErrorBoundary>
     </div>
   );
+}
+
+/** A Booker Stock Club app (Free Willy, The $5,000 Project, Big Trades) on a card or pane. */
+function clubAppBody(app: ClubAppId) {
+  function ClubAppBody() {
+    const { theme, palette } = useChatTheme();
+    return (
+      <div className={`${publicStyles.page} ${styles.clubApp}`} data-theme={theme} data-palette={palette} data-card-club-app={app}>
+        <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name="Club app card" detail={app}><ClubAppPage app={app} compact /></PanelErrorBoundary>
+      </div>
+    );
+  }
+  return ClubAppBody;
 }
 
 /** #406 How each app (lib/chatApps.ts) draws on a Six card or a Quad pane. */
@@ -183,6 +212,9 @@ export const APP_COMPONENTS: Record<ChatAppId, ComponentType<Pick<CardBodyProps,
   superstar: SuperstarShortsAppBody,
   crossword: CrosswordAppBody,
   calendar: CalendarAppBody,
+  "free-willy": clubAppBody("free-willy"),
+  "project-5k": clubAppBody("project-5k"),
+  "big-trades": clubAppBody("big-trades"),
 };
 
 function AppCardBody({ source, active, visible }: CardBodyProps) {
@@ -192,11 +224,12 @@ function AppCardBody({ source, active, visible }: CardBodyProps) {
 
 /** #506: just a room's live video. */
 function LiveVideoCardBody({ source, visible }: CardBodyProps) {
-  return <LiveVideoCard room={source as ChatRoom} visible={visible} />;
+  return <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name="Live video card" detail={source}><LiveVideoCard room={source as ChatRoom} visible={visible} /></PanelErrorBoundary>;
 }
 
 export const CARD_COMPONENTS: Record<CardType, CardComponent> = {
   room: { Body: ChatCardBody, skipLatest: true },
+  dms: { Body: DmInboxCardBody, skipLatest: true },
   dm: { Body: ChatCardBody, skipLatest: true },
   video: { Body: LiveVideoCardBody },
   "gainers-table": { Body: GainersTableCardBody },
