@@ -111,6 +111,11 @@ const devClub = (await sql(`update member_purchases set amount = 100 where produ
 await purchase('dev@example.test', 'bsc-inner-circle', '2026-12-18T18:30:00Z', { parent: devClub });
 await purchase('ivy@example.test', 'booker-stock-club', '2026-12-18T19:00:00Z');
 await purchase('ivy@example.test', 'bsc-inner-circle', '2026-12-20T15:00:00Z', { source: 'email' });
+// Ivy paid the $1 a second time (one buyer, two payments); Mo (not registered) was a member since
+// 2025 and paid again at the launch (a buyer, but not a new member).
+await purchase('ivy@example.test', 'booker-stock-club', '2026-12-18T19:05:00Z');
+await purchase('mo@example.test', 'booker-stock-club', '2025-06-01T12:00:00Z');
+await purchase('mo@example.test', 'booker-stock-club', '2026-12-18T19:30:00Z');
 const testClub = await purchase('jo@example.test', 'booker-stock-club', '2026-12-18T19:10:00Z', { livemode: false });
 await purchase('jo@example.test', 'bsc-inner-circle', '2026-12-18T19:10:00Z', { livemode: false, parent: testClub });
 await purchase('kai@example.test', 'bsc-inner-circle', '2026-12-18T19:20:00Z', { refunded: true });
@@ -265,19 +270,22 @@ try {
   await admin.waitForSelector('[data-testid="webinar-emails"]');
   const loadedBefore = Date.now();
   assert.equal(await admin.$$eval('[data-testid="briefing-ended-badge"]', (els) => els.length), briefingClosed ? 1 : 0, 'the Ended badge shows from the close on, not before');
-  // Sales box: 2 club ($2), 2 Inner Circle ($198: one at checkout, one later), $200 in all.
+  // Sales box: 4 club payments ($4) from 3 people, 2 of them new members; 2 Inner Circle ($198: one at
+  // checkout with no source on the row, one from the welcome email); $202 in all.
   const salesBox = await admin.$('[data-testid="webinar-sales"]');
   const sales = await salesBox.evaluate((el) => ({
     text: el.innerText,
-    tiles: [...el.querySelectorAll('[data-testid^="sales-"]')].map((t) => [...t.children].map((c) => c.innerText.trim())),
+    tiles: [...el.querySelectorAll('[data-testid^="sales-"]')].map((t) => [...t.children].map((c) => c.innerText.trim().replace(/\s+/g, ' '))),
   }));
   assert.deepEqual(sales.tiles, [
-    ['$1 Booker Stock Club', '2', '$2'],
-    ['$99 Inner Circle', '2', '$198', '1 with the club at checkout, 1 on their own later', 'Later: 1 from the welcome email, 0 from the app'],
-    ['Total', '$200', '4 purchases'],
+    ['$1 Booker Stock Club', '4 Total payments 3 Unique buyers 2 New members', '$4 from all payments'],
+    ['$99 Inner Circle', '2', '$198', 'With the club at checkout 1 · $99 From the welcome email 1 · $99 From inside the app 0 · $0'],
+    ['Total', '$202', '6 purchases'],
   ], 'sales since the premiere, without test-mode, refunded or earlier purchases');
+  const clubNumber = (id) => salesBox.$eval(`[data-testid="${id}"]`, (el) => el.firstElementChild.innerText.trim());
+  assert.deepEqual([await clubNumber('club-payments'), await clubNumber('club-buyers'), await clubNumber('club-new-members')], ['4', '3', '2'], 'payments, unique buyers and new members are three separate numbers');
   const rateLines = (id) => salesBox.$eval(`[data-testid="${id}"]`, (el) => [...el.querySelectorAll('dl > div')].map((r) => [...r.children].map((c) => c.innerText.trim())));
-  // 7 registered, 2 watched (Ben, Cleo), 1 reached and clicked (Cleo), 1 registrant bought (Dev); $200 in all, 4 emails sent.
+  // 7 registered, 2 watched (Ben, Cleo), 1 reached and clicked (Cleo), 1 registrant bought (Dev); $202 in all from 3 buyers, 4 emails sent.
   assert.deepEqual(await rateLines('rates-conversion'), [
     ['Registered to watched', '28.6%'],
     ['Watched to reached the offer', '50.0%'],
@@ -285,23 +293,27 @@ try {
     ['Clicked to bought', '100.0%'],
     ['Bought, of everyone registered', '14.3%'],
     ['Bought, of everyone who watched', '50.0%'],
-    ['Added the $99 Inner Circle, of club buyers', '100.0%'],
+    ['Added the $99 Inner Circle, of unique club buyers', '66.7%'],
   ], 'conversion percentages, to one decimal');
   assert.deepEqual(await rateLines('rates-revenue'), [
     ['Per registrant', '$29'],
-    ['Per viewer', '$100'],
-    ['Per person who reached the offer', '$200'],
-    ['Per buyer (average order)', '$100'],
-    ['Per email sent', '$50'],
+    ['Per viewer', '$101'],
+    ['Per person who reached the offer', '$202'],
+    ['Per unique club buyer', '$67'],
+    ['Per email sent', '$51'],
   ], 'revenue per registrant, viewer, offer viewer, buyer and email');
-  assert.match(await salesBox.$eval('[data-testid="buyers-note"]', (el) => el.innerText), /^1 of the 2 club buyers registered for the briefing\. Total sales and the revenue figures also include buyers who did not register/, 'Ivy bought without registering: the note says so');
+  assert.equal(
+    (await salesBox.$eval('[data-testid="buyers-note"]', (el) => el.innerText)).trim().replace(/\s+/g, ' '),
+    '4 club payments came from 3 people. 1 was a repeat payment by a person who had already paid. 1 of the 3 buyers was already a club member before the launch, so the launch brought in 2 new members. 2 buyers are not matched to a briefing registration. Sales and revenue include them; the bought percentages count registrants only.',
+    'the note: Ivy paid twice, Mo was a member already, and neither registered',
+  );
   assert.ok(!/\blive\b/i.test(sales.text) && !sales.text.includes('\u2014'), 'sales box: never the word live, no long dashes');
   if (shots) {
     await admin.evaluate(() => document.querySelectorAll('nextjs-portal').forEach((e) => e.remove()));
     await salesBox.screenshot({ path: join(shots, 'admin-sales-box.png') });
     await admin.screenshot({ path: join(shots, 'admin-sales-page-top.png') });
   }
-  // 4c. Charts, with the small data set: 7 registered, 2 watched, 1 reached and clicked, 1 bought, $200.
+  // 4c. Charts, with the small data set: 7 registered, 2 watched, 1 reached and clicked, 1 bought, $202.
   const chartText = (id) => admin.$eval(`[data-testid="${id}"]`, (el) => el.innerText);
   const heroTiles = await admin.$$eval('[data-testid="chart-hero"] > div', (els) => els.map((el) => [...el.children].map((c) => c.innerText.trim())));
   assert.deepEqual(heroTiles, [
@@ -309,7 +321,7 @@ try {
     ['WATCHED', '2', '29% of registered'],
     ['REACHED THE OFFER', '1', '50% of watched'],
     ['BOUGHT', '1', '14% of registered'],
-    ['REVENUE', '$200', '$29 per registrant'],
+    ['REVENUE', '$202', '$29 per registrant'],
   ], 'headline tiles');
   const funnelRows = await admin.$$eval('[data-testid="chart-funnel"] ol > li', (els) => els.map((el) => [...el.children].map((c) => c.innerText.trim())));
   assert.deepEqual(funnelRows, [
@@ -320,7 +332,7 @@ try {
     ['Bought', '1', '100.0%'],
   ], 'funnel: count and share of the step before');
   assert.match(await chartText('chart-funnel'), /1 of 7 registrants bought \(14\.3%\)/);
-  assert.match(await chartText('chart-sales-time'), /\$200 from 4 purchases/);
+  assert.match(await chartText('chart-sales-time'), /\$202 from 6 purchases/);
   assert.equal(await admin.$$eval('[data-testid="chart-sales-time"] svg polyline', (els) => els.length), 1, 'revenue line drawn');
   assert.match(await chartText('chart-retention'), /50% of viewers were still watching when the offer appeared/);
   assert.equal((await chartText('retention-offer')).trim(), 'Offer at 6:36: 50%');
