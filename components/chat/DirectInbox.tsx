@@ -266,8 +266,6 @@ export default function DirectInbox({
   const generatedId = useId();
   const inputId = controlledConversation ? `dm-${generatedId}` : "dm-body";
   const sounds = useDmSound(member.id, !controlledConversation);
-  const sidebarFolds = useSidebarFolds(member.id);
-  const listFolded = foldable && sidebarFolds.folded.has("dms");
   const observeSounds = sounds.observe;
   const updates = useChatUpdates();
   const timeZone = useChatTimeZone();
@@ -281,6 +279,10 @@ export default function DirectInbox({
   const [conversationRows, setConversations] = useState<DirectConversation[]>([]);
   const conversations = stateOwner === member.id ? conversationRows : [];
   const [activeId, setActiveId] = useState<string | null>(null);
+  // #663: the list starts folded; it shows open while one of its conversations is on screen.
+  const dmOnScreen = foldable && open && !!activeId;
+  const sidebarFolds = useSidebarFolds(member.id, dmOnScreen ? "dms" : null);
+  const listFolded = foldable && sidebarFolds.folded.has("dms");
   const [recipientState, setRecipient] = useState<Target | null>(null);
   const recipient = stateOwner === member.id ? recipientState : null;
   const [messageRows, setMessages] = useState<DirectMessage[]>([]);
@@ -2124,6 +2126,7 @@ export default function DirectInbox({
             group="dms"
             label="Direct messages"
             folded={listFolded}
+            current={dmOnScreen}
             onToggle={(value) => sidebarFolds.setFolded("dms", value)}
           >
             {badge > 0 && (

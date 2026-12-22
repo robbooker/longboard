@@ -14,6 +14,7 @@ import { createPortal } from "react-dom";
 import ChatActivityBell from "../ChatActivityBell";
 import ChatFavorite from "../ChatFavorite";
 import ChatHeaderMenu from "../ChatHeaderMenu";
+import { setSidebarArranging } from "../SidebarFold";
 import ChatIcon from "../ChatIcon";
 import ChatPins from "../ChatPins";
 import ChatOnlyPopoutButton from "../popout/ChatOnlyPopoutButton";
@@ -541,6 +542,25 @@ function ChatHeader({
             <span className={styles.menuIconLabel}>
               <ChatIcon name="sun" />
               Themes and colours
+            </span>
+          </button>
+          {/* #663: each person's own order for the sections of the left column. */}
+          <button
+            type="button"
+            className={styles.menuItem}
+            data-menu-arrange-sidebar
+            onClick={() => {
+              close();
+              // The list has to be on screen: a phone goes back to it, the compact layout opens it.
+              if (phone) {
+                if (!mobileNavOpen) phoneBack();
+              } else if (window.matchMedia(COMPACT_LAYOUT).matches) setMobileNavOpen(true);
+              setSidebarArranging(true);
+            }}
+          >
+            <span className={styles.menuIconLabel}>
+              <ChatIcon name="edit" />
+              Arrange sidebar
             </span>
           </button>
           {/* #492/#493: two chats side by side, offered only where two fit (from 600px, so an open folding phone too). */}
