@@ -24,7 +24,8 @@ const {people:[alice,bob]}=await control('identity');
 const browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']}),errors=[];
 const desktop={width:1280,height:1000,isMobile:false,hasTouch:false},phone={width:390,height:844,isMobile:true,hasTouch:true};
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
-const shot=async(p,name)=>{if(shots){await pause(500);await p.screenshot({path:`${shots}/${name}.png`});}};
+// The Next dev badge is hidden: these pictures also go out with the What's New note.
+const shot=async(p,name)=>{if(shots){await p.addStyleTag({content:'nextjs-portal{display:none!important}'});await pause(500);await p.screenshot({path:`${shots}/${name}.png`});}};
 const nav='#chat-room-navigation';
 const fold=group=>`${nav} [data-sidebar-fold="${group}"]`;
 const roomRow=room=>`${nav} a[href^="/chat?room=${room}"]`;
@@ -103,6 +104,11 @@ try{
  assert.equal(await expanded(page,'pages'),'true','Pages is open for the page on screen');
  assert.equal(await page.$eval(`${nav} a[data-chat-page="new"]`,e=>e.getAttribute('aria-current')),'page');
  assert.equal(await page.$eval(roomRow('main'),e=>e.getAttribute('aria-current')).catch(()=>null),null,'the room row is not marked while a page is open');
+ // The Calendar of Events has its row at the top, not under Pages: Pages stays folded and the row is marked.
+ await open(page,'/chat?page=calendar-of-events');
+ await page.waitForSelector(`${nav} a[data-chat-page="calendar-of-events"][aria-current="page"]`,{visible:true});
+ assert.equal(await expanded(page,'pages'),'false','Pages does not open for a page whose row is elsewhere');
+ assert.equal(await page.$$eval(`${nav} [aria-current="page"]`,es=>es.filter(e=>e.checkVisibility()).length),1,'the Calendar row is the one marked');
  // c. An open DM: Direct messages opens and the conversation's row is the marked one, with the same highlight.
  await open(page,`/chat?dm=${conversation.id}`,'dms');
  await page.waitForSelector(`${nav} [data-dm-list] button[aria-current="page"]`,{visible:true});
@@ -151,6 +157,8 @@ try{
  const listed=await arrangeList(page);
  assert.deepEqual(listed,STANDARD.filter(name=>listed.includes(name)),'the panel lists the sections in the standard order');
  for(const name of standard)assert(listed.includes(name),`${name} can be moved: ${listed}`);
+ // Alice has no pins and is no admin: Pinned and Go live draw nothing, so they are not listed.
+ assert(!listed.includes('pinned')&&!listed.includes('golive'),'only sections on screen are listed: '+listed);
  assert.equal(await page.$eval(`${nav} [data-arrange-reset]`,e=>e.getAttribute('aria-disabled')),'true','nothing to put back yet');
  assert.equal(await page.$eval(moveButton(listed[0],'up'),e=>e.getAttribute('aria-disabled')),'true');
  assert.equal(await page.$eval(moveButton('dms','down'),e=>e.getAttribute('aria-disabled')),'true');
@@ -179,6 +187,24 @@ try{
  assert.deepEqual(await sectionsOf(page),moved,'the order is kept after a reload');
  // The whole list is stored, so a section Alice cannot see (Go live) keeps its own place.
  const savedOrder=JSON.parse(await stored(page,orderKey));assert(savedOrder.indexOf('dms')<savedOrder.indexOf(moved[1]),'saved under Alice: '+savedOrder);
+ // A section that was empty when the list was arranged takes its saved place once it has something: the first
+ // pin brings Pinned in right after Direct messages (its standard neighbours follow), and it can be moved then.
+ const pin=action=>page.evaluate(async action=>{const r=await fetch('/api/chat/pins',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,target:{kind:'room',room:'gainers'}})});window.dispatchEvent(new Event('chat-pins-changed'));return r.status;},action);
+ assert.equal(await pin('pin'),200);await page.waitForSelector(fold('pinned'),{visible:true});
+ // Pinned was never placed by Alice, so it shows in its standard place (first), and can be moved now.
+ assert.deepEqual((await sectionsOf(page)).slice(0,3),['pinned','dms',moved[1]],'Pinned appears in its standard place');
+ assert.equal(await expanded(page,'pinned'),'false','Pinned starts folded');
+ await page.click(`${nav} [data-sidebar-arrange-open]`);await page.waitForSelector(`${nav} [data-sidebar-arrange]`,{visible:true});
+ await page.waitForFunction(nav=>[...document.querySelectorAll(`${nav} [data-sidebar-arrange] li`)].some(e=>e.getAttribute('data-arrange-section')==='pinned'),{},nav);
+ await page.click(moveButton('pinned','down'));await page.waitForFunction(sel=>document.querySelector(sel)?.getAttribute('aria-disabled')==='true',{},moveButton('dms','up'));
+ assert.deepEqual((await sectionsOf(page)).slice(0,3),['dms','pinned',moved[1]]);
+ await page.click(`${nav} [data-arrange-done]`);
+ // Unpinned, the section is gone from the list and from the panel; pinned again, it is back where Alice put it.
+ assert.equal(await pin('unpin'),200);await page.waitForFunction(sel=>!document.querySelector(sel),{},fold('pinned'));
+ assert.deepEqual(await sectionsOf(page),moved);
+ assert.equal(await pin('pin'),200);await page.waitForSelector(fold('pinned'),{visible:true});
+ assert.deepEqual((await sectionsOf(page)).slice(0,3),['dms','pinned',moved[1]],'the saved place of an empty section is remembered');
+ assert.equal(await pin('unpin'),200);await page.waitForFunction(sel=>!document.querySelector(sel),{},fold('pinned'));
  await bobPage.reload();await bobPage.waitForSelector(fold('lb'),{visible:true});await pause(600);
  const bobSections=await sectionsOf(bobPage);assert.equal(bobSections.at(-1),'dms',"Bob's list is untouched: "+bobSections);await bobContext.close();
  // The ••• menu opens the same panel; "Back to the standard order" restores the list.
@@ -186,6 +212,16 @@ try{
  await (await page.waitForSelector('[data-menu-arrange-sidebar]',{visible:true})).click();
  await page.waitForSelector(`${nav} [data-sidebar-arrange]`,{visible:true});
  assert.equal(await page.$eval(`${nav} [data-arrange-reset]`,e=>e.getAttribute('aria-disabled')),null);
+ // Asked for again from the menu while it is open: the focus goes to the panel now, and a later room switch
+ // (which draws the list anew) does not pull the focus back to it.
+ await page.focus(moveButton('dms','down'));
+ await (await page.waitForSelector('button[aria-label="Chat settings"]',{visible:true})).click();
+ await (await page.waitForSelector('[data-menu-arrange-sidebar]',{visible:true})).click();
+ await page.waitForFunction(()=>document.activeElement?.id==='chat-sidebar-arrange-title');
+ await page.$eval(roomRow('lb-announcements'),e=>e.click());
+ await page.waitForFunction(sel=>[...document.querySelectorAll(sel)].some(e=>e.checkVisibility()&&e.getAttribute('aria-current')==='page'),{},roomRow('lb-announcements'));await pause(1800);
+ assert.notEqual(await page.evaluate(()=>document.activeElement?.id),'chat-sidebar-arrange-title','a room switch does not move the focus to the panel');
+ await page.waitForSelector(`${nav} [data-sidebar-arrange]`,{visible:true});
  await page.click(`${nav} [data-arrange-reset]`);
  await page.waitForFunction((nav)=>document.querySelector(`${nav} [data-arrange-reset]`)?.getAttribute('aria-disabled')==='true',{},nav);
  assert.deepEqual(await sectionsOf(page),standard,'back to the standard order');assert.equal(await stored(page,orderKey),null,'nothing stored for the standard order');
