@@ -32,6 +32,15 @@ export type PanelErrorBoundaryProps = {
   reloadNote?: string;
   /** Drawn above the line (a message's plain text when its card failed). */
   fallbackContent?: ReactNode;
+  /** Also offers "Reload the page" beside the retry button (the room list, the top bar). */
+  offerReload?: boolean;
+  /** More buttons or links beside the retry button, for getting around while the panel is down. */
+  fallbackActions?: ReactNode;
+  /**
+   * Wraps the fallback in the element the failed part was (a message's <article id>, the <nav>), so
+   * the layout and anything that looks the element up still find it.
+   */
+  fallbackFrame?: (fallback: ReactNode) => ReactNode;
   /** Extra class for the fallback, so it can take the failed panel's place in a layout. */
   className?: string;
   /** Where the fallback is drawn when the children only draw through portals (the DM inbox). */
@@ -111,7 +120,7 @@ export default class PanelErrorBoundary extends Component<PanelErrorBoundaryProp
   };
 
   render() {
-    const { name, detail, children, variant = "panel", label = "This panel", note, retryLabel = "Try again", reloadNote, fallbackContent, className, fallbackHost, onDismiss } = this.props;
+    const { name, detail, children, variant = "panel", label = "This panel", note, retryLabel = "Try again", reloadNote, fallbackContent, className, fallbackHost, onDismiss, offerReload, fallbackActions, fallbackFrame } = this.props;
     if (!this.state.failed) {
       return (
         <Fragment key={this.state.attempt}>
@@ -124,7 +133,7 @@ export default class PanelErrorBoundary extends Component<PanelErrorBoundaryProp
     }
     if (this.state.hidden) return null;
     const chunk = isChunkLoadError(this.state.error);
-    const fallback = (
+    const box = (
       <div
         className={className ? `${styles.fallback} ${className}` : styles.fallback}
         data-variant={variant}
@@ -146,6 +155,12 @@ export default class PanelErrorBoundary extends Component<PanelErrorBoundaryProp
               {retryLabel}
             </button>
           )}
+          {!chunk && offerReload && (
+            <button type="button" onClick={this.reload} data-panel-error-reload>
+              Reload the page
+            </button>
+          )}
+          {fallbackActions}
           {(onDismiss || variant === "floating") && (
             <button type="button" onClick={this.hide} data-panel-error-close>
               Close
@@ -154,6 +169,7 @@ export default class PanelErrorBoundary extends Component<PanelErrorBoundaryProp
         </span>
       </div>
     );
+    const fallback = fallbackFrame ? fallbackFrame(box) : box;
     if (fallbackHost === undefined) return fallback;
     return fallbackHost ? createPortal(fallback, fallbackHost) : null;
   }

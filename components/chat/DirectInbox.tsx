@@ -84,6 +84,7 @@ import { readChatDraft } from "@/lib/chatRefreshDrafts";
 import { AttachmentPicker } from "./ChatAttachments";
 import { GifComposer } from "./ChatGif";
 import ChatMessageBody from "./ChatMessageBody";
+import PanelErrorBoundary from "./PanelErrorBoundary";
 import { useChatUpdates, useChatSelfName, useChatTimeZone } from "./ChatUpdates";
 import DirectAttachments from "./DirectAttachments";
 import styles from "./DirectInbox.module.css";
@@ -2450,7 +2451,7 @@ export default function DirectInbox({
                     <p className={styles.deleted}>Message deleted</p>
                   ) : (
                     <>
-                      <ChatMessageBody body={message.body} />
+                      <PanelErrorBoundary name="DM text" detail={message.id} variant="inline" label="This message" resetKey={message.body}><ChatMessageBody body={message.body} /></PanelErrorBoundary>
                       {rowConversation && !rowConversation.system && (
                         <DirectAttachments
                           ids={message.attachment_ids}
@@ -2538,7 +2539,7 @@ export default function DirectInbox({
           </div>
           <div className={styles.messageBody}>
             <>
-              <ChatMessageBody body={row.body} />
+              <PanelErrorBoundary name="DM text" variant="inline" label="This message" resetKey={row.body}><ChatMessageBody body={row.body} /></PanelErrorBoundary>
               {row.attachmentIds.length > 0 && (
                 <p className={styles.deliveryFiles}>
                   {row.attachmentIds.length} attached {row.attachmentIds.length === 1 ? "file" : "files"}{" "}
