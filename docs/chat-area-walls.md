@@ -25,7 +25,7 @@ door fails the check with a message that names the file, the area it reached int
 instead.
 
 Some older code already crosses these walls. Those crossings are written down, each with a reason,
-on an **allowed** list (7 today, listed at the bottom under "To untangle later"). They keep
+on an **allowed** list (6 today, listed at the bottom under "To untangle later"). They keep
 working. The wall's job for now is to stop *new* ones; the old ones get untangled one at a time.
 
 The Trading Desk places real orders, so it has its own, stricter wall (it also limits what the
@@ -88,7 +88,7 @@ Lives in: `lib/chatGainers*`, `lib/gainerBalloons/`, `lib/gainersLevels*`, `lib/
 
 Not in it: `lib/gainers/`, `app/api/gainers/` and `app/api/charts/gainers/` (the older Longboard
 dashboard's own gainers feed), `lib/fonts/gainersFonts.ts` (used by many pages), Runner Risk Watch,
-and the Studio's and the desk's own small gainers panels (they use the two public files below).
+and the Studio's and the desk's own small gainers panels (they use the public files below).
 
 | Public file | What it offers | Who may import it |
 | --- | --- | --- |
@@ -101,8 +101,9 @@ and the Studio's and the desk's own small gainers panels (they use the two publi
 | `lib/chatGainersBorrow.ts` | The shape of a borrow quote and its labels | Anyone (today: the club, Superstar Shorts, the stage, desk locates) |
 | `lib/chatGainersBorrowDb.ts` | The one read of a day's stored borrow quotes (`borrowForDay`); read only | Anyone (today: the club, Superstar Shorts) |
 | `lib/chatGainersAlertNews.ts` | Adds the news line to alerts when history is read | Anyone (today: `lib/chatReads/history.ts`, `lib/publicChat.ts`) |
+| `lib/chatGainersRowNews.ts` | The shape of a stock's press-release list and its labels | Only `stage/StageStockPanel.tsx` |
 
-Allowed crossings: 7 (below).
+Allowed crossings: 6 (below).
 
 #### Booker Stock Club (`club`, 38 files)
 
@@ -214,7 +215,7 @@ Every crossing on an `allowed` list today. Each one is a place where a change in
 still break something outside it. When one is fixed, the check fails until its line is taken off
 the list in `areas.json`; take it off here too.
 
-### Into Gainers (7)
+### Into Gainers (6)
 
 Worst first.
 
@@ -222,7 +223,6 @@ Worst first.
 | --- | --- | --- |
 | `app/api/chat/stage/stock/route.ts`, `lib/deskStripServer.ts`, `lib/deskStrip.ts` (type only) | `lib/chatGainersQuotes.ts` | The stage's stock panel and Desk Strip use Gainers' price lookup. Way out: a shared quotes file. |
 | `app/api/chat/stage/stock/route.ts` | `lib/chatGainersShares.ts` | The stage's stock panel uses Gainers' share-count lookup. Way out: the same shared quotes file. |
-| `components/chat/stage/StageStockPanel.tsx` | `lib/chatGainersRowNews.ts` | The stage's stock panel reads news in the table's row format. Way out: make that shape public or shared. |
 | `app/api/chat/member/location/route.ts` | `lib/gainerBalloons/places.server.ts` | The member's location picker searches the balloons' list of places. Way out: a shared places file. |
 | `scripts/trading-desk-feed/feed.mjs` | `scripts/gainers-lookup/tz-env.mjs` | The desk feed program reads TradeZero settings with the lookup program's helper. Way out: a shared scripts folder. |
 
