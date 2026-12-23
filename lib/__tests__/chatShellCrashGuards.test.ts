@@ -34,7 +34,7 @@ const screen = (parts: { nav: ReactNode; header: ReactNode; rows: ReactNode[] })
     createElement("main", null, parts.nav, createElement("section", null, parts.header, createElement("div", { role: "log" }, ...parts.rows), createElement("textarea", { "aria-label": "Message LB" }))),
   );
 
-const nav = () => RoomNavGuard({ navRef: { current: null }, room: "main", allowedRooms: ["main", "social", "gainers"], popout: false, inert: false, setDmSidebarHost: () => {}, children: createElement("nav", null, "the real room list") });
+const nav = () => RoomNavGuard({ navRef: { current: null }, room: "main", allowedRooms: ["main", "social", "gainers"], popout: false, inert: false, setDmSidebarHost: () => {}, onClose: () => {}, overlayOpen: false, children: createElement("nav", null, "the real room list") });
 const header = (onShowRooms?: () => void) => ChatHeaderGuard({ room: "main", onShowRooms, children: createElement("header", null, "the real top bar") });
 
 const message = (id: string, more: Partial<PublicChatMessage> = {}) => ({ id, body: `secret words of ${id}`, author_label: "Private Name", created_at: "2026-12-23T15:00:00.000Z", member_id: "m-1", ...more }) as PublicChatMessage;
@@ -77,10 +77,52 @@ describe("the room list's boundary", () => {
 
   it("a pop-out window's links stay in the pop-out, and the list is out of reach when the real one would be", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const b = drive(RoomNavGuard({ navRef: { current: null }, room: "social", allowedRooms: ["main", "social"], popout: true, inert: true, setDmSidebarHost: () => {}, children: null }));
+    const b = drive(RoomNavGuard({ navRef: { current: null }, room: "social", allowedRooms: ["main", "social"], popout: true, inert: true, setDmSidebarHost: () => {}, onClose: () => {}, overlayOpen: false, children: null }));
     b.fail(new Error("boom"));
     expect(b.html()).toContain('href="/chat?room=main&amp;popout=1"');
     expect(b.html()).toMatch(/<nav[^>]* inert=""/);
+  });
+});
+
+describe("the room list's fallback in a narrow window", () => {
+  it("has the list's own Back to chat button, and Escape closes it only while it lies over the chat", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const close = vi.fn();
+    const open = (overlayOpen: boolean) => {
+      const b = drive(RoomNavGuard({ navRef: { current: null }, room: "main", allowedRooms: ["main"], popout: false, inert: false, setDmSidebarHost: () => {}, onClose: close, overlayOpen, children: null }));
+      b.fail(new Error("boom"));
+      return b;
+    };
+    const b = open(true);
+    expect(b.html()).toContain(">Back to chat →</button>");
+    const navEl = b.render() as ReactElement<{ onKeyDown: (event: { key: string; preventDefault: () => void }) => void; children: ReactElement<{ onClick: () => void }>[] }>;
+    navEl.props.children[0].props.onClick();
+    expect(close).toHaveBeenCalledTimes(1);
+    const prevent = vi.fn();
+    navEl.props.onKeyDown({ key: "Tab", preventDefault: prevent });
+    expect(close).toHaveBeenCalledTimes(1);
+    navEl.props.onKeyDown({ key: "Escape", preventDefault: prevent });
+    expect(close).toHaveBeenCalledTimes(2);
+    expect(prevent).toHaveBeenCalledTimes(1);
+    (open(false).render() as typeof navEl).props.onKeyDown({ key: "Escape", preventDefault: prevent });
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the fallback's role", () => {
+  it("one of many (inline) is a polite status; a whole panel is an alert", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const inline = drive(row(message("m-9")));
+    inline.fail(new Error("boom"));
+    expect(inline.html()).toContain('role="status"');
+    expect(inline.html()).not.toContain('role="alert"');
+    const panel = drive(createElement(PanelErrorBoundary, { name: "Search" } as PanelErrorBoundaryProps));
+    panel.fail(new Error("boom"));
+    expect(panel.html()).toContain('role="alert"');
+    // Only a whole message's line spans the message; the lines inside a message stay in the text column.
+    const css = readFileSync(new URL("../../components/chat/PanelErrorBoundary.module.css", import.meta.url), "utf8");
+    expect(css).toContain('article[data-message-error] > .fallback[data-variant="inline"] { grid-column: 1 / -1; }');
+    expect(css).not.toMatch(/(^|\n)article > \.fallback/);
   });
 });
 
@@ -183,7 +225,7 @@ describe("each message's boundary", () => {
 describe("where the boundaries sit", () => {
   it("the chat screen wraps the room list, the top bar and the message list, each on its own", () => {
     const source = readFileSync(new URL("../../components/chat/PublicChat.tsx", import.meta.url), "utf8");
-    expect(source).toMatch(/<RoomNavGuard\b[^>]*>\s*<RoomNav\b/);
+    expect(source).toMatch(/<RoomNavGuard\n[^<]*>\n\s*<RoomNav\b/);
     expect(source).toMatch(/<\/RoomNavGuard>/);
     expect(source).toMatch(/<ChatHeaderGuard\b[^\n]*>\n\s*<ChatHeader\b/);
     expect(source).toMatch(/<PanelErrorBoundary name="Message list" label="The messages" offerReload resetKey=\{room\}>\s*<RoomMessageList\b/);

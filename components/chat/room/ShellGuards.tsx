@@ -18,10 +18,14 @@ export type RoomNavGuardProps = {
   inert: boolean;
   /** The DM list keeps its place under the links (it has its own boundary). */
   setDmSidebarHost: (node: HTMLDivElement | null) => void;
+  /** Closes the list where it lies over the chat (a narrow window), as its own "Back to chat" does. */
+  onClose: () => void;
+  /** The list is open over the chat in a narrow window (not a phone): Escape closes it too. */
+  overlayOpen: boolean;
 };
 
 /** The room list. Its fallback: Try again, Reload the page, and a bare link to each room. */
-export function RoomNavGuard({ children, navRef, room, allowedRooms, popout, inert, setDmSidebarHost }: RoomNavGuardProps) {
+export function RoomNavGuard({ children, navRef, room, allowedRooms, popout, inert, setDmSidebarHost, onClose, overlayOpen }: RoomNavGuardProps) {
   return (
     <PanelErrorBoundary
       name="Room list"
@@ -30,7 +34,17 @@ export function RoomNavGuard({ children, navRef, room, allowedRooms, popout, ine
       offerReload
       resetKey={room}
       fallbackFrame={(fallback) => (
-        <nav ref={navRef} id="chat-room-navigation" className={styles.roomTabs} aria-label="Chat rooms" inert={inert} data-room-list-fallback>
+        <nav ref={navRef} id="chat-room-navigation" className={styles.roomTabs} aria-label="Chat rooms" inert={inert} data-room-list-fallback
+          onKeyDown={(event) => {
+            if (!overlayOpen || event.key !== "Escape") return;
+            event.preventDefault();
+            onClose();
+          }}
+        >
+          {/* Shown by the same rules as the real list's button: a narrow window only, never a phone. */}
+          <button type="button" className={styles.mobileNavBack} onClick={onClose}>
+            Back to chat →
+          </button>
           {fallback}
           {CHAT_ROOMS.filter((known) => allowedRooms.includes(known.slug)).map((known) => (
             // A plain link on purpose: it loads the page afresh, which also clears the failure.

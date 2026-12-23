@@ -3089,6 +3089,8 @@ function PublicChatContent({
             popout={popout}
             inert={infoOpen || (mobileReplies && (!mobileNavOpen || (!!replyTarget && !inlineDm)))}
             setDmSidebarHost={setDmSidebarHost}
+            onClose={() => setMobileNavOpen(false)}
+            overlayOpen={mobileReplies && mobileNavOpen && !phone}
           >
           <RoomNav
             navRef={navRef}

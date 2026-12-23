@@ -139,7 +139,9 @@ export default class PanelErrorBoundary extends Component<PanelErrorBoundaryProp
         data-variant={variant}
         data-panel-error={name}
         data-panel-error-kind={chunk ? "load" : "render"}
-        role="alert"
+        // One of many (a message, a card) is said politely: a fault shared by many rows must not
+        // interrupt once per row. A whole panel still interrupts.
+        role={variant === "inline" ? "status" : "alert"}
       >
         {fallbackContent}
         <p className={styles.line}>{chunk ? `${label} could not load.` : `${label} had a problem.`}</p>
