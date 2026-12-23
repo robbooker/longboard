@@ -10,7 +10,12 @@
 --     - dt_paused_until: the DilutionTracker API is not asked before this (30 minutes after a refused
 --       key, 3 after a busy answer).
 --     - ib_md5 / ib_file_time / ib_checked_at: the last Interactive Brokers file read and when IB was
---       last asked (every 5 minutes).
+--       last asked (every 5 minutes). ib_ok_at: when IB last answered (a file read, or its MD5 seen
+--       unchanged); without one for 15 minutes the chat hands the IB rows back to the desktop program.
+--     - borrow_server_day: the New York day on which the job does the TradeZero checks (set by a run in
+--       the first 5 minutes after 4 AM; never mid-day). borrow_desktop_day: the day on which the
+--       TradeZero checks were handed back to the desktop program; the job asks TradeZero nothing more
+--       that day. Together they make sure the two never both ask TradeZero about a ticker.
 --  * chat_gainers_lookup_work: one row per New York day, kind and ticker.
 --     - kind 'facts': tries (a failed try waits 5, 10, 20 minutes; after 4 the ticker is left until
 --       tomorrow), next_try_at, last_tried_at, and done once an answer is saved.
@@ -21,12 +26,12 @@
 --  * chat_gainers_lookup_lease(holder, seconds) / chat_gainers_lookup_release(holder): the lease.
 --  * No keys or secrets are stored. RLS on, no policies, service role only: members never read these.
 --
--- Additive: nothing existing changes. The app with #664 works without it while GAINERS_LOOKUP_ON_SERVER
+-- Safe to run twice. Additive: nothing existing changes. The app with #664 works without it while GAINERS_LOOKUP_ON_SERVER
 -- is off (the job does nothing and reads none of this). Apply it before turning that on; until it is
 -- applied the job logs that it can't take the lease and the desktop program keeps doing the lookups.
 -- Rollback: supabase/rollbacks/20270129120000_chat_gainers_lookup_server.down.sql
 
-create table public.chat_gainers_lookup_state(
+create table if not exists public.chat_gainers_lookup_state(
  id boolean primary key default true check(id),
  lease_holder text check(lease_holder is null or char_length(lease_holder) between 1 and 80),
  lease_until timestamptz,
@@ -35,15 +40,18 @@ create table public.chat_gainers_lookup_state(
  ib_md5 text check(ib_md5 is null or ib_md5 ~ '^[0-9a-f]{32}$'),
  ib_file_time timestamptz,
  ib_checked_at timestamptz,
+ ib_ok_at timestamptz,
+ borrow_server_day date,
+ borrow_desktop_day date,
  created_at timestamptz not null default now(),
  updated_at timestamptz not null default now()
 );
-insert into public.chat_gainers_lookup_state(id) values(true);
+insert into public.chat_gainers_lookup_state(id) values(true) on conflict(id) do nothing;
 alter table public.chat_gainers_lookup_state enable row level security;
 revoke all on public.chat_gainers_lookup_state from public,anon,authenticated,service_role;
 grant select,update on public.chat_gainers_lookup_state to service_role;
 
-create table public.chat_gainers_lookup_work(
+create table if not exists public.chat_gainers_lookup_work(
  day date not null,
  kind text not null check(kind in('facts','borrow')),
  ticker text not null check(ticker ~ '^[A-Z][A-Z. ]{0,11}$'),
@@ -62,7 +70,7 @@ revoke all on public.chat_gainers_lookup_work from public,anon,authenticated,ser
 grant select,insert,update,delete on public.chat_gainers_lookup_work to service_role;
 
 -- Takes the lease for p_seconds when nobody holds it (or the holder's time ran out). True: taken.
-create function public.chat_gainers_lookup_lease(p_holder text,p_seconds integer)
+create or replace function public.chat_gainers_lookup_lease(p_holder text,p_seconds integer)
 returns boolean language plpgsql security invoker set search_path='' as $$
 declare taken boolean;
 begin
@@ -80,7 +88,7 @@ revoke all on function public.chat_gainers_lookup_lease(text,integer) from publi
 grant execute on function public.chat_gainers_lookup_lease(text,integer) to service_role;
 
 -- Gives the lease back, only if p_holder still holds it.
-create function public.chat_gainers_lookup_release(p_holder text)
+create or replace function public.chat_gainers_lookup_release(p_holder text)
 returns void language sql security invoker set search_path='' as $$
  update public.chat_gainers_lookup_state set lease_holder=null,lease_until=null,updated_at=now()
  where id and lease_holder=p_holder;

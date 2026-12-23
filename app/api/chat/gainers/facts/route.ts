@@ -7,7 +7,7 @@ import { parseGainersNews } from "@/lib/chatGainersNews";
 import { postGainersAlertNews } from "@/lib/chatGainersAlertNews";
 import { publishRoomEventAfterResponse } from "@/lib/chatRealtimePublish";
 import { easternDay, parseGainersFacts } from "@/lib/chatGainersFacts";
-import { createLookupStore, pageFallbackNeeds, serverLookupOwns } from "@/lib/gainersLookupStore";
+import { createLookupStore, pageFallbackNeeds, serverHandOver } from "@/lib/gainersLookupStore";
 import { NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,11 +35,14 @@ function refused(request: NextRequest) {
  * #386: needs and borrow also list the Booker Stock Club candidates (see clubLookupNeeds).
  * #466: a lookup that reads the float asks with `?float=1`; only then is a ticker whose float was never
  * read (or is over a week old) listed for it, so an older lookup isn't sent round the same pages.
- * #664: while the server job (/api/cron/gainers-lookup) is on and running, the lists leave out what it
- * does itself, so the lookup program on Rob's computer (whatever its version) never doubles it up:
- * `borrow` and `tickers` are empty, and `needs` keeps only the tickers whose facts the DilutionTracker
- * API can't give (the page is their fallback). `news` is never the server's. `server` says which parts
- * the server has. With the switch off, or the job not running, the answer is exactly as before.
+ * #664: while the server job (/api/cron/gainers-lookup) is switched on, the lists leave out what it
+ * does itself, so the lookup program on Rob's computer (whatever its version) never doubles it up: a
+ * part the server has comes back empty (`borrow`, `tickers`), and `needs` keeps only the tickers whose
+ * facts the DilutionTracker API can't give (the page is their fallback). `news` is never the server's.
+ * `server` says which parts the server has right now; a part goes back to the desktop when the job
+ * stops, its DilutionTracker API is paused, or Interactive Brokers stops answering it (serverHandOver).
+ * TradeZero checks go back one way only, for the rest of the day, and `borrow` never lists a ticker the
+ * job already wrote down for a check today. With the switch off the answer is exactly as before.
  */
 export async function GET(request: NextRequest) {
   const denied = refused(request);
@@ -52,13 +55,16 @@ export async function GET(request: NextRequest) {
   const lists = await gainersLookupLists(db, day, now, { float });
   if (!lists) return json({ error: "lookup_unavailable" }, 503);
   const { needs, borrow, tickers, news } = lists;
-  // #664: what the server job is doing itself right now (null: nothing, the answer is as it always was).
-  const server = await serverLookupOwns(createLookupStore(db), day, now);
+  // #664: who does what right now (null: the switch is off, the answer is as it always was).
+  const server = await serverHandOver(createLookupStore(db), day, now);
   if (!server) return json({ day, needs, borrow, tickers, news });
+  // A ticker the job wrote down for a TradeZero check today is never listed for the desktop, even when
+  // the job has stopped; when that list can't be read, no ticker is.
+  const claimed = server.claimed;
   return json({
     day,
     needs: server.facts ? pageFallbackNeeds(needs, server.gaveUp) : needs,
-    borrow: server.borrow ? [] : borrow,
+    borrow: server.borrow || !claimed ? [] : borrow.filter((item) => !claimed.has(item.ticker)),
     tickers: server.ib ? [] : tickers,
     news,
     server: { facts: server.facts, borrow: server.borrow, ib: server.ib },

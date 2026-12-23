@@ -8,7 +8,7 @@ import type { GainersIb, GainersIbInput } from "../chatGainersIb";
 import type { GainersLookupLists } from "../chatGainersLookup";
 import { ftpGetNode } from "../gainersIbFtp";
 import { LEASE_SECONDS, runGainersLookup } from "../gainersLookupServer";
-import { SERVER_ALIVE_MS, pageFallbackNeeds, serverLookupEnv, serverLookupOwns, serverLookupParts, type LookupState, type LookupStore, type LookupWork } from "../gainersLookupStore";
+import { BORROW_CLAIM_MS, IB_ALIVE_MS, SERVER_ALIVE_MS, createLookupStore, pageFallbackNeeds, serverHandOver, serverLookupEnv, serverLookupParts, type LookupState, type LookupStore, type LookupWork } from "../gainersLookupStore";
 
 // #664: the Gainers Table lookups as a server job. A fake database, a fake clock, a fake DilutionTracker,
 // a fake TradeZero and a fake Interactive Brokers: no network, no real key, no real request.
@@ -24,7 +24,7 @@ const OPEN = Date.parse("2026-11-06T15:00:00Z"); // a Friday, 10 AM in New York
 const DAY = "2026-11-06";
 
 function fakeStore() {
-  const state: LookupState = { lastRunAt: null, dtPausedUntil: null, ibMd5: null, ibFileTime: null, ibCheckedAt: null };
+  const state: LookupState = { lastRunAt: null, dtPausedUntil: null, ibMd5: null, ibFileTime: null, ibCheckedAt: null, ibOkAt: null, borrowServerDay: null, borrowDesktopDay: null };
   const rows = new Map<string, LookupWork & { day: string }>();
   let holder: string | null = null;
   const writes: string[] = [];
@@ -50,6 +50,16 @@ function fakeStore() {
     async saveState(patch) {
       Object.assign(state, patch);
     },
+    async claimBorrowDay(day) {
+      if (state.borrowDesktopDay === day) return false;
+      state.borrowServerDay = day;
+      return true;
+    },
+    async handBackBorrow(day, ifNoRunSince) {
+      if (ifNoRunSince !== null && state.lastRunAt !== null && state.lastRunAt >= ifNoRunSince) return false;
+      state.borrowDesktopDay = day;
+      return true;
+    },
     work: async (day) => [...rows.values()].filter((row) => row.day === day).map((row) => ({ ...row })),
     async claim(day, kind, ticker, fields = {}) {
       if (rows.has(id(day, kind, ticker))) throw new Error("already claimed by another run");
@@ -69,6 +79,9 @@ function world({ needs = [] as string[], borrow = [] as string[], tickers = [] a
   const clock = { now: OPEN };
   const store = fakeStore();
   store.clock = () => clock.now;
+  // A day the job made its own at 4 AM and has run through since (the TradeZero rule, tested below).
+  store.peek.borrowServerDay = DAY;
+  store.peek.lastRunAt = OPEN - 60_000;
   const lists: GainersLookupLists = { needs: needs.map((ticker) => ({ ticker, fields: ["country"] })), borrow: borrow.map((ticker) => ({ ticker })), tickers, news: [], borrowLimitReached: false };
   const calls: { method: string; url: string; at: number; headers: Record<string, string> }[] = [];
   const dt: Record<string, number | "ok"> = {}; // ticker -> a status to answer, or "ok"
@@ -229,7 +242,7 @@ describe("company facts from the DilutionTracker API (#664)", () => {
     await w.run();
     expect(asked()).toBe(4);
     expect(w.saved.facts).toEqual([]);
-    const owns = await serverLookupOwns(w.store, DAY, w.clock.now, ENV);
+    const owns = await serverHandOver(w.store, DAY, w.clock.now, ENV);
     expect([...(owns?.gaveUp ?? [])]).toEqual(["ODDS"]);
   });
   it("a refused key pauses the API 30 minutes and a busy answer 3, across runs", async () => {
@@ -344,7 +357,7 @@ describe("TradeZero borrow cost on the server (#664)", () => {
     expect(w.saved.borrow.map((b) => [b.ticker, b.status])).toEqual([["AAAA", "limit"], ["BBBB", "limit"], ["CCCC", "limit"]]);
     w.tz.quote = { body: {} };
     w.lists.borrow.push({ ticker: "DDDD" });
-    w.clock.now += 3_600_000;
+    w.clock.now += 60_000;
     await w.run();
     expect(tzPaths(w)).toHaveLength(2);
     expect(w.saved.borrow.at(-1)).toMatchObject({ ticker: "DDDD", status: "limit" });
@@ -412,32 +425,251 @@ describe("Interactive Brokers' file on the server (#664)", () => {
   });
 });
 
+describe("TradeZero belongs to the job or the desktop for a whole day, never both (#664)", () => {
+  const FOUR = Date.parse("2026-11-06T09:00:00Z"); // 4 AM in New York
+  const fresh = (over: { borrow?: string[] } = {}) => {
+    const w = world({ borrow: over.borrow ?? ["ABCD"] });
+    w.store.peek.borrowServerDay = null;
+    w.store.peek.lastRunAt = Date.parse("2026-11-06T00:59:00Z"); // last evening
+    return w;
+  };
+  it("the job takes a day only in the first 5 minutes after 4 AM New York time", async () => {
+    const w = fresh();
+    w.clock.now = FOUR + BORROW_CLAIM_MS - 1_000;
+    expect(await w.run()).toMatchObject({ borrow: 1 });
+    expect(w.store.peek.borrowServerDay).toBe(DAY);
+  });
+  it("switched on later in the day, it asks TradeZero nothing until the next morning", async () => {
+    const w = fresh();
+    for (const at of [FOUR + BORROW_CLAIM_MS, OPEN, OPEN + 60_000]) {
+      w.clock.now = at;
+      expect(await w.run()).toMatchObject({ ran: true, borrow: 0 });
+    }
+    expect(w.to("webapi.tradezero.com")).toEqual([]);
+    expect(w.saved.borrow).toEqual([]);
+    expect(w.store.peek.borrowServerDay).toBeNull();
+    // Facts and IB don't wait for the morning.
+    expect(w.ib.gets.length).toBeGreaterThan(0);
+  });
+  it("asks TradeZero nothing more on a day that was handed back to the desktop", async () => {
+    const w = world({ borrow: ["ABCD"] });
+    w.store.peek.borrowDesktopDay = DAY;
+    expect(await w.run()).toMatchObject({ ran: true, borrow: 0 });
+    expect(w.to("webapi.tradezero.com")).toEqual([]);
+    // A new day at 4 AM is the job's again.
+    w.clock.now = Date.parse("2026-11-09T09:01:00Z");
+    expect(await w.run()).toMatchObject({ borrow: 1 });
+    expect(w.store.peek.borrowServerDay).toBe("2026-11-09");
+  });
+  it("coming back after more than 10 minutes away, it gives the day up itself and asks nothing", async () => {
+    const w = world({ borrow: ["ABCD"] });
+    w.store.peek.lastRunAt = OPEN - SERVER_ALIVE_MS - 1_000;
+    expect(await w.run()).toMatchObject({ ran: true, borrow: 0 });
+    expect(w.store.peek.borrowDesktopDay).toBe(DAY);
+    w.clock.now += 60_000;
+    await w.run();
+    expect(w.to("webapi.tradezero.com")).toEqual([]);
+  });
+  it("still saves a result an earlier run couldn't, without asking TradeZero, on a day that isn't its own", async () => {
+    const w = world({ borrow: ["ABCD", "CUTT"] });
+    await w.store.claim(DAY, "borrow", "CUTT");
+    w.store.peek.borrowDesktopDay = DAY;
+    await w.run();
+    expect(w.to("webapi.tradezero.com")).toEqual([]);
+    expect(w.saved.borrow).toEqual([{ ticker: "CUTT", status: "error", etb: null, pricePerShare: null, locateType: null }]);
+  });
+  it("asks TradeZero nothing when the day can't be written down", async () => {
+    const w = fresh();
+    w.clock.now = FOUR + 60_000;
+    w.store.claimBorrowDay = async () => {
+      throw new Error("the lookup state can't be saved");
+    };
+    expect(await w.run()).toMatchObject({ ran: true, borrow: 0 });
+    expect(w.to("webapi.tradezero.com")).toEqual([]);
+  });
+});
+
 describe("the hand-over to the desktop program (#664)", () => {
+  const FOUR = Date.parse("2026-11-06T09:00:00Z");
   const work = (ticker: string, tries: number, done = false): LookupWork => ({ kind: "facts", ticker, tries, nextTryAt: null, lastTriedAt: null, done, result: null, posted: false });
-  it("the server has the work only while its job is on and running", async () => {
+  const running = () => {
     const store = fakeStore();
-    expect(await serverLookupOwns(store, DAY, OPEN, {})).toBeNull(); // the switch is off
-    expect(await serverLookupOwns(store, DAY, OPEN, ENV)).toBeNull(); // never ran
-    store.peek.lastRunAt = OPEN - SERVER_ALIVE_MS;
-    expect(await serverLookupOwns(store, DAY, OPEN, ENV)).toMatchObject({ facts: true, borrow: true, ib: true });
-    expect(await serverLookupOwns(store, DAY, OPEN + 1, ENV)).toBeNull(); // stopped running: the desktop takes it back
-    // The first minutes after 4 AM New York time count as running, so both never start the day at once.
-    const four = Date.parse("2026-11-06T09:00:00Z");
-    store.peek.lastRunAt = Date.parse("2026-11-06T00:59:00Z"); // last evening
-    expect(await serverLookupOwns(store, DAY, four + 5 * 60_000, ENV)).not.toBeNull();
-    expect(await serverLookupOwns(store, DAY, four + SERVER_ALIVE_MS, ENV)).toBeNull();
+    Object.assign(store.peek, { lastRunAt: OPEN - 60_000, ibOkAt: OPEN - 60_000, borrowServerDay: DAY });
+    return store;
+  };
+  const parts = async (store: LookupStore, now = OPEN, env: Record<string, string | undefined> = ENV) => {
+    const hand = await serverHandOver(store, DAY, now, env);
+    return hand && { facts: hand.facts, borrow: hand.borrow, ib: hand.ib };
+  };
+  it("the server has the work only while its job is on and running", async () => {
+    const store = running();
+    expect(await serverHandOver(store, DAY, OPEN, {})).toBeNull(); // the switch is off: nothing is even read
+    expect(await parts(store)).toEqual({ facts: true, borrow: true, ib: true });
+    expect(await parts(store, OPEN, { GAINERS_LOOKUP_ON_SERVER: "1" })).toEqual({ facts: false, borrow: false, ib: true });
     // Outside the job's hours nothing is handed over.
-    store.peek.lastRunAt = Date.parse("2026-11-07T00:59:00Z");
-    expect(await serverLookupOwns(store, DAY, Date.parse("2026-11-07T01:00:00Z"), ENV)).toBeNull();
-    // Before the migration (the tables can't be read): the desktop does everything.
-    store.peek.lastRunAt = OPEN;
+    expect(await parts(store, Date.parse("2026-11-07T01:00:00Z"))).toEqual({ facts: false, borrow: false, ib: false });
+    // The job stopped running: everything goes back.
+    store.peek.lastRunAt = OPEN - SERVER_ALIVE_MS - 1;
+    expect(await parts(store)).toEqual({ facts: false, borrow: false, ib: false });
+  });
+  it("the first minutes after 4 AM New York time count as running, so both never start the day at once", async () => {
+    const store = fakeStore();
+    store.peek.lastRunAt = Date.parse("2026-11-06T00:59:00Z"); // last evening; today's first run is late
+    expect(await parts(store, FOUR + 5 * 60_000)).toEqual({ facts: true, borrow: true, ib: true });
+    expect(await parts(store, FOUR + SERVER_ALIVE_MS)).toEqual({ facts: false, borrow: false, ib: false });
+    expect(store.peek.borrowDesktopDay).toBeNull(); // the job never took today, so nothing to hand back
+  });
+  it("1: facts go back to the desktop while the job's DilutionTracker API is paused", async () => {
+    const store = running();
+    store.peek.dtPausedUntil = OPEN + 1;
+    expect(await parts(store)).toEqual({ facts: false, borrow: true, ib: true });
+    store.peek.dtPausedUntil = OPEN;
+    expect(await parts(store)).toEqual({ facts: true, borrow: true, ib: true });
+  });
+  it("1: a refused key on the server hands facts back for as long as the pause runs", async () => {
+    const w = world({ needs: ["WETO", "NEXT"] });
+    w.dt.WETO = 401;
+    await w.run();
+    expect((await serverHandOver(w.store, DAY, w.clock.now, ENV))?.facts).toBe(false);
+    expect((await serverHandOver(w.store, DAY, OPEN + 30 * 60_000 - 1, ENV))?.facts).toBe(false);
+  });
+  it("2: the IB rows go back to the desktop when IB hasn't answered the job for 15 minutes", async () => {
+    const store = running();
+    store.peek.ibOkAt = OPEN - IB_ALIVE_MS;
+    expect(await parts(store)).toEqual({ facts: true, borrow: true, ib: true });
+    store.peek.ibOkAt = OPEN - IB_ALIVE_MS - 1;
+    expect(await parts(store)).toEqual({ facts: true, borrow: true, ib: false });
+    store.peek.ibOkAt = null; // switched on a moment ago: the desktop keeps IB until the job's first read
+    expect(await parts(store)).toEqual({ facts: true, borrow: true, ib: false });
+    // The first 15 minutes of the day count as answering.
+    Object.assign(store.peek, { lastRunAt: FOUR + 13 * 60_000, ibOkAt: Date.parse("2026-11-06T00:59:00Z") });
+    expect((await parts(store, FOUR + 14 * 60_000))?.ib).toBe(true);
+    Object.assign(store.peek, { lastRunAt: FOUR + 15 * 60_000 });
+    expect((await parts(store, FOUR + IB_ALIVE_MS))?.ib).toBe(false);
+  });
+  it("2: the job notes an answer from IB (a file read, or its MD5 unchanged), never a failure", async () => {
+    const w = world({ tickers: ["ABCD"] });
+    await w.run();
+    expect(w.store.peek.ibOkAt).toBe(w.clock.now);
+    w.clock.now += 5 * 60_000;
+    await w.run(); // the same file: only the MD5, still an answer
+    expect(w.store.peek.ibOkAt).toBe(w.clock.now);
+    const ok = w.clock.now;
+    w.ib.fails = true;
+    for (let i = 0; i < 4; i++) {
+      w.clock.now += 5 * 60_000;
+      await w.run();
+    }
+    expect(w.store.peek.ibOkAt).toBe(ok);
+    expect((await serverHandOver(w.store, DAY, w.clock.now, ENV))?.ib).toBe(false);
+    w.ib.fails = false;
+    w.clock.now += 5 * 60_000;
+    await w.run();
+    expect((await serverHandOver(w.store, DAY, w.clock.now, ENV))?.ib).toBe(true);
+  });
+  it("2: with no ticker in today's table yet the job still asks IB for the MD5 (only), to know it answers", async () => {
+    const w = world();
+    await w.run();
+    expect(w.ib.gets).toEqual(["usa.txt.md5"]);
+    expect(w.store.peek.ibOkAt).toBe(w.clock.now);
+    expect(w.saved.ib).toEqual([]);
+  });
+  it("3a: a ticker the job wrote down for a TradeZero check is never the desktop's, whoever has the rest", async () => {
+    const store = running();
+    await store.claim(DAY, "borrow", "CUTT"); // claimed, then the run died
+    await store.saveWork(DAY, "borrow", "DONE", { result: { status: "etb" }, posted: true, done: true });
+    await store.saveWork(DAY, "facts", "FACT", { tries: 1 });
+    for (const lastRunAt of [OPEN - 60_000, OPEN - 3_600_000]) {
+      store.peek.lastRunAt = lastRunAt;
+      expect([...((await serverHandOver(store, DAY, OPEN, ENV))?.claimed ?? [])].sort()).toEqual(["CUTT", "DONE"]);
+    }
+    expect([...((await serverHandOver(store, DAY, Date.parse("2026-11-07T01:00:00Z"), ENV))?.claimed ?? [])].sort()).toEqual(["CUTT", "DONE"]);
+    // The list can't be read: null, and the route then lists no ticker for a borrow check at all.
     store.work = async () => null;
-    expect(await serverLookupOwns(store, DAY, OPEN, ENV)).toBeNull();
+    expect(await serverHandOver(store, DAY, OPEN, ENV)).toMatchObject({ facts: false, borrow: false, ib: false, claimed: null });
+    store.work = async () => {
+      throw new Error("down");
+    };
+    expect(await serverHandOver(store, DAY, OPEN, ENV)).toMatchObject({ borrow: false, claimed: null });
+  });
+  it("3b: when the job stops, TradeZero is handed back once, written down at that moment, for the rest of the day", async () => {
+    const w = world({ borrow: ["ABCD", "EFGH"] });
+    await w.run();
+    w.lists.borrow.push({ ticker: "LATE" });
+    // No run for over 10 minutes: the desktop gets TradeZero, and that is written down.
+    w.clock.now += SERVER_ALIVE_MS + 5 * 60_000;
+    expect(await serverHandOver(w.store, DAY, w.clock.now, ENV)).toMatchObject({ borrow: false });
+    expect(w.store.peek.borrowDesktopDay).toBe(DAY);
+    // The job comes back while the desktop is working through its list: it asks TradeZero nothing.
+    const asked = w.to("webapi.tradezero.com").length;
+    for (let i = 0; i < 3; i++) {
+      w.clock.now += 60_000;
+      expect(await w.run()).toMatchObject({ ran: true, borrow: 0 });
+      // ...and the desktop keeps being given the list, though the job is running again.
+      expect(await serverHandOver(w.store, DAY, w.clock.now, ENV)).toMatchObject({ facts: true, borrow: false });
+    }
+    expect(w.to("webapi.tradezero.com")).toHaveLength(asked);
+    expect(w.saved.borrow.map((b) => b.ticker)).toEqual(["ABCD", "EFGH"]);
+  });
+  it("3b: if the job came back in the very moment of the hand-back, the desktop is given nothing", async () => {
+    const store = running();
+    store.peek.lastRunAt = OPEN - SERVER_ALIVE_MS - 1;
+    store.handBackBorrow = async () => false; // a run took the lease since
+    expect(await serverHandOver(store, DAY, OPEN, ENV)).toMatchObject({ borrow: true });
+    store.handBackBorrow = async () => {
+      throw new Error("the lookup state can't be saved");
+    };
+    expect(await serverHandOver(store, DAY, OPEN, ENV)).toMatchObject({ borrow: false, claimed: null });
+  });
+  it("3b: on a day the job didn't take at 4 AM (switched on mid-day), TradeZero stays the desktop's", async () => {
+    const store = running();
+    store.peek.borrowServerDay = "2026-11-05";
+    expect(await parts(store)).toEqual({ facts: true, borrow: false, ib: true });
+    expect(store.peek.borrowDesktopDay).toBeNull();
   });
   it("the page is the fallback only for tickers the API can't do", () => {
     const needs = ["WETO", "BRK B", "GAVE", "TRYS"].map((ticker) => ({ ticker, fields: ["country"] }));
     const gaveUp = new Set([work("GAVE", 4), work("TRYS", 3), work("WETO", 4, true)].filter((w) => !w.done && w.tries >= 4).map((w) => w.ticker));
     expect(pageFallbackNeeds(needs, gaveUp).map((need) => need.ticker)).toEqual(["BRK B", "GAVE"]);
+  });
+});
+
+describe("the job's database store (#664)", () => {
+  type Step = { table: string; op: string; args: unknown[] };
+  function fakeDb(answer: { data?: unknown; error?: { code?: string; message?: string } | null }) {
+    const steps: Step[] = [];
+    const chain = (table: string): Record<string, unknown> => {
+      const self: Record<string, unknown> = {};
+      for (const op of ["insert", "upsert", "update", "select", "eq", "or", "limit"])
+        self[op] = (...args: unknown[]) => {
+          steps.push({ table, op, args });
+          return self;
+        };
+      self.then = (resolve: (value: unknown) => unknown) => resolve({ data: answer.data ?? null, error: answer.error ?? null });
+      return self;
+    };
+    return { db: { from: chain } as unknown as Parameters<typeof createLookupStore>[0], steps };
+  }
+  it("a second claim of a ticker (unique violation 23505) is refused as already claimed", async () => {
+    const taken = fakeDb({ error: { code: "23505", message: "duplicate key value" } });
+    await expect(createLookupStore(taken.db).claim(DAY, "borrow", "ABCD")).rejects.toThrow("already claimed by another run");
+    expect(taken.steps[0]).toMatchObject({ table: "chat_gainers_lookup_work", op: "insert" });
+    expect(taken.steps[0].args[0]).toMatchObject({ day: DAY, kind: "borrow", ticker: "ABCD" });
+    await expect(createLookupStore(fakeDb({ error: { code: "42P01" } }).db).claim(DAY, "borrow", "ABCD")).rejects.toThrow("today's list can't be written");
+    await expect(createLookupStore(fakeDb({}).db).claim(DAY, "borrow", "ABCD")).resolves.toBeUndefined();
+  });
+  it("the hand-back is one statement that only lands when no run took the lease since", async () => {
+    const landed = fakeDb({ data: [{ id: true }] });
+    expect(await createLookupStore(landed.db).handBackBorrow(DAY, OPEN - SERVER_ALIVE_MS)).toBe(true);
+    expect(landed.steps.map((step) => step.op)).toEqual(["update", "eq", "or", "select"]);
+    expect(landed.steps[0].args[0]).toMatchObject({ borrow_desktop_day: DAY });
+    expect(landed.steps[2].args[0]).toBe(`last_run_at.is.null,last_run_at.lt.${new Date(OPEN - SERVER_ALIVE_MS).toISOString()}`);
+    expect(await createLookupStore(fakeDb({ data: [] }).db).handBackBorrow(DAY, OPEN)).toBe(false);
+    // The job takes a day only when it wasn't handed back.
+    const claim = fakeDb({ data: [] });
+    expect(await createLookupStore(claim.db).claimBorrowDay(DAY)).toBe(false);
+    expect(claim.steps[2].args[0]).toBe(`borrow_desktop_day.is.null,borrow_desktop_day.neq.${DAY}`);
+    await expect(createLookupStore(claim.db).claimBorrowDay("2026-11-06,id.eq.true")).rejects.toThrow("bad day");
   });
 });
 

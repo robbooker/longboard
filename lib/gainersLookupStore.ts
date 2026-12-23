@@ -49,6 +49,12 @@ export type LookupState = {
   /** When IB wrote the last file read (ISO). */
   ibFileTime: string | null;
   ibCheckedAt: number | null;
+  /** When IB last answered (a file read, or its MD5 seen unchanged) (ms). */
+  ibOkAt: number | null;
+  /** The New York day (YYYY-MM-DD) on which the job does the TradeZero checks. */
+  borrowServerDay: string | null;
+  /** The New York day on which the TradeZero checks were handed back to the desktop program. */
+  borrowDesktopDay: string | null;
 };
 export type LookupWorkKind = "facts" | "borrow";
 export type LookupWork = {
@@ -69,7 +75,14 @@ export type LookupStore = {
   lease(holder: string, seconds: number): Promise<boolean>;
   release(holder: string): Promise<void>;
   state(): Promise<LookupState | null>;
-  saveState(patch: Partial<Omit<LookupState, "lastRunAt">>): Promise<void>;
+  saveState(patch: Partial<Omit<LookupState, "lastRunAt" | "borrowServerDay" | "borrowDesktopDay">>): Promise<void>;
+  /** Makes `day` the job's TradeZero day; false when that day was already handed back to the desktop. */
+  claimBorrowDay(day: string): Promise<boolean>;
+  /**
+   * Hands `day`'s TradeZero checks back to the desktop program for the rest of the day. With
+   * `ifNoRunSince` (ms) only when no run took the lease since then; false when one did (the job is back).
+   */
+  handBackBorrow(day: string, ifNoRunSince: number | null): Promise<boolean>;
   /** That day's rows; null when they can't be read. */
   work(day: string): Promise<LookupWork[] | null>;
   /** A new row; throws when the ticker already has one for that day and kind. */
@@ -81,6 +94,7 @@ const ms = (value: unknown) => {
   const at = typeof value === "string" ? Date.parse(value) : NaN;
   return Number.isFinite(at) ? at : null;
 };
+const DAY = /^\d{4}-\d\d-\d\d$/;
 const iso = (value: number | null | undefined) => (value === null || value === undefined ? null : new Date(value).toISOString());
 
 function workColumns(fields: LookupWorkFields) {
@@ -107,7 +121,7 @@ export function createLookupStore(db: SupabaseClient): LookupStore {
     async state() {
       const { data, error } = await db
         .from("chat_gainers_lookup_state")
-        .select("last_run_at, dt_paused_until, ib_md5, ib_file_time, ib_checked_at")
+        .select("last_run_at, dt_paused_until, ib_md5, ib_file_time, ib_checked_at, ib_ok_at, borrow_server_day, borrow_desktop_day")
         .eq("id", true)
         .maybeSingle();
       if (error || !data) return null;
@@ -118,6 +132,9 @@ export function createLookupStore(db: SupabaseClient): LookupStore {
         ibMd5: typeof data.ib_md5 === "string" ? data.ib_md5 : null,
         ibFileTime: iso(fileAt),
         ibCheckedAt: ms(data.ib_checked_at),
+        ibOkAt: ms(data.ib_ok_at),
+        borrowServerDay: typeof data.borrow_server_day === "string" ? data.borrow_server_day : null,
+        borrowDesktopDay: typeof data.borrow_desktop_day === "string" ? data.borrow_desktop_day : null,
       };
     },
     async saveState(patch) {
@@ -126,8 +143,30 @@ export function createLookupStore(db: SupabaseClient): LookupStore {
       if (patch.ibMd5 !== undefined) row.ib_md5 = patch.ibMd5;
       if (patch.ibFileTime !== undefined) row.ib_file_time = patch.ibFileTime;
       if (patch.ibCheckedAt !== undefined) row.ib_checked_at = iso(patch.ibCheckedAt);
+      if (patch.ibOkAt !== undefined) row.ib_ok_at = iso(patch.ibOkAt);
       const { error } = await db.from("chat_gainers_lookup_state").update(row).eq("id", true);
       if (error) throw new Error("the lookup state can't be saved");
+    },
+    async claimBorrowDay(day) {
+      if (!DAY.test(day)) throw new Error("bad day");
+      const { data, error } = await db
+        .from("chat_gainers_lookup_state")
+        .update({ borrow_server_day: day, updated_at: new Date().toISOString() })
+        .eq("id", true)
+        .or(`borrow_desktop_day.is.null,borrow_desktop_day.neq.${day}`)
+        .select("id");
+      if (error) throw new Error("the lookup state can't be saved");
+      return Array.isArray(data) && data.length > 0;
+    },
+    async handBackBorrow(day, ifNoRunSince) {
+      if (!DAY.test(day)) throw new Error("bad day");
+      let query = db.from("chat_gainers_lookup_state").update({ borrow_desktop_day: day, updated_at: new Date().toISOString() }).eq("id", true);
+      // One statement: a run that takes the lease just before this sees no rows changed here, and one
+      // that takes it just after reads the hand-back. Never both.
+      if (ifNoRunSince !== null) query = query.or(`last_run_at.is.null,last_run_at.lt.${new Date(ifNoRunSince).toISOString()}`);
+      const { data, error } = await query.select("id");
+      if (error) throw new Error("the lookup state can't be saved");
+      return Array.isArray(data) && data.length > 0;
     },
     async work(day) {
       const { data, error } = await db
@@ -160,33 +199,79 @@ export function createLookupStore(db: SupabaseClient): LookupStore {
 
 /** A run within this long means the job is alive; without one the desktop program takes the work back. */
 export const SERVER_ALIVE_MS = 10 * 60_000;
+/** Without an answer from Interactive Brokers for this long, the IB rows go back to the desktop program. */
+export const IB_ALIVE_MS = 15 * 60_000;
+/** The job makes a day its TradeZero day only in this long after 4 AM New York time (shorter than SERVER_ALIVE_MS on purpose). */
+export const BORROW_CLAIM_MS = 5 * 60_000;
 
-export type ServerLookupOwns = ServerLookupParts & {
+/** True in the first `ms` after the job's hours start (4 AM New York time on a weekday). */
+export const dayJustStarted = (now: number, ms: number) => marketHours(now) && !marketHours(now - ms);
+
+export type ServerHandOver = ServerLookupParts & {
   /** Tickers whose facts the server can't get from the API (asked 4 times today): the page is the fallback. */
   gaveUp: Set<string>;
+  /**
+   * Tickers the job has written down for a TradeZero check today, whatever became of it: never listed
+   * for the desktop program, even when the job has stopped. null: they can't be read, so no ticker is
+   * listed for a borrow check at all.
+   */
+  claimed: Set<string> | null;
 };
 
 /**
- * What the server job is doing right now, for the hand-over in GET /api/chat/gainers/facts; null when
- * the desktop program should do everything, exactly as before #664: the switch is off, the job's tables
- * can't be read (the migration isn't applied), or the job hasn't run for SERVER_ALIVE_MS during its
- * hours (the first minutes after 4 AM New York time count as alive, so both never start the day at once).
- * Outside the job's hours nothing is handed over: the desktop program's own facts lookups carry on.
+ * Who does what right now, for GET /api/chat/gainers/facts. null: the switch is off, and the answer is
+ * exactly as before #664 (nothing is read). Otherwise each part is true while the server job has it:
+ *  * Nothing is the server's outside its hours, when its tables can't be read (the migration isn't
+ *    applied), or when no run took the lease for SERVER_ALIVE_MS (the first minutes after 4 AM New York
+ *    time count as alive, so both never start the day at once).
+ *  * facts: not while the DilutionTracker API is paused for the job (a refused key, a busy answer): the
+ *    desktop program then reads them, API first and the page after, as before.
+ *  * ib: only while Interactive Brokers answered the job within IB_ALIVE_MS.
+ *  * borrow (TradeZero) is one-way per New York day, so the two never both ask about a ticker: it is
+ *    the server's only on a day the job made its own in the first minutes after 4 AM, and once it is
+ *    handed back to the desktop (the job stopped running) it stays the desktop's for the rest of that
+ *    day. The hand-back is written down here, at the moment it happens, and the job reads it.
  */
-export async function serverLookupOwns(store: LookupStore, day: string, now: number, env: Env = process.env): Promise<ServerLookupOwns | null> {
+export async function serverHandOver(store: LookupStore, day: string, now: number, env: Env = process.env): Promise<ServerHandOver | null> {
   const parts = serverLookupParts(env);
-  if (!parts || !marketHours(now)) return null;
+  if (!parts) return null;
+  const none = (claimed: Set<string> | null): ServerHandOver => ({ facts: false, borrow: false, ib: false, gaveUp: new Set(), claimed });
+  let state: LookupState | null = null;
+  let work: LookupWork[] | null = null;
   try {
-    const state = await store.state();
-    if (!state) return null;
-    const alive = (state.lastRunAt !== null && now - state.lastRunAt <= SERVER_ALIVE_MS) || !marketHours(now - SERVER_ALIVE_MS);
-    if (!alive) return null;
-    const work = await store.work(day);
-    if (!work) return null;
-    return { ...parts, gaveUp: new Set(work.filter((w) => w.kind === "facts" && !w.done && w.tries >= LOOKUP_TRIES).map((w) => w.ticker)) };
+    work = await store.work(day);
+    state = await store.state();
   } catch {
-    return null;
+    return none(null);
   }
+  const claimed = work ? new Set(work.filter((w) => w.kind === "borrow").map((w) => w.ticker)) : null;
+  if (!state || !work || !marketHours(now)) return none(claimed);
+  const fresh = state.lastRunAt !== null && now - state.lastRunAt <= SERVER_ALIVE_MS;
+  const starting = dayJustStarted(now, SERVER_ALIVE_MS);
+  let borrow = false;
+  if (parts.borrow && state.borrowDesktopDay !== day) {
+    if (starting) borrow = true; // the job may still make today its own
+    else if (state.borrowServerDay === day) {
+      if (fresh) borrow = true;
+      else {
+        // The job stopped: hand today's TradeZero checks back, for good. If a run came back in this
+        // very moment (or the hand-back can't be written) nothing is listed for the desktop.
+        try {
+          borrow = !(await store.handBackBorrow(day, now - SERVER_ALIVE_MS));
+        } catch {
+          return { ...none(null), claimed: null };
+        }
+      }
+    }
+  }
+  if (!fresh && !starting) return { ...none(claimed), borrow };
+  return {
+    facts: parts.facts && !(state.dtPausedUntil !== null && state.dtPausedUntil > now),
+    borrow,
+    ib: parts.ib && ((state.ibOkAt !== null && now - state.ibOkAt <= IB_ALIVE_MS) || dayJustStarted(now, IB_ALIVE_MS)),
+    gaveUp: new Set(work.filter((w) => w.kind === "facts" && !w.done && w.tries >= LOOKUP_TRIES).map((w) => w.ticker)),
+    claimed,
+  };
 }
 
 /** The facts the desktop program still reads from the company page when the server owns facts. */

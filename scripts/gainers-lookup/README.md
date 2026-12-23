@@ -51,16 +51,28 @@ same database functions as `POST /api/chat/gainers/facts`.
   and `GAINERS_TZ_API_KEY_ID`, `GAINERS_TZ_API_SECRET_KEY`, `GAINERS_TZ_ACCOUNT_ID` (Rob's own TradeZero
   key for asking what a borrow costs; these are on purpose not the Trading Desk's names). A lookup whose
   key is missing is skipped on the server with one log line and stays with this program.
-- **No doubling up.** While the job is on and has run within the last 10 minutes, the answer to
-  `GET /api/chat/gainers/facts` leaves the server's work out: `borrow` and `tickers` are empty and
-  `needs` lists only tickers the API can't do (not 1 to 5 letters, like `BRK B`, or asked 4 times today
-  without an answer). So this program, any version of it, is left with the News tab and page-fallback
-  facts; nothing here needs switching. The answer also carries `server: { facts, borrow, ib }` and the
-  log says once who is doing what (`the chat's server is doing company facts, …`).
-- **If the server job stops** (no run for 10 minutes between 4 AM and 8 PM New York time on a weekday),
-  the lists fill again and this program takes the work back by itself. The first 10 minutes after 4 AM
-  count as running, so the two never start the day at once. Outside those hours the job doesn't run and
-  the lists are complete, as before.
+- **No doubling up.** While the switch is on, the answer to `GET /api/chat/gainers/facts` leaves out
+  whatever the server has right now: `borrow` and `tickers` come back empty and `needs` lists only
+  tickers the API can't do (not 1 to 5 letters, like `BRK B`, or asked 4 times today without an answer).
+  So this program, any version of it, is left with the News tab and page-fallback facts; nothing here
+  needs switching. The answer also carries `server: { facts, borrow, ib }` and the log says once who is
+  doing what (`the chat's server is doing company facts, …`).
+- **What goes back to this program, and when** (4 AM to 8 PM New York time on weekdays; outside those
+  hours the job doesn't run and the lists are complete, as before):
+  - everything, when no run happened for 10 minutes (the first 10 minutes after 4 AM count as running,
+    so the two never start the day at once);
+  - company facts, while the server's DilutionTracker API is paused (30 minutes after a refused key, 3
+    after a busy answer): this program then reads them, API first and the page after;
+  - the IB rows, when Interactive Brokers hasn't answered the server for 15 minutes (or hasn't yet,
+    right after the switch is turned on). They return to the server at its next good read.
+- **TradeZero is one-way per day**, so the two can never both ask about a ticker:
+  - the server does the TradeZero checks only on a day it took in the first 5 minutes after 4 AM New
+    York time. Switched on later in the day, it leaves that day to this program and starts next morning;
+  - if the server stops running, the checks are handed back to this program once, written down at that
+    moment, and stay here for the rest of that day even if the server comes back;
+  - `borrow` never lists a ticker the server already wrote down for a check today, whoever has the
+    rest. If that list can't be read while the switch is on (the migration isn't applied), `borrow` is
+    empty: apply the migration before turning the switch on.
 - **The same limits, kept in the database** (`chat_gainers_lookup_state`, `chat_gainers_lookup_work`;
   migration `20270129120000_chat_gainers_lookup_server.sql`), because every run is a fresh process:
   - one run at a time (a lease; a run that can't take it does nothing), and no new work after 45 s;

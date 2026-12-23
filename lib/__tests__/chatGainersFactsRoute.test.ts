@@ -64,7 +64,7 @@ const rpc = vi.fn(async (name: string, args?: Record<string, unknown>) => {
 vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: () => ({ rpc }) }));
 // #664: what the server job keeps in the database (null: the real store, which this rpc-only stand-in
 // can't serve, as before the migration is applied).
-let serverStore: { state: () => Promise<unknown>; work: () => Promise<unknown> } | null = null;
+let serverStore: { state: () => Promise<unknown>; work: () => Promise<unknown>; handBackBorrow: (day: string, since: number | null) => Promise<boolean> } | null = null;
 vi.mock("@/lib/gainersLookupStore", async (original) => {
   const real = await original<typeof import("@/lib/gainersLookupStore")>();
   return { ...real, createLookupStore: (db: Parameters<typeof real.createLookupStore>[0]) => serverStore ?? real.createLookupStore(db) };
@@ -226,8 +226,12 @@ describe("/api/chat/gainers/facts", () => {
   });
   describe("#664: while the server job does the lookups", () => {
     const KEYS = { GAINERS_LOOKUP_ON_SERVER: "1", GAINERS_DT_API_KEY: "synthetic-dt-key", GAINERS_TZ_API_KEY_ID: "synthetic-id", GAINERS_TZ_API_SECRET_KEY: "synthetic-secret", GAINERS_TZ_ACCOUNT_ID: "TESTACCT1" };
-    const state = (lastRunAt: number | null) => ({ lastRunAt, dtPausedUntil: null, ibMd5: null, ibFileTime: null, ibCheckedAt: null });
+    const DAY = "2026-11-06";
+    const state = (over: Record<string, unknown> = {}) => ({ lastRunAt: NOW - 60_000, dtPausedUntil: null, ibMd5: null, ibFileTime: null, ibCheckedAt: null, ibOkAt: NOW - 60_000, borrowServerDay: DAY, borrowDesktopDay: null, ...over });
     const facts = (ticker: string, tries: number, done = false) => ({ kind: "facts", ticker, tries, nextTryAt: null, lastTriedAt: null, done, result: null, posted: false });
+    const claimed = (ticker: string) => ({ kind: "borrow", ticker, tries: 0, nextTryAt: null, lastTriedAt: null, done: false, result: null, posted: false });
+    const handBackBorrow = vi.fn(async () => true);
+    const store = (s: Record<string, unknown>, work: unknown[] | null = []) => ({ state: async () => s, work: async () => work, handBackBorrow });
     const before = async () => {
       const { GET } = await import("@/app/api/chat/gainers/facts/route");
       return (await GET(get(TOKEN, "?float=1"))).json();
@@ -242,10 +246,10 @@ describe("/api/chat/gainers/facts", () => {
       const off = await before();
       Object.assign(process.env, KEYS);
       // SEED was asked 4 times today without an answer; OLDC only twice.
-      serverStore = { state: async () => state(NOW - 60_000), work: async () => [facts("SEED", 4), facts("OLDC", 2), facts("NEWT", 4, true)] };
+      serverStore = store(state(), [facts("SEED", 4), facts("OLDC", 2), facts("NEWT", 4, true)]);
       const on = await before();
       expect(on).toEqual({
-        day: "2026-11-06",
+        day: DAY,
         needs: [
           { ticker: "SEED", fields: ["cash", "instOwn"] },
           // Not tickers the API takes (1 to 5 letters): always the page's.
@@ -262,19 +266,61 @@ describe("/api/chat/gainers/facts", () => {
     it("a part the server has no key for stays with the desktop program", async () => {
       const off = await before();
       Object.assign(process.env, { GAINERS_LOOKUP_ON_SERVER: "1" });
-      serverStore = { state: async () => state(NOW - 60_000), work: async () => [] };
+      serverStore = store(state());
       expect(await before()).toEqual({ ...off, tickers: [], server: { facts: false, borrow: false, ib: true } });
     });
-    it("answers exactly as before when the switch is off, the job isn't running, or its tables aren't there", async () => {
+    it("answers exactly as before when the switch is off (and reads none of the job's tables)", async () => {
       const off = await before();
       expect(off.server).toBeUndefined();
-      serverStore = { state: async () => state(NOW - 60_000), work: async () => [] };
-      expect(await before()).toEqual(off); // the switch is off
+      const read = vi.fn(async () => state());
+      serverStore = { state: read, work: async () => [], handBackBorrow };
+      expect(await before()).toEqual(off);
+      expect(read).not.toHaveBeenCalled();
+    });
+    it("1: gives the facts back while the job's DilutionTracker API is paused or its key refused", async () => {
+      const off = await before();
       Object.assign(process.env, KEYS);
-      serverStore = { state: async () => state(NOW - 11 * 60_000), work: async () => [] };
-      expect(await before()).toEqual(off); // no run for over 10 minutes
-      serverStore = null;
-      expect(await before()).toEqual(off); // before the migration
+      serverStore = store(state({ dtPausedUntil: NOW + 60_000 }));
+      expect(await before()).toEqual({ ...off, borrow: [], tickers: [], server: { facts: false, borrow: true, ib: true } });
+    });
+    it("2: gives the IB rows back when IB hasn't answered the job for 15 minutes", async () => {
+      const off = await before();
+      Object.assign(process.env, KEYS);
+      serverStore = store(state({ ibOkAt: NOW - 16 * 60_000 }));
+      expect(await before()).toMatchObject({ tickers: off.tickers, borrow: [], server: { facts: true, borrow: true, ib: false } });
+    });
+    it("3a: never lists a ticker the job wrote down for a TradeZero check today, even after the job stopped", async () => {
+      const off = await before();
+      expect(off.borrow).toEqual([{ ticker: "NEWT" }, { ticker: "SEED" }]);
+      Object.assign(process.env, KEYS);
+      // No run for an hour; NEWT was claimed by a run that died.
+      serverStore = store(state({ lastRunAt: NOW - 3_600_000 }), [claimed("NEWT")]);
+      expect(await before()).toEqual({ ...off, borrow: [{ ticker: "SEED" }], server: { facts: false, borrow: false, ib: false } });
+      expect(handBackBorrow).toHaveBeenCalledWith(DAY, NOW - 10 * 60_000); // 3b: written down as it is handed back
+      // Handed back earlier today, the job running again: still the desktop's, still without NEWT.
+      serverStore = store(state({ borrowDesktopDay: DAY }), [claimed("NEWT")]);
+      expect(await before()).toMatchObject({ borrow: [{ ticker: "SEED" }], server: { facts: true, borrow: false, ib: true } });
+    });
+    it("3a: lists no borrow check at all when the job's list can't be read (as before the migration)", async () => {
+      const off = await before();
+      Object.assign(process.env, KEYS);
+      serverStore = store(state(), null);
+      expect(await before()).toEqual({ ...off, borrow: [], server: { facts: false, borrow: false, ib: false } });
+      serverStore = null; // the real store on a database without the tables
+      expect(await before()).toEqual({ ...off, borrow: [], server: { facts: false, borrow: false, ib: false } });
+    });
+    it("3b: on a day the job didn't take at 4 AM the desktop keeps TradeZero; nothing is written", async () => {
+      const off = await before();
+      Object.assign(process.env, KEYS);
+      serverStore = store(state({ borrowServerDay: "2026-11-05" }));
+      expect(await before()).toMatchObject({ borrow: off.borrow, server: { facts: true, borrow: false, ib: true } });
+      expect(handBackBorrow).not.toHaveBeenCalled();
+    });
+    it("3b: lists nothing for TradeZero if the job came back in the moment of the hand-back", async () => {
+      Object.assign(process.env, KEYS);
+      handBackBorrow.mockResolvedValueOnce(false);
+      serverStore = store(state({ lastRunAt: NOW - 3_600_000 }));
+      expect(await before()).toMatchObject({ borrow: [], server: { borrow: true } });
     });
   });
   it("lists no borrow checks while the borrow table isn't there yet (#373)", async () => {
