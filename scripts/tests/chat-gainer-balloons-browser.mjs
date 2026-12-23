@@ -190,13 +190,60 @@ const choose=async(page,i,key)=>{await page.waitForFunction((s,key)=>!!document.
 const scrub=(page,root,value)=>page.$eval(`${root} [data-balloons-scrubber]`,(input,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,String(value));input.dispatchEvent(new Event('input',{bubbles:true}));},value);
 
 // The whole file takes about 4 minutes here and far longer on a slow runner, so the manifest runs it
-// as three parts, each on a fixture of its own: --part=app (the app on a computer, and location
-// declined), --part=cards (Dual, Quad and Six) and --part=small (no WebGL, phones, no gainers).
-// With no --part, everything runs.
+// in parts, each on a fixture of its own: --part=cards (Dual, Quad and Six), --part=small (no WebGL,
+// phones, no gainers) and the app on a computer in six (#666: as one part it took 10 to 20 minutes on
+// a shared runner, where the picture is drawn in software and every look at the page waits a frame):
+//   --part=app-place    from the Apps section, the day's clock, the weather readout, Change weather by
+//                       typing a place, the clock in that place's time, remembered after a reload;
+//   --part=app-local    Enter picks a match, Use my location, back to New York, full screen, the
+//                       scrubber and the keys (starts from the place app-place checks is remembered);
+//   --part=app-details  a tap, Find a ticker, the details card, the legend, the words on screen;
+//   --part=app-skies    rain, snow and overcast;
+//   --part=app-storms   a storm and fog, then location declined and not available;
+//   --part=app-night    a clear night and a rainy night, then readings with no temperature or zone.
+// Every part opens its own page and makes the state it needs: none relies on what another did.
+// --part=app runs the six app parts in a row. With no --part, everything runs.
 const PART=process.argv.find(a=>a.startsWith('--part='))?.slice(7)??null;
-const runs=part=>!PART||PART===part;
+const runs=part=>!PART||PART===part||(PART==='app'&&part.startsWith('app-'));
+/** The app on a computer, opened at its own address, drawn, with New York's weather read. */
+const appPage=async()=>{
+ const page=await open({viewport:{width:1440,height:900},path:'/chat?page=balloons',composer:false});
+ await drawn(page,SEL.app);
+ await page.waitForSelector(`${SEL.app} [data-balloons-weather]`);
+ return page;
+};
+/** The last check on every page of the app: its WebGL is still there. Then the page is closed. */
+const done=async page=>{assert.equal((await scene(page,SEL.app)).contextLost,false);await page.close();};
+/**
+ * Weather the sky draws: each answer comes back from the faked route on the next read.
+ * #539: weather is drawn as clouds, rain, snow and mist (`drawn`: which of them, by the scene's own
+ * count), never as haze over the balloons: the field's haze stays close to a clear day's (0.0086),
+ * the sun keeps most of its light, and by day a balloon keeps the colour it has under New York's sky.
+ * Answers the check for one sky on this page; the page must be Live under New York's weather.
+ */
+const skyOn=async page=>{
+  // A page just opened: its first sky gets the same time to settle as every sky below.
+  await sleep(2600);
+  const plainColour=await colourOf(page,SEL.app,'CHNA');
+  assert(plainColour>30,`a balloon has colour to keep (${plainColour})`);
+  const sky=async(answer,name,progress,drawn={})=>{
+   page.weatherAnswer=answer;
+   await myLocation(page);
+   await page.waitForFunction((s,c)=>document.querySelector(s)?.dataset.balloonsWeather===c,{},`${SEL.app} [data-balloons-weather]`,answer.condition);
+   if(progress!==undefined)await scrub(page,SEL.app,progress);
+   await sleep(2600);await picture(page,SEL.app,name);
+   const w=(await scene(page,SEL.app)).weather;
+   for(const key of ['cloudShapes','rainStreaks','snowFlakes','mistBanks'])assert.equal(w[key]>0,!!drawn[key],`${name}: ${key} ${drawn[key]?'are drawn':'are not drawn'} (${JSON.stringify(w)})`);
+   assert(w.fogDensity<=0.0103&&w.sunShare>=0.7,`${name}: the balloons are not hazed or dimmed (${JSON.stringify(w)})`);
+   if(progress===undefined){const colour=await colourOf(page,SEL.app,'CHNA');assert(colour>=plainColour*0.85,`${name}: a balloon keeps its colour (${Math.round(colour)} against ${Math.round(plainColour)} under a plain sky)`);}
+   assert.equal(await page.$eval(`${SEL.app} [data-weather-icon]`,e=>e.dataset.weatherIcon),answer.condition+(answer.night?'-night':''));
+   await shot(page,`${name}.png`);
+   await newYork(page);
+  };
+  return sky;
+};
 try{
- if(runs('app')){
+ if(runs('app-place')){
  // ---------- The app on a computer.
  {
   const page=await open({viewport:{width:1440,height:900}});
@@ -279,6 +326,18 @@ try{
   assert.match(await clockIn(page,SEL.app,'CT'),/^8:\d\d AM CT$/,'the clock holds after a reload');
   assert.deepEqual(await axis(page),['3:00 AM','8:30 AM','11:00 AM','3:00 PM','7:00 PM'],'and so does the timeline');
   assert.equal(await page.evaluate(()=>window.__geoAsks),0,'typing a place never asks for the location');
+  await done(page);
+ }
+ }
+ if(runs('app-local')){
+ // ---------- The app with a typed place remembered: Enter, Use my location, full screen, the scrubber, the keys.
+ {
+  // Where app-place leaves off: Austin remembered (the very text app-place checks is stored), and the page loaded again.
+  const page=await open({viewport:{width:1440,height:900},path:'/chat?page=balloons',composer:false});
+  await page.evaluate(()=>localStorage.setItem('rb-balloons-weather-v1','{"local":false,"unit":"F","place":{"id":"tx:austin","name":"Austin","zone":"America/Chicago"}}'));
+  await page.reload();await drawn(page,SEL.app);
+  await page.waitForFunction(s=>document.querySelector(s)?.textContent==='86°FAustin',{},`${SEL.app} [data-balloons-weather]`);
+  const link=`${SEL.app} [data-balloons-weather-change]`;
   // Enter picks the first match.
   await changeWeather(page);
   assert.equal((await typePlace(page,'Portland, Maine'))[0],'Portland, ME');
@@ -336,7 +395,13 @@ try{
   assert.equal(minutes(await clock(page,SEL.app)),minutes(held)-2,'left arrow: back 2 minutes');
   await page.click(`${SEL.app} [data-balloons-live]`);
   await page.waitForFunction(s=>document.querySelector(s)?.dataset.mode==='live',{},SEL.app);
-
+  await done(page);
+ }
+ }
+ if(runs('app-details')){
+ // ---------- The app's details: a tap, Find a ticker, the card, the legend, the words.
+ {
+  const page=await appPage();
   // A tap on a balloon shows its details.
   await page.click(`${SEL.app} [data-balloons-reset]`);await sleep(900);
   await tap(page,SEL.app,'UNKF');
@@ -395,33 +460,47 @@ try{
   // Never where data came from, and no trading words.
   const words=await allWords(page,SEL.app);
   assert.doesNotMatch(words,/source|census|polygon|dilution|weather\.gov|from the gainers|\bbuy|\bsell|pump|America\//i);
-
-  // Weather the sky draws: each answer comes back from the faked route on the next read.
-  // #539: weather is drawn as clouds, rain, snow and mist (`drawn`: which of them, by the scene's own
-  // count), never as haze over the balloons: the field's haze stays close to a clear day's (0.0086),
-  // the sun keeps most of its light, and by day a balloon keeps the colour it has under New York's sky.
-  const plainColour=await colourOf(page,SEL.app,'CHNA');
-  assert(plainColour>30,`a balloon has colour to keep (${plainColour})`);
-  const sky=async(answer,name,progress,drawn={})=>{
-   page.weatherAnswer=answer;
-   await myLocation(page);
-   await page.waitForFunction((s,c)=>document.querySelector(s)?.dataset.balloonsWeather===c,{},`${SEL.app} [data-balloons-weather]`,answer.condition);
-   if(progress!==undefined)await scrub(page,SEL.app,progress);
-   await sleep(2600);await picture(page,SEL.app,name);
-   const w=(await scene(page,SEL.app)).weather;
-   for(const key of ['cloudShapes','rainStreaks','snowFlakes','mistBanks'])assert.equal(w[key]>0,!!drawn[key],`${name}: ${key} ${drawn[key]?'are drawn':'are not drawn'} (${JSON.stringify(w)})`);
-   assert(w.fogDensity<=0.0103&&w.sunShare>=0.7,`${name}: the balloons are not hazed or dimmed (${JSON.stringify(w)})`);
-   if(progress===undefined){const colour=await colourOf(page,SEL.app,'CHNA');assert(colour>=plainColour*0.85,`${name}: a balloon keeps its colour (${Math.round(colour)} against ${Math.round(plainColour)} under a plain sky)`);}
-   assert.equal(await page.$eval(`${SEL.app} [data-weather-icon]`,e=>e.dataset.weatherIcon),answer.condition+(answer.night?'-night':''));
-   await shot(page,`${name}.png`);
-   await newYork(page);
-  };
+  await done(page);
+ }
+ }
+ if(runs('app-skies')){
+ // ---------- Weather the sky draws (skyOn, above): rain, snow, overcast.
+ {
+  const page=await appPage(),sky=await skyOn(page);
   await sky({condition:'rain',cloud:1,tempC:12,night:false,place:'Seattle',local:true},'weather-rain',undefined,{cloudShapes:1,rainStreaks:1});
   await sky({condition:'snow',cloud:1,tempC:-3,night:false,place:'Denver',local:true},'weather-snow',undefined,{cloudShapes:1,snowFlakes:1});
   await sky({condition:'cloudy',cloud:1,tempC:9,night:false,place:'Cleveland',local:true},'weather-overcast',undefined,{cloudShapes:1});
+  await done(page);
+ }
+ }
+ if(runs('app-storms')){
+ // ---------- A storm and fog.
+ {
+  const page=await appPage(),sky=await skyOn(page);
   await sky({condition:'thunder',cloud:1,tempC:21,night:false,place:'Tulsa',local:true},'weather-storm',undefined,{cloudShapes:1,rainStreaks:1});
   await sky({condition:'fog',cloud:0.8,tempC:11,night:false,place:'Eureka',local:true},'weather-fog',undefined,{cloudShapes:1,mistBanks:1});
-  // The two night skies come last: scrubbing to 4:00 AM leaves Live, so everything after them is at night.
+  await done(page);
+ }
+ // ---------- Location declined, and not available: New York, with a line saying so.
+ for(const [geo,line] of [['denied',/Location is turned off for this site/],['unavailable',/isn’t available right now/],['missing',/isn’t available right now/]]){
+  const page=await open({viewport:{width:1280,height:800},geo,path:'/chat?page=balloons',composer:false});
+  await drawn(page,SEL.app);
+  await page.waitForSelector(`${SEL.app} [data-balloons-weather]`);
+  assert.equal(await page.$(`${SEL.app} [data-balloons-weather-local-button]`),null,`${geo}: "Use my location" is only in the panel`);
+  await myLocation(page);
+  await page.waitForSelector(`${SEL.app} [data-balloons-weather-note]`);
+  assert.match(await page.$eval(`${SEL.app} [data-balloons-weather-note]`,e=>e.textContent),line,geo);
+  assert.equal(await page.$eval(`${SEL.app} [data-balloons-weather]`,e=>e.textContent),'68°FNew York',`${geo}: New York's weather stays`);
+  assert(page.weatherAsks.every(a=>!('lat' in a.body)&&a.search===''),`${geo}: no place was sent`);
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('rb-balloons-weather-v1')||'{}').local??false),false,`${geo}: not remembered as local`);
+  await page.close();
+ }
+ }
+ if(runs('app-night')){
+ // ---------- The two night skies, then readings with no temperature and no zone.
+ {
+  const page=await appPage(),sky=await skyOn(page);
+  // Scrubbing to 4:00 AM leaves Live, so everything after the first of these is at night.
   await sky({condition:'clear',cloud:0,tempC:4,night:true,place:'Anchorage',local:true},'weather-clear-night',4);
   await sky({condition:'rain',cloud:1,tempC:8,night:true,place:'Portland',local:true},'weather-rain-night',4,{cloudShapes:1,rainStreaks:1});
   // A reading with no temperature: a dash, never a made-up number. It has no time zone either:
@@ -439,24 +518,8 @@ try{
   await page.waitForFunction(s=>document.querySelector(s)?.textContent.includes('Somewhere'),{},`${SEL.app} [data-balloons-weather]`);
   assert.match(await clockIn(page,SEL.app,'ET'),/^\d{1,2}:\d\d [AP]M ET$/,'an unknown zone stays on New York time');
   // The weather route failing changes nothing on screen.
-  assert.equal((await scene(page,SEL.app)).contextLost,false);
-  await page.close();
+  await done(page);
  }
- // ---------- Location declined, and not available: New York, with a line saying so.
- for(const [geo,line] of [['denied',/Location is turned off for this site/],['unavailable',/isn’t available right now/],['missing',/isn’t available right now/]]){
-  const page=await open({viewport:{width:1280,height:800},geo,path:'/chat?page=balloons',composer:false});
-  await drawn(page,SEL.app);
-  await page.waitForSelector(`${SEL.app} [data-balloons-weather]`);
-  assert.equal(await page.$(`${SEL.app} [data-balloons-weather-local-button]`),null,`${geo}: "Use my location" is only in the panel`);
-  await myLocation(page);
-  await page.waitForSelector(`${SEL.app} [data-balloons-weather-note]`);
-  assert.match(await page.$eval(`${SEL.app} [data-balloons-weather-note]`,e=>e.textContent),line,geo);
-  assert.equal(await page.$eval(`${SEL.app} [data-balloons-weather]`,e=>e.textContent),'68°FNew York',`${geo}: New York's weather stays`);
-  assert(page.weatherAsks.every(a=>!('lat' in a.body)&&a.search===''),`${geo}: no place was sent`);
-  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('rb-balloons-weather-v1')||'{}').local??false),false,`${geo}: not remembered as local`);
-  await page.close();
- }
-
  }
  if(runs('cards')){
  // ---------- Cards: Dual, Quad and Six.
