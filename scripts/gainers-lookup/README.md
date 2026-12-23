@@ -86,6 +86,10 @@ same database functions as `POST /api/chat/gainers/facts`.
     ticker has no row from it (over Node's own sockets, `lib/gainersIbFtp.ts`: a server has no `curl`).
 - **Catching up.** "No catching up" (#472) protects the page limits, so it stays here. The server job
   has no page: it works through every ticker of today that has no answer yet.
+- Outside 4 AM to 8 PM New York time, and whenever the job's state can't be read, `borrow` is empty
+  while the server has its TradeZero key: nobody checks a borrow then.
+- By hand, against the preview database only (never CI; it refuses any other project): `check-store-db.ts`
+  runs the real store's lease, day and claim statements, then removes what it wrote. Usage is at its top.
 - To turn it on: apply the migration, set the keys, set `GAINERS_LOOKUP_ON_SERVER=1`, redeploy. To turn
   it off: unset the switch (this program picks everything up within a poll).
 - Logs: Vercel, lines starting `gainers-lookup:`. Tests (fakes only, no network):

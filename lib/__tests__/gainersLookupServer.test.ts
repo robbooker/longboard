@@ -508,6 +508,12 @@ describe("the hand-over to the desktop program (#664)", () => {
     expect(await parts(store, OPEN, { GAINERS_LOOKUP_ON_SERVER: "1" })).toEqual({ facts: false, borrow: false, ib: true });
     // Outside the job's hours nothing is handed over.
     expect(await parts(store, Date.parse("2026-11-07T01:00:00Z"))).toEqual({ facts: false, borrow: false, ib: false });
+    // ...and with the server's TradeZero key set no borrow check is listed then (a desktop clock a
+    // little ahead can't start on the list just before 4 AM); without the key the desktop's list is whole.
+    for (const at of ["2026-11-06T08:59:59Z", "2026-11-07T01:00:00Z", "2026-11-07T15:00:00Z"]) {
+      expect((await serverHandOver(store, DAY, Date.parse(at), ENV))?.claimed).toBeNull();
+      expect((await serverHandOver(store, DAY, Date.parse(at), { GAINERS_LOOKUP_ON_SERVER: "1", GAINERS_DT_API_KEY: DT_KEY }))?.claimed).toEqual(new Set());
+    }
     // The job stopped running: everything goes back.
     store.peek.lastRunAt = OPEN - SERVER_ALIVE_MS - 1;
     expect(await parts(store)).toEqual({ facts: false, borrow: false, ib: false });
@@ -583,7 +589,6 @@ describe("the hand-over to the desktop program (#664)", () => {
       store.peek.lastRunAt = lastRunAt;
       expect([...((await serverHandOver(store, DAY, OPEN, ENV))?.claimed ?? [])].sort()).toEqual(["CUTT", "DONE"]);
     }
-    expect([...((await serverHandOver(store, DAY, Date.parse("2026-11-07T01:00:00Z"), ENV))?.claimed ?? [])].sort()).toEqual(["CUTT", "DONE"]);
     // The list can't be read: null, and the route then lists no ticker for a borrow check at all.
     store.work = async () => null;
     expect(await serverHandOver(store, DAY, OPEN, ENV)).toMatchObject({ facts: false, borrow: false, ib: false, claimed: null });
@@ -591,6 +596,10 @@ describe("the hand-over to the desktop program (#664)", () => {
       throw new Error("down");
     };
     expect(await serverHandOver(store, DAY, OPEN, ENV)).toMatchObject({ borrow: false, claimed: null });
+    // The same when the state row can't be read: who has TradeZero isn't known.
+    const blind = running();
+    blind.state = (async () => null) as unknown as typeof blind.state;
+    expect(await serverHandOver(blind, DAY, OPEN, ENV)).toMatchObject({ facts: false, borrow: false, ib: false, claimed: null });
   });
   it("3b: when the job stops, TradeZero is handed back once, written down at that moment, for the rest of the day", async () => {
     const w = world({ borrow: ["ABCD", "EFGH"] });

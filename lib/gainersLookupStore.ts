@@ -212,8 +212,8 @@ export type ServerHandOver = ServerLookupParts & {
   gaveUp: Set<string>;
   /**
    * Tickers the job has written down for a TradeZero check today, whatever became of it: never listed
-   * for the desktop program, even when the job has stopped. null: they can't be read, so no ticker is
-   * listed for a borrow check at all.
+   * for the desktop program, even when the job has stopped. null: no ticker is listed for a borrow
+   * check at all (the job's tables can't be read, or it is outside the job's hours).
    */
   claimed: Set<string> | null;
 };
@@ -222,7 +222,7 @@ export type ServerHandOver = ServerLookupParts & {
  * Who does what right now, for GET /api/chat/gainers/facts. null: the switch is off, and the answer is
  * exactly as before #664 (nothing is read). Otherwise each part is true while the server job has it:
  *  * Nothing is the server's outside its hours, when its tables can't be read (the migration isn't
- *    applied), or when no run took the lease for SERVER_ALIVE_MS (the first minutes after 4 AM New York
+ *    applied; no borrow check is listed for anyone then), or when no run took the lease for SERVER_ALIVE_MS (the first minutes after 4 AM New York
  *    time count as alive, so both never start the day at once).
  *  * facts: not while the DilutionTracker API is paused for the job (a refused key, a busy answer): the
  *    desktop program then reads them, API first and the page after, as before.
@@ -244,8 +244,12 @@ export async function serverHandOver(store: LookupStore, day: string, now: numbe
   } catch {
     return none(null);
   }
-  const claimed = work ? new Set(work.filter((w) => w.kind === "borrow").map((w) => w.ticker)) : null;
-  if (!state || !work || !marketHours(now)) return none(claimed);
+  // Either can't be read: who has TradeZero isn't known, so no ticker is listed for a borrow check.
+  if (!state || !work) return none(null);
+  const claimed = new Set(work.filter((w) => w.kind === "borrow").map((w) => w.ticker));
+  // Outside the job's hours nobody checks a borrow. With the server's TradeZero key set the list stays
+  // empty then, so a desktop clock a little ahead of the server's can't start on it just before 4 AM.
+  if (!marketHours(now)) return none(parts.borrow ? null : claimed);
   const fresh = state.lastRunAt !== null && now - state.lastRunAt <= SERVER_ALIVE_MS;
   const starting = dayJustStarted(now, SERVER_ALIVE_MS);
   let borrow = false;

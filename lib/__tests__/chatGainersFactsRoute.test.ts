@@ -309,6 +309,29 @@ describe("/api/chat/gainers/facts", () => {
       serverStore = null; // the real store on a database without the tables
       expect(await before()).toEqual({ ...off, borrow: [], server: { facts: false, borrow: false, ib: false } });
     });
+    it("lists no borrow check at all when the job's state can't be read (who has TradeZero isn't known)", async () => {
+      const off = await before();
+      Object.assign(process.env, KEYS);
+      serverStore = { state: async () => null, work: async () => [claimed("NEWT")], handBackBorrow };
+      expect(await before()).toEqual({ ...off, borrow: [], server: { facts: false, borrow: false, ib: false } });
+      serverStore = { state: async () => Promise.reject(new Error("down")), work: async () => [], handBackBorrow };
+      expect(await before()).toEqual({ ...off, borrow: [], server: { facts: false, borrow: false, ib: false } });
+      expect(handBackBorrow).not.toHaveBeenCalled();
+    });
+    it("lists no borrow check outside the job's hours while the server has its TradeZero key", async () => {
+      const off = await before();
+      Object.assign(process.env, KEYS);
+      serverStore = store(state());
+      vi.setSystemTime(Date.parse("2026-11-06T08:59:59Z")); // a second before 4 AM in New York
+      const early = await before();
+      expect(early.borrow).toEqual([]);
+      expect(early.server).toEqual({ facts: false, borrow: false, ib: false });
+      expect(early.tickers).toEqual(off.tickers); // the other lists are whole, as before
+      expect(early.news).toEqual(off.news);
+      // Without the server's key TradeZero is the desktop's, and its list is whole.
+      delete process.env.GAINERS_TZ_ACCOUNT_ID;
+      expect((await before()).borrow).toEqual(off.borrow);
+    });
     it("3b: on a day the job didn't take at 4 AM the desktop keeps TradeZero; nothing is written", async () => {
       const off = await before();
       Object.assign(process.env, KEYS);

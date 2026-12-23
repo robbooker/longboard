@@ -46,6 +46,10 @@ create table if not exists public.chat_gainers_lookup_state(
  created_at timestamptz not null default now(),
  updated_at timestamptz not null default now()
 );
+-- A table made by this file's first version (before these three columns) gets them here.
+alter table public.chat_gainers_lookup_state add column if not exists ib_ok_at timestamptz;
+alter table public.chat_gainers_lookup_state add column if not exists borrow_server_day date;
+alter table public.chat_gainers_lookup_state add column if not exists borrow_desktop_day date;
 insert into public.chat_gainers_lookup_state(id) values(true) on conflict(id) do nothing;
 alter table public.chat_gainers_lookup_state enable row level security;
 revoke all on public.chat_gainers_lookup_state from public,anon,authenticated,service_role;
