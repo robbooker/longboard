@@ -1,11 +1,11 @@
 // #436 Latest press release under a stock's first Gainers alert: database check on the full migration
 // chain from the mobile fixture (synthetic data). post_chat_gainers_alert_news puts the newest saved
-// DilutionTracker release under the stock's first alert of the Eastern day (the first with 150,000
-// shares or more), once per stock per day: retries, repeated reads, later alerts and calls racing
+// DilutionTracker release under the stock's first alert of the Eastern day (#661: whatever its volume;
+// until then the first with 150,000 shares or more), once per stock per day: retries, repeated reads, later alerts and calls racing
 // each other never post twice (the (day, ticker) key and the one-per-alert key guard it). Nothing is
 // posted with no release, a newest release more than 3 days old, or a first alert more than 30
 // minutes old. Members can't touch the table or the function. Then the rollback and the migration
-// re-applying.
+// re-applying. #661's rollback puts the 150,000-share rule back, and it re-applies.
 // Usage: node scripts/tests/chat-gainers-alert-news-database.mjs
 import assert from 'node:assert/strict';
 import {readFile,writeFile,unlink} from 'node:fs/promises';
@@ -34,13 +34,14 @@ const save=(ticker,items)=>db.query(`select public.save_chat_gainers_news($1::da
 const post=async(ticker,d=day)=>(await one(`select public.post_chat_gainers_alert_news($1::date,$2) r`,[d,ticker])).r;
 const rows=async()=>(await db.query(`select ticker,alert_message_id,item_key,title,source,url from chat_gainers_alert_news order by ticker`)).rows;
 
-// FRSH: a small alert first (under 150,000 shares: not on the Gainers Table), then the alert that
-// put it there, then a later one. The headline goes under the 150,000-share alert.
-const small=await ingest('FRSH',20,'40,000');
-const frsh=await ingest('FRSH',10);
+// FRSH: a small alert first (under 150,000 shares; #661: it is on the Gainers Table from that alert,
+// which is what starts its one news read of the day), then a bigger one, then a later one. The
+// headline goes under the first alert.
+const frsh=await ingest('FRSH',20,'40,000');
+const big=await ingest('FRSH',10);
 await save('FRSH',[item('f2',25,'Freshcorp Announces Clearance'),item('f1',60*24*2,'Older release','GlobeNewswire')]);
-eq(await post('FRSH'),{posted:true,alertMessageId:frsh},'posted under the first 150,000-share alert');
-assert.notEqual(frsh,small);checks++;
+eq(await post('FRSH'),{posted:true,alertMessageId:frsh},'#661: posted under the first alert of the day, small as it was');
+assert.notEqual(frsh,big);checks++;
 eq(await rows(),[{ticker:'FRSH',alert_message_id:frsh,item_key:'dt:f2',title:'Freshcorp Announces Clearance',source:'ACCESS Newswire',url:'https://dilution.news/f2'}],'the newest release');
 // A retry and a repeated read post nothing; a later alert and a newer release don't either.
 eq(await post('FRSH'),{posted:false,reason:'duplicate',alertMessageId:frsh},'a retry');
@@ -72,13 +73,14 @@ eq((await rows()).find(r=>r.ticker==='NOLK'),{ticker:'NOLK',alert_message_id:nol
 // LATE: the first alert is 45 minutes old when the (retried) read arrives.
 await ingest('LATE',45);await save('LATE',[item('l1',5)]);
 eq(await post('LATE'),{posted:false,reason:'too_late'},'first alert more than 30 minutes old');
-// A stock that only had small alerts, a ticker with no alert, another day, a bad ticker.
-await ingest('TINY',5,'90,000');await save('TINY',[item('t1',5)]);
-eq(await post('TINY'),{posted:false,reason:'no_alert'},'never 150,000 shares');
+// A stock that only had small alerts (#661: it gets its headline too), a ticker with no alert,
+// another day, a bad ticker.
+const tiny=await ingest('TINY',5,'90,000');await save('TINY',[item('t1',5)]);
+eq(await post('TINY'),{posted:true,alertMessageId:tiny},'#661: never 150,000 shares, still posted');
 eq(await post('GHST'),{posted:false,reason:'no_alert'},'no alert at all');
 eq((await one(`select public.post_chat_gainers_alert_news(($1::date-1),'FRSH') r`,[day])).r,{posted:false,reason:'no_alert'},'yesterday had no FRSH alert');
 await assert.rejects(post('bad ticker'),/invalid_alert_news/);checks++;
-eq((await rows()).map(r=>r.ticker),['EDGE','FRSH','NOLK'],'only FRSH, EDGE and NOLK got a headline');
+eq((await rows()).map(r=>r.ticker),['EDGE','FRSH','NOLK','TINY'],'only FRSH, EDGE, NOLK and TINY got a headline');
 // The room got no new message: the Gainers room's own guard still refuses anything but alerts.
 eq((await one(`select count(*)::int n from longboard_chat_messages where room_slug='gainers' and bot_slug<>'gainers'`)).n,0,'no extra posts in the room');
 
@@ -90,6 +92,23 @@ await db.exec(`reset role`);
 await db.exec(`set role anon`);
 await assert.rejects(post('FRSH'),/permission denied/);checks++;
 await db.exec(`reset role`);
+
+// #661 rolled back: the headline goes under the first 150,000-share alert again, and a stock with
+// only small alerts gets none. Then #661 again: the first alert.
+const allUp=await readFile(`${root}supabase/migrations/20270128120000_chat_gainers_all_alerts.sql`,'utf8');
+const allDown=await readFile(`${root}supabase/rollbacks/20270128120000_chat_gainers_all_alerts.down.sql`,'utf8');
+const acl=()=>one(`select p.proacl::text acl,p.proconfig::text cfg,p.prosecdef def from pg_proc p where p.oid='public.post_chat_gainers_alert_news(date,text)'::regprocedure`);
+const newAcl=await acl();
+await db.exec(allDown);
+eq(await acl(),newAcl,'#661 rollback: same settings and grants');
+await ingest('OLDR',9,'40,000');const oldr=await ingest('OLDR',4);await save('OLDR',[item('o1',5)]);
+eq(await post('OLDR'),{posted:true,alertMessageId:oldr},'#661 rollback: under the first 150,000-share alert');
+await ingest('OLDT',5,'90,000');await save('OLDT',[item('ot1',5)]);
+eq(await post('OLDT'),{posted:false,reason:'no_alert'},'#661 rollback: never 150,000 shares, no headline');
+await db.exec(allUp+"\n-- again");
+eq(await acl(),newAcl,'#661 re-applies: same settings and grants');
+const oldt=(await one(`select id from longboard_chat_messages where room_slug='gainers' and body like '🚨 OLDT %'`)).id;
+eq(await post('OLDT'),{posted:true,alertMessageId:oldt},'#661 re-applies: under the first alert');
 
 // Rollback, then the migration again.
 await db.exec(down);

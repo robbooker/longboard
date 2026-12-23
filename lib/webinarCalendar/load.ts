@@ -1,5 +1,5 @@
 import { createChatAdminClient } from "@/lib/chatAdmin";
-import { isStageRoom } from "@/lib/chatStageLive";
+import { isWebinarScheduleRoom } from "@/lib/chatStageLive";
 import type { WebinarDateRecord, WebinarSeriesRecord } from "./ics";
 
 export type WebinarScheduleData = {
@@ -108,7 +108,7 @@ export async function loadAllWebinarSchedule(): Promise<
 export async function loadMemberWebinarSchedule(
   allowedRooms: readonly string[],
 ): Promise<{ ok: true; data: WebinarScheduleData } | { ok: false }> {
-  const allowedStageRooms = allowedRooms.filter((room) => isStageRoom(room));
+  const allowedStageRooms = allowedRooms.filter((room) => isWebinarScheduleRoom(room));
   if (allowedStageRooms.length === 0) {
     return { ok: true, data: { series: [], dates: [] } };
   }

@@ -8,6 +8,7 @@ import { stageModeAllowed } from "@/lib/chatStageMode";
 import { stageVideoConfig } from "@/lib/chatStageVideo";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
 import { chatAppsFor } from "@/lib/chatApps.server";
+import { canSeeUpgradeRow } from "@/lib/members/upgrade";
 import { chatLoginPageQuery } from "@/lib/chatLoginPage";
 export const dynamic = "force-dynamic";
 import { CHAT_ROOMS, parseChatRoom } from "@/lib/publicChat";
@@ -81,6 +82,9 @@ export default async function ChatPage({
   const isPopout = params.popout === "1";
   // #454: the Developers link in the sidebar, read alongside the first page (no extra browser request).
   const developerAccess = hasDeveloperAccess(createChatAdminClient(), auth);
+  // The "Upgrade to Inner Circle" row in Apps: yes or no. Started here so its one lookup runs beside
+  // the other reads; anything going wrong hides the row and never breaks the page.
+  const innerCircleUpgrade = Promise.resolve().then(() => canSeeUpgradeRow(auth, createChatAdminClient)).catch(() => false);
   // Admin-only real webinar schedule for the sidebar "Go live" list; never read or sent for members.
   const goLiveSchedule = admin && !isPopout ? loadGoLiveScheduleData() : Promise.resolve(null);
   let bootstrap;
@@ -176,6 +180,7 @@ export default async function ChatPage({
         }
         goLiveSchedule={(await goLiveSchedule) ?? undefined}
         apps={await chatAppsFor(auth)}
+        innerCircleUpgrade={await innerCircleUpgrade}
         developerAccess={await developerAccess}
         key={auth.user.id}
         room={room}

@@ -9,6 +9,7 @@
 //    Reader (#385), nothing else;
 //  - a wrong code is refused; a Longboard member's email is sent to the Longboard sign-in;
 //  - canceling the subscription ends the access at once;
+//  - a chargeback switches off only the disputed purchase, emails the team, and a win restores it;
 //  - the admin page: signed out and non-admins are refused; an admin sees the buyer's purchase and
 //    access, grants an entitlement by hand and revokes one.
 // CHAT_SHOT_DIR saves t384-join.png (confirming), t384-join-code.png and t384-admin.png.
@@ -113,8 +114,8 @@ try {
   await page.waitForSelector('a[data-chat-gainers-table]', { visible: true, timeout: 60000 });
   // Open rows (not the locked ones every member sees for rooms they don't have).
   const open = await page.evaluate(() => { const nav = [...document.querySelectorAll('#chat-room-navigation')].find(e => e.checkVisibility()); return [...nav.querySelectorAll('a:not([data-locked])')].filter(a => a.checkVisibility()).map(a => (a.querySelector('[data-initials]')?.nextElementSibling?.firstChild?.textContent ?? a.textContent).trim()); });
-  // #385/#386/#546: club buyer sees Booker Stock Club (Alerts + Webinars, Recordings), Gainers (Alerts, Gainers Table, News Feed), Free Area (Public Webinar), and Apps (Reader, Gainer Balloons, Superstar Shorts, Crossword, and the club apps Free Willy Indicator and The $5,000 Project; Big Trades is Inner Circle only).
-  assert.deepEqual(open.filter(n => n !== 'Features' && n !== 'FAQ'), ['Alerts + Webinars', 'Recordings', 'Alerts', 'Gainers Table', 'News Feed', 'Public Webinar', 'Reader', 'Gainer Balloons', 'Superstar Shorts', 'Crossword', 'Free Willy Indicator', 'The $5,000 Project'], open.join(' | '));
+  // #385/#386/#546: club buyer sees Booker Stock Club (Alerts + Webinars, Recordings), Gainers (Alerts, Gainers Table, News Feed), Free Area (Public Webinar), and Apps (Reader, Gainer Balloons, Superstar Shorts, Crossword, and the club apps Free Willy Indicator and The $5,000 Project; Big Trades is Inner Circle only), then the Upgrade to Inner Circle link, last, for a club member without it.
+  assert.deepEqual(open.filter(n => n !== 'Features' && n !== 'FAQ'), ['Alerts + Webinars', 'Recordings', 'Alerts', 'Gainers Table', 'News Feed', 'Public Webinar', 'Reader', 'Gainer Balloons', 'Superstar Shorts', 'Crossword', 'Free Willy Indicator', 'The $5,000 Project', 'Upgrade to Inner Circle'], open.join(' | '));
   // #546: Booker Stock Club heading holds club and club-recordings (webinars retired from menus).
   const club = await page.evaluate(() => { const nav = [...document.querySelectorAll('#chat-room-navigation')].find(e => e.checkVisibility()); const text = nav.innerText.replace(/\s+/g, ' ');
     return { headingThenRows: /Booker Stock Club.*Alerts \+ Webinars.*Recordings/.test(text), rooms: [...nav.querySelectorAll('a[href*="room="]:not([data-locked])')].filter(a => a.checkVisibility() && /club/.test(a.href)).map(a => new URL(a.href).searchParams.get('room')) }; });
@@ -159,6 +160,37 @@ try {
     await p.waitForSelector('[data-join-step="longboard"]', { timeout: 20000 });
     assert.match(await visibleText(p), /already have a Rob Booker Chat account/);
     await ctx.close();
+  }
+
+  // 6b. A chargeback (Liz, 12-18): Dana's club purchase is disputed. Only that purchase's access
+  // goes; the Inner Circle she bought separately stays. The team gets an email (outbox), and a win
+  // brings the club back.
+  {
+    const dana = { ...checkout, mode: 'payment', subscription: null, amount_total: 100, customer: 'cus_test_dana', customer_details: { email: 'dana@example.test', name: 'Dana Disputer' } };
+    assert.equal((await deliver(event('checkout.session.completed', { ...dana, id: 'cs_test_d1Dana2Club3Members45', payment_intent: 'pi_test_dana_club' }))).body.outcome, 'granted:paid');
+    assert.equal((await deliver(event('checkout.session.completed', { ...dana, id: 'cs_test_d1DanaUpgrade3Members', amount_total: 9900, payment_intent: 'pi_test_dana_ic' }))).body.outcome, 'granted:paid');
+    const keys = async () => (await sql(`select member_email_entitlements('dana@example.test') k`))[0].k;
+    assert.deepEqual(await keys(), ['bsc-inner-circle', 'club-room', 'gainers', 'reader']);
+    const du = { id: 'du_test_dana1', object: 'dispute', amount: 100, currency: 'usd', charge: 'ch_test_dana', payment_intent: 'pi_test_dana_club', reason: 'fraudulent', status: 'needs_response', created: now(), evidence_details: { due_by: now() + 7 * 86400 } };
+    const opened = event('charge.dispute.created', du);
+    assert.deepEqual((await deliver(opened)).body, { received: true, status: 'processed', outcome: 'dispute_needs_response revoked:disputed' });
+    assert.equal((await deliver(opened)).body.status, 'duplicate', 'a resend does nothing');
+    assert.deepEqual(await keys(), ['bsc-inner-circle'], 'only the disputed purchase is switched off');
+    assert.deepEqual(await sql(`select product_key,dispute_id,dispute_status,dispute_reason,dispute_amount::int amount from member_purchases p join member_people m on m.id=p.person_id where m.email='dana@example.test' order by p.created_at`),
+      [{ product_key: 'booker-stock-club', dispute_id: 'du_test_dana1', dispute_status: 'needs_response', dispute_reason: 'fraudulent', amount: 100 }, { product_key: 'bsc-inner-circle', dispute_id: null, dispute_status: null, dispute_reason: null, amount: null }]);
+    assert.deepEqual(await sql(`select d.dispute_id,d.status,d.inquiry,p.dispute_hold from member_purchase_disputes d join member_purchases p on p.id=d.purchase_id`), [{ dispute_id: 'du_test_dana1', status: 'needs_response', inquiry: false, dispute_hold: 'open' }], 'one dispute row, holding the club purchase');
+    // A renewal-style resend of the checkout never brings it back while the dispute is open.
+    assert.equal((await deliver(event('checkout.session.completed', { ...dana, id: 'cs_test_d1Dana2Club3Members45', payment_intent: 'pi_test_dana_club' }))).body.outcome, 'revoked:disputed');
+    const alerts = () => readFileSync(outbox, 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(m => m.tags?.[0]?.value === 'member-dispute');
+    assert.equal(alerts().length, 1, 'one alert for the opened dispute');
+    assert.deepEqual(alerts()[0].to, ['support@robbooker.com']);
+    assert.equal(alerts()[0].subject, '[TEST] Chargeback opened: Booker Stock Club ($1.00)');
+    for (const part of ['Dana Disputer <dana@example.test>', 'Reason: Fraudulent', 'du_test_dana1', 'Evidence due:', 'Access switched off: Booker Stock Club'])
+      assert(alerts()[0].text.includes(part), `the alert says ${part}`);
+    assert.equal((await deliver(event('charge.dispute.closed', { ...du, status: 'won' }))).body.outcome, 'dispute_won granted:paid');
+    assert.deepEqual(await keys(), ['bsc-inner-circle', 'club-room', 'gainers', 'reader'], 'a win brings the club back');
+    assert.equal(alerts().length, 2);
+    assert.equal(alerts()[1].subject, '[TEST] Chargeback won: Booker Stock Club ($1.00)');
   }
 
   // 7. Admin page: signed out and non-admins are refused.
@@ -210,6 +242,16 @@ try {
     await p.evaluate(() => [...document.querySelectorAll('[role="dialog"] button')].find(b => b.textContent.trim() === 'Remove access')?.click());
     await p.waitForFunction(() => document.querySelector('[data-access-key="gainers"]')?.innerText.includes('Removed by support'), { timeout: 20000 });
     assert.deepEqual(await sql(`select revoked_by from member_entitlements e join member_people p on p.id=e.person_id where p.email='mallory@example.test' and e.entitlement_key='gainers'`), [{ revoked_by: 'admin' }]);
+    // Dana's purchases show the chargeback on the club row only.
+    await p.click('input[aria-label="Search by name or email"]', { clickCount: 3 }); await p.keyboard.press('Backspace');
+    await p.type('input[aria-label="Search by name or email"]', 'dana');
+    await p.waitForFunction(() => document.querySelectorAll('[data-member-result]').length === 1, { timeout: 20000 });
+    await p.click('[data-member-result]');
+    await p.waitForFunction(() => document.querySelector('[data-member-card]')?.innerText.includes('Dana'), { timeout: 20000 });
+    await p.click('details summary');
+    await p.waitForSelector('[data-purchase-dispute]', { timeout: 20000 });
+    assert.deepEqual(await p.$$eval('[data-purchase-dispute]', els => els.map(e => e.textContent.trim())), ['· Disputed (won)']);
+    if (shots) { await sleep(300); await p.screenshot({ path: `${shots}/t384-admin-dispute.png`, fullPage: true }); }
     await ctx.close();
   }
   assert.deepEqual(errors, [], 'no page errors');

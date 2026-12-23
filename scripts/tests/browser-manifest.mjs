@@ -35,6 +35,8 @@ export const PRESETS = {
   },
   scanner: { TRANSLOADIT_KEY: 'test-key', TRANSLOADIT_SECRET: 'test-secret', CHAT_TEST_SCANNER: 'isolated-fixture' },
   openai: { OPENAI_API_KEY: 'test-key' },
+  // #663: the sidebar as members get it (groups start folded); every other test starts with them open.
+  sidebarFolded: { NEXT_PUBLIC_CHAT_SIDEBAR_START: 'folded' },
   cron: { CRON_SECRET: 'synthetic-local-cron' },
   // The typing test answers the page's Ably socket itself; no real Ably is reached.
   ably: { CHAT_ABLY_API_KEY: 'fake.key:secret', CHAT_ABLY_ROLLOUT: 'all' },
@@ -210,7 +212,7 @@ export const TESTS = [
   // It waits out the real 20 seconds after a broadcast stops, once.
   { name: 'chat-webinars-room', env: ['ably', 'livekit'], timeout: 600, weight: 200 },
   // #563: admin-only "Go live" webinar list at the top of the sidebar; LiveKit is a stand-in inside the test.
-  { name: 'chat-go-live-list', env: ['livekit', 'goLiveStudio'], timeout: 360, clock: '09:00' },
+  { name: 'chat-go-live-list', env: ['livekit', 'goLiveStudio', 'sidebarFolded'], timeout: 360, clock: '09:00' },
   // #541: the Rockwell Team rooms (webinar with open chat, announcements with recordings), their own sidebar heading,
   // and the notice in those two rooms only; LiveKit and Ably are stand-ins inside the test. It waits out the real 20 seconds once.
   { name: 'chat-rockwell-rooms', env: ['ably', 'livekit'], timeout: 600, weight: 200 },
@@ -263,15 +265,17 @@ export const TESTS = [
   { name: 'chat-offline-outbox' },
   // A message that could not be sent is never lost: signed out, refused, paused, lost answers (two sign-ins and several reloads).
   { name: 'chat-outbox-keep', timeout: 600 },
-  { name: 'chat-phone-nav' },
+  { name: 'chat-phone-nav', env: ['sidebarFolded'] },
   { name: 'chat-phone-landing' },
   { name: 'chat-phone-notifications', fixture: 'none' },
   { name: 'chat-phone-notify-prompt' },
   // #414: the larger picture view; it uses the profile-picture fixture (uploads, the public bucket).
   { name: 'chat-picture-view', fixture: 'chat-avatars-fixture.mjs' },
   { name: 'chat-pinned-message-jump' },
-  { name: 'chat-pinned-unread' },
+  { name: 'chat-pinned-unread', env: ['sidebarFolded'] },
   { name: 'chat-sidebar-fold' },
+  // #663: groups start folded (a saved choice wins), the current row is marked, each person orders the sections.
+  { name: 'chat-sidebar-arrange', env: ['sidebarFolded'] },
   // #601: clicking an unread room, folded section header, or DM keeps the sidebar's scroll position.
   { name: 'chat-sidebar-scroll-keep' },
   { name: 'chat-column-resize' },
@@ -293,6 +297,8 @@ export const TESTS = [
   { name: 'chat-studio-card', fixture: 'none' },
   // #407: the theme control and Terminal in Quad and Six (cards, headers, DMs).
   { name: 'chat-multiview-theme', fixture: 'none' },
+  // #660: the Unread DMs button and the Direct messages card in Quad, Six and on a phone.
+  { name: 'chat-multiview-dms', fixture: 'none' },
   // #420: themes and colour combinations in Profile settings (its own fixture: chat-look-fixture.mjs).
   { name: 'chat-look', timeout: 360 },
   // #434: the ShortScout rooms follow the theme and colour combination (its own fixture: chat-ss-theme-fixture.mjs).
@@ -310,7 +316,9 @@ export const TESTS = [
   { name: 'chat-reply-notifications' },
   { name: 'chat-toasts' },
   { name: 'chat-reply-on-replies' },
-  { name: 'chat-grouped-actions' },
+  // Its three-message runs are written 10 to 12 minutes back and must fall on one day: started just
+  // after midnight (00:00 to about 00:30 UTC on CI) the day line split the run and the test failed.
+  { name: 'chat-grouped-actions', clock: '12:00' },
   { name: 'chat-reply-path' },
   { name: 'chat-return-message', fixture: 'chat-recordings-fixture.mjs', portEnv: true },
   { name: 'chat-rob-reaction', fixture: 'none' },
@@ -371,7 +379,7 @@ export const TESTS = [
   { name: 'chat-trading-desk-locates', fixture: 'none', timeout: 300 },
   { name: 'chat-typing', env: ['ably'] },
   { name: 'chat-u01-header', db: 54478 },
-  { name: 'chat-unread-dms-button' },
+  { name: 'chat-unread-dms-button', env: ['sidebarFolded'] },
   { name: 'chat-unread-opening', fixture: 'none' },
   // Waits out up to five documented background refresh cycles (30-65 s each); takes 150-260 s on CI.
   { name: 'chat-user-name-updates', timeout: 420 },
@@ -400,7 +408,7 @@ export const TESTS = [
   // #570: webinar attendees (live Watching list for admins on desktop & phone, Who watched after broadcast).
   { name: 'chat-stage-attendees', env: ['ably', 'livekitAttendees'], timeout: 600, weight: 180 },
   // #546: Chat sidebar grouped by product (desktop + phone, member visibility, Short Selling News once, quick switcher).
-  { name: 'chat-sidebar-products' },
+  { name: 'chat-sidebar-products', env: ['sidebarFolded'] },
   // #573: pop-out host panel (two columns, collapsible Watching, Hands up, Polls, Stock on screen, narrow toggle).
   { name: 'chat-host-panel', env: ['ably', 'livekitHostPanel'], timeout: 600, weight: 180 },
   // #574: Member Management page (named managers gate, name/email search, tags, access, live rooms, phone).
@@ -408,7 +416,7 @@ export const TESTS = [
   // #578: Short Selling News reports page (members only: front page, single report, room "All reports" link, access & phone layout).
   { name: 'chat-short-selling-news', timeout: 360 },
   // #580: Connect ShortScout button on locked SS Mastermind sidebar row, /chat/access?product=ss, and hand-given member menu.
-  { name: 'chat-connect-shortscout', timeout: 360 },
+  { name: 'chat-connect-shortscout', env: ['sidebarFolded'], timeout: 360 },
   // #581: Webinar calendar (admin schedule CRUD, member /chat/calendar access filtering, room menu link, public .ics feed & phone layout).
   { name: 'chat-webinar-calendar', timeout: 360 },
   // NEON-589: Owner's one-row Desk Strip dashboard (/chat/desk-strip, /api/chat/desk-strip).

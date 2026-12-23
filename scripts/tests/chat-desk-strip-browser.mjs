@@ -116,7 +116,7 @@ for (let i = 0; i < 14; i++) {
   }
 }
 
-// Seed today's Gainers room alerts (Eastern day) for 6 tickers with volume >= 150,000.
+// Seed today's Gainers room alerts (Eastern day) for 6 tickers.
 const gainersTickers = [
   ['ZQXA', '+114%', '4,850,000', 4 * 60_000],
   ['KLMN', '+80%', '3,120,000', 6 * 60_000],

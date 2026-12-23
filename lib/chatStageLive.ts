@@ -84,6 +84,20 @@ export const newerStageOnScreen = (known: StageOnScreen | null, next: StageOnScr
  * rewritten) plus Booker Stock Club, where webinars are held, (#537) Webinars, the open room for all-member webinars, and (#541) Rockwell Webinar, the Rockwell team's webinar room. Not offered: Gainers (every post there
  * is read as a stock alert), What's New, and the announcement and recording rooms (post-only rooms).
  * The stage routes refuse any other room, the room menu has no "Go live" there, and no status is asked.
+ * Also offered: the private Mgmt chat room ("mgmt"), for test broadcasts nobody else can see. Being on
+ * this list opens nothing by itself: every stage and Studio route also checks that the caller can open
+ * the room (canAccessChatRoom), and for "mgmt" that is the "mgmt-team" grant alone, never the admin
+ * role. Its notices stay in the room (it has no copies), and it has no webinar schedule (see below).
  */
-export const STAGE_ROOMS: readonly string[] = ["main", "shortscout", "social", "developers", "lb-review", "runner-watch", "admins", "ai-insights", "club", "public-webinar", "rockwell", "ic-chat", "ic-webinar"];
+export const STAGE_ROOMS: readonly string[] = ["main", "shortscout", "social", "developers", "lb-review", "runner-watch", "admins", "ai-insights", "club", "public-webinar", "rockwell", "ic-chat", "ic-webinar", "mgmt"];
 export const isStageRoom = (room: unknown): boolean => typeof room === "string" && STAGE_ROOMS.includes(room);
+
+/**
+ * Stage rooms that never have a webinar schedule: the private Mgmt chat room. A schedule is read by
+ * people who cannot open the room (the public calendar file at /calendar/<room>.ics, every admin's
+ * "Go live" list and schedule page, the Helper's facts), so such a room can be gone live in but never
+ * scheduled, and a schedule row naming it is ignored wherever schedules are read.
+ */
+export const UNSCHEDULED_STAGE_ROOMS: readonly string[] = ["mgmt"];
+/** The rooms a webinar can be scheduled in: the stage rooms, except the ones above. */
+export const isWebinarScheduleRoom = (room: unknown): boolean => isStageRoom(room) && !UNSCHEDULED_STAGE_ROOMS.includes(room as string);

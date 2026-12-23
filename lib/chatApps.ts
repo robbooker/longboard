@@ -63,6 +63,19 @@ export const CHAT_APPS = [
   { id: "big-trades", ...CLUB_APP_ROWS["big-trades"] },
 ] as const;
 
+/**
+ * The "Upgrade to Inner Circle" row, last in the sidebar's Apps section. It is a link to the upgrade
+ * page (/chat/upgrade, a page of its own outside the chat frame), not an app: it has no pane or card
+ * and is not in CHAT_APPS. Who sees it is decided on the server by the upgrade page's own rule
+ * (canSeeUpgradeRow, lib/members/upgrade.ts); the browser is only told yes or no. No price here.
+ */
+export const INNER_CIRCLE_UPGRADE_ROW = {
+  id: "inner-circle-upgrade",
+  label: "Upgrade to Inner Circle",
+  initials: "IC",
+  href: "/chat/upgrade?src=app",
+} as const;
+
 export type ChatApp = (typeof CHAT_APPS)[number];
 export type ChatAppId = ChatApp["id"];
 

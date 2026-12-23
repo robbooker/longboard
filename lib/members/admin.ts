@@ -4,6 +4,7 @@ import { shortScoutFromCopy } from "@/lib/chatRequestContext";
 import { memberKeys, normalizeEmail } from "@/lib/memberAccess";
 import { isPaidShortScoutLevel } from "@/lib/shortscoutPolicy";
 import type { MemberEntitlement, MemberPerson, MemberPurchase } from "@/lib/members/types";
+import { disputeLabel } from "@/lib/members/disputes";
 import {
   BOARDROOM_COHORT_TAGS,
   KNOWN_ACCESS_KEYS,
@@ -165,6 +166,8 @@ export type MemberPurchaseRow = {
   canceled: boolean;
   refunded: boolean;
   refundedAmount: number;
+  /** A chargeback on this purchase: open (access off), won (access back), lost (off for good), closed, or a bank inquiry (access kept). */
+  dispute: { status: string; label: "open" | "won" | "lost" | "closed" | "inquiry"; disputedAt: string | null; evidenceDueBy: string | null } | null;
   createdAt: string;
 };
 
@@ -875,6 +878,12 @@ export async function getMemberDetail(db: SupabaseClient, rawMemberKey: string):
     canceled: p.canceled,
     refunded: p.refunded,
     refundedAmount: p.refunded_amount,
+    dispute: (() => {
+      const label = disputeLabel(p);
+      return label && p.dispute_status
+        ? { status: p.dispute_status, label, disputedAt: p.disputed_at ?? null, evidenceDueBy: p.dispute_evidence_due_by ?? null }
+        : null;
+    })(),
     createdAt: p.created_at,
   }));
 

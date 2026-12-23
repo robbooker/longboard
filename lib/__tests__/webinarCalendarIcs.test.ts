@@ -499,7 +499,8 @@ describe("GET /calendar/[file] public feed route", () => {
   });
 
   it("returns 404 for an unknown room, non-stage room, or missing .ics extension", async () => {
-    for (const file of ["not-a-room.ics", "gainers.ics", "webinars.ics", "shortscout", "shortscout.txt"]) {
+    // "mgmt.ics": the private Mgmt chat room is a stage room with no schedule and no public calendar file.
+    for (const file of ["not-a-room.ics", "gainers.ics", "webinars.ics", "mgmt.ics", "shortscout", "shortscout.txt"]) {
       const req = new NextRequest(`https://chat.robbooker.com/calendar/${file}`);
       const res = await getCalendarFeed(req, { params: Promise.resolve({ file }) });
       expect(res.status, file).toBe(404);

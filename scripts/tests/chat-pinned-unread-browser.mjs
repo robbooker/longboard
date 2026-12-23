@@ -23,9 +23,16 @@ try{
  assert.equal((await api(page,'/api/chat/inbox',{action:'accept',target:dm})).status,200);
  assert.equal((await api(page,'/api/chat/activity?why=test',{kind:'dm',id:dm,dmThrough:999999})).status,200);
  for(const target of [{kind:'room',room:'main'},{kind:'room',room:'social'},{kind:'dm',conversationId:dm}])assert.equal((await api(page,'/api/chat/pins',{action:'pin',target})).status,200);
- await refresh(page);await badge(page,'Bob',null);await badge(page,'LB',null);
+ await refresh(page);
+ // #663: this test runs with the real start. Pinned is folded until its heading is clicked: no rows, and
+ // the heading carries the unread total of the pins inside it.
+ const pinFold='#chat-room-navigation [data-sidebar-fold="pinned"]';await page.waitForSelector(pinFold,{visible:true});
+ assert.equal(await page.$eval(pinFold,e=>e.getAttribute('aria-expanded')),'false','Pinned starts folded');assert.equal(await page.$(button('Social')),null,'no pin rows while folded');
  // Realtime arrives through the existing coordinator, with no explicit UI refresh.
- await incomingRoom('social');await badge(page,'Social',1);
+ await incomingRoom('social');
+ await page.waitForFunction(s=>document.querySelector(s)?.querySelector('[data-fold-unread]')?.getAttribute('data-fold-unread')==='1',{timeout:20000},pinFold);
+ await page.click(pinFold);await page.waitForFunction(s=>document.querySelector(s)?.getAttribute('aria-expanded')==='true',{},pinFold);
+ await badge(page,'Bob',null);await badge(page,'LB',null);await badge(page,'Social',1);
  await incomingDm(dm);await badge(page,'Bob',1);
  const accessible=await page.$eval(button('Bob'),node=>document.getElementById(node.getAttribute('aria-describedby'))?.textContent);assert.equal(accessible,'1 unread messages');
  await page.screenshot({path:'/tmp/chat-pinned-unread-desktop.png'});

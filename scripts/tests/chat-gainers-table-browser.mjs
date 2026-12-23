@@ -1,7 +1,7 @@
 // #371 Gainers Table on a computer and a phone, against the fixture on this test's own ports
 // (localhost:3371, database 127.0.0.1:54371). Synthetic alerts and facts only.
 //  - the row sits directly under Gainers and opens a table, not messages;
-//  - one row per stock that alerted today with 150K+ shares (no after-hours, not yesterday),
+//  - one row per stock that alerted today (#661: whatever its volume; not yesterday),
 //    newest alert first; seeded countries show at once, missing facts show "looking up…";
 //  - facts saved through the lookup route fill in without a reload, and a new alert appears on top;
 //  - the minutes count up on their own;
@@ -29,7 +29,7 @@
 //    computer and a phone; a stock that alerts again moves back to the top with its minutes from that
 //    alert; Borrow at TZ shows ".0725" and "1.50"; IB avail is gone; Updated shows when the row's facts
 //    or borrow were last checked (or the alert's time before that), in the viewer's own time zone.
-//    After-hours alerts count (the same 150K rule: LATE's 140K after-hours alert stays out); GONE
+//    After-hours alerts count; GONE
 //    alerts again after hours and is tagged "AH" ("After-hours alert") on a computer and a phone.
 //  - #429: tighter columns: "IB overnight fee" is headed "ON fee" and "Updated" is headed "Time" (in a
 //    phone's details too); a country longer than "China" shows a short form ("British Virgin Islands"
@@ -97,13 +97,11 @@ const etMinutes=(()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US'
 assert(etMinutes>=15,'run by hand, without run-browser-tests.mjs and its 9:00 AM New York clock: at least 15 minutes after midnight in New York');
 
 // Today: AEHL (seeded country China) 52 seconds ago so its minutes tick from 0 to 1 while we watch;
-// NEWT 5 minutes ago; GONE 12 minutes ago; SMAL never reaches 150K; LATE is after hours under 150K;
-// OLDY alerted yesterday.
+// NEWT 5 minutes ago; GONE 12 minutes ago with one small alert (#661: under the old 150,000-share
+// rule it would have been left out; now every stock that alerts is listed); OLDY alerted yesterday.
 await alert('AEHL',600,300000);await alert('AEHL',52,90000);
 await alert('NEWT',300,450000);
-await alert('GONE',720,200000);
-await alert('SMAL',200,149000);
-await alert('LATE',100,140000,'\n🕔 After-Hours');
+await alert('GONE',720,90000);
 await alert('OLDY',36*3600,900000);
 
 const facts=(body,token=TOKEN)=>fetch(`${base}/api/chat/gainers/facts`,{method:body?'POST':'GET',headers:{authorization:`Bearer ${token}`,...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
@@ -111,7 +109,7 @@ const save=async body=>{const r=await facts({notFound:false,country:null,cashUsd
 assert.equal((await facts(null,'x'.repeat(60))).status,401,'wrong token');
 assert.equal((await facts({ticker:'NEWT'},'x'.repeat(60))).status,401,'wrong token can\'t save');
 const needs=await (await facts()).json();
-assert.deepEqual(needs.needs.map(n=>n.ticker),['AEHL','NEWT','GONE'],'the lookup is asked for today\'s 150K stocks, newest first');
+assert.deepEqual(needs.needs.map(n=>n.ticker),['AEHL','NEWT','GONE'],'#661: the lookup is asked for every stock that alerted today (GONE\'s one small alert too), newest first');
 assert.deepEqual(needs.needs[0].fields,['cash','instOwn'],'a seeded country is not looked up again');
 // #466: a lookup that reads the float asks with ?float=1; an older one is never sent round for it.
 {const r=await fetch(`${base}/api/chat/gainers/facts?float=1`,{headers:{authorization:`Bearer ${TOKEN}`}});assert.equal(r.status,200);
@@ -191,7 +189,7 @@ try{
   assert.equal(await page.$('[data-gainers-table] textarea'),null,'a table, not a chat');
   assert.equal(await page.$eval('a[data-chat-gainers-table]',a=>a.getAttribute('aria-current')),'page');
   let table=await rows(page);
-  assert.deepEqual(table.map(r=>r[0]),['AEHL','NEWT','GONE'],'150K stocks today, newest alert first');
+  assert.deepEqual(table.map(r=>r[0]),['AEHL','NEWT','GONE'],'#661: every stock that alerted today (GONE with one small alert too), newest alert first');
   // #412: Updated: the latest of the facts lookup and the borrow check, or the alert before either.
   const updated=()=>page.$$eval('[data-gainers-row] [data-updated]',tds=>Object.fromEntries(tds.map(td=>[td.closest('tr').dataset.gainersRow,{at:td.dataset.updated,text:td.textContent,title:td.title}])));
   {const u=await updated();

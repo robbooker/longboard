@@ -16,7 +16,8 @@ export async function loadCardOptions(
   auth: Extract<ChatAuthResult, { ok: true }>,
 ): Promise<{ ok: true; options: CardOptions } | { ok: false; response: Response }> {
   let conversations: CardOptions["conversations"] = [];
-  if (canUseDirectMessages(auth.access)) {
+  const dms = canUseDirectMessages(auth.access);
+  if (dms) {
     const response = await readInbox(new NextRequest("https://chat.internal/api/chat/inbox"), auth);
     if (!response.ok) return { ok: false, response };
     conversations = (await response.json()).conversations ?? [];
@@ -31,6 +32,8 @@ export async function loadCardOptions(
       apps: await chatAppsFor(auth),
       // #506: a card may show a room's live video only where live video is set up (LiveKit).
       stageVideo: !!stageVideoConfig(),
+      // #660: a card may show the whole Direct messages list, for the members who can use DMs.
+      dms,
     },
   };
 }

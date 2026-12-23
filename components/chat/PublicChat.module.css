@@ -2342,3 +2342,19 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   margin: 6px 18px 10px;
   padding: 12px 14px;
 }
+
+/* #663: one "you are here" mark for every row of the left column on a computer or tablet: the room,
+   page or app on screen and the open DM get the same fill, bold name and accent bar in every theme
+   (the Terminal and Paper themes fill with their own selection colour). A phone's list is its home
+   screen, where nothing is open, so it keeps its plain rows. */
+:is(.page, .themeScope) .shell:not([data-phone="true"]) > .roomTabs > a[aria-current="page"],
+:is(.page, .themeScope) .shell:not([data-phone="true"]) > .roomTabs [data-dm-list] button[aria-current="page"] {
+  background: var(--chat-term-select, var(--chat-palm-soft)); color: var(--chat-text); font-weight: 600;
+  border-color: transparent; box-shadow: inset 3px 0 var(--chat-palm);
+}
+/* #663: the folded Go live heading says when a webinar is due today, or live now. */
+.roomTabs .navHeading .goLiveStatus {
+  flex: 0 0 auto; max-width: none; margin: 0; font: 600 10.5px/1.35 var(--chat-font-ui); letter-spacing: 0; text-transform: none;
+}
+.goLiveStatus[data-status="today"] { background: var(--chat-palm-soft); color: var(--chat-text); }
+.roomTabs .navHeading .goLiveStatus[data-status="live"] { color: #fff; font-weight: 700; }

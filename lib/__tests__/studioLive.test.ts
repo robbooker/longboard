@@ -205,6 +205,45 @@ describe("POST /api/chat/studio/live", () => {
     expect(mocks.syncAttendees).not.toHaveBeenCalled();
   });
 
+  it("the private Mgmt chat room: the owner needs the mgmt-team grant, the switch still decides, and only that room is told", async () => {
+    const ownerId = "55555555-5555-4555-8555-555555555555";
+    vi.stubEnv(CHAT_OWNER_ENV, ownerId);
+    const withGrant = { ...robAuth(ownerId), access: { ...adminAccess, member: ["mgmt-team"] } };
+    const quiet = () => {
+      expect(mocks.getParticipant).not.toHaveBeenCalled();
+      expect(mocks.publish).not.toHaveBeenCalled();
+      expect(mocks.syncNoticeNow).not.toHaveBeenCalled();
+      expect(mocks.syncAttendees).not.toHaveBeenCalled();
+    };
+
+    // Without the grant the owner is refused like anyone else, even with the switch on everywhere.
+    vi.stubEnv(STUDIO_MEMBER_ROOMS_ENV, "all");
+    mocks.auth.mockResolvedValue(robAuth(ownerId));
+    const refused = await POST(postLive({ room: "mgmt", expect: "live" }));
+    expect(refused.status).toBe(404);
+    expect(await refused.json()).toEqual({ error: "not_found" });
+    quiet();
+
+    // With the grant and the switch not listing the room: inert, nothing read, nobody told.
+    vi.stubEnv(STUDIO_MEMBER_ROOMS_ENV, "club, shortscout");
+    mocks.auth.mockResolvedValue(withGrant);
+    const off = await POST(postLive({ room: "mgmt", expect: "live" }));
+    expect(off.status).toBe(200);
+    expect(await off.json()).toEqual({ enabled: false });
+    quiet();
+
+    // With the switch listing the room: the same path as any webinar, and only the room itself is told.
+    vi.stubEnv(STUDIO_MEMBER_ROOMS_ENV, "club, mgmt");
+    mocks.getParticipant.mockResolvedValue({ identity: STUDIO_HOST_IDENTITY, attributes: { live: "1", startedAt: String(Date.now()) } });
+    const on = await POST(postLive({ room: "mgmt", expect: "live" }));
+    expect(on.status).toBe(200);
+    expect(await on.json()).toEqual({ enabled: true, live: true });
+    await settled();
+    expect(mocks.getParticipant).toHaveBeenCalledWith("studio-mgmt", STUDIO_HOST_IDENTITY);
+    expect(mocks.publish.mock.calls).toEqual([["mgmt", { kind: "changed", topics: ["stage"] }]]);
+    expect(mocks.syncNoticeNow.mock.calls.map((call) => call[0])).toEqual(["mgmt"]);
+  });
+
   it("reads LiveKit truth (ignoring body), publishes once per state change, chains notice + attendee sync, and sweeps watchers on end", async () => {
     const ownerId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     vi.stubEnv(CHAT_OWNER_ENV, ownerId);

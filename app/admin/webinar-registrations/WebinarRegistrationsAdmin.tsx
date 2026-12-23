@@ -9,7 +9,7 @@ import {
   type WebinarGroupStats,
 } from "@/lib/webinar/adminStats";
 import type { WebinarEmailMetricRow, WebinarEmailMetrics, WebinarFollowupLimits, WebinarPersonWatchStats } from "@/lib/webinar/emailMetrics";
-import { computeWebinarSalesRates, formatSalesDollars, formatSalesPercent, formatSalesPerDollars } from "@/lib/webinar/sales";
+import { clubBuyersNote, computeWebinarSalesRates, formatSalesDollars, formatSalesPercent, formatSalesPerDollars } from "@/lib/webinar/sales";
 import { ChartGrid, EmailPerformance, FunnelChart, HeroTiles, RetentionChart, SalesOverTime, SignupsByDay, SignupsBySource, type HeroTile } from "./WebinarCharts";
 import styles from "./WebinarRegistrationsAdmin.module.css";
 
@@ -472,7 +472,7 @@ export default function WebinarRegistrationsAdmin({
         ["Clicked to bought", formatSalesPercent(salesRates.boughtOfClicked)],
         ["Bought, of everyone registered", formatSalesPercent(salesRates.boughtOfRegistered)],
         ["Bought, of everyone who watched", formatSalesPercent(salesRates.boughtOfWatched)],
-        ["Added the $99 Inner Circle, of club buyers", formatSalesPercent(salesRates.innerCircleOfClub)],
+        ["Added the $99 Inner Circle, of unique club buyers", formatSalesPercent(salesRates.innerCircleOfClub)],
       ]
     : [];
 
@@ -481,8 +481,19 @@ export default function WebinarRegistrationsAdmin({
         ["Per registrant", formatSalesPerDollars(salesRates.centsPerRegistrant)],
         ["Per viewer", formatSalesPerDollars(salesRates.centsPerViewer)],
         ["Per person who reached the offer", formatSalesPerDollars(salesRates.centsPerReachedOffer)],
-        ["Per buyer (average order)", formatSalesPerDollars(salesRates.centsPerBuyer)],
+        ["Per unique club buyer", formatSalesPerDollars(salesRates.centsPerBuyer)],
         ["Per email sent", formatSalesPerDollars(salesRates.centsPerEmailSent)],
+      ]
+    : [];
+
+  const buyersNote = data.sales ? clubBuyersNote(data.sales.club, salesRates?.buyersNotRegistered ?? 0) : [];
+
+  const innerCircleSourceLines: [string, string, { count: number; cents: number }][] = data.sales
+    ? [
+        ["checkout", "With the club at checkout", data.sales.innerCircle.bySource.checkout],
+        ["email", "From the welcome email", data.sales.innerCircle.bySource.email],
+        ["app", "From inside the app", data.sales.innerCircle.bySource.app],
+        ...(data.sales.innerCircle.bySource.other.count > 0 ? [["other", "Other", data.sales.innerCircle.bySource.other] as [string, string, { count: number; cents: number }]] : []),
       ]
     : [];
 
@@ -607,25 +618,36 @@ export default function WebinarRegistrationsAdmin({
             <div className={styles.salesGrid}>
               <div className={styles.statTile} data-testid="sales-club">
                 <div className={styles.statLabel}>$1 Booker Stock Club</div>
-                <div className={styles.statValue}>{data.sales.club.count.toLocaleString("en-US")}</div>
-                <div className={styles.statSub}>{formatSalesDollars(data.sales.club.cents)}</div>
+                <div className={styles.clubTrio}>
+                  <div data-testid="club-payments">
+                    <div className={styles.statValue}>{data.sales.club.count.toLocaleString("en-US")}</div>
+                    <div className={styles.statSub}>Total payments</div>
+                  </div>
+                  <div data-testid="club-buyers">
+                    <div className={styles.statValue}>{data.sales.club.buyers.toLocaleString("en-US")}</div>
+                    <div className={styles.statSub}>Unique buyers</div>
+                  </div>
+                  <div data-testid="club-new-members">
+                    <div className={styles.statValue}>{data.sales.club.newMembers.toLocaleString("en-US")}</div>
+                    <div className={styles.statSub}>New members</div>
+                  </div>
+                </div>
+                <div className={styles.statSub}>{formatSalesDollars(data.sales.club.cents)} from all payments</div>
               </div>
               <div className={styles.statTile} data-testid="sales-inner-circle">
                 <div className={styles.statLabel}>$99 Inner Circle</div>
                 <div className={styles.statValue}>{data.sales.innerCircle.count.toLocaleString("en-US")}</div>
                 <div className={styles.statSub}>{formatSalesDollars(data.sales.innerCircle.cents)}</div>
-                <div className={styles.statSub}>
-                  {data.sales.innerCircle.withClub.toLocaleString("en-US")} with the club at checkout,{" "}
-                  {data.sales.innerCircle.later.toLocaleString("en-US")} on their own later
-                </div>
-                {data.sales.innerCircle.later > 0 && (
-                  <div className={styles.statSub} data-testid="inner-circle-later-from">
-                    Later: {data.sales.innerCircle.laterFrom.email.toLocaleString("en-US")} from the welcome email,{" "}
-                    {data.sales.innerCircle.laterFrom.app.toLocaleString("en-US")} from the app
-                    {data.sales.innerCircle.laterFrom.other > 0 &&
-                      `, ${data.sales.innerCircle.laterFrom.other.toLocaleString("en-US")} other`}
-                  </div>
-                )}
+                <dl className={styles.ratesList} data-testid="inner-circle-by-source">
+                  {innerCircleSourceLines.map(([key, label, part]) => (
+                    <div key={key} className={styles.ratesRow}>
+                      <dt>{label}</dt>
+                      <dd>
+                        {part.count.toLocaleString("en-US")} · {formatSalesDollars(part.cents)}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
               </div>
               <div className={styles.statTile} data-testid="sales-total">
                 <div className={styles.statLabel}>Total</div>
@@ -661,11 +683,9 @@ export default function WebinarRegistrationsAdmin({
                 </div>
               </div>
             )}
-            {salesRates && salesRates.buyersNotRegistered > 0 && (
+            {buyersNote.length > 0 && (
               <p className={styles.hiddenNote} data-testid="buyers-note">
-                {totals.bought.toLocaleString("en-US")} of the {data.sales.club.count.toLocaleString("en-US")} club
-                buyers registered for the briefing. Total sales and the revenue figures also include buyers who did
-                not register; the bought percentages count registrants only.
+                {buyersNote.join(" ")}
               </p>
             )}
           </section>

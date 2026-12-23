@@ -69,7 +69,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PRODUCT_FOLDS = new Set(['lb', 'ss', 'ic', 'club', 'rockwell', 'options', 'gainers', 'community', 'free', 'admin']);
 
 // Read the visible product groups (headings + rows in exact DOM order) plus non-room sections.
-const readSidebar = (page) =>
+// #663: this test runs with the real start, where groups are folded until opened. Reading the list notes
+// which headings were folded (startFolded), opens them, then reads every row as before.
+const readSidebar = async (page) => {
+  const foldedNow = () =>
+    page.evaluate(() => {
+      const nav = [...document.querySelectorAll('#chat-room-navigation')].find((e) => e.checkVisibility());
+      return [...(nav?.querySelectorAll('[data-sidebar-fold][aria-expanded="false"]') ?? [])].filter((e) => e.checkVisibility()).map((e) => e.getAttribute('data-sidebar-fold'));
+    });
+  const startFolded = await foldedNow();
+  // One heading at a time, as a person would; a click made before the page has finished starting up is repeated.
+  for (let tries = 0, left = startFolded; left.length; left = await foldedNow()) {
+    assert(tries++ < 80, `headings still folded: ${left}`);
+    await page.evaluate((fold) => {
+      const nav = [...document.querySelectorAll('#chat-room-navigation')].find((e) => e.checkVisibility());
+      nav?.querySelector(`[data-sidebar-fold="${fold}"][aria-expanded="false"]`)?.click();
+    }, left[0]);
+    await sleep(150);
+  }
+  const data = await readSidebarRows(page);
+  return data && { ...data, startFolded };
+};
+const readSidebarRows = (page) =>
   page.evaluate(() => {
     const nav = [...document.querySelectorAll('#chat-room-navigation')].find((e) => e.checkVisibility());
     if (!nav) return null;
@@ -342,6 +363,10 @@ try {
     await sleep(400);
 
     const data = await readSidebar(page);
+    // #663: every group but the one holding the room on screen (LB) started folded.
+    for (const fold of ['ss', 'ic', 'club', 'rockwell', 'options', 'gainers', 'community', 'free', 'admin', 'apps', 'dms'])
+      assert(data.startFolded.includes(fold), `admin desktop: ${fold} starts folded (${data.startFolded})`);
+    assert(!data.startFolded.includes('lb'), 'admin desktop: LB starts open, it holds the room on screen');
     assert.equal(data.overflow, false, 'admin desktop: no horizontal overflow');
     const groups = extractProductGroups(data.items);
     assert.deepEqual(groups, EXPECTED_ADMIN_GROUPS, 'admin desktop: exact 10 product groups & rows in order (none locked)');

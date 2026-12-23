@@ -63,6 +63,7 @@ export default function GoLiveNav({
   studioMemberRooms,
   allowedRooms,
   schedule,
+  onShown,
 }: {
   memberId: string | null | undefined;
   stageVideo: boolean;
@@ -74,6 +75,8 @@ export default function GoLiveNav({
   allowedRooms?: readonly ChatRoom[];
   /** Server-loaded real webinar schedule; undefined falls back to WEBINAR_SCHEDULE. */
   schedule?: GoLiveScheduleInput;
+  /** #663: told whether the list draws anything (no webinars: nothing), for the Arrange panel. */
+  onShown?: (shown: boolean) => void;
 }) {
   const { folded, setFolded } = useSidebarFolds(memberId);
   const isFolded = folded.has("golive");
@@ -84,6 +87,20 @@ export default function GoLiveNav({
 
   const items = useMemo(() => resolveGoLiveWebinars(schedule, clockNow), [schedule, clockNow]);
   const roomsKey = useMemo(() => items.map((item) => item.slug).join(","), [items]);
+  // #663: folded (the start for everyone now), only today's webinars are checked, so the heading can
+  // say one is live without asking about every room. Open, every row is checked as before.
+  const todayKey = useMemo(
+    () =>
+      items
+        .filter((item) => item.today)
+        .map((item) => item.slug)
+        .join(","),
+    [items],
+  );
+  const checkKey = isFolded ? todayKey : roomsKey;
+  const checkedKeyRef = useRef(checkKey);
+  const shown = items.length > 0;
+  useEffect(() => onShown?.(shown), [onShown, shown]);
 
   useEffect(() => {
     const onVisible = () => {
@@ -96,8 +113,11 @@ export default function GoLiveNav({
   }, []);
 
   useEffect(() => {
-    if (!stageVideo || isFolded || !roomsKey) return;
-    const slugs = roomsKey.split(",") as ChatRoom[];
+    if (!stageVideo || !checkKey) return;
+    // A different set of rooms (the list was opened or folded): what was read before does not cover it.
+    if (checkedKeyRef.current !== checkKey) checkedAtRef.current = 0;
+    checkedKeyRef.current = checkKey;
+    const slugs = checkKey.split(",") as ChatRoom[];
     const roomSet = new Set<string>(slugs);
     const batches: ChatRoom[][] = [];
     for (let i = 0; i < slugs.length; i += STATUS_BATCH_SIZE) {
@@ -117,10 +137,13 @@ export default function GoLiveNav({
       checkedAtRef.current = Date.now();
       Promise.all(
         batches.map((batch) =>
-          fetch(`/api/chat/stage/status?rooms=${encodeURIComponent(batch.join(","))}${fresh ? "&fresh=1" : ""}`, {
-            cache: "no-store",
-            signal: controller.signal,
-          })
+          fetch(
+            `/api/chat/stage/status?rooms=${encodeURIComponent(batch.join(","))}${fresh ? "&fresh=1" : ""}`,
+            {
+              cache: "no-store",
+              signal: controller.signal,
+            },
+          )
             .then((response) => (response.ok ? response.json() : null))
             .catch(() => null),
         ),
@@ -145,7 +168,8 @@ export default function GoLiveNav({
             }
           }
           if (anyValid) {
-            setStates(mergedStates);
+            // Folded, only some rooms were asked about: keep what is known about the others.
+            setStates((known) => ({ ...known, ...mergedStates }));
             setStudioLive(mergedStudio);
           }
         })
@@ -187,9 +211,13 @@ export default function GoLiveNav({
       window.removeEventListener(CHAT_STAGE_EVENT, onSignal);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [stageVideo, isFolded, roomsKey]);
+  }, [stageVideo, checkKey]);
 
   if (items.length === 0) return null;
+  // #663: what a folded heading says: a webinar due today is live, or there is one today.
+  const today = items.filter((item) => item.today);
+  const liveToday =
+    stageVideo && today.some((item) => studioLive.has(item.slug) || states?.[item.slug] === "live");
 
   return (
     <>
@@ -199,7 +227,17 @@ export default function GoLiveNav({
           label="Go live"
           folded={isFolded}
           onToggle={(value) => setFolded("golive", value)}
-        />
+        >
+          {isFolded && today.length > 0 && (
+            <span
+              className={styles.goLiveStatus}
+              data-status={liveToday ? "live" : "today"}
+              data-golive-folded={liveToday ? "live" : "today"}
+            >
+              {liveToday ? "Live" : "Today"}
+            </span>
+          )}
+        </FoldHeading>
       </div>
       {!isFolded &&
         items.map((item, index) => {
@@ -207,7 +245,9 @@ export default function GoLiveNav({
           const when = item.when;
           const studio = webinarGoesLiveInStudio(item.slug, { studioHost, allowedRooms, studioMemberRooms });
           const rawMark =
-            stageVideo && states ? webinarStatusMark(studioLive.has(item.slug) ? "live" : states[item.slug]) : null;
+            stageVideo && states
+              ? webinarStatusMark(studioLive.has(item.slug) ? "live" : states[item.slug])
+              : null;
           // The Studio needs no stream key, so a StreamYard "set up" note would mislead the owner.
           const mark = studio && rawMark?.kind === "setup" ? null : rawMark;
           return (

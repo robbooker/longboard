@@ -38,6 +38,9 @@ try{
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await page.screenshot({path:'/tmp/phone-nav-list.png'});
 
+ // The Calendar of Events row arrives with the page list and moves the rows under it down one place: a tap
+ // aimed just before that landed on the LB heading and folded it. Wait for the row before aiming.
+ await page.waitForSelector(`${nav} a[href^="/chat?page=calendar"]`,{visible:true});
  // 2. Open LB: back chevron, centered title with the online count, one info button; no Latest or Search.
  await tap(`${nav} a[href="/chat?room=main"]`);await conversationShows();
  const header=await page.$eval(`${room} header`,h=>({title:h.querySelector('h1').parentElement.textContent/* #453: not the Unread DMs button's number */,buttons:[...h.querySelectorAll('button')].map(b=>b.getAttribute('aria-label')||b.textContent.trim())}));
@@ -81,6 +84,11 @@ try{
 
  // 4. Another room and back again: LB's draft survives the room switch.
  await tap(back);await listShows();
+ // #663: this test runs with the real start (groups folded). LB is open because its room is the one
+ // on screen; Community is folded until its heading is tapped.
+ assert.equal(await page.$eval(`${nav} [data-sidebar-fold="lb"]`,e=>e.getAttribute('aria-expanded')),'true','LB is open: it holds the room on screen');
+ assert.equal(await page.$(`${nav} a[href="/chat?room=social"]`),null,'Community starts folded on the phone list');
+ await tap(`${nav} [data-sidebar-fold="community"]`);
  await tap(`${nav} a[href="/chat?room=social"]`);await page.waitForSelector('textarea[aria-label="Message Social"]',{visible:true});await conversationShows();
  assert.equal(new URL(page.url()).searchParams.get('room'),'social','room URLs are unchanged');
  await tap(back);await listShows();
@@ -122,6 +130,9 @@ try{
  await listShows();
 
  // 8. A DM from the list: same header and back.
+ // #663: Direct messages starts folded too; its heading opens the list.
+ assert.equal(await page.$eval(`${nav} [data-sidebar-fold="dms"]`,e=>e.getAttribute('aria-expanded')),'false','Direct messages starts folded');
+ await tap(`${nav} [data-sidebar-fold="dms"]`);
  await page.waitForFunction(n=>[...document.querySelectorAll(`${n} aside[aria-label="Private conversations"] button`)].some(b=>b.textContent.includes('Bob')),{},nav);
  await page.evaluate(n=>[...document.querySelectorAll(`${n} aside[aria-label="Private conversations"] button`)].find(b=>b.textContent.includes('Bob')).click(),nav);
  await page.waitForSelector('section[aria-label="Private conversation"]',{visible:true});await conversationShows();

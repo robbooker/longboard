@@ -1,5 +1,37 @@
 import type { DirectMessage } from "./chatDirectMessages";
 export type DmSnapshot = { messages: DirectMessage[]; hasMore: boolean; draft: string; scrollTop: number };
+/**
+ * A read of one conversation answered "signed out" (401), "not allowed" (403) or "not there" (404)
+ * in the chat's own words: this member may not see it now, so nothing kept from it may stay on
+ * screen or in the cache. Everything else is a failed load and the rows and draft stay:
+ * - offline, busy, a server error;
+ * - a 401/403/404 that is not the chat's own answer (appError false: a firewall, proxy or
+ *   mid-deploy page);
+ * - "message_not_found": one message is gone (the unread marker on open, say), not the conversation.
+ */
+export const dmReadRefused = (status: number | null | undefined, appError = true, error = "") =>
+  appError && error !== "message_not_found" && (status === 401 || status === 403 || status === 404);
+/**
+ * Which answer about a conversation is newer. Each read takes a number when it starts; a refusal
+ * that started before the latest good read of the same conversation is out of date and is ignored,
+ * so a slow "not allowed" cannot wipe what a later read was allowed to show.
+ */
+export class DmReadOrder {
+  private clock = 0;
+  private good = new Map<string, number>();
+  start() {
+    return ++this.clock;
+  }
+  answered(id: string, started: number) {
+    if ((this.good.get(id) ?? 0) < started) this.good.set(id, started);
+  }
+  outdated(id: string, started: number) {
+    return (this.good.get(id) ?? 0) > started;
+  }
+  reset() {
+    this.good.clear();
+  }
+}
 /** Private, component-owned LRU. Reads never extend the five-minute freshness lease. */
 export class ChatDmCache {
   private owner: string;
