@@ -594,6 +594,15 @@ describe("NEON-595 DB-aggregate shaping helpers & loader isolation", () => {
     ]);
   });
 
+  it("leaves the private Mgmt chat room's broadcasts out of the webinar totals every admin reads", () => {
+    const rows = shapeDbWebinarTotals([
+      { room_slug: "mgmt", sessions: "3", viewers: "2", avg_minutes: "12" },
+      { room_slug: "club", sessions: "1", viewers: "5", avg_minutes: "30" },
+    ]);
+    expect(rows).toEqual([{ slug: "club", label: "Booker Stock Club", sessions: 1, viewers: 5, avgMinutes: 30 }]);
+    expect(shapeDbWebinarTotals([{ room_slug: "mgmt", sessions: "1", viewers: "1", avg_minutes: "5" }])).toEqual([]);
+  });
+
   it("queries 7d and 30d independently in Postgres and isolates a failed/timed-out section cleanly", async () => {
     const { loadChatUsageAdmin } = await import("@/lib/chatUsageAdmin");
     const calls: Array<{ fn: string; params: Record<string, unknown> }> = [];
