@@ -222,8 +222,12 @@ const done=async page=>{assert.equal((await scene(page,SEL.app)).contextLost,fal
  * Answers the check for one sky on this page; the page must be Live under New York's weather.
  */
 const skyOn=async page=>{
-  // A page just opened: its first sky gets the same time to settle as every sky below.
-  await sleep(2600);
+  // A page just opened is still easing from a plain sky to New York's, a little each frame (a frame
+  // counts for at most a tenth of a second, and a shared runner draws under one a second). The colour
+  // to keep is the one under New York's settled sky, so wait for the frames, not for the clock.
+  const from=(await scene(page,SEL.app)).frames;
+  await sleep(3500);
+  await page.waitForFunction((s,n)=>document.querySelector(s).__balloons.scene().frames>=n,{timeout:180000},SEL.app,from+30);
   const plainColour=await colourOf(page,SEL.app,'CHNA');
   assert(plainColour>30,`a balloon has colour to keep (${plainColour})`);
   const sky=async(answer,name,progress,drawn={})=>{
