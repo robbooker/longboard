@@ -1,0 +1,366 @@
+import { afterAll, describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { checkAreaWalls, formatMap, formatReport } from "../../scripts/area-walls/check.mjs";
+import { browserTestsFor, testAreas, unitTestsFor } from "../../scripts/area-walls/test-area.mjs";
+import { matcher } from "../../scripts/desk-wall/graph.mjs";
+import { TESTS } from "../../scripts/tests/browser-manifest.mjs";
+
+// The chat area walls (scripts/area-walls/check.mjs), tried on small made-up repos the way
+// deskWall.test.ts does: a folder per case in a temp folder, each with a few files and its own
+// area file. The last tests run the real areas against this repo.
+
+type Files = Record<string, string>;
+type Problem = { rule: string; area: string | null; title: string; lines: string[]; fix: string };
+type Entry = Record<string, unknown>;
+type Area = { id: string; name: string; files: string[]; public: Entry[]; allowed: Entry[] };
+
+const made: string[] = [];
+afterAll(() => made.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
+const TSCONFIG = JSON.stringify({ compilerOptions: { moduleResolution: "bundler", module: "esnext", jsx: "preserve", paths: { "@/*": ["./*"] } } });
+
+/** The clean fixture: four small areas, each with a public file, and one old crossing on a list. */
+const CLEAN: Files = {
+  "tsconfig.json": TSCONFIG,
+  "lib/shared.ts": `export const shared = 1;\n`,
+  "components/chat/Shell.tsx": [
+    `import { GAINERS } from "@/lib/chatGainersFacts";`,
+    `import { CLUB } from "@/lib/stockClub";`,
+    `import type { Dm } from "@/lib/chatDirectMessages";`,
+    `import { isTvHost } from "@/lib/tv/host";`,
+    `const Inbox = () => import("./DirectInbox");`,
+    `export const shell = [GAINERS, CLUB, isTvHost, Inbox] as unknown as Dm[];`,
+    ``,
+  ].join("\n"),
+  "lib/chatGainersFacts.ts": `import { shared } from "./shared";\nexport const GAINERS = shared;\n`,
+  "lib/chatGainersQuotes.ts": `import { GAINERS } from "./chatGainersFacts";\nexport const quotes = () => GAINERS;\n`,
+  "lib/stockClub.ts": `import { GAINERS } from "@/lib/chatGainersFacts";\nexport const CLUB = GAINERS;\n`,
+  "lib/stockClubServer.ts": `import { CLUB } from "./stockClub";\nimport { quotes } from "./chatGainersQuotes";\nexport const tick = () => [CLUB, quotes()];\n`,
+  "lib/chatDirectMessages.ts": `export type Dm = { id: string };\n`,
+  "lib/chatDmCache.ts": `import type { Dm } from "./chatDirectMessages";\nexport const cache: Dm[] = [];\n`,
+  "components/chat/DirectInbox.tsx": `import { cache } from "@/lib/chatDmCache";\nexport default () => cache;\n`,
+  "lib/tv/host.ts": `export const isTvHost = () => false;\n`,
+  "lib/tv/episodes.ts": `export const episodes = [];\n`,
+};
+
+const CONFIG = {
+  scan: ["app", "components", "content", "lib", "scripts", "types"],
+  ignore: ["**/__tests__/**"],
+  areas: [
+    {
+      id: "gainers",
+      name: "Gainers",
+      files: ["lib/chatGainers**", "components/chat/ChatGainers**", "app/api/chat/gainers/**"],
+      public: [{ file: "lib/chatGainersFacts.ts", offers: "Shapes and labels." }],
+      allowed: [{ from: "lib/stockClubServer.ts", mayImport: ["lib/chatGainersQuotes.ts"], reason: "The club reads prices. To untangle: a shared quotes file." }],
+    },
+    { id: "club", name: "Booker Stock Club", files: ["lib/stockClub**", "components/chat/StockClub**"], public: [{ file: "lib/stockClub.ts", offers: "The club's names." }], allowed: [] },
+    {
+      id: "dms",
+      name: "DMs",
+      files: ["lib/chatDirectMessages**", "lib/chatDm**", "components/chat/Direct**"],
+      public: [
+        { file: "lib/chatDirectMessages.ts", offers: "The shape of a DM." },
+        { file: "components/chat/DirectInbox.tsx", offers: "The inbox page.", onlyFrom: ["components/chat/Shell.tsx"] },
+      ],
+      allowed: [],
+    },
+    { id: "tv", name: "TV", files: ["lib/tv/**", "app/tv/**", "components/tv/**"], public: [{ file: "lib/tv/host.ts", offers: "Is this the TV site?" }], allowed: [] },
+  ] as Area[],
+};
+
+function fixture(changes: Files = {}): string {
+  const root = mkdtempSync(join(tmpdir(), "area-walls-"));
+  made.push(root);
+  for (const [file, text] of Object.entries({ ...CLEAN, ...changes })) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text);
+  }
+  return root;
+}
+
+/** The fixture's areas, with one area's lists changed. */
+function withArea(id: string, change: Partial<Area>) {
+  return { ...CONFIG, areas: CONFIG.areas.map((area) => (area.id === id ? { ...area, ...change } : area)) };
+}
+
+function run(changes: Files = {}, config: typeof CONFIG = CONFIG) {
+  const result = checkAreaWalls({ root: fixture(changes), config });
+  return { ...result, problems: result.problems as Problem[], text: formatReport(result) };
+}
+
+describe("area walls: clean case", () => {
+  it("passes when every crossing uses a public file or is on an allowed list", () => {
+    const result = run();
+    expect(result.problems).toEqual([]);
+    expect(result.ok).toBe(true);
+    expect(result.stats).toMatchObject({ areas: 4, areaFiles: 9, allowed: 1 });
+    expect(result.text).toMatch(/^Chat area walls: OK\. 4 areas/);
+    expect(result.areas.map((area: { id: string; files: string[] }) => `${area.id}:${area.files.length}`)).toEqual(["gainers:2", "club:2", "dms:3", "tv:2"]);
+  });
+
+  it("leaves test files out, and lets files inside one area import each other", () => {
+    const result = run({
+      "lib/__tests__/quotes.test.ts": `import { quotes } from "@/lib/chatGainersQuotes";\nquotes();\n`,
+      "lib/tv/hero.ts": `import { episodes } from "./episodes";\nexport const hero = episodes[0];\n`,
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  it("lets every area use shared code and npm packages freely", () => {
+    const result = run({ "lib/tv/episodes.ts": `import { z } from "zod";\nimport { shared } from "@/lib/shared";\nexport const episodes = [z, shared];\n` });
+    expect(result.ok).toBe(true);
+  });
+
+  it("prints the map of each area: its files, public files with who uses them, and allowed crossings", () => {
+    const text = formatMap(run());
+    expect(text).toContain("Gainers (gainers): 2 files");
+    expect(text).toContain("lib/chatGainersFacts.ts: Shapes and labels.");
+    expect(text).toContain("used by components/chat/Shell.tsx, lib/stockClub.ts");
+    expect(text).toContain("lib/stockClubServer.ts > lib/chatGainersQuotes.ts: The club reads prices.");
+  });
+});
+
+describe("a new import into an area's inner files fails, in every area", () => {
+  const cases: Array<[string, string, string, string, string, string]> = [
+    ["Gainers", "lib/toasts.ts", "@/lib/chatGainersQuotes", "lib/chatGainersQuotes.ts", "lib/chatGainersFacts.ts", "gainers"],
+    ["Booker Stock Club", "lib/toasts.ts", "@/lib/stockClubServer", "lib/stockClubServer.ts", "lib/stockClub.ts", "club"],
+    ["DMs", "lib/toasts.ts", "@/lib/chatDmCache", "lib/chatDmCache.ts", "lib/chatDirectMessages.ts", "dms"],
+    ["TV", "lib/toasts.ts", "@/lib/tv/episodes", "lib/tv/episodes.ts", "lib/tv/host.ts", "tv"],
+  ];
+  for (const [name, from, spec, target, front, id] of cases) {
+    it(`${name}: names the file, the area and what to do instead`, () => {
+      const result = run({ [from]: `import * as inner from "${spec}";\nexport const t = inner;\n` });
+      expect(result.ok).toBe(false);
+      expect(result.problems.map((p) => `${p.rule}:${p.area}`)).toEqual([`crossing:${id}`]);
+      expect(result.problems[0].title).toBe(`A file outside ${name} reaches into it.`);
+      expect(result.text).toContain(`${from}:1 imports ${target} (import).`);
+      expect(result.text).toContain(`${target} is inside the ${name} area and is not one of its public files.`);
+      expect(result.text).toContain(`How to fix: Use what ${name} already offers through its public files (${front}`);
+      expect(result.text).toContain(`"allowed" for "${id}" in scripts/area-walls/areas.json`);
+    });
+  }
+
+  it("says which area the importing file belongs to when one area reaches into another", () => {
+    const result = run({ "lib/tv/episodes.ts": `import { tick } from "@/lib/stockClubServer";\nexport const episodes = [tick];\n` });
+    expect(result.problems.map((p) => p.title)).toEqual(["A TV file reaches into Booker Stock Club."]);
+    expect(result.text).toContain("A later change inside Booker Stock Club could then break TV without anyone noticing.");
+  });
+
+  it("an allowed crossing covers only its own file and target", () => {
+    const result = run({ "lib/stockClub.ts": `import { GAINERS } from "@/lib/chatGainersFacts";\nimport { quotes } from "./chatGainersQuotes";\nexport const CLUB = [GAINERS, quotes];\n` });
+    expect(result.problems.map((p) => p.rule)).toEqual(["crossing"]);
+    expect(result.text).toContain("lib/stockClub.ts:2 imports lib/chatGainersQuotes.ts (import).");
+  });
+
+  it("sees a re-export, a type-only import and a literal dynamic import", () => {
+    const result = run({
+      "lib/index.ts": `export * from "./chatDmCache";\n`,
+      "lib/types.ts": `import type { cache } from "@/lib/chatDmCache";\nexport type T = typeof cache;\n`,
+      "components/Page.tsx": `export const load = () => import("@/lib/chatDmCache");\n`,
+    });
+    expect(result.problems.map((p) => p.rule)).toEqual(["crossing", "crossing", "crossing"]);
+    expect(result.text).toContain("lib/index.ts:1 imports lib/chatDmCache.ts (re-export).");
+    expect(result.text).toContain("lib/types.ts:1 imports lib/chatDmCache.ts (import, type only).");
+    expect(result.text).toContain("components/Page.tsx:1 imports lib/chatDmCache.ts (dynamic import).");
+  });
+
+  it("a public file named for certain importers is closed to everyone else", () => {
+    const result = run({ "components/chat/Other.tsx": `export const open = () => import("./DirectInbox");\n` });
+    expect(result.problems.map((p) => p.rule)).toEqual(["crossing"]);
+    expect(result.text).toContain("components/chat/DirectInbox.tsx is a public file of DMs, but only for: components/chat/Shell.tsx.");
+    expect(result.problems[0].fix).toContain("(lib/chatDirectMessages.ts)");
+  });
+});
+
+describe("new files are guarded from the day they are added", () => {
+  it("a new file with an area's name prefix, of any type, is inside the wall", () => {
+    const result = run({
+      "lib/chatGainersNewThing.mjs": `export const thing = 1;\n`,
+      "lib/toasts.ts": `import { thing } from "./chatGainersNewThing.mjs";\nexport const t = thing;\n`,
+    });
+    expect(result.problems.map((p) => `${p.rule}:${p.area}`)).toEqual(["crossing:gainers"]);
+    expect(result.areas[0].files).toContain("lib/chatGainersNewThing.mjs");
+  });
+
+  it("a new file in a new folder under an area's folder is inside the wall", () => {
+    const result = run({
+      "app/tv/series/[slug]/data.ts": `export const data = 1;\n`,
+      "app/home/page.tsx": `import { data } from "../tv/series/[slug]/data";\nexport default () => data;\n`,
+    });
+    expect(result.problems.map((p) => `${p.rule}:${p.area}`)).toEqual(["crossing:tv"]);
+    expect(result.text).toContain("app/home/page.tsx:1 imports app/tv/series/[slug]/data.ts (import).");
+  });
+
+  it("a new area file may not reach into another area either", () => {
+    const result = run({ "app/api/chat/gainers/new/route.ts": `import { cache } from "@/lib/chatDmCache";\nexport const GET = () => cache;\n` });
+    expect(result.problems.map((p) => p.title)).toEqual(["A Gainers file reaches into DMs."]);
+  });
+});
+
+describe("content and types are read too", () => {
+  it("a file there cannot be used to pass an area's inner file along", () => {
+    const result = run({
+      "content/offerCopy.ts": `export { cache } from "@/lib/chatDmCache";\n`,
+      "types/index.ts": `export type { episodes } from "../lib/tv/episodes";\n`,
+    });
+    expect(result.problems.map((p) => `${p.rule}:${p.area}`)).toEqual(["crossing:dms", "crossing:tv"]);
+    expect(result.text).toContain("content/offerCopy.ts:1 imports lib/chatDmCache.ts (re-export).");
+    expect(result.text).toContain("types/index.ts:1 imports lib/tv/episodes.ts (re-export, type only).");
+  });
+});
+
+describe("the lists cannot rot", () => {
+  it("fails on an allowed crossing that is no longer used", () => {
+    const result = run({ "lib/stockClubServer.ts": `import { CLUB } from "./stockClub";\nexport const tick = () => [CLUB];\n` });
+    expect(result.problems.map((p) => `${p.rule}:${p.area}`)).toEqual(["stale:gainers"]);
+    expect(result.text).toContain("lib/stockClubServer.ts no longer imports lib/chatGainersQuotes.ts.");
+    expect(result.text).toContain('remove it from "allowed" for "gainers"');
+  });
+
+  it("fails on an allowed crossing whose file has since become public", () => {
+    const config = withArea("gainers", { public: [...CONFIG.areas[0].public, { file: "lib/chatGainersQuotes.ts", offers: "Prices." }] });
+    const result = run({}, config);
+    expect(result.problems.map((p) => p.rule)).toEqual(["stale"]);
+    expect(result.text).toContain("lib/chatGainersQuotes.ts is a public file of Gainers, so lib/stockClubServer.ts needs no permission to import it.");
+  });
+
+  it("fails on a public file nobody outside uses any more, so the public surface stays small", () => {
+    const result = run({ "components/chat/Shell.tsx": CLEAN["components/chat/Shell.tsx"].replace(`import { isTvHost } from "@/lib/tv/host";`, `const isTvHost = 0;`) });
+    expect(result.problems.map((p) => `${p.rule}:${p.area}`)).toEqual(["stale:tv"]);
+    expect(result.text).toContain("Nothing outside TV imports lib/tv/host.ts any more.");
+  });
+
+  it("fails on a named importer that no longer imports its public file", () => {
+    const named = (onlyFrom: string[]) => withArea("dms", { public: [CONFIG.areas[2].public[0], { file: "components/chat/DirectInbox.tsx", offers: "The inbox page.", onlyFrom }] });
+    const result = run({}, named(["components/chat/Shell.tsx", "components/chat/Quad.tsx"]));
+    expect(result.problems.map((p) => `${p.rule}:${p.area}`)).toEqual(["stale:dms"]);
+    expect(result.problems[0].title).toBe("A public file names an importer that no longer uses it.");
+    expect(result.text).toContain("components/chat/Quad.tsx no longer imports components/chat/DirectInbox.tsx.");
+    expect(result.text).toContain('Good news: remove it from "onlyFrom" of components/chat/DirectInbox.tsx');
+    // A pattern is in use while any file it matches still imports the public file.
+    expect(run({}, named(["components/chat/S*.tsx"])).ok).toBe(true);
+  });
+
+  it("fails on a public file that is gone or sits outside its area", () => {
+    const gone = run({}, withArea("tv", { public: [...CONFIG.areas[3].public, { file: "lib/tv/gone.ts", offers: "Nothing." }] }));
+    expect(gone.problems.map((p) => p.rule)).toEqual(["stale"]);
+    expect(gone.text).toContain("lib/tv/gone.ts is listed as a public file of TV, but no such file exists.");
+    const outside = run({}, withArea("tv", { public: [...CONFIG.areas[3].public, { file: "lib/shared.ts", offers: "Nothing." }] }));
+    expect(outside.text).toContain("lib/shared.ts is listed as a public file of TV, but it is not one of TV's files.");
+  });
+});
+
+describe("imports the check cannot follow, and the area file itself", () => {
+  it("fails on a computed import in an area file, and leaves one outside every area alone", () => {
+    const inside = run({ "lib/tv/episodes.ts": `export const episodes = (name: string) => import(name);\n` });
+    expect(inside.problems.map((p) => `${p.rule}:${p.area}`)).toEqual(["unfollowable:tv"]);
+    expect(inside.text).toContain("lib/tv/episodes.ts:1 builds its import path while running (dynamic import).");
+    expect(run({ "lib/shared.ts": `export const shared = (name: string) => import(name);\n` }).ok).toBe(true);
+  });
+
+  it("fails on an area import that points at no file", () => {
+    const result = run({ "lib/chatDmCache.ts": `import { gone } from "./chatDmGone";\nexport const cache = [gone];\n` });
+    expect(result.problems.map((p) => p.rule)).toEqual(["unfollowable"]);
+    expect(result.text).toContain('imports "./chatDmGone", which points at no file');
+  });
+
+  it("every allowed crossing needs a reason, and every public file a line on what it offers", () => {
+    const config = withArea("gainers", {
+      public: [{ file: "lib/chatGainersFacts.ts", offers: "" }],
+      allowed: [{ from: "lib/stockClubServer.ts", mayImport: ["lib/chatGainersQuotes.ts"] }],
+    });
+    const result = run({}, config);
+    expect(result.problems.map((p) => p.rule)).toEqual(["config", "config"]);
+    expect(result.text).toContain('"offers" is missing');
+    expect(result.text).toContain('"reason" is missing');
+  });
+
+  it("fails when one file would belong to two areas", () => {
+    const result = run({}, withArea("club", { files: ["lib/stockClub**", "lib/tv/episodes.ts"] }));
+    expect(result.problems.map((p) => p.title)).toEqual(["A file belongs to two areas."]);
+    expect(result.text).toContain("lib/tv/episodes.ts matches the file lists of Booker Stock Club and TV.");
+  });
+});
+
+// Reading the whole repo takes a few seconds on a CI runner (see deskWall.test.ts).
+describe("the real repo", { timeout: 30_000 }, () => {
+  const root = process.cwd();
+  const config = JSON.parse(readFileSync(resolve(root, "scripts/area-walls/areas.json"), "utf8"));
+  const deskRules = JSON.parse(readFileSync(resolve(root, "scripts/desk-wall/rules.json"), "utf8"));
+
+  it("reads content and types as well as the app's code", () => {
+    for (const folder of ["app", "components", "content", "lib", "scripts", "types", "middleware.ts"]) expect(config.scan).toContain(folder);
+  });
+
+  it("passes its own walls, quickly", () => {
+    const result = checkAreaWalls({ root, config });
+    expect(formatReport(result)).toMatch(/^Chat area walls: OK\./);
+    expect(result.stats.ms).toBeLessThan(10_000);
+  });
+
+  it("has the four areas, each with files, public files and a reason on every allowed crossing", () => {
+    const result = checkAreaWalls({ root, config });
+    expect(result.areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv"]);
+    for (const area of result.areas) {
+      expect(area.files.length, area.id).toBeGreaterThanOrEqual(15);
+      expect(area.public.length, area.id).toBeGreaterThanOrEqual(2);
+      for (const entry of area.allowed) expect(entry.reason, JSON.stringify(entry)).toBeTruthy();
+    }
+  });
+
+  it("no area file is also a Trading Desk file: the desk keeps its own, stricter wall", () => {
+    const isDesk = matcher(deskRules.deskFiles);
+    const result = checkAreaWalls({ root, config });
+    expect(result.areas.flatMap((area: { files: string[] }) => area.files).filter(isDesk)).toEqual([]);
+  });
+
+  it("the guide lists every allowed crossing under 'To untangle later'", () => {
+    const guide = readFileSync(resolve(root, "docs/chat-area-walls.md"), "utf8");
+    const later = guide.slice(guide.indexOf("## To untangle later"));
+    const result = checkAreaWalls({ root, config });
+    const missing = result.areas.flatMap((area: { allowed: Array<{ from: string; target: string }> }) => area.allowed).filter((entry: { from: string; target: string }) => !later.includes(`\`${entry.from}\``) || !later.includes(`\`${entry.target}\``));
+    expect(missing).toEqual([]);
+  });
+
+  it("the script exits 1 with a plain explanation on a broken wall, and 0 on a clean one", () => {
+    const script = resolve(root, "scripts/area-walls/check.mjs");
+    const withConfig = (changes: Files) => fixture({ "scripts/area-walls/areas.json": JSON.stringify(CONFIG), ...changes });
+    const clean = spawnSync(process.execPath, [script, withConfig({})], { encoding: "utf8" });
+    expect(clean.status, clean.stderr).toBe(0);
+    expect(clean.stdout).toMatch(/^Chat area walls: OK\./);
+    const broken = spawnSync(process.execPath, [script, withConfig({ "lib/toasts.ts": `import { cache } from "@/lib/chatDmCache";\nexport const t = cache;\n` })], { encoding: "utf8" });
+    expect(broken.status).toBe(1);
+    expect(broken.stderr).toContain("Chat area walls: 1 problem.");
+    expect(broken.stderr).toContain("A file outside DMs reaches into it.");
+    expect(broken.stderr).toContain("How to fix:");
+  });
+});
+
+describe("tests by area (npm run test:area)", { timeout: 30_000 }, () => {
+  const root = process.cwd();
+  const areas = testAreas(root);
+
+  it("knows the four areas and the Trading Desk", () => {
+    expect(areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "desk"]);
+  });
+
+  it("finds an area's unit tests by what they import", () => {
+    const of = (id: string): string[] => unitTestsFor(root, areas.find((area: { id: string }) => area.id === id));
+    expect(of("tv")).toContain("lib/__tests__/tvHost.test.ts");
+    expect(of("desk")).toContain("lib/__tests__/deskWall.test.ts");
+    for (const area of areas) expect(of(area.id).length, area.id).toBeGreaterThan(0);
+    expect(of("tv")).not.toContain("lib/__tests__/deskWall.test.ts");
+  });
+
+  it("every area tag in the browser test list names a real area, and every area has browser tests", () => {
+    const ids = new Set(areas.map((area: { id: string }) => area.id));
+    const tags = (TESTS as Array<{ name: string; area?: string | string[] }>).flatMap((test) => [test.area ?? []].flat().map((area) => [test.name, area]));
+    expect(tags.filter(([, area]) => !ids.has(area))).toEqual([]);
+    for (const id of ids) expect(browserTestsFor(TESTS, id).run.length, id).toBeGreaterThan(0);
+    expect(browserTestsFor(TESTS, "tv").run).toEqual(["chat-tv-home", "chat-video-picks"]);
+  });
+});

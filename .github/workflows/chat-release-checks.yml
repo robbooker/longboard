@@ -22,6 +22,10 @@ jobs:
       # file that is not on its list, or a desk route would load Ably, LiveKit, Stripe, an AI
       # client, web push or child processes. Rules and exceptions: scripts/desk-wall/rules.json.
       - run: node scripts/desk-wall/check.mjs
+      # The chat area walls (Gainers, Booker Stock Club, DMs, TV): fails when a file outside an
+      # area imports anything but that area's public files, or when a listed crossing is no longer
+      # used. Areas, public files and allowed crossings: scripts/area-walls/areas.json.
+      - run: node scripts/area-walls/check.mjs
       - run: npm test
       - run: npx tsc --noEmit
       - run: npm run build

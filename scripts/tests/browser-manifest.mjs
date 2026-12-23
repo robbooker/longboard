@@ -12,6 +12,8 @@
 //   weight   seconds on CI, used to balance shards until browser-weights.json has a measured time for the test
 //            (update-browser-weights.mjs writes that file); with neither, the median test.
 //   timeout  seconds before the test is stopped (default 240).
+//   area     metadata only: which chat area the test belongs to ('gainers', 'club', 'dms', 'tv' or 'desk'; see
+//            docs/chat-area-walls.md). `npm run test:area -- <area>` lists them. It changes nothing about what runs.
 //   variant/args  run the same test file again with these arguments, reported as <name>:<variant>.
 //   sharedEnv     extra environment for both the fixture and the test.
 //   clock    'HH:MM': the fixture, the Next server, the test and every page it opens start at the next
@@ -117,23 +119,23 @@ export const TESTS = [
   { name: 'chat-bootstrap', retired: 'A benchmark comparing two production builds (before/after), not a pass/fail check of one build.' },
   { name: 'chat-clipboard', fixture: 'none' },
   // #457: chat admins post in Booker Stock Club; members stay read-only.
-  { name: 'chat-club-admin-posts', timeout: 300 },
+  { name: 'chat-club-admin-posts', area: 'club', timeout: 300 },
   { name: 'chat-ai-insights', timeout: 300 },
   { name: 'chat-delete-replies' },
   { name: 'chat-device-store' },
-  { name: 'chat-dm-alignment', env: ['attachments'] },
-  { name: 'chat-dm-copy' },
-  { name: 'chat-dm-directory' },
-  { name: 'chat-dm-header' },
-  { name: 'chat-dm-media', env: ['attachments'] },
-  { name: 'chat-dm-html', env: ['attachments'] },
-  { name: 'chat-dm-message-actions' },
-  { name: 'chat-dm-open-reads' },
-  { name: 'chat-dm-previews' },
-  { name: 'chat-dm-send-focus' },
-  { name: 'chat-dm-sidebar' },
-  { name: 'chat-dm-sound' },
-  { name: 'chat-dm-spacing' },
+  { name: 'chat-dm-alignment', area: 'dms', env: ['attachments'] },
+  { name: 'chat-dm-copy', area: 'dms' },
+  { name: 'chat-dm-directory', area: 'dms' },
+  { name: 'chat-dm-header', area: 'dms' },
+  { name: 'chat-dm-media', area: 'dms', env: ['attachments'] },
+  { name: 'chat-dm-html', area: 'dms', env: ['attachments'] },
+  { name: 'chat-dm-message-actions', area: 'dms' },
+  { name: 'chat-dm-open-reads', area: 'dms' },
+  { name: 'chat-dm-previews', area: 'dms' },
+  { name: 'chat-dm-send-focus', area: 'dms' },
+  { name: 'chat-dm-sidebar', area: 'dms' },
+  { name: 'chat-dm-sound', area: 'dms' },
+  { name: 'chat-dm-spacing', area: 'dms' },
   { name: 'chat-early-typing' },
   { name: 'chat-edit-approved' },
   { name: 'chat-enter-replies' },
@@ -148,7 +150,7 @@ export const TESTS = [
   { name: 'chat-features-link' },
   { name: 'chat-pages' },
   // #529 Booker Tube: chat-video-picks-preload.mjs answers YouTube's feeds; the daily job runs with the synthetic cron secret.
-  { name: 'chat-video-picks', env: ['cron'], timeout: 480 },
+  { name: 'chat-video-picks', area: 'tv', env: ['cron'], timeout: 480 },
   // #441: the address bar follows the page on screen (?page=<name>), with Back between pages and rooms.
   { name: 'chat-page-urls', timeout: 360 },
   { name: 'chat-page-link-saves' },
@@ -160,12 +162,12 @@ export const TESTS = [
   { name: 'chat-feature-notice-banner' },
   { name: 'chat-feature-priority' },
   { name: 'chat-feature-priority-notice' },
-  { name: 'chat-gainers', fixture: 'none' },
+  { name: 'chat-gainers', area: 'gainers', fixture: 'none' },
   // #419: every Gainers alert shows its own small time and date; other rooms keep their grouping.
-  { name: 'chat-gainers-alert-time', clock: '09:00' },
+  { name: 'chat-gainers-alert-time', area: 'gainers', clock: '09:00' },
   // #436: the latest press release under a stock's first alert, posted through the lookup route.
   // #499: at 9:00 AM New York on a weekday, so its alerts always fall in today's Eastern day.
-  { name: 'chat-gainers-alert-news', env: ['gainersLookup'], clock: '09:00' },
+  { name: 'chat-gainers-alert-news', area: 'gainers', env: ['gainersLookup'], clock: '09:00' },
   { name: 'chat-members-join', env: ['members'], timeout: 360 },
   // #545: Rockwell Team email-code door; reuses the members preload (fake Resend, no email sent).
   { name: 'chat-rockwell-door', preload: 'chat-members-join-preload.mjs', env: ['members'], timeout: 360 },
@@ -175,22 +177,22 @@ export const TESTS = [
   // #550: IC Short Sellers rooms (ic-chat, ic-webinar, ic-announcements, short-selling-news) and closed door (/join/ic); fake Resend, no email sent.
   { name: 'chat-ic-rooms', preload: 'chat-members-join-preload.mjs', env: ['members'], timeout: 360 },
   // #597: IC-only members also get Gainers (room, Table, Balloons) and the Reader; fake Polygon (chat-gainer-balloons-preload.mjs).
-  { name: 'chat-ic-gainers-reader', preload: 'chat-gainer-balloons-preload.mjs', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
+  { name: 'chat-ic-gainers-reader', area: 'gainers', preload: 'chat-gainer-balloons-preload.mjs', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
   // #390: the welcome email and one-tap sign-in; the same fake Stripe and Resend as chat-members-join.
   // #640: 10 AM Eastern so the access reminders' cron is outside its 9 PM to 8 AM quiet hours.
   { name: 'chat-members-welcome', preload: 'chat-members-join-preload.mjs', env: ['members', 'cron', 'accessReminders'], timeout: 360, clock: '10:00' },
-  { name: 'chat-gainers-table', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
+  { name: 'chat-gainers-table', area: 'gainers', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
   // #476: the heading as one slim "About this table" bar; reuses the Gainers Table's fake Polygon.
   // #528: Gainer Balloons (the app and the Dual, Quad and Six card), with a fake Polygon (chat-gainer-balloons-preload.mjs).
   // Three parts of one file (--part), each with its own fixture, so no one run is long on a slow runner.
-  { name: 'chat-gainer-balloons', variant: 'app', args: ['--part=app'], env: ['gainersLookup', 'polygon'], timeout: 1500, clock: '09:00' },
-  { name: 'chat-gainer-balloons', variant: 'cards', args: ['--part=cards'], env: ['gainersLookup', 'polygon'], timeout: 1500, clock: '09:00' },
-  { name: 'chat-gainer-balloons', variant: 'small', args: ['--part=small'], env: ['gainersLookup', 'polygon'], timeout: 1500, clock: '09:00' },
-  { name: 'chat-gainers-heading', preload: 'chat-gainers-table-preload.mjs', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
+  { name: 'chat-gainer-balloons', area: 'gainers', variant: 'app', args: ['--part=app'], env: ['gainersLookup', 'polygon'], timeout: 1500, clock: '09:00' },
+  { name: 'chat-gainer-balloons', area: 'gainers', variant: 'cards', args: ['--part=cards'], env: ['gainersLookup', 'polygon'], timeout: 1500, clock: '09:00' },
+  { name: 'chat-gainer-balloons', area: 'gainers', variant: 'small', args: ['--part=small'], env: ['gainersLookup', 'polygon'], timeout: 1500, clock: '09:00' },
+  { name: 'chat-gainers-heading', area: 'gainers', preload: 'chat-gainers-table-preload.mjs', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
   // #458: the overseas marker beside a "US" block, from a fake Short Check (chat-gainers-nexus-preload.mjs).
-  { name: 'chat-gainers-nexus', env: ['gainersLookup', 'polygon', 'shortCheck'], timeout: 300, clock: '09:00' },
+  { name: 'chat-gainers-nexus', area: 'gainers', env: ['gainersLookup', 'polygon', 'shortCheck'], timeout: 300, clock: '09:00' },
   // #386: Booker Stock Club; chat-stock-club-preload.mjs answers Polygon (synthetic).
-  { name: 'chat-stock-club', env: ['cron', 'gainersLookup', 'polygon', 'stockClub'], timeout: 360, clock: '09:00' },
+  { name: 'chat-stock-club', area: 'club', env: ['cron', 'gainersLookup', 'polygon', 'stockClub'], timeout: 360, clock: '09:00' },
   // #378: the Terminal theme on a room, the Gainers Table and the FAQ; reuses the Gainers Table's fake Polygon.
   { name: 'chat-terminal-theme', preload: 'chat-gainers-table-preload.mjs', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
   // #501: stage mode (admin-only preview); its stock panel reads the Gainers Table through the same fake Polygon.
@@ -207,7 +209,7 @@ export const TESTS = [
   // #524: webinar notices (Booker Stock Club, the recording on the ended notice); LiveKit is a stand-in inside the test.
   { name: 'chat-stage-notice', env: ['livekit'], timeout: 420, weight: 150 },
   // #562: members chat in Booker Stock Club while a webinar is live there (its own stand-in LiveKit, as above).
-  { name: 'chat-club-live-chat', env: ['livekit'], timeout: 300 },
+  { name: 'chat-club-live-chat', area: 'club', env: ['livekit'], timeout: 300 },
   // #537: the Webinars room, its notice in every room and its recordings room; LiveKit and Ably are stand-ins inside the test.
   // It waits out the real 20 seconds after a broadcast stops, once.
   { name: 'chat-webinars-room', env: ['ably', 'livekit'], timeout: 600, weight: 200 },
@@ -298,7 +300,7 @@ export const TESTS = [
   // #407: the theme control and Terminal in Quad and Six (cards, headers, DMs).
   { name: 'chat-multiview-theme', fixture: 'none' },
   // #660: the Unread DMs button and the Direct messages card in Quad, Six and on a phone.
-  { name: 'chat-multiview-dms', fixture: 'none' },
+  { name: 'chat-multiview-dms', area: 'dms', fixture: 'none' },
   // #420: themes and colour combinations in Profile settings (its own fixture: chat-look-fixture.mjs).
   { name: 'chat-look', timeout: 360 },
   // #434: the ShortScout rooms follow the theme and colour combination (its own fixture: chat-ss-theme-fixture.mjs).
@@ -335,11 +337,11 @@ export const TESTS = [
   // #496: no Postgres room watch while Ably is live; hidden tabs drop their channels.
   { name: 'chat-room-watch', env: ['ably'] },
   { name: 'chat-room-unread' },
-  { name: 'chat-s03-dm', fixture: 'chat-s03-fixture.mjs', env: ['attachments'] },
-  { name: 'chat-s03-dm-intro', fixture: 'chat-s03-fixture.mjs' },
+  { name: 'chat-s03-dm', area: 'dms', fixture: 'chat-s03-fixture.mjs', env: ['attachments'] },
+  { name: 'chat-s03-dm-intro', area: 'dms', fixture: 'chat-s03-fixture.mjs' },
   { name: 'chat-s03-reply', fixture: 'chat-s03-fixture.mjs' },
-  { name: 'chat-s04-dm', fixture: 'chat-s04-fixture.mjs' },
-  { name: 'chat-s04-dm-identity', fixture: 'chat-s04-fixture.mjs' },
+  { name: 'chat-s04-dm', area: 'dms', fixture: 'chat-s04-fixture.mjs' },
+  { name: 'chat-s04-dm-identity', area: 'dms', fixture: 'chat-s04-fixture.mjs' },
   { name: 'chat-s04-room', fixture: 'chat-s04-fixture.mjs' },
   { name: 'chat-s05-attachments', fixture: 'chat-s05-fixture.mjs', env: ['attachments'] },
   { name: 'chat-s05-image-bounds', fixture: 'chat-s05-fixture.mjs', env: ['attachments'] },
@@ -374,12 +376,12 @@ export const TESTS = [
   { name: 'chat-ticket-delete' },
   { name: 'chat-timings' },
   // #468: the Trading Desk mock-up (owner only): its own page, route and sample data; no database.
-  { name: 'chat-trading-desk', fixture: 'none', timeout: 300 },
+  { name: 'chat-trading-desk', area: 'desk', fixture: 'none', timeout: 300 },
   // Trading Desk Locates panel: mocked desk + locate routes via Puppeteer interception; no database.
-  { name: 'chat-trading-desk-locates', fixture: 'none', timeout: 300 },
+  { name: 'chat-trading-desk-locates', area: 'desk', fixture: 'none', timeout: 300 },
   { name: 'chat-typing', env: ['ably'] },
   { name: 'chat-u01-header', db: 54478 },
-  { name: 'chat-unread-dms-button', env: ['sidebarFolded'] },
+  { name: 'chat-unread-dms-button', area: 'dms', env: ['sidebarFolded'] },
   { name: 'chat-unread-opening', fixture: 'none' },
   // Waits out up to five documented background refresh cycles (30-65 s each); takes 150-260 s on CI.
   { name: 'chat-user-name-updates', timeout: 420 },
@@ -398,7 +400,7 @@ export const TESTS = [
   // #450: agents: made on the developers page, Agent badge and "run by", blocked rooms, mute, pause.
   { name: 'chat-agents', timeout: 420 },
   // #340: LB Review, its bot, the nightly job and the daily gainers page.
-  { name: 'chat-lb-review', env: ['gainersDaily'], timeout: 420 },
+  { name: 'chat-lb-review', area: 'gainers', env: ['gainersDaily'], timeout: 420 },
   // #341: Runner Watch, its feed, its report page and the admin switches.
   { name: 'chat-runner-watch', env: ['runnerWatch'], timeout: 420 },
   // #567: The Options Guy Alerts room (Telegram ingest, Rockwell access rule, read-only for members, admin composer).
@@ -430,30 +432,30 @@ export const TESTS = [
   { name: 'chat-crossword', timeout: 300 },
   // Studio host mini Gainers table: side column placement, gentle highlight on new alert, minimize persistence, 403 hide,
   // narrow layout, four themes, reduced motion. It waits out the real 15-second read and 8-second highlight several times.
-  { name: 'chat-studio-gainers-mini', preload: 'chat-gainers-table-preload.mjs', env: ['deskStripOwner', 'polygon'], timeout: 600, clock: '09:00' },
+  { name: 'chat-studio-gainers-mini', area: 'gainers', preload: 'chat-gainers-table-preload.mjs', env: ['deskStripOwner', 'polygon'], timeout: 600, clock: '09:00' },
   // Booker Bot DMs: the command-line tool, an unread DM with the bot label, the read-only line in
   // place of the composer, member sends refused, a second note arriving, block/unblock, phone.
-  { name: 'chat-bot-dm', timeout: 420 },
+  { name: 'chat-bot-dm', area: 'dms', timeout: 420 },
   // Superstar Shorts About card (collapsible + persisted) and "How the groups tested" tables on desktop and 390px phone.
-  { name: 'chat-superstar-about' },
+  { name: 'chat-superstar-about', area: 'club' },
   // Superstar Shorts pop-up alert (toast): 200%+ only, click opens page, checkbox off/persist, ordinary member has it all, Stock Club message triggers the look, public-only guest silent & zero requests.
   // #665: also the Booker Stock Club alerts pop-up (off by default, one per alert, opens the alert in the room) and the "Show me an example" button.
-  { name: 'chat-superstar-toast' },
+  { name: 'chat-superstar-toast', area: 'club' },
   // Webinar follow-ups: /webinar/unsubscribe (valid, repeat, tampered, phone), one-click POST, admin Emails numbers on
   // /admin/webinar-registrations and the follow-up preview. No email is sent.
   { name: 'chat-webinar-followups', timeout: 300 },
   // Monday session reminders admin page (/admin/club-monday-reminders): non-admin refused, next session, previews,
   // audience, approve / change (send times follow) / re-approve / stale page / skip, test send, click link, phone. No email.
-  { name: 'chat-club-monday-reminders', timeout: 300, clock: '15:00' },
+  { name: 'chat-club-monday-reminders', area: 'club', timeout: 300, clock: '15:00' },
   // Stock Club journal admin page (/admin/stock-club-alerts): non-admin sent away and refused the charts, days newest
   // first, posting order, Central and Eastern times, "by hand", charts, halt note, phone. Uses the Monday reminders
   // fixture for its /test/sql.
-  { name: 'chat-stock-club-alerts', fixture: 'chat-club-monday-reminders-fixture.mjs' },
+  { name: 'chat-stock-club-alerts', area: 'club', fixture: 'chat-club-monday-reminders-fixture.mjs' },
   // Rob Booker TV (/tv, tv.robbooker.com): rows, real view counts, details box without autoplay, Play, like/dislike,
   // series box, deep links, tv host routing, 1280 and 390 wide. Cloudflare Stream is stubbed inside the test.
-  { name: 'chat-tv-home', timeout: 360 },
+  { name: 'chat-tv-home', area: 'tv', timeout: 360 },
   // Booker Stock Club apps: Free Willy (steps, code, Copy code), The $5,000 Project and Big Trades in Apps, Quad, phone.
-  { name: 'chat-club-apps', timeout: 300 },
+  { name: 'chat-club-apps', area: 'club', timeout: 300 },
   // Signed out at /chat?page=free-willy: the sign-in page keeps the page, and signing in lands on Free Willy
   // (1280 and 390 wide); a made-up or off-site page is dropped; no page is as before.
   { name: 'chat-login-keeps-page', timeout: 300 },
