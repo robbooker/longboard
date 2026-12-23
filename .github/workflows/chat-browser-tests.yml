@@ -31,6 +31,9 @@ jobs:
         # and chat-stage-video, about 8 minutes each. 36 shards make every shard about that long;
         # more would not help until those two are shorter. The account runs 40 jobs at once: 36
         # leaves room for this pull request's other checks, and a second push waits either way.
+        # On a push to main and on a run started by hand, one more test runs (only: 'main' in the
+        # manifest): chat-gainer-balloons:app-long, the same Balloons checks on one page kept open
+        # for 10 to 20 minutes, alone on shard 1. Those runs take that long; pull requests do not.
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]
     env:
       # The runner's Chrome stands in for /usr/bin/chromium; skip Puppeteer's own download.

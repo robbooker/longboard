@@ -8,6 +8,8 @@
 //     --out DIR        logs and results.json (default /tmp/chat-browser-tests)
 //     --retries N      re-run a failed test up to N times on a fresh fixture (default 0)
 //     --list           print the plan and exit
+//     --event NAME     plan as GitHub would for this event (pull_request, push, workflow_dispatch);
+//                      default GITHUB_EVENT_NAME. It decides whether `only: 'main'` tests run.
 //     --serve          start the first named test's fixture and dev server, print the test command,
 //                      and keep them up until interrupted (for debugging one test)
 //
@@ -32,6 +34,7 @@ const offset = Number(opt('--offset', process.env.OFF || 0));
 const out = resolve(opt('--out', '/tmp/chat-browser-tests'));
 const retries = Number(opt('--retries', 0));
 const listOnly = flag('--list');
+const event = opt('--event', process.env.GITHUB_EVENT_NAME ?? '');
 const serve = flag('--serve');
 const only = new Set(args.map(a => a.replace(/-browser\.mjs$/, '').replace(/^(?!chat-)/, 'chat-')));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -62,7 +65,10 @@ const WEIGHTS = existsSync(join(dir, 'browser-weights.json')) ? JSON.parse(src('
 const typical = (v => v.length ? v.sort((a, b) => a - b)[v.length >> 1] : 45)(Object.values(WEIGHTS));
 const all = TESTS.map(t => t.retired ? t : plan(t)).map(t => ({ ...t, weight: WEIGHTS[t.name] ?? t.weight ?? typical }));
 const selected = all.filter(t => !only.size || only.has(t.name) || only.has(t.test));
-const runnable = selected.filter(t => !t.retired);
+// only: 'main' (see the manifest): left out unless this is a push or a run started by hand, or the test was named.
+const onMain = event === 'push' || event === 'workflow_dispatch';
+const held = selected.filter(t => !t.retired && t.only === 'main' && !onMain && !only.has(t.name));
+const runnable = selected.filter(t => !t.retired && !held.includes(t));
 // Longest-first onto the lightest shard: deterministic, and every test lands on exactly one shard.
 const loads = Array.from({ length: shard[1] }, () => ({ total: 0, tests: [] }));
 for (const t of [...runnable].sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name))) {
@@ -73,6 +79,7 @@ const mine = loads[shard[0] - 1].tests.sort((a, b) => a.name.localeCompare(b.nam
 
 if (listOnly) {
   for (const [i, l] of loads.entries()) console.log(`shard ${i + 1}/${shard[1]} (~${l.total}s): ${l.tests.map(t => t.name).join(' ')}`);
+  for (const t of held) console.log(`not run ${t.name}: only on main (a push, or a run started by hand)`);
   for (const t of selected.filter(t => t.retired)) console.log(`retired ${t.name}: ${t.retired}`);
   process.exit(0);
 }

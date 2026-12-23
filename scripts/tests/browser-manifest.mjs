@@ -20,6 +20,11 @@
 //            weekday's HH:MM in New York, whatever time the run really is (#499, test-clock.mjs). The
 //            clock still ticks. #525: every test that reads "today" in New York has one (9:00 AM, so
 //            alerts seeded minutes or hours back are still today), and it works beside a preload.
+//   only     'main': the test is too slow for every pull request, so it runs only on a push (to main) and on a
+//            run started by hand (GITHUB_EVENT_NAME is push or workflow_dispatch), where it counts like any
+//            other test. On a pull request, and in a local run of everything, it is left out of the plan and
+//            the shards; naming it on the command line always runs it. `--list --event pull_request` (or
+//            push) prints the plan for that event. (#666)
 // quarantine: '<reason>' runs the test and reports it, but a failure does not fail the check.
 // retired:    '<reason>' the test is not run.
 // Every value here is synthetic; no production key ever belongs in this file.
@@ -192,6 +197,8 @@ export const TESTS = [
   { name: 'chat-gainer-balloons', area: 'gainers', variant: 'app-skies', args: ['--part=app-skies'], env: ['gainersLookup', 'polygon'], timeout: 1500, clock: '09:00' },
   { name: 'chat-gainer-balloons', area: 'gainers', variant: 'app-storms', args: ['--part=app-storms'], env: ['gainersLookup', 'polygon'], timeout: 1500, clock: '09:00' },
   { name: 'chat-gainer-balloons', area: 'gainers', variant: 'app-night', args: ['--part=app-night'], env: ['gainersLookup', 'polygon'], timeout: 1500, clock: '09:00' },
+  // The same six on one page kept for the whole run, as they were before #666 (10 to 20 minutes): main only.
+  { name: 'chat-gainer-balloons', area: 'gainers', variant: 'app-long', args: ['--part=app-long'], env: ['gainersLookup', 'polygon'], timeout: 1500, clock: '09:00', only: 'main' },
   { name: 'chat-gainer-balloons', area: 'gainers', variant: 'cards', args: ['--part=cards'], env: ['gainersLookup', 'polygon'], timeout: 1500, clock: '09:00' },
   { name: 'chat-gainer-balloons', area: 'gainers', variant: 'small', args: ['--part=small'], env: ['gainersLookup', 'polygon'], timeout: 1500, clock: '09:00' },
   { name: 'chat-gainers-heading', area: 'gainers', preload: 'chat-gainers-table-preload.mjs', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
