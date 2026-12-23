@@ -16,7 +16,10 @@ import { ANNOUNCE_ROOMS, parseAnnouncementRequest } from "@/lib/chatLongboardBot
 import { chatPushNotification } from "@/lib/chatPushPreview";
 import { sidebarGroupsFor } from "@/lib/chatSidebarGroups";
 import { stageCopyRooms } from "@/lib/chatStageNotify";
-import { isStageRoom } from "@/lib/chatStageLive";
+import { isStageRoom, isWebinarScheduleRoom } from "@/lib/chatStageLive";
+import { buildGoLiveWebinars } from "@/lib/chatWebinarSchedule";
+import { buildWebinarFacts } from "@/lib/chatHelperWebinars";
+import { STAGE_ROOM_OPTIONS, validateDateCreate, validateSeriesCreate, validateSeriesUpdate } from "@/lib/webinarCalendar/validate";
 import { parseSummaryCommand } from "@/lib/chatSummaryCommand";
 import { ENTITLEMENTS } from "@/lib/memberAccess";
 import { KNOWN_ACCESS_KEYS, accessLabel } from "@/lib/members/labels";
@@ -82,7 +85,28 @@ describe("what kind of room", () => {
   it("is an ordinary conversation room, hidden from everyone who cannot open it", () => {
     expect(isAnnouncementRoom("mgmt")).toBe(false);
     expect(roomHiddenWhenLocked("mgmt")).toBe(true);
-    expect(isStageRoom("mgmt")).toBe(false);
+  });
+  it("offers live video (for test broadcasts), told in the room alone", () => {
+    expect(isStageRoom("mgmt")).toBe(true);
+    expect(stageCopyRooms("mgmt")).toEqual([]);
+  });
+  it("has no webinar schedule: not an option, refused when asked for, ignored if a row ever names it", () => {
+    expect(isWebinarScheduleRoom("mgmt")).toBe(false);
+    expect(STAGE_ROOM_OPTIONS.map((option) => option.slug)).not.toContain("mgmt");
+    expect(STAGE_ROOM_OPTIONS.map((option) => option.slug)).toContain("admins");
+    const series = { room_slug: "mgmt", title: "Private test", weekdays: [1], start_time: "07:00", duration_minutes: 30, starts_on: "2026-12-21" };
+    expect(validateSeriesCreate(series)).toMatchObject({ ok: false, error: "invalid_room" });
+    expect(validateSeriesCreate({ ...series, room_slug: "club" })).toMatchObject({ ok: true });
+    expect(validateSeriesUpdate({ room_slug: "mgmt" }, { starts_on: "2026-12-21", ends_on: null })).toMatchObject({ ok: false, error: "invalid_room" });
+    expect(validateDateCreate({ kind: "extra", room_slug: "mgmt", title: "Private test", on_date: "2026-12-22", start_time: "19:00", duration_minutes: 30 })).toMatchObject({ ok: false, error: "invalid_room" });
+    // A row that named the room anyway makes no "Go live" row (that list is read by every admin).
+    const row = { id: "s-mgmt", room_slug: "mgmt", title: "Private test", weekdays: [1, 2, 3, 4, 5, 6, 7], start_time: "07:00:00", duration_minutes: 30, timezone: "America/Chicago", starts_on: "2026-11-01", ends_on: null, active: true, updated_at: "2026-11-01T00:00:00.000Z" };
+    const now = Date.parse("2026-12-01T18:00:00Z");
+    expect(buildGoLiveWebinars([row], [], now)).toEqual([]);
+    expect(buildGoLiveWebinars([{ ...row, room_slug: "club" }], [], now).map((item) => item.slug)).toEqual(["club"]);
+    // The Helper is told nothing about the room, even for someone who can open it and while it is live.
+    const facts = buildWebinarFacts([], ["mgmt", "club"], new Date(now), new Set(["mgmt"]));
+    expect(facts).not.toMatch(/mgmt/i);
   });
   it("has no summaries and no search", () => {
     expect(roomHasSummaries("mgmt")).toBe(false);

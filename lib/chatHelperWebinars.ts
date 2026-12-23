@@ -1,5 +1,5 @@
 import { createChatAdminClient } from "@/lib/chatAdmin";
-import { isStageRoom } from "@/lib/chatStageLive";
+import { isWebinarScheduleRoom } from "@/lib/chatStageLive";
 import {
   DEFAULT_WEBINAR_TIMEZONE,
   addCalendarDays,
@@ -268,7 +268,7 @@ export function buildWebinarFacts(
   now: Date,
   liveRooms?: ReadonlySet<string> | readonly string[],
 ): string {
-  const allowedSet = new Set<string>(allowedRooms.filter((slug) => slug !== "admins"));
+  const allowedSet = new Set<string>(allowedRooms.filter((slug) => slug !== "admins" && slug !== "mgmt"));
   const liveChecked = liveRooms !== undefined;
   const allowedLive = filterAllowedLiveRooms(allowedSet, liveRooms);
   const coveredLive = new Set<string>();
@@ -458,7 +458,7 @@ export function buildUnavailableScheduleFacts(
   allowedRooms: readonly string[],
   liveRooms?: ReadonlySet<string> | readonly string[],
 ): string {
-  const allowedSet = new Set<string>(allowedRooms.filter((slug) => slug !== "admins"));
+  const allowedSet = new Set<string>(allowedRooms.filter((slug) => slug !== "admins" && slug !== "mgmt"));
   const allowedLive = filterAllowedLiveRooms(allowedSet, liveRooms);
 
   const lines: string[] = [...FACTS_HEADER, `Current time: ${formatCurrentCentral(now)}`];
@@ -642,7 +642,7 @@ export async function loadMemberHelperSchedule(
   now: Date = new Date(),
 ): Promise<HelperScheduleLoadResult> {
   try {
-    const mine = new Set<string>(allowedRooms.filter((room) => room !== "admins" && isStageRoom(room)));
+    const mine = new Set<string>(allowedRooms.filter((room) => room !== "admins" && isWebinarScheduleRoom(room)));
     if (mine.size === 0) return { ok: true, items: [] };
     const all = await wholeSchedule(now);
     if (!all) return { ok: false };
@@ -687,7 +687,7 @@ export async function loadMemberLiveRooms(
   allowedRooms: readonly string[],
 ): Promise<HelperLiveRoomsLoadResult> {
   try {
-    const mine = allowedRooms.filter((room) => room !== "admins" && isStageRoom(room));
+    const mine = allowedRooms.filter((room) => room !== "admins" && isWebinarScheduleRoom(room));
     if (mine.length === 0) return { ok: true, liveRooms: new Set<string>() };
     let open: ReadonlySet<string> | null = null;
     if (liveCache && Date.now() - liveCache.at < HELPER_LIVE_CACHE_MS) {
