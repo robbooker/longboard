@@ -223,7 +223,7 @@ async function runOnce(t, base) {
   const withClock = env => t.clock ? { ...env, ...clockEnv, NODE_OPTIONS: [env.NODE_OPTIONS, clockImport].filter(Boolean).join(' ') } : env;
   // The debug preload saves a screenshot and the page text when a wait fails (see the file). #525: a
   // pinned test also loads test-clock-pages.mjs, which moves the clock of every page it opens.
-  const testEnv = withClock({ NODE_OPTIONS: ['--import ./scripts/tests/browser-debug-preload.mjs', t.clock && '--import ./scripts/tests/test-clock-pages.mjs', t.testNodeOptions].filter(Boolean).join(' '), CHAT_BROWSER_DEBUG_DIR: `${base}.debug`, ...(t.sharedEnv ?? {}) });
+  const testEnv = withClock({ NODE_OPTIONS: ['--import ./scripts/tests/browser-debug-preload.mjs', process.env.DIAG_TIMING && '--import ./scripts/tests/.diag-timing.mjs', t.clock && '--import ./scripts/tests/test-clock-pages.mjs', t.testNodeOptions].filter(Boolean).join(' '), CHAT_BROWSER_DEBUG_DIR: `${base}.debug`, CHAT_DIAG_TIMING: `${base}.timing.log`, ...(t.sharedEnv ?? {}) });
   rmSync(`${base}.debug`, { recursive: true, force: true });
   const timeout = (t.timeout ?? 240) * 1000;
   const runTest = async file => {
@@ -267,7 +267,15 @@ async function runOnce(t, base) {
       if (tries < (inUse ? 2 : 1)) { await sleep(inUse ? 10000 : 2000); continue; }
       return { code: 1, error: `fixture did not listen on ${db}` };
     }
-    dev = start(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '--port', String(app)], { ...appEnv(t, db, app, t.preload && names[t.preload], off), ...clockEnv }, logs.dev);
+    if (process.env.DIAG_PROD) { // TEMPORARY measurement (#666): a production build with this test's environment, then `next start`.
+      const b0 = Date.now();
+      const build = start(process.execPath, ['node_modules/next/dist/bin/next', 'build'], { ...appEnv(t, db, app, t.preload && names[t.preload], off), ...clockEnv }, `${base}.build.log`);
+      const code = await build.exited;
+      console.log(`  [diag] next build for ${t.name}: exit ${code} in ${Math.round((Date.now() - b0) / 1000)}s`);
+      if (code) return { code: 1, error: 'next build failed' };
+    }
+    const beganServer = Date.now();
+    dev = start(process.execPath, ['node_modules/next/dist/bin/next', process.env.DIAG_PROD ? 'start' : 'dev', '--port', String(app)], { ...appEnv(t, db, app, t.preload && names[t.preload], off), ...clockEnv }, logs.dev);
     if (!await until(() => fetchOk(`http://localhost:${app}/login`, 120000), 240, alive(dev))) return { code: 1, error: 'Next dev server did not start' };
     // Compile the chat pages and the read routes before the test's clock starts: a dev server
     // compiles each route on its first request, which on CI can outlast a test's short waits.
@@ -278,6 +286,7 @@ async function runOnce(t, base) {
     await fetchOk(`http://localhost:${app}/chat`, 180000);
     await Promise.all(WARM.map(path => fetchOk(`http://localhost:${app}${path}`, 120000)));
     setup = Date.now() - began;
+    if (process.env.DIAG_TIMING) console.log(`  [diag] ${t.name}: fixture ${Math.round((beganServer - began) / 1000)}s (includes any build), server start + warm ${Math.round((Date.now() - beganServer) / 1000)}s`);
     if (serve) { console.log(`serving: ${t.clock ? `CHAT_TEST_CLOCK_OFFSET_MS=${clockEnv.CHAT_TEST_CLOCK_OFFSET_MS} ` : ''}NODE_OPTIONS='${testEnv.NODE_OPTIONS}' CHAT_BROWSER_DEBUG_DIR=${testEnv.CHAT_BROWSER_DEBUG_DIR} node scripts/tests/${names[t.file]}`); await new Promise(() => {}); }
     return { code: await runTest(names[t.file]), setup };
   } finally {
