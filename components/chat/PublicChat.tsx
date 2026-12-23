@@ -350,6 +350,8 @@ export type PublicChatProps = {
   phoneList?: boolean;
   /** #406: the apps this member may use (lib/chatApps.server.ts), listed in the sidebar's Apps section. */
   apps?: ChatAppId[];
+  /** The "Upgrade to Inner Circle" row in Apps: the server's yes or no (canSeeUpgradeRow). */
+  innerCircleUpgrade?: boolean;
   /** #454: this account has developer access (lib/chatDeveloperAccess.ts): the Developers link in Pages. */
   developerAccess?: boolean;
   /** #549: false for public-webinar-only sign-ins (no DMs, file uploads, AI routes, or poll creation). */
@@ -386,6 +388,7 @@ function PublicChatContent({
   studioMemberRooms,
   goLiveSchedule,
   apps,
+  innerCircleUpgrade = false,
   developerAccess = false,
   canUseDms = true,
   canAttach = true,
@@ -3111,6 +3114,7 @@ function PublicChatContent({
             showFaq={showFaq}
             showGainersPages={showGainersPages}
             apps={pane || !accountId || !member ? undefined : apps}
+            showInnerCircleUpgrade={!pane && !!accountId && !!member && innerCircleUpgrade}
             showDevelopersLink={!pane && !!accountId && !!member && developerAccess}
             canUseDms={canUseDms}
             openPageId={pageShown ? chatPage!.id : null}

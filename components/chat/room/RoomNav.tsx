@@ -32,7 +32,7 @@ import {
   NEWS_FEED_PAGE,
   WAITING_CHAT_PAGES,
 } from "../hooks/useChatPages";
-import { sidebarAppsIn, type ChatAppId } from "@/lib/chatApps";
+import { INNER_CIRCLE_UPGRADE_ROW, sidebarAppsIn, type ChatAppId } from "@/lib/chatApps";
 import { DEVELOPERS_LINK_LABEL, DEVELOPERS_PAGE_HREF } from "@/lib/chatDeveloperAccess";
 import type { GoLiveScheduleInput } from "@/lib/chatWebinarSchedule";
 import styles from "../PublicChat.module.css";
@@ -149,6 +149,8 @@ export type RoomNavProps = {
    * Apps section below the rooms. Each opens as a page with its own id (the Reader: "reader").
    */
   apps?: readonly ChatAppId[];
+  /** The "Upgrade to Inner Circle" link, last in Apps (the server decided: canSeeUpgradeRow). */
+  showInnerCircleUpgrade?: boolean;
   /** #454: the Developers link (/chat/developers) in Pages, for accounts with developer access. */
   showDevelopersLink?: boolean;
   /** #549: false for public-webinar-only sign-ins (hides Start New DM). */
@@ -217,6 +219,7 @@ function RoomNav({
   showFaq,
   showGainersPages,
   apps,
+  showInnerCircleUpgrade = false,
   showDevelopersLink = false,
   canUseDms = true,
   openPageId,
@@ -678,7 +681,7 @@ function RoomNav({
       ),
     };
   }
-  if (appRows.length > 0)
+  if (appRows.length > 0 || showInnerCircleUpgrade)
     sections.apps = {
       label: "Apps",
       node: (
@@ -717,6 +720,18 @@ function RoomNav({
                 <span className={styles.roomRowText}>{app.label}</span>
               </a>
             ))}
+          {/* A plain link to the upgrade page, which is a page of its own (never the current item here). */}
+          {!folded.has("apps") && showInnerCircleUpgrade && (
+            <a href={INNER_CIRCLE_UPGRADE_ROW.href} data-chat-app-link={INNER_CIRCLE_UPGRADE_ROW.id}>
+              <span
+                className={styles.roomMark}
+                aria-hidden="true"
+                data-initials={INNER_CIRCLE_UPGRADE_ROW.initials}
+                style={{ background: chatAvatarColor(`page:${INNER_CIRCLE_UPGRADE_ROW.id}`) }}
+              />
+              <span className={styles.roomRowText}>{INNER_CIRCLE_UPGRADE_ROW.label}</span>
+            </a>
+          )}
         </>
       ),
     };
