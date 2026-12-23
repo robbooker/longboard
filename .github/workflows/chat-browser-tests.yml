@@ -26,11 +26,12 @@ jobs:
         # shards of about 10 minutes keep the slowest under 15. Each shard costs well under a minute
         # of set-up, so more shards add little runner time. The one test that runs over 10 minutes
         # (chat-gainer-balloons:app) gets a shard to itself. The runner reads the count from here.
-        # #666, measured over 12 green runs: that one test IS the check's time. It draws WebGL in
-        # software on all four cores, so it takes 10 to 20 minutes by the runner's processor (about
-        # 19 on an EPYC 7763, 13 on a Xeon 6973P), while the other 27 shards finish in 11 to 12.
-        # More shards, or a production build, cannot bring the check under that test: split it
-        # (as #533 did) first. The account runs 40 jobs at once, so keep the count well under 40.
+        # #666, measured over 12 green runs: that one test IS the check's time in three runs of four.
+        # It draws WebGL in software on all four cores, so it takes 10 to 20 minutes by the runner's
+        # processor (about 19 on an EPYC 7763 or a Xeon 8370C, 13 on a Xeon 6973P), while every
+        # other shard finishes in 7 to 14. More shards, fresher weights or a production build cannot
+        # bring the check under that test: split it (as #533 did) first, then 36 shards put the
+        # slowest shared shard near 9.5 minutes (one run). The account runs 40 jobs at once.
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
     env:
       # The runner's Chrome stands in for /usr/bin/chromium; skip Puppeteer's own download.
