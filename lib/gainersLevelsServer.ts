@@ -10,7 +10,7 @@ import {
   type GainersLevelsPayload,
 } from "@/lib/gainersLevels";
 import { polygonAggsAll } from "@/lib/polygon/client";
-import { monthlyPivots, type AggBar, type MissedPivot } from "@/lib/stockClubLevels";
+import { monthlyPivots, type AggBar, type MissedPivot } from "@/lib/monthlyPivots";
 
 export type GainersLevelsResult = GainersLevelsPayload | { ok: false };
 

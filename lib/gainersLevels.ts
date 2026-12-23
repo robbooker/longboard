@@ -1,5 +1,5 @@
 import { nyClockToUtcMs, type PolygonAgg } from "@/lib/polygon/client";
-import { etDay, type AggBar, type MissedPivot } from "@/lib/stockClubLevels";
+import { etDay, type AggBar, type MissedPivot } from "@/lib/monthlyPivots";
 
 export type GainersLevelKind = "missed" | "cmp" | "sma200" | "vwap" | "high" | "low" | "prevClose";
 

@@ -93,9 +93,7 @@
         { "file": "lib/stockClubReportHook.ts", "offers": "The one call the morning report makes when a report is saved.", "onlyFrom": ["lib/morning-report/service.ts"] }
       ],
       "allowed": [
-        { "from": "lib/chatGainersLookup.ts", "mayImport": ["lib/stockClubServer.ts"], "reason": "The gainers lookup asks the club's server code which tickers the club still needs (clubLookupNeeds), so a club server change can break the lookup. To untangle: the club hands its needs over through a small public file." },
-        { "from": "lib/gainersLevels.ts", "mayImport": ["lib/stockClubLevels.ts"], "reason": "Gainers' levels use the club's pivot maths and bar shapes (etDay, AggBar, MissedPivot). To untangle: move the shared maths to a file that belongs to no area." },
-        { "from": "lib/gainersLevelsServer.ts", "mayImport": ["lib/stockClubLevels.ts"], "reason": "Gainers' levels use the club's pivot maths (monthlyPivots). To untangle: move the shared maths to a file that belongs to no area." }
+        { "from": "lib/chatGainersLookup.ts", "mayImport": ["lib/stockClubServer.ts"], "reason": "The gainers lookup asks the club's server code which tickers the club still needs (clubLookupNeeds), so a club server change can break the lookup. To untangle: the club hands its needs over through a small public file." }
       ]
     },
     {

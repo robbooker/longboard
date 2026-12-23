@@ -25,7 +25,7 @@ door fails the check with a message that names the file, the area it reached int
 instead.
 
 Some older code already crosses these walls. Those crossings are written down, each with a reason,
-on an **allowed** list (14 today, listed at the bottom under "To untangle later"). They keep
+on an **allowed** list (12 today, listed at the bottom under "To untangle later"). They keep
 working. The wall's job for now is to stop *new* ones; the old ones get untangled one at a time.
 
 The Trading Desk places real orders, so it has its own, stricter wall (it also limits what the
@@ -134,7 +134,7 @@ Not in it: joining, paying and member records (`lib/members/`, `components/membe
 | `lib/chatClubWebinarClear.ts` | Clears the club's webinar chat when due | Anyone (today: the push cron, the stage notifier) |
 | `lib/stockClubReportHook.ts` | The one call made when a morning report is saved | Only `lib/morning-report/service.ts` |
 
-Allowed crossings: 3 (below).
+Allowed crossings: 1 (below).
 
 #### DMs (`dms`, 19 files)
 
@@ -226,12 +226,11 @@ Worst first.
 | `lib/chatMemberLocation.ts` | `lib/gainerBalloons/clock.ts` | The member's location uses the balloons' time-zone helper. Way out: a shared helper. |
 | `scripts/trading-desk-feed/feed.mjs` | `scripts/gainers-lookup/tz-env.mjs` | The desk feed program reads TradeZero settings with the lookup program's helper. Way out: a shared scripts folder. |
 
-### Into Booker Stock Club (3)
+### Into Booker Stock Club (1)
 
 | From | Reaches into | Why, and the way out |
 | --- | --- | --- |
 | `lib/chatGainersLookup.ts` | `lib/stockClubServer.ts` | The gainers lookup asks the club's server code which tickers the club still needs (`clubLookupNeeds`), so a club server change can break the lookup. Way out: the club hands its needs over through a small public file. |
-| `lib/gainersLevels.ts`, `lib/gainersLevelsServer.ts` | `lib/stockClubLevels.ts` | Gainers' levels use the club's pivot maths and bar shapes. Way out: move the shared maths to a file that belongs to no area. |
 
 ### Worth a look, though the wall allows it
 
