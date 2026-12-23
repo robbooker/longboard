@@ -8,7 +8,7 @@ import { borrowForDay } from "@/lib/chatGainersBorrowDb";
 import { factsNeeded, type GainersFactsInput, type GainersTableDbRow } from "@/lib/chatGainersFacts";
 import type { GainersIbInput } from "@/lib/chatGainersIb";
 import { newsCheckedForDay, newsNeeded } from "@/lib/chatGainersNews";
-import { clubLookupNeeds } from "@/lib/stockClubServer";
+import { clubLookupNeeds } from "@/lib/stockClubLookupNeeds";
 
 export type GainersLookupLists = {
   /** Tickers that still need company facts (Gainers' own, then the Stock Club's candidates). */

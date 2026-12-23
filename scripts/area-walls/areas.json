@@ -88,11 +88,10 @@
         { "file": "lib/stockClub.ts", "offers": "The club bot's name, the room description and the shape of a club pick. No database, no network." },
         { "file": "lib/chatClubLive.ts", "offers": "Whether the club's chat is open right now, asked by the routes that post messages." },
         { "file": "lib/chatClubWebinarClear.ts", "offers": "Clears the club's webinar chat when it is due, called by the push cron and the stage notifier." },
-        { "file": "lib/stockClubReportHook.ts", "offers": "The one call the morning report makes when a report is saved.", "onlyFrom": ["lib/morning-report/service.ts"] }
+        { "file": "lib/stockClubReportHook.ts", "offers": "The one call the morning report makes when a report is saved.", "onlyFrom": ["lib/morning-report/service.ts"] },
+        { "file": "lib/stockClubLookupNeeds.ts", "offers": "The one question the gainers lookup asks the club: which of today's club tickers still need facts or a borrow check (clubLookupNeeds).", "onlyFrom": ["lib/chatGainersLookup.ts"] }
       ],
-      "allowed": [
-        { "from": "lib/chatGainersLookup.ts", "mayImport": ["lib/stockClubServer.ts"], "reason": "The gainers lookup asks the club's server code which tickers the club still needs (clubLookupNeeds), so a club server change can break the lookup. To untangle: the club hands its needs over through a small public file." }
-      ]
+      "allowed": []
     },
     {
       "id": "dms",
