@@ -3,6 +3,8 @@
 // Only DilutionTracker's releases, as the lookup program already saves them once a day per ticker
 // (#387, public.chat_gainers_news, read through public.chat_gainers_news_for). Nothing here reads
 // another news source. The route is /api/chat/gainers/news?ticker=SYM.
+// A public file of the Gainers area (scripts/area-walls/areas.json), for the stage's stock panel only:
+// shapes, labels and parsing. Keep it free of database and network code.
 
 import { alertNewsTime } from "@/lib/chatGainersAlertNews";
 import { sameNewsRelease } from "@/lib/chatNews";

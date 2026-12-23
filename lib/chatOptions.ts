@@ -1,4 +1,4 @@
-import { gainersAuthorized } from "@/lib/chatGainers";
+import { feedAuthorized } from "@/lib/feedAuth";
 import { CHAT_MESSAGE_MAX_LENGTH } from "@/lib/chatMessageLimit";
 
 export const OPTIONS_ROOM_SLUG = "options-alerts" as const;
@@ -17,8 +17,8 @@ export type OptionsAlertParseResult =
   | { ok: true; alert: OptionsAlert }
   | { ok: false; error: "invalid_alert" | "text_required" | "body_too_long"; message?: string };
 
-/** Reuses the Gainers constant-time bearer comparison helper. */
-export const optionsAuthorized = gainersAuthorized;
+/** The shared constant-time bearer comparison (lib/feedAuth.ts). */
+export const optionsAuthorized = feedAuthorized;
 
 /**
  * Validates an incoming Telegram alert for The Options Guy Alerts.

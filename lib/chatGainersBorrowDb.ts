@@ -2,6 +2,9 @@ import { borrowFromDb, type GainersBorrow, type GainersBorrowDbRow } from "@/lib
 
 type RpcClient = { rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> };
 
+// A public file of the Gainers area (scripts/area-walls/areas.json): the Booker Stock Club and
+// Superstar Shorts read stored borrow quotes through borrowForDay. Keep it to this one read.
+
 /**
  * #373: that day's borrow checks by ticker. Never throws: when they can't be read (or the migration
  * isn't applied yet) it returns null, and callers carry on without them.

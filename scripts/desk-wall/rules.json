@@ -56,7 +56,7 @@
     { "file": "lib/memberAccess.ts", "reason": "Members: the entitlement check in the desk's access rules.", "owner": "Rob" },
     { "file": "lib/members/upgrade.ts", "reason": "Members: the Inner Circle entitlement name.", "owner": "Rob" },
     { "file": "lib/polygon-api.ts", "reason": "Price lookup for the order ticket.", "owner": "Rob" },
-    { "file": "lib/chatGainers.ts", "reason": "The token-compare helper used by the desk feed upload route.", "owner": "Rob" },
+    { "file": "lib/feedAuth.ts", "reason": "The token-compare helper used by the desk feed upload route. Shared, no chat area; imports only node:crypto.", "owner": "Rob" },
     { "file": "lib/chatGainersBorrow.ts", "reason": "A borrow type only, for locates.", "owner": "Rob" },
     { "file": "lib/chatGainersFacts.ts", "reason": "changeTone for the desk's mini gainers list.", "owner": "Rob" },
     { "file": "lib/studioGainersMini.ts", "reason": "Labels for the desk's mini gainers list.", "owner": "Rob" },

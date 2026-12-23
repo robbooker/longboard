@@ -1,6 +1,6 @@
 // #619 Member city and time zone: pure validation, time zone formatting/grouping, rate limit,
 // and the balloons-view saved-place decision. Safe for both client and server code.
-import { clockZone } from "./gainerBalloons/clock";
+import { clockZone } from "./zoneLetters";
 
 export const PLACE_ID_MAX = 80;
 export const PLACE_NAME_MAX = 80;

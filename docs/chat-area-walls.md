@@ -25,7 +25,7 @@ door fails the check with a message that names the file, the area it reached int
 instead.
 
 Some older code already crosses these walls. Those crossings are written down, each with a reason,
-on an **allowed** list (18 today, listed at the bottom under "To untangle later"). They keep
+on an **allowed** list (6 today, listed at the bottom under "To untangle later"). They keep
 working. The wall's job for now is to stop *new* ones; the old ones get untangled one at a time.
 
 The Trading Desk places real orders, so it has its own, stricter wall (it also limits what the
@@ -88,7 +88,7 @@ Lives in: `lib/chatGainers*`, `lib/gainerBalloons/`, `lib/gainersLevels*`, `lib/
 
 Not in it: `lib/gainers/`, `app/api/gainers/` and `app/api/charts/gainers/` (the older Longboard
 dashboard's own gainers feed), `lib/fonts/gainersFonts.ts` (used by many pages), Runner Risk Watch,
-and the Studio's and the desk's own small gainers panels (they use the two public files below).
+and the Studio's and the desk's own small gainers panels (they use the public files below).
 
 | Public file | What it offers | Who may import it |
 | --- | --- | --- |
@@ -99,11 +99,13 @@ and the Studio's and the desk's own small gainers panels (they use the two publi
 | `lib/studioGainersMini.ts` | Labels and sorting for the small gainers list | Anyone (today: the Studio, the Trading Desk) |
 | `lib/chatGainersFacts.ts` | The shape of a stock's facts; price, change and volume labels | Anyone (today: 16 files in the club, the stage, Desk Strip, toasts, news) |
 | `lib/chatGainersBorrow.ts` | The shape of a borrow quote and its labels | Anyone (today: the club, Superstar Shorts, the stage, desk locates) |
+| `lib/chatGainersBorrowDb.ts` | The one read of a day's stored borrow quotes (`borrowForDay`); read only | Anyone (today: the club, Superstar Shorts) |
 | `lib/chatGainersAlertNews.ts` | Adds the news line to alerts when history is read | Anyone (today: `lib/chatReads/history.ts`, `lib/publicChat.ts`) |
+| `lib/chatGainersRowNews.ts` | The shape of a stock's press-release list and its labels | Only `stage/StageStockPanel.tsx` |
 
-Allowed crossings: 15 (below).
+Allowed crossings: 6 (below).
 
-#### Booker Stock Club (`club`, 37 files)
+#### Booker Stock Club (`club`, 38 files)
 
 The club's alerts and cards, the club admin panel, the alerts journal, the Monday reminders, the
 club apps (Free Willy, The $5,000 Project, Big Trades) and Superstar Shorts.
@@ -133,8 +135,9 @@ Not in it: joining, paying and member records (`lib/members/`, `components/membe
 | `lib/chatClubLive.ts` | Is the club's chat open right now? | Anyone (today: the two routes that post messages) |
 | `lib/chatClubWebinarClear.ts` | Clears the club's webinar chat when due | Anyone (today: the push cron, the stage notifier) |
 | `lib/stockClubReportHook.ts` | The one call made when a morning report is saved | Only `lib/morning-report/service.ts` |
+| `lib/stockClubLookupNeeds.ts` | Which club tickers the gainers lookup still has to look up (`clubLookupNeeds`) | Only `lib/chatGainersLookup.ts` |
 
-Allowed crossings: 3 (below).
+Allowed crossings: none.
 
 #### DMs (`dms`, 19 files)
 
@@ -212,33 +215,28 @@ Every crossing on an `allowed` list today. Each one is a place where a change in
 still break something outside it. When one is fixed, the check fails until its line is taken off
 the list in `areas.json`; take it off here too.
 
-### Into Gainers (15)
+### Into Gainers (6)
 
 Worst first.
 
 | From | Reaches into | Why, and the way out |
 | --- | --- | --- |
-| `lib/stockClubServer.ts`, `lib/superstarShortsServer.ts`, `app/api/chat/club/pick/route.ts` | `lib/chatGainersBorrowDb.ts` | The club and Superstar Shorts read Gainers' borrow table code directly. Way out: a small public read for borrow quotes. |
 | `app/api/chat/stage/stock/route.ts`, `lib/deskStripServer.ts`, `lib/deskStrip.ts` (type only) | `lib/chatGainersQuotes.ts` | The stage's stock panel and Desk Strip use Gainers' price lookup. Way out: a shared quotes file. |
 | `app/api/chat/stage/stock/route.ts` | `lib/chatGainersShares.ts` | The stage's stock panel uses Gainers' share-count lookup. Way out: the same shared quotes file. |
-| `app/api/chat/runner-watch/route.ts`, `app/api/chat/trading-desk/feed/route.ts`, `app/api/producer/morning/route.ts`, `lib/chatOptions.ts` | `lib/chatGainers.ts` | Four unrelated feeds borrow the secret-token check (`gainersAuthorized`). Way out: move the check to a shared file. |
-| `components/chat/stage/StageStockPanel.tsx` | `lib/chatGainersRowNews.ts` | The stage's stock panel reads news in the table's row format. Way out: make that shape public or shared. |
 | `app/api/chat/member/location/route.ts` | `lib/gainerBalloons/places.server.ts` | The member's location picker searches the balloons' list of places. Way out: a shared places file. |
-| `lib/chatMemberLocation.ts` | `lib/gainerBalloons/clock.ts` | The member's location uses the balloons' time-zone helper. Way out: a shared helper. |
 | `scripts/trading-desk-feed/feed.mjs` | `scripts/gainers-lookup/tz-env.mjs` | The desk feed program reads TradeZero settings with the lookup program's helper. Way out: a shared scripts folder. |
 
-### Into Booker Stock Club (3)
+### Into Booker Stock Club (0)
 
-| From | Reaches into | Why, and the way out |
-| --- | --- | --- |
-| `lib/chatGainersLookup.ts` | `lib/stockClubServer.ts` | The gainers lookup asks the club's server code which tickers the club still needs (`clubLookupNeeds`), so a club server change can break the lookup. Way out: the club hands its needs over through a small public file. |
-| `lib/gainersLevels.ts`, `lib/gainersLevelsServer.ts` | `lib/stockClubLevels.ts` | Gainers' levels use the club's pivot maths and bar shapes. Way out: move the shared maths to a file that belongs to no area. |
+None left.
 
 ### Worth a look, though the wall allows it
 
-- Gainers and the club lean on each other in both directions (the club reads Gainers' borrow
-  quotes and facts; the gainers lookup and levels read club code). The three lines marked above
-  are the ones to cut first.
+- Gainers and the club still lean on each other in both directions, now only through public files:
+  the club reads Gainers' facts and stored borrow quotes (`lib/chatGainersBorrowDb.ts`), and the
+  gainers lookup asks the club which tickers it still needs (`lib/stockClubLookupNeeds.ts`, which
+  passes the question on to the club's server code). A change to either of those two calls touches
+  both areas.
 - `lib/chatGainersFacts.ts`, `lib/chatGainersBorrow.ts` and `lib/chatDirectMessages.ts` are public
   and used very widely. They are shapes and labels with no database code, which is the right kind
   of public file, but a change to any of them touches many areas: treat them as shared.

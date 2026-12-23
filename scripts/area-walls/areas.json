@@ -35,23 +35,16 @@
         { "file": "lib/studioGainersMini.ts", "offers": "Labels and sorting for the small gainers list in the Studio and the Trading Desk." },
         { "file": "lib/chatGainersFacts.ts", "offers": "The shape of a stock's facts and the labels for price, change and volume. No database, no network." },
         { "file": "lib/chatGainersBorrow.ts", "offers": "The shape of a borrow quote and its labels. No database, no network." },
-        { "file": "lib/chatGainersAlertNews.ts", "offers": "Adds the news line to gainers alerts when room history is read." }
+        { "file": "lib/chatGainersBorrowDb.ts", "offers": "The one read of a day's stored borrow quotes by ticker (borrowForDay). Read only, never throws; the caller passes its own database client." },
+        { "file": "lib/chatGainersAlertNews.ts", "offers": "Adds the news line to gainers alerts when room history is read." },
+        { "file": "lib/chatGainersRowNews.ts", "offers": "The shape of a stock's press-release list and how to read and label it, for the stage's stock panel. No database, no network.", "onlyFrom": ["components/chat/stage/StageStockPanel.tsx"] }
       ],
       "allowed": [
-        { "from": "app/api/chat/club/pick/route.ts", "mayImport": ["lib/chatGainersBorrowDb.ts"], "reason": "The club reads Gainers' stored borrow quotes straight from its table code (borrowForDay). To untangle: a small public read for borrow quotes." },
         { "from": "app/api/chat/member/location/route.ts", "mayImport": ["lib/gainerBalloons/places.server.ts"], "reason": "The member's location picker searches the balloons' list of places. To untangle: move the places list to a shared file." },
-        { "from": "app/api/chat/runner-watch/route.ts", "mayImport": ["lib/chatGainers.ts"], "reason": "Borrows the secret-token check (gainersAuthorized) from the gainers feed. To untangle: move the token check to a shared file." },
         { "from": "app/api/chat/stage/stock/route.ts", "mayImport": ["lib/chatGainersQuotes.ts"], "reason": "The stage's stock panel uses Gainers' price lookup (gainersQuotes). To untangle: a shared quotes file." },
         { "from": "app/api/chat/stage/stock/route.ts", "mayImport": ["lib/chatGainersShares.ts"], "reason": "The stage's stock panel uses Gainers' share-count lookup (gainersShares). To untangle: a shared quotes file." },
-        { "from": "app/api/chat/trading-desk/feed/route.ts", "mayImport": ["lib/chatGainers.ts"], "reason": "Borrows the secret-token check (gainersAuthorized) from the gainers feed; also on the Trading Desk wall's list. To untangle: move the token check to a shared file." },
-        { "from": "app/api/producer/morning/route.ts", "mayImport": ["lib/chatGainers.ts"], "reason": "Borrows the secret-token check (gainersAuthorized) from the gainers feed. To untangle: move the token check to a shared file." },
-        { "from": "components/chat/stage/StageStockPanel.tsx", "mayImport": ["lib/chatGainersRowNews.ts"], "reason": "The stage's stock panel reads news in the Gainers Table's row format. To untangle: make the row-news shape a public file or a shared one." },
-        { "from": "lib/chatMemberLocation.ts", "mayImport": ["lib/gainerBalloons/clock.ts"], "reason": "The member's location uses the balloons' time-zone helper (clockZone). To untangle: move the helper to a shared file." },
-        { "from": "lib/chatOptions.ts", "mayImport": ["lib/chatGainers.ts"], "reason": "Borrows the secret-token check (gainersAuthorized) from the gainers feed. To untangle: move the token check to a shared file." },
         { "from": "lib/deskStrip.ts", "mayImport": ["lib/chatGainersQuotes.ts"], "reason": "Desk Strip uses the shape of Gainers' price snapshot (type only). To untangle: a shared quotes file." },
         { "from": "lib/deskStripServer.ts", "mayImport": ["lib/chatGainersQuotes.ts"], "reason": "Desk Strip uses Gainers' price lookup (gainersSnapshots). To untangle: a shared quotes file." },
-        { "from": "lib/stockClubServer.ts", "mayImport": ["lib/chatGainersBorrowDb.ts"], "reason": "The club reads Gainers' stored borrow quotes straight from its table code (borrowForDay). To untangle: a small public read for borrow quotes." },
-        { "from": "lib/superstarShortsServer.ts", "mayImport": ["lib/chatGainersBorrowDb.ts"], "reason": "Superstar Shorts reads Gainers' stored borrow quotes straight from its table code (borrowForDay). To untangle: a small public read for borrow quotes." },
         { "from": "scripts/trading-desk-feed/feed.mjs", "mayImport": ["scripts/gainers-lookup/tz-env.mjs"], "reason": "The desk feed program reads TradeZero settings with the lookup program's helper. To untangle: move tz-env.mjs to a shared scripts folder." }
       ]
     },
@@ -94,13 +87,10 @@
         { "file": "lib/stockClub.ts", "offers": "The club bot's name, the room description and the shape of a club pick. No database, no network." },
         { "file": "lib/chatClubLive.ts", "offers": "Whether the club's chat is open right now, asked by the routes that post messages." },
         { "file": "lib/chatClubWebinarClear.ts", "offers": "Clears the club's webinar chat when it is due, called by the push cron and the stage notifier." },
-        { "file": "lib/stockClubReportHook.ts", "offers": "The one call the morning report makes when a report is saved.", "onlyFrom": ["lib/morning-report/service.ts"] }
+        { "file": "lib/stockClubReportHook.ts", "offers": "The one call the morning report makes when a report is saved.", "onlyFrom": ["lib/morning-report/service.ts"] },
+        { "file": "lib/stockClubLookupNeeds.ts", "offers": "The one question the gainers lookup asks the club: which of today's club tickers still need facts or a borrow check (clubLookupNeeds).", "onlyFrom": ["lib/chatGainersLookup.ts"] }
       ],
-      "allowed": [
-        { "from": "lib/chatGainersLookup.ts", "mayImport": ["lib/stockClubServer.ts"], "reason": "The gainers lookup asks the club's server code which tickers the club still needs (clubLookupNeeds), so a club server change can break the lookup. To untangle: the club hands its needs over through a small public file." },
-        { "from": "lib/gainersLevels.ts", "mayImport": ["lib/stockClubLevels.ts"], "reason": "Gainers' levels use the club's pivot maths and bar shapes (etDay, AggBar, MissedPivot). To untangle: move the shared maths to a file that belongs to no area." },
-        { "from": "lib/gainersLevelsServer.ts", "mayImport": ["lib/stockClubLevels.ts"], "reason": "Gainers' levels use the club's pivot maths (monthlyPivots). To untangle: move the shared maths to a file that belongs to no area." }
-      ]
+      "allowed": []
     },
     {
       "id": "dms",
