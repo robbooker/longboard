@@ -3,7 +3,10 @@
 // Ably are all faked.
 //  - Gainers, What's New and the announcement and recording rooms: no status asked of LiveKit, no
 //    key made, no token, no hand, no stock on screen, no notice attempted;
-//  - the eleven rooms on the list (Booker Stock Club, #537's Webinars and #541's Rockwell among them) work as before;
+//  - the rooms on the list (Booker Stock Club, #537's Webinars and #541's Rockwell among them) work as before;
+//  - the private Mgmt chat room is on the list, for test broadcasts: every stage route there answers
+//    only an account holding the "mgmt-team" grant. An admin without it, and an ordinary member, are
+//    refused on each one, LiveKit is asked nothing about the room and nobody is told anything;
 //  - recording: chat admins only, browser sign-in only, same origin, a stage room, a real notice id,
 //    a YouTube, Loom or (#540) StreamYard link only (stored rebuilt from its video id), never cached.
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -48,10 +51,13 @@ import { GET as status } from "@/app/api/chat/stage/status/route";
 import { POST as token } from "@/app/api/chat/stage/token/route";
 import { GET as liveGet, POST as livePost } from "@/app/api/chat/stage/live/route";
 import { POST as onScreenPost } from "@/app/api/chat/stage/on-screen/route";
-import { POST as handPost } from "@/app/api/chat/stage/hand/route";
+import { GET as handGet, POST as handPost } from "@/app/api/chat/stage/hand/route";
 import { POST as recordingPost } from "@/app/api/chat/stage/recording/route";
 import { GET as stockGet } from "@/app/api/chat/stage/stock/route";
-import { STAGE_ROOMS, isStageRoom } from "@/lib/chatStageLive";
+import { GET as attendeesGet } from "@/app/api/chat/stage/attendees/route";
+import { GET as pollsGet } from "@/app/api/chat/stage/polls/route";
+import { STAGE_ROOMS, UNSCHEDULED_STAGE_ROOMS, isStageRoom, isWebinarScheduleRoom } from "@/lib/chatStageLive";
+import { stageCopyRooms } from "@/lib/chatStageNotify";
 import { stageNoticeAfterResponse } from "@/lib/chatStageNotifyServer";
 import { forgetStageState } from "@/lib/chatStageVideo";
 import { CHAT_ROOMS, type ChatRoom } from "@/lib/publicChat";
@@ -63,6 +69,8 @@ const admin = (over: Record<string, unknown> = {}) => ({
   serverSession: false,
   ...over,
 });
+// The private Mgmt chat room opens only with the "mgmt-team" grant (lib/chatAccess.ts mgmtRoomAccess).
+const mgmtAdmin = (over: Record<string, unknown> = {}) => admin({ access: { longboard: true, boardroom: true, shortscout: true, shortscoutMember: true, admin: true, member: ["mgmt-team"] }, ...over });
 const get = (path: string) => new NextRequest(`https://example.test${path}`);
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
   new NextRequest(`https://example.test${path}`, { method: "POST", headers: { "Content-Type": "application/json", origin: "https://example.test", host: "example.test", ...headers }, body: JSON.stringify(body) });
@@ -84,21 +92,15 @@ beforeEach(() => {
 
 describe("the list", () => {
   it("is the conversation rooms and Booker Stock Club, and nothing else", () => {
-    expect([...STAGE_ROOMS].sort()).toEqual(["admins", "ai-insights", "club", "developers", "ic-chat", "ic-webinar", "lb-review", "main", "public-webinar", "rockwell", "runner-watch", "shortscout", "social"]);
-    expect(NOT_OFFERED.sort()).toEqual(["club-recordings", "gainers", "ic-announcements", "lb-announcements", "lb-recordings", "mgmt", "options-alerts", "rockwell-announcements", "short-selling-news", "ss-announcements", "ss-recordings", "webinars", "whats-new"]);
+    expect([...STAGE_ROOMS].sort()).toEqual(["admins", "ai-insights", "club", "developers", "ic-chat", "ic-webinar", "lb-review", "main", "mgmt", "public-webinar", "rockwell", "runner-watch", "shortscout", "social"]);
+    expect(NOT_OFFERED.sort()).toEqual(["club-recordings", "gainers", "ic-announcements", "lb-announcements", "lb-recordings", "options-alerts", "rockwell-announcements", "short-selling-news", "ss-announcements", "ss-recordings", "webinars", "whats-new"]);
     for (const room of STAGE_ROOMS) expect(CHAT_ROOMS.some((known) => known.slug === room), room).toBe(true);
     for (const value of [null, undefined, "", "nowhere", 7, ["main"]]) expect(isStageRoom(value)).toBe(false);
   });
 });
 
 describe("a room that does not offer live video", () => {
-  it("mgmt: an admin without the grant cannot even ask (the room is not theirs)", async () => {
-    const response = await status(get("/api/chat/stage/status?room=mgmt"));
-    expect(await response.json()).toEqual({ error: "room_forbidden" });
-    expect(mocks.lk.calls).toEqual([]);
-  });
-  // The private Mgmt chat room is not this admin's (no "mgmt-team" grant), so it is checked just above.
-  it.each(NOT_OFFERED.filter((room) => room !== "mgmt"))("%s: every stage route refuses, even for an admin, and LiveKit is asked nothing", async (room) => {
+  it.each(NOT_OFFERED)("%s: every stage route refuses, even for an admin, and LiveKit is asked nothing", async (room) => {
     // The room's status is simply off (an older page may still ask).
     expect(await (await status(get(`/api/chat/stage/status?room=${room}`))).json()).toEqual({ state: "off", video: false });
     // Dual, Quad and Six: the room is left out.
@@ -136,6 +138,8 @@ describe("a room that does not offer live video", () => {
 
 describe("a room that offers it", () => {
   it.each([...STAGE_ROOMS])("%s: status, key and token work", async (room) => {
+    // The private Mgmt chat room is nobody's by being an admin: this admin holds its grant.
+    mocks.auth.mockResolvedValue(mgmtAdmin());
     expect(await (await status(get(`/api/chat/stage/status?room=${room}`))).json()).toEqual({ state: "off", video: true, onScreen: null });
     const opened = await livePost(post("/api/chat/stage/live", { room, action: "open" }));
     expect(opened.status).toBe(200);
@@ -143,6 +147,121 @@ describe("a room that offers it", () => {
     forgetStageState();
     mocks.lk.ingresses = [{ id: "IN_1", url: "rtmps://fake.livekit.test/x", streamKey: "FAKE-STREAM-KEY-not-real", publishing: true }];
     expect((await token(post("/api/chat/stage/token", { room }))).status).toBe(200);
+  });
+});
+
+describe("the private Mgmt chat room", () => {
+  const ROOM = "mgmt";
+  const member = (over: Record<string, unknown> = {}) => admin({ user: { id: "acct-bob", email: "bob@example.test", role: "user" }, access: { longboard: true, boardroom: true, shortscout: true, shortscoutMember: true, admin: false }, ...over });
+  // Every stage route that names a room, asked about the Mgmt chat room.
+  const everyRoute = async () => [
+    await status(get(`/api/chat/stage/status?room=${ROOM}`)),
+    await status(get(`/api/chat/stage/status?room=${ROOM}&fresh=1`)),
+    await liveGet(get(`/api/chat/stage/live?room=${ROOM}`)),
+    await livePost(post("/api/chat/stage/live", { room: ROOM, action: "open" })),
+    await livePost(post("/api/chat/stage/live", { room: ROOM, action: "reset" })),
+    await livePost(post("/api/chat/stage/live", { room: ROOM, action: "refresh" })),
+    await token(post("/api/chat/stage/token", { room: ROOM })),
+    await onScreenPost(post("/api/chat/stage/on-screen", { room: ROOM, symbol: "APUS" })),
+    await handPost(post("/api/chat/stage/hand", { room: ROOM, raised: true, identity: "member-alice#abcd1234" })),
+    await handPost(post("/api/chat/stage/hand", { room: ROOM, raised: false, all: true })),
+    await handGet(get(`/api/chat/stage/hand?room=${ROOM}`)),
+    await recordingPost(post("/api/chat/stage/recording", { room: ROOM, message: NOTICE, url: "https://youtu.be/dQw4w9WgXcQ" })),
+    await stockGet(get(`/api/chat/stage/stock?room=${ROOM}&ticker=APUS`)),
+    await attendeesGet(get(`/api/chat/stage/attendees?room=${ROOM}`)),
+    await attendeesGet(get(`/api/chat/stage/attendees?room=${ROOM}&broadcast=${NOTICE}`)),
+    await pollsGet(get(`/api/chat/stage/polls?room=${ROOM}`)),
+  ];
+  const nothingHappened = () => {
+    // LiveKit was asked nothing about the room, nobody was told anything, the database was not touched.
+    expect(mocks.lk.calls).toEqual([]);
+    expect(mocks.publish).not.toHaveBeenCalled();
+    expect(mocks.publishNow).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.after).not.toHaveBeenCalled();
+  };
+
+  it("an admin WITHOUT the grant is refused on every stage route, and learns nothing", async () => {
+    // A broadcast is on in the room: the answers must not show it.
+    mocks.lk.ingresses = [{ id: "IN_1", url: "rtmps://fake.livekit.test/x", streamKey: "FAKE-STREAM-KEY-not-real", publishing: true }];
+    for (const response of await everyRoute()) {
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ error: "room_forbidden" });
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    }
+    // Dual, Quad and Six: the room is left out, exactly as a room that does not exist for them.
+    expect(await (await status(get(`/api/chat/stage/status?rooms=${ROOM}`))).json()).toEqual({ states: {}, video: true });
+    nothingHappened();
+    // Asked beside a room they do have: only that room is read.
+    expect(await (await status(get(`/api/chat/stage/status?rooms=${ROOM},main`))).json()).toEqual({ states: { main: "live" }, video: true });
+    expect(mocks.lk.calls).toEqual(["list:chat-main"]);
+  });
+
+  it("an ordinary member is refused on every stage route, and learns nothing", async () => {
+    mocks.auth.mockResolvedValue(member());
+    mocks.lk.ingresses = [{ id: "IN_1", url: "rtmps://fake.livekit.test/x", streamKey: "FAKE-STREAM-KEY-not-real", publishing: true }];
+    for (const response of await everyRoute()) {
+      expect(response.status).toBe(403);
+      // The admin-only routes turn a member away before the room is looked at; the rest at the room.
+      expect(["admin_only", "room_forbidden", "room_access_required"]).toContain((await response.json()).error);
+    }
+    expect(await (await status(get(`/api/chat/stage/status?rooms=${ROOM}`))).json()).toEqual({ states: {}, video: true });
+    nothingHappened();
+  });
+
+  it("an account holding the grant: status, key, viewer token, stock on screen, hands, attendees", async () => {
+    mocks.auth.mockResolvedValue(mgmtAdmin());
+    expect(await (await status(get(`/api/chat/stage/status?room=${ROOM}`))).json()).toEqual({ state: "off", video: true, onScreen: null });
+    const opened = await livePost(post("/api/chat/stage/live", { room: ROOM, action: "open" }));
+    expect(opened.status).toBe(200);
+    expect(mocks.lk.calls).toContain("create:chat-mgmt");
+    // The room is told on its own channel, and on no other.
+    expect(mocks.publish.mock.calls.map((call) => call[0])).toEqual([ROOM]);
+    forgetStageState();
+    mocks.lk.ingresses = [{ id: "IN_1", url: "rtmps://fake.livekit.test/x", streamKey: "FAKE-STREAM-KEY-not-real", publishing: true }];
+    expect((await token(post("/api/chat/stage/token", { room: ROOM }))).status).toBe(200);
+    expect(await (await status(get(`/api/chat/stage/status?rooms=${ROOM}`))).json()).toEqual({ states: { mgmt: "live" }, video: true });
+    expect((await handGet(get(`/api/chat/stage/hand?room=${ROOM}`))).status).toBe(200);
+    expect((await liveGet(get(`/api/chat/stage/live?room=${ROOM}`))).status).toBe(200);
+    // Everything the room was told went to the room itself.
+    for (const call of [...mocks.publish.mock.calls, ...mocks.publishNow.mock.calls]) expect(call[0]).toBe(ROOM);
+  });
+
+  it("someone holding the grant who is not an admin may watch, and cannot host", async () => {
+    mocks.auth.mockResolvedValue(member({ access: { longboard: true, boardroom: true, shortscout: true, shortscoutMember: true, admin: false, member: ["mgmt-team"] } }));
+    mocks.lk.ingresses = [{ id: "IN_1", url: "rtmps://fake.livekit.test/x", streamKey: "FAKE-STREAM-KEY-not-real", publishing: true }];
+    expect((await token(post("/api/chat/stage/token", { room: ROOM }))).status).toBe(200);
+    for (const response of [
+      await liveGet(get(`/api/chat/stage/live?room=${ROOM}`)),
+      await livePost(post("/api/chat/stage/live", { room: ROOM, action: "open" })),
+      await livePost(post("/api/chat/stage/live", { room: ROOM, action: "reset" })),
+      await onScreenPost(post("/api/chat/stage/on-screen", { room: ROOM, symbol: "APUS" })),
+      await recordingPost(post("/api/chat/stage/recording", { room: ROOM, message: NOTICE, url: null })),
+      await attendeesGet(get(`/api/chat/stage/attendees?room=${ROOM}`)),
+      await pollsGet(get(`/api/chat/stage/polls?room=${ROOM}`)),
+    ]) {
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ error: "admin_only" });
+    }
+  });
+
+  it("a bot listed for the room, an API token and an agent get no viewer token", async () => {
+    for (const who of [mgmtAdmin({ apiToken: { id: "token" } }), mgmtAdmin({ agent: { id: "agent" } }), admin({ access: { longboard: false, boardroom: false, shortscout: false, admin: false, botRooms: ["mgmt"] } })]) {
+      mocks.auth.mockResolvedValue(who);
+      const response = await token(post("/api/chat/stage/token", { room: ROOM }));
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ error: "browser_only" });
+    }
+    expect(mocks.lk.calls).toEqual([]);
+  });
+
+  it("its notice is told in the room alone, and it has no webinar schedule", () => {
+    expect(stageCopyRooms(ROOM)).toEqual([]);
+    for (const room of CHAT_ROOMS) expect(stageCopyRooms(room.slug), room.slug).not.toContain(ROOM);
+    expect([...UNSCHEDULED_STAGE_ROOMS]).toEqual([ROOM]);
+    expect(isWebinarScheduleRoom(ROOM)).toBe(false);
+    for (const room of STAGE_ROOMS) expect(isWebinarScheduleRoom(room), room).toBe(room !== ROOM);
+    for (const room of NOT_OFFERED) expect(isWebinarScheduleRoom(room), room).toBe(false);
   });
 });
 

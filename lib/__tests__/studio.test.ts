@@ -358,6 +358,85 @@ describe("POST /api/chat/studio/token — owner guard, origin check, rooms, gran
     }
   });
 
+  it("the private Mgmt chat room: only the owner holding the mgmt-team grant hosts, and nobody without the grant watches, whatever the switch says", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const lizId = "44444444-4444-4444-8444-444444444444";
+    vi.stubEnv(CHAT_OWNER_ENV, ownerId);
+    const teamAccess = { ...adminAccess, member: ["mgmt-team"] };
+    const owner = { ...robAuth(ownerId), access: teamAccess };
+    const liz = { ...robAuth(lizId), access: teamAccess };
+    const member = { ok: true as const, user: { id: MEMBER_ID, email: "member@example.test", role: "user" as const }, access: memberAccess, serverSession: false };
+    const ask = async (role: "host" | "watch") => POST(postToken({ room: "mgmt", role }));
+    const refused = async (role: "host" | "watch") => {
+      const res = await ask(role);
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: "not_found" });
+    };
+
+    // The pure rules: the room is a Studio room only for someone who can open it.
+    const ownerEnv = { [CHAT_OWNER_ENV]: ownerId };
+    expect(isStudioRoom("mgmt")).toBe(true);
+    expect(studioHostAllowed(owner, "mgmt", ownerEnv)).toBe(true);
+    expect(studioHostAllowed(robAuth(ownerId), "mgmt", ownerEnv)).toBe(false);
+    expect(studioHostAllowed(liz, "mgmt", ownerEnv)).toBe(false);
+    expect(studioAccessibleRooms(owner, ownerEnv).map((room) => room.slug)).toContain("mgmt");
+    expect(studioAccessibleRooms(robAuth(ownerId), ownerEnv).map((room) => room.slug)).not.toContain("mgmt");
+    // The member switch is unchanged: the room is on only when it is listed (or "all").
+    expect(studioMembersEnabled("mgmt", {})).toBe(false);
+    expect(studioMembersEnabled("mgmt", { [STUDIO_MEMBER_ROOMS_ENV]: "club, shortscout" })).toBe(false);
+    expect(studioMembersEnabled("mgmt", { [STUDIO_MEMBER_ROOMS_ENV]: "club, mgmt" })).toBe(true);
+    for (const value of ["all", "club, mgmt"]) {
+      const env = { ...ownerEnv, [STUDIO_MEMBER_ROOMS_ENV]: value };
+      expect(studioWatchAllowed(liz, "mgmt", env), value).toBe(true);
+      expect(studioWatchAllowed(robAuth(lizId), "mgmt", env), value).toBe(false);
+      expect(studioWatchAllowed(member, "mgmt", env), value).toBe(false);
+      expect(studioAccessibleRooms(robAuth(lizId), env).map((room) => room.slug), value).not.toContain("mgmt");
+      expect(studioAccessibleRooms(member, env).map((room) => room.slug), value).not.toContain("mgmt");
+    }
+
+    // The owner with the grant: a host token for studio-mgmt and nothing else, and a watch token.
+    authMock.mockResolvedValue(owner);
+    const hostRes = await ask("host");
+    expect(hostRes.status).toBe(200);
+    expect(jwtPayload(((await hostRes.json()) as { token: string }).token).video).toEqual(studioGrant("mgmt", "host"));
+    const watchRes = await ask("watch");
+    expect(watchRes.status).toBe(200);
+    expect(jwtPayload(((await watchRes.json()) as { token: string }).token).video).toEqual(stageViewerGrant("studio-mgmt"));
+
+    // The owner without the grant is refused like anyone else.
+    authMock.mockResolvedValue(robAuth(ownerId));
+    await refused("host");
+    await refused("watch");
+
+    // With the switch off for the room, nobody but the owner gets anything, grant or not.
+    authMock.mockResolvedValue(liz);
+    await refused("host");
+    await refused("watch");
+
+    // With the switch on for every room: an admin without the grant and a member are still refused.
+    vi.stubEnv(STUDIO_MEMBER_ROOMS_ENV, "all");
+    getParticipantMock.mockClear();
+    for (const caller of [robAuth(OTHER_ADMIN), member]) {
+      authMock.mockResolvedValue(caller);
+      await refused("host");
+      await refused("watch");
+    }
+    expect(getParticipantMock).not.toHaveBeenCalled();
+
+    // Someone holding the grant never hosts, and watches only while the Studio is live there.
+    authMock.mockResolvedValue(liz);
+    await refused("host");
+    const early = await ask("watch");
+    expect(early.status).toBe(409);
+    expect(await early.json()).toEqual({ error: "not_live" });
+    forgetStudioLive();
+    getParticipantMock.mockResolvedValue({ identity: STUDIO_HOST_IDENTITY, attributes: { live: "1", startedAt: String(Date.now()) } });
+    const watching = await ask("watch");
+    expect(watching.status).toBe(200);
+    expect(jwtPayload(((await watching.json()) as { token: string }).token).video).toEqual(stageViewerGrant("studio-mgmt"));
+    expect(getParticipantMock).toHaveBeenCalledWith("studio-mgmt", STUDIO_HOST_IDENTITY);
+  });
+
   it("rate limits excessive token requests per account", async () => {
     const rateOwnerId = "22222222-2222-4222-8222-222222222222";
     vi.stubEnv(CHAT_OWNER_ENV, rateOwnerId);

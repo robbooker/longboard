@@ -1,4 +1,4 @@
-import { isStageRoom } from "@/lib/chatStageLive";
+import { isWebinarScheduleRoom } from "@/lib/chatStageLive";
 import { generateRoomIcs } from "@/lib/webinarCalendar/ics";
 import { loadRoomWebinarSchedule } from "@/lib/webinarCalendar/load";
 import { roomLabelForSlug } from "@/lib/webinarCalendar/validate";
@@ -28,7 +28,8 @@ export async function GET(
   const { file } = await context.params;
   if (!file || !file.endsWith(".ics")) return notFound();
   const slug = file.slice(0, -4);
-  if (!slug || !isStageRoom(slug)) return notFound();
+  // Only rooms that can have a schedule: the private Mgmt chat room has no calendar file.
+  if (!slug || !isWebinarScheduleRoom(slug)) return notFound();
 
   const loaded = await loadRoomWebinarSchedule(slug);
   if (!loaded.ok) {

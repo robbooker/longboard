@@ -1,4 +1,4 @@
-import { STAGE_ROOMS, isStageRoom } from "@/lib/chatStageLive";
+import { STAGE_ROOMS, isWebinarScheduleRoom } from "@/lib/chatStageLive";
 import { CHAT_ROOMS, type ChatRoom } from "@/lib/publicChat";
 import { DEFAULT_WEBINAR_TIMEZONE, parseDateParts, parseTimeParts } from "./ics";
 
@@ -27,8 +27,10 @@ const ROOM_LABELS: Record<string, string> = Object.fromEntries(
   CHAT_ROOMS.map((room) => [room.slug, room.label]),
 );
 
+// The private Mgmt chat room is a stage room with no schedule (isWebinarScheduleRoom): it is never an
+// option here, so no admin's schedule page names it and nothing can be scheduled in it.
 export const STAGE_ROOM_OPTIONS: readonly StageRoomOption[] = [...STAGE_ROOMS]
-  .filter((slug): slug is ChatRoom => slug in ROOM_LABELS)
+  .filter((slug): slug is ChatRoom => slug in ROOM_LABELS && isWebinarScheduleRoom(slug))
   .sort((a, b) => {
     const ai = PREFERRED_WEBINAR_ORDER.indexOf(a);
     const bi = PREFERRED_WEBINAR_ORDER.indexOf(b);
@@ -136,7 +138,7 @@ export function validateSeriesCreate(body: unknown): ValidationResult<SeriesCrea
   }
   const b = body as Record<string, unknown>;
 
-  if (typeof b.room_slug !== "string" || !isStageRoom(b.room_slug)) {
+  if (typeof b.room_slug !== "string" || !isWebinarScheduleRoom(b.room_slug)) {
     return { ok: false, error: "invalid_room", message: "Choose a valid webinar room." };
   }
 
@@ -220,7 +222,7 @@ export function validateSeriesUpdate(
   const changes: SeriesUpdatePayload = {};
 
   if ("room_slug" in b) {
-    if (typeof b.room_slug !== "string" || !isStageRoom(b.room_slug)) {
+    if (typeof b.room_slug !== "string" || !isWebinarScheduleRoom(b.room_slug)) {
       return { ok: false, error: "invalid_room", message: "Choose a valid webinar room." };
     }
     changes.room_slug = b.room_slug as ChatRoom;
@@ -347,7 +349,7 @@ export function validateDateCreate(body: unknown): ValidationResult<DateCreatePa
   }
 
   if (b.kind === "extra") {
-    if (typeof b.room_slug !== "string" || !isStageRoom(b.room_slug)) {
+    if (typeof b.room_slug !== "string" || !isWebinarScheduleRoom(b.room_slug)) {
       return { ok: false, error: "invalid_room", message: "Choose a valid webinar room." };
     }
     const title = normalizeTitle(b.title);
