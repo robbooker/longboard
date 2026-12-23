@@ -1,0 +1,125 @@
+.page {
+  --sa-ink: #17211f;
+  --sa-muted: #53605a;
+  --sa-line: #dbc4b4;
+  --sa-paper: #fffaf3;
+  --sa-cream: #fff4e8;
+  --sa-burgundy: #9b2c26;
+  min-height: 100vh;
+  background: var(--sa-cream);
+  color: var(--sa-ink);
+  font-family: var(--gd-body), Georgia, serif;
+  padding: 28px 20px 60px;
+  box-sizing: border-box;
+}
+.page * {
+  box-sizing: border-box;
+}
+.header,
+.days,
+.note {
+  max-width: 1080px;
+  margin-left: auto;
+  margin-right: auto;
+}
+.crumbs {
+  font: 13px/1.4 Helvetica, Arial, sans-serif;
+  color: var(--sa-muted);
+  margin: 0 0 6px;
+}
+.crumbs a {
+  color: var(--sa-muted);
+}
+.header h1 {
+  font-family: var(--gd-head), Georgia, serif;
+  font-size: 30px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+.sub {
+  margin: 0 0 20px;
+  color: var(--sa-muted);
+  line-height: 1.5;
+}
+.note {
+  background: var(--sa-paper);
+  border: 1px solid var(--sa-line);
+  border-radius: 8px;
+  padding: 18px 22px;
+}
+.days,
+.alerts {
+  list-style: none;
+  padding: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+}
+.alerts {
+  margin: 0;
+}
+.day {
+  background: var(--sa-paper);
+  border: 1px solid var(--sa-line);
+  border-radius: 8px;
+  padding: 18px 22px 8px;
+  margin: 0 0 18px;
+}
+.day h2 {
+  font-family: var(--gd-head), Georgia, serif;
+  font-size: 21px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+.alert {
+  padding: 10px 0 14px;
+  border-top: 1px solid var(--sa-line);
+}
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  margin: 0;
+}
+.ticker {
+  font: 700 17px/26px Helvetica, Arial, sans-serif;
+  letter-spacing: 0.5px;
+  min-width: 76px;
+}
+.time {
+  font: 15px/26px Helvetica, Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hand {
+  font: 13px/26px Helvetica, Arial, sans-serif;
+  color: var(--sa-burgundy);
+  white-space: nowrap;
+}
+.alertNote {
+  font: 14px/1.5 Helvetica, Arial, sans-serif;
+  color: var(--sa-muted);
+  margin: 4px 0 0;
+}
+.chart {
+  display: block;
+  margin-top: 10px;
+  border: 1px solid var(--sa-line);
+  border-radius: 4px;
+  overflow: hidden;
+  background: #fff;
+  cursor: zoom-in;
+}
+.chart img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+@media (max-width: 560px) {
+  .page {
+    padding: 20px 12px 48px;
+  }
+  .day {
+    padding: 14px 14px 4px;
+  }
+}
