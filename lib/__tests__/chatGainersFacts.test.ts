@@ -58,7 +58,7 @@ describe("Gainers Table labels (#371)", () => {
     expect(cashLabel({ ...base, cashFlowPositive: true, cashChecked: true })).toBe("CFP");
     expect(cashLabel({ ...base, cashFlowPositive: true, cashUsd: 850_000, cashChecked: true })).toBe("$850K · CFP");
     expect(cashLabel({ ...base, cashChecked: true })).toBe("—");
-    expect(cashLabel(base)).toBe("looking up…");
+    expect(cashLabel(base)).toBe("…");
     expect(cashLabel({ ...base, notFound: true })).toBe("—");
   });
   it("shows amounts", () => {
@@ -69,7 +69,7 @@ describe("Gainers Table labels (#371)", () => {
   it("shows ownership, or looking up", () => {
     expect(instOwnLabel({ ...base, instOwnPct: 0.1, instOwnChecked: true })).toBe("0.1%");
     expect(instOwnLabel({ ...base, instOwnPct: 43, instOwnChecked: true })).toBe("43%");
-    expect(instOwnLabel(base)).toBe("looking up…");
+    expect(instOwnLabel(base)).toBe("…");
   });
   it("counts whole minutes, never below zero", () => {
     const at = "2026-11-06T14:30:00.000Z";

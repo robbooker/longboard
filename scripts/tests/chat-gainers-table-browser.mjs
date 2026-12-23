@@ -199,10 +199,10 @@ try{
    assert(Date.parse(u.NEWT.at)>Date.parse(alertAt.NEWT),'NEWT was checked after its alert');}
   assert.deepEqual(table[1],['NEWT','$0.4512','-12.3%','850K','.0725','$850M','1.2B',CASH,'12.5%','5',table[1][10]],'under $1: four decimals; #412 borrow without $ or leading zero; a failed re-check keeps the offer; #466 Float after Mkt Cap, Min and Time last');
   assert.deepEqual(table[0].slice(1,6),['$2.50','+52.3%','1.2M','ETB','$12.4M'],'pre-market volume counts (min.av while day.v is 0); #442 market cap: $2.50 × 4.96M shares');
-  assert.deepEqual(table[0].slice(6,9),['—','looking up…','looking up…'],'the rest is being looked up; #466 no float yet: a dash');
+  assert.deepEqual(table[0].slice(6,9),['—','…','…'],'the rest is being looked up; #466 no float yet: a dash');
   assert.deepEqual(await blocks(page),[['AEHL','CN','China',true],['NEWT','US','United States',false],['GONE','…','Looking up the country',false]],'#451: seeded China is a red CN block; #452: U.S. a grey US block; GONE is still being looked up');
   assert.deepEqual(table[2].slice(1,6),['—','—','—','checking…','—'],'not in the snapshot, not checked at TradeZero yet, no market cap without a price or shares');
-  assert.deepEqual(table[2].slice(6,9),['—','looking up…','looking up…']);
+  assert.deepEqual(table[2].slice(6,9),['—','…','…']);
   // #376: the IB cells say when IB wrote the file, New York time.
   // #442: the IB fee is no longer a column; Market Cap is in its place.
   assert.equal(await page.$('[data-ib-fee]'),null,'no ON fee column');
@@ -264,7 +264,7 @@ try{
    assert.equal(await page.$('[data-cfp-words]'),null,'clicking again hides them');
    // Only the Gainers Table's own wording changed: the other cells are as before.
    assert.equal(await page.$$eval('[data-gainers-table] [data-cfp]',e=>e.length),1,'only the cash flow positive row has CFP');}
-  assert.deepEqual(table[0].slice(1),['$10.00','+100.0%','12.3M','checking…','$1.2B','—','looking up…','looking up…','0',clock(alertAt.FRSH,'America/Chicago')],'a new alert gets its price at once; Updated is its alert time');
+  assert.deepEqual(table[0].slice(1),['$10.00','+100.0%','12.3M','checking…','$1.2B','—','…','…','0',clock(alertAt.FRSH,'America/Chicago')],'a new alert gets its price at once; Updated is its alert time');
   await save({ticker:'FRSH',notFound:true});
   await borrow({ticker:'FRSH',status:'offered',pricePerShare:1.5,locateType:'Locate'});
   // #376: not in IB's file: none to lend.
