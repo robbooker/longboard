@@ -145,8 +145,14 @@ try {
 
   // 5. Canceling the subscription ends it straight away.
   const deleted = event('customer.subscription.deleted', { id: 'sub_test_bea', object: 'subscription', customer: 'cus_test_bea', status: 'canceled', items: { data: [{ current_period_end: now() + 20 * 86400, price: { id: 'price_clubtest1', product: 'prod_clubtest1' } }] } });
+  // Asked from here with Bea's own sign-in cookies, not from inside her page: once the subscription ends,
+  // the page's own requests are answered 401 and it leaves for the sign-in page, and a request made
+  // inside the page at that moment was thrown away with it ("Execution context was destroyed").
+  const cookie = (await page.cookies(base)).map(c => `${c.name}=${c.value}`).join('; ');
+  const signedInStatus = async path => (await fetch(base + path, { headers: { cookie }, redirect: 'manual' })).status;
+  assert.equal(await signedInStatus('/api/chat/gainers/table'), 200, 'asked this way, Bea still has the Gainers Table before the cancel');
   assert.equal((await deliver(deleted)).body.outcome, 'revoked:subscription_canceled');
-  assert.equal(await status('/api/chat/gainers/table'), 401, 'no active entitlement: signed out of the club');
+  assert.equal(await signedInStatus('/api/chat/gainers/table'), 401, 'no active entitlement: signed out of the club');
   await context.close();
 
   // 6. A Longboard member's email is sent to the Longboard sign-in instead.

@@ -229,7 +229,10 @@ try{
  await open(page,'/chat?room=main');assert.deepEqual(await sectionsOf(page),standard,'still standard after a reload');
 
  // A phone: the same list and buttons, full-size targets, no sideways scroll.
- await page.setViewport(phone);await page.goto(`${base}/chat`);await page.waitForSelector(fold('lb'),{visible:true,timeout:60000});await pause(600);
+ // open() waits for the Pages heading too: it arrives with the page list, after the rooms. Without that wait
+ // the panel could be opened and a section moved while Pages was still missing, and Direct messages then
+ // moved past a different neighbour than the one this step counts on.
+ await page.setViewport(phone);await open(page,'/chat');
  const phoneStandard=await sectionsOf(page);assert.equal(phoneStandard.at(-1),'dms');
  await shot(page,'7-phone-default');
  await page.$eval(`${nav} [data-sidebar-arrange-open]`,e=>{e.scrollIntoView();e.click();});await page.waitForSelector(`${nav} [data-sidebar-arrange]`,{visible:true});
