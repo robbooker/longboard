@@ -115,6 +115,10 @@ async function markRead(req: NextRequest, auth: Extract<ChatAuthResult, { ok: tr
     if ("superstar" in patch && !canAccessSuperstarShorts(auth)) {
       return json({ error: "Superstar Shorts pop-up alerts are not available for this account." }, 403);
     }
+    // The Stock Club pop-up is only for accounts that can open the Stock Club room.
+    if ("club" in patch && !allowedChatRooms(auth.access).includes("club")) {
+      return json({ error: "Booker Stock Club pop-up alerts are not available for this account." }, 403);
+    }
     const db = createChatAdminClient();
     if (!db) return json({ error: "Notifications unavailable." }, 503);
     const saved = await db

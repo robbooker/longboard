@@ -4,6 +4,7 @@
 // turning automatic picks back on. Shown under the room in place of the read-only note.
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { changeLabel } from "@/lib/chatGainersFacts";
+import { CLUB_ALERT_OWN_EVENT } from "@/lib/chatToasts";
 import { isPriorityCountry } from "@/lib/stockClub";
 import styles from "./StockClubAdmin.module.css";
 
@@ -31,13 +32,21 @@ export function StockClubAdmin() {
   const send = async (body: unknown, done: string) => {
     setBusy(true);
     setNote(null);
+    // The pick an admin posts by hand is their own: tell the pop-up alerts so it raises none for them.
+    const own = (body as { ticker?: unknown } | null)?.ticker;
+    const noteOwn = (detail: { ticker: string; messageId?: string }) =>
+      window.dispatchEvent(new CustomEvent(CLUB_ALERT_OWN_EVENT, { detail }));
+    if (typeof own === "string") noteOwn({ ticker: own });
     try {
       const response = await fetch("/api/chat/club/admin", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      const data = (await response.json().catch(() => ({}))) as { error?: string; messageId?: string };
+      if (response.ok && typeof own === "string" && typeof data.messageId === "string") {
+        noteOwn({ ticker: own, messageId: data.messageId });
+      }
       setNote(response.ok ? done : (ERRORS[data.error ?? ""] ?? "That didn't work. Try again."));
       if (response.ok) setTicker("");
       await load();

@@ -53,49 +53,56 @@ const accountTag = (account: string) => createHash("sha256").update(account).dig
 const drifted = new Map<string, number>();
 export function resetBellCountersForTests() {
   countersMissingUntil = 0;
-  superstarColumnMissingUntil = 0;
+  for (const column of OPTIONAL_TOAST_COLUMNS) toastColumnMissingUntil[column] = 0;
   drifted.clear();
   recent.clear();
   forgotten.clear();
 }
 
-// Until 20270105120000_chat_toast_superstar.sql is applied the superstar column is missing; read
-// the two older columns (and look again a minute later) so nothing is asked twice per read.
-let superstarColumnMissingUntil = 0;
+// The pop-up alert columns added after the table was made. Until its migration is applied
+// (20270105120000_chat_toast_superstar.sql, 20270130120000_chat_toast_club.sql) a column is
+// missing: read without it (and look again a minute later) so nothing is asked twice per read.
+const OPTIONAL_TOAST_COLUMNS = ["superstar", "club"] as const;
+type OptionalToastColumn = (typeof OPTIONAL_TOAST_COLUMNS)[number];
+const toastColumnMissingUntil: Record<OptionalToastColumn, number> = { superstar: 0, club: 0 };
 /**
- * One primary-key read of the caller's pop-up alert choices. `withSuperstar` is true only for
- * accounts that can open Superstar Shorts: everyone else gets the same two columns and the same
- * payload as before that alert existed.
+ * One primary-key read of the caller's pop-up alert choices. `allowed.superstar` is true only for
+ * accounts that can open Superstar Shorts and `allowed.club` only for accounts that can open the
+ * Stock Club room: everyone else gets the same two columns and the same payload as before those
+ * alerts existed.
  */
 async function readToastPreferences(
   db: NonNullable<ReturnType<typeof createChatAdminClient>>,
   accountId: string,
-  withSuperstar: boolean,
+  allowed: Record<OptionalToastColumn, boolean>,
 ): Promise<Partial<ToastPreferences>> {
   const shape = (row?: Record<string, unknown> | null): Partial<ToastPreferences> => {
-    const { superstar, ...rest } = resolveToastPreferences(row);
-    return withSuperstar ? { ...rest, superstar } : rest;
+    const all = resolveToastPreferences(row);
+    const out: Partial<ToastPreferences> = { mentions: all.mentions, webinar: all.webinar };
+    for (const column of OPTIONAL_TOAST_COLUMNS) if (allowed[column]) out[column] = all[column];
+    return out;
   };
   if (typeof db.from !== "function") return shape();
   try {
-    const query = db.from("chat_toast_preferences");
-    if (!query || typeof query.select !== "function") return shape();
-    const wantColumn = withSuperstar && Date.now() >= superstarColumnMissingUntil;
-    const { data, error } = await query
-      .select(wantColumn ? "mentions,webinar,superstar" : "mentions,webinar")
-      .eq("account_id", accountId)
-      .maybeSingle();
-    if (!error) return shape(data && typeof data === "object" ? (data as Record<string, unknown>) : null);
-    const err = error as { code?: string; message?: string };
-    if (!wantColumn || (err.code !== "42703" && !/superstar/i.test(err.message ?? ""))) return shape();
-    superstarColumnMissingUntil = Date.now() + 60_000;
-    const fallback = await db
-      .from("chat_toast_preferences")
-      .select("mentions,webinar")
-      .eq("account_id", accountId)
-      .maybeSingle();
-    if (fallback.error || !fallback.data || typeof fallback.data !== "object") return shape();
-    return shape(fallback.data as Record<string, unknown>);
+    let wanted = OPTIONAL_TOAST_COLUMNS.filter((column) => allowed[column] && Date.now() >= toastColumnMissingUntil[column]);
+    // At most one read more per missing column, and only until it is remembered as missing.
+    for (let attempt = 0; attempt <= OPTIONAL_TOAST_COLUMNS.length; attempt++) {
+      const query = db.from("chat_toast_preferences");
+      if (!query || typeof query.select !== "function") return shape();
+      const { data, error } = await query
+        .select(["mentions", "webinar", ...wanted].join(","))
+        .eq("account_id", accountId)
+        .maybeSingle();
+      if (!error) return shape(data && typeof data === "object" ? (data as unknown as Record<string, unknown>) : null);
+      if (!wanted.length) return shape();
+      const err = error as { code?: string; message?: string };
+      const named = wanted.filter((column) => new RegExp(`\\b${column}\\b`, "i").test(err.message ?? ""));
+      if (err.code !== "42703" && !named.length) return shape();
+      const missing = named.length ? named : wanted;
+      for (const column of missing) toastColumnMissingUntil[column] = Date.now() + 60_000;
+      wanted = wanted.filter((column) => !missing.includes(column));
+    }
+    return shape();
   } catch {
     return shape();
   }
@@ -148,7 +155,7 @@ export async function readActivity(req: NextRequest, auth: ChatAuthResult) {
       (rollout === "compare" && now >= countersMissingUntil) || (countersOn && !roomUnread && lists === "1")
         ? db.rpc("chat_activity_counts", { actor: auth.user.id, rooms })
         : null,
-      readToastPreferences(db, auth.user.id, canAccessSuperstarShorts(auth)),
+      readToastPreferences(db, auth.user.id, { superstar: canAccessSuperstarShorts(auth), club: rooms.includes("club") }),
     ]);
     if (result.error || unread.error) return json({ error: "Notifications unavailable." }, 503);
     if (check?.error && missingFunction(check.error)) countersMissingUntil = Date.now() + 60_000;

@@ -41,6 +41,8 @@ export type ClubPickDbRow = {
 
 export type SuperstarCard = {
   id?: string;
+  /** The alert's message in the Stock Club room. Sent only to accounts that can open that room. */
+  messageId?: string;
   ticker: string;
   name: string;
   alertAt: string | null;
@@ -251,6 +253,7 @@ export function shapeSuperstarCard(
   const rowId = cleanString(row.id);
   const card: SuperstarCard = {
     ...(rowId ? { id: rowId } : {}),
+    messageId,
     ticker,
     name,
     alertAt,

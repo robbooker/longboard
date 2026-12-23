@@ -1,6 +1,7 @@
 // Superstar Shorts: server loader, 15-second shared cache with single-flight, and route handler.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
+import { canAccessChatRoom } from "@/lib/chatAccess";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser, type ChatAuthResult } from "@/lib/chatAuth";
 import type { GainersBorrow } from "@/lib/chatGainersBorrow";
@@ -294,7 +295,15 @@ export async function handleSuperstarGet(
     }
     const load = deps.load ?? (() => loadSuperstarShortsCached());
     const data = await load();
-    return json(data, 200);
+    // Every member reads this feed, but where an alert sits in the Stock Club room is only for
+    // accounts that can open that room.
+    if (canAccessChatRoom(auth.access, "club")) return json(data, 200);
+    const cards = data.cards.map((card) => {
+      const { messageId: _messageId, ...rest } = card;
+      void _messageId;
+      return rest;
+    });
+    return json({ ...data, cards }, 200);
   } catch {
     return json({ ok: false, error: "superstar_unavailable" }, 503);
   }

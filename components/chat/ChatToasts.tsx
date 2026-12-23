@@ -3,16 +3,26 @@ import { useCallback, useEffect, useRef, useState, type FocusEvent, type MouseEv
 import { emptyChatActivity } from "@/lib/chatActivity";
 import { stageOpensInPlace, stageWatchClick, stageWatchLink } from "@/lib/chatStageWindow";
 import {
+  CLUB_ALERT_OWN_EVENT,
+  CLUB_ALERT_OWN_TICKER_MS,
+  CLUB_ALERT_TOAST_SEEN_STORAGE_KEY,
   SUPERSTAR_TOAST_FOLLOW_UP_MS,
   TOAST_DURATION_MS,
+  TOAST_EXAMPLE_EVENT,
+  canSeeClubAlertToasts,
   diffChatToasts,
+  diffClubAlertToasts,
   diffSuperstarToasts,
   enqueueToasts,
+  exampleToast,
   initialSuperstarToastSeenState,
   initialToastSeenState,
   mergeSuperstarToastSeen,
+  noteOwnClubAlert,
+  readOwnClubAlerts,
   readSuperstarToastSeen,
   resolveToastPreferences,
+  showExampleToast,
   superstarToastPollMs,
   writeSuperstarToastSeen,
   type ChatToastItem,
@@ -45,6 +55,8 @@ export type ChatToastsProps = {
   onOpenDm: (conversationId: string) => void;
   onOpenStage: (room: ChatRoom, messageId: string) => void;
   onOpenSuperstar?: () => void;
+  /** Opens the alert in the Stock Club room (the room alone when the alert's message is not known). */
+  onOpenClubAlert?: (messageId: string | null) => void;
 };
 
 type ToastCardProps = {
@@ -143,11 +155,16 @@ export function ChatToasts({
   onOpenDm,
   onOpenStage,
   onOpenSuperstar,
+  onOpenClubAlert,
 }: ChatToastsProps) {
   const { data, read, wantLists } = useSharedChatActivity();
   const [toasts, setToasts] = useState<ChatToastItem[]>([]);
   const seenRef = useRef<ToastSeenState>(initialToastSeenState());
   const superstarSeenRef = useRef<SuperstarToastSeenState>(initialSuperstarToastSeenState());
+  const clubSeenRef = useRef<SuperstarToastSeenState>(initialSuperstarToastSeenState());
+  // Picks this member is posting from this tab, by ticker, until the pick's own id is known.
+  const ownClubTickersRef = useRef<Map<string, number>>(new Map());
+  const exampleSerialRef = useRef(0);
   const superstarClubMessageRef = useRef<(() => void) | null>(null);
   const lastClubThroughRef = useRef<number | null>(null);
   const ownerRef = useRef<string | undefined>(memberId);
@@ -171,6 +188,8 @@ export function ChatToasts({
       ownerRef.current = memberId;
       seenRef.current = initialToastSeenState();
       superstarSeenRef.current = initialSuperstarToastSeenState();
+      clubSeenRef.current = initialSuperstarToastSeenState();
+      ownClubTickersRef.current = new Map();
       lastClubThroughRef.current = null;
       lastThroughRef.current = null;
       cancelPendingLists();
@@ -180,13 +199,21 @@ export function ChatToasts({
 
   const activityReady = Boolean(memberId && data !== emptyChatActivity);
   const resolvedPreferences = resolveToastPreferences(data.toastPreferences);
-  const superstarPollingEnabled = Boolean(canAccessSuperstar && activityReady && resolvedPreferences.superstar);
+  const superstarToastOn = Boolean(canAccessSuperstar && activityReady && resolvedPreferences.superstar);
+  // Booker Stock Club alerts: only for an account that can open the Stock Club room, and only when chosen.
+  const canSeeClubAlerts = canSeeClubAlertToasts(allowedRooms);
+  const clubToastOn = Boolean(canSeeClubAlerts && activityReady && resolvedPreferences.club);
+  // One look at the alerts serves both pop-ups; it runs while either is on.
+  const superstarPollingEnabled = superstarToastOn || clubToastOn;
+  const alertSwitchesRef = useRef({ superstarToastOn, clubToastOn, canAccessSuperstar, canSeeClubAlerts });
+  alertSwitchesRef.current = { superstarToastOn, clubToastOn, canAccessSuperstar, canSeeClubAlerts };
   // null: no poll of its own, the pop-up looks when a new Stock Club message arrives.
   const superstarPollMs = superstarToastPollMs(allowedRooms);
 
   useEffect(() => {
     if (!superstarPollingEnabled) {
       superstarSeenRef.current = { ...superstarSeenRef.current, initialized: false };
+      clubSeenRef.current = { ...clubSeenRef.current, initialized: false };
       superstarClubMessageRef.current = null;
       return;
     }
@@ -199,6 +226,8 @@ export function ChatToasts({
       day: persisted.day,
       seenIds: persisted.seenIds,
     };
+    const persistedClub = readSuperstarToastSeen(storage, storageScope, CLUB_ALERT_TOAST_SEEN_STORAGE_KEY);
+    clubSeenRef.current = { initialized: false, day: persistedClub.day, seenIds: persistedClub.seenIds };
 
     const controller = new AbortController();
     let timer: number | null = null;
@@ -260,15 +289,37 @@ export function ChatToasts({
           asOf: typeof body.asOf === "string" ? body.asOf : "",
           cards: body.cards,
         };
-        const mergedSeen = mergeSuperstarToastSeen(
-          superstarSeenRef.current,
-          readSuperstarToastSeen(storage, storageScope),
-        );
-        const { nextSeen, toasts: incoming } = diffSuperstarToasts(mergedSeen, response, {
-          enabled: true,
-        });
-        superstarSeenRef.current = nextSeen;
-        writeSuperstarToastSeen(storage, nextSeen, storageScope);
+        const switches = alertSwitchesRef.current;
+        const incoming: ChatToastItem[] = [];
+        if (switches.canAccessSuperstar) {
+          const mergedSeen = mergeSuperstarToastSeen(
+            superstarSeenRef.current,
+            readSuperstarToastSeen(storage, storageScope),
+          );
+          // While only the Stock Club pop-up is on, alerts are still remembered here, silently.
+          const superstar = diffSuperstarToasts(mergedSeen, response, { enabled: switches.superstarToastOn });
+          superstarSeenRef.current = superstar.nextSeen;
+          writeSuperstarToastSeen(storage, superstar.nextSeen, storageScope);
+          incoming.push(...superstar.toasts);
+        }
+        if (switches.canSeeClubAlerts) {
+          const mergedClub = mergeSuperstarToastSeen(
+            clubSeenRef.current,
+            readSuperstarToastSeen(storage, storageScope, CLUB_ALERT_TOAST_SEEN_STORAGE_KEY),
+          );
+          const ownIds = new Set(readOwnClubAlerts(storage, storageScope));
+          const now = Date.now();
+          const club = diffClubAlertToasts(mergedClub, response, {
+            enabled: switches.clubToastOn,
+            // A 200%+ alert is the Superstar pop-up's when that one is on: one pop-up per alert.
+            superstarShown: switches.superstarToastOn,
+            isOwn: (card) =>
+              (!!card.messageId && ownIds.has(card.messageId)) || (ownClubTickersRef.current.get(card.ticker) ?? 0) > now,
+          });
+          clubSeenRef.current = club.nextSeen;
+          writeSuperstarToastSeen(storage, club.nextSeen, storageScope, CLUB_ALERT_TOAST_SEEN_STORAGE_KEY);
+          incoming.push(...club.toasts);
+        }
         if (incoming.length > 0) {
           setToasts((previous) => enqueueToasts(previous, incoming));
         }
@@ -396,6 +447,33 @@ export function ChatToasts({
     }
   }, [data, memberId, wantLists, cancelPendingLists]);
 
+  // The bell's "Show me an example" button: one sample pop-up, made here, sent nowhere.
+  useEffect(() => {
+    const onExample = () => {
+      exampleSerialRef.current += 1;
+      const example = exampleToast(exampleSerialRef.current);
+      setToasts((previous) => showExampleToast(previous, example));
+    };
+    window.addEventListener(TOAST_EXAMPLE_EVENT, onExample);
+    return () => window.removeEventListener(TOAST_EXAMPLE_EVENT, onExample);
+  }, []);
+
+  // A pick this member posts by hand is their own: no Stock Club pop-up for it, here or in another tab.
+  useEffect(() => {
+    const onOwn = (event: Event) => {
+      const detail = (event as CustomEvent<{ ticker?: unknown; messageId?: unknown }>).detail;
+      if (!detail || typeof detail !== "object") return;
+      if (typeof detail.ticker === "string" && detail.ticker.trim()) {
+        ownClubTickersRef.current.set(detail.ticker.trim().toUpperCase(), Date.now() + CLUB_ALERT_OWN_TICKER_MS);
+      }
+      if (typeof detail.messageId === "string") {
+        noteOwnClubAlert(getBrowserStorage(), detail.messageId, accountId || memberId || "");
+      }
+    };
+    window.addEventListener(CLUB_ALERT_OWN_EVENT, onOwn);
+    return () => window.removeEventListener(CLUB_ALERT_OWN_EVENT, onOwn);
+  }, [accountId, memberId]);
+
   const dismiss = useCallback((id: string) => {
     setToasts((previous) => previous.filter((toast) => toast.id !== id));
   }, []);
@@ -420,6 +498,12 @@ export function ChatToasts({
         onOpenSuperstar?.();
         return;
       }
+      if (target.type === "club") {
+        onOpenClubAlert?.(target.messageId);
+        return;
+      }
+      // The example goes nowhere: clicking it only closes it.
+      if (target.type === "example") return;
       const mark = { kind: "mention", id: target.id, mentionThrough: target.seq };
       if (stageOpensInPlace()) {
         event?.preventDefault();
@@ -431,7 +515,7 @@ export function ChatToasts({
       if (event) stageWatchClick(event, target.room);
       void read(mark).catch(() => {});
     },
-    [dismiss, onOpenDm, onOpenMention, onOpenStage, onOpenSuperstar, read],
+    [dismiss, onOpenClubAlert, onOpenDm, onOpenMention, onOpenStage, onOpenSuperstar, read],
   );
 
   return (

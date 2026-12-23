@@ -15,6 +15,7 @@ export type ChatReactionNotification = {
 export type ChatActivity = {
   replyNotifications?: boolean;
   // `superstar` is sent only to accounts that can open Superstar Shorts.
+  // `club` is sent only to accounts that can open the Stock Club room.
   toastPreferences?: Partial<ToastPreferences>;
   /** ROOM-NOTIFY: saved non-default room levels. Absent before that migration (setting hidden). */
   roomLevels?: RoomNotifyLevels;
