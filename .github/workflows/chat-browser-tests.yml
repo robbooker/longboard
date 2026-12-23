@@ -91,65 +91,6 @@ jobs:
           name: browser-test-logs-${{ matrix.shard }}
           path: ${{ runner.temp }}/browser-tests
           retention-days: 7
-  diag:
-    # TEMPORARY (#666 measurement only, never merged): where one test's seconds go, dev against a production build.
-    name: diag ${{ matrix.what }} ${{ matrix.mode }} ${{ matrix.copy }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        what: [balloons]
-        mode: [dev, prod]
-        copy: [1, 2, 3]
-        include:
-          - { what: sample, mode: both, copy: 1 }
-          - { what: sample, mode: both, copy: 2 }
-    env:
-      PUPPETEER_SKIP_DOWNLOAD: '1'
-      NEXT_TELEMETRY_DISABLED: '1'
-      CHAT_TIMING_SCALE: '3'
-      DIAG_TIMING: '1'
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: node_modules
-          key: node-modules-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('package-lock.json') }}
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: '24'
-      - run: test -d node_modules/next || npm ci
-      - run: |
-          sudo ln -sf "$(command -v google-chrome || command -v google-chrome-stable)" /usr/bin/chromium
-          sudo sysctl -w net.ipv4.ip_local_reserved_ports=54300-54999
-          nproc; lscpu | grep -E 'Model name|^CPU\(s\)|MHz|Thread|L3'; free -m
-      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: .next/cache
-          key: next-dev-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
-          restore-keys: next-dev-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
-      - name: Measure
-        run: |
-          OUT="$RUNNER_TEMP/browser-tests"; mkdir -p "$OUT"
-          (while true; do date +%T; top -b -n 1 -o %CPU -w 200 | sed -n '1,4p;7,16p'; sleep 20; done) > "$OUT/top.log" 2>&1 &
-          if [ "${{ matrix.what }}" = balloons ]; then
-            if [ "${{ matrix.mode }}" = prod ]; then export DIAG_PROD=1; fi
-            node scripts/tests/run-browser-tests.mjs --out "$OUT" chat-gainer-balloons:app || true
-          else
-            TESTS="chat-pins chat-dm-sidebar chat-quick-switch chat-crossword chat-s05-media-size chat-gainer-balloons:small"
-            node scripts/tests/run-browser-tests.mjs --out "$OUT/dev" $TESTS || true
-            DIAG_PROD=1 node scripts/tests/run-browser-tests.mjs --out "$OUT/prod" $TESTS || true
-          fi
-          for f in $(find "$OUT" -name '*.timing.log'); do echo "== $f"; grep TOTALS "$f" || true; sort -k2 -n -r "$f" | head -25; done
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: diag-${{ matrix.what }}-${{ matrix.mode }}-${{ matrix.copy }}
-          path: ${{ runner.temp }}/browser-tests
-          retention-days: 7
   gate:
     name: Chat browser tests
     needs: shard
