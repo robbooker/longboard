@@ -62,6 +62,13 @@ const rpc = vi.fn(async (name: string, args?: Record<string, unknown>) => {
   return name === "chat_gainers_table" ? { data: rows, error: null } : { data: null, error: null };
 });
 vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: () => ({ rpc }) }));
+// #664: what the server job keeps in the database (null: the real store, which this rpc-only stand-in
+// can't serve, as before the migration is applied).
+let serverStore: { state: () => Promise<unknown>; work: () => Promise<unknown> } | null = null;
+vi.mock("@/lib/gainersLookupStore", async (original) => {
+  const real = await original<typeof import("@/lib/gainersLookupStore")>();
+  return { ...real, createLookupStore: (db: Parameters<typeof real.createLookupStore>[0]) => serverStore ?? real.createLookupStore(db) };
+});
 const publishRoomEventAfterResponse = vi.fn();
 vi.mock("@/lib/chatRealtimePublish", () => ({ publishRoomEventAfterResponse: (...args: unknown[]) => publishRoomEventAfterResponse(...args) }));
 let auth: ChatAuthResult = { ok: false, status: 401, error: "unauthenticated" };
@@ -215,6 +222,59 @@ describe("/api/chat/gainers/facts", () => {
       tickers: ["NEWT", "SEED", "DONE", "OLDC", "GONE", "GONE2"],
       // #387: every ticker whose news wasn't read yet today (DONE and GONE were).
       news: [{ ticker: "NEWT" }, { ticker: "SEED" }, { ticker: "OLDC" }, { ticker: "GONE2" }],
+    });
+  });
+  describe("#664: while the server job does the lookups", () => {
+    const KEYS = { GAINERS_LOOKUP_ON_SERVER: "1", GAINERS_DT_API_KEY: "synthetic-dt-key", GAINERS_TZ_API_KEY_ID: "synthetic-id", GAINERS_TZ_API_SECRET_KEY: "synthetic-secret", GAINERS_TZ_ACCOUNT_ID: "TESTACCT1" };
+    const state = (lastRunAt: number | null) => ({ lastRunAt, dtPausedUntil: null, ibMd5: null, ibFileTime: null, ibCheckedAt: null });
+    const facts = (ticker: string, tries: number, done = false) => ({ kind: "facts", ticker, tries, nextTryAt: null, lastTriedAt: null, done, result: null, posted: false });
+    const before = async () => {
+      const { GET } = await import("@/app/api/chat/gainers/facts/route");
+      return (await GET(get(TOKEN, "?float=1"))).json();
+    };
+    afterEach(() => {
+      for (const name of Object.keys(KEYS)) delete process.env[name];
+      serverStore = null;
+      rows = rows.filter((r) => r.ticker !== "BRK B");
+    });
+    it("leaves the server's work out of the lists: only news, and facts the API can't give", async () => {
+      rows = [...rows, row("BRK B")];
+      const off = await before();
+      Object.assign(process.env, KEYS);
+      // SEED was asked 4 times today without an answer; OLDC only twice.
+      serverStore = { state: async () => state(NOW - 60_000), work: async () => [facts("SEED", 4), facts("OLDC", 2), facts("NEWT", 4, true)] };
+      const on = await before();
+      expect(on).toEqual({
+        day: "2026-11-06",
+        needs: [
+          { ticker: "SEED", fields: ["cash", "instOwn"] },
+          // Not tickers the API takes (1 to 5 letters): always the page's.
+          { ticker: "GONE2", fields: ["country", "cash", "instOwn"] },
+          { ticker: "BRK B", fields: ["country", "cash", "instOwn"] },
+        ],
+        borrow: [],
+        tickers: [],
+        news: off.news,
+        server: { facts: true, borrow: true, ib: true },
+      });
+      expect(JSON.stringify(on)).not.toMatch(/synthetic/);
+    });
+    it("a part the server has no key for stays with the desktop program", async () => {
+      const off = await before();
+      Object.assign(process.env, { GAINERS_LOOKUP_ON_SERVER: "1" });
+      serverStore = { state: async () => state(NOW - 60_000), work: async () => [] };
+      expect(await before()).toEqual({ ...off, tickers: [], server: { facts: false, borrow: false, ib: true } });
+    });
+    it("answers exactly as before when the switch is off, the job isn't running, or its tables aren't there", async () => {
+      const off = await before();
+      expect(off.server).toBeUndefined();
+      serverStore = { state: async () => state(NOW - 60_000), work: async () => [] };
+      expect(await before()).toEqual(off); // the switch is off
+      Object.assign(process.env, KEYS);
+      serverStore = { state: async () => state(NOW - 11 * 60_000), work: async () => [] };
+      expect(await before()).toEqual(off); // no run for over 10 minutes
+      serverStore = null;
+      expect(await before()).toEqual(off); // before the migration
     });
   });
   it("lists no borrow checks while the borrow table isn't there yet (#373)", async () => {

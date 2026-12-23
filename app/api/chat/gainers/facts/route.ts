@@ -1,13 +1,13 @@
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { gainersAuthorized } from "@/lib/chatGainers";
-import { borrowNeeded, parseGainersBorrow } from "@/lib/chatGainersBorrow";
-import { borrowForDay } from "@/lib/chatGainersBorrowDb";
+import { parseGainersBorrow } from "@/lib/chatGainersBorrow";
 import { parseGainersIb } from "@/lib/chatGainersIb";
-import { newsCheckedForDay, newsNeeded, parseGainersNews } from "@/lib/chatGainersNews";
+import { gainersLookupLists, saveGainersBorrow, saveGainersFacts, saveGainersIb } from "@/lib/chatGainersLookup";
+import { parseGainersNews } from "@/lib/chatGainersNews";
 import { postGainersAlertNews } from "@/lib/chatGainersAlertNews";
 import { publishRoomEventAfterResponse } from "@/lib/chatRealtimePublish";
-import { easternDay, factsNeeded, parseGainersFacts, type GainersTableDbRow } from "@/lib/chatGainersFacts";
-import { clubLookupNeeds } from "@/lib/stockClubServer";
+import { easternDay, parseGainersFacts } from "@/lib/chatGainersFacts";
+import { createLookupStore, pageFallbackNeeds, serverLookupOwns } from "@/lib/gainersLookupStore";
 import { NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,6 +35,11 @@ function refused(request: NextRequest) {
  * #386: needs and borrow also list the Booker Stock Club candidates (see clubLookupNeeds).
  * #466: a lookup that reads the float asks with `?float=1`; only then is a ticker whose float was never
  * read (or is over a week old) listed for it, so an older lookup isn't sent round the same pages.
+ * #664: while the server job (/api/cron/gainers-lookup) is on and running, the lists leave out what it
+ * does itself, so the lookup program on Rob's computer (whatever its version) never doubles it up:
+ * `borrow` and `tickers` are empty, and `needs` keeps only the tickers whose facts the DilutionTracker
+ * API can't give (the page is their fallback). `news` is never the server's. `server` says which parts
+ * the server has. With the switch off, or the job not running, the answer is exactly as before.
  */
 export async function GET(request: NextRequest) {
   const denied = refused(request);
@@ -42,28 +47,22 @@ export async function GET(request: NextRequest) {
   const db = createChatAdminClient();
   if (!db) return json({ error: "lookup_unavailable" }, 503);
   const day = easternDay();
-  const { data, error } = await db.rpc("chat_gainers_table", { p_day: day });
-  if (error) return json({ error: "lookup_unavailable" }, 503);
   const now = Date.now();
-  const rows = (data ?? []) as GainersTableDbRow[];
   const float = request.nextUrl.searchParams.get("float") === "1";
-  const needs = rows.flatMap((row) => {
-    const fields = factsNeeded(row, now, { float });
-    return fields ? [{ ticker: row.ticker, fields }] : [];
+  const lists = await gainersLookupLists(db, day, now, { float });
+  if (!lists) return json({ error: "lookup_unavailable" }, 503);
+  const { needs, borrow, tickers, news } = lists;
+  // #664: what the server job is doing itself right now (null: nothing, the answer is as it always was).
+  const server = await serverLookupOwns(createLookupStore(db), day, now);
+  if (!server) return json({ day, needs, borrow, tickers, news });
+  return json({
+    day,
+    needs: server.facts ? pageFallbackNeeds(needs, server.gaveUp) : needs,
+    borrow: server.borrow ? [] : borrow,
+    tickers: server.ib ? [] : tickers,
+    news,
+    server: { facts: server.facts, borrow: server.borrow, ib: server.ib },
   });
-  const borrows = await borrowForDay(db, day);
-  const borrow = borrows
-    ? rows
-        .filter((row) => borrowNeeded(borrows.get(row.ticker)))
-        .map((row) => ({ ticker: row.ticker }))
-    : [];
-  const tickers = rows.map((row) => row.ticker);
-  // #387: the tickers whose DilutionTracker news hasn't been read yet today (once a day each).
-  const checked = rows.length ? await newsCheckedForDay(db, day) : null;
-  const news = checked ? newsNeeded(tickers, checked) : [];
-  // #386: and the Booker Stock Club's candidates that never alerted in Gainers, after Gainers' own.
-  const club = await clubLookupNeeds(db, day, new Set(tickers), borrows, now);
-  return json({ day, needs: [...needs, ...club.needs], borrow: [...borrow, ...club.borrow], tickers, news });
 }
 
 /**
@@ -134,50 +133,24 @@ export async function POST(request: NextRequest) {
     if (!ib) return json({ error: "invalid_ib" }, 400);
     const db = createChatAdminClient();
     if (!db) return json({ error: "lookup_unavailable" }, 503);
-    const { data, error } = await db.rpc("save_chat_gainers_ib", {
-      p_file_time: ib.fileTime,
-      p_rows: ib.rows.map((row) => ({
-        ticker: row.ticker,
-        fee_pct: row.feePct,
-        rebate_pct: row.rebatePct,
-        available: row.available,
-        available_more: row.availableMore,
-      })),
-    });
-    if (error) return json({ error: "lookup_unavailable" }, 503);
-    return json({ saved: typeof data === "number" ? data : ib.rows.length, kind: "ib" });
+    const saved = await saveGainersIb(db, ib);
+    if (saved === null) return json({ error: "lookup_unavailable" }, 503);
+    return json({ saved, kind: "ib" });
   }
   if (payload && typeof payload === "object" && "kind" in payload) {
     const borrow = parseGainersBorrow(payload);
     if (!borrow) return json({ error: "invalid_borrow" }, 400);
     const db = createChatAdminClient();
     if (!db) return json({ error: "lookup_unavailable" }, 503);
-    const { error } = await db.rpc("save_chat_gainers_borrow", {
-      p_day: easternDay(),
-      p_ticker: borrow.ticker,
-      p_status: borrow.status,
-      p_etb: borrow.etb,
-      p_price_per_share: borrow.pricePerShare,
-      p_locate_type: borrow.locateType,
-    });
-    if (error) return json({ error: "lookup_unavailable" }, 503);
+    if (!(await saveGainersBorrow(db, easternDay(), borrow))) return json({ error: "lookup_unavailable" }, 503);
     return json({ saved: true, ticker: borrow.ticker, kind: "borrow" });
   }
   const facts = parseGainersFacts(payload);
   if (!facts) return json({ error: "invalid_facts" }, 400);
   const db = createChatAdminClient();
   if (!db) return json({ error: "lookup_unavailable" }, 503);
-  const { error } = await db.rpc("save_chat_gainers_facts", {
-    p_ticker: facts.ticker,
-    p_country: facts.country,
-    p_cash_usd: facts.cashUsd,
-    p_cash_months_left: facts.cashMonthsLeft,
-    p_cash_flow_positive: facts.cashFlowPositive,
-    p_inst_own_pct: facts.instOwnPct,
-    p_not_found: facts.notFound,
-  });
-  if (error) return json({ error: "lookup_unavailable" }, 503);
-  if (facts.floatShares === undefined) return json({ saved: true, ticker: facts.ticker });
-  const saved = await db.rpc("save_chat_gainers_float", { p_ticker: facts.ticker, p_float_shares: facts.floatShares });
-  return json({ saved: true, ticker: facts.ticker, float: saved.error ? "unavailable" : "saved" });
+  const saved = await saveGainersFacts(db, facts);
+  if (!saved.saved) return json({ error: "lookup_unavailable" }, 503);
+  if (saved.float === undefined) return json({ saved: true, ticker: facts.ticker });
+  return json({ saved: true, ticker: facts.ticker, float: saved.float });
 }
