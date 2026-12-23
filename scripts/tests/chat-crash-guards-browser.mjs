@@ -14,7 +14,11 @@
 // way): its fallback says the order may have gone through, and "Reopen the desk" sends no order; (c) one Quad pane throws: the other panes still work; (d) one
 // message's card throws: that message keeps its text and the rest of the room is there; (e) a
 // panel whose code cannot be downloaded offers Reload; (f) Booker Bot throws on the Quad view:
-// every pane stays up, it is reported once, and it opens again after Close.
+// every pane stays up, it is reported once, and it opens again after Close. (g) #659: one
+// message's words throw (its name, time and menu stay), then the whole message throws (a small
+// line in its place, same id): every other message is there and the composer still sends;
+// (h) the top bar throws; (i) the room list throws: bare room links and the DM list stand in for
+// it, the messages and the composer still work, and a link opens the room afresh.
 //
 // Usage: node scripts/tests/chat-crash-guards-browser.mjs [--shots <dir>]
 import puppeteer from 'puppeteer';
@@ -138,6 +142,95 @@ try {
   await shot('message-card-crashed-1440');
   await page.click(`#chat-message-${bad} [data-panel-error-retry]`);
   await page.waitForFunction((s) => !document.querySelector(s), { timeout: WAIT }, fallback('Message attachments'));
+
+  step('(g) one message cannot be drawn: every other message is there and the composer still sends');
+  const rowIds = () => page.$$eval('article[id^="chat-message-"]', (rows) => rows.filter((a) => a.checkVisibility()).map((a) => a.id.replace('chat-message-', '')));
+  const reported = (label) => reports.filter((r) => r.includes(`[chat-panel-error] ${label}`)).length;
+  // Every message taken by the server: none still sending, waiting or failed (a waiting one gets its lasting id later).
+  const settled = () => page.waitForFunction(() => ![...document.querySelectorAll('article[id^="chat-message-"]')].some((a) => a.id.startsWith('chat-message-pending-') || ['pending', 'sendQueued', 'sendRetrying', 'sendFailed'].some((k) => a.dataset[k])), { timeout: WAIT });
+  await settled();
+  const listed = await rowIds();
+  assert.ok(listed.length >= 3 && listed.includes(bad), `several messages are listed: ${listed.length}`);
+  const sameComposer = async (why) => assert.equal(await page.evaluate((node, s) => node.isConnected && node === [...document.querySelectorAll(s)].find((e) => e.checkVisibility()), composerNode, COMPOSER), true, why);
+  // Its words only: the name line, the time and the message's menu are still there.
+  await fault(`Message text@${bad}`);
+  await page.waitForSelector(`#chat-message-${bad} ${fallback('Message text')}`, { visible: true, timeout: WAIT });
+  assert.equal(await page.$eval(`#chat-message-${bad} ${fallback('Message text')} p`, (e) => e.textContent), 'This message had a problem.');
+  assert.equal(await page.$$eval('[data-panel-error]', (e) => e.length), 1, 'only that one message shows a fallback');
+  assert.equal(await page.$eval(`#chat-message-${bad}`, (e) => e.textContent.includes('Sent while the DM inbox was down')), false, 'its words are not drawn');
+  assert.ok(await page.$(`#chat-message-${bad} time`), 'the message keeps its time');
+  assert.equal(await page.$(`#chat-message-${bad}[data-message-error]`), null, 'the message itself is still drawn');
+  assert.deepEqual(await rowIds(), listed, 'every message is still listed, in the same order');
+  assert.equal(reported(`Message text (${bad})`), 1, `reported once, by id: ${JSON.stringify(reports)}`);
+  await page.click(`#chat-message-${bad} [data-panel-error-retry]`);
+  await page.waitForFunction((id) => !document.querySelector('[data-panel-error]') && document.getElementById(`chat-message-${id}`).textContent.includes('Sent while the DM inbox was down'), { timeout: WAIT }, bad);
+  // The whole message: a small line in its place, under the same id.
+  const scrollBefore = await page.$eval('[role="log"]', (e) => Math.round(e.scrollHeight - e.scrollTop - e.clientHeight));
+  await fault(`Message@${bad}`);
+  await page.waitForSelector(`article#chat-message-${bad}[data-message-error] ${fallback('Message')}`, { visible: true, timeout: WAIT });
+  assert.equal(await page.$eval(`#chat-message-${bad} ${fallback('Message')} p`, (e) => e.textContent), 'This message had a problem.');
+  assert.equal(await page.$$eval('[data-panel-error]', (e) => e.length), 1, 'only that one message shows a fallback');
+  assert.deepEqual(await rowIds(), listed, 'every message is still listed, in the same order, the broken one under its own id');
+  assert.ok(Math.abs((await page.$eval('[role="log"]', (e) => Math.round(e.scrollHeight - e.scrollTop - e.clientHeight))) - scrollBefore) <= 2, 'the list is still at the newest message');
+  await sameComposer('the composer is the very same element');
+  await send(COMPOSER, 'Sent beside a message that could not be drawn');
+  await settled();
+  // The list holds a fixed number of rows, so the oldest may have left when the new one arrived.
+  { const now = await rowIds(); assert.deepEqual(now.slice(0, -1), listed.slice(listed.length - (now.length - 1)), 'the new message is added after the others, which keep their order'); assert.ok(now.includes(bad)); }
+  assert.equal(reported(`Message (${bad})`), 1, 'the message failure is reported once');
+  assert.ok(reports.every((r) => !r.includes('Sent while the DM inbox was down')), 'no report line carries the message words');
+  await shot('message-crashed-1440', `#chat-message-${bad}`);
+  await page.click(`#chat-message-${bad} [data-panel-error-retry]`);
+  await page.waitForFunction((id) => !document.querySelector('[data-panel-error]') && document.getElementById(`chat-message-${id}`).textContent.includes('Sent while the DM inbox was down'), { timeout: WAIT }, bad);
+  const afterMessages = await rowIds();
+
+  step('(h) the top bar throws: the room list, the messages and the composer still work');
+  await fault('Chat header');
+  await page.waitForSelector(`header[data-header-fallback] ${fallback('Chat header')}`, { visible: true, timeout: WAIT });
+  assert.equal(await page.$eval(`${fallback('Chat header')} p`, (e) => e.textContent), 'The top bar had a problem.');
+  assert.deepEqual(await page.$$eval(`${fallback('Chat header')} button`, (bs) => bs.map((b) => b.textContent.trim())), ['Try again', 'Reload the page']);
+  assert.equal(await page.$$eval('[data-panel-error]', (e) => e.length), 1);
+  assert.equal(await visible(`${NAV} a[href*="room="]`), true, 'the room list is still there');
+  assert.deepEqual(await rowIds(), afterMessages, 'every message is still listed');
+  await sameComposer('the composer is the very same element (the room was not mounted again)');
+  await send(COMPOSER, 'Sent while the top bar was down');
+  await settled();
+  assert.equal(reported('Chat header'), 1, 'the top bar failure is reported once');
+  await shot('header-crashed-1440', fallback('Chat header'));
+  await page.click(`${fallback('Chat header')} [data-panel-error-retry]`);
+  await page.waitForFunction(() => !document.querySelector('[data-panel-error]') && [...document.querySelectorAll('header h1')].some((e) => e.checkVisibility()), { timeout: WAIT });
+
+  step('(i) the room list throws: bare room links stand in, the messages and the composer still work');
+  const beforeNav = await rowIds();
+  await fault('Room list');
+  await page.waitForSelector(`nav[data-room-list-fallback] ${fallback('Room list')}`, { visible: true, timeout: WAIT });
+  assert.equal(await page.$eval(`${fallback('Room list')} p`, (e) => e.textContent), 'The room list had a problem.');
+  assert.deepEqual(await page.$$eval(`${fallback('Room list')} button`, (bs) => bs.map((b) => b.textContent.trim())), ['Try again', 'Reload the page']);
+  const links = await page.$$eval('nav[data-room-list-fallback] > a', (as) => as.map((a) => ({ href: a.getAttribute('href'), current: a.getAttribute('aria-current'), shown: a.checkVisibility() })));
+  assert.ok(links.length >= 1 && links.every((l) => l.shown && /^\/chat\?room=[a-z-]+$/.test(l.href)), `a plain link per room: ${JSON.stringify(links)}`);
+  assert.deepEqual(links.filter((l) => l.current === 'page').map((l) => l.href), ['/chat?room=main'], 'this room is marked');
+  // The DM list has its own boundary: it moves into the fallback and keeps working.
+  await page.waitForSelector(`${NAV} button[data-active]`, { visible: true, timeout: WAIT });
+  assert.equal(await page.$(fallback('DM inbox')), null);
+  assert.equal(await visible('header h1'), true, 'the top bar is still there');
+  assert.deepEqual(await rowIds(), beforeNav, 'every message is still listed');
+  await sameComposer('the composer is the very same element (the room was not mounted again)');
+  await send(COMPOSER, 'Sent while the room list was down');
+  await settled();
+  assert.equal(reported('Room list'), 1, 'the room list failure is reported once');
+  await shot('room-list-crashed-1440', fallback('Room list'));
+  // Try again brings the real list back in place.
+  await page.click(`${fallback('Room list')} [data-panel-error-retry]`);
+  await page.waitForFunction(() => !document.querySelector('[data-panel-error]') && !document.querySelector('nav[data-room-list-fallback]'), { timeout: WAIT });
+  await page.waitForSelector(`${NAV} a[href*="room="]`, { visible: true, timeout: WAIT });
+  await page.waitForSelector(`${NAV} button[data-active]`, { visible: true, timeout: WAIT });
+  // And a bare link opens a room afresh.
+  await fault('Room list');
+  await page.waitForSelector('nav[data-room-list-fallback] > a', { visible: true, timeout: WAIT });
+  const other = links.find((l) => l.current !== 'page') ?? links[0];
+  await Promise.all([page.waitForNavigation({ timeout: 90000 * scale }), page.click(`nav[data-room-list-fallback] > a[href="${other.href}"]`)]);
+  await page.waitForFunction((s) => !document.querySelector('[data-panel-error]') && !document.querySelector('nav[data-room-list-fallback]') && [...document.querySelectorAll(`${s} a[href*="room="]`)].some((e) => e.checkVisibility()), { timeout: 90000 * scale }, NAV);
+  assert.equal(new URL(page.url()).searchParams.get('room'), new URLSearchParams(other.href.split('?')[1]).get('room'), 'the link opened its room');
 
   step('(b) Trading Desk open with a typed order: the DM inbox throws');
   await page.goto(`${base}/chat?page=trading-desk`);

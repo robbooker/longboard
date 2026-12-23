@@ -3,6 +3,8 @@
 .fallback[data-variant="panel"] { flex: 1; width: 100%; height: 100%; background: var(--chat-panel); }
 .fallback[data-variant="inline"] { flex-direction: row; flex-wrap: wrap; justify-content: flex-start; gap: 8px; margin: 4px 0; padding: 8px 10px; border: 1px solid var(--chat-line); border-radius: 8px; font-size: 13px; text-align: left; }
 .fallback[data-variant="floating"] { position: fixed; right: 16px; bottom: 16px; z-index: 60; max-width: min(320px, calc(100vw - 32px)); padding: 14px 16px; border: 1px solid var(--chat-line); border-radius: 12px; background: var(--chat-panel-raised); box-shadow: 0 12px 32px var(--chat-shadow); }
+/* A whole message that could not be drawn (only then): the line spans the message's grid. */
+article[data-message-error] > .fallback[data-variant="inline"] { grid-column: 1 / -1; }
 .line { margin: 0; color: var(--chat-text); }
 .note { margin: 0; max-width: 46ch; color: var(--chat-muted); }
 .actions { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 8px; }

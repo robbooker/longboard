@@ -101,6 +101,7 @@ import type { ReplyDraft } from "./ChatReplyPanel";
 import dynamic from "next/dynamic";
 import DirectInbox from "./DirectInbox";
 import PanelErrorBoundary from "./PanelErrorBoundary";
+import { ChatHeaderGuard, RoomNavGuard } from "./room/ShellGuards";
 import { DESK_FALLBACK } from "@/lib/chatPanelErrors";
 import { ChatToasts } from "./ChatToasts";
 import ChatProfileSettings from "./ChatProfileSettings";
@@ -3081,6 +3082,16 @@ function PublicChatContent({
           />
         )}
         {!pane && (
+          <RoomNavGuard
+            navRef={navRef}
+            room={room}
+            allowedRooms={allowedRooms}
+            popout={popout}
+            inert={infoOpen || (mobileReplies && (!mobileNavOpen || (!!replyTarget && !inlineDm)))}
+            setDmSidebarHost={setDmSidebarHost}
+            onClose={() => setMobileNavOpen(false)}
+            overlayOpen={mobileReplies && mobileNavOpen && !phone}
+          >
           <RoomNav
             navRef={navRef}
             room={room}
@@ -3132,6 +3143,7 @@ function PublicChatContent({
             setListBarHost={setListBarHost}
             sheetOpen={infoOpen}
           />
+          </RoomNavGuard>
         )}
         {!pane && <ChatColumnHandle side="left" replyOpen={!!replyTarget && !inlineDm} />}
         <section
@@ -3141,6 +3153,7 @@ function PublicChatContent({
           aria-label={gainers ? "Gainers alerts" : shortScoutRoom ? "SHORTSCOUT Chat" : "Rob Booker Chat"}
         >
           {!pane && (
+            <ChatHeaderGuard room={room} onShowRooms={phone ? phoneBack : mobileReplies ? () => setMobileNavOpen(true) : undefined}>
             <ChatHeader
               inlineDm={inlineDm}
               navTrigger={navTrigger}
@@ -3225,6 +3238,7 @@ function PublicChatContent({
               helpOpen={helpOpen}
               onToggleHelp={onToggleHelp}
             />
+            </ChatHeaderGuard>
           )}
           {phone && (
             // Swipe in from the left edge to go back to the list (UI-PHONE-NAV).
@@ -3435,6 +3449,7 @@ function PublicChatContent({
                         {paging ? "Loading…" : "Earlier messages"}
                       </button>
                     )}
+                    <PanelErrorBoundary name="Message list" label="The messages" offerReload resetKey={room}>
                     <RoomMessageList
                       loading={loading}
                       messages={outboxMessages}
@@ -3468,6 +3483,7 @@ function PublicChatContent({
                       onRetrySend={retrySend}
                       onDiscardSend={discardSend}
                     />
+                    </PanelErrorBoundary>
                     {historyPage.hasNewer && (
                       <button
                         type="button"

@@ -88,7 +88,32 @@ const ALERT_STAMP = { withDate: true };
 // #586: loaded only when a Short Selling News report is on screen, so rows elsewhere never pull in the link.
 const ShortSellingReportLink = lazy(() => import("./ShortSellingReportLink"));
 
-const RoomMessageRow = memo(function RoomMessageRow({
+// #659: everything a message draws sits in one boundary, so a message that cannot be drawn shows a
+// small line in its own place (same <article id>, so the unread line, jumps and scroll anchors
+// still find it) and every other message stays. The memo is on the outside: a row whose props did
+// not change costs nothing more than before. An edit or a delete mounts the message again.
+const RoomMessageRow = memo(function RoomMessageRow(props: RoomMessageRowProps) {
+  const { message, unreadStart } = props;
+  return (
+    <PanelErrorBoundary
+      name="Message"
+      detail={message.id}
+      variant="inline"
+      label="This message"
+      resetKey={`${message.edited_at ?? ""}:${message.deleted_at ?? ""}:${message.removed ?? ""}`}
+      fallbackFrame={(fallback) => (
+        <article className={styles.message} id={`chat-message-${message.id}`} data-unread-start={unreadStart || undefined} data-message-error>
+          {unreadStart && <UnreadStart />}
+          {fallback}
+        </article>
+      )}
+    >
+      <RoomMessageRowContent {...props} />
+    </PanelErrorBoundary>
+  );
+});
+
+function RoomMessageRowContent({
   unreadStart,
   continued = false,
   inGroup = false,
@@ -500,6 +525,8 @@ const RoomMessageRow = memo(function RoomMessageRow({
         />
         </PanelErrorBoundary>
       ) : (
+        // The words alone: the name, the time and the message's menu (Delete) stay when they fail.
+        <PanelErrorBoundary name="Message text" detail={message.id} variant="inline" label="This message" resetKey={message.body}>
         <MessageBody
           body={message.body}
           names={mentionNames}
@@ -508,6 +535,7 @@ const RoomMessageRow = memo(function RoomMessageRow({
           lead={bodyStamp}
           messageId={tagMessageId}
         />
+        </PanelErrorBoundary>
       )}
       {!message.deleted_at && (
         <>
@@ -582,5 +610,5 @@ const RoomMessageRow = memo(function RoomMessageRow({
       </div>
     </article>
   );
-});
+}
 export default RoomMessageRow;
