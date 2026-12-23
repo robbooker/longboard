@@ -25,7 +25,7 @@ door fails the check with a message that names the file, the area it reached int
 instead.
 
 Some older code already crosses these walls. Those crossings are written down, each with a reason,
-on an **allowed** list (8 today, listed at the bottom under "To untangle later"). They keep
+on an **allowed** list (7 today, listed at the bottom under "To untangle later"). They keep
 working. The wall's job for now is to stop *new* ones; the old ones get untangled one at a time.
 
 The Trading Desk places real orders, so it has its own, stricter wall (it also limits what the
@@ -102,7 +102,7 @@ and the Studio's and the desk's own small gainers panels (they use the two publi
 | `lib/chatGainersBorrowDb.ts` | The one read of a day's stored borrow quotes (`borrowForDay`); read only | Anyone (today: the club, Superstar Shorts) |
 | `lib/chatGainersAlertNews.ts` | Adds the news line to alerts when history is read | Anyone (today: `lib/chatReads/history.ts`, `lib/publicChat.ts`) |
 
-Allowed crossings: 8 (below).
+Allowed crossings: 7 (below).
 
 #### Booker Stock Club (`club`, 38 files)
 
@@ -214,7 +214,7 @@ Every crossing on an `allowed` list today. Each one is a place where a change in
 still break something outside it. When one is fixed, the check fails until its line is taken off
 the list in `areas.json`; take it off here too.
 
-### Into Gainers (8)
+### Into Gainers (7)
 
 Worst first.
 
@@ -224,7 +224,6 @@ Worst first.
 | `app/api/chat/stage/stock/route.ts` | `lib/chatGainersShares.ts` | The stage's stock panel uses Gainers' share-count lookup. Way out: the same shared quotes file. |
 | `components/chat/stage/StageStockPanel.tsx` | `lib/chatGainersRowNews.ts` | The stage's stock panel reads news in the table's row format. Way out: make that shape public or shared. |
 | `app/api/chat/member/location/route.ts` | `lib/gainerBalloons/places.server.ts` | The member's location picker searches the balloons' list of places. Way out: a shared places file. |
-| `lib/chatMemberLocation.ts` | `lib/gainerBalloons/clock.ts` | The member's location uses the balloons' time-zone helper. Way out: a shared helper. |
 | `scripts/trading-desk-feed/feed.mjs` | `scripts/gainers-lookup/tz-env.mjs` | The desk feed program reads TradeZero settings with the lookup program's helper. Way out: a shared scripts folder. |
 
 ### Into Booker Stock Club (0)
