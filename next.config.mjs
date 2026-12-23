@@ -24,6 +24,13 @@ const nextConfig = {
     // Stock Club journal: the admin-only chart route reads its pictures (kept outside public/) at runtime.
     '/api/admin/stock-club-alerts/chart/[day]/[ticker]': ['./content/club-journal/**/*.webp'],
   },
+  // The chart route above needs only its pictures: keep the rest of the project out of its function.
+  outputFileTracingExcludes: {
+    '/api/admin/stock-club-alerts/chart/[day]/[ticker]': [
+      './.next/cache/**', './docs/**', './public/**', './scripts/**', './supabase/**', './data/**',
+      './lib/__tests__/**', './tsconfig.tsbuildinfo', './package-lock.json',
+    ],
+  },
   // #519: pages also carry a watch-only content security policy (reports, blocks nothing). It is a
   // fixed string worked out here at build time; CSP_REPORT_ONLY=off leaves it out.
   async headers() { return [{source:'/chat-sw.js',headers:[{key:'Cache-Control',value:'no-cache, no-store, must-revalidate'}]}, ...cspReportOnlyHeaders()]; },

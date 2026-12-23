@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { NextRequest } from "next/server";
 import { requireAdmin } from "@/lib/auth";
-import { JOURNAL_DIR, findJournalEntry, journalChartFile } from "@/lib/club/stockClubJournal";
+import { findJournalEntry, journalChartFile } from "@/lib/club/stockClubJournal";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,7 +22,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const file = journalChartFile(findJournalEntry(day, ticker));
   if (!file) return nothing();
   try {
-    const body = await readFile(join(process.cwd(), JOURNAL_DIR, file));
+    // The folder is spelled out here (it is JOURNAL_DIR) so the build can see exactly which folder this
+    // route reads. With a variable there, the build packed the whole project into this function.
+    const body = await readFile(join(process.cwd(), "content/club-journal", file));
     return new Response(new Uint8Array(body), {
       headers: {
         "Content-Type": TYPES[file.split(".").pop() ?? ""] ?? "application/octet-stream",
