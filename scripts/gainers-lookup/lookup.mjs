@@ -51,6 +51,14 @@
 // due, clicks only the page's own News tab, keeps the last 30 days of releases and posts them with
 // kind "news". A failed read is tried again after 5, 10 and 20 minutes, then left until tomorrow; once
 // one works the chat marks the ticker read for the day and stops listing it.
+//
+// #664: three of these loops (facts from the API, TradeZero borrow, Interactive Brokers) can run on the
+// chat's server instead (/api/cron/gainers-lookup, lib/gainersLookupServer.ts), switched on there with
+// GAINERS_LOOKUP_ON_SERVER=1. While that job is on and running, the chat's lists leave its work out
+// (`borrow` and `tickers` come back empty, `needs` holds only tickers the API can't do), so this program
+// is left with the News tab and page-fallback facts and never doubles the server up; nothing here needs
+// switching. If the server job stops, the lists fill again and this program does everything, as before.
+// The rules both share are in rounds.mjs.
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
@@ -60,7 +68,8 @@ import { createDtApi } from "./dt-api.mjs";
 import { BrowserDown, createDtTab } from "./dt-tab.mjs";
 import { createIbReader, ibPosts, ibRowsFor, ibUnsent } from "./ib.mjs";
 import { DT_NEWS_EXPRESSION, dtNewsSettled, factsPayload, newsPayload, parseDilutionTracker, parseDtNews } from "./parse.mjs";
-import { checkBorrow, createTradeZeroClient } from "./tradezero.mjs";
+import { API_GAP_MS, BORROW_MIN_GAP_MS, LOOKUP_TRIES, RETRY_FIRST_MS, TICKER, borrowBody, borrowDue, borrowRound, describe, easternDay, log, marketHours, tickersOf } from "./rounds.mjs";
+import { createTradeZeroClient } from "./tradezero.mjs";
 import { readTradeZeroEnv } from "./tz-env.mjs";
 
 const HOME = homedir();
@@ -69,7 +78,6 @@ const CDP_URL = (process.env.GAINERS_LOOKUP_CDP_URL || "http://127.0.0.1:9333").
 const TOKEN_FILE = process.env.GAINERS_LOOKUP_TOKEN_FILE || `${HOME}/.config/longboard/gainers-lookup/ingest.token`;
 // #534: the DilutionTracker API key (one line, mode 600). Never printed.
 const DT_KEY_FILE = process.env.GAINERS_LOOKUP_DT_KEY_FILE || `${HOME}/.config/longboard/dilutiontracker.key`;
-const API_GAP_MS = 500; // between two tickers on the API
 const POLL_MS = 20_000;
 const QUIET_POLL_MS = 300_000; // nights and weekends: no alerts come then
 export const BROWSER_WAIT_MS = 120_000; // #472: the lookup browser isn't answering: check again this often
@@ -77,17 +85,14 @@ const GAP_MS = 3_000;
 const PER_HOUR = 60;
 const PAGE_TIMEOUT_MS = 30_000;
 const CASH_WAIT_MS = 6_000; // after the header shows, how long the Cash Position section gets
-const TICKER = /^[A-Z][A-Z. ]{0,11}$/;
 // #373: where the TradeZero key is read from (the first file that exists), in either naming.
 const TZ_ENV_FILES = process.env.GAINERS_LOOKUP_TZ_ENV_FILE
   ? [process.env.GAINERS_LOOKUP_TZ_ENV_FILE]
   : [`${HOME}/Documents/AGENT WORK/cobra-das-bridge/.tz.env`, `${HOME}/.config/cobra-term/tradezero.env`];
 const BORROW_POLL_MS = 20_000;
-export const BORROW_MIN_GAP_MS = 5 * 60_000;
 // #480: the tickers checked at TradeZero today, and whether the daily limit was reached (never secret).
 const BORROW_STATE_FILE = process.env.GAINERS_LOOKUP_BORROW_STATE_FILE || `${HOME}/.config/longboard/gainers-lookup/borrow-day.json`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const log = (...parts) => console.log(new Date().toISOString(), ...parts);
 
 /** The only address this program opens. */
 export function lookupUrl(ticker) {
@@ -113,14 +118,7 @@ export function createPacer({ limit = PER_HOUR, gap = GAP_MS } = {}) {
   };
 }
 
-/** "2026-11-08": the Eastern day, as the chat counts it. */
-export function easternDay(now = Date.now()) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(now));
-}
-
 export const NEWS_TRIES = 4;
-export const LOOKUP_TRIES = 4;
-export const RETRY_FIRST_MS = 5 * 60_000;
 
 /**
  * One job (facts, or #387's News tab read) per ticker per Eastern day. A ticker is due when the chat
@@ -175,17 +173,6 @@ export function newsDue(list, schedule, now = Date.now()) {
     .filter((ticker) => typeof ticker === "string" && TICKER.test(ticker) && schedule.ready(ticker, now));
 }
 
-/** Pre-market to the close of the extended session, weekdays, New York time. */
-export function marketHours(now = Date.now()) {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", hourCycle: "h23" })
-      .formatToParts(new Date(now))
-      .map((part) => [part.type, part.value]),
-  );
-  const hour = Number(parts.hour);
-  return !["Sat", "Sun"].includes(parts.weekday) && hour >= 4 && hour < 20;
-}
-
 /** Each ticker at most once per `gap` ms (the DilutionTracker page loads), so a failed post can't cause a burst. */
 export function createBorrowSchedule({ gap = BORROW_MIN_GAP_MS } = {}) {
   const last = new Map();
@@ -200,20 +187,6 @@ export function createBorrowSchedule({ gap = BORROW_MIN_GAP_MS } = {}) {
     },
   };
 }
-
-/** The tickers to check now: the chat's list, in market hours, each not checked here today (#480). */
-export function borrowDue(list, day, now = Date.now()) {
-  if (!marketHours(now)) return [];
-  return [
-    ...new Set(
-      (Array.isArray(list) ? list : [])
-        .map((item) => item?.ticker)
-        .filter((ticker) => typeof ticker === "string" && TICKER.test(ticker) && !day.checked(ticker, now)),
-    ),
-  ];
-}
-
-const borrowBody = (ticker, status, etb = null) => ({ kind: "borrow", ticker, status, etb, pricePerShare: null, locateType: null });
 
 /**
  * #480: the tickers checked at TradeZero this Eastern day, kept in `file` so a restart never asks
@@ -286,56 +259,11 @@ export function createBorrowDay({ file = BORROW_STATE_FILE, now = Date.now } = {
   };
 }
 
-/**
- * #480: one round of the borrow loop with the chat's `borrow` list. First, results the chat hasn't
- * saved yet are posted again (TradeZero isn't asked). Then each listed ticker not checked today: once
- * the daily limit was reached it is posted as "limit" without asking TradeZero; otherwise it is written
- * to `day` (the file) first, checked once, and its answer saved, whatever it was. A 429 on a quote
- * (checkBorrow's "limit") marks the limit reached for the rest of the day.
- */
-export async function borrowRound({ list, client, day, post, say = log, check = checkBorrow, now = Date.now, isStopping = () => false }) {
-  let problem = "";
-  const send = async (ticker, result) => {
-    const { reason, ...body } = result;
-    try {
-      await post(body);
-      day.posted(ticker);
-      say(`${ticker} borrow: ${describeBorrow({ ...body, reason })}`);
-    } catch (error) {
-      if (error.message !== problem) say(`${ticker} borrow: couldn't save (${error.message}); posting it again next round, TradeZero isn't asked again`);
-      problem = error.message;
-    }
-  };
-  for (const [ticker, result] of day.unposted()) {
-    if (isStopping()) return;
-    await send(ticker, result);
-  }
-  for (const ticker of borrowDue(list, day, now())) {
-    if (isStopping() || !marketHours(now())) break;
-    let result;
-    try {
-      if (day.limitReached()) {
-        result = borrowBody(ticker, "limit");
-        day.finish(ticker, result);
-      } else {
-        day.start(ticker);
-        result = await check(client, ticker);
-        day.finish(ticker, result);
-        if (result.status === "limit")
-          say(`TradeZero daily limit reached (${ticker}'s quote): no more TradeZero checks today; tickers not checked yet show "TZ daily limit reached"`);
-      }
-    } catch (error) {
-      // The day file can't be written: nothing is asked of TradeZero until it can.
-      say(`borrow: can't write today's checked list (${error.message}); not asking TradeZero until it can`);
-      return;
-    }
-    await send(ticker, result);
-  }
-}
-
 // #469: readTradeZeroEnv lives in tz-env.mjs so the Trading Desk feed can share it without loading
 // the borrow client; it is re-exported here for the tests and anything else that imported it from here.
-export { createBrowserDownAlert, readTradeZeroEnv };
+// #664: the rules the server job shares (the New York clock, the borrow round) live in rounds.mjs and
+// are re-exported here for the tests and anything else that imported them from here.
+export { BORROW_MIN_GAP_MS, LOOKUP_TRIES, RETRY_FIRST_MS, borrowDue, borrowRound, createBrowserDownAlert, easternDay, marketHours, readTradeZeroEnv, tickersOf };
 
 function tradeZeroClient() {
   for (const file of TZ_ENV_FILES) {
@@ -458,23 +386,6 @@ export async function readPage(tab, ticker, { facts = true, news = false } = {},
   return { parsed, news: { ok: false, items: [] } };
 }
 
-const describe = (p, source = "") =>
-  (source ? `(${source}) ` : "") +
-  (p.state === "not_found"
-    ? "not on DilutionTracker"
-    : `country ${p.country ?? "-"}, cash ${p.cashFlowPositive ? "flow positive" : (p.cashUsd ?? "-")}, months ${p.cashMonthsLeft ?? "-"}, inst ${p.instOwnPct ?? "-"}%, float ${p.floatShares ?? "-"}`);
-
-const describeBorrow = (b) =>
-  b.status === "etb"
-    ? "easy to borrow"
-    : b.status === "offered"
-      ? `$${b.pricePerShare}/share (${b.locateType})`
-      : b.status === "none"
-        ? "none offered"
-        : b.status === "limit"
-          ? "TZ daily limit reached (not checked)"
-          : `error: ${b.reason}`;
-
 /** #373: the borrow loop. Runs beside the DilutionTracker loop, one check at a time (#480: borrowRound). */
 async function borrowLoop(token, client, isStopping) {
   const day = createBorrowDay();
@@ -544,13 +455,6 @@ async function ibLoop(token, isStopping) {
     }
     await sleep(IB_POLL_MS);
   }
-}
-
-/** The tickers in one of the chat's lists ([{ ticker }] or ["TICKER"]), odd entries dropped. */
-export function tickersOf(list) {
-  return (Array.isArray(list) ? list : [])
-    .map((item) => (typeof item === "string" ? item : item?.ticker))
-    .filter((ticker) => typeof ticker === "string" && TICKER.test(ticker));
 }
 
 /**
@@ -735,6 +639,18 @@ export function createLookup({
   };
 }
 
+/**
+ * #664: one log line for who does what, from the chat's GET answer (`server` is only there while the
+ * chat's server job is on and running). The lists themselves already leave out the server's work.
+ */
+export function serverSplit(listed) {
+  const server = listed?.server;
+  const parts = [["facts", "company facts"], ["borrow", "TradeZero borrow"], ["ib", "Interactive Brokers"]].filter(([key]) => server?.[key] === true).map(([, name]) => name);
+  return parts.length
+    ? `the chat's server is doing ${parts.join(", ")}: this program does the rest (news${server?.facts === true ? ", and facts from the page when the API can't give them" : ""})`
+    : "this program is doing every lookup (the chat's server job is off or not running)";
+}
+
 /** How long the main loop sleeps after a round. */
 export function waitAfterRound(result, open) {
   // #534: with the API on, facts don't need the browser: keep the normal pace (the lookup itself tries
@@ -762,6 +678,7 @@ async function main() {
   } else log(tz.problem);
   ibLoop(token, () => stopping).catch((error) => log(`IB loop stopped: ${error.message}`));
   let lastProblem = "";
+  let lastSplit = serverSplit(null);
   // #534: company facts from the DilutionTracker API when its key file is there; the tab otherwise.
   const dtKey = readDtKey();
   const api = dtKey.key ? createDtApi({ key: dtKey.key, say: log }) : null;
@@ -781,6 +698,10 @@ async function main() {
       listed = await chat(token, "GET");
       if (lastProblem) log("chat reachable again");
       lastProblem = "";
+      // #664: the chat says which lookups its own server job is doing; its lists already leave those out.
+      const split = serverSplit(listed);
+      if (split !== lastSplit) log(split);
+      lastSplit = split;
     } catch (error) {
       if (`chat: ${error.message}` !== lastProblem) log(`chat: ${error.message}`);
       lastProblem = `chat: ${error.message}`;
