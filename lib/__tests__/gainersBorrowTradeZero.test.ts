@@ -238,6 +238,11 @@ describe("the borrow check never takes a locate (#373 hard rule)", () => {
       const text = readFileSync(join(dir, file), "utf8");
       expect(text, file).not.toMatch(/locates\/|webapi\.tradezero|TZ-API/i);
     }
+    // #664: nor does the server job, which asks through this same client.
+    for (const file of ["lib/gainersLookupServer.ts", "lib/gainersLookupStore.ts", "lib/chatGainersLookup.ts", "app/api/cron/gainers-lookup/route.ts"]) {
+      const text = readFileSync(join(__dirname, "../..", file), "utf8");
+      expect(text, file).not.toMatch(/locates\/|webapi\.tradezero|TZ-API/i);
+    }
   });
 
   it("#480: a full day of checks against a fake TradeZero never sends an accept (or anything but the three)", async () => {

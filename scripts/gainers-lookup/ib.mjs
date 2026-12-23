@@ -191,7 +191,10 @@ export function ftpGet(name, { timeout = FILE_TIMEOUT_S, run = /** @type {any} *
 /**
  * The reader: remembers the last file it read. check() asks for usa.txt.md5 and downloads usa.txt
  * only when that changed (or nothing is held yet), checks the download against the MD5, and parses
- * it. Returns { parsed, changed }.
+ * it. Returns { parsed, changed, md5 }.
+ * #664: the server job keeps the last MD5 in the database, not in memory: `check({ skipIf })` asks
+ * `skipIf(md5)` once the MD5 is read and, when that says true, downloads nothing and answers
+ * { parsed: null, changed: false, md5 }.
  */
 export function createIbReader({ get = ftpGet } = {}) {
   let held = null;
@@ -200,10 +203,12 @@ export function createIbReader({ get = ftpGet } = {}) {
     get parsed() {
       return held;
     },
-    async check() {
+    /** @param {{ skipIf?: ((md5: string) => boolean | Promise<boolean>) | null }} [options] */
+    async check({ skipIf = null } = {}) {
       const sum = (await get(`${IB_FILE}.md5`, { timeout: MD5_TIMEOUT_S })).toString("latin1").trim().toLowerCase().slice(0, 32);
       if (!/^[0-9a-f]{32}$/.test(sum)) throw new Error("IB's usa.txt.md5 isn't an MD5");
-      if (held && sum === heldMd5) return { parsed: held, changed: false };
+      if (held && sum === heldMd5) return { parsed: held, changed: false, md5: sum };
+      if (!held && skipIf && (await skipIf(sum))) return { parsed: null, changed: false, md5: sum };
       const file = await get(IB_FILE);
       // IB's MD5 is of the file with LF line ends (checked 2026-11-08); the download has CRLF. Either matches.
       const matches = md5(file) === sum || md5(Buffer.from(file.toString("latin1").replace(/\r\n/g, "\n"), "latin1")) === sum;
@@ -211,7 +216,7 @@ export function createIbReader({ get = ftpGet } = {}) {
       if (!matches) throw new Error("IB's usa.txt didn't match its MD5 (probably mid-update); trying again later");
       held = parseIbFile(file.toString("latin1"));
       heldMd5 = sum;
-      return { parsed: held, changed: true };
+      return { parsed: held, changed: true, md5: sum };
     },
   };
 }

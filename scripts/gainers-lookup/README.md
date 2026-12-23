@@ -29,6 +29,72 @@ company page as the fallback). Node 22+, no packages.
   `GET /api/chat/gainers/facts?float=1`, so a ticker whose float was never read, or is over 7 days old,
   is listed too. Since #472 that only matters for a ticker's one lookup on the day it shows up.
 
+## Who does what: the server job and this program (#664)
+
+An overnight power cut stopped every lookup, so three of the four can now run on the chat's server
+instead of Rob's computer. The server job is `/api/cron/gainers-lookup` (Vercel cron, every minute;
+code in `lib/gainersLookupServer.ts`). It uses the same clients as this program (`dt-api.mjs`,
+`tradezero.mjs`, `ib.mjs`) and the same borrow round and clock (`rounds.mjs`), and saves through the
+same database functions as `POST /api/chat/gainers/facts`.
+
+| Lookup | Server job on | Server job off (or not running) |
+| --- | --- | --- |
+| Company facts from the DilutionTracker API | server | this program |
+| Company facts from the page (the API can't do the ticker) | this program | this program |
+| TradeZero borrow cost | server | this program |
+| Interactive Brokers fee and shares | server | this program |
+| Press releases from the News tab (#387) | this program | this program |
+
+- **The switch** is on the server: `GAINERS_LOOKUP_ON_SERVER=1` in Vercel. Anything else and the job
+  does nothing; this program then does everything, exactly as before #664.
+- **The server's keys** (Vercel environment, never printed): `GAINERS_DT_API_KEY` (DilutionTracker),
+  and `GAINERS_TZ_API_KEY_ID`, `GAINERS_TZ_API_SECRET_KEY`, `GAINERS_TZ_ACCOUNT_ID` (Rob's own TradeZero
+  key for asking what a borrow costs; these are on purpose not the Trading Desk's names). A lookup whose
+  key is missing is skipped on the server with one log line and stays with this program.
+- **No doubling up.** While the switch is on, the answer to `GET /api/chat/gainers/facts` leaves out
+  whatever the server has right now: `borrow` and `tickers` come back empty and `needs` lists only
+  tickers the API can't do (not 1 to 5 letters, like `BRK B`, or asked 4 times today without an answer).
+  So this program, any version of it, is left with the News tab and page-fallback facts; nothing here
+  needs switching. The answer also carries `server: { facts, borrow, ib }` and the log says once who is
+  doing what (`the chat's server is doing company facts, …`).
+- **What goes back to this program, and when** (4 AM to 8 PM New York time on weekdays; outside those
+  hours the job doesn't run and the lists are complete, as before):
+  - everything, when no run happened for 10 minutes (the first 10 minutes after 4 AM count as running,
+    so the two never start the day at once);
+  - company facts, while the server's DilutionTracker API is paused (30 minutes after a refused key, 3
+    after a busy answer): this program then reads them, API first and the page after;
+  - the IB rows, when Interactive Brokers hasn't answered the server for 15 minutes (or hasn't yet,
+    right after the switch is turned on). They return to the server at its next good read.
+- **TradeZero is one-way per day**, so the two can never both ask about a ticker:
+  - the server does the TradeZero checks only on a day it took in the first 5 minutes after 4 AM New
+    York time. Switched on later in the day, it leaves that day to this program and starts next morning;
+  - if the server stops running, the checks are handed back to this program once, written down at that
+    moment, and stay here for the rest of that day even if the server comes back;
+  - `borrow` never lists a ticker the server already wrote down for a check today, whoever has the
+    rest. If that list can't be read while the switch is on (the migration isn't applied), `borrow` is
+    empty: apply the migration before turning the switch on.
+- **The same limits, kept in the database** (`chat_gainers_lookup_state`, `chat_gainers_lookup_work`;
+  migration `20270129120000_chat_gainers_lookup_server.sql`), because every run is a fresh process:
+  - one run at a time (a lease; a run that can't take it does nothing), and no new work after 45 s;
+  - TradeZero: the same three requests and nothing else, once per ticker per New York day, the ticker
+    written to the database *before* its check goes out, a `429` on a quote ends TradeZero for the day
+    (also when this program reached the limit earlier that day), at most one request a second;
+  - DilutionTracker API: one ticker at a time half a second apart, never the same ticker twice within
+    5 minutes, a failed try again after 5, 10 and 20 minutes and then left until tomorrow, the API
+    paused 30 minutes after a refused key and 3 after a busy answer;
+  - Interactive Brokers: asked every 5 minutes; the file is downloaded only when its MD5 changed or a
+    ticker has no row from it (over Node's own sockets, `lib/gainersIbFtp.ts`: a server has no `curl`).
+- **Catching up.** "No catching up" (#472) protects the page limits, so it stays here. The server job
+  has no page: it works through every ticker of today that has no answer yet.
+- Outside 4 AM to 8 PM New York time, and whenever the job's state can't be read, `borrow` is empty
+  while the server has its TradeZero key: nobody checks a borrow then.
+- By hand, against the preview database only (never CI; it refuses any other project): `check-store-db.ts`
+  runs the real store's lease, day and claim statements, then removes what it wrote. Usage is at its top.
+- To turn it on: apply the migration, set the keys, set `GAINERS_LOOKUP_ON_SERVER=1`, redeploy. To turn
+  it off: unset the switch (this program picks everything up within a poll).
+- Logs: Vercel, lines starting `gainers-lookup:`. Tests (fakes only, no network):
+  `npx vitest run lib/__tests__/gainersLookupServer.test.ts lib/__tests__/gainersLookupCronRoute.test.ts lib/__tests__/chatGainersFactsRoute.test.ts`.
+
 ## Company facts from the DilutionTracker API (#534)
 
 The page read missed a lot (of 12 tickers on 2026-11-27 it gave cash for 1 and the float for 2; the API

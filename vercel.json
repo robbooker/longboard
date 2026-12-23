@@ -95,6 +95,10 @@
     {
       "path": "/api/cron/member-access-reminders",
       "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/cron/gainers-lookup",
+      "schedule": "* 0,8-23 * * 1-6"
     }
   ],
   "functions": {
