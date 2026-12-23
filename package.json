@@ -24,6 +24,7 @@
     "members:send-update": "node --env-file-if-exists=.env.local --import tsx scripts/members/send-member-update.ts",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:area": "node scripts/area-walls/test-area.mjs",
     "test:relay": "node --test relay/tradezero/test/",
     "test:chat-db": "node scripts/tests/chat-dm-database.mjs"
   },
