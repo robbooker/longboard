@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import PublicChat from "@/components/chat/PublicChat";
 import { CHAT_COLUMN_WIDTHS_SCRIPT } from "@/lib/chatColumnWidths";
 import { allowedChatRooms, canCreateChatPolls, canUploadChatAttachments, canUseChatAi, canUseDirectMessages } from "@/lib/chatAccess";
@@ -110,6 +111,14 @@ export default async function ChatPage({
       {realtimeExpect && <script dangerouslySetInnerHTML={{ __html: chatRealtimeEarlyScript(realtimeExpect) }} />}
       <script dangerouslySetInnerHTML={{ __html: CHAT_EARLY_DRAFT_SCRIPT }} />
       <script dangerouslySetInnerHTML={{ __html: CHAT_COLUMN_WIDTHS_SCRIPT }} />
+      {/* #666: the chat sits alone inside this keyed Fragment, not straight in the list beside the
+          scripts above. When the chat's code arrives while React is part-way through taking over the
+          server's HTML, React 19.2 starts the chat again and, for an item of a list, forgets its place
+          in that list (resetWorkInProgress clears the fiber's Forked flag). Every useId inside then
+          differs from the server's ("A tree hydrated but some attributes ... didn't match", the ids in
+          Start New DM). The Fragment holds the place in the list, and it never has to start again.
+          A Fragment draws nothing, so the page's HTML is the same. */}
+      <Fragment key="chat">
       <PublicChat
         initialTheme={chatLookFromCookies(await cookies())}
         appVersion={process.env.VERCEL_GIT_COMMIT_SHA || process.env.CHAT_APP_VERSION || "development"}
@@ -193,6 +202,7 @@ export default async function ChatPage({
         }
         fontVariableClass={`${michroma.variable} ${jetbrainsMono.variable}`}
       />
+      </Fragment>
     </>
   );
 }

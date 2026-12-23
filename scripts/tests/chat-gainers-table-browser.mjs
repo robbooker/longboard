@@ -91,7 +91,9 @@ let source=1;
 const ago=s=>new Date(Date.now()-s*1000).toISOString();
 // #412: each stock's latest alert time, to check Updated against.
 const alertAt={};
-const alert=(sym,secondsAgo,vol,extra='')=>(alertAt[sym]=ago(secondsAgo),sql(`select public.ingest_chat_gainers_alert('-100',$1,$2::timestamptz,$3)`,[source++,ago(secondsAgo),`🚨 ${sym} (+${(40+source).toFixed(1)}%)\nPrice: $2.50\nVolume: ${vol.toLocaleString('en-US')}\nMarket Cap: 12.5M${extra}`]));
+// One reading of the clock for both: the time kept in alertAt is the time stored. Two readings could
+// fall a millisecond apart, and "Updated is the alert time" then failed by that millisecond.
+const alert=(sym,secondsAgo,vol,extra='')=>{const at=alertAt[sym]=ago(secondsAgo);return sql(`select public.ingest_chat_gainers_alert('-100',$1,$2::timestamptz,$3)`,[source++,at,`🚨 ${sym} (+${(40+source).toFixed(1)}%)\nPrice: $2.50\nVolume: ${vol.toLocaleString('en-US')}\nMarket Cap: 12.5M${extra}`]);};
 // Today's alerts must be today in New York. #525: run-browser-tests.mjs pins this test to 9:00 AM there (clock in browser-manifest.mjs), so this only ever stops a run by hand.
 const etMinutes=(()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'numeric',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return Number(p.hour)*60+Number(p.minute);})();
 assert(etMinutes>=15,'run by hand, without run-browser-tests.mjs and its 9:00 AM New York clock: at least 15 minutes after midnight in New York');
