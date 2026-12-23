@@ -1,6 +1,6 @@
 {
   "about": "The chat area walls. Checked on every pull request by scripts/area-walls/check.mjs (the 'Chat release checks' job). An area is every file its \"files\" globs match. Files outside an area may import only its \"public\" files; an older crossing that reaches past them is on \"allowed\" with a reason until it is untangled. The Trading Desk has its own, stricter wall: scripts/desk-wall/rules.json. Guide: docs/chat-area-walls.md.",
-  "scan": ["app","components","lib","scripts","middleware.ts"],
+  "scan": ["app", "components", "content", "lib", "scripts", "types", "middleware.ts"],
   "ignore": ["**/__tests__/**","**/*.test.*","scripts/tests/**"],
   "areas": [
     {

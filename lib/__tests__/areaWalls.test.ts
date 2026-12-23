@@ -47,7 +47,7 @@ const CLEAN: Files = {
 };
 
 const CONFIG = {
-  scan: ["app", "components", "lib", "scripts"],
+  scan: ["app", "components", "content", "lib", "scripts", "types"],
   ignore: ["**/__tests__/**"],
   areas: [
     {
@@ -201,6 +201,18 @@ describe("new files are guarded from the day they are added", () => {
   });
 });
 
+describe("content and types are read too", () => {
+  it("a file there cannot be used to pass an area's inner file along", () => {
+    const result = run({
+      "content/offerCopy.ts": `export { cache } from "@/lib/chatDmCache";\n`,
+      "types/index.ts": `export type { episodes } from "../lib/tv/episodes";\n`,
+    });
+    expect(result.problems.map((p) => `${p.rule}:${p.area}`)).toEqual(["crossing:dms", "crossing:tv"]);
+    expect(result.text).toContain("content/offerCopy.ts:1 imports lib/chatDmCache.ts (re-export).");
+    expect(result.text).toContain("types/index.ts:1 imports lib/tv/episodes.ts (re-export, type only).");
+  });
+});
+
 describe("the lists cannot rot", () => {
   it("fails on an allowed crossing that is no longer used", () => {
     const result = run({ "lib/stockClubServer.ts": `import { CLUB } from "./stockClub";\nexport const tick = () => [CLUB];\n` });
@@ -220,6 +232,17 @@ describe("the lists cannot rot", () => {
     const result = run({ "components/chat/Shell.tsx": CLEAN["components/chat/Shell.tsx"].replace(`import { isTvHost } from "@/lib/tv/host";`, `const isTvHost = 0;`) });
     expect(result.problems.map((p) => `${p.rule}:${p.area}`)).toEqual(["stale:tv"]);
     expect(result.text).toContain("Nothing outside TV imports lib/tv/host.ts any more.");
+  });
+
+  it("fails on a named importer that no longer imports its public file", () => {
+    const named = (onlyFrom: string[]) => withArea("dms", { public: [CONFIG.areas[2].public[0], { file: "components/chat/DirectInbox.tsx", offers: "The inbox page.", onlyFrom }] });
+    const result = run({}, named(["components/chat/Shell.tsx", "components/chat/Quad.tsx"]));
+    expect(result.problems.map((p) => `${p.rule}:${p.area}`)).toEqual(["stale:dms"]);
+    expect(result.problems[0].title).toBe("A public file names an importer that no longer uses it.");
+    expect(result.text).toContain("components/chat/Quad.tsx no longer imports components/chat/DirectInbox.tsx.");
+    expect(result.text).toContain('Good news: remove it from "onlyFrom" of components/chat/DirectInbox.tsx');
+    // A pattern is in use while any file it matches still imports the public file.
+    expect(run({}, named(["components/chat/S*.tsx"])).ok).toBe(true);
   });
 
   it("fails on a public file that is gone or sits outside its area", () => {
@@ -268,6 +291,10 @@ describe("the real repo", { timeout: 30_000 }, () => {
   const root = process.cwd();
   const config = JSON.parse(readFileSync(resolve(root, "scripts/area-walls/areas.json"), "utf8"));
   const deskRules = JSON.parse(readFileSync(resolve(root, "scripts/desk-wall/rules.json"), "utf8"));
+
+  it("reads content and types as well as the app's code", () => {
+    for (const folder of ["app", "components", "content", "lib", "scripts", "types", "middleware.ts"]) expect(config.scan).toContain(folder);
+  });
 
   it("passes its own walls, quickly", () => {
     const result = checkAreaWalls({ root, config });

@@ -54,8 +54,10 @@ that opens it, not for everyone). Any other import into the area fails unless it
 - Test files (`__tests__`, `*.test.*`, `scripts/tests/`) are not checked: a test may reach inside.
 - An import the check cannot follow inside an area (`import(someVariable)`, or a path to no file) fails.
 - The lists cannot rot. These fail too: an allowed crossing that is no longer used; a public file
-  nothing outside uses any more; a listed file that is gone; a file that matches two areas.
-- The check reads `app/`, `components/`, `lib/`, `scripts/` and `middleware.ts`.
+  nothing outside uses any more; an `onlyFrom` importer that no longer imports its public file; a
+  listed file that is gone; a file that matches two areas.
+- The check reads `app/`, `components/`, `content/`, `lib/`, `scripts/`, `types/` and
+  `middleware.ts`, so a file in any of them cannot be used to pass an inner file along.
 
 ### When the check fails on your pull request
 

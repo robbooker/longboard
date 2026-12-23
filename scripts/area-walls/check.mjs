@@ -14,7 +14,8 @@
 //
 // Files inside one area import each other freely, and every area may use shared code (anything
 // that belongs to no area). The lists cannot rot: an allowed crossing that is no longer used, a
-// public file nobody outside uses, or a listed file that is gone, also fails. An import the check
+// public file nobody outside uses, a named importer (onlyFrom) that has stopped importing, or a
+// listed file that is gone, also fails. An import the check
 // cannot follow (import(someVariable), or a path that points at no file) inside an area fails
 // too: the wall cannot vouch for it.
 //
@@ -152,6 +153,14 @@ export function checkAreaWalls({ root, config }) {
         add("stale", area.id, "A public file is not in its area.", [`${entry.file} is listed as a public file of ${area.name}, but ${existsSync(path.join(root, entry.file)) ? `it is not one of ${area.name}'s files` : "no such file exists"}.`], `Remove it from "public" for "${area.id}" in ${CONFIG_FILE}, or correct the path.`);
       } else if (!area.publicSeen.has(entry.file)) {
         add("stale", area.id, "A public file is no longer used from outside.", [`Nothing outside ${area.name} imports ${entry.file} any more${entry.onlyFrom?.length ? ` (it is public only for ${entry.onlyFrom.join(", ")})` : ""}.`], `Good news: remove it from "public" for "${area.id}" in ${CONFIG_FILE}, so the area's public surface stays small.`);
+      } else {
+        // A named importer that has stopped importing the file: permission left lying around.
+        const users = [...area.publicSeen.get(entry.file)];
+        for (const pattern of entry.onlyFrom ?? []) {
+          const named = matcher([pattern]);
+          if (users.some(named)) continue;
+          add("stale", area.id, "A public file names an importer that no longer uses it.", [`${pattern} no longer imports ${entry.file}.`], `Good news: remove it from "onlyFrom" of ${entry.file} under "public" for "${area.id}" in ${CONFIG_FILE} so it cannot quietly come back.`);
+        }
       }
     }
     for (const entry of area.allowed ?? []) {
