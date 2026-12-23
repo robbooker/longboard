@@ -114,7 +114,7 @@ import ChatColumnHandle from "./ChatColumnHandle";
 import { MemberLinkProvider, type MentionMember } from "./MemberMention";
 import { MemberPictureProvider } from "./MemberPictureView";
 import { newerChatMember } from "@/lib/chatMemberName";
-import { openChatDmTarget, openChatMentionTarget, openChatStageTarget } from "./ChatActivityBell";
+import { openChatClubAlertTarget, openChatDmTarget, openChatMentionTarget, openChatStageTarget } from "./ChatActivityBell";
 import { useAttachments } from "./hooks/useAttachments";
 import { ChatActivityProvider, useSharedChatActivity } from "./ChatActivityContext";
 import { useVisibleChatNotifications } from "./hooks/useVisibleChatNotifications";
@@ -4519,6 +4519,7 @@ export default function PublicChat(props: PublicChatProps) {
                     onOpenDm={openChatDmTarget}
                     onOpenStage={openChatStageTarget}
                     onOpenSuperstar={openSuperstarPage}
+                    onOpenClubAlert={openChatClubAlertTarget}
                   />
                   </PanelErrorBoundary>
                 )}

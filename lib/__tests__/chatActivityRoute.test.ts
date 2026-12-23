@@ -117,13 +117,14 @@ it('reads the superstar pop-up choice (on by default) for every member who can o
  resetBellCountersForTests();
  // The default sign-in here is an ordinary member, not an admin.
  const defaultBody=await (await GET(req())).json();
- expect(defaultBody.toastPreferences).toEqual({mentions:false,webinar:true,superstar:true});
+ // This member can also open the Stock Club room, so the Stock Club choice (off by default) comes too.
+ expect(defaultBody.toastPreferences).toEqual({mentions:false,webinar:true,superstar:true,club:false});
  expect(mocks.from).toHaveBeenCalledTimes(1);
- expect(table.select).toHaveBeenCalledWith('mentions,webinar,superstar');
+ expect(table.select).toHaveBeenCalledWith('mentions,webinar,superstar,club');
 
  forgetRecentActivity(id);
- table.maybeSingle.mockResolvedValueOnce({data:{mentions:true,webinar:false,superstar:false},error:null});
- expect((await (await GET(req())).json()).toastPreferences).toEqual({mentions:true,webinar:false,superstar:false});
+ table.maybeSingle.mockResolvedValueOnce({data:{mentions:true,webinar:false,superstar:false,club:true},error:null});
+ expect((await (await GET(req())).json()).toastPreferences).toEqual({mentions:true,webinar:false,superstar:false,club:true});
 
  // Before the migration: the missing column costs one extra read once, then none for a minute.
  forgetRecentActivity(id);
@@ -131,14 +132,66 @@ it('reads the superstar pop-up choice (on by default) for every member who can o
  table.maybeSingle
   .mockResolvedValueOnce({data:null,error:{code:'42703',message:'column chat_toast_preferences.superstar does not exist'}})
   .mockResolvedValueOnce({data:{mentions:true,webinar:false},error:null});
- expect((await (await GET(req())).json()).toastPreferences).toEqual({mentions:true,webinar:false,superstar:true});
+ expect((await (await GET(req())).json()).toastPreferences).toEqual({mentions:true,webinar:false,superstar:true,club:false});
  expect(table.maybeSingle).toHaveBeenCalledTimes(2);
+ expect(table.select).toHaveBeenLastCalledWith('mentions,webinar,club');
  forgetRecentActivity(id);
  table.maybeSingle.mockClear();table.select.mockClear();
- expect((await (await GET(req())).json()).toastPreferences).toEqual({mentions:false,webinar:true,superstar:true});
+ expect((await (await GET(req())).json()).toastPreferences).toEqual({mentions:false,webinar:true,superstar:true,club:false});
  expect(table.maybeSingle).toHaveBeenCalledTimes(1);
- expect(table.select).toHaveBeenCalledWith('mentions,webinar');
+ expect(table.select).toHaveBeenCalledWith('mentions,webinar,club');
  resetBellCountersForTests();
+});
+it('reads the Stock Club pop-up choice only for accounts with the Stock Club room, and survives its column not being there yet',async()=>{
+ resetBellCountersForTests();
+ // Before 20270130120000_chat_toast_club.sql is applied: one extra read once, then none for a minute; the choice is the default (off).
+ table.maybeSingle
+  .mockResolvedValueOnce({data:null,error:{code:'42703',message:'column chat_toast_preferences.club does not exist'}})
+  .mockResolvedValueOnce({data:{mentions:true,webinar:false,superstar:false},error:null});
+ expect((await (await GET(req())).json()).toastPreferences).toEqual({mentions:true,webinar:false,superstar:false,club:false});
+ expect(table.maybeSingle).toHaveBeenCalledTimes(2);
+ expect(table.select).toHaveBeenLastCalledWith('mentions,webinar,superstar');
+ forgetRecentActivity(id);
+ table.maybeSingle.mockClear();table.select.mockClear();
+ await GET(req());
+ expect(table.maybeSingle).toHaveBeenCalledTimes(1);
+ expect(table.select).toHaveBeenCalledWith('mentions,webinar,superstar');
+ resetBellCountersForTests();
+
+ // Both new columns missing: two extra reads once, never more.
+ forgetRecentActivity(id);
+ table.maybeSingle.mockClear();table.select.mockClear();
+ table.maybeSingle
+  .mockResolvedValueOnce({data:null,error:{code:'42703',message:'column chat_toast_preferences.superstar does not exist'}})
+  .mockResolvedValueOnce({data:null,error:{code:'42703',message:'column chat_toast_preferences.club does not exist'}})
+  .mockResolvedValueOnce({data:{mentions:true,webinar:true},error:null});
+ expect((await (await GET(req())).json()).toastPreferences).toEqual({mentions:true,webinar:true,superstar:true,club:false});
+ expect(table.maybeSingle).toHaveBeenCalledTimes(3);
+ resetBellCountersForTests();
+
+ // A member with Superstar Shorts but without the Stock Club room: the choice is neither read nor sent, even when saved on.
+ forgetRecentActivity(id);
+ table.maybeSingle.mockClear();table.select.mockClear();
+ mocks.auth.mockResolvedValue({ok:true,user:{id},access:{longboard:false,shortscout:false,admin:false,member:['reader']}});
+ table.maybeSingle.mockResolvedValueOnce({data:{mentions:false,webinar:true,superstar:true,club:true},error:null});
+ const body=await (await GET(req())).json();
+ expect(body.toastPreferences).toEqual({mentions:false,webinar:true,superstar:true});
+ expect(table.select).toHaveBeenCalledWith('mentions,webinar,superstar');
+ expect(JSON.stringify(body)).not.toContain('club');
+ // And saving it is refused.
+ table.upsert.mockClear();
+ expect((await POST(req({kind:'toastPreferences',club:true}))).status).toBe(403);
+ expect((await POST(req({kind:'toastPreferences',mentions:true,club:true}))).status).toBe(403);
+ expect(table.upsert).not.toHaveBeenCalled();
+ resetBellCountersForTests();
+});
+it('saves the Stock Club pop-up choice for a member who can open the Stock Club room',async()=>{
+ expect((await POST(req({kind:'toastPreferences',club:true}))).status).toBe(200);
+ expect(table.upsert).toHaveBeenCalledWith(
+  expect.objectContaining({account_id:id,club:true,updated_at:expect.any(String)}),
+  {onConflict:'account_id'},
+ );
+ expect((await POST(req({kind:'toastPreferences',club:'on'}))).status).toBe(400);
 });
 it('upserts valid toastPreferences patches, restricts superstar to accounts with the page, and rejects invalid patches with 400',async()=>{
  const res=await POST(req({kind:'toastPreferences',mentions:true}));

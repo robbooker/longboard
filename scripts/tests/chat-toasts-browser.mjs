@@ -154,7 +154,7 @@ try {
   // Verify defaults, and wait until Alice's own bell has loaded its first activity (the toast
   // baseline) before anything new arrives.
   const initialActivity = await readActivity(alice);
-  assert.deepEqual(initialActivity.toastPreferences, { mentions: false, webinar: true, superstar: true });
+  assert.deepEqual(initialActivity.toastPreferences, { mentions: false, webinar: true, superstar: true, club: false });
   const initialMentionCount = initialActivity.mentionCount;
   await alice.waitForSelector('[role="status"][data-chat-toasts]');
   await alice.waitForFunction(
@@ -183,7 +183,7 @@ try {
   assert.equal((await findCheckboxState(alice, 'A webinar going live'))?.checked, true);
   await toggleCheckbox(alice, 'Mentions and DMs from other rooms', true);
   assert.equal((await findCheckboxState(alice, 'Mentions and DMs from other rooms'))?.checked, true);
-  assert.deepEqual((await readActivity(alice)).toastPreferences, { mentions: true, webinar: true, superstar: true });
+  assert.deepEqual((await readActivity(alice)).toastPreferences, { mentions: true, webinar: true, superstar: true, club: false });
   await alice.click('button[aria-label="Close chat notifications"]');
   await alice.waitForFunction(() => !document.querySelector('section[aria-label="Chat notifications"]'));
   assert.equal(await toastCount(alice), 0, 'Turning the setting on must not toast the earlier mention');
@@ -240,7 +240,7 @@ try {
   await openBell(alice);
   // The boxes show the defaults until the reloaded page's first activity read lands, so wait for
   // the saved state rather than reading the box the moment the panel opens.
-  assert.deepEqual((await readActivity(alice)).toastPreferences, { mentions: true, webinar: true, superstar: true });
+  assert.deepEqual((await readActivity(alice)).toastPreferences, { mentions: true, webinar: true, superstar: true, club: false });
   await alice.waitForFunction(
     (text) => {
       const panel = document.querySelector('section[aria-label="Chat notifications"]');

@@ -80,6 +80,7 @@ const POPUP_ALERT_DESCRIPTIONS: Record<ToastKind, string> = {
   mentions: "a pop-up inside the app for mentions and DMs from other rooms",
   webinar: "a pop-up inside the app when a webinar goes live",
   superstar: "a pop-up inside the app for a new Superstar Short stock alert at 200% or more",
+  club: "a pop-up inside the app for every new Booker Stock Club alert, each new stock pick posted in the Booker Stock Club room; members also call these stock club alerts, club alerts or BSC alerts",
 };
 
 function formatPopupAlertDescriptionList(kinds: readonly ToastKind[]): string {
@@ -319,6 +320,9 @@ export function formatHelperActionLabel<Id extends HelperActionId>(
       if (alert === "superstar") {
         return `Turn ${on} pop-up alerts for Superstar Shorts`;
       }
+      if (alert === "club") {
+        return `Turn ${on} pop-up alerts for Booker Stock Club alerts`;
+      }
       return `Turn ${on} pop-up alerts for ${alert}`;
     }
     case "open_room": {
@@ -368,6 +372,9 @@ export function formatHelperDoneMessage<Id extends HelperActionId>(
       }
       if (alert === "superstar") {
         return `Done. Pop-up alerts for Superstar Shorts are now ${on}.`;
+      }
+      if (alert === "club") {
+        return `Done. Pop-up alerts for Booker Stock Club alerts are now ${on}.`;
       }
       return `Done. Pop-up alerts for ${alert} are now ${on}.`;
     }
@@ -728,6 +735,11 @@ export async function runHelperAction(
         return { ok: false, message: "Sign in to manage pop-up alerts." };
       }
       if (alert === "superstar" && ctx.canAccessSuperstar !== true) {
+        return { ok: false, message: "That pop-up alert is not available for this account." };
+      }
+      // Stock Club alerts are only for members who can open the Stock Club room.
+      if (alert === "club" && ctx.roomsNotReady) return { ok: false, message: ctx.roomsNotReady };
+      if (alert === "club" && !ctx.allowedRooms.includes("club")) {
         return { ok: false, message: "That pop-up alert is not available for this account." };
       }
       try {

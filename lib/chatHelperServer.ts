@@ -248,9 +248,12 @@ export async function handleChatHelperRequest(
     }
 
     const allowedRooms = allowedChatRooms(auth.access);
-    const allowedPopupAlerts: readonly ToastKind[] = canAccessSuperstarShorts(auth)
-      ? TOAST_KINDS
-      : TOAST_KINDS.filter((kind) => kind !== "superstar");
+    // Superstar Shorts for accounts that can open it; Stock Club alerts for accounts with the room.
+    const popupSuperstar = canAccessSuperstarShorts(auth);
+    const popupClub = allowedRooms.includes("club");
+    const allowedPopupAlerts: readonly ToastKind[] = TOAST_KINDS.filter(
+      (kind) => (kind !== "superstar" || popupSuperstar) && (kind !== "club" || popupClub),
+    );
 
     const now = (deps.now ?? (() => new Date()))();
     const readSchedule = deps.loadSchedule ?? loadMemberHelperSchedule;

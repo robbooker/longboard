@@ -11,6 +11,11 @@
 // - An ordinary member (Bob) has the same: the app in the list, the checkbox on by default, the feed
 //   open to them, a quiet baseline, and one toast for a new 200%+ alert. Bob can open the Stock Club
 //   room, so his pop-up does not poll: a new message in that room makes the app look by itself.
+// - Booker Stock Club alerts (#665), for Bob, who can open the Stock Club room: the checkbox is there and
+//   off by default; "Show me an example" shows one sample pop-up, sends nothing, and can be clicked
+//   again; an alert that arrives while the checkbox is off stays quiet; with it on, a new alert of any
+//   size shows one pop-up with the ticker, price and percent today, and clicking it opens that alert in
+//   the Stock Club room; a 200%+ alert shows the Superstar pop-up alone. A guest has no such checkbox.
 // - A public-webinar-only guest has no app entry, no checkbox, no toast, 403 from the feed and from
 //   saving the choice, and the app makes zero /api/chat/superstar requests.
 import assert from 'node:assert/strict';
@@ -36,6 +41,7 @@ const sql = async (text, args = []) => {
 };
 const sha256 = (v) => createHash('sha256').update(v).digest('hex');
 const CHECKBOX_LABEL = 'Superstar Shorts (a stock alert at 200% or more)';
+const CLUB_CHECKBOX_LABEL = 'Booker Stock Club alerts';
 
 function makeCard({ id, ticker, name, upAtAlertPct, tier, alertAt }) {
   return {
@@ -121,6 +127,18 @@ const CLUB_ALERT = makeCard({
   tier: 'superstar',
   alertAt: '2026-12-15T14:28:00.000Z',
 });
+
+const QUIET_PICK = {
+  ...makeCard({
+    id: 'pick-quie-7',
+    ticker: 'QUIE',
+    name: 'Quiet Pick Corp',
+    upAtAlertPct: 64,
+    tier: 'other',
+    alertAt: '2026-12-15T14:27:30.000Z',
+  }),
+  messageId: randomUUID(),
+};
 
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
@@ -433,6 +451,125 @@ try {
     assert.equal(await toastCount(page), 1, 'A watch-tier alert adds no toast for a member');
     assert.ok(!(await seenIds(page)).includes(WATCH_ALERT.id));
 
+    // --- Booker Stock Club alerts (#665). Bob can open the Stock Club room, so he has the checkbox, off by default.
+    assert.equal(bobActivity.toastPreferences?.club, false, 'Booker Stock Club alerts start off');
+    await openBell(page);
+    await page.waitForFunction(
+      (label) => {
+        const panel = document.querySelector('section[aria-label="Chat notifications"]');
+        const row = Array.from(panel?.querySelectorAll('label') || []).find((el) => el.textContent?.includes(label));
+        return row?.querySelector('input[type="checkbox"]')?.checked === false;
+      },
+      { timeout: 20000 * SCALE },
+      CLUB_CHECKBOX_LABEL,
+    );
+
+    // "Show me an example": one sample pop-up on this device, nothing sent, and it can be clicked again.
+    const sent = [];
+    // Anything that would save or announce the example: a change to the pop-up choices, or any
+    // request at all that carries the example's words. (The app's routine background requests, such
+    // as read marks and usage counts, are not the example's.)
+    const noteSent = (req) => {
+      const path = new URL(req.url()).pathname;
+      const words = `${req.url()} ${req.postData() || ''}`.toLowerCase();
+      if (words.includes('toastpreferences') || words.includes('example') || words.includes('pop-up')) {
+        sent.push(`${req.method()} ${path}`);
+      }
+    };
+    page.on('request', noteSent);
+    const clickExample = () =>
+      page.evaluate(() => {
+        const button = document.querySelector('section[aria-label="Chat notifications"] button[data-toast-example]');
+        if (!button) throw new Error('Missing the example button');
+        if (button.textContent.trim() !== 'Show me an example') throw new Error(`Unexpected label: ${button.textContent}`);
+        button.click();
+      });
+    const before = await toastCount(page);
+    await clickExample();
+    await page.waitForSelector('[data-chat-toast="example"]', { timeout: 20000 * SCALE });
+    const exampleText = await page.$eval('[data-chat-toast="example"]', (el) => el.textContent || '');
+    assert.ok(exampleText.includes('Example: this is what a pop-up looks like'), `Unexpected example: ${exampleText}`);
+    assert.equal(await toastCount(page), before + 1, 'One example pop-up');
+    if (process.env.EXAMPLE_TOAST_SHOT) await page.screenshot({ path: process.env.EXAMPLE_TOAST_SHOT });
+    await clickExample();
+    await settle(page);
+    assert.equal(await page.$$eval('[data-chat-toast="example"]', (els) => els.length), 1, 'A second click shows one example, not two');
+    assert.equal(await toastCount(page), before + 1, 'The example takes the place of the earlier one');
+    // Clicking the example only closes it; it goes nowhere.
+    const hrefBefore = page.url();
+    await page.click('[data-chat-toast="example"] button:not([aria-label="Dismiss notification"])');
+    await page.waitForFunction(() => !document.querySelector('[data-chat-toast="example"]'), { timeout: 5000 * SCALE });
+    assert.equal(page.url(), hrefBefore, 'The example opens nothing');
+    // The click on the pop-up was a click outside the bell, which closes its panel: open it again.
+    await openBell(page);
+    await clickExample();
+    await page.waitForSelector('[data-chat-toast="example"]', { timeout: 20000 * SCALE });
+    await page.click('[data-chat-toast="example"] button[aria-label="Dismiss notification"]');
+    await page.waitForFunction(() => !document.querySelector('[data-chat-toast="example"]'), { timeout: 5000 * SCALE });
+    page.off('request', noteSent);
+    assert.deepEqual(sent, [], 'The example sends nothing to the server');
+    await page.evaluate(() => document.querySelector('button[aria-label="Close chat notifications"]')?.click());
+    await page.waitForFunction(() => !document.querySelector('section[aria-label="Chat notifications"]'));
+
+    // An alert that arrives while the checkbox is off: no pop-up, and none later for it either.
+    feed = makeFeed([QUIET_PICK, WATCH_ALERT, MEMBER_ALERT, BASE_ALERT]);
+    await refreshFeed(page, 'member read of an alert while Stock Club alerts are off');
+    assert.equal(await page.$('[data-chat-toast="club"]'), null, 'No Stock Club pop-up while the checkbox is off');
+
+    // Tick it: saved, and nothing that was already there pops up.
+    await openBell(page);
+    await toggleCheckbox(page, CLUB_CHECKBOX_LABEL, true);
+    assert.equal((await readActivity(page)).toastPreferences?.club, true);
+    // (A pop-up still on screen can sit over the panel's close button, so press the button itself.)
+    await page.evaluate(() => document.querySelector('button[aria-label="Close chat notifications"]')?.click());
+    await page.waitForFunction(() => !document.querySelector('section[aria-label="Chat notifications"]'));
+    await refreshFeed(page, 'member read right after turning Stock Club alerts on');
+    assert.equal(await page.$('[data-chat-toast="club"]'), null, 'Turning the checkbox on must not pop up earlier alerts');
+
+    // A new alert, posted the way the app posts one (the message and its pick in one step): one pop-up
+    // with the ticker and the card's headline facts.
+    const [{ r: pickPosted }] = await sql(
+      `select public.post_chat_club_pick('2026-12-15','PICK','auto','#1 stock of the day: PICK (Everyday Pick Corp)',$1::jsonb) r`,
+      [JSON.stringify({ ticker: 'PICK', name: 'Everyday Pick Corp', price: 3.2, changePct: 85.24 })],
+    );
+    assert.equal(pickPosted.posted, true, `The everyday Stock Club alert was posted: ${JSON.stringify(pickPosted)}`);
+    const EVERYDAY_PICK = {
+      ...makeCard({ id: 'pick-pick-8', ticker: 'PICK', name: 'Everyday Pick Corp', upAtAlertPct: 85.24, tier: 'other', alertAt: '2026-12-15T14:27:45.000Z' }),
+      alertPrice: 3.2,
+      messageId: pickPosted.messageId,
+    };
+    feed = makeFeed([EVERYDAY_PICK, QUIET_PICK, WATCH_ALERT, MEMBER_ALERT, BASE_ALERT]);
+    await refreshFeed(page, 'member read of a new Stock Club alert');
+    await page.waitForSelector('[data-chat-toast="club"]', { timeout: 30000 * SCALE });
+    const clubToastText = await page.$eval('[data-chat-toast="club"]', (el) => el.textContent || '');
+    assert.ok(clubToastText.includes('Booker Stock Club: PICK'), `Unexpected Stock Club pop-up title: ${clubToastText}`);
+    assert.ok(clubToastText.includes('$3.20 · +85.2% today'), `Unexpected Stock Club pop-up line: ${clubToastText}`);
+    await refreshFeed(page, 'second member read of the same Stock Club alert');
+    assert.equal(await page.$$eval('[data-chat-toast="club"]', (els) => els.length), 1, 'One Stock Club pop-up for one alert');
+    assert.ok(
+      !(await page.$$eval('[data-chat-toast]', (els) => els.map((el) => el.textContent || '').join('|'))).includes('QUIE'),
+      'The alert from while the checkbox was off never pops up',
+    );
+    if (process.env.CLUB_TOAST_SHOT) await page.screenshot({ path: process.env.CLUB_TOAST_SHOT });
+
+    // Clicking it opens that alert in the Stock Club room.
+    await page.click('[data-chat-toast="club"] button:not([aria-label="Dismiss notification"])');
+    await page.waitForFunction(
+      (id) => location.search.includes('room=club') && location.hash === `#chat-message-${id}`,
+      { timeout: 20000 * SCALE },
+      pickPosted.messageId,
+    );
+    await page.waitForSelector(`#chat-message-${pickPosted.messageId}`, { timeout: 30000 * SCALE });
+
+    // Back in LB: the reload remembers the alert, so it does not pop up again.
+    await page.goto(`${base}/chat`);
+    await page.waitForSelector('textarea[aria-label="Message LB"]');
+    await page.waitForSelector('[role="status"][data-chat-toasts]');
+    await waitForBellLoaded(page);
+    await refreshFeed(page, 'member read after coming back from the Stock Club room');
+    await refreshFeed(page, 'second member read after coming back');
+    assert.equal(await toastCount(page), 0, 'Nothing seen before pops up again after a reload');
+
     // No poll of its own: a new message in the Stock Club room is what makes the app look. Nothing
     // here asks the app to refresh; the alert must arrive through the room's message count.
     feed = makeFeed([CLUB_ALERT, WATCH_ALERT, MEMBER_ALERT, BASE_ALERT]);
@@ -452,6 +589,11 @@ try {
       () => [...document.querySelectorAll('[data-chat-toast="superstar"]')].some((el) => (el.textContent || '').includes('Superstar Short: CLUB')),
       { timeout: 30000 * SCALE },
     );
+
+    // Both checkboxes are on for Bob now, and this alert is 200% or more: the Superstar pop-up alone.
+    await settle(page);
+    assert.equal(await page.$('[data-chat-toast="club"]'), null, 'A 200%+ alert shows one pop-up, the Superstar one');
+    assert.equal(await toastCount(page), 1, 'Exactly one pop-up for the 200%+ alert');
 
     // Clicking a toast opens the page for a member too.
     await page.evaluate(() => {
@@ -519,6 +661,16 @@ try {
       { timeout: 20000 * SCALE },
     );
     assert.equal(await findCheckboxState(page, CHECKBOX_LABEL), null, 'A guest must not see the Superstar Shorts pop-up alert checkbox');
+    assert.equal(await findCheckboxState(page, CLUB_CHECKBOX_LABEL), null, 'A guest must not see the Booker Stock Club alerts checkbox');
+    const clubRefused = await page.evaluate(async () => {
+      const res = await fetch('/api/chat/activity', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'toastPreferences', club: true }),
+      });
+      return res.status;
+    });
+    assert.equal(clubRefused, 403, 'A guest cannot save the Booker Stock Club alerts choice');
     // The shared bell read tells a guest nothing about Superstar Shorts, and saving is refused.
     const guestActivity = await readActivity(page);
     assert.deepEqual(guestActivity.toastPreferences, { mentions: false, webinar: true });
@@ -556,7 +708,7 @@ try {
   }
 
   console.log(
-    'PASS Superstar Shorts toasts: baseline silent; 200%+ alert shows one toast and click opens page; reload does not repeat; 150% alert silent; checkbox off silent and persists; an ordinary member has the app, the checkbox on, the feed and the toast, and a new Stock Club message makes the app look without a poll; a public-only guest has no app, no checkbox, no toast, 403 from the feed and makes no superstar requests.',
+    'PASS Superstar Shorts toasts: baseline silent; 200%+ alert shows one toast and click opens page; reload does not repeat; 150% alert silent; checkbox off silent and persists; an ordinary member has the app, the checkbox on, the feed and the toast, and a new Stock Club message makes the app look without a poll; Booker Stock Club alerts are off by default, the example pop-up shows and sends nothing, an everyday alert shows one pop-up that opens the alert in the Stock Club room, and a 200%+ alert shows the Superstar pop-up alone; a public-only guest has no app, no checkbox, no toast, 403 from the feed and makes no superstar requests.',
   );
 } finally {
   await browser.close();

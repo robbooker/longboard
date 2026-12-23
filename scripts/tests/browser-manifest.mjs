@@ -436,6 +436,7 @@ export const TESTS = [
   // Superstar Shorts About card (collapsible + persisted) and "How the groups tested" tables on desktop and 390px phone.
   { name: 'chat-superstar-about' },
   // Superstar Shorts pop-up alert (toast): 200%+ only, click opens page, checkbox off/persist, ordinary member has it all, Stock Club message triggers the look, public-only guest silent & zero requests.
+  // #665: also the Booker Stock Club alerts pop-up (off by default, one per alert, opens the alert in the room) and the "Show me an example" button.
   { name: 'chat-superstar-toast' },
   // Webinar follow-ups: /webinar/unsubscribe (valid, repeat, tampered, phone), one-click POST, admin Emails numbers on
   // /admin/webinar-registrations and the follow-up preview. No email is sent.

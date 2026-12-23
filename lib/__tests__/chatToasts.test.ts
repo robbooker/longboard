@@ -1,12 +1,24 @@
 import { describe, expect, it, vi } from "vitest";
 import { emptyChatActivity, type ChatActivity } from "@/lib/chatActivity";
 import { composeStageEndedNotice, composeStageLiveNotice, STAGE_NOTICE_STORED_AUTHOR } from "@/lib/chatStageNotice";
+import { readFileSync } from "node:fs";
 import {
+  CLUB_ALERT_TOAST_DEFAULT,
+  CLUB_ALERT_TOAST_SEEN_STORAGE_KEY,
   DEFAULT_TOAST_PREFERENCES,
+  MAX_VISIBLE_TOASTS,
+  SUPERSTAR_TOAST_SEEN_STORAGE_KEY,
   TOAST_KINDS,
+  canSeeClubAlertToasts,
+  clubAlertToastText,
   diffChatToasts,
+  diffClubAlertToasts,
   diffSuperstarToasts,
   enqueueToasts,
+  exampleToast,
+  noteOwnClubAlert,
+  readOwnClubAlerts,
+  showExampleToast,
   initialSuperstarToastSeenState,
   initialToastSeenState,
   mergeSuperstarToastSeen,
@@ -22,7 +34,7 @@ import {
 import type { SuperstarCard } from "@/lib/superstarShorts";
 
 const ORIGIN = "https://chat.example.test";
-const ALL_ON: ToastPreferences = { mentions: true, webinar: true, superstar: true };
+const ALL_ON: ToastPreferences = { mentions: true, webinar: true, superstar: true, club: true };
 
 function mention(overrides: Partial<ChatActivity["mentions"][number]> = {}): ChatActivity["mentions"][number] {
   return {
@@ -53,19 +65,25 @@ function dm(overrides: Partial<ChatActivity["dms"][number]> = {}): ChatActivity[
 
 describe("toast preferences and validation", () => {
   it("exposes expected kinds and defaults", () => {
-    expect(TOAST_KINDS).toEqual(["mentions", "webinar", "superstar"]);
-    expect(DEFAULT_TOAST_PREFERENCES).toEqual({ mentions: false, webinar: true, superstar: true });
-    expect(resolveToastPreferences(undefined)).toEqual({ mentions: false, webinar: true, superstar: true });
+    expect(TOAST_KINDS).toEqual(["mentions", "webinar", "superstar", "club"]);
+    // Booker Stock Club alerts start off: one constant decides it.
+    expect(CLUB_ALERT_TOAST_DEFAULT).toBe(false);
+    expect(DEFAULT_TOAST_PREFERENCES).toEqual({ mentions: false, webinar: true, superstar: true, club: CLUB_ALERT_TOAST_DEFAULT });
+    expect(resolveToastPreferences(undefined)).toEqual({ mentions: false, webinar: true, superstar: true, club: false });
     expect(resolveToastPreferences({ mentions: true })).toEqual({
       mentions: true,
       webinar: true,
       superstar: true,
+      club: false,
     });
-    expect(resolveToastPreferences({ superstar: false })).toEqual({
+    expect(resolveToastPreferences({ superstar: false, club: true })).toEqual({
       mentions: false,
       webinar: true,
       superstar: false,
+      club: true,
     });
+    expect(validToastPreferencePatch({ club: true })).toEqual({ club: true });
+    expect(validToastPreferencePatch({ club: "yes" })).toBeNull();
   });
 
   it("accepts valid single-key and multi-key boolean patches", () => {
@@ -356,7 +374,7 @@ describe("diffChatToasts", () => {
       baseline,
       { ...emptyChatActivity, mentionThrough: 5, mentions: [liveNotice] },
       {
-        preferences: { mentions: true, webinar: false, superstar: true },
+        preferences: { mentions: true, webinar: false, superstar: true, club: false },
         currentRoom: "main",
         currentDmId: null,
         allowedRooms: ["main", "webinars"],
@@ -369,7 +387,7 @@ describe("diffChatToasts", () => {
       baseline,
       { ...emptyChatActivity, mentionThrough: 5, mentions: [liveNotice] },
       {
-        preferences: { mentions: false, webinar: true, superstar: true },
+        preferences: { mentions: false, webinar: true, superstar: true, club: false },
         currentRoom: "main",
         currentDmId: null,
         allowedRooms: ["main", "webinars"],
@@ -394,7 +412,7 @@ describe("diffChatToasts", () => {
         mentions: [{ ...liveNotice, id: "stage-2", seq: 6, author: "Longboard Bot" }],
       },
       {
-        preferences: { mentions: false, webinar: true, superstar: true },
+        preferences: { mentions: false, webinar: true, superstar: true, club: false },
         currentRoom: "main",
         currentDmId: null,
         allowedRooms: ["main", "webinars"],
@@ -408,7 +426,7 @@ describe("diffChatToasts", () => {
       baseline,
       { ...emptyChatActivity, mentionThrough: 5, mentions: [liveNotice] },
       {
-        preferences: { mentions: false, webinar: true, superstar: true },
+        preferences: { mentions: false, webinar: true, superstar: true, club: false },
         currentRoom: "webinars",
         currentDmId: null,
         allowedRooms: ["main", "webinars"],
@@ -421,7 +439,7 @@ describe("diffChatToasts", () => {
       baseline,
       { ...emptyChatActivity, mentionThrough: 5, mentions: [liveNotice] },
       {
-        preferences: { mentions: false, webinar: true, superstar: true },
+        preferences: { mentions: false, webinar: true, superstar: true, club: false },
         currentRoom: "main",
         currentDmId: null,
         allowedRooms: ["main", "social"],
@@ -463,7 +481,7 @@ describe("diffChatToasts", () => {
       baseline,
       { ...emptyChatActivity, mentionThrough: 8, mentions: endedNotices },
       {
-        preferences: { mentions: true, webinar: true, superstar: true },
+        preferences: { mentions: true, webinar: true, superstar: true, club: false },
         currentRoom: "main",
         currentDmId: null,
         allowedRooms: ["main", "webinars"],
@@ -474,7 +492,7 @@ describe("diffChatToasts", () => {
 
   it("produces no toast when the matching preference is off and does not replay when enabled later", () => {
     const baseline = diffChatToasts(initialToastSeenState(), emptyChatActivity, {
-      preferences: { mentions: false, webinar: false, superstar: false },
+      preferences: { mentions: false, webinar: false, superstar: false, club: false },
       currentRoom: "main",
       currentDmId: null,
     }).nextSeen;
@@ -488,7 +506,7 @@ describe("diffChatToasts", () => {
         dms: [dm({ id: "dm-2", unread: 1, throughSeq: 2 })],
       },
       {
-        preferences: { mentions: false, webinar: false, superstar: false },
+        preferences: { mentions: false, webinar: false, superstar: false, club: false },
         currentRoom: "main",
         currentDmId: null,
       },
@@ -838,5 +856,161 @@ describe("superstarToastPollMs: how the Superstar Shorts pop-up hears of a new a
     expect(superstarToastPollMs(undefined)).toBe(30_000);
     // The second look after a Stock Club message comes after the server's 15-second answer has expired.
     expect(SUPERSTAR_TOAST_FOLLOW_UP_MS).toBeGreaterThan(15_000);
+  });
+});
+
+describe("Booker Stock Club alerts pop-up (kind club)", () => {
+  const DAY = "2026-12-15";
+  const feed = (cards: SuperstarCard[], isToday = true) => ({ day: DAY, isToday, cards });
+  const pick = (overrides: Partial<SuperstarCard> = {}) =>
+    superstarCard({ id: "club-1", ticker: "PICK", upAtAlertPct: 85.24, alertPrice: 3.2, tier: "other", messageId: "msg-club-1", ...overrides });
+  const ON = { enabled: true, superstarShown: false };
+  const ready = (cards: SuperstarCard[] = []) => diffClubAlertToasts(initialSuperstarToastSeenState(), feed(cards), ON).nextSeen;
+
+  it("is offered only to accounts whose rooms include the Stock Club room", () => {
+    expect(canSeeClubAlertToasts(["social", "club", "gainers"])).toBe(true);
+    expect(canSeeClubAlertToasts(["social", "gainers", "club-recordings"])).toBe(false);
+    expect(canSeeClubAlertToasts([])).toBe(false);
+    expect(canSeeClubAlertToasts(undefined)).toBe(false);
+    expect(canSeeClubAlertToasts(null)).toBe(false);
+  });
+
+  it("the migration's column default matches the one constant", () => {
+    const sql = readFileSync("supabase/migrations/20270130120000_chat_toast_club.sql", "utf8");
+    expect(sql).toContain(`add column if not exists club boolean not null default ${CLUB_ALERT_TOAST_DEFAULT}`);
+  });
+
+  it("raises none for alerts posted before the page was opened, then one for each new alert of any size", () => {
+    const first = diffClubAlertToasts(initialSuperstarToastSeenState(), feed([pick({ id: "old-1", ticker: "OLDA" })]), ON);
+    expect(first.toasts).toEqual([]);
+    expect(first.nextSeen).toEqual({ initialized: true, day: DAY, seenIds: ["old-1"] });
+
+    const second = diffClubAlertToasts(
+      first.nextSeen,
+      feed([
+        pick({ id: "old-1", ticker: "OLDA" }),
+        pick({ id: "new-2", ticker: "LATE", upAtAlertPct: 150, tier: "watch", messageId: "msg-2", alertAt: "2026-12-15T14:40:00.000Z" }),
+        pick({ id: "new-1", ticker: "PICK", messageId: "msg-1", alertAt: "2026-12-15T14:30:00.000Z" }),
+      ]),
+      ON,
+    );
+    expect(second.toasts).toEqual([
+      {
+        id: "club:new-1",
+        kind: "club",
+        title: "Booker Stock Club: PICK",
+        text: "$3.20 · +85.2% today",
+        target: { type: "club", id: "new-1", ticker: "PICK", messageId: "msg-1" },
+      },
+      {
+        id: "club:new-2",
+        kind: "club",
+        title: "Booker Stock Club: LATE",
+        text: "$3.20 · +150.0% today",
+        target: { type: "club", id: "new-2", ticker: "LATE", messageId: "msg-2" },
+      },
+    ]);
+  });
+
+  it("never raises a second pop-up for the same alert, in this tab or (through storage) another", () => {
+    const storage = makeMemoryStorage();
+    const seen = ready();
+    const cards = [pick()];
+    const once = diffClubAlertToasts(seen, feed(cards), ON);
+    expect(once.toasts).toHaveLength(1);
+    expect(diffClubAlertToasts(once.nextSeen, feed(cards), ON).toasts).toEqual([]);
+
+    // Its own list in storage, apart from the Superstar one.
+    writeSuperstarToastSeen(storage, once.nextSeen, "acct-1", CLUB_ALERT_TOAST_SEEN_STORAGE_KEY);
+    expect(storage.getItem(`${CLUB_ALERT_TOAST_SEEN_STORAGE_KEY}:acct-1`)).toContain("club-1");
+    expect(storage.getItem(`${SUPERSTAR_TOAST_SEEN_STORAGE_KEY}:acct-1`)).toBeNull();
+    const otherTab = mergeSuperstarToastSeen(seen, readSuperstarToastSeen(storage, "acct-1", CLUB_ALERT_TOAST_SEEN_STORAGE_KEY));
+    expect(diffClubAlertToasts(otherTab, feed(cards), ON).toasts).toEqual([]);
+    // Another account on the same browser has its own list.
+    expect(readSuperstarToastSeen(storage, "acct-2", CLUB_ALERT_TOAST_SEEN_STORAGE_KEY).seenIds).toEqual([]);
+  });
+
+  it("leaves a 200%+ alert to the Superstar pop-up when that one is on: one pop-up per alert", () => {
+    const big = pick({ id: "big-1", ticker: "MEGA", upAtAlertPct: 240, tier: "superstar" });
+    const small = pick({ id: "small-1", ticker: "PICK" });
+    const cards = [big, small];
+
+    // Both switches on: the Superstar pop-up has the 200%+ alert, the club pop-up has the other.
+    const superstar = diffSuperstarToasts({ initialized: true, day: DAY, seenIds: [] }, feed(cards), { enabled: true });
+    const club = diffClubAlertToasts(ready(), feed(cards), { enabled: true, superstarShown: true });
+    expect(superstar.toasts.map((t) => t.id)).toEqual(["superstar:big-1"]);
+    expect(club.toasts.map((t) => t.id)).toEqual(["club:small-1"]);
+    // The 200%+ alert is still remembered, so it cannot come back as a club pop-up later.
+    expect(club.nextSeen.seenIds).toContain("big-1");
+    expect(diffClubAlertToasts(club.nextSeen, feed(cards), { enabled: true, superstarShown: false }).toasts).toEqual([]);
+
+    // Superstar switch off: the club pop-up shows the 200%+ alert itself.
+    const alone = diffClubAlertToasts(ready(), feed(cards), { enabled: true, superstarShown: false });
+    expect(alone.toasts.map((t) => t.id).sort()).toEqual(["club:big-1", "club:small-1"]);
+  });
+
+  it("raises none for the member's own pick, by ticker while posting and by message id afterwards", () => {
+    const storage = makeMemoryStorage();
+    noteOwnClubAlert(storage, "msg-own", "acct-1");
+    noteOwnClubAlert(storage, "msg-own", "acct-1");
+    expect(readOwnClubAlerts(storage, "acct-1")).toEqual(["msg-own"]);
+    expect(readOwnClubAlerts(storage, "acct-2")).toEqual([]);
+    expect(readOwnClubAlerts(null)).toEqual([]);
+
+    const own = new Set(readOwnClubAlerts(storage, "acct-1"));
+    const cards = [pick({ id: "own-1", ticker: "MINE", messageId: "msg-own" }), pick({ id: "other-1", ticker: "THEM", messageId: "msg-them" })];
+    const result = diffClubAlertToasts(ready(), feed(cards), { ...ON, isOwn: (card) => !!card.messageId && own.has(card.messageId) });
+    expect(result.toasts.map((t) => t.id)).toEqual(["club:other-1"]);
+    // Remembered all the same: it never pops up later either.
+    expect(result.nextSeen.seenIds).toContain("own-1");
+    expect(diffClubAlertToasts(result.nextSeen, feed(cards), ON).toasts).toEqual([]);
+
+    const byTicker = diffClubAlertToasts(ready(), feed([pick({ id: "own-2", ticker: "MINE", messageId: undefined })]), { ...ON, isOwn: (card) => card.ticker === "MINE" });
+    expect(byTicker.toasts).toEqual([]);
+  });
+
+  it("stays quiet while the switch is off, for a prior day's alerts, and resets on a new day", () => {
+    const off = diffClubAlertToasts(ready(), feed([pick()]), { enabled: false, superstarShown: false });
+    expect(off.toasts).toEqual([]);
+    // Turning it on later does not bring back what arrived while it was off.
+    expect(diffClubAlertToasts(off.nextSeen, feed([pick()]), ON).toasts).toEqual([]);
+
+    const prior = diffClubAlertToasts(ready(), feed([pick({ id: "yest-1" })], false), ON);
+    expect(prior.toasts).toEqual([]);
+    expect(prior.nextSeen.seenIds).toEqual([]);
+
+    const nextDay = diffClubAlertToasts({ initialized: true, day: "2026-12-14", seenIds: ["club-1"] }, feed([pick()]), ON);
+    expect(nextDay.toasts.map((t) => t.id)).toEqual(["club:club-1"]);
+    expect(nextDay.nextSeen).toEqual({ initialized: true, day: DAY, seenIds: ["club-1"] });
+  });
+
+  it("shows the card's headline facts when it has them, and opens the room alone without a message id", () => {
+    expect(clubAlertToastText({ alertPrice: 0.4512, upAtAlertPct: 312.46 })).toBe("$0.4512 · +312.5% today");
+    expect(clubAlertToastText({ alertPrice: null, upAtAlertPct: 40 })).toBe("+40.0% today");
+    expect(clubAlertToastText({ alertPrice: 2, upAtAlertPct: null })).toBe("$2.00");
+    expect(clubAlertToastText({ alertPrice: null, upAtAlertPct: null })).toBe("New stock pick");
+    const noMessage = diffClubAlertToasts(ready(), feed([pick({ messageId: undefined })]), ON);
+    expect(noMessage.toasts[0].target).toEqual({ type: "club", id: "club-1", ticker: "PICK", messageId: null });
+    // No em dash in anything a member reads.
+    expect(JSON.stringify(noMessage.toasts)).not.toContain("\u2014");
+  });
+});
+
+describe("the example pop-up", () => {
+  it("is plainly a sample, goes nowhere, and each click puts a fresh one in place of the last", () => {
+    const first = exampleToast(1);
+    expect(first).toEqual({
+      id: "example:1",
+      kind: "example",
+      title: "Example",
+      text: "Example: this is what a pop-up looks like",
+      target: { type: "example" },
+    });
+    const real = { id: "mention:1", kind: "mentions" as const, title: "Bob in Social", text: "hi", target: { type: "dm" as const, id: "d", throughSeq: 1 } };
+    const shown = showExampleToast([real], first);
+    expect(shown.map((t) => t.id)).toEqual(["mention:1", "example:1"]);
+    const again = showExampleToast(shown, exampleToast(2));
+    expect(again.map((t) => t.id)).toEqual(["mention:1", "example:2"]);
+    expect(showExampleToast([real, real, real, real].map((t, i) => ({ ...t, id: `mention:${i}` })), first)).toHaveLength(MAX_VISIBLE_TOASTS);
   });
 });

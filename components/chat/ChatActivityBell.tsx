@@ -5,7 +5,7 @@ import { isAnnouncementRoom, isRecordingRoom, type ChatRoom } from "@/lib/public
 import { STAGE_NOTICE_AUTHOR, isStageNoticeStoredAuthor, stageLiveLine, stageLiveNotice } from "@/lib/chatStageNotice";
 import { stageOpensInPlace, stageWatchClick, stageWatchLink } from "@/lib/chatStageWindow";
 import type { ChatActivity, ChatReactionNotification } from "@/lib/chatActivity";
-import { resolveToastPreferences } from "@/lib/chatToasts";
+import { TOAST_EXAMPLE_EVENT, resolveToastPreferences } from "@/lib/chatToasts";
 import {
   holdUnreadNotifications,
   noHeldNotifications,
@@ -80,6 +80,10 @@ export function openChatMentionTarget(room: ChatRoom, messageId: string) {
 export function openChatStageTarget(room: ChatRoom, messageId: string) {
   window.location.href = `/chat?room=${room}&stage=1#chat-message-${messageId}`;
 }
+/** A Stock Club alert's pop-up: the alert in the Stock Club room (the room alone when its message is not known). */
+export function openChatClubAlertTarget(messageId: string | null) {
+  window.location.href = messageId ? `/chat?room=club#chat-message-${messageId}` : "/chat?room=club";
+}
 export function openChatDmTarget(conversationId: string) {
   window.dispatchEvent(new CustomEvent("chat-open-dm", { detail: conversationId }));
 }
@@ -143,6 +147,13 @@ function Bell({
   const updates = inbox?.unread ?? 0;
   const total = data.mentionCount + data.dmCount + reactionCount + updates;
   const toastPreferences = resolveToastPreferences(data.toastPreferences);
+  // The server sends the Stock Club choice only to accounts that can open the Stock Club room.
+  const canSeeClubAlerts = typeof data.toastPreferences?.club === "boolean";
+  // The example needs the pop-ups' own place on the page; views without one (Quad, Six, a pop-out) have no button.
+  const [toastHost, setToastHost] = useState(false);
+  useEffect(() => {
+    if (open) setToastHost(!!document.querySelector("[data-chat-toasts]"));
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const outside = (e: PointerEvent) => {
@@ -324,7 +335,29 @@ function Bell({
                 Superstar Shorts (a stock alert at 200% or more)
               </label>
             )}
+            {canSeeClubAlerts && (
+              <label className={styles.preferences}>
+                <input
+                  type="checkbox"
+                  checked={toastPreferences.club}
+                  disabled={busy}
+                  onChange={(e) => void act({ kind: "toastPreferences", club: e.target.checked })}
+                />{" "}
+                Booker Stock Club alerts
+              </label>
+            )}
             <p>Small pop-ups inside the app while it is open.</p>
+            {/* A sample on this device only: nothing is sent to the server or to anyone else. */}
+            {toastHost && (
+              <button
+                type="button"
+                className={styles.example}
+                data-toast-example=""
+                onClick={() => window.dispatchEvent(new Event(TOAST_EXAMPLE_EVENT))}
+              >
+                Show me an example
+              </button>
+            )}
           </fieldset>
           {items.map((item) => {
             if (item.kind === "mention") {
