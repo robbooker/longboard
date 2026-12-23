@@ -25,7 +25,7 @@ door fails the check with a message that names the file, the area it reached int
 instead.
 
 Some older code already crosses these walls. Those crossings are written down, each with a reason,
-on an **allowed** list (18 today, listed at the bottom under "To untangle later"). They keep
+on an **allowed** list (14 today, listed at the bottom under "To untangle later"). They keep
 working. The wall's job for now is to stop *new* ones; the old ones get untangled one at a time.
 
 The Trading Desk places real orders, so it has its own, stricter wall (it also limits what the
@@ -101,7 +101,7 @@ and the Studio's and the desk's own small gainers panels (they use the two publi
 | `lib/chatGainersBorrow.ts` | The shape of a borrow quote and its labels | Anyone (today: the club, Superstar Shorts, the stage, desk locates) |
 | `lib/chatGainersAlertNews.ts` | Adds the news line to alerts when history is read | Anyone (today: `lib/chatReads/history.ts`, `lib/publicChat.ts`) |
 
-Allowed crossings: 15 (below).
+Allowed crossings: 11 (below).
 
 #### Booker Stock Club (`club`, 37 files)
 
@@ -212,7 +212,7 @@ Every crossing on an `allowed` list today. Each one is a place where a change in
 still break something outside it. When one is fixed, the check fails until its line is taken off
 the list in `areas.json`; take it off here too.
 
-### Into Gainers (15)
+### Into Gainers (11)
 
 Worst first.
 
@@ -221,7 +221,6 @@ Worst first.
 | `lib/stockClubServer.ts`, `lib/superstarShortsServer.ts`, `app/api/chat/club/pick/route.ts` | `lib/chatGainersBorrowDb.ts` | The club and Superstar Shorts read Gainers' borrow table code directly. Way out: a small public read for borrow quotes. |
 | `app/api/chat/stage/stock/route.ts`, `lib/deskStripServer.ts`, `lib/deskStrip.ts` (type only) | `lib/chatGainersQuotes.ts` | The stage's stock panel and Desk Strip use Gainers' price lookup. Way out: a shared quotes file. |
 | `app/api/chat/stage/stock/route.ts` | `lib/chatGainersShares.ts` | The stage's stock panel uses Gainers' share-count lookup. Way out: the same shared quotes file. |
-| `app/api/chat/runner-watch/route.ts`, `app/api/chat/trading-desk/feed/route.ts`, `app/api/producer/morning/route.ts`, `lib/chatOptions.ts` | `lib/chatGainers.ts` | Four unrelated feeds borrow the secret-token check (`gainersAuthorized`). Way out: move the check to a shared file. |
 | `components/chat/stage/StageStockPanel.tsx` | `lib/chatGainersRowNews.ts` | The stage's stock panel reads news in the table's row format. Way out: make that shape public or shared. |
 | `app/api/chat/member/location/route.ts` | `lib/gainerBalloons/places.server.ts` | The member's location picker searches the balloons' list of places. Way out: a shared places file. |
 | `lib/chatMemberLocation.ts` | `lib/gainerBalloons/clock.ts` | The member's location uses the balloons' time-zone helper. Way out: a shared helper. |
