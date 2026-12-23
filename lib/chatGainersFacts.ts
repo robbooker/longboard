@@ -210,7 +210,7 @@ export function easternDay(now = Date.now()) {
 }
 
 // --- Display.
-const LOOKING_UP = "looking up…";
+const LOOKING_UP = "…";
 const NONE = "—";
 
 /** "$31.5M", "$1.2B", "$850K". */
