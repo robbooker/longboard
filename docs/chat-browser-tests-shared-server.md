@@ -36,8 +36,8 @@ Groups (same presets, same preload, same pinned clock, same `sharedEnv`):
 | `attachments` | 12 | 142 |
 | gainer balloons (preload, clock 09:00) | 9 | 178 |
 | `sidebarFolded` | 6 | 66 |
-| Eleven groups of 2 to 4 tests | 28 | 363 |
-| 53 tests whose settings no other test has | 53 | 734 (cannot be shared) |
+| Ten groups of 2 to 4 tests | 26 | 363 |
+| Tests whose settings no other test has | 55 | 752 (cannot be shared) |
 
 - **Default group, today's shards:** its 108 tests fell on 29 and 34 shards in the two runs, so 74
   to 78 tests were not the first on their shard. At about 12 s each: **about 15 runner minutes of
