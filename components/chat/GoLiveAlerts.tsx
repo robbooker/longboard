@@ -15,6 +15,7 @@ import {
   goLiveAlerts,
   noteGoLiveDismissed,
   parseLiveBroadcasts,
+  publishGoLiveShowing,
   readGoLiveDismissed,
   type GoLiveAlert,
   type GoLiveStorageLike,
@@ -100,6 +101,14 @@ export function useGoLiveAlerts({ memberId, accountId, on, viewingRooms, allowed
   useEffect(() => {
     if (seenKey) remember(seenKey.split(","));
   }, [seenKey, remember]);
+
+  // #669: the browser tab's count reads how many alerts are showing (lib/chatGoLiveAlerts.ts).
+  const showingKey = useRef(Symbol("go-live-alerts"));
+  useEffect(() => {
+    const key = showingKey.current;
+    publishGoLiveShowing(key, alerts.length);
+    return () => publishGoLiveShowing(key, null);
+  }, [alerts.length]);
 
   const dismiss = useCallback((id: string) => remember([id]), [remember]);
   return { alerts, dismiss };

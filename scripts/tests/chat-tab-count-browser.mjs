@@ -1,0 +1,145 @@
+// #669 Tag Notifications (localhost:3669, database 127.0.0.1:54869). Synthetic members only: Alice is
+// a chat admin, Bob and Mallory are members. Bob's tab is the one watched. The fixture has no live
+// transport, so the test nudges the bell's read (as chat-toasts-browser.mjs does); a broadcast is
+// opened with the database's own function (as chat-go-live-alerts-browser.mjs does), no LiveKit.
+//  - nothing waiting: the plain title and the app's own icon;
+//  - a DM arrives: "(1) ..." and the icon link carries the dotted picture, without a reload;
+//  - a post that tags Bob by name: +1; an untagged post, an "@everyone" post and an announcement
+//    (a bell entry for everyone) change nothing;
+//  - a webinar goes live in a room he can open and is not looking at: +1;
+//  - going to the tagged post's room (no reload) keeps the count on the new title and reading the
+//    post lowers it; closing the Go Live alert lowers it; reading the DM clears it: plain title and
+//    the app's own icon again;
+//  - Quad view: a Go Live alert there puts the count on its title too, and closing it takes it off.
+// A hidden (background) tab is not covered: the app makes no reads while its tab is hidden (see the PR).
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import puppeteer from 'puppeteer';
+import {signIn} from './browser-login.mjs';
+const base=process.env.CHAT_TEST_URL||'http://localhost:3669',fixture=process.env.CHAT_FIXTURE_URL||'http://127.0.0.1:54869';
+for(const url of [base,fixture])assert(['localhost','127.0.0.1'].includes(new URL(url).hostname));
+const scale=Number(process.env.CHAT_TIMING_SCALE||1);
+const control=async(path,body={})=>{const r=await fetch(fixture+'/test/'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),text=await r.text();assert.equal(r.status,200,text);return JSON.parse(text);};
+const sql=(text,args=[])=>control('sql',{sql:text,args});
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const LIVE=(name,room)=>`🔴 ${name} is live now. Watch live: https://chat.robbooker.com/chat?room=${room}&stage=1`;
+const ENDED=name=>`The live video in ${name} has ended. The recording will follow.`;
+const ROOMS={club:['Booker Stock Club','30000000-0000-4000-8000-000000000002'],rockwell:['Rockwell Webinar','30000000-0000-4000-8000-000000000004']};
+const goesLive=async room=>{const [name,id]=ROOMS[room];
+ const [{r}]=await sql('select public.chat_stage_broadcast_open($1::uuid,$2,$3,now(),$4) r',[id,room,LIVE(name,room),ENDED(name)]);
+ assert.equal(r.posted,true,`${room}: the broadcast is on record`);};
+
+await sql("update profiles set role='admin' where email='alice@example.test'");
+await sql("update profiles set role='user' where email in ('bob@example.test','mallory@example.test')");
+const browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
+const errors=[];
+const newPage=async()=>{const context=await browser.createBrowserContext(),page=await context.newPage();page.setDefaultTimeout(60000*scale);
+ page.on('pageerror',e=>errors.push(e.message));await page.setViewport({width:1440,height:900});return page;};
+const api=(page,path,body)=>page.evaluate(async({path,body})=>{const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined);return {status:r.status,data:await r.json()};},{path,body});
+// The send limiter allows one message every moment or so; retry instead of sleeping before each post.
+const post=async(page,room,body)=>{for(const end=Date.now()+15000*scale;;){const r=await api(page,'/api/chat',{action:'send',room,body,clientId:randomUUID()});
+ if(r.status===429&&Date.now()<end){await sleep(300);continue;}assert.equal(r.status,200,JSON.stringify(r));return r.data.message.id;}};
+const nudge=page=>page.evaluate(()=>window.dispatchEvent(new Event('chat-activity-refresh')));
+const tab=page=>page.evaluate(()=>({title:document.title,icons:[...document.querySelectorAll('link[rel~="icon"]')].map(l=>({href:l.getAttribute('href'),type:l.getAttribute('type'),kept:l.dataset.tabCountIcon??l.dataset.tabCountOwn??null}))}));
+// Waits until the tab's title is exactly `title`, nudging the bell read.
+const titled=async(page,title,what)=>{for(let waited=0;;waited+=400){const now=(await tab(page)).title;if(now===title)return;
+ assert(waited<30000*scale,`timed out: ${what} (title: ${JSON.stringify(now)}, wanted ${JSON.stringify(title)})`);await nudge(page);await sleep(400);}};
+// For "no change": several fresh bell reads land, and the title is still `title`.
+const stays=async(page,title,what)=>{for(let i=0;i<6;i++){await nudge(page);await sleep(500);assert.equal((await tab(page)).title,title,`did not stay so: ${what}`);}};
+const activity=page=>page.evaluate(async()=>(await fetch('/api/chat/activity?why=test&lists=1')).json());
+// The dot: every icon link carries a picture made here (the app's own icon with the red dot), and remembers the icon it stands in for.
+const dotted=async(page,what)=>{await page.waitForFunction(()=>{const l=[...document.querySelectorAll('link[rel~="icon"]')];return l.length>0&&l.every(x=>x.getAttribute('href').startsWith('data:image/'));},{polling:200});
+ const {icons}=await tab(page);for(const icon of icons){assert(icon.kept&&!icon.kept.startsWith('data:'),`${what}: the plain icon is remembered (${icon.kept})`);
+  if(icon.href.startsWith('data:image/svg+xml,'))assert(decodeURIComponent(icon.href).includes('<circle')&&decodeURIComponent(icon.href).includes('#d92d20'),`${what}: the red dot is drawn`);
+  else{assert(icon.href.startsWith('data:image/png;base64,'),`${what}: a picture`);
+   // The dot's centre is the app's red.
+   const rgb=await page.evaluate(src=>new Promise(done=>{const i=new Image();i.onload=()=>{const c=document.createElement('canvas');c.width=c.height=64;const p=c.getContext('2d');p.drawImage(i,0,0);done([...p.getImageData(47,17,1,1).data].slice(0,3));};i.src=src;}),icon.href);
+   assert.deepEqual(rgb,[217,45,32],`${what}: the red dot is drawn`);}}};
+const plainIcons=async(page,own,what)=>{for(let waited=0;;waited+=200){const now=(await tab(page)).icons;if(JSON.stringify(now)===JSON.stringify(own))return;
+ assert(waited<10000*scale,`${what}: the icon links are not back as they were (${JSON.stringify(now).slice(0,300)}, wanted ${JSON.stringify(own)})`);await sleep(200);}};
+try{
+ const a=await newPage(),b=await newPage(),m=await newPage();
+ await signIn(a,base,'alice@example.test',{composer:'textarea[aria-label="Message Social"]',next:'/chat?room=social',timeout:90000*scale});
+ await signIn(b,base,'mallory@example.test',{composer:'textarea[aria-label="Message Social"]',next:'/chat?room=social',timeout:90000*scale});
+ await signIn(m,base,'bob@example.test',{composer:'textarea[aria-label="Message Social"]',next:'/chat?room=social',timeout:90000*scale});
+ await m.bringToFront();
+ await m.waitForSelector('[role="status"][data-chat-toasts]');
+
+ // Nothing waiting: the plain title and the app's own icon.
+ const SOCIAL='BOOKER · Social';
+ await titled(m,SOCIAL,'the plain title with nothing waiting');
+ await stays(m,SOCIAL,'no count with nothing waiting');
+ const own=(await tab(m)).icons;
+ assert(own.every(i=>!i.href.startsWith('data:')&&i.kept===null),`no dot with nothing waiting: ${JSON.stringify(own)}`);
+
+ // A DM arrives: the count and the dot, without a reload.
+ const bob=(await api(b,'/api/chat/dm-members?q=Bob')).data.members[0];
+ const sent=await api(b,'/api/chat/inbox',{action:'request',target:bob.id,body:'Hi Bob, a test message.',clientId:randomUUID()});
+ assert.equal(sent.status,200,JSON.stringify(sent));
+ await titled(m,`(1) ${SOCIAL}`,'a DM puts (1) on the title');
+ await dotted(m,'with a DM waiting');
+ assert.equal(await m.$eval('[data-unread-dms]',e=>e.dataset.unreadDms),'1','the Unread DMs button shows the same number');
+ console.log('PASS a DM: "(1) ..." and the dotted icon, without a reload');
+
+ // A post that tags Bob by name: +1.
+ await post(a,'main','@Bob have a look at this chart');
+ await titled(m,`(2) ${SOCIAL}`,'a post that tags him by name adds one');
+ // An untagged post, an "@everyone" post, and an announcement (a bell entry for everyone): no change.
+ await post(a,'main','An ordinary message with no tag');
+ await post(a,'main','@everyone and @here the market is open');
+ const before=(await activity(m)).mentionCount;
+ await post(a,'lb-announcements','@everyone webinar at three today');
+ const after=await activity(m);
+ if(after.mentionCount>before)console.log('the announcement wrote Bob a bell entry (for everyone); it must not count');
+ else console.log('note: the announcement room is not open to Bob in this fixture; the rule for it is unit tested');
+ assert(Object.values(after.roomMessageCounts??{}).some(n=>n>0),'ordinary unread room messages are there, and do not count');
+ await stays(m,`(2) ${SOCIAL}`,'untagged, @everyone and announcement posts do not change the count');
+ console.log('PASS a personal tag adds one; untagged, @everyone and announcement posts add nothing');
+
+ // A webinar goes live in a room he can open and is not looking at: +1.
+ await goesLive('club');
+ await titled(m,`(3) ${SOCIAL}`,'a Go Live alert adds one');
+ assert.deepEqual(await m.$$eval('[data-go-live-alert]',els=>els.map(e=>e.getAttribute('data-go-live-alert'))),['club'],'the alert counted is the one on screen');
+ console.log('PASS a webinar going live adds one');
+
+ // Go to the tagged post's room without a reload: the count stays on the new title, and seeing the post lowers it.
+ await m.evaluate(()=>{const link=[...document.querySelectorAll('nav[aria-label="Chat rooms"] a')].find(l=>new URL(l.href).searchParams.get('room')==='main');if(!link)throw new Error('no LB link in the room list');link.click();});
+ await m.waitForSelector('textarea[aria-label="Message LB"]',{visible:true});
+ const LB='BOOKER · LB';
+ await m.waitForFunction(t=>/^\(\d+\) /.test(document.title)&&document.title.endsWith(t),{polling:100},LB);
+ assert(!/^\(\d+\) \(/.test((await tab(m)).title),'never two counts');
+ await titled(m,`(2) ${LB}`,'seeing the tagged post takes one off');
+ await dotted(m,'still waiting after the room change');
+ // The X on the Go Live alert takes one off.
+ await m.click('[data-go-live-alert="club"] button');
+ await titled(m,`(1) ${LB}`,'closing the Go Live alert takes one off');
+ // Reading the DM clears it: the plain title and the app's own icon.
+ await m.evaluate(()=>{const s=document.querySelector('[data-unread-dms]');s?.click();});
+ const list='aside[aria-label="Private conversations"]';
+ await m.waitForFunction(l=>[...document.querySelectorAll(`${l} button`)].some(x=>x.textContent.includes('Mallory')&&x.checkVisibility()),{polling:200},list);
+ await m.evaluate(l=>[...document.querySelectorAll(`${l} button`)].find(x=>x.textContent.includes('Mallory')&&x.checkVisibility()).click(),list);
+ await m.waitForFunction(()=>!/^\(/.test(document.title),{polling:200});
+ await stays(m,(await tab(m)).title,'nothing waiting: no count');
+ assert(!(await tab(m)).title.startsWith('('),'the title is plain again');
+ await plainIcons(m,own,'with nothing waiting');
+ console.log('PASS seeing the post, closing the alert and reading the DM each take one off; at zero the title and icon are plain');
+
+ // Quad view: the count is on its title too.
+ await m.goto(`${base}/chat/quad`);
+ await m.waitForSelector('[data-go-live-alerts]');
+ await m.waitForFunction(()=>document.querySelectorAll('textarea[aria-label^="Message "]').length>=2);
+ const QUAD='BOOKER · Quad View';
+ await stays(m,QUAD,'Quad view, nothing waiting');
+ const panes=await m.$$eval('main[data-chat-view][data-room]',els=>els.map(e=>e.getAttribute('data-room')));
+ assert(!panes.includes('rockwell'),`Rockwell Webinar is on no pane: ${panes}`);
+ await goesLive('rockwell');
+ await titled(m,`(1) ${QUAD}`,'a Go Live alert in Quad view');
+ await dotted(m,'Quad view');
+ await m.click('[data-go-live-alert="rockwell"] button');
+ await titled(m,QUAD,'closing it in Quad view');
+ await plainIcons(m,own,'Quad view');
+ console.log('PASS the count shows on a multi-view screen');
+
+ assert.deepEqual(errors,[]);
+ console.log('PASS the browser tab count');
+}finally{await browser.close();}

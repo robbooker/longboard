@@ -138,6 +138,8 @@ import { isClubAppId } from "@/lib/clubApps";
 import { BALLOONS_PAGE, CLUB_APP_PAGES, CROSSWORD_PAGE, FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, NEW_CHAT_PAGE, NEWS_FEED_PAGE, READER_PAGE, SUPERSTAR_PAGE, TRADING_DESK_PAGE, useChatPages, WAITING_CHAT_PAGES, type OpenChatPage } from "./hooks/useChatPages";
 import ChatHeader, { COMPACT_LAYOUT } from "./room/ChatHeader";
 import { CHAT_SHOW_DMS_EVENT, CHAT_SHOW_DMS_HASH } from "@/lib/chatUnreadDms";
+import { stripTabCount } from "@/lib/chatTabCount";
+import ChatTabCount from "./ChatTabCount";
 import NameGate from "./room/NameGate";
 import RoomMessageList from "./room/RoomMessageList";
 import RoomComposer from "./room/RoomComposer";
@@ -2957,7 +2959,8 @@ function PublicChatContent({
     if (!tabName) return;
     const wanted = chatPopoutTitle(tabName);
     const apply = () => {
-      if (document.title !== wanted) document.title = wanted;
+      // #669: the tab's count in front of the title is ChatTabCount's; compare without it.
+      if (stripTabCount(document.title) !== wanted) document.title = wanted;
     };
     apply();
     // The app's page metadata can put its own title back (a history update re-renders the head).
@@ -4565,6 +4568,8 @@ export default function PublicChat(props: PublicChatProps) {
                 <ChatAppControls version={props.appVersion ?? "development"} />
                 {props.accountId && <ChatPushSettings accountId={props.accountId} />}
                 {props.accountId && <ChatPushPromptSheet />}
+                {/* #669: the count in the browser tab's title and the red dot on its icon. */}
+                {!props.popout && member && <ChatTabCount key={`tab-${member.id}`} memberName={member.display_name} listsBy="after" />}
                 {!props.popout && member && (
                   <PanelErrorBoundary key={member.id} name="Pop-up alerts" label="Pop-up alerts" variant="floating">
                   <ChatToasts

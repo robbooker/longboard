@@ -120,3 +120,29 @@ export function noteGoLiveDismissed(
   }
   return next;
 }
+
+// #669: how many Go Live alerts are showing now, for the browser tab's count. Whoever draws the
+// alerts (useGoLiveAlerts) says so here, so the tab counts exactly the alerts on screen: one that
+// was clicked or closed, or whose webinar ended, has already left this number.
+const showing = new Map<symbol, number>();
+const showingListeners = new Set<() => void>();
+
+/** The selector: alerts showing now. Several drawers on one page show the same alerts, so not a sum. */
+export function readGoLiveShowing(): number {
+  return Math.max(0, ...showing.values());
+}
+
+/** Called by the alerts' drawer with its own key whenever its number changes; null when it goes away. */
+export function publishGoLiveShowing(owner: symbol, count: number | null) {
+  const before = readGoLiveShowing();
+  if (count === null) showing.delete(owner);
+  else showing.set(owner, Math.max(0, Math.floor(count) || 0));
+  if (readGoLiveShowing() !== before) for (const listener of showingListeners) listener();
+}
+
+export function subscribeGoLiveShowing(listener: () => void) {
+  showingListeners.add(listener);
+  return () => {
+    showingListeners.delete(listener);
+  };
+}

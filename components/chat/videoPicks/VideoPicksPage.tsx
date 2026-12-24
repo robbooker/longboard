@@ -1,4 +1,5 @@
 "use client";
+import { stripTabCount } from "@/lib/chatTabCount";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { recordingVideoFromUrl, type RecordingVideo } from "@/lib/chatRecordingVideos";
 import { thumbnailUrl, watchUrl, type PicksArea, type PicksVideo } from "@/lib/videoPicksFeed";
@@ -133,9 +134,10 @@ function Picks({ data, onChanged }: { data: Answer; onChanged: () => void }) {
   // The browser tab is named for the page while it is open (a pop-out window names itself, #438).
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("popout") === "1") return;
-    const before = document.title;
+    const before = stripTabCount(document.title);
     const apply = () => {
-      if (document.title !== data.title) document.title = data.title;
+      // #669: the tab's count in front of the title is ChatTabCount's; compare without it.
+      if (stripTabCount(document.title) !== data.title) document.title = data.title;
     };
     apply();
     // The app's own metadata can put its title back when the address changes.
