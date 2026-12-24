@@ -11,7 +11,7 @@ const { auth, redirect } = vi.hoisted(() => ({
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: auth }));
 vi.mock("next/navigation", () => ({ redirect }));
 
-import { CHAT_APPS, GAMES_ROW, chatAppsIn, isChatAppId, isGamesApp, sidebarAppsIn, sidebarRowsIn } from "@/lib/chatApps";
+import { CHAT_APPS, GAMES_ROW, appSite, chatAppsIn, isChatAppId, isGamesApp, sidebarAppsIn, sidebarRowsIn } from "@/lib/chatApps";
 import { chatAppsFor } from "@/lib/chatApps.server";
 import { CHAT_LOGIN_PAGES, GAMES_LOGIN_PAGE, GAMES_PATH, chatLoginPageQuery, chatPageReturnPath } from "@/lib/chatLoginPage";
 import { canUseCrossword } from "@/lib/crosswordAccess";
@@ -114,7 +114,8 @@ describe("Games in the sidebar", () => {
     for (const row of sidebarRowsIn(all)) {
       if (row.id === "games") continue;
       expect(row.app?.id).toBe(row.id);
-      expect(row.href).toBe(`/chat?page=${row.id}`);
+      // An app that is a site of its own (Tasks) links to that site instead.
+      expect(row.href).toBe(appSite(row.id)?.href ?? `/chat?page=${row.id}`);
     }
   });
 

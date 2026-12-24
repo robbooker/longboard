@@ -136,6 +136,7 @@ import type { GoLiveScheduleInput } from "@/lib/chatWebinarSchedule";
 import RoomNav from "./room/RoomNav";
 import type { ChatAppId } from "@/lib/chatApps";
 import { isClubAppId } from "@/lib/clubApps";
+import AppSiteFrame from "./AppSiteFrame";
 import { BALLOONS_PAGE, CLUB_APP_PAGES, CROSSWORD_PAGE, FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, NEW_CHAT_PAGE, NEWS_FEED_PAGE, READER_PAGE, SUPERSTAR_PAGE, TASKS_PAGE, TRADING_DESK_PAGE, useChatPages, WAITING_CHAT_PAGES, type OpenChatPage } from "./hooks/useChatPages";
 import ChatHeader, { COMPACT_LAYOUT } from "./room/ChatHeader";
 import { CHAT_SHOW_DMS_EVENT, CHAT_SHOW_DMS_HASH } from "@/lib/chatUnreadDms";
@@ -199,7 +200,6 @@ const ReaderLibrary = dynamic(() => import("../reader/ReaderLibrary"), { ssr: fa
 // #468: the Trading Desk (whoever the server lists it for), downloaded only when it opens.
 const TradingDesk = dynamic(() => import("./tradingDesk/TradingDesk"), { ssr: false });
 // Tasks (whoever the server lists it for), downloaded only when it opens.
-const TasksApp = dynamic(() => import("./tasks/TasksApp"), { ssr: false });
 // #528: Gainer Balloons; its 3D scene (three.js) is a further download made only once it is open.
 const GainerBalloons = dynamic(() => import("./balloons/GainerBalloons"), { ssr: false });
 const SuperstarShorts = dynamic(() => import("./superstar/SuperstarShorts"), { ssr: false });
@@ -3340,7 +3340,7 @@ function PublicChatContent({
               ) : chatPage!.id === TRADING_DESK_PAGE ? (
                 <PanelErrorBoundary key="trading-desk" name="Trading Desk" {...DESK_FALLBACK}><TradingDesk /></PanelErrorBoundary>
               ) : chatPage!.id === TASKS_PAGE ? (
-                <PanelErrorBoundary key="tasks" name="Tasks page"><TasksApp /></PanelErrorBoundary>
+                <PanelErrorBoundary key="tasks" name="Tasks page"><AppSiteFrame app="tasks" /></PanelErrorBoundary>
               ) : chatPage!.id === BALLOONS_PAGE ? (
                 <PanelErrorBoundary key="balloons" name="Gainer Balloons page"><GainerBalloons /></PanelErrorBoundary>
               ) : chatPage!.id === SUPERSTAR_PAGE ? (

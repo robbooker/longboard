@@ -14,6 +14,8 @@ import PublicChat, { type PublicChatProps } from "../PublicChat";
 import PanelErrorBoundary from "../PanelErrorBoundary";
 import { DESK_FALLBACK, OTHER_PANES_RELOAD_NOTE } from "@/lib/chatPanelErrors";
 import { useChatTheme } from "../room/useChatTheme";
+// Tasks (whoever canUseTasks allows) on a pane or card: its own site, in a frame.
+import AppSiteFrame from "../AppSiteFrame";
 const LiveVideoCard = dynamic(() => import("./LiveVideoCard"), { ssr: false });
 import publicStyles from "../PublicChat.module.css";
 import styles from "./cards.module.css";
@@ -26,8 +28,6 @@ const ChatNewsFeed = dynamic(() => import("../ChatNewsFeed"), { ssr: false });
 const ReaderPane = dynamic(() => import("../../reader/ReaderPane"), { ssr: false });
 // #468: the Trading Desk (whoever canConnectTradeZero allows) on a pane or card.
 const TradingDesk = dynamic(() => import("../tradingDesk/TradingDesk"), { ssr: false });
-// Tasks (whoever canUseTasks allows) on a pane or card.
-const TasksApp = dynamic(() => import("../tasks/TasksApp"), { ssr: false });
 // #528: Gainer Balloons on a pane or card (its three.js scene is a further download, made when shown).
 const GainerBalloons = dynamic(() => import("../balloons/GainerBalloons"), { ssr: false });
 // Superstar Shorts (every member) on a pane or card.
@@ -148,12 +148,15 @@ function TradingDeskAppBody({ visible }: Pick<CardBodyProps, "visible">) {
   );
 }
 
-/** Tasks on a card or pane: the member's own weekly list. */
-function TasksAppBody({ visible }: Pick<CardBodyProps, "visible">) {
+/**
+ * Tasks on a card or pane: the owner's task site in a frame (lib/chatApps.ts `site`). The list the
+ * chat can draw itself (components/chat/tasks/TasksApp.tsx, its routes and table) is kept, unused.
+ */
+function TasksAppBody() {
   const { theme, palette } = useChatTheme();
   return (
     <div className={`${publicStyles.page} ${styles.tasks}`} data-theme={theme} data-palette={palette} data-card-tasks>
-      <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name="Tasks card"><TasksApp compact visible={visible} /></PanelErrorBoundary>
+      <PanelErrorBoundary reloadNote={OTHER_PANES_RELOAD_NOTE} name="Tasks card"><AppSiteFrame app="tasks" /></PanelErrorBoundary>
     </div>
   );
 }

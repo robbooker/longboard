@@ -22,9 +22,10 @@ export type HeaderMenuSurface = {
 
 /**
  * #628: what the desktop header ••• menu's top section targets for Pin and Favorite.
- * Scoped to pinnable pages only (currently Gainers Table): when Gainers Table is open, the section
- * is labelled "This page" and the room's Pin/Favorite items are replaced by Pin/Unpin Gainers Table
- * (favorites stay room/DM only). On any other sidebar page, the menu keeps its exact room surface.
+ * Scoped to pinnable pages only (PINNABLE_CHAT_PAGES: the Gainers Table and every app with an Apps
+ * row): when one is open, the section is labelled "This page" and the room's Pin/Favorite items are
+ * replaced by Pin/Unpin with the page's name (favorites stay room/DM only). On any other sidebar
+ * page, the menu keeps its exact room surface.
  */
 export function headerMenuSurface({
   inlineDm,
