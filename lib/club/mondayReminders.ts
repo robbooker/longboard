@@ -1,4 +1,4 @@
-import type { Mail, Mailer } from "@/lib/members/welcome";
+import type { Mail, Mailer } from "@/lib/mail/mailer";
 import { addCalendarDays, isoWeekdayOfDate, localWallTimeToUtc, parseDateParts, parseTimeParts, utcToLocalParts } from "@/lib/webinarCalendar/ics";
 
 /**

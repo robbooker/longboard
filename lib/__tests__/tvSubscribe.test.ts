@@ -14,8 +14,8 @@ vi.mock("next/server", async (real) => ({
   ...(await real<typeof import("next/server")>()),
   after: (task: () => Promise<void>) => deferred.push(task),
 }));
-vi.mock("@/lib/members/welcome", async (real) => ({
-  ...(await real<typeof import("@/lib/members/welcome")>()),
+vi.mock("@/lib/mail/mailer", async (real) => ({
+  ...(await real<typeof import("@/lib/mail/mailer")>()),
   resendMailer: fakeResend,
 }));
 vi.mock("@/lib/chatAdmin", async (real) => ({
@@ -437,7 +437,7 @@ describe("the emails", () => {
       calls.push(init.headers as Record<string, string>);
       return new Response("{}", { status: 200 });
     }));
-    const { resendMailer } = await vi.importActual<typeof import("@/lib/members/welcome")>("@/lib/members/welcome");
+    const { resendMailer } = await vi.importActual<typeof import("@/lib/mail/mailer")>("@/lib/mail/mailer");
     const mail = { to: "a@example.com", subject: "s", text: "t", html: "<p>t</p>", tag: "x" };
     expect(await resendMailer(mail)).toEqual({ ok: true });
     expect(await resendMailer({ ...mail, idempotencyKey: "tv-abc-jacob-little" })).toEqual({ ok: true });
