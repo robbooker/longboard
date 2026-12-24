@@ -449,7 +449,9 @@ export function ChatToasts({
       currentRoom: contextRef.current.currentRoom,
       currentDmId: contextRef.current.currentDmId,
       allowedRooms: contextRef.current.allowedRooms,
-      goLiveAlerts: contextRef.current.goLive,
+      // Only when this answer really listed the live rooms: if it could not (a failed read, an older
+      // server), the red alert cannot show, so the short pop-up is kept.
+      goLiveAlerts: contextRef.current.goLive && Array.isArray(data.live),
     });
     seenRef.current = nextSeen;
     if (incoming.length > 0) {
@@ -532,7 +534,7 @@ export function ChatToasts({
     <div className={styles.container} role="status" aria-live="polite" data-chat-toasts="">
       {/* #668: Go Live alerts first, and never counted against the three short pop-ups below. */}
       {liveAlerts.alerts.map((alert) => (
-        <GoLiveAlertCard key={alert.id} alert={alert} onDismiss={liveAlerts.dismiss} />
+        <GoLiveAlertCard key={alert.id} alert={alert} onDismiss={liveAlerts.dismiss} onOpen={liveAlerts.open} />
       ))}
       {toasts.map((toast) => (
         <ToastCard key={toast.id} toast={toast} onDismiss={dismiss} onActivate={activate} />

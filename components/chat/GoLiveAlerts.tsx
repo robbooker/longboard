@@ -21,6 +21,7 @@ import {
   type GoLiveStorageLike,
   type LiveBroadcast,
 } from "@/lib/chatGoLiveAlerts";
+import { isStageNoticeStoredAuthor } from "@/lib/chatStageNotice";
 import { stageWatchClick, stageWatchLink } from "@/lib/chatStageWindow";
 import { resolveToastPreferences } from "@/lib/chatToasts";
 import { useSharedChatActivity } from "./ChatActivityContext";
@@ -49,7 +50,7 @@ export type GoLiveAlertsOptions = {
 };
 
 export function useGoLiveAlerts({ memberId, accountId, on, viewingRooms, allowedRooms }: GoLiveAlertsOptions) {
-  const { data } = useSharedChatActivity();
+  const { data, read } = useSharedChatActivity();
   const scope = accountId || memberId || "";
   const [dismissed, setDismissed] = useState<readonly string[]>([]);
   const dismissedRef = useRef(dismissed);
@@ -111,11 +112,23 @@ export function useGoLiveAlerts({ memberId, accountId, on, viewingRooms, allowed
   }, [alerts.length]);
 
   const dismiss = useCallback((id: string) => remember([id]), [remember]);
-  return { alerts, dismiss };
+  // Clicked: the alert goes, and the bell's "live now" entry for that broadcast is marked read
+  // (as the short pop-up did), when the bell's list on this page has it.
+  const mentionsRef = useRef(data.mentions);
+  mentionsRef.current = data.mentions;
+  const open = useCallback(
+    (id: string) => {
+      remember([id]);
+      const entry = (mentionsRef.current ?? []).find((item) => item.messageId === id && isStageNoticeStoredAuthor(item.author) && item.read !== true);
+      if (entry) void read({ kind: "mention", id: entry.id, mentionThrough: entry.seq }).catch(() => {});
+    },
+    [remember, read],
+  );
+  return { alerts, dismiss, open };
 }
 
 /** One red alert: the whole card is the room's Watch live link; the X closes this alert only. */
-export function GoLiveAlertCard({ alert, onDismiss }: { alert: GoLiveAlert; onDismiss: (id: string) => void }) {
+export function GoLiveAlertCard({ alert, onDismiss, onOpen }: { alert: GoLiveAlert; onDismiss: (id: string) => void; onOpen: (id: string) => void }) {
   return (
     <div className={styles.alert} data-go-live-alert={alert.room} data-go-live-id={alert.id}>
       <a
@@ -124,7 +137,7 @@ export function GoLiveAlertCard({ alert, onDismiss }: { alert: GoLiveAlert; onDi
         title="Watch live in a new tab"
         onClick={(event) => {
           stageWatchClick(event, alert.room);
-          onDismiss(alert.id);
+          onOpen(alert.id);
         }}
       >
         <b className={styles.badge} aria-hidden="true">
@@ -150,11 +163,11 @@ export function GoLiveAlertCard({ alert, onDismiss }: { alert: GoLiveAlert; onDi
 
 /** The stack by itself, for a Dual, Quad or Six view: the same cards, at the top centre of the page. */
 export function GoLiveAlertStack(props: GoLiveAlertsOptions) {
-  const { alerts, dismiss } = useGoLiveAlerts(props);
+  const { alerts, dismiss, open } = useGoLiveAlerts(props);
   return (
     <div className={styles.stack} role="status" aria-live="polite" data-go-live-alerts="">
       {alerts.map((alert) => (
-        <GoLiveAlertCard key={alert.id} alert={alert} onDismiss={dismiss} />
+        <GoLiveAlertCard key={alert.id} alert={alert} onDismiss={dismiss} onOpen={open} />
       ))}
     </div>
   );

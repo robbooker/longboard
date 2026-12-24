@@ -63,6 +63,8 @@ export type GoLiveContext = {
  *  - one alert per broadcast, however often the list is read;
  *  - a room the account may not open never gets one (the server already leaves it out; this is the
  *    page's own second check against the rooms the server sent with it);
+ *  - the room's own notification setting (All, Mentions only, Muted) plays no part: muting a busy
+ *    room is not asking to miss its webinars, so a muted room alerts like any other;
  *  - with the switch off nothing shows, and nothing is remembered as seen.
  */
 export function goLiveAlerts(live: readonly LiveBroadcast[], context: GoLiveContext): { alerts: GoLiveAlert[]; seen: string[] } {

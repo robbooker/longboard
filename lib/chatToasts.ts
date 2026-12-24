@@ -133,8 +133,9 @@ export type ToastDiffContext = {
   currentDmId: string | null;
   allowedRooms?: readonly ChatRoom[];
   /**
-   * #668: true where a webinar going live is shown as the red Go Live alert (a computer): the
-   * short "Live now" pop-up is then left out, so one webinar never raises two alerts.
+   * #668: true where a webinar going live is shown as the red Go Live alert (a computer, and the
+   * bell's answer listed the live rooms): the short "Live now" pop-up is then left out, so one
+   * webinar never raises two alerts. False when the list is missing, so the pop-up still shows.
    */
   goLiveAlerts?: boolean;
 };
