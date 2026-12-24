@@ -102,8 +102,9 @@ export function useFeatureNotifications() {
   // asked. With a read still out (a slow first load), the bell then showed a list that missed what had
   // just arrived, until the next check a minute later. The watch reads once more after that read.
   const check = useCallback(() => {
-    if (updates) updates.refresh(load);
-    else void load();
+    // Hidden or offline, the watch runs nothing: ask as before, a read that waits and is sent when the
+    // tab is back. Coming back also runs the watch, so an answer from before is read over once more.
+    if (!updates?.refresh(load)) void load();
   }, [updates, load]);
 
   useEffect(() => {

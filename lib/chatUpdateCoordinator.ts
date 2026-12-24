@@ -257,11 +257,20 @@ export class ChatUpdateCoordinator {
       if (w.topics.some((topic) => topics.includes(topic)) && !covered(w)) this.run(w, "signal:stream-sync");
     });
   }
-  /** Run one reader now (deduplicated like a signal), e.g. when a live row concerns only it. */
-  refresh(load: Watch["load"], why: WatchReason = "refresh") {
-    if (!this.env.active() || this.stopped) return;
-    for (const w of this.watches) if (w.load === load) this.run(w, why);
+  /**
+   * Run one reader now (deduplicated like a signal), e.g. when a live row concerns only it.
+   * Says whether it did: nothing runs while the tab is hidden or offline, or for a reader not watched.
+   */
+  refresh(load: Watch["load"], why: WatchReason = "refresh"): boolean {
+    if (!this.env.active() || this.stopped) return false;
+    let ran = false;
+    for (const w of this.watches)
+      if (w.load === load) {
+        this.run(w, why);
+        ran = true;
+      }
     this.scheduleFlush();
+    return ran;
   }
   /** Rooms with a mounted stream-aware reader. */
   streamRoomsWatched(): string[] {
