@@ -4,6 +4,13 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  # A new push to a pull request replaces the run for the push before it, as in "Chat browser tests".
+  # Without this the earlier commit's run went on to the end: on 24 December 34 of 58 runs (227
+  # runner minutes) tested a commit that already had a newer one, while browser test shards waited
+  # for a runner. This workflow runs only for pull requests, so no run on main is ever cancelled.
+  group: chat-release-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   validate:
     name: Chat release checks
