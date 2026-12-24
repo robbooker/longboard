@@ -4575,6 +4575,7 @@ export default function PublicChat(props: PublicChatProps) {
                     currentDmId={dmView !== null ? dmConversationId : null}
                     allowedRooms={currentRooms}
                     canAccessSuperstar={canAccessSuperstar}
+                    goLive={!phone}
                     onOpenMention={openChatMentionTarget}
                     onOpenDm={openChatDmTarget}
                     onOpenStage={openChatStageTarget}

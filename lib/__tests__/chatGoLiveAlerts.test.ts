@@ -1,0 +1,251 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { emptyChatActivity, type ChatActivity } from "../chatActivity";
+import {
+  GO_LIVE_DISMISSED_STORAGE_KEY,
+  GO_LIVE_SEEN_WITHIN_MS,
+  goLiveAlerts,
+  noteGoLiveDismissed,
+  parseLiveBroadcasts,
+  readGoLiveDismissed,
+  type GoLiveContext,
+  type LiveBroadcast,
+} from "../chatGoLiveAlerts";
+import { forgetLiveBroadcastsForTests, readLiveBroadcasts } from "../chatGoLiveAlertsServer";
+import { STAGE_NOTICE_STORED_AUTHOR, composeStageLiveNotice } from "../chatStageNotice";
+import { diffChatToasts, initialToastSeenState, type ToastPreferences } from "../chatToasts";
+
+const A = "10000000-0000-4000-8000-00000000000a";
+const B = "10000000-0000-4000-8000-00000000000b";
+const C = "10000000-0000-4000-8000-00000000000c";
+const mastermind: LiveBroadcast = { id: A, room: "shortscout" };
+const club: LiveBroadcast = { id: B, room: "club" };
+const context = (patch: Partial<GoLiveContext> = {}): GoLiveContext => ({
+  enabled: true,
+  viewingRooms: ["main"],
+  allowedRooms: ["main", "social", "shortscout", "club"],
+  dismissed: [],
+  ...patch,
+});
+const rooms = (live: readonly LiveBroadcast[], patch?: Partial<GoLiveContext>) => goLiveAlerts(live, context(patch)).alerts.map((alert) => alert.room);
+
+describe("goLiveAlerts: who gets an alert", () => {
+  it("shows one for a webinar in another room the member can open, naming the room", () => {
+    const { alerts, seen } = goLiveAlerts([mastermind], context());
+    expect(alerts).toEqual([{ id: A, room: "shortscout", roomName: "SS", title: "SS is live now", text: "Watch live" }]);
+    expect(seen).toEqual([]);
+  });
+
+  it("shows none for a room the account cannot open, even if the list names it", () => {
+    expect(rooms([mastermind, club], { allowedRooms: ["main", "social", "club"] })).toEqual(["club"]);
+    expect(rooms([mastermind], { allowedRooms: [] })).toEqual([]);
+  });
+
+  it("shows none for the room on screen, and reports that broadcast as seen", () => {
+    const single = goLiveAlerts([mastermind, club], context({ viewingRooms: ["shortscout"] }));
+    expect(single.alerts.map((alert) => alert.room)).toEqual(["club"]);
+    expect(single.seen).toEqual([A]);
+    // A multi-view screen: every room on a card counts as on screen.
+    const six = goLiveAlerts([mastermind, club], context({ viewingRooms: ["main", "club", "shortscout"] }));
+    expect(six.alerts).toEqual([]);
+    expect(six.seen).toEqual([A, B]);
+    // In a DM or on a page no room is on screen: every webinar alerts.
+    expect(rooms([mastermind, club], { viewingRooms: [] })).toEqual(["shortscout", "club"]);
+  });
+
+  it("shows nothing, and remembers nothing, with the switch off", () => {
+    expect(goLiveAlerts([mastermind, club], context({ enabled: false, viewingRooms: ["club"] }))).toEqual({ alerts: [], seen: [] });
+  });
+});
+
+describe("goLiveAlerts: one per broadcast, stacking and removal", () => {
+  it("stacks two webinars as two alerts, the one that started first on top", () => {
+    expect(rooms([mastermind, club])).toEqual(["shortscout", "club"]);
+    expect(rooms([club, mastermind])).toEqual(["club", "shortscout"]);
+  });
+
+  it("never shows one broadcast twice, however often it is listed or read", () => {
+    expect(rooms([mastermind, { ...mastermind }, mastermind])).toEqual(["shortscout"]);
+    expect(goLiveAlerts([mastermind], context())).toEqual(goLiveAlerts([mastermind], context()));
+  });
+
+  it("closing one removes only that one; the other stays until it is closed too", () => {
+    expect(rooms([mastermind, club], { dismissed: [A] })).toEqual(["club"]);
+    expect(rooms([mastermind, club], { dismissed: [A, B] })).toEqual([]);
+  });
+
+  it("an alert goes by itself when its webinar ends, and the others stay", () => {
+    expect(rooms([mastermind, club])).toEqual(["shortscout", "club"]);
+    expect(rooms([club])).toEqual(["club"]);
+    expect(rooms([])).toEqual([]);
+  });
+
+  it("a closed broadcast stays closed, but the room's next broadcast alerts again", () => {
+    expect(rooms([mastermind], { dismissed: [A] })).toEqual([]);
+    expect(rooms([{ id: C, room: "shortscout" }], { dismissed: [A] })).toEqual(["shortscout"]);
+  });
+});
+
+describe("parseLiveBroadcasts", () => {
+  it("is null when the server said nothing, so the alerts on screen are left alone", () => {
+    for (const value of [undefined, null, "live", 3, {}]) expect(parseLiveBroadcasts(value)).toBeNull();
+    expect(parseLiveBroadcasts([])).toEqual([]);
+  });
+
+  it("keeps well-formed entries for rooms the app knows, once each", () => {
+    expect(
+      parseLiveBroadcasts([
+        mastermind,
+        { id: A.toUpperCase(), room: "shortscout" },
+        { id: "not-an-id", room: "club" },
+        { id: B, room: "no-such-room" },
+        { id: B },
+        null,
+        "club",
+        { id: C, room: "club", host: "ignored" },
+      ]),
+    ).toEqual([mastermind, { id: C, room: "club" }]);
+  });
+});
+
+describe("remembering closed alerts on the device", () => {
+  const memory = () => {
+    const map = new Map<string, string>();
+    return { map, getItem: (key: string) => map.get(key) ?? null, setItem: (key: string, value: string) => void map.set(key, value) };
+  };
+
+  it("saves per account and reads back after a reload", () => {
+    const storage = memory();
+    expect(noteGoLiveDismissed(storage, [], [A], "acct-1")).toEqual([A]);
+    expect(noteGoLiveDismissed(storage, [A], [B], "acct-1")).toEqual([A, B]);
+    expect(readGoLiveDismissed(storage, "acct-1")).toEqual([A, B]);
+    expect(readGoLiveDismissed(storage, "acct-2")).toEqual([]);
+    expect([...storage.map.keys()]).toEqual([`${GO_LIVE_DISMISSED_STORAGE_KEY}:acct-1`]);
+  });
+
+  it("keeps what another tab saved, and only the newest 50", () => {
+    const storage = memory();
+    noteGoLiveDismissed(storage, [], [A], "acct");
+    expect(noteGoLiveDismissed(storage, [], [B], "acct")).toEqual([A, B]);
+    const many = Array.from({ length: 60 }, (_, i) => `20000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+    const kept = noteGoLiveDismissed(storage, [], many, "acct");
+    expect(kept).toHaveLength(50);
+    expect(kept.at(-1)).toBe(many.at(-1));
+    expect(kept).not.toContain(A);
+  });
+
+  it("never throws without storage, with broken storage or with junk in it", () => {
+    expect(readGoLiveDismissed(null)).toEqual([]);
+    expect(noteGoLiveDismissed(null, [A], [B])).toEqual([A, B]);
+    const broken = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("full"); } };
+    expect(readGoLiveDismissed(broken)).toEqual([]);
+    expect(noteGoLiveDismissed(broken, [], [A])).toEqual([A]);
+    const junk = memory();
+    junk.map.set(GO_LIVE_DISMISSED_STORAGE_KEY, '{"not":"a list"}');
+    expect(readGoLiveDismissed(junk)).toEqual([]);
+    junk.map.set(GO_LIVE_DISMISSED_STORAGE_KEY, JSON.stringify([A, 7, "x", B]));
+    expect(readGoLiveDismissed(junk)).toEqual([A, B]);
+  });
+});
+
+describe("readLiveBroadcasts (the server's list for one account)", () => {
+  const NOW = Date.parse("2026-12-24T15:00:00Z");
+  type Row = { notice_id: unknown; room_slug: unknown; started_at?: string };
+  const database = (rows: Row[] | null, error: unknown = null) => {
+    const calls: Array<[string, ...unknown[]]> = [];
+    const query = {
+      select: (...args: unknown[]) => (calls.push(["select", ...args]), query),
+      is: (...args: unknown[]) => (calls.push(["is", ...args]), query),
+      gt: (...args: unknown[]) => (calls.push(["gt", ...args]), query),
+      order: (...args: unknown[]) => (calls.push(["order", ...args]), query),
+      limit: (...args: unknown[]) => (calls.push(["limit", ...args]), Promise.resolve({ data: rows, error })),
+    };
+    const db = { from: (table: string) => (calls.push(["from", table]), query) } as unknown as SupabaseClient;
+    return { db, calls, reads: () => calls.filter(([name]) => name === "from").length };
+  };
+  const open: Row[] = [
+    { notice_id: A, room_slug: "shortscout" },
+    { notice_id: B, room_slug: "club" },
+  ];
+  beforeEach(() => forgetLiveBroadcastsForTests());
+
+  it("reads only broadcasts that are open and were seen live in the last 15 minutes, oldest first", async () => {
+    const { db, calls } = database(open);
+    await readLiveBroadcasts(db, ["club"], false, NOW);
+    expect(calls).toEqual([
+      ["from", "chat_stage_broadcasts"],
+      ["select", "notice_id,room_slug,started_at"],
+      ["is", "ended_at", null],
+      ["gt", "last_live_at", new Date(NOW - GO_LIVE_SEEN_WITHIN_MS).toISOString()],
+      ["order", "started_at", { ascending: true }],
+      ["limit", 50],
+    ]);
+  });
+
+  it("sends an account only the broadcasts in rooms it may open, with the id and room alone", async () => {
+    const { db } = database(open);
+    expect(await readLiveBroadcasts(db, ["main", "shortscout", "club"], false, NOW)).toEqual([mastermind, club]);
+    expect(await readLiveBroadcasts(db, ["main", "club"], false, NOW)).toEqual([club]);
+    expect(await readLiveBroadcasts(db, ["main", "social"], false, NOW)).toEqual([]);
+    expect(await readLiveBroadcasts(db, [], false, NOW)).toEqual([]);
+  });
+
+  it("drops rows that are malformed or for a room without live video", async () => {
+    const { db } = database([...open, { notice_id: C, room_slug: "gainers" }, { notice_id: 5, room_slug: "main" }, { notice_id: C, room_slug: null }]);
+    expect(await readLiveBroadcasts(db, ["main", "gainers", "shortscout", "club"], false, NOW)).toEqual([mastermind, club]);
+  });
+
+  it("a timer read may share a recent answer; a read prompted by a change always asks the database", async () => {
+    const { db, reads } = database(open);
+    await readLiveBroadcasts(db, ["club"], true, NOW);
+    await readLiveBroadcasts(db, ["shortscout"], true, NOW + 5_000);
+    expect(reads()).toBe(1);
+    // Another account's timer read shares the rows, never the other account's rooms.
+    expect(await readLiveBroadcasts(db, ["main"], true, NOW + 6_000)).toEqual([]);
+    await readLiveBroadcasts(db, ["club"], false, NOW + 7_000);
+    expect(reads()).toBe(2);
+    await readLiveBroadcasts(db, ["club"], true, NOW + 30_000);
+    expect(reads()).toBe(3);
+  });
+
+  it("says nothing (undefined) when the read fails, and never throws", async () => {
+    expect(await readLiveBroadcasts(database(null, { message: "down" }).db, ["club"], false, NOW)).toBeUndefined();
+    expect(await readLiveBroadcasts({} as SupabaseClient, ["club"], false, NOW)).toBeUndefined();
+    const throwing = { from: () => { throw new Error("boom"); } } as unknown as SupabaseClient;
+    expect(await readLiveBroadcasts(throwing, ["club"], false, NOW)).toBeUndefined();
+  });
+});
+
+describe("the short 'Live now' pop-up next to the Go Live alert", () => {
+  const ALL_ON: ToastPreferences = { mentions: true, webinar: true, superstar: true, club: true };
+  const notice: ChatActivity = {
+    ...emptyChatActivity,
+    mentionThrough: 5,
+    mentions: [
+      {
+        id: "w-5",
+        seq: 5,
+        messageId: A,
+        room: "shortscout",
+        author: STAGE_NOTICE_STORED_AUTHOR,
+        preview: composeStageLiveNotice("SS", "https://chat.example.test", "shortscout"),
+        createdAt: "2026-12-24T15:00:00Z",
+      },
+    ],
+  };
+  const fresh = (goLive: boolean) => {
+    const base = { preferences: ALL_ON, currentRoom: "main" as const, currentDmId: null, goLiveAlerts: goLive };
+    const seen = diffChatToasts(initialToastSeenState(), emptyChatActivity, base).nextSeen;
+    return diffChatToasts(seen, notice, base);
+  };
+
+  it("is left out where the Go Live alert is shown (a computer), so a webinar raises one alert", () => {
+    const { toasts, nextSeen } = fresh(true);
+    expect(toasts).toEqual([]);
+    expect(nextSeen.maxSeq.webinar).toBe(5);
+  });
+
+  it("is unchanged where the Go Live alert is not shown (a phone)", () => {
+    expect(fresh(false).toasts.map((toast) => toast.kind)).toEqual(["webinar"]);
+  });
+});

@@ -26,6 +26,7 @@ import StageWatchLive from "./StageWatchLive";
 import { useDmSound } from "./hooks/useDmSound";
 import { useMultiViewDms } from "./hooks/useMultiViewDms";
 import UnreadDmsButton from "./UnreadDmsButton";
+import { GoLiveAlertStack } from "./GoLiveAlerts";
 import { CARD_COMPONENTS } from "./cards/cardComponents";
 import PanelErrorBoundary from "./PanelErrorBoundary";
 import { DESK_FALLBACK, OTHER_PANES_RELOAD_NOTE } from "@/lib/chatPanelErrors";
@@ -540,6 +541,16 @@ function SixContents(props: PublicChatProps) {
     >
       <ChatProfileSettings accountId={props.accountId} member={member ?? null} />
       <ChatAppControls version={props.appVersion ?? "development"} />
+      {/* #668: the red Go Live alert, for a webinar in a room that is on no card (computer only). */}
+      {member && !mobile && (
+        <GoLiveAlertStack
+          memberId={member.id}
+          accountId={props.accountId}
+          on={ready}
+          viewingRooms={[...cardRooms, ...videoRooms]}
+          allowedRooms={allowedRooms}
+        />
+      )}
       <header className={quad.toolbar}>
         <a
           href="/chat"

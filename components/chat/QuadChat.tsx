@@ -12,6 +12,7 @@ import type { ChatRoom } from "@/lib/publicChat";
 import { useDmSound } from "./hooks/useDmSound";
 import { useMultiViewDms } from "./hooks/useMultiViewDms";
 import UnreadDmsButton from "./UnreadDmsButton";
+import { GoLiveAlertStack } from "./GoLiveAlerts";
 import DmInboxCard from "./cards/DmInboxCard";
 import ChatProfileSettings from "./ChatProfileSettings";
 import ChatAppControls from "./ChatAppControls";
@@ -245,6 +246,16 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
     >
       <ChatProfileSettings accountId={props.accountId} member={member ?? null} />
       <ChatAppControls version={props.appVersion ?? "development"} />
+      {/* #668: the red Go Live alert, for a webinar in a room that is on no pane (computer only). */}
+      {member && !mobile && (
+        <GoLiveAlertStack
+          memberId={member.id}
+          accountId={props.accountId}
+          on={ready}
+          viewingRooms={[...paneRooms, ...videoRooms]}
+          allowedRooms={props.allowedRooms}
+        />
+      )}
       <header className={styles.toolbar}>
         <a
           href="/chat"
