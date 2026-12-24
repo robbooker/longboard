@@ -317,7 +317,13 @@ try{
  const target=await send(bob,`React to me ${crypto.randomUUID().slice(0,6)}`);
  // On screen (reactions are read only for messages in view).
  for(const page of [alice,mallory]){await page.waitForSelector(`[role="log"] [data-reaction-message="${target.id}"]`,{timeout:15000*SCALE});await page.evaluate(id=>document.getElementById(`chat-message-${id}`).scrollIntoView({block:'center'}),target.id);}
- for(const who of ['alice','mallory'])await waitFor(()=>reactionReads(who,0).some(r=>r.ids.includes(target.id)),15000*SCALE,`${who} reads the new message's reactions`);
+ // Speed A1: a message that has just arrived live has no reactions yet. Alice's window (in step)
+ // takes it so and reads nothing; a reaction reaches it by the signal (below). Mallory's (kill
+ // switch) reads the new message's reactions, as before.
+ await waitFor(()=>reactionReads('mallory',0).some(r=>r.ids.includes(target.id)),15000*SCALE,`mallory reads the new message's reactions`);
+ await sleep(1500*SCALE);
+ const targetReads=(who,t)=>reactionReads(who,t).filter(r=>r.ids.includes(target.id));
+ assert.equal(targetReads('alice',0).length,0,`the window in step reads nothing for a message that just arrived live: ${JSON.stringify(targetReads('alice',0))}`);
  await sleep(1000*SCALE);t=Date.now();
  const react=(emoji)=>api(bob,'/api/chat/message-reactions',{kind:'room',room:'social',messageId:target.id,action:'set',emoji,active:true});
  const hearted=await react('heart');assert.equal(hearted.status,200,JSON.stringify(hearted.data));
@@ -330,6 +336,56 @@ try{
  assert.equal(roomReads('alice',t).length,0,'no thread, counts or pins re-read for a reaction');
  assert.equal(roomReads('bob',t).length,0,'nor in the reacting window');
  assert.ok(reactionReads('mallory',t).some(r=>r.ids.includes(target.id)));
+
+ // 10b. Speed A1, a row that leaves the screen and comes back. Alice's window (in step) keeps the
+ // answer it has and reads nothing; Mallory's (kill switch) reads the row again, as before.
+ // The message is in a group of its own (the only one from Alice here), so no part of it, not even
+ // its group's "add reaction" button by the name, stays on screen when the list is scrolled away.
+ // "On screen" is asked the way the page asks it (an IntersectionObserver on the message's row).
+ const seen=(page,id)=>page.evaluate(id=>new Promise(done=>{const node=document.querySelector(`[role="log"] [data-reaction-message="${id}"]`);if(!node)return done(false);const o=new IntersectionObserver(e=>{o.disconnect();done(e[0].isIntersecting);});o.observe(node.closest('article')??node);}),id);
+ const scrollAway=async(page,id)=>{await page.evaluate(()=>document.querySelector('[role="log"] [id^="chat-message-"]').scrollIntoView({block:'start'}));await waitFor(async()=>!(await seen(page,id)),15000*SCALE,'the message is off screen');};
+ const scrollBack=async(page,id)=>{await page.evaluate(id=>document.getElementById(`chat-message-${id}`).scrollIntoView({block:'center'}),id);await waitFor(()=>seen(page,id),15000*SCALE,'the message is back on screen');};
+ const readsOf=(who,t,id)=>reactionReads(who,t).filter(r=>r.ids.includes(id));
+ const reactTo=(id,emoji)=>api(bob,'/api/chat/message-reactions',{kind:'room',room:'social',messageId:id,action:'set',emoji,active:true});
+ const alone=await send(alice,`Alone in its group ${crypto.randomUUID().slice(0,6)}`);
+ for(const page of [alice,mallory]){await page.waitForSelector(`[role="log"] [data-reaction-message="${alone.id}"]`,{timeout:15000*SCALE});await scrollBack(page,alone.id);}
+ const liked=await reactTo(alone.id,'heart');assert.equal(liked.status,200,JSON.stringify(liked.data));
+ for(const page of [alice,mallory])await reacted(page,alone.id,'heart',1);
+ await sleep(1500*SCALE);
+ assert.equal(readsOf('alice',0,alone.id).length,1,`a live new message is not read on arrival, only for its first reaction: ${JSON.stringify(readsOf('alice',0,alone.id))}`);
+ t=Date.now();
+ for(const page of [alice,mallory])await scrollAway(page,alone.id);
+ await sleep(500*SCALE);
+ for(const page of [alice,mallory])await scrollBack(page,alone.id);
+ await waitFor(()=>readsOf('mallory',t,alone.id).length>=1,15000*SCALE,'the kill-switch window reads the returning row again');
+ await sleep(1500*SCALE);
+ assert.equal(readsOf('alice',t,alone.id).length,0,`a row back on screen is not read again while the stream is in step: ${JSON.stringify(reactionReads('alice',t).map(r=>r.ids))}`);
+ await reacted(alice,alone.id,'heart',1);
+
+ // 10c. A reaction added while the row is off screen: nothing is read then (as before), its signal
+ // marks the answer as out of date, and the row reads once when it comes back and shows it.
+ await sleep(500);t=Date.now();
+ await scrollAway(alice,alone.id);
+ const clapped=await reactTo(alone.id,'clap');assert.equal(clapped.status,200,JSON.stringify(clapped.data));
+ await waitFor(()=>published.some(p=>p.at>=t&&p.name==='changed'&&p.data.messageId===alone.id),15000*SCALE,'the reaction signal is published');
+ await sleep(1500*SCALE);
+ assert.equal(readsOf('alice',t,alone.id).length,0,`nothing is read for a row that is off screen: ${JSON.stringify(reactionReads('alice',t).map(r=>r.ids))}`);
+ assert.equal(events('alice',t).length,0,'in order: no catch-up');
+ await scrollBack(alice,alone.id);
+ await reacted(alice,alone.id,'clap',1);
+ await sleep(1500*SCALE);
+ assert.equal(readsOf('alice',t,alone.id).length,1,`the returning row is read once, because its reactions changed meanwhile: ${JSON.stringify(reactionReads('alice',t).map(r=>r.ids))}`);
+
+ // 10d. A reaction added in the same instant the message arrives (Bob reacts to his own message
+ // at once): Alice's window never read the new message, and the reaction's signal brings it.
+ await sleep(500);t=Date.now();
+ const quick=await send(bob,`React at once ${crypto.randomUUID().slice(0,6)}`);
+ const atOnce=await reactTo(quick.id,'heart');assert.equal(atOnce.status,200,JSON.stringify(atOnce.data));
+ await alice.waitForSelector(`[role="log"] [data-reaction-message="${quick.id}"]`,{timeout:15000*SCALE});
+ await scrollBack(alice,quick.id);
+ await reacted(alice,quick.id,'heart',1);
+ // Back where step 10 left the windows: its message in the middle of the screen.
+ for(const page of [alice,mallory])await scrollBack(page,target.id);
 
  // 11. A lost reaction publish: the next event shows the gap and the catch-up names the message.
  await sleep(500);t=Date.now();dropNext=1;
@@ -407,9 +463,12 @@ try{
 
  // 9. The tab hidden and shown again: one catch-up instead of re-reading every reader.
  await sleep(1000);t=Date.now();
- const [shownAt]=await Promise.all([hideAndShow(alice,1500),hideAndShow(mallory,1500)]);
+ // Each window's reads count from the moment that window was shown again. The two are hidden and shown
+ // side by side, and on a slow runner Mallory's tab can be back a little before Alice's: counted from
+ // Alice's moment, the re-reads Mallory's window made at once were left out and it seemed to make none.
+ const [shownAt,malloryShownAt]=await Promise.all([hideAndShow(alice,1500),hideAndShow(mallory,1500)]);
  await sleep(2500*SCALE);
- visible={alice:{events:events('alice',shownAt).length,room:roomReads('alice',shownAt).length,step3:step3Reads('alice',shownAt)},mallory:{room:roomReads('mallory',shownAt).length,step3:step3Reads('mallory',shownAt)}};
+ visible={alice:{events:events('alice',shownAt).length,room:roomReads('alice',shownAt).length,step3:step3Reads('alice',shownAt)},mallory:{room:roomReads('mallory',malloryShownAt).length,step3:step3Reads('mallory',malloryShownAt)}};
  assert.equal(visible.alice.events,1,'one catch-up when the tab is back');
  assert.equal(visible.alice.room,0,'and no reader re-read');
  assert.ok(visible.mallory.room>=3,'the kill-switch window re-reads history, thread, counts and pins');

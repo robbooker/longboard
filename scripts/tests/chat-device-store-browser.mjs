@@ -30,7 +30,13 @@ const storedRow=async(p,key)=>until(async()=>(await stored(p))?.find(r=>r.key===
 const log=label=>`[role="log"][aria-label="${label} messages"]`;
 const shown=(p,label,timeout=15000*scale)=>p.waitForSelector(`${log(label)}:not([data-positioning]) [id^="chat-message-"]`,{visible:true,timeout});
 const texts=(p,label)=>p.$$eval(`${log(label)} article[id^="chat-message-"]`,rows=>rows.map(r=>({id:r.id,text:r.textContent})));
-const gap=(p,label)=>p.$eval(log(label),e=>Math.round(e.scrollHeight-e.clientHeight-e.scrollTop));
+// The gap as the member sees it: read in a frame, after the chat's own layout watcher has run (a resize
+// observer made in that frame is the youngest, so it is called last) and just before the frame is painted.
+// A plain read at any moment can land between a change to the list and that frame: when the kept page's
+// older rows are added above the first screenful, the list is 1,500px from its end until the chat puts
+// it back in the same frame, before anything is painted. That moment is never on screen.
+const paintedGap=(p,label)=>p.$eval(log(label),e=>new Promise(resolve=>{const probe=document.createElement('div');probe.style.cssText='position:fixed;left:-10px;top:0;width:1px;height:1px;pointer-events:none';document.body.append(probe);
+ requestAnimationFrame(()=>{const seen=new ResizeObserver(()=>{seen.disconnect();probe.remove();resolve(Math.round(e.scrollHeight-e.clientHeight-e.scrollTop));});seen.observe(probe);});}));
 const waitGap=(p,label,max=2,timeout=3000*scale)=>p.waitForFunction((sel,m)=>{const e=document.querySelector(sel);return !!e&&Math.round(e.scrollHeight-e.clientHeight-e.scrollTop)<=m;},{timeout},log(label),max);
 const hydrated=(p,selector)=>p.waitForFunction(sel=>{const e=[...document.querySelectorAll(sel)].find(x=>x.checkVisibility());return !!e&&Object.keys(e).some(k=>k.startsWith('__reactProps$'));},{timeout:30000*scale},selector);
 const visibleEl=(p,selector)=>p.evaluateHandle(sel=>[...document.querySelectorAll(sel)].find(x=>x.checkVisibility())??null,selector);
@@ -100,7 +106,7 @@ try{
  assert.ok(rows.some(r=>r.id==='chat-message-'+deleted.id),'still the kept copy (deleted row not yet known)');
  assert.ok(!rows.some(r=>r.text.includes('Device social 81')));
  await waitGap(p,'Social',2);
- assert.ok((await gap(p,'Social'))<=2,'opens at the newest message, gap '+await gap(p,'Social'));
+ const opened=await paintedGap(p,'Social');assert.ok(opened<=2,'opens at the newest message, gap '+opened);
  await server.stop();
  await p.waitForFunction(s=>[...document.querySelectorAll(s+' article')].some(a=>a.textContent.includes('Device social 81')),{},log('Social'));
  await p.waitForFunction(s=>[...document.querySelectorAll(s+' article')].some(a=>a.textContent.includes('Device social 79 edited')),{},log('Social'));
@@ -108,7 +114,7 @@ try{
  assert.equal(new Set(rows.map(r=>r.id)).size,rows.length,'no duplicate rows');
  const gone=rows.find(r=>r.id==='chat-message-'+deleted.id);assert.ok(!gone||!gone.text.includes('Device social 78'),'the deletion applies');
  await waitGap(p,'Social',2);
- assert.ok((await gap(p,'Social'))<=2,'still at the newest message');
+ const still=await paintedGap(p,'Social');assert.ok(still<=2,'still at the newest message, gap '+still);
  console.log(`PASS after a reload SOCIAL drew from the device in ${drawn} ms (server held), then the server's edit, deletion and new message replaced it with no duplicates.`);
  // 2b. The same, tapped before the unread counts are in (the first moments after the page opens, or a slow
  // connection): the kept copy is ready but waits, since the room may have unread messages. The counts then

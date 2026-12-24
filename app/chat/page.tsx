@@ -90,6 +90,11 @@ export default async function ChatPage({
   const innerCircleUpgrade = Promise.resolve().then(() => canSeeUpgradeRow(auth, createChatAdminClient)).catch(() => false);
   // Admin-only real webinar schedule for the sidebar "Go live" list; never read or sent for members.
   const goLiveSchedule = admin && !isPopout ? loadGoLiveScheduleData() : Promise.resolve(null);
+  // #444: one profile once the linked ShortScout profile was merged into this one. Its one lookup
+  // reads nothing the bootstrap writes, so it starts here and runs beside the bootstrap; it is
+  // still awaited only after the bootstrap has loaded, so a failed bootstrap answers as before.
+  const shortScoutProfileRead = shortScoutProfileState(createChatAdminClient(), auth);
+  shortScoutProfileRead.catch(() => undefined);
   let bootstrap;
   try {
     bootstrap = await loadChatBootstrap(auth, room);
@@ -101,8 +106,7 @@ export default async function ChatPage({
       </main>
     );
   }
-  // #444: one profile once the linked ShortScout profile was merged into this one.
-  const shortScoutProfile = await shortScoutProfileState(createChatAdminClient(), auth);
+  const shortScoutProfile = await shortScoutProfileRead;
   // #652: the realtime token request starts while the page loads (or a stored token whose rights
   // still match these is used). Nothing is fetched here: the browser asks the token route itself.
   const realtimeExpect = chatRealtimeExpectation(auth, bootstrap.member?.id);
