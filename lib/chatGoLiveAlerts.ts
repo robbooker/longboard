@@ -52,6 +52,8 @@ export type GoLiveContext = {
   allowedRooms: readonly string[];
   /** Broadcasts this member already closed, clicked or watched on this device. */
   dismissed: readonly string[];
+  /** Rooms the member has set to "Muted" (they asked not to be bothered by them): no alert there. */
+  mutedRooms?: readonly string[];
 };
 
 /**
@@ -63,6 +65,7 @@ export type GoLiveContext = {
  *  - one alert per broadcast, however often the list is read;
  *  - a room the account may not open never gets one (the server already leaves it out; this is the
  *    page's own second check against the rooms the server sent with it);
+ *  - a room the member has muted gets none (every other room setting keeps it);
  *  - with the switch off nothing shows, and nothing is remembered as seen.
  */
 export function goLiveAlerts(live: readonly LiveBroadcast[], context: GoLiveContext): { alerts: GoLiveAlert[]; seen: string[] } {
@@ -78,6 +81,7 @@ export function goLiveAlerts(live: readonly LiveBroadcast[], context: GoLiveCont
       seen.push(broadcast.id);
       continue;
     }
+    if (context.mutedRooms?.includes(broadcast.room)) continue;
     const roomName = ROOM_LABELS[broadcast.room] ?? broadcast.room;
     alerts.push({ id: broadcast.id, room: broadcast.room, roomName, title: `${roomName} is live now`, text: "Watch live" });
   }

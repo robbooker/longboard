@@ -11,7 +11,7 @@ import {
   type GoLiveContext,
   type LiveBroadcast,
 } from "../chatGoLiveAlerts";
-import { forgetLiveBroadcastsForTests, readLiveBroadcasts } from "../chatGoLiveAlertsServer";
+import { LIVE_SIGNAL_SHARE_MS, LIVE_TIMER_SHARE_MS, forgetLiveBroadcastsForTests, readLiveBroadcasts } from "../chatGoLiveAlertsServer";
 import { STAGE_NOTICE_STORED_AUTHOR, composeStageLiveNotice } from "../chatStageNotice";
 import { diffChatToasts, initialToastSeenState, type ToastPreferences } from "../chatToasts";
 
@@ -78,6 +78,24 @@ describe("goLiveAlerts: one per broadcast, stacking and removal", () => {
     expect(rooms([mastermind, club])).toEqual(["shortscout", "club"]);
     expect(rooms([club])).toEqual(["club"]);
     expect(rooms([])).toEqual([]);
+  });
+
+  it("a webinar ends and the room goes live again: a new broadcast alerts again, the same one back after a drop stays closed", () => {
+    // Closed while live, then it ends.
+    expect(rooms([], { dismissed: [A] })).toEqual([]);
+    // Back after a short drop: the same broadcast (the same id) stays closed.
+    expect(rooms([mastermind], { dismissed: [A] })).toEqual([]);
+    // Never closed, dropped and back: the same alert again, still one.
+    expect(rooms([mastermind])).toEqual(["shortscout"]);
+    // A new broadcast in that room (a new id) alerts, whatever was closed before.
+    expect(rooms([{ id: C, room: "shortscout" }], { dismissed: [A] })).toEqual(["shortscout"]);
+  });
+
+  it("no alert for a room the member has muted; every other room keeps its alert", () => {
+    expect(rooms([mastermind, club], { mutedRooms: ["shortscout"] })).toEqual(["club"]);
+    expect(rooms([mastermind, club], { mutedRooms: [] })).toEqual(["shortscout", "club"]);
+    // Muted and on screen: it is still seen, so unmuting later raises nothing for this broadcast.
+    expect(goLiveAlerts([mastermind], context({ mutedRooms: ["shortscout"], viewingRooms: ["shortscout"] }))).toEqual({ alerts: [], seen: [A] });
   });
 
   it("a closed broadcast stays closed, but the room's next broadcast alerts again", () => {
@@ -151,14 +169,18 @@ describe("remembering closed alerts on the device", () => {
 describe("readLiveBroadcasts (the server's list for one account)", () => {
   const NOW = Date.parse("2026-12-24T15:00:00Z");
   type Row = { notice_id: unknown; room_slug: unknown; started_at?: string };
-  const database = (rows: Row[] | null, error: unknown = null) => {
+  const database = (rows: Row[] | null, error: unknown = null, gate?: Promise<unknown>) => {
     const calls: Array<[string, ...unknown[]]> = [];
     const query = {
       select: (...args: unknown[]) => (calls.push(["select", ...args]), query),
       is: (...args: unknown[]) => (calls.push(["is", ...args]), query),
       gt: (...args: unknown[]) => (calls.push(["gt", ...args]), query),
       order: (...args: unknown[]) => (calls.push(["order", ...args]), query),
-      limit: (...args: unknown[]) => (calls.push(["limit", ...args]), Promise.resolve({ data: rows, error })),
+      limit: (...args: unknown[]) => (calls.push(["limit", ...args]), query),
+      abortSignal: (signal: unknown) => {
+        calls.push(["abortSignal", signal instanceof AbortSignal]);
+        return gate ? gate.then(() => ({ data: rows, error })) : Promise.resolve({ data: rows, error });
+      },
     };
     const db = { from: (table: string) => (calls.push(["from", table]), query) } as unknown as SupabaseClient;
     return { db, calls, reads: () => calls.filter(([name]) => name === "from").length };
@@ -179,6 +201,7 @@ describe("readLiveBroadcasts (the server's list for one account)", () => {
       ["gt", "last_live_at", new Date(NOW - GO_LIVE_SEEN_WITHIN_MS).toISOString()],
       ["order", "started_at", { ascending: true }],
       ["limit", 50],
+      ["abortSignal", true],
     ]);
   });
 
@@ -195,17 +218,51 @@ describe("readLiveBroadcasts (the server's list for one account)", () => {
     expect(await readLiveBroadcasts(db, ["main", "gainers", "shortscout", "club"], false, NOW)).toEqual([mastermind, club]);
   });
 
-  it("a timer read may share a recent answer; a read prompted by a change always asks the database", async () => {
+  it("joins reads wanted at the same moment into one query, each account still getting only its own rooms", async () => {
+    let release = () => {};
+    const { db, reads } = database(open, null, new Promise((resolve) => (release = () => resolve(null))));
+    const wanted = [
+      ...Array.from({ length: 200 }, () => readLiveBroadcasts(db, ["main", "club"], false, NOW)),
+      readLiveBroadcasts(db, ["shortscout"], false, NOW),
+      readLiveBroadcasts(db, ["main"], true, NOW),
+    ];
+    release();
+    const answers = await Promise.all(wanted);
+    expect(reads()).toBe(1);
+    expect(answers[0]).toEqual([club]);
+    expect(answers[200]).toEqual([mastermind]);
+    expect(answers[201]).toEqual([]);
+  });
+
+  it("a read prompted by a change shares an answer for a second or two, then asks again", async () => {
+    const { db, reads } = database(open);
+    await readLiveBroadcasts(db, ["club"], false, NOW);
+    expect(await readLiveBroadcasts(db, ["shortscout"], false, NOW + LIVE_SIGNAL_SHARE_MS - 1)).toEqual([mastermind]);
+    expect(reads()).toBe(1);
+    await readLiveBroadcasts(db, ["club"], false, NOW + LIVE_SIGNAL_SHARE_MS);
+    expect(reads()).toBe(2);
+  });
+
+  it("a timer read shares an answer for ten seconds", async () => {
     const { db, reads } = database(open);
     await readLiveBroadcasts(db, ["club"], true, NOW);
-    await readLiveBroadcasts(db, ["shortscout"], true, NOW + 5_000);
+    await readLiveBroadcasts(db, ["shortscout"], true, NOW + LIVE_TIMER_SHARE_MS - 1);
     expect(reads()).toBe(1);
     // Another account's timer read shares the rows, never the other account's rooms.
     expect(await readLiveBroadcasts(db, ["main"], true, NOW + 6_000)).toEqual([]);
-    await readLiveBroadcasts(db, ["club"], false, NOW + 7_000);
+    await readLiveBroadcasts(db, ["club"], true, NOW + LIVE_TIMER_SHARE_MS);
     expect(reads()).toBe(2);
-    await readLiveBroadcasts(db, ["club"], true, NOW + 30_000);
-    expect(reads()).toBe(3);
+  });
+
+  it("a failed read is unknown for everyone who joined it, is not remembered, and the next read asks again", async () => {
+    const failing = database(null, { message: "timeout" });
+    const answers = await Promise.all([1, 2, 3].map(() => readLiveBroadcasts(failing.db, ["club"], false, NOW)));
+    expect(answers).toEqual([undefined, undefined, undefined]);
+    expect(failing.reads()).toBe(1);
+    const working = database(open);
+    expect(await readLiveBroadcasts(working.db, ["club"], false, NOW + 1)).toEqual([club]);
+    // Unknown is not "nothing is live": the page keeps its alerts (parseLiveBroadcasts(undefined) is null).
+    expect(parseLiveBroadcasts(answers[0])).toBeNull();
   });
 
   it("says nothing (undefined) when the read fails, and never throws", async () => {
