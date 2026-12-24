@@ -45,9 +45,10 @@ async function open(email, viewport = computer, composer = 'textarea[aria-label=
   return { context, page, errors };
 }
 // On a phone the room list is the home screen.
-// The list is whole only once the member's pages are in: the Calendar of Events row comes with them
-// (read after the list is drawn) and lands between What's New? and FAQ, moving FAQ down a row. The
-// Pages heading is drawn only then, so it is the sign to wait for before reading the order.
+// The list is whole once the member's pages are in: the Calendar of Events row comes with them and
+// sits between What's New? and FAQ. The first chat page is drawn with them, so this is normally true
+// at once; if the server's read failed, the browser's own read brings them a moment later and moves
+// FAQ down a row. The Pages heading is drawn only with them, so it is the sign to wait for either way.
 const pagesIn = 'div[data-sidebar-group="pages"]';
 async function showList(page) {
   await page.goto(`${base}/chat`);

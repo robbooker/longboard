@@ -75,11 +75,13 @@ export function useChatPages(enabled: boolean, memberId: string | undefined, ini
     // #388: the first read decides whether Pages shows at all, so a passing failure (the network,
     // or a busy server: 5xx or 429) is tried again a few times instead of leaving a member's Pages
     // hidden until a reload. A refusal (4xx, e.g. no chat name yet) is an answer and is not retried.
-    const read = (again: boolean, attempt = 0) => {
+    // The refresh of a list the page was drawn with (`drawn`) gets one more try after a passing
+    // failure, the rows staying as they are, so a fresh list does not wait for a tab return.
+    const read = (again: boolean, attempt = 0, tries = again ? 0 : FIRST_READ_RETRY_MS.length) => {
       readAt = Date.now();
       const retryFirst = () => {
-        if (again || controller.signal.aborted || attempt >= FIRST_READ_RETRY_MS.length) return false;
-        retry = setTimeout(() => read(false, attempt + 1), FIRST_READ_RETRY_MS[attempt]);
+        if (controller.signal.aborted || attempt >= tries) return false;
+        retry = setTimeout(() => read(again, attempt + 1, tries), FIRST_READ_RETRY_MS[attempt]);
         return true;
       };
       fetch("/api/chat/pages", { cache: "no-store", signal: controller.signal })
@@ -104,7 +106,7 @@ export function useChatPages(enabled: boolean, memberId: string | undefined, ini
           retryFirst();
         });
     };
-    read(drawn);
+    read(drawn, 0, drawn ? 1 : FIRST_READ_RETRY_MS.length);
     const onVisible = () => {
       if (document.visibilityState === "visible" && Date.now() - readAt >= REREAD_AFTER_MS) read(true);
     };

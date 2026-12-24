@@ -8,7 +8,7 @@ vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: mock.admin, requestOr
 vi.mock("@/lib/chatMembers", () => ({ findChatMember: mock.member }));
 
 import * as pagesRoute from "@/app/api/chat/pages/route";
-import { loadSidebarPages } from "@/lib/chatPagesServer";
+import { loadSidebarPages, loadSidebarPagesWithin, SIDEBAR_PAGES_WAIT_MS } from "@/lib/chatPagesServer";
 import * as linksRoute from "@/app/api/chat/pages/links/route";
 import * as myLinksRoute from "@/app/api/chat/pages/my-links/route";
 import * as shareRoute from "@/app/api/chat/pages/my-links/share/route";
@@ -157,6 +157,44 @@ describe("the first chat page's own copy of the list (loadSidebarPages)", () => 
     expect(await loadSidebarPages(access() as never)).toBeNull();
     mock.admin.mockReturnValue(null);
     expect(await loadSidebarPages(access() as never)).toBeNull();
+  });
+});
+
+describe("the first chat page never waits long for its page list (loadSidebarPagesWithin)", () => {
+  const list = { memberId: ME, pages: [], canManage: false, suggestions: [], waiting: [] };
+  it("a read that hangs is given up after the limit: null, so the page draws and the browser's read decides", async () => {
+    vi.useFakeTimers();
+    try {
+      let answered: unknown = "waiting";
+      const result = loadSidebarPagesWithin(access() as never, SIDEBAR_PAGES_WAIT_MS, () => new Promise(() => {}));
+      result.then((value) => (answered = value));
+      await vi.advanceTimersByTimeAsync(SIDEBAR_PAGES_WAIT_MS - 1);
+      expect(answered).toBe("waiting");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(answered).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("a read that answers in time is used, and its timer is cleared at once", async () => {
+    vi.useFakeTimers();
+    try {
+      expect(await loadSidebarPagesWithin(access() as never, SIDEBAR_PAGES_WAIT_MS, async () => list)).toEqual(list);
+      expect(vi.getTimerCount()).toBe(0);
+      // A read that fails is null at once, not after the limit, and leaves no timer either.
+      expect(await loadSidebarPagesWithin(access() as never, SIDEBAR_PAGES_WAIT_MS, async () => { throw new Error("down"); })).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+      // The real read, through the same limit.
+      respond = () => ({ data: [] });
+      expect(await loadSidebarPagesWithin(access() as never)).toEqual(list);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("the limit is short: about a second and a half", () => {
+    expect(SIDEBAR_PAGES_WAIT_MS).toBe(1500);
   });
 });
 

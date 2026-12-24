@@ -78,8 +78,12 @@ async function checkListKeepsStill(context,view,size){
  const p=await context.newPage();p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(60000);
  try{
   await p.setViewport(size);await p.setRequestInterception(true);
-  const held=[];let hold=true;
-  p.on('request',r=>{if(hold&&r.method()==='GET'&&new URL(r.url()).pathname==='/api/chat/pages')held.push(r);else r.continue().catch(()=>{});});
+  // In development React mounts twice, and the first mount's read is aborted: it may or may not reach the network.
+  // So the count that matters is the reads that were answered: none before the release, exactly one after it.
+  const isRead=r=>r.method()==='GET'&&new URL(r.url()).pathname==='/api/chat/pages';
+  const held=[],answers=[];let hold=true;
+  p.on('request',r=>{if(hold&&isRead(r))held.push(r);else r.continue().catch(()=>{});});
+  p.on('response',r=>{if(isRead(r.request()))answers.push(r.status());});
   if(size.isMobile){
    await p.goto(`${base}/chat`);await visible(p,'button[aria-label="Back to all chats"],'+navLink);
    const back=await p.$('button[aria-label="Back to all chats"]');if(back&&await back.evaluate(e=>e.checkVisibility()))await back.click();
@@ -90,16 +94,17 @@ async function checkListKeepsStill(context,view,size){
   // Anything else that settles late (unread counts, the DM list) has settled before the first reading.
   let first=await listTops(p);
   for(let same=0,until=Date.now()+30000;same<4;){assert(Date.now()<until,`${view}: the list settles with the page-list read held back`);await pause(250);const now=await listTops(p);same=JSON.stringify(now)===JSON.stringify(first)?same+1:0;first=now;}
-  assert.equal(held.length,1,`${view}: one page-list read, still unanswered`);
+  assert.deepEqual(answers,[],`${view}: no page-list read has been answered yet (${held.length} asked)`);
   const names=first.map(([name])=>name);
   const calendar=await p.evaluate(()=>{const nav=[...document.querySelectorAll('#chat-room-navigation')].find(e=>e.checkVisibility());return [...nav.querySelectorAll('a')].some(a=>a.checkVisibility()&&a.textContent.trim()==='Calendar of Events');});
   assert(calendar,`${view}: Calendar of Events is in the list before the page-list read answers: ${names.join(' | ')}`);
   assert(names.includes('heading:pages'),`${view}: the Pages group is in the list before the page-list read answers: ${names.join(' | ')}`);
   const pagesAt=names.indexOf('heading:pages'),below=first.slice(pagesAt+1).find(([name])=>name.startsWith('heading:')||name.startsWith('a:/chat?room='));
   const answered=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/chat/pages'&&r.request().method()==='GET');
-  hold=false;for(const r of held)await r.continue();
+  hold=false;for(const r of held)await r.continue().catch(()=>{}); // an aborted read cannot be continued, and is not answered
   assert.equal((await answered).status(),200,`${view}: the page-list read answers`);
   await pause(1000);
+  assert.deepEqual(answers,[200],`${view}: exactly one page-list read was answered (${held.length} asked)`);
   const after=await listTops(p);
   if(below)assert.deepEqual(after.find(([name])=>name===below[0]),below,`${view}: the first row below Pages (${below[0]}) stays where it was when the page-list read answers`);
   assert.deepEqual(after,first,`${view}: no row of the list moves, comes or goes when the page-list read answers`);

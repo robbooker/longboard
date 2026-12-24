@@ -4,6 +4,7 @@ import { requireChatUser, type ChatAuthResult } from "@/lib/chatAuth";
 import { isChatAdmin } from "@/lib/chatRole";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { findChatMember } from "@/lib/chatMembers";
+import { chatMemberForRequest } from "@/lib/chatMemberRequest";
 import {
   canUseChatPages,
   sortPageLinks,
@@ -140,13 +141,30 @@ export async function loadSidebarPages(auth: ChatAuthResult): Promise<ChatSideba
     if (!auth.ok || !canUseChatPages(auth.access)) return null;
     const admin = createChatAdminClient();
     if (!admin) return null;
-    const member = await findChatMember(admin, auth.user.id);
+    // The bootstrap asks for the same member at the same moment: one lookup serves both.
+    const member = await chatMemberForRequest(admin, auth.user.id);
     if (!member) return null;
     const list = await readChatPagesList({ admin, memberId: member.id, isAdmin: isChatAdmin(auth) });
     return list ? { memberId: member.id, ...list } : null;
   } catch {
     return null;
   }
+}
+
+/** How long the first chat page waits for its sidebar page list before drawing without it. */
+export const SIDEBAR_PAGES_WAIT_MS = 1500;
+
+/**
+ * loadSidebarPages with a limit: the whole chat page waits for this answer, so a read that hangs
+ * must not hold the page. After `ms` the answer is null and the browser's own read fills the list in,
+ * as it did before. The timer is cleared as soon as either side wins. Never rejects.
+ */
+export function loadSidebarPagesWithin(auth: ChatAuthResult, ms = SIDEBAR_PAGES_WAIT_MS, load: (auth: ChatAuthResult) => Promise<ChatSidebarPages | null> = loadSidebarPages): Promise<ChatSidebarPages | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  return Promise.race([load(auth).catch(() => null), late]).finally(() => clearTimeout(timer));
 }
 
 export type LinkRow = {
