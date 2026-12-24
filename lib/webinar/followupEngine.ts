@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/members/welcome";
+import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/mail/mailer";
 import { offerThresholdSeconds, type PurchaseTimeMap } from "@/lib/webinar/adminStats";
 import {
   FOLLOWUP_CLICKED_OFFER_EXTRA,

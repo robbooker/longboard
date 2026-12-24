@@ -116,6 +116,8 @@ export class ChatUpdateCoordinator {
   private streamRooms = new Map<string, ChatStreamNumbered>();
   private streamCover?: (room: string, need?: ChatStreamNeed) => boolean;
   private streamListeners = new Set<(rooms: string[]) => void>();
+  // Moves on whenever anything about what the stream can be relied on for changes (see streamEra).
+  private era = 0;
   // #351: the batch whose server answer read this fresh head before that batch's other reads.
   private headBatches = new Map<string, number>();
   // The watch whose load is in its synchronous part: the reads it starts now are its own.
@@ -136,6 +138,7 @@ export class ChatUpdateCoordinator {
   stop() {
     this.stopped = true;
     this.generation++;
+    this.era++;
     clearInterval(this.timer);
     clearTimeout(this.flushTimer);
     clearTimeout(this.invalidationTimer);
@@ -169,12 +172,14 @@ export class ChatUpdateCoordinator {
   setPollingRoom(value: boolean) {
     if (this.pollingRoom !== value) {
       this.pollingRoom = value;
+      this.era++;
       this.foreground("polling");
     }
   }
   setHealthy(healthy: boolean) {
     if (this.healthy === healthy) return;
     this.healthy = healthy;
+    this.era++;
     // Reconcile the gap on subscribe/reconnect or transport failure.
     this.foreground(healthy ? "live" : "offline");
   }
@@ -239,6 +244,7 @@ export class ChatUpdateCoordinator {
           current?.state === next.state))
     )
       return;
+    this.era++;
     if (inStep) this.streamRooms.set(room, next);
     else this.streamRooms.delete(room);
     this.watches.forEach((w) => {
@@ -252,6 +258,17 @@ export class ChatUpdateCoordinator {
    */
   setStreamCover(cover: ((room: string, need?: ChatStreamNeed) => boolean) | undefined) {
     this.streamCover = cover;
+    this.era++;
+  }
+  /**
+   * A number that moves whenever what the stream can be relied on for changes: a room enters or
+   * leaves step (or what is numbered in it changes), the live connection or room polling
+   * changes, the stream itself is replaced, the coordinator stops. A reader that keeps an answer
+   * instead of reading again (the reactions already known for a message) may do so only while
+   * this number is the one it saw when it got the answer: then no room left step in between.
+   */
+  streamEra() {
+    return this.era;
   }
   /** The rooms a stream-aware reader reads now (none: not stream-aware, or nothing to read). */
   private roomsOf(w: Watch): readonly string[] {

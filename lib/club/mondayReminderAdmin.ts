@@ -1,4 +1,4 @@
-import { chatUrl, type Mailer } from "@/lib/members/welcome";
+import { chatUrl, type Mailer } from "@/lib/mail/mailer";
 import { addCalendarDays } from "@/lib/webinarCalendar/ics";
 import {
   MONDAY_DEFAULT_COPY,

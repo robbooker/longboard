@@ -12,7 +12,7 @@
 // Needs RESEND_API_KEY and MEMBERS_FROM_EMAIL (from .env.local when present). The subject starts
 // with "[TEST] ".
 import { buildMondayEmail, defaultSendTimes, validDate, validTime, weekOfFor, type MondayEmailKey } from "@/lib/club/mondayReminders";
-import { chatUrl, resendMailer } from "@/lib/members/welcome";
+import { chatUrl, resendMailer } from "@/lib/mail/mailer";
 
 async function main() {
   const [to, key = "", dateArg, timeArg] = process.argv.slice(2);

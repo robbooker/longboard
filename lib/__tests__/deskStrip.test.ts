@@ -11,7 +11,7 @@ vi.mock("@/lib/deskStripServer", () => ({ loadDeskStrip: loadDeskStripMock }));
 import { GET } from "@/app/api/chat/desk-strip/route";
 import { CHAT_OWNER_ENV, isChatAdminBrowser } from "@/lib/chatOwner";
 import type { GainersTableDbRow } from "@/lib/chatGainersFacts";
-import type { GainersSnapshot } from "@/lib/chatGainersQuotes";
+import type { GainersSnapshot } from "@/lib/marketQuotes";
 import type { TradeZeroFeed } from "@/lib/tradeZeroFeed";
 import {
   centralDayBounds,

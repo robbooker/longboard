@@ -18,7 +18,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
-import { readTradeZeroEnv } from "../gainers-lookup/tz-env.mjs";
+import { readTradeZeroEnv } from "../lib/tz-env.mjs";
 import { buildSnapshot, mentionsAccount } from "./snapshot.mjs";
 import { openPnlStream } from "./stream.mjs";
 import { checkBaseUrl, createReadOnlyClient, TradeZeroError } from "./tz-readonly.mjs";

@@ -20,14 +20,14 @@ vi.mock("@/lib/chatAdmin", () => ({
           },
         },
 }));
-vi.mock("@/lib/chatGainersQuotes", () => ({
+vi.mock("@/lib/marketQuotes", () => ({
   gainersSnapshots: async (tickers: string[]) => new Map(tickers.map((t) => [t, { quote: { price: 1, changePct: 1, volume: state.volumes.get(t) ?? null }, prevClose: null }])),
 }));
 import { GET } from "@/app/api/chat/balloons/route";
 import { BARS_DONE_TTL_MS, BARS_TTL_MS, capRows, dayWindow, resetBalloonsFeed } from "@/lib/gainerBalloons/feed.server";
 import { MAX_BALLOONS } from "@/lib/gainerBalloons/config";
 import type { BalloonsFeed } from "@/lib/gainerBalloons/data";
-import { resetGainersShares } from "@/lib/chatGainersShares";
+import { resetGainersShares } from "@/lib/marketShares";
 
 const KEY = "test-only-polygon-key";
 const member = { ok: true as const, user: { id: "11111111-1111-4111-8111-111111111111", email: "m@example.test", role: "user" as const }, access: { longboard: true, boardroom: true, shortscout: false, admin: true }, serverSession: false };

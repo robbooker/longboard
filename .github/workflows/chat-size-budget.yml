@@ -3,7 +3,8 @@ name: Chat size budget
 # chat routes (scripts/size/route-sizes.mjs), and fails "Chat size budget" when a route grows past
 # scripts/size/chat-size-budget.json (/chat and /chat/quad: +5 kB over main fails unless the PR has the
 # size-ok label or a "Size note: <why>" line). "Chat speed check (phone)" times room taps on a production
-# build against the synthetic fixture and only reports. Neither is required in branch protection.
+# build against the synthetic fixture and only reports its numbers (it fails when it cannot take them).
+# Neither is required in branch protection.
 # Only synthetic values are used; no secret is read.
 on:
   pull_request:
@@ -152,8 +153,9 @@ jobs:
       - name: Use the preinstalled Chrome as /usr/bin/chromium
         run: sudo ln -sf "$(command -v google-chrome || command -v google-chrome-stable)" /usr/bin/chromium
       - name: Time room open and switch on a slowed phone
-        # Report only for now: numbers go to the job summary; a crash of the check itself does not fail the run.
-        continue-on-error: true
+        # The numbers only report (job summary); nothing fails on how fast or slow they are. A check that
+        # cannot take them (a step timed out, the page changed under it) fails this step: it had been timing
+        # out on every run and still showing green. The job is not required in branch protection.
         run: node scripts/tests/chat-speed-check.mjs --runs 3 --out speed.json --logs "$RUNNER_TEMP"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
