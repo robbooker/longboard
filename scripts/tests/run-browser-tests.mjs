@@ -8,6 +8,8 @@
 //     --out DIR        logs and results.json (default /tmp/chat-browser-tests)
 //     --retries N      re-run a failed test up to N times on a fresh fixture (default 0)
 //     --list           print the plan and exit
+//     --event NAME     plan as GitHub would for this event (pull_request, push, workflow_dispatch);
+//                      default GITHUB_EVENT_NAME. It decides whether `only: 'main'` tests run.
 //     --serve          start the first named test's fixture and dev server, print the test command,
 //                      and keep them up until interrupted (for debugging one test)
 //
@@ -20,6 +22,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync
 import { connect, createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { PRESETS, TESTS } from './browser-manifest.mjs';
+import { checkOnly, chooseTests, shardLoads } from './browser-plan.mjs';
 import { offsetToEastern } from './test-clock.mjs';
 
 const root = resolve(new URL('../..', import.meta.url).pathname);
@@ -32,6 +35,7 @@ const offset = Number(opt('--offset', process.env.OFF || 0));
 const out = resolve(opt('--out', '/tmp/chat-browser-tests'));
 const retries = Number(opt('--retries', 0));
 const listOnly = flag('--list');
+const event = opt('--event', process.env.GITHUB_EVENT_NAME ?? '');
 const serve = flag('--serve');
 const only = new Set(args.map(a => a.replace(/-browser\.mjs$/, '').replace(/^(?!chat-)/, 'chat-')));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -60,19 +64,17 @@ function plan(t) {
 // a test with neither counts as the median test, so a batch of new tests does not pile onto one shard.
 const WEIGHTS = existsSync(join(dir, 'browser-weights.json')) ? JSON.parse(src('browser-weights.json')) : {};
 const typical = (v => v.length ? v.sort((a, b) => a - b)[v.length >> 1] : 45)(Object.values(WEIGHTS));
+checkOnly(TESTS); // a mistake in `only` or `coveredBy` stops every shard here, before anything runs
 const all = TESTS.map(t => t.retired ? t : plan(t)).map(t => ({ ...t, weight: WEIGHTS[t.name] ?? t.weight ?? typical }));
-const selected = all.filter(t => !only.size || only.has(t.name) || only.has(t.test));
-const runnable = selected.filter(t => !t.retired);
-// Longest-first onto the lightest shard: deterministic, and every test lands on exactly one shard.
-const loads = Array.from({ length: shard[1] }, () => ({ total: 0, tests: [] }));
-for (const t of [...runnable].sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name))) {
-  const lightest = loads.reduce((a, b) => (b.total < a.total ? b : a));
-  lightest.total += t.weight; lightest.tests.push(t);
-}
+// browser-plan.mjs: only: 'main' tests are left out unless this is a push or a run started by hand, or
+// the test was named; then longest-first onto the lightest shard.
+const { selected, held, runnable } = chooseTests(all, { event, named: only });
+const loads = shardLoads(runnable, shard[1]);
 const mine = loads[shard[0] - 1].tests.sort((a, b) => a.name.localeCompare(b.name));
 
 if (listOnly) {
   for (const [i, l] of loads.entries()) console.log(`shard ${i + 1}/${shard[1]} (~${l.total}s): ${l.tests.map(t => t.name).join(' ')}`);
+  for (const t of held) console.log(`not run ${t.name}: only on main (a push, or a run started by hand)`);
   for (const t of selected.filter(t => t.retired)) console.log(`retired ${t.name}: ${t.retired}`);
   process.exit(0);
 }

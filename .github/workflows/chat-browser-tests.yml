@@ -1,6 +1,7 @@
 name: Chat browser tests
 # Every chat browser test (scripts/tests/browser-manifest.mjs) against synthetic fixtures, split
 # across parallel shards. "Chat browser tests" (the last job) is the one check to require on main.
+# If a merge queue (merge_group) is ever added here, plan it like a push: chat-gainer-balloons:app-long must run there (runsOnMain in scripts/tests/browser-plan.mjs).
 on:
   pull_request:
     branches: [main]
@@ -12,7 +13,10 @@ permissions:
   contents: read
 concurrency:
   group: chat-browser-tests-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # A new push to a pull request replaces its run. A run on main (or one started by hand) always
+  # finishes: a second merge would otherwise cancel the first merge's run, and with it the one test
+  # that runs only there (chat-gainer-balloons:app-long).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   shard:
     name: Chat browser tests (shard ${{ matrix.shard }}/${{ strategy.job-total }})
@@ -21,12 +25,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # How many shards: the check waits for the slowest one. The tests are about 290 minutes of
-        # work (December 2026) and a slow runner takes a quarter longer than a fast one, so 28
-        # shards of about 10 minutes keep the slowest under 15. Each shard costs well under a minute
-        # of set-up, so more shards add little runner time. The one test that runs over 10 minutes
-        # (chat-gainer-balloons:app) gets a shard to itself. The runner reads the count from here.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
+        # How many shards: the check waits for the slowest one. The tests are about 285 minutes of
+        # work (December 2026) and a slow runner takes a quarter longer than a fast one. Each shard
+        # costs well under a minute of set-up, so more shards add little runner time. The runner
+        # reads the count from here and balances the shards with scripts/tests/browser-weights.json.
+        # #666: with 28 shards one test (chat-gainer-balloons:app, 10 to 20 minutes by the runner's
+        # processor, on a shard to itself) was the check's time in three runs of four. It is now six
+        # parts of about 4 minutes, so the floor is the longest single test: chat-stream-switch-reads
+        # and chat-stage-video, about 8 minutes each. 36 shards make every shard about that long;
+        # more would not help until those two are shorter. The account runs 40 jobs at once: 36
+        # leaves room for this pull request's other checks, and a second push waits either way.
+        # On a push to main and on a run started by hand, one more test runs (only: 'main' in the
+        # manifest): chat-gainer-balloons:app-long, the same Balloons checks on one page kept open
+        # for 10 to 20 minutes, alone on shard 1. Those runs take that long; pull requests do not.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]
     env:
       # The runner's Chrome stands in for /usr/bin/chromium; skip Puppeteer's own download.
       PUPPETEER_SKIP_DOWNLOAD: '1'

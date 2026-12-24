@@ -13,6 +13,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TESTS } from './browser-manifest.mjs';
+import { fullName } from './browser-plan.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(name); return i < 0 ? fallback : args[i + 1]; };
@@ -40,9 +41,14 @@ try {
 } finally { rmSync(work, { recursive: true, force: true }); }
 
 const names = new Set(TESTS.filter(t => !t.retired).map(t => t.variant ? `${t.name}:${t.variant}` : t.name));
-const weights = Object.fromEntries(Object.entries(seconds).filter(([name]) => names.has(name)).sort(([a], [b]) => a.localeCompare(b)).map(([name, v]) => [name, Math.max(1, Math.round(median(v)))]));
 const file = new URL('./browser-weights.json', import.meta.url);
+// An only: 'main' test is in none of a pull request's runs: when the sampled runs did not have it, its
+// weight stays as it was (without one it would be planned as a median test, on a shard with others).
+const before = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+const kept = TESTS.filter(t => !t.retired && t.only === 'main').map(fullName).filter(name => !(name in seconds) && name in before);
+const weights = Object.fromEntries([...Object.entries(seconds).filter(([name]) => names.has(name)).map(([name, v]) => [name, Math.max(1, Math.round(median(v)))]), ...kept.map(name => [name, before[name]])].sort(([a], [b]) => a.localeCompare(b)));
 writeFileSync(file, '{\n' + Object.entries(weights).map(([k, v]) => `${JSON.stringify(k)}: ${v}`).join(',\n') + '\n}\n');
 const missing = [...names].filter(n => !(n in weights));
 console.log(`${Object.keys(weights).length} weights from ${ids.length} runs, ${Math.round(Object.values(weights).reduce((a, b) => a + b, 0) / 60)} minutes in all`);
+if (kept.length) console.log(`kept as it was (only on main, in none of these runs): ${kept.join(' ')}`);
 if (missing.length) console.log(`no time yet for: ${missing.join(' ')}`);
