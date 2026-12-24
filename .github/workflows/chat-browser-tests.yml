@@ -9,6 +9,13 @@ on:
     # chat-test-gate: lets the branch that adds this check run it before there is a PR; harmless after merge.
     branches: [main, chat-test-gate]
   workflow_dispatch:
+    inputs:
+      plan:
+        # #666: to time the check as a pull request gets it, without opening one.
+        description: "Plan the run as this event (pull_request leaves out the tests that run only on main)"
+        type: choice
+        options: [workflow_dispatch, pull_request]
+        default: workflow_dispatch
 permissions:
   contents: read
 concurrency:
@@ -88,7 +95,7 @@ jobs:
           key: next-dev-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
           restore-keys: next-dev-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
       - name: Browser tests
-        run: node scripts/tests/run-browser-tests.mjs --shard ${{ matrix.shard }}/${{ strategy.job-total }} --retries 1 --out "$RUNNER_TEMP/browser-tests"
+        run: node scripts/tests/run-browser-tests.mjs --shard ${{ matrix.shard }}/${{ strategy.job-total }} --event "${{ inputs.plan || github.event_name }}" --retries 1 --out "$RUNNER_TEMP/browser-tests"
       - name: Save the Next dev compile cache
         # One shard saves it: every shard used to pack the same 350 MB and all but one were refused.
         if: matrix.shard == 1 && steps.nextcache.outputs.cache-hit != 'true'
