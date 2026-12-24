@@ -127,15 +127,18 @@ describe("who has a test", () => {
     // short tests free (the end of a run): the shards spread over the longest few
     const many: Load[] = Array.from({ length: 12 }, (_, i) => ({ total: 0, tests: i < 2 ? tests(20).slice(i * 10, i * 10 + 10).map((t) => ({ ...t, weight: 5 + (t.weight % 7) })) : [] }));
     many[2] = { total: 0, tests: [{ name: "running", weight: 3000 }] }; // the plan's weight is elsewhere, and under way
-    const board = readBoard([{ name: "shard-a1-s3", job: "j3", id: 1 }, { name: "claim-a1-running", job: "j3", id: 2 }], many.flatMap((l) => l.tests.map((t) => t.name)));
+    const board = readBoard([{ name: "shard-a1-s1", job: "j1", id: 3 }, { name: "shard-a1-s2", job: "j2", id: 4 }, { name: "shard-a1-s3", job: "j3", id: 1 }, { name: "claim-a1-running", job: "j3", id: 2 }], many.flatMap((l) => l.tests.map((t) => t.name)));
     const picks = Array.from({ length: 9 }, (_, i) => nextPick({ board, loads: many, shard: i + 4, attempt: 1, done: new Set() })!.name);
     expect(new Set(picks).size).toBe(SPREAD);
   });
   it("but a long free test is taken first, by whichever shard looks", () => {
     const many: Load[] = [{ total: 0, tests: [{ name: "big", weight: 200 }, { name: "mid", weight: 120 }, ...tests(8)] }, ...Array.from({ length: 5 }, () => ({ total: 0, tests: [] as T[] }))];
     const names = many[0].tests.map((t) => t.name);
-    for (const shard of [2, 3, 4, 5, 6]) expect(nextPick({ board: readBoard([], names), loads: many, shard, attempt: 1, done: new Set() })!.name).toBe("big");
-    const next = readBoard([{ name: "shard-a1-s2", job: "j2", id: 1 }, { name: "claim-a1-big", job: "j2", id: 2 }], names);
+    const there = { name: "shard-a1-s1", job: "j1", id: 1 };
+    for (const shard of [2, 3, 4, 5, 6]) expect(nextPick({ board: readBoard([there], names), loads: many, shard, attempt: 1, done: new Set() })!.name).toBe("big");
+    // nothing is taken from a shard that has not left its marker
+    expect(nextPick({ board: readBoard([], names), loads: many, shard: 4, attempt: 1, done: new Set() })).toBeNull();
+    const next = readBoard([there, { name: "shard-a1-s2", job: "j2", id: 2 }, { name: "claim-a1-big", job: "j2", id: 3 }], names);
     expect(nextPick({ board: next, loads: many, shard: 5, attempt: 1, done: new Set() })!.name).toBe("mid");
   });
   it("a mark left by an own test's taker is respected by the owner", () => {
@@ -200,9 +203,9 @@ describe("a whole run, shards working side by side", () => {
       expect(sorted([...counts(ran).keys()])).toEqual(all);
     }
   });
-  it("a shard with no credentials runs its own list in full; the others still cover everything", async () => {
+  it("a shard with no credentials runs its own list in full, and nobody runs its tests a second time", async () => {
     const c = clock(), { ran, status } = await attempt(loads, { store: stores(c.sleep), c, noStore: [3], speed: (s) => (s === 3 ? 2 : 1) });
-    expect(sorted([...counts(ran).keys()])).toEqual(all);
+    expect(sorted(ran.map((r) => r.name))).toEqual(all);
     expect(sorted(ran.filter((r) => r.shard === 3).map((r) => r.name))).toEqual(sorted(loads[2].tests.map((t) => t.name)));
     expect(status.get(3)?.fixed).toMatch(/no artifact credentials/);
     expect(status.get(1)?.fixed).toBeUndefined();
@@ -222,10 +225,17 @@ describe("a whole run, shards working side by side", () => {
     for (const [i, l] of loads.entries()) expect(sorted(ran.filter((r) => r.shard === i + 1).map((r) => r.name))).toEqual(sorted(l.tests.map((t) => t.name)));
     expect([...status.values()].every((s) => /did not answer/.test(s.fixed ?? ""))).toBe(true);
   });
-  it("a shard that starts late finds its tests done and has little left", async () => {
+  it("a shard that has not started is left its tests: it runs its list when it comes, as before", async () => {
     const c = clock(), { ran } = await attempt(loads, { store: stores(c.sleep), c, startAt: (s) => (s === 5 ? 10000 : 0) });
     expect(sorted(ran.map((r) => r.name))).toEqual(all);
-    expect(ran.filter((r) => r.shard === 5)).toEqual([]);
+    expect(sorted(ran.filter((r) => r.shard === 5).map((r) => r.name))).toEqual(sorted(loads[4].tests.map((t) => t.name)));
+  });
+  it("a shard that started and was then lost: the tests it had not marked are taken by the others", async () => {
+    let started = 0;
+    const c = clock(), { ran } = await attempt(loads, { store: stores(c.sleep), c, dies: (shard) => shard === 2 && ++started > 2 });
+    const left = loads[1].tests.map((t) => t.name).filter((n) => !ran.some((r) => r.name === n));
+    expect(left.length).toBe(1); // the one it had marked when it was lost: only running that job again brings it back
+    expect(ran.filter((r) => r.kind === "take" && loads[1].tests.some((t) => t.name === r.name)).length).toBe(loads[1].tests.length - 3);
   });
   it("run again after a shard was lost: it redoes what it had marked, the others have nothing to do", async () => {
     const c = clock(), store = stores(c.sleep);

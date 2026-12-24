@@ -26,6 +26,12 @@
 // it, as it did before any of this: that is the fixed plan, and with every shard on it the run is
 // exactly the earlier one.
 //
+// A shard says it is there with a marker (shard-a<attempt>-s<n>) before its first test, and tests are
+// taken only from a shard that has left its marker in this attempt. A shard without one is not running
+// (in "Re-run failed jobs": it passed last time), has not started yet, or is on the fixed plan and
+// running its tests unmarked; taking from it would run a whole list twice, or one shard would redo
+// the run. It does its own list when it comes, as before.
+//
 // Long tests go to fast runners. A test that is most of a shard's share (LONG_SHARE) on a slow runner
 // is the check's time by itself, and no later help shortens a test that has started. So a shard on
 // a fast runner (`pace: 'fast'`, from the runner's own short measurement) first looks for such a test
@@ -36,10 +42,7 @@
 // Run again from the GitHub page ("Re-run failed jobs"): a shard that runs again does what it marked
 // last time (its results from last time are replaced by the new ones, so each of those tests has to
 // pass again), plus anything of its own still unmarked. Marks of shards that are not running again
-// stand: their results stand too. In a later attempt a shard takes tests only from shards that are
-// running in that attempt too (they have left their marker in it): an unmarked test of a shard that is
-// not running again was run by that shard, off the record (the fixed plan), or its mark is gone, and
-// taking it would have one shard redo the run.
+// stand: their results stand too.
 
 /** Artifact names may not hold ':' (a variant's name does). */
 export const artifactSafe = name => name.replace(':', '--');
@@ -120,25 +123,29 @@ export const ownersOf = loads => new Map(loads.flatMap((l, i) => l.tests.map(t =
  * The next test for this shard, or null when there is nothing left for it.
  *   'again': it had the test in an earlier attempt of this run, and is running again
  *   'own':   its own, not marked by anyone
- *   'take':  another shard's, not marked by anyone (only when it has nothing of the first two kinds;
- *            after the first attempt, only from a shard that is running in this attempt too)
+ *   'take':  another shard's, not marked by anyone, when that shard has left its marker in this
+ *            attempt (only when this shard has nothing of the first two kinds)
  * `done`: the tests this job has already run or given way on.
  * `pace`: 'fast' (before anything else, a long test of another shard that nobody has marked), 'slow'
  * (its own long tests last), or left out.
  */
 export function nextPick({ board, loads, shard, attempt, done, pace = /** @type {'fast' | 'slow' | undefined} */ (undefined) }) {
-  const owners = ownersOf(loads), mine = [], free = [];
+  const owners = ownersOf(loads), mine = [], free = [], far = [], long = pace ? longTests(loads) : new Set();
   for (const t of loads.flatMap(l => l.tests)) {
     if (done.has(t.name)) continue;
     const has = holder(board, t.name, owners.get(t.name));
     const owner = owners.get(t.name);
     if (!has && owner === shard) mine.push({ ...t, kind: 'own' });
-    else if (!has) { if (attempt === 1 || board.started.get(attempt)?.has(owner)) free.push({ ...t, kind: 'take' }); }
+    else if (!has) {
+      const there = Boolean(board.started.get(attempt)?.has(owner));
+      if (there) free.push({ ...t, kind: 'take' });
+      // A long test is looked for in a shard's first seconds, when its owner may be a moment behind:
+      // in a first attempt it does not wait for the owner's marker.
+      if (long.has(t.name) && (there || attempt === 1)) far.push({ ...t, kind: 'take' });
+    }
     else if (has.attempt < attempt && has.shard === shard) mine.push({ ...t, kind: 'again' });
   }
-  const long = pace ? longTests(loads) : new Set();
-  free.sort(byLongest);
-  const far = free.filter(t => long.has(t.name));
+  free.sort(byLongest); far.sort(byLongest);
   // (a fast shard with a long test of its own starts with that one)
   if (pace === 'fast' && !done.size && far.length && !mine.some(t => long.has(t.name))) return far[(shard - 1) % far.length];
   if (mine.length) return mine.sort((a, b) => (pace === 'slow' ? long.has(a.name) - long.has(b.name) : 0) || byLongest(a, b))[0];
