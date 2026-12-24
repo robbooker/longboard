@@ -13,14 +13,17 @@ const mocks = vi.hoisted(() => ({
   removeViewer: vi.fn(),
   roomMetadata: vi.fn(),
   setRoomMetadata: vi.fn(),
+  recordHost: vi.fn(),
+  publishNow: vi.fn(),
 }));
 
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: mocks.auth }));
 vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: mocks.createAdminClient }));
-vi.mock("@/lib/chatRealtimePublish", () => ({ publishRoomEventAfterResponse: mocks.publish }));
+vi.mock("@/lib/chatRealtimePublish", () => ({ publishRoomEventAfterResponse: mocks.publish, publishRoomEvent: mocks.publishNow }));
 vi.mock("@/lib/chatStageNotifyServer", () => ({
   syncStageNoticeNow: mocks.syncNoticeNow,
   latestStageBroadcast: mocks.latestBroadcast,
+  recordStageBroadcastHost: mocks.recordHost,
 }));
 vi.mock("@/lib/chatStageAttendeesServer", () => ({
   syncLiveBroadcastAttendees: mocks.syncAttendees,
@@ -101,6 +104,8 @@ beforeEach(() => {
   mocks.syncNoticeNow.mockResolvedValue("announced");
   mocks.latestBroadcast.mockResolvedValue({ id: "notice-1", endedAt: null });
   mocks.syncAttendees.mockResolvedValue(undefined);
+  mocks.recordHost.mockResolvedValue(false);
+  mocks.publishNow.mockResolvedValue(undefined);
   mocks.participants.mockResolvedValue([]);
   mocks.removeViewer.mockResolvedValue(true);
   mocks.roomMetadata.mockResolvedValue(null);
@@ -300,6 +305,45 @@ describe("POST /api/chat/studio/live", () => {
     expect(mocks.removeViewer).not.toHaveBeenCalledWith("studio-club", STUDIO_HOST_IDENTITY, expect.anything());
     // Item 5: confirmed Studio end clears studio-<slug> on-screen metadata when present.
     expect(mocks.setRoomMetadata).toHaveBeenCalledWith("studio-club", "");
+  });
+
+  it("Go Live host: records the signed-in Studio host while live (never a body value), tells the bells once, and never for the webhook or a stopped Studio", async () => {
+    const ownerId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    vi.stubEnv(CHAT_OWNER_ENV, ownerId);
+    vi.stubEnv(STUDIO_MEMBER_ROOMS_ENV, "club");
+    mocks.auth.mockResolvedValue(robAuth(ownerId));
+    mocks.getParticipant.mockResolvedValue({ identity: STUDIO_HOST_IDENTITY, attributes: { live: "1", startedAt: "1765465200000" } });
+
+    // The webhook announced the broadcast first: this call fills the host in and the bells read again.
+    mocks.syncNoticeNow.mockResolvedValue("already");
+    mocks.recordHost.mockResolvedValueOnce(true);
+    await POST(postLive({ room: "club", expect: "live", host: MEMBER, host_user_id: MEMBER, actor: MEMBER }));
+    await settled();
+    expect(mocks.syncNoticeNow.mock.calls[0][2]).toBe(ownerId);
+    expect(mocks.syncNoticeNow.mock.calls[0][3]).toEqual({ tellRoom: false, host: ownerId });
+    expect(mocks.recordHost.mock.calls).toEqual([[{}, "notice-1", ownerId]]);
+    expect(mocks.publishNow.mock.calls).toEqual([["club", { kind: "changed", topics: [] }]]);
+
+    // A heartbeat: the host is already on record (nothing recorded), so nobody is told again.
+    await POST(postLive({ room: "club" }));
+    await settled();
+    expect(mocks.recordHost).toHaveBeenCalledTimes(2);
+    expect(mocks.publishNow).toHaveBeenCalledTimes(1);
+
+    // LiveKit's webhook has no account: no host is passed and none is recorded.
+    mocks.recordHost.mockClear();
+    await studioMayHaveChanged("club", { expect: "live" });
+    await settled();
+    expect(mocks.syncNoticeNow.mock.calls.at(-1)?.[3]).toEqual({ tellRoom: false, host: null });
+    expect(mocks.recordHost).not.toHaveBeenCalled();
+
+    // The owner's Studio page is open but not live (say StreamYard is sending): they are not the host.
+    mocks.getParticipant.mockResolvedValue({ identity: STUDIO_HOST_IDENTITY, attributes: { live: "0", startedAt: "" } });
+    mocks.syncNoticeNow.mockResolvedValue("already");
+    await POST(postLive({ room: "club" }));
+    await settled();
+    expect(mocks.syncNoticeNow.mock.calls.at(-1)?.[3]).toEqual({ tellRoom: false, host: null });
+    expect(mocks.recordHost).not.toHaveBeenCalled();
   });
 
   it("readStudioLiveStrict throws on non-404 errors and studioMayHaveChanged / removeStudioWatchers do nothing on LiveKit error", async () => {
