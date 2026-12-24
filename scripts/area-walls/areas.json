@@ -73,10 +73,12 @@
         "app/admin/club-monday-reminders/**",
         "app/admin/stock-club-alerts/**",
         "app/chat/superstar/**",
+        "app/chat/club-journal/**",
         "scripts/club/**"
       ],
       "public": [
         { "file": "components/chat/StockClubAdmin.tsx", "offers": "The club admin panel, opened by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/StockClubJournalLink.tsx", "offers": "The Journal link at the top of the club room, shown by the room header.", "onlyFrom": ["components/chat/room/ChatHeader.tsx"] },
         { "file": "components/chat/StockClubCard.tsx", "offers": "The club alert card, shown by the message row.", "onlyFrom": ["components/chat/RoomMessageRow.tsx"] },
         { "file": "components/chat/clubApps/ClubAppPage.tsx", "offers": "The club app pages (Free Willy, The $5,000 Project, Big Trades), opened by the chat screen and as cards.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/cards/cardComponents.tsx"] },
         { "file": "components/chat/superstar/SuperstarShorts.tsx", "offers": "The Superstar Shorts page, opened by the chat screen and as a card.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/cards/cardComponents.tsx"] },

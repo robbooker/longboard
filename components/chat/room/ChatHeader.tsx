@@ -28,6 +28,7 @@ import { ChatPushPromptButton } from "../ChatPushPrompt";
 import { usePushPrompt } from "../usePushPrompt";
 import RoomNotifyChoice from "../RoomNotifyChoice";
 import SkipLatestButton from "../SkipLatestButton";
+import StockClubJournalLink from "../StockClubJournalLink";
 import StageWatchLive from "../StageWatchLive";
 import SocialCommunityIcon from "../SocialCommunityIcon";
 import UnreadDmsButton from "../UnreadDmsButton";
@@ -118,6 +119,8 @@ export type ChatHeaderProps = {
   /** Admin-only in-app helper toggle rendered alongside the header buttons (absent for members and pop-outs). */
   helpOpen?: boolean;
   onToggleHelp?: (trigger: HTMLButtonElement) => void;
+  /** The Journal link at the top of the Booker Stock Club room: true only when this viewer's rooms include it. */
+  clubJournal?: boolean;
 };
 
 /** The room (or inline DM) header: brand, presence, Latest, Search, the bell and the ••• menu. */
@@ -186,6 +189,7 @@ function ChatHeader({
   webinarCalendarHref,
   helpOpen = false,
   onToggleHelp,
+  clubJournal = false,
 }: ChatHeaderProps) {
   const roomTitle =
     announcement || gainers
@@ -722,6 +726,8 @@ function ChatHeader({
         {/* #415: Trader Radio under the Gainers header; elsewhere, a marker while it plays. */}
         <ChatRadio room={gainers && !inlineDm && !page} shape="bar" />
         {/* #578: direct link to the Short Selling News reports page (this room only). */}
+        {/* The Booker Stock Club journal (this room only, for whoever has the room). */}
+        {clubJournal && room === "club" && !inlineDm && !page && !searchOpen && <StockClubJournalLink shape="bar" />}
         {room === "short-selling-news" && !inlineDm && !page && !searchOpen && (
           <div
             style={{
@@ -988,6 +994,8 @@ function ChatHeader({
             All reports
           </Link>
         )}
+        {/* The Booker Stock Club journal (this room only, for whoever has the room). */}
+        {clubJournal && room === "club" && !inlineDm && pageTitle === null && <StockClubJournalLink shape="header" />}
         {/* #542 / #573: admins only: pop out chat only or (in stage rooms) the two-column host panel.
             Shown where the header has room for it (a wide window); see ChatOnlyPopoutButton.module.css. */}
         {chatOnly && !inlineDm && pageTitle === null && (
