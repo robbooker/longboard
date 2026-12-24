@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireChatUser, type ChatAuthResult } from "@/lib/chatAuth";
 import { CHAT_SESSION_COOKIE } from "@/lib/chatLoginConfig";
 import { canUseCrossword } from "@/lib/crosswordAccess";
-import { clientIpFromHeaders } from "@/lib/members/join";
+import { clientIpFromHeaders } from "@/lib/clientIp";
 import { tvAudience, type TvAudience } from "@/lib/tv/host";
 import { createWebinarRateLimiter } from "@/lib/webinar/rateLimit";
 import {

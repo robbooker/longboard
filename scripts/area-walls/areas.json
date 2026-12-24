@@ -149,6 +149,50 @@
         { "file": "lib/tv/host.ts", "offers": "Whether a request is for tv.robbooker.com, asked by the middleware and site-wide loaders." }
       ],
       "allowed": []
+    },
+    {
+      "id": "billing",
+      "name": "Membership and Billing",
+      "protects": "What people pay for and what it opens: the Stripe webhook and what each Stripe event does to the member records (purchases, refunds, chargebacks), the entitlements those records grant, the Inner Circle upgrade, the join and welcome pages and emails, the email-code sign-in doors, and Member Management.",
+      "files": [
+        "lib/members/**",
+        "lib/memberAccess.ts",
+        "lib/memberManagerAuth.ts",
+        "components/members/**",
+        "app/join/**",
+        "app/members/**",
+        "app/chat/upgrade/**",
+        "app/admin/members/**",
+        "app/api/members/**",
+        "app/api/admin/members/**",
+        "app/api/stripe/**",
+        "app/api/cron/member-welcomes/**",
+        "app/api/cron/member-access-reminders/**",
+        "scripts/members/**"
+      ],
+      "public": [
+        { "file": "lib/memberAccess.ts", "offers": "The one question other areas may ask: what has this member bought? The entitlement key names, the check on a signed-in request (accessHasEntitlement), the read of a member's active keys (memberEntitlements, hasEntitlement) and the email and key tidy-up helpers. Read only: it never grants, changes or charges anything." }
+      ],
+      "allowed": [
+        { "from": "app/chat/page.tsx", "mayImport": ["lib/members/upgrade.ts"], "reason": "The chat screen asks whether to show the 'Upgrade to Inner Circle' row (canSeeUpgradeRow). To untangle: a small public file that offers only that question." },
+        { "from": "lib/tradingDeskAccess.ts", "mayImport": ["lib/members/upgrade.ts"], "reason": "The desk's access rule uses the Inner Circle entitlement's name (INNER_CIRCLE_ENTITLEMENT, a constant). To untangle: name it in lib/memberAccess.ts beside the other keys." },
+        { "from": "lib/club/mondayReminderStore.ts", "mayImport": ["lib/members/join.ts"], "reason": "The Monday reminders ask whether an email has a Rob Booker account (isLongboardEmail, a read of profiles). To untangle: a shared account-lookup file." },
+        { "from": "lib/club/mondayReminderStore.ts", "mayImport": ["lib/members/welcome.ts"], "reason": "The Monday reminders make each member's one-tap sign-in link and unsubscribe links, and send mail (issueWelcomeToken, supabaseWelcomeStore, promoUnsubscribeLinks, resendMailer, chatUrl). Making a link adds a row to member_welcome_tokens. To untangle: a small public file for member sign-in links, and the shared mail file." },
+        { "from": "app/api/club/monday-reminders/click/route.ts", "mayImport": ["lib/members/welcome.ts"], "reason": "The Monday reminder's link checks and builds member sign-in links (validWelcomeToken, welcomeLink, longboardSignInLink, chatUrl). To untangle: the same public file for member sign-in links." },
+        { "from": "lib/club/mondayReminderAdmin.ts", "mayImport": ["lib/members/welcome.ts"], "reason": "The Monday reminders' admin page uses the chat's address and the mailer's shape (chatUrl, type Mailer). To untangle: move the mailer (resendMailer, Mail, Mailer, chatUrl) to a shared mail file." },
+        { "from": "lib/club/mondayReminders.ts", "mayImport": ["lib/members/welcome.ts"], "reason": "The Monday reminders use the shape of an email and a mailer (type only). To untangle: move the mailer (resendMailer, Mail, Mailer, chatUrl) to a shared mail file." },
+        { "from": "app/api/admin/club-monday-reminders/route.ts", "mayImport": ["lib/members/welcome.ts"], "reason": "The Monday reminders' admin route sends mail with the members' mailer (resendMailer). To untangle: move the mailer (resendMailer, Mail, Mailer, chatUrl) to a shared mail file." },
+        { "from": "app/api/cron/club-monday-reminders/route.ts", "mayImport": ["lib/members/welcome.ts"], "reason": "The Monday reminders' timed job sends mail with the members' mailer (resendMailer). To untangle: move the mailer (resendMailer, Mail, Mailer, chatUrl) to a shared mail file." },
+        { "from": "scripts/club/send-monday-reminder-test.ts", "mayImport": ["lib/members/welcome.ts"], "reason": "The Monday reminder test-send script uses the members' mailer (resendMailer, chatUrl). To untangle: move the mailer (resendMailer, Mail, Mailer, chatUrl) to a shared mail file." },
+        { "from": "lib/tv/subscribe.ts", "mayImport": ["lib/members/welcome.ts"], "reason": "TV's new-episode sign-up sends mail with the members' mailer (resendMailer, chatUrl, Mail, Mailer). To untangle: move the mailer (resendMailer, Mail, Mailer, chatUrl) to a shared mail file." },
+        { "from": "lib/tv/newEpisodeEmail.ts", "mayImport": ["lib/members/welcome.ts"], "reason": "TV's new-episode email uses the shape of an email and a mailer (type only). To untangle: move the mailer (resendMailer, Mail, Mailer, chatUrl) to a shared mail file." },
+        { "from": "scripts/tv/send-new-episode.ts", "mayImport": ["lib/members/welcome.ts"], "reason": "TV's new-episode send script uses the members' mailer (resendMailer). To untangle: move the mailer (resendMailer, Mail, Mailer, chatUrl) to a shared mail file." },
+        { "from": "lib/webinar/register.ts", "mayImport": ["lib/members/welcome.ts"], "reason": "Webinar sign-up sends mail with the members' mailer (resendMailer, chatUrl, Mail, Mailer). To untangle: move the mailer (resendMailer, Mail, Mailer, chatUrl) to a shared mail file." },
+        { "from": "lib/webinar/reminders.ts", "mayImport": ["lib/members/welcome.ts"], "reason": "Webinar reminders send mail with the members' mailer (resendMailer, chatUrl, Mail, Mailer). To untangle: move the mailer (resendMailer, Mail, Mailer, chatUrl) to a shared mail file." },
+        { "from": "lib/webinar/followupEngine.ts", "mayImport": ["lib/members/welcome.ts"], "reason": "Webinar follow-ups send mail with the members' mailer (resendMailer, chatUrl, Mail, Mailer). To untangle: move the mailer (resendMailer, Mail, Mailer, chatUrl) to a shared mail file." },
+        { "from": "lib/webinar/unsubscribe.ts", "mayImport": ["lib/members/welcome.ts"], "reason": "The webinar unsubscribe link uses the chat's address (chatUrl). To untangle: move the mailer (resendMailer, Mail, Mailer, chatUrl) to a shared mail file." },
+        { "from": "scripts/webinar/send-followup-test.ts", "mayImport": ["lib/members/welcome.ts"], "reason": "The webinar follow-up test-send script uses the members' mailer (resendMailer). To untangle: move the mailer (resendMailer, Mail, Mailer, chatUrl) to a shared mail file." }
+      ]
     }
   ]
 }

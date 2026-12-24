@@ -5,6 +5,7 @@
 //   npm run test:area -- gainers            run the unit tests for Gainers, and name its browser tests
 //   npm run test:area -- gainers --list     only list them
 //   npm run test:area -- gainers --browser  run the unit tests, then the browser tests too (slow)
+//   npm run test:area -- billing            the same for Membership and Billing (Stripe, entitlements, joining)
 //
 // Areas: the ones in scripts/area-walls/areas.json, plus "desk" (the Trading Desk, whose files are
 // listed in scripts/desk-wall/rules.json).
