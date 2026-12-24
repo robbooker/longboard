@@ -18,11 +18,14 @@ const publish = vi.fn();
 vi.mock("@/lib/chatRealtimePublish", () => ({ publishRoomEventAfterResponse: (...a: unknown[]) => publish(...a) }));
 const kickPush = vi.fn();
 vi.mock("@/lib/chatPush", () => ({ kickChatPushAfterResponse: (...a: unknown[]) => kickPush(...a) }));
-const pickRow = { data: { ticker: "AAAA", day: "2026-11-06", country: null, instOwnPct: null, borrow: null, levels: [], chart: null, source: "auto" } };
+const MESSAGE = "00000000-0000-4000-8000-000000000001";
+const OTHER = "00000000-0000-4000-8000-000000000002";
+const pickRow = { message_id: MESSAGE, data: { ticker: "AAAA", day: "2026-11-06", country: null, instOwnPct: null, borrow: null, levels: [], chart: null, source: "auto" } };
 const rpc = vi.fn(async (name: string) => (name === "chat_gainers_table" ? { data: [], error: null } : { data: [], error: null }));
+const pickReads = vi.fn();
 const db = {
   rpc,
-  from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: pickRow, error: null }) }) }) }),
+  from: () => ({ select: () => ({ in: async (_column: string, ids: string[]) => (pickReads(ids), { data: ids.includes(MESSAGE) ? [pickRow] : [], error: null }) }) }),
 };
 vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: () => db, requestOriginAllowed: () => true }));
 let auth: ChatAuthResult = { ok: false, status: 401, error: "unauthenticated" };
@@ -30,10 +33,9 @@ vi.mock("@/lib/chatAuth", () => ({ requireChatUser: async () => auth }));
 
 const person = (access: Record<string, unknown>, role: "user" | "admin" = "user", extra: Record<string, unknown> = {}) =>
   ({ ok: true, user: { id: "u1", role }, access: { longboard: false, shortscout: false, admin: role === "admin", ...access }, ...extra }) as unknown as ChatAuthResult;
-const MESSAGE = "00000000-0000-4000-8000-000000000001";
-
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks();
+  (await import("@/lib/stockClubCards")).forgetClubCardsForTests();
   process.env.CRON_SECRET = "c".repeat(40);
   process.env.CHAT_GAINERS_LOOKUP_TOKEN = "l".repeat(40);
 });
@@ -92,6 +94,37 @@ describe("/api/chat/club/pick", () => {
     expect((await call("nope")).status).toBe(400);
     const body = await (await call()).json();
     expect(body.pick).toMatchObject({ ticker: "AAAA", country: "China", instOwnPct: 7.5 });
+    expect((await call(OTHER)).status).toBe(404);
+  });
+  const many = async (list: string) => {
+    const { GET } = await import("@/app/api/chat/club/pick/route");
+    return GET(new NextRequest(`http://x/api/chat/club/pick?messages=${list}`));
+  };
+  it("every card on the page in one request, the same card as asked for alone", async () => {
+    auth = person({ longboard: true });
+    const alone = (await (await call()).json()).pick;
+    const response = await many(`${MESSAGE},${OTHER}`);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(await response.json()).toEqual({ picks: { [MESSAGE]: alone } });
+    expect((await many("")).status).toBe(400);
+    expect((await many(`${MESSAGE},nope`)).status).toBe(400);
+    const tooMany = Array.from({ length: 31 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`).join(",");
+    expect((await many(tooMany)).status).toBe(400);
+  });
+  it("a card another member just read is still refused to someone without the room", async () => {
+    auth = person({ longboard: true });
+    expect((await many(MESSAGE)).status).toBe(200);
+    pickReads.mockClear();
+    server.readFacts.mockClear();
+    for (const refused of [{ ok: false, status: 401, error: "unauthenticated" } as ChatAuthResult, person({})]) {
+      auth = refused;
+      for (const response of [await call(), await many(MESSAGE)]) {
+        expect(response.status).toBe(refused.ok ? 403 : 401);
+        expect(Object.keys(await response.json())).toEqual(["error"]);
+      }
+    }
+    expect(pickReads).not.toHaveBeenCalled();
+    expect(server.readFacts).not.toHaveBeenCalled();
   });
 });
 
