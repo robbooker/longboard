@@ -12,6 +12,10 @@ import {
   countryCode,
   countryShort,
   easternDay,
+  CASH_FRAGILE_MONTHS,
+  CASH_FRAGILE_STALE_DAYS,
+  CASH_STALE_DAYS,
+  cashStaleDays,
   factsNeeded,
   floatLabel,
   floatShares,
@@ -546,5 +550,52 @@ describe("Gainers Table Float (#466)", () => {
     expect(parseGainersFacts({ ...good, floatShares: null })).toMatchObject({ floatShares: null });
     expect(parseGainersFacts({ ...good, notFound: true, floatShares: 5 })).not.toHaveProperty("floatShares");
     for (const bad of [-1, "550000", Number.NaN, 2e13]) expect(parseGainersFacts({ ...good, floatShares: bad })).toBeNull();
+  });
+});
+
+describe("Gainers Table cash freshness", () => {
+  const NOW = Date.parse("2026-12-24T15:00:00Z");
+  const ago = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString();
+  const checked = "2026-12-01T12:00:00Z";
+  const row = (extra: Partial<GainersTableDbRow> = {}): GainersTableDbRow => ({ ticker: "JUNS", last_alert_at: ago(1), alerts: 1, country: "U.S.", country_checked_at: checked, cash_usd: "25000000", cash_months_left: "40", cash_flow_positive: false, cash_checked_at: ago(1), inst_own_pct: "5", inst_own_checked_at: checked, not_found: false, checked_at: checked, ...extra });
+  const needsCash = (extra: Partial<GainersTableDbRow>) => factsNeeded(row(extra), NOW)?.includes("cash") ?? false;
+  it("names the rule: a week for most figures, a day for a fragile one (under 6 months left)", () => {
+    expect([CASH_STALE_DAYS, CASH_FRAGILE_STALE_DAYS, CASH_FRAGILE_MONTHS]).toEqual([7, 1, 6]);
+  });
+  it("reads $0 again after a day, not before", () => {
+    const zero = { cash_usd: "0", cash_months_left: "0" };
+    expect(needsCash({ ...zero, cash_checked_at: ago(48) })).toBe(true);
+    expect(needsCash({ ...zero, cash_checked_at: ago(12) })).toBe(false);
+    expect(needsCash({ ...zero, cash_checked_at: ago(24) })).toBe(false);
+    expect(needsCash({ ...zero, cash_checked_at: ago(25) })).toBe(true);
+    // $0 as the database's number, and with no months figure saved.
+    expect(needsCash({ cash_usd: 0, cash_months_left: null, cash_checked_at: ago(48) })).toBe(true);
+  });
+  it("reads under 6 months of cash left again after a day", () => {
+    expect(needsCash({ cash_usd: "4000000", cash_months_left: "3", cash_checked_at: ago(48) })).toBe(true);
+    expect(needsCash({ cash_usd: "4000000", cash_months_left: "3", cash_checked_at: ago(12) })).toBe(false);
+    expect(needsCash({ cash_usd: "4000000", cash_months_left: "5.9", cash_checked_at: ago(48) })).toBe(true);
+    expect(needsCash({ cash_usd: "4000000", cash_months_left: "6", cash_checked_at: ago(48) })).toBe(false);
+  });
+  it("reads a comfortable figure again after 7 days (it was 30)", () => {
+    expect(needsCash({ cash_months_left: "40", cash_checked_at: ago(48) })).toBe(false);
+    expect(needsCash({ cash_months_left: "40", cash_checked_at: ago(7 * 24) })).toBe(false);
+    expect(needsCash({ cash_months_left: "40", cash_checked_at: ago(8 * 24) })).toBe(true);
+  });
+  it("reads a cash flow positive company again after 7 days", () => {
+    const positive = { cash_usd: "9000000", cash_months_left: null, cash_flow_positive: true };
+    expect(needsCash({ ...positive, cash_checked_at: ago(48) })).toBe(false);
+    expect(needsCash({ ...positive, cash_checked_at: ago(8 * 24) })).toBe(true);
+    // Months left never counts for a company that makes cash.
+    expect(needsCash({ ...positive, cash_months_left: "2", cash_checked_at: ago(48) })).toBe(false);
+  });
+  it("reads cash never checked, and a company with no cash figure after 7 days", () => {
+    expect(needsCash({ cash_checked_at: null })).toBe(true);
+    expect(needsCash({ cash_usd: null, cash_months_left: null, cash_checked_at: ago(48) })).toBe(false);
+    expect(needsCash({ cash_usd: null, cash_months_left: null, cash_checked_at: ago(8 * 24) })).toBe(true);
+  });
+  it("gives the days a figure stays good", () => {
+    expect(cashStaleDays({ cash_usd: "0", cash_months_left: null, cash_flow_positive: false })).toBe(1);
+    expect(cashStaleDays({ cash_usd: "78250000", cash_months_left: "55", cash_flow_positive: false })).toBe(7);
   });
 });

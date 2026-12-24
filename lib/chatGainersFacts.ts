@@ -6,8 +6,18 @@ import type { GainersBorrow } from "@/lib/chatGainersBorrow";
 import type { GainersIb } from "@/lib/chatGainersIb";
 import type { GainersNexus } from "@/lib/chatGainersNexus";
 
-/** Cash is looked up again once it is this old. The country never is. */
-export const CASH_STALE_DAYS = 30;
+/**
+ * Cash is looked up again once it is this old (the country never is). A stock on the gainers list has
+ * often just raised money, so a month-old figure misled (JUNS showed $0 for a week after an $80M raise).
+ */
+export const CASH_STALE_DAYS = 7;
+/**
+ * A fragile cash figure ($0, or under CASH_FRAGILE_MONTHS months of cash left and not cash flow
+ * positive) is looked up again once it is this old: those companies are the likeliest to raise money.
+ */
+export const CASH_FRAGILE_STALE_DAYS = 1;
+/** Fewer months of cash left than this (and not cash flow positive) makes the figure fragile. */
+export const CASH_FRAGILE_MONTHS = 6;
 /** A ticker DilutionTracker had no page for is tried again after this long. */
 export const NOT_FOUND_RETRY_HOURS = 6;
 /** #466: the float is read again once it is this old (offerings change it). */
@@ -132,7 +142,21 @@ export function gainersRowLeftOff(row: Pick<GainersTableDbRow, "any_not_after_ho
 }
 
 /**
+ * How many days a saved cash figure stays good: CASH_FRAGILE_STALE_DAYS when it is $0, or when under
+ * CASH_FRAGILE_MONTHS months of cash are left and the company isn't cash flow positive; otherwise
+ * CASH_STALE_DAYS. Measured from cash_checked_at, which every saved read stamps (even one that changed
+ * nothing), so a figure that stays $0 is read once a day at most, never in a loop.
+ */
+export function cashStaleDays(row: Pick<GainersTableDbRow, "cash_usd" | "cash_months_left" | "cash_flow_positive">): number {
+  if (num(row.cash_usd) === 0) return CASH_FRAGILE_STALE_DAYS;
+  const months = num(row.cash_months_left);
+  if (months !== null && months < CASH_FRAGILE_MONTHS && !row.cash_flow_positive) return CASH_FRAGILE_STALE_DAYS;
+  return CASH_STALE_DAYS;
+}
+
+/**
  * What a ticker still needs looked up, or null when nothing.
+ * Cash: never read, or read longer ago than cashStaleDays allows for that figure.
  * #466: `float` (only for a lookup that reads it, and only once the database has the float columns):
  * a float never read, or read more than FLOAT_STALE_DAYS ago, is a need too.
  */
@@ -144,7 +168,7 @@ export function factsNeeded(row: GainersTableDbRow, now = Date.now(), { float = 
   const needs: string[] = [];
   if (!row.country_checked_at) needs.push("country");
   const cashAt = row.cash_checked_at ? Date.parse(row.cash_checked_at) : NaN;
-  if (!Number.isFinite(cashAt) || now - cashAt > CASH_STALE_DAYS * DAY_MS) needs.push("cash");
+  if (!Number.isFinite(cashAt) || now - cashAt > cashStaleDays(row) * DAY_MS) needs.push("cash");
   if (!row.inst_own_checked_at) needs.push("instOwn");
   if (float && "float_checked_at" in row) {
     const floatAt = row.float_checked_at ? Date.parse(row.float_checked_at) : NaN;

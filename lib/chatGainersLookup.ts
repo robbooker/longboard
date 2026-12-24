@@ -28,6 +28,8 @@ export type GainersLookupLists = {
  * #373: `borrow` is empty without the borrow table. #387: `news` is empty without the news tables.
  * #386: needs and borrow also list the Booker Stock Club candidates (see clubLookupNeeds).
  * #466: `float`: a ticker whose float was never read (or is over a week old) is listed for it too.
+ * Cash is listed again by how fragile the saved figure is (cashStaleDays: a day for $0 or under 6
+ * months left, a week otherwise), here and for the club's candidates alike.
  */
 export async function gainersLookupLists(db: SupabaseClient, day: string, now: number, { float = false } = {}): Promise<GainersLookupLists | null> {
   const { data, error } = await db.rpc("chat_gainers_table", { p_day: day });

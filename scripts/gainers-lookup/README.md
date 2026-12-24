@@ -23,6 +23,14 @@ company page as the fallback). Node 22+, no packages.
   tomorrow; the log then asks whether DilutionTracker is still signed in.
 - A ticker done today isn't loaded again today, even if the chat lists it again. A known value is never
   replaced by an empty one, and a known country is never changed.
+- **How often cash is read again** (the chat decides, `factsNeeded` / `cashStaleDays` in
+  `lib/chatGainersFacts.ts`; this program and the server job only work through the list they are given):
+  a saved figure of **$0**, or **under 6 months of cash left** (and not cash flow positive), is listed
+  again once it is more than **1 day** old; every other figure once it is more than **7 days** old (it
+  was 30 days for all of them, so a company that had just raised money kept showing $0). The age is
+  counted from `cash_checked_at`, which every saved read stamps even when nothing changed, so a figure
+  that stays $0 is read once a day at most. Only tickers on today's list are ever read: nothing sweeps
+  the saved ones.
 - The 331 countries in `company-countries.json` were loaded into the chat when the table shipped.
 - #466: the same page's header also gives the **Float** column ("Float & OS:0.55M / 16.46M": the first
   figure), posted with the facts as `floatShares` (null when the page shows none). The program asks
