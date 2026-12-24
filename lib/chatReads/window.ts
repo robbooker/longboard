@@ -61,18 +61,25 @@ export async function readRoomWindow(
     if (!result.data) throw new ChatWindowError("anchor_not_found", 404);
     const anchor = result.data as unknown as PublicChatMessage,
       seq = anchor.unread_seq!;
-    const left = await rows(
-      query()
-        .lt("unread_seq", seq)
-        .order("unread_seq", { ascending: false })
-        .limit(Math.floor(limit / 2)),
-    );
-    const right = await rows(
-      query()
-        .gt("unread_seq", seq)
-        .order("unread_seq", { ascending: true })
-        .limit(limit - left.length - 1),
-    );
+    // Both sides depend only on the anchor, so they load together. The newer side has room for
+    // what the older side leaves of the page (`limit - left.length - 1`); read alone it could not
+    // know that yet, so it reads the most it could need and keeps that many: the same first rows
+    // the narrower read returns.
+    const [left, newer] = await Promise.all([
+      rows(
+        query()
+          .lt("unread_seq", seq)
+          .order("unread_seq", { ascending: false })
+          .limit(Math.floor(limit / 2)),
+      ),
+      rows(
+        query()
+          .gt("unread_seq", seq)
+          .order("unread_seq", { ascending: true })
+          .limit(limit - 1),
+      ),
+    ]);
+    const right = newer.slice(0, limit - left.length - 1);
     messages = [...left.reverse(), anchor, ...right];
   } else {
     let q = query()
@@ -90,11 +97,12 @@ export async function readRoomWindow(
   const retained = window.range?.split(",").map(Number);
   const first = messages[0]?.unread_seq ?? retained?.[0],
     last = messages.at(-1)?.unread_seq ?? retained?.[1];
-  const hasMore = first
-    ? !!(await rows(query("id,unread_seq").lt("unread_seq", first).limit(1))).length
-    : false;
-  const hasNewer = last
-    ? !!(await rows(query("id,unread_seq").gt("unread_seq", last).limit(1))).length
-    : false;
+  // Neither end's check depends on the other, so they run together.
+  const [older, later] = await Promise.all([
+    first ? rows(query("id,unread_seq").lt("unread_seq", first).limit(1)) : [],
+    last ? rows(query("id,unread_seq").gt("unread_seq", last).limit(1)) : [],
+  ]);
+  const hasMore = !!older.length,
+    hasNewer = !!later.length;
   return { messages, hasMore, hasNewer, range: first && last ? `${first},${last}` : null };
 }
