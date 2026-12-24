@@ -5,7 +5,6 @@
 import {
   UNRESOLVED_POLL_DURATION_MS,
   formatOrderOutcomeMessage,
-  isKnownWorkingOrderStatus,
   isValidOrderPrice,
   parseIntegerInput,
   parsePositiveNumberInput,
@@ -96,7 +95,7 @@ export function alertOrderValue(shares: string, limitPrice: string): number | nu
   return Number((quantity * price).toFixed(4));
 }
 
-export type AlertOrderState = "accepted" | "partial" | "filled" | "rejected" | "canceled" | "expired" | "done" | "pending_cancel" | "other";
+export type AlertOrderState = "accepted" | "pending_new" | "partial" | "filled" | "rejected" | "canceled" | "expired" | "done" | "pending_cancel" | "other";
 
 export type AlertOrderStatusView = {
   state: AlertOrderState;
@@ -111,41 +110,61 @@ export type AlertOrderStatusView = {
 
 const statusKey = (status: string) => status.toLowerCase().replace(/[^a-z]/g, "");
 
+// TradeZero's status words, however it spells them, grouped the way the desk reads them
+// (formatOrderOutcomeMessage for a ticket's result, the Orders table's "Working", "Pending",
+// "Partially filled", "Pending cancel"). A word in none of these groups is shown as TradeZero sent it.
+const PARTIAL_KEYS = new Set(["partiallyfilled", "partialfill", "partialfilled", "partiallyfill", "partial", "partfilled", "partfill"]);
+const PENDING_NEW_KEYS = new Set(["pendingnew", "pending"]);
+const ACCEPTED_KEYS = new Set(["new", "accepted", "open", "working"]);
+const CANCELED_KEYS = new Set(["canceled", "cancelled"]);
+const DONE_KEYS = new Set(["doneforday", "done"]);
+
+const sharesOf = (order: TradeZeroOrderResult): string =>
+  order.executed !== null && order.executed > 0 && order.orderQuantity !== null && order.orderQuantity > 0
+    ? ` (${order.executed.toLocaleString("en-US")} of ${order.orderQuantity.toLocaleString("en-US")} shares)`
+    : "";
+
 /**
- * What the ticket says about an order, from the order TradeZero returned. Accepted is never called
- * filled: only TradeZero's "Filled" is. A status word this code does not know is shown as TradeZero
- * sent it, never as "working".
+ * What the ticket says about an order, from the order TradeZero returned. The words are the desk's
+ * own (formatOrderOutcomeMessage). Only TradeZero's "Filled" reads as filled; an order with shares
+ * already executed never reads "not filled yet", whatever its status word; a pending order is not
+ * called accepted; and a status word this code does not know is shown as TradeZero sent it.
  */
 export function alertOrderStatus(order: TradeZeroOrderResult): AlertOrderStatusView {
   const key = statusKey(order.orderStatus);
-  const outcome = formatOrderOutcomeMessage(order);
   const base = { tradeZeroStatus: order.orderStatus };
-  if (key === "rejected") return { ...base, state: "rejected", tone: "rejected", headline: outcome.headline, final: true };
-  if (key === "filled") return { ...base, state: "filled", tone: "ok", headline: outcome.headline, final: true };
-  if (key === "partiallyfilled") {
-    const of =
-      order.executed !== null && order.orderQuantity !== null && order.orderQuantity > 0
-        ? ` (${order.executed.toLocaleString("en-US")} of ${order.orderQuantity.toLocaleString("en-US")} shares)`
-        : "";
+  const desk = (status: string) => formatOrderOutcomeMessage({ ...order, orderStatus: status }).headline;
+  const someFilled = order.executed !== null && order.executed > 0;
+  if (key === "rejected") return { ...base, state: "rejected", tone: "rejected", headline: desk("Rejected"), final: true };
+  if (key === "filled") return { ...base, state: "filled", tone: "ok", headline: desk("Filled"), final: true };
+  if (CANCELED_KEYS.has(key)) {
+    return { ...base, state: "canceled", tone: "ok", headline: someFilled ? `Canceled, partly filled${sharesOf(order)}` : desk("Canceled"), final: true };
+  }
+  if (key === "expired") return { ...base, state: "expired", tone: "ok", headline: someFilled ? `Expired, partly filled${sharesOf(order)}` : desk("Expired"), final: true };
+  if (DONE_KEYS.has(key)) return { ...base, state: "done", tone: "ok", headline: someFilled ? `Done for day, partly filled${sharesOf(order)}` : desk("DoneForDay"), final: true };
+  if (key === "pendingcancel") return { ...base, state: "pending_cancel", tone: "pending", headline: `${desk("PendingCancel")}${someFilled ? `, partly filled${sharesOf(order)}` : ""}`, final: false };
+  // A partial fill by TradeZero's word, or by its numbers on an order it still calls open.
+  if (PARTIAL_KEYS.has(key) || (someFilled && (ACCEPTED_KEYS.has(key) || PENDING_NEW_KEYS.has(key)))) {
     const done = order.leavesQuantity !== null && order.leavesQuantity <= 0;
-    return { ...base, state: "partial", tone: "ok", headline: `${outcome.headline}${of}`, final: done };
+    return { ...base, state: "partial", tone: "ok", headline: `${desk("PartiallyFilled")}${sharesOf(order)}`, final: done };
   }
-  if (key === "canceled" || key === "cancelled") return { ...base, state: "canceled", tone: "ok", headline: outcome.headline, final: true };
-  if (key === "expired") return { ...base, state: "expired", tone: "ok", headline: outcome.headline, final: true };
-  if (key === "doneforday") return { ...base, state: "done", tone: "ok", headline: outcome.headline, final: true };
-  if (key === "pendingcancel") return { ...base, state: "pending_cancel", tone: "pending", headline: outcome.headline, final: false };
-  if (isKnownWorkingOrderStatus(order.orderStatus)) {
-    return { ...base, state: "accepted", tone: "ok", headline: "Accepted by TradeZero. Working, not filled yet.", final: false };
-  }
-  return { ...base, state: "other", tone: "pending", headline: `TradeZero status: ${order.orderStatus}`, final: false };
+  if (PENDING_NEW_KEYS.has(key)) return { ...base, state: "pending_new", tone: "pending", headline: "Pending at TradeZero. Not filled yet.", final: false };
+  if (ACCEPTED_KEYS.has(key)) return { ...base, state: "accepted", tone: "ok", headline: "Accepted by TradeZero. Working, not filled yet.", final: false };
+  const word = order.orderStatus.trim();
+  return { ...base, state: "other", tone: "pending", headline: word ? `Status from TradeZero: ${word}${someFilled ? sharesOf(order) : ""}` : "TradeZero sent no status for this order.", final: false };
 }
+
+/** Shown when the server refuses a new order because an EARLIER one is still unconfirmed. Nothing was sent. */
+export const ALERT_TRADE_EARLIER_UNCONFIRMED_MESSAGE = "An earlier order has not been confirmed yet. Check the Trading Desk.";
 
 export type AlertPlaceOutcome =
   /** TradeZero answered: show its status. */
   | { kind: "status"; clientOrderId: string; status: AlertOrderStatusView }
   /** The server refused before anything was sent: show its reason. */
   | { kind: "not_sent"; message: string; reconnect: boolean }
-  /** Unknown result. Show the check-the-desk message; never send again. */
+  /** The server refused because an earlier order is still unconfirmed. This one was not sent. */
+  | { kind: "earlier_unconfirmed"; message: string; earlierOrderId: string | null }
+  /** This order's result is unknown. Show the check-the-desk message; never send again. */
   | { kind: "unconfirmed"; message: string };
 
 /**
@@ -155,8 +174,10 @@ export type AlertPlaceOutcome =
 export function alertPlaceOutcome(classified: PlaceOrderClassification, body: unknown): AlertPlaceOutcome {
   if (classified.kind === "unresolved") return { kind: "unconfirmed", message: ALERT_TRADE_UNCONFIRMED_MESSAGE };
   if (classified.kind === "not_sent") {
-    // The server is still holding an earlier order it could not confirm: the same message, no resend.
-    if (classified.error === "unconfirmed_order") return { kind: "unconfirmed", message: ALERT_TRADE_UNCONFIRMED_MESSAGE };
+    // The server is still holding an EARLIER order it could not confirm. This order was not sent.
+    if (classified.error === "unconfirmed_order") {
+      return { kind: "earlier_unconfirmed", message: ALERT_TRADE_EARLIER_UNCONFIRMED_MESSAGE, earlierOrderId: classified.unconfirmedOrder?.id ?? null };
+    }
     return {
       kind: "not_sent",
       message: classified.message,
