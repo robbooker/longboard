@@ -17,7 +17,11 @@ const browser=await puppeteer.launch({executablePath:process.env.CHROMIUM_PATH||
 const errors=[];
 const address=p=>p.evaluate(()=>location.pathname+location.search);
 const waitAddress=(p,want)=>p.waitForFunction(w=>location.pathname+location.search===w,{timeout:30000},want).catch(async()=>{throw Error(`address is ${await address(p)}, wanted ${want}`);});
-const waitTitle=(p,want)=>p.waitForFunction(w=>document.title===w,{timeout:30000},want).catch(async()=>{throw Error(`title is ${await p.title()}, wanted ${want}`);});
+// #669: the tab's title starts with what is waiting for the member. In this fixture Alice has exactly two things
+// waiting, and nothing in this test reads either: one unread DM (the Unread DMs button says 1) and one unread post
+// that tags her by name (Bob's "@Alice please check SOCIAL" in Social). So every title here starts with "(2) ".
+const WAITING='(2) ';
+const waitTitle=(p,want)=>p.waitForFunction(w=>document.title===w,{timeout:30000},WAITING+want).catch(async()=>{throw Error(`title is ${await p.title()}, wanted ${WAITING+want}`);});
 // A page row of the sidebar, shown as the page on screen.
 const PAGES=[
  {name:'news-feed',row:'a[data-chat-news-feed]',title:'BOOKER · News Feed'},
