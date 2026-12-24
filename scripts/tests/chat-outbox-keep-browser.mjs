@@ -35,9 +35,12 @@ try{
  const ready=async()=>{await page.waitForSelector(composer);await page.waitForFunction(c=>Object.keys(document.querySelector(c)).some(k=>k.startsWith('__reactProps')),{},composer);};
  const login=async email=>{await page.goto(`${base}/login?next=%2Fchat`);await page.waitForSelector('#li-email');/* a signed-out chat may be on its own way here */await page.reload({waitUntil:'networkidle0'});for(const [field,value] of [['#li-email',email],['#li-password','demo-only']]){await page.click(field,{clickCount:3});await page.keyboard.press('Backspace');await page.type(field,value);}/* the form remembers the last email */await page.click('button[type="submit"]');await ready();};
  // The session ends without the app's own Sign out (which clears that member's outbox on purpose).
- const sessionEnds=async()=>{await page.deleteCookie(...await page.cookies());await page.evaluate(()=>{for(const k of Object.keys(localStorage))if(k.startsWith('sb-'))localStorage.removeItem(k);});
-  // Leave the chat first, so its own move to the sign-in page cannot cut across the next one.
-  await page.goto('about:blank').catch(()=>{});await page.waitForFunction(()=>location.href==='about:blank');};
+ // The chat is left first, for a plain file of this site that runs none of the app's code, and only then
+ // do the cookies and the saved sign-in go. Ended under the open chat, the session's loss made the chat
+ // start its own move to the sign-in page (after its next 401) at a moment nobody chose; when that move
+ // was under way as the test left the page, Puppeteer's goto never came back and the run timed out.
+ const sessionEnds=async()=>{await page.goto(`${base}/chat-icon-192.png`);await page.waitForFunction(()=>location.pathname==='/chat-icon-192.png');
+  await page.deleteCookie(...await page.cookies());await page.evaluate(()=>{for(const k of Object.keys(localStorage))if(k.startsWith('sb-'))localStorage.removeItem(k);});};
  await login('alice@example.test');
  await page.setRequestInterception(true);
  page.on('request',async r=>{let body=null;try{body=JSON.parse(r.postData()||'null');}catch{}

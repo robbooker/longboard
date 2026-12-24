@@ -463,9 +463,12 @@ try{
 
  // 9. The tab hidden and shown again: one catch-up instead of re-reading every reader.
  await sleep(1000);t=Date.now();
- const [shownAt]=await Promise.all([hideAndShow(alice,1500),hideAndShow(mallory,1500)]);
+ // Each window's reads count from the moment that window was shown again. The two are hidden and shown
+ // side by side, and on a slow runner Mallory's tab can be back a little before Alice's: counted from
+ // Alice's moment, the re-reads Mallory's window made at once were left out and it seemed to make none.
+ const [shownAt,malloryShownAt]=await Promise.all([hideAndShow(alice,1500),hideAndShow(mallory,1500)]);
  await sleep(2500*SCALE);
- visible={alice:{events:events('alice',shownAt).length,room:roomReads('alice',shownAt).length,step3:step3Reads('alice',shownAt)},mallory:{room:roomReads('mallory',shownAt).length,step3:step3Reads('mallory',shownAt)}};
+ visible={alice:{events:events('alice',shownAt).length,room:roomReads('alice',shownAt).length,step3:step3Reads('alice',shownAt)},mallory:{room:roomReads('mallory',malloryShownAt).length,step3:step3Reads('mallory',malloryShownAt)}};
  assert.equal(visible.alice.events,1,'one catch-up when the tab is back');
  assert.equal(visible.alice.room,0,'and no reader re-read');
  assert.ok(visible.mallory.room>=3,'the kill-switch window re-reads history, thread, counts and pins');

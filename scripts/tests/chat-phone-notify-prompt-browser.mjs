@@ -78,6 +78,11 @@ try {
     await shot(page, `room-list-${theme}-after`);
 
     // 2. A conversation: the icon sits before info, and the title stays centered.
+    // The list is still filling in when it first shows: the Calendar of Events row comes with the
+    // member's pages (read after the list is drawn) and pushes every row under it down by one. A tap
+    // aimed before that lands on the row above, the LB Boardroom heading, and folds the group. Wait
+    // for the pages (the Pages heading is drawn only once they are in) before aiming.
+    await page.waitForFunction((n) => !!document.querySelector(`${n} div[data-sidebar-group="pages"]`)?.checkVisibility(), { timeout: 30000 }, nav);
     await tapVisible(page, `${nav} a[href="/chat?room=main"]`);
     // The list slides away (visibility: hidden) once the conversation is on screen.
     await page.waitForFunction((n) => { const s = document.querySelector('section[aria-label="Rob Booker Chat"]'); return s && !s.inert && getComputedStyle(s).visibility === 'visible' && getComputedStyle(document.querySelector(n)).visibility === 'hidden'; }, { timeout: 15000, polling: 250 }, nav);

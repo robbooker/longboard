@@ -1,5 +1,5 @@
 // #332 LB-FAQ on a computer and a phone, against the shared fixture. Bob is a member, Alice an admin.
-// - FAQ sits directly under What's New?, opens as a page, and has both starter topics with iPhone
+// - FAQ sits under What's New? and the Calendar of Events (#644), opens as a page, and has both starter topics with iPhone
 //   and Android steps. Search finds items and returns nothing from rooms or messages.
 // - Bob has no way to change the FAQ (no buttons, and the server refuses). Alice adds, edits and
 //   deletes, and Bob sees the result.
@@ -45,9 +45,13 @@ async function open(email, viewport = computer, composer = 'textarea[aria-label=
   return { context, page, errors };
 }
 // On a phone the room list is the home screen.
+// The list is whole only once the member's pages are in: the Calendar of Events row comes with them
+// (read after the list is drawn) and lands between What's New? and FAQ, moving FAQ down a row. The
+// Pages heading is drawn only then, so it is the sign to wait for before reading the order.
+const pagesIn = 'div[data-sidebar-group="pages"]';
 async function showList(page) {
   await page.goto(`${base}/chat`);
-  await page.waitForFunction((row) => [...document.querySelectorAll(row)].some((e) => e.checkVisibility()), { timeout: 60000 }, row);
+  await page.waitForFunction((row, nav, pagesIn) => [...document.querySelectorAll(row)].some((e) => e.checkVisibility() && e.closest(nav)?.querySelector(pagesIn)), { timeout: 60000 }, row, nav, pagesIn);
 }
 const order = (page) => page.evaluate((nav) => {
   const list = [...document.querySelectorAll(nav)].find((e) => e.checkVisibility());
@@ -57,8 +61,10 @@ const order = (page) => page.evaluate((nav) => {
 // room selection can still close a page opened in that moment, so a slow machine may need a second tap.
 // A phone's list draws its top bar in that same moment, which moves every row down: a tap aimed
 // before it landed on What's New? above (CI 41447382511), so wait for the bar too.
+// The Calendar of Events row does the same to FAQ when the member's pages land (see pagesIn): a tap
+// aimed before that opened the Calendar of Events instead (CI 51602353053), so wait for the pages too.
 async function openFaq(page) {
-  await page.waitForFunction((row, nav, touch) => [...document.querySelectorAll(row)].some((e) => e.checkVisibility() && Object.keys(e).some((k) => k.startsWith('__reactProps$') && typeof e[k]?.onClick === 'function') && (!touch || e.closest(nav)?.querySelector('h1'))), { timeout: 60000 }, row, nav, !!page.viewport()?.hasTouch);
+  await page.waitForFunction((row, nav, touch, pagesIn) => [...document.querySelectorAll(row)].some((e) => e.checkVisibility() && Object.keys(e).some((k) => k.startsWith('__reactProps$') && typeof e[k]?.onClick === 'function') && (!touch || e.closest(nav)?.querySelector('h1')) && e.closest(nav)?.querySelector(pagesIn)), { timeout: 60000 }, row, nav, !!page.viewport()?.hasTouch, pagesIn);
   for (let attempt = 1; ; attempt++) {
     const handle = await page.evaluateHandle((row) => [...document.querySelectorAll(row)].find((e) => e.checkVisibility()), row);
     await (page.viewport()?.hasTouch ? handle.tap() : handle.click());
@@ -82,7 +88,7 @@ try {
     await showList(page);
     const rows = await order(page);
     const at = rows.findIndex((r) => r.startsWith("What's New"));
-    assert.equal(rows[at + 1], 'FAQ', `FAQ directly under What's New?: ${rows.join(' | ')}`);
+    assert.deepEqual(rows.slice(at + 1, at + 3), ['Calendar of Events', 'FAQ'], `the Calendar of Events, then FAQ, directly under What's New?: ${rows.join(' | ')}`);
     assert(!rows.includes('Admins'), `no Admins row for a member: ${rows.join(' | ')}`);
     await shot(page, 'member-desktop-sidebar');
     await openFaq(page);
@@ -170,7 +176,7 @@ try {
     const { context, page, errors } = await open('bob@example.test', phone);
     await showList(page);
     const rows = await order(page);
-    assert.equal(rows[rows.findIndex((r) => r.startsWith("What's New")) + 1], 'FAQ', rows.join(' | '));
+    assert.deepEqual(rows.slice(rows.findIndex((r) => r.startsWith("What's New")) + 1).slice(0, 2), ['Calendar of Events', 'FAQ'], rows.join(' | '));
     assert(!rows.includes('Admins'));
     await shot(page, 'member-phone-sidebar');
     await openFaq(page);
@@ -192,7 +198,7 @@ try {
     const { context, page, errors } = await open('alice@example.test');
     await showList(page);
     const rows = await order(page);
-    assert.equal(rows[rows.findIndex((r) => r.startsWith("What's New")) + 1], 'FAQ', rows.join(' | '));
+    assert.deepEqual(rows.slice(rows.findIndex((r) => r.startsWith("What's New")) + 1).slice(0, 2), ['Calendar of Events', 'FAQ'], rows.join(' | '));
     assert(rows.includes('Admins'), rows.join(' | '));
     await shot(page, 'admin-desktop-sidebar');
     // The suggestion is in the Admins room, naming Bob.
