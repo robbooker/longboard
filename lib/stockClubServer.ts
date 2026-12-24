@@ -51,6 +51,10 @@ export type ClubFactsRow = {
   country_checked_at: string | null;
   inst_own_pct: number | string | null;
   inst_own_checked_at: string | null;
+  /** The saved cash figure: how soon it is read again depends on it (cashStaleDays). */
+  cash_usd?: number | string | null;
+  cash_months_left?: number | string | null;
+  cash_flow_positive?: boolean | null;
   cash_checked_at: string | null;
   not_found: boolean;
   checked_at: string | null;
@@ -114,7 +118,7 @@ export async function readFacts(db: SupabaseClient, tickers: string[]): Promise<
   if (!tickers.length) return new Map();
   const { data, error } = await db
     .from("chat_gainers_facts")
-    .select("ticker, country, country_checked_at, inst_own_pct, inst_own_checked_at, cash_checked_at, not_found, checked_at")
+    .select("ticker, country, country_checked_at, inst_own_pct, inst_own_checked_at, cash_usd, cash_months_left, cash_flow_positive, cash_checked_at, not_found, checked_at")
     .in("ticker", tickers);
   if (error) throw new Error("facts_unavailable");
   return new Map(((data ?? []) as ClubFactsRow[]).map((row) => [row.ticker, row]));
@@ -354,9 +358,9 @@ export async function clubLookupNeeds(
           alerts: 0,
           country: row?.country ?? null,
           country_checked_at: row?.country_checked_at ?? null,
-          cash_usd: null,
-          cash_months_left: null,
-          cash_flow_positive: false,
+          cash_usd: row?.cash_usd ?? null,
+          cash_months_left: row?.cash_months_left ?? null,
+          cash_flow_positive: !!row?.cash_flow_positive,
           cash_checked_at: row?.cash_checked_at ?? null,
           inst_own_pct: row?.inst_own_pct ?? null,
           inst_own_checked_at: row?.inst_own_checked_at ?? null,

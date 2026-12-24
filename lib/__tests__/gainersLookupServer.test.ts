@@ -223,6 +223,14 @@ describe("company facts from the DilutionTracker API (#664)", () => {
     expect(w.to("api.dilutiontracker.com").filter((call) => call.url.includes("/company/profile/"))).toHaveLength(2);
     expect(`${w.lines.join("\n")}${JSON.stringify([...w.store.rows.values()])}`).not.toContain(DT_KEY);
   });
+  it("a ticker listed again for stale cash but already done today is skipped: one read a day at most", async () => {
+    const w = world({ needs: ["JUNS", "NEXT"] });
+    w.lists.needs[0].fields = ["cash"];
+    await w.store.saveWork(DAY, "facts", "JUNS", { tries: 1, nextTryAt: null, lastTriedAt: OPEN - 3 * 3_600_000, done: true });
+    expect(await w.run()).toMatchObject({ ran: true, facts: 1 });
+    expect(w.saved.facts.map((f) => f.ticker)).toEqual(["NEXT"]);
+    expect(w.to("api.dilutiontracker.com").some((call) => call.url.endsWith("/JUNS"))).toBe(false);
+  });
   it("a failed try waits 5, 10, 20 minutes, then the ticker is left until tomorrow (the page's fallback)", async () => {
     const w = world({ needs: ["ODDS"] });
     w.dt.ODDS = 418; // an answer that isn't a pause
