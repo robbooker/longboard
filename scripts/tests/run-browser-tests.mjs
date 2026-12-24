@@ -3,7 +3,9 @@
 // a Next dev server pointed at it, then the test. Used by the "Chat browser tests" workflow.
 //
 //   node scripts/tests/run-browser-tests.mjs [options] [test names...]
-//     --shard i/N      run only shard i of N (1-based), balanced by each test's weight
+//     --shard i/N      run only shard i of N (1-based), balanced by each test's weight. On GitHub a shard
+//                      that has finished its own tests also takes over tests a slower shard has not
+//                      started (browser-queue.mjs); anywhere else it runs its own list and stops.
 //     --offset N       shift every app/fixture port by N, so a run can sit beside another (local use)
 //     --out DIR        logs and results.json (default /tmp/chat-browser-tests)
 //     --retries N      re-run a failed test up to N times on a fresh fixture (default 0)
@@ -23,6 +25,8 @@ import { connect, createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { PRESETS, TESTS } from './browser-manifest.mjs';
 import { checkOnly, chooseTests, shardLoads } from './browser-plan.mjs';
+import { artifactStore } from './browser-artifacts.mjs';
+import { takeTests } from './browser-queue.mjs';
 import { offsetToEastern } from './test-clock.mjs';
 
 const root = resolve(new URL('../..', import.meta.url).pathname);
@@ -39,6 +43,12 @@ const event = opt('--event', process.env.GITHUB_EVENT_NAME ?? '');
 const serve = flag('--serve');
 const only = new Set(args.map(a => a.replace(/-browser\.mjs$/, '').replace(/^(?!chat-)/, 'chat-')));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// #666: the job's artifact credentials (.github/actions/artifact-access), for the marks the shards
+// leave each other. Read once here and taken out of the environment, so that they are not passed on
+// to every fixture, dev server, test and browser started below, nor printed by one that logs its
+// environment. That is tidiness, not a barrier: code running in this job could reach them anyway.
+const store = shard[1] > 1 && !only.size && !listOnly && !serve ? artifactStore() : null;
+delete process.env.ACTIONS_RUNTIME_TOKEN; delete process.env.ACTIONS_RESULTS_URL;
 const src = f => readFileSync(join(dir, f), 'utf8');
 
 // The shortscout membership-export handler lives in a sibling repo; CI uses the vendored copy.
@@ -70,7 +80,6 @@ const all = TESTS.map(t => t.retired ? t : plan(t)).map(t => ({ ...t, weight: WE
 // the test was named; then longest-first onto the lightest shard.
 const { selected, held, runnable } = chooseTests(all, { event, named: only });
 const loads = shardLoads(runnable, shard[1]);
-const mine = loads[shard[0] - 1].tests.sort((a, b) => a.name.localeCompare(b.name));
 
 if (listOnly) {
   for (const [i, l] of loads.entries()) console.log(`shard ${i + 1}/${shard[1]} (~${l.total}s): ${l.tests.map(t => t.name).join(' ')}`);
@@ -318,9 +327,16 @@ const cleanup = () => { for (const f of temp) rmSync(f, { force: true }); };
 const abort = async () => { for (const c of [...children]) await stop(c); cleanup(); process.exit(130); };
 process.on('SIGINT', abort); process.on('SIGTERM', abort);
 
+// Which processor this runner has, for the record (results.json): hosted runners differ in speed by
+// half again, and a shard that took long is easier to read with it.
+const machine = (cpu => ({ cpu: cpu.match(/model name\s*:\s*(.*)/)?.[1] ?? null, cores: (cpu.match(/^processor/gm) ?? []).length }))((() => { try { return readFileSync('/proc/cpuinfo', 'utf8'); } catch { return ''; } })());
 const results = [];
-console.log(`shard ${shard.join('/')}: ${mine.length} tests${offset ? `, ports +${offset}` : ''}; logs in ${out}`);
-for (const t of mine) {
+const byName = new Map(runnable.map(t => [t.name, t]));
+const status = {};
+const attemptOfRun = Number(process.env.GITHUB_RUN_ATTEMPT) || 1;
+console.log(`shard ${shard.join('/')}: ${loads[shard[0] - 1].tests.length} tests of its own${offset ? `, ports +${offset}` : ''}; logs in ${out}; ${store ? 'taking over free tests when done' : 'the fixed plan'}; runner: ${machine.cpu}`);
+for await (const { name, kind } of takeTests({ store, loads, shard: shard[0], attempt: attemptOfRun, sleep, say: text => { if (store || process.env.GITHUB_ACTIONS) console.log(`  [shared] ${text}`); }, status })) {
+  const t = byName.get(name);
   const started = Date.now();
   let r, base, attempt = 0;
   const failures = [];
@@ -343,20 +359,23 @@ for (const t of mine) {
   const status = passed ? (attempt ? 'flaky' : 'pass') : t.quarantine ? 'quarantined-fail' : 'fail';
   const seconds = Math.round((Date.now() - started) / 1000);
   // `setup`: the part of `seconds` (last try) spent starting the fixture and the dev server and compiling the routes.
-  results.push({ name: t.name, status, exit: r.code, error: r.error, seconds, ...(r.setup ? { setup: Math.round(r.setup / 1000) } : {}), ...(r.parts ? { setupParts: r.parts } : {}), quarantine: t.quarantine, ...(failures.length ? { failures } : {}) });
-  console.log(`${status.padEnd(16)} ${t.name} (${seconds}s)${r.error ? ` ${r.error}` : ''}`);
+  results.push({ name: t.name, kind, status, exit: r.code, error: r.error, seconds, ...(r.setup ? { setup: Math.round(r.setup / 1000) } : {}), ...(r.parts ? { setupParts: r.parts } : {}), quarantine: t.quarantine, ...(failures.length ? { failures } : {}) });
+  console.log(`${status.padEnd(16)} ${t.name} (${seconds}s)${kind === 'take' ? ' taken over' : kind === 'again' ? ' again' : ''}${r.error ? ` ${r.error}` : ''}`);
   if (!passed) {
     console.log(`::group::${t.name} logs\n--- test\n${headTail(`${base}.test.log`)}\n--- fixture\n${tail(`${base}.fixture.log`, 15)}\n--- next dev\n${tail(`${base}.dev.log`, 25)}\n::endgroup::`);
   }
 }
 cleanup();
 const retired = selected.filter(t => t.retired).map(t => ({ name: t.name, status: 'retired', reason: t.retired }));
-writeFileSync(join(out, 'results.json'), JSON.stringify({ shard, results, retired: shard[0] === 1 ? retired : [] }, null, 1));
+// Which run these results are of (#666): the gate (browser-gate.mjs) counts them only for that run.
+const of = { runId: process.env.GITHUB_RUN_ID ?? null, runAttempt: attemptOfRun, sha: process.env.GITHUB_SHA ?? null, event, ...(status.fixed ? { fixed: status.fixed } : {}), runner: machine };
+writeFileSync(join(out, 'results.json'), JSON.stringify({ shard, ...of, results, retired: shard[0] === 1 ? retired : [] }, null, 1));
+if (status.fixed && process.env.GITHUB_ACTIONS && shard[1] > 1) console.log(`::warning title=Chat browser tests, shard ${shard[0]}: the fixed plan::${status.fixed}. The shard ran its own tests and took none over.`);
 const failed = results.filter(r => r.status === 'fail');
-const took = results.reduce((a, r) => a + r.seconds, 0), planned = Math.round(loads[shard[0] - 1].total), mean = Math.round(loads.reduce((a, l) => a + l.total, 0) / loads.length);
+const took = results.reduce((a, r) => a + r.seconds, 0), planned = Math.round(results.reduce((a, r) => a + byName.get(r.name).weight, 0)), mean = Math.round(loads.reduce((a, l) => a + l.total, 0) / loads.length);
 // Planned against real: when these drift apart on every shard, run update-browser-weights.mjs.
-const lines = [`### Chat browser tests, shard ${shard.join('/')}`, '', `Tests took ${took}s (${results.reduce((a, r) => a + (r.setup ?? 0), 0)}s of it starting servers); planned ${planned}s, the average shard ${mean}s.`, '', '| Test | Result | Time |', '|---|---|---|',
-  ...results.map(r => `| ${r.name} | ${r.status}${r.quarantine ? ` (quarantined: ${r.quarantine})` : ''} | ${r.seconds}s |`),
+const lines = [`### Chat browser tests, shard ${shard.join('/')}`, '', `Tests took ${took}s (${results.reduce((a, r) => a + (r.setup ?? 0), 0)}s of it starting servers); the same tests are planned at ${planned}s, the average shard at ${mean}s. Runner: ${machine.cpu}.${status.fixed ? ` On the fixed plan: ${status.fixed}.` : ''}`, '', '| Test | Result | Time |', '|---|---|---|',
+  ...results.map(r => `| ${r.name}${r.kind === 'take' ? ' (taken over)' : ''} | ${r.status}${r.quarantine ? ` (quarantined: ${r.quarantine})` : ''} | ${r.seconds}s |`),
   ...(shard[0] === 1 ? retired.map(r => `| ${r.name} | retired: ${r.reason} | |`) : []), ''];
 // #461: every failed attempt (a flake's first try, or both tries of a failure) with its first error
 // line; results.json in the logs artifact has the same as `failures`.

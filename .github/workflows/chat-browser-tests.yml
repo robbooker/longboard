@@ -29,6 +29,9 @@ jobs:
     name: Chat browser tests (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    outputs:
+      # For the gate: how many shards there are (the matrix below), so it need not take the results' word for it.
+      total: ${{ strategy.job-total }}
     strategy:
       fail-fast: false
       matrix:
@@ -47,6 +50,21 @@ jobs:
         # to 1.6 times their plan by the runner each got, and a test that draws with WebGL
         # (chat-gainer-balloons) can double on a slow one. Shorter tests would not help; less work
         # in all, or handing a slow runner's tests to a free one, would.
+        # #666, third cut: the shards share their work (scripts/tests/browser-queue.mjs). Each shard
+        # still owns the list the plan gives it, and marks each test as it starts it (a small artifact
+        # on the run); a shard that has finished takes over tests nobody has started, longest first.
+        # Shards now end within half a minute of each other, where the slowest used to end 3.4 to 5.6
+        # minutes after the first. Measured on a pull request's plan: 7.7 and 8.1 minutes in two runs
+        # (it was 9.0 to 11.7 in six, median 10.0) for the same work (235 to 247 minutes); a third took
+        # 12.6 because one test timed out and passed on its retry, which no sharing shortens.
+        # Tried and taken out again: sending the longest tests to the runners that measured fast.
+        # Four runs with it took 7.9 to 8.1 minutes: no better, and its thresholds were one day's machines.
+        # What the sharing costs: about 13 s a shard goes to the marks, and the gate takes about 5 s
+        # longer (it downloads 36 small results).
+        # The gate (the last job) reads the results every shard hands in and wants a pass for every
+        # planned test: "every shard passed" alone no longer says that every test ran.
+        # Without the artifact store (no credentials, or it does not answer) a shard runs its own
+        # list, as before this cut, and says so in a warning.
         # The account runs 40 jobs at once: 36 leaves room for this pull request's other checks,
         # and a second push waits either way. Fewer shards would let two pull requests run at once
         # at the price of each taking longer (about 250 minutes of work over the count, plus a quarter).
@@ -104,8 +122,17 @@ jobs:
           path: .next/cache
           key: next-dev-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
           restore-keys: next-dev-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+      - name: Let the shards share their work
+        # #666: hands the next step this job's artifact credentials (see the action's own notes).
+        id: artifacts
+        uses: ./.github/actions/artifact-access
       - name: Browser tests
-        run: node scripts/tests/run-browser-tests.mjs --shard ${{ matrix.shard }}/${{ strategy.job-total }} --event "${{ inputs.plan || github.event_name }}" --retries 1 --out "$RUNNER_TEMP/browser-tests"
+        env:
+          ACTIONS_RUNTIME_TOKEN: ${{ steps.artifacts.outputs.token }}
+          ACTIONS_RESULTS_URL: ${{ steps.artifacts.outputs.url }}
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          PLAN_EVENT: ${{ inputs.plan || github.event_name }}
+        run: node scripts/tests/run-browser-tests.mjs --shard "$SHARD" --event "$PLAN_EVENT" --retries 1 --out "$RUNNER_TEMP/browser-tests"
       - name: Save the Next dev compile cache
         # One shard saves it: every shard used to pack the same 350 MB and all but one were refused.
         if: matrix.shard == 1 && steps.nextcache.outputs.cache-hit != 'true'
@@ -113,6 +140,15 @@ jobs:
         with:
           path: .next/cache
           key: ${{ steps.nextcache.outputs.cache-primary-key }}
+      - name: Hand in the results
+        # What the gate reads. Without it the job fails: a shard with no results is not a pass.
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: browser-test-results-${{ matrix.shard }}
+          path: ${{ runner.temp }}/browser-tests/results.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Keep logs and failure screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -125,6 +161,25 @@ jobs:
     needs: shard
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Every shard passed
-        run: test "${{ needs.shard.result }}" = success
+      # #666: the shards share their work, so the gate no longer takes "every shard passed" for "every
+      # test passed". It reads the results the shards handed in and wants, for this run and commit, a
+      # recorded pass for every test in the manifest's plan and no recorded failure
+      # (scripts/tests/browser-queue.mjs, gateDecision). A missing or failed download leaves results
+      # out, which is a failure too.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/tests
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: browser-test-results-*
+          path: ${{ runner.temp }}/results
+      - name: Every planned test passed
+        if: always()
+        env:
+          SHARDS: ${{ needs.shard.outputs.total }}
+          PLAN_EVENT: ${{ inputs.plan || github.event_name }}
+          SHARDS_RESULT: ${{ needs.shard.result }}
+        run: node scripts/tests/browser-gate.mjs --results "$RUNNER_TEMP/results" --shards "$SHARDS" --event "$PLAN_EVENT" --needs "$SHARDS_RESULT"

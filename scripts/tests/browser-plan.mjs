@@ -39,6 +39,15 @@ export function chooseTests(entries, { event = '', named = new Set() } = {}) {
   return { selected, held, runnable: selected.filter(t => !t.retired && !held.includes(t)), retired: selected.filter(t => t.retired) };
 }
 
+/**
+ * The tests an event's run has to pass, by full name, straight from the manifest: what the gate
+ * (browser-gate.mjs) holds the shards' results against. { name, quarantine } each.
+ */
+export function plannedTests(tests, event) {
+  checkOnly(tests);
+  return chooseTests(tests.map(t => ({ ...t, test: t.name, name: fullName(t) })), { event }).runnable.map(t => ({ name: t.name, quarantine: t.quarantine }));
+}
+
 /** Longest-first onto the lightest shard: deterministic, and every test lands on exactly one shard. */
 export function shardLoads(runnable, count) {
   const loads = Array.from({ length: count }, () => ({ total: 0, tests: [] }));
