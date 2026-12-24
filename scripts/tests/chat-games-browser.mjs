@@ -317,7 +317,10 @@ try {
   g = await bg(page);
   assert(before.you - g.you >= 1 && before.you - g.you <= 6, `the checker moved by one die (${before.you} -> ${g.you})`);
   assert.equal(g.checkers + Number(await page.$eval('[data-bg-bar="cpu"]', (el) => el.dataset.count)), 30, 'no checker lost');
-  assert.equal(await page.$$eval('[data-bg-dice] [data-die][data-spent]', (d) => d.length) >= 1, true, 'the die played is dimmed');
+  // Two different dice: the one played is dimmed, the other is not. A double is four moves on two dice,
+  // so one move of the four leaves both bright (the first dims when three are played, the second at four).
+  const [dieA, dieB] = g.dice.split(',');
+  assert.equal(await page.$$eval('[data-bg-dice] [data-die][data-spent]', (d) => d.length), dieA === dieB ? 0 : 1, `the die played is dimmed, and only it (${g.dice})`);
   // A reload keeps the game: the same position, the same roll, the same die still to play.
   const kept = await page.$$eval('[data-bg] [data-point]', (els) => els.map((el) => `${el.dataset.point}:${el.dataset.owner}${el.dataset.count}`).join(' '));
   await page.reload({ waitUntil: 'domcontentloaded' });

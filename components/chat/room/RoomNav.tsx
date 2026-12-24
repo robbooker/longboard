@@ -6,7 +6,6 @@ import { roomNotifyLevel } from "@/lib/chatRoomNotify";
 import { DEV_BOARD_LINK, showFeaturesLink } from "@/lib/chatDevBoard";
 import { CHAT_USAGE_LINK, showChatUsageLink } from "@/lib/chatUsageLink";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { readChatDraft } from "@/lib/chatRefreshDrafts";
 import { Fragment, memo, useLayoutEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
@@ -226,7 +225,9 @@ function RoomNav({
   openPageId,
   onOpenPage,
 }: RoomNavProps) {
-  const router = useRouter();
+  // The Games link is fetched ahead only once the pointer or a finger reaches its row. The link does
+  // that itself (prefetch on), so the room list needs no router of its own and still draws without one.
+  const [gamesWarm, setGamesWarm] = useState(false);
   // The Calendar of Events app is not listed here: its page has its own row at the top.
   // The games (the Crossword among them) share one Games row, a link to the games library.
   const appRows = sidebarRowsIn(apps);
@@ -704,7 +705,7 @@ function RoomNav({
             appRows.map((app) => !app.app ? (
               // The games library is a page of its own. An in-app link (no whole-page reload), fetched
               // ahead when the pointer or a finger reaches the row; it carries the room to come back to.
-              <Link key={app.id} href={`${app.href}?from=${room}`} prefetch={false} onPointerEnter={() => router.prefetch(`${app.href}?from=${room}`)} onFocus={() => router.prefetch(`${app.href}?from=${room}`)} data-chat-games aria-current={gameOpen ? "page" : undefined}>
+              <Link key={app.id} href={`${app.href}?from=${room}`} prefetch={gamesWarm} onPointerEnter={() => setGamesWarm(true)} onFocus={() => setGamesWarm(true)} data-chat-games aria-current={gameOpen ? "page" : undefined}>
                 <span
                   className={styles.roomMark}
                   aria-hidden="true"
