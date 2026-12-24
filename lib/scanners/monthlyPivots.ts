@@ -1,4 +1,5 @@
 import { fetchBars } from "@/lib/polygon/bars";
+import { findFormerTicker, withFormerHistory, type FormerTickerLookup } from "@/lib/pivotHistoryServer";
 import { nyClockToUtcMs } from "@/lib/polygon/client";
 import type { Bar } from "@/lib/polygon/types";
 
@@ -191,6 +192,45 @@ export function findMissedMonthlyPivotsFromDailyBars(
   );
 }
 
+export type DailyBarsFetcher = (ticker: string, fromMs: number, toMs: number) => Promise<Bar[]>;
+
+const fetchDailyBars: DailyBarsFetcher = (ticker, fromMs, toMs) =>
+  fetchBars({ ticker, fromMs, toMs, resolution: "1d", extendedHours: false });
+
+/**
+ * The daily bars the scanner's monthly pivots are worked out from. A ticker symbol can have had
+ * more than one life (AXNX was Axonics until Nov 2024, and is Axonex AI, formerly MIMI, since
+ * Oct 2026), so the bars go through the shared rule in lib/pivotHistory.ts: bars before a hole of
+ * more than 150 days are another company's and are dropped, and when what is left starts late the
+ * company's former symbol, if it is certain, is put in front, scaled by the splits since. A ticker
+ * with no hole and a full history gets its bars back as they are, with no extra Polygon call.
+ */
+export async function loadMonthlyPivotDailyBars(
+  ticker: string,
+  fromMs: number,
+  toMs: number,
+  throughEtDate: string,
+  fetchDaily: DailyBarsFetcher = fetchDailyBars,
+  findFormer: FormerTickerLookup = findFormerTicker,
+): Promise<Bar[]> {
+  const own = await fetchDaily(ticker, fromMs, toMs);
+  const aggs = await withFormerHistory(
+    ticker,
+    own.map(toAgg),
+    fromMs,
+    throughEtDate,
+    async (formerTicker) => (await fetchDaily(formerTicker, fromMs, toMs)).map(toAgg),
+    findFormer,
+  );
+  // Nothing dropped or added: the bars as Polygon gave them.
+  if (aggs.length === own.length && (aggs.length === 0 || aggs[0].t === own[0].time * 1000)) return own;
+  return aggs.map(fromAgg);
+}
+
+type DailyAgg = { t: number; o: number; h: number; l: number; c: number; v: number };
+const toAgg = (bar: Bar): DailyAgg => ({ t: bar.time * 1000, o: bar.open, h: bar.high, l: bar.low, c: bar.close, v: bar.volume });
+const fromAgg = (agg: DailyAgg): Bar => ({ time: Math.floor(agg.t / 1000), open: agg.o, high: agg.h, low: agg.l, close: agg.c, volume: agg.v });
+
 export async function scanAllMissedMonthlyPivots(
   ticker: string,
   throughEtDate: string,
@@ -201,13 +241,7 @@ export async function scanAllMissedMonthlyPivots(
   const start = addMonths(year, month, -lookbackMonths);
   const fromMs = nyClockToUtcMs(start.year, start.month, 1, 0, 0);
   const toMs = nyClockToUtcMs(year, month, day, 23, 59);
-  const bars = await fetchBars({
-    ticker,
-    fromMs,
-    toMs,
-    resolution: "1d",
-    extendedHours: false,
-  });
+  const bars = await loadMonthlyPivotDailyBars(ticker, fromMs, toMs, throughEtDate);
 
   return findAllMissedMonthlyPivotsFromDailyBars(bars, throughEtDate);
 }
