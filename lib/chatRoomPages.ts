@@ -12,6 +12,15 @@ export const ROOM_WINDOW_MAX = 160;
  * this many (a `range` read returns up to this many).
  */
 export const ROOM_WINDOW_LIMIT = 240;
+/** The rows in one page of a room read around, before or after a message (lib/chatReads/history.ts). */
+export const ROOM_PAGE = 80;
+/** Of a page of `limit` rows read around a message, the most that are older than it (lib/chatReads/window.ts). */
+export const aroundOlderRows = (limit: number) => Math.floor(limit / 2);
+/**
+ * ...and the fewest newer rows that page has room for: it returns every newer message when there
+ * are no more than this many, whatever lies before the message.
+ */
+export const aroundNewerRows = (limit: number) => limit - aroundOlderRows(limit) - 1;
 
 const numbered = (row: PublicChatMessage) => !row.pending && !!row.unread_seq;
 

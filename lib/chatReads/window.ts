@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChatRoom, PublicChatMessage } from "@/lib/publicChat";
 import { CHAT_UUID } from "@/lib/chatMembers";
+import { aroundOlderRows } from "@/lib/chatRoomPages";
 export type ChatWindow = {
   messages: PublicChatMessage[];
   hasMore: boolean;
@@ -62,10 +63,7 @@ export async function readRoomWindow(
     const anchor = result.data as unknown as PublicChatMessage,
       seq = anchor.unread_seq!;
     const left = await rows(
-      query()
-        .lt("unread_seq", seq)
-        .order("unread_seq", { ascending: false })
-        .limit(Math.floor(limit / 2)),
+      query().lt("unread_seq", seq).order("unread_seq", { ascending: false }).limit(aroundOlderRows(limit)),
     );
     const right = await rows(
       query()

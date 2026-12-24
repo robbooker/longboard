@@ -70,8 +70,8 @@ try{
    await page.waitForSelector(`#chat-message-${id(40)}`);await pause(300);
    const distance=await page.$eval(`#chat-message-${id(40)}`,n=>n.getBoundingClientRect().top-n.parentElement.getBoundingClientRect().top);
    assert.ok(Math.abs(distance)<5,`Room unread target ${width}: ${distance}`);
-   // B1: the page the server rendered already holds the first unread message, so no page around it is read.
-   assert.deepEqual(historyReads.filter(r=>r.around),[],'first unread already in the rendered page: no history?around');
+   // B1: 40 messages follow the first unread one, more than a page around it returns (39): that page is read, as before.
+   assert.ok(historyReads.some(r=>r.around===id(40)),'more newer messages than a page around the first unread returns: history?around as before');
    assert.ok(reads.every(r=>!r.roomThrough||r.roomThrough<=80),'room prematurely marked newer history read');
    // A normal room switch and return ignores the stale cached scroll snapshot.
    anchor=null;
@@ -88,12 +88,28 @@ try{
    const arounds=()=>historyReads.filter(r=>r.room==='social'&&r.around).map(r=>r.around);
    const shown=n=>page.waitForFunction(id=>{const row=document.getElementById(`chat-message-${id}`);return row&&row.getBoundingClientRect().width>0&&!row.closest('[data-positioning]');},{},sid(n));
    const landings={};socialSwitch=true; // from here SOCIAL answers with its own 120 messages
-   // (a) Target in the newest page, which answers before the landing spot: one request, no page around it.
-   socialAnchor=sid(70);delay=250;await toSocial();await shown(70);await pause(400);
-   landings.inPage=await landing(70);
+   // (a) Target in the newest page, which answers before the landing spot, with no more newer messages (30) than a
+   // page around it returns (39): one request, no page around it.
+   socialAnchor=sid(90);delay=250;await toSocial();await shown(90);await pause(400);
+   landings.inPage=await landing(90);
    assert.deepEqual(arounds(),[],'landing message already loaded: no history?around');
    assert.ok(Math.abs(landings.inPage.top)<5&&landings.inPage.unreadStart,`opens at the first unread, already loaded ${width}: ${JSON.stringify(landings.inPage)}`);
    assert.deepEqual([landings.inPage.first,landings.inPage.last],[41,120],'the newest page stays as it is');
+   await toMain();
+   // (a2) Target in the newest page with more newer messages (50) than a page around it returns: that page is read,
+   // and the room lands as it always has (messages 30-109, "Newer messages" below them).
+   socialAnchor=sid(70);delay=250;await toSocial();await shown(70);await pause(400);
+   landings.manyNewer=await landing(70);
+   assert.deepEqual(arounds(),[sid(70)],'more newer messages than the page around returns: history?around as before');
+   assert.ok(Math.abs(landings.manyNewer.top)<5&&landings.manyNewer.unreadStart,`opens at the first unread, read around ${width}: ${JSON.stringify(landings.manyNewer)}`);
+   assert.deepEqual([landings.manyNewer.first,landings.manyNewer.last],[30,109],'the page around the message, as before');
+   await toMain();
+   // (a3) Few messages after the first unread one (20): on a tall list they do not fill the screen, so the row cannot
+   // reach the top. The rows from it down are the same with or without the page around it, so it sits where it did.
+   socialAnchor=sid(100);delay=250;await toSocial();await shown(100);await pause(400);
+   landings.fewNewer=await landing(100);
+   assert.deepEqual(arounds(),[],'few newer messages, already loaded: no history?around');
+   assert.ok(landings.fewNewer.unreadStart&&landings.fewNewer.last===120,`opens at the first unread near the end ${width}: ${JSON.stringify(landings.fewNewer)}`);
    await toMain();
    // (b) Unread older than the loaded window (target not in the list): the page around it is read, once.
    socialAnchor=sid(20);delay=250;await toSocial();await shown(20);await pause(400);
@@ -109,12 +125,12 @@ try{
    // (d) A room shown from the copy this page kept (LB) can show before its newest page answers, so a landing spot
    // that answers first does not wait for that page: the page around the message is read, as before.
    socialAnchor=null;await toSocial();await shown(120);await pause(250);
-   anchor=id(40);delay=0;mainDelay=400;historyReads.length=0;await page.evaluate(()=>document.querySelector('a[href="/chat?room=main"]').click());
-   await page.waitForFunction(id=>{const row=document.getElementById(`chat-message-${id}`);return row&&row.hasAttribute('data-unread-start')&&row.getBoundingClientRect().width>0&&!row.closest('[data-positioning]');},{},id(40));
+   anchor=id(45);delay=0;mainDelay=400;historyReads.length=0;await page.evaluate(()=>document.querySelector('a[href="/chat?room=main"]').click());
+   await page.waitForFunction(id=>{const row=document.getElementById(`chat-message-${id}`);return row&&row.hasAttribute('data-unread-start')&&row.getBoundingClientRect().width>0&&!row.closest('[data-positioning]');},{},id(45));
    assert.equal(await page.$('[data-skeleton]'),null,'a kept room shows its messages while its newest page is still on the way');
    await pause(700);
-   assert.deepEqual(historyReads.filter(r=>r.room==='main'&&r.around).map(r=>r.around),[id(40)],'newest page not here yet in a kept room: history?around as before');
-   const kept=await page.$eval(`#chat-message-${id(40)}`,n=>Math.round(n.getBoundingClientRect().top-n.parentElement.getBoundingClientRect().top));
+   assert.deepEqual(historyReads.filter(r=>r.room==='main'&&r.around).map(r=>r.around),[id(45)],'newest page not here yet in a kept room: history?around as before');
+   const kept=await page.$eval(`#chat-message-${id(45)}`,n=>Math.round(n.getBoundingClientRect().top-n.parentElement.getBoundingClientRect().top));
    assert.ok(Math.abs(kept)<5,`kept room opens at its first unread ${width}: ${kept}`);
    anchor=null;mainDelay=0;
    // (e) The landing message is deleted between the two reads, and the list hears of it: the page around it is
@@ -131,9 +147,9 @@ try{
    // answers first waits for that page: it holds the message, and no page around it is read.
    const fresh=async()=>{await page.goto(`http://127.0.0.1:${port}/`);await page.waitForSelector(`#chat-message-${id(80)}`);await page.evaluate(()=>document.querySelector('[data-sidebar-fold="community"][aria-expanded="false"]')?.click());await page.waitForSelector('a[href="/chat?room=social"]');await pause(300);};
    anchor=null;await fresh();
-   socialAnchor=sid(70);delay=0;historyDelay=500;await toSocial();await pause(250);
+   socialAnchor=sid(90);delay=0;historyDelay=500;await toSocial();await pause(250);
    assert.ok(await page.$('[data-skeleton]'),'a room not opened before shows no messages until its newest page answers');
-   await shown(70);await pause(400);landings.firstVisit=await landing(70);
+   await shown(90);await pause(400);landings.firstVisit=await landing(90);
    assert.deepEqual(arounds(),[],'first visit, landing message in the newest page: no history?around');
    assert.deepEqual(landings.firstVisit,landings.inPage,'first visit lands exactly as a room whose page was already here');
    // (g) The same, with an unread older than the newest page: the page around it is read, once.
