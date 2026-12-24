@@ -7,7 +7,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { after } from "next/server";
 import { createChatAdminClient } from "./chatAdmin";
-import { aiInsightsOrigin } from "./chatAiInsightsServer";
+import { aiInsightsOrigin } from "./chatAiInsightsText";
 import { clearDueClubWebinarChats } from "./chatClubWebinarClear";
 import { forgetLiveBroadcasts } from "./chatGoLiveAlertsServer";
 import { publishRoomEvent } from "./chatRealtimePublish";
