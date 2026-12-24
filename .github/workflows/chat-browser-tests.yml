@@ -20,9 +20,14 @@ permissions:
   contents: read
 concurrency:
   group: chat-browser-tests-${{ github.event.pull_request.number || github.ref }}
-  # A new push to a pull request replaces its run. A run on main (or one started by hand) always
-  # finishes: a second merge would otherwise cancel the first merge's run, and with it the tests
-  # that run only there (only: 'main' in the manifest).
+  # A new push to a pull request replaces its run. A run on main (or one started by hand) that has
+  # started always finishes: a second merge would otherwise cancel the first merge's run, and with
+  # it the tests that run only there (only: 'main' in the manifest).
+  # What this does not do: a run on main that is still WAITING for the one before it is replaced by
+  # the next merge's run (GitHub keeps one waiting run per group). Measured 23 and 24 December: 10
+  # of 31 runs on main went that way. Nothing goes untested, because the run that replaces it tests
+  # the later commit, which holds the earlier merge; but a red run on main can then come from any
+  # of the merges it covers, not only the last.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   shard:
@@ -68,6 +73,12 @@ jobs:
         # The account runs 40 jobs at once: 36 leaves room for this pull request's other checks,
         # and a second push waits either way. Fewer shards would let two pull requests run at once
         # at the price of each taking longer (about 250 minutes of work over the count, plus a quarter).
+        # Looked at again 24 December (up to 198 jobs waiting for the 40 runners, 40 to 60 minutes a pull request): a
+        # run is about 265 runner minutes whatever the count (245 of tests, 20 of the shards' own
+        # set-up and hand-in), so when runs queue for the 40 runners the count changes almost nothing:
+        # 20 shards would save about 9 minutes of runner time in 265 and cost a lone pull request
+        # about 5 minutes (13 instead of 8). The count stays 36. What shortens the queue is less work
+        # per run, fewer runs, or more runners.
         # On a push to main and on a run started by hand, three more tests run (only: 'main' in the
         # manifest): chat-gainer-balloons:app-long, chat-stream-switch-reads:long and
         # chat-stage-video:long, each the checks of its parts on one page kept open (8 to 20
