@@ -359,7 +359,7 @@ for await (const { name, kind } of takeTests({ store, loads, shard: shard[0], at
   const status = passed ? (attempt ? 'flaky' : 'pass') : t.quarantine ? 'quarantined-fail' : 'fail';
   const seconds = Math.round((Date.now() - started) / 1000);
   // `setup`: the part of `seconds` (last try) spent starting the fixture and the dev server and compiling the routes.
-  results.push({ name: t.name, kind, status, exit: r.code, error: r.error, seconds, ...(r.setup ? { setup: Math.round(r.setup / 1000) } : {}), ...(r.parts ? { setupParts: r.parts } : {}), quarantine: t.quarantine, ...(failures.length ? { failures } : {}) });
+  results.push({ name: t.name, kind, attempt: attemptOfRun, status, exit: r.code, error: r.error, seconds, ...(r.setup ? { setup: Math.round(r.setup / 1000) } : {}), ...(r.parts ? { setupParts: r.parts } : {}), quarantine: t.quarantine, ...(failures.length ? { failures } : {}) });
   console.log(`${status.padEnd(16)} ${t.name} (${seconds}s)${kind === 'take' ? ' taken over' : kind === 'again' ? ' again' : ''}${r.error ? ` ${r.error}` : ''}`);
   if (!passed) {
     console.log(`::group::${t.name} logs\n--- test\n${headTail(`${base}.test.log`)}\n--- fixture\n${tail(`${base}.fixture.log`, 15)}\n--- next dev\n${tail(`${base}.dev.log`, 25)}\n::endgroup::`);

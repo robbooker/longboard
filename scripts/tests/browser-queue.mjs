@@ -33,7 +33,7 @@
 // the run. It does its own list when it comes, as before.
 //
 // Run again from the GitHub page ("Re-run failed jobs"): a shard that runs again does what it marked
-// last time (its results from last time are replaced by the new ones, so each of those tests has to
+// last time (the gate judges each test by the last attempt it was run in, so each of those tests has to
 // pass again), plus anything of its own still unmarked. Marks of shards that are not running again
 // stand: their results stand too.
 
@@ -186,20 +186,27 @@ export async function* takeTests({ store, loads, shard, attempt, sleep, say = /*
 /**
  * The gate. Green only when the results recorded in this run say so:
  *   - every shard job ended in success (`needs`, GitHub's own word on the jobs);
- *   - each of the `shards` shards has handed in one results file, and it is of this run (run id), this
- *     commit (sha), this event's plan, and an attempt no later than this one. A shard that ran again
- *     hands in a new file, which replaces its old one; a shard that did not run again keeps the file,
- *     and the success, of the attempt it last ran in;
- *   - no test is recorded as failed (after its retry), on any shard, even if another shard passed it.
- *     (A test is on two shards only after a lost race or on the fixed plan. When it then failed on the
- *     shard that does not hold its mark, "Re-run failed jobs" runs that shard again without the test,
- *     its new results replace the failed record, and the gate goes green on the holder's pass: the
- *     same as running a flaky test again, which was always possible.)
- *   - every planned test has a recorded pass (first try or retry). A quarantined test has to have
- *     run, as before: its failure does not count, its absence does;
- *   - nothing was run that is not in the plan (the shards and the gate would then disagree on the plan).
+ *   - each of the `shards` shards has handed in a results file, and every file is of this run (run id),
+ *     this commit (sha), this event's plan, and an attempt no later than this one. A shard hands in one
+ *     file per attempt it ran in (the workflow names it browser-test-results-<shard>-a<attempt>), never
+ *     two for the same attempt. Which attempt a file is of is read from the file, not from its name or
+ *     from the order the store lists it in;
+ *   - each test is judged by its latest records: those of the last attempt it was run in, on any
+ *     shard. A shard that runs again ("Re-run failed jobs") runs again what it had, so a later pass
+ *     takes the place of an earlier failure and a later failure takes the place of an earlier pass.
+ *     What a shard passed and nobody ran again stands, as the job's success does;
+ *   - in those latest records no test is recorded as failed (after its retry), on any shard, even if
+ *     another shard passed it in the same attempt. (A test is on two shards only after a lost race or
+ *     on the fixed plan. A failure on the shard that does not hold its mark stays until the test is run
+ *     again by someone: "Re-run all jobs" does that.)
+ *   - every planned test has a recorded pass (first try or retry) there. A quarantined test has to
+ *     have run, as before: its failure does not count, its absence does;
+ *   - nothing was run, in any attempt, that is not in the plan (the shards and the gate would then
+ *     disagree on the plan).
+ * In a first attempt this is the rule as it was: one file a shard, every record counts.
  * `planned`: [{ name, quarantine }] from the manifest, for this event. `files`: [{ file, data }].
- * Answers { ok, problems: [text], passed, planned, twice } (twice: tests with more than one record).
+ * Answers { ok, problems: [text], passed, planned, twice, again } (twice: tests with more than one
+ * latest record; again: tests whose earlier records a later attempt replaced).
  */
 export function gateDecision({ planned, shards, files, run, needs }) {
   const problems = [], records = new Map(), seen = new Map();
@@ -209,28 +216,39 @@ export function gateDecision({ planned, shards, files, run, needs }) {
     if (!data || typeof data !== 'object' || !Array.isArray(data.results) || !Array.isArray(data.shard)) { problems.push(`${where} not a results file`); continue; }
     const [i, n] = data.shard;
     if (n !== shards || !Number.isInteger(i) || i < 1 || i > shards) { problems.push(`${where} is for shard ${i}/${n}, and this run has ${shards} shards`); continue; }
-    if (seen.has(i)) { problems.push(`${where} a second results file for shard ${i} (${seen.get(i)} is the other)`); continue; }
-    seen.set(i, file);
+    if (!seen.has(i)) seen.set(i, new Map());
+    const attempt = data.runAttempt, known = Number.isInteger(attempt) && attempt >= 1 && attempt <= run.attempt;
+    if (known && seen.get(i).has(attempt)) { problems.push(`${where} a second results file for shard ${i}${run.attempt > 1 ? ` in attempt ${attempt}` : ''} (${seen.get(i).get(attempt)} is the other)`); continue; }
+    if (known) seen.get(i).set(attempt, file);
     if (String(data.runId) !== String(run.id)) problems.push(`${where} from run ${data.runId}, not this run (${run.id})`);
     if (data.sha !== run.sha) problems.push(`${where} from commit ${data.sha}, not this commit (${run.sha})`);
     if (data.event !== run.event) problems.push(`${where} planned for "${data.event}", not "${run.event}"`);
-    if (!Number.isInteger(data.runAttempt) || data.runAttempt < 1 || data.runAttempt > run.attempt) problems.push(`${where} from attempt ${data.runAttempt}; this is attempt ${run.attempt}`);
-    if (String(data.runId) !== String(run.id) || data.sha !== run.sha || data.event !== run.event) continue; // its results count for nothing
-    for (const r of data.results) { if (!records.has(r.name)) records.set(r.name, []); records.get(r.name).push({ status: r.status, shard: i }); }
+    if (!known) problems.push(`${where} from attempt ${attempt}; this is attempt ${run.attempt}`);
+    if (String(data.runId) !== String(run.id) || data.sha !== run.sha || data.event !== run.event || !known) continue; // its results count for nothing
+    for (const r of data.results) {
+      // The runner writes the attempt into each result as well; a result that names another is not this file's.
+      if (r.attempt !== undefined && r.attempt !== attempt) { problems.push(`${where} ${r.name} is recorded for attempt ${r.attempt} in the file of attempt ${attempt}`); continue; }
+      if (!records.has(r.name)) records.set(r.name, []);
+      records.get(r.name).push({ status: r.status, shard: i, attempt });
+    }
   }
   for (let i = 1; i <= shards; i++) if (!seen.has(i)) problems.push(`shard ${i} handed in no results`);
-  const names = new Set(planned.map(t => t.name));
+  const names = new Set(planned.map(t => t.name)), latest = new Map(), again = [];
+  const when = r => (run.attempt > 1 ? ` in attempt ${r.attempt}` : '');
   for (const [name, recs] of records) {
     if (!names.has(name)) problems.push(`${name} was run (shard ${recs.map(r => r.shard).join(', ')}) and is not in the plan`);
-    for (const r of recs) if (r.status === 'fail') problems.push(`${name} failed on shard ${r.shard}`);
+    const last = Math.max(...recs.map(r => r.attempt)), now = recs.filter(r => r.attempt === last);
+    latest.set(name, now);
+    if (now.length < recs.length) again.push(name);
+    for (const r of now) if (r.status === 'fail') problems.push(`${name} failed on shard ${r.shard}${when(r)}`);
   }
   let passed = 0;
   for (const t of planned) {
-    const recs = records.get(t.name) ?? [];
+    const recs = latest.get(t.name) ?? [];
     if (recs.some(r => r.status === 'pass' || r.status === 'flaky')) passed++;
     else if (t.quarantine && recs.some(r => r.status === 'quarantined-fail')) passed++;
     else if (!recs.length) problems.push(`${t.name} was never run`);
-    else if (!recs.some(r => r.status === 'fail')) problems.push(`${t.name} has no pass (recorded: ${recs.map(r => r.status).join(', ')})`);
+    else if (!recs.some(r => r.status === 'fail')) problems.push(`${t.name} has no pass (recorded${when(recs[0])}: ${recs.map(r => r.status).join(', ')})`);
   }
-  return { ok: problems.length === 0, problems, passed, planned: planned.length, twice: [...records].filter(([, r]) => r.length > 1).map(([name]) => name).sort() };
+  return { ok: problems.length === 0, problems, passed, planned: planned.length, twice: [...latest].filter(([, r]) => r.length > 1).map(([name]) => name).sort(), again: again.sort() };
 }

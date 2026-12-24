@@ -142,10 +142,15 @@ jobs:
           key: ${{ steps.nextcache.outputs.cache-primary-key }}
       - name: Hand in the results
         # What the gate reads. Without it the job fails: a shard with no results is not a pass.
+        # The attempt is in the name: after "Re-run failed jobs" a shard's results of both attempts
+        # are on the run, and with one name for both the gate's download picked between them by
+        # artifact id, which does not follow time (it took the first attempt's failure over the
+        # second attempt's pass, so the check could not turn green). With a name each, the gate gets
+        # both and goes by the attempt written in the file.
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: browser-test-results-${{ matrix.shard }}
+          name: browser-test-results-${{ matrix.shard }}-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/browser-tests/results.json
           if-no-files-found: error
           retention-days: 7
@@ -167,7 +172,9 @@ jobs:
       # test passed". It reads the results the shards handed in and wants, for this run and commit, a
       # recorded pass for every test in the manifest's plan and no recorded failure
       # (scripts/tests/browser-queue.mjs, gateDecision). A missing or failed download leaves results
-      # out, which is a failure too.
+      # out, which is a failure too. The download brings every attempt's results of this run (a shard
+      # that did not run again has only its earlier ones); gateDecision judges each test by the last
+      # attempt it was run in.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
