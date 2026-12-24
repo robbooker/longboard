@@ -25,7 +25,7 @@ door fails the check with a message that names the file, the area it reached int
 instead.
 
 Some older code already crosses these walls. Those crossings are written down, each with a reason,
-on an **allowed** list (4 today, listed at the bottom under "To untangle later"). They keep
+on an **allowed** list (5 today, listed at the bottom under "To untangle later"). They keep
 working. The wall's job for now is to stop *new* ones; the old ones get untangled one at a time.
 
 The Trading Desk places real orders, so it has its own, stricter wall (it also limits what the
@@ -231,7 +231,7 @@ Not in it, and why:
 | --- | --- | --- |
 | `lib/memberAccess.ts` | What has this member bought? The entitlement key names, the check on a signed-in request, the read of a member's active keys, and the email and key tidy-up helpers. Read only | Anyone (today: the room rules, the chat sign-in, the club apps' gate, the desk's gate, TV and webinar sign-up) |
 
-Allowed crossings: 4 (below). None of them imports the Stripe webhook, the Stripe client, the
+Allowed crossings: 5 (below). None of them imports the Stripe webhook, the Stripe client, the
 Stripe event handling, the member store, the chargeback rules or Member Management
 (`app/api/stripe/`, `lib/members/stripeApi.ts`, `stripeEvents.ts`, `memberStore.ts`,
 `disputes.ts`, `admin.ts`); a test keeps it that way. They do import `lib/members/welcome.ts`,
@@ -303,6 +303,7 @@ store, the chargeback rules or Member Management.
 | `lib/club/mondayReminderStore.ts` | `lib/members/join.ts` | The Monday reminders ask whether an email has a Rob Booker account (a read of profiles). Way out: a shared account-lookup file. |
 | `app/chat/page.tsx` | `lib/members/upgrade.ts` | The chat screen asks whether to show the "Upgrade to Inner Circle" row. Way out: a small public file that offers only that question. |
 | `lib/tradingDeskAccess.ts` | `lib/members/upgrade.ts` | The desk's access rule uses the Inner Circle entitlement's name (a constant). Way out: name it in `lib/memberAccess.ts` beside the other keys. |
+| `app/api/trading-desk/tradezero/alert/route.ts` | `lib/members/upgrade.ts` | The line under a Booker Stock Club alert ("Upgrade to trade this directly from the alert.") links to the upgrade page only when that page would offer this member the Inner Circle: the same read-only question the chat screen asks. Way out: the same small public file that offers only that question. |
 
 ### Worth a look, though the wall allows it
 

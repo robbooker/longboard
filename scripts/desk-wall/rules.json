@@ -24,6 +24,12 @@
       "owner": "Rob"
     },
     {
+      "from": "components/chat/StockClubCard.tsx",
+      "mayImport": ["components/chat/tradingDesk/AlertTradeButton.tsx"],
+      "reason": "#662 Trade from a Booker Stock Club alert: the alert card shows the desk's own row (Trade button, Connect link or upgrade line). The row is a small file with no order code; the ticket and every order rule load from inside the desk, on demand.",
+      "owner": "Rob"
+    },
+    {
       "from": "lib/chatApps.server.ts",
       "mayImport": ["lib/tradingDeskAccess.ts"],
       "reason": "The Apps list asks who may see the desk (canConnectTradeZero).",
@@ -54,7 +60,7 @@
     { "file": "lib/chatAccess.ts", "reason": "Sign-in: membership facts the access rules read.", "owner": "Rob" },
     { "file": "lib/chatOwner.ts", "reason": "Sign-in: the owner and admin checks.", "owner": "Rob" },
     { "file": "lib/memberAccess.ts", "reason": "Members: the entitlement check in the desk's access rules.", "owner": "Rob" },
-    { "file": "lib/members/upgrade.ts", "reason": "Members: the Inner Circle entitlement name.", "owner": "Rob" },
+    { "file": "lib/members/upgrade.ts", "reason": "Members: the Inner Circle entitlement name; and (#662) whether the upgrade page would offer this member the Inner Circle, for the upgrade line under an alert (canSeeUpgradeRow, UPGRADE_PATH; read only).", "owner": "Rob" },
     { "file": "lib/polygon-api.ts", "reason": "Price lookup for the order ticket.", "owner": "Rob" },
     { "file": "lib/feedAuth.ts", "reason": "The token-compare helper used by the desk feed upload route. Shared, no chat area; imports only node:crypto.", "owner": "Rob" },
     { "file": "lib/chatGainersBorrow.ts", "reason": "A borrow type only, for locates.", "owner": "Rob" },

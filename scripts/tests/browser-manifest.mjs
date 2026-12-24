@@ -98,6 +98,12 @@ export const PRESETS = {
   // to a test's env to run its Next server that way; the app lists that test asserts then gain
   // 'trading-desk' for members. (chat-trading-desk sets it itself for its members case.)
   tradingDeskMembers: { TRADING_DESK_AUDIENCE: 'members' },
+  // #662: runs the alert-trade member rules while the release switch (ALERT_TRADE_OWNER_ONLY) is still on.
+  // Read only by a local test server: a production build or anything on Vercel ignores it (lib/tradingDeskAlertAccess.ts).
+  alertTradeMembers: { ALERT_TRADE_TEST_OPEN_TO_MEMBERS: '1' },
+  // #662: the address of the fake TradeZero order server that chat-club-trade runs itself (a made-up key;
+  // nothing real is at that port and no real relay or TradeZero address is ever used).
+  tradeZeroFake: { TRADEZERO_RELAY_URL: 'http://127.0.0.1:54866', TRADEZERO_RELAY_SHARED_KEY: 'synthetic-relay-key-never-a-production-secret' },
   // NEON-589: Alice's synthetic fixture account id as the configured chat owner for chat-desk-strip.
   deskStripOwner: {
     CHAT_OWNER_ACCOUNT_ID: '00000000-0000-4000-8000-000000000001',
@@ -420,6 +426,11 @@ export const TESTS = [
   { name: 'chat-trading-desk', area: 'desk', fixture: 'none', timeout: 300 },
   // Trading Desk Locates panel: mocked desk + locate routes via Puppeteer interception; no database.
   { name: 'chat-trading-desk-locates', area: 'desk', fixture: 'none', timeout: 300 },
+  // #662: Trade from a Booker Stock Club alert, against a fake TradeZero order server the test runs itself: a connected
+  // member places a Buy limit through the review step (accepted, then filled), a rejection shows TradeZero's reason, an
+  // unknown result shows the check-the-desk message and exactly one order was sent, a double click sends one order,
+  // a member who is not connected sees Connect, and a $1 club member sees the upgrade line and is refused by the order route.
+  { name: 'chat-club-trade', area: 'desk', env: ['polygon', 'tradingDeskMembers', 'tradeZeroFake', 'alertTradeMembers'], timeout: 420, clock: '09:00' },
   { name: 'chat-typing', env: ['ably'] },
   { name: 'chat-u01-header', db: 54478 },
   { name: 'chat-unread-dms-button', area: 'dms', env: ['sidebarFolded'] },

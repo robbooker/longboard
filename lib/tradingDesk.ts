@@ -337,6 +337,11 @@ export function deskFromTradeZero(feed: TradeZeroFeed): DeskView {
   };
 }
 
+/** How TradeZero itself describes the account (never the sign-in button that was used). */
+export function deskAccountTypeLabel(accountType: "Paper" | "Live" | null | undefined): string {
+  return accountType === "Paper" ? "Paper" : accountType === "Live" ? "Real money" : "Type not confirmed";
+}
+
 /** Dollars: "$52,418.60"; with sign: "+$1,080.00" / "−$460.00" (a real minus sign). */
 export function formatMoney(value: number, options: { sign?: boolean; cents?: boolean } = {}): string {
   const cents = options.cents ?? true;
