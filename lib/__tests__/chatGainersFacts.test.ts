@@ -594,6 +594,28 @@ describe("Gainers Table cash freshness", () => {
     expect(needsCash({ cash_usd: null, cash_months_left: null, cash_checked_at: ago(48) })).toBe(false);
     expect(needsCash({ cash_usd: null, cash_months_left: null, cash_checked_at: ago(8 * 24) })).toBe(true);
   });
+  it("$0 wins over cash flow positive: the table shows $0, so it is read again after a day", () => {
+    const zeroPositive = { cash_usd: "0", cash_months_left: null, cash_flow_positive: true };
+    expect(cashStaleDays(zeroPositive)).toBe(1);
+    expect(needsCash({ ...zeroPositive, cash_checked_at: ago(48) })).toBe(true);
+    expect(needsCash({ ...zeroPositive, cash_checked_at: ago(12) })).toBe(false);
+  });
+  it("a cash figure that isn't a number counts as no figure: 7 days", () => {
+    for (const junk of ["abc", "NaN", ""]) {
+      expect(cashStaleDays({ cash_usd: junk, cash_months_left: junk, cash_flow_positive: false })).toBe(7);
+      expect(needsCash({ cash_usd: junk, cash_months_left: junk, cash_checked_at: ago(48) })).toBe(false);
+      expect(needsCash({ cash_usd: junk, cash_months_left: junk, cash_checked_at: ago(8 * 24) })).toBe(true);
+    }
+  });
+  it("a ticker marked not found that already has cash follows the cash rule, not the 6-hour retry", () => {
+    // save_chat_gainers_facts doesn't stamp cash_checked_at on a not-found answer, so the row stays
+    // listed once its cash is due; each lookup's once-a-day marker keeps that to one read a day.
+    const gone = { not_found: true, checked_at: ago(1) };
+    expect(factsNeeded(row({ ...gone, cash_usd: "0", cash_months_left: "0", cash_checked_at: ago(48) }), NOW)).toEqual(["cash"]);
+    expect(factsNeeded(row({ ...gone, cash_usd: "0", cash_months_left: "0", cash_checked_at: ago(12) }), NOW)).toBeNull();
+    expect(factsNeeded(row({ ...gone, cash_checked_at: ago(48) }), NOW)).toBeNull();
+    expect(factsNeeded(row({ ...gone, cash_checked_at: ago(8 * 24) }), NOW)).toEqual(["cash"]);
+  });
   it("gives the days a figure stays good", () => {
     expect(cashStaleDays({ cash_usd: "0", cash_months_left: null, cash_flow_positive: false })).toBe(1);
     expect(cashStaleDays({ cash_usd: "78250000", cash_months_left: "55", cash_flow_positive: false })).toBe(7);

@@ -144,8 +144,13 @@ export function gainersRowLeftOff(row: Pick<GainersTableDbRow, "any_not_after_ho
 /**
  * How many days a saved cash figure stays good: CASH_FRAGILE_STALE_DAYS when it is $0, or when under
  * CASH_FRAGILE_MONTHS months of cash are left and the company isn't cash flow positive; otherwise
- * CASH_STALE_DAYS. Measured from cash_checked_at, which every saved read stamps (even one that changed
- * nothing), so a figure that stays $0 is read once a day at most, never in a loop.
+ * CASH_STALE_DAYS. $0 wins over cash flow positive (the table shows $0, so it is checked daily); a
+ * figure that can't be read as a number counts as no figure (CASH_STALE_DAYS).
+ * Measured from cash_checked_at. A read that found the company stamps it even when nothing changed, so
+ * a figure that stays $0 comes due once a day. A "not found" answer for a ticker that already has
+ * facts does NOT stamp it (save_chat_gainers_facts then only notes checked_at), so that ticker stays
+ * listed; what bounds it is each lookup's own once-a-day marker (the server job's work row marked
+ * done for the New York day, the desktop program's day schedule): one read a day at most, never a loop.
  */
 export function cashStaleDays(row: Pick<GainersTableDbRow, "cash_usd" | "cash_months_left" | "cash_flow_positive">): number {
   if (num(row.cash_usd) === 0) return CASH_FRAGILE_STALE_DAYS;
