@@ -95,7 +95,7 @@ describe("Games in the sidebar", () => {
 
   it("is one Games row that links to the library, where the Crossword's row used to be", () => {
     expect(GAMES_ROW).toEqual({ id: "games", label: "Games", initials: "GM", href: "/chat/games" });
-    expect(sidebarRowsIn(all).map((r) => r.id)).toEqual(["reader", "trading-desk", "balloons", "superstar", "games", "free-willy", "project-5k", "big-trades"]);
+    expect(sidebarRowsIn(all).map((r) => r.id)).toEqual(["reader", "trading-desk", "tasks", "balloons", "superstar", "games", "free-willy", "project-5k", "big-trades"]);
     const games = sidebarRowsIn(all).find((r) => r.id === "games")!;
     expect(games).toEqual({ ...GAMES_ROW, app: null });
     // Games is a link, not an app: no pane, no card, no /chat?page= name inside the chat.
