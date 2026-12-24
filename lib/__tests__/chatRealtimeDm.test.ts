@@ -68,7 +68,7 @@ type Auth = Parameters<typeof chatRealtimeRights>[0];
 const dmChannels = (capability: Record<string, unknown>) => Object.keys(capability).filter((name) => name.startsWith("private:chat:room:inbox."));
 
 /** A database where Alice (ACCOUNT) and Bob are the two members of CONVERSATION. */
-function database({ actor = ALICE, pair = [ALICE, BOB] as string[] | null, fail = false } = {}) {
+function database({ actor = ALICE, pair = [ALICE, BOB] as string[] | null, fail = false, status = "accepted", blocked = false as boolean | "unknown" } = {}) {
   return {
     rpc: m.rpc,
     from(table: string) {
@@ -76,10 +76,12 @@ function database({ actor = ALICE, pair = [ALICE, BOB] as string[] | null, fail 
         ? { data: null, error: { message: "down" } }
         : table === "longboard_chat_members"
           ? { data: actor ? { id: actor } : null, error: null }
-          : { data: pair ? { requester_id: pair[0], recipient_id: pair[1] } : null, error: null };
+          : { data: pair ? { requester_id: pair[0], recipient_id: pair[1], status } : null, error: null };
       const chain: Record<string, unknown> = {};
-      for (const key of ["select", "eq"]) chain[key] = () => chain;
+      for (const key of ["select", "eq", "or"]) chain[key] = () => chain;
       chain.maybeSingle = async () => result;
+      // Only the blocks read ends in limit().
+      chain.limit = async () => (blocked === "unknown" ? { data: null, error: { message: "down" } } : { data: blocked ? [{ blocker_id: BOB }] : [], error: null });
       return chain;
     },
   };
@@ -240,6 +242,17 @@ describe("who is told of a DM change", () => {
     expect(await dmSignalRecipients(database({ pair: null }) as never, ACCOUNT, CONVERSATION, "both")).toEqual([]);
     expect(await dmSignalRecipients(database({ actor: "" }) as never, ACCOUNT, CONVERSATION, "actor")).toEqual([]);
     expect(await dmSignalRecipients(database({ fail: true }) as never, ACCOUNT, CONVERSATION, "both")).toEqual([]);
+  });
+
+  it("a blocked member, or one whose request was declined, is told nothing from the very next change", async () => {
+    // No token has to expire first: the server stops publishing to them.
+    expect(await dmSignalRecipients(database({ blocked: true }) as never, ACCOUNT, CONVERSATION, "both")).toEqual([ALICE]);
+    expect(await dmSignalRecipients(database({ blocked: "unknown" }) as never, ACCOUNT, CONVERSATION, "both")).toEqual([ALICE]);
+    expect(await dmSignalRecipients(database({ status: "declined" }) as never, ACCOUNT, CONVERSATION, "both")).toEqual([ALICE]);
+    m.admin.mockReturnValue(database({ blocked: true }));
+    publishDmChangeAfterResponse(database({ blocked: true }) as never, ACCOUNT, CONVERSATION, "delete");
+    await settle();
+    expect(told()).toEqual([chatDmSignalChannel(ALICE)]);
   });
 
   it("never reaches a member outside the conversation", async () => {

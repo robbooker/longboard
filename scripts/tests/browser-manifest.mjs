@@ -138,6 +138,8 @@ export const TESTS = [
   { name: 'chat-dm-header', area: 'dms' },
   { name: 'chat-dm-media', area: 'dms', env: ['attachments'] },
   { name: 'chat-dm-html', area: 'dms', env: ['attachments'] },
+  // Live DMs over a faked Ably; the server's publishes reach the test's hub through the event-stream preload.
+  { name: 'chat-dm-live', area: 'dms', preload: 'chat-event-stream-preload.mjs', env: ['ably'], timeout: 420, weight: 200 },
   { name: 'chat-dm-message-actions', area: 'dms' },
   { name: 'chat-dm-open-reads', area: 'dms' },
   { name: 'chat-dm-previews', area: 'dms' },

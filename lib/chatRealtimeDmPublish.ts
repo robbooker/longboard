@@ -36,6 +36,9 @@ export async function publishDmSignal(memberIds: readonly string[], conversation
  * Who is told of this change, read from the database at the moment it is published (never from
  * the request): both members of the conversation, or only the member who acted. The acting
  * account must itself be one of the two; anything else (or any read error) tells nobody.
+ * The other member is told only while they could read the conversation: not once either has
+ * blocked the other, and not once the request was declined (the same rule as the DM read route).
+ * So a block takes effect on the very next change, with no token to wait out.
  */
 export async function dmSignalRecipients(
   admin: SupabaseClient,
@@ -46,14 +49,23 @@ export async function dmSignalRecipients(
   try {
     const [actor, conversation] = await Promise.all([
       admin.from("longboard_chat_members").select("id").eq("user_id", actorUserId).maybeSingle(),
-      admin.from("longboard_chat_conversations").select("requester_id,recipient_id").eq("id", conversationId).maybeSingle(),
+      admin.from("longboard_chat_conversations").select("requester_id,recipient_id,status").eq("id", conversationId).maybeSingle(),
     ]);
     const actorId = (actor.data as { id?: string } | null)?.id;
-    const row = conversation.data as { requester_id?: string; recipient_id?: string } | null;
+    const row = conversation.data as { requester_id?: string; recipient_id?: string; status?: string } | null;
     if (actor.error || conversation.error || !actorId || !row?.requester_id || !row.recipient_id) return [];
     const pair = [row.requester_id, row.recipient_id];
-    if (!pair.includes(actorId)) return [];
-    return audience === "actor" ? [actorId] : pair;
+    if (!pair.includes(actorId) || !pair.every((id) => CHAT_UUID.test(id))) return [];
+    if (audience === "actor" || row.status === "declined") return [actorId];
+    const [a, b] = pair;
+    const blocks = await admin
+      .from("longboard_chat_blocks")
+      .select("blocker_id")
+      .or(`and(blocker_id.eq.${a},blocked_id.eq.${b}),and(blocker_id.eq.${b},blocked_id.eq.${a})`)
+      .limit(1);
+    // A block either way, or not knowing: only the actor's own windows.
+    if (blocks.error || blocks.data?.length) return [actorId];
+    return pair;
   } catch {
     return [];
   }

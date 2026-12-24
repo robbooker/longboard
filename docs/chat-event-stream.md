@@ -173,6 +173,17 @@ route for exactly the member's own `private:chat:user:<memberId>`.
    DM reactions on it. Retires readers 7, 9, 10 and the Postgres channel for DMs. Before it ships,
    the chat Ably key's capability (`private:chat:room:*`, see `lib/chatRealtimeChannels.ts`) must
    allow the new channel name, or the channel must stay under `private:chat:room:`.
+   **Live DMs (the first half of step 4, shipped):** every member has one per-person DM signal
+   channel, `private:chat:room:inbox.<memberId>` (kept under `private:chat:room:` so the chat key
+   needs no change). The token grants subscribe on exactly that one name. When a DM is sent,
+   edited, deleted, reacted to or accepted the server publishes a signal with no content
+   (`{ kind: "dm", conversationId, change }`) to both members' channels; a read, a decline and a
+   block go to the actor's own windows only. A signal makes the DM readers and the bell read
+   again through the signed-in routes. No sequence or catch-up yet: a lost signal is covered by
+   the readers' slow timers (60 s lists, 30 s reactions and bell) and by a re-read on every
+   reconnect, re-attach and return to the tab. The Postgres DM channel is now opened only while
+   these signals are not live (as the room tables since #496). Switch: `CHAT_DM_LIVE=off`.
+   Code: `lib/chatRealtimeDm.ts`, `lib/chatRealtimeDmPublish.ts`.
 5. **UNREAD-COUNTERS.** Reads, unread and the bell as counters on the per-person stream. Retires
    reader 8. The counters themselves are built (D-212, section 11); pushing their changes down a
    per-person channel waits for step 4.
