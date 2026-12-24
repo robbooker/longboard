@@ -13,6 +13,7 @@ import { useDmSound } from "./hooks/useDmSound";
 import { useMultiViewDms } from "./hooks/useMultiViewDms";
 import UnreadDmsButton from "./UnreadDmsButton";
 import { GoLiveAlertStack } from "./GoLiveAlerts";
+import ChatTabCount from "./ChatTabCount";
 import DmInboxCard from "./cards/DmInboxCard";
 import ChatProfileSettings from "./ChatProfileSettings";
 import ChatAppControls from "./ChatAppControls";
@@ -246,6 +247,8 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
     >
       <ChatProfileSettings accountId={props.accountId} member={member ?? null} />
       <ChatAppControls version={props.appVersion ?? "development"} />
+      {/* #669: the count in the browser tab's title and the red dot on its icon. */}
+      {member && <ChatTabCount memberName={member.display_name} />}
       {/* #668: the red Go Live alert, for a webinar in a room that is on no pane (computer only). */}
       {member && !mobile && (
         <GoLiveAlertStack

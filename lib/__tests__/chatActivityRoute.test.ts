@@ -84,6 +84,10 @@ it('#498: reads prompted by a change, a returning tab, a first read or the open 
  expect(activityMayUseRecent(new URLSearchParams(''))).toBe(true);
  expect(activityMayUseRecent(new URLSearchParams('lists=1'))).toBe(false);
  expect(activityMayUseRecent(new URLSearchParams('why=timer-ish'))).toBe(false);
+ // #669: a hidden tab's slow numbers read is a routine re-check; it never asks for the lists.
+ expect(activityMayUseRecent(new URLSearchParams('why=hidden-tab&lists=0'))).toBe(true);
+ expect(activityMayUseRecent(new URLSearchParams('why=hidden-tab&lists=1'))).toBe(false);
+ expect(activityMayUseRecent(new URLSearchParams('why=hidden-tabs'))).toBe(false);
 });
 it('does not keep a bell read that was in flight during a mark-read',async()=>{
  let now=Date.now()+1000;vi.spyOn(Date,'now').mockImplementation(()=>now);

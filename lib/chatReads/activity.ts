@@ -25,7 +25,8 @@ const recent = new Map<string, { at: number; body: unknown }>(),
   forgotten = new Map<string, number>();
 /**
  * #498: whether a bell read may take this instance's recent answer. Only a routine re-check may:
- * the closed bell's timer (and old windows, which send no `why`). Every other read goes to the
+ * the closed bell's timer, a hidden tab's own slow timer (`hidden-tab`, #669), and old windows,
+ * which send no `why`. Every other read goes to the
  * database: the open bell and the repair read (`lists=1`), a read prompted by a change signal (the
  * change was often made by another member, maybe on another instance, where
  * forgetRecentActivity cannot reach), a tab coming back (it missed signals while hidden), and a
@@ -34,7 +35,12 @@ const recent = new Map<string, { at: number; body: unknown }>(),
 export function activityMayUseRecent(params: URLSearchParams) {
   if (params.get("lists") === "1") return false;
   const why = params.get("why");
-  return why === null || /^(again:)*timer$/.test(why);
+  // #669: a hidden tab's once-a-minute numbers read is a routine re-check too.
+  return why === null || /^(again:)*(timer|hidden-tab)$/.test(why);
+}
+/** #669: a hidden tab's own read (`why=hidden-tab`): the numbers from the counters only, see readActivity. */
+export function activityFromHiddenTab(params: URLSearchParams) {
+  return /^(again:)*hidden-tab$/.test(params.get("why") ?? "");
 }
 export function forgetRecentActivity(account: string) {
   for (const key of recent.keys()) if (key.startsWith(`${account}:`)) recent.delete(key);
@@ -121,6 +127,11 @@ export async function readActivity(req: NextRequest, auth: ChatAuthResult) {
   const drifting = (drifted.get(auth.user.id) ?? 0) > now;
   if (!drifting) drifted.delete(auth.user.id);
   const counters = lists === "0" && countersOn && !drifting;
+  // #669: a hidden tab's read is the counters or nothing. It never runs chat_activity_inbox: when
+  // the counters are not on for this account, are missing, or are in doubt (drifting), it gets a
+  // 503 (the hidden tab keeps the numbers it has and waits longer before it asks again).
+  const hiddenTab = activityFromHiddenTab(req.nextUrl.searchParams);
+  if (hiddenTab && !counters) return json({ error: "Notifications unavailable." }, 503);
   const key = `${auth.user.id}:${rooms.join(",")}:${counters ? "counts" : "full"}`;
   const cached = recent.get(key);
   // #462: while this person's counters disagree with the inbox, every read checks again.
@@ -149,6 +160,8 @@ export async function readActivity(req: NextRequest, auth: ChatAuthResult) {
     // Any failure of the counters falls back to the inbox below, never to empty numbers.
     if (!counts.error && counts.data && typeof counts.data === "object")
       body = boundChatActivity({ ...chatBellCountsOnly(counts.data), ...unread.data } as ChatActivity);
+    // #669: the counters failed just now; a hidden tab's read does not fall back to the inbox.
+    else if (hiddenTab) return json({ error: "Notifications unavailable." }, 503);
   }
   if (!body) {
     const [result, unread, check, toastPreferences] = await Promise.all([

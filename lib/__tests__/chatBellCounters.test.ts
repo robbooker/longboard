@@ -110,3 +110,52 @@ it('compare: serves the inbox and logs only differing numbers, with a one-way ac
  expect(line).toMatch(/^\[chat-bell-counters\] mismatch acct=[0-9a-f]{8} fields=dmCount inbox=\{"dmCount":1\} counters=\{"dmCount":2\}$/);
  expect(line).not.toContain(id);expect(line).not.toContain('hi');
 });
+// #669: a hidden tab's read (why=hidden-tab) is the counters or nothing: it never runs chat_activity_inbox.
+const hiddenTab='why=hidden-tab&lists=0';
+const neverInbox=()=>expect(called()).not.toContain('chat_activity_inbox');
+it('#669: a hidden tab reads the counters, with no list query',async()=>{
+ vi.stubEnv('CHAT_BELL_COUNTERS','all');
+ const response=await get(hiddenTab);expect(response.status).toBe(200);
+ expect(called()).toEqual(['chat_activity_counts','chat_room_unread']);
+ expect(await response.json()).toMatchObject({dmCount:1,roomCounts:{main:2},lists:false,mentions:[]});
+});
+it('#669: a hidden tab gets 503 and no inbox read when the counters do not cover the account',async()=>{
+ for(const rollout of [undefined,'off','compare','admins']){
+  if(rollout)vi.stubEnv('CHAT_BELL_COUNTERS',rollout);
+  resetBellCountersForTests();mocks.rpc.mockClear();
+  const response=await get(hiddenTab);expect(response.status,String(rollout)).toBe(503);expect(called(),String(rollout)).toEqual([]);
+  vi.unstubAllEnvs();
+ }
+ // An admin under 'admins' is covered.
+ vi.stubEnv('CHAT_BELL_COUNTERS','admins');
+ mocks.auth.mockResolvedValue({ok:true,user:{id},access:{longboard:true,boardroom:true,shortscout:false,admin:true}});
+ expect((await get(hiddenTab)).status).toBe(200);neverInbox();
+ // Asking for the lists as a hidden tab is refused too.
+ vi.stubEnv('CHAT_BELL_COUNTERS','all');mocks.rpc.mockClear();
+ expect((await get('why=hidden-tab&lists=1')).status).toBe(503);expect((await get('why=hidden-tab')).status).toBe(503);expect(called()).toEqual([]);
+});
+it('#669: a hidden tab gets 503 and no inbox read when the counters fail or are missing',async()=>{
+ vi.stubEnv('CHAT_BELL_COUNTERS','all');
+ rpcs.chat_activity_counts={data:null,error:{code:'XX000',message:'boom'}};
+ expect((await get(hiddenTab)).status).toBe(503);expect(called()).toEqual(['chat_activity_counts','chat_room_unread']);
+ // The function is not there (migration not applied): remembered for a minute, and then not even asked.
+ rpcs.chat_activity_counts={data:null,error:{code:'PGRST202',message:'chat_activity_counts not found'}};
+ mocks.rpc.mockClear();expect((await get(hiddenTab)).status).toBe(503);neverInbox();
+ mocks.rpc.mockClear();expect((await get(hiddenTab)).status).toBe(503);expect(called()).toEqual([]);
+ // The closed bell of a tab that is showing still falls back to the inbox, as before.
+ resetBellCountersForTests();rpcs.chat_activity_counts={data:null,error:{code:'XX000',message:'boom'}};
+ mocks.rpc.mockClear();expect((await get()).status).toBe(200);expect(called()).toContain('chat_activity_inbox');
+});
+it('#669: a hidden tab gets 503 and no inbox read while the account\'s counters are in doubt (drifting)',async()=>{
+ vi.stubEnv('CHAT_BELL_COUNTERS','all');
+ vi.spyOn(console,'info').mockImplementation(()=>{});vi.spyOn(Math,'random').mockReturnValue(0.5);
+ let now=Date.now()+1000;vi.spyOn(Date,'now').mockImplementation(()=>now);
+ rpcs.chat_activity_counts={data:{...counts,mentionCount:5},error:null};
+ await get('why=timer&lists=1');
+ mocks.rpc.mockClear();expect((await get(hiddenTab)).status).toBe(503);expect(called()).toEqual([]);
+ // The tab that is showing reads the inbox meanwhile, as before.
+ mocks.rpc.mockClear();await get();expect(called()).toEqual(['chat_activity_inbox','chat_room_unread']);
+ // Once the doubt is over, the counters again.
+ now+=CHAT_BELL_DRIFT_MS;rpcs.chat_activity_counts={data:counts,error:null};
+ mocks.rpc.mockClear();expect((await get(hiddenTab)).status).toBe(200);expect(called()).toEqual(['chat_activity_counts','chat_room_unread']);
+});

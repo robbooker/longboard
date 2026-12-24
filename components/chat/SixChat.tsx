@@ -27,6 +27,7 @@ import { useDmSound } from "./hooks/useDmSound";
 import { useMultiViewDms } from "./hooks/useMultiViewDms";
 import UnreadDmsButton from "./UnreadDmsButton";
 import { GoLiveAlertStack } from "./GoLiveAlerts";
+import ChatTabCount from "./ChatTabCount";
 import { CARD_COMPONENTS } from "./cards/cardComponents";
 import PanelErrorBoundary from "./PanelErrorBoundary";
 import { DESK_FALLBACK, OTHER_PANES_RELOAD_NOTE } from "@/lib/chatPanelErrors";
@@ -541,6 +542,8 @@ function SixContents(props: PublicChatProps) {
     >
       <ChatProfileSettings accountId={props.accountId} member={member ?? null} />
       <ChatAppControls version={props.appVersion ?? "development"} />
+      {/* #669: the count in the browser tab's title and the red dot on its icon. */}
+      {member && <ChatTabCount memberName={member.display_name} />}
       {/* #668: the red Go Live alert, for a webinar in a room that is on no card (computer only). */}
       {member && !mobile && (
         <GoLiveAlertStack
