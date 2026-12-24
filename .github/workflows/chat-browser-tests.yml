@@ -16,6 +16,10 @@ on:
         type: choice
         options: [workflow_dispatch, pull_request]
         default: workflow_dispatch
+      proof:
+        description: "TEMPORARY (#666): fail, skip or nostore"
+        type: string
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -122,6 +126,7 @@ jobs:
         env:
           ACTIONS_RUNTIME_TOKEN: ${{ steps.artifacts.outputs.token }}
           ACTIONS_RESULTS_URL: ${{ steps.artifacts.outputs.url }}
+          PROOF: ${{ inputs.proof }}
         run: node scripts/tests/run-browser-tests.mjs --shard ${{ matrix.shard }}/${{ strategy.job-total }} --event "${{ inputs.plan || github.event_name }}" --retries 1 --out "$RUNNER_TEMP/browser-tests"
       - name: Save the Next dev compile cache
         # One shard saves it: every shard used to pack the same 350 MB and all but one were refused.
