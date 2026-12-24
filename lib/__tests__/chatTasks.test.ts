@@ -183,11 +183,12 @@ describe("the assistant's add request", () => {
       expect(() => tasksToAdd(bad, now)).toThrow(TaskInputError);
     expect(tasksToAdd({ items: Array(TASK_BATCH_MAX).fill({ title: "a" }) }, now)).toHaveLength(TASK_BATCH_MAX);
   });
-  it("skips a task already waiting in the same week under the same words", () => {
-    const existing = [task("1", { title: "Pay invoice" }), task("2", { title: "Old one", done: true }), task("3", { title: "Next", week: "2026-12-28" })];
-    const wanted = tasksToAdd({ items: [{ title: "pay   INVOICE" }, { title: "Old one" }, { title: "Next" }, { title: "Fresh" }, { title: "fresh" }, { title: "Next", week: "2026-12-28" }] }, now);
-    // A finished task of the same name does not block; the same name in another week does not either.
-    expect(withoutDuplicateTasks(existing, wanted).map((t) => `${t.title}@${t.week}`)).toEqual(["Old one@2026-12-21", "Next@2026-12-21", "Fresh@2026-12-21"]);
+  it("skips a task already on the list in the same week under the same words", () => {
+    // The list as the card shows it: open tasks and the ones finished today.
+    const listed = [task("1", { title: "Pay invoice" }), task("2", { title: "Done today", done: true, doneAt: now.toISOString() }), task("3", { title: "Next", week: "2026-12-28" })];
+    const wanted = tasksToAdd({ items: [{ title: "pay   INVOICE" }, { title: "done TODAY" }, { title: "Next" }, { title: "Fresh" }, { title: "fresh" }, { title: "Next", week: "2026-12-28" }] }, now);
+    // Finished today blocks too; the same name in another week does not; a name twice in one call is added once.
+    expect(withoutDuplicateTasks(listed, wanted).map((t) => `${t.title}@${t.week}`)).toEqual(["Next@2026-12-21", "Fresh@2026-12-21"]);
   });
 });
 
@@ -209,6 +210,7 @@ describe("the assistant's finish request", () => {
 
 describe("the import from the old site (scripts/tasks/import-from-do.mjs)", () => {
   const ACCOUNT = "00000000-0000-4000-8000-0000000000A1";
+  const account_id = ACCOUNT.toLowerCase();
   const doc = {
     version: 12,
     items: [
@@ -219,23 +221,58 @@ describe("the import from the old site (scripts/tasks/import-from-do.mjs)", () =
       { id: "a5", title: "Already there", kind: "small", done: false, week: "2026-12-21", order: 5 },
       { id: "a6", title: "Bad week", kind: "small", done: false, week: "2026-12-22", order: 6 },
       { id: "a7", title: "   ", kind: "small", done: false, week: "2026-12-21", order: 7 },
-      { id: "a8", title: "Odd", kind: "weird", done: false, week: "2026-12-21", order: "x" },
+      { id: "a8", title: "Odd", kind: "weird", done: false, week: "2026-12-21", order: 8 },
     ],
   };
+  const there = [{ title: "already THERE", week: "2026-12-14", done: false }];
 
-  it("plans the rows, skips duplicates (same title and week) and names what it cannot read", async () => {
+  it("leaves finished tasks out, skips duplicates (same title and week) and names what it cannot read", async () => {
     const { planImport } = await import("../../scripts/tasks/import-from-do.mjs");
-    const plan = planImport(doc, ACCOUNT, [{ title: "already THERE", week: "2026-12-14" }]);
+    const plan = planImport(doc, ACCOUNT, there);
     expect(plan.insert).toEqual([
-      { account_id: ACCOUNT.toLowerCase(), title: "Pay invoice", kind: "small", done: false, done_at: null, week: "2026-12-21", position: 1766500000000 },
-      { account_id: ACCOUNT.toLowerCase(), title: "Launch", kind: "project", done: true, done_at: new Date(1766600000000).toISOString(), week: "2026-12-21", position: 1766500000001 },
-      { account_id: ACCOUNT.toLowerCase(), title: "Already there", kind: "small", done: false, done_at: null, week: "2026-12-21", position: 5 },
-      { account_id: ACCOUNT.toLowerCase(), title: "Odd", kind: "small", done: false, done_at: null, week: "2026-12-21", position: 0 },
+      { account_id, title: "Pay invoice", kind: "small", done: false, done_at: null, week: "2026-12-21", position: 1766500000000 },
+      { account_id, title: "Already there", kind: "small", done: false, done_at: null, week: "2026-12-21", position: 5 },
+      { account_id, title: "Odd", kind: "small", done: false, done_at: null, week: "2026-12-21", position: 8 },
     ]);
+    expect(plan.finished).toEqual([{ title: "Launch", week: "2026-12-21" }]);
     expect(plan.duplicates).toEqual([{ title: "pay invoice", week: "2026-12-21" }, { title: "Already there", week: "2026-12-14" }]);
     expect(plan.invalid.map((row: { reason: string }) => row.reason)).toEqual(["week is not a Monday (YYYY-MM-DD)", "title must be 1 to 300 characters"]);
+    expect(plan.overLimit).toBe(0);
     // A second run adds nothing.
-    expect(planImport(doc, ACCOUNT, [{ title: "Already there", week: "2026-12-14" }, ...plan.insert]).insert).toEqual([]);
+    expect(planImport(doc, ACCOUNT, [...there, ...plan.insert]).insert).toEqual([]);
+  });
+
+  it("brings finished tasks when asked, with the time they were finished", async () => {
+    const { planImport } = await import("../../scripts/tasks/import-from-do.mjs");
+    const plan = planImport(doc, ACCOUNT, there, { includeFinished: true });
+    expect(plan.finished).toEqual([]);
+    expect(plan.insert.find((row: { title: string }) => row.title === "Launch")).toEqual({ account_id, title: "Launch", kind: "project", done: true, done_at: new Date(1766600000000).toISOString(), week: "2026-12-21", position: 1766500000001 });
+  });
+
+  it("keeps the old order when the order values are not positive whole numbers", async () => {
+    const { importPositions, planImport } = await import("../../scripts/tasks/import-from-do.mjs");
+    // Kept as they are when every one is usable.
+    expect(importPositions([{ order: 30 }, { order: 10 }, { order: 20 }])).toEqual([30, 10, 20]);
+    // Otherwise ranked: the same relative order, the highest order still first.
+    const odd = [{ order: 2.5 }, { order: -4 }, { order: 0 }, { order: "7" }, {}, { order: 2.5 }, { order: "soon" }, { order: 1e300 }];
+    const positions = importPositions(odd);
+    expect(new Set(positions).size).toBe(odd.length);
+    expect(positions.every((value: number) => Number.isSafeInteger(value) && value > 0)).toBe(true);
+    const shown = odd.map((_, index) => index).sort((a, b) => positions[b] - positions[a]);
+    // 1e300 first, then "7", then the two 2.5s in file order, 0, -4, then the ones with no usable order in file order.
+    expect(shown).toEqual([7, 3, 0, 5, 2, 1, 4, 6]);
+    const mixed = { items: [{ title: "B", week: "2026-12-21", order: 1.5 }, { title: "A", week: "2026-12-21", order: 9.5 }, { title: "C", week: "2026-12-21", order: -1 }] };
+    const rows = planImport(mixed, ACCOUNT).insert as { title: string; position: number }[];
+    expect([...rows].sort((a, b) => b.position - a.position).map((row) => row.title)).toEqual(["A", "B", "C"]);
+  });
+
+  it("says when the open tasks would pass the limit, and counts only unfinished ones", async () => {
+    const { planImport } = await import("../../scripts/tasks/import-from-do.mjs");
+    const open = Array.from({ length: 499 }, (_, i) => ({ title: `t${i}`, week: "2026-12-21", done: false }));
+    const done = Array.from({ length: 300 }, (_, i) => ({ title: `d${i}`, week: "2026-12-21", done: true }));
+    const two = { items: [{ title: "one", week: "2026-12-21", order: 1 }, { title: "two", week: "2026-12-21", order: 2 }] };
+    expect(planImport(two, ACCOUNT, [...open, ...done]).overLimit).toBe(501);
+    expect(planImport({ items: two.items.slice(0, 1) }, ACCOUNT, [...open, ...done]).overLimit).toBe(0);
   });
 
   it("refuses a file in another shape or a bad account id", async () => {
