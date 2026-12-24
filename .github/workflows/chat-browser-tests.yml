@@ -47,6 +47,16 @@ jobs:
         # to 1.6 times their plan by the runner each got, and a test that draws with WebGL
         # (chat-gainer-balloons) can double on a slow one. Shorter tests would not help; less work
         # in all, or handing a slow runner's tests to a free one, would.
+        # #666, third cut: the shards share their work (scripts/tests/browser-queue.mjs). Each shard
+        # still owns the list the plan gives it, and marks each test as it starts it (a small artifact
+        # on the run); a shard that has finished takes over tests nobody has started, and a shard on a
+        # fast runner takes the longest tests from the start. Shards now end within half a minute of
+        # each other, where the slowest used to end two to four minutes after the average one.
+        # Measured: THIRD_CUT_NUMBERS
+        # The gate (the last job) reads the results every shard hands in and wants a pass for every
+        # planned test: "every shard passed" alone no longer says that every test ran.
+        # Without the artifact store (no credentials, or it does not answer) a shard runs its own
+        # list, as before this cut, and says so in a warning.
         # The account runs 40 jobs at once: 36 leaves room for this pull request's other checks,
         # and a second push waits either way. Fewer shards would let two pull requests run at once
         # at the price of each taking longer (about 250 minutes of work over the count, plus a quarter).
