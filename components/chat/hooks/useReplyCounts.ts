@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   readReplyThreads,
   replyCountIds,
@@ -25,17 +25,26 @@ export function useReplyThreads(
   const updates = useChatUpdates();
   const identity = useChatIdentity();
   const requested = replyCountIds(ids).join(",");
-  const owner = JSON.stringify([
+  // Whose counts these are, apart from which messages are listed.
+  const place = JSON.stringify([
     scope?.accountId ?? identity?.accountId ?? "",
     scope ? (scope.memberId ?? "") : (identity?.member?.id ?? ""),
     room,
     scope?.threadId ?? "",
-    requested,
   ]);
+  const owner = JSON.stringify([place, requested]);
   const instance = useId();
-  const generation = useRef({ owner, number: 0 });
+  // `visit` counts the changes of account, member, room or thread: coming back to an earlier one
+  // is a new visit, so nothing from the first stay is shown again.
+  const generation = useRef({ owner, number: 0, place, visit: 0 });
   if (generation.current.owner !== owner)
-    generation.current = { owner, number: generation.current.number + 1 };
+    generation.current = {
+      owner,
+      number: generation.current.number + 1,
+      place,
+      visit: generation.current.visit + (generation.current.place === place ? 0 : 1),
+    };
+  const visit = `${instance}-v${generation.current.visit}`;
   // The coordinator deduplicates by URL. A new scope must not join an old read,
   // even when the same IDs return after navigating away or replacing identity.
   const view = `${instance}-${generation.current.number}`;
@@ -44,6 +53,7 @@ export function useReplyThreads(
   current.current = key;
   const [snapshot, setSnapshot] = useState(() => ({
     key,
+    visit,
     counts: Object.fromEntries(
       replyCountIds(ids)
         .filter((id) => initial?.[id] !== undefined)
@@ -73,6 +83,7 @@ export function useReplyThreads(
           fullReads++;
           setSnapshot((previous) => ({
             key,
+            visit,
             counts,
             threads: shareReplyThreads(previous.key === key ? previous.threads : NO_THREADS, threads),
           }));
@@ -113,6 +124,7 @@ export function useReplyThreads(
               const merged = mergeReplySummaries(previous, ids, read);
               return {
                 key,
+                visit,
                 counts: merged.counts,
                 threads: shareReplyThreads(previous.threads, merged.threads),
               };
@@ -144,7 +156,22 @@ export function useReplyThreads(
       stop?.();
       window.removeEventListener("chat-room-event", row);
     };
-  }, [room, requested, key, view, updates]);
-  // Hide a previous account/thread/ID set immediately, before effect cleanup.
-  return snapshot.key === key ? snapshot : { key, counts: {} as ReplyCounts, threads: NO_THREADS };
+  }, [room, requested, key, view, visit, updates]);
+  // Hide a previous account, member, room or thread immediately, before effect cleanup. When only
+  // the list of messages changed (one arrived, or older ones were loaded), the messages still listed
+  // keep the counts they had until the read for the new list lands: blanking them took every reply
+  // link off the room for the length of that read and moved the messages under the reader twice.
+  return useMemo(() => {
+    if (snapshot.key === key) return snapshot;
+    if (snapshot.visit !== visit) return { key, visit, counts: {} as ReplyCounts, threads: NO_THREADS };
+    const kept = requested.split(",").filter((id) => snapshot.counts[id] !== undefined);
+    return {
+      key,
+      visit,
+      counts: Object.fromEntries(kept.map((id) => [id, snapshot.counts[id]])) as ReplyCounts,
+      threads: Object.fromEntries(
+        kept.filter((id) => snapshot.threads[id] !== undefined).map((id) => [id, snapshot.threads[id]]),
+      ) as ReplyThreads,
+    };
+  }, [snapshot, key, visit, requested]);
 }
