@@ -47,6 +47,11 @@ import sharp from 'sharp';
 import {signIn} from './browser-login.mjs';
 const base=process.env.CHAT_TEST_URL||'http://localhost:3528',fixture=process.env.CHAT_FIXTURE_URL||'http://127.0.0.1:54528';
 for(const url of [base,fixture])assert(['localhost','127.0.0.1'].includes(new URL(url).hostname));
+// Which part of this file to run (the parts are described further down, where they start).
+const PART=process.argv.find(a=>a.startsWith('--part='))?.slice(7)??null;
+const PARTS=['app-place','app-local','app-details','app-skies','app-storms','app-night','app-long','cards','small'];
+// A part nobody wrote would run nothing and pass: stop instead.
+if(PART!==null&&!PARTS.includes(PART)){console.error(`chat-gainer-balloons: no part named "${PART}" (--part= takes one of: ${PARTS.join(', ')})`);process.exit(2);}
 const shots=process.env.CHAT_SHOT_DIR,TOKEN='synthetic-gainers-lookup-token-never-a-production-secret';
 const control=async(path,body={})=>{const r=await fetch(fixture+'/test/'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),text=await r.text();assert.equal(r.status,200,text);return text?JSON.parse(text):null;};
 const sql=(text,args=[])=>control('sql',{sql:text,args});
@@ -207,7 +212,6 @@ const scrub=(page,root,value)=>page.$eval(`${root} [data-balloons-scrubber]`,(in
 //                       for the whole 10 to 20 minutes, with nothing re-made in between (what a long
 //                       sitting does to one page is checked by this alone). Too slow for every pull
 //                       request: the manifest runs it on main only.
-const PART=process.argv.find(a=>a.startsWith('--part='))?.slice(7)??null;
 const LONG=PART==='app-long';
 const runs=part=>!PART||PART===part||(LONG&&part.startsWith('app-'));
 /** --part=app-long: the one page every app part uses, and its sky check (made once, as it was). */

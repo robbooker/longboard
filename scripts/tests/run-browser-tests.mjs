@@ -22,6 +22,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync
 import { connect, createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { PRESETS, TESTS } from './browser-manifest.mjs';
+import { checkOnly, chooseTests, shardLoads } from './browser-plan.mjs';
 import { offsetToEastern } from './test-clock.mjs';
 
 const root = resolve(new URL('../..', import.meta.url).pathname);
@@ -63,18 +64,12 @@ function plan(t) {
 // a test with neither counts as the median test, so a batch of new tests does not pile onto one shard.
 const WEIGHTS = existsSync(join(dir, 'browser-weights.json')) ? JSON.parse(src('browser-weights.json')) : {};
 const typical = (v => v.length ? v.sort((a, b) => a - b)[v.length >> 1] : 45)(Object.values(WEIGHTS));
+checkOnly(TESTS); // a mistake in `only` or `coveredBy` stops every shard here, before anything runs
 const all = TESTS.map(t => t.retired ? t : plan(t)).map(t => ({ ...t, weight: WEIGHTS[t.name] ?? t.weight ?? typical }));
-const selected = all.filter(t => !only.size || only.has(t.name) || only.has(t.test));
-// only: 'main' (see the manifest): left out unless this is a push or a run started by hand, or the test was named.
-const onMain = event === 'push' || event === 'workflow_dispatch';
-const held = selected.filter(t => !t.retired && t.only === 'main' && !onMain && !only.has(t.name));
-const runnable = selected.filter(t => !t.retired && !held.includes(t));
-// Longest-first onto the lightest shard: deterministic, and every test lands on exactly one shard.
-const loads = Array.from({ length: shard[1] }, () => ({ total: 0, tests: [] }));
-for (const t of [...runnable].sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name))) {
-  const lightest = loads.reduce((a, b) => (b.total < a.total ? b : a));
-  lightest.total += t.weight; lightest.tests.push(t);
-}
+// browser-plan.mjs: only: 'main' tests are left out unless this is a push or a run started by hand, or
+// the test was named; then longest-first onto the lightest shard.
+const { selected, held, runnable } = chooseTests(all, { event, named: only });
+const loads = shardLoads(runnable, shard[1]);
 const mine = loads[shard[0] - 1].tests.sort((a, b) => a.name.localeCompare(b.name));
 
 if (listOnly) {

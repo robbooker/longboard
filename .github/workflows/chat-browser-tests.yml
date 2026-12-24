@@ -1,6 +1,7 @@
 name: Chat browser tests
 # Every chat browser test (scripts/tests/browser-manifest.mjs) against synthetic fixtures, split
 # across parallel shards. "Chat browser tests" (the last job) is the one check to require on main.
+# If a merge queue (merge_group) is ever added here, plan it like a push: chat-gainer-balloons:app-long must run there (runsOnMain in scripts/tests/browser-plan.mjs).
 on:
   pull_request:
     branches: [main]
@@ -12,7 +13,10 @@ permissions:
   contents: read
 concurrency:
   group: chat-browser-tests-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # A new push to a pull request replaces its run. A run on main (or one started by hand) always
+  # finishes: a second merge would otherwise cancel the first merge's run, and with it the one test
+  # that runs only there (chat-gainer-balloons:app-long).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   shard:
     name: Chat browser tests (shard ${{ matrix.shard }}/${{ strategy.job-total }})
