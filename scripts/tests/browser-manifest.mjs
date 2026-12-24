@@ -200,7 +200,7 @@ export const TESTS = [
   // #550: IC Short Sellers rooms (ic-chat, ic-webinar, ic-announcements, short-selling-news) and closed door (/join/ic); fake Resend, no email sent.
   { name: 'chat-ic-rooms', preload: 'chat-members-join-preload.mjs', env: ['members'], timeout: 360 },
   // #597: IC-only members also get Gainers (room, Table, Balloons) and the Reader; fake Polygon (chat-gainer-balloons-preload.mjs).
-  { name: 'chat-ic-gainers-reader', area: 'gainers', preload: 'chat-gainer-balloons-preload.mjs', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
+  { name: 'chat-ic-gainers-reader', area: ['gainers', 'reader'], preload: 'chat-gainer-balloons-preload.mjs', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
   // #390: the welcome email and one-tap sign-in; the same fake Stripe and Resend as chat-members-join.
   // #640: 10 AM Eastern so the access reminders' cron is outside its 9 PM to 8 AM quiet hours.
   { name: 'chat-members-welcome', area: 'billing', preload: 'chat-members-join-preload.mjs', env: ['members', 'cron', 'accessReminders'], timeout: 360, clock: '10:00' },
@@ -399,7 +399,7 @@ export const TESTS = [
   { name: 'chat-s07-panels', db: 54478 },
   { name: 'chat-s07-pedro', fixture: 'none' },
   { name: 'chat-screenshot-view', env: ['attachments'] },
-  { name: 'chat-search-jump' },
+  { name: 'chat-search-jump', area: 'search' },
   { name: 'chat-self-identification' },
   { name: 'chat-self-identification-component', fixture: 'none' },
   { name: 'chat-shortscout-authorization' },
@@ -412,7 +412,7 @@ export const TESTS = [
   { name: 'chat-skip-latest', variant: 'posting-links', args: ['--posting-links'], fixture: 'none' },
   { name: 'chat-social-label' },
   { name: 'chat-ss-link', fixture: 'none' },
-  { name: 'chat-ss-search', env: ['cron'] },
+  { name: 'chat-ss-search', area: 'search', env: ['cron'] },
   { name: 'chat-start-unread' },
   // #439: tags follow the person through a name change; its fixture defers the migration, then the test applies it.
   { name: 'chat-tags-follow-person' },
@@ -440,8 +440,8 @@ export const TESTS = [
   { name: 'chat-visible-notifications' },
   { name: 'chat-visible-observer', fixture: 'none' },
   { name: 'chat-voice', env: ['voice'] },
-  { name: 'chat-whats-new', env: ['whatsNew'] },
-  { name: 'chat-whats-new-pictures', fixture: 'chat-whats-new-fixture.mjs', env: ['whatsNew'] },
+  { name: 'chat-whats-new', area: 'whatsnew', env: ['whatsNew'] },
+  { name: 'chat-whats-new-pictures', area: 'whatsnew', fixture: 'chat-whats-new-fixture.mjs', env: ['whatsNew'] },
   // D-304: What's New? placement (below pins, above Rooms), name, description line, still read-only.
   { name: 'chat-whats-new-placement', fixture: 'chat-whats-new-fixture.mjs' },
   { name: 'chat-developers', fixture: 'chat-developers-fixture.mjs' },
@@ -472,14 +472,14 @@ export const TESTS = [
   // #580: Connect ShortScout button on locked SS Mastermind sidebar row, /chat/access?product=ss, and hand-given member menu.
   { name: 'chat-connect-shortscout', env: ['sidebarFolded'], timeout: 360 },
   // #581: Webinar calendar (admin schedule CRUD, member /chat/calendar access filtering, room menu link, public .ics feed & phone layout).
-  { name: 'chat-webinar-calendar', timeout: 360 },
+  { name: 'chat-webinar-calendar', area: 'calendar', timeout: 360 },
   // NEON-589: Owner's one-row Desk Strip dashboard (/chat/desk-strip, /api/chat/desk-strip).
   { name: 'chat-desk-strip', env: ['deskStripOwner', 'polygon'], timeout: 360, clock: '10:30' },
   // NEON-595: Chat feature usage intake, /admin/usage tables & guard, and Desk Strip Most used today tile.
   { name: 'chat-feature-usage', env: ['deskStripOwner'], timeout: 360 },
   // Tasks (the owner's weekly task list): add, finish, edit, reorder, undo, carry forward, weeks, reload, Six card, phone;
   // a member has no row, page or card and gets 404 from every route.
-  { name: 'chat-tasks', env: ['deskStripOwner'], timeout: 360, clock: '10:30' },
+  { name: 'chat-tasks', area: 'tasks', env: ['deskStripOwner'], timeout: 360, clock: '10:30' },
   // Crash containment: a throwing DM inbox, message card, Quad pane or Trading Desk leaves the rest up (and an open order ticket untouched).
   // #659: so does one message, the top bar and the room list.
   { name: 'chat-crash-guards', env: ['helper'], timeout: 420 },
@@ -498,7 +498,7 @@ export const TESTS = [
   { name: 'chat-superstar-toast', area: 'club' },
   // Webinar follow-ups: /webinar/unsubscribe (valid, repeat, tampered, phone), one-click POST, admin Emails numbers on
   // /admin/webinar-registrations and the follow-up preview. No email is sent.
-  { name: 'chat-webinar-followups', timeout: 300 },
+  { name: 'chat-webinar-followups', area: 'webinar', timeout: 300 },
   // Monday session reminders admin page (/admin/club-monday-reminders): non-admin refused, next session, previews,
   // audience, approve / change (send times follow) / re-approve / stale page / skip, test send, click link, phone. No email.
   { name: 'chat-club-monday-reminders', area: 'club', timeout: 300, clock: '15:00' },
