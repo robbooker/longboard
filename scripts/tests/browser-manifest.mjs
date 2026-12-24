@@ -438,8 +438,17 @@ export const TESTS = [
   { name: 'chat-unread-opening', fixture: 'none' },
   { name: 'chat-unread-opening', variant: 'page', args: ['--page'], fixture: 'none' },
   // SWITCH-FAST: a room switch in one request lands exactly as it did with two (builds its own page).
-  { name: 'chat-room-switch-fast', variant: 'wide', args: ['--width=1440'], fixture: 'none', weight: 130 },
-  { name: 'chat-room-switch-fast', variant: 'phone', args: ['--width=390'], fixture: 'none', weight: 130 },
+  // One entry for each part of the test at each width (chat-room-switch-fast-cases.mjs; browserTestPlan.test.ts checks none is missing).
+  { name: 'chat-room-switch-fast', variant: 'wide-first', args: ['--width=1440', '--part=first'], fixture: 'none', weight: 50 },
+  { name: 'chat-room-switch-fast', variant: 'wide-bell', args: ['--width=1440', '--part=bell'], fixture: 'none', weight: 95 },
+  { name: 'chat-room-switch-fast', variant: 'wide-kept', args: ['--width=1440', '--part=kept'], fixture: 'none', weight: 80 },
+  { name: 'chat-room-switch-fast', variant: 'wide-away', args: ['--width=1440', '--part=away'], fixture: 'none', weight: 110 },
+  { name: 'chat-room-switch-fast', variant: 'wide-device', args: ['--width=1440', '--part=device'], fixture: 'none', weight: 95 },
+  { name: 'chat-room-switch-fast', variant: 'phone-first', args: ['--width=390', '--part=first'], fixture: 'none', weight: 50 },
+  { name: 'chat-room-switch-fast', variant: 'phone-bell', args: ['--width=390', '--part=bell'], fixture: 'none', weight: 95 },
+  { name: 'chat-room-switch-fast', variant: 'phone-kept', args: ['--width=390', '--part=kept'], fixture: 'none', weight: 80 },
+  { name: 'chat-room-switch-fast', variant: 'phone-away', args: ['--width=390', '--part=away'], fixture: 'none', weight: 110 },
+  { name: 'chat-room-switch-fast', variant: 'phone-device', args: ['--width=390', '--part=device'], fixture: 'none', weight: 95 },
   // Waits out up to five documented background refresh cycles (30-65 s each); takes 150-260 s on CI.
   { name: 'chat-user-name-updates', timeout: 420 },
   { name: 'chat-visible-notifications' },
