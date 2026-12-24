@@ -33,6 +33,49 @@ export function chatPaneAtBottom(node: HTMLElement): boolean {
   return node.scrollHeight - node.scrollTop - node.clientHeight <= 2;
 }
 
+/**
+ * Where a list stood when its pane last had this width: how far the newest row's lower edge lay
+ * under the pane's (0 or less: the reader had reached the end), and whether any of that row showed.
+ */
+export type ChatPaneTail = { key: string; width: number; below: number; newest: boolean };
+function newestChatRow(node: HTMLElement): Element | null {
+  let row = node.lastElementChild;
+  while (row && row.tagName !== "ARTICLE") row = row.previousElementSibling;
+  return row;
+}
+/**
+ * Notes where the list stands, for `keepChatPaneTail`. Call it on every scroll and after every
+ * layout change. A pane whose width has changed since `held` was taken keeps `held`: that is a turn
+ * the layout watcher has not handled yet (the browser's own scroll event can come first).
+ */
+export function chatPaneTail(node: HTMLElement, key: string, held: ChatPaneTail | null = null): ChatPaneTail | null {
+  if (held && held.key === key && held.width !== node.clientWidth) return held;
+  const row = newestChatRow(node);
+  if (!row) return null;
+  const rect = row.getBoundingClientRect(),
+    below = rect.bottom - node.getBoundingClientRect().bottom;
+  return { key, width: node.clientWidth, below, newest: below < rect.height };
+}
+/**
+ * Turning a phone changes the pane's width and height at once, and the browser keeps the top of the
+ * view where it was. A reader who had moved up a little (the short swipe that puts the keyboard
+ * away does it) but still had the newest message in view lost it under the shorter pane. So when the
+ * width changes and the newest row was in view, the list keeps its distance from its end instead;
+ * if the row is now shorter than that distance, the list goes to its end. A reader further up is
+ * left where the browser put them, and a change of height alone (keyboard, composer) is not a turn.
+ * Returns whether the list was moved.
+ */
+export function keepChatPaneTail(node: HTMLElement, key: string, before: ChatPaneTail | null): boolean {
+  if (!before || before.key !== key || !before.newest || before.width === node.clientWidth) return false;
+  const row = newestChatRow(node);
+  if (!row) return false;
+  const rect = row.getBoundingClientRect(),
+    top = node.scrollTop;
+  if (before.below >= rect.height) node.scrollTop = node.scrollHeight;
+  else node.scrollTop += rect.bottom - node.getBoundingClientRect().bottom - before.below;
+  return Math.abs(node.scrollTop - top) >= 0.5;
+}
+
 /** Observe late media/layout changes and visibility returns without acquiring focus. */
 export function watchChatPaneLayout(node: HTMLElement, update: () => void): () => void {
   const visibleUpdate = () => {

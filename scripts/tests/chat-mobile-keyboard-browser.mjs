@@ -19,13 +19,10 @@ const ready=async s=>{await p.waitForSelector(s,{visible:true});await p.waitForF
 const set=async(s,value)=>{await p.focus(s);await p.$eval(s,(e,value)=>{Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,value);e.dispatchEvent(new Event('input',{bubbles:true}));},value);};
 const focused=s=>p.$eval(s,e=>document.activeElement===e);
 // aimed() runs once the aim is settled, before the finger comes down.
-// The helper scrolls its target into view, also after the phone is turned. That is not a check being
-// hidden: measured without any helper scroll, the newest message is out of view after turning in a
-// direct conversation every time (12 of 12; the list stays about 500 px above its end), and in the
-// room at this point of the test it is out of view before turning too (the room opened at its first
-// unread message). So this test has never shown that the page keeps the newest message in view; on
-// main the helper's single scroll brought it there, and the step failed only when that scroll ran
-// before the page had laid itself out for the new shape (1 of 12). Each such scroll is now logged.
+// The helper scrolls its target into view, also after the phone is turned, so a touch says nothing
+// about where the page left the list. What the page must keep when the phone turns (the newest
+// message in view; a reader of older messages left alone) is read by stand() and turn() below,
+// before any helper scroll. Each helper scroll is logged.
 const touch=async(s,dx=0,dy=0,{aimed}={})=>{
  const node=await p.$(s);assert(node,s);await node.evaluate(e=>e.scrollIntoView({block:'nearest'}));
  // #488: aim once the element has stopped moving and the point reaches it. A late re-read or the room
@@ -50,6 +47,13 @@ const touch=async(s,dx=0,dy=0,{aimed}={})=>{
  if(dx||dy)for(let i=1;i<=6;i++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+dx*i/6,y:y+dy*i/6}]});await pause(20);}
  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();await pause(100);
 };
+// Turning the phone. stand() only reads where the list of the row `s` stands (no scrolling into view):
+// how far it is from its end, whether any of the newest message shows, and which row is first in view.
+// settled() waits until the list stands the same at two looks in a row (after a turn: at its new width).
+const stand=(s,row=null)=>p.$eval(s,(e,row)=>{const pane=e.closest('article').parentElement,edge=pane.getBoundingClientRect(),all=[...pane.querySelectorAll(':scope>article')],seen=a=>{const r=a.getBoundingClientRect();return r.top<edge.bottom-1&&r.bottom>edge.top+1;};return {width:pane.clientWidth,gap:pane.scrollHeight-pane.scrollTop-pane.clientHeight,newest:seen(all.at(-1)),first:all.findIndex(seen),kept:row===null?null:seen(all[row])};},row);
+const settled=async(s,width=null,row=null)=>{await p.evaluate(async(s,width)=>{let last='';for(let i=0;i<240;i++){const pane=document.querySelector(s)?.closest('article').parentElement,at=pane&&`${pane.clientWidth},${pane.clientHeight},${pane.scrollTop},${pane.scrollHeight}`;if(pane&&pane.clientWidth!==width&&at===last)return;last=at;await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);}throw Error('the list did not come to rest'+(width===null?'':' at a new width after the phone was turned'));},s,width);return stand(s,row);};
+const turn=async(viewport,s,row=null)=>{const {width}=await stand(s);await p.setViewport({...viewport,isMobile:true,hasTouch:true});return settled(s,width,row);};
+const portrait={width:390,height:844},landscape={width:844,height:390};
 const content=()=>`#chat-message-${roots.at(-1).id} p`;
 const hold=async predicate=>{
  let held,release;await p.setRequestInterception(true);
@@ -88,6 +92,10 @@ try{
  await p.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
  await sendRace(room,content(),'/api/chat','Keyboard room held success',true);
  const sent=await sql('select body from longboard_chat_messages where member_id=$1 and body=$2',[alice.member.id,'Keyboard room held success']);assert.equal(sent.length,1);
+ // The swipe that put the keyboard away left the room a little above its end, the newest message still in view: turning the phone keeps it in view, both ways.
+ let at=await settled(content());assert(at.newest&&at.gap>2,`before turning, the room stands a little above its end with the newest message in view (${JSON.stringify(at)})`);
+ at=await turn(landscape,content());assert(at.newest,`the room keeps the newest message in view when the phone is turned (${JSON.stringify(at)})`);
+ at=await turn(portrait,content());assert(at.newest,`the room keeps the newest message in view when the phone is turned back (${JSON.stringify(at)})`);
  await set(room,'Room preserved draft');await touch('[aria-label="Add to message"]');await p.waitForSelector('[aria-label="Message additions"]',{visible:true});assert.equal(await p.$eval(room,e=>e.value),'Room preserved draft');await p.keyboard.press('Escape');await p.focus(room);await touch(room,0,35);assert.equal(await focused(room),true,'textarea scrolling is excluded');
  // Native touch scroll moves history while the downward gesture dismisses focus.
  const feed=`#chat-message-${roots.at(-1).id}`;await p.$eval(feed,e=>{e.parentElement.scrollTop=e.parentElement.scrollHeight/2;});await p.focus(room);
@@ -112,7 +120,22 @@ try{
  await p.click('[aria-label="Back to all chats"]');await p.waitForFunction(()=>!document.querySelector('nav[aria-label="Chat rooms"]').inert);await p.waitForFunction(()=>[...document.querySelectorAll('[aria-label="Private conversations"] button')].some(e=>e.textContent.includes('Bob')));for(const button of await p.$$('[aria-label="Private conversations"] button'))if(await button.evaluate(e=>e.textContent.includes('Bob'))){await button.click();break;}await ready(dm);
  const dmBody='[aria-label="Private conversation"] article:last-child [class*="messageBody"]';await ready(dmBody);await set(dm,'Private retained draft');await touch(dmBody);assert.equal(await focused(dm),false);assert.equal(await p.$eval(dm,e=>e.value),'Private retained draft');
  await sendRace(dm,dmBody,'/api/chat/inbox','Keyboard DM held success',true);assert.equal((await sql('select body from longboard_chat_direct_messages where sender_id=$1 and body=$2',[alice.member.id,'Keyboard DM held success'])).length,1);
- await set(dm,'Private final draft');await p.screenshot({path:'/tmp/chat-mobile-keyboard-portrait.png'});await p.setViewport({width:844,height:390,isMobile:true,hasTouch:true});await touch(dmBody);assert.equal(await focused(dm),false);assert.equal(await p.$eval(dm,e=>e.value),'Private final draft');await p.screenshot({path:'/tmp/chat-mobile-keyboard-landscape.png'});
+ await set(dm,'Private final draft');await p.screenshot({path:'/tmp/chat-mobile-keyboard-portrait.png'});
+ // Turning the phone (the owner's rule: a conversation on its newest message is still on it afterwards).
+ // 1. As the test stands here: the swipe that put the keyboard away left the list a little above its end, the newest message still in view. It is in view after turning. This is read before touch() below scrolls anything into view.
+ at=await settled(dmBody);assert(at.newest&&at.gap>2,`before turning, the conversation stands a little above its end with the newest message in view (${JSON.stringify(at)})`);
+ at=await turn(landscape,dmBody);assert(at.newest,`the conversation keeps the newest message in view when the phone is turned (${JSON.stringify(at)})`);
+ await touch(dmBody);assert.equal(await focused(dm),false);assert.equal(await p.$eval(dm,e=>e.value),'Private final draft');await p.screenshot({path:'/tmp/chat-mobile-keyboard-landscape.png'});
+ at=await turn(portrait,dmBody);assert(at.newest,`the conversation keeps the newest message in view when the phone is turned back (${JSON.stringify(at)})`);
+ // 2. At the very end (an upward swipe takes the list there): it is at the very end after each turn.
+ await touch(dmBody,0,-120);at=await settled(dmBody);assert(at.gap<=2,`the upward swipe reaches the end of the conversation (${JSON.stringify(at)})`);
+ at=await turn(landscape,dmBody);assert(at.gap<=2&&at.newest,`a conversation at its newest message is still there when the phone is turned (${JSON.stringify(at)})`);
+ at=await turn(portrait,dmBody);assert(at.gap<=2&&at.newest,`a conversation at its newest message is still there when the phone is turned back (${JSON.stringify(at)})`);
+ // 3. A reader who went up to older messages is not pulled to the end, and the first row they saw is still in view.
+ const upper=await p.$eval(dmBody,e=>{const pane=e.closest('article').parentElement,edge=pane.getBoundingClientRect();return [...pane.querySelectorAll(':scope>article')].findIndex(a=>{const r=a.querySelector('[class*="messageBody"]')?.getBoundingClientRect();return r&&r.top>edge.top+60;})+1;});
+ await touch(`[aria-label="Private conversation"] article:nth-of-type(${upper}) [class*="messageBody"]`,0,300);const up=await settled(dmBody);assert(!up.newest&&up.gap>150,`the downward swipe takes the reader up to older messages (${JSON.stringify(up)})`);
+ at=await turn(landscape,dmBody,up.first);assert(!at.newest&&at.gap>150&&at.kept,`a reader of older messages is not pulled to the end when the phone is turned, and keeps their place (${JSON.stringify({up,at})})`);
+ at=await turn(portrait,dmBody,up.first);assert(!at.newest&&at.gap>150&&at.kept,`a reader of older messages is not pulled to the end when the phone is turned back, and keeps their place (${JSON.stringify({up,at})})`);
  console.log('PASS mobile portaled DM tap/swipe/held ACK, exact send persistence and draft/orientation preservation.');
  assert(await p.evaluate(()=>window.keyboardTouchDefaults.every(value=>value===false)),'native touch defaults remain unprevented');
  // A wide touch layout exercises simultaneous Quad panes, while mouse clicks stay native.

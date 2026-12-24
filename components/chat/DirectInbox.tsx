@@ -13,6 +13,9 @@ import {
   chatPaneFollowingScroll,
   chatPaneHeldIntent,
   chatPaneScrollIntent,
+  chatPaneTail,
+  type ChatPaneTail,
+  keepChatPaneTail,
   chatPaneWheelIntent,
   chatScrollPointer,
   chatScrollKey,
@@ -326,6 +329,8 @@ export default function DirectInbox({
   const nearBottom = useRef(true);
   const scrollIntent = useRef<ChatScrollIntent | null>(null);
   useChatScrollIntent(scrollIntent);
+  // Where the list stood before the phone was turned (keepChatPaneTail).
+  const tail = useRef<ChatPaneTail | null>(null);
   const skipIntentCleanup = useRef<(() => void) | null>(null),
     skipReveal = useRef(false);
   useEffect(() => () => skipIntentCleanup.current?.(), []);
@@ -1088,6 +1093,7 @@ export default function DirectInbox({
     return watchChatPaneLayout(pane, () => {
       if (pageAnchor.current) {
         if (restoreChatScrollAnchor(pane, pageAnchor.current)) {
+          tail.current = chatPaneTail(pane, activeId ?? "");
           setReadVisibility((value) => value + 1);
           return;
         }
@@ -1109,7 +1115,8 @@ export default function DirectInbox({
         skipReveal.current = false;
         skipPending.current = null;
         skipIntentCleanup.current?.();
-      }
+      } else keepChatPaneTail(pane, activeId ?? "", tail.current);
+      tail.current = chatPaneTail(pane, activeId ?? "");
       setReadVisibility((value) => value + 1);
     });
   }, [activeId, open, loading, conversationVisible]);
@@ -2678,6 +2685,7 @@ export default function DirectInbox({
                   const next = chatPaneFollowingScroll(pane, nearBottom.current, scrollIntent.current);
                   nearBottom.current = next.following;
                   scrollIntent.current = next.intent;
+                  tail.current = chatPaneTail(pane, activeId ?? "", tail.current);
                   // Re-render only when a newer row could be read, not on every scroll frame: the
                   // whole conversation re-rendered per frame, which froze long DMs on phones.
                   // Scrolling up only shows older rows, which a read never counts.

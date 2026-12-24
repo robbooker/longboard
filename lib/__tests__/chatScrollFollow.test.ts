@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {chatPaneAtBottom,chatPaneFollowingScroll,chatPaneHeldIntent,chatPaneScrollIntent,chatPaneWheelIntent,chatScrollKey} from '../chatScrollFollow';
+import {chatPaneAtBottom,chatPaneFollowingScroll,chatPaneHeldIntent,chatPaneTail,keepChatPaneTail,chatPaneScrollIntent,chatPaneWheelIntent,chatScrollKey} from '../chatScrollFollow';
 const node=(top=800,height=1000,viewport=200)=>({scrollTop:top,scrollHeight:height,clientHeight:viewport} as HTMLElement);
 it('preserves following for a touch, click or downward wheel with no movement',()=>{
  const pane=node();expect(chatPaneFollowingScroll(pane,true,chatPaneScrollIntent(pane))).toMatchObject({following:true,direction:null});
@@ -71,4 +71,20 @@ it('#478: a wheel whose scroll already landed (passive listener) still reads as 
  expect(chatPaneWheelIntent(node(775,1100),chatPaneScrollIntent(node(800)),-25).top).toBe(776);
  // A wheel ends a held touch or scrollbar gesture.
  expect(chatPaneWheelIntent(node(775),chatPaneScrollIntent(node(800),'touch'),-25).gesture).toBeUndefined();
+});
+// A pane 200 px tall at y 0 whose newest row (an article, with a button after it) is `height` tall and ends `below` px under the pane's lower edge.
+const turned=(width:number,below:number,height=50,top=800)=>{const rect=(top:number,bottom:number)=>({top,bottom,height:bottom-top});const row={tagName:'ARTICLE',previousElementSibling:null,getBoundingClientRect:()=>rect(200+below-height,200+below)};
+ return {clientWidth:width,scrollTop:top,scrollHeight:2000,lastElementChild:{tagName:'BUTTON',previousElementSibling:row},getBoundingClientRect:()=>rect(0,200)} as unknown as HTMLElement;};
+it('keeps the newest message in view when the pane changes width, and leaves a reader of older messages alone',()=>{
+ const before=chatPaneTail(turned(390,30),'a');expect(before).toMatchObject({width:390,below:30,newest:true});
+ const after=turned(844,500);expect(keepChatPaneTail(after,'a',before)).toBe(true);expect(after.scrollTop).toBe(800+470);
+ const short=turned(844,500,20);expect(keepChatPaneTail(short,'a',before)).toBe(true);expect(short.scrollTop).toBe(2000);
+ const same=turned(390,500);expect(keepChatPaneTail(same,'a',before)).toBe(false);expect(same.scrollTop).toBe(800);
+ const other=turned(844,500);expect(keepChatPaneTail(other,'b',before)).toBe(false);
+ const up=chatPaneTail(turned(390,300),'a');expect(up?.newest).toBe(false);const left=turned(844,800);expect(keepChatPaneTail(left,'a',up)).toBe(false);expect(left.scrollTop).toBe(800);
+ expect(keepChatPaneTail(turned(844,500),'a',null)).toBe(false);
+});
+it('holds the note taken before a turn until the layout watcher has handled it',()=>{
+ const before=chatPaneTail(turned(390,30),'a');expect(chatPaneTail(turned(844,500),'a',before)).toBe(before);
+ expect(chatPaneTail(turned(390,60),'a',before)).toMatchObject({below:60});expect(chatPaneTail(turned(844,500),'b',before)).toMatchObject({key:'b',width:844});
 });

@@ -17,6 +17,9 @@ import {
   chatPaneFollowingScroll,
   chatPaneHeldIntent,
   chatPaneScrollIntent,
+  chatPaneTail,
+  type ChatPaneTail,
+  keepChatPaneTail,
   chatPaneWheelIntent,
   chatScrollPointer,
   chatScrollKey,
@@ -980,6 +983,8 @@ function PublicChatContent({
   const scrollIntent = useRef<ChatScrollIntent | null>(null),
     resumeLive = useRef(false);
   useChatScrollIntent(scrollIntent);
+  // Where the list stood before the phone was turned (keepChatPaneTail).
+  const tail = useRef<ChatPaneTail | null>(null);
   const [openingReady, setOpeningReady] = useState(pane?.active === false);
   const [unreadStart, setUnreadStart] = useState<string | null>(null);
   const [unreadThread, setUnreadThread] = useState<{
@@ -2465,8 +2470,11 @@ function PublicChatContent({
     // Rows above still change height meanwhile, so keep the visible row where it is.
     const menuOpen = () => !!node.querySelector("details[open]");
     const stop = watchChatPaneLayout(node, () => {
+      // A turned phone: a reader who had the newest message in view keeps it (keepChatPaneTail).
+      if (keepChatPaneTail(node, room, tail.current)) scrollOwner.remember(node);
       if (!menuOpen()) settle();
       else if (pane?.active !== false) scrollOwner.hold(node);
+      tail.current = chatPaneTail(node, room);
     });
     // UI-PHONE-NAV: a room opened from under the phone's list starts its slide off-screen, so the
     // watch above skips it and nothing calls it again once it is in (no size or visibility
@@ -2503,6 +2511,7 @@ function PublicChatContent({
     pane?.visible,
     pane?.active,
     pinRevealRequest,
+    room,
   ]);
 
   // LIST-ANCHOR: only rows near the screen render; the list node remounts with the room's branch.
@@ -3402,6 +3411,7 @@ function PublicChatContent({
                       const node = event.currentTarget;
                       if (searchOpen || pane?.visible === false || !chatPaneVisible(node)) return;
                       scrollOwner.remember(node);
+                      tail.current = chatPaneTail(node, room, tail.current);
                       const next = chatPaneFollowingScroll(
                         node,
                         scrollOwner.following(),
