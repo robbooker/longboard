@@ -2456,11 +2456,17 @@ function PublicChatContent({
       loading ||
       identityStatus === "checking" ||
       (identityStatus === "name" && roomStatus?.isOpen !== false)
-    )
+    ) {
+      // Nobody looks after the list from here on: what was noted about it must not be used later.
+      tail.current = null;
       return;
+    }
     // The opening request is out; only a room already drawn at its newest message (DEVICE-STORE's
     // instant opening) keeps the bottom meanwhile.
-    if (openingPending.current && !openingInstant.current) return;
+    if (openingPending.current && !openingInstant.current) {
+      tail.current = null;
+      return;
+    }
     // A background pane still holds the bottom; jumps wait until it is the active one.
     const settle = () => {
       if (pane?.active !== false || scrollOwner.following()) scrollOwner.layout(node);
@@ -2470,10 +2476,19 @@ function PublicChatContent({
     // Rows above still change height meanwhile, so keep the visible row where it is.
     const menuOpen = () => !!node.querySelector("details[open]");
     const stop = watchChatPaneLayout(node, () => {
-      // A turned phone: a reader who had the newest message in view keeps it (keepChatPaneTail).
-      if (keepChatPaneTail(node, room, tail.current)) scrollOwner.remember(node);
-      if (!menuOpen()) settle();
-      else if (pane?.active !== false) scrollOwner.hold(node);
+      if (!menuOpen()) {
+        // A turned phone: a reader who had the newest message in view keeps it (keepChatPaneTail).
+        // Not while a jump (a pin, a search hit, the opening) waits for its row.
+        if (!scrollOwner.jumping() && keepChatPaneTail(node, room, tail.current)) {
+          scrollOwner.remember(node);
+          // Brought to the very end: follow from here, as for a reader who scrolled there.
+          if (chatPaneAtBottom(node) && !scrollOwner.following()) {
+            awaySeq.current = Infinity;
+            scrollOwner.dispatch({ type: "follow" });
+          }
+        }
+        settle();
+      } else if (pane?.active !== false) scrollOwner.hold(node);
       tail.current = chatPaneTail(node, room);
     });
     // UI-PHONE-NAV: a room opened from under the phone's list starts its slide off-screen, so the

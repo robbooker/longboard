@@ -1,4 +1,4 @@
-import {expect,it} from 'vitest';
+import {afterEach,expect,it,vi} from 'vitest';
 import {chatPaneAtBottom,chatPaneFollowingScroll,chatPaneHeldIntent,chatPaneTail,keepChatPaneTail,chatPaneScrollIntent,chatPaneWheelIntent,chatScrollKey} from '../chatScrollFollow';
 const node=(top=800,height=1000,viewport=200)=>({scrollTop:top,scrollHeight:height,clientHeight:viewport} as HTMLElement);
 it('preserves following for a touch, click or downward wheel with no movement',()=>{
@@ -72,19 +72,40 @@ it('#478: a wheel whose scroll already landed (passive listener) still reads as 
  // A wheel ends a held touch or scrollbar gesture.
  expect(chatPaneWheelIntent(node(775),chatPaneScrollIntent(node(800),'touch'),-25).gesture).toBeUndefined();
 });
-// A pane 200 px tall at y 0 whose newest row (an article, with a button after it) is `height` tall and ends `below` px under the pane's lower edge.
-const turned=(width:number,below:number,height=50,top=800)=>{const rect=(top:number,bottom:number)=>({top,bottom,height:bottom-top});const row={tagName:'ARTICLE',previousElementSibling:null,getBoundingClientRect:()=>rect(200+below-height,200+below)};
+// The window (upright 390x844 or lying 844x390, touch screen or not) and a pane 200 px tall at y 0 whose newest row (the article `id`, the same object each time it is named, with a button after it) is `height` tall and ends `below` px under the pane's lower edge.
+afterEach(()=>vi.unstubAllGlobals());
+const screen=(wide:boolean,touch=true)=>vi.stubGlobal('window',{innerWidth:wide?844:390,innerHeight:wide?390:844,matchMedia:()=>({matches:touch})});
+type Row={tagName:string,previousElementSibling:null,at:()=>{top:number,bottom:number,height:number},getBoundingClientRect:()=>{top:number,bottom:number,height:number}};const rows:Record<string,Row>={};
+const turned=(width:number,below:number,height=50,id='m1',top=800)=>{const rect=(top:number,bottom:number)=>({top,bottom,height:bottom-top});const row=rows[id]??={tagName:'ARTICLE',previousElementSibling:null,at:()=>rect(0,0),getBoundingClientRect:()=>rows[id].at()};row.at=()=>rect(200+below-height,200+below);
  return {clientWidth:width,scrollTop:top,scrollHeight:2000,lastElementChild:{tagName:'BUTTON',previousElementSibling:row},getBoundingClientRect:()=>rect(0,200)} as unknown as HTMLElement;};
-it('keeps the newest message in view when the pane changes width, and leaves a reader of older messages alone',()=>{
- const before=chatPaneTail(turned(390,30),'a');expect(before).toMatchObject({width:390,below:30,newest:true});
+it('keeps the newest message in view when a phone is turned, and leaves a reader of older messages alone',()=>{
+ screen(false);const before=chatPaneTail(turned(390,30),'a');expect(before).toMatchObject({wide:false,width:390,row:rows.m1,below:30,newest:true});
+ const up=chatPaneTail(turned(390,300),'a');expect(up?.newest).toBe(false);
+ screen(true);
  const after=turned(844,500);expect(keepChatPaneTail(after,'a',before)).toBe(true);expect(after.scrollTop).toBe(800+470);
  const short=turned(844,500,20);expect(keepChatPaneTail(short,'a',before)).toBe(true);expect(short.scrollTop).toBe(2000);
- const same=turned(390,500);expect(keepChatPaneTail(same,'a',before)).toBe(false);expect(same.scrollTop).toBe(800);
  const other=turned(844,500);expect(keepChatPaneTail(other,'b',before)).toBe(false);
- const up=chatPaneTail(turned(390,300),'a');expect(up?.newest).toBe(false);const left=turned(844,800);expect(keepChatPaneTail(left,'a',up)).toBe(false);expect(left.scrollTop).toBe(800);
+ const left=turned(844,800);expect(keepChatPaneTail(left,'a',up)).toBe(false);expect(left.scrollTop).toBe(800);
  expect(keepChatPaneTail(turned(844,500),'a',null)).toBe(false);
 });
+it('does nothing for a change that is not a turned touch screen',()=>{
+ screen(false);const before=chatPaneTail(turned(390,30),'a');
+ // The same shape of window and another width (a divider, a panel), or another shape and the same width.
+ const wider=turned(600,500);expect(keepChatPaneTail(wider,'a',before)).toBe(false);expect(wider.scrollTop).toBe(800);
+ screen(true);expect(keepChatPaneTail(turned(390,500),'a',before)).toBe(false);
+ // A computer's window going from tall to wide.
+ screen(true,false);const desktop=turned(844,500);expect(keepChatPaneTail(desktop,'a',before)).toBe(false);expect(desktop.scrollTop).toBe(800);
+});
+it('counts the newest message as in view only when a real part of it shows',()=>{
+ screen(false);expect(chatPaneTail(turned(390,49.5),'a')?.newest).toBe(false);expect(chatPaneTail(turned(390,35),'a')?.newest).toBe(false);expect(chatPaneTail(turned(390,34),'a')?.newest).toBe(true);
+ expect(chatPaneTail(turned(390,0,10),'a')?.newest).toBe(true);
+});
+it('does nothing when the newest row is no longer the one noted (messages arrived, or it was deleted)',()=>{
+ screen(false);const before=chatPaneTail(turned(390,30),'a');screen(true);
+ const arrived=turned(844,500,50,'m2');expect(keepChatPaneTail(arrived,'a',before)).toBe(false);expect(arrived.scrollTop).toBe(800);
+ const deleted=turned(844,500,50,'m0');expect(keepChatPaneTail(deleted,'a',before)).toBe(false);expect(deleted.scrollTop).toBe(800);
+});
 it('holds the note taken before a turn until the layout watcher has handled it',()=>{
- const before=chatPaneTail(turned(390,30),'a');expect(chatPaneTail(turned(844,500),'a',before)).toBe(before);
- expect(chatPaneTail(turned(390,60),'a',before)).toMatchObject({below:60});expect(chatPaneTail(turned(844,500),'b',before)).toMatchObject({key:'b',width:844});
+ screen(false);const before=chatPaneTail(turned(390,30),'a');expect(chatPaneTail(turned(390,60),'a',before)).toMatchObject({below:60});
+ screen(true);expect(chatPaneTail(turned(844,500),'a',before)).toBe(before);expect(chatPaneTail(turned(844,500),'b',before)).toMatchObject({key:'b',wide:true,width:844});
 });

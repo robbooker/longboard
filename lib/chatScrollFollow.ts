@@ -34,41 +34,61 @@ export function chatPaneAtBottom(node: HTMLElement): boolean {
 }
 
 /**
- * Where a list stood when its pane last had this width: how far the newest row's lower edge lay
- * under the pane's (0 or less: the reader had reached the end), and whether any of that row showed.
+ * Where a list stood before the phone was turned: the window's shape and the pane's width then, the
+ * newest row, how far that row's lower edge lay under the pane's (0 or less: the reader had reached
+ * the end), and whether the row was in view (at least NEWEST_SHOWN px of it, not a hairline).
  */
-export type ChatPaneTail = { key: string; width: number; below: number; newest: boolean };
+export type ChatPaneTail = { key: string; wide: boolean; width: number; row: Element; below: number; newest: boolean };
+const NEWEST_SHOWN = 16;
 function newestChatRow(node: HTMLElement): Element | null {
   let row = node.lastElementChild;
   while (row && row.tagName !== "ARTICLE") row = row.previousElementSibling;
   return row;
 }
+const windowWide = () => window.innerWidth > window.innerHeight;
+/** A turn: the window went from upright to lying (or back) and the pane's width changed with it. */
+const turnedSince = (node: HTMLElement, before: ChatPaneTail) =>
+  before.wide !== windowWide() && before.width !== node.clientWidth;
 /**
  * Notes where the list stands, for `keepChatPaneTail`. Call it on every scroll and after every
- * layout change. A pane whose width has changed since `held` was taken keeps `held`: that is a turn
- * the layout watcher has not handled yet (the browser's own scroll event can come first).
+ * layout change the watcher handles, and drop the note (null) whenever the watcher is off: a note
+ * must never be older than the last time the list was looked after. A pane turned since `held` was
+ * taken keeps `held`: the watcher has not handled that turn yet (the browser's own scroll event can
+ * come first).
  */
 export function chatPaneTail(node: HTMLElement, key: string, held: ChatPaneTail | null = null): ChatPaneTail | null {
-  if (held && held.key === key && held.width !== node.clientWidth) return held;
+  if (held && held.key === key && turnedSince(node, held)) return held;
   const row = newestChatRow(node);
   if (!row) return null;
   const rect = row.getBoundingClientRect(),
     below = rect.bottom - node.getBoundingClientRect().bottom;
-  return { key, width: node.clientWidth, below, newest: below < rect.height };
+  return {
+    key,
+    wide: windowWide(),
+    width: node.clientWidth,
+    row,
+    below,
+    newest: rect.height - below >= Math.min(NEWEST_SHOWN, rect.height),
+  };
 }
 /**
  * Turning a phone changes the pane's width and height at once, and the browser keeps the top of the
  * view where it was. A reader who had moved up a little (the short swipe that puts the keyboard
- * away does it) but still had the newest message in view lost it under the shorter pane. So when the
- * width changes and the newest row was in view, the list keeps its distance from its end instead;
- * if the row is now shorter than that distance, the list goes to its end. A reader further up is
- * left where the browser put them, and a change of height alone (keyboard, composer) is not a turn.
- * Returns whether the list was moved.
+ * away does it) but still had the newest message in view lost it under the shorter pane. So after a
+ * turn on a touch screen, if the newest row was in view and is still the newest row, the list keeps
+ * its distance from its end; if the row is now shorter than that distance, the list goes to its end.
+ * Everything else is left as the browser put it: a reader further up, a list whose newest row has
+ * changed since the note (messages came or went while nobody looked after the list), a change of
+ * height alone (keyboard, composer), and any change of width that is not a turn (a computer's
+ * window, divider, panels or sidebar). Returns whether the list was moved; a caller whose list is
+ * then at its end follows from there, as it would for a reader who scrolled there.
  */
 export function keepChatPaneTail(node: HTMLElement, key: string, before: ChatPaneTail | null): boolean {
-  if (!before || before.key !== key || !before.newest || before.width === node.clientWidth) return false;
+  if (!before || before.key !== key || !before.newest || !turnedSince(node, before)) return false;
+  if (!window.matchMedia("(pointer: coarse)").matches) return false;
   const row = newestChatRow(node);
-  if (!row) return false;
+  // The row itself, not its id: a sent message keeps its row and changes its id when it is saved.
+  if (!row || row !== before.row) return false;
   const rect = row.getBoundingClientRect(),
     top = node.scrollTop;
   if (before.below >= rect.height) node.scrollTop = node.scrollHeight;
