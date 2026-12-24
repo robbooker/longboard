@@ -30,15 +30,19 @@ const counts = files.map(f => f.data?.shard?.[1]).filter(Number.isInteger);
 const shards = counts.sort((a, b) => counts.filter(n => n === b).length - counts.filter(n => n === a).length)[0] ?? 0;
 const d = gateDecision({ planned: plannedTests(TESTS, event), shards, files, run, needs });
 const took = files.flatMap(f => (f.data?.results ?? []).filter(r => r.kind === 'take').map(r => r.name));
-const fixed = files.filter(f => f.data?.fixed).map(f => `${f.data.shard?.[0]} (${f.data.fixed})`);
+// Shards on the fixed plan, by reason: "no artifact credentials in this job: shards 1, 2, 3".
+const reasons = new Map();
+for (const f of files) if (f.data?.fixed) reasons.set(f.data.fixed, [...(reasons.get(f.data.fixed) ?? []), f.data.shard?.[0]]);
+const fixed = [...reasons].map(([why, list]) => `${why}: shard ${list.sort((a, b) => a - b).join(', ')}`);
+const some = (list, n = 12) => list.length > n ? `${list.slice(0, n).join(', ')} and ${list.length - n} more` : list.join(', ');
 const benches = files.map(f => f.data?.runner?.bench).filter(Number.isFinite).sort((a, b) => a - b);
 const paces = p => files.filter(f => f.data?.runner?.pace === p).length;
 const lines = [`### Chat browser tests: ${d.ok ? 'passed' : 'FAILED'}`, '',
   `${d.passed} of ${d.planned} planned tests have a recorded pass in this run (run ${run.id}, attempt ${run.attempt}, ${run.sha.slice(0, 9)}, planned as ${event}).`,
-  `${took.length} tests were taken over by a shard that had finished its own.${d.twice.length ? ` Run more than once: ${d.twice.join(', ')}.` : ''}`,
+  `${took.length} tests were taken over by a shard that had finished its own.${d.twice.length ? ` ${d.twice.length} ran more than once: ${some(d.twice)}.` : ''}`,
   ...(benches.length ? [`Runners: ${benches[0]} to ${benches.at(-1)} ms on the runner's own measurement (median ${benches[benches.length >> 1]}); ${paces('fast')} counted as fast, ${paces('slow')} as slow.`] : []),
-  ...(fixed.length ? ['', `On the fixed plan (the artifact store could not be used): shard ${fixed.join('; shard ')}.`] : []),
-  ...(d.problems.length ? ['', ...d.problems.map(p => `- ${p}`)] : []), ''];
+  ...(fixed.length ? ['', 'On the fixed plan (the artifact store could not be used, so these shards ran their own tests and took none over):', ...fixed.map(f => `- ${f}`)] : []),
+  ...(d.problems.length ? ['', 'Not green because:', ...d.problems.slice(0, 60).map(p => `- ${p}`), ...(d.problems.length > 60 ? [`- and ${d.problems.length - 60} more`] : [])] : []), ''];
 console.log(lines.join('\n'));
 for (const p of d.problems.slice(0, 30)) console.log(`::error title=Chat browser tests::${p.replaceAll('%', '%25').replaceAll('\r', ' ').replaceAll('\n', ' ')}`);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
