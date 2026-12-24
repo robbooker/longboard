@@ -152,10 +152,29 @@ try{
  assert.equal(await page.$eval(composer,e=>e.value),'Phone draft for LB');
 
  // 7. Swipe in from the left edge goes back.
- const cdp=await page.createCDPSession();
- await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:6,y:420}]});
- for(let i=1;i<=8;i++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:6+30*i,y:422}]});await pause(16);}
+ // A quick swipe is also a flick to the browser. Left to the browser, the flick started a fling (one
+ // that scrolled nothing) and the next touch went to stopping that fling: a tap on the list after the
+ // swipe back was a touchstart and a touchend on its target and no click at all. Measured here with
+ // this swipe: no click for a tap 30 to 700 ms after the finger lifted, a click from 900 ms on; always
+ // a click after a slow swipe. That is where the tap on the Direct messages heading below went
+ // ("its click went to: nothing", both tries of run 51534725291). The page now keeps the swipe's
+ // moves from the browser, so no fling starts.
+ // The browser reads the speed from the times of the touches, not from when they reach it. Sent
+ // unstamped, these moves were a flick on a quick machine and a slow drag on a busy one (40 ms without
+ // a move reads as a finger that stopped), which is why this failed only now and then. So each touch
+ // carries its time, 16 ms apart, and the swipe is a flick every time.
+ // And kept true: a tap on the list's title, where it will stand once the list is in, sent as the
+ // finger lifts, is a click.
+ const title=await page.$eval(nav,n=>{const list=n.getBoundingClientRect(),r=n.querySelector('h1').getBoundingClientRect();return {x:r.left-list.left+r.width/2,y:r.top+r.height/2};});
+ await page.evaluate(()=>{const seen=window.phoneNavFlick={touches:[],clicked:null};addEventListener('touchstart',event=>{if(seen.clicked===null)seen.touches.push(String(event.target.outerHTML).slice(0,80));},{capture:true,passive:true});addEventListener('click',event=>{seen.clicked=String(event.target.outerHTML).slice(0,80);},{capture:true,once:true});});
+ const cdp=await page.createCDPSession(),swipeAt=Date.now()/1000;
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:6,y:420}],timestamp:swipeAt});
+ for(let i=1;i<=8;i++){await pause(16);await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:6+30*i,y:422}],timestamp:swipeAt+.016*i});}
+ await pause(16);await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[],timestamp:swipeAt+.016*9});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[title]});
  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();
+ const flick=await page.evaluate(async()=>{for(let i=0;window.phoneNavFlick.clicked===null&&i<120;i++)await new Promise(requestAnimationFrame);return window.phoneNavFlick;});
+ assert.ok(flick.clicked,`a tap as the finger lifts from a quick swipe back made no click; the touches came down on: ${flick.touches.join(' then ')}`);
  await listShows();
 
  // 8. A DM from the list: same header and back.
