@@ -3,6 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { uuidFrom } from "./chatLongboardBot";
 import { CHAT_MESSAGE_MAX_LENGTH } from "./chatMessageLimit";
+import { publishDmSignal } from "./chatRealtimeDmPublish";
 
 export const BOOKER_BOT_NAME = "Booker Bot";
 export const BOT_DM_MAX_LENGTH = CHAT_MESSAGE_MAX_LENGTH;
@@ -102,6 +103,8 @@ export async function findBookerBotMemberId(db: SupabaseClient): Promise<string 
 /** Sends one bot DM to each recipient in order; one recipient failing does not stop the rest. */
 export async function sendBotDms(db: SupabaseClient, botMemberId: string, request: BotDmRequest): Promise<BotDmRecipientResult[]> {
   const results: BotDmRecipientResult[] = [];
+  // Live DMs: each member who was sent the note is told their inbox changed (no text). Best-effort.
+  const signals: Promise<void>[] = [];
   for (const recipient of request.recipients) {
     const clientId = botDmRecipientClientId(request.clientId, recipient);
     try {
@@ -119,6 +122,8 @@ export async function sendBotDms(db: SupabaseClient, botMemberId: string, reques
       const payload = data as { status?: string; conversationId?: string | null; message?: { id?: string } | null } | null;
       const status = payload?.status;
       if (status === "sent" || status === "duplicate" || status === "blocked") {
+        if (status === "sent" && typeof payload?.conversationId === "string")
+          signals.push(publishDmSignal([recipient], payload.conversationId, "message"));
         results.push({
           recipient,
           status,
@@ -133,5 +138,6 @@ export async function sendBotDms(db: SupabaseClient, botMemberId: string, reques
       results.push({ recipient, status: "failed", clientId, error: "send_failed" });
     }
   }
+  await Promise.all(signals);
   return results;
 }

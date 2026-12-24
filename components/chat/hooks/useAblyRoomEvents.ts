@@ -17,6 +17,7 @@ import {
   type ChatStreamEvent,
 } from "@/lib/chatEventStream";
 import type { ChatRoom } from "@/lib/publicChat";
+import { CHAT_DM_SIGNAL_EVENT, chatDmSignalChannelOf, parseChatDmSignal, type ChatDmLink } from "@/lib/chatRealtimeDm";
 import { CHAT_STAGE_EVENT } from "@/lib/chatStageLive";
 import type { AblyRoomLink } from "@/lib/chatPostgresWatch";
 import { noteChatTypingToken, releaseChatTypingClient, setChatTypingClient } from "./chatTypingTransport";
@@ -127,19 +128,26 @@ const caughtUpType = (row: Record<string, unknown>) =>
  *
  * Step 3: a numbered reaction change re-reads just that message's reactions (live or caught up),
  * a caught-up pause/reopen re-reads the room's status, and both readers relax to five minutes.
+ *
+ * Live DMs (lib/chatRealtimeDm.ts): the same connection also listens on this member's own DM
+ * signal channel, when the token carries one. A signal holds no content; it only makes the DM
+ * readers and the bell read again (updates.directSignal). `direct` says how that stands, so the
+ * DM readers relax their timers only while it is "live".
  */
 export function useAblyRoomEvents(
   updates: ChatUpdateCoordinator,
   visibleRooms: RefObject<ChatRoom[]>,
   /** #652: the signed-in account this window is for; without it no stored token is used or kept. */
   accountId?: string,
-): AblyRoomLink {
+): { link: AblyRoomLink; direct: ChatDmLink } {
   const [link, setLink] = useState<AblyRoomLink>("pending");
+  const [direct, setDirect] = useState<ChatDmLink>("pending");
   useEffect(() => {
     let disposed = false;
     let client: PubSubClient | null = null;
     let wasLive = false;
     setLink("pending");
+    setDirect("pending");
     const dispatch = (
       room: ChatRoom,
       name: string,
@@ -262,7 +270,10 @@ export function useAblyRoomEvents(
       library?.then(() => chatTimingRealtimeStage("library")).catch(() => undefined);
       let first: TokenRequest | null = stored ? null : await first0.request;
       if (disposed) return;
-      if (!stored && !first) return setLink("off");
+      if (!stored && !first) {
+        setDirect("off");
+        return setLink("off");
+      }
       const capability = (stored ?? first)!.capability;
       noteChatTypingToken(capability);
       const rooms = Object.keys(JSON.parse(capability || "{}"))
@@ -299,6 +310,45 @@ export function useAblyRoomEvents(
       // Events from a client this window has since replaced (or after unmount) are ignored.
       const active = () => !disposed && client === realtime;
       const channels = rooms.map((room) => [room, realtime.channels.get(chatRoomChannel(room))] as const);
+      // Live DMs: this member's own signal channel, if the first token carries it (a window whose
+      // token has none stays on its old DM transport: "off").
+      const dmName = chatDmSignalChannelOf(capability);
+      const dmChannel = dmName ? realtime.channels.get(dmName) : null;
+      let dmWasLive = false;
+      let dmAttachedBefore = false;
+      const reportDirect = () => {
+        if (!active()) return;
+        if (!dmChannel) return setDirect("off");
+        const state = realtime.connection.state;
+        const live = state === "connected" && dmChannel.state === "attached";
+        if (live) dmWasLive = true;
+        // As for rooms: still starting up until the first connection; after it, not live is down.
+        const starting =
+          !dmWasLive &&
+          dmChannel.state !== "failed" &&
+          dmChannel.state !== "suspended" &&
+          (state === "initialized" || state === "connecting" || state === "connected");
+        setDirect(live ? "live" : starting ? "pending" : "down");
+      };
+      if (dmChannel) {
+        dmChannel.on((change) => {
+          if (!active()) return;
+          // Attached again without Ably's continuity: signals may have been lost, so read again.
+          if (change.current === "attached" && dmAttachedBefore && !change.resumed) updates.directSignal();
+          if (change.current === "attached") dmAttachedBefore = true;
+          reportDirect();
+        });
+        void dmChannel
+          .subscribe(CHAT_DM_SIGNAL_EVENT, (message) => {
+            // Anything that is not a DM signal is ignored; a signal is only ever a reason to read
+            // again through the signed-in DM routes. A hidden or offline tab reads nothing (the
+            // coordinator sends nothing then) and re-reads when it is shown again.
+            const signal = active() ? parseChatDmSignal(message.data) : null;
+            if (signal) updates.directSignal(signal);
+          })
+          .then(reportDirect, reportDirect);
+      }
+      reportDirect();
       // #652: keep each new token for other tabs and reloads (on a page whose server named the
       // account), and drop a stored one Ably refuses.
       realtime.connection.on(["connected", "update"], () => {
@@ -322,6 +372,7 @@ export function useAblyRoomEvents(
       realtime.connection.on((change) => {
         if (!active()) return;
         const connected = change.current === "connected";
+        reportDirect();
         // Before the first connection, "connecting" is still the page starting up; after it (or
         // once a first try has failed) anything but connected means Ably is down.
         if (connected) wasLive = true;
@@ -367,7 +418,9 @@ export function useAblyRoomEvents(
     };
     const failed = () => {
       // Ably could not start here (token request or library load failed): no Ably for this window.
-      if (!disposed) setLink((current) => (current === "pending" ? "off" : "down"));
+      if (disposed) return;
+      setLink((current) => (current === "pending" ? "off" : "down"));
+      setDirect((current) => (current === "pending" || current === "off" ? "off" : "down"));
     };
     // The account this window keeps tokens for: named by the page's server (none: nothing is kept).
     // A token labelled with another account than this window's is deleted, not just ignored.
@@ -386,5 +439,5 @@ export function useAblyRoomEvents(
       client?.close();
     };
   }, [updates, visibleRooms, accountId]);
-  return link;
+  return { link, direct };
 }

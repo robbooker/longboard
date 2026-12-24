@@ -30,6 +30,7 @@ import type { ChatMember } from "@/lib/chatDirectMessages";
 import { validTimeZone, type ProfileSavedPlace } from "@/lib/chatMemberLocation";
 import type { ChatDeliveryVia } from "@/lib/chatTimings";
 import { chatSessionEnded } from "@/lib/chatRealtimeToken";
+import { CHAT_DM_EXPECT_EVENT, parseChatDmExpected } from "@/lib/chatRealtimeDm";
 /**
  * This window's timer phase (CoordinatorEnvironment.phase): random, unless this tab's session
  * pins it. Browser tests that count reads (chat-event-stream) pin it so the five-minute stream
@@ -315,23 +316,51 @@ export function ChatUpdatesProvider({
     );
   }, [accountId]);
   // A live Ably connection replaces 2-second polling for every room, including ShortScout sign-ins.
-  const ablyLink = useAblyRoomEvents(updates, roomRef, accountId);
+  // Live DMs: the same connection carries this member's DM signals, for every kind of sign-in.
+  const { link: ablyLink, direct: ablyDmLink } = useAblyRoomEvents(updates, roomRef, accountId);
   const ablyLive = ablyLink === "live";
+  // An attached channel is not proof that signals flow: the server may have stopped publishing
+  // (CHAT_DM_LIVE=off, a failing publish). ChatDmSignalHealth says whether they can be trusted;
+  // when not, this window behaves exactly as if the DM signals were down (fast poll, and the
+  // Postgres DM channel for a Longboard sign-in).
+  const [dmHealthy, setDmHealthy] = useState(() => updates.directHealthy());
+  useEffect(() => {
+    setDmHealthy(updates.directHealthy());
+    const stop = updates.onDirectHealth(setDmHealthy);
+    const expected = (event: Event) => {
+      const detail = parseChatDmExpected((event as CustomEvent<unknown>).detail);
+      if (detail) updates.directExpect(detail);
+    };
+    window.addEventListener(CHAT_DM_EXPECT_EVENT, expected);
+    return () => {
+      stop();
+      window.removeEventListener(CHAT_DM_EXPECT_EVENT, expected);
+    };
+  }, [updates]);
+  useEffect(() => {
+    if (ablyDmLink !== "live") updates.directHealthReset();
+  }, [updates, ablyDmLink]);
+  const dmLink = ablyDmLink === "live" && !dmHealthy ? "down" : ablyDmLink;
+  const dmLive = dmLink === "live";
   const ablyLinkRef = useRef(ablyLink);
   ablyLinkRef.current = ablyLink;
+  const dmLinkRef = useRef(dmLink);
+  dmLinkRef.current = dmLink;
   useEffect(() => {
     updates.setPollingRoom(pollingRoom && !ablyLive);
   }, [updates, pollingRoom, ablyLive]);
   // Either live transport delivers room events, so either one keeps reconciles relaxed.
   // Cookie sessions have no Postgres channel, so Ably alone decides their health.
-  // #496: the Postgres room channel is open only while Ably is not live, and DMs have their own.
+  // #496: the Postgres room channel is open only while Ably is not live. The Postgres DM channel
+  // likewise: only while the Ably DM signals are not live (and never for a cookie session).
   const [postgresLive, setPostgresLive] = useState<ChatPostgresLive>(NO_POSTGRES);
   useEffect(() => {
     updates.setHealthy(ablyLive || (!serverSession && postgresLive.rooms));
   }, [updates, serverSession, ablyLive, postgresLive.rooms]);
   useEffect(() => {
-    updates.setDirectLive(!serverSession && postgresLive.direct);
-  }, [updates, serverSession, postgresLive.direct]);
+    // DM readers relax while either path pushes DM changes; only the Ably signals cover DM reactions.
+    updates.setDirectLive(dmLive || (!serverSession && postgresLive.direct), dmLive);
+  }, [updates, serverSession, dmLive, postgresLive.direct]);
   const postgresWatch = useRef<ChatPostgresWatch | null>(null);
   useEffect(() => {
     let disposed = false;
@@ -349,8 +378,9 @@ export function ChatUpdatesProvider({
     // Never grant anonymous access or assume a subscribed socket proves identity.
     // #460: the Supabase library loads after the first screen (lib/supabase/lazyClient.ts); until
     // its channel subscribes the page polls, as it does whenever the channel is down.
-    // #496 (lib/chatPostgresWatch.ts): the room tables only while Ably is not live; both channels
-    // close after the tab has been hidden a minute and reopen (and catch up) when it is shown.
+    // #496 (lib/chatPostgresWatch.ts): the room tables only while Ably is not live, the DM tables
+    // only while the Ably DM signals are not live; both channels close after the tab has been
+    // hidden a minute and reopen (and catch up) when it is shown.
     const watch = serverSession
       ? null
       : new ChatPostgresWatch({
@@ -377,7 +407,7 @@ export function ChatUpdatesProvider({
     const watchVisibility = () => watch?.visibility();
     document.addEventListener("visibilitychange", watchVisibility);
     postgresWatch.current = watch;
-    watch?.start(ablyLinkRef.current);
+    watch?.start(ablyLinkRef.current, dmLinkRef.current);
     return () => {
       disposed = true;
       document.removeEventListener("visibilitychange", visible);
@@ -395,6 +425,9 @@ export function ChatUpdatesProvider({
   useEffect(() => {
     postgresWatch.current?.setAbly(ablyLink);
   }, [ablyLink]);
+  useEffect(() => {
+    postgresWatch.current?.setDirect(dmLink);
+  }, [dmLink]);
   const identity = useMemo(
     () => ({
       accountId,

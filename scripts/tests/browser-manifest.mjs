@@ -138,6 +138,8 @@ export const TESTS = [
   { name: 'chat-dm-header', area: 'dms' },
   { name: 'chat-dm-media', area: 'dms', env: ['attachments'] },
   { name: 'chat-dm-html', area: 'dms', env: ['attachments'] },
+  // Live DMs over a faked Ably; its preload sends the server's publishes to the test's hub and lets the test flip CHAT_DM_LIVE.
+  { name: 'chat-dm-live', area: 'dms', env: ['ably'], timeout: 600, weight: 300 },
   { name: 'chat-dm-message-actions', area: 'dms' },
   { name: 'chat-dm-open-reads', area: 'dms' },
   { name: 'chat-dm-previews', area: 'dms' },

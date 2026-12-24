@@ -94,14 +94,22 @@ async function eventNumbers(
 
 let client: PubSubHttpClient | null = null;
 /**
+ * The server's one Ably publisher, or null when realtime is not configured or rolled out. Shared
+ * by the room events here and the DM signals (lib/chatRealtimeDmPublish.ts).
+ */
+export function chatRealtimePublisher(): PubSubHttpClient | null {
+  const key = chatAblyKey();
+  if (!key || chatRealtimeRollout(process.env.CHAT_ABLY_ROLLOUT) === "off") return null;
+  return (client ??= createHttpClient({ key }));
+}
+/**
  * Best-effort fan-out to a room's Ably channel. Never throws: the database stays the
  * source of truth and subscribers still reconcile on a timer if a publish is lost.
  */
 export async function publishRoomEvent(room: ChatRoom, event: ChatRealtimeEvent): Promise<void> {
-  const key = chatAblyKey();
-  if (!key || chatRealtimeRollout(process.env.CHAT_ABLY_ROLLOUT) === "off") return;
   try {
-    client ??= createHttpClient({ key });
+    const client = chatRealtimePublisher();
+    if (!client) return;
     const { head, seq } = await eventNumbers(room, event);
     const payload = {
       ...(event.kind === "message" ? { ...event, row: publishedRow(event.row) } : event),

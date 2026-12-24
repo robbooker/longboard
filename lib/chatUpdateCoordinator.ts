@@ -2,6 +2,7 @@ import { validChatMember } from "./chatMemberName";
 import type { ChatMember } from "./chatDirectMessages";
 import { CHAT_ROOMS, type ChatRoom } from "./publicChat";
 import { ChatReadCancelled, ChatReadTimeout, ChatReadUnavailable } from "./chatReadRecovery";
+import { ChatDmSignalHealth, type ChatDmExpected, type ChatDmSignal } from "./chatRealtimeDm";
 import { CHAT_STREAM_RECONCILE_MS, type ChatStreamNeed, type ChatStreamNumbered } from "./chatEventStream";
 export type UpdateTopic =
   | "room"
@@ -19,7 +20,12 @@ const RESUME_REASONS = new Set<WatchReason>(["live", "visible", "online"]);
 const FRESH_HEAD = /^\/api\/chat\/events\?room=[^&]+$/;
 /** Why a watch ran: diagnostics only, never an input to what is read. */
 export type WatchReason = string;
-export type LivePath = "rooms" | "direct";
+/**
+ * "direct": readers of DM lists and messages, pushed by either live DM path (Ably DM signals, or
+ * the Postgres channel while Ably is not live). "directSignals": readers of what only the Ably DM
+ * signals push (DM reactions: the Postgres channel never watched them).
+ */
+export type LivePath = "rooms" | "direct" | "directSignals";
 type Watch = {
   load: (why: WatchReason) => Promise<unknown>;
   againWhy?: WatchReason;
@@ -94,8 +100,17 @@ export class ChatUpdateCoordinator {
   private invalidated = new Set<UpdateTopic>();
   private throttled = new Map<UpdateTopic, { last: number; timer?: ReturnType<typeof setTimeout> }>();
   private healthy = false;
-  // Direct messages are pushed only by the Postgres channel; Ably carries room events only.
+  // Direct messages are pushed by Ably DM signals (lib/chatRealtimeDm.ts), or by the Postgres
+  // channel while those are not live. Only the signals cover DM reactions.
   private directLive = false;
+  private directSignals = false;
+  // Whether the DM signals can be trusted (the server says it publishes, and this window's own
+  // changes come back): see ChatDmSignalHealth. Not trusted: the callers drop to the fast poll.
+  private directHealthListeners = new Set<(healthy: boolean) => void>();
+  private directHealth = new ChatDmSignalHealth({
+    now: () => this.env.now(),
+    changed: (healthy) => this.directHealthListeners.forEach((listener) => listener(healthy)),
+  });
   private stopped = false;
   // EVENT-STREAM: rooms whose event cursor is in step, and who wants to know which rooms are watched.
   private streamRooms = new Map<string, ChatStreamNumbered>();
@@ -139,6 +154,7 @@ export class ChatUpdateCoordinator {
     this.queued.clear();
     this.inflight.clear();
     this.invalidated.clear();
+    this.directHealth.stop();
     this.headBatches.clear();
     this.watches.forEach((w) => {
       w.run++;
@@ -167,15 +183,48 @@ export class ChatUpdateCoordinator {
     // Reconcile the gap on subscribe/reconnect or transport failure.
     this.foreground(healthy ? "live" : "offline");
   }
-  setDirectLive(live: boolean) {
-    if (this.directLive === live) return;
+  /** `live`: some live DM path is up. `signals`: it is the Ably DM signals (reactions included). */
+  setDirectLive(live: boolean, signals = false) {
+    const changed = { direct: this.directLive !== live, directSignals: this.directSignals !== signals };
+    if (!changed.direct && !changed.directSignals) return;
     this.directLive = live;
+    this.directSignals = signals;
     if (!this.env.active() || this.stopped) return;
     // Reconcile the DM gap on subscribe/reconnect or channel failure.
     this.watches.forEach((w) => {
-      if (w.live === "direct") this.run(w, live ? "live" : "offline");
+      if (w.live === "direct" && changed.direct) this.run(w, live ? "live" : "offline");
+      else if (w.live === "directSignals" && changed.directSignals) this.run(w, signals ? "live" : "offline");
     });
     this.scheduleFlush();
+  }
+  /**
+   * A live DM signal arrived (`signal`), or signals may have been missed (none): every DM reader
+   * reads again, and the bell at most once per 5 s (as for room signals: the bell's read is the
+   * costly one). A burst of signals makes one read of each (invalidate gathers them for 100 ms,
+   * and a reader already reading runs once more after it, never once per signal). This window's
+   * own "read" coming back reads nothing: the window refreshed when it marked the DM read.
+   */
+  directSignal(signal?: ChatDmSignal) {
+    if (signal && this.directHealth.signal(signal)) return;
+    this.invalidate("inbox");
+    this.invalidateAtMost("activity", 5000);
+  }
+  /** The server answered a DM change by this window with `dmSignal`: its echo is now awaited. */
+  directExpect(expected: ChatDmExpected) {
+    if (this.directSignals && !this.stopped) this.directHealth.expect(expected);
+  }
+  /** The window's DM signal channel is not live: nothing is awaited, nothing counts as missed. */
+  directHealthReset() {
+    this.directHealth.reset();
+  }
+  directHealthy() {
+    return this.directHealth.healthy;
+  }
+  onDirectHealth(listener: (healthy: boolean) => void) {
+    this.directHealthListeners.add(listener);
+    return () => {
+      this.directHealthListeners.delete(listener);
+    };
   }
   /**
    * EVENT-STREAM: the room's numbered events are (or are no longer) in step, so its history
@@ -334,7 +383,10 @@ export class ChatUpdateCoordinator {
     )
       return CHAT_STREAM_RECONCILE_MS;
     // A live connection pushes changes, so optional reconciles can relax.
-    if (w.liveReconcileMs && (w.live === "direct" ? this.directLive : this.healthy && !this.pollingRoom))
+    if (
+      w.liveReconcileMs &&
+      (w.live === "direct" ? this.directLive : w.live === "directSignals" ? this.directSignals : this.healthy && !this.pollingRoom)
+    )
       return w.liveReconcileMs;
     return w.fast &&
       (!this.healthy || (this.pollingRoom && (w.topics.includes("room") || w.topics.includes("history"))))
@@ -526,6 +578,8 @@ export class ChatUpdateCoordinator {
         if (response.status === 401 || response.status === 403) this.env.unauthorized?.();
         const body = await response.json();
         if (this.stopped || generation !== this.generation) return;
+        // Whether the server publishes DM signals at all (absent from older servers: unchanged).
+        if (response.ok && typeof body.dmLive === "boolean") this.directHealth.server(body.dmLive);
         // Old servers may omit access. Ignore malformed, late, or cancelled data.
         const access = body.access;
         if (
