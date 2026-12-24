@@ -56,6 +56,7 @@ import {
   studioAttendanceIdentityOf,
   studioDisplaySurfaceLabel,
   studioHands,
+  studioHostTracks,
   studioStateToAttributes,
   studioUniqueWatchers,
   studioVideoRoom,
@@ -471,6 +472,39 @@ describe("studio pure helpers — layout, attributes, presets, MB-per-viewer mat
     expect(resolveStudioComposition("screen-corner", { hasCamera: true, hasScreen: true })).toBe("screen-corner");
     expect(resolveStudioComposition("side", { hasCamera: true, hasScreen: true })).toBe("side");
     expect(resolveStudioComposition("camera", { hasCamera: true, hasScreen: true })).toBe("camera-only");
+  });
+
+  it("reads the host's tracks a viewer should show: subscribed, not muted, and not the one just unsubscribed", () => {
+    const camera = { id: "camera" };
+    const screen = { id: "screen" };
+    const mic = { id: "mic" };
+    const screenAudio = { id: "screen-audio" };
+    const pubs = (muted: string[] = []) => [
+      { kind: "video", source: "camera", isMuted: muted.includes("camera"), track: camera },
+      { kind: "video", source: "screen_share", isMuted: muted.includes("screen"), track: screen },
+      { kind: "audio", source: "microphone", isMuted: muted.includes("mic"), track: mic },
+      { kind: "audio", source: "screen_share_audio", isMuted: false, track: screenAudio },
+    ];
+    expect(studioHostTracks(pubs())).toEqual({ camera, screen, mic, screenAudio });
+    // The host turns the camera off. livekit-client says so while the publication still holds the
+    // track: read from the publication alone, the dead camera would stay on the picture.
+    expect(studioHostTracks(pubs(), camera)).toEqual({ camera: null, screen, mic, screenAudio });
+    expect(studioHostTracks(pubs(), screen)).toEqual({ camera, screen: null, mic, screenAudio });
+    expect(studioHostTracks(pubs(), mic)).toEqual({ camera, screen, mic: null, screenAudio });
+    // Muted (camera or microphone) is not shown or played either.
+    expect(studioHostTracks(pubs(["camera", "mic"]))).toEqual({ camera: null, screen, mic: null, screenAudio });
+    // Published but not subscribed here yet, and sources the Studio does not use.
+    expect(
+      studioHostTracks([
+        { kind: "video", source: "camera", isMuted: false },
+        { kind: "video", source: "unknown", isMuted: false, track: screen },
+        { kind: "audio", source: "camera", isMuted: false, track: mic },
+      ]),
+    ).toEqual({ camera: null, screen: null, mic: null, screenAudio: null });
+    // And what the picture then is: with the camera gone, the screen fills it; with both gone, nothing.
+    const after = studioHostTracks(pubs(), camera);
+    expect(resolveStudioComposition("screen-corner", { hasCamera: !!after.camera, hasScreen: !!after.screen })).toBe("screen-only");
+    expect(resolveStudioComposition("side", { hasCamera: !!after.camera, hasScreen: !!after.screen })).toBe("screen-only");
   });
 
   it("round-trips broadcast state through host participant attributes", () => {
