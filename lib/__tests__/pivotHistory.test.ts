@@ -1,7 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { get } = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock("@/lib/polygon/client", async (original) => ({ ...(await original<object>()), polygonGet: (path: string) => get(path) }));
+
 import { monthlyPivots } from "@/lib/monthlyPivots";
 import { barsAfterLastHole, pickFormerTicker, scaleBars, splitFactorAfter, startsLate, stitchFormerBars, HISTORY_HOLE_DAYS } from "@/lib/pivotHistory";
-import { loadPivotHourBars, resetPivotHistoryLookups, type FormerTickerLookup } from "@/lib/pivotHistoryServer";
+import { findFormerTicker, loadPivotHourBars, resetPivotHistoryLookups, FORMER_HISTORY_TIMEOUT_MS, FORMER_LOOKUP_TIMEOUT_MS, RECENT_NULL_TTL_MS, type FormerTickerLookup } from "@/lib/pivotHistoryServer";
 import { nyClockToUtcMs, type PolygonAgg } from "@/lib/polygon/client";
 
 const bar = (y: number, m: number, d: number, h: number, l: number, c: number): PolygonAgg => ({ t: nyClockToUtcMs(y, m, d, 10, 0), o: c, h, l, c, v: 1000 });
@@ -118,6 +122,16 @@ describe("stitchFormerBars", () => {
     expect(stitchFormerBars(current, longGone, splits, DAY)).toEqual(current);
   });
 
+  it("leaves the former symbol out when the join isn't continuous", () => {
+    // Scaled last close 0.85 x 2.5 = 2.125; the first kept bar is 2.2 to 2.6.
+    const farAbove = [...former.slice(0, -1), bar(2026, 10, 12, 4, 3, 3.2)]; // 8.0 scaled, over 3 x 2.6
+    const farBelow = [...former.slice(0, -1), bar(2026, 10, 12, 0.3, 0.2, 0.28)]; // 0.70 scaled, under 2.2 / 3
+    expect(stitchFormerBars(current, farAbove, splits, DAY)).toBe(current);
+    expect(stitchFormerBars(current, farBelow, splits, DAY)).toBe(current);
+    // Without the split the same bars are 3.2 and inside the range allowed.
+    expect(stitchFormerBars(current, farAbove, [], DAY)).toHaveLength(former.length + current.length);
+  });
+
   it("returns the kept bars when there is nothing to add or a split can't be read", () => {
     expect(stitchFormerBars(current, [], splits, DAY)).toBe(current);
     expect(stitchFormerBars(current, former, [{ executionDate: "2026-10-22", from: 5, to: 0 }], DAY)).toBe(current);
@@ -126,7 +140,14 @@ describe("stitchFormerBars", () => {
 });
 
 describe("loadPivotHourBars", () => {
-  beforeEach(() => resetPivotHistoryLookups());
+  beforeEach(() => {
+    resetPivotHistoryLookups();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   const fetcher = (byTicker: Record<string, PolygonAgg[]>) => vi.fn(async (ticker: string) => byTicker[ticker] ?? []);
   const found: FormerTickerLookup = async () => ({ ticker: "MIMI", splits });
@@ -174,5 +195,130 @@ describe("loadPivotHourBars", () => {
     // The real lookup answers null for two candidates (pickFormerTicker) or no CIK.
     expect(await loadPivotHourBars("AXNX", FROM, DAY, fetchAggs, async () => null)).toEqual(current);
     expect(fetchAggs).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns the ticker's own bars when the lookup never answers, and tries again next time", async () => {
+    vi.useFakeTimers();
+    const fetchAggs = fetcher({ AXNX: [...oldCompany, ...current], MIMI: former });
+    const stuck = vi.fn((): Promise<null> => new Promise(() => {}));
+    let out: PolygonAgg[] | null = null;
+    void loadPivotHourBars("AXNX", FROM, DAY, fetchAggs, stuck).then((bars) => (out = bars));
+    await vi.advanceTimersByTimeAsync(FORMER_HISTORY_TIMEOUT_MS - 1);
+    expect(out).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(out).toEqual(current);
+    expect(console.warn).toHaveBeenCalledWith("[pivot-history]", "AXNX", "own bars only: former symbol lookup", "timed out");
+    const lookup = vi.fn(found);
+    const next = await loadPivotHourBars("AXNX", FROM, DAY, fetchAggs, lookup);
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(next).toHaveLength(former.length + current.length);
+  });
+
+  it("returns the ticker's own bars when the former symbol's bars never arrive", async () => {
+    vi.useFakeTimers();
+    const fetchAggs = vi.fn((ticker: string): Promise<PolygonAgg[]> => (ticker === "MIMI" ? new Promise(() => {}) : Promise.resolve([...oldCompany, ...current])));
+    const work = loadPivotHourBars("AXNX", FROM, DAY, fetchAggs, found);
+    await vi.advanceTimersByTimeAsync(FORMER_HISTORY_TIMEOUT_MS);
+    expect(await work).toEqual(current);
+  });
+
+  it("never logs a key", async () => {
+    const fetchAggs = fetcher({ AXNX: current });
+    await loadPivotHourBars("AXNX", FROM, DAY, fetchAggs, async () => {
+      throw new Error("Polygon /v3/x?cik=1&apiKey=SECRET123 returned 500");
+    });
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain("SECRET123");
+  });
+});
+
+describe("findFormerTicker", () => {
+  const details = { results: { cik: "0001998560", type: "CS" } };
+  const mimiRow = { ticker: "MIMI", type: "CS", market: "stocks", delisted_utc: "2026-10-13T00:00:00Z" };
+  const splitRows = { results: [{ execution_date: "2026-10-22", split_from: 5, split_to: 2 }] };
+  const answers = (list: object, splitsAnswer: object = splitRows) => (path: string) => {
+    if (path.startsWith("/v3/reference/tickers/AXNX")) return Promise.resolve(details);
+    if (path.startsWith("/v3/reference/tickers?cik=0001998560&active=false")) return Promise.resolve(list);
+    if (path.startsWith("/v3/reference/splits?ticker=AXNX")) return Promise.resolve(splitsAnswer);
+    return Promise.reject(new Error(`unexpected ${path}`));
+  };
+
+  beforeEach(() => {
+    resetPivotHistoryLookups();
+    get.mockReset();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("finds the former symbol by CIK, with the current symbol's splits", async () => {
+    get.mockImplementation(answers({ results: [mimiRow] }));
+    expect(await findFormerTicker("AXNX", "2026-10-13", DAY)).toEqual({ ticker: "MIMI", splits });
+    expect(get).toHaveBeenCalledTimes(3);
+  });
+
+  it("reads once per ticker per day", async () => {
+    get.mockImplementation(answers({ results: [mimiRow] }));
+    await findFormerTicker("AXNX", "2026-10-13", DAY);
+    await findFormerTicker("AXNX", "2026-10-13", DAY);
+    expect(get).toHaveBeenCalledTimes(3);
+    await findFormerTicker("AXNX", "2026-10-13", "2026-12-28");
+    expect(get).toHaveBeenCalledTimes(6);
+  });
+
+  it("is null for several candidates, no CIK, or more than one page, without reading splits", async () => {
+    get.mockImplementation(answers({ results: [mimiRow, { ...mimiRow, ticker: "MINT" }] }));
+    expect(await findFormerTicker("AXNX", "2026-10-13", DAY)).toBeNull();
+    expect(get).toHaveBeenCalledTimes(2);
+
+    resetPivotHistoryLookups();
+    get.mockReset();
+    get.mockImplementation(answers({ results: [mimiRow], next_url: "https://api.polygon.io/v3/reference/tickers?cursor=abc" }));
+    expect(await findFormerTicker("AXNX", "2026-10-13", DAY)).toBeNull();
+    expect(get).toHaveBeenCalledTimes(2);
+
+    resetPivotHistoryLookups();
+    get.mockReset();
+    get.mockImplementation(() => Promise.resolve({ results: { type: "CS" } }));
+    expect(await findFormerTicker("AXNX", "2026-10-13", DAY)).toBeNull();
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it("is null when the splits run past one page", async () => {
+    get.mockImplementation(answers({ results: [mimiRow] }, { ...splitRows, next_url: "https://api.polygon.io/v3/reference/splits?cursor=abc" }));
+    expect(await findFormerTicker("AXNX", "2026-10-13", DAY)).toBeNull();
+  });
+
+  it("reads again after a failure", async () => {
+    get.mockImplementation(() => Promise.reject(new Error("Polygon returned 500")));
+    await expect(findFormerTicker("AXNX", "2026-10-13", DAY)).rejects.toThrow("500");
+    get.mockImplementation(answers({ results: [mimiRow] }));
+    expect(await findFormerTicker("AXNX", "2026-10-13", DAY)).toEqual({ ticker: "MIMI", splits });
+  });
+
+  it("gives up on a read that never answers, and reads again next time", async () => {
+    vi.useFakeTimers();
+    get.mockImplementation(() => new Promise(() => {}));
+    const stuck = findFormerTicker("AXNX", "2026-10-13", DAY);
+    const failed = expect(stuck).rejects.toThrow("timed out");
+    await vi.advanceTimersByTimeAsync(FORMER_LOOKUP_TIMEOUT_MS);
+    await failed;
+    get.mockImplementation(answers({ results: [mimiRow] }));
+    expect(await findFormerTicker("AXNX", "2026-10-13", DAY)).toEqual({ ticker: "MIMI", splits });
+  });
+
+  it("keeps 'none' all day for an older listing, 30 minutes for one that just started", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-24T14:00:00Z"));
+    get.mockImplementation(answers({ results: [] }));
+    expect(await findFormerTicker("AXNX", "2026-10-13", DAY)).toBeNull();
+    expect(await findFormerTicker("AXNX", "2026-12-21", DAY)).toBeNull();
+    expect(get).toHaveBeenCalledTimes(4);
+    vi.setSystemTime(new Date(Date.parse("2026-12-24T14:00:00Z") + RECENT_NULL_TTL_MS - 1000));
+    await findFormerTicker("AXNX", "2026-10-13", DAY);
+    await findFormerTicker("AXNX", "2026-12-21", DAY);
+    expect(get).toHaveBeenCalledTimes(4);
+    vi.setSystemTime(new Date(Date.parse("2026-12-24T14:00:00Z") + RECENT_NULL_TTL_MS + 1000));
+    await findFormerTicker("AXNX", "2026-10-13", DAY);
+    expect(get).toHaveBeenCalledTimes(4);
+    await findFormerTicker("AXNX", "2026-12-21", DAY);
+    expect(get).toHaveBeenCalledTimes(6);
   });
 });

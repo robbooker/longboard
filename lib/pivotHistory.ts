@@ -31,6 +31,9 @@ export const RENAME_WINDOW_DAYS = 10;
 /** Only ordinary shares and depositary shares are followed back: funds share one CIK across many symbols. */
 export const RENAME_TYPES: readonly string[] = ["CS", "ADRC", "OS"];
 
+/** The former symbol's last price, scaled, must be within this many times the first kept bar's range. */
+export const JOIN_MAX_RATIO = 3;
+
 /** The bars after the last long hole (all of them when there is none). Bars in time order. */
 export function barsAfterLastHole<T extends { t: number }>(bars: T[], holeDays = HISTORY_HOLE_DAYS): T[] {
   for (let i = bars.length - 1; i > 0; i--) {
@@ -95,7 +98,10 @@ export function scaleBars<T extends AggBar & { o?: number }>(bars: T[], factor: 
 /**
  * The former symbol's bars in front of the current symbol's (`kept`, already cut at its last hole),
  * scaled by the splits since. The former bars get the same hole rule, and so does the join: a long
- * hole between the two symbols drops the former one. Anything unreadable returns `kept` as it is.
+ * hole between the two symbols drops the former one. The join must also be continuous: a former
+ * last close, scaled, more than JOIN_MAX_RATIO times above the first kept bar's high or below its
+ * low means the wrong symbol or the wrong scale, and the former bars are left out. Anything
+ * unreadable returns `kept` as it is.
  */
 export function stitchFormerBars<T extends AggBar & { o?: number }>(kept: T[], formerBars: T[], splits: TickerSplit[], day: string): T[] {
   if (!kept.length) return kept;
@@ -103,5 +109,7 @@ export function stitchFormerBars<T extends AggBar & { o?: number }>(kept: T[], f
   if (!former.length) return kept;
   const factor = splitFactorAfter(splits, etDay(former[former.length - 1].t), day);
   if (factor === null) return kept;
+  const lastClose = former[former.length - 1].c * factor;
+  if (!(lastClose > 0) || lastClose > kept[0].h * JOIN_MAX_RATIO || lastClose < kept[0].l / JOIN_MAX_RATIO) return kept;
   return barsAfterLastHole([...scaleBars(former, factor), ...kept]);
 }

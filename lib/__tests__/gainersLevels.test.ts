@@ -17,6 +17,9 @@ vi.mock("@/lib/polygon/client", async (original) => {
   };
 });
 
+// These cases use short made-up histories: the former-symbol lookup (lib/pivotHistoryServer.ts,
+// tested in pivotHistory.test.ts) is stubbed so none of them can reach Polygon.
+vi.mock("@/lib/pivotHistoryServer", async (original) => ({ ...(await original<object>()), findFormerTicker: async () => null }));
 import { GET } from "@/app/api/chat/gainers/levels/route";
 import {
   dayStatsFromTwoMinBars,
