@@ -1,0 +1,300 @@
+/* #662 Trade from a Booker Stock Club alert: the small order ticket under an alert card.
+   Chat theme tokens only (--chat-*), with the desk's warning colour named locally. */
+.ticket {
+  --at-warn: var(--chat-draft, #f0b45a);
+  box-sizing: border-box;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--chat-line);
+  border-radius: 12px;
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  font: 13px/1.45 var(--chat-font-ui, system-ui);
+  font-variant-numeric: tabular-nums;
+}
+.ticket p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.symbol {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.accountType {
+  padding: 2px 7px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--ui-radius-pill, 999px);
+  color: var(--chat-muted);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.accountType:not([data-alert-ticket-account-type="paper"]) {
+  border-color: color-mix(in srgb, var(--at-warn) 60%, var(--chat-line));
+  background: color-mix(in srgb, var(--at-warn) 12%, transparent);
+  color: var(--chat-text);
+}
+.accountId,
+.muted {
+  color: var(--chat-muted);
+  font-size: 12px;
+}
+.form {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.label {
+  color: var(--chat-muted);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.choice {
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--ui-radius-pill, 999px);
+  background: transparent;
+  color: var(--chat-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.choice[data-active] {
+  border-color: var(--chat-palm);
+  background: color-mix(in srgb, var(--chat-palm) 20%, transparent);
+}
+.choice[data-side="buy"][data-active] {
+  border-color: var(--chat-success);
+  background: color-mix(in srgb, var(--chat-success) 16%, transparent);
+}
+.choice[data-side="short"][data-active] {
+  border-color: var(--chat-error);
+  background: color-mix(in srgb, var(--chat-error) 16%, transparent);
+}
+.choice:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.prices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+.nowWrap {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.priceChip {
+  display: grid;
+  gap: 1px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--chat-line);
+  border-radius: 10px;
+  background: var(--chat-panel-raised);
+  color: var(--chat-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.priceChip:hover:not(:disabled) {
+  border-color: var(--chat-palm);
+}
+.priceChip:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+.priceValue {
+  font-size: 15px;
+  font-weight: 650;
+}
+.refreshBtn,
+.quietBtn {
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--ui-radius-pill, 999px);
+  background: transparent;
+  color: var(--chat-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.refreshBtn:hover:not(:disabled),
+.quietBtn:hover:not(:disabled) {
+  color: var(--chat-text);
+  border-color: var(--chat-muted);
+}
+.refreshBtn:disabled,
+.quietBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid var(--chat-line);
+  border-radius: 8px;
+  background: var(--chat-bg);
+  color: var(--chat-text);
+  font: inherit;
+  /* 16px keeps a phone from zooming the page when the box is tapped. */
+  font-size: 16px;
+}
+.input:focus-visible,
+.choice:focus-visible,
+.priceChip:focus-visible,
+.primaryBtn:focus-visible,
+.primaryLink:focus-visible,
+.quietBtn:focus-visible,
+.refreshBtn:focus-visible,
+.deskLink:focus-visible,
+.inlineLink:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 2px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.primaryBtn,
+.primaryLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 38px;
+  padding: 7px 18px;
+  border: 1px solid var(--chat-palm);
+  border-radius: var(--ui-radius-pill, 999px);
+  background: color-mix(in srgb, var(--chat-palm) 20%, transparent);
+  color: var(--chat-text);
+  font: inherit;
+  font-weight: 650;
+  text-decoration: none;
+  cursor: pointer;
+}
+.primaryBtn:hover:not(:disabled),
+.primaryLink:hover {
+  background: color-mix(in srgb, var(--chat-palm) 30%, transparent);
+}
+.primaryBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.deskLink,
+.inlineLink {
+  color: var(--chat-palm);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.review {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--chat-palm);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--chat-palm) 8%, var(--chat-bg));
+}
+.sentence {
+  font-size: 14px;
+  font-weight: 600;
+}
+.alert {
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--chat-error) 55%, var(--chat-line));
+  border-left: 3px solid var(--chat-error);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--chat-error) 10%, var(--chat-bg));
+  font-size: 12.5px;
+}
+.status {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--chat-line);
+  border-left: 3px solid var(--chat-success);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--chat-success) 10%, var(--chat-bg));
+}
+.status[data-tone="rejected"] {
+  border-color: color-mix(in srgb, var(--chat-error) 55%, var(--chat-line));
+  border-left-color: var(--chat-error);
+  background: color-mix(in srgb, var(--chat-error) 10%, var(--chat-bg));
+}
+.status[data-tone="uncertain"],
+.status[data-tone="pending"] {
+  border-color: color-mix(in srgb, var(--at-warn) 55%, var(--chat-line));
+  border-left-color: var(--at-warn);
+  background: color-mix(in srgb, var(--at-warn) 10%, var(--chat-bg));
+}
+.statusHead {
+  font-size: 14px;
+  font-weight: 650;
+}
+@media (max-width: 480px) {
+  .ticket {
+    padding: 10px;
+  }
+  .choice,
+  .quietBtn,
+  .refreshBtn {
+    min-height: 40px;
+  }
+  .primaryBtn,
+  .primaryLink {
+    min-height: 44px;
+  }
+  .actions .primaryBtn {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+}

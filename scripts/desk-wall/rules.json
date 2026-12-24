@@ -24,6 +24,12 @@
       "owner": "Rob"
     },
     {
+      "from": "components/chat/StockClubCard.tsx",
+      "mayImport": ["components/chat/tradingDesk/AlertTradeButton.tsx"],
+      "reason": "#662 Trade from a Booker Stock Club alert: the alert card shows the desk's own row (Trade button, Connect link or upgrade line). The row is a small file with no order code; the ticket and every order rule load from inside the desk, on demand.",
+      "owner": "Rob"
+    },
+    {
       "from": "lib/chatApps.server.ts",
       "mayImport": ["lib/tradingDeskAccess.ts"],
       "reason": "The Apps list asks who may see the desk (canConnectTradeZero).",

@@ -15,6 +15,7 @@ import {
   type ClubPick,
 } from "@/lib/stockClub";
 import type { LevelAbove } from "@/lib/stockClubLevels";
+import { AlertTradeButton } from "./tradingDesk/AlertTradeButton";
 import styles from "./StockClubCard.module.css";
 
 const cache = new Map<string, Promise<ClubPick | null>>();
@@ -183,6 +184,8 @@ export function StockClubCard({ messageId, fallback }: { messageId: string; fall
           <figcaption>Today in 2-minute closes from 4 AM ET · dashed: the nearest levels above</figcaption>
         </figure>
       )}
+      {/* #662: the Trading Desk's own row (Trade button, Connect link or upgrade line), through its doorway. */}
+      <AlertTradeButton messageId={messageId} symbol={pick.ticker} alertPrice={pick.price} alertAt={pick.at} />
     </section>
   );
 }
