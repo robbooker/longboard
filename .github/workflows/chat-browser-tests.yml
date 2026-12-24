@@ -52,7 +52,6 @@ jobs:
         # on the run); a shard that has finished takes over tests nobody has started, and a shard on a
         # fast runner takes the longest tests from the start. Shards now end within half a minute of
         # each other, where the slowest used to end two to four minutes after the average one.
-        # Measured: THIRD_CUT_NUMBERS
         # The gate (the last job) reads the results every shard hands in and wants a pass for every
         # planned test: "every shard passed" alone no longer says that every test ran.
         # Without the artifact store (no credentials, or it does not answer) a shard runs its own
