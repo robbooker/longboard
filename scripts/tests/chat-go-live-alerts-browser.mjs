@@ -11,7 +11,11 @@
 //  - a webinar in the room on screen raises no alert (Alice in LB when LB goes live);
 //  - Bob clicks the Stock Club alert: the room's stage opens in its own tab, that alert goes, LB's stays;
 //  - LB's webinar ends: its alert goes by itself;
-//  - Quad view: a webinar in a room on no pane raises the alert there too, and its X closes it.
+//  - Quad view: a webinar in a room on no pane raises the alert there too, and its X closes it;
+//  - the host: a broadcast with no host on record says "<Room> is live now"; once its host is on
+//    record (set here as the Studio's own call does, on the broadcast's row) the alert says
+//    "<Host's chat display name> is live in <Room>", the bell read carries that name and nothing
+//    else about the host, and an alert already on screen gains the name without becoming a second one.
 // CHAT_SHOT_DIR saves go-live-alert.png (two alerts stacked) and go-live-alert-quad.png.
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
@@ -29,10 +33,18 @@ const ROOMS={admins:['Admins','30000000-0000-4000-8000-000000000001'],club:['Boo
 const goesLive=async room=>{const [name,id]=ROOMS[room];
  const [{r}]=await sql('select public.chat_stage_broadcast_open($1::uuid,$2,$3,now(),$4) r',[id,room,LIVE(name,room),ENDED(name)]);
  assert.equal(r.posted,true,`${room}: the broadcast is on record`);};
+// The host is put on record as the server does it for the signed-in person live in the Studio: once, on the open broadcast.
+const hostedBy=async(room,account)=>{const rows=await sql('update chat_stage_broadcasts set host_user_id=$2::uuid where notice_id=$1::uuid and ended_at is null and host_user_id is null returning notice_id',[ROOMS[room][1],account]);
+ assert.equal(rows.length,1,`${room}: the host is on record`);};
+const words=(page,room)=>page.$eval(`[data-go-live-alert="${room}"]`,e=>e.innerText.replace(/\s+/g,' ').trim());
+const says=async(page,room,text,what)=>{for(let waited=0;;waited+=400){const now=await words(page,room).catch(()=>null);if(now===text)return;
+ assert(waited<30000*scale,`timed out: ${what} (it says: ${JSON.stringify(now)})`);await nudge(page);await sleep(400);}};
 const ends=async room=>{const [name,id]=ROOMS[room];const [{r}]=await sql('select public.chat_stage_broadcast_close($1::uuid,$2,now()) r',[id,ENDED(name)]);assert.equal(r,true,`${room}: the broadcast is closed`);};
 
 await sql("update profiles set role='admin' where email='alice@example.test'");
 await sql("update profiles set role='user' where email='bob@example.test'");
+const [alice]=await sql("select m.user_id,m.display_name from longboard_chat_members m join profiles p on p.id=m.user_id where p.email='alice@example.test'");
+assert(alice?.display_name?.length>=2,'Alice has a chat display name');
 const browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
 const errors=[];
 const newPage=async()=>{const context=await browser.createBrowserContext(),page=await context.newPage();page.setDefaultTimeout(60000*scale);
@@ -64,7 +76,7 @@ try{
  await stays(b,[],'no alert for a room Bob cannot open');
  const card=await a.$eval('[data-go-live-alert="admins"]',e=>({text:e.innerText.replace(/\s+/g,' ').trim(),inStack:!!e.closest('[data-chat-toasts]'),href:e.querySelector('a').getAttribute('href'),close:e.querySelector('button').getAttribute('aria-label'),
   background:getComputedStyle(e).backgroundColor,top:e.getBoundingClientRect().top,right:innerWidth-e.getBoundingClientRect().right}));
- assert.match(card.text,/^LIVE Admins is live now Watch live/,'it says which room is live');
+ assert.equal(card.text,'LIVE Admins is live now Watch live ×','with no host on record it says which room is live');
  assert(card.inStack,'it sits in the pop-up alerts\' own stack');
  assert.equal(card.background,'rgb(217, 45, 32)','it is red (the Unread DMs button\'s red)');
  assert(card.top<200&&card.right<60,`it is at the top right of the screen (${card.top}, ${card.right})`);
@@ -74,6 +86,18 @@ try{
  // A second webinar, in a room both can open: Bob gets his, Alice has two stacked.
  await goesLive('club');
  await shows(b,['club'],'Bob, in Social, gets the alert for Booker Stock Club');
+ // Its host goes on record a moment after it is announced: the alert on screen gains the name.
+ await says(b,'club','LIVE Booker Stock Club is live now Watch live ×','before its host is known, the room alone');
+ await hostedBy('club',alice.user_id);
+ await says(b,'club',`LIVE ${alice.display_name} is live in Booker Stock Club Watch live ×`,'the alert names the host and the room');
+ assert.deepEqual(await live(b),[{id:ROOMS.club[1],room:'club',host:alice.display_name}],'the bell read carries the host\'s display name and nothing else about them');
+ const raw=JSON.stringify(await b.evaluate(async()=>(await fetch('/api/chat/activity?why=test&lists=1')).json()));
+ assert(!raw.includes(alice.user_id)&&!raw.includes('alice@example.test'),'no account id or email of the host is sent');
+ assert.deepEqual(await alerts(b),['club'],'still one alert for that broadcast');
+ assert.equal(await b.$eval('[data-go-live-alert="club"] button',e=>e.getAttribute('aria-label')),'Close the Booker Stock Club live alert');
+ await says(a,'club',`LIVE ${alice.display_name} is live in Booker Stock Club Watch live ×`,'Alice sees the same words');
+ await says(a,'admins','LIVE Admins is live now Watch live ×','the broadcast without a host still names its room alone');
+ console.log('PASS the alert names the host once known, and the room alone when there is no host');
  await shows(a,['admins','club'],'Alice has two alerts, the first to start on top');
  const tops=await a.$$eval('[data-go-live-alert]',els=>els.map(e=>{const r=e.getBoundingClientRect();return [r.top,r.bottom];}));
  assert(tops[0][1]<=tops[1][0],`the two alerts do not cover each other: ${JSON.stringify(tops)}`);
@@ -91,6 +115,7 @@ try{
  // A webinar in the room on screen raises no alert (Alice is in LB); Bob, in Social, gets it.
  await goesLive('main');
  await shows(b,['club','main'],'Bob has two alerts');
+ await says(b,'main','LIVE LB is live now Watch live ×','LB has no host on record');
  await shot(b,'go-live-alert');
  assert.deepEqual((await live(a)).map(x=>x.room),['admins','club','main'],'Alice\'s read lists LB');
  await stays(a,['club'],'no alert for the room Alice is looking at');

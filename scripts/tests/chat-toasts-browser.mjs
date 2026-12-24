@@ -254,6 +254,120 @@ try {
   );
   assert.equal((await findCheckboxState(alice, 'A webinar going live'))?.checked, true);
 
+  // 6. On a phone (390x844, touch) the pop-up is really on screen, not only in the page: the phone's
+  // list and conversation are layers of their own, and the pop-up used to be drawn behind both.
+  // Alice's computer page is closed first, so that it cannot read the mentions below before the phone sees them.
+  await alice.close();
+  const phoneContext = await browser.createBrowserContext();
+  const phone = await phoneContext.newPage();
+  phone.on('pageerror', (err) => errors.push(err.message));
+  await phone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await phone.goto(`${baseUrl}/login?next=%2Fchat`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await phone.waitForSelector('#li-email');
+  await phone.reload({ waitUntil: 'networkidle0' });
+  await phone.type('#li-email', 'alice@example.test');
+  await phone.type('#li-password', 'demo-only');
+  await phone.click('button[type=submit]');
+  // A phone opens on the list of rooms.
+  await phone.waitForSelector('[data-phone="true"][data-nav-open="true"]', { timeout: 60000 * SCALE });
+  await phone.waitForSelector('[role="status"][data-chat-toasts]');
+  const phoneBaseline = (await readActivity(phone)).mentionCount;
+  await phone.waitForFunction(
+    (expected, count) => new Function(`return (${count})()`)() === expected,
+    { timeout: 20000 * SCALE },
+    phoneBaseline,
+    bellCount.toString(),
+  );
+
+  // Where the pop-up is, what is drawn on top at its centre, and the sizes a finger needs.
+  const phoneToast = (page, composerLabel) =>
+    page.evaluate((composerLabel) => {
+      const toast = document.querySelector('[data-chat-toast]');
+      const box = (el) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+      };
+      const onScreen = (el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && getComputedStyle(el).visibility === 'visible' && r.right > 0 && r.left < innerWidth;
+      };
+      const rect = box(toast);
+      const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      // The top bar's buttons (the list's bell and menu; a room's back arrow, DMs and info): the ones
+      // on screen that start in the first 60px. The pop-up must start under the lowest of them.
+      const barButtons = [...document.querySelectorAll('button, a')]
+        .filter((el) => !toast.contains(el) && onScreen(el) && el.getBoundingClientRect().top < 60 && el.getBoundingClientRect().bottom > 0)
+        .filter((el) => { const r = el.getBoundingClientRect(); const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && (el.contains(at) || at.contains(el)); });
+      const barBottom = barButtons.length ? Math.max(...barButtons.map((el) => el.getBoundingClientRect().bottom)) : null;
+      const composer = composerLabel ? document.querySelector(`textarea[aria-label="${composerLabel}"]`) : null;
+      return {
+        rect,
+        viewport: innerWidth,
+        onTop: !!top && toast.contains(top),
+        covering: top && !toast.contains(top) ? `${top.tagName.toLowerCase()}.${String(top.className).slice(0, 60)}` : null,
+        body: box(toast.querySelector('button:not([aria-label="Dismiss notification"]), a')),
+        close: box(toast.querySelector('button[aria-label="Dismiss notification"]')),
+        barBottom,
+        composer: composer ? box(composer) : null,
+      };
+    }, composerLabel ?? null);
+  function assertPhoneToast(info, where) {
+    assert.ok(info.onTop, `${where}: the pop-up is drawn behind ${info.covering}`);
+    assert.ok(info.rect.left >= 0 && info.rect.right <= info.viewport, `${where}: the pop-up runs off the screen: ${JSON.stringify(info.rect)}`);
+    assert.ok(info.barBottom !== null, `${where}: no top bar buttons on screen to measure by`);
+    assert.ok(info.rect.top >= info.barBottom, `${where}: the pop-up overlaps the top bar: ${JSON.stringify([info.rect, info.barBottom])}`);
+    assert.ok(info.close.width >= 44 && info.close.height >= 44, `${where}: the X is smaller than 44px: ${JSON.stringify(info.close)}`);
+    assert.ok(info.body.height >= 44, `${where}: the pop-up's body is shorter than 44px: ${JSON.stringify(info.body)}`);
+  }
+
+  // 6a. On the list: a mention in Social pops up on top; a tap on it opens Social at that message.
+  const phoneListMessageId = await post(bob, 'social', '@Alice phone list toast');
+  await waitNudged(phone, 'the phone list toast', () => !!document.querySelector('[data-chat-toast="mentions"]'));
+  // The pop-up slides in for 180ms; measure it once it has settled.
+  await new Promise((r) => setTimeout(r, 400));
+  const onList = await phoneToast(phone);
+  assertPhoneToast(onList, 'phone list');
+  if (process.env.CHAT_TOAST_PHONE_LIST_SHOT) await phone.screenshot({ path: process.env.CHAT_TOAST_PHONE_LIST_SHOT });
+  await phone.touchscreen.tap(onList.body.left + 60, onList.body.top + onList.body.height / 2);
+  await phone.waitForFunction(
+    (id) => location.search.includes('room=social') && location.hash === `#chat-message-${id}`,
+    { timeout: 20000 * SCALE },
+    phoneListMessageId,
+  );
+  await phone.waitForSelector('[data-phone="true"][data-nav-open="false"]', { timeout: 20000 * SCALE });
+  await phone.waitForSelector('textarea[aria-label="Message Social"]');
+  assert.equal(await toastCount(phone), 0, 'The tapped phone toast goes away');
+
+  // 6b. Inside a room: a mention from another room pops up on top, clear of the top bar (the back
+  // button) and of the message box; a tap on its X closes it and the room stays open.
+  await phone.waitForSelector('[role="status"][data-chat-toasts]');
+  const phoneRoomBaseline = (await readActivity(phone)).mentionCount;
+  await phone.waitForFunction(
+    (expected, count) => new Function(`return (${count})()`)() === expected,
+    { timeout: 20000 * SCALE },
+    phoneRoomBaseline,
+    bellCount.toString(),
+  );
+  await post(bob, 'main', '@Alice phone room toast');
+  await waitNudged(phone, 'the phone room toast', () => !!document.querySelector('[data-chat-toast="mentions"]'));
+  await new Promise((r) => setTimeout(r, 400));
+  const inRoom = await phoneToast(phone, 'Message Social');
+  assertPhoneToast(inRoom, 'phone room');
+  assert.ok(inRoom.composer, 'phone room: no message box to measure');
+  assert.ok(inRoom.rect.bottom <= inRoom.composer.top, `phone room: the pop-up covers the message box: ${JSON.stringify([inRoom.rect, inRoom.composer])}`);
+  const phoneRoomText = await phone.$eval('[data-chat-toast="mentions"]', (el) => el.textContent || '');
+  assert.ok(phoneRoomText.includes('Bob in LB') && phoneRoomText.includes('phone room toast'), `Unexpected phone toast: ${phoneRoomText}`);
+  if (process.env.CHAT_TOAST_PHONE_ROOM_SHOT) await phone.screenshot({ path: process.env.CHAT_TOAST_PHONE_ROOM_SHOT });
+  await phone.touchscreen.tap(inRoom.close.left + inRoom.close.width / 2, inRoom.close.top + inRoom.close.height / 2);
+  await phone.waitForFunction(() => document.querySelectorAll('[data-chat-toast]').length === 0, {
+    timeout: 5000 * SCALE,
+  });
+  assert.ok(await phone.evaluate(() => location.search.includes('room=social')), 'Closing a phone toast must not leave the room');
+  assert.ok(await phone.$('[data-phone="true"][data-nav-open="false"]'), 'Closing a phone toast must keep the conversation open');
+  console.log(
+    'PASS in-app toasts on a phone: on the list and inside a room the pop-up is on top, under the top bar, clear of the message box, with 44px targets; a tap opens the room at the message; the X closes it.',
+  );
+
   assert.deepEqual(errors, []);
   console.log(
     'PASS in-app toasts: default mentions off shows none; enabling mentions shows toast for other room with author/preview and click opens room; open room shows none; checkbox persists across reload; no page errors.',

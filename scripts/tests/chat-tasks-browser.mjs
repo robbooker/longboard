@@ -1,17 +1,24 @@
 // Tasks browser test against the synthetic fixture on this test's own ports
 // (localhost:3645, database 127.0.0.1:54845). Synthetic accounts and tasks only.
 //
+// Tasks is the owner's task site (https://do.robbooker.com, lib/chatApps.ts `site`). The site is
+// never reached from here: every request to it is answered by a stand-in page.
+//
 // Alice is the chat's owner here (CHAT_OWNER_ACCOUNT_ID, the deskStripOwner preset) and an admin.
-// Checks, on a computer (1280x800): Tasks is in her Apps list and opens this week; she adds a small
-// thing and a project (Enter adds; the kind switch picks the group); new tasks land on top; a
-// finished task is struck through at the bottom of its group and counted; clicking a title edits
-// it; Move down and a drag both reorder; Delete can be undone; an unfinished task from an earlier
-// week is offered and carried in; next week and back; a task added for next week shows under
-// "Next week"; a reload shows it all saved, and the rows in the database are hers. The same list
-// then shows on a Six card (picture: CHAT_SHOT_DIR/tasks-card.png) and fits a phone (390x844).
+// Checks, on a computer (1280x800): Tasks is in her Apps list as a link that opens the site in a
+// new tab (clicking it leaves the chat where it was); /chat?page=tasks shows the site in a frame
+// (address, title, lazy, no referrer, sandbox); a Six card offers Tasks and shows the same frame,
+// filling the card (picture: CHAT_SHOT_DIR/tasks-card.png); on a phone (390x844) the frame fits.
 // Bob, an ordinary member: no Tasks row, no Tasks page from its link, no Tasks choice on a Six
-// card, and 404 from the list route and every write; his try changes nothing. Signed out: 404.
+// card, no frame anywhere, and 404 from the list route and every write of the list the chat can
+// draw itself (kept in the code, unused); his try changes nothing. Signed out: 404.
 // The assistant's routes answer 404 here (no CHAT_TASKS_AGENT_TOKEN is set).
+//
+// The list the chat draws itself (components/chat/tasks/TasksApp.tsx) is on no page any more, so
+// the steps that used it in a browser (add, finish, edit, Escape, move, drag, delete and undo,
+// carry forward, weeks, reload, compact card, phone tap sizes) are gone from this file. Its routes
+// and database are still covered by lib/__tests__/chatTasksRoutes.test.ts and
+// scripts/tests/chat-tasks-database.mjs.
 //
 // CHAT_SHOT_DIR=<dir> also saves pictures there.
 import assert from 'node:assert/strict';
@@ -63,160 +70,66 @@ const shot = async (page, name, selector) => {
 const hydrated = (page, selector) => page.waitForFunction((s) => [...document.querySelectorAll(s)].some((el) => Object.keys(el).some((k) => k.startsWith('__reactProps$'))), {}, selector);
 const api = (page, path, init) => page.evaluate(async (p, i) => { const r = await fetch(p, i); return { status: r.status, body: await r.json().catch(() => null) }; }, path, init);
 
-const APP = '[data-tasks-app]';
-// A group's rows from the top down; a finished one is marked with a star.
-const rows = (page, group, scope = '') => page.$$eval(`${scope} ${APP} [data-tasks-group="${group}"] li[data-task]`, (els) => els.map((e) => e.dataset.task + (e.dataset.done === 'true' ? '*' : '')));
-const waitRows = (page, group, want, scope = '') =>
-  page.waitForFunction((sel, w) => JSON.stringify([...document.querySelectorAll(sel)].map((e) => e.dataset.task + (e.dataset.done === 'true' ? '*' : ''))) === w, {}, `${scope} ${APP} [data-tasks-group="${group}"] li[data-task]`, JSON.stringify(want))
-    .catch(async () => assert.deepEqual(await rows(page, group, scope), want, `rows of ${group}`));
-const row = (title, group = 'small') => `${APP} [data-tasks-group="${group}"] li[data-task="${title}"]`;
-// One save reaching the server and coming back fine.
-const saved = (page, method, tail) => page.waitForResponse((r) => r.request().method() === method && new URL(r.url()).pathname.replace('/api/chat/tasks', '').match(tail) && r.status() === 200);
-const addTask = async (page, title, { kind, group = 'small' } = {}) => {
-  const form = group === 'next' ? `${APP} [data-tasks-group="next"] [data-tasks-add]` : `${APP} > div > [data-tasks-add]`;
-  if (kind) await page.click(`${form} [data-tasks-kind="${kind}"]`);
-  const done = saved(page, 'POST', /^$/);
-  await page.type(`${form} input`, title);
-  await page.keyboard.press('Enter');
-  await done;
+const SITE = 'https://do.robbooker.com';
+const FRAME = 'iframe[data-app-site="tasks"]';
+const siteRequests = [];
+// The site itself is never reached: a stand-in page answers every request to it.
+const standIn = async (page) => {
+  await page.setRequestInterception(true);
+  page.on('request', (request) => {
+    if (request.url().startsWith(SITE)) { siteRequests.push(request.url()); void request.respond({ status: 200, contentType: 'text/html', body: '<!doctype html><title>stand-in</title><p>stand-in</p>' }); }
+    else void request.continue();
+  });
 };
-const heading = (page) => page.$eval(`${APP} h2`, (el) => el.textContent.trim());
+const frame = (page, scope = '') => page.$eval(`${scope} ${FRAME}`, (el) => ({ src: el.getAttribute('src'), title: el.title, loading: el.getAttribute('loading'), referrer: el.getAttribute('referrerpolicy'), sandbox: el.getAttribute('sandbox') }));
+// The frame, the row and the pin point at the chat's own address for the app, which sends the owner on to the site.
+const LINK = '/api/chat/app-site/tasks';
+const WANT = { src: LINK, title: "Rob's Week", loading: 'lazy', referrer: 'no-referrer', sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups' };
 
 try {
   // 1. The owner, on a computer.
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   watch(page, 'owner');
+  await standIn(page);
   await page.setViewport({ width: 1280, height: 800 });
   await signIn(page, base, 'alice@example.test', { next: '/chat' });
-  // Something she did not finish last week, and something finished days ago that has left the list.
+  // Rows of the list the chat can draw itself: the member below must not be able to touch them.
   await sql("insert into chat_tasks(account_id,title,kind,week,position) values($1,'Leftover from last week','small',$2,5)", [ALICE, LAST]);
-  await sql("insert into chat_tasks(account_id,title,kind,week,position,done,done_at) values($1,'Finished long ago','small',$2,6,true,now()-interval '3 days')", [ALICE, WEEK]);
+  await sql("insert into chat_tasks(account_id,title,kind,week,position) values($1,'Email Liz','small',$2,6)", [ALICE, WEEK]);
   await page.goto(`${base}/chat`, { waitUntil: 'domcontentloaded' });
 
   const ROW = '#chat-room-navigation a[data-chat-app="tasks"]';
   await page.waitForSelector(ROW, { visible: true });
   await hydrated(page, ROW);
   assert.equal(await page.$eval(ROW, (a) => a.textContent.trim()), 'Tasks', 'listed in the Apps section');
-  assert.equal(await page.$eval(ROW, (a) => a.getAttribute('href')), '/chat?page=tasks', 'a stable address');
-  await page.click(ROW);
-  await page.waitForSelector(`${APP} [data-tasks-add] input`, { visible: true });
-  assert.equal(await heading(page), 'This week', 'opens on this week');
-  assert.equal(await page.$eval(`${APP} h2`, (el) => el.dataset.tasksWeek), WEEK, 'the Monday of this week, US Central');
-  assert.deepEqual(await rows(page, 'small'), [], 'nothing yet (a task finished days ago is not listed)');
-  assert.equal(await page.$eval(`${APP} [data-tasks-today]`, (b) => b.disabled), true, '"This week" has nowhere to go');
+  assert.deepEqual(await page.$eval(ROW, (a) => [a.getAttribute('href'), a.target, a.rel]), [LINK, '_blank', 'noopener'], 'the row is a link that opens the site in a new tab');
+  // A click is left to the browser (the chat does not take it over), so it opens the site in its
+  // own tab. The click is stopped here once the chat has had its turn: the site is never reached.
+  const taken = await page.$eval(ROW, (a) => new Promise((resolve) => {
+    window.addEventListener('click', (event) => { resolve(event.defaultPrevented); event.preventDefault(); }, { once: true });
+    a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  }));
+  assert.equal(taken, false, 'the chat leaves the click to the browser');
+  assert.equal(new URL(page.url()).searchParams.get('page'), null, 'the chat did not open a Tasks page');
+  assert.equal(await page.$(FRAME), null, 'and shows no frame');
+  await page.waitForSelector('textarea[aria-label^="Message "]', { visible: true });
 
-  // Add a small thing and a project; the newest is on top.
-  await addTask(page, 'Pay the invoice');
-  await waitRows(page, 'small', ['Pay the invoice']);
-  await addTask(page, 'Launch the webinar', { kind: 'project' });
-  await waitRows(page, 'project', ['Launch the webinar']);
-  await addTask(page, 'Call the bank', { kind: 'small' });
-  await addTask(page, 'Email Liz');
-  await waitRows(page, 'small', ['Email Liz', 'Call the bank', 'Pay the invoice']);
-  assert.equal(await page.$eval(`${APP} > div > [data-tasks-add] input`, (i) => i.value), '', 'the box is empty again');
+  // That address sends her on to the site, and the page she downloaded never held the site's address.
+  const sent = await page.evaluate(async (link) => { const r = await fetch(link, { redirect: 'manual' }); return r.type; }, LINK);
+  assert.equal(sent, 'opaqueredirect', 'the owner is sent on');
+  assert.equal(await page.evaluate((host) => document.documentElement.outerHTML.includes(host), new URL(SITE).host), false, "the site's address is not in her page");
 
-  // Finish one: struck through, at the bottom, counted.
-  let done = saved(page, 'PATCH', /^\/[0-9a-f-]+$/);
-  await page.click(`${row('Call the bank')} [data-task-check]`);
-  await done;
-  await waitRows(page, 'small', ['Email Liz', 'Pay the invoice', 'Call the bank*']);
-  assert.match(await page.$eval(`${row('Call the bank')} [data-task-title]`, (el) => getComputedStyle(el).textDecorationLine), /line-through/, 'a finished task is struck through');
-  assert.equal(await page.$eval(`${row('Call the bank')} [data-task-check]`, (el) => el.getAttribute('aria-checked')), 'true');
-  assert.equal(await page.$eval(`${APP} [data-tasks-group="small"] [data-tasks-count]`, (el) => el.textContent.trim()), '1 of 3 done');
-
-  // Click a title to edit it.
-  await page.click(`${row('Pay the invoice')} [data-task-title]`);
-  await page.waitForSelector(`${APP} [data-task-edit]`);
-  await page.click(`${APP} [data-task-edit]`, { clickCount: 3 });
-  done = saved(page, 'PATCH', /^\/[0-9a-f-]+$/);
-  await page.keyboard.type('Pay the big invoice');
-  await page.keyboard.press('Enter');
-  await done;
-  await waitRows(page, 'small', ['Email Liz', 'Pay the big invoice', 'Call the bank*']);
-  // Escape leaves it as it was.
-  await page.click(`${row('Email Liz')} [data-task-title]`);
-  await page.waitForSelector(`${APP} [data-task-edit]`);
-  await page.keyboard.type(' and more');
-  await page.keyboard.press('Escape');
-  await waitRows(page, 'small', ['Email Liz', 'Pay the big invoice', 'Call the bank*']);
-
-  // Reorder with the Move down button (works from the keyboard), then back by dragging.
-  assert.equal(await page.$eval(`${row('Email Liz')} [data-task-up]`, (b) => b.disabled), true, 'the top task cannot move up');
-  assert.equal(await page.$(`${row('Call the bank')} [data-task-up]`), null, 'a finished task has no move buttons');
-  done = saved(page, 'POST', /^\/reorder$/);
-  await page.focus(`${row('Email Liz')} [data-task-down]`);
-  await page.keyboard.press('Enter');
-  await done;
-  await waitRows(page, 'small', ['Pay the big invoice', 'Email Liz', 'Call the bank*']);
-  done = saved(page, 'POST', /^\/reorder$/);
-  await page.evaluate(async (from, to) => {
-    const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    const data = new DataTransfer();
-    const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
-    fire(document.querySelector(from), 'dragstart');
-    await frame();
-    fire(document.querySelector(to), 'dragover');
-    await frame();
-    fire(document.querySelector(to), 'drop');
-    fire(document.querySelector(from), 'dragend');
-  }, row('Email Liz'), row('Pay the big invoice'));
-  await done;
-  await waitRows(page, 'small', ['Email Liz', 'Pay the big invoice', 'Call the bank*']);
-
-  // Delete, and take it back.
-  done = saved(page, 'DELETE', /^\/[0-9a-f-]+$/);
-  await page.hover(row('Pay the big invoice'));
-  await page.click(`${row('Pay the big invoice')} [data-task-delete]`);
-  await done;
-  await waitRows(page, 'small', ['Email Liz', 'Call the bank*']);
-  assert.equal(await page.$eval(`${APP} [data-tasks-toast] span`, (el) => el.textContent.trim()), 'Task removed.');
-  done = saved(page, 'POST', /^$/);
-  await page.click(`${APP} [data-tasks-undo]`);
-  await done;
-  await waitRows(page, 'small', ['Email Liz', 'Pay the big invoice', 'Call the bank*']);
-
-  // The unfinished task from last week is offered, and carried in.
-  assert.match(await page.$eval(`${APP} [data-tasks-carry]`, (el) => el.textContent), /1 unfinished task from earlier weeks\./);
-  done = saved(page, 'POST', /^\/carry$/);
-  await page.click(`${APP} [data-tasks-carry] button`);
-  await done;
-  await waitRows(page, 'small', ['Email Liz', 'Pay the big invoice', 'Leftover from last week', 'Call the bank*']);
-  assert.equal(await page.$(`${APP} [data-tasks-carry]`), null, 'nothing left to carry');
-
-  // Next week, and back.
-  await page.click(`${APP} [data-tasks-next]`);
-  await page.waitForFunction((s) => document.querySelector(s)?.textContent.trim() === 'Next week', {}, `${APP} h2`);
-  assert.equal(await page.$eval(`${APP} h2`, (el) => el.dataset.tasksWeek), NEXT);
-  assert.deepEqual([await rows(page, 'small'), await rows(page, 'project')], [[], []], 'next week is empty');
-  await addTask(page, 'Plan January', { kind: 'project' });
-  await waitRows(page, 'project', ['Plan January']);
-  await page.click(`${APP} [data-tasks-today]`);
-  await page.waitForFunction((s) => document.querySelector(s)?.textContent.trim() === 'This week', {}, `${APP} h2`);
-  await waitRows(page, 'next', ['Plan January']);
-  await addTask(page, 'Book the flight', { group: 'next' });
-  await waitRows(page, 'next', ['Book the flight', 'Plan January']);
-  await page.click(`${APP} [data-tasks-prev]`);
-  await page.waitForFunction((s) => document.querySelector(s)?.textContent.trim() === 'Last week', {}, `${APP} h2`);
-  assert.equal(await page.$eval(`${APP} h2`, (el) => el.dataset.tasksWeek), LAST);
-  assert.deepEqual(await rows(page, 'small'), [], 'last week has nothing left in it');
-  await page.click(`${APP} [data-tasks-today]`);
-  await waitRows(page, 'small', ['Email Liz', 'Pay the big invoice', 'Leftover from last week', 'Call the bank*']);
-  await shot(page, 'tasks-page');
-
-  // A reload: everything was saved.
+  // Its own address in the chat shows the site in a frame.
   await page.goto(`${base}/chat?page=tasks`, { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector(`${APP} [data-tasks-add] input`, { visible: true });
-  await waitRows(page, 'small', ['Email Liz', 'Pay the big invoice', 'Leftover from last week', 'Call the bank*']);
-  await waitRows(page, 'project', ['Launch the webinar']);
-  await waitRows(page, 'next', ['Book the flight', 'Plan January']);
-  const stored = await sql('select title,kind,done,week::text as week,account_id from chat_tasks order by title');
-  assert.deepEqual(
-    stored.map((r) => `${r.title}|${r.kind}|${r.done}|${r.week}`),
-    [`Book the flight|small|false|${NEXT}`, `Call the bank|small|true|${WEEK}`, `Email Liz|small|false|${WEEK}`, `Finished long ago|small|true|${WEEK}`, `Launch the webinar|project|false|${WEEK}`, `Leftover from last week|small|false|${WEEK}`, `Pay the big invoice|small|false|${WEEK}`, `Plan January|project|false|${NEXT}`],
-    'the database holds exactly what she did',
-  );
-  assert(stored.every((r) => r.account_id === ALICE), 'every row is hers');
+  await page.waitForSelector(FRAME, { visible: true });
+  assert.deepEqual(await frame(page), WANT, 'the page is the site in a frame');
+  const filled = await page.$eval(FRAME, (el) => { const box = el.getBoundingClientRect(); return box.width > 600 && box.height > 400; });
+  assert(filled, 'the frame fills the page');
+  const BAR_OPEN = 'a[data-app-site-open="tasks"]';
+  assert.deepEqual(await page.$eval(BAR_OPEN, (a) => [a.textContent.trim(), a.getAttribute('href'), a.target, a.rel]), ['Open in new tab ↗', LINK, '_blank', 'noopener'], 'its bar opens the site in a new tab');
+  await page.waitForFunction(() => document.querySelector('[data-app-site-view="tasks"] [data-chat-pins="option"] button')?.textContent.trim() === 'Pin Tasks');
+  await shot(page, 'tasks-page');
 
   // 2. On a Six card.
   await page.setViewport({ width: 1600, height: 1000 });
@@ -232,37 +145,35 @@ try {
   assert((await page.$$eval(`${card} [data-card-picker] select option`, (o) => o.map((e) => e.value))).includes('tasks'), 'Tasks is a card she can choose');
   await page.select(`${card} [data-card-picker] select`, 'tasks');
   await page.click(`${card} [data-card-picker] button[type=submit]`);
-  await page.waitForSelector(`${card} [data-card-tasks] ${APP} [data-tasks-add] input`, { visible: true });
-  await waitRows(page, 'small', ['Email Liz', 'Pay the big invoice', 'Leftover from last week', 'Call the bank*'], card);
-  assert.equal(await page.$eval(`${card} ${APP}`, (el) => el.dataset.compact), 'true', 'the card uses the compact layout');
-  const fits = await page.$eval(`${card} ${APP}`, (el) => { const box = el.getBoundingClientRect(), outer = el.closest('section[data-card]').getBoundingClientRect(); return box.width > 200 && box.left >= outer.left - 1 && box.right <= outer.right + 1 && el.scrollWidth <= el.clientWidth + 1; });
-  assert(fits, 'the list fits inside its card');
+  await page.waitForSelector(`${card} [data-card-tasks] ${FRAME}`, { visible: true });
+  assert.deepEqual(await frame(page, card), WANT, 'the card is the site in a frame');
+  assert.deepEqual(await page.$eval(`${card} ${BAR_OPEN}`, (a) => [a.getAttribute('href'), a.target]), [LINK, '_blank'], 'the card has the same bar');
+  await page.waitForFunction((c) => document.querySelector(`${c} [data-app-site-view="tasks"] [data-chat-pins="option"] button`)?.textContent.trim() === 'Pin Tasks', {}, card);
+  const fits = await page.$eval(`${card} ${FRAME}`, (el) => { const box = el.getBoundingClientRect(), outer = el.closest('section[data-card]').getBoundingClientRect(); return box.width > 200 && box.height > 150 && box.left >= outer.left - 1 && box.right <= outer.right + 1 && box.bottom <= outer.bottom + 1 && box.width >= outer.width - 4 && box.top >= el.closest('[data-app-site-view]').querySelector('div').getBoundingClientRect().bottom - 1; });
+  assert(fits, 'the frame fills its card and stays inside it');
   await shot(page, 'tasks-card', card);
 
   // 3. On a phone.
   const phone = await context.newPage();
   watch(phone, 'phone');
+  await standIn(phone);
   await phone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await phone.goto(`${base}/chat?page=tasks`, { waitUntil: 'domcontentloaded' });
-  await phone.waitForSelector(`${APP} [data-tasks-add] input`, { visible: true });
-  await waitRows(phone, 'small', ['Email Liz', 'Pay the big invoice', 'Leftover from last week', 'Call the bank*']);
-  const small = await phone.evaluate((sel) => {
-    const app = document.querySelector(sel);
-    const input = app.querySelector('[data-tasks-add] input');
-    const del = app.querySelector('[data-task-delete]');
-    return { sideways: document.documentElement.scrollWidth > innerWidth + 1 || app.scrollWidth > app.clientWidth + 1, font: parseFloat(getComputedStyle(input).fontSize), delShown: getComputedStyle(del.parentElement).opacity === '1', delSize: del.getBoundingClientRect().width };
-  }, APP);
+  await phone.waitForSelector(FRAME, { visible: true });
+  assert.deepEqual(await frame(phone), WANT);
+  const small = await phone.$eval(FRAME, (el) => ({ sideways: document.documentElement.scrollWidth > innerWidth + 1, width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height }));
   assert.equal(small.sideways, false, 'nothing scrolls sideways on a phone');
-  assert(small.font >= 16, 'the add box does not make a phone zoom in');
-  assert(small.delShown && small.delSize >= 32, 'the row buttons show without a hover and are big enough to tap');
+  assert(small.width >= 380 && small.height > 400, 'the frame fills the phone');
   await shot(phone, 'tasks-phone');
   await phone.close();
   await context.close();
+  assert(siteRequests.length > 0 && siteRequests.every((url) => new URL(url).origin === SITE), 'the frames asked for the site, and a stand-in answered');
 
   // 4. An ordinary member: no trace of it.
   const other = await browser.createBrowserContext();
   const bob = await other.newPage();
   watch(bob, 'member');
+  await standIn(bob);
   await bob.setViewport({ width: 1280, height: 800 });
   await signIn(bob, base, 'bob@example.test', { next: '/chat' });
   await bob.goto(`${base}/chat`, { waitUntil: 'domcontentloaded' });
@@ -288,7 +199,25 @@ try {
   // Its link opens nothing for him.
   await bob.goto(`${base}/chat?page=tasks`, { waitUntil: 'domcontentloaded' });
   await bob.waitForSelector('textarea[aria-label^="Message "]', { visible: true });
-  assert.equal(await bob.$(APP), null, 'the Tasks link shows him the room, not the list');
+  assert.equal(await bob.$(FRAME), null, 'the Tasks link shows him the room, not the site');
+  // Nor does Back/Forward: an entry with ?page=tasks that his browser was made to hold opens nothing.
+  await bob.goto(`${base}/chat`, { waitUntil: 'domcontentloaded' });
+  await bob.waitForSelector('textarea[aria-label^="Message "]', { visible: true });
+  await hydrated(bob, 'textarea[aria-label^="Message "]');
+  for (const name of ['tasks', 'trading-desk']) {
+    await bob.evaluate((n) => new Promise((resolve) => {
+      window.history.pushState(window.history.state, '', `/chat?page=${n}`);
+      window.history.pushState(window.history.state, '', '/chat');
+      window.addEventListener('popstate', () => setTimeout(resolve, 600), { once: true });
+      window.history.back();
+    }), name);
+    assert.equal(new URL(bob.url()).searchParams.get('page'), name, 'his history is on the page entry');
+    assert.equal(await bob.$(FRAME), null, `Back to ?page=${name} mounts no frame`);
+    assert.equal(await bob.$('[data-app-site-view]'), null);
+    assert.equal(await bob.$('#chat-room-navigation [aria-current="page"][data-chat-app]'), null, 'no app is open');
+    assert(await bob.$eval('textarea[aria-label^="Message "]', (el) => el.checkVisibility()), `Back to ?page=${name} leaves him in the room`);
+  }
+  assert.deepEqual(await api(bob, LINK, { redirect: 'manual' }), { status: 404, body: { error: 'not_found' } }, "the chat's address for the site tells him nothing");
   // Nor is it a card he can choose.
   await bob.goto(`${base}/chat/six`, { waitUntil: 'domcontentloaded' });
   await bob.waitForSelector('section[data-card="1"] button[aria-label="Remove card 1"]');
@@ -300,10 +229,13 @@ try {
   await bob.click('section[data-card="1"] [data-card-picker] input[value="app"]');
   const choices = await bob.$$eval('section[data-card="1"] [data-card-picker] select option', (o) => o.map((e) => e.value));
   assert(choices.length > 0 && !choices.includes('tasks'), `Tasks is not a card a member can choose (${choices.join(', ')})`);
+  const asked = siteRequests.length;
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(siteRequests.length, asked, 'his browser never asks for the site');
   await other.close();
 
   assert.deepEqual(errors, [], `unexpected browser errors: ${errors.join('; ')}`);
-  console.log('PASS chat-tasks: Apps row, add a small thing and a project, newest on top, finish, edit, Escape, move down, drag, delete and undo, carry forward, next week and back, next-week list, reload keeps it, rows are the owner\'s, Six card, phone; a member has no row, no page, no card and 404 from every route; signed out 404; assistant routes off without a key.');
+  console.log('PASS chat-tasks: the Apps row is a new-tab link to the task site, /chat?page=tasks and a Six card show the site in a frame (stand-in page), phone; a member has no row, no page, no card, no frame and 404 from every route; signed out 404; assistant routes off without a key.');
 } finally {
   await browser.close();
 }

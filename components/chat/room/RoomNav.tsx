@@ -718,8 +718,10 @@ function RoomNav({
               <a
                 key={app.id}
                 href={app.href}
+                // An app that is a site of its own opens there, in a new tab.
+                {...(app.newTab ? { target: "_blank", rel: "noopener" } : {})}
                 onClick={(event) => {
-                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  if (app.newTab || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   event.preventDefault();
                   if (navigationBusy) return;
                   if (openPageId !== app.id) saveSnapshot();

@@ -2,12 +2,12 @@
 // Shared by POST /api/chat/studio/live and the LiveKit webhook (studio-* rooms).
 import { after } from "next/server";
 import { createChatAdminClient } from "./chatAdmin";
-import { publishRoomEventAfterResponse } from "./chatRealtimePublish";
+import { publishRoomEvent, publishRoomEventAfterResponse } from "./chatRealtimePublish";
 import { syncLiveBroadcastAttendees } from "./chatStageAttendeesServer";
 import { STAGE_CLOSE_AFTER_MS, STAGE_RECHECK_MS } from "./chatStageChange";
 import type { StageHandApi } from "./chatStageHand";
 import { stageHandApi, stageVideoApi } from "./chatStageLiveKit";
-import { latestStageBroadcast, syncStageNoticeNow } from "./chatStageNotifyServer";
+import { latestStageBroadcast, recordStageBroadcastHost, syncStageNoticeNow } from "./chatStageNotifyServer";
 import {
   forgetStageOnScreen,
   stageVideoConfig,
@@ -148,11 +148,17 @@ export async function studioMayHaveChanged(
 
   const syncAndMaybeSweep = async (live: boolean, wasLive: boolean) => {
     const startedAt = Date.now();
-    const noticeResult = await syncStageNoticeNow(room, api, options.actor ?? null, { tellRoom: false });
+    // The Go Live alert's host: the signed-in account whose Studio call this is, while Studio is
+    // live. The webhook has no account, so a broadcast it announced first has its host filled in here.
+    const host = live && options.actor ? options.actor : null;
+    const noticeResult = await syncStageNoticeNow(room, api, options.actor ?? null, { tellRoom: false, host });
     const db = createChatAdminClient();
     if (db) {
       const latest = await latestStageBroadcast(db, room).catch(() => null);
       if (latest && latest.endedAt === null) {
+        // Recorded just now on a broadcast already announced: the bells are asked to read again,
+        // so alerts that are showing gain the name.
+        if (host && (await recordStageBroadcastHost(db, latest.id, host))) await publishRoomEvent(room, { kind: "changed", topics: [] });
         await syncLiveBroadcastAttendees(db, room, latest.id, handsApi);
       }
     }

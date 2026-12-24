@@ -251,6 +251,15 @@ it('#668: sends the open broadcasts in the account\'s own rooms with the bell, a
  forgetLiveBroadcastsForTests();
  expect((await (await GET(req())).json()).live).toEqual([{id:A,room:'main'},{id:B,room:'shortscout'}]);
 });
+it('Go Live host: the bell carries the host\'s chat display name, and no account id or anything else about them',async()=>{
+ const A='20000000-0000-4000-8000-00000000000a',B='20000000-0000-4000-8000-00000000000b',HOST='77a2d10f-0000-4000-8000-0000000000aa';
+ const broadcasts={select:()=>broadcasts,is:()=>broadcasts,gt:()=>broadcasts,order:()=>broadcasts,limit:()=>broadcasts,abortSignal:()=>Promise.resolve({data:[{notice_id:A,room_slug:'main',host_user_id:HOST},{notice_id:B,room_slug:'social',host_user_id:null}],error:null})};
+ const members={select:()=>members,in:()=>members,limit:()=>members,abortSignal:()=>Promise.resolve({data:[{user_id:HOST,display_name:'Rob Booker',email:'rob@example.test'}],error:null})};
+ mocks.from.mockImplementation((name:string)=>name==='chat_stage_broadcasts'?broadcasts:name==='longboard_chat_members'?members:table);
+ forgetLiveBroadcastsForTests();forgetRecentActivity(id);const body=await (await GET(req())).json();
+ expect(body.live).toEqual([{id:A,room:'main',host:'Rob Booker'},{id:B,room:'social'}]);
+ expect(JSON.stringify(body)).not.toMatch(/77a2d10f|example\.test/);
+});
 it('#668: the numbers-only answer (the closed bell, lists=0) carries `live` too',async()=>{
  const A='20000000-0000-4000-8000-00000000000a';forgetLiveBroadcastsForTests();
  const broadcasts={select:()=>broadcasts,is:()=>broadcasts,gt:()=>broadcasts,order:()=>broadcasts,limit:()=>broadcasts,abortSignal:()=>Promise.resolve({data:[{notice_id:A,room_slug:'main'}],error:null})};

@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { TESTS } from "../../scripts/tests/browser-manifest.mjs";
-import { checkOnly, chooseTests, fullName, runsOnMain, shardLoads } from "../../scripts/tests/browser-plan.mjs";
+import { checkOnly, chooseTests, fullName, portsIn, runsOnMain, shardLoads } from "../../scripts/tests/browser-plan.mjs";
 
 // #666: which chat browser tests run for an event, and on which shard (scripts/tests/browser-plan.mjs),
 // on the real manifest. Nothing is started: these are the lists run-browser-tests.mjs would make.
@@ -91,5 +92,22 @@ describe("mistakes in `only` and `coveredBy` stop the plan", () => {
   });
   it("coveredBy on an entry that is not main-only", () => {
     expect(bad([{ ...a, coveredBy: ["chat-a"] }])).toThrow(/coveredBy is for only: 'main' entries/);
+  });
+});
+
+describe("the ports --offset shifts", () => {
+  it("finds both ports of a replaceAll, with or without a space after the comma", () => {
+    expect([...portsIn("s.replaceAll('54404','54466').replaceAll('3204','3266')")].sort()).toEqual(["3204", "3266", "54404", "54466"]);
+    expect([...portsIn("s.replaceAll('54404', '54466').replaceAll('3204',  '3266')")].sort()).toEqual(["3204", "3266", "54404", "54466"]);
+  });
+
+  it("finds addresses, listen() and defaults, and nothing in other numbers", () => {
+    const text = "fetch('http://localhost:3266/x'); connect('127.0.0.1:54466'); server.listen(54404,'127.0.0.1'); const p = process.env.P || '3204'; const q = env.Q || 54510; wait(20000); id('20261231120000');";
+    expect([...portsIn(text)].sort()).toEqual(["3204", "3266", "54404", "54466", "54510"]);
+  });
+
+  it("the pop-up alerts fixture's own database port is one of them", () => {
+    const fixture = readFileSync(new URL("../../scripts/tests/chat-toasts-fixture.mjs", import.meta.url), "utf8");
+    expect(portsIn(fixture).has("54466")).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { samePin, type ChatPin as Pin, type PinTarget } from "@/lib/chatFavorite";
+import { pinSiteHref, samePin, type ChatPin as Pin, type PinTarget } from "@/lib/chatFavorite";
 import { useSharedChatActivity } from "./ChatActivityContext";
 import { roomBadgeCounts } from "@/lib/chatRoomNotify";
 import styles from "./ChatPins.module.css";
@@ -188,8 +188,16 @@ export default function ChatPins({ memberId, target, label, onNavigate, onShown 
           {(folded ? [] : pins).map((pin) => {
             const unread = unreadFor(pin);
             const description = `${badgeId}-${keyFor(pin)}`;
+            // A pinned app that is a site of its own is the same new-tab link as its Apps row.
+            const site = pinSiteHref(pin);
             return (
               <div className={styles.row} key={keyFor(pin)}>
+                {site ? (
+                  <a className={styles.open} href={site} target="_blank" rel="noopener" aria-label={`Open pinned ${pin.label}`}>
+                    <ChatIcon name="pin" size={14} />
+                    <span className={styles.label}>{pin.label}</span>
+                  </a>
+                ) : (
                 <button
                   className={styles.open}
                   type="button"
@@ -211,6 +219,7 @@ export default function ChatPins({ memberId, target, label, onNavigate, onShown 
                     </>
                   )}
                 </button>
+                )}
                 <button
                   className={styles.remove}
                   type="button"
