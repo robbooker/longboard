@@ -66,8 +66,8 @@ describe("#468/#617 Trading Desk in Apps and its route", () => {
 
   it("lists the Trading Desk in Apps for the owner and other admins, not for members, bots, or tokens", async () => {
     // #528: Gainer Balloons is listed too, for everyone with the Gainers room, and the Calendar of Events for
-    // everyone with Pages, and the Booker Stock Club apps for club members; they are not what this test is about.
-    const apps = async (who: Parameters<typeof chatAppsFor>[0]) => (await chatAppsFor(who)).filter((app) => app !== "balloons" && app !== "calendar" && !isClubAppId(app));
+    // everyone with Pages, and the Booker Stock Club apps for club members, and Tasks for the owner; they are not what this test is about.
+    const apps = async (who: Parameters<typeof chatAppsFor>[0]) => (await chatAppsFor(who)).filter((app) => app !== "balloons" && app !== "calendar" && app !== "tasks" && !isClubAppId(app));
     expect(await apps(rob)).toEqual(["reader", "trading-desk", "superstar", "crossword"]);
     expect(await apps(otherAdmin)).toEqual(["reader", "trading-desk", "superstar", "crossword"]);
     expect(await apps({ user: { id: "acct-member" }, access: member })).toEqual(["reader", "superstar", "crossword"]);
