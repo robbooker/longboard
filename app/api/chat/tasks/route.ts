@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
     const from = params.has("from") ? mondayKey(params.get("from")) : undefined;
     const to = params.has("to") ? mondayKey(params.get("to")) : undefined;
     if (from === null || to === null) throw new TaskInputError("from and to must be Mondays as YYYY-MM-DD");
-    const tasks = (await listTasks(gate.ctx)).filter((task) => (!from || task.week >= from) && (!to || task.week <= to));
+    const tasks = await listTasks(gate.ctx, { from: from ?? undefined, to: to ?? undefined });
     return tasksJson({ week: currentTaskWeek(), tasks });
   });
 }
@@ -36,8 +36,8 @@ export async function POST(req: NextRequest) {
     // Putting a removed task back (Undo) keeps its old place and state.
     const position = body.position === undefined ? undefined : Number(body.position);
     if (position !== undefined && (!Number.isSafeInteger(position) || position < 0)) throw new TaskInputError("position must be a whole number");
-    const existing = await listTasks(gate.ctx);
-    const [task] = await addTasks(gate.ctx, [{ title, kind: body.kind === "project" ? "project" : "small", week, position, done: body.done === true }], existing);
+    if (body.done !== undefined && typeof body.done !== "boolean") throw new TaskInputError("done must be true or false");
+    const [task] = await addTasks(gate.ctx, [{ title, kind: body.kind === "project" ? "project" : "small", week, position, done: body.done === true }]);
     return tasksJson({ task });
   });
 }

@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 /**
  * The owner's assistant reads the owner's list: `Authorization: Bearer <CHAT_TASKS_AGENT_TOKEN>`.
  * Items come in the old Rob's Week shape: `{id, title, kind, done, week, order, doneAt?}`.
- * Off (404) until the key is set.
+ * 404 until the key is set, and for a missing or wrong key.
  */
 export async function GET(req: NextRequest) {
   const gate = tasksAgentContext(req);

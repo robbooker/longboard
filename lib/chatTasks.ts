@@ -13,6 +13,8 @@ export type TaskKind = (typeof TASK_KINDS)[number];
 export const TASK_TITLE_MAX = 300;
 /** The most unfinished tasks one member may hold. */
 export const TASK_OPEN_LIMIT = 500;
+/** The most tasks one account may add in any 24 hours (adds, Undo and the assistant together). */
+export const TASK_DAILY_LIMIT = 1000;
 /** The most tasks one add or finish call from the assistant may name. */
 export const TASK_BATCH_MAX = 50;
 export const TASKS_TIME_ZONE = "America/Chicago";
@@ -202,13 +204,17 @@ export function tasksToAdd(body: unknown, now: Date = new Date()): TaskToAdd[] {
   });
 }
 
-/** Of `wanted`, the tasks not already waiting (open) in the same week under the same words, each once. */
-export function withoutDuplicateTasks(existing: readonly Pick<ChatTask, "title" | "week" | "done">[], wanted: readonly TaskToAdd[]): TaskToAdd[] {
-  const open = new Set(existing.filter((task) => !task.done).map((task) => `${task.week}\n${taskTitleKey(task.title)}`));
+/**
+ * Of `wanted`, the tasks not already on the list in the same week under the same words, each once.
+ * `listed` is the list as the card shows it (open tasks and the ones finished today), so a task
+ * finished earlier today is not added again; one finished on an earlier day has left the list and is.
+ */
+export function withoutDuplicateTasks(listed: readonly Pick<ChatTask, "title" | "week">[], wanted: readonly TaskToAdd[]): TaskToAdd[] {
+  const have = new Set(listed.map((task) => `${task.week}\n${taskTitleKey(task.title)}`));
   return wanted.filter((task) => {
     const key = `${task.week}\n${taskTitleKey(task.title)}`;
-    if (open.has(key)) return false;
-    open.add(key);
+    if (have.has(key)) return false;
+    have.add(key);
     return true;
   });
 }

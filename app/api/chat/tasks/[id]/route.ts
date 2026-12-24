@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { TaskInputError, isTaskId, isTaskKind, mondayKey, taskTitle } from "@/lib/chatTasks";
-import { deleteTasks, findTask, readTasksBody, tasksAnswer, tasksContext, tasksJson, tasksNotFound, updateTasks, type TaskPatch } from "@/lib/chatTasksServer";
+import { deleteTasks, findTask, readTasksBody, requireRoomForOpenTasks, tasksAnswer, tasksContext, tasksJson, tasksNotFound, updateTasks, type TaskPatch } from "@/lib/chatTasksServer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,6 +40,8 @@ export async function PATCH(req: NextRequest, context: Params) {
     if (!current) return tasksNotFound();
     // Finishing a finished task again keeps the time it was first finished.
     if (patch.done === current.done) delete patch.done;
+    // Reopening a finished task makes one more open task: the open limit applies to it too.
+    if (patch.done === false) await requireRoomForOpenTasks(gate.ctx, 1);
     const [task] = Object.keys(patch).length ? await updateTasks(gate.ctx, [id], patch) : [current];
     return task ? tasksJson({ task }) : tasksNotFound();
   });

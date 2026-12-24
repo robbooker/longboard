@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { TaskInputError, mondayKey } from "@/lib/chatTasks";
-import { deleteTasks, listTasks, readTasksBody, tasksAnswer, tasksContext, tasksJson } from "@/lib/chatTasksServer";
+import { clearDoneTasks, readTasksBody, tasksAnswer, tasksContext, tasksJson } from "@/lib/chatTasksServer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,7 +13,6 @@ export async function POST(req: NextRequest) {
     const body = await readTasksBody(req);
     const week = mondayKey(body?.week);
     if (!week) throw new TaskInputError("week must be a Monday as YYYY-MM-DD");
-    const done = (await listTasks(gate.ctx)).filter((task) => task.done && task.week === week);
-    return tasksJson({ removed: await deleteTasks(gate.ctx, done.map((task) => task.id)) });
+    return tasksJson({ removed: await clearDoneTasks(gate.ctx, week) });
   });
 }

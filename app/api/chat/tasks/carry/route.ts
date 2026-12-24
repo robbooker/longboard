@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
-import { TaskInputError, mondayKey, tasksToCarry } from "@/lib/chatTasks";
-import { listTasks, readTasksBody, tasksAnswer, tasksContext, tasksJson, updateTasks } from "@/lib/chatTasksServer";
+import { TaskInputError, mondayKey } from "@/lib/chatTasks";
+import { carryTasksInto, readTasksBody, tasksAnswer, tasksContext, tasksJson } from "@/lib/chatTasksServer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,8 +13,6 @@ export async function POST(req: NextRequest) {
     const body = await readTasksBody(req);
     const week = mondayKey(body?.week);
     if (!week) throw new TaskInputError("week must be a Monday as YYYY-MM-DD");
-    const old = tasksToCarry(await listTasks(gate.ctx), week);
-    const moved = await updateTasks(gate.ctx, old.map((task) => task.id), { week });
-    return tasksJson({ moved: moved.length });
+    return tasksJson({ moved: await carryTasksInto(gate.ctx, week) });
   });
 }
