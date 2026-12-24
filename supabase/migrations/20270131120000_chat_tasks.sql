@@ -8,11 +8,31 @@
 --  * RLS on, no policies; service_role only. Every read and write goes through /api/chat/tasks/*
 --    with the service role, scoped to the signed-in member's account (mirrors
 --    chat_crossword_progress / reader_progress).
+--  * chat_tasks_set_positions(): saves a new order for some of an account's open tasks in one
+--    statement (all of them or none). Service role only.
 --  * chat_merge_account_columns(): same function as 20270102120000_chat_crosswords.sql with
---    chat_tasks.account_id added ('move'), so a profile merge carries the list over.
+--    chat_tasks.account_id added ('move'), so a profile merge carries the list over. Guarded: the
+--    migration stops before changing anything unless the live function is exactly the one it
+--    expects to replace (or is already this one, on a second run).
 --
 -- Safe to run twice. Rollback: supabase/rollbacks/20270131120000_chat_tasks.down.sql
 begin;
+
+-- Fail before changing anything if chat_merge_account_columns() moved since
+-- 20270102120000_chat_crosswords.sql: a drifted function is never overwritten blindly.
+-- 59b0... is that migration's definition; 0842... is the one below (this migration, run again).
+do $$
+declare
+ actual text;
+begin
+ select md5(pg_get_functiondef(p.oid))
+ into actual
+ from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+ where n.nspname = 'public' and p.proname = 'chat_merge_account_columns';
+ if actual is distinct from '59b014a0c7c8f69326e69db9a2af7b21' and actual is distinct from '08425a261a1e5cedda5e6e114e06b1f0' then
+  raise exception 'unexpected definition for public.chat_merge_account_columns: expected md5 59b014a0c7c8f69326e69db9a2af7b21, got %', coalesce(actual, '<missing>');
+ end if;
+end $$;
 
 create table if not exists public.chat_tasks(
  id uuid primary key default gen_random_uuid(),
@@ -32,6 +52,27 @@ create index if not exists chat_tasks_account_week_idx on public.chat_tasks(acco
 alter table public.chat_tasks enable row level security;
 revoke all on public.chat_tasks from public,anon,authenticated,service_role;
 grant select,insert,update,delete on public.chat_tasks to service_role;
+
+-- A new order for some of one account's open tasks, in a single statement: every position is
+-- saved or none is. Ids that are not that account's open tasks are left alone. Called only by the
+-- service role after the route has checked the request (/api/chat/tasks/reorder).
+create or replace function public.chat_tasks_set_positions(p_account uuid, p_ids uuid[], p_positions bigint[]) returns integer
+language plpgsql security definer set search_path = '' as $$
+declare
+ changed integer;
+begin
+ if coalesce(cardinality(p_ids), 0) <> coalesce(cardinality(p_positions), 0) then
+  raise exception 'chat_tasks_positions_mismatch';
+ end if;
+ update public.chat_tasks t
+ set position = v.position, updated_at = now()
+ from unnest(p_ids, p_positions) as v(id, position)
+ where t.id = v.id and t.account_id = p_account and not t.done;
+ get diagnostics changed = row_count;
+ return changed;
+end $$;
+revoke all on function public.chat_tasks_set_positions(uuid, uuid[], bigint[]) from public, anon, authenticated;
+grant execute on function public.chat_tasks_set_positions(uuid, uuid[], bigint[]) to service_role;
 
 -- A profile merge must know what to do with every column that points at chat_accounts, or it
 -- refuses to run (merge_unclassified_account_column).

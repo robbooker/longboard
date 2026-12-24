@@ -1,6 +1,7 @@
 -- Rollback for 20270131120000_chat_tasks.sql.
 begin;
 
+drop function if exists public.chat_tasks_set_positions(uuid, uuid[], bigint[]);
 drop table if exists public.chat_tasks;
 
 -- Restore chat_merge_account_columns() to its 20270102120000_chat_crosswords definition.
