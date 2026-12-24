@@ -30,6 +30,13 @@ export const CHAT_APPS = [
     description: "Your TradeZero account: P&L, positions, orders and short locates",
   },
   {
+    // Your own weekly task list. Who has it: canUseTasks (lib/chatTasksAccess.ts), the owner for now.
+    id: "tasks",
+    label: "Tasks",
+    initials: "Tk",
+    description: "Your task list for the week: small things and projects",
+  },
+  {
     // #528: the day's gainers as balloons, for the members with the Gainers room.
     id: "balloons",
     label: "Gainer Balloons",

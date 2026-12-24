@@ -16,6 +16,8 @@
 /* #468: the Trading Desk on a card or Quad pane: it scrolls inside the card and lays itself out for the
    card's width (container queries in TradingDesk.module.css). */
 .tradingDesk.tradingDesk { height: 100%; min-height: 0; padding: 0; overflow: auto; background: var(--chat-bg); display: flex; flex-direction: column; }
+/* Tasks on a card or Quad pane: the list scrolls inside the card. */
+.tasks.tasks { height: 100%; min-height: 0; padding: 0; overflow: hidden; background: var(--chat-bg); display: flex; flex-direction: column; }
 /* Superstar Shorts on a card or Quad pane: scrolls inside the card using container queries. */
 .superstar.superstar { height: 100%; min-height: 0; padding: 0; overflow: auto; background: var(--chat-bg); display: flex; flex-direction: column; }
 /* Weekly Crossword on a card or Quad pane: internal scrollArea scrolls above the bottom keyboard. */
