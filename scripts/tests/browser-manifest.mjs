@@ -347,6 +347,9 @@ export const TESTS = [
   { name: 'chat-reply-counts-hook', fixture: 'none' },
   { name: 'chat-reply-notifications' },
   { name: 'chat-toasts' },
+  // #668: the red Go Live alert at the top of the chat (access, stacking, each X, click, end, Quad view). Broadcasts are
+  // opened with the database's own functions; no LiveKit.
+  { name: 'chat-go-live-alerts', timeout: 300 },
   { name: 'chat-reply-on-replies' },
   // Its three-message runs are written 10 to 12 minutes back and must fall on one day: started just
   // after midnight (00:00 to about 00:30 UTC on CI) the day line split the run and the test failed.

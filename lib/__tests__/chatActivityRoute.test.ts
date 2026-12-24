@@ -5,6 +5,7 @@ vi.mock('@/lib/chatAuth',()=>({requireChatUser:mocks.auth}));
 vi.mock('@/lib/chatAdmin',()=>({createChatAdminClient:()=>({rpc:mocks.rpc,from:mocks.from}),requestOriginAllowed:mocks.origin}));
 import {GET,POST} from '@/app/api/chat/activity/route';
 import {activityMayUseRecent,forgetRecentActivity,resetBellCountersForTests} from '@/lib/chatReads/activity';
+import {forgetLiveBroadcastsForTests} from '@/lib/chatGoLiveAlertsServer';
 const id='10000000-0000-4000-8000-000000000001';
 const req=(body?:unknown)=>new NextRequest('https://example.test/api/chat/activity',body===undefined?{}:{method:'POST',body:JSON.stringify(body)});
 const table={select:vi.fn(),eq:vi.fn(),maybeSingle:vi.fn(),upsert:vi.fn()};
@@ -97,7 +98,7 @@ it('returns default toastPreferences on GET when no row exists or the table read
  const defaultBody=await (await GET(req())).json();
  expect(defaultBody.toastPreferences).toEqual({mentions:false,webinar:true});
  expect(mocks.from).toHaveBeenCalledWith('chat_toast_preferences');
- expect(mocks.from).toHaveBeenCalledTimes(1);
+ expect(mocks.from.mock.calls.filter(([name])=>name==='chat_toast_preferences')).toHaveLength(1);
  expect(table.select).toHaveBeenCalledWith('mentions,webinar');
 
  forgetRecentActivity(id);
@@ -119,7 +120,7 @@ it('reads the superstar pop-up choice (on by default) for every member who can o
  const defaultBody=await (await GET(req())).json();
  // This member can also open the Stock Club room, so the Stock Club choice (off by default) comes too.
  expect(defaultBody.toastPreferences).toEqual({mentions:false,webinar:true,superstar:true,club:false});
- expect(mocks.from).toHaveBeenCalledTimes(1);
+ expect(mocks.from.mock.calls.filter(([name])=>name==='chat_toast_preferences')).toHaveLength(1);
  expect(table.select).toHaveBeenCalledWith('mentions,webinar,superstar,club');
 
  forgetRecentActivity(id);
@@ -232,4 +233,32 @@ it('upserts valid toastPreferences patches, restricts superstar to accounts with
 
  table.upsert.mockResolvedValueOnce({error:{message:'db error'}});
  expect((await POST(req({kind:'toastPreferences',webinar:false}))).status).toBe(503);
+});
+it('#668: sends the open broadcasts in the account\'s own rooms with the bell, and nothing for any other room',async()=>{
+ const A='20000000-0000-4000-8000-00000000000a',B='20000000-0000-4000-8000-00000000000b';
+ // One is live in LB (this account has it) and one in SS (this account does not: shortscout is false).
+ const broadcasts={select:()=>broadcasts,is:()=>broadcasts,gt:()=>broadcasts,order:()=>broadcasts,limit:()=>broadcasts,abortSignal:()=>Promise.resolve({data:[{notice_id:A,room_slug:'main'},{notice_id:B,room_slug:'shortscout'}],error:null})};
+ mocks.from.mockImplementation((name:string)=>name==='chat_stage_broadcasts'?broadcasts:table);
+ forgetLiveBroadcastsForTests();const body=await (await GET(req())).json();
+ expect(body.live).toEqual([{id:A,room:'main'}]);
+ expect(JSON.stringify(body)).not.toContain(B);
+ // With SS access the same read lists both.
+ forgetRecentActivity(id);mocks.auth.mockResolvedValue({ok:true,user:{id},access:{longboard:true,boardroom:true,shortscout:true,admin:false}});
+ forgetLiveBroadcastsForTests();
+ expect((await (await GET(req())).json()).live).toEqual([{id:A,room:'main'},{id:B,room:'shortscout'}]);
+});
+it('#668: the numbers-only answer (the closed bell, lists=0) carries `live` too',async()=>{
+ const A='20000000-0000-4000-8000-00000000000a';forgetLiveBroadcastsForTests();
+ const broadcasts={select:()=>broadcasts,is:()=>broadcasts,gt:()=>broadcasts,order:()=>broadcasts,limit:()=>broadcasts,abortSignal:()=>Promise.resolve({data:[{notice_id:A,room_slug:'main'}],error:null})};
+ mocks.from.mockImplementation((name:string)=>name==='chat_stage_broadcasts'?broadcasts:table);
+ vi.stubEnv('CHAT_BELL_COUNTERS','all');resetBellCountersForTests();
+ try{
+  const body=await (await GET(new NextRequest('https://example.test/api/chat/activity?why=signal:activity&lists=0'))).json();
+  expect(mocks.rpc).toHaveBeenCalledWith('chat_activity_counts',expect.anything());
+  expect(body.lists).toBe(false);expect(body.live).toEqual([{id:A,room:'main'}]);
+ }finally{vi.unstubAllEnvs();resetBellCountersForTests();}
+});
+it('#668: leaves `live` out, and still answers, when the broadcasts cannot be read',async()=>{
+ forgetLiveBroadcastsForTests();
+ const response=await GET(req());expect(response.status).toBe(200);expect('live' in await response.json()).toBe(false);
 });

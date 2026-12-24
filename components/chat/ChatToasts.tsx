@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, type FocusEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type MouseEvent } from "react";
 import { emptyChatActivity } from "@/lib/chatActivity";
 import { stageOpensInPlace, stageWatchClick, stageWatchLink } from "@/lib/chatStageWindow";
 import {
@@ -33,6 +33,7 @@ import {
 import type { ChatRoom } from "@/lib/publicChat";
 import type { SuperstarResponse } from "@/lib/superstarShorts";
 import { useSharedChatActivity } from "./ChatActivityContext";
+import { GoLiveAlertCard, useGoLiveAlerts } from "./GoLiveAlerts";
 import styles from "./ChatToasts.module.css";
 
 function getBrowserStorage(): SuperstarToastStorageLike | null {
@@ -51,6 +52,11 @@ export type ChatToastsProps = {
   currentDmId: string | null;
   allowedRooms?: readonly ChatRoom[];
   canAccessSuperstar?: boolean;
+  /**
+   * #668: on a computer, a webinar going live is the red Go Live alert (it stays until closed and
+   * goes when the webinar ends) in place of the short "Live now" pop-up. Off on a phone.
+   */
+  goLive?: boolean;
   onOpenMention: (room: ChatRoom, messageId: string) => void;
   onOpenDm: (conversationId: string) => void;
   onOpenStage: (room: ChatRoom, messageId: string) => void;
@@ -151,6 +157,7 @@ export function ChatToasts({
   currentDmId,
   allowedRooms,
   canAccessSuperstar = false,
+  goLive = false,
   onOpenMention,
   onOpenDm,
   onOpenStage,
@@ -171,8 +178,10 @@ export function ChatToasts({
   const lastThroughRef = useRef<{ mentionThrough: number; dmThrough: number } | null>(null);
   const pendingListsTimerRef = useRef<number | null>(null);
 
-  const contextRef = useRef({ currentRoom, currentDmId, allowedRooms });
-  contextRef.current = { currentRoom, currentDmId, allowedRooms };
+  const contextRef = useRef({ currentRoom, currentDmId, allowedRooms, goLive });
+  contextRef.current = { currentRoom, currentDmId, allowedRooms, goLive };
+  const viewingRooms = useMemo(() => (currentRoom ? [currentRoom] : []), [currentRoom]);
+  const liveAlerts = useGoLiveAlerts({ memberId, accountId, on: goLive, viewingRooms, allowedRooms });
 
   const cancelPendingLists = useCallback(() => {
     if (pendingListsTimerRef.current !== null) {
@@ -440,6 +449,9 @@ export function ChatToasts({
       currentRoom: contextRef.current.currentRoom,
       currentDmId: contextRef.current.currentDmId,
       allowedRooms: contextRef.current.allowedRooms,
+      // Only when this answer really listed the live rooms: if it could not (a failed read, an older
+      // server), the red alert cannot show, so the short pop-up is kept.
+      goLiveAlerts: contextRef.current.goLive && Array.isArray(data.live),
     });
     seenRef.current = nextSeen;
     if (incoming.length > 0) {
@@ -520,6 +532,10 @@ export function ChatToasts({
 
   return (
     <div className={styles.container} role="status" aria-live="polite" data-chat-toasts="">
+      {/* #668: Go Live alerts first, and never counted against the three short pop-ups below. */}
+      {liveAlerts.alerts.map((alert) => (
+        <GoLiveAlertCard key={alert.id} alert={alert} onDismiss={liveAlerts.dismiss} onOpen={liveAlerts.open} />
+      ))}
       {toasts.map((toast) => (
         <ToastCard key={toast.id} toast={toast} onDismiss={dismiss} onActivate={activate} />
       ))}

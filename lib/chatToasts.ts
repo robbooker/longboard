@@ -132,6 +132,12 @@ export type ToastDiffContext = {
   currentRoom: ChatRoom | null;
   currentDmId: string | null;
   allowedRooms?: readonly ChatRoom[];
+  /**
+   * #668: true where a webinar going live is shown as the red Go Live alert (a computer, and the
+   * bell's answer listed the live rooms): the short "Live now" pop-up is then left out, so one
+   * webinar never raises two alerts. False when the list is missing, so the pop-up still shows.
+   */
+  goLiveAlerts?: boolean;
 };
 
 export function diffChatToasts(
@@ -173,7 +179,7 @@ export function diffChatToasts(
         const live = item.category !== "reply" ? stageLiveNotice(item.preview) : null;
         if (live) {
           const allowed = !context.allowedRooms || context.allowedRooms.includes(item.room);
-          if (context.preferences.webinar && item.read !== true && item.room !== context.currentRoom && allowed) {
+          if (!context.goLiveAlerts && context.preferences.webinar && item.read !== true && item.room !== context.currentRoom && allowed) {
             const name = live.roomName || roomLabel(item.room);
             toasts.push({
               id: `webinar:${item.id}`,

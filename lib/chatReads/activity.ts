@@ -9,6 +9,7 @@ import {
   chatBellCountersRollout,
   chatBellCountsOnly,
 } from "@/lib/chatBellCounters";
+import { readLiveBroadcasts } from "@/lib/chatGoLiveAlertsServer";
 import { resolveToastPreferences, type ToastPreferences } from "@/lib/chatToasts";
 import { canAccessSuperstarShorts } from "@/lib/superstarShortsAccess";
 import { NextRequest, NextResponse } from "next/server";
@@ -132,6 +133,9 @@ export async function readActivity(req: NextRequest, auth: ChatAuthResult) {
     return json(cached.body);
   const db = createChatAdminClient();
   if (!db) return json({ error: "Notifications unavailable." }, 503);
+  // #668: the open broadcasts in this account's rooms (and no others), for the Go Live alerts.
+  // Read beside the rest; a failure only leaves `live` out.
+  const liveRead = readLiveBroadcasts(db, rooms, !drifting && activityMayUseRecent(req.nextUrl.searchParams), now);
   let body: ChatActivity | null = null,
     roomUnread: Awaited<ReturnType<typeof db.rpc>> | null = null;
   if (counters) {
@@ -181,6 +185,8 @@ export async function readActivity(req: NextRequest, auth: ChatAuthResult) {
     }
     body = boundChatActivity({ ...result.data, ...unread.data, toastPreferences });
   }
+  const live = await liveRead;
+  if (live) body = { ...body, live };
   recent.delete(key);
   if ((forgotten.get(auth.user.id) ?? -Infinity) < now) recent.set(key, { at: now, body });
   if (recent.size > OLD_WINDOW_MAX) recent.delete(recent.keys().next().value!);
