@@ -229,9 +229,18 @@ describe("a whole run, shards working side by side", () => {
     const second = await attempt(loads, { number: 2, shards: [4], store, c });
     expect(sorted(second.ran.map((r) => r.name))).toEqual(had);
     expect(second.ran.every((r) => r.kind === "again")).toBe(true);
+    // The same when the first attempt left no marks at all (every shard on the fixed plan): the one
+    // shard that runs again does its own list and does not take the other shards' tests, though unmarked.
+    const bare = stores(c.sleep);
+    const alone = await attempt(loads, { number: 2, shards: [4], store: bare, c });
+    expect(sorted(alone.ran.map((r) => r.name))).toEqual(sorted(loads[3].tests.map((t) => t.name)));
     // "Re-run all jobs": every shard redoes what it had last, so everything runs again, once.
     const third = await attempt(loads, { number: 3, store, c });
     expect(sorted(third.ran.map((r) => r.name))).toEqual(all);
+    // and with no marks from before, all shards running again share the work as in a first attempt
+    const fresh = await attempt(loads, { number: 3, store: bare, c, speed: (s) => (s === 2 ? 3 : 1) });
+    expect(sorted([...counts(fresh.ran).keys()])).toEqual(all);
+    expect(fresh.ran.filter((r) => r.kind === "take").length).toBeGreaterThan(0);
   });
 });
 

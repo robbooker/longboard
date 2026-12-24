@@ -35,8 +35,11 @@
 //
 // Run again from the GitHub page ("Re-run failed jobs"): a shard that runs again does what it marked
 // last time (its results from last time are replaced by the new ones, so each of those tests has to
-// pass again), plus anything still unmarked. Marks of shards that are not running again stand: their
-// results stand too.
+// pass again), plus anything of its own still unmarked. Marks of shards that are not running again
+// stand: their results stand too. In a later attempt a shard takes tests only from shards that are
+// running in that attempt too (they have left their marker in it): an unmarked test of a shard that is
+// not running again was run by that shard, off the record (the fixed plan), or its mark is gone, and
+// taking it would have one shard redo the run.
 
 /** Artifact names may not hold ':' (a variant's name does). */
 export const artifactSafe = name => name.replace(':', '--');
@@ -64,19 +67,27 @@ const byLongest = (a, b) => b.weight - a.weight || a.name.localeCompare(b.name);
 /**
  * The run's artifact list (browser-artifacts.mjs `list()`: [{ name, job, id }]) as marks.
  * `names`: the planned tests. Marks for anything else are not ours and are left out.
- * Answers { shardOf: job -> shard number, claims: test -> [{ job, id, attempt, shard }] }.
+ * Answers { shardOf: job -> shard number, claims: test -> [{ job, id, attempt, shard }],
+ * started: attempt -> the shard numbers that left their marker in it }.
  */
 export function readBoard(artifacts, names) {
   const testOf = new Map(names.map(n => [artifactSafe(n), n]));
   const shardOf = new Map(), claims = new Map();
-  for (const a of artifacts) { const m = /^shard-a\d+-s(\d+)$/.exec(a.name); if (m && a.job) shardOf.set(a.job, Number(m[1])); }
+  const started = new Map();
+  for (const a of artifacts) {
+    const m = /^shard-a(\d+)-s(\d+)$/.exec(a.name);
+    if (!m || !a.job) continue;
+    shardOf.set(a.job, Number(m[2]));
+    if (!started.has(Number(m[1]))) started.set(Number(m[1]), new Set());
+    started.get(Number(m[1])).add(Number(m[2]));
+  }
   for (const a of artifacts) {
     const m = /^claim-a(\d+)-(.+)$/.exec(a.name), test = m && testOf.get(m[2]);
     if (!test || !a.job || !Number.isFinite(a.id)) continue;
     if (!claims.has(test)) claims.set(test, []);
     claims.get(test).push({ job: a.job, id: a.id, attempt: Number(m[1]), shard: shardOf.get(a.job) ?? null });
   }
-  return { shardOf, claims };
+  return { shardOf, claims, started };
 }
 
 /**
@@ -102,7 +113,8 @@ export const ownersOf = loads => new Map(loads.flatMap((l, i) => l.tests.map(t =
  * The next test for this shard, or null when there is nothing left for it.
  *   'again': it had the test in an earlier attempt of this run, and is running again
  *   'own':   its own, not marked by anyone
- *   'take':  another shard's, not marked by anyone (only when it has nothing of the first two kinds)
+ *   'take':  another shard's, not marked by anyone (only when it has nothing of the first two kinds;
+ *            after the first attempt, only from a shard that is running in this attempt too)
  * `done`: the tests this job has already run or given way on.
  * `pace`: 'fast' (before anything else, a long test of another shard that nobody has marked), 'slow'
  * (its own long tests last), or left out.
@@ -112,7 +124,9 @@ export function nextPick({ board, loads, shard, attempt, done, pace = /** @type 
   for (const t of loads.flatMap(l => l.tests)) {
     if (done.has(t.name)) continue;
     const has = holder(board, t.name, owners.get(t.name));
-    if (!has) (owners.get(t.name) === shard ? mine : free).push({ ...t, kind: owners.get(t.name) === shard ? 'own' : 'take' });
+    const owner = owners.get(t.name);
+    if (!has && owner === shard) mine.push({ ...t, kind: 'own' });
+    else if (!has) { if (attempt === 1 || board.started.get(attempt)?.has(owner)) free.push({ ...t, kind: 'take' }); }
     else if (has.attempt < attempt && has.shard === shard) mine.push({ ...t, kind: 'again' });
   }
   const long = pace ? longTests(loads) : new Set();

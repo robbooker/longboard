@@ -28,9 +28,10 @@ export function oneFileZip(name, text) {
  * `create(name, text)` answers 'made', 'taken' (the name exists already: someone else has it) or throws
  * (the service could not be asked: the caller decides what that means). `list()` answers
  * [{ name, job, id, createdAt }] for the whole run, earlier attempts included. Null when the job has
- * no credentials.
+ * no credentials. `days`: how long a mark is kept; as long as the shards' results (the workflow's
+ * retention-days), since a job run again reads the marks of the attempt before.
  */
-export function artifactStore({ token = process.env.ACTIONS_RUNTIME_TOKEN, url = process.env.ACTIONS_RESULTS_URL, days = 1, timeout = 15000, fetch: f = fetch } = {}) {
+export function artifactStore({ token = process.env.ACTIONS_RUNTIME_TOKEN, url = process.env.ACTIONS_RESULTS_URL, days = 7, timeout = 15000, fetch: f = fetch } = {}) {
   const ids = token && url ? backendIds(token) : null;
   if (!ids) return null;
   const who = { workflow_run_backend_id: ids.run, workflow_job_run_backend_id: ids.job };
