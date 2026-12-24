@@ -40,11 +40,10 @@ async function openList(p,view){
   const back=await p.$('button[aria-label="Back to all chats"]');if(back&&await back.evaluate(e=>e.checkVisibility()))await back.click();
  }else await p.goto(`${base}/chat?room=social`);
  await visible(p,navLink);
- // The Calendar of Events row is drawn only once the page list has loaded (GET /api/chat/pages, asked for by the
- // browser after the room list is up). Wait for it, not for a fixed time: on a slow runner it came after the pause
- // and the list was read without it. If it never comes, the checks below say so.
- await p.waitForFunction(()=>{const nav=[...document.querySelectorAll('#chat-room-navigation')].find(e=>e.checkVisibility());return !!nav&&[...nav.querySelectorAll('a')].some(a=>a.checkVisibility()&&a.textContent.trim()==='Calendar of Events');},{timeout:30000}).catch(()=>{});
- await pause(800);
+ // The Calendar of Events row comes with the member's pages, which the chat reads after the list is
+ // drawn (useChatPages). Wait for that read to land (the Pages heading is drawn only then), not for a
+ // fixed time: on a slow machine the answer came after the old 800 ms pause and the row was not there yet.
+ await visible(p,'#chat-room-navigation div[data-sidebar-group="pages"]');
 }
 async function checkList(p,view,pinned){
  await openList(p,view);

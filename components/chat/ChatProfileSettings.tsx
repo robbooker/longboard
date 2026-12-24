@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useId, useRef, useState, type ComponentType, type FormEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType, type FormEvent } from "react";
 import type { ChatMember } from "@/lib/chatDirectMessages";
 import { chatName, CHAT_NAME_HELP } from "@/lib/chatDisplayName";
 import { newerChatMember, validChatMember } from "@/lib/chatMemberName";
@@ -113,6 +113,15 @@ export default function ChatProfileSettings({
   // #420: "Themes and colours" in the chat menu lands on the Look section, not the top; and again
   // once the picture and the swatches (each loaded when the dialog opens) have taken their room.
   useEffect(() => {
+    // On opening (after showModal above, so the dialog is on screen to be scrolled).
+    if (!open) return;
+    if (startAt.current === "look") look.current?.scrollIntoView({ block: "start" });
+    else if (startAt.current === "location") locationSection.current?.scrollIntoView({ block: "start" });
+  }, [open]);
+  // When a part lands, in the same step (a layout effect): with a plain effect the swatches sat a
+  // part's height lower (about 300px for Location and time) until the effect ran, and a click made
+  // just then landed on another swatch or on the Time zone list.
+  useLayoutEffect(() => {
     if (!open) return;
     if (startAt.current === "look") look.current?.scrollIntoView({ block: "start" });
     else if (startAt.current === "location") locationSection.current?.scrollIntoView({ block: "start" });
