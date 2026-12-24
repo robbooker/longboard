@@ -3,7 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { easternDay, type GainersTableDbRow } from "@/lib/chatGainersFacts";
-import { gainersSnapshots, type GainersSnapshot } from "@/lib/chatGainersQuotes";
+import { gainersSnapshots, type GainersSnapshot } from "@/lib/marketQuotes";
 import { loadShortSellingReports } from "@/lib/shortSellingNews/load";
 import { readDeskSnapshot } from "@/lib/tradingDeskStore";
 import { loadAllWebinarSchedule } from "@/lib/webinarCalendar/load";

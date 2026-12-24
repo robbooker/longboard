@@ -4,7 +4,7 @@ import { canAccessChatRoom, type ChatEntitlements } from "@/lib/chatAccess";
 import { clientIpFromHeaders } from "@/lib/clientIp";
 import { accessHasEntitlement, memberKeys } from "@/lib/memberAccess";
 import { JOIN_DOORS, doorHasEntitlement, type JoinDoorKey } from "@/lib/members/doors";
-import { memberReplyTo } from "@/lib/members/replyTo";
+import { memberReplyTo } from "@/lib/mail/replyTo";
 
 /** Whether an already-signed-in browser already has access to this door's destination. */
 export function doorHasSessionAccess(door: JoinDoorKey, access: ChatEntitlements): boolean {

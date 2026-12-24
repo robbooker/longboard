@@ -77,10 +77,10 @@ vi.mock("@/lib/chatAuth", () => ({ requireChatUser: async () => auth }));
 // #433: and yesterday's close from that same snapshot (PREV has the tickers Polygon answered for).
 const PREV: Record<string, number> = { FOSL: 8.06, BMGL: 5.4, ALGS: 3.95, FADE: 10, BOTH: 5.4 };
 const gainersSnapshots = vi.fn(async (tickers: string[]) => new Map(tickers.map((t) => [t, { quote: t === "DONE" ? { price: 2.5, changePct: 52.3, volume: 1_200_000 } : null, prevClose: PREV[t] ?? null }])));
-vi.mock("@/lib/chatGainersQuotes", () => ({ gainersSnapshots: (tickers: string[]) => gainersSnapshots(tickers) }));
+vi.mock("@/lib/marketQuotes", () => ({ gainersSnapshots: (tickers: string[]) => gainersSnapshots(tickers) }));
 // #442: shares outstanding from Polygon's ticker details, never the real Polygon here.
 const gainersShares = vi.fn(async (tickers: string[]) => new Map(tickers.map((t) => [t, t === "DONE" ? 4_960_000 : null])));
-vi.mock("@/lib/chatGainersShares", () => ({ gainersShares: (tickers: string[]) => gainersShares(tickers) }));
+vi.mock("@/lib/marketShares", () => ({ gainersShares: (tickers: string[]) => gainersShares(tickers) }));
 // #458: Short Check's overseas answer, never the real feed here: DONE operates overseas.
 const DONE_NEXUS = { countries: ["Taiwan"], reason: "Filings tie operations to Taiwan.", evidenceUrl: "https://www.sec.gov/x", asOf: "2026-11-10" };
 const gainersNexus = vi.fn(async (tickers: string[]) => new Map(tickers.filter((t) => t === "DONE").map((t) => [t, DONE_NEXUS])));

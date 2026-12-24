@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { isMondayReminderSendingOn, runMondayReminders } from "@/lib/club/mondayReminders";
 import { mondayAdminUrl, supabaseMondayLinkMaker, supabaseMondayNotifier, supabaseMondayStore } from "@/lib/club/mondayReminderStore";
-import { resendMailer } from "@/lib/members/welcome";
+import { resendMailer } from "@/lib/mail/mailer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

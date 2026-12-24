@@ -1,4 +1,4 @@
-import { memberReplyTo } from "@/lib/members/replyTo";
+import { memberReplyTo } from "@/lib/mail/replyTo";
 import type { MemberDispute, MemberPurchase } from "@/lib/members/types";
 import type { Mail, Mailer } from "@/lib/members/welcome";
 

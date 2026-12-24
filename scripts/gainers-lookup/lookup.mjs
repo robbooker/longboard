@@ -70,7 +70,7 @@ import { createIbReader, ibPosts, ibRowsFor, ibUnsent } from "./ib.mjs";
 import { DT_NEWS_EXPRESSION, dtNewsSettled, factsPayload, newsPayload, parseDilutionTracker, parseDtNews } from "./parse.mjs";
 import { API_GAP_MS, BORROW_MIN_GAP_MS, LOOKUP_TRIES, RETRY_FIRST_MS, TICKER, borrowBody, borrowDue, borrowRound, describe, easternDay, log, marketHours, tickersOf } from "./rounds.mjs";
 import { createTradeZeroClient } from "./tradezero.mjs";
-import { readTradeZeroEnv } from "./tz-env.mjs";
+import { readTradeZeroEnv } from "../lib/tz-env.mjs";
 
 const HOME = homedir();
 const CHAT_URL = (process.env.GAINERS_LOOKUP_CHAT_URL || "https://chat.robbooker.com").replace(/\/$/, "");
@@ -259,7 +259,7 @@ export function createBorrowDay({ file = BORROW_STATE_FILE, now = Date.now } = {
   };
 }
 
-// #469: readTradeZeroEnv lives in tz-env.mjs so the Trading Desk feed can share it without loading
+// #469: readTradeZeroEnv lives in scripts/lib/tz-env.mjs so the Trading Desk feed can share it without loading
 // the borrow client; it is re-exported here for the tests and anything else that imported it from here.
 // #664: the rules the server job shares (the New York clock, the borrow round) live in rounds.mjs and
 // are re-exported here for the tests and anything else that imported them from here.
