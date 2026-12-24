@@ -16,7 +16,36 @@ try{
  // The list's top bar is drawn as the page hydrates and moves every row down: wait for it before aiming a tap.
  const listShows=async()=>{await shows(nav);await page.waitForSelector(`${nav} h1`);await page.waitForFunction(r=>document.querySelector(r).inert,{},room);};
  const conversationShows=async()=>{await shows(room);await page.waitForFunction(n=>document.querySelector(n).inert&&getComputedStyle(document.querySelector(n)).visibility==='hidden',{},nav);};
- const tap=async selector=>{await page.waitForSelector(selector,{visible:true});await page.tap(selector);};
+ // #666: after the swipe back, the tap on the Direct messages heading sometimes left it folded (the wait
+ // for Bob then ran out). That heading is at the foot of the list: it is the one tap here that has to
+ // scroll the list a long way first, and page.tap scrolled, took the middle of the button and touched
+ // at once. Measured: when the list moves by 30 px while the finger is down, the click goes to what is
+ // under the finger by then and the heading stays as it was; when it moves between the aim and the
+ // touch, the finger comes down beside the heading (the same wait runs out).
+ // So: scroll, wait until the target has stood still for two frames, then touch. The page says what
+ // the finger came down on: on something else, the finger is lifted without a tap and aimed again, as
+ // a person looks before pressing. And the tap must bring its click to the target, or the test stops
+ // here and says where the click went (a tap that lands and does nothing is a fault to look at, and
+ // this says which one, where the old helper left a 30-second wait and no clue).
+ const tap=async selector=>{
+  await page.waitForSelector(selector,{visible:true});const target=await page.$(selector),touch=await page.createCDPSession();
+  try{
+   for(let tries=0;;tries++){
+    await target.scrollIntoView();
+    await target.evaluate(async e=>{const at=()=>{const r=e.getBoundingClientRect();return `${r.x},${r.y},${r.width},${r.height}`;};for(let last='',i=0;i<120;i++){const now=at();if(now===last)return;last=now;await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);}throw Error('the tap target kept moving');});
+    const {x,y}=await target.clickablePoint();
+    await target.evaluate(e=>{const seen=window.phoneNavTap={landed:null,clicked:null,top:e.getBoundingClientRect().top};addEventListener('touchstart',event=>{seen.landed=e.contains(event.target)||String(event.target.outerHTML).slice(0,160);},{capture:true,once:true,passive:true});addEventListener('click',event=>{seen.clicked=e.contains(event.target)||`${String(event.target.outerHTML).slice(0,160)} (the target moved ${Math.round(e.getBoundingClientRect().top-seen.top)} px while the finger was down)`;},{capture:true,once:true});});
+    await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+    const landed=await page.evaluate(async()=>{for(let i=0;window.phoneNavTap.landed===null&&i<60;i++)await new Promise(requestAnimationFrame);return window.phoneNavTap.landed;});
+    if(landed===true)break;
+    await touch.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});console.log(`tap on ${selector} came down on ${landed}; aiming again`);
+    assert.ok(tries<5,`the tap on ${selector} kept coming down on something else: ${landed}`);
+   }
+   await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+   const clicked=await page.evaluate(async()=>{for(let i=0;window.phoneNavTap.clicked===null&&i<120;i++)await new Promise(requestAnimationFrame);return window.phoneNavTap.clicked;});
+   assert.equal(clicked,true,`the tap came down on ${selector} and its click went to: ${clicked??'nothing (no click at all)'}`);
+  }finally{await touch.detach().catch(()=>{});}
+ };
  const reactReady=s=>page.waitForFunction(s=>{const e=document.querySelector(s);return e&&Object.keys(e).some(k=>k.startsWith('__reactProps'));},{},s);
 
  await page.goto(`${base}/login?next=%2Fchat`);await page.waitForSelector('#li-email');await page.reload({waitUntil:'networkidle0'});

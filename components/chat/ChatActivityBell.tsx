@@ -202,7 +202,7 @@ function Bell({
             setUpdatesOpen(updates > 0);
             setFilter("all");
             // #498: the closed bell checks Product updates once a minute; opening it checks now.
-            void inbox?.load();
+            inbox?.check();
           }
           setOpen(!open);
         }}
