@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { TESTS } from "../../scripts/tests/browser-manifest.mjs";
 import { checkOnly, chooseTests, fullName, portsIn, runsOnMain, shardLoads } from "../../scripts/tests/browser-plan.mjs";
+import { CASES as SWITCH_CASES, PARTS as SWITCH_PARTS, WIDTHS as SWITCH_WIDTHS } from "../../scripts/tests/chat-room-switch-fast-cases.mjs";
 
 // #666: which chat browser tests run for an event, and on which shard (scripts/tests/browser-plan.mjs),
 // on the real manifest. Nothing is started: these are the lists run-browser-tests.mjs would make.
@@ -109,5 +110,31 @@ describe("the ports --offset shifts", () => {
   it("the pop-up alerts fixture's own database port is one of them", () => {
     const fixture = readFileSync(new URL("../../scripts/tests/chat-toasts-fixture.mjs", import.meta.url), "utf8");
     expect(portsIn(fixture).has("54466")).toBe(true);
+  });
+});
+
+// chat-room-switch-fast runs in parts (scripts/tests/chat-room-switch-fast-cases.mjs), each part at each
+// width its own manifest entry. A part with no entry would leave its cases unrun without anything failing.
+describe("the parts of chat-room-switch-fast", () => {
+  const parts = SWITCH_PARTS as Record<string, string[]>;
+  const widths = SWITCH_WIDTHS as Record<string, number>;
+  const claimed = (manifest as (Entry & { args?: string[] })[]).filter((t) => t.name === "chat-room-switch-fast" && !t.retired);
+
+  it("every case is in exactly one part", () => {
+    const all = Object.values(parts).flat();
+    expect(all.length).toBeGreaterThanOrEqual(14);
+    expect(new Set(all).size).toBe(all.length);
+    expect([...(SWITCH_CASES as string[])].sort()).toEqual([...all].sort());
+    for (const cases of Object.values(parts)) expect(cases.length).toBeGreaterThan(0);
+  });
+
+  it("every part at every width is run by exactly one manifest entry, on the default time limit", () => {
+    const wanted = Object.values(widths).flatMap((width) => Object.keys(parts).map((part) => `--width=${width} --part=${part}`));
+    expect(claimed.map((t) => (t.args ?? []).join(" ")).sort()).toEqual(wanted.sort());
+    expect(new Set(claimed.map((t) => t.variant)).size).toBe(claimed.length);
+    for (const t of claimed) expect((t as { timeout?: number }).timeout).toBeUndefined();
+    // All of them run on a pull request.
+    const planned = names(chooseTests(entries, { event: "pull_request" }).runnable);
+    for (const t of claimed) expect(planned).toContain(fullName(t));
   });
 });

@@ -11,16 +11,38 @@ export type RoomOpening = {
 export type ThreadOpening = { messageId: string | null; readThrough: number; latestThrough: number };
 export type RoomOpeningResult<T> = { ok: true; body: T } | { ok: false; status: 404 | 503; error: string };
 
+type RoomReadMarker = { data: { through_seq: number } | null; error: unknown };
+/**
+ * How far this account has read the room. Async so the read starts at once (Supabase builders are
+ * lazy until awaited): it needs only the account, so a caller that still has the member to look
+ * up can start it meanwhile and hand it to `readRoomOpening`.
+ */
+export async function readRoomReadMarker(
+  db: SupabaseClient,
+  accountId: string,
+  room: ChatRoom,
+): Promise<RoomReadMarker> {
+  return await db
+    .from("chat_room_reads")
+    .select("through_seq")
+    .eq("account_id", accountId)
+    .eq("room_slug", room)
+    .maybeSingle();
+}
+
 /**
  * Where a member should land in a room (or one thread): the oldest incoming unread,
  * mapped to its visible root. Callers must already have authorized the room and
- * resolved the member from the authenticated account.
+ * resolved the member from the authenticated account. `marker`: the read marker, when the caller
+ * already started reading it (`readRoomReadMarker` for the same account and room).
  */
 export async function readRoomOpening(
   db: SupabaseClient,
   accountId: string,
   memberId: string,
   room: ChatRoom,
+  thread?: undefined,
+  marker?: PromiseLike<RoomReadMarker>,
 ): Promise<RoomOpeningResult<RoomOpening>>;
 export async function readRoomOpening(
   db: SupabaseClient,
@@ -28,6 +50,7 @@ export async function readRoomOpening(
   memberId: string,
   room: ChatRoom,
   thread: string,
+  marker?: PromiseLike<RoomReadMarker>,
 ): Promise<RoomOpeningResult<ThreadOpening>>;
 export async function readRoomOpening(
   db: SupabaseClient,
@@ -35,13 +58,9 @@ export async function readRoomOpening(
   memberId: string,
   room: ChatRoom,
   thread?: string,
+  marker?: PromiseLike<RoomReadMarker>,
 ): Promise<RoomOpeningResult<RoomOpening | ThreadOpening>> {
-  const read = await db
-    .from("chat_room_reads")
-    .select("through_seq")
-    .eq("account_id", accountId)
-    .eq("room_slug", room)
-    .maybeSingle();
+  const read = await (marker ?? readRoomReadMarker(db, accountId, room));
   if (read.error) throw read.error;
   const eligible = () =>
     db

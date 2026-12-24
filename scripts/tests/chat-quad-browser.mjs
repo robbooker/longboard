@@ -17,6 +17,9 @@ let availableRooms=rooms,availableDms=conversations;
 const messages=Object.fromEntries(rooms.map(room=>[room,[{id:randomUUID(),room_slug:room,member_id:conversations[0].otherId,guest_id:null,author_label:'Bob',body:`Welcome to ${room}`,created_at:new Date().toISOString(),unread_seq:1}]]));
 const dms=Object.fromEntries(conversations.map(c=>[c.id,[{id:randomUUID(),seq:1,sender_id:c.otherId,body:`Hello from ${c.otherName}`,created_at:new Date().toISOString()}]]));
 const writes=[],paths=[];let blockedSend;
+// SWITCH-FAST: set for the last check: Gainers then opens at an unread reply, and the opening answer
+// carries the landing page and its reply counts (lib/chatRoomSwitch.ts).
+let replyLanding=null;
 const activity={mentions:[],dms:[],mentionCount:0,dmCount:0,mentionThrough:0,dmThrough:0,roomCounts:{},roomThrough:{},roomMessageCounts:{main:1,shortscout:1},roomMessageThrough:{main:1,shortscout:1}};
 await build({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import QuadChat from './components/chat/QuadChat';import PublicChat from './components/chat/PublicChat';const params=new URLSearchParams(location.search);const room=params.get('room')||'main';const Shell=params.has('single')||location.pathname==='/chat'?PublicChat:QuadChat;createRoot(document.getElementById('root')).render(<Shell accountId="test-account" bootstrap={${JSON.stringify({accountId:'test-account',room:'main',member,roomState,messages:[],reactions:[],counts:{},featureChannel:false})}} allowedRooms={${JSON.stringify(rooms)}} serverSession={false} room={room} popout={params.has('popout')} fontVariableClass="" appVersion="test"/>);`,resolveDir:root,loader:'tsx'},bundle:true,platform:'browser',jsx:'automatic',outfile:join(dir,'bundle.js'),define:{'process.env.NODE_ENV':'"development"','process.env':'{}'},plugins:[{name:'test-platform',setup(b){
  b.onResolve({filter:/^(next\/(link|image|dynamic|navigation)|@\/lib\/supabase\/client)$/},a=>({path:a.path,namespace:'mock'}));
@@ -25,8 +28,18 @@ await build({stdin:{contents:`import React from 'react';import {createRoot} from
 function read(path){paths.push(path);const u=new URL(path,'http://localhost');const room=u.searchParams.get('room')||'main';
  if(u.pathname==='/api/chat/quad-options')return {accountId:'test-account',rooms:availableRooms,conversations:availableDms};
  if(u.pathname==='/api/chat/history')return {messages:messages[room]||[],reactions:[],hasMore:false};
+ if(replyLanding&&room==='gainers'){const {parent,reply}=replyLanding,counts={counts:{[parent.id]:1},threads:{[parent.id]:{last:reply.created_at,people:[{key:reply.member_id,name:'Bob',member:reply.member_id}]}}};
+  if(u.pathname==='/api/chat/thread-counts')return counts;
+  if(u.pathname==='/api/chat/thread')return {parent,replies:[reply],hasMore:false,hasNewer:false};
+  if(u.pathname==='/api/chat/opening'){
+   if(u.searchParams.get('thread'))return {messageId:reply.id,unreadMessageId:reply.id,parentId:null,readThrough:reply.unread_seq,latestThrough:reply.unread_seq};
+   const spot={messageId:parent.id,unreadMessageId:reply.id,parentId:parent.id,readThrough:reply.unread_seq,latestThrough:reply.unread_seq};
+   return u.searchParams.get('page')==='1'?{...spot,combined:true,page:{messages:messages.gainers,reactions:[],hasMore:false,hasNewer:false,range:`${messages.gainers[0].unread_seq},${messages.gainers.at(-1).unread_seq}`},replies:counts}:spot;
+  }
+ }
  if(u.pathname==='/api/chat/thread-counts')return {counts:{}};
- if(u.pathname==='/api/chat/opening')return {messageId:null,readThrough:0};
+ // As the server answers a room's opening that asks for its page (lib/chatRoomSwitch.ts): nothing unread, so no page.
+ if(u.pathname==='/api/chat/opening')return u.searchParams.get('page')==='1'&&!u.searchParams.get('thread')?{messageId:null,readThrough:0,combined:true}:{messageId:null,readThrough:0};
  if(u.pathname==='/api/chat/thread')return {parent:messages[room][0],replies:[],hasMore:false};
  if(u.pathname==='/api/chat/inbox'){const id=u.searchParams.get('conversation');return id?{messages:dms[id]||[],hasMore:false}:{conversations:availableDms};}
  if(u.pathname==='/api/chat/activity')return activity;
@@ -96,4 +109,21 @@ try{
  await p.evaluate(async selector=>{const canvas=document.createElement('canvas');canvas.width=2;canvas.height=2;const blob=await new Promise(r=>canvas.toBlob(r));const data=new DataTransfer();data.items.add(new File([blob],'quad.png',{type:'image/png'}));const input=document.querySelector(selector);input.files=data.files;input.dispatchEvent(new Event('change',{bubbles:true}));},`${pane(0)} input[type=file]`);
  await p.waitForSelector(`${pane(0)} [aria-label="Remove quad.png"]`);await p.select(`${pane(0)} select`,'');assert.equal(await p.$eval(`${pane(0)} select`,e=>e.value),'room:main');await p.click(`${pane(0)} [aria-label="Remove quad.png"]`);
  assert.equal(await p.evaluate(()=>window.testChannels.filter(n=>n.startsWith('chat-updates-')).length),1);await p.goto(base+'/chat/quad?single');await p.waitForSelector('button[aria-label="Chat settings"]');await p.click('button[aria-label="Chat settings"]');await p.waitForSelector('a[href="/chat/quad"]');await p.keyboard.press('Escape');await p.waitForSelector('textarea[aria-label="Message LB"]');await p.type('textarea[aria-label="Message LB"]','Single view regression');await p.$eval('textarea[aria-label="Message LB"]',e=>e.form.requestSubmit());await p.waitForFunction(()=>[...document.querySelectorAll('article')].some(e=>e.textContent.includes('Single view regression')));assert.deepEqual(errors,[]);console.log('Quad actual-component browser checks passed: isolated sends, pane threads, layouts, drafts, pending sends, revoked choices.');
+
+ // SWITCH-FAST: a Quad pane whose room has an unread reply opens straight into that conversation
+ // (#500), from the one opening answer: no second request for the page around the landing message.
+ {
+  const q=await browser.newPage(),quadErrors=[];q.on('pageerror',e=>quadErrors.push(e.message));
+  await q.setViewport({width:1440,height:1000});await q.evaluateOnNewDocument(()=>localStorage.clear());
+  const parent=messages.gainers[0];
+  replyLanding={parent,reply:{id:randomUUID(),room_slug:'gainers',member_id:conversations[0].otherId,guest_id:null,author_label:'Bob',body:'Unread quad reply',reply_to_id:parent.id,created_at:new Date().toISOString(),unread_seq:50}};
+  await q.goto(base+'/chat/quad');await q.waitForSelector('select');
+  const from=paths.length;
+  await q.focus(`${pane(1)} select`);await q.select(`${pane(1)} select`,"room:gainers");
+  await q.waitForFunction(s=>document.querySelector(`${s} aside[aria-label="Comment replies"]`)?.textContent.includes('Unread quad reply'),{},pane(1));
+  const asked=paths.slice(from).filter(path=>path.includes('room=gainers'));
+  assert.ok(asked.some(path=>path.startsWith('/api/chat/opening?')&&path.includes('page=1')&&!path.includes('thread=')),'the pane asked for its landing spot and page together');
+  assert.equal(asked.filter(path=>path.startsWith('/api/chat/history?')&&path.includes('around=')).length,0,'no second request for the page around the landing message');
+  assert.deepEqual(quadErrors,[]);await q.close();replyLanding=null;
+ }
 }catch(e){console.error(e);throw e;}finally{blockedSend?.();server.closeAllConnections();await browser?.close();await new Promise(r=>server.close(r));await rm(dir,{recursive:true,force:true});}

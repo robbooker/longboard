@@ -1,6 +1,7 @@
 "use client";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
+  parseReplyThreads,
   readReplyThreads,
   replyCountIds,
   shareReplyThreads,
@@ -157,11 +158,43 @@ export function useReplyThreads(
       window.removeEventListener("chat-room-event", row);
     };
   }, [room, requested, key, view, visit, updates]);
+  // SWITCH-FAST: the room's opening answer carries the reply counts of the page it lands on
+  // (lib/chatRoomSwitch.ts): what this hook's own read for those messages is about to return.
+  // They are taken in with the page, so its rows are drawn at their full height at once. `answer`
+  // is /api/chat/thread-counts' answer for `ids`; anything else is ignored (the hook's read follows).
+  const visitNow = useRef(visit);
+  visitNow.current = visit;
+  const seed = useCallback((ids: string[], answer: unknown) => {
+    let read: ReturnType<typeof parseReplyThreads>;
+    try {
+      read = parseReplyThreads(ids, answer);
+    } catch {
+      return;
+    }
+    setSnapshot((previous) => {
+      const same = previous.visit === visitNow.current;
+      const counts = { ...(same ? previous.counts : {}) },
+        threads = { ...(same ? previous.threads : {}) };
+      for (const id of ids) {
+        // As a full read: a message the answer leaves out has no count, one without replies no summary.
+        delete counts[id];
+        delete threads[id];
+        if (read.counts[id] !== undefined) counts[id] = read.counts[id];
+        if (read.threads[id]) threads[id] = read.threads[id];
+      }
+      return {
+        key: previous.key,
+        visit: visitNow.current,
+        counts,
+        threads: shareReplyThreads(same ? previous.threads : NO_THREADS, threads),
+      };
+    });
+  }, []);
   // Hide a previous account, member, room or thread immediately, before effect cleanup. When only
   // the list of messages changed (one arrived, or older ones were loaded), the messages still listed
   // keep the counts they had until the read for the new list lands: blanking them took every reply
   // link off the room for the length of that read and moved the messages under the reader twice.
-  return useMemo(() => {
+  const shown = useMemo(() => {
     if (snapshot.key === key) return snapshot;
     if (snapshot.visit !== visit) return { key, visit, counts: {} as ReplyCounts, threads: NO_THREADS };
     const kept = requested.split(",").filter((id) => snapshot.counts[id] !== undefined);
@@ -174,4 +207,5 @@ export function useReplyThreads(
       ) as ReplyThreads,
     };
   }, [snapshot, key, visit, requested]);
+  return useMemo(() => ({ ...shown, seed }), [shown, seed]);
 }
