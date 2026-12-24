@@ -403,7 +403,7 @@ describe("confirmation email and replies after the premiere (Liz, 12-16)", () =>
   });
 
   it("MEMBERS_REPLY_TO is used only when it is one plain address", async () => {
-    const { memberReplyTo } = await import("@/lib/members/replyTo");
+    const { memberReplyTo } = await import("@/lib/mail/replyTo");
     vi.stubEnv("MEMBERS_REPLY_TO", "");
     expect(memberReplyTo()).toBe("support@robbooker.com");
     vi.stubEnv("MEMBERS_REPLY_TO", " help@example.test ");

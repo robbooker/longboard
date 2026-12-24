@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeEmail } from "@/lib/memberAccess";
 import { buildWebinarCalendarLinks, type WebinarCalendarLinks } from "@/lib/webinar/calendarLinks";
-import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/members/welcome";
+import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/mail/mailer";
 import { defaultWebinarRateLimiter, type WebinarRateLimiter } from "@/lib/webinar/rateLimit";
 import {
   BRIEFING_ENDED_MESSAGE,
