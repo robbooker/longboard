@@ -3,7 +3,11 @@
   right: max(20px, env(safe-area-inset-right));
   /* Top right, under the header: never over the message box. */
   top: calc(max(20px, env(safe-area-inset-top)) + 84px);
-  z-index: 84;
+  /* Above a phone's two screens (the list 85 and the open conversation 86, PublicChat.module.css
+     UI-PHONE-NAV) and the full-screen room menu of a narrow window (85): at 84 a phone drew every
+     pop-up behind them. Still under what a member has opened on purpose: replies and the reaction
+     picker (90), the phone sheets and Booker Bot (95, 96), the update banners (100). */
+  z-index: 87;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -111,6 +115,24 @@
     right: 12px;
     top: calc(max(12px, env(safe-area-inset-top)) + 64px);
     width: auto;
+  }
+}
+
+/* A finger: the X and the pop-up's body are each at least 44px. */
+@media (pointer: coarse) {
+  .close {
+    width: 44px;
+    height: 44px;
+    align-self: center;
+  }
+
+  .body {
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .toast {
+    padding-right: 4px;
   }
 }
 
