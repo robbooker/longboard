@@ -42,6 +42,7 @@ export function useRoomHistory({
   setAccessDenied,
   setHistoryPage,
   onServerTruth,
+  newestPageRead,
 }: {
   updates: NonNullable<ReturnType<typeof useChatUpdates>>;
   room: ChatRoom;
@@ -63,8 +64,17 @@ export function useRoomHistory({
   setLoading: Setter<boolean>;
   setAccessDenied: Setter<boolean>;
   setHistoryPage: Setter<{ hasMore: boolean; hasNewer: boolean }>;
-  /** The list now holds the server's copy (replacing anything drawn from the device). */
-  onServerTruth?: () => void;
+  /**
+   * The list now holds the server's copy (replacing anything drawn from the device). `newestPage`:
+   * the rows of that answer when it was the room's newest page, read with no window and no kept
+   * message; null for any other read.
+   */
+  onServerTruth?: (newestPage: PublicChatMessage[] | null) => void;
+  /**
+   * Set while a read of the room's newest page (no window, no kept message) is out; it settles,
+   * never rejects, once that read has been applied, dropped or has failed, after onServerTruth.
+   */
+  newestPageRead?: RefObject<Promise<void> | null>;
 }) {
   useEffect(() => {
     if (inlineDm) return;
@@ -79,10 +89,20 @@ export function useRoomHistory({
         return;
       }
       serverRendered.current = false;
+      let settled: (() => void) | undefined;
       try {
         const version = messageVersion.current;
         const requestedAnchor = openingAnchor.current,
           requestedWindow = historyWindow.current;
+        if (newestPageRead && !requestedWindow && !requestedAnchor) {
+          const read = new Promise<void>((done) => {
+            settled = () => {
+              if (newestPageRead.current === read) newestPageRead.current = null;
+              done();
+            };
+          });
+          newestPageRead.current = read;
+        }
         const response = await updates.read(
           `/api/chat/history?room=${room}&${knownMessageIds.current}${requestedWindow ? `&range=${requestedWindow}` : requestedAnchor ? `&anchor=${requestedAnchor}` : ""}`,
         );
@@ -136,13 +156,15 @@ export function useRoomHistory({
         setMessages((current) => reconcileRoomMessages(current, result.messages));
         setReactions(result.reactions);
         setLoading(false);
-        onServerTruth?.();
+        onServerTruth?.(requestedWindow || requestedAnchor ? null : result.messages);
         recovery.success();
       } catch (e) {
         if (!cancelled) {
           recovery.failure(e);
           setLoading(false);
         }
+      } finally {
+        settled?.();
       }
     };
     // EVENT-STREAM: while this room's numbered events are in step the minute timer relaxes to
@@ -204,5 +226,6 @@ export function useRoomHistory({
     setAccessDenied,
     setHistoryPage,
     onServerTruth,
+    newestPageRead,
   ]);
 }

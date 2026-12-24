@@ -57,6 +57,7 @@ import {
 import { ChatSessionContext, useChatSession } from "./ChatSession";
 import { knownMessagesParam } from "@/lib/chatKnownMessages";
 import { reconcileRoomMessages } from "@/lib/chatMessageIdentity";
+import { openingLandsOnHeldPage } from "@/lib/chatOpeningPage";
 import { mergeRoomPage, ROOM_WINDOW_LIMIT } from "@/lib/chatRoomPages";
 import { jumpToLatestState } from "@/lib/chatJumpToLatest";
 import { flashChatMessage } from "@/lib/chatJumpHighlight";
@@ -291,6 +292,7 @@ const Activity = ((ReactModule as Record<string, unknown>)["Activity"] ??
   Symbol.for("react.activity")) as typeof ReactModule.Activity;
 /** About one screen of message rows: what a room drawn at once renders for its first frame. */
 const firstScreenRows = () => Math.min(24, Math.max(8, Math.ceil(window.innerHeight / 56)));
+type OpeningAroundPage = { range?: string | null; hasMore?: boolean; hasNewer?: boolean; messages: PublicChatMessage[] };
 type RoomSelection = { room: ChatRoom; snapshot: RoomSnapshot | null; initial: boolean; id: number };
 type KeptRoom = { selection: RoomSelection; at: number };
 /** #473: the numbers of the room rows on screen: [first, last], or null. */
@@ -1316,7 +1318,15 @@ function PublicChatContent({
   // DEVICE-STORE: false while the list shows only what this device kept (or nothing yet). Reads,
   // notification acknowledgements and device saves wait for the server's own copy.
   const [fresh, setFresh] = useState(serverRendered.current);
-  const markFresh = useCallback(() => setFresh(true), []);
+  // The newest page the server last sent for this opening (null: none yet, or the list has since
+  // been read some other way). The opening below skips its page "around" the landing message when
+  // this page already holds it, as the server's first page does (lib/chatOpeningPage.ts).
+  const openingNewestPage = useRef<PublicChatMessage[] | null>(null);
+  const newestPageRead = useRef<Promise<void> | null>(null);
+  const markFresh = useCallback((newestPage: PublicChatMessage[] | null) => {
+    openingNewestPage.current = newestPage;
+    setFresh(true);
+  }, []);
   const deviceState = useRef<{ owner: string; data: DeviceRoom | null } | null>(null);
   deviceState.current =
     !deviceOwner || !member || pane
@@ -1479,6 +1489,8 @@ function PublicChatContent({
     scrollOwner.dispatch({ type: "reset" });
     const preset = initialOpening.current;
     initialOpening.current = undefined;
+    // Only a newest page read during this opening counts (or the one the server just rendered).
+    openingNewestPage.current = serverRendered.current && !preset ? messagesNow.current : null;
     // DEVICE-STORE: rooms the bell counts no unread messages in open at the newest message, which
     // is where the server's opening lands too, so a room already on screen (from this page or this
     // device) shows at once. The opening request below still runs: if it finds an unread message
@@ -1568,25 +1580,50 @@ function PublicChatContent({
         return;
       }
       if (result.messageId) {
-        const history = await fetch(
-          `/api/chat/history?room=${room}&${knownMessageIds.current}&around=${result.messageId}`,
-          { cache: "no-store", signal: controller.signal },
-        );
-        if (!history.ok) throw new Error("Could not load your unread conversation.");
-        const page = await history.json();
-        if (controller.signal.aborted || intent !== pinJumpRequest.current) return;
-        if (openingCancelled.current) {
-          openingPending.current = false;
-          setOpeningReady(true);
-          return;
+        // The newest page, already here, holds the landing message: open on it, as the server's
+        // first page does, with no second request. (Not when the list has since seen it removed.)
+        const lands = () =>
+          openingLandsOnHeldPage(openingNewestPage.current, messagesNow.current, result.messageId);
+        let held = lands();
+        // A room still loading its first page shows nothing until that page answers, so waiting for
+        // it here costs no time, and saves the page around a message that page already holds.
+        if (!held && loadedRoom.current !== room && newestPageRead.current) {
+          await newestPageRead.current;
+          if (controller.signal.aborted || intent !== pinJumpRequest.current) return;
+          if (openingCancelled.current) {
+            openingPending.current = false;
+            setOpeningReady(true);
+            return;
+          }
+          held = lands();
+        }
+        let page: OpeningAroundPage | null = null;
+        if (!held) {
+          const history = await fetch(
+            `/api/chat/history?room=${room}&${knownMessageIds.current}&around=${result.messageId}`,
+            { cache: "no-store", signal: controller.signal },
+          );
+          if (!history.ok) throw new Error("Could not load your unread conversation.");
+          page = await history.json();
+          if (controller.signal.aborted || intent !== pinJumpRequest.current) return;
+          if (openingCancelled.current) {
+            openingPending.current = false;
+            setOpeningReady(true);
+            return;
+          }
         }
         openingAnchor.current = result.messageId;
         openingJump.current = scrollOwner.dispatch({ type: "open", anchor: result.messageId });
         awaySeq.current = result.parentId ? Infinity : Math.max(0, (Number(result.readThrough) || 0) - 1);
-        historyWindow.current = page.range ?? null;
-        setHistoryPage({ hasMore: !!page.hasMore, hasNewer: !!page.hasNewer });
+        if (page) {
+          historyWindow.current = page.range ?? null;
+          setHistoryPage({ hasMore: !!page.hasMore, hasNewer: !!page.hasNewer });
+        }
         setUnreadStart(result.parentId ? null : (result.unreadMessageId ?? result.messageId));
-        setMessages((current) => reconcileRoomMessages(current, page.messages));
+        if (page) {
+          const rows = page.messages;
+          setMessages((current) => reconcileRoomMessages(current, rows));
+        }
         if (result.parentId && result.unreadMessageId) {
           setUnreadThread({
             parentId: result.parentId,
@@ -2438,6 +2475,7 @@ function PublicChatContent({
     setAccessDenied,
     setHistoryPage,
     onServerTruth: markFresh,
+    newestPageRead,
   });
 
   const { chatterCount, presenceReady, onlineMemberIds } = useRoomPresence({

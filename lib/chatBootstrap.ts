@@ -6,6 +6,7 @@ import type { ChatAuthResult } from "@/lib/chatAuth";
 import { featureAccess } from "@/lib/chatFeatures";
 import { findChatMember, findChatMemberLocation } from "@/lib/chatMembers";
 import { readRoomOpening } from "@/lib/chatRoomOpening";
+import { openingPageHolds } from "@/lib/chatOpeningPage";
 import { readHistory } from "@/lib/chatReads/history";
 import { readCounts } from "@/lib/chatReads/counts";
 import type { ChatBootstrap, ChatBootstrapOpening } from "@/lib/chatBootstrapTypes";
@@ -58,7 +59,7 @@ export async function loadChatBootstrap(auth: ChatAuthResult, room: ChatRoom): P
     const { messageId, unreadMessageId, parentId, readThrough } = opening.body;
     landing = { messageId, unreadMessageId, parentId, readThrough, window: null };
     // Only page around the anchor when it is older than the latest page already loaded.
-    if (messageId && !latest.messages.some((m: { id: string }) => m.id === messageId)) {
+    if (messageId && !openingPageHolds(latest.messages, messageId)) {
       try {
         initial = await history(`&around=${messageId}`);
         landing.window = {
