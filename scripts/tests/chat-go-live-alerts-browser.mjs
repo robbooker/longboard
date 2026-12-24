@@ -79,7 +79,6 @@ try{
  assert(tops[0][1]<=tops[1][0],`the two alerts do not cover each other: ${JSON.stringify(tops)}`);
  // It stays: no timer takes it away (the short pop-ups go after 6 seconds).
  await sleep(7000);assert.deepEqual(await alerts(a),['admins','club'],'the alerts stay until closed');
- await shot(a,'go-live-alert');
 
  // The X on the top one closes only that one; a reload does not bring it back.
  await a.click('[data-go-live-alert="admins"] button');
@@ -92,6 +91,7 @@ try{
  // A webinar in the room on screen raises no alert (Alice is in LB); Bob, in Social, gets it.
  await goesLive('main');
  await shows(b,['club','main'],'Bob has two alerts');
+ await shot(b,'go-live-alert');
  assert.deepEqual((await live(a)).map(x=>x.room),['admins','club','main'],'Alice\'s read lists LB');
  await stays(a,['club'],'no alert for the room Alice is looking at');
  console.log('PASS no alert for the room on screen');
