@@ -105,7 +105,7 @@ and the Studio's and the desk's own small gainers panels (they use the public fi
 
 Allowed crossings: 6 (below).
 
-#### Booker Stock Club (`club`, 38 files)
+#### Booker Stock Club (`club`, 44 files)
 
 The club's alerts and cards, the club admin panel, the alerts journal, the Monday reminders, the
 club apps (Free Willy, The $5,000 Project, Big Trades) and Superstar Shorts.
@@ -116,7 +116,7 @@ Lives in: `lib/stockClub*`, `lib/club/`, `lib/chatClub*`, `lib/clubApps*`, `lib/
 `app/api/chat/free-willy/`, `app/api/cron/stock-club/`, `app/api/cron/club-monday-reminders/`,
 `app/api/admin/club-monday-reminders/`, `app/api/admin/stock-club-alerts/`, `app/api/club/`,
 `app/admin/club-monday-reminders/`, `app/admin/stock-club-alerts/`, `app/chat/superstar/`,
-`scripts/club/`.
+`app/chat/club-journal/`, `scripts/club/`.
 
 Not in it: joining, paying and member records (`lib/members/`, `components/members/`,
 `app/join/`, `app/api/members/`). That is membership, a separate job with no wall yet.
@@ -124,6 +124,7 @@ Not in it: joining, paying and member records (`lib/members/`, `components/membe
 | Public file | What it offers | Who may import it |
 | --- | --- | --- |
 | `components/chat/StockClubAdmin.tsx` | The club admin panel | Only `PublicChat.tsx` |
+| `components/chat/StockClubJournalLink.tsx` | The Journal link at the top of the club room | Only `room/ChatHeader.tsx` |
 | `components/chat/StockClubCard.tsx` | The club alert card | Only `RoomMessageRow.tsx` |
 | `components/chat/clubApps/ClubAppPage.tsx` | The club app pages | Only `PublicChat.tsx` and `cards/cardComponents.tsx` |
 | `components/chat/superstar/SuperstarShorts.tsx` | The Superstar Shorts page | Only `PublicChat.tsx` and `cards/cardComponents.tsx` |

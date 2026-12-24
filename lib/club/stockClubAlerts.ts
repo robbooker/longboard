@@ -1,11 +1,14 @@
 // /admin/stock-club-alerts: the Booker Stock Club journal. Every alert, by day, with the time it was
 // posted and its chart when there is one. No prices and no performance numbers.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { JOURNAL_ENTRIES, journalFor, type JournalChart, type JournalEntry } from "@/lib/club/stockClubJournal";
+import { JOURNAL_ENTRIES, journalFor, memberJournalChartSrc, type JournalChart, type JournalEntry } from "@/lib/club/stockClubJournal";
 
 export type ClubAlertRow = { day: string | null; ticker: string | null; source: string | null; created_at: string | null };
 export type ClubAlertItem = { ticker: string; time: string; byHand: boolean; chart: JournalChart | null; note: string | null };
 export type ClubAlertDay = { day: string; label: string; alerts: ClubAlertItem[] };
+/** What a member's journal carries for one alert: the symbol, the time posted, the chart and the note. Nothing else. */
+export type MemberJournalItem = { ticker: string; time: string; chart: JournalChart | null; note: string | null };
+export type MemberJournalDay = { day: string; label: string; alerts: MemberJournalItem[] };
 
 const DASH = "-";
 const NEW_YORK = "America/New_York";
@@ -63,6 +66,24 @@ export function groupClubAlerts(rows: ClubAlertRow[], now: Date = new Date(), jo
       label: day ? alertDayLabel(day, thisYear) : DASH,
       alerts: entries.sort((a, b) => (a.ms ?? Infinity) - (b.ms ?? Infinity)).map((e) => e.item),
     }));
+}
+
+/**
+ * The members' journal (/chat/club-journal) from the admin one: the same days and alerts in the same
+ * order, each rebuilt field by field so nothing admin-only (such as "by hand") can ride along, and
+ * each chart pointed at the members' own guarded route.
+ */
+export function memberClubJournal(days: ClubAlertDay[]): MemberJournalDay[] {
+  return days.map((d) => ({
+    day: d.day,
+    label: d.label,
+    alerts: d.alerts.map((a) => ({
+      ticker: a.ticker,
+      time: a.time,
+      chart: a.chart ? { src: memberJournalChartSrc(d.day, a.ticker), width: a.chart.width, height: a.chart.height } : null,
+      note: a.note,
+    })),
+  }));
 }
 
 /** Every alert, read with the service role (the table is closed to members). */

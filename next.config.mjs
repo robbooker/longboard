@@ -23,10 +23,16 @@ const nextConfig = {
     '/api/chat/faq/suggestions/reanswer': ['./content/chat-guide.md'],
     // Stock Club journal: the admin-only chart route reads its pictures (kept outside public/) at runtime.
     '/api/admin/stock-club-alerts/chart/[day]/[ticker]': ['./content/club-journal/**/*.webp'],
+    // The members' chart route (Booker Stock Club room access) reads the same pictures.
+    '/api/chat/club/journal/chart/[day]/[ticker]': ['./content/club-journal/**/*.webp'],
   },
-  // The chart route above needs only its pictures: keep the rest of the project out of its function.
+  // The chart routes above need only their pictures: keep the rest of the project out of their functions.
   outputFileTracingExcludes: {
     '/api/admin/stock-club-alerts/chart/[day]/[ticker]': [
+      './.next/cache/**', './docs/**', './public/**', './scripts/**', './supabase/**', './data/**',
+      './lib/__tests__/**', './tsconfig.tsbuildinfo', './package-lock.json',
+    ],
+    '/api/chat/club/journal/chart/[day]/[ticker]': [
       './.next/cache/**', './docs/**', './public/**', './scripts/**', './supabase/**', './data/**',
       './lib/__tests__/**', './tsconfig.tsbuildinfo', './package-lock.json',
     ],

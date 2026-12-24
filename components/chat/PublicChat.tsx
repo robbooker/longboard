@@ -3254,6 +3254,7 @@ function PublicChatContent({
               }
               helpOpen={helpOpen}
               onToggleHelp={onToggleHelp}
+              clubJournal={allowedRooms.includes("club")}
             />
             </ChatHeaderGuard>
           )}
