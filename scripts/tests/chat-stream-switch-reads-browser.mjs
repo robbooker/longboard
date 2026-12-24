@@ -8,12 +8,25 @@
 // carry it); one written after the reads and never published (the cursor must notice it at the next
 // event, by one catch-up from the right number); one published while the answer is on its way; the
 // cursor in step after each (the next message needs no catch-up); wrong_landing 0.
+//
+// #666: this took 7 to 9 minutes on a shared runner (one of the two longest tests, so it set the
+// whole check's time), and every run passed the five-minute stream confirm and waited up to 90 s
+// for it. It runs in parts, each on a fixture and a sign-in of its own (as chat-gainer-balloons):
+//   --part=counts  the opening lines, check 1 (the counted switches), then check 5 on those switches;
+//   --part=gaps    the opening lines, checks 2, 3 and 4, then check 5 on those switches.
+// Every line is in exactly one part or in both (the opening lines and check 5); none is changed.
+// With no --part, and with --part=long (browser-manifest.mjs runs that one on main only), every
+// check runs on one page kept open, as it did before: the cursor carried from check 1 to check 4,
+// and the stream confirm crossed on the way.
 import puppeteer from 'puppeteer';
 import { signIn } from './browser-login.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import { MsgPack as msgpack } from '@ably/pubsub-device/msgpack';
 const base='http://localhost:3394',rest='http://127.0.0.1:54594';
+const PART=process.argv.find(a=>a.startsWith('--part='))?.slice(7)??null,PARTS=['counts','gaps','long'];
+if(PART!==null&&!PARTS.includes(PART)){console.error(`chat-stream-switch-reads: no part named "${PART}" (--part= takes one of: ${PARTS.join(', ')})`);process.exit(2);}
+const runs=part=>!PART||PART==='long'||PART===part;
 const SCALE=Number(process.env.CHAT_TIMING_SCALE)||1;
 // Pin the windows' timer phase so the five-minute stream confirm cannot land in a counted window.
 const CONFIRM=5*60*1000,PHASE=(((Date.now()-1000)%CONFIRM)+CONFIRM)%CONFIRM/CONFIRM;
@@ -165,6 +178,7 @@ try{
  await write('main',`Room has a conversation ${tag()}`);await write('developers',`Unread for both windows ${tag()}`);await quiet('alice',3000*SCALE);await quiet('mallory',500);
  const measured={};
 
+ if(runs('counts')){
  // 1. Counted switches, the same rooms in both windows. A room with unread messages first (its
  // opening asks for the landing spot and reads again, with the stream or without it); then a room
  // already read, not mounted; then the kept room, both ways.
@@ -191,7 +205,9 @@ try{
   assert.equal(on.history,1,`${label}: history once: ${shown}`);assert.equal(on.pins,1,`${label}: pins once: ${shown}`);
   assert.ok(on.counts<=1,`${label}: counts once: ${shown}`);
  }
+ }
 
+ if(runs('gaps')){
  // 2. Written before the head read and published to nobody: only the switch's own reads can bring
  // it. The reads run after the head on the server, so the cursor's promise holds with one of each.
  step('2. written before the head');await clickRoom(alice,'main');await shown(alice,'Room has a conversation');await quiet('alice');await clickRoom(alice,'developers');await quiet('alice');await clickRoom(alice,'main');await quiet('alice');
@@ -230,6 +246,7 @@ try{
  assert.ok(await alice.evaluate(t=>[...document.querySelectorAll('[id^="chat-message-"]')].filter(e=>e.checkVisibility()&&e.textContent.includes(t)).length===1,during),'shown exactly once');
  t=Date.now();const inOrder=`In order again ${tag()}`;await send(alice,'social',inOrder);await shown(alice,inOrder);await quiet('alice',1000*SCALE);
  assert.equal(count('alice',t,'social').events,0,'in step again');
+ }
 
  // 5. wrong_landing stays 0 across all of these switches.
  step('5. wrong_landing');

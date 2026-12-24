@@ -123,7 +123,12 @@ const WARM = ['/chat/quad', '/chat/features', '/api/chat/activity', '/api/chat/h
   // Compiled mid-test on CI before (counted from the dev logs of a week of runs): the login page's
   // session check, the app manifest and the first signed-in requests.
   '/api/auth/me', '/chat/login', '/chat/manifest.webmanifest', '/api/chat/realtime-token', '/api/chat/clarity', '/api/chat/favorite',
-  '/api/chat/features/notifications', '/api/chat/attachments/00000000-0000-4000-8000-000000000000'];
+  '/api/chat/features/notifications', '/api/chat/attachments/00000000-0000-4000-8000-000000000000',
+  // #666: what a signed-in chat page asks for first. Each was compiled in the middle of the test, in
+  // passes of its own (in one run: /api/chat/pages in 162 tests, /api/chat/usage in 186, /icon.svg in
+  // 195, /api/chat/superstar in 125; about 1,300 s of compiling a run, a median of 8 s a test). Here
+  // they join the one pass of the routes above. Signed out, each answers 401 or 405 and writes nothing.
+  '/api/chat/pages', '/api/chat/theme', '/api/chat/usage', '/api/chat/superstar', '/icon.svg'];
 const children = new Set();
 function start(command, argv, env, log) {
   const fd = openSync(log, 'a');
@@ -244,21 +249,30 @@ async function runOnce(t, base) {
   const names = isolate([fixtureFile, t.file, ...(t.preload ? [t.preload] : [])], off);
   const app = t.app + off, db = t.db + off;
   let fixture, dev, setup = 0;
+  const startDev = () => start(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '--port', String(app)], { ...appEnv(t, db, app, t.preload && names[t.preload], off), ...clockEnv }, logs.dev);
   const began = Date.now();
+  // Where the set-up time goes, in milliseconds since `began` (results.json, `setupParts`).
+  const parts = {}, mark = name => { parts[name] = Date.now() - began; };
   try {
     // Another run on this machine may hold a port for a moment; wait for it rather than fail. #516:
     // "free" means the fixture can bind its port, waited for longer than a closed connection keeps
     // one (60 s on Linux). Two rounds of fixture starts used to give up after about 55 s.
     let noted = false;
-    const free = async () => {
-      if (await listening(app) || await listening(db)) return false;
+    const free = async (appToo = true) => {
+      if ((appToo && await listening(app)) || await listening(db)) return false;
       if (await bindable(db)) return true;
       if (!noted) { noted = true; appendFileSync(logs.fixture, `[runner] nothing listens on ${db} but it cannot be bound yet; waiting for it:\n${await holders(db)}\n`); }
       return false;
     };
+    if (!await until(free, 90)) return { code: 1, error: `port ${app} or ${db} is already in use` };
+    // #666: the Next server boots while the fixture loads its database (they were started one after
+    // the other). It is a fresh server on a fresh fixture as before, and it is asked nothing until
+    // the fixture listens: a booting dev server makes no request of its own.
+    dev = startDev();
     for (let tries = 0; ; tries++) {
-      if (!await until(free, 90)) return { code: 1, error: `port ${app} or ${db} is already in use` };
+      if (tries && !await until(() => free(false), 90)) return { code: 1, error: `port ${db} is already in use` };
       fixture = start(process.execPath, [`scripts/tests/${names[fixtureFile]}`], withClock({ ...(t.portEnv ? { CHAT_FIXTURE_PORT: String(db), CHAT_APP_PORT: String(app) } : {}), ...(t.sharedEnv ?? {}) }), logs.fixture);
+      mark('portsFree');
       if (await until(() => listening(db), 180, alive(fixture))) break;
       await stop(fixture);
       // EADDRINUSE with nothing listening: the port is the local end of some outgoing connection
@@ -269,24 +283,33 @@ async function runOnce(t, base) {
       if (tries < (inUse ? 2 : 1)) { await sleep(inUse ? 10000 : 2000); continue; }
       return { code: 1, error: `fixture did not listen on ${db}` };
     }
-    dev = start(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '--port', String(app)], { ...appEnv(t, db, app, t.preload && names[t.preload], off), ...clockEnv }, logs.dev);
-    if (!await until(() => fetchOk(`http://localhost:${app}/login`, 120000), 240, alive(dev))) return { code: 1, error: 'Next dev server did not start' };
+    mark('fixture');
+    if (!await until(() => listening(app), 240, alive(dev))) return { code: 1, error: 'Next dev server did not start' };
+    mark('listening');
     // Compile the chat pages and the read routes before the test's clock starts: a dev server
     // compiles each route on its first request, which on CI can outlast a test's short waits.
     // Signed-out GETs only (a POST-only route answers 405), so nothing is written.
-    // /chat first and alone (most of the modules), then every other route at once: the dev server
-    // compiles routes asked for together in one pass, where three at a time made twelve passes
-    // (about 13 s a test on CI, for the same compiled routes).
-    await fetchOk(`http://localhost:${app}/chat`, 180000);
-    await Promise.all(WARM.map(path => fetchOk(`http://localhost:${app}${path}`, 120000)));
+    // #666: every route is asked for at once, as soon as the server listens. The dev server compiles
+    // routes asked for together in one pass; /login, then /chat, then /chat/login (where /chat sends
+    // a signed-out visitor), then the rest were four passes, and one pass is about 2.5 s a test
+    // shorter on CI (measured in one run, odd shards against even). /login is asked until it
+    // answers, as before, and a route whose one request failed is asked once more.
+    const warm = path => fetchOk(`http://localhost:${app}${path}`, 180000);
+    const [up, ...warmed] = await Promise.all([until(() => fetchOk(`http://localhost:${app}/login`, 120000), 240, alive(dev)), ...['/chat', ...WARM].map(warm)]);
+    if (!up) return { code: 1, error: 'Next dev server did not start' };
+    await Promise.all(['/chat', ...WARM].filter((_, i) => !warmed[i]).map(warm));
+    mark('warm');
     setup = Date.now() - began;
     if (serve) { console.log(`serving: ${t.clock ? `CHAT_TEST_CLOCK_OFFSET_MS=${clockEnv.CHAT_TEST_CLOCK_OFFSET_MS} ` : ''}NODE_OPTIONS='${testEnv.NODE_OPTIONS}' CHAT_BROWSER_DEBUG_DIR=${testEnv.CHAT_BROWSER_DEBUG_DIR} node scripts/tests/${names[t.file]}`); await new Promise(() => {}); }
-    return { code: await runTest(names[t.file]), setup };
+    const code = await runTest(names[t.file]);
+    mark('test');
+    return { code, setup, parts };
   } finally {
     await stop(dev); await stop(fixture);
     // Fixtures built on another fixture write a .<name>-<pid>.mjs copy and remove it on exit; a stopped one cannot.
     if (fixture) for (const f of readdirSync(dir)) if (f.startsWith('.') && f.endsWith(`-${fixture.pid}.mjs`)) rmSync(join(dir, f), { force: true });
     await until(async () => !(await listening(app)) && !(await listening(db)), 20);
+    mark('stopped');
   }
 }
 
@@ -320,7 +343,7 @@ for (const t of mine) {
   const status = passed ? (attempt ? 'flaky' : 'pass') : t.quarantine ? 'quarantined-fail' : 'fail';
   const seconds = Math.round((Date.now() - started) / 1000);
   // `setup`: the part of `seconds` (last try) spent starting the fixture and the dev server and compiling the routes.
-  results.push({ name: t.name, status, exit: r.code, error: r.error, seconds, ...(r.setup ? { setup: Math.round(r.setup / 1000) } : {}), quarantine: t.quarantine, ...(failures.length ? { failures } : {}) });
+  results.push({ name: t.name, status, exit: r.code, error: r.error, seconds, ...(r.setup ? { setup: Math.round(r.setup / 1000) } : {}), ...(r.parts ? { setupParts: r.parts } : {}), quarantine: t.quarantine, ...(failures.length ? { failures } : {}) });
   console.log(`${status.padEnd(16)} ${t.name} (${seconds}s)${r.error ? ` ${r.error}` : ''}`);
   if (!passed) {
     console.log(`::group::${t.name} logs\n--- test\n${headTail(`${base}.test.log`)}\n--- fixture\n${tail(`${base}.fixture.log`, 15)}\n--- next dev\n${tail(`${base}.dev.log`, 25)}\n::endgroup::`);

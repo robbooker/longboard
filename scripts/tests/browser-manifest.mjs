@@ -151,7 +151,13 @@ export const TESTS = [
   { name: 'chat-event-stream', env: ['ably', 'eventStream'], timeout: 420 },
   // About 270-360s of test on CI (its quiet windows are 6s there and it switches rooms ~25 times,
   // and it waits out the five-minute stream confirm): a 300s budget left slow runners short (#359).
-  { name: 'chat-stream-switch-reads', preload: 'chat-event-stream-preload.mjs', env: ['ably', 'eventStream'], timeout: 720 },
+  // #666: two parts of one file (--part), each on its own fixture and sign-in (it was one run of 7 to 9
+  // minutes, and waited up to 90 s for the five-minute stream confirm on the way). The run as it was, one
+  // page kept open through every check and across that confirm, stays as `long`, on main only.
+  { name: 'chat-stream-switch-reads', variant: 'counts', args: ['--part=counts'], preload: 'chat-event-stream-preload.mjs', env: ['ably', 'eventStream'], timeout: 720, weight: 300 },
+  { name: 'chat-stream-switch-reads', variant: 'gaps', args: ['--part=gaps'], preload: 'chat-event-stream-preload.mjs', env: ['ably', 'eventStream'], timeout: 720, weight: 250 },
+  { name: 'chat-stream-switch-reads', variant: 'long', args: ['--part=long'], preload: 'chat-event-stream-preload.mjs', env: ['ably', 'eventStream'], timeout: 720, weight: 500, only: 'main',
+    coveredBy: ['chat-stream-switch-reads:counts', 'chat-stream-switch-reads:gaps'] },
   { name: 'chat-favorite' },
   { name: 'chat-feature-archive', retired: 'An older copy of the first half of chat-archive-controls, which runs the same archive flow plus paging and search.' },
   { name: 'chat-feature-card-layout' },
@@ -219,7 +225,13 @@ export const TESTS = [
   // #509: the phone's viewing room for a live room (video, and the room chat on a button); LiveKit is a stand-in inside the test.
   { name: 'chat-stage-phone', env: ['livekitPhone'], timeout: 780, weight: 210 },
   // #522: longer since the test also waits out the half minute before the server closes an ended room, twice.
-  { name: 'chat-stage-video', preload: 'chat-gainers-table-preload.mjs', env: ['livekit', 'gainersLookup', 'polygon'], timeout: 900, clock: '09:00' },
+  // #666: two parts of one file (--part), each on its own fixture: `seats` is the last block ("two seats"),
+  // `main` everything before it. The one run it was (about 8 minutes, most of it the product's own waits)
+  // stays as `long`, on main only: there "two seats" follows two earlier broadcasts and a key reset.
+  { name: 'chat-stage-video', variant: 'main', args: ['--part=main'], preload: 'chat-gainers-table-preload.mjs', env: ['livekit', 'gainersLookup', 'polygon'], timeout: 900, clock: '09:00', weight: 400 },
+  { name: 'chat-stage-video', variant: 'seats', args: ['--part=seats'], preload: 'chat-gainers-table-preload.mjs', env: ['livekit', 'gainersLookup', 'polygon'], timeout: 900, clock: '09:00', weight: 140 },
+  { name: 'chat-stage-video', variant: 'long', args: ['--part=long'], preload: 'chat-gainers-table-preload.mjs', env: ['livekit', 'gainersLookup', 'polygon'], timeout: 900, clock: '09:00', weight: 470, only: 'main',
+    coveredBy: ['chat-stage-video:main', 'chat-stage-video:seats'] },
   // #507: the host sets the stock on screen for everyone; LiveKit, Ably and Polygon are all stand-ins (its own preload has the last two).
   { name: 'chat-stage-on-screen', env: ['ably', 'livekit', 'gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
   // #508: Raise hand for everyone watching; LiveKit (the room's participants and their attributes) is a stand-in inside the test.
