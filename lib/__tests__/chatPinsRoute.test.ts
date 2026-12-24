@@ -2,6 +2,8 @@ import {beforeEach,expect,it,vi} from 'vitest';
 import {NextRequest} from 'next/server';
 const mock=vi.hoisted(()=>({auth:vi.fn(),admin:vi.fn(),rpc:vi.fn(),origin:vi.fn()}));
 vi.mock('@/lib/chatAuth',()=>({requireChatUser:mock.auth}));
+// Every app is this member's here, so no pinned app is hidden (lib/__tests__/chatPinApps.test.ts covers the rest).
+vi.mock('@/lib/chatApps.server',async()=>{const {CHAT_APPS}=await import('@/lib/chatApps');return {chatAppsFor:async()=>CHAT_APPS.map(app=>app.id)};});
 vi.mock('@/lib/chatAdmin',()=>({createChatAdminClient:mock.admin,requestOriginAllowed:mock.origin}));
 import {GET,POST} from '@/app/api/chat/pins/route';
 const id='12345678-1234-4234-8234-123456789abc';

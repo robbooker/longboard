@@ -36,6 +36,10 @@ export const CHAT_APPS = [
     label: "Tasks",
     initials: "Tk",
     description: "Your task list for the week: small things and projects",
+    // The owner's task list lives on a site of its own. The Apps row (and a pin of it) is a link
+    // that opens the site in a new tab; a card, a pane and /chat?page=tasks show the site in a frame.
+    // The site's address is not here: it stays on the server (lib/chatAppSites.server.ts).
+    site: { title: "Rob's Week" },
   },
   {
     // #528: the day's gainers as balloons, for the members with the Gainers room.
@@ -122,13 +126,25 @@ export function isGamesApp(app: ChatApp): boolean {
   return "inGames" in app;
 }
 
+/**
+ * For an app that is a site of its own and not built into the chat (its `site`): the link that
+ * opens it. Its sidebar row and its pin open that link in a new tab, and its card shows it in a
+ * frame. The link is the chat's own address for the app (app/api/chat/app-site/[app]/route.ts),
+ * which sends a member who has the app on to the site and answers 404 to anyone else; the site's
+ * real address is only on the server. Null for every app the chat draws itself.
+ */
+export function appSite(id: unknown): { href: string; title: string } | null {
+  const app = CHAT_APPS.find((item) => item.id === id);
+  return app && "site" in app ? { href: `/api/chat/app-site/${app.id}`, title: app.site.title } : null;
+}
+
 /** The apps in `ids` that have a row in the sidebar's Apps section (and a /chat?page=<id> link). */
 export function sidebarAppsIn(ids: readonly string[] | null | undefined): ChatApp[] {
   return chatAppsIn(ids).filter((app) => !isPageApp(app) && !isGamesApp(app));
 }
 
-/** A row of the sidebar's Apps section: an app, or the Games link (`app` is null). */
-export type SidebarAppRow = { id: string; label: string; initials: string; href: string; app: ChatApp | null };
+/** A row of the sidebar's Apps section: an app, or the Games link (`app` is null). `newTab`: the row is a link to the app's own site. */
+export type SidebarAppRow = { id: string; label: string; initials: string; href: string; app: ChatApp | null; newTab?: boolean };
 
 /**
  * The Apps section's rows for a member with the apps in `ids`, in order. Apps listed inside Games
@@ -142,7 +158,10 @@ export function sidebarRowsIn(ids: readonly string[] | null | undefined): Sideba
     if (isGamesApp(app)) {
       if (!games) rows.push({ ...GAMES_ROW, app: null });
       games = true;
-    } else rows.push({ id: app.id, label: app.label, initials: app.initials, href: `/chat?page=${app.id}`, app });
+    } else {
+      const site = appSite(app.id);
+      rows.push({ id: app.id, label: app.label, initials: app.initials, href: site ? site.href : `/chat?page=${app.id}`, app, ...(site ? { newTab: true } : {}) });
+    }
   }
   return rows;
 }

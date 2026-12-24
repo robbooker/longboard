@@ -392,7 +392,8 @@ describe("the real repo", { timeout: 30_000 }, () => {
     expect(result.areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew"]);
     // The fewest public files each area may have. Membership and Billing has one doorway on purpose (the next test);
     // Search has one page; nothing outside imports Webinar Sign-up (beyond its allowed crossings) or What's New at all.
-    const fewestPublic: Record<string, number> = { billing: 1, search: 1, webinar: 0, whatsnew: 0 };
+    // Tasks has one: who may open it. Its own list is on no page now (the Tasks card shows the owner's task site).
+    const fewestPublic: Record<string, number> = { billing: 1, search: 1, tasks: 1, webinar: 0, whatsnew: 0 };
     // The fewest files each area may hold, so a renamed folder or a wiped list cannot quietly empty an area.
     // Fifteen by default; the three small areas are named with their real sizes.
     const fewestFiles: Record<string, number> = { tasks: 14, search: 6, whatsnew: 5 };
