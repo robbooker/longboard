@@ -57,3 +57,15 @@ export function shardLoads(runnable, count) {
   }
   return loads;
 }
+
+// The ports a test, fixture or preload names, as text, for --offset to shift (run-browser-tests.mjs,
+// isolate): app and fixture addresses, listen(), `|| '3204'` defaults, and both ports of a
+// replaceAll('<port>', '<port>') that rewrites another fixture's source. The space after that comma
+// is optional: a formatted fixture (chat-toasts-fixture.mjs) writes one, and without it here its
+// database port stayed where it was while the app was pointed at the shifted one.
+export function portsIn(text) {
+  const ports = new Set();
+  for (const re of [/localhost:(\d{4})\b/g, /127\.0\.0\.1:(\d{5})\b/g, /listen\((\d{4,5})/g, /\|\|=?\s*'(3\d{3}|5\d{4})'/g, /\|\|\s*(3\d{3}|5\d{4})\b/g]) for (const m of text.matchAll(re)) ports.add(m[1]);
+  for (const m of text.matchAll(/replaceAll\('(\d{4,5})',\s*'(\d{4,5})'\)/g)) { ports.add(m[1]); ports.add(m[2]); }
+  return ports;
+}

@@ -24,7 +24,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync
 import { connect, createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { PRESETS, TESTS } from './browser-manifest.mjs';
-import { checkOnly, chooseTests, shardLoads } from './browser-plan.mjs';
+import { checkOnly, chooseTests, portsIn, shardLoads } from './browser-plan.mjs';
 import { artifactStore } from './browser-artifacts.mjs';
 import { takeTests } from './browser-queue.mjs';
 import { offsetToEastern } from './test-clock.mjs';
@@ -101,9 +101,7 @@ function isolate(files, offset) {
   for (let i = 0; i < closure.length; i++) for (const f of localImports(src(closure[i]))) if (!closure.includes(f)) closure.push(f);
   const ports = new Set(['3204', '54404']);
   for (const f of closure) {
-    const s = src(f);
-    for (const re of [/localhost:(\d{4})\b/g, /127\.0\.0\.1:(\d{5})\b/g, /listen\((\d{4,5})/g, /\|\|=?\s*'(3\d{3}|5\d{4})'/g, /\|\|\s*(3\d{3}|5\d{4})\b/g]) for (const m of s.matchAll(re)) ports.add(m[1]);
-    for (const m of s.matchAll(/replaceAll\('(\d{4,5})','(\d{4,5})'\)/g)) { ports.add(m[1]); ports.add(m[2]); }
+    for (const p of portsIn(src(f))) ports.add(p);
   }
   const names = Object.fromEntries(closure.map(f => [f, `.iso${offset}-${f}`]));
   const byLength = [...ports].sort((a, b) => b.length - a.length);
