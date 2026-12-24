@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { QUOTE_TTL_MS, QUOTE_WAIT_MS, gainersQuotes, gainersSnapshots, prevCloseFromSnapshot, quoteFromSnapshot, resetGainersQuotes } from "@/lib/chatGainersQuotes";
+import { QUOTE_TTL_MS, QUOTE_WAIT_MS, gainersQuotes, gainersSnapshots, prevCloseFromSnapshot, quoteFromSnapshot, resetGainersQuotes } from "@/lib/marketQuotes";
 import { changeLabel, changeTone, priceLabel, volumeLabel } from "@/lib/chatGainersFacts";
 
 const ok = (tickers: unknown[]) => new Response(JSON.stringify({ status: "OK", tickers }), { status: 200 });

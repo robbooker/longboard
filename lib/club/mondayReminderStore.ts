@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { findBookerBotMemberId, sendBotDms } from "@/lib/chatBotDm";
 import { isLongboardEmail } from "@/lib/members/join";
-import { chatUrl, issueWelcomeToken, promoUnsubscribeLinks, resendMailer, supabaseWelcomeStore, type Mailer } from "@/lib/members/welcome";
+import { chatUrl, resendMailer, type Mailer } from "@/lib/mail/mailer";
+import { issueWelcomeToken, promoUnsubscribeLinks, supabaseWelcomeStore } from "@/lib/members/welcome";
 import {
   MONDAY_ADMIN_PATH,
   MONDAY_FROM_NAME,

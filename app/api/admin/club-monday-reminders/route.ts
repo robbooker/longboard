@@ -3,7 +3,7 @@ import { requireAdmin } from "@/lib/auth";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { ACTION_ERROR_TEXT, applyMondayAction, loadMondayAdminView, parseMondayAction, sendMondayTest } from "@/lib/club/mondayReminderAdmin";
 import { supabaseMondayStore } from "@/lib/club/mondayReminderStore";
-import { resendMailer } from "@/lib/members/welcome";
+import { resendMailer } from "@/lib/mail/mailer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

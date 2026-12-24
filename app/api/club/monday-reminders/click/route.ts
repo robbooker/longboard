@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { CLICK_ID_RE } from "@/lib/club/mondayReminders";
 import { supabaseMondayStore } from "@/lib/club/mondayReminderStore";
-import { chatUrl, longboardSignInLink, validWelcomeToken, welcomeLink } from "@/lib/members/welcome";
+import { chatUrl } from "@/lib/mail/mailer";
+import { longboardSignInLink, validWelcomeToken, welcomeLink } from "@/lib/signInLinks";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
