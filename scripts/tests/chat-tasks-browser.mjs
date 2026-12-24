@@ -82,7 +82,9 @@ const standIn = async (page) => {
   });
 };
 const frame = (page, scope = '') => page.$eval(`${scope} ${FRAME}`, (el) => ({ src: el.getAttribute('src'), title: el.title, loading: el.getAttribute('loading'), referrer: el.getAttribute('referrerpolicy'), sandbox: el.getAttribute('sandbox') }));
-const WANT = { src: SITE, title: "Rob's Week", loading: 'lazy', referrer: 'no-referrer', sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups' };
+// The frame, the row and the pin point at the chat's own address for the app, which sends the owner on to the site.
+const LINK = '/api/chat/app-site/tasks';
+const WANT = { src: LINK, title: "Rob's Week", loading: 'lazy', referrer: 'no-referrer', sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups' };
 
 try {
   // 1. The owner, on a computer.
@@ -101,7 +103,7 @@ try {
   await page.waitForSelector(ROW, { visible: true });
   await hydrated(page, ROW);
   assert.equal(await page.$eval(ROW, (a) => a.textContent.trim()), 'Tasks', 'listed in the Apps section');
-  assert.deepEqual(await page.$eval(ROW, (a) => [a.getAttribute('href'), a.target, a.rel]), [SITE, '_blank', 'noopener'], 'the row is a link that opens the site in a new tab');
+  assert.deepEqual(await page.$eval(ROW, (a) => [a.getAttribute('href'), a.target, a.rel]), [LINK, '_blank', 'noopener'], 'the row is a link that opens the site in a new tab');
   // A click is left to the browser (the chat does not take it over), so it opens the site in its
   // own tab. The click is stopped here once the chat has had its turn: the site is never reached.
   const taken = await page.$eval(ROW, (a) => new Promise((resolve) => {
@@ -113,12 +115,20 @@ try {
   assert.equal(await page.$(FRAME), null, 'and shows no frame');
   await page.waitForSelector('textarea[aria-label^="Message "]', { visible: true });
 
+  // That address sends her on to the site, and the page she downloaded never held the site's address.
+  const sent = await page.evaluate(async (link) => { const r = await fetch(link, { redirect: 'manual' }); return r.type; }, LINK);
+  assert.equal(sent, 'opaqueredirect', 'the owner is sent on');
+  assert.equal(await page.evaluate((host) => document.documentElement.outerHTML.includes(host), new URL(SITE).host), false, "the site's address is not in her page");
+
   // Its own address in the chat shows the site in a frame.
   await page.goto(`${base}/chat?page=tasks`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector(FRAME, { visible: true });
   assert.deepEqual(await frame(page), WANT, 'the page is the site in a frame');
   const filled = await page.$eval(FRAME, (el) => { const box = el.getBoundingClientRect(); return box.width > 600 && box.height > 400; });
   assert(filled, 'the frame fills the page');
+  const BAR_OPEN = 'a[data-app-site-open="tasks"]';
+  assert.deepEqual(await page.$eval(BAR_OPEN, (a) => [a.textContent.trim(), a.getAttribute('href'), a.target, a.rel]), ['Open in new tab ↗', LINK, '_blank', 'noopener'], 'its bar opens the site in a new tab');
+  await page.waitForFunction(() => document.querySelector('[data-app-site-view="tasks"] [data-chat-pins="option"] button')?.textContent.trim() === 'Pin Tasks');
   await shot(page, 'tasks-page');
 
   // 2. On a Six card.
@@ -137,7 +147,9 @@ try {
   await page.click(`${card} [data-card-picker] button[type=submit]`);
   await page.waitForSelector(`${card} [data-card-tasks] ${FRAME}`, { visible: true });
   assert.deepEqual(await frame(page, card), WANT, 'the card is the site in a frame');
-  const fits = await page.$eval(`${card} ${FRAME}`, (el) => { const box = el.getBoundingClientRect(), outer = el.closest('section[data-card]').getBoundingClientRect(); return box.width > 200 && box.height > 150 && box.left >= outer.left - 1 && box.right <= outer.right + 1 && box.bottom <= outer.bottom + 1 && box.width >= outer.width - 4; });
+  assert.deepEqual(await page.$eval(`${card} ${BAR_OPEN}`, (a) => [a.getAttribute('href'), a.target]), [LINK, '_blank'], 'the card has the same bar');
+  await page.waitForFunction((c) => document.querySelector(`${c} [data-app-site-view="tasks"] [data-chat-pins="option"] button`)?.textContent.trim() === 'Pin Tasks', {}, card);
+  const fits = await page.$eval(`${card} ${FRAME}`, (el) => { const box = el.getBoundingClientRect(), outer = el.closest('section[data-card]').getBoundingClientRect(); return box.width > 200 && box.height > 150 && box.left >= outer.left - 1 && box.right <= outer.right + 1 && box.bottom <= outer.bottom + 1 && box.width >= outer.width - 4 && box.top >= el.closest('[data-app-site-view]').querySelector('div').getBoundingClientRect().bottom - 1; });
   assert(fits, 'the frame fills its card and stays inside it');
   await shot(page, 'tasks-card', card);
 
@@ -188,6 +200,24 @@ try {
   await bob.goto(`${base}/chat?page=tasks`, { waitUntil: 'domcontentloaded' });
   await bob.waitForSelector('textarea[aria-label^="Message "]', { visible: true });
   assert.equal(await bob.$(FRAME), null, 'the Tasks link shows him the room, not the site');
+  // Nor does Back/Forward: an entry with ?page=tasks that his browser was made to hold opens nothing.
+  await bob.goto(`${base}/chat`, { waitUntil: 'domcontentloaded' });
+  await bob.waitForSelector('textarea[aria-label^="Message "]', { visible: true });
+  await hydrated(bob, 'textarea[aria-label^="Message "]');
+  for (const name of ['tasks', 'trading-desk']) {
+    await bob.evaluate((n) => new Promise((resolve) => {
+      window.history.pushState(window.history.state, '', `/chat?page=${n}`);
+      window.history.pushState(window.history.state, '', '/chat');
+      window.addEventListener('popstate', () => setTimeout(resolve, 600), { once: true });
+      window.history.back();
+    }), name);
+    assert.equal(new URL(bob.url()).searchParams.get('page'), name, 'his history is on the page entry');
+    assert.equal(await bob.$(FRAME), null, `Back to ?page=${name} mounts no frame`);
+    assert.equal(await bob.$('[data-app-site-view]'), null);
+    assert.equal(await bob.$('#chat-room-navigation [aria-current="page"][data-chat-app]'), null, 'no app is open');
+    assert(await bob.$eval('textarea[aria-label^="Message "]', (el) => el.checkVisibility()), `Back to ?page=${name} leaves him in the room`);
+  }
+  assert.deepEqual(await api(bob, LINK, { redirect: 'manual' }), { status: 404, body: { error: 'not_found' } }, "the chat's address for the site tells him nothing");
   // Nor is it a card he can choose.
   await bob.goto(`${base}/chat/six`, { waitUntil: 'domcontentloaded' });
   await bob.waitForSelector('section[data-card="1"] button[aria-label="Remove card 1"]');

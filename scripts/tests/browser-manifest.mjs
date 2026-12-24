@@ -480,7 +480,7 @@ export const TESTS = [
   // Tasks (the owner's task site): the Apps row is a new-tab link, the page and a Six card show the site in a frame, phone;
   // a member has no row, page, card or frame and gets 404 from every route of the list the chat can draw itself.
   { name: 'chat-tasks', env: ['deskStripOwner'], timeout: 360, clock: '10:30' },
-  // Pin apps to the sidebar: the owner pins Tasks from its header menu (a new-tab link in Pinned, kept over a reload, unpinned),
+  // Pin apps to the sidebar: the owner pins Tasks from its card's bar (a new-tab link in Pinned, kept over a reload, unpinned),
   // a pinned Reader opens the Reader; a member cannot pin Tasks, and a saved row shows him nothing.
   { name: 'chat-pin-apps', env: ['deskStripOwner'], timeout: 360 },
   // Crash containment: a throwing DM inbox, message card, Quad pane or Trading Desk leaves the rest up (and an open order ticket untouched).

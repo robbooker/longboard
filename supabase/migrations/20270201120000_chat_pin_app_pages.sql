@@ -13,6 +13,11 @@
 --     an app the member cannot open, and on every read leaves out a pinned app the member cannot
 --     open right now (app/api/chat/pins/route.ts, by the Apps section's own rule). A pin never
 --     grants access. The function is callable by service_role only, as before.
+--  3. public.chat_pins gains a sixth argument, p_hidden_pages text[] default '{}': the pinned apps
+--     the server is hiding from this member right now. Those rows do not count toward the 50-pin
+--     limit, so a pin the member cannot see (and so cannot remove) never uses up one of their 50.
+--     The 5-argument function is dropped and the 6-argument one created in its place, so there is
+--     still exactly one public.chat_pins and calls with the older named arguments keep working.
 --
 -- Safe with the code before this change: that code only saves and shows 'gainers-table'.
 -- Safe to run twice. Rollback: supabase/rollbacks/20270201120000_chat_pin_app_pages.down.sql.
@@ -29,6 +34,8 @@ alter table public.chat_conversation_pins
 alter table public.chat_conversation_pins
  validate constraint chat_conversation_pins_page_slug_check;
 
+drop function if exists public.chat_pins(uuid, text, text, uuid, text);
+
 -- Only the authenticated server API supplies p_user_id. Every read revalidates access: rooms, DMs and
 -- the Gainers Table here; a pinned app in the server (app/api/chat/pins/route.ts), before and after this call.
 create or replace function public.chat_pins(
@@ -36,7 +43,8 @@ create or replace function public.chat_pins(
  p_action text default 'get',
  p_room text default null,
  p_conversation uuid default null,
- p_page text default null
+ p_page text default null,
+ p_hidden_pages text[] default '{}'
 )
 returns jsonb language plpgsql security invoker set search_path='' as $$
 declare result jsonb;
@@ -55,7 +63,8 @@ begin
     if public.chat_favorite_target(p_user_id,p_room,p_conversation) is null then raise exception 'pin_unavailable'; end if;
    end if;
    if not exists(select 1 from public.chat_conversation_pins where account_id=p_user_id and (room_slug=p_room or conversation_id=p_conversation or page_slug=p_page)) then
-    if (select count(*) from public.chat_conversation_pins where account_id=p_user_id)>=50 then raise exception 'pin_limit'; end if;
+    -- A pinned app the server is hiding from this member does not use up one of their 50.
+    if (select count(*) from public.chat_conversation_pins where account_id=p_user_id and (page_slug is null or not (page_slug = any(coalesce(p_hidden_pages,'{}'::text[])))))>=50 then raise exception 'pin_limit'; end if;
     insert into public.chat_conversation_pins(account_id,room_slug,conversation_id,page_slug) values(p_user_id,p_room,p_conversation,p_page);
    end if;
   else
@@ -75,5 +84,5 @@ begin
  return result;
 end $$;
 
-revoke all on function public.chat_pins(uuid, text, text, uuid, text) from public, anon, authenticated;
-grant execute on function public.chat_pins(uuid, text, text, uuid, text) to service_role;
+revoke all on function public.chat_pins(uuid, text, text, uuid, text, text[]) from public, anon, authenticated;
+grant execute on function public.chat_pins(uuid, text, text, uuid, text, text[]) to service_role;

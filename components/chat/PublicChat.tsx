@@ -28,7 +28,7 @@ import {
 } from "@/lib/chatScrollFollow";
 import { chatPagePath, chatPopoutTitle, openChatPopout, type ChatPopoutTarget } from "@/lib/chatPopout";
 import { chatPageId, chatPageName } from "@/lib/chatPageUrl";
-import { CHAT_APPS, isPageApp } from "@/lib/chatApps";
+import { CHAT_APPS, isChatAppId, isPageApp } from "@/lib/chatApps";
 import { beginMobileSend, watchChatViewport } from "@/lib/chatMobileSend";
 import { waitForAttachments } from "@/lib/chatAttachmentWaits";
 import { historyAutoload } from "@/lib/chatHistoryAutoload";
@@ -557,7 +557,11 @@ function PublicChatContent({
   const inlineDm = !!pane?.conversationId || dmView !== null;
   // LB-PAGES (#321): a page opened from the sidebar shows in place of the room until any other
   // room, DM or search selection (each moves roomSelection on).
-  const pageShown = !pane && !inlineDm && !!chatPage && chatPage.at === roomSelection;
+  // An app's page shows only for a member the server gave the app to, however the page was asked
+  // for (a link, Back/Forward, anything else). The Reader alone also opens for other chat members:
+  // its library then says it is not part of their membership.
+  const appPageRefused = !!chatPage && isChatAppId(chatPage.id) && !(!!accountId && !!member && !!apps?.includes(chatPage.id)) && !(chatPage.id === READER_PAGE && showFaq);
+  const pageShown = !pane && !inlineDm && !!chatPage && chatPage.at === roomSelection && !appPageRefused;
   const shownPage = pageShown ? (chatPages?.find((page) => page.id === chatPage!.id) ?? null) : null;
   // #329: the member's own suggestion, which opens as its status (never as the page itself).
   const shownSuggestion = pageShown ? (pageSuggestions.find((page) => page.id === chatPage!.id) ?? null) : null;
@@ -3974,7 +3978,14 @@ export default function PublicChat(props: PublicChatProps) {
   const mobileNavOpenNow = useRef(mobileNavOpen);
   mobileNavOpenNow.current = mobileNavOpen;
   /** Shows a page without touching the address (a page link, or Back/Forward, already has it). */
+  // An app's page opens only for a member the server gave the app to (the Reader also for any
+  // member with pages, as its link does). Every way in comes through showChatPage: a link, the
+  // sidebar, a pin and Back/Forward, so a ?page=<app> put into the history opens nothing either.
+  const appPageAllowed = (id: string) => !isChatAppId(id) || (!props.pane && !!member && !!props.apps?.includes(id)) || (id === READER_PAGE && showFaq);
+  const appPageAllowedNow = useRef(appPageAllowed);
+  appPageAllowedNow.current = appPageAllowed;
   const showChatPage = useCallback((id: string) => {
+    if (!appPageAllowedNow.current(id)) return;
     const at = roomSelectionNow.current + 1;
     roomSelectionNow.current = at;
     setRoomSelection(at);
@@ -4245,7 +4256,7 @@ export default function PublicChat(props: PublicChatProps) {
             CHAT_PAGE_NAMES,
           )
         : null;
-      if (pageId) {
+      if (pageId && appPageAllowedNow.current(pageId)) {
         const open = chatPageNow.current;
         if (open?.id !== pageId || open.at !== roomSelectionNow.current) showChatPage(pageId);
         return;

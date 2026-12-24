@@ -38,7 +38,8 @@ export const CHAT_APPS = [
     description: "Your task list for the week: small things and projects",
     // The owner's task list lives on a site of its own. The Apps row (and a pin of it) is a link
     // that opens the site in a new tab; a card, a pane and /chat?page=tasks show the site in a frame.
-    site: { href: "https://do.robbooker.com", title: "Rob's Week" },
+    // The site's address is not here: it stays on the server (lib/chatAppSites.server.ts).
+    site: { title: "Rob's Week" },
   },
   {
     // #528: the day's gainers as balloons, for the members with the Gainers room.
@@ -126,13 +127,15 @@ export function isGamesApp(app: ChatApp): boolean {
 }
 
 /**
- * The site an app lives on, for an app that is a site of its own and not built into the chat (its
- * `site`): its sidebar row and its pin are links that open it in a new tab, and its card shows it in
- * a frame. Null for every app the chat draws itself.
+ * For an app that is a site of its own and not built into the chat (its `site`): the link that
+ * opens it. Its sidebar row and its pin open that link in a new tab, and its card shows it in a
+ * frame. The link is the chat's own address for the app (app/api/chat/app-site/[app]/route.ts),
+ * which sends a member who has the app on to the site and answers 404 to anyone else; the site's
+ * real address is only on the server. Null for every app the chat draws itself.
  */
 export function appSite(id: unknown): { href: string; title: string } | null {
   const app = CHAT_APPS.find((item) => item.id === id);
-  return app && "site" in app ? app.site : null;
+  return app && "site" in app ? { href: `/api/chat/app-site/${app.id}`, title: app.site.title } : null;
 }
 
 /** The apps in `ids` that have a row in the sidebar's Apps section (and a /chat?page=<id> link). */

@@ -358,10 +358,12 @@ const before9 = { snap: await snapshot(), check: await slugCheck(), pins: await 
 await rejects(pin5(alice, 'pin', null, null, 'tasks'), /pin_unavailable/, 'before the migration an app cannot be pinned');
 await db.exec(`begin;\n${appsUp}\n-- pinned apps\ncommit;`);
 const after9 = { snap: await snapshot(), check: await slugCheck() };
-eq(after9.snap.sigs, ['chat_pins(uuid,text,text,uuid,text)'], 'still one 5-argument chat_pins');
+eq(after9.snap.sigs, ['chat_pins(uuid,text,text,uuid,text,text[])'], 'still exactly one chat_pins, now with p_hidden_pages');
+eq((await one(`select has_function_privilege('service_role','public.chat_pins(uuid,text,text,uuid,text,text[])','execute') e`)).e, true, 'service_role can execute it');
+eq(await pinNamed4(alice, 'get'), before9.pins, 'a call with the older named arguments still works');
 eq(after9.snap.roomSlugCheck, roomSlugCheckBefore, 'room_slug check untouched by the apps migration');
 ok(after9.check !== before9.check, 'the page_slug check was replaced');
-for (const role of ['anon', 'authenticated']) eq((await one(`select has_function_privilege($1,'public.chat_pins(uuid,text,text,uuid,text)','execute') e`, [role])).e, false, `${role} still cannot execute chat_pins`);
+for (const role of ['anon', 'authenticated']) eq((await one(`select has_function_privilege($1,'public.chat_pins(uuid,text,text,uuid,text,text[])','execute') e`, [role])).e, false, `${role} still cannot execute chat_pins`);
 eq(await pin5(alice, 'get'), before9.pins, 'existing pins (the Gainers Table among them) are unchanged');
 eq((await pin5(alice, 'pin', null, null, 'tasks')).at(-1), { kind: 'page', page: 'tasks' }, 'an app slug is saved and returned');
 eq((await pin5(alice, 'pin', null, null, 'tasks')).filter((p) => p.page === 'tasks').length, 1, 'pinning it again adds nothing');
@@ -372,6 +374,16 @@ await rejects(db.query(`insert into chat_conversation_pins(account_id,page_slug)
 await rejects(pin5(pubOnly.acct, 'pin', null, null, 'gainers-table'), /pin_unavailable/, 'the Gainers Table still needs the Gainers room');
 eq((await pin5(pubOnly.acct, 'pin', null, null, 'reader')).at(-1), { kind: 'page', page: 'reader' }, 'the database saves an app slug for any member: the server checks who may open the app');
 eq((await pin5(alice, 'unpin', null, null, 'trading-desk')).some((p) => p.page === 'trading-desk'), false, 'unpin removes it');
+// A pinned app the server is hiding from the member does not use up one of their 50.
+const pin6 = (user, action, page, hidden) => asRole('service_role', () => one(`select public.chat_pins($1,$2,null,null,$3,$4::text[]) as pins`, [user, action, page, hidden]).then((r) => r.pins));
+await db.query(`delete from chat_conversation_pins where account_id=$1 and (page_slug is not null or id in (select id from chat_conversation_pins where account_id=$1 and page_slug is null order by id offset 49))`, [bob]);
+eq((await one(`select count(*)::int n from chat_conversation_pins where account_id=$1`, [bob])).n, 49, 'Bob has 49 pins he can see');
+await db.query(`insert into chat_conversation_pins(account_id,page_slug) values($1,'tasks')`, [bob]);
+await rejects(pin5(bob, 'pin', null, null, 'reader'), /pin_limit/, 'counted as before when the server names no hidden pin');
+eq((await pin6(bob, 'pin', 'reader', ['tasks'])).at(-1), { kind: 'page', page: 'reader' }, 'a hidden pin does not use up the 50th place');
+await rejects(pin6(bob, 'pin', 'superstar', ['tasks']), /pin_limit/, 'the limit still holds at 50 pins he can see');
+eq((await one(`select count(*)::int n from chat_conversation_pins where account_id=$1`, [bob])).n, 51, 'the hidden row is kept');
+await rejects(pin6(bob, 'pin', 'superstar', null), /pin_limit/, 'a null list is an empty list');
 const withApp = await pin5(alice, 'get');
 await db.exec(`begin;\n${appsUp}\n-- second apply\ncommit;`);
 eq([await snapshot(), await slugCheck(), await pin5(alice, 'get')], [after9.snap, after9.check, withApp], 'a second apply changes nothing');

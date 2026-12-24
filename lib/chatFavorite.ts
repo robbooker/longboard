@@ -58,6 +58,10 @@ export function pinLabel(target: PinTarget) {
   }
   return favoriteLabel(target);
 }
+/** The pinnable apps this member cannot open now (`apps` as in pinAllowed): their saved pins are hidden. */
+export function hiddenPinPages(apps: readonly string[]): PinnableChatPage[] {
+  return PINNABLE_CHAT_PAGES.map((page) => page.slug).filter((slug) => !pinAllowed({ kind: "page", page: slug }, apps));
+}
 /** For a pinned app that is a site of its own (appSite): the address its pin opens in a new tab, as its Apps row does. */
 export function pinSiteHref(target: PinTarget): string | null {
   return appSite(pinnedAppId(target))?.href ?? null;

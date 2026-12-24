@@ -1,11 +1,20 @@
 -- Rollback for 20270201120000_chat_pin_app_pages.sql.
 -- Removes pinned apps (every page pin other than the Gainers Table), limits page_slug to
 -- 'gainers-table' again and restores public.chat_pins as 20261229120000_chat_pin_gainers_table.sql
--- left it. Room, DM and Gainers Table pins are untouched. Safe to run twice.
+-- left it (5 arguments). Room, DM and Gainers Table pins are untouched. It says how many pinned apps
+-- it removed (a notice). Safe to run twice.
 
 set local lock_timeout = '5s';
 
-delete from public.chat_conversation_pins where page_slug is not null and page_slug <> 'gainers-table';
+do $$
+declare removed integer;
+begin
+ delete from public.chat_conversation_pins where page_slug is not null and page_slug <> 'gainers-table';
+ get diagnostics removed = row_count;
+ raise notice '20270201120000_chat_pin_app_pages rollback: removed % pinned app(s)', removed;
+end $$;
+
+drop function if exists public.chat_pins(uuid, text, text, uuid, text, text[]);
 
 alter table public.chat_conversation_pins
  drop constraint if exists chat_conversation_pins_page_slug_check;

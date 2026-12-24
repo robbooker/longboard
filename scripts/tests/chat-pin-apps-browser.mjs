@@ -3,9 +3,10 @@
 // (https://do.robbooker.com) is never reached: a stand-in page answers every request to it.
 //
 // Alice is the chat's owner here (CHAT_OWNER_ACCOUNT_ID, the deskStripOwner preset) and an admin.
-//  1. She opens Tasks (/chat?page=tasks) and pins it from the header menu ("Pin Tasks"): it shows
-//     in Pinned with its name, as the same new-tab link to the site as its Apps row; a reload keeps
-//     it; the menu now says "Unpin Tasks" (picture: CHAT_SHOT_DIR/pinned-tasks.png).
+//  1. The Tasks row leaves the chat (a new tab), so she puts Tasks on a Six card from the card
+//     picker and pins it from the card's own bar ("Pin Tasks", then "Unpin Tasks"): it shows in
+//     Pinned with its name, as the same new-tab link as its Apps row; a reload keeps it
+//     (pictures: CHAT_SHOT_DIR/pinned-tasks.png, tasks-card-bar.png). No address is typed for it.
 //  2. She opens the Reader from its Apps row and pins it the same way; from a room, the pinned
 //     Reader opens the Reader, exactly as its Apps row does. The Gainers Table pin still works.
 //  3. She unpins Tasks from Pinned; a reload shows it gone, the Reader still pinned.
@@ -73,22 +74,40 @@ try {
   await page.setViewport({ width: 1280, height: 800 });
   await signIn(page, base, 'alice@example.test', { next: '/chat' });
   const [{ id: ALICE }] = await sql("select id from profiles where email='alice@example.test'");
-  await page.goto(`${base}/chat?page=tasks`, { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('iframe[data-app-site="tasks"]', { visible: true });
-  await hydrated(page, 'button[aria-label="Chat settings"]');
+  // The Tasks row leaves the chat, so she puts Tasks on a card and pins it from the card's own bar.
+  await page.goto(`${base}/chat`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#chat-room-navigation a[data-chat-app="tasks"]', { visible: true });
   assert.equal(await page.$(`${PINNED} [aria-label="Open pinned Tasks"]`), null, 'nothing pinned yet');
-  await openMenu(page);
-  assert.equal(await optionText(page), 'Pin Tasks', 'the header menu offers the open app');
-  await page.click(OPTION);
+  await page.setViewport({ width: 1600, height: 1000 });
+  await page.goto(`${base}/chat/six`, { waitUntil: 'domcontentloaded' });
+  const card = 'section[data-card="1"]';
+  await page.waitForSelector(`${card} button[aria-label="Remove card 1"]`);
+  await hydrated(page, `${card} button[aria-label="Remove card 1"]`);
+  await page.click(`${card} button[aria-label="Remove card 1"]`);
+  await page.waitForSelector(`${card} button[aria-label="Choose card 1"]`);
+  await page.click(`${card} button[aria-label="Choose card 1"]`);
+  await page.waitForSelector(`${card} [data-card-picker]`);
+  await page.click(`${card} [data-card-picker] input[value="app"]`);
+  await page.select(`${card} [data-card-picker] select`, 'tasks');
+  await page.click(`${card} [data-card-picker] button[type=submit]`);
+  await page.waitForSelector(`${card} iframe[data-app-site="tasks"]`, { visible: true });
+  const BAR_PIN = `${card} [data-app-site-view="tasks"] [data-chat-pins="option"] button`;
+  await page.waitForSelector(`${BAR_PIN}:not([disabled])`);
+  assert.equal(await page.$eval(BAR_PIN, (el) => el.textContent.trim()), 'Pin Tasks', "the card's bar offers the pin");
+  await page.click(BAR_PIN);
+  await page.waitForFunction((s) => document.querySelector(s)?.textContent.trim() === 'Unpin Tasks', {}, BAR_PIN);
+  assert.equal(await page.$eval(BAR_PIN, (el) => el.getAttribute('aria-pressed')), 'true');
+  if (shots) await (await page.$(card)).screenshot({ path: `${shots}/tasks-card-bar.png` });
+  await page.setViewport({ width: 1280, height: 800 });
+  await page.goto(`${base}/chat`, { waitUntil: 'domcontentloaded' });
   const TASKS_PIN = `${PINNED} a[aria-label="Open pinned Tasks"]`;
   await page.waitForSelector(TASKS_PIN, { visible: true });
-  await page.waitForFunction((s) => document.querySelector(s)?.textContent.trim() === 'Unpin Tasks', {}, OPTION);
-  await closeMenu(page);
   assert.equal(await page.$eval(TASKS_PIN, (a) => a.textContent.trim()), 'Tasks', 'it is in Pinned with its name');
   const rowLink = await page.$eval('#chat-room-navigation a[data-chat-app="tasks"]', (a) => [a.getAttribute('href'), a.target, a.rel]);
-  assert.deepEqual(rowLink, [SITE, '_blank', 'noopener']);
+  assert.deepEqual(rowLink, ['/api/chat/app-site/tasks', '_blank', 'noopener']);
   assert.deepEqual(await page.$eval(TASKS_PIN, (a) => [a.getAttribute('href'), a.target, a.rel]), rowLink, 'the pin opens exactly what the Apps row opens');
   assert.deepEqual((await api(page)).body.pins, [{ kind: 'page', page: 'tasks', label: 'Tasks' }]);
+  assert.equal(await page.evaluate((host) => document.documentElement.outerHTML.includes(host), new URL(SITE).host), false, "the site's address is not in her page");
   assert.deepEqual(await saved(), [{ account_id: ALICE, page_slug: 'tasks' }], 'saved for her');
 
   // A reload keeps it.
@@ -161,7 +180,7 @@ try {
   await other.close();
 
   assert.deepEqual(errors, [], `unexpected browser errors: ${errors.join('; ')}`);
-  console.log('PASS chat-pin-apps: the owner pins Tasks from its header menu (a new-tab link in Pinned, as its Apps row), reload keeps it, the Reader pins and opens from Pinned, Gainers Table pin unchanged, unpin and reload; a member cannot pin Tasks through the API, a saved row shows him nothing, and he can pin the Reader.');
+  console.log('PASS chat-pin-apps: the owner puts Tasks on a card and pins it from the card bar (a new-tab link in Pinned, as its Apps row), reload keeps it, the Reader pins and opens from Pinned, Gainers Table pin unchanged, unpin and reload; a member cannot pin Tasks through the API, a saved row shows him nothing, and he can pin the Reader.');
 } finally {
   await browser.close();
 }

@@ -3,7 +3,7 @@ import { requireChatUser } from "@/lib/chatAuth";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { CHAT_UUID } from "@/lib/chatMembers";
 import { parseChatRoom } from "@/lib/publicChat";
-import { parsePinnableChatPage, pinAllowed, pinLabel, pinnedAppId, type ChatPin, type PinTarget } from "@/lib/chatFavorite";
+import { hiddenPinPages, parsePinnableChatPage, pinAllowed, pinLabel, pinnedAppId, type ChatPin, type PinTarget } from "@/lib/chatFavorite";
 import { chatAppsFor } from "@/lib/chatApps.server";
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) =>
@@ -53,7 +53,12 @@ async function handle(req: NextRequest, write: boolean) {
       p_conversation: target?.kind === "dm" ? target.conversationId : null,
     };
     if (target?.kind === "page") rpcArgs.p_page = target.page;
-    const { data, error } = await admin.rpc("chat_pins", rpcArgs);
+    // A pinned app this member cannot open is hidden from them, so it must not use up one of
+    // their 50: the database leaves these out of its count.
+    const hidden = action === "pin" ? hiddenPinPages(await apps()) : [];
+    let { data, error } = await admin.rpc("chat_pins", hidden.length ? { ...rpcArgs, p_hidden_pages: hidden } : rpcArgs);
+    // A database without the pinned-apps migration does not know p_hidden_pages: ask as before.
+    if (error && hidden.length && error.code === "PGRST202") ({ data, error } = await admin.rpc("chat_pins", rpcArgs));
     if (error) {
       const isPage = target?.kind === "page";
       const messages: Record<string, string> = {
