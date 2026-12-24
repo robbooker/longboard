@@ -8,6 +8,7 @@ vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: mock.admin, requestOr
 vi.mock("@/lib/chatMembers", () => ({ findChatMember: mock.member }));
 
 import * as pagesRoute from "@/app/api/chat/pages/route";
+import { loadSidebarPages, loadSidebarPagesWithin, SIDEBAR_PAGES_WAIT_MS } from "@/lib/chatPagesServer";
 import * as linksRoute from "@/app/api/chat/pages/links/route";
 import * as myLinksRoute from "@/app/api/chat/pages/my-links/route";
 import * as shareRoute from "@/app/api/chat/pages/my-links/share/route";
@@ -123,6 +124,77 @@ describe("who may use Pages", () => {
     expect((await linksRoute.POST(req("/api/chat/pages/links", "POST", {}))).status).toBe(403);
     expect((await myLinksRoute.DELETE(req(`/api/chat/pages/my-links?id=${LINK}`, "DELETE"))).status).toBe(403);
     expect(mock.auth).not.toHaveBeenCalled();
+  });
+});
+
+describe("the first chat page's own copy of the list (loadSidebarPages)", () => {
+  const rows = [{ id: PAGE, slug: "calendar-of-events", name: "Calendar of Events", kind: "webinar-calendar", embed_url: null, built_in: true }];
+  it("is what the route answers, with the member it was read for", async () => {
+    respond = (query) => ({ data: query.filters.some((f) => f[1] === "suggested_by") ? [] : rows });
+    const fromRoute = await (await pagesRoute.GET(req("/api/chat/pages"))).json();
+    queries = [];
+    const first = await loadSidebarPages(access() as never);
+    expect(first).toEqual({ memberId: ME, ...fromRoute });
+    expect(first?.pages.map((page) => page.name)).toEqual(["Calendar of Events"]);
+    // The member's own suggestions are read for the member the server found, never a sent id.
+    expect(eqs(queries.find((query) => query.filters.some((f) => f[1] === "suggested_by")))).toMatchObject({ suggested_by: ME });
+    expect(writes()).toEqual([]);
+  });
+  it("is nothing for anyone the route refuses, and reads nothing for them", async () => {
+    expect(await loadSidebarPages({ ok: false, status: 401, error: "unauthenticated" } as never)).toBeNull();
+    expect(await loadSidebarPages(access({ longboard: false }) as never)).toBeNull();
+    expect(queries).toEqual([]);
+    mock.member.mockResolvedValue(null);
+    expect(await loadSidebarPages(access() as never)).toBeNull();
+    expect(queries).toEqual([]);
+  });
+  it("is nothing, and never an error, when the list cannot be read: the browser's read then decides", async () => {
+    respond = () => ({ data: null, error: { message: "down" } });
+    expect(await loadSidebarPages(access() as never)).toBeNull();
+    respond = () => { throw new Error("network"); };
+    expect(await loadSidebarPages(access() as never)).toBeNull();
+    mock.member.mockRejectedValue(new Error("member_lookup_failed"));
+    expect(await loadSidebarPages(access() as never)).toBeNull();
+    mock.admin.mockReturnValue(null);
+    expect(await loadSidebarPages(access() as never)).toBeNull();
+  });
+});
+
+describe("the first chat page never waits long for its page list (loadSidebarPagesWithin)", () => {
+  const list = { memberId: ME, pages: [], canManage: false, suggestions: [], waiting: [] };
+  it("a read that hangs is given up after the limit: null, so the page draws and the browser's read decides", async () => {
+    vi.useFakeTimers();
+    try {
+      let answered: unknown = "waiting";
+      const result = loadSidebarPagesWithin(access() as never, SIDEBAR_PAGES_WAIT_MS, () => new Promise(() => {}));
+      result.then((value) => (answered = value));
+      await vi.advanceTimersByTimeAsync(SIDEBAR_PAGES_WAIT_MS - 1);
+      expect(answered).toBe("waiting");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(answered).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("a read that answers in time is used, and its timer is cleared at once", async () => {
+    vi.useFakeTimers();
+    try {
+      expect(await loadSidebarPagesWithin(access() as never, SIDEBAR_PAGES_WAIT_MS, async () => list)).toEqual(list);
+      expect(vi.getTimerCount()).toBe(0);
+      // A read that fails is null at once, not after the limit, and leaves no timer either.
+      expect(await loadSidebarPagesWithin(access() as never, SIDEBAR_PAGES_WAIT_MS, async () => { throw new Error("down"); })).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+      // The real read, through the same limit.
+      respond = () => ({ data: [] });
+      expect(await loadSidebarPagesWithin(access() as never)).toEqual(list);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("the limit is short: about a second and a half", () => {
+    expect(SIDEBAR_PAGES_WAIT_MS).toBe(1500);
   });
 });
 
