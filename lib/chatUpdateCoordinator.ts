@@ -530,6 +530,26 @@ export class ChatUpdateCoordinator {
       headers: { "Content-Type": "application/json" },
     });
   }
+  /**
+   * SWITCH-FAST: resolves once every read asked for up to now (waiting to be sent, or sent) has
+   * been answered or has failed and its readers have been handed the answer, and after `maxMs` at
+   * the latest. Reads asked for later are not waited for. Never rejects.
+   */
+  answered(maxMs: number): Promise<void> {
+    const reads = [...this.queued.values(), ...this.inflight.values()].map((read) => read.promise);
+    return new Promise<void>((done) => {
+      const timer = setTimeout(done, maxMs);
+      void Promise.allSettled(reads)
+        // A reader gets its answer as a Response and reads its body (see `read`): the same step
+        // here, begun after theirs, ends after theirs; the turn after it, their work is done.
+        .then(() => new Response("null").json())
+        .then(() => new Promise((turn) => setTimeout(turn, 0)))
+        .then(() => {
+          clearTimeout(timer);
+          done();
+        });
+    });
+  }
   private scheduleFlush() {
     if (this.flushTimer || this.stopped) return;
     this.flushTimer = setTimeout(() => {
