@@ -192,12 +192,11 @@
         "app/api/admin/webinar/**",
         "scripts/webinar/**"
       ],
-      "public": [],
+      "public": [
+        { "file": "lib/webinar/emailFrame.ts", "offers": "The page frame the briefing emails are built in (renderWebinarEmailHtml, escapeHtml, the sender name), for the TV emails that use the same frame. Text only: no database, no network.", "onlyFrom": ["lib/tv/subscribe.ts", "lib/tv/newEpisodeEmail.ts"] },
+        { "file": "lib/webinar/quietHours.ts", "offers": "The quiet-hours rule for email (isFollowupQuietHours, 9 PM to 8 AM Eastern), for the member access reminders that hold their emails overnight the same way. A time check: no database, no network.", "onlyFrom": ["lib/members/accessReminders.ts", "scripts/members/access-reminders-dry-run.ts"] }
+      ],
       "allowed": [
-        { "from": "lib/tv/subscribe.ts", "mayImport": ["lib/webinar/register.ts"], "reason": "The TV sign-up email is built with the webinar emails' page frame (renderWebinarEmailHtml, escapeHtml, WEBINAR_EMAIL_FROM_NAME; text only, no database). register.ts also holds the registration store. To untangle: move the email frame to its own small file and make that public." },
-        { "from": "lib/tv/newEpisodeEmail.ts", "mayImport": ["lib/webinar/register.ts"], "reason": "The TV new-episode email is built with the same webinar email frame (renderWebinarEmailHtml, escapeHtml, WEBINAR_EMAIL_FROM_NAME). To untangle: the same small public file for the email frame." },
-        { "from": "lib/members/accessReminders.ts", "mayImport": ["lib/webinar/followupEngine.ts"], "reason": "The member access reminders hold their emails overnight with the follow-ups' quiet-hours rule (isFollowupQuietHours, 9 PM to 8 AM Eastern; a pure time check). followupEngine.ts also sends the follow-ups. To untangle: move the quiet-hours rule and its two hour settings to a shared mail file." },
-        { "from": "scripts/members/access-reminders-dry-run.ts", "mayImport": ["lib/webinar/followupEngine.ts"], "reason": "The access reminders' dry run prints whether it is quiet hours with the same rule (isFollowupQuietHours). To untangle: the same shared mail file." }
       ]
     },
     {

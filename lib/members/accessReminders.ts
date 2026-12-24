@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { MemberPerson } from "@/lib/members/types";
 import { WELCOME_TTL_MS, longboardSignInLink, newWelcomeToken, resendMailer, supabaseWelcomeStore, welcomeLink, welcomeTokenHash, type Mail, type Mailer, type WelcomeKind, type WelcomeStore } from "@/lib/members/welcome";
-import { isFollowupQuietHours } from "@/lib/webinar/followupEngine";
+import { isFollowupQuietHours } from "@/lib/webinar/quietHours";
 
 /**
  * Booker Stock Club member access reminders (Liz, 12-16, ticket #640). A club buyer who has not

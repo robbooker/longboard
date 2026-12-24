@@ -18,7 +18,7 @@ import { normalizeEmail } from "@/lib/memberAccess";
 import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/mail/mailer";
 import { isTvHost, tvAudience, tvHref, TV_BASE_PATH, TV_ORIGIN } from "@/lib/tv/host";
 import { createWebinarRateLimiter, type WebinarRateLimiter } from "@/lib/signupRateLimit";
-import { escapeHtml, renderWebinarEmailHtml, WEBINAR_EMAIL_FROM_NAME } from "@/lib/webinar/register";
+import { escapeHtml, renderWebinarEmailHtml, WEBINAR_EMAIL_FROM_NAME } from "@/lib/webinar/emailFrame";
 
 export const TV_CONFIRM_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const TV_CONFIRM_RESEND_COOLDOWN_MS = 10 * 60 * 1000;

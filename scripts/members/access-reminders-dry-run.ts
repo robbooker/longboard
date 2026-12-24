@@ -11,7 +11,7 @@
 // The same counts are at GET /api/cron/member-access-reminders?dry=1 (with the CRON_SECRET).
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { listDueAccessReminders, supabaseAccessReminderStore } from "@/lib/members/accessReminders";
-import { isFollowupQuietHours } from "@/lib/webinar/followupEngine";
+import { isFollowupQuietHours } from "@/lib/webinar/quietHours";
 
 async function main() {
   const list = process.argv.includes("--list");
