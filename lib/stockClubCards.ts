@@ -8,7 +8,11 @@ import { borrowForDay } from "@/lib/chatGainersBorrowDb";
 import type { ClubPick } from "@/lib/stockClub";
 import { readFacts, type ClubFactsRow } from "@/lib/stockClubServer";
 
-/** A saved pick never changes (the table allows insert and select only), so it is kept this long. */
+/**
+ * A saved pick never changes (the table allows insert and select only), so it is kept this long.
+ * If chat_club_picks ever gets an update or a delete (a "remove alert" feature, for one), this
+ * must be cleared on that change or made much shorter: until then a kept pick would still be served.
+ */
 export const CARD_PICK_KEEP_MS = 10 * 60_000;
 /**
  * Country, inst own and borrow are filled in by the lookup program a few minutes after a post, so

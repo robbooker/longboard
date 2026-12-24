@@ -2,8 +2,18 @@
 // asked for in one request, and a card already loaded on this page is not asked for again.
 import { CLUB_CARDS_PER_REQUEST, type ClubPick } from "@/lib/stockClub";
 
+/** A request that failed is sent once more after this long, for the cards still on screen. */
+export const CLUB_CARDS_RETRY_MS = 2_000;
 const cache = new Map<string, Promise<ClubPick | null>>();
+/** For each card being loaded: whether a card that asked for it is still mounted. */
+const wanted = new Map<string, Array<() => boolean>>();
 let waiting: Map<string, (pick: ClubPick | null) => void> | null = null;
+
+/** The cards of one request by message id, or null when the request failed. */
+const ask = (ids: string[]): Promise<Record<string, ClubPick> | null> =>
+  fetch(`/api/chat/club/pick?messages=${ids.join(",")}`, { cache: "no-store" })
+    .then(async (response) => (response.ok ? (((await response.json()) as { picks?: Record<string, ClubPick> }).picks ?? {}) : null))
+    .catch(() => null);
 
 function send() {
   const batch = waiting;
@@ -12,19 +22,32 @@ function send() {
   const ids = [...batch.keys()];
   for (let i = 0; i < ids.length; i += CLUB_CARDS_PER_REQUEST) {
     const part = ids.slice(i, i + CLUB_CARDS_PER_REQUEST);
-    fetch(`/api/chat/club/pick?messages=${part.join(",")}`, { cache: "no-store" })
-      .then(async (response) => (response.ok ? (((await response.json()) as { picks?: Record<string, ClubPick> }).picks ?? null) : null))
-      .catch(() => null)
+    void ask(part)
+      .then(async (picks) => {
+        if (picks) return picks;
+        // One more try, and only one: for the cards still mounted, while the tab is being looked at.
+        await new Promise((resolve) => setTimeout(resolve, CLUB_CARDS_RETRY_MS));
+        const visible = typeof document !== "undefined" && document.visibilityState === "visible";
+        const again = visible ? part.filter((id) => wanted.get(id)?.some((mounted) => mounted())) : [];
+        return again.length ? ask(again) : null;
+      })
       .then((picks) => {
-        for (const id of part) batch.get(id)?.(picks?.[id] ?? null);
+        for (const id of part) {
+          wanted.delete(id);
+          batch.get(id)?.(picks?.[id] ?? null);
+        }
       });
   }
 }
 
-/** One post's card, or null when it can't be read (the post's plain text shows instead). */
-export function loadClubPick(messageId: string): Promise<ClubPick | null> {
+/**
+ * One post's card, or null when it can't be read (the post's plain text shows instead).
+ * `mounted` says whether the card asking is still on the page, for the one retry after a failure.
+ */
+export function loadClubPick(messageId: string, mounted: () => boolean = () => true): Promise<ClubPick | null> {
   let entry = cache.get(messageId);
   if (!entry) {
+    wanted.set(messageId, []);
     entry = new Promise<ClubPick | null>((resolve) => {
       if (!waiting) {
         waiting = new Map();
@@ -38,10 +61,12 @@ export function loadClubPick(messageId: string): Promise<ClubPick | null> {
     });
     cache.set(messageId, entry);
   }
+  wanted.get(messageId)?.push(mounted);
   return entry;
 }
 
 export function forgetClubPicksForTests() {
   cache.clear();
+  wanted.clear();
   waiting = null;
 }

@@ -18,7 +18,7 @@ const publish = vi.fn();
 vi.mock("@/lib/chatRealtimePublish", () => ({ publishRoomEventAfterResponse: (...a: unknown[]) => publish(...a) }));
 const kickPush = vi.fn();
 vi.mock("@/lib/chatPush", () => ({ kickChatPushAfterResponse: (...a: unknown[]) => kickPush(...a) }));
-const MESSAGE = "00000000-0000-4000-8000-000000000001";
+const MESSAGE = "abcdef00-0000-4000-8000-000000000001";
 const OTHER = "00000000-0000-4000-8000-000000000002";
 const pickRow = { message_id: MESSAGE, data: { ticker: "AAAA", day: "2026-11-06", country: null, instOwnPct: null, borrow: null, levels: [], chart: null, source: "auto" } };
 const rpc = vi.fn(async (name: string) => (name === "chat_gainers_table" ? { data: [], error: null } : { data: [], error: null }));
@@ -95,6 +95,16 @@ describe("/api/chat/club/pick", () => {
     const body = await (await call()).json();
     expect(body.pick).toMatchObject({ ticker: "AAAA", country: "China", instOwnPct: 7.5 });
     expect((await call(OTHER)).status).toBe(404);
+  });
+  it("an id in capitals finds the same card", async () => {
+    auth = person({ longboard: true });
+    const response = await call(MESSAGE.toUpperCase());
+    expect(response.status).toBe(200);
+    expect((await response.json()).pick).toMatchObject({ ticker: "AAAA" });
+    expect(pickReads).toHaveBeenLastCalledWith([MESSAGE]);
+    const { GET } = await import("@/app/api/chat/club/pick/route");
+    const both = await GET(new NextRequest(`http://x/api/chat/club/pick?messages=${MESSAGE.toUpperCase()},${MESSAGE}`));
+    expect(Object.keys((await both.json()).picks)).toEqual([MESSAGE]);
   });
   const many = async (list: string) => {
     const { GET } = await import("@/app/api/chat/club/pick/route");

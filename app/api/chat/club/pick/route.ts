@@ -26,7 +26,9 @@ export async function GET(request: NextRequest) {
   if (!auth.ok) return json({ error: auth.error }, auth.status);
   if (!canAccessChatRoom(auth.access, "club")) return json({ error: "room_access_required" }, 403);
   const many = request.nextUrl.searchParams.get("messages");
-  const ids = many === null ? [request.nextUrl.searchParams.get("message") ?? ""] : [...new Set(many.split(","))];
+  // Lowercase, as the database gives them back: an id typed in capitals finds its card all the same.
+  const asked = many === null ? [request.nextUrl.searchParams.get("message") ?? ""] : many.split(",");
+  const ids = [...new Set(asked.map((id) => id.toLowerCase()))];
   if (ids.length > CLUB_CARDS_PER_REQUEST || !ids.every((id) => UUID.test(id))) return json({ error: "invalid_message" }, 400);
   const db = createChatAdminClient();
   if (!db) return json({ error: "club_unavailable" }, 503);

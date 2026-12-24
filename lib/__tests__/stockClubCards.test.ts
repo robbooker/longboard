@@ -7,7 +7,7 @@ import type { ClubPick } from "@/lib/stockClub";
 const server = vi.hoisted(() => ({ readFacts: vi.fn() }));
 vi.mock("@/lib/stockClubServer", () => server);
 import { CARD_FRESH_SHARE_MS, CARD_PICK_KEEP_MS, forgetClubCardsForTests, readClubCards, sharedReads } from "@/lib/stockClubCards";
-import { forgetClubPicksForTests, loadClubPick } from "@/lib/stockClubCardLoader";
+import { CLUB_CARDS_RETRY_MS, forgetClubPicksForTests, loadClubPick } from "@/lib/stockClubCardLoader";
 
 const found = (keys: string[], tag = "") => new Map(keys.map((key) => [key, `${key}${tag}`]));
 
@@ -157,6 +157,7 @@ describe("loadClubPick", () => {
     forgetClubPicksForTests();
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("document", { visibilityState: "visible" });
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -181,13 +182,48 @@ describe("loadClubPick", () => {
     await Promise.all(loads);
     expect(fetchMock.mock.calls.map(([url]) => String(url).split("=")[1].split(",").length)).toEqual([30, 1]);
   });
-  it("a card that couldn't be read is null and asked for again on its next mount", async () => {
-    fetchMock.mockResolvedValueOnce(answer({}, false)).mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(answer({ [ID(1)]: rows[ID(1)] }));
-    for (const expected of [null, null, rows[ID(1)]]) {
-      const load = loadClubPick(ID(1));
-      await vi.runAllTimersAsync();
-      expect(await load).toEqual(expected);
-    }
+  const failed = () => ({ ok: false, json: async () => ({}) });
+  it("a request that failed is sent once more two seconds later, and the cards fill in", async () => {
+    fetchMock.mockResolvedValueOnce(failed()).mockResolvedValueOnce(answer({ [ID(1)]: rows[ID(1)], [ID(2)]: rows[ID(2)] }));
+    const loads = [loadClubPick(ID(1)), loadClubPick(ID(2))];
+    await vi.advanceTimersByTimeAsync(CLUB_CARDS_RETRY_MS - 1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await Promise.all(loads)).toEqual([rows[ID(1)], rows[ID(2)]]);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(Array(2).fill(`/api/chat/club/pick?messages=${ID(1)},${ID(2)}`));
+  });
+  it("only one retry: a second failure leaves the cards as text until their next mount", async () => {
+    fetchMock.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(failed()).mockResolvedValueOnce(answer({ [ID(1)]: rows[ID(1)] }));
+    const load = loadClubPick(ID(1));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await load).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const next = loadClubPick(ID(1));
+    await vi.runAllTimersAsync();
+    expect(await next).toEqual(rows[ID(1)]);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+  it("the retry asks only for cards still mounted, and a card the server has no pick for is not a failure", async () => {
+    fetchMock.mockResolvedValueOnce(failed()).mockResolvedValueOnce(answer({ [ID(2)]: rows[ID(2)] })).mockResolvedValueOnce(answer({}));
+    const loads = [loadClubPick(ID(1), () => false), loadClubPick(ID(2), () => false), loadClubPick(ID(2), () => true)];
+    await vi.runAllTimersAsync();
+    expect(await Promise.all(loads)).toEqual([null, rows[ID(2)], rows[ID(2)]]);
+    expect(fetchMock.mock.calls[1][0]).toBe(`/api/chat/club/pick?messages=${ID(2)}`);
+    const missing = loadClubPick(ID(9));
+    await vi.runAllTimersAsync();
+    expect(await missing).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+  it("no retry when no card is mounted any more or the tab is hidden", async () => {
+    fetchMock.mockResolvedValue(failed());
+    const gone = loadClubPick(ID(1), () => false);
+    await vi.runAllTimersAsync();
+    expect(await gone).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    vi.stubGlobal("document", { visibilityState: "hidden" });
+    const hidden = loadClubPick(ID(2));
+    await vi.runAllTimersAsync();
+    expect(await hidden).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

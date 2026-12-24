@@ -98,7 +98,7 @@ export function StockClubCard({ messageId, fallback }: { messageId: string; fall
   const [pick, setPick] = useState<ClubPick | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
-    loadClubPick(messageId).then((value) => live && setPick(value));
+    loadClubPick(messageId, () => live).then((value) => live && setPick(value));
     return () => {
       live = false;
     };
