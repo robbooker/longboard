@@ -284,6 +284,16 @@ async function runOnce(t, base) {
       return { code: 1, error: `fixture did not listen on ${db}` };
     }
     mark('fixture');
+    // EXPERIMENT (one CI run): even shards ask for every route at once, odd shards as before.
+    const together = process.env.CI && shard[0] % 2 === 0;
+    if (together) {
+      if (!await until(() => listening(app), 240, alive(dev))) return { code: 1, error: 'Next dev server did not start' };
+      mark('listening');
+      const [up] = await Promise.all([until(() => fetchOk(`http://localhost:${app}/login`, 120000), 240, alive(dev)),
+        ...['/chat', ...WARM].map(path => fetchOk(`http://localhost:${app}${path}`, 180000))]);
+      if (!up) return { code: 1, error: 'Next dev server did not start' };
+      parts.together = 1;
+    } else
     if (!await until(() => fetchOk(`http://localhost:${app}/login`, 120000), 240, alive(dev))) return { code: 1, error: 'Next dev server did not start' };
     // Compile the chat pages and the read routes before the test's clock starts: a dev server
     // compiles each route on its first request, which on CI can outlast a test's short waits.
