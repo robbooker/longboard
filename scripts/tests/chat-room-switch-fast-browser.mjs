@@ -191,9 +191,14 @@ const AWAY=['kept, replies arrived while away','kept, replies arrived while away
 const STALE='kept, unread in the newest page, bell not yet updated';
 const SLOW=1500*scale; // how slowly the batched reads answer in the slow-bell case
 const UNREAD=[...AWAY,'kept, unread in the newest page','kept, unread in the newest page, bell not yet updated','kept, unread in the newest page, slow bell','kept, unread older than the newest page','kept, unread in a reply','kept, landing message deleted','kept by the device, unread in the newest page','first visit, unread in the newest page','first visit, unread older than the newest page'];
+// --width=1440 or --width=390 runs that width alone (the manifest runs each as its own entry, about two minutes
+// apiece); with no argument both are run. Every case and check is made at each width.
+const only=process.argv.find(arg=>arg.startsWith('--width='))?.slice(8);
+const WIDTHS=only?[Number(only)]:[1440,390];
+assert.ok(WIDTHS.every(width=>width===1440||width===390),`unknown width ${only}`);
 const NONE=['first visit, nothing unread','kept, nothing unread'];
 try{
- for(const width of [1440,390]){
+ for(const width of WIDTHS){
   const two=await run(width,false),one=await run(width,true);
   console.log(`landings ${width}: ${JSON.stringify(Object.fromEntries(Object.entries(one).map(([name,v])=>[name,{top:v.landing.top,fromBottom:v.landing.fromBottom,rows:`${v.landing.first}-${v.landing.last}`,read:v.reads.readThrough,readTwo:two[name].reads.readThrough}])))}`);
   for(const name of [...NONE,...UNREAD]){
