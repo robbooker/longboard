@@ -32,7 +32,7 @@ import {
   NEWS_FEED_PAGE,
   WAITING_CHAT_PAGES,
 } from "../hooks/useChatPages";
-import { INNER_CIRCLE_UPGRADE_ROW, sidebarAppsIn, type ChatAppId } from "@/lib/chatApps";
+import { chatAppsIn, INNER_CIRCLE_UPGRADE_ROW, isGamesApp, sidebarRowsIn, type ChatAppId } from "@/lib/chatApps";
 import { DEVELOPERS_LINK_LABEL, DEVELOPERS_PAGE_HREF } from "@/lib/chatDeveloperAccess";
 import type { GoLiveScheduleInput } from "@/lib/chatWebinarSchedule";
 import styles from "../PublicChat.module.css";
@@ -225,8 +225,14 @@ function RoomNav({
   openPageId,
   onOpenPage,
 }: RoomNavProps) {
+  // The Games link is fetched ahead only once the pointer or a finger reaches its row. The link does
+  // that itself (prefetch on), so the room list needs no router of its own and still draws without one.
+  const [gamesWarm, setGamesWarm] = useState(false);
   // The Calendar of Events app is not listed here: its page has its own row at the top.
-  const appRows = sidebarAppsIn(apps);
+  // The games (the Crossword among them) share one Games row, a link to the games library.
+  const appRows = sidebarRowsIn(apps);
+  // A game open as a chat page (the Crossword's own link) counts as the Games row being open.
+  const gameOpen = !!openPageId && chatAppsIn([openPageId]).some(isGamesApp);
   // ROOM-NOTIFY: muted rooms are dimmed with a small mark; their badge is already 0 in roomCounts.
   const activityData = useSharedChatActivity().data;
   const roomLevels = activityData.roomLevels;
@@ -267,7 +273,7 @@ function RoomNav({
   const roomGroup =
     visibleGroups.find((group) => group.rows.some((row) => row.slug === room && !row.locked))?.fold ?? null;
   const currentGroup: SidebarFoldGroup | null = openPageId
-    ? appRows.some((app) => app.id === openPageId)
+    ? gameOpen || appRows.some((app) => app.id === openPageId)
       ? "apps"
       : openPageId === GAINERS_TABLE_PAGE || openPageId === NEWS_FEED_PAGE
         ? hasGainersGroup
@@ -696,10 +702,22 @@ function RoomNav({
             />
           </div>
           {!folded.has("apps") &&
-            appRows.map((app) => (
+            appRows.map((app) => !app.app ? (
+              // The games library is a page of its own. An in-app link (no whole-page reload), fetched
+              // ahead when the pointer or a finger reaches the row; it carries the room to come back to.
+              <Link key={app.id} href={`${app.href}?from=${room}`} prefetch={gamesWarm} onPointerEnter={() => setGamesWarm(true)} onFocus={() => setGamesWarm(true)} data-chat-games aria-current={gameOpen ? "page" : undefined}>
+                <span
+                  className={styles.roomMark}
+                  aria-hidden="true"
+                  data-initials={app.initials}
+                  style={{ background: chatAvatarColor(`page:${app.id}`) }}
+                />
+                <span className={styles.roomRowText}>{app.label}</span>
+              </Link>
+            ) : (
               <a
                 key={app.id}
-                href={`/chat?page=${app.id}`}
+                href={app.href}
                 onClick={(event) => {
                   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   event.preventDefault();

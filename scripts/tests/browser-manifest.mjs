@@ -485,6 +485,9 @@ export const TESTS = [
   { name: 'chat-crash-guards', env: ['helper'], timeout: 420 },
   // Weekly Crossword app: play, Check/Reveal, reload persistence, Archive, and phone on-screen keyboard.
   { name: 'chat-crossword', timeout: 300 },
+  // Games: the Games row under Apps, the library's three cards, Blocks (keys, drop, pause, best score, phone buttons and swipe),
+  // Backgammon (opening roll, move, Undo, Done, the computer's reply), and the Crossword's old link.
+  { name: 'chat-games', timeout: 300 },
   // Studio host mini Gainers table: side column placement, gentle highlight on new alert, minimize persistence, 403 hide,
   // narrow layout, four themes, reduced motion. It waits out the real 15-second read and 8-second highlight several times.
   { name: 'chat-studio-gainers-mini', area: 'gainers', preload: 'chat-gainers-table-preload.mjs', env: ['deskStripOwner', 'polygon'], timeout: 600, clock: '09:00' },

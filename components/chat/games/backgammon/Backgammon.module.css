@@ -1,0 +1,364 @@
+/* Backgammon. Scoped to the game; colours are the chat look's tokens, plus the games' own checker
+   colours (--game-light / --game-dark, set on the Games shell). */
+
+.backgammon {
+  /* One point's width: the board is 12 points, the bar and the tray (14 columns). */
+  --col: clamp(22px, calc((100vw - 34px) / 14), 58px);
+  --half: clamp(128px, calc((100dvh - 330px) / 2), 250px);
+  --checker: min(calc(var(--col) - 4px), calc(var(--half) / 5.6));
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.scoreline {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 18px;
+  color: var(--chat-muted);
+  font-size: 13px;
+}
+
+.scoreline span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.scoreline .checker {
+  width: 12px;
+  height: 12px;
+  border-width: 1.5px;
+}
+
+.board {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px;
+  border: 1px solid var(--chat-line);
+  border-radius: 12px;
+  background: var(--chat-panel);
+}
+
+.half {
+  display: grid;
+  grid-template-columns: repeat(6, var(--col)) var(--col) repeat(6, var(--col)) var(--col);
+  height: var(--half);
+}
+
+.point,
+.bar,
+.tray {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
+.point {
+  cursor: default;
+}
+
+.point[data-row="bottom"],
+.bar[data-row="bottom"],
+.tray[data-row="bottom"] {
+  flex-direction: column-reverse;
+}
+
+/* The triangle. */
+.point::before {
+  content: "";
+  position: absolute;
+  inset: 0 2px;
+  background: var(--chat-line);
+  clip-path: polygon(0 0, 100% 0, 50% 92%);
+}
+
+.point[data-row="bottom"]::before {
+  clip-path: polygon(0 100%, 100% 100%, 50% 8%);
+}
+
+.point[data-shade="a"]::before {
+  background: color-mix(in srgb, var(--chat-palm) 34%, var(--chat-panel));
+}
+
+.number {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  display: none;
+}
+
+.stack {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2px 0;
+}
+
+.point[data-row="bottom"] .stack,
+.bar[data-row="bottom"] .stack {
+  flex-direction: column-reverse;
+}
+
+.checker {
+  flex: none;
+  box-sizing: border-box;
+  width: var(--checker);
+  height: var(--checker);
+  border-radius: 50%;
+  border: 2px solid var(--game-light-edge);
+  background: radial-gradient(circle at 50% 40%, #fffaf0 0 22%, var(--game-light) 60%);
+  color: #3a3220;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  font-style: normal;
+  line-height: 1;
+}
+
+.checker[data-owner="cpu"] {
+  border-color: var(--game-dark-edge);
+  background: radial-gradient(circle at 50% 40%, #4a5060 0 22%, var(--game-dark) 60%);
+  color: #f1f3f7;
+}
+
+/* A checker that can move, the one picked up, and the places it can go. */
+.point[data-movable],
+.point[data-target],
+.bar[data-movable],
+.tray[data-target] {
+  cursor: pointer;
+}
+
+.point[data-movable] .stack .checker:last-child,
+.bar[data-movable] .stack .checker:last-child {
+  box-shadow: 0 0 0 2px var(--chat-panel), 0 0 0 4px var(--chat-palm);
+}
+
+.point[data-selected] .stack .checker:last-child,
+.bar[data-selected] .stack .checker:last-child {
+  box-shadow: 0 0 0 2px var(--chat-panel), 0 0 0 5px var(--chat-text);
+  transform: scale(1.06);
+}
+
+.point[data-target]::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  width: calc(var(--checker) * 0.62);
+  height: calc(var(--checker) * 0.62);
+  margin-left: calc(var(--checker) * -0.31);
+  border-radius: 50%;
+  border: 2px dashed var(--chat-text);
+  background: var(--chat-palm-fill, var(--chat-palm));
+  box-sizing: border-box;
+  bottom: 6px;
+  z-index: 1;
+}
+
+.point[data-row="bottom"][data-target]::after {
+  bottom: auto;
+  top: 6px;
+}
+
+.point:focus-visible,
+.bar:focus-visible,
+.tray:focus-visible,
+.primary:focus-visible,
+.secondary:focus-visible,
+.link:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+
+.bar {
+  background: var(--chat-panel-raised);
+  border-left: 1px solid var(--chat-line);
+  border-right: 1px solid var(--chat-line);
+  justify-content: center;
+}
+
+.bar[data-row="bottom"] {
+  justify-content: center;
+}
+
+.tray {
+  justify-content: center;
+  flex-direction: column;
+  gap: 2px;
+  margin-left: 4px;
+  border: 1px solid var(--chat-line);
+  border-radius: 8px;
+  background: var(--chat-panel-raised);
+  color: var(--chat-text);
+  font-family: var(--chat-font-mono);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.tray[data-row="bottom"] {
+  flex-direction: column;
+}
+
+.tray small {
+  color: var(--chat-muted);
+  font-family: var(--chat-font-ui);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.tray:disabled,
+.bar:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.tray[data-target] {
+  border: 2px dashed var(--chat-text);
+  background: var(--chat-palm-soft);
+}
+
+.table {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 22px;
+  min-height: 46px;
+}
+
+.roll {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rollWho {
+  color: var(--chat-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.die {
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  padding: 6px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  place-items: center;
+  border-radius: 9px;
+  border: 1px solid var(--game-light-edge);
+  background: var(--game-light);
+}
+
+.die span[data-on] {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--game-dark);
+}
+
+.die[data-spent] {
+  opacity: 0.4;
+}
+
+.buttons {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.primary,
+.secondary {
+  min-height: 42px;
+  padding: 0 20px;
+  border-radius: 8px;
+  border: 1px solid var(--chat-line);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.primary {
+  border-color: var(--chat-palm-fill, var(--chat-palm));
+  background: var(--chat-palm-fill, var(--chat-palm));
+  color: var(--chat-on-fill, #102017);
+}
+
+.secondary {
+  background: var(--chat-panel);
+  color: var(--chat-text);
+}
+
+.primary:disabled,
+.secondary:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.status {
+  margin: 0;
+  min-height: 2.8em;
+  max-width: 620px;
+  color: var(--chat-text);
+  font-size: 15px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.rules {
+  margin: 0;
+  max-width: 620px;
+  color: var(--chat-muted);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--chat-palm);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  .backgammon {
+    --col: calc((100vw - 30px) / 14);
+    gap: 10px;
+  }
+  .board {
+    padding: 3px;
+    gap: 8px;
+  }
+  .tray {
+    margin-left: 2px;
+    font-size: 13px;
+  }
+  .checker {
+    font-size: 10px;
+  }
+}
