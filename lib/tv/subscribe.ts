@@ -15,7 +15,7 @@
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeEmail } from "@/lib/memberAccess";
-import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/members/welcome";
+import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/mail/mailer";
 import { isTvHost, tvAudience, tvHref, TV_BASE_PATH, TV_ORIGIN } from "@/lib/tv/host";
 import { createWebinarRateLimiter, type WebinarRateLimiter } from "@/lib/webinar/rateLimit";
 import { escapeHtml, renderWebinarEmailHtml, WEBINAR_EMAIL_FROM_NAME } from "@/lib/webinar/register";

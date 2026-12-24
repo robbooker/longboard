@@ -254,8 +254,8 @@ describe("#469 the feed's code has no way to write", () => {
   it("loads no other TradeZero client (the borrow lookup's can ask for quotes)", () => {
     for (const f of files) {
       const imports = [...source(f).matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]);
-      for (const from of imports) expect(from, `${f} imports ${from}`).toMatch(/^(node:|\.\/(snapshot|stream|tz-readonly)\.mjs$|\.\.\/gainers-lookup\/tz-env\.mjs$)/);
+      for (const from of imports) expect(from, `${f} imports ${from}`).toMatch(/^(node:|\.\/(snapshot|stream|tz-readonly)\.mjs$|\.\.\/lib\/tz-env\.mjs$)/);
     }
-    expect(readFileSync(join(dir, "../gainers-lookup/tz-env.mjs"), "utf8")).not.toMatch(/^import /m);
+    expect(readFileSync(join(dir, "../lib/tz-env.mjs"), "utf8")).not.toMatch(/^import /m);
   });
 });

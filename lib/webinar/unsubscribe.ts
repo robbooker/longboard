@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { chatUrl } from "@/lib/members/welcome";
+import { chatUrl } from "@/lib/mail/mailer";
 
 /**
  * Unsubscribe links in the webinar follow-up emails.

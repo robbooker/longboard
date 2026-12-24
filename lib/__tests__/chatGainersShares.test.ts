@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SHARES_MISSING_TTL_MS, SHARES_TTL_MS, SHARES_WAIT_MS, gainersShares, resetGainersShares, sharesFromDetails } from "@/lib/chatGainersShares";
+import { SHARES_MISSING_TTL_MS, SHARES_TTL_MS, SHARES_WAIT_MS, gainersShares, resetGainersShares, sharesFromDetails } from "@/lib/marketShares";
 
 // #442: shares outstanding for the Gainers Table's Market Cap, from Polygon's ticker details (faked here).
 const details = (results: Record<string, unknown> | undefined) => new Response(JSON.stringify({ status: "OK", results }), { status: 200 });

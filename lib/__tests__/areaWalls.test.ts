@@ -421,7 +421,7 @@ describe("the real repo", { timeout: 30_000 }, () => {
     expect(billing.public.map((entry: { file: string }) => entry.file)).toEqual(["lib/memberAccess.ts"]);
     // Nothing outside may import these, not even by an allowed crossing: the webhook, the Stripe client and event handling,
     // the member store, chargebacks and Member Management. welcome.ts, join.ts and upgrade.ts cannot be listed yet: older
-    // code still imports them (the mailer, sign-in links; docs/chat-area-walls.md, "To untangle later").
+    // code still imports them (the Monday reminders' sign-in links, the upgrade row; docs/chat-area-walls.md, "To untangle later").
     const sealed = ["app/api/stripe/webhook/route.ts", "lib/members/stripeApi.ts", "lib/members/stripeEvents.ts", "lib/members/memberStore.ts", "lib/members/disputes.ts", "lib/members/admin.ts"];
     expect(billing.allowed.filter((entry: { target: string }) => sealed.includes(entry.target))).toEqual([]);
   });
