@@ -319,6 +319,76 @@ describe("the gate", () => {
     expect(decide([...green, file(2, [["chat-a", "pass"]])]).ok).toBe(false);
     expect(gateDecision({ planned, shards: 3, files: green, run, needs: "success" }).ok).toBe(false);
   });
+  describe("run again (\"Re-run failed jobs\"): each test is judged by the last attempt it was run in", () => {
+    // As the workflow names them: one results file per shard and attempt, the attempt written in every result.
+    const of = (shard: number, attempt: number, results: [string, string, string?][], more: object = {}) => ({ file: `browser-test-results-${shard}-a${attempt}/results.json`, data: { shard: [shard, 2], runId: "900", runAttempt: attempt, sha: "abc", event: "pull_request", results: results.map(([name, status, kind]) => ({ name, status, attempt, ...(kind ? { kind } : {}) })), ...more } });
+    const at = (attempt: number, files: { file: string; data: unknown }[], more: object = {}) => gateDecision({ planned, shards: 2, files, run: { ...run, attempt }, needs: "success", ...more });
+    const one = of(1, 1, [["chat-a", "pass"], ["chat-b", "fail"]]), two = of(2, 1, [["chat-c:x", "pass"], ["chat-q", "quarantined-fail"]]);
+
+    it("a failure in attempt 1 and a pass in attempt 2: green, and the order the files come in does not matter", () => {
+      const again = of(1, 2, [["chat-a", "pass"], ["chat-b", "pass"]]);
+      for (const files of [[one, two, again], [again, two, one], [two, again, one]]) expect(at(2, files)).toMatchObject({ ok: true, problems: [], passed: 4, planned: 4, again: ["chat-a", "chat-b"], twice: [] });
+      // The first attempt's own gate saw the failure, and the shard's job failing is still a failure.
+      expect(at(1, [one, two], { needs: "failure" }).problems).toEqual(['the shard jobs ended in "failure", not success', "chat-b failed on shard 1"]);
+    });
+    it("a pass in attempt 1 and a failure in attempt 2: red", () => {
+      const d = at(2, [of(1, 1, [["chat-a", "pass"], ["chat-b", "pass"]]), two, of(1, 2, [["chat-a", "pass"], ["chat-b", "fail"]])]);
+      expect(d).toMatchObject({ ok: false, problems: ["chat-b failed on shard 1 in attempt 2"], passed: 3 });
+    });
+    it("a third attempt decides over the second, whatever the first said", () => {
+      const first = of(1, 1, [["chat-a", "pass"], ["chat-b", "fail"]]), second = of(1, 2, [["chat-a", "pass"], ["chat-b", "pass"]]);
+      expect(at(3, [first, two, second, of(1, 3, [["chat-a", "pass"], ["chat-b", "fail"]])]).problems).toEqual(["chat-b failed on shard 1 in attempt 3"]);
+      expect(at(3, [first, two, of(1, 2, [["chat-a", "pass"], ["chat-b", "fail"]]), of(1, 3, [["chat-a", "pass"], ["chat-b", "flaky"]])]).ok).toBe(true);
+    });
+    it("a test missing in every attempt: red, though the shard ran twice and every job is green", () => {
+      const d = at(2, [of(1, 1, [["chat-a", "fail"]]), two, of(1, 2, [["chat-a", "pass"]])]);
+      expect(d).toMatchObject({ ok: false, problems: ["chat-b was never run"], passed: 3 });
+    });
+    it("what a shard passed and did not run again stands; a shard that never ran in any attempt is red", () => {
+      // Shard 1 ran again on the fixed plan and left out the test it had taken over from shard 2: that pass stands.
+      const took = of(1, 1, [["chat-a", "fail"], ["chat-b", "pass"], ["chat-c:x", "pass", "take"]]), gave = of(2, 1, [["chat-q", "pass"]]);
+      expect(at(2, [took, gave, of(1, 2, [["chat-a", "pass"], ["chat-b", "pass"]])])).toMatchObject({ ok: true, passed: 4, again: ["chat-a", "chat-b"] });
+      const d = at(2, [of(1, 1, [["chat-a", "pass"], ["chat-b", "pass"], ["chat-c:x", "pass"], ["chat-q", "pass"]]), of(1, 2, [["chat-a", "pass"], ["chat-b", "pass"], ["chat-c:x", "pass"], ["chat-q", "pass"]])]);
+      expect(d.problems).toEqual(["shard 2 handed in no results"]);
+    });
+    it("taken over: the taker's later result decides, pass or fail, and the owner's pass does not cover a later failure", () => {
+      // Attempt 1: shard 2 took chat-b over from shard 1 and failed it. Attempt 2: shard 2 ran again what it had.
+      const owner = of(1, 1, [["chat-a", "pass"]]), taker = of(2, 1, [["chat-c:x", "pass"], ["chat-q", "pass"], ["chat-b", "fail", "take"]]);
+      expect(at(1, [owner, taker]).problems).toEqual(["chat-b failed on shard 2"]);
+      expect(at(2, [owner, taker, of(2, 2, [["chat-c:x", "pass", "again"], ["chat-q", "pass", "again"], ["chat-b", "pass", "again"]])])).toMatchObject({ ok: true, passed: 4 });
+      expect(at(2, [owner, taker, of(2, 2, [["chat-c:x", "pass", "again"], ["chat-q", "pass", "again"], ["chat-b", "fail", "again"]])]).problems).toEqual(["chat-b failed on shard 2 in attempt 2"]);
+      // A test both shards ran in attempt 1 (a lost race), passed by both; the taker runs it again and fails it.
+      const both = of(1, 1, [["chat-a", "pass"], ["chat-b", "pass"]]), raced = of(2, 1, [["chat-c:x", "pass"], ["chat-q", "pass"], ["chat-b", "pass", "take"]]);
+      expect(at(1, [both, raced])).toMatchObject({ ok: true, twice: ["chat-b"] });
+      expect(at(2, [both, raced, of(2, 2, [["chat-c:x", "pass"], ["chat-q", "pass"], ["chat-b", "fail"]])]).problems).toEqual(["chat-b failed on shard 2 in attempt 2"]);
+      // The same race with a failure on the shard that is not asked to run it again: nothing later replaces it, so it stays red.
+      const lost = of(1, 1, [["chat-a", "pass"], ["chat-b", "fail"]]);
+      expect(at(2, [lost, raced, of(1, 2, [["chat-a", "pass"]])]).problems).toEqual(["chat-b failed on shard 1 in attempt 1"]);
+    });
+    it("quarantined tests as before: a later failure of one is no failure, but it has to have run, and it excuses no other test", () => {
+      expect(at(2, [of(1, 1, [["chat-a", "fail"], ["chat-b", "pass"]]), of(2, 1, [["chat-c:x", "pass"], ["chat-q", "pass"]]), of(1, 2, [["chat-a", "pass"], ["chat-b", "pass"]]), of(2, 2, [["chat-c:x", "pass"], ["chat-q", "quarantined-fail"]])]).ok).toBe(true);
+      expect(at(2, [of(1, 1, [["chat-a", "fail"], ["chat-b", "pass"]]), of(2, 1, [["chat-c:x", "pass"]]), of(1, 2, [["chat-a", "pass"], ["chat-b", "pass"]])]).problems).toEqual(["chat-q was never run"]);
+      const d = at(2, [of(1, 1, [["chat-a", "pass"], ["chat-b", "pass"]]), two, of(1, 2, [["chat-a", "quarantined-fail"], ["chat-b", "pass"]])]);
+      expect(d.ok).toBe(false);
+      expect(d.problems[0]).toMatch(/chat-a has no pass \(recorded in attempt 2: quarantined-fail\)/);
+    });
+    it("cannot be told a later attempt by a file: two files for one shard and attempt, an attempt after this one, or a result that names another attempt are refused", () => {
+      const again = of(1, 2, [["chat-a", "pass"], ["chat-b", "pass"]]);
+      expect(at(2, [one, two, again, of(1, 2, [["chat-a", "pass"], ["chat-b", "pass"]])]).problems.join()).toMatch(/a second results file for shard 1 in attempt 2/);
+      expect(at(2, [one, two, of(1, 3, [["chat-a", "pass"], ["chat-b", "pass"]])]).problems.join("\n")).toMatch(/from attempt 3; this is attempt 2\nchat-b failed on shard 1 in attempt 1/);
+      expect(at(1, [one, two, again]).ok).toBe(false);
+      const lying = of(1, 1, [["chat-a", "pass"]]);
+      (lying.data.results as { name: string; status: string; attempt: number }[]).push({ name: "chat-b", status: "pass", attempt: 2 });
+      expect(at(2, [one, two, { file: "browser-test-results-1-a2/results.json", data: { ...lying.data, runAttempt: 2 } }]).ok).toBe(false);
+      // Results of another commit or run in the later file do not replace the failure either.
+      for (const more of [{ sha: "abd" }, { runId: "899" }, { event: "push" }]) expect(at(2, [one, two, of(1, 2, [["chat-a", "pass"], ["chat-b", "pass"]], more)]).problems).toContain("chat-b failed on shard 1 in attempt 1");
+    });
+    it("in a first attempt the rule is the one it was: one file a shard, every record counts", () => {
+      expect(at(1, [one, two]).problems).toEqual(["chat-b failed on shard 1"]);
+      expect(at(1, [of(1, 1, [["chat-a", "pass"], ["chat-b", "pass"]]), two])).toMatchObject({ ok: true, again: [], twice: [] });
+      expect(at(1, [of(1, 1, [["chat-a", "pass"], ["chat-b", "pass"]]), two, of(2, 1, [["chat-c:x", "pass"]])]).problems.join()).toMatch(/a second results file for shard 2 \(/);
+    });
+  });
   it("a quarantined test may fail but has to have run; a test that is not quarantined cannot pass that way", () => {
     expect(decide([green[0], file(2, [["chat-c:x", "pass"]])]).problems).toEqual(["chat-q was never run"]);
     const d = decide([file(1, [["chat-a", "quarantined-fail"], ["chat-b", "pass"]]), green[1]]);
