@@ -20,7 +20,6 @@ import {
   type GoLiveStorageLike,
   type LiveBroadcast,
 } from "@/lib/chatGoLiveAlerts";
-import { roomNotifyLevel } from "@/lib/chatRoomNotify";
 import { isStageNoticeStoredAuthor } from "@/lib/chatStageNotice";
 import { stageWatchClick, stageWatchLink } from "@/lib/chatStageWindow";
 import { resolveToastPreferences } from "@/lib/chatToasts";
@@ -80,11 +79,6 @@ export function useGoLiveAlerts({ memberId, accountId, on, viewingRooms, allowed
   const enabled = ready && resolveToastPreferences(data.toastPreferences).webinar;
   const viewingKey = [...new Set(viewingRooms)].sort().join(",");
   const allowedKey = (allowedRooms ?? []).join(",");
-  // Rooms set to "Muted": the member asked not to be bothered by them.
-  const mutedKey = live
-    .map((broadcast) => broadcast.room)
-    .filter((room) => roomNotifyLevel(data.roomLevels, room) === "muted")
-    .join(",");
   const { alerts, seen } = useMemo(
     () =>
       ready
@@ -93,10 +87,9 @@ export function useGoLiveAlerts({ memberId, accountId, on, viewingRooms, allowed
             viewingRooms: viewingKey ? viewingKey.split(",") : [],
             allowedRooms: allowedKey ? allowedKey.split(",") : [],
             dismissed,
-            mutedRooms: mutedKey ? mutedKey.split(",") : [],
           })
         : { alerts: [] as GoLiveAlert[], seen: [] as string[] },
-    [ready, enabled, live, viewingKey, allowedKey, mutedKey, dismissed],
+    [ready, enabled, live, viewingKey, allowedKey, dismissed],
   );
 
   const remember = useCallback(

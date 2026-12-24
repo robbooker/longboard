@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { emptyChatActivity, type ChatActivity } from "../chatActivity";
@@ -91,11 +93,12 @@ describe("goLiveAlerts: one per broadcast, stacking and removal", () => {
     expect(rooms([{ id: C, room: "shortscout" }], { dismissed: [A] })).toEqual(["shortscout"]);
   });
 
-  it("no alert for a room the member has muted; every other room keeps its alert", () => {
-    expect(rooms([mastermind, club], { mutedRooms: ["shortscout"] })).toEqual(["club"]);
-    expect(rooms([mastermind, club], { mutedRooms: [] })).toEqual(["shortscout", "club"]);
-    // Muted and on screen: it is still seen, so unmuting later raises nothing for this broadcast.
-    expect(goLiveAlerts([mastermind], context({ mutedRooms: ["shortscout"], viewingRooms: ["shortscout"] }))).toEqual({ alerts: [], seen: [A] });
+  it("a muted room alerts like any other: the rules take no room notification setting at all", () => {
+    // Muting a busy room is not asking to miss its webinars. GoLiveContext has no muted or level
+    // field, and one passed anyway changes nothing.
+    const muted = { ...context(), mutedRooms: ["shortscout"], roomLevels: { shortscout: "muted", club: "mentions" } } as GoLiveContext;
+    expect(goLiveAlerts([mastermind, club], muted).alerts.map((alert) => alert.room)).toEqual(["shortscout", "club"]);
+    expect(readFileSync(join(__dirname, "../../components/chat/GoLiveAlerts.tsx"), "utf8")).not.toMatch(/roomLevels|roomNotifyLevel|muted/i);
   });
 
   it("a closed broadcast stays closed, but the room's next broadcast alerts again", () => {
