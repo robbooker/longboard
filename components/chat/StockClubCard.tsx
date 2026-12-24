@@ -1,6 +1,6 @@
 "use client";
 // #386 Booker Stock Club: the card shown in place of a club post's text. It reads the saved pick
-// (/api/chat/club/pick), whose country, inst own and borrow are read fresh, and draws a small chart
+// (/api/chat/club/pick, one request for every card on the page: lib/stockClubCardLoader.ts), whose country, inst own and borrow are read fresh, and draws a small chart
 // of today's 2-minute closes with the levels above price. Until it loads (or if it can't) the post's
 // plain text shows instead.
 import { useEffect, useState, type ReactNode } from "react";
@@ -14,27 +14,10 @@ import {
   type ClubChart,
   type ClubPick,
 } from "@/lib/stockClub";
+import { loadClubPick } from "@/lib/stockClubCardLoader";
 import type { LevelAbove } from "@/lib/stockClubLevels";
 import { AlertTradeButton } from "./tradingDesk/AlertTradeButton";
 import styles from "./StockClubCard.module.css";
-
-const cache = new Map<string, Promise<ClubPick | null>>();
-function loadPick(messageId: string) {
-  let entry = cache.get(messageId);
-  if (!entry) {
-    entry = fetch(`/api/chat/club/pick?message=${encodeURIComponent(messageId)}`, { cache: "no-store" })
-      .then(async (response) =>
-        response.ok ? (((await response.json()) as { pick?: ClubPick }).pick ?? null) : null,
-      )
-      .catch(() => null);
-    // A failure is tried again the next time the card mounts.
-    entry.then((pick) => {
-      if (!pick) cache.delete(messageId);
-    });
-    cache.set(messageId, entry);
-  }
-  return entry;
-}
 
 const clock = (at: string) =>
   new Intl.DateTimeFormat("en-US", {
@@ -115,7 +98,7 @@ export function StockClubCard({ messageId, fallback }: { messageId: string; fall
   const [pick, setPick] = useState<ClubPick | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
-    loadPick(messageId).then((value) => live && setPick(value));
+    loadClubPick(messageId, () => live).then((value) => live && setPick(value));
     return () => {
       live = false;
     };
