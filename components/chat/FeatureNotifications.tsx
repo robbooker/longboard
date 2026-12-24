@@ -97,6 +97,14 @@ export function useFeatureNotifications() {
   const invalidate = useCallback(() => {
     sequence.current++;
   }, []);
+  // Opening a bell (or Try again) checks now. Asked through the shared watch: a plain load() joins a
+  // read of the same address that is already on its way, and that answer is from before the person
+  // asked. With a read still out (a slow first load), the bell then showed a list that missed what had
+  // just arrived, until the next check a minute later. The watch reads once more after that read.
+  const check = useCallback(() => {
+    if (updates) updates.refresh(load);
+    else void load();
+  }, [updates, load]);
 
   useEffect(() => {
     if (updates) {
@@ -155,6 +163,7 @@ export function useFeatureNotifications() {
     dismissBanner: () => setBanner(null),
     sound,
     load,
+    check,
     save,
   };
 }
@@ -173,13 +182,13 @@ export function FeatureNotificationList({
   /** In the chat bell, items open the company dev board in a new tab instead of the old ticket page (D-242). */
   devBoard?: boolean;
 }) {
-  const { notifications, unread, preferences, muted, busy, loaded, error, sound, load, save } = inbox;
+  const { notifications, unread, preferences, muted, busy, loaded, error, sound, check, save } = inbox;
   return (
     <>
       {error && (
         <p role="alert" className={styles.error}>
           {error}{" "}
-          <button type="button" onClick={() => void load()}>
+          <button type="button" onClick={check}>
             Retry
           </button>
         </p>
@@ -310,7 +319,7 @@ export function FeatureUpdateBanner({ inbox }: { inbox: FeatureInbox }) {
 /** Standalone bell for the private Features page. In the chat, the activity bell hosts this inbox. */
 export default function FeatureNotifications({ requestId }: { requestId?: string }) {
   const inbox = useFeatureNotifications();
-  const { unread, important, load } = inbox;
+  const { unread, important, check } = inbox;
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -345,7 +354,7 @@ export default function FeatureNotifications({ requestId }: { requestId?: string
           aria-label={`Feature notifications${unread ? `, ${unread} unread` : ""}`}
           onClick={() => {
             setOpen(!open);
-            if (!open) void load();
+            if (!open) check();
           }}
         >
           <svg
