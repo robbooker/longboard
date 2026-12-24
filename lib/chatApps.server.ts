@@ -3,6 +3,7 @@ import { CHAT_APPS, type ChatAppId } from "@/lib/chatApps";
 import { type OwnerCheckAuth } from "@/lib/chatOwner";
 import { canAccessSuperstarShorts } from "@/lib/superstarShortsAccess";
 import { canConnectTradeZero } from "@/lib/tradingDeskAccess";
+import { canUseTasks } from "@/lib/chatTasksAccess";
 import { canUseReader } from "@/lib/readerAccess";
 import { canUseCrossword } from "@/lib/crosswordAccess";
 import { canUseChatPages } from "@/lib/chatPages";
@@ -25,6 +26,8 @@ const APP_ACCESS: Record<ChatAppId, (auth: AppAccessAuth) => Promise<boolean>> =
   // also members with BSC Inner Circle, IC Short Sellers, SS Mastermind or Longboard (Rob 12-21;
   // a $1 club-only member has no row). Never bots, tokens or agents.
   "trading-desk": async (auth) => canConnectTradeZero(auth),
+  // Tasks: the owner's own signed-in browser only, for now (one rule: canUseTasks).
+  tasks: async (auth) => canUseTasks(auth),
   // #528: the same members as the Gainers Table: whoever can open the Gainers room.
   balloons: async (auth) => canAccessChatRoom(auth.access, "gainers"),
   // Superstar Shorts: every member, by the Crossword rule (no bots, no public-only guests).
