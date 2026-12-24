@@ -47,11 +47,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // #666: the job's artifact credentials (.github/actions/artifact-access), for the marks the shards
 // leave each other. Read once here and taken out of the environment, so that no fixture, dev server,
 // test or browser started below is handed them.
-let store = shard[1] > 1 && !only.size && !listOnly && !serve ? artifactStore() : null;
-// TEMPORARY (#666 proof runs; reverted): PROOF=nostore takes the store away from shards 1-12 and breaks it after 90 s for shards 13-24.
-const PROOF = process.env.PROOF ?? '';
-if (PROOF === 'nostore' && shard[0] <= 12) store = null;
-if (PROOF === 'nostore' && store && shard[0] <= 24) { const real = store, t0 = Date.now(), gone = () => { if (Date.now() - t0 > 90000) throw Error('PROOF: the store is gone'); }; store = { job: real.job, create: async (...a) => { gone(); return real.create(...a); }, list: async () => { gone(); return real.list(); } }; }
+const store = shard[1] > 1 && !only.size && !listOnly && !serve ? artifactStore() : null;
 delete process.env.ACTIONS_RUNTIME_TOKEN; delete process.env.ACTIONS_RESULTS_URL;
 const src = f => readFileSync(join(dir, f), 'utf8');
 
@@ -353,8 +349,6 @@ const attemptOfRun = Number(process.env.GITHUB_RUN_ATTEMPT) || 1;
 console.log(`shard ${shard.join('/')}: ${loads[shard[0] - 1].tests.length} tests of its own${offset ? `, ports +${offset}` : ''}; logs in ${out}; ${store ? 'taking over free tests when done' : 'the fixed plan'}; runner: ${machine.cpu}, ${machine.bench} ms${pace ? ` (${pace})` : ''}`);
 for await (const { name, kind } of takeTests({ store, loads, shard: shard[0], attempt: attemptOfRun, sleep, say: text => { if (store || process.env.GITHUB_ACTIONS) console.log(`  [shared] ${text}`); }, status, pace })) {
   const t = byName.get(name);
-  // TEMPORARY (#666 proof): PROOF=skip marks this test and does not run it (first attempt only).
-  if (PROOF === 'skip' && name === 'chat-clipboard' && attemptOfRun === 1) { console.log(`  PROOF: ${name} is marked (${kind}) and NOT run`); continue; }
   const started = Date.now();
   let r, base, attempt = 0;
   const failures = [];
@@ -362,8 +356,6 @@ for await (const { name, kind } of takeTests({ store, loads, shard: shard[0], at
     const file = t.name.replace(':', '--'); // artifact uploads refuse ':' in file names
     base = join(out, attempt ? `${file}.retry${attempt}` : file);
     r = await runOnce(t, base);
-    // TEMPORARY (#666 proof): PROOF=fail fails this test on both tries (first attempt only).
-    if (PROOF === 'fail' && name === 'chat-api-tokens' && attemptOfRun === 1) r = { code: 1, error: 'PROOF: deliberate failure' };
     if (r.code === 0) break;
     failures.push({ attempt, exit: r.code, error: failureLine(base, r) });
     if (attempt < retries) {
