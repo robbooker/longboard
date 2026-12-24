@@ -3019,6 +3019,10 @@ function PublicChatContent({
       data-room={shortScoutRoom ? "shortscout" : room}
       data-chat-view={viewId}
       data-device-ready={deviceReady || undefined}
+      // #666 (for the browser tests, nothing reads it in the product): the bell's unread counts are in
+      // on this page. An answer on the network is not that: the page drops a counts answer that a
+      // "read" it sent meanwhile has made stale, and asks again.
+      data-unread-known={roomUnreadCount !== undefined || undefined}
     >
       <div
         className={styles.shell}

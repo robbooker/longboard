@@ -34,16 +34,13 @@ const gap=(p,label)=>p.$eval(log(label),e=>Math.round(e.scrollHeight-e.clientHei
 const waitGap=(p,label,max=2,timeout=3000*scale)=>p.waitForFunction((sel,m)=>{const e=document.querySelector(sel);return !!e&&Math.round(e.scrollHeight-e.clientHeight-e.scrollTop)<=m;},{timeout},log(label),max);
 const hydrated=(p,selector)=>p.waitForFunction(sel=>{const e=[...document.querySelectorAll(sel)].find(x=>x.checkVisibility());return !!e&&Object.keys(e).some(k=>k.startsWith('__reactProps$'));},{timeout:30000*scale},selector);
 const visibleEl=(p,selector)=>p.evaluateHandle(sel=>[...document.querySelectorAll(sel)].find(x=>x.checkVisibility())??null,selector);
-const watchActivity=p=>{
- let done=false;
- const onResponse=res=>{
-  if(res.status()!==200)return;
-  const u=res.url();
-  if(u.includes('/api/chat/activity')||(u.includes('/api/chat/updates')&&(res.request().postData()||'').includes('/api/chat/activity')))done=true;
- };
- p.on('response',onResponse);
- return async()=>{try{await until(()=>done,'initial chat activity response',30000);await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));}finally{p.off('response',onResponse);}};
-};
+// #666: the page has the unread counts (data-unread-known on the chat). This used to watch the network
+// for an answer from /api/chat/activity, and two things fooled it. The first such answer on a new page
+// is to the page's own "I have read this room", not the counts. And that "read" makes the page drop the
+// counts answer already on its way and ask again: tapped in that moment, the room's history and the
+// second counts read leave in one request, the very one this test holds back, so the counts never
+// came, the saved copy (rightly) stayed hidden and the wait at "drawn" ran out.
+const countsKnown=async p=>{await p.waitForSelector('main[data-chat-view][data-unread-known]',{timeout:30000*scale});await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));};
 async function signIn(p,email){await p.setViewport({width:1440,height:1000});await sharedSignIn(p,base,email,{composer:'textarea[aria-label="Message LB"]',timeout:90000*scale});}
 const phone=p=>p.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
 async function to(p,slug){
@@ -92,10 +89,9 @@ try{
  const [fresh]=await sql("insert into longboard_chat_messages(guest_id,member_id,author_label,body,room_slug) values($1,$1,'Alice','Device social 81','social') returning *",[alice.member.id]);
  await mark(alice.id,'social',fresh.unread_seq);
  // A new page: nothing in memory, only the device has SOCIAL.
- const activityReady=watchActivity(p);
  await p.goto(base+'/chat?room=main');await shown(p,'LB');
  await p.waitForSelector('main[data-chat-view][data-device-ready]');
- await activityReady();
+ await countsKnown(p);
  let server=hold(p,'social');
  const tapped=Date.now();await to(p,'social');await shown(p,'Social',3000*scale);const drawn=Date.now()-tapped;
  await until(()=>server.held.length>0,'the server has not answered yet',5000);
