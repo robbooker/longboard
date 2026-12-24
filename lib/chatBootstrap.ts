@@ -4,7 +4,8 @@ import { canAccessChatRoom } from "@/lib/chatAccess";
 import { createChatAdminClient, readPublicRoomState } from "@/lib/chatAdmin";
 import type { ChatAuthResult } from "@/lib/chatAuth";
 import { featureAccess } from "@/lib/chatFeatures";
-import { findChatMember, findChatMemberLocation } from "@/lib/chatMembers";
+import { findChatMemberLocation } from "@/lib/chatMembers";
+import { chatMemberForRequest } from "@/lib/chatMemberRequest";
 import { readRoomOpening } from "@/lib/chatRoomOpening";
 import { readHistory } from "@/lib/chatReads/history";
 import { readCounts } from "@/lib/chatReads/counts";
@@ -32,7 +33,8 @@ export async function loadChatBootstrap(auth: ChatAuthResult, room: ChatRoom): P
     const read = counts.ok ? await counts.json() : {};
     return { ...data, counts: read.counts ?? {}, threads: read.threads ?? {} };
   };
-  const memberRequest = findChatMember(db, auth.user.id);
+  // Shared with the first chat page's sidebar page list (one lookup for the page, not two).
+  const memberRequest = chatMemberForRequest(db, auth.user.id);
   // #619: private location & time zone are loaded only for browser sessions (never tokens/bots).
   const isBrowserSession = !auth.apiToken && !auth.agent && !auth.access?.botRooms;
   const locationRequest =

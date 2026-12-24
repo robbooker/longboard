@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { createWebinarRateLimiter, defaultWebinarRateLimiter } from "@/lib/webinar/rateLimit";
+import { createWebinarRateLimiter, defaultWebinarRateLimiter } from "@/lib/signupRateLimit";
 import {
   buildWebinarConfirmationEmail,
   parseWebinarFirstName,

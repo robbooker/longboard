@@ -214,7 +214,7 @@ try {
   assert.equal(await p.$eval(APPS_FOLD, (e) => e.getAttribute('aria-expanded')), 'false', 'Apps starts folded');
   assert.equal(await p.$(ROW), null, 'no app rows while Apps is folded');
   await openApps(p); await p.waitForSelector(ROW);
-  assert.deepEqual(await p.$$eval('a[data-chat-app]', (a) => a.map((e) => e.dataset.chatApp)), ['reader', 'trading-desk', 'tasks', 'balloons', 'superstar', 'crossword', 'free-willy', 'project-5k', 'big-trades'], 'Apps: the Reader, then the Trading Desk (then Tasks, the owner\'s alone; #528: then Gainer Balloons; the Crossword last)');
+  assert.deepEqual(await p.$$eval('a[data-chat-app]', (a) => a.map((e) => e.dataset.chatApp)), ['reader', 'trading-desk', 'tasks', 'balloons', 'superstar', 'free-willy', 'project-5k', 'big-trades'], 'Apps: the Reader, then the Trading Desk (then Tasks, the owner\'s alone; #528: then Gainer Balloons; the Crossword is inside Games, a link row of its own kind)');
   assert.match(await p.$eval(ROW, (a) => a.textContent), /Trading Desk/);
   if (shots) {
     await p.setViewport({ width: 1440, height: 1000 });
@@ -399,7 +399,7 @@ try {
     globalThis.__deskTest.auth = MEMBER;
     assert.deepEqual(await appsNow(), ['reader', 'trading-desk', 'balloons', 'superstar', 'crossword', 'calendar', 'free-willy', 'project-5k', 'big-trades'], 'members audience: the server offers a member the Trading Desk');
     await p.goto(base + '/chat'); await p.waitForSelector(APPS_FOLD); await openApps(p); await p.waitForSelector(ROW);
-    assert.deepEqual(await p.$$eval('a[data-chat-app]', (a) => a.map((e) => e.dataset.chatApp)), ['reader', 'trading-desk', 'balloons', 'superstar', 'crossword', 'free-willy', 'project-5k', 'big-trades'], 'members audience: Trading Desk sits under Apps for a member');
+    assert.deepEqual(await p.$$eval('a[data-chat-app]', (a) => a.map((e) => e.dataset.chatApp)), ['reader', 'trading-desk', 'balloons', 'superstar', 'free-willy', 'project-5k', 'big-trades'], 'members audience: Trading Desk sits under Apps for a member');
     assert.ok(await p.$eval(ROW, (a) => { const h = document.querySelector('[data-sidebar-group="apps"]'); return !!(h.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING); }), 'the row is in the Apps section');
     await p.click(ROW); await p.waitForSelector(DESK);
     assert.match(p.url(), /[?&]page=trading-desk/);

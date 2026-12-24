@@ -39,9 +39,9 @@ describe("Calendar of Events app", () => {
     expect(app.description).toBe("Upcoming webinars and live sessions");
     expect(`${app.label} ${app.description}`).not.toMatch(/—/);
     expect(isPageApp(app)).toBe(true);
-    // Every other app keeps its Apps row; the calendar never gets one.
+    // Every other app keeps its Apps row (the Crossword's is inside Games); the calendar never gets one.
     const all = CHAT_APPS.map((a) => a.id);
-    expect(sidebarAppsIn(all).map((a) => a.id)).toEqual(all.filter((id) => id !== "calendar"));
+    expect(sidebarAppsIn(all).map((a) => a.id)).toEqual(all.filter((id) => id !== "calendar" && id !== "crossword"));
     expect(CHAT_APPS.filter(isPageApp).map((a) => a.id)).toEqual(["calendar"]);
   });
 

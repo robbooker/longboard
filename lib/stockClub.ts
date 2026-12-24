@@ -10,6 +10,8 @@ import type { LevelAbove } from "@/lib/stockClubLevels";
 
 export const CLUB_ROOM = "club" as const;
 export const CLUB_BOT = "club";
+/** How many cards one request to /api/chat/club/pick may ask for; a page with more sends another. */
+export const CLUB_CARDS_PER_REQUEST = 30;
 export const CLUB_AUTHOR = "Booker Stock Club";
 export const CLUB_DESCRIPTION = "The #1 stock of the day";
 

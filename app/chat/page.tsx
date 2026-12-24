@@ -8,9 +8,10 @@ import { helperAllowedFor, helperAudience } from "@/lib/chatHelperAudience";
 import { stageModeAllowed } from "@/lib/chatStageMode";
 import { stageVideoConfig } from "@/lib/chatStageVideo";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
+import { loadSidebarPagesWithin } from "@/lib/chatPagesServer";
 import { chatAppsFor } from "@/lib/chatApps.server";
 import { canSeeUpgradeRow } from "@/lib/members/upgrade";
-import { chatLoginPageQuery } from "@/lib/chatLoginPage";
+import { chatLoginPageQuery, GAMES_LOGIN_PAGE, GAMES_PATH } from "@/lib/chatLoginPage";
 export const dynamic = "force-dynamic";
 import { CHAT_ROOMS, parseChatRoom } from "@/lib/publicChat";
 import type { Metadata } from "next";
@@ -63,6 +64,8 @@ export default async function ChatPage({
       </main>
     );
   }
+  // Games is a page of its own; its name only rides through the sign-in (lib/chatLoginPage.ts).
+  if (params.page === GAMES_LOGIN_PAGE) redirect(GAMES_PATH);
   const rooms = allowedChatRooms(auth.access);
   // #441: a page's link (/chat?page=<name>) keeps its page when the member's first room is another one.
   const page =
@@ -93,6 +96,13 @@ export default async function ChatPage({
   // still awaited only after the bootstrap has loaded, so a failed bootstrap answers as before.
   const shortScoutProfileRead = shortScoutProfileState(createChatAdminClient(), auth);
   shortScoutProfileRead.catch(() => undefined);
+  // The sidebar's page list (Calendar of Events, the Pages group), for the same members the browser
+  // asks for it (those with Social). Read beside the bootstrap so the rows are in the first paint and
+  // nothing below them moves a moment later. It never rejects; null leaves it to the browser's read,
+  // and so does a read that has not answered in 1.5 s: a slow page list never holds the chat page.
+  // A pop-out (?popout=1) still draws the room list, so it reads too; the pane views (Dual, Quad,
+  // Six, the Studio, the pop-out windows on their own routes) never draw these rows and never read.
+  const sidebarPages = rooms.includes("social") ? loadSidebarPagesWithin(auth) : Promise.resolve(null);
   let bootstrap;
   try {
     bootstrap = await loadChatBootstrap(auth, room);
@@ -127,6 +137,7 @@ export default async function ChatPage({
         initialTheme={chatLookFromCookies(await cookies())}
         appVersion={process.env.VERCEL_GIT_COMMIT_SHA || process.env.CHAT_APP_VERSION || "development"}
         bootstrap={bootstrap}
+        initialPages={(await sidebarPages) ?? undefined}
         accountId={auth.user.id}
         roomRealtime={
           !auth.serverSession &&
