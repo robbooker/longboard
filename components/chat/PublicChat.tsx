@@ -1280,6 +1280,19 @@ function PublicChatContent({
       phoneBack();
     } else swipeStyles(null);
   };
+  // The edge swipe is this page’s own gesture, so its moves are kept from the browser. Left to it,
+  // a quick swipe back is also a flick: the browser starts a fling (one that scrolls nothing) and
+  // gives the next touch to stopping that fling. A tap on the list in the 0.7 seconds or so after
+  // the finger lifted was swallowed whole: touchstart and touchend on the row, and no click.
+  // Native and not passive (React’s own touchmove is passive and cannot say this).
+  const phoneEdgeRef = useCallback((edge: HTMLDivElement | null) => {
+    if (!edge) return;
+    const keep = (event: TouchEvent) => {
+      if (event.cancelable) event.preventDefault();
+    };
+    edge.addEventListener("touchmove", keep, { passive: false });
+    return () => edge.removeEventListener("touchmove", keep);
+  }, []);
   useLayoutEffect(() => {
     if (mobileNavOpen) swipeStyles(null);
     // Only the list opening or closing settles the swipe.
@@ -3247,6 +3260,7 @@ function PublicChatContent({
           {phone && (
             // Swipe in from the left edge to go back to the list (UI-PHONE-NAV).
             <div
+              ref={phoneEdgeRef}
               className={styles.phoneEdge}
               aria-hidden="true"
               onPointerDown={swipeStart}
