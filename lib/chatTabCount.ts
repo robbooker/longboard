@@ -105,19 +105,49 @@ export function tabCountPrefix(count: number): string {
   return n > TAB_COUNT_MAX ? `(${TAB_COUNT_MAX}+) ` : `(${n}) `;
 }
 
-const PREFIX = /^(?:\((?:\d{1,2}|99\+)\)\s+)+/;
-
-/** The title without the count, whatever count (or several, from an old mistake) it starts with. */
-export function stripTabCount(title: string): string {
-  return title.replace(PREFIX, "");
+/**
+ * The one keeper of the tab's title. It remembers the exact title it last wrote and the page's
+ * own title under it, so "the title without the count" is never guessed from how a title looks:
+ * a page whose own title starts with "(12) " keeps it, and nothing can take turns rewriting it.
+ *  - `next(current, count)`: the title to show. A `current` that is not what was last written is
+ *    the page's new title, taken whole.
+ *  - `base(current)`: the page's own title. Anything else that sets or compares a title uses this.
+ *  - `release(current)`: the owner lets go; returns the page's own title to put back.
+ */
+export class TabTitleOwner {
+  private written: string | null = null;
+  private own = "";
+  base(current: string): string {
+    return this.written !== null && current === this.written ? this.own : current;
+  }
+  next(current: string, count: number): string {
+    const own = this.base(current);
+    this.own = own;
+    this.written = tabCountPrefix(count) + own;
+    return this.written;
+  }
+  release(current: string): string {
+    const own = this.base(current);
+    this.written = null;
+    this.own = "";
+    return own;
+  }
 }
+/** The page's one title owner (components/chat/ChatTabCount.tsx drives it). */
+export const tabTitle = new TabTitleOwner();
+/** The page's own title, without the tab's count: for code that sets or compares document.title. */
+export const tabBaseTitle = (current: string): string => tabTitle.base(current);
 
 /**
- * The title with the count in front. It always starts from the title without a count, so it can be
- * applied again and again, to a title that already has one, and after the page changes its title.
+ * Unread DMs in a hidden tab, from the bell's DM number. The two numbers are built to agree: the
+ * Unread DMs button leaves out an "unavailable" conversation (one side has blocked the other), and
+ * the bell's number leaves blocked members out too. Should the bell ever have more than the button
+ * when the tab is hidden (a counter out of step), that extra is taken off, so the hidden count
+ * never shows more than the button would.
  */
-export function withTabCount(title: string, count: number): string {
-  return tabCountPrefix(count) + stripTabCount(title);
+export function hiddenUnreadDms(bellNow: number, atHide: { button: number; bell: number } | null): number {
+  const extra = atHide ? Math.max(0, whole(atHide.bell) - whole(atHide.button)) : 0;
+  return Math.max(0, whole(bellNow) - extra);
 }
 
 /**

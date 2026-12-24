@@ -353,8 +353,9 @@ export const TESTS = [
   // #669: the count on the browser tab's title and the red dot on its icon (a DM, a personal tag, a Go Live alert; each
   // one read or closed; Quad view), and in a hidden tab from its own slow numbers-only read. Same fixture and broadcast functions as chat-go-live-alerts.
   { name: 'chat-tab-count', timeout: 300 },
-  // The same with the bell's numbers from the counters (as in production): a hidden tab then has no list at all.
-  { name: 'chat-tab-count', variant: 'bell-counters', env: ['bellCounters'], timeout: 300 },
+  // With the bell's numbers from the counters (as in production): only then is a hidden tab's read answered. The plain run
+  // checks the other side: without the counters that read is refused (503) and the count waits until the tab is shown.
+  { name: 'chat-tab-count', variant: 'bell-counters', env: ['bellCounters'], sharedEnv: { CHAT_BELL_COUNTERS_EXPECTED: '1' }, timeout: 300 },
   { name: 'chat-reply-on-replies' },
   // Its three-message runs are written 10 to 12 minutes back and must fall on one day: started just
   // after midnight (00:00 to about 00:30 UTC on CI) the day line split the run and the test failed.

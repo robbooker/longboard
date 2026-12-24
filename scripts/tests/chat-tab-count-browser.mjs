@@ -5,7 +5,9 @@
 //  - nothing waiting: the plain title and the app's own icon;
 //  - the tab is hidden (document.hidden) and nothing nudges it: a DM arrives and the title becomes "(1) ..." with the
 //    dotted icon, from the hidden tab's own numbers-only read (why=hidden-tab, lists=0; the wait is pinned short);
-//    a personal tag and a webinar going live add one each, still hidden; shown again, the count is the same;
+//    a personal tag and a webinar going live add one each, still hidden; so does a webinar in the hidden tab's own
+//    room, and the hidden tab writes no "seen" for it; shown again, that one is seen and the rest still count.
+//    (Without the bell counters, the plain run, the server refuses the hidden read with 503 and the count waits.)
 //  - a post that tags Bob by name: +1; an untagged post, an "@everyone" post and an announcement
 //    (a bell entry for everyone) change nothing;
 //  - a webinar goes live in a room he can open and is not looking at: +1;
@@ -20,12 +22,15 @@ import {signIn} from './browser-login.mjs';
 const base=process.env.CHAT_TEST_URL||'http://localhost:3669',fixture=process.env.CHAT_FIXTURE_URL||'http://127.0.0.1:54869';
 for(const url of [base,fixture])assert(['localhost','127.0.0.1'].includes(new URL(url).hostname));
 const scale=Number(process.env.CHAT_TIMING_SCALE||1);
+// The bell-counters variant runs with CHAT_BELL_COUNTERS=all (as production does). Without the counters a hidden tab's
+// read is refused by the server (it never runs the heavy inbox read), so there the count only catches up when the tab is shown.
+const counters=process.env.CHAT_BELL_COUNTERS_EXPECTED==='1';
 const control=async(path,body={})=>{const r=await fetch(fixture+'/test/'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),text=await r.text();assert.equal(r.status,200,text);return JSON.parse(text);};
 const sql=(text,args=[])=>control('sql',{sql:text,args});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const LIVE=(name,room)=>`🔴 ${name} is live now. Watch live: https://chat.robbooker.com/chat?room=${room}&stage=1`;
 const ENDED=name=>`The live video in ${name} has ended. The recording will follow.`;
-const ROOMS={club:['Booker Stock Club','30000000-0000-4000-8000-000000000002'],rockwell:['Rockwell Webinar','30000000-0000-4000-8000-000000000004']};
+const ROOMS={social:['Social','30000000-0000-4000-8000-000000000005'],club:['Booker Stock Club','30000000-0000-4000-8000-000000000002'],rockwell:['Rockwell Webinar','30000000-0000-4000-8000-000000000004']};
 const goesLive=async room=>{const [name,id]=ROOMS[room];
  const [{r}]=await sql('select public.chat_stage_broadcast_open($1::uuid,$2,$3,now(),$4) r',[id,room,LIVE(name,room),ENDED(name)]);
  assert.equal(r.posted,true,`${room}: the broadcast is on record`);};
@@ -77,34 +82,55 @@ try{
 
  // The tab goes to the background (document.hidden, as the browser reports it for a tab that is not showing).
  // From here until it is shown again the test never nudges a read: only the hidden tab's own slow read can move the count.
- const asked=[];m.on('request',r=>{const u=new URL(r.url());if(u.pathname==='/api/chat/activity'&&r.method()==='GET')asked.push(u.search);});
+ const asked=[],answered=[];m.on('request',r=>{const u=new URL(r.url());if(u.pathname==='/api/chat/activity'&&r.method()==='GET')asked.push(u.search);});
+ m.on('response',r=>{const u=new URL(r.url());if(u.pathname==='/api/chat/activity'&&u.searchParams.get('why')==='hidden-tab')answered.push(r.status());});
  const show=hidden=>m.evaluate(hidden=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>hidden});Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>hidden?'hidden':'visible'});document.dispatchEvent(new Event('visibilitychange'));},hidden);
  const hiddenTitle=(title,what)=>m.waitForFunction(t=>document.title===t,{polling:200,timeout:30000*scale},title).catch(async()=>assert.fail(`timed out, tab hidden: ${what} (title: ${JSON.stringify((await tab(m)).title)}, wanted ${JSON.stringify(title)}; reads: ${JSON.stringify(asked)})`));
  await sleep(1500);// reads begun while showing have landed
  await show(true);asked.length=0;
  assert.equal(await m.evaluate(()=>document.hidden&&document.visibilityState==='hidden'),true,'the tab is hidden');
 
- // A DM arrives while the tab is hidden: the count and the dot, without showing the tab or reloading it.
+ // While the tab is hidden: a DM arrives, a post tags Bob by name, and a webinar goes live in a room he can open.
  const bob=(await api(b,'/api/chat/dm-members?q=Bob')).data.members[0];
  const sent=await api(b,'/api/chat/inbox',{action:'request',target:bob.id,body:'Hi Bob, a test message.',clientId:randomUUID()});
  assert.equal(sent.status,200,JSON.stringify(sent));
- await hiddenTitle(`(1) ${SOCIAL}`,'a DM puts (1) on the title');
- await dotted(m,'with a DM waiting, tab hidden');
- console.log('PASS hidden tab, a DM: "(1) ..." and the dotted icon, without showing or reloading the tab');
-
- // A post that tags Bob by name, and a webinar going live in a room he can open: +1 each, still hidden.
- await post(a,'main','@Bob have a look at this chart');
- await hiddenTitle(`(2) ${SOCIAL}`,'a post that tags him by name adds one');
- await goesLive('club');
- await hiddenTitle(`(3) ${SOCIAL}`,'a Go Live alert adds one');
+ const dismissals=()=>m.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('longboard-go-live-dismissed-v1')).flatMap(k=>JSON.parse(localStorage.getItem(k)||'[]')));
+ if(counters){
+  // The count and the dot, without showing the tab or reloading it.
+  await hiddenTitle(`(1) ${SOCIAL}`,'a DM puts (1) on the title');
+  await dotted(m,'with a DM waiting, tab hidden');
+  console.log('PASS hidden tab, a DM: "(1) ..." and the dotted icon, without showing or reloading the tab');
+  await post(a,'main','@Bob have a look at this chart');
+  await hiddenTitle(`(2) ${SOCIAL}`,'a post that tags him by name adds one');
+  await goesLive('club');
+  await hiddenTitle(`(3) ${SOCIAL}`,'a Go Live alert adds one');
+  // A webinar in the hidden tab's own room (Social): nobody is looking at a hidden tab, so it counts too,
+  // and the hidden tab writes no "seen" for it (that would close the alert in the member's other tabs).
+  await goesLive('social');
+  await hiddenTitle(`(4) ${SOCIAL}`,'a webinar in the hidden tab\'s own room adds one');
+  await sleep(4000);// two more hidden reads
+  assert.deepEqual(await dismissals(),[],'a hidden tab remembers nothing as seen or closed');
+  assert.equal((await tab(m)).title,`(4) ${SOCIAL}`,'and it still counts');
+  assert(answered.length>=4&&answered.every(status=>status===200),`the hidden tab's reads were answered: ${answered}`);
+  console.log(`PASS hidden tab: a personal tag, a webinar going live, and a webinar in the tab's own room add one each; nothing is remembered as seen (${asked.length} numbers-only reads, no other bell read)`);
+ }else{
+  await post(a,'main','@Bob have a look at this chart');
+  await goesLive('club');
+  // No counters here: the server refuses the hidden tab's read (503, no heavy read in its place) and the count waits.
+  for(let waited=0;answered.length<2;waited+=300){assert(waited<40000*scale,`the hidden tab asked at least twice: ${JSON.stringify(asked)}`);await sleep(300);}
+  assert(answered.every(status=>status===503),`without the counters a hidden tab's read is refused: ${answered}`);
+  assert.equal((await tab(m)).title,SOCIAL,'the count waits until the tab is shown');
+  console.log(`PASS hidden tab without the counters: its read is refused (${answered.join()}), nothing heavier runs, the count waits`);
+ }
  // Every read the hidden tab made was its own numbers-only one.
- assert(asked.length>=3,`the hidden tab read the bell's numbers: ${JSON.stringify(asked)}`);
+ assert(asked.length>=2,`the hidden tab asked for the bell's numbers: ${JSON.stringify(asked)}`);
  for(const search of asked){const q=new URLSearchParams(search);assert.equal(q.get('why'),'hidden-tab',`a hidden tab reads only as hidden-tab: ${search}`);assert.equal(q.get('lists'),'0',`a hidden tab never asks for the lists: ${search}`);}
- console.log(`PASS hidden tab: a personal tag and a webinar going live add one each (${asked.length} numbers-only reads, no other bell read)`);
 
  // The tab is shown again: the usual reads take over and the count is the same.
+ // Social is on screen again, so its webinar is seen now (the usual rule): that alert goes and is remembered.
  await show(false);
- await titled(m,`(3) ${SOCIAL}`,'the same count once the tab is shown');
+ await titled(m,`(3) ${SOCIAL}`,'the count once the tab is shown: the DM, the tag and the Stock Club webinar');
+ if(counters)assert.deepEqual(await dismissals(),[ROOMS.social[1]],'shown: the webinar in the room on screen is remembered as seen');
  await m.waitForFunction(()=>document.querySelector('[data-unread-dms]')?.dataset.unreadDms==='1',{polling:200});
  assert.deepEqual(await m.$$eval('[data-go-live-alert]',els=>els.map(e=>e.getAttribute('data-go-live-alert'))),['club'],'the alert counted is the one on screen');
  const hiddenReads=asked.filter(x=>x.includes('why=hidden-tab')).length;await sleep(4000);

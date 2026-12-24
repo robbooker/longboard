@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ChatActivity } from "@/lib/chatActivity";
-import { publishGoLiveShowing, readGoLiveShowing, subscribeGoLiveShowing } from "@/lib/chatGoLiveAlerts";
-import { HIDDEN_BELL, HiddenBellTimer, hiddenBellConfig, hiddenBellDelay } from "@/lib/chatHiddenBell";
-import { dottedSvgIcon, isPersonalTag, stripTabCount, tabCountPrefix, tabWaitingCount, tagListIsBehind, tagsSinceList, unseenPersonalTags, withTabCount } from "@/lib/chatTabCount";
+import { goLiveAlerts, goLiveViewingRooms, publishGoLiveShowing, readGoLiveShowing, subscribeGoLiveShowing } from "@/lib/chatGoLiveAlerts";
+import { HIDDEN_BELL, HiddenBellTimer, hiddenBellBackoff, hiddenBellConfig, hiddenBellDelay, type HiddenBellResult } from "@/lib/chatHiddenBell";
+import { TabTitleOwner, dottedSvgIcon, hiddenUnreadDms, isPersonalTag, tabCountPrefix, tabWaitingCount, tagListIsBehind, tagsSinceList, unseenPersonalTags } from "@/lib/chatTabCount";
 
 type Mention = ChatActivity["mentions"][number];
 let serial = 0;
@@ -77,40 +77,76 @@ describe("#669 the tab's count", () => {
 
 describe("#669 the tab's title", () => {
   it("adds the count", () => {
-    expect(withTabCount("BOOKER · LB", 3)).toBe("(3) BOOKER · LB");
-    expect(withTabCount("Booker Chat", 1)).toBe("(1) Booker Chat");
-    expect(withTabCount("Booker Chat", 250)).toBe("(99+) Booker Chat");
+    expect(new TabTitleOwner().next("BOOKER · LB", 3)).toBe("(3) BOOKER · LB");
+    expect(new TabTitleOwner().next("Booker Chat", 1)).toBe("(1) Booker Chat");
+    expect(new TabTitleOwner().next("Booker Chat", 250)).toBe("(99+) Booker Chat");
   });
-  it("updates a count that is already there", () => {
-    expect(withTabCount("(3) BOOKER · LB", 4)).toBe("(4) BOOKER · LB");
-    expect(withTabCount("(99+) BOOKER · LB", 7)).toBe("(7) BOOKER · LB");
-    expect(withTabCount("(7) BOOKER · LB", 100)).toBe("(99+) BOOKER · LB");
+  it("updates a count that is already there, and removes it at zero", () => {
+    const owner = new TabTitleOwner();
+    let title = owner.next("BOOKER · LB", 3);
+    title = owner.next(title, 4);
+    expect(title).toBe("(4) BOOKER · LB");
+    title = owner.next(title, 100);
+    expect(title).toBe("(99+) BOOKER · LB");
+    title = owner.next(title, 7);
+    expect(title).toBe("(7) BOOKER · LB");
+    title = owner.next(title, 0);
+    expect(title).toBe("BOOKER · LB");
+    expect(owner.next("BOOKER · LB", 0)).toBe("BOOKER · LB");
   });
-  it("removes it at zero", () => {
-    expect(withTabCount("(3) BOOKER · LB", 0)).toBe("BOOKER · LB");
-    expect(withTabCount("BOOKER · LB", 0)).toBe("BOOKER · LB");
-    expect(stripTabCount("(99+) BOOKER · LB")).toBe("BOOKER · LB");
-  });
-  it("is the same however often it is applied, and heals a doubled count", () => {
-    const once = withTabCount("BOOKER · LB", 2);
-    expect(withTabCount(once, 2)).toBe(once);
-    expect(withTabCount(withTabCount(once, 2), 2)).toBe("(2) BOOKER · LB");
-    expect(withTabCount("(2) (2) BOOKER · LB", 2)).toBe("(2) BOOKER · LB");
-    expect(stripTabCount("(2) (5) BOOKER · LB")).toBe("BOOKER · LB");
+  it("is the same however often it is applied: never two counts", () => {
+    const owner = new TabTitleOwner();
+    let title = owner.next("BOOKER · LB", 2);
+    for (let i = 0; i < 5; i++) title = owner.next(title, 2);
+    expect(title).toBe("(2) BOOKER · LB");
+    expect(owner.base(title)).toBe("BOOKER · LB");
   });
   it("survives the page changing its title", () => {
-    let title = withTabCount("BOOKER · LB", 2);
+    const owner = new TabTitleOwner();
+    let title = owner.next("BOOKER · LB", 2);
     // The page names the next room, without a count; the owner puts the count back.
     title = "BOOKER · Social";
-    title = withTabCount(title, 2);
+    expect(owner.base(title)).toBe("BOOKER · Social");
+    title = owner.next(title, 2);
     expect(title).toBe("(2) BOOKER · Social");
-    // A page that compares its own title must see it without the count.
-    expect(stripTabCount(title)).toBe("BOOKER · Social");
+    // A page that compares its own title sees it without the count.
+    expect(owner.base(title)).toBe("BOOKER · Social");
   });
-  it("leaves alone brackets that are not a count", () => {
-    expect(stripTabCount("(beta) BOOKER")).toBe("(beta) BOOKER");
-    expect(stripTabCount("BOOKER (3) LB")).toBe("BOOKER (3) LB");
-    expect(withTabCount("(beta) BOOKER", 1)).toBe("(1) (beta) BOOKER");
+  it("lets go cleanly: the page's own title is put back", () => {
+    const owner = new TabTitleOwner();
+    const title = owner.next("BOOKER · LB", 5);
+    expect(owner.release(title)).toBe("BOOKER · LB");
+    expect(owner.base("(5) BOOKER · LB")).toBe("(5) BOOKER · LB");
+    expect(owner.release("BOOKER · Social")).toBe("BOOKER · Social");
+  });
+  it("a page title that itself starts with a count is kept whole", () => {
+    const owner = new TabTitleOwner();
+    expect(owner.next("(12) Angry Men", 0)).toBe("(12) Angry Men");
+    expect(owner.base("(12) Angry Men")).toBe("(12) Angry Men");
+    const title = owner.next("(12) Angry Men", 3);
+    expect(title).toBe("(3) (12) Angry Men");
+    expect(owner.base(title)).toBe("(12) Angry Men");
+    expect(owner.next(title, 0)).toBe("(12) Angry Men");
+  });
+  it("a page that keeps setting such a title and the owner never take turns rewriting it", () => {
+    for (const count of [0, 1, 12, 150]) {
+      const owner = new TabTitleOwner();
+      const pageTitle = "(12) Angry Men";
+      let title = "BOOKER · LB", writes = 0;
+      // Each side runs when the title changes, as the two MutationObservers do: the page (Booker
+      // Tube's rule) sets its title unless the page's own title is already it; the owner adds the count.
+      for (let turn = 0; turn < 50; turn++) {
+        const before = title;
+        if (owner.base(title) !== pageTitle) title = pageTitle;
+        const wanted = owner.next(title, count);
+        if (title !== wanted) title = wanted;
+        if (title === before) break;
+        writes += 1;
+      }
+      expect(writes, `count ${count}`).toBeLessThanOrEqual(1);
+      expect(owner.base(title)).toBe(pageTitle);
+      expect(title).toBe(tabCountPrefix(count) + pageTitle);
+    }
   });
 });
 
@@ -192,17 +228,33 @@ describe("#669 a hidden tab", () => {
     expect(hiddenBellDelay(0, 9)).toBe(75_000);
     expect(hiddenBellDelay(0, Number.NaN)).toBe(55_000);
   });
-  it("a test can pin a shorter wait, never a longer one, and production values stay", () => {
+  it("a pinned wait can only shorten it: 5 seconds at least, shorter only on the browser tests' harness", () => {
     expect(hiddenBellConfig(null)).toBe(HIDDEN_BELL);
     expect(hiddenBellConfig("")).toBe(HIDDEN_BELL);
-    expect(hiddenBellConfig("100")).toBe(HIDDEN_BELL);
     expect(hiddenBellConfig("90000")).toBe(HIDDEN_BELL);
-    expect(hiddenBellDelay(0, 0.7, hiddenBellConfig("1500"))).toBe(1500);
-    expect(HIDDEN_BELL).toEqual({ early: [55_000, 75_000], late: [270_000, 330_000], slowAfterMs: 1_800_000 });
+    expect(hiddenBellConfig("90000", true)).toBe(HIDDEN_BELL);
+    // Not on the harness (a production build never is): nothing under 5 seconds.
+    expect(hiddenBellConfig("1500")).toBe(HIDDEN_BELL);
+    expect(hiddenBellConfig("4999")).toBe(HIDDEN_BELL);
+    expect(hiddenBellDelay(0, 0.7, hiddenBellConfig("5000"))).toBe(5000);
+    // On the harness: down to half a second.
+    expect(hiddenBellConfig("100", true)).toBe(HIDDEN_BELL);
+    expect(hiddenBellDelay(0, 0.7, hiddenBellConfig("1500", true))).toBe(1500);
+    expect(hiddenBellConfig("1500", true).backoffMaxMs).toBe(300_000);
+    expect(HIDDEN_BELL).toEqual({ early: [55_000, 75_000], late: [270_000, 330_000], slowAfterMs: 1_800_000, backoffMaxMs: 300_000, readTimeoutMs: 20_000 });
+  });
+  it("after failed reads the wait doubles, to 5 minutes at most", () => {
+    expect(hiddenBellBackoff(65_000, 0)).toBe(65_000);
+    expect(hiddenBellBackoff(65_000, 1)).toBe(130_000);
+    expect(hiddenBellBackoff(65_000, 2)).toBe(260_000);
+    expect(hiddenBellBackoff(65_000, 3)).toBe(300_000);
+    expect(hiddenBellBackoff(65_000, 40)).toBe(300_000);
+    // Already slower than that (hidden over 30 minutes): never made faster.
+    expect(hiddenBellBackoff(320_000, 2)).toBe(320_000);
   });
 
   const world = () => {
-    const state = { hidden: false, online: true, now: 0, random: 0.5, reads: 0, hold: null as null | (() => void) };
+    const state = { hidden: false, online: true, now: 0, random: 0.5, reads: 0, hold: null as null | (() => void), result: "ok" as HiddenBellResult | "throw" | "hang" };
     let timers: Array<{ id: number; at: number; run: () => void }> = [], next = 1;
     const timer = new HiddenBellTimer(
       {
@@ -213,7 +265,7 @@ describe("#669 a hidden tab", () => {
         setTimer: (run, ms) => { timers.push({ id: next, at: state.now + ms, run }); return next++; },
         clearTimer: (id) => { timers = timers.filter((t) => t.id !== id); },
       },
-      () => { state.reads += 1; return state.hold ? new Promise<void>((done) => { const release = state.hold!; state.hold = () => { release(); done(); }; }) : Promise.resolve(); },
+      () => { state.reads += 1; if (state.result === "throw") return Promise.reject(new Error("down")); if (state.result === "hang") return new Promise<void>(() => {}); if (state.result !== "ok") return Promise.resolve(state.result); return state.hold ? new Promise<void>((done) => { const release = state.hold!; state.hold = () => { release(); done(); }; }) : Promise.resolve(); },
     );
     // Moves the clock on, running each timer as it comes due, and lets each read settle.
     const pass = async (ms: number) => {
@@ -224,7 +276,7 @@ describe("#669 a hidden tab", () => {
         timers = timers.filter((t) => t !== due);
         state.now = due.at;
         due.run();
-        for (let i = 0; i < 5; i++) await Promise.resolve();
+        for (let i = 0; i < 30; i++) await Promise.resolve();
       }
       state.now = end;
     };
@@ -303,16 +355,112 @@ describe("#669 a hidden tab", () => {
     w.timer.sync();
     await w.pass(65_000);
     expect(w.state.reads).toBe(1);
+    // Still out (it has 20 seconds to answer): nothing else is read or scheduled meanwhile.
     w.timer.sync();
-    await w.pass(10 * 60_000);
+    await w.pass(15_000);
     expect(w.state.reads).toBe(1);
+    expect(w.waiting()).toBe(1);
     w.state.hold!();
-    for (let i = 0; i < 5; i++) await Promise.resolve();
+    for (let i = 0; i < 30; i++) await Promise.resolve();
     w.state.hold = null;
     await w.pass(65_000);
     expect(w.state.reads).toBe(2);
     w.timer.stop();
     await w.pass(10 * 60_000);
     expect(w.state.reads).toBe(2);
+  });
+  it("backs off after failures (doubling to 5 minutes) and returns to the usual pace after a good read", async () => {
+    const w = world();
+    w.state.hidden = true;
+    w.state.result = "failed";
+    w.timer.sync();
+    await w.pass(65_000);
+    expect(w.state.reads).toBe(1);
+    expect(w.nextAt()).toBe(w.state.now + 130_000);
+    await w.pass(130_000);
+    expect(w.nextAt()).toBe(w.state.now + 260_000);
+    await w.pass(260_000);
+    expect(w.nextAt()).toBe(w.state.now + 300_000);
+    // A read that throws counts the same.
+    w.state.result = "throw";
+    await w.pass(300_000);
+    expect(w.state.reads).toBe(4);
+    expect(w.nextAt()).toBe(w.state.now + 300_000);
+    w.state.result = "ok";
+    await w.pass(300_000);
+    expect(w.state.reads).toBe(5);
+    expect(w.nextAt()).toBe(w.state.now + 65_000);
+  });
+  it("stops after a 401 until the tab is shown again", async () => {
+    const w = world();
+    w.state.hidden = true;
+    w.state.result = "stop";
+    w.timer.sync();
+    await w.pass(65_000);
+    expect(w.state.reads).toBe(1);
+    expect(w.waiting()).toBe(0);
+    // Nothing restarts it while hidden: not time, not the connection coming back.
+    w.timer.sync();
+    w.state.online = false;
+    w.timer.sync();
+    w.state.online = true;
+    w.timer.sync();
+    await w.pass(6 * 3_600_000);
+    expect(w.state.reads).toBe(1);
+    // Shown, then hidden again: it starts afresh.
+    w.state.hidden = false;
+    w.timer.sync();
+    w.state.hidden = true;
+    w.state.result = "ok";
+    w.timer.sync();
+    await w.pass(65_000);
+    expect(w.state.reads).toBe(2);
+  });
+  it("a read that never answers is given up after 20 seconds and the chain goes on", async () => {
+    const w = world();
+    w.state.hidden = true;
+    w.state.result = "hang";
+    w.timer.sync();
+    await w.pass(65_000);
+    expect(w.state.reads).toBe(1);
+    await w.pass(19_999);
+    expect(w.state.reads).toBe(1);
+    // Given up: counted as a failure, so the next one comes after twice the usual wait.
+    await w.pass(1);
+    expect(w.nextAt()).toBe(w.state.now + 130_000);
+    w.state.result = "ok";
+    await w.pass(130_000);
+    expect(w.state.reads).toBe(2);
+    expect(w.nextAt()).toBe(w.state.now + 65_000);
+  });
+
+  it("unread DMs never show more than the Unread DMs button would", () => {
+    expect(hiddenUnreadDms(3, null)).toBe(3);
+    expect(hiddenUnreadDms(3, { button: 2, bell: 2 })).toBe(3);
+    // The bell counted 2 in a conversation the button leaves out: taken off while hidden.
+    expect(hiddenUnreadDms(2, { button: 0, bell: 2 })).toBe(0);
+    expect(hiddenUnreadDms(3, { button: 0, bell: 2 })).toBe(1);
+    expect(hiddenUnreadDms(1, { button: 0, bell: 2 })).toBe(0);
+    // The button ahead of the bell (it also counts what the bell has not read yet): nothing added.
+    expect(hiddenUnreadDms(1, { button: 3, bell: 1 })).toBe(1);
+  });
+
+  it("a hidden tab on the live room: the webinar gets its alert and nothing is remembered as seen", () => {
+    const id = "30000000-0000-4000-8000-000000000002";
+    const live = [{ id, room: "club" as const }];
+    const context = { enabled: true, allowedRooms: ["club", "social"], dismissed: [] as string[] };
+    // Shown, with the Stock Club on screen: seen, no alert (the #668 rule).
+    const shown = goLiveAlerts(live, { ...context, viewingRooms: goLiveViewingRooms(["club"], false) });
+    expect(shown.alerts).toEqual([]);
+    expect(shown.seen).toEqual([id]);
+    // The same tab hidden: nobody is looking, so it is an alert (one on the tab's count) and no
+    // dismissal is written, for this tab or any other.
+    expect(goLiveViewingRooms(["club", "social"], true)).toEqual([]);
+    const hidden = goLiveAlerts(live, { ...context, viewingRooms: goLiveViewingRooms(["club"], true) });
+    expect(hidden.alerts.map((alert) => alert.room)).toEqual(["club"]);
+    expect(hidden.seen).toEqual([]);
+    // One the member closed stays closed, hidden or not.
+    expect(goLiveAlerts(live, { ...context, dismissed: [id], viewingRooms: goLiveViewingRooms(["club"], true) }).alerts).toEqual([]);
+    expect(goLiveViewingRooms(["social", "club", "club"], false)).toEqual(["club", "social"]);
   });
 });

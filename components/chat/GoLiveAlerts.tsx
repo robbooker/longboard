@@ -8,11 +8,12 @@
 //    this account may open), which the page re-reads when a webinar's notice is posted or ended.
 //  - An alert never times out: it goes when it is clicked, closed with its own X, or the webinar
 //    ends. A closed one is remembered on this device, so a reload does not bring it back.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { emptyChatActivity } from "@/lib/chatActivity";
 import {
   GO_LIVE_DISMISSED_STORAGE_KEY,
   goLiveAlerts,
+  goLiveViewingRooms,
   noteGoLiveDismissed,
   parseLiveBroadcasts,
   publishGoLiveShowing,
@@ -37,6 +38,12 @@ function browserStorage(): GoLiveStorageLike | null {
 }
 
 const NO_BROADCASTS: readonly LiveBroadcast[] = [];
+const notHidden = () => false;
+const isHidden = () => document.hidden;
+const subscribeHidden = (listener: () => void) => {
+  document.addEventListener("visibilitychange", listener);
+  return () => document.removeEventListener("visibilitychange", listener);
+};
 
 export type GoLiveAlertsOptions = {
   memberId?: string;
@@ -78,7 +85,11 @@ export function useGoLiveAlerts({ memberId, accountId, on, viewingRooms, allowed
 
   const ready = Boolean(on && memberId && data !== emptyChatActivity && loaded === scope);
   const enabled = ready && resolveToastPreferences(data.toastPreferences).webinar;
-  const viewingKey = [...new Set(viewingRooms)].sort().join(",");
+  // #669: a hidden tab shows the member nothing. Its bell still hears of a webinar (the tab's slow
+  // read), but a room "on screen" in a tab nobody is looking at has not been seen: it gets its
+  // alert (and counts on the tab), and nothing is remembered as seen, until the tab is shown.
+  const hidden = useSyncExternalStore(subscribeHidden, isHidden, notHidden);
+  const viewingKey = goLiveViewingRooms(viewingRooms, hidden).join(",");
   const allowedKey = (allowedRooms ?? []).join(",");
   const { alerts, seen } = useMemo(
     () =>
@@ -100,7 +111,7 @@ export function useGoLiveAlerts({ memberId, accountId, on, viewingRooms, allowed
   // A webinar in a room on screen has been seen: no alert for it later either.
   const seenKey = seen.join(",");
   useEffect(() => {
-    if (seenKey) remember(seenKey.split(","));
+    if (seenKey && !document.hidden) remember(seenKey.split(","));
   }, [seenKey, remember]);
 
   // #669: the browser tab's count reads how many alerts are showing (lib/chatGoLiveAlerts.ts).

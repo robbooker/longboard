@@ -1,9 +1,10 @@
 "use client";
 import { chatReadTouchesDms, emptyChatActivity, type ChatActivity } from "@/lib/chatActivity";
 import { chatBellWantsLists } from "@/lib/chatBellCounters";
-import { HIDDEN_BELL_WHY } from "@/lib/chatHiddenBell";
+import { HIDDEN_BELL_WHY, type HiddenBellResult } from "@/lib/chatHiddenBell";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useChatIdentity, useChatUpdates } from "../ChatUpdates";
+const HIDDEN_READ_TIMEOUT_MS = 15_000;
 export function useChatActivity(memberId?: string) {
   const updates = useChatUpdates();
   const identity = useChatIdentity(),
@@ -29,7 +30,7 @@ export function useChatActivity(memberId?: string) {
     error: "",
   }));
   const load = useCallback(
-    async (why = "direct") => {
+    async (why = "direct"): Promise<HiddenBellResult | void> => {
       if (!memberId) return;
       const version = ++generation.current;
       const active = () => mounted.current && current.current === key && version === generation.current;
@@ -51,11 +52,15 @@ export function useChatActivity(memberId?: string) {
             : 0;
         const path = `/api/chat/activity?view=${encodeURIComponent(view)}&why=${encodeURIComponent(why)}&lists=${lists}`;
         // #669: a hidden tab's read goes straight out (the shared reader sends nothing while hidden).
-        const response = await (updates && !hiddenTab ? updates.read(path) : fetch(path, { cache: "no-store" }));
+        // It gives up after 15 seconds, and says how it went so the timer can slow down or stop.
+        const response = await (hiddenTab
+          ? fetch(path, { cache: "no-store", signal: AbortSignal.timeout(HIDDEN_READ_TIMEOUT_MS) })
+          : updates
+            ? updates.read(path)
+            : fetch(path, { cache: "no-store" }));
+        if (hiddenTab && !response.ok) return response.status === 401 ? "stop" : "failed";
         const result = await response.json();
         if (!active()) return;
-        // A hidden tab's read that fails says nothing: the numbers stay, and the next turn tries again.
-        if (!response.ok && hiddenTab) return;
         if (!response.ok) throw new Error(result.error || "Notifications unavailable.");
         // A numbers-only answer (D-212) keeps the lists from the last full read; the bell asks for
         // fresh lists the moment it opens.
@@ -81,7 +86,9 @@ export function useChatActivity(memberId?: string) {
           setSnapshot({ key, data: result, error: "" });
         }
       } catch (e) {
-        if (active() && why !== HIDDEN_BELL_WHY)
+        // A hidden tab's read that fails says nothing on screen: the numbers stay as they are.
+        if (why === HIDDEN_BELL_WHY) return "failed";
+        if (active())
           setSnapshot((previous) => ({
             key,
             data: previous.key === key ? previous.data : emptyChatActivity,

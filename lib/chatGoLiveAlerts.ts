@@ -148,3 +148,12 @@ export function subscribeGoLiveShowing(listener: () => void) {
     showingListeners.delete(listener);
   };
 }
+
+/**
+ * #669: the rooms that count as "on screen" for the alerts: the rooms the page shows, sorted, and
+ * none at all while its tab is hidden (nobody is looking at a hidden tab, so a webinar in its room
+ * is not "seen": it gets its alert and is not remembered, until the tab is shown).
+ */
+export function goLiveViewingRooms(viewingRooms: readonly string[], hidden: boolean): string[] {
+  return hidden ? [] : [...new Set(viewingRooms)].sort();
+}

@@ -10,14 +10,15 @@
 //    the bell's numbers about once a minute (lib/chatHiddenBell.ts) and counts from those.
 //  - Pages set their own titles (the open room, a DM, Booker Tube, the app's page metadata). This
 //    puts the count in front of whatever the title is and puts it back when the title changes; the
-//    places that set a title compare without the count (stripTabCount), so nobody fights over it.
+//    places that set a title ask for the page's own title (tabBaseTitle), so nobody fights over it.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { emptyChatActivity } from "@/lib/chatActivity";
 import { readGoLiveShowing, subscribeGoLiveShowing } from "@/lib/chatGoLiveAlerts";
 import { HIDDEN_BELL_TEST_KEY, HiddenBellTimer, hiddenBellConfig } from "@/lib/chatHiddenBell";
-import { TAB_DOT, dottedSvgIcon, stripTabCount, tabWaitingCount, tagListIsBehind, tagsSinceList, unseenPersonalTags, withTabCount } from "@/lib/chatTabCount";
+import { TAB_DOT, dottedSvgIcon, hiddenUnreadDms, tabTitle, tabWaitingCount, tagListIsBehind, tagsSinceList, unseenPersonalTags } from "@/lib/chatTabCount";
 import { readUnreadDms, subscribeUnreadDms } from "@/lib/chatUnreadDms";
 import { useSharedChatActivity } from "./ChatActivityContext";
+import PanelErrorBoundary from "./PanelErrorBoundary";
 
 const none = () => 0;
 const notHidden = () => false;
@@ -106,15 +107,38 @@ function restoreIcons() {
   ownLeaving = window.setTimeout(() => document.querySelector(`${ICON_LINKS}[data-tab-count-own]`)?.remove(), OWN_LEAVES_MS);
 }
 
-export default function ChatTabCount({
-  memberName,
-  listsBy = "own",
-}: {
+/**
+ * The browser tests' harness (as PanelErrorBoundary tells it): not a production build, and the
+ * synthetic Supabase key. Only there may a test pin a wait shorter than 5 seconds.
+ */
+function onTestHarness(): boolean {
+  try {
+    return process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY === "test-anon";
+  } catch {
+    return false;
+  }
+}
+
+type ChatTabCountProps = {
   /** The member's chat name, to tell a post that tags them from an announcement for everyone. */
   memberName?: string | null;
   /** "after": the pop-up alerts are on this page and refresh the bell's list first. */
   listsBy?: "own" | "after";
-}) {
+};
+
+/** The tab's count, kept apart: if it ever fails, the chat around it stays up. */
+export default function ChatTabCount(props: ChatTabCountProps) {
+  return (
+    <PanelErrorBoundary name="Tab count" label="The browser tab's count" variant="floating">
+      <TabCount {...props} />
+    </PanelErrorBoundary>
+  );
+}
+
+function TabCount({
+  memberName,
+  listsBy = "own",
+}: ChatTabCountProps) {
   const { data, wantLists, readHidden } = useSharedChatActivity();
   const buttonDms = useSyncExternalStore(subscribeUnreadDms, readUnreadDms, none);
   const goLiveAlerts = useSyncExternalStore(subscribeGoLiveShowing, readGoLiveShowing, none);
@@ -138,7 +162,7 @@ export default function ChatTabCount({
         clearTimer: (id) => window.clearTimeout(id as number),
       },
       () => readHiddenNow.current(),
-      hiddenBellConfig(pinned),
+      hiddenBellConfig(pinned, onTestHarness()),
     );
     const sync = () => timer.sync();
     sync();
@@ -157,8 +181,14 @@ export default function ChatTabCount({
   // bell's own DM number is used instead, until the button's number moves again after the tab is
   // shown (or a few seconds pass).
   const [bellDms, setBellDms] = useState(false);
+  // What both numbers were when the tab was hidden: the bell can count a conversation the button
+  // leaves out (hiddenUnreadDms).
+  const [atHide, setAtHide] = useState<{ button: number; bell: number } | null>(null);
+  const numbersNow = useRef({ button: buttonDms, bell: data.dmCount });
+  numbersNow.current = { button: buttonDms, bell: data.dmCount };
   useEffect(() => {
     if (hidden) {
+      setAtHide(numbersNow.current);
       setBellDms(true);
       return;
     }
@@ -171,7 +201,7 @@ export default function ChatTabCount({
     else if (buttonDms !== buttonDmsWhenHidden.current) setBellDms(false);
   }, [hidden, buttonDms]);
   const ready = data !== emptyChatActivity;
-  const unreadDms = bellDms && ready ? data.dmCount : buttonDms;
+  const unreadDms = bellDms && ready ? hiddenUnreadDms(data.dmCount, atHide) : buttonDms;
 
   // Tags: from the bell's list. In a hidden tab, and after it until the list has been read again,
   // also the room alerts that came since the list (tagsSinceList).
@@ -194,7 +224,7 @@ export default function ChatTabCount({
   // The title: the count in front, kept there when the page changes its title.
   useEffect(() => {
     const apply = () => {
-      const wanted = withTabCount(document.title, count);
+      const wanted = tabTitle.next(document.title, count);
       if (document.title !== wanted) document.title = wanted;
     };
     apply();
@@ -204,7 +234,7 @@ export default function ChatTabCount({
   }, [count]);
   useEffect(
     () => () => {
-      const plain = stripTabCount(document.title);
+      const plain = tabTitle.release(document.title);
       if (document.title !== plain) document.title = plain;
     },
     [],
