@@ -330,7 +330,7 @@ process.on('SIGINT', abort); process.on('SIGTERM', abort);
 // Which processor this runner has, for the record (results.json): hosted runners differ in speed by
 // half again, and a shard that took long is easier to read with it.
 const machine = (cpu => ({ cpu: cpu.match(/model name\s*:\s*(.*)/)?.[1] ?? null, cores: (cpu.match(/^processor/gm) ?? []).length }))((() => { try { return readFileSync('/proc/cpuinfo', 'utf8'); } catch { return ''; } })());
-const PROOF = 'fail'; // TEMPORARY (#666 proof runs; reverted)
+const PROOF = 'skip'; // TEMPORARY (#666 proof runs; reverted)
 const results = [];
 const byName = new Map(runnable.map(t => [t.name, t]));
 const status = {};
