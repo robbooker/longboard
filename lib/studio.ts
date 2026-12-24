@@ -344,6 +344,32 @@ export function resolveStudioComposition(
   return layout === "camera" ? "camera-only" : layout;
 }
 
+/** What a viewer needs to know of one of the host's publications (livekit-client's RemoteTrackPublication fits). */
+export type StudioHostPublication<T> = { kind: string; source: string; isMuted: boolean; track?: T };
+
+/**
+ * The host's tracks a viewer should be showing and playing right now: subscribed, not muted, and
+ * not `gone`. `gone` is the track LiveKit has just said is unsubscribed: livekit-client announces
+ * that while the publication still holds the track (it clears it only after the event), so on the
+ * word of the publication alone a camera the host turned off would stay on the picture as a dead,
+ * black box.
+ */
+export function studioHostTracks<T>(publications: Iterable<StudioHostPublication<T>>, gone?: unknown): { camera: T | null; screen: T | null; mic: T | null; screenAudio: T | null } {
+  const found: { camera: T | null; screen: T | null; mic: T | null; screenAudio: T | null } = { camera: null, screen: null, mic: null, screenAudio: null };
+  for (const pub of publications) {
+    const track = pub.track;
+    if (!track || track === gone || pub.isMuted) continue;
+    if (pub.kind === "video") {
+      if (pub.source === "camera") found.camera = track;
+      else if (pub.source === "screen_share") found.screen = track;
+    } else if (pub.kind === "audio") {
+      if (pub.source === "microphone") found.mic = track;
+      else if (pub.source === "screen_share_audio") found.screenAudio = track;
+    }
+  }
+  return found;
+}
+
 /** Screen-share encoding presets. */
 export type StudioQualityPresetId = "sharp" | "standard" | "light";
 

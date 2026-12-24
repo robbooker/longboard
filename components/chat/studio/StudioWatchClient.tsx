@@ -639,7 +639,7 @@ function StudioWatchInner({
                     )
                   ) : isStudioLive ? (
                     <span className={styles.videoTitle}>
-                      Live — waiting for host camera or screen share
+                      Live. Waiting for host camera or screen share.
                     </span>
                   ) : everLive ? (
                     <span className={styles.videoTitle} data-studio-ended-message>
