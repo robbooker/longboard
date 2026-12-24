@@ -16,7 +16,7 @@ import {
   tvUnsubscribeUrl,
   type TvMailSite,
 } from "@/lib/tv/subscribe";
-import { escapeHtml, renderWebinarEmailHtml, WEBINAR_EMAIL_FROM_NAME } from "@/lib/webinar/register";
+import { escapeHtml, renderWebinarEmailHtml, WEBINAR_EMAIL_FROM_NAME } from "@/lib/webinar/emailFrame";
 
 export const tvNewEpisodeSubject = (episode: Pick<TvEpisode, "title">): string => `New on Rob Booker TV: ${episode.title}`;
 

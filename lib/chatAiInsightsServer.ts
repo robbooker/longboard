@@ -11,15 +11,13 @@ import {
   unverifiedPrices,
   validDay,
 } from "@/lib/chatAiInsights";
-import { composeAiInsightsNote } from "@/lib/chatAiInsightsText";
+import { aiInsightsOrigin, composeAiInsightsNote } from "@/lib/chatAiInsightsText";
 import type { AiInsightsModel } from "@/lib/chatAiInsightsModel";
 import type { AiInsightsStore } from "@/lib/chatAiInsightsStore";
 import type { ChatRoom } from "@/lib/publicChat";
 
-/** Where the SS note's link points (the chat site). */
-export function aiInsightsOrigin(env: Record<string, string | undefined> = process.env) {
-  return (env.MEMBERS_CHAT_URL || "https://chat.robbooker.com").replace(/\/+$/, "");
-}
+// aiInsightsOrigin lives in lib/chatAiInsightsText.ts (the area's public wording file); passed on here.
+export { aiInsightsOrigin } from "@/lib/chatAiInsightsText";
 
 export type Publish = (room: ChatRoom, row: Record<string, unknown>) => Promise<void>;
 

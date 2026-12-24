@@ -12,8 +12,9 @@
 //   weight   seconds on CI, used to balance shards until browser-weights.json has a measured time for the test
 //            (update-browser-weights.mjs writes that file); with neither, the median test.
 //   timeout  seconds before the test is stopped (default 240).
-//   area     metadata only: which chat area the test belongs to ('gainers', 'club', 'dms', 'tv', 'billing' or 'desk'; see
-//            docs/chat-area-walls.md). `npm run test:area -- <area>` lists them. It changes nothing about what runs.
+//   area     metadata only: which chat area the test belongs to: an area id from scripts/area-walls/areas.json
+//            ('gainers', 'studio', 'push' and so on) or 'desk'; see docs/chat-area-walls.md. A test checks every tag
+//            names a real area. `npm run test:area -- <area>` lists them. It changes nothing about what runs.
 //   variant/args  run the same test file again with these arguments, reported as <name>:<variant>.
 //   sharedEnv     extra environment for both the fixture and the test.
 //   clock    'HH:MM': the fixture, the Next server, the test and every page it opens start at the next
@@ -135,7 +136,7 @@ export const TESTS = [
   { name: 'chat-clipboard', fixture: 'none' },
   // #457: chat admins post in Booker Stock Club; members stay read-only.
   { name: 'chat-club-admin-posts', area: 'club', timeout: 300 },
-  { name: 'chat-ai-insights', timeout: 300 },
+  { name: 'chat-ai-insights', area: 'insights', timeout: 300 },
   { name: 'chat-delete-replies' },
   { name: 'chat-device-store' },
   { name: 'chat-dm-alignment', area: 'dms', env: ['attachments'] },
@@ -228,24 +229,24 @@ export const TESTS = [
   // #378: the Terminal theme on a room, the Gainers Table and the FAQ; reuses the Gainers Table's fake Polygon.
   { name: 'chat-terminal-theme', preload: 'chat-gainers-table-preload.mjs', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
   // #501: stage mode (admin-only preview); its stock panel reads the Gainers Table through the same fake Polygon.
-  { name: 'chat-stage-mode', preload: 'chat-gainers-table-preload.mjs', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
+  { name: 'chat-stage-mode', area: 'studio', preload: 'chat-gainers-table-preload.mjs', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
   // #502: live video in stage mode, open to members; LiveKit is a stand-in inside the test, and the stock panel reads the Gainers Table through the same fake Polygon.
   // #509: the phone's viewing room for a live room (video, and the room chat on a button); LiveKit is a stand-in inside the test.
-  { name: 'chat-stage-phone', env: ['livekitPhone'], timeout: 780, weight: 210 },
+  { name: 'chat-stage-phone', area: 'studio', env: ['livekitPhone'], timeout: 780, weight: 210 },
   // #522: longer since the test also waits out the half minute before the server closes an ended room, twice.
   // #666: two parts of one file (--part), each on its own fixture: `seats` is the last block ("two seats"),
   // `main` everything before it. The one run it was (about 8 minutes, most of it the product's own waits)
   // stays as `long`, on main only: there "two seats" follows two earlier broadcasts and a key reset.
-  { name: 'chat-stage-video', variant: 'main', args: ['--part=main'], preload: 'chat-gainers-table-preload.mjs', env: ['livekit', 'gainersLookup', 'polygon'], timeout: 900, clock: '09:00', weight: 400 },
-  { name: 'chat-stage-video', variant: 'seats', args: ['--part=seats'], preload: 'chat-gainers-table-preload.mjs', env: ['livekit', 'gainersLookup', 'polygon'], timeout: 900, clock: '09:00', weight: 140 },
-  { name: 'chat-stage-video', variant: 'long', args: ['--part=long'], preload: 'chat-gainers-table-preload.mjs', env: ['livekit', 'gainersLookup', 'polygon'], timeout: 900, clock: '09:00', weight: 470, only: 'main',
+  { name: 'chat-stage-video', area: 'studio', variant: 'main', args: ['--part=main'], preload: 'chat-gainers-table-preload.mjs', env: ['livekit', 'gainersLookup', 'polygon'], timeout: 900, clock: '09:00', weight: 400 },
+  { name: 'chat-stage-video', area: 'studio', variant: 'seats', args: ['--part=seats'], preload: 'chat-gainers-table-preload.mjs', env: ['livekit', 'gainersLookup', 'polygon'], timeout: 900, clock: '09:00', weight: 140 },
+  { name: 'chat-stage-video', area: 'studio', variant: 'long', args: ['--part=long'], preload: 'chat-gainers-table-preload.mjs', env: ['livekit', 'gainersLookup', 'polygon'], timeout: 900, clock: '09:00', weight: 470, only: 'main',
     coveredBy: ['chat-stage-video:main', 'chat-stage-video:seats'] },
   // #507: the host sets the stock on screen for everyone; LiveKit, Ably and Polygon are all stand-ins (its own preload has the last two).
-  { name: 'chat-stage-on-screen', env: ['ably', 'livekit', 'gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
+  { name: 'chat-stage-on-screen', area: 'studio', env: ['ably', 'livekit', 'gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
   // #508: Raise hand for everyone watching; LiveKit (the room's participants and their attributes) is a stand-in inside the test.
-  { name: 'chat-stage-hand', preload: 'chat-gainers-table-preload.mjs', env: ['livekit', 'gainersLookup', 'polygon'], timeout: 360 },
+  { name: 'chat-stage-hand', area: 'studio', preload: 'chat-gainers-table-preload.mjs', env: ['livekit', 'gainersLookup', 'polygon'], timeout: 360 },
   // #524: webinar notices (Booker Stock Club, the recording on the ended notice); LiveKit is a stand-in inside the test.
-  { name: 'chat-stage-notice', env: ['livekit'], timeout: 420, weight: 150 },
+  { name: 'chat-stage-notice', area: 'studio', env: ['livekit'], timeout: 420, weight: 150 },
   // #562: members chat in Booker Stock Club while a webinar is live there (its own stand-in LiveKit, as above).
   { name: 'chat-club-live-chat', area: 'club', env: ['livekit'], timeout: 300 },
   // #537: the Webinars room, its notice in every room and its recordings room; LiveKit and Ably are stand-ins inside the test.
@@ -307,8 +308,8 @@ export const TESTS = [
   { name: 'chat-outbox-keep', timeout: 600 },
   { name: 'chat-phone-nav', env: ['sidebarFolded'] },
   { name: 'chat-phone-landing' },
-  { name: 'chat-phone-notifications', fixture: 'none' },
-  { name: 'chat-phone-notify-prompt' },
+  { name: 'chat-phone-notifications', area: 'push', fixture: 'none' },
+  { name: 'chat-phone-notify-prompt', area: 'push' },
   // #414: the larger picture view; it uses the profile-picture fixture (uploads, the public bucket).
   { name: 'chat-picture-view', fixture: 'chat-avatars-fixture.mjs' },
   { name: 'chat-pinned-message-jump' },
@@ -324,7 +325,7 @@ export const TESTS = [
   { name: 'chat-polls', env: ['ably'] },
   { name: 'chat-posting-links', fixture: 'none' },
   { name: 'chat-profile-owner', fixture: 'none' },
-  { name: 'chat-push-settings', fixture: 'none' },
+  { name: 'chat-push-settings', area: 'push', fixture: 'none' },
   { name: 'chat-quad', fixture: 'none' },
   // #492/#493: Dual view (two panes) on a desktop, an open and a closed folding phone.
   { name: 'chat-dual', fixture: 'none' },
@@ -334,7 +335,7 @@ export const TESTS = [
   // #506: a Dual, Quad or Six view card that is just a room's live video; LiveKit is a stand-in inside the test.
   { name: 'chat-video-card', fixture: 'none' },
   // The same card during a Studio broadcast, for a member: its own stand-in for the Studio's LiveKit connection.
-  { name: 'chat-studio-card', fixture: 'none' },
+  { name: 'chat-studio-card', area: 'studio', fixture: 'none' },
   // #407: the theme control and Terminal in Quad and Six (cards, headers, DMs).
   { name: 'chat-multiview-theme', fixture: 'none' },
   // #660: the Unread DMs button and the Direct messages card in Quad, Six and on a phone.
@@ -454,21 +455,21 @@ export const TESTS = [
   // #340: LB Review, its bot, the nightly job and the daily gainers page.
   { name: 'chat-lb-review', area: 'gainers', env: ['gainersDaily'], timeout: 420 },
   // #341: Runner Watch, its feed, its report page and the admin switches.
-  { name: 'chat-runner-watch', env: ['runnerWatch'], timeout: 420 },
+  { name: 'chat-runner-watch', area: 'runner', env: ['runnerWatch'], timeout: 420 },
   // #567: The Options Guy Alerts room (Telegram ingest, Rockwell access rule, read-only for members, admin composer).
   { name: 'chat-options-alerts', env: ['optionsAlerts'] },
   // #568: Public Webinar chat opens while a webinar is live there and closes when it ends (stand-in LiveKit).
   { name: 'chat-public-webinar-live-chat', env: ['livekit'], timeout: 300 },
   // #570: webinar attendees (live Watching list for admins on desktop & phone, Who watched after broadcast).
-  { name: 'chat-stage-attendees', env: ['ably', 'livekitAttendees'], timeout: 600, weight: 180 },
+  { name: 'chat-stage-attendees', area: 'studio', env: ['ably', 'livekitAttendees'], timeout: 600, weight: 180 },
   // #546: Chat sidebar grouped by product (desktop + phone, member visibility, Short Selling News once, quick switcher).
   { name: 'chat-sidebar-products', env: ['sidebarFolded'] },
   // #573: pop-out host panel (two columns, collapsible Watching, Hands up, Polls, Stock on screen, narrow toggle).
-  { name: 'chat-host-panel', env: ['ably', 'livekitHostPanel'], timeout: 600, weight: 180 },
+  { name: 'chat-host-panel', area: 'studio', env: ['ably', 'livekitHostPanel'], timeout: 600, weight: 180 },
   // #574: Member Management page (named managers gate, name/email search, tags, access, live rooms, phone).
   { name: 'chat-member-management', area: 'billing', timeout: 360 },
   // #578: Short Selling News reports page (members only: front page, single report, room "All reports" link, access & phone layout).
-  { name: 'chat-short-selling-news', timeout: 360 },
+  { name: 'chat-short-selling-news', area: 'ssnews', timeout: 360 },
   // #580: Connect ShortScout button on locked SS Mastermind sidebar row, /chat/access?product=ss, and hand-given member menu.
   { name: 'chat-connect-shortscout', env: ['sidebarFolded'], timeout: 360 },
   // #581: Webinar calendar (admin schedule CRUD, member /chat/calendar access filtering, room menu link, public .ics feed & phone layout).
@@ -487,10 +488,10 @@ export const TESTS = [
   // #659: so does one message, the top bar and the room list.
   { name: 'chat-crash-guards', env: ['helper'], timeout: 420 },
   // Weekly Crossword app: play, Check/Reveal, reload persistence, Archive, and phone on-screen keyboard.
-  { name: 'chat-crossword', timeout: 300 },
+  { name: 'chat-crossword', area: 'games', timeout: 300 },
   // Games: the Games row under Apps, the library's three cards, Blocks (keys, drop, pause, best score, phone buttons and swipe),
   // Backgammon (opening roll, move, Undo, Done, the computer's reply), and the Crossword's old link.
-  { name: 'chat-games', timeout: 300 },
+  { name: 'chat-games', area: 'games', timeout: 300 },
   // Studio host mini Gainers table: side column placement, gentle highlight on new alert, minimize persistence, 403 hide,
   // narrow layout, four themes, reduced motion. It waits out the real 15-second read and 8-second highlight several times.
   { name: 'chat-studio-gainers-mini', area: 'gainers', preload: 'chat-gainers-table-preload.mjs', env: ['deskStripOwner', 'polygon'], timeout: 600, clock: '09:00' },
