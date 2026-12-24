@@ -1,11 +1,14 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
-import type { ChatPage, ChatPageSuggestion } from "@/lib/chatPages";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ChatPage, ChatPageSuggestion, ChatSidebarPages } from "@/lib/chatPages";
 
 // LB-PAGES (#321): the sidebar's page list, read once per member (and again after an admin adds
 // or removes a page). Guests and signed-out visitors never ask.
 // #329: also the member's own suggestions and, for admins, the waiting list. Coming back to the tab
 // reads them again (at most once a minute), so a count or a decision shows without a reload.
+// The first chat page hands in the list it was drawn with (`initial`, read on the server for this
+// member), so the Calendar of Events row and the Pages group are there from the first paint and no
+// row moves when the browser's own read answers. That read still runs, as the refresh.
 
 /** The page on screen, tied to the room selection it was opened at: any other room, DM or
  * search selection moves roomSelection on, which closes the page without extra wiring. */
@@ -49,14 +52,23 @@ const FIRST_READ_RETRY_MS = [2_000, 5_000, 15_000];
 type PagesState = { pages: ChatPage[] | null; canManage: boolean; suggestions: ChatPageSuggestion[]; waiting: ChatPageSuggestion[] };
 const EMPTY: PagesState = { pages: null, canManage: false, suggestions: [], waiting: [] };
 
-export function useChatPages(enabled: boolean, memberId: string | undefined) {
-  const [state, setState] = useState<PagesState>(EMPTY);
+export function useChatPages(enabled: boolean, memberId: string | undefined, initial?: ChatSidebarPages | null) {
+  // Only for the member it was read for: anyone else starts empty and asks, as before.
+  const [state, setState] = useState<PagesState>(() =>
+    enabled && initial && initial.memberId === memberId
+      ? { pages: initial.pages, canManage: initial.canManage, suggestions: initial.suggestions, waiting: initial.waiting }
+      : EMPTY,
+  );
   const [version, setVersion] = useState(0);
+  const drawnFor = useRef(enabled && initial && initial.memberId === memberId ? memberId : undefined);
   useEffect(() => {
     if (!enabled || !memberId) {
+      drawnFor.current = undefined;
       setState(EMPTY);
       return;
     }
+    // With the list already drawn, the first read is a re-read: if it fails, what is on screen stays.
+    const drawn = drawnFor.current === memberId && version === 0;
     const controller = new AbortController();
     let readAt = Date.now();
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -92,7 +104,7 @@ export function useChatPages(enabled: boolean, memberId: string | undefined) {
           retryFirst();
         });
     };
-    read(false);
+    read(drawn);
     const onVisible = () => {
       if (document.visibilityState === "visible" && Date.now() - readAt >= REREAD_AFTER_MS) read(true);
     };

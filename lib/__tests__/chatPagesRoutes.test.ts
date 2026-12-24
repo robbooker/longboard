@@ -8,6 +8,7 @@ vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: mock.admin, requestOr
 vi.mock("@/lib/chatMembers", () => ({ findChatMember: mock.member }));
 
 import * as pagesRoute from "@/app/api/chat/pages/route";
+import { loadSidebarPages } from "@/lib/chatPagesServer";
 import * as linksRoute from "@/app/api/chat/pages/links/route";
 import * as myLinksRoute from "@/app/api/chat/pages/my-links/route";
 import * as shareRoute from "@/app/api/chat/pages/my-links/share/route";
@@ -123,6 +124,39 @@ describe("who may use Pages", () => {
     expect((await linksRoute.POST(req("/api/chat/pages/links", "POST", {}))).status).toBe(403);
     expect((await myLinksRoute.DELETE(req(`/api/chat/pages/my-links?id=${LINK}`, "DELETE"))).status).toBe(403);
     expect(mock.auth).not.toHaveBeenCalled();
+  });
+});
+
+describe("the first chat page's own copy of the list (loadSidebarPages)", () => {
+  const rows = [{ id: PAGE, slug: "calendar-of-events", name: "Calendar of Events", kind: "webinar-calendar", embed_url: null, built_in: true }];
+  it("is what the route answers, with the member it was read for", async () => {
+    respond = (query) => ({ data: query.filters.some((f) => f[1] === "suggested_by") ? [] : rows });
+    const fromRoute = await (await pagesRoute.GET(req("/api/chat/pages"))).json();
+    queries = [];
+    const first = await loadSidebarPages(access() as never);
+    expect(first).toEqual({ memberId: ME, ...fromRoute });
+    expect(first?.pages.map((page) => page.name)).toEqual(["Calendar of Events"]);
+    // The member's own suggestions are read for the member the server found, never a sent id.
+    expect(eqs(queries.find((query) => query.filters.some((f) => f[1] === "suggested_by")))).toMatchObject({ suggested_by: ME });
+    expect(writes()).toEqual([]);
+  });
+  it("is nothing for anyone the route refuses, and reads nothing for them", async () => {
+    expect(await loadSidebarPages({ ok: false, status: 401, error: "unauthenticated" } as never)).toBeNull();
+    expect(await loadSidebarPages(access({ longboard: false }) as never)).toBeNull();
+    expect(queries).toEqual([]);
+    mock.member.mockResolvedValue(null);
+    expect(await loadSidebarPages(access() as never)).toBeNull();
+    expect(queries).toEqual([]);
+  });
+  it("is nothing, and never an error, when the list cannot be read: the browser's read then decides", async () => {
+    respond = () => ({ data: null, error: { message: "down" } });
+    expect(await loadSidebarPages(access() as never)).toBeNull();
+    respond = () => { throw new Error("network"); };
+    expect(await loadSidebarPages(access() as never)).toBeNull();
+    mock.member.mockRejectedValue(new Error("member_lookup_failed"));
+    expect(await loadSidebarPages(access() as never)).toBeNull();
+    mock.admin.mockReturnValue(null);
+    expect(await loadSidebarPages(access() as never)).toBeNull();
   });
 });
 

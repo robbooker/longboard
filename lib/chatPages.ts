@@ -55,6 +55,16 @@ export type ChatPageSuggestion = {
   createdAt: string;
 };
 
+/** What GET /api/chat/pages answers: everything the sidebar's Pages rows are drawn from. */
+export type ChatPagesList = {
+  pages: ChatPage[];
+  canManage: boolean;
+  suggestions: ChatPageSuggestion[];
+  waiting: ChatPageSuggestion[];
+};
+/** The same answer read with the first chat page, and the member it was read for. */
+export type ChatSidebarPages = ChatPagesList & { memberId: string };
+
 /** #329: how many pages one member can have waiting (the database enforces it). */
 export const MAX_PENDING_PAGE_SUGGESTIONS = 3;
 

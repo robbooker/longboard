@@ -1,10 +1,19 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { requireChatUser } from "@/lib/chatAuth";
+import { requireChatUser, type ChatAuthResult } from "@/lib/chatAuth";
 import { isChatAdmin } from "@/lib/chatRole";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { findChatMember } from "@/lib/chatMembers";
-import { canUseChatPages, sortPageLinks, type ChatPageLink } from "@/lib/chatPages";
+import {
+  canUseChatPages,
+  sortPageLinks,
+  type ChatPage,
+  type ChatPageKind,
+  type ChatPageLink,
+  type ChatPagesList,
+  type ChatPageSuggestion,
+  type ChatSidebarPages,
+} from "@/lib/chatPages";
 import type { ChatReaction } from "@/lib/chatMessageReactions";
 
 // LB-PAGES (#321): every Pages route goes through here. The tables have RLS on and no policies;
@@ -38,6 +47,107 @@ export async function requirePagesMember(
 }
 
 export const UNAVAILABLE = "Pages are unavailable. Please try again.";
+
+export type PageRow = { id: string; slug: string; name: string; kind: ChatPageKind; embed_url: string | null; built_in: boolean };
+export const projectPage = (row: PageRow): ChatPage => ({
+  id: row.id,
+  slug: row.slug,
+  name: row.name,
+  kind: row.kind,
+  embedUrl: row.kind === "embed" ? row.embed_url : null,
+  builtIn: row.built_in === true,
+});
+
+export const SUGGESTION_COLUMNS = "id, name, kind, embed_url, status, suggested_by, created_at";
+export type SuggestionRow = {
+  id: string;
+  name: string;
+  kind: "embed" | "links";
+  embed_url: string | null;
+  status: ChatPageSuggestion["status"];
+  suggested_by: string | null;
+  created_at: string;
+};
+export const projectSuggestion = (row: SuggestionRow, suggestedByName: string | null = null): ChatPageSuggestion => ({
+  id: row.id,
+  name: row.name,
+  kind: row.kind,
+  embedUrl: row.kind === "embed" ? row.embed_url : null,
+  status: row.status,
+  suggestedByName,
+  createdAt: row.created_at,
+});
+
+/** The admins' waiting list, oldest first, with each suggester's chat name. */
+async function readWaiting(admin: PagesViewer["admin"]) {
+  const { data, error } = await admin
+    .from("chat_pages")
+    .select(SUGGESTION_COLUMNS)
+    .eq("status", "pending")
+    .order("created_at", { ascending: true });
+  if (error) throw new Error("waiting_unavailable");
+  const rows = (data ?? []) as SuggestionRow[];
+  const ids = [...new Set(rows.map((row) => row.suggested_by).filter((id): id is string => !!id))];
+  const names = new Map<string, string>();
+  if (ids.length) {
+    const found = await admin.from("longboard_chat_members").select("id, display_name").in("id", ids);
+    if (found.error) throw new Error("names_unavailable");
+    for (const row of (found.data ?? []) as Array<{ id: string; display_name: string }>) names.set(row.id, row.display_name);
+  }
+  return rows.map((row) => projectSuggestion(row, row.suggested_by ? (names.get(row.suggested_by) ?? "Former member") : "Former member"));
+}
+
+/**
+ * The sidebar's whole Pages answer for one member: the approved pages, the member's own suggestions
+ * and, for admins, the waiting list. Null when the pages cannot be read (the waiting list throws).
+ * GET /api/chat/pages sends it, and the first chat page draws from it (loadSidebarPages).
+ */
+export async function readChatPagesList(viewer: PagesViewer): Promise<ChatPagesList | null> {
+  const { admin, isAdmin, memberId } = viewer;
+  const [approved, mine, waiting] = await Promise.all([
+    admin
+      .from("chat_pages")
+      .select("id, slug, name, kind, embed_url, built_in")
+      .eq("status", "approved")
+      .order("position", { ascending: true })
+      .order("created_at", { ascending: true }),
+    // #329: only the viewer's own; never anyone else's, admins included (they have the waiting list).
+    admin
+      .from("chat_pages")
+      .select(SUGGESTION_COLUMNS)
+      .eq("suggested_by", memberId)
+      .in("status", ["pending", "declined"])
+      .order("created_at", { ascending: true }),
+    isAdmin ? readWaiting(admin) : [],
+  ]);
+  if (approved.error || mine.error) return null;
+  return {
+    pages: ((approved.data ?? []) as PageRow[]).map(projectPage),
+    canManage: isAdmin,
+    suggestions: ((mine.data ?? []) as SuggestionRow[]).map((row) => projectSuggestion(row)),
+    waiting,
+  };
+}
+
+/**
+ * The same answer for the first chat page, so the sidebar's Calendar of Events row and Pages group
+ * are in the page as it is first drawn. They used to arrive a moment later, from the browser's own
+ * read, and pushed every row below them down under a member's finger. Null for anyone the route
+ * would refuse and on any failure: the browser's read then decides, as before. Never rejects.
+ */
+export async function loadSidebarPages(auth: ChatAuthResult): Promise<ChatSidebarPages | null> {
+  try {
+    if (!auth.ok || !canUseChatPages(auth.access)) return null;
+    const admin = createChatAdminClient();
+    if (!admin) return null;
+    const member = await findChatMember(admin, auth.user.id);
+    if (!member) return null;
+    const list = await readChatPagesList({ admin, memberId: member.id, isAdmin: isChatAdmin(auth) });
+    return list ? { memberId: member.id, ...list } : null;
+  } catch {
+    return null;
+  }
+}
 
 export type LinkRow = {
   id: string;

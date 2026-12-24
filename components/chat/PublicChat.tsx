@@ -73,6 +73,7 @@ import { ChatUpdatesProvider, useChatUpdates, useChatAccess, useChatIdentity } f
 import AttachmentMetadataProvider from "./AttachmentMetadata";
 
 import type { ChatBootstrap } from "@/lib/chatBootstrapTypes";
+import type { ChatSidebarPages } from "@/lib/chatPages";
 import type { ChatMember } from "@/lib/chatDirectMessages";
 import { parseSummaryCommand } from "@/lib/chatSummaryCommand";
 import {
@@ -328,6 +329,8 @@ export type PublicChatProps = {
   shortScoutProfilesMerged?: boolean;
   appVersion?: string;
   bootstrap?: ChatBootstrap;
+  /** The sidebar's page list as the server read it for the first paint (the first chat page only). */
+  initialPages?: ChatSidebarPages;
   accountId?: string;
   roomRealtime?: boolean;
   realtimeRooms?: ChatRoom[];
@@ -3949,7 +3952,7 @@ export default function PublicChat(props: PublicChatProps) {
     suggestions: pageSuggestions,
     waiting: waitingPages,
     reload: reloadChatPages,
-  } = useChatPages(pagesAllowed, member?.id);
+  } = useChatPages(pagesAllowed, member?.id, props.initialPages);
   // #332: the FAQ row doesn't depend on the Pages read.
   const showFaq = pagesAllowed && !!member;
   // #384: the Gainers Table and News Feed follow the Gainers room, so a club member (Gainers without
