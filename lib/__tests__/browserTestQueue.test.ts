@@ -124,10 +124,19 @@ describe("who has a test", () => {
     expect(nextPick({ board: readBoard([...shardsOf, ...marks(["claim-a1-a", "j1", 5], ["claim-a1-b", "j1", 6], ["claim-a1-c", "j2", 7])], names), loads, shard: 3, attempt: 1, done: new Set(["d"]) })).toBeNull();
   });
   it("shards that look at the same moment do not all go for the same test", () => {
-    const many: Load[] = Array.from({ length: 12 }, (_, i) => ({ total: 0, tests: i < 2 ? tests(20).slice(i * 10, i * 10 + 10) : [] }));
-    const board = readBoard([], many.flatMap((l) => l.tests.map((t) => t.name)));
-    const picks = Array.from({ length: 10 }, (_, i) => nextPick({ board, loads: many, shard: i + 3, attempt: 1, done: new Set() })!.name);
+    // short tests free (the end of a run): the shards spread over the longest few
+    const many: Load[] = Array.from({ length: 12 }, (_, i) => ({ total: 0, tests: i < 2 ? tests(20).slice(i * 10, i * 10 + 10).map((t) => ({ ...t, weight: 5 + (t.weight % 7) })) : [] }));
+    many[2] = { total: 0, tests: [{ name: "running", weight: 3000 }] }; // the plan's weight is elsewhere, and under way
+    const board = readBoard([{ name: "shard-a1-s3", job: "j3", id: 1 }, { name: "claim-a1-running", job: "j3", id: 2 }], many.flatMap((l) => l.tests.map((t) => t.name)));
+    const picks = Array.from({ length: 9 }, (_, i) => nextPick({ board, loads: many, shard: i + 4, attempt: 1, done: new Set() })!.name);
     expect(new Set(picks).size).toBe(SPREAD);
+  });
+  it("but a long free test is taken first, by whichever shard looks", () => {
+    const many: Load[] = [{ total: 0, tests: [{ name: "big", weight: 200 }, { name: "mid", weight: 120 }, ...tests(8)] }, ...Array.from({ length: 5 }, () => ({ total: 0, tests: [] as T[] }))];
+    const names = many[0].tests.map((t) => t.name);
+    for (const shard of [2, 3, 4, 5, 6]) expect(nextPick({ board: readBoard([], names), loads: many, shard, attempt: 1, done: new Set() })!.name).toBe("big");
+    const next = readBoard([{ name: "shard-a1-s2", job: "j2", id: 1 }, { name: "claim-a1-big", job: "j2", id: 2 }], names);
+    expect(nextPick({ board: next, loads: many, shard: 5, attempt: 1, done: new Set() })!.name).toBe("mid");
   });
   it("a mark left by an own test's taker is respected by the owner", () => {
     const board = readBoard([...shardsOf, ...marks(["claim-a1-a", "j3", 10])], names);

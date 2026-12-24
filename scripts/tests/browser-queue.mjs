@@ -47,8 +47,15 @@ export const claimName = (attempt, test) => `claim-a${attempt}-${artifactSafe(te
 export const shardMarker = (attempt, shard) => `shard-a${attempt}-s${shard}`;
 /** How long a shard taking another's test waits before it reads the marks again (ms). */
 export const SETTLE = 2000;
-/** Shards that go looking at the same moment spread over this many of the longest free tests. */
+/**
+ * Shards that go looking at the same moment spread over this many of the longest free tests, once the
+ * free tests are short (under SPREAD_UNDER of the average shard's planned work): that is the end of a
+ * run, when most shards finish within seconds of each other. A longer free test is taken first, by
+ * whoever looks: it has to start early to end in time (in one run a slow shard took the two longest
+ * free tests one after the other, 483 s, because two faster shards had each stepped past the second).
+ */
 export const SPREAD = 6;
+export const SPREAD_UNDER = 0.2;
 /** After this many failed calls in a row a shard stops asking the store. */
 export const GIVE_UP = 3;
 /** A test is long when it is at least this share of the average shard's planned work. */
@@ -135,7 +142,9 @@ export function nextPick({ board, loads, shard, attempt, done, pace = /** @type 
   // (a fast shard with a long test of its own starts with that one)
   if (pace === 'fast' && !done.size && far.length && !mine.some(t => long.has(t.name))) return far[(shard - 1) % far.length];
   if (mine.length) return mine.sort((a, b) => (pace === 'slow' ? long.has(a.name) - long.has(b.name) : 0) || byLongest(a, b))[0];
-  return free.length ? free[(shard - 1) % Math.min(free.length, SPREAD)] : null;
+  if (!free.length) return null;
+  const share = loads.reduce((a, l) => a + l.tests.reduce((b, t) => b + t.weight, 0), 0) / loads.length;
+  return free[0].weight >= SPREAD_UNDER * share ? free[0] : free[(shard - 1) % Math.min(free.length, SPREAD)];
 }
 
 /**
