@@ -4,7 +4,8 @@
 // (a free shard takes over tests a slower one has not started), so "every shard passed" no longer
 // says that every test ran: this does, from the manifest's plan and the recorded results.
 //
-//   node scripts/tests/browser-gate.mjs --results DIR --event NAME --needs RESULT
+//   node scripts/tests/browser-gate.mjs --results DIR --shards N --event NAME --needs RESULT
+//     N        how many shards the run has (the workflow's matrix)
 //     DIR      holds one folder per shard (browser-test-results-<n>) with its results.json
 //     RESULT   needs.shard.result
 // GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT and GITHUB_SHA say which run this is. Exit code 1 when not green.
@@ -16,18 +17,15 @@ import { gateDecision } from './browser-queue.mjs';
 
 const args = process.argv.slice(2);
 const opt = name => { const i = args.indexOf(name); if (i < 0 || args[i + 1] === undefined) { console.error(`${name} is missing`); process.exit(1); } return args[i + 1]; };
-const dir = opt('--results'), event = opt('--event'), needs = opt('--needs');
+const dir = opt('--results'), shards = Number(opt('--shards')), event = opt('--event'), needs = opt('--needs');
 const run = { id: process.env.GITHUB_RUN_ID, attempt: Number(process.env.GITHUB_RUN_ATTEMPT), sha: process.env.GITHUB_SHA, event };
-if (!run.id || !run.sha || !Number.isInteger(run.attempt)) { console.error('which run this is could not be told (GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_SHA)'); process.exit(1); }
+if (!run.id || !run.sha || !Number.isInteger(run.attempt) || !Number.isInteger(shards) || shards < 1) { console.error('which run this is could not be told (GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_SHA, --shards)'); process.exit(1); }
 
 const files = (existsSync(dir) ? readdirSync(dir) : []).sort().map(folder => {
   const file = join(folder, 'results.json');
   try { return { file, data: JSON.parse(readFileSync(join(dir, file), 'utf8')) }; } catch { return { file, data: null }; }
 });
-// How many shards there are is what the files say (each is "shard i of N"); gateDecision then wants
-// every one of the N, and a plan fully passed, so a wrong N cannot make a run green.
-const counts = files.map(f => f.data?.shard?.[1]).filter(Number.isInteger);
-const shards = counts.sort((a, b) => counts.filter(n => n === b).length - counts.filter(n => n === a).length)[0] ?? 0;
+// --shards is the workflow's own count; gateDecision refuses a file that says another ("shard i of N").
 const d = gateDecision({ planned: plannedTests(TESTS, event), shards, files, run, needs });
 const took = files.flatMap(f => (f.data?.results ?? []).filter(r => r.kind === 'take').map(r => r.name));
 // Shards on the fixed plan, by reason: "no artifact credentials in this job: shards 1, 2, 3".

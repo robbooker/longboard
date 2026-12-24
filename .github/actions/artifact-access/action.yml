@@ -5,6 +5,8 @@ name: Artifact access for the browser tests
 # hands to actions (actions/upload-artifact uses the same two values) but not to `run:` steps. This
 # action passes them on as outputs, for the one step that needs them. They are not a repository
 # secret and not the GITHUB_TOKEN: they reach this run's artifacts and caches only, and end with the job.
+# This gives the job's code nothing it could not already get (any action in the job is handed the
+# same values, and a pull request can add one): it is plumbing, not a new permission and not a guard.
 description: Hands this job's artifact credentials to the browser-test step.
 outputs:
   token:

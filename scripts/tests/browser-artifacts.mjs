@@ -1,8 +1,9 @@
 // The few calls the browser-test runner makes to this run's artifact store (#666): make a small
 // artifact with a given name, and list the run's artifacts. It is the service actions/upload-artifact
 // talks to (github.actions.results.api.v1.ArtifactService), with the job's own credentials
-// (.github/actions/artifact-access). An artifact's name is taken once in a run attempt: a second
-// "create" with the same name is refused with 409, which is what makes a claim a claim.
+// (.github/actions/artifact-access). The store is no lock: a name can be made any number of times, by
+// the same job or by others (measured: 36 jobs made one name in the same instant and all 36 were
+// kept). What a mark means is decided by reading the list (browser-queue.mjs), never by a refusal.
 import { createHash } from 'node:crypto';
 import { crc32 } from 'node:zlib';
 
@@ -25,8 +26,8 @@ export function oneFileZip(name, text) {
 }
 
 /**
- * `create(name, text)` answers 'made', 'taken' (the name exists already: someone else has it) or throws
- * (the service could not be asked: the caller decides what that means). `list()` answers
+ * `create(name, text)` makes the artifact or throws (the service could not be asked, or refused: the
+ * caller decides what that means). `list()` answers
  * [{ name, job, id, createdAt }] for the whole run, earlier attempts included. Null when the job has
  * no credentials. `days`: how long a mark is kept; as long as the shards' results (the workflow's
  * retention-days), since a job run again reads the marks of the attempt before.
@@ -46,7 +47,6 @@ export function artifactStore({ token = process.env.ACTIONS_RUNTIME_TOKEN, url =
     job: ids.job,
     async create(name, text) {
       const made = await call('CreateArtifact', { name, version: 4, expires_at: new Date(Date.now() + days * 86400000).toISOString() });
-      if (made.status === 409) return 'taken';
       const to = made.json?.signed_upload_url ?? made.json?.signedUploadUrl;
       if (made.status !== 200 || !made.json?.ok || !to) throw Error(`CreateArtifact ${name}: ${made.status} ${made.text}`);
       const zip = oneFileZip('claim.json', text);
@@ -54,17 +54,11 @@ export function artifactStore({ token = process.env.ACTIONS_RUNTIME_TOKEN, url =
       if (!put.ok) throw Error(`upload of ${name}: ${put.status}`);
       const done = await call('FinalizeArtifact', { name, size: String(zip.length), hash: `sha256:${createHash('sha256').update(zip).digest('hex')}` });
       if (done.status !== 200 || !done.json?.ok) throw Error(`FinalizeArtifact ${name}: ${done.status} ${done.text}`);
-      return 'made';
     },
     async list() {
       const got = await call('ListArtifacts', {});
       if (got.status !== 200 || !got.json) throw Error(`ListArtifacts: ${got.status} ${got.text}`);
       return (got.json.artifacts ?? []).map(a => ({ name: a.name, job: a.workflow_job_run_backend_id ?? a.workflowJobRunBackendId, id: Number(a.database_id ?? a.databaseId), createdAt: a.created_at ?? a.createdAt }));
     },
-    async remove(name) {
-      const got = await call('DeleteArtifact', { name });
-      if (got.status !== 200) throw Error(`DeleteArtifact ${name}: ${got.status} ${got.text}`);
-    },
-    call,
   };
 }

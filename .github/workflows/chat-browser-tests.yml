@@ -29,6 +29,9 @@ jobs:
     name: Chat browser tests (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    outputs:
+      # For the gate: how many shards there are (the matrix below), so it need not take the results' word for it.
+      total: ${{ strategy.job-total }}
     strategy:
       fail-fast: false
       matrix:
@@ -125,7 +128,9 @@ jobs:
         env:
           ACTIONS_RUNTIME_TOKEN: ${{ steps.artifacts.outputs.token }}
           ACTIONS_RESULTS_URL: ${{ steps.artifacts.outputs.url }}
-        run: node scripts/tests/run-browser-tests.mjs --shard ${{ matrix.shard }}/${{ strategy.job-total }} --event "${{ inputs.plan || github.event_name }}" --retries 1 --out "$RUNNER_TEMP/browser-tests"
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          PLAN_EVENT: ${{ inputs.plan || github.event_name }}
+        run: node scripts/tests/run-browser-tests.mjs --shard "$SHARD" --event "$PLAN_EVENT" --retries 1 --out "$RUNNER_TEMP/browser-tests"
       - name: Save the Next dev compile cache
         # One shard saves it: every shard used to pack the same 350 MB and all but one were refused.
         if: matrix.shard == 1 && steps.nextcache.outputs.cache-hit != 'true'
@@ -171,4 +176,8 @@ jobs:
           path: ${{ runner.temp }}/results
       - name: Every planned test passed
         if: always()
-        run: node scripts/tests/browser-gate.mjs --results "$RUNNER_TEMP/results" --event "${{ inputs.plan || github.event_name }}" --needs "${{ needs.shard.result }}"
+        env:
+          SHARDS: ${{ needs.shard.outputs.total }}
+          PLAN_EVENT: ${{ inputs.plan || github.event_name }}
+          SHARDS_RESULT: ${{ needs.shard.result }}
+        run: node scripts/tests/browser-gate.mjs --results "$RUNNER_TEMP/results" --shards "$SHARDS" --event "$PLAN_EVENT" --needs "$SHARDS_RESULT"

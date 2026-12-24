@@ -219,7 +219,11 @@ export async function* takeTests({ store, loads, shard, attempt, sleep, say = /*
  *     commit (sha), this event's plan, and an attempt no later than this one. A shard that ran again
  *     hands in a new file, which replaces its old one; a shard that did not run again keeps the file,
  *     and the success, of the attempt it last ran in;
- *   - no test is recorded as failed (after its retry), on any shard, even if another shard passed it;
+ *   - no test is recorded as failed (after its retry), on any shard, even if another shard passed it.
+ *     (A test is on two shards only after a lost race or on the fixed plan. When it then failed on the
+ *     shard that does not hold its mark, "Re-run failed jobs" runs that shard again without the test,
+ *     its new results replace the failed record, and the gate goes green on the holder's pass: the
+ *     same as running a flaky test again, which was always possible.)
  *   - every planned test has a recorded pass (first try or retry). A quarantined test has to have
  *     run, as before: its failure does not count, its absence does;
  *   - nothing was run that is not in the plan (the shards and the gate would then disagree on the plan).

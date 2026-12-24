@@ -11,7 +11,7 @@ import { backendIds, oneFileZip } from "../../scripts/tests/browser-artifacts.mj
 type T = { name: string; weight: number };
 type Load = { total: number; tests: T[] };
 type Art = { name: string; job: string; id: number };
-type Store = { job: string; create: (name: string, text: string) => Promise<string>; list: () => Promise<Art[]> };
+type Store = { job: string; create: (name: string, text: string) => Promise<void>; list: () => Promise<Art[]> };
 
 const tests = (n: number): T[] => Array.from({ length: n }, (_, i) => ({ name: `t${String(i).padStart(3, "0")}`, weight: 10 + ((i * 37) % 90) }));
 const sorted = (v: string[]) => [...v].sort();
@@ -43,7 +43,7 @@ function stores(sleep: (ms: number) => Promise<void>, { fails = () => false }: {
   let seq = 0;
   const of = (job: string): Store => ({
     job,
-    async create(name) { await sleep(300); if (fails(job, "create", name)) throw Error("503"); const id = ++seq; await sleep(300); all.push({ name, job, id }); return "made"; },
+    async create(name) { await sleep(300); if (fails(job, "create", name)) throw Error("503"); const id = ++seq; await sleep(300); all.push({ name, job, id }); },
     async list() { await sleep(200); if (fails(job, "list")) throw Error("503"); return all.map((a) => ({ ...a })); },
   });
   return { all, of };

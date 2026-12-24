@@ -45,8 +45,9 @@ const serve = flag('--serve');
 const only = new Set(args.map(a => a.replace(/-browser\.mjs$/, '').replace(/^(?!chat-)/, 'chat-')));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // #666: the job's artifact credentials (.github/actions/artifact-access), for the marks the shards
-// leave each other. Read once here and taken out of the environment, so that no fixture, dev server,
-// test or browser started below is handed them.
+// leave each other. Read once here and taken out of the environment, so that they are not passed on
+// to every fixture, dev server, test and browser started below, nor printed by one that logs its
+// environment. That is tidiness, not a barrier: code running in this job could reach them anyway.
 const store = shard[1] > 1 && !only.size && !listOnly && !serve ? artifactStore() : null;
 delete process.env.ACTIONS_RUNTIME_TOKEN; delete process.env.ACTIONS_RESULTS_URL;
 const src = f => readFileSync(join(dir, f), 'utf8');
@@ -341,7 +342,7 @@ const machine = runner();
 // shards (51502042027): runners under 420 ms took 0.83 to 1.05 times the planned time (median 0.87),
 // runners over 500 ms 0.86 to 1.36 (median 1.07). The gate's summary shows each run's spread; when
 // GitHub's machines change and nobody is fast or everybody is, the shards simply stop trading long tests.
-const pace = machine.bench <= 420 ? 'fast' : machine.bench >= 500 ? 'slow' : undefined;
+const pace = undefined; // MEASURING the plain version (#857 review): machine.bench <= 420 ? 'fast' : machine.bench >= 500 ? 'slow' : undefined;
 const results = [];
 const byName = new Map(runnable.map(t => [t.name, t]));
 const status = {};
