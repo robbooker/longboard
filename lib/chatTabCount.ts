@@ -8,6 +8,8 @@
 //  - Go Live alerts on screen: the red alerts of #668 that have not been clicked or closed
 //    (lib/chatGoLiveAlerts.ts publishes how many are showing);
 //  - posts that tag the member by name and are not read yet, from the bell's own list.
+// A hidden tab has the bell's numbers only (lib/chatHiddenBell.ts): unread DMs are then the bell's
+// own DM number, and new room alerts count as tagsSinceList says.
 // Left out: ordinary unread room messages, replies, reactions, the "live now" bell entry (the Go
 // Live alert already counts that webinar), and the bell entries an announcement room writes for
 // everyone (the app's posts "for everyone": nobody is tagged by name in them).
@@ -53,6 +55,32 @@ export function unseenPersonalTags(activity: Pick<ChatActivity, "mentions" | "ro
   }
   let total = 0;
   for (const [room, ids] of posts) total += Math.min(ids.size, whole((activity.roomCounts as Record<string, number> | undefined)?.[room]));
+  return total;
+}
+
+/**
+ * A hidden tab reads the bell's numbers only, never its list, so it cannot see who a new alert is
+ * from or whether it names the member. What the numbers do say: how many unread alerts each room
+ * has. So in a hidden tab a room alert that came after the list was last read counts as one,
+ * when it is in a room where it can only be a tag or a reply to the member:
+ *  - never in an announcement, recording or news room (those entries are for everyone);
+ *  - not the "live now" notice: a webinar open in that room that the list does not have yet is
+ *    taken off (the Go Live alert already counts it).
+ * It can count a reply to the member as well as a tag (the numbers cannot tell them apart), and
+ * never an announcement. The list read when the tab is shown again puts the exact number back.
+ * `listedCounts` is each room's unread alerts when the list was last read.
+ */
+export function tagsSinceList(activity: Pick<ChatActivity, "mentions" | "roomCounts" | "live">, listedCounts: Readonly<Record<string, number>>): number {
+  const listed = new Set((activity.mentions ?? []).map((mention) => mention.messageId.toLowerCase()));
+  const notices: Record<string, number> = {};
+  for (const broadcast of activity.live ?? []) {
+    if (broadcast && typeof broadcast.id === "string" && !listed.has(broadcast.id.toLowerCase())) notices[broadcast.room] = (notices[broadcast.room] ?? 0) + 1;
+  }
+  let total = 0;
+  for (const [room, count] of Object.entries(activity.roomCounts ?? {})) {
+    if (isAnnouncementRoom(room as BellMention["room"])) continue;
+    total += Math.max(0, whole(count) - whole(listedCounts[room]) - (notices[room] ?? 0));
+  }
   return total;
 }
 

@@ -25,7 +25,8 @@ const recent = new Map<string, { at: number; body: unknown }>(),
   forgotten = new Map<string, number>();
 /**
  * #498: whether a bell read may take this instance's recent answer. Only a routine re-check may:
- * the closed bell's timer (and old windows, which send no `why`). Every other read goes to the
+ * the closed bell's timer, a hidden tab's own slow timer (`hidden-tab`, #669), and old windows,
+ * which send no `why`. Every other read goes to the
  * database: the open bell and the repair read (`lists=1`), a read prompted by a change signal (the
  * change was often made by another member, maybe on another instance, where
  * forgetRecentActivity cannot reach), a tab coming back (it missed signals while hidden), and a
@@ -34,7 +35,8 @@ const recent = new Map<string, { at: number; body: unknown }>(),
 export function activityMayUseRecent(params: URLSearchParams) {
   if (params.get("lists") === "1") return false;
   const why = params.get("why");
-  return why === null || /^(again:)*timer$/.test(why);
+  // #669: a hidden tab's once-a-minute numbers read is a routine re-check too.
+  return why === null || /^(again:)*(timer|hidden-tab)$/.test(why);
 }
 export function forgetRecentActivity(account: string) {
   for (const key of recent.keys()) if (key.startsWith(`${account}:`)) recent.delete(key);

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ChatActivity } from "@/lib/chatActivity";
 import { publishGoLiveShowing, readGoLiveShowing, subscribeGoLiveShowing } from "@/lib/chatGoLiveAlerts";
-import { dottedSvgIcon, isPersonalTag, stripTabCount, tabCountPrefix, tabWaitingCount, tagListIsBehind, unseenPersonalTags, withTabCount } from "@/lib/chatTabCount";
+import { HIDDEN_BELL, HiddenBellTimer, hiddenBellConfig, hiddenBellDelay } from "@/lib/chatHiddenBell";
+import { dottedSvgIcon, isPersonalTag, stripTabCount, tabCountPrefix, tabWaitingCount, tagListIsBehind, tagsSinceList, unseenPersonalTags, withTabCount } from "@/lib/chatTabCount";
 
 type Mention = ChatActivity["mentions"][number];
 let serial = 0;
@@ -148,5 +149,170 @@ describe("#669 the bell's list and the icon", () => {
     expect(readGoLiveShowing()).toBe(0);
     expect(told).toBe(3);
     stop();
+  });
+});
+
+describe("#669 a hidden tab", () => {
+  it("counts a room alert that came since the list, never an announcement or the live notice", () => {
+    const listed = mention({ messageId: "listed-post" });
+    const base = { mentions: [listed], live: [] };
+    expect(tagsSinceList({ ...base, roomCounts: { main: 1 } }, { main: 1 })).toBe(0);
+    expect(tagsSinceList({ ...base, roomCounts: { main: 2 } }, { main: 1 })).toBe(1);
+    expect(tagsSinceList({ ...base, roomCounts: { main: 2, social: 2 } }, { main: 1 })).toBe(3);
+    // The member read something elsewhere: never below zero.
+    expect(tagsSinceList({ ...base, roomCounts: { main: 0 } }, { main: 1 })).toBe(0);
+    // Announcement, recording and news rooms write entries for everyone: never counted.
+    expect(tagsSinceList({ ...base, roomCounts: { "lb-announcements": 5, "lb-recordings": 2, "short-selling-news": 3, "options-alerts": 1, "whats-new": 1 } }, {})).toBe(0);
+    // A webinar that opened since the list wrote a "live now" entry in its room: taken off.
+    const id = "30000000-0000-4000-8000-000000000003";
+    expect(tagsSinceList({ mentions: [listed], live: [{ id, room: "main" }], roomCounts: { main: 2 } }, { main: 1 })).toBe(0);
+    expect(tagsSinceList({ mentions: [listed], live: [{ id, room: "main" }], roomCounts: { main: 3 } }, { main: 1 })).toBe(1);
+    // A webinar whose notice the list already has was in the count the list was read with.
+    expect(tagsSinceList({ mentions: [listed, mention({ messageId: id, author: "Rob Booker Bot" })], live: [{ id, room: "main" }], roomCounts: { main: 3 } }, { main: 2 })).toBe(1);
+    expect(tagsSinceList({ mentions: [], roomCounts: {} }, {})).toBe(0);
+  });
+
+  it("waits 55 to 75 seconds, and 4.5 to 5.5 minutes once hidden for 30 minutes", () => {
+    expect(hiddenBellDelay(0, 0)).toBe(55_000);
+    expect(hiddenBellDelay(0, 1)).toBe(75_000);
+    expect(hiddenBellDelay(0, 0.5)).toBe(65_000);
+    expect(hiddenBellDelay(30 * 60_000 - 1, 0)).toBe(55_000);
+    expect(hiddenBellDelay(30 * 60_000, 0)).toBe(270_000);
+    expect(hiddenBellDelay(30 * 60_000, 1)).toBe(330_000);
+    expect(hiddenBellDelay(8 * 3_600_000, 0.5)).toBe(300_000);
+    for (let i = 0; i <= 20; i++) {
+      const early = hiddenBellDelay(0, i / 20), late = hiddenBellDelay(HIDDEN_BELL.slowAfterMs, i / 20);
+      expect(early).toBeGreaterThanOrEqual(55_000);
+      expect(early).toBeLessThanOrEqual(75_000);
+      expect(late).toBeGreaterThanOrEqual(270_000);
+      expect(late).toBeLessThanOrEqual(330_000);
+    }
+    // A random number out of range cannot push the wait out of its bounds.
+    expect(hiddenBellDelay(0, -3)).toBe(55_000);
+    expect(hiddenBellDelay(0, 9)).toBe(75_000);
+    expect(hiddenBellDelay(0, Number.NaN)).toBe(55_000);
+  });
+  it("a test can pin a shorter wait, never a longer one, and production values stay", () => {
+    expect(hiddenBellConfig(null)).toBe(HIDDEN_BELL);
+    expect(hiddenBellConfig("")).toBe(HIDDEN_BELL);
+    expect(hiddenBellConfig("100")).toBe(HIDDEN_BELL);
+    expect(hiddenBellConfig("90000")).toBe(HIDDEN_BELL);
+    expect(hiddenBellDelay(0, 0.7, hiddenBellConfig("1500"))).toBe(1500);
+    expect(HIDDEN_BELL).toEqual({ early: [55_000, 75_000], late: [270_000, 330_000], slowAfterMs: 1_800_000 });
+  });
+
+  const world = () => {
+    const state = { hidden: false, online: true, now: 0, random: 0.5, reads: 0, hold: null as null | (() => void) };
+    let timers: Array<{ id: number; at: number; run: () => void }> = [], next = 1;
+    const timer = new HiddenBellTimer(
+      {
+        hidden: () => state.hidden,
+        online: () => state.online,
+        now: () => state.now,
+        random: () => state.random,
+        setTimer: (run, ms) => { timers.push({ id: next, at: state.now + ms, run }); return next++; },
+        clearTimer: (id) => { timers = timers.filter((t) => t.id !== id); },
+      },
+      () => { state.reads += 1; return state.hold ? new Promise<void>((done) => { const release = state.hold!; state.hold = () => { release(); done(); }; }) : Promise.resolve(); },
+    );
+    // Moves the clock on, running each timer as it comes due, and lets each read settle.
+    const pass = async (ms: number) => {
+      const end = state.now + ms;
+      for (;;) {
+        const due = timers.filter((t) => t.at <= end).sort((a, b) => a.at - b.at)[0];
+        if (!due) break;
+        timers = timers.filter((t) => t !== due);
+        state.now = due.at;
+        due.run();
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+      }
+      state.now = end;
+    };
+    return { state, timer, pass, waiting: () => timers.length, nextAt: () => timers[0]?.at };
+  };
+
+  it("reads nothing while the tab is shown, then about once a minute while hidden", async () => {
+    const w = world();
+    w.timer.sync();
+    await w.pass(10 * 60_000);
+    expect(w.state.reads).toBe(0);
+    w.state.hidden = true;
+    w.timer.sync();
+    await w.pass(64_999);
+    expect(w.state.reads).toBe(0);
+    await w.pass(1);
+    expect(w.state.reads).toBe(1);
+    await w.pass(10 * 65_000);
+    expect(w.state.reads).toBe(11);
+    // Told twice about the same state: still one timer.
+    w.timer.sync();
+    w.timer.sync();
+    expect(w.waiting()).toBe(1);
+  });
+  it("slows to about once every 5 minutes after 30 minutes hidden", async () => {
+    const w = world();
+    w.state.hidden = true;
+    w.timer.sync();
+    await w.pass(30 * 60_000);
+    const early = w.state.reads;
+    expect(early).toBe(27);
+    await w.pass(60 * 60_000);
+    // The wait already running ends first, then one read every 5 minutes.
+    expect(w.state.reads - early).toBe(12);
+  });
+  it("stops when the tab is shown, and starts the count of hidden time again next time", async () => {
+    const w = world();
+    w.state.hidden = true;
+    w.timer.sync();
+    await w.pass(40 * 60_000);
+    const before = w.state.reads;
+    w.state.hidden = false;
+    w.timer.sync();
+    expect(w.waiting()).toBe(0);
+    await w.pass(60 * 60_000);
+    expect(w.state.reads).toBe(before);
+    w.state.hidden = true;
+    w.timer.sync();
+    expect(w.nextAt()).toBe(w.state.now + 65_000);
+  });
+  it("stops while offline and carries on when the connection is back", async () => {
+    const w = world();
+    w.state.hidden = true;
+    w.timer.sync();
+    await w.pass(65_000);
+    expect(w.state.reads).toBe(1);
+    w.state.online = false;
+    w.timer.sync();
+    expect(w.waiting()).toBe(0);
+    await w.pass(20 * 60_000);
+    expect(w.state.reads).toBe(1);
+    w.state.online = true;
+    w.timer.sync();
+    await w.pass(65_000);
+    expect(w.state.reads).toBe(2);
+    // Offline without anyone saying so: the turn is skipped, nothing is read.
+    w.state.online = false;
+    await w.pass(10 * 60_000);
+    expect(w.state.reads).toBe(2);
+    expect(w.waiting()).toBe(0);
+  });
+  it("never has two reads out at once, and stop() ends it", async () => {
+    const w = world();
+    w.state.hidden = true;
+    w.state.hold = () => {};
+    w.timer.sync();
+    await w.pass(65_000);
+    expect(w.state.reads).toBe(1);
+    w.timer.sync();
+    await w.pass(10 * 60_000);
+    expect(w.state.reads).toBe(1);
+    w.state.hold!();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    w.state.hold = null;
+    await w.pass(65_000);
+    expect(w.state.reads).toBe(2);
+    w.timer.stop();
+    await w.pass(10 * 60_000);
+    expect(w.state.reads).toBe(2);
   });
 });

@@ -1,6 +1,7 @@
 "use client";
 import { chatReadTouchesDms, emptyChatActivity, type ChatActivity } from "@/lib/chatActivity";
 import { chatBellWantsLists } from "@/lib/chatBellCounters";
+import { HIDDEN_BELL_WHY } from "@/lib/chatHiddenBell";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useChatIdentity, useChatUpdates } from "../ChatUpdates";
 export function useChatActivity(memberId?: string) {
@@ -37,17 +38,24 @@ export function useChatActivity(memberId?: string) {
         // #462: the closed bell also asks for the lists on its first read and every few minutes,
         // so the full inbox can correct the counters' numbers (lib/chatBellCounters.ts).
         const started = Date.now();
-        const lists = chatBellWantsLists(
-          listsWanted.current,
-          lastFull.current?.key === key ? lastFull.current.at : undefined,
-          started,
-        )
-          ? 1
-          : 0;
+        // #669: a hidden tab asks for the numbers only, always (never the lists while hidden).
+        const hiddenTab = why === HIDDEN_BELL_WHY;
+        const lists =
+          !hiddenTab &&
+          chatBellWantsLists(
+            listsWanted.current,
+            lastFull.current?.key === key ? lastFull.current.at : undefined,
+            started,
+          )
+            ? 1
+            : 0;
         const path = `/api/chat/activity?view=${encodeURIComponent(view)}&why=${encodeURIComponent(why)}&lists=${lists}`;
-        const response = await (updates ? updates.read(path) : fetch(path, { cache: "no-store" }));
+        // #669: a hidden tab's read goes straight out (the shared reader sends nothing while hidden).
+        const response = await (updates && !hiddenTab ? updates.read(path) : fetch(path, { cache: "no-store" }));
         const result = await response.json();
         if (!active()) return;
+        // A hidden tab's read that fails says nothing: the numbers stay, and the next turn tries again.
+        if (!response.ok && hiddenTab) return;
         if (!response.ok) throw new Error(result.error || "Notifications unavailable.");
         // A numbers-only answer (D-212) keeps the lists from the last full read; the bell asks for
         // fresh lists the moment it opens.
@@ -73,7 +81,7 @@ export function useChatActivity(memberId?: string) {
           setSnapshot({ key, data: result, error: "" });
         }
       } catch (e) {
-        if (active())
+        if (active() && why !== HIDDEN_BELL_WHY)
           setSnapshot((previous) => ({
             key,
             data: previous.key === key ? previous.data : emptyChatActivity,
@@ -133,7 +141,10 @@ export function useChatActivity(memberId?: string) {
       stop?.();
     };
   }, [memberId, load, updates]);
+  // #669: the hidden tab's numbers-only read (lib/chatHiddenBell.ts decides when).
+  const readHidden = useCallback(() => load(HIDDEN_BELL_WHY), [load]);
   return {
+    readHidden,
     data: snapshot.key === key ? snapshot.data : emptyChatActivity,
     error: snapshot.key === key ? snapshot.error : "",
     read,

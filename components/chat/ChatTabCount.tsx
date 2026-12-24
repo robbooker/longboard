@@ -4,19 +4,30 @@
 //  - Mounted once per page: in the single chat (beside the pop-up alerts) and in a Dual, Quad or
 //    Six view. Not in a pop-out window, a pane, or the Studio's watch page: those tabs keep their
 //    plain title.
-//  - It makes no request of its own for the numbers: unread DMs are the Unread DMs button's number,
-//    Go Live alerts are the ones on screen, tags come from the bell's read the page already makes.
+//  - While the tab is shown it makes no request of its own for the numbers: unread DMs are the
+//    Unread DMs button's number, Go Live alerts are the ones on screen, tags come from the bell's
+//    read the page already makes. While the tab is hidden the page reads nothing, so this asks for
+//    the bell's numbers about once a minute (lib/chatHiddenBell.ts) and counts from those.
 //  - Pages set their own titles (the open room, a DM, Booker Tube, the app's page metadata). This
 //    puts the count in front of whatever the title is and puts it back when the title changes; the
 //    places that set a title compare without the count (stripTabCount), so nobody fights over it.
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { emptyChatActivity } from "@/lib/chatActivity";
 import { readGoLiveShowing, subscribeGoLiveShowing } from "@/lib/chatGoLiveAlerts";
-import { TAB_DOT, dottedSvgIcon, stripTabCount, tabWaitingCount, tagListIsBehind, unseenPersonalTags, withTabCount } from "@/lib/chatTabCount";
+import { HIDDEN_BELL_TEST_KEY, HiddenBellTimer, hiddenBellConfig } from "@/lib/chatHiddenBell";
+import { TAB_DOT, dottedSvgIcon, stripTabCount, tabWaitingCount, tagListIsBehind, tagsSinceList, unseenPersonalTags, withTabCount } from "@/lib/chatTabCount";
 import { readUnreadDms, subscribeUnreadDms } from "@/lib/chatUnreadDms";
 import { useSharedChatActivity } from "./ChatActivityContext";
 
 const none = () => 0;
+const notHidden = () => false;
+const readHidden_ = () => document.hidden;
+const subscribeHidden = (listener: () => void) => {
+  document.addEventListener("visibilitychange", listener);
+  return () => document.removeEventListener("visibilitychange", listener);
+};
+/** After the tab is shown, the bell's DM number stands in this long at most for the button's. */
+const BELL_DMS_LINGER_MS = 8000;
 
 // The pop-up alerts ask for a fresh list 2 to 12 seconds after a new room alert. Where they are on
 // the page this waits longer, so their read serves both and this one is not made at all.
@@ -104,10 +115,80 @@ export default function ChatTabCount({
   /** "after": the pop-up alerts are on this page and refresh the bell's list first. */
   listsBy?: "own" | "after";
 }) {
-  const { data, wantLists } = useSharedChatActivity();
-  const unreadDms = useSyncExternalStore(subscribeUnreadDms, readUnreadDms, none);
+  const { data, wantLists, readHidden } = useSharedChatActivity();
+  const buttonDms = useSyncExternalStore(subscribeUnreadDms, readUnreadDms, none);
   const goLiveAlerts = useSyncExternalStore(subscribeGoLiveShowing, readGoLiveShowing, none);
-  const personalTags = useMemo(() => unseenPersonalTags(data, memberName), [data, memberName]);
+  const hidden = useSyncExternalStore(subscribeHidden, readHidden_, notHidden);
+
+  // A hidden tab: the bell's numbers about once a minute (lib/chatHiddenBell.ts), nothing else.
+  const readHiddenNow = useRef(readHidden);
+  readHiddenNow.current = readHidden;
+  useEffect(() => {
+    let pinned: unknown = null;
+    try {
+      pinned = window.sessionStorage.getItem(HIDDEN_BELL_TEST_KEY);
+    } catch {}
+    const timer = new HiddenBellTimer(
+      {
+        hidden: () => document.hidden,
+        online: () => navigator.onLine,
+        now: () => Date.now(),
+        random: () => Math.random(),
+        setTimer: (run, ms) => window.setTimeout(run, ms),
+        clearTimer: (id) => window.clearTimeout(id as number),
+      },
+      () => readHiddenNow.current(),
+      hiddenBellConfig(pinned),
+    );
+    const sync = () => timer.sync();
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
+    return () => {
+      timer.stop();
+      document.removeEventListener("visibilitychange", sync);
+      window.removeEventListener("online", sync);
+      window.removeEventListener("offline", sync);
+    };
+  }, []);
+
+  // While hidden the DM list is not read, so the Unread DMs button's number stands still: the
+  // bell's own DM number is used instead, until the button's number moves again after the tab is
+  // shown (or a few seconds pass).
+  const [bellDms, setBellDms] = useState(false);
+  useEffect(() => {
+    if (hidden) {
+      setBellDms(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setBellDms(false), BELL_DMS_LINGER_MS);
+    return () => window.clearTimeout(timer);
+  }, [hidden]);
+  const buttonDmsWhenHidden = useRef(buttonDms);
+  useEffect(() => {
+    if (hidden) buttonDmsWhenHidden.current = buttonDms;
+    else if (buttonDms !== buttonDmsWhenHidden.current) setBellDms(false);
+  }, [hidden, buttonDms]);
+  const ready = data !== emptyChatActivity;
+  const unreadDms = bellDms && ready ? data.dmCount : buttonDms;
+
+  // Tags: from the bell's list. In a hidden tab, and after it until the list has been read again,
+  // also the room alerts that came since the list (tagsSinceList).
+  const [listedCounts, setListedCounts] = useState<Record<string, number> | null>(null);
+  const [sinceList, setSinceList] = useState(false);
+  useEffect(() => {
+    if (!ready || data.lists === false) return;
+    setListedCounts({ ...(data.roomCounts as Record<string, number>) });
+    if (!document.hidden) setSinceList(false);
+  }, [ready, data]);
+  useEffect(() => {
+    if (hidden) setSinceList(true);
+  }, [hidden]);
+  const personalTags = useMemo(
+    () => unseenPersonalTags(data, memberName) + (sinceList && listedCounts && data.lists === false ? tagsSinceList(data, listedCounts) : 0),
+    [data, memberName, sinceList, listedCounts],
+  );
   const count = tabWaitingCount({ unreadDms, goLiveAlerts, personalTags });
 
   // The title: the count in front, kept there when the page changes its title.
@@ -196,7 +277,8 @@ export default function ChatTabCount({
       timer.current = null;
       return;
     }
-    if (timer.current !== null || !tagListIsBehind(data, listed.current)) return;
+    // Never while hidden: the list waits until the tab is shown.
+    if (hidden || timer.current !== null || !tagListIsBehind(data, listed.current)) return;
     const [least, most] = LIST_DELAY_MS[listsBy];
     timer.current = window.setTimeout(() => {
       timer.current = null;
@@ -205,7 +287,7 @@ export default function ChatTabCount({
     }, least + Math.floor(Math.random() * (most - least + 1)));
     // Asked for (or about to be): the same alert never asks twice, even if that read fails.
     listed.current = through;
-  }, [data, listsBy]);
+  }, [data, listsBy, hidden]);
   useEffect(
     () => () => {
       if (timer.current !== null) window.clearTimeout(timer.current);
