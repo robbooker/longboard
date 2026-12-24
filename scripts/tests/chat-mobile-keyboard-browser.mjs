@@ -18,7 +18,15 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const ready=async s=>{await p.waitForSelector(s,{visible:true});await p.waitForFunction(s=>Object.keys(document.querySelector(s)).some(k=>k.startsWith('__reactProps$')),{},s);};
 const set=async(s,value)=>{await p.focus(s);await p.$eval(s,(e,value)=>{Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,value);e.dispatchEvent(new Event('input',{bubbles:true}));},value);};
 const focused=s=>p.$eval(s,e=>document.activeElement===e);
-const touch=async(s,dx=0,dy=0)=>{
+// aimed() runs once the aim is settled, before the finger comes down.
+// The helper scrolls its target into view, also after the phone is turned. That is not a check being
+// hidden: measured without any helper scroll, the newest message is out of view after turning in a
+// direct conversation every time (12 of 12; the list stays about 500 px above its end), and in the
+// room at this point of the test it is out of view before turning too (the room opened at its first
+// unread message). So this test has never shown that the page keeps the newest message in view; on
+// main the helper's single scroll brought it there, and the step failed only when that scroll ran
+// before the page had laid itself out for the new shape (1 of 12). Each such scroll is now logged.
+const touch=async(s,dx=0,dy=0,{aimed}={})=>{
  const node=await p.$(s);assert(node,s);await node.evaluate(e=>e.scrollIntoView({block:'nearest'}));
  // #488: aim once the element has stopped moving and the point reaches it. A late re-read or the room
  // following its newest message can move the list between measuring and touching, and the touch could
@@ -34,10 +42,10 @@ const touch=async(s,dx=0,dy=0)=>{
  //    missed is lifted and aimed again.
  const cdp=await p.createCDPSession();let x,y;
  for(let tries=0;;tries++){
-  ({x,y}=await node.evaluate(async e=>{const own=(x,y)=>[-3,0,3].every(dx=>[-3,0,3].every(dy=>e.contains(document.elementFromPoint(x+dx,y+dy))));let last='';for(let i=0;i<120;i++){const r=e.getBoundingClientRect(),y=r.y+Math.min(r.height/2,25),x=[Math.min(r.width/2,100),12,r.width-12,r.width/2].map(dx=>r.x+dx).find(x=>own(x,y))??r.x+Math.min(r.width/2,100),at=`${x},${y}`;if(at===last&&own(x,y)){window.keyboardTouchLanded=null;window.addEventListener('touchstart',event=>{window.keyboardTouchLanded=e.contains(event.target);},{capture:true,once:true,passive:true});return {x,y};}/* Turning the phone lays the page out again after the first look: bring the target back into view, as a person scrolls to what they mean to touch. */if(!own(x,y))e.scrollIntoView({block:'nearest'});last=at;await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);}throw Error('the touch target kept moving or was covered');}));
+  let again;({x,y,again}=await node.evaluate(async e=>{let again=0;const own=(x,y)=>[-3,0,3].every(dx=>[-3,0,3].every(dy=>e.contains(document.elementFromPoint(x+dx,y+dy))));let last='';for(let i=0;i<120;i++){const r=e.getBoundingClientRect(),y=r.y+Math.min(r.height/2,25),x=[Math.min(r.width/2,100),12,r.width-12,r.width/2].map(dx=>r.x+dx).find(x=>own(x,y))??r.x+Math.min(r.width/2,100),at=`${x},${y}`;if(at===last&&own(x,y)){window.keyboardTouchLanded=null;window.addEventListener('touchstart',event=>{window.keyboardTouchLanded=e.contains(event.target)||String(event.target.outerHTML).slice(0,160);},{capture:true,once:true,passive:true});return {x,y,again};}/* Turning the phone lays the page out again after the first look: bring the target back into view, as a person scrolls to what they mean to touch. */if(!own(x,y)){e.scrollIntoView({block:'nearest'});again++;}last=at;await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);}const r=e.getBoundingClientRect();throw Error(`the touch target kept moving or was covered: it stands at ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)} in a ${innerWidth}x${innerHeight} page, under ${String(document.elementFromPoint(r.x+Math.min(r.width/2,100),r.y+Math.min(r.height/2,25))?.outerHTML).slice(0,120)}`);}));if(again)console.log(`touch on ${s}: the target was covered or out of view after the first look (${again} more scroll${again>1?'s':''} into view)`);if(aimed)await aimed();
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
-  if(await p.evaluate(async()=>{for(let i=0;window.keyboardTouchLanded===null&&i<60;i++)await new Promise(requestAnimationFrame);return window.keyboardTouchLanded;}))break;
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});assert(tries<5,'the touch kept landing beside '+s);
+  const landed=await p.evaluate(async()=>{for(let i=0;window.keyboardTouchLanded===null&&i<60;i++)await new Promise(requestAnimationFrame);return window.keyboardTouchLanded;});if(landed===true)break;
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});console.log(`touch on ${s} came down on ${landed??'nothing (no touch seen)'}; aiming again`);assert(tries<5,`the touch kept landing beside ${s}: ${landed}`);
  }
  if(dx||dy)for(let i=1;i<=6;i++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+dx*i/6,y:y+dy*i/6}]});await pause(20);}
  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();await pause(100);
@@ -86,7 +94,9 @@ try{
  // #666: the finger used to come down 80 px into the list, on whatever was there: a name or a reply
  // button when the list stood a few pixels differently (a control: no dismissal). It now comes down on
  // the text of a message well inside the list, aimed like every other touch here.
- const box=await p.$eval(feed,e=>{const pane=e.parentElement,edge=pane.getBoundingClientRect(),row=[...pane.querySelectorAll('article[id^="chat-message-"]')].find(a=>{const r=a.querySelector('p')?.getBoundingClientRect();return r&&r.top>edge.top+60&&r.bottom<edge.bottom-80;});return {row:row.id,top:pane.scrollTop};});await touch(`#${box.row} p`,0,60);assert.equal(await focused(room),false);assert(await p.$eval(feed,(e,before)=>e.parentElement.scrollTop<before,box.top),'native downward history scrolling still occurs');
+ const box=await p.$eval(feed,e=>{const pane=e.parentElement,edge=pane.getBoundingClientRect(),row=[...pane.querySelectorAll('article[id^="chat-message-"]')].find(a=>{const r=a.querySelector('p')?.getBoundingClientRect();return r&&r.top>edge.top+60&&r.bottom<edge.bottom-80;});return {row:row.id};});
+ // The list's position is taken once the helper has placed its aim, with the finger still up, so only the finger's own drag can account for the scroll.
+ let top=null;await touch(`#${box.row} p`,0,60,{aimed:async()=>{top=await p.$eval(feed,e=>e.parentElement.scrollTop);}});assert.equal(await focused(room),false);assert(top!==null&&await p.$eval(feed,(e,before)=>e.parentElement.scrollTop<before,top),'native downward history scrolling still occurs');
  // A member's sends are 1.5 s apart at least (chat_send_message's burst rule): wait out the first one.
  const [{created_at:lastSent}]=await sql('select max(created_at) as created_at from longboard_chat_messages where member_id=$1',[alice.member.id]);while(Date.now()-new Date(lastSent).getTime()<1700)await pause(50);
  await sendRace(room,content(),'/api/chat','Keyboard room reread success',true,true);
