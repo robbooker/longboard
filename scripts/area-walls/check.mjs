@@ -4,8 +4,9 @@
 //   node scripts/area-walls/check.mjs            check the walls
 //   node scripts/area-walls/check.mjs --map      print each area: its files, public files, crossings
 //
-// The chat is made of areas (Gainers, Booker Stock Club, DMs, TV, Membership and Billing; the
-// Trading Desk has its own, stricter wall in scripts/desk-wall). Each area is the set of files its globs in
+// The chat is made of areas (Gainers, Booker Stock Club, DMs, TV, Membership and Billing, Webinar
+// Sign-up, Calendar of Events, Reader, Tasks, Search, What's New; the Trading Desk has its own,
+// stricter wall in scripts/desk-wall). Each area is the set of files its globs in
 // scripts/area-walls/areas.json match, so a new file in an area's folder, or with its name prefix,
 // is guarded from the day it is added. The rule:
 //
@@ -209,7 +210,7 @@ export function formatReport(result) {
   }
   out.push(`Chat area walls: ${problems.length} problem${problems.length === 1 ? "" : "s"}.`);
   out.push("");
-  out.push("The chat is built in areas (Gainers, Booker Stock Club, DMs, TV, Membership and Billing). This check keeps");
+  out.push("The chat is built in areas (Gainers, Booker Stock Club, DMs, TV, Membership and Billing and more). This check keeps");
   out.push("one area from reaching into another's inner files, so a change inside one area cannot quietly break another.");
   problems.forEach((problem, i) => {
     out.push("");

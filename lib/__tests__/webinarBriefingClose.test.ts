@@ -31,7 +31,7 @@ import WebinarPage from "@/app/webinar/page";
 import WebinarWatchPage from "@/app/webinar/watch/page";
 import WebinarLanding from "@/components/webinar/WebinarLanding";
 import { WEBINAR_FOLLOWUPS } from "@/lib/webinar/followups";
-import { createWebinarRateLimiter } from "@/lib/webinar/rateLimit";
+import { createWebinarRateLimiter } from "@/lib/signupRateLimit";
 import {
   registerForWebinar,
   type SavedRegistration,
