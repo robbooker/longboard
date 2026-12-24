@@ -23,6 +23,8 @@ import {
   type ReferenceData,
 } from "@/lib/morning-email/polygon";
 import type { QaMessage } from "@/lib/morning-email/types";
+import { barsAfterLastHole } from "@/lib/pivotHistory";
+import { loadPivotHourBars } from "@/lib/pivotHistoryServer";
 import { nyClockToUtcMs, polygonAggsAll, type PolygonAgg } from "@/lib/polygon/client";
 import { clubChangesOpen, decidePost, pickBody, rankCandidates, reportTopTicker, type ClubChart, type ClubPick, type ClubTopSource, type PostDecision } from "@/lib/stockClub";
 import { dailySma200, etDay, levelsAbove, monthlyPivots, type StockClubLevels } from "@/lib/stockClubLevels";
@@ -143,10 +145,12 @@ export async function readDayState(db: SupabaseClient, day: string) {
 /** Monthly pivots from hour bars and the daily 200 SMA. Empty levels when the bars can't be read. */
 export async function loadLevels(ticker: string, day: string): Promise<StockClubLevels> {
   const [hours, daily] = await Promise.all([
-    polygonAggsAll(ticker, 1, "hour", shiftDay(day, -HOUR_HISTORY_DAYS), day),
+    // A reused or renamed symbol: another company's bars dropped, the former symbol's put in front.
+    loadPivotHourBars(ticker, shiftDay(day, -HOUR_HISTORY_DAYS), day),
     polygonAggsAll(ticker, 1, "day", shiftDay(day, -DAILY_HISTORY_DAYS), day),
   ]);
-  return { ...monthlyPivots(hours, day), sma200: dailySma200(daily, day) };
+  // The 200 SMA never averages in another company's closes either.
+  return { ...monthlyPivots(hours, day), sma200: dailySma200(barsAfterLastHole(daily), day) };
 }
 
 /** Today's 2-minute closes (extended hours, from 4 AM New York). */

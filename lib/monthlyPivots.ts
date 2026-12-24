@@ -1,7 +1,9 @@
 // Monthly pivots: the current monthly pivot (CMP) and the missed pivots of a stock, from its hour
 // bars. Shared: it belongs to no chat area (the Booker Stock Club's levels and the Gainers Table's
 // levels both use it). A port of scripts/gainers-daily/run.py (chart_stock), the nightly gainers
-// page's math, so a level here is the same number as on that page:
+// page's math, so a level here is the same number as on that page (except for a stock that changed
+// its symbol: the callers here also read the former symbol's history, lib/pivotHistoryServer.ts,
+// which the nightly page does not):
 //  - each month's pivot is (high + low + close) / 3 of that month's 60-minute extended-hours bars,
 //    and becomes the pivot of the month after it;
 //  - the current monthly pivot (CMP) is last month's;

@@ -151,6 +151,17 @@ def next_month(k):
     return f"{y}-{mo:02d}"
 
 
+HISTORY_HOLE_MS = 150 * 86_400_000
+
+
+def after_last_hole(rows):
+    """A reused symbol: bars before a 150-day hole are another company's (lib/pivotHistory.ts, barsAfterLastHole)."""
+    for i in range(len(rows) - 1, 0, -1):
+        if rows[i]["t"] - rows[i - 1]["t"] > HISTORY_HOLE_MS:
+            return rows[i:]
+    return rows
+
+
 def chart_stock(key, o, day):
     """Bars, 200 SMA, VWAP, monthly pivot and missed pivots. None when the stock has no bars that day."""
     day_s = str(day)
@@ -173,7 +184,7 @@ def chart_stock(key, o, day):
             vwap.append([t, round(ct / cv, 4)])
     if not bars:
         return None
-    hours = polygon_get(key, o["sym"], 1, "hour", day - D.timedelta(days=1130), day)
+    hours = after_last_hole(polygon_get(key, o["sym"], 1, "hour", day - D.timedelta(days=1130), day))
     months = {}
     for r in hours:
         k = etd(r["t"]).strftime("%Y-%m")
