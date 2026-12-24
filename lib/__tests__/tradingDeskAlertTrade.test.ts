@@ -15,6 +15,7 @@ import {
 import {
   ALERT_TRADE_ACTIONS,
   ALERT_TRADE_CHOOSE_SIDE_MESSAGE,
+  ALERT_TRADE_EARLIER_UNCONFIRMED_MESSAGE,
   ALERT_TRADE_UNCONFIRMED_MESSAGE,
   alertLookupStatus,
   alertOrderStatus,
@@ -36,6 +37,7 @@ const MEMBERS = { TRADING_DESK_AUDIENCE: "members" };
 const USER = "aaaaaaaa-0662-4000-8000-00000000000a";
 const MESSAGE = "bbbbbbbb-0662-4000-8000-00000000000b";
 
+const TODAY_ET = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const { state } = vi.hoisted(() => ({
   state: {
     auth: null as unknown,
@@ -44,6 +46,7 @@ const { state } = vi.hoisted(() => ({
     upgradeAsked: 0,
     connectionReads: 0,
     pick: null as unknown,
+    pickDay: null as string | null,
     pickReads: [] as string[],
     polygon: null as unknown,
     polygonPaths: [] as string[],
@@ -60,7 +63,7 @@ vi.mock("@/lib/chatAdmin", async (importOriginal) => ({
         eq: (_column: string, value: string) => ({
           maybeSingle: async () => {
             state.pickReads.push(`${table}:${value}`);
-            return { data: state.pick ? { data: state.pick } : null, error: null };
+            return { data: state.pick ? { day: state.pickDay ?? TODAY_ET(), data: state.pick } : null, error: null };
           },
         }),
       }),
@@ -245,12 +248,47 @@ describe("#662 the order the review step shows", () => {
 
 describe("#662 status: exactly what TradeZero returned", () => {
   it("never calls an accepted order filled", () => {
-    for (const orderStatus of ["New", "PendingNew", "Accepted", "Open", "Working"]) {
+    for (const orderStatus of ["New", "NEW", "Accepted", "Open", "Working"]) {
       const view = alertOrderStatus(order({ orderStatus }));
       expect([view.state, view.final, view.tradeZeroStatus], orderStatus).toEqual(["accepted", false, orderStatus]);
       expect(view.headline).toBe("Accepted by TradeZero. Working, not filled yet.");
       expect(view.headline).not.toMatch(/^Filled/);
     }
+  });
+
+  it("does not call a pending order accepted", () => {
+    for (const orderStatus of ["PendingNew", "Pending_New", "pending new", "Pending"]) {
+      const view = alertOrderStatus(order({ orderStatus }));
+      expect([view.state, view.tone, view.final, view.tradeZeroStatus], orderStatus).toEqual(["pending_new", "pending", false, orderStatus]);
+      expect(view.headline).toBe("Pending at TradeZero. Not filled yet.");
+      expect(view.headline).not.toMatch(/accepted/i);
+    }
+  });
+
+  it("reads a partial fill however TradeZero spells it, and never as 'not filled yet'", () => {
+    for (const orderStatus of ["PartiallyFilled", "PartialFill", "Partial", "Partially Filled", "PARTIALLY_FILLED", "PartFilled"]) {
+      const view = alertOrderStatus(order({ orderStatus, priceAvg: 2.5, executed: 40, orderQuantity: 100, leavesQuantity: 60 }));
+      expect([view.state, view.final, view.tradeZeroStatus], orderStatus).toEqual(["partial", false, orderStatus]);
+      expect(view.headline, orderStatus).toBe("Partially filled at $2.50 (40 of 100 shares)");
+    }
+    // TradeZero still calls it open, but its own numbers show shares filled: that is a partial fill.
+    for (const orderStatus of ["New", "Accepted", "Working", "PendingNew"]) {
+      const view = alertOrderStatus(order({ orderStatus, priceAvg: 2.5, executed: 10, orderQuantity: 100, leavesQuantity: 90 }));
+      expect(view.state, orderStatus).toBe("partial");
+      expect(view.headline, orderStatus).toBe("Partially filled at $2.50 (10 of 100 shares)");
+      expect(view.headline).not.toMatch(/not filled yet/);
+      expect(view.tradeZeroStatus).toBe(orderStatus);
+    }
+    // No status ever reads "not filled yet" once shares have executed.
+    for (const orderStatus of ["New", "PendingNew", "Accepted", "PartialFill", "Canceled", "Cancelled", "Expired", "PendingCancel", "Replaced", "Suspended", "Filled"]) {
+      expect(alertOrderStatus(order({ orderStatus, executed: 5, orderQuantity: 100, leavesQuantity: 95 })).headline, orderStatus).not.toMatch(/not filled yet/);
+    }
+  });
+
+  it("says when a canceled or expired order was partly filled", () => {
+    expect(alertOrderStatus(order({ orderStatus: "Canceled", executed: 40, orderQuantity: 100 }))).toMatchObject({ state: "canceled", final: true, headline: "Canceled, partly filled (40 of 100 shares)" });
+    expect(alertOrderStatus(order({ orderStatus: "Cancelled" }))).toMatchObject({ state: "canceled", final: true, headline: "Canceled" });
+    expect(alertOrderStatus(order({ orderStatus: "Expired", executed: 1, orderQuantity: 100 })).headline).toBe("Expired, partly filled (1 of 100 shares)");
   });
 
   it("says filled only on TradeZero's Filled, with its average price", () => {
@@ -274,7 +312,10 @@ describe("#662 status: exactly what TradeZero returned", () => {
     expect(alertOrderStatus(order({ orderStatus: "Expired" })).state).toBe("expired");
     expect(alertOrderStatus(order({ orderStatus: "DoneForDay" })).state).toBe("done");
     expect(alertOrderStatus(order({ orderStatus: "PendingCancel" }))).toMatchObject({ state: "pending_cancel", final: false });
-    expect(alertOrderStatus(order({ orderStatus: "Suspended" }))).toEqual({ state: "other", tone: "pending", headline: "TradeZero status: Suspended", tradeZeroStatus: "Suspended", final: false });
+    expect(alertOrderStatus(order({ orderStatus: "Suspended" }))).toEqual({ state: "other", tone: "pending", headline: "Status from TradeZero: Suspended", tradeZeroStatus: "Suspended", final: false });
+    // Words the desk knows as "still working" but that are not plain acceptance: shown as sent.
+    expect(alertOrderStatus(order({ orderStatus: "Replaced" }))).toMatchObject({ state: "other", headline: "Status from TradeZero: Replaced", final: false });
+    expect(alertOrderStatus(order({ orderStatus: "Done" }))).toMatchObject({ state: "done", final: true });
   });
 
   const reply = (httpStatus: number, body: unknown) => {
@@ -311,8 +352,13 @@ describe("#662 status: exactly what TradeZero returned", () => {
     expect(reply(200, "<html>gateway</html>")).toEqual(unknown);
     expect(reply(400, { error: "tz_http_400", message: "Some reason" })).toEqual(unknown);
     expect(alertPlaceOutcome(classifyPlaceOrderResponse({ networkError: true, reviewedClientOrderId: "rb-1" }), null)).toEqual(unknown);
-    // The server still holding an earlier unconfirmed order: the same message.
-    expect(reply(409, { error: "unconfirmed_order", clientOrderId: "rb-0", message: "..." })).toEqual(unknown);
+  });
+
+  it("says an EARLIER order is unconfirmed when that is why the server refused, not this one", () => {
+    const refused = reply(409, { error: "unconfirmed_order", clientOrderId: "rb-0", message: "..." });
+    expect(refused.kind).toBe("earlier_unconfirmed");
+    expect(refused).toMatchObject({ message: "An earlier order has not been confirmed yet. Check the Trading Desk." });
+    expect(ALERT_TRADE_EARLIER_UNCONFIRMED_MESSAGE).not.toBe(ALERT_TRADE_UNCONFIRMED_MESSAGE);
   });
 
   it("reads a status check, and keeps the last status when the check has no order", () => {
@@ -336,17 +382,35 @@ describe("#662 status: exactly what TradeZero returned", () => {
 describe("#662 the ticket's source: one send, no resend, no suggested size", () => {
   const ticket = readFileSync(join(process.cwd(), "components/chat/tradingDesk/AlertTradeTicket.tsx"), "utf8");
   const button = readFileSync(join(process.cwd(), "components/chat/tradingDesk/AlertTradeButton.tsx"), "utf8");
+  const store = readFileSync(join(process.cwd(), "lib/tradingDeskAlertOrders.ts"), "utf8");
 
   it("sends an order from exactly one place, through the desk's order route", () => {
-    expect(ticket.match(/method:\s*"(POST|PUT|PATCH|DELETE)"/g)).toEqual(['method: "POST"']);
-    expect(ticket.match(/\/api\/trading-desk\/tradezero\/order"/g)).toHaveLength(1);
-    // Every other request is a read of an existing address.
-    expect(ticket).not.toMatch(/\/(replace|clear|cancel-all|locates)\b/);
+    // The one send is in the store (so it outlives the ticket); the ticket and the button send nothing.
+    expect(store.match(/method:\s*"(POST|PUT|PATCH|DELETE)"/g)).toEqual(['method: "POST"']);
+    expect(store.match(/\/api\/trading-desk\/tradezero\/order"/g)).toHaveLength(1);
+    expect(store.match(/\bfetch\(/g)).toHaveLength(1);
+    expect(ticket).not.toMatch(/method:/);
     expect(button).not.toMatch(/method:/);
-    // The send is not inside a timer or a retry loop.
-    const place = ticket.slice(ticket.indexOf("const handlePlace"), ticket.indexOf("// A status check"));
+    // Every request the ticket makes itself is a read of an existing address.
+    expect(ticket).not.toMatch(/\/(replace|clear|cancel-all|locates)\b/);
+    expect(store).not.toMatch(/\/(replace|clear|cancel-all|locates)\b/);
+    // The send is not inside a timer or a retry loop, and is called from one place: Place order.
+    const place = store.slice(store.indexOf("export async function placeAlertOrder"), store.indexOf("/** For tests"));
     expect(place).not.toMatch(/setInterval|setTimeout|while\s*\(|for\s*\(|retry/i);
+    expect(ticket.match(/placeAlertOrder\(/g)).toHaveLength(1);
     expect(ticket.match(/handlePlace\(\)/g)).toHaveLength(1);
+    const handle = ticket.slice(ticket.indexOf("const handlePlace"), ticket.indexOf("// A status check"));
+    expect(handle).not.toMatch(/setInterval|setTimeout|while\s*\(|for\s*\(|retry/i);
+  });
+
+  it("reads typed numbers with the desk's own parsers", () => {
+    const rules = readFileSync(join(process.cwd(), "lib/tradingDeskAlertTrade.ts"), "utf8");
+    const desk = readFileSync(join(process.cwd(), "components/chat/tradingDesk/TradingDesk.tsx"), "utf8");
+    for (const source of [rules, desk]) {
+      expect(source).toMatch(/parseIntegerInput/);
+      expect(source).toMatch(/parsePositiveNumberInput/);
+      expect(source).not.toMatch(/function parse(Integer|PositiveNumber)Input/);
+    }
   });
 
   it("never fills in or suggests a share count", () => {
@@ -357,7 +421,8 @@ describe("#662 the ticket's source: one send, no resend, no suggested size", () 
   });
 
   it("uses the desk's rules and wording, and keeps the order code out of the card's bundle", () => {
-    for (const name of ["classifyPlaceOrderResponse", "formatOrderReviewSentence", "hasConnectionBindingChanged", "pickDefaultTradeZeroRoute", "resolveSessionTimeInForce", "deskAccountTypeLabel"]) expect(ticket, name).toContain(name);
+    expect(store).toContain("classifyPlaceOrderResponse");
+    for (const name of ["formatOrderReviewSentence", "hasConnectionBindingChanged", "pickDefaultTradeZeroRoute", "resolveSessionTimeInForce", "deskAccountTypeLabel"]) expect(ticket, name).toContain(name);
     expect(button).toContain('dynamic(() => import("./AlertTradeTicket")');
     expect(button).not.toMatch(/tradeZeroOrders|tradingDeskAlertTrade"/);
     const card = readFileSync(join(process.cwd(), "components/chat/StockClubCard.tsx"), "utf8");
@@ -383,7 +448,7 @@ describe("#662 the status and price route (GET /api/trading-desk/tradezero/alert
   beforeEach(async () => {
     const { resetTradingDeskRateGuard } = await import("@/lib/tradeZeroRateGuard");
     resetTradingDeskRateGuard();
-    Object.assign(state, { auth: member(INNER_CIRCLE), connection: connected, canUpgrade: false, upgradeAsked: 0, connectionReads: 0, pick: null, pickReads: [], polygon: null, polygonPaths: [] });
+    Object.assign(state, { auth: member(INNER_CIRCLE), connection: connected, canUpgrade: false, upgradeAsked: 0, connectionReads: 0, pick: null, pickDay: null, pickReads: [], polygon: null, polygonPaths: [] });
     vi.stubEnv("TRADING_DESK_AUDIENCE", "members");
     vi.stubEnv("TRADEZERO_RELAY_URL", "http://127.0.0.1:9/never-called");
     vi.stubEnv("TRADEZERO_RELAY_SHARED_KEY", "synthetic-relay-key-never-a-production-secret");
@@ -460,6 +525,12 @@ describe("#662 the status and price route (GET /api/trading-desk/tradezero/alert
     expect((await call(`?message=${MESSAGE}`)).body.price).toMatchObject({ alertPrice: 2.5, now: { buy: null, short: null } });
     state.polygon = null;
     expect((await call(`?message=${MESSAGE}`)).body.price).toMatchObject({ now: { buy: null, short: null } });
+    // An alert from an earlier day: the price at alert only, and Polygon is not asked.
+    state.polygonPaths = [];
+    state.pickDay = "2026-01-02";
+    expect((await call(`?message=${MESSAGE}`)).body.price).toMatchObject({ alertPrice: 2.5, now: null });
+    expect(state.polygonPaths).toEqual([]);
+    state.pickDay = null;
     // Inner Circle without the Gainers room: the price at alert only.
     state.auth = member({ longboard: false, shortscout: false, admin: false, member: ["bsc-inner-circle", "club-room"] } as ChatEntitlements);
     state.polygonPaths = [];
