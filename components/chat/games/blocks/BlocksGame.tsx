@@ -96,23 +96,27 @@ export default function BlocksGame() {
   const [game, dispatch] = useReducer(reduce, 1, newGame);
   const [started, setStarted] = useState(false);
   const [paused, setPaused] = useState(false);
-  const [best, setBest] = useState(0);
+  /** The best score this device had before the game being played. */
+  const [earlier, setEarlier] = useState(0);
   const running = started && !paused && !game.over;
+  // Best is worked out as the page is drawn, from the same score it shows, so the two never disagree.
+  const best = started ? Math.max(earlier, game.score) : earlier;
 
-  useEffect(() => setBest(readBest()), []);
+  useEffect(() => setEarlier(readBest()), []);
 
-  // A new best is kept as soon as it is reached, so closing the page mid-game does not lose it.
+  // A new best is saved as soon as it is reached, so closing the page mid-game does not lose it.
   useEffect(() => {
-    if (!started || game.score <= best) return;
-    setBest(game.score);
+    if (!started || game.score <= earlier) return;
     try {
-      window.localStorage.setItem(BEST_KEY, String(game.score));
+      if (game.score > readBest()) window.localStorage.setItem(BEST_KEY, String(game.score));
     } catch {
       // Private browsing: the best score simply is not kept.
     }
-  }, [started, game.score, best]);
+  }, [started, game.score, earlier]);
 
   const start = useCallback(() => {
+    // The game just played (if any) now counts as an earlier one.
+    setEarlier((value) => Math.max(value, readBest()));
     dispatch({ type: "new", seed: freshSeed() });
     setStarted(true);
     setPaused(false);
@@ -163,8 +167,11 @@ export default function BlocksGame() {
       // Space and Enter on a focused button press that button.
       if (target?.closest("button, a, input, textarea, select") && (event.key === " " || event.key === "Enter")) return;
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+      // A key is taken from the page only when the game uses it: before Play, when paused and
+      // after the game is over, the arrows and Space scroll the page as they do anywhere.
       if (key === "p" || key === "Escape") {
-        if (started && !game.over && !event.repeat) setPaused((value) => !value);
+        if (!started || game.over) return;
+        if (!event.repeat) setPaused((value) => !value);
         event.preventDefault();
         return;
       }
@@ -174,14 +181,14 @@ export default function BlocksGame() {
         return;
       }
       const action = KEYS[key];
-      if (!action) return;
+      if (!action || !running) return;
       event.preventDefault();
       if (event.repeat && ONCE.has(action)) return;
       act(action);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [act, game.over, start, started]);
+  }, [act, game.over, running, start, started]);
 
   // Touch on the well: drag sideways to move, drag down to push down, flick down to drop, tap to turn.
   const drag = useRef<{ id: number; x: number; y: number; startY: number; at: number; moved: boolean } | null>(null);
@@ -299,7 +306,7 @@ export default function BlocksGame() {
                   <p>
                     <strong>Game over</strong>
                     <span data-blocks-final>
-                      {game.score.toLocaleString("en-US")} points{game.score > 0 && game.score >= best ? ", your best yet" : ""}
+                      {game.score.toLocaleString("en-US")} points{game.score > earlier ? ", your best yet" : ""}
                     </span>
                   </p>
                   <button type="button" className={styles.primary} data-blocks-start onClick={start}>

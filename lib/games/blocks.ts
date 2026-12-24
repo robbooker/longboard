@@ -6,7 +6,7 @@
 export const WELL_WIDTH = 10;
 /** Rows the player sees. */
 export const WELL_ROWS = 20;
-/** Rows above the visible well where a new piece appears. */
+/** Rows above the visible well: room for a piece at the very top to turn. Never shown. */
 export const HIDDEN_ROWS = 2;
 export const WELL_HEIGHT = WELL_ROWS + HIDDEN_ROWS;
 /** How many upcoming pieces the state always keeps ready (the page shows the first three). */
@@ -127,8 +127,9 @@ export function fits(well: WellCell[][], piece: ActivePiece): boolean {
 
 function spawnPiece(kind: PieceKind): ActivePiece {
   const size = SHAPES[kind].length;
-  // Centred, with its filled squares in the hidden rows just above the visible well.
-  return { kind, facing: 0, x: Math.floor((WELL_WIDTH - size) / 2), y: 0 };
+  // Centred, with its top squares in the first row the player sees, so it is in view at once.
+  const top = Math.min(...FACINGS[kind][0].map((s) => s.y));
+  return { kind, facing: 0, x: Math.floor((WELL_WIDTH - size) / 2), y: HIDDEN_ROWS - top };
 }
 
 /** Takes the next piece from the queue. The game is over when it has no room to appear. */

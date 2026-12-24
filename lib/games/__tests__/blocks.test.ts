@@ -100,12 +100,19 @@ describe("the seeded bag", () => {
 });
 
 describe("a new game", () => {
-  it("starts empty at level 1 with a piece above the visible well", () => {
+  it("starts empty at level 1 with a piece in view at the top of the well", () => {
     const state = newGame(5);
     expect(state.well).toHaveLength(WELL_HEIGHT);
     expect(state.well.every((row) => row.length === WELL_WIDTH && row.every((c) => c === 0))).toBe(true);
     expect(state).toMatchObject({ score: 0, lines: 0, level: 1, over: false, held: null, canHold: true });
-    expect(Math.max(...ys(state.active!))).toBeLessThan(HIDDEN_ROWS);
+    expect(Math.min(...ys(state.active!))).toBe(HIDDEN_ROWS);
+    // Every kind appears with its top squares in the first visible row, centred.
+    for (let seed = 1; seed < 40; seed++) {
+      const piece = newGame(seed).active!;
+      expect(Math.min(...ys(piece)), piece.kind).toBe(HIDDEN_ROWS);
+      expect(Math.min(...xs(piece))).toBeGreaterThanOrEqual(3);
+      expect(Math.max(...xs(piece))).toBeLessThanOrEqual(6);
+    }
   });
 });
 
@@ -326,14 +333,15 @@ describe("hold", () => {
     expect(swapped.active!.kind).toBe("tee");
     expect(swapped.held).toBe(falling);
     expect(swapped.queue).toEqual(queue);
-    expect(swapped.active!.y).toBe(0);
+    expect(Math.min(...ys(swapped.active!))).toBe(HIDDEN_ROWS);
   });
 });
 
 describe("game over", () => {
   it("ends when the next piece has no room to appear", () => {
     const well = emptyWell();
-    for (let y = 0; y < HIDDEN_ROWS; y++) for (let x = 3; x <= 6; x++) well[y][x] = 1;
+    // The top two visible rows are taken where a new piece appears.
+    for (let y = HIDDEN_ROWS; y < HIDDEN_ROWS + 2; y++) for (let x = 3; x <= 6; x++) well[y][x] = 1;
     // The falling piece is in the open right column; when it lands, the next cannot appear.
     const state = gameWith("bar", { well, active: { kind: "bar", facing: 1, x: 7, y: 0 } });
     const after = hardDrop(state);
