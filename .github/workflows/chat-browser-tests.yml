@@ -39,16 +39,17 @@ jobs:
         # shard to itself) was the check's time. It became six parts and the shards 36: about 20
         # minutes down to about 10.
         # #666, second cut: each test's set-up is shorter (run-browser-tests.mjs: the dev server boots
-        # beside the fixture and compiles its routes in one pass), and the two longest tests run in
-        # parts. The tests are now about 235 minutes of work on a pull request (they were 283), so
-        # a shard plans to about 6.6 minutes, and no single test is longer than that except
-        # chat-gainer-balloons:cards (5.5 to 7).
-        # What sets the check's time now is the slowest runner: in one run the shards took from
-        # 0.75 to 1.26 times their plan, by the runner each got. Shorter tests would not help;
-        # less work in all, or fewer tests on a slow runner, would.
+        # beside the fixture and compiles its routes in one pass, with the routes every chat page
+        # asks for), and the two longest tests run in parts. Measured: 245 to 250 minutes of work on
+        # a pull request (it was 278 to 288), so a shard plans to about 6.9 minutes (it was 7.9).
+        # The check's own time did not move as much: 9.3 to 11.3 minutes in four runs (it was 10 to
+        # 10.4). What sets it now is the slowest runner, not the longest test: shards took from 0.75
+        # to 1.6 times their plan by the runner each got, and a test that draws with WebGL
+        # (chat-gainer-balloons) can double on a slow one. Shorter tests would not help; less work
+        # in all, or handing a slow runner's tests to a free one, would.
         # The account runs 40 jobs at once: 36 leaves room for this pull request's other checks,
         # and a second push waits either way. Fewer shards would let two pull requests run at once
-        # at the price of each taking longer (about 235 minutes of work over the count, plus a fifth).
+        # at the price of each taking longer (about 250 minutes of work over the count, plus a quarter).
         # On a push to main and on a run started by hand, three more tests run (only: 'main' in the
         # manifest): chat-gainer-balloons:app-long, chat-stream-switch-reads:long and
         # chat-stage-video:long, each the checks of its parts on one page kept open (8 to 20
