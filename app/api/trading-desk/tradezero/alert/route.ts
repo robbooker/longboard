@@ -19,6 +19,7 @@ import { TRADEZERO_SYMBOL_RE } from "@/lib/tradeZeroOrders";
 import { tradingDeskSlowDown } from "@/lib/tradeZeroRateGuard";
 import { readTradeZeroConnection } from "@/lib/tradeZeroStore";
 import { extractFreshPolygonReferencePrice } from "@/lib/tradeZeroTradeServer";
+import { canSeeAlertTrade } from "@/lib/tradingDeskAlertAccess";
 import { alertTradeStatus } from "@/lib/tradingDeskAlertState";
 
 export const runtime = "nodejs";
@@ -33,6 +34,9 @@ export async function GET(request: NextRequest) {
   const auth = await requireChatUser(request);
   // The alert card is in the Booker Stock Club room: anyone who cannot open that room gets nothing.
   if (!auth.ok || !canAccessChatRoom(auth.access, "club")) return json({ error: "not_found" }, 404);
+  // The release switch (lib/tradingDeskAlertAccess.ts): while it is on, this route exists for the
+  // chat's owner alone. Everyone else gets the same 404 as an address that is not there.
+  if (!canSeeAlertTrade(auth)) return json({ error: "not_found" }, 404);
   // Flood protection (lib/tradeZeroRateGuard.ts), as on every desk route: before any database read.
   const slowDown = tradingDeskSlowDown(auth.user.id);
   if (slowDown) return slowDown;

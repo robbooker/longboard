@@ -28,7 +28,8 @@ const listeners = new Set<(status: AlertTradeStatus) => void>();
 function readStatus(): Promise<AlertTradeStatus> {
   if (!shared) {
     const mine = fetch(ALERT_TRADE_STATUS_PATH, { cache: "no-store" })
-      .then(async (response) => (response.ok ? parseAlertTradeStatus(await response.json()) : null))
+      // "Not found" is an answer (this is not for this member, or not yet): it is kept, not asked again.
+      .then(async (response) => (response.ok ? parseAlertTradeStatus(await response.json()) : response.status === 404 ? NOTHING : null))
       .catch(() => null)
       .then((status) => {
         // A failed read shows nothing and is asked again by the next card that mounts.

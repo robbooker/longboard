@@ -27,6 +27,10 @@
 //     (the desk's own sign-in address) and no button; with a connection that needs renewing, Reconnect.
 //  6. A $1 Booker Stock Club member sees "Upgrade to trade this directly from the alert." linked to
 //     the upgrade page, no button, and the order route refuses them (404) with nothing sent.
+// The release switch (ALERT_TRADE_OWNER_ONLY, on for the first release) would hide all of this from
+// members, so this test's server runs with the test-only override in the alertTradeMembers preset: the
+// member rules below are the ones that apply once the switch is set to false. The switch itself (owner
+// sees it, nobody else does, the route answers 404) is covered by the unit and route tests.
 // CHAT_SHOT_DIR saves t662-*.png.
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';

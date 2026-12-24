@@ -5,6 +5,7 @@ import { NextRequest } from "next/server";
 import { canAccessChatRoom, type ChatEntitlements } from "@/lib/chatAccess";
 import { classifyPlaceOrderResponse, formatOrderReviewSentence, parseTradeZeroOrderResult, type TradeZeroOrderResult, type TradeZeroRouteInfo } from "@/lib/tradeZeroOrders";
 import { canTradeTradeZero } from "@/lib/tradingDeskAccess";
+import { ALERT_TRADE_OWNER_ONLY, ALERT_TRADE_TEST_OPEN_ENV, alertTradeOwnerOnly, canSeeAlertTrade } from "@/lib/tradingDeskAlertAccess";
 import {
   ALERT_TRADE_CONNECT_LABEL,
   ALERT_TRADE_UPGRADE_LINE,
@@ -437,7 +438,7 @@ describe("#662 the ticket's source: one send, no resend, no suggested size", () 
   });
 });
 
-describe("#662 the status and price route (GET /api/trading-desk/tradezero/alert)", () => {
+describe("#662 the status and price route, once open to members (GET /api/trading-desk/tradezero/alert)", () => {
   const call = async (query = "") => {
     const { GET } = await import("@/app/api/trading-desk/tradezero/alert/route");
     const response = await GET(new NextRequest(`https://chat.example.test/api/trading-desk/tradezero/alert${query}`));
@@ -450,6 +451,8 @@ describe("#662 the status and price route (GET /api/trading-desk/tradezero/alert
     resetTradingDeskRateGuard();
     Object.assign(state, { auth: member(INNER_CIRCLE), connection: connected, canUpgrade: false, upgradeAsked: 0, connectionReads: 0, pick: null, pickDay: null, pickReads: [], polygon: null, polygonPaths: [] });
     vi.stubEnv("TRADING_DESK_AUDIENCE", "members");
+    // The member rules, as they apply once the release switch is set to false (the switch is below).
+    vi.stubEnv(ALERT_TRADE_TEST_OPEN_ENV, "1");
     vi.stubEnv("TRADEZERO_RELAY_URL", "http://127.0.0.1:9/never-called");
     vi.stubEnv("TRADEZERO_RELAY_SHARED_KEY", "synthetic-relay-key-never-a-production-secret");
   });
@@ -564,5 +567,95 @@ describe("#662 the status and price route (GET /api/trading-desk/tradezero/alert
     );
     expect(response.status).toBe(404);
     expect(state.connectionReads).toBe(0);
+  });
+});
+
+describe("#662 the release switch: first release is the owner's alone", () => {
+  const OWNER_ENV = { CHAT_OWNER_ACCOUNT_ID: USER, NODE_ENV: "production", VERCEL: "1" };
+  const ownerAccess = { ...LONGBOARD, admin: true } as ChatEntitlements;
+  const owner = (extra: Record<string, unknown> = {}) => member(ownerAccess, extra);
+  const call = async (query = "") => {
+    const { GET } = await import("@/app/api/trading-desk/tradezero/alert/route");
+    const response = await GET(new NextRequest(`https://chat.example.test/api/trading-desk/tradezero/alert${query}`));
+    return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+  };
+
+  beforeEach(async () => {
+    const { resetTradingDeskRateGuard } = await import("@/lib/tradeZeroRateGuard");
+    resetTradingDeskRateGuard();
+    Object.assign(state, { auth: owner(), connection: { userId: USER, env: "live", sealed: "sealed", accessExpiresAt: null, accountId: "LIVE-1", status: "connected", generation: "gen-1", createdAt: "", updatedAt: "" }, canUpgrade: true, upgradeAsked: 0, connectionReads: 0, pick: null, pickDay: null, pickReads: [], polygon: null, polygonPaths: [] });
+    vi.stubEnv("TRADING_DESK_AUDIENCE", "members");
+    vi.stubEnv("TRADEZERO_RELAY_URL", "http://127.0.0.1:9/never-called");
+    vi.stubEnv("TRADEZERO_RELAY_SHARED_KEY", "synthetic-relay-key-never-a-production-secret");
+    vi.stubEnv("CHAT_OWNER_ACCOUNT_ID", USER);
+    vi.stubEnv(ALERT_TRADE_TEST_OPEN_ENV, "");
+  });
+
+  it("ships switched on", () => {
+    expect(ALERT_TRADE_OWNER_ONLY).toBe(true);
+    expect(alertTradeOwnerOnly(OWNER_ENV)).toBe(true);
+  });
+
+  it("while on, only the owner's own signed-in browser sees the feature", () => {
+    expect(canSeeAlertTrade(owner(), OWNER_ENV)).toBe(true);
+    // Never his API token or an agent signed in as him.
+    expect(canSeeAlertTrade(owner({ apiToken: true }), OWNER_ENV)).toBe(false);
+    expect(canSeeAlertTrade(owner({ agent: { id: "a" } }), OWNER_ENV)).toBe(false);
+    // Not another admin, not a member who may trade, not the $1 club.
+    expect(canSeeAlertTrade({ ...owner(), user: { id: "cccccccc-0662-4000-8000-00000000000c" } }, OWNER_ENV)).toBe(false);
+    for (const access of [LONGBOARD, INNER_CIRCLE, CLUB_ONLY]) expect(canSeeAlertTrade(member(access), OWNER_ENV)).toBe(false);
+    // With no owner configured, nobody.
+    expect(canSeeAlertTrade(owner(), { NODE_ENV: "production" })).toBe(false);
+  });
+
+  it("when set to false, everyone gets the existing rules", () => {
+    expect(alertTradeOwnerOnly(OWNER_ENV, false)).toBe(false);
+    for (const access of [ownerAccess, LONGBOARD, INNER_CIRCLE, CLUB_ONLY]) expect(canSeeAlertTrade(member(access), OWNER_ENV, false)).toBe(true);
+  });
+
+  it("no setting on the live site or a preview can open it: the test override is read only by a local test run", () => {
+    const open = { [ALERT_TRADE_TEST_OPEN_ENV]: "1" };
+    expect(alertTradeOwnerOnly({ ...open, NODE_ENV: "test" })).toBe(false);
+    expect(alertTradeOwnerOnly({ ...open, NODE_ENV: "development" })).toBe(false);
+    expect(alertTradeOwnerOnly({ ...open, NODE_ENV: "production" })).toBe(true);
+    expect(alertTradeOwnerOnly({ ...open, NODE_ENV: "development", VERCEL: "1" })).toBe(true);
+    expect(alertTradeOwnerOnly({ ...open, NODE_ENV: "test", VERCEL_ENV: "preview" })).toBe(true);
+    for (const value of ["", "0", "true", "yes"]) expect(alertTradeOwnerOnly({ [ALERT_TRADE_TEST_OPEN_ENV]: value, NODE_ENV: "test" }), value).toBe(true);
+    expect(canSeeAlertTrade(member(INNER_CIRCLE), { ...open, NODE_ENV: "production", VERCEL: "1", CHAT_OWNER_ACCOUNT_ID: USER })).toBe(false);
+  });
+
+  it("the route answers the owner, with prices", async () => {
+    expect(await call()).toEqual({ status: 200, body: { state: "trade" } });
+    const at = Date.now();
+    state.pick = { ticker: "CNAA", price: 2.5, at: "2026-12-23T12:45:00.000Z" };
+    state.polygon = { tickers: [{ ticker: "CNAA", lastTrade: { p: 2.61, t: (at - 1_000) * 1e6 }, lastQuote: { P: 2.63, p: 2.6, t: (at - 1_000) * 1e6 } }] };
+    expect((await call(`?message=${MESSAGE}`)).body).toMatchObject({ state: "trade", price: { ticker: "CNAA", alertPrice: 2.5, now: { buy: 2.63, short: 2.6 } } });
+  });
+
+  it("the route is not there for anyone else: 404, no upgrade line, no prices, nothing read", async () => {
+    const others: [string, unknown][] = [
+      ["a member who may trade", member(INNER_CIRCLE)],
+      ["a Longboard member", member(LONGBOARD)],
+      ["the $1 club", member(CLUB_ONLY)],
+      ["another admin", { ...owner(), user: { id: "cccccccc-0662-4000-8000-00000000000c", email: "admin@example.test", role: "user" } }],
+      ["the owner's API token", owner({ apiToken: true })],
+      ["an agent signed in as the owner", owner({ agent: { id: "a" } })],
+    ];
+    state.pick = { ticker: "CNAA", price: 2.5, at: "2026-12-23T12:45:00.000Z" };
+    for (const [who, auth] of others) {
+      state.auth = auth;
+      expect(await call(), who).toEqual({ status: 404, body: { error: "not_found" } });
+      expect(await call(`?message=${MESSAGE}`), who).toEqual({ status: 404, body: { error: "not_found" } });
+    }
+    expect([state.connectionReads, state.upgradeAsked, state.pickReads, state.polygonPaths]).toEqual([0, 0, [], []]);
+  });
+
+  it("is a release switch only: the order route and the desk's rules do not read it", () => {
+    const read = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
+    for (const path of ["app/api/trading-desk/tradezero/order/route.ts", "app/api/trading-desk/tradezero/order/[clientOrderId]/route.ts", "lib/tradingDeskAccess.ts", "lib/tradeZeroPlaceOrder.ts", "app/api/chat/trading-desk/route.ts"]) {
+      expect(read(path), path).not.toMatch(/tradingDeskAlertAccess|ALERT_TRADE_OWNER_ONLY|canSeeAlertTrade/);
+    }
+    // The card asks the route and shows nothing on its 404; it holds no rule of its own.
+    expect(read("components/chat/tradingDesk/AlertTradeButton.tsx")).not.toMatch(/OWNER_ONLY|isChatOwner/);
   });
 });
