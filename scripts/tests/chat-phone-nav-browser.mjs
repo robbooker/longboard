@@ -155,7 +155,7 @@ try{
  // A quick swipe is also a flick to the browser. Left to the browser, the flick started a fling (one
  // that scrolled nothing) and the next touch went to stopping that fling: a tap on the list after the
  // swipe back was a touchstart and a touchend on its target and no click at all. Measured here with
- // this swipe: no click for a tap 30 to 700 ms after the finger lifted, a click from 900 ms on; always
+ // this swipe: no click for a tap 90 to 700 ms after the finger lifted, a click from 900 ms on; always
  // a click after a slow swipe. That is where the tap on the Direct messages heading below went
  // ("its click went to: nothing", both tries of run 51534725291). The page now keeps the swipe's
  // moves from the browser, so no fling starts.
@@ -164,17 +164,23 @@ try{
  // a move reads as a finger that stopped), which is why this failed only now and then. So each touch
  // carries its time, 16 ms apart, and the swipe is a flick every time.
  // And kept true: a tap on the list's title, where it will stand once the list is in, sent as the
- // finger lifts, is a click.
+ // finger lifts, is a click on that title.
  const title=await page.$eval(nav,n=>{const list=n.getBoundingClientRect(),r=n.querySelector('h1').getBoundingClientRect();return {x:r.left-list.left+r.width/2,y:r.top+r.height/2};});
- await page.evaluate(()=>{const seen=window.phoneNavFlick={touches:[],clicked:null};addEventListener('touchstart',event=>{if(seen.clicked===null)seen.touches.push(String(event.target.outerHTML).slice(0,80));},{capture:true,passive:true});addEventListener('click',event=>{seen.clicked=String(event.target.outerHTML).slice(0,80);},{capture:true,once:true});});
+ await page.evaluate(n=>{const heading=document.querySelector(`${n} h1`),seen=window.phoneNavFlick={touches:[],clicked:null,lifted:null,gap:null,stop:new AbortController()},o={capture:true,passive:true,signal:seen.stop.signal};addEventListener('touchend',()=>{seen.lifted??=performance.now();},o);addEventListener('touchstart',event=>{if(seen.lifted!==null)seen.gap??=Math.round(performance.now()-seen.lifted);seen.touches.push(String(event.target.outerHTML).slice(0,80));},o);addEventListener('click',event=>{seen.clicked=event.target===heading||String(event.target.outerHTML).slice(0,80);},{capture:true,once:true,signal:seen.stop.signal});},nav);
  const cdp=await page.createCDPSession(),swipeAt=Date.now()/1000;
  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:6,y:420}],timestamp:swipeAt});
  for(let i=1;i<=8;i++){await pause(16);await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:6+30*i,y:422}],timestamp:swipeAt+.016*i});}
- await pause(16);await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[],timestamp:swipeAt+.016*9});
- await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[title]});
+ // The fling runs on the real clock (a tap held back 1500 ms clicked, whatever time it carried), so the
+ // finger comes down with the lift: both go to the browser together, not one after the other's answer,
+ // and a slow runner cannot put the touch past the fling (measured: 1 ms after the lift). It stays down
+ // until the list takes touches (it is inert until the page has gone back), then lifts: the click belongs
+ // to what is under the finger by then, the title. A finger held down 900 ms still clicked.
+ await pause(16);
+ await Promise.all([cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[],timestamp:swipeAt+.016*9}),cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[title]})]);
+ await page.waitForFunction(n=>!document.querySelector(n).inert,{},nav);
  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();
- const flick=await page.evaluate(async()=>{for(let i=0;window.phoneNavFlick.clicked===null&&i<120;i++)await new Promise(requestAnimationFrame);return window.phoneNavFlick;});
- assert.ok(flick.clicked,`a tap as the finger lifts from a quick swipe back made no click; the touches came down on: ${flick.touches.join(' then ')}`);
+ const flick=await page.evaluate(async()=>{const seen=window.phoneNavFlick;for(let i=0;seen.clicked===null&&i<120;i++)await new Promise(requestAnimationFrame);seen.stop.abort();return {touches:seen.touches,clicked:seen.clicked,gap:seen.gap};});
+ assert.equal(flick.clicked,true,`a tap on the list's title ${flick.gap} ms after the finger lifts from a quick swipe back must click the title; its click went to: ${flick.clicked??'nothing (no click at all)'}; the touches came down on: ${flick.touches.join(' then ')}`);
  await listShows();
 
  // 8. A DM from the list: same header and back.
