@@ -6,7 +6,10 @@
 //  - inside the room the line under the title is the description, exactly
 //    "Chat Improvements… Real time updates as they go live.", "Admin posts only" is gone from the
 //    header, and the description shows once (no separate line above the messages);
-//  - a member still can't post: no message box, the read-only footer, and the API refuses.
+//  - a member still can't post: no message box, the read-only footer, and the API refuses;
+//  - the list does not move under a member's finger (desktop 1440 and phone 390): the Calendar of
+//    Events row and the Pages group are in the list as it is first drawn, and no row changes place
+//    when the browser's own page-list read (GET /api/chat/pages) answers.
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import {signIn} from './browser-login.mjs';
@@ -61,6 +64,54 @@ async function checkList(p,view,pinned){
  assert(label.includes(NAME),`${view}: named ${NAME} in the list (${label})`);
 }
 
+// Every visible row and heading of the room list with where its top is, in order.
+const listTops=p=>p.evaluate(()=>{
+ const nav=[...document.querySelectorAll('#chat-room-navigation')].find(e=>e.checkVisibility());
+ if(!nav)return [];
+ return [...nav.querySelectorAll('div[data-sidebar-group], a, button')].filter(e=>e.checkVisibility()&&!e.closest('section[aria-label="Pinned conversations"]'))
+  .map(e=>[(e.matches('div[data-sidebar-group]')?'heading:'+e.dataset.sidebarGroup:e.tagName.toLowerCase()+':'+(e.getAttribute('href')??e.getAttribute('aria-label')??e.textContent.trim())),Math.round(e.getBoundingClientRect().top*10)/10]);
+});
+// The list as first drawn, with the browser's page-list read held back, against the list after that read has
+// answered: the same rows at the same heights. The rows that used to arrive with the read (Calendar of Events,
+// the Pages group) pushed every row below them down by a row, and a tap in that moment hit the wrong row.
+async function checkListKeepsStill(context,view,size){
+ const p=await context.newPage();p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(60000);
+ try{
+  await p.setViewport(size);await p.setRequestInterception(true);
+  // In development React mounts twice, and the first mount's read is aborted: it may or may not reach the network.
+  // So the count that matters is the reads that were answered: none before the release, exactly one after it.
+  const isRead=r=>r.method()==='GET'&&new URL(r.url()).pathname==='/api/chat/pages';
+  const held=[],answers=[];let hold=true;
+  p.on('request',r=>{if(hold&&isRead(r))held.push(r);else r.continue().catch(()=>{});});
+  p.on('response',r=>{if(isRead(r.request()))answers.push(r.status());});
+  if(size.isMobile){
+   await p.goto(`${base}/chat`);await visible(p,'button[aria-label="Back to all chats"],'+navLink);
+   const back=await p.$('button[aria-label="Back to all chats"]');if(back&&await back.evaluate(e=>e.checkVisibility()))await back.click();
+  }else await p.goto(`${base}/chat?room=social`);
+  await visible(p,navLink);
+  // The browser has asked for the page list and has no answer yet: this is the list of the first paint.
+  const asked=Date.now();while(!held.length){assert(Date.now()-asked<60000,`${view}: the browser asks for the page list`);await pause(50);}
+  // Anything else that settles late (unread counts, the DM list) has settled before the first reading.
+  let first=await listTops(p);
+  for(let same=0,until=Date.now()+30000;same<4;){assert(Date.now()<until,`${view}: the list settles with the page-list read held back`);await pause(250);const now=await listTops(p);same=JSON.stringify(now)===JSON.stringify(first)?same+1:0;first=now;}
+  assert.deepEqual(answers,[],`${view}: no page-list read has been answered yet (${held.length} asked)`);
+  const names=first.map(([name])=>name);
+  const calendar=await p.evaluate(()=>{const nav=[...document.querySelectorAll('#chat-room-navigation')].find(e=>e.checkVisibility());return [...nav.querySelectorAll('a')].some(a=>a.checkVisibility()&&a.textContent.trim()==='Calendar of Events');});
+  assert(calendar,`${view}: Calendar of Events is in the list before the page-list read answers: ${names.join(' | ')}`);
+  assert(names.includes('heading:pages'),`${view}: the Pages group is in the list before the page-list read answers: ${names.join(' | ')}`);
+  const pagesAt=names.indexOf('heading:pages'),below=first.slice(pagesAt+1).find(([name])=>name.startsWith('heading:')||name.startsWith('a:/chat?room='));
+  const answered=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/chat/pages'&&r.request().method()==='GET');
+  hold=false;for(const r of held)await r.continue().catch(()=>{}); // an aborted read cannot be continued, and is not answered
+  assert.equal((await answered).status(),200,`${view}: the page-list read answers`);
+  await pause(1000);
+  assert.deepEqual(answers,[200],`${view}: exactly one page-list read was answered (${held.length} asked)`);
+  const after=await listTops(p);
+  if(below)assert.deepEqual(after.find(([name])=>name===below[0]),below,`${view}: the first row below Pages (${below[0]}) stays where it was when the page-list read answers`);
+  assert.deepEqual(after,first,`${view}: no row of the list moves, comes or goes when the page-list read answers`);
+  console.log(`  ${view}: ${first.length} rows, none moved when the page-list read answered${below?`; first below Pages: ${below[0]} at ${below[1]}`:''}`);
+ }finally{await p.close();}
+}
+
 try{
  console.log('Browser',await browser.version());
  const member=await (await browser.createBrowserContext()).newPage();member.on('pageerror',e=>errors.push(e.message));member.setDefaultTimeout(60000);
@@ -82,6 +133,10 @@ try{
  assert(withNews.includes(NAME),'pinned under its new name: '+withNews.join(','));
  await checkList(member,'desktop',withNews);
  for(const room of ['social','gainers','whats-new'])await pin(member,'unpin',room);
+
+ // 1b. The list keeps still while it loads (nothing pinned, so the top of the list is the rows themselves).
+ await checkListKeepsStill(member.browserContext(),'desktop-1440',{width:1440,height:900,isMobile:false,hasTouch:false});
+ await checkListKeepsStill(member.browserContext(),'phone-390',phone);
 
  // 2. The quick switcher (Ctrl+K) lists it by name.
  await member.goto(`${base}/chat?room=social`);await visible(member,'textarea[aria-label="Message Social"]');await pause(500);
@@ -113,5 +168,5 @@ try{
  assert.equal(post.status,403,'member cannot post');
  assert.match(post.data?.error??'',/What's New\?/,'the refusal names the room');
  assert.deepEqual(errors,[]);
- console.log("PASS What's New? desktop 1280 + phone 390: below pins and above Rooms (top when nothing is pinned), named What's New? in list, pins, quick switcher and header, exact description under the title shown once, no Admin posts only, members still can't post.");
+ console.log("PASS What's New? desktop 1280 + phone 390: below pins and above Rooms (top when nothing is pinned), named What's New? in list, pins, quick switcher and header, exact description under the title shown once, no Admin posts only, members still can't post; desktop 1440 + phone 390: Calendar of Events and Pages are in the first paint and no row moves when the page-list read answers.");
 }finally{await browser.close();}
