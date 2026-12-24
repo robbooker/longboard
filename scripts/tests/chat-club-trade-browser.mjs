@@ -409,16 +409,31 @@ try {
     assert.match(await text(page, '[data-alert-ticket-account-note]'), /^Too many requests/, 'the failed account read is said beside the status');
     assert.equal(await state(page), 'unconfirmed', 'and does not replace it');
     assert.equal(await text(page, '[data-alert-ticket-account-type]'), 'Paper');
-    refuseAccount = false;
-    assert.equal(await inTicket(page, (el) => !!el.querySelector('[data-alert-ticket-place], [data-alert-ticket-review-btn], [data-alert-ticket-new]')), false, 'no way to send again from the ticket');
+    assert.equal(await inTicket(page, (el) => !!el.querySelector('[data-alert-ticket-place], [data-alert-ticket-review-btn]')), false, 'no Place or Review button on an unknown result');
     assert.equal(await inTicket(page, (el) => el.querySelector('[data-alert-ticket-desk-link]').getAttribute('href')), '/chat?page=trading-desk');
     await shot(page, 't662-8-unconfirmed-desktop.png');
+    // With no word from the server on whether it holds an order, the ticket does not guess: "Place
+    // another order" is there, and it is the server that refuses (an earlier order is unconfirmed).
+    assert.equal(await text(page, '[data-alert-ticket-new]'), 'Place another order');
+    await click(page, '[data-alert-ticket-new]');
+    await waitState(page, 'form');
+    await click(page, '[data-alert-ticket-side="buy"]');
+    await type(page, '[data-alert-ticket-shares]', '10');
+    await click(page, '[data-alert-ticket-price="alert"]');
+    await click(page, '[data-alert-ticket-review-btn]');
+    await waitState(page, 'review');
+    await click(page, '[data-alert-ticket-place]');
+    await page.waitForFunction((sel) => !![...document.querySelectorAll(sel)].find((e) => e.checkVisibility())?.querySelector('[data-alert-ticket-error]'), {}, TICKET);
+    assert.equal(await text(page, '[data-alert-ticket-error]'), 'An earlier order has not been confirmed yet. Check the Trading Desk.', 'the server refused, and the ticket says why');
+    assert.equal(placed().length, 6, 'the refused order never reached TradeZero');
+    refuseAccount = false;
     await sleep(12000);
     assert.equal(placed().length, 6, 'waiting sends nothing more: no retry');
     // After a reload the server still holds it, and the order route refuses another order.
     await openRoom(page);
     await openTicket(page);
     assert.equal(await state(page), 'unconfirmed', 'still unconfirmed after a reload');
+    assert.equal(await inTicket(page, (el) => !!el.querySelector('[data-alert-ticket-place], [data-alert-ticket-review-btn], [data-alert-ticket-new]')), false, 'the server says it holds the order: no way to send again from the ticket');
     const again = await page.evaluate(async () => {
       const desk = await (await fetch('/api/chat/trading-desk', { cache: 'no-store' })).json();
       const r = await fetch('/api/trading-desk/tradezero/order', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accountId: desk.tradezero.accountId, generation: desk.tradezero.generation, order: { securityType: 'Stock', symbol: 'CNAA', side: 'Buy', openClose: 'Open', orderType: 'Limit', orderQuantity: 10, timeInForce: 'Day', limitPrice: 2.5, route: 'PAPER' } }) });

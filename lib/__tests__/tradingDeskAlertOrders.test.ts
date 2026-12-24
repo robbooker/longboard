@@ -192,4 +192,129 @@ describe("#662 the one send, kept outside the ticket", () => {
     expect((await place("rb-1"))?.outcome.kind).toBe("status");
     expect(alertOrdersFor(readAlertOrders(), ALERT, "TZP-1")).toHaveLength(1);
   });
+
+  it("a reload breaking the request off is not an answer: the order stays 'sending'; a cancelled leave prompt does not stick", async () => {
+    vi.useFakeTimers();
+    try {
+      const handlers = new Map<string, () => void>();
+      vi.stubGlobal("window", { localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, value) }, addEventListener: (name: string, handler: () => void) => void handlers.set(name, handler) });
+      vi.resetModules();
+      const page = await import("@/lib/tradingDeskAlertOrders");
+      expect([...handlers.keys()].sort()).toEqual(["beforeunload", "keydown", "pagehide", "pageshow", "pointerdown"]);
+      const send = (id: string) => page.placeAlertOrder({ messageId: ALERT, symbol: "CNAA", summary: "Buy 100 CNAA", review: review(id) });
+      const phase = (id: string) => onDevice().find((item) => item.clientOrderId === id)?.phase;
+      answer = async (): Promise<Response> => {
+        throw new TypeError("Failed to fetch");
+      };
+      // The page is going: the broken request leaves the order as it was, for the next page to look up.
+      handlers.get("beforeunload")!();
+      await send("rb-1");
+      expect(phase("rb-1")).toBe("sending");
+      expect(page.isAlertOrderInFlight("rb-1")).toBe(false);
+      // The leave prompt was cancelled and the page stayed. Each of these takes the mark back, so a
+      // request that fails afterwards is an unknown result again: a few seconds passing,
+      vi.advanceTimersByTime(page.ALERT_LEAVING_RESET_MS);
+      await send("rb-2");
+      expect(phase("rb-2")).toBe("unknown");
+      // the member's next click or key,
+      for (const [index, event] of ["pointerdown", "keydown", "pageshow"].entries()) {
+        handlers.get("beforeunload")!();
+        handlers.get(event)!();
+        await send(`rb-stay-${index}`);
+        expect(phase(`rb-stay-${index}`), event).toBe("unknown");
+      }
+      // and the page coming back from the back/forward cache after it was hidden.
+      handlers.get("pagehide")!();
+      await send("rb-3");
+      expect(phase("rb-3")).toBe("sending");
+      handlers.get("pageshow")!();
+      await send("rb-4");
+      expect(phase("rb-4")).toBe("unknown");
+      expect(sends).toHaveLength(7);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("#662 two tabs on one device", () => {
+  type Tab = typeof import("@/lib/tradingDeskAlertOrders");
+  const openTab = async (): Promise<Tab> => {
+    vi.resetModules();
+    return import("@/lib/tradingDeskAlertOrders");
+  };
+  const send = (tab: Tab, id: string, messageId = ALERT) => tab.placeAlertOrder({ messageId, symbol: "CNAA", summary: `Buy 100 CNAA (${id})`, review: review(id) });
+
+  it("interleaved writers keep each other's orders", async () => {
+    const a = await openTab(), b = await openTab();
+    // Both tabs have read the (empty) list before either writes.
+    expect(a.readAlertOrders()).toEqual([]);
+    expect(b.readAlertOrders()).toEqual([]);
+    let releaseA!: (response: Response) => void;
+    answer = () => new Promise<Response>((resolve) => (releaseA = resolve));
+    const first = send(a, "rb-a");
+    // Tab B places from another alert while A's request is on its way, and gets its answer first.
+    answer = async () => accepted("rb-b");
+    await send(b, "rb-b", OTHER_ALERT);
+    expect(onDevice().map((item) => [item.clientOrderId, item.phase]).sort()).toEqual([["rb-a", "sending"], ["rb-b", "status"]]);
+    releaseA(accepted("rb-a"));
+    await first;
+    expect(onDevice().map((item) => [item.clientOrderId, item.phase]).sort()).toEqual([["rb-a", "status"], ["rb-b", "status"]]);
+    // A status noted in one tab does not wipe what the other wrote since.
+    answer = async () => accepted("rb-b2");
+    await send(b, "rb-b2", OTHER_ALERT);
+    a.noteAlertOrderStatus("rb-a", view("Filled"));
+    expect(onDevice().map((item) => [item.clientOrderId, item.status?.state]).sort()).toEqual([["rb-a", "filled"], ["rb-b", "accepted"], ["rb-b2", "accepted"]]);
+    expect(sends).toHaveLength(3);
+  });
+
+  it("a stale tab never turns a status TradeZero confirmed back into 'unknown' or 'sending'", async () => {
+    // An order whose request left an earlier page: both tabs load it as "sending".
+    stored.set(ALERT_ORDERS_STORAGE_KEY, JSON.stringify([record({ clientOrderId: "rb-1", phase: "sending" })]));
+    const a = await openTab(), b = await openTab();
+    expect(a.readAlertOrders()[0].phase).toBe("sending");
+    expect(b.readAlertOrders()[0].phase).toBe("sending");
+    // Tab A's look-up finds it at TradeZero. Tab B's (older) look-up did not.
+    a.noteAlertOrderStatus("rb-1", view("New"));
+    b.noteAlertOrderUnknown("rb-1");
+    expect(onDevice()).toMatchObject([{ clientOrderId: "rb-1", phase: "status", status: { state: "accepted" } }]);
+    expect(b.readAlertOrders()).toMatchObject([{ phase: "status" }]);
+    // The other way round: unknown first, then the status. The status stands.
+    stored.set(ALERT_ORDERS_STORAGE_KEY, JSON.stringify([record({ clientOrderId: "rb-2", phase: "sending" })]));
+    const c = await openTab(), d = await openTab();
+    c.readAlertOrders();
+    d.readAlertOrders();
+    c.noteAlertOrderUnknown("rb-2");
+    d.noteAlertOrderStatus("rb-2", view("Filled"));
+    c.noteAlertOrderUnknown("rb-2");
+    expect(onDevice()).toMatchObject([{ clientOrderId: "rb-2", phase: "status", status: { state: "filled" } }]);
+  });
+
+  it("a placing tab's unknown result does not overwrite the answer another tab already read from TradeZero", async () => {
+    const a = await openTab(), b = await openTab();
+    let fail!: (reason: Error) => void;
+    answer = () => new Promise<Response>((_resolve, reject) => (fail = reject));
+    const pending = send(a, "rb-1");
+    // Tab B sees the order as left behind, looks it up and TradeZero has it.
+    b.noteAlertOrderStatus("rb-1", view("New"));
+    fail(new TypeError("connection dropped"));
+    expect((await pending)?.outcome.kind).toBe("unconfirmed");
+    expect(onDevice()).toMatchObject([{ clientOrderId: "rb-1", phase: "status", status: { state: "accepted" } }]);
+    expect(sends).toHaveLength(1);
+  });
+
+  it("an order one tab dropped because it was not sent does not come back from another tab's copy", async () => {
+    const a = await openTab(), b = await openTab();
+    let release!: (response: Response) => void;
+    answer = () => new Promise<Response>((resolve) => (release = resolve));
+    const pending = send(a, "rb-1");
+    expect(b.readAlertOrders()).toMatchObject([{ clientOrderId: "rb-1", phase: "sending" }]);
+    release(new Response(JSON.stringify({ error: "invalid_limit_price", message: "Limit price must be above 0." }), { status: 400 }));
+    await pending;
+    expect(onDevice()).toEqual([]);
+    // Tab B still holds its old copy; its next write must not bring the order back.
+    answer = async () => accepted("rb-2");
+    await send(b, "rb-2", OTHER_ALERT);
+    expect(onDevice().map((item) => item.clientOrderId)).toEqual(["rb-2"]);
+  });
 });

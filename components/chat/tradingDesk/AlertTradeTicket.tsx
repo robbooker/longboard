@@ -126,8 +126,6 @@ export default function AlertTradeTicket({ messageId, symbol, alertPrice, alertA
   const [movedOnFrom, setMovedOnFrom] = useState<string | null>(null);
   /** An order the server is holding as unconfirmed, as this ticket last heard (until the account is read again). */
   const [earlierHold, setEarlierHold] = useState<{ id: string | null } | null>(null);
-  /** The order TradeZero last answered "not found" for. */
-  const [notFoundId, setNotFoundId] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   /** Bumped to look a just-placed order up again (a read) while its request may still be on its way. */
   const [orphanTick, setOrphanTick] = useState(0);
@@ -283,7 +281,10 @@ export default function AlertTradeTicket({ messageId, symbol, alertPrice, alertA
 
   // An order the server is holding as unconfirmed (from this alert, the desk or another tab). The
   // server refuses new orders while it holds one; the ticket says which case it is.
-  const hold: { id: string | null } | null = ready?.unconfirmed ? { id: ready.unconfirmed.id ?? null } : earlierHold;
+  // What counts is the server's own word: its last account read, or (until the next read) what it
+  // answered to this ticket's own order. If that next read fails there is no word from the server,
+  // and the ticket does not guess: the form is offered and the server refuses if it still holds one.
+  const hold: { id: string | null } | null = ready?.unconfirmed ? { id: ready.unconfirmed.id ?? null } : accountNote === null ? earlierHold : null;
   const holdRef = useRef(hold);
   holdRef.current = hold;
   const holdIsRecord = hold !== null && recordId !== null && hold.id === recordId;
@@ -329,7 +330,6 @@ export default function AlertTradeTicket({ messageId, symbol, alertPrice, alertA
     setSubmitting(true);
     setFormError(null);
     setCheckNote(null);
-    setMovedOnFrom(null);
     lookedUp.current.add(review.order.clientOrderId);
     const result = await placeAlertOrder({ messageId, symbol, summary: formatOrderReviewSentence(review.order, review.env, review.accountId), review });
     submittingRef.current = false;
@@ -351,6 +351,7 @@ export default function AlertTradeTicket({ messageId, symbol, alertPrice, alertA
     // Nothing was sent. This ticket is showing, so it says why itself.
     takeAlertNotSent(messageId);
     if (outcome.kind === "earlier_unconfirmed") {
+      setFormError(outcome.message);
       setEarlierHold({ id: outcome.earlierOrderId });
       setAccountTick((n) => n + 1);
       return;
@@ -386,12 +387,11 @@ export default function AlertTradeTicket({ messageId, symbol, alertPrice, alertA
         const status = alertLookupStatus(response.status, body);
         if (status) {
           setCheckNote(null);
-          setNotFoundId((was) => (was === clientOrderId ? null : was));
           if (readAlertOrders().some((item) => item.clientOrderId === clientOrderId)) noteAlertOrderStatus(clientOrderId, status);
           // An earlier order from somewhere else (the desk, another alert): say what TradeZero reports.
           else setCheckNote(`Earlier order ${clientOrderId}: ${status.headline}`);
           // The server has recorded the answer and stops holding the order: read the account again.
-          if (holdRef.current) {
+          if (holdRef.current && !manual) {
             setEarlierHold(null);
             setAccountTick((n) => n + 1);
           }
@@ -399,7 +399,6 @@ export default function AlertTradeTicket({ messageId, symbol, alertPrice, alertA
         }
         const notFound = response.status === 404 && body?.found === false;
         if (lookAgain()) return;
-        if (notFound) setNotFoundId(clientOrderId);
         if (orphan) noteAlertOrderUnknown(clientOrderId);
         if (manual || orphan) {
           setCheckNote(
@@ -416,7 +415,11 @@ export default function AlertTradeTicket({ messageId, symbol, alertPrice, alertA
         if (manual || orphan) setCheckNote(CHECK_FAILED_NOTE);
       } finally {
         checkingIds.current.delete(clientOrderId);
-        if (manual) setChecking(false);
+        if (manual) {
+          setChecking(false);
+          // Whatever the look-up said, ask the server again whether it is still holding an order.
+          setAccountTick((n) => n + 1);
+        }
       }
     },
     [accountId, generation],
@@ -539,8 +542,8 @@ export default function AlertTradeTicket({ messageId, symbol, alertPrice, alertA
           <div className={styles.actions}>
             {deskLink}
             {checkButton(record.clientOrderId)}
-            {/* Offered once TradeZero has answered that it has no such order and the server holds none. */}
-            {ready && hold === null && notFoundId === record.clientOrderId && anotherButton}
+            {/* Hidden only while the server says it is holding an unconfirmed order (it would refuse). */}
+            {ready && hold === null && anotherButton}
           </div>
         </div>
       )}

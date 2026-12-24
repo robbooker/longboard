@@ -118,10 +118,20 @@ const listeners = new Set<() => void>();
 // A reload or a move to another page breaks the request off in this page (the server still finishes
 // it). That is not an answer: the order stays "sending" on the device, and the next page looks it up.
 let leaving = false;
+// The browser breaks the request off before "pagehide", so "beforeunload" has to set this. But a
+// leave prompt can be cancelled, and then the page stays: the mark is taken back after a few
+// seconds, on the member's next click or key, and on "pageshow". It never sticks on a page in use.
+export const ALERT_LEAVING_RESET_MS = 3000;
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-  window.addEventListener("beforeunload", () => void (leaving = true));
+  const stay = () => void (leaving = false);
+  window.addEventListener("beforeunload", () => {
+    leaving = true;
+    setTimeout(stay, ALERT_LEAVING_RESET_MS);
+  });
   window.addEventListener("pagehide", () => void (leaving = true));
-  window.addEventListener("pageshow", () => void (leaving = false));
+  window.addEventListener("pageshow", stay);
+  window.addEventListener("pointerdown", stay, true);
+  window.addEventListener("keydown", stay, true);
 }
 
 function storage(): Storage | null {
@@ -132,17 +142,39 @@ function storage(): Storage | null {
   }
 }
 
+/**
+ * Whether this page's copy of an order replaces the device's. Another tab may have written since
+ * this page last read, so the device's copy wins unless this page knows more:
+ *  - a status TradeZero confirmed is never replaced by "unknown" or "sending";
+ *  - an order the device no longer lists comes back only if this page placed it (it is not yet
+ *    written, or storage failed), never one another tab dropped because it was not sent.
+ */
+function minePrevails(mine: AlertOrderRecord, theirs: AlertOrderRecord | undefined): boolean {
+  if (!theirs) return sessionIds.has(mine.clientOrderId);
+  if (theirs.phase === "status") return false;
+  if (mine.phase === "status" || inFlight.has(mine.clientOrderId)) return true;
+  return mine.phase === "unknown" && theirs.phase === "sending";
+}
+
 function load(force = false) {
   if (loaded && !force) return;
   loaded = true;
   const stored = parseAlertOrderRecords(storage()?.getItem(ALERT_ORDERS_STORAGE_KEY));
-  // Another tab may have written since: take the stored list, but never lose what this page knows.
   let merged = stored;
   for (const mine of records) {
-    const theirs = stored.find((item) => item.clientOrderId === mine.clientOrderId);
-    if (!theirs || inFlight.has(mine.clientOrderId) || (theirs.phase !== "status" && mine.phase === "status")) merged = rememberAlertOrder(merged, mine);
+    if (minePrevails(mine, stored.find((item) => item.clientOrderId === mine.clientOrderId))) merged = rememberAlertOrder(merged, mine);
   }
   records = merged;
+}
+
+/**
+ * Every write: read the device's list again (another tab may have written), merge order by order,
+ * make the one change, then save. A write never carries this tab's older view of other orders.
+ */
+function write(change: (list: AlertOrderRecord[]) => AlertOrderRecord[]) {
+  load(true);
+  records = change(records);
+  save();
 }
 
 function save() {
@@ -185,20 +217,20 @@ export const isAlertOrderInFlight = (clientOrderId: string): boolean => inFlight
 
 /** Records what TradeZero says about a remembered order (from a status look-up). */
 export function noteAlertOrderStatus(clientOrderId: string, status: AlertOrderStatusView) {
-  load();
-  const current = records.find((item) => item.clientOrderId === clientOrderId);
-  if (!current) return;
-  records = rememberAlertOrder(records, { ...current, phase: "status", status });
-  save();
+  write((list) => {
+    const current = list.find((item) => item.clientOrderId === clientOrderId);
+    return current ? rememberAlertOrder(list, { ...current, phase: "status", status }) : list;
+  });
 }
 
 /** An order whose request left this page but whose answer never came back to it. */
 export function noteAlertOrderUnknown(clientOrderId: string) {
-  load();
-  const current = records.find((item) => item.clientOrderId === clientOrderId);
-  if (!current || current.phase !== "sending" || inFlight.has(clientOrderId)) return;
-  records = rememberAlertOrder(records, { ...current, phase: "unknown" });
-  save();
+  if (inFlight.has(clientOrderId)) return;
+  write((list) => {
+    // Read again first: another tab may have recorded TradeZero's answer, which is never undone.
+    const current = list.find((item) => item.clientOrderId === clientOrderId);
+    return current && current.phase === "sending" ? rememberAlertOrder(list, { ...current, phase: "unknown" }) : list;
+  });
 }
 
 /** The reason the last order from this alert was not sent, if it came back with no ticket showing. Read once. */
@@ -217,7 +249,7 @@ export type AlertPlaceResult = { classified: PlaceOrderClassification; outcome: 
  * recorded as "unknown" and left for the member and the Trading Desk.
  */
 export async function placeAlertOrder(input: { messageId: string; symbol: string; summary: string; review: OrderReviewSnapshot }): Promise<AlertPlaceResult | null> {
-  load();
+  load(true);
   const { messageId, review } = input;
   const clientOrderId = review.order.clientOrderId;
   if (!clientOrderId || inFlight.has(clientOrderId)) return null;
@@ -229,8 +261,7 @@ export async function placeAlertOrder(input: { messageId: string; symbol: string
   notSent.delete(messageId);
   const record: AlertOrderRecord = { messageId, accountId: review.accountId, clientOrderId, symbol: input.symbol, summary: input.summary, phase: "sending", status: null, placedAtMs: Date.now() };
   // Written before the request leaves, so a reload in the middle still knows this order's id.
-  records = rememberAlertOrder(records, record);
-  save();
+  write((list) => rememberAlertOrder(list, record));
 
   let classified: PlaceOrderClassification;
   let body: unknown = null;
@@ -256,19 +287,18 @@ export async function placeAlertOrder(input: { messageId: string; symbol: string
     listeners.forEach((tell) => tell());
     return { classified, outcome };
   }
-  load(true);
   if (outcome.kind === "status") {
-    records = rememberAlertOrder(forgetAlertOrder(records, clientOrderId), { ...record, clientOrderId: outcome.clientOrderId, phase: "status", status: outcome.status });
     sessionIds.add(outcome.clientOrderId);
+    write((list) => rememberAlertOrder(forgetAlertOrder(list, clientOrderId), { ...record, clientOrderId: outcome.clientOrderId, phase: "status", status: outcome.status }));
   } else if (outcome.kind === "unconfirmed") {
-    records = rememberAlertOrder(records, { ...record, phase: "unknown" });
+    // Unless another tab has already recorded TradeZero's answer for it.
+    write((list) => (list.some((item) => item.clientOrderId === clientOrderId && item.phase === "status") ? list : rememberAlertOrder(list, { ...record, phase: "unknown" })));
   } else {
     // The server refused before anything was sent: there is no order to remember.
-    records = forgetAlertOrder(records, clientOrderId);
     sessionIds.delete(clientOrderId);
     notSent.set(messageId, outcome.message);
+    write((list) => forgetAlertOrder(list, clientOrderId));
   }
-  save();
   return { classified, outcome };
 }
 
