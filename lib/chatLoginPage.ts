@@ -9,9 +9,18 @@ import { CHAT_APPS, isPageApp } from "@/lib/chatApps";
 /** Built-in pages every signed-in member's chat knows by name (components/chat/hooks/useChatPages.ts). */
 const BUILT_IN_LOGIN_PAGES: readonly string[] = ["faq", "gainers-table", "news-feed"];
 
+/**
+ * The games library is a page of its own (/chat/games), not a page inside the chat. Its name still
+ * rides through the sign-in, so a signed-out visitor comes back to it: /chat?page=games sends a
+ * signed-in member on to /chat/games (app/chat/page.tsx).
+ */
+export const GAMES_LOGIN_PAGE = "games";
+export const GAMES_PATH = "/chat/games";
+
 /** Every ?page= name the sign-in may carry. */
 export const CHAT_LOGIN_PAGES: readonly string[] = [
   ...BUILT_IN_LOGIN_PAGES,
+  GAMES_LOGIN_PAGE,
   ...CHAT_APPS.filter((app) => !isPageApp(app)).map((app) => app.id),
 ];
 

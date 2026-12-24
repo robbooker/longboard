@@ -1,0 +1,201 @@
+/* Games: the frame around every Games page and the library of cards. Scoped to these pages; every
+   colour is one of the chat look's own tokens (set on the page by data-theme / data-palette), so the
+   pages follow whatever look the member chose. The piece and checker colours are the games' own and
+   are defined here, under the shell, not globally. */
+
+.shell.shell {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  /* The games' own colours: mid tones that read on a dark page and on a light one. */
+  --game-a: #e8735a;
+  --game-b: #2bb3a3;
+  --game-c: #d9a521;
+  --game-d: #8f6be0;
+  --game-e: #6fae3a;
+  --game-f: #3d8fd9;
+  --game-g: #d65c9c;
+  --game-light: #f3ead8;
+  --game-light-edge: #9a875a;
+  --game-dark: #2a2e39;
+  --game-dark-edge: #9aa1ad;
+}
+
+.inner {
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 0 22px 32px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.backNav {
+  padding: 14px 0 0;
+}
+
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--chat-muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.backLink::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-right: 8px;
+  border-left: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.backLink:hover {
+  color: var(--chat-palm);
+  text-decoration: underline;
+}
+
+.backLink:focus-visible,
+.card:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.title {
+  margin: 6px 0 0;
+  font-size: 26px;
+  line-height: 1.2;
+  font-weight: 700;
+  color: var(--chat-text);
+  letter-spacing: 0;
+}
+
+.lede {
+  margin: 6px 0 0;
+  color: var(--chat-muted);
+  font-size: 15px;
+}
+
+.grid {
+  list-style: none;
+  margin: 20px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 16px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border: 1px solid var(--chat-line);
+  border-radius: 12px;
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  text-decoration: none;
+  overflow: hidden;
+  transition: border-color 120ms ease, transform 120ms ease;
+}
+
+.card:hover {
+  border-color: var(--chat-palm);
+  transform: translateY(-2px);
+}
+
+.art {
+  display: block;
+  padding: 14px 14px 10px;
+  background: var(--chat-panel-raised);
+  border-bottom: 1px solid var(--chat-line);
+}
+
+.art svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 150px;
+}
+
+.cardText {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px 14px;
+}
+
+.cardText strong {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.cardText span {
+  color: var(--chat-muted);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+/* The card drawings. */
+.artPaper { fill: var(--chat-panel); stroke: var(--chat-line); stroke-width: 1; }
+.artInk { fill: var(--chat-text); }
+.artAccent { fill: var(--chat-palm-soft); stroke: var(--chat-palm); stroke-width: 1.5; }
+.artStroke { fill: none; stroke: var(--chat-palm); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.artWell { fill: var(--chat-panel); stroke: var(--chat-line); stroke-width: 1; }
+.artA { fill: var(--game-a); }
+.artB { fill: var(--game-b); }
+.artC { fill: var(--game-c); }
+.artD { fill: var(--game-d); }
+.artE { fill: var(--game-f); }
+.artPointA { fill: var(--chat-palm-soft); stroke: var(--chat-line); stroke-width: 0.6; }
+.artPointB { fill: var(--chat-line); }
+.artCheckerLight { fill: var(--game-light); stroke: var(--game-light-edge); stroke-width: 1.5; }
+.artCheckerDark { fill: var(--game-dark); stroke: var(--game-dark-edge); stroke-width: 1.5; }
+.artDie { fill: var(--game-light); stroke: var(--game-light-edge); stroke-width: 1; }
+.artPip { fill: var(--game-dark); }
+
+@media (max-width: 640px) {
+  .inner {
+    padding: 0 12px 24px;
+  }
+  .backNav {
+    padding-top: 10px;
+  }
+  .title {
+    font-size: 22px;
+  }
+  .grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .card {
+    flex-direction: row;
+    align-items: stretch;
+  }
+  .art {
+    flex: 0 0 128px;
+    padding: 10px;
+    border-bottom: 0;
+    border-right: 1px solid var(--chat-line);
+    display: flex;
+    align-items: center;
+  }
+  .cardText {
+    justify-content: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
+  .card:hover {
+    transform: none;
+  }
+}

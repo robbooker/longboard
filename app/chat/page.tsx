@@ -10,7 +10,7 @@ import { stageVideoConfig } from "@/lib/chatStageVideo";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
 import { chatAppsFor } from "@/lib/chatApps.server";
 import { canSeeUpgradeRow } from "@/lib/members/upgrade";
-import { chatLoginPageQuery } from "@/lib/chatLoginPage";
+import { chatLoginPageQuery, GAMES_LOGIN_PAGE, GAMES_PATH } from "@/lib/chatLoginPage";
 export const dynamic = "force-dynamic";
 import { CHAT_ROOMS, parseChatRoom } from "@/lib/publicChat";
 import type { Metadata } from "next";
@@ -63,6 +63,8 @@ export default async function ChatPage({
       </main>
     );
   }
+  // Games is a page of its own; its name only rides through the sign-in (lib/chatLoginPage.ts).
+  if (params.page === GAMES_LOGIN_PAGE) redirect(GAMES_PATH);
   const rooms = allowedChatRooms(auth.access);
   // #441: a page's link (/chat?page=<name>) keeps its page when the member's first room is another one.
   const page =

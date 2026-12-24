@@ -3,6 +3,7 @@
 //
 // Adding an app:
 //   1. add it to CHAT_APPS below (its sidebar row and its /chat?page=<page> link);
+//      a game goes in lib/games/registry.ts instead (one entry there, nothing here);
 //   2. say who may use it in APP_ACCESS (lib/chatApps.server.ts), the only place that decides it;
 //   3. draw it in the chat (PublicChat, by its page id) and on a pane (APP_COMPONENTS in
 //      components/chat/cards/cardComponents.tsx; TypeScript fails until it has one).
@@ -43,10 +44,13 @@ export const CHAT_APPS = [
     description: "Today's Stock Club alerts with live price vs alert gauge",
   },
   {
+    // The Crossword is listed inside Games (GAMES_ROW below, lib/games/registry.ts), so it has no
+    // Apps row of its own. Its /chat?page=crossword link, its Quad pane and its Six card are unchanged.
     id: "crossword",
     label: "Crossword",
     initials: "Cw",
     description: "A new finance-flavored crossword every Sunday",
+    inGames: true,
   },
   {
     // The Calendar of Events page (chat_pages kind "webinar-calendar") on a card or pane. Its sidebar
@@ -76,6 +80,19 @@ export const INNER_CIRCLE_UPGRADE_ROW = {
   href: "/chat/upgrade?src=app",
 } as const;
 
+/**
+ * The "Games" row in the sidebar's Apps section. Like the upgrade row it is a link to a page of its
+ * own (/chat/games, the games library), not an app: it has no pane or card and is not in CHAT_APPS.
+ * It stands where the Crossword's row used to, and shows for whoever has an app marked `inGames`
+ * (today the Crossword, so the same members: lib/games/access.ts).
+ */
+export const GAMES_ROW = {
+  id: "games",
+  label: "Games",
+  initials: "GM",
+  href: "/chat/games",
+} as const;
+
 export type ChatApp = (typeof CHAT_APPS)[number];
 export type ChatAppId = ChatApp["id"];
 
@@ -93,7 +110,32 @@ export function isPageApp(app: ChatApp): boolean {
   return "chatPageKind" in app;
 }
 
+/** An app that is listed inside Games, not on an Apps row of its own. */
+export function isGamesApp(app: ChatApp): boolean {
+  return "inGames" in app;
+}
+
 /** The apps in `ids` that have a row in the sidebar's Apps section (and a /chat?page=<id> link). */
 export function sidebarAppsIn(ids: readonly string[] | null | undefined): ChatApp[] {
-  return chatAppsIn(ids).filter((app) => !isPageApp(app));
+  return chatAppsIn(ids).filter((app) => !isPageApp(app) && !isGamesApp(app));
+}
+
+/** A row of the sidebar's Apps section: an app, or the Games link (`app` is null). */
+export type SidebarAppRow = { id: string; label: string; initials: string; href: string; app: ChatApp | null };
+
+/**
+ * The Apps section's rows for a member with the apps in `ids`, in order. Apps listed inside Games
+ * give one Games row between them, where the first of them stands in CHAT_APPS.
+ */
+export function sidebarRowsIn(ids: readonly string[] | null | undefined): SidebarAppRow[] {
+  const rows: SidebarAppRow[] = [];
+  let games = false;
+  for (const app of chatAppsIn(ids)) {
+    if (isPageApp(app)) continue;
+    if (isGamesApp(app)) {
+      if (!games) rows.push({ ...GAMES_ROW, app: null });
+      games = true;
+    } else rows.push({ id: app.id, label: app.label, initials: app.initials, href: `/chat?page=${app.id}`, app });
+  }
+  return rows;
 }
