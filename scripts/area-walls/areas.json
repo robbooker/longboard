@@ -175,6 +175,114 @@
         { "from": "lib/club/mondayReminderStore.ts", "mayImport": ["lib/members/join.ts"], "reason": "The Monday reminders ask whether an email has a Rob Booker account (isLongboardEmail, a read of profiles). To untangle: a shared account-lookup file." },
         { "from": "lib/club/mondayReminderStore.ts", "mayImport": ["lib/members/welcome.ts"], "reason": "The Monday reminders make each member's one-tap sign-in link and unsubscribe links (issueWelcomeToken, supabaseWelcomeStore, promoUnsubscribeLinks). Making a link adds a row to member_welcome_tokens. Stays: the token store is member-record code and belongs behind the wall. To untangle: a small public file for making a member sign-in link, which is a decision about the front door." }
       ]
+    },
+    {
+      "id": "webinar",
+      "name": "Webinar Sign-up",
+      "protects": "The briefing webinar that sells the club: its sign-up and watch pages, the confirmation, reminder and follow-up emails, unsubscribing, and the registrations and sales numbers for admins.",
+      "files": [
+        "lib/webinar/**",
+        "components/webinar/**",
+        "app/webinar/**",
+        "app/api/webinar/**",
+        "app/api/cron/webinar-followups/**",
+        "app/api/cron/webinar-reminders/**",
+        "app/admin/webinar-registrations/**",
+        "app/api/admin/webinar-registrations/**",
+        "app/api/admin/webinar/**",
+        "scripts/webinar/**"
+      ],
+      "public": [],
+      "allowed": [
+        { "from": "lib/tv/subscribe.ts", "mayImport": ["lib/webinar/register.ts"], "reason": "The TV sign-up email is built with the webinar emails' page frame (renderWebinarEmailHtml, escapeHtml, WEBINAR_EMAIL_FROM_NAME; text only, no database). register.ts also holds the registration store. To untangle: move the email frame to its own small file and make that public." },
+        { "from": "lib/tv/newEpisodeEmail.ts", "mayImport": ["lib/webinar/register.ts"], "reason": "The TV new-episode email is built with the same webinar email frame (renderWebinarEmailHtml, escapeHtml, WEBINAR_EMAIL_FROM_NAME). To untangle: the same small public file for the email frame." },
+        { "from": "lib/members/accessReminders.ts", "mayImport": ["lib/webinar/followupEngine.ts"], "reason": "The member access reminders hold their emails overnight with the follow-ups' quiet-hours rule (isFollowupQuietHours, 9 PM to 8 AM Eastern; a pure time check). followupEngine.ts also sends the follow-ups. To untangle: move the quiet-hours rule and its two hour settings to a shared mail file." },
+        { "from": "scripts/members/access-reminders-dry-run.ts", "mayImport": ["lib/webinar/followupEngine.ts"], "reason": "The access reminders' dry run prints whether it is quiet hours with the same rule (isFollowupQuietHours). To untangle: the same shared mail file." }
+      ]
+    },
+    {
+      "id": "calendar",
+      "name": "Calendar of Events",
+      "protects": "The schedule of live webinars: the series and dates admins keep, the Calendar page members see, the calendar feeds to subscribe to, and the Go live list built from it.",
+      "files": [
+        "lib/webinarCalendar/**",
+        "lib/chatWebinarSchedule**",
+        "components/chat/webinarCalendar/**",
+        "app/chat/calendar/**",
+        "app/calendar/**",
+        "app/api/chat/pages/webinar-calendar/**",
+        "app/admin/webinar-schedule/**",
+        "app/api/admin/webinar-schedule/**"
+      ],
+      "public": [
+        { "file": "components/chat/webinarCalendar/WebinarCalendarPage.tsx", "offers": "The Calendar page, opened by the chat's page view and as a card.", "onlyFrom": ["components/chat/ChatPageView.tsx", "components/chat/cards/cardComponents.tsx"] },
+        { "file": "lib/chatWebinarSchedule.ts", "offers": "The shape of the Go live list and how to build and label it, for the chat screen and the sidebar. No database, no network." },
+        { "file": "lib/chatWebinarScheduleServer.ts", "offers": "The one read of the schedule behind the Go live list, made when the chat screen loads.", "onlyFrom": ["app/chat/page.tsx"] },
+        { "file": "lib/webinarCalendar/ics.ts", "offers": "The shape of a webinar series and date, and the date and time-zone maths (Central time, weekdays, next dates). No database, no network. Used widely: treat it as shared." },
+        { "file": "lib/webinarCalendar/load.ts", "offers": "The read of the saved schedule (series and dates), for the Helper and Desk Strip. Read only.", "onlyFrom": ["lib/chatHelperWebinars.ts", "lib/deskStripServer.ts"] },
+        { "file": "lib/webinarCalendar/validate.ts", "offers": "A room's display name for the schedule (roomLabelForSlug), for the Helper's webinar answers.", "onlyFrom": ["lib/chatHelperWebinars.ts"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "reader",
+      "name": "Reader",
+      "protects": "The Reader: the library of books, the reading screen, each member's place in a book, and adding and ordering books.",
+      "files": [
+        "lib/reader**",
+        "components/reader/**",
+        "app/reader/**",
+        "app/api/chat/reader/**"
+      ],
+      "public": [
+        { "file": "components/reader/ReaderLibrary.tsx", "offers": "The Reader's library page, opened by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "components/reader/ReaderPane.tsx", "offers": "The Reader as a card in the Quad and Six views.", "onlyFrom": ["components/chat/cards/cardComponents.tsx"] },
+        { "file": "lib/readerAccess.ts", "offers": "Who may open the Reader, asked by the Apps list.", "onlyFrom": ["lib/chatApps.server.ts"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "tasks",
+      "name": "Tasks",
+      "protects": "The Tasks app: the task list and its page, who may open it, and the import from the older to-do site.",
+      "files": [
+        "lib/chatTasks**",
+        "components/chat/tasks/**",
+        "app/api/chat/tasks/**",
+        "scripts/tasks/**"
+      ],
+      "public": [
+        { "file": "lib/chatTasksAccess.ts", "offers": "Who may open Tasks, asked by the Apps list.", "onlyFrom": ["lib/chatApps.server.ts"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "search",
+      "name": "Search",
+      "protects": "Message search: the search box and results, where a search may look, and the index that search by meaning reads.",
+      "files": [
+        "lib/chatSearchScopes.ts",
+        "lib/chatEmbeddings.ts",
+        "components/chat/ChatSearch**",
+        "app/api/chat/search/**",
+        "app/api/cron/chat-index/**"
+      ],
+      "public": [
+        { "file": "components/chat/ChatSearch.tsx", "offers": "The search box and its results, opened by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "whatsnew",
+      "name": "What's New",
+      "protects": "The What's New notes: the route that posts a note and its pictures when a change goes live, and the scripts that send them.",
+      "files": [
+        "lib/chatWhatsNew**",
+        "app/api/chat/whats-new/**",
+        "scripts/whats-new/**"
+      ],
+      "public": [],
+      "allowed": []
     }
   ]
 }

@@ -5,7 +5,7 @@
 //    6:45 AM Central; an older day's report is ignored); a new report #1 (NEWA at 7:00) posts in the
 //    6:45-8:45 window, a stock already posted never does, and after the window nothing changes;
 //    the lookup route asks for the club's candidates that never alerted in Gainers, and the card
-//    reads country and borrow fresh;
+//    reads country and borrow fresh; every card on the page comes from one request;
 //  - the room is in the sidebar for a Gainers member; each post is a card with symbol, price,
 //    % today, volume, country, inst own, borrow at TZ, levels above price and a chart; read-only;
 //  - an admin sets the pick by hand, which posts and stops automatic changes until turned back on
@@ -111,7 +111,19 @@ try{
    return {headingText,linkText,underClub:!!heading&&!!link&&Boolean(heading.compareDocumentPosition(link)&Node.DOCUMENT_POSITION_FOLLOWING)};
   });
   assert.deepEqual(clubNav,{headingText:'Booker Stock Club',linkText:'Alerts + Webinars',underClub:true},`Booker Stock Club > Alerts + Webinars in sidebar: ${JSON.stringify(clubNav)}`);
+  // Speed: both cards on the page come from one request (it was one per card), and each is the
+  // card the one-card request gives.
+  const pickCalls=[];
+  page.on('response',async r=>{if(new URL(r.url()).pathname==='/api/chat/club/pick')pickCalls.push({query:new URL(r.url()).search,status:r.status(),body:await r.json().catch(()=>null)});});
   await openRoom(page,2);
+  await sleep(1500);
+  assert.equal(pickCalls.length,1,`one card request for the page: ${JSON.stringify(pickCalls.map(c=>c.query))}`);
+  assert.equal(pickCalls[0].status,200);
+  const cardIds=pickCalls[0].query.replace('?messages=','').split(','),sent=pickCalls[0].body.picks;
+  assert.deepEqual([cardIds.length,Object.keys(sent).sort()],[2,[...cardIds].sort()],'both posts in the one request');
+  const alone=await page.evaluate(ids=>Promise.all(ids.map(async id=>(await (await fetch(`/api/chat/club/pick?message=${id}`,{cache:'no-store'})).json()).pick)),cardIds);
+  assert.deepEqual(cardIds.map(id=>sent[id]),alone,'each card is the same as when asked for alone');
+  assert.deepEqual(cardIds.map(id=>sent[id].ticker).sort(),['CNAA','NEWA']);
   const cn=await card(page,'CNAA');
   assert.deepEqual({...cn,levels:undefined,chartLevels:undefined},{symbol:'CNAA',price:'$2.50',change:'+60.0% today',volume:'800K',country:'China',inst:'12.5%',borrow:'$0.04',cap:'$20M',chart:true,levels:undefined,chartLevels:undefined});
   assert(cn.levels.length>=3&&cn.levels.includes('missed')&&cn.levels.includes('cmp')&&cn.levels.includes('sma200'),`missed pivots, CMP and 200 SMA above price: ${cn.levels}`);

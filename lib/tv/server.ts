@@ -6,7 +6,7 @@ import { CHAT_SESSION_COOKIE } from "@/lib/chatLoginConfig";
 import { canUseCrossword } from "@/lib/crosswordAccess";
 import { clientIpFromHeaders } from "@/lib/clientIp";
 import { tvAudience, type TvAudience } from "@/lib/tv/host";
-import { createWebinarRateLimiter } from "@/lib/webinar/rateLimit";
+import { createWebinarRateLimiter } from "@/lib/signupRateLimit";
 import {
   isTvViewerId,
   TV_VIEWER_COOKIE,

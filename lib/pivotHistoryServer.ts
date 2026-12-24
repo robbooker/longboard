@@ -1,10 +1,12 @@
 // The hour bars the monthly pivots are worked out from, for the Gainers Table's levels and the
-// Booker Stock Club's levels (shared: it belongs to no chat area). Reads the bars, drops another
+// Booker Stock Club's levels (shared: it belongs to no chat area), and the same rule for the
+// scanner's daily bars (lib/scanners/monthlyPivots.ts, through withFormerHistory). Reads the bars, drops another
 // company's (a long hole, lib/pivotHistory.ts) and, only when what is left starts late, looks up
 // whether the company traded under a former symbol and puts that history in front.
 //
 // Polygon calls: a ticker whose history reaches back to the start asked for costs nothing extra.
-// One that starts late costs 2 reference calls (ticker details, delisted tickers with the same
+// One that starts late (its first bar more than 150 days after the start asked for: a symbol with
+// a hole cut, and equally any stock listed inside the window) costs 2 reference calls (ticker details, delisted tickers with the same
 // CIK); when exactly one former symbol is found, 2 more (the current symbol's splits, the former
 // symbol's hour bars). The reference answer is kept per ticker for the New York day, in memory
 // ("no former symbol" for a stock whose first bar is only days old is kept 30 minutes: Polygon may
@@ -12,7 +14,7 @@
 //
 // The extra reads never hold the levels up: they get a few seconds, and when they run out, fail or
 // aren't certain, the ticker's own bars are used and the next request tries again.
-import { etDay } from "@/lib/monthlyPivots";
+import { etDay, type AggBar } from "@/lib/monthlyPivots";
 import { barsAfterLastHole, pickFormerTicker, startsLate, stitchFormerBars, RENAME_WINDOW_DAYS, type TickerListing, type TickerSplit } from "@/lib/pivotHistory";
 import { polygonAggsAll, polygonGet, type PolygonAgg } from "@/lib/polygon/client";
 
@@ -100,29 +102,52 @@ export const findFormerTicker: FormerTickerLookup = (ticker, firstBarDay, day) =
 };
 
 /**
- * The hour bars for a ticker's monthly pivots on `day`, from `fromDay` (both YYYY-MM-DD): another
- * company's bars dropped, the former symbol's history in front when there is one. A lookup that
- * fails, takes longer than FORMER_HISTORY_TIMEOUT_MS, or isn't certain, leaves the current symbol's
- * own bars: never a level from a doubtful source, and never no levels because of the extra reads.
+ * A ticker's own bars (any bar size, in time order, asked for from `requestedStartMs`) made safe
+ * for monthly pivots on `day` (YYYY-MM-DD): another company's bars dropped, the former symbol's
+ * history in front when there is one. `fetchFormerBars` reads the former symbol's bars of the same
+ * size up to `firstBarDay`. A lookup that fails, takes longer than FORMER_HISTORY_TIMEOUT_MS, or
+ * isn't certain, leaves the current symbol's own bars: never a level from a doubtful source, and
+ * never no levels because of the extra reads. `lookupFailed` is true when the former symbol could
+ * not be read (an error or the time limit), so the answer may be missing history a later try would
+ * find; a definite "no former symbol" (or one whose bars don't join up) is false.
  */
-export async function loadPivotHourBars(ticker: string, fromDay: string, day: string, fetchAggs: PivotAggsFetcher = polygonAggsAll, findFormer: FormerTickerLookup = findFormerTicker): Promise<PolygonAgg[]> {
-  const kept = barsAfterLastHole(await fetchAggs(ticker, 1, "hour", fromDay, day));
-  if (!startsLate(kept, Date.parse(`${fromDay}T00:00:00Z`))) return kept;
+export type FormerHistory<T> = { bars: T[]; lookupFailed: boolean };
+
+export async function withFormerHistory<T extends AggBar & { o?: number }>(
+  ticker: string,
+  ownBars: T[],
+  requestedStartMs: number,
+  day: string,
+  fetchFormerBars: (formerTicker: string, firstBarDay: string) => Promise<T[]>,
+  findFormer: FormerTickerLookup = findFormerTicker,
+): Promise<FormerHistory<T>> {
+  const kept = barsAfterLastHole(ownBars);
+  if (!startsLate(kept, requestedStartMs)) return { bars: kept, lookupFailed: false };
   const firstBarDay = etDay(kept[0].t);
-  const stitch = async (): Promise<PolygonAgg[]> => {
+  const stitch = async (): Promise<T[]> => {
     const former = await findFormer(ticker, firstBarDay, day);
     if (!former || former.ticker === ticker) return kept;
-    const formerBars = await fetchAggs(former.ticker, 1, "hour", fromDay, firstBarDay);
+    const formerBars = await fetchFormerBars(former.ticker, firstBarDay);
     const stitched = stitchFormerBars(kept, formerBars, former.splits, day);
     if (stitched === kept) console.warn("[pivot-history]", ticker, "own bars only: former symbol", former.ticker, "bars not usable");
     return stitched;
   };
   try {
-    return await withTimeout(stitch(), FORMER_HISTORY_TIMEOUT_MS);
+    return { bars: await withTimeout(stitch(), FORMER_HISTORY_TIMEOUT_MS), lookupFailed: false };
   } catch (error) {
     console.warn("[pivot-history]", ticker, "own bars only: former symbol lookup", reasonOf(error));
-    return kept;
+    return { bars: kept, lookupFailed: true };
   }
+}
+
+/**
+ * The hour bars for a ticker's monthly pivots on `day`, from `fromDay` (both YYYY-MM-DD), through
+ * withFormerHistory above.
+ */
+export async function loadPivotHourBars(ticker: string, fromDay: string, day: string, fetchAggs: PivotAggsFetcher = polygonAggsAll, findFormer: FormerTickerLookup = findFormerTicker): Promise<PolygonAgg[]> {
+  const own = await fetchAggs(ticker, 1, "hour", fromDay, day);
+  const history = await withFormerHistory(ticker, own, Date.parse(`${fromDay}T00:00:00Z`), day, (former, firstBarDay) => fetchAggs(former, 1, "hour", fromDay, firstBarDay), findFormer);
+  return history.bars;
 }
 
 /** Forgets the day's former-symbol answers (for unit tests). */

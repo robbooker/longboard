@@ -387,13 +387,19 @@ describe("the real repo", { timeout: 30_000 }, () => {
     expect(result.stats.ms).toBeLessThan(10_000);
   });
 
-  it("has the five areas, each with files, public files and a reason on every allowed crossing", () => {
+  it("has the eleven areas, each with files, public files and a reason on every allowed crossing", () => {
     const result = checkAreaWalls({ root, config });
-    expect(result.areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing"]);
+    expect(result.areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew"]);
+    // The fewest public files each area may have. Membership and Billing has one doorway on purpose (the next test);
+    // Search has one page; nothing outside imports Webinar Sign-up (beyond its allowed crossings) or What's New at all.
+    // Tasks has one: who may open it. Its own list is on no page now (the Tasks card shows the owner's task site).
+    const fewestPublic: Record<string, number> = { billing: 1, search: 1, tasks: 1, webinar: 0, whatsnew: 0 };
+    // The fewest files each area may hold, so a renamed folder or a wiped list cannot quietly empty an area.
+    // Fifteen by default; the three small areas are named with their real sizes.
+    const fewestFiles: Record<string, number> = { tasks: 14, search: 6, whatsnew: 5 };
     for (const area of result.areas) {
-      expect(area.files.length, area.id).toBeGreaterThanOrEqual(15);
-      // Membership and Billing has one doorway on purpose (the next test).
-      expect(area.public.length, area.id).toBeGreaterThanOrEqual(area.id === "billing" ? 1 : 2);
+      expect(area.files.length, area.id).toBeGreaterThanOrEqual(fewestFiles[area.id] ?? 15);
+      expect(area.public.length, area.id).toBeGreaterThanOrEqual(fewestPublic[area.id] ?? 2);
       for (const entry of area.allowed) expect(entry.reason, JSON.stringify(entry)).toBeTruthy();
     }
   });
@@ -458,8 +464,8 @@ describe("tests by area (npm run test:area)", { timeout: 30_000 }, () => {
   const root = process.cwd();
   const areas = testAreas(root);
 
-  it("knows the five areas and the Trading Desk", () => {
-    expect(areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing", "desk"]);
+  it("knows the eleven areas and the Trading Desk", () => {
+    expect(areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "desk"]);
   });
 
   it("finds an area's unit tests by what they import", () => {
