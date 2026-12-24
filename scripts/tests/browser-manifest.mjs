@@ -12,7 +12,7 @@
 //   weight   seconds on CI, used to balance shards until browser-weights.json has a measured time for the test
 //            (update-browser-weights.mjs writes that file); with neither, the median test.
 //   timeout  seconds before the test is stopped (default 240).
-//   area     metadata only: which chat area the test belongs to ('gainers', 'club', 'dms', 'tv' or 'desk'; see
+//   area     metadata only: which chat area the test belongs to ('gainers', 'club', 'dms', 'tv', 'billing' or 'desk'; see
 //            docs/chat-area-walls.md). `npm run test:area -- <area>` lists them. It changes nothing about what runs.
 //   variant/args  run the same test file again with these arguments, reported as <name>:<variant>.
 //   sharedEnv     extra environment for both the fixture and the test.
@@ -183,9 +183,9 @@ export const TESTS = [
   // #436: the latest press release under a stock's first alert, posted through the lookup route.
   // #499: at 9:00 AM New York on a weekday, so its alerts always fall in today's Eastern day.
   { name: 'chat-gainers-alert-news', area: 'gainers', env: ['gainersLookup'], clock: '09:00' },
-  { name: 'chat-members-join', env: ['members'], timeout: 360 },
+  { name: 'chat-members-join', area: 'billing', env: ['members'], timeout: 360 },
   // #545: Rockwell Team email-code door; reuses the members preload (fake Resend, no email sent).
-  { name: 'chat-rockwell-door', preload: 'chat-members-join-preload.mjs', env: ['members'], timeout: 360 },
+  { name: 'chat-rockwell-door', area: 'billing', preload: 'chat-members-join-preload.mjs', env: ['members'], timeout: 360 },
   // #549: Public Webinar room and open name-and-email door (/join/webinar); fake Resend, no email sent.
   // #568: chat opens while a webinar is live, so the test runs a stand-in LiveKit for its live-posting checks.
   { name: 'chat-public-webinar', preload: 'chat-members-join-preload.mjs', env: ['members', 'livekit'], timeout: 360 },
@@ -195,7 +195,7 @@ export const TESTS = [
   { name: 'chat-ic-gainers-reader', area: 'gainers', preload: 'chat-gainer-balloons-preload.mjs', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
   // #390: the welcome email and one-tap sign-in; the same fake Stripe and Resend as chat-members-join.
   // #640: 10 AM Eastern so the access reminders' cron is outside its 9 PM to 8 AM quiet hours.
-  { name: 'chat-members-welcome', preload: 'chat-members-join-preload.mjs', env: ['members', 'cron', 'accessReminders'], timeout: 360, clock: '10:00' },
+  { name: 'chat-members-welcome', area: 'billing', preload: 'chat-members-join-preload.mjs', env: ['members', 'cron', 'accessReminders'], timeout: 360, clock: '10:00' },
   { name: 'chat-gainers-table', area: 'gainers', env: ['gainersLookup', 'polygon'], timeout: 360, clock: '09:00' },
   // #476: the heading as one slim "About this table" bar; reuses the Gainers Table's fake Polygon.
   // #528: Gainer Balloons (the app and the Dual, Quad and Six card), with a fake Polygon (chat-gainer-balloons-preload.mjs).
@@ -444,7 +444,7 @@ export const TESTS = [
   // #573: pop-out host panel (two columns, collapsible Watching, Hands up, Polls, Stock on screen, narrow toggle).
   { name: 'chat-host-panel', env: ['ably', 'livekitHostPanel'], timeout: 600, weight: 180 },
   // #574: Member Management page (named managers gate, name/email search, tags, access, live rooms, phone).
-  { name: 'chat-member-management', timeout: 360 },
+  { name: 'chat-member-management', area: 'billing', timeout: 360 },
   // #578: Short Selling News reports page (members only: front page, single report, room "All reports" link, access & phone layout).
   { name: 'chat-short-selling-news', timeout: 360 },
   // #580: Connect ShortScout button on locked SS Mastermind sidebar row, /chat/access?product=ss, and hand-given member menu.
