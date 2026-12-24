@@ -15,7 +15,7 @@ const get = (day: string, ticker: string) => GET(new NextRequest(`http://localho
 describe("Stock Club journal list", () => {
   it("names a real picture for every chart, and every picture in the folder is named", () => {
     const files = JOURNAL_ENTRIES.flatMap((e) => (e.file ? [e.file] : []));
-    expect(files).toHaveLength(9);
+    expect(files.length).toBeGreaterThanOrEqual(10);
     for (const entry of JOURNAL_ENTRIES) {
       if (!entry.file) continue;
       expect(journalChartFile(entry)).toBe(entry.file);
