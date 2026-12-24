@@ -12,7 +12,7 @@
 //
 // Needs RESEND_API_KEY and MEMBERS_FROM_EMAIL (from .env.local when present). The subject starts
 // with "[TEST] ".
-import { resendMailer } from "@/lib/members/welcome";
+import { resendMailer } from "@/lib/mail/mailer";
 import { buildWebinarFollowupEmail, getFollowupDefinition } from "@/lib/webinar/followupEngine";
 import { WEBINAR_FOLLOWUPS } from "@/lib/webinar/followups";
 import { SECOND_PAYCHECK_WEBINAR, safeHttpsUrl } from "@/lib/webinar/secondPaycheck";

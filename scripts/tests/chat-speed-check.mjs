@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Chat speed check (phone): a production build of /chat on a 390px phone with the CPU slowed 4x,
 // against the synthetic chat-mobile-fixture. Reports numbers; it does not pass or fail on them.
+// It does fail (exit 1, no numbers) when it cannot take them: a step that times out is a broken check.
 //
 // Measures, for the first load and for each room tap (open Social, back to LB, Social again):
 //   tap_to_frame   pointerdown -> the first frame after the new room's composer is on screen (ms)
@@ -78,11 +79,19 @@ async function session(browser) {
   // tap the room, then wait until the room is on screen (list hidden, the room's composer there)
   // and the frame after that.
   const NAV = 'nav[aria-label="Chat rooms"]', ROOM = 'section[aria-label="Rob Booker Chat"]';
-  async function tap(href, label) {
+  async function tap(href, label, group) {
     const back = 'button[aria-label="Back to all chats"]';
     if (await page.$eval(ROOM, r => !r.inert).catch(() => false) && await page.$(back)) {
       await page.tap(back);
       await page.waitForFunction(r => document.querySelector(r).inert, {}, ROOM);
+    }
+    // #663: sidebar groups start folded (all but the one holding the room on screen), and a folded
+    // group's rows are not drawn. Open the room's group first, as a member does; this is not timed.
+    const heading = `${NAV} [data-sidebar-fold="${group}"]`;
+    await page.waitForSelector(heading, { visible: true });
+    if (await page.$eval(heading, h => h.getAttribute('aria-expanded') !== 'true')) {
+      await page.tap(heading);
+      await page.waitForFunction(h => document.querySelector(h)?.getAttribute('aria-expanded') === 'true', {}, heading);
     }
     await page.waitForSelector(`${NAV} a[href="${href}"]`, { visible: true });
     await sleep(600);
@@ -107,9 +116,9 @@ async function session(browser) {
     });
   }
   const steps = {
-    room_open: await tap('/chat?room=social', 'Message Social'),
-    room_switch_back: await tap('/chat?room=main', 'Message LB'), // via Back, then LB
-    room_switch_again: await tap('/chat?room=social', 'Message Social'),
+    room_open: await tap('/chat?room=social', 'Message Social', 'community'),
+    room_switch_back: await tap('/chat?room=main', 'Message LB', 'lb'), // via Back, then LB
+    room_switch_again: await tap('/chat?room=social', 'Message Social', 'community'),
   };
   await context.close();
   return { load, ...steps };

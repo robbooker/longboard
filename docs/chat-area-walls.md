@@ -25,7 +25,7 @@ door fails the check with a message that names the file, the area it reached int
 instead.
 
 Some older code already crosses these walls. Those crossings are written down, each with a reason,
-on an **allowed** list (25 today, listed at the bottom under "To untangle later"). They keep
+on an **allowed** list (5 today, listed at the bottom under "To untangle later"). They keep
 working. The wall's job for now is to stop *new* ones; the old ones get untangled one at a time.
 
 The Trading Desk places real orders, so it has its own, stricter wall (it also limits what the
@@ -78,7 +78,7 @@ files small and free of database or network code where you can.
 
 Counts are code files, on the day this was written. `--map` prints today's.
 
-#### Gainers (`gainers`, 77 files)
+#### Gainers (`gainers`, 74 files)
 
 The Gainers Table, the gainers room's alerts and news, the balloons, the lookups that fill in each
 stock's facts, and the daily gainers page.
@@ -92,7 +92,10 @@ Lives in: `lib/chatGainers*`, `lib/gainerBalloons/`, `lib/gainersLevels*`, `lib/
 
 Not in it: `lib/gainers/`, `app/api/gainers/` and `app/api/charts/gainers/` (the older Longboard
 dashboard's own gainers feed), `lib/fonts/gainersFonts.ts` (used by many pages), Runner Risk Watch,
-and the Studio's and the desk's own small gainers panels (they use the public files below).
+and the Studio's and the desk's own small gainers panels (they use the public files below). The
+price lookup and the share-count lookup (`lib/marketQuotes.ts`, `lib/marketShares.ts`) and the
+TradeZero settings reader (`scripts/lib/tz-env.mjs`) are shared: the stage, Desk Strip and the desk
+feed use them as well, so they belong to no area.
 
 | Public file | What it offers | Who may import it |
 | --- | --- | --- |
@@ -106,8 +109,9 @@ and the Studio's and the desk's own small gainers panels (they use the public fi
 | `lib/chatGainersBorrowDb.ts` | The one read of a day's stored borrow quotes (`borrowForDay`); read only | Anyone (today: the club, Superstar Shorts) |
 | `lib/chatGainersAlertNews.ts` | Adds the news line to alerts when history is read | Anyone (today: `lib/chatReads/history.ts`, `lib/publicChat.ts`) |
 | `lib/chatGainersRowNews.ts` | The shape of a stock's press-release list and its labels | Only `stage/StageStockPanel.tsx` |
+| `lib/gainerBalloons/places.server.ts` | The search of the balloons' list of U.S. places, and its rate limit; server only, no database | Only `app/api/chat/member/location/route.ts` |
 
-Allowed crossings: 6 (below).
+Allowed crossings: none.
 
 #### Booker Stock Club (`club`, 44 files)
 
@@ -191,7 +195,7 @@ video, a different job), and the older `app/watch/` page.
 
 Allowed crossings: none. TV imports nothing from the other areas.
 
-#### Membership and Billing (`billing`, 52 files)
+#### Membership and Billing (`billing`, 51 files)
 
 What people pay for and what it opens: the Stripe webhook and what each Stripe event does to the
 member records (purchases, refunds, chargebacks), the entitlements those records grant, the Inner
@@ -218,13 +222,16 @@ Not in it, and why:
 - The webinar's payment links (`lib/webinar/offerLink.ts`, `lib/webinar/secondPaycheckMedia.ts`)
   and the newsletter sign-up (`app/api/subscribe/`, Kit): web addresses and a mailing list. No
   Kit tagging runs on a membership change today; when it is built it belongs in this area.
+- The mailer every email goes out through (`lib/mail/mailer.ts`, `lib/mail/replyTo.ts`) and the
+  plain parts of a sign-in link (`lib/signInLinks.ts`: the token's format and the link addresses;
+  no database). They are shared; `lib/members/welcome.ts` passes them on for the member emails.
 - The database rules themselves (`supabase/migrations/`): the check reads code, not SQL.
 
 | Public file | What it offers | Who may import it |
 | --- | --- | --- |
 | `lib/memberAccess.ts` | What has this member bought? The entitlement key names, the check on a signed-in request, the read of a member's active keys, and the email and key tidy-up helpers. Read only | Anyone (today: the room rules, the chat sign-in, the club apps' gate, the desk's gate, TV and webinar sign-up) |
 
-Allowed crossings: 19 (below). None of them imports the Stripe webhook, the Stripe client, the
+Allowed crossings: 5 (below). None of them imports the Stripe webhook, the Stripe client, the
 Stripe event handling, the member store, the chargeback rules or Member Management
 (`app/api/stripe/`, `lib/members/stripeApi.ts`, `stripeEvents.ts`, `memberStore.ts`,
 `disputes.ts`, `admin.ts`); a test keeps it that way. They do import `lib/members/welcome.ts`,
@@ -261,45 +268,42 @@ Every crossing on an `allowed` list today. Each one is a place where a change in
 still break something outside it. When one is fixed, the check fails until its line is taken off
 the list in `areas.json`; take it off here too.
 
-### Into Gainers (6)
+### Into Gainers (0)
 
-Worst first.
-
-| From | Reaches into | Why, and the way out |
-| --- | --- | --- |
-| `app/api/chat/stage/stock/route.ts`, `lib/deskStripServer.ts`, `lib/deskStrip.ts` (type only) | `lib/chatGainersQuotes.ts` | The stage's stock panel and Desk Strip use Gainers' price lookup. Way out: a shared quotes file. |
-| `app/api/chat/stage/stock/route.ts` | `lib/chatGainersShares.ts` | The stage's stock panel uses Gainers' share-count lookup. Way out: the same shared quotes file. |
-| `app/api/chat/member/location/route.ts` | `lib/gainerBalloons/places.server.ts` | The member's location picker searches the balloons' list of places. Way out: a shared places file. |
-| `scripts/trading-desk-feed/feed.mjs` | `scripts/gainers-lookup/tz-env.mjs` | The desk feed program reads TradeZero settings with the lookup program's helper. Way out: a shared scripts folder. |
+None left. The price and share-count lookups and the TradeZero settings reader moved to shared
+files, and the balloons' place search became a public file for the one route that uses it. It was
+not moved: it leans on the balloons' weather default (`NEW_YORK` in `lib/gainerBalloons/weather.ts`).
 
 ### Into Booker Stock Club (0)
 
 None left.
 
-### Into Membership and Billing (18)
+### Into Membership and Billing (4)
 
-**First: move the mailer and the sign-in-link helpers out of `lib/members/welcome.ts`** (the first
-two rows, 15 of the 18). An allowed crossing is per file, not per function. So each of those 15
-importers is allowed to import *anything* in `welcome.ts`, and that file also holds the purchase
-emails: `deliverPurchaseWelcome`, `retryPurchaseWelcomes`, `welcomeAfterWebhook`. One of them
-could start calling those and the wall would not notice. The same holds, on a smaller scale, for
-the one allowed importer of `lib/members/join.ts` (the sign-in codes) and the two of
-`lib/members/upgrade.ts` (the payment links and the purchase reference). Once the shared pieces
-live in files of their own, these three files can join the list a test keeps closed to every
-allowed crossing (the `sealed` list in `lib/__tests__/areaWalls.test.ts`). They cannot be on it
-before then.
+The mailer and the plain parts of a sign-in link moved to shared files (`lib/mail/mailer.ts`,
+`lib/signInLinks.ts`), which took 14 crossings off this list. Four are left. The first cannot be fixed by a move: it
+needs a new public file, which is a decision about the front door. The other three were not part
+of the mailer move and have not been tried yet.
 
-None of the 18 imports the Stripe webhook, the Stripe client, the Stripe event handling, the member
+An allowed crossing is per file, not per function. So the one importer of `welcome.ts` below is
+allowed to import *anything* in it, and that file also holds the purchase emails:
+`deliverPurchaseWelcome`, `retryPurchaseWelcomes`, `welcomeAfterWebhook`. It could start calling
+those and the wall would not notice. The same holds for the one allowed importer of
+`lib/members/join.ts` (the sign-in codes) and the two of `lib/members/upgrade.ts` (the payment
+links and the purchase reference). Once these four are gone, the three files can join the list a
+test keeps closed to every allowed crossing (the `sealed` list in
+`lib/__tests__/areaWalls.test.ts`). They cannot be on it before then.
+
+None of the 4 imports the Stripe webhook, the Stripe client, the Stripe event handling, the member
 store, the chargeback rules or Member Management.
 
 | From | Reaches into | Why, and the way out |
 | --- | --- | --- |
-| `lib/club/mondayReminderAdmin.ts`, `lib/club/mondayReminders.ts` (type only), `app/api/admin/club-monday-reminders/route.ts`, `app/api/cron/club-monday-reminders/route.ts`, `scripts/club/send-monday-reminder-test.ts`, `lib/tv/subscribe.ts`, `lib/tv/newEpisodeEmail.ts` (type only), `scripts/tv/send-new-episode.ts`, `lib/webinar/register.ts`, `lib/webinar/reminders.ts`, `lib/webinar/followupEngine.ts`, `lib/webinar/unsubscribe.ts`, `scripts/webinar/send-followup-test.ts` | `lib/members/welcome.ts` | Every email the app sends goes out through the members' mailer (`resendMailer`, the `Mail` and `Mailer` shapes, `chatUrl`). Way out: move the mailer to a shared mail file. Not done with the wall because the mailer sends mail and reads settings (not a plain move), and the same file sends the purchase emails. |
-| `lib/club/mondayReminderStore.ts`, `app/api/club/monday-reminders/click/route.ts` | `lib/members/welcome.ts` | The club's Monday reminders make and check each member's one-tap sign-in link and unsubscribe links. Making a link adds a row to `member_welcome_tokens` (`issueWelcomeToken`): the one allowed crossing that writes a member table. Way out: a small public file for member sign-in links. |
+| `lib/club/mondayReminderStore.ts` | `lib/members/welcome.ts` | The club's Monday reminders make each member's one-tap sign-in link and unsubscribe links (`issueWelcomeToken`, `supabaseWelcomeStore`, `promoUnsubscribeLinks`). Making a link adds a row to `member_welcome_tokens`: the one allowed crossing that writes a member table. Stays because the token store is member-record code and must not leave the area. Way out: a small public file that makes a member sign-in link. |
+| `lib/club/mondayReminderStore.ts` | `lib/members/join.ts` | The Monday reminders ask whether an email has a Rob Booker account (a read of profiles). Way out: a shared account-lookup file. |
 | `app/chat/page.tsx` | `lib/members/upgrade.ts` | The chat screen asks whether to show the "Upgrade to Inner Circle" row. Way out: a small public file that offers only that question. |
 | `lib/tradingDeskAccess.ts` | `lib/members/upgrade.ts` | The desk's access rule uses the Inner Circle entitlement's name (a constant). Way out: name it in `lib/memberAccess.ts` beside the other keys. |
 | `app/api/trading-desk/tradezero/alert/route.ts` | `lib/members/upgrade.ts` | The line under a Booker Stock Club alert ("Upgrade to trade this directly from the alert.") links to the upgrade page only when that page would offer this member the Inner Circle: the same read-only question the chat screen asks. Way out: the same small public file that offers only that question. |
-| `lib/club/mondayReminderStore.ts` | `lib/members/join.ts` | The Monday reminders ask whether an email has a Rob Booker account (a read of profiles). Way out: a shared account-lookup file. |
 
 ### Worth a look, though the wall allows it
 
@@ -311,6 +315,11 @@ store, the chargeback rules or Member Management.
 - `lib/memberAccess.ts` and `lib/chatAccess.ts` import each other (the front door takes only a type
   from the room rules).
 
+- Every email the app sends goes out through `lib/mail/mailer.ts`, and the Gainers Table, the
+  balloons, the stage's stock panel and Desk Strip share one price lookup (`lib/marketQuotes.ts`).
+  Both are shared files with no wall: a change to either touches every one of those.
+- `lib/members/welcome.ts` re-exports the mailer and the sign-in-link pieces for the member code.
+  New code outside the area should import them from the shared files, and the wall makes it.
 - Gainers and the club still lean on each other in both directions, now only through public files:
   the club reads Gainers' facts and stored borrow quotes (`lib/chatGainersBorrowDb.ts`), and the
   gainers lookup asks the club which tickers it still needs (`lib/stockClubLookupNeeds.ts`, which

@@ -22,8 +22,13 @@ import {
   type ChatReaction,
 } from "@/lib/chatMessageReactions";
 import { createPortal } from "react-dom";
-import type { ChatRoom } from "@/lib/publicChat";
-import { CHAT_REACTION_EVENT, type ChatReactionEventDetail } from "@/lib/chatRealtimeChannels";
+import { parseChatRoom, type ChatRoom } from "@/lib/publicChat";
+import {
+  CHAT_REACTION_EVENT,
+  type ChatReactionEventDetail,
+  type RoomEventDetail,
+} from "@/lib/chatRealtimeChannels";
+import { ReactionKnowledge, reactionReadDelay } from "@/lib/chatReactionKnowledge";
 import { useChatUpdates } from "./ChatUpdates";
 import styles from "./MessageReactions.module.css";
 import ReactionDetails from "./ReactionDetails";
@@ -143,6 +148,11 @@ export async function saveReaction(target: ReactionTarget, emoji: Emoji, active:
  * One scheduler per chat shell. Messages entering the viewport are read in one small batch;
  * a full reload of what is on screen happens only on reaction signals and reconciles (DM signals
  * re-read only the DM messages on screen).
+ *
+ * Speed (lib/chatReactionKnowledge.ts): while a room's numbered events are in step, a room message
+ * whose reactions this window already knows is not read again when its row comes (back) on
+ * screen, and a message that has just arrived live is taken as having none. Reaction signals
+ * still re-read their message, a moment apart in each window.
  */
 export function MessageReactionProvider({ children }: { children: ReactNode }) {
   const updates = useChatUpdates();
@@ -155,16 +165,32 @@ export function MessageReactionProvider({ children }: { children: ReactNode }) {
   const readingDirect = useRef<AbortController | null>(null);
   const controllers = useRef(new Set<AbortController>());
   const [store] = useState(summaryStore);
+  const [knowledge] = useState(() => new ReactionKnowledge());
+  // Only a room whose numbered events are in step, reactions included, tells this window of every
+  // reaction change; nothing is ever taken as known for any other message.
+  const covered = useCallback(
+    (target: ReactionTarget) =>
+      target.kind === "room" &&
+      !!updates &&
+      updates.streamInStep(target.room) &&
+      updates.streamCovers(target.room, "reactions"),
+    [updates],
+  );
   const read = useCallback(
     async (list: ReactionTarget[], controller: AbortController) => {
       const revision = version.current;
       controllers.current.add(controller);
-      const apply = (batch: ReactionTarget[], result: Record<string, Summary[]>) => {
-        if (alive.current && !controller.signal.aborted && revision === version.current)
+      const mark = knowledge.readStarted(list.map(keyOf), updates?.streamEra() ?? 0);
+      const apply = (batch: ReactionTarget[], result: Record<string, Summary[]>, answered: boolean) => {
+        if (alive.current && !controller.signal.aborted && revision === version.current) {
           store.update((current) => ({
             ...current,
             ...Object.fromEntries(batch.map((t) => [keyOf(t), result[t.messageId] ?? []])),
           }));
+          // A failed read shows nothing and settles nothing: the row reads again next time.
+          if (answered)
+            knowledge.readAnswered(mark, batch.filter(covered).map(keyOf), updates?.streamEra() ?? 0);
+        }
       };
       await Promise.all(
         batches(list).map(async (batch) => {
@@ -175,20 +201,24 @@ export function MessageReactionProvider({ children }: { children: ReactNode }) {
                 { ...batch[0], action: "read", messageIds: batch.map((t) => t.messageId) },
                 controller.signal,
               ),
+              true,
             );
           } catch {
-            apply(batch, {});
+            apply(batch, {}, false);
           }
         }),
       );
+      knowledge.readEnded(mark);
       controllers.current.delete(controller);
     },
-    [store],
+    [store, knowledge, covered, updates],
   );
   // Everything on screen: reaction signals, reconciles and returning to the tab.
   // Timed reloads and DM ("inbox") signals leave DM messages to loadDirect.
   const load = useCallback(
     async (why?: string) => {
+      // A full reload is asked for when a signal may have been missed: nothing known stands.
+      knowledge.forgetAll();
       reading.current?.abort();
       if (document.hidden) return;
       const controller = new AbortController();
@@ -199,7 +229,7 @@ export function MessageReactionProvider({ children }: { children: ReactNode }) {
       list.forEach((target) => pending.current.delete(keyOf(target)));
       await read(list, controller);
     },
-    [read],
+    [read, knowledge],
   );
   // DM reactions are never pushed live, so on-screen DM messages keep the 5 s reload, and are
   // re-read on a DM ("inbox") signal. #388: only they are: marking a room read also signals
@@ -218,16 +248,22 @@ export function MessageReactionProvider({ children }: { children: ReactNode }) {
     },
     [read],
   );
-  // Only messages that just appeared or were just signalled.
+  // Only messages that just appeared or were just signalled. `spread`: a read every window showing
+  // the message makes at this moment (someone reacted, a new message arrived), so each window waits
+  // a random moment longer; it joins a read that is already waiting.
   const queue = useCallback(
-    (key: string) => {
-      pending.current.add(key);
+    (key?: string, spread = false) => {
+      if (key) pending.current.add(key);
+      if (spread && timer.current !== undefined) return;
       clearTimeout(timer.current);
       timer.current = setTimeout(() => {
+        timer.current = undefined;
+        // A hidden tab reads nothing; what is waiting is read when the tab is shown again.
+        if (document.hidden) return;
         const list = [...pending.current].flatMap((key) => targets.current.get(key)?.target ?? []);
         pending.current.clear();
-        if (list.length && !document.hidden) void read(list, new AbortController());
-      }, 50);
+        if (list.length) void read(list, new AbortController());
+      }, reactionReadDelay(spread));
     },
     [read],
   );
@@ -236,14 +272,18 @@ export function MessageReactionProvider({ children }: { children: ReactNode }) {
       const key = keyOf(target);
       const item = targets.current.get(key);
       targets.current.set(key, { target, count: (item?.count ?? 0) + 1 });
-      if (!item) queue(key);
+      // Known already (read before, or a new message with no reactions yet) and every change since
+      // would have been signalled: what is on screen stands, with no read.
+      const known =
+        key in store.get() && knowledge.knows(key, updates?.streamEra() ?? 0, covered(target));
+      if (!item && !known) queue(key, knowledge.justArrived(key));
       return () => {
         const item = targets.current.get(key);
         if (item && item.count > 1) item.count--;
         else targets.current.delete(key); // Its last summary stays cached for when it scrolls back.
       };
     },
-    [queue],
+    [queue, store, knowledge, covered, updates],
   );
   useEffect(() => {
     alive.current = true;
@@ -272,6 +312,8 @@ export function MessageReactionProvider({ children }: { children: ReactNode }) {
     if (!updates) void load();
     const visibility = () => {
       if (document.hidden) {
+        // Live events are not applied while hidden: nothing known stands until it is read again.
+        knowledge.forgetAll();
         reading.current?.abort();
         readingDirect.current?.abort();
         return;
@@ -282,6 +324,8 @@ export function MessageReactionProvider({ children }: { children: ReactNode }) {
         const direct = [...targets.current.values()].flatMap(({ target }) =>
           target.kind === "dm" ? [target] : [],
         );
+        // A signalled read that was still waiting when the tab was hidden goes now.
+        if (pending.current.size) queue();
         if (!direct.length) return;
         reading.current?.abort();
         const controller = new AbortController();
@@ -291,23 +335,48 @@ export function MessageReactionProvider({ children }: { children: ReactNode }) {
     };
     const signal = (event: Event) => {
       const { room, messageId } = (event as CustomEvent<ChatReactionEventDetail>).detail ?? {};
-      const key = room && messageId ? keyOf({ kind: "room", room, messageId }) : "";
-      if (targets.current.has(key)) queue(key);
+      // A reaction change that names no message (the Postgres channel's): any message may have changed.
+      if (!room || !messageId) return knowledge.forgetAll();
+      const key = keyOf({ kind: "room", room, messageId });
+      // Off screen as well: what was known of this message no longer stands.
+      knowledge.signal(key);
+      if (targets.current.has(key)) queue(key, true);
     };
+    // A new message: live, numbered and in step it is taken as having no reactions (its row then
+    // skips its first read); otherwise it is only noted as just arrived (its first read is spread).
+    const arrival = (event: Event) => {
+      const detail = (event as CustomEvent<RoomEventDetail>).detail;
+      const room = parseChatRoom(detail?.new?.room_slug);
+      const messageId = detail?.new?.id;
+      if (detail?.eventType !== "INSERT" || !room || typeof messageId !== "string") return;
+      const target: ReactionTarget = { kind: "room", room, messageId };
+      const key = keyOf(target);
+      const live = detail.via === "ably" && detail.numbered === true && !detail.caughtUp;
+      const fresh = live && covered(target) && !targets.current.has(key) && !(key in store.get());
+      const created = Date.parse(String(detail.new.created_at));
+      if (knowledge.newMessage(key, updates?.streamEra() ?? 0, fresh, created))
+        store.update((current) => ({ ...current, [key]: [] }));
+    };
+    const offline = () => knowledge.forgetAll();
     document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("offline", offline);
     window.addEventListener(CHAT_REACTION_EVENT, signal);
+    window.addEventListener("chat-room-event", arrival);
     return () => {
       alive.current = false;
       reading.current?.abort();
       readingDirect.current?.abort();
       live.forEach((controller) => controller.abort());
       clearTimeout(timer.current);
+      timer.current = undefined;
       document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("offline", offline);
       window.removeEventListener(CHAT_REACTION_EVENT, signal);
+      window.removeEventListener("chat-room-event", arrival);
       stop?.();
       stopDirect?.();
     };
-  }, [load, loadDirect, queue, read, updates]);
+  }, [load, loadDirect, queue, read, updates, knowledge, covered, store]);
   const set = useCallback(
     async (target: ReactionTarget, emoji: Emoji, active: boolean) => {
       version.current++;

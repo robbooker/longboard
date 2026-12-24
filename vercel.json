@@ -111,6 +111,21 @@
       "regions": [
         "pdx1"
       ]
+    },
+    "app/api/webinar/watch/open/route.ts": {
+      "regions": [
+        "pdx1"
+      ]
+    },
+    "app/api/webinar/watch/progress/route.ts": {
+      "regions": [
+        "pdx1"
+      ]
+    },
+    "app/api/cron/chat-push/route.ts": {
+      "regions": [
+        "pdx1"
+      ]
     }
   }
 }

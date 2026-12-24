@@ -4,10 +4,14 @@ import { chatName } from "@/lib/chatDisplayName";
 import { memberKeys } from "@/lib/memberAccess";
 import { isLongboardEmail } from "@/lib/members/join";
 import type { MemberPerson } from "@/lib/members/types";
-import { memberReplyTo } from "@/lib/members/replyTo";
+import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/mail/mailer";
+import { CLUB_PATH, longboardSignInLink, validWelcomeToken, welcomeLink } from "@/lib/signInLinks";
 import { UPGRADE_PATH } from "@/lib/members/upgrade";
 import { promoUnsubscribeOneClickUrl, promoUnsubscribeToken, promoUnsubscribeUrl } from "@/lib/members/promoUnsubscribe";
-export { DEFAULT_REPLY_TO } from "@/lib/members/replyTo";
+export { DEFAULT_REPLY_TO } from "@/lib/mail/replyTo";
+// #659: the mailer and the plain sign-in-link pieces live in shared files now; re-exported so the member code and its tests read them here as before.
+export { chatUrl, resendMailer, senderWithName, type Mail, type Mailer } from "@/lib/mail/mailer";
+export { CLUB_PATH, WELCOME_TOKEN_RE, longboardSignInLink, validWelcomeToken, welcomeLink } from "@/lib/signInLinks";
 
 /**
  * #390: the Booker Stock Club welcome. When Stripe first grants a person access, we email them
@@ -34,9 +38,6 @@ export const CHECKOUT_SIGN_IN_WINDOW_MS = 2 * 60 * 60 * 1000;
 export const NEW_LINKS_PER_HOUR = 3;
 /** Thank-you button presses per checkout session an hour. */
 export const CHECKOUT_TOKENS_PER_HOUR = 5;
-export const WELCOME_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
-/** Where club buyers land after signing in: the Booker Stock Club room (Liz, 12-17). */
-export const CLUB_PATH = "/chat?room=club";
 
 export type WelcomeStatus = "pending" | "sent" | "failed" | "not_needed";
 export type WelcomeKind = "club" | "longboard";
@@ -126,14 +127,6 @@ export async function hasInnerCircle(store: Pick<WelcomeStore, "accessKeys">, em
 
 export const newWelcomeToken = () => randomBytes(32).toString("base64url");
 export const welcomeTokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
-export const validWelcomeToken = (token: unknown): token is string => typeof token === "string" && WELCOME_TOKEN_RE.test(token);
-
-/** The club chat's address in links (MEMBERS_CHAT_URL, for tests and previews). */
-export function chatUrl() {
-  return (process.env.MEMBERS_CHAT_URL || "https://chat.robbooker.com").replace(/\/+$/, "");
-}
-export const welcomeLink = (token: string) => `${chatUrl()}/join/club/welcome?t=${encodeURIComponent(token)}`;
-export const longboardSignInLink = () => `${chatUrl()}/login?next=${encodeURIComponent(CLUB_PATH)}`;
 /** The Stripe name, if it works as a chat name, to fill in the name box. */
 export const suggestedName = (name: string | null | undefined) => chatName(name ?? "") ?? "";
 
@@ -161,44 +154,6 @@ export async function welcomeTokenState(store: WelcomeStore, token: unknown, now
   if (Date.parse(row.expires_at) <= now.getTime()) return { state: "expired", token: row };
   return { state: "ready", token: row };
 }
-
-/**
- * headers: optional extra email headers (e.g. List-Unsubscribe on webinar follow-ups). Left out,
- * the request to the provider is exactly what it was before the field existed.
- */
-/** fromName: optional sender display name (e.g. "Rob Booker" on webinar emails); the address stays MEMBERS_FROM_EMAIL's. */
-/** idempotencyKey: optional Resend Idempotency-Key request header (the same key within 24 hours sends once). */
-export type Mail = { to: string; subject: string; text: string; html: string; tag: string; headers?: Record<string, string>; fromName?: string; idempotencyKey?: string };
-
-/** MEMBERS_FROM_EMAIL with its display name swapped for `name` (address unchanged). */
-export function senderWithName(from: string, name: string | undefined): string {
-  const clean = (name ?? "").replace(/["<>\r\n]/g, "").trim();
-  if (!clean) return from;
-  const address = from.match(/<([^<>\s]+@[^<>\s]+)>\s*$/)?.[1] ?? (/^[^<>\s]+@[^<>\s]+$/.test(from.trim()) ? from.trim() : null);
-  return address ? `${clean} <${address}>` : from;
-}
-export type Mailer = (mail: Mail) => Promise<{ ok: boolean; error?: string }>;
-
-/** Resend (RESEND_API_KEY), from MEMBERS_FROM_EMAIL; replies to MEMBERS_REPLY_TO (default support@robbooker.com). */
-export const resendMailer: Mailer = async (mail) => {
-  const apiKey = process.env.RESEND_API_KEY;
-  const configuredFrom = process.env.MEMBERS_FROM_EMAIL;
-  if (!apiKey || !configuredFrom) return { ok: false, error: "email_not_configured" };
-  const from = senderWithName(configuredFrom, mail.fromName);
-  const extraHeaders = mail.headers && Object.keys(mail.headers).length > 0 ? { headers: mail.headers } : {};
-  const replyTo = memberReplyTo();
-  try {
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", ...(mail.idempotencyKey ? { "Idempotency-Key": mail.idempotencyKey } : {}) },
-      body: JSON.stringify({ from, to: [mail.to], subject: mail.subject, text: mail.text, html: mail.html, reply_to: [replyTo], tags: [{ name: "kind", value: mail.tag }], ...extraHeaders }),
-      signal: AbortSignal.timeout(8000),
-    });
-    return response.ok ? { ok: true } : { ok: false, error: `resend_${response.status}` };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error && error.name === "TimeoutError" ? "resend_timeout" : "resend_unreachable" };
-  }
-};
 
 const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 

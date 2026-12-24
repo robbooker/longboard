@@ -7,7 +7,7 @@
 //
 // Only a data source: nothing here scores or flags anything else. Asked only for rows whose block is
 // "US" (the route decides), once a day per ticker per server instance (Short Check asked for 24 hours
-// on our side; a module-level cache like the shares in lib/chatGainersShares.ts). A failed or "unknown"
+// on our side; a module-level cache like the shares in lib/marketShares.ts). A failed or "unknown"
 // answer is asked again after an hour. Quiet in every failure: no key, a refused key, the daily limit,
 // a slow or broken answer all mean no marker, never an error, and the key is never logged or sent on.
 
