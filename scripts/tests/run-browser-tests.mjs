@@ -330,6 +330,7 @@ process.on('SIGINT', abort); process.on('SIGTERM', abort);
 // Which processor this runner has, for the record (results.json): hosted runners differ in speed by
 // half again, and a shard that took long is easier to read with it.
 const machine = (cpu => ({ cpu: cpu.match(/model name\s*:\s*(.*)/)?.[1] ?? null, cores: (cpu.match(/^processor/gm) ?? []).length }))((() => { try { return readFileSync('/proc/cpuinfo', 'utf8'); } catch { return ''; } })());
+const PROOF = 'fail'; // TEMPORARY (#666 proof runs; reverted)
 const results = [];
 const byName = new Map(runnable.map(t => [t.name, t]));
 const status = {};
@@ -337,6 +338,8 @@ const attemptOfRun = Number(process.env.GITHUB_RUN_ATTEMPT) || 1;
 console.log(`shard ${shard.join('/')}: ${loads[shard[0] - 1].tests.length} tests of its own${offset ? `, ports +${offset}` : ''}; logs in ${out}; ${store ? 'taking over free tests when done' : 'the fixed plan'}; runner: ${machine.cpu}`);
 for await (const { name, kind } of takeTests({ store, loads, shard: shard[0], attempt: attemptOfRun, sleep, say: text => { if (store || process.env.GITHUB_ACTIONS) console.log(`  [shared] ${text}`); }, status })) {
   const t = byName.get(name);
+  // TEMPORARY (#666 proof): PROOF 'skip' marks this test and does not run it (first attempt only).
+  if (PROOF === 'skip' && name === 'chat-clipboard' && attemptOfRun === 1) { console.log(`  PROOF: ${name} is marked (${kind}) and NOT run`); continue; }
   const started = Date.now();
   let r, base, attempt = 0;
   const failures = [];
@@ -344,6 +347,8 @@ for await (const { name, kind } of takeTests({ store, loads, shard: shard[0], at
     const file = t.name.replace(':', '--'); // artifact uploads refuse ':' in file names
     base = join(out, attempt ? `${file}.retry${attempt}` : file);
     r = await runOnce(t, base);
+    // TEMPORARY (#666 proof): PROOF 'fail' fails this test on both tries (first attempt only).
+    if (PROOF === 'fail' && name === 'chat-api-tokens' && attemptOfRun === 1) r = { code: 1, error: 'PROOF: deliberate failure' };
     if (r.code === 0) break;
     failures.push({ attempt, exit: r.code, error: failureLine(base, r) });
     if (attempt < retries) {
