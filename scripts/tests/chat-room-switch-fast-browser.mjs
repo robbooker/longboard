@@ -6,8 +6,11 @@
 // around it itself: the two requests of before), and once with it ON. The test requires
 //   - the same landing both ways: the landing row's distance from the top of the list, the list's
 //     distance from its end, the rows loaded, the "unread starts here" mark and the notice shown;
+//   - the same read marker both ways: the furthest message the page tells the server was read
+//     (POST /api/chat/activity) in each case, and never past what the member was shown;
 //   - one request on the way to the landing where there were two;
-//   - a room with nothing kept still waiting for its own history read before it shows messages.
+//   - a landing that does not wait for the bell or any other read (they answer slowly in one case);
+//   - a room with nothing kept showing its messages on that one answer.
 // Cases, at 1440 and 390 px wide: first visit with nothing unread; a kept room with nothing unread;
 // unread inside the newest page; unread older than the newest page; unread in a reply; a landing
 // message deleted meanwhile; a room kept only by the device (after a reload); first visits with
@@ -17,9 +20,10 @@
 // Replies while away: the rows a kept room holds grow when their new reply counts come back, and
 // the list is put at its landing spot on the rows as they are then. With two requests the counts
 // (asked for as the room is shown) were back before the second request's page. With one, the page
-// can come back first; it must wait for them. The case picks a first unread message whose tail fits
-// the screen only while the counts are missing: put at its spot too early, the list would count as
-// "at the newest message", follow the end, and lose the first unread message as the rows grow.
+// can come back first, so the one answer carries the counts of its messages and they are drawn with
+// it. The case picks a first unread message whose tail fits the screen only while the counts are
+// missing: put at its spot on rows without them, the list would count as "at the newest message",
+// follow the end, and lose the first unread message as the rows grow.
 import {build} from 'esbuild';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -56,7 +60,9 @@ async function run(width,oneRequest){
  const page=await browser.newPage();await page.setViewport({width,height:900});const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack)});
  // The scripted server's state: where SOCIAL opens, what is deleted, how slowly it answers.
  const s={landing:null,unread:null,parent:null,gone:new Set(),openingDelay:0,aroundDelay:0,batchDelay:0,replies:false,bell:0,activityReads:0};
+ const readPosts=[]; // what the page told the server was read: {room, through}
  const requests=[]; // every chat read: {path, query, batched}
+ const countsOf=(room,all)=>{const ids=all.filter(i=>s.replies&&room==='social'&&i.startsWith('31000000')&&Number(i.slice(-12))>=60&&Number(i.slice(-12))<=120);return {counts:Object.fromEntries(ids.map(i=>[i,1])),threads:Object.fromEntries(ids.map(i=>[i,{last:'2026-09-21T12:30:00Z',people:[{key:other,name:'Bob',member:other}]}]))};};
  const answer=async(url,batched)=>{
   const q=url.searchParams,room=q.get('room');
   if(url.pathname==='/api/chat/opening'||url.pathname==='/api/chat/history')requests.push({path:url.pathname,room,around:q.get('around'),range:q.get('range'),page:q.get('page'),batched});
@@ -67,7 +73,8 @@ async function run(width,oneRequest){
    // Switch off: the landing spot alone, whatever was asked (app/api/chat/opening/route.ts). On: lib/chatRoomSwitch.ts.
    if(!oneRequest||q.get('page')!=='1')return {body:spot};
    if(!spot.messageId)return {body:{...spot,combined:true}};
-   return {body:{...spot,combined:true,...(s.gone.has(spot.messageId)?{pageError:404}:{page:around(spot.messageId)})}};
+   if(s.gone.has(spot.messageId))return {body:{...spot,combined:true,pageError:404}};
+   const page=around(spot.messageId);return {body:{...spot,combined:true,page,replies:countsOf(room,page.messages.map(m=>m.id))}};
   }
   if(url.pathname==='/api/chat/history'){
    if(room!=='social')return {body:{messages:roomMessages,reactions:[]}};
@@ -77,7 +84,7 @@ async function run(width,oneRequest){
    return {body:{messages:social.slice(-80).filter(m=>!s.gone.has(m.id)),reactions:[],hasMore:true}};
   }
   // Replies while away: every SOCIAL message from 60 on has one reply, by Bob.
-  if(url.pathname==='/api/chat/thread-counts'){const ids=(q.get('ids')??'').split(',').filter(i=>s.replies&&room==='social'&&i.startsWith('31000000')&&Number(i.slice(-12))>=60&&Number(i.slice(-12))<=120);return {body:{counts:Object.fromEntries(ids.map(i=>[i,1])),threads:Object.fromEntries(ids.map(i=>[i,{last:'2026-09-21T12:30:00Z',people:[{key:other,name:'Bob',member:other}]}]))}};}
+  if(url.pathname==='/api/chat/thread-counts')return {body:countsOf(room,(q.get('ids')??'').split(','))};
   if(url.pathname==='/api/chat')return {body:{isOpen:true}};
   if(url.pathname==='/api/chat/pins')return {body:{pins:[]}};
   if(url.pathname==='/api/chat/favorite')return {body:{favorite:null}};
@@ -90,6 +97,7 @@ async function run(width,oneRequest){
  page.on('request',async request=>{
   const url=new URL(request.url());if(!url.pathname.startsWith('/api/'))return request.continue();
   const respond=({status=200,body})=>request.respond({status,contentType:'application/json',body:JSON.stringify(body)}).catch(()=>{});
+  if(url.pathname==='/api/chat/activity'&&request.method()==='POST'){const body=JSON.parse(request.postData()||'{}');if(body.kind==='room'&&body.roomThrough)readPosts.push({room:body.room,through:body.roomThrough});}
   if(url.pathname==='/api/chat/updates'){
    const paths=JSON.parse(request.postData()).paths;await pause(s.batchDelay);
    const results=[];for(const path of paths){const made=await answer(new URL(path,url.origin),true);results.push({path,status:made.status??200,data:made.body});}
@@ -106,21 +114,26 @@ async function run(width,oneRequest){
  const bell=async count=>{s.bell=count;const before=s.activityReads;await page.evaluate(()=>window.dispatchEvent(new Event('online')));for(let i=0;i<60&&s.activityReads===before;i++)await pause(50);assert.ok(s.activityReads>before,'the bell was read again');await pause(300);};
  const open=async()=>{await page.goto(`http://127.0.0.1:${port}/`);await page.waitForSelector(`#chat-message-${id(80)}`);/* #663: Community starts folded on this page. */await page.evaluate(()=>document.querySelector('[data-sidebar-fold="community"][aria-expanded="false"]')?.click());await page.waitForSelector(link('social'));await pause(400);};
  const toMain=async()=>{Object.assign(s,{landing:null,unread:null,parent:null,openingDelay:0,aroundDelay:0,batchDelay:0});s.gone.clear();await page.evaluate(sel=>document.querySelector(sel).click(),link('main'));await page.waitForFunction(target=>{const row=document.getElementById(`chat-message-${target}`);return row&&row.getBoundingClientRect().width>0&&!row.closest('[data-positioning]');},{},id(80));await pause(400);};
- const toSocial=async()=>{const mark=requests.length;await page.evaluate(sel=>document.querySelector(sel).click(),link('social'));return {mark};};
- const reads=mark=>{const made=requests.slice(mark).filter(r=>r.room==='social');return {opening:made.filter(r=>r.path==='/api/chat/opening').length,around:made.filter(r=>r.path==='/api/chat/history'&&r.around&&!r.batched).length,askedForPage:made.filter(r=>r.path==='/api/chat/opening').every(r=>r.page==='1')};};
+ const toSocial=async()=>{const mark=requests.length,readMark=readPosts.length,at=Date.now();await page.evaluate(sel=>document.querySelector(sel).click(),link('social'));return {mark,readMark,at};};
+ const reads=(mark,readMark=0)=>{const made=requests.slice(mark).filter(r=>r.room==='social');return {readThrough:Math.max(0,...readPosts.slice(readMark).filter(r=>r.room==='social').map(r=>r.through)),opening:made.filter(r=>r.path==='/api/chat/opening').length,around:made.filter(r=>r.path==='/api/chat/history'&&r.around&&!r.batched).length,askedForPage:made.filter(r=>r.path==='/api/chat/opening').every(r=>r.page==='1')};};
  const out={};
  // One case: SOCIAL opens at `landing` (null: nothing unread); `n` is the row the landing is measured on.
- const visit=async(name,n,spot,{count,slowHistory=false}={})=>{
-  Object.assign(s,{landing:null,unread:null,parent:null,...spot,openingDelay:150,batchDelay:slowHistory?900:0});
+ const visit=async(name,n,spot,{count,slowHistory=false,timed=false}={})=>{
+  Object.assign(s,{landing:null,unread:null,parent:null,...spot,openingDelay:150,batchDelay:slowHistory?900:timed?1500:0});
   if(count!==undefined)await bell(count);
-  const {mark}=await toSocial();
-  let showing=null;
+  const {mark,readMark,at}=await toSocial();
+  let showing=null,landedIn=null;
+  if(timed){
+   // When the list first stands at the landing message, from the click.
+   await page.waitForFunction(target=>{const row=document.getElementById(`chat-message-${target}`);const log=row?.closest('[role="log"]');return !!log&&log.getBoundingClientRect().width>0&&!log.hasAttribute('data-positioning')&&row.hasAttribute('data-unread-start')&&Math.abs(row.getBoundingClientRect().top-log.getBoundingClientRect().top)<5;},{polling:20},sid(n));
+   landedIn=Date.now()-at;
+  }
   if(slowHistory){
    // The landing spot (and, with one request, its page) has answered; the room's own history read has not.
    await pause(550);const log=await list();showing=await page.evaluate(log=>!!log&&!log.hasAttribute('data-positioning')&&!log.querySelector('[data-skeleton]'),log);
   }
-  const landing=await settled(n);await pause(300);
-  out[name]={landing,reads:reads(mark),...(slowHistory?{showing}:{})};
+  const landing=await settled(n);await pause(timed?2100:900);
+  out[name]={landing,reads:reads(mark,readMark),...(slowHistory?{showing}:{}),...(timed?{landedIn}:{})};
   await toMain();
  };
  // A kept room: SOCIAL was just shown at its newest messages on this page (its copy is whole and recent).
@@ -129,6 +142,12 @@ async function run(width,oneRequest){
  await visit('first visit, nothing unread',120,{},{count:0});
  await visit('kept, nothing unread',120,{},{count:0});
  await visit('kept, unread in the newest page',90,{landing:sid(90)},{count:31});
+ await keep();
+ // The bell has not heard of the unread messages: the room is on screen at its newest message while its landing spot is looked up.
+ await visit('kept, unread in the newest page, bell not yet updated',95,{landing:sid(95)},{count:0});
+ await keep();
+ // Every batched read (the bell, the inbox, this room's own reads) answers slowly; the landing must not wait for any of them.
+ await visit('kept, unread in the newest page, slow bell',90,{landing:sid(90)},{count:31,timed:true});
  await keep();
  await visit('kept, unread older than the newest page',20,{landing:sid(20)},{count:101});
  await keep();
@@ -152,7 +171,7 @@ async function run(width,oneRequest){
  for(const [name,count] of [['kept, replies arrived while away',121-first],['kept, replies arrived while away, bell not yet updated',0]]){
   Object.assign(s,{landing:sid(first),replies:true});await bell(count);
   Object.assign(s,{openingDelay:100,aroundDelay:250,batchDelay:250});
-  const {mark}=await toSocial();const landing=await settled(first);await pause(300);out[name]={landing,reads:reads(mark),first};
+  const {mark,readMark}=await toSocial();const landing=await settled(first);await pause(900);out[name]={landing,reads:reads(mark,readMark),first};
   s.replies=false;await toMain();await shown(false);
  }
  // Only the device's copy: the page is loaded again, and SOCIAL is drawn from what the device kept.
@@ -169,25 +188,38 @@ async function run(width,oneRequest){
 }
 
 const AWAY=['kept, replies arrived while away','kept, replies arrived while away, bell not yet updated'];
-const UNREAD=[...AWAY,'kept, unread in the newest page','kept, unread older than the newest page','kept, unread in a reply','kept, landing message deleted','kept by the device, unread in the newest page','first visit, unread in the newest page','first visit, unread older than the newest page'];
+const STALE='kept, unread in the newest page, bell not yet updated';
+const SLOW=1500*scale; // how slowly the batched reads answer in the slow-bell case
+const UNREAD=[...AWAY,'kept, unread in the newest page','kept, unread in the newest page, bell not yet updated','kept, unread in the newest page, slow bell','kept, unread older than the newest page','kept, unread in a reply','kept, landing message deleted','kept by the device, unread in the newest page','first visit, unread in the newest page','first visit, unread older than the newest page'];
 const NONE=['first visit, nothing unread','kept, nothing unread'];
 try{
  for(const width of [1440,390]){
   const two=await run(width,false),one=await run(width,true);
+  console.log(`landings ${width}: ${JSON.stringify(Object.fromEntries(Object.entries(one).map(([name,v])=>[name,{top:v.landing.top,fromBottom:v.landing.fromBottom,rows:`${v.landing.first}-${v.landing.last}`,read:v.reads.readThrough,readTwo:two[name].reads.readThrough}])))}`);
   for(const name of [...NONE,...UNREAD]){
    const before=two[name],now=one[name],at=`${name} at ${width}px`;
    // 1. The landing is the same with one request as with two.
    assert.deepEqual(now.landing,before.landing,`${at}: same landing with one request as with two`);
    // 2. Requests on the way to the landing.
-   assert.ok(before.reads.askedForPage&&now.reads.askedForPage,`${at}: the landing-spot request asks for its page`);
+   assert.ok(now.reads.askedForPage,`${at}: the landing-spot request asks for its page`);
    assert.equal(before.reads.opening,1,`${at}: one landing-spot request (switch off)`);
    assert.equal(now.reads.opening,1,`${at}: one landing-spot request`);
    assert.equal(before.reads.around,UNREAD.includes(name)?1:0,`${at}: with the switch off the page around the landing message is asked for, as before`);
    assert.equal(now.reads.around,0,`${at}: no second request for the page around the landing message`);
+   // 2b. The read marker: the same furthest message reported read both ways.
+   // (Where the bell had not heard of the unread messages the room stands at its newest message while its landing spot is
+   // looked up; with two requests whether that got reported as read depended on timing. With one it never is: checked below.)
+   if(name!==STALE)assert.equal(now.reads.readThrough,before.reads.readThrough,`${at}: the same read marker with one request as with two`);
+   else assert.ok(now.reads.readThrough<=before.reads.readThrough,`${at}: nothing more is reported read with one request than with two`);
   }
+  // Switch off: once an answer has come without a page (here: LB's, as the page loaded), the browser asks the old way (no page=1, no list of messages).
+  for(const name of ['first visit, nothing unread','kept, nothing unread','kept, unread in the newest page','kept, unread in a reply'])assert.equal(two[name].reads.askedForPage,false,`${name} at ${width}px: with the switch off the later requests are the old ones`);
   // 3. Where each case lands (the same both ways, checked above).
   for(const name of NONE)assert.ok(one[name].landing.fromBottom<5&&!one[name].landing.notice,`${name} at ${width}px opens at the newest message: ${JSON.stringify(one[name].landing)}`);
-  for(const name of ['kept, unread in the newest page','kept by the device, unread in the newest page','first visit, unread in the newest page']){
+  {const l=one[STALE].landing;assert.ok(Math.abs(l.top)<5&&l.unreadStart&&!l.notice,`${STALE} at ${width}px opens at the first unread message: ${JSON.stringify(l)}`);assert.deepEqual([l.first,l.last],[55,120],'the page around message 95');
+   // Its read marker: the landing message, and nothing from where the list stood before the jump.
+   assert.equal(one[STALE].reads.readThrough,95,`${STALE} at ${width}px: the first unread message is reported read, nothing past it`);}
+  for(const name of ['kept, unread in the newest page','kept, unread in the newest page, slow bell','kept by the device, unread in the newest page','first visit, unread in the newest page']){
    const l=one[name].landing;assert.ok(Math.abs(l.top)<5&&l.unreadStart&&!l.notice,`${name} at ${width}px opens at the first unread message: ${JSON.stringify(l)}`);
    assert.deepEqual([l.first,l.last],[50,120],`${name} at ${width}px: the page around message 90`);
   }
@@ -198,13 +230,19 @@ try{
   {const l=one['kept, unread in a reply'].landing;assert.ok(l.inView&&!l.unreadStart&&!l.notice,`an unread reply at ${width}px opens the room at the message it answers: ${JSON.stringify(l)}`);assert.deepEqual([l.first,l.last],[20,99],'the page around message 60');}
   {const l=one['kept, landing message deleted'].landing;assert.ok(l.notice&&l.fromBottom<5,`a deleted landing message at ${width}px: the notice, and the room at its newest message: ${JSON.stringify(l)}`);}
   for(const name of AWAY){const {landing:l,first}=one[name];assert.equal(first,two[name].first);assert.ok(Math.abs(l.top)<5&&l.unreadStart&&l.fromBottom>5&&!l.notice,`${name} at ${width}px: the room opens at the first unread message (${first}), not at its end: ${JSON.stringify(l)}`);}
-  // 4. A room with nothing kept shows its messages when its own history read has answered (slow
-  // here), with one request as with two.
+  // 4. Nothing past the screen is reported read: where the room opens above its newest message, the
+  // marker stays short of it (both ways; the two are equal, checked above).
+  // (Not where the landing message is gone. Where the bell had not heard of the unread messages: with one request only, see above.)
+  for(const name of UNREAD.filter(n=>n!=='kept, landing message deleted'))for(const way of name===STALE?[one]:[two,one])assert.ok(way[name].reads.readThrough<120,`${name} at ${width}px: the newest message is not reported read while the room stands above it (reported ${way[name].reads.readThrough})`);
+  // 5. The landing waits for no other read: with every batched read answering after ${SLOW} ms it is
+  // there in the time of the one request (150 ms) plus drawing.
+  {const name='kept, unread in the newest page, slow bell';assert.ok(one[name].landedIn<SLOW-500*scale,`${name} at ${width}px: landed in ${one[name].landedIn} ms, not held by reads that take ${SLOW} ms`);console.log(`slow bell ${width}: landed in ${one[name].landedIn} ms with one request, ${two[name].landedIn} ms with two; batched reads answer after ${SLOW} ms`);}
+  // 6. A room with nothing kept: with two requests it showed placeholder rows until its own history
+  // read answered (slow here); with one it shows its messages on that answer.
   for(const name of ['first visit, unread in the newest page','first visit, unread older than the newest page']){
    assert.equal(two[name].showing,false,`${name} at ${width}px: with the switch off the room waits for its history read, as before`);
-   assert.equal(one[name].showing,false,`${name} at ${width}px: with one request the room waits for its history read too`);
+   assert.equal(one[name].showing,true,`${name} at ${width}px: with one request the room shows its messages on that answer`);
   }
-  console.log(`landings ${width}: ${JSON.stringify(Object.fromEntries(Object.entries(one).map(([name,v])=>[name,{top:v.landing.top,fromBottom:v.landing.fromBottom,rows:`${v.landing.first}-${v.landing.last}`}])))}`);
   console.log(`PASS room switch ${width}: same landing with one request as with two in ${NONE.length+UNREAD.length} cases; one request where there were two`);
  }
 }finally{await browser.close();await new Promise(r=>server.close(r));await rm(output,{recursive:true,force:true});}

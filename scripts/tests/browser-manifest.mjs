@@ -435,8 +435,9 @@ export const TESTS = [
   { name: 'chat-u01-header', db: 54478 },
   { name: 'chat-unread-dms-button', area: 'dms', env: ['sidebarFolded'] },
   { name: 'chat-unread-opening', fixture: 'none' },
+  { name: 'chat-unread-opening', variant: 'page', args: ['--page'], fixture: 'none' },
   // SWITCH-FAST: a room switch in one request lands exactly as it did with two (builds its own page).
-  { name: 'chat-room-switch-fast', fixture: 'none', weight: 200 },
+  { name: 'chat-room-switch-fast', fixture: 'none', timeout: 720, weight: 330 },
   // Waits out up to five documented background refresh cycles (30-65 s each); takes 150-260 s on CI.
   { name: 'chat-user-name-updates', timeout: 420 },
   { name: 'chat-visible-notifications' },
