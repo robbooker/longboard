@@ -337,12 +337,17 @@ function runner() {
   return { cpu: cpu.match(/model name\s*:\s*(.*)/)?.[1] ?? null, cores: (cpu.match(/^processor/gm) ?? []).length, bench: Math.round(Number(process.hrtime.bigint() - began) / 1e6) };
 }
 const machine = runner();
+// Fast and slow, for browser-queue.mjs's "long tests go to fast runners". Measured over one run of 36
+// shards (51502042027): runners under 420 ms took 0.83 to 1.05 times the planned time (median 0.87),
+// runners over 500 ms 0.86 to 1.36 (median 1.07). The gate's summary shows each run's spread; when
+// GitHub's machines change and nobody is fast or everybody is, the shards simply stop trading long tests.
+const pace = machine.bench <= 420 ? 'fast' : machine.bench >= 500 ? 'slow' : undefined;
 const results = [];
 const byName = new Map(runnable.map(t => [t.name, t]));
 const status = {};
 const attemptOfRun = Number(process.env.GITHUB_RUN_ATTEMPT) || 1;
-console.log(`shard ${shard.join('/')}: ${loads[shard[0] - 1].tests.length} tests of its own${offset ? `, ports +${offset}` : ''}; logs in ${out}; ${store ? 'taking over free tests when done' : 'the fixed plan'}; runner: ${machine.cpu}, ${machine.bench} ms`);
-for await (const { name, kind } of takeTests({ store, loads, shard: shard[0], attempt: attemptOfRun, sleep, say: text => { if (store || process.env.GITHUB_ACTIONS) console.log(`  [shared] ${text}`); }, status })) {
+console.log(`shard ${shard.join('/')}: ${loads[shard[0] - 1].tests.length} tests of its own${offset ? `, ports +${offset}` : ''}; logs in ${out}; ${store ? 'taking over free tests when done' : 'the fixed plan'}; runner: ${machine.cpu}, ${machine.bench} ms${pace ? ` (${pace})` : ''}`);
+for await (const { name, kind } of takeTests({ store, loads, shard: shard[0], attempt: attemptOfRun, sleep, say: text => { if (store || process.env.GITHUB_ACTIONS) console.log(`  [shared] ${text}`); }, status, pace })) {
   const t = byName.get(name);
   const started = Date.now();
   let r, base, attempt = 0;
@@ -375,7 +380,7 @@ for await (const { name, kind } of takeTests({ store, loads, shard: shard[0], at
 cleanup();
 const retired = selected.filter(t => t.retired).map(t => ({ name: t.name, status: 'retired', reason: t.retired }));
 // Which run these results are of (#666): the gate (browser-gate.mjs) counts them only for that run.
-const of = { runId: process.env.GITHUB_RUN_ID ?? null, runAttempt: attemptOfRun, sha: process.env.GITHUB_SHA ?? null, event, ...(status.fixed ? { fixed: status.fixed } : {}), runner: machine };
+const of = { runId: process.env.GITHUB_RUN_ID ?? null, runAttempt: attemptOfRun, sha: process.env.GITHUB_SHA ?? null, event, ...(status.fixed ? { fixed: status.fixed } : {}), runner: { ...machine, pace: pace ?? null } };
 writeFileSync(join(out, 'results.json'), JSON.stringify({ shard, ...of, results, retired: shard[0] === 1 ? retired : [] }, null, 1));
 if (status.fixed && process.env.GITHUB_ACTIONS && shard[1] > 1) console.log(`::warning title=Chat browser tests, shard ${shard[0]}: the fixed plan::${status.fixed}. The shard ran its own tests and took none over.`);
 const failed = results.filter(r => r.status === 'fail');

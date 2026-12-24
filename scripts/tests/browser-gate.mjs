@@ -31,9 +31,12 @@ const shards = counts.sort((a, b) => counts.filter(n => n === b).length - counts
 const d = gateDecision({ planned: plannedTests(TESTS, event), shards, files, run, needs });
 const took = files.flatMap(f => (f.data?.results ?? []).filter(r => r.kind === 'take').map(r => r.name));
 const fixed = files.filter(f => f.data?.fixed).map(f => `${f.data.shard?.[0]} (${f.data.fixed})`);
+const benches = files.map(f => f.data?.runner?.bench).filter(Number.isFinite).sort((a, b) => a - b);
+const paces = p => files.filter(f => f.data?.runner?.pace === p).length;
 const lines = [`### Chat browser tests: ${d.ok ? 'passed' : 'FAILED'}`, '',
   `${d.passed} of ${d.planned} planned tests have a recorded pass in this run (run ${run.id}, attempt ${run.attempt}, ${run.sha.slice(0, 9)}, planned as ${event}).`,
   `${took.length} tests were taken over by a shard that had finished its own.${d.twice.length ? ` Run more than once: ${d.twice.join(', ')}.` : ''}`,
+  ...(benches.length ? [`Runners: ${benches[0]} to ${benches.at(-1)} ms on the runner's own measurement (median ${benches[benches.length >> 1]}); ${paces('fast')} counted as fast, ${paces('slow')} as slow.`] : []),
   ...(fixed.length ? ['', `On the fixed plan (the artifact store could not be used): shard ${fixed.join('; shard ')}.`] : []),
   ...(d.problems.length ? ['', ...d.problems.map(p => `- ${p}`)] : []), ''];
 console.log(lines.join('\n'));
