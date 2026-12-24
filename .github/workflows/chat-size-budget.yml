@@ -9,7 +9,11 @@ name: Chat size budget
 on:
   pull_request:
     branches: [main]
-    # labeled/edited re-run the check so a "size-ok" label or a "Size note:" line takes effect.
+    # labeled/edited re-run the comparison so a "size-ok" label or a "Size note:" line takes effect.
+    # Those runs do not build anything: they compare the sizes already measured for the commit
+    # (scripts/size/find-measurements.mjs). They used to build the branch and main again each time
+    # (20 such runs on 24 December, 98 runner minutes), and two edits in a row cancelled each other's
+    # builds, which showed on the pull request as cancelled checks.
     types: [opened, synchronize, reopened, labeled, unlabeled, edited]
   push:
     # eng-health: lets the branch that adds these checks run them before there is a PR; harmless after merge.
@@ -20,7 +24,9 @@ permissions:
 concurrency:
   # Label and description edits get their own group, so they never cancel a push run (and its speed check).
   group: chat-size-budget-${{ github.event.pull_request.number || github.ref }}-${{ contains(fromJSON('["labeled","unlabeled","edited"]'), github.event.action) && 'meta' || 'code' }}
-  cancel-in-progress: true
+  # A push replaces the run of the push before it. Label and description runs take seconds and are
+  # left to finish, so none shows as cancelled.
+  cancel-in-progress: ${{ !contains(fromJSON('["labeled","unlabeled","edited"]'), github.event.action) }}
 env:
   NEXT_TELEMETRY_DISABLED: '1'
   PUPPETEER_SKIP_DOWNLOAD: '1'
@@ -32,6 +38,8 @@ env:
 jobs:
   measure:
     name: Chat size budget (measure ${{ matrix.side }})
+    # A label or description edit changes no size: the budget job reuses this commit's measurements.
+    if: ${{ !contains(fromJSON('["labeled","unlabeled","edited"]'), github.event.action) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -99,22 +107,52 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      # To find and download the sizes another run of this workflow measured for the same commit.
+      actions: read
+    env:
+      META: ${{ contains(fromJSON('["labeled","unlabeled","edited"]'), github.event.action) }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
           sparse-checkout: scripts/size
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: env.META != 'true'
         with:
           pattern: chat-sizes-*
           merge-multiple: true
+      - name: Find the sizes already measured for this commit (label or description edit)
+        id: measured
+        if: env.META == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/size/find-measurements.mjs
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: env.META == 'true' && steps.measured.outputs.run != ''
+        with:
+          pattern: chat-sizes-*
+          merge-multiple: true
+          run-id: ${{ steps.measured.outputs.run }}
+          github-token: ${{ github.token }}
       - name: Compare with main
         id: compare
+        # Not when this commit is still being measured: that run compares, with the label and note as they are then.
+        if: steps.measured.outputs.wait != 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          # As they were when this run was started: used only when the pull request cannot be read below.
           PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           if [ "${{ needs.measure.result }}" = cancelled ]; then echo "The measure jobs were cancelled; nothing to compare."; exit 0; fi
+          # The label and the description as they are now, not as they were when the builds started:
+          # an edit made while this commit was being measured counts without another run.
+          if [ -n "$PR" ] && now=$(gh api "repos/$REPO/pulls/$PR" 2>/dev/null) && labels=$(jq -er '[.labels[].name] | join(",")' <<<"$now") && body=$(jq -r '.body // ""' <<<"$now"); then
+            export PR_LABELS="$labels" PR_BODY="$body"
+          fi
           test -f sizes-branch.json || { echo "This branch did not build; see the measure job."; exit 1; }
           node scripts/size/compare.mjs sizes-main.json sizes-branch.json --md comment.md
       - name: Comment on the pull request
