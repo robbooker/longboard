@@ -183,13 +183,22 @@ try {
     await page.waitForSelector('textarea[aria-label^="Message "]', { visible: true });
     assert.notEqual(new URL(page.url()).searchParams.get('room'), 'club');
     assert.equal(await page.$('[data-club-journal-link]'), null, 'no Journal link in what a member without the club is sent');
-    // The page: what the server sends back, before any redirect is followed, carries no journal.
-    const raw = await page.evaluate(async () => {
-      const r = await fetch('/chat/club-journal', { redirect: 'manual' });
-      return { type: r.type, status: r.status, text: await r.text().catch(() => '') };
-    });
-    assert(raw.type === 'opaqueredirect' || raw.status === 307, `the page answers with a redirect: ${raw.type} ${raw.status}`);
-    for (const ticker of TICKERS) assert(!raw.text.includes(ticker), `the redirect carries no ${ticker}`);
+    // The page: the raw answer the server gives, read here (not in the browser, which hides a
+    // redirect's body), before any redirect is followed. It is a redirect and carries no journal.
+    const rawPage = async (token) => {
+      const r = await fetch(`${base}/chat/club-journal`, { redirect: 'manual', headers: token ? { cookie: `lb-chat-session=${token}` } : {} });
+      return { status: r.status, location: r.headers.get('location') ?? '', text: await r.text() };
+    };
+    // First, the same read as the club member: it does carry the journal, so the check below means something.
+    const allowedRaw = await rawPage(clubToken);
+    assert.equal(allowedRaw.status, 200);
+    for (const ticker of TICKERS) assert(allowedRaw.text.includes(ticker), `a club member's raw page has ${ticker}`);
+    for (const [who, token, to] of [['a member without the club', icToken, '/chat/access?product=club'], ['a signed-out visitor', null, '/chat/login?room=club']]) {
+      const raw = await rawPage(token);
+      assert.equal(raw.status, 307, `${who}: the page answers with a redirect`);
+      assert(raw.location.endsWith(to), `${who}: sent to ${to}, got ${raw.location}`);
+      for (const word of [...TICKERS, '/api/chat/club/journal/chart', 'CT (', 'Halted']) assert(!raw.text.includes(word), `${who}: the redirect's body carries no "${word}"`);
+    }
     await page.goto(`${base}/chat/club-journal`, { waitUntil: 'domcontentloaded' });
     assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, '/chat/access?product=club', 'sent to the get access page');
     assert.equal(await page.$('[data-testid="club-alerts-days"]'), null);

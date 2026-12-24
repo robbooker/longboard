@@ -18,6 +18,10 @@ export type ClubJournalAccess = { ok: true } | { ok: false; reason: "signed_out"
 export async function clubJournalAccess(request?: NextRequest): Promise<ClubJournalAccess> {
   const auth = await requireChatUser(request);
   if (!auth.ok) return { ok: false, reason: auth.status === 503 ? "unavailable" : auth.status === 401 ? "signed_out" : "no_access" };
+  // A page for people in a browser: never a bot account, an API token or an agent, even one whose
+  // rooms list the club (the same narrowing canChatInLiveClub makes). The token routes list
+  // (chatApiRouteAllowed) already refuses them before this line; this keeps it true if that list changes.
+  if (auth.apiToken || auth.agent || auth.access.botRooms) return { ok: false, reason: "no_access" };
   return canAccessChatRoom(auth.access, "club") ? { ok: true } : { ok: false, reason: "no_access" };
 }
 

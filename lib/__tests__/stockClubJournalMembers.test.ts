@@ -3,6 +3,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { canAccessChatRoom, type ChatEntitlements } from "@/lib/chatAccess";
+import { chatApiRouteAllowed } from "@/lib/chatApiToken";
 import { groupClubAlerts, memberClubJournal, type ClubAlertRow } from "@/lib/club/stockClubAlerts";
 
 const mock = vi.hoisted(() => ({ requireChatUser: vi.fn(), createChatAdminClient: vi.fn(), reads: 0 }));
@@ -66,6 +67,38 @@ describe("members' journal access is the Booker Stock Club room rule", () => {
     const request = new NextRequest("http://localhost/api/chat/club/journal/chart/2026-12-21/CSBR");
     await clubJournalAccess(request);
     expect(mock.requireChatUser).toHaveBeenCalledWith(request);
+  });
+});
+
+describe("a bot or a token whose rooms include the club", () => {
+  // What the sign-in check would hand back if such a token ever got past the token routes list.
+  const TOKENS = {
+    botWithClub: { ...signedIn({ ...NONE, botRooms: ["club", "social"] }), serverSession: false, apiToken: true },
+    agentWithClub: { ...signedIn({ ...NONE, botRooms: ["club"] }), serverSession: false, apiToken: true, agent: { id: "agent" } },
+    memberApiToken: { ...signedIn({ ...NONE, longboard: true }), serverSession: false, apiToken: true },
+    adminApiToken: { ...signedIn({ ...NONE, longboard: true, admin: true }, "admin"), serverSession: false, apiToken: true },
+  };
+
+  it("is stopped by the real token routes list: neither the chart route nor the page is on it", () => {
+    expect(chatApiRouteAllowed("/api/chat/club/journal/chart/2026-12-21/CSBR")).toBe(false);
+    expect(chatApiRouteAllowed("/api/chat/club/journal/chart")).toBe(false);
+    expect(chatApiRouteAllowed("/chat/club-journal")).toBe(false);
+    // The page has no request to hand over, which the list also refuses.
+    expect(chatApiRouteAllowed(undefined)).toBe(false);
+  });
+
+  it("is refused by the journal itself too, though the room rule alone would say yes", async () => {
+    expect(canAccessChatRoom(TOKENS.botWithClub.access, "club")).toBe(true);
+    for (const [name, token] of Object.entries(TOKENS)) {
+      mock.requireChatUser.mockResolvedValue(token);
+      expect(await clubJournalAccess(), name).toEqual({ ok: false, reason: "no_access" });
+      expect(await loadMemberClubJournal(), name).toEqual({ status: "no_access" });
+      const res = await get("2026-12-21", "CSBR");
+      expect(res.status, name).toBe(404);
+      expect((await res.arrayBuffer()).byteLength, name).toBe(0);
+    }
+    expect(mock.createChatAdminClient).not.toHaveBeenCalled();
+    expect(mock.reads).toBe(0);
   });
 });
 
