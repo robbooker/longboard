@@ -3,6 +3,7 @@ import { allowedChatRooms, canUseDirectMessages, canWriteChatRoom } from "./chat
 import type { ChatAuthResult } from "./chatAuth";
 import { CHAT_UUID } from "./chatMembers";
 import { chatAblyKey, chatRealtimeRollout } from "./chatRealtimeChannels";
+import { chatDmLiveEnabled } from "./chatRealtimeDm";
 import type { ChatRealtimeExpectation } from "./chatRealtimeToken";
 import { chatRealtimeCapability, chatTypingClientId, chatTypingEnabled, type ChatCapability } from "./chatTyping";
 
@@ -18,11 +19,14 @@ export function chatRealtimeAllowed(auth: ChatAuthOk, env: Record<string, string
  * The one place a chat realtime token's clientId and rights are decided, so the token route and
  * the page's check of a stored token (#652) can never disagree. `memberId` is the member's id when
  * typing is on and the member is known; `conversations` the DMs that may signal typing.
+ * `dmMemberId`: the member whose own DM signal channel the token may subscribe to (see
+ * chatDmSignalMember for who gets one).
  */
 export function chatRealtimeRights(
   auth: ChatAuthOk,
   memberId: string | null,
   conversations: readonly string[] = [],
+  dmMemberId: string | null = null,
 ): { clientId: string; capability: ChatCapability } {
   const rooms = allowedChatRooms(auth.access);
   return {
@@ -33,8 +37,23 @@ export function chatRealtimeRights(
       writableRooms: rooms.filter((room) => canWriteChatRoom(auth.access, room, auth)),
       conversations: canUseDirectMessages(auth.access) ? conversations : [],
       typing: !!memberId,
+      dmSignalMember: chatDmSignalMember(auth, dmMemberId),
     }),
   };
+}
+
+/**
+ * THE DM SIGNAL RULE. Whose DM signal channel a token carries: the signed-in member's own, and
+ * only when this sign-in may use direct messages today. None for a bot account or an agent
+ * (canUseDirectMessages refuses both), for a public-webinar-only guest, for any API token (a
+ * script reads the inbox when it wants to; it gets no live DM signals), or with no member row.
+ * Never another member's channel and never a pattern: the caller passes the member found for
+ * this account's verified sign-in, and chatRealtimeCapability writes that one exact name.
+ */
+export function chatDmSignalMember(auth: ChatAuthOk, memberId: string | null | undefined): string | null {
+  if (!memberId || !CHAT_UUID.test(memberId)) return null;
+  if (!canUseDirectMessages(auth.access) || auth.apiToken || auth.agent) return null;
+  return memberId;
 }
 
 /**
@@ -49,5 +68,6 @@ export function chatRealtimeExpectation(
 ): ChatRealtimeExpectation | null {
   if (!auth.ok || !chatRealtimeAllowed(auth, env) || !allowedChatRooms(auth.access).length) return null;
   const typingMember = chatTypingEnabled(env.CHAT_TYPING) && memberId && CHAT_UUID.test(memberId) ? memberId : null;
-  return { account: auth.user.id, ...chatRealtimeRights(auth, typingMember) };
+  const dmMember = chatDmLiveEnabled(env.CHAT_DM_LIVE) && memberId ? memberId : null;
+  return { account: auth.user.id, ...chatRealtimeRights(auth, typingMember, [], dmMember) };
 }

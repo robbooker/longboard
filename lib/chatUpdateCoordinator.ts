@@ -19,7 +19,12 @@ const RESUME_REASONS = new Set<WatchReason>(["live", "visible", "online"]);
 const FRESH_HEAD = /^\/api\/chat\/events\?room=[^&]+$/;
 /** Why a watch ran: diagnostics only, never an input to what is read. */
 export type WatchReason = string;
-export type LivePath = "rooms" | "direct";
+/**
+ * "direct": readers of DM lists and messages, pushed by either live DM path (Ably DM signals, or
+ * the Postgres channel while Ably is not live). "directSignals": readers of what only the Ably DM
+ * signals push (DM reactions: the Postgres channel never watched them).
+ */
+export type LivePath = "rooms" | "direct" | "directSignals";
 type Watch = {
   load: (why: WatchReason) => Promise<unknown>;
   againWhy?: WatchReason;
@@ -94,8 +99,10 @@ export class ChatUpdateCoordinator {
   private invalidated = new Set<UpdateTopic>();
   private throttled = new Map<UpdateTopic, { last: number; timer?: ReturnType<typeof setTimeout> }>();
   private healthy = false;
-  // Direct messages are pushed only by the Postgres channel; Ably carries room events only.
+  // Direct messages are pushed by Ably DM signals (lib/chatRealtimeDm.ts), or by the Postgres
+  // channel while those are not live. Only the signals cover DM reactions.
   private directLive = false;
+  private directSignals = false;
   private stopped = false;
   // EVENT-STREAM: rooms whose event cursor is in step, and who wants to know which rooms are watched.
   private streamRooms = new Map<string, ChatStreamNumbered>();
@@ -162,15 +169,27 @@ export class ChatUpdateCoordinator {
     // Reconcile the gap on subscribe/reconnect or transport failure.
     this.foreground(healthy ? "live" : "offline");
   }
-  setDirectLive(live: boolean) {
-    if (this.directLive === live) return;
+  /** `live`: some live DM path is up. `signals`: it is the Ably DM signals (reactions included). */
+  setDirectLive(live: boolean, signals = false) {
+    const changed = { direct: this.directLive !== live, directSignals: this.directSignals !== signals };
+    if (!changed.direct && !changed.directSignals) return;
     this.directLive = live;
+    this.directSignals = signals;
     if (!this.env.active() || this.stopped) return;
     // Reconcile the DM gap on subscribe/reconnect or channel failure.
     this.watches.forEach((w) => {
-      if (w.live === "direct") this.run(w, live ? "live" : "offline");
+      if (w.live === "direct" && changed.direct) this.run(w, live ? "live" : "offline");
+      else if (w.live === "directSignals" && changed.directSignals) this.run(w, signals ? "live" : "offline");
     });
     this.scheduleFlush();
+  }
+  /**
+   * A live DM signal arrived (or signals may have been missed): every DM reader and the bell
+   * re-read. A burst of signals makes one read of each (invalidate gathers them for 100 ms, and a
+   * reader already reading runs once more after it, never once per signal).
+   */
+  directSignal() {
+    this.invalidate("inbox", "activity");
   }
   /**
    * EVENT-STREAM: the room's numbered events are (or are no longer) in step, so its history
@@ -317,7 +336,10 @@ export class ChatUpdateCoordinator {
     )
       return CHAT_STREAM_RECONCILE_MS;
     // A live connection pushes changes, so optional reconciles can relax.
-    if (w.liveReconcileMs && (w.live === "direct" ? this.directLive : this.healthy && !this.pollingRoom))
+    if (
+      w.liveReconcileMs &&
+      (w.live === "direct" ? this.directLive : w.live === "directSignals" ? this.directSignals : this.healthy && !this.pollingRoom)
+    )
       return w.liveReconcileMs;
     return w.fast &&
       (!this.healthy || (this.pollingRoom && (w.topics.includes("room") || w.topics.includes("history"))))

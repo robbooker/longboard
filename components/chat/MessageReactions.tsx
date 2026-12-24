@@ -201,12 +201,14 @@ export function MessageReactionProvider({ children }: { children: ReactNode }) {
     },
     [read],
   );
-  // DM reactions are never pushed live, so on-screen DM messages keep the 5 s reload, and are
-  // re-read on a DM ("inbox") signal. #388: only they are: marking a room read also signals
+  // DM reactions are pushed by the Ably DM signals (lib/chatRealtimeDm.ts) as a DM ("inbox")
+  // signal; while those are live the 5 s reload relaxes to 30 s (as room reactions do), and it
+  // stays at 5 s whenever they are not. #388: only they are: marking a room read also signals
   // "inbox", and re-reading every room message on screen for it doubled the reactions reads.
   const loadDirect = useCallback(
     async (why: string) => {
-      if (!(why === "timer" || /^(again:)?signal:/.test(why)) || document.hidden) return;
+      // "live": the DM signals just (re)connected, so a reaction may have been missed meanwhile.
+      if (!(why === "timer" || /^(again:)?(signal:|live$)/.test(why)) || document.hidden) return;
       const list = [...targets.current.values()].flatMap(({ target }) =>
         target.kind === "dm" ? [target] : [],
       );
@@ -268,7 +270,7 @@ export function MessageReactionProvider({ children }: { children: ReactNode }) {
       rooms,
       "reactions",
     );
-    const stopDirect = updates?.watch(loadDirect, ["inbox"], false, 5000);
+    const stopDirect = updates?.watch(loadDirect, ["inbox"], false, 5000, 30000, "directSignals");
     if (!updates) void load();
     const visibility = () => {
       if (document.hidden) {
