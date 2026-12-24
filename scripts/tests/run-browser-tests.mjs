@@ -284,27 +284,20 @@ async function runOnce(t, base) {
       return { code: 1, error: `fixture did not listen on ${db}` };
     }
     mark('fixture');
-    // EXPERIMENT (one CI run): even shards ask for every route at once, odd shards as before.
-    const together = process.env.CI && shard[0] % 2 === 0;
-    if (together) {
-      if (!await until(() => listening(app), 240, alive(dev))) return { code: 1, error: 'Next dev server did not start' };
-      mark('listening');
-      const [up] = await Promise.all([until(() => fetchOk(`http://localhost:${app}/login`, 120000), 240, alive(dev)),
-        ...['/chat', ...WARM].map(path => fetchOk(`http://localhost:${app}${path}`, 180000))]);
-      if (!up) return { code: 1, error: 'Next dev server did not start' };
-      parts.together = 1;
-    } else
-    if (!await until(() => fetchOk(`http://localhost:${app}/login`, 120000), 240, alive(dev))) return { code: 1, error: 'Next dev server did not start' };
+    if (!await until(() => listening(app), 240, alive(dev))) return { code: 1, error: 'Next dev server did not start' };
+    mark('listening');
     // Compile the chat pages and the read routes before the test's clock starts: a dev server
     // compiles each route on its first request, which on CI can outlast a test's short waits.
     // Signed-out GETs only (a POST-only route answers 405), so nothing is written.
-    // /chat first and alone (most of the modules), then every other route at once: the dev server
-    // compiles routes asked for together in one pass, where three at a time made twelve passes
-    // (about 13 s a test on CI, for the same compiled routes).
-    mark('login');
-    await fetchOk(`http://localhost:${app}/chat`, 180000);
-    mark('chat');
-    await Promise.all(WARM.map(path => fetchOk(`http://localhost:${app}${path}`, 120000)));
+    // #666: every route is asked for at once, as soon as the server listens. The dev server compiles
+    // routes asked for together in one pass; /login, then /chat, then /chat/login (where /chat sends
+    // a signed-out visitor), then the rest were four passes, and one pass is about 2.5 s a test
+    // shorter on CI (measured in one run, odd shards against even). /login is asked until it
+    // answers, as before, and a route whose one request failed is asked once more.
+    const warm = path => fetchOk(`http://localhost:${app}${path}`, 180000);
+    const [up, ...warmed] = await Promise.all([until(() => fetchOk(`http://localhost:${app}/login`, 120000), 240, alive(dev)), ...['/chat', ...WARM].map(warm)]);
+    if (!up) return { code: 1, error: 'Next dev server did not start' };
+    await Promise.all(['/chat', ...WARM].filter((_, i) => !warmed[i]).map(warm));
     mark('warm');
     setup = Date.now() - began;
     if (serve) { console.log(`serving: ${t.clock ? `CHAT_TEST_CLOCK_OFFSET_MS=${clockEnv.CHAT_TEST_CLOCK_OFFSET_MS} ` : ''}NODE_OPTIONS='${testEnv.NODE_OPTIONS}' CHAT_BROWSER_DEBUG_DIR=${testEnv.CHAT_BROWSER_DEBUG_DIR} node scripts/tests/${names[t.file]}`); await new Promise(() => {}); }

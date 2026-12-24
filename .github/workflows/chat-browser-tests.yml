@@ -1,7 +1,7 @@
 name: Chat browser tests
 # Every chat browser test (scripts/tests/browser-manifest.mjs) against synthetic fixtures, split
 # across parallel shards. "Chat browser tests" (the last job) is the one check to require on main.
-# If a merge queue (merge_group) is ever added here, plan it like a push: chat-gainer-balloons:app-long must run there (runsOnMain in scripts/tests/browser-plan.mjs).
+# If a merge queue (merge_group) is ever added here, plan it like a push: the only: 'main' tests must run there (runsOnMain in scripts/tests/browser-plan.mjs).
 on:
   pull_request:
     branches: [main]
@@ -21,8 +21,8 @@ permissions:
 concurrency:
   group: chat-browser-tests-${{ github.event.pull_request.number || github.ref }}
   # A new push to a pull request replaces its run. A run on main (or one started by hand) always
-  # finishes: a second merge would otherwise cancel the first merge's run, and with it the one test
-  # that runs only there (chat-gainer-balloons:app-long).
+  # finishes: a second merge would otherwise cancel the first merge's run, and with it the tests
+  # that run only there (only: 'main' in the manifest).
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   shard:
@@ -32,19 +32,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # How many shards: the check waits for the slowest one. The tests are about 285 minutes of
-        # work (December 2026) and a slow runner takes a quarter longer than a fast one. Each shard
-        # costs well under a minute of set-up, so more shards add little runner time. The runner
-        # reads the count from here and balances the shards with scripts/tests/browser-weights.json.
-        # #666: with 28 shards one test (chat-gainer-balloons:app, 10 to 20 minutes by the runner's
-        # processor, on a shard to itself) was the check's time in three runs of four. It is now six
-        # parts of about 4 minutes, so the floor is the longest single test: chat-stream-switch-reads
-        # and chat-stage-video, about 8 minutes each. 36 shards make every shard about that long;
-        # more would not help until those two are shorter. The account runs 40 jobs at once: 36
-        # leaves room for this pull request's other checks, and a second push waits either way.
-        # On a push to main and on a run started by hand, one more test runs (only: 'main' in the
-        # manifest): chat-gainer-balloons:app-long, the same Balloons checks on one page kept open
-        # for 10 to 20 minutes, alone on shard 1. Those runs take that long; pull requests do not.
+        # How many shards: the check waits for the slowest one. The runner reads the count from here
+        # and balances the shards with scripts/tests/browser-weights.json. Each shard costs about
+        # 17 s of its own (checkout and the two caches), so more shards add little runner time.
+        # #666, first cut: with 28 shards one test (chat-gainer-balloons:app, 10 to 20 minutes, on a
+        # shard to itself) was the check's time. It became six parts and the shards 36: about 20
+        # minutes down to about 10.
+        # #666, second cut: each test's set-up is shorter (run-browser-tests.mjs: the dev server boots
+        # beside the fixture and compiles its routes in one pass), and the two longest tests run in
+        # parts. The tests are now about 235 minutes of work on a pull request (they were 283), so
+        # a shard plans to about 6.6 minutes, and no single test is longer than that except
+        # chat-gainer-balloons:cards (5.5 to 7).
+        # What sets the check's time now is the slowest runner: in one run the shards took from
+        # 0.75 to 1.26 times their plan, by the runner each got. Shorter tests would not help;
+        # less work in all, or fewer tests on a slow runner, would.
+        # The account runs 40 jobs at once: 36 leaves room for this pull request's other checks,
+        # and a second push waits either way. Fewer shards would let two pull requests run at once
+        # at the price of each taking longer (about 235 minutes of work over the count, plus a fifth).
+        # On a push to main and on a run started by hand, three more tests run (only: 'main' in the
+        # manifest): chat-gainer-balloons:app-long, chat-stream-switch-reads:long and
+        # chat-stage-video:long, each the checks of its parts on one page kept open (8 to 20
+        # minutes), each on a shard to itself. Those runs take that long; pull requests do not.
+        # `gh workflow run "Chat browser tests" -f plan=pull_request` times a pull request's plan.
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]
     env:
       # The runner's Chrome stands in for /usr/bin/chromium; skip Puppeteer's own download.
