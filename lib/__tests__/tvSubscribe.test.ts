@@ -49,7 +49,7 @@ import {
   unsubscribeFromTv,
   validTvToken,
 } from "@/lib/tv/subscribe";
-import { createWebinarRateLimiter } from "@/lib/webinar/rateLimit";
+import { createWebinarRateLimiter } from "@/lib/signupRateLimit";
 import { POST as postSubscribe } from "@/app/api/tv/subscribe/route";
 import { GET as getConfirm, POST as postConfirm } from "@/app/api/tv/subscribe/confirm/route";
 import { GET as getUnsubscribe, POST as postUnsubscribe } from "@/app/api/tv/subscribe/unsubscribe/route";

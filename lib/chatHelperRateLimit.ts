@@ -83,7 +83,7 @@ function hashAccount(accountId: string): string {
 
 /**
  * Sliding-window per-account in-memory rate limiter for the chat helper route
- * (modelled on lib/webinar/rateLimit.ts). Enforces both per-minute and per-day limits
+ * (modelled on lib/signupRateLimit.ts). Enforces both per-minute and per-day limits
  * with a hard key cap evicting the oldest entry on insert.
  *
  * Used directly in tests and as the admin-only fallback when the database counter

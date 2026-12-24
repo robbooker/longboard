@@ -17,7 +17,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeEmail } from "@/lib/memberAccess";
 import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/mail/mailer";
 import { isTvHost, tvAudience, tvHref, TV_BASE_PATH, TV_ORIGIN } from "@/lib/tv/host";
-import { createWebinarRateLimiter, type WebinarRateLimiter } from "@/lib/webinar/rateLimit";
+import { createWebinarRateLimiter, type WebinarRateLimiter } from "@/lib/signupRateLimit";
 import { escapeHtml, renderWebinarEmailHtml, WEBINAR_EMAIL_FROM_NAME } from "@/lib/webinar/register";
 
 export const TV_CONFIRM_TTL_MS = 7 * 24 * 60 * 60 * 1000;
