@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { bookerTitle } from "@/lib/bookerTitle";
 import { parseChatRoom } from "@/lib/publicChat";
-import { parseJoinStage } from "@/lib/members/doors";
-import { chatLoginPageQuery, chatPageReturnPath } from "@/lib/chatLoginPage";
+import { chatLoginPageQuery, chatPageReturnPath, parseJoinStage } from "@/lib/chatLoginPage";
 import { CHAT_SUPPORT_EMAIL } from "@/lib/chatBrand";
 import Link from "next/link";
 import { chatLoginFonts } from "@/components/login/chatLoginFonts";

@@ -238,10 +238,8 @@ export function parseJoinDoor(value: unknown): JoinDoorKey | null {
   return (JOIN_DOOR_KEYS as readonly string[]).includes(value) ? (value as JoinDoorKey) : null;
 }
 
-/** Strict allow-list for the webinar stage flag: only the single literal string "1" counts. */
-export function parseJoinStage(value: unknown): boolean {
-  return value === "1";
-}
+// The ?stage= flag's parser lives with the sign-in page's other query rules (shared, no chat area).
+export { parseJoinStage } from "@/lib/chatLoginPage";
 
 /** Whether a person's active entitlement keys satisfy this door. */
 export function doorHasEntitlement(door: JoinDoorKey, keys: readonly string[]): boolean {

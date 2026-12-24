@@ -37,3 +37,8 @@ export function chatPageReturnPath(value: unknown): string | null {
   const page = parseChatLoginPage(value);
   return page ? `/chat?page=${page}` : null;
 }
+
+/** Strict allow-list for the webinar stage flag: only the single literal string "1" counts. */
+export function parseJoinStage(value: unknown): boolean {
+  return value === "1";
+}
