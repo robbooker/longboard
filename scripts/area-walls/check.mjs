@@ -5,8 +5,9 @@
 //   node scripts/area-walls/check.mjs --map      print each area: its files, public files, crossings
 //
 // The chat is made of areas (Gainers, Booker Stock Club, DMs, TV, Membership and Billing, Webinar
-// Sign-up, Calendar of Events, Reader, Tasks, Search, What's New; the Trading Desk has its own,
-// stricter wall in scripts/desk-wall). Each area is the set of files its globs in
+// Sign-up, Calendar of Events, Reader, Tasks, Search, What's New, Studio and Stage, Phone
+// Notifications, Games, Short Selling News, AI Insights, Runner Risk Watch; the Trading Desk has its
+// own, stricter wall in scripts/desk-wall). Each area is the set of files its globs in
 // scripts/area-walls/areas.json match, so a new file in an area's folder, or with its name prefix,
 // is guarded from the day it is added. The rule:
 //

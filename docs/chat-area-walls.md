@@ -4,6 +4,7 @@
 
 The chat is one app, but it is built in **areas**: Gainers, Booker Stock Club, DMs, TV,
 Membership and Billing, Webinar Sign-up, Calendar of Events, Reader, Tasks, Search, What's New,
+Studio and Stage, Phone Notifications, Games, Short Selling News, AI Insights, Runner Risk Watch,
 and the Trading Desk. Each area is a group of files that do one job.
 
 A **wall** is a rule about which files may use which. Files inside an area can use each other
@@ -26,7 +27,7 @@ door fails the check with a message that names the file, the area it reached int
 instead.
 
 Some older code already crosses these walls. Those crossings are written down, each with a reason,
-on an **allowed** list (9 today, listed at the bottom under "To untangle later"). They keep
+on an **allowed** list (5 today, listed at the bottom under "To untangle later"). They keep
 working. The wall's job for now is to stop *new* ones; the old ones get untangled one at a time.
 
 The Trading Desk places real orders, so it has its own, stricter wall (it also limits what the
@@ -240,7 +241,7 @@ Stripe event handling, the member store, the chargeback rules or Member Manageme
 table: `lib/club/mondayReminderStore.ts` makes one-tap sign-in links (`issueWelcomeToken`), which
 adds a row to `member_welcome_tokens`. See "To untangle later" and "Known limits".
 
-#### Webinar Sign-up (`webinar`, 50 files)
+#### Webinar Sign-up (`webinar`, 52 files)
 
 The briefing webinar that sells the club: its sign-up page and watch page (`/webinar`), the
 confirmation, reminder and follow-up emails, unsubscribing, and the registrations, email and sales
@@ -251,14 +252,20 @@ Lives in: `lib/webinar/`, `components/webinar/`, `app/webinar/`, `app/api/webina
 `app/admin/webinar-registrations/`, `app/api/admin/webinar-registrations/`,
 `app/api/admin/webinar/`, `scripts/webinar/`.
 
-Not in it: live webinars in chat rooms (the stage, the Studio, LiveKit: no wall yet), the schedule
-of live webinars (Calendar of Events, below), and the sign-up rate limit (`lib/signupRateLimit.ts`,
-shared: the TV sign-up uses it too).
+Not in it: live webinars in chat rooms (Studio and Stage, below), the schedule of live webinars
+(Calendar of Events, below), and the sign-up rate limit (`lib/signupRateLimit.ts`, shared: the TV
+sign-up uses it too).
 
-Public files: none. Nothing outside needs a front door here except the four crossings below.
+| Public file | What it offers | Who may import it |
+| --- | --- | --- |
+| `lib/webinar/emailFrame.ts` | The page frame the briefing emails are built in, the sender name and HTML escaping; text only, no database | Only `lib/tv/subscribe.ts` and `lib/tv/newEpisodeEmail.ts` |
+| `lib/webinar/quietHours.ts` | The quiet-hours rule for email (9 PM to 8 AM Eastern); a time check, no database | Only `lib/members/accessReminders.ts` and `scripts/members/access-reminders-dry-run.ts` |
 
-Allowed crossings: 4 (below). Two are TV's emails borrowing the webinar email frame, two are the
-member access reminders borrowing the follow-ups' quiet-hours rule.
+Both were cut out of larger files unchanged (`register.ts`, `followupEngine.ts`), which pass them
+on, so the webinar code reads them where it always did. The two hour settings behind the
+quiet-hours rule stay with the other follow-up settings in `lib/webinar/followups.ts`.
+
+Allowed crossings: none.
 
 #### Calendar of Events (`calendar`, 20 files)
 
@@ -334,6 +341,134 @@ Lives in: `lib/chatWhatsNew*`, `app/api/chat/whats-new/`, `scripts/whats-new/`.
 
 Public files: none. Nothing outside imports it. Allowed crossings: none.
 
+#### Studio and Stage (`studio`, 86 files)
+
+Live video. The stage a room watches a live webinar on (LiveKit), raising a hand and coming on
+screen, recordings, who watched, the Studio the host broadcasts from and its watch page, the
+pop-out host panel, the Live video card, and the host's connection test. One area, not two: the
+stage and the Studio use each other's files in both directions.
+
+Lives in: `lib/chatStage*`, `lib/chatHostPanel*`, `lib/studio.ts`, `lib/studioCard.ts`,
+`lib/studioChange.ts`, `lib/studioServer.ts`, `lib/studioWatch.ts`, `lib/hostTest*`,
+`components/chat/stage/`, `components/chat/studio/`, `components/chat/hostTest/`,
+`components/chat/StageWatchLive.tsx`, `components/chat/hooks/useStage*`,
+`components/chat/cards/StudioCardVideo.tsx`, `components/chat/cards/LiveVideoCard*`,
+`components/chat/popout/HostPanel*`, `app/api/chat/stage/`, `app/api/chat/studio/`,
+`app/api/chat/host-test/`, `app/chat/studio/`, `app/chat/host-panel/`, `app/chat/host-test/`.
+
+Not in it: `lib/studioGainersMini.ts` (Gainers), the Go live list and its alerts
+(`lib/chatGoLiveAlerts*`, `components/chat/GoLiveAlerts.tsx`, `components/chat/room/GoLiveNav.tsx`),
+whether Public Webinar chat is open (`lib/chatPublicWebinarLive.ts`, a room rule), the pop-out
+chat window (`components/chat/popout/ChatOnly*`), polls, and recordings that are plain room posts
+(`lib/chatRecordingVideos.ts`).
+
+| Public file | What it offers | Who may import it |
+| --- | --- | --- |
+| `components/chat/stage/StageMode.tsx` | The stage: live video with the room's chat beside it | Only `PublicChat.tsx` |
+| `components/chat/stage/StagePhone.tsx` | The stage on a phone | Only `PublicChat.tsx` |
+| `components/chat/hooks/useStagePhone.ts` | Should this screen show the phone stage? | Only `PublicChat.tsx` |
+| `components/chat/hooks/useStageStatus.ts` | A room's live-video state, kept up to date | Only `PublicChat.tsx` and `popout/ChatOnlyWindow.tsx` |
+| `components/chat/hooks/useStageLiveRooms.ts` | Which rooms are live right now | Only `QuadChat.tsx` and `SixChat.tsx` |
+| `components/chat/StageWatchLive.tsx` | The Watch live button | Only `room/ChatHeader.tsx`, `QuadChat.tsx` and `SixChat.tsx` |
+| `components/chat/popout/HostPanelPopoutButton.tsx` | The button that opens the pop-out host panel | Only `room/ChatHeader.tsx` |
+| `components/chat/cards/LiveVideoCard.tsx` | The Live video card | Only `cards/cardComponents.tsx` and `QuadChat.tsx` |
+| `components/chat/stage/StageRecordingControl.tsx` | The recording controls on a live notice | Only `RoomMessageRow.tsx` |
+| `components/chat/stage/StageWhoWatchedNotice.tsx` | The who-watched line on a finished broadcast | Only `RoomMessageRow.tsx` |
+| `lib/chatStageRecording.ts` | The shape of a broadcast's recording and its labels; no database | Only `RoomMessageRow.tsx` |
+| `lib/chatStageLive.ts` | A room's live-video state, which rooms have a stage, the stage's window event; no imports, no database | Anyone (today: 13 files: the chat screen, the header, the Go live list, Calendar of Events, the Helper) |
+| `lib/chatStageNotice.ts` | The words of the "live now" notice and how the chat recognises it; no imports, no database | Anyone (today: 9 files: the message row, the bell, replies, search, toasts, the tab count) |
+| `lib/chatStageWindow.ts` | The Watch live link (the stage in its own tab); no database | Anyone (today: the bell, the message body, toasts, the Go live alerts) |
+| `lib/chatStageVideo.ts` | A room's live-video settings (`stageVideoConfig`) | Anyone (today: the five chat pages, the card options) |
+| `lib/chatStageMode.ts` | May this member open a room's stage? (`stageModeAllowed`) | Only `app/chat/page.tsx` |
+| `lib/studioServer.ts` | Is the Studio live, and may this member host or watch it? | Only `app/chat/page.tsx` |
+| `lib/chatStageNotify.ts` | The phone notification for a "live now" notice | Only `lib/chatPush.ts` |
+| `lib/chatStageRecordingServer.ts` | Adds each broadcast's recording to room history when it is read | Only `app/api/chat/route.ts` |
+| `lib/chatStageRemove.ts` | Takes a member off every live stage when their access is removed | Anyone (today: five admin routes, the ShortScout unlink route) |
+
+Twenty public files is a lot. Sixteen are named for their one to three importers; the four open
+ones are shapes, words and settings that the whole chat reads. Allowed crossings: none.
+
+#### Phone Notifications (`push`, 13 files)
+
+Push notifications: turning them on for a device, the settings and the "notifications are off"
+prompt, the queue of pushes and the cron that sends them, and the setup scripts.
+
+Lives in: `lib/chatPush*`, `components/chat/ChatPush*`, `components/chat/usePushPrompt.ts`,
+`app/api/chat/push/`, `app/api/cron/chat-push/`, `scripts/chat-push-setup.mjs`,
+`scripts/test-chat-push-migration.mjs`.
+
+Not in it: the bell and its list (`lib/chatActivity*`, `ChatActivityBell.tsx`), the pop-up alerts
+(`lib/chatToasts.ts`), each room's notify choice (`lib/chatRoomNotify.ts`), notification sounds,
+and the older Longboard site's OneSignal alerts (`lib/notifications/`).
+
+| Public file | What it offers | Who may import it |
+| --- | --- | --- |
+| `components/chat/ChatPushSettings.tsx` | The notification settings panel | Only `PublicChat.tsx` and `ChatHelperMultiView.tsx` |
+| `components/chat/ChatPushPrompt.tsx` | The "notifications are off" prompt on a phone | Only `PublicChat.tsx` and `room/ChatHeader.tsx` |
+| `components/chat/usePushPrompt.ts` | Whether to show the "notifications are off" icon | Only `room/ChatHeader.tsx` |
+| `lib/chatPushBrowser.ts` | This device's push state in the browser; no database | Only `room/ChatHeader.tsx` and `ShortScoutProfileSwitch.tsx` |
+| `lib/chatPush.ts` | Queues a push for a new message, DM, poll or club alert | Anyone (today: the routes that post, the club's cron and report hook, two scripts) |
+
+Allowed crossings: none.
+
+#### Games (`games`, 25 files)
+
+The Games library and its games (Backgammon, Blocks), the weekly Crossword, and who may open them.
+
+Lives in: `lib/games/`, `lib/crossword*`, `components/chat/games/`, `components/chat/crossword/`,
+`app/chat/games/`, `app/api/chat/crossword/`.
+
+| Public file | What it offers | Who may import it |
+| --- | --- | --- |
+| `components/chat/crossword/CrosswordApp.tsx` | The Crossword page | Only `PublicChat.tsx` and `cards/cardComponents.tsx` |
+| `lib/crosswordAccess.ts` | Who may open the Crossword (`canUseCrossword`) | Only `lib/chatApps.server.ts`, `lib/superstarShortsAccess.ts` and `lib/tv/server.ts` |
+
+Allowed crossings: none.
+
+#### Short Selling News (`ssnews`, 12 files)
+
+The Short Selling News reports: the report pages, reading a report out of a post, who may open
+them, and the bot that posts them.
+
+Lives in: `lib/shortSellingNews/`, `lib/fonts/shortSellingNewsFonts.ts`,
+`components/chat/ShortSellingReportLink*`, `app/chat/short-selling-news/`,
+`scripts/chat-bots/*short-selling-news*`.
+
+| Public file | What it offers | Who may import it |
+| --- | --- | --- |
+| `components/chat/ShortSellingReportLink.tsx` | The report link under a post, with its copy-the-stocks button | Only `RoomMessageRow.tsx` |
+| `lib/shortSellingNews/parse.ts` | The shape of a report and how to read one out of a post; no database | Only `RoomMessageRow.tsx`, `room/RoomMessageList.tsx` and `lib/deskStrip.ts` |
+| `lib/shortSellingNews/load.ts` | The read of the latest reports; read only | Only `lib/deskStripServer.ts` |
+
+Allowed crossings: none.
+
+#### AI Insights (`insights`, 8 files)
+
+The AI Insights room: the daily write-up, the answers to members' replies, and the cron and admin
+route that run them.
+
+Lives in: `lib/chatAiInsights*`, `app/api/admin/ai-insights/`, `app/api/cron/ai-insights/`.
+
+| Public file | What it offers | Who may import it |
+| --- | --- | --- |
+| `lib/chatAiInsightsText.ts` | AI Insights wording: the bot's name, the room's path, the note's link, the chat site's address (`aiInsightsOrigin`); no database | Anyone (today: the message body, replies, the header, the two routes that post, the stage notifier) |
+| `lib/chatAiInsightsAnswers.ts` | The one call made after a member's reply in AI Insights is saved | Only `app/api/chat/route.ts` |
+
+Allowed crossings: none.
+
+#### Runner Risk Watch (`runner`, 8 files)
+
+Runner Risk Watch: the report pages, the admin page, and the routes behind them.
+
+Lives in: `lib/chatRunnerWatch*`, `components/runner-watch/`, `app/runner-watch/`,
+`app/admin/runner-watch/`, `app/api/admin/runner-watch/`, `app/api/chat/runner-watch/`.
+
+| Public file | What it offers | Who may import it |
+| --- | --- | --- |
+| `lib/chatRunnerWatchText.ts` | Runner Risk Watch wording and link handling for a post; no database | Only `ChatMessageBody.tsx` |
+
+Allowed crossings: none.
+
 #### Trading Desk (`desk`, 40 files)
 
 Its own wall and its own lists: `scripts/desk-wall/rules.json`. No file is in both the desk and
@@ -349,7 +484,7 @@ npm run test:area -- gainers --browser   unit tests, then its browser tests too 
 ```
 
 Areas: `gainers`, `club`, `dms`, `tv`, `billing`, `webinar`, `calendar`, `reader`, `tasks`, `search`,
-`whatsnew`, `desk`.
+`whatsnew`, `studio`, `push`, `games`, `ssnews`, `insights`, `runner`, `desk`.
 
 - **Unit tests** are found, not listed: every `lib/**/__tests__/*.test.ts` file that imports one
   of the area's files. (An area can name extras under `"tests"` in `areas.json`.)
@@ -401,26 +536,24 @@ store, the chargeback rules or Member Management.
 | `lib/tradingDeskAccess.ts` | `lib/members/upgrade.ts` | The desk's access rule uses the Inner Circle entitlement's name (a constant). Way out: name it in `lib/memberAccess.ts` beside the other keys. |
 | `app/api/trading-desk/tradezero/alert/route.ts` | `lib/members/upgrade.ts` | The line under a Booker Stock Club alert ("Upgrade to trade this directly from the alert.") links to the upgrade page only when that page would offer this member the Inner Circle: the same read-only question the chat screen asks. Way out: the same small public file that offers only that question. |
 
-### Into Webinar Sign-up (4)
+### Into Webinar Sign-up (0)
 
-The sign-up rate limit moved to a shared file (`lib/signupRateLimit.ts`), which took TV's two
-imports of it off this list before it was written. Four are left. Each needs a piece cut out of a
-larger file, so they were left for a later step.
-
-As above, an allowed crossing is per file: the two TV files may import anything in
-`lib/webinar/register.ts` (which also holds the registration store), and the two reminder files
-anything in `lib/webinar/followupEngine.ts` (which also sends the follow-ups).
-
-| From | Reaches into | Why, and the way out |
-| --- | --- | --- |
-| `lib/tv/subscribe.ts` | `lib/webinar/register.ts` | The TV sign-up email is built with the webinar emails' page frame (`renderWebinarEmailHtml`, `escapeHtml`, `WEBINAR_EMAIL_FROM_NAME`; text only, no database). To untangle later: move the email frame out of `register.ts` into its own small file and make that public. |
-| `lib/tv/newEpisodeEmail.ts` | `lib/webinar/register.ts` | The TV new-episode email uses the same email frame. To untangle later: the same small public file. |
-| `lib/members/accessReminders.ts` | `lib/webinar/followupEngine.ts` | The member access reminders hold their emails overnight with the follow-ups' quiet-hours rule (`isFollowupQuietHours`, 9 PM to 8 AM Eastern; a time check, no database). To untangle later: move the rule and its two hour settings (`lib/webinar/followups.ts`) to a shared mail file. |
-| `scripts/members/access-reminders-dry-run.ts` | `lib/webinar/followupEngine.ts` | The access reminders' dry run prints whether it is quiet hours, with the same rule. To untangle later: the same shared mail file. |
+None left. The sign-up rate limit moved to a shared file (`lib/signupRateLimit.ts`). The email
+frame TV's two emails use was cut out of `lib/webinar/register.ts` into `lib/webinar/emailFrame.ts`,
+and the quiet-hours rule the member access reminders use was cut out of
+`lib/webinar/followupEngine.ts` into `lib/webinar/quietHours.ts`. Both are public files now, each
+open only to the files that used them, and neither holds database or sending code: the
+registration store and the follow-up sender are no longer reachable from outside.
 
 ### Into Calendar of Events, Reader, Tasks, Search and What's New (0)
 
 None.
+
+### Into Studio and Stage, Phone Notifications, Games, Short Selling News, AI Insights and Runner Risk Watch (0)
+
+None. One import was untangled on the way in: the stage notifier took the chat site's address
+(`aiInsightsOrigin`) from AI Insights' server file; the function moved unchanged to the area's
+public wording file (`lib/chatAiInsightsText.ts`), and the server file passes it on.
 
 ### Worth a look, though the wall allows it
 
@@ -444,8 +577,19 @@ None.
 - `lib/webinarCalendar/ics.ts` is public and holds two things: the shapes of the schedule, and
   plain date and time-zone maths that the club's Monday reminders, Desk Strip and the usage keys
   use for their own dates. The maths would sit better in a shared time file.
-- The Calendar of Events leans on the stage's room list (`lib/chatStageLive.ts`), which has no
-  wall yet, and `lib/signupRateLimit.ts` is shared by the webinar sign-up and the TV sign-up.
+- The Calendar of Events leans on the stage's room list (`lib/chatStageLive.ts`, a public file of
+  Studio and Stage), and `lib/signupRateLimit.ts` is shared by the webinar sign-up and the TV sign-up.
+- Studio and Stage has twenty public files. `lib/chatStageLive.ts`, `lib/chatStageNotice.ts`,
+  `lib/chatStageWindow.ts` and `lib/chatStageVideo.ts` are read all over the chat: treat them as
+  shared. `lib/chatStageVideo.ts` and `lib/studioServer.ts` hold more than their outside callers use
+  (who may host, token minting); smaller public files for the page-load questions would be better.
+- Phone Notifications leans on Studio and Stage through a public file: the push sender builds the
+  "live now" push with `lib/chatStageNotify.ts`.
+- `lib/crosswordAccess.ts` (Games) answers "is this a full member, not a public-only account or a
+  bot?" for Superstar Shorts and TV as well as the Crossword. A shared, plainly named gate would
+  say so.
+- Not walled yet, each small and wallable with a few public files: the Helper, Radio, Clarity,
+  Polls, News, the Feature board, Desk Strip, and the bell, toasts and room-notify choices.
 - `lib/chatGainersFacts.ts`, `lib/chatGainersBorrow.ts` and `lib/chatDirectMessages.ts` are public
   and used very widely. They are shapes and labels with no database code, which is the right kind
   of public file, but a change to any of them touches many areas: treat them as shared.
@@ -458,7 +602,7 @@ is what a reviewer still has to look at.
 - **It checks imports, not SQL.** A file can read or change a table without importing the area
   that owns it. Today three files outside Membership and Billing read the member tables directly:
   `lib/webinar/sales.ts` and `lib/webinar/adminStats.ts` (Webinar Sign-up; `member_purchases`, `member_people`) and
-  `lib/chatStageRemove.ts` (`member_people`). A change to those tables can break them, and the
+  `lib/chatStageRemove.ts` (Studio and Stage; `member_people`). A change to those tables can break them, and the
   wall will not say so.
 - **It follows one step.** It looks at each import on its own, not at chains. A file in no area
   that is on an allowed list could re-export what it imports, and any file could then get an

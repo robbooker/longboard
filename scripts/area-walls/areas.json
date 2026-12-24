@@ -283,6 +283,148 @@
       ],
       "public": [],
       "allowed": []
+    },
+    {
+      "id": "studio",
+      "name": "Studio and Stage",
+      "protects": "Live video: the stage a room watches a live webinar on (LiveKit), raising a hand and coming on screen, recordings, who watched, the Studio the host broadcasts from and its watch page, the pop-out host panel, the Live video card, and the host's connection test.",
+      "files": [
+        "lib/chatStage**",
+        "lib/chatHostPanel**",
+        "lib/studio.ts",
+        "lib/studioCard.ts",
+        "lib/studioChange.ts",
+        "lib/studioServer.ts",
+        "lib/studioWatch.ts",
+        "lib/hostTest**",
+        "components/chat/stage/**",
+        "components/chat/studio/**",
+        "components/chat/hostTest/**",
+        "components/chat/StageWatchLive.tsx",
+        "components/chat/hooks/useStage**",
+        "components/chat/cards/StudioCardVideo.tsx",
+        "components/chat/cards/LiveVideoCard**",
+        "components/chat/popout/HostPanel**",
+        "app/api/chat/stage/**",
+        "app/api/chat/studio/**",
+        "app/api/chat/host-test/**",
+        "app/chat/studio/**",
+        "app/chat/host-panel/**",
+        "app/chat/host-test/**"
+      ],
+      "public": [
+        { "file": "components/chat/stage/StageMode.tsx", "offers": "The stage itself: the live video with the room's chat beside it, opened by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/stage/StagePhone.tsx", "offers": "The stage on a phone, opened by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/hooks/useStagePhone.ts", "offers": "Whether this screen should show the phone stage, asked by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/hooks/useStageStatus.ts", "offers": "A room's live-video state, kept up to date, for the chat screen and the pop-out chat.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/popout/ChatOnlyWindow.tsx"] },
+        { "file": "components/chat/hooks/useStageLiveRooms.ts", "offers": "Which rooms are live right now, for the Quad and Six views.", "onlyFrom": ["components/chat/QuadChat.tsx", "components/chat/SixChat.tsx"] },
+        { "file": "components/chat/StageWatchLive.tsx", "offers": "The Watch live button in the room header and the multi-room views.", "onlyFrom": ["components/chat/room/ChatHeader.tsx", "components/chat/QuadChat.tsx", "components/chat/SixChat.tsx"] },
+        { "file": "components/chat/popout/HostPanelPopoutButton.tsx", "offers": "The button in the room header that opens the pop-out host panel.", "onlyFrom": ["components/chat/room/ChatHeader.tsx"] },
+        { "file": "components/chat/cards/LiveVideoCard.tsx", "offers": "The Live video card in the Quad and Six views.", "onlyFrom": ["components/chat/cards/cardComponents.tsx", "components/chat/QuadChat.tsx"] },
+        { "file": "components/chat/stage/StageRecordingControl.tsx", "offers": "The recording controls on a live notice, shown by the message row.", "onlyFrom": ["components/chat/RoomMessageRow.tsx"] },
+        { "file": "components/chat/stage/StageWhoWatchedNotice.tsx", "offers": "The who-watched line on a finished broadcast, shown by the message row.", "onlyFrom": ["components/chat/RoomMessageRow.tsx"] },
+        { "file": "lib/chatStageRecording.ts", "offers": "The shape of a broadcast's recording and its labels, for the message row. No database, no network.", "onlyFrom": ["components/chat/RoomMessageRow.tsx"] },
+        { "file": "lib/chatStageLive.ts", "offers": "The live-video state of a room, which rooms have a stage, and the stage's window event. No imports, no database, no network. Used widely: treat it as shared." },
+        { "file": "lib/chatStageNotice.ts", "offers": "The words of the 'live now' notice (room message, bell, phone) and how the chat recognises that message. No imports, no database, no network. Used widely: treat it as shared." },
+        { "file": "lib/chatStageWindow.ts", "offers": "The Watch live link: opens the stage in its own browser tab, one per room. No database, no network." },
+        { "file": "lib/chatStageVideo.ts", "offers": "A room's live-video settings (stageVideoConfig), read when a chat page loads and for the card options." },
+        { "file": "lib/chatStageMode.ts", "offers": "Whether this member may open a room's stage (stageModeAllowed), asked when the chat screen loads.", "onlyFrom": ["app/chat/page.tsx"] },
+        { "file": "lib/studioServer.ts", "offers": "Whether the Studio is live, and whether this member may host or watch it, read when the chat screen loads.", "onlyFrom": ["app/chat/page.tsx"] },
+        { "file": "lib/chatStageNotify.ts", "offers": "The phone notification for a 'live now' notice, built for the push sender.", "onlyFrom": ["lib/chatPush.ts"] },
+        { "file": "lib/chatStageRecordingServer.ts", "offers": "Adds each broadcast's recording to room history when it is read.", "onlyFrom": ["app/api/chat/route.ts"] },
+        { "file": "lib/chatStageRemove.ts", "offers": "Takes a member off every live stage when their access is removed (suspension, role change, unlink, entitlement or tag change)." }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "push",
+      "name": "Phone Notifications",
+      "protects": "Push notifications: turning them on for a device, the settings and the 'notifications are off' prompt, the queue of pushes and the cron that sends them, and the setup scripts.",
+      "files": [
+        "lib/chatPush**",
+        "components/chat/ChatPush**",
+        "components/chat/usePushPrompt.ts",
+        "app/api/chat/push/**",
+        "app/api/cron/chat-push/**",
+        "scripts/chat-push-setup.mjs",
+        "scripts/test-chat-push-migration.mjs"
+      ],
+      "public": [
+        { "file": "components/chat/ChatPushSettings.tsx", "offers": "The notification settings panel, opened by the chat screen and the multi-room help.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/ChatHelperMultiView.tsx"] },
+        { "file": "components/chat/ChatPushPrompt.tsx", "offers": "The 'notifications are off' prompt on a phone.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/room/ChatHeader.tsx"] },
+        { "file": "components/chat/usePushPrompt.ts", "offers": "Whether to show the 'notifications are off' icon in the room header.", "onlyFrom": ["components/chat/room/ChatHeader.tsx"] },
+        { "file": "lib/chatPushBrowser.ts", "offers": "This device's push state in the browser: the owner key and the on/off event. No database.", "onlyFrom": ["components/chat/room/ChatHeader.tsx", "components/chat/ShortScoutProfileSwitch.tsx"] },
+        { "file": "lib/chatPush.ts", "offers": "Queues a push for a new message, DM, poll or club alert (the routes that post, and two scripts)." }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "games",
+      "name": "Games",
+      "protects": "The Games library and its games (Backgammon, Blocks), the weekly Crossword, and who may open them.",
+      "files": [
+        "lib/games/**",
+        "lib/crossword**",
+        "components/chat/games/**",
+        "components/chat/crossword/**",
+        "app/chat/games/**",
+        "app/api/chat/crossword/**"
+      ],
+      "public": [
+        { "file": "components/chat/crossword/CrosswordApp.tsx", "offers": "The Crossword page, opened by the chat screen and as a card.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/cards/cardComponents.tsx"] },
+        { "file": "lib/crosswordAccess.ts", "offers": "Who may open the Crossword (canUseCrossword): asked by the Apps list; Superstar Shorts and TV ask the same question for their own gates.", "onlyFrom": ["lib/chatApps.server.ts", "lib/superstarShortsAccess.ts", "lib/tv/server.ts"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "ssnews",
+      "name": "Short Selling News",
+      "protects": "The Short Selling News reports: the report pages, reading and parsing a report, who may open them, and the bot that posts them.",
+      "files": [
+        "lib/shortSellingNews/**",
+        "lib/fonts/shortSellingNewsFonts.ts",
+        "components/chat/ShortSellingReportLink**",
+        "app/chat/short-selling-news/**",
+        "scripts/chat-bots/*short-selling-news*"
+      ],
+      "public": [
+        { "file": "components/chat/ShortSellingReportLink.tsx", "offers": "The report link under a Short Selling News post, with its copy-the-stocks button, shown by the message row.", "onlyFrom": ["components/chat/RoomMessageRow.tsx"] },
+        { "file": "lib/shortSellingNews/parse.ts", "offers": "The shape of a report and how to read one out of a post. No database, no network.", "onlyFrom": ["components/chat/RoomMessageRow.tsx", "components/chat/room/RoomMessageList.tsx", "lib/deskStrip.ts"] },
+        { "file": "lib/shortSellingNews/load.ts", "offers": "The read of the latest reports, for Desk Strip. Read only.", "onlyFrom": ["lib/deskStripServer.ts"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "insights",
+      "name": "AI Insights",
+      "protects": "The AI Insights room: the daily write-up, the answers to members' replies, and the cron and admin route that run them.",
+      "files": [
+        "lib/chatAiInsights**",
+        "app/api/admin/ai-insights/**",
+        "app/api/cron/ai-insights/**"
+      ],
+      "public": [
+        { "file": "lib/chatAiInsightsText.ts", "offers": "AI Insights wording: the bot's name, the room's path and description, the note's link and the write-up's light formatting. No database, no network." },
+        { "file": "lib/chatAiInsightsAnswers.ts", "offers": "The one call made after a member's reply in AI Insights is saved (answerAiInsightsReply).", "onlyFrom": ["app/api/chat/route.ts"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "runner",
+      "name": "Runner Risk Watch",
+      "protects": "Runner Risk Watch: the report pages, the admin page, and the routes behind them.",
+      "files": [
+        "lib/chatRunnerWatch**",
+        "components/runner-watch/**",
+        "app/runner-watch/**",
+        "app/admin/runner-watch/**",
+        "app/api/admin/runner-watch/**",
+        "app/api/chat/runner-watch/**"
+      ],
+      "public": [
+        { "file": "lib/chatRunnerWatchText.ts", "offers": "Runner Risk Watch wording and link handling for a post in the room. No database, no network.", "onlyFrom": ["components/chat/ChatMessageBody.tsx"] }
+      ],
+      "allowed": []
     }
   ]
 }

@@ -387,15 +387,17 @@ describe("the real repo", { timeout: 30_000 }, () => {
     expect(result.stats.ms).toBeLessThan(10_000);
   });
 
-  it("has the eleven areas, each with files, public files and a reason on every allowed crossing", () => {
+  it("has the seventeen areas, each with files, public files and a reason on every allowed crossing", () => {
     const result = checkAreaWalls({ root, config });
-    expect(result.areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew"]);
+    expect(result.areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner"]);
     // The fewest public files each area may have. Membership and Billing has one doorway on purpose (the next test);
-    // Search has one page; nothing outside imports Webinar Sign-up (beyond its allowed crossings) or What's New at all.
-    const fewestPublic: Record<string, number> = { billing: 1, search: 1, webinar: 0, whatsnew: 0 };
+    // Search has one page; nothing outside imports What's New at all; Runner Risk Watch offers the chat one wording file.
+    // Webinar Sign-up is no longer named here: it has two public files now (the email frame, the quiet-hours rule).
+    const fewestPublic: Record<string, number> = { billing: 1, search: 1, whatsnew: 0, runner: 1 };
     // The fewest files each area may hold, so a renamed folder or a wiped list cannot quietly empty an area.
-    // Fifteen by default; the three small areas are named with their real sizes.
-    const fewestFiles: Record<string, number> = { tasks: 14, search: 6, whatsnew: 5 };
+    // Fifteen by default; the small areas are named with their real sizes (Phone Notifications 13, Short Selling
+    // News 12, AI Insights 8 and Runner Risk Watch 8 are whole features that are simply small).
+    const fewestFiles: Record<string, number> = { tasks: 14, search: 6, whatsnew: 5, push: 13, ssnews: 12, insights: 8, runner: 8 };
     for (const area of result.areas) {
       expect(area.files.length, area.id).toBeGreaterThanOrEqual(fewestFiles[area.id] ?? 15);
       expect(area.public.length, area.id).toBeGreaterThanOrEqual(fewestPublic[area.id] ?? 2);
@@ -463,8 +465,8 @@ describe("tests by area (npm run test:area)", { timeout: 30_000 }, () => {
   const root = process.cwd();
   const areas = testAreas(root);
 
-  it("knows the eleven areas and the Trading Desk", () => {
-    expect(areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "desk"]);
+  it("knows the seventeen areas and the Trading Desk", () => {
+    expect(areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "desk"]);
   });
 
   it("finds an area's unit tests by what they import", () => {
