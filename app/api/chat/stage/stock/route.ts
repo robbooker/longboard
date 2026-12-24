@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canAccessChatRoom } from "@/lib/chatAccess";
 import { requireChatUser } from "@/lib/chatAuth";
-import { gainersQuotes } from "@/lib/chatGainersQuotes";
-import { gainersShares } from "@/lib/chatGainersShares";
+import { gainersQuotes } from "@/lib/marketQuotes";
+import { gainersShares } from "@/lib/marketShares";
 import { isStageRoom, parseStageTicker } from "@/lib/chatStageLive";
 import { stageVideoApi } from "@/lib/chatStageLiveKit";
 import { parseStageRoom, sharedStageOnScreen, stageVideoConfig } from "@/lib/chatStageVideo";
