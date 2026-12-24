@@ -207,7 +207,7 @@ try {
   const GAMES = '#chat-room-navigation a[data-chat-games]';
   await page.waitForSelector(GAMES, { visible: true });
   assert.equal(await page.$eval(GAMES, (a) => a.textContent.trim()), 'Games', 'Games is listed in the Apps section');
-  assert.equal(await page.$eval(GAMES, (a) => a.getAttribute('href')), '/chat/games', 'and links to the games library');
+  assert.match(await page.$eval(GAMES, (a) => a.getAttribute('href')), /^\/chat\/games\?from=[a-z]+(-[a-z]+)*$/, 'and links to the games library, carrying the room to come back to');
   assert.equal(await page.$('#chat-room-navigation a[data-chat-app="crossword"]'), null, 'the Crossword has no Apps row of its own');
   await page.goto(`${base}/chat?page=crossword`, { waitUntil: 'domcontentloaded' });
   await gridReady(page);

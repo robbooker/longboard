@@ -8,10 +8,12 @@
 // - Blocks: Play starts a game, the arrow keys move the piece, Space drops it (four squares set, the
 //   score and the Next list change), P pauses and resumes, and the best score is kept on a reload.
 // - Backgammon: the opening roll decides who starts and shows the dice; the member picks a checker,
-//   sees where it may go, moves, takes the move back with Undo, plays the turn out and presses Done;
+//   sees where it may go, moves; a reload keeps the game; Undo takes a move back; the turn is played out and Done pressed;
+//   bearing off the last checker ends the game at once; a finished or impossible saved game is not restored;
 //   the computer rolls and replies, and it is the member's roll again.
 // - The Crossword's old link (/chat?page=crossword) still opens the puzzle, with Games marked as the
-//   open row; its card in the library goes to the same place.
+//   open row; from the chat, Games (no whole-page reload) and then the Crossword card open it in
+//   the member's room; Back to Chat returns to that room; an unknown ?from= is dropped.
 // On a phone (390x844, touch): the library, Blocks (on-screen buttons move and drop the piece) and
 // Backgammon fit the screen with no sideways scroll.
 //
@@ -83,6 +85,13 @@ const hydrated = (page, selector) =>
   page.waitForFunction((s) => [...document.querySelectorAll(s)].some((el) => Object.keys(el).some((k) => k.startsWith('__reactProps$'))), {}, selector);
 const noSidewaysScroll = async (page, what) =>
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${what}: nothing scrolls sideways`);
+
+// Games links are in-app links: the address changes without the browser loading a whole new page.
+const go = async (page, selector, pathname, { touch = false } = {}) => {
+  await hydrated(page, selector);
+  await (touch ? page.tap(selector) : page.click(selector));
+  await page.waitForFunction((p) => location.pathname === p, {}, pathname);
+};
 
 // Blocks, read from the page.
 const blocks = (page) =>
@@ -166,7 +175,11 @@ try {
   const GAMES = '#chat-room-navigation a[data-chat-games]';
   await page.waitForSelector(GAMES, { visible: true });
   assert.equal(await page.$eval(GAMES, (a) => a.textContent.trim()), 'Games', 'Games is listed in the Apps section');
-  assert.equal(await page.$eval(GAMES, (a) => a.getAttribute('href')), '/chat/games', 'a stable address');
+  // The link carries the room the member is in (the address may leave the first room unnamed).
+  const gamesHref = await page.$eval(GAMES, (a) => a.getAttribute('href'));
+  assert.match(gamesHref, /^\/chat\/games\?from=[a-z]+(-[a-z]+)*$/, 'a stable address, carrying the room to come back to');
+  const room = gamesHref.split('from=')[1];
+  assert.equal(new URL(page.url()).searchParams.get('room') ?? 'main', room, 'the room the chat is open in');
   assert.equal(await page.$('#chat-room-navigation a[data-chat-app="crossword"]'), null, 'the Crossword has no row of its own');
   const rows = await page.$$eval('#chat-room-navigation a[data-chat-app], #chat-room-navigation a[data-chat-games]', (a) => a.filter((e) => e.checkVisibility()).map((e) => e.textContent.trim()));
   assert.equal(rows.filter((r) => r === 'Games').length, 1, 'one Games row');
@@ -175,33 +188,45 @@ try {
   if (rows.includes('Superstar Shorts')) assert.equal(rows[rows.indexOf('Superstar Shorts') + 1], 'Games', 'Games stands where the Crossword did, after Superstar Shorts');
 
   // It opens the library: three cards.
-  await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.click(GAMES)]);
-  assert.equal(new URL(page.url()).pathname, '/chat/games');
+  // No whole-page reload on the way: a mark left on the window is still there in the library.
+  await page.evaluate(() => (window.__sameDocument = true));
+  await go(page, GAMES, '/chat/games');
+  assert.equal(await page.evaluate(() => window.__sameDocument === true), true, 'Games opens without a whole-page reload');
   await page.waitForSelector('[data-games-library]', { visible: true });
   assert.equal(await page.$eval('h1', (h) => h.textContent.trim()), 'Games');
   assert.equal(await page.title(), 'BOOKER · Games');
   assert.deepEqual(
     await page.$$eval('[data-game-card]', (cards) => cards.map((c) => [c.dataset.gameCard, c.querySelector('strong').textContent.trim(), c.getAttribute('href'), !!c.querySelector('svg')])),
-    [['crossword', 'Crossword', '/chat?page=crossword', true], ['blocks', 'Blocks', '/chat/games/blocks', true], ['backgammon', 'Backgammon', '/chat/games/backgammon', true]],
-    'the three games, each with its drawing',
+    [['crossword', 'Crossword', `/chat?page=crossword&room=${room}`, true], ['blocks', 'Blocks', `/chat/games/blocks?from=${room}`, true], ['backgammon', 'Backgammon', `/chat/games/backgammon?from=${room}`, true]],
+    'the three games, each with its drawing; the Crossword card opens the puzzle in the chat, in the same room',
   );
   for (const line of await page.$$eval('[data-game-card] span span', (els) => els.map((e) => e.textContent.trim()))) {
     assert(line.length > 10, 'each card has a line about the game');
     assert.doesNotMatch(line, /[\u2014\u2013]/);
   }
   assert.equal(await page.$eval('[data-games-page]', (el) => el.dataset.theme), 'dark', "the page wears the member's chat look");
-  assert.equal(await page.$eval('[data-games-back]', (a) => a.getAttribute('href')), '/chat', 'a way back to the chat');
+  assert.equal(await page.$eval('[data-games-back]', (a) => a.getAttribute('href')), `/chat?room=${room}`, 'the way back goes to the room the member came from');
   await shot(page, '1-games-library');
 
   // 2. Blocks.
-  await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.click('[data-game-card="blocks"]')]);
-  assert.equal(new URL(page.url()).pathname, '/chat/games/blocks');
+  await go(page, '[data-game-card="blocks"]', '/chat/games/blocks');
   await page.waitForSelector('[data-blocks][data-blocks-state="ready"]');
+  // Before Play the game takes no keys from the page: the arrows and Space still scroll it.
+  await hydrated(page, '[data-blocks-start]');
+  assert.deepEqual(await page.evaluate(() => ['ArrowDown', 'ArrowUp', 'ArrowLeft', ' ', 'c', 'p'].map((key) => !document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })))), [false, false, false, false, false, false], 'not playing: no key is swallowed');
   assert.equal(await page.$eval('h1', (h) => h.textContent.trim()), 'Blocks');
   assert.equal(await page.$$eval('[data-blocks-well] [data-x]', (c) => c.length), 200, 'a well ten wide and twenty tall');
-  assert.equal(await page.$eval('[data-games-back]', (a) => a.getAttribute('href')), '/chat/games', 'a way back to the library');
+  assert.equal(await page.$eval('[data-games-back]', (a) => a.getAttribute('href')), `/chat/games?from=${room}`, 'a way back to the library');
   await startBlocks(page);
+  await page.evaluate(() => {
+    window.__bestBehind = 0;
+    const read = (sel) => Number(document.querySelector(sel).textContent.replace(/,/g, ''));
+    new MutationObserver(() => { if (read('[data-blocks-best]') < read('[data-blocks-score]')) window.__bestBehind += 1; }).observe(document.querySelector('[data-blocks]'), { subtree: true, childList: true, characterData: true });
+  });
   let b = await blocks(page);
+  assert.equal(b.active.length, 4, 'the whole piece is in view as soon as the game starts');
+  assert.equal(Math.min(...b.active.map(([, y]) => y)) <= 1, true, 'at the top of the well');
+  assert.equal(await page.evaluate(() => !document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true, cancelable: true }))), false, 'playing: a key the game does not use is left alone');
   assert.equal(b.score, 0);
   assert.equal(b.filled.length, 0, 'an empty well');
   assert.equal(b.next.split(',').length, 3, 'three pieces coming up');
@@ -224,6 +249,7 @@ try {
   await page.keyboard.press('ArrowLeft');
   await new Promise((r) => setTimeout(r, 1200));
   assert.deepEqual((await blocks(page)).active, paused.active, 'paused: the piece neither falls nor moves');
+  assert.equal(await page.evaluate(() => !document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))), false, 'paused: the arrows scroll the page again');
   await page.keyboard.press('p');
   await page.waitForSelector('[data-blocks][data-blocks-state="playing"]');
   // Space drops it: four squares are set, the score goes up, and the Next list moves on.
@@ -236,6 +262,8 @@ try {
   assert.notEqual(dropped.next, b.next, 'the Next list moved on');
   assert.equal(dropped.next.split(',')[0], b.next.split(',')[1], 'by one piece');
   assert.equal(dropped.best, dropped.score, 'a new best is shown as it is reached');
+  // Score and Best are drawn from one number, so no frame ever shows a best below the score.
+  assert.equal(await page.evaluate(() => window.__bestBehind), 0, 'Best never lags behind Score');
   // A turn, a hold, and a few more drops.
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('c');
@@ -253,11 +281,10 @@ try {
   await page.waitForFunction((n) => Number(document.querySelector('[data-blocks-best]')?.textContent.replace(/,/g, '')) === n, {}, best);
 
   // 3. Backgammon.
-  await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.click('[data-games-back="games"]')]);
+  await go(page, '[data-games-back="games"]', '/chat/games');
   await page.waitForSelector('[data-game-card="backgammon"]', { visible: true });
-  await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.click('[data-game-card="backgammon"]')]);
-  assert.equal(new URL(page.url()).pathname, '/chat/games/backgammon');
-  await waitBg(page, 'start');
+  await go(page, '[data-game-card="backgammon"]', '/chat/games/backgammon');
+  await page.waitForSelector('[data-bg][data-bg-ready][data-bg-phase="start"]');
   assert.equal(await page.$eval('h1', (h) => h.textContent.trim()), 'Backgammon');
   let g = await bg(page);
   assert.deepEqual([g.you, g.cpu, g.checkers], [167, 167, 30], 'the standard start: 167 to go each');
@@ -291,10 +318,20 @@ try {
   assert(before.you - g.you >= 1 && before.you - g.you <= 6, `the checker moved by one die (${before.you} -> ${g.you})`);
   assert.equal(g.checkers + Number(await page.$eval('[data-bg-bar="cpu"]', (el) => el.dataset.count)), 30, 'no checker lost');
   assert.equal(await page.$$eval('[data-bg-dice] [data-die][data-spent]', (d) => d.length) >= 1, true, 'the die played is dimmed');
+  // A reload keeps the game: the same position, the same roll, the same die still to play.
+  const kept = await page.$$eval('[data-bg] [data-point]', (els) => els.map((el) => `${el.dataset.point}:${el.dataset.owner}${el.dataset.count}`).join(' '));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('[data-bg][data-bg-ready]');
+  assert.equal(await page.$$eval('[data-bg] [data-point]', (els) => els.map((el) => `${el.dataset.point}:${el.dataset.owner}${el.dataset.count}`).join(' ')), kept, 'after a reload the checkers are where they were');
+  const back = await bg(page);
+  assert.deepEqual([back.phase, back.dice, back.diceSide, back.you, back.cpu], ['move', g.dice, 'you', g.you, g.cpu], 'and it is still the same turn with the same roll');
+  await moveOnce(page, click);
+  await hydrated(page, '[data-bg-undo]');
+  g = await bg(page);
   // Undo takes it back.
   assert.equal(g.undoReady, true);
   await click('[data-bg-undo]');
-  await page.waitForFunction((pips) => Number(/(\d+) to go/.exec(document.querySelector('[data-bg-pips="you"]').textContent)[1]) === pips, {}, before.you);
+  await page.waitForFunction((pips) => Number(/(\d+) to go/.exec(document.querySelector('[data-bg-pips="you"]').textContent)[1]) === pips, {}, back.you);
   assert.equal((await bg(page)).undoReady, false);
   // Play the turn out, then Done.
   for (let i = 0; i < 4 && !(await bg(page)).doneReady; i++) await moveOnce(page, click);
@@ -318,17 +355,61 @@ try {
   assert.equal((await bg(page)).diceSide, 'you');
   await shot(page, '3b-backgammon-second-turn');
 
+  // The game ends the moment the last checker is borne off, with no Done to press. (The position
+  // is put in the browser's saved game: one checker left on the 1 point, a roll in hand.)
+  const lastChecker = (mine) => {
+    const points = Array(24).fill(0);
+    points[0] = mine;
+    points[23] = -12;
+    return JSON.stringify({ v: 1, board: { points, bar: [0, 0], off: [14, 3] }, phase: 'move', dice: [6, 5], diceSide: 0, left: [6, 5] });
+  };
+  await page.evaluate((text) => localStorage.setItem('longboard-games-backgammon-game-v1', text), lastChecker(1));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('[data-bg][data-bg-ready][data-bg-phase="move"]');
+  assert.equal((await bg(page)).you, 1, 'the saved position is on the board');
+  await hydrated(page, '[data-bg] [data-point="1"]');
+  await click('[data-bg] [data-point="1"][data-movable]');
+  await click('[data-bg-off="you"][data-target]');
+  await waitBg(page, 'over');
+  assert.equal(await page.$('[data-bg-done]'), null, 'no Done to press');
+  assert.equal((await bg(page)).status, 'You win.');
+  await page.waitForFunction(() => document.querySelector('[data-bg-tally]').textContent.trim() === 'Won 1, lost 0');
+  // A finished game is not brought back; neither is a saved position the rules do not allow.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('[data-bg][data-bg-ready][data-bg-phase="start"]');
+  assert.equal(await page.$eval('[data-bg-tally]', (el) => el.textContent.trim()), 'Won 1, lost 0', 'the tally is kept');
+  await page.evaluate((text) => localStorage.setItem('longboard-games-backgammon-game-v1', text), lastChecker(2));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('[data-bg][data-bg-ready][data-bg-phase="start"]');
+  assert.deepEqual([(await bg(page)).you, (await bg(page)).cpu], [167, 167], 'sixteen checkers: thrown away, a new game');
+  assert.equal(await page.evaluate(() => localStorage.getItem('longboard-games-backgammon-game-v1')), null);
+
   // 4. The Crossword's old link still opens the puzzle; Games is the open row.
   await page.goto(`${base}/chat?page=crossword`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[data-crossword-grid]', { visible: true });
   assert.equal(await page.$eval('[data-crossword-app] h2', (el) => el.textContent.trim()), 'Market Makers', "the Crossword's own link opens this week's puzzle");
   await page.waitForSelector(`${GAMES}[aria-current="page"]`, { visible: true });
   // Its card in the library goes to the same place.
-  await page.goto(`${base}/chat/games`, { waitUntil: 'domcontentloaded' });
+  // From the chat: Games (no whole-page reload), then the Crossword card, which opens the puzzle
+  // straight in the chat, in the room the member was in.
+  await go(page, GAMES, '/chat/games');
   await page.waitForSelector('[data-game-card="crossword"]', { visible: true });
   await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.click('[data-game-card="crossword"]')]);
-  assert.equal(new URL(page.url()).searchParams.get('page'), 'crossword');
   await page.waitForSelector('[data-crossword-grid]', { visible: true });
+  assert.equal(new URL(page.url()).pathname, '/chat');
+  assert.equal(new URL(page.url()).searchParams.get('page'), 'crossword');
+  assert.equal(new URL(page.url()).searchParams.get('room'), room, 'in the room the member came from');
+  assert.equal(await page.$eval('[data-crossword-app] h2', (el) => el.textContent.trim()), 'Market Makers');
+  // Back to Chat from the library returns to that room; a made-up room name is ignored.
+  await page.waitForSelector(GAMES, { visible: true });
+  await go(page, GAMES, '/chat/games');
+  await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.click('[data-games-back="chat"]')]);
+  await page.waitForSelector('textarea[aria-label^="Message "]', { visible: true });
+  assert.equal(new URL(page.url()).searchParams.get('room'), room, 'Back to Chat returns to the room the member came from');
+  await page.goto(`${base}/chat/games?from=${encodeURIComponent('https://example.test/x')}`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('[data-games-library]', { visible: true });
+  assert.equal(await page.$eval('[data-games-back]', (a) => a.getAttribute('href')), '/chat', 'an unknown room is dropped: Back to Chat goes to the chat');
+  assert.deepEqual(await page.$$eval('[data-game-card]', (cards) => cards.map((c) => c.getAttribute('href'))), ['/chat?page=crossword', '/chat/games/blocks', '/chat/games/backgammon']);
   // The name the sign-in carries lands on the library.
   await page.goto(`${base}/chat?page=games`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[data-games-library]', { visible: true });
@@ -376,7 +457,7 @@ try {
   await shot(phone, 'phone-2-blocks');
 
   await phone.goto(`${base}/chat/games/backgammon`, { waitUntil: 'domcontentloaded' });
-  await waitBg(phone, 'start');
+  await phone.waitForSelector('[data-bg][data-bg-ready][data-bg-phase="start"]');
   await hydrated(phone, '[data-bg-start]');
   await tap('[data-bg-start]');
   await myTurn(phone, tap);
@@ -402,8 +483,8 @@ try {
           for (const padName of ['left', 'left', 'drop', 'right', 'turn', 'drop', 'drop']) await tap(`[data-blocks-pad="${padName}"]`);
         }
         if (name === 'backgammon') {
-          await hydrated(phone, '[data-bg-start]');
-          await tap('[data-bg-start]');
+          // The game begun earlier on this phone is picked up again.
+          await phone.waitForSelector('[data-bg][data-bg-ready]');
           await myTurn(phone, tap);
         }
         await shot(phone, `look-${value}-${name}`);
