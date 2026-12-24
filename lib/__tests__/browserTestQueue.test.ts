@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TESTS } from "../../scripts/tests/browser-manifest.mjs";
 import { fullName, plannedTests, shardLoads } from "../../scripts/tests/browser-plan.mjs";
-import { artifactSafe, claimName, gateDecision, holder, keepsTake, longTests, nextPick, readBoard, shardMarker, takeTests, GIVE_UP, SPREAD } from "../../scripts/tests/browser-queue.mjs";
+import { artifactSafe, claimName, gateDecision, holder, keepsTake, nextPick, readBoard, shardMarker, takeTests, GIVE_UP, SPREAD } from "../../scripts/tests/browser-queue.mjs";
 import { backendIds, oneFileZip } from "../../scripts/tests/browser-artifacts.mjs";
 
 // #666: how the shards of the chat browser tests share their work, and what the gate asks before it
@@ -260,59 +260,6 @@ describe("a whole run, shards working side by side", () => {
     const fresh = await attempt(loads, { number: 3, store: bare, c, speed: (s) => (s === 2 ? 3 : 1) });
     expect(sorted([...counts(fresh.ran).keys()])).toEqual(all);
     expect(fresh.ran.filter((r) => r.kind === "take").length).toBeGreaterThan(0);
-  });
-});
-
-describe("long tests go to fast runners", () => {
-  // shard 1 has one long test to itself; the others have ordinary lists
-  const loads: Load[] = [{ total: 0, tests: [{ name: "long", weight: 400 }] }, ...Array.from({ length: 5 }, (_, i) => ({ total: 0, tests: tests(20).slice(i * 4, i * 4 + 4).map((t) => ({ ...t, weight: 100 })) }))];
-  const all = sorted(loads.flatMap((l) => l.tests.map((t) => t.name)));
-  const run = async (pace: (shard: number) => "fast" | "slow" | undefined, speed: (shard: number) => number) => {
-    const c = clock(), store = stores(c.sleep), ran: { shard: number; name: string; kind: string }[] = [];
-    await c.run(loads.map(async (_, i) => {
-      for await (const t of takeTests({ store: store.of(`job-${i + 1}`), loads, shard: i + 1, attempt: 1, sleep: c.sleep, pace: pace(i + 1) })) {
-        ran.push({ shard: i + 1, ...t });
-        await c.sleep(loads.flatMap((l) => l.tests).find((x) => x.name === t.name)!.weight * speed(i + 1) * 1000);
-      }
-    }));
-    return { ran, end: c.now() };
-  };
-
-  it("the long tests are the ones that are most of a shard's share", () => {
-    expect([...longTests(loads)]).toEqual(["long"]);
-    expect(longTests(shardLoads(tests(60), 6) as Load[]).size).toBe(0);
-  });
-  it("a slow owner's long test is run by a fast shard instead, once, and the run is shorter for it", async () => {
-    const speed = (s: number) => (s === 1 ? 1.5 : s === 4 ? 0.8 : 1);
-    const plain = await run(() => undefined, speed);
-    const paced = await run((s) => (s === 1 ? "slow" : s === 4 ? "fast" : undefined), speed);
-    expect(sorted(plain.ran.map((r) => r.name))).toEqual(all);
-    expect(sorted(paced.ran.map((r) => r.name))).toEqual(all);
-    expect(plain.ran.find((r) => r.name === "long")).toMatchObject({ shard: 1, kind: "own" });
-    expect(paced.ran.find((r) => r.name === "long")).toMatchObject({ shard: 4, kind: "take" });
-    expect(paced.end).toBeLessThan(plain.end * 0.85);
-  });
-  it("when no fast shard comes for it, the slow owner runs it after the wait", async () => {
-    const { ran } = await run((s) => (s === 1 ? "slow" : undefined), () => 1);
-    expect(sorted(ran.map((r) => r.name))).toEqual(all);
-    expect(ran.find((r) => r.name === "long")).toMatchObject({ shard: 1, kind: "own" });
-  });
-  it("a fast shard with a long test of its own starts with that one", () => {
-    const two: Load[] = [{ total: 0, tests: [{ name: "long-a", weight: 400 }] }, { total: 0, tests: [{ name: "long-b", weight: 400 }] }, { total: 0, tests: [{ name: "x", weight: 100 }, { name: "y", weight: 100 }, { name: "z", weight: 100 }] }];
-    const board = readBoard([], ["long-a", "long-b", "x", "y", "z"]);
-    expect(nextPick({ board, loads: two, shard: 1, attempt: 1, done: new Set(), pace: "fast" })).toMatchObject({ name: "long-a", kind: "own" });
-    expect(nextPick({ board, loads: two, shard: 3, attempt: 1, done: new Set(), pace: "fast" })).toMatchObject({ kind: "take", name: "long-a" });
-    expect(nextPick({ board, loads: two, shard: 3, attempt: 1, done: new Set(["x"]), pace: "fast" })).toMatchObject({ kind: "own" });
-    expect(nextPick({ board, loads: two, shard: 3, attempt: 1, done: new Set(), pace: "slow" })).toMatchObject({ kind: "own" });
-  });
-  it("when every shard is fast the owner keeps it, or one other shard has it: never two", async () => {
-    const { ran } = await run(() => "fast", () => 1);
-    expect(sorted(ran.map((r) => r.name))).toEqual(all);
-  });
-  it("without the store the pace changes nothing: the owner runs its long test", async () => {
-    const c = clock(), ran: string[] = [];
-    await c.run([(async () => { for await (const t of takeTests({ store: null, loads, shard: 1, attempt: 1, sleep: c.sleep, pace: "slow" })) ran.push(`${t.name} ${t.kind}`); })()]);
-    expect(ran).toEqual(["long fixed"]);
   });
 });
 

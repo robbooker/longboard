@@ -33,12 +33,9 @@ const reasons = new Map();
 for (const f of files) if (f.data?.fixed) reasons.set(f.data.fixed, [...(reasons.get(f.data.fixed) ?? []), f.data.shard?.[0]]);
 const fixed = [...reasons].map(([why, list]) => `${why}: shard ${list.sort((a, b) => a - b).join(', ')}`);
 const some = (list, n = 12) => list.length > n ? `${list.slice(0, n).join(', ')} and ${list.length - n} more` : list.join(', ');
-const benches = files.map(f => f.data?.runner?.bench).filter(Number.isFinite).sort((a, b) => a - b);
-const paces = p => files.filter(f => f.data?.runner?.pace === p).length;
 const lines = [`### Chat browser tests: ${d.ok ? 'passed' : 'FAILED'}`, '',
   `${d.passed} of ${d.planned} planned tests have a recorded pass in this run (run ${run.id}, attempt ${run.attempt}, ${run.sha.slice(0, 9)}, planned as ${event}).`,
   `${took.length} tests were taken over by a shard that had finished its own.${d.twice.length ? ` ${d.twice.length} ran more than once: ${some(d.twice)}.` : ''}`,
-  ...(benches.length ? [`Runners: ${benches[0]} to ${benches.at(-1)} ms on the runner's own measurement (median ${benches[benches.length >> 1]}); ${paces('fast')} counted as fast, ${paces('slow')} as slow.`] : []),
   ...(fixed.length ? ['', 'On the fixed plan (the artifact store could not be used, so these shards ran their own tests and took none over):', ...fixed.map(f => `- ${f}`)] : []),
   ...(d.problems.length ? ['', 'Not green because:', ...d.problems.slice(0, 60).map(p => `- ${p}`), ...(d.problems.length > 60 ? [`- and ${d.problems.length - 60} more`] : [])] : []), ''];
 console.log(lines.join('\n'));

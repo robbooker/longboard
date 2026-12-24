@@ -10,9 +10,8 @@
 // adding a batch of tests. A test with no weight yet counts as the median test.
 //
 // #666: the shards now share their work, and who runs a test depends on the runner's speed: a test
-// taken over from another shard ran on a runner that had time to spare, and a long test is taken by a
-// fast runner on purpose (browser-queue.mjs). Those times are shorter than an average runner's, and a
-// weight made of them would plan the test too light (and a long test would stop counting as long). So
+// taken over from another shard ran on a runner that had time to spare (browser-queue.mjs). Those
+// times are shorter than an average runner's, and a weight made of them would plan the test too light. So
 // a weight is made of the times a test took on its own shard; a test with fewer than two of those
 // keeps the weight it has, and only a test with no weight at all is given its taken-over times.
 import { execFileSync } from 'node:child_process';
@@ -49,7 +48,7 @@ try {
 
 const names = new Set(TESTS.filter(t => !t.retired).map(t => t.variant ? `${t.name}:${t.variant}` : t.name));
 const file = new URL('./browser-weights.json', import.meta.url);
-// An only: 'main' test is in none of a pull request's runs, and a long test is taken over in most: when
+// An only: 'main' test is in none of a pull request's runs, and some test may be taken over in each: when
 // the sampled runs do not have a test on its own shard twice, its weight stays as it was (without one
 // it would be planned as a median test, on a shard with others).
 const before = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};

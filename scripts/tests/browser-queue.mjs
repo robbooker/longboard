@@ -32,13 +32,6 @@
 // running its tests unmarked; taking from it would run a whole list twice, or one shard would redo
 // the run. It does its own list when it comes, as before.
 //
-// Long tests go to fast runners. A test that is most of a shard's share (LONG_SHARE) on a slow runner
-// is the check's time by itself, and no later help shortens a test that has started. So a shard on
-// a fast runner (`pace: 'fast'`, from the runner's own short measurement) first looks for such a test
-// of another shard that is not marked yet, and takes it; a shard on a slow runner (`pace: 'slow'`)
-// leaves its own long test for last and gives the fast ones HOLD to come for it. Its owner still runs
-// it when nobody came. This changes who runs a test, never whether it runs.
-//
 // Run again from the GitHub page ("Re-run failed jobs"): a shard that runs again does what it marked
 // last time (its results from last time are replaced by the new ones, so each of those tests has to
 // pass again), plus anything of its own still unmarked. Marks of shards that are not running again
@@ -48,30 +41,21 @@
 export const artifactSafe = name => name.replace(':', '--');
 export const claimName = (attempt, test) => `claim-a${attempt}-${artifactSafe(test)}`;
 export const shardMarker = (attempt, shard) => `shard-a${attempt}-s${shard}`;
-/** How long a shard taking another's test waits before it reads the marks again (ms). */
-export const SETTLE = 2000;
+/**
+ * How long a shard taking another's test waits before it reads the marks again (ms): longer than an
+ * owner needs to make its mark. It was 2 s, and in two runs of about a dozen a one-second test ran twice (harmless, but a wait is cheaper).
+ */
+export const SETTLE = 3000;
 /**
  * Shards that go looking at the same moment spread over this many of the longest free tests, once the
  * free tests are short (under SPREAD_UNDER of the average shard's planned work): that is the end of a
  * run, when most shards finish within seconds of each other. A longer free test is taken first, by
- * whoever looks: it has to start early to end in time (in one run a slow shard took the two longest
- * free tests one after the other, 483 s, because two faster shards had each stepped past the second).
+ * whoever looks: it has to start early to end in time.
  */
 export const SPREAD = 6;
 export const SPREAD_UNDER = 0.2;
 /** After this many failed calls in a row a shard stops asking the store. */
 export const GIVE_UP = 3;
-/** A test is long when it is at least this share of the average shard's planned work. */
-export const LONG_SHARE = 0.6;
-/** How long a shard on a slow runner waits for a fast one to take its long test (ms). */
-export const HOLD = 12000;
-
-/** The names of the long tests of a plan (see LONG_SHARE). */
-export function longTests(loads) {
-  const all = loads.flatMap(l => l.tests), share = all.reduce((a, t) => a + t.weight, 0) / loads.length;
-  return new Set(all.filter(t => t.weight >= LONG_SHARE * share).map(t => t.name));
-}
-
 const byLongest = (a, b) => b.weight - a.weight || a.name.localeCompare(b.name);
 
 /**
@@ -126,29 +110,19 @@ export const ownersOf = loads => new Map(loads.flatMap((l, i) => l.tests.map(t =
  *   'take':  another shard's, not marked by anyone, when that shard has left its marker in this
  *            attempt (only when this shard has nothing of the first two kinds)
  * `done`: the tests this job has already run or given way on.
- * `pace`: 'fast' (before anything else, a long test of another shard that nobody has marked), 'slow'
- * (its own long tests last), or left out.
  */
-export function nextPick({ board, loads, shard, attempt, done, pace = /** @type {'fast' | 'slow' | undefined} */ (undefined) }) {
-  const owners = ownersOf(loads), mine = [], free = [], far = [], long = pace ? longTests(loads) : new Set();
+export function nextPick({ board, loads, shard, attempt, done }) {
+  const owners = ownersOf(loads), mine = [], free = [];
   for (const t of loads.flatMap(l => l.tests)) {
     if (done.has(t.name)) continue;
     const has = holder(board, t.name, owners.get(t.name));
     const owner = owners.get(t.name);
     if (!has && owner === shard) mine.push({ ...t, kind: 'own' });
-    else if (!has) {
-      const there = Boolean(board.started.get(attempt)?.has(owner));
-      if (there) free.push({ ...t, kind: 'take' });
-      // A long test is looked for in a shard's first seconds, when its owner may be a moment behind:
-      // in a first attempt it does not wait for the owner's marker.
-      if (long.has(t.name) && (there || attempt === 1)) far.push({ ...t, kind: 'take' });
-    }
+    else if (!has) { if (board.started.get(attempt)?.has(owner)) free.push({ ...t, kind: 'take' }); }
     else if (has.attempt < attempt && has.shard === shard) mine.push({ ...t, kind: 'again' });
   }
-  free.sort(byLongest); far.sort(byLongest);
-  // (a fast shard with a long test of its own starts with that one)
-  if (pace === 'fast' && !done.size && far.length && !mine.some(t => long.has(t.name))) return far[(shard - 1) % far.length];
-  if (mine.length) return mine.sort((a, b) => (pace === 'slow' ? long.has(a.name) - long.has(b.name) : 0) || byLongest(a, b))[0];
+  if (mine.length) return mine.sort(byLongest)[0];
+  free.sort(byLongest);
   if (!free.length) return null;
   const share = loads.reduce((a, l) => a + l.tests.reduce((b, t) => b + t.weight, 0), 0) / loads.length;
   return free[0].weight >= SPREAD_UNDER * share ? free[0] : free[(shard - 1) % Math.min(free.length, SPREAD)];
@@ -171,23 +145,20 @@ export function keepsTake({ board, test, owner, attempt, job }) {
  * the next. `store`: browser-artifacts.mjs's artifactStore(), or null (then the fixed plan).
  * `say(text)`: what happened, for the log. `sleep(ms)`: injected so the tests need no clock.
  * kind is 'own', 'again' or 'take' as in nextPick, or 'fixed': run on the fixed plan, unmarked.
- * `status.fixed` is set to the reason when the shard goes over to the fixed plan. `pace`: see nextPick.
+ * `status.fixed` is set to the reason when the shard goes over to the fixed plan.
  */
-export async function* takeTests({ store, loads, shard, attempt, sleep, say = /** @type {(text: string) => void} */ (() => {}), settle = SETTLE, status = /** @type {{ fixed?: string }} */ ({}), pace = /** @type {'fast' | 'slow' | undefined} */ (undefined), hold = HOLD }) {
+export async function* takeTests({ store, loads, shard, attempt, sleep, say = /** @type {(text: string) => void} */ (() => {}), settle = SETTLE, status = /** @type {{ fixed?: string }} */ ({}) }) {
   const own = [...loads[shard - 1].tests].sort(byLongest), names = loads.flatMap(l => l.tests.map(t => t.name)), owners = ownersOf(loads);
-  const done = new Set(), long = longTests(loads);
-  let failures = 0, fixed = null, held = false;
+  const done = new Set();
+  let failures = 0, fixed = null;
   const ask = async fn => { try { const v = await fn(); failures = 0; return { v }; } catch (e) { failures++; return { error: String(e?.message ?? e) }; } };
   if (!store) fixed = 'no artifact credentials in this job';
   else { const made = await ask(() => store.create(shardMarker(attempt, shard), JSON.stringify({ shard, attempt }))); if (made.error) fixed = `the artifact store did not answer (${made.error})`; }
   while (!fixed) {
     const listed = await ask(() => store.list());
     if (listed.error) { if (failures >= GIVE_UP) fixed = `the artifact store stopped answering (${listed.error})`; else await sleep(1000 * failures); continue; }
-    const pick = nextPick({ board: readBoard(listed.v, names), loads, shard, attempt, done, pace });
+    const pick = nextPick({ board: readBoard(listed.v, names), loads, shard, attempt, done });
     if (!pick) return;
-    // A slow runner about to start a long test of its own, with nothing else of its own to do first:
-    // it waits once, and looks again (a fast runner may have taken the test by then).
-    if (pace === 'slow' && !held && !done.size && pick.kind === 'own' && long.has(pick.name)) { held = true; say(`${pick.name}: long, and this runner is slow; leaving it ${hold / 1000}s for a fast one`); await sleep(hold); continue; }
     const marked = await ask(() => store.create(claimName(attempt, pick.name), JSON.stringify({ test: pick.name, shard, attempt, kind: pick.kind })));
     if (pick.kind !== 'take') {
       // Ours by right: run it whether or not the mark could be made (unmarked, another shard may run it too).

@@ -23,7 +23,6 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync, appendFileSync, openSync, closeSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { join, resolve } from 'node:path';
-import { createHash } from 'node:crypto';
 import { PRESETS, TESTS } from './browser-manifest.mjs';
 import { checkOnly, chooseTests, shardLoads } from './browser-plan.mjs';
 import { artifactStore } from './browser-artifacts.mjs';
@@ -328,27 +327,15 @@ const cleanup = () => { for (const f of temp) rmSync(f, { force: true }); };
 const abort = async () => { for (const c of [...children]) await stop(c); cleanup(); process.exit(130); };
 process.on('SIGINT', abort); process.on('SIGTERM', abort);
 
-// How fast this runner is, for the record (results.json): the model of its processor and the time
-// one fixed piece of work takes. Hosted runners differ by half again, and that is the check's time.
-function runner() {
-  let cpu = ''; try { cpu = readFileSync('/proc/cpuinfo', 'utf8'); } catch {}
-  const began = process.hrtime.bigint();
-  let h = Buffer.alloc(64), x = 0; for (let i = 0; i < 150000; i++) h = createHash('sha256').update(h).digest(); for (let i = 0; i < 3e7; i++) x = (x * 31 + i) % 1000003;
-  const list = Array.from({ length: 300000 }, (_, i) => ({ s: `k${i}` })); list.sort((a, b) => (a.s < b.s ? -1 : 1));
-  return { cpu: cpu.match(/model name\s*:\s*(.*)/)?.[1] ?? null, cores: (cpu.match(/^processor/gm) ?? []).length, bench: Math.round(Number(process.hrtime.bigint() - began) / 1e6) };
-}
-const machine = runner();
-// Fast and slow, for browser-queue.mjs's "long tests go to fast runners". Measured over one run of 36
-// shards (51502042027): runners under 420 ms took 0.83 to 1.05 times the planned time (median 0.87),
-// runners over 500 ms 0.86 to 1.36 (median 1.07). The gate's summary shows each run's spread; when
-// GitHub's machines change and nobody is fast or everybody is, the shards simply stop trading long tests.
-const pace = undefined; // MEASURING the plain version (#857 review): machine.bench <= 420 ? 'fast' : machine.bench >= 500 ? 'slow' : undefined;
+// Which processor this runner has, for the record (results.json): hosted runners differ in speed by
+// half again, and a shard that took long is easier to read with it.
+const machine = (cpu => ({ cpu: cpu.match(/model name\s*:\s*(.*)/)?.[1] ?? null, cores: (cpu.match(/^processor/gm) ?? []).length }))((() => { try { return readFileSync('/proc/cpuinfo', 'utf8'); } catch { return ''; } })());
 const results = [];
 const byName = new Map(runnable.map(t => [t.name, t]));
 const status = {};
 const attemptOfRun = Number(process.env.GITHUB_RUN_ATTEMPT) || 1;
-console.log(`shard ${shard.join('/')}: ${loads[shard[0] - 1].tests.length} tests of its own${offset ? `, ports +${offset}` : ''}; logs in ${out}; ${store ? 'taking over free tests when done' : 'the fixed plan'}; runner: ${machine.cpu}, ${machine.bench} ms${pace ? ` (${pace})` : ''}`);
-for await (const { name, kind } of takeTests({ store, loads, shard: shard[0], attempt: attemptOfRun, sleep, say: text => { if (store || process.env.GITHUB_ACTIONS) console.log(`  [shared] ${text}`); }, status, pace })) {
+console.log(`shard ${shard.join('/')}: ${loads[shard[0] - 1].tests.length} tests of its own${offset ? `, ports +${offset}` : ''}; logs in ${out}; ${store ? 'taking over free tests when done' : 'the fixed plan'}; runner: ${machine.cpu}`);
+for await (const { name, kind } of takeTests({ store, loads, shard: shard[0], attempt: attemptOfRun, sleep, say: text => { if (store || process.env.GITHUB_ACTIONS) console.log(`  [shared] ${text}`); }, status })) {
   const t = byName.get(name);
   const started = Date.now();
   let r, base, attempt = 0;
@@ -381,13 +368,13 @@ for await (const { name, kind } of takeTests({ store, loads, shard: shard[0], at
 cleanup();
 const retired = selected.filter(t => t.retired).map(t => ({ name: t.name, status: 'retired', reason: t.retired }));
 // Which run these results are of (#666): the gate (browser-gate.mjs) counts them only for that run.
-const of = { runId: process.env.GITHUB_RUN_ID ?? null, runAttempt: attemptOfRun, sha: process.env.GITHUB_SHA ?? null, event, ...(status.fixed ? { fixed: status.fixed } : {}), runner: { ...machine, pace: pace ?? null } };
+const of = { runId: process.env.GITHUB_RUN_ID ?? null, runAttempt: attemptOfRun, sha: process.env.GITHUB_SHA ?? null, event, ...(status.fixed ? { fixed: status.fixed } : {}), runner: machine };
 writeFileSync(join(out, 'results.json'), JSON.stringify({ shard, ...of, results, retired: shard[0] === 1 ? retired : [] }, null, 1));
 if (status.fixed && process.env.GITHUB_ACTIONS && shard[1] > 1) console.log(`::warning title=Chat browser tests, shard ${shard[0]}: the fixed plan::${status.fixed}. The shard ran its own tests and took none over.`);
 const failed = results.filter(r => r.status === 'fail');
 const took = results.reduce((a, r) => a + r.seconds, 0), planned = Math.round(results.reduce((a, r) => a + byName.get(r.name).weight, 0)), mean = Math.round(loads.reduce((a, l) => a + l.total, 0) / loads.length);
 // Planned against real: when these drift apart on every shard, run update-browser-weights.mjs.
-const lines = [`### Chat browser tests, shard ${shard.join('/')}`, '', `Tests took ${took}s (${results.reduce((a, r) => a + (r.setup ?? 0), 0)}s of it starting servers); the same tests are planned at ${planned}s, the average shard at ${mean}s. Runner: ${machine.cpu}, ${machine.bench} ms.${status.fixed ? ` On the fixed plan: ${status.fixed}.` : ''}`, '', '| Test | Result | Time |', '|---|---|---|',
+const lines = [`### Chat browser tests, shard ${shard.join('/')}`, '', `Tests took ${took}s (${results.reduce((a, r) => a + (r.setup ?? 0), 0)}s of it starting servers); the same tests are planned at ${planned}s, the average shard at ${mean}s. Runner: ${machine.cpu}.${status.fixed ? ` On the fixed plan: ${status.fixed}.` : ''}`, '', '| Test | Result | Time |', '|---|---|---|',
   ...results.map(r => `| ${r.name}${r.kind === 'take' ? ' (taken over)' : ''} | ${r.status}${r.quarantine ? ` (quarantined: ${r.quarantine})` : ''} | ${r.seconds}s |`),
   ...(shard[0] === 1 ? retired.map(r => `| ${r.name} | retired: ${r.reason} | |`) : []), ''];
 // #461: every failed attempt (a flake's first try, or both tries of a failure) with its first error

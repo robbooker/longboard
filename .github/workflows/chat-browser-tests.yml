@@ -52,13 +52,15 @@ jobs:
         # in all, or handing a slow runner's tests to a free one, would.
         # #666, third cut: the shards share their work (scripts/tests/browser-queue.mjs). Each shard
         # still owns the list the plan gives it, and marks each test as it starts it (a small artifact
-        # on the run); a shard that has finished takes over tests nobody has started, and a shard on a
-        # fast runner takes the longest tests from the start. Shards now end within half a minute of
-        # each other, where the slowest used to end two to four minutes after the average one.
-        # Measured on a pull request's plan: 7.9, 8.0 and 8.1 minutes in three runs (it was 9.0 to 11.7
-        # in six, median 10.0), for the same work (242 to 246 minutes). The last shard ended 21 to
-        # 32 s after the first (it was 3.4 to 5.6 minutes). What the sharing costs: about 13 s a shard
-        # goes to the marks, and the gate takes about 5 s longer (it downloads 36 small results).
+        # on the run); a shard that has finished takes over tests nobody has started, longest first.
+        # Shards now end within half a minute of each other, where the slowest used to end 3.4 to 5.6
+        # minutes after the first. Measured on a pull request's plan: 7.7 and 8.1 minutes in two runs
+        # (it was 9.0 to 11.7 in six, median 10.0) for the same work (235 to 247 minutes); a third took
+        # 12.6 because one test timed out and passed on its retry, which no sharing shortens.
+        # Tried and taken out again: sending the longest tests to the runners that measured fast.
+        # Four runs with it took 7.9 to 8.1 minutes: no better, and its thresholds were one day's machines.
+        # What the sharing costs: about 13 s a shard goes to the marks, and the gate takes about 5 s
+        # longer (it downloads 36 small results).
         # The gate (the last job) reads the results every shard hands in and wants a pass for every
         # planned test: "every shard passed" alone no longer says that every test ran.
         # Without the artifact store (no credentials, or it does not answer) a shard runs its own
