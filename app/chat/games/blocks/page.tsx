@@ -7,6 +7,7 @@ import { chatLookFromCookies } from "@/lib/chatTheme";
 import { michroma } from "@/lib/fonts/chatBladeFont";
 import { jetbrainsMono } from "@/lib/fonts/chatTerminalFont";
 import { requireGamesMember } from "@/lib/games/gate.server";
+import { gamesReturnRoom } from "@/lib/games/returnRoom";
 
 export const dynamic = "force-dynamic";
 
@@ -17,10 +18,12 @@ export const metadata: Metadata = {
 };
 
 /** Blocks, the falling-blocks puzzle. Its code loads on this page only. */
-export default async function ChatGamesBlocksPage() {
+export default async function ChatGamesBlocksPage({ searchParams }: { searchParams: Promise<{ from?: string | string[] }> }) {
   const { accountId } = await requireGamesMember();
+  // The room the member came from, for the way back (a known room name or nothing).
+  const from = gamesReturnRoom((await searchParams).from);
   return (
-    <GamesShell initialTheme={chatLookFromCookies(await cookies())} accountId={accountId} fontVariableClass={`${michroma.variable} ${jetbrainsMono.variable}`} title="Blocks" back="games">
+    <GamesShell initialTheme={chatLookFromCookies(await cookies())} accountId={accountId} fontVariableClass={`${michroma.variable} ${jetbrainsMono.variable}`} title="Blocks" from={from} back="games">
       <BlocksGame />
     </GamesShell>
   );

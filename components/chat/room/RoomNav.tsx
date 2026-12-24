@@ -6,6 +6,7 @@ import { roomNotifyLevel } from "@/lib/chatRoomNotify";
 import { DEV_BOARD_LINK, showFeaturesLink } from "@/lib/chatDevBoard";
 import { CHAT_USAGE_LINK, showChatUsageLink } from "@/lib/chatUsageLink";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { readChatDraft } from "@/lib/chatRefreshDrafts";
 import { Fragment, memo, useLayoutEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
@@ -225,6 +226,7 @@ function RoomNav({
   openPageId,
   onOpenPage,
 }: RoomNavProps) {
+  const router = useRouter();
   // The Calendar of Events app is not listed here: its page has its own row at the top.
   // The games (the Crossword among them) share one Games row, a link to the games library.
   const appRows = sidebarRowsIn(apps);
@@ -700,8 +702,9 @@ function RoomNav({
           </div>
           {!folded.has("apps") &&
             appRows.map((app) => !app.app ? (
-              // A plain link: the games library is a page of its own.
-              <a key={app.id} href={app.href} data-chat-games aria-current={gameOpen ? "page" : undefined}>
+              // The games library is a page of its own. An in-app link (no whole-page reload), fetched
+              // ahead when the pointer or a finger reaches the row; it carries the room to come back to.
+              <Link key={app.id} href={`${app.href}?from=${room}`} prefetch={false} onPointerEnter={() => router.prefetch(`${app.href}?from=${room}`)} onFocus={() => router.prefetch(`${app.href}?from=${room}`)} data-chat-games aria-current={gameOpen ? "page" : undefined}>
                 <span
                   className={styles.roomMark}
                   aria-hidden="true"
@@ -709,7 +712,7 @@ function RoomNav({
                   style={{ background: chatAvatarColor(`page:${app.id}`) }}
                 />
                 <span className={styles.roomRowText}>{app.label}</span>
-              </a>
+              </Link>
             ) : (
               <a
                 key={app.id}
