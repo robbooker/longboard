@@ -67,9 +67,9 @@ import {
   parseJoinDoor,
   parseOpenDoorName,
 } from "@/lib/members/doors";
+import { clientIpFromHeaders } from "@/lib/clientIp";
 import {
   buildJoinCodeEmail,
-  clientIpFromHeaders,
   OPEN_DOOR_GLOBAL_PER_HOUR,
   OPEN_DOOR_IP_PER_HOUR,
   openDoorIpHash,

@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { canAccessChatRoom, type ChatEntitlements } from "@/lib/chatAccess";
+import { clientIpFromHeaders } from "@/lib/clientIp";
 import { accessHasEntitlement, memberKeys } from "@/lib/memberAccess";
 import { JOIN_DOORS, doorHasEntitlement, type JoinDoorKey } from "@/lib/members/doors";
 import { memberReplyTo } from "@/lib/members/replyTo";
@@ -24,13 +25,6 @@ export const CODES_PER_HOUR = 5;
 export const OPEN_DOOR_IP_PER_HOUR = 8;
 export const OPEN_DOOR_GLOBAL_PER_HOUR = 2000; // a public webinar can bring several hundred sign-ins in a few minutes
 export const CHECKOUT_SESSION_RE = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
-
-/** Extract client IP from reverse-proxy headers (same order as newsletter & csp-report routes). */
-export function clientIpFromHeaders(headers: Pick<Headers, "get">): string {
-  const forwarded = headers.get("x-forwarded-for");
-  const first = forwarded?.split(",")[0]?.trim();
-  return first || headers.get("x-real-ip")?.trim() || "unknown";
-}
 
 const OPEN_DOOR_IP_HMAC_LABEL = "longboard-open-door-ip-v1";
 

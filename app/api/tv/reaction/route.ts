@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
-import { clientIpFromHeaders } from "@/lib/members/join";
+import { clientIpFromHeaders } from "@/lib/clientIp";
 import { parseTvReactionBody, readTvReactionResult } from "@/lib/tv/engagement";
 import { tvAccess, tvIpHash, tvJson, tvViewerFromRequest, tvWriteLimiter } from "@/lib/tv/server";
 
