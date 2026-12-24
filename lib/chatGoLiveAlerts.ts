@@ -8,8 +8,19 @@
 // a start and an end both arrive without a new signal or a new request.
 import { CHAT_ROOMS, type ChatRoom } from "./publicChat";
 
-/** One open broadcast, as the server lists it: its id (the room's "live now" message) and its room. */
-export type LiveBroadcast = { id: string; room: ChatRoom };
+/**
+ * One open broadcast, as the server lists it: its id (the room's "live now" message), its room and,
+ * when the server knows who started it in the Studio, that person's chat display name (the name on
+ * their messages; never an email or an account id).
+ */
+export type LiveBroadcast = { id: string; room: ChatRoom; host?: string };
+
+/** A chat display name is 2 to 28 characters (lib/chatMemberName.ts); anything else is no name. */
+export function goLiveHostName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const name = value.trim();
+  return name.length >= 2 && name.length <= 28 ? name : null;
+}
 
 /** One alert on screen. Its id is the broadcast's, so each broadcast has exactly one. */
 export type GoLiveAlert = { id: string; room: ChatRoom; roomName: string; title: string; text: string };
@@ -25,7 +36,8 @@ const ROOM_LABELS: Readonly<Record<string, string>> = Object.fromEntries(CHAT_RO
 /**
  * What the server said is live, checked: null when it said nothing (an older server, or its read
  * failed), so the alerts on screen are left as they are rather than cleared by a missing answer.
- * Anything malformed, a room this app does not know, and a second entry for one broadcast are dropped.
+ * Anything malformed, a room this app does not know, and a second entry for one broadcast are dropped;
+ * a host that is not a display name is left out and the broadcast kept.
  */
 export function parseLiveBroadcasts(value: unknown): LiveBroadcast[] | null {
   if (!Array.isArray(value)) return null;
@@ -33,12 +45,13 @@ export function parseLiveBroadcasts(value: unknown): LiveBroadcast[] | null {
   const ids = new Set<string>();
   for (const entry of value) {
     if (!entry || typeof entry !== "object") continue;
-    const { id, room } = entry as { id?: unknown; room?: unknown };
+    const { id, room, host } = entry as { id?: unknown; room?: unknown; host?: unknown };
     if (typeof id !== "string" || !BROADCAST_ID.test(id) || typeof room !== "string" || !(room in ROOM_LABELS)) continue;
     const key = id.toLowerCase();
     if (ids.has(key)) continue;
     ids.add(key);
-    out.push({ id: key, room: room as ChatRoom });
+    const name = goLiveHostName(host);
+    out.push(name ? { id: key, room: room as ChatRoom, host: name } : { id: key, room: room as ChatRoom });
   }
   return out;
 }
@@ -81,7 +94,9 @@ export function goLiveAlerts(live: readonly LiveBroadcast[], context: GoLiveCont
       continue;
     }
     const roomName = ROOM_LABELS[broadcast.room] ?? broadcast.room;
-    alerts.push({ id: broadcast.id, room: broadcast.room, roomName, title: `${roomName} is live now`, text: "Watch live" });
+    // The host's name when the server knows it; otherwise the room alone, as before.
+    const title = broadcast.host ? `${broadcast.host} is live in ${roomName}` : `${roomName} is live now`;
+    alerts.push({ id: broadcast.id, room: broadcast.room, roomName, title, text: "Watch live" });
   }
   return { alerts, seen };
 }

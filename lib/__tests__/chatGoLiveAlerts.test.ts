@@ -38,6 +38,14 @@ describe("goLiveAlerts: who gets an alert", () => {
     expect(seen).toEqual([]);
   });
 
+  it("names the host when the server knows who started it, and the room alone when it does not", () => {
+    const hosted = goLiveAlerts([{ ...mastermind, host: "Rob Booker" }, club], context()).alerts;
+    expect(hosted.map((alert) => alert.title)).toEqual(["Rob Booker is live in SS", "Booker Stock Club is live now"]);
+    expect(hosted[0]).toEqual({ id: A, room: "shortscout", roomName: "SS", title: "Rob Booker is live in SS", text: "Watch live" });
+    // Nothing else about the alert depends on the host: same id, so one alert whose words change.
+    expect(goLiveAlerts([{ ...mastermind, host: "Rob Booker" }], context({ dismissed: [A] })).alerts).toEqual([]);
+  });
+
   it("shows none for a room the account cannot open, even if the list names it", () => {
     expect(rooms([mastermind, club], { allowedRooms: ["main", "social", "club"] })).toEqual(["club"]);
     expect(rooms([mastermind], { allowedRooms: [] })).toEqual([]);
@@ -123,9 +131,15 @@ describe("parseLiveBroadcasts", () => {
         { id: B },
         null,
         "club",
-        { id: C, room: "club", host: "ignored" },
+        { id: C, room: "club", extra: "ignored" },
       ]),
     ).toEqual([mastermind, { id: C, room: "club" }]);
+  });
+
+  it("keeps a host that is a display name, and keeps the broadcast without one otherwise", () => {
+    expect(parseLiveBroadcasts([{ id: A, room: "shortscout", host: "  Rob Booker " }])).toEqual([{ id: A, room: "shortscout", host: "Rob Booker" }]);
+    for (const host of ["", " ", "R", "x".repeat(29), 7, null, { name: "Rob" }, ["Rob"]])
+      expect(parseLiveBroadcasts([{ id: A, room: "shortscout", host }])).toEqual([mastermind]);
   });
 });
 
@@ -199,7 +213,7 @@ describe("readLiveBroadcasts (the server's list for one account)", () => {
     await readLiveBroadcasts(db, ["club"], false, NOW);
     expect(calls).toEqual([
       ["from", "chat_stage_broadcasts"],
-      ["select", "notice_id,room_slug,started_at"],
+      ["select", "notice_id,room_slug,started_at,host_user_id"],
       ["is", "ended_at", null],
       ["gt", "last_live_at", new Date(NOW - GO_LIVE_SEEN_WITHIN_MS).toISOString()],
       ["order", "started_at", { ascending: true }],
@@ -273,6 +287,108 @@ describe("readLiveBroadcasts (the server's list for one account)", () => {
     expect(await readLiveBroadcasts({} as SupabaseClient, ["club"], false, NOW)).toBeUndefined();
     const throwing = { from: () => { throw new Error("boom"); } } as unknown as SupabaseClient;
     expect(await readLiveBroadcasts(throwing, ["club"], false, NOW)).toBeUndefined();
+  });
+});
+
+describe("readLiveBroadcasts: the host's name", () => {
+  const NOW = Date.parse("2026-12-24T15:00:00Z");
+  const ROB = "77a2d10f-0000-4000-8000-0000000000aa";
+  const LIZ = "6ad10d99-0000-4000-8000-0000000000bb";
+  type Answer = { data: unknown; error: unknown };
+  /** Two tables: the open broadcasts (answered in turn from `lists`) and the members' names. */
+  const database = (lists: Answer[], members: Answer | (() => Promise<Answer>) = { data: [], error: null }) => {
+    const calls: Array<[string, ...unknown[]]> = [];
+    let asked = 0;
+    const table = (name: string) => {
+      const query = {
+        select: (...args: unknown[]) => (calls.push([`${name}.select`, ...args]), query),
+        is: () => query,
+        gt: () => query,
+        order: () => query,
+        in: (...args: unknown[]) => (calls.push([`${name}.in`, ...args]), query),
+        limit: () => query,
+        abortSignal: (signal: unknown) => {
+          calls.push([`${name}.abortSignal`, signal]);
+          if (name === "chat_stage_broadcasts") return Promise.resolve(lists[Math.min(asked++, lists.length - 1)]);
+          return typeof members === "function" ? members() : Promise.resolve(members);
+        },
+      };
+      return query;
+    };
+    const db = { from: (name: string) => (calls.push(["from", name]), table(name)) } as unknown as SupabaseClient;
+    const reads = (name: string) => calls.filter(([what, table]) => what === "from" && table === name).length;
+    return { db, calls, reads };
+  };
+  const hosted = { data: [{ notice_id: A, room_slug: "shortscout", host_user_id: ROB.toUpperCase() }, { notice_id: B, room_slug: "club", host_user_id: null }], error: null };
+  const names = { data: [{ user_id: ROB, display_name: "Rob Booker", email: "rob@example.test", id: "member-row" }], error: null };
+  beforeEach(() => forgetLiveBroadcastsForTests());
+
+  it("carries the host's chat display name and nothing else of the account; a broadcast without a host is as before", async () => {
+    const { db, calls } = database([hosted], names);
+    const live = await readLiveBroadcasts(db, ["shortscout", "club"], false, NOW);
+    expect(live).toEqual([{ id: A, room: "shortscout", host: "Rob Booker" }, club]);
+    expect(JSON.stringify(live)).not.toMatch(/example\.test|77a2d10f|member-row/i);
+    // Only the display name is asked for, by account, for the hosts on record.
+    expect(calls).toContainEqual(["longboard_chat_members.select", "user_id,display_name"]);
+    expect(calls).toContainEqual(["longboard_chat_members.in", "user_id", [ROB]]);
+  });
+
+  it("asks for names once per shared read, however many members read, and under the list's own time limit", async () => {
+    const { db, calls, reads } = database([hosted], names);
+    const answers = await Promise.all([
+      ...Array.from({ length: 200 }, () => readLiveBroadcasts(db, ["shortscout"], false, NOW)),
+      readLiveBroadcasts(db, ["club"], false, NOW),
+      readLiveBroadcasts(db, ["shortscout"], true, NOW + 1_000),
+    ]);
+    expect(reads("chat_stage_broadcasts")).toBe(1);
+    expect(reads("longboard_chat_members")).toBe(1);
+    expect(answers[0]).toEqual([{ id: A, room: "shortscout", host: "Rob Booker" }]);
+    expect(answers[200]).toEqual([club]);
+    expect(answers[201]).toEqual(answers[0]);
+    const signals = calls.filter(([what]) => what.endsWith(".abortSignal")).map(([, signal]) => signal);
+    expect(signals).toHaveLength(2);
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(signals[1]).toBe(signals[0]);
+  });
+
+  it("makes no name read when no open broadcast has a host", async () => {
+    const { db, reads } = database([{ data: [{ notice_id: A, room_slug: "shortscout", host_user_id: null }, { notice_id: B, room_slug: "club" }, { notice_id: C, room_slug: "main", host_user_id: "not-an-account" }], error: null }]);
+    expect(await readLiveBroadcasts(db, ["main", "shortscout", "club"], false, NOW)).toEqual([mastermind, club, { id: C, room: "main" }]);
+    expect(reads("longboard_chat_members")).toBe(0);
+  });
+
+  it("two rooms hosted by one person ask for that name once", async () => {
+    const { db, calls } = database([{ data: [{ notice_id: A, room_slug: "shortscout", host_user_id: ROB }, { notice_id: B, room_slug: "club", host_user_id: ROB }], error: null }], names);
+    expect(await readLiveBroadcasts(db, ["shortscout", "club"], false, NOW)).toEqual([{ ...mastermind, host: "Rob Booker" }, { ...club, host: "Rob Booker" }]);
+    expect(calls).toContainEqual(["longboard_chat_members.in", "user_id", [ROB]]);
+  });
+
+  it("falls back to the room alone when the name cannot be read, is missing or is not a display name", async () => {
+    const plain = [mastermind, club];
+    const fallbacks: Array<Answer | (() => Promise<Answer>)> = [
+      { data: null, error: { message: "timeout" } },
+      { data: [], error: null },
+      { data: [{ user_id: LIZ, display_name: "Liz" }], error: null },
+      { data: [{ user_id: ROB, display_name: "" }], error: null },
+      { data: [{ user_id: ROB, display_name: null }], error: null },
+      { data: [{ user_id: ROB, display_name: "x".repeat(60) }], error: null },
+      () => Promise.reject(new Error("boom")),
+    ];
+    for (const members of fallbacks) {
+      forgetLiveBroadcastsForTests();
+      expect(await readLiveBroadcasts(database([hosted], members).db, ["shortscout", "club"], false, NOW)).toEqual(plain);
+    }
+  });
+
+  it("a database without the host column yet still lists what is live, and is not asked for the column again for a while", async () => {
+    const missing = { data: null, error: { code: "42703", message: "column chat_stage_broadcasts.host_user_id does not exist" } };
+    const { db, calls, reads } = database([missing, { data: [{ notice_id: A, room_slug: "shortscout" }], error: null }]);
+    expect(await readLiveBroadcasts(db, ["shortscout"], false, NOW)).toEqual([mastermind]);
+    const selects = () => calls.filter(([what]) => what === "chat_stage_broadcasts.select").map(([, columns]) => columns);
+    expect(selects()).toEqual(["notice_id,room_slug,started_at,host_user_id", "notice_id,room_slug,started_at"]);
+    expect(await readLiveBroadcasts(db, ["shortscout"], false, NOW + LIVE_TIMER_SHARE_MS)).toEqual([mastermind]);
+    expect(selects()[2]).toBe("notice_id,room_slug,started_at");
+    expect(reads("longboard_chat_members")).toBe(0);
   });
 });
 
