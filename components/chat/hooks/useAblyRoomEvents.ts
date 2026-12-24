@@ -343,7 +343,8 @@ export function useAblyRoomEvents(
             // Anything that is not a DM signal is ignored; a signal is only ever a reason to read
             // again through the signed-in DM routes. A hidden or offline tab reads nothing (the
             // coordinator sends nothing then) and re-reads when it is shown again.
-            if (active() && parseChatDmSignal(message.data)) updates.directSignal();
+            const signal = active() ? parseChatDmSignal(message.data) : null;
+            if (signal) updates.directSignal(signal);
           })
           .then(reportDirect, reportDirect);
       }

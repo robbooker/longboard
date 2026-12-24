@@ -71,3 +71,11 @@ export function chatRealtimeExpectation(
   const dmMember = chatDmLiveEnabled(env.CHAT_DM_LIVE) && memberId ? memberId : null;
   return { account: auth.user.id, ...chatRealtimeRights(auth, typingMember, [], dmMember) };
 }
+/**
+ * Whether this server publishes DM signals at all. Every batched read tells the window
+ * (`dmLive`), so a window whose channel is still attached stops trusting it at its next read
+ * when the switch goes off (CHAT_DM_LIVE=off) or realtime is taken away.
+ */
+export function chatDmSignalsPublishing(env: Record<string, string | undefined> = process.env): boolean {
+  return chatDmLiveEnabled(env.CHAT_DM_LIVE) && !!chatAblyKey(env) && chatRealtimeRollout(env.CHAT_ABLY_ROLLOUT) !== "off";
+}

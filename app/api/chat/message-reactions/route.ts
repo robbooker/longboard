@@ -113,6 +113,6 @@ export async function POST(req: NextRequest) {
   if (p.action === "set" && room)
     publishRoomEventAfterResponse(room, { kind: "changed", topics: ["reactions"], messageId: ids[0] });
   // Live DMs: a reaction in a DM tells both members' windows to re-read (no emoji, no message id).
-  if (p.action === "set" && conversation) publishDmChangeAfterResponse(db, auth.user.id, conversation, "reaction");
-  return json({ messages: data });
+  const dmSignal = p.action === "set" && conversation ? publishDmChangeAfterResponse(db, auth.user.id, conversation, "reaction") : null;
+  return json({ messages: data, ...(dmSignal ? { dmSignal } : {}) });
 }

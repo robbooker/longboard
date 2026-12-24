@@ -183,6 +183,13 @@ route for exactly the member's own `private:chat:user:<memberId>`.
    the readers' slow timers (60 s lists, 30 s reactions and bell) and by a re-read on every
    reconnect, re-attach and return to the tab. The Postgres DM channel is now opened only while
    these signals are not live (as the room tables since #496). Switch: `CHAT_DM_LIVE=off`.
+   An attached channel is not taken as proof that signals flow (`ChatDmSignalHealth`): every
+   batched read answers `dmLive` (false: the server is not publishing), and a DM change a window
+   makes is answered with `dmSignal`, whose copy must come back on the window's own channel within
+   5 s. Either failing puts the window back on the fast poll (10 s lists, 5 s reactions, and the
+   Postgres DM channel for a Longboard sign-in) until the server says true or a signal is seen. On
+   signals the bell reads at most once per 5 s, as on room signals. A send or request that wrote
+   no message publishes nothing. Real-Ably check: `scripts/tests/ably-dm-capability-check.mjs`.
    Code: `lib/chatRealtimeDm.ts`, `lib/chatRealtimeDmPublish.ts`.
 5. **UNREAD-COUNTERS.** Reads, unread and the bell as counters on the per-person stream. Retires
    reader 8. The counters themselves are built (D-212, section 11); pushing their changes down a

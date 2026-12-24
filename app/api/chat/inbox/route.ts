@@ -9,7 +9,7 @@ import { DM_ERRORS, DM_UNRECOGNISED_ERROR } from "@/lib/chatDirectMessages";
 import { CHAT_UUID } from "@/lib/chatMembers";
 import { forgetRecentActivity } from "@/lib/chatReads/activity";
 import { readInbox } from "@/lib/chatReads/inbox";
-import { publishDmChangeAfterResponse } from "@/lib/chatRealtimeDmPublish";
+import { dmSendWroteMessage, publishDmChangeAfterResponse } from "@/lib/chatRealtimeDmPublish";
 import { SUMMARY_THREAD } from "@/lib/chatRoomSummary";
 import { NextRequest, NextResponse } from "next/server";
 import { saveClarityDraft } from "@/lib/clarity/drafts";
@@ -89,10 +89,10 @@ async function act(req: NextRequest, auth: Extract<ChatAuthResult, { ok: true }>
         error.message === "message_not_found" || error.message === "conversation_not_found" ? 404 : 409,
       );
     // Live DMs: tell both members' windows this conversation changed (no text; they re-read).
-    publishDmChangeAfterResponse(admin, auth.user.id, payload.target, payload.action);
-    return json(
-      data?.message ? { ...data, message: (await withMessageMemberships(admin, [data.message]))[0] } : data,
-    );
+    const dmSignal = publishDmChangeAfterResponse(admin, auth.user.id, payload.target, payload.action);
+    const answer = data?.message ? { ...data, message: (await withMessageMemberships(admin, [data.message]))[0] } : data;
+    // `dmSignal`: a signal was published; the acting window expects its own copy back.
+    return json(dmSignal && answer && typeof answer === "object" ? { ...answer, dmSignal } : answer);
   }
   const actions = ["request", "send", "accept", "decline", "block", "unblock", "report", "read", "settings"];
   if (!payload || !actions.includes(payload.action)) return json({ error: "invalid_action" }, 400);
@@ -148,12 +148,17 @@ async function act(req: NextRequest, auth: Extract<ChatAuthResult, { ok: true }>
   // Live DMs: a signal with no text to the members who should see this change (the other member
   // is not told of a read, a decline or a block; lib/chatRealtimeDm.ts). The conversation is the
   // one the database just acted on: its own answer, or the target it checked the actor is in.
-  publishDmChangeAfterResponse(
-    admin,
-    auth.user.id,
-    data?.conversationId ?? (payload.action === "request" ? null : payload.target),
-    payload.action,
-  );
+  // A send or request that wrote no message (a repeat request to an existing conversation, a
+  // replayed send) publishes nothing.
+  const dmSignal =
+    sending && !dmSendWroteMessage(data)
+      ? null
+      : publishDmChangeAfterResponse(
+          admin,
+          auth.user.id,
+          data?.conversationId ?? (payload.action === "request" ? null : payload.target),
+          payload.action,
+        );
   // #489: "Allow new message requests" lives on the cached member row.
   if (payload.action === "settings") forgetChatUser(auth.user.id);
   if (sending)
@@ -170,7 +175,7 @@ async function act(req: NextRequest, auth: Extract<ChatAuthResult, { ok: true }>
     await saveClarityDraft(admin, auth.user.id, payload.target, data.message, payload.clarity).catch(() =>
       console.error("[clarity] draft-save-failed"),
     );
-  return json(
-    data?.message ? { ...data, message: (await withMessageMemberships(admin, [data.message]))[0] } : data,
-  );
+  const answer = data?.message ? { ...data, message: (await withMessageMemberships(admin, [data.message]))[0] } : data;
+  // `dmSignal`: a signal was published; the acting window expects its own copy back.
+  return json(dmSignal && answer && typeof answer === "object" ? { ...answer, dmSignal } : answer);
 }

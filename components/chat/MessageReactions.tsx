@@ -1,4 +1,5 @@
 "use client";
+import { noteChatDmSignalExpected } from "@/lib/chatRealtimeDm";
 import {
   createContext,
   useCallback,
@@ -79,6 +80,8 @@ export async function request(body: { kind: ReactionTarget["kind"]; [key: string
         ? "Reactions are paused in this room."
         : "Reactions unavailable. Refresh or try again.",
     );
+  // Live DMs: the server published a signal for this DM reaction; this window expects its own copy.
+  noteChatDmSignalExpected(data);
   return data.messages as Record<string, Summary[]>;
 }
 /**

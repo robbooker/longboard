@@ -22,6 +22,7 @@ import puppeteer from 'puppeteer';
 import { signIn } from './browser-login.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
+import {writeFileSync,rmSync} from 'node:fs';
 import { MsgPack as msgpack } from '@ably/pubsub-device/msgpack';
 const base='http://localhost:3791';
 const SCALE=Number(process.env.CHAT_TIMING_SCALE)||1;
@@ -29,6 +30,11 @@ const SCALE=Number(process.env.CHAT_TIMING_SCALE)||1;
 const OLD_LIST_POLL=10000,OLD_REACTION_POLL=5000,CYCLE=30000;
 const LIVE_BUDGET=Math.min(4000*SCALE,9000);
 const SCOUT_COOKIE='s'.repeat(43);
+// The bell reads at most once per 5 s on signals (as for rooms), so what hangs off the bell gets longer.
+const BELL_BUDGET=LIVE_BUDGET+5000;
+// chat-dm-live-preload.mjs: while this file holds "off", the server runs with CHAT_DM_LIVE=off.
+const SWITCH='/tmp/chat-dm-live-switch-54597';
+rmSync(SWITCH,{force:true});
 const browser=await puppeteer.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
 const errors=[];
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -165,13 +171,13 @@ try{
 
  step('A brand-new conversation reaches Scout without a new token');
  const tokensBefore=since('scout',0,/^\/api\/chat\/realtime-token/).length;
- await clearOfTimers(LIVE_BUDGET+1000);
+ await clearOfTimers(BELL_BUDGET+1000);
  let t0=Date.now();
  const hello=`Hello Scout ${t0}`;
  const request=await ok(alice,'/api/chat/inbox',{action:'request',target:S.member,body:hello,clientId:crypto.randomUUID()});
  const conversation=request.conversationId;
  assert.match(conversation,/^[0-9a-f-]{36}$/);
- await waitFor(()=>signalledBell('scout',t0).length>0,LIVE_BUDGET,'Scout\'s bell re-read on the DM signal');
+ await waitFor(()=>signalledBell('scout',t0).length>0,BELL_BUDGET,'Scout\'s bell re-read on the DM signal');
  await scout.waitForFunction((scope,name)=>[...document.querySelectorAll(scope)].some(e=>e.textContent.includes(name)),{timeout:LIVE_BUDGET},dmList,'Alice');
  console.log(`new conversation reached Scout ${Date.now()-t0} ms after the request (the old poll: up to ${OLD_LIST_POLL} ms)`);
  assert.equal(since('scout',0,/^\/api\/chat\/realtime-token/).length,tokensBefore,'no new token was needed for the new conversation');
@@ -223,11 +229,11 @@ try{
  for(const [key,c] of conns)if(c.page===scout&&!c.channels.size)conns.delete(key);
  await sleep(2500);
  const unreadBefore=await scout.$$eval('[data-unread-dms]',els=>els.filter(e=>e.checkVisibility()).map(e=>e.textContent).join('|'));
- await clearOfTimers(LIVE_BUDGET+1000);
+ await clearOfTimers(BELL_BUDGET+1000);
  t0=Date.now();
  const unreadText=`Unread DM ${t0}`;
  await ok(alice,'/api/chat/inbox',{action:'send',target:conversation,body:unreadText,clientId:crypto.randomUUID()});
- await scout.waitForFunction(before=>{const now=[...document.querySelectorAll('[data-unread-dms]')].filter(e=>e.checkVisibility()).map(e=>e.textContent).join('|');return now&&now!==before;},{timeout:LIVE_BUDGET},unreadBefore);
+ await scout.waitForFunction(before=>{const now=[...document.querySelectorAll('[data-unread-dms]')].filter(e=>e.checkVisibility()).map(e=>e.textContent).join('|');return now&&now!==before;},{timeout:BELL_BUDGET},unreadBefore);
  console.log(`unread DMs button updated ${Date.now()-t0} ms after the DM`);
  assert.ok(signalledBell('scout',t0).length>0,'the bell re-read because of the DM signal');
 
@@ -291,6 +297,98 @@ try{
  await inDm(scout,backText,LIVE_BUDGET);
  console.log(`after reconnecting, a DM arrived in ${Date.now()-t0} ms`);
 
+ step('The switch goes off on the server: an already-open window is back on the fast poll within one read');
+ // Scout's window stays as it is: same token, DM signal channel still attached.
+ const updatesBy=(who,t)=>since(who,t,/^\/api\/chat\/(activity|inbox)/).filter(r=>r.method==='GET');
+ await clearOfTimers(4000);
+ writeFileSync(SWITCH,'off');
+ await sleep(1000);
+ const offAt=Date.now();
+ const offText=`Sent with the switch off ${offAt}`;
+ const offSend=await ok(alice,'/api/chat/inbox',{action:'send',target:conversation,body:offText,clientId:crypto.randomUUID()});
+ assert.equal(offSend.dmSignal,undefined,'with the switch off the server promises no signal');
+ await sleep(1500);
+ assert.equal(dmSignals().filter(s=>s.at>=offAt).length,0,'with the switch off nothing is published');
+ assert.ok(attached(scout).includes(DM_SIGNALS+S.member),'Scout\'s channel is still attached (attached proves nothing)');
+ // The window learns at its next read, whatever that read is (here at the latest the bell's 30 s check).
+ await waitFor(()=>updatesBy('scout',offAt).length>0,(CYCLE+3000)*SCALE,'Scout\'s next read after the switch went off');
+ const learned=updatesBy('scout',offAt)[0].at;
+ // From that read on, the 10 s poll: the DM arrives, and the list keeps being read.
+ await inDm(scout,offText,(OLD_LIST_POLL+3000)*SCALE);
+ console.log(`switch off: Scout's next read came ${learned-offAt} ms later, and the DM was on screen ${Date.now()-learned} ms after that read (fast poll: ${OLD_LIST_POLL} ms)`);
+ const pollFrom=Date.now();
+ await sleep(2*OLD_LIST_POLL+2500);
+ assert.ok(inboxReads('scout',pollFrom).length>=2,`the DM readers poll every ${OLD_LIST_POLL/1000} s with the switch off (reads: ${inboxReads('scout',pollFrom).length})`);
+ assert.ok(dmReactionReads('scout',pollFrom).length>=3,`DM reactions poll every ${OLD_REACTION_POLL/1000} s with the switch off (reads: ${dmReactionReads('scout',pollFrom).length})`);
+ // Back on: learned the same way, and live again.
+ rmSync(SWITCH,{force:true});
+ await sleep(1000);
+ const onAt=Date.now();
+ await waitFor(()=>updatesBy('scout',onAt).length>0,(OLD_LIST_POLL+3000)*SCALE,'Scout\'s next read after the switch came back');
+ await sleep(2500);
+ await clearOfTimers(13000+LIVE_BUDGET);
+ const relaxed=Date.now();
+ await sleep(12000);
+ assert.equal(inboxReads('scout',relaxed).length,0,'relaxed again once the server publishes again');
+ t0=Date.now();
+ const onText=`Switch back on ${t0}`;
+ const onSend=await ok(alice,'/api/chat/inbox',{action:'send',target:conversation,body:onText,clientId:crypto.randomUUID()});
+ assert.deepEqual(onSend.dmSignal,{conversationId:conversation,change:'message'});
+ await inDm(scout,onText,LIVE_BUDGET);
+
+ step('A repeat request to an existing conversation publishes nothing');
+ {
+  // The shared fixture already holds a conversation between Bob and Alice: asking again writes nothing.
+  const others=()=>dmSignals().filter(s=>s.data.conversationId!==conversation||s.channel===DM_SIGNALS+B.member);
+  const before=others().length,askedAt=Date.now();
+  for(let i=0;i<3;i++){
+   const again=await ok(bob,'/api/chat/inbox',{action:'request',target:A.member,body:`Are you there ${i} ${Date.now()}`,clientId:crypto.randomUUID()});
+   assert.equal(again.dmSignal,undefined,'a repeat request promises no signal');
+  }
+  await sleep(2000);
+  assert.equal(others().length,before,'a repeat request published nothing');
+  assert.equal(delivered.filter(d=>d.who==='alice'&&d.at>=askedAt).length,0,'Alice\'s windows were not made to read again');
+ }
+
+ step('Declined: the requester learns nothing');
+ const bobRequest=await ok(bob,'/api/chat/inbox',{action:'request',target:S.member,body:`Hello from Bob ${Date.now()}`,clientId:crypto.randomUUID()});
+ const bobConversation=bobRequest.conversationId;
+ assert.deepEqual(bobRequest.dmSignal,{conversationId:bobConversation,change:'message'});
+ await waitFor(()=>dmSignals().some(s=>s.channel===DM_SIGNALS+S.member&&s.data.conversationId===bobConversation),LIVE_BUDGET,'Scout was told of Bob\'s request');
+ await sleep(1500);
+ await clearOfTimers(6000);
+ const declinedAt=Date.now();
+ await ok(scout,'/api/chat/inbox',{action:'decline',target:bobConversation});
+ await sleep(3000);
+ const afterDecline=dmSignals().filter(s=>s.at>=declinedAt&&s.data.conversationId===bobConversation);
+ assert.ok(afterDecline.length>=1&&afterDecline.every(s=>s.channel===DM_SIGNALS+S.member&&s.data.change==='conversation'),'the decline was signalled to Scout\'s own windows only');
+ assert.equal(delivered.filter(d=>d.who==='bob'&&d.at>=declinedAt&&d.channel.startsWith(DM_SIGNALS)).length,0,'nothing was delivered to Bob when he was declined');
+ assert.equal(signalledBell('bob',declinedAt).length,0,'Bob\'s bell did not re-read at the decline');
+ assert.equal(inboxReads('bob',declinedAt).length,0,'Bob\'s DM list did not re-read at the decline');
+
+ step('Blocked: the blocked member\'s window hears nothing at the block, nor of anything the blocker does after');
+ const mine=await ok(scout,'/api/chat/inbox',{action:'send',target:conversation,body:`Scout's own message ${Date.now()}`,clientId:crypto.randomUUID()});
+ await waitFor(()=>delivered.some(d=>d.who==='alice'&&d.at>=t0&&d.channel===DM_SIGNALS+A.member),LIVE_BUDGET,'Alice heard of Scout\'s message before the block');
+ await sleep(1500);
+ await clearOfTimers(9000);
+ const blockedAt=Date.now();
+ await ok(scout,'/api/chat/inbox',{action:'block',target:conversation});
+ await sleep(1500);
+ // What the blocker does next (whatever the database allows of it) reaches only the blocker.
+ const later=[
+  await api(scout,'/api/chat/inbox',{action:'read',target:conversation,clientId:mine.message.id}),
+  await api(scout,'/api/chat/message-reactions',{action:'set',kind:'dm',conversationId:conversation,messageId:mine.message.id,emoji:'heart',active:true}),
+  await api(scout,'/api/chat/inbox',{action:'edit',target:conversation,messageId:mine.message.id,expectedRevision:mine.message.revision??0,body:'Edited after the block'}),
+ ];
+ console.log(`after the block the database answered read ${later[0].status}, reaction ${later[1].status}, edit ${later[2].status}`);
+ await sleep(3000);
+ const afterBlock=dmSignals().filter(s=>s.at>=blockedAt);
+ assert.ok(afterBlock.length>=1,'the block was signalled to the blocker\'s own windows');
+ assert.ok(afterBlock.every(s=>s.channel===DM_SIGNALS+S.member),`after the block every signal went to Scout only (${afterBlock.map(s=>s.channel===DM_SIGNALS+A.member?'ALICE:'+s.data.change:s.data.change).join(',')})`);
+ assert.equal(delivered.filter(d=>d.who==='alice'&&d.at>=blockedAt&&d.channel.startsWith(DM_SIGNALS)).length,0,'nothing was delivered to Alice at or after the block');
+ assert.equal(signalledBell('alice',blockedAt).length,0,'Alice\'s bell did not re-read at or after the block');
+ assert.equal(inboxReads('alice',blockedAt).length,0,'Alice\'s DM list did not re-read at or after the block');
+
  assert.deepEqual(errors,[]);
  console.log(`Live DM browser checks passed: DM ${dmMs} ms, reaction ${reactionMs} ms, ${dmSignals().length} content-free signals, none to Bob.`);
-}finally{hub.close();await browser.close();}
+}finally{rmSync(SWITCH,{force:true});hub.close();await browser.close();}

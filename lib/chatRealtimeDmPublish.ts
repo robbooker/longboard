@@ -9,6 +9,7 @@ import {
   chatDmSignal,
   chatDmSignalChannel,
   type ChatDmChange,
+  type ChatDmExpected,
 } from "./chatRealtimeDm";
 import { chatRealtimePublisher } from "./chatRealtimePublish";
 
@@ -74,15 +75,16 @@ export async function dmSignalRecipients(
 /**
  * After the response: signal a DM change that `actorUserId` just made through `action` (a DM
  * route action name, or "reaction"). Call it only once the database accepted the change. Never
- * fails the caller.
+ * fails the caller. Returns what was scheduled (the route puts it in its answer as `dmSignal`, so
+ * the acting window knows to expect its own copy), or null when nothing is published.
  */
-export function publishDmChangeAfterResponse(admin: SupabaseClient, actorUserId: string, conversationId: unknown, action: string): void {
+export function publishDmChangeAfterResponse(admin: SupabaseClient, actorUserId: string, conversationId: unknown, action: string): ChatDmExpected | null {
   const plan = chatDmAudience(action);
-  if (!plan || typeof conversationId !== "string" || !CHAT_UUID.test(conversationId)) return;
+  if (!plan || typeof conversationId !== "string" || !CHAT_UUID.test(conversationId)) return null;
   try {
-    if (!chatDmLiveEnabled(process.env.CHAT_DM_LIVE) || !chatRealtimePublisher()) return;
+    if (!chatDmLiveEnabled(process.env.CHAT_DM_LIVE) || !chatRealtimePublisher()) return null;
   } catch {
-    return;
+    return null;
   }
   const publish = async () => {
     const members = await dmSignalRecipients(admin, actorUserId, conversationId, plan.audience);
@@ -94,4 +96,18 @@ export function publishDmChangeAfterResponse(admin: SupabaseClient, actorUserId:
     // Outside a request scope (scripts, tests): publish directly; it never throws.
     void publish();
   }
+  return { conversationId: conversationId.toLowerCase(), change: plan.change };
+}
+
+/**
+ * A send or a request wrote a message only if the database's answer carries one, made just now.
+ * A repeat request to a conversation that already exists writes nothing (no message comes back),
+ * and neither does a replayed send (the stored message comes back, old): neither is signalled, so
+ * nobody can make another member's windows read again without writing something.
+ */
+export function dmSendWroteMessage(data: unknown, now = Date.now()): boolean {
+  const message = (data as { message?: { id?: unknown; created_at?: unknown } | null } | null)?.message;
+  if (!message || typeof message.id !== "string") return false;
+  const created = Date.parse(String(message.created_at));
+  return Number.isFinite(created) && Math.abs(now - created) < 60_000;
 }

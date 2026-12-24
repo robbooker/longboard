@@ -29,7 +29,10 @@ vi.mock("@/lib/chatMembershipProjection", () => ({ withMessageMemberships: async
 
 import {
   CHAT_DM_CHANGES,
+  CHAT_DM_ECHO_MS,
   CHAT_DM_SIGNAL_EVENT,
+  ChatDmSignalHealth,
+  parseChatDmExpected,
   chatDmAudience,
   chatDmSignal,
   chatDmSignalChannel,
@@ -37,8 +40,8 @@ import {
   isChatDmSignalChannel,
   parseChatDmSignal,
 } from "@/lib/chatRealtimeDm";
-import { dmSignalRecipients, publishDmChangeAfterResponse, publishDmSignal } from "@/lib/chatRealtimeDmPublish";
-import { chatDmSignalMember, chatRealtimeExpectation, chatRealtimeRights } from "@/lib/chatRealtimeGrant";
+import { dmSendWroteMessage, dmSignalRecipients, publishDmChangeAfterResponse, publishDmSignal } from "@/lib/chatRealtimeDmPublish";
+import { chatDmSignalMember, chatDmSignalsPublishing, chatRealtimeExpectation, chatRealtimeRights } from "@/lib/chatRealtimeGrant";
 import { chatRealtimeTokenMatches } from "@/lib/chatRealtimeToken";
 import { chatRealtimeCapability, chatTypingDmChannel } from "@/lib/chatTyping";
 import { chatRoomFromChannel } from "@/lib/chatRealtimeChannels";
@@ -280,8 +283,14 @@ describe("each DM change publishes a signal", () => {
     ["unblock", { action: "unblock", target: CONVERSATION }, "conversation", [chatDmSignalChannel(ALICE)]],
     ["read", { action: "read", target: CONVERSATION, clientId: MESSAGE }, "read", [chatDmSignalChannel(ALICE)]],
   ];
-  it.each(cases)("%s", async (_name, body, change, channels) => {
-    expect((await inbox(body)).status).toBe(200);
+  // What the database answers when a send or a request wrote a message just now.
+  const wrote = () => ({ data: { conversationId: CONVERSATION, message: { id: MESSAGE, body: "Hi", created_at: new Date().toISOString() } }, error: null });
+  it.each(cases)("%s", async (name, body, change, channels) => {
+    if (name === "send" || name === "request") m.rpc.mockResolvedValue(wrote());
+    const response = await inbox(body);
+    expect(response.status).toBe(200);
+    // The answer tells the acting window which signal to expect back (and nothing else new).
+    expect((await response.json()).dmSignal).toEqual({ conversationId: CONVERSATION, change });
     await settle();
     expect(told()).toEqual(channels);
     for (const [, , data] of m.publish.mock.calls) expect(data).toEqual({ kind: "dm", conversationId: CONVERSATION, change });
@@ -289,11 +298,48 @@ describe("each DM change publishes a signal", () => {
     expect(JSON.stringify(m.publish.mock.calls)).not.toContain("Hi");
   });
 
+  it("a request or a send that wrote nothing publishes nothing, so nobody can make another member re-read on demand", async () => {
+    // A repeat request to a conversation that already exists: the database answers with no message.
+    m.rpc.mockResolvedValue({ data: { conversationId: CONVERSATION, message: null }, error: null });
+    for (const body of [cases[1][1], cases[0][1]]) {
+      const response = await inbox(body);
+      expect(response.status).toBe(200);
+      expect((await response.json()).dmSignal).toBeUndefined();
+    }
+    // A replayed send: the stored message comes back, but it was not written now.
+    m.rpc.mockResolvedValue({ data: { conversationId: CONVERSATION, message: { id: MESSAGE, created_at: new Date(Date.now() - 3600_000).toISOString() } }, error: null });
+    expect((await (await inbox(cases[0][1])).json()).dmSignal).toBeUndefined();
+    await settle();
+    expect(m.publish).not.toHaveBeenCalled();
+    expect(dmSendWroteMessage(wrote().data)).toBe(true);
+    for (const nothing of [null, {}, { message: null }, { message: { id: MESSAGE } }, { message: { id: MESSAGE, created_at: "never" } }]) expect(dmSendWroteMessage(nothing)).toBe(false);
+  });
+
+  it("with the switch off no answer promises a signal, and the batched read says so", async () => {
+    expect(chatDmSignalsPublishing()).toBe(true);
+    vi.stubEnv("CHAT_DM_LIVE", "off");
+    expect(chatDmSignalsPublishing()).toBe(false);
+    m.rpc.mockResolvedValue(wrote());
+    expect((await (await inbox(cases[0][1])).json()).dmSignal).toBeUndefined();
+    await settle();
+    expect(m.publish).not.toHaveBeenCalled();
+    vi.stubEnv("CHAT_DM_LIVE", "");
+    vi.stubEnv("CHAT_ABLY_ROLLOUT", "off");
+    expect(chatDmSignalsPublishing()).toBe(false);
+    vi.stubEnv("CHAT_ABLY_ROLLOUT", "all");
+    vi.stubEnv("CHAT_ABLY_API_KEY", "");
+    expect(chatDmSignalsPublishing()).toBe(false);
+  });
+
   it("a report or a settings change publishes nothing, and neither does a change the database refused", async () => {
     expect((await inbox({ action: "report", target: CONVERSATION, body: "Spam" })).status).toBe(200);
     expect((await inbox({ action: "settings", value: true })).status).toBe(200);
     m.rpc.mockResolvedValue({ data: null, error: { message: "conversation_unavailable" } });
-    for (const body of [cases[0][1], cases[2][1], cases[4][1]]) expect((await inbox(body)).status).toBeGreaterThanOrEqual(400);
+    for (const body of [cases[0][1], cases[2][1], cases[4][1]]) {
+      const refused = await inbox(body);
+      expect(refused.status).toBeGreaterThanOrEqual(400);
+      expect((await refused.json()).dmSignal).toBeUndefined();
+    }
     m.auth.mockResolvedValue({ ok: false, status: 401, error: "unauthenticated" });
     expect((await inbox(cases[0][1])).status).toBe(401);
     await settle();
@@ -307,7 +353,9 @@ describe("each DM change publishes a signal", () => {
     expect((await react({ action: "read", messageIds: [MESSAGE] })).status).toBe(200);
     await settle();
     expect(m.publish).not.toHaveBeenCalled();
-    expect((await react({ action: "set", messageId: MESSAGE, emoji: "heart", active: true })).status).toBe(200);
+    const set = await react({ action: "set", messageId: MESSAGE, emoji: "heart", active: true });
+    expect(set.status).toBe(200);
+    expect((await set.json()).dmSignal).toEqual({ conversationId: CONVERSATION, change: "reaction" });
     await settle();
     expect(told()).toEqual(everyone);
     for (const [, , data] of m.publish.mock.calls) expect(data).toEqual({ kind: "dm", conversationId: CONVERSATION, change: "reaction" });
@@ -334,10 +382,11 @@ describe("each DM change publishes a signal", () => {
 describe("a window on DM signals", () => {
   let active = true;
   const coordinators: ChatUpdateCoordinator[] = [];
+  let serverDmLive: boolean | undefined;
   const setup = () => {
     const transport = vi.fn(async (_url: unknown, init?: RequestInit) => {
       const paths = JSON.parse(init!.body as string).paths as string[];
-      return Response.json({ results: paths.map((path) => ({ path, status: 200, data: {} })) });
+      return Response.json({ results: paths.map((path) => ({ path, status: 200, data: {} })), ...(serverDmLive === undefined ? {} : { dmLive: serverDmLive }) });
     });
     const c = new ChatUpdateCoordinator({ fetch: transport as unknown as typeof fetch, active: () => active, now: () => Date.now() });
     coordinators.push(c);
@@ -349,6 +398,7 @@ describe("a window on DM signals", () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
     active = true;
+    serverDmLive = undefined;
   });
   afterEach(() => {
     coordinators.forEach((c) => c.stop());
@@ -376,7 +426,7 @@ describe("a window on DM signals", () => {
     for (let i = 0; i < 25; i++) c.directSignal();
     await advance(400);
     for (const reader of [list, thread, reactions, bell]) expect(reader).toHaveBeenCalledTimes(1);
-    expect(list.mock.calls[0]).toEqual(["signal:activity+inbox"]);
+    expect(String((list.mock.calls as unknown[][])[0]?.[0])).toMatch(/^signal:.*inbox/);
     // Room readers are left alone, and the DM reads travel in one request.
     expect(room).not.toHaveBeenCalled();
     expect(transport).toHaveBeenCalledTimes(1);
@@ -397,6 +447,163 @@ describe("a window on DM signals", () => {
     release(Response.json({ results: [{ path: "/api/chat/inbox", status: 200, data: {} }] }));
     await advance(200);
     expect(transport).toHaveBeenCalledTimes(2);
+  });
+
+  const READ = { kind: "dm" as const, conversationId: CONVERSATION, change: "read" as const };
+  const MESSAGE_SIGNAL = { kind: "dm" as const, conversationId: CONVERSATION, change: "message" as const };
+
+  it("the bell reads at most once per 5 s on DM signals, as it does on room signals; DM readers read each time", async () => {
+    const { c } = setup();
+    const list = vi.fn(async () => undefined),
+      bell = vi.fn(async () => undefined);
+    c.watch(list, ["inbox"], false, 10000, 60000, "direct");
+    c.watch(bell, ["activity"], false, 10000, 30000);
+    c.setHealthy(true);
+    c.setDirectLive(true, true);
+    await advance(50);
+    list.mockClear();
+    bell.mockClear();
+    // Six signals over three seconds: six list reads at most, one bell read.
+    for (let i = 0; i < 6; i++) {
+      c.directSignal(MESSAGE_SIGNAL);
+      await advance(500);
+    }
+    expect(bell).toHaveBeenCalledTimes(1);
+    expect(list.mock.calls.length).toBeGreaterThanOrEqual(5);
+    // The last signal of the burst is never lost: one trailing bell read.
+    await advance(5000);
+    expect(bell).toHaveBeenCalledTimes(2);
+  });
+
+  it("this window's own read coming back reads nothing; the same signal in another window does", async () => {
+    const acting = setup().c,
+      other = setup().c;
+    const reads = [acting, other].map((c) => {
+      const list = vi.fn(async () => undefined),
+        bell = vi.fn(async () => undefined);
+      c.watch(list, ["inbox"], false, 10000, 60000, "direct");
+      c.watch(bell, ["activity"], false, 10000, 30000);
+      c.setHealthy(true);
+      c.setDirectLive(true, true);
+      return { list, bell };
+    });
+    await advance(50);
+    reads.forEach(({ list, bell }) => (list.mockClear(), bell.mockClear()));
+    acting.directExpect({ conversationId: CONVERSATION, change: "read" });
+    acting.directSignal(READ);
+    other.directSignal(READ);
+    await advance(400);
+    expect(reads[0].list).not.toHaveBeenCalled();
+    expect(reads[0].bell).not.toHaveBeenCalled();
+    expect(reads[1].list).toHaveBeenCalledTimes(1);
+    expect(reads[1].bell).toHaveBeenCalledTimes(1);
+    // Only a read, and only once: its own message coming back still reads, and so does a second read signal.
+    acting.directExpect({ conversationId: CONVERSATION, change: "message" });
+    acting.directSignal(MESSAGE_SIGNAL);
+    await advance(400);
+    expect(reads[0].list).toHaveBeenCalledTimes(1);
+    acting.directSignal(READ);
+    await advance(400);
+    expect(reads[0].list).toHaveBeenCalledTimes(2);
+  });
+
+  it("a change whose own signal never comes back means the signals are not trusted, until one is seen again", async () => {
+    const { c } = setup();
+    const health: boolean[] = [];
+    c.onDirectHealth((healthy) => health.push(healthy));
+    c.setHealthy(true);
+    c.setDirectLive(true, true);
+    expect(c.directHealthy()).toBe(true);
+    // The echo arrives in time: still trusted.
+    c.directExpect({ conversationId: CONVERSATION, change: "message" });
+    await advance(2000);
+    c.directSignal(MESSAGE_SIGNAL);
+    await advance(CHAT_DM_ECHO_MS + 1000);
+    expect(health).toEqual([]);
+    // No echo (the server stopped publishing, or the publish failed): not trusted after 5 s.
+    c.directExpect({ conversationId: CONVERSATION, change: "reaction" });
+    await advance(CHAT_DM_ECHO_MS - 500);
+    expect(c.directHealthy()).toBe(true);
+    await advance(600);
+    expect(c.directHealthy()).toBe(false);
+    expect(health).toEqual([false]);
+    // Any signal proves they flow again.
+    c.directSignal(MESSAGE_SIGNAL);
+    expect(c.directHealthy()).toBe(true);
+    expect(health).toEqual([false, true]);
+    // Nothing is awaited while the signals are not live for this window (Ably down).
+    c.setDirectLive(false, false);
+    c.directExpect({ conversationId: CONVERSATION, change: "message" });
+    await advance(CHAT_DM_ECHO_MS + 1000);
+    expect(c.directHealthy()).toBe(true);
+  });
+
+  it("the server saying it no longer publishes is learned at the next read, and unlearned the same way", async () => {
+    const { c } = setup();
+    const health: boolean[] = [];
+    c.onDirectHealth((healthy) => health.push(healthy));
+    c.watch(() => c.read("/api/chat/activity"), ["activity"], false, 10000, 30000);
+    serverDmLive = true;
+    await advance(50);
+    expect(c.directHealthy()).toBe(true);
+    serverDmLive = false;
+    c.invalidate("activity");
+    await advance(200);
+    expect(c.directHealthy()).toBe(false);
+    serverDmLive = true;
+    c.invalidate("activity");
+    await advance(200);
+    expect(c.directHealthy()).toBe(true);
+    expect(health).toEqual([false, true]);
+    // An older server that says nothing changes nothing.
+    serverDmLive = undefined;
+    c.invalidate("activity");
+    await advance(200);
+    expect(c.directHealthy()).toBe(true);
+  });
+
+  it("the health check on its own: echoes, misses, the server's word, and a reset", () => {
+    let now = 0;
+    const changes: boolean[] = [];
+    const timers: Array<{ run: () => void; at: number }> = [];
+    const health = new ChatDmSignalHealth({
+      now: () => now,
+      changed: (healthy) => changes.push(healthy),
+      setTimeout: (run, ms) => (timers.push({ run, at: now + ms }), timers.length as unknown as ReturnType<typeof setTimeout>),
+      clearTimeout: () => void timers.splice(0),
+    });
+    const pass = (ms: number) => {
+      now += ms;
+      for (const timer of timers.splice(0)) if (timer.at <= now) timer.run(); else timers.push(timer);
+    };
+    expect(parseChatDmExpected({ conversationId: CONVERSATION, change: "read", body: "x" })).toEqual({ conversationId: CONVERSATION, change: "read" });
+    expect(parseChatDmExpected({ conversationId: "x", change: "read" })).toBeNull();
+    health.expect({ conversationId: CONVERSATION, change: "read" });
+    expect(health.signal(READ)).toBe(true);
+    expect(health.signal(READ)).toBe(false);
+    health.expect({ conversationId: CONVERSATION, change: "message" });
+    expect(health.signal(MESSAGE_SIGNAL)).toBe(false);
+    pass(CHAT_DM_ECHO_MS + 10);
+    expect(health.healthy).toBe(true);
+    // The signal can overtake the answer that announces it: that is not a miss.
+    health.signal({ ...MESSAGE_SIGNAL, change: "delete" });
+    health.expect({ conversationId: CONVERSATION, change: "delete" });
+    pass(CHAT_DM_ECHO_MS + 10);
+    expect(health.healthy).toBe(true);
+    health.expect({ conversationId: CONVERSATION, change: "edit" });
+    // A different signal does not stand in for the one awaited.
+    health.signal(MESSAGE_SIGNAL);
+    pass(CHAT_DM_ECHO_MS + 10);
+    expect(health.healthy).toBe(false);
+    health.reset();
+    expect(health.healthy).toBe(true);
+    health.server(false);
+    expect(health.healthy).toBe(false);
+    health.signal(MESSAGE_SIGNAL);
+    expect(health.healthy).toBe(false);
+    health.server(true);
+    expect(health.healthy).toBe(true);
+    expect(changes).toEqual([false, true, false, true]);
   });
 
   it("a hidden tab reads nothing on a signal", async () => {

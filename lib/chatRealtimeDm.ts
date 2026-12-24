@@ -104,3 +104,122 @@ export function chatDmSignalChannelOf(capability: string | Record<string, unknow
 
 /** How this window's live DM signals stand (the same words as the rooms' Ably link). */
 export type ChatDmLink = "pending" | "off" | "live" | "down";
+
+/**
+ * A DM change this window just made, as the server's answer names it (`dmSignal`): the server
+ * has published a signal for it, so this window's own copy should arrive within moments.
+ */
+export type ChatDmExpected = { conversationId: string; change: ChatDmChange };
+export function parseChatDmExpected(value: unknown): ChatDmExpected | null {
+  const v = value as Partial<ChatDmExpected> | null;
+  const signal = v && typeof v === "object" ? chatDmSignal(v.conversationId, v.change) : null;
+  return signal ? { conversationId: signal.conversationId, change: signal.change } : null;
+}
+/** Window event: a DM change by this window was answered with `dmSignal` (detail: ChatDmExpected). */
+export const CHAT_DM_EXPECT_EVENT = "chat-dm-signal-expected";
+/** Call with the parsed answer of any DM change this window made; a no-op without `dmSignal`. */
+export function noteChatDmSignalExpected(result: unknown) {
+  if (typeof window === "undefined" || !result || typeof result !== "object") return;
+  const detail = parseChatDmExpected((result as { dmSignal?: unknown }).dmSignal);
+  if (detail) window.dispatchEvent(new CustomEvent<ChatDmExpected>(CHAT_DM_EXPECT_EVENT, { detail }));
+}
+
+/** A window's own signal must come back within this long, or DM signals are not trusted. */
+export const CHAT_DM_ECHO_MS = 5000;
+type DmHealthEnv = {
+  now: () => number;
+  changed: (healthy: boolean) => void;
+  setTimeout?: (run: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  clearTimeout?: (timer: ReturnType<typeof setTimeout>) => void;
+};
+/**
+ * Whether this window may trust its DM signals. An attached channel alone proves nothing: the
+ * server may have stopped publishing (CHAT_DM_LIVE=off, a failing publish) while the channel
+ * stays attached. Two proofs are kept:
+ *  - the server's word: every batched read answers `dmLive`; false means "not publishing";
+ *  - the echo: a DM change this window made (the server says it published one) must come back
+ *    on the window's own channel within CHAT_DM_ECHO_MS. If it does not, signals are not trusted
+ *    until one is seen again.
+ * While not healthy the window is on the fast poll, exactly as when Ably is down.
+ */
+export class ChatDmSignalHealth {
+  private pending: Array<{ key: string; due: number }> = [];
+  // Signals nobody awaited yet: the signal can overtake the answer that announces it.
+  private early: Array<{ key: string; at: number }> = [];
+  private missed = false;
+  private serverOff = false;
+  private timer?: ReturnType<typeof setTimeout>;
+  private last = true;
+  constructor(private env: DmHealthEnv) {}
+  get healthy() {
+    return !this.missed && !this.serverOff;
+  }
+  /** The server answered a DM change by this window with `dmSignal`. */
+  expect(expected: ChatDmExpected) {
+    const key = `${expected.conversationId}:${expected.change}`,
+      now = this.env.now();
+    this.early = this.early.filter((item) => now - item.at < CHAT_DM_ECHO_MS);
+    const came = this.early.findIndex((item) => item.key === key);
+    if (came >= 0) return void this.early.splice(came, 1);
+    this.pending.push({ key, due: now + CHAT_DM_ECHO_MS });
+    this.arm();
+  }
+  /**
+   * A signal arrived (signals flow again). True when it is this window's own "read" coming
+   * back: only this member's own windows ever cause one, and the window that made it has already
+   * refreshed, so it need not read again. Every other signal is a reason to read.
+   */
+  signal(signal: ChatDmSignal): boolean {
+    const key = `${signal.conversationId}:${signal.change}`;
+    const index = this.pending.findIndex((item) => item.key === key);
+    if (index >= 0) this.pending.splice(index, 1);
+    else {
+      this.early.push({ key, at: this.env.now() });
+      if (this.early.length > 20) this.early.shift();
+    }
+    this.missed = false;
+    this.report();
+    return index >= 0 && signal.change === "read";
+  }
+  /** The server's `dmLive` on a batched read. */
+  server(live: boolean) {
+    this.serverOff = !live;
+    this.report();
+  }
+  /** The channel is not live (Ably down, not offered): nothing is expected, nothing was missed. */
+  reset() {
+    this.pending = [];
+    this.early = [];
+    this.missed = false;
+    this.disarm();
+    this.report();
+  }
+  stop() {
+    this.pending = [];
+    this.disarm();
+  }
+  private arm() {
+    if (this.timer !== undefined || !this.pending.length) return;
+    const wait = Math.max(0, Math.min(...this.pending.map((item) => item.due)) - this.env.now());
+    this.timer = (this.env.setTimeout ?? setTimeout)(() => {
+      this.timer = undefined;
+      const now = this.env.now();
+      const overdue = this.pending.filter((item) => item.due <= now);
+      if (overdue.length) {
+        this.pending = this.pending.filter((item) => item.due > now);
+        this.missed = true;
+        this.report();
+      }
+      this.arm();
+    }, wait + 1);
+  }
+  private disarm() {
+    if (this.timer !== undefined) (this.env.clearTimeout ?? clearTimeout)(this.timer);
+    this.timer = undefined;
+  }
+  private report() {
+    if (this.last === this.healthy) return;
+    this.last = this.healthy;
+    this.env.changed(this.last);
+  }
+}

@@ -30,6 +30,7 @@ import type { ChatMember } from "@/lib/chatDirectMessages";
 import { validTimeZone, type ProfileSavedPlace } from "@/lib/chatMemberLocation";
 import type { ChatDeliveryVia } from "@/lib/chatTimings";
 import { chatSessionEnded } from "@/lib/chatRealtimeToken";
+import { CHAT_DM_EXPECT_EVENT, parseChatDmExpected } from "@/lib/chatRealtimeDm";
 /**
  * This window's timer phase (CoordinatorEnvironment.phase): random, unless this tab's session
  * pins it. Browser tests that count reads (chat-event-stream) pin it so the five-minute stream
@@ -316,8 +317,30 @@ export function ChatUpdatesProvider({
   }, [accountId]);
   // A live Ably connection replaces 2-second polling for every room, including ShortScout sign-ins.
   // Live DMs: the same connection carries this member's DM signals, for every kind of sign-in.
-  const { link: ablyLink, direct: dmLink } = useAblyRoomEvents(updates, roomRef, accountId);
+  const { link: ablyLink, direct: ablyDmLink } = useAblyRoomEvents(updates, roomRef, accountId);
   const ablyLive = ablyLink === "live";
+  // An attached channel is not proof that signals flow: the server may have stopped publishing
+  // (CHAT_DM_LIVE=off, a failing publish). ChatDmSignalHealth says whether they can be trusted;
+  // when not, this window behaves exactly as if the DM signals were down (fast poll, and the
+  // Postgres DM channel for a Longboard sign-in).
+  const [dmHealthy, setDmHealthy] = useState(() => updates.directHealthy());
+  useEffect(() => {
+    setDmHealthy(updates.directHealthy());
+    const stop = updates.onDirectHealth(setDmHealthy);
+    const expected = (event: Event) => {
+      const detail = parseChatDmExpected((event as CustomEvent<unknown>).detail);
+      if (detail) updates.directExpect(detail);
+    };
+    window.addEventListener(CHAT_DM_EXPECT_EVENT, expected);
+    return () => {
+      stop();
+      window.removeEventListener(CHAT_DM_EXPECT_EVENT, expected);
+    };
+  }, [updates]);
+  useEffect(() => {
+    if (ablyDmLink !== "live") updates.directHealthReset();
+  }, [updates, ablyDmLink]);
+  const dmLink = ablyDmLink === "live" && !dmHealthy ? "down" : ablyDmLink;
   const dmLive = dmLink === "live";
   const ablyLinkRef = useRef(ablyLink);
   ablyLinkRef.current = ablyLink;

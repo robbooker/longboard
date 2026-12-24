@@ -2,6 +2,7 @@ import { validChatMember } from "./chatMemberName";
 import type { ChatMember } from "./chatDirectMessages";
 import { CHAT_ROOMS, type ChatRoom } from "./publicChat";
 import { ChatReadCancelled, ChatReadTimeout, ChatReadUnavailable } from "./chatReadRecovery";
+import { ChatDmSignalHealth, type ChatDmExpected, type ChatDmSignal } from "./chatRealtimeDm";
 import { CHAT_STREAM_RECONCILE_MS, type ChatStreamNeed, type ChatStreamNumbered } from "./chatEventStream";
 export type UpdateTopic =
   | "room"
@@ -103,6 +104,13 @@ export class ChatUpdateCoordinator {
   // channel while those are not live. Only the signals cover DM reactions.
   private directLive = false;
   private directSignals = false;
+  // Whether the DM signals can be trusted (the server says it publishes, and this window's own
+  // changes come back): see ChatDmSignalHealth. Not trusted: the callers drop to the fast poll.
+  private directHealthListeners = new Set<(healthy: boolean) => void>();
+  private directHealth = new ChatDmSignalHealth({
+    now: () => this.env.now(),
+    changed: (healthy) => this.directHealthListeners.forEach((listener) => listener(healthy)),
+  });
   private stopped = false;
   // EVENT-STREAM: rooms whose event cursor is in step, and who wants to know which rooms are watched.
   private streamRooms = new Map<string, ChatStreamNumbered>();
@@ -143,6 +151,7 @@ export class ChatUpdateCoordinator {
     this.queued.clear();
     this.inflight.clear();
     this.invalidated.clear();
+    this.directHealth.stop();
     this.headBatches.clear();
     this.watches.forEach((w) => {
       w.run++;
@@ -184,12 +193,33 @@ export class ChatUpdateCoordinator {
     this.scheduleFlush();
   }
   /**
-   * A live DM signal arrived (or signals may have been missed): every DM reader and the bell
-   * re-read. A burst of signals makes one read of each (invalidate gathers them for 100 ms, and a
-   * reader already reading runs once more after it, never once per signal).
+   * A live DM signal arrived (`signal`), or signals may have been missed (none): every DM reader
+   * reads again, and the bell at most once per 5 s (as for room signals: the bell's read is the
+   * costly one). A burst of signals makes one read of each (invalidate gathers them for 100 ms,
+   * and a reader already reading runs once more after it, never once per signal). This window's
+   * own "read" coming back reads nothing: the window refreshed when it marked the DM read.
    */
-  directSignal() {
-    this.invalidate("inbox", "activity");
+  directSignal(signal?: ChatDmSignal) {
+    if (signal && this.directHealth.signal(signal)) return;
+    this.invalidate("inbox");
+    this.invalidateAtMost("activity", 5000);
+  }
+  /** The server answered a DM change by this window with `dmSignal`: its echo is now awaited. */
+  directExpect(expected: ChatDmExpected) {
+    if (this.directSignals && !this.stopped) this.directHealth.expect(expected);
+  }
+  /** The window's DM signal channel is not live: nothing is awaited, nothing counts as missed. */
+  directHealthReset() {
+    this.directHealth.reset();
+  }
+  directHealthy() {
+    return this.directHealth.healthy;
+  }
+  onDirectHealth(listener: (healthy: boolean) => void) {
+    this.directHealthListeners.add(listener);
+    return () => {
+      this.directHealthListeners.delete(listener);
+    };
   }
   /**
    * EVENT-STREAM: the room's numbered events are (or are no longer) in step, so its history
@@ -531,6 +561,8 @@ export class ChatUpdateCoordinator {
         if (response.status === 401 || response.status === 403) this.env.unauthorized?.();
         const body = await response.json();
         if (this.stopped || generation !== this.generation) return;
+        // Whether the server publishes DM signals at all (absent from older servers: unchanged).
+        if (response.ok && typeof body.dmLive === "boolean") this.directHealth.server(body.dmLive);
         // Old servers may omit access. Ignore malformed, late, or cancelled data.
         const access = body.access;
         if (

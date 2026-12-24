@@ -88,6 +88,7 @@ import { AttachmentPicker } from "./ChatAttachments";
 import { GifComposer } from "./ChatGif";
 import ChatMessageBody from "./ChatMessageBody";
 import PanelErrorBoundary from "./PanelErrorBoundary";
+import { noteChatDmSignalExpected } from "@/lib/chatRealtimeDm";
 import { useChatUpdates, useChatSelfName, useChatTimeZone } from "./ChatUpdates";
 import DirectAttachments from "./DirectAttachments";
 import styles from "./DirectInbox.module.css";
@@ -173,6 +174,8 @@ async function requestInbox(
       response.headers.get("retry-after"),
       typeof result.error === "string",
     );
+  // Live DMs: the server published a signal for this change; this window expects its own copy.
+  if (body) noteChatDmSignalExpected(result);
   return result;
 }
 
