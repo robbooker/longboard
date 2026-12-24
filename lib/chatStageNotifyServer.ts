@@ -9,6 +9,7 @@ import { after } from "next/server";
 import { createChatAdminClient } from "./chatAdmin";
 import { aiInsightsOrigin } from "./chatAiInsightsText";
 import { clearDueClubWebinarChats } from "./chatClubWebinarClear";
+import { forgetLiveBroadcasts } from "./chatGoLiveAlertsServer";
 import { publishRoomEvent } from "./chatRealtimePublish";
 import { isStageRoom } from "./chatStageLive";
 import {
@@ -75,8 +76,37 @@ export async function stageNoticeChanged(room: ChatRoom): Promise<void> {
   await Promise.all([room, ...stageCopyRooms(room)].map((slug) => publishRoomEvent(slug, { kind: "changed", topics: ["history"] })));
 }
 
-/** `actor`: the admin whose own player or action reported the broadcast; they get no bell entry from this call. */
-export function stageNoticeStore(db: SupabaseClient, actor?: string | null): StageNoticeStore {
+/**
+ * The Go Live alert's host: the account that started this broadcast in the Studio, written once (a
+ * host already on record is never replaced) and only while the broadcast is open. `host` is always
+ * the account of a verified sign-in (the Studio's own live call), never a value from a request.
+ * true when this call recorded it. Never throws: without it the alert names the room alone, and a
+ * database without the column yet (the app shipped before its migration) only answers false.
+ */
+export async function recordStageBroadcastHost(db: SupabaseClient, id: string, host: string): Promise<boolean> {
+  try {
+    const { data, error } = await db
+      .from("chat_stage_broadcasts")
+      .update({ host_user_id: host })
+      .eq("notice_id", id)
+      .is("ended_at", null)
+      .is("host_user_id", null)
+      .select("notice_id");
+    if (error || !Array.isArray(data) || data.length === 0) return false;
+    forgetLiveBroadcasts();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `actor`: the admin whose own player or action reported the broadcast; they get no bell entry from this call.
+ * `host`: the account that is live in the Studio and made this call (lib/studioChange.ts), recorded
+ * on a broadcast this call announces before anyone is told of it. Not the same as `actor`: an admin
+ * whose player reported a StreamYard broadcast is not its host.
+ */
+export function stageNoticeStore(db: SupabaseClient, actor?: string | null, host?: string | null): StageNoticeStore {
   // Everyone showing the room reloads it (and their bell); never throws.
   // #537: and everyone showing a room that holds a copy of this room's notice (Webinars only).
   const changed = (room: ChatRoom) => stageNoticeChanged(room);
@@ -103,6 +133,7 @@ export function stageNoticeStore(db: SupabaseClient, actor?: string | null): Sta
       // 23505: the room already has an open broadcast, written by another server this very moment.
       if (error) return error.code === "23505" ? false : failed("post");
       const result = data as { posted?: boolean; closed?: number } | null;
+      if (result?.posted === true && host) await recordStageBroadcastHost(db, id, host);
       if (result?.posted === true || result?.closed) await changed(room);
       return result?.posted === true;
     },
@@ -179,6 +210,8 @@ export async function syncStageNoticeNow(
     now?: () => number;
     origin?: string;
     readStudioLive?: (room: ChatRoom) => Promise<StudioLiveState>;
+    /** The account live in the Studio that made this call: see stageNoticeStore. */
+    host?: string | null;
   },
 ): Promise<StageSyncResult | null> {
   // #524: a room that does not offer live video has no notice (and no look is owed for it).
@@ -190,7 +223,7 @@ export async function syncStageNoticeNow(
     if (!store) {
       db = createChatAdminClient();
       if (!db) return null;
-      store = stageNoticeStore(db, actor);
+      store = stageNoticeStore(db, actor, options?.host);
     }
     const readStudio = options?.readStudioLive ?? ((r: ChatRoom) => readStudioLiveStrict(r));
     const ingresses = async () => {

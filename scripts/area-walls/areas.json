@@ -251,7 +251,6 @@
         "scripts/tasks/**"
       ],
       "public": [
-        { "file": "components/chat/tasks/TasksApp.tsx", "offers": "The Tasks page, opened by the chat screen and as a card.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/cards/cardComponents.tsx"] },
         { "file": "lib/chatTasksAccess.ts", "offers": "Who may open Tasks, asked by the Apps list.", "onlyFrom": ["lib/chatApps.server.ts"] }
       ],
       "allowed": []

@@ -392,8 +392,9 @@ describe("the real repo", { timeout: 30_000 }, () => {
     expect(result.areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner"]);
     // The fewest public files each area may have. Membership and Billing has one doorway on purpose (the next test);
     // Search has one page; nothing outside imports What's New at all; Runner Risk Watch offers the chat one wording file.
+    // Tasks has one: who may open it. Its own list is on no page now (the Tasks card shows the owner's task site).
     // Webinar Sign-up is no longer named here: it has two public files now (the email frame, the quiet-hours rule).
-    const fewestPublic: Record<string, number> = { billing: 1, search: 1, whatsnew: 0, runner: 1 };
+    const fewestPublic: Record<string, number> = { billing: 1, search: 1, tasks: 1, whatsnew: 0, runner: 1 };
     // The fewest files each area may hold, so a renamed folder or a wiped list cannot quietly empty an area.
     // Fifteen by default; the small areas are named with their real sizes (Phone Notifications 13, Short Selling
     // News 12, AI Insights 8 and Runner Risk Watch 8 are whole features that are simply small).

@@ -313,7 +313,6 @@ Lives in: `lib/chatTasks*`, `components/chat/tasks/`, `app/api/chat/tasks/`, `sc
 
 | Public file | What it offers | Who may import it |
 | --- | --- | --- |
-| `components/chat/tasks/TasksApp.tsx` | The Tasks page | Only `PublicChat.tsx` and `cards/cardComponents.tsx` |
 | `lib/chatTasksAccess.ts` | Who may open Tasks | Only `lib/chatApps.server.ts` |
 
 Allowed crossings: none.

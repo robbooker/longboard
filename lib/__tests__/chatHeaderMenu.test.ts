@@ -50,7 +50,7 @@ describe("headerMenuSurface", () => {
     });
   });
 
-  it.each(["faq", "news-feed", "reader", "trading-desk", "custom-page-uuid"])(
+  it.each(["faq", "news-feed", "crossword", "calendar", "games", "custom-page-uuid"])(
     "matches the exact room surface while non-pinnable page %s is open",
     (openPageId) => {
       const roomSurface = headerMenuSurface({

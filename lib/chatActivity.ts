@@ -57,9 +57,10 @@ export type ChatActivity = {
   roomThrough: Partial<Record<ChatRoom, number>>;
   /**
    * #668: the broadcasts open right now in the rooms this account may open (never any other room):
-   * each one's id (its "live now" message) and room. Absent when the server could not say.
+   * each one's id (its "live now" message) and room, and its host's chat display name when the
+   * server knows who started it. Absent when the server could not say.
    */
-  live?: Array<{ id: string; room: ChatRoom }>;
+  live?: Array<{ id: string; room: ChatRoom; host?: string }>;
   /** D-212: false on a numbers-only read (the closed bell); the lists are then left out. */
   lists?: false;
 };

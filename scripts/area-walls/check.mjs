@@ -203,7 +203,7 @@ export function formatReport(result) {
   const { stats, problems, areas } = result;
   const out = [];
   if (result.ok) {
-    out.push(`Chat area walls: OK. ${stats.areas} areas, ${stats.areaFiles} files inside them, ${stats.allowed} old crossings still on the allowed lists. Checked ${stats.files} files in ${stats.ms} ms.`);
+    out.push(`Chat area walls: OK. ${stats.areas} areas, ${stats.areaFiles} files inside them, ${stats.allowed} allowed crossing${stats.allowed === 1 ? "" : "s"} left to untangle (the per-area lines below say where). Checked ${stats.files} files in ${stats.ms} ms.`);
     for (const area of areas) {
       out.push(`  ${area.name}: ${area.files.length} files, ${area.public.length} public, ${area.allowed.length} allowed crossings.`);
     }
