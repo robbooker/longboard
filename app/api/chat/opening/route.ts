@@ -28,8 +28,9 @@ export async function GET(req: NextRequest) {
   const db = createChatAdminClient();
   if (!db) return json({ error: "unavailable" }, 503);
   try {
-    // The room's read marker needs only the account, so it is read while the member is looked up.
-    const marker = conversation ? undefined : readRoomReadMarker(db, auth.user.id, room!);
+    // The room's read marker needs only the account, so it is read while the member is looked up
+    // (with the one-request switch off it is read after, as it was).
+    const marker = conversation || !roomSwitchOneRequest() ? undefined : readRoomReadMarker(db, auth.user.id, room!);
     // Nobody waits for it when there is no member (or the lookup fails); its failure is then not an error here.
     marker?.catch(() => undefined);
     const member = await findChatMember(db, auth.user.id);

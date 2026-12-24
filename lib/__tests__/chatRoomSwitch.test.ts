@@ -8,7 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 type Row = Record<string, unknown> & { id: string; unread_seq: number };
 type Tables = { reads: { through_seq: number } | null; messages: Row[]; reactions: Array<Record<string, unknown>> };
-const state = vi.hoisted(() => ({ db: null as unknown, queries: [] as string[] }));
+const state = vi.hoisted(() => ({ db: null as unknown, queries: [] as string[], countsFail: false }));
 const member = vi.hoisted(() => ({ find: null as unknown as () => Promise<{ id: string; display_name: string; accepts_requests: boolean } | null> }));
 
 vi.mock("server-only", () => ({}));
@@ -29,9 +29,11 @@ vi.mock("@/lib/chatAttachmentMedia", () => ({
 vi.mock("@/lib/chatGainersAlertNews", () => ({ withGainersAlertNews: async (_db: unknown, _room: string, rows: unknown[]) => rows }));
 
 import { GET as openingRoute } from "@/app/api/chat/opening/route";
+import { readCounts } from "@/lib/chatReads/counts";
 import { readHistory } from "@/lib/chatReads/history";
 import { readRoomOpening } from "@/lib/chatRoomOpening";
 import { openingPageQuery, openingWithPage } from "@/lib/chatRoomSwitch";
+import { REPLY_COUNT_BATCH_SIZE, replyCountIds } from "@/lib/chatReplyCounts";
 import type { ChatAuthResult } from "@/lib/chatAuth";
 
 const uuid = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -95,7 +97,20 @@ function fakeDb(tables: Tables) {
     };
     return query;
   };
-  return { from } as unknown as SupabaseClient;
+  // chat_thread_summaries: per message asked for (in this room, not removed), its replies.
+  const rpc = async (name: string, args: { p_room: string; p_ids: string[] }) => {
+    state.queries.push(`rpc:${name}`);
+    if (state.countsFail) return { data: null, error: { code: "XX000", message: "down" } };
+    const data = args.p_ids
+      .map((id) => tables.messages.find((m) => m.id === id && m.room_slug === args.p_room && !m.removed))
+      .filter((m): m is Row => !!m)
+      .map((m) => {
+        const replies = tables.messages.filter((r) => r.reply_to_id === m.id && !r.removed && r.room_slug === args.p_room).sort((a, b) => b.unread_seq - a.unread_seq);
+        return { message_id: m.id, reply_count: replies.length, last_reply_at: replies[0]?.created_at ?? null, repliers: replies.map((r) => ({ name: r.author_label, member: r.member_id, guest: r.guest_id })) };
+      });
+    return { data, error: null };
+  };
+  return { from, rpc } as unknown as SupabaseClient;
 }
 
 /** A small seeded generator, so a failing room can be made again from its number. */
@@ -149,6 +164,17 @@ function room(seed: number): { tables: Tables; known: string } {
   return { tables: { reads: through ? { through_seq: through } : null, messages, reactions }, known };
 }
 
+/** A room whose only unread messages are replies under removed messages, more of them than the landing lookup follows. */
+function hiddenBranches(seed: number): { tables: Tables; known: string } {
+  const base = room(seed).tables.messages[0];
+  const messages: Row[] = [];
+  for (let i = 1; i <= 22 + (seed % 7); i++) {
+    messages.push({ ...base, id: uuid(2 * i - 1), unread_seq: 2 * i - 1, room_slug: "social", member_id: uuid(900002), reply_to_id: null, removed: true, deleted_at: null });
+    messages.push({ ...base, id: uuid(2 * i), unread_seq: 2 * i, room_slug: "social", member_id: uuid(900003), reply_to_id: uuid(2 * i - 1), removed: false, deleted_at: null });
+  }
+  return { tables: { reads: null, messages, reactions: [] }, known: "ids=" };
+}
+
 /** What the browser did before: ask where to land, then ask for the page around that message. */
 async function twoRequests(known: string) {
   const db = state.db as SupabaseClient;
@@ -169,6 +195,22 @@ async function roomWithLanding(seed: number) {
   }
 }
 
+/** What the browser did next: ask for the reply counts of the page's messages (its ids, order and batches of 80: readReplyThreads). */
+async function countsRequests(page: { messages: Row[] }) {
+  const ids = replyCountIds(page.messages.map((m) => m.id).join(","));
+  const counts: Record<string, number> = {},
+    threads: Record<string, unknown> = {};
+  let batches = 0;
+  for (let at = 0; at < ids.length; at += REPLY_COUNT_BATCH_SIZE, batches++) {
+    const response = await readCounts(new NextRequest(`https://chat.test/api/chat/thread-counts?room=social&ids=${ids.slice(at, at + REPLY_COUNT_BATCH_SIZE).join(",")}`), auth);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    Object.assign(counts, body.counts);
+    Object.assign(threads, body.threads ?? {});
+  }
+  return { batches, body: { counts, ...(Object.keys(threads).length ? { threads } : {}) } };
+}
+
 const ask = async (query: string) => {
   const response = await openingRoute(new NextRequest(`https://chat.test/api/chat/opening?${query}`));
   return { status: response.status, body: await response.json() };
@@ -180,9 +222,9 @@ afterEach(() => {
 
 describe("room switch in one request", () => {
   it("answers, for 400 made-up rooms, exactly what the two requests answered", async () => {
-    const seen = { landed: 0, latest: 0, reply: 0, olderThanPage: 0, unavailable: 0 };
+    const seen = { landed: 0, latest: 0, reply: 0, olderThanPage: 0, unavailable: 0, withReplies: 0, withSummaries: 0, twoBatches: 0 };
     for (let seed = 1; seed <= 400; seed++) {
-      const made = room(seed);
+      const made = seed % 40 === 0 ? hiddenBranches(seed) : room(seed);
       state.db = fakeDb(made.tables);
       const before = await twoRequests(made.known);
       const one = await ask(`room=social&page=1&${made.known}`);
@@ -193,7 +235,7 @@ describe("room switch in one request", () => {
       }
       const expected = before.opening.body;
       expect(one.status, `room ${seed}`).toBe(200);
-      const { page, pageError, combined, ...landing } = one.body;
+      const { page, pageError, combined, replies, ...landing } = one.body;
       expect(combined, `room ${seed}`).toBe(true);
       expect(landing, `room ${seed}`).toEqual(expected);
       expect(pageError, `room ${seed}`).toBeUndefined();
@@ -208,13 +250,28 @@ describe("room switch in one request", () => {
         // The page is the one around the landing message, and holds it.
         expect(page.messages.some((m: Row) => m.id === expected.messageId), `room ${seed}`).toBe(true);
         expect(page.range, `room ${seed}`).toBe(before.page.range);
+        // The reply counts are the ones the browser's own request for this page's messages gets.
+        const counts = await countsRequests(before.page);
+        expect(replies, `room ${seed}`).toEqual(counts.body);
+        if (counts.batches > 1) seen.twoBatches++;
+        const pageIds = new Set(page.messages.map((m: Row) => m.id));
+        expect(Object.keys(replies.counts).every((id) => pageIds.has(id)), `room ${seed}`).toBe(true);
+        expect(replies.counts[expected.messageId], `room ${seed}`).toBeGreaterThanOrEqual(0);
+        if (Object.values(replies.counts).some((n) => Number(n) > 0)) seen.withReplies++;
+        if (replies.threads && Object.keys(replies.threads).length) seen.withSummaries++;
       }
+      if (!page) expect(replies, `room ${seed}`).toBeUndefined();
     }
     // The made-up rooms really cover the cases that matter.
     expect(seen.landed).toBeGreaterThan(100);
     expect(seen.latest).toBeGreaterThan(30);
     expect(seen.reply).toBeGreaterThan(10);
     expect(seen.olderThanPage).toBeGreaterThan(30);
+    expect(seen.withReplies).toBeGreaterThan(100);
+    expect(seen.withSummaries).toBeGreaterThan(100);
+    expect(seen.twoBatches).toBeGreaterThan(0);
+    // More unread replies than the landing lookup follows (its limit of parents): refused both ways.
+    expect(seen.unavailable).toBeGreaterThanOrEqual(10);
   });
 
   it("makes the same database reads as the two requests did, apart from the sign-in", async () => {
@@ -226,7 +283,10 @@ describe("room switch in one request", () => {
       const before = [...state.queries].sort();
       state.queries = [];
       await ask(`room=social&page=1&${made.known}`);
-      expect([...state.queries].sort(), `room ${seed}`).toEqual(before);
+      // One read more: the page's reply counts (the browser's own counts request, saved or made sooner).
+      const counts = state.queries.filter((q) => q.startsWith("rpc:"));
+      expect([...state.queries].sort(), `room ${seed}`).toEqual([...before, ...counts].sort());
+      expect(state.queries.filter((q) => q.startsWith("rpc:")).length, `room ${seed}`).toBeLessThanOrEqual(2);
     }
   });
 
@@ -250,6 +310,12 @@ describe("room switch in one request", () => {
       expect((await ask(`room=social&page=1&${made.known}`)).body.combined).toBe(true);
       expect(order.slice(0, 3)).toEqual(["marker asked", "member asked", "member answered"]);
       expect(order.filter((step) => step === "marker asked")).toHaveLength(1);
+      // With the switch off the marker is read after the member, as it was.
+      order.length = 0;
+      process.env.CHAT_ROOM_SWITCH_ONE_REQUEST = "off";
+      await ask(`room=social&page=1&${made.known}`);
+      expect(order.slice(0, 3)).toEqual(["member asked", "member answered", "marker asked"]);
+      delete process.env.CHAT_ROOM_SWITCH_ONE_REQUEST;
       // No member: the answer is the refusal it always was.
       member.find = async () => null;
       expect(await ask(`room=social&page=1&${made.known}`)).toEqual({ status: 403, body: { error: "member_required" } });
@@ -275,6 +341,20 @@ describe("room switch in one request", () => {
     gone.removed = false;
     const refused = await openingWithPage(opening, "social", new URLSearchParams("ids=not-an-id"), auth);
     expect(refused).toEqual({ ...opening, combined: true, pageError: 400 });
+  });
+
+  it("leaves the reply counts out when they can not be read; the landing spot and page still answer", async () => {
+    const { made, opening } = await roomWithLanding(11);
+    const whole = await openingWithPage(opening, "social", new URLSearchParams(made.known), auth);
+    expect(whole.replies).toBeDefined();
+    state.countsFail = true;
+    try {
+      const answer = await openingWithPage(opening, "social", new URLSearchParams(made.known), auth);
+      expect(answer).not.toHaveProperty("replies");
+      expect(answer.page).toEqual(whole.page);
+    } finally {
+      state.countsFail = false;
+    }
   });
 
   it("keeps the plain answer without page=1, for a thread, and with the kill switch off", async () => {

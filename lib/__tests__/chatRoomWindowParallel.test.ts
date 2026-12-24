@@ -11,7 +11,7 @@ type Row = { id: string; room_slug: string; removed: boolean; reply_to_id: strin
 
 /** A stand-in for the database client that really filters, orders and limits, and counts its reads. */
 function fakeDb(all: Row[]) {
-  const reads = { total: 0, running: 0, mostAtOnce: 0, steps: 0 };
+  const reads = { total: 0, running: 0, mostAtOnce: 0, steps: 0, limits: [] as number[] };
   const from = () => {
     let rows = all,
       single = false;
@@ -24,7 +24,7 @@ function fakeDb(all: Row[]) {
       gte: (key: keyof Row, value: unknown) => ((rows = rows.filter((row) => Number(row[key]) >= Number(value))), q),
       lte: (key: keyof Row, value: unknown) => ((rows = rows.filter((row) => Number(row[key]) <= Number(value))), q),
       order: (key: keyof Row, { ascending }: { ascending: boolean }) => ((rows = [...rows].sort((a, b) => (Number(a[key]) - Number(b[key])) * (ascending ? 1 : -1))), q),
-      limit: (n: number) => ((rows = rows.slice(0, n)), q),
+      limit: (n: number) => (reads.limits.push(n), (rows = rows.slice(0, n)), q),
       maybeSingle: () => ((single = true), q),
       then(resolve: (result: unknown) => unknown) {
         reads.total++;
@@ -127,6 +127,9 @@ const outcome = async (run: () => Promise<ChatWindow>) => {
 
 describe("the window reader, reading side by side", () => {
   it("returns, for 300 made-up rooms and every kind of window, what the reader before it returned", async () => {
+    // Pages returned (not errors) per kind of window, and those that returned rows: every kind is really compared.
+    const pages: Record<string, number> = {},
+      filled: Record<string, number> = {};
     let arounds = 0;
     for (let seed = 1; seed <= 300; seed++) {
       const { rows, last, r } = room(seed);
@@ -142,9 +145,18 @@ describe("the window reader, reading side by side", () => {
             const before = await outcome(() => serialWindow(fakeDb(rows).db, "social", thread, params, "*", limit));
             expect(now, `room ${seed} ${thread ? "thread " : ""}${window} limit ${limit}`).toEqual(before);
             if (window.startsWith("around") && "messages" in now) arounds++;
+            if ("messages" in now) {
+              const kind = window.split("=")[0];
+              pages[kind] = (pages[kind] ?? 0) + 1;
+              if (now.messages.length) filled[kind] = (filled[kind] ?? 0) + 1;
+            }
           }
     }
     expect(arounds).toBeGreaterThan(300);
+    for (const kind of ["around", "before", "after", "range"]) {
+      expect(pages[kind], `${kind} pages compared`).toBeGreaterThan(300);
+      expect(filled[kind], `${kind} pages with rows compared`).toBeGreaterThan(300);
+    }
   });
 
   it("waits three times for a page around a message where it waited five, with the same five reads", async () => {

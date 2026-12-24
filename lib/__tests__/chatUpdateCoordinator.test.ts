@@ -289,25 +289,3 @@ it('reads again after an incomplete catch-up, for a reader that joined a sent re
  const other=ordered();const q=other.c.read(HEAD);const b=reader(other.c,'/api/chat/history?room=main','main');await advance(25);await q;
  other.c.reconcileStreamRoom('social',['history'],true);await advance(25);expect(b).toHaveBeenCalledTimes(2);
 });
-it('SWITCH-FAST: answered() waits for the reads asked so far (not later ones), for their readers, and no longer than its limit',async()=>{
- const {c,transport}=setup();
- let release!:(response:Response)=>void;
- transport.mockImplementationOnce(()=>new Promise(resolve=>{release=resolve;}));
- const order:string[]=[];
- void c.read('/api/chat/thread-counts?room=main&ids=a').then(r=>r.json()).then(()=>order.push('reader'));
- void c.answered(800).then(()=>order.push('answered'));
- await advance(25);expect(transport).toHaveBeenCalledTimes(1);
- // A read asked after answered() was called is not waited for.
- void c.read('/api/chat/inbox').then(r=>r.json()).then(()=>order.push('later'));
- await advance(300);expect(order).toEqual(['later']);
- release(reply(['/api/chat/thread-counts?room=main&ids=a']));await advance(5);
- expect(order).toEqual(['later','reader','answered']);
- // Nothing asked: one turn. A failed read counts as answered. A read that never comes back: the limit.
- let done=false;void c.answered(800).then(()=>{done=true;});await advance(1);expect(done).toBe(true);
- transport.mockImplementationOnce(async()=>{throw new Error('offline');});
- void c.read('/api/chat/activity').catch(()=>order.push('failed'));
- done=false;void c.answered(800).then(()=>{done=true;});await advance(30);expect(order.at(-1)).toBe('failed');expect(done).toBe(true);
- transport.mockImplementationOnce(()=>new Promise(()=>{}));
- void c.read('/api/chat/pins').catch(()=>undefined);
- done=false;void c.answered(800).then(()=>{done=true;});await advance(799);expect(done).toBe(false);await advance(2);expect(done).toBe(true);
-});

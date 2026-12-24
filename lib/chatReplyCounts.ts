@@ -58,6 +58,26 @@ function validThread(value: unknown): ReplyThread | null {
   return { last, people: valid };
 }
 
+/** What /api/chat/thread-counts answered for `ids`, checked. Throws when it is not such an answer. */
+export function parseReplyThreads(ids: string[], data: unknown): { counts: ReplyCounts; threads: ReplyThreads } {
+  const answer = data as { counts?: Record<string, unknown>; threads?: Record<string, unknown> } | null;
+  if (!answer?.counts || typeof answer.counts !== "object" || Array.isArray(answer.counts))
+    throw new Error("Invalid reply counts.");
+  const counts: ReplyCounts = {};
+  const threads: ReplyThreads = {};
+  for (const id of ids) {
+    const count = answer.counts[id];
+    if (count === undefined) continue; // The target may have been removed.
+    if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0)
+      throw new Error("Invalid reply count.");
+    counts[id] = count;
+    // Older servers send counts only; the link then shows the count alone.
+    const thread = count > 0 ? validThread(answer.threads?.[id]) : null;
+    if (thread) threads[id] = thread;
+  }
+  return { counts, threads };
+}
+
 /** A single refresh is complete only when every bounded count read succeeds. */
 export async function readReplyThreads(
   room: string,
@@ -74,21 +94,7 @@ export async function readReplyThreads(
         `/api/chat/thread-counts?room=${encodeURIComponent(room)}&ids=${batch.join(",")}${view ? `&view=${encodeURIComponent(view)}` : ""}`,
       );
       if (!response.ok) throw new Error("Reply counts unavailable.");
-      const data = await response.json();
-      if (!data.counts || typeof data.counts !== "object" || Array.isArray(data.counts))
-        throw new Error("Invalid reply counts.");
-      const counts: ReplyCounts = {};
-      const threads: ReplyThreads = {};
-      for (const id of batch) {
-        const count = data.counts[id];
-        if (count === undefined) continue; // The target may have been removed.
-        if (!Number.isSafeInteger(count) || count < 0) throw new Error("Invalid reply count.");
-        counts[id] = count;
-        // Older servers send counts only; the link then shows the count alone.
-        const thread = count > 0 ? validThread(data.threads?.[id]) : null;
-        if (thread) threads[id] = thread;
-      }
-      return { counts, threads };
+      return parseReplyThreads(batch, await response.json());
     }),
   );
   return {
