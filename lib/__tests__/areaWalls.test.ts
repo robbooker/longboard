@@ -393,8 +393,11 @@ describe("the real repo", { timeout: 30_000 }, () => {
     // The fewest public files each area may have. Membership and Billing has one doorway on purpose (the next test);
     // Search has one page; nothing outside imports Webinar Sign-up (beyond its allowed crossings) or What's New at all.
     const fewestPublic: Record<string, number> = { billing: 1, search: 1, webinar: 0, whatsnew: 0 };
+    // The fewest files each area may hold, so a renamed folder or a wiped list cannot quietly empty an area.
+    // Fifteen by default; the three small areas are named with their real sizes.
+    const fewestFiles: Record<string, number> = { tasks: 14, search: 6, whatsnew: 5 };
     for (const area of result.areas) {
-      expect(area.files.length, area.id).toBeGreaterThanOrEqual(5);
+      expect(area.files.length, area.id).toBeGreaterThanOrEqual(fewestFiles[area.id] ?? 15);
       expect(area.public.length, area.id).toBeGreaterThanOrEqual(fewestPublic[area.id] ?? 2);
       for (const entry of area.allowed) expect(entry.reason, JSON.stringify(entry)).toBeTruthy();
     }
