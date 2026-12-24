@@ -18,6 +18,7 @@ import {
   type ChatTask,
   type TaskKind,
 } from "@/lib/chatTasks";
+import { emptyTasksSync, queueTaskChange, shownTasks, startTasksRead, taskChangeFailed, taskChangeSaved, tasksReadAnswered, tasksReadIsCurrent, type TaskChange, type TasksSync } from "@/lib/chatTasksSync";
 import styles from "./TasksApp.module.css";
 
 const API = "/api/chat/tasks";
@@ -58,13 +59,18 @@ export default function TasksApp({ compact = false, visible = true }: TasksAppPr
   const [dragging, setDragging] = useState<string | null>(null);
   const [dropOn, setDropOn] = useState<string | null>(null);
 
-  const tasksRef = useRef(tasks);
-  tasksRef.current = tasks;
+  /** The confirmed list and the changes still being saved (lib/chatTasksSync.ts); `tasks` is what it shows. */
+  const sync = useRef<TasksSync>(emptyTasksSync());
+  const commit = useCallback((next: TasksSync) => {
+    sync.current = next;
+    setTasks(shownTasks(next));
+  }, []);
   const editingRef = useRef(editing);
   editingRef.current = editing;
   /** Saves run one after another, in the order they were made. */
   const queue = useRef<Promise<void>>(Promise.resolve());
-  const pending = useRef(0);
+  /** A save failed: read the list again as soon as nothing is left to save. */
+  const rereadDue = useRef(false);
   /** A task added a moment ago is known by a temporary id until the server names it. */
   const realIds = useRef(new Map<string, string>());
   const tempCount = useRef(0);
@@ -80,6 +86,8 @@ export default function TasksApp({ compact = false, visible = true }: TasksAppPr
   }, [toast]);
 
   const refresh = useCallback(async (first = false) => {
+    const started = startTasksRead(sync.current);
+    sync.current = started.sync;
     try {
       const response = await fetch(API, { cache: "no-store" });
       if (response.status === 404 || response.status === 401) {
@@ -88,9 +96,14 @@ export default function TasksApp({ compact = false, visible = true }: TasksAppPr
       }
       if (!response.ok) throw new Error(String(response.status));
       const body = (await response.json()) as { week?: string; tasks?: ChatTask[] };
-      // A save made while this read was on its way wins; the next read catches up.
-      if (pending.current > 0) return;
-      setTasks(Array.isArray(body.tasks) ? body.tasks : []);
+      // An answer older than the latest change on screen (or than a newer read) is dropped.
+      if (!tasksReadIsCurrent(sync.current, started.ticket)) {
+        // Read again: now if nothing is being saved, otherwise as soon as the saves are through.
+        if (sync.current.pending.length === 0 && started.ticket.read === sync.current.reads) void refresh(first);
+        else rereadDue.current = true;
+        return;
+      }
+      commit(tasksReadAnswered(sync.current, started.ticket, Array.isArray(body.tasks) ? body.tasks : []));
       if (typeof body.week === "string") {
         setThisWeek((before) => {
           // The week turned while the card was open on "this week": follow it.
@@ -102,7 +115,7 @@ export default function TasksApp({ compact = false, visible = true }: TasksAppPr
     } catch {
       if (first) setLoad("error");
     }
-  }, []);
+  }, [commit]);
 
   useEffect(() => {
     void refresh(true);
@@ -112,7 +125,7 @@ export default function TasksApp({ compact = false, visible = true }: TasksAppPr
   useEffect(() => {
     if (!visible || load !== "ready") return;
     const again = () => {
-      if (!document.hidden && pending.current === 0 && editingRef.current === null) void refresh();
+      if (!document.hidden && sync.current.pending.length === 0 && editingRef.current === null) void refresh();
     };
     const timer = setInterval(again, REFRESH_EVERY_MS);
     document.addEventListener("visibilitychange", again);
@@ -123,37 +136,36 @@ export default function TasksApp({ compact = false, visible = true }: TasksAppPr
   }, [visible, load, refresh]);
 
   /**
-   * Shows a change at once, then saves it. If the save fails the list goes back to how it was and
-   * is read again from the server.
+   * Shows a change at once, then saves it. If the save fails, only that change is taken back
+   * (later ones stay and are still saved), and the list is read again once nothing is left to save.
+   * `save` may return what the confirmed list should hold in place of the change's own effect.
    */
   const change = useCallback(
-    (apply: (list: ChatTask[]) => ChatTask[], save: (real: (id: string) => string) => Promise<void>) => {
-      const before = tasksRef.current;
-      const next = apply(before);
-      tasksRef.current = next;
-      setTasks(next);
-      pending.current++;
+    (apply: TaskChange, save: (real: (id: string) => string) => Promise<TaskChange | void>) => {
+      const queued = queueTaskChange(sync.current, apply);
+      commit(queued.sync);
       queue.current = queue.current.then(async () => {
         try {
-          await save((id) => realIds.current.get(id) ?? id);
+          const settle = await save((id) => realIds.current.get(id) ?? id);
+          commit(taskChangeSaved(sync.current, queued.key, settle ?? undefined));
         } catch {
-          setTasks(before);
-          tasksRef.current = before;
-          say("That did not save. Your list was put back.", { bad: true });
-          pending.current--;
-          if (pending.current === 0) await refresh();
-          return;
+          commit(taskChangeFailed(sync.current, queued.key));
+          rereadDue.current = true;
+          say("That did not save, so it was put back.", { bad: true });
         }
-        pending.current--;
+        if (rereadDue.current && sync.current.pending.length === 0) {
+          rereadDue.current = false;
+          await refresh();
+        }
       });
     },
-    [refresh, say],
+    [commit, refresh, say],
   );
 
   const addTask = useCallback(
     (title: string, kind: TaskKind, toWeek: string, from?: ChatTask) => {
       const tempId = `new-${++tempCount.current}`;
-      const position = from?.position ?? topTaskPosition(tasksRef.current);
+      const position = from?.position ?? topTaskPosition(shownTasks(sync.current));
       const draft: ChatTask = { id: tempId, title, kind, done: from?.done ?? false, doneAt: from?.done ? new Date().toISOString() : null, week: toWeek, position };
       change(
         (list) => [...list, draft],
@@ -161,7 +173,8 @@ export default function TasksApp({ compact = false, visible = true }: TasksAppPr
           const body = await call("", "POST", { title, kind, week: toWeek, ...(from ? { position: from.position, done: from.done } : {}) });
           const saved = body.task as ChatTask;
           realIds.current.set(tempId, saved.id);
-          setTasks((list) => list.map((task) => (task.id === tempId ? { ...saved, id: tempId } : task)));
+          // The row keeps its temporary id on screen (changes already queued for it name that id).
+          return (list) => [...list, { ...saved, id: tempId }];
         },
       );
     },
@@ -199,8 +212,9 @@ export default function TasksApp({ compact = false, visible = true }: TasksAppPr
       change(
         (list) => {
           const group = tasksInGroup(list, inWeek, kind).filter((task) => !task.done);
+          if (!group.length) return list;
           const top = Math.max(...group.map((task) => task.position), group.length);
-          const place = new Map(ids.map((id, index) => [id, top - index]));
+          const place = new Map(ids.filter((id) => group.some((task) => task.id === id)).map((id, index) => [id, top - index]));
           return list.map((task) => (place.has(task.id) ? { ...task, position: place.get(task.id)! } : task));
         },
         async (real) => {
@@ -213,7 +227,7 @@ export default function TasksApp({ compact = false, visible = true }: TasksAppPr
 
   const carry = useCallback(() => {
     const toWeek = week;
-    const count = tasksToCarry(tasksRef.current, toWeek).length;
+    const count = tasksToCarry(shownTasks(sync.current), toWeek).length;
     if (!count) return;
     change(
       (list) => list.map((task) => (!task.done && task.week < toWeek ? { ...task, week: toWeek } : task)),
@@ -226,7 +240,7 @@ export default function TasksApp({ compact = false, visible = true }: TasksAppPr
 
   const clearDone = useCallback(() => {
     const inWeek = week;
-    const count = tasksRef.current.filter((task) => task.done && task.week === inWeek).length;
+    const count = shownTasks(sync.current).filter((task) => task.done && task.week === inWeek && taskStillListed(task)).length;
     if (!count) return;
     change(
       (list) => list.filter((task) => !(task.done && task.week === inWeek)),
@@ -242,7 +256,7 @@ export default function TasksApp({ compact = false, visible = true }: TasksAppPr
     setDragging(null);
     setDropOn(null);
     if (!from || from === targetId) return;
-    const ids = tasksInGroup(tasksRef.current, week, kind).filter((task) => !task.done).map((task) => task.id);
+    const ids = tasksInGroup(shownTasks(sync.current), week, kind).filter((task) => !task.done).map((task) => task.id);
     const at = ids.indexOf(from);
     const to = ids.indexOf(targetId);
     if (at < 0 || to < 0) return;
