@@ -18,11 +18,14 @@ import {
   type Result,
   type Side,
 } from "@/lib/games/backgammon";
+import { encodeSavedGame, parseSavedGame, type SavedGame } from "@/lib/games/backgammonSave";
 import styles from "./Backgammon.module.css";
 
 /** This device's tally of finished games against the computer. */
 const RECORD_KEY = "longboard-games-backgammon-record-v1";
 type Tally = { wins: number; losses: number };
+/** This device's game in progress, so a reload picks it up where it was. */
+const SAVE_KEY = "longboard-games-backgammon-game-v1";
 
 const YOU: Side = 0;
 const CPU: Side = 1;
@@ -52,6 +55,7 @@ type Game = {
 
 type Act =
   | { type: "new" }
+  | { type: "restore"; saved: SavedGame }
   | { type: "opening"; dice: [number, number]; first: Side }
   | { type: "roll"; dice: [number, number] }
   | { type: "select"; spot: Spot | null }
@@ -85,6 +89,11 @@ function reduce(game: Game, act: Act): Game {
   switch (act.type) {
     case "new":
       return fresh();
+    case "restore":
+      // Only into a game not yet begun, and only a position the rules allow (checked when read).
+      if (game.phase !== "start") return game;
+      // Before the member's roll the table is shown clear (the computer's last roll is not kept).
+      return { ...fresh(), board: act.saved.board, phase: act.saved.phase, dice: act.saved.phase === "roll" ? null : act.saved.dice, diceSide: act.saved.diceSide, left: act.saved.left };
     case "opening": {
       if (game.phase !== "start") return game;
       const base = { ...game, dice: act.dice, diceSide: act.first, left: diceToPlay(act.dice[0], act.dice[1]), opening: act.dice };
@@ -100,7 +109,10 @@ function reduce(game: Game, act: Act): Game {
       // Only a move the rules allow right now is ever played.
       const legal = legalNextMoves(game.board, YOU, game.left).find((m) => m.from === act.move.from && m.to === act.move.to && m.die === act.move.die);
       if (!legal) return game;
-      return { ...game, board: applyMove(game.board, YOU, legal), left: without(game.left, legal.die), undo: [...game.undo, { board: game.board, left: game.left }], selected: null };
+      const board = applyMove(game.board, YOU, legal);
+      // Bearing off the last checker ends the game there and then.
+      if (gameResult(board)) return handOver({ ...game, board }, CPU);
+      return { ...game, board, left: without(game.left, legal.die), undo: [...game.undo, { board: game.board, left: game.left }], selected: null };
     }
     case "undo": {
       if (game.phase !== "move" || !game.undo.length) return game;
@@ -120,7 +132,9 @@ function reduce(game: Game, act: Act): Game {
     case "cpu-step": {
       if (game.phase !== "cpu" || !game.plan?.length) return game;
       const [move, ...rest] = game.plan;
-      return { ...game, board: applyMove(game.board, CPU, move), left: without(game.left, move.die), plan: rest, cpuPlayed: [...game.cpuPlayed, move] };
+      const board = applyMove(game.board, CPU, move);
+      if (gameResult(board)) return handOver({ ...game, board, cpuPlayed: [...game.cpuPlayed, move] }, YOU);
+      return { ...game, board, left: without(game.left, move.die), plan: rest, cpuPlayed: [...game.cpuPlayed, move] };
     }
     case "cpu-done":
       if (game.phase !== "cpu" || !game.plan || game.plan.length) return game;
@@ -164,6 +178,29 @@ export default function BackgammonGame() {
   const [game, dispatch] = useReducer(reduce, null, fresh);
   const [tally, setTally] = useState<Tally>({ wins: 0, losses: 0 });
   useEffect(() => setTally(readTally()), []);
+
+  // A game in progress is kept on this device and picked up again after a reload. What is read
+  // back is checked against the rules first; anything else is dropped and a new game starts.
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    try {
+      const saved = parseSavedGame(window.localStorage.getItem(SAVE_KEY));
+      if (saved) dispatch({ type: "restore", saved });
+      else window.localStorage.removeItem(SAVE_KEY);
+    } catch {
+      // Private browsing: nothing is kept.
+    }
+    setLoaded(true);
+  }, []);
+  useEffect(() => {
+    if (!loaded) return;
+    try {
+      if (game.phase === "roll" || game.phase === "move" || game.phase === "cpu") window.localStorage.setItem(SAVE_KEY, encodeSavedGame({ board: game.board, phase: game.phase, dice: game.dice, diceSide: game.diceSide, left: game.left }));
+      else window.localStorage.removeItem(SAVE_KEY);
+    } catch {
+      // Private browsing: nothing is kept.
+    }
+  }, [loaded, game.board, game.phase, game.dice, game.diceSide, game.left]);
 
   // A finished game is added to this device's tally, once.
   const result = game.result;
@@ -302,7 +339,7 @@ export default function BackgammonGame() {
   const offTarget = selected !== null && targets.some((m) => m.to === "off");
 
   return (
-    <section className={styles.backgammon} data-bg data-bg-phase={game.phase} data-bg-turn={game.phase === "cpu" ? "cpu" : game.phase === "roll" || game.phase === "move" ? "you" : ""} aria-label="Backgammon">
+    <section className={styles.backgammon} data-bg data-bg-ready={loaded || undefined} data-bg-phase={game.phase} data-bg-turn={game.phase === "cpu" ? "cpu" : game.phase === "roll" || game.phase === "move" ? "you" : ""} aria-label="Backgammon">
       <div className={styles.scoreline}>
         <span data-bg-pips="cpu">
           <i className={styles.checker} data-owner="cpu" aria-hidden="true" /> Computer: {pipCount(game.board, CPU)} to go
