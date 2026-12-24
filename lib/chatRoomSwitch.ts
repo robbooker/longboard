@@ -16,7 +16,7 @@ import type { ChatRoom } from "@/lib/publicChat";
 export const roomSwitchOneRequest = () => process.env.CHAT_ROOM_SWITCH_ONE_REQUEST !== "off";
 
 export type RoomOpeningWithPage = RoomOpening & {
-  /** This server answers a room switch in one request (the browser may start it early). */
+  /** This server answers a room switch in one request. */
   combined: true;
   /** The answer of /api/chat/history?around=<messageId>, when there is a landing message. */
   page?: unknown;

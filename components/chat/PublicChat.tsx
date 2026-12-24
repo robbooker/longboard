@@ -101,6 +101,7 @@ import {
   useId,
   useInsertionEffect,
 } from "react";
+import { flushSync } from "react-dom";
 import type { ReplyDraft } from "./ChatReplyPanel";
 import dynamic from "next/dynamic";
 import DirectInbox from "./DirectInbox";
@@ -314,6 +315,10 @@ function roomRowsInView(node: HTMLElement, messages: PublicChatMessage[]): [numb
 
 /** A kept (hidden) room older than this mounts afresh, as the page's room cache expires then. */
 const KEPT_ROOM_MS = 300000;
+// SWITCH-FAST: how long after a room is shown its landing page waits for the reads that showing
+// asked for (see the opening below). Past it the page is drawn without them, as it was whenever
+// the second request came back first.
+const ROOM_SWITCH_READS_MS = 800;
 
 export type PublicChatProps = {
   /** Saved look (a theme, or a colour combination: #420) read from the cookies on the server, to avoid a flash on load. */
@@ -1558,7 +1563,17 @@ function PublicChatContent({
     openingAwaitsCounts.current =
       !instant && messagesNow.current.length > 0 && activityNow.current.roomMessageCounts?.[room] === undefined;
     void (async () => {
-      const response = await fetch(`/api/chat/opening?room=${room}`, {
+      // SWITCH-FAST: one request answers both where the room opens and the page of messages there
+      // (lib/chatRoomSwitch.ts); the page used to be a second request, sent after this one's answer.
+      // That second request also gave the reads this room asked for as it was shown (the reply
+      // counts of the rows it already holds, its newest page) time to come back before the page
+      // was drawn and the list put at its landing spot. They get that time still: the page waits
+      // for them (ROOM_SWITCH_READS_MS at most), so the landing is measured on the same rows.
+      const shownReads = new Promise<void>((done) =>
+        // One turn on, every reader of this showing has asked (a watch reads a moment after it starts).
+        setTimeout(() => void updates.answered(ROOM_SWITCH_READS_MS).then(done), 0),
+      );
+      const response = await fetch(`/api/chat/opening?room=${room}&page=1&${knownMessageIds.current}`, {
         cache: "no-store",
         signal: controller.signal,
       });
@@ -1572,47 +1587,64 @@ function PublicChatContent({
         setOpeningReady(true);
         return;
       }
+      // The page came with the landing spot, or (the server's switch for that is off, or an older
+      // server answered) it is asked for now, as it always was.
+      let page = result.page;
       if (result.messageId) {
-        const history = await fetch(
-          `/api/chat/history?room=${room}&${knownMessageIds.current}&around=${result.messageId}`,
-          { cache: "no-store", signal: controller.signal },
-        );
-        if (!history.ok) throw new Error("Could not load your unread conversation.");
-        const page = await history.json();
+        if (page) await shownReads;
+        else {
+          if (result.pageError) throw new Error("Could not load your unread conversation.");
+          const history = await fetch(
+            `/api/chat/history?room=${room}&${knownMessageIds.current}&around=${result.messageId}`,
+            { cache: "no-store", signal: controller.signal },
+          );
+          if (!history.ok) throw new Error("Could not load your unread conversation.");
+          page = await history.json();
+        }
         if (controller.signal.aborted || intent !== pinJumpRequest.current) return;
         if (openingCancelled.current) {
           openingPending.current = false;
           setOpeningReady(true);
           return;
         }
-        openingAnchor.current = result.messageId;
-        openingJump.current = scrollOwner.dispatch({ type: "open", anchor: result.messageId });
-        awaySeq.current = result.parentId ? Infinity : Math.max(0, (Number(result.readThrough) || 0) - 1);
-        historyWindow.current = page.range ?? null;
-        setHistoryPage({ hasMore: !!page.hasMore, hasNewer: !!page.hasNewer });
-        setUnreadStart(result.parentId ? null : (result.unreadMessageId ?? result.messageId));
-        setMessages((current) => reconcileRoomMessages(current, page.messages));
-        if (result.parentId && result.unreadMessageId) {
-          setUnreadThread({
-            parentId: result.parentId,
-            messageId: result.unreadMessageId,
-            readThrough: Number(result.readThrough) || 0,
-          });
-          // #500: as above, the room's main conversation; a Quad pane opens the thread.
-          if (quadPane) {
-            openingChildPending.current = true;
-            openReplies(result.parentId);
+      }
+      const land = () => {
+        if (result.messageId) {
+          openingAnchor.current = result.messageId;
+          openingJump.current = scrollOwner.dispatch({ type: "open", anchor: result.messageId });
+          awaySeq.current = result.parentId ? Infinity : Math.max(0, (Number(result.readThrough) || 0) - 1);
+          historyWindow.current = page.range ?? null;
+          setHistoryPage({ hasMore: !!page.hasMore, hasNewer: !!page.hasNewer });
+          setUnreadStart(result.parentId ? null : (result.unreadMessageId ?? result.messageId));
+          setMessages((current) => reconcileRoomMessages(current, page.messages));
+          if (result.parentId && result.unreadMessageId) {
+            setUnreadThread({
+              parentId: result.parentId,
+              messageId: result.unreadMessageId,
+              readThrough: Number(result.readThrough) || 0,
+            });
+            // #500: as above, the room's main conversation; a Quad pane opens the thread.
+            if (quadPane) {
+              openingChildPending.current = true;
+              openReplies(result.parentId);
+            }
           }
         }
-      }
-      if (controller.signal.aborted || intent !== pinJumpRequest.current) return;
-      openingPending.current = false;
-      setOpeningReady(true);
-      if (openingInstant.current) {
-        // Already showing the newest message: the landing is confirmed; reads may count now.
-        if (!result.messageId && !openingCancelled.current && scrollOwner.following()) settleOpening();
-        setRoomScrollVersion((v) => v + 1);
-      }
+        openingPending.current = false;
+        setOpeningReady(true);
+        if (openingInstant.current) {
+          // Already showing the newest message: the landing is confirmed; reads may count now.
+          if (!result.messageId && !openingCancelled.current && scrollOwner.following()) settleOpening();
+          setRoomScrollVersion((v) => v + 1);
+        }
+      };
+      // SWITCH-FAST: the jump to the landing message is asked for above and made at the next layout
+      // of the list; it must find the page's rows there. The reads just waited for change the
+      // heights of the rows still on screen, and that layout change is reported before a render
+      // that waits its turn: the jump would be made among the old rows. So the page that came with
+      // the landing spot is drawn at once, in this same turn.
+      if (result.messageId && result.page) flushSync(land);
+      else land();
     })().catch((e) => {
       if (!controller.signal.aborted && intent === pinJumpRequest.current) {
         setListError(e instanceof Error ? e.message : "Chat unavailable");
