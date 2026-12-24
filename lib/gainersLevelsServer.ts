@@ -11,6 +11,7 @@ import {
 } from "@/lib/gainersLevels";
 import { polygonAggsAll } from "@/lib/polygon/client";
 import { monthlyPivots, type AggBar, type MissedPivot } from "@/lib/monthlyPivots";
+import { findFormerTicker, loadPivotHourBars, type FormerTickerLookup } from "@/lib/pivotHistoryServer";
 
 export type GainersLevelsResult = GainersLevelsPayload | { ok: false };
 
@@ -129,6 +130,7 @@ export function loadDailyPart(
   ticker: string,
   day: string,
   fetchAggs: AggsFetcher = polygonAggsAll,
+  findFormer: FormerTickerLookup = findFormerTicker,
 ): Promise<GainersLevelsDailyPart | null> {
   const key = `${ticker}:${day}`;
   const now = Date.now();
@@ -148,7 +150,8 @@ export function loadDailyPart(
   const created = (async (): Promise<GainersLevelsDailyPart | null> => {
     try {
       const [hours, dailyBars] = await Promise.all([
-        fetchAggs(ticker, 1, "hour", shiftDay(day, -HOUR_HISTORY_DAYS), day),
+        // A reused or renamed symbol: another company's bars dropped, the former symbol's put in front.
+        loadPivotHourBars(ticker, shiftDay(day, -HOUR_HISTORY_DAYS), day, fetchAggs, findFormer),
         fetchAggs(ticker, 1, "day", shiftDay(day, -DAILY_HISTORY_DAYS), day),
       ]);
       const pivots = monthlyPivots(hours, day);
