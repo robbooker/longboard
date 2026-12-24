@@ -118,9 +118,11 @@ async function run(width,oneRequest){
  const reads=(mark,readMark=0)=>{const made=requests.slice(mark).filter(r=>r.room==='social');return {readThrough:Math.max(0,...readPosts.slice(readMark).filter(r=>r.room==='social').map(r=>r.through)),opening:made.filter(r=>r.path==='/api/chat/opening').length,around:made.filter(r=>r.path==='/api/chat/history'&&r.around&&!r.batched).length,askedForPage:made.filter(r=>r.path==='/api/chat/opening').every(r=>r.page==='1')};};
  const out={};
  // One case: SOCIAL opens at `landing` (null: nothing unread); `n` is the row the landing is measured on.
- const visit=async(name,n,spot,{count,slowHistory=false,timed=false}={})=>{
-  Object.assign(s,{landing:null,unread:null,parent:null,...spot,openingDelay:150,batchDelay:slowHistory?900:timed?1500:0});
+ const visit=async(name,n,spot,{count,slowHistory=false,timed=false,fast=false}={})=>{
+  Object.assign(s,{landing:null,unread:null,parent:null,...spot,openingDelay:fast?0:150,batchDelay:slowHistory?900:timed?1500:0});
   if(count!==undefined)await bell(count);
+  // `fast`: the answer is there before the browser's next frame (a busy device): frames asked for in the next 300 ms run 300 ms late.
+  if(fast)await page.evaluate(ms=>{const raf=window.requestAnimationFrame.bind(window),caf=window.cancelAnimationFrame.bind(window),dead=new Set();let n=1e9;window.requestAnimationFrame=cb=>{const id=++n;raf(()=>setTimeout(()=>{if(!dead.has(id))cb(performance.now());},ms));return id;};window.cancelAnimationFrame=id=>{dead.add(id);caf(id);};setTimeout(()=>{window.requestAnimationFrame=raf;},ms);},300*scale);
   const {mark,readMark,at}=await toSocial();
   let showing=null,landedIn=null;
   if(timed){
@@ -145,6 +147,10 @@ async function run(width,oneRequest){
  await keep();
  // The bell has not heard of the unread messages: the room is on screen at its newest message while its landing spot is looked up.
  await visit('kept, unread in the newest page, bell not yet updated',95,{landing:sid(95)},{count:0});
+ await keep();
+ // The same, the answer coming at once: a kept room with nothing on the bell draws only its last screen of rows for
+ // its first frame, and the first unread message is further up than that.
+ await visit(EARLY,60,{landing:sid(60)},{count:0,fast:true});
  await keep();
  // Every batched read (the bell, the inbox, this room's own reads) answers slowly; the landing must not wait for any of them.
  await visit('kept, unread in the newest page, slow bell',90,{landing:sid(90)},{count:31,timed:true});
@@ -189,8 +195,9 @@ async function run(width,oneRequest){
 
 const AWAY=['kept, replies arrived while away','kept, replies arrived while away, bell not yet updated'];
 const STALE='kept, unread in the newest page, bell not yet updated';
+const EARLY='kept, unread above the first rows drawn, bell not yet updated, answer at once';
 const SLOW=1500*scale; // how slowly the batched reads answer in the slow-bell case
-const UNREAD=[...AWAY,'kept, unread in the newest page','kept, unread in the newest page, bell not yet updated','kept, unread in the newest page, slow bell','kept, unread older than the newest page','kept, unread in a reply','kept, landing message deleted','kept by the device, unread in the newest page','first visit, unread in the newest page','first visit, unread older than the newest page'];
+const UNREAD=[...AWAY,'kept, unread in the newest page','kept, unread in the newest page, bell not yet updated',EARLY,'kept, unread in the newest page, slow bell','kept, unread older than the newest page','kept, unread in a reply','kept, landing message deleted','kept by the device, unread in the newest page','first visit, unread in the newest page','first visit, unread older than the newest page'];
 // --width=1440 or --width=390 runs that width alone (the manifest runs each as its own entry, about two minutes
 // apiece); with no argument both are run. Every case and check is made at each width.
 const only=process.argv.find(arg=>arg.startsWith('--width='))?.slice(8);
@@ -214,7 +221,7 @@ try{
    // 2b. The read marker: the same furthest message reported read both ways.
    // (Where the bell had not heard of the unread messages the room stands at its newest message while its landing spot is
    // looked up; with two requests whether that got reported as read depended on timing. With one it never is: checked below.)
-   if(name!==STALE)assert.equal(now.reads.readThrough,before.reads.readThrough,`${at}: the same read marker with one request as with two`);
+   if(name!==STALE&&name!==EARLY)assert.equal(now.reads.readThrough,before.reads.readThrough,`${at}: the same read marker with one request as with two`);
    else assert.ok(now.reads.readThrough<=before.reads.readThrough,`${at}: nothing more is reported read with one request than with two`);
   }
   // Switch off: once an answer has come without a page (here: LB's, as the page loaded), the browser asks the old way (no page=1, no list of messages).
@@ -228,6 +235,8 @@ try{
    const l=one[name].landing;assert.ok(Math.abs(l.top)<5&&l.unreadStart&&!l.notice,`${name} at ${width}px opens at the first unread message: ${JSON.stringify(l)}`);
    assert.deepEqual([l.first,l.last],[50,120],`${name} at ${width}px: the page around message 90`);
   }
+  {const l=one[EARLY].landing;assert.ok(Math.abs(l.top)<5&&l.unreadStart&&!l.notice,`${EARLY} at ${width}px opens at the first unread message: ${JSON.stringify(l)}`);assert.deepEqual([l.first,l.last],[20,99],'the page around message 60');
+   assert.equal(one[EARLY].reads.readThrough,60,`${EARLY} at ${width}px: the first unread message is reported read, nothing past it`);}
   for(const name of ['kept, unread older than the newest page','first visit, unread older than the newest page']){
    const l=one[name].landing;assert.ok(Math.abs(l.top)<5&&l.unreadStart&&!l.notice,`${name} at ${width}px opens at the first unread message: ${JSON.stringify(l)}`);
    assert.deepEqual([l.first,l.last],[1,80],`${name} at ${width}px: the page around message 20`);
@@ -238,7 +247,7 @@ try{
   // 4. Nothing past the screen is reported read: where the room opens above its newest message, the
   // marker stays short of it (both ways; the two are equal, checked above).
   // (Not where the landing message is gone. Where the bell had not heard of the unread messages: with one request only, see above.)
-  for(const name of UNREAD.filter(n=>n!=='kept, landing message deleted'))for(const way of name===STALE?[one]:[two,one])assert.ok(way[name].reads.readThrough<120,`${name} at ${width}px: the newest message is not reported read while the room stands above it (reported ${way[name].reads.readThrough})`);
+  for(const name of UNREAD.filter(n=>n!=='kept, landing message deleted'))for(const way of name===STALE||name===EARLY?[one]:[two,one])assert.ok(way[name].reads.readThrough<120,`${name} at ${width}px: the newest message is not reported read while the room stands above it (reported ${way[name].reads.readThrough})`);
   // 5. The landing waits for no other read: with every batched read answering after ${SLOW} ms it is
   // there in the time of the one request (150 ms) plus drawing.
   {const name='kept, unread in the newest page, slow bell';assert.ok(one[name].landedIn<SLOW-500*scale,`${name} at ${width}px: landed in ${one[name].landedIn} ms, not held by reads that take ${SLOW} ms`);console.log(`slow bell ${width}: landed in ${one[name].landedIn} ms with one request, ${two[name].landedIn} ms with two; batched reads answer after ${SLOW} ms`);}

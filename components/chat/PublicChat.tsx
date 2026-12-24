@@ -1620,6 +1620,10 @@ function PublicChatContent({
           if (result.page) landingJumpWaits.current = true;
           awaySeq.current = result.parentId ? Infinity : Math.max(0, (Number(result.readThrough) || 0) - 1);
           historyWindow.current = page.range ?? null;
+          // A kept room is drawn one screen of rows at first (rowLimit). The landing message can be
+          // further up than that, and a landing message that is not drawn is taken for one that is
+          // gone (the room would open at its newest message): the whole page is drawn with the jump.
+          setRowLimit(Infinity);
           setHistoryPage({ hasMore: !!page.hasMore, hasNewer: !!page.hasNewer });
           setUnreadStart(result.parentId ? null : (result.unreadMessageId ?? result.messageId));
           setMessages((current) => reconcileRoomMessages(current, page.messages));
@@ -2145,6 +2149,9 @@ function PublicChatContent({
     // At the bottom of the newest window everything rendered has been on screen (D-198). Rendered
     // rows came from the server and read_chat_room clamps to the room's newest message, so no
     // client cap is needed (waiting for the bell's count left fresh messages unread for ~5 s).
+    // The landing page is drawn and its jump is still to be made: where the list stands now is not
+    // something the reader has read. Only while that jump is pending, so the hold can not outlive it.
+    if (landingJumpWaits.current && !scrollOwner.jumping()) landingJumpWaits.current = false;
     const normalThrough =
       !landingJumpWaits.current &&
       !!messagesRef.current &&
