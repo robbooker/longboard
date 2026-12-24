@@ -1,0 +1,16 @@
+name: Artifact access for the browser tests
+# #666: the browser-test runner (scripts/tests/run-browser-tests.mjs) marks each test it starts with a
+# small artifact on this run, so a shard that has finished its own tests can take over tests a slower
+# shard has not started. Writing an artifact needs the run's own artifact credentials, which GitHub
+# hands to actions (actions/upload-artifact uses the same two values) but not to `run:` steps. This
+# action passes them on as outputs, for the one step that needs them. They are not a repository
+# secret and not the GITHUB_TOKEN: they reach this run's artifacts and caches only, and end with the job.
+description: Hands this job's artifact credentials to the browser-test step.
+outputs:
+  token:
+    description: The job's ACTIONS_RUNTIME_TOKEN (masked in logs).
+  url:
+    description: The job's ACTIONS_RESULTS_URL.
+runs:
+  using: node24
+  main: index.js
