@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
 
   const db = createChatAdminClient();
   if (!db) return json({ error: "unavailable" }, 503);
-  const { data, error } = await db.from("chat_club_picks").select("data").eq("message_id", message).maybeSingle();
+  const { data, error } = await db.from("chat_club_picks").select("day,data").eq("message_id", message).maybeSingle();
   if (error) return json({ error: "unavailable" }, 503);
   const pick = data?.data as { ticker?: unknown; price?: unknown; at?: unknown } | null | undefined;
   const ticker = typeof pick?.ticker === "string" ? pick.ticker.trim().toUpperCase() : "";
@@ -67,9 +67,13 @@ export async function GET(request: NextRequest) {
   // The price now is the desk's own reference price for an order ticket (Polygon's snapshot, dropped
   // when it is older than a minute in market hours or five minutes outside them): for a buy the
   // newer of the last trade and the ask, for a short the newer of the last trade and the bid. One
-  // read serves both. Only for members who already see these prices on the Gainers Table.
+  // read serves both. Only for members who already see these prices on the Gainers Table, and only
+  // for an alert from today (US Eastern): an older alert shows its price at the alert alone, so this
+  // is never a way to look up a current price for a stock that is not today's alert.
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const alertDay = typeof data?.day === "string" ? data.day.slice(0, 10) : "";
   let now: { buy: number | null; short: number | null } | null = null;
-  if (canAccessChatRoom(auth.access, "gainers")) {
+  if (alertDay === today && canAccessChatRoom(auth.access, "gainers")) {
     try {
       const snapshot = await polygonFetch<unknown>(`/v2/snapshot/locale/us/markets/stocks/tickers?tickers=${encodeURIComponent(ticker)}`);
       const at = Date.now();
