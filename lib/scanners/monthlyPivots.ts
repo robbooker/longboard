@@ -202,8 +202,17 @@ const fetchDailyBars: DailyBarsFetcher = (ticker, fromMs, toMs) =>
  * more than one life (AXNX was Axonics until Nov 2024, and is Axonex AI, formerly MIMI, since
  * Oct 2026), so the bars go through the shared rule in lib/pivotHistory.ts: bars before a hole of
  * more than 150 days are another company's and are dropped, and when what is left starts late the
- * company's former symbol, if it is certain, is put in front, scaled by the splits since. A ticker
- * with no hole and a full history gets its bars back as they are, with no extra Polygon call.
+ * company's former symbol, if it is certain, is put in front, scaled by the splits since.
+ *
+ * Cost: a ticker whose bars reach back to the start asked for, with no hole, gets its bars back as
+ * they are with no extra Polygon call. One whose first kept bar is more than 150 days after the
+ * start (a reused symbol, and equally any stock listed inside the lookback window) costs 2
+ * reference calls, plus 2 more when a former symbol is found. That step is capped at 5 seconds per
+ * ticker and tickers are scanned in batches of 8 side by side (monthlyPivotCache.ts), so the most
+ * it can add is 5 seconds per batch, once per ticker per day while the day's cache row is written.
+ *
+ * `lookupFailed`: the former symbol could not be read (error or time limit); the bars are the
+ * ticker's own, and the caller should not keep the answer for the day.
  */
 export async function loadMonthlyPivotDailyBars(
   ticker: string,
@@ -212,38 +221,51 @@ export async function loadMonthlyPivotDailyBars(
   throughEtDate: string,
   fetchDaily: DailyBarsFetcher = fetchDailyBars,
   findFormer: FormerTickerLookup = findFormerTicker,
-): Promise<Bar[]> {
+): Promise<{ bars: Bar[]; lookupFailed: boolean }> {
   const own = await fetchDaily(ticker, fromMs, toMs);
-  const aggs = await withFormerHistory(
+  const mapped = own.map(toAgg);
+  const history = await withFormerHistory(
     ticker,
-    own.map(toAgg),
+    mapped,
     fromMs,
     throughEtDate,
     async (formerTicker) => (await fetchDaily(formerTicker, fromMs, toMs)).map(toAgg),
     findFormer,
   );
-  // Nothing dropped or added: the bars as Polygon gave them.
-  if (aggs.length === own.length && (aggs.length === 0 || aggs[0].t === own[0].time * 1000)) return own;
-  return aggs.map(fromAgg);
+  // The very same array back means nothing was dropped or added: the bars as Polygon gave them.
+  return { bars: history.bars === mapped ? own : history.bars.map(fromAgg), lookupFailed: history.lookupFailed };
 }
 
 type DailyAgg = { t: number; o: number; h: number; l: number; c: number; v: number };
 const toAgg = (bar: Bar): DailyAgg => ({ t: bar.time * 1000, o: bar.open, h: bar.high, l: bar.low, c: bar.close, v: bar.volume });
 const fromAgg = (agg: DailyAgg): Bar => ({ time: Math.floor(agg.t / 1000), open: agg.o, high: agg.h, low: agg.l, close: agg.c, volume: agg.v });
 
-export async function scanAllMissedMonthlyPivots(
+/**
+ * A ticker's missed monthly pivots for the day, and whether they are fit to keep for the day:
+ * `lookupFailed` is true when the former-symbol lookup failed or ran out of time, so the pivots
+ * come from the ticker's own bars only and a later try may find more history.
+ */
+export async function scanMissedMonthlyPivotsForDay(
   ticker: string,
   throughEtDate: string,
   options: { lookbackMonths?: number } = {},
-): Promise<MissedMonthlyPivot[]> {
+): Promise<{ pivots: MissedMonthlyPivot[]; lookupFailed: boolean }> {
   const lookbackMonths = options.lookbackMonths ?? DEFAULT_MONTHLY_PIVOT_LOOKBACK_MONTHS;
   const { year, month, day } = parseEtDateIso(throughEtDate);
   const start = addMonths(year, month, -lookbackMonths);
   const fromMs = nyClockToUtcMs(start.year, start.month, 1, 0, 0);
   const toMs = nyClockToUtcMs(year, month, day, 23, 59);
-  const bars = await loadMonthlyPivotDailyBars(ticker, fromMs, toMs, throughEtDate);
+  const { bars, lookupFailed } = await loadMonthlyPivotDailyBars(ticker, fromMs, toMs, throughEtDate);
 
-  return findAllMissedMonthlyPivotsFromDailyBars(bars, throughEtDate);
+  return { pivots: findAllMissedMonthlyPivotsFromDailyBars(bars, throughEtDate), lookupFailed };
+}
+
+export async function scanAllMissedMonthlyPivots(
+  ticker: string,
+  throughEtDate: string,
+  options: { lookbackMonths?: number } = {},
+): Promise<MissedMonthlyPivot[]> {
+  return (await scanMissedMonthlyPivotsForDay(ticker, throughEtDate, options)).pivots;
 }
 
 export async function scanMissedMonthlyPivots(

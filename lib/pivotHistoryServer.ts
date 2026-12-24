@@ -5,7 +5,8 @@
 // whether the company traded under a former symbol and puts that history in front.
 //
 // Polygon calls: a ticker whose history reaches back to the start asked for costs nothing extra.
-// One that starts late costs 2 reference calls (ticker details, delisted tickers with the same
+// One that starts late (its first bar more than 150 days after the start asked for: a symbol with
+// a hole cut, and equally any stock listed inside the window) costs 2 reference calls (ticker details, delisted tickers with the same
 // CIK); when exactly one former symbol is found, 2 more (the current symbol's splits, the former
 // symbol's hour bars). The reference answer is kept per ticker for the New York day, in memory
 // ("no former symbol" for a stock whose first bar is only days old is kept 30 minutes: Polygon may
@@ -106,8 +107,12 @@ export const findFormerTicker: FormerTickerLookup = (ticker, firstBarDay, day) =
  * history in front when there is one. `fetchFormerBars` reads the former symbol's bars of the same
  * size up to `firstBarDay`. A lookup that fails, takes longer than FORMER_HISTORY_TIMEOUT_MS, or
  * isn't certain, leaves the current symbol's own bars: never a level from a doubtful source, and
- * never no levels because of the extra reads.
+ * never no levels because of the extra reads. `lookupFailed` is true when the former symbol could
+ * not be read (an error or the time limit), so the answer may be missing history a later try would
+ * find; a definite "no former symbol" (or one whose bars don't join up) is false.
  */
+export type FormerHistory<T> = { bars: T[]; lookupFailed: boolean };
+
 export async function withFormerHistory<T extends AggBar & { o?: number }>(
   ticker: string,
   ownBars: T[],
@@ -115,9 +120,9 @@ export async function withFormerHistory<T extends AggBar & { o?: number }>(
   day: string,
   fetchFormerBars: (formerTicker: string, firstBarDay: string) => Promise<T[]>,
   findFormer: FormerTickerLookup = findFormerTicker,
-): Promise<T[]> {
+): Promise<FormerHistory<T>> {
   const kept = barsAfterLastHole(ownBars);
-  if (!startsLate(kept, requestedStartMs)) return kept;
+  if (!startsLate(kept, requestedStartMs)) return { bars: kept, lookupFailed: false };
   const firstBarDay = etDay(kept[0].t);
   const stitch = async (): Promise<T[]> => {
     const former = await findFormer(ticker, firstBarDay, day);
@@ -128,10 +133,10 @@ export async function withFormerHistory<T extends AggBar & { o?: number }>(
     return stitched;
   };
   try {
-    return await withTimeout(stitch(), FORMER_HISTORY_TIMEOUT_MS);
+    return { bars: await withTimeout(stitch(), FORMER_HISTORY_TIMEOUT_MS), lookupFailed: false };
   } catch (error) {
     console.warn("[pivot-history]", ticker, "own bars only: former symbol lookup", reasonOf(error));
-    return kept;
+    return { bars: kept, lookupFailed: true };
   }
 }
 
@@ -141,7 +146,8 @@ export async function withFormerHistory<T extends AggBar & { o?: number }>(
  */
 export async function loadPivotHourBars(ticker: string, fromDay: string, day: string, fetchAggs: PivotAggsFetcher = polygonAggsAll, findFormer: FormerTickerLookup = findFormerTicker): Promise<PolygonAgg[]> {
   const own = await fetchAggs(ticker, 1, "hour", fromDay, day);
-  return withFormerHistory(ticker, own, Date.parse(`${fromDay}T00:00:00Z`), day, (former, firstBarDay) => fetchAggs(former, 1, "hour", fromDay, firstBarDay), findFormer);
+  const history = await withFormerHistory(ticker, own, Date.parse(`${fromDay}T00:00:00Z`), day, (former, firstBarDay) => fetchAggs(former, 1, "hour", fromDay, firstBarDay), findFormer);
+  return history.bars;
 }
 
 /** Forgets the day's former-symbol answers (for unit tests). */
