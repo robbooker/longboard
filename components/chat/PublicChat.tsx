@@ -3676,7 +3676,7 @@ function PublicChatContent({
                       {listError}
                     </p>
                   )}
-                  {connectionError && (
+                  {connectionError && !(serviceTrouble && !offline) && (
                     <p className={styles.feedback} data-chat-connection data-error="true" role="status">
                       {connectionError}
                     </p>

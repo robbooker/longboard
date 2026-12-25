@@ -401,7 +401,7 @@ try{
  await focus();await roundTrip();
  assert.equal(of(closed).length,closedTries,'it is not tried again');assert.ok(statuses(closed).every(s=>s===503),'and the server never took it');
  const closedRow=await dmRow(closed);
- assert.ok(closedRow,'its row is still on screen');assert.ok(closedRow.state==='failed'&&closedRow.text.includes(closed)&&closedRow.text.includes('Not sent')&&closedRow.text.includes(blockedReason)&&!closedRow.text.includes('Waiting to send'),closedRow.text);assert.deepEqual(closedRow.enabled,['Delete'],'Delete only, and it can be pressed');
+ assert.ok(closedRow,'its row is still on screen');assert.ok(closedRow.state==='failed'&&closedRow.text.includes(closed)&&closedRow.text.includes('Not sent')&&closedRow.text.includes(blockedReason)&&!closedRow.text.includes('Waiting for connection')&&!closedRow.text.includes('Waiting to send'),closedRow.text);assert.deepEqual(closedRow.enabled,['Delete'],'Delete only, and it can be pressed');
  assert.ok(await page.$('[data-client-id][data-send-state="failed"] [aria-label="Copy message text"]'),'the row offers its text to copy');
  console.log('PASS DM: a waiting message for a conversation that has closed becomes Not sent with the reason, its text kept');
  mode.fail=0;assert.equal(await act('unblock'),200);await page.evaluate(k=>localStorage.removeItem(k),aliceKey);

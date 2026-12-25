@@ -87,8 +87,10 @@ export type CoordinatorEnvironment = {
   unauthorized?: () => void;
   access?: (value: ChatAccessUpdate) => void;
   /**
-   * One batched read finished: true when the server answered it, false when it did not answer or
-   * answered 5xx. Not called for "signed out" or "not allowed" answers, nor for a cancelled read.
+   * One batched read finished: true when the server answered it, false when it answered 5xx.
+   * Not called for "signed out" or "not allowed" answers, for a cancelled read, nor when no
+   * readable answer came back at all (no response, a timeout, a page put in front of the chat):
+   * those may be the member's own connection, so they say nothing about the chat either way.
    * Feeds the "chat is having trouble" notice (lib/chatServiceTrouble.ts); changes nothing else.
    */
   batch?: (ok: boolean) => void;
@@ -566,7 +568,7 @@ export class ChatUpdateCoordinator {
     this.controllers.add(controller);
     // Bound hung requests so reconnection cannot be held hostage indefinitely.
     let timedOut = false;
-    // true: answered. false: no answer, or 5xx. null: a real answer that is not ours to count (401, 403, 429).
+    // true: answered. false: 5xx. null: an answer that is not ours to count (401, 403, 429). undefined: none.
     let answered: boolean | null | undefined;
     const timeout = setTimeout(() => {
       timedOut = true;
@@ -622,8 +624,9 @@ export class ChatUpdateCoordinator {
         }
       })
       .catch(() => {
-        // No answer at all, or an answer that could not be read.
-        if (answered !== null) answered = false;
+        // An "ok" answer that could not be read is not the chat's (a Wi-Fi sign-in page, say). No
+        // answer at all stays uncounted too; a 5xx whose body could not be read is still a 5xx.
+        if (answered === true) answered = null;
         batch.forEach(([, p]) =>
           p.reject(
             this.stopped || generation !== this.generation

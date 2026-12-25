@@ -277,10 +277,7 @@ export function ChatUpdatesProvider({
     () =>
       new ChatUpdateCoordinator(
         {
-          // A read that failed because this device went offline is not the chat's trouble.
-          batch: (ok) => {
-            if (ok || navigator.onLine) trouble.record(ok);
-          },
+          batch: (ok) => trouble.record(ok),
           fetch: (...args) => fetch(...args),
           active: () => !document.hidden && navigator.onLine,
           now: () => Date.now(),
@@ -300,6 +297,14 @@ export function ChatUpdatesProvider({
         pollingRoom,
       ),
   );
+  // Back in view: failures counted before the tab was hidden (or the device slept) are too old to use.
+  useEffect(() => {
+    const shown = () => {
+      if (!document.hidden) trouble.reset();
+    };
+    document.addEventListener("visibilitychange", shown);
+    return () => document.removeEventListener("visibilitychange", shown);
+  }, [trouble]);
   const publish = useCallback(
     (value: ChatMemberNameUpdate) => {
       if (value.accountId !== expectedAccount.current || !validChatMember(value.member)) return;

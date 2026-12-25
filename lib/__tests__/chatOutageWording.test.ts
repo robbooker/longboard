@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chatAccessNotice, CHAT_NO_ACCESS_BODY, CHAT_TROUBLE_BODY } from "@/lib/chatAccessNotice";
 import { SEND_WAIT_NO_ANSWER, SEND_WAIT_OFFLINE, sendWaitText } from "@/lib/chatSendWaitText";
-import { CHAT_TROUBLE_AFTER_MS, CHAT_TROUBLE_MIN_FAILURES, CHAT_TROUBLE_NOTICE, createChatServiceTrouble } from "@/lib/chatServiceTrouble";
+import { CHAT_TROUBLE_AFTER_MS, CHAT_TROUBLE_MAX_GAP_MS, CHAT_TROUBLE_MIN_FAILURES, CHAT_TROUBLE_NOTICE, createChatServiceTrouble } from "@/lib/chatServiceTrouble";
+import { apiErrorText } from "@/lib/apiErrorText";
 import { ChatUpdateCoordinator } from "@/lib/chatUpdateCoordinator";
 
 const MEMBER_WORDS = [CHAT_TROUBLE_BODY, CHAT_NO_ACCESS_BODY, SEND_WAIT_NO_ANSWER, SEND_WAIT_OFFLINE, CHAT_TROUBLE_NOTICE, chatAccessNotice(503).title, chatAccessNotice(503, "reader").title];
@@ -78,10 +79,62 @@ describe("the chat-is-having-trouble notice", () => {
     expect(trouble.current()).toBe(false);
     const slow = createChatServiceTrouble({ now: () => at });
     slow.record(false);
-    at += CHAT_TROUBLE_AFTER_MS * 2;
+    at += CHAT_TROUBLE_AFTER_MS + 5_000;
     slow.record(false);
     // Long enough, but only two.
     expect(slow.current()).toBe(false);
+  });
+
+  it("starts again when failures are far apart: an old one and two quick ones do not add up", () => {
+    let at = 0;
+    const trouble = createChatServiceTrouble({ now: () => at });
+    trouble.record(false);
+    at += CHAT_TROUBLE_MAX_GAP_MS + 1;
+    trouble.record(false);
+    at += 1_000;
+    trouble.record(false);
+    expect(trouble.current()).toBe(false);
+    at += 1_000;
+    trouble.record(false);
+    // Four in all, three of them close together, but those three span two seconds.
+    expect(trouble.current()).toBe(false);
+    // Kept up from here, with no long gap, it does show.
+    for (let i = 0; i < 3; i++) {
+      at += 20_000;
+      trouble.record(false);
+    }
+    expect(trouble.current()).toBe(true);
+    // A gap while showing: the next failure is a fresh start, and the notice goes.
+    at += CHAT_TROUBLE_MAX_GAP_MS + 1;
+    trouble.record(false);
+    expect(trouble.current()).toBe(false);
+  });
+
+  it("starts again when the tab comes back into view", () => {
+    let at = 0;
+    const trouble = createChatServiceTrouble({ now: () => at });
+    const seen: boolean[] = [];
+    trouble.subscribe(() => seen.push(trouble.current()));
+    trouble.record(false);
+    at += 50_000;
+    trouble.record(false);
+    trouble.reset();
+    at += 1_000;
+    trouble.record(false);
+    at += 1_000;
+    trouble.record(false);
+    at += 1_000;
+    trouble.record(false);
+    expect(trouble.current()).toBe(false);
+    expect(seen).toEqual([]);
+    at += CHAT_TROUBLE_AFTER_MS;
+    trouble.record(false);
+    expect(trouble.current()).toBe(true);
+    trouble.reset();
+    expect(trouble.current()).toBe(false);
+    expect(seen).toEqual([true, false]);
+    const provider = readFileSync("components/chat/ChatUpdates.tsx", "utf8");
+    expect(provider).toMatch(/if \(!document\.hidden\) trouble\.reset\(\);\s*\};\s*document\.addEventListener\("visibilitychange", shown\);/);
   });
 
   it("shows once reads have failed in a row for long enough, and clears on the first good read", () => {
@@ -116,6 +169,7 @@ describe("the chat-is-having-trouble notice", () => {
     trouble.record(false);
     expect(trouble.current()).toBe(true);
     expect(seen).toEqual([true, false]);
+    expect(CHAT_TROUBLE_AFTER_MS).toBeLessThan(CHAT_TROUBLE_MAX_GAP_MS);
   });
 });
 
@@ -154,31 +208,36 @@ describe("background reads report how they went", () => {
     expect(batch.mock.calls).toEqual([[true]]);
   });
 
-  it("a 5xx answer, an unreadable answer and no answer at all count as failed", async () => {
+  it("a 5xx answer counts as failed, readable or not", async () => {
     const down = setup(async () => Response.json({ error: "chat_unavailable" }, { status: 503 }));
     expect(await read(down.c)).toBe(503);
     expect(down.batch.mock.calls).toEqual([[false]]);
     const page = setup(async () => new Response("<html>Bad gateway</html>", { status: 502 }));
-    await read(page.c);
+    expect(await read(page.c)).toBe("ChatReadUnavailable");
     expect(page.batch.mock.calls).toEqual([[false]]);
-    const garbled = setup(async () => new Response("not json", { status: 200 }));
-    await read(garbled.c);
-    expect(garbled.batch.mock.calls).toEqual([[false]]);
+  });
+
+  it("no answer at all, or a page that is not the chat's, is not counted: it may be the member's own connection", async () => {
+    // Dead Wi-Fi with the browser still saying it is online.
     const dead = setup(async () => {
       throw new TypeError("Failed to fetch");
     });
-    await read(dead.c);
-    expect(dead.batch.mock.calls).toEqual([[false]]);
+    expect(await read(dead.c)).toBe("ChatReadUnavailable");
+    expect(dead.batch).not.toHaveBeenCalled();
+    // A hotel or airport sign-in page answering 200 in place of the chat.
+    const portal = setup(async () => new Response("<html>Sign in to Wi-Fi</html>", { status: 200 }));
+    expect(await read(portal.c)).toBe("ChatReadUnavailable");
+    expect(portal.batch).not.toHaveBeenCalled();
   });
 
-  it("a request that hangs counts as failed when its 15 second limit ends it", async () => {
+  it("a request that hangs until its 15 second limit is not counted either, and fails as before", async () => {
     const { c, batch } = setup((_url, init) => new Promise((_resolve, reject) => init!.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))));
     const pending = c.read("/api/chat/activity").catch(() => "failed");
     await vi.advanceTimersByTimeAsync(14_000);
     expect(batch).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1_500);
     expect(await pending).toBe("failed");
-    expect(batch.mock.calls).toEqual([[false]]);
+    expect(batch).not.toHaveBeenCalled();
   });
 
   it("signed out, not allowed and slow-down answers are real answers: not counted, and handled as before", async () => {
@@ -198,5 +257,20 @@ describe("background reads report how they went", () => {
     await vi.advanceTimersByTimeAsync(25);
     expect(await pending).toBe("cancelled");
     expect(batch).not.toHaveBeenCalled();
+  });
+});
+
+describe("the old order pages show words, not a code, when sign-in could not be checked", () => {
+  it("shows the plain sentence for that one answer and the error as before for every other", () => {
+    const message = "Sign-in is having trouble. This is a problem on our side. Your account is fine. Please try again in a few minutes.";
+    expect(apiErrorText({ error: "sign_in_unavailable", message })).toBe(message);
+    expect(apiErrorText({ error: "sign_in_unavailable" })).toBe("sign_in_unavailable");
+    expect(apiErrorText({ error: "Order rejected", message: "other words" })).toBe("Order rejected");
+    expect(new Error(apiErrorText({ error: "unauthorized" })).message).toBe(new Error("unauthorized").message);
+    for (const page of ["app/alpaca/page.tsx", "app/tradezero/page.tsx"]) {
+      const source = readFileSync(page, "utf8");
+      expect(source, page).not.toMatch(/throw new Error\((acctData|data)\.error\)/);
+      expect(source, page).toContain("throw new Error(apiErrorText(");
+    }
   });
 });
