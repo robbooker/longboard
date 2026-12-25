@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { requireUser } from "@/lib/auth";
 
 const FINNHUB_BASE = "https://finnhub.io/api/v1";
 const SEC_SUBMISSIONS = "https://data.sec.gov/submissions";
@@ -88,6 +89,9 @@ async function getSecCikForTicker(symbol: string, timeoutMs: number, userAgent: 
 }
 
 export async function GET(req: NextRequest) {
+  const auth = await requireUser(req);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
   const apiKey = process.env.FINNHUB_API_KEY;
 
   const symbol = cleanTicker(req.nextUrl.searchParams.get("symbol"));

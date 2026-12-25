@@ -3,6 +3,7 @@
 // into a single shared module in a follow-up cleanup PR.
 
 import { NextResponse, type NextRequest } from "next/server";
+import { requireUser } from "@/lib/auth";
 import type { PolygonTickerSnapshot } from "@/types/polygon";
 
 const POLYGON_BASE = "https://api.polygon.io";
@@ -157,6 +158,9 @@ async function fetchSnapshotComputedGainers(
 }
 
 export async function GET(request: NextRequest) {
+  const auth = await requireUser(request);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
   const apiKey = process.env.POLYGON_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
