@@ -1,8 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { ResearchBrief, StockAnalysis, AnalysisResult } from "@/types/research";
 import { briefToSummary } from "@/lib/research-format";
+import { requireUser } from "@/lib/auth";
+
+// The page sends at most the 10 gainers it shows; anything far past that is not the page.
+const MAX_BRIEFS = 25;
+const MAX_PROMPT_CHARS = 60_000;
 
 export async function POST(request: NextRequest) {
+  const auth = await requireUser(request);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
@@ -11,16 +19,28 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { briefs } = (await request.json()) as { briefs: ResearchBrief[] };
+  const body = (await request.json().catch(() => null)) as { briefs?: ResearchBrief[] } | null;
+  const briefs = body?.briefs;
 
-  if (!briefs || briefs.length === 0) {
+  if (!Array.isArray(briefs) || briefs.length === 0) {
     return NextResponse.json(
       { error: "No research briefs provided" },
       { status: 400 }
     );
   }
+  if (briefs.length > MAX_BRIEFS) {
+    return NextResponse.json({ error: "Too many research briefs" }, { status: 413 });
+  }
 
-  const stockSummaries = briefs.map(briefToSummary).join("\n\n---\n\n");
+  let stockSummaries: string;
+  try {
+    stockSummaries = briefs.map(briefToSummary).join("\n\n---\n\n");
+  } catch {
+    return NextResponse.json({ error: "Invalid research briefs" }, { status: 400 });
+  }
+  if (stockSummaries.length > MAX_PROMPT_CHARS) {
+    return NextResponse.json({ error: "Research briefs too large" }, { status: 413 });
+  }
 
   const prompt = `You are a stock trading analyst assistant. You are analyzing today's top gaining stocks for a day trader who focuses on momentum plays.
 

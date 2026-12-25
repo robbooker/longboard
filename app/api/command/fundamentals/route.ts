@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { requireUser } from "@/lib/auth";
 
 const FINNHUB_BASE = "https://finnhub.io/api/v1";
 
@@ -26,6 +27,9 @@ async function fetchJsonWithTimeout(url: string, timeoutMs: number) {
 }
 
 export async function GET(req: NextRequest) {
+  const auth = await requireUser(req);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
   const apiKey = process.env.FINNHUB_API_KEY;
   if (!apiKey) return NextResponse.json({ error: "Finnhub API key not configured" }, { status: 500 });
 

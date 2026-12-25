@@ -3,7 +3,8 @@ import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "@/lib/auth";
 import { briefToSummary } from "@/lib/research-format";
 import type { ResearchBrief } from "@/types/research";
-import type { GainersData } from "@/types/polygon";
+import { fetchResearchBrief } from "@/lib/research-brief";
+import { fetchTopGainers } from "@/lib/gainers/topGainers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -120,18 +121,20 @@ Respond with ONLY valid JSON, no prose outside the JSON object:
  *  downgrades rather than aborts, and errors are collected into the
  *  response so the log surfaces what went wrong without eating the
  *  succeeded rows. */
-async function runDaily(origin: string): Promise<DailyResult> {
+async function runDaily(): Promise<DailyResult> {
   const startedAt = Date.now();
   const errors: string[] = [];
   const asOfDate = todayInET();
 
   // 1. Small-cap gainers list.
-  const gainersRes = await fetch(new URL("/api/gainers", origin), { cache: "no-store" });
-  if (!gainersRes.ok) {
-    const body = await gainersRes.text();
-    throw new Error(`gainers ${gainersRes.status}: ${body.slice(0, 200)}`);
+  //    Read directly (not through /api/gainers): that route needs a signed-in
+  //    member, and the scheduled run has no session.
+  let gainersData;
+  try {
+    gainersData = await fetchTopGainers();
+  } catch (e) {
+    throw new Error(`gainers: ${(e instanceof Error ? e.message : "failed").slice(0, 200)}`);
   }
-  const gainersData = (await gainersRes.json()) as GainersData;
   const tickers = (gainersData.tickers ?? []).map((t) => t.ticker);
 
   if (tickers.length === 0) {
@@ -147,17 +150,7 @@ async function runDaily(origin: string): Promise<DailyResult> {
   // 2. Research per ticker, in parallel. Promise.allSettled so one
   //    EDGAR / Perplexity / Exa failure doesn't sink the batch.
   const briefResults = await Promise.allSettled(
-    tickers.map(async (ticker) => {
-      const res = await fetch(
-        new URL(`/api/research?ticker=${encodeURIComponent(ticker)}`, origin),
-        { cache: "no-store" }
-      );
-      if (!res.ok) {
-        const body = await res.text();
-        throw new Error(`research ${res.status}: ${body.slice(0, 200)}`);
-      }
-      return (await res.json()) as ResearchBrief;
-    })
+    tickers.map((ticker) => fetchResearchBrief(ticker))
   );
 
   const briefs: ResearchBrief[] = [];
@@ -248,7 +241,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const result = await runDaily(req.nextUrl.origin);
+    const result = await runDaily();
     return NextResponse.json({ trigger: "cron", ...result });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "unknown";
@@ -264,7 +257,7 @@ export async function POST(req: NextRequest) {
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   try {
-    const result = await runDaily(req.nextUrl.origin);
+    const result = await runDaily();
     return NextResponse.json({ trigger: "manual", triggeredBy: auth.user.email, ...result });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "unknown";
