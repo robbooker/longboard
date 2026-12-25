@@ -155,8 +155,9 @@ describe("the write-up's length", () => {
     expect(system.match(/350 to 600 words/g)).toHaveLength(1);
     expect(system).not.toContain("about 350 to 600");
   });
-  it("gives every section a budget, and the budgets fit inside the limit with room to spare", () => {
-    expect(budget).toBeLessThanOrEqual(AI_INSIGHTS_MAX_WORDS - 50);
+  it("gives every section a budget, and the budgets fit inside the limit", () => {
+    expect(budget).toBe(585);
+    expect(budget).toBeLessThanOrEqual(AI_INSIGHTS_MAX_WORDS);
     expect(budget).toBeGreaterThanOrEqual(AI_INSIGHTS_MIN_WORDS);
     expect(system).toContain(`come to about ${budget} words`);
     for (const words of Object.values(AI_INSIGHTS_WORD_BUDGET).filter((w) => w !== AI_INSIGHTS_WORD_BUDGET.stocks))
@@ -181,10 +182,25 @@ describe("the write-up's length", () => {
     expect(buildWriteupPrompt("2026-11-20", day(20), ["$9.99"]).user).toContain(ask);
   });
   it("shows an example that keeps to the limit and to each section's count", () => {
+    expect(writeupWordCount(AI_INSIGHTS_EXAMPLE)).toBeGreaterThanOrEqual(AI_INSIGHTS_MIN_WORDS);
     expect(writeupWordCount(AI_INSIGHTS_EXAMPLE)).toBeLessThanOrEqual(AI_INSIGHTS_MAX_WORDS);
+    expect(AI_INSIGHTS_SYSTEM).not.toContain("under the usual length");
     expect(AI_INSIGHTS_EXAMPLE.match(/^\*\*"/gm)!.length).toBeLessThanOrEqual(4);
     const section = (heading: string) => AI_INSIGHTS_EXAMPLE.split(`**${heading}**\n`)[1].split("\n\n")[0];
-    expect(section("Highlights").split("\n").length).toBeLessThanOrEqual(3);
+    const highlights = section("Highlights").split("\n");
+    expect(highlights.length).toBeGreaterThanOrEqual(2);
+    expect(highlights.length).toBeLessThanOrEqual(3);
+    // One sentence each: a bullet ends with its only sentence end (prices like $8.20 are not one).
+    for (const bullet of highlights) {
+      expect(bullet).toMatch(/^- .+\.$/);
+      expect(bullet.match(/[.!?](?=\s|$)/g)).toHaveLength(1);
+    }
+    for (const bullet of section("What we learned / could have / should have").split("\n"))
+      expect(bullet.match(/[.!?](?=\s|$)/g)).toHaveLength(1);
+    // A question's added answer ("One thing to add: ...") is one or two sentences.
+    const added = AI_INSIGHTS_EXAMPLE.split("\n").filter((line) => line.includes("One thing to add: ")).map((line) => line.split("One thing to add: ")[1]);
+    expect(added.length).toBeGreaterThan(0);
+    for (const answer of added) expect(answer.match(/[.!?](?=\s|$)/g)!.length).toBeLessThanOrEqual(2);
     expect(section("What we learned / could have / should have").split("\n")).toHaveLength(3);
     expect(section("Stocks that mattered").split(" · ").length).toBeLessThanOrEqual(6);
   });

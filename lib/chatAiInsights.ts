@@ -20,12 +20,13 @@ export const AI_INSIGHTS_MIN_WORDS = 350;
 export const AI_INSIGHTS_MAX_WORDS = 600;
 /**
  * About how many words each part of the write-up gets. The prompt states these, so they must add up
- * to less than AI_INSIGHTS_MAX_WORDS (tested): the December write-ups ran 650 to 740 words because
- * the structure, filled to its maximums, asked for more than the limit allowed.
+ * to no more than AI_INSIGHTS_MAX_WORDS (tested): the Dec 17 to 23 write-ups ran 639 to 723 words
+ * (footer not counted) because the structure, filled to its maximums, asked for more than the
+ * limit allowed.
  */
 export const AI_INSIGHTS_WORD_BUDGET = {
   opening: 40,
-  questions: 260,
+  questions: 300,
   extra: 50,
   highlights: 60,
   stocks: 15,
@@ -166,22 +167,23 @@ export function skipDecision(rows: readonly ChatRow[]): Skip {
 // A made-up day (invented names, tickers and numbers) showing the shape and tone of the real sample
 // Rob approved; the real one names real members, so it stays out of the repository.
 export const AI_INSIGHTS_EXAMPLE = `**AI Insights · Tuesday, Mar 3**
-A slow, choppy tape. The room spent the morning on the $ZPLX offering, a couple of Asian small caps, and one very clean news short.
+A slow, choppy tape with little volume. The room spent the morning on the $ZPLX offering, a couple of Asian small caps, and one very clean news short.
 
 **Questions worth a second look**
 
 **"Where do you even put a stop on a stock with no chart?"** (Priya, on $ZPLX)
-Theo's answer was the premarket high. One thing to add: a fresh offering has *price memory* even with no chart. $ZPLX had two lines everyone knew, the $4.10 offering price and the $4.60 close. It spent the day bouncing between them, so Marcus's short at $4.55 and cover at $4.15 used both.
+Theo's answer was the premarket high, the top price before the open. One thing to add: a fresh offering has *price memory* even with no chart, and $ZPLX had two lines everyone knew, the $4.10 offering price and the $4.60 close. It spent the day bouncing between them, so Marcus's short at $4.55 and cover at $4.15 used both.
 
 **"Is a locate wasted if I don't use it?"** (Dana)
-Yes, Theo said, you pay for it either way. The takeaway is about money: size the locate to the trade you will really take, not the one you might.
+Yes, Theo said, you pay for a locate (the broker's permission to borrow shares to short) either way, used or not. The takeaway is about money: size the locate to the trade you will really take, not the one you might.
 
 **"Anything odd about $KORA?"** (Marcus)
-Theo flagged a Singapore address in the filing. Marcus covered at $2.02 from $2.40, and $KORA halted up at $2.75 an hour later. Checking the country took a minute and saved a bad trade.
+Theo flagged a Singapore address in the filing. Marcus covered at $2.02 from $2.40, and $KORA halted up at $2.75 an hour later. One thing to add: checking a company's country takes a minute, and here it saved a bad trade.
 
 **Highlights**
-- Marcus's $MVTE news short: in at $8.20, stop at $8.40, covered at $7.60. Three times the risk, in ten minutes.
-- Theo read the whole $ZPLX filing: the offering size, the warrants and when they can be exercised.
+- Marcus's $MVTE news short went in at $8.20 with a stop at $8.40 and covered at $7.60, three times the risk in ten minutes.
+- Theo read the whole $ZPLX filing and posted the offering size, the warrants and when they can be exercised.
+- Priya posted her $ZPLX plan before the open, with the two levels she would trade from.
 
 **Stocks that mattered**
 $ZPLX · $KORA · $MVTE
@@ -227,7 +229,7 @@ Structure (leave out any section the day gives nothing for):
   6. **What we learned / could have / should have**: three bullets starting *Learned:*, *Could have:* and *Should have:*, one sentence each. About ${AI_INSIGHTS_WORD_BUDGET.lessons} words in all.
   7. **Most valuable trader: <name>**: two sentences on why. Optionally one *Honorable mention* in a single short sentence. About ${AI_INSIGHTS_WORD_BUDGET.trader} words in all.
 
-An example of the shape and tone, written from a made-up quiet day, so it runs a little under the usual length (its names, tickers and numbers are invented; never use them):
+An example of the shape and tone, written from a made-up day (its names, tickers and numbers are invented; never use them):
 <example>
 ${AI_INSIGHTS_EXAMPLE}
 </example>`;
