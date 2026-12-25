@@ -1,4 +1,5 @@
 import type { TradeZeroCreds } from "@/lib/brokerKeys";
+import { requireBrokerUrl } from "@/lib/brokerUrl";
 
 /**
  * TradeZero proxy fetch. The proxy lives at creds.proxyUrl and routes via
@@ -6,9 +7,12 @@ import type { TradeZeroCreds } from "@/lib/brokerKeys";
  * path goes in the query string. Creds are supplied by the caller (routes
  * decrypt them from the vault via getTradeZeroCredsForUser) — we no longer
  * read env vars here.
+ *
+ * The saved address is checked on every call (lib/brokerUrl.ts) and redirects are refused, so the
+ * request only ever goes to an allowed proxy address.
  */
 export async function tzProxyFetch<T>(path: string, creds: TradeZeroCreds, init?: RequestInit): Promise<T> {
-  const url = new URL(creds.proxyUrl);
+  const url = new URL(requireBrokerUrl("tradezero", creds.proxyUrl).toString());
   url.searchParams.set("path", path);
 
   const method = (init?.method ?? "GET").toUpperCase();
@@ -21,6 +25,7 @@ export async function tzProxyFetch<T>(path: string, creds: TradeZeroCreds, init?
       ...(init?.headers || {}),
     },
     cache: "no-store",
+    redirect: "error",
   });
 
   // Read body as text once so we can log a preview on failures and still

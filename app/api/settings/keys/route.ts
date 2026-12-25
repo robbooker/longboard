@@ -7,6 +7,7 @@ import {
   ALLOWED_LABELS,
   type Broker,
 } from "@/lib/brokerKeys";
+import { brokerUrlKindFor, checkBrokerUrl } from "@/lib/brokerUrl";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -59,6 +60,14 @@ export async function POST(req: NextRequest) {
     }
     if (typeof value !== "string" || value.length === 0) {
       return NextResponse.json({ error: "empty_or_invalid_value", label }, { status: 400 });
+    }
+    // A broker address must be one of the real broker addresses (also checked on every use).
+    const urlKind = brokerUrlKindFor(broker, label);
+    if (urlKind) {
+      const check = checkBrokerUrl(urlKind, value);
+      if (!check.ok) {
+        return NextResponse.json({ error: "invalid_broker_url", label, message: check.message }, { status: 400 });
+      }
     }
   }
 
