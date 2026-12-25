@@ -2156,10 +2156,16 @@ function PublicChatContent({
     // The landing page is drawn and its jump is still to be made: where the list stands now is not
     // something the reader has read. Only while that jump is pending, so the hold can not outlive it.
     if (landingJumpWaits.current && !scrollOwner.jumping()) landingJumpWaits.current = false;
+    const atBottom = !!messagesRef.current && chatPaneAtBottom(messagesRef.current);
+    // Following, yet not at the end right now: rows were drawn a moment ago (a kept room's other
+    // rows, a page from the server) and the scroll owner puts the list back at its next layout,
+    // which can come after this. Reaching the bottom then looks at the read position again, also
+    // when no new message came with those rows: its once-per-message check had already seen the
+    // newest one, so a room shown again at its newest message could go without its read.
+    if (!atBottom && scrollOwner.following()) recheckedThrough.current = 0;
     const normalThrough =
       !landingJumpWaits.current &&
-      !!messagesRef.current &&
-      chatPaneAtBottom(messagesRef.current) &&
+      atBottom &&
       !historyPage.hasNewer
         ? Math.max(renderedThrough, openingThrough)
         : openingThrough;
