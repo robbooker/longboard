@@ -26,10 +26,9 @@
 /app/admin/                         @robbooker
 /app/api/admin/                     @robbooker
 
-# ── Settings: kill switch, broker keys, account-level config ─
+# ── Settings: broker keys, account-level config ─────────────
 /app/settings/                      @robbooker
 /app/api/settings/                  @robbooker
-/lib/killSwitch.ts                  @robbooker
 /lib/brokerKeys.ts                  @robbooker
 
 # ── Repo conventions ─────────────────────────────────────────
