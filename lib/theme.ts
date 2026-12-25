@@ -28,26 +28,3 @@ export const money = {
   fontFamily: fontNumbers,
   fontVariantNumeric: "tabular-nums",
 } as const;
-
-/* ── Alpaca page tokens ────────────────────────────── */
-
-export const alpacaTheme = {
-  bg: "var(--bg)",
-  card: "var(--surface)",
-  border: "var(--border)",
-} as const;
-
-/* ── TradeZero page tokens ─────────────────────────── */
-
-export const tradezeroTheme = {
-  TZ_BLUE: "#00a3ff",
-  TZ_GOLD: "#d4af37",
-  amber: "var(--warning)",
-  bg: "var(--bg)",
-  card: "var(--surface)",
-  // `cardHi` is the inset-card background — used on table header
-  // rows, halt-ticker label strip, and Quick Order inputs. One
-  // step "back" from `card` so nested rows read as recessed.
-  cardHi: "var(--surface-hi)",
-  border: "var(--border)",
-} as const;

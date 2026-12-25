@@ -174,7 +174,7 @@ describe("the middleware sign-in check has a time limit and fails closed", () =>
   it("answers 503 saying the trouble is ours: no sign-in redirect, no 401, and never the page itself", async () => {
     m.getUser.mockImplementation(never);
     const pagePending = middleware(request("/admin/members"));
-    const apiPending = middleware(request("/api/tradezero/orders"));
+    const apiPending = middleware(request("/api/tradezero"));
     await vi.advanceTimersByTimeAsync(AUTH_CHECK_TIMEOUT_MS + 100);
     const page = await pagePending;
     expect(page.status).toBe(503);

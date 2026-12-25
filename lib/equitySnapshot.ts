@@ -88,9 +88,7 @@ async function captureTradeZero(userId: string): Promise<SnapshotResult> {
 
   const [account, positionsResp] = await Promise.all([
     tzProxyFetch<TZAccount>(`/account/${creds.accountId}`, creds),
-    // Positions endpoint wraps in { positions: [...] }. Unwrap defensively
-    // — the internal /api/tradezero/positions route already does this,
-    // but we're bypassing it to keep the snapshot path self-contained.
+    // Positions endpoint wraps in { positions: [...] }. Unwrap defensively.
     tzProxyFetch<{ positions?: TZPosition[] } | TZPosition[]>(`/accounts/${creds.accountId}/positions`, creds),
   ]);
 
