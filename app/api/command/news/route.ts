@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireMarketMember } from "@/lib/marketMember";
 
 type NewsItem = {
   id: string;
@@ -146,6 +147,9 @@ async function fetchWebNews(ticker: string, apiKey: string | undefined): Promise
 }
 
 export async function GET(req: Request) {
+  const auth = await requireMarketMember();
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status, headers: { "Cache-Control": "no-store" } });
+
   const apiKey = process.env.POLYGON_API_KEY;
   const exaKey = process.env.EXA_API_KEY;
   if (!apiKey && !exaKey) {

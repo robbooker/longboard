@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import CommandCenterV2 from "@/components/command2/CommandCenterV2";
 import { getCommand2CurrentUser } from "@/lib/command2/currentUser";
+import { requireMarketMemberPage } from "@/lib/marketMemberPage";
 import {
   getLatestMorningArchive,
   getLatestMorningArchiveWeekSummary,
@@ -20,6 +21,7 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function Command2Page() {
+  await requireMarketMemberPage("/command2");
   const requestNow = new Date();
   const initialNowIso = requestNow.toISOString();
   const [snapshot, weekSummary, currentUser] = await Promise.all([

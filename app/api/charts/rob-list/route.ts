@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireUser } from "@/lib/auth";
+import { requireMarketMember } from "@/lib/marketMember";
 import {
   DEFAULT_ROB_TOP_STOCKS,
   ROB_TOP_STOCKS_EDITOR_EMAIL,
@@ -62,7 +63,10 @@ async function readRobList() {
   };
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireMarketMember(req);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status, headers: { "Cache-Control": "no-store" } });
+
   return NextResponse.json(await readRobList());
 }
 

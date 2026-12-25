@@ -16,6 +16,10 @@ vi.mock("@ably/pubsub-server", () => ({
 vi.mock("@/lib/auth", () => ({
   getCurrentUser: m.getCurrentUser,
 }));
+// No chat sign-in in these tests (the chat-member cases are in membersOnlyPagesAuth.test.ts).
+vi.mock("@/lib/chatAuth", () => ({
+  requireChatUser: async () => ({ ok: false, status: 401, error: "unauthenticated" }),
+}));
 
 import { GET } from "@/app/api/ably/chart-token/route";
 
@@ -50,35 +54,23 @@ describe("/api/ably/chart-token", () => {
     });
   });
 
-  it("uses the validated per-browser viewerId for anonymous visitors", async () => {
-    const res = await GET(
-      new NextRequest(
-        `https://app.test/api/ably/chart-token?symbol=NVDA&res=1m&viewerId=${VIEWER_UUID.toUpperCase()}`,
-      ),
-    );
-    expect(res.status).toBe(200);
-    expect(m.requestToken).toHaveBeenCalledWith({
-      clientId: `chart-anon-${VIEWER_UUID}`,
-      capability: { "private:chart:NVDA:1m": ["subscribe"] },
-      ttl: 10 * 60 * 1000,
-    });
+  it("gives a signed-out visitor no token, with or without a per-browser viewerId", async () => {
+    for (const query of [`symbol=NVDA&res=1m&viewerId=${VIEWER_UUID.toUpperCase()}`, "symbol=NVDA"]) {
+      const res = await GET(new NextRequest(`https://app.test/api/ably/chart-token?${query}`));
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: "unauthenticated" });
+    }
+    expect(m.createHttpClient).not.toHaveBeenCalled();
+    expect(m.requestToken).not.toHaveBeenCalled();
   });
 
   it("rejects malformed viewerId values", async () => {
+    m.getCurrentUser.mockResolvedValue({ ok: true, user: { id: "user-abc-123", email: "a@example.test", role: "user" } });
     const res = await GET(
       new NextRequest("https://app.test/api/ably/chart-token?symbol=NVDA&res=1m&viewerId=not-a-uuid"),
     );
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "invalid_viewer_id" });
     expect(m.requestToken).not.toHaveBeenCalled();
-  });
-
-  it("generates a unique per-request clientId when viewerId is omitted for anonymous visitors", async () => {
-    const r1 = await (await GET(new NextRequest("https://app.test/api/ably/chart-token?symbol=NVDA"))).json();
-    const r2 = await (await GET(new NextRequest("https://app.test/api/ably/chart-token?symbol=NVDA"))).json();
-    expect(r1.params.clientId).toMatch(/^chart-anon-[0-9a-f-]{36}$/);
-    expect(r2.params.clientId).toMatch(/^chart-anon-[0-9a-f-]{36}$/);
-    expect(r1.params.clientId).not.toBe(r2.params.clientId);
-    expect(r1.params.clientId).not.toBe("chart-nvda");
   });
 });

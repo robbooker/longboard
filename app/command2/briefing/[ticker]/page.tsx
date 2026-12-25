@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Command2Header from "@/components/command2/Command2Header";
 import { getCommand2CurrentUser } from "@/lib/command2/currentUser";
+import { requireMarketMemberPage } from "@/lib/marketMemberPage";
 import BriefingClient from "./BriefingClient";
 import "./briefing.css";
 
@@ -30,6 +31,7 @@ export default async function Page({
   const { ticker: raw } = await params;
   const ticker = (raw ?? "").trim().toUpperCase();
   const valid = TICKER_RE.test(ticker);
+  await requireMarketMemberPage(valid ? `/command2/briefing/${ticker}` : "/command2");
   const currentUser = await getCommand2CurrentUser();
 
   return (
