@@ -178,7 +178,7 @@ async function run(width,oneRequest,part){
  // Replies while away. First, how far each row's top is from the end of the list without and with
  // the reply counts, to pick the first unread message whose tail fits the screen only without them.
  const tails=async()=>{const log=await list();return page.evaluate(log=>({height:log.clientHeight,after:Object.fromEntries([...log.querySelectorAll('[id^="chat-message-31000000"]')].map(r=>[Number(r.id.slice(-12)),Math.round(log.scrollHeight-(r.getBoundingClientRect().top-log.getBoundingClientRect().top+log.scrollTop))]))}),log);};
- const shown=async replies=>{s.replies=replies;Object.assign(s,{landing:null,unread:null,parent:null,openingDelay:0,batchDelay:0});await bell(0);await toSocial();await settled(120);await pause(600);const t=await tails();await toMain();return t;};
+ const shown=async replies=>{s.replies=replies;Object.assign(s,{landing:null,unread:null,parent:null,openingDelay:0,batchDelay:0});await bell(0);const {mark,readMark}=await toSocial();await settled(120);await pause(600);const t=await tails();const read=reads(mark,readMark).readThrough;await toMain();return {...t,read};};
  const plain=await shown(false),counted=await shown(true);
  let first=0,room=0;for(let n=61;n<=120;n++){const slack=Math.min(plain.height-plain.after[n],counted.after[n]-plain.height);if(slack>room){room=slack;first=n;}}
  assert.ok(room>=30,`a first unread message whose tail fits the screen only without the reply counts (${width}px): ${room}px to spare at ${first}; screen ${plain.height}, tails ${plain.after[first]} and ${counted.after[first]}`);
@@ -191,7 +191,12 @@ async function run(width,oneRequest,part){
   Object.assign(s,{landing:sid(first),replies:true});await bell(count);
   Object.assign(s,{openingDelay:100,aroundDelay:250,batchDelay:250});
   const {mark,readMark}=await toSocial();const landing=await settled(first);await pause(900);out[name]={landing,reads:reads(mark,readMark),first};
-  s.replies=false;await toMain();await shown(false);
+  // Back at its newest message (nothing unread now), the room reports that message read: it stood above it a moment
+  // ago and had reported only the first unread one. Its other rows are drawn after its first screen of them, and the
+  // list is put back at its end after that; the read must not depend on which the page looks at first. (It also sets
+  // what the next case starts from: a marker the page has already sent is not sent again.)
+  s.replies=false;await toMain();const back=await shown(false);
+  assert.equal(back.read,120,`${name} at ${width}px (one request ${oneRequest}): shown again at its newest message, the room reports it read`);
  }
  }
  if(part==='device'){
@@ -269,7 +274,7 @@ try{
   }
   for(const _ of of(['kept, unread in a reply'])){const l=one['kept, unread in a reply'].landing;assert.ok(l.inView&&!l.unreadStart&&!l.notice,`an unread reply at ${width}px opens the room at the message it answers: ${JSON.stringify(l)}`);assert.deepEqual([l.first,l.last],[20,99],'the page around message 60');}
   for(const _ of of(['kept, landing message deleted'])){const l=one['kept, landing message deleted'].landing;assert.ok(l.notice&&l.fromBottom<5,`a deleted landing message at ${width}px: the notice, and the room at its newest message: ${JSON.stringify(l)}`);}
-  for(const name of of(AWAY)){const {landing:l,first}=one[name];assert.equal(first,two[name].first);assert.ok(Math.abs(l.top)<5&&l.unreadStart&&l.fromBottom>5&&!l.notice,`${name} at ${width}px: the room opens at the first unread message (${first}), not at its end: ${JSON.stringify(l)}`);}
+  for(const name of of(AWAY)){const {landing:l,first}=one[name];assert.equal(first,two[name].first);assert.equal(one[name].reads.readThrough,first,`${name} at ${width}px: the first unread message is reported read, nothing past it`);assert.ok(Math.abs(l.top)<5&&l.unreadStart&&l.fromBottom>5&&!l.notice,`${name} at ${width}px: the room opens at the first unread message (${first}), not at its end: ${JSON.stringify(l)}`);}
   // 4. Nothing past the screen is reported read: where the room opens above its newest message, the
   // marker stays short of it (both ways; the two are equal, checked above).
   // (Not where the landing message is gone. Where the bell had not heard of the unread messages: with one request only, see above.)
