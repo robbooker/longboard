@@ -10,6 +10,8 @@ import {
   buildTranscript,
   buildWriteupPrompt,
   cronDecision,
+  cronRetryDay,
+  retryWanted,
   dayLabel,
   finishAnswer,
   finishWriteup,
@@ -73,6 +75,26 @@ describe("when the cron runs", () => {
     expect(isTradingDay("2026-11-26")).toBe(false); // Thanksgiving
     expect(cronDecision(new Date("2026-11-27T01:30:00Z"))).toMatchObject({ run: false, reason: "not_a_trading_day", day: "2026-11-26" });
     expect(cronDecision(new Date("2026-11-28T01:30:00Z"))).toEqual({ run: true, day: "2026-11-27" });
+  });
+});
+
+describe("the retry hour", () => {
+  it("is New York's 9 PM hour on a trading day: 02:30 UTC in winter, 01:30 UTC in summer", () => {
+    expect(cronRetryDay(new Date("2026-11-21T02:30:00Z"))).toBe("2026-11-20");
+    expect(cronRetryDay(new Date("2026-11-21T01:30:00Z"))).toBeNull(); // the write-up's own hour
+    expect(cronRetryDay(new Date("2026-11-21T03:30:00Z"))).toBeNull();
+    expect(cronRetryDay(new Date("2026-07-02T01:30:00Z"))).toBe("2026-07-01");
+    expect(cronRetryDay(new Date("2026-07-02T02:30:00Z"))).toBeNull(); // 10:30 PM in summer
+    expect(cronRetryDay(new Date("2026-11-27T02:30:00Z"))).toBeNull(); // Thanksgiving
+    expect(cronRetryDay(new Date("2026-11-22T02:30:00Z"))).toBeNull(); // Saturday
+  });
+  it("retries a failed or missing run, not a good one, and never without a record", () => {
+    const now = new Date("2026-11-21T02:30:00Z");
+    expect(retryWanted({ last_run_at: "2026-11-21T01:30:40Z", last_status: "failed" }, now)).toBe(true);
+    expect(retryWanted({ last_run_at: "2026-11-21T01:30:40Z", last_status: "ok" }, now)).toBe(false);
+    expect(retryWanted({ last_run_at: "2026-11-20T01:30:40Z", last_status: "ok" }, now)).toBe(true); // last night's, none tonight
+    expect(retryWanted({ last_run_at: "not a time", last_status: "ok" }, now)).toBe(true);
+    expect(retryWanted(null, now)).toBe(false);
   });
 });
 

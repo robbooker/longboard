@@ -53,6 +53,28 @@ export function cronDecision(
   return { run: true, day };
 }
 
+/** The hour after the write-up's own: one more try, only when the 8 PM run did not finish cleanly. */
+export const AI_INSIGHTS_RETRY_HOUR_ET = AI_INSIGHTS_HOUR_ET + 1;
+const RETRY_LOOK_BACK_MS = 2 * 60 * 60 * 1000;
+
+/** The New York trading day a run in the retry hour (9 PM New York) would write up, or null outside that hour. */
+export function cronRetryDay(now = new Date()): string | null {
+  const day = easternDateKey(now);
+  return easternHour(now) === AI_INSIGHTS_RETRY_HOUR_ET && isTradingDay(day) ? day : null;
+}
+
+/**
+ * Whether the retry hour's run should go ahead, from the job's run record (lib/opsCronRuns.ts):
+ * yes when tonight's run failed, or left no record in the last two hours (it never ran, or was cut
+ * off). No record at all (or it cannot be read): no retry, as before.
+ */
+export function retryWanted(record: { last_run_at: string; last_status: string } | null, now = new Date()): boolean {
+  if (!record) return false;
+  const ranAt = Date.parse(record.last_run_at);
+  const recent = Number.isFinite(ranAt) && now.getTime() - ranAt < RETRY_LOOK_BACK_MS;
+  return !(recent && record.last_status === "ok");
+}
+
 /** "Friday, Nov 20" for a New York day. */
 export function dayLabel(day: string) {
   return new Intl.DateTimeFormat("en-US", {
