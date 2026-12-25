@@ -421,6 +421,57 @@
         { "file": "lib/chatRunnerWatchText.ts", "offers": "Runner Risk Watch wording and link handling for a post in the room. No database, no network.", "onlyFrom": ["components/chat/ChatMessageBody.tsx"] }
       ],
       "allowed": []
+    },
+    {
+      "id": "helper",
+      "name": "Helper",
+      "protects": "Booker Bot, the '?' helper: its panel in the single chat and in the Dual, Quad and Six views, the actions it can take, who may use it, and the route and model behind its answers.",
+      "files": [
+        "lib/chatHelper**",
+        "components/chat/ChatHelper**",
+        "components/chat/MultiViewHelp.tsx",
+        "app/api/chat/helper/**"
+      ],
+      "public": [
+        { "file": "components/chat/ChatHelper.tsx", "offers": "The helper's panel, opened by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/MultiViewHelp.tsx", "offers": "The '?' in the toolbar of the Dual, Quad and Six views; the panel behind it loads on demand.", "onlyFrom": ["components/chat/QuadChat.tsx", "components/chat/SixChat.tsx"] },
+        { "file": "lib/chatHelperActions.ts", "offers": "The shape of what the chat screen hands the helper so its actions can act (HelperActionContext; the chat screen takes the type only).", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "lib/chatHelperAudience.ts", "offers": "Who may use the helper (helperAudience, helperAllowedFor), asked when a chat page loads. Reads two settings; no database, no network.", "onlyFrom": ["app/chat/page.tsx", "app/chat/dual/page.tsx", "app/chat/quad/page.tsx", "app/chat/six/page.tsx"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "features",
+      "name": "Feature Requests",
+      "protects": "The private feature request channel (/chat/features): requests, their discussion and approval, its notifications, and the queue script the desktop worker reads.",
+      "files": [
+        "lib/chatFeature**",
+        "lib/chatReads/features.ts",
+        "components/chat/Feature**",
+        "app/api/chat/features/**",
+        "app/chat/features/**",
+        "scripts/chat-feature-queue.mjs"
+      ],
+      "public": [
+        { "file": "lib/chatFeatures.ts", "offers": "Whether this member is in the feature request channel (featureAccess), asked when the chat loads and by the combined updates route.", "onlyFrom": ["lib/chatBootstrap.ts", "app/api/chat/updates/route.ts"] },
+        { "file": "lib/chatReads/features.ts", "offers": "The read of a member's feature request notifications, shared with the combined updates route.", "onlyFrom": ["app/api/chat/updates/route.ts"] },
+        { "file": "components/chat/FeatureNotifications.tsx", "offers": "The feature request notifications shown in the bell.", "onlyFrom": ["components/chat/ChatActivityBell.tsx"] },
+        { "file": "lib/chatFeatureNotifications.ts", "offers": "The shape of a feature request notification and its categories, for the notification sound (a type only). No database, no network.", "onlyFrom": ["lib/notificationSound.ts", "components/chat/hooks/useNotificationSound.ts"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "deskstrip",
+      "name": "Desk Strip",
+      "protects": "Desk Strip, the owner's one-row dashboard (/chat/desk-strip): its page, its row, the shaping of what it shows and the route that reads it.",
+      "files": [
+        "lib/deskStrip**",
+        "components/chat/deskStrip/**",
+        "app/api/chat/desk-strip/**",
+        "app/chat/desk-strip/**"
+      ],
+      "public": [],
+      "allowed": []
     }
   ]
 }

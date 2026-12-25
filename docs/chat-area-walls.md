@@ -5,7 +5,7 @@
 The chat is one app, but it is built in **areas**: Gainers, Booker Stock Club, DMs, TV,
 Membership and Billing, Webinar Sign-up, Calendar of Events, Reader, Tasks, Search, What's New,
 Studio and Stage, Phone Notifications, Games, Short Selling News, AI Insights, Runner Risk Watch,
-and the Trading Desk. Each area is a group of files that do one job.
+the Helper, Feature Requests, Desk Strip, and the Trading Desk. Each area is a group of files that do one job.
 
 A **wall** is a rule about which files may use which. Files inside an area can use each other
 freely. Files outside it may use only a short, named list of that area's files: its **public
@@ -484,6 +484,59 @@ Lives in: `lib/chatRunnerWatch*`, `components/runner-watch/`, `app/runner-watch/
 
 Allowed crossings: none.
 
+#### Helper (`helper`, 12 files)
+
+Booker Bot, the "?" helper: its panel in the single chat and in the Dual, Quad and Six views, the
+actions it can take, who may use it, and the route and model behind its answers.
+
+Lives in: `lib/chatHelper*`, `components/chat/ChatHelper*`, `components/chat/MultiViewHelp.tsx`,
+`app/api/chat/helper/`.
+
+Not in it: the pop-up alerts the helper can switch on and off (`lib/chatToasts.ts`, shared), and
+the schedule it answers webinar questions from (Calendar of Events; it reads that area's public files).
+
+| Public file | What it offers | Who may import it |
+| --- | --- | --- |
+| `components/chat/ChatHelper.tsx` | The helper's panel | Only `PublicChat.tsx` |
+| `components/chat/MultiViewHelp.tsx` | The "?" in the toolbar of the Dual, Quad and Six views | Only `QuadChat.tsx` and `SixChat.tsx` |
+| `lib/chatHelperActions.ts` | The shape of what the chat screen hands the helper for its actions (a type only) | Only `PublicChat.tsx` |
+| `lib/chatHelperAudience.ts` | Who may use the helper; reads two settings, no database | Only the four chat pages (`app/chat/page.tsx`, `dual`, `quad`, `six`) |
+
+Allowed crossings: none.
+
+#### Feature Requests (`features`, 10 files)
+
+The private feature request channel (`/chat/features`): requests, their discussion and approval,
+its notifications, and the queue script the desktop worker reads.
+
+Lives in: `lib/chatFeature*`, `lib/chatReads/features.ts`, `components/chat/Feature*`,
+`app/api/chat/features/`, `app/chat/features/`, `scripts/chat-feature-queue.mjs`.
+
+Not in it: the bell that shows its notifications (`ChatActivityBell.tsx`), the notification sound,
+and the count of which chat features members use (`lib/chatUsage*`, a different job with a
+similar name).
+
+| Public file | What it offers | Who may import it |
+| --- | --- | --- |
+| `lib/chatFeatures.ts` | Is this member in the channel? (`featureAccess`) | Only `lib/chatBootstrap.ts` and `app/api/chat/updates/route.ts` |
+| `lib/chatReads/features.ts` | The read of a member's feature request notifications | Only `app/api/chat/updates/route.ts` |
+| `components/chat/FeatureNotifications.tsx` | The feature request notifications shown in the bell | Only `ChatActivityBell.tsx` |
+| `lib/chatFeatureNotifications.ts` | The shape of a notification and its categories (a type only); no database | Only `lib/notificationSound.ts` and `hooks/useNotificationSound.ts` |
+
+Allowed crossings: none.
+
+#### Desk Strip (`deskstrip`, 5 files)
+
+Desk Strip, the owner's one-row dashboard (`/chat/desk-strip`): its page, its row, the shaping of
+what it shows and the route that reads it.
+
+Lives in: `lib/deskStrip*`, `components/chat/deskStrip/`, `app/api/chat/desk-strip/`,
+`app/chat/desk-strip/`.
+
+Public files: none. Nothing outside imports it. Allowed crossings: none. It reads a lot from other
+areas, always through their public files (Gainers, Calendar of Events, Short Selling News) and,
+for the desk snapshot, through the crossings the Trading Desk's own wall lists.
+
 #### Trading Desk (`desk`, 40 files)
 
 Its own wall and its own lists: `scripts/desk-wall/rules.json`. No file is in both the desk and
@@ -499,7 +552,8 @@ npm run test:area -- gainers --browser   unit tests, then its browser tests too 
 ```
 
 Areas: `gainers`, `club`, `dms`, `tv`, `billing`, `webinar`, `calendar`, `reader`, `tasks`, `search`,
-`whatsnew`, `studio`, `push`, `games`, `ssnews`, `insights`, `runner`, `desk`.
+`whatsnew`, `studio`, `push`, `games`, `ssnews`, `insights`, `runner`, `helper`, `features`,
+`deskstrip`, `desk`.
 
 - **Unit tests** are found, not listed: every `lib/**/__tests__/*.test.ts` file that imports one
   of the area's files. (An area can name extras under `"tests"` in `areas.json`.)
@@ -562,6 +616,11 @@ None. One import was untangled on the way in: the stage notifier took the chat s
 (`aiInsightsOrigin`) from AI Insights' server file; the function moved unchanged to the area's
 public wording file (`lib/chatAiInsightsText.ts`), and the server file passes it on.
 
+### Into the Helper, Feature Requests and Desk Strip (0)
+
+None. Nothing had to move: every import from outside already went to a file that makes a sensible
+front door.
+
 ### Worth a look, though the wall allows it
 
 - Membership and Billing leans on shared chat code that has no wall: the chat sign-in
@@ -601,8 +660,19 @@ public wording file (`lib/chatAiInsightsText.ts`), and the server file passes it
 - `lib/crosswordAccess.ts` (Games) answers "is this a full member, not a public-only account or a
   bot?" for Superstar Shorts and TV as well as the Crossword. A shared, plainly named gate would
   say so.
-- Not walled yet, each small and wallable with a few public files: the Helper, Radio, Clarity,
-  Polls, News, the Feature board, Desk Strip, and the bell, toasts and room-notify choices.
+- Not walled yet, and why:
+  - Radio (8 files, one front door: `components/chat/ChatRadio.tsx`). Ready to wall, but every
+    area must have a browser test (a test checks it) and Radio has none. Write one, then wall it.
+  - Clarity (9 files). The DM screen draws Clarity's tools row itself, with Clarity's own
+    stylesheet (`ClarityReview.module.css`). The row should become a Clarity component first.
+  - Polls (3 files). Two of the three are imported by seven files across the chat and the
+    stage, so a wall would be all front door. The stage's poll route and host panel sit in
+    Studio and Stage.
+  - News (5 files). The Polygon and FMP readers are also used by the Producer's morning run and
+    the gainers row news; they are shared code more than one feature. Decide where they belong
+    first.
+  - The bell, toasts and room-notify choices (10 files). Eight of the ten are read all over the
+    chat (the unread counts, the pop-up alert switches). They are shared plumbing, not an area.
 - `lib/chatGainersFacts.ts`, `lib/chatGainersBorrow.ts` and `lib/chatDirectMessages.ts` are public
   and used very widely. They are shapes and labels with no database code, which is the right kind
   of public file, but a change to any of them touches many areas: treat them as shared.
