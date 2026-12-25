@@ -162,8 +162,8 @@ export async function isLongboardEmail(db: SupabaseClient, email: string) {
   return (data ?? []).length > 0;
 }
 
-/** Make a code row; returns the code to email, or a reason it can't be sent now. */
-export async function createJoinCode(db: SupabaseClient, email: string, now = new Date()): Promise<{ ok: true; code: string } | { ok: false; error: "too_many_codes" | "unavailable" }> {
+/** Make a code row; returns the code to email (and the row's id), or a reason it can't be sent now. */
+export async function createJoinCode(db: SupabaseClient, email: string, now = new Date()): Promise<{ ok: true; code: string; id: string } | { ok: false; error: "too_many_codes" | "unavailable" }> {
   const since = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
   const recent = await db.from("member_login_codes").select("id").eq("email", email).gt("created_at", since);
   if (recent.error) return { ok: false, error: "unavailable" };
@@ -176,7 +176,22 @@ export async function createJoinCode(db: SupabaseClient, email: string, now = ne
     code_hash: joinCodeHash(id, code),
     expires_at: new Date(now.getTime() + CODE_TTL_MS).toISOString(),
   });
-  return error ? { ok: false, error: "unavailable" } : { ok: true, code };
+  return error ? { ok: false, error: "unavailable" } : { ok: true, code, id };
+}
+
+/**
+ * The code's email could not be sent: take the unused row away, so it does not count toward
+ * CODES_PER_HOUR (five failed sends in an email outage would otherwise lock the address out for an
+ * hour after email is back). Only this one row, and only while unused. The per-address limits
+ * (claim_open_door_code_slot) were counted before the send and stay counted, sent or not. Never
+ * throws: if the row cannot be removed it simply counts, as before.
+ */
+export async function forgetUnsentJoinCode(db: SupabaseClient, id: string): Promise<void> {
+  try {
+    await db.from("member_login_codes").delete().eq("id", id).is("consumed_at", null);
+  } catch {
+    // counted, as before
+  }
 }
 
 /** Check a code against the newest live one for this email. Each try counts; a match is used up. */

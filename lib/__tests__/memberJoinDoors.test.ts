@@ -9,7 +9,7 @@ import {
   parseJoinDoor,
   parseJoinStage,
 } from "@/lib/members/doors";
-import { CODE_REQUESTS_IP_PER_HOUR, STATUS_CHECKOUT_IP_PER_HOUR, STATUS_IP_PER_HOUR, VERIFY_IP_PER_HOUR, buildJoinCodeEmail, openDoorIpHash } from "@/lib/members/join";
+import { CODES_PER_HOUR, CODE_REQUESTS_IP_PER_HOUR, STATUS_CHECKOUT_IP_PER_HOUR, STATUS_IP_PER_HOUR, VERIFY_IP_PER_HOUR, buildJoinCodeEmail, openDoorIpHash } from "@/lib/members/join";
 
 // #545: Rockwell Team email-code door, door isolation, stage flag and chooser ordering.
 type CodeRow = { id: string; email: string; code_hash: string; attempts: number; expires_at: string; created_at: string; consumed_at: string | null };
@@ -58,6 +58,7 @@ function memoryJoinDb() {
       let orderDesc = false;
       let patch: Record<string, unknown> | null = null;
       let insertRow: Record<string, unknown> | null = null;
+      let removing = false;
 
       const matchCodes = () => {
         let rows = codes.filter((row) =>
@@ -99,6 +100,10 @@ function memoryJoinDb() {
             return { data: null, error: null };
           }
           const rows = matchCodes();
+          if (removing) {
+            for (const row of rows) codes.splice(codes.indexOf(row), 1);
+            return { data: null, error: null };
+          }
           if (patch) {
             for (const row of rows) Object.assign(row, patch);
           }
@@ -117,6 +122,7 @@ function memoryJoinDb() {
         limit(n: number) { limitN = n; return chain; },
         insert(row: Record<string, unknown>) { insertRow = row; return Promise.resolve(run()); },
         update(values: Record<string, unknown>) { patch = values; return chain; },
+        delete() { removing = true; return chain; },
         maybeSingle() { return Promise.resolve(run()); },
         then<T>(resolve: (v: ReturnType<typeof run>) => T) { return Promise.resolve(run()).then(resolve); },
       };
@@ -565,5 +571,61 @@ describe("Rockwell page and chat login chooser (#545)", () => {
     );
     expect(announcementsHtml).toContain('href="/join/rockwell"');
     expect(announcementsHtml.indexOf("Rockwell Team")).toBeLessThan(announcementsHtml.indexOf("Rob Booker account</strong>"));
+  });
+});
+
+describe("a code whose email could not be sent (email outage)", () => {
+  const down = () => {
+    globalThis.fetch = (async () => new Response("{}", { status: 503 })) as typeof fetch;
+  };
+  const up = () => {
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      outbox.push(JSON.parse(String(init?.body ?? "{}")));
+      return new Response(JSON.stringify({ id: "email-1" }), { status: 200 });
+    }) as typeof fetch;
+  };
+  const ask = (ip: string) => post(joinCodeRoute, "/api/members/join/code", { email: "ruth@example.test", door: "rockwell" }, ip);
+
+  it("does not count toward the email's five an hour, and leaves no code behind", async () => {
+    m.store.people.set("ruth@example.test", { email: "ruth@example.test", name: "Ruth Rockwell", entitlements: ["rockwell"] });
+    down();
+    // More failed sends than the hourly allowance, from different addresses.
+    for (let i = 0; i < CODES_PER_HOUR + 2; i++) {
+      expect(await ask(`203.0.113.${i + 1}`)).toMatchObject({ status: 503, body: { error: "email_unavailable" } });
+      expect(m.store.codes).toHaveLength(0);
+    }
+    up();
+    // Email is back: the member gets a code at once, and the full allowance is still theirs.
+    for (let i = 0; i < CODES_PER_HOUR; i++) expect(await ask(`203.0.113.${i + 20}`)).toMatchObject({ status: 200, body: { sent: true } });
+    expect(m.store.codes).toHaveLength(CODES_PER_HOUR);
+    expect(outbox).toHaveLength(CODES_PER_HOUR);
+    // Sent codes count exactly as before: the next one is refused, whether or not email works.
+    expect(await ask("203.0.113.40")).toMatchObject({ status: 429, body: { error: "too_many_codes" } });
+    down();
+    expect(await ask("203.0.113.41")).toMatchObject({ status: 429, body: { error: "too_many_codes" } });
+    expect(m.store.codes).toHaveLength(CODES_PER_HOUR);
+  });
+
+  it("still counts every ask against the address, sent or not", async () => {
+    m.store.people.set("ruth@example.test", { email: "ruth@example.test", name: "Ruth Rockwell", entitlements: ["rockwell"] });
+    down();
+    const A = "198.51.100.77";
+    for (let i = 0; i < CODE_REQUESTS_IP_PER_HOUR; i++) expect(await ask(A)).toMatchObject({ status: 503, body: { error: "email_unavailable" } });
+    expect(m.store.slots.filter((slot) => slot.door === "join-code")).toHaveLength(CODE_REQUESTS_IP_PER_HOUR);
+    expect(await ask(A)).toMatchObject({ status: 429, body: { error: "too_many_codes" } });
+    up();
+    expect(await ask(A)).toMatchObject({ status: 429, body: { error: "too_many_codes" } });
+    expect(outbox).toHaveLength(0);
+  });
+
+  it("removes only the unsent code: an earlier code that was sent still works and still counts", async () => {
+    m.store.people.set("ruth@example.test", { email: "ruth@example.test", name: "Ruth Rockwell", entitlements: ["rockwell"] });
+    expect(await ask("203.0.113.1")).toMatchObject({ status: 200, body: { sent: true } });
+    const kept = m.store.codes[0].id;
+    down();
+    expect(await ask("203.0.113.2")).toMatchObject({ status: 503, body: { error: "email_unavailable" } });
+    expect(m.store.codes.map((row) => row.id)).toEqual([kept]);
+    const code = outbox[0].text.match(/\b\d{8}\b/)?.[0];
+    expect(await post(joinVerifyRoute, "/api/members/join/verify", { email: "ruth@example.test", door: "rockwell", code }, "203.0.113.3")).toMatchObject({ status: 200 });
   });
 });

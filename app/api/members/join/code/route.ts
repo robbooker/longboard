@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { normalizeEmail } from "@/lib/memberAccess";
 import { JOIN_DOORS, doorLongboardLoginHref, parseJoinDoor, parseJoinStage, parseOpenDoorName } from "@/lib/members/doors";
-import { claimJoinIpSlot, claimOpenDoorCodeSlot, createJoinCode, isLongboardEmail, joinStatus, openDoorIpHash, sendJoinCodeEmail } from "@/lib/members/join";
+import { claimJoinIpSlot, claimOpenDoorCodeSlot, createJoinCode, forgetUnsentJoinCode, isLongboardEmail, joinStatus, openDoorIpHash, sendJoinCodeEmail } from "@/lib/members/join";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -50,6 +50,10 @@ export async function POST(request: NextRequest) {
   }
   const made = await createJoinCode(db, email);
   if (!made.ok) return json({ error: made.error }, made.error === "too_many_codes" ? 429 : 503);
-  if (!(await sendJoinCodeEmail(email, made.code, doorKey))) return json({ error: "email_unavailable" }, 503);
+  if (!(await sendJoinCodeEmail(email, made.code, doorKey))) {
+    // An unsent code does not use up one of the email's five an hour; the address's own limit above still counted this ask.
+    await forgetUnsentJoinCode(db, made.id);
+    return json({ error: "email_unavailable" }, 503);
+  }
   return json({ sent: true });
 }
