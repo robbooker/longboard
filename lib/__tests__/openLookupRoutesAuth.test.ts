@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   fetchResearchBrief: vi.fn(),
   fetchTopGainers: vi.fn(),
   from: vi.fn(),
+  updateSession: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => {
@@ -23,8 +24,12 @@ vi.mock("@/lib/auth", () => {
 });
 vi.mock("@/lib/research-brief", () => ({ fetchResearchBrief: m.fetchResearchBrief }));
 vi.mock("@/lib/gainers/topGainers", () => ({ fetchTopGainers: m.fetchTopGainers }));
+vi.mock("@/lib/supabase/middleware", () => ({ updateSession: m.updateSession }));
 vi.mock("@supabase/supabase-js", () => ({ createClient: () => ({ from: m.from }) }));
 
+import { briefsForAnalysis, MAX_ANALYZE_BRIEFS } from "@/lib/research-format";
+import type { ResearchBrief } from "@/types/research";
+import { middleware, config as middlewareConfig } from "@/middleware";
 import { POST as analyzePOST } from "@/app/api/analyze/route";
 import { GET as researchGET } from "@/app/api/research/route";
 import { GET as gainersGET } from "@/app/api/gainers/route";
@@ -213,5 +218,66 @@ describe("the scheduled daily research run", () => {
     const res = await runDailyGET(new NextRequest("https://app.test/api/research/run-daily"));
     expect(res.status).toBe(401);
     expect(m.fetchTopGainers).not.toHaveBeenCalled();
+  });
+});
+
+function brief(ticker: string, minutesAgo: number): ResearchBrief {
+  return { ticker, market: null, fundamentals: null, news: null, status: "complete", errors: [], researchedAt: new Date(Date.UTC(2026, 0, 5, 15, 0) - minutesAgo * 60_000).toISOString() };
+}
+
+describe("what the research panel sends for analysis", () => {
+  it("sends everything when the member has no more than the limit", () => {
+    const briefs = Array.from({ length: MAX_ANALYZE_BRIEFS }, (_, i) => brief(`T${i}`, i));
+    const picked = briefsForAnalysis(briefs);
+    expect(picked.send).toBe(briefs);
+    expect(picked.leftOut).toBe(0);
+  });
+
+  it("keeps only the most recent ones past the limit, in the order shown, and counts the rest", () => {
+    // Shown oldest first here, so the oldest five are the ones to drop.
+    const briefs = Array.from({ length: 30 }, (_, i) => brief(`T${i}`, 300 - i));
+    const picked = briefsForAnalysis(briefs);
+    expect(picked.send).toHaveLength(MAX_ANALYZE_BRIEFS);
+    expect(picked.leftOut).toBe(5);
+    expect(picked.send.map((b) => b.ticker)).toEqual(briefs.slice(5).map((b) => b.ticker));
+  });
+
+  it("drops the oldest wherever they sit in the list", () => {
+    const briefs = [brief("OLD", 200), brief("NEW", 1), brief("MID", 50)];
+    const picked = briefsForAnalysis(briefs, 2);
+    expect(picked.send.map((b) => b.ticker)).toEqual(["NEW", "MID"]);
+    expect(picked.leftOut).toBe(1);
+  });
+
+  it("what the panel sends for a member with many briefs is accepted by the route", async () => {
+    m.getCurrentUser.mockResolvedValue(MEMBER);
+    fetchMock.mockResolvedValue(jsonResponse({ content: [{ type: "text", text: JSON.stringify({ topPick: "T0", summary: "ok", analyses: [] }) }] }));
+    const briefs = Array.from({ length: 60 }, (_, i) => brief(`T${i}`, i));
+    const res = await analyzePOST(analyzeRequest({ briefs: briefsForAnalysis(briefs).send }));
+    expect(res.status).toBe(200);
+  });
+});
+
+describe("/surf needs sign-in like /workspace", () => {
+  function matches(pathname: string): boolean {
+    return middlewareConfig.matcher.some((entry) => {
+      if (typeof entry !== "string") return false;
+      const base = entry.replace(/\/:path\*$/, "");
+      return entry.endsWith("/:path*") ? pathname.startsWith(`${base}/`) : pathname === entry;
+    });
+  }
+
+  it("the sign-in check covers /surf and still covers /workspace", () => {
+    expect(matches("/surf")).toBe(true);
+    expect(matches("/surf/anything")).toBe(true);
+    expect(matches("/workspace")).toBe(true);
+    expect(matches("/surfing")).toBe(false);
+  });
+
+  it("a signed-out visitor to /surf is sent to the sign-in page", async () => {
+    m.updateSession.mockResolvedValue({ user: null, hasProfile: false, supabaseResponse: null });
+    const res = await middleware(new NextRequest("https://app.test/surf"));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("https://app.test/login");
   });
 });

@@ -54,6 +54,8 @@ export const config = {
     "/tradezero/:path*",
     "/workspace",
     "/workspace/:path*",
+    "/surf",
+    "/surf/:path*",
     "/settings",
     "/settings/:path*",
     "/codex",

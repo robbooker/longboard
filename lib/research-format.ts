@@ -33,3 +33,25 @@ export function briefToSummary(b: ResearchBrief): string {
 
   return lines.join("\n");
 }
+
+/** The most briefs one analysis takes. The panel trims to this before sending and
+ *  /api/analyze refuses anything larger, so the two always agree. */
+export const MAX_ANALYZE_BRIEFS = 25;
+
+/** Picks the briefs to send for analysis: the most recently researched ones, up to
+ *  the limit, kept in the order the panel shows them. `leftOut` is how many older
+ *  briefs were not sent, so the panel can say so. */
+export function briefsForAnalysis(briefs: ResearchBrief[], limit: number = MAX_ANALYZE_BRIEFS): { send: ResearchBrief[]; leftOut: number } {
+  if (briefs.length <= limit) return { send: briefs, leftOut: 0 };
+  const time = (b: ResearchBrief) => {
+    const ms = Date.parse(b.researchedAt);
+    return Number.isNaN(ms) ? 0 : ms;
+  };
+  const newest = briefs
+    .map((brief, index) => ({ brief, index }))
+    .sort((a, b) => time(b.brief) - time(a.brief) || a.index - b.index)
+    .slice(0, limit)
+    .sort((a, b) => a.index - b.index)
+    .map((entry) => entry.brief);
+  return { send: newest, leftOut: briefs.length - newest.length };
+}

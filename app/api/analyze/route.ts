@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { ResearchBrief, StockAnalysis, AnalysisResult } from "@/types/research";
-import { briefToSummary } from "@/lib/research-format";
+import { briefToSummary, MAX_ANALYZE_BRIEFS } from "@/lib/research-format";
 import { requireUser } from "@/lib/auth";
 
-// The page sends at most the 10 gainers it shows; anything far past that is not the page.
-const MAX_BRIEFS = 25;
+// Backstop only. The research panel keeps every brief from the last 4 hours but sends
+// just the most recent MAX_ANALYZE_BRIEFS (briefsForAnalysis), so a member never reaches this.
+const MAX_BRIEFS = MAX_ANALYZE_BRIEFS;
 const MAX_PROMPT_CHARS = 60_000;
 
 export async function POST(request: NextRequest) {
