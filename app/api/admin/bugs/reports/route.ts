@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await query;
   if (error) {
-    return NextResponse.json({ error: "load_failed", message: error.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("admin/bugs/reports", "load_failed", error), { status: 500 });
   }
 
   return NextResponse.json({ reports: data ?? [] });

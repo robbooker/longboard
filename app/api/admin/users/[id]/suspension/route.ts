@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { isOwnerProtectedFrom, OWNER_PROTECTED_MESSAGE } from "@/lib/chatOwner";
 import { forgetChatUser } from "@/lib/chatSessionCache";
 import { removeStageViewerAfterResponse } from "@/lib/chatStageRemove";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -60,7 +61,7 @@ export async function POST(
   });
 
   if (error) {
-    return NextResponse.json({ error: "suspension_update_failed", message: error.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("admin/users/[id]/suspension", "suspension_update_failed", error), { status: 500 });
   }
 
   // #489/#557: drop this person's cached chat sign-in on this instance (others expire within 5 min).

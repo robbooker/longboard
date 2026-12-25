@@ -16,6 +16,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { requireAdmin } from "@/lib/auth";
+import { plainErrorBody } from "@/lib/plainError";
 
 // SupabaseClient<any> sidesteps the typed-table-lookup problem when
 // the table name comes in as a string — without the cast, .insert()
@@ -87,7 +88,7 @@ export function makeBoardroomPost(table: string, allowedFields: readonly string[
       .single();
 
     if (error) {
-      return NextResponse.json({ error: "insert_failed", message: error.message }, { status: 500 });
+      return NextResponse.json(plainErrorBody(`admin/boardroom/${table}`, "insert_failed", error), { status: 500 });
     }
     return NextResponse.json(data);
   };
@@ -129,7 +130,7 @@ export function makeBoardroomRowOps(table: string, allowedFields: readonly strin
         .single();
 
       if (error) {
-        return NextResponse.json({ error: "update_failed", message: error.message }, { status: 500 });
+        return NextResponse.json(plainErrorBody(`admin/boardroom/${table}`, "update_failed", error), { status: 500 });
       }
       if (!data) {
         return NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -156,7 +157,7 @@ export function makeBoardroomRowOps(table: string, allowedFields: readonly strin
         .eq("id", id);
 
       if (error) {
-        return NextResponse.json({ error: "delete_failed", message: error.message }, { status: 500 });
+        return NextResponse.json(plainErrorBody(`admin/boardroom/${table}`, "delete_failed", error), { status: 500 });
       }
       return NextResponse.json({ id, removed: true });
     },

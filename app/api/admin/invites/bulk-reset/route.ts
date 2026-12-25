@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "@/lib/auth";
 import { createInviteLink } from "@/lib/invites";
+import { plainErrorOnly } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -96,7 +97,7 @@ export async function POST(req: NextRequest) {
         .single();
 
       results.push(error
-        ? { email, ok: false, error: error.message }
+        ? { email, ok: false, error: plainErrorOnly("admin/invites/bulk-reset", "invite_write_failed", error).error }
         : { email, ok: true, invite: invite as InviteRow, invite_link: inviteLink.url, reset: true });
       continue;
     }
@@ -113,7 +114,7 @@ export async function POST(req: NextRequest) {
       .single();
 
     results.push(error
-      ? { email, ok: false, error: error.message }
+      ? { email, ok: false, error: plainErrorOnly("admin/invites/bulk-reset", "invite_write_failed", error).error }
       : { email, ok: true, invite: invite as InviteRow, invite_link: inviteLink.url, reset: false });
   }
 

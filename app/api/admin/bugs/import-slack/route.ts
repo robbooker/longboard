@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { importSlackBugReports, isSlackBugImportConfigured } from "@/lib/bugs/slackImport";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,9 +21,6 @@ export async function POST(req: NextRequest) {
     const result = await importSlackBugReports();
     return NextResponse.json({ result }, { status: result.ok ? 200 : 207 });
   } catch (error) {
-    return NextResponse.json({
-      error: "import_failed",
-      message: error instanceof Error ? error.message : "Slack bug import failed.",
-    }, { status: 500 });
+    return NextResponse.json(plainErrorBody("admin/bugs/import-slack", "import_failed", error), { status: 500 });
   }
 }

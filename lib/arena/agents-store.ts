@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
+import { plainErrorBody } from "@/lib/plainError";
 import type {
   AgentAdminRecord,
   AgentIdentity,
@@ -302,7 +303,7 @@ export async function createArenaAgent(
 
   if (agentErr) {
     if (agentErr.code === "23505") return { ok: false, error: "slug_exists" };
-    return { ok: false, error: agentErr.message };
+    return { ok: false, error: plainErrorBody("arena/agents-store", "save_failed", agentErr).error };
   }
 
   const { error: settingsErr } = await supabase.from("arena_agent_settings").insert({
@@ -313,7 +314,7 @@ export async function createArenaAgent(
     updated_by: userId,
   });
 
-  if (settingsErr) return { ok: false, error: settingsErr.message };
+  if (settingsErr) return { ok: false, error: plainErrorBody("arena/agents-store", "save_failed", settingsErr).error };
 
   const record = await getArenaAdminAgent(input.slug);
   if (!record) return { ok: false, error: "reload_failed" };
@@ -352,7 +353,7 @@ export async function updateArenaAgentIdentity(
     .update(updates)
     .eq("slug", slug);
 
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: plainErrorBody("arena/agents-store", "save_failed", error).error };
 
   await supabase
     .from("arena_agent_settings")
@@ -381,7 +382,7 @@ export async function archiveArenaAgent(
     })
     .eq("slug", slug);
 
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: plainErrorBody("arena/agents-store", "save_failed", error).error };
   void userId;
   return { ok: true };
 }
@@ -411,7 +412,7 @@ export async function saveArenaAgentDraft(
     { onConflict: "agent_id" },
   );
 
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: plainErrorBody("arena/agents-store", "save_failed", error).error };
 
   const updated = await getArenaAdminAgent(slug);
   if (!updated) return { ok: false, error: "reload_failed" };
@@ -459,7 +460,7 @@ export async function publishArenaAgentConfig(
     published_by: userId,
   });
 
-  if (histErr) return { ok: false, error: histErr.message };
+  if (histErr) return { ok: false, error: plainErrorBody("arena/agents-store", "save_failed", histErr).error };
 
   const { error: settingsErr } = await supabase.from("arena_agent_settings").upsert(
     {
@@ -479,7 +480,7 @@ export async function publishArenaAgentConfig(
     { onConflict: "agent_id" },
   );
 
-  if (settingsErr) return { ok: false, error: settingsErr.message };
+  if (settingsErr) return { ok: false, error: plainErrorBody("arena/agents-store", "save_failed", settingsErr).error };
 
   const updated = await getArenaAdminAgent(slug);
   if (!updated) return { ok: false, error: "reload_failed" };
@@ -560,7 +561,7 @@ export async function revertArenaAgentDraft(
     { onConflict: "agent_id" },
   );
 
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: plainErrorBody("arena/agents-store", "save_failed", error).error };
 
   const updated = await getArenaAdminAgent(slug);
   if (!updated) return { ok: false, error: "reload_failed" };

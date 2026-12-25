@@ -69,3 +69,54 @@ describe("member routes do not send raw error text", () => {
     });
   }
 });
+
+// The admin routes (and the invite claim) that used to send the database's or an outside service's
+// own error text back. Same rule as the member routes above.
+const ADMIN_ROUTES = [
+  "app/api/admin/audit/route.ts",
+  "app/api/admin/arena/providers/route.ts",
+  "app/api/admin/boardroom/stats/route.ts",
+  "app/api/admin/boardroom/welcome/route.ts",
+  "app/api/admin/bugs/import-slack/route.ts",
+  "app/api/admin/bugs/reports/route.ts",
+  "app/api/admin/bugs/reports/[id]/route.ts",
+  "app/api/admin/invites/route.ts",
+  "app/api/admin/invites/[id]/reset/route.ts",
+  "app/api/admin/invites/[id]/revoke/route.ts",
+  "app/api/admin/invites/accept/route.ts",
+  "app/api/admin/invites/bulk-reset/route.ts",
+  "app/api/admin/invites/current/route.ts",
+  "app/api/admin/morning-email/archive/route.ts",
+  "app/api/admin/morning-email/archive/[id]/route.ts",
+  "app/api/admin/morning-email/generate/route.ts",
+  "app/api/admin/morning-email/research/route.ts",
+  "app/api/admin/morning-email/scan/route.ts",
+  "app/api/admin/signup-requests/route.ts",
+  "app/api/admin/signup-requests/[id]/route.ts",
+  "app/api/admin/users/route.ts",
+  "app/api/admin/users/[id]/route.ts",
+  "app/api/admin/users/[id]/role/route.ts",
+  "app/api/admin/users/[id]/suspension/route.ts",
+  "app/api/codex/tasks/route.ts",
+  "app/api/codex/tasks/[id]/route.ts",
+  "app/api/command2/rvol-diagnostics/route.ts",
+  "app/api/invites/claim/route.ts",
+  "lib/admin/boardroomCrud.ts",
+  "lib/arena/agents-store.ts",
+];
+
+describe("admin routes do not send raw error text", () => {
+  for (const file of ADMIN_ROUTES) {
+    it(file, () => {
+      const source = readFileSync(file, "utf8");
+      expect(source).toMatch(/plainError(Body|Only)\(/);
+      expect(source).not.toMatch(/\b(\w*[eE]rr(or)?|e\d?)\.message\b/);
+      expect(source).not.toMatch(/\$\{msg\d?\}|message: msg\b|error: msg\b/);
+    });
+  }
+
+  it("the voice sample keeps the real reason in the log only", () => {
+    const voice = readFileSync("lib/arena/generate-voice-sample.ts", "utf8");
+    expect(voice).not.toMatch(/error: `[^`]*\$\{err/);
+  });
+});

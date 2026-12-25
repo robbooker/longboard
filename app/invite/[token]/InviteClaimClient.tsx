@@ -140,6 +140,7 @@ function messageForError(code?: string, message?: string) {
     return "This invite is not available. Ask an admin to reset it and send you a fresh link.";
   }
   if (code === "password_too_short") return "Password must be at least 8 characters.";
+  if (code === "password_too_long") return "Password must be 72 characters or fewer.";
   return message ?? "Something went wrong. Please try again.";
 }
 

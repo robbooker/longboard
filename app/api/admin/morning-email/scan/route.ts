@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { scanMorningMovers } from "@/lib/morning-email/polygon";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,9 +21,8 @@ export async function POST(req: NextRequest) {
     const result = await scanMorningMovers({ forceTickers: body.forceTickers });
     return NextResponse.json(result);
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "unknown";
     return NextResponse.json(
-      { stocks: [], qa: [{ level: "error", message: msg }], live: false },
+      { stocks: [], qa: [{ level: "error", message: plainErrorBody("admin/morning-email/scan", "scan_failed", e).message }], live: false },
       { status: 500 },
     );
   }

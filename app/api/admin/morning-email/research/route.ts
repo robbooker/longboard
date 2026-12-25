@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { enrichStocks } from "@/lib/morning-email/research";
 import { researchStockWithClaude } from "@/lib/morning-email/claude-research";
+import { plainErrorBody } from "@/lib/plainError";
 import type { MorningEmailStock, QaMessage } from "@/lib/morning-email/types";
 
 export const runtime = "nodejs";
@@ -39,9 +40,8 @@ export async function POST(req: NextRequest) {
       result.qa.unshift({ level: "ok", message: "RESEARCH_ENGINE=legacy — using OpenAI synthesis path." });
       return NextResponse.json(result);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "unknown";
       return NextResponse.json(
-        { stocks, qa: [{ level: "error", message: `Research failed: ${msg}` }] },
+        { stocks, qa: [{ level: "error", message: `Research failed. ${plainErrorBody("admin/morning-email/research", "legacy_research_failed", e).message}` }] },
         { status: 500 },
       );
     }
@@ -56,16 +56,14 @@ export async function POST(req: NextRequest) {
     for (const o of outcomes) qa.push(...o.qa);
     return NextResponse.json({ stocks: enriched, qa });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "unknown";
-    console.error(`[morning-email/research] Claude path threw wholesale: ${msg} — falling back to legacy`);
+    plainErrorBody("admin/morning-email/research", "claude_research_failed", e);
     try {
       const result = await enrichStocks(stocks);
-      result.qa.unshift({ level: "warning", message: `Claude research path threw (${msg}); fell back to legacy pipeline.` });
+      result.qa.unshift({ level: "warning", message: "Claude research path failed (the reason is in the server log); fell back to legacy pipeline." });
       return NextResponse.json(result);
     } catch (e2) {
-      const msg2 = e2 instanceof Error ? e2.message : "unknown";
       return NextResponse.json(
-        { stocks, qa: [{ level: "error", message: `Both research paths failed: ${msg2}` }] },
+        { stocks, qa: [{ level: "error", message: `Both research paths failed. ${plainErrorBody("admin/morning-email/research", "legacy_research_failed", e2).message}` }] },
         { status: 500 },
       );
     }

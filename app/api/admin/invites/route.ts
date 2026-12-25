@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "@/lib/auth";
 import { createInviteLink } from "@/lib/invites";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,7 +44,7 @@ export async function GET(req: NextRequest) {
     .order("created_at", { ascending: false });
 
   if (error) {
-    return NextResponse.json({ error: "fetch_failed", message: error.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("admin/invites", "fetch_failed", error), { status: 500 });
   }
 
   return NextResponse.json({ invites: (data ?? []) as InviteRow[] });
@@ -106,7 +107,7 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (updateErr) {
-      return NextResponse.json({ error: "invite_reset_failed", message: updateErr.message }, { status: 500 });
+      return NextResponse.json(plainErrorBody("admin/invites", "invite_reset_failed", updateErr), { status: 500 });
     }
 
     return NextResponse.json({ ...(updated as InviteRow), resent: true, invite_link: inviteLink.url } satisfies InviteLinkResponse);
@@ -126,7 +127,7 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (insertErr) {
-    return NextResponse.json({ error: "record_failed", message: insertErr.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("admin/invites", "record_failed", insertErr), { status: 500 });
   }
 
   return NextResponse.json({ ...(inserted as InviteRow), invite_link: inviteLink.url } satisfies InviteLinkResponse);
