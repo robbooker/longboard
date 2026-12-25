@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,7 +43,7 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (error) {
-    return NextResponse.json({ error: "insert_failed", message: error.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("boardroom/tasks", "insert_failed", error), { status: 500 });
   }
   return NextResponse.json(data);
 }

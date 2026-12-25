@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireUser } from "@/lib/auth";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,7 +50,7 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await query;
   if (error) {
-    return NextResponse.json({ error: "fetch_failed", message: error.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("essays", "fetch_failed", error), { status: 500 });
   }
 
   return NextResponse.json({ essays: (data ?? []) as EssayListRow[] });

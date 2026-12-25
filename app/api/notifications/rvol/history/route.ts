@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireUser } from "@/lib/auth";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -62,7 +63,7 @@ export async function GET(req: NextRequest) {
       .limit(limit);
 
     if (error) {
-      return NextResponse.json({ error: "history_query_failed", message: error.message }, { status: 500 });
+      return NextResponse.json(plainErrorBody("rvol/history", "history_query_failed", error), { status: 500 });
     }
 
     const alerts = ((data ?? []) as RvolDispatchRow[]).map((row) => ({
@@ -85,7 +86,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ alerts, limit });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "rvol_history_failed" },
+      plainErrorBody("rvol/history", "rvol_history_failed", error),
       { status: 500 },
     );
   }

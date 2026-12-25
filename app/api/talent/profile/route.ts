@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { talentCategoryIds, type TalentCategoryId } from "@/lib/talent/categories";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -71,7 +72,7 @@ export async function POST(req: NextRequest) {
     .like("tag", `${COHORT_TAG_PREFIX}%`);
 
   if (tagErr) {
-    return NextResponse.json({ error: "cohort_lookup_failed", message: tagErr.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("talent/profile", "cohort_lookup_failed", tagErr), { status: 500 });
   }
 
   const cohort = (tagRows ?? [])
@@ -102,7 +103,7 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (error) {
-    return NextResponse.json({ error: "upsert_failed", message: error.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("talent/profile", "upsert_failed", error), { status: 500 });
   }
 
   return NextResponse.json({

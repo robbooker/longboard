@@ -8,6 +8,7 @@ import {
   type Broker,
 } from "@/lib/brokerKeys";
 import { brokerUrlKindFor, checkBrokerUrl } from "@/lib/brokerUrl";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,8 +24,7 @@ export async function GET(req: NextRequest) {
     const data = await getUserBrokerKeys(auth.user.id);
     return NextResponse.json(data);
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "unknown";
-    return NextResponse.json({ error: "fetch_failed", message: msg }, { status: 500 });
+    return NextResponse.json(plainErrorBody("settings/keys", "fetch_failed", e), { status: 500 });
   }
 }
 
@@ -78,8 +78,7 @@ export async function POST(req: NextRequest) {
     const data = await getUserBrokerKeys(auth.user.id);
     return NextResponse.json(data);
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "unknown";
-    return NextResponse.json({ error: "save_failed", message: msg }, { status: 500 });
+    return NextResponse.json(plainErrorBody("settings/keys", "save_failed", e), { status: 500 });
   }
 }
 
@@ -109,7 +108,6 @@ export async function DELETE(req: NextRequest) {
     const data = await getUserBrokerKeys(auth.user.id);
     return NextResponse.json(data);
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "unknown";
-    return NextResponse.json({ error: "delete_failed", message: msg }, { status: 500 });
+    return NextResponse.json(plainErrorBody("settings/keys", "delete_failed", e), { status: 500 });
   }
 }
