@@ -52,6 +52,10 @@ export async function POST(req: NextRequest) {
   if (password.length < 8) {
     return NextResponse.json({ error: "password_too_short" }, { status: 400 });
   }
+  // The sign-in service refuses a password over 72 bytes; say so plainly instead of failing later.
+  if (Buffer.byteLength(password, "utf8") > 72) {
+    return NextResponse.json({ error: "password_too_long" }, { status: 400 });
+  }
 
   const admin = adminClient();
   const tokenHash = hashInviteToken(token);

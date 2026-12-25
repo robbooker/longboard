@@ -91,6 +91,12 @@ describe("claiming an invite", () => {
   const claim = () => CLAIM(req("/api/invites/claim", "POST", { token: "t".repeat(40), password: "long-enough-password" }));
   const pendingInvite = () => mock.result.mockReturnValueOnce({ data: { id: "i1", email: "new@example.test", accepted_at: null, revoked_at: null, status: "pending" }, error: null }).mockReturnValueOnce({ data: [], error: null });
 
+  it("a password too long for the sign-in service is refused up front with its own reason", async () => {
+    const res = await CLAIM(req("/api/invites/claim", "POST", { token: "t".repeat(40), password: "p".repeat(73) }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "password_too_long" });
+  });
+
   it("a database failure is answered in plain words", async () => {
     const res = await claim();
     expect(res.status).toBe(500);
