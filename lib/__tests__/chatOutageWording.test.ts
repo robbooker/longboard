@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chatAccessNotice, CHAT_NO_ACCESS_BODY, CHAT_TROUBLE_BODY } from "@/lib/chatAccessNotice";
 import { SEND_WAIT_NO_ANSWER, SEND_WAIT_OFFLINE, sendWaitText } from "@/lib/chatSendWaitText";
 import { CHAT_TROUBLE_AFTER_MS, CHAT_TROUBLE_MAX_GAP_MS, CHAT_TROUBLE_MIN_FAILURES, CHAT_TROUBLE_NOTICE, createChatServiceTrouble } from "@/lib/chatServiceTrouble";
-import { apiErrorText } from "@/lib/apiErrorText";
 import { ChatUpdateCoordinator } from "@/lib/chatUpdateCoordinator";
 
 const MEMBER_WORDS = [CHAT_TROUBLE_BODY, CHAT_NO_ACCESS_BODY, SEND_WAIT_NO_ANSWER, SEND_WAIT_OFFLINE, CHAT_TROUBLE_NOTICE, chatAccessNotice(503).title, chatAccessNotice(503, "reader").title];
@@ -257,20 +256,5 @@ describe("background reads report how they went", () => {
     await vi.advanceTimersByTimeAsync(25);
     expect(await pending).toBe("cancelled");
     expect(batch).not.toHaveBeenCalled();
-  });
-});
-
-describe("the old order pages show words, not a code, when sign-in could not be checked", () => {
-  it("shows the plain sentence for that one answer and the error as before for every other", () => {
-    const message = "Sign-in is having trouble. This is a problem on our side. Your account is fine. Please try again in a few minutes.";
-    expect(apiErrorText({ error: "sign_in_unavailable", message })).toBe(message);
-    expect(apiErrorText({ error: "sign_in_unavailable" })).toBe("sign_in_unavailable");
-    expect(apiErrorText({ error: "Order rejected", message: "other words" })).toBe("Order rejected");
-    expect(new Error(apiErrorText({ error: "unauthorized" })).message).toBe(new Error("unauthorized").message);
-    for (const page of ["app/alpaca/page.tsx", "app/tradezero/page.tsx"]) {
-      const source = readFileSync(page, "utf8");
-      expect(source, page).not.toMatch(/throw new Error\((acctData|data)\.error\)/);
-      expect(source, page).toContain("throw new Error(apiErrorText(");
-    }
   });
 });

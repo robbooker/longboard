@@ -143,26 +143,16 @@ describe("using a saved address", () => {
     expect(init.headers).toEqual({ "x-api-key": "pk", "Content-Type": "application/json" });
   });
 
-  it("answers a saved placeholder with a plain message on every TradeZero page, not a crash", async () => {
+  it("answers a saved placeholder with a plain message on the TradeZero account route, not a crash", async () => {
     mock.user.mockResolvedValue({ ok: true, user: { id: "00000000-0000-4000-8000-000000000001", email: "member@example.test", role: "user" } });
     const creds = { proxyUrl: "[project].supabase.co/functions/v1/tradezero-proxy", proxyApiKey: "pk", accountId: "A1" };
     mock.tzCreds.mockResolvedValue({ ok: true, creds });
     mock.alpacaCreds.mockResolvedValue({ ok: false, missing: ["api_key"] });
     await expect(tzProxyFetch("/accounts", creds)).rejects.toThrow(BROKER_URL_MESSAGES.tradezero);
     const get = (path: string) => new NextRequest(`https://longboard.example.test${path}`);
-    const pages: [string, (req: NextRequest) => Promise<Response>][] = [
-      ["/api/tradezero", (await import("@/app/api/tradezero/route")).GET],
-      ["/api/tradezero/account", (await import("@/app/api/tradezero/account/route")).GET],
-      ["/api/tradezero/accounts", (await import("@/app/api/tradezero/accounts/route")).GET],
-      ["/api/tradezero/positions", (await import("@/app/api/tradezero/positions/route")).GET],
-      ["/api/tradezero/routes", (await import("@/app/api/tradezero/routes/route")).GET],
-      ["/api/tradezero/orders", (await import("@/app/api/tradezero/orders/route")).GET],
-    ];
-    for (const [path, handler] of pages) {
-      const res = await handler(get(path));
-      expect(res.status, path).toBe(500);
-      expect(await res.json(), path).toEqual({ error: BROKER_URL_MESSAGES.tradezero });
-    }
+    const res = await (await import("@/app/api/tradezero/route")).GET(get("/api/tradezero"));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: BROKER_URL_MESSAGES.tradezero });
     const status = await (await import("@/app/api/settings/status/route")).GET(get("/api/settings/status"));
     expect(status.status).toBe(200);
     expect((await status.json()).tradezero_live).toEqual({ status: "error", accountId: "A1", errorMessage: BROKER_URL_MESSAGES.tradezero });

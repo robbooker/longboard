@@ -7,13 +7,10 @@ import UserMenu from "@/components/UserMenu";
 import { clearChatDeviceStore } from "@/lib/chatDeviceStore";
 
 const font = "var(--font-labels)";
-const TZ_GOLD = "#d4af37";
 
 const authedLinks = [
   { href: "/command/find", label: "Command" },
   { href: "/workspace", label: "Workspace" },
-  { href: "/alpaca", label: "Alpaca (Paper)" },
-  { href: "/tradezero", label: "TradeZero (Live)" },
 ] as const;
 
 // Public links — always visible, logged in or not.
@@ -124,21 +121,9 @@ export default function DashboardNav() {
       <div style={{ display: "flex", gap: 6 }}>
         {links.map(({ href, label }) => {
           const active = pathname.startsWith(href);
-          const isTZ = href === "/tradezero";
-
-          let color = "var(--text-secondary)";
-          let borderColor = "transparent";
-          let background = "transparent";
-
-          if (active && isTZ) {
-            color = TZ_GOLD;
-            borderColor = "var(--danger-40)";
-            background = "var(--danger-15)";
-          } else if (active) {
-            color = "var(--accent)";
-            borderColor = "var(--accent-20)";
-            background = "var(--accent-10)";
-          }
+          const color = active ? "var(--accent)" : "var(--text-secondary)";
+          const borderColor = active ? "var(--accent-20)" : "transparent";
+          const background = active ? "var(--accent-10)" : "transparent";
 
           return (
             <a key={href} href={href} style={{
