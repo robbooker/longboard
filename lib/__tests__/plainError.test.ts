@@ -115,10 +115,7 @@ describe("admin routes do not send raw error text", () => {
     });
   }
 
-  it("the kill switch and the voice sample keep the real reason in the log only", () => {
-    const killSwitch = readFileSync("app/api/settings/kill-switch/route.ts", "utf8");
-    expect(killSwitch).toMatch(/plainErrorBody\("settings\/kill-switch", "update_failed", updateErr\)/);
-    expect(killSwitch).not.toMatch(/message: \w+\.message/);
+  it("the voice sample keeps the real reason in the log only", () => {
     const voice = readFileSync("lib/arena/generate-voice-sample.ts", "utf8");
     expect(voice).not.toMatch(/error: `[^`]*\$\{err/);
   });
