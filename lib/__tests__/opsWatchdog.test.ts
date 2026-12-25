@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { isUsMarketEarlyClose, isUsMarketHoliday, usMarketCalendarCovers } from "@/lib/marketCalendar";
 import { isUnmatchedOutcome } from "@/lib/members/unmatchedPurchases";
-import { CRON_REMIND_MS, GAINERS_QUIET_MINUTES, GAINERS_REMIND_MS, STRIPE_LOOKBACK_MS, WATCHED_JOBS, centralEastern, cronReading, decide, gainersCheckDue, gainersReading, stripeDecision, stripeSince, watchdogMessage, type AlertRow, type Reading } from "@/lib/opsWatchdog";
+import { CALENDAR_WARN_DAYS, CRON_REMIND_MS, GAINERS_QUIET_MINUTES, GAINERS_REMIND_MS, STRIPE_LOOKBACK_MS, WATCHED_JOBS, calendarReading, centralEastern, cronReading, decide, gainersCheckDue, gainersReading, stripeDecision, stripeSince, watchdogMessage, type AlertRow, type Reading } from "@/lib/opsWatchdog";
 
 const at = (iso: string) => new Date(iso);
 const MIN = 60_000;
@@ -123,6 +123,48 @@ describe("a scheduled job's reading", () => {
     const row = { job: "ai-insights", last_run_at: "2026-12-25T01:30:20Z", last_status: "ok", last_ok_at: "2026-12-25T01:30:20Z" };
     expect(cronReading(insights, row, at("2026-12-29T01:25:00Z")).status).toBe("ok");
     expect(cronReading(insights, row, at("2026-12-29T06:00:00Z")).status).toBe("bad");
+  });
+});
+
+describe("a job with a retry", () => {
+  const insights = WATCHED_JOBS.find((watched) => watched.job === "ai-insights")!;
+  const failedAt = (iso: string) => ({ job: "ai-insights", last_run_at: iso, last_status: "failed", last_ok_at: null });
+  it("waits for the retry before calling the first failure a problem", () => {
+    const first = failedAt("2026-12-24T01:30:40Z"); // 8:30 PM New York, winter
+    expect(cronReading(insights, first, at("2026-12-24T01:35:00Z")).status).toBe("unknown");
+    expect(cronReading(insights, first, at("2026-12-24T02:44:00Z")).status).toBe("unknown"); // 74 minutes
+    expect(cronReading(insights, first, at("2026-12-24T02:46:00Z")).status).toBe("bad"); // 76 minutes: the retry never came
+    const summer = failedAt("2026-07-02T00:30:40Z"); // 8:30 PM New York, summer
+    expect(cronReading(insights, summer, at("2026-07-02T01:00:00Z")).status).toBe("unknown");
+    expect(cronReading(insights, summer, at("2026-07-02T01:50:00Z")).status).toBe("bad");
+  });
+  it("reports a failed retry at once, and only this job waits", () => {
+    expect(cronReading(insights, failedAt("2026-12-24T02:31:00Z"), at("2026-12-24T02:35:00Z")).status).toBe("bad"); // 9:31 PM New York
+    expect(cronReading(insights, failedAt("2026-07-02T01:31:00Z"), at("2026-07-02T01:35:00Z")).status).toBe("bad");
+    const summary = WATCHED_JOBS.find((watched) => watched.job === "chat-summary")!;
+    expect(cronReading(summary, { job: "chat-summary", last_run_at: "2026-12-24T01:30:40Z", last_status: "failed", last_ok_at: null }, at("2026-12-24T01:35:00Z")).status).toBe("bad");
+  });
+});
+
+describe("the market calendar's end", () => {
+  it("is fine with 45 days or more left, and a problem with fewer", () => {
+    expect(CALENDAR_WARN_DAYS).toBe(45);
+    expect(calendarReading(at("2026-12-25T17:00:00Z")).status).toBe("ok");
+    expect(calendarReading(at("2027-11-16T17:00:00Z")).status).toBe("ok"); // 45 days
+    const soon = calendarReading(at("2027-11-17T17:00:00Z")); // 44 days
+    expect(soon).toMatchObject({ signal: "calendar-ending", status: "bad", episode: "2027-12-31", remindEveryMs: Number.POSITIVE_INFINITY });
+    if (soon.status === "bad") expect(soon.started).toBe("The market holiday calendar runs out on Dec 31, 2027, which is 44 days away. After that the Gainers alarm stays quiet, because it cannot tell a market holiday from a trading day. Please ask for next year's market holidays to be added.");
+    const texts = [calendarReading(at("2027-12-30T17:00:00Z")), calendarReading(at("2027-12-31T17:00:00Z")), calendarReading(at("2028-02-01T17:00:00Z"))].map((reading) => (reading.status === "bad" ? reading.started : ""));
+    expect(texts[0]).toContain("which is 1 day away.");
+    expect(texts[1]).toContain("which is today.");
+    expect(texts[2]).toContain("which has passed.");
+  });
+  it("is said once, never reminded, and says when the calendar has been extended", () => {
+    const start = decide(null, calendarReading(at("2027-11-17T17:00:00Z")), at("2027-11-17T17:00:00Z"))!;
+    expect(start.next).toMatchObject({ status: "bad", posts: 1 });
+    for (const when of ["2027-11-17T17:05:00Z", "2027-12-20T17:00:00Z", "2028-06-01T17:00:00Z", "2030-01-01T17:00:00Z"]) expect(decide(start.next, calendarReading(at(when)), at(when)), when).toBeNull();
+    const extended = calendarReading(at("2027-12-01T17:00:00Z"), "2028-12-31");
+    expect(decide(start.next, extended, at("2027-12-01T17:00:00Z"))?.text).toBe("The market holiday calendar has been extended. It now runs through Dec 31, 2028.");
   });
 });
 

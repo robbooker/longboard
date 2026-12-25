@@ -5,7 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { uuidFrom } from "@/lib/chatLongboardBot";
 import { listUnmatchedPurchases } from "@/lib/members/unmatchedPurchases";
-import { GAINERS_SIGNAL, STRIPE_SIGNAL, WATCHED_JOBS, cronReading, decide, gainersCheckDue, gainersReading, stripeDecision, stripeSince, watchdogMessage, type AlertRow, type CronRunRow, type Decision } from "@/lib/opsWatchdog";
+import { CALENDAR_SIGNAL, GAINERS_SIGNAL, STRIPE_SIGNAL, WATCHED_JOBS, calendarReading, cronReading, decide, gainersCheckDue, gainersReading, stripeDecision, stripeSince, watchdogMessage, type AlertRow, type CronRunRow, type Decision } from "@/lib/opsWatchdog";
 
 export type WatchdogPost = (body: string, clientId: string) => Promise<{ status: "posted" | "duplicate" | "failed" }>;
 export type WatchdogResult =
@@ -28,13 +28,18 @@ export async function runWatchdog(input: { db: SupabaseClient; now?: Date; post:
 
   // Gainers: only looked at when silence can be judged, or to notice that a problem has cleared.
   if (gainersCheckDue(now) || state.get(GAINERS_SIGNAL)?.status === "bad") {
-    const latest = await db.from("longboard_chat_messages").select("created_at").eq("room_slug", "gainers").order("created_at", { ascending: false }).limit(1);
+    // Only the relay's own posts (bot_slug 'gainers', the one author ingest_chat_gainers_alert writes):
+    // anything else that ever lands in the room must not look like the feed coming back.
+    const latest = await db.from("longboard_chat_messages").select("created_at").eq("room_slug", "gainers").eq("bot_slug", "gainers").order("created_at", { ascending: false }).limit(1);
     if (latest.error) unread.push(GAINERS_SIGNAL);
     else {
       checked.push(GAINERS_SIGNAL);
       add(decide(state.get(GAINERS_SIGNAL), gainersReading(now, ((latest.data ?? [])[0] as { created_at?: string } | undefined)?.created_at ?? null), now));
     }
   }
+
+  // No read: the calendar's last day is in the code.
+  add(decide(state.get(CALENDAR_SIGNAL), calendarReading(now), now));
 
   const runs = await db.from("ops_cron_runs").select("job,last_run_at,last_status,last_ok_at");
   if (runs.error) unread.push("cron");

@@ -65,7 +65,7 @@ const post = vi.fn(async (body: string, clientId: string) => {
   return { status: postStatus };
 });
 const run = (iso: string) => runWatchdog({ db: m.db, now: new Date(iso), post });
-const gainersAlert = (iso: string) => m.tables.longboard_chat_messages.push({ room_slug: "gainers", created_at: iso });
+const gainersAlert = (iso: string) => m.tables.longboard_chat_messages.push({ room_slug: "gainers", bot_slug: "gainers", created_at: iso });
 
 beforeEach(() => {
   m = memoryDb();
@@ -111,6 +111,53 @@ describe("the watchdog's run", () => {
     expect((await run("2026-12-24T12:10:00Z")).status).toBe("quiet");
     expect(posts).toHaveLength(3);
     expect(new Set(posts.map((p) => p.clientId)).size).toBe(3);
+  });
+
+  it("counts only the relay's own posts: anything else in the room does not reset the alarm", async () => {
+    gainersAlert("2026-12-23T15:40:00Z");
+    m.tables.longboard_chat_messages.push({ room_slug: "gainers", bot_slug: null, created_at: "2026-12-23T17:40:00Z" }); // a person
+    m.tables.longboard_chat_messages.push({ room_slug: "gainers", bot_slug: "longboard", created_at: "2026-12-23T17:41:00Z" }); // another bot
+    m.tables.longboard_chat_messages.push({ room_slug: "main", bot_slug: "gainers", created_at: "2026-12-23T17:42:00Z" }); // another room
+    expect((await run("2026-12-23T17:45:00Z")).status).toBe("posted");
+    expect(posts[0].body).toContain("The last alert came in at Wed, Dec 23, 9:40 AM Central (10:40 AM Eastern).");
+    m.tables.longboard_chat_messages.push({ room_slug: "gainers", bot_slug: null, created_at: "2026-12-23T17:50:00Z" });
+    expect((await run("2026-12-23T17:55:00Z")).status).toBe("quiet"); // still open, not "back to normal"
+    expect(m.tables.ops_watchdog_alerts[0]).toMatchObject({ signal: "gainers-quiet", status: "bad" });
+  });
+
+  it("AI Insights: a failed 8:30 PM run that the 9:30 PM retry fixes says nothing at all", async () => {
+    await recordCronRun(m.db, "ai-insights", false, new Date("2026-12-24T01:30:40Z")); // 8:30 PM New York, failed
+    for (const when of ["2026-12-24T01:35:00Z", "2026-12-24T02:00:00Z", "2026-12-24T02:30:00Z"]) expect((await run(when)).status, when).toBe("quiet");
+    await recordCronRun(m.db, "ai-insights", true, new Date("2026-12-24T02:31:00Z")); // the retry worked
+    for (const when of ["2026-12-24T02:35:00Z", "2026-12-24T03:00:00Z", "2026-12-24T12:00:00Z"]) expect((await run(when)).status, when).toBe("quiet");
+    expect(post).not.toHaveBeenCalled();
+    expect(m.tables.ops_watchdog_alerts).toEqual([]);
+  });
+
+  it("AI Insights: a night still failed after the retry says so once", async () => {
+    await recordCronRun(m.db, "ai-insights", false, new Date("2026-12-24T01:30:40Z"));
+    expect((await run("2026-12-24T02:25:00Z")).status).toBe("quiet");
+    await recordCronRun(m.db, "ai-insights", false, new Date("2026-12-24T02:31:00Z")); // the retry failed too
+    expect((await run("2026-12-24T02:35:00Z")).status).toBe("posted");
+    expect(posts[0].body).toBe("Watchdog:\n\nThe nightly AI Insights write-up failed on its last run, at Wed, Dec 23, 8:31 PM Central (9:31 PM Eastern).");
+    for (const when of ["2026-12-24T02:40:00Z", "2026-12-24T03:30:00Z", "2026-12-24T12:00:00Z"]) expect((await run(when)).status, when).toBe("quiet");
+    expect(posts).toHaveLength(1);
+    // The retry never ran at all: the first failure is reported once its turn has passed.
+    m = memoryDb();
+    posts = [];
+    await recordCronRun(m.db, "ai-insights", false, new Date("2026-12-24T01:30:40Z"));
+    expect((await run("2026-12-24T02:40:00Z")).status).toBe("quiet"); // 70 minutes
+    expect((await run("2026-12-24T02:50:00Z")).status).toBe("posted"); // 80 minutes
+    expect((await run("2026-12-24T02:55:00Z")).status).toBe("quiet");
+    expect(posts).toHaveLength(1);
+  });
+
+  it("the market calendar running out: said once, 45 days before its last day", async () => {
+    expect((await run("2027-11-14T17:00:00Z")).status).toBe("quiet"); // a Sunday, 47 days left
+    expect((await run("2027-11-21T17:00:00Z")).status).toBe("posted"); // a Sunday, 40 days left
+    expect(posts[0].body).toBe("Watchdog:\n\nThe market holiday calendar runs out on Dec 31, 2027, which is 40 days away. After that the Gainers alarm stays quiet, because it cannot tell a market holiday from a trading day. Please ask for next year's market holidays to be added.");
+    for (const when of ["2027-11-21T17:05:00Z", "2027-11-28T17:00:00Z", "2027-12-26T17:00:00Z", "2028-01-02T17:00:00Z", "2028-03-05T17:00:00Z"]) expect((await run(when)).status, when).toBe("quiet");
+    expect(posts).toHaveLength(1);
   });
 
   it("does not raise the Gainers alarm on a holiday, a weekend or after an early close", async () => {

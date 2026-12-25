@@ -47,6 +47,9 @@ export function isUsMarketHoliday(etDay: string): boolean {
   return US_MARKET_HOLIDAYS_2026.has(etDay) || US_MARKET_HOLIDAYS_2027.has(etDay);
 }
 
+/** The last New York day the holiday and early-close lists cover. */
+export const US_MARKET_CALENDAR_LAST_DAY = `${[...US_MARKET_CALENDAR_YEARS].sort().at(-1)}-12-31`;
+
 /** Whether the holiday and early-close lists cover this New York day's year. */
 export function usMarketCalendarCovers(etDay: string): boolean {
   return US_MARKET_CALENDAR_YEARS.has(etDay.slice(0, 4));

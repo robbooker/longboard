@@ -4,7 +4,7 @@
 // Each signal is read as ok, bad or unknown (cannot tell right now: nothing is said and nothing
 // changes). One message when a problem starts, one reminder per interval while it lasts, one
 // "back to normal" message when it clears. The state lives in public.ops_watchdog_alerts.
-import { isUsMarketEarlyClose, isUsMarketHoliday, usMarketCalendarCovers } from "@/lib/marketCalendar";
+import { US_MARKET_CALENDAR_LAST_DAY, isUsMarketEarlyClose, isUsMarketHoliday, usMarketCalendarCovers } from "@/lib/marketCalendar";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -22,6 +22,11 @@ export const CRON_REMIND_MS = 24 * HOUR;
 export const STRIPE_LOOKBACK_MS = 48 * HOUR;
 export const STRIPE_SIGNAL = "stripe-unmatched";
 export const GAINERS_SIGNAL = "gainers-quiet";
+export const CALENDAR_SIGNAL = "calendar-ending";
+/** Fewer days than this left on the market calendar: say so, once. */
+export const CALENDAR_WARN_DAYS = 45;
+/** A failed run of a job with a retry is not reported until this long after it (the retry is an hour later). */
+export const RETRY_WAIT_MS = 75 * MINUTE;
 
 const OPEN_MINUTE = 9 * 60 + 30;
 const CLOSE_MINUTE = 16 * 60;
@@ -79,26 +84,55 @@ export function gainersReading(now: Date, latestAlertAt: string | null): Reading
   };
 }
 
+/**
+ * The market calendar (lib/marketCalendar.ts) ends on a fixed day; past it the Gainers alarm cannot
+ * tell a holiday from a trading day and stays quiet. One message when fewer than CALENDAR_WARN_DAYS
+ * days are left, no reminder, and one more when the calendar has been extended.
+ */
+export function calendarReading(now: Date, lastDay: string = US_MARKET_CALENDAR_LAST_DAY): Reading {
+  const daysLeft = Math.round((Date.parse(`${lastDay}T12:00:00Z`) - Date.parse(`${newYorkClock(now).day}T12:00:00Z`)) / (24 * HOUR));
+  const until = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" }).format(new Date(`${lastDay}T12:00:00Z`));
+  if (daysLeft >= CALENDAR_WARN_DAYS)
+    return { signal: CALENDAR_SIGNAL, status: "ok", episode: lastDay, recovered: `The market holiday calendar has been extended. It now runs through ${until}.` };
+  const left = daysLeft > 0 ? `which is ${daysLeft} ${daysLeft === 1 ? "day" : "days"} away` : daysLeft === 0 ? "which is today" : "which has passed";
+  const text = `The market holiday calendar runs out on ${until}, ${left}. After that the Gainers alarm stays quiet, because it cannot tell a market holiday from a trading day. Please ask for next year's market holidays to be added.`;
+  return { signal: CALENDAR_SIGNAL, status: "bad", episode: lastDay, started: text, reminder: text, remindEveryMs: Number.POSITIVE_INFINITY };
+}
+
+export type WatchedJob = {
+  job: string;
+  name: string;
+  maxGapMs: number;
+  /** The New York hour of the job's first run when a retry follows an hour later: a failure in that hour waits for the retry. */
+  retryAfterHourEt?: number;
+};
+
 /** The scheduled jobs that record their runs (lib/opsCronRuns.ts), and how long each may go without one. */
-export const WATCHED_JOBS: readonly { job: string; name: string; maxGapMs: number }[] = [
+export const WATCHED_JOBS: readonly WatchedJob[] = [
   // Every night.
   { job: "shortscout-sync", name: "The nightly ShortScout member sync", maxGapMs: 27 * HOUR },
   { job: "chat-summary", name: "The nightly chat summary", maxGapMs: 27 * HOUR },
   // Trading days only: Friday evening to Tuesday evening over a long weekend is 96 hours.
-  { job: "ai-insights", name: "The nightly AI Insights write-up", maxGapMs: 100 * HOUR },
+  // Its 8:30 PM New York run is tried again at 9:30 PM (app/api/cron/ai-insights/route.ts).
+  { job: "ai-insights", name: "The nightly AI Insights write-up", maxGapMs: 100 * HOUR, retryAfterHourEt: 20 },
 ];
 
 export type CronRunRow = { job: string; last_run_at: string; last_status: string; last_ok_at: string | null };
 
 /** One scheduled job against its run record. No record yet (never ran since this was added): cannot tell. */
-export function cronReading(watched: { job: string; name: string; maxGapMs: number }, row: CronRunRow | null | undefined, now: Date): Reading {
+export function cronReading(watched: WatchedJob, row: CronRunRow | null | undefined, now: Date): Reading {
   const signal = `cron:${watched.job}`;
   const ranAt = row ? Date.parse(row.last_run_at) : NaN;
   if (!row || !Number.isFinite(ranAt)) return { signal, status: "unknown" };
   const when = centralEastern(new Date(ranAt));
   const lower = watched.name.charAt(0).toLowerCase() + watched.name.slice(1);
-  if (row.last_status !== "ok")
+  if (row.last_status !== "ok") {
+    // The first try of a job with a retry: say nothing until the retry has had its turn. If the
+    // retry works the night never alerts; if it fails too, its own failed run is reported at once.
+    const firstTry = watched.retryAfterHourEt !== undefined && Math.floor(newYorkClock(new Date(ranAt)).minute / 60) === watched.retryAfterHourEt;
+    if (firstTry && now.getTime() - ranAt < RETRY_WAIT_MS) return { signal, status: "unknown" };
     return { signal, status: "bad", episode: `failed:${row.last_run_at}`, started: `${watched.name} failed on its last run, at ${when}.`, reminder: `Reminder: ${lower} is still failing. Its last run, at ${when}, failed.`, remindEveryMs: CRON_REMIND_MS };
+  }
   if (now.getTime() - ranAt > watched.maxGapMs)
     return { signal, status: "bad", episode: `stale:${row.last_run_at}`, started: `${watched.name} has not run since ${when}. It should have run again by now.`, reminder: `Reminder: ${lower} still has not run since ${when}.`, remindEveryMs: CRON_REMIND_MS };
   return { signal, status: "ok", episode: `ok:${row.last_run_at}`, recovered: `${watched.name} is back to normal. It ran without a problem at ${when}.` };
