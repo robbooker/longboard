@@ -1,5 +1,6 @@
 "use client";
 
+import { apiErrorText } from "@/lib/apiErrorText";
 import React, { useState, useEffect, useCallback } from "react";
 import { green, red, dim, text, font, money, alpacaTheme } from "@/lib/theme";
 import KillSwitchBanner, { useKillSwitchOrdersBlocked } from "@/components/KillSwitchBanner";
@@ -73,7 +74,7 @@ export default function AlpacaPage() {
       const [acctData, posData, ordData] = await Promise.all([
         acctRes.json(), posRes.json(), ordRes.json(),
       ]);
-      if (acctData.error) throw new Error(acctData.error);
+      if (acctData.error) throw new Error(apiErrorText(acctData));
       setAccount(acctData);
       setPositions(Array.isArray(posData) ? posData : []);
       setOrders(Array.isArray(ordData) ? ordData : []);
@@ -110,7 +111,7 @@ export default function AlpacaPage() {
     try {
       const res = await fetch(`/api/alpaca/orders/${id}`, { method: "DELETE" });
       const data = await res.json();
-      if (data.error) throw new Error(data.error);
+      if (data.error) throw new Error(apiErrorText(data));
       fetchData();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Cancel failed");
@@ -313,7 +314,7 @@ function OrderEntry({
         body: JSON.stringify(body),
       });
       const data = await res.json();
-      if (data.error) throw new Error(data.error);
+      if (data.error) throw new Error(apiErrorText(data));
       setOrderSymbol(""); setOrderQty(""); setOrderLimitPrice("");
       onSubmitted();
     } catch (err) {

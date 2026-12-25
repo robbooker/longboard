@@ -69,7 +69,8 @@ import {
   chatPhoneScreen,
   withChatPhoneScreen,
 } from "@/lib/chatPhoneNav";
-import { ChatUpdatesProvider, useChatUpdates, useChatAccess, useChatIdentity } from "./ChatUpdates";
+import { ChatUpdatesProvider, useChatUpdates, useChatAccess, useChatIdentity, useChatServiceTrouble } from "./ChatUpdates";
+import { CHAT_TROUBLE_NOTICE } from "@/lib/chatServiceTrouble";
 import AttachmentMetadataProvider from "./AttachmentMetadata";
 
 import type { ChatBootstrap } from "@/lib/chatBootstrapTypes";
@@ -833,6 +834,7 @@ function PublicChatContent({
   // Messages created after the room finished loading slide in (UI-STATES); the opening page doesn't.
   const loadedAt = useRef(0);
   const offline = useOffline();
+  const serviceTrouble = useChatServiceTrouble();
   useEffect(() => {
     loadedAt.current = loading ? 0 : Date.now();
   }, [loading, room]);
@@ -3388,6 +3390,12 @@ function PublicChatContent({
               You’re offline. Messages you send now will go when you’re back.
             </p>
           )}
+          {/* Background reads have kept failing for a while and it is not this device's connection. */}
+          {serviceTrouble && !offline && (
+            <p className={styles.offlineBar} role="status" data-chat-trouble>
+              {CHAT_TROUBLE_NOTICE}
+            </p>
+          )}
 
           {isOwner && adminOpen && !inlineDm ? (
             <AdminPanel room={room} roomLabel={roomLabel} roomPaused={roomPaused} admin={admin} />
@@ -3668,7 +3676,7 @@ function PublicChatContent({
                       {listError}
                     </p>
                   )}
-                  {connectionError && (
+                  {connectionError && !(serviceTrouble && !offline) && (
                     <p className={styles.feedback} data-chat-connection data-error="true" role="status">
                       {connectionError}
                     </p>

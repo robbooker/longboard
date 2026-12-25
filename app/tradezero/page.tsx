@@ -1,5 +1,6 @@
 "use client";
 
+import { apiErrorText } from "@/lib/apiErrorText";
 import React, { useState, useEffect, useCallback } from "react";
 import { green, red, dim, text, font, money, tradezeroTheme } from "@/lib/theme";
 import KillSwitchBanner, { useKillSwitchOrdersBlocked } from "@/components/KillSwitchBanner";
@@ -212,7 +213,7 @@ export default function TradeZeroPage() {
       const [acctData, posData, ordData] = await Promise.all([
         acctRes.json(), posRes.json(), ordRes.json(),
       ]);
-      if (acctData.error) throw new Error(acctData.error);
+      if (acctData.error) throw new Error(apiErrorText(acctData));
       setAccount(acctData);
       setPositions(Array.isArray(posData) ? posData : []);
       setOrders(Array.isArray(ordData) ? ordData : []);
@@ -674,7 +675,7 @@ function QuickOrder({
         body: JSON.stringify(pendingOrder),
       });
       const data = await res.json();
-      if (data.error) throw new Error(data.error);
+      if (data.error) throw new Error(apiErrorText(data));
       setPendingOrder(null);
       onSubmitted();
     } catch (err) {
