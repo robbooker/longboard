@@ -41,8 +41,8 @@ const deliver = async (payload, { secret = SECRET, sign = true } = {}) => {
 const lastCode = to => {
   const mails = readFileSync(outbox, 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(m => m.to.includes(to));
   assert(mails.length, `an email went to ${to}`);
-  const code = mails.at(-1).text.match(/\b(\d{6})\b/)?.[1];
-  assert(code, 'the email has a six-digit code');
+  const code = mails.at(-1).text.match(/\b(\d{8})\b/)?.[1];
+  assert(code, 'the email has an eight-digit code');
   assert.match(mails.at(-1).subject, /Booker Stock Club/);
   return code;
 };
@@ -96,12 +96,28 @@ try {
   await page.click('button[type="submit"]');
   await page.waitForSelector('[data-join-step="code"]', { timeout: 20000 });
   const code = lastCode('bea@example.test');
-  await page.type('#join-code', code === '000000' ? '111111' : '000000');
+  assert.equal(await page.$eval('label[for="join-code"]', e => e.textContent), 'Eight-digit code');
+  assert.equal(await page.$eval('#join-code', e => e.autocomplete), 'one-time-code');
+  const clearCode = async () => { await page.click('#join-code', { clickCount: 3 }); await page.keyboard.press('Backspace'); };
+  const submitDisabled = () => page.$eval('button[type="submit"]', b => b.disabled);
+  // Too short to be a code of either length: nothing to send.
+  await page.type('#join-code', '1234567');
+  assert.equal(await submitDisabled(), true, 'seven digits cannot be sent');
+  await clearCode();
+  // An older, shorter code from an email sent before codes grew: refused with "send yourself a new one".
+  await page.type('#join-code', code.slice(0, 6));
+  assert.equal(await submitDisabled(), false);
   await page.click('button[type="submit"]');
-  await page.waitForSelector('[role="alert"]', { timeout: 20000 });
-  assert.match(await page.$eval('[role="alert"]', e => e.textContent), /isn.t right/);
-  await page.click('#join-code', { clickCount: 3 }); await page.keyboard.press('Backspace');
-  await page.type('#join-code', code);
+  await page.waitForFunction(() => /has expired\. Send yourself a new one\./.test(document.querySelector('[role="alert"]')?.textContent ?? ''), { timeout: 20000 });
+  assert.deepEqual(await sql(`select attempts from member_login_codes where email='bea@example.test' order by created_at desc limit 1`), [{ attempts: 0 }], 'the shorter entry does not use up a try');
+  await clearCode();
+  await page.type('#join-code', code === '00000000' ? '11111111' : '00000000');
+  await page.click('button[type="submit"]');
+  await page.waitForFunction(() => /isn.t right/.test(document.querySelector('[role="alert"]')?.textContent ?? ''), { timeout: 20000 });
+  await clearCode();
+  // Typed or pasted with a space, a dash or extra digits: only the first eight digits are kept.
+  await page.type('#join-code', `${code.slice(0, 4)} ${code.slice(4)}-99`);
+  assert.equal(await page.$eval('#join-code', e => e.value), code);
   if (shots) await page.screenshot({ path: `${shots}/t384-join-code.png` });
   await page.click('button[type="submit"]');
   await page.waitForSelector('[data-join-step="name"]', { timeout: 20000 });

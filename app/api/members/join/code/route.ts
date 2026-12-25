@@ -2,12 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { normalizeEmail } from "@/lib/memberAccess";
 import { JOIN_DOORS, doorLongboardLoginHref, parseJoinDoor, parseJoinStage, parseOpenDoorName } from "@/lib/members/doors";
-import { claimOpenDoorCodeSlot, createJoinCode, isLongboardEmail, joinStatus, openDoorIpHash, sendJoinCodeEmail } from "@/lib/members/join";
+import { claimJoinIpSlot, claimOpenDoorCodeSlot, createJoinCode, isLongboardEmail, joinStatus, openDoorIpHash, sendJoinCodeEmail } from "@/lib/members/join";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
-/** #384/#545/#549: email a six-digit sign-in code. Closed doors require the door's entitlement; open doors enforce durable IP + global caps. */
+/** #384/#545/#549: email an eight-digit sign-in code. Closed doors require the door's entitlement and enforce a durable per-address cap; open doors enforce durable IP + global caps. */
 export async function POST(request: NextRequest) {
   if (!requestOriginAllowed(request)) return json({ error: "origin_not_allowed" }, 403);
   const payload = await request.json().catch(() => null);
@@ -34,6 +34,10 @@ export async function POST(request: NextRequest) {
       return json({ error: "unavailable" }, 503);
     }
   } else {
+    // Before the lookup, so the answers below cannot be asked for without limit either.
+    const slot = await claimJoinIpSlot(db, "code", doorKey, request.headers);
+    if (slot === "ip_rate_limited") return json({ error: "too_many_codes" }, 429);
+    if (slot !== "ok") return json({ error: "unavailable" }, 503);
     let status;
     try {
       status = (await joinStatus(db, { email }, doorKey)).status;

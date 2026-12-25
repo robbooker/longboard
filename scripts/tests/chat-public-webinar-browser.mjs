@@ -213,7 +213,7 @@ try {
   {
     const text = await visibleText(casey.page);
     assert.match(text, /Join the webinar/, 'door heading shown');
-    assert.match(text, /Enter your name and email\. We'll email you a six-digit code to get in\./, 'door lead shown');
+    assert.match(text, /Enter your name and email\. We'll email you an eight-digit code to get in\./, 'door lead shown');
     assert.doesNotMatch(text, /Booker Stock Club|Rockwell/i, 'no club or Rockwell wording');
   }
   await shot(casey.page, 'door-desktop', DESKTOP);
@@ -235,8 +235,8 @@ try {
 
   const caseyMails = readMails().filter(m => m.to.includes('casey@example.test'));
   assert.equal(caseyMails.length, 1, 'exactly one webinar code email sent');
-  const caseyCode = caseyMails[0].text.match(/\b(\d{6})\b/)?.[1];
-  assert(caseyCode, 'email contains 6-digit code');
+  const caseyCode = caseyMails[0].text.match(/\b(\d{8})\b/)?.[1];
+  assert(caseyCode, 'email contains 8-digit code');
   assert.equal(caseyMails[0].subject, `${caseyCode} is your webinar sign-in code`);
   assert.match(caseyMails[0].text, /webinar sign-in/i);
   assert.match(caseyMails[0].text, /ignore this email/i);
@@ -417,7 +417,7 @@ try {
   await setInput(dana.page, '#join-email', 'dana@example.test');
   await submitForm(dana.page);
   await hydrated(dana.page, '[data-join-step="code"] #join-code');
-  const danaCode = readMails().filter(m => m.to.includes('dana@example.test')).at(-1).text.match(/\b(\d{6})\b/)[1];
+  const danaCode = readMails().filter(m => m.to.includes('dana@example.test')).at(-1).text.match(/\b(\d{8})\b/)[1];
   await setInput(dana.page, '#join-code', danaCode);
   await submitForm(dana.page);
   await hydrated(dana.page, '[data-join-step="name"] #join-name');
@@ -480,7 +480,7 @@ try {
   await setInput(bea.page, '#join-email', 'bea549@example.test');
   await submitForm(bea.page);
   await hydrated(bea.page, '[data-join-step="code"] #join-code');
-  const beaCode = readMails().filter(m => m.to.includes('bea549@example.test')).at(-1).text.match(/\b(\d{6})\b/)[1];
+  const beaCode = readMails().filter(m => m.to.includes('bea549@example.test')).at(-1).text.match(/\b(\d{8})\b/)[1];
   await setInput(bea.page, '#join-code', beaCode);
   await submitForm(bea.page);
   await hydrated(bea.page, '[data-join-step="name"] #join-name');

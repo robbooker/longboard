@@ -9,8 +9,9 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   db: vi.fn(),
   sendEmail: vi.fn(async () => true),
-  createCode: vi.fn(async () => ({ ok: true as const, code: "739104" })),
+  createCode: vi.fn(async () => ({ ok: true as const, code: "73910456" })),
   redeemCode: vi.fn(async () => "ok" as const),
+  claimIpSlot: vi.fn(async (): Promise<"ok" | "ip_rate_limited" | "unavailable"> => "ok"),
   joinStatus: vi.fn(async (): Promise<{ status: "ready" | "pending" | "none" | "longboard" }> => ({ status: "ready" })),
 }));
 
@@ -35,6 +36,7 @@ vi.mock("@/lib/members/join", async (original) => {
     sendJoinCodeEmail: mocks.sendEmail,
     createJoinCode: mocks.createCode,
     redeemJoinCode: mocks.redeemCode,
+    claimJoinIpSlot: mocks.claimIpSlot,
     joinStatus: mocks.joinStatus,
   };
 });
@@ -113,6 +115,7 @@ beforeEach(() => {
   process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-role-key";
   mocks.origin.mockReturnValue(true);
   mocks.joinStatus.mockResolvedValue({ status: "ready" });
+  mocks.claimIpSlot.mockResolvedValue("ok");
   mocks.db.mockReturnValue({ rpc: mocks.rpc });
   mocks.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
     if (name === "send_chat_room_message") {
@@ -346,8 +349,8 @@ describe("#550/#546 Closed IC door (/join/ic)", () => {
     expect(doorHasEntitlement("club", ["ic"])).toBe(false);
     expect(doorHasEntitlement("rockwell", ["ic"])).toBe(false);
 
-    const email = buildJoinCodeEmail("739104", "ic");
-    expect(email.subject).toBe("739104 is your IC Short Sellers code");
+    const email = buildJoinCodeEmail("73910456", "ic");
+    expect(email.subject).toBe("73910456 is your IC Short Sellers code");
     expect(email.html).toContain("IC Short Sellers");
     expect(email.subject + email.text + email.html).not.toMatch(/Rockwell|Booker Stock Club/i);
 
@@ -360,6 +363,6 @@ describe("#550/#546 Closed IC door (/join/ic)", () => {
     // Entitled email sends IC code.
     const ok = await codePost(postJson("/api/members/join/code", { door: "ic", stage: "1", email: "iris@example.test" }));
     expect(ok.status).toBe(200);
-    expect(mocks.sendEmail).toHaveBeenCalledWith("iris@example.test", "739104", "ic");
+    expect(mocks.sendEmail).toHaveBeenCalledWith("iris@example.test", "73910456", "ic");
   });
 });

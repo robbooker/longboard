@@ -209,8 +209,8 @@ try {
     await page.click('button[type="submit"]');
     await page.waitForSelector('[data-join-step="code"]', { timeout: 20000 });
     assert.equal(mails('dee@example.test').length, before + 1, 'a sign-in code went out');
-    const code = mails('dee@example.test').at(-1).text.match(/\b(\d{6})\b/)?.[1];
-    assert(code, 'the code email has a six-digit code');
+    const code = mails('dee@example.test').at(-1).text.match(/\b(\d{8})\b/)?.[1];
+    assert(code, 'the code email has an eight-digit code');
     await page.type('#join-code', code);
     // Dee already has a chat name: straight back to the upgrade page, same source.
     await Promise.all([page.waitForNavigation({ timeout: 90000 }), page.click('button[type="submit"]')]);

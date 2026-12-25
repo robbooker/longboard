@@ -4,7 +4,7 @@ import { CHAT_SESSION_COOKIE, CHAT_SESSION_MAX_AGE, chatCookieOptions } from "@/
 import { chatSecretHash, newChatLoginSecret } from "@/lib/chatLoginProof";
 import { normalizeEmail } from "@/lib/memberAccess";
 import { JOIN_DOORS, doorLandingPath, doorLongboardLoginHref, parseJoinDoor, parseJoinStage, parseOpenDoorName } from "@/lib/members/doors";
-import { joinStatus, redeemJoinCode } from "@/lib/members/join";
+import { claimJoinIpSlot, joinStatus, redeemJoinCode } from "@/lib/members/join";
 import { suggestedName } from "@/lib/members/welcome";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,6 +31,10 @@ export async function POST(request: NextRequest) {
   }
   const db = createChatAdminClient();
   if (!db) return json({ error: "unavailable" }, 503);
+  // Every door: each code entry from one address counts, right or wrong, whichever email it names.
+  const slot = await claimJoinIpSlot(db, "verify", doorKey, request.headers);
+  if (slot === "ip_rate_limited") return json({ error: "too_many_tries" }, 429);
+  if (slot !== "ok") return json({ error: "unavailable" }, 503);
   const checked = await redeemJoinCode(db, email, payload?.code);
   if (checked !== "ok") return json({ error: checked }, checked === "unavailable" ? 503 : 400);
   const session = newChatLoginSecret();

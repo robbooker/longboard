@@ -3,7 +3,7 @@ import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
 import { normalizeEmail } from "@/lib/memberAccess";
 import { JOIN_DOORS, parseJoinDoor } from "@/lib/members/doors";
-import { CHECKOUT_SESSION_RE, doorHasSessionAccess, isLongboardEmail, joinStatus } from "@/lib/members/join";
+import { CHECKOUT_SESSION_RE, claimJoinIpSlot, doorHasSessionAccess, isLongboardEmail, joinStatus } from "@/lib/members/join";
 import { checkoutSignIn, supabaseWelcomeStore } from "@/lib/members/welcome";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,6 +27,12 @@ export async function GET(request: NextRequest) {
   if (!sessionId && !email) return json({ error: "email_required" }, 400);
   const db = createChatAdminClient();
   if (!db) return json({ error: "unavailable" }, 503);
+  // An email lookup counts against the caller's address. A checkout session id is its own proof and is not counted.
+  if (!sessionId) {
+    const slot = await claimJoinIpSlot(db, "status", doorKey, request.headers);
+    if (slot === "ip_rate_limited") return json({ error: "too_many_requests" }, 429);
+    if (slot !== "ok") return json({ error: "unavailable" }, 503);
+  }
   try {
     if (door.open) {
       return json({ status: (await isLongboardEmail(db, email!)) ? "longboard_account" : "ready" });
