@@ -2,6 +2,7 @@ import { createHash, createHmac, randomInt, randomUUID, timingSafeEqual } from "
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { canAccessChatRoom, type ChatEntitlements } from "@/lib/chatAccess";
 import { clientIpFromHeaders } from "@/lib/clientIp";
+import { isLongboardEmail } from "@/lib/longboardEmail";
 import { accessHasEntitlement, memberKeys } from "@/lib/memberAccess";
 import { CODE_DIGITS, JOIN_DOORS, doorHasEntitlement, type JoinDoorKey } from "@/lib/members/doors";
 import { memberReplyTo } from "@/lib/mail/replyTo";
@@ -156,11 +157,8 @@ export async function joinStatus(db: SupabaseClient, by: { email?: string; sessi
   return by.sessionId ? { status: "ready", email } : { status: "ready" };
 }
 
-export async function isLongboardEmail(db: SupabaseClient, email: string) {
-  const { data, error } = await db.from("profiles").select("id").ilike("email", email.replace(/[\\%_]/g, (c) => `\\${c}`)).limit(1);
-  if (error) throw new Error("status_unavailable");
-  return (data ?? []).length > 0;
-}
+// Moved unchanged to a shared file (the club's Monday reminders ask it too); passed on so the member code reads it here as before.
+export { isLongboardEmail };
 
 /** Make a code row; returns the code to email (and the row's id), or a reason it can't be sent now. */
 export async function createJoinCode(db: SupabaseClient, email: string, now = new Date()): Promise<{ ok: true; code: string; id: string } | { ok: false; error: "too_many_codes" | "unavailable" }> {

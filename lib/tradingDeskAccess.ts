@@ -4,8 +4,7 @@
 // Apps list can ask "may this member see the desk?" without loading node:crypto.
 // Import nothing here but small access rules (lib/__tests__/chatAppsImportGraph.test.ts checks).
 import { isPublicOnlyAccount, type ChatEntitlements } from "@/lib/chatAccess";
-import { ENTITLEMENTS, accessHasEntitlement } from "@/lib/memberAccess";
-import { INNER_CIRCLE_ENTITLEMENT } from "@/lib/members/upgrade";
+import { ENTITLEMENTS, INNER_CIRCLE_ENTITLEMENT, accessHasEntitlement } from "@/lib/memberAccess";
 import { isChatAdminBrowser, isChatOwner, type OwnerCheckAuth } from "@/lib/chatOwner";
 
 export const TRADING_DESK_AUDIENCE_ENV = "TRADING_DESK_AUDIENCE";

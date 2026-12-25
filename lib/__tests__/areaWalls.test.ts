@@ -406,7 +406,7 @@ describe("the real repo", { timeout: 30_000 }, () => {
     }
   });
 
-  it("Membership and Billing: the Stripe and member files are inside, and the only way in is lib/memberAccess.ts", () => {
+  it("Membership and Billing: the Stripe and member files are inside, and the ways in are lib/memberAccess.ts and three named side windows", () => {
     const result = checkAreaWalls({ root, config });
     const billing = result.areas.find((area: { id: string }) => area.id === "billing");
     expect(billing.files).toEqual(
@@ -427,12 +427,17 @@ describe("the real repo", { timeout: 30_000 }, () => {
     );
     // Widening the doorway is a decision: it has to be made here as well as in areas.json.
     // unmatchedPurchases.ts: a read-only list of Stripe event ids and times (never who paid), for the watchdog alone.
-    expect(billing.public.map((entry: { file: string }) => entry.file)).toEqual(["lib/memberAccess.ts", "lib/members/unmatchedPurchases.ts"]);
-    expect(billing.public.find((entry: { file: string }) => entry.file === "lib/members/unmatchedPurchases.ts").onlyFrom).toEqual(["lib/opsWatchdogServer.ts"]);
+    // upgradeOffer.ts: the one read-only question about the Inner Circle upgrade, for the chat screen and the alert-trade route.
+    // oneTapLinks.ts: a member's one-tap sign-in and unsubscribe links, for the club's Monday reminders alone.
+    expect(billing.public.map((entry: { file: string }) => entry.file)).toEqual(["lib/memberAccess.ts", "lib/members/unmatchedPurchases.ts", "lib/members/upgradeOffer.ts", "lib/members/oneTapLinks.ts"]);
+    const onlyFrom = (file: string) => billing.public.find((entry: { file: string }) => entry.file === file).onlyFrom;
+    expect(onlyFrom("lib/members/unmatchedPurchases.ts")).toEqual(["lib/opsWatchdogServer.ts"]);
+    expect(onlyFrom("lib/members/upgradeOffer.ts")).toEqual(["app/chat/page.tsx", "app/api/trading-desk/tradezero/alert/route.ts"]);
+    expect(onlyFrom("lib/members/oneTapLinks.ts")).toEqual(["lib/club/mondayReminderStore.ts"]);
     // Nothing outside may import these, not even by an allowed crossing: the webhook, the Stripe client and event handling,
-    // the member store, chargebacks and Member Management. welcome.ts, join.ts and upgrade.ts cannot be listed yet: older
-    // code still imports them (the Monday reminders' sign-in links, the upgrade row; docs/chat-area-walls.md, "To untangle later").
-    const sealed = ["app/api/stripe/webhook/route.ts", "lib/members/stripeApi.ts", "lib/members/stripeEvents.ts", "lib/members/memberStore.ts", "lib/members/disputes.ts", "lib/members/admin.ts"];
+    // the member store, chargebacks and Member Management; and, now that the last older imports are untangled, the
+    // welcome, join and upgrade code.
+    const sealed = ["app/api/stripe/webhook/route.ts", "lib/members/stripeApi.ts", "lib/members/stripeEvents.ts", "lib/members/memberStore.ts", "lib/members/disputes.ts", "lib/members/admin.ts", "lib/members/welcome.ts", "lib/members/join.ts", "lib/members/upgrade.ts"];
     expect(billing.allowed.filter((entry: { target: string }) => sealed.includes(entry.target))).toEqual([]);
   });
 
