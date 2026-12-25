@@ -3,6 +3,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextRequest } from "next/server";
+import * as nextStaticInfo from "next/dist/build/analysis/get-page-static-info";
+
+// Next's own matcher compiler (it is there at run time; its type file does not list it).
+const { getMiddlewareMatchers } = nextStaticInfo as unknown as { getMiddlewareMatchers: (matchers: string[], config: { basePath: string }) => { regexp: string }[] };
 
 // The charts, scanner, command center and lab chart pages are for signed-in members: a Longboard
 // sign-in or a chat member's sign-in, either one (lib/marketMember.ts). Their data routes spend
@@ -120,19 +124,33 @@ function emptyQuery(): unknown {
   });
   return query;
 }
+// A stand-in for the shared store. Like the real one it keeps a serialized copy (a JSON round
+// trip), can refuse a write loudly, drop one silently, or fail a read.
 const sets: { key: string; value: unknown; ttl?: number }[] = [];
+const store = new Map<string, string>();
 let failWrites = false;
+let dropWrites = false;
+let failNextReads = 0;
 function memoryCache() {
-  const store = new Map<string, unknown>();
   return {
-    get: async (key: string) => store.get(key),
+    get: async (key: string) => {
+      if (failNextReads > 0) {
+        failNextReads -= 1;
+        throw new Error("store read failed");
+      }
+      const text = store.get(key);
+      return text === undefined ? undefined : JSON.parse(text);
+    },
     set: async (key: string, value: unknown, options?: { ttl?: number }) => {
       if (failWrites) throw new Error("store refused the write");
+      if (dropWrites) return;
       sets.push({ key, value, ttl: options?.ttl });
-      store.set(key, value);
+      store.set(key, JSON.stringify(value));
     },
   };
 }
+/** The store's own key for a member-route entry (lib/scanners/rvolSharedCache.ts adds the version). */
+const stored = (suffix: string) => [...store.keys()].filter((key) => key.startsWith(`v1:member-route:${suffix}`));
 /** Everything outside the app a route could reach: the network, the database, the live-chart token service, the gainers list. */
 function outsideCalls(): number {
   return fetchMock.mock.calls.length + m.from.mock.calls.length + m.requestToken.mock.calls.length + m.shortSellersGainers.mock.calls.length;
@@ -146,7 +164,10 @@ beforeEach(() => {
   for (const name of ["POLYGON_API_KEY", "EXA_API_KEY", "ASKEDGAR_API_KEY", "ABLY_API_KEY", "SUPABASE_SERVICE_ROLE_KEY"]) vi.stubEnv(name, "test-key");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://db.test");
   sets.length = 0;
+  store.clear();
   failWrites = false;
+  dropWrites = false;
+  failNextReads = 0;
   setRvolSharedCacheForTests(memoryCache());
   m.getCurrentUser.mockResolvedValue(SIGNED_OUT);
   m.requireChatUser.mockResolvedValue(CHAT_REFUSED);
@@ -382,6 +403,87 @@ describe("answers that used to be shared at the CDN are shared on the server for
     logged.mockRestore();
   });
 
+  it("a write the store drops without saying so is noticed and logged", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    dropWrites = true;
+    expect(await sharedMemberAnswer("dropped", async () => ({ ok: true }), { freshMs: 60_000 })).toEqual({ ok: true });
+    expect(logged.mock.calls.map((call) => call[0])).toEqual(["member_route_cache_write_failed"]);
+    logged.mockRestore();
+  });
+
+  it("a missing piece means a rebuild, never a broken or partial answer", async () => {
+    const big = { text: "a".repeat(900_000) };
+    const build = vi.fn(async () => big);
+    await sharedMemberAnswer("holey", build, { freshMs: 60_000 });
+    const pieces = stored("holey:").filter((key) => !key.endsWith(":rebuilding"));
+    expect(pieces.length).toBe(3);
+    store.delete(pieces[1]);
+    expect(await sharedMemberAnswer("holey", build, { freshMs: 60_000 })).toEqual(big);
+    expect(build).toHaveBeenCalledTimes(2);
+    // The rebuilt copy is whole again.
+    expect(await sharedMemberAnswer("holey", build, { freshMs: 60_000 })).toEqual(big);
+    expect(build).toHaveBeenCalledTimes(2);
+  });
+
+  it("a character that falls on a piece boundary is never cut in half", async () => {
+    // 399,998 one-unit characters, the opening quote, then two-unit emoji: the 400,000th unit is the first half of one.
+    const value = `${"é".repeat(399_998)}${"😀".repeat(300_000)}`;
+    const build = vi.fn(async () => value);
+    expect(await sharedMemberAnswer("emoji", build, { freshMs: 60_000 })).toBe(value);
+    const pieces = sets.filter((item) => typeof (item.value as { value?: { text?: unknown } }).value?.text === "string").map((item) => (item.value as { value: { text: string } }).value.text);
+    expect(pieces.length).toBeGreaterThan(1);
+    for (const piece of pieces) expect(piece.isWellFormed()).toBe(true);
+    expect(pieces.some((piece) => piece.length === 399_999)).toBe(true);
+    expect(await sharedMemberAnswer("emoji", build, { freshMs: 60_000 })).toBe(value);
+    expect(build).toHaveBeenCalledTimes(1);
+  });
+
+  it("data stored under another key or another copy is never returned, only rebuilt", async () => {
+    const build = vi.fn(async () => ({ owner: "mine" }));
+    await sharedMemberAnswer("other", async () => ({ owner: "theirs" }), { freshMs: 60_000 });
+    await sharedMemberAnswer("mine", build, { freshMs: 60_000 });
+    const [mineHead] = stored("mine").filter((key) => key === "v1:member-route:mine");
+    const [otherHead] = stored("other").filter((key) => key === "v1:member-route:other");
+    // The store's 32-bit key hash sent "mine" to the other key's head...
+    const original = store.get(mineHead)!;
+    store.set(mineHead, store.get(otherHead)!);
+    expect(await sharedMemberAnswer("mine", build, { freshMs: 60_000 })).toEqual({ owner: "mine" });
+    expect(build).toHaveBeenCalledTimes(2);
+    // ...or one piece of this key's copy was replaced by a piece of a different copy.
+    const currentId = JSON.parse(store.get(mineHead)!).value.id as string;
+    const [piece] = stored(`mine:${currentId}:`);
+    const foreign = JSON.parse(store.get(piece)!);
+    foreign.value.id = "another-copy";
+    foreign.value.text = JSON.stringify({ owner: "theirs" });
+    store.set(piece, JSON.stringify(foreign));
+    expect(await sharedMemberAnswer("mine", build, { freshMs: 60_000 })).toEqual({ owner: "mine" });
+    expect(build).toHaveBeenCalledTimes(3);
+    expect(original).toContain("mine");
+  });
+
+  it("one failed read of the stored copy is retried instead of forcing a rebuild", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const build = vi.fn(async () => ({ n: 1 }));
+    await sharedMemberAnswer("blip", build, { freshMs: 60_000 });
+    failNextReads = 1;
+    expect(await sharedMemberAnswer("blip", build, { freshMs: 60_000 })).toEqual({ n: 1 });
+    expect(build).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
+  });
+
+  it("stored copies live about as long as they can be served: a live scan a minute, the weekly report a little over its hour", async () => {
+    m.getCurrentUser.mockResolvedValue(MEMBER);
+    await scannerGET(get("/api/command2/rvol-scanner?mode=longTerm&source=live"));
+    const live = sets.filter((item) => item.key.includes("member-route:scanner-live"));
+    expect(live.length).toBeGreaterThan(0);
+    for (const item of live) expect(item.ttl).toBe(60);
+    sets.length = 0;
+    await longingGET(get("/api/command2/this-week-in-longing?start=2026-10-12&end=2026-10-16"));
+    const report = sets.filter((item) => item.key.includes("member-route:longing"));
+    expect(report.length).toBeGreaterThan(0);
+    for (const item of report) expect(item.ttl).toBe(65 * 60 + 5 * 60);
+  });
+
   it("an answer too large to share at all is logged, not stored, and still returned", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const huge = "x".repeat(10_000_000);
@@ -523,11 +625,13 @@ describe("the members-only pages", () => {
   });
 
   it("only /api/polygon/bars leaves the Longboard-only matcher; the other /api/polygon routes stay in it", () => {
-    const entry = middlewareConfig.matcher.find((item) => typeof item === "string" && item.startsWith("/api/polygon"));
-    expect(entry).toBe("/api/polygon/((?!bars$).*)");
-    const covered = new RegExp("^/api/polygon/((?!bars$).*)$");
+    const entries = middlewareConfig.matcher.filter((item): item is string => typeof item === "string" && item.startsWith("/api/polygon"));
+    expect(entries).toHaveLength(1);
+    // Compiled the way Next compiles it for the running app.
+    const [compiled] = getMiddlewareMatchers(entries, { basePath: "" });
+    const covered = new RegExp(compiled.regexp);
     expect(covered.test("/api/polygon/bars")).toBe(false);
-    for (const other of ["/api/polygon/l2", "/api/polygon/quotes", "/api/polygon/trades", "/api/polygon/bars/extra", "/api/polygon/barsx"]) expect(covered.test(other), other).toBe(true);
+    for (const other of ["/api/polygon/l2", "/api/polygon/quotes", "/api/polygon/trades", "/api/polygon/bars/extra", "/api/polygon/barsx", "/api/polygon/bars\n", "/api/polygon/l2\nx"]) expect(covered.test(other), JSON.stringify(other)).toBe(true);
   });
 
   it("are not in the Longboard-only sign-in matcher, which would turn chat members away", () => {

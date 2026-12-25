@@ -18,10 +18,13 @@ import { readShared, singleFlight, writeShared } from "@/lib/scanners/rvolShared
 
 const PIECE_CHARS = 400_000; // at most 1.2 MB as UTF-8, under the store's 2 MB item limit
 const MAX_PIECES = 24;
-const DEFAULT_TTL_SECONDS = 6 * 60 * 60;
+const TTL_MARGIN_SECONDS = 5 * 60;
 const CLAIM_MS = 2 * 60_000;
 
-type Head = { id: string; pieces: number };
+// The store hashes keys to 32 bits, so every stored value names the key (and copy) it belongs to
+// and a reader checks it: another key's data is never returned, only treated as missing.
+type Head = { key: string; id: string; pieces: number };
+type Piece = { key: string; id: string; index: number; text: string };
 type Stored<T> = { value: T; computedAt: number };
 
 export type SharedMemberAnswerOptions<T> = {
@@ -33,39 +36,74 @@ export type SharedMemberAnswerOptions<T> = {
   defer?: (work: () => Promise<void>) => void;
   /** Store the answer only when this returns true (for example, not a partial result). */
   keep?: (value: T) => boolean;
-  /** How long the stored copy is kept. Default: 6 hours, or long enough to cover freshMs + staleMs. */
+  /** How long the stored copy is kept. Default: as long as it can be served (freshMs + staleMs), plus 5 minutes. */
   ttlSeconds?: number;
 };
 
 const storeKey = (key: string) => `member-route:${key}`;
+const pieceKey = (key: string, id: string, index: number) => `${storeKey(key)}:${id}:${index}`;
+
+/** One retry: a read that failed once (the store answers "nothing" for a failure too) need not force a rebuild. */
+async function readTwice<V>(key: string) {
+  return (await readShared<V>(key)) ?? (await readShared<V>(key));
+}
+
+/** The stored copy's text, or null when any of it is missing or belongs to something else. */
+async function readText(key: string): Promise<{ text: string; id: string; computedAt: number } | null> {
+  const head = await readTwice<Head>(storeKey(key));
+  const info = head?.value;
+  if (!head || !info || info.key !== key || typeof info.id !== "string" || !Number.isInteger(info.pieces)) return null;
+  if (info.pieces < 1 || info.pieces > MAX_PIECES) return null;
+  const parts = await Promise.all(Array.from({ length: info.pieces }, (_, index) => readTwice<Piece>(pieceKey(key, info.id, index))));
+  let text = "";
+  for (const [index, part] of parts.entries()) {
+    const piece = part?.value;
+    if (!piece || piece.key !== key || piece.id !== info.id || piece.index !== index || typeof piece.text !== "string") return null;
+    text += piece.text;
+  }
+  return { text, id: info.id, computedAt: head.computedAt };
+}
 
 async function readAnswer<T>(key: string): Promise<Stored<T> | null> {
-  const head = await readShared<Head>(storeKey(key));
-  if (!head || typeof head.value?.id !== "string" || !Number.isInteger(head.value.pieces)) return null;
-  const { id, pieces } = head.value;
-  if (pieces < 1 || pieces > MAX_PIECES) return null;
-  const parts = await Promise.all(Array.from({ length: pieces }, (_, index) => readShared<string>(`${storeKey(key)}:${id}:${index}`)));
-  if (parts.some((part) => !part || typeof part.value !== "string")) return null;
+  const stored = await readText(key);
+  if (!stored) return null;
   try {
-    return { value: JSON.parse(parts.map((part) => part!.value).join("")) as T, computedAt: head.computedAt };
+    return { value: JSON.parse(stored.text) as T, computedAt: stored.computedAt };
   } catch {
     return null;
   }
 }
 
+/** Cuts text into pieces, never between the two halves of one character (a surrogate pair). */
+function cut(text: string): string[] {
+  const pieces: string[] = [];
+  for (let start = 0; start < text.length; ) {
+    let end = Math.min(text.length, start + PIECE_CHARS);
+    const last = text.charCodeAt(end - 1);
+    if (end < text.length && last >= 0xd800 && last <= 0xdbff) end -= 1;
+    pieces.push(text.slice(start, end));
+    start = end;
+  }
+  return pieces.length ? pieces : [""];
+}
+
 async function writeAnswer<T>(key: string, value: T, ttlSeconds: number): Promise<void> {
   const text = JSON.stringify(value);
-  const pieces = Math.max(1, Math.ceil(text.length / PIECE_CHARS));
-  if (pieces > MAX_PIECES) {
+  const pieces = cut(text);
+  if (pieces.length > MAX_PIECES) {
     console.error("member_route_cache_write_failed", key.split(":")[0], `answer too large to share (${text.length} characters)`);
     return;
   }
   const id = randomUUID();
   const computedAt = Date.now();
   // Pieces first, head last: a reader never sees a head whose pieces are not there yet.
-  const written = await Promise.all(Array.from({ length: pieces }, (_, index) => writeShared(`${storeKey(key)}:${id}:${index}`, text.slice(index * PIECE_CHARS, (index + 1) * PIECE_CHARS), computedAt, ttlSeconds)));
-  const stored = written.every(Boolean) && (await writeShared<Head>(storeKey(key), { id, pieces }, computedAt, ttlSeconds));
-  if (!stored) console.error("member_route_cache_write_failed", key.split(":")[0], `${pieces} piece(s), ${text.length} characters`);
+  const written = await Promise.all(pieces.map((piece, index) => writeShared<Piece>(pieceKey(key, id, index), { key, id, index, text: piece }, computedAt, ttlSeconds)));
+  const accepted = written.every(Boolean) && (await writeShared<Head>(storeKey(key), { key, id, pieces: pieces.length }, computedAt, ttlSeconds));
+  // The store can drop a write without saying so, so read the copy back (once per rebuild, never on a member's read).
+  const stored = accepted ? await readText(key) : null;
+  if (!stored || stored.id !== id || stored.text !== text) {
+    console.error("member_route_cache_write_failed", key.split(":")[0], `${pieces.length} piece(s), ${text.length} characters`);
+  }
 }
 
 function rebuild<T>(key: string, build: () => Promise<T>, keep: (value: T) => boolean, ttlSeconds: number): Promise<T> {
@@ -89,7 +127,7 @@ const rebuildingHere = new Set<string>();
 
 export async function sharedMemberAnswer<T>(key: string, build: () => Promise<T>, options: SharedMemberAnswerOptions<T>): Promise<T> {
   const { freshMs, staleMs = 0, defer, keep = () => true } = options;
-  const ttlSeconds = options.ttlSeconds ?? Math.max(DEFAULT_TTL_SECONDS, Math.ceil((freshMs + staleMs) / 1000));
+  const ttlSeconds = options.ttlSeconds ?? Math.ceil((freshMs + staleMs) / 1000) + TTL_MARGIN_SECONDS;
   const entry = await readAnswer<T>(key);
   const age = entry ? Date.now() - entry.computedAt : Infinity;
   if (entry && age <= freshMs) return entry.value;

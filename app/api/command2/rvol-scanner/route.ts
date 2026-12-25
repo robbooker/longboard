@@ -231,7 +231,7 @@ export async function GET(request: Request) {
     const compute = () => computeScannerPayload(mode, resolution, scannerOptions, readLongTermCache);
     const key = JSON.stringify({ mode, resolution, ...scannerOptions });
     // A live scan is shared for a few seconds, so many members asking at once start one scan, not one each.
-    if (liveRequested) return json(await sharedMemberAnswer(`scanner-live:${key}`, compute, { freshMs: LIVE_SCAN_SHARED_MS }));
+    if (liveRequested) return json(await sharedMemberAnswer(`scanner-live:${key}`, compute, { freshMs: LIVE_SCAN_SHARED_MS, ttlSeconds: 60 }));
 
     const { value } = await sharedResponse(key, compute, { force });
     return json(value);
