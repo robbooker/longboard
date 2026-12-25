@@ -49,6 +49,8 @@ type Props = {
   email: string;
   lastSignIn: string | null;
   serverInfo: ServerInfo;
+  /** Admins can change the order switch; everyone else only sees its state. */
+  isAdmin?: boolean;
 };
 
 type Theme = "dark" | "light" | "statement";
@@ -109,7 +111,7 @@ function getInitialTheme(): Theme {
   return "light";
 }
 
-export default function SettingsClient({ currentUserId, email, lastSignIn, serverInfo }: Props) {
+export default function SettingsClient({ currentUserId, email, lastSignIn, serverInfo, isAdmin = false }: Props) {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [status, setStatus] = useState<StatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -674,7 +676,7 @@ export default function SettingsClient({ currentUserId, email, lastSignIn, serve
           }}>
             Danger Zone
           </div>
-          <KillSwitchToggle />
+          <KillSwitchToggle canChange={isAdmin} />
         </div>
 
         {/* ── Change Password Modal ── */}

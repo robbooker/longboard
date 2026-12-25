@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getKillSwitchState, getEnvOverride } from "@/lib/killSwitch";
-import { requireUser } from "@/lib/auth";
+import { requireAdmin, requireUser } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,9 +13,14 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(state);
 }
 
+// Changing the switch is for admins only: it turns order sending on or off for everyone.
+// Reading it (GET above) stays open to every signed-in member, for the banner and the status line.
 export async function POST(req: NextRequest) {
-  const auth = await requireUser(req);
-  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+  const auth = await requireAdmin(req);
+  if (!auth.ok) {
+    const message = auth.error === "admin_only" ? "Only an admin can change the order switch." : undefined;
+    return NextResponse.json({ error: auth.error, ...(message ? { message } : {}) }, { status: auth.status });
+  }
   const { user } = auth;
 
   let body: { enabled?: unknown };
