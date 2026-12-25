@@ -6,6 +6,7 @@ import { tzProxyFetch } from "@/lib/tradezero-api";
 import { getAlpacaCredsForUser, getTradeZeroCredsForUser } from "@/lib/brokerKeys";
 import type { AlpacaAccount } from "@/types/alpaca";
 import type { TZAccount } from "@/lib/tradezero";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -111,7 +112,7 @@ export async function GET(req: NextRequest) {
   if (since) query = query.gte("snapshot_at", since.toISOString());
 
   const { data, error } = await query;
-  if (error) return NextResponse.json({ error: "query_failed", message: error.message }, { status: 500 });
+  if (error) return NextResponse.json(plainErrorBody("equity/history", "query_failed", error), { status: 500 });
 
   const rows = (data ?? []) as SnapshotRow[];
   const snapshots = rows.map((r) => ({

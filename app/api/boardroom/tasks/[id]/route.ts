@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,7 +27,7 @@ export async function DELETE(
     .eq("id", id);
 
   if (error) {
-    return NextResponse.json({ error: "delete_failed", message: error.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("boardroom/tasks", "delete_failed", error), { status: 500 });
   }
   return NextResponse.json({ id, removed: true });
 }

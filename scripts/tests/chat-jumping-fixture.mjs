@@ -75,7 +75,9 @@ const {readdir}=await import('node:fs/promises');
 // Also skipped: the broker key and order switch migrations. Their tables (user_broker_keys,
 // app_settings, the Vault) belong to the trading side of the app and are not part of this chat
 // fixture; lib/__tests__/brokerKeySecretOwnership.test.ts and appSettingsMemberWrites.test.ts run them.
-const productionOnly=['20261002203642_chat_jammie_administrator.sql','20270204120000_broker_key_secret_ownership.sql','20270204120100_app_settings_no_member_writes.sql'];
+// And the essays and Boardroom write migrations: the essays index and the Boardroom tables are not
+// part of this chat fixture; lib/__tests__/essaysScheduledAdminOnly.test.ts and boardroomMemberWrites.test.ts run them.
+const productionOnly=['20261002203642_chat_jammie_administrator.sql','20270204120000_broker_key_secret_ownership.sql','20270204120100_app_settings_no_member_writes.sql','20270205120000_essays_scheduled_admin_only.sql','20270205120100_boardroom_member_writes.sql'];
 for(const file of (await readdir(`${root}/supabase/migrations`)).filter(f=>f>'20260917202524_'&&!productionOnly.includes(f)).sort()){
  const sql=await readFile(`${root}/supabase/migrations/${file}`,'utf8');
  if(!ran.has(sql))try{await db.exec(sql);}catch(e){throw Error(`${file}: ${e.message}`);}
