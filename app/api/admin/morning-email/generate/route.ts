@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { saveReportVersion } from "@/lib/morning-report/service";
+import { plainErrorBody } from "@/lib/plainError";
 import { runLocalQa } from "@/lib/morning-email/qa";
 import { buildEmailHtml, chicagoDateLabel, chicagoYmd } from "@/lib/morning-email/render-email";
 import type { MorningEmailDraft, QaMessage } from "@/lib/morning-email/types";
@@ -49,9 +50,8 @@ export async function POST(req: NextRequest) {
   try {
     html = buildEmailHtml(draft, { dateLabel });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "render error";
     return NextResponse.json(
-      { html: "", qa: [...qa, { level: "error", message: `Render failed: ${msg}` }], draftId: null },
+      { html: "", qa: [...qa, { level: "error", message: `Render failed. ${plainErrorBody("admin/morning-email/generate", "render_failed", e).message}` }], draftId: null },
       { status: 500 },
     );
   }
@@ -73,8 +73,8 @@ export async function POST(req: NextRequest) {
       });
       qa.push({ level: "ok", message: `Archived as ${draftId}.` });
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "unknown";
-      qa.push({ level: "warning", message: `Archive write threw: ${msg}. HTML returned anyway.` });
+      plainErrorBody("admin/morning-email/generate", "archive_write_failed", e);
+      qa.push({ level: "warning", message: "Archive write failed (the reason is in the server log). HTML returned anyway." });
     }
   } else {
     qa.push({ level: "warning", message: "SUPABASE_SERVICE_ROLE_KEY missing — skipped archive write." });

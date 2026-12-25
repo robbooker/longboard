@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "@/lib/auth";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,7 +44,7 @@ export async function GET(req: NextRequest) {
     .order("created_at", { ascending: false });
 
   if (error) {
-    return NextResponse.json({ error: "fetch_failed", message: error.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("admin/signup-requests", "fetch_failed", error), { status: 500 });
   }
 
   const requests = (data ?? []) as SignupRequest[];

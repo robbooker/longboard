@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { isOwnerProtectedFrom, OWNER_PROTECTED_MESSAGE } from "@/lib/chatOwner";
 import { forgetChatUser } from "@/lib/chatSessionCache";
 import { removeStageMembersAfterResponse, stageMemberIdOf } from "@/lib/chatStageRemove";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,7 +44,7 @@ export async function DELETE(
   const stageMember = await stageMemberIdOf(id);
   const { error: deleteErr } = await admin.auth.admin.deleteUser(id);
   if (deleteErr) {
-    return NextResponse.json({ error: "delete_failed", message: deleteErr.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("admin/users/[id]", "delete_failed", deleteErr), { status: 500 });
   }
 
   // auth.users relationships should cascade, but this keeps the local

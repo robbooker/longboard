@@ -29,6 +29,18 @@ export async function getCurrentUser(_req?: NextRequest): Promise<AuthResult> {
   return { ok: true, user: { id: profile.id, email: profile.email, role } };
 }
 
+/**
+ * True when the profile's email is the one this person signs in with (letter case and outer
+ * spaces aside). For the few routes that look something up by email and must not rest on the
+ * profile row alone. Reads the sign-in again, so keep it off busy routes.
+ */
+export async function profileEmailIsSignInEmail(user: AuthedUser): Promise<boolean> {
+  const supabase = await createClient();
+  const { data } = await supabase.auth.getUser();
+  const own = data.user?.id === user.id ? data.user.email?.trim().toLowerCase() : null;
+  return !!own && own === user.email.trim().toLowerCase();
+}
+
 /** Gate for any route a logged-in user can hit. */
 export async function requireUser(req: NextRequest): Promise<AuthResult> {
   return getCurrentUser(req);

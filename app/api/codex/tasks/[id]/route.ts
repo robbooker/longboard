@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -78,7 +79,7 @@ export async function PATCH(
     .maybeSingle();
 
   if (error) {
-    return NextResponse.json({ error: "update_failed", message: error.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("codex/tasks/[id]", "update_failed", error), { status: 500 });
   }
   if (!data) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });

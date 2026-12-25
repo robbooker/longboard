@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { hashInviteToken } from "@/lib/invites";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,6 +17,18 @@ function adminClient() {
   return createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+}
+
+/**
+ * A failed account write. The one reason meant for the person choosing a password (the sign-in
+ * service turned the password down as too weak) is passed on in its own words, as before; every
+ * other reason goes to the server log and the caller gets the plain sentence.
+ */
+function accountErrorBody(code: string, cause: unknown): { error: string; message: string } {
+  const body = plainErrorBody("invites/claim", code, cause);
+  const weak = !!cause && typeof cause === "object" && (cause as { code?: unknown }).code === "weak_password";
+  const reason = weak ? (cause as { message?: unknown }).message : null;
+  return typeof reason === "string" && reason ? { error: code, message: reason } : body;
 }
 
 export async function POST(req: NextRequest) {
@@ -50,7 +63,7 @@ export async function POST(req: NextRequest) {
     .maybeSingle();
 
   if (inviteErr) {
-    return NextResponse.json({ error: "invite_lookup_failed", message: inviteErr.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("invites/claim", "invite_lookup_failed", inviteErr), { status: 500 });
   }
   if (!invite || invite.revoked_at || invite.accepted_at) {
     return NextResponse.json({ error: "invite_not_available" }, { status: 404 });
@@ -65,7 +78,7 @@ export async function POST(req: NextRequest) {
     .limit(1);
 
   if (profileErr) {
-    return NextResponse.json({ error: "profile_lookup_failed", message: profileErr.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("invites/claim", "profile_lookup_failed", profileErr), { status: 500 });
   }
 
   const existingUserId = profileRows?.[0]?.id as string | undefined;
@@ -77,7 +90,7 @@ export async function POST(req: NextRequest) {
       email_confirm: true,
     });
     if (updateUserErr) {
-      return NextResponse.json({ error: "user_update_failed", message: updateUserErr.message }, { status: 500 });
+      return NextResponse.json(accountErrorBody("user_update_failed", updateUserErr), { status: 500 });
     }
   } else {
     const { data: created, error: createUserErr } = await admin.auth.admin.createUser({
@@ -86,10 +99,7 @@ export async function POST(req: NextRequest) {
       email_confirm: true,
     });
     if (createUserErr || !created.user?.id) {
-      return NextResponse.json(
-        { error: "user_create_failed", message: createUserErr?.message ?? "No user returned" },
-        { status: 500 }
-      );
+      return NextResponse.json(accountErrorBody("user_create_failed", createUserErr ?? "No user returned"), { status: 500 });
     }
     userId = created.user.id;
   }
@@ -102,7 +112,7 @@ export async function POST(req: NextRequest) {
     .is("revoked_at", null);
 
   if (acceptErr) {
-    return NextResponse.json({ error: "invite_accept_failed", message: acceptErr.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("invites/claim", "invite_accept_failed", acceptErr), { status: 500 });
   }
 
   return NextResponse.json({ email, userId });

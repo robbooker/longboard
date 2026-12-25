@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "@/lib/auth";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -56,7 +57,7 @@ export async function PATCH(
     .maybeSingle();
 
   if (error) {
-    return NextResponse.json({ error: "update_failed", message: error.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("admin/signup-requests/[id]", "update_failed", error), { status: 500 });
   }
   if (!data) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });

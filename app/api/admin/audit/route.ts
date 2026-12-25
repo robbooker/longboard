@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "@/lib/auth";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,7 +42,7 @@ export async function GET(req: NextRequest) {
         .select("id, changed_at, changed_by_email, field, old_value, new_value, source")
         .order("changed_at", { ascending: false })
         .limit(limit);
-      if (error) throw new Error(error.message);
+      if (error) throw error;
       return NextResponse.json({ type, rows: data ?? [], limit });
     }
 
@@ -52,13 +53,12 @@ export async function GET(req: NextRequest) {
         .select("id, created_at, user_email, broker, action, symbol, side, qty, order_type, response_status, error_message, duration_ms")
         .order("created_at", { ascending: false })
         .limit(limit);
-      if (error) throw new Error(error.message);
+      if (error) throw error;
       return NextResponse.json({ type, rows: data ?? [], limit });
     }
 
     return NextResponse.json({ error: "invalid_type", message: "Expected ?type=kill_switch or ?type=orders" }, { status: 400 });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "unknown";
-    return NextResponse.json({ error: "fetch_failed", message: msg }, { status: 500 });
+    return NextResponse.json(plainErrorBody("admin/audit", "fetch_failed", e), { status: 500 });
   }
 }

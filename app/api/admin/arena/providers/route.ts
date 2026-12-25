@@ -7,6 +7,7 @@ import {
   saveArenaProviderBaseUrl,
 } from "@/lib/arena/provider-keys";
 import { isArenaProviderKey } from "@/lib/arena/providers";
+import { plainErrorOnly } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -56,7 +57,6 @@ export async function POST(req: NextRequest) {
     const providers = await listArenaProviderKeys();
     return NextResponse.json({ providers });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "save_failed";
-    return NextResponse.json({ error: msg }, { status: 500 });
+    return NextResponse.json(plainErrorOnly("admin/arena/providers", "save_failed", e), { status: 500 });
   }
 }

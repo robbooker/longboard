@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "@/lib/auth";
+import { plainErrorOnly } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,7 +45,7 @@ export async function GET(request: NextRequest) {
       headers: { "cache-control": "no-store" },
     });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "rvol_diagnostics_failed" }, {
+    return NextResponse.json(plainErrorOnly("command2/rvol-diagnostics", "rvol_diagnostics_failed", error), {
       status: 500,
       headers: { "cache-control": "no-store" },
     });

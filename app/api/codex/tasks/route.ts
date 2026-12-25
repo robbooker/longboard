@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -46,7 +47,7 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await query;
   if (error) {
-    return NextResponse.json({ error: "load_failed", message: error.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("codex/tasks", "load_failed", error), { status: 500 });
   }
 
   return NextResponse.json({ tasks: data ?? [] });
@@ -90,7 +91,7 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (error) {
-    return NextResponse.json({ error: "insert_failed", message: error.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("codex/tasks", "insert_failed", error), { status: 500 });
   }
 
   return NextResponse.json({ task: data }, { status: 201 });

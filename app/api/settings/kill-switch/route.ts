@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getKillSwitchState, getEnvOverride } from "@/lib/killSwitch";
 import { requireAdmin, requireUser } from "@/lib/auth";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -87,7 +88,7 @@ export async function POST(req: NextRequest) {
 
   if (updateErr) {
     return NextResponse.json(
-      { error: "update_failed", message: updateErr.message },
+      plainErrorBody("settings/kill-switch", "update_failed", updateErr),
       { status: 500 }
     );
   }
