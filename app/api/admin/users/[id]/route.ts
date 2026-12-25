@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "@/lib/auth";
+import { isOwnerProtectedFrom, OWNER_PROTECTED_MESSAGE } from "@/lib/chatOwner";
 import { forgetChatUser } from "@/lib/chatSessionCache";
 import { removeStageMembersAfterResponse, stageMemberIdOf } from "@/lib/chatStageRemove";
 
@@ -27,6 +28,10 @@ export async function DELETE(
   const { id } = await params;
   if (id === auth.user.id) {
     return NextResponse.json({ error: "cannot_delete_self" }, { status: 400 });
+  }
+
+  if (isOwnerProtectedFrom(id, auth.user.id)) {
+    return NextResponse.json({ error: "owner_protected", message: OWNER_PROTECTED_MESSAGE }, { status: 403 });
   }
 
   const admin = adminClient();

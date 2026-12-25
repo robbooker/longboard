@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "@/lib/auth";
+import { isOwnerProtectedFrom, OWNER_PROTECTED_MESSAGE } from "@/lib/chatOwner";
 import { forgetChatUser } from "@/lib/chatSessionCache";
 import { removeStageViewerAfterResponse } from "@/lib/chatStageRemove";
 
@@ -30,6 +31,10 @@ export async function POST(
 
   if (id === auth.user.id && nextRole === "user") {
     return NextResponse.json({ error: "cannot_demote_self" }, { status: 400 });
+  }
+
+  if (isOwnerProtectedFrom(id, auth.user.id)) {
+    return NextResponse.json({ error: "owner_protected", message: OWNER_PROTECTED_MESSAGE }, { status: 403 });
   }
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;

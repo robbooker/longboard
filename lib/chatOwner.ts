@@ -53,3 +53,18 @@ export function isChatOwner(auth: OwnerCheckAuth, env: Record<string, string | u
   if (!auth.access.admin) return false;
   return typeof auth.user.id === "string" && auth.user.id.toLowerCase() === owner;
 }
+
+/** What another admin is told when they try to change the owner's account. */
+export const OWNER_PROTECTED_MESSAGE = "Only the owner can change the owner's account.";
+
+/**
+ * True when `targetId` is the owner's account and `actorId` is somebody else. The admin tools that
+ * change a person's role, suspend them or delete their account refuse in that case, so only the
+ * owner can change the owner. The database holds the same rule for direct writes to the owner's
+ * profile (supabase/migrations/20270204120200_profiles_owner_guard.sql).
+ */
+export function isOwnerProtectedFrom(targetId: string, actorId: string, env: Record<string, string | undefined> = process.env): boolean {
+  const owner = chatOwnerAccountId(env);
+  if (!owner || typeof targetId !== "string" || typeof actorId !== "string") return false;
+  return targetId.trim().toLowerCase() === owner && actorId.trim().toLowerCase() !== owner;
+}
