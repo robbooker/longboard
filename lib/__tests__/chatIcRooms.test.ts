@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   rpc: vi.fn(),
   db: vi.fn(),
-  sendEmail: vi.fn(async () => true),
+  sendEmail: vi.fn(async () => "sent"),
   createCode: vi.fn(async () => ({ ok: true as const, code: "73910456" })),
   redeemCode: vi.fn(async () => "ok" as const),
   claimIpSlot: vi.fn(async (): Promise<"ok" | "ip_rate_limited" | "unavailable"> => "ok"),

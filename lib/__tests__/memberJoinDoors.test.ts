@@ -606,6 +606,47 @@ describe("a code whose email could not be sent (email outage)", () => {
     expect(m.store.codes).toHaveLength(CODES_PER_HOUR);
   });
 
+  it("keeps the code, and counts it, when the send's fate is unknown: the email may still arrive", async () => {
+    m.store.people.set("ruth@example.test", { email: "ruth@example.test", name: "Ruth Rockwell", entitlements: ["rockwell"] });
+    const lost = [
+      () => Promise.reject(new DOMException("The operation was aborted due to timeout", "TimeoutError")), // our 8 second limit
+      () => Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } })), // cut off mid-way
+      () => Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: { code: "UND_ERR_SOCKET" } })),
+      () => Promise.reject(new TypeError("fetch failed")),
+      () => Promise.reject(new Error("anything else")),
+    ];
+    expect(lost).toHaveLength(CODES_PER_HOUR);
+    for (let i = 0; i < lost.length; i++) {
+      globalThis.fetch = lost[i] as unknown as typeof fetch;
+      expect(await ask(`203.0.113.${i + 1}`)).toMatchObject({ status: 503, body: { error: "email_unavailable" } });
+      expect(m.store.codes).toHaveLength(i + 1);
+    }
+    // Each kept code counts toward the hour, exactly as before this change.
+    up();
+    expect(await ask("203.0.113.50")).toMatchObject({ status: 429, body: { error: "too_many_codes" } });
+    expect(outbox).toHaveLength(0);
+  });
+
+  it("forgets the code only when nothing can have been sent: no connection, or the provider said no", async () => {
+    m.store.people.set("ruth@example.test", { email: "ruth@example.test", name: "Ruth Rockwell", entitlements: ["rockwell"] });
+    const never = [
+      () => Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } })),
+      () => Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } })),
+      async () => new Response("{}", { status: 500 }),
+      async () => new Response("{}", { status: 429 }),
+      async () => new Response("{}", { status: 422 }),
+    ];
+    for (let i = 0; i < never.length; i++) {
+      globalThis.fetch = never[i] as unknown as typeof fetch;
+      expect(await ask(`203.0.113.${i + 1}`)).toMatchObject({ status: 503, body: { error: "email_unavailable" } });
+      expect(m.store.codes).toHaveLength(0);
+    }
+    // Email is not set up at all: certain, too.
+    delete process.env.RESEND_API_KEY;
+    expect(await ask("203.0.113.9")).toMatchObject({ status: 503, body: { error: "email_unavailable" } });
+    expect(m.store.codes).toHaveLength(0);
+  });
+
   it("still counts every ask against the address, sent or not", async () => {
     m.store.people.set("ruth@example.test", { email: "ruth@example.test", name: "Ruth Rockwell", entitlements: ["rockwell"] });
     down();

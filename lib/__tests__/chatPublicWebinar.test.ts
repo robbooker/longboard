@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   origin: vi.fn(() => true),
   db: vi.fn(),
   auth: vi.fn(),
-  sendEmail: vi.fn(async () => true),
+  sendEmail: vi.fn(async () => "sent"),
   createCode: vi.fn(async () => ({ ok: true as const, code: "48291073" })),
   redeemCode: vi.fn(async () => "ok" as const),
   claimIpSlot: vi.fn(async (): Promise<"ok" | "ip_rate_limited" | "unavailable"> => "ok"),
@@ -113,7 +113,7 @@ beforeEach(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://supabase.example.test";
   process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-role-key";
   mocks.origin.mockReturnValue(true);
-  mocks.sendEmail.mockResolvedValue(true);
+  mocks.sendEmail.mockResolvedValue("sent");
   mocks.createCode.mockResolvedValue({ ok: true, code: "48291073" });
   mocks.redeemCode.mockResolvedValue("ok");
   mocks.claimIpSlot.mockResolvedValue("ok");

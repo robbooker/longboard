@@ -50,9 +50,12 @@ export async function POST(request: NextRequest) {
   }
   const made = await createJoinCode(db, email);
   if (!made.ok) return json({ error: made.error }, made.error === "too_many_codes" ? 429 : 503);
-  if (!(await sendJoinCodeEmail(email, made.code, doorKey))) {
-    // An unsent code does not use up one of the email's five an hour; the address's own limit above still counted this ask.
-    await forgetUnsentJoinCode(db, made.id);
+  const sent = await sendJoinCodeEmail(email, made.code, doorKey);
+  if (sent !== "sent") {
+    // A code that definitely was not sent does not use up one of the email's five an hour (the
+    // address's own limit above still counted this ask). After a timeout the email may still
+    // arrive, so that code stays, and counts.
+    if (sent === "failed") await forgetUnsentJoinCode(db, made.id);
     return json({ error: "email_unavailable" }, 503);
   }
   return json({ sent: true });
