@@ -62,7 +62,10 @@ async function readRobList() {
   };
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireUser(req);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status, headers: { "Cache-Control": "no-store" } });
+
   return NextResponse.json(await readRobList());
 }
 

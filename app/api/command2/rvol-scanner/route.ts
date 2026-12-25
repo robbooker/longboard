@@ -1,4 +1,5 @@
 import { NextResponse, after } from "next/server";
+import { getCurrentUser } from "@/lib/auth";
 import { scanRvolBuySignalsForResolutions } from "@/lib/scanners/rvolScanner";
 import {
   fetchCachedLongTermMomentumSignals,
@@ -21,7 +22,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const SCANNER_CACHE_CONTROL = "public, s-maxage=30, stale-while-revalidate=60";
+// Members only, so never held by the CDN: every open page still shares one stored scan
+// (lib/scanners/rvolSharedCache.ts).
+const SCANNER_CACHE_CONTROL = "private, no-store";
 const NO_STORE = "no-store";
 const INTRADAY_SIGNAL_RESOLUTIONS = ["1m", "5m"] as const satisfies readonly IntradayResolution[];
 const LONG_TERM_SIGNAL_RESOLUTIONS = ["1h", "4h"] as const satisfies readonly IntradayResolution[];
@@ -185,6 +188,9 @@ function json(body: unknown) {
 }
 
 export async function GET(request: Request) {
+  const auth = await getCurrentUser();
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status, headers: { "Cache-Control": NO_STORE } });
+
   const url = new URL(request.url);
   const rawDate = url.searchParams.get("date");
   const etDate = rawDate && DATE_PATTERN.test(rawDate) ? rawDate : mostRecentTradingDay();

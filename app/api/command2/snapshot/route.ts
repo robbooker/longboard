@@ -1,15 +1,17 @@
 import { NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth";
 import { getLatestMorningArchive } from "@/lib/morningArchive";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Public read of the latest morning_email_archive row. /command2 is
-// intentionally public during the build phase, so this route mirrors
-// that visibility — no auth gate. Service role inside
-// getLatestMorningArchive() is required because the table has RLS on
-// with no policies; anon reads return zero rows.
+// Latest morning_email_archive row for signed-in members, like /command2
+// itself. Service role inside getLatestMorningArchive() is required
+// because the table has RLS on with no policies.
 export async function GET() {
+  const auth = await getCurrentUser();
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status, headers: { "Cache-Control": "no-store" } });
+
   try {
     const snapshot = await getLatestMorningArchive();
     return NextResponse.json(snapshot, {

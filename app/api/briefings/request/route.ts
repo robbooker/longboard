@@ -24,11 +24,11 @@
 //     -H "content-type: application/json" -d '{"ticker":"NEWX"}' | jq
 //   # → { "status": "error", "request_id": "...", "error_message": "boom" }
 //
-// Auth: open for now. The schema has a nullable `requested_by` column for a
-// future auth hookup; service role bypasses RLS so anonymous inserts work today.
+// Auth: signed-in members only. The row is still written with the service role.
 
 import { NextRequest, NextResponse } from "next/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import { requireUser } from "@/lib/auth";
 import { todayEt } from "@/lib/briefings/dates";
 import type {
   BriefingApiResponse,
@@ -50,6 +50,9 @@ function adminSupabase() {
 const TICKER_RE = /^[A-Z0-9.]{1,10}$/;
 
 export async function POST(req: NextRequest) {
+  const auth = await requireUser(req);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status, headers: { "Cache-Control": "no-store" } });
+
   let body: unknown;
   try {
     body = await req.json();
