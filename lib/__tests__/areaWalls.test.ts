@@ -426,7 +426,9 @@ describe("the real repo", { timeout: 30_000 }, () => {
       ]),
     );
     // Widening the doorway is a decision: it has to be made here as well as in areas.json.
-    expect(billing.public.map((entry: { file: string }) => entry.file)).toEqual(["lib/memberAccess.ts"]);
+    // unmatchedPurchases.ts: a read-only list of Stripe event ids and times (never who paid), for the watchdog alone.
+    expect(billing.public.map((entry: { file: string }) => entry.file)).toEqual(["lib/memberAccess.ts", "lib/members/unmatchedPurchases.ts"]);
+    expect(billing.public.find((entry: { file: string }) => entry.file === "lib/members/unmatchedPurchases.ts").onlyFrom).toEqual(["lib/opsWatchdogServer.ts"]);
     // Nothing outside may import these, not even by an allowed crossing: the webhook, the Stripe client and event handling,
     // the member store, chargebacks and Member Management. welcome.ts, join.ts and upgrade.ts cannot be listed yet: older
     // code still imports them (the Monday reminders' sign-in links, the upgrade row; docs/chat-area-walls.md, "To untangle later").

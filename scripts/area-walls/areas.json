@@ -166,7 +166,8 @@
         "scripts/members/**"
       ],
       "public": [
-        { "file": "lib/memberAccess.ts", "offers": "The one question other areas may ask: what has this member bought? The entitlement key names, the check on a signed-in request (accessHasEntitlement), the read of a member's active keys (memberEntitlements, hasEntitlement) and the email and key tidy-up helpers. Read only: it never grants, changes or charges anything." }
+        { "file": "lib/memberAccess.ts", "offers": "The one question other areas may ask: what has this member bought? The entitlement key names, the check on a signed-in request (accessHasEntitlement), the read of a member's active keys (memberEntitlements, hasEntitlement) and the email and key tidy-up helpers. Read only: it never grants, changes or charges anything." },
+        { "file": "lib/members/unmatchedPurchases.ts", "offers": "The list of paid Stripe checkouts that matched no product (listUnmatchedPurchases): the Stripe event id and its times, never who paid. Read only, for the watchdog's alert.", "onlyFrom": ["lib/opsWatchdogServer.ts"] }
       ],
       "allowed": [
         { "from": "app/chat/page.tsx", "mayImport": ["lib/members/upgrade.ts"], "reason": "The chat screen asks whether to show the 'Upgrade to Inner Circle' row (canSeeUpgradeRow). To untangle: a small public file that offers only that question." },

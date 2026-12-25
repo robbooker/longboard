@@ -162,8 +162,8 @@ export async function isLongboardEmail(db: SupabaseClient, email: string) {
   return (data ?? []).length > 0;
 }
 
-/** Make a code row; returns the code to email, or a reason it can't be sent now. */
-export async function createJoinCode(db: SupabaseClient, email: string, now = new Date()): Promise<{ ok: true; code: string } | { ok: false; error: "too_many_codes" | "unavailable" }> {
+/** Make a code row; returns the code to email (and the row's id), or a reason it can't be sent now. */
+export async function createJoinCode(db: SupabaseClient, email: string, now = new Date()): Promise<{ ok: true; code: string; id: string } | { ok: false; error: "too_many_codes" | "unavailable" }> {
   const since = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
   const recent = await db.from("member_login_codes").select("id").eq("email", email).gt("created_at", since);
   if (recent.error) return { ok: false, error: "unavailable" };
@@ -176,7 +176,24 @@ export async function createJoinCode(db: SupabaseClient, email: string, now = ne
     code_hash: joinCodeHash(id, code),
     expires_at: new Date(now.getTime() + CODE_TTL_MS).toISOString(),
   });
-  return error ? { ok: false, error: "unavailable" } : { ok: true, code };
+  return error ? { ok: false, error: "unavailable" } : { ok: true, code, id };
+}
+
+/**
+ * The code's email definitely was not sent (sendJoinCodeEmail answered "failed"): take the unused
+ * row away, so it does not count toward CODES_PER_HOUR (five failed sends in an email outage would
+ * otherwise lock the address out for an hour after email is back). Never called when the send's
+ * fate is unknown: that email may still arrive, so its code stays and counts. Only this one row,
+ * and only while unused. The per-address limits
+ * (claim_open_door_code_slot) were counted before the send and stay counted, sent or not. Never
+ * throws: if the row cannot be removed it simply counts, as before.
+ */
+export async function forgetUnsentJoinCode(db: SupabaseClient, id: string): Promise<void> {
+  try {
+    await db.from("member_login_codes").delete().eq("id", id).is("consumed_at", null);
+  } catch {
+    // counted, as before
+  }
 }
 
 /** Check a code against the newest live one for this email. Each try counts; a match is used up. */
@@ -235,11 +252,27 @@ export function buildJoinCodeEmail(code: string, door: JoinDoorKey = "club") {
   };
 }
 
-/** The code email, through Resend (RESEND_API_KEY; from MEMBERS_FROM_EMAIL). */
-export async function sendJoinCodeEmail(email: string, code: string, door: JoinDoorKey = "club"): Promise<boolean> {
+/** "failed": it definitely did not go. "unknown": no answer came back, so it may still arrive. */
+export type JoinCodeSend = "sent" | "failed" | "unknown";
+
+/** Errors that mean the request never reached the provider (no address, refused, no route). */
+const NEVER_SENT_CODES = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH"]);
+
+function neverSent(error: unknown): boolean {
+  const cause = (error as { cause?: { code?: unknown } } | null)?.cause;
+  return typeof cause?.code === "string" && NEVER_SENT_CODES.has(cause.code);
+}
+
+/**
+ * The code email, through Resend (RESEND_API_KEY; from MEMBERS_FROM_EMAIL). "failed" only when it
+ * is certain nothing was sent: email is not set up, the request could not be made, or the provider
+ * answered with an error. A timeout or a lost answer is "unknown".
+ */
+export async function sendJoinCodeEmail(email: string, code: string, door: JoinDoorKey = "club"): Promise<JoinCodeSend> {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.MEMBERS_FROM_EMAIL;
-  if (!apiKey || !from) return false;
+  if (!apiKey || !from) return "failed";
+  let failure: unknown = null;
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
@@ -250,6 +283,10 @@ export async function sendJoinCodeEmail(email: string, code: string, door: JoinD
       ...buildJoinCodeEmail(code, door),
     }),
     signal: AbortSignal.timeout(8000),
-  }).catch(() => null);
-  return !!response?.ok;
+  }).catch((error: unknown) => {
+    failure = error;
+    return null;
+  });
+  if (!response) return neverSent(failure) ? "failed" : "unknown";
+  return response.ok ? "sent" : "failed";
 }

@@ -42,7 +42,7 @@
     },
     {
       "path": "/api/cron/ai-insights",
-      "schedule": "30 0,1 * * 2-6"
+      "schedule": "30 0,1,2 * * 2-6"
     },
     {
       "path": "/api/cron/chat-summary",
@@ -99,6 +99,10 @@
     {
       "path": "/api/cron/gainers-lookup",
       "schedule": "* 0,8-23 * * 1-6"
+    },
+    {
+      "path": "/api/cron/watchdog",
+      "schedule": "*/5 * * * *"
     }
   ],
   "functions": {
