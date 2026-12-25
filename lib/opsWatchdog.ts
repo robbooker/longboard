@@ -9,8 +9,13 @@ import { isUsMarketEarlyClose, isUsMarketHoliday, usMarketCalendarCovers } from 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-/** No new Gainers alert for this long, with the market open, is a problem. */
-export const GAINERS_QUIET_MINUTES = 60;
+/**
+ * No new Gainers alert for this long, with the market open, is a problem. Measured on production
+ * (45 days to 2026-12-25): the longest natural gap in regular hours was 98 minutes, so 60 would
+ * have cried wolf three times. The alert's words and the earliest time silence can be judged
+ * (this long after the 9:30 AM open) both follow from this number.
+ */
+export const GAINERS_QUIET_MINUTES = 120;
 export const GAINERS_REMIND_MS = HOUR;
 export const CRON_REMIND_MS = 24 * HOUR;
 /** Unmatched Stripe purchases older than this are never announced (a first run does not dig up history). */

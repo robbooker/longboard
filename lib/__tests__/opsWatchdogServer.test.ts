@@ -89,14 +89,15 @@ describe("the watchdog's run", () => {
   it("Gainers silence: one message, nothing for the next runs, one reminder an hour later, one back to normal", async () => {
     gainersAlert("2026-12-23T15:40:00Z"); // 10:40 AM New York
     gainersAlert("2026-12-22T20:00:00Z");
-    expect((await run("2026-12-23T16:35:00Z")).status).toBe("quiet"); // 55 minutes: not yet
-    expect((await run("2026-12-23T16:45:00Z")).status).toBe("posted");
-    expect(posts).toHaveLength(1);
-    expect(posts[0].body).toBe("Watchdog:\n\nGainers alerts may have stopped. The last alert came in at Wed, Dec 23, 9:40 AM Central (10:40 AM Eastern). Nothing new has arrived for over 60 minutes while the market is open. Please check that the Telegram relay is running.");
-    for (const minute of ["50", "55"]) expect((await run(`2026-12-23T16:${minute}:00Z`)).status).toBe("quiet");
-    for (let minute = 0; minute < 45; minute += 5) expect((await run(`2026-12-23T17:${String(minute).padStart(2, "0")}:00Z`)).status).toBe("quiet");
-    expect(posts).toHaveLength(1);
+    expect((await run("2026-12-23T16:45:00Z")).status).toBe("quiet"); // 65 minutes: a normal gap
+    expect((await run("2026-12-23T17:35:00Z")).status).toBe("quiet"); // 115 minutes: not yet
     expect((await run("2026-12-23T17:45:00Z")).status).toBe("posted");
+    expect(posts).toHaveLength(1);
+    expect(posts[0].body).toBe("Watchdog:\n\nGainers alerts may have stopped. The last alert came in at Wed, Dec 23, 9:40 AM Central (10:40 AM Eastern). Nothing new has arrived for over 120 minutes while the market is open. Please check that the Telegram relay is running.");
+    for (const minute of ["50", "55"]) expect((await run(`2026-12-23T17:${minute}:00Z`)).status).toBe("quiet");
+    for (let minute = 0; minute < 45; minute += 5) expect((await run(`2026-12-23T18:${String(minute).padStart(2, "0")}:00Z`)).status).toBe("quiet");
+    expect(posts).toHaveLength(1);
+    expect((await run("2026-12-23T18:45:00Z")).status).toBe("posted");
     expect(posts[1].body).toBe("Watchdog:\n\nReminder: still no new Gainers alerts while the market is open. The last alert came in at Wed, Dec 23, 9:40 AM Central (10:40 AM Eastern).");
     // After the close nothing is said, and the problem stays open overnight.
     expect((await run("2026-12-23T21:05:00Z")).status).toBe("quiet");
@@ -114,29 +115,29 @@ describe("the watchdog's run", () => {
 
   it("does not raise the Gainers alarm on a holiday, a weekend or after an early close", async () => {
     gainersAlert("2026-12-24T17:30:00Z"); // 12:30 PM on Christmas Eve, the last of the half day
-    for (const when of ["2026-12-24T19:00:00Z", "2026-12-24T20:30:00Z", "2026-12-25T17:00:00Z", "2026-12-26T17:00:00Z", "2026-12-27T17:00:00Z", "2026-12-28T15:00:00Z"])
+    for (const when of ["2026-12-24T19:00:00Z", "2026-12-24T20:30:00Z", "2026-12-25T17:00:00Z", "2026-12-26T17:00:00Z", "2026-12-27T17:00:00Z", "2026-12-28T15:00:00Z", "2026-12-28T16:25:00Z"])
       expect((await run(when)).status, when).toBe("quiet");
     expect(post).not.toHaveBeenCalled();
-    // Monday, an hour after the open with still nothing: now it is a problem.
-    expect((await run("2026-12-28T15:30:00Z")).status).toBe("posted");
+    // Monday, two hours after the open with still nothing: now it is a problem.
+    expect((await run("2026-12-28T16:30:00Z")).status).toBe("posted");
   });
 
   it("a failed post saves nothing, so the next run says it, once", async () => {
     gainersAlert("2026-12-23T15:40:00Z");
     postStatus = "failed";
-    expect((await run("2026-12-23T16:45:00Z")).status).toBe("post_failed");
+    expect((await run("2026-12-23T17:45:00Z")).status).toBe("post_failed");
     expect(m.tables.ops_watchdog_alerts).toEqual([]);
     postStatus = "posted";
-    expect((await run("2026-12-23T16:50:00Z")).status).toBe("posted");
+    expect((await run("2026-12-23T17:50:00Z")).status).toBe("posted");
     expect(posts).toHaveLength(1);
     // Posted but the state could not be saved: the next run sends the same named post, which the room drops.
     m = memoryDb();
     gainersAlert("2026-12-23T15:40:00Z");
     m.broken.add("write ops_watchdog_alerts");
-    expect((await run("2026-12-23T16:45:00Z")).status).toBe("save_failed");
+    expect((await run("2026-12-23T17:45:00Z")).status).toBe("save_failed");
     m.broken.clear();
     postStatus = "duplicate";
-    expect((await run("2026-12-23T16:50:00Z")).status).toBe("posted");
+    expect((await run("2026-12-23T17:50:00Z")).status).toBe("posted");
     expect(post.mock.calls.at(-1)![1]).toBe(post.mock.calls.at(-2)![1]);
     expect(posts).toHaveLength(1);
   });
@@ -193,7 +194,7 @@ describe("the watchdog's run", () => {
     gainersAlert("2026-12-23T15:40:00Z");
     await recordCronRun(m.db, "ai-insights", false, new Date("2026-12-23T01:30:30Z"));
     m.tables.member_stripe_events.push({ event_id: "evt_x", type: "checkout.session.completed", livemode: true, processed_at: "2026-12-23T16:00:00Z", stripe_created_at: null, outcome: "no_email" });
-    expect((await run("2026-12-23T16:45:00Z")).status).toBe("posted");
+    expect((await run("2026-12-23T17:45:00Z")).status).toBe("posted");
     expect(post).toHaveBeenCalledTimes(1);
     expect(posts[0].body.split("\n\n")).toEqual([
       "Watchdog:",

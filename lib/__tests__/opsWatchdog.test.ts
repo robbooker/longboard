@@ -3,24 +3,26 @@
 import { describe, expect, it } from "vitest";
 import { isUsMarketEarlyClose, isUsMarketHoliday, usMarketCalendarCovers } from "@/lib/marketCalendar";
 import { isUnmatchedOutcome } from "@/lib/members/unmatchedPurchases";
-import { CRON_REMIND_MS, GAINERS_REMIND_MS, STRIPE_LOOKBACK_MS, WATCHED_JOBS, centralEastern, cronReading, decide, gainersCheckDue, gainersReading, stripeDecision, stripeSince, watchdogMessage, type AlertRow, type Reading } from "@/lib/opsWatchdog";
+import { CRON_REMIND_MS, GAINERS_QUIET_MINUTES, GAINERS_REMIND_MS, STRIPE_LOOKBACK_MS, WATCHED_JOBS, centralEastern, cronReading, decide, gainersCheckDue, gainersReading, stripeDecision, stripeSince, watchdogMessage, type AlertRow, type Reading } from "@/lib/opsWatchdog";
 
 const at = (iso: string) => new Date(iso);
 const MIN = 60_000;
 
 describe("when Gainers silence can be judged", () => {
-  it("only from an hour after the open until the close, New York time, winter and summer", () => {
+  it("only from two hours after the open (the quiet limit) until the close, New York time, winter and summer", () => {
     // Wednesday Dec 23 2026 (winter, New York is UTC-5).
     expect(gainersCheckDue(at("2026-12-23T14:30:00Z"))).toBe(false); // 9:30 AM, the open
-    expect(gainersCheckDue(at("2026-12-23T15:29:00Z"))).toBe(false); // 10:29 AM
-    expect(gainersCheckDue(at("2026-12-23T15:30:00Z"))).toBe(true); // 10:30 AM
+    expect(GAINERS_QUIET_MINUTES).toBe(120);
+    expect(gainersCheckDue(at("2026-12-23T15:30:00Z"))).toBe(false); // 10:30 AM
+    expect(gainersCheckDue(at("2026-12-23T16:29:00Z"))).toBe(false); // 11:29 AM
+    expect(gainersCheckDue(at("2026-12-23T16:30:00Z"))).toBe(true); // 11:30 AM
     expect(gainersCheckDue(at("2026-12-23T20:59:00Z"))).toBe(true); // 3:59 PM
     expect(gainersCheckDue(at("2026-12-23T21:00:00Z"))).toBe(false); // 4:00 PM, the close
     expect(gainersCheckDue(at("2026-12-23T09:00:00Z"))).toBe(false); // 4:00 AM, premarket
     expect(gainersCheckDue(at("2026-12-24T00:30:00Z"))).toBe(false); // 7:30 PM, after hours
     // Wednesday Jul 1 2026 (summer, New York is UTC-4).
-    expect(gainersCheckDue(at("2026-07-01T14:29:00Z"))).toBe(false); // 10:29 AM
-    expect(gainersCheckDue(at("2026-07-01T14:30:00Z"))).toBe(true); // 10:30 AM
+    expect(gainersCheckDue(at("2026-07-01T15:29:00Z"))).toBe(false); // 11:29 AM
+    expect(gainersCheckDue(at("2026-07-01T15:30:00Z"))).toBe(true); // 11:30 AM
     expect(gainersCheckDue(at("2026-07-01T19:59:00Z"))).toBe(true); // 3:59 PM
     expect(gainersCheckDue(at("2026-07-01T20:00:00Z"))).toBe(false); // 4:00 PM
   });
@@ -38,7 +40,8 @@ describe("when Gainers silence can be judged", () => {
   it("stops at 1:00 PM New York on an early close", () => {
     for (const day of ["2026-11-27", "2026-12-24", "2027-11-26"]) {
       expect(isUsMarketEarlyClose(day), day).toBe(true);
-      expect(gainersCheckDue(at(`${day}T15:30:00Z`)), day).toBe(true); // 10:30 AM
+      expect(gainersCheckDue(at(`${day}T16:29:00Z`)), day).toBe(false); // 11:29 AM
+      expect(gainersCheckDue(at(`${day}T16:30:00Z`)), day).toBe(true); // 11:30 AM: a 90 minute window is left
       expect(gainersCheckDue(at(`${day}T17:59:00Z`)), day).toBe(true); // 12:59 PM
       expect(gainersCheckDue(at(`${day}T18:00:00Z`)), day).toBe(false); // 1:00 PM
       expect(gainersCheckDue(at(`${day}T19:30:00Z`)), day).toBe(false); // 2:30 PM
@@ -62,23 +65,29 @@ describe("times in the messages", () => {
 
 describe("the Gainers reading", () => {
   const noon = at("2026-12-23T17:00:00Z"); // Wednesday, 12:00 PM New York
-  it("is bad after an hour of silence in market hours, with the last alert's time", () => {
-    const reading = gainersReading(noon, "2026-12-23T15:59:00Z");
-    expect(reading).toMatchObject({ signal: "gainers-quiet", status: "bad", episode: "2026-12-23T15:59:00.000Z", remindEveryMs: GAINERS_REMIND_MS });
+  it("is bad after two hours of silence in market hours, with the last alert's time", () => {
+    const reading = gainersReading(noon, "2026-12-23T14:59:00Z");
+    expect(reading).toMatchObject({ signal: "gainers-quiet", status: "bad", episode: "2026-12-23T14:59:00.000Z", remindEveryMs: GAINERS_REMIND_MS });
     if (reading.status !== "bad") throw new Error("expected bad");
-    expect(reading.started).toBe("Gainers alerts may have stopped. The last alert came in at Wed, Dec 23, 9:59 AM Central (10:59 AM Eastern). Nothing new has arrived for over 60 minutes while the market is open. Please check that the Telegram relay is running.");
-    expect(reading.reminder).toBe("Reminder: still no new Gainers alerts while the market is open. The last alert came in at Wed, Dec 23, 9:59 AM Central (10:59 AM Eastern).");
+    expect(reading.started).toBe("Gainers alerts may have stopped. The last alert came in at Wed, Dec 23, 8:59 AM Central (9:59 AM Eastern). Nothing new has arrived for over 120 minutes while the market is open. Please check that the Telegram relay is running.");
+    expect(reading.reminder).toBe("Reminder: still no new Gainers alerts while the market is open. The last alert came in at Wed, Dec 23, 8:59 AM Central (9:59 AM Eastern).");
+    expect(reading.started).toContain(`over ${GAINERS_QUIET_MINUTES} minutes`);
   });
-  it("is ok while an alert is under an hour old, at any time of day", () => {
-    expect(gainersReading(noon, "2026-12-23T16:01:00Z")).toMatchObject({ status: "ok", recovered: "Gainers alerts are back to normal. A new alert came in at Wed, Dec 23, 10:01 AM Central (11:01 AM Eastern)." });
+  it("is ok while an alert is under two hours old, at any time of day", () => {
+    expect(gainersReading(noon, "2026-12-23T15:01:00Z")).toMatchObject({ status: "ok", recovered: "Gainers alerts are back to normal. A new alert came in at Wed, Dec 23, 9:01 AM Central (10:01 AM Eastern)." });
+    // The production gaps that a 60 minute limit would have called an outage: 61, 74 and 98 minutes.
+    for (const minutes of [61, 74, 98, 119]) expect(gainersReading(at("2026-12-23T19:00:00Z"), new Date(Date.parse("2026-12-23T19:00:00Z") - minutes * MIN).toISOString()).status, `${minutes} minutes`).toBe("ok");
+    expect(gainersReading(at("2026-12-23T19:00:00Z"), "2026-12-23T16:59:00Z").status).toBe("bad"); // 121 minutes
     expect(gainersReading(at("2026-12-24T00:30:00Z"), "2026-12-24T00:10:00Z").status).toBe("ok"); // after hours
   });
   it("cannot tell outside market hours, on holidays and on weekends, however old the last alert", () => {
     expect(gainersReading(at("2026-12-23T22:30:00Z"), "2026-12-23T15:00:00Z").status).toBe("unknown"); // 5:30 PM
     expect(gainersReading(at("2026-12-25T17:00:00Z"), "2026-12-24T17:30:00Z").status).toBe("unknown"); // Christmas
     expect(gainersReading(at("2026-12-26T17:00:00Z"), "2026-12-24T17:30:00Z").status).toBe("unknown"); // Saturday
-    expect(gainersReading(at("2026-12-24T19:00:00Z"), "2026-12-24T17:30:00Z").status).toBe("unknown"); // 2 PM on the early close
+    expect(gainersReading(at("2026-12-24T20:30:00Z"), "2026-12-24T17:30:00Z").status).toBe("unknown"); // 3:30 PM on the early close, three hours on
+    expect(gainersReading(at("2026-12-24T17:45:00Z"), "2026-12-24T15:40:00Z").status).toBe("bad"); // 12:45 PM on the early close, 125 minutes: still judged
     expect(gainersReading(at("2026-12-23T15:00:00Z"), "2026-12-22T20:00:00Z").status).toBe("unknown"); // 10:00 AM: the open was 30 minutes ago
+    expect(gainersReading(at("2026-12-23T16:25:00Z"), "2026-12-22T20:00:00Z").status).toBe("unknown"); // 11:25 AM: open under two hours
   });
   it("is bad with no alert at all in market hours", () => {
     const reading = gainersReading(noon, null);
@@ -196,7 +205,7 @@ describe("unmatched Stripe purchases", () => {
 describe("the message", () => {
   it("is one post with a heading, in plain English, with no long dashes", () => {
     const texts = [
-      gainersReading(at("2026-12-23T17:00:00Z"), "2026-12-23T15:59:00Z"),
+      gainersReading(at("2026-12-23T17:00:00Z"), "2026-12-23T14:59:00Z"),
       gainersReading(at("2026-12-23T17:00:00Z"), "2026-12-23T16:59:00Z"),
       ...WATCHED_JOBS.flatMap((watched) => [
         cronReading(watched, { job: watched.job, last_run_at: "2026-12-23T08:00:00Z", last_status: "failed", last_ok_at: null }, at("2026-12-23T17:00:00Z")),
