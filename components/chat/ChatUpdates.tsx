@@ -1,5 +1,6 @@
 "use client";
 import { ChatUpdateCoordinator, type ChatAccessUpdate } from "@/lib/chatUpdateCoordinator";
+import { createChatServiceTrouble, type ChatServiceTrouble } from "@/lib/chatServiceTrouble";
 import type { ChatRoom } from "@/lib/publicChat";
 import { withBrowserSupabase } from "@/lib/supabase/lazyClient";
 import { realtimeRoomEventChangesThreads } from "@/lib/chatRealtimeRoom";
@@ -18,6 +19,7 @@ import {
   useRef,
   useCallback,
   useMemo,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import {
@@ -196,6 +198,14 @@ export function useChatNameRefresh(refresh: () => void, changesOnly = false) {
 }
 const Context = createContext<ChatUpdateCoordinator | null>(null);
 const AccessContext = createContext<ChatAccessUpdate | null>(null);
+const TroubleContext = createContext<ChatServiceTrouble | null>(null);
+const noTrouble = () => false;
+const neverChanges = () => () => undefined;
+/** True while the chat's background reads have kept failing for a while (lib/chatServiceTrouble.ts). */
+export function useChatServiceTrouble() {
+  const trouble = useContext(TroubleContext);
+  return useSyncExternalStore(trouble?.subscribe ?? neverChanges, trouble?.current ?? noTrouble, noTrouble);
+}
 export function useChatAccess(accountId?: string) {
   const access = useContext(AccessContext);
   return access?.accountId === accountId ? access : null;
@@ -262,10 +272,15 @@ export function ChatUpdatesProvider({
     unauthorized.current?.();
     window.location.replace("/chat/login");
   };
+  const [trouble] = useState(() => createChatServiceTrouble());
   const [updates] = useState(
     () =>
       new ChatUpdateCoordinator(
         {
+          // A read that failed because this device went offline is not the chat's trouble.
+          batch: (ok) => {
+            if (ok || navigator.onLine) trouble.record(ok);
+          },
           fetch: (...args) => fetch(...args),
           active: () => !document.hidden && navigator.onLine,
           now: () => Date.now(),
@@ -439,9 +454,11 @@ export function ChatUpdatesProvider({
   );
   return (
     <Context.Provider value={updates}>
-      <AccessContext.Provider value={access}>
-        <IdentityContext.Provider value={identity}>{children}</IdentityContext.Provider>
-      </AccessContext.Provider>
+      <TroubleContext.Provider value={trouble}>
+        <AccessContext.Provider value={access}>
+          <IdentityContext.Provider value={identity}>{children}</IdentityContext.Provider>
+        </AccessContext.Provider>
+      </TroubleContext.Provider>
     </Context.Provider>
   );
 }

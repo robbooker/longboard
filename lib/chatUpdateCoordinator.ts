@@ -86,6 +86,12 @@ export type CoordinatorEnvironment = {
   phase?: number;
   unauthorized?: () => void;
   access?: (value: ChatAccessUpdate) => void;
+  /**
+   * One batched read finished: true when the server answered it, false when it did not answer or
+   * answered 5xx. Not called for "signed out" or "not allowed" answers, nor for a cancelled read.
+   * Feeds the "chat is having trouble" notice (lib/chatServiceTrouble.ts); changes nothing else.
+   */
+  batch?: (ok: boolean) => void;
 };
 
 /** One scheduler and batched transport per mounted, authenticated chat shell. */
@@ -560,6 +566,8 @@ export class ChatUpdateCoordinator {
     this.controllers.add(controller);
     // Bound hung requests so reconnection cannot be held hostage indefinitely.
     let timedOut = false;
+    // true: answered. false: no answer, or 5xx. null: a real answer that is not ours to count (401, 403, 429).
+    let answered: boolean | null | undefined;
     const timeout = setTimeout(() => {
       timedOut = true;
       console.info("[chat-updates] batch-timeout");
@@ -575,6 +583,7 @@ export class ChatUpdateCoordinator {
       })
       .then(async (response) => {
         if (this.stopped || generation !== this.generation) return;
+        answered = response.ok ? true : response.status >= 500 ? false : null;
         if (response.status === 401 || response.status === 403) this.env.unauthorized?.();
         const body = await response.json();
         if (this.stopped || generation !== this.generation) return;
@@ -612,7 +621,9 @@ export class ChatUpdateCoordinator {
           else p.reject(new Error("Incomplete chat update."));
         }
       })
-      .catch(() =>
+      .catch(() => {
+        // No answer at all, or an answer that could not be read.
+        if (answered !== null) answered = false;
         batch.forEach(([, p]) =>
           p.reject(
             this.stopped || generation !== this.generation
@@ -621,10 +632,12 @@ export class ChatUpdateCoordinator {
                 ? new ChatReadTimeout()
                 : new ChatReadUnavailable(),
           ),
-        ),
-      )
+        );
+      })
       .finally(() => {
         clearTimeout(timeout);
+        if (typeof answered === "boolean" && !this.stopped && generation === this.generation)
+          this.env.batch?.(answered);
         this.controllers.delete(controller);
         batch.forEach(([path, p]) => {
           if (this.inflight.get(path) === p) this.inflight.delete(path);

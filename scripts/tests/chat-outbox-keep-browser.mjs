@@ -77,8 +77,8 @@ try{
   return {all:[...el.querySelectorAll('button')].map(b=>b.textContent.trim()),text:el.textContent,failed:el.hasAttribute('data-send-failed'),queued:el.hasAttribute('data-send-queued'),retrying:el.hasAttribute('data-send-retrying'),pending:el.hasAttribute('data-pending'),buttons:buttons.map(b=>b.textContent.trim()),enabled:buttons.filter(b=>!b.disabled).map(b=>b.textContent.trim())};},text);
  const roomCount=text=>page.$$eval('article',(els,t)=>els.filter(e=>!e.parentElement.closest('article')&&e.textContent.includes(t)).length,text);
  const roomIs=(text,test,label,timeout=10000*scale)=>until(async()=>{const row=await roomRow(text);return Boolean(row&&test(row));},timeout,label);
- const waiting=row=>row.queued&&row.text.includes('Waiting for connection')&&!row.text.includes('Not sent')&&row.enabled.includes('Retry now')&&row.enabled.includes('Delete');
- const signedOut=row=>row.failed&&row.text.includes('Not sent')&&row.text.includes('Sign in again to send.')&&!row.text.includes('Waiting for connection')&&row.buttons.join()==='Try again,Delete';
+ const waiting=row=>row.queued&&row.text.includes('Waiting to send')&&!row.text.includes('Not sent')&&row.enabled.includes('Retry now')&&row.enabled.includes('Delete');
+ const signedOut=row=>row.failed&&row.text.includes('Not sent')&&row.text.includes('Sign in again to send.')&&!row.text.includes('Waiting for connection')&&!row.text.includes('Waiting to send')&&row.buttons.join()==='Try again,Delete';
  const delivered=row=>!row.pending&&!row.failed&&!row.queued&&!row.retrying;
  const press=(text,label)=>page.evaluate((t,l)=>{const el=[...document.querySelectorAll('article')].filter(e=>!e.parentElement.closest('article')).find(e=>e.textContent.includes(t));const b=[...el.querySelectorAll('button')].find(b=>b.textContent.trim()===l);if(!b)throw new Error(`${l} is missing`);b.click();},text,label);
  // Everything that can start a delivery, in one go: the button, back online, window focus, tab shown again.
@@ -93,7 +93,7 @@ try{
  // R1: a refused room message (400) is still "Not sent" after a reload, is never sent again, and goes when deleted.
  const refused=`Kept refused ${stamp}`;mode.once=400;mode.error='invalid_message';
  await send(refused);
- const isRefused=row=>row.failed&&row.text.includes('Not sent')&&row.text.includes('This message could not be sent.')&&!row.text.includes('Waiting for connection')&&row.buttons.join()==='Delete';
+ const isRefused=row=>row.failed&&row.text.includes('Not sent')&&row.text.includes('This message could not be sent.')&&!row.text.includes('Waiting for connection')&&!row.text.includes('Waiting to send')&&row.buttons.join()==='Delete';
  await roomIs(refused,isRefused,'the refused row');mode.error='chat_status_unavailable';
  assert.deepEqual((await stored()).map(i=>[i.body,i.failedReason]),[[refused,'This message could not be sent.']],'the refused message is kept on the device with its reason');
  await page.reload();await ready();
@@ -149,7 +149,7 @@ try{
  mode.fail=0;mode.hold=true;const before=of(single).length;
  await everyTrigger('article[data-send-queued]',single);
  await until(()=>held.length===1,10000*scale,'the held request');
- await roomIs(single,row=>row.retrying&&row.text.includes('Sending...')&&!row.text.includes('Waiting for connection')&&row.buttons.join()==='Retry now,Delete'&&row.enabled.length===0,'Sending... with Retry now and Delete both disabled');
+ await roomIs(single,row=>row.retrying&&row.text.includes('Sending...')&&!row.text.includes('Waiting for connection')&&!row.text.includes('Waiting to send')&&row.buttons.join()==='Retry now,Delete'&&row.enabled.length===0,'Sending... with Retry now and Delete both disabled');
  await press(single,'Delete');
  await page.evaluate(()=>{window.dispatchEvent(new Event('online'));window.dispatchEvent(new Event('focus'));});
  assert.equal(await roomCount(single),1,'a message in flight cannot be deleted');assert.equal((await stored()).filter(i=>i.body===single).length,1,'and is still on the device');
@@ -183,7 +183,7 @@ try{
 
  // R6: a paused room (423) keeps the message waiting; it goes when the room is open again.
  const paused=`Paused room ${stamp}`;mode.fail=423;mode.error='chat_paused';
- await send(paused);await roomIs(paused,row=>row.queued&&row.text.includes('This room is paused. Your message will send when it reopens.')&&!row.text.includes('Waiting for connection')&&!row.text.includes('Not sent')&&row.enabled.includes('Delete'),'the waiting row in a paused room, saying the room is paused');
+ await send(paused);await roomIs(paused,row=>row.queued&&row.text.includes('This room is paused. Your message will send when it reopens.')&&!row.text.includes('Waiting for connection')&&!row.text.includes('Waiting to send')&&!row.text.includes('Not sent')&&row.enabled.includes('Delete'),'the waiting row in a paused room, saying the room is paused');
  assert.equal(await page.$('article[data-send-failed]'),null,'a paused room is not "Not sent"');assert.equal((await stored()).filter(i=>i.body===paused&&!i.failedReason).length,1,'it is kept to send');
  await until(()=>settled(paused),5000,'the paused attempts to finish');
  mode.fail=0;mode.error='chat_status_unavailable';
@@ -238,7 +238,7 @@ try{
  await retryRoomWhenPossible(walled);await roomIs(walled,delivered,'delivery once the page is out of the way',20000);
  assert.ok(failedThenAccepted(walled,403),`403 page, then accepted once (${statuses(walled)})`);assert.ok(oneId(walled));
  const own=`Refused by the chat ${stamp}`;await roomLimitClear();mode.once=403;mode.error='read_only_room';
- const refusedRow=row=>row.failed&&row.text.includes('Not sent')&&!row.text.includes('Waiting for connection')&&row.buttons.join()==='Delete'&&row.all.includes('Copy text');
+ const refusedRow=row=>row.failed&&row.text.includes('Not sent')&&!row.text.includes('Waiting for connection')&&!row.text.includes('Waiting to send')&&row.buttons.join()==='Delete'&&row.all.includes('Copy text');
  await send(own);await roomIs(own,refusedRow,'the refused row with Copy text');mode.error='chat_status_unavailable';
  await page.evaluate(()=>navigator.clipboard.writeText('cleared before Copy text'));await press(own,'Copy text');
  await until(async()=>await clipboard()===own,5000,'the text of the refused message on the clipboard');
@@ -288,7 +288,7 @@ try{
  const dmIs=(text,test,label,timeout=10000*scale)=>until(async()=>{const row=await dmRow(text);return Boolean(row&&test(row));},timeout,label);
  const dmDelivered=(text,timeout=20000)=>until(async()=>!await dmRow(text)&&await page.$$eval('[data-message-id]',(els,t)=>els.filter(e=>e.textContent.includes(t)).length,text)===1,timeout,`the DM "${text}" to be delivered once`);
  const dmServer=text=>page.evaluate(async(id,t)=>{const r=await(await fetch(`/api/chat/inbox?conversation=${id}`)).json();return (r.messages??[]).filter(m=>m.body===t).length;},conversation,text);
- const dmWaiting=row=>row.state==='waiting'&&row.text.includes('Waiting for connection')&&!row.text.includes('Not sent')&&row.enabled.includes('Retry now')&&row.enabled.includes('Delete');
+ const dmWaiting=row=>row.state==='waiting'&&row.text.includes('Waiting to send')&&!row.text.includes('Not sent')&&row.enabled.includes('Retry now')&&row.enabled.includes('Delete');
  const dmPress=(text,label)=>page.evaluate((t,l)=>{const el=[...document.querySelectorAll('[data-client-id]')].find(e=>e.textContent.includes(t));const b=[...el.querySelectorAll('[role="status"] button')].find(b=>b.textContent.trim()===l);if(!b)throw new Error(`${l} is missing`);b.click();},text,label);
  const retryDmWhenPossible=text=>page.waitForFunction(t=>{const row=[...document.querySelectorAll('[data-client-id]')].find(e=>e.textContent.includes(t));if(!row)return true;const b=[...row.querySelectorAll('[role="status"] button')].find(b=>b.textContent.trim()==='Retry now'&&!b.disabled);if(!b)return false;b.click();return true;},{},text);
  await openDm();
@@ -304,7 +304,7 @@ try{
 
  // D2: a refused DM (400) is still "Not sent" after a reload, with Delete only.
  const dmRefused=`DM kept refused ${stamp}`;mode.once=400;mode.error='invalid_message';
- const dmIsRefused=row=>row.state==='failed'&&row.text.includes('Not sent')&&row.text.includes('This message could not be sent.')&&!row.text.includes('Waiting for connection')&&row.buttons.join()==='Delete';
+ const dmIsRefused=row=>row.state==='failed'&&row.text.includes('Not sent')&&row.text.includes('This message could not be sent.')&&!row.text.includes('Waiting for connection')&&!row.text.includes('Waiting to send')&&row.buttons.join()==='Delete';
  await typeDm(dmRefused);await dmIs(dmRefused,dmIsRefused,'the refused DM');mode.error='chat_status_unavailable';
  assert.deepEqual((await stored()).map(i=>[i.kind,i.body,i.failedReason]),[['dm',dmRefused,'This message could not be sent.']],'the refused DM is kept on the device with its reason');
  await openDm();await dmIs(dmRefused,dmIsRefused,'the refused DM after a reload');
@@ -316,7 +316,7 @@ try{
 
  // D3: signed out (401): the DM is kept across a reload and sends with "Try again" once signed in.
  const dmKept=[1,2].map(i=>`DM kept signed out ${stamp} ${i}`);mode.fail=401;mode.error='unauthenticated';
- const dmSignedOut=row=>row.state==='failed'&&row.text.includes('Not sent')&&row.text.includes('Sign in again to send.')&&!row.text.includes('Waiting for connection')&&row.buttons.join()==='Try again,Delete';
+ const dmSignedOut=row=>row.state==='failed'&&row.text.includes('Not sent')&&row.text.includes('Sign in again to send.')&&!row.text.includes('Waiting for connection')&&!row.text.includes('Waiting to send')&&row.buttons.join()==='Try again,Delete';
  await typeDm(dmKept[0]);await dmIs(dmKept[0],dmSignedOut,'the signed-out DM');
  await typeDm(dmKept[1]);await dmIs(dmKept[1],dmSignedOut,'the second signed-out DM');
  const dmIds=(await stored()).map(i=>i.clientId);assert.deepEqual((await stored()).map(i=>[i.body,i.failedReason]),dmKept.map(t=>[t,undefined]),'both DMs are stored, in order, as messages to send');
@@ -338,7 +338,7 @@ try{
  mode.fail=0;mode.hold=true;const dmBefore=of(dmSingle).length;
  await everyTrigger('[data-client-id][data-send-state="waiting"]',dmSingle);
  await until(()=>held.length===1,10000*scale,'the held DM request');
- await dmIs(dmSingle,row=>row.state==='sending'&&row.text.includes('Sending...')&&!row.text.includes('Waiting for connection')&&row.buttons.join()==='Retry now,Delete'&&row.enabled.length===0,'Sending... with Retry now and Delete both disabled');
+ await dmIs(dmSingle,row=>row.state==='sending'&&row.text.includes('Sending...')&&!row.text.includes('Waiting for connection')&&!row.text.includes('Waiting to send')&&row.buttons.join()==='Retry now,Delete'&&row.enabled.length===0,'Sending... with Retry now and Delete both disabled');
  await dmPress(dmSingle,'Delete');await page.evaluate(()=>{window.dispatchEvent(new Event('online'));window.dispatchEvent(new Event('focus'));});
  assert.ok(await dmRow(dmSingle),'a DM in flight cannot be deleted');assert.equal((await stored()).filter(i=>i.body===dmSingle).length,1,'and is still on the device');
  assert.equal(of(dmSingle).length,dmBefore+1,'one DM request for all the triggers');
@@ -378,7 +378,7 @@ try{
  console.log('PASS DM: a message that cannot be tried here is kept and revisited on the back-off, without spinning');
 
  // D8: once the list has loaded and the conversation is not in it, the server is asked, once, and its refusal
- // ends the message: "Not sent" on the device, never "Waiting for connection" for ever.
+ // ends the message: "Not sent" on the device, never "Waiting to send" for ever.
  mode.listDown=false;await page.evaluate(()=>void window.dispatchEvent(new Event('chat-inbox-refresh')));
  await until(async()=>{await focus();return (await stored()).some(i=>i.clientId===orphan.clientId&&i.failedReason);},40000*scale,'the server\'s refusal for a conversation that is gone');
  await roundTrip();
@@ -401,7 +401,7 @@ try{
  await focus();await roundTrip();
  assert.equal(of(closed).length,closedTries,'it is not tried again');assert.ok(statuses(closed).every(s=>s===503),'and the server never took it');
  const closedRow=await dmRow(closed);
- assert.ok(closedRow,'its row is still on screen');assert.ok(closedRow.state==='failed'&&closedRow.text.includes(closed)&&closedRow.text.includes('Not sent')&&closedRow.text.includes(blockedReason)&&!closedRow.text.includes('Waiting for connection'),closedRow.text);assert.deepEqual(closedRow.enabled,['Delete'],'Delete only, and it can be pressed');
+ assert.ok(closedRow,'its row is still on screen');assert.ok(closedRow.state==='failed'&&closedRow.text.includes(closed)&&closedRow.text.includes('Not sent')&&closedRow.text.includes(blockedReason)&&!closedRow.text.includes('Waiting to send'),closedRow.text);assert.deepEqual(closedRow.enabled,['Delete'],'Delete only, and it can be pressed');
  assert.ok(await page.$('[data-client-id][data-send-state="failed"] [aria-label="Copy message text"]'),'the row offers its text to copy');
  console.log('PASS DM: a waiting message for a conversation that has closed becomes Not sent with the reason, its text kept');
  mode.fail=0;assert.equal(await act('unblock'),200);await page.evaluate(k=>localStorage.removeItem(k),aliceKey);

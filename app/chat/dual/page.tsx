@@ -1,3 +1,4 @@
+import { chatAccessNotice } from "@/lib/chatAccessNotice";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { chatLookFromCookies } from "@/lib/chatTheme";
@@ -20,9 +21,12 @@ export default async function DualPage() {
   const auth = await requireChatUser();
   if (!auth.ok) {
     if (auth.status === 401) redirect("/chat/login");
+    // "We could not check" (503) is our trouble, never the member's account: lib/chatAccessNotice.ts.
+    const notice = chatAccessNotice(auth.status);
     return (
       <main>
-        <h1>Chat access unavailable</h1>
+        <h1>{notice.title}</h1>
+        <p>{notice.body}</p>
       </main>
     );
   }

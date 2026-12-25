@@ -39,6 +39,7 @@ import ThreadLink from "./ThreadLink";
 import type { ReplyThread } from "@/lib/chatReplyCounts";
 import styles from "./PublicChat.module.css";
 import SendingMark from "./SendingMark";
+import { SendWaitText } from "./room/SendWaitText";
 
 export type RoomMessageRowProps = {
   unreadStart?: boolean;
@@ -554,7 +555,7 @@ function RoomMessageRowContent({
           <p className={styles.sendWaiting} role="status">
             {message.send_retrying
               ? "Sending..."
-              : (message.send_wait_note ?? "Waiting for connection. It will send when you’re back online.")}
+              : (message.send_wait_note ?? <SendWaitText />)}
           </p>
           <button
             type="button"

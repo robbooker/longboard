@@ -118,6 +118,7 @@ import { useAttachments } from "./hooks/useAttachments";
 import { FoldHeading, useSidebarFolds } from "./SidebarFold";
 import { CHAT_SHOW_DMS_EVENT, publishUnreadDms, unreadDmsTotal } from "@/lib/chatUnreadDms";
 import DirectConversationList from "./DirectConversationList";
+import { SendWaitText } from "./room/SendWaitText";
 
 const EMPTY_DIRECT_MESSAGES: DirectMessage[] = [];
 type Target = { id: string; name: string };
@@ -2585,7 +2586,7 @@ export default function DirectInbox({
               "Sent"
             ) : row.status === "waiting" ? (
               <>
-                <span>Waiting for connection. It will send when you’re back online.</span>
+                <span><SendWaitText /></span>
                 <div className={styles.deliveryStatusActions}>
                   <button
                     type="button"

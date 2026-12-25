@@ -4,6 +4,7 @@ import { CHAT_COLUMN_WIDTHS_SCRIPT } from "@/lib/chatColumnWidths";
 import { allowedChatRooms, canCreateChatPolls, canUploadChatAttachments, canUseChatAi, canUseDirectMessages } from "@/lib/chatAccess";
 import { canLinkShortScout, hasShortScoutSignIn, requireChatUser } from "@/lib/chatAuth";
 import { isChatAdmin } from "@/lib/chatRole";
+import { chatAccessNotice } from "@/lib/chatAccessNotice";
 import { helperAllowedFor, helperAudience } from "@/lib/chatHelperAudience";
 import { stageModeAllowed } from "@/lib/chatStageMode";
 import { stageVideoConfig } from "@/lib/chatStageVideo";
@@ -57,10 +58,12 @@ export default async function ChatPage({
       redirect(
         `/chat/login?room=${room}${params.popout === "1" ? "&popout=1" : ""}${params.stage === "1" ? "&stage=1" : ""}${chatLoginPageQuery(params.page)}`,
       );
+    // "We could not check" (503) is our trouble, never the member's account: lib/chatAccessNotice.ts.
+    const notice = chatAccessNotice(auth.status);
     return (
-      <main style={{ padding: 32 }}>
-        <h1>Chat access unavailable</h1>
-        <p>Your account could not be verified. Please contact Rob Booker support.</p>
+      <main style={{ padding: 32 }} data-chat-access-notice={notice.trouble ? "trouble" : "no-access"}>
+        <h1>{notice.title}</h1>
+        <p>{notice.body}</p>
       </main>
     );
   }
