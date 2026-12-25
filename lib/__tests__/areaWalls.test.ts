@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { checkAreaWalls, formatMap, formatReport } from "../../scripts/area-walls/check.mjs";
 import { browserTestsFor, testAreas, unitTestsFor } from "../../scripts/area-walls/test-area.mjs";
-import { matcher } from "../../scripts/desk-wall/graph.mjs";
+import { createGraph, matcher } from "../../scripts/desk-wall/graph.mjs";
 import { TESTS } from "../../scripts/tests/browser-manifest.mjs";
 
 // The chat area walls (scripts/area-walls/check.mjs), tried on small made-up repos the way
@@ -480,7 +480,9 @@ describe("tests by area (npm run test:area)", { timeout: 30_000 }, () => {
   });
 
   it("finds an area's unit tests by what they import", () => {
-    const of = (id: string): string[] => unitTestsFor(root, areas.find((area: { id: string }) => area.id === id));
+    // One import graph for every area, as the command line does: a fresh graph per area re-reads the whole repo each time.
+    const graph = createGraph(root);
+    const of = (id: string): string[] => unitTestsFor(root, areas.find((area: { id: string }) => area.id === id), graph);
     expect(of("tv")).toContain("lib/__tests__/tvHost.test.ts");
     expect(of("desk")).toContain("lib/__tests__/deskWall.test.ts");
     expect(of("billing")).toEqual(expect.arrayContaining(["lib/__tests__/memberStripeWebhook.test.ts", "lib/__tests__/memberDisputes.test.ts", "lib/__tests__/memberUpgrade.test.ts", "lib/__tests__/memberAccess.test.ts"]));
