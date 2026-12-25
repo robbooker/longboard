@@ -71,7 +71,7 @@ export type JoinDoor = {
 
 /** How many digits an emailed sign-in code has. */
 export const CODE_DIGITS = 8;
-/** The length codes had before they grew to eight digits. An entry this long gets "ask for a new code". */
+/** The length codes had before they grew to eight digits. The page still lets one be sent in, to be told codes are eight digits now. */
 export const OLD_CODE_DIGITS = 6;
 
 export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {

@@ -1,8 +1,9 @@
 // The sign-in door's per-address limits, on the full migration chain from the mobile fixture.
 // Synthetic data only. Code requests on closed doors, code entries on every door and status
 // lookups by email claim slots from the open door's durable limiter (claim_open_door_code_slot,
-// 20261130120000_chat_public_webinar.sql) under their own key per door (lib/members/join.ts
-// claimJoinIpSlot). This checks, against the real function:
+// 20261130120000_chat_public_webinar.sql) under their own keys (lib/members/join.ts joinLimitKey:
+// one key for all doors for code requests and for code entries, one per door for status lookups).
+// This checks, against the real function:
 //  1. every key the app uses is accepted, counts alone, and stops one address at its limit while
 //     a second address carries on; a refused claim stores nothing;
 //  2. the keys never count against the open door's own key, nor it against them;
@@ -31,12 +32,11 @@ const join = await readFile(new URL('../../lib/members/join.ts', import.meta.url
 const limit = (name) => { const m = join.match(new RegExp(`export const ${name} = (\\d+);`)); assert(m, `${name} is in lib/members/join.ts`); return Number(m[1]); };
 const LIMITS = { code: limit('CODE_REQUESTS_IP_PER_HOUR'), verify: limit('VERIFY_IP_PER_HOUR'), status: limit('STATUS_IP_PER_HOUR'), statusCheckout: limit('STATUS_CHECKOUT_IP_PER_HOUR') };
 eq(LIMITS, { code: 10, verify: 20, status: 10, statusCheckout: 120 }, 'the limits in the app');
-assert(join.includes('p_door: `${kind}-${door}`'), 'the app keys each limit as <kind>-<door>');
+assert(join.includes('return kind === "status" ? `status-${door}` : `join-${kind}`;'), 'the app keys code requests and entries per address, status lookups per door');
 
 const a = sha256('198.51.100.1'), b = sha256('198.51.100.2');
 const KEYS = [
-  ['code-club', LIMITS.code], ['code-rockwell', LIMITS.code], ['code-ic', LIMITS.code],
-  ['verify-club', LIMITS.verify], ['verify-rockwell', LIMITS.verify], ['verify-ic', LIMITS.verify], ['verify-public', LIMITS.verify],
+  ['join-code', LIMITS.code], ['join-verify', LIMITS.verify],
   ['status-club', LIMITS.statusCheckout], ['status-rockwell', LIMITS.status], ['status-ic', LIMITS.status], ['status-public', LIMITS.status],
 ];
 
@@ -55,11 +55,11 @@ eq(await stored('public'), 0, 'nothing was counted against the open door');
 eq((await one(`select public.claim_open_door_code_slot('public',$1,2,3,3600) r`, [a])).r, 'ok', 'open door: slot 1');
 eq((await one(`select public.claim_open_door_code_slot('public',$1,2,3,3600) r`, [a])).r, 'ok', 'open door: slot 2');
 eq((await one(`select public.claim_open_door_code_slot('public',$1,2,3,3600) r`, [a])).r, 'ip_rate_limited', 'open door: its per-address cap still holds');
-eq(await stored('verify-public'), LIMITS.verify + 1, "the open door's code requests did not count as code entries");
+eq(await stored('join-verify'), LIMITS.verify + 1, "the open door's code requests did not count as code entries");
 
 // 3. An hour later the address can try again.
-await db.query(`update public.member_open_door_code_requests set created_at=now()-interval '61 minutes' where door='verify-club' and ip_hash=$1`, [a]);
-eq(await claim('verify-club', a, LIMITS.verify), 'ok', 'verify-club: old slots no longer count');
+await db.query(`update public.member_open_door_code_requests set created_at=now()-interval '61 minutes' where door='join-verify' and ip_hash=$1`, [a]);
+eq(await claim('join-verify', a, LIMITS.verify), 'ok', 'join-verify: old slots no longer count');
 
 // 4. Only a keyed hash is stored, and only the service role can reach any of it.
 eq((await one(`select bool_and(ip_hash ~ '^[0-9a-f]{64}$') ok from public.member_open_door_code_requests`)).ok, true, 'only hashes are stored');

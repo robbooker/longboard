@@ -40,10 +40,11 @@ describe("join codes", () => {
     expect(joinCodeMatches("row-1", "012345", oldHash)).toBe(false);
     expect(joinCodeMatches("row-1", "01234500", oldHash)).toBe(false);
   });
-  it("answer a six-digit entry with the ask-for-a-new-code result, without reading or counting anything", async () => {
+  it("answer an entry that is not eight digits with its own result, without reading or counting anything", async () => {
     const db = { from: () => { throw new Error("the database must not be touched"); } } as unknown as SupabaseClient;
-    expect(await redeemJoinCode(db, "bea@example.test", "012345")).toBe("code_expired");
-    expect(await redeemJoinCode(db, "bea@example.test", " 012345 ")).toBe("code_expired");
+    for (const short of ["012345", " 012345 ", "1", "1234567", "123456789", "", "abcdefgh", null, undefined, 12345678, { $gt: "" }]) {
+      expect(await redeemJoinCode(db, "bea@example.test", short)).toBe("code_length");
+    }
   });
   it("accept only Stripe checkout session ids in the link", () => {
     expect(CHECKOUT_SESSION_RE.test("cs_test_a1B2c3D4e5F6g7H8")).toBe(true);

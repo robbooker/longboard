@@ -65,6 +65,42 @@ try {
   assert.equal((await deliver(event('checkout.session.completed', checkout), { secret: 'whsec_wrong' })).status, 400, 'wrong secret');
   assert.equal((await sql(`select count(*)::int n from member_people`))[0].n, 0, 'nothing was written');
 
+  // 1b. The waiting page when its checks are refused for coming too often (429): it stops asking
+  // at once, says so calmly, and "Check again" works once the limit has cleared. The 429 is
+  // answered here, in the browser, so the test need not make 120 real checks.
+  {
+    const ctx = await browser.createBrowserContext(), wait = await ctx.newPage();
+    let refuse = true, asked = 0;
+    await wait.setRequestInterception(true);
+    wait.on('request', r => {
+      if (!r.url().includes('/api/members/join/status')) return r.continue();
+      asked++;
+      return refuse ? r.respond({ status: 429, contentType: 'application/json', body: '{"error":"too_many_requests"}' }) : r.continue();
+    });
+    await wait.goto(`${base}/join/club?email=waiting@example.test`);
+    await wait.waitForSelector('[data-join-step="limited"]', { timeout: 90000 });
+    const said = await visibleText(wait);
+    assert.match(said, /Please wait a few minutes/);
+    assert.match(said, /Your payment is not affected\. Wait a few minutes, then press Check again\./);
+    assert.doesNotMatch(said, /Still confirming|Something went wrong/);
+    const first = asked;
+    await sleep(6000);
+    assert.equal(asked, first, 'no more checks are made after the refusal');
+    const again = () => wait.evaluate(() => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Check again').click());
+    // Still over the limit: one more check, the same message.
+    await again();
+    await wait.waitForFunction(() => document.querySelector('[data-join-step]')?.dataset.joinStep === 'limited', { timeout: 20000 });
+    assert.equal(asked, first + 1, 'Check again makes one check');
+    // The limit has cleared: Check again goes back to waiting for the purchase, and keeps checking.
+    refuse = false;
+    await again();
+    await wait.waitForSelector('[data-join-step="confirming"]', { timeout: 20000 });
+    await sleep(6000);
+    assert.equal(await wait.$eval('[data-join-step]', e => e.dataset.joinStep), 'confirming');
+    assert(asked >= first + 3, 'checking carries on');
+    await ctx.close();
+  }
+
   // 2. The thank-you button lands before Stripe's event: "confirming".
   const context = await browser.createBrowserContext(), page = await context.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -104,11 +140,11 @@ try {
   await page.type('#join-code', '1234567');
   assert.equal(await submitDisabled(), true, 'seven digits cannot be sent');
   await clearCode();
-  // An older, shorter code from an email sent before codes grew: refused with "send yourself a new one".
+  // An older, shorter code from an email sent before codes grew: told what a code looks like.
   await page.type('#join-code', code.slice(0, 6));
   assert.equal(await submitDisabled(), false);
   await page.click('button[type="submit"]');
-  await page.waitForFunction(() => /has expired\. Send yourself a new one\./.test(document.querySelector('[role="alert"]')?.textContent ?? ''), { timeout: 20000 });
+  await page.waitForFunction(() => document.querySelector('[role="alert"]')?.textContent === 'Codes are eight digits. Enter all eight, or send yourself a new one.', { timeout: 20000 });
   assert.deepEqual(await sql(`select attempts from member_login_codes where email='bea@example.test' order by created_at desc limit 1`), [{ attempts: 0 }], 'the shorter entry does not use up a try');
   await clearCode();
   await page.type('#join-code', code === '00000000' ? '11111111' : '00000000');

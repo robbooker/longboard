@@ -400,8 +400,8 @@ describe("per-address limits on the sign-in door", () => {
     expect(ok.status).toBe(200);
     expect(ok.body).toEqual({ ok: true, needsName: true, name: "Ruth Rockwell", next: "/chat?room=rockwell" });
     expect(ok.cookie).toContain("lb-chat-session=");
-    expect(slotsFor("code-rockwell")).toBe(1);
-    expect(slotsFor("verify-rockwell")).toBe(1);
+    expect(slotsFor("join-code")).toBe(1);
+    expect(slotsFor("join-verify")).toBe(1);
     // Only a keyed hash of the address is ever handed to the database.
     expect(m.store.slots.every((slot) => /^[0-9a-f]{64}$/.test(slot.ipHash) && !slot.ipHash.includes("203"))).toBe(true);
     expect(m.store.slots[0].ipHash).toBe(openDoorIpHash(new Headers({ "x-forwarded-for": A })));
@@ -418,21 +418,30 @@ describe("per-address limits on the sign-in door", () => {
     }
     expect(outbox).toHaveLength(0);
     expect(m.store.codes).toHaveLength(0);
-    expect(slotsFor("code-rockwell")).toBe(CODE_REQUESTS_IP_PER_HOUR);
+    expect(slotsFor("join-code")).toBe(CODE_REQUESTS_IP_PER_HOUR);
+    // Naming another closed door buys no more: the count is per address across the closed doors.
+    for (const door of ["club", "ic"]) {
+      expect(await post(joinCodeRoute, "/api/members/join/code", { email: "ruth@example.test", door }, A)).toMatchObject({ status: 429, body: { error: "too_many_codes" } });
+    }
 
-    // A second caller is not affected, and neither is the first caller on another door.
+    // A second caller is not affected.
     expect(await post(joinCodeRoute, "/api/members/join/code", { email: "ruth@example.test", door: "rockwell" }, B)).toMatchObject({ status: 200, body: { sent: true } });
     expect(outbox).toHaveLength(1);
-    expect((await post(joinCodeRoute, "/api/members/join/code", { email: "ruth@example.test" }, A)).status).toBe(404);
   });
 
   it("code entries: one address is stopped at the limit across many emails, even with the right code, and a second address is not", async () => {
     m.store.people.set("ruth@example.test", { email: "ruth@example.test", name: "Ruth Rockwell", entitlements: ["rockwell"] });
     await post(joinCodeRoute, "/api/members/join/code", { email: "ruth@example.test", door: "rockwell" }, B);
     const code = latestCode();
+    // Spread over all four doors: the total for one address is still the one limit.
+    const doors = ["rockwell", "club", "ic", "public"];
     for (let i = 0; i < VERIFY_IP_PER_HOUR; i++) {
-      const tried = await post(joinVerifyRoute, "/api/members/join/verify", { email: `guess${i}@example.test`, code: "00000000", door: "rockwell" }, A);
+      const tried = await post(joinVerifyRoute, "/api/members/join/verify", { email: `guess${i}@example.test`, code: "00000000", door: doors[i % 4] }, A);
       expect(tried).toMatchObject({ status: 400, body: { error: "code_expired" } });
+    }
+    expect(slotsFor("join-verify")).toBe(VERIFY_IP_PER_HOUR);
+    for (const door of doors) {
+      expect(await post(joinVerifyRoute, "/api/members/join/verify", { email: "guess@example.test", code: "00000000", door }, A)).toMatchObject({ status: 429, body: { error: "too_many_tries" } });
     }
     const attemptsBefore = m.store.codes[0].attempts;
     const stopped = await post(joinVerifyRoute, "/api/members/join/verify", { email: "ruth@example.test", code, door: "rockwell" }, A);
@@ -449,19 +458,23 @@ describe("per-address limits on the sign-in door", () => {
     expect(m.store.sessions).toHaveLength(1);
   });
 
-  it("a six-digit entry is refused with the ask-for-a-new-code answer and does not use up a try; the eight-digit code still works", async () => {
+  it("an entry that is not eight digits gets its own answer and does not use up a try; the eight-digit code still works", async () => {
     m.store.people.set("ruth@example.test", { email: "ruth@example.test", name: "Ruth Rockwell", entitlements: ["rockwell"] });
     await post(joinCodeRoute, "/api/members/join/code", { email: "ruth@example.test", door: "rockwell" }, A);
     const code = latestCode();
     const old = await post(joinVerifyRoute, "/api/members/join/verify", { email: "ruth@example.test", code: code.slice(0, 6), door: "rockwell" }, A);
-    expect(old).toMatchObject({ status: 400, body: { error: "code_expired" } });
+    expect(old).toMatchObject({ status: 400, body: { error: "code_length" } });
     expect(old.cookie).toBeNull();
-    expect(m.store.codes[0].attempts).toBe(0);
     for (const bad of ["1234567", "123456789", "", null, 12345678, { $gt: "" }]) {
       const res = await post(joinVerifyRoute, "/api/members/join/verify", { email: "ruth@example.test", code: bad, door: "rockwell" }, B);
-      expect(res).toMatchObject({ status: 400, body: { error: "wrong_code" } });
-      m.store.codes[0].attempts = 0;
+      expect(res).toMatchObject({ status: 400, body: { error: "code_length" } });
+      expect(res.cookie).toBeNull();
     }
+    expect(m.store.codes[0].attempts).toBe(0);
+    // A wrong eight-digit code is still a counted try.
+    const wrong = code === "00000000" ? "11111111" : "00000000";
+    expect(await post(joinVerifyRoute, "/api/members/join/verify", { email: "ruth@example.test", code: wrong, door: "rockwell" }, A)).toMatchObject({ status: 400, body: { error: "wrong_code" } });
+    expect(m.store.codes[0].attempts).toBe(1);
     expect((await post(joinVerifyRoute, "/api/members/join/verify", { email: "ruth@example.test", code, door: "rockwell" }, A)).status).toBe(200);
   });
 

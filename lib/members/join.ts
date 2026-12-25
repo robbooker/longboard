@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { canAccessChatRoom, type ChatEntitlements } from "@/lib/chatAccess";
 import { clientIpFromHeaders } from "@/lib/clientIp";
 import { accessHasEntitlement, memberKeys } from "@/lib/memberAccess";
-import { CODE_DIGITS, JOIN_DOORS, OLD_CODE_DIGITS, doorHasEntitlement, type JoinDoorKey } from "@/lib/members/doors";
+import { CODE_DIGITS, JOIN_DOORS, doorHasEntitlement, type JoinDoorKey } from "@/lib/members/doors";
 import { memberReplyTo } from "@/lib/mail/replyTo";
 
 /** Whether an already-signed-in browser already has access to this door's destination. */
@@ -27,10 +27,13 @@ export const OPEN_DOOR_GLOBAL_PER_HOUR = 2000; // a public webinar can bring sev
 /**
  * Per-address hourly limits on the sign-in door, every door. A member asks for one or two codes
  * and types one or two guesses, so none of these is reached in normal use. They share the open
- * door's durable store (claim_open_door_code_slot), each under its own key per door.
+ * door's durable store (claim_open_door_code_slot) under their own keys. A code belongs to an
+ * email, not to a door, so code requests and code entries are counted per address across all
+ * doors (naming another door buys no extra tries). Status lookups are counted per door, because
+ * the club page's wait needs a larger allowance than the other doors.
  */
-export const CODE_REQUESTS_IP_PER_HOUR = 10; // closed doors; each ask counts, sent or not
-export const VERIFY_IP_PER_HOUR = 20; // every door; each code entry counts, right or wrong
+export const CODE_REQUESTS_IP_PER_HOUR = 10; // the closed doors together; each ask counts, sent or not
+export const VERIFY_IP_PER_HOUR = 20; // all doors together; each code entry counts, right or wrong
 export const STATUS_IP_PER_HOUR = 10; // email lookups on a door whose page never waits on them
 // The club page asks every 2.5 seconds for up to 90 seconds while a purchase arrives (36 asks a wait).
 export const STATUS_CHECKOUT_IP_PER_HOUR = 120;
@@ -84,6 +87,11 @@ export function joinIpLimit(kind: JoinLimitKind, door: JoinDoorKey): number {
   return JOIN_DOORS[door].supportsCheckout ? STATUS_CHECKOUT_IP_PER_HOUR : STATUS_IP_PER_HOUR;
 }
 
+/** The limiter key: one for all doors for code requests and code entries, one per door for status lookups. */
+export function joinLimitKey(kind: JoinLimitKind, door: JoinDoorKey): string {
+  return kind === "status" ? `status-${door}` : `join-${kind}`;
+}
+
 /**
  * Claim one per-address slot for a code request, a code entry or a status lookup on a door. Same
  * store and same failure behaviour as the open door's limiter: "unavailable" when the server
@@ -93,7 +101,7 @@ export async function claimJoinIpSlot(db: SupabaseClient, kind: JoinLimitKind, d
   const ipHash = openDoorIpHash(headers);
   if (!ipHash) return "unavailable";
   const { data, error } = await db.rpc("claim_open_door_code_slot", {
-    p_door: `${kind}-${door}`,
+    p_door: joinLimitKey(kind, door),
     p_ip_hash: ipHash,
     p_ip_limit: joinIpLimit(kind, door),
     p_global_limit: JOIN_LIMIT_NO_GLOBAL_CAP,
@@ -104,7 +112,6 @@ export async function claimJoinIpSlot(db: SupabaseClient, kind: JoinLimitKind, d
 }
 
 const CODE_RE = new RegExp(`^\\d{${CODE_DIGITS}}$`);
-const OLD_CODE_RE = new RegExp(`^\\d{${OLD_CODE_DIGITS}}$`);
 
 export function newJoinCode() {
   return String(randomInt(0, 10 ** CODE_DIGITS)).padStart(CODE_DIGITS, "0");
@@ -173,9 +180,10 @@ export async function createJoinCode(db: SupabaseClient, email: string, now = ne
 }
 
 /** Check a code against the newest live one for this email. Each try counts; a match is used up. */
-export async function redeemJoinCode(db: SupabaseClient, email: string, code: unknown, now = new Date()): Promise<"ok" | "wrong_code" | "code_expired" | "too_many_attempts" | "unavailable"> {
-  // A six-digit entry is a code from before codes grew to eight digits: it can never match, so ask for a new one.
-  if (typeof code === "string" && OLD_CODE_RE.test(code.trim())) return "code_expired";
+export async function redeemJoinCode(db: SupabaseClient, email: string, code: unknown, now = new Date()): Promise<"ok" | "wrong_code" | "code_length" | "code_expired" | "too_many_attempts" | "unavailable"> {
+  // Not eight digits (a code cut short, or a six-digit one from before codes grew): it can never
+  // match, so say what a code looks like and leave the member's five tries alone.
+  if (typeof code !== "string" || !CODE_RE.test(code.trim())) return "code_length";
   const { data, error } = await db
     .from("member_login_codes")
     .select("id,code_hash,attempts,expires_at")

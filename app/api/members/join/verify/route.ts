@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
   }
   const db = createChatAdminClient();
   if (!db) return json({ error: "unavailable" }, 503);
-  // Every door: each code entry from one address counts, right or wrong, whichever email it names.
+  // Each code entry from one address counts, right or wrong, whichever email or door it names.
   const slot = await claimJoinIpSlot(db, "verify", doorKey, request.headers);
   if (slot === "ip_rate_limited") return json({ error: "too_many_tries" }, 429);
   if (slot !== "ok") return json({ error: "unavailable" }, 503);
