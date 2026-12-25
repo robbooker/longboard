@@ -278,7 +278,7 @@ try {
   {
     const text = await visibleText(out.page);
     assert.match(text, /IC Short Sellers/, 'shows IC Short Sellers heading');
-    assert.match(text, /Enter the email you use with the Inner Circle\. We'll email you a six-digit code\./, 'shows IC lead copy');
+    assert.match(text, /Enter the email you use with the Inner Circle\. We'll email you an eight-digit code\./, 'shows IC lead copy');
     assert.doesNotMatch(text, /Rockwell Team|Booker Stock Club/i, 'no other door wording');
   }
   await shot(out.page, 'join-ic-desktop', DESKTOP);
@@ -317,8 +317,8 @@ try {
 
   const irisMails = readMails().filter(m => m.to.includes('iris@example.test'));
   assert.equal(irisMails.length, 1, 'exactly one code email sent to iris@example.test');
-  const irisCode = irisMails[0].text.match(/\b(\d{6})\b/)?.[1];
-  assert(irisCode, 'email contains 6-digit code');
+  const irisCode = irisMails[0].text.match(/\b(\d{8})\b/)?.[1];
+  assert(irisCode, 'email contains 8-digit code');
   assert.equal(irisMails[0].subject, `${irisCode} is your IC Short Sellers code`, 'exact IC email subject');
 
   await fillAndSubmit(iris.page, '#join-code', irisCode);

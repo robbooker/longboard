@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { canAccessChatRoom, type ChatEntitlements } from "@/lib/chatAccess";
 import { clientIpFromHeaders } from "@/lib/clientIp";
 import { accessHasEntitlement, memberKeys } from "@/lib/memberAccess";
-import { JOIN_DOORS, doorHasEntitlement, type JoinDoorKey } from "@/lib/members/doors";
+import { CODE_DIGITS, JOIN_DOORS, doorHasEntitlement, type JoinDoorKey } from "@/lib/members/doors";
 import { memberReplyTo } from "@/lib/mail/replyTo";
 
 /** Whether an already-signed-in browser already has access to this door's destination. */
@@ -13,7 +13,7 @@ export function doorHasSessionAccess(door: JoinDoorKey, access: ChatEntitlements
 }
 
 /**
- * #384: the Booker Stock Club sign-up. The buyer proves the purchase email with a six-digit code
+ * #384: the Booker Stock Club sign-up. The buyer proves the purchase email with an eight-digit code
  * we email them (no passwords anywhere), and gets a chat sign-in session like the ShortScout
  * sign-in's (the lb-chat-session cookie). Codes: 10 minutes, 5 tries each, 5 per email an hour;
  * only a hash is stored.
@@ -24,6 +24,19 @@ export const CODES_PER_HOUR = 5;
 /** #549: durable per-IP and global hourly limits on open-door code emails (Postgres-backed). */
 export const OPEN_DOOR_IP_PER_HOUR = 8;
 export const OPEN_DOOR_GLOBAL_PER_HOUR = 2000; // a public webinar can bring several hundred sign-ins in a few minutes
+/**
+ * Per-address hourly limits on the sign-in door, every door. A member asks for one or two codes
+ * and types one or two guesses, so none of these is reached in normal use. They share the open
+ * door's durable store (claim_open_door_code_slot) under their own keys. A code belongs to an
+ * email, not to a door, so code requests and code entries are counted per address across all
+ * doors (naming another door buys no extra tries). Status lookups are counted per door, because
+ * the club page's wait needs a larger allowance than the other doors.
+ */
+export const CODE_REQUESTS_IP_PER_HOUR = 10; // the closed doors together; each ask counts, sent or not
+export const VERIFY_IP_PER_HOUR = 20; // all doors together; each code entry counts, right or wrong
+export const STATUS_IP_PER_HOUR = 10; // email lookups on a door whose page never waits on them
+// The club page asks every 2.5 seconds for up to 90 seconds while a purchase arrives (36 asks a wait).
+export const STATUS_CHECKOUT_IP_PER_HOUR = 120;
 export const CHECKOUT_SESSION_RE = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
 
 const OPEN_DOOR_IP_HMAC_LABEL = "longboard-open-door-ip-v1";
@@ -64,14 +77,50 @@ export async function claimOpenDoorCodeSlot(
   return "unavailable";
 }
 
+export type JoinLimitKind = "code" | "verify" | "status";
+const JOIN_LIMIT_NO_GLOBAL_CAP = 1_000_000_000; // these limits are per address only
+
+/** The per-address hourly limit for one kind of request on one door. */
+export function joinIpLimit(kind: JoinLimitKind, door: JoinDoorKey): number {
+  if (kind === "code") return CODE_REQUESTS_IP_PER_HOUR;
+  if (kind === "verify") return VERIFY_IP_PER_HOUR;
+  return JOIN_DOORS[door].supportsCheckout ? STATUS_CHECKOUT_IP_PER_HOUR : STATUS_IP_PER_HOUR;
+}
+
+/** The limiter key: one for all doors for code requests and code entries, one per door for status lookups. */
+export function joinLimitKey(kind: JoinLimitKind, door: JoinDoorKey): string {
+  return kind === "status" ? `status-${door}` : `join-${kind}`;
+}
+
+/**
+ * Claim one per-address slot for a code request, a code entry or a status lookup on a door. Same
+ * store and same failure behaviour as the open door's limiter: "unavailable" when the server
+ * secret is missing or the database cannot answer, and the caller then refuses the request.
+ */
+export async function claimJoinIpSlot(db: SupabaseClient, kind: JoinLimitKind, door: JoinDoorKey, headers: Pick<Headers, "get">): Promise<"ok" | "ip_rate_limited" | "unavailable"> {
+  const ipHash = openDoorIpHash(headers);
+  if (!ipHash) return "unavailable";
+  const { data, error } = await db.rpc("claim_open_door_code_slot", {
+    p_door: joinLimitKey(kind, door),
+    p_ip_hash: ipHash,
+    p_ip_limit: joinIpLimit(kind, door),
+    p_global_limit: JOIN_LIMIT_NO_GLOBAL_CAP,
+    p_window_seconds: 3600,
+  });
+  if (error || typeof data !== "string") return "unavailable";
+  return data === "ok" || data === "ip_rate_limited" ? data : "unavailable";
+}
+
+const CODE_RE = new RegExp(`^\\d{${CODE_DIGITS}}$`);
+
 export function newJoinCode() {
-  return String(randomInt(0, 1_000_000)).padStart(6, "0");
+  return String(randomInt(0, 10 ** CODE_DIGITS)).padStart(CODE_DIGITS, "0");
 }
 export function joinCodeHash(id: string, code: string) {
   return createHash("sha256").update(`${id}:${code}`).digest("hex");
 }
 export function joinCodeMatches(id: string, code: unknown, hash: string) {
-  if (typeof code !== "string" || !/^\d{6}$/.test(code.trim())) return false;
+  if (typeof code !== "string" || !CODE_RE.test(code.trim())) return false;
   const a = Buffer.from(joinCodeHash(id, code.trim()), "hex");
   const b = Buffer.from(hash, "hex");
   return a.length === b.length && timingSafeEqual(a, b);
@@ -131,7 +180,10 @@ export async function createJoinCode(db: SupabaseClient, email: string, now = ne
 }
 
 /** Check a code against the newest live one for this email. Each try counts; a match is used up. */
-export async function redeemJoinCode(db: SupabaseClient, email: string, code: unknown, now = new Date()): Promise<"ok" | "wrong_code" | "code_expired" | "too_many_attempts" | "unavailable"> {
+export async function redeemJoinCode(db: SupabaseClient, email: string, code: unknown, now = new Date()): Promise<"ok" | "wrong_code" | "code_length" | "code_expired" | "too_many_attempts" | "unavailable"> {
+  // Not eight digits (a code cut short, or a six-digit one from before codes grew): it can never
+  // match, so say what a code looks like and leave the member's five tries alone.
+  if (typeof code !== "string" || !CODE_RE.test(code.trim())) return "code_length";
   const { data, error } = await db
     .from("member_login_codes")
     .select("id,code_hash,attempts,expires_at")
@@ -167,7 +219,7 @@ export async function redeemJoinCode(db: SupabaseClient, email: string, code: un
 const escapeHtml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/** Build the six-digit code email payload for a door. */
+/** Build the code email payload for a door. */
 export function buildJoinCodeEmail(code: string, door: JoinDoorKey = "club") {
   const config = JOIN_DOORS[door];
   const note = config.codeEmailHtmlNote ?? "It works for 10 minutes. If you didn't ask for it, you can ignore this email.";
