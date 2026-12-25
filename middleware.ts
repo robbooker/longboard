@@ -63,7 +63,9 @@ export const config = {
     "/admin/:path*",
     "/api/alpaca/:path*",
     "/api/tradezero/:path*",
-    "/api/polygon/:path*",
+    // Everything under /api/polygon except /api/polygon/bars, which checks for any signed-in
+    // member itself (lib/marketMember.ts) so chat members can load older candles on the lab charts.
+    "/api/polygon/((?!bars$).*)",
     "/api/settings/:path*",
     "/api/codex/:path*",
     "/api/admin/:path*",

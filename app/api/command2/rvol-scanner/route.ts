@@ -1,5 +1,6 @@
 import { NextResponse, after } from "next/server";
 import { requireMarketMember } from "@/lib/marketMember";
+import { sharedMemberAnswer } from "@/lib/memberRouteCache";
 import { scanRvolBuySignalsForResolutions } from "@/lib/scanners/rvolScanner";
 import {
   fetchCachedLongTermMomentumSignals,
@@ -26,6 +27,7 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 // (lib/scanners/rvolSharedCache.ts).
 const SCANNER_CACHE_CONTROL = "private, no-store";
 const NO_STORE = "no-store";
+const LIVE_SCAN_SHARED_MS = 10_000;
 const INTRADAY_SIGNAL_RESOLUTIONS = ["1m", "5m"] as const satisfies readonly IntradayResolution[];
 const LONG_TERM_SIGNAL_RESOLUTIONS = ["1h", "4h"] as const satisfies readonly IntradayResolution[];
 const NASDAQ_PRIMARY_EXCHANGE = "XNAS";
@@ -227,9 +229,10 @@ export async function GET(request: Request) {
     }
 
     const compute = () => computeScannerPayload(mode, resolution, scannerOptions, readLongTermCache);
-    if (liveRequested) return json(await compute());
-
     const key = JSON.stringify({ mode, resolution, ...scannerOptions });
+    // A live scan is shared for a few seconds, so many members asking at once start one scan, not one each.
+    if (liveRequested) return json(await sharedMemberAnswer(`scanner-live:${key}`, compute, { freshMs: LIVE_SCAN_SHARED_MS }));
+
     const { value } = await sharedResponse(key, compute, { force });
     return json(value);
   } catch (error) {

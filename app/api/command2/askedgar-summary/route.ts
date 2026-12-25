@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 const TICKER_PATTERN = /^[A-Z][A-Z0-9.]{0,5}$/;
 const DEFAULT_ASKEDGAR_BASE_URL = "https://eapi.askedgar.io";
 // Members only, so never held by the CDN. A complete answer is shared on the server instead,
-// one copy per ticker for every member (lib/memberRouteCache.ts).
+// one copy per ticker for every member, kept and served for 12 hours (lib/memberRouteCache.ts).
 const ASKEDGAR_SHARED_MS = 12 * 60 * 60 * 1000;
 const NO_STORE = "no-store";
 
@@ -152,7 +152,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const summary = await sharedMemberAnswer(`askedgar:${ticker}`, ASKEDGAR_SHARED_MS, () => fetchSummary(ticker, apiKey), (value) => value.errors.length === 0);
+  const summary = await sharedMemberAnswer(`askedgar:${ticker}`, () => fetchSummary(ticker, apiKey), { freshMs: ASKEDGAR_SHARED_MS, ttlSeconds: ASKEDGAR_SHARED_MS / 1000, keep: (value) => value.errors.length === 0 });
   return NextResponse.json(summary, { headers: { "Cache-Control": NO_STORE } });
 }
 

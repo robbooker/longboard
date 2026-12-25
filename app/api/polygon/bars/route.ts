@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireMarketMember } from "@/lib/marketMember";
 import { CHART_RESOLUTIONS, fetchBarsForDay, type Resolution } from "@/lib/polygon/bars";
 import { computeSessionBoundaries } from "@/lib/time/sessionBoundaries";
 
@@ -27,7 +28,12 @@ function sanitizeResolution(input: string | null): Resolution | null {
     : null;
 }
 
+// Older candles for the lab charts. Any signed-in member (lib/marketMember.ts); this route does its
+// own check because the middleware's covers Longboard accounts only.
 export async function GET(req: NextRequest) {
+  const auth = await requireMarketMember(req);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status, headers: { "Cache-Control": "no-store" } });
+
   const ticker = sanitizeTicker(req.nextUrl.searchParams.get("ticker"));
   const date = sanitizeDate(req.nextUrl.searchParams.get("date"));
   const resolution = sanitizeResolution(req.nextUrl.searchParams.get("res")) ?? "1m";

@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireMarketMember } from "@/lib/marketMember";
 import { sharedMemberAnswer } from "@/lib/memberRouteCache";
@@ -12,8 +12,11 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 // Members only, so never held by the CDN. The report is shared on the server instead, one
-// copy per date range for every member (lib/memberRouteCache.ts).
-const REPORT_SHARED_MS = 5 * 60 * 1000;
+// copy per date range for every member (lib/memberRouteCache.ts), on the CDN's old timings: a
+// copy up to 5 minutes old is served as is; for an hour after that it is still served at once
+// and rebuilt afterwards, so nobody waits for the rebuild.
+const REPORT_FRESH_MS = 5 * 60 * 1000;
+const REPORT_STALE_MS = 60 * 60 * 1000;
 
 function createAdminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -56,7 +59,7 @@ export async function GET(request: NextRequest) {
   const weekEnd = range.end;
 
   try {
-    const report = await sharedMemberAnswer(`longing:${weekStart}:${weekEnd}`, REPORT_SHARED_MS, () => buildReport(weekStart, weekEnd));
+    const report = await sharedMemberAnswer(`longing:${weekStart}:${weekEnd}`, () => buildReport(weekStart, weekEnd), { freshMs: REPORT_FRESH_MS, staleMs: REPORT_STALE_MS, defer: (work) => after(work) });
     return NextResponse.json(report, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     return NextResponse.json(

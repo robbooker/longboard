@@ -57,7 +57,7 @@ import Command2Page from "@/app/command2/page";
 import BriefingPage from "@/app/command2/briefing/[ticker]/page";
 import LabChartPage from "@/app/lab/chart/page";
 import LabChart2Page from "@/app/lab/chart2/page";
-import { setRvolSharedCacheForTests } from "@/lib/scanners/rvolSharedCache";
+import { setRvolSharedCacheForTests, writeShared } from "@/lib/scanners/rvolSharedCache";
 import { sharedMemberAnswer } from "@/lib/memberRouteCache";
 import { GET as newsGET } from "@/app/api/command/news/route";
 import { GET as tickerGET } from "@/app/api/command/ticker/route";
@@ -74,6 +74,7 @@ import { GET as briefingStatusGET } from "@/app/api/briefings/status/route";
 import { GET as chartsGainersGET } from "@/app/api/charts/gainers/route";
 import { GET as robListGET } from "@/app/api/charts/rob-list/route";
 import { GET as chartTokenGET } from "@/app/api/ably/chart-token/route";
+import { GET as polygonBarsGET } from "@/app/api/polygon/bars/route";
 
 const SIGNED_OUT = { ok: false, status: 401, error: "unauthenticated" };
 const NO_PROFILE = { ok: false, status: 403, error: "no_profile" };
@@ -119,9 +120,18 @@ function emptyQuery(): unknown {
   });
   return query;
 }
+const sets: { key: string; value: unknown; ttl?: number }[] = [];
+let failWrites = false;
 function memoryCache() {
   const store = new Map<string, unknown>();
-  return { get: async (key: string) => store.get(key), set: async (key: string, value: unknown) => void store.set(key, value) };
+  return {
+    get: async (key: string) => store.get(key),
+    set: async (key: string, value: unknown, options?: { ttl?: number }) => {
+      if (failWrites) throw new Error("store refused the write");
+      sets.push({ key, value, ttl: options?.ttl });
+      store.set(key, value);
+    },
+  };
 }
 /** Everything outside the app a route could reach: the network, the database, the live-chart token service, the gainers list. */
 function outsideCalls(): number {
@@ -135,6 +145,8 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   for (const name of ["POLYGON_API_KEY", "EXA_API_KEY", "ASKEDGAR_API_KEY", "ABLY_API_KEY", "SUPABASE_SERVICE_ROLE_KEY"]) vi.stubEnv(name, "test-key");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://db.test");
+  sets.length = 0;
+  failWrites = false;
   setRvolSharedCacheForTests(memoryCache());
   m.getCurrentUser.mockResolvedValue(SIGNED_OUT);
   m.requireChatUser.mockResolvedValue(CHAT_REFUSED);
@@ -164,6 +176,7 @@ const memberRoutes: { name: string; call: () => Promise<Response> }[] = [
   { name: "GET /api/briefings/status", call: () => briefingStatusGET(get("/api/briefings/status?ticker=ABCD")) },
   { name: "GET /api/charts/gainers", call: () => chartsGainersGET(get("/api/charts/gainers")) },
   { name: "GET /api/charts/rob-list", call: () => robListGET(get("/api/charts/rob-list")) },
+  { name: "GET /api/polygon/bars", call: () => polygonBarsGET(get("/api/polygon/bars?ticker=ABCD&date=2026-10-16&res=1m")) },
   { name: "GET /api/ably/chart-token", call: () => chartTokenGET(get("/api/ably/chart-token?symbol=ABCD&res=1m")) },
 ];
 
@@ -241,19 +254,165 @@ describe("the member check itself", () => {
 });
 
 describe("answers that used to be shared at the CDN are shared on the server for members", () => {
-  it("builds once per key while fresh, and again once stale", async () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("builds once per key while fresh, and again once too old", async () => {
     const build = vi.fn(async () => ({ n: build.mock.calls.length }));
-    expect(await sharedMemberAnswer("k", 60_000, build)).toEqual({ n: 1 });
-    expect(await sharedMemberAnswer("k", 60_000, build)).toEqual({ n: 1 });
-    expect(await sharedMemberAnswer("other", 60_000, build)).toEqual({ n: 2 });
-    expect(await sharedMemberAnswer("k", -1, build)).toEqual({ n: 3 });
+    expect(await sharedMemberAnswer("k", build, { freshMs: 60_000 })).toEqual({ n: 1 });
+    expect(await sharedMemberAnswer("k", build, { freshMs: 60_000 })).toEqual({ n: 1 });
+    expect(await sharedMemberAnswer("other", build, { freshMs: 60_000 })).toEqual({ n: 2 });
+    expect(await sharedMemberAnswer("k", build, { freshMs: -1 })).toEqual({ n: 3 });
   });
 
   it("does not keep an answer the route says is incomplete", async () => {
     const build = vi.fn(async () => ({ errors: ["upstream"] }));
-    await sharedMemberAnswer("partial", 60_000, build, (value) => value.errors.length === 0);
-    await sharedMemberAnswer("partial", 60_000, build, (value) => value.errors.length === 0);
+    const options = { freshMs: 60_000, keep: (value: { errors: string[] }) => value.errors.length === 0 };
+    await sharedMemberAnswer("partial", build, options);
+    await sharedMemberAnswer("partial", build, options);
     expect(build).toHaveBeenCalledTimes(2);
+  });
+
+  it("requests arriving together share one build", async () => {
+    let finish: (value: string) => void = () => undefined;
+    const build = vi.fn(() => new Promise<string>((resolve) => { finish = resolve; }));
+    const all = Promise.all(Array.from({ length: 20 }, () => sharedMemberAnswer("together", build, { freshMs: 60_000 })));
+    await vi.waitFor(() => expect(build).toHaveBeenCalledTimes(1));
+    finish("done");
+    expect(new Set(await all)).toEqual(new Set(["done"]));
+    expect(build).toHaveBeenCalledTimes(1);
+  });
+
+  it("serves an older copy at once and rebuilds it afterwards, one rebuild however many ask", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-16T15:00:00Z"));
+    const build = vi.fn(async () => `report ${build.mock.calls.length}`);
+    const deferred: (() => Promise<void>)[] = [];
+    const options = { freshMs: 5 * 60_000, staleMs: 60 * 60_000, defer: (work: () => Promise<void>) => void deferred.push(work) };
+    expect(await sharedMemberAnswer("report", build, options)).toBe("report 1");
+    expect(deferred).toHaveLength(0);
+
+    // Ten minutes on: past fresh, inside the hour. Nobody waits, and only one rebuild is queued.
+    vi.setSystemTime(new Date("2026-10-16T15:10:00Z"));
+    const answers = await Promise.all(Array.from({ length: 10 }, () => sharedMemberAnswer("report", build, options)));
+    expect(new Set(answers)).toEqual(new Set(["report 1"]));
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(deferred).toHaveLength(1);
+
+    await deferred[0]();
+    expect(build).toHaveBeenCalledTimes(2);
+    expect(await sharedMemberAnswer("report", build, options)).toBe("report 2");
+    expect(deferred).toHaveLength(1);
+
+    // Past the hour as well: too old to serve, so this one waits for the rebuild.
+    vi.setSystemTime(new Date("2026-10-16T17:00:00Z"));
+    expect(await sharedMemberAnswer("report", build, options)).toBe("report 3");
+    expect(deferred).toHaveLength(1);
+  });
+
+  it("does not start a second rebuild while another server's is under way", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-16T15:00:00Z"));
+    const build = vi.fn(async () => `report ${build.mock.calls.length}`);
+    const deferred: (() => Promise<void>)[] = [];
+    const options = { freshMs: 5 * 60_000, staleMs: 60 * 60_000, defer: (work: () => Promise<void>) => void deferred.push(work) };
+    await sharedMemberAnswer("claimed", build, options);
+    vi.setSystemTime(new Date("2026-10-16T15:10:00Z"));
+    // Another server has just claimed the rebuild (its marker is in the shared store).
+    await writeShared("member-route:claimed:rebuilding", "other-server");
+    expect(await sharedMemberAnswer("claimed", build, options)).toBe("report 1");
+    await deferred[0]();
+    expect(build).toHaveBeenCalledTimes(1);
+    // Its claim lapses after two minutes, so a rebuild that never finished is retried.
+    vi.setSystemTime(new Date("2026-10-16T15:13:00Z"));
+    await sharedMemberAnswer("claimed", build, options);
+    await deferred[1]();
+    expect(build).toHaveBeenCalledTimes(2);
+  });
+
+  it("a failed background rebuild is logged and the older copy keeps being served", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-16T15:00:00Z"));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let fail = false;
+    const build = vi.fn(async () => {
+      if (fail) throw new Error("upstream down");
+      return "report 1";
+    });
+    const deferred: (() => Promise<void>)[] = [];
+    const options = { freshMs: 5 * 60_000, staleMs: 60 * 60_000, defer: (work: () => Promise<void>) => void deferred.push(work) };
+    await sharedMemberAnswer("flaky", build, options);
+    vi.setSystemTime(new Date("2026-10-16T15:10:00Z"));
+    fail = true;
+    expect(await sharedMemberAnswer("flaky", build, options)).toBe("report 1");
+    await expect(deferred[0]()).resolves.toBeUndefined();
+    expect(logged).toHaveBeenCalledWith("member_route_cache_rebuild_failed", "flaky", "upstream down");
+    expect(await sharedMemberAnswer("flaky", build, options)).toBe("report 1");
+    logged.mockRestore();
+  });
+
+  it("stores a full 31-day weekly report in pieces under the store's 2 MB item limit, and reads it back whole", async () => {
+    // The route reads at most 2,000 signals; each is about 0.9 KB of JSON at its longest.
+    const signal = (i: number) => ({
+      alertKey: `2026-10-16:ABCDE:5m:1760621100:openingRangeHigh:${i}`, etDate: "2026-10-16", ticker: "ABCDE", signalUnixSeconds: 1760621100, signalTimeEt: "2026-10-16 09:45:00 ET",
+      detectedAt: "2026-10-16T13:45:20.123456+00:00", detectionDelayMinutes: 0.3353333333333333, signalRvol: 12.345678901234567, signalPrice: 3.4567, signalDayMovePct: 45.678901234567894,
+      breakoutMode: "openingRangeHigh", rvolMethod: "historicalTimeOfDay", signalOrigin: "historical_backtest", status: "skipped", stale: false, volumeAtSignal: 12345678, dayVolume: 123456789,
+      close4pm: 3.4567, close8pm: 3.4567, dayMove8pmPct: 45.678901234567894, return4pmPct: -12.345678901234567, return8pmPct: -12.345678901234567, maxFavorablePct: 23.456789012345678,
+      maxAdversePct: -23.456789012345678, target20Hit: true, target20TimeEt: "2026-10-16 10:35:00 ET", pnl4pm: -123.45678901234567, pnl8pm: -123.45678901234567, pnlTargetOr8pm: 200.00000000000003,
+    });
+    const report = { weekStart: "2026-09-16", weekEnd: "2026-10-16", signals: Array.from({ length: 2_000 }, (_, i) => signal(i)) };
+    expect(JSON.stringify(report).length).toBeGreaterThan(1_700_000);
+    const build = vi.fn(async () => report);
+    expect(await sharedMemberAnswer("big", build, { freshMs: 60_000 })).toEqual(report);
+    expect(sets.length).toBeGreaterThan(2);
+    for (const item of sets) expect(Buffer.byteLength(JSON.stringify(item.value), "utf8")).toBeLessThan(1_300_000);
+    expect(await sharedMemberAnswer("big", build, { freshMs: 60_000 })).toEqual(report);
+    expect(build).toHaveBeenCalledTimes(1);
+  });
+
+  it("a write the store refuses is logged, and the member still gets the answer", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    failWrites = true;
+    const build = vi.fn(async () => ({ ok: true }));
+    expect(await sharedMemberAnswer("refused", build, { freshMs: 60_000 })).toEqual({ ok: true });
+    expect(logged.mock.calls.map((call) => call[0])).toContain("rvol_shared_cache_write_failed");
+    expect(logged.mock.calls.map((call) => call[0])).toContain("member_route_cache_write_failed");
+    failWrites = false;
+    expect(await sharedMemberAnswer("refused", build, { freshMs: 60_000 })).toEqual({ ok: true });
+    expect(build).toHaveBeenCalledTimes(2);
+    logged.mockRestore();
+  });
+
+  it("an answer too large to share at all is logged, not stored, and still returned", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const huge = "x".repeat(10_000_000);
+    expect(await sharedMemberAnswer("huge", async () => huge, { freshMs: 60_000 })).toBe(huge);
+    expect(sets).toHaveLength(0);
+    expect(logged.mock.calls[0][0]).toBe("member_route_cache_write_failed");
+    logged.mockRestore();
+  });
+
+  it("the filing summary is really kept for 12 hours, and the scanner's own entries keep their 6", async () => {
+    m.getCurrentUser.mockResolvedValue(MEMBER);
+    await askEdgarGET(get("/api/command2/askedgar-summary?ticker=ABCD"));
+    expect(sets.length).toBeGreaterThan(0);
+    for (const item of sets) expect(item.ttl).toBe(12 * 60 * 60);
+    sets.length = 0;
+    await writeShared("scan:2026-10-16:5m", { hits: [] });
+    expect(sets[0].ttl).toBe(6 * 60 * 60);
+  });
+
+  it("a live scan asked for by many members at once, and again within seconds, runs once", async () => {
+    m.getCurrentUser.mockResolvedValue(MEMBER);
+    const url = "/api/command2/rvol-scanner?mode=longTerm&source=live";
+    const first = await Promise.all(Array.from({ length: 8 }, () => scannerGET(get(url))));
+    const bodies = await Promise.all(first.map((res) => res.json()));
+    const afterFirst = outsideCalls();
+    expect(afterFirst).toBeGreaterThan(0);
+    for (const body of bodies) expect(body).toEqual(bodies[0]);
+    expect(first[0].status).toBe(200);
+    const again = await scannerGET(get(url));
+    expect(await again.json()).toEqual(bodies[0]);
+    expect(outsideCalls()).toBe(afterFirst);
   });
 
   it("a second member asking for the same filing summary costs no new outside lookups", async () => {
@@ -361,6 +520,14 @@ describe("the members-only pages", () => {
       if (forwards || relative === "app/scanner/cmp/page.tsx") continue;
       expect(source, relative).toContain("await requireMarketMemberPage(");
     }
+  });
+
+  it("only /api/polygon/bars leaves the Longboard-only matcher; the other /api/polygon routes stay in it", () => {
+    const entry = middlewareConfig.matcher.find((item) => typeof item === "string" && item.startsWith("/api/polygon"));
+    expect(entry).toBe("/api/polygon/((?!bars$).*)");
+    const covered = new RegExp("^/api/polygon/((?!bars$).*)$");
+    expect(covered.test("/api/polygon/bars")).toBe(false);
+    for (const other of ["/api/polygon/l2", "/api/polygon/quotes", "/api/polygon/trades", "/api/polygon/bars/extra", "/api/polygon/barsx"]) expect(covered.test(other), other).toBe(true);
   });
 
   it("are not in the Longboard-only sign-in matcher, which would turn chat members away", () => {
