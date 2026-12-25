@@ -27,7 +27,6 @@ export default async function SettingsPage() {
         currentUserId={user?.id ?? null}
         email={user?.email ?? ""}
         lastSignIn={user?.last_sign_in_at ?? null}
-        isAdmin={currentUser?.role === "admin"}
         serverInfo={{
           supabaseProjectId: extractProjectId(process.env.NEXT_PUBLIC_SUPABASE_URL),
           vercelUrl: process.env.VERCEL_URL ?? null,
@@ -35,7 +34,6 @@ export default async function SettingsPage() {
             ? process.env.VERCEL_GIT_COMMIT_SHA.slice(0, 7)
             : null,
           appVersion: pkg.version,
-          disableOrderSubmission: process.env.DISABLE_ORDER_SUBMISSION === "true",
         }}
       />
     </div>

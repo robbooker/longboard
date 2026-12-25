@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useLayoutEffect, useState } from "react"
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
 import BrokerCard from "@/components/BrokerCard";
-import KillSwitchToggle from "@/components/KillSwitchToggle";
 import {
   waitForOneSignalPushSubscription,
   type OneSignalBrowserClient,
@@ -19,7 +18,6 @@ type ServerInfo = {
   vercelUrl: string | null;
   gitSha: string | null;
   appVersion: string;
-  disableOrderSubmission: boolean;
 };
 
 type BrokerStatus = {
@@ -49,8 +47,6 @@ type Props = {
   email: string;
   lastSignIn: string | null;
   serverInfo: ServerInfo;
-  /** Admins can change the order switch; everyone else only sees its state. */
-  isAdmin?: boolean;
 };
 
 type Theme = "dark" | "light" | "statement";
@@ -111,7 +107,7 @@ function getInitialTheme(): Theme {
   return "light";
 }
 
-export default function SettingsClient({ currentUserId, email, lastSignIn, serverInfo, isAdmin = false }: Props) {
+export default function SettingsClient({ currentUserId, email, lastSignIn, serverInfo }: Props) {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [status, setStatus] = useState<StatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -413,7 +409,7 @@ export default function SettingsClient({ currentUserId, email, lastSignIn, serve
             <div>
               <h1 className="settings-title">Settings <em>Desk</em></h1>
               <div className="settings-sub">
-                Account access, broker connections, provider status, and the order-submission kill switch.
+                Account access, broker connections, and provider status.
               </div>
             </div>
             <div className="settings-theme-toggle" aria-label="Site theme preference">
@@ -664,20 +660,6 @@ export default function SettingsClient({ currentUserId, email, lastSignIn, serve
             <div style={{ fontSize: 18, color: "var(--text-secondary)" }}>→</div>
           </div>
         </Link>
-
-        {/* ── Danger Zone ── */}
-        <div style={{
-          marginTop: 24, padding: 20, background: "var(--surface)",
-          border: "1px solid var(--danger-30)", borderRadius: 6,
-        }}>
-          <div style={{
-            fontSize: 14, color: "var(--danger)", letterSpacing: "0.1em", textTransform: "uppercase",
-            fontWeight: 600, marginBottom: 14,
-          }}>
-            Danger Zone
-          </div>
-          <KillSwitchToggle canChange={isAdmin} />
-        </div>
 
         {/* ── Change Password Modal ── */}
         {showPasswordModal && (
