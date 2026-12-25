@@ -14,7 +14,7 @@ vi.mock("@/lib/opsWatchdogServer", () => ({ runWatchdog: mocks.run }));
 vi.mock("@/lib/chatMgmtBotPost", () => ({ postMgmtRoomAsBot: mocks.post }));
 
 /** A stand-in database for the health read: answers, errors, or never answers until its signal fires. */
-function healthDb(mode: "ok" | "error" | "throws" | "hangs") {
+function healthDb(mode: "ok" | "error" | "throws" | "hangs" | "slow") {
   const seen = { table: "", columns: "", limit: 0, reads: 0, signal: null as AbortSignal | null };
   const chain = {
     select: (columns: string) => ((seen.columns = columns), chain),
@@ -23,6 +23,7 @@ function healthDb(mode: "ok" | "error" | "throws" | "hangs") {
       seen.signal = signal;
       seen.reads++;
       if (mode === "throws") return Promise.reject(new Error("fetch failed"));
+      if (mode === "slow") return new Promise((resolve) => setTimeout(() => resolve({ data: [{ room_slug: "main" }], error: null }), 50));
       if (mode === "hangs") return new Promise((resolve) => signal.addEventListener("abort", () => resolve({ data: null, error: { message: "aborted" } })));
       return Promise.resolve(mode === "ok" ? { data: [{ room_slug: "main" }], error: null } : { data: null, error: { message: "connection refused: secret-host" } });
     },
@@ -81,6 +82,20 @@ describe("/api/health", () => {
     await vi.advanceTimersByTimeAsync(5001);
     mocks.client = healthDb("error").db;
     expect((await GET()).status).toBe(503);
+  });
+  it("shares a read that is under way: a burst on a cold or expired answer still costs one read", async () => {
+    const { db, seen } = healthDb("slow");
+    mocks.client = db;
+    const { GET } = await import("@/app/api/health/route");
+    const burst = await Promise.all(Array.from({ length: 25 }, () => GET()));
+    expect(burst.map((response) => response.status)).toEqual(Array(25).fill(200));
+    expect(seen.reads).toBe(1);
+    // Expired: again one read for the whole burst.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 5001);
+    const again = await Promise.all(Array.from({ length: 25 }, () => GET()));
+    expect(again.every((response) => response.status === 200)).toBe(true);
+    expect(seen.reads).toBe(2);
   });
   it("tells no version, key or member detail, and is not behind the sign-in check", async () => {
     process.env.VERCEL_GIT_COMMIT_SHA = "abc123synthetic";
