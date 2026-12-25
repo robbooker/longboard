@@ -13,13 +13,10 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createClient } from "@supabase/supabase-js";
-import { findBookerBotMemberId } from "@/lib/chatBotDm";
 import { uuidFrom } from "@/lib/chatLongboardBot";
 import { CHAT_MESSAGE_MAX_LENGTH } from "@/lib/chatMessageLimit";
-import { processChatPushJobs } from "@/lib/chatPush";
-import { publishRoomEvent } from "@/lib/chatRealtimePublish";
+import { postMgmtRoomAsBot } from "@/lib/chatMgmtBotPost";
 
-const ROOM = "mgmt";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9._:-]{2,99}$/;
 
@@ -55,35 +52,19 @@ async function main() {
   if (!url || !key) fail("NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required", 2);
   const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 
-  const botMemberId = await findBookerBotMemberId(db);
-  if (!botMemberId) fail("Booker Bot account not found", 1);
-  const member = await db.from("longboard_chat_members").select("user_id").eq("id", botMemberId).maybeSingle();
-  const account = (member.data as { user_id?: string } | null)?.user_id;
-  if (member.error || !account) fail("Booker Bot account not found", 1);
-  // The send function trusts its caller for the room rule, so ask the database first.
-  const allowed = await db.rpc("chat_account_has_room", { p_account: account, p_room: ROOM });
-  if (allowed.error) fail("could not check the room", 1);
-  if (allowed.data !== true) fail("Booker Bot is not listed for the Mgmt chat room (allowed_rooms)", 1);
-
-  const { data, error } = await db.rpc("send_chat_room_message", {
-    p_user: account,
-    p_room: ROOM,
-    p_body: body,
-    p_reply: reply ?? null,
-    p_files: [],
-    p_client: clientId,
-  });
-  if (error || !data) fail("send failed", 1);
-  const result = data as { status?: string; message?: Record<string, unknown> & { id?: string } };
+  const result = await postMgmtRoomAsBot(db, { body, clientId, reply });
   if (result.status === "duplicate") {
-    console.log(`duplicate ${result.message?.id ?? ""}: this --id was already posted.`);
+    console.log(`duplicate ${result.messageId ?? ""}: this --id was already posted.`);
     return;
   }
-  if (result.status !== "sent" || !result.message?.id) fail(`not posted (${result.status ?? "unknown"})`, 1);
-  const { memberships: _badges, ...row } = result.message;
-  await publishRoomEvent(ROOM, { kind: "message", eventType: "INSERT", row }).catch(() => {});
-  await processChatPushJobs().catch(() => {});
-  console.log(`posted ${result.message.id}`);
+  if (result.status === "failed") {
+    if (result.reason === "bot_not_found") fail("Booker Bot account not found", 1);
+    if (result.reason === "room_check_failed") fail("could not check the room", 1);
+    if (result.reason === "bot_not_listed") fail("Booker Bot is not listed for the Mgmt chat room (allowed_rooms)", 1);
+    if (result.reason === "send_failed") fail("send failed", 1);
+    fail(`not posted (${result.detail ?? "unknown"})`, 1);
+  }
+  console.log(`posted ${result.messageId}`);
 }
 
 main().catch((error) => {
