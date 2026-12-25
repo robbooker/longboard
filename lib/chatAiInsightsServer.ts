@@ -2,6 +2,7 @@
 // check its dollar figures against the chat, post it in AI Insights once, then post one note in SS
 // that links to it. An admin's dry run does everything but post and returns the text.
 import {
+  AI_INSIGHTS_MAX_WORDS,
   AI_INSIGHTS_MODEL,
   aiInsightsDayWindow,
   buildTranscript,
@@ -10,6 +11,7 @@ import {
   skipDecision,
   unverifiedPrices,
   validDay,
+  writeupWordCount,
 } from "@/lib/chatAiInsights";
 import { aiInsightsOrigin, composeAiInsightsNote } from "@/lib/chatAiInsightsText";
 import type { AiInsightsModel } from "@/lib/chatAiInsightsModel";
@@ -86,6 +88,16 @@ export async function runAiInsightsDay(input: {
     missing = unverifiedPrices(text, [transcript]);
   }
   const body = finishWriteup(text);
+  // Measured, never enforced: an over-length night shows in the server log, and the text is not cut.
+  const words = writeupWordCount(body);
+  const length = JSON.stringify({
+    day,
+    words,
+    limit: AI_INSIGHTS_MAX_WORDS,
+    over: words > AI_INSIGHTS_MAX_WORDS,
+  });
+  if (words > AI_INSIGHTS_MAX_WORDS) console.warn("[ai-insights] write-up length", length);
+  else console.info("[ai-insights] write-up length", length);
   if (dryRun)
     return {
       status: "dry_run",
