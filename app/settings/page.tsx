@@ -27,6 +27,7 @@ export default async function SettingsPage() {
         currentUserId={user?.id ?? null}
         email={user?.email ?? ""}
         lastSignIn={user?.last_sign_in_at ?? null}
+        isAdmin={currentUser?.role === "admin"}
         serverInfo={{
           supabaseProjectId: extractProjectId(process.env.NEXT_PUBLIC_SUPABASE_URL),
           vercelUrl: process.env.VERCEL_URL ?? null,

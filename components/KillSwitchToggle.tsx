@@ -25,7 +25,8 @@ function fmtTime(iso: string | null): string {
   }
 }
 
-export default function KillSwitchToggle() {
+/** `canChange`: admins get the button; everyone else sees the state only (the server refuses them too). */
+export default function KillSwitchToggle({ canChange = false }: { canChange?: boolean }) {
   const [state, setState] = useState<State | null>(null);
   const [loading, setLoading] = useState(true);
   const [flipping, setFlipping] = useState(false);
@@ -99,7 +100,9 @@ export default function KillSwitchToggle() {
         Last changed by <span style={{ color: "var(--text-primary)" }}>{state.updatedByEmail ?? "—"}</span> at <span style={{ color: "var(--text-primary)" }}>{fmtTime(state.updatedAt)}</span>
       </div>
 
-      {!confirmOpen ? (
+      {!canChange ? (
+        <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>Only an admin can change this.</div>
+      ) : !confirmOpen ? (
         <button
           disabled={envBlocked || flipping}
           onClick={() => setConfirmOpen(true)}

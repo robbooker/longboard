@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
+import { brokerUrlKindFor, checkBrokerUrl } from "@/lib/brokerUrl";
 
 export type Broker = "alpaca" | "tradezero";
 export const BROKERS: readonly Broker[] = ["alpaca", "tradezero"] as const;
@@ -63,9 +64,36 @@ function adminClient(): SupabaseClient {
   });
 }
 
-async function vaultRead(admin: SupabaseClient, id: string): Promise<string | null> {
-  const { data, error } = await admin.rpc("app_vault_read_secret", { p_id: id });
-  if (error) throw new Error(`vault_read_failed: ${error.message}`);
+/** Whose secret a row says it holds: a person's (userId) or a strategy's (strategyId). */
+type SecretOwner = { userId: string | null; strategyId: string | null; broker: Broker; label: string };
+
+const personOwner = (userId: string, broker: Broker, label: string): SecretOwner => ({ userId, strategyId: null, broker, label });
+
+/** The name a person's secret is created under. The database only lets a person's row point at,
+ *  read, overwrite or delete the secret with exactly this name
+ *  (supabase/migrations/20270204120000_broker_key_secret_ownership.sql). */
+export function brokerSecretName(userId: string, broker: Broker, label: string): string {
+  return `${userId}_${broker}_${label}`;
+}
+
+/** Decrypt one secret for its owner. The database refuses when the secret was not created for
+ *  that owner, so a row that points at someone else's secret is never decrypted. */
+async function vaultRead(admin: SupabaseClient, id: string, owner: SecretOwner): Promise<string | null> {
+  const { data, error } = await admin.rpc("app_broker_key_read_secret", {
+    p_id: id,
+    p_user: owner.userId,
+    p_strategy: owner.strategyId,
+    p_broker: owner.broker,
+    p_label: owner.label,
+  });
+  if (error) {
+    // Not this owner's secret: treated as not saved, never decrypted.
+    if (error.message.includes("broker_key_secret_not_owned")) {
+      console.warn("[brokerKeys] refused a saved value that does not belong to its owner", owner.broker, owner.label);
+      return null;
+    }
+    throw new Error(`vault_read_failed: ${error.message}`);
+  }
   return typeof data === "string" ? data : null;
 }
 
@@ -76,13 +104,27 @@ async function vaultCreate(admin: SupabaseClient, value: string, name: string): 
   return data;
 }
 
-async function vaultUpdate(admin: SupabaseClient, id: string, value: string): Promise<void> {
-  const { error } = await admin.rpc("app_vault_update_secret", { p_id: id, p_value: value });
+/** Overwrite a person's own secret. Refused by the database when it is not theirs. */
+async function vaultUpdate(admin: SupabaseClient, id: string, value: string, owner: SecretOwner): Promise<void> {
+  const { error } = await admin.rpc("app_broker_key_update_secret", {
+    p_id: id,
+    p_value: value,
+    p_user: owner.userId,
+    p_broker: owner.broker,
+    p_label: owner.label,
+  });
   if (error) throw new Error(`vault_update_failed: ${error.message}`);
 }
 
-async function vaultDelete(admin: SupabaseClient, id: string): Promise<void> {
-  const { error } = await admin.rpc("app_vault_delete_secret", { p_id: id });
+/** Delete a person's own secret. A secret that is not theirs is left alone (the database answers
+ *  false and deletes nothing); the caller still removes the row that pointed at it. */
+async function vaultDelete(admin: SupabaseClient, id: string, owner: SecretOwner): Promise<void> {
+  const { error } = await admin.rpc("app_broker_key_delete_secret", {
+    p_id: id,
+    p_user: owner.userId,
+    p_broker: owner.broker,
+    p_label: owner.label,
+  });
   if (error) throw new Error(`vault_delete_failed: ${error.message}`);
 }
 
@@ -107,7 +149,7 @@ export async function getUserBrokerKeys(userId: string): Promise<BrokerKeysGetRe
   const entries = Array.from(byKey.entries());
   for (const [key, row] of entries) {
     if (!isSecret(row.broker, row.key_label)) {
-      const value = await vaultRead(admin, row.vault_secret_id);
+      const value = await vaultRead(admin, row.vault_secret_id, personOwner(userId, row.broker, row.key_label));
       if (value !== null) decrypted.set(key, value);
     }
   }
@@ -150,6 +192,12 @@ export async function getUserBrokerKeys(userId: string): Promise<BrokerKeysGetRe
 export async function setUserBrokerKey(userId: string, broker: Broker, label: string, value: string): Promise<void> {
   if (!value) throw new Error("empty_value");
   if (!ALLOWED_LABELS[broker].includes(label)) throw new Error(`invalid_label: ${label}`);
+  // A broker address must be one of the real broker addresses (lib/brokerUrl.ts).
+  const urlKind = brokerUrlKindFor(broker, label);
+  if (urlKind) {
+    const check = checkBrokerUrl(urlKind, value);
+    if (!check.ok) throw new Error(`invalid_broker_url: ${check.message}`);
+  }
 
   const admin = adminClient();
   const { data: existing, error: selErr } = await admin
@@ -162,7 +210,7 @@ export async function setUserBrokerKey(userId: string, broker: Broker, label: st
   if (selErr) throw new Error(`lookup_failed: ${selErr.message}`);
 
   if (existing?.vault_secret_id) {
-    await vaultUpdate(admin, existing.vault_secret_id, value);
+    await vaultUpdate(admin, existing.vault_secret_id, value, personOwner(userId, broker, label));
     const { error: upErr } = await admin
       .from("user_broker_keys")
       .update({ updated_at: new Date().toISOString() })
@@ -173,7 +221,7 @@ export async function setUserBrokerKey(userId: string, broker: Broker, label: st
     return;
   }
 
-  const secretName = `${userId}_${broker}_${label}`;
+  const secretName = brokerSecretName(userId, broker, label);
   const newId = await vaultCreate(admin, value, secretName);
   const { error: insErr } = await admin.from("user_broker_keys").insert({
     user_id: userId,
@@ -183,7 +231,8 @@ export async function setUserBrokerKey(userId: string, broker: Broker, label: st
   });
   if (insErr) {
     // Best-effort cleanup so we don't leak an orphan vault row.
-    try { await vaultDelete(admin, newId); } catch {}
+    // The row never existed, so this is the plain delete of the secret made a moment ago.
+    try { await admin.rpc("app_vault_delete_secret", { p_id: newId }); } catch {}
     throw new Error(`table_insert_failed: ${insErr.message}`);
   }
 }
@@ -203,7 +252,7 @@ export async function deleteUserBrokerKey(userId: string, broker: Broker, label?
   if (!rows || rows.length === 0) return;
 
   for (const row of rows) {
-    await vaultDelete(admin, row.vault_secret_id);
+    await vaultDelete(admin, row.vault_secret_id, personOwner(userId, broker, row.key_label as string));
   }
 
   const delBase = admin
@@ -274,9 +323,9 @@ export async function getAlpacaCredsForUser(userId: string): Promise<BrokerCreds
 
   const baseUrlId = idByLabel.get("base_url");
   const [apiKey, apiSecret, baseUrl] = await Promise.all([
-    vaultRead(admin, idByLabel.get("api_key")!),
-    vaultRead(admin, idByLabel.get("api_secret")!),
-    baseUrlId ? vaultRead(admin, baseUrlId) : Promise.resolve<string | null>(null),
+    vaultRead(admin, idByLabel.get("api_key")!, personOwner(userId, "alpaca", "api_key")),
+    vaultRead(admin, idByLabel.get("api_secret")!, personOwner(userId, "alpaca", "api_secret")),
+    baseUrlId ? vaultRead(admin, baseUrlId, personOwner(userId, "alpaca", "base_url")) : Promise.resolve<string | null>(null),
   ]);
 
   const decryptMissing: string[] = [];
@@ -308,6 +357,7 @@ export async function getAlpacaCredsForStrategy(strategyId: string): Promise<Bro
     .eq("strategy_id", strategyId)
     .eq("broker", "alpaca");
   if (error) throw new Error(`alpaca_strategy_creds_fetch_failed: ${error.message}`);
+  const strategyOwner = (label: string): SecretOwner => ({ userId: null, strategyId, broker: "alpaca", label });
 
   const idByLabel = new Map<string, string>();
   for (const r of (rows ?? []) as { key_label: string; vault_secret_id: string }[]) {
@@ -321,9 +371,9 @@ export async function getAlpacaCredsForStrategy(strategyId: string): Promise<Bro
 
   const baseUrlId = idByLabel.get("base_url");
   const [apiKey, apiSecret, baseUrl] = await Promise.all([
-    vaultRead(admin, idByLabel.get("api_key")!),
-    vaultRead(admin, idByLabel.get("api_secret")!),
-    baseUrlId ? vaultRead(admin, baseUrlId) : Promise.resolve<string | null>(null),
+    vaultRead(admin, idByLabel.get("api_key")!, strategyOwner("api_key")),
+    vaultRead(admin, idByLabel.get("api_secret")!, strategyOwner("api_secret")),
+    baseUrlId ? vaultRead(admin, baseUrlId, strategyOwner("base_url")) : Promise.resolve<string | null>(null),
   ]);
 
   const decryptMissing: string[] = [];
@@ -363,9 +413,9 @@ export async function getTradeZeroCredsForUser(userId: string): Promise<BrokerCr
   if (missing.length > 0) return { ok: false, missing };
 
   const [proxyUrl, proxyApiKey, accountId] = await Promise.all([
-    vaultRead(admin, idByLabel.get("proxy_url")!),
-    vaultRead(admin, idByLabel.get("proxy_api_key")!),
-    vaultRead(admin, idByLabel.get("account_id")!),
+    vaultRead(admin, idByLabel.get("proxy_url")!, personOwner(userId, "tradezero", "proxy_url")),
+    vaultRead(admin, idByLabel.get("proxy_api_key")!, personOwner(userId, "tradezero", "proxy_api_key")),
+    vaultRead(admin, idByLabel.get("account_id")!, personOwner(userId, "tradezero", "account_id")),
   ]);
 
   const decryptMissing: string[] = [];
@@ -397,5 +447,5 @@ export async function readUserBrokerSecret(userId: string, broker: Broker, label
     .maybeSingle();
   if (error) throw new Error(`read_lookup_failed: ${error.message}`);
   if (!row?.vault_secret_id) return null;
-  return vaultRead(admin, row.vault_secret_id);
+  return vaultRead(admin, row.vault_secret_id, personOwner(userId, broker, label));
 }
