@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { checkAreaWalls, formatMap, formatReport } from "../../scripts/area-walls/check.mjs";
 import { browserTestsFor, testAreas, unitTestsFor } from "../../scripts/area-walls/test-area.mjs";
-import { matcher } from "../../scripts/desk-wall/graph.mjs";
+import { createGraph, matcher } from "../../scripts/desk-wall/graph.mjs";
 import { TESTS } from "../../scripts/tests/browser-manifest.mjs";
 
 // The chat area walls (scripts/area-walls/check.mjs), tried on small made-up repos the way
@@ -387,18 +387,20 @@ describe("the real repo", { timeout: 30_000 }, () => {
     expect(result.stats.ms).toBeLessThan(10_000);
   });
 
-  it("has the seventeen areas, each with files, public files and a reason on every allowed crossing", () => {
+  it("has the twenty areas, each with files, public files and a reason on every allowed crossing", () => {
     const result = checkAreaWalls({ root, config });
-    expect(result.areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner"]);
+    expect(result.areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "helper", "features", "deskstrip"]);
     // The fewest public files each area may have. Membership and Billing has one doorway on purpose (the next test);
     // Search has one page; nothing outside imports What's New at all; Runner Risk Watch offers the chat one wording file.
     // Tasks has one: who may open it. Its own list is on no page now (the Tasks card shows the owner's task site).
     // Webinar Sign-up is no longer named here: it has two public files now (the email frame, the quiet-hours rule).
-    const fewestPublic: Record<string, number> = { billing: 1, search: 1, tasks: 1, whatsnew: 0, runner: 1 };
+    // Desk Strip has none: it is a page of its own that nothing else imports.
+    const fewestPublic: Record<string, number> = { billing: 1, search: 1, tasks: 1, whatsnew: 0, runner: 1, deskstrip: 0 };
     // The fewest files each area may hold, so a renamed folder or a wiped list cannot quietly empty an area.
     // Fifteen by default; the small areas are named with their real sizes (Phone Notifications 13, Short Selling
-    // News 12, AI Insights 8 and Runner Risk Watch 8 are whole features that are simply small).
-    const fewestFiles: Record<string, number> = { tasks: 14, search: 6, whatsnew: 5, push: 13, ssnews: 12, insights: 8, runner: 8 };
+    // News 12, AI Insights 8, Runner Risk Watch 8, the Helper 12, Feature Requests 10 and Desk Strip 5 are whole features
+    // that are simply small).
+    const fewestFiles: Record<string, number> = { tasks: 14, search: 6, whatsnew: 5, push: 13, ssnews: 12, insights: 8, runner: 8, helper: 12, features: 10, deskstrip: 5 };
     for (const area of result.areas) {
       expect(area.files.length, area.id).toBeGreaterThanOrEqual(fewestFiles[area.id] ?? 15);
       expect(area.public.length, area.id).toBeGreaterThanOrEqual(fewestPublic[area.id] ?? 2);
@@ -406,7 +408,7 @@ describe("the real repo", { timeout: 30_000 }, () => {
     }
   });
 
-  it("Membership and Billing: the Stripe and member files are inside, and the only way in is lib/memberAccess.ts", () => {
+  it("Membership and Billing: the Stripe and member files are inside, and the ways in are lib/memberAccess.ts and three named side windows", () => {
     const result = checkAreaWalls({ root, config });
     const billing = result.areas.find((area: { id: string }) => area.id === "billing");
     expect(billing.files).toEqual(
@@ -427,12 +429,17 @@ describe("the real repo", { timeout: 30_000 }, () => {
     );
     // Widening the doorway is a decision: it has to be made here as well as in areas.json.
     // unmatchedPurchases.ts: a read-only list of Stripe event ids and times (never who paid), for the watchdog alone.
-    expect(billing.public.map((entry: { file: string }) => entry.file)).toEqual(["lib/memberAccess.ts", "lib/members/unmatchedPurchases.ts"]);
-    expect(billing.public.find((entry: { file: string }) => entry.file === "lib/members/unmatchedPurchases.ts").onlyFrom).toEqual(["lib/opsWatchdogServer.ts"]);
+    // upgradeOffer.ts: the one read-only question about the Inner Circle upgrade, for the chat screen and the alert-trade route.
+    // oneTapLinks.ts: a member's one-tap sign-in and unsubscribe links, for the club's Monday reminders alone.
+    expect(billing.public.map((entry: { file: string }) => entry.file)).toEqual(["lib/memberAccess.ts", "lib/members/unmatchedPurchases.ts", "lib/members/upgradeOffer.ts", "lib/members/oneTapLinks.ts"]);
+    const onlyFrom = (file: string) => billing.public.find((entry: { file: string }) => entry.file === file).onlyFrom;
+    expect(onlyFrom("lib/members/unmatchedPurchases.ts")).toEqual(["lib/opsWatchdogServer.ts"]);
+    expect(onlyFrom("lib/members/upgradeOffer.ts")).toEqual(["app/chat/page.tsx", "app/api/trading-desk/tradezero/alert/route.ts"]);
+    expect(onlyFrom("lib/members/oneTapLinks.ts")).toEqual(["lib/club/mondayReminderStore.ts"]);
     // Nothing outside may import these, not even by an allowed crossing: the webhook, the Stripe client and event handling,
-    // the member store, chargebacks and Member Management. welcome.ts, join.ts and upgrade.ts cannot be listed yet: older
-    // code still imports them (the Monday reminders' sign-in links, the upgrade row; docs/chat-area-walls.md, "To untangle later").
-    const sealed = ["app/api/stripe/webhook/route.ts", "lib/members/stripeApi.ts", "lib/members/stripeEvents.ts", "lib/members/memberStore.ts", "lib/members/disputes.ts", "lib/members/admin.ts"];
+    // the member store, chargebacks and Member Management; and, now that the last older imports are untangled, the
+    // welcome, join and upgrade code.
+    const sealed = ["app/api/stripe/webhook/route.ts", "lib/members/stripeApi.ts", "lib/members/stripeEvents.ts", "lib/members/memberStore.ts", "lib/members/disputes.ts", "lib/members/admin.ts", "lib/members/welcome.ts", "lib/members/join.ts", "lib/members/upgrade.ts"];
     expect(billing.allowed.filter((entry: { target: string }) => sealed.includes(entry.target))).toEqual([]);
   });
 
@@ -468,12 +475,14 @@ describe("tests by area (npm run test:area)", { timeout: 30_000 }, () => {
   const root = process.cwd();
   const areas = testAreas(root);
 
-  it("knows the seventeen areas and the Trading Desk", () => {
-    expect(areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "desk"]);
+  it("knows the twenty areas and the Trading Desk", () => {
+    expect(areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "helper", "features", "deskstrip", "desk"]);
   });
 
   it("finds an area's unit tests by what they import", () => {
-    const of = (id: string): string[] => unitTestsFor(root, areas.find((area: { id: string }) => area.id === id));
+    // One import graph for every area, as the command line does: a fresh graph per area re-reads the whole repo each time.
+    const graph = createGraph(root);
+    const of = (id: string): string[] => unitTestsFor(root, areas.find((area: { id: string }) => area.id === id), graph);
     expect(of("tv")).toContain("lib/__tests__/tvHost.test.ts");
     expect(of("desk")).toContain("lib/__tests__/deskWall.test.ts");
     expect(of("billing")).toEqual(expect.arrayContaining(["lib/__tests__/memberStripeWebhook.test.ts", "lib/__tests__/memberDisputes.test.ts", "lib/__tests__/memberUpgrade.test.ts", "lib/__tests__/memberAccess.test.ts"]));

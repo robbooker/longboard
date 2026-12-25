@@ -5,7 +5,7 @@
 The chat is one app, but it is built in **areas**: Gainers, Booker Stock Club, DMs, TV,
 Membership and Billing, Webinar Sign-up, Calendar of Events, Reader, Tasks, Search, What's New,
 Studio and Stage, Phone Notifications, Games, Short Selling News, AI Insights, Runner Risk Watch,
-and the Trading Desk. Each area is a group of files that do one job.
+the Helper, Feature Requests, Desk Strip, and the Trading Desk. Each area is a group of files that do one job.
 
 A **wall** is a rule about which files may use which. Files inside an area can use each other
 freely. Files outside it may use only a short, named list of that area's files: its **public
@@ -26,9 +26,10 @@ The wall is checked automatically on every pull request. A new import that goes 
 door fails the check with a message that names the file, the area it reached into, and what to do
 instead.
 
-Some older code already crosses these walls. Those crossings are written down, each with a reason,
-on an **allowed** list (5 today, listed at the bottom under "To untangle later"). They keep
-working. The wall's job for now is to stop *new* ones; the old ones get untangled one at a time.
+Older code that crossed a wall was written down, each crossing with a reason, on an **allowed**
+list, and untangled one at a time. That list is empty today: every import between areas goes
+through a front door. If a crossing ever has to be allowed again, it goes on the list and under
+"To untangle later" at the bottom.
 
 The Trading Desk places real orders, so it has its own, stricter wall (it also limits what the
 desk itself may lean on, and what its routes may load). That one is in `scripts/desk-wall/`.
@@ -36,8 +37,12 @@ desk itself may lean on, and what its routes may load). That one is in `scripts/
 Membership and Billing is where a mistake costs real money, so its front door is one file:
 `lib/memberAccess.ts`, which only answers "what has this member bought?". The code that talks to
 Stripe, records purchases, refunds and chargebacks, and grants access is private to the area.
-One side window, for the watchdog alone: `lib/members/unmatchedPurchases.ts` lists paid checkouts
-that matched no product (the Stripe event id and its times, never who paid). Read only.
+Three side windows, each open to named files only. `lib/members/unmatchedPurchases.ts`, for the
+watchdog: paid checkouts that matched no product (the Stripe event id and its times, never who
+paid), read only. `lib/members/upgradeOffer.ts`, for the chat screen and the line under a club
+alert: would the upgrade page offer this member the Inner Circle, read only.
+`lib/members/oneTapLinks.ts`, for the club's Monday reminders: a member's one-tap sign-in link and
+unsubscribe link for an email.
 
 ## For builders
 
@@ -199,7 +204,7 @@ video, a different job), and the older `app/watch/` page.
 
 Allowed crossings: none. TV imports nothing from the other areas.
 
-#### Membership and Billing (`billing`, 51 files)
+#### Membership and Billing (`billing`, 54 files)
 
 What people pay for and what it opens: the Stripe webhook and what each Stripe event does to the
 member records (purchases, refunds, chargebacks), the entitlements those records grant, the Inner
@@ -229,19 +234,28 @@ Not in it, and why:
 - The mailer every email goes out through (`lib/mail/mailer.ts`, `lib/mail/replyTo.ts`) and the
   plain parts of a sign-in link (`lib/signInLinks.ts`: the token's format and the link addresses;
   no database). They are shared; `lib/members/welcome.ts` passes them on for the member emails.
+- "Does this email have a Rob Booker account?" (`lib/longboardEmail.ts`, one read of `profiles`):
+  shared. It asks about a Longboard account, not about anything bought here;
+  `lib/members/join.ts` passes it on for the sign-in doors.
 - The database rules themselves (`supabase/migrations/`): the check reads code, not SQL.
 
 | Public file | What it offers | Who may import it |
 | --- | --- | --- |
-| `lib/memberAccess.ts` | What has this member bought? The entitlement key names, the check on a signed-in request, the read of a member's active keys, and the email and key tidy-up helpers. Read only | Anyone (today: the room rules, the chat sign-in, the club apps' gate, the desk's gate, TV and webinar sign-up) |
+| `lib/memberAccess.ts` | What has this member bought? The entitlement key names (the Inner Circle's among them), the check on a signed-in request, the read of a member's active keys, and the email and key tidy-up helpers. Read only | Anyone (today: the room rules, the chat sign-in, the club apps' gate, the desk's gate, TV and webinar sign-up) |
+| `lib/members/unmatchedPurchases.ts` | Paid Stripe checkouts that matched no product: the event id and its times, never who paid. Read only | Only `lib/opsWatchdogServer.ts` |
+| `lib/members/upgradeOffer.ts` | Would the upgrade page offer this member the Inner Circle (`canSeeUpgradeRow`), and where that page is (`UPGRADE_PATH`). Read only | Only `app/chat/page.tsx` and `app/api/trading-desk/tradezero/alert/route.ts` |
+| `lib/members/oneTapLinks.ts` | A member's one-tap sign-in link and one-click unsubscribe link for an email (`issueWelcomeToken`, `supabaseWelcomeStore`, `promoUnsubscribeLinks`). Making a link adds a row to `member_welcome_tokens`: the one public file that writes a member table | Only `lib/club/mondayReminderStore.ts` |
 
-Allowed crossings: 5 (below). None of them imports the Stripe webhook, the Stripe client, the
-Stripe event handling, the member store, the chargeback rules or Member Management
-(`app/api/stripe/`, `lib/members/stripeApi.ts`, `stripeEvents.ts`, `memberStore.ts`,
-`disputes.ts`, `admin.ts`); a test keeps it that way. They do import `lib/members/welcome.ts`,
-`join.ts` and `upgrade.ts`, which hold more than the callers use, and one of them writes a member
-table: `lib/club/mondayReminderStore.ts` makes one-tap sign-in links (`issueWelcomeToken`), which
-adds a row to `member_welcome_tokens`. See "To untangle later" and "Known limits".
+`upgradeOffer.ts` and `oneTapLinks.ts` hold no code of their own: each passes on the named pieces of
+a larger file (`lib/members/upgrade.ts`, `lib/members/welcome.ts`) and nothing else, so the payment
+links, the purchase reference, the welcome and purchase emails and the checkout sign-in cannot be
+reached from outside.
+
+Allowed crossings: none. Nothing outside imports the Stripe webhook, the Stripe client, the Stripe
+event handling, the member store, the chargeback rules, Member Management, or the welcome, join
+and upgrade code (`app/api/stripe/`, `lib/members/stripeApi.ts`, `stripeEvents.ts`,
+`memberStore.ts`, `disputes.ts`, `admin.ts`, `welcome.ts`, `join.ts`, `upgrade.ts`), and none of
+them may go on the allowed list: a test keeps that list closed to them.
 
 #### Webinar Sign-up (`webinar`, 52 files)
 
@@ -470,6 +484,59 @@ Lives in: `lib/chatRunnerWatch*`, `components/runner-watch/`, `app/runner-watch/
 
 Allowed crossings: none.
 
+#### Helper (`helper`, 12 files)
+
+Booker Bot, the "?" helper: its panel in the single chat and in the Dual, Quad and Six views, the
+actions it can take, who may use it, and the route and model behind its answers.
+
+Lives in: `lib/chatHelper*`, `components/chat/ChatHelper*`, `components/chat/MultiViewHelp.tsx`,
+`app/api/chat/helper/`.
+
+Not in it: the pop-up alerts the helper can switch on and off (`lib/chatToasts.ts`, shared), and
+the schedule it answers webinar questions from (Calendar of Events; it reads that area's public files).
+
+| Public file | What it offers | Who may import it |
+| --- | --- | --- |
+| `components/chat/ChatHelper.tsx` | The helper's panel | Only `PublicChat.tsx` |
+| `components/chat/MultiViewHelp.tsx` | The "?" in the toolbar of the Dual, Quad and Six views | Only `QuadChat.tsx` and `SixChat.tsx` |
+| `lib/chatHelperActions.ts` | The shape of what the chat screen hands the helper for its actions (a type only) | Only `PublicChat.tsx` |
+| `lib/chatHelperAudience.ts` | Who may use the helper; reads two settings, no database | Only the four chat pages (`app/chat/page.tsx`, `dual`, `quad`, `six`) |
+
+Allowed crossings: none.
+
+#### Feature Requests (`features`, 10 files)
+
+The private feature request channel (`/chat/features`): requests, their discussion and approval,
+its notifications, and the queue script the desktop worker reads.
+
+Lives in: `lib/chatFeature*`, `lib/chatReads/features.ts`, `components/chat/Feature*`,
+`app/api/chat/features/`, `app/chat/features/`, `scripts/chat-feature-queue.mjs`.
+
+Not in it: the bell that shows its notifications (`ChatActivityBell.tsx`), the notification sound,
+and the count of which chat features members use (`lib/chatUsage*`, a different job with a
+similar name).
+
+| Public file | What it offers | Who may import it |
+| --- | --- | --- |
+| `lib/chatFeatures.ts` | Is this member in the channel? (`featureAccess`) | Only `lib/chatBootstrap.ts` and `app/api/chat/updates/route.ts` |
+| `lib/chatReads/features.ts` | The read of a member's feature request notifications | Only `app/api/chat/updates/route.ts` |
+| `components/chat/FeatureNotifications.tsx` | The feature request notifications shown in the bell | Only `ChatActivityBell.tsx` |
+| `lib/chatFeatureNotifications.ts` | The shape of a notification and its categories (a type only); no database | Only `lib/notificationSound.ts` and `hooks/useNotificationSound.ts` |
+
+Allowed crossings: none.
+
+#### Desk Strip (`deskstrip`, 5 files)
+
+Desk Strip, the owner's one-row dashboard (`/chat/desk-strip`): its page, its row, the shaping of
+what it shows and the route that reads it.
+
+Lives in: `lib/deskStrip*`, `components/chat/deskStrip/`, `app/api/chat/desk-strip/`,
+`app/chat/desk-strip/`.
+
+Public files: none. Nothing outside imports it. Allowed crossings: none. It reads a lot from other
+areas, always through their public files (Gainers, Calendar of Events, Short Selling News) and,
+for the desk snapshot, through the crossings the Trading Desk's own wall lists.
+
 #### Trading Desk (`desk`, 40 files)
 
 Its own wall and its own lists: `scripts/desk-wall/rules.json`. No file is in both the desk and
@@ -485,7 +552,8 @@ npm run test:area -- gainers --browser   unit tests, then its browser tests too 
 ```
 
 Areas: `gainers`, `club`, `dms`, `tv`, `billing`, `webinar`, `calendar`, `reader`, `tasks`, `search`,
-`whatsnew`, `studio`, `push`, `games`, `ssnews`, `insights`, `runner`, `desk`.
+`whatsnew`, `studio`, `push`, `games`, `ssnews`, `insights`, `runner`, `helper`, `features`,
+`deskstrip`, `desk`.
 
 - **Unit tests** are found, not listed: every `lib/**/__tests__/*.test.ts` file that imports one
   of the area's files. (An area can name extras under `"tests"` in `areas.json`.)
@@ -510,32 +578,24 @@ not moved: it leans on the balloons' weather default (`NEW_YORK` in `lib/gainerB
 
 None left.
 
-### Into Membership and Billing (5)
+### Into Membership and Billing (0)
 
-The mailer and the plain parts of a sign-in link moved to shared files (`lib/mail/mailer.ts`,
-`lib/signInLinks.ts`), which took 14 crossings off this list. Four were left, and the alert-trade route added a fifth. The first cannot be fixed by a move: it
-needs a new public file, which is a decision about the front door. The others were not part
-of the mailer move and have not been tried yet.
+None left. The mailer and the plain parts of a sign-in link moved to shared files
+(`lib/mail/mailer.ts`, `lib/signInLinks.ts`), which took 14 crossings off this list. The last five
+went like this, with no change to what any of the code does:
 
-An allowed crossing is per file, not per function. So the one importer of `welcome.ts` below is
-allowed to import *anything* in it, and that file also holds the purchase emails:
-`deliverPurchaseWelcome`, `retryPurchaseWelcomes`, `welcomeAfterWebhook`. It could start calling
-those and the wall would not notice. The same holds for the one allowed importer of
-`lib/members/join.ts` (the sign-in codes) and the three of `lib/members/upgrade.ts` (the payment
-links and the purchase reference). Once these five are gone, the three files can join the list a
-test keeps closed to every allowed crossing (the `sealed` list in
-`lib/__tests__/areaWalls.test.ts`). They cannot be on it before then.
-
-None of the 5 imports the Stripe webhook, the Stripe client, the Stripe event handling, the member
-store, the chargeback rules or Member Management.
-
-| From | Reaches into | Why, and the way out |
-| --- | --- | --- |
-| `lib/club/mondayReminderStore.ts` | `lib/members/welcome.ts` | The club's Monday reminders make each member's one-tap sign-in link and unsubscribe links (`issueWelcomeToken`, `supabaseWelcomeStore`, `promoUnsubscribeLinks`). Making a link adds a row to `member_welcome_tokens`: the one allowed crossing that writes a member table. Stays because the token store is member-record code and must not leave the area. Way out: a small public file that makes a member sign-in link. |
-| `lib/club/mondayReminderStore.ts` | `lib/members/join.ts` | The Monday reminders ask whether an email has a Rob Booker account (a read of profiles). Way out: a shared account-lookup file. |
-| `app/chat/page.tsx` | `lib/members/upgrade.ts` | The chat screen asks whether to show the "Upgrade to Inner Circle" row. Way out: a small public file that offers only that question. |
-| `lib/tradingDeskAccess.ts` | `lib/members/upgrade.ts` | The desk's access rule uses the Inner Circle entitlement's name (a constant). Way out: name it in `lib/memberAccess.ts` beside the other keys. |
-| `app/api/trading-desk/tradezero/alert/route.ts` | `lib/members/upgrade.ts` | The line under a Booker Stock Club alert ("Upgrade to trade this directly from the alert.") links to the upgrade page only when that page would offer this member the Inner Circle: the same read-only question the chat screen asks. Way out: the same small public file that offers only that question. |
+- The Inner Circle entitlement's name (`INNER_CIRCLE_ENTITLEMENT`) is named in the front door,
+  `lib/memberAccess.ts`, beside the other keys. The desk's access rule reads it there;
+  `lib/members/upgrade.ts` passes it on.
+- "Would the upgrade page offer this member the Inner Circle?" is a public file,
+  `lib/members/upgradeOffer.ts`, for the two files that ask: the chat screen (the Upgrade row in
+  Apps) and the alert-trade route (the line under a club alert).
+- "Does this email have a Rob Booker account?" (`isLongboardEmail`) moved unchanged to a shared
+  file, `lib/longboardEmail.ts`. The club's Monday reminders import it there;
+  `lib/members/join.ts` passes it on.
+- The Monday reminders' one-tap sign-in link and unsubscribe link come through a public file,
+  `lib/members/oneTapLinks.ts`, open to `lib/club/mondayReminderStore.ts` alone. The token store
+  stays in `lib/members/welcome.ts`, behind the wall.
 
 ### Into Webinar Sign-up (0)
 
@@ -556,6 +616,11 @@ None. One import was untangled on the way in: the stage notifier took the chat s
 (`aiInsightsOrigin`) from AI Insights' server file; the function moved unchanged to the area's
 public wording file (`lib/chatAiInsightsText.ts`), and the server file passes it on.
 
+### Into the Helper, Feature Requests and Desk Strip (0)
+
+None. Nothing had to move: every import from outside already went to a file that makes a sensible
+front door.
+
 ### Worth a look, though the wall allows it
 
 - Membership and Billing leans on shared chat code that has no wall: the chat sign-in
@@ -568,6 +633,12 @@ public wording file (`lib/chatAiInsightsText.ts`), and the server file passes it
 - Every email the app sends goes out through `lib/mail/mailer.ts`, and the Gainers Table, the
   balloons, the stage's stock panel and Desk Strip share one price lookup (`lib/marketQuotes.ts`).
   Both are shared files with no wall: a change to either touches every one of those.
+- `lib/members/oneTapLinks.ts` hands the Monday reminders the whole welcome store
+  (`supabaseWelcomeStore`), though they only make sign-in tokens with it. One call that takes a
+  member and returns a token would be a narrower door; it means new code in the billing area, so
+  it was left as a decision.
+- The Inner Circle key is spelled out twice: `INNER_CIRCLE_ENTITLEMENT` in `lib/memberAccess.ts`
+  and again in `lib/clubAppsAccess.ts` (the club apps' gate). The second could read the first.
 - `lib/members/welcome.ts` re-exports the mailer and the sign-in-link pieces for the member code.
   New code outside the area should import them from the shared files, and the wall makes it.
 - Gainers and the club still lean on each other in both directions, now only through public files:
@@ -589,8 +660,19 @@ public wording file (`lib/chatAiInsightsText.ts`), and the server file passes it
 - `lib/crosswordAccess.ts` (Games) answers "is this a full member, not a public-only account or a
   bot?" for Superstar Shorts and TV as well as the Crossword. A shared, plainly named gate would
   say so.
-- Not walled yet, each small and wallable with a few public files: the Helper, Radio, Clarity,
-  Polls, News, the Feature board, Desk Strip, and the bell, toasts and room-notify choices.
+- Not walled yet, and why:
+  - Radio (8 files, one front door: `components/chat/ChatRadio.tsx`). Ready to wall, but every
+    area must have a browser test (a test checks it) and Radio has none. Write one, then wall it.
+  - Clarity (9 files). The DM screen draws Clarity's tools row itself, with Clarity's own
+    stylesheet (`ClarityReview.module.css`). The row should become a Clarity component first.
+  - Polls (3 files). Two of the three are imported by seven files across the chat and the
+    stage, so a wall would be all front door. The stage's poll route and host panel sit in
+    Studio and Stage.
+  - News (5 files). The Polygon and FMP readers are also used by the Producer's morning run and
+    the gainers row news; they are shared code more than one feature. Decide where they belong
+    first.
+  - The bell, toasts and room-notify choices (10 files). Eight of the ten are read all over the
+    chat (the unread counts, the pop-up alert switches). They are shared plumbing, not an area.
 - `lib/chatGainersFacts.ts`, `lib/chatGainersBorrow.ts` and `lib/chatDirectMessages.ts` are public
   and used very widely. They are shapes and labels with no database code, which is the right kind
   of public file, but a change to any of them touches many areas: treat them as shared.
@@ -609,6 +691,6 @@ is what a reviewer still has to look at.
   that is on an allowed list could re-export what it imports, and any file could then get an
   area's inner code through it without a new entry. Nothing does this today.
 - **An allowed crossing is per file.** It allows the whole target file, not the one function named
-  in its reason (see "Into Membership and Billing" above).
+  in its reason. None is allowed today.
 - **Imports built while running are only checked inside areas.** `import(someVariable)` fails the
   check in an area file; in a file that belongs to no area it is not followed. None exists today.

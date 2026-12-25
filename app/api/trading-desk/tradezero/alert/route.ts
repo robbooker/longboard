@@ -12,7 +12,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { canAccessChatRoom } from "@/lib/chatAccess";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
-import { UPGRADE_PATH, canSeeUpgradeRow } from "@/lib/members/upgrade";
+import { UPGRADE_PATH, canSeeUpgradeRow } from "@/lib/members/upgradeOffer";
 import { polygonFetch } from "@/lib/polygon-api";
 import { canTradeTradeZero, isTradeZeroConnectConfigured, isTradingDeskMemberBrowser, tradingDeskAudience } from "@/lib/tradeZeroConnect";
 import { TRADEZERO_SYMBOL_RE } from "@/lib/tradeZeroOrders";

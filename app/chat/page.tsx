@@ -11,7 +11,7 @@ import { stageVideoConfig } from "@/lib/chatStageVideo";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
 import { loadSidebarPagesWithin } from "@/lib/chatPagesServer";
 import { chatAppsFor } from "@/lib/chatApps.server";
-import { canSeeUpgradeRow } from "@/lib/members/upgrade";
+import { canSeeUpgradeRow } from "@/lib/members/upgradeOffer";
 import { chatLoginPageQuery, GAMES_LOGIN_PAGE, GAMES_PATH } from "@/lib/chatLoginPage";
 export const dynamic = "force-dynamic";
 import { CHAT_ROOMS, parseChatRoom } from "@/lib/publicChat";

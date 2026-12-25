@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChatEntitlements } from "@/lib/chatAccess";
 import { canUseInnerCircleApps } from "@/lib/clubAppsAccess";
-import { normalizeEmail } from "@/lib/memberAccess";
+import { INNER_CIRCLE_ENTITLEMENT, normalizeEmail } from "@/lib/memberAccess";
 
 /**
  * The Inner Circle upgrade for existing Booker Stock Club members (Liz, 12-18).
@@ -17,7 +17,8 @@ export const UPGRADE_PATH = "/chat/upgrade";
 export const UPGRADE_PAYMENT_LINK = "https://buy.stripe.com/6oU8wP9mJgI55PM0yy4Vy08";
 /** The $1 Booker Stock Club Payment Link (the same as the webinar offer, lib/webinar/secondPaycheckMedia.ts). */
 export const CLUB_PAYMENT_LINK = "https://buy.stripe.com/4gMeVd8iF3Vjdie0yy4Vy07";
-export const INNER_CIRCLE_ENTITLEMENT = "bsc-inner-circle";
+// Named in the front door (lib/memberAccess.ts) and passed on, so the member code reads it here as before.
+export { INNER_CIRCLE_ENTITLEMENT };
 export const CLUB_ROOM_ENTITLEMENT = "club-room";
 
 /** Where an upgrade came from: the page inside the app, or the P.S. in the club welcome email. */

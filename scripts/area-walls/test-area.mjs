@@ -60,7 +60,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (!id) {
     console.log("Pick an area: npm run test:area -- <area> [--list] [--browser]\n");
     for (const area of areas) {
-      console.log(`  ${area.id.padEnd(8)} ${area.name}: ${unitTestsFor(root, area, graph).length} unit test files, ${browserTestsFor(TESTS, area.id).run.length} browser tests`);
+      console.log(`  ${area.id.padEnd(9)} ${area.name}: ${unitTestsFor(root, area, graph).length} unit test files, ${browserTestsFor(TESTS, area.id).run.length} browser tests`);
     }
     process.exit(0);
   }

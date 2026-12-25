@@ -166,16 +166,12 @@
         "scripts/members/**"
       ],
       "public": [
-        { "file": "lib/memberAccess.ts", "offers": "The one question other areas may ask: what has this member bought? The entitlement key names, the check on a signed-in request (accessHasEntitlement), the read of a member's active keys (memberEntitlements, hasEntitlement) and the email and key tidy-up helpers. Read only: it never grants, changes or charges anything." },
-        { "file": "lib/members/unmatchedPurchases.ts", "offers": "The list of paid Stripe checkouts that matched no product (listUnmatchedPurchases): the Stripe event id and its times, never who paid. Read only, for the watchdog's alert.", "onlyFrom": ["lib/opsWatchdogServer.ts"] }
+        { "file": "lib/memberAccess.ts", "offers": "The one question other areas may ask: what has this member bought? The entitlement key names (the Inner Circle's among them), the check on a signed-in request (accessHasEntitlement), the read of a member's active keys (memberEntitlements, hasEntitlement) and the email and key tidy-up helpers. Read only: it never grants, changes or charges anything." },
+        { "file": "lib/members/unmatchedPurchases.ts", "offers": "The list of paid Stripe checkouts that matched no product (listUnmatchedPurchases): the Stripe event id and its times, never who paid. Read only, for the watchdog's alert.", "onlyFrom": ["lib/opsWatchdogServer.ts"] },
+        { "file": "lib/members/upgradeOffer.ts", "offers": "The one question about the Inner Circle upgrade: would the upgrade page offer it to this member (canSeeUpgradeRow, a read), and where that page is (UPGRADE_PATH). For the 'Upgrade to Inner Circle' row in Apps and the upgrade line under a club alert. The payment links and the purchase reference stay inside.", "onlyFrom": ["app/chat/page.tsx", "app/api/trading-desk/tradezero/alert/route.ts"] },
+        { "file": "lib/members/oneTapLinks.ts", "offers": "What the club's Monday reminders need to put a member's one-tap sign-in link and one-click unsubscribe link in an email (issueWelcomeToken, supabaseWelcomeStore, promoUnsubscribeLinks). Making a link adds a row to member_welcome_tokens: the one public file that writes a member table. The welcome and purchase emails stay inside.", "onlyFrom": ["lib/club/mondayReminderStore.ts"] }
       ],
-      "allowed": [
-        { "from": "app/chat/page.tsx", "mayImport": ["lib/members/upgrade.ts"], "reason": "The chat screen asks whether to show the 'Upgrade to Inner Circle' row (canSeeUpgradeRow). To untangle: a small public file that offers only that question." },
-        { "from": "lib/tradingDeskAccess.ts", "mayImport": ["lib/members/upgrade.ts"], "reason": "The desk's access rule uses the Inner Circle entitlement's name (INNER_CIRCLE_ENTITLEMENT, a constant). To untangle: name it in lib/memberAccess.ts beside the other keys." },
-        { "from": "app/api/trading-desk/tradezero/alert/route.ts", "mayImport": ["lib/members/upgrade.ts"], "reason": "#662: the line under a Booker Stock Club alert links to the upgrade page only when that page would offer this member the Inner Circle (canSeeUpgradeRow, UPGRADE_PATH; a read, the same question the chat screen asks). To untangle: the same small public file that offers only that question." },
-        { "from": "lib/club/mondayReminderStore.ts", "mayImport": ["lib/members/join.ts"], "reason": "The Monday reminders ask whether an email has a Rob Booker account (isLongboardEmail, a read of profiles). To untangle: a shared account-lookup file." },
-        { "from": "lib/club/mondayReminderStore.ts", "mayImport": ["lib/members/welcome.ts"], "reason": "The Monday reminders make each member's one-tap sign-in link and unsubscribe links (issueWelcomeToken, supabaseWelcomeStore, promoUnsubscribeLinks). Making a link adds a row to member_welcome_tokens. Stays: the token store is member-record code and belongs behind the wall. To untangle: a small public file for making a member sign-in link, which is a decision about the front door." }
-      ]
+      "allowed": []
     },
     {
       "id": "webinar",
@@ -424,6 +420,57 @@
       "public": [
         { "file": "lib/chatRunnerWatchText.ts", "offers": "Runner Risk Watch wording and link handling for a post in the room. No database, no network.", "onlyFrom": ["components/chat/ChatMessageBody.tsx"] }
       ],
+      "allowed": []
+    },
+    {
+      "id": "helper",
+      "name": "Helper",
+      "protects": "Booker Bot, the '?' helper: its panel in the single chat and in the Dual, Quad and Six views, the actions it can take, who may use it, and the route and model behind its answers.",
+      "files": [
+        "lib/chatHelper**",
+        "components/chat/ChatHelper**",
+        "components/chat/MultiViewHelp.tsx",
+        "app/api/chat/helper/**"
+      ],
+      "public": [
+        { "file": "components/chat/ChatHelper.tsx", "offers": "The helper's panel, opened by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/MultiViewHelp.tsx", "offers": "The '?' in the toolbar of the Dual, Quad and Six views; the panel behind it loads on demand.", "onlyFrom": ["components/chat/QuadChat.tsx", "components/chat/SixChat.tsx"] },
+        { "file": "lib/chatHelperActions.ts", "offers": "The shape of what the chat screen hands the helper so its actions can act (HelperActionContext; the chat screen takes the type only).", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "lib/chatHelperAudience.ts", "offers": "Who may use the helper (helperAudience, helperAllowedFor), asked when a chat page loads. Reads two settings; no database, no network.", "onlyFrom": ["app/chat/page.tsx", "app/chat/dual/page.tsx", "app/chat/quad/page.tsx", "app/chat/six/page.tsx"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "features",
+      "name": "Feature Requests",
+      "protects": "The private feature request channel (/chat/features): requests, their discussion and approval, its notifications, and the queue script the desktop worker reads.",
+      "files": [
+        "lib/chatFeature**",
+        "lib/chatReads/features.ts",
+        "components/chat/Feature**",
+        "app/api/chat/features/**",
+        "app/chat/features/**",
+        "scripts/chat-feature-queue.mjs"
+      ],
+      "public": [
+        { "file": "lib/chatFeatures.ts", "offers": "Whether this member is in the feature request channel (featureAccess), asked when the chat loads and by the combined updates route.", "onlyFrom": ["lib/chatBootstrap.ts", "app/api/chat/updates/route.ts"] },
+        { "file": "lib/chatReads/features.ts", "offers": "The read of a member's feature request notifications, shared with the combined updates route.", "onlyFrom": ["app/api/chat/updates/route.ts"] },
+        { "file": "components/chat/FeatureNotifications.tsx", "offers": "The feature request notifications shown in the bell.", "onlyFrom": ["components/chat/ChatActivityBell.tsx"] },
+        { "file": "lib/chatFeatureNotifications.ts", "offers": "The shape of a feature request notification and its categories, for the notification sound (a type only). No database, no network.", "onlyFrom": ["lib/notificationSound.ts", "components/chat/hooks/useNotificationSound.ts"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "deskstrip",
+      "name": "Desk Strip",
+      "protects": "Desk Strip, the owner's one-row dashboard (/chat/desk-strip): its page, its row, the shaping of what it shows and the route that reads it.",
+      "files": [
+        "lib/deskStrip**",
+        "components/chat/deskStrip/**",
+        "app/api/chat/desk-strip/**",
+        "app/chat/desk-strip/**"
+      ],
+      "public": [],
       "allowed": []
     }
   ]

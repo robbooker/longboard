@@ -169,9 +169,9 @@ export const TESTS = [
     coveredBy: ['chat-stream-switch-reads:counts', 'chat-stream-switch-reads:gaps'] },
   { name: 'chat-favorite' },
   { name: 'chat-feature-archive', retired: 'An older copy of the first half of chat-archive-controls, which runs the same archive flow plus paging and search.' },
-  { name: 'chat-feature-card-layout' },
-  { name: 'chat-feature-colors' },
-  { name: 'chat-features-link' },
+  { name: 'chat-feature-card-layout', area: 'features' },
+  { name: 'chat-feature-colors', area: 'features' },
+  { name: 'chat-features-link', area: 'features' },
   { name: 'chat-pages' },
   // #529 Booker Tube: chat-video-picks-preload.mjs answers YouTube's feeds; the daily job runs with the synthetic cron secret.
   { name: 'chat-video-picks', area: 'tv', env: ['cron'], timeout: 480 },
@@ -183,9 +183,9 @@ export const TESTS = [
   { name: 'chat-faq', env: ['openai', 'faqReview'] },
   { name: 'chat-faq-collapse' },
   { name: 'chat-improvement-suggestions' },
-  { name: 'chat-feature-notice-banner' },
-  { name: 'chat-feature-priority' },
-  { name: 'chat-feature-priority-notice' },
+  { name: 'chat-feature-notice-banner', area: 'features' },
+  { name: 'chat-feature-priority', area: 'features' },
+  { name: 'chat-feature-priority-notice', area: 'features' },
   { name: 'chat-gainers', area: 'gainers', fixture: 'none' },
   // #419: every Gainers alert shows its own small time and date; other rooms keep their grouping.
   { name: 'chat-gainers-alert-time', area: 'gainers', clock: '09:00' },
@@ -259,9 +259,9 @@ export const TESTS = [
   { name: 'chat-rockwell-rooms', env: ['ably', 'livekit'], timeout: 600, weight: 200 },
   { name: 'chat-header-cards' },
   // Booker Bot (the "?" helper): on for members; chat-helper-preload.mjs answers the model and records the request (synthetic key).
-  { name: 'chat-helper', env: ['helper'] },
+  { name: 'chat-helper', area: 'helper', env: ['helper'] },
   // Booker Bot in the Six, Quad and Dual views: the "?" in their toolbar, the same panel and stand-in model, and actions that name the card.
-  { name: 'chat-helper-multiview', env: ['helper'], preload: 'chat-helper-preload.mjs', timeout: 360 },
+  { name: 'chat-helper-multiview', area: 'helper', env: ['helper'], preload: 'chat-helper-preload.mjs', timeout: 360 },
   { name: 'chat-jammie-admin' },
   { name: 'chat-jammie-approval' },
   { name: 'chat-jumping' },
@@ -488,7 +488,7 @@ export const TESTS = [
   // #581: Webinar calendar (admin schedule CRUD, member /chat/calendar access filtering, room menu link, public .ics feed & phone layout).
   { name: 'chat-webinar-calendar', area: 'calendar', timeout: 360 },
   // NEON-589: Owner's one-row Desk Strip dashboard (/chat/desk-strip, /api/chat/desk-strip).
-  { name: 'chat-desk-strip', env: ['deskStripOwner', 'polygon'], timeout: 360, clock: '10:30' },
+  { name: 'chat-desk-strip', area: 'deskstrip', env: ['deskStripOwner', 'polygon'], timeout: 360, clock: '10:30' },
   // NEON-595: Chat feature usage intake, /admin/usage tables & guard, and Desk Strip Most used today tile.
   { name: 'chat-feature-usage', env: ['deskStripOwner'], timeout: 360 },
   // Tasks (the owner's task site): the Apps row is a new-tab link, the page and a Six card show the site in a frame, phone;

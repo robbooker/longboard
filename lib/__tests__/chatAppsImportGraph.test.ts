@@ -64,6 +64,6 @@ describe("the access rules import nothing heavy", () => {
 
   it("lib/tradingDeskAccess.ts imports only sign-in and membership rules", () => {
     const found = graph.imports("lib/tradingDeskAccess.ts");
-    expect(found.map((f: { target: string }) => f.target).sort()).toEqual(["lib/chatAccess.ts", "lib/chatOwner.ts", "lib/memberAccess.ts", "lib/members/upgrade.ts"]);
+    expect(found.map((f: { target: string }) => f.target).sort()).toEqual(["lib/chatAccess.ts", "lib/chatOwner.ts", "lib/memberAccess.ts"]);
   });
 });
