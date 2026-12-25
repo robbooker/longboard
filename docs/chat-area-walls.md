@@ -36,6 +36,8 @@ desk itself may lean on, and what its routes may load). That one is in `scripts/
 Membership and Billing is where a mistake costs real money, so its front door is one file:
 `lib/memberAccess.ts`, which only answers "what has this member bought?". The code that talks to
 Stripe, records purchases, refunds and chargebacks, and grants access is private to the area.
+One side window, for the watchdog alone: `lib/members/unmatchedPurchases.ts` lists paid checkouts
+that matched no product (the Stripe event id and its times, never who paid). Read only.
 
 ## For builders
 

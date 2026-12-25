@@ -22,9 +22,39 @@ const US_MARKET_HOLIDAYS_2026: ReadonlySet<string> = new Set([
   "2026-12-25", // Christmas
 ]);
 
-/** #386: a listed 2026 market holiday (YYYY-MM-DD, New York). */
+/** 2027 US equity market holidays (NYSE / NASDAQ), so the list does not run out on New Year's Day. */
+const US_MARKET_HOLIDAYS_2027: ReadonlySet<string> = new Set([
+  "2027-01-01", // New Year's Day
+  "2027-01-18", // MLK Jr. Day
+  "2027-02-15", // Presidents' Day
+  "2027-03-26", // Good Friday
+  "2027-05-31", // Memorial Day
+  "2027-06-18", // Juneteenth (observed — June 19 falls Saturday)
+  "2027-07-05", // Independence Day (observed — July 4 falls Sunday)
+  "2027-09-06", // Labor Day
+  "2027-11-25", // Thanksgiving
+  "2027-12-24", // Christmas (observed — Dec 25 falls Saturday)
+]);
+
+/** Days the market closes early, at 1:00 PM New York (the day after Thanksgiving, Christmas Eve). */
+const US_MARKET_EARLY_CLOSES: ReadonlySet<string> = new Set(["2026-11-27", "2026-12-24", "2027-11-26"]);
+
+/** The years the lists above cover. Outside them a weekday cannot be told from a holiday. */
+const US_MARKET_CALENDAR_YEARS: ReadonlySet<string> = new Set(["2026", "2027"]);
+
+/** #386: a listed market holiday (YYYY-MM-DD, New York). */
 export function isUsMarketHoliday(etDay: string): boolean {
-  return US_MARKET_HOLIDAYS_2026.has(etDay);
+  return US_MARKET_HOLIDAYS_2026.has(etDay) || US_MARKET_HOLIDAYS_2027.has(etDay);
+}
+
+/** Whether the holiday and early-close lists cover this New York day's year. */
+export function usMarketCalendarCovers(etDay: string): boolean {
+  return US_MARKET_CALENDAR_YEARS.has(etDay.slice(0, 4));
+}
+
+/** A listed early close: the regular session ends at 1:00 PM New York that day. */
+export function isUsMarketEarlyClose(etDay: string): boolean {
+  return US_MARKET_EARLY_CLOSES.has(etDay);
 }
 
 function todayInET(): string {
@@ -62,7 +92,7 @@ export async function getMarketStatus(): Promise<MarketStatusResult> {
   if (isWeekendET()) {
     return { open: false, reason: "weekend", source: "fallback" };
   }
-  if (US_MARKET_HOLIDAYS_2026.has(todayInET())) {
+  if (isUsMarketHoliday(todayInET())) {
     return { open: false, reason: "holiday", source: "fallback" };
   }
 
