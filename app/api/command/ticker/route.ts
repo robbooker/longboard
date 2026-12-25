@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { requireUser } from "@/lib/auth";
+import { requireMarketMember } from "@/lib/marketMember";
 import type { PolygonTickerSnapshot } from "@/types/polygon";
 
 const POLYGON_BASE = "https://api.polygon.io";
@@ -55,7 +55,7 @@ async function fetchAverageVolume30d(symbol: string, apiKey: string): Promise<nu
 }
 
 export async function GET(req: NextRequest) {
-  const auth = await requireUser(req);
+  const auth = await requireMarketMember(req);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status, headers: { "Cache-Control": "no-store" } });
 
   const apiKey = process.env.POLYGON_API_KEY;

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireUser } from "@/lib/auth";
+import { requireMarketMember } from "@/lib/marketMember";
 import { sharedMemberAnswer } from "@/lib/memberRouteCache";
 import { calculateLongingSignal, summarizeLongingSignals, type StoredLongingSignal } from "@/lib/longing/calculate";
 import { LongingReportRangeError, resolveLongingReportRange } from "@/lib/longing/range";
@@ -36,7 +36,7 @@ async function mapWithConcurrency<T, R>(items: T[], limit: number, work: (item: 
 }
 
 export async function GET(request: NextRequest) {
-  const auth = await requireUser(request);
+  const auth = await requireMarketMember(request);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status, headers: { "cache-control": "no-store" } });
 
   let range;

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { requireMarketMember } from "@/lib/marketMember";
 import { sharedMemberAnswer } from "@/lib/memberRouteCache";
 
 export const runtime = "nodejs";
@@ -131,7 +131,7 @@ async function fetchAskEdgar(path: string, ticker: string, apiKey: string): Prom
 }
 
 export async function GET(request: Request) {
-  const auth = await getCurrentUser();
+  const auth = await requireMarketMember();
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status, headers: { "Cache-Control": NO_STORE } });
 
   const url = new URL(request.url);

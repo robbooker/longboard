@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { requireMarketMember } from "@/lib/marketMember";
 import { fetchChartBarsWithCache } from "@/lib/charts/chartBarsCache";
 import { CHART_RESOLUTIONS, fetchBarsForDay, fetchBarsForLookback, type Resolution } from "@/lib/polygon/bars";
 import {
@@ -71,7 +71,7 @@ async function fetchMonthlyPivotsForChart(
 }
 
 export async function GET(request: Request) {
-  const auth = await getCurrentUser();
+  const auth = await requireMarketMember();
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status, headers: { "Cache-Control": "no-store" } });
 
   const url = new URL(request.url);

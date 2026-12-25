@@ -3,6 +3,7 @@ import { CHART_RESOLUTIONS, fetchBarsForDay, type Resolution } from "@/lib/polyg
 import { computeSessionBoundaries } from "@/lib/time/sessionBoundaries";
 import { mostRecentTradingDay } from "@/lib/time/mostRecentTradingDay";
 import { fetchTopGainers } from "@/lib/gainers/topGainers";
+import { requireMarketMemberPage } from "@/lib/marketMemberPage";
 import type { PolygonTickerSnapshot } from "@/types/polygon";
 import AutoRefresh from "./AutoRefresh";
 import BackfilledChart from "../chart/BackfilledChart";
@@ -179,6 +180,7 @@ export default async function LabChart2Page({
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = (await searchParams) ?? {};
+  await requireMarketMemberPage("/lab/chart2", params);
   const tickerParam = sanitizeTicker(stringParam(params.ticker));
   const dateParam = sanitizeDate(stringParam(params.date));
   const resolution = sanitizeResolution(stringParam(params.res)) ?? DEFAULT_RESOLUTION;

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireUser } from "@/lib/auth";
+import { requireMarketMember } from "@/lib/marketMember";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -111,7 +111,7 @@ function uniqueDates(rows: Array<{ et_date: string | null }>) {
 }
 
 export async function GET(req: NextRequest) {
-  const auth = await requireUser(req);
+  const auth = await requireMarketMember(req);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status, headers: { "Cache-Control": "no-store" } });
 
   const params = req.nextUrl.searchParams;

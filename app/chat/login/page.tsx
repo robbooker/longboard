@@ -3,6 +3,7 @@ import { bookerTitle } from "@/lib/bookerTitle";
 import { parseChatRoom } from "@/lib/publicChat";
 import { chatLoginPageQuery, chatPageReturnPath, parseJoinStage } from "@/lib/chatLoginPage";
 import { CHAT_SUPPORT_EMAIL } from "@/lib/chatBrand";
+import { parseMarketReturnPath } from "@/lib/marketMemberPage";
 import Link from "next/link";
 import { chatLoginFonts } from "@/components/login/chatLoginFonts";
 import styles from "@/components/login/ChatLogin.module.css";
@@ -14,11 +15,14 @@ export const metadata: Metadata = {
 export default async function ChatLogin({
   searchParams,
 }: {
-  searchParams: Promise<{ room?: string; popout?: string; stage?: string; page?: string | string[] }>;
+  searchParams: Promise<{ room?: string; popout?: string; stage?: string; page?: string | string[]; from?: string | string[] }>;
 }) {
   const params = await searchParams;
   const room = parseChatRoom(params.room) ?? "main";
   const query = `room=${room}${params.popout === "1" ? "&popout=1" : ""}${params.stage === "1" ? "&stage=1" : ""}${chatLoginPageQuery(params.page)}`;
+  // A signed-out visitor to a members-only market page (lib/marketMemberPage.ts): the Rob Booker
+  // account sign-in takes them back to it. Only that page's own plain address is accepted.
+  const marketReturn = parseMarketReturnPath(params.from);
   // The club's email sign-in returns to the same page (its own allow-list: parseJoinNext).
   const clubReturn = chatPageReturnPath(params.page);
   const rockwellFirst = room === "rockwell" || room === "rockwell-announcements";
@@ -102,7 +106,7 @@ export default async function ChatLogin({
           {webinarFirst && webinarOption}
           {rockwellFirst && rockwellOption}
           {icFirst && icOption}
-          <Link className={styles.option} href={`/login?next=${encodeURIComponent(`/chat?${query}`)}`}>
+          <Link className={styles.option} href={`/login?next=${encodeURIComponent(marketReturn ?? `/chat?${query}`)}`}>
             <span className={styles.optionTop}>
               <strong>Rob Booker account</strong>
               <span aria-hidden="true">↗</span>

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Command2Header from "@/components/command2/Command2Header";
 import RvolScannerMiniClient from "@/components/command2/RvolScannerMiniClient";
 import { getCommand2CurrentUser } from "@/lib/command2/currentUser";
+import { requireMarketMemberPage } from "@/lib/marketMemberPage";
 
 export const metadata: Metadata = {
   title: "Scanner 3 · Longboard",
@@ -18,6 +19,7 @@ export default async function Scanner3Page({
   searchParams?: Promise<SearchParams>;
 }) {
   const params = (await searchParams) ?? {};
+  await requireMarketMemberPage("/scanner3", params);
   const popout = params.popout === "1" || params.view === "popout";
   const currentUser = popout ? null : await getCommand2CurrentUser();
 

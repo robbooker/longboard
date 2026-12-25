@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import StackChartsWorkspace from "@/components/charts/StackChartsWorkspace";
+import { requireMarketMemberPage } from "@/lib/marketMemberPage";
 import "@/components/charts/stack-charts.css";
 
 export const metadata: Metadata = {
@@ -9,6 +10,7 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default function ChartsPage() {
+export default async function ChartsPage() {
+  await requireMarketMemberPage("/charts");
   return <StackChartsWorkspace initialSymbol="NVDA" />;
 }

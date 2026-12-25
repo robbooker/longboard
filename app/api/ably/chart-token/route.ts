@@ -1,6 +1,6 @@
 import { createHttpClient, type TokenDetails } from "@ably/pubsub-server";
 import { NextRequest, NextResponse } from "next/server";
-import { requireUser } from "@/lib/auth";
+import { requireMarketMember } from "@/lib/marketMember";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,7 +23,7 @@ function sanitizeViewerId(input: string | null): string | null {
 
 export async function GET(request: NextRequest) {
   // Members only: the live chart stream is never handed to a signed-out caller.
-  const auth = await requireUser(request);
+  const auth = await requireMarketMember(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status, headers: { "cache-control": "private, no-store" } });
   }
@@ -63,7 +63,7 @@ export async function GET(request: NextRequest) {
   }
 
   const channel = `private:chart:${ticker}:1m`;
-  const clientId = `chart-user-${auth.user.id}`;
+  const clientId = `chart-user-${auth.id}`;
   let tokenDetails: TokenDetails;
   try {
     const http = createHttpClient({ key: apiKey });

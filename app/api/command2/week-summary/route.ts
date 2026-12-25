@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { requireMarketMember } from "@/lib/marketMember";
 import { getLatestMorningArchiveWeekSummary } from "@/lib/morningArchive";
 
 export const runtime = "nodejs";
@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 // service selects the latest saved version for each weekday, so price-refresh
 // archive rows do not inflate the weekend totals.
 export async function GET() {
-  const auth = await getCurrentUser();
+  const auth = await requireMarketMember();
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status, headers: { "Cache-Control": "no-store" } });
 
   try {

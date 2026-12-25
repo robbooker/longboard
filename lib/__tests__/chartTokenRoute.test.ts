@@ -15,7 +15,10 @@ vi.mock("@ably/pubsub-server", () => ({
 }));
 vi.mock("@/lib/auth", () => ({
   getCurrentUser: m.getCurrentUser,
-  requireUser: () => m.getCurrentUser(),
+}));
+// No chat sign-in in these tests (the chat-member cases are in membersOnlyPagesAuth.test.ts).
+vi.mock("@/lib/chatAuth", () => ({
+  requireChatUser: async () => ({ ok: false, status: 401, error: "unauthenticated" }),
 }));
 
 import { GET } from "@/app/api/ably/chart-token/route";

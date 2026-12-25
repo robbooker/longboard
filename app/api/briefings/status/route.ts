@@ -7,7 +7,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
-import { requireUser } from "@/lib/auth";
+import { requireMarketMember } from "@/lib/marketMember";
 import { todayEt } from "@/lib/briefings/dates";
 import type {
   BriefingApiResponse,
@@ -29,7 +29,7 @@ function adminSupabase() {
 const TICKER_RE = /^[A-Z0-9.]{1,10}$/;
 
 export async function GET(req: NextRequest) {
-  const auth = await requireUser(req);
+  const auth = await requireMarketMember(req);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status, headers: { "Cache-Control": "no-store" } });
 
   const ticker = (req.nextUrl.searchParams.get("ticker") ?? "")
