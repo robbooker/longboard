@@ -98,7 +98,7 @@ try{
   await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.checkVisibility()&&b.textContent.trim()==='Themes and colours').click());
   await page.waitForSelector('dialog[open] [role="group"][aria-label="Chat theme"] button',{visible:true,timeout:60000});
   const options=await page.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.map(b=>b.textContent.trim()));
-  assert.deepEqual(options,['Dark','Light','Blade Runner','Terminal','Paper Terminal','Paper Mono'],'every member can pick Terminal');
+  assert.deepEqual(options,['Dark','Light','Blade Runner','Terminal','Paper Terminal','Paper Mono','Clean'],'every member can pick Terminal');
   const savedToAccount=page.waitForResponse(r=>r.url().endsWith('/api/chat/theme')&&r.request().method()==='POST',{timeout:15000});
   await page.click('dialog[open] button[data-look="terminal"]');
   // #407: the choice is saved to the account (shortly after, without holding up the screen).
