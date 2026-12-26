@@ -2,11 +2,14 @@
 // Changing this file is all it takes to open or close the vote, or to add or remove screens and
 // designs. No code changes.
 //
-//  - DESIGN_VOTE_OPEN    false: visitors see "Voting is not open yet". Admins can still try it.
-//  - DESIGN_VOTE_REVEAL  false: the thank-you page shows a voter's favourites without style names.
+//  - DESIGN_VOTE_OPEN    false: visitors see "Voting is not open yet". Admins get a preview that
+//    saves nothing. The vote also closes by itself at DESIGN_VOTE_CLOSES_AT (content/designVoteRules.ts).
+//  - DESIGN_VOTE_REVEAL  true: a voter who has finished every screen is shown the code names on
+//    the finished page. False: no names even there. Nobody gets a name before they finish.
 //  - A screen is one thing being designed (say, "The chat room on a phone"). Its label is shown.
-//  - An entry is one design of one screen. Its `style` is the name of the design direction. The vote
-//    is blind: `style` is never sent to the voting page, only `id` and `image`. So:
+//  - An entry is one design of one screen. Its `style` is the code name of the design direction:
+//    a neutral tree name (Alder, Hazel, ...), never a brand or a description, here or anywhere
+//    else in the repo. The vote is blind: while a voter is voting only `id` and `image` are sent. So:
 //      * `id` must say nothing about the style: use random letters and digits (a-z, 0-9, dashes).
 //      * `image` is a file in public/design-vote/, named by that id, never by the style.
 //  - Ids must be unique and must not be reused for a different picture once voting has started
@@ -17,20 +20,50 @@
 export type DesignVoteScreen = { id: string; label: string };
 export type DesignVoteEntry = { id: string; screen: string; style: string; image: string };
 
-export const DESIGN_VOTE_OPEN = false;
-export const DESIGN_VOTE_REVEAL = false;
+export const DESIGN_VOTE_OPEN = true;
+export const DESIGN_VOTE_REVEAL = true;
 
-// PLACEHOLDER set (2 screens, 3 designs each, plain colour pictures) so the page and its tests run.
+// The quiet card at the very end of the finished page ("Want to use the Booker App?"). Never shown
+// before or during voting, and not shown to a signed-in member who already has the club.
+export const DESIGN_VOTE_OFFER_ON = true;
+export const DESIGN_VOTE_OFFER_URL = "/webinar";
+
 export const DESIGN_VOTE_SCREENS: DesignVoteScreen[] = [
-  { id: "screen-one", label: "Placeholder screen one" },
-  { id: "screen-two", label: "Placeholder screen two" },
+  { id: "room", label: "The main room, on a computer" },
+  { id: "six", label: "Six rooms at once" },
+  { id: "phone-room", label: "The main room, on a phone" },
 ];
 
+// Ten designs a screen, so nine picks a screen and 27 in all.
 export const DESIGN_VOTE_ENTRIES: DesignVoteEntry[] = [
-  { id: "k7q2m9", screen: "screen-one", style: "Placeholder style A", image: "/design-vote/k7q2m9.jpg" },
-  { id: "t4x8rb", screen: "screen-one", style: "Placeholder style B", image: "/design-vote/t4x8rb.jpg" },
-  { id: "h3n6vd", screen: "screen-one", style: "Placeholder style C", image: "/design-vote/h3n6vd.jpg" },
-  { id: "p9c5wz", screen: "screen-two", style: "Placeholder style A", image: "/design-vote/p9c5wz.jpg" },
-  { id: "d2j7fs", screen: "screen-two", style: "Placeholder style B", image: "/design-vote/d2j7fs.jpg" },
-  { id: "m8y4gq", screen: "screen-two", style: "Placeholder style C", image: "/design-vote/m8y4gq.jpg" },
+  { id: "d7f6485310", screen: "room", style: "Juniper", image: "/design-vote/d7f6485310.jpg" },
+  { id: "dbe49f1025", screen: "six", style: "Juniper", image: "/design-vote/dbe49f1025.jpg" },
+  { id: "da72eda79b", screen: "phone-room", style: "Juniper", image: "/design-vote/da72eda79b.jpg" },
+  { id: "dec52e7043", screen: "room", style: "Cedar", image: "/design-vote/dec52e7043.jpg" },
+  { id: "d1d69e8939", screen: "six", style: "Cedar", image: "/design-vote/d1d69e8939.jpg" },
+  { id: "d54176b1d3", screen: "phone-room", style: "Cedar", image: "/design-vote/d54176b1d3.jpg" },
+  { id: "d0ff02abda", screen: "room", style: "Hazel", image: "/design-vote/d0ff02abda.jpg" },
+  { id: "d9fc031d28", screen: "six", style: "Hazel", image: "/design-vote/d9fc031d28.jpg" },
+  { id: "da0e5a5947", screen: "phone-room", style: "Hazel", image: "/design-vote/da0e5a5947.jpg" },
+  { id: "d3ee3039e6", screen: "room", style: "Elm", image: "/design-vote/d3ee3039e6.jpg" },
+  { id: "d8fd835f7e", screen: "six", style: "Elm", image: "/design-vote/d8fd835f7e.jpg" },
+  { id: "d828d744ae", screen: "phone-room", style: "Elm", image: "/design-vote/d828d744ae.jpg" },
+  { id: "d8eb3e92ce", screen: "room", style: "Maple", image: "/design-vote/d8eb3e92ce.jpg" },
+  { id: "d69cdbdd71", screen: "six", style: "Maple", image: "/design-vote/d69cdbdd71.jpg" },
+  { id: "d1ae4ab9bf", screen: "phone-room", style: "Maple", image: "/design-vote/d1ae4ab9bf.jpg" },
+  { id: "d11146857a", screen: "room", style: "Rowan", image: "/design-vote/d11146857a.jpg" },
+  { id: "d44ae979e9", screen: "six", style: "Rowan", image: "/design-vote/d44ae979e9.jpg" },
+  { id: "da28aa32d6", screen: "phone-room", style: "Rowan", image: "/design-vote/da28aa32d6.jpg" },
+  { id: "dbab17ca27", screen: "room", style: "Alder", image: "/design-vote/dbab17ca27.jpg" },
+  { id: "d9205c0d17", screen: "six", style: "Alder", image: "/design-vote/d9205c0d17.jpg" },
+  { id: "d7e703c08a", screen: "phone-room", style: "Alder", image: "/design-vote/d7e703c08a.jpg" },
+  { id: "d6d2a60135", screen: "room", style: "Willow", image: "/design-vote/d6d2a60135.jpg" },
+  { id: "dad082e911", screen: "six", style: "Willow", image: "/design-vote/dad082e911.jpg" },
+  { id: "d53463708f", screen: "phone-room", style: "Willow", image: "/design-vote/d53463708f.jpg" },
+  { id: "d733b12940", screen: "room", style: "Linden", image: "/design-vote/d733b12940.jpg" },
+  { id: "d9f965a57e", screen: "six", style: "Linden", image: "/design-vote/d9f965a57e.jpg" },
+  { id: "d3586288fa", screen: "phone-room", style: "Linden", image: "/design-vote/d3586288fa.jpg" },
+  { id: "de35b96e23", screen: "room", style: "Aspen", image: "/design-vote/de35b96e23.jpg" },
+  { id: "d394c4c5c6", screen: "six", style: "Aspen", image: "/design-vote/d394c4c5c6.jpg" },
+  { id: "de6f86a02d", screen: "phone-room", style: "Aspen", image: "/design-vote/de6f86a02d.jpg" },
 ];
