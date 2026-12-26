@@ -14,6 +14,10 @@
 //   server sent the model holds the grid's text and nothing about the member, with the key in a header.
 // - Zoom into one block and back; Start over asks twice and "Keep my grid" keeps it.
 // - Print: the whole grid on one page.
+// - How it works: an empty grid opens with three steps and an example (also at 1000 wide, a tablet);
+//   "Got it" puts it away for good, and the "How it works" button brings it back. With no goal
+//   written the Ask box invites "how does this work?". A question that is not about the grid gets
+//   the model's note on its own, with no heading.
 // - A save the server refuses is not tried again: the page says "Not saved" and stops.
 // On a phone (390x844, touch): Grid and Tips are two tabs, the grid opens on one block, a tip added
 // from the Tips tab is in the grid, and nothing scrolls sideways.
@@ -110,6 +114,38 @@ try {
   assert.equal(await page.$$eval('[data-goal-cell]', (cells) => cells.length), 81, '81 cells');
   assert.equal(await progress(page), 0, 'a new grid: nothing filled');
   assert.equal(await page.$eval('[data-goal-tips-notice]', (el) => el.textContent), 'Tips come from an AI model. Your grid text is sent to it to get the tips.', 'the line about the AI model');
+
+  // An empty grid opens with "How it works": three steps and an example. "Got it" puts it away,
+  // a reload does not bring it back, and the "How it works" button does.
+  const INTRO = '[data-goal-intro]';
+  await page.waitForSelector(INTRO, { visible: true });
+  assert.equal(await page.$eval(`${INTRO} h2`, (el) => el.textContent.trim()), 'How it works', 'an empty grid opens with How it works');
+  assert.deepEqual(await page.$$eval(`${INTRO} ol li`, (items) => items.map((li) => li.textContent.trim())), ['Write one big goal in the centre square.', 'Name up to 8 areas that goal depends on, in the squares around it.', 'Add up to 8 small actions for each area, and tick them off as you do them.'], 'three steps');
+  assert.match(await page.$eval('[data-goal-intro-example]', (el) => el.textContent), /Run a 10k.*Sleep, Food, Training plan.*Lights out by 10pm/s, 'with one small example');
+  assert.equal(await page.$eval(INTRO, (el) => !/\u2014/.test(el.textContent)), true, 'no em dash in it');
+  assert.equal(await page.$eval('[data-goal-tools] [data-goal-intro-open]', (el) => [el.textContent.trim(), el.getAttribute('aria-expanded')].join('|')), 'How it works|true', 'the How it works button stands with Zoom, Print and Start over, and says it is open');
+  // With no goal written, the Ask box invites the first question.
+  assert.equal(await page.$eval('#goal-grid-question', (el) => el.placeholder), 'For example: how does this work?', 'no goal yet: the Ask box suggests asking how it works');
+  assert.equal(await page.$eval('[data-goal-ask-hint]', (el) => el.textContent.trim()), 'New here? Ask "How does this work?" or "Where do I start?"', 'and says so under it');
+  await noSidewaysScroll(page, 'computer, How it works');
+  await shot(page, 'intro-desktop');
+  // A tablet (1000 wide): still two panes, the introduction above the grid.
+  await page.setViewport({ width: 1000, height: 1100 });
+  assert.equal(await visible(page, INTRO), true, 'tablet: How it works is on screen');
+  assert.equal(await visible(page, '[data-goal-pane="tips"]'), true, 'tablet: Tips is still beside the grid');
+  await noSidewaysScroll(page, 'tablet, How it works');
+  await shot(page, 'intro-tablet');
+  await page.setViewport({ width: 1280, height: 800 });
+  await page.click('[data-goal-intro-close]');
+  assert.equal(await page.$(INTRO), null, 'Got it puts it away');
+  assert.equal(await page.$eval('[data-goal-intro-open]', (el) => el.getAttribute('aria-expanded')), 'false', 'and the button says it is closed');
+  await open(page);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  assert.equal(await page.$(INTRO), null, 'after a reload it stays away, though the grid is still empty');
+  await page.click('[data-goal-intro-open]');
+  await page.waitForSelector(INTRO, { visible: true });
+  await page.click('[data-goal-intro-open]');
+  assert.equal(await page.$(INTRO), null, 'the button opens it again, and closes it');
   assert.equal(await page.$eval('[data-goal-tip="areas"]', (el) => el.disabled), true, 'no goal yet: areas cannot be suggested');
 
   // Fill cells. An area's name is one thing shown in two cells.
@@ -203,6 +239,18 @@ try {
   assert.deepEqual(first, { task: 'suggest_areas', want: 7, maxChars: 40, grid: { goal: 'Run a 10k', areas: [{ name: 'Sleep well', actions: [{ text: 'Lights out by 10pm', done: true }] }] } }, 'the areas request is the task and the grid text');
   assert.equal(JSON.parse(calls[1].body.contents[0].parts[0].text).area, 'Sleep well', 'the actions request names the area');
 
+  // A question that is not about the grid: the model's note is the whole answer, with no heading over it.
+  assert.equal(await page.$eval('#goal-grid-question', (el) => el.placeholder), 'For example: which area should I start with?', 'with a goal written, the Ask box suggests a question about the grid');
+  assert.equal(await page.$('[data-goal-ask-hint]'), null, 'and the line for a new member is gone');
+  await page.click('#goal-grid-question', { clickCount: 3 });
+  await page.keyboard.press('Backspace');
+  await page.type('#goal-grid-question', 'what is the weather tomorrow');
+  await page.click('[data-goal-tip="ask"]');
+  await tipsState(page, 'ready');
+  assert.equal(await page.$eval('[data-goal-tips-note]', (el) => el.textContent.trim()), 'I can help with your goal grid. Try asking how to start, or what to put in an area.', 'the note says what to ask');
+  assert.equal(await page.$('[data-goal-tips-state] h3'), null, 'a note on its own has no heading over it');
+  assert.deepEqual(await suggestions(page), [], 'and no empty list');
+
   // Zoom into one block, and back.
   await page.click('[data-goal-zoom]');
   assert.equal(await page.$$eval('[data-goal-block]', (blocks) => blocks.filter((b) => b.checkVisibility()).length), 1, 'zoomed: one block on screen');
@@ -270,6 +318,14 @@ try {
   assert(await phone.$eval(cell('4-4'), (el) => el.parentElement.getBoundingClientRect().width) >= 100, 'phone: a zoomed cell is big enough to type in');
   await noSidewaysScroll(phone, 'phone, Grid tab');
   await shot(phone, 'phone-grid-tab');
+  // How it works on a phone: the button brings it up above the grid, and nothing scrolls sideways.
+  await phone.tap('[data-goal-intro-open]');
+  await phone.waitForSelector('[data-goal-intro]', { visible: true });
+  await noSidewaysScroll(phone, 'phone, How it works');
+  await phone.$eval('[data-goal-intro]', (el) => el.scrollIntoView({ block: 'start' }));
+  await shot(phone, 'intro-phone');
+  await phone.tap('[data-goal-intro-close]');
+  assert.equal(await phone.$('[data-goal-intro]'), null, 'phone: Got it puts it away');
 
   // Pick another block from the nine, and write in it.
   await phone.tap('[data-goal-map="2"]');
