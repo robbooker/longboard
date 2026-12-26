@@ -78,6 +78,8 @@ export const PRESETS = {
   },
   // #640: the Booker Stock Club member access reminders switched on (chat-members-welcome's last step).
   accessReminders: { MEMBER_ACCESS_REMINDERS: 'on' },
+  // The design vote open with final rules, while content/designVote.ts still says closed (ignored in production: lib/designVote/flags.ts).
+  designVote: { DESIGN_VOTE_TEST_FLAGS: 'open,rules-final' },
   // #502: made-up LiveKit settings; LIVEKIT_URL is chat-stage-video-browser.mjs's own stand-in on this machine.
   livekit: { LIVEKIT_URL: 'ws://127.0.0.1:54633', LIVEKIT_API_KEY: 'APIsyntheticNeverReal', LIVEKIT_API_SECRET: 'synthetic-livekit-secret-never-a-production-secret' },
   // #509: the same made-up LiveKit settings, pointed at chat-stage-phone-browser.mjs's own stand-in.
@@ -542,4 +544,8 @@ export const TESTS = [
   // Signed out at /chat?page=free-willy: the sign-in page keeps the page, and signing in lands on Free Willy
   // (1280 and 390 wide); a made-up or off-site page is dropped; no page is as before.
   { name: 'chat-login-keeps-page', timeout: 300 },
+  // The public design vote: signed-out voting by cookie, resume after a reload, a forged pick refused, the prize draw entry
+  // (validation, one per email, the hidden trap field), a phone, no style name or email in anything a voter's browser is
+  // sent, results and the draw for admins only.
+  { name: 'chat-design-vote', area: 'designvote', env: ['designVote'], timeout: 420 },
 ];
