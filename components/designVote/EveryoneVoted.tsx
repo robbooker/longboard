@@ -66,7 +66,7 @@ export default function EveryoneVoted({ finale }: { finale: FinaleScreen[] }) {
                   {screen.designs.map((design) => (
                     <li key={design.id} className={design.id === mine ? styles.barMine : undefined} data-everyone-design={design.id}>
                       {/* eslint-disable-next-line @next/next/no-img-element -- a fixed picture from public/design-vote */}
-                      <img src={design.image} alt="" loading="lazy" />
+                      <img src={design.image} alt="" width={64} height={48} />
                       <div className={styles.barBody}>
                         <div className={styles.barHead}>
                           <span className={styles.barName}>
@@ -96,7 +96,7 @@ export default function EveryoneVoted({ finale }: { finale: FinaleScreen[] }) {
                 {[results.closest.a, results.closest.b].map((design, index) => (
                   <figure key={design.id}>
                     {/* eslint-disable-next-line @next/next/no-img-element -- a fixed picture from public/design-vote */}
-                    <img src={design.image} alt={design.style ?? "Design"} loading="lazy" />
+                    <img src={design.image} alt={design.style ?? "Design"} />
                     <figcaption>
                       {design.style ? `${design.style}, ` : ""}
                       {index === 0 ? results.closest?.aPercent : results.closest?.bPercent}%

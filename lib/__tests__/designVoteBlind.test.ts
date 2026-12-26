@@ -64,12 +64,12 @@ describe("design vote: the voting page cannot see style names", () => {
   it("a name is put into what a voter is sent in two places only, and both first check the voter has finished", () => {
     const ballot = read("lib/designVote/ballot.ts");
     // publicState's finished page: nothing at all unless every screen is done.
-    expect(ballot).toMatch(/function finale\(ballot: Ballot, reveal: boolean\)[^{]*\{\s*if \(!ballot\.done\) return null;/);
+    expect(ballot).toMatch(/function finale\(ballot: Ballot, reveal: boolean\)[^{]*\{\s*if \(!ballot\.complete\) return null;/);
     expect((ballot.match(/style: entry\.style/g) ?? []).length).toBe(1);
     // "How everyone voted": the route refuses anyone who has not finished before it reads the totals.
     const route = read("app/api/design-vote/everyone/route.ts");
-    expect(route.indexOf(".done) return json({ error: \"not_yet\" }, 403)")).toBeGreaterThan(0);
-    expect(route.indexOf(".done) return json({ error: \"not_yet\" }, 403)")).toBeLessThan(route.indexOf("everyoneResults(opened.db)"));
+    expect(route.indexOf(".complete) return json({ error: \"not_yet\" }, 403)")).toBeGreaterThan(0);
+    expect(route.indexOf(".complete) return json({ error: \"not_yet\" }, 403)")).toBeLessThan(route.indexOf("everyoneResults(opened.db)"));
     // No other public route or page reads the totals or the content's names.
     const walk = (dir: string): string[] => readdirSync(join(root, dir), { withFileTypes: true }).flatMap((item) => (item.isDirectory() ? walk(`${dir}/${item.name}`) : [`${dir}/${item.name}`]));
     for (const file of [...walk("app/api/design-vote"), ...walk("app/design-vote")]) {

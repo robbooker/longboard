@@ -495,7 +495,77 @@ describe("design vote routes: voting, signed out", () => {
   });
 });
 
+describe("design vote routes: a ballot of nothing but skips", () => {
+  async function skipAll(visitor: ReturnType<typeof browser>, count = ALL_PICKS) {
+    let state = (await visitor.state()).json as DesignVoteState;
+    for (let i = 0; i < count && state.turn; i++) state = (await visitor.pick({ screen: state.turn.screenId, a: state.turn.left.id, b: state.turn.right.id, winner: null })).json.state as DesignVoteState;
+    return state;
+  }
+
+  it("gets no code names, no totals, no question and no offer: only that it is finished", async () => {
+    const visitor = browser();
+    const done = await skipAll(visitor);
+    expect(done).toMatchObject({ done: true, skippedAll: true, finale: null, offer: null, turn: null, draw: { offered: false } });
+    const answers = [await visitor.state(), await visitor.everyone(), await visitor.comment({ text: "Just looking." }), await visitor.click(), await visitor.pick(SOME_PICK)];
+    for (const answer of answers) noLeak(answer.text);
+    expect(answers.map((answer) => answer.status)).toEqual([200, 403, 403, 200, 409]);
+    expect([m.comments, m.clicks, m.reads]).toEqual([[], [], 0]);
+  });
+
+  it("one real choice is enough to be a real ballot", async () => {
+    const visitor = browser();
+    await visitor.vote(1);
+    const done = await skipAll(visitor);
+    expect(done).toMatchObject({ done: true, skippedAll: false, offer: { href: "/webinar" } });
+    expect(done.finale?.length).toBe(3);
+    expect((await visitor.comment({ text: "One was enough." })).status).toBe(200);
+  });
+
+  it("does not count towards the 20 voters, or in the totals", async () => {
+    const real = [];
+    for (let i = 0; i < 19; i++) {
+      const voter = browser();
+      await voter.vote(99);
+      real.push(voter);
+    }
+    for (let i = 0; i < 3; i++) await skipAll(browser());
+    expect((await real[0].everyone()).json).toEqual({ ready: false, voters: 19, needed: 20 });
+    const twentieth = browser();
+    await twentieth.vote(99);
+    clock += 61_000;
+    expect((await real[0].everyone()).json).toMatchObject({ ready: true, voters: 20, finished: 20 });
+  });
+});
+
 describe("design vote routes: rate limits", () => {
+  it("a known voter may ask where they are 120 times a minute, far more than a page does; a first visit is never refused", async () => {
+    const visitor = browser();
+    const statuses = [];
+    for (let i = 0; i < 123; i++) statuses.push((await visitor.state()).status);
+    // The first ask made the voter (no cookie yet, so not counted); the next 120 are fine.
+    expect(statuses.slice(0, 121).every((status) => status === 200)).toBe(true);
+    expect(statuses.slice(121)).toEqual([429, 429]);
+    expect((await browser().state()).status).toBe(200);
+    clock += 61_000;
+    expect((await visitor.state()).status).toBe(200);
+  });
+
+  it("presses of the video button have a limit of their own, apart from the question's", async () => {
+    const visitor = browser();
+    await visitor.vote(99);
+    for (let i = 0; i < 12; i++) expect((await visitor.click()).json).toEqual({ ok: true });
+    expect(m.clicks).toEqual([visitor.voterId]);
+    // Twelve presses used none of the question's five tries.
+    expect((await visitor.comment({ text: "Still allowed." })).status).toBe(200);
+    // And past its own limit a press is simply not looked at (same answer).
+    const other = browser();
+    await other.vote(ALL_PICKS - 1);
+    for (let i = 0; i < 10; i++) await other.click();
+    await other.vote(1);
+    expect((await other.click()).json).toEqual({ ok: true });
+    expect(m.clicks).toEqual([visitor.voterId]);
+  });
+
   it("slows one voter down after 60 picks in a minute", async () => {
     const visitor = browser();
     await visitor.state();
@@ -674,6 +744,43 @@ describe("design vote routes: the admin's draw", () => {
     }
   }
 
+  /** The closing time passes: from here on the draw can be run (and nobody can vote or enter). */
+  const closeVote = () => vi.spyOn(Date, "now").mockImplementation(() => Date.parse(DESIGN_VOTE_CLOSES_AT) + 60_000);
+
+  it("cannot be run while voting is open, not even with a reason, and nothing is recorded", async () => {
+    await enter([["ann", true], ["cat", true], ["eve", true]]);
+    m.auth.mockResolvedValue(admin);
+    for (const body of [{}, { redraw: true, reason: "Impatient" }]) {
+      const early = await browser().draw(body);
+      expect([early.status, early.json]).toEqual([409, { error: "not_closed", message: "The draw opens after voting closes." }]);
+    }
+    // Still refused in the closing minute itself; allowed from the minute after.
+    vi.spyOn(Date, "now").mockImplementation(() => Date.parse(DESIGN_VOTE_CLOSES_AT) + 59_000);
+    expect((await browser().draw()).status).toBe(409);
+    expect(m.draws).toEqual([]);
+    closeVote();
+    expect((await browser().draw()).status).toBe(201);
+    expect(m.draws.length).toBe(1);
+  });
+
+  it("a ballot of nothing but skips cannot win", async () => {
+    await enter([["ann", true], ["cat", true]]);
+    const skipper = browser();
+    let state = (await skipper.state()).json as DesignVoteState;
+    for (let i = 0; i < ALL_PICKS - 1; i++) {
+      state = (await skipper.pick({ screen: state.turn?.screenId, a: state.turn?.left.id, b: state.turn?.right.id, winner: null })).json.state as DesignVoteState;
+      // Entered while there was still time to choose something.
+      if (i === PER_SCREEN) expect((await skipper.entry({ email: "skip@example.test", agree: true })).status).toBe(200);
+    }
+    await skipper.pick({ screen: state.turn?.screenId, a: state.turn?.left.id, b: state.turn?.right.id, winner: null });
+    expect(m.entries.length).toBe(3);
+    m.auth.mockResolvedValue(admin);
+    closeVote();
+    expect((await browser().draw()).status).toBe(201);
+    expect(m.draws[0].eligible).toBe(2);
+    expect(m.draws[0].winners.map((winner) => winner.email).sort()).toEqual(["ann@example.test", "cat@example.test"]);
+  });
+
   it("is not there for the public or for members, and they learn nothing from it", async () => {
     await enter([["ann", true], ["bob", true]]);
     const signedOutAnswer = await browser().draw();
@@ -690,6 +797,7 @@ describe("design vote routes: the admin's draw", () => {
   it("draws two different winners from the entries that finished every screen, and records it", async () => {
     await enter([["ann", true], ["bob", false], ["cat", true], ["dan", false], ["eve", true]]);
     m.auth.mockResolvedValue(admin);
+    closeVote();
     const answer = await browser().draw();
     expect([answer.status, answer.json]).toEqual([201, { ok: true, draw: 1 }]);
     // The winners are in the record (the admin page reads them there), not in the answer.
@@ -705,6 +813,7 @@ describe("design vote routes: the admin's draw", () => {
   it("cannot be run again by accident: a second plain draw is refused and the first stands", async () => {
     await enter([["ann", true], ["cat", true], ["eve", true]]);
     m.auth.mockResolvedValue(admin);
+    closeVote();
     await browser().draw();
     const first = JSON.stringify(m.draws);
     const again = await browser().draw();
@@ -715,6 +824,7 @@ describe("design vote routes: the admin's draw", () => {
   it("drawing again is its own action, needs a reason, and is recorded beside the first", async () => {
     await enter([["ann", true], ["cat", true], ["eve", true]]);
     m.auth.mockResolvedValue(admin);
+    closeVote();
     expect((await browser().draw({ redraw: true, reason: "No draw yet" })).json.error).toBe("no_draw_yet");
     await browser().draw();
     expect((await browser().draw({ redraw: true })).json.error).toBe("reason_needed");
@@ -735,6 +845,7 @@ describe("design vote routes: the admin's draw", () => {
     }
     expect(m.entries.length).toBe(5);
     m.auth.mockResolvedValue(admin);
+    closeVote();
     expect((await browser().draw()).status).toBe(201);
     expect(m.draws[0].eligible).toBe(2);
     expect(m.draws[0].winners.map((winner) => winner.email).sort()).toEqual(["ann@example.test", "cat@example.test"]);
@@ -747,12 +858,14 @@ describe("design vote routes: the admin's draw", () => {
       await copy.entry({ email: "ann@example.test", agree: true });
     }
     m.auth.mockResolvedValue(admin);
+    closeVote();
     expect((await browser().draw()).json.error).toBe("too_few");
   });
 
   it("does not draw with fewer than two entries that can win", async () => {
     await enter([["ann", true], ["bob", false], ["dan", false]]);
     m.auth.mockResolvedValue(admin);
+    closeVote();
     const answer = await browser().draw();
     expect([answer.status, answer.json.error]).toEqual([409, "too_few"]);
     expect(m.draws).toEqual([]);
@@ -760,6 +873,7 @@ describe("design vote routes: the admin's draw", () => {
 
   it("refuses a draw sent from another site", async () => {
     m.auth.mockResolvedValue(admin);
+    closeVote();
     const response = await postDraw(new NextRequest(`${ORIGIN}/api/chat/design-vote/draw`, { method: "POST", body: "{}", headers: { host: "vote.test", origin: "https://evil.example" } }));
     expect(response.status).toBe(403);
   });

@@ -110,6 +110,22 @@ describe("design vote ballot: what the voting page is sent", () => {
     expect(state(full.slice(0, 5), flags, { admin: false, entered: false, offerUrl: "/webinar" }).offer).toBeNull();
   });
 
+  it("a finished ballot of nothing but skips unlocks nothing: no names, no finished page, no draw form, no offer", () => {
+    const skipped = vote(99, () => null);
+    expect(skipped.length).toBe(6);
+    const sent = state(skipped, { reveal: true, rulesFinal: true }, { admin: false, entered: false, offerUrl: "/webinar" });
+    expect(sent).toMatchObject({ done: true, skippedAll: true, finale: null, offer: null, turn: null, draw: { offered: false } });
+    for (const style of STYLES) expect(JSON.stringify(sent)).not.toContain(style);
+    expect(buildBallot(content, VOTER, skipped)).toMatchObject({ done: true, chose: false, complete: false });
+    // One real choice anywhere makes it a real ballot.
+    const one = vote(99, () => null, vote(1));
+    expect(buildBallot(content, VOTER, one)).toMatchObject({ done: true, chose: true, complete: true });
+    expect(state(one, { reveal: true, rulesFinal: true }, { admin: false, entered: false, offerUrl: "/webinar" })).toMatchObject({ skippedAll: false, offer: { href: "/webinar" }, draw: { offered: true } });
+    expect(state(one).finale?.length).toBe(3);
+    // Part-way, skipping is just skipping: the draw form is still offered after a screen.
+    expect(state(vote(2, () => null))).toMatchObject({ done: false, skippedAll: false, draw: { offered: true } });
+  });
+
   it("says whether the voter has answered the question", () => {
     expect(state(vote(99)).commented).toBe(false);
     expect(state(vote(99), flags, { admin: false, entered: false, commented: true }).commented).toBe(true);

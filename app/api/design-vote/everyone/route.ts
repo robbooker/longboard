@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
   if (!voterId) return json({ error: "no_voter" }, 401);
   if (!withinDesignVoteLimit("everyone", req, voterId)) return json({ error: "rate_limited" }, 429);
   try {
-    if (!buildBallot(opened.content, voterId, await readVoterPicks(opened.db, voterId)).done) return json({ error: "not_yet" }, 403);
+    if (!buildBallot(opened.content, voterId, await readVoterPicks(opened.db, voterId)).complete) return json({ error: "not_yet" }, 403);
     return json(await everyoneResults(opened.db));
   } catch {
     return json({ error: "unavailable" }, 503);

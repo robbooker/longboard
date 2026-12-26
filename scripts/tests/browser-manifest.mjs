@@ -545,6 +545,6 @@ export const TESTS = [
   // The public design vote as it ships (open, three screens of ten): signed-out voting by cookie, resume after a reload,
   // a forged pick refused, tall phone pictures never cropped, the finished page (code names only once finished, runners-up,
   // every design, how everyone voted, the one question, the prize draw, the offer card), a phone, no code name or email
-  // in anything an unfinished voter's browser is sent, results, the CSV file and the draw for admins only.
+  // in anything an unfinished voter's browser is sent, results and the CSV file for admins only, the draw shut until voting closes.
   { name: 'chat-design-vote', area: 'designvote', timeout: 600 },
 ];

@@ -119,6 +119,8 @@ describe("design vote results", () => {
 
   it("knows who finished every screen, for the draw", () => {
     const picks = [...voter("v1", ["Alpha", "Bravo", "Charlie"]), ...voter("v2", ["Alpha", "Bravo", "Charlie"], { picks: 3 }), ...voter("v3", [], { skipAll: true })];
-    expect([...votersWhoFinished(content, picks)].sort()).toEqual(["v1", "v3"]);
+    expect([...votersWhoFinished(content, picks)].sort()).toEqual(["v1"]);
+    // v3 finished every screen but only ever skipped: a throwaway ballot cannot win.
+    expect(buildBallot(content, "v3", picks.filter((pick) => pick.voter === "v3"))).toMatchObject({ done: true, chose: false, complete: false });
   });
 });

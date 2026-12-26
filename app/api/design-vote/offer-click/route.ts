@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
   if (!voterId || !withinDesignVoteLimit("click", req, voterId)) return noted();
   try {
     // The card is only on the finished page, so only a finished voter's press is counted.
-    if (buildBallot(opened.content, voterId, await readVoterPicks(opened.db, voterId)).done) await saveOfferClick(opened.db, voterId);
+    if (buildBallot(opened.content, voterId, await readVoterPicks(opened.db, voterId)).complete) await saveOfferClick(opened.db, voterId);
   } catch {
     // A count that misses one press is fine; the voter is on their way to the video.
   }

@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { DESIGN_VOTE_PRIZE_LINE } from "@/content/designVoteRules";
 import { buildBallot, publicState } from "@/lib/designVote/ballot";
-import { json, offerUrlFor, openDesignVoteRequest, PREVIEW_VOTER } from "@/lib/designVote/server";
+import { json, offerUrlFor, openDesignVoteRequest, PREVIEW_VOTER, withinDesignVoteLimit } from "@/lib/designVote/server";
 import { readVoterPicks, voterCommented, voterEntered } from "@/lib/designVote/store";
 import { DESIGN_VOTER_COOKIE, DESIGN_VOTER_COOKIE_OPTIONS, newVoter, voterFromCookie } from "@/lib/designVote/voter";
 export const dynamic = "force-dynamic";
@@ -20,6 +20,8 @@ export async function GET(req: NextRequest) {
   const { content, flags, viewer, db } = opened;
   if (opened.preview) return json(publicState(buildBallot(content, PREVIEW_VOTER, []), flags, { admin: viewer.admin, entered: false, preview: true }, DESIGN_VOTE_PRIZE_LINE));
   const known = voterFromCookie(req.cookies.get(DESIGN_VOTER_COOKIE)?.value);
+  // Generous: a page asks once when it opens. Only a script asking over and over meets this.
+  if (known && !withinDesignVoteLimit("state", req, known)) return json({ error: "rate_limited" }, 429);
   const fresh = known ? null : newVoter();
   const voterId = known ?? fresh?.voterId;
   if (!voterId) return json({ error: "unavailable" }, 503);
@@ -28,7 +30,7 @@ export async function GET(req: NextRequest) {
     const [picks, entered] = known ? await Promise.all([readVoterPicks(db, known), voterEntered(db, known)]) : [[], false];
     const ballot = buildBallot(content, voterId, picks);
     // Only a finished voter is asked the question, so only then is it worth a read.
-    const commented = known && ballot.done ? await voterCommented(db, known) : false;
+    const commented = known && ballot.complete ? await voterCommented(db, known) : false;
     const state = publicState(ballot, flags, { admin: viewer.admin, entered, commented, offerUrl: offerUrlFor(viewer) }, DESIGN_VOTE_PRIZE_LINE);
     const response = json(state);
     if (fresh) response.cookies.set(DESIGN_VOTER_COOKIE, fresh.cookie, DESIGN_VOTER_COOKIE_OPTIONS);

@@ -12,8 +12,10 @@
 //  - Code names reach a browser only once that voter has finished every screen.
 //  - The prize draw form: bad email and no tick refused, a good entry, the same answer for an address
 //    someone else entered, the hidden trap field, the rules page (final, no Draft).
+//  - A ballot of nothing but skips: "Pick at least one design to see the results.", and nothing else.
 //  - Results, the CSV file and the draw: signed out goes to sign-in, a member gets "not found", an
-//    admin sees the numbers and draws two winners once.
+//    admin sees the numbers; the draw waits until voting has closed (the draw itself is covered by
+//    lib/__tests__/designVoteRoutes.test.ts, with the clock past the closing time).
 // DESIGN_VOTE_SHOTS=<dir> saves screenshots.
 import puppeteer from 'puppeteer';
 import assert from 'node:assert/strict';
@@ -387,6 +389,18 @@ try {
   assert.deepEqual([(await dee.api('/api/design-vote/everyone')).status, (await dee.api('/api/design-vote/comment', 'POST', { text: 'Which is which?' })).status], [403, 403]);
   assert.equal((await dee.api('/api/design-vote/offer-click', 'POST')).status, 200);
 
+  // A fifth skips every pair: finished, but with nothing chosen there is nothing to show them.
+  const eve = await visitor();
+  await eve.open();
+  for (let state = (await eve.api('/api/design-vote/state')).json; state.turn;) state = (await eve.api('/api/design-vote/pick', 'POST', { screen: state.turn.screenId, a: state.turn.left.id, b: state.turn.right.id, winner: null, width: 1280 })).json.state;
+  await eve.page.reload();
+  await eve.page.waitForSelector('[data-design-vote="skipped"]');
+  assert.equal(await eve.page.$eval('[data-skipped-all]', (p) => p.textContent.trim()), 'Pick at least one design to see the results.');
+  assert.deepEqual(await eve.page.$$eval('[data-finale-screen],[data-everyone],[data-draw-form],[data-comment-form],[data-offer],[data-gallery-toggle]', (found) => found.length), 0);
+  assert.equal((await eve.api('/api/design-vote/everyone')).status, 403);
+  assert.ok(!NAME.test((await eve.api('/api/design-vote/state')).text));
+  await shot(eve.page, '11b-skipped-everything');
+
   // 10. The rules page, signed out: final, with the approved title; and the old address sends people to the vote.
   await cat.page.goto(`${base}/design-vote/rules`);
   await cat.page.waitForFunction(() => document.querySelector('h1')?.textContent === 'Design Vote Giveaway: Official Rules');
@@ -412,7 +426,11 @@ try {
   await sleep(61000);
   await ann.page.reload();
   await ann.page.waitForSelector('[data-everyone="ready"]');
-  assert.equal(await ann.page.$eval('[data-everyone-voters]', (e) => e.textContent), '24');
+  assert.equal(await ann.page.$eval('[data-everyone-voters]', (e) => e.textContent), '24', 'the ballot of skips is not counted');
+  // Every small picture in the bars, and both pictures of the closest call, are there (not left blank until scrolled to).
+  await ann.page.waitForFunction(() => [...document.querySelectorAll('[data-everyone] img')].every((img) => img.complete && img.naturalWidth > 0));
+  const small = await ann.page.$$eval('[data-everyone] img', (images) => images.map((img) => ({ lazy: img.loading === 'lazy', width: img.getBoundingClientRect().width, height: img.getBoundingClientRect().height })));
+  assert.ok(small.length >= 30 && small.every((img) => !img.lazy && img.width >= 60 && img.height >= 40), 'none is lazy or collapsed');
   assert.ok(NAMES.includes(await ann.page.$eval('[data-everyone-popular]', (e) => e.textContent)));
   const everyone = await ann.page.$$eval('[data-everyone-screen]', (screens) => screens.map((screen) => ({ id: screen.dataset.everyoneScreen, agreed: screen.querySelector('[data-everyone-agreed]')?.textContent.trim() ?? null, designs: [...screen.querySelectorAll('[data-everyone-design]')].map((row) => ({ id: row.dataset.everyoneDesign, text: row.innerText.trim().replace(/\s+/g, ' '), bar: row.querySelector('[role="img"] span').getBoundingClientRect().width })) })));
   assert.deepEqual(everyone.map((screen) => [screen.id, screen.designs.length]), [['room', 10], ['six', 10], ['phone-room', 10]]);
@@ -442,12 +460,12 @@ try {
   // answer from the routes to a voter who has finished: never in a page, a script or a stylesheet,
   // never in an answer to a voter still voting, and never at all for Dee, who did not finish.
   let searched = 0;
-  for (const [who, person] of Object.entries({ ann, ben, cat, dee }))
+  for (const [who, person] of Object.entries({ ann, ben, cat, dee, eve }))
     for (const { url, type, text } of await person.everything()) {
       searched++;
       assert.ok(!EMAIL.test(text), `an email address was sent to ${who} in ${url}`);
       if (!NAME.test(text)) continue;
-      assert.notEqual(who, 'dee', `a code name was sent to a voter who has not finished, in ${url}`);
+      assert.ok(who !== 'dee' && who !== 'eve', `a code name was sent to a voter who has not finished (or chose nothing), in ${url}`);
       assert.ok(/json/.test(type) && new URL(url).pathname.startsWith('/api/design-vote/'), `a code name was sent outside the vote's routes, in ${url}`);
       const body = JSON.parse(text);
       assert.ok(new URL(url).pathname === '/api/design-vote/everyone' ? body.ready === true : (body.state ?? body).done === true, `a code name was sent before the voter finished, in ${url}`);
@@ -480,8 +498,9 @@ try {
   assert.equal(shown.status(), 200);
   await alice.page.waitForSelector('[data-design-vote-results]');
   const figures = await alice.page.$$eval('[data-figure]', (items) => Object.fromEntries(items.map((item) => [item.dataset.figure, item.querySelector('strong').textContent])));
-  // Ann, Ben, Cat, Bob and the twenty finished; Dee did one screen. Entries: Ann, Ben (Ann's address), Dee, Zoe.
-  const expected = { voters: '25', 'finished every screen': '24', 'signed-in members who voted': '1', 'other voters': '24', 'prize draw entries': '4', 'different email addresses entered': '3', 'addresses that can win (finished every screen)': '2', 'written answers': '1', 'pressed Watch the video': '1' };
+  // Ann, Ben, Cat, Bob and the twenty finished, and so did Eve (all skips); Dee did one screen.
+  // Entries: Ann, Ben (Ann's address), Dee, Zoe.
+  const expected = { voters: '26', 'finished every screen': '25', 'signed-in members who voted': '1', 'other voters': '25', 'prize draw entries': '4', 'different email addresses entered': '3', 'addresses that can win (finished every screen)': '2', 'written answers': '1', 'pressed Watch the video': '1' };
   for (const [label, value] of Object.entries(expected)) assert.equal(figures[label], value, label);
   assert.match(figures['median time from first pick to last'], /^\d/);
   assert.match(figures['average time spent choosing'], /^\d/);
@@ -489,13 +508,13 @@ try {
   const all = await table('all'), members = await table('members'), others = await table('others');
   assert.deepEqual(all.map((row) => row[0]).sort(), NAMES, 'code names are shown here');
   const total = (rows, column) => rows.reduce((sum, row) => sum + Number(row[column]), 0);
-  // 24 voters of 27 picks and Dee's 9: 657 pairs shown, one of them (Ann's) skipped.
-  assert.deepEqual([total(all, 1), total(all, 2)], [656, 1314]);
+  // 25 voters of 27 picks and Dee's 9: 684 pairs shown, 28 of them skipped (one of Ann's, all of Eve's).
+  assert.deepEqual([total(all, 1), total(all, 2)], [656, 1368]);
   assert.deepEqual([total(members, 1), total(members, 2)], [27, 54], "the member's picks");
-  assert.deepEqual([total(others, 1), total(others, 2)], [629, 1260]);
+  assert.deepEqual([total(others, 1), total(others, 2)], [629, 1314]);
   for (const row of all) assert.equal(row[3], `${Math.round((Number(row[1]) / Number(row[2])) * 100)}%`, 'win rate is wins over times shown');
   const rowsOf = (selector) => alice.page.$eval(selector, (t) => [...t.querySelectorAll('tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent.trim())));
-  assert.deepEqual((await rowsOf('[data-results-dropoff]')).map((row) => [row[0], row[1]]), [['Started', '25'], ['Finished screen 1', '25'], ['Finished screen 2', '24'], ['Finished screen 3', '24'], ['Entered the draw', '4']]);
+  assert.deepEqual((await rowsOf('[data-results-dropoff]')).map((row) => [row[0], row[1]]), [['Started', '26'], ['Finished screen 1', '26'], ['Finished screen 2', '25'], ['Finished screen 3', '25'], ['Entered the draw', '4']]);
   const times = await rowsOf('[data-results-times]');
   assert.deepEqual(times.map((row) => row[0]), ['The main room, on a computer', 'Six rooms at once', 'The main room, on a phone']);
   for (const row of times) assert.ok(Number(row[1]) >= 200 && /\d s$/.test(row[2]) && /\d s$/.test(row[3]), `timed picks, a median and a 90th percentile: ${row}`);
@@ -504,10 +523,10 @@ try {
   assert.ok(matrix.every((row, i) => row.length === 11 && row[i + 1] === ''), 'ten by ten, blank on the diagonal');
   assert.match(await alice.page.$eval('[data-results-sides]', (p) => p.textContent), /The design on the left was picked \d+ times and the one on the right \d+ times \(\d+% left\)/);
   const devices = await alice.page.$$eval('[data-results-device]', (items) => Object.fromEntries(items.map((item) => [item.dataset.resultsDevice, item.querySelector('h3').textContent.trim()])));
-  // Ben voted on a phone; a third of the twenty on each width; Ann, Cat, Dee and Bob on a computer.
+  // Ben voted on a phone; a third of the twenty on each width; Ann, Cat, Dee, Eve and Bob on a computer.
   assert.match(devices.phone, /^Phone: 8 voters, /);
   assert.match(devices.tablet, /^Tablet: 7 voters, /);
-  assert.match(devices.desktop, /^Desktop: 10 voters, /);
+  assert.match(devices.desktop, /^Desktop: 11 voters, /);
   assert.match(await alice.page.$eval('[data-results-consistency]', (p) => p.textContent), /^Of 2[34] voters with a favourite on every screen, \d+ \(\d+%\) chose the same style every time/);
   assert.match(await alice.page.$eval('[data-results-agreement]', (p) => p.textContent), /^Favourites in common: \d+%/);
   // The written answer is shown as the characters it is (no markup run), with nothing beside it.
@@ -523,31 +542,20 @@ try {
   assert.equal(await alice.page.$eval('[data-results-export]', (a) => a.getAttribute('href')), '/api/chat/design-vote/export');
   const file = await alice.api('/api/chat/design-vote/export');
   assert.deepEqual([file.status, file.type], [200, 'text/csv; charset=utf-8']);
-  for (const line of ['Everyone,25,24,657,1', 'Signed-in members,1,1,27,0', 'Started,25', 'Entered the draw,4']) assert.ok(file.text.split('\n').includes(line), line);
+  for (const line of ['Everyone,26,25,684,28', 'Signed-in members,1,1,27,0', 'Started,26', 'Entered the draw,4']) assert.ok(file.text.split('\n').includes(line), line);
   assert.ok(!EMAIL.test(file.text) && !file.text.includes('@') && !file.text.includes(cookie.value.split('.')[0]) && !file.text.includes('calmer'), 'no emails, voter ids or written answers in the file');
 
-  // 16. The draw: two winners from the addresses that finished every screen, recorded, and not re-run by a second ask.
-  await alice.press('[data-draw-button]');
-  await alice.page.waitForSelector('[data-draw-record="1"]');
-  const winners = await alice.page.$$eval('[data-draw-record="1"] [data-draw-winner]', (spans) => spans.map((span) => span.textContent).sort());
-  assert.deepEqual(winners, ['ann@example.test', 'zoe@example.test'], "one place for Ann's address though two voters entered it; not Dee (unfinished), not the trapped one");
-  await alice.page.waitForFunction(() => document.querySelector('[data-draw-button]')?.textContent.trim() === 'Draw again');
-  assert.equal(await alice.page.$eval('[data-draw-button]', (b) => b.disabled), true, 'drawing again needs a reason first');
-  const again = await alice.api('/api/chat/design-vote/draw', 'POST', {});
-  assert.deepEqual([again.status, again.json.error], [409, 'already_drawn']);
-  assert.equal((await alice.api('/api/chat/design-vote/draw', 'POST', { redraw: true })).json.error, 'reason_needed');
+  // 16. The draw waits for voting to close: the button is there but cannot be pressed, and the route refuses.
+  assert.equal(await alice.page.$eval('[data-draw-waits]', (p) => p.textContent.trim()), 'The draw opens after voting closes on January 8.');
+  assert.deepEqual(await alice.page.$eval('[data-draw-button]', (b) => [b.textContent.trim(), b.disabled]), ['Draw two winners', true]);
+  const early = await alice.api('/api/chat/design-vote/draw', 'POST', {});
+  assert.deepEqual([early.status, early.json.error], [409, 'not_closed']);
+  assert.equal((await alice.api('/api/chat/design-vote/draw', 'POST', { redraw: true, reason: 'Too keen' })).status, 409);
   await alice.page.reload();
-  await alice.page.waitForSelector('[data-draw-record="1"]');
-  assert.deepEqual(await alice.page.$$eval('[data-draw-winner]', (spans) => spans.map((span) => span.textContent).sort()), winners, 'the draw stands after a reload');
-  // Drawing again is its own action with a reason, and both stay on the record.
-  await alice.page.type('[data-redraw-reason]', 'A winner did not answer');
-  await alice.press('[data-draw-button]');
-  await alice.page.waitForSelector('[data-draw-record="2"]');
-  assert.ok((await alice.page.$eval('[data-draw-record="2"]', (e) => e.innerText)).includes('Reason for drawing again: A winner did not answer'));
-  assert.equal(await alice.page.$$eval('[data-draw-record]', (records) => records.length), 2);
-  await shot(alice.page, '15-admin-draw');
-  // And still nothing about it reaches a voter or a member.
-  assert.ok(!EMAIL.test((await ann.api('/api/design-vote/state')).text));
+  await alice.page.waitForSelector('[data-design-vote-results]');
+  assert.equal(await alice.page.$('[data-draw-record]'), null, 'no draw was recorded');
+  assert.ok(!EMAIL.test(await alice.page.evaluate(() => document.body.innerText)), 'and no email address is shown');
+  await shot(alice.page, '15-admin-draw-waits');
   assert.equal((await bob.api('/api/chat/design-vote/draw', 'POST', { redraw: true, reason: 'x y z' })).status, 404);
 
   assert.deepEqual(errors, [], 'no page errors');

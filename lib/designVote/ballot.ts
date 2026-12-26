@@ -56,6 +56,10 @@ export type Ballot = {
   current: number;
   completed: number;
   done: boolean;
+  /** The voter chose a design at least once (a ballot of nothing but skips says nothing). */
+  chose: boolean;
+  /** Every screen finished, with at least one real choice: what unlocks the names, the totals and the draw. */
+  complete: boolean;
 };
 
 /** The screens that can be voted on, in the content file's order, each with its designs. */
@@ -74,7 +78,9 @@ export function buildBallot(content: DesignVoteContent, voterId: string, picks: 
   }));
   const current = screens.findIndex((item) => !item.bracket.finished);
   const completed = screens.filter((item) => item.bracket.finished).length;
-  return { screens, current, completed, done: screens.length > 0 && current === -1 };
+  const done = screens.length > 0 && current === -1;
+  const chose = screens.some((item) => item.bracket.steps.some((step) => step.winner !== null));
+  return { screens, current, completed, done, chose, complete: done && chose };
 }
 
 /** The only shape a design takes on its way to the page while a voter is voting: id and picture. */
@@ -97,12 +103,13 @@ export function runnersUp(bracket: Bracket): string[] {
 }
 
 /**
- * The finished page, built only for a voter who has finished every screen: their favourite and
+ * The finished page, built only for a voter who has finished every screen and chose at least one
+ * design on the way (a ballot of nothing but skips unlocks nothing): their favourite and
  * runners-up for each screen, and every design. This is the one place a code name is put into a
  * voter's state, and only when the reveal switch is on.
  */
 function finale(ballot: Ballot, reveal: boolean): FinaleScreen[] | null {
-  if (!ballot.done) return null;
+  if (!ballot.complete) return null;
   const revealed = (entry: DesignVoteEntry): RevealedEntry => ({ ...publicEntry(entry), ...(reveal ? { style: entry.style } : {}) });
   return ballot.screens.map((item) => {
     const find = (id: string) => item.entries.find((entry) => entry.id === id) as DesignVoteEntry;
@@ -144,9 +151,11 @@ export function publicState(ballot: Ballot, flags: Pick<DesignVoteFlags, "reveal
         : null,
     finale: finale(ballot, flags.reveal),
     // Draft rules: the form is for admins only. Otherwise it is offered once a whole screen is done.
-    draw: { offered: (flags.rulesFinal || viewer.admin) && ballot.completed >= 1, entered: viewer.entered, prizeLine },
+    // A finished ballot of nothing but skips cannot win, so it is not offered the form.
+    draw: { offered: (flags.rulesFinal || viewer.admin) && ballot.completed >= 1 && !(ballot.done && !ballot.chose), entered: viewer.entered, prizeLine },
     // Only on the finished page, never before or during voting.
-    offer: ballot.done && viewer.offerUrl ? { href: viewer.offerUrl } : null,
+    offer: ballot.complete && viewer.offerUrl ? { href: viewer.offerUrl } : null,
+    skippedAll: ballot.done && !ballot.chose,
     commented: viewer.commented === true,
   };
 }

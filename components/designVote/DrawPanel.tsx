@@ -7,7 +7,7 @@ import styles from "./designVote.module.css";
 // The admin's draw buttons on the results page. A first draw is one button with a confirm. Once a
 // draw exists, another one is a separate action that asks for a reason, and both stay on record.
 
-export default function DrawPanel({ drawn, eligible }: { drawn: boolean; eligible: number }) {
+export default function DrawPanel({ drawn, eligible, closed, closesOn }: { drawn: boolean; eligible: number; closed: boolean; closesOn: string }) {
   const router = useRouter();
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -49,9 +49,14 @@ export default function DrawPanel({ drawn, eligible }: { drawn: boolean; eligibl
           </label>
         </p>
       )}
-      <button type="button" className={drawn ? styles.quiet : styles.choose} disabled={busy || eligible < 2 || (drawn && reason.trim().length < 3)} onClick={() => void run()} data-draw-button>
+      <button type="button" className={drawn ? styles.quiet : styles.choose} disabled={busy || !closed || eligible < 2 || (drawn && reason.trim().length < 3)} onClick={() => void run()} data-draw-button>
         {drawn ? "Draw again" : "Draw two winners"}
       </button>
+      {!closed && (
+        <p className={styles.hint} data-draw-waits>
+          The draw opens after voting closes on {closesOn}.
+        </p>
+      )}
       {eligible < 2 && <p className={styles.hint}>A draw needs at least two different email addresses from voters who finished every screen.</p>}
       {message && (
         <p className={styles.notice} role="alert">

@@ -46,9 +46,10 @@ export function communityResults(content: DesignVoteContent, picks: readonly Sav
   let finished = 0;
   for (const [voter, saved] of groupByVoter(picks)) {
     const ballot = buildBallot(content, voter, saved);
-    if (!ballot.screens.some((item) => item.bracket.steps.length)) continue;
+    // A voter who has only ever skipped has said nothing: not counted, here or towards the 20.
+    if (!ballot.chose) continue;
     voters += 1;
-    if (ballot.done) finished += 1;
+    if (ballot.complete) finished += 1;
     ballot.screens.forEach((item, index) => {
       for (const step of item.bracket.steps) {
         for (const id of [step.a, step.b]) {

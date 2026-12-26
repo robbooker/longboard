@@ -3,14 +3,16 @@ import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
 import { isChatAdmin } from "@/lib/chatRole";
 import { drawWinners, eligibleEntries } from "@/lib/designVote/draw";
-import { designVoteContent } from "@/lib/designVote/flags";
+import { designVoteContent, designVoteFlags } from "@/lib/designVote/flags";
 import { votersWhoFinished } from "@/lib/designVote/results";
 import { readAllEntries, readAllPicks, readDraws, saveDraw } from "@/lib/designVote/store";
 export const dynamic = "force-dynamic";
 
 // The design vote's prize draw. Admins only, signed in as a person (no API tokens).
+// It can only be run once voting has closed (DESIGN_VOTE_CLOSES_AT); before that it answers 409.
 // Two winners are chosen with the server's cryptographic random numbers from the entries whose
-// voter finished every screen (an email address entered more than once counts once), and the draw is written down (chat_design_vote_draws, which cannot be
+// voter finished every screen having chosen at least one design (an email address entered more than
+// once counts once), and the draw is written down (chat_design_vote_draws, which cannot be
 // changed or deleted) before anything is shown. So it cannot be quietly run again until the result
 // suits: a first draw needs { }; once there is a draw, another needs { redraw: true, reason } and is
 // recorded beside the first with its reason. Nobody is emailed. The winners' addresses are not in
@@ -23,6 +25,8 @@ export async function POST(req: NextRequest) {
   const auth = await requireChatUser(req, undefined, { fresh: true });
   if (!auth.ok) return json({ error: auth.error }, auth.status);
   if (auth.apiToken || auth.agent || !isChatAdmin(auth)) return json({ error: "not_found" }, 404);
+  // Not while people are still voting and entering: the draw opens once the closing time has passed.
+  if (!designVoteFlags().ended) return json({ error: "not_closed", message: "The draw opens after voting closes." }, 409);
   const body = (await req.json().catch(() => null)) as { redraw?: unknown; reason?: unknown } | null;
   const redraw = body?.redraw === true;
   const reason = typeof body?.reason === "string" ? body.reason.trim() : "";

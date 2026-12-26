@@ -106,6 +106,17 @@ export default function DesignVote() {
     </p>
   ) : null;
 
+  if (state.skippedAll)
+    return (
+      <div data-design-vote="skipped">
+        {previewNote}
+        <h1 className={styles.title}>Thank you.</h1>
+        <p className={styles.lede} data-skipped-all>
+          Pick at least one design to see the results.
+        </p>
+      </div>
+    );
+
   if (state.done)
     return (
       <>

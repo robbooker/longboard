@@ -47,9 +47,13 @@ describe("design vote: how everyone voted", () => {
     expect(communityResults(content, [...nearly, ...voter("the-twentieth", AB)], true).ready).toBe(true);
   });
 
-  it("a voter who skipped everything has finished, and counts towards the 20", () => {
-    const picks = [...crowd(10, 9), ...voter("skipper", [], { skip: true })];
-    expect(ready(picks)).toMatchObject({ voters: 20, finished: 20 });
+  it("a ballot of nothing but skips is not counted: not as a voter, not towards the 20, not in the totals", () => {
+    const skippers = Array.from({ length: 5 }, (_, i) => voter(`skipper-${i}`, [], { skip: true })).flat();
+    expect(communityResults(content, [...crowd(10, 9), ...skippers], true)).toEqual({ ready: false, voters: 19, needed: 20 });
+    expect(communityResults(content, [...crowd(15, 5), ...skippers], true)).toEqual(communityResults(content, crowd(15, 5), true));
+    // One real choice among the skips is a real ballot.
+    const mostly = voter("mostly-skipped", [], { skip: true }).map((pick, i) => (i === 0 ? { ...pick, winner: pick.a } : pick));
+    expect(ready([...crowd(10, 9), ...mostly])).toMatchObject({ voters: 20, finished: 20 });
   });
 
   it("share of favourites and how often each design was picked, most favourites first", () => {
@@ -66,12 +70,11 @@ describe("design vote: how everyone voted", () => {
   it("shares are of voters with a favourite: skippers and voters part-way do not water them down", () => {
     const picks = [...crowd(15, 5), ...voter("skipper", [], { skip: true }), ...voter("part", BA, { picks: 1 })];
     const results = ready(picks);
-    expect(results).toMatchObject({ voters: 22, finished: 21 });
+    expect(results).toMatchObject({ voters: 21, finished: 20 });
     // The voter part-way finished screen one with Bravo: 15 Alpha, 6 Bravo there, 15 and 5 on screen two.
     expect(results.screens[0].designs.map((design) => design.finalShare)).toEqual([15 / 21, 6 / 21]);
     expect(results.screens[1].designs.map((design) => design.finalShare)).toEqual([0.75, 0.25, 0]);
-    // Being shown and skipped counts as shown, not picked.
-    expect(results.screens[0].designs[0].winRate).toBeCloseTo(15 / 22, 10);
+    expect(results.screens[0].designs[0].winRate).toBeCloseTo(15 / 21, 10);
   });
 
   it("the closest call: the most even pair with at least 10 decisions, larger share first, as whole percents", () => {

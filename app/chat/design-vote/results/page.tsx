@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import DrawPanel from "@/components/designVote/DrawPanel";
 import styles from "@/components/designVote/designVote.module.css";
+import { DESIGN_VOTE_CLOSES_AT } from "@/content/designVoteRules";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { chatAccessNotice } from "@/lib/chatAccessNotice";
 import { requireChatUser } from "@/lib/chatAuth";
@@ -358,7 +359,7 @@ export default async function DesignVoteResultsPage() {
               </p>
             </div>
           ))}
-          <DrawPanel drawn={draws.length > 0} eligible={eligible} />
+          <DrawPanel drawn={draws.length > 0} eligible={eligible} closed={flags.ended} closesOn={new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "long", day: "numeric" }).format(new Date(DESIGN_VOTE_CLOSES_AT))} />
         </section>
       </div>
     </main>

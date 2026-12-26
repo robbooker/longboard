@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
   if (!form.ok) return json({ error: "invalid", message: form.error }, 400);
   if ("trap" in form) return thanks();
   try {
-    if (!buildBallot(content, voterId, await readVoterPicks(db, voterId)).done) return json({ error: "not_yet", message: "Please finish the vote first." }, 403);
+    if (!buildBallot(content, voterId, await readVoterPicks(db, voterId)).complete) return json({ error: "not_yet", message: "Please finish the vote first." }, 403);
     if (!(await claimDesignVoteSlot(db, "comment", req))) return json({ error: "rate_limited", message: "Please try again later." }, 429);
     return (await saveComment(db, voterId, form.text)) === "failed" ? json({ error: "unavailable", message: "We could not save that. Please try again." }, 503) : thanks();
   } catch {

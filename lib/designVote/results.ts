@@ -115,10 +115,13 @@ export function groupByVoter(picks: readonly SavedPick[]): Map<string, SavedPick
   return byVoter;
 }
 
-/** The voters who finished every screen (the ones a draw entry needs to be eligible). */
+/**
+ * The voters who finished every screen and chose at least one design (the ones a draw entry needs
+ * to be eligible). A ballot of nothing but skips does not count.
+ */
 export function votersWhoFinished(content: DesignVoteContent, picks: readonly SavedPick[]): Set<string> {
   const finished = new Set<string>();
-  for (const [voter, saved] of groupByVoter(picks)) if (buildBallot(content, voter, saved).done) finished.add(voter);
+  for (const [voter, saved] of groupByVoter(picks)) if (buildBallot(content, voter, saved).complete) finished.add(voter);
   return finished;
 }
 

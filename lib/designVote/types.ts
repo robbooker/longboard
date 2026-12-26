@@ -32,6 +32,8 @@ export type DesignVoteState = {
   /** How many of them this voter has finished. */
   completed: number;
   done: boolean;
+  /** Finished, but every pick was a skip: no names, no totals, only "Pick at least one design to see the results." */
+  skippedAll: boolean;
   /** The pair to choose between now; null when done. */
   turn: { screenId: string; screenLabel: string; screenNumber: number; pick: number; picks: number; left: PublicEntry; right: PublicEntry } | null;
   /** The finished page: null until this voter has finished every screen. */

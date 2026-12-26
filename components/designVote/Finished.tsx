@@ -54,7 +54,7 @@ export default function Finished({ state, entered, onEntered }: { state: DesignV
                   {screen.runnersUp.map((entry, index) => (
                     <button key={entry.id} type="button" className={styles.thumb} data-runner-up={entry.id} onClick={() => setZoom({ items: screen.runnersUp.map((runner) => item(runner, "your runner-up")), index })}>
                       {/* eslint-disable-next-line @next/next/no-img-element -- a fixed picture from public/design-vote */}
-                      <img src={entry.image} alt={entry.style ? `Runner-up: ${entry.style}` : "Runner-up"} loading="lazy" />
+                      <img src={entry.image} alt={entry.style ? `Runner-up: ${entry.style}` : "Runner-up"} />
                       {entry.style && <span>{entry.style}</span>}
                     </button>
                   ))}
@@ -79,7 +79,7 @@ export default function Finished({ state, entered, onEntered }: { state: DesignV
                 {screen.all.map((entry) => (
                   <button key={entry.id} type="button" className={`${styles.thumb} ${entry.mark ? styles.thumbMarked : ""}`} data-gallery-design={entry.id} data-mark={entry.mark ?? ""} onClick={() => setZoom({ items: everything.map((each) => each.item), index: everything.findIndex((each) => each.entry.id === entry.id) })}>
                     {/* eslint-disable-next-line @next/next/no-img-element -- a fixed picture from public/design-vote */}
-                    <img src={entry.image} alt={entry.style ?? "Design"} loading="lazy" />
+                    <img src={entry.image} alt={entry.style ?? "Design"} />
                     <span>
                       {entry.style ?? ""}
                       {entry.mark === "favourite" && <em> Your favourite</em>}

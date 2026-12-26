@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
     const picks = await readVoterPicks(db, voterId);
     const stateOf = async (all: typeof picks) => {
       const ballot = buildBallot(content, voterId, all);
-      const [entered, commented] = await Promise.all([voterEntered(db, voterId), ballot.done ? voterCommented(db, voterId) : false]);
+      const [entered, commented] = await Promise.all([voterEntered(db, voterId), ballot.complete ? voterCommented(db, voterId) : false]);
       return publicState(ballot, flags, { admin: viewer.admin, entered, commented, offerUrl: offerUrlFor(viewer) }, DESIGN_VOTE_PRIZE_LINE);
     };
     const checked = checkPick(content, buildBallot(content, voterId, picks), body);

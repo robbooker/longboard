@@ -80,11 +80,16 @@ const pickLimiter = createWebinarRateLimiter({ windowMs: 60_000, ipLimit: PICKS_
 const entryLimiter = createWebinarRateLimiter({ windowMs: 600_000, ipLimit: ENTRIES_PER_TEN_MINUTES.ip, emailLimit: ENTRIES_PER_TEN_MINUTES.voter });
 const commentLimiter = createWebinarRateLimiter({ windowMs: 600_000, ipLimit: ENTRIES_PER_TEN_MINUTES.ip, emailLimit: ENTRIES_PER_TEN_MINUTES.voter });
 // "How everyone voted" is read from a 60-second copy, and each voter may ask for it 20 times a minute.
+// "Where am I?" for a known voter: 120 a minute each, far more than a page ever asks.
+export const STATE_PER_MINUTE = { ip: 1200, voter: 120 };
+const stateLimiter = createWebinarRateLimiter({ windowMs: 60_000, ipLimit: STATE_PER_MINUTE.ip, emailLimit: STATE_PER_MINUTE.voter, maxKeys: 20_000 });
+// A press of "Watch the video": counted once per voter anyway, so a few tries are plenty.
+const clickLimiter = createWebinarRateLimiter({ windowMs: 600_000, ipLimit: 60, emailLimit: 10 });
 const everyoneLimiter = createWebinarRateLimiter({ windowMs: 60_000, ipLimit: 300, emailLimit: 20, maxKeys: 20_000 });
 
 /** The in-memory limit. False when this address or this voter is going too fast. */
-export function withinDesignVoteLimit(kind: "pick" | "entry" | "comment" | "everyone" | "click", req: NextRequest, voterId: string): boolean {
-  const limiter = { pick: pickLimiter, entry: entryLimiter, comment: commentLimiter, everyone: everyoneLimiter, click: commentLimiter }[kind];
+export function withinDesignVoteLimit(kind: "pick" | "entry" | "comment" | "everyone" | "click" | "state", req: NextRequest, voterId: string): boolean {
+  const limiter = { pick: pickLimiter, entry: entryLimiter, comment: commentLimiter, everyone: everyoneLimiter, click: clickLimiter, state: stateLimiter }[kind];
   return limiter.checkAndConsume(clientIpFromHeaders(req.headers), voterId).ok;
 }
 
