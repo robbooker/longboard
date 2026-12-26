@@ -21,6 +21,7 @@ export function designVoteContentProblems(content: DesignVoteContent): string[] 
     if (!DESIGN_VOTE_ID.test(screen.id)) problems.push(`Screen id "${screen.id}" must be lower-case letters, digits and dashes.`);
     if (screens.has(screen.id)) problems.push(`Screen id "${screen.id}" is used twice.`);
     if (!screen.label.trim()) problems.push(`Screen "${screen.id}" has no label.`);
+    if (![screen.width, screen.height].every((size) => Number.isInteger(size) && size > 0)) problems.push(`Screen "${screen.id}" needs the width and height of its pictures, in pixels.`);
     screens.add(screen.id);
   }
   const entries = new Set<string>();
@@ -117,6 +118,7 @@ function finale(ballot: Ballot, reveal: boolean): FinaleScreen[] | null {
     return {
       id: item.screen.id,
       label: item.screen.label,
+      shape: { width: item.screen.width, height: item.screen.height },
       favourite: item.bracket.champion ? revealed(find(item.bracket.champion)) : null,
       runnersUp: second.map((id) => revealed(find(id))),
       all: item.entries.map((entry) => ({ ...revealed(entry), mark: entry.id === item.bracket.champion ? ("favourite" as const) : second.includes(entry.id) ? ("runner-up" as const) : null })),
@@ -145,6 +147,7 @@ export function publicState(ballot: Ballot, flags: Pick<DesignVoteFlags, "reveal
             screenNumber: ballot.current + 1,
             pick: now.bracket.steps.length + 1,
             picks: now.bracket.total,
+            shape: { width: now.screen.width, height: now.screen.height },
             left: publicEntry(find(now, now.bracket.next[0])),
             right: publicEntry(find(now, now.bracket.next[1])),
           }

@@ -10,9 +10,13 @@ export type PublicEntry = { id: string; image: string };
 export type RevealedEntry = PublicEntry & { style?: string };
 export type GalleryEntry = RevealedEntry & { mark: "favourite" | "runner-up" | null };
 
+/** The size of a screen's pictures, in pixels: the page keeps that shape free before a picture arrives. */
+export type PictureShape = { width: number; height: number };
+
 export type FinaleScreen = {
   id: string;
   label: string;
+  shape: PictureShape;
   /** The design left at the end, when the last pair was a real choice. */
   favourite: RevealedEntry | null;
   /** The designs knocked out last: the final's loser, then the semi-final's. */
@@ -35,7 +39,7 @@ export type DesignVoteState = {
   /** Finished, but every pick was a skip: no names, no totals, only "Pick at least one design to see the results." */
   skippedAll: boolean;
   /** The pair to choose between now; null when done. */
-  turn: { screenId: string; screenLabel: string; screenNumber: number; pick: number; picks: number; left: PublicEntry; right: PublicEntry } | null;
+  turn: { screenId: string; screenLabel: string; screenNumber: number; pick: number; picks: number; shape: PictureShape; left: PublicEntry; right: PublicEntry } | null;
   /** The finished page: null until this voter has finished every screen. */
   finale: FinaleScreen[] | null;
   /** The prize draw: whether this visitor may be shown the form, and whether they are already in. */

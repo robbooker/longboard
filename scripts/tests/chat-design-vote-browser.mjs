@@ -67,7 +67,15 @@ async function visitor(viewport = computer) {
     try { json = JSON.parse(text); } catch {}
     return { status: r.status, type: r.headers.get('content-type'), text, json };
   }, { path, method, body });
-  const press = async (selector) => { const handle = await page.waitForSelector(selector, { visible: true }); await (viewport.hasTouch ? handle.tap() : handle.click()); };
+  // A press goes to where the control is. Two things on the page arrive after it is first drawn:
+  // the pictures, whose places are kept for them (step 17 checks nothing moves), and on the
+  // finished page "How everyone voted", which pushes what is under it down when it arrives. So a
+  // press waits for that section to have arrived before it looks for the control.
+  const press = async (selector) => {
+    await page.waitForFunction(() => !document.querySelector('[data-everyone="loading"]'));
+    const handle = await page.waitForSelector(selector, { visible: true });
+    await (viewport.hasTouch ? handle.tap() : handle.click());
+  };
   const progress = () => page.$eval('[data-progress]', (e) => e.textContent.trim());
   const waitProgress = (text) => page.waitForFunction((text) => document.querySelector('[data-progress]')?.textContent.trim() === text, {}, text);
   const pair = () => page.$$eval('[data-entry-id]', (cards) => cards.map((card) => card.dataset.entryId));
@@ -586,6 +594,47 @@ try {
   assert.ok(!EMAIL.test(await alice.page.evaluate(() => document.body.innerText)), 'and no email address is shown');
   await shot(alice.page, '15-admin-draw-waits');
   assert.equal((await bob.api('/api/chat/design-vote/draw', 'POST', { redraw: true, reason: 'x y z' })).status, 404);
+
+  // 17. Nothing moves while the pictures arrive. A picture's place is kept for it before it loads, so a
+  // button is where it will stay from the moment it can be pressed: a tap aimed at it cannot land
+  // on something else because a picture came in late. Checked with the pictures held back, on a
+  // computer and on a phone, on a wide screen and on the tall one, and on the finished page.
+  for (const [name, viewport] of [['computer', computer], ['phone', phone]]) {
+    const slow = await visitor(viewport);
+    const held = [];
+    await slow.page.setRequestInterception(true);
+    slow.page.on('request', (request) => (/\/design-vote\/[a-z0-9]+\.jpg$/.test(new URL(request.url()).pathname) ? held.push(request) : void request.continue()));
+    const release = async () => { for (const request of held.splice(0)) await request.continue(); await slow.page.waitForFunction(() => [...document.images].every((img) => img.complete && img.naturalWidth > 0)); };
+    const places = (selector) => slow.page.$$eval(selector, (found) => found.map((e) => { const box = e.getBoundingClientRect(); return [Math.round(box.left + window.scrollX), Math.round(box.top + window.scrollY), Math.round(box.width), Math.round(box.height)]; }));
+    const CONTROLS = '[data-pick], [data-enlarge], [data-skip], [data-draw-open], [data-draw-form] input, [data-draw-form] button, [data-entry-id] img';
+    const steady = async (selector, needs, what) => {
+      for (const need of needs) await slow.page.waitForSelector(need);
+      assert.ok(await slow.page.$$eval('img', (imgs) => imgs.length > 0 && imgs.every((img) => !img.complete || img.naturalWidth === 0)), `${what}: the pictures are still held back`);
+      const before = await places(selector);
+      assert.ok(before.every(([, , width, height]) => width > 0 && height > 0), `${what}: everything has its size before the pictures arrive`);
+      await release();
+      assert.deepEqual(await places(selector), before, `${what}, ${name}: nothing moved when the pictures arrived`);
+    };
+    await slow.open();
+    await slow.page.waitForSelector('[data-design-vote="voting"]');
+    await steady(CONTROLS, ['[data-pick]', '[data-skip]'], 'the first pair');
+    // The next pair, after a pick on the page: its pictures are held back too.
+    await slow.press('[data-entry-id] [data-pick]');
+    await slow.waitProgress('Screen 1 of 3, pick 2 of 9');
+    await steady(CONTROLS, ['[data-pick]', '[data-skip]'], 'the next pair');
+    // The tall screen, with the draw form open under it.
+    await slow.pickByApi(PER * 2 - 1);
+    await slow.page.reload();
+    await slow.waitProgress('Screen 3 of 3, pick 1 of 9');
+    await slow.press('[data-draw-open]');
+    await steady(CONTROLS, ['[data-pick]', '[data-draw-form] button'], 'the tall pair and the draw form');
+    // The finished page: favourites and runners-up above the question and the draw form.
+    await slow.pickByApi();
+    await slow.page.reload();
+    await slow.page.waitForSelector('[data-design-vote="done"] [data-everyone]:not([data-everyone="loading"])');
+    await steady('[data-finale-screen] img, [data-draw-form] input, [data-draw-form] button, [data-design-vote="done"] textarea', ['[data-finale-screen] img', '[data-comment-form] textarea', '[data-draw-form] button'], 'the finished page');
+    await slow.context.close();
+  }
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('PASS chat-design-vote');

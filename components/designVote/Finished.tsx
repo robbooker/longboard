@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import type { DesignVoteState, RevealedEntry } from "@/lib/designVote/types";
 import CommentForm from "./CommentForm";
 import DrawForm from "./DrawForm";
@@ -32,12 +32,12 @@ export default function Finished({ state, entered, onEntered }: { state: DesignV
       <p className={styles.lede}>Here are the looks you liked best. Tap any picture to see it large.</p>
       <ul className={styles.favourites}>
         {finale.map((screen) => (
-          <li key={screen.id} data-favourite={screen.favourite?.id ?? ""} data-finale-screen={screen.id}>
+          <li key={screen.id} data-favourite={screen.favourite?.id ?? ""} data-finale-screen={screen.id} style={{ "--dv-w": screen.shape.width, "--dv-h": screen.shape.height } as CSSProperties}>
             <h2>{screen.label}</h2>
             {screen.favourite ? (
               <button type="button" className={styles.picture} onClick={() => setZoom({ items: [item(screen.favourite as RevealedEntry, "your favourite"), ...screen.runnersUp.map((entry) => item(entry, "your runner-up"))], index: 0 })}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- a fixed picture from public/design-vote */}
-                <img src={screen.favourite.image} alt={`Your favourite for ${screen.label}`} />
+                <img src={screen.favourite.image} alt={`Your favourite for ${screen.label}`} width={screen.shape.width} height={screen.shape.height} />
               </button>
             ) : (
               <p className={styles.lede}>No favourite picked.</p>
@@ -54,7 +54,7 @@ export default function Finished({ state, entered, onEntered }: { state: DesignV
                   {screen.runnersUp.map((entry, index) => (
                     <button key={entry.id} type="button" className={styles.thumb} data-runner-up={entry.id} onClick={() => setZoom({ items: screen.runnersUp.map((runner) => item(runner, "your runner-up")), index })}>
                       {/* eslint-disable-next-line @next/next/no-img-element -- a fixed picture from public/design-vote */}
-                      <img src={entry.image} alt={entry.style ? `Runner-up: ${entry.style}` : "Runner-up"} />
+                      <img src={entry.image} alt={entry.style ? `Runner-up: ${entry.style}` : "Runner-up"} width={screen.shape.width} height={screen.shape.height} />
                       {entry.style && <span>{entry.style}</span>}
                     </button>
                   ))}
