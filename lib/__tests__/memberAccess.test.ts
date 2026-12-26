@@ -22,6 +22,7 @@ import { allowedChatRooms, canAccessChatRoom, canWriteChatRoom, type ChatEntitle
 import { requireChatUser } from "@/lib/chatAuth";
 import { accessHasEntitlement, hasEntitlement, memberEntitlements, memberKeys, normalizeEmail } from "@/lib/memberAccess";
 import { GET as gainersTable } from "@/app/api/chat/gainers/table/route";
+import { resetGainersTableShare } from "@/lib/chatGainersTableShared";
 import { GET as newsFeed } from "@/app/api/chat/news/feed/route";
 import { NextRequest } from "next/server";
 
@@ -30,6 +31,7 @@ const lb = "00000000-0000-4000-8000-000000000001";
 const ok = (data: unknown) => Promise.resolve({ data, error: null });
 beforeEach(() => {
   vi.clearAllMocks();
+  resetGainersTableShare();
   m.claims.mockResolvedValue({ data: null, error: { message: "signed out" } });
   m.cookie.mockReturnValue({ value: "c".repeat(43) });
   m.contexts = {

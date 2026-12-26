@@ -63,6 +63,7 @@ import LabChartPage from "@/app/lab/chart/page";
 import LabChart2Page from "@/app/lab/chart2/page";
 import { setRvolSharedCacheForTests, writeShared } from "@/lib/scanners/rvolSharedCache";
 import { sharedMemberAnswer } from "@/lib/memberRouteCache";
+import { resetGhostPivotShare } from "@/lib/charts/ghostPivot";
 import { GET as newsGET } from "@/app/api/command/news/route";
 import { GET as tickerGET } from "@/app/api/command/ticker/route";
 import { GET as askEdgarGET } from "@/app/api/command2/askedgar-summary/route";
@@ -165,6 +166,7 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://db.test");
   sets.length = 0;
   store.clear();
+  resetGhostPivotShare();
   failWrites = false;
   dropWrites = false;
   failNextReads = 0;
@@ -251,6 +253,48 @@ describe("the data routes behind the members-only pages accept any signed-in mem
       });
     }
   }
+});
+
+describe("the chart's pivot is read once for the timeframes of one refresh, and only for members", () => {
+  const chartBars = (res: string) => chartBarsGET(get(`/api/command2/chart-bars?ticker=ABCD&res=${res}&date=2026-10-16`));
+  // The pivot's own Polygon read is the only daily-bar request these timeframes make.
+  const dailyReads = () => fetchMock.mock.calls.filter(([url]) => String(url).includes("/range/1/day/")).length;
+
+  it("three timeframes asked together make one pivot read, and a later one reuses it", async () => {
+    m.getCurrentUser.mockResolvedValue(MEMBER);
+    const answers = await Promise.all(["1m", "5m", "1h"].map(chartBars));
+    expect(answers.map((res) => res.status)).toEqual([200, 200, 200]);
+    expect(dailyReads()).toBe(1);
+    const bodies = await Promise.all(answers.map((res) => res.json()));
+    expect(bodies.every((body) => "ghostPivot" in body && JSON.stringify(body.ghostPivot) === JSON.stringify(bodies[0].ghostPivot))).toBe(true);
+    expect((await chartBars("4h")).status).toBe(200);
+    expect(dailyReads()).toBe(1);
+  });
+
+  it("the member check runs on every request, and someone refused gets nothing from the shared pivot", async () => {
+    m.getCurrentUser.mockResolvedValue(MEMBER);
+    expect((await chartBars("5m")).status).toBe(200);
+    expect(m.getCurrentUser).toHaveBeenCalledTimes(1);
+    expect((await chartBars("5m")).status).toBe(200);
+    expect(m.getCurrentUser).toHaveBeenCalledTimes(2);
+
+    m.getCurrentUser.mockResolvedValue(SIGNED_OUT);
+    const before = outsideCalls();
+    const refused = await chartBars("5m");
+    expect(refused.status).toBe(401);
+    expect(await refused.json()).toEqual({ error: "unauthenticated" });
+    expect(m.getCurrentUser).toHaveBeenCalledTimes(3);
+    expect(outsideCalls()).toBe(before);
+  });
+
+  it("a failed pivot read is not kept: the next request reads again", async () => {
+    m.getCurrentUser.mockResolvedValue(MEMBER);
+    fetchMock.mockImplementation(async (url: unknown) => (String(url).includes("/range/1/day/") ? new Response("no", { status: 500 }) : new Response("{}", { status: 200 })));
+    expect((await chartBars("5m")).status).toBe(500);
+    fetchMock.mockImplementation(async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+    expect((await chartBars("5m")).status).toBe(200);
+    expect(dailyReads()).toBe(2);
+  });
 });
 
 describe("the member check itself", () => {

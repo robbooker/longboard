@@ -1,5 +1,6 @@
 import { fetchDailyBarsEndingOn } from "@/lib/polygon/bars";
 import type { Bar } from "@/lib/polygon/types";
+import { createShortLivedShare } from "@/lib/shortLivedShare";
 
 const ET_DATE_FMT = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/New_York",
@@ -89,4 +90,30 @@ export function computeGhostPivotFromDailyBars(bars: Bar[], throughEtDate: strin
 export async function fetchGhostPivot(ticker: string, throughEtDate: string): Promise<GhostPivot | null> {
   const dailyBars = await fetchDailyBarsEndingOn(ticker, throughEtDate);
   return computeGhostPivotFromDailyBars(dailyBars, throughEtDate);
+}
+
+/**
+ * How long one ticker and day's pivot is shared on this server: 50 seconds. A chart page asks for
+ * the same pivot once per timeframe (three at a time on /charts) and again every 60 seconds; under
+ * 60 so each of those refreshes still gets a newly read pivot, as it did before, while the
+ * timeframes of one refresh (and other members looking at the same stock) share one read.
+ */
+export const GHOST_PIVOT_SHARE_MS = 50_000;
+/** The most ticker-and-day pivots kept at once. */
+export const GHOST_PIVOT_SHARE_MAX = 500;
+
+const pivotShare = createShortLivedShare<GhostPivot | null>({ ttlMs: GHOST_PIVOT_SHARE_MS, maxEntries: GHOST_PIVOT_SHARE_MAX });
+
+/**
+ * fetchGhostPivot, shared: the same value, read from Polygon once per ticker and day for callers
+ * that ask together or within GHOST_PIVOT_SHARE_MS. A failed read is not kept. The pivot is market
+ * data, the same for every member; the caller checks who may ask.
+ */
+export function fetchGhostPivotShared(ticker: string, throughEtDate: string): Promise<GhostPivot | null> {
+  return pivotShare.get(`${ticker}:${throughEtDate}`, () => fetchGhostPivot(ticker, throughEtDate));
+}
+
+/** Forgets every shared pivot (for tests). */
+export function resetGhostPivotShare() {
+  pivotShare.clear();
 }

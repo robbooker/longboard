@@ -1,12 +1,8 @@
 import { canAccessChatRoom } from "@/lib/chatAccess";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
-import { easternDay, gainersRowLeftOff, isUsCountry, tableRow, type GainersTableDbRow } from "@/lib/chatGainersFacts";
-import { gainersNexus, type GainersNexus } from "@/lib/chatGainersNexus";
-import { gainersSnapshots, type GainersSnapshot } from "@/lib/marketQuotes";
-import { gainersShares } from "@/lib/marketShares";
-import { borrowForDay } from "@/lib/chatGainersBorrowDb";
-import { ibForTickers } from "@/lib/chatGainersIbDb";
+import { easternDay } from "@/lib/chatGainersFacts";
+import { sharedGainersTable } from "@/lib/chatGainersTableShared";
 import { NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,6 +27,8 @@ const json = (body: unknown, status = 200) =>
  * day, and nothing at all without SHORT_CHECK_API_KEY or when Short Check is slow or down).
  * #466: and its float from the DilutionTracker page (saved with the company facts, so it comes in the
  * same database read: no call per row), or floatShares null when not known.
+ * The answer is the same for every member who may see it, so it is built once and shared for 5
+ * seconds (lib/chatGainersTableShared.ts). The two checks below run on every request, before it.
  */
 export async function GET(request: NextRequest) {
   const auth = await requireChatUser(request);
@@ -38,31 +36,8 @@ export async function GET(request: NextRequest) {
   if (!canAccessChatRoom(auth.access, "gainers")) return json({ error: "room_access_required" }, 403);
   const db = createChatAdminClient();
   if (!db) return json({ error: "table_unavailable" }, 503);
-  const day = easternDay();
   try {
-    const { data, error } = await db.rpc("chat_gainers_table", { p_day: day });
-    if (error) return json({ error: "table_unavailable" }, 503);
-    const dbRows = (data ?? []) as GainersTableDbRow[];
-    const tickers = dbRows.map((row) => row.ticker);
-    const usTickers = dbRows.filter((row) => row.country && isUsCountry(row.country)).map((row) => row.ticker);
-    const [snapshots, borrows, ibs, shares, nexus] = dbRows.length
-      ? await Promise.all([
-          // The table without prices beats no table.
-          gainersSnapshots(tickers).catch(() => new Map<string, GainersSnapshot>()),
-          borrowForDay(db, day),
-          ibForTickers(db, tickers),
-          gainersShares(tickers).catch(() => new Map<string, number | null>()),
-          gainersNexus(usTickers).catch(() => new Map<string, GainersNexus>()),
-        ])
-      : [new Map<string, GainersSnapshot>(), null, null, new Map<string, number | null>(), new Map<string, GainersNexus>()];
-    const rows = dbRows.filter((row) => !gainersRowLeftOff(row, snapshots.get(row.ticker)?.prevClose)).map(tableRow);
-    return json({
-      day,
-      rows: rows.map((row) => ({ ...row, quote: snapshots.get(row.sym)?.quote ?? null, borrow: borrows?.get(row.sym) ?? null,
-        ib: ibs?.get(row.sym) ?? null, sharesOutstanding: shares.get(row.sym) ?? null,
-        nexus: nexus.get(row.sym) ?? null,
-      })),
-    });
+    return json(await sharedGainersTable(db, easternDay()));
   } catch {
     return json({ error: "table_unavailable" }, 503);
   }
