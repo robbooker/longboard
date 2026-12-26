@@ -3,7 +3,6 @@ import { gainersAuthorized } from "@/lib/chatGainers";
 import { parseGainersBorrow } from "@/lib/chatGainersBorrow";
 import { parseGainersIb } from "@/lib/chatGainersIb";
 import { dropServerNewsCopies, gainersLookupLists, saveGainersBorrow, saveGainersFacts, saveGainersIb } from "@/lib/chatGainersLookup";
-import { serverNewsEnv } from "@/lib/gainersLookupServerNews";
 import { parseGainersNews } from "@/lib/chatGainersNews";
 import { postGainersAlertNews } from "@/lib/chatGainersAlertNews";
 import { publishRoomEventAfterResponse } from "@/lib/chatRealtimePublish";
@@ -125,9 +124,9 @@ export async function POST(request: NextRequest) {
       p_items: news.items,
     });
     if (error) return json({ error: "lookup_unavailable" }, 503);
-    // While the server job saves press releases too (GAINERS_NEWS_ON_SERVER=1): its copy of a release
-    // this read brought with a link of its own goes, so a headline never shows twice.
-    if (serverNewsEnv().mode === "on") await dropServerNewsCopies(db, news.ticker);
+    // The server job's copy of a release this read brought with a link of its own goes, so a release is
+    // never two rows. Whatever GAINERS_NEWS_ON_SERVER says now: its rows outlive the switch.
+    await dropServerNewsCopies(db, news.ticker);
     // #436: the newest release under the stock's first alert today (once; the database decides and
     // guards). A failure here never fails the saved read.
     const headline = await postGainersAlertNews(db, day, news.ticker);

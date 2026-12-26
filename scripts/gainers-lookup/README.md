@@ -124,11 +124,18 @@ instead of it.
 - **This program's read is never stopped.** The server never marks a ticker read for the day, so `news`
   in `GET /api/chat/gainers/facts` lists it until this program's own read is saved. An empty server
   answer writes nothing.
-- **No headline twice.** Server rows have keys starting `srv:`. A release this program already saved
-  is not added again (a linkless copy takes the server's link); when this program later saves a release
-  with its own link, the server's copy is removed.
-- **How often:** each ticker in today's table when it shows up; with nothing from the last 24 hours it
-  is asked again after 2, 5, 10, 20 and 30 minutes (6 asks at most a day).
+- **One row per release.** The server never changes a row this program saved. Its own rows have keys
+  starting `srv:` (a press release) or `srvn:` (a news story from the fallback). A release this program
+  already saved is not added again; when this program later saves a release with its own link, the
+  server's copy is removed (after every read here, whatever the switch says).
+- **Headlines:** only a press release is ever put under an alert, never a `srvn:` story.
+- **How often:** each ticker in today's table when it shows up, then again after 2, 5, 10, 20 and 30
+  minutes (6 answered asks at most a day) until a press release published since 4 AM New York time
+  today has been seen. An ask the source did not answer is not counted and is tried again after the
+  same wait; after 2 failures a run asks nothing more.
+- **Never in the way:** it runs last in a run, after IB and the borrow checks, for 10 seconds at most.
+- **Shadow then on:** what shadow mode noted is not counted once the switch is `1`; every ticker is
+  asked afresh and saved.
 - **Before turning it on (either value):** apply `20270208120000_chat_gainers_news_server.sql` (production
   and the preview database). Without it the job says it can't write its list and asks nothing.
 - Tests: `npx vitest run lib/__tests__/gainersLookupServerNews.test.ts` and

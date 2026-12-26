@@ -117,12 +117,20 @@ export async function saveGainersNewsServer(db: SupabaseClient, ticker: string, 
 
 /**
  * After the desktop saved its DilutionTracker read: removes the server's copy of any release the
- * desktop saved with a link of its own, so a headline never shows twice. Never throws.
+ * desktop saved with a link of its own, so a release is never two rows. Run after every desktop read,
+ * whatever GAINERS_NEWS_ON_SERVER says now (rows saved while it was on are still there after it is
+ * turned off); with no server rows it changes nothing. Never throws. "none": the function isn't there
+ * yet (the migration isn't applied, so there are no server rows); "failed" is logged.
  */
-export async function dropServerNewsCopies(db: SupabaseClient, ticker: string): Promise<void> {
+export async function dropServerNewsCopies(db: SupabaseClient, ticker: string, say: (line: string) => void = (line) => console.warn(line)): Promise<number | "none" | "failed"> {
   try {
-    await db.rpc("chat_gainers_news_drop_server_copies", { p_ticker: ticker });
+    const { data, error } = await db.rpc("chat_gainers_news_drop_server_copies", { p_ticker: ticker });
+    if (!error) return typeof data === "number" ? data : 0;
+    const code = (error as { code?: unknown }).code;
+    if (code === "PGRST202" || code === "42883") return "none";
   } catch {
-    // The migration isn't applied yet: there are no server copies to drop.
+    // Logged below.
   }
+  say(`gainers-lookup: ${ticker} news: the clean-up of the server's copies failed; a release may be listed twice until the next read`);
+  return "failed";
 }

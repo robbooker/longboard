@@ -4,8 +4,10 @@ import { dropServerNewsCopies, saveGainersNewsServer } from "../chatGainersLooku
 import type { GainersNewsItemInput } from "../chatGainersNews";
 import { runGainersLookup } from "../gainersLookupServer";
 import type { LookupState, LookupStore, LookupWork } from "../gainersLookupStore";
-import { FALLBACK_MAX_ITEMS, NEWS_RETRY_MS, NEWS_TRIES, fmpNewsItem, readServerNews, serverNewsEnv, serverNewsItems, serverNewsKey, shadowLine } from "../gainersLookupServerNews";
+import { FALLBACK_MAX_ITEMS, NEWS_CAP_MS, NEWS_FAILS_PER_RUN, NEWS_RETRY_MS, NEWS_TRIES, dayStart, fmpNewsItem, isPressRelease, readServerNews, serverNewsEnv, serverNewsItems, serverNewsKey, shadowLine } from "../gainersLookupServerNews";
 import { rowNewsItems } from "../chatGainersRowNews";
+import { mergeNewsFeed } from "../chatNews";
+import { gainerHeadlines } from "../producerFeed";
 
 // Gainers press releases from the server job. A fake database, a fake clock and a fake news source:
 // no network, no real key.
@@ -103,6 +105,16 @@ describe("what one read saves", () => {
     const echo = story("2026-11-02 09:00:30", "Rubi Inc. Announces Financing");
     expect(serverNewsItems("RUBI", [old], [echo], OPEN).map((i) => i.source)).toEqual(["GlobeNewswire"]);
   });
+  it("keys a press release srv: and a news story srvn:, and a wire's own release in the stock news is a press release", () => {
+    const items = serverNewsItems("RUBI", [lastWeek], [story("2026-11-06 08:24:13", "Why Rubi Is Up"), article("RUBI", "2026-11-06 09:45:00", "Rubi Inc. Announces a Moratorium")], OPEN);
+    expect(items.map((i) => [i.title, i.key.split(":")[0], isPressRelease(i)])).toEqual([
+      ["Rubi Inc. Announces a Moratorium", "srv", true],
+      ["Why Rubi Is Up", "srvn", false],
+      ["Rubi Inc. Reports Results", "srv", true],
+    ]);
+    expect(serverNewsKey("https://x.test/a", "story")).toMatch(/^srvn:[0-9a-f]{32}$/);
+    expect(serverNewsKey("https://x.test/a")).toMatch(/^srv:[0-9a-f]{32}$/);
+  });
   it("shows once in the row's panel beside a desktop copy of the same release", () => {
     const [server] = serverNewsItems("RUBI", [today], [], OPEN);
     const rows = [
@@ -156,7 +168,7 @@ describe("reading the source", () => {
 });
 
 function fakeStore() {
-  const state: LookupState = { lastRunAt: OPEN - 60_000, dtPausedUntil: null, ibMd5: null, ibFileTime: null, ibCheckedAt: OPEN, ibOkAt: OPEN, borrowServerDay: null, borrowDesktopDay: DAY };
+  const state: LookupState = { lastRunAt: OPEN - 60_000, dtPausedUntil: null, ibMd5: null, ibFileTime: null, ibCheckedAt: null, ibOkAt: OPEN, borrowServerDay: null, borrowDesktopDay: DAY };
   const rows = new Map<string, LookupWork>();
   let holder: string | null = null;
   const flags = { failWrites: false };
@@ -196,6 +208,7 @@ function world(tickers: string[], env: Record<string, string | undefined>) {
   const lists: GainersLookupLists = { needs: [], borrow: [], tickers, news: tickers.map((ticker) => ({ ticker })), borrowLimitReached: false };
   const source: Record<string, { releases?: unknown; stories?: unknown }> = {};
   const calls: string[] = [];
+  const ftp = { ms: 0 };
   const fetch = (async (input: RequestInfo | URL) => {
     const url = new URL(String(input));
     calls.push(`${url.host}${url.pathname}?${url.searchParams.get("symbols") ?? ""}`);
@@ -216,7 +229,11 @@ function world(tickers: string[], env: Record<string, string | undefined>) {
       saveBorrow: async () => true,
       saveIb: async () => 0,
       ibFor: async () => new Map(),
-      ftpGet: async () => Buffer.from(""),
+      ftpGet: async (name) => {
+        calls.push(`ib/${name}`);
+        clock.now += ftp.ms;
+        return Buffer.from("");
+      },
       saveNews: async (ticker, items) => (saved.push({ ticker, items }), items.length),
       postHeadline: async (_day, ticker) => void headlines.push(ticker),
       fetch,
@@ -226,7 +243,7 @@ function world(tickers: string[], env: Record<string, string | undefined>) {
       env,
     });
   const news = () => calls.filter((call) => call.startsWith("financialmodelingprep.com"));
-  return { clock, store, lists, source, calls, saved, headlines, lines, run, news };
+  return { clock, store, lists, source, calls, saved, headlines, lines, run, news, ftp };
 }
 
 describe("the news part of a run: off", () => {
@@ -274,7 +291,7 @@ describe("the news part of a run: shadow", () => {
   });
   it("marks a fallback story in its line", () => {
     const item = { key: "srv:0", published_at: "2026-11-06T14:00:00.000Z", source: "Benzinga", title: "Why", url: "https://b.test/a" };
-    expect(shadowLine("CSBR", item, OPEN, 2, true)).toBe('news shadow CSBR: would save "Why" published 2026-11-06T14:00:00.000Z fetched 2026-11-06T15:00:00.000Z (3600 s after; ask 2; from the fallback)');
+    expect(shadowLine("CSBR", item, OPEN, 2, true)).toBe('news shadow CSBR: would save "Why" published 2026-11-06T14:00:00.000Z fetched 2026-11-06T15:00:00.000Z (3600 s after; ask 2; a news story, not a press release)');
   });
 });
 
@@ -349,7 +366,8 @@ describe("the news part of a run: on", () => {
     flaky.source.BBB = { releases: [article("BBB", "2026-11-06 09:00:00", "BBB News")] };
     await flaky.run();
     expect(flaky.saved.map((s) => s.ticker)).toEqual(["BBB"]);
-    expect(flaky.store.rows.get("news|AAA")).toMatchObject({ done: false, tries: 1 });
+    // The failed ask isn't counted; it is tried again after the usual wait.
+    expect(flaky.store.rows.get("news|AAA")).toMatchObject({ done: false, tries: 0, nextTryAt: OPEN + NEWS_RETRY_MS[0] });
   });
   it("leaves tickers the source can't take, and a failed save isn't done", async () => {
     const w = world(["BRK B", "FRGT"], on);
@@ -400,7 +418,210 @@ describe("saving the server's releases", () => {
     const rpc = vi.fn(async () => {
       throw new Error("down");
     });
-    await expect(dropServerNewsCopies({ rpc } as never, "FRGT")).resolves.toBeUndefined();
+    await expect(dropServerNewsCopies({ rpc } as never, "FRGT", () => {})).resolves.toBe("failed");
     expect(rpc).toHaveBeenCalledWith("chat_gainers_news_drop_server_copies", { p_ticker: "FRGT" });
+  });
+});
+
+describe("review fixes", () => {
+  const on = { ...BASE, GAINERS_NEWS_ON_SERVER: "1" };
+  const benzinga = (ticker: string, time: string, title: string) => article(ticker, time, title, { publisher: "Benzinga", site: "benzinga.com", url: `https://www.benzinga.com/${encodeURIComponent(title)}` });
+
+  it("C: a save that came only from the stock-news fallback never asks for a headline", async () => {
+    const w = world(["CSBR"], on);
+    w.source.CSBR = { releases: [], stories: [benzinga("CSBR", "2026-11-06 08:24:13", "Why CSBR Is Up")] };
+    await w.run();
+    expect(w.saved.map((s) => s.items.map((i) => i.key.split(":")[0]))).toEqual([["srvn"]]);
+    expect(w.headlines).toEqual([]);
+    // And a story never ends the day's asks: the press release is still looked for.
+    expect(w.store.rows.get("news|CSBR")).toMatchObject({ done: false, tries: 1 });
+    // The wire's own release, found in the stock news, is a press release: it may be the headline.
+    const wire = world(["CSBR"], on);
+    wire.source.CSBR = { releases: [], stories: [article("CSBR", "2026-11-06 07:00:00", "CSBR Announces a Licensing Deal")] };
+    await wire.run();
+    expect(wire.headlines).toEqual(["CSBR"]);
+    expect(wire.store.rows.get("news|CSBR")).toMatchObject({ done: true });
+  });
+
+  it("D: news runs after Interactive Brokers and the borrow checks, and only in what is left of the run", async () => {
+    const w = world(["FRGT"], on);
+    w.source.FRGT = { releases: [article("FRGT", "2026-11-06 09:00:00", "A release")] };
+    await w.run();
+    const ib = w.calls.findIndex((call) => call.startsWith("ib/"));
+    const news = w.calls.findIndex((call) => call.startsWith("financialmodelingprep.com"));
+    expect(ib).toBeGreaterThanOrEqual(0);
+    expect(news).toBeGreaterThan(ib);
+    // A run whose other parts used up its time asks for no news at all.
+    const late = world(["FRGT"], on);
+    late.ftp.ms = 50_000;
+    const result = await late.run();
+    expect(late.news()).toEqual([]);
+    expect(result.news).toBeUndefined();
+  });
+
+  it("D: never longer than its cap, however many tickers are waiting", async () => {
+    const tickers = Array.from({ length: 80 }, (_, i) => `T${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + Math.floor(i / 26))}`);
+    const w = world(tickers, on);
+    await w.run();
+    const first = OPEN; // the fake IB answers at once here
+    const asked = w.news().filter((call) => call.includes("press-releases")).length;
+    expect(asked).toBeGreaterThan(5);
+    expect(asked).toBeLessThan(tickers.length);
+    // Each empty ticker is two requests of 0.2 s and a 0.3 s gap: the last one starts inside the cap.
+    expect(w.clock.now - first).toBeLessThan(NEWS_CAP_MS + 1_000);
+    // The rest are picked up by the next runs.
+    w.clock.now += 60_000;
+    await w.run();
+    expect(w.news().filter((call) => call.includes("press-releases")).length).toBeGreaterThan(asked);
+  });
+
+  it("E: an outage doesn't spend the day's asks, and a run stops after a few failures", async () => {
+    const w = world(["AAA", "BBB", "CCC", "DDD"], on);
+    for (const t of ["AAA", "BBB", "CCC", "DDD"]) w.source[t] = { releases: 500 };
+    await w.run();
+    expect(w.news()).toHaveLength(NEWS_FAILS_PER_RUN); // not all four
+    // Two hours of failing, every few minutes.
+    for (let i = 0; i < 40; i++) {
+      w.clock.now += 3 * 60_000;
+      await w.run();
+    }
+    // No ask was counted for anyone (the run stops at its failure cap, so the later tickers weren't even tried).
+    for (const t of ["AAA", "BBB", "CCC", "DDD"]) expect(w.store.rows.get(`news|${t}`)?.tries ?? 0).toBe(0);
+    expect(w.store.rows.get("news|AAA")).toMatchObject({ tries: 0, done: false });
+    expect(w.saved).toEqual([]);
+    // The source is back: every ticker still has all its asks.
+    for (const t of ["AAA", "BBB", "CCC", "DDD"]) w.source[t] = { releases: [] };
+    const before = w.news().length;
+    for (let i = 0; i < 40; i++) {
+      w.clock.now += 31 * 60_000;
+      if (w.clock.now > Date.parse("2026-11-06T23:30:00Z")) break;
+      await w.run();
+    }
+    for (const t of ["AAA", "BBB", "CCC", "DDD"]) expect(w.store.rows.get(`news|${t}`)?.tries).toBeGreaterThanOrEqual(3);
+    expect(w.news().length).toBeGreaterThan(before);
+  });
+
+  it("E: a failed ask waits the usual time, it isn't hammered every minute", async () => {
+    const w = world(["AAA"], on);
+    w.source.AAA = { releases: 500 };
+    await w.run();
+    w.clock.now = OPEN + 60_000;
+    await w.run();
+    expect(w.news()).toHaveLength(1);
+    w.clock.now = OPEN + NEWS_RETRY_MS[0] + 1_000;
+    await w.run();
+    expect(w.news()).toHaveLength(2);
+  });
+
+  it("F: yesterday afternoon's release doesn't end the asks; one from today (since 4 AM New York) does", async () => {
+    expect(new Date(dayStart(DAY)).toISOString()).toBe("2026-11-06T09:00:00.000Z"); // 4 AM in New York, standard time
+    expect(new Date(dayStart("2026-07-06")).toISOString()).toBe("2026-07-06T08:00:00.000Z"); // summer
+    const w = world(["HTCR", "EARL", "PREM"], on);
+    w.source.HTCR = { releases: [article("HTCR", "2026-11-05 16:05:00", "HTCR Enters an Agreement")] }; // 18 hours ago
+    w.source.EARL = { releases: [article("EARL", "2026-11-06 03:59:00", "EARL Before the Day Starts")] };
+    w.source.PREM = { releases: [article("PREM", "2026-11-06 04:00:00", "PREM At the Start of the Day")] };
+    await w.run();
+    expect(w.saved.map((s) => s.ticker)).toEqual(["HTCR", "EARL", "PREM"]); // all saved for the panel
+    expect(w.store.rows.get("news|HTCR")).toMatchObject({ done: false, tries: 1 });
+    expect(w.store.rows.get("news|EARL")).toMatchObject({ done: false, tries: 1 });
+    expect(w.store.rows.get("news|PREM")).toMatchObject({ done: true, tries: 1 });
+    // HTCR stays on the bounded schedule: 6 asks, no more.
+    for (let i = 0; i < 12; i++) {
+      w.clock.now += 31 * 60_000;
+      await w.run();
+    }
+    expect(w.news().filter((call) => call === "financialmodelingprep.com/stable/news/press-releases?HTCR")).toHaveLength(NEWS_TRIES);
+  });
+
+  it("F: what shadow mode noted never counts as saved once the switch is 1", async () => {
+    const w = world(["FRGT", "QUIET"], { ...BASE, GAINERS_NEWS_ON_SERVER: "shadow" });
+    w.source.FRGT = { releases: [article("FRGT", "2026-11-06 09:00:00", "Freight Co Launches a Thing")] };
+    // Shadow: FRGT is "done", QUIET used all its asks. Nothing saved.
+    for (let i = 0; i < 8; i++) {
+      await w.run();
+      w.clock.now += 31 * 60_000;
+    }
+    expect(w.store.rows.get("news|FRGT")).toMatchObject({ done: true, result: { mode: "shadow" } });
+    expect(w.store.rows.get("news|QUIET")).toMatchObject({ tries: NEWS_TRIES });
+    expect(w.saved).toEqual([]);
+    // Switched to 1 mid-day: both are asked afresh, and FRGT is saved.
+    const before = w.news().length;
+    const live = { ...w, env: on };
+    await runGainersLookup({
+      store: w.store,
+      lists: async () => w.lists,
+      saveFacts: async () => true,
+      saveBorrow: async () => true,
+      saveIb: async () => 0,
+      ibFor: async () => new Map(),
+      ftpGet: async () => Buffer.from(""),
+      saveNews: async (ticker, items) => (w.saved.push({ ticker, items }), items.length),
+      postHeadline: async (_day, ticker) => void w.headlines.push(ticker),
+      fetch: (async (input: RequestInfo | URL) => {
+        const url = new URL(String(input));
+        w.calls.push(`${url.host}${url.pathname}?${url.searchParams.get("symbols")}`);
+        const mine = w.source[url.searchParams.get("symbols") as string] ?? {};
+        return new Response(JSON.stringify((url.pathname.endsWith("/press-releases") ? mine.releases : mine.stories) ?? []), { status: 200 });
+      }) as typeof globalThis.fetch,
+      now: () => w.clock.now,
+      sleep: async () => {},
+      say: (line) => w.lines.push(line),
+      env: live.env,
+    });
+    expect(w.news().length).toBeGreaterThan(before);
+    expect(w.saved.map((s) => s.ticker)).toEqual(["FRGT"]);
+    expect(w.store.rows.get("news|FRGT")).toMatchObject({ done: true, tries: 1, result: { mode: "on" } });
+    expect(w.store.rows.get("news|QUIET")).toMatchObject({ done: false, tries: 1, result: { mode: "on" } });
+  });
+
+  it("F: when on, a ticker is never done without its save", async () => {
+    const w = world(["FRGT"], on);
+    w.source.FRGT = { releases: [article("FRGT", "2026-11-06 09:00:00", "A release")] };
+    await runGainersLookup({
+      store: w.store,
+      lists: async () => w.lists,
+      saveFacts: async () => true,
+      saveBorrow: async () => true,
+      saveIb: async () => 0,
+      ibFor: async () => new Map(),
+      ftpGet: async () => Buffer.from(""),
+      saveNews: async () => null,
+      fetch: (async () => new Response(JSON.stringify(w.source.FRGT.releases), { status: 200 })) as typeof globalThis.fetch,
+      now: () => w.clock.now,
+      sleep: async () => {},
+      say: () => {},
+      env: on,
+    });
+    expect(w.store.rows.get("news|FRGT")).toMatchObject({ done: false, tries: 1 });
+  });
+
+  it("A: a server row beside a desktop copy of the same release shows once everywhere it is read", () => {
+    const at = "2026-11-06T14:00:00.000Z";
+    const rows = [
+      { ticker: "RUBI", item_key: "srv:0123456789abcdef", published_at: at, source: "GlobeNewswire", title: "Rubi Inc. Announces a Moratorium", url: "https://wire.example.test/a" },
+      { ticker: "RUBI", item_key: "dt:abcd1234", published_at: at, source: "GlobeNewswire", title: "Rubi Inc. Announces a Moratorium", url: "https://dilution.news/abcd1234" },
+      { ticker: "RUBI", item_key: "dt:pr_000000000000000000000001", published_at: at, source: "", title: "Rubi Inc. Announces a Moratorium", url: "" },
+    ];
+    expect(rowNewsItems(rows, "RUBI", OPEN)).toHaveLength(1); // the row's panel
+    expect(mergeNewsFeed({ dtRows: rows, gainers: ["RUBI"], now: OPEN })).toHaveLength(1); // the News Feed
+    expect(gainerHeadlines(rows, OPEN).get("RUBI")).toHaveLength(1); // the Producer morning feed
+  });
+
+  it("B: the clean-up logs a failure, and says nothing when the function isn't there yet", async () => {
+    const lines: string[] = [];
+    const say = (line: string) => lines.push(line);
+    expect(await dropServerNewsCopies({ rpc: async () => ({ data: 2, error: null }) } as never, "FRGT", say)).toBe(2);
+    expect(await dropServerNewsCopies({ rpc: async () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function" } }) } as never, "FRGT", say)).toBe("none");
+    expect(await dropServerNewsCopies({ rpc: async () => ({ data: null, error: { code: "42883", message: "function does not exist" } }) } as never, "FRGT", say)).toBe("none");
+    expect(lines).toEqual([]);
+    expect(await dropServerNewsCopies({ rpc: async () => ({ data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } }) } as never, "FRGT", say)).toBe("failed");
+    const thrown = (async () => {
+      throw new Error("down");
+    }) as never;
+    expect(await dropServerNewsCopies({ rpc: thrown } as never, "RUBI", say)).toBe("failed");
+    expect(lines).toEqual([
+      "gainers-lookup: FRGT news: the clean-up of the server's copies failed; a release may be listed twice until the next read",
+      "gainers-lookup: RUBI news: the clean-up of the server's copies failed; a release may be listed twice until the next read",
+    ]);
   });
 });
