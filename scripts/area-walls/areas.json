@@ -501,7 +501,7 @@
       ],
       "public": [
         { "file": "components/chat/ChatNewsFeed.tsx", "offers": "The News Feed page, opened by the chat screen and as a card in the Quad and Six views.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/cards/cardComponents.tsx"] },
-        { "file": "lib/chatNews.ts", "offers": "The shape of a headline and of a Polygon and an FMP article, and the plain headline maths (one headline per story, New York times, same-release matching), for the Producer's morning feed and the gainers row news. No database, no network.", "onlyFrom": ["lib/producerFeed.ts", "lib/chatGainersRowNews.ts"] },
+        { "file": "lib/chatNews.ts", "offers": "The shape of a headline and of a Polygon and an FMP article, and the plain headline maths (one headline per story, New York times, same-release matching), for the Producer's morning feed, the gainers row news and the server's gainers news check. No database, no network.", "onlyFrom": ["lib/producerFeed.ts", "lib/chatGainersRowNews.ts", "lib/gainersLookupServerNews.ts"] },
         { "file": "lib/chatNewsReaders.ts", "offers": "The two cached reads of market headlines the Producer's morning run borrows (readFmpNews, cachedNews). Passes on those two names and nothing else: the caches, time limits and test resets stay inside.", "onlyFrom": ["app/api/producer/morning/route.ts"] }
       ],
       "allowed": []

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Runs the chat browser tests listed in browser-manifest.mjs: for each, a fresh synthetic fixture,
 // a Next dev server pointed at it, then the test. Used by the "Chat browser tests" workflow.
+// One dev server per test, on purpose: a server kept for the next test answers from memory it filled
+// from the last test's database (docs/chat-browser-tests-shared-server.md has the measurements).
 //
 //   node scripts/tests/run-browser-tests.mjs [options] [test names...]
 //     --shard i/N      run only shard i of N (1-based), balanced by each test's weight. On GitHub a shard
