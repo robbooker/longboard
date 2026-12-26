@@ -25,6 +25,13 @@ export type HelperPane = {
   room: ChatRoom | null;
   /** Scrolls its chat to the newest message; null when it has no chat to scroll. */
   jumpToLatest: (() => void) | null;
+  /**
+   * Card stacks: each card or pane holds a stack of cards and shows one. These are the rooms further
+   * back in its stack (not the one on screen).
+   */
+  stacked?: readonly ChatRoom[];
+  /** Card stacks: its stack holds as many cards as it may, so a new room takes the place of the one showing. */
+  full?: boolean;
 };
 
 /** What the view tells the helper about itself, read fresh each time the view draws. */
@@ -44,7 +51,11 @@ export type MultiViewHelperHost = {
   guard: () => boolean;
   /** Brings a card or pane to the front (on a phone: shows it). */
   focus: (index: number) => void;
-  /** Puts a room on a card or pane. False when the view would not change it. */
+  /**
+   * Puts a room on a card or pane: the room's card is shown if the stack there has it, else it is
+   * added to the stack, else (a full stack) it takes the place of the card showing. False when the
+   * view would not change it.
+   */
   place: (index: number, room: ChatRoom) => boolean;
 };
 
@@ -75,13 +86,21 @@ function roomName(room: ChatRoom): string {
 export const MULTI_VIEW_ROOMS_LOADING = "Your room list is still loading. Try again in a moment.";
 export const MULTI_VIEW_ROOMS_FAILED = "Your room list could not be loaded. Try again in a moment.";
 
-/** Where a room would go: the card already showing it, else an empty one, else the one last touched. */
-function roomTarget(host: MultiViewHelperHost, room: ChatRoom): { index: number; how: "shown" | "empty" | "replace"; before: string | null } {
+/**
+ * Where a room would go: the card already showing it; else the one that has it further back in its
+ * stack; else an empty one; else the one last touched, where it is added to the stack (or, when
+ * that stack is full, takes the place of the card showing).
+ */
+function roomTarget(host: MultiViewHelperHost, room: ChatRoom): { index: number; how: "shown" | "stacked" | "empty" | "add" | "replace"; before: string | null } {
   const shown = host.panes.findIndex((pane) => pane.room === room);
   if (shown >= 0) return { index: shown, how: "shown", before: null };
+  const has = (index: number) => !!host.panes[index]?.stacked?.includes(room);
+  const stacked = has(host.active) ? host.active : host.panes.findIndex((_, index) => has(index));
+  if (stacked >= 0) return { index: stacked, how: "stacked", before: null };
   const empty = host.panes.findIndex((pane) => pane.label === null);
   if (empty >= 0) return { index: empty, how: "empty", before: null };
-  return { index: host.active, how: "replace", before: host.panes[host.active]?.label ?? null };
+  const before = host.panes[host.active]?.label ?? null;
+  return { index: host.active, how: host.panes[host.active]?.full ? "replace" : "add", before };
 }
 
 export function multiViewHelperContext(host: MultiViewHelperHost, browser: MultiViewHelperBrowser): HelperActionContext {
@@ -101,14 +120,17 @@ export function multiViewHelperContext(host: MultiViewHelperHost, browser: Multi
     currentView: host.view,
     roomsNotReady: host.rooms === "ready" ? undefined : host.rooms === "failed" ? MULTI_VIEW_ROOMS_FAILED : MULTI_VIEW_ROOMS_LOADING,
 
-    // Replacing what is on a card is said in the offer itself, before the member agrees. The offer is
+    // Which card a room would join, or what it would replace there (a full stack), is said in the
+    // offer itself, before the member agrees. The offer is
     // worked out the same way as the action, so it follows the card the member touches meanwhile.
     describeAction: (actionId, params) => {
       if (actionId !== "open_room" || host.rooms !== "ready") return null;
       const room = (params as { room?: ChatRoom } | null)?.room;
       if (!room || !host.allowedRooms.includes(room)) return null;
       const target = roomTarget(host, room);
-      if (target.how !== "replace" || target.before === null) return null;
+      if (target.before === null) return null;
+      if (target.how === "add") return `Open ${roomName(room)} as a new card on ${place(target.index)}`;
+      if (target.how !== "replace") return null;
       return `Open ${roomName(room)} on ${place(target.index)}, in place of ${target.before}`;
     },
 
@@ -138,8 +160,10 @@ export function multiViewHelperContext(host: MultiViewHelperHost, browser: Multi
       }
       if (!host.place(index, room)) return no(MULTI_VIEW_BUSY);
       host.focus(index);
+      if (how === "add" && before !== null)
+        return ok(`Done. ${name} is now on ${place(index)}. ${before} is still there: swipe the top of the ${unit}, or use its arrows, to go back to it.`);
       return ok(
-        before === null
+        how !== "replace" || before === null
           ? `Done. ${name} is now on ${place(index)}.`
           : `Done. ${name} is now on ${place(index)}, in place of ${before}.`,
       );
@@ -170,7 +194,9 @@ export function multiViewHelperContext(host: MultiViewHelperHost, browser: Multi
     },
 
     openQuickSwitcher: () =>
-      no(`The quick switcher is part of Single chat. Here, choose what each ${unit} shows at the top of that ${unit}.`),
+      no(
+        `The quick switcher is part of Single chat. Here, choose what each ${unit} shows at the top of that ${unit}. Each ${unit} can hold several cards: swipe its top bar, or use the arrows under it, to move between them, and go one past the last to add a card.`,
+      ),
 
     openPage: (page: ChatHelperPageId) => {
       const label = CHAT_HELPER_PAGES.find((known) => known.id === page)?.label ?? page;

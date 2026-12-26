@@ -68,8 +68,32 @@ describe("Booker Bot in the Dual, Quad and Six views", () => {
     expect(host.focus).toHaveBeenCalledWith(3);
   });
 
-  it("with no empty card, uses the one last touched and names what it replaced", async () => {
+  it("with no empty card, adds the room to the stack of the one last touched and says how to get back", async () => {
     const { ctx, host } = setup({ unit: "pane", panes: [pane("LB", "main"), pane("Bob", null, true)], active: 1 });
+    expect(ctx.describeAction!("open_room", { room: "social" })).toBe("Open Social as a new card on pane 2");
+    expect(await runHelperAction("open_room", { room: "social" }, ctx)).toEqual({
+      ok: true,
+      message: "Done. Social is now on pane 2. Bob is still there: swipe the top of the pane, or use its arrows, to go back to it.",
+    });
+    expect(host.place).toHaveBeenCalledWith(1, "social");
+  });
+
+  it("shows a room that is further back in a stack instead of adding it again", async () => {
+    const panes = [{ ...pane("LB", "main"), stacked: ["social" as const] }, { ...pane("Bob", null, true), stacked: ["gainers" as const, "social" as const] }];
+    // The stack last used is looked at first; then the others.
+    const second = setup({ unit: "pane", panes, active: 1 });
+    expect(await runHelperAction("open_room", { room: "social" }, second.ctx)).toEqual({ ok: true, message: "Done. Social is now on pane 2." });
+    expect(second.host.place).toHaveBeenCalledWith(1, "social");
+    expect(second.host.focus).toHaveBeenCalledWith(1);
+    const first = setup({ unit: "pane", panes, active: 0 });
+    expect(await runHelperAction("open_room", { room: "gainers" }, first.ctx)).toEqual({ ok: true, message: "Done. Gainers is now on pane 2." });
+    expect(first.host.place).toHaveBeenCalledWith(1, "gainers");
+    // A room on screen still wins over one further back.
+    expect(await runHelperAction("open_room", { room: "main" }, second.ctx)).toEqual({ ok: true, message: "Done. LB is on pane 1." });
+  });
+
+  it("with no empty card and a full stack, uses the one last touched and names what it replaced", async () => {
+    const { ctx, host } = setup({ unit: "pane", panes: [pane("LB", "main"), { ...pane("Bob", null, true), full: true }], active: 1 });
     expect(await runHelperAction("open_room", { room: "social" }, ctx)).toEqual({
       ok: true,
       message: "Done. Social is now on pane 2, in place of Bob.",
@@ -134,7 +158,8 @@ describe("Booker Bot in the Dual, Quad and Six views", () => {
     });
     expect(await runHelperAction("open_quick_switcher", {}, ctx)).toEqual({
       ok: false,
-      message: "The quick switcher is part of Single chat. Here, choose what each pane shows at the top of that pane.",
+      message:
+        "The quick switcher is part of Single chat. Here, choose what each pane shows at the top of that pane. Each pane can hold several cards: swipe its top bar, or use the arrows under it, to move between them, and go one past the last to add a card.",
     });
     expect(await runHelperAction("open_settings", { panel: "dm" }, ctx)).toEqual({
       ok: false,
@@ -184,7 +209,8 @@ describe("Booker Bot in the Dual, Quad and Six views", () => {
   });
 
   it("names the card in the offer itself when something on it would be replaced", async () => {
-    const full = [pane("LB", "main"), pane("Bob", null, true), pane("Gainers Table")];
+    // Every stack here is full, so a new room has to take the place of the card showing.
+    const full = [pane("LB", "main"), pane("Bob", null, true), pane("Gainers Table")].map((each) => ({ ...each, full: true }));
     const { ctx } = setup({ panes: full, active: 1 });
     expect(ctx.describeAction!("open_room", { room: "social" })).toBe("Open Social on card 2, in place of Bob");
     // The offer follows the card the member touches before agreeing, exactly as the action does.
@@ -194,6 +220,9 @@ describe("Booker Bot in the Dual, Quad and Six views", () => {
     expect(moved.host.place).toHaveBeenCalledWith(2, "social");
     // Nothing is replaced: the plain offer stays (null means "use the usual wording").
     expect(ctx.describeAction!("open_room", { room: "main" })).toBeNull();
+    // A stack with space: the room joins it as a new card, and the offer names the card it joins.
+    const roomy = setup({ panes: [pane("LB", "main"), pane("Bob", null, true)], active: 1 });
+    expect(roomy.ctx.describeAction!("open_room", { room: "social" })).toBe("Open Social as a new card on card 2");
     expect(setup().ctx.describeAction!("open_room", { room: "social" })).toBeNull();
     // Other actions, a room the member cannot open, and a room list not read yet keep the usual wording.
     expect(ctx.describeAction!("set_theme", { theme: "light" })).toBeNull();
