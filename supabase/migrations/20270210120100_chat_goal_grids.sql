@@ -16,7 +16,9 @@
 -- Goal Grid routes touch them, with the service role, for the signed-in account.
 -- Additive: nothing existing changes. Until it is applied the page opens and says the grid cannot
 -- be saved yet, and Tips answer "not available".
--- Rollback: supabase/rollbacks/20270210120100_chat_goal_grids.down.sql
+-- A profile merge must be told what to do with the two account columns here: that is the next
+-- migration, 20270210120200_chat_goal_grids_merge.sql. Apply the two together.
+-- Rollback: supabase/rollbacks/20270210120100_chat_goal_grids.down.sql (run the merge migration's rollback with it)
 begin;
 set local lock_timeout = '5s';
 
