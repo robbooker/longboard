@@ -32,7 +32,7 @@ import {
   NEWS_FEED_PAGE,
   WAITING_CHAT_PAGES,
 } from "../hooks/useChatPages";
-import { chatAppsIn, INNER_CIRCLE_UPGRADE_ROW, isGamesApp, sidebarRowsIn, type ChatAppId } from "@/lib/chatApps";
+import { chatAppsIn, GOAL_GRID_ROW, INNER_CIRCLE_UPGRADE_ROW, isGamesApp, sidebarRowsIn, type ChatAppId } from "@/lib/chatApps";
 import { DEVELOPERS_LINK_LABEL, DEVELOPERS_PAGE_HREF } from "@/lib/chatDeveloperAccess";
 import type { GoLiveScheduleInput } from "@/lib/chatWebinarSchedule";
 import styles from "../PublicChat.module.css";
@@ -151,6 +151,8 @@ export type RoomNavProps = {
   apps?: readonly ChatAppId[];
   /** The "Upgrade to Inner Circle" link, last in Apps (the server decided: canSeeUpgradeRow). */
   showInnerCircleUpgrade?: boolean;
+  /** The "Goal Grid" link in Apps, after the apps (the server decided: canUseGoalGrid). */
+  showGoalGrid?: boolean;
   /** #454: the Developers link (/chat/developers) in Pages, for accounts with developer access. */
   showDevelopersLink?: boolean;
   /** #549: false for public-webinar-only sign-ins (hides Start New DM). */
@@ -220,6 +222,7 @@ function RoomNav({
   showGainersPages,
   apps,
   showInnerCircleUpgrade = false,
+  showGoalGrid = false,
   showDevelopersLink = false,
   canUseDms = true,
   openPageId,
@@ -687,7 +690,7 @@ function RoomNav({
       ),
     };
   }
-  if (appRows.length > 0 || showInnerCircleUpgrade)
+  if (appRows.length > 0 || showInnerCircleUpgrade || showGoalGrid)
     sections.apps = {
       label: "Apps",
       node: (
@@ -740,6 +743,18 @@ function RoomNav({
                 <span className={styles.roomRowText}>{app.label}</span>
               </a>
             ))}
+          {/* The Goal Grid is a page of its own (never the current item here): an in-app link, not fetched ahead. */}
+          {!folded.has("apps") && showGoalGrid && (
+            <Link href={GOAL_GRID_ROW.href} prefetch={false} data-chat-app-link={GOAL_GRID_ROW.id}>
+              <span
+                className={styles.roomMark}
+                aria-hidden="true"
+                data-initials={GOAL_GRID_ROW.initials}
+                style={{ background: chatAvatarColor(`page:${GOAL_GRID_ROW.id}`) }}
+              />
+              <span className={styles.roomRowText}>{GOAL_GRID_ROW.label}</span>
+            </Link>
+          )}
           {/* A plain link to the upgrade page, which is a page of its own (never the current item here). */}
           {!folded.has("apps") && showInnerCircleUpgrade && (
             <a href={INNER_CIRCLE_UPGRADE_ROW.href} data-chat-app-link={INNER_CIRCLE_UPGRADE_ROW.id}>

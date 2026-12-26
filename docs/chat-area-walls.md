@@ -689,10 +689,16 @@ Lives in: `lib/goalGrid/`, `components/chat/goalGrid/`, `app/chat/goal-grid/`,
 `app/api/chat/goal-grid/`.
 
 Not in it: the chat look it follows (`components/chat/room/useChatTheme.ts` and the page tokens in
-`PublicChat.module.css`, shared). The page is linked from nowhere in the chat, so nothing outside
-imports it and none of its code is in the chat screen's bundle.
+`PublicChat.module.css`, shared), and the links to it: the "Goal Grid" row in the sidebar's Apps
+section, the quick switcher item and the Helper's `open_page` page are the chat's own
+(`GOAL_GRID_ROW` in `lib/chatApps.ts`). They are plain links to the page's address, so none of the
+page's code is in the chat screen's bundle.
 
-Public files: none. Allowed crossings: none.
+| Public file | What it offers | Who may import it |
+| --- | --- | --- |
+| `lib/goalGrid/access.ts` | Who may open the Goal Grid (`canUseGoalGrid`) | Only `app/chat/page.tsx`, to show or hide the link |
+
+Allowed crossings: none.
 
 #### Trading Desk (`desk`, 40 files)
 

@@ -22,8 +22,9 @@ export const metadata: Metadata = {
 };
 
 /**
- * The Goal Grid: a member's own 9x9 goal grid, with Tips beside it. A page of its own, linked from
- * nowhere yet, so none of its code is part of the chat screen. A signed-out visitor goes to the
+ * The Goal Grid: a member's own 9x9 goal grid, with Tips beside it. A page of its own, reached
+ * by a plain link (the Apps row, the quick switcher, the Helper), so none of its code is part of the
+ * chat screen. A signed-out visitor goes to the
  * chat's sign-in; an account without it (a bot, a public-only guest) lands in the chat.
  */
 export default async function GoalGridPage() {

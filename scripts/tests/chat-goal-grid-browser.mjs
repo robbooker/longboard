@@ -17,6 +17,8 @@
 // - A save the server refuses is not tried again: the page says "Not saved" and stops.
 // On a phone (390x844, touch): Grid and Tips are two tabs, the grid opens on one block, a tip added
 // from the Tips tab is in the grid, and nothing scrolls sideways.
+// The links to it: the "Goal Grid" row in the chat's Apps section opens the page (computer and
+// phone), and the quick switcher (Ctrl+K) finds it by name.
 //
 // CHAT_SHOT_DIR=<dir> also saves pictures there.
 import assert from 'node:assert/strict';
@@ -46,10 +48,15 @@ const sent = async () => (await readFile(outbox, 'utf8').catch(() => '')).split(
 
 const browser = await puppeteer.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
 const errors = [];
-const watch = (page, who) => {
+// A page that shows the chat screen (the sign-in lands there, and so do the link checks) tries the
+// chat's live socket, which the shared fixture does not have: that one line is the fixture, not a
+// page error (the same line chat-club-apps-browser.mjs and others leave out). The Goal Grid page
+// opens no socket, so a page that only ever shows the Goal Grid is watched with nothing left out.
+const watch = (page, who, { chatScreen = false } = {}) => {
+  const fixtureNoise = chatScreen ? /Failed to load resource|favicon|realtime\/v1\/websocket/ : /Failed to load resource|favicon/;
   page.on('pageerror', (e) => errors.push(`${who} pageerror: ${e.message}`));
   page.on('console', (m) => {
-    if (m.type() === 'error' && !/Failed to load resource|favicon/.test(m.text())) errors.push(`${who} console: ${m.text()}`);
+    if (m.type() === 'error' && !fixtureNoise.test(m.text())) errors.push(`${who} console: ${m.text()}`);
   });
   page.setDefaultTimeout(60000);
 };
@@ -85,7 +92,7 @@ const noSidewaysScroll = async (page, what) =>
 try {
   // ---------- a computer ----------
   const page = await browser.newPage();
-  watch(page, 'desktop');
+  watch(page, 'desktop', { chatScreen: true });
   await page.setViewport({ width: 1280, height: 800 });
   await signIn(page, base, 'bob@example.test');
   await open(page);
@@ -294,6 +301,68 @@ try {
   await phone.tap('[data-goal-open="0"]');
   assert.equal(await phone.$eval('[data-goal-board]', (el) => el.dataset.zoom), '0', 'phone: tapping a block zooms into it');
   await phone.close();
+
+  // ---------- the links to it, from the chat ----------
+  const LINK = '#chat-room-navigation a[data-chat-app-link="goal-grid"]';
+  const landed = async (p, what) => {
+    await p.waitForFunction(() => window.location.pathname === '/chat/goal-grid');
+    await hydrated(p, cell('4-4'));
+    assert.equal(await value(p, '4-4'), 'Run a 10k', `${what}: lands on the member's own grid`);
+  };
+  const nav = await browser.newPage();
+  watch(nav, 'desktop link', { chatScreen: true });
+  await nav.setViewport({ width: 1280, height: 800 });
+  await nav.goto(base + '/chat?room=main');
+  await nav.waitForSelector(LINK, { visible: true });
+  await hydrated(nav, LINK);
+  assert.equal(await nav.$eval(LINK, (a) => a.textContent.trim()), 'Goal Grid', 'the Apps section has a Goal Grid row');
+  assert.equal(await nav.$eval(LINK, (a) => a.getAttribute('href')), '/chat/goal-grid', 'the row is a plain link to the page');
+  assert.equal(await nav.$$eval('#chat-room-navigation a', (links) => links.filter((a) => a.textContent.trim() === 'Goal Grid').length), 1, 'one Goal Grid row');
+  assert.equal(await nav.$eval('#chat-room-navigation', (el) => !/\u2014/.test(el.textContent)), true, 'no em dash in the room list');
+  await nav.$eval(LINK, (a) => a.scrollIntoView({ block: 'center' }));
+  await shot(nav, 'link-desktop');
+  await nav.click(LINK);
+  await landed(nav, 'the Apps row');
+  // The quick switcher (Ctrl+K) finds it by name.
+  await nav.goto(base + '/chat?room=main');
+  await hydrated(nav, LINK);
+  await nav.keyboard.down('Control');
+  await nav.keyboard.press('KeyK');
+  await nav.keyboard.up('Control');
+  await nav.waitForSelector('dialog[open] input');
+  await nav.type('dialog[open] input', 'goal');
+  await nav.waitForFunction(() => /Goal Grid/.test(document.querySelector('dialog[open]')?.textContent ?? ''));
+  await shot(nav, 'link-quick-switcher');
+  await nav.keyboard.press('Enter');
+  await landed(nav, 'the quick switcher');
+  await nav.close();
+
+  const navPhone = await browser.newPage();
+  watch(navPhone, 'phone link', { chatScreen: true });
+  await navPhone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  // Plain /chat on a phone opens on the room list.
+  await navPhone.goto(base + '/chat');
+  // The page first draws the room list as the wide layout's drawer and turns it into the phone's
+  // list once it has measured the screen: the rows are redrawn, larger, and move. Wait for the
+  // phone's list, and for the row to hold still, before touching it (a tap on a row that is still
+  // moving lands on its neighbour).
+  const PHONE_LINK = `[data-phone="true"] ${LINK}`;
+  await navPhone.waitForSelector(PHONE_LINK, { visible: true });
+  await hydrated(navPhone, PHONE_LINK);
+  await navPhone.$eval(LINK, (a) => a.scrollIntoView({ block: 'center' }));
+  await navPhone.waitForFunction((sel) => {
+    const top = document.querySelector(sel)?.getBoundingClientRect().top;
+    const seen = (window.__goalGridRow ??= { top: null, frames: 0 });
+    seen.frames = top !== undefined && top === seen.top ? seen.frames + 1 : 0;
+    seen.top = top ?? null;
+    return seen.frames >= 10;
+  }, { polling: 'raf' }, PHONE_LINK);
+  assert.equal(await navPhone.$eval(LINK, (a) => a.textContent.trim()), 'Goal Grid', 'phone: the room list has a Goal Grid row');
+  await noSidewaysScroll(navPhone, 'phone, room list');
+  await shot(navPhone, 'link-phone');
+  await navPhone.tap(PHONE_LINK);
+  await landed(navPhone, 'phone, the room list row');
+  await navPhone.close();
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('chat-goal-grid-browser: ok');

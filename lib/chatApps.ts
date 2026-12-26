@@ -104,6 +104,19 @@ export const GAMES_ROW = {
   href: "/chat/games",
 } as const;
 
+/**
+ * The "Goal Grid" row in the sidebar's Apps section. Like the Games row it is a link to a page of
+ * its own (/chat/goal-grid), not an app: it has no pane or card and is not in CHAT_APPS. Who sees
+ * it is decided on the server by the page's own rule (canUseGoalGrid, lib/goalGrid/access.ts); the
+ * browser is only told yes or no. The quick switcher and the Helper open the same address.
+ */
+export const GOAL_GRID_ROW = {
+  id: "goal-grid",
+  label: "Goal Grid",
+  initials: "GG",
+  href: "/chat/goal-grid",
+} as const;
+
 export type ChatApp = (typeof CHAT_APPS)[number];
 export type ChatAppId = ChatApp["id"];
 

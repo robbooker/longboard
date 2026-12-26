@@ -82,6 +82,7 @@ const SETTINGS_PANEL_IDS = CHAT_HELPER_SETTINGS_PANELS.map(
 export const CHAT_HELPER_PAGES = [
   { id: "faq", label: "FAQ" },
   { id: "webinar-calendar", label: "Webinar calendar" },
+  { id: "goal-grid", label: "Goal Grid" },
 ] as const;
 
 export type ChatHelperPageId = (typeof CHAT_HELPER_PAGES)[number]["id"];
@@ -258,12 +259,12 @@ export const CHAT_HELPER_CATALOG: ReadonlyArray<HelperActionSpec> = [
   {
     id: "open_page",
     title: "Open an info page",
-    description: "Open a built-in help or schedule page inside chat: faq (FAQ) or webinar-calendar (Webinar calendar).",
+    description: "Open a built-in page: faq (FAQ), webinar-calendar (Webinar calendar) or goal-grid (Goal Grid, the member's own grid: one big goal broken into 64 small steps).",
     params: {
       page: {
         type: "enum",
         values: PAGE_IDS,
-        description: "The built-in page to open: faq or webinar-calendar.",
+        description: "The built-in page to open: faq, webinar-calendar or goal-grid.",
       },
     },
     confirm: true,
@@ -721,6 +722,8 @@ export type HelperActionContext = {
   hasAccount?: boolean;
   hasMember?: boolean;
   showFaq?: boolean;
+  /** False when this account may not open the Goal Grid (the server decided: canUseGoalGrid). */
+  showGoalGrid?: boolean;
   canAccessSuperstar?: boolean;
   /** Dual, Quad and Six: the view on screen. Asking for it again is answered before anything else. */
   currentView?: ChatHelperViewId;
@@ -874,6 +877,9 @@ export async function runHelperAction(
       const page = (validParams as HelperActionParamsById["open_page"]).page;
       if (page === "faq" && ctx.showFaq === false) {
         return { ok: false, message: "The FAQ page is not available for this account." };
+      }
+      if (page === "goal-grid" && ctx.showGoalGrid === false) {
+        return { ok: false, message: "The Goal Grid is not available for this account." };
       }
       const opened = ctx.openPage(page);
       if (isOwnResult(opened)) return opened;

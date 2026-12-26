@@ -11,6 +11,7 @@ import {
   type HelperActionContext,
   type HelperActionResult,
 } from "./chatHelperActions";
+import { GOAL_GRID_ROW } from "./chatApps";
 import { CHAT_ROOMS, type ChatRoom } from "./publicChat";
 import type { ChatTextSize } from "./chatTextSize";
 import type { ChatLook } from "./chatTheme";
@@ -174,8 +175,9 @@ export function multiViewHelperContext(host: MultiViewHelperHost, browser: Multi
     openPage: (page: ChatHelperPageId) => {
       const label = CHAT_HELPER_PAGES.find((known) => known.id === page)?.label ?? page;
       if (!host.guard()) return no(MULTI_VIEW_BUSY);
-      // The FAQ is a page of the single chat; the calendar has an address of its own.
-      browser.go(page === "faq" ? "/chat?page=faq" : "/chat/calendar");
+      // The FAQ is a page of the single chat; the calendar and the Goal Grid have addresses of their
+      // own (the Goal Grid page asks its own rule, so an account without it lands back in the chat).
+      browser.go(page === "faq" ? "/chat?page=faq" : page === "goal-grid" ? GOAL_GRID_ROW.href : "/chat/calendar");
       return ok(page === "faq" ? `Done. Opening the ${label} in Single chat.` : `Done. Opening the ${label}.`);
     },
 
