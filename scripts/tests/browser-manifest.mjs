@@ -266,6 +266,8 @@ export const TESTS = [
   { name: 'chat-helper', area: 'helper', env: ['helper'] },
   // Booker Bot in the Six, Quad and Dual views: the "?" in their toolbar, the same panel and stand-in model, and actions that name the card.
   { name: 'chat-helper-multiview', area: 'helper', env: ['helper'], preload: 'chat-helper-preload.mjs', timeout: 360 },
+  // Text size: Profile settings, Booker Bot (the same stand-in model), a reload, Six view and a phone.
+  { name: 'chat-text-size', env: ['helper'], preload: 'chat-helper-preload.mjs', timeout: 360 },
   { name: 'chat-jammie-admin' },
   { name: 'chat-jammie-approval' },
   { name: 'chat-jumping' },

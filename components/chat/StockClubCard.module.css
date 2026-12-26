@@ -8,13 +8,13 @@
   border-radius: 14px;
   background: var(--chat-panel-raised);
   color: var(--chat-text);
-  font: 14px/1.45 var(--chat-font-ui, system-ui);
+  font: calc(14px * var(--chat-text-scale, 1))/1.45 var(--chat-font-ui, system-ui);
   font-variant-numeric: tabular-nums;
 }
 .kind {
   margin: 0 0 4px;
   color: var(--chat-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--chat-text-scale, 1));
   letter-spacing: 0.02em;
 }
 .head {
@@ -25,13 +25,13 @@
 }
 .symbol {
   margin: 0;
-  font-size: 22px;
+  font-size: calc(22px * var(--chat-text-scale, 1));
   line-height: 1.2;
   font-weight: 700;
   letter-spacing: 0.01em;
 }
 .price {
-  font-size: 16px;
+  font-size: calc(16px * var(--chat-text-scale, 1));
   font-weight: 600;
 }
 .up {
@@ -45,7 +45,7 @@
 .name {
   margin: 2px 0 0;
   color: var(--chat-muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--chat-text-scale, 1));
   overflow-wrap: anywhere;
 }
 .facts {
@@ -59,7 +59,7 @@
 }
 .facts dt {
   color: var(--chat-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--chat-text-scale, 1));
 }
 .facts dd {
   margin: 0;
@@ -73,7 +73,7 @@
 .levelsTitle {
   margin: 0 0 4px;
   color: var(--chat-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--chat-text-scale, 1));
 }
 .levels ul {
   list-style: none;
@@ -103,7 +103,7 @@
 .none {
   margin: 0;
   color: var(--chat-muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--chat-text-scale, 1));
 }
 .chart {
   display: block;
@@ -142,5 +142,5 @@
 .figure figcaption {
   margin-top: 4px;
   color: var(--chat-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--chat-text-scale, 1));
 }

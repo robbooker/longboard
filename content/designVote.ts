@@ -7,6 +7,9 @@
 //  - DESIGN_VOTE_REVEAL  true: a voter who has finished every screen is shown the code names on
 //    the finished page. False: no names even there. Nobody gets a name before they finish.
 //  - A screen is one thing being designed (say, "The chat room on a phone"). Its label is shown.
+//    `width` and `height` are the size of its pictures in pixels (every picture of a screen is
+//    the same size). The page keeps that shape free for a picture before it arrives, so the
+//    buttons under it never move while it loads.
 //  - An entry is one design of one screen. Its `style` is the code name of the design direction:
 //    a neutral tree name (Alder, Hazel, ...), never a brand or a description, here or anywhere
 //    else in the repo. The vote is blind: while a voter is voting only `id` and `image` are sent. So:
@@ -17,7 +20,7 @@
 //
 // lib/__tests__/designVoteContent.test.ts checks this file every time the tests run.
 
-export type DesignVoteScreen = { id: string; label: string };
+export type DesignVoteScreen = { id: string; label: string; width: number; height: number };
 export type DesignVoteEntry = { id: string; screen: string; style: string; image: string };
 
 export const DESIGN_VOTE_OPEN = true;
@@ -29,9 +32,9 @@ export const DESIGN_VOTE_OFFER_ON = true;
 export const DESIGN_VOTE_OFFER_URL = "/webinar";
 
 export const DESIGN_VOTE_SCREENS: DesignVoteScreen[] = [
-  { id: "room", label: "The main room, on a computer" },
-  { id: "six", label: "Six rooms at once" },
-  { id: "phone-room", label: "The main room, on a phone" },
+  { id: "room", label: "The main room, on a computer", width: 1600, height: 1000 },
+  { id: "six", label: "Six rooms at once", width: 1600, height: 1000 },
+  { id: "phone-room", label: "The main room, on a phone", width: 585, height: 1266 },
 ];
 
 // Ten designs a screen, so nine picks a screen and 27 in all.

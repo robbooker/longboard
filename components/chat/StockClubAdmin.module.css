@@ -7,7 +7,7 @@
   border-top: 1px solid var(--chat-line);
   background: var(--chat-panel);
   color: var(--chat-text);
-  font: 13px/1.4 var(--chat-font-ui, system-ui);
+  font: calc(13px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui, system-ui);
 }
 .status,
 .candidates,
@@ -40,7 +40,7 @@
 }
 .form label span {
   color: var(--chat-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--chat-text-scale, 1));
 }
 .form input {
   box-sizing: border-box;
@@ -51,7 +51,7 @@
   border-radius: 8px;
   background: var(--chat-panel-raised);
   color: var(--chat-text);
-  font: 16px/1.2 var(--chat-font-ui, system-ui);
+  font: calc(16px * var(--chat-text-scale, 1))/1.2 var(--chat-font-ui, system-ui);
   text-transform: uppercase;
 }
 .panel button {

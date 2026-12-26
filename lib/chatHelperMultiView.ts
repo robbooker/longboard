@@ -12,6 +12,7 @@ import {
   type HelperActionResult,
 } from "./chatHelperActions";
 import { CHAT_ROOMS, type ChatRoom } from "./publicChat";
+import type { ChatTextSize } from "./chatTextSize";
 import type { ChatLook } from "./chatTheme";
 import type { ToastKind } from "./chatToastsSwitches";
 
@@ -54,6 +55,9 @@ export type MultiViewHelperBrowser = {
   openPopout: (room: ChatRoom) => boolean;
   dispatch: (event: Event) => void;
   setTheme: (look: ChatLook) => void;
+  /** The text size on screen now; "bigger" and "smaller" step from it. */
+  getTextSize: () => ChatTextSize;
+  setTextSize: (size: ChatTextSize) => void;
   setPopupAlert: (alert: ToastKind, on: boolean) => Promise<boolean>;
 };
 
@@ -118,6 +122,9 @@ export function multiViewHelperContext(host: MultiViewHelperHost, browser: Multi
 
     // The theme is one setting for the whole app on this device: every card and pane follows it.
     setTheme: browser.setTheme,
+    // So is the text size.
+    getTextSize: browser.getTextSize,
+    setTextSize: browser.setTextSize,
     // Pop-up alerts are saved on the account, not on a room.
     setPopupAlert: browser.setPopupAlert,
 

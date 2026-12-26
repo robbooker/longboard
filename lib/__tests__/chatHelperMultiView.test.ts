@@ -30,6 +30,8 @@ function setup(host: Partial<MultiViewHelperHost> = {}, browser: Partial<MultiVi
     openPopout: vi.fn(() => true),
     dispatch: vi.fn(),
     setTheme: vi.fn(),
+    getTextSize: vi.fn(() => "m" as const),
+    setTextSize: vi.fn(),
     setPopupAlert: vi.fn(async () => true),
     ...browser,
   };

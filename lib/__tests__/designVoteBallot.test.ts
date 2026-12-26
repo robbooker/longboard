@@ -5,7 +5,7 @@ import { replayBracket } from "../designVote/bracket";
 // Made-up content with style names that could not be anything else, so a leak is easy to spot.
 const STYLES = ["STYLE-ALPHA-SECRET", "STYLE-BRAVO-SECRET", "STYLE-CHARLIE-SECRET"];
 const content: DesignVoteContent = {
-  screens: [{ id: "room", label: "The room" }, { id: "inbox", label: "The inbox" }, { id: "phone", label: "On a phone" }],
+  screens: [{ id: "room", label: "The room", width: 800, height: 500 }, { id: "inbox", label: "The inbox", width: 800, height: 500 }, { id: "phone", label: "On a phone", width: 800, height: 500 }],
   entries: ["room", "inbox", "phone"].flatMap((screen, s) => STYLES.map((style, i) => ({ id: `x${s}${i}q`, screen, style, image: `/design-vote/x${s}${i}q.jpg` }))),
 };
 const VOTER = "11111111-1111-4111-8111-111111111111";
@@ -166,7 +166,7 @@ describe("design vote ballot: what the voting page is sent", () => {
   });
 
   it("adding a screen or a design later needs no code: the ballot simply grows", () => {
-    const grown: DesignVoteContent = { screens: [...content.screens, { id: "extra", label: "Extra" }], entries: [...content.entries, { id: "n1", screen: "extra", style: "S1", image: "/design-vote/n1.jpg" }, { id: "n2", screen: "extra", style: "S2", image: "/design-vote/n2.jpg" }, { id: "n3", screen: "room", style: "S3", image: "/design-vote/n3.jpg" }] };
+    const grown: DesignVoteContent = { screens: [...content.screens, { id: "extra", label: "Extra", width: 800, height: 500 }], entries: [...content.entries, { id: "n1", screen: "extra", style: "S1", image: "/design-vote/n1.jpg" }, { id: "n2", screen: "extra", style: "S2", image: "/design-vote/n2.jpg" }, { id: "n3", screen: "room", style: "S3", image: "/design-vote/n3.jpg" }] };
     const full = vote(99);
     const ballot = buildBallot(grown, VOTER, full);
     expect(ballot.screens.length).toBe(4);
@@ -177,7 +177,7 @@ describe("design vote ballot: what the voting page is sent", () => {
   });
 
   it("a screen with fewer than two designs is left out of the vote", () => {
-    const thin: DesignVoteContent = { screens: [...content.screens, { id: "thin", label: "Thin" }], entries: [...content.entries, { id: "t1", screen: "thin", style: "S", image: "/design-vote/t1.jpg" }] };
+    const thin: DesignVoteContent = { screens: [...content.screens, { id: "thin", label: "Thin", width: 800, height: 500 }], entries: [...content.entries, { id: "t1", screen: "thin", style: "S", image: "/design-vote/t1.jpg" }] };
     expect(buildBallot(thin, VOTER, []).screens.map((item) => item.screen.id)).toEqual(["room", "inbox", "phone"]);
   });
 
@@ -282,9 +282,9 @@ describe("design vote: the content file's own check", () => {
 
   it("names each kind of mistake", () => {
     const problems = (change: Partial<DesignVoteContent>) => designVoteContentProblems({ ...content, ...change }).join(" | ");
-    expect(problems({ screens: [...content.screens, { id: "room", label: "Again" }] })).toContain('"room" is used twice');
-    expect(problems({ screens: [...content.screens, { id: "Bad Id", label: "x" }] })).toContain("lower-case letters");
-    expect(problems({ screens: [...content.screens, { id: "lonely", label: "Lonely" }] })).toContain("needs at least two entries");
+    expect(problems({ screens: [...content.screens, { id: "room", label: "Again", width: 800, height: 500 }] })).toContain('"room" is used twice');
+    expect(problems({ screens: [...content.screens, { id: "Bad Id", label: "x", width: 800, height: 500 }] })).toContain("lower-case letters");
+    expect(problems({ screens: [...content.screens, { id: "lonely", label: "Lonely", width: 800, height: 500 }] })).toContain("needs at least two entries");
     expect(problems({ entries: [...content.entries, { ...content.entries[0] }] })).toContain("is used twice");
     expect(problems({ entries: [...content.entries, { id: "zz1", screen: "nowhere", style: "S", image: "/design-vote/zz1.jpg" }] })).toContain("not listed");
     expect(problems({ entries: [...content.entries, { id: "zz1", screen: "room", style: "S", image: "/elsewhere/zz1.jpg" }] })).toContain("under /design-vote/");

@@ -1,14 +1,14 @@
 /* #352: the What's New room's Suggest an Improvement bar. Uses the chat's own --chat-* tokens. */
 .bar, .box { flex: none; padding: 10px 14px; border-bottom: 1px solid var(--chat-line); background: var(--chat-panel); }
 .bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.thanks { margin: 0; color: var(--chat-palm); font-size: 13px; }
+.thanks { margin: 0; color: var(--chat-palm); font-size: calc(13px * var(--chat-text-scale, 1)); }
 .box { display: flex; flex-direction: column; gap: 10px; }
-.box label { display: flex; flex-direction: column; gap: 4px; color: var(--chat-muted); font-size: 12px; font-weight: 600; }
-.box textarea { width: 100%; box-sizing: border-box; min-height: 84px; max-height: 40dvh; padding: 8px 10px; border: 1px solid var(--chat-line); border-radius: 8px; background: var(--chat-bg); color: var(--chat-text); font: 400 15px/1.4 var(--chat-font-ui, system-ui, sans-serif); resize: vertical; }
+.box label { display: flex; flex-direction: column; gap: 4px; color: var(--chat-muted); font-size: calc(12px * var(--chat-text-scale, 1)); font-weight: 600; }
+.box textarea { width: 100%; box-sizing: border-box; min-height: 84px; max-height: 40dvh; padding: 8px 10px; border: 1px solid var(--chat-line); border-radius: 8px; background: var(--chat-bg); color: var(--chat-text); font: 400 calc(15px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui, system-ui, sans-serif); resize: vertical; }
 .box textarea:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: 0; }
 .box .send:disabled { cursor: not-allowed; opacity: .5; }
 
 /* Below 16px a phone zooms in on the box. */
 @media (max-width: 720px) {
-  .box textarea { font-size: 16px; }
+  .box textarea { font-size: calc(16px * max(1, var(--chat-text-scale, 1))); }
 }

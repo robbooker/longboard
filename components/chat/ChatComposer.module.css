@@ -13,7 +13,7 @@
   /* Grow with the draft up to max-height. */
   field-sizing: content; overflow-y: auto; resize: none;
   margin: 0; padding: 7px 0; border: 0; outline: 0; border-radius: 0;
-  background: transparent; color: inherit; font: 15px/1.4 var(--chat-font-ui);
+  background: transparent; color: inherit; font: calc(15px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui);
 }
 .input::placeholder { color: var(--chat-muted); opacity: 1; }
 .send, .mic, .add {
@@ -27,14 +27,14 @@
 .mic:disabled { opacity: .45; cursor: default; }
 .add {
   width: 40px; height: 40px; border: 1px solid var(--chat-line);
-  background: var(--chat-panel-raised); color: var(--chat-palm); font: 400 24px/1 var(--chat-font-ui);
+  background: var(--chat-panel-raised); color: var(--chat-palm); font: 400 calc(24px * var(--chat-text-scale, 1))/1 var(--chat-font-ui);
 }
 .add:disabled { opacity: .5; cursor: default; }
 .send:focus-visible, .mic:focus-visible, .add:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: 2px; }
 /* Recording, preview and dictation controls take their own line inside the field. */
 .field:has([data-voice-state]:not([data-voice-state="idle"])) { border-radius: 14px; padding-bottom: 6px; }
 /* 16px keeps iOS from zooming into the field. */
-@media (pointer: coarse) { .input { font-size: 16px; } }
+@media (pointer: coarse) { .input { font-size: calc(16px * max(1, var(--chat-text-scale, 1))); } }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* A mention list that stays in the flow (threads) sits on its own line above the text. */
 .field > [role="listbox"] { flex-basis: 100%; order: -1; margin: 6px 0 2px; }

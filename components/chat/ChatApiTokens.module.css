@@ -1,11 +1,11 @@
 .tokens { display: grid; gap: 1rem; min-width: 0; }
-.muted { margin: 0; font-size: .875rem; opacity: .75; }
+.muted { margin: 0; font-size: calc(.875rem * var(--chat-text-scale, 1)); opacity: .75; }
 .error { margin: 0; color: var(--dev-error); }
 .error:empty { display: none; }
 .notice { margin: 0; padding: .9rem; border: 1px solid var(--dev-line); border-radius: 10px; }
 .fresh { display: grid; gap: .7rem; padding: 1rem; border: 2px solid var(--dev-accent); border-radius: 12px; background: var(--dev-raised); }
 .fresh p { margin: 0; }
-.secret { display: block; padding: .7rem; border-radius: 8px; background: var(--dev-panel); font-family: var(--dev-mono, ui-monospace, monospace); font-size: .85rem; overflow-wrap: anywhere; user-select: all; }
+.secret { display: block; padding: .7rem; border-radius: 8px; background: var(--dev-panel); font-family: var(--dev-mono, ui-monospace, monospace); font-size: calc(.85rem * var(--chat-text-scale, 1)); overflow-wrap: anywhere; user-select: all; }
 .actions, .row { display: flex; flex-wrap: wrap; gap: .6rem; }
 .create { display: grid; gap: .5rem; }
 .create label { font-weight: 600; }

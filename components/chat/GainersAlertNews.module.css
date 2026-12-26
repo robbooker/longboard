@@ -14,7 +14,7 @@
 }
 .label {
   flex: none;
-  font-size: 11px;
+  font-size: calc(11px * var(--chat-text-scale, 1));
   font-weight: 700;
   letter-spacing: 0.06em;
   color: var(--chat-palm);
@@ -31,6 +31,6 @@
   overflow-wrap: anywhere;
 }
 .meta {
-  font-size: 12px;
+  font-size: calc(12px * var(--chat-text-scale, 1));
   color: var(--chat-muted);
 }

@@ -71,7 +71,7 @@
 
 .title {
   margin: 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--chat-text-scale, 1));
   font-weight: 700;
   line-height: 1.2;
 }
@@ -85,7 +85,7 @@
   color: var(--chat-muted);
   display: grid;
   place-items: center;
-  font: 600 18px/1 var(--chat-font-ui);
+  font: 600 calc(18px * var(--chat-text-scale, 1))/1 var(--chat-font-ui);
   cursor: pointer;
 }
 
@@ -113,7 +113,7 @@
 
 .empty {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--chat-text-scale, 1));
   line-height: 1.45;
   color: var(--chat-muted);
 }
@@ -131,7 +131,7 @@
   border-radius: 12px 12px 4px 12px;
   background: var(--chat-palm-fill);
   color: var(--chat-on-fill, #102017);
-  font-size: 13px;
+  font-size: calc(13px * var(--chat-text-scale, 1));
   line-height: 1.4;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -145,7 +145,7 @@
   border: 1px solid var(--chat-line);
   background: var(--chat-panel-raised);
   color: var(--chat-text);
-  font-size: 13px;
+  font-size: calc(13px * var(--chat-text-scale, 1));
   line-height: 1.45;
   display: flex;
   flex-direction: column;
@@ -167,7 +167,7 @@
 }
 
 .proposalLabel {
-  font-size: 12px;
+  font-size: calc(12px * var(--chat-text-scale, 1));
   font-weight: 600;
   color: var(--chat-muted);
 }
@@ -185,7 +185,7 @@
   border: 1px solid var(--chat-palm-fill);
   background: var(--chat-palm-fill);
   color: var(--chat-on-fill, #102017);
-  font: 600 13px/1.2 var(--chat-font-ui);
+  font: 600 calc(13px * var(--chat-text-scale, 1))/1.2 var(--chat-font-ui);
   cursor: pointer;
 }
 
@@ -201,7 +201,7 @@
   border: 1px solid var(--chat-line);
   background: var(--chat-panel);
   color: var(--chat-text);
-  font: 500 13px/1.2 var(--chat-font-ui);
+  font: 500 calc(13px * var(--chat-text-scale, 1))/1.2 var(--chat-font-ui);
   cursor: pointer;
 }
 
@@ -228,7 +228,7 @@
   border: 1px solid var(--chat-line);
   background: var(--chat-panel);
   color: var(--chat-text);
-  font: 500 13px/1.2 var(--chat-font-ui);
+  font: 500 calc(13px * var(--chat-text-scale, 1))/1.2 var(--chat-font-ui);
   cursor: pointer;
 }
 
@@ -251,7 +251,7 @@
 
 .resultLine {
   margin: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--chat-text-scale, 1));
   line-height: 1.35;
   color: var(--chat-palm);
   font-weight: 600;
@@ -259,14 +259,14 @@
 
 .resultMuted {
   margin: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--chat-text-scale, 1));
   line-height: 1.35;
   color: var(--chat-muted);
 }
 
 .status {
   margin: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--chat-text-scale, 1));
   color: var(--chat-muted);
 }
 
@@ -277,7 +277,7 @@
   border: 1px solid color-mix(in srgb, var(--chat-error) 55%, var(--chat-line));
   background: color-mix(in srgb, var(--chat-error) 12%, var(--chat-panel));
   color: var(--chat-text);
-  font-size: 12px;
+  font-size: calc(12px * var(--chat-text-scale, 1));
   line-height: 1.35;
 }
 
@@ -339,7 +339,7 @@
   border-radius: 10px;
   background: var(--chat-panel);
   color: var(--chat-text);
-  font: 400 14px/1.35 var(--chat-font-ui);
+  font: 400 calc(14px * var(--chat-text-scale, 1))/1.35 var(--chat-font-ui);
 }
 
 .input::placeholder {
@@ -360,7 +360,7 @@
   border: 0;
   background: var(--chat-palm-fill);
   color: var(--chat-on-fill, #102017);
-  font: 600 13px/1 var(--chat-font-ui);
+  font: 600 calc(13px * var(--chat-text-scale, 1))/1 var(--chat-font-ui);
   cursor: pointer;
 }
 
@@ -376,7 +376,7 @@
 
 @media (pointer: coarse) {
   .input {
-    font-size: 16px;
+    font-size: calc(16px * max(1, var(--chat-text-scale, 1)));
   }
 
   .yesButton,

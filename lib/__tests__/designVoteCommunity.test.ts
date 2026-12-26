@@ -5,7 +5,7 @@ import type { SavedPick } from "../designVote/results";
 
 // "How everyone voted". Screen "one" has two designs, so its numbers can be checked by hand.
 const content: DesignVoteContent = {
-  screens: [{ id: "one", label: "Screen one" }, { id: "two", label: "Screen two" }],
+  screens: [{ id: "one", label: "Screen one", width: 800, height: 500 }, { id: "two", label: "Screen two", width: 800, height: 500 }],
   entries: [
     { id: "a1", screen: "one", style: "Alpha", image: "/design-vote/a1.jpg" },
     { id: "b1", screen: "one", style: "Bravo", image: "/design-vote/b1.jpg" },

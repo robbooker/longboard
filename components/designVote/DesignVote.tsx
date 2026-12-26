@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import type { DesignVoteState, PublicEntry } from "@/lib/designVote/types";
 import DrawForm from "./DrawForm";
 import Finished from "./Finished";
@@ -148,12 +148,13 @@ export default function DesignVote() {
         Screen {turn.screenNumber} of {state.screens}, pick {turn.pick} of {turn.picks}
       </p>
       <p className={styles.lede}>{turn.screenLabel}</p>
-      <div className={styles.pair}>
+      {/* The pictures' shape, for the stylesheet: a picture's place is kept before it arrives, so the buttons never move. */}
+      <div className={styles.pair} style={{ "--dv-w": turn.shape.width, "--dv-h": turn.shape.height } as CSSProperties}>
         {sides.map(({ entry, name }) => (
           <section key={entry.id} className={styles.card} data-entry-id={entry.id}>
             <button type="button" className={styles.picture} onClick={() => setZoom(entry)} aria-label={`Enlarge the ${name} design`}>
               {/* eslint-disable-next-line @next/next/no-img-element -- a fixed picture from public/design-vote */}
-              <img key={entry.id} src={entry.image} alt={`The ${name} design`} onLoad={() => pictureLoaded(entry.id)} />
+              <img key={entry.id} src={entry.image} alt={`The ${name} design`} width={turn.shape.width} height={turn.shape.height} onLoad={() => pictureLoaded(entry.id)} />
             </button>
             <div className={styles.actions}>
               <button type="button" className={styles.choose} disabled={busy} onClick={() => void send(entry.id)} data-pick>

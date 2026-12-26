@@ -68,7 +68,7 @@
 
 .title {
   display: block;
-  font-size: 13px;
+  font-size: calc(13px * var(--chat-text-scale, 1));
   font-weight: 600;
   line-height: 1.35;
   color: var(--chat-text);
@@ -79,7 +79,7 @@
 
 .text {
   display: block;
-  font-size: 13px;
+  font-size: calc(13px * var(--chat-text-scale, 1));
   line-height: 1.4;
   color: var(--chat-muted);
   overflow: hidden;

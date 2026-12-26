@@ -1,24 +1,24 @@
 .pins { width: 100%; min-width: 0; }
-.pins h2 { margin: 8px 0; color: var(--chat-muted); font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
-.pins p { margin: 6px 0; color: var(--chat-muted); font-size: 12px; line-height: 1.5; }
-.pins button { min-height: 36px; padding: 8px; border: 1px solid var(--chat-line); border-radius: 8px; background: transparent; color: var(--chat-text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.pins h2 { margin: 8px 0; color: var(--chat-muted); font-size: calc(12px * var(--chat-text-scale, 1)); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.pins p { margin: 6px 0; color: var(--chat-muted); font-size: calc(12px * var(--chat-text-scale, 1)); line-height: 1.5; }
+.pins button { min-height: 36px; padding: 8px; border: 1px solid var(--chat-line); border-radius: 8px; background: transparent; color: var(--chat-text); font: inherit; font-size: calc(13px * var(--chat-text-scale, 1)); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .pins button:hover { background: var(--chat-palm-soft); }
 .pins button:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: 2px; }
 .pins button:disabled { cursor: wait; opacity: .65; }
 .row { display: flex; align-items: stretch; gap: 4px; margin-bottom: 4px; }
 .row .open { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
 .label { flex: 1; min-width: 0; }
-.pins .open .unread { flex: 0 0 auto; min-width: 22px; padding: 2px 5px; border-radius: 999px; background: var(--chat-palm); color: var(--chat-bg); font-size: 11px; font-weight: 800; line-height: 1.4; text-align: center; }
+.pins .open .unread { flex: 0 0 auto; min-width: 22px; padding: 2px 5px; border-radius: 999px; background: var(--chat-palm); color: var(--chat-bg); font-size: calc(11px * var(--chat-text-scale, 1)); font-weight: 800; line-height: 1.4; text-align: center; }
 .srOnly { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .row .remove { flex: 0 0 32px; text-align: center; }
 .pins .open span { margin: 0; max-width: none; color: inherit; font-size: inherit; text-align: left; }
-.pins h2 { font-size: 11px; font-weight: 600; letter-spacing: .06em; }
+.pins h2 { font-size: calc(11px * var(--chat-text-scale, 1)); font-weight: 600; letter-spacing: .06em; }
 /* UI-MENUS: in the header menu the Pin option is a plain menu row like Favorite, not a bordered sidebar button. */
-.pins[data-chat-pins="option"] button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 42px; padding: 10px 12px; border: 0; border-radius: 9px; background: transparent; color: inherit; font: 500 13px/1.4 var(--chat-font-ui, system-ui, sans-serif); overflow-wrap: normal; }
+.pins[data-chat-pins="option"] button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 42px; padding: 10px 12px; border: 0; border-radius: 9px; background: transparent; color: inherit; font: 500 calc(13px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui, system-ui, sans-serif); overflow-wrap: normal; }
 .pins[data-chat-pins="option"] button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pins[data-chat-pins="option"] button[aria-pressed="true"] { color: var(--chat-accent, #16a085); }
 .pins[data-chat-pins="option"] button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 /* A pinned app that is a site of its own is a link (it opens in a new tab); it looks like the buttons beside it. */
-.pins a.open { box-sizing: border-box; min-height: 36px; padding: 8px; border: 1px solid var(--chat-line); border-radius: 8px; background: transparent; color: var(--chat-text); font: inherit; font-size: 13px; text-align: left; text-decoration: none; overflow-wrap: anywhere; }
+.pins a.open { box-sizing: border-box; min-height: 36px; padding: 8px; border: 1px solid var(--chat-line); border-radius: 8px; background: transparent; color: var(--chat-text); font: inherit; font-size: calc(13px * var(--chat-text-scale, 1)); text-align: left; text-decoration: none; overflow-wrap: anywhere; }
 .pins a.open:hover { background: var(--chat-palm-soft); }
 .pins a.open:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: 2px; }
