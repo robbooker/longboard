@@ -12,6 +12,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { borrowNeeded, type GainersBorrow } from "@/lib/chatGainersBorrow";
 import { borrowForDay } from "@/lib/chatGainersBorrowDb";
 import { easternDay, factsNeeded } from "@/lib/chatGainersFacts";
+import { repostClubPickToLb } from "@/lib/lbClubAlertRepost";
 import { isUsMarketHoliday } from "@/lib/marketCalendar";
 import { afterMorningUpdateWindow } from "@/lib/morning-report/schedule";
 import {
@@ -224,6 +225,9 @@ export async function postPick(db: SupabaseClient, pick: ClubPick): Promise<{ po
         if (attempt === 1) console.error("stock-club pick push queue failed:", e instanceof Error ? e.message : "unknown");
       }
     }
+    // Rob 12-21: the same pick, once, in the LB room (off unless LB_CLUB_ALERT_REPOST=on). It never
+    // throws, and the club post above stands whatever happens here.
+    await repostClubPickToLb(db, pick, result.messageId);
   }
   return result;
 }
