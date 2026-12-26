@@ -42,18 +42,23 @@ const dms = Object.fromEntries(conversations.map((c) => [c.id, [{ id: randomUUID
 const table = { day: '2026-12-26', rows: ['ABCD', 'WXYZ', 'QRST', 'LMNO'].map((sym, i) => ({ sym, lastAlertAt: at(3 + i * 7), alerts: i + 1, country: 'United States', countryChecked: true, cashUsd: 12500000, cashMonthsLeft: 8, cashFlowPositive: false, cashChecked: true, instOwnPct: 4.2, instOwnChecked: true, notFound: false, quote: { price: 3.42 + i, changePct: 48.7 - i * 9, volume: 18250000 } })) };
 const activity = { mentions: [], dms: [], mentionCount: 0, dmCount: 0, mentionThrough: 0, dmThrough: 0, roomCounts: {}, roomThrough: {}, roomMessageCounts: Object.fromEntries(rooms.map((room) => [room, 0])), roomMessageThrough: {} };
 const writes = [], requests = [];
-let savedSix = null;
+let savedSix = null, sixVersion = null, sixClashes = 0;
+// What the real route does about two devices (unit-tested in chatCardLayoutRoute.test.ts): every
+// save is a new version, and a save made from an older one is refused with the cards as they are.
+const sixSave = (layout) => { savedSix = layout; sixVersion = new Date(Date.parse(sixVersion ?? '2026-12-26T10:00:00.000Z') + 1000).toISOString(); };
 
-// The Supabase client's own rule, which the page must live with: asking for a channel by a name
-// that is already open hands back that same channel, a channel can be subscribed once, and
-// removing it removes it for everyone holding it.
+// The Supabase client's own rules, which the page must live with: asking for a channel by a name
+// that is already open hands back that same channel, a channel can be subscribed once, removing it
+// removes it for everyone holding it, and removal takes a round trip to the server. Until that is
+// over the leaving channel is still the one handed back for its name, and subscribing to it does
+// nothing at all (recorded in window.deadSubscribes: the page must never do it).
 const supabaseMock = `export function createClient(){
   const live=(window.liveChannels??=new Map());window.openedChannels??=[];
   return {
     channel(name){let c=live.get(name);if(c)return c;
-      c={name,subscribed:false,on(){if(this.subscribed)throw new Error('listener added after subscribe: '+name);return this},subscribe(cb){if(this.subscribed)throw new Error('subscribed twice: '+name);this.subscribed=true;cb?.('SUBSCRIBED');return this},track:async()=>{},presenceState:()=>({})};
+      c={name,state:'closed',tracked:0,on(){if(this.state!=='closed')throw new Error('listener added after subscribe: '+name);return this},subscribe(cb){if(this.state==='joined')throw new Error('subscribed twice: '+name);if(this.state==='leaving'){(window.deadSubscribes??=[]).push(name);return this}this.state='joined';cb?.('SUBSCRIBED');return this},async track(){this.tracked++},presenceState:()=>({})};
       live.set(name,c);window.openedChannels.push(name);return c},
-    removeChannel(c){live.delete(c.name)},
+    removeChannel(c){c.state='leaving';return new Promise(done=>setTimeout(()=>{if(live.get(c.name)===c)live.delete(c.name);done('ok')},600))},
     auth:{onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}
   }}`;
 await build({
@@ -88,9 +93,10 @@ const server = createServer(async (req, res) => {
   if (req.url === '/chat-sw.js') { res.setHeader('Content-Type', 'text/javascript'); return res.end(''); }
   if (req.url.startsWith('/api/chat/card-layout')) {
     // The real route checks every card and keeps the stacks (unit-tested in chatCardLayoutRoute.test.ts); here it stores what it is sent.
-    if (req.method === 'GET') return send({ layout: savedSix, saved: !!savedSix });
+    if (req.method === 'GET') return send({ layout: savedSix, saved: !!savedSix, version: savedSix ? sixVersion : null });
     let raw = ''; for await (const chunk of req) raw += chunk; const body = JSON.parse(raw || '{}'); writes.push({ path: '/api/chat/card-layout', body });
-    savedSix = body.layout; return send({ layout: savedSix, saved: true });
+    if ('base' in body && body.base !== (savedSix ? sixVersion : null)) { sixClashes++; return send({ error: 'layout_changed', layout: savedSix, saved: !!savedSix, version: savedSix ? sixVersion : null }, 409); }
+    sixSave(body.layout); return send({ layout: savedSix, saved: true, version: sixVersion });
   }
   if (req.method !== 'POST') return send(read(req.url));
   let raw = ''; for await (const chunk of req) raw += chunk; const body = JSON.parse(raw || '{}');
@@ -153,12 +159,19 @@ try {
   assert.match(await p.$eval(`${pane(0)} [data-new-card]`, (e) => e.textContent), /What do you want here\?/);
   assert.equal(await p.$(`${pane(0)} textarea`), null, 'the card that was left is no longer mounted');
   assert.equal(await p.$eval(`${strip(0)} button[aria-label="Next card"]`, (e) => e.disabled), true);
-  assert.deepEqual(await liveChannels('longboard-public-chat-presence-'), ['longboard-public-chat-presence-gainers', 'longboard-public-chat-presence-shortscout'], 'its presence channel closed with it');
+  // Its presence channel closes with it, a few seconds later (kept that long in case the card comes straight back).
+  assert.equal((await liveChannels('longboard-public-chat-presence-main')).length, 1, 'still open just after the card went');
+  await p.waitForFunction(() => !window.liveChannels.has('longboard-public-chat-presence-main'), { timeout: 12000 });
+  assert.deepEqual(await liveChannels('longboard-public-chat-presence-'), ['longboard-public-chat-presence-gainers', 'longboard-public-chat-presence-shortscout']);
   await shot('3-new-card-box-quad');
   // The same room that pane 2 shows: allowed, and both work.
   assert.equal(await p.$eval(`${pane(0)} [data-new-card-select] option[value="room:shortscout"]`, (e) => e.disabled), false);
   await addCard(0, 'room:shortscout'); await waitWhere(0, 2, 2); await shows(0, 'Welcome to shortscout');
   assert.equal(await p.$eval(`${pane(0)} header select`, (e) => e.value), 'room:shortscout');
+  // The box whose button was pressed has gone: the keyboard's place moves to the new card's dot
+  // (which names it, and where the arrow keys work), not to the top of the page.
+  await p.waitForFunction((s) => document.activeElement?.closest(s) && document.activeElement.getAttribute('aria-current') === 'true', {}, strip(0));
+  assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Card 2 of 2: SS');
   assert.deepEqual(await liveChannels('longboard-public-chat-presence-'), ['longboard-public-chat-presence-gainers', 'longboard-public-chat-presence-shortscout'], 'two panes on one room share one presence channel');
 
   // 3. The same room on two panes: one draft, and a message sent from one shows in both, sent once.
@@ -204,8 +217,24 @@ try {
   await p.mouse.move(box.x + 40, box.y - 60); await p.mouse.wheel({ deltaY: -1400 }); await pause(500); await p.mouse.wheel({ deltaY: -600 }); await pause(700);
   const reading = await p.$eval(pane(0), (root) => { const rows = [...root.querySelectorAll('article[id^="chat-message-"]')], scroller = rows[0].closest('[class*="messages"]') ?? rows[0].parentElement, top = scroller.getBoundingClientRect().top; const row = rows.find((r) => r.getBoundingClientRect().bottom > top + 4); return { id: row.id, text: row.textContent.match(/LB line \d+/)?.[0] ?? '', newestShown: rows.at(-1).getBoundingClientRect().top < scroller.getBoundingClientRect().bottom }; });
   assert.equal(reading.newestShown, false, 'scrolled away from the newest message');
+  const mainPresence = () => p.evaluate(() => { const c = window.liveChannels.get('longboard-public-chat-presence-main'); return c ? { state: c.state, tracked: c.tracked, opened: window.openedChannels.filter((n) => n === c.name).length } : null; });
+  await p.waitForFunction(() => window.liveChannels.get('longboard-public-chat-presence-main')?.tracked >= 1);
+  const presenceBefore = await mainPresence();
   await next(0); await waitWhere(0, 2, 2); await shows(0, 'Welcome to shortscout');
   await previous(0); await waitWhere(0, 1, 2);
+  await p.waitForFunction((s) => document.querySelector(s)?.value === 'A draft to come back to', {}, `${pane(0)} textarea`);
+  // A quick flip away and back: the room's presence channel was never closed, so the count of
+  // people online and the member's own "here" carry straight on.
+  await pause(5500);
+  assert.deepEqual(await mainPresence(), presenceBefore, 'the same open channel after a quick flip');
+  assert.equal(presenceBefore.state, 'joined');
+  // Away long enough for it to start closing, and back while it still is: the page waits for the
+  // old channel to go and opens a new one (it must never subscribe to the one that is leaving).
+  await next(0); await waitWhere(0, 2, 2);
+  await p.waitForFunction(() => window.liveChannels.get('longboard-public-chat-presence-main')?.state === 'leaving', { timeout: 12000, polling: 20 });
+  await previous(0); await waitWhere(0, 1, 2);
+  await p.waitForFunction((n) => { const c = window.liveChannels.get('longboard-public-chat-presence-main'); return c?.state === 'joined' && c.tracked >= 1 && window.openedChannels.filter((x) => x === c.name).length === n + 1; }, { timeout: 12000 }, presenceBefore.opened);
+  assert.deepEqual(await p.evaluate(() => window.deadSubscribes ?? []), [], 'never subscribed to a channel that was closing');
   await p.waitForFunction((s) => document.querySelector(s)?.value === 'A draft to come back to', {}, `${pane(0)} textarea`);
   await p.waitForFunction((s, id) => { const root = document.querySelector(s), row = root?.querySelector(`[id="${id}"]`); if (!row) return false; const rows = [...root.querySelectorAll('article[id^="chat-message-"]')], scroller = row.closest('[class*="messages"]') ?? row.parentElement, a = scroller.getBoundingClientRect(), b = row.getBoundingClientRect(); return b.bottom > a.top && b.top < a.bottom && rows.at(-1).getBoundingClientRect().top >= a.bottom; }, { timeout: 20000 }, pane(0), reading.id);
   console.log(`Came back to "${reading.text}" with the draft kept.`);
@@ -258,6 +287,8 @@ try {
   await p.waitForSelector(`${pane(0)} [data-new-card]`);
   assert.match(await p.$eval(`${pane(0)} [data-new-card]`, (e) => e.textContent), /What do you want here\?/);
   assert.equal(await p.$(`${strip(0)} button[aria-label^="Remove "]`), null, 'nothing left to remove');
+  // The remove button that was pressed has gone with the last card: the keyboard's place is the box's choice list.
+  await p.waitForFunction((s) => document.activeElement?.matches('[data-new-card-select]') && !!document.activeElement.closest(s), {}, pane(0));
   assert.equal(await p.$eval(`${pane(0)} header select`, (e) => e.value), '');
   await addCard(0, 'room:main'); await waitWhere(0, 1, 1); await shows(0, 'LB line 70');
   await addCardAfter(0, 'room:shortscout'); await addCardAfter(0, 'room:social');
@@ -358,6 +389,54 @@ try {
   await p.waitForFunction(() => true); await pause(300);
   assert.deepEqual(sixSaved()[2], { type: 'room', source: 'main', stack: [{ type: 'room', source: 'social' }, { type: 'room', source: 'main' }], at: 1 }, 'the stack is saved with the card being shown');
   assert.deepEqual(sixSaved()[0], { type: 'room', source: 'main' }, 'a spot with one card is saved as it always was');
+  // Flipping through a stack is this device's own business: nothing is sent to the account's copy.
+  const sixPosts = () => writes.filter((w) => w.path === '/api/chat/card-layout').length;
+  {
+    const posts = sixPosts(), versionWas = sixVersion;
+    await p.click(`${sixStrip(3)} button[aria-label="Previous card"]`); await sixWait(3, 1, 2); assert.equal(await title(3), '#Social');
+    await p.click(`${sixStrip(3)} button[aria-label="New card"]`); await sixWait(3, 3, 2);
+    await p.click(`${sixStrip(3)} button[aria-label="Card 1 of 2: Social"]`); await sixWait(3, 1, 2);
+    await pause(800);
+    assert.equal(sixPosts(), posts, 'moving along a stack saved nothing to the account'); assert.equal(sixVersion, versionWas);
+    // It is remembered here, in this browser: a reload comes back to the same card of the stack.
+    assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('rb-chat-six-v1:test-account'))[2].at), 0);
+    await p.reload(); await p.waitForSelector(card(6)); await p.waitForFunction(() => !document.body.textContent.includes('Loading your cards'));
+    assert.deepEqual(await sixWhere(3), [1, 2]); assert.equal(await title(3), '#Social');
+    assert.equal(savedSix[2].at, 1, "the account's copy still has it as it was saved");
+
+    // Two devices. This page stays open while the member's other device adds a stack to spot 4 and
+    // a card to spot 3. Then this page, which has seen none of that, flips a card (nothing sent,
+    // nothing lost) and adds a card of its own: its save is refused, it takes up the other
+    // device's cards, adds its own on top, and saves that. Nothing the other device did is lost.
+    const theirs = JSON.parse(JSON.stringify(savedSix));
+    theirs[2] = { type: 'room', source: 'gainers', stack: [{ type: 'room', source: 'social' }, { type: 'room', source: 'main' }, { type: 'room', source: 'gainers' }], at: 2 };
+    theirs[3] = { type: 'room', source: 'developers', stack: [{ type: 'room', source: 'shortscout' }, { type: 'room', source: 'developers' }], at: 1 };
+    sixSave(theirs);
+    await p.click(`${sixStrip(3)} button[aria-label="Next card"]`); await sixWait(3, 2, 2); await pause(600);
+    assert.equal(sixPosts(), posts); assert.deepEqual(savedSix, theirs, 'a swipe on a page that is behind overwrote nothing');
+    const clashes = sixClashes;
+    await p.click(`${sixStrip(3)} button[aria-label="New card"]`); await p.waitForSelector(`${card(3)} [data-card-picker]`);
+    await p.$$eval(`${card(3)} [data-card-picker] input[type=radio]`, (r) => r.find((e) => e.value === 'room').click()); await p.select(`${card(3)} [data-card-picker] select`, 'lb-review');
+    await p.click(`${card(3)} [data-card-picker] button[type=submit]`);
+    // Spot 3: their Gainers card and this page's LB Review, both. Spot 4: their stack, where this page had nothing.
+    await sixWait(3, 4, 4); await sixWait(4, 2, 2);
+    assert.equal(sixClashes, clashes + 1, 'the save made from the old copy was refused once');
+    await p.waitForFunction(() => true); await pause(400);
+    assert.deepEqual(savedSix[2].stack.map((c) => c.source), ['social', 'main', 'gainers', 'lb-review'], "the other device's card and this page's are both saved");
+    assert.deepEqual(savedSix[3], theirs[3], "the other device's new stack is untouched");
+    assert.deepEqual([savedSix[0], savedSix[1], savedSix[4], savedSix[5]], [theirs[0], theirs[1], theirs[4], theirs[5]]);
+    assert.equal(await title(4), '#Developers');
+    assert.doesNotMatch(await p.evaluate(() => document.querySelector('p[role="status"]')?.textContent ?? ''), /couldn't be updated/);
+    // Removing on a page that is behind takes out only the card that was meant.
+    sixSave(savedSix.map((slot, i) => (i === 3 ? { type: 'room', source: 'developers' } : slot)));
+    await p.click(`${card(3)} button[aria-label="Remove card 3"]`); await sixWait(3, 3, 3); await sixWait(4, 1, 1);
+    await pause(400);
+    assert.deepEqual(savedSix[2].stack.map((c) => c.source), ['social', 'main', 'gainers']); assert.deepEqual(savedSix[3], { type: 'room', source: 'developers' });
+    // Back to the two cards the checks below expect in spot 3, and none in spot 4.
+    await p.click(`${card(3)} button[aria-label="Remove card 3"]`); await sixWait(3, 2, 2);
+    await p.click(`${card(4)} button[aria-label="Remove card 4"]`); await sixWait(4, 1, 0); await pause(400);
+    assert.deepEqual(savedSix[2].stack.map((c) => c.source), ['social', 'main']); assert.equal(savedSix[3], null);
+  }
   // Cancel on the new card page goes back to the last card.
   await p.click(`${sixStrip(1)} button[aria-label="New card"]`); await p.waitForSelector(`${card(1)} [data-card-picker]`);
   await p.$$eval(`${card(1)} [data-card-picker] button[type=button]`, (b) => b.find((e) => e.textContent.trim() === 'Cancel').click()); await sixWait(1, 1, 1);
