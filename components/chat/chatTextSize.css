@@ -1,0 +1,9 @@
+/* The chat's "Text size" setting (lib/chatTextSize.ts). The step is an attribute on the chat's root
+   (ChatTextSizeScope) and on <body> while the chat is open; each step is one number, and the chat's
+   style sheets multiply their type sizes by it: calc(13px * var(--chat-text-scale, 1)).
+   Default has no rule on purpose: the number is then 1 and every size is exactly what it was.
+   A unit test keeps these numbers in step with the list in lib/chatTextSize.ts. */
+[data-chat-text-size="s"] { --chat-text-scale: 0.9; }
+[data-chat-text-size="l"] { --chat-text-scale: 1.12; }
+[data-chat-text-size="xl"] { --chat-text-scale: 1.25; }
+[data-chat-text-size="xxl"] { --chat-text-scale: 1.4; }

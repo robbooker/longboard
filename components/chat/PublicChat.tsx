@@ -130,6 +130,7 @@ import { useReplyNavigation } from "./hooks/useReplyNavigation";
 import styles from "./PublicChat.module.css";
 import { useRoomAdmin } from "./room/useRoomAdmin";
 import type { ActionState, IdentityStatus } from "./room/types";
+import { getChatTextSize, setChatTextSize } from "./room/useChatTextSize";
 import { useChatTheme } from "./room/useChatTheme";
 import { useOffline } from "./room/useOffline";
 import { useRoomPresence } from "./room/useRoomPresence";
@@ -4579,6 +4580,8 @@ export default function PublicChat(props: PublicChatProps) {
         if (window.location.pathname !== path) window.location.assign(path);
       },
       setTheme,
+      getTextSize: getChatTextSize,
+      setTextSize: setChatTextSize,
       setPopupAlert: (alert, on) => saveToastPreference(alert, on),
       openRoom: (slug) => {
         helperActionsRef.current?.closeSearch();

@@ -15,6 +15,7 @@ import { ensureChatLindenFont } from "@/lib/chatLindenFont";
 import { ensureChatPaperFont } from "@/lib/chatPaperFont";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ChatIconName } from "../ChatIcon";
+import { followChatTextSizeAccount } from "./useChatTextSize";
 // #420: the colour combinations' colours. Loaded here so every themed surface has them.
 import "../chatPalettes.css";
 
@@ -133,6 +134,8 @@ export function useChatTheme(initialLook?: ChatLook | null, accountId?: string |
   }, []);
   useEffect(() => {
     // #407: once per page and account, read the account's theme; it wins over this device's copy.
+    // The text size is kept on the account the same way, and read at the same moment.
+    followChatTextSizeAccount(accountId);
     if (!accountId || account === accountId) return;
     account = accountId;
     fetch("/api/chat/theme", { cache: "no-store" })

@@ -9,6 +9,7 @@ import { createPortal } from "react-dom";
 import ChatHelper from "./ChatHelper";
 import ChatInstallGuide from "./ChatInstallGuide";
 import ChatPushSettings from "./ChatPushSettings";
+import { getChatTextSize, setChatTextSize } from "./room/useChatTextSize";
 import { useChatTheme } from "./room/useChatTheme";
 import { chooseDualView, DUAL_VIEW_MEDIA } from "@/lib/chatDualView";
 import { multiViewHelperContext, type MultiViewHelperHost } from "@/lib/chatHelperMultiView";
@@ -52,6 +53,8 @@ export default function ChatHelperMultiView({
     openPopout: (room) => openChatPopout(room),
     dispatch: (event) => window.dispatchEvent(event),
     setTheme,
+    getTextSize: getChatTextSize,
+    setTextSize: setChatTextSize,
     setPopupAlert: (alert, on) => saveToastPreference(alert, on),
   });
   if (!into) return null;

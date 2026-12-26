@@ -44,6 +44,7 @@ import {
   validateHelperChoices,
   type HelperActionContext,
 } from "@/lib/chatHelperActions";
+import type { ChatTextSize } from "@/lib/chatTextSize";
 import { TOAST_KINDS } from "@/lib/chatToasts";
 import {
   CHAT_HELPER_MODEL,
@@ -148,6 +149,8 @@ function makeFakeContext(overrides: Partial<HelperActionContext> = {}): HelperAc
     canAccessSuperstar: true,
     openView: vi.fn(),
     setTheme: vi.fn(),
+    getTextSize: vi.fn((): ChatTextSize => "m"),
+    setTextSize: vi.fn(),
     setPopupAlert: vi.fn(async () => true),
     openRoom: vi.fn(),
     openSettings: vi.fn(() => true),

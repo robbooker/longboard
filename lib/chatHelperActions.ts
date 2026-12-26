@@ -1,5 +1,16 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { CHAT_PALETTES, CHAT_THEME_VALUES, type ChatLook, type ChatTheme } from "@/lib/chatTheme";
+import {
+  CHAT_TEXT_SIZES,
+  CHAT_TEXT_SIZE_IDS,
+  CHAT_TEXT_SIZE_STEPS,
+  CHAT_TEXT_SIZE_WHERE,
+  chatTextSizeLabel,
+  parseChatTextSize,
+  stepChatTextSize,
+  type ChatTextSize,
+  type ChatTextSizeStep,
+} from "@/lib/chatTextSize";
 import { TOAST_KINDS, type ToastKind } from "@/lib/chatToastsSwitches";
 import { CHAT_ROOMS, type ChatRoom } from "@/lib/publicChat";
 
@@ -92,6 +103,11 @@ function formatPopupAlertDescriptionList(kinds: readonly ToastKind[]): string {
     .join(", ");
 }
 
+/** What set_text_size takes: one of the five sizes, or one step up or down from the size on screen. */
+export type ChatHelperTextSizeChoice = ChatTextSize | ChatTextSizeStep;
+const TEXT_SIZE_CHOICES: readonly ChatHelperTextSizeChoice[] = [...CHAT_TEXT_SIZE_IDS, ...CHAT_TEXT_SIZE_STEPS];
+const textSizeDescriptionList = CHAT_TEXT_SIZES.map((size) => `${size.id} (${size.label})`).join(", ");
+
 export type HelperParamSchema =
   | {
       type: "enum";
@@ -107,6 +123,7 @@ export type HelperParamSchema =
 export type HelperActionParamsById = {
   open_view: { view: ChatHelperViewId };
   set_theme: { theme: ChatLook };
+  set_text_size: { size: ChatHelperTextSizeChoice };
   set_popup_alert: { alert: ToastKind; on: ChatHelperPopupAlertState };
   open_room: { room: ChatHelperRoomSlug };
   open_settings: { panel: ChatHelperSettingsPanel };
@@ -155,6 +172,19 @@ export const CHAT_HELPER_CATALOG: ReadonlyArray<HelperActionSpec> = [
         type: "enum",
         values: THEME_IDS,
         description: "Theme or colour combination id.",
+      },
+    },
+    confirm: true,
+  },
+  {
+    id: "set_text_size",
+    title: "Change text size",
+    description: `Change how big the text is in the chat app (messages, names, the room list, the message box, menus and tables). Sizes, smallest to largest: ${textSizeDescriptionList}. Use bigger or smaller for one step from the member's current size, when they ask for bigger or smaller text or say the text is too small or too big to read. Use m when they ask for the normal, standard or default text size. Use xxl for the largest text and s for the smallest. The setting is also in ${CHAT_TEXT_SIZE_WHERE}.`,
+    params: {
+      size: {
+        type: "enum",
+        values: TEXT_SIZE_CHOICES,
+        description: `A size id (${CHAT_TEXT_SIZE_IDS.join(", ")}), or bigger or smaller for one step from the current size.`,
       },
     },
     confirm: true,
@@ -299,6 +329,9 @@ function pageLabel(page: ChatHelperPageId): string {
   return CHAT_HELPER_PAGES.find((p) => p.id === page)?.label ?? page;
 }
 
+/** Where the member can change the text size themselves; closes every answer about it. */
+const TEXT_SIZE_HINT = `You can change it any time in ${CHAT_TEXT_SIZE_WHERE}.`;
+
 export function formatHelperActionLabel<Id extends HelperActionId>(
   actionId: Id,
   params: HelperActionParamsById[Id],
@@ -311,6 +344,12 @@ export function formatHelperActionLabel<Id extends HelperActionId>(
     case "set_theme": {
       const theme = (params as HelperActionParamsById["set_theme"]).theme;
       return `Switch theme to ${themeLabel(theme)}`;
+    }
+    case "set_text_size": {
+      const size = (params as HelperActionParamsById["set_text_size"]).size;
+      const exact = parseChatTextSize(size);
+      if (exact) return `Set text size to ${chatTextSizeLabel(exact)}`;
+      return size === "bigger" ? "Make the text bigger" : "Make the text smaller";
     }
     case "set_popup_alert": {
       const { alert, on } = params as HelperActionParamsById["set_popup_alert"];
@@ -364,6 +403,12 @@ export function formatHelperDoneMessage<Id extends HelperActionId>(
     case "set_theme": {
       const theme = (params as HelperActionParamsById["set_theme"]).theme;
       return `Done. Your theme is now ${themeLabel(theme)}.`;
+    }
+    case "set_text_size": {
+      const size = (params as HelperActionParamsById["set_text_size"]).size;
+      const exact = parseChatTextSize(size);
+      if (exact) return `Done. Your text size is now ${chatTextSizeLabel(exact)}. ${TEXT_SIZE_HINT}`;
+      return `Done. The text is now ${size}. ${TEXT_SIZE_HINT}`;
     }
     case "set_popup_alert": {
       const { alert, on } = params as HelperActionParamsById["set_popup_alert"];
@@ -684,7 +729,11 @@ export type HelperActionContext = {
   /** Dual, Quad and Six: the offer's own wording when it must name a card before the member agrees. */
   describeAction?: (actionId: HelperActionId, params: unknown) => string | null;
   openView: (view: ChatHelperViewId, path: string) => HelperHandled<void>;
+  /** The text size on screen now; "bigger" and "smaller" step from it. */
   setTheme: (look: ChatLook) => void;
+  /** The text size on screen now; "bigger" and "smaller" step from it. */
+  getTextSize: () => ChatTextSize;
+  setTextSize: (size: ChatTextSize) => void;
   setPopupAlert: (alert: ToastKind, on: boolean) => Promise<boolean>;
   openRoom: (room: ChatRoom) => HelperHandled<void>;
   openSettings: (panel: ChatHelperSettingsPanel) => HelperHandled<boolean>;
@@ -731,6 +780,21 @@ export async function runHelperAction(
       const theme = (validParams as HelperActionParamsById["set_theme"]).theme;
       ctx.setTheme(theme);
       return { ok: true, message: formatHelperDoneMessage("set_theme", { theme }) };
+    }
+    case "set_text_size": {
+      const choice = (validParams as HelperActionParamsById["set_text_size"]).size;
+      const now = ctx.getTextSize();
+      const exact = parseChatTextSize(choice);
+      const size = exact ?? stepChatTextSize(now, choice as ChatTextSizeStep);
+      // One step past either end: nothing to change, and the answer says so.
+      if (!size) {
+        return { ok: true, message: `Your text is already at the ${choice === "bigger" ? "largest" : "smallest"} size. ${TEXT_SIZE_HINT}` };
+      }
+      if (size === now) {
+        return { ok: true, message: `Your text size is already ${chatTextSizeLabel(size)}. ${TEXT_SIZE_HINT}` };
+      }
+      ctx.setTextSize(size);
+      return { ok: true, message: formatHelperDoneMessage("set_text_size", { size }) };
     }
     case "set_popup_alert": {
       const { alert, on } = validParams as HelperActionParamsById["set_popup_alert"];
