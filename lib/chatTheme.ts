@@ -3,8 +3,10 @@
 // (Its id is not "paper": that is already the Paper colour combination below.)
 // "clean" is Clean: a light, quiet look in the device's own font, with white panels on a pale grey page,
 // rounded shapes, thin lines in place of borders and shadows, and one blue.
-export type ChatTheme = "dark" | "light" | "blade-runner" | "terminal" | "paper-terminal" | "paper-mono" | "clean";
-export const CHAT_THEME_VALUES: ChatTheme[] = ["dark", "light", "blade-runner", "terminal", "paper-terminal", "paper-mono", "clean"];
+// "juniper" is Juniper: warm and rounded, a white page with soft cards, pill buttons and one rose red.
+// "linden" is Linden: precise and cool, white cards with layered shadows on a pale grey page, one indigo.
+export type ChatTheme = "dark" | "light" | "blade-runner" | "terminal" | "paper-terminal" | "paper-mono" | "clean" | "juniper" | "linden";
+export const CHAT_THEME_VALUES: ChatTheme[] = ["dark", "light", "blade-runner", "terminal", "paper-terminal", "paper-mono", "clean", "juniper", "linden"];
 /** Where chat keeps the choice in this browser. The gainers pages read and write it too (#343). */
 export const CHAT_THEME_KEY = "longboard-public-chat-theme-v1";
 /** Mirrors the localStorage choice so the server can render the saved theme on first paint. */
@@ -87,12 +89,12 @@ export function chatPaletteCookie(palette: ChatPaletteId | null): string {
 export type GainersTheme = "light" | "dark";
 /** The themes drawn light: their pages, scrims and the gainers pages follow light colours. */
 export function isLightChatTheme(theme: ChatTheme): boolean {
-  return theme === "light" || theme === "paper-terminal" || theme === "paper-mono" || theme === "clean";
+  return theme === "light" || theme === "paper-terminal" || theme === "paper-mono" || theme === "clean" || theme === "juniper" || theme === "linden";
 }
 
 /**
  * #343: the gainers pages have light and dark only, so Blade Runner and Terminal (#378) show as dark
- * there and Paper Terminal (#464), Paper Mono and Clean as light. Null: nothing saved.
+ * there and Paper Terminal (#464), Paper Mono, Clean, Juniper and Linden as light. Null: nothing saved.
  */
 export function gainersThemeOf(saved: unknown): GainersTheme | null {
   const theme = parseChatTheme(saved);

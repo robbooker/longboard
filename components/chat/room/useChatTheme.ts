@@ -11,6 +11,7 @@ import {
   type ChatLook,
   type ChatTheme,
 } from "@/lib/chatTheme";
+import { ensureChatLindenFont } from "@/lib/chatLindenFont";
 import { ensureChatPaperFont } from "@/lib/chatPaperFont";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ChatIconName } from "../ChatIcon";
@@ -28,6 +29,10 @@ export const CHAT_THEMES: Array<{ value: ChatTheme; label: string; icon: ChatIco
   { value: "paper-mono", label: "Paper Mono", icon: "terminal" },
   // Light and quiet, in the device's own font: white panels, rounded shapes, one blue.
   { value: "clean", label: "Clean", icon: "sun" },
+  // Warm and rounded: a white page, soft cards, pill buttons, one rose red.
+  { value: "juniper", label: "Juniper", icon: "sun" },
+  // Precise and cool: white cards with soft shadows on a pale grey page, one indigo, set in Inter.
+  { value: "linden", label: "Linden", icon: "sun" },
 ];
 
 function saved(key: string): string | null {
@@ -143,6 +148,11 @@ export function useChatTheme(initialLook?: ChatLook | null, accountId?: string |
     // Paper Mono's font is declared only while that theme is the one on screen (lib/chatPaperFont.ts).
     if (paperMono) ensureChatPaperFont();
   }, [paperMono]);
+  const linden = parts?.theme === "linden";
+  useEffect(() => {
+    // Linden's font, the same way: declared only while Linden is on screen (lib/chatLindenFont.ts).
+    if (linden) ensureChatLindenFont();
+  }, [linden]);
   return {
     theme: parts?.theme ?? "dark",
     palette: parts?.palette ?? undefined,

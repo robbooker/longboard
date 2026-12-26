@@ -48,3 +48,22 @@
 .field:has([data-voice-state]:not([data-voice-state="idle"])) { padding-left: 8px; }
 /* Clean: the message box takes the blue edge and a soft ring while it is being typed in. */
 [data-theme="clean"] .field:has(.input:focus-visible) { outline: 0; border-color: var(--chat-palm); box-shadow: 0 0 0 3px rgba(11, 99, 206, 0.3); }
+/* Juniper: the message box is a white pill with a soft shadow; while it is typed in it takes the
+   black edge. Send is a round button in the rose red; the + is a plain round button. In a pane
+   that is not being typed in the box rests as a quiet grey pill. */
+[data-theme="juniper"] .field { border-radius: 24px; background: var(--chat-panel); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 6px 16px rgba(0, 0, 0, 0.06); }
+[data-theme="juniper"] .field:focus-within { border-color: var(--chat-line); }
+[data-theme="juniper"] .field:has(.input:focus-visible) { outline: 0; border-color: var(--chat-text); box-shadow: 0 0 0 1px var(--chat-text), 0 4px 14px rgba(0, 0, 0, 0.1); }
+[data-theme="juniper"][data-pane="true"] .field:not(:focus-within) { border-color: var(--chat-panel-raised); background: var(--chat-panel-raised); box-shadow: none; }
+[data-theme="juniper"] .send { background: linear-gradient(135deg, var(--chat-palm-fill), #d70466); }
+[data-theme="juniper"] .send[data-state="error"] { background: var(--chat-error); }
+[data-theme="juniper"] .add { border-color: transparent; background: transparent; color: var(--chat-text); }
+[data-theme="juniper"] .add:hover:not(:disabled) { background: var(--chat-panel-raised); }
+/* Linden: the message box is a pale grey field with 8px corners; while it is typed in it turns
+   white with the indigo edge and a soft ring. Send and the + are 6px buttons. */
+[data-theme="linden"] .field { border-radius: 8px; background: var(--chat-panel-raised); }
+[data-theme="linden"] .field:has(.input:focus-visible) { outline: 0; border-color: var(--chat-palm-fill); background: var(--chat-panel); box-shadow: 0 0 0 4px rgba(99, 91, 255, 0.22); }
+[data-theme="linden"] .send { border-radius: 6px; box-shadow: 0 0 0 1px #5851ea, 0 1px 1px rgba(0, 0, 0, 0.12), 0 2px 5px rgba(83, 58, 253, 0.25); }
+[data-theme="linden"] .send[data-state="error"] { box-shadow: none; }
+[data-theme="linden"] .mic { border-radius: 6px; }
+[data-theme="linden"] .add { border-color: transparent; border-radius: 6px; background: var(--chat-panel); color: var(--chat-muted); box-shadow: 0 0 0 1px rgba(60, 66, 87, 0.16), 0 1px 1px rgba(0, 0, 0, 0.08), 0 2px 5px rgba(60, 66, 87, 0.06); }

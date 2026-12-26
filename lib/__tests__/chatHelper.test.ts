@@ -204,6 +204,14 @@ describe("chatHelperActions catalog validation", () => {
       ok: true,
       proposal: { actionId: "set_theme", params: { theme: "clean" }, label: "Switch theme to Clean" },
     });
+    expect(validateHelperAction("set_theme", { theme: "juniper" })).toEqual({
+      ok: true,
+      proposal: { actionId: "set_theme", params: { theme: "juniper" }, label: "Switch theme to Juniper" },
+    });
+    expect(validateHelperAction("set_theme", { theme: "linden" })).toEqual({
+      ok: true,
+      proposal: { actionId: "set_theme", params: { theme: "linden" }, label: "Switch theme to Linden" },
+    });
     expect(validateHelperAction("set_popup_alert", { alert: "mentions", on: "on" })).toEqual({
       ok: true,
       proposal: {

@@ -4,3 +4,9 @@
 /* Paper Mono: one thin ruled line above the first unread message, in place of the box around it. */
 [data-theme="paper-mono"] :global(article):has(> .marker) { outline:0; box-shadow:0 -1px 0 var(--chat-palm); }
 [data-theme="paper-mono"] .marker { margin-top:6px; background:var(--chat-panel); }
+/* Juniper: the first unread message sits in a soft rounded outline, under a small pill in the rose red. */
+[data-theme="juniper"] :global(article):has(> .marker) { outline:1px solid color-mix(in srgb, var(--chat-palm-fill) 45%, var(--chat-panel)); outline-offset:2px; border-radius:16px; }
+[data-theme="juniper"] .marker { padding:3px 12px; border-color:transparent; border-radius:999px; background:var(--chat-palm-fill); color:var(--chat-on-fill); }
+/* Linden: an indigo bar down the first unread message's start, under a small indigo-tinted tag. */
+[data-theme="linden"] :global(article):has(> .marker) { outline:0; box-shadow:-3px 0 0 var(--chat-palm-fill); }
+[data-theme="linden"] .marker { border-color:transparent; border-radius:4px; background:color-mix(in srgb, var(--chat-palm-fill) 10%, var(--chat-panel)); color:var(--chat-palm); }

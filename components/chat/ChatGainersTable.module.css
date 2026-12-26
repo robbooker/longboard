@@ -177,3 +177,35 @@
 .nexusTip { position: absolute; top: calc(100% + 3px); left: 0; z-index: 5; width: max-content; max-width: min(320px, calc(100vw - 48px)); padding: 5px 8px; border: 1px solid var(--chat-line); border-radius: 5px; background: var(--chat-panel-raised, var(--chat-panel)); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); color: var(--chat-text); font-size: 12px; font-weight: 500; line-height: 1.4; white-space: normal; cursor: auto; }
 .nexusLink { color: var(--chat-palm); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
 .nexusLink:focus-visible { outline: 2px solid var(--chat-palm, currentColor); outline-offset: 2px; border-radius: 3px; }
+/* Juniper: the table is a soft white card with roomier rows and thin lines between them. A hovered
+   row is pale grey; the open row (its press releases showing) is pale grey with a black bar at its
+   start. */
+[data-theme="juniper"] .frame { border-radius: 20px; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.06); }
+[data-theme="juniper"] .table th, [data-theme="juniper"] .table td { border-bottom-color: color-mix(in srgb, var(--chat-line) 59%, var(--chat-panel)); }
+[data-theme="juniper"] .table thead th { border-bottom-color: var(--chat-line); }
+@media (min-width: 721px) {
+  [data-theme="juniper"] .table th, [data-theme="juniper"] .table td { padding-top: 13px; padding-bottom: 13px; }
+  [data-theme="juniper"] .table thead th { padding-top: 11px; padding-bottom: 11px; }
+  [data-theme="juniper"] .table .newsRow td { padding-top: 0; }
+}
+[data-theme="juniper"] .table .symbol { box-shadow: none; }
+[data-theme="juniper"] .table tbody tr[data-open] { background: var(--chat-panel-raised); }
+[data-theme="juniper"] .table tbody tr[data-open] .symbol { background: var(--chat-panel-raised); box-shadow: inset 3px 0 0 var(--chat-text); }
+[data-theme="juniper"] .rowLevels, [data-theme="juniper"] .rowNews { border-left: 0; border-radius: 14px; background: var(--chat-panel-raised); }
+[data-theme="juniper"] .countryCode, [data-theme="juniper"] .nexusButton, [data-theme="juniper"] .ahTag { border-radius: 999px; padding-inline: 5px; }
+/* The grey country block: a paler grey than the other looks use, so its 9.5px letters read (4.6:1). */
+[data-theme="juniper"] .countryCode:not(.countryRed) { background: color-mix(in srgb, var(--chat-muted) 12%, var(--chat-panel)); }
+/* Linden: the table is a white card drawn by its shadows; its headings are small capitals, the
+   sorted one in indigo. A hovered row is pale grey; the open row is tinted indigo with an indigo
+   bar at its start and its symbol in indigo. */
+[data-theme="linden"] .frame { border-color: transparent; border-radius: 8px; box-shadow: 0 0 0 1px rgba(60, 66, 87, 0.09), 0 2px 5px rgba(60, 66, 87, 0.08), 0 1px 1px rgba(0, 0, 0, 0.05); }
+[data-theme="linden"] .table th, [data-theme="linden"] .table td { border-bottom-color: color-mix(in srgb, var(--chat-line) 64%, var(--chat-panel)); }
+[data-theme="linden"] .table thead th { border-bottom-color: var(--chat-line); font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+[data-theme="linden"] .sortButton:hover, [data-theme="linden"] .table thead th[data-sorted] { color: var(--chat-palm); }
+[data-theme="linden"] .table .symbol { box-shadow: none; }
+[data-theme="linden"] .table tbody tr[data-open] { background: color-mix(in srgb, var(--chat-palm-fill) 6%, var(--chat-panel)); }
+[data-theme="linden"] .table tbody tr[data-open] .symbol { background: color-mix(in srgb, var(--chat-palm-fill) 6%, var(--chat-panel)); box-shadow: inset 3px 0 0 var(--chat-palm-fill); color: var(--chat-palm); }
+[data-theme="linden"] .rowLevels, [data-theme="linden"] .rowNews { border-left-color: var(--chat-palm-fill); border-radius: 0 6px 6px 0; background: var(--chat-panel-raised); }
+[data-theme="linden"] .countryCode, [data-theme="linden"] .nexusButton, [data-theme="linden"] .ahTag { border-radius: 4px; }
+/* The grey country block: a paler grey, as in Juniper (5.0:1). */
+[data-theme="linden"] .countryCode:not(.countryRed) { background: color-mix(in srgb, var(--chat-muted) 12%, var(--chat-panel)); }

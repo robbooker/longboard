@@ -14,11 +14,15 @@
 //  - a colour combination (#420) reaches every card and pane too, and one of the four themes clears it;
 //  - a reload (as after signing out and in on this device) keeps the theme;
 //  - Clean (a light theme) reaches every pane and card, and the pane or card being typed in shows the
-//    blue edge and soft ring, alone.
+//    blue edge and soft ring, alone;
+//  - Juniper and Linden (two more light themes) reach every pane and card too, each with its own
+//    shapes (20px and 8px panes) and its own mark on the pane or card being typed in (a 2px ring in
+//    the theme's accent, on that one alone); only Linden asks for its font.
 //
 // Usage: node scripts/tests/chat-multiview-theme-browser.mjs [--shots <dir>] [--root <checkout> --before]
 //   --shots writes t407-six-desktop.png, t407-six-phone.png, t407-dm-desktop.png, t407-dm-phone.png,
-//   t407-quad-menu-desktop.png, t407-quad-menu-phone.png, t407-clean-quad.png and t407-clean-six.png
+//   t407-quad-menu-desktop.png, t407-quad-menu-phone.png, t407-clean-quad.png, t407-clean-six.png and,
+//   for Juniper and Linden, t407-<theme>-quad.png and t407-<theme>-six.png
 //   (with --before: t407-before-*.png, no checks).
 import {build} from 'esbuild';
 import {createServer} from 'node:http';
@@ -69,11 +73,14 @@ function read(path){const u=new URL(path,'http://localhost');const room=u.search
 }
 // The server's check, as the real route does it for this member (unit-tested in chatCardLayoutRoute.test.ts).
 const allowed=c=>c===null||(c.type==='room'&&rooms.includes(c.source))||(c.type==='dm'&&conversations.some(d=>d.id===c.source))||(c.type==='gainers-table'&&c.source===''&&gainersTable);
+let fontRequests=0;
 const server=createServer(async(req,res)=>{
  const send=(data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
  if(req.url.startsWith('/chat/quad')||req.url.startsWith('/chat/six')){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0}</style><link rel="stylesheet" href="/bundle.css"><div id="root"></div><script src="/bundle.js"></script>');}
  if(['/bundle.js','/bundle.css'].includes(req.url)){res.setHeader('Content-Type',req.url.endsWith('css')?'text/css':'text/javascript');return res.end(await readFile(join(dir,req.url.slice(1))));}
  if(req.url==='/chat-sw.js'){res.setHeader('Content-Type','text/javascript');return res.end('');}
+ // Linden's font, served as the app serves it (public/fonts), and counted: no other theme asks for it.
+ if(req.url==='/fonts/inter/Inter-var-latin.woff2'){fontRequests++;res.setHeader('Content-Type','font/woff2');return res.end(await readFile(join(root,'public',req.url)));}
  if(req.url.startsWith('/api/chat/card-layout')){
   if(layoutStatus!==200)return send({error:'layout_unavailable'},layoutStatus);
   if(req.method==='GET')return send({layout:saved?saved.map(c=>allowed(c)?c:null):null,saved:!!saved});
@@ -165,7 +172,7 @@ try{
  if(!before){
   terminal(await look(p),'Quad (the theme chosen in Six)');
   await openMenu(p);
-  assert.deepEqual(await p.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.map(b=>b.textContent.trim())),['Dark','Light','Blade Runner','Terminal','Paper Terminal','Paper Mono','Clean']);
+  assert.deepEqual(await p.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.map(b=>b.textContent.trim())),['Dark','Light','Blade Runner','Terminal','Paper Terminal','Paper Mono','Clean','Juniper','Linden']);
   assert.equal(await p.$('[data-view-theme-menu]'),null,'the toolbar no longer carries its own theme menu (#420)');
   await pause(300);await shot(p,'quad-menu-desktop');
   await pick(p,'Blade Runner');
@@ -214,6 +221,56 @@ try{
   await box('section[data-card="2"]');await p.keyboard.type('Typing in card two');await pause(300);
   await typingShown('Six');
   await shot(p,'clean-six');
+  // Juniper and Linden: two more light looks. Each reaches every pane and card, keeps its own shapes,
+  // and marks the pane or card being typed in with a 2px ring in its accent, on that one alone.
+  for(const L of [
+   {id:'juniper',label:'Juniper',tint:'rgb(224, 11, 65)',ring:/^rgb\(224, 11, 65\) 0px 0px 0px 2px, rgba\(224, 11, 65, 0\.18\) 0px 10px 28px 0px$/,radius:'20px',font:/^system-ui/,ownFont:false},
+   {id:'linden',label:'Linden',tint:'rgb(99, 91, 255)',ring:/^rgb\(99, 91, 255\) 0px 0px 0px 2px, rgba\(99, 91, 255, 0\.2\) 0px 0px 0px 6px, /,radius:'8px',font:/^Inter, /,ownFont:true},
+  ]){
+   await p.setViewport({width:1440,height:900});
+   await p.goto(base+'/chat/quad');await p.waitForSelector('select');await dmShown(p);await pause(300);
+   await openMenu(p);await pick(p,L.label);await allAre(p,L.id);
+   assert.deepEqual(await p.$$eval('dialog[open] [data-look][aria-pressed="true"]',b=>b.map(x=>x.textContent.trim())),[L.label]);
+   assert.equal(await p.evaluate(()=>localStorage.getItem('longboard-public-chat-theme-v1')),L.id);
+   assert.ok((await ctx.cookies(base+'/chat')).some(c=>c.name==='longboard-chat-theme'&&c.value===L.id),`the first-paint cookie carries ${L.label}`);
+   await p.keyboard.press('Escape');await pause(400);
+   // Linden's font rule is added, and its file asked for, once Linden is on screen. Juniper (picked on
+   // a page opened in Clean) adds no rule, and nothing before Linden has asked for the file.
+   await p.evaluate(()=>document.fonts.ready);await pause(300);
+   assert.equal(await p.evaluate(()=>document.querySelectorAll('style[data-chat-linden-font]').length),L.ownFont?1:0,`${L.label}: the font rule`);
+   assert.equal(fontRequests>0,L.ownFont,`${L.label}: ${fontRequests} requests for Linden's font file`);
+   const lightLook=async where=>{
+    const l=await look(p);
+    assert.ok(l.themes.every(t=>t===L.id),`${where}: every surface in ${L.label} (${l.themes})`);
+    assert.ok(l.headers.length>0&&l.headers.every(h=>h.lum>0.85&&L.font.test(h.font)&&!/JetBrains|Paper Mono/.test(h.font)),`${where}: light headers in the theme's font ${JSON.stringify(l.headers)}`);
+    assert.ok(l.page>0.8,`${where}: a light page (${l.page})`);
+    assert.ok(l.dm.length>0,`${where}: DM messages on screen`);
+    for(const m of l.dm){assert.ok(m.bg>0.7,`${where}: DM message background light (${m.bg})`);assert.ok(m.text<0.05,`${where}: DM text dark (${m.text})`);}
+   };
+   const marked=async where=>{
+    const all=await panes(),typing=all.filter(x=>x.typing);
+    assert.equal(typing.length,1,`${where}: one pane holds the keyboard ${JSON.stringify(all)}`);
+    assert.equal(typing[0].edge,L.tint,`${where}: the pane being typed in has the accent edge`);
+    assert.match(typing[0].ring,L.ring,`${where}: and its ring`);
+    for(const other of all.filter(x=>!x.typing)){assert.notEqual(other.edge,L.tint,`${where}: no accent edge on the other panes`);assert.doesNotMatch(other.ring,L.ring,`${where}: no ring on the other panes`);}
+    assert.ok(all.every(x=>x.radius===L.radius),`${where}: ${L.radius} panes ${JSON.stringify(all.map(x=>x.radius))}`);
+   };
+   await lightLook(`Quad in ${L.label}`);
+   assert.ok((await panes()).every(x=>!x.typing&&x.edge!==L.tint),`${L.label}: no pane is marked before one is typed in`);
+   await box('section[aria-label^="Pane 1:"]');await p.keyboard.type('Typing in pane one');await pause(300);
+   await marked(`Quad in ${L.label}`);
+   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0,`Quad in ${L.label}: no sideways scroll`);
+   await shot(p,`${L.id}-quad`);
+   await box('section[aria-label^="Pane 3:"]');await pause(300);
+   await marked(`Quad in ${L.label}, a DM pane`);
+   await p.setViewport({width:1920,height:1080});
+   await p.goto(base+'/chat/six');await p.waitForSelector('section[data-card="6"]');await dmShown(p);
+   await p.waitForFunction(()=>[...document.querySelectorAll('section[data-card] article')].some(e=>e.checkVisibility()&&/Welcome to main/.test(e.textContent)),{timeout:20000});await pause(700);
+   await lightLook(`Six in ${L.label}`);
+   await box('section[data-card="2"]');await p.keyboard.type('Typing in card two');await pause(300);
+   await marked(`Six in ${L.label}`);
+   await shot(p,`${L.id}-six`);
+  }
   // Back to Terminal for the phone checks below.
   await p.evaluate(()=>localStorage.setItem('longboard-public-chat-theme-v1','terminal'));
  }else{await shot(p,'quad-menu-desktop');}

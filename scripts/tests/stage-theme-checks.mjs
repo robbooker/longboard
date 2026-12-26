@@ -9,8 +9,8 @@ const THEMES=[...source.match(/CHAT_THEME_VALUES: ChatTheme\[\] = \[([^\]]+)\]/)
 const PALETTES=[...source.matchAll(/\{ id: "([a-z-]+)", label: "[^"]+", base: "(dark|light)" \}/g)].map(m=>({theme:m[2],palette:m[1]}));
 /** Every look: the themes, then each colour combination on its base theme. */
 export const LOOKS=[...THEMES.map(theme=>({id:theme,theme,palette:null})),...PALETTES.map(p=>({id:p.palette,...p}))];
-assert.equal(THEMES.length,7,`the themes in lib/chatTheme.ts: ${THEMES}`);assert.equal(LOOKS.length,19,`every look: ${LOOKS.map(l=>l.id)}`);
-export const LIGHT_LOOKS=new Set(['light','paper-terminal','paper-mono','clean',...PALETTES.filter(p=>p.theme==='light').map(p=>p.palette)]);
+assert.equal(THEMES.length,9,`the themes in lib/chatTheme.ts: ${THEMES}`);assert.equal(LOOKS.length,21,`every look: ${LOOKS.map(l=>l.id)}`);
+export const LIGHT_LOOKS=new Set(['light','paper-terminal','paper-mono','clean','juniper','linden',...PALETTES.filter(p=>p.theme==='light').map(p=>p.palette)]);
 const THEME_KEY='longboard-public-chat-theme-v1',PALETTE_KEY='longboard-chat-palette-v1';
 
 /** Changes the look as a second tab would: storage, then the browser's storage event. No reload. */
