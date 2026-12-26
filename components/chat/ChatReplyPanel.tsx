@@ -56,7 +56,7 @@ import { AiInsightsText, LinkedText } from "./ChatMessageBody";
 import PanelErrorBoundary from "./PanelErrorBoundary";
 import { AI_INSIGHTS_BOT } from "@/lib/chatAiInsightsText";
 import { ChatPollCard, ChatPollComposer } from "./ChatPoll";
-import { isPollBody } from "@/lib/chatPolls";
+import { isPollBody } from "@/lib/chatPollsText";
 import MessageReactions, { openRowReactionPicker } from "./MessageReactions";
 import MessageActions from "./MessageActions";
 import MessageLengthNotice from "./MessageLengthNotice";

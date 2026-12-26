@@ -322,7 +322,7 @@ export const TESTS = [
   { name: 'chat-column-resize' },
   { name: 'chat-photo-next', env: ['attachments'], timeout: 300 },
   { name: 'chat-pins' },
-  { name: 'chat-polls', env: ['ably'] },
+  { name: 'chat-polls', area: 'polls', env: ['ably'] },
   { name: 'chat-posting-links', fixture: 'none' },
   { name: 'chat-profile-owner', fixture: 'none' },
   { name: 'chat-push-settings', area: 'push', fixture: 'none' },

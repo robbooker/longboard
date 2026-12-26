@@ -472,6 +472,22 @@
       ],
       "public": [],
       "allowed": []
+    },
+    {
+      "id": "polls",
+      "name": "Polls",
+      "protects": "Polls in rooms: making a poll, the poll card and voting, closing a poll, the route behind them, and the rules for what a reader may see of the votes.",
+      "files": [
+        "lib/chatPolls**",
+        "components/chat/ChatPoll**",
+        "app/api/chat/polls/**"
+      ],
+      "public": [
+        { "file": "components/chat/ChatPoll.tsx", "offers": "The poll card, the make-a-poll box, and the provider that keeps a screen's polls up to date: for the message row and the reply panel (the card), the two composers and the host panel (the box), and the three screens that show polls (the provider).", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/RoomMessageRow.tsx", "components/chat/ChatReplyPanel.tsx", "components/chat/room/RoomComposer.tsx", "components/chat/popout/HostPanelPolls.tsx", "components/chat/popout/HostPanelWindow.tsx", "components/chat/studio/StudioHostClient.tsx"] },
+        { "file": "lib/chatPollsText.ts", "offers": "The words a poll post starts with and how the chat recognises one (isPollBody). No imports, no database, no network." },
+        { "file": "lib/chatPollsHost.ts", "offers": "The poll as the host may see it (shapeHostPoll: live counts, never who voted on an anonymous poll) and its two shapes, for the stage's poll route and the pop-out host panel. Passes on three names from lib/chatPolls.ts and nothing else.", "onlyFrom": ["app/api/chat/stage/polls/route.ts", "components/chat/popout/HostPanelPolls.tsx"] }
+      ],
+      "allowed": []
     }
   ]
 }

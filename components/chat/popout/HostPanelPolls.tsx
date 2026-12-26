@@ -3,8 +3,8 @@
 // Reuses the existing ChatPollComposer modal to create polls into the room chat and lists the
 // room's currently open polls from this broadcast with live tallies and the existing Close action.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ChatPoll } from "@/lib/chatPolls";
-import { isPollBody } from "@/lib/chatPolls";
+import type { ChatPoll } from "@/lib/chatPollsHost";
+import { isPollBody } from "@/lib/chatPollsText";
 import { CHAT_POLL_EVENT, type ChatPollEventDetail, type RoomEventDetail } from "@/lib/chatRealtimeChannels";
 import { CHAT_STAGE_EVENT, type ChatStageEventDetail } from "@/lib/chatStageLive";
 import type { ChatRoom } from "@/lib/publicChat";

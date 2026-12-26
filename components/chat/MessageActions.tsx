@@ -1,5 +1,5 @@
 "use client";
-import { isPollBody } from "@/lib/chatPolls";
+import { isPollBody } from "@/lib/chatPollsText";
 import ComposerLinkPreview from "./ComposerLinkPreview";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useMessageActionMenu } from "./hooks/useMessageActionMenu";

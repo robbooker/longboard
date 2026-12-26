@@ -5,7 +5,8 @@
 The chat is one app, but it is built in **areas**: Gainers, Booker Stock Club, DMs, TV,
 Membership and Billing, Webinar Sign-up, Calendar of Events, Reader, Tasks, Search, What's New,
 Studio and Stage, Phone Notifications, Games, Short Selling News, AI Insights, Runner Risk Watch,
-the Helper, Feature Requests, Desk Strip, and the Trading Desk. Each area is a group of files that do one job.
+the Helper, Feature Requests, Desk Strip, Polls, and the Trading Desk. Each area is a group of files that do
+one job.
 
 A **wall** is a rule about which files may use which. Files inside an area can use each other
 freely. Files outside it may use only a short, named list of that area's files: its **public
@@ -537,6 +538,30 @@ Public files: none. Nothing outside imports it. Allowed crossings: none. It read
 areas, always through their public files (Gainers, Calendar of Events, Short Selling News) and,
 for the desk snapshot, through the crossings the Trading Desk's own wall lists.
 
+#### Polls (`polls`, 5 files)
+
+Polls in rooms: making a poll, the poll card and voting, closing a poll, the route behind them, and
+the rules for what a reader may see of the votes.
+
+Lives in: `lib/chatPolls*`, `components/chat/ChatPoll*`, `app/api/chat/polls/`.
+
+Not in it: the host's poll list in the pop-out host panel and the stage's poll route
+(`components/chat/popout/HostPanelPolls.tsx`, `app/api/chat/stage/polls/`, both Studio and Stage;
+they use the public files below), the poll's live event name (`lib/chatRealtimeChannels.ts`, shared)
+and the phone notification for a new poll (Phone Notifications).
+
+| Public file | What it offers | Who may import it |
+| --- | --- | --- |
+| `components/chat/ChatPoll.tsx` | The poll card, the make-a-poll box and the provider that keeps a screen's polls up to date | Only `PublicChat.tsx`, `RoomMessageRow.tsx`, `ChatReplyPanel.tsx`, `room/RoomComposer.tsx`, `popout/HostPanelPolls.tsx`, `popout/HostPanelWindow.tsx` and `studio/StudioHostClient.tsx` |
+| `lib/chatPollsText.ts` | The words a poll post starts with and how the chat recognises one (`isPollBody`); no imports, no database | Anyone (today: the message row, the message menu, the reply panel, the host panel) |
+| `lib/chatPollsHost.ts` | The poll as the host may see it (`shapeHostPoll`) and its two shapes | Only `app/api/chat/stage/polls/route.ts` and `popout/HostPanelPolls.tsx` |
+
+`chatPollsText.ts` was cut out of `lib/chatPolls.ts` unchanged, and `chatPollsHost.ts` holds no code
+of its own: it passes on three names. So the poll rules themselves (`lib/chatPolls.ts`: what makes a
+valid poll, what a reader may see, how a tap changes a vote) and the route are private.
+
+Allowed crossings: none.
+
 #### Trading Desk (`desk`, 40 files)
 
 Its own wall and its own lists: `scripts/desk-wall/rules.json`. No file is in both the desk and
@@ -553,7 +578,7 @@ npm run test:area -- gainers --browser   unit tests, then its browser tests too 
 
 Areas: `gainers`, `club`, `dms`, `tv`, `billing`, `webinar`, `calendar`, `reader`, `tasks`, `search`,
 `whatsnew`, `studio`, `push`, `games`, `ssnews`, `insights`, `runner`, `helper`, `features`,
-`deskstrip`, `desk`.
+`deskstrip`, `polls`, `desk`.
 
 - **Unit tests** are found, not listed: every `lib/**/__tests__/*.test.ts` file that imports one
   of the area's files. (An area can name extras under `"tests"` in `areas.json`.)
@@ -621,6 +646,13 @@ public wording file (`lib/chatAiInsightsText.ts`), and the server file passes it
 None. Nothing had to move: every import from outside already went to a file that makes a sensible
 front door.
 
+### Into Polls (0)
+
+None. Two of Polls' three files were imported by seven files across the chat and the stage, so a
+wall would have been all front door. Two small files fixed that: the wording the chat uses to
+recognise a poll post moved unchanged to `lib/chatPollsText.ts`, and the stage's poll route and host
+panel take the host's view of a poll through `lib/chatPollsHost.ts`. `lib/chatPolls.ts` is private now.
+
 ### Worth a look, though the wall allows it
 
 - Membership and Billing leans on shared chat code that has no wall: the chat sign-in
@@ -665,9 +697,6 @@ front door.
     area must have a browser test (a test checks it) and Radio has none. Write one, then wall it.
   - Clarity (9 files). The DM screen draws Clarity's tools row itself, with Clarity's own
     stylesheet (`ClarityReview.module.css`). The row should become a Clarity component first.
-  - Polls (3 files). Two of the three are imported by seven files across the chat and the
-    stage, so a wall would be all front door. The stage's poll route and host panel sit in
-    Studio and Stage.
   - News (5 files). The Polygon and FMP readers are also used by the Producer's morning run and
     the gainers row news; they are shared code more than one feature. Decide where they belong
     first.
