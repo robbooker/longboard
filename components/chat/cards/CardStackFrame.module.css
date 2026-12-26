@@ -1,0 +1,63 @@
+/* Card stacks (CardStackFrame.tsx): the card strip under a pane's top bar, and the sliding body.
+   Every colour is a chat theme token, and every size follows the member's text size. */
+
+/* The top bar and the strip are where a finger swipes the stack: sideways moves there are ours,
+   up-and-down ones still scroll the page as usual. */
+.zone { touch-action: pan-y; }
+
+.strip { flex: none; display: flex; align-items: center; gap: 2px; min-height: calc(26px * var(--chat-text-scale, 1)); padding: 1px 6px; border-bottom: 1px solid var(--chat-line); background: var(--chat-panel); color: var(--chat-muted); font: 500 calc(12px * var(--chat-text-scale, 1))/1 var(--chat-font-ui); user-select: none; -webkit-user-select: none; }
+.arrow, .remove, .dot { flex: none; display: inline-grid; place-items: center; border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0; font: inherit; }
+.arrow, .remove { width: calc(28px * var(--chat-text-scale, 1)); height: calc(24px * var(--chat-text-scale, 1)); border-radius: 6px; font-size: calc(17px * var(--chat-text-scale, 1)); line-height: 1; color: var(--chat-text); }
+.remove { margin-left: auto; font-size: calc(12px * var(--chat-text-scale, 1)); color: var(--chat-muted); }
+.arrow:disabled { opacity: 0.28; cursor: default; }
+.arrow:not(:disabled):hover, .remove:hover, .dot:hover { background: var(--chat-panel-raised); color: var(--chat-text); }
+.dots { display: inline-flex; align-items: center; min-width: 0; }
+.dot { width: calc(18px * var(--chat-text-scale, 1)); height: calc(24px * var(--chat-text-scale, 1)); border-radius: 6px; }
+.dot > span { display: block; width: calc(7px * var(--chat-text-scale, 1)); height: calc(7px * var(--chat-text-scale, 1)); border-radius: 50%; background: color-mix(in srgb, var(--chat-muted) 55%, transparent); }
+.dot[aria-current="true"] > span { background: var(--chat-palm); transform: scale(1.3); }
+.dot[data-new] > span { width: auto; height: auto; border-radius: 0; background: none; font-size: calc(15px * var(--chat-text-scale, 1)); line-height: 1; font-weight: 600; color: var(--chat-muted); }
+.dot[data-new][aria-current="true"] > span { background: none; color: var(--chat-palm); transform: none; }
+.where { margin-left: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.arrow:focus-visible, .remove:focus-visible, .dot:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: -2px; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The body: the card being shown fills it, exactly as it did before stacks (a plain box the size
+   of the body, as the body itself was). */
+.slide, .card { position: absolute; inset: 0; }
+
+/* While a finger drags the stack, the name of the card that is coming shows behind the one leaving. */
+.peek { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 18px; color: var(--chat-muted); background: var(--chat-panel-raised); font: 600 calc(14px * var(--chat-text-scale, 1)) var(--chat-font-ui); }
+.peek[data-side="next"] { justify-content: flex-end; text-align: right; }
+.peek[data-side="prev"] { justify-content: flex-start; }
+.peek + .slide { background: var(--chat-panel); box-shadow: 0 0 18px rgba(0, 0, 0, 0.18); }
+
+/* A card that just arrived slides in from the side it came from. Nothing is left on the card
+   afterwards (a lasting transform would misplace the pop-up menus inside it). */
+@keyframes cardFromNext { from { transform: translateX(28px); opacity: 0.4; } }
+@keyframes cardFromPrev { from { transform: translateX(-28px); opacity: 0.4; } }
+.card[data-enter="next"] { animation: cardFromNext 0.18s ease-out; }
+.card[data-enter="prev"] { animation: cardFromPrev 0.18s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .card[data-enter] { animation: none; }
+}
+
+/* The new card page (Dual and Quad): one plain box that asks what goes here. */
+.newCard { display: flex; flex-direction: column; gap: 12px; padding: 20px; overflow: auto; color: var(--chat-text); font: 400 calc(14px * var(--chat-text-scale, 1))/1.4 var(--chat-font-ui); }
+.newCard h3 { margin: 0; font: 600 calc(16px * var(--chat-text-scale, 1))/1.25 var(--chat-font-ui); }
+.newCard p { margin: 0; color: var(--chat-muted); }
+.newCard label { display: grid; gap: 6px; color: var(--chat-muted); font-size: calc(13px * var(--chat-text-scale, 1)); max-width: 420px; }
+.newCard select { width: 100%; font: 600 calc(15px * var(--chat-text-scale, 1)) var(--chat-font-ui); color: var(--chat-text); background: var(--chat-panel-raised); border: 1px solid var(--chat-line); border-radius: 8px; padding: 10px; }
+.newCardActions { display: flex; gap: 8px; }
+.newCardActions button { border: 1px solid var(--chat-line); border-radius: 8px; background: var(--chat-panel-raised); color: inherit; padding: 9px 14px; cursor: pointer; font: 500 calc(14px * var(--chat-text-scale, 1)) var(--chat-font-ui); }
+.newCardActions button[data-primary] { background: var(--chat-palm); border-color: var(--chat-palm); color: var(--chat-bg); font-weight: 600; }
+.newCardActions button:disabled { opacity: 0.5; cursor: not-allowed; }
+.newCard select:focus-visible, .newCardActions button:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: 2px; }
+
+/* Fingers (tablets, touch laptops, phones): a taller strip with bigger arrows and dots to press. */
+@media (pointer: coarse) {
+  .strip { min-height: calc(34px * var(--chat-text-scale, 1)); gap: 4px; }
+  .arrow, .remove { width: calc(38px * var(--chat-text-scale, 1)); height: calc(32px * var(--chat-text-scale, 1)); font-size: calc(20px * var(--chat-text-scale, 1)); }
+  .remove { font-size: calc(14px * var(--chat-text-scale, 1)); }
+  .dot { width: calc(24px * var(--chat-text-scale, 1)); height: calc(32px * var(--chat-text-scale, 1)); }
+  .dot > span { width: calc(8px * var(--chat-text-scale, 1)); height: calc(8px * var(--chat-text-scale, 1)); }
+}
