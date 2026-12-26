@@ -132,8 +132,10 @@ if (process.env.CHAT_PALETTE_REPORT)
   );
 
 describe("Clean", () => {
-  it("is listed as a theme, last, and offered by the Helper", () => {
-    expect(CHAT_THEME_VALUES.at(-1)).toBe("clean");
+  it("is listed as a theme, after Paper Mono, and offered by the Helper", () => {
+    // It was the last when it was added; Juniper and Linden came later (chatJuniperLinden.test.ts).
+    expect(CHAT_THEME_VALUES.indexOf("clean")).toBe(CHAT_THEME_VALUES.indexOf("paper-mono") + 1);
+    expect(CHAT_THEME_VALUES.slice(CHAT_THEME_VALUES.indexOf("clean") + 1)).toEqual(["juniper", "linden"]);
     expect(CHAT_HELPER_THEMES).toContainEqual({ id: "clean", label: "Clean", tone: "light", kind: "theme" });
     expect(CHAT_PALETTES.map((palette) => palette.id as string)).not.toContain("clean");
   });
@@ -231,10 +233,14 @@ describe("Clean", () => {
   });
 
   it("the account may save it once its migration has run", () => {
+    // Every theme there was when Clean was added; Juniper and Linden came later, with a migration of
+    // their own (checked against the whole list in chatJuniperLinden.test.ts).
+    const then = CHAT_THEME_VALUES.slice(0, CHAT_THEME_VALUES.indexOf("clean") + 1);
+    expect(then).toHaveLength(7);
     const sql = readFileSync(path.join(root, "supabase/migrations/20270209120000_chat_clean_theme.sql"), "utf8");
-    for (const theme of CHAT_THEME_VALUES) expect(sql).toContain(`'${theme}'`);
+    for (const theme of then) expect(sql).toContain(`'${theme}'`);
     const down = readFileSync(path.join(root, "supabase/rollbacks/20270209120000_chat_clean_theme.down.sql"), "utf8");
     expect(down).toContain("set theme = 'light' where theme = 'clean'");
-    for (const theme of CHAT_THEME_VALUES.filter((theme) => theme !== "clean")) expect(down).toContain(`'${theme}'`);
+    for (const theme of then.filter((theme) => theme !== "clean")) expect(down).toContain(`'${theme}'`);
   });
 });

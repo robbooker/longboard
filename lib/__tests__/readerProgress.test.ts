@@ -97,6 +97,9 @@ describe("#385 reading settings", () => {
     expect(themeFromChat("paper-mono")).toBe("sepia");
     // Clean is a light look on white: it reads in Light.
     expect(themeFromChat("clean")).toBe("light");
+    // Juniper and Linden are light looks on white too.
+    expect(themeFromChat("juniper")).toBe("light");
+    expect(themeFromChat("linden")).toBe("light");
     expect(themeFromChat(null, true)).toBe("light");
     expect(themeFromChat(null, false)).toBe("dark");
   });

@@ -228,3 +228,7 @@
 @media (hover: hover) and (pointer: fine) {
   .message[data-continued="true"]:hover > .headerActions { opacity: 1; pointer-events: auto; z-index: 6; }
 }
+/* Juniper: DM messages are soft blocks with 16px corners. */
+[data-theme="juniper"] .message { border-radius: 16px; }
+/* Linden: DM messages have the look's 8px corners. */
+[data-theme="linden"] .message { border-radius: 8px; }

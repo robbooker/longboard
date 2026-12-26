@@ -1902,3 +1902,7 @@
 [data-theme="clean"] .warnMark { color: #fff; }
 [data-theme="clean"] .heroNumber { letter-spacing: -0.025em; }
 [data-theme="clean"] .desk { --desk-mono: ui-monospace, "SF Mono", monospace; font-variant-numeric: tabular-nums; }
+/* Juniper and Linden: light looks too (see the rules above); figures in even columns. */
+:is([data-theme="juniper"], [data-theme="linden"]) .warnMark { color: #fff; }
+:is([data-theme="juniper"], [data-theme="linden"]) .heroNumber { letter-spacing: -0.025em; }
+:is([data-theme="juniper"], [data-theme="linden"]) .desk { --desk-mono: ui-monospace, "SF Mono", monospace; font-variant-numeric: tabular-nums; }
