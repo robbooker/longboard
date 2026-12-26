@@ -576,6 +576,19 @@
       "files": ["lib/designVote/**", "components/designVote/**", "content/designVote**", "app/design-vote/**", "app/api/design-vote/**", "app/chat/design-vote/**", "app/api/chat/design-vote/**"],
       "public": [],
       "allowed": []
+    },
+    {
+      "id": "goalgrid",
+      "name": "Goal Grid",
+      "protects": "The Goal Grid page (/chat/goal-grid): a member's own 9x9 goal grid, saving it, who may open it, and the Tips that an AI model writes about it.",
+      "files": [
+        "lib/goalGrid/**",
+        "components/chat/goalGrid/**",
+        "app/chat/goal-grid/**",
+        "app/api/chat/goal-grid/**"
+      ],
+      "public": [],
+      "allowed": []
     }
   ]
 }

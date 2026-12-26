@@ -5,7 +5,7 @@
 The chat is one app, but it is built in **areas**: Gainers, Booker Stock Club, DMs, TV,
 Membership and Billing, Webinar Sign-up, Calendar of Events, Reader, Tasks, Search, What's New,
 Studio and Stage, Phone Notifications, Games, Short Selling News, AI Insights, Runner Risk Watch,
-the Helper, Feature Requests, Desk Strip, Polls, News, Clarity, Radio, the Bell and Pop-up Alerts, the Design Vote, and the Trading Desk. Each area is a group of files that do
+the Helper, Feature Requests, Desk Strip, Polls, News, Clarity, Radio, the Bell and Pop-up Alerts, the Design Vote, the Goal Grid, and the Trading Desk. Each area is a group of files that do
 one job.
 
 A **wall** is a rule about which files may use which. Files inside an area can use each other
@@ -679,6 +679,21 @@ browser component (`components/designVote/`) may import the content file either;
 `lib/__tests__/designVoteBlind.test.ts` checks that. Allowed crossings: none. It uses shared code
 only (the chat sign-in check, the admin check, the service client, the two rate limiters).
 
+#### Goal Grid (`goalgrid`, 14 files)
+
+The Goal Grid page (`/chat/goal-grid`): a member's own 9x9 goal grid (one goal, eight areas, eight
+actions for each), saving it as they type, who may open it, and the Tips an AI model writes about
+it (the one call to Google's Gemini API, its limits and the check on what comes back).
+
+Lives in: `lib/goalGrid/`, `components/chat/goalGrid/`, `app/chat/goal-grid/`,
+`app/api/chat/goal-grid/`.
+
+Not in it: the chat look it follows (`components/chat/room/useChatTheme.ts` and the page tokens in
+`PublicChat.module.css`, shared). The page is linked from nowhere in the chat, so nothing outside
+imports it and none of its code is in the chat screen's bundle.
+
+Public files: none. Allowed crossings: none.
+
 #### Trading Desk (`desk`, 40 files)
 
 Its own wall and its own lists: `scripts/desk-wall/rules.json`. No file is in both the desk and
@@ -695,7 +710,7 @@ npm run test:area -- gainers --browser   unit tests, then its browser tests too 
 
 Areas: `gainers`, `club`, `dms`, `tv`, `billing`, `webinar`, `calendar`, `reader`, `tasks`, `search`,
 `whatsnew`, `studio`, `push`, `games`, `ssnews`, `insights`, `runner`, `helper`, `features`,
-`deskstrip`, `polls`, `news`, `clarity`, `radio`, `bell`, `designvote`, `desk`.
+`deskstrip`, `polls`, `news`, `clarity`, `radio`, `bell`, `designvote`, `goalgrid`, `desk`.
 
 - **Unit tests** are found, not listed: every `lib/**/__tests__/*.test.ts` file that imports one
   of the area's files. (An area can name extras under `"tests"` in `areas.json`.)

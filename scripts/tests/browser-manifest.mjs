@@ -49,6 +49,8 @@ export const PRESETS = {
   openai: { OPENAI_API_KEY: 'test-key' },
   // #663: the sidebar as members get it (groups start folded); every other test starts with them open.
   sidebarFolded: { NEXT_PUBLIC_CHAT_SIDEBAR_START: 'folded' },
+  // Goal Grid Tips: a made-up key so Tips are on; chat-goal-grid-preload.mjs answers generativelanguage.googleapis.com.
+  goalGridTips: { GEMINI_API_KEY: 'synthetic-gemini-key-never-a-production-secret' },
   cron: { CRON_SECRET: 'synthetic-local-cron' },
   // The typing test answers the page's Ably socket itself; no real Ably is reached.
   ably: { CHAT_ABLY_API_KEY: 'fake.key:secret', CHAT_ABLY_ROLLOUT: 'all' },
@@ -549,4 +551,8 @@ export const TESTS = [
   // every design, how everyone voted, the one question, the prize draw, the offer card), a phone, no code name or email
   // in anything an unfinished voter's browser is sent, results and the CSV file for admins only, the draw shut until voting closes.
   { name: 'chat-design-vote', area: 'designvote', timeout: 600 },
+  // Goal Grid (/chat/goal-grid): fill cells (an area's two linked cells), keys, done, Saved, a reload keeps it; Tips with the
+  // model stood in for (chat-goal-grid-preload.mjs): Add to grid fills the next empty cell, a friendly failure, what was sent;
+  // zoom, Start over's two steps, print on one page; and on a phone the Grid and Tips tabs.
+  { name: 'chat-goal-grid', area: 'goalgrid', env: ['goalGridTips'], timeout: 300 },
 ];
