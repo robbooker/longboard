@@ -46,3 +46,5 @@
 /* While recording or previewing a voice clip the field takes the whole row (the + comes back after). */
 .bar:has([data-voice-state]:not([data-voice-state="idle"])) > :first-child:not(.field) { display: none; }
 .field:has([data-voice-state]:not([data-voice-state="idle"])) { padding-left: 8px; }
+/* Clean: the message box takes the blue edge and a soft ring while it is being typed in. */
+[data-theme="clean"] .field:has(.input:focus-visible) { outline: 0; border-color: var(--chat-palm); box-shadow: 0 0 0 3px rgba(11, 99, 206, 0.3); }

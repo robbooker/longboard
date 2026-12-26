@@ -12,3 +12,12 @@
 /* #492/#493 Dual view: two panes side by side in one row, from 600px wide (an open folding phone). */
 .page[data-panes="2"] .grid{grid-template-rows:minmax(0,1fr)}
 @media(min-width:600px) and (max-width:760px){.page[data-panes="2"] .grid:not([data-expanded=true]){grid-template-columns:repeat(2,minmax(0,1fr))}.page[data-panes="2"] .tabs{display:none}.page[data-panes="2"] .expand{display:inline-block}}
+/* Clean: toolbar buttons are white with a thin line; the pane (Dual, Quad) or card (Six) being typed
+   in, or holding the keyboard, takes the blue edge and a soft ring. */
+.page[data-theme="clean"] .toolbar>button,.page[data-theme="clean"] :is(.expand,.popout,.sixLink){background:var(--chat-panel)}
+.page[data-theme="clean"] .toolbar>button:hover,.page[data-theme="clean"] :is(.expand,.popout,.sixLink):hover{background:var(--chat-panel-raised)}
+.page[data-theme="clean"] .pane{box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.page[data-theme="clean"] .pane:focus-within{border-color:var(--chat-palm);box-shadow:0 0 0 3px rgba(11,99,206,.3)}
+.page[data-theme="clean"] .paneHeader{border-bottom-color:#e6e6ea}
+.page[data-theme="clean"] .selectLabel select{border-radius:8px}
+@media(max-width:760px){.page[data-theme="clean"] .tabs{padding:2px;border-radius:10px;background:rgba(118,118,128,.14)}.page[data-theme="clean"] .tabs button{border-color:transparent;border-radius:8px;background:transparent}.page[data-theme="clean"] .tabs button[aria-pressed=true]{border-color:transparent;background:var(--chat-panel);box-shadow:0 1px 2px rgba(0,0,0,.12);font-weight:600}}

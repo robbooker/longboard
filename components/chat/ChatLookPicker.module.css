@@ -3,7 +3,7 @@
    scope, so the tokens inside it are that look's colours, not the ones on screen. */
 .look { display: grid; gap: .7rem; min-width: 0; }
 .themes, .palettes { display: grid; gap: .5rem; min-width: 0; }
-/* Six themes: two rows of three, on a computer and on a phone (six across broke the monospace themes' names mid-word). */
+/* Seven themes: rows of three, on a computer and on a phone (six across broke the monospace themes' names mid-word). */
 .themes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 30rem) { .themes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 /* The combinations: three across on a 320px phone, five on a computer. */

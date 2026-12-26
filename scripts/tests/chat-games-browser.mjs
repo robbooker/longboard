@@ -476,7 +476,7 @@ try {
 
   // Pictures of every chat look (only when asked for).
   if (shots) {
-    for (const value of ['light', 'blade-runner', 'terminal', 'paper-terminal', 'paper-mono']) {
+    for (const value of ['light', 'blade-runner', 'terminal', 'paper-terminal', 'paper-mono', 'clean']) {
       await look(phone, value);
       for (const [path, ready, name] of [['/chat/games', '[data-games-library]', 'library'], ['/chat/games/blocks', '[data-blocks]', 'blocks'], ['/chat/games/backgammon', '[data-bg]', 'backgammon']]) {
         await phone.goto(`${base}${path}`, { waitUntil: 'domcontentloaded' });
