@@ -48,11 +48,15 @@ const sent = async () => (await readFile(outbox, 'utf8').catch(() => '')).split(
 
 const browser = await puppeteer.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
 const errors = [];
-const watch = (page, who) => {
+// A page that shows the chat screen (the sign-in lands there, and so do the link checks) tries the
+// chat's live socket, which the shared fixture does not have: that one line is the fixture, not a
+// page error (the same line chat-club-apps-browser.mjs and others leave out). The Goal Grid page
+// opens no socket, so a page that only ever shows the Goal Grid is watched with nothing left out.
+const watch = (page, who, { chatScreen = false } = {}) => {
+  const fixtureNoise = chatScreen ? /Failed to load resource|favicon|realtime\/v1\/websocket/ : /Failed to load resource|favicon/;
   page.on('pageerror', (e) => errors.push(`${who} pageerror: ${e.message}`));
   page.on('console', (m) => {
-    // The fixture has no live socket, so the chat screen's attempt to open one is not a page error.
-    if (m.type() === 'error' && !/Failed to load resource|favicon|realtime\/v1\/websocket/.test(m.text())) errors.push(`${who} console: ${m.text()}`);
+    if (m.type() === 'error' && !fixtureNoise.test(m.text())) errors.push(`${who} console: ${m.text()}`);
   });
   page.setDefaultTimeout(60000);
 };
@@ -88,7 +92,7 @@ const noSidewaysScroll = async (page, what) =>
 try {
   // ---------- a computer ----------
   const page = await browser.newPage();
-  watch(page, 'desktop');
+  watch(page, 'desktop', { chatScreen: true });
   await page.setViewport({ width: 1280, height: 800 });
   await signIn(page, base, 'bob@example.test');
   await open(page);
@@ -306,7 +310,7 @@ try {
     assert.equal(await value(p, '4-4'), 'Run a 10k', `${what}: lands on the member's own grid`);
   };
   const nav = await browser.newPage();
-  watch(nav, 'desktop link');
+  watch(nav, 'desktop link', { chatScreen: true });
   await nav.setViewport({ width: 1280, height: 800 });
   await nav.goto(base + '/chat?room=main');
   await nav.waitForSelector(LINK, { visible: true });
@@ -334,7 +338,7 @@ try {
   await nav.close();
 
   const navPhone = await browser.newPage();
-  watch(navPhone, 'phone link');
+  watch(navPhone, 'phone link', { chatScreen: true });
   await navPhone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   // Plain /chat on a phone opens on the room list.
   await navPhone.goto(base + '/chat');
