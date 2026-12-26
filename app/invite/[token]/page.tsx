@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { analyticsOptOutScript } from "@/lib/analyticsOptOut";
 import { bookerTitle } from "@/lib/bookerTitle";
 import { requestHostFromHeaders, signInBrand } from "@/lib/chatBrand";
 import InviteClaimClient from "./InviteClaimClient";
@@ -26,5 +27,11 @@ export default async function InvitePage({
   const { token } = await params;
   const { next } = await searchParams;
   const brand = signInBrand({ host: requestHostFromHeaders(await headers()), next });
-  return <InviteClaimClient token={token} brand={brand} />;
+  // The invite token is in this page's address, so the page is kept out of Google Analytics.
+  return (
+    <>
+      <script dangerouslySetInnerHTML={{ __html: analyticsOptOutScript() }} />
+      <InviteClaimClient token={token} brand={brand} />
+    </>
+  );
 }
