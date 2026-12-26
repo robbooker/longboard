@@ -568,6 +568,19 @@
         { "file": "lib/chatReads/activity.ts", "offers": "The bell's read, shared with the combined updates route, and the call that drops a member's remembered read after they act on a DM.", "onlyFrom": ["app/api/chat/updates/route.ts", "app/api/chat/inbox/route.ts"] }
       ],
       "allowed": []
+    },
+    {
+      "id": "goalgrid",
+      "name": "Goal Grid",
+      "protects": "The Goal Grid page (/chat/goal-grid): a member's own 9x9 goal grid, saving it, who may open it, and the Tips that an AI model writes about it.",
+      "files": [
+        "lib/goalGrid/**",
+        "components/chat/goalGrid/**",
+        "app/chat/goal-grid/**",
+        "app/api/chat/goal-grid/**"
+      ],
+      "public": [],
+      "allowed": []
     }
   ]
 }
