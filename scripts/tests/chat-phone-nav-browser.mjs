@@ -13,7 +13,9 @@ try{
  const pause=ms=>new Promise(r=>setTimeout(r,ms));
  // "Showing" means visible and not covered: the list and the conversation swap visibility.
  const shows=selector=>page.waitForFunction(s=>{const e=document.querySelector(s);if(!e)return false;const r=e.getBoundingClientRect();return getComputedStyle(e).visibility==='visible'&&r.width>0&&r.left>=0&&r.left<innerWidth/2;},{timeout:15000},selector);
- // The list's top bar is drawn as the page hydrates and moves every row down: wait for it before aiming a tap.
+ // The list and its top bar are in the server's drawing, and no row moves when the page's script arrives
+ // (chat-phone-list-steady measures that); the conversation under the list turns inert once the script has
+ // run, which is when a tap is answered.
  const listShows=async()=>{await shows(nav);await page.waitForSelector(`${nav} h1`);await page.waitForFunction(r=>document.querySelector(r).inert,{},room);};
  const conversationShows=async()=>{await shows(room);await page.waitForFunction(n=>document.querySelector(n).inert&&getComputedStyle(document.querySelector(n)).visibility==='hidden',{},nav);};
  // #666: after the swipe back, the tap on the Direct messages heading sometimes left it folded (the wait

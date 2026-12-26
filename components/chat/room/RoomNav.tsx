@@ -130,6 +130,12 @@ export type RoomNavProps = {
   setDmSidebarHost: (node: HTMLDivElement | null) => void;
   /** UI-PHONE-NAV: on a phone this list is the home screen, with its own top bar. */
   phone: boolean;
+  /**
+   * Plain /chat before the page knows its screen (the server's drawing): the phone's top bar and
+   * the sidebar's own top are both drawn, and the stylesheet shows the one for this screen
+   * (PublicChat.module.css, data-phone-start). So a phone's first drawing is already its list.
+   */
+  phoneStart?: boolean;
   setListBarHost: (node: HTMLDivElement | null) => void;
   /** An info or settings sheet is open over the page (it is modal). */
   sheetOpen: boolean;
@@ -212,6 +218,7 @@ function RoomNav({
   setDmTarget,
   setDmSidebarHost,
   phone,
+  phoneStart = false,
   setListBarHost,
   sheetOpen,
   pages,
@@ -363,13 +370,14 @@ function RoomNav({
       node.removeEventListener("scroll", remember);
     };
   }, [navRef, phone, mobileNavOpen]);
-  const searchButton = (
+  // The phone's Search row (under its top bar) and the sidebar's (a section of the list).
+  const searchRow = (forPhone: boolean) => (
     <button
       type="button"
-      className={phone ? styles.phoneSearch : styles.searchTab}
+      className={forPhone ? styles.phoneSearch : styles.searchTab}
       aria-pressed={searchOpen}
       onClick={
-        phone
+        forPhone
           ? () => {
               // On a phone the list's Search row always opens search, as a screen of its own.
               setRoomSelection((value) => value + 1);
@@ -393,7 +401,7 @@ function RoomNav({
         <circle cx="11" cy="11" r="6.5" />
         <path d="m16 16 4.5 4.5" />
       </svg>
-      {phone ? "Search chat" : "Search"}
+      {forPhone ? "Search chat" : "Search"}
     </button>
   );
   // #663: the list as sections, so each person can put them in their own order. Standard order:
@@ -883,7 +891,7 @@ function RoomNav({
         </>
       ),
     };
-  if (!phone) sections.search = { label: "Search", node: searchButton };
+  if (!phone) sections.search = { label: "Search", node: searchRow(false) };
   // The DM list's place is always in the list (the DM code draws into it); it can be moved once signed in.
   sections.dms = {
     label: "Direct messages",
@@ -941,16 +949,17 @@ function RoomNav({
         }
       }}
     >
-      {phone ? (
+      {(phone || phoneStart) && (
         <>
           <div className={styles.phoneListBar}>
             <h1>Chat</h1>
-            {/* The bell and the ••• menu render here from the header (one instance each). */}
-            <div ref={setListBarHost} className={styles.phoneListActions} />
+            {/* The bell and the ••• menu render here from the header (one instance each), once this is a phone. */}
+            <div ref={phone ? setListBarHost : undefined} className={styles.phoneListActions} />
           </div>
-          {searchButton}
+          {searchRow(true)}
         </>
-      ) : (
+      )}
+      {!phone && (
         <button type="button" className={styles.mobileNavBack} onClick={() => setMobileNavOpen(false)}>
           Back to chat →
         </button>

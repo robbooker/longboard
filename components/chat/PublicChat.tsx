@@ -717,6 +717,9 @@ function PublicChatContent({
   const phoneVisited = useRef(false);
   const [hydrated, setHydrated] = useState(false);
   useLayoutEffect(() => setHydrated(true), []);
+  // Plain /chat as the server draws it, before the screen is known: the stylesheet shows a phone its
+  // list (the same rows the phone check then keeps, so none moves) and any other screen its sidebar.
+  const phoneStart = !phone && !hydrated && !pane && !popout && phoneList;
   useEffect(() => {
     // Room or conversation info belongs to what is showing; it closes when that changes.
     setSheet((open) => (open === "info" ? null : open));
@@ -3163,7 +3166,7 @@ function PublicChatContent({
         data-dm-open={inlineDm}
         data-phone={phone || undefined}
         // Before the first check a phone already shows the list for plain /chat (no flash).
-        data-phone-start={!phone && !hydrated && !pane && !popout && phoneList ? "list" : undefined}
+        data-phone-start={phoneStart ? "list" : undefined}
       >
         {stageOpen && stagePhone && (
           <StagePhone
@@ -3278,6 +3281,7 @@ function PublicChatContent({
             setDmTarget={setDmTarget}
             setDmSidebarHost={setDmSidebarHost}
             phone={phone}
+            phoneStart={phoneStart}
             setListBarHost={setListBarHost}
             sheetOpen={infoOpen}
           />
