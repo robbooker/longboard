@@ -19,6 +19,7 @@ import {
 } from "@/lib/goalGrid/model";
 import { useChatTheme } from "../room/useChatTheme";
 import publicStyles from "../PublicChat.module.css";
+import GoalGridIntro, { dismissGoalGridIntro, goalGridIntroDismissed } from "./GoalGridIntro";
 import GoalGridBoard, { GoalGridMinimap, goalGridAreaLabel } from "./GoalGridBoard";
 import GoalGridTips, { type GoalGridAddResult } from "./GoalGridTips";
 import { useGoalGridSave, type GoalGridSaveState } from "./useGoalGridSave";
@@ -55,6 +56,8 @@ export default function GoalGridApp({ initialTheme, accountId, fontVariableClass
   const [area, setArea] = useState<number | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [flash, setFlash] = useState<string[]>([]);
+  // "How it works": opens by itself on an empty grid until the member puts it away (GoalGridIntro.tsx).
+  const [intro, setIntro] = useState(false);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // A phone opens on the centre block; a wider screen on the whole grid. Either can switch.
@@ -69,6 +72,15 @@ export default function GoalGridApp({ initialTheme, accountId, fontVariableClass
     return () => query.removeEventListener("change", apply);
   }, []);
   useEffect(() => () => clearTimeout(flashTimer.current), []);
+  // Decided once, when the page opens: a grid with nothing in it, and an introduction not put away.
+  useEffect(() => {
+    if (goalGridIsEmpty(initialGrid) && !goalGridIntroDismissed(accountId)) setIntro(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const closeIntro = () => {
+    setIntro(false);
+    dismissGoalGridIntro(accountId);
+  };
 
   const onText = useCallback((cell: GoalGridCell, text: string) => change((now) => setGoalGridCellText(now, cell, text)), [change]);
   const onDone = useCallback((inArea: number, action: number) => change((now) => toggleGoalGridDone(now, inArea, action)), [change]);
@@ -148,7 +160,7 @@ export default function GoalGridApp({ initialTheme, accountId, fontVariableClass
 
         <div className={styles.panes}>
           <section className={styles.gridPane} data-goal-pane="grid" aria-label="Grid">
-            <div className={styles.tools}>
+            <div className={styles.tools} data-goal-tools>
               <button type="button" className={styles.button} aria-pressed={zoom !== null} data-goal-zoom onClick={() => setZoom((now) => (now === null ? (area === null ? GOAL_GRID_CENTRE : goalGridAreaBlock(area)) : null))}>
                 {zoom === null ? "Zoom into one block" : "Show the whole grid"}
               </button>
@@ -169,10 +181,14 @@ export default function GoalGridApp({ initialTheme, accountId, fontVariableClass
                   </button>
                 </>
               )}
+              <button type="button" className={`${styles.button} ${styles.quiet}`} aria-expanded={intro} aria-controls="goal-grid-intro" data-goal-intro-open onClick={() => (intro ? closeIntro() : setIntro(true))}>
+                How it works
+              </button>
               <span className={styles.status} role="status" data-goal-save={state}>
                 {SAVE_TEXT[state]}
               </span>
             </div>
+            {intro && <GoalGridIntro id="goal-grid-intro" onClose={closeIntro} />}
 
             {zoom !== null && <GoalGridMinimap grid={grid} zoom={zoom} onZoom={onZoom} />}
             <GoalGridBoard grid={grid} zoom={zoom} overview={overview} flash={flash} onText={onText} onDone={onDone} onZoom={onZoom} onFocusCell={onFocusCell} />

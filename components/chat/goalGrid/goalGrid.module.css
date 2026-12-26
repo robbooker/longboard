@@ -454,6 +454,93 @@
   font-size: 12.5px;
 }
 
+/* How it works */
+.intro {
+  border: 1px solid var(--chat-line);
+  border-left: 3px solid var(--chat-palm);
+  border-radius: 10px;
+  background: var(--chat-panel);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: calc(13.5px * var(--chat-text-scale, 1));
+  line-height: 1.45;
+}
+
+.introTitle {
+  margin: 0;
+  font-size: calc(15px * var(--chat-text-scale, 1));
+  font-weight: 700;
+}
+
+.introSteps {
+  margin: 0;
+  list-style: decimal;
+  padding-left: 1.6em;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.introExample {
+  border-top: 1px solid var(--chat-line);
+  padding-top: 10px;
+}
+
+.introLabel {
+  margin: 0 0 4px;
+  color: var(--chat-muted);
+  font-size: calc(12.5px * var(--chat-text-scale, 1));
+  font-weight: 600;
+}
+
+.introExample dl {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.introExample dl div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+
+.introExample dt {
+  color: var(--chat-muted);
+  min-width: 9em;
+}
+
+.introExample dd {
+  margin: 0;
+  flex: 1 1 12em;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.introFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.introFoot p {
+  margin: 0;
+  color: var(--chat-muted);
+  flex: 1 1 14em;
+}
+
+.tipsNoteAlone {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
 /* Tips */
 .tips {
   display: flex;
@@ -697,6 +784,7 @@
   }
   .backNav,
   .tabs,
+  .intro,
   .tools,
   .minimap,
   .hint,
