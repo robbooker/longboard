@@ -15,14 +15,20 @@
 //    shapes on light salmon paper (key text WCAG AA on it), saves it to the account, device and cookie,
 //    and it survives a reload (the server draws it on the first paint); the Gainers Table and a phone
 //    render in it with no sideways scroll.
-//  - Paper Mono: listed last; its font file is not downloaded in any other theme, and is once it is
+//  - Paper Mono: listed after Paper Terminal; its font file is not downloaded in any other theme, and is once it is
 //    picked; the chat is then in the Paper Mono family on light paper with dark ink (text at least 7:1,
 //    labels, links and errors at least 4.5:1), saved to the account, device and cookie; the server draws
 //    it on the first paint; the Gainers Table and a phone render in it with no sideways scroll.
+//  - Clean: listed last; picking it downloads no font and switches the chat to a white panel on a pale
+//    page in the device's own font (key text WCAG AA), with a 12px panel, the room you are in as a
+//    filled blue row and the message box a pill with a blue edge and soft ring while typed in; saved
+//    to the account, device and cookie; the server draws it on the first paint; the Gainers Table and
+//    a phone render in it with no sideways scroll.
 // CHAT_SHOT_DIR saves t378-before-desktop.png (Dark), t378-picker.png, t378-desktop.png,
 // t378-desktop-gainers.png and t378-phone.png, and t464-picker.png, t464-desktop.png,
 // t464-desktop-gainers.png and t464-phone.png (Paper Terminal), and paper-mono-picker.png,
-// paper-mono-desktop.png, paper-mono-gainers.png and paper-mono-phone.png (Paper Mono).
+// paper-mono-desktop.png, paper-mono-gainers.png and paper-mono-phone.png (Paper Mono), and
+// clean-picker.png, clean-desktop.png, clean-gainers.png and clean-phone.png (Clean).
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import puppeteer from 'puppeteer';
@@ -92,7 +98,7 @@ try{
   await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.checkVisibility()&&b.textContent.trim()==='Themes and colours').click());
   await page.waitForSelector('dialog[open] [role="group"][aria-label="Chat theme"] button',{visible:true,timeout:60000});
   const options=await page.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.map(b=>b.textContent.trim()));
-  assert.deepEqual(options,['Dark','Light','Blade Runner','Terminal','Paper Terminal','Paper Mono'],'every member can pick Terminal');
+  assert.deepEqual(options,['Dark','Light','Blade Runner','Terminal','Paper Terminal','Paper Mono','Clean'],'every member can pick Terminal');
   const savedToAccount=page.waitForResponse(r=>r.url().endsWith('/api/chat/theme')&&r.request().method()==='POST',{timeout:15000});
   await page.click('dialog[open] button[data-look="terminal"]');
   // #407: the choice is saved to the account (shortly after, without holding up the screen).
@@ -372,6 +378,102 @@ try{
   await page.goto(`${base}/chat?page=gainers-table`,{waitUntil:'domcontentloaded'});
   await page.waitForSelector('[data-gainers-row]',{visible:true,timeout:60000});
   assert.equal(await theme(page),'paper-mono');
+  assert.ok((await overflow(page))<=0,'gainers-table: no sideways scroll on a phone');
+  assert.deepEqual(errors,[]);
+  await context.close();
+ }
+ // Clean: a light, rounded look in the device's own font. Picked in Profile settings, from Paper Mono
+ // (what Alice's account holds by now).
+ {
+  const context=await browser.createBrowserContext(),page=await context.newPage(),errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  const fontFiles=[];page.on('response',r=>{if(r.request().resourceType()==='font')fontFiles.push(new URL(r.url()).pathname);});
+  await page.setViewport(desktop);
+  await signIn(page,base,'alice@example.test',{next:'/chat?room=main'});
+  await page.waitForFunction(()=>document.querySelector('main[data-theme]')?.dataset.theme==='paper-mono',{timeout:30000});
+  await page.waitForFunction(()=>{const b=document.querySelector('header[data-dm] button[aria-label^="Chat settings"]');return b&&Object.keys(b).some(k=>k.startsWith('__reactProps$'));},{timeout:60000});
+  await page.click('header[data-dm] button[aria-label^="Chat settings"]');
+  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.checkVisibility()&&b.textContent.trim()==='Themes and colours'),{timeout:30000});
+  await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.checkVisibility()&&b.textContent.trim()==='Themes and colours').click());
+  await page.waitForSelector('dialog[open] button[data-look="clean"]',{visible:true,timeout:60000});
+  assert.equal(await page.$eval('dialog[open] button[data-look="clean"]',b=>b.textContent.trim()),'Clean');
+  assert.equal(await page.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.at(-1).dataset.look),'clean','Clean is listed last');
+  await page.evaluate(()=>document.fonts.ready);
+  const filesBefore=fontFiles.length;
+  const savedToAccount=page.waitForResponse(r=>r.url().endsWith('/api/chat/theme')&&r.request().method()==='POST',{timeout:15000});
+  await page.click('dialog[open] button[data-look="clean"]');
+  await page.waitForFunction(()=>document.querySelector('main[data-theme]').dataset.theme==='clean');
+  assert.equal((await savedToAccount).status(),200,'the account takes Clean (migration 20270209120000)');
+  assert.deepEqual((await sql("select p.theme from public.chat_activity_preferences p join public.profiles u on u.id=p.account_id where u.email='alice@example.test'")),[{theme:'clean'}]);
+  assert.deepEqual(await page.$$eval('dialog[open] [data-look][aria-pressed="true"]',bs=>bs.map(b=>b.dataset.look)),['clean']);
+  await sleep(500);await shot(page,'clean-picker.png');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('longboard-public-chat-theme-v1')),'clean');
+  assert.ok((await context.cookies(`${base}/chat`)).some(c=>c.name==='longboard-chat-theme'&&c.value==='clean'),'cookie for the first paint');
+  await page.keyboard.press('Escape');await page.waitForSelector('dialog[open]',{hidden:true});
+  await page.evaluate(()=>document.fonts.ready);await sleep(500);
+  assert.equal(fontFiles.length,filesBefore,`Clean downloads no font (${fontFiles.slice(filesBefore)})`);
+  const TINT='rgb(11, 99, 206)';
+  const cleanLook=async()=>{
+   const f=await fonts(page);
+   for(const where of ['page','message','composer'])assert.match(f[where]??'',/"SF Pro Text", "Segoe UI", Inter, system-ui, sans-serif$/,`Clean ${where}: ${f[where]}`);
+   for(const [where,family] of Object.entries(f))assert.doesNotMatch(family??'',/mono|JetBrains/i,`Clean ${where} is not monospace: ${family}`);
+   const clean=await page.evaluate(()=>{const lum=c=>{const [r,g,b]=c.match(/[\d.]+/g).slice(0,3).map(Number).map(x=>{x/=255;return x<=0.03928?x/12.92:((x+0.055)/1.055)**2.4;});return 0.2126*r+0.7152*g+0.0722*b;};
+    const main=document.querySelector('main[data-theme]'),shell=main.querySelector('[class*="shell"]'),article=[...main.querySelectorAll('article')].find(x=>x.checkVisibility());
+    const here=[...document.querySelectorAll('#chat-room-navigation a[aria-current="page"]')].find(x=>x.checkVisibility()),send=getComputedStyle(shell);
+    return {page:lum(getComputedStyle(main).backgroundColor),panel:lum(send.backgroundColor),text:article?lum(getComputedStyle(article).color):null,shell:send.borderTopLeftRadius,
+     here:here?{fill:getComputedStyle(here).backgroundColor,words:getComputedStyle(here).color,radius:getComputedStyle(here).borderTopLeftRadius}:null};});
+   assert.ok(clean.panel>0.95&&clean.page>0.8&&clean.page<clean.panel,`a white panel on a pale page ${JSON.stringify(clean)}`);
+   assert.ok(clean.text!==null&&clean.text<0.05,`dark ink ${JSON.stringify(clean)}`);
+   assert.equal(clean.shell,'12px',`a 12px panel ${JSON.stringify(clean)}`);
+   assert.deepEqual(clean.here,{fill:TINT,words:'rgb(255, 255, 255)',radius:'8px'},'the room you are in is a filled blue row with white words');
+   const c=await contrast(page);
+   for(const [name,ratio] of Object.entries(c))assert.ok(ratio>=4.5,`Clean ${name} ${ratio.toFixed(2)}:1 on the panel`);
+   assert.ok((await overflow(page))<=0,'no sideways scroll');
+  };
+  await cleanLook();
+  // The message box while it is typed in: the blue edge and the soft ring, on a fully rounded box.
+  await page.click('textarea[aria-label^="Message "]');await page.keyboard.type('Looks clean');await sleep(300);
+  const box=await page.$eval('textarea[aria-label^="Message "]',e=>{const c=getComputedStyle(e.parentElement);return {edge:c.borderTopColor,ring:c.boxShadow,radius:parseFloat(c.borderTopLeftRadius),height:e.parentElement.getBoundingClientRect().height};});
+  assert.equal(box.edge,TINT,`the message box's blue edge ${JSON.stringify(box)}`);
+  assert.match(box.ring,/rgba\(11, 99, 206, 0\.3\) 0px 0px 0px 3px/,`and its soft ring ${JSON.stringify(box)}`);
+  assert.ok(box.radius>=box.height/2-1,`a pill ${JSON.stringify(box)}`);
+  await sleep(300);await shot(page,'clean-desktop.png');
+  // It survives a reload: the server draws it on the first paint, and the page keeps it.
+  await context.deleteCookie(...(await context.cookies()).filter(c=>c.name==='longboard-chat-theme'&&c.path==='/'));
+  assert.deepEqual((await context.cookies(`${base}/chat`)).filter(c=>c.name==='longboard-chat-theme').map(c=>c.value),['clean']);
+  const firstPaint=page.waitForResponse(r=>new URL(r.url()).pathname==='/chat'&&r.request().resourceType()==='document',{timeout:60000});
+  await page.reload({waitUntil:'domcontentloaded'});
+  assert.match(await (await firstPaint).text(),/<main[^>]*data-theme="clean"/,'the server draws Clean on the first paint');
+  await page.waitForFunction(()=>{const e=[...document.querySelectorAll('main[data-theme] article')].find(x=>x.checkVisibility());return !!e;},{timeout:60000});
+  await sleep(1500);
+  assert.equal(await theme(page),'clean','still Clean after the reload');
+  await cleanLook();
+  // The Gainers Table in Clean: its light look (gains in green, losses in red, on white).
+  await openPage(page,'data-chat-gainers-table');
+  await page.waitForSelector('[data-gainers-row]',{visible:true,timeout:30000});
+  assert.equal(await page.$eval('[data-gainers-table] thead th',th=>getComputedStyle(th).textTransform),'none','plain headings, not the monospace themes\' capitals');
+  assert.ok((await overflow(page))<=0);
+  await sleep(500);await shot(page,'clean-gainers.png');
+  assert.deepEqual(errors,[]);
+  await context.close();
+ }
+ // Clean on a phone, already picked.
+ {
+  const context=await browser.createBrowserContext(),page=await context.newPage(),errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.setViewport(phone);
+  await context.setCookie({name:'longboard-chat-theme',value:'clean',domain:'localhost',path:'/'});
+  await page.evaluateOnNewDocument(()=>{try{localStorage.setItem('longboard-public-chat-theme-v1','clean');}catch{}});
+  await signIn(page,base,'alice@example.test',{next:'/chat?room=main'});
+  assert.equal(await theme(page),'clean');
+  await page.waitForFunction(()=>{const e=[...document.querySelectorAll('main[data-theme] article')].find(x=>x.checkVisibility());return !!e;},{timeout:30000});
+  const f=await fonts(page);
+  for(const where of ['page','message','composer'])assert.match(f[where]??'',/"SF Pro Text", "Segoe UI", Inter, system-ui, sans-serif$/,`phone ${where}: ${f[where]}`);
+  assert.ok((await overflow(page))<=0,'room: no sideways scroll on a phone');
+  await sleep(600);await shot(page,'clean-phone.png');
+  await page.goto(`${base}/chat?page=gainers-table`,{waitUntil:'domcontentloaded'});
+  await page.waitForSelector('[data-gainers-row]',{visible:true,timeout:60000});
+  assert.equal(await theme(page),'clean');
   assert.ok((await overflow(page))<=0,'gainers-table: no sideways scroll on a phone');
   assert.deepEqual(errors,[]);
   await context.close();

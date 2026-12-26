@@ -26,6 +26,8 @@ export const CHAT_THEMES: Array<{ value: ChatTheme; label: string; icon: ChatIco
   { value: "paper-terminal", label: "Paper Terminal", icon: "terminal" },
   // Off-white paper and ink, set in the Paper Mono font.
   { value: "paper-mono", label: "Paper Mono", icon: "terminal" },
+  // Light and quiet, in the device's own font: white panels, rounded shapes, one blue.
+  { value: "clean", label: "Clean", icon: "sun" },
 ];
 
 function saved(key: string): string | null {

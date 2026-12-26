@@ -1898,3 +1898,7 @@
     padding: 6px 0;
   }
 }
+/* Clean: a light look too (see the two rules above); figures in the device's own number face, in even columns. */
+[data-theme="clean"] .warnMark { color: #fff; }
+[data-theme="clean"] .heroNumber { letter-spacing: -0.025em; }
+[data-theme="clean"] .desk { --desk-mono: ui-monospace, "SF Mono", monospace; font-variant-numeric: tabular-nums; }

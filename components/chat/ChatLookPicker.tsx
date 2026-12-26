@@ -1,5 +1,5 @@
 "use client";
-// #420: the Look section of Profile settings: the themes (#464 added Paper Terminal; Paper Mono is the sixth), then the colour combinations for
+// #420: the Look section of Profile settings: the themes (#464 added Paper Terminal; Paper Mono is the sixth, Clean the seventh), then the colour combinations for
 // the standard look. Loaded only when the dialog opens. The choice is one app-wide setting
 // (room/useChatTheme.ts), so the single chat, Quad, Six and every dialog change at once.
 import { CHAT_PALETTES, type ChatLook, type ChatTheme } from "@/lib/chatTheme";

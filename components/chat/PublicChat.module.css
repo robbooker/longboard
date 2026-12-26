@@ -2358,3 +2358,110 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 }
 .goLiveStatus[data-status="today"] { background: var(--chat-palm-soft); color: var(--chat-text); }
 .roomTabs .navHeading .goLiveStatus[data-status="live"] { color: #fff; font-weight: 700; }
+
+/* ---------------------------------------------------------------------------
+   Clean: a light, quiet look. White panels on a pale grey page, near-black ink, thin lines in
+   place of heavy borders and shadows, rounded shapes (8px controls, 12px cards and panes, a pill
+   for the message box) and one blue for links, the room you are in, Send, unread counts and focus.
+   Red is kept for alerts and losses, green for gains. It is set in the device's own font; no font
+   is downloaded. Every colour is checked by lib/__tests__/chatClean.test.ts (at least 4.5:1 on
+   every surface it sits on). On white: text #1d1d1f 16.8:1, labels #5f5f64 6.3:1, blue #0b63ce
+   5.7:1, gains #1b7a37 5.4:1, alerts #c4302b 5.5:1; white on the blue fill 5.7:1.
+   --------------------------------------------------------------------------- */
+:is(.page, .themeScope)[data-theme="clean"] {
+  --chat-bg: #f2f2f7;
+  --chat-panel: #ffffff;
+  --chat-panel-raised: #f7f7fa;
+  --chat-line: #d9d9de;
+  --chat-text: #1d1d1f;
+  /* Labels: a shade deeper than the usual secondary grey, so they also read on the side bar and on a hovered row. */
+  --chat-muted: #5f5f64;
+  --chat-dim: #5f5f64;
+  --chat-palm: #0b63ce;
+  --chat-palm-fill: #0b63ce;
+  --chat-on-fill: #ffffff;
+  --chat-accent: #0b63ce;
+  /* Hover and soft selection: a quiet grey, not a tint of the blue. */
+  --chat-palm-soft: rgba(118, 118, 128, 0.08);
+  --chat-success: #1b7a37;
+  --chat-error: #c4302b;
+  --chat-header: rgba(250, 250, 252, 0.9);
+  --chat-composer: #ffffff;
+  --chat-grid: transparent;
+  --chat-glow: transparent;
+  --chat-shadow: rgba(0, 0, 0, 0.1);
+  --chat-draft: #8a5300;
+  --chat-scrim: rgba(0, 0, 0, 0.32);
+  /* DMs: theirs on a pale grey block, yours a breath bluer with a pale blue edge. */
+  --chat-dm-sent-bg: #9cc4f5;
+  --chat-dm-sent-text: #1d1d1f;
+  --chat-dm-sent-muted: #5f5f64;
+  --chat-dm-sent-link: #0b63ce;
+  --chat-dm-sent-border: #b9d3f3;
+  --chat-dm-received-bg: #f2f2f5;
+  --chat-dm-received-text: #1d1d1f;
+  --chat-dm-received-muted: #5f5f64;
+  --chat-dm-received-link: #0b63ce;
+  --chat-dm-received-border: #e6e6ea;
+  --chat-font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, system-ui, sans-serif;
+  --ui-radius-sm: 8px;
+  --ui-radius-md: 12px;
+  background: var(--chat-bg);
+  font-family: var(--chat-font-ui);
+}
+
+/* The main panel: a white card with a thin line and almost no shadow. */
+:is(.page, .themeScope)[data-theme="clean"] .shell { border-color: var(--chat-line); border-radius: 12px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04); }
+:is(.page, .themeScope)[data-theme="clean"][data-popout="true"] .shell,
+.page[data-theme="clean"][data-pane="true"] .shell { border-radius: 0; box-shadow: none; }
+/* Top bars: slightly see-through, over the thinner of the look's two lines (#e6e6ea, mixed from the
+   line and the panel so it follows them wherever they are set again). */
+:is(.page, .themeScope)[data-theme="clean"] .header,
+:is(.page, .themeScope)[data-theme="clean"] .replyPanel > header { border-bottom-color: color-mix(in srgb, var(--chat-line) 66%, var(--chat-panel)); background: var(--chat-header); box-shadow: none; }
+:is(.page, .themeScope)[data-theme="clean"] .composerWrap { border-top-color: color-mix(in srgb, var(--chat-line) 66%, var(--chat-panel)); }
+:is(.page, .themeScope)[data-theme="clean"] .palmMark { border-color: var(--chat-line); background: var(--chat-panel-raised); box-shadow: none; }
+
+/* Menus and dialogs sit a layer above: a thin line and one soft shadow. */
+:is(.page, .themeScope)[data-theme="clean"] .headerMenuPanel,
+:is(.page, .themeScope)[data-theme="clean"] dialog,
+:is(.page, .themeScope)[data-theme="clean"] [role="dialog"],
+:is(.page, .themeScope)[data-theme="clean"] [role="menu"],
+:is(.page, .themeScope)[data-theme="clean"] .messageMeta details[open] > summary + div { border-color: var(--chat-line); border-radius: 12px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12); }
+
+/* Controls: 8px corners (their hover is the look's soft grey, #f4f4f5 on white). */
+:is(.page, .themeScope)[data-theme="clean"] .menuTrigger,
+:is(.page, .themeScope)[data-theme="clean"] .textButton,
+:is(.page, .themeScope)[data-theme="clean"] .themeButton,
+:is(.page, .themeScope)[data-theme="clean"] .menuItem,
+:is(.page, .themeScope)[data-theme="clean"] .headerActions button:not(.menuItem),
+:is(.page, .themeScope)[data-theme="clean"] .replyPanel > header button { border-radius: 8px; }
+:is(.page, .themeScope)[data-theme="clean"] .menuItem[aria-pressed="true"] { background: var(--chat-palm-soft); color: var(--chat-palm); }
+:is(.page, .themeScope)[data-theme="clean"] .primaryButton { border-radius: 8px; color: var(--chat-on-fill); }
+:is(.page, .themeScope)[data-theme="clean"] .primaryButton[data-state="success"] { color: var(--chat-on-fill); }
+:is(.page, .themeScope)[data-theme="clean"] .activityBadge { background: var(--chat-palm-fill); color: var(--chat-on-fill); }
+:is(.page, .themeScope)[data-theme="clean"] .mention { border-radius: 5px; background: rgba(11, 99, 206, 0.08); color: var(--chat-palm); }
+
+/* Fields: the blue edge and a soft ring while typing. */
+:is(.page, .themeScope)[data-theme="clean"] :is(.composer, .nameInput) { border-radius: 8px; }
+:is(.page, .themeScope)[data-theme="clean"] :is(.composer, .nameInput):focus-visible { outline: 0; border-color: var(--chat-palm); box-shadow: 0 0 0 3px rgba(11, 99, 206, 0.3); }
+
+/* The side bar: a shade deeper than the page (#ededf2), its rows rounded; the room you are in is a blue row with white words. */
+@media (min-width: 1100px) {
+  :is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"]) > .roomTabs { border-right-color: var(--chat-line); background: #ededf2; }
+}
+:is(.page, .themeScope)[data-theme="clean"] .roomTabs > a,
+:is(.page, .themeScope)[data-theme="clean"] .roomTabs > .searchTab,
+:is(.page, .themeScope)[data-theme="clean"] .roomTabs [aria-haspopup="dialog"],
+:is(.page, .themeScope)[data-theme="clean"] .roomTabs [data-dm-list] button { border-radius: 8px; }
+/* A hovered row lifts a shade lighter than the side bar (a darker one would dim coloured marks). */
+:is(.page, .themeScope)[data-theme="clean"] .roomTabs > a:hover,
+:is(.page, .themeScope)[data-theme="clean"] .roomTabs > .searchTab:hover,
+:is(.page, .themeScope)[data-theme="clean"] .roomTabs [aria-haspopup="dialog"]:hover { background: var(--chat-panel-raised); }
+:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"]) > .roomTabs > a[aria-current="page"],
+:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"]) > .roomTabs [data-dm-list] button[aria-current="page"] {
+  background: var(--chat-palm-fill); color: var(--chat-on-fill); border-color: transparent; box-shadow: none;
+}
+:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"]) > .roomTabs > a[aria-current="page"] :is(.roomCaption, .roomCaption span, .roomMuted, svg),
+:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"]) > .roomTabs [data-dm-list] button[aria-current="page"] :is(span, small, time, svg) { color: var(--chat-on-fill); }
+:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"]) > .roomTabs > a[aria-current="page"] .activityBadge { background: var(--chat-on-fill); color: var(--chat-palm-fill); }
+:is(.page, .themeScope)[data-theme="clean"] .shell:not([data-phone="true"]) > .roomTabs > a[aria-current="page"] .roomMark { background: var(--chat-on-fill) !important; }

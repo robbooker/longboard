@@ -12,11 +12,14 @@
 //    card header follows at once; the choice is saved (storage and cookie);
 //  - Quad has the same control; a DM pane stays dark in Terminal; the choice made in Six is what Quad opens in;
 //  - a colour combination (#420) reaches every card and pane too, and one of the four themes clears it;
-//  - a reload (as after signing out and in on this device) keeps the theme.
+//  - a reload (as after signing out and in on this device) keeps the theme;
+//  - Clean (a light theme) reaches every pane and card, and the pane or card being typed in shows the
+//    blue edge and soft ring, alone.
 //
 // Usage: node scripts/tests/chat-multiview-theme-browser.mjs [--shots <dir>] [--root <checkout> --before]
 //   --shots writes t407-six-desktop.png, t407-six-phone.png, t407-dm-desktop.png, t407-dm-phone.png,
-//   t407-quad-menu-desktop.png and t407-quad-menu-phone.png (with --before: t407-before-*.png, no checks).
+//   t407-quad-menu-desktop.png, t407-quad-menu-phone.png, t407-clean-quad.png and t407-clean-six.png
+//   (with --before: t407-before-*.png, no checks).
 import {build} from 'esbuild';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -90,8 +93,9 @@ let browser;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const shot=async(p,name)=>{if(shots)await p.screenshot({path:join(shots,(before?'t407-before-':'t407-')+name+'.png')});};
 const TERMINAL={header:'rgb(26, 29, 36)',font:/JetBrains/};
-// Relative luminance of a computed colour: dark surfaces stay well under 0.1.
-const lum=`const lum=c=>{const [r,g,b]=c.match(/[\\d.]+/g).slice(0,3).map(Number).map(v=>{v/=255;return v<=0.03928?v/12.92:((v+0.055)/1.055)**2.4;});return 0.2126*r+0.7152*g+0.0722*b;};`;
+// Relative luminance of a computed colour: dark surfaces stay well under 0.1. (A mixed colour is
+// computed as color(srgb r g b), its parts already 0 to 1.)
+const lum=`const lum=c=>{const [r,g,b]=c.match(/[\\d.]+/g).slice(0,3).map(Number).map(v=>{if(!c.startsWith('color(srgb'))v/=255;return v<=0.03928?v/12.92:((v+0.055)/1.055)**2.4;});return 0.2126*r+0.7152*g+0.0722*b;};`;
 const look=p=>p.evaluate(new Function(`${lum}
  const bg=e=>getComputedStyle(e).backgroundColor;
  const root=document.querySelector('[data-theme]');
@@ -161,7 +165,7 @@ try{
  if(!before){
   terminal(await look(p),'Quad (the theme chosen in Six)');
   await openMenu(p);
-  assert.deepEqual(await p.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.map(b=>b.textContent.trim())),['Dark','Light','Blade Runner','Terminal','Paper Terminal','Paper Mono']);
+  assert.deepEqual(await p.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.map(b=>b.textContent.trim())),['Dark','Light','Blade Runner','Terminal','Paper Terminal','Paper Mono','Clean']);
   assert.equal(await p.$('[data-view-theme-menu]'),null,'the toolbar no longer carries its own theme menu (#420)');
   await pause(300);await shot(p,'quad-menu-desktop');
   await pick(p,'Blade Runner');
@@ -171,6 +175,47 @@ try{
   // Back from another view or after signing out and in on this device: the saved theme comes back.
   await p.reload();await p.waitForSelector('select');await dmShown(p);await pause(300);
   terminal(await look(p),'Quad after a reload');
+  // Clean (a light, rounded look in the device's own font) reaches every pane and card too, and the
+  // pane being typed in shows it: the blue edge and a soft ring, on that pane alone.
+  await openMenu(p);await pick(p,'Clean');await allAre(p,'clean');
+  assert.deepEqual(await p.$$eval('dialog[open] [data-look][aria-pressed="true"]',b=>b.map(x=>x.textContent.trim())),['Clean']);
+  assert.equal(await p.evaluate(()=>localStorage.getItem('longboard-public-chat-theme-v1')),'clean');
+  assert.ok((await ctx.cookies(base+'/chat')).some(c=>c.name==='longboard-chat-theme'&&c.value==='clean'),'the first-paint cookie carries Clean');
+  await p.keyboard.press('Escape');await pause(400);
+  const cleanLook=async where=>{
+   const l=await look(p);
+   assert.ok(l.themes.every(t=>t==='clean'),`${where}: every surface in Clean (${l.themes})`);
+   assert.ok(l.headers.length>0&&l.headers.every(h=>h.lum>0.85&&!/JetBrains|Paper Mono/.test(h.font)),`${where}: light headers in the device's font ${JSON.stringify(l.headers)}`);
+   assert.ok(l.page>0.8,`${where}: a light page (${l.page})`);
+   assert.ok(l.dm.length>0,`${where}: DM messages on screen`);
+   for(const m of l.dm){assert.ok(m.bg>0.7,`${where}: DM message background light (${m.bg})`);assert.ok(m.text<0.05,`${where}: DM text dark (${m.text})`);}
+  };
+  await cleanLook('Quad in Clean');
+  const TINT='rgb(11, 99, 206)',RING=/rgba\(11, 99, 206, 0\.3\) 0px 0px 0px 3px/;
+  const panes=()=>p.$$eval('section[aria-label^="Pane "], section[data-card]',all=>all.filter(e=>e.checkVisibility()).map(e=>{const c=getComputedStyle(e);return {typing:e.contains(document.activeElement),edge:c.borderTopColor,ring:c.boxShadow,radius:c.borderTopLeftRadius};}));
+  const typingShown=async where=>{
+   const all=await panes(),typing=all.filter(x=>x.typing);
+   assert.equal(typing.length,1,`${where}: one pane holds the keyboard ${JSON.stringify(all)}`);
+   assert.equal(typing[0].edge,TINT,`${where}: the pane being typed in has the blue edge`);
+   assert.match(typing[0].ring,RING,`${where}: and the soft ring`);
+   for(const other of all.filter(x=>!x.typing)){assert.notEqual(other.edge,TINT,`${where}: no blue edge on the other panes`);assert.doesNotMatch(other.ring,RING,`${where}: no ring on the other panes`);}
+   assert.ok(all.every(x=>x.radius==='12px'),`${where}: 12px panes ${JSON.stringify(all.map(x=>x.radius))}`);
+  };
+  assert.ok((await panes()).every(x=>!x.typing&&x.edge!==TINT),'no pane is marked before one is typed in');
+  const box=async within=>{await (await p.evaluateHandle(w=>[...document.querySelectorAll(`${w} textarea`)].find(e=>e.checkVisibility()),within)).click();};
+  await box('section[aria-label^="Pane 1:"]');await p.keyboard.type('Typing in pane one');await pause(300);
+  await typingShown('Quad');
+  await shot(p,'clean-quad');
+  await box('section[aria-label^="Pane 3:"]');await pause(300);
+  await typingShown('Quad, a DM pane');
+  await p.setViewport({width:1920,height:1080});
+  await p.goto(base+'/chat/six');await p.waitForSelector('section[data-card="6"]');await dmShown(p);await pause(700);
+  await cleanLook('Six in Clean');
+  await box('section[data-card="2"]');await p.keyboard.type('Typing in card two');await pause(300);
+  await typingShown('Six');
+  await shot(p,'clean-six');
+  // Back to Terminal for the phone checks below.
+  await p.evaluate(()=>localStorage.setItem('longboard-public-chat-theme-v1','terminal'));
  }else{await shot(p,'quad-menu-desktop');}
  // A phone: one card at a time, the same control in the toolbar.
  await p.setViewport({width:390,height:844,isMobile:true,hasTouch:true});

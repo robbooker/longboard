@@ -384,3 +384,45 @@ describe("colour combinations (#420: colours only, on top of the Dark or Light t
     expect(writes).toEqual(["lavender"]);
   });
 });
+
+// Clean: a light, quiet look in the device's own font.
+describe("Clean", () => {
+  it("is a theme of its own, from storage and from the cookie", () => {
+    expect(parseChatTheme("clean")).toBe("clean");
+    expect(resolveChatTheme("clean", false)).toBe("clean");
+    for (const value of ["Clean", " clean", "clean;path=/", "clean-light", "cleaner"]) expect(parseChatTheme(value)).toBeNull();
+  });
+
+  it("sets its cookie for the server's first paint and reads it back", () => {
+    expect(chatThemeCookie("clean")).toBe("longboard-chat-theme=clean; Path=/chat; Max-Age=31536000; SameSite=Lax");
+    const jar = (values: Record<string, string>) => ({
+      get: (name: string) => (name in values ? { value: values[name] } : undefined),
+    });
+    expect(chatLookFromCookies(jar({ "longboard-chat-theme": "clean" }))).toBe("clean");
+    // It takes no colour combination: one left behind (a light one included) is ignored.
+    expect(chatLookFromCookies(jar({ "longboard-chat-theme": "clean", "longboard-chat-palette": "sky" }))).toBe("clean");
+    expect(chatLookOf("clean", "paper")).toBe("clean");
+  });
+
+  it("is a plain look, not a colour combination", () => {
+    expect(chatLookParts("clean")).toEqual({ theme: "clean", palette: null });
+    expect(parseChatPalette("clean")).toBeNull();
+    expect(CHAT_PALETTES.map((palette) => palette.id as string)).not.toContain("clean");
+  });
+
+  it("is drawn light: the gainers pages show it in their light theme", () => {
+    expect(isLightChatTheme("clean")).toBe(true);
+    expect(gainersThemeOf("clean")).toBe("light");
+  });
+
+  it("the store shows, caches and saves it like any theme", () => {
+    const { themes, writes, accountSaves, flush } = store("dark");
+    themes.set("clean");
+    expect(themes.get()).toBe("clean");
+    expect(writes).toEqual(["clean"]);
+    flush();
+    expect(accountSaves).toEqual(["clean"]);
+    themes.sync("dark");
+    expect(themes.get()).toBe("dark");
+  });
+});

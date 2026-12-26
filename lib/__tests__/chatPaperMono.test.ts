@@ -195,7 +195,10 @@ describe("Paper Mono", () => {
   });
 
   it("the account may save it once its migration has run", () => {
+    // Every theme there was when Paper Mono was added; Clean came later, with a migration of its own
+    // (checked against the whole list in chatClean.test.ts).
     const sql = readFileSync(path.join(root, "supabase/migrations/20270127120000_chat_paper_mono_theme.sql"), "utf8");
-    for (const theme of CHAT_THEME_VALUES) expect(sql).toContain(`'${theme}'`);
+    for (const theme of CHAT_THEME_VALUES.filter((theme) => theme !== "clean")) expect(sql).toContain(`'${theme}'`);
+    expect(CHAT_THEME_VALUES.indexOf("clean")).toBeGreaterThan(CHAT_THEME_VALUES.indexOf("paper-mono"));
   });
 });

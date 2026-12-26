@@ -25,6 +25,7 @@ export const CHAT_HELPER_THEMES: ReadonlyArray<{
   { id: "terminal", label: "Terminal", tone: "dark", kind: "theme" },
   { id: "paper-terminal", label: "Paper Terminal", tone: "light", kind: "theme" },
   { id: "paper-mono", label: "Paper Mono", tone: "light", kind: "theme" },
+  { id: "clean", label: "Clean", tone: "light", kind: "theme" },
   ...CHAT_PALETTES.map((palette) => ({
     id: palette.id as ChatLook,
     label: palette.label,

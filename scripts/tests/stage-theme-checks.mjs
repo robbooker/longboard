@@ -7,10 +7,10 @@ import {readFileSync} from 'node:fs';
 const source=readFileSync(new URL('../../lib/chatTheme.ts',import.meta.url),'utf8');
 const THEMES=[...source.match(/CHAT_THEME_VALUES: ChatTheme\[\] = \[([^\]]+)\]/)[1].matchAll(/"([a-z-]+)"/g)].map(m=>m[1]);
 const PALETTES=[...source.matchAll(/\{ id: "([a-z-]+)", label: "[^"]+", base: "(dark|light)" \}/g)].map(m=>({theme:m[2],palette:m[1]}));
-/** Every look: the five themes, then each colour combination on its base theme. */
+/** Every look: the themes, then each colour combination on its base theme. */
 export const LOOKS=[...THEMES.map(theme=>({id:theme,theme,palette:null})),...PALETTES.map(p=>({id:p.palette,...p}))];
-assert.equal(THEMES.length,6,`the themes in lib/chatTheme.ts: ${THEMES}`);assert.equal(LOOKS.length,18,`every look: ${LOOKS.map(l=>l.id)}`);
-export const LIGHT_LOOKS=new Set(['light','paper-terminal','paper-mono',...PALETTES.filter(p=>p.theme==='light').map(p=>p.palette)]);
+assert.equal(THEMES.length,7,`the themes in lib/chatTheme.ts: ${THEMES}`);assert.equal(LOOKS.length,19,`every look: ${LOOKS.map(l=>l.id)}`);
+export const LIGHT_LOOKS=new Set(['light','paper-terminal','paper-mono','clean',...PALETTES.filter(p=>p.theme==='light').map(p=>p.palette)]);
 const THEME_KEY='longboard-public-chat-theme-v1',PALETTE_KEY='longboard-chat-palette-v1';
 
 /** Changes the look as a second tab would: storage, then the browser's storage event. No reload. */

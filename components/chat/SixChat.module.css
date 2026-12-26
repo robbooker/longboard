@@ -105,3 +105,10 @@
   .bell { order: -1; margin-block: -8px; }
   .bell > div > button:first-child { padding: 5px 8px; }
 }
+/* Clean: the Quad / Six switch is a grey track with a raised white piece for the view you are in. */
+[data-theme="clean"] .viewSwitch { border-color: transparent; border-radius: 10px; background: rgba(118, 118, 128, 0.14); }
+[data-theme="clean"] .viewSwitch a { border-radius: 8px; }
+[data-theme="clean"] .viewSwitch a[aria-current="page"] { background: var(--chat-panel); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+[data-theme="clean"] .headerButton { border-radius: 8px; background: var(--chat-panel); }
+[data-theme="clean"] .headerButton:hover { background: var(--chat-panel-raised); }
+[data-theme="clean"] .cardKind { border-radius: 6px; }
