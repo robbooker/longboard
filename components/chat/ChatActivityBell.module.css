@@ -44,3 +44,14 @@
 [data-theme="paper-mono"] .badge:not([data-important=true]){background:var(--chat-palm-fill);color:var(--chat-on-fill)}
 /* Clean: the unread count is the blue with white letters, like the room list's. */
 [data-theme="clean"] .badge:not([data-important=true]){background:var(--chat-palm-fill);color:var(--chat-on-fill)}
+/* Juniper: a round bell; the unread count is the coral red with white letters; the filter you are on is a black pill. */
+[data-theme="juniper"] .bell{border-radius:999px}
+[data-theme="juniper"] .badge:not([data-important=true]){background:var(--chat-palm-fill);color:var(--chat-on-fill)}
+[data-theme="juniper"] .panel{border-radius:20px;box-shadow:0 6px 20px rgba(0,0,0,.12)}
+[data-theme="juniper"] .panel .filters button[aria-pressed=true]{background:var(--chat-text);border-color:var(--chat-text);color:var(--chat-panel)}
+/* Linden: a 6px bell; the unread count is the indigo with white letters; the filter you are on is filled indigo. */
+[data-theme="linden"] .bell{border-radius:6px}
+[data-theme="linden"] .badge:not([data-important=true]){border-radius:9px;background:var(--chat-palm-fill);color:var(--chat-on-fill)}
+[data-theme="linden"] .panel{border-radius:8px;box-shadow:0 0 0 1px rgba(52,62,92,.05),0 7px 14px rgba(52,62,92,.12),0 3px 6px rgba(0,0,0,.08)}
+[data-theme="linden"] .panel .filters button{border-radius:6px}
+[data-theme="linden"] .panel .filters button[aria-pressed=true]{background:var(--chat-palm-fill);border-color:var(--chat-palm-fill);color:var(--chat-on-fill)}

@@ -19,16 +19,25 @@
 //    picked; the chat is then in the Paper Mono family on light paper with dark ink (text at least 7:1,
 //    labels, links and errors at least 4.5:1), saved to the account, device and cookie; the server draws
 //    it on the first paint; the Gainers Table and a phone render in it with no sideways scroll.
-//  - Clean: listed last; picking it downloads no font and switches the chat to a white panel on a pale
+//  - Clean: listed after Paper Mono; picking it downloads no font and switches the chat to a white panel on a pale
 //    page in the device's own font (key text WCAG AA), with a 12px panel, the room you are in as a
 //    filled blue row and the message box a pill with a blue edge and soft ring while typed in; saved
 //    to the account, device and cookie; the server draws it on the first paint; the Gainers Table and
 //    a phone render in it with no sideways scroll.
+//  - Juniper and Linden: listed last, in that order. Juniper downloads no font (the app's own sans); a
+//    white page, a 20px panel, the room you are in as a pale row with a dark outline, the message box
+//    a rounded box with a dark edge while typed in, plain table headings. Linden downloads its font
+//    once it is picked (and no other theme does); a white panel on a cool grey page, an 8px panel, the
+//    room you are in as a white card with violet words, the message box with a violet edge and soft
+//    ring, small capital table headings. Each: key text WCAG AA, saved to the account, device and
+//    cookie, drawn by the server on the first paint, no sideways scroll on the table or a phone.
 // CHAT_SHOT_DIR saves t378-before-desktop.png (Dark), t378-picker.png, t378-desktop.png,
 // t378-desktop-gainers.png and t378-phone.png, and t464-picker.png, t464-desktop.png,
 // t464-desktop-gainers.png and t464-phone.png (Paper Terminal), and paper-mono-picker.png,
 // paper-mono-desktop.png, paper-mono-gainers.png and paper-mono-phone.png (Paper Mono), and
-// clean-picker.png, clean-desktop.png, clean-gainers.png and clean-phone.png (Clean).
+// clean-picker.png, clean-desktop.png, clean-gainers.png and clean-phone.png (Clean), and
+// <theme>-picker.png, <theme>-desktop.png, <theme>-gainers.png, <theme>-phone.png and
+// <theme>-phone-gainers.png for Juniper and Linden.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import puppeteer from 'puppeteer';
@@ -98,7 +107,7 @@ try{
   await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.checkVisibility()&&b.textContent.trim()==='Themes and colours').click());
   await page.waitForSelector('dialog[open] [role="group"][aria-label="Chat theme"] button',{visible:true,timeout:60000});
   const options=await page.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.map(b=>b.textContent.trim()));
-  assert.deepEqual(options,['Dark','Light','Blade Runner','Terminal','Paper Terminal','Paper Mono','Clean'],'every member can pick Terminal');
+  assert.deepEqual(options,['Dark','Light','Blade Runner','Terminal','Paper Terminal','Paper Mono','Clean','Juniper','Linden'],'every member can pick Terminal');
   const savedToAccount=page.waitForResponse(r=>r.url().endsWith('/api/chat/theme')&&r.request().method()==='POST',{timeout:15000});
   await page.click('dialog[open] button[data-look="terminal"]');
   // #407: the choice is saved to the account (shortly after, without holding up the screen).
@@ -397,7 +406,7 @@ try{
   await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.checkVisibility()&&b.textContent.trim()==='Themes and colours').click());
   await page.waitForSelector('dialog[open] button[data-look="clean"]',{visible:true,timeout:60000});
   assert.equal(await page.$eval('dialog[open] button[data-look="clean"]',b=>b.textContent.trim()),'Clean');
-  assert.equal(await page.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.at(-1).dataset.look),'clean','Clean is listed last');
+  assert.deepEqual(await page.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.map(b=>b.dataset.look).slice(5)),['paper-mono','clean','juniper','linden'],'Clean is listed after Paper Mono, before the two looks added later');
   await page.evaluate(()=>document.fonts.ready);
   const filesBefore=fontFiles.length;
   const savedToAccount=page.waitForResponse(r=>r.url().endsWith('/api/chat/theme')&&r.request().method()==='POST',{timeout:15000});
@@ -477,6 +486,125 @@ try{
   assert.ok((await overflow(page))<=0,'gainers-table: no sideways scroll on a phone');
   assert.deepEqual(errors,[]);
   await context.close();
+ }
+ // Juniper and Linden: two more light looks, picked in Profile settings one after the other (Alice's
+ // account holds Clean by now). Linden alone brings a font, and only once it is picked.
+ for(const L of [
+  {id:'juniper',label:'Juniper',from:'clean',ownFont:false,shell:'20px',heading:'none',
+   here:{fill:'rgb(247, 247, 247)',words:'rgb(34, 34, 34)',mark:/^rgb\(34, 34, 34\) 0px 0px 0px 2px inset$/},
+   box:{edge:'rgb(34, 34, 34)',ring:/^rgb\(34, 34, 34\) 0px 0px 0px 1px, rgba\(0, 0, 0, 0\.1\) 0px 4px 14px 0px$/,radius:24},
+   page:l=>l.page>0.95&&l.panel>0.95,pageSays:'a white panel on a white page'},
+  {id:'linden',label:'Linden',from:'juniper',ownFont:true,shell:'8px',heading:'uppercase',
+   here:{fill:'rgb(255, 255, 255)',words:'rgb(58, 73, 212)',mark:/rgba\(52, 62, 92, 0\.09\) 0px 0px 0px 1px/},
+   box:{edge:'rgb(75, 95, 230)',ring:/^rgba\(75, 95, 230, 0\.22\) 0px 0px 0px 4px$/,radius:8},
+   page:l=>l.panel>0.95&&l.page>0.85&&l.page<l.panel,pageSays:'a white panel on a cool grey page'},
+ ]){
+  const context=await browser.createBrowserContext(),page=await context.newPage(),errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  const fontFiles=[];page.on('response',r=>{if(r.request().resourceType()==='font')fontFiles.push(new URL(r.url()).pathname);});
+  const lindenFiles=()=>fontFiles.filter(f=>f==='/fonts/inter/Inter-var-latin.woff2');
+  await page.setViewport(desktop);
+  await signIn(page,base,'alice@example.test',{next:'/chat?room=main'});
+  await page.waitForFunction(t=>document.querySelector('main[data-theme]')?.dataset.theme===t,{timeout:30000},L.from);
+  await page.waitForFunction(()=>{const b=document.querySelector('header[data-dm] button[aria-label^="Chat settings"]');return b&&Object.keys(b).some(k=>k.startsWith('__reactProps$'));},{timeout:60000});
+  await page.click('header[data-dm] button[aria-label^="Chat settings"]');
+  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.checkVisibility()&&b.textContent.trim()==='Themes and colours'),{timeout:30000});
+  await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.checkVisibility()&&b.textContent.trim()==='Themes and colours').click());
+  const button=`dialog[open] button[data-look="${L.id}"]`;
+  await page.waitForSelector(button,{visible:true,timeout:60000});
+  assert.equal(await page.$eval(button,b=>b.textContent.trim()),L.label);
+  assert.deepEqual(await page.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>bs.map(b=>b.dataset.look).slice(-2)),['juniper','linden'],'Juniper and Linden are listed last');
+  // Nine themes sit three to a row, in three full rows.
+  const rows=await page.$$eval('dialog[open] [role="group"][aria-label="Chat theme"] button',bs=>{const tops=bs.map(b=>Math.round(b.getBoundingClientRect().top));return [...new Set(tops)].map(t=>tops.filter(x=>x===t).length);});
+  assert.deepEqual(rows,[3,3,3],`the theme grid ${rows}`);
+  await page.evaluate(()=>document.fonts.ready);await sleep(300);
+  assert.deepEqual(lindenFiles(),[],`${L.from} does not download Linden's font`);
+  const savedToAccount=page.waitForResponse(r=>r.url().endsWith('/api/chat/theme')&&r.request().method()==='POST',{timeout:15000});
+  await page.click(button);
+  await page.waitForFunction(t=>document.querySelector('main[data-theme]').dataset.theme===t,{},L.id);
+  assert.equal((await savedToAccount).status(),200,`the account takes ${L.label} (migration 20270210120000)`);
+  assert.deepEqual((await sql("select p.theme from public.chat_activity_preferences p join public.profiles u on u.id=p.account_id where u.email='alice@example.test'")),[{theme:L.id}]);
+  assert.deepEqual(await page.$$eval('dialog[open] [data-look][aria-pressed="true"]',bs=>bs.map(b=>b.dataset.look)),[L.id]);
+  await sleep(500);await shot(page,`${L.id}-picker.png`);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('longboard-public-chat-theme-v1')),L.id);
+  assert.ok((await context.cookies(`${base}/chat`)).some(c=>c.name==='longboard-chat-theme'&&c.value===L.id),'cookie for the first paint');
+  await page.keyboard.press('Escape');await page.waitForSelector('dialog[open]',{hidden:true});
+  if(L.ownFont)await page.waitForFunction(()=>document.fonts.check('15px "Linden Inter"'),{timeout:15000});
+  await page.evaluate(()=>document.fonts.ready);await sleep(500);
+  assert.equal(lindenFiles().length,L.ownFont?1:0,`${L.label}: Linden's font file ${fontFiles}`);
+  assert.equal(await page.evaluate(()=>document.querySelectorAll('style[data-chat-linden-font]').length),L.ownFont?1:0,`${L.label}: the font rule`);
+  const look=async()=>{
+   const f=await fonts(page);
+   for(const where of ['page','message','composer']){
+    if(L.ownFont)assert.match(f[where]??'',/^"Linden Inter", /,`${L.label} ${where}: ${f[where]}`);
+    else assert.doesNotMatch(f[where]??'',/Linden Inter/,`${L.label} ${where}: ${f[where]}`);
+   }
+   for(const [where,family] of Object.entries(f))assert.doesNotMatch(family??'',/mono|JetBrains/i,`${L.label} ${where} is not monospace: ${family}`);
+   const l=await page.evaluate(()=>{const lum=c=>{const [r,g,b]=c.match(/[\d.]+/g).slice(0,3).map(Number).map(x=>{x/=255;return x<=0.03928?x/12.92:((x+0.055)/1.055)**2.4;});return 0.2126*r+0.7152*g+0.0722*b;};
+    const main=document.querySelector('main[data-theme]'),shell=main.querySelector('[class*="shell"]'),article=[...main.querySelectorAll('article')].find(x=>x.checkVisibility());
+    const here=[...document.querySelectorAll('#chat-room-navigation a[aria-current="page"]')].find(x=>x.checkVisibility()),card=getComputedStyle(shell);
+    return {page:lum(getComputedStyle(main).backgroundColor),panel:lum(card.backgroundColor),text:article?lum(getComputedStyle(article).color):null,shell:card.borderTopLeftRadius,
+     here:here?{fill:getComputedStyle(here).backgroundColor,words:getComputedStyle(here).color,mark:getComputedStyle(here).boxShadow}:null};});
+   assert.ok(L.page(l),`${L.pageSays} ${JSON.stringify(l)}`);
+   assert.ok(l.text!==null&&l.text<0.05,`dark ink ${JSON.stringify(l)}`);
+   assert.equal(l.shell,L.shell,`a ${L.shell} panel ${JSON.stringify(l)}`);
+   assert.ok(l.here,'the room you are in is marked');
+   assert.equal(l.here.fill,L.here.fill,`the room you are in: its fill ${JSON.stringify(l.here)}`);
+   assert.equal(l.here.words,L.here.words,`its words ${JSON.stringify(l.here)}`);
+   assert.match(l.here.mark,L.here.mark,`its mark ${JSON.stringify(l.here)}`);
+   const c=await contrast(page);
+   for(const [name,ratio] of Object.entries(c))assert.ok(ratio>=4.5,`${L.label} ${name} ${ratio.toFixed(2)}:1 on the panel`);
+   assert.ok((await overflow(page))<=0,'no sideways scroll');
+  };
+  await look();
+  // The message box while it is typed in: the look's own edge and ring, on its own corners.
+  await page.click('textarea[aria-label^="Message "]');await page.keyboard.type(`Looks like ${L.label}`);await sleep(300);
+  const box=await page.$eval('textarea[aria-label^="Message "]',e=>{const c=getComputedStyle(e.parentElement);return {edge:c.borderTopColor,ring:c.boxShadow,radius:parseFloat(c.borderTopLeftRadius)};});
+  assert.equal(box.edge,L.box.edge,`the message box's edge ${JSON.stringify(box)}`);
+  assert.match(box.ring,L.box.ring,`and its ring ${JSON.stringify(box)}`);
+  assert.equal(box.radius,L.box.radius,`and its corners ${JSON.stringify(box)}`);
+  await sleep(300);await shot(page,`${L.id}-desktop.png`);
+  // It survives a reload: the server draws it on the first paint, and the page keeps it.
+  await context.deleteCookie(...(await context.cookies()).filter(c=>c.name==='longboard-chat-theme'&&c.path==='/'));
+  assert.deepEqual((await context.cookies(`${base}/chat`)).filter(c=>c.name==='longboard-chat-theme').map(c=>c.value),[L.id]);
+  const firstPaint=page.waitForResponse(r=>new URL(r.url()).pathname==='/chat'&&r.request().resourceType()==='document',{timeout:60000});
+  await page.reload({waitUntil:'domcontentloaded'});
+  assert.match(await (await firstPaint).text(),new RegExp(`<main[^>]*data-theme="${L.id}"`),`the server draws ${L.label} on the first paint`);
+  await page.waitForFunction(()=>{const e=[...document.querySelectorAll('main[data-theme] article')].find(x=>x.checkVisibility());return !!e;},{timeout:60000});
+  if(L.ownFont)await page.waitForFunction(()=>document.fonts.check('15px "Linden Inter"'),{timeout:15000});
+  await sleep(1500);
+  assert.equal(await theme(page),L.id,`still ${L.label} after the reload`);
+  await look();
+  // The Gainers Table: its light look, with this look's headings.
+  await openPage(page,'data-chat-gainers-table');
+  await page.waitForSelector('[data-gainers-row]',{visible:true,timeout:30000});
+  assert.equal(await page.$eval('[data-gainers-table] thead th',th=>getComputedStyle(th).textTransform),L.heading,`${L.label}: table headings`);
+  assert.ok((await overflow(page))<=0);
+  await sleep(500);await shot(page,`${L.id}-gainers.png`);
+  assert.deepEqual(errors,[]);
+  await context.close();
+  // On a phone, already picked.
+  {
+   const context=await browser.createBrowserContext(),page=await context.newPage(),errors=[];
+   page.on('pageerror',e=>errors.push(e.message));
+   await page.setViewport(phone);
+   await context.setCookie({name:'longboard-chat-theme',value:L.id,domain:'localhost',path:'/'});
+   await page.evaluateOnNewDocument(t=>{try{localStorage.setItem('longboard-public-chat-theme-v1',t);}catch{}},L.id);
+   await signIn(page,base,'alice@example.test',{next:'/chat?room=main'});
+   assert.equal(await theme(page),L.id);
+   await page.waitForFunction(()=>{const e=[...document.querySelectorAll('main[data-theme] article')].find(x=>x.checkVisibility());return !!e;},{timeout:30000});
+   const f=await fonts(page);
+   for(const [where,family] of Object.entries(f))assert.doesNotMatch(family??'',/mono|JetBrains/i,`phone ${where} is not monospace: ${family}`);
+   assert.ok((await overflow(page))<=0,'room: no sideways scroll on a phone');
+   await sleep(600);await shot(page,`${L.id}-phone.png`);
+   await page.goto(`${base}/chat?page=gainers-table`,{waitUntil:'domcontentloaded'});
+   await page.waitForSelector('[data-gainers-row]',{visible:true,timeout:60000});
+   assert.equal(await theme(page),L.id);
+   assert.ok((await overflow(page))<=0,'gainers-table: no sideways scroll on a phone');
+   await sleep(600);await shot(page,`${L.id}-phone-gainers.png`);
+   assert.deepEqual(errors,[]);
+   await context.close();
+  }
  }
  console.log('chat-terminal-theme: ok');
 }finally{await browser.close();}

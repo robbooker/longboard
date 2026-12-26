@@ -426,3 +426,48 @@ describe("Clean", () => {
     expect(themes.get()).toBe("dark");
   });
 });
+
+// Juniper (warm and rounded) and Linden (cool and precise): two more light looks.
+describe.each([
+  ["juniper", "Juniper"],
+  ["linden", "Linden"],
+] as const)("%s", (id, label) => {
+  it("is a theme of its own, from storage and from the cookie", () => {
+    expect(parseChatTheme(id)).toBe(id);
+    expect(resolveChatTheme(id, false)).toBe(id);
+    for (const value of [label, ` ${id}`, `${id};path=/`, `${id}-light`, `${id}s`]) expect(parseChatTheme(value)).toBeNull();
+  });
+
+  it("sets its cookie for the server's first paint and reads it back", () => {
+    expect(chatThemeCookie(id)).toBe(`longboard-chat-theme=${id}; Path=/chat; Max-Age=31536000; SameSite=Lax`);
+    const jar = (values: Record<string, string>) => ({
+      get: (name: string) => (name in values ? { value: values[name] } : undefined),
+    });
+    expect(chatLookFromCookies(jar({ "longboard-chat-theme": id }))).toBe(id);
+    // It takes no colour combination: one left behind (a light one included) is ignored.
+    expect(chatLookFromCookies(jar({ "longboard-chat-theme": id, "longboard-chat-palette": "sky" }))).toBe(id);
+    expect(chatLookOf(id, "paper")).toBe(id);
+  });
+
+  it("is a plain look, not a colour combination", () => {
+    expect(chatLookParts(id)).toEqual({ theme: id, palette: null });
+    expect(parseChatPalette(id)).toBeNull();
+    expect(CHAT_PALETTES.map((palette) => palette.id as string)).not.toContain(id);
+  });
+
+  it("is drawn light: the gainers pages show it in their light theme", () => {
+    expect(isLightChatTheme(id)).toBe(true);
+    expect(gainersThemeOf(id)).toBe("light");
+  });
+
+  it("the store shows, caches and saves it like any theme", () => {
+    const { themes, writes, accountSaves, flush } = store("dark");
+    themes.set(id);
+    expect(themes.get()).toBe(id);
+    expect(writes).toEqual([id]);
+    flush();
+    expect(accountSaves).toEqual([id]);
+    themes.sync("dark");
+    expect(themes.get()).toBe("dark");
+  });
+});

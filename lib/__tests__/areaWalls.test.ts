@@ -387,16 +387,17 @@ describe("the real repo", { timeout: 30_000 }, () => {
     expect(result.stats.ms).toBeLessThan(10_000);
   });
 
-  it("has the twenty-six areas, each with files, public files and a reason on every allowed crossing", () => {
+  it("has the twenty-seven areas, each with files, public files and a reason on every allowed crossing", () => {
     const result = checkAreaWalls({ root, config });
-    expect(result.areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "helper", "features", "deskstrip", "polls", "news", "clarity", "radio", "bell", "goalgrid"]);
+    expect(result.areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "helper", "features", "deskstrip", "polls", "news", "clarity", "radio", "bell", "designvote", "goalgrid"]);
     // The fewest public files each area may have. Membership and Billing has one doorway on purpose (the next test);
     // Search has one page; nothing outside imports What's New at all; Runner Risk Watch offers the chat one wording file.
     // Tasks has one: who may open it. Its own list is on no page now (the Tasks card shows the owner's task site).
     // Webinar Sign-up is no longer named here: it has two public files now (the email frame, the quiet-hours rule).
     // Desk Strip has none: it is a page of its own that nothing else imports. Radio has one: its control.
+    // Design Vote has none, like Desk Strip: its own pages, and its content file (the style names) is for nobody else.
     // The Goal Grid has none either: a page of its own, linked from nowhere, that nothing else imports.
-    const fewestPublic: Record<string, number> = { billing: 1, search: 1, tasks: 1, whatsnew: 0, runner: 1, deskstrip: 0, radio: 1, goalgrid: 0 };
+    const fewestPublic: Record<string, number> = { billing: 1, search: 1, tasks: 1, whatsnew: 0, runner: 1, deskstrip: 0, radio: 1, designvote: 0, goalgrid: 0 };
     // The fewest files each area may hold, so a renamed folder or a wiped list cannot quietly empty an area.
     // Fifteen by default; the small areas are named with their real sizes (Phone Notifications 13, Short Selling
     // News 12, AI Insights 8, Runner Risk Watch 8, the Helper 12, Feature Requests 10 and Desk Strip 5 are whole features
@@ -480,8 +481,8 @@ describe("tests by area (npm run test:area)", { timeout: 30_000 }, () => {
   const root = process.cwd();
   const areas = testAreas(root);
 
-  it("knows the twenty-six areas and the Trading Desk", () => {
-    expect(areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "helper", "features", "deskstrip", "polls", "news", "clarity", "radio", "bell", "goalgrid", "desk"]);
+  it("knows the twenty-seven areas and the Trading Desk", () => {
+    expect(areas.map((area: { id: string }) => area.id)).toEqual(["gainers", "club", "dms", "tv", "billing", "webinar", "calendar", "reader", "tasks", "search", "whatsnew", "studio", "push", "games", "ssnews", "insights", "runner", "helper", "features", "deskstrip", "polls", "news", "clarity", "radio", "bell", "designvote", "goalgrid", "desk"]);
   });
 
   it("finds an area's unit tests by what they import", () => {

@@ -570,6 +570,14 @@
       "allowed": []
     },
     {
+      "id": "designvote",
+      "name": "Design Vote",
+      "protects": "The public design vote: the blind knockout between designs, the voter cookie, the saved picks, the optional prize draw entry and its rules page, and the admin results and draw. Its content files hold the style names, which must never reach the voting page.",
+      "files": ["lib/designVote/**", "components/designVote/**", "content/designVote**", "app/design-vote/**", "app/api/design-vote/**", "app/chat/design-vote/**", "app/api/chat/design-vote/**"],
+      "public": [],
+      "allowed": []
+    },
+    {
       "id": "goalgrid",
       "name": "Goal Grid",
       "protects": "The Goal Grid page (/chat/goal-grid): a member's own 9x9 goal grid, saving it, who may open it, and the Tips that an AI model writes about it.",

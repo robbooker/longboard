@@ -5,7 +5,7 @@
 The chat is one app, but it is built in **areas**: Gainers, Booker Stock Club, DMs, TV,
 Membership and Billing, Webinar Sign-up, Calendar of Events, Reader, Tasks, Search, What's New,
 Studio and Stage, Phone Notifications, Games, Short Selling News, AI Insights, Runner Risk Watch,
-the Helper, Feature Requests, Desk Strip, Polls, News, Clarity, Radio, the Bell and Pop-up Alerts, the Goal Grid, and the Trading Desk. Each area is a group of files that do
+the Helper, Feature Requests, Desk Strip, Polls, News, Clarity, Radio, the Bell and Pop-up Alerts, the Design Vote, the Goal Grid, and the Trading Desk. Each area is a group of files that do
 one job.
 
 A **wall** is a rule about which files may use which. Files inside an area can use each other
@@ -663,6 +663,22 @@ private, as are the bell's route, its hook, the counters, and the order and read
 
 Allowed crossings: none.
 
+#### Design Vote (`designvote`, 34 files)
+
+The public design vote at `/design-vote`: the blind knockout between designs, the voter cookie, the
+saved picks, the finished page (favourites, every design, how everyone voted, one optional
+question), the optional prize draw entry and its rules page, and the admin results, CSV file and
+draw at `/chat/design-vote/results`.
+
+Lives in: `lib/designVote/`, `components/designVote/`, `content/designVote*`, `app/design-vote/`,
+`app/api/design-vote/`, `app/chat/design-vote/`, `app/api/chat/design-vote/`.
+
+Public files: none. Nothing outside imports it, and nothing should: `content/designVote.ts` holds
+the designs' code names, and the vote is blind until a voter has finished. Inside the area no
+browser component (`components/designVote/`) may import the content file either;
+`lib/__tests__/designVoteBlind.test.ts` checks that. Allowed crossings: none. It uses shared code
+only (the chat sign-in check, the admin check, the service client, the two rate limiters).
+
 #### Goal Grid (`goalgrid`, 14 files)
 
 The Goal Grid page (`/chat/goal-grid`): a member's own 9x9 goal grid (one goal, eight areas, eight
@@ -694,7 +710,7 @@ npm run test:area -- gainers --browser   unit tests, then its browser tests too 
 
 Areas: `gainers`, `club`, `dms`, `tv`, `billing`, `webinar`, `calendar`, `reader`, `tasks`, `search`,
 `whatsnew`, `studio`, `push`, `games`, `ssnews`, `insights`, `runner`, `helper`, `features`,
-`deskstrip`, `polls`, `news`, `clarity`, `radio`, `bell`, `goalgrid`, `desk`.
+`deskstrip`, `polls`, `news`, `clarity`, `radio`, `bell`, `designvote`, `goalgrid`, `desk`.
 
 - **Unit tests** are found, not listed: every `lib/**/__tests__/*.test.ts` file that imports one
   of the area's files. (An area can name extras under `"tests"` in `areas.json`.)
