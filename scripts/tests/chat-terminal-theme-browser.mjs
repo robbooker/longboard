@@ -495,8 +495,8 @@ try{
    box:{edge:'rgb(34, 34, 34)',ring:/^rgb\(34, 34, 34\) 0px 0px 0px 1px, rgba\(0, 0, 0, 0\.1\) 0px 4px 14px 0px$/,radius:24},
    page:l=>l.page>0.95&&l.panel>0.95,pageSays:'a white panel on a white page'},
   {id:'linden',label:'Linden',from:'juniper',ownFont:true,shell:'8px',heading:'uppercase',
-   here:{fill:'rgb(255, 255, 255)',words:'rgb(83, 58, 253)',mark:/rgba\(60, 66, 87, 0\.09\) 0px 0px 0px 1px/},
-   box:{edge:'rgb(99, 91, 255)',ring:/^rgba\(99, 91, 255, 0\.22\) 0px 0px 0px 4px$/,radius:8},
+   here:{fill:'rgb(255, 255, 255)',words:'rgb(58, 73, 212)',mark:/rgba\(52, 62, 92, 0\.09\) 0px 0px 0px 1px/},
+   box:{edge:'rgb(75, 95, 230)',ring:/^rgba\(75, 95, 230, 0\.22\) 0px 0px 0px 4px$/,radius:8},
    page:l=>l.panel>0.95&&l.page>0.85&&l.page<l.panel,pageSays:'a white panel on a cool grey page'},
  ]){
   const context=await browser.createBrowserContext(),page=await context.newPage(),errors=[];
@@ -529,15 +529,15 @@ try{
   assert.equal(await page.evaluate(()=>localStorage.getItem('longboard-public-chat-theme-v1')),L.id);
   assert.ok((await context.cookies(`${base}/chat`)).some(c=>c.name==='longboard-chat-theme'&&c.value===L.id),'cookie for the first paint');
   await page.keyboard.press('Escape');await page.waitForSelector('dialog[open]',{hidden:true});
-  if(L.ownFont)await page.waitForFunction(()=>document.fonts.check('15px Inter'),{timeout:15000});
+  if(L.ownFont)await page.waitForFunction(()=>document.fonts.check('15px "Linden Inter"'),{timeout:15000});
   await page.evaluate(()=>document.fonts.ready);await sleep(500);
   assert.equal(lindenFiles().length,L.ownFont?1:0,`${L.label}: Linden's font file ${fontFiles}`);
   assert.equal(await page.evaluate(()=>document.querySelectorAll('style[data-chat-linden-font]').length),L.ownFont?1:0,`${L.label}: the font rule`);
   const look=async()=>{
    const f=await fonts(page);
    for(const where of ['page','message','composer']){
-    if(L.ownFont)assert.match(f[where]??'',/^Inter, /,`${L.label} ${where}: ${f[where]}`);
-    else assert.doesNotMatch(f[where]??'',/^Inter, /,`${L.label} ${where}: ${f[where]}`);
+    if(L.ownFont)assert.match(f[where]??'',/^"Linden Inter", /,`${L.label} ${where}: ${f[where]}`);
+    else assert.doesNotMatch(f[where]??'',/Linden Inter/,`${L.label} ${where}: ${f[where]}`);
    }
    for(const [where,family] of Object.entries(f))assert.doesNotMatch(family??'',/mono|JetBrains/i,`${L.label} ${where} is not monospace: ${family}`);
    const l=await page.evaluate(()=>{const lum=c=>{const [r,g,b]=c.match(/[\d.]+/g).slice(0,3).map(Number).map(x=>{x/=255;return x<=0.03928?x/12.92:((x+0.055)/1.055)**2.4;});return 0.2126*r+0.7152*g+0.0722*b;};
@@ -571,7 +571,7 @@ try{
   await page.reload({waitUntil:'domcontentloaded'});
   assert.match(await (await firstPaint).text(),new RegExp(`<main[^>]*data-theme="${L.id}"`),`the server draws ${L.label} on the first paint`);
   await page.waitForFunction(()=>{const e=[...document.querySelectorAll('main[data-theme] article')].find(x=>x.checkVisibility());return !!e;},{timeout:60000});
-  if(L.ownFont)await page.waitForFunction(()=>document.fonts.check('15px Inter'),{timeout:15000});
+  if(L.ownFont)await page.waitForFunction(()=>document.fonts.check('15px "Linden Inter"'),{timeout:15000});
   await sleep(1500);
   assert.equal(await theme(page),L.id,`still ${L.label} after the reload`);
   await look();

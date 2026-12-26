@@ -79,5 +79,5 @@
 [data-theme="linden"] .footer button[aria-pressed=true]{background:color-mix(in srgb,var(--chat-palm-fill) 8%,var(--chat-panel));border-color:var(--chat-palm-fill);color:var(--chat-palm)}
 [data-theme="linden"] .picker{border-radius:8px}
 [data-theme="linden"] .picker .options button{border-radius:6px}
-[data-theme="linden"] .details{border-radius:8px;background:var(--chat-panel);box-shadow:0 0 0 1px rgba(60,66,87,.05),0 7px 14px rgba(60,66,87,.12),0 3px 6px rgba(0,0,0,.08)}
+[data-theme="linden"] .details{border-radius:8px;background:var(--chat-panel);box-shadow:0 0 0 1px rgba(52,62,92,.05),0 7px 14px rgba(52,62,92,.12),0 3px 6px rgba(0,0,0,.08)}
 [data-theme="linden"] .details>button{border-radius:6px}

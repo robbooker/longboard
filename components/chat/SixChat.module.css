@@ -122,17 +122,17 @@
 [data-theme="juniper"] .typeOption { border-radius: 14px; }
 [data-theme="juniper"] .typeOption:has(input:checked) { border-color: var(--chat-text); background: var(--chat-panel-raised); box-shadow: inset 0 0 0 1px var(--chat-text); }
 [data-theme="juniper"] .pickerActions button { border-radius: 12px; }
-[data-theme="juniper"] .pickerActions .primary { border-color: transparent; background: linear-gradient(90deg, var(--chat-palm-fill), #d70466); color: var(--chat-on-fill); }
+[data-theme="juniper"] .pickerActions .primary { border-color: transparent; background: linear-gradient(90deg, var(--chat-palm-fill), #d42a4c); color: var(--chat-on-fill); }
 [data-theme="juniper"] .bell > div > button:first-child { border-radius: 999px; background: var(--chat-panel); }
 /* Linden: the switch is a slate track with a raised white piece, in indigo words, for the view you are in. */
 [data-theme="linden"] .viewSwitch { border-color: transparent; border-radius: 7px; background: color-mix(in srgb, var(--chat-text) 9%, var(--chat-panel)); }
 [data-theme="linden"] .viewSwitch a { border-radius: 5px; }
-[data-theme="linden"] .viewSwitch a[aria-current="page"] { background: var(--chat-panel); color: var(--chat-palm); box-shadow: 0 0 0 1px rgba(60, 66, 87, 0.08), 0 1px 2px rgba(0, 0, 0, 0.12); }
-[data-theme="linden"] .headerButton { border-color: transparent; border-radius: 6px; background: var(--chat-panel); box-shadow: 0 0 0 1px rgba(60, 66, 87, 0.16), 0 1px 1px rgba(0, 0, 0, 0.08); }
+[data-theme="linden"] .viewSwitch a[aria-current="page"] { background: var(--chat-panel); color: var(--chat-palm); box-shadow: 0 0 0 1px rgba(52, 62, 92, 0.08), 0 1px 2px rgba(0, 0, 0, 0.12); }
+[data-theme="linden"] .headerButton { border-color: transparent; border-radius: 6px; background: var(--chat-panel); box-shadow: 0 0 0 1px rgba(52, 62, 92, 0.16), 0 1px 1px rgba(0, 0, 0, 0.08); }
 [data-theme="linden"] .headerButton:hover { background: var(--chat-panel-raised); }
 [data-theme="linden"] .cardKind { border-radius: 4px; }
 [data-theme="linden"] .typeOption { border-radius: 6px; }
 [data-theme="linden"] .typeOption:has(input:checked) { border-color: var(--chat-palm-fill); background: color-mix(in srgb, var(--chat-palm-fill) 6%, var(--chat-panel)); }
 [data-theme="linden"] .pickerActions button { border-radius: 6px; }
 [data-theme="linden"] .pickerActions .primary { border-color: transparent; background: var(--chat-palm-fill); color: var(--chat-on-fill); }
-[data-theme="linden"] .bell > div > button:first-child { border-color: transparent; border-radius: 6px; background: var(--chat-panel); box-shadow: 0 0 0 1px rgba(60, 66, 87, 0.16), 0 1px 1px rgba(0, 0, 0, 0.08); }
+[data-theme="linden"] .bell > div > button:first-child { border-color: transparent; border-radius: 6px; background: var(--chat-panel); box-shadow: 0 0 0 1px rgba(52, 62, 92, 0.16), 0 1px 1px rgba(0, 0, 0, 0.08); }

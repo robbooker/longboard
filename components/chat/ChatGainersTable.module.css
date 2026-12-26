@@ -198,7 +198,7 @@
 /* Linden: the table is a white card drawn by its shadows; its headings are small capitals, the
    sorted one in indigo. A hovered row is pale grey; the open row is tinted indigo with an indigo
    bar at its start and its symbol in indigo. */
-[data-theme="linden"] .frame { border-color: transparent; border-radius: 8px; box-shadow: 0 0 0 1px rgba(60, 66, 87, 0.09), 0 2px 5px rgba(60, 66, 87, 0.08), 0 1px 1px rgba(0, 0, 0, 0.05); }
+[data-theme="linden"] .frame { border-color: transparent; border-radius: 8px; box-shadow: 0 0 0 1px rgba(52, 62, 92, 0.09), 0 2px 5px rgba(52, 62, 92, 0.08), 0 1px 1px rgba(0, 0, 0, 0.05); }
 [data-theme="linden"] .table th, [data-theme="linden"] .table td { border-bottom-color: color-mix(in srgb, var(--chat-line) 64%, var(--chat-panel)); }
 [data-theme="linden"] .table thead th { border-bottom-color: var(--chat-line); font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
 [data-theme="linden"] .sortButton:hover, [data-theme="linden"] .table thead th[data-sorted] { color: var(--chat-palm); }

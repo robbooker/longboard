@@ -225,7 +225,7 @@ describe("Juniper and Linden", () => {
     expect(Object.keys(look.tokens).filter((name) => name.startsWith(`--chat-${id}`))).toEqual([]);
   });
 
-  it("Juniper keeps its colours: a white page, near-black ink, one rose red", () => {
+  it("Juniper keeps its colours: a white page, near-black ink, one coral red", () => {
     expect(juniper.tokens).toMatchObject({
       "--chat-bg": "#ffffff",
       "--chat-panel": "#ffffff",
@@ -233,10 +233,10 @@ describe("Juniper and Linden", () => {
       "--chat-text": "#222222",
       "--chat-muted": "#6a6a6a",
       "--chat-line": "#dddddd",
-      "--chat-palm-fill": "#e00b41",
-      "--chat-palm": "#c30a3a",
+      "--chat-palm-fill": "#d8301f",
+      "--chat-palm": "#b3261a",
       "--chat-on-fill": "#ffffff",
-      "--chat-error": "#c13515",
+      "--chat-error": "#a8123a",
       "--chat-success": "#00660a",
     });
     expect(juniper.tokens["--chat-accent"]).toBe(juniper.tokens["--chat-palm-fill"]);
@@ -244,25 +244,26 @@ describe("Juniper and Linden", () => {
     const thin = rule(css.page, `${juniper.SELECTOR} .header`)["border-bottom-color"];
     expect(thin).toBe("color-mix(in srgb, var(--chat-line) 59%, var(--chat-panel))");
     mix(juniper.t("--chat-line"), 0.59, juniper.panel).forEach((part, i) => expect(Math.abs(part - hex("#ebebeb")[i])).toBeLessThanOrEqual(1.5));
-    // The deeper red is the same hue as the fill, only darker; the alert red is an orange red, apart from both.
+    // The deeper red is the same warm hue as the fill (more green than blue in it), only darker; the
+    // alert red is a crimson (more blue than green), apart from both.
     const [fill, deep, alert] = [juniper.t("--chat-palm-fill"), juniper.t("--chat-palm"), juniper.t("--chat-error")];
     expect(luminance(deep)).toBeLessThan(luminance(fill));
-    expect(fill[2]).toBeGreaterThan(fill[1] + 40);
-    expect(deep[2]).toBeGreaterThan(deep[1] + 40);
-    expect(alert[1]).toBeGreaterThan(alert[2] + 20);
+    expect(fill[1]).toBeGreaterThan(fill[2] + 10);
+    expect(deep[1]).toBeGreaterThan(deep[2] + 10);
+    expect(alert[2]).toBeGreaterThan(alert[1] + 20);
     expect(juniper.t("--chat-success")[1]).toBeGreaterThan(juniper.t("--chat-success")[0] + 60);
   });
 
   it("Linden keeps its colours: a cool grey page, white cards, one indigo", () => {
     expect(linden.tokens).toMatchObject({
-      "--chat-bg": "#f6f9fc",
+      "--chat-bg": "#f4f7fb",
       "--chat-panel": "#ffffff",
-      "--chat-panel-raised": "#f6f9fc",
-      "--chat-text": "#1a1f36",
+      "--chat-panel-raised": "#f4f7fb",
+      "--chat-text": "#1c2340",
       "--chat-muted": "#596579",
       "--chat-line": "#e3e8ee",
-      "--chat-palm-fill": "#635bff",
-      "--chat-palm": "#533afd",
+      "--chat-palm-fill": "#4b5fe6",
+      "--chat-palm": "#3a49d4",
       "--chat-on-fill": "#ffffff",
       "--chat-error": "#c0123c",
       "--chat-success": "#05690d",
@@ -297,11 +298,13 @@ describe("Juniper and Linden", () => {
   });
 
   it("Linden is set in Inter, asked for only once the theme is on screen", () => {
-    expect(linden.tokens["--chat-font-ui"]).toBe('Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif');
+    expect(linden.tokens["--chat-font-ui"]).toBe('"Linden Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif');
     expect(linden.tokens["font-variant-numeric"]).toBe("tabular-nums");
     // The file the TV pages already ship, served as a static file with its licence beside it.
     expect(CHAT_LINDEN_FONT_URL).toBe("/fonts/inter/Inter-var-latin.woff2");
-    expect(CHAT_LINDEN_FONT_CSS).toContain('font-family:"Inter"');
+    expect(CHAT_LINDEN_FONT_CSS).toContain('font-family:"Linden Inter"');
+    // A name of its own: Clean lists plain Inter as a fallback, and must not pick this file up.
+    expect(CHAT_LINDEN_FONT_CSS).not.toContain('font-family:"Inter"');
     expect(CHAT_LINDEN_FONT_CSS).toContain("font-weight:400 600");
     expect(CHAT_LINDEN_FONT_CSS).toContain("font-display:swap");
     const served = readFileSync(path.join(root, "public", CHAT_LINDEN_FONT_URL));
@@ -356,7 +359,7 @@ describe("Juniper and Linden", () => {
 
   it("Linden has precise shapes: 8px cards drawn by layered shadows, 6px controls, small capital headings", () => {
     const S = linden.SELECTOR;
-    const CARD = "0 0 0 1px rgba(60, 66, 87, 0.09), 0 2px 5px rgba(60, 66, 87, 0.08), 0 1px 1px rgba(0, 0, 0, 0.05)";
+    const CARD = "0 0 0 1px rgba(52, 62, 92, 0.09), 0 2px 5px rgba(52, 62, 92, 0.08), 0 1px 1px rgba(0, 0, 0, 0.05)";
     const shell = rule(css.page, `${S} .shell`);
     expect(shell["border-radius"]).toBe("8px");
     expect(shell["box-shadow"]).toBe(CARD);
@@ -394,27 +397,27 @@ describe("Juniper and Linden", () => {
   });
 
   it("shows which pane or message box is being typed in", () => {
-    // Juniper: the box takes the ink edge; the pane the rose red edge, a 2px ring and a soft red shadow.
+    // Juniper: the box takes the ink edge; the pane the coral red edge, a 2px ring and a soft red shadow.
     const jBox = rule(css.composer, '[data-theme="juniper"] .field:has(.input:focus-visible)');
     expect(jBox["border-color"]).toBe("var(--chat-text)");
     expect(jBox["box-shadow"]).toBe("0 0 0 1px var(--chat-text), 0 4px 14px rgba(0, 0, 0, 0.1)");
     expect(jBox.outline).toBe("0");
     const jPane = rule(css.quad, '.page[data-theme="juniper"] .pane:focus-within');
     expect(jPane["border-color"]).toBe("var(--chat-palm-fill)");
-    expect(jPane["box-shadow"]).toBe("0 0 0 2px var(--chat-palm-fill),0 10px 28px rgba(224,11,65,.18)");
+    expect(jPane["box-shadow"]).toBe("0 0 0 2px var(--chat-palm-fill),0 10px 28px rgba(216,48,31,.18)");
     // Linden: the box takes the indigo edge and a 4px ring; the pane a 2px indigo ring with a halo.
     const lBox = rule(css.composer, '[data-theme="linden"] .field:has(.input:focus-visible)');
     expect(lBox["border-color"]).toBe("var(--chat-palm-fill)");
-    expect(lBox["box-shadow"]).toBe("0 0 0 4px rgba(99, 91, 255, 0.22)");
+    expect(lBox["box-shadow"]).toBe("0 0 0 4px rgba(75, 95, 230, 0.22)");
     const lField = rule(css.page, `${linden.SELECTOR} :is(.composer, .nameInput):focus-visible`);
     expect(squeeze(lField["box-shadow"])).toBe(squeeze(lBox["box-shadow"]));
     const lPane = rule(css.quad, '.page[data-theme="linden"] .pane:focus-within');
     expect(lPane["border-color"]).toBe("var(--chat-palm-fill)");
-    expect(lPane["box-shadow"]).toBe("0 0 0 2px var(--chat-palm-fill),0 0 0 6px rgba(99,91,255,.2),0 6px 16px rgba(83,58,253,.14)");
+    expect(lPane["box-shadow"]).toBe("0 0 0 2px var(--chat-palm-fill),0 0 0 6px rgba(75,95,230,.2),0 6px 16px rgba(58,73,212,.14)");
     // The rings are the looks' own fills, written out for the shadow.
-    expect(hex("#e00b41")).toEqual([224, 11, 65]);
-    expect(juniper.t("--chat-palm-fill")).toEqual([224, 11, 65]);
-    expect(linden.t("--chat-palm-fill")).toEqual([99, 91, 255]);
+    expect(hex("#d8301f")).toEqual([216, 48, 31]);
+    expect(juniper.t("--chat-palm-fill")).toEqual([216, 48, 31]);
+    expect(linden.t("--chat-palm-fill")).toEqual([75, 95, 230]);
     // Six draws its cards with Quad's pane, so the same rule marks a card.
     expect(raw("components/chat/SixChat.tsx")).toMatch(/className=\{[^}]*quad\.pane/);
   });

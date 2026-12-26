@@ -29,7 +29,7 @@ export const CHAT_THEMES: Array<{ value: ChatTheme; label: string; icon: ChatIco
   { value: "paper-mono", label: "Paper Mono", icon: "terminal" },
   // Light and quiet, in the device's own font: white panels, rounded shapes, one blue.
   { value: "clean", label: "Clean", icon: "sun" },
-  // Warm and rounded: a white page, soft cards, pill buttons, one rose red.
+  // Warm and rounded: a white page, soft cards, pill buttons, one coral red.
   { value: "juniper", label: "Juniper", icon: "sun" },
   // Precise and cool: white cards with soft shadows on a pale grey page, one indigo, set in Inter.
   { value: "linden", label: "Linden", icon: "sun" },

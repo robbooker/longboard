@@ -3,4 +3,4 @@
 /* Juniper: the "jump to latest" arrow is a round white button with the look's grey line. */
 [data-theme="juniper"] .button.button{border-color:var(--chat-line);border-radius:50%;background:var(--chat-panel);color:var(--chat-text)}
 /* Linden: a 6px white button raised by a hairline, with no outline of its own. */
-[data-theme="linden"] .button.button{border-color:transparent;border-radius:6px;background:var(--chat-panel);color:var(--chat-text);box-shadow:0 0 0 1px rgba(60,66,87,.16),0 1px 1px rgba(0,0,0,.08)}
+[data-theme="linden"] .button.button{border-color:transparent;border-radius:6px;background:var(--chat-panel);color:var(--chat-text);box-shadow:0 0 0 1px rgba(52,62,92,.16),0 1px 1px rgba(0,0,0,.08)}

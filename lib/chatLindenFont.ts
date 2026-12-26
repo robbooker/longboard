@@ -3,9 +3,11 @@
 // (public/fonts/inter, licence OFL.txt beside it). Loaded the way Paper Mono's font is
 // (lib/chatPaperFont.ts): nothing in the chat's stylesheets or first load names the file. The
 // @font-face rule is added to the page only once the Linden theme is on screen, so no other theme
-// (and no test that bundles chat components) ever fetches or even knows about the font.
+// (and no test that bundles chat components) ever fetches or even knows about the font. The face
+// has a family name of its own, "Linden Inter", so a theme that lists plain Inter as a fallback
+// (Clean does) is not redrawn in it after a member has looked at Linden.
 export const CHAT_LINDEN_FONT_URL = "/fonts/inter/Inter-var-latin.woff2";
-export const CHAT_LINDEN_FONT_CSS = `@font-face{font-family:"Inter";src:url("${CHAT_LINDEN_FONT_URL}") format("woff2");font-weight:400 600;font-style:normal;font-display:swap}`;
+export const CHAT_LINDEN_FONT_CSS = `@font-face{font-family:"Linden Inter";src:url("${CHAT_LINDEN_FONT_URL}") format("woff2");font-weight:400 600;font-style:normal;font-display:swap}`;
 
 type FontDocument = Pick<Document, "createElement" | "querySelector"> & { head: Pick<HTMLHeadElement, "appendChild"> };
 

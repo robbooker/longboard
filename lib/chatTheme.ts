@@ -3,7 +3,7 @@
 // (Its id is not "paper": that is already the Paper colour combination below.)
 // "clean" is Clean: a light, quiet look in the device's own font, with white panels on a pale grey page,
 // rounded shapes, thin lines in place of borders and shadows, and one blue.
-// "juniper" is Juniper: warm and rounded, a white page with soft cards, pill buttons and one rose red.
+// "juniper" is Juniper: warm and rounded, a white page with soft cards, pill buttons and one coral red.
 // "linden" is Linden: precise and cool, white cards with layered shadows on a pale grey page, one indigo.
 export type ChatTheme = "dark" | "light" | "blade-runner" | "terminal" | "paper-terminal" | "paper-mono" | "clean" | "juniper" | "linden";
 export const CHAT_THEME_VALUES: ChatTheme[] = ["dark", "light", "blade-runner", "terminal", "paper-terminal", "paper-mono", "clean", "juniper", "linden"];

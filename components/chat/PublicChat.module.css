@@ -2468,11 +2468,11 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 
 /* ---------------------------------------------------------------------------
    Juniper: a warm, friendly, rounded look. A white page and white panels, near-black ink, soft
-   cards (20px corners, one soft shadow), pill buttons and a pill message box, and one rose red:
-   the brighter #e00b41 for fills (Send, unread counts, the pane being typed in) and the deeper
-   #c30a3a wherever the red carries words (links, mentions), so they stay readable. What is
+   cards (20px corners, one soft shadow), pill buttons and a pill message box, and one coral red:
+   the brighter #d8301f for fills (Send, unread counts, the pane being typed in) and the deeper
+   #b3261a wherever the red carries words (links, mentions), so they stay readable. What is
    selected is drawn in the ink colour: a black outline around the room you are in, a black pill
-   for the view you are in. Alerts are an orange red kept apart from the accent; gains are green.
+   for the view you are in. Alerts are a deep crimson kept apart from the accent; gains are green.
    It is set in the app's own sans; no font is downloaded. Every colour is checked by
    lib/__tests__/chatJuniperLinden.test.ts (at least 4.5:1 on every surface it sits on).
    --------------------------------------------------------------------------- */
@@ -2484,14 +2484,14 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   --chat-text: #222222;
   --chat-muted: #6a6a6a;
   --chat-dim: #6a6a6a;
-  --chat-palm: #c30a3a;
-  --chat-palm-fill: #e00b41;
+  --chat-palm: #b3261a;
+  --chat-palm-fill: #d8301f;
   --chat-on-fill: #ffffff;
-  --chat-accent: #e00b41;
+  --chat-accent: #d8301f;
   /* Hover and soft selection: a quiet grey, not a tint of the red. */
   --chat-palm-soft: rgba(34, 34, 34, 0.05);
   --chat-success: #00660a;
-  --chat-error: #c13515;
+  --chat-error: #a8123a;
   --chat-header: rgba(255, 255, 255, 0.96);
   --chat-composer: #ffffff;
   --chat-grid: transparent;
@@ -2500,15 +2500,15 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
   --chat-draft: #8a5300;
   --chat-scrim: rgba(0, 0, 0, 0.4);
   /* DMs: theirs on a pale grey block, yours a breath pinker with a pale pink edge. */
-  --chat-dm-sent-bg: #ffa3b5;
+  --chat-dm-sent-bg: #ffb3a6;
   --chat-dm-sent-text: #222222;
   --chat-dm-sent-muted: #6a6a6a;
-  --chat-dm-sent-link: #c30a3a;
+  --chat-dm-sent-link: #b3261a;
   --chat-dm-sent-border: #f5c9d2;
   --chat-dm-received-bg: #f7f7f7;
   --chat-dm-received-text: #222222;
   --chat-dm-received-muted: #6a6a6a;
-  --chat-dm-received-link: #c30a3a;
+  --chat-dm-received-link: #b3261a;
   --chat-dm-received-border: #ebebeb;
   --ui-radius-sm: 10px;
   --ui-radius-md: 16px;
@@ -2525,7 +2525,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 :is(.page, .themeScope)[data-theme="juniper"] .replyPanel > header { border-bottom-color: color-mix(in srgb, var(--chat-line) 59%, var(--chat-panel)); background: var(--chat-header); box-shadow: none; }
 :is(.page, .themeScope)[data-theme="juniper"] .composerWrap { border-top-color: transparent; }
 :is(.page, .themeScope)[data-theme="juniper"] .palmMark { border-color: var(--chat-line); background: var(--chat-panel-raised); box-shadow: none; }
-:is(.page, .themeScope)[data-theme="juniper"] .lbMark { border-color: transparent; border-radius: 12px; background: linear-gradient(135deg, var(--chat-palm-fill), #d70466); color: var(--chat-on-fill); }
+:is(.page, .themeScope)[data-theme="juniper"] .lbMark { border-color: transparent; border-radius: 12px; background: linear-gradient(135deg, var(--chat-palm-fill), #d42a4c); color: var(--chat-on-fill); }
 
 /* Menus and dialogs sit a layer above: 20px corners and one soft shadow. */
 :is(.page, .themeScope)[data-theme="juniper"] .headerMenuPanel,
@@ -2548,7 +2548,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 :is(.page, .themeScope)[data-theme="juniper"] .headerActions > button:not([data-unread-dms]):hover { background: var(--chat-panel-raised); }
 :is(.page, .themeScope)[data-theme="juniper"] .menuItem { border-radius: 12px; }
 :is(.page, .themeScope)[data-theme="juniper"] .menuItem[aria-pressed="true"] { background: var(--chat-panel-raised); color: var(--chat-text); box-shadow: inset 0 0 0 2px var(--chat-text); font-weight: 600; }
-:is(.page, .themeScope)[data-theme="juniper"] .primaryButton { border-color: transparent; border-radius: 12px; background: linear-gradient(90deg, var(--chat-palm-fill), #d70466); color: var(--chat-on-fill); }
+:is(.page, .themeScope)[data-theme="juniper"] .primaryButton { border-color: transparent; border-radius: 12px; background: linear-gradient(90deg, var(--chat-palm-fill), #d42a4c); color: var(--chat-on-fill); }
 :is(.page, .themeScope)[data-theme="juniper"] .primaryButton[data-state="success"] { background: var(--chat-success); color: var(--chat-on-fill); }
 :is(.page, .themeScope)[data-theme="juniper"] .primaryButton[data-state="error"] { background: var(--chat-error); color: #ffffff; }
 :is(.page, .themeScope)[data-theme="juniper"] .activityBadge { background: var(--chat-palm-fill); color: var(--chat-on-fill); }
@@ -2588,49 +2588,49 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 :is(.page, .themeScope)[data-theme="juniper"] .roomMark { border-radius: 50%; }
 
 /* ---------------------------------------------------------------------------
-   Linden: a polished, precise look. A cool grey page (#f6f9fc), white cards with 8px corners and
-   soft layered shadows in place of borders, 6px controls, near-navy ink and one indigo: #635bff
-   for fills (Send, unread counts, the focus ring) and the deeper #533afd wherever it carries words.
+   Linden: a polished, precise look. A cool grey page (#f4f7fb), white cards with 8px corners and
+   soft layered shadows in place of borders, 6px controls, near-navy ink and one indigo: #4b5fe6
+   for fills (Send, unread counts, the focus ring) and the deeper #3a49d4 wherever it carries words.
    Numbers sit in even columns; small headings are capitals. The room you are in is a raised white
    row with indigo words; a selected table row carries an indigo bar. Alerts are a crimson, gains a
    green. It is set in Inter, asked for only once the theme is on screen (lib/chatLindenFont.ts).
    Every colour is checked by lib/__tests__/chatJuniperLinden.test.ts (at least 4.5:1).
    --------------------------------------------------------------------------- */
 :is(.page, .themeScope)[data-theme="linden"] {
-  --chat-bg: #f6f9fc;
+  --chat-bg: #f4f7fb;
   --chat-panel: #ffffff;
-  --chat-panel-raised: #f6f9fc;
+  --chat-panel-raised: #f4f7fb;
   --chat-line: #e3e8ee;
-  --chat-text: #1a1f36;
+  --chat-text: #1c2340;
   --chat-muted: #596579;
   --chat-dim: #596579;
-  --chat-palm: #533afd;
-  --chat-palm-fill: #635bff;
+  --chat-palm: #3a49d4;
+  --chat-palm-fill: #4b5fe6;
   --chat-on-fill: #ffffff;
-  --chat-accent: #635bff;
+  --chat-accent: #4b5fe6;
   /* Hover and soft selection: a quiet slate, not a tint of the indigo. */
-  --chat-palm-soft: rgba(60, 66, 87, 0.06);
+  --chat-palm-soft: rgba(52, 62, 92, 0.06);
   --chat-success: #05690d;
   --chat-error: #c0123c;
   --chat-header: rgba(255, 255, 255, 0.96);
   --chat-composer: #ffffff;
   --chat-grid: transparent;
   --chat-glow: transparent;
-  --chat-shadow: rgba(60, 66, 87, 0.16);
+  --chat-shadow: rgba(52, 62, 92, 0.16);
   --chat-draft: #8a5300;
   --chat-scrim: rgba(10, 37, 64, 0.4);
   /* DMs: theirs on the pale grey, yours a breath more indigo with a pale indigo edge. */
-  --chat-dm-sent-bg: #635bff;
-  --chat-dm-sent-text: #1a1f36;
+  --chat-dm-sent-bg: #4b5fe6;
+  --chat-dm-sent-text: #1c2340;
   --chat-dm-sent-muted: #596579;
-  --chat-dm-sent-link: #533afd;
+  --chat-dm-sent-link: #3a49d4;
   --chat-dm-sent-border: #d6d3ff;
-  --chat-dm-received-bg: #f6f9fc;
-  --chat-dm-received-text: #1a1f36;
+  --chat-dm-received-bg: #f4f7fb;
+  --chat-dm-received-text: #1c2340;
   --chat-dm-received-muted: #596579;
-  --chat-dm-received-link: #533afd;
+  --chat-dm-received-link: #3a49d4;
   --chat-dm-received-border: #e3e8ee;
-  --chat-font-ui: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --chat-font-ui: "Linden Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --ui-radius-sm: 6px;
   --ui-radius-md: 8px;
   background: var(--chat-bg);
@@ -2639,7 +2639,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 }
 
 /* The main panel: a white card drawn by its shadows, not a border. */
-:is(.page, .themeScope)[data-theme="linden"] .shell { border-color: transparent; border-radius: 8px; box-shadow: 0 0 0 1px rgba(60, 66, 87, 0.09), 0 2px 5px rgba(60, 66, 87, 0.08), 0 1px 1px rgba(0, 0, 0, 0.05); }
+:is(.page, .themeScope)[data-theme="linden"] .shell { border-color: transparent; border-radius: 8px; box-shadow: 0 0 0 1px rgba(52, 62, 92, 0.09), 0 2px 5px rgba(52, 62, 92, 0.08), 0 1px 1px rgba(0, 0, 0, 0.05); }
 :is(.page, .themeScope)[data-theme="linden"][data-popout="true"] .shell,
 .page[data-theme="linden"][data-pane="true"] .shell { border-radius: 0; box-shadow: none; }
 /* Top bars: white over the thinner of the look's two lines (#edf0f4, mixed from the line and the panel). */
@@ -2654,7 +2654,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 :is(.page, .themeScope)[data-theme="linden"] dialog,
 :is(.page, .themeScope)[data-theme="linden"] [role="dialog"],
 :is(.page, .themeScope)[data-theme="linden"] [role="menu"],
-:is(.page, .themeScope)[data-theme="linden"] .messageMeta details[open] > summary + div { border-color: var(--chat-line); border-radius: 8px; box-shadow: 0 0 0 1px rgba(60, 66, 87, 0.05), 0 7px 14px rgba(60, 66, 87, 0.12), 0 3px 6px rgba(0, 0, 0, 0.08); }
+:is(.page, .themeScope)[data-theme="linden"] .messageMeta details[open] > summary + div { border-color: var(--chat-line); border-radius: 8px; box-shadow: 0 0 0 1px rgba(52, 62, 92, 0.05), 0 7px 14px rgba(52, 62, 92, 0.12), 0 3px 6px rgba(0, 0, 0, 0.08); }
 
 /* Controls: 6px corners; the header's own are white, raised by a hairline and a soft shadow. */
 :is(.page, .themeScope)[data-theme="linden"] .menuTrigger,
@@ -2665,11 +2665,11 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 :is(.page, .themeScope)[data-theme="linden"] .replyPanel > header button { border-radius: 6px; }
 :is(.page, .themeScope)[data-theme="linden"] .menuTrigger,
 :is(.page, .themeScope)[data-theme="linden"] .headerActions > button:not([data-unread-dms]),
-:is(.page, .themeScope)[data-theme="linden"] .headerActions [data-sidebar] > button { border-color: transparent; background: var(--chat-panel); color: var(--chat-text); box-shadow: 0 0 0 1px rgba(60, 66, 87, 0.16), 0 1px 1px rgba(0, 0, 0, 0.08), 0 2px 5px rgba(60, 66, 87, 0.06); }
+:is(.page, .themeScope)[data-theme="linden"] .headerActions [data-sidebar] > button { border-color: transparent; background: var(--chat-panel); color: var(--chat-text); box-shadow: 0 0 0 1px rgba(52, 62, 92, 0.16), 0 1px 1px rgba(0, 0, 0, 0.08), 0 2px 5px rgba(52, 62, 92, 0.06); }
 :is(.page, .themeScope)[data-theme="linden"] .menuTrigger:hover,
 :is(.page, .themeScope)[data-theme="linden"] .headerActions > button:not([data-unread-dms]):hover { background: var(--chat-panel-raised); }
 :is(.page, .themeScope)[data-theme="linden"] .menuItem[aria-pressed="true"] { background: color-mix(in srgb, var(--chat-palm-fill) 6%, var(--chat-panel)); color: var(--chat-palm); font-weight: 600; }
-:is(.page, .themeScope)[data-theme="linden"] .primaryButton { border-color: transparent; border-radius: 6px; background: var(--chat-palm-fill); color: var(--chat-on-fill); box-shadow: 0 0 0 1px #5851ea, 0 1px 1px rgba(0, 0, 0, 0.12), 0 2px 5px rgba(83, 58, 253, 0.25); font-weight: 600; }
+:is(.page, .themeScope)[data-theme="linden"] .primaryButton { border-color: transparent; border-radius: 6px; background: var(--chat-palm-fill); color: var(--chat-on-fill); box-shadow: 0 0 0 1px #5851ea, 0 1px 1px rgba(0, 0, 0, 0.12), 0 2px 5px rgba(58, 73, 212, 0.25); font-weight: 600; }
 :is(.page, .themeScope)[data-theme="linden"] .primaryButton[data-state="success"] { background: var(--chat-success); color: var(--chat-on-fill); box-shadow: none; }
 :is(.page, .themeScope)[data-theme="linden"] .primaryButton[data-state="error"] { background: var(--chat-error); color: #ffffff; box-shadow: none; }
 :is(.page, .themeScope)[data-theme="linden"] .activityBadge { border-radius: 9px; background: var(--chat-palm-fill); color: var(--chat-on-fill); }
@@ -2683,11 +2683,11 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 /* Reactions: small white chips; yours is tinted indigo. */
 :is(.page, .themeScope)[data-theme="linden"] .reactionButton { border-radius: 6px; background: var(--chat-panel); color: var(--chat-text); }
 :is(.page, .themeScope)[data-theme="linden"] .reactionButton[aria-pressed="true"] { border-color: var(--chat-palm-fill); background: color-mix(in srgb, var(--chat-palm-fill) 8%, var(--chat-panel)); color: var(--chat-palm); }
-:is(.page, .themeScope)[data-theme="linden"] .jumpPill { border-color: transparent; border-radius: 6px; box-shadow: 0 0 0 1px #5851ea, 0 1px 1px rgba(0, 0, 0, 0.12), 0 2px 5px rgba(83, 58, 253, 0.25); }
+:is(.page, .themeScope)[data-theme="linden"] .jumpPill { border-color: transparent; border-radius: 6px; box-shadow: 0 0 0 1px #5851ea, 0 1px 1px rgba(0, 0, 0, 0.12), 0 2px 5px rgba(58, 73, 212, 0.25); }
 
 /* Fields: the indigo edge and a soft ring while typing. */
 :is(.page, .themeScope)[data-theme="linden"] :is(.composer, .nameInput) { border-radius: 6px; }
-:is(.page, .themeScope)[data-theme="linden"] :is(.composer, .nameInput):focus-visible { outline: 0; border-color: var(--chat-palm-fill); box-shadow: 0 0 0 4px rgba(99, 91, 255, 0.22); }
+:is(.page, .themeScope)[data-theme="linden"] :is(.composer, .nameInput):focus-visible { outline: 0; border-color: var(--chat-palm-fill); box-shadow: 0 0 0 4px rgba(75, 95, 230, 0.22); }
 
 /* The side bar: the page's own grey; small capital headings; the room you are in is a raised
    white row with indigo words. */
@@ -2702,6 +2702,6 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 :is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"]) > .roomTabs > a[aria-current="page"],
 :is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"]) > .roomTabs [data-dm-list] button[aria-current="page"] {
   background: var(--chat-panel); color: var(--chat-palm); border-color: transparent; font-weight: 600;
-  box-shadow: 0 0 0 1px rgba(60, 66, 87, 0.09), 0 2px 5px rgba(60, 66, 87, 0.08), 0 1px 1px rgba(0, 0, 0, 0.05);
+  box-shadow: 0 0 0 1px rgba(52, 62, 92, 0.09), 0 2px 5px rgba(52, 62, 92, 0.08), 0 1px 1px rgba(0, 0, 0, 0.05);
 }
 :is(.page, .themeScope)[data-theme="linden"] .shell:not([data-phone="true"]) > .roomTabs > a[aria-current="page"] svg { color: var(--chat-palm); }
