@@ -121,7 +121,7 @@ export default function AuditClient() {
       )}
 
       {/* ── Kill switch history ── */}
-      <SectionHeader title="Kill Switch History" right={loading ? "loading…" : `${ksRows.length} entries`} />
+      <SectionHeader title="Kill switch history (retired)" right={loading ? "loading…" : `${ksRows.length} entries`} />
       <div style={tableWrap}>
         <table style={tableStyle}>
           <thead>
@@ -142,7 +142,7 @@ export default function AuditClient() {
               </tr>
             ))}
             {!loading && ksRows.length === 0 && (
-              <tr><td colSpan={5} style={{ ...tdStyle, color: "var(--text-secondary)", textAlign: "center", padding: 24 }}>No kill-switch flips yet.</td></tr>
+              <tr><td colSpan={5} style={{ ...tdStyle, color: "var(--text-secondary)", textAlign: "center", padding: 24 }}>The kill switch is retired. It was never flipped.</td></tr>
             )}
           </tbody>
         </table>
@@ -150,7 +150,7 @@ export default function AuditClient() {
 
       {/* ── Order audit ── */}
       <div style={{ marginTop: 40 }}>
-        <SectionHeader title="Order Audit" right={loading ? "loading…" : `${ordRows.length} entries`} />
+        <SectionHeader title="Old order pages audit (retired)" right={loading ? "loading…" : `${ordRows.length} entries`} />
         <div style={tableWrap}>
           <table style={tableStyle}>
             <thead>
@@ -183,7 +183,7 @@ export default function AuditClient() {
                 </tr>
               ))}
               {!loading && ordRows.length === 0 && (
-                <tr><td colSpan={11} style={{ ...tdStyle, color: "var(--text-secondary)", textAlign: "center", padding: 24 }}>No orders submitted yet.</td></tr>
+                <tr><td colSpan={11} style={{ ...tdStyle, color: "var(--text-secondary)", textAlign: "center", padding: 24 }}>The old order pages are retired. No orders were recorded.</td></tr>
               )}
             </tbody>
           </table>
