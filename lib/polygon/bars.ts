@@ -166,15 +166,20 @@ export async function fetchDailyBarsEndingOn(
   const from = parseEtDateIso(fromIso);
   const fromMs = nyClockToUtcMs(from.year, from.month, from.day, 0, 0);
   const toMs = nyClockToUtcMs(year, month, day, 23, 59);
-  const dailyBars = await fetchBars({
+  // The two Polygon reads need nothing from each other, so they run side by side. The daily read is
+  // still started first and awaited first: when it fails, its error is the one thrown, as before.
+  const dailyRead = fetchBars({
     ticker,
     fromMs,
     toMs,
     resolution: "1d",
     extendedHours: false,
   });
-
-  const intradayBars = await fetchBarsForDay(ticker, etDateIso, "1m");
+  const intradayRead = fetchBarsForDay(ticker, etDateIso, "1m");
+  // Awaited below; this only keeps a failure here from going unhandled when the daily read fails first.
+  intradayRead.catch(() => undefined);
+  const dailyBars = await dailyRead;
+  const intradayBars = await intradayRead;
   const developingBar = aggregateDailyBar(intradayBars);
   return mergeDevelopingDailyBar(dailyBars, etDateIso, developingBar);
 }
