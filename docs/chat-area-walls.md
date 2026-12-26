@@ -5,7 +5,7 @@
 The chat is one app, but it is built in **areas**: Gainers, Booker Stock Club, DMs, TV,
 Membership and Billing, Webinar Sign-up, Calendar of Events, Reader, Tasks, Search, What's New,
 Studio and Stage, Phone Notifications, Games, Short Selling News, AI Insights, Runner Risk Watch,
-the Helper, Feature Requests, Desk Strip, Polls, and the Trading Desk. Each area is a group of files that do
+the Helper, Feature Requests, Desk Strip, Polls, News, and the Trading Desk. Each area is a group of files that do
 one job.
 
 A **wall** is a rule about which files may use which. Files inside an area can use each other
@@ -562,6 +562,30 @@ valid poll, what a reader may see, how a tap changes a vote) and the route are p
 
 Allowed crossings: none.
 
+#### News (`news`, 6 files)
+
+The News Feed: the page of today's gainers' press releases and market headlines, the route that
+builds it, the rules for merging and labelling headlines, and the Polygon and FMP headline readers
+with their caches.
+
+Lives in: `lib/chatNews*`, `components/chat/ChatNewsFeed*`, `app/api/chat/news/`.
+
+Not in it: the news line under a gainers alert and a stock's press-release list in the Gainers
+Table (`lib/chatGainersAlertNews.ts`, `lib/chatGainersRowNews.ts`, Gainers), the Producer's morning
+feed (`lib/producerFeed.ts`, `app/api/producer/`, shared), Short Selling News (its own area), and
+the older Longboard dashboard's news (`app/api/command/news/`).
+
+| Public file | What it offers | Who may import it |
+| --- | --- | --- |
+| `components/chat/ChatNewsFeed.tsx` | The News Feed page | Only `PublicChat.tsx` and `cards/cardComponents.tsx` |
+| `lib/chatNews.ts` | The shape of a headline and of a Polygon and an FMP article; plain headline maths; no database, no network | Only `lib/producerFeed.ts` and `lib/chatGainersRowNews.ts` |
+| `lib/chatNewsReaders.ts` | The two cached reads of market headlines the Producer's morning run borrows (`readFmpNews`, `cachedNews`) | Only `app/api/producer/morning/route.ts` |
+
+`chatNewsReaders.ts` holds no code of its own: it passes on two names. The readers' caches, time
+limits and test resets (`lib/chatNewsFmp.ts`, `lib/chatNewsPolygon.ts`) and the route are private.
+
+Allowed crossings: none.
+
 #### Trading Desk (`desk`, 40 files)
 
 Its own wall and its own lists: `scripts/desk-wall/rules.json`. No file is in both the desk and
@@ -578,7 +602,7 @@ npm run test:area -- gainers --browser   unit tests, then its browser tests too 
 
 Areas: `gainers`, `club`, `dms`, `tv`, `billing`, `webinar`, `calendar`, `reader`, `tasks`, `search`,
 `whatsnew`, `studio`, `push`, `games`, `ssnews`, `insights`, `runner`, `helper`, `features`,
-`deskstrip`, `polls`, `desk`.
+`deskstrip`, `polls`, `news`, `desk`.
 
 - **Unit tests** are found, not listed: every `lib/**/__tests__/*.test.ts` file that imports one
   of the area's files. (An area can name extras under `"tests"` in `areas.json`.)
@@ -653,6 +677,13 @@ wall would have been all front door. Two small files fixed that: the wording the
 recognise a poll post moved unchanged to `lib/chatPollsText.ts`, and the stage's poll route and host
 panel take the host's view of a poll through `lib/chatPollsHost.ts`. `lib/chatPolls.ts` is private now.
 
+### Into News (0)
+
+None. The question was where the Polygon and FMP headline readers belong, since the Producer's
+morning run uses them too. They stay with News, which owns their caches; the morning run takes its
+two reads through `lib/chatNewsReaders.ts`, open to that one route. The headline shapes and maths
+(`lib/chatNews.ts`, no database or network code) are public for the two files that use them.
+
 ### Worth a look, though the wall allows it
 
 - Membership and Billing leans on shared chat code that has no wall: the chat sign-in
@@ -697,9 +728,6 @@ panel take the host's view of a poll through `lib/chatPollsHost.ts`. `lib/chatPo
     area must have a browser test (a test checks it) and Radio has none. Write one, then wall it.
   - Clarity (9 files). The DM screen draws Clarity's tools row itself, with Clarity's own
     stylesheet (`ClarityReview.module.css`). The row should become a Clarity component first.
-  - News (5 files). The Polygon and FMP readers are also used by the Producer's morning run and
-    the gainers row news; they are shared code more than one feature. Decide where they belong
-    first.
   - The bell, toasts and room-notify choices (10 files). Eight of the ten are read all over the
     chat (the unread counts, the pop-up alert switches). They are shared plumbing, not an area.
 - `lib/chatGainersFacts.ts`, `lib/chatGainersBorrow.ts` and `lib/chatDirectMessages.ts` are public

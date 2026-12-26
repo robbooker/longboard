@@ -2,8 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { feedAuthorized } from "@/lib/feedAuth";
-import { readFmpNews } from "@/lib/chatNewsFmp";
-import { cachedNews } from "@/lib/chatNewsPolygon";
+import { cachedNews, readFmpNews } from "@/lib/chatNewsReaders";
 import {
   GAINER_NEWS_DAYS,
   GAINERS_ROOM,
