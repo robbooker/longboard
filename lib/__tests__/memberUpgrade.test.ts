@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseJoinNext } from "@/lib/members/doors";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChatEntitlements } from "@/lib/chatAccess";
 import { CHAT_APPS, INNER_CIRCLE_UPGRADE_ROW } from "@/lib/chatApps";
 import { UPGRADE_LINK_FROM_APP } from "@/lib/members/welcome";
-import { CLUB_PAYMENT_LINK, UPGRADE_PAYMENT_LINK, canSeeUpgradeRow, parseUpgradeRef, parseUpgradeSource, upgradeBuyUrl, upgradeReference, upgradeView, upgradeViewForChatUser } from "@/lib/members/upgrade";
+import { CLUB_PAYMENT_LINK, UPGRADE_PAYMENT_LINK, canSeeUpgradeRow, parseUpgradeRef, parseUpgradeSource, upgradeBuyUrl, upgradeReference, upgradeView, upgradeViewForChatUser, memberPersonIdForChatUser } from "@/lib/members/upgrade";
 
 // The Inner Circle upgrade page's decision and its Stripe reference (Liz, 12-18).
 const PERSON = "3f2b6c1e-8a4d-4c7e-9b1a-2d5e6f7a8b9c";
@@ -113,7 +113,10 @@ describe("who sees the upgrade row in Apps", () => {
 
   it("a club member without the Inner Circle sees it", async () => {
     expect(await canSeeUpgradeRow(auth(CLUB), fakeDb({ linked: PERSON }).open)).toBe(true);
-    expect(await canSeeUpgradeRow(auth(CLUB), fakeDb({ byEmail: PERSON }).open)).toBe(true);
+    // Found by email: only when the sign-in confirms that email is its own.
+    expect(await canSeeUpgradeRow(auth(CLUB), fakeDb({ byEmail: PERSON }).open, async () => true)).toBe(true);
+    expect(await canSeeUpgradeRow(auth(CLUB), fakeDb({ byEmail: PERSON }).open, async () => false)).toBe(false);
+    expect(await canSeeUpgradeRow(auth(CLUB), fakeDb({ byEmail: PERSON }).open)).toBe(false);
   });
   it("an Inner Circle holder does not, and their member record is never read", async () => {
     const db = fakeDb({ linked: PERSON });
@@ -151,6 +154,46 @@ describe("who sees the upgrade row in Apps", () => {
     expect(await upgradeViewForChatUser(auth([...CLUB, "bsc-inner-circle"]), fakeDb({}).open, "app")).toEqual({ state: "already" });
     expect(await upgradeViewForChatUser(auth(["gainers"]), fakeDb({}).open, "app")).toEqual({ state: "join_first", joinUrl: CLUB_PAYMENT_LINK });
     expect(await upgradeViewForChatUser(null, fakeDb({}).open, "app")).toMatchObject({ state: "sign_in" });
+  });
+  describe("matching a Rob Booker account to its member record by email", () => {
+    const lb = () => auth(CLUB, { longboard: true });
+    it("the record linked to the chat account is used as before, and the sign-in is not asked", async () => {
+      const same = vi.fn(async () => false);
+      const db = fakeDb({ linked: PERSON, byEmail: "9a9a9a9a-0000-4000-8000-000000000000" });
+      expect(await memberPersonIdForChatUser(db.open(), user, same)).toBe(PERSON);
+      expect(same).not.toHaveBeenCalled();
+      expect(db.calls).toEqual(["chat_account_id"]);
+    });
+    it("the email is matched when it is the one the account signs in with, and the page sells to that record", async () => {
+      const same = vi.fn(async () => true);
+      const db = fakeDb({ byEmail: PERSON });
+      expect(await memberPersonIdForChatUser(db.open(), user, same)).toBe(PERSON);
+      expect(same).toHaveBeenCalledWith(user);
+      expect(db.calls).toEqual(["chat_account_id", "email"]);
+      expect(await upgradeViewForChatUser(lb(), fakeDb({ byEmail: PERSON }).open, "app", same)).toEqual({ state: "buy", buyUrl: `${UPGRADE_PAYMENT_LINK}?client_reference_id=icup_${PERSON}_app` });
+    });
+    it("an email the sign-in does not vouch for is never matched, and the record under it is never read", async () => {
+      for (const same of [async () => false, async () => Promise.reject(new Error("sign-in service down")), undefined]) {
+        const db = fakeDb({ byEmail: PERSON });
+        expect(await memberPersonIdForChatUser(db.open(), user, same)).toBeNull();
+        expect(db.calls).toEqual(["chat_account_id"]);
+        // No buy link is made for another record: the page falls back to its no-record answer.
+        expect(await upgradeViewForChatUser(lb(), fakeDb({ byEmail: PERSON }).open, "app", same)).toEqual({ state: "join_first", joinUrl: CLUB_PAYMENT_LINK });
+      }
+    });
+    it("a sign-in with no email (an email-code or ShortScout sign-in) is never matched by email, whatever the check says", async () => {
+      const same = vi.fn(async () => true);
+      const db = fakeDb({ byEmail: PERSON });
+      expect(await memberPersonIdForChatUser(db.open(), { id: "acct-1", email: "" }, same)).toBeNull();
+      expect(same).not.toHaveBeenCalled();
+      expect(db.calls).toEqual(["chat_account_id"]);
+    });
+    it("the upgrade page passes the real check", async () => {
+      const { readFileSync } = await import("node:fs");
+      const page = readFileSync("app/chat/upgrade/page.tsx", "utf8");
+      expect(page).toMatch(/upgradeViewForChatUser\([^;]*,\s*profileEmailIsSignInEmail\)/);
+      expect(page).toContain('import { profileEmailIsSignInEmail } from "@/lib/auth";');
+    });
   });
   it("the row links to the upgrade page, names no price, and is not an app with a pane", () => {
     expect(INNER_CIRCLE_UPGRADE_ROW.href).toBe(UPGRADE_LINK_FROM_APP);

@@ -417,7 +417,7 @@ every few seconds.
 
 ### Ably: `GET /api/chat/realtime-token`
 
-This returns an Ably **TokenRequest** (signed by the server, valid for 1 hour). Pass it to an Ably
+This returns an Ably **TokenRequest** (signed by the server, valid for 60 minutes with an API token). Pass it to an Ably
 client through `authCallback`, and fetch a new one when Ably asks. If realtime is switched off for
 your account, the route returns **404** `realtime_unavailable`.
 

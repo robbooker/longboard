@@ -72,13 +72,25 @@ export function upgradeView(input: { signedIn: boolean; keys: readonly string[];
   return { state: "buy", buyUrl: upgradeBuyUrl(input.personId, input.source) };
 }
 
-/** The member record of a signed-in chat user: linked to their chat account, else their Rob Booker account's email. */
-export async function memberPersonIdForChatUser(db: SupabaseClient, user: { id: string; email: string }): Promise<string | null> {
+/**
+ * Says whether the email on a sign-in's profile is the one that person signs in with. The page
+ * passes profileEmailIsSignInEmail (lib/auth.ts), which asks the sign-in service itself.
+ */
+export type SignInEmailCheck = (user: { id: string; email: string }) => Promise<boolean>;
+
+/**
+ * The member record of a signed-in chat user: the one linked to their chat account, else the one
+ * under their Rob Booker account's email. The email is only matched when `sameEmail` confirms it
+ * is the address the person signs in with: a purchase is never tied to a record found by an email
+ * the sign-in does not vouch for. No check given, or one that fails or throws: no match by email.
+ */
+export async function memberPersonIdForChatUser(db: SupabaseClient, user: { id: string; email: string }, sameEmail?: SignInEmailCheck): Promise<string | null> {
   const linked = await db.from("member_people").select("id").eq("chat_account_id", user.id).maybeSingle();
   if (linked.error) throw new Error("member_read");
   if (linked.data) return (linked.data as { id: string }).id;
   const email = normalizeEmail(user.email);
-  if (!email) return null;
+  if (!email || !sameEmail) return null;
+  if (!(await sameEmail(user).catch(() => false))) return null;
   const byEmail = await db.from("member_people").select("id").eq("email", email).maybeSingle();
   if (byEmail.error) throw new Error("member_read");
   return (byEmail.data as { id: string } | null)?.id ?? null;
@@ -91,14 +103,14 @@ export type UpgradeAuth = { user: { id: string; email: string }; access: { botRo
  * The upgrade page's decision for a chat sign-in (null: signed out). The one rule for the page
  * (/chat/upgrade) and for the "Upgrade to Inner Circle" row in the sidebar's Apps: the row is shown
  * exactly when this says "buy". `openDb` is only called for a club member without the Inner Circle,
- * the only people who need their member record.
+ * the only people who need their member record. `sameEmail`: see memberPersonIdForChatUser.
  */
-export async function upgradeViewForChatUser(auth: UpgradeAuth | null, openDb: () => SupabaseClient | null, source: UpgradeSource): Promise<UpgradeView> {
+export async function upgradeViewForChatUser(auth: UpgradeAuth | null, openDb: () => SupabaseClient | null, source: UpgradeSource, sameEmail?: SignInEmailCheck): Promise<UpgradeView> {
   const keys: string[] = auth && !auth.access.botRooms && Array.isArray(auth.access.member) ? auth.access.member : [];
   let personId: string | null = null;
   if (auth && keys.includes(CLUB_ROOM_ENTITLEMENT) && !keys.includes(INNER_CIRCLE_ENTITLEMENT)) {
     const db = openDb();
-    personId = db ? await memberPersonIdForChatUser(db, auth.user).catch(() => null) : null;
+    personId = db ? await memberPersonIdForChatUser(db, auth.user, sameEmail).catch(() => null) : null;
   }
   return upgradeView({ signedIn: !!auth, keys, personId, source });
 }
@@ -109,8 +121,11 @@ export async function upgradeViewForChatUser(auth: UpgradeAuth | null, openDb: (
  *  - they do not already get what the Inner Circle buys another way (canUseInnerCircleApps: Longboard,
  *    SS Mastermind and admins have its apps already), so nobody is offered an upgrade to what they have.
  * The second is for this row only: the page itself is unchanged and still follows upgradeView alone.
+ * Everyone the row is for signs in by email code and is found by their chat account, so the row's
+ * callers pass no `sameEmail`; a Rob Booker sign-in (the only kind matched by email) already has
+ * the Inner Circle apps and never gets this far.
  */
-export async function canSeeUpgradeRow(auth: UpgradeAuth & { access: ChatEntitlements }, openDb: () => SupabaseClient | null): Promise<boolean> {
+export async function canSeeUpgradeRow(auth: UpgradeAuth & { access: ChatEntitlements }, openDb: () => SupabaseClient | null, sameEmail?: SignInEmailCheck): Promise<boolean> {
   if (canUseInnerCircleApps(auth.access)) return false;
-  return (await upgradeViewForChatUser(auth, openDb, "app")).state === "buy";
+  return (await upgradeViewForChatUser(auth, openDb, "app", sameEmail)).state === "buy";
 }

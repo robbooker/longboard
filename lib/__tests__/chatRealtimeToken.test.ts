@@ -12,7 +12,9 @@ import {
   forgetOtherAccountsChatRealtimeToken,
   CHAT_REALTIME_EXPECT_MAX_AGE_MS,
   CHAT_REALTIME_TOKEN_KEY,
+  CHAT_REALTIME_TOKEN_MAX_LIFE_MS,
   CHAT_REALTIME_TOKEN_MIN_LIFE_MS,
+  CHAT_REALTIME_TOKEN_TTL_MS,
   chatRealtimeEarlyScript,
   chatRealtimeTokenMatches,
   forgetChatRealtimeToken,
@@ -46,11 +48,13 @@ const expect1: ChatRealtimeExpectation = {
     [room("social.typing")]: ["subscribe"],
   },
 };
+// A token as the server asks for it today.
+const LIFE = CHAT_REALTIME_TOKEN_TTL_MS;
 const HOUR = 60 * 60_000;
 const details = (over: Partial<ChatRealtimeTokenDetails> = {}): ChatRealtimeTokenDetails => ({
   token: "tok-1",
   issued: 1_000_000,
-  expires: 1_000_000 + HOUR,
+  expires: 1_000_000 + LIFE,
   // Ably may hand the ops back in another order, and a DM typing right the page cannot know.
   capability: JSON.stringify({
     [room("social")]: ["subscribe"],
@@ -67,23 +71,28 @@ const stored = (over: Partial<ChatRealtimeTokenDetails> = {}, receivedAt = 50_00
 
 describe("reusing a stored token (#652)", () => {
   it("reuses a token whose rights match what the server would sign now", () => {
-    expect(reusableChatRealtimeToken(stored(), expect1, 50_000 + 30 * 60_000)?.token).toBe("tok-1");
+    expect(reusableChatRealtimeToken(stored(), expect1, 50_000 + 8 * 60_000)?.token).toBe("tok-1");
     expect(chatRealtimeTokenMatches(details(), expect1)).toBe(true);
   });
 
   it("measures the token's life on this device from when it was received, whatever the device clock says", () => {
     // The device clock is days away from Ably's: only the token's own length counts.
     const receivedAt = 9_000_000_000;
-    expect(reusableChatRealtimeToken(stored({}, receivedAt), expect1, receivedAt + HOUR - CHAT_REALTIME_TOKEN_MIN_LIFE_MS)).not.toBeNull();
-    expect(reusableChatRealtimeToken(stored({}, receivedAt), expect1, receivedAt + HOUR - CHAT_REALTIME_TOKEN_MIN_LIFE_MS + 1)).toBeNull();
+    expect(reusableChatRealtimeToken(stored({}, receivedAt), expect1, receivedAt + LIFE - CHAT_REALTIME_TOKEN_MIN_LIFE_MS)).not.toBeNull();
+    expect(reusableChatRealtimeToken(stored({}, receivedAt), expect1, receivedAt + LIFE - CHAT_REALTIME_TOKEN_MIN_LIFE_MS + 1)).toBeNull();
     // Never past its own expiry.
-    expect(reusableChatRealtimeToken(stored({}, receivedAt), expect1, receivedAt + HOUR + 1)).toBeNull();
+    expect(reusableChatRealtimeToken(stored({}, receivedAt), expect1, receivedAt + LIFE + 1)).toBeNull();
   });
 
   it("never reuses a token with too little life, an impossible life, or one received in the future", () => {
-    expect(reusableChatRealtimeToken(stored({ expires: 1_000_000 + 5 * 60_000 }), expect1, 50_000)).toBeNull();
+    expect(reusableChatRealtimeToken(stored({ expires: 1_000_000 + CHAT_REALTIME_TOKEN_MIN_LIFE_MS - 1 }), expect1, 50_000)).toBeNull();
     expect(reusableChatRealtimeToken(stored({ expires: 1_000_000 }), expect1, 50_000)).toBeNull();
     expect(reusableChatRealtimeToken(stored({ expires: 1_000_000 + 24 * HOUR }), expect1, 50_000)).toBeNull();
+    // An hour-long token (what the server signed before the life was shortened) is not trusted either.
+    expect(CHAT_REALTIME_TOKEN_MAX_LIFE_MS).toBe(30 * 60_000);
+    expect(reusableChatRealtimeToken(stored({ expires: 1_000_000 + HOUR }), expect1, 50_000)).toBeNull();
+    expect(reusableChatRealtimeToken(stored({ expires: 1_000_000 + CHAT_REALTIME_TOKEN_MAX_LIFE_MS + 1 }), expect1, 50_000)).toBeNull();
+    expect(reusableChatRealtimeToken(stored({ expires: 1_000_000 + CHAT_REALTIME_TOKEN_MAX_LIFE_MS }), expect1, 50_000)).not.toBeNull();
     // The device clock went back since it was stored: its life can't be judged.
     expect(reusableChatRealtimeToken(stored({}, 50_000), expect1, 49_999)).toBeNull();
   });
@@ -244,7 +253,9 @@ describe("the page's early token request", () => {
     expect(run({ [CHAT_REALTIME_TOKEN_KEY]: stored({}, 999_000) }, 1_000_000).fetches).toEqual([]);
     // Another account's, or one about to expire: ask.
     expect(run({ [CHAT_REALTIME_TOKEN_KEY]: stored({}, 999_000, "acct-2") }).fetches).toHaveLength(1);
-    expect(run({ [CHAT_REALTIME_TOKEN_KEY]: stored({}, 999_000) }, 999_000 + HOUR - 60_000).fetches).toHaveLength(1);
+    expect(run({ [CHAT_REALTIME_TOKEN_KEY]: stored({}, 999_000) }, 999_000 + LIFE - 60_000).fetches).toHaveLength(1);
+    // An hour-long token left from before the life was shortened: ask.
+    expect(run({ [CHAT_REALTIME_TOKEN_KEY]: stored({ expires: 1_000_000 + HOUR }, 999_000) }, 1_000_000).fetches).toHaveLength(1);
     expect(run({ [CHAT_REALTIME_TOKEN_KEY]: "{" }).fetches).toHaveLength(1);
   });
 
@@ -323,10 +334,18 @@ describe("the page's expectation and the token route agree", () => {
     expect(body.params.capability[room(`dm.${DM}.typing`)]).toEqual(["publish", "subscribe"]);
     const token = details({ clientId: body.params.clientId, capability: JSON.stringify(body.params.capability) });
     expect(chatRealtimeTokenMatches(token, expected)).toBe(true);
-    // Room channels stay subscribe-only and the ttl is unchanged.
+    // Room channels stay subscribe-only, and the token is short-lived.
     for (const [channel, ops] of Object.entries(body.params.capability as Record<string, string[]>))
       if (!channel.endsWith(".typing")) expect(ops).toEqual(["subscribe"]);
-    expect(m.tokenRequest.mock.calls[0][0].ttl).toBe(HOUR);
+    expect(m.tokenRequest.mock.calls[0][0].ttl).toBe(15 * 60_000);
+  });
+
+  it("a personal API token keeps its hour-long token", async () => {
+    m.auth.mockResolvedValue({ ...auth(), apiToken: true });
+    m.tokenRequest.mockClear();
+    const { GET } = await import("@/app/api/chat/realtime-token/route");
+    await GET(new NextRequest("https://chat.test/api/chat/realtime-token"));
+    expect(m.tokenRequest.mock.calls[0][0].ttl).toBe(60 * 60_000);
   });
 
   it("without a member (or typing off) the token has no typing rights and an account clientId", () => {
