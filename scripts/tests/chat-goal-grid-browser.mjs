@@ -342,13 +342,25 @@ try {
   await navPhone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   // Plain /chat on a phone opens on the room list.
   await navPhone.goto(base + '/chat');
-  await navPhone.waitForSelector(LINK, { visible: true });
-  await hydrated(navPhone, LINK);
-  assert.equal(await navPhone.$eval(LINK, (a) => a.textContent.trim()), 'Goal Grid', 'phone: the room list has a Goal Grid row');
+  // The page first draws the room list as the wide layout's drawer and turns it into the phone's
+  // list once it has measured the screen: the rows are redrawn, larger, and move. Wait for the
+  // phone's list, and for the row to hold still, before touching it (a tap on a row that is still
+  // moving lands on its neighbour).
+  const PHONE_LINK = `[data-phone="true"] ${LINK}`;
+  await navPhone.waitForSelector(PHONE_LINK, { visible: true });
+  await hydrated(navPhone, PHONE_LINK);
   await navPhone.$eval(LINK, (a) => a.scrollIntoView({ block: 'center' }));
+  await navPhone.waitForFunction((sel) => {
+    const top = document.querySelector(sel)?.getBoundingClientRect().top;
+    const seen = (window.__goalGridRow ??= { top: null, frames: 0 });
+    seen.frames = top !== undefined && top === seen.top ? seen.frames + 1 : 0;
+    seen.top = top ?? null;
+    return seen.frames >= 10;
+  }, { polling: 'raf' }, PHONE_LINK);
+  assert.equal(await navPhone.$eval(LINK, (a) => a.textContent.trim()), 'Goal Grid', 'phone: the room list has a Goal Grid row');
   await noSidewaysScroll(navPhone, 'phone, room list');
   await shot(navPhone, 'link-phone');
-  await navPhone.tap(LINK);
+  await navPhone.tap(PHONE_LINK);
   await landed(navPhone, 'phone, the room list row');
   await navPhone.close();
 
