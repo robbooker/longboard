@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { forgetAllChatSessions } from "@/lib/chatSessionCache";
-import type { MemberEntitlement, MemberPerson, MemberProduct, MemberPurchase, MemberStore } from "@/lib/members/types";
+import type { MemberDispute, MemberEntitlement, MemberPerson, MemberProduct, MemberPurchase, MemberStore } from "@/lib/members/types";
 
 /** #384: the members tables through the service-role client (RLS on, no client access). */
 export function supabaseMemberStore(db: SupabaseClient): MemberStore {
@@ -55,6 +55,11 @@ export function supabaseMemberStore(db: SupabaseClient): MemberStore {
       fail("person_read", error);
       return (data as MemberPerson) ?? null;
     },
+    async personById(id) {
+      const { data, error } = await db.from("member_people").select("*").eq("id", id).maybeSingle();
+      fail("person_read", error);
+      return (data as MemberPerson) ?? null;
+    },
     async personByCustomer(customerId) {
       const { data, error } = await db
         .from("member_people")
@@ -104,9 +109,18 @@ export function supabaseMemberStore(db: SupabaseClient): MemberStore {
       return ((data ?? [])[0] as MemberPurchase) ?? null;
     },
     async insertPurchase(row) {
-      const { data, error } = await db.from("member_purchases").insert(row).select("*").single();
-      fail("purchase_insert", error);
-      return data as MemberPurchase;
+      const first = await db.from("member_purchases").insert(row).select("*").single();
+      // The app went live before the welcome_email_* migration: never fail a purchase over it.
+      // Record the purchase without the column (its welcome then goes the per-person way).
+      if (first.error && row.welcome_email_status !== undefined && /welcome_email_status/.test(first.error.message ?? "")) {
+        console.error(`purchase_insert: welcome_email_status not writable (${(first.error.message ?? "").slice(0, 200)}); recorded without it`);
+        const { welcome_email_status: _left, ...rest } = row;
+        const { data, error } = await db.from("member_purchases").insert(rest).select("*").single();
+        fail("purchase_insert", error);
+        return data as MemberPurchase;
+      }
+      fail("purchase_insert", first.error);
+      return first.data as MemberPurchase;
     },
     async updatePurchase(id, patch) {
       const { data, error } = await db
@@ -163,6 +177,18 @@ export function supabaseMemberStore(db: SupabaseClient): MemberStore {
       fail("entitlement_read", error);
       return (data ?? []) as MemberEntitlement[];
     },
+    async personEntitlementKeys(personId) {
+      const now = new Date().toISOString();
+      const { data, error } = await db
+        .from("member_entitlements")
+        .select("entitlement_key,ends_at")
+        .eq("person_id", personId)
+        .is("revoked_at", null)
+        .lte("starts_at", now);
+      fail("entitlement_read", error);
+      const rows = (data ?? []) as { entitlement_key: string; ends_at: string | null }[];
+      return [...new Set(rows.filter((r) => !r.ends_at || r.ends_at > now).map((r) => r.entitlement_key))].sort();
+    },
     async insertEntitlement(row) {
       const { data, error } = await db.from("member_entitlements").insert(row).select("*").single();
       fail("entitlement_insert", error);
@@ -189,6 +215,20 @@ export function supabaseMemberStore(db: SupabaseClient): MemberStore {
       const { error } = await db.from("member_purchases").update({ webinar_registration_id: registrationId }).eq("id", purchaseId).is("webinar_registration_id", null);
       fail("purchase_webinar_link", error);
       return "linked";
+    },
+    async purchaseDisputes(purchaseId) {
+      const { data, error } = await db.from("member_purchase_disputes").select("*").eq("purchase_id", purchaseId);
+      fail("dispute_read", error);
+      return (data ?? []) as MemberDispute[];
+    },
+    async saveDispute(row) {
+      const { data, error } = await db
+        .from("member_purchase_disputes")
+        .upsert({ ...row, updated_at: stamp() }, { onConflict: "dispute_id,purchase_id" })
+        .select("*")
+        .single();
+      fail("dispute_save", error);
+      return data as MemberDispute;
     },
   };
 }

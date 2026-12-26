@@ -313,7 +313,7 @@
   .activity { position: sticky; top: 0; }
 }
 
-:is([data-theme="terminal"], [data-theme="paper-terminal"]) .desk { --desk-mono: var(--chat-font-ui); }
+:is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .desk { --desk-mono: var(--chat-font-ui); }
 
 .footnote { margin: 0; color: var(--chat-dim, var(--chat-muted)); font-size: 11px; }
 
@@ -470,8 +470,8 @@
 }
 
 /* Light looks: the amber and the faded stale numbers need a little more weight on white or paper. */
-:is([data-theme="light"], [data-theme="paper-terminal"]) .warnMark { color: #fff; }
-:is([data-theme="light"], [data-theme="paper-terminal"]) .heroNumber { letter-spacing: -0.025em; }
+:is([data-theme="light"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .warnMark { color: #fff; }
+:is([data-theme="light"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .heroNumber { letter-spacing: -0.025em; }
 
 /* #613 Order ticket and open-orders cancel controls (scoped to the Trading Desk). */
 .panelHead {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { requireAdmin } from "@/lib/auth";
+import { plainErrorOnly } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,12 +35,11 @@ export async function GET(
       .select("*")
       .eq("id", id)
       .maybeSingle();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json(plainErrorOnly("admin/morning-email/archive", "load_failed", error), { status: 500 });
     if (!data) return NextResponse.json({ error: "not found" }, { status: 404 });
     return NextResponse.json(data);
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "unknown";
-    return NextResponse.json({ error: msg }, { status: 500 });
+    return NextResponse.json(plainErrorOnly("admin/morning-email/archive", "load_failed", e), { status: 500 });
   }
 }
 
@@ -62,13 +62,12 @@ export async function DELETE(
       .delete()
       .eq("id", id)
       .select("id");
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json(plainErrorOnly("admin/morning-email/archive", "delete_failed", error), { status: 500 });
     if (!data || data.length === 0) {
       return new Response(null, { status: 404 });
     }
     return new Response(null, { status: 204 });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "unknown";
-    return NextResponse.json({ error: msg }, { status: 500 });
+    return NextResponse.json(plainErrorOnly("admin/morning-email/archive", "delete_failed", e), { status: 500 });
   }
 }

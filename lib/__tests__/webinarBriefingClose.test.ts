@@ -31,7 +31,7 @@ import WebinarPage from "@/app/webinar/page";
 import WebinarWatchPage from "@/app/webinar/watch/page";
 import WebinarLanding from "@/components/webinar/WebinarLanding";
 import { WEBINAR_FOLLOWUPS } from "@/lib/webinar/followups";
-import { createWebinarRateLimiter } from "@/lib/webinar/rateLimit";
+import { createWebinarRateLimiter } from "@/lib/signupRateLimit";
 import {
   registerForWebinar,
   type SavedRegistration,
@@ -403,7 +403,7 @@ describe("confirmation email and replies after the premiere (Liz, 12-16)", () =>
   });
 
   it("MEMBERS_REPLY_TO is used only when it is one plain address", async () => {
-    const { memberReplyTo } = await import("@/lib/members/replyTo");
+    const { memberReplyTo } = await import("@/lib/mail/replyTo");
     vi.stubEnv("MEMBERS_REPLY_TO", "");
     expect(memberReplyTo()).toBe("support@robbooker.com");
     vi.stubEnv("MEMBERS_REPLY_TO", " help@example.test ");

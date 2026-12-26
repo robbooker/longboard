@@ -6,9 +6,12 @@
 // Checks: with Ably live the window holds no Postgres subscription on the room tables (a room write
 // reaches no Postgres subscriber, and a room event over Ably still lands); Ably dropping re-attaches
 // the room tables and a room write reaches the page over Postgres; Ably back detaches them again; a
-// tab hidden past its drop delay (shortened here) holds no channel at all; shown again, it reopens
-// only the DM channel, shows the message posted while it was away, and a DM change still re-reads
-// its inbox.
+// tab hidden past its drop delay (shortened here) holds no channel at all; shown again, it shows the
+// message posted while it was away.
+// Live DMs (lib/chatRealtimeDm.ts): the DM tables follow the same rule now. While the Ably DM
+// signals are live the window holds no Postgres subscription on them either, and a DM signal over
+// Ably re-reads the inbox; Ably dropping re-attaches the DM tables (a DM change then reaches the page
+// over Postgres and re-reads the inbox); Ably back detaches them; shown again after hiding, none reopen.
 import puppeteer from 'puppeteer';
 import { signIn } from './browser-login.mjs';
 import assert from 'node:assert/strict';
@@ -83,6 +86,11 @@ const watchesDms=async()=>{const t=await tables();return DM_TABLES.every(x=>t.ha
 const post=async(body,room='main')=>(await fetch(`${rest}/test/message?room=${room}&body=${encodeURIComponent(body)}`)).json();
 const shows=(page,text)=>page.evaluate(t=>[...document.querySelectorAll('article')].some(e=>e.checkVisibility()&&e.textContent.includes(t)),text);
 const ablyLive=page=>[...conns.values()].some(c=>c.page===page&&c.channels.has('private:chat:room:main'));
+// This member's own DM signal channel, once the page has attached to it.
+const DM_SIGNALS='private:chat:room:inbox.';
+const dmChannel=page=>[...conns.values()].filter(c=>c.page===page).flatMap(c=>[...c.channels]).find(n=>n.startsWith(DM_SIGNALS));
+const dmSignal=(page,conversationId)=>{const channel=dmChannel(page),data=JSON.stringify({kind:'dm',conversationId,change:'message'});
+ for(const conn of conns.values())if(conn.page===page&&conn.channels.has(channel))deliver(conn,{action:15,channel,id:`p${++serial}`,connectionId:'server',timestamp:Date.now(),messages:[{id:`s${serial}:0`,name:'dm',data,encoding:'json',timestamp:Date.now()}]});};
 async function setHidden(page,hidden){
  await page.evaluate(h=>{Object.defineProperty(document,'visibilityState',{value:h?'hidden':'visible',configurable:true});Object.defineProperty(document,'hidden',{value:h,configurable:true});document.dispatchEvent(new Event('visibilitychange'));},hidden);
 }
@@ -97,14 +105,23 @@ try{
  page.on('request',r=>{if(new URL(r.url()).pathname==='/api/chat/updates'){try{if(JSON.parse(r.postData()).paths.some(p=>p.startsWith('/api/chat/inbox')))inbox.push(Date.now());}catch{}}});
  await signIn(page,base,'alice@example.test');
 
- step('Ably live: only the DM tables over Postgres');
+ step('Ably live: no room tables and no DM tables over Postgres');
  await waitFor(()=>ablyLive(page),30000*SCALE,'Ably connection');
- await waitFor(watchesDms,30000*SCALE,'the DM channel');
- // On a cold dev server the first token can take longer than the page waits for it, so the room
+ await waitFor(()=>!!dmChannel(page),30000*SCALE,'the DM signal channel attached');
+ // On a cold dev server the first token can take longer than the page waits for it, so the
  // tables may have been joined first; they must be gone once Ably is up.
- await waitFor(async()=>!(await watchesRooms()),10000*SCALE,'no room tables while Ably is live');
+ await waitFor(async()=>(await bindings()).length===0,10000*SCALE,'no Postgres change channel while Ably is live');
  await sleep(1500*SCALE);
  assert.equal(await watchesRooms(),false,'the room tables stay off while Ably is live');
+ assert.equal((await tables()).size,0,'the DM tables stay off while the Ably DM signals are live');
+ {
+  // A DM change is heard over Ably instead: the signal re-reads the inbox.
+  const quiet=Date.now();
+  const dm=await (await fetch(rest+'/test/dm')).json();
+  assert.equal(dm.delivered,0,'a DM change reaches no Postgres subscriber');
+  dmSignal(page,'00000000-0000-4000-8000-00000000d0d0');
+  await waitFor(()=>inbox.some(t=>t>=quiet),5000*SCALE,'the inbox re-read after a DM signal over Ably');
+ }
  {
   const {row,delivered}=await post('Sent over Ably only');
   assert.equal(delivered,0,'a room write reaches no Postgres subscriber');
@@ -120,20 +137,23 @@ try{
  await page.evaluate(()=>window.__ablyFakeDrop());
  await waitFor(watchesRooms,5000*SCALE,'the room tables re-attached after Ably dropped');
  console.log(`room tables re-attached ${Date.now()-droppedAt} ms after the drop`);
- assert.equal(await watchesDms(),true,'the DM channel is untouched');
+ await waitFor(watchesDms,5000*SCALE,'the DM tables re-attached after Ably dropped');
  {
   // The channel reports subscribed a moment after it joins.
   await sleep(500);
   const {delivered}=await post('Sent while Ably is down');
   assert.ok(delivered>=1,'a room write reaches the page over Postgres');
   await waitFor(()=>shows(page,'Sent while Ably is down'),15000*SCALE,'the Postgres room event on screen');
+  const before=Date.now();
+  const dm=await (await fetch(rest+'/test/dm')).json();
+  assert.ok(dm.delivered>=1,'a DM change reaches the page over Postgres while Ably is down');
+  await waitFor(()=>inbox.some(t=>t>=before),10000*SCALE,'the inbox re-read after a DM change over Postgres');
  }
 
- step('Ably back: the room tables go again');
+ step('Ably back: the room and DM tables go again');
  ablyDown=false;
  await waitFor(()=>ablyLive(page),60000*SCALE,'Ably reconnected');
- await waitFor(async()=>!(await watchesRooms()),10000*SCALE,'no room tables once Ably is back');
- assert.equal(await watchesDms(),true,'the DM channel stays');
+ await waitFor(async()=>(await bindings()).length===0,10000*SCALE,'no Postgres change channel once Ably is back');
 
  step('Hidden tab: every channel dropped');
  await setHidden(page,true);
@@ -141,17 +161,17 @@ try{
  const away=await post('Sent while the tab was away');
  assert.equal(away.delivered,0,'a hidden tab has no Postgres subscriber');
 
- step('Shown again: the DM channel back, the missed message on screen, DMs still arrive');
+ step('Shown again: the missed message on screen, no Postgres channel reopened, DMs still arrive over Ably');
+ const shownAt=Date.now();
  await setHidden(page,false);
- await waitFor(watchesDms,10000*SCALE,'the DM channel after the tab came back');
  await waitFor(()=>shows(page,'Sent while the tab was away'),20000*SCALE,'the message sent while away');
- assert.equal(await watchesRooms(),false,'still no room tables (Ably is live)');
+ await waitFor(()=>inbox.some(t=>t>=shownAt),10000*SCALE,'the inbox re-read when the tab came back');
  await sleep(1500*SCALE);
+ assert.equal((await bindings()).length,0,'still no Postgres change channel (Ably is live)');
  const before=Date.now();
- const dm=await (await fetch(rest+'/test/dm')).json();
- assert.ok(dm.delivered>=1,'a DM change reaches the page over Postgres');
- await waitFor(()=>inbox.some(t=>t>=before),10000*SCALE,'the inbox re-read after a DM change');
+ dmSignal(page,'00000000-0000-4000-8000-00000000d0d0');
+ await waitFor(()=>inbox.some(t=>t>=before),5000*SCALE,'the inbox re-read after a DM signal');
 
  assert.deepEqual(errors,[]);
- console.log('Room watch browser checks passed: no room tables while Ably is live, re-attached on a drop and detached on return, hidden tab drops its channels and recovers.');
+ console.log('Room watch browser checks passed: no room or DM tables while Ably is live (DM signals re-read the inbox), re-attached on a drop and detached on return, hidden tab holds no channel and recovers.');
 }finally{await browser.close();}

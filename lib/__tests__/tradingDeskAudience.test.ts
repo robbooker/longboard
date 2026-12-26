@@ -3,7 +3,8 @@ import { NextRequest } from "next/server";
 import type { TradeZeroConnection } from "@/lib/tradeZeroStore";
 import type { TradeZeroLocateLogRow } from "@/lib/tradeZeroLocateLog";
 
-// Rob 12-15: the Trading Desk opens to every member behind TRADING_DESK_AUDIENCE=members.
+// Rob 12-15: the Trading Desk opens to members behind TRADING_DESK_AUDIENCE=members.
+// Rob 12-21: of the members, only BSC Inner Circle, IC Short Sellers, SS Mastermind and Longboard.
 // These tests cover the switch itself, the routes' 404 with the default and their answer with
 // "members", and that one member can never read or act on another member's connection, orders or
 // locates. Nothing here reaches a database, the relay or TradeZero: the store, the relay and the
@@ -179,6 +180,8 @@ import {
   canConnectTradeZero,
   canTradeTradeZero,
   canUseTradeZeroLocates,
+  canWindDownTradeZero,
+  holdsTradingDeskMembership,
   isTradingDeskMemberBrowser,
   tradingDeskAudience,
 } from "@/lib/tradeZeroConnect";
@@ -203,7 +206,18 @@ const longboardMember = who(ALICE, { longboard: true, boardroom: true, shortscou
 const shortscoutMember = who(BEN, { longboard: false, shortscout: true, admin: false });
 const paidTierMember = who(BEN, { longboard: false, shortscout: false, shortscoutMember: true, admin: false });
 const clubMember = who(BEN, { longboard: false, shortscout: false, admin: false, member: ["gainers"] });
-const realMembers = [longboardMember, shortscoutMember, paidTierMember, clubMember];
+// Rob 12-21: the memberships that open the desk when the audience is members.
+const longboardOutsideBoardroom = who(ALICE, { longboard: true, boardroom: false, shortscout: false, admin: false });
+const mastermindByHand = who(BEN, { longboard: false, shortscout: true, shortscoutMember: true, admin: false, member: ["ss-mastermind"] });
+const bscInnerCircle = who(BEN, { longboard: false, shortscout: false, admin: false, member: ["bsc-inner-circle", "club-room", "gainers", "reader"] });
+const bscInnerCircleOnly = who(BEN, { longboard: false, shortscout: false, admin: false, member: ["bsc-inner-circle"] });
+const icShortSeller = who(BEN, { longboard: false, shortscout: false, admin: false, member: ["ic"] });
+const deskMembers = [longboardMember, longboardOutsideBoardroom, shortscoutMember, mastermindByHand, bscInnerCircle, bscInnerCircleOnly, icShortSeller];
+// Real members who do not hold one of them: the $1 club on its own, another paid ShortScout tier, Rockwell.
+const clubOnlyMember = who(BEN, { longboard: false, shortscout: false, admin: false, member: ["club-room", "gainers", "reader"] });
+const rockwellMember = who(BEN, { longboard: false, shortscout: false, admin: false, member: ["rockwell"] });
+const otherMembers = [paidTierMember, clubMember, clubOnlyMember, rockwellMember];
+const realMembers = [...deskMembers, ...otherMembers];
 // Everyone who is never let in, whatever the switch says.
 const bot = who(ALICE, { longboard: false, shortscout: false, admin: false, botRooms: ["social"] }, { apiToken: true });
 const botRoomAccount = who(ALICE, { longboard: true, shortscout: false, admin: false, botRooms: ["social"] });
@@ -242,14 +256,49 @@ describe("TRADING_DESK_AUDIENCE switch", () => {
     }
   });
 
-  it("with members allows every real member, and still the owner and admins", () => {
+  it("with members allows Longboard, SS Mastermind, BSC Inner Circle and IC Short Sellers, and still the owner and admins", () => {
     for (const gate of gates) {
       expect(gate(rob, MEMBERS)).toBe(true);
       expect(gate(otherAdmin, MEMBERS)).toBe(true);
-      for (const member of realMembers) expect(gate(member, MEMBERS)).toBe(true);
+      for (const member of deskMembers) expect(gate(member, MEMBERS)).toBe(true);
       // The switch does not depend on the owner being configured.
       expect(gate(longboardMember, { [TRADING_DESK_AUDIENCE_ENV]: "members" })).toBe(true);
     }
+  });
+
+  it("with members refuses the $1 club on its own, another paid ShortScout tier and Rockwell, on all three gates", () => {
+    for (const gate of gates) {
+      for (const member of otherMembers) expect(gate(member, MEMBERS)).toBe(false);
+    }
+  });
+
+  it("decides each membership on its own (holdsTradingDeskMembership)", () => {
+    const holds = (access: Record<string, unknown>) => holdsTradingDeskMembership({ longboard: false, shortscout: false, admin: false, ...access } as never);
+    // Allowed, one at a time.
+    expect(holds({ member: ["bsc-inner-circle"] })).toBe(true);
+    expect(holds({ member: ["ic"] })).toBe(true);
+    expect(holds({ shortscout: true })).toBe(true);
+    expect(holds({ longboard: true })).toBe(true);
+    expect(holds({ longboard: true, boardroom: true })).toBe(true);
+    // The $1 club with the Inner Circle on top.
+    expect(holds({ member: ["bsc-inner-circle", "club-room", "gainers", "reader"] })).toBe(true);
+    // Refused, one at a time.
+    expect(holds({})).toBe(false);
+    expect(holds({ member: ["gainers"] })).toBe(false);
+    expect(holds({ member: ["club-room"] })).toBe(false);
+    expect(holds({ member: ["club-room", "gainers", "reader"] })).toBe(false);
+    expect(holds({ shortscoutMember: true })).toBe(false);
+    expect(holds({ member: ["rockwell"] })).toBe(false);
+    expect(holds({ member: ["reader"] })).toBe(false);
+    expect(holds({ member: ["public-webinar"] })).toBe(false);
+    expect(holds({ member: ["mgmt-team"] })).toBe(false);
+    expect(holds({ boardroom: true })).toBe(false);
+    // A near-miss key is not the Inner Circle.
+    expect(holds({ member: ["bsc-inner-circle-x", "inner-circle", "bsc"] })).toBe(false);
+    // A bot account never holds one, whatever else is set; nor does a missing access.
+    expect(holds({ longboard: true, shortscout: true, member: ["bsc-inner-circle", "ic"], botRooms: ["social"] })).toBe(false);
+    expect(holdsTradingDeskMembership(undefined)).toBe(false);
+    expect(holdsTradingDeskMembership(null)).toBe(false);
   });
 
   it("never allows bots, bot-room accounts, personal API tokens, agents or webinar-only guests", () => {
@@ -294,6 +343,9 @@ const ROUTES: Array<{ name: string; refusal: number; call: () => Promise<Respons
   { name: "locate decline", refusal: 403, call: () => locateCancelPOST(post("/api/trading-desk/tradezero/locates/cancel")) },
   { name: "locate inventory", refusal: 403, call: () => inventoryPOST(post("/api/trading-desk/tradezero/locates/inventory")) },
 ];
+
+/** The routes a member may still use to wind down after losing the desk (canWindDownTradeZero). */
+const WIND_DOWN = ["disconnect", "cancel order", "cancel all"];
 
 const connection = (userId: string, sealed: string, accountId: string, generation: string): TradeZeroConnection => ({
   userId,
@@ -375,9 +427,9 @@ describe("Trading Desk routes follow the switch", () => {
     expect(state.relayCalls).toEqual([]);
   });
 
-  it("with members, a member gets past the gate on every route", async () => {
+  it("with members, a member who holds a desk membership gets past the gate on every route", async () => {
     vi.stubEnv(TRADING_DESK_AUDIENCE_ENV, "members");
-    for (const member of realMembers) {
+    for (const member of deskMembers) {
       state.auth = member;
       resetTradingDeskRateGuard();
       for (const route of ROUTES) {
@@ -404,6 +456,67 @@ describe("Trading Desk routes follow the switch", () => {
     expect(quote.status).toBe(409);
     expect((await quote.json()).error).toBe("not_connected");
     expect(state.relayCalls).toEqual([]);
+  });
+
+  it("with members, a $1 club member (and any member without a desk membership) is refused on every route but the wind-down ones before anything is read, even with a stored connection", async () => {
+    vi.stubEnv(TRADING_DESK_AUDIENCE_ENV, "members");
+    // An earlier TradeZero connection stays stored; nothing here reads or uses it.
+    state.connections.set(BEN, connection(BEN, "sealed-ben", "BEN-1", "gen-ben"));
+    for (const member of otherMembers) {
+      state.auth = member;
+      for (const route of ROUTES.filter((r) => !WIND_DOWN.includes(r.name))) {
+        const response = await route.call();
+        expect(response.status, route.name).toBe(route.refusal);
+        if (route.refusal === 404) expect(await response.json(), route.name).toEqual({ error: "not_found" });
+      }
+    }
+    expect(state.connectionReads).toEqual([]);
+    expect(state.relayCalls).toEqual([]);
+    expect(state.connections.has(BEN)).toBe(true);
+  });
+
+  it("winding down: a $1 club member with a stored connection can cancel one order, cancel all and disconnect, and nothing else", async () => {
+    vi.stubEnv(TRADING_DESK_AUDIENCE_ENV, "members");
+    const mine = { accountId: "BEN-1", generation: "gen-ben" };
+    for (const member of otherMembers) {
+      state.connections.set(BEN, connection(BEN, "sealed-ben", "BEN-1", "gen-ben"));
+      state.relayCalls.length = 0;
+      state.connectionWrites.length = 0;
+      resetTradingDeskRateGuard();
+      state.auth = member;
+      const one = await orderDELETE(del("/api/trading-desk/tradezero/order/o-1", mine), orderParams("o-1"));
+      // Past the gate and on to the relay (the stand-in relay answers "no such order").
+      expect((await one.json()).error).toBe("order_not_found");
+      const all = await cancelAllPOST(post("/api/trading-desk/tradezero/orders/cancel-all", mine));
+      expect([403, 404, 409, 429], `cancel all answered ${all.status}`).not.toContain(all.status);
+      expect(await all.json()).not.toEqual({ error: "not_found" });
+      // Both went to the relay as cancels on their own account with their own sealed connection.
+      expect((state.relayCalls as RelayCall[]).map((c) => [c.action, c.sealed, c.accountId])).toEqual([["cancel", "sealed-ben", "BEN-1"], ["cancelAll", "sealed-ben", "BEN-1"]]);
+      // Everything else still refuses them, and sends nothing more.
+      for (const route of ROUTES.filter((r) => !WIND_DOWN.includes(r.name))) expect((await route.call()).status, route.name).toBe(route.refusal);
+      expect(state.relayCalls.length).toBe(2);
+      expect(await chatAppsFor(member as never)).not.toContain("trading-desk");
+      // Disconnect removes their own stored connection.
+      const gone = await disconnectPOST(post("/api/trading-desk/tradezero/disconnect"));
+      expect(gone.status).toBe(200);
+      expect(await gone.json()).toEqual({ ok: true, disconnected: true });
+      expect(state.connections.has(BEN)).toBe(false);
+      expect(state.connectionWrites.filter((w) => w.patch.deleted)).toEqual([{ userId: BEN, patch: { deleted: true } }]);
+    }
+  });
+
+  it("winding down opens only for real member browsers with members, and never widens the admins setting", () => {
+    for (const member of realMembers) {
+      expect(canWindDownTradeZero(member, MEMBERS)).toBe(true);
+      for (const env of [OWNER_ONLY, {}, { [TRADING_DESK_AUDIENCE_ENV]: "admins" }]) expect(canWindDownTradeZero(member, env)).toBe(false);
+    }
+    for (const env of [OWNER_ONLY, MEMBERS]) {
+      expect(canWindDownTradeZero(rob, env)).toBe(true);
+      expect(canWindDownTradeZero(otherAdmin, env)).toBe(true);
+      for (const refused of [...neverAllowed, adminToken, ownerAgent]) expect(canWindDownTradeZero(refused, env)).toBe(false);
+    }
+    // It never opens connecting, trading or locates.
+    for (const member of otherMembers) for (const gate of gates) expect(gate(member, MEMBERS)).toBe(false);
   });
 
   it("with members, bots, tokens, agents and webinar-only guests are still refused everywhere", async () => {
@@ -436,8 +549,10 @@ describe("Trading Desk routes follow the switch", () => {
     expect(await apps(rob)).toBe(true);
     expect(await apps(otherAdmin)).toBe(true);
     vi.stubEnv(TRADING_DESK_AUDIENCE_ENV, "members");
-    for (const member of realMembers) expect(await apps(member)).toBe(true);
-    expect(await chatAppsFor(longboardMember)).toEqual(["reader", "trading-desk", "balloons", "superstar", "crossword", "calendar"]);
+    for (const member of deskMembers) expect(await apps(member)).toBe(true);
+    for (const member of otherMembers) expect(await apps(member)).toBe(false);
+    expect(await chatAppsFor(clubOnlyMember)).toEqual(["reader", "balloons", "superstar", "crossword", "free-willy", "project-5k"]);
+    expect(await chatAppsFor(longboardMember)).toEqual(["reader", "trading-desk", "balloons", "superstar", "crossword", "calendar", "free-willy", "project-5k", "big-trades"]);
     for (const refused of neverAllowed) expect(await apps(refused)).toBe(false);
     expect(await apps(rob)).toBe(true);
     expect(await apps(otherAdmin)).toBe(true);
@@ -734,7 +849,7 @@ describe("F3 only the owner is ever shown the sample book", () => {
   };
 
   it("never connected: an empty desk with the Connect state, for a member and for a non-owner admin", async () => {
-    for (const auth of [longboardMember, clubMember, otherAdmin]) {
+    for (const auth of [longboardMember, bscInnerCircle, otherAdmin]) {
       state.auth = auth;
       const body = await (await deskGET()).json();
       expectEmpty(body);

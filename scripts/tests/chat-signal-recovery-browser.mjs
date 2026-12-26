@@ -31,8 +31,8 @@ try{
  await p.evaluate(()=>{window.recoveryTest.sendFailure=true;});
  await p.type('textarea[aria-label="Message LB"]','Synthetic failed message');await p.click('button[type="submit"][data-state]');
  // A failed text send stays in the list (#308) rather than a composer error. A 503 is temporary: the message
- // waits ("Waiting for connection") with "Retry now" and Delete while a timer retries it (sends keep failing here).
- const waiting=()=>p.waitForFunction(()=>[...document.querySelectorAll('article[data-send-queued]')].some(a=>a.textContent.includes('Synthetic failed message')&&a.textContent.includes('Waiting for connection')&&['Retry now','Delete'].every(label=>[...a.querySelectorAll('button')].some(b=>b.textContent.trim()===label&&!b.disabled))));
+ // waits ("Waiting to send") with "Retry now" and Delete while a timer retries it (sends keep failing here).
+ const waiting=()=>p.waitForFunction(()=>[...document.querySelectorAll('article[data-send-queued]')].some(a=>a.textContent.includes('Synthetic failed message')&&a.textContent.includes('Waiting to send')&&['Retry now','Delete'].every(label=>[...a.querySelectorAll('button')].some(b=>b.textContent.trim()===label&&!b.disabled))));
  await waiting();assert.equal(await p.$('article[data-send-failed]'),null,'a 503 is not "Not sent"');
  assert.equal(await p.$eval('textarea[aria-label="Message LB"]',e=>e.value),'','the composer is clear, with no composer error');
  await mode('ok');await p.waitForSelector('[data-chat-connection]',{hidden:true});

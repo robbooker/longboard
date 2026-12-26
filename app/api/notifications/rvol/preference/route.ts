@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { plainErrorOnly } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +17,7 @@ export async function GET(req: NextRequest) {
     .eq("user_id", auth.user.id)
     .maybeSingle();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json(plainErrorOnly("rvol/preference", "read_failed", error), { status: 500 });
 
   return NextResponse.json({
     browserPushEnabled: data?.browser_push_enabled === true,
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest) {
     .select("browser_push_enabled,email_enabled")
     .eq("user_id", auth.user.id)
     .maybeSingle();
-  if (existingError) return NextResponse.json({ error: existingError.message }, { status: 500 });
+  if (existingError) return NextResponse.json(plainErrorOnly("rvol/preference", "read_failed", existingError), { status: 500 });
 
   const browserPushEnabled = hasBrowserPushEnabled
     ? body.browserPushEnabled === true
@@ -59,7 +60,7 @@ export async function POST(req: NextRequest) {
     .select("browser_push_enabled,email_enabled")
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json(plainErrorOnly("rvol/preference", "save_failed", error), { status: 500 });
 
   return NextResponse.json({
     browserPushEnabled: data.browser_push_enabled === true,

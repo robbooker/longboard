@@ -4,6 +4,7 @@ vi.mock("@/lib/chatAuth", () => ({ requireChatUser: auth }));
 import { GET } from "@/app/api/chat/trading-desk/route";
 import { CHAT_OWNER_ENV, chatOwnerAccountId, isChatAdminBrowser, isChatOwner } from "@/lib/chatOwner";
 import { chatAppsFor } from "@/lib/chatApps.server";
+import { isClubAppId } from "@/lib/clubApps";
 
 // #468/#617 The owner rule (isChatOwner) stays Rob's alone; the Trading Desk is open to Rob and
 // any admin on their own signed-in browser (isChatAdminBrowser).
@@ -65,9 +66,9 @@ describe("#468/#617 Trading Desk in Apps and its route", () => {
 
   it("lists the Trading Desk in Apps for the owner and other admins, not for members, bots, or tokens", async () => {
     // #528: Gainer Balloons is listed too, for everyone with the Gainers room, and the Calendar of Events for
-    // everyone with Pages; they are not what this test is about.
-    const apps = async (who: Parameters<typeof chatAppsFor>[0]) => (await chatAppsFor(who)).filter((app) => app !== "balloons" && app !== "calendar");
-    expect(await apps(rob)).toEqual(["reader", "trading-desk", "superstar", "crossword"]);
+    // everyone with Pages, and the Booker Stock Club apps for club members; they are not what this test is about.
+    const apps = async (who: Parameters<typeof chatAppsFor>[0]) => (await chatAppsFor(who)).filter((app) => app !== "balloons" && app !== "calendar" && !isClubAppId(app));
+    expect(await apps(rob)).toEqual(["reader", "trading-desk", "tasks", "superstar", "crossword"]); // Tasks: the owner's alone
     expect(await apps(otherAdmin)).toEqual(["reader", "trading-desk", "superstar", "crossword"]);
     expect(await apps({ user: { id: "acct-member" }, access: member })).toEqual(["reader", "superstar", "crossword"]);
     expect(await apps({ ...rob, apiToken: true })).toEqual(["reader", "superstar", "crossword"]);
@@ -106,8 +107,9 @@ describe("#468/#617 Trading Desk in Apps and its route", () => {
 
     auth.mockResolvedValue({
       ok: true as const,
-      user: { id: "acct-rockwell", email: "rockwell@example.test", role: "user" as const },
-      access: { longboard: false, shortscout: false, admin: false, member: ["rockwell"] },
+      user: { id: "acct-inner-circle", email: "inner-circle@example.test", role: "user" as const },
+      // Holds the desk (BSC Inner Circle) but not the Gainers room.
+      access: { longboard: false, shortscout: false, admin: false, member: ["bsc-inner-circle"] },
       serverSession: false,
     });
     const withoutGainers = await GET();

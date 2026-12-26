@@ -2,6 +2,7 @@ import Link from "next/link";
 import { fetchBarsForDay, type Resolution } from "@/lib/polygon/bars";
 import { computeSessionBoundaries } from "@/lib/time/sessionBoundaries";
 import { loadDefaultWIRWeek } from "@/lib/wir/loader";
+import { requireMarketMemberPage } from "@/lib/marketMemberPage";
 import { sortEvents, DEFAULT_SORT } from "@/lib/wir/sort";
 import type { GapEvent, WIRWeek } from "@/lib/wir/types";
 import WIRWatchlist from "./WIRWatchlist";
@@ -78,6 +79,7 @@ export default async function LabChartPage({
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = (await searchParams) ?? {};
+  await requireMarketMemberPage("/lab/chart", params);
   const tickerParam = sanitizeTicker(stringParam(params.ticker));
   const dateParam = sanitizeDate(stringParam(params.date));
   const resolution = sanitizeResolution(stringParam(params.res)) ?? DEFAULT_RESOLUTION;

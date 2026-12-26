@@ -13,6 +13,8 @@ import { stageVideoConfig } from "@/lib/chatStageVideo";
 import { chatLookFromCookies } from "@/lib/chatTheme";
 import { michroma } from "@/lib/fonts/chatBladeFont";
 import { jetbrainsMono } from "@/lib/fonts/chatTerminalFont";
+import { chatRealtimeExpectation } from "@/lib/chatRealtimeGrant";
+import { chatRealtimeEarlyScript } from "@/lib/chatRealtimeToken";
 export const dynamic = "force-dynamic";
 
 /** The window's title names the room, so several chat-only windows can be told apart. */
@@ -60,21 +62,26 @@ export default async function ChatOnlyPopoutPage({
   }
   // No chat name yet: the normal room asks for one.
   if (!bootstrap.member) redirect(`/chat?room=${room}`);
+  // #652: start the realtime token request while the page loads (see app/chat/page.tsx).
+  const realtimeExpect = chatRealtimeExpectation(auth, bootstrap.member.id);
   return (
-    <ChatOnlyWindow
-      key={auth.user.id}
-      initialTheme={chatLookFromCookies(await cookies())}
-      appVersion={process.env.VERCEL_GIT_COMMIT_SHA || process.env.CHAT_APP_VERSION || "development"}
-      accountId={auth.user.id}
-      bootstrap={bootstrap}
-      allowedRooms={rooms}
-      serverSession={auth.serverSession}
-      isAdmin
-      // The header's LIVE mark: asked only where live video is set up (LiveKit). No key or address is passed.
-      stageVideo={!!stageVideoConfig()}
-      room={room}
-      popout
-      fontVariableClass={`${michroma.variable} ${jetbrainsMono.variable}`}
-    />
+    <>
+      {realtimeExpect && <script dangerouslySetInnerHTML={{ __html: chatRealtimeEarlyScript(realtimeExpect) }} />}
+      <ChatOnlyWindow
+        key={auth.user.id}
+        initialTheme={chatLookFromCookies(await cookies())}
+        appVersion={process.env.VERCEL_GIT_COMMIT_SHA || process.env.CHAT_APP_VERSION || "development"}
+        accountId={auth.user.id}
+        bootstrap={bootstrap}
+        allowedRooms={rooms}
+        serverSession={auth.serverSession}
+        isAdmin
+        // The header's LIVE mark: asked only where live video is set up (LiveKit). No key or address is passed.
+        stageVideo={!!stageVideoConfig()}
+        room={room}
+        popout
+        fontVariableClass={`${michroma.variable} ${jetbrainsMono.variable}`}
+      />
+    </>
   );
 }

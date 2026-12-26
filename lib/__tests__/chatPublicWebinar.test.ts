@@ -7,9 +7,10 @@ const mocks = vi.hoisted(() => ({
   origin: vi.fn(() => true),
   db: vi.fn(),
   auth: vi.fn(),
-  sendEmail: vi.fn(async () => true),
-  createCode: vi.fn(async () => ({ ok: true as const, code: "482910" })),
+  sendEmail: vi.fn(async () => "sent"),
+  createCode: vi.fn(async () => ({ ok: true as const, code: "48291073" })),
   redeemCode: vi.fn(async () => "ok" as const),
+  claimIpSlot: vi.fn(async (): Promise<"ok" | "ip_rate_limited" | "unavailable"> => "ok"),
   isLongboard: vi.fn(async () => false),
   claimSlot: vi.fn(async (): Promise<"ok" | "ip_rate_limited" | "global_rate_limited" | "unavailable"> => "ok"),
   joinStatus: vi.fn(async () => ({ status: "ready" as const })),
@@ -27,6 +28,7 @@ vi.mock("@/lib/members/join", async (original) => {
     sendJoinCodeEmail: mocks.sendEmail,
     createJoinCode: mocks.createCode,
     redeemJoinCode: mocks.redeemCode,
+    claimJoinIpSlot: mocks.claimIpSlot,
     isLongboardEmail: mocks.isLongboard,
     claimOpenDoorCodeSlot: mocks.claimSlot,
     joinStatus: mocks.joinStatus,
@@ -67,9 +69,9 @@ import {
   parseJoinDoor,
   parseOpenDoorName,
 } from "@/lib/members/doors";
+import { clientIpFromHeaders } from "@/lib/clientIp";
 import {
   buildJoinCodeEmail,
-  clientIpFromHeaders,
   OPEN_DOOR_GLOBAL_PER_HOUR,
   OPEN_DOOR_IP_PER_HOUR,
   openDoorIpHash,
@@ -111,9 +113,10 @@ beforeEach(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://supabase.example.test";
   process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-role-key";
   mocks.origin.mockReturnValue(true);
-  mocks.sendEmail.mockResolvedValue(true);
-  mocks.createCode.mockResolvedValue({ ok: true, code: "482910" });
+  mocks.sendEmail.mockResolvedValue("sent");
+  mocks.createCode.mockResolvedValue({ ok: true, code: "48291073" });
   mocks.redeemCode.mockResolvedValue("ok");
+  mocks.claimIpSlot.mockResolvedValue("ok");
   mocks.isLongboard.mockResolvedValue(false);
   mocks.claimSlot.mockResolvedValue("ok");
   mocks.joinStatus.mockResolvedValue({ status: "ready" });
@@ -413,8 +416,8 @@ describe("#549 Open public door (/join/webinar)", () => {
       expect(parseOpenDoorName(bad), bad).toBeNull();
     }
 
-    const email = buildJoinCodeEmail("482910", "public");
-    expect(email.subject).toBe("482910 is your webinar sign-in code");
+    const email = buildJoinCodeEmail("48291073", "public");
+    expect(email.subject).toBe("48291073 is your webinar sign-in code");
     expect(email.text).toMatch(/webinar sign-in/i);
     expect(email.text).toMatch(/ignore this email/i);
     expect(email.html).toContain("Rob Booker · Webinar");
@@ -479,7 +482,7 @@ describe("#549 Open public door (/join/webinar)", () => {
     expect(okRes.status).toBe(200);
     expect(await okRes.json()).toEqual({ sent: true });
     expect(mocks.joinStatus).not.toHaveBeenCalled();
-    expect(mocks.sendEmail).toHaveBeenCalledWith("casey@example.test", "482910", "public");
+    expect(mocks.sendEmail).toHaveBeenCalledWith("casey@example.test", "48291073", "public");
   });
 
   it("/api/members/join/verify creates/grants via member_open_public_door_session, prefills name, and preserves stage=1", async () => {
@@ -492,7 +495,7 @@ describe("#549 Open public door (/join/webinar)", () => {
         stage: "1",
         email: "casey@example.test",
         name: "Casey Guest",
-        code: "482910",
+        code: "48291073",
       }),
     );
     expect(res.status).toBe(200);
@@ -520,10 +523,37 @@ describe("#549 Open public door (/join/webinar)", () => {
         door: "public",
         email: "lb@example.test",
         name: "LB User",
-        code: "482910",
+        code: "48291073",
       }),
     );
     expect(lbRes.status).toBe(409);
     expect(lbRes.cookies.get("lb-chat-session")).toBeUndefined();
+  });
+
+  it("/api/members/join/verify on the open door counts each code entry per address and refuses past the limit before checking the code", async () => {
+    const rpc = vi.fn(async (): Promise<{ data: Record<string, unknown>; error: null }> => ({ data: { status: "ok", account: "acct-pub", member: false, name: "Casey Guest" }, error: null }));
+    mocks.db.mockReturnValue({ rpc });
+    const body = { door: "public", email: "casey@example.test", name: "Casey Guest", code: "48291073" };
+
+    const ok = await verifyPost(postJson("/api/members/join/verify", body, { "x-forwarded-for": "203.0.113.5" }));
+    expect(ok.status).toBe(200);
+    expect(mocks.claimIpSlot).toHaveBeenCalledTimes(1);
+    expect((mocks.claimIpSlot.mock.calls[0] as unknown[]).slice(1, 3)).toEqual(["verify", "public"]);
+
+    mocks.claimIpSlot.mockResolvedValueOnce("ip_rate_limited");
+    mocks.redeemCode.mockClear();
+    rpc.mockClear();
+    const limited = await verifyPost(postJson("/api/members/join/verify", body, { "x-forwarded-for": "203.0.113.5" }));
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: "too_many_tries" });
+    expect(limited.cookies.get("lb-chat-session")).toBeUndefined();
+    expect(mocks.redeemCode).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+
+    // The limiter cannot answer: refuse, as the open door's code limiter does.
+    mocks.claimIpSlot.mockResolvedValueOnce("unavailable");
+    const down = await verifyPost(postJson("/api/members/join/verify", body));
+    expect(down.status).toBe(503);
+    expect(mocks.redeemCode).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { MemberEntitlement, MemberPerson, MemberProduct, MemberPurchase, MemberStore } from "@/lib/members/types";
+import type { MemberDispute, MemberEntitlement, MemberPerson, MemberProduct, MemberPurchase, MemberStore } from "@/lib/members/types";
 
 /** #384 tests: the members tables in memory, with the same uniqueness rules as the migration. */
 export function memoryMemberStore() {
@@ -9,6 +9,7 @@ export function memoryMemberStore() {
   const people: MemberPerson[] = [];
   const purchases: MemberPurchase[] = [];
   const entitlements: MemberEntitlement[] = [];
+  const disputes: MemberDispute[] = [];
   const products = new Map<string, MemberProduct>([
     ["booker-stock-club", { key: "booker-stock-club", name: "Booker Stock Club", access_days: null, active: true, entitlements: ["club-room", "gainers", "reader"] }],
     ["one-month-pass", { key: "one-month-pass", name: "One month", access_days: 30, active: true, entitlements: ["gainers"] }],
@@ -33,6 +34,10 @@ export function memoryMemberStore() {
     async personByEmail(email) {
       return people.find((p) => p.email === email) ?? null;
     },
+    async personById(id) {
+      const person = people.find((p) => p.id === id);
+      return person ? { ...person } : null;
+    },
     async personByCustomer(id) {
       return people.find((p) => p.stripe_customer_id === id) ?? null;
     },
@@ -52,7 +57,7 @@ export function memoryMemberStore() {
       return row ? { ...row } : null;
     },
     async insertPurchase(row) {
-      if (store.failNext === "insertPurchase") {
+      if (store.failNext === "insertPurchase" || (store.failNext === "insertAddonPurchase" && row.parent_purchase_id)) {
         store.failNext = undefined;
         throw new Error("purchase_insert: connection reset");
       }
@@ -60,7 +65,8 @@ export function memoryMemberStore() {
         if (row[key] && purchases.some((p) => p[key] === row[key])) throw new Error(`duplicate ${key}`);
       if (row.parent_purchase_id && purchases.some((p) => p.parent_purchase_id === row.parent_purchase_id && p.product_key === row.product_key))
         throw new Error("duplicate add-on");
-      const made = { ...row, id: randomUUID(), created_at: stamp() } as MemberPurchase;
+      // No default on welcome_email_status: only a row that sets it has one.
+      const made = { welcome_email_status: null, welcome_email_attempts: 0, ...row, id: randomUUID(), created_at: stamp() } as MemberPurchase;
       purchases.push(made);
       return { ...made };
     },
@@ -86,6 +92,10 @@ export function memoryMemberStore() {
     async purchaseEntitlements(purchaseId) {
       return entitlements.filter((e) => e.purchase_id === purchaseId).map((e) => ({ ...e }));
     },
+    async personEntitlementKeys(personId) {
+      const email = people.find((p) => p.id === personId)?.email;
+      return email ? activeKeys(email) : [];
+    },
     async insertEntitlement(row) {
       if (row.purchase_id && entitlements.some((e) => e.purchase_id === row.purchase_id && e.entitlement_key === row.entitlement_key))
         throw new Error("duplicate entitlement");
@@ -105,6 +115,16 @@ export function memoryMemberStore() {
       purchases.find((p) => p.id === purchaseId)!.webinar_registration_id = registrationId;
       return "linked";
     },
+    async purchaseDisputes(purchaseId) {
+      return disputes.filter((d) => d.purchase_id === purchaseId).map((d) => ({ ...d }));
+    },
+    async saveDispute(row) {
+      const at = stamp();
+      const existing = disputes.find((d) => d.dispute_id === row.dispute_id && d.purchase_id === row.purchase_id);
+      if (existing) Object.assign(existing, row, { updated_at: at });
+      else disputes.push({ ...row, created_at: at, updated_at: at });
+      return { ...(existing ?? disputes.at(-1)!) };
+    },
   };
   /** Active keys of an email at a moment, the way member_email_entitlements decides. */
   const activeKeys = (email: string, at = new Date()) => {
@@ -118,5 +138,5 @@ export function memoryMemberStore() {
       ),
     ].sort();
   };
-  return { store, events, people, purchases, entitlements, products, stripeIds, activeKeys, webinarRegistrations };
+  return { store, events, people, purchases, entitlements, disputes, products, stripeIds, activeKeys, webinarRegistrations };
 }

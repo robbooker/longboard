@@ -1,4 +1,5 @@
 import { chatRoomChannel } from "./chatRealtimeChannels";
+import { chatDmSignalChannel } from "./chatRealtimeDm";
 import type { ChatRoom } from "./publicChat";
 
 /**
@@ -35,17 +36,21 @@ export type ChatCapability = Record<string, Array<"subscribe" | "publish">>;
 /**
  * Room channels stay subscribe-only. Typing channels: subscribe where the member may read,
  * publish only where they may post, and both for DMs they can reply in.
+ * `dmSignalMember`: this member's own DM signal channel (lib/chatRealtimeDm.ts), subscribe-only.
+ * It is the only DM signal name a token ever carries: one exact channel, the member's own.
  */
 export function chatRealtimeCapability({
   rooms,
   writableRooms = [],
   conversations = [],
   typing,
+  dmSignalMember = null,
 }: {
   rooms: readonly ChatRoom[];
   writableRooms?: readonly ChatRoom[];
   conversations?: readonly string[];
   typing: boolean;
+  dmSignalMember?: string | null;
 }): ChatCapability {
   const capability: ChatCapability = {};
   for (const room of rooms) {
@@ -57,6 +62,7 @@ export function chatRealtimeCapability({
   }
   if (typing)
     for (const id of conversations) if (UUID.test(id)) capability[chatTypingDmChannel(id.toLowerCase())] = ["publish", "subscribe"];
+  if (dmSignalMember && UUID.test(dmSignalMember)) capability[chatDmSignalChannel(dmSignalMember)] = ["subscribe"];
   return capability;
 }
 

@@ -1,10 +1,6 @@
 {
   "crons": [
     {
-      "path": "/api/equity/snapshot",
-      "schedule": "5 21 * * 1-5"
-    },
-    {
       "path": "/api/research/run-daily",
       "schedule": "30 21 * * 1-5"
     },
@@ -42,7 +38,7 @@
     },
     {
       "path": "/api/cron/ai-insights",
-      "schedule": "30 0,1 * * 2-6"
+      "schedule": "30 0,1,2 * * 2-6"
     },
     {
       "path": "/api/cron/chat-summary",
@@ -87,6 +83,22 @@
     {
       "path": "/api/cron/webinar-followups",
       "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/cron/club-monday-reminders",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/member-access-reminders",
+      "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/cron/gainers-lookup",
+      "schedule": "* 0,8-23 * * 1-6"
+    },
+    {
+      "path": "/api/cron/watchdog",
+      "schedule": "*/5 * * * *"
     }
   ],
   "functions": {
@@ -96,6 +108,21 @@
       ]
     },
     "app/chat/**/page.tsx": {
+      "regions": [
+        "pdx1"
+      ]
+    },
+    "app/api/webinar/watch/open/route.ts": {
+      "regions": [
+        "pdx1"
+      ]
+    },
+    "app/api/webinar/watch/progress/route.ts": {
+      "regions": [
+        "pdx1"
+      ]
+    },
+    "app/api/cron/chat-push/route.ts": {
       "regions": [
         "pdx1"
       ]

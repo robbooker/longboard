@@ -1,0 +1,42 @@
+/* The Journal link at the top of the Booker Stock Club room. Looks like the header's other buttons
+   (Latest, Search); uses the chat's own colours, which the room sets. Nothing here reaches outside
+   these three classes. */
+.header {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid var(--chat-line);
+  border-radius: 10px;
+  background: var(--chat-panel);
+  color: var(--chat-muted);
+  font: 500 13px var(--chat-font-ui);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.header:hover,
+.header:focus-visible {
+  color: var(--chat-text, inherit);
+}
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 44px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--chat-line);
+  background: var(--chat-panel);
+}
+.barLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+  color: var(--chat-palm);
+  font: 600 13px/1 var(--chat-font-ui);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

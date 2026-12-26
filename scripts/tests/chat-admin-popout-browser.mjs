@@ -132,7 +132,10 @@ try{
  await w.waitForSelector(COMPOSER,{visible:true,timeout:90000*scale});
  assert.equal(new URL(w.url()).pathname+new URL(w.url()).search,POPOUT);
  assert.equal(await w.evaluate(()=>window.opener),null,'the window has no handle on the page that opened it');
- await a.page.waitForFunction(t=>document.title===t,{timeout:30000*scale},`BOOKER · ${LABEL}`);
+ // #669: the main window's title starts with what is waiting for Alice: exactly two things in this fixture, neither read
+ // by this test (one unread DM, and one unread post that tags her by name, "@Alice please check SOCIAL" in Social).
+ // The chat-only window keeps a plain title: pop-out windows carry no count.
+ await a.page.waitForFunction(t=>document.title===t,{timeout:30000*scale},`(2) BOOKER · ${LABEL}`);
  await w.waitForFunction(t=>document.title===t,{timeout:30000*scale},`BOOKER · ${LABEL} chat`);
  await sees(w,LAST);
  await onlyChat(w,'the chat-only window');

@@ -174,6 +174,8 @@ function RoomMessageList({
                     ? "Each trading day at 8:30 PM New York time, the AI posts what it learned from the SS room. Reply under it to ask a question."
                   : room === "admins"
                     ? "Only admins can see this room. FAQ topic and chat improvement suggestions arrive here."
+                  : room === "mgmt"
+                    ? "Only the management team can see this room. Post here to talk to the dev agent; it answers as Booker Bot."
                   : `Start the ${roomLabel} conversation below.`}
       </span>
     </div>

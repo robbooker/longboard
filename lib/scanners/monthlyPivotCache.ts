@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   DEFAULT_MONTHLY_PIVOT_LOOKBACK_MONTHS,
-  scanAllMissedMonthlyPivots,
+  scanMissedMonthlyPivotsForDay,
   selectMonthlyPivotTarget,
   type MissedMonthlyPivot,
   type MonthlyPivotEnrichment,
@@ -105,9 +105,11 @@ async function getDailyPivots(
     if (cached) return cached;
   }
 
-  const pivots = await scanAllMissedMonthlyPivots(ticker, etDate, { lookbackMonths });
+  const { pivots, lookupFailed } = await scanMissedMonthlyPivotsForDay(ticker, etDate, { lookbackMonths });
 
-  if (admin) {
+  // A former-symbol lookup that failed or ran out of time isn't kept for the day: the pivots are
+  // safe (the ticker's own bars) but may be missing history, and the next request tries again.
+  if (admin && !lookupFailed) {
     await writeCachedPivots(admin, ticker, etDate, lookbackMonths, pivots);
   }
 

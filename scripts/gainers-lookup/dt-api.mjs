@@ -81,13 +81,15 @@ const NOT_FOUND = { state: "not_found", country: null, instOwnPct: null, floatSh
  * { ok: false, reason } (the API could not answer: read the page instead). After a refused key it stops
  * asking for 30 minutes, after 429/5xx/network trouble for 3; `available(now)` says whether it may be
  * asked. Each of those is said once through `say` when it starts.
- * @param {{ key: string, fetch?: typeof globalThis.fetch, now?: () => number, say?: (line: string) => void, baseUrl?: string, timeoutMs?: number }} options
+ * #664: the server job starts a fresh client every minute, so a pause still running from an earlier run
+ * is passed in as `pausedUntil` (ms), and `pausedUntil()` gives the pause to keep for the next run.
+ * @param {{ key: string, fetch?: typeof globalThis.fetch, now?: () => number, say?: (line: string) => void, baseUrl?: string, timeoutMs?: number, pausedUntil?: number }} options
  */
-export function createDtApi({ key, fetch: fetchImpl = globalThis.fetch, now = Date.now, say = () => {}, baseUrl = DT_API_URL, timeoutMs = DT_API_TIMEOUT_MS }) {
+export function createDtApi({ key, fetch: fetchImpl = globalThis.fetch, now = Date.now, say = () => {}, baseUrl = DT_API_URL, timeoutMs = DT_API_TIMEOUT_MS, pausedUntil: pausedAtStart = 0 }) {
   if (typeof key !== "string" || !key) throw new Error("no DilutionTracker API key");
   const base = baseUrl.replace(/\/$/, "");
   const scrub = (text) => String(text ?? "").split(key).join("[key]");
-  let pausedUntil = 0;
+  let pausedUntil = Number.isFinite(pausedAtStart) && pausedAtStart > 0 ? pausedAtStart : 0;
 
   class CouldNotAnswer extends Error {
     constructor(message, backoffMs = 0) {
@@ -125,6 +127,7 @@ export function createDtApi({ key, fetch: fetchImpl = globalThis.fetch, now = Da
   return {
     fits: (ticker) => typeof ticker === "string" && DT_API_TICKER.test(ticker),
     available: (at = now()) => at >= pausedUntil,
+    pausedUntil: () => pausedUntil,
     async facts(ticker) {
       if (!DT_API_TICKER.test(ticker)) return { ok: false, reason: "not a ticker the API takes" };
       const t = ticker.toUpperCase();

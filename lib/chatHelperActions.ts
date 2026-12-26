@@ -1,6 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { CHAT_PALETTES, CHAT_THEME_VALUES, type ChatLook, type ChatTheme } from "@/lib/chatTheme";
-import { TOAST_KINDS, type ToastKind } from "@/lib/chatToasts";
+import { TOAST_KINDS, type ToastKind } from "@/lib/chatToastsSwitches";
 import { CHAT_ROOMS, type ChatRoom } from "@/lib/publicChat";
 
 export const CHAT_HELPER_VIEWS = [
@@ -24,6 +24,7 @@ export const CHAT_HELPER_THEMES: ReadonlyArray<{
   { id: "blade-runner", label: "Blade Runner", tone: "dark", kind: "theme" },
   { id: "terminal", label: "Terminal", tone: "dark", kind: "theme" },
   { id: "paper-terminal", label: "Paper Terminal", tone: "light", kind: "theme" },
+  { id: "paper-mono", label: "Paper Mono", tone: "light", kind: "theme" },
   ...CHAT_PALETTES.map((palette) => ({
     id: palette.id as ChatLook,
     label: palette.label,
@@ -43,7 +44,8 @@ const THEME_IDS = CHAT_HELPER_THEMES.map((item) => item.id) as readonly ChatLook
  * helper never advertises or navigates to it. The client still checks allowedRooms before switching.
  */
 export const CHAT_HELPER_ROOMS = CHAT_ROOMS.filter(
-  (room): room is Exclude<(typeof CHAT_ROOMS)[number], { slug: "admins" }> => room.slug !== "admins",
+  (room): room is Exclude<(typeof CHAT_ROOMS)[number], { slug: "admins" | "mgmt" }> =>
+    room.slug !== "admins" && room.slug !== "mgmt",
 );
 
 export type ChatHelperRoomSlug = (typeof CHAT_HELPER_ROOMS)[number]["slug"];
@@ -78,6 +80,7 @@ const POPUP_ALERT_DESCRIPTIONS: Record<ToastKind, string> = {
   mentions: "a pop-up inside the app for mentions and DMs from other rooms",
   webinar: "a pop-up inside the app when a webinar goes live",
   superstar: "a pop-up inside the app for a new Superstar Short stock alert at 200% or more",
+  club: "a pop-up inside the app for every new Booker Stock Club alert, each new stock pick posted in the Booker Stock Club room; members also call these stock club alerts, club alerts or BSC alerts",
 };
 
 function formatPopupAlertDescriptionList(kinds: readonly ToastKind[]): string {
@@ -317,6 +320,9 @@ export function formatHelperActionLabel<Id extends HelperActionId>(
       if (alert === "superstar") {
         return `Turn ${on} pop-up alerts for Superstar Shorts`;
       }
+      if (alert === "club") {
+        return `Turn ${on} pop-up alerts for Booker Stock Club alerts`;
+      }
       return `Turn ${on} pop-up alerts for ${alert}`;
     }
     case "open_room": {
@@ -366,6 +372,9 @@ export function formatHelperDoneMessage<Id extends HelperActionId>(
       }
       if (alert === "superstar") {
         return `Done. Pop-up alerts for Superstar Shorts are now ${on}.`;
+      }
+      if (alert === "club") {
+        return `Done. Pop-up alerts for Booker Stock Club alerts are now ${on}.`;
       }
       return `Done. Pop-up alerts for ${alert} are now ${on}.`;
     }
@@ -650,6 +659,12 @@ export type HelperActionResult = {
   message: string;
 };
 
+/**
+ * A handler may answer with its own result instead of the usual yes/no. The Dual, Quad and Six
+ * views do, so the line the member reads names the card it acted on (or says why it could not).
+ */
+type HelperHandled<T> = T | HelperActionResult;
+
 export type HelperActionContext = {
   allowedRooms: readonly ChatRoom[];
   isPopout?: boolean;
@@ -659,17 +674,27 @@ export type HelperActionContext = {
   hasMember?: boolean;
   showFaq?: boolean;
   canAccessSuperstar?: boolean;
-  openView: (view: ChatHelperViewId, path: string) => void;
+  /** Dual, Quad and Six: the view on screen. Asking for it again is answered before anything else. */
+  currentView?: ChatHelperViewId;
+  /** Dual, Quad and Six: set while the member's rooms are not known yet. open_room answers with it and does nothing. */
+  roomsNotReady?: string;
+  /** Dual, Quad and Six: the offer's own wording when it must name a card before the member agrees. */
+  describeAction?: (actionId: HelperActionId, params: unknown) => string | null;
+  openView: (view: ChatHelperViewId, path: string) => HelperHandled<void>;
   setTheme: (look: ChatLook) => void;
   setPopupAlert: (alert: ToastKind, on: boolean) => Promise<boolean>;
-  openRoom: (room: ChatRoom) => void;
-  openSettings: (panel: ChatHelperSettingsPanel) => boolean;
-  openSearch: () => boolean;
-  openPopout: () => "opened" | "already_popout" | "blocked" | "unavailable";
-  openQuickSwitcher: () => boolean;
-  openPage: (page: ChatHelperPageId) => boolean;
-  jumpToLatest: () => boolean;
+  openRoom: (room: ChatRoom) => HelperHandled<void>;
+  openSettings: (panel: ChatHelperSettingsPanel) => HelperHandled<boolean>;
+  openSearch: () => HelperHandled<boolean>;
+  openPopout: () => HelperHandled<"opened" | "already_popout" | "blocked" | "unavailable">;
+  openQuickSwitcher: () => HelperHandled<boolean>;
+  openPage: (page: ChatHelperPageId) => HelperHandled<boolean>;
+  jumpToLatest: () => HelperHandled<boolean>;
 };
+
+function isOwnResult(value: unknown): value is HelperActionResult {
+  return typeof value === "object" && value !== null;
+}
 
 /**
  * Single client-side executor mapping validated catalog actions to real chat UI handlers.
@@ -691,10 +716,12 @@ export async function runHelperAction(
       const view = (validParams as HelperActionParamsById["open_view"]).view;
       const spec = CHAT_HELPER_VIEWS.find((v) => v.id === view);
       if (!spec) return { ok: false, message: "That view is not available." };
+      if (ctx.currentView === view) return { ok: true, message: `You are already in ${spec.label}.` };
       if (view !== "single" && (ctx.isPopout || ctx.isSmallScreen?.())) {
         return { ok: false, message: "That view needs a wider screen." };
       }
-      ctx.openView(view, spec.path);
+      const own = ctx.openView(view, spec.path);
+      if (isOwnResult(own)) return own;
       return { ok: true, message: formatHelperDoneMessage("open_view", { view }) };
     }
     case "set_theme": {
@@ -710,6 +737,11 @@ export async function runHelperAction(
       if (alert === "superstar" && ctx.canAccessSuperstar !== true) {
         return { ok: false, message: "That pop-up alert is not available for this account." };
       }
+      // Stock Club alerts are only for members who can open the Stock Club room.
+      if (alert === "club" && ctx.roomsNotReady) return { ok: false, message: ctx.roomsNotReady };
+      if (alert === "club" && !ctx.allowedRooms.includes("club")) {
+        return { ok: false, message: "That pop-up alert is not available for this account." };
+      }
       try {
         const saved = await ctx.setPopupAlert(alert, on === "on");
         if (!saved) {
@@ -722,10 +754,12 @@ export async function runHelperAction(
     }
     case "open_room": {
       const room = (validParams as HelperActionParamsById["open_room"]).room;
+      if (ctx.roomsNotReady) return { ok: false, message: ctx.roomsNotReady };
       if (!ctx.allowedRooms.includes(room)) {
         return { ok: false, message: `You do not have access to ${roomLabel(room)}.` };
       }
-      ctx.openRoom(room);
+      const own = ctx.openRoom(room);
+      if (isOwnResult(own)) return own;
       return { ok: true, message: formatHelperDoneMessage("open_room", { room }) };
     }
     case "open_settings": {
@@ -737,11 +771,13 @@ export async function runHelperAction(
         return { ok: false, message: "Link your member name first to open those settings." };
       }
       const opened = ctx.openSettings(panel);
+      if (isOwnResult(opened)) return opened;
       if (!opened) return { ok: false, message: `Could not open ${settingsPanelLabel(panel)} right now.` };
       return { ok: true, message: formatHelperDoneMessage("open_settings", { panel }) };
     }
     case "open_search": {
       const opened = ctx.openSearch();
+      if (isOwnResult(opened)) return opened;
       if (!opened) return { ok: false, message: "Search is not available in this view." };
       return { ok: true, message: formatHelperDoneMessage("open_search", {}) };
     }
@@ -750,6 +786,7 @@ export async function runHelperAction(
         return { ok: false, message: "This chat is already in a pop-out window." };
       }
       const outcome = ctx.openPopout();
+      if (isOwnResult(outcome)) return outcome;
       if (outcome === "already_popout") {
         return { ok: false, message: "This chat is already in a pop-out window." };
       }
@@ -763,6 +800,7 @@ export async function runHelperAction(
     }
     case "open_quick_switcher": {
       const opened = ctx.openQuickSwitcher();
+      if (isOwnResult(opened)) return opened;
       if (!opened) return { ok: false, message: "Quick switcher is not available right now." };
       return { ok: true, message: formatHelperDoneMessage("open_quick_switcher", {}) };
     }
@@ -772,11 +810,13 @@ export async function runHelperAction(
         return { ok: false, message: "The FAQ page is not available for this account." };
       }
       const opened = ctx.openPage(page);
+      if (isOwnResult(opened)) return opened;
       if (!opened) return { ok: false, message: `Could not open ${pageLabel(page)} right now.` };
       return { ok: true, message: formatHelperDoneMessage("open_page", { page }) };
     }
     case "jump_to_latest": {
       const jumped = ctx.jumpToLatest();
+      if (isOwnResult(jumped)) return jumped;
       if (!jumped) return { ok: false, message: "Could not jump to the latest messages right now." };
       return { ok: true, message: formatHelperDoneMessage("jump_to_latest", {}) };
     }

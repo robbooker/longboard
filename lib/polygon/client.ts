@@ -8,16 +8,39 @@ const POLYGON_BASE = "https://api.polygon.io";
 
 const NY_TZ = "America/New_York";
 
+/**
+ * How long one Polygon request (or one page of bars) may take here. These helpers feed the
+ * scanners and the pick and levels jobs: whole-market snapshots and pages of up to 50,000 bars,
+ * read from jobs that have 60 to 300 seconds in all. 20 seconds leaves room for a large answer
+ * and still ends a stalled request long before the job's own limit, so the job's usual error
+ * handling runs instead of the platform cutting it off.
+ */
+export const POLYGON_SCAN_TIMEOUT_MS = 20_000;
+
+const timedOut = (error: unknown) => {
+  const name = (error as { name?: unknown } | null)?.name;
+  return name === "TimeoutError" || name === "AbortError";
+};
+
 export async function polygonGet<T>(path: string): Promise<T> {
   const key = process.env.POLYGON_API_KEY;
   if (!key) throw new Error("POLYGON_API_KEY not configured");
   const sep = path.includes("?") ? "&" : "?";
-  const res = await fetch(`${POLYGON_BASE}${path}${sep}apiKey=${key}`, { cache: "no-store" });
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(`Polygon ${path} returned ${res.status}: ${body.slice(0, 200)}`);
+  try {
+    const res = await fetch(`${POLYGON_BASE}${path}${sep}apiKey=${key}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(POLYGON_SCAN_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new Error(`Polygon ${path} returned ${res.status}: ${body.slice(0, 200)}`);
+    }
+    return (await res.json()) as T;
+  } catch (error) {
+    // The same plain Error as any failed request; the path never holds the key.
+    if (timedOut(error)) throw new Error(`Polygon ${path} timed out after ${POLYGON_SCAN_TIMEOUT_MS / 1000}s`);
+    throw error;
   }
-  return res.json() as Promise<T>;
 }
 
 export type PolygonAgg = { t: number; o: number; h: number; l: number; c: number; v: number };
@@ -42,10 +65,17 @@ export async function polygonAggsAll(
     `?adjusted=true&sort=asc&limit=50000&apiKey=${key}`;
   const bars: PolygonAgg[] = [];
   for (let page = 0; url && page < maxPages; page++) {
-    const res = await fetch(url, { cache: "no-store" });
-    // The error names the ticker and status only, never the address (it holds the key).
-    if (!res.ok) throw new Error(`Polygon ${ticker} ${multiplier} ${timespan} bars returned ${res.status}`);
-    const data = (await res.json()) as { results?: Partial<PolygonAgg>[]; next_url?: string };
+    let data: { results?: Partial<PolygonAgg>[]; next_url?: string };
+    try {
+      const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(POLYGON_SCAN_TIMEOUT_MS) });
+      // The error names the ticker and status only, never the address (it holds the key).
+      if (!res.ok) throw new Error(`Polygon ${ticker} ${multiplier} ${timespan} bars returned ${res.status}`);
+      data = (await res.json()) as { results?: Partial<PolygonAgg>[]; next_url?: string };
+    } catch (error) {
+      if (timedOut(error))
+        throw new Error(`Polygon ${ticker} ${multiplier} ${timespan} bars timed out after ${POLYGON_SCAN_TIMEOUT_MS / 1000}s`);
+      throw error;
+    }
     for (const r of data.results ?? []) {
       if ([r.t, r.o, r.h, r.l, r.c].every((n) => typeof n === "number" && Number.isFinite(n)))
         bars.push({ t: r.t!, o: r.o!, h: r.h!, l: r.l!, c: r.c!, v: typeof r.v === "number" ? r.v : 0 });

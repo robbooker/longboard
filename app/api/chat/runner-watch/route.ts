@@ -1,5 +1,5 @@
 import { createChatAdminClient } from "@/lib/chatAdmin";
-import { gainersAuthorized } from "@/lib/chatGainers";
+import { feedAuthorized } from "@/lib/feedAuth";
 import { publishRoomEventAfterResponse } from "@/lib/chatRealtimePublish";
 import { parseRunnerWatchUpdate, RUNNER_WATCH_MAX_BYTES, runnerWatchReportId } from "@/lib/chatRunnerWatch";
 import { composeRunnerWatchPost } from "@/lib/chatRunnerWatchText";
@@ -19,7 +19,7 @@ const RETRY = { "Retry-After": "3600" };
 export async function POST(request: NextRequest) {
   const secret = process.env.CHAT_RUNNER_WATCH_TOKEN;
   if (!secret || secret.length < 32) return json({ error: "feed_not_configured" }, 503);
-  if (!gainersAuthorized(request.headers.get("authorization"), secret)) return json({ error: "unauthorized" }, 401);
+  if (!feedAuthorized(request.headers.get("authorization"), secret)) return json({ error: "unauthorized" }, 401);
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? ""))
     return json({ error: "invalid_content_type" }, 415);
   // Bound the streamed request too; Content-Length is not authoritative.

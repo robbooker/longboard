@@ -1,8 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeEmail } from "@/lib/memberAccess";
-import { buildWebinarCalendarLinks, type WebinarCalendarLinks } from "@/lib/webinar/calendarLinks";
-import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/members/welcome";
-import { defaultWebinarRateLimiter, type WebinarRateLimiter } from "@/lib/webinar/rateLimit";
+import { buildWebinarCalendarLinks } from "@/lib/webinar/calendarLinks";
+import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/mail/mailer";
+import { defaultWebinarRateLimiter, type WebinarRateLimiter } from "@/lib/signupRateLimit";
 import {
   BRIEFING_ENDED_MESSAGE,
   SECOND_PAYCHECK_WEBINAR,
@@ -10,21 +10,34 @@ import {
   hasBriefingClosed,
   type WebinarConfig,
 } from "@/lib/webinar/secondPaycheck";
+import {
+  WEBINAR_EMAIL_FROM_NAME,
+  WEBINAR_EMAIL_RISK_LINE,
+  escapeHtml,
+  renderWebinarCalendarTextLines,
+  renderWebinarEmailHtml,
+} from "@/lib/webinar/emailFrame";
 import { hasPremiereStarted } from "@/lib/webinar/watch";
 
+// The email frame lives in lib/webinar/emailFrame.ts; passed on here so the webinar code reads it where it always did.
+export {
+  WEBINAR_EMAIL_FROM_NAME,
+  WEBINAR_EMAIL_RISK_LINE,
+  WEBINAR_EMAIL_RISK_TEXT,
+  escapeHtml,
+  renderWebinarCalendarHtml,
+  renderWebinarCalendarTextLines,
+  renderWebinarEmailHtml,
+  renderWebinarPreheaderHtml,
+} from "@/lib/webinar/emailFrame";
+export type { WebinarEmailShellInput } from "@/lib/webinar/emailFrame";
 
-/** Liz 12-16: briefing emails (confirmation, reminders, follow-ups) come from "Rob Booker"; the club welcome stays "Booker Stock Club". */
-export const WEBINAR_EMAIL_FROM_NAME = "Rob Booker";
+
 export const MAX_FIRST_NAME_LEN = 60;
 export const MAX_TRACKING_LEN = 200;
 export const MAX_CONFIRMATION_EMAILS_PER_HOUR = 500;
 export const CONFIRMATION_RESEND_COOLDOWN_MS = 10 * 60 * 1000;
 
-export const WEBINAR_EMAIL_RISK_LINE =
-  "Standard Risk Disclosure: Trading micro-cap and small-cap stocks involves substantial risk of loss and is not suitable for every investor.";
-
-/** The risk line without its label, for the personal-note follow-ups (Liz, 12-16). */
-export const WEBINAR_EMAIL_RISK_TEXT = WEBINAR_EMAIL_RISK_LINE.replace(/^Standard Risk Disclosure:\s*/, "");
 
 const CONTROL_OR_LINE_BREAK_RE = /[\u0000-\u001F\u007F-\u009F\u2028\u2029]/;
 const ALLOWED_FIRST_NAME_RE = /^[\p{L}\p{M} .'\u2019-]+$/u;
@@ -100,14 +113,6 @@ export type RegisterDeps = {
   resendCooldownMs?: number;
 };
 
-export function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 /**
  * Strip lone surrogates and C0/DEL/C1 control characters, trim, and slice by Unicode code points.
@@ -202,97 +207,6 @@ export function buildWebinarTokenUrl(token: string, siteUrl: () => string = chat
   return `${base}/webinar/w/${encodeURIComponent(token)}${tag}`;
 }
 
-export interface WebinarEmailShellInput {
-  title: string;
-  firstName: string;
-  bodyHtml: string;
-  buttonUrl: string;
-  buttonLabel?: string;
-  calendar?: WebinarCalendarLinks | null;
-  /** Inbox preview text, rendered as a hidden preheader at the top of the body. */
-  preheader?: string;
-  /** Greeting line (plain text, escaped here). Defaults to "Hi <first name>,"; "" leaves the line out. */
-  greeting?: string;
-  /** Show the fourth "Other" calendar link (same file as Apple). Defaults to true. */
-  calendarShowOther?: boolean;
-  /** Ready-made HTML paragraphs placed after the button and calendar line. */
-  afterButtonHtml?: string;
-  /** Sign-off (plain text, escaped here; "\n" starts a new line) placed just above the risk line. */
-  signOff?: string;
-  /** Ready-made HTML placed under the risk line (the follow-ups' unsubscribe line). */
-  footerHtml?: string;
-  /**
-   * "note": a personal email from Rob (the follow-ups). No kicker or title heading, a little
-   * less side padding for phones, and the risk line without its label in small italics.
-   */
-  style?: "note";
-  /** "note" style only: the small italic line above the footer (default: the webinar risk line). */
-  noteRiskText?: string;
-}
-
-/** Zero-width non-joiner + no-break space pairs that pad the preheader so body text stays out of the inbox preview. */
-const PREHEADER_PADDING = "&zwnj;&nbsp;".repeat(90);
-
-export function renderWebinarPreheaderHtml(preheader: string | undefined): string {
-  if (!preheader) return "";
-  return `<span style="display:none !important;visibility:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#fff4e8;max-height:0;max-width:0;opacity:0;overflow:hidden">${escapeHtml(preheader)}${PREHEADER_PADDING}</span>`;
-}
-
-export function renderWebinarCalendarHtml(calendar: WebinarCalendarLinks | null, showOther = true): string {
-  if (!calendar) return "";
-  const calLink = (href: string, label: string) =>
-    `<a href="${escapeHtml(href)}" style="color:#9b2c26">${label}</a>`;
-  const other = showOther ? ` · ${calLink(calendar.file, "Other")}` : "";
-  return `<p style="margin:0 0 22px;font-size:15px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">Add it to your calendar: ${calLink(calendar.file, "Apple")} · ${calLink(calendar.google, "Google")} · ${calLink(calendar.outlook, "Outlook")}${other}</p>`;
-}
-
-export function renderWebinarCalendarTextLines(calendar: WebinarCalendarLinks | null): string[] {
-  if (!calendar) return [];
-  return [
-    "",
-    `Add it to your calendar (Apple, Outlook and others): ${calendar.file}`,
-    `Google Calendar: ${calendar.google}`,
-  ];
-}
-
-export function renderWebinarEmailHtml(input: WebinarEmailShellInput): string {
-  const buttonLabel = input.buttonLabel ?? "Open your briefing page";
-  const calendarHtml = renderWebinarCalendarHtml(input.calendar ?? null, input.calendarShowOther ?? true);
-  // Every optional part renders as "" when not given, so the sign-up confirmation stays byte-identical.
-  const preheaderHtml = renderWebinarPreheaderHtml(input.preheader);
-  const greeting = input.greeting ?? `Hi ${input.firstName},`;
-  // An empty greeting ("") leaves the greeting line out (Liz's follow-ups open straight into the text).
-  const greetingHtml =
-    greeting === ""
-      ? ""
-      : `<p style="margin:0 0 14px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">${escapeHtml(greeting)}</p>\n`;
-  const afterButtonHtml = input.afterButtonHtml ? `${input.afterButtonHtml}\n` : "";
-  // A sign-off on several lines ("I love the heck out of you,\nRob") keeps its line breaks.
-  const signOffHtml = input.signOff
-    ? `<p style="margin:0 0 22px;font-size:16px;line-height:1.6;font-family:Helvetica,Arial,sans-serif">${input.signOff.split("\n").map(escapeHtml).join("<br>")}</p>\n`
-    : "";
-  const footerHtml = input.footerHtml ? `\n${input.footerHtml}` : "";
-  if (input.style === "note") {
-    return `<!doctype html><html><body style="margin:0;padding:0;background:#fff4e8">${preheaderHtml}
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff4e8;padding:24px 8px"><tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:540px;background:#fffaf3;border:1px solid #dbc4b4;border-radius:4px">
-<tr><td style="padding:28px 24px 22px;font-family:Georgia,serif;color:#17211f">
-${greetingHtml}${input.bodyHtml}
-<p style="margin:0 0 22px;font-family:Helvetica,Arial,sans-serif"><a href="${escapeHtml(input.buttonUrl)}" style="display:inline-block;padding:12px 22px;background:#ff6a13;color:#1a0f05;font-size:16px;font-weight:700;text-decoration:none;border-radius:8px">${escapeHtml(buttonLabel)}</a></p>
-${calendarHtml}${afterButtonHtml}${signOffHtml}<p style="margin:0;padding-top:16px;border-top:1px solid #dbc4b4;font-size:11px;line-height:1.55;font-style:italic;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(input.noteRiskText ?? WEBINAR_EMAIL_RISK_TEXT)}</p>${footerHtml}
-</td></tr></table></td></tr></table></body></html>`;
-  }
-  return `<!doctype html><html><body style="margin:0;padding:0;background:#fff4e8">${preheaderHtml}
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff4e8;padding:32px 12px"><tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:540px;background:#fffaf3;border:1px solid #dbc4b4;border-radius:4px">
-<tr><td style="padding:32px 32px 24px;font-family:Georgia,serif;color:#17211f">
-<p style="margin:0 0 14px;font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:#9b2c26">Limited-Time Briefing</p>
-<h1 style="margin:0 0 18px;font-size:24px;line-height:1.25;font-weight:600">${escapeHtml(input.title)}</h1>
-${greetingHtml}${input.bodyHtml}
-<p style="margin:0 0 22px;font-family:Helvetica,Arial,sans-serif"><a href="${escapeHtml(input.buttonUrl)}" style="display:inline-block;padding:12px 22px;background:#ff6a13;color:#1a0f05;font-size:16px;font-weight:700;text-decoration:none;border-radius:8px">${escapeHtml(buttonLabel)}</a></p>
-${calendarHtml}${afterButtonHtml}${signOffHtml}<p style="margin:0;padding-top:16px;border-top:1px solid #dbc4b4;font-size:12px;line-height:1.55;color:#4b5651;font-family:Helvetica,Arial,sans-serif">${escapeHtml(WEBINAR_EMAIL_RISK_LINE)}</p>${footerHtml}
-</td></tr></table></td></tr></table></body></html>`;
-}
 
 export function buildWebinarConfirmationEmail(
   firstName: string,

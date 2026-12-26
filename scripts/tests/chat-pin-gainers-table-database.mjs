@@ -9,6 +9,7 @@
 //  6. Old 1-arg and 4-arg positional and named-parameter PostgREST calls remain unambiguous and unchanged.
 //  7. 50-pin limit applies across rooms, DMs and page pins.
 //  8. Idempotent second apply, rollback, and clean re-apply.
+//  9. The later pinned-apps migration (20270201120000_chat_pin_app_pages.sql): see check 9 below.
 // Usage: node scripts/tests/chat-pin-gainers-table-database.mjs
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -40,6 +41,13 @@ const asRole = async (role, fn) => {
 const NAME = '20261229120000_chat_pin_gainers_table';
 const up = await readFile(`${root}supabase/migrations/${NAME}.sql`, 'utf8');
 const down = await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`, 'utf8');
+
+// The chain also holds the later 20270201120000_chat_pin_app_pages.sql (pinned apps). Checks 1 to 8
+// are about this migration as it was, so that one is rolled back first; check 9 applies it again.
+const APPS = '20270201120000_chat_pin_app_pages';
+const appsUp = await readFile(`${root}supabase/migrations/${APPS}.sql`, 'utf8');
+const appsDown = await readFile(`${root}supabase/rollbacks/${APPS}.down.sql`, 'utf8');
+await db.exec(`begin;\n${appsDown}\n-- back to the Gainers Table only\ncommit;`);
 
 const [alice, bob] = people.map((p) => p.id);
 
@@ -341,6 +349,53 @@ eq(
   { kind: 'page', page: 'gainers-table' },
   'page pin works after re-apply',
 );
+
+// 9. Pinned apps (20270201120000_chat_pin_app_pages.sql): any page slug of the right shape is saved and
+//    returned (the server decides which are apps and who may open them); the Gainers Table keeps
+//    its rule here; second apply, rollback (pinned apps removed, the rest kept) and re-apply.
+const slugCheck = async () => (await one(`select pg_get_constraintdef(oid) d from pg_constraint where conrelid='public.chat_conversation_pins'::regclass and conname='chat_conversation_pins_page_slug_check'`)).d;
+const before9 = { snap: await snapshot(), check: await slugCheck(), pins: await pin5(alice, 'get') };
+await rejects(pin5(alice, 'pin', null, null, 'tasks'), /pin_unavailable/, 'before the migration an app cannot be pinned');
+await db.exec(`begin;\n${appsUp}\n-- pinned apps\ncommit;`);
+const after9 = { snap: await snapshot(), check: await slugCheck() };
+eq(after9.snap.sigs, ['chat_pins(uuid,text,text,uuid,text,text[])'], 'still exactly one chat_pins, now with p_hidden_pages');
+eq((await one(`select has_function_privilege('service_role','public.chat_pins(uuid,text,text,uuid,text,text[])','execute') e`)).e, true, 'service_role can execute it');
+eq(await pinNamed4(alice, 'get'), before9.pins, 'a call with the older named arguments still works');
+eq(after9.snap.roomSlugCheck, roomSlugCheckBefore, 'room_slug check untouched by the apps migration');
+ok(after9.check !== before9.check, 'the page_slug check was replaced');
+for (const role of ['anon', 'authenticated']) eq((await one(`select has_function_privilege($1,'public.chat_pins(uuid,text,text,uuid,text,text[])','execute') e`, [role])).e, false, `${role} still cannot execute chat_pins`);
+eq(await pin5(alice, 'get'), before9.pins, 'existing pins (the Gainers Table among them) are unchanged');
+eq((await pin5(alice, 'pin', null, null, 'tasks')).at(-1), { kind: 'page', page: 'tasks' }, 'an app slug is saved and returned');
+eq((await pin5(alice, 'pin', null, null, 'tasks')).filter((p) => p.page === 'tasks').length, 1, 'pinning it again adds nothing');
+eq((await pin5(alice, 'pin', null, null, 'trading-desk')).at(-1), { kind: 'page', page: 'trading-desk' }, 'a hyphenated slug too');
+eq((await pin5(bob, 'get')).some((p) => p.kind === 'page' && p.page === 'tasks'), false, 'another account does not get it');
+for (const bad of ['Tasks', 'tasks ', '-tasks', 'tasks-', 'a--b', 'a_b', 'a/b', '', 'x'.repeat(41)]) await rejects(pin5(alice, 'pin', null, null, bad), /pin_unavailable/, `a slug of the wrong shape is refused: ${JSON.stringify(bad)}`);
+await rejects(db.query(`insert into chat_conversation_pins(account_id,page_slug) values($1,'Not A Slug')`, [alice]), /chat_conversation_pins_page_slug_check/, 'the table refuses a slug of the wrong shape');
+await rejects(pin5(pubOnly.acct, 'pin', null, null, 'gainers-table'), /pin_unavailable/, 'the Gainers Table still needs the Gainers room');
+eq((await pin5(pubOnly.acct, 'pin', null, null, 'reader')).at(-1), { kind: 'page', page: 'reader' }, 'the database saves an app slug for any member: the server checks who may open the app');
+eq((await pin5(alice, 'unpin', null, null, 'trading-desk')).some((p) => p.page === 'trading-desk'), false, 'unpin removes it');
+// A pinned app the server is hiding from the member does not use up one of their 50.
+const pin6 = (user, action, page, hidden) => asRole('service_role', () => one(`select public.chat_pins($1,$2,null,null,$3,$4::text[]) as pins`, [user, action, page, hidden]).then((r) => r.pins));
+await db.query(`delete from chat_conversation_pins where account_id=$1 and (page_slug is not null or id in (select id from chat_conversation_pins where account_id=$1 and page_slug is null order by id offset 49))`, [bob]);
+eq((await one(`select count(*)::int n from chat_conversation_pins where account_id=$1`, [bob])).n, 49, 'Bob has 49 pins he can see');
+await db.query(`insert into chat_conversation_pins(account_id,page_slug) values($1,'tasks')`, [bob]);
+await rejects(pin5(bob, 'pin', null, null, 'reader'), /pin_limit/, 'counted as before when the server names no hidden pin');
+eq((await pin6(bob, 'pin', 'reader', ['tasks'])).at(-1), { kind: 'page', page: 'reader' }, 'a hidden pin does not use up the 50th place');
+await rejects(pin6(bob, 'pin', 'superstar', ['tasks']), /pin_limit/, 'the limit still holds at 50 pins he can see');
+eq((await one(`select count(*)::int n from chat_conversation_pins where account_id=$1`, [bob])).n, 51, 'the hidden row is kept');
+await rejects(pin6(bob, 'pin', 'superstar', null), /pin_limit/, 'a null list is an empty list');
+const withApp = await pin5(alice, 'get');
+await db.exec(`begin;\n${appsUp}\n-- second apply\ncommit;`);
+eq([await snapshot(), await slugCheck(), await pin5(alice, 'get')], [after9.snap, after9.check, withApp], 'a second apply changes nothing');
+await db.exec(`begin;\n${appsDown}\n-- rollback\ncommit;`);
+eq([await snapshot(), await slugCheck()], [before9.snap, before9.check], 'rollback restores the schema as it was');
+eq(await pin5(alice, 'get'), before9.pins, 'rollback removes pinned apps and keeps rooms, DMs and the Gainers Table');
+eq((await one(`select count(*)::int n from chat_conversation_pins where page_slug is not null and page_slug<>'gainers-table'`)).n, 0, 'no app rows are left');
+await db.exec(`begin;\n${appsDown}\n-- second rollback\ncommit;`);
+eq([await snapshot(), await slugCheck()], [before9.snap, before9.check], 'a second rollback changes nothing');
+await db.exec(`begin;\n${appsUp}\n-- re-apply\ncommit;`);
+eq([await snapshot(), await slugCheck()], [after9.snap, after9.check], 're-apply reproduces the schema');
+eq((await pin5(alice, 'pin', null, null, 'reader')).at(-1), { kind: 'page', page: 'reader' }, 'an app pins again after re-apply');
 
 await db.close();
 console.log(`PASS chat-pin-gainers-table-database (${checks} checks)`);

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { claimNewsletterSlot, newsletterLimiterClient } from "@/lib/newsletterRateLimit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,6 +35,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "invalid_email" }, { status: 400 });
   }
 
+  // One address may add only so many emails an hour. A limiter fault lets the sign-up through.
+  const slot = await claimNewsletterSlot(newsletterLimiterClient(), "kit", req.headers);
+  if (slot === "ip_rate_limited") {
+    return NextResponse.json({ ok: false, error: "too_many_requests" }, { status: 429 });
+  }
+  if (slot === "unavailable") console.warn("subscribe: sign-up limiter unavailable, sign-up allowed");
+
   let kitRes: Response;
   try {
     kitRes = await fetch(KIT_ENDPOINT, {
@@ -58,7 +66,7 @@ export async function POST(req: NextRequest) {
   // it as invalid_email so the form can show the typo prompt.
   if (kitRes.status >= 400 && kitRes.status < 500) {
     const detail = await kitRes.text().catch(() => "");
-    console.warn(`subscribe: Kit ${kitRes.status} for ${email}: ${detail.slice(0, 200)}`);
+    console.warn(`subscribe: Kit ${kitRes.status}: ${detail.slice(0, 200)}`);
     return NextResponse.json({ ok: false, error: "invalid_email" }, { status: 400 });
   }
 

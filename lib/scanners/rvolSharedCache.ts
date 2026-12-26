@@ -68,15 +68,18 @@ export async function readShared<T>(key: string): Promise<SharedEntry<T> | null>
   }
 }
 
-export async function writeShared<T>(key: string, value: T, computedAt = Date.now()): Promise<void> {
+/** Resolves to whether the entry was stored. `ttlSeconds`: how long this entry is kept (default 6 hours). */
+export async function writeShared<T>(key: string, value: T, computedAt = Date.now(), ttlSeconds = ENTRY_TTL_SECONDS): Promise<boolean> {
   try {
     await cache().set(`${CACHE_VERSION}:${key}`, { computedAt, value } satisfies SharedEntry<T>, {
-      ttl: ENTRY_TTL_SECONDS,
+      ttl: ttlSeconds,
       tags: ["rvol-scanner"],
       name: key.split(":")[0],
     });
+    return true;
   } catch (error) {
-    console.error("rvol_shared_cache_write_failed", error instanceof Error ? error.message : error);
+    console.error("rvol_shared_cache_write_failed", key.split(":")[0], error instanceof Error ? error.message : error);
+    return false;
   }
 }
 

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
-import { clientIpFromHeaders } from "@/lib/members/join";
+import { clientIpFromHeaders } from "@/lib/clientIp";
 import { SECOND_PAYCHECK_WEBINAR } from "@/lib/webinar/secondPaycheck";
 import {
   defaultWatchIpRateLimiter,

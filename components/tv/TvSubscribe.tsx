@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import styles from "@/app/tv/tv.module.css";
+import { forgetTvConfirmToken } from "@/lib/tv/confirmToken";
 
 /** The id of the sign-up band; the header's Subscribe button links to it. */
 export const TV_SUBSCRIBE_ID = "tv-subscribe";
@@ -117,6 +118,16 @@ export function TvSubscribeNotice() {
     if (!kind) return;
     const text = NOTICES[kind];
     if (text) setNotice({ kind, text });
+    // The confirm page kept the token for reloads (lib/tv/confirmAddress.ts); it is used up now.
+    if (kind === "confirmed") {
+      let storage: Storage | null = null;
+      try {
+        storage = window.sessionStorage;
+      } catch {
+        // Storage is blocked.
+      }
+      forgetTvConfirmToken(storage);
+    }
     url.searchParams.delete("subscribe");
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
   }, []);

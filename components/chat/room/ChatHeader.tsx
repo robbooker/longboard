@@ -14,6 +14,7 @@ import { createPortal } from "react-dom";
 import ChatActivityBell from "../ChatActivityBell";
 import ChatFavorite from "../ChatFavorite";
 import ChatHeaderMenu from "../ChatHeaderMenu";
+import { setSidebarArranging } from "../SidebarFold";
 import ChatIcon from "../ChatIcon";
 import ChatPins from "../ChatPins";
 import ChatOnlyPopoutButton from "../popout/ChatOnlyPopoutButton";
@@ -27,6 +28,7 @@ import { ChatPushPromptButton } from "../ChatPushPrompt";
 import { usePushPrompt } from "../usePushPrompt";
 import RoomNotifyChoice from "../RoomNotifyChoice";
 import SkipLatestButton from "../SkipLatestButton";
+import StockClubJournalLink from "../StockClubJournalLink";
 import StageWatchLive from "../StageWatchLive";
 import SocialCommunityIcon from "../SocialCommunityIcon";
 import UnreadDmsButton from "../UnreadDmsButton";
@@ -37,7 +39,8 @@ import type { ActionState, IdentityStatus } from "./types";
 type Setter<T> = Dispatch<SetStateAction<T>>;
 
 /** Below this width the room navigation (and the DM list in it) is hidden until opened. */
-const COMPACT_LAYOUT = "(max-width: 1099px)";
+/** Windows too narrow for the sidebar: the room list (and the DM list) is in the navigation. */
+export const COMPACT_LAYOUT = "(max-width: 1099px)";
 
 export type ChatHeaderProps = {
   inlineDm: boolean;
@@ -116,6 +119,8 @@ export type ChatHeaderProps = {
   /** Admin-only in-app helper toggle rendered alongside the header buttons (absent for members and pop-outs). */
   helpOpen?: boolean;
   onToggleHelp?: (trigger: HTMLButtonElement) => void;
+  /** The Journal link at the top of the Booker Stock Club room: true only when this viewer's rooms include it. */
+  clubJournal?: boolean;
 };
 
 /** The room (or inline DM) header: brand, presence, Latest, Search, the bell and the ••• menu. */
@@ -184,6 +189,7 @@ function ChatHeader({
   webinarCalendarHref,
   helpOpen = false,
   onToggleHelp,
+  clubJournal = false,
 }: ChatHeaderProps) {
   const roomTitle =
     announcement || gainers
@@ -214,6 +220,8 @@ function ChatHeader({
               ? "AI Insights"
             : room === "admins"
               ? "Admins"
+            : room === "mgmt"
+              ? "Mgmt chat"
               : "Rob Booker Chat";
   const presence = roomPaused
     ? "Paused"
@@ -540,6 +548,25 @@ function ChatHeader({
               Themes and colours
             </span>
           </button>
+          {/* #663: each person's own order for the sections of the left column. */}
+          <button
+            type="button"
+            className={styles.menuItem}
+            data-menu-arrange-sidebar
+            onClick={() => {
+              close();
+              // The list has to be on screen: a phone goes back to it, the compact layout opens it.
+              if (phone) {
+                if (!mobileNavOpen) phoneBack();
+              } else if (window.matchMedia(COMPACT_LAYOUT).matches) setMobileNavOpen(true);
+              setSidebarArranging(true);
+            }}
+          >
+            <span className={styles.menuIconLabel}>
+              <ChatIcon name="edit" />
+              Arrange sidebar
+            </span>
+          </button>
           {/* #492/#493: two chats side by side, offered only where two fit (from 600px, so an open folding phone too). */}
           <Link className={`${styles.menuItem} ${styles.menuDualOnly}`} href="/chat/dual">
             <span className={styles.menuIconLabel}>
@@ -699,6 +726,8 @@ function ChatHeader({
         {/* #415: Trader Radio under the Gainers header; elsewhere, a marker while it plays. */}
         <ChatRadio room={gainers && !inlineDm && !page} shape="bar" />
         {/* #578: direct link to the Short Selling News reports page (this room only). */}
+        {/* The Booker Stock Club journal (this room only, for whoever has the room). */}
+        {clubJournal && room === "club" && !inlineDm && !page && !searchOpen && <StockClubJournalLink shape="bar" />}
         {room === "short-selling-news" && !inlineDm && !page && !searchOpen && (
           <div
             style={{
@@ -855,6 +884,8 @@ function ChatHeader({
                           ? "AI Insights room"
                         : room === "admins"
                           ? "Admins room"
+                        : room === "mgmt"
+                          ? "Mgmt chat room"
                           : "Rob Booker Chat"
                 }
                 title={
@@ -894,12 +925,14 @@ function ChatHeader({
                           ? "AI Insights room"
                         : room === "admins"
                           ? "Admins room"
+                        : room === "mgmt"
+                          ? "Mgmt chat room"
                           : "Rob Booker Chat"
                 }
               >
-                {gainers ? "G" : shortScoutRoom ? "SS" : room === "developers" ? "D" : room === "lb-review" ? "R" : room === "runner-watch" ? "W" : room === "club" || room === "club-recordings" ? "BSC" : room === "webinars" ? "WEB" : room === "public-webinar" ? "PUB" : room === "rockwell" || room === "rockwell-announcements" ? "RW" : room === "ic-chat" || room === "ic-webinar" || room === "ic-announcements" || room === "short-selling-news" ? "IC" : room === "options-alerts" ? "OG" : room === "ai-insights" ? "AI" : room === "admins" ? "A" : "LB"}
+                {gainers ? "G" : shortScoutRoom ? "SS" : room === "developers" ? "D" : room === "lb-review" ? "R" : room === "runner-watch" ? "W" : room === "club" || room === "club-recordings" ? "BSC" : room === "webinars" ? "WEB" : room === "public-webinar" ? "PUB" : room === "rockwell" || room === "rockwell-announcements" ? "RW" : room === "ic-chat" || room === "ic-webinar" || room === "ic-announcements" || room === "short-selling-news" ? "IC" : room === "options-alerts" ? "OG" : room === "ai-insights" ? "AI" : room === "admins" ? "A" : room === "mgmt" ? "L" : "LB"}
                 <span aria-hidden="true">
-                  {gainers ? "↗" : shortScoutRoom ? "↘" : room === "developers" ? "💻" : room === "lb-review" ? "📈" : room === "runner-watch" ? "🔎" : room === "club" || room === "club-recordings" ? "★" : room === "webinars" || room === "public-webinar" ? "🎥" : room === "rockwell" || room === "rockwell-announcements" ? "🎥" : room === "ic-webinar" || room === "ic-announcements" ? "🎥" : room === "short-selling-news" ? "📰" : room === "options-alerts" ? "📣" : room === "ic-chat" ? "↘" : room === "ai-insights" ? "✦" : room === "admins" ? "🔒" : "🌴"}
+                  {gainers ? "↗" : shortScoutRoom ? "↘" : room === "developers" ? "💻" : room === "lb-review" ? "📈" : room === "runner-watch" ? "🔎" : room === "club" || room === "club-recordings" ? "★" : room === "webinars" || room === "public-webinar" ? "🎥" : room === "rockwell" || room === "rockwell-announcements" ? "🎥" : room === "ic-webinar" || room === "ic-announcements" ? "🎥" : room === "short-selling-news" ? "📰" : room === "options-alerts" ? "📣" : room === "ic-chat" ? "↘" : room === "ai-insights" ? "✦" : room === "admins" || room === "mgmt" ? "🔒" : "🌴"}
                 </span>
               </span>
             )}
@@ -961,6 +994,8 @@ function ChatHeader({
             All reports
           </Link>
         )}
+        {/* The Booker Stock Club journal (this room only, for whoever has the room). */}
+        {clubJournal && room === "club" && !inlineDm && pageTitle === null && <StockClubJournalLink shape="header" />}
         {/* #542 / #573: admins only: pop out chat only or (in stage rooms) the two-column host panel.
             Shown where the header has room for it (a wide window); see ChatOnlyPopoutButton.module.css. */}
         {chatOnly && !inlineDm && pageTitle === null && (

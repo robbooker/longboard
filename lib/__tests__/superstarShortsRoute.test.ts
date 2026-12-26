@@ -5,9 +5,9 @@ import type { ChatAuthResult } from "@/lib/chatAuth";
 import { CHAT_APPS, chatAppsIn, isChatAppId } from "@/lib/chatApps";
 import { chatAppsFor } from "@/lib/chatApps.server";
 import { canUseCrossword } from "@/lib/crosswordAccess";
+import { canAccessSuperstarShorts } from "@/lib/superstarShortsAccess";
 import {
   SUPERSTAR_CACHE_TTL_MS,
-  canAccessSuperstarShorts,
   handleSuperstarGet,
   loadSuperstarShortsCached,
   readClubPicksForDayOrLatest,
@@ -237,6 +237,23 @@ describe("Superstar Shorts route gate (handleSuperstarGet)", () => {
       expect(await res.json()).toEqual(sampleResponse);
     }
     expect(load).toHaveBeenCalledTimes(4);
+  });
+
+  it("tells where an alert sits in the Stock Club room only to accounts that can open that room", async () => {
+    const withMessage: SuperstarResponse = {
+      ...sampleResponse,
+      cards: sampleResponse.cards.map((card, index) => ({ ...card, messageId: `msg-${index}` })),
+    };
+    expect(withMessage.cards.length).toBeGreaterThan(0);
+    const load = vi.fn(async () => withMessage);
+    // A member with the Stock Club room gets the message ids (the pop-up opens the alert there).
+    const club = await handleSuperstarGet(req(), { requireUser: async () => memberAuth, load });
+    expect(await club.json()).toEqual(withMessage);
+    // A member without it (Reader only) gets the same cards with no message id.
+    const noClub = await handleSuperstarGet(req(), { requireUser: async () => readerOnlyAuth, load });
+    const body = await noClub.json();
+    expect(body).toEqual(sampleResponse);
+    expect(JSON.stringify(body)).not.toContain("messageId");
   });
 
   it("serves 200 with private no-store cache headers to a signed-in admin browser", async () => {

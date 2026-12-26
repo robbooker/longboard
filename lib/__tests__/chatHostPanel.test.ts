@@ -88,9 +88,13 @@ describe("#573: who gets the host panel (server decision + window opener)", () =
   const member: ChatOnlyViewer = { state: "signed-in", admin: false, rooms: memberRooms };
 
   it("shows the host panel only to chat admins for allowed stage rooms", () => {
+    // The private Mgmt chat room is a stage room an admin does not have without its "mgmt-team" grant.
     for (const room of STAGE_ROOMS) {
-      expect(hostPanelDecision(room, admin)).toEqual({ show: room });
+      expect(hostPanelDecision(room, admin)).toEqual(room === "mgmt" ? { redirect: "/chat" } : { show: room });
     }
+    const team: ChatOnlyViewer = { state: "signed-in", admin: true, rooms: allowedChatRooms({ longboard: true, boardroom: true, shortscout: false, admin: true, member: ["mgmt-team"] }) };
+    expect(hostPanelDecision("mgmt", team)).toEqual({ show: "mgmt" });
+    expect(hostPanelDecision("mgmt", member)).toEqual({ redirect: "/chat?popout=1&room=mgmt" });
     // Non-stage room an admin can open falls back to chat-only popout.
     expect(hostPanelDecision("gainers", admin)).toEqual({ redirect: "/chat/popout?room=gainers" });
     // Admin without access to a room goes to /chat.

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { plainErrorOnly } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest) {
     .limit(200);
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json(plainErrorOnly("practice/attempts", "read_failed", error), { status: 500 });
   }
 
   return NextResponse.json({ attempts: data ?? [] }, { headers: { "cache-control": "no-store" } });
@@ -79,7 +80,7 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json(plainErrorOnly("practice/attempts", "save_failed", error), { status: 500 });
   }
 
   return NextResponse.json({ attempt: data }, { status: 201 });

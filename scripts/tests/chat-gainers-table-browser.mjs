@@ -1,7 +1,7 @@
 // #371 Gainers Table on a computer and a phone, against the fixture on this test's own ports
 // (localhost:3371, database 127.0.0.1:54371). Synthetic alerts and facts only.
 //  - the row sits directly under Gainers and opens a table, not messages;
-//  - one row per stock that alerted today with 150K+ shares (no after-hours, not yesterday),
+//  - one row per stock that alerted today (#661: whatever its volume; not yesterday),
 //    newest alert first; seeded countries show at once, missing facts show "looking up…";
 //  - facts saved through the lookup route fill in without a reload, and a new alert appears on top;
 //  - the minutes count up on their own;
@@ -29,7 +29,7 @@
 //    computer and a phone; a stock that alerts again moves back to the top with its minutes from that
 //    alert; Borrow at TZ shows ".0725" and "1.50"; IB avail is gone; Updated shows when the row's facts
 //    or borrow were last checked (or the alert's time before that), in the viewer's own time zone.
-//    After-hours alerts count (the same 150K rule: LATE's 140K after-hours alert stays out); GONE
+//    After-hours alerts count; GONE
 //    alerts again after hours and is tagged "AH" ("After-hours alert") on a computer and a phone.
 //  - #429: tighter columns: "IB overnight fee" is headed "ON fee" and "Updated" is headed "Time" (in a
 //    phone's details too); a country longer than "China" shows a short form ("British Virgin Islands"
@@ -91,19 +91,19 @@ let source=1;
 const ago=s=>new Date(Date.now()-s*1000).toISOString();
 // #412: each stock's latest alert time, to check Updated against.
 const alertAt={};
-const alert=(sym,secondsAgo,vol,extra='')=>(alertAt[sym]=ago(secondsAgo),sql(`select public.ingest_chat_gainers_alert('-100',$1,$2::timestamptz,$3)`,[source++,ago(secondsAgo),`🚨 ${sym} (+${(40+source).toFixed(1)}%)\nPrice: $2.50\nVolume: ${vol.toLocaleString('en-US')}\nMarket Cap: 12.5M${extra}`]));
+// One reading of the clock for both: the time kept in alertAt is the time stored. Two readings could
+// fall a millisecond apart, and "Updated is the alert time" then failed by that millisecond.
+const alert=(sym,secondsAgo,vol,extra='')=>{const at=alertAt[sym]=ago(secondsAgo);return sql(`select public.ingest_chat_gainers_alert('-100',$1,$2::timestamptz,$3)`,[source++,at,`🚨 ${sym} (+${(40+source).toFixed(1)}%)\nPrice: $2.50\nVolume: ${vol.toLocaleString('en-US')}\nMarket Cap: 12.5M${extra}`]);};
 // Today's alerts must be today in New York. #525: run-browser-tests.mjs pins this test to 9:00 AM there (clock in browser-manifest.mjs), so this only ever stops a run by hand.
 const etMinutes=(()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'numeric',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return Number(p.hour)*60+Number(p.minute);})();
 assert(etMinutes>=15,'run by hand, without run-browser-tests.mjs and its 9:00 AM New York clock: at least 15 minutes after midnight in New York');
 
 // Today: AEHL (seeded country China) 52 seconds ago so its minutes tick from 0 to 1 while we watch;
-// NEWT 5 minutes ago; GONE 12 minutes ago; SMAL never reaches 150K; LATE is after hours under 150K;
-// OLDY alerted yesterday.
+// NEWT 5 minutes ago; GONE 12 minutes ago with one small alert (#661: under the old 150,000-share
+// rule it would have been left out; now every stock that alerts is listed); OLDY alerted yesterday.
 await alert('AEHL',600,300000);await alert('AEHL',52,90000);
 await alert('NEWT',300,450000);
-await alert('GONE',720,200000);
-await alert('SMAL',200,149000);
-await alert('LATE',100,140000,'\n🕔 After-Hours');
+await alert('GONE',720,90000);
 await alert('OLDY',36*3600,900000);
 
 const facts=(body,token=TOKEN)=>fetch(`${base}/api/chat/gainers/facts`,{method:body?'POST':'GET',headers:{authorization:`Bearer ${token}`,...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
@@ -111,7 +111,7 @@ const save=async body=>{const r=await facts({notFound:false,country:null,cashUsd
 assert.equal((await facts(null,'x'.repeat(60))).status,401,'wrong token');
 assert.equal((await facts({ticker:'NEWT'},'x'.repeat(60))).status,401,'wrong token can\'t save');
 const needs=await (await facts()).json();
-assert.deepEqual(needs.needs.map(n=>n.ticker),['AEHL','NEWT','GONE'],'the lookup is asked for today\'s 150K stocks, newest first');
+assert.deepEqual(needs.needs.map(n=>n.ticker),['AEHL','NEWT','GONE'],'#661: the lookup is asked for every stock that alerted today (GONE\'s one small alert too), newest first');
 assert.deepEqual(needs.needs[0].fields,['cash','instOwn'],'a seeded country is not looked up again');
 // #466: a lookup that reads the float asks with ?float=1; an older one is never sent round for it.
 {const r=await fetch(`${base}/api/chat/gainers/facts?float=1`,{headers:{authorization:`Bearer ${TOKEN}`}});assert.equal(r.status,200);
@@ -191,7 +191,7 @@ try{
   assert.equal(await page.$('[data-gainers-table] textarea'),null,'a table, not a chat');
   assert.equal(await page.$eval('a[data-chat-gainers-table]',a=>a.getAttribute('aria-current')),'page');
   let table=await rows(page);
-  assert.deepEqual(table.map(r=>r[0]),['AEHL','NEWT','GONE'],'150K stocks today, newest alert first');
+  assert.deepEqual(table.map(r=>r[0]),['AEHL','NEWT','GONE'],'#661: every stock that alerted today (GONE with one small alert too), newest alert first');
   // #412: Updated: the latest of the facts lookup and the borrow check, or the alert before either.
   const updated=()=>page.$$eval('[data-gainers-row] [data-updated]',tds=>Object.fromEntries(tds.map(td=>[td.closest('tr').dataset.gainersRow,{at:td.dataset.updated,text:td.textContent,title:td.title}])));
   {const u=await updated();
@@ -201,10 +201,10 @@ try{
    assert(Date.parse(u.NEWT.at)>Date.parse(alertAt.NEWT),'NEWT was checked after its alert');}
   assert.deepEqual(table[1],['NEWT','$0.4512','-12.3%','850K','.0725','$850M','1.2B',CASH,'12.5%','5',table[1][10]],'under $1: four decimals; #412 borrow without $ or leading zero; a failed re-check keeps the offer; #466 Float after Mkt Cap, Min and Time last');
   assert.deepEqual(table[0].slice(1,6),['$2.50','+52.3%','1.2M','ETB','$12.4M'],'pre-market volume counts (min.av while day.v is 0); #442 market cap: $2.50 × 4.96M shares');
-  assert.deepEqual(table[0].slice(6,9),['—','looking up…','looking up…'],'the rest is being looked up; #466 no float yet: a dash');
+  assert.deepEqual(table[0].slice(6,9),['—','…','…'],'the rest is being looked up; #466 no float yet: a dash');
   assert.deepEqual(await blocks(page),[['AEHL','CN','China',true],['NEWT','US','United States',false],['GONE','…','Looking up the country',false]],'#451: seeded China is a red CN block; #452: U.S. a grey US block; GONE is still being looked up');
   assert.deepEqual(table[2].slice(1,6),['—','—','—','checking…','—'],'not in the snapshot, not checked at TradeZero yet, no market cap without a price or shares');
-  assert.deepEqual(table[2].slice(6,9),['—','looking up…','looking up…']);
+  assert.deepEqual(table[2].slice(6,9),['—','…','…']);
   // #376: the IB cells say when IB wrote the file, New York time.
   // #442: the IB fee is no longer a column; Market Cap is in its place.
   assert.equal(await page.$('[data-ib-fee]'),null,'no ON fee column');
@@ -266,7 +266,7 @@ try{
    assert.equal(await page.$('[data-cfp-words]'),null,'clicking again hides them');
    // Only the Gainers Table's own wording changed: the other cells are as before.
    assert.equal(await page.$$eval('[data-gainers-table] [data-cfp]',e=>e.length),1,'only the cash flow positive row has CFP');}
-  assert.deepEqual(table[0].slice(1),['$10.00','+100.0%','12.3M','checking…','$1.2B','—','looking up…','looking up…','0',clock(alertAt.FRSH,'America/Chicago')],'a new alert gets its price at once; Updated is its alert time');
+  assert.deepEqual(table[0].slice(1),['$10.00','+100.0%','12.3M','checking…','$1.2B','—','…','…','0',clock(alertAt.FRSH,'America/Chicago')],'a new alert gets its price at once; Updated is its alert time');
   await save({ticker:'FRSH',notFound:true});
   await borrow({ticker:'FRSH',status:'offered',pricePerShare:1.5,locateType:'Locate'});
   // #376: not in IB's file: none to lend.

@@ -3,8 +3,8 @@
    scope, so the tokens inside it are that look's colours, not the ones on screen. */
 .look { display: grid; gap: .7rem; min-width: 0; }
 .themes, .palettes { display: grid; gap: .5rem; min-width: 0; }
-/* Five themes (#464): one row on a computer, three then two on a phone. */
-.themes { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+/* Six themes: two rows of three, on a computer and on a phone (six across broke the monospace themes' names mid-word). */
+.themes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 30rem) { .themes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 /* The combinations: three across on a 320px phone, five on a computer. */
 .palettes { grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr)); }
@@ -21,3 +21,6 @@
 .name { min-width: 0; overflow-wrap: anywhere; font-size: .8125rem; line-height: 1.25; }
 .choice[aria-pressed="true"] .name { font-weight: 700; }
 .choice[aria-pressed="true"] .name::before { content: "✓ "; }
+/* Paper Mono's preview is drawn in the device's own monospace: its web font is downloaded only once
+   the theme is picked, not for everyone who opens this section. */
+.look .swatch[data-theme="paper-mono"] { --chat-font-ui: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace; }

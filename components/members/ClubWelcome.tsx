@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import type { MembershipItem } from "@/lib/members/welcome";
+import MembershipItems from "./MembershipItems";
 import styles from "./JoinClub.module.css";
 
 type State = "ready" | "name" | "used" | "expired" | "invalid" | "unavailable" | "sent" | "longboard" | "no_access";
@@ -18,12 +20,21 @@ export default function ClubWelcome({
   initialState,
   fontClass,
   items,
+  innerCircle = null,
+  upgradeHref = null,
+  next = null,
 }: {
   token: string | null;
   initialState: State;
   fontClass: string;
-  /** What the membership opens (clubMembershipItems, worked out on the server). */
-  items: readonly string[];
+  /** Rob's club items (clubItems, worked out on the server). */
+  items: readonly MembershipItem[];
+  /** The Inner Circle items, for a known Inner Circle member (membershipExtras). */
+  innerCircle?: readonly MembershipItem[] | null;
+  /** The upgrade page, for a known club-only member (membershipExtras). */
+  upgradeHref?: string | null;
+  /** An allow-listed page to open after signing in instead of the club room (parseWelcomeNext, checked on the server). */
+  next?: string | null;
 }) {
   const [state, setState] = useState<State>(initialState);
   const [name, setName] = useState("");
@@ -41,7 +52,7 @@ export default function ClubWelcome({
       });
       const body = await response.json().catch(() => ({}));
       if (response.ok) {
-        if (!body.needsName) return window.location.assign(body.next ?? CLUB);
+        if (!body.needsName) return window.location.assign(next ?? body.next ?? CLUB);
         setName(typeof body.name === "string" ? body.name : "");
         return setState("name");
       }
@@ -65,7 +76,7 @@ export default function ClubWelcome({
       const response = await fetch("/api/members/join/welcome/resend", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ t: token }),
+        body: JSON.stringify({ t: token, ...(next ? { next } : {}) }),
       });
       const body = await response.json().catch(() => ({}));
       if (response.ok) return setState("sent");
@@ -90,7 +101,7 @@ export default function ClubWelcome({
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) return setError(typeof body.error === "string" ? body.error : "Something went wrong. Please try again.");
-      window.location.assign(CLUB);
+      window.location.assign(next ?? CLUB);
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
@@ -117,11 +128,7 @@ export default function ClubWelcome({
           <p className={styles.eyebrow}>WELCOME TO THE CLUB</p>
           <h1>Welcome to the Booker Stock Club.</h1>
           <p className={styles.lead}>Your membership comes with:</p>
-          <ul className={styles.leadList}>
-            {items.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
+          <MembershipItems items={items} innerCircle={innerCircle} upgradeHref={upgradeHref} />
           <p className={styles.lead}>One tap and you&rsquo;re in. No password needed.</p>
         </section>
         <section className={styles.card} aria-live="polite">
@@ -181,7 +188,7 @@ export default function ClubWelcome({
             <div>
               <h2>You already have a Rob Booker Chat account.</h2>
               <p className={styles.muted}>Sign in with your Rob Booker account using this email; your club membership is already on your account.</p>
-              <a className={styles.button} href={LONGBOARD}>Sign in with your Rob Booker account</a>
+              <a className={styles.button} href={next ? `/login?next=${encodeURIComponent(next)}` : LONGBOARD}>Sign in with your Rob Booker account</a>
             </div>
           )}
           {state === "no_access" && (

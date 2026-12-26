@@ -2,7 +2,7 @@
 // answer step after the response, the cron's secret and New York hour, and the admin dry run.
 const later = vi.hoisted(() => vi.fn());
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), after: later }));
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const mocks = vi.hoisted(() => ({
@@ -11,8 +11,11 @@ const mocks = vi.hoisted(() => ({
   answer: vi.fn(),
   run: vi.fn(),
   admin: vi.fn(),
+  readRun: vi.fn(),
+  recordRun: vi.fn(),
   db: {},
 }));
+vi.mock("@/lib/opsCronRuns", () => ({ readCronRun: mocks.readRun, recordCronRun: mocks.recordRun }));
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: mocks.auth }));
 vi.mock("@supabase/supabase-js", () => ({ createClient: () => ({ rpc: mocks.rpc, from: vi.fn() }) }));
 vi.mock("@/lib/chatAdmin", () => ({
@@ -121,6 +124,77 @@ describe("the cron", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("the cron's one retry, an hour later", () => {
+  const cron = () => new NextRequest("https://longboard.test/api/cron/ai-insights", { headers: { authorization: "Bearer synthetic-cron" } });
+  const at = async (iso: string) => {
+    vi.setSystemTime(new Date(iso));
+    const response = await cronGet(cron());
+    return { status: response.status, body: await response.json() };
+  };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    mocks.run.mockReset();
+    mocks.readRun.mockReset();
+    mocks.recordRun.mockReset();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("records each real run, ok or failed, and never a skipped hour", async () => {
+    mocks.run.mockResolvedValue({ status: "posted", day: "2026-11-20" });
+    expect((await at("2026-11-21T01:30:00Z")).status).toBe(200);
+    expect(mocks.recordRun).toHaveBeenLastCalledWith(mocks.db, "ai-insights", true);
+    mocks.run.mockResolvedValue({ status: "skipped", day: "2026-11-20", reason: "too_little_chat", messageCount: 3 });
+    await at("2026-11-21T01:30:00Z");
+    expect(mocks.recordRun).toHaveBeenLastCalledWith(mocks.db, "ai-insights", true);
+    mocks.run.mockResolvedValue({ status: "failed", day: "2026-11-20", reason: "unverified_prices" });
+    expect((await at("2026-11-21T01:30:00Z")).status).toBe(502);
+    expect(mocks.recordRun).toHaveBeenLastCalledWith(mocks.db, "ai-insights", false);
+    mocks.run.mockRejectedValue(new Error("model timeout"));
+    expect((await at("2026-11-21T01:30:00Z")).status).toBe(500);
+    expect(mocks.recordRun).toHaveBeenLastCalledWith(mocks.db, "ai-insights", false);
+    expect(mocks.recordRun).toHaveBeenCalledTimes(4);
+    // The first run never looks for a retry record.
+    expect(mocks.readRun).not.toHaveBeenCalled();
+    mocks.recordRun.mockClear();
+    expect((await at("2026-11-21T00:30:00Z")).body).toMatchObject({ status: "skipped", reason: "not_insights_hour" }); // 7:30 PM
+    expect((await at("2026-11-21T03:30:00Z")).body).toMatchObject({ status: "skipped", reason: "not_insights_hour" }); // 10:30 PM
+    expect(mocks.recordRun).not.toHaveBeenCalled();
+  });
+
+  it("tries again at 9:30 PM New York when the 8:30 PM run failed, for the same day", async () => {
+    mocks.readRun.mockResolvedValue({ job: "ai-insights", last_run_at: "2026-11-21T01:30:40Z", last_status: "failed", last_ok_at: "2026-11-20T01:30:30Z" });
+    mocks.run.mockResolvedValue({ status: "posted", day: "2026-11-20" });
+    expect(await at("2026-11-21T02:30:00Z")).toMatchObject({ status: 200, body: { status: "posted" } }); // winter
+    expect(mocks.run).toHaveBeenCalledWith(expect.objectContaining({ day: "2026-11-20", dryRun: false }));
+    expect(mocks.recordRun).toHaveBeenLastCalledWith(mocks.db, "ai-insights", true);
+    mocks.run.mockClear();
+    mocks.readRun.mockResolvedValue({ job: "ai-insights", last_run_at: "2026-07-02T00:30:40Z", last_status: "failed", last_ok_at: null });
+    expect((await at("2026-07-02T01:30:00Z")).status).toBe(200); // summer
+    expect(mocks.run).toHaveBeenCalledWith(expect.objectContaining({ day: "2026-07-01" }));
+  });
+
+  it("tries again when the 8:30 PM run left no record tonight (it never ran, or was cut off)", async () => {
+    mocks.readRun.mockResolvedValue({ job: "ai-insights", last_run_at: "2026-11-20T01:30:40Z", last_status: "ok", last_ok_at: "2026-11-20T01:30:40Z" });
+    mocks.run.mockResolvedValue({ status: "posted", day: "2026-11-20" });
+    expect((await at("2026-11-21T02:30:00Z")).status).toBe(200);
+    expect(mocks.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing in the retry hour when the 8:30 PM run went fine, when there is no record, or on a day off", async () => {
+    mocks.readRun.mockResolvedValue({ job: "ai-insights", last_run_at: "2026-11-21T01:30:40Z", last_status: "ok", last_ok_at: "2026-11-21T01:30:40Z" });
+    expect(await at("2026-11-21T02:30:00Z")).toMatchObject({ status: 200, body: { status: "skipped", reason: "no_retry_needed", day: "2026-11-20" } });
+    mocks.readRun.mockResolvedValue(null); // before the record table exists, or unreadable: as before
+    expect((await at("2026-11-21T02:30:00Z")).body).toMatchObject({ status: "skipped", reason: "no_retry_needed" });
+    mocks.readRun.mockResolvedValue({ job: "ai-insights", last_run_at: "2026-11-26T01:30:40Z", last_status: "failed", last_ok_at: null });
+    expect((await at("2026-11-27T02:30:00Z")).body).toMatchObject({ status: "skipped", reason: "not_insights_hour" }); // Thanksgiving, 9:30 PM
+    expect((await at("2026-11-22T02:30:00Z")).body).toMatchObject({ status: "skipped" }); // Saturday, 9:30 PM
+    expect(mocks.run).not.toHaveBeenCalled();
+    expect(mocks.recordRun).not.toHaveBeenCalled();
   });
 });
 

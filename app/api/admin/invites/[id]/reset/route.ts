@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "@/lib/auth";
 import { createInviteLink } from "@/lib/invites";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -46,7 +47,7 @@ export async function POST(
     if (updateErr.code === "23505") {
       return NextResponse.json({ error: "active_invite_exists" }, { status: 409 });
     }
-    return NextResponse.json({ error: "reset_failed", message: updateErr.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("admin/invites/[id]/reset", "reset_failed", updateErr), { status: 500 });
   }
 
   if (!invite) {

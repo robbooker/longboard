@@ -19,7 +19,11 @@ The chat is at chat.robbooker.com/chat. It has rooms (shared with other members)
 ### On a computer
 The list of rooms and DMs is the sidebar on the left. From top to bottom it shows any conversations you have pinned, What's New?, the FAQ, Rooms, Announcements, Recordings, Pages, a Search button, and Direct messages. You only see the rooms your membership includes.
 
-Headings such as Rooms and Direct messages can be folded so only the heading shows. Folding is remembered on that device.
+Headings such as LB Boardroom, Pages and Direct messages can be folded so only the heading shows. Unless you have already opened or folded them yourself, they start folded, except the one holding the room you are in; a folded heading still shows its unread count. Click a heading to open or fold it. What you open or fold is remembered on that device.
+
+The room, page, app or DM you are on is highlighted in the sidebar.
+
+To put the sidebar in your own order (for example Direct messages at the top), choose Arrange sidebar at the bottom of the sidebar or in the ••• menu, then use the up and down arrows beside each section. "Back to the standard order" undoes it. The order is yours alone and is remembered on that device.
 
 At the top of an open room or DM are Latest (jump to the newest messages), Search chat, an info button (i), the notification bell and the ••• menu.
 

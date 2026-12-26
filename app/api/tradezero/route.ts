@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
 
   try {
     // TZ's positions endpoint returns { positions: [...] } — unwrap so
-    // downstream clients (PortfolioPanel, /tradezero page) get a bare array.
+    // PortfolioPanel gets a bare array.
     const [account, posResp] = await Promise.all([
       tzProxyFetch<Record<string, unknown>>(`/account/${creds.accountId}`, creds),
       tzProxyFetch<{ positions?: unknown[] } | unknown[]>(`/accounts/${creds.accountId}/positions`, creds),

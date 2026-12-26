@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { JOIN_DOORS, doorLandingPath, doorLongboardLoginHref, type JoinDoorKey } from "@/lib/members/doors";
+import { CODE_DIGITS, JOIN_DOORS, OLD_CODE_DIGITS, doorLandingPath, doorLongboardLoginHref, parseJoinNext, type JoinDoorKey } from "@/lib/members/doors";
+import type { MembershipItem } from "@/lib/members/welcome";
+import MembershipItems from "./MembershipItems";
 import styles from "./JoinClub.module.css";
 
-type Step = "confirming" | "onetap" | "email" | "code" | "name" | "longboard" | "slow" | "inactive";
+type Step = "confirming" | "onetap" | "email" | "code" | "name" | "longboard" | "slow" | "limited" | "inactive";
 
 const POLL_MS = 2500;
 const POLL_FOR_MS = 90_000;
@@ -16,8 +18,14 @@ const MESSAGES: Record<string, string> = {
   email_unavailable: "We couldn't send the email just now. Please try again in a minute.",
   wrong_code: "That code isn't right. Check the latest email and try again.",
   code_expired: "That code has expired. Send yourself a new one.",
+  code_length: "Codes are eight digits. Enter all eight, or send yourself a new one.",
   too_many_attempts: "Too many tries with that code. Send yourself a new one.",
+  too_many_tries: "That's a lot of tries. Please wait a while and try again.",
 };
+
+// An older six-digit code can still be sent in, so its owner is told codes are eight digits now.
+// No maxLength: a pasted code with spaces or a dash is cut to its digits, not cut short.
+const CODE_PATTERN = `\\d{${OLD_CODE_DIGITS}}|\\d{${CODE_DIGITS}}`;
 
 /** #384/#545: email-code sign-in (confirm purchase for club, email a code, pick a chat name). */
 export default function JoinClub({
@@ -27,18 +35,29 @@ export default function JoinClub({
   initialEmail,
   fontClass,
   leadItems,
+  innerCircle = null,
+  upgradeHref = null,
+  next = null,
 }: {
   door?: JoinDoorKey;
+  /** The club door only: an allow-listed page to return to after sign-in (parseJoinNext), e.g. the upgrade page. */
+  next?: string | null;
   stage?: boolean;
   sessionId: string | null;
   initialEmail: string | null;
   fontClass: string;
-  /** A list shown under the lead (the club door: clubMembershipItems, worked out on the server). */
-  leadItems?: readonly string[];
+  /** A list shown under the lead (the club door: clubItems, worked out on the server). */
+  leadItems?: readonly MembershipItem[];
+  /** The Inner Circle items, for a known Inner Circle member (membershipExtras). */
+  innerCircle?: readonly MembershipItem[] | null;
+  /** The upgrade page, for a known club-only member (membershipExtras). */
+  upgradeHref?: string | null;
 }) {
   const config = JOIN_DOORS[door];
-  const landingPath = doorLandingPath(door, stage);
-  const longboardHref = doorLongboardLoginHref(door, stage);
+  // Liz, 12-18: a visitor sent here by the upgrade page goes back to it once signed in.
+  const returnTo = door === "club" ? parseJoinNext(next) : null;
+  const landingPath = returnTo ?? doorLandingPath(door, stage);
+  const longboardHref = returnTo ? `/login?next=${encodeURIComponent(returnTo)}` : doorLongboardLoginHref(door, stage);
   const message = useCallback(
     (error: unknown) => {
       if (error === "no_purchase") return config.notFoundMessage;
@@ -102,6 +121,8 @@ export default function JoinClub({
         const response = await fetch(`/api/members/join/status?${query()}`, { cache: "no-store" });
         const body = await response.json().catch(() => ({}));
         if (stopped) return;
+        // Too many checks from this connection: stop asking at once and say so. "Check again" starts over.
+        if (response.status === 429) return setStep("limited");
         if (body.status === "signed_in") return window.location.assign(nextRef.current);
         if (body.status === "longboard_account") return setStep("longboard");
         if (body.status === "inactive") return setStep("inactive");
@@ -160,7 +181,7 @@ export default function JoinClub({
         setName(typeof body.name === "string" ? body.name : "");
         return setStep("name");
       }
-      window.location.assign(body.next ?? landingPath);
+      window.location.assign(returnTo ?? body.next ?? landingPath);
     } catch {
       setError(message(null));
     } finally {
@@ -188,12 +209,12 @@ export default function JoinClub({
         if (body.error === "longboard_account") return setStep("longboard");
         return setError(message(body.error));
       }
-      if (typeof body.next === "string") nextRef.current = body.next;
+      if (typeof body.next === "string") nextRef.current = returnTo ?? body.next;
       if (body.needsName) {
         if (typeof body.name === "string" && body.name) setName(body.name);
         return setStep("name");
       }
-      window.location.assign(body.next ?? landingPath);
+      window.location.assign(returnTo ?? body.next ?? landingPath);
     } catch {
       setError(message(null));
     } finally {
@@ -233,13 +254,7 @@ export default function JoinClub({
           <p className={styles.eyebrow}>{config.eyebrow}</p>
           <h1>{config.heading}</h1>
           <p className={styles.lead}>{config.lead}</p>
-          {leadItems && leadItems.length > 0 && (
-            <ul className={styles.leadList}>
-              {leadItems.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          )}
+          {leadItems && leadItems.length > 0 && <MembershipItems items={leadItems} innerCircle={innerCircle} upgradeHref={upgradeHref} />}
           {config.leadAfter && <p className={styles.lead}>{config.leadAfter}</p>}
           <ol className={styles.steps} aria-label="Steps">
             {config.supportsCheckout ? (
@@ -263,6 +278,20 @@ export default function JoinClub({
               <span className={styles.spinner} aria-hidden="true" />
               <h2>We&rsquo;re confirming your purchase&hellip;</h2>
               <p className={styles.muted}>This usually takes a few seconds. Keep this page open.</p>
+            </div>
+          )}
+          {step === "limited" && (
+            <div>
+              <h2>Please wait a few minutes</h2>
+              <p className={styles.muted}>
+                We&rsquo;ve checked a lot of times from your connection, so we&rsquo;re taking a short break. Your payment is not affected. Wait a few minutes, then press Check again.
+              </p>
+              <button className={styles.button} type="button" onClick={() => setStep(pollEmail.current || sessionId ? "confirming" : "email")}>
+                Check again
+              </button>
+              <button className={styles.link} type="button" onClick={() => { pollEmail.current = null; setStep("email"); }}>
+                Use a different email
+              </button>
             </div>
           )}
           {step === "slow" && (
@@ -320,9 +349,9 @@ export default function JoinClub({
             <form onSubmit={(e) => { e.preventDefault(); void verify(); }}>
               <h2>Check your email</h2>
               <p className={styles.muted}>We sent a code to <strong>{sentTo}</strong>. It works for 10 minutes.</p>
-              <label className={styles.label} htmlFor="join-code">Six-digit code</label>
-              <input id="join-code" className={`${styles.input} ${styles.code}`} inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
-              <button className={styles.button} type="submit" disabled={busy || code.length !== 6}>
+              <label className={styles.label} htmlFor="join-code">Eight-digit code</label>
+              <input id="join-code" className={`${styles.input} ${styles.code}`} inputMode="numeric" autoComplete="one-time-code" pattern={CODE_PATTERN} required value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, CODE_DIGITS))} />
+              <button className={styles.button} type="submit" disabled={busy || (code.length !== CODE_DIGITS && code.length !== OLD_CODE_DIGITS)}>
                 {busy ? "Checking…" : config.codeButton}
               </button>
               <button className={styles.link} type="button" disabled={busy} onClick={() => sentTo && void sendCode(sentTo)}>

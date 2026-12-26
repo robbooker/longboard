@@ -70,20 +70,21 @@ export async function readInbox(req: NextRequest, auth: ChatAuthResult) {
       [Boolean(around), Boolean(after), Boolean(before), Boolean(ids)].filter(Boolean).length > 1
     )
       return json({ error: "invalid_cursor" }, 400);
-    if (around || after) {
-      if (conversation.status === "declined") return json({ error: "conversation_not_found" }, 404);
-      const other =
-        conversation.requester_id === member.id ? conversation.recipient_id : conversation.requester_id;
-      const blocks = await client
-        .from("longboard_chat_blocks")
-        .select("blocker_id")
-        .or(
-          `and(blocker_id.eq.${member.id},blocked_id.eq.${other}),and(blocker_id.eq.${other},blocked_id.eq.${member.id})`,
-        )
-        .limit(1);
-      if (blocks.error) return json({ error: "inbox_unavailable" }, 503);
-      if (blocks.data?.length) return json({ error: "conversation_not_found" }, 404);
-    }
+    // Every read of the conversation's messages (newest page, earlier, newer, by id, around a
+    // message) is refused when the request was declined or either member has blocked the other,
+    // the same answer /api/chat/opening gives. It used to cover only `around` and `after`.
+    if (conversation.status === "declined") return json({ error: "conversation_not_found" }, 404);
+    const other =
+      conversation.requester_id === member.id ? conversation.recipient_id : conversation.requester_id;
+    const blocks = await client
+      .from("longboard_chat_blocks")
+      .select("blocker_id")
+      .or(
+        `and(blocker_id.eq.${member.id},blocked_id.eq.${other}),and(blocker_id.eq.${other},blocked_id.eq.${member.id})`,
+      )
+      .limit(1);
+    if (blocks.error) return json({ error: "inbox_unavailable" }, 503);
+    if (blocks.data?.length) return json({ error: "conversation_not_found" }, 404);
     const fields =
       "id, seq, sender_id, client_id, body, created_at, edited_at, deleted_at, revision, attachment_ids";
     if (around) {

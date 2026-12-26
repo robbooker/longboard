@@ -106,7 +106,7 @@ try{
  // A waiting room row for `text` that says so and offers an enabled "Retry now".
  const roomWaiting=text=>page.waitForFunction(t=>{const el=[...document.querySelectorAll('article[data-send-queued]')].find(e=>e.textContent.includes(t));if(!el)return false;
   const btn=[...el.querySelectorAll('button')].find(b=>b.textContent?.trim()==='Retry now');
-  return (el.querySelector('[data-send-waiting] p')?.textContent??'').includes('Waiting for connection')&&btn?.tagName==='BUTTON'&&!btn.disabled;},{timeout:10000*scale},text);
+  return (el.querySelector('[data-send-waiting] p')?.textContent??'').includes('Waiting to send')&&btn?.tagName==='BUTTON'&&!btn.disabled;},{timeout:10000*scale},text);
  const roomDelivered=(text,timeout)=>page.waitForFunction(t=>!document.querySelector('article[data-send-queued], article[data-send-retrying], article[data-send-failed], article[data-pending]')&&document.body.textContent.includes(t),{timeout},text);
 
  // B2: the server answers 503 for as long as we say. The row waits with "Retry now", the timer
@@ -131,7 +131,7 @@ try{
  await page.reload();await ready();await page.waitForFunction(t=>document.body.textContent.includes(t),{},retryNowText);
  assert.equal((await roomOrder([retryNowText])).length,1,'stored once on the server after Retry now');
  assertRetried('room Retry now, after reload',3);
- console.log('PASS room: temporary failure shows Waiting for connection with Retry now and delivers once');
+ console.log('PASS room: temporary failure shows Waiting to send with Retry now and delivers once');
 
  // B3: one 503, then nobody touches anything: the timer delivers it within about 6 seconds.
  sends.length=0;failOnce=503;const autoText=`Auto retry ${stamp}`;
@@ -193,7 +193,7 @@ try{
  const typeDm=async text=>{await page.click('#dm-body');await page.type('#dm-body',text);await page.$eval('#dm-body',e=>e.form.requestSubmit());await page.waitForFunction(()=>document.querySelector('#dm-body').value==='');};
  const dmWaiting=text=>page.waitForFunction(t=>{const el=[...document.querySelectorAll('[data-client-id][data-send-state="waiting"]')].find(e=>e.textContent.includes(t));if(!el)return false;
   const btn=[...el.querySelectorAll('button')].find(b=>b.textContent?.trim()==='Retry now');
-  return el.textContent.includes('Waiting for connection')&&btn?.tagName==='BUTTON'&&!btn.disabled;},{timeout:10000*scale},text);
+  return el.textContent.includes('Waiting to send')&&btn?.tagName==='BUTTON'&&!btn.disabled;},{timeout:10000*scale},text);
  const dmDelivered=(text,timeout)=>page.waitForFunction(t=>!document.querySelector('[data-client-id]')&&[...document.querySelectorAll('[data-message-id]')].some(e=>e.textContent.includes(t)),{timeout},text);
  const dmCount=text=>page.$$eval('[data-message-id]',(els,t)=>els.filter(e=>e.textContent.includes(t)).length,text);
  // What the server holds for this conversation, asked directly.
@@ -216,7 +216,7 @@ try{
  assert.equal(await dmCount(dmRetryText),1,'DM delivered once');
  assert.equal(await dmStored(dmRetryText),1,'DM stored once on the server after Retry now');
  assertRetried('DM Retry now',3);
- console.log('PASS DM: temporary failure shows Waiting for connection with Retry now and delivers once');
+ console.log('PASS DM: temporary failure shows Waiting to send with Retry now and delivers once');
 
  // C3: as B3, for a DM.
  sends.length=0;failOnce=503;const dmAutoText=`DM auto retry ${stamp}`;

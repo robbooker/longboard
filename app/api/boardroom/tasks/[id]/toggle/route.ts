@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,7 +33,7 @@ export async function POST(
     .maybeSingle();
 
   if (readErr) {
-    return NextResponse.json({ error: "read_failed", message: readErr.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("boardroom/tasks/toggle", "read_failed", readErr), { status: 500 });
   }
   if (!existing) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -46,7 +47,7 @@ export async function POST(
     .single();
 
   if (writeErr) {
-    return NextResponse.json({ error: "update_failed", message: writeErr.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("boardroom/tasks/toggle", "update_failed", writeErr), { status: 500 });
   }
   return NextResponse.json(updated);
 }

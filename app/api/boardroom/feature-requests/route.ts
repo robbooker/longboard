@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,7 +51,7 @@ export async function POST(req: NextRequest) {
     .like("tag", `${COHORT_TAG_PREFIX}%`);
 
   if (tagErr) {
-    return NextResponse.json({ error: "cohort_lookup_failed", message: tagErr.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("boardroom/feature-requests", "cohort_lookup_failed", tagErr), { status: 500 });
   }
   const cohort = (tagRows ?? [])
     .map((r) => r.tag.slice("boardroom-".length))
@@ -75,7 +76,7 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (error) {
-    return NextResponse.json({ error: "insert_failed", message: error.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("boardroom/feature-requests", "insert_failed", error), { status: 500 });
   }
   return NextResponse.json(data);
 }

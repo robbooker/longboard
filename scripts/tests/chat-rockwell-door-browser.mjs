@@ -131,8 +131,8 @@ try {
 
   const ruthMails = readMails().filter(m => m.to.includes('ruth@example.test'));
   assert.equal(ruthMails.length, 1, 'fake Resend received exactly one email for ruth@example.test');
-  const ruthCode = ruthMails[0].text.match(/\b(\d{6})\b/)?.[1];
-  assert(ruthCode, 'the email contains a six-digit code');
+  const ruthCode = ruthMails[0].text.match(/\b(\d{8})\b/)?.[1];
+  assert(ruthCode, 'the email contains an eight-digit code');
   assert.equal(ruthMails[0].subject, `${ruthCode} is your Rockwell Team code`, 'exact Rockwell Team subject');
   assert.doesNotMatch(ruthMails[0].html, /Booker Stock Club/i, 'email HTML has no Booker Stock Club wording');
 
@@ -198,7 +198,7 @@ try {
   await hydrated(sam.page, '[data-join-step="code"] #join-code');
   const samMails = readMails().filter(m => m.to.includes('sam@example.test'));
   assert.equal(samMails.length, 1, 'one email sent to sam@example.test');
-  const samCode = samMails[0].text.match(/\b(\d{6})\b/)?.[1];
+  const samCode = samMails[0].text.match(/\b(\d{8})\b/)?.[1];
   assert(samCode);
   await fillAndSubmit(sam.page, '#join-code', samCode);
   await hydrated(sam.page, '[data-join-step="name"] #join-name');

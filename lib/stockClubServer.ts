@@ -23,6 +23,8 @@ import {
   type ReferenceData,
 } from "@/lib/morning-email/polygon";
 import type { QaMessage } from "@/lib/morning-email/types";
+import { barsAfterLastHole } from "@/lib/pivotHistory";
+import { loadPivotHourBars } from "@/lib/pivotHistoryServer";
 import { nyClockToUtcMs, polygonAggsAll, type PolygonAgg } from "@/lib/polygon/client";
 import { clubChangesOpen, decidePost, pickBody, rankCandidates, reportTopTicker, type ClubChart, type ClubPick, type ClubTopSource, type PostDecision } from "@/lib/stockClub";
 import { dailySma200, etDay, levelsAbove, monthlyPivots, type StockClubLevels } from "@/lib/stockClubLevels";
@@ -51,6 +53,10 @@ export type ClubFactsRow = {
   country_checked_at: string | null;
   inst_own_pct: number | string | null;
   inst_own_checked_at: string | null;
+  /** The saved cash figure: how soon it is read again depends on it (cashStaleDays). */
+  cash_usd?: number | string | null;
+  cash_months_left?: number | string | null;
+  cash_flow_positive?: boolean | null;
   cash_checked_at: string | null;
   not_found: boolean;
   checked_at: string | null;
@@ -114,7 +120,7 @@ export async function readFacts(db: SupabaseClient, tickers: string[]): Promise<
   if (!tickers.length) return new Map();
   const { data, error } = await db
     .from("chat_gainers_facts")
-    .select("ticker, country, country_checked_at, inst_own_pct, inst_own_checked_at, cash_checked_at, not_found, checked_at")
+    .select("ticker, country, country_checked_at, inst_own_pct, inst_own_checked_at, cash_usd, cash_months_left, cash_flow_positive, cash_checked_at, not_found, checked_at")
     .in("ticker", tickers);
   if (error) throw new Error("facts_unavailable");
   return new Map(((data ?? []) as ClubFactsRow[]).map((row) => [row.ticker, row]));
@@ -139,10 +145,12 @@ export async function readDayState(db: SupabaseClient, day: string) {
 /** Monthly pivots from hour bars and the daily 200 SMA. Empty levels when the bars can't be read. */
 export async function loadLevels(ticker: string, day: string): Promise<StockClubLevels> {
   const [hours, daily] = await Promise.all([
-    polygonAggsAll(ticker, 1, "hour", shiftDay(day, -HOUR_HISTORY_DAYS), day),
+    // A reused or renamed symbol: another company's bars dropped, the former symbol's put in front.
+    loadPivotHourBars(ticker, shiftDay(day, -HOUR_HISTORY_DAYS), day),
     polygonAggsAll(ticker, 1, "day", shiftDay(day, -DAILY_HISTORY_DAYS), day),
   ]);
-  return { ...monthlyPivots(hours, day), sma200: dailySma200(daily, day) };
+  // The 200 SMA never averages in another company's closes either.
+  return { ...monthlyPivots(hours, day), sma200: dailySma200(barsAfterLastHole(daily), day) };
 }
 
 /** Today's 2-minute closes (extended hours, from 4 AM New York). */
@@ -354,9 +362,9 @@ export async function clubLookupNeeds(
           alerts: 0,
           country: row?.country ?? null,
           country_checked_at: row?.country_checked_at ?? null,
-          cash_usd: null,
-          cash_months_left: null,
-          cash_flow_positive: false,
+          cash_usd: row?.cash_usd ?? null,
+          cash_months_left: row?.cash_months_left ?? null,
+          cash_flow_positive: !!row?.cash_flow_positive,
           cash_checked_at: row?.cash_checked_at ?? null,
           inst_own_pct: row?.inst_own_pct ?? null,
           inst_own_checked_at: row?.inst_own_checked_at ?? null,

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/members/welcome";
+import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/mail/mailer";
 import { buildWebinarCalendarLinks } from "@/lib/webinar/calendarLinks";
 import {
   WEBINAR_EMAIL_FROM_NAME,

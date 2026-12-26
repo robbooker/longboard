@@ -3,7 +3,7 @@
 // confirmation (see that script).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { TV_SERIES, type TvEpisode } from "@/content/tv/financialTomfoolery";
-import type { Mail, Mailer } from "@/lib/members/welcome";
+import type { Mail, Mailer } from "@/lib/mail/mailer";
 import { tvThumbnailUrl } from "@/lib/tv/stream";
 import {
   TV_MAIL_NOTE,
@@ -16,7 +16,7 @@ import {
   tvUnsubscribeUrl,
   type TvMailSite,
 } from "@/lib/tv/subscribe";
-import { escapeHtml, renderWebinarEmailHtml, WEBINAR_EMAIL_FROM_NAME } from "@/lib/webinar/register";
+import { escapeHtml, renderWebinarEmailHtml, WEBINAR_EMAIL_FROM_NAME } from "@/lib/webinar/emailFrame";
 
 export const tvNewEpisodeSubject = (episode: Pick<TvEpisode, "title">): string => `New on Rob Booker TV: ${episode.title}`;
 

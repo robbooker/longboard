@@ -1,16 +1,25 @@
 import type { ChatActivity } from "./chatActivity";
+import { changeLabel, priceLabel } from "./chatGainersFacts";
 import { isStageNoticeStoredAuthor, stageLiveNotice } from "./chatStageNotice";
 import { CHAT_ROOMS, type ChatRoom } from "./publicChat";
 import { classifyTier, type SuperstarCard, type SuperstarResponse } from "./superstarShorts";
 
-export const TOAST_KINDS = ["mentions", "webinar", "superstar"] as const;
+export const TOAST_KINDS = ["mentions", "webinar", "superstar", "club"] as const;
 export type ToastKind = (typeof TOAST_KINDS)[number];
 export type ToastPreferences = Record<ToastKind, boolean>;
+
+/**
+ * The "Booker Stock Club alerts" pop-up (kind "club": one for every new stock pick in the Stock Club
+ * room) starts OFF. To start it on for everyone who has not chosen, change this one value and the
+ * column default in supabase/migrations/20270130120000_chat_toast_club.sql.
+ */
+export const CLUB_ALERT_TOAST_DEFAULT = false;
 
 export const DEFAULT_TOAST_PREFERENCES: ToastPreferences = {
   mentions: false,
   webinar: true,
   superstar: true,
+  club: CLUB_ALERT_TOAST_DEFAULT,
 };
 
 export const MAX_VISIBLE_TOASTS = 3;
@@ -23,6 +32,15 @@ export const SUPERSTAR_TOAST_POLL_MS = 30_000;
  */
 export const SUPERSTAR_TOAST_FOLLOW_UP_MS = 16_000;
 export const SUPERSTAR_TOAST_SEEN_STORAGE_KEY = "longboard-superstar-toast-seen-v1";
+export const CLUB_ALERT_TOAST_SEEN_STORAGE_KEY = "longboard-club-alert-toast-seen-v1";
+export const CLUB_ALERT_OWN_STORAGE_KEY = "longboard-club-alert-own-v1";
+/** Sent on this window by the admin's "set today's pick" form: detail { ticker?, messageId? }. */
+export const CLUB_ALERT_OWN_EVENT = "chat-club-alert-own";
+/** A pick the member is posting right now counts as their own for this long, by ticker, until its id is known. */
+export const CLUB_ALERT_OWN_TICKER_MS = 120_000;
+/** Sent on this window by the bell's "Show me an example" button. Nothing leaves the device. */
+export const TOAST_EXAMPLE_EVENT = "chat-toast-example";
+const CLUB_OWN_MAX_IDS = 50;
 const SUPERSTAR_SEEN_MAX_IDS = 200;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -83,11 +101,13 @@ export type ChatToastTarget =
   | { type: "mention"; id: string; seq: number; room: ChatRoom; messageId: string }
   | { type: "dm"; id: string; throughSeq: number }
   | { type: "webinar"; id: string; seq: number; room: ChatRoom; messageId: string }
-  | { type: "superstar"; id: string; ticker: string };
+  | { type: "superstar"; id: string; ticker: string }
+  | { type: "club"; id: string; ticker: string; messageId: string | null }
+  | { type: "example" };
 
 export type ChatToastItem = {
   id: string;
-  kind: ToastKind;
+  kind: ToastKind | "example";
   title: string;
   text: string;
   target: ChatToastTarget;
@@ -112,6 +132,12 @@ export type ToastDiffContext = {
   currentRoom: ChatRoom | null;
   currentDmId: string | null;
   allowedRooms?: readonly ChatRoom[];
+  /**
+   * #668: true where a webinar going live is shown as the red Go Live alert (a computer, and the
+   * bell's answer listed the live rooms): the short "Live now" pop-up is then left out, so one
+   * webinar never raises two alerts. False when the list is missing, so the pop-up still shows.
+   */
+  goLiveAlerts?: boolean;
 };
 
 export function diffChatToasts(
@@ -153,7 +179,7 @@ export function diffChatToasts(
         const live = item.category !== "reply" ? stageLiveNotice(item.preview) : null;
         if (live) {
           const allowed = !context.allowedRooms || context.allowedRooms.includes(item.room);
-          if (context.preferences.webinar && item.read !== true && item.room !== context.currentRoom && allowed) {
+          if (!context.goLiveAlerts && context.preferences.webinar && item.read !== true && item.room !== context.currentRoom && allowed) {
             const name = live.roomName || roomLabel(item.room);
             toasts.push({
               id: `webinar:${item.id}`,
@@ -284,9 +310,9 @@ export function superstarAlertId(card: Pick<SuperstarCard, "id" | "ticker" | "al
   return `${card.ticker}:${card.alertAt ?? ""}`;
 }
 
-function superstarSeenStorageKey(scopeKey?: string): string {
+function superstarSeenStorageKey(scopeKey?: string, baseKey: string = SUPERSTAR_TOAST_SEEN_STORAGE_KEY): string {
   const trimmed = typeof scopeKey === "string" ? scopeKey.trim() : "";
-  return trimmed ? `${SUPERSTAR_TOAST_SEEN_STORAGE_KEY}:${trimmed}` : SUPERSTAR_TOAST_SEEN_STORAGE_KEY;
+  return trimmed ? `${baseKey}:${trimmed}` : baseKey;
 }
 
 function uniqueCappedIds(ids: readonly string[]): string[] {
@@ -300,14 +326,18 @@ function uniqueCappedIds(ids: readonly string[]): string[] {
   return out.length > SUPERSTAR_SEEN_MAX_IDS ? out.slice(-SUPERSTAR_SEEN_MAX_IDS) : out;
 }
 
-/** Read previously seen Superstar Short alert ids from storage (day-scoped). Never throws. */
+/**
+ * Read previously seen Superstar Short alert ids from storage (day-scoped). Never throws.
+ * `baseKey` picks the list: the Superstar one, or CLUB_ALERT_TOAST_SEEN_STORAGE_KEY for the Stock Club pop-up.
+ */
 export function readSuperstarToastSeen(
   storage: SuperstarToastStorageLike | null | undefined,
   scopeKey?: string,
+  baseKey: string = SUPERSTAR_TOAST_SEEN_STORAGE_KEY,
 ): SuperstarToastSeenState {
   if (!storage) return initialSuperstarToastSeenState();
   try {
-    const raw = storage.getItem(superstarSeenStorageKey(scopeKey));
+    const raw = storage.getItem(superstarSeenStorageKey(scopeKey, baseKey));
     if (!raw) return initialSuperstarToastSeenState();
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -329,11 +359,12 @@ export function writeSuperstarToastSeen(
   storage: SuperstarToastStorageLike | null | undefined,
   state: Pick<SuperstarToastSeenState, "day" | "seenIds">,
   scopeKey?: string,
+  baseKey: string = SUPERSTAR_TOAST_SEEN_STORAGE_KEY,
 ): void {
   if (!storage || !state.day || !DAY_RE.test(state.day)) return;
   try {
     storage.setItem(
-      superstarSeenStorageKey(scopeKey),
+      superstarSeenStorageKey(scopeKey, baseKey),
       JSON.stringify({ day: state.day, seenIds: uniqueCappedIds(state.seenIds) }),
     );
   } catch {
@@ -453,4 +484,123 @@ export function diffSuperstarToasts(
     },
     toasts,
   };
+}
+
+// --- Booker Stock Club alerts: a pop-up for every new stock pick in the Stock Club room.
+
+/**
+ * Who is offered the Stock Club pop-up: only an account whose rooms include the Stock Club room
+ * (`allowedRooms` is the app's own answer, allowedChatRooms on the server). Everyone else gets no
+ * switch, no pop-up and no look at the alerts for it.
+ */
+export function canSeeClubAlertToasts(allowedRooms: readonly string[] | null | undefined): boolean {
+  return Array.isArray(allowedRooms) && allowedRooms.includes("club");
+}
+
+export type ClubAlertToastDiffOptions = {
+  /** The member's "Booker Stock Club alerts" switch, and only for an account that can open the room. */
+  enabled: boolean;
+  /** True while the Superstar Shorts pop-up is on for this member: a 200%+ alert is then its pop-up alone. */
+  superstarShown: boolean;
+  /** True for a pick this member posted (by hand, as an admin): no pop-up for it. */
+  isOwn?: (card: SuperstarCard) => boolean;
+};
+
+/** The pop-up's second line: the alert card's own headline facts (price, percent today), from what was saved at the alert. */
+export function clubAlertToastText(card: Pick<SuperstarCard, "alertPrice" | "upAtAlertPct">): string {
+  const parts: string[] = [];
+  if (typeof card.alertPrice === "number" && Number.isFinite(card.alertPrice) && card.alertPrice > 0) {
+    parts.push(priceLabel({ price: card.alertPrice, changePct: null, volume: null }));
+  }
+  if (typeof card.upAtAlertPct === "number" && Number.isFinite(card.upAtAlertPct)) {
+    parts.push(`${changeLabel({ price: null, changePct: card.upAtAlertPct, volume: null })} today`);
+  }
+  return parts.length ? parts.join(" · ") : "New stock pick";
+}
+
+/**
+ * Pure diff for the Booker Stock Club pop-up: one for every new alert, whatever its percent.
+ * - Never fires on the first load (alerts posted before the page was opened are the baseline).
+ * - Never fires for a prior day's alerts (isToday === false).
+ * - Never fires twice for one alert (ids are remembered for the day, shared across tabs by the caller).
+ * - Never fires for the member's own pick.
+ * - A 200%+ alert while the Superstar Shorts pop-up is on is left to that pop-up: one pop-up per alert.
+ */
+export function diffClubAlertToasts(
+  seen: SuperstarToastSeenState,
+  response: Pick<SuperstarResponse, "day" | "isToday" | "cards">,
+  options: ClubAlertToastDiffOptions,
+): { nextSeen: SuperstarToastSeenState; toasts: ChatToastItem[] } {
+  if (!response.isToday) {
+    return { nextSeen: { initialized: true, day: seen.day, seenIds: seen.seenIds }, toasts: [] };
+  }
+  const known = new Set<string>(seen.day === response.day ? seen.seenIds : []);
+  const ms = (card: SuperstarCard) => {
+    const value = card.alertAt ? Date.parse(card.alertAt) : Number.NEGATIVE_INFINITY;
+    return Number.isFinite(value) ? value : Number.NEGATIVE_INFINITY;
+  };
+  const ordered = [...response.cards].sort((a, b) => ms(a) - ms(b) || a.ticker.localeCompare(b.ticker));
+  const toasts: ChatToastItem[] = [];
+  for (const card of ordered) {
+    const alertId = superstarAlertId(card);
+    if (known.has(alertId)) continue;
+    known.add(alertId);
+    if (!seen.initialized || !options.enabled) continue;
+    if (options.superstarShown && isSuperstarTierAlert(card)) continue;
+    if (options.isOwn?.(card)) continue;
+    const messageId = typeof card.messageId === "string" && card.messageId.trim() ? card.messageId.trim() : null;
+    toasts.push({
+      id: `club:${alertId}`,
+      kind: "club",
+      title: `Booker Stock Club: ${card.ticker}`,
+      text: clubAlertToastText(card),
+      target: { type: "club", id: alertId, ticker: card.ticker, messageId },
+    });
+  }
+  return {
+    nextSeen: { initialized: true, day: response.day, seenIds: uniqueCappedIds([...known]) },
+    toasts,
+  };
+}
+
+function clubOwnStorageKey(scopeKey?: string): string {
+  return superstarSeenStorageKey(scopeKey, CLUB_ALERT_OWN_STORAGE_KEY);
+}
+
+/** Message ids of Stock Club picks this member posted from this browser. Never throws. */
+export function readOwnClubAlerts(storage: SuperstarToastStorageLike | null | undefined, scopeKey?: string): string[] {
+  if (!storage) return [];
+  try {
+    const parsed: unknown = JSON.parse(storage.getItem(clubOwnStorageKey(scopeKey)) || "[]");
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string" && !!item) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Remember a pick's message id as this member's own, for this browser's other tabs too. Never throws. */
+export function noteOwnClubAlert(storage: SuperstarToastStorageLike | null | undefined, messageId: string, scopeKey?: string): void {
+  if (!storage || typeof messageId !== "string" || !messageId.trim()) return;
+  try {
+    const ids = [...new Set([...readOwnClubAlerts(storage, scopeKey), messageId.trim()])].slice(-CLUB_OWN_MAX_IDS);
+    storage.setItem(clubOwnStorageKey(scopeKey), JSON.stringify(ids));
+  } catch {
+    // Storage may be unavailable or full; the tab that posted still knows by ticker.
+  }
+}
+
+/** A sample pop-up for the bell's "Show me an example" button: made on this device, sent nowhere. */
+export function exampleToast(serial: number): ChatToastItem {
+  return {
+    id: `example:${serial}`,
+    kind: "example",
+    title: "Example",
+    text: "Example: this is what a pop-up looks like",
+    target: { type: "example" },
+  };
+}
+
+/** Puts the newest example in place of any earlier one, so the button can be clicked again and again. */
+export function showExampleToast(current: readonly ChatToastItem[], example: ChatToastItem, max = MAX_VISIBLE_TOASTS): ChatToastItem[] {
+  return enqueueToasts(current.filter((toast) => toast.kind !== "example"), [example], max);
 }

@@ -6,6 +6,7 @@ import {
   subscribeUnreadDms,
   unreadDmsLabel,
   unreadDmsShort,
+  unreadDmsTotal,
 } from "../chatUnreadDms";
 
 describe("unread DMs button (#453)", () => {
@@ -47,5 +48,10 @@ describe("unread DMs button (#453)", () => {
     stop();
     publishUnreadDms(4);
     expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it("#660 totals unread messages and requests, leaving out conversations that are gone", () => {
+    expect(unreadDmsTotal([])).toBe(0);
+    expect(unreadDmsTotal([{ unread: 2 }, { unread: 1, unavailable: false }, { unread: 5, unavailable: true }, { unread: 0 }])).toBe(3);
   });
 });

@@ -118,7 +118,8 @@ try {
       const opened = await keyboardPopup; await opened.waitForSelector('h1'); await opened.close();
       assert.equal(sent.length, 0, 'Enter on preview link never submits the composer');
       if (mode === 'room' && room === 'main') {
-        await page.evaluate(() => document.querySelector('a[href="/chat?room=social"]').click());
+        /* #663: Community starts folded here (no open-start switch on this page): open it, as a member does, to reach Social. */ await page.evaluate(()=>document.querySelector('[data-sidebar-fold="community"][aria-expanded="false"]')?.click());await page.waitForSelector('a[href="/chat?room=social"]');
+   await page.evaluate(() => document.querySelector('a[href="/chat?room=social"]').click());
         await page.waitForSelector('textarea[aria-label="Message Social"]', { visible: true });
         assert.equal(await page.$(preview), null, 'other room must not inherit preview');
         await replace(page, input, 'Other room https://example.org/other');

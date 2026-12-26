@@ -1,8 +1,9 @@
 // #612 Disconnects the user's TradeZero account by deleting their own connection row.
+// Gate: canWindDownTradeZero (the desk's audience, plus any real member winding down).
 import { NextRequest, NextResponse } from "next/server";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
-import { canConnectTradeZero, isTradeZeroConnectConfigured } from "@/lib/tradeZeroConnect";
+import { canWindDownTradeZero, isTradeZeroConnectConfigured } from "@/lib/tradeZeroConnect";
 import { invalidateTradeZeroDeskCache } from "@/lib/tradeZeroDesk";
 import { deleteTradeZeroConnection } from "@/lib/tradeZeroStore";
 
@@ -17,7 +18,8 @@ export async function POST(request: NextRequest) {
   if (!isTradeZeroConnectConfigured()) return json({ error: "not_found" }, 404);
 
   const auth = await requireChatUser(request);
-  if (!auth.ok || !canConnectTradeZero(auth)) return json({ error: "not_found" }, 404);
+  // Wind-down gate: a member who no longer has the desk can still remove their own connection.
+  if (!auth.ok || !canWindDownTradeZero(auth)) return json({ error: "not_found" }, 404);
 
   const deleted = await deleteTradeZeroConnection(auth.user.id);
   if (deleted !== "deleted") return json({ error: "disconnect_failed" }, 503);

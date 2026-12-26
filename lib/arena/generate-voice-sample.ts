@@ -37,7 +37,9 @@ export async function generateVoiceSample(
 
     if (!res.ok) {
       const err = await res.text().catch(() => "");
-      return { ok: false, error: `anthropic_${res.status}: ${err.slice(0, 200)}` };
+      // The provider's own reply goes to the server log only; the caller gets the status.
+      console.error(`[arena/voice-sample] anthropic_${res.status}: ${err.slice(0, 500)}`);
+      return { ok: false, error: `anthropic_${res.status}` };
     }
 
     const data = (await res.json()) as {

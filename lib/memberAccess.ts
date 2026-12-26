@@ -32,7 +32,14 @@ export const ENTITLEMENTS = {
   ssMastermind: "ss-mastermind",
   /** #549: opens the Public Webinar room (publicWebinarRoomAccess, lib/chatAccess.ts). Granted by the open /join/webinar door. */
   publicWebinar: "public-webinar",
+  /** Opens the private Mgmt chat room (mgmtRoomAccess, lib/chatAccess.ts). Granted by hand; being an admin is not enough. */
+  mgmtTeam: "mgmt-team",
 } as const;
+/**
+ * The Inner Circle's key (the $99 upgrade). Named here, in the area's front door, so a feature's own gate (the
+ * Trading Desk's) can read it without reaching into the upgrade code. lib/members/upgrade.ts passes it on.
+ */
+export const INNER_CIRCLE_ENTITLEMENT = "bsc-inner-circle";
 export type EntitlementKey = (typeof ENTITLEMENTS)[keyof typeof ENTITLEMENTS] | (string & {});
 
 const KEY_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;

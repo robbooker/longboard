@@ -15,6 +15,7 @@ export type ChatReactionNotification = {
 export type ChatActivity = {
   replyNotifications?: boolean;
   // `superstar` is sent only to accounts that can open Superstar Shorts.
+  // `club` is sent only to accounts that can open the Stock Club room.
   toastPreferences?: Partial<ToastPreferences>;
   /** ROOM-NOTIFY: saved non-default room levels. Absent before that migration (setting hidden). */
   roomLevels?: RoomNotifyLevels;
@@ -54,6 +55,12 @@ export type ChatActivity = {
   roomMessageThrough: Partial<Record<ChatRoom, number>>;
   roomCounts: Partial<Record<ChatRoom, number>>;
   roomThrough: Partial<Record<ChatRoom, number>>;
+  /**
+   * #668: the broadcasts open right now in the rooms this account may open (never any other room):
+   * each one's id (its "live now" message) and room, and its host's chat display name when the
+   * server knows who started it. Absent when the server could not say.
+   */
+  live?: Array<{ id: string; room: ChatRoom; host?: string }>;
   /** D-212: false on a numbers-only read (the closed bell); the lists are then left out. */
   lists?: false;
 };

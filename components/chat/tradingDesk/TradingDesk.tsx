@@ -10,6 +10,7 @@
 // Reconnect bar and nothing that could be taken for their own account.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import {
+  deskAccountTypeLabel,
   deskClock,
   deskFreshness,
   deskOrderTime,
@@ -51,6 +52,8 @@ import {
   hasConnectionBindingChanged,
   isOrderTypeTifValid,
   openOrderToTicketDraft,
+  parseIntegerInput,
+  parsePositiveNumberInput,
   pickDefaultTradeZeroRoute,
   positionToTicketFill,
   reconcileCancelAllConfirmation,
@@ -375,19 +378,6 @@ type OrderTicketFeedback = {
   headline: string;
   detail?: string;
 };
-
-function parsePositiveNumberInput(raw: string): number | undefined {
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  const n = Number(trimmed);
-  return Number.isFinite(n) ? n : NaN;
-}
-
-function parseIntegerInput(raw: string): number {
-  const trimmed = raw.trim();
-  if (!/^\d+$/.test(trimmed)) return NaN;
-  return Number(trimmed);
-}
 
 type TicketFillEvent =
   | { kind: "position"; seq: number; fill: PositionTicketFill }
@@ -1996,11 +1986,6 @@ function ActivityFeed({ desk, now }: { desk: DeskView; now: Date }) {
   );
 }
 
-/** How TradeZero itself describes the account (never the sign-in button that was used). */
-function tzTypeLabel(accountType: "Paper" | "Live" | null | undefined): string {
-  return accountType === "Paper" ? "Paper" : accountType === "Live" ? "Real money" : "Type not confirmed";
-}
-
 function TradeZeroConnectionBar({ tradezero, accountType, owner, onRefresh }: { tradezero?: DeskTradeZeroMeta; accountType: "Paper" | "Live" | null; owner: boolean; onRefresh: () => void }) {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -2067,7 +2052,7 @@ function TradeZeroConnectionBar({ tradezero, accountType, owner, onRefresh }: { 
 
   // 12-08: the badge shows what TradeZero says the account is. The Paper/Live sign-in button does not
   // decide it: a paper sign-in can still open a real-money account.
-  const typeLabel = tzTypeLabel(accountType);
+  const typeLabel = deskAccountTypeLabel(accountType);
   const typeAttr = accountType === "Paper" ? "paper" : "live";
 
   if (tradezero.status === "reconnect") {
@@ -2128,7 +2113,7 @@ function TradeZeroConnectionBar({ tradezero, accountType, owner, onRefresh }: { 
                 >
                   {tradezero.accounts.map((acc) => (
                     <option key={acc.accountId} value={acc.accountId}>
-                      {acc.accountId} ({tzTypeLabel(acc.accountId === tradezero.accountId ? accountType : acc.accountType)})
+                      {acc.accountId} ({deskAccountTypeLabel(acc.accountId === tradezero.accountId ? accountType : acc.accountType)})
                     </option>
                   ))}
                 </select>
@@ -2437,7 +2422,7 @@ export default function TradingDesk({ compact = false }: { compact?: boolean }) 
         {canTrade && tradezero?.accountId && tradezero.generation ? (
           <OrderTicket
             env={tzAccountType === "Paper" ? "paper" : tzAccountType === "Live" ? "live" : "unknown"}
-            typeLabel={tzTypeLabel(tzAccountType)}
+            typeLabel={deskAccountTypeLabel(tzAccountType)}
             accountId={tradezero.accountId}
             generation={tradezero.generation}
             canLocate={canLocate}

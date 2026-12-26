@@ -19,6 +19,7 @@ import { recordingVideosFromText } from "@/lib/chatRecordingVideos";
 import { CHAT_IMPROVEMENTS_BOT } from "@/lib/chatImprovements";
 import { ChatAttachments } from "./ChatAttachments";
 import MessageActions from "./MessageActions";
+import PanelErrorBoundary from "./PanelErrorBoundary";
 import ChatIcon from "./ChatIcon";
 import { BotBadge } from "./MembershipBadges";
 import { AgentByline, agentPerson, useAgentMuted } from "./AgentByline";
@@ -28,7 +29,7 @@ import { ChatPollCard } from "./ChatPoll";
 import { StockClubCard } from "./StockClubCard";
 import GainersAlertNews from "./GainersAlertNews";
 import { CLUB_BOT } from "@/lib/stockClub";
-import { isPollBody } from "@/lib/chatPolls";
+import { isPollBody } from "@/lib/chatPollsText";
 import {
   extractShortSellingReportTickers,
   parseShortSellingReport,
@@ -38,6 +39,7 @@ import ThreadLink from "./ThreadLink";
 import type { ReplyThread } from "@/lib/chatReplyCounts";
 import styles from "./PublicChat.module.css";
 import SendingMark from "./SendingMark";
+import { SendWaitText } from "./room/SendWaitText";
 
 export type RoomMessageRowProps = {
   unreadStart?: boolean;
@@ -87,7 +89,32 @@ const ALERT_STAMP = { withDate: true };
 // #586: loaded only when a Short Selling News report is on screen, so rows elsewhere never pull in the link.
 const ShortSellingReportLink = lazy(() => import("./ShortSellingReportLink"));
 
-const RoomMessageRow = memo(function RoomMessageRow({
+// #659: everything a message draws sits in one boundary, so a message that cannot be drawn shows a
+// small line in its own place (same <article id>, so the unread line, jumps and scroll anchors
+// still find it) and every other message stays. The memo is on the outside: a row whose props did
+// not change costs nothing more than before. An edit or a delete mounts the message again.
+const RoomMessageRow = memo(function RoomMessageRow(props: RoomMessageRowProps) {
+  const { message, unreadStart } = props;
+  return (
+    <PanelErrorBoundary
+      name="Message"
+      detail={message.id}
+      variant="inline"
+      label="This message"
+      resetKey={`${message.edited_at ?? ""}:${message.deleted_at ?? ""}:${message.removed ?? ""}`}
+      fallbackFrame={(fallback) => (
+        <article className={styles.message} id={`chat-message-${message.id}`} data-unread-start={unreadStart || undefined} data-message-error>
+          {unreadStart && <UnreadStart />}
+          {fallback}
+        </article>
+      )}
+    >
+      <RoomMessageRowContent {...props} />
+    </PanelErrorBoundary>
+  );
+});
+
+function RoomMessageRowContent({
   unreadStart,
   continued = false,
   inGroup = false,
@@ -460,18 +487,29 @@ const RoomMessageRow = memo(function RoomMessageRow({
         </button>
       )}
       {reportPageHref && (
+        <PanelErrorBoundary name="Short-selling report link" detail={message.id} variant="inline" label="This link">
         <Suspense fallback={null}>
           <ShortSellingReportLink href={reportPageHref} tickers={reportTickers} />
         </Suspense>
+        </PanelErrorBoundary>
       )}
       {message.deleted_at ? (
         <p className={styles.deletedMessage}>Message deleted</p>
       ) : room === "club" && message.bot_slug === CLUB_BOT ? (
+        <PanelErrorBoundary
+          name="Stock Club card"
+          detail={message.id}
+          variant="inline"
+          label="This card"
+          fallbackContent={<MessageBody body={message.body} names={mentionNames} plain />}
+        >
         <StockClubCard
           messageId={message.id}
           fallback={<MessageBody body={message.body} names={mentionNames} plain />}
         />
+        </PanelErrorBoundary>
       ) : isPollBody(message.body) && !message.pending ? (
+        <PanelErrorBoundary name="Poll card" detail={message.id} variant="inline" label="This poll">
         <ChatPollCard
           room={room}
           messageId={message.id}
@@ -486,7 +524,10 @@ const RoomMessageRow = memo(function RoomMessageRow({
             />
           }
         />
+        </PanelErrorBoundary>
       ) : (
+        // The words alone: the name, the time and the message's menu (Delete) stay when they fail.
+        <PanelErrorBoundary name="Message text" detail={message.id} variant="inline" label="This message" resetKey={message.body}>
         <MessageBody
           body={message.body}
           names={mentionNames}
@@ -495,16 +536,17 @@ const RoomMessageRow = memo(function RoomMessageRow({
           lead={bodyStamp}
           messageId={tagMessageId}
         />
+        </PanelErrorBoundary>
       )}
       {!message.deleted_at && (
         <>
-          {videos.length > 0 && <ChatRecordingVideos videos={videos} />}
-          {endedNotice && <StageRecordingControl room={room} messageId={original.id} recordingUrl={endedNotice.recordingUrl} />}
-          {endedNotice && <StageWhoWatchedNotice room={room} messageId={original.id} />}
-          <ChatAttachments ids={message.attachment_ids} room={room} media={message.attachment_media} />
+          {videos.length > 0 && <PanelErrorBoundary name="Recording videos" detail={message.id} variant="inline" label="This video"><ChatRecordingVideos videos={videos} /></PanelErrorBoundary>}
+          {endedNotice && <PanelErrorBoundary name="Stage recording control" detail={message.id} variant="inline" label="This card"><StageRecordingControl room={room} messageId={original.id} recordingUrl={endedNotice.recordingUrl} /></PanelErrorBoundary>}
+          {endedNotice && <PanelErrorBoundary name="Stage who watched" detail={message.id} variant="inline" label="This card"><StageWhoWatchedNotice room={room} messageId={original.id} /></PanelErrorBoundary>}
+          <PanelErrorBoundary name="Message attachments" detail={message.id} variant="inline" label="This attachment"><ChatAttachments ids={message.attachment_ids} room={room} media={message.attachment_media} /></PanelErrorBoundary>
           <BuddyStatus status={message.buddy_status} />
           {alert && message.gainers_news && (
-            <GainersAlertNews news={message.gainers_news} alertAt={message.created_at} />
+            <PanelErrorBoundary name="Gainers alert news" detail={message.id} variant="inline" label="This card"><GainersAlertNews news={message.gainers_news} alertAt={message.created_at} /></PanelErrorBoundary>
           )}
         </>
       )}
@@ -513,7 +555,7 @@ const RoomMessageRow = memo(function RoomMessageRow({
           <p className={styles.sendWaiting} role="status">
             {message.send_retrying
               ? "Sending..."
-              : (message.send_wait_note ?? "Waiting for connection. It will send when you’re back online.")}
+              : (message.send_wait_note ?? <SendWaitText />)}
           </p>
           <button
             type="button"
@@ -569,5 +611,5 @@ const RoomMessageRow = memo(function RoomMessageRow({
       </div>
     </article>
   );
-});
+}
 export default RoomMessageRow;

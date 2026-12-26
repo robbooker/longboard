@@ -22,7 +22,15 @@
 //  - removing the card closes the connection;
 //  - on a phone the card plays, fits without sideways scroll, and a card left hidden behind another
 //    lets go of its connection after the grace and reconnects when shown.
-// CHAT_SHOT_DIR saves six-studio-card.png, six-studio-card-sound.png, six-studio-card-side.png,
+//  - the host turns the camera off (the bug: a black box the size of the camera stayed on the
+//    picture). This part runs the card's REAL connection code (studioWatchSessionIn in
+//    studioLiveKit.ts) on a stand-in room that holds livekit-client's real participant, publications
+//    and tracks, so the library itself says, in its own order, that a track has gone: camera off
+//    with a screen share on leaves the screen filling the picture exactly as if the camera had
+//    never been on (corner and side by side, unpublished and muted, computer and phone), camera
+//    off with no screen share leaves the "waiting" message and no <video>, and the camera turned
+//    back on shows again; the same for the screen share turned off beside a camera.
+// CHAT_SHOT_DIR saves six-studio-card-camera-off.png, six-studio-card-camera-off-phone.png, six-studio-card.png, six-studio-card-sound.png, six-studio-card-side.png,
 // six-studio-card-idle.png and six-studio-card-phone.png.
 import {build} from 'esbuild';
 import {createServer} from 'node:http';
@@ -43,7 +51,7 @@ const activity={mentions:[],dms:[],mentionCount:0,dmCount:0,mentionThrough:0,dmT
 const statusReads=[],tokens=[],stageTokens=[],writes=[];
 let saved=null;
 // Not an admin: no isAdmin prop.
-await build({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import SixChat from './components/chat/SixChat';createRoot(document.getElementById('root')).render(<SixChat accountId="test-account" bootstrap={${JSON.stringify({accountId:'test-account',room:'main',member,roomState,messages:[],reactions:[],counts:{},featureChannel:false})}} allowedRooms={${JSON.stringify(rooms)}} serverSession={false} room="main" popout fontVariableClass="" appVersion="test"/>);`,resolveDir:root,loader:'tsx'},bundle:true,platform:'browser',jsx:'automatic',outfile:join(dir,'bundle.js'),define:{'process.env.NODE_ENV':'"development"','process.env':'{}'},plugins:[{name:'test-platform',setup(b){
+await build({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import SixChat from './components/chat/SixChat';import {studioWatchSessionIn} from './components/chat/studio/studioLiveKit';import {RemoteParticipant,RoomEvent,ParticipantEvent} from 'livekit-client';import {ParticipantInfo,TrackInfo,TrackType,TrackSource} from '@livekit/protocol';import {studioStateToAttributes} from './lib/studio';window.__studioReal={studioWatchSessionIn,RemoteParticipant,RoomEvent,ParticipantEvent,ParticipantInfo,TrackInfo,TrackType,TrackSource,studioStateToAttributes};createRoot(document.getElementById('root')).render(<SixChat accountId="test-account" bootstrap={${JSON.stringify({accountId:'test-account',room:'main',member,roomState,messages:[],reactions:[],counts:{},featureChannel:false})}} allowedRooms={${JSON.stringify(rooms)}} serverSession={false} room="main" popout fontVariableClass="" appVersion="test"/>);`,resolveDir:root,loader:'tsx'},bundle:true,platform:'browser',jsx:'automatic',outfile:join(dir,'bundle.js'),define:{'process.env.NODE_ENV':'"development"','process.env':'{}'},plugins:[{name:'test-platform',setup(b){
  b.onResolve({filter:/^(next\/(link|image|dynamic|navigation)|@\/lib\/supabase\/client)$/},a=>({path:a.path,namespace:'mock'}));
  b.onLoad({filter:/.*/,namespace:'mock'},a=>({loader:'tsx',resolveDir:root,contents:a.path==='next/dynamic'?`import React from 'react';export default function dynamic(load){const C=React.lazy(load);return props=><React.Suspense fallback={null}><C {...props}/></React.Suspense>;}`:a.path==='next/navigation'?`export const useRouter=()=>({push:url=>location.href=url,refresh:()=>{}});export const useSearchParams=()=>new URLSearchParams(location.search);export const usePathname=()=>location.pathname;`:a.path.includes('supabase')?`export function createClient(){const channel={on(){return this},subscribe(cb){cb?.('SUBSCRIBED');return this},track:async()=>{},presenceState:()=>({})};return {channel:()=>channel,removeChannel:()=>{},auth:{onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}}}`:`import React from 'react';export default function Component({children,unoptimized,fill,priority,scroll,...props}){return React.createElement(${a.path==='next/link'?"'a'":"'img'"},props,children);}`}));
 }}]});
@@ -98,8 +106,46 @@ const fakeStudio=()=>{
    ctx.fillStyle='rgba(255,255,255,.14)';ctx.fillRect((tick*9)%w,0,w/14,h);ctx.strokeStyle='#fff';ctx.lineWidth=6;ctx.strokeRect(3,3,w-6,h-6);
    ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font=`700 ${Math.round(h/11)}px sans-serif`;ctx.fillText(title,w/2,h/2);};
   draw();const timer=setInterval(draw,100);const stream=canvas.captureStream(10);
-  return {stop:()=>clearInterval(timer),track:{attach:el=>{el.srcObject=stream;void el.play().catch(()=>{});return el;},detach:el=>{el.srcObject=null;return el;}}};};
+  return {stream,stop:()=>clearInterval(timer),track:{attach:el=>{el.srcObject=stream;void el.play().catch(()=>{});return el;},detach:el=>{el.srcObject=null;return el;}}};};
+ // The camera-off part (/chat/six?studio=real): the card's real session code, on a room that is a
+ // stand-in only for the network. The host is livekit-client's own RemoteParticipant, told what the
+ // host publishes the way the server tells it (participant updates, and a media track per
+ // subscription), and its events are passed on as the library's Room passes them on. So a track
+ // going away is announced by the library, in the library's order.
+ const realStudio=opts=>{
+  const {studioWatchSessionIn,RemoteParticipant,RoomEvent,ParticipantEvent,ParticipantInfo,TrackInfo,TrackType,TrackSource,studioStateToAttributes}=window.__studioReal;
+  fake.connects.push({url:opts.url,token:opts.token});fake.open++;
+  const handlers=new Map();let closed=false,version=0,made=0,layout='screen-corner';
+  const room={on(event,fn){handlers.set(event,[...(handlers.get(event)??[]),fn]);return room;},emit(event,...args){for(const fn of handlers.get(event)??[])fn(...args);},
+   localParticipant:{identity:'studio-watch-alice',name:'Alice',attributes:{}},remoteParticipants:new Map(),canPlaybackAudio:true,state:'connected',
+   connect:async()=>{},startAudio:async()=>{},disconnect:async()=>{if(closed)return;closed=true;fake.open--;fake.closed++;for(const t of published.values())t.stop();}};
+  const published=new Map(),startedAt=Date.now();
+  const info=()=>new ParticipantInfo({sid:'PA_host',identity:'studio-host',name:'Rob Booker',version:++version,attributes:studioStateToAttributes({live:true,startedAt,layout,name:'Rob Booker'}),
+   tracks:[...published.values()].map(t=>new TrackInfo({sid:t.sid,type:TrackType.VIDEO,source:t.source,name:t.name,muted:t.muted,mimeType:'video/vp8'}))});
+  const host=RemoteParticipant.fromParticipantInfo({},info());room.remoteParticipants.set('studio-host',host);
+  host.on(ParticipantEvent.TrackSubscribed,(track,pub)=>room.emit(RoomEvent.TrackSubscribed,track,pub,host))
+   .on(ParticipantEvent.TrackUnpublished,pub=>room.emit(RoomEvent.TrackUnpublished,pub,host))
+   .on(ParticipantEvent.TrackUnsubscribed,(track,pub)=>room.emit(RoomEvent.TrackUnsubscribed,track,pub,host))
+   .on(ParticipantEvent.TrackMuted,pub=>room.emit(RoomEvent.TrackMuted,pub,host))
+   .on(ParticipantEvent.TrackUnmuted,pub=>room.emit(RoomEvent.TrackUnmuted,pub,host))
+   .on(ParticipantEvent.AttributesChanged,changed=>room.emit(RoomEvent.ParticipantAttributesChanged,changed,host));
+  host.updateInfo(info());
+  // The test's own handles on the host: what Rob's Studio page does to the room.
+  window.__studioHost={
+   // Camera on / Share screen: the track is published, and this viewer is subscribed to it.
+   on:name=>{const pic=name==='camera'?picture('TEST CAMERA',640,480,'#4a2a1f','#1f4a3b'):picture('TEST SCREEN SHARE',1280,720,'#16324f','#3b1f4a'),sid=`TR_${name}${++made}`;
+    published.set(name,{sid,name,source:name==='camera'?TrackSource.CAMERA:TrackSource.SCREEN_SHARE,muted:false,stop:pic.stop});
+    host.updateInfo(info());host.addSubscribedMediaTrack(pic.stream.getVideoTracks()[0],sid,pic.stream);},
+   // Camera off / Stop sharing: the Studio unpublishes the track (stopCameraInternal in studioLiveKit.ts).
+   off:name=>{const t=published.get(name);published.delete(name);host.updateInfo(info());t.stop();},
+   // A camera that is muted and not unpublished (LiveKit's setCameraEnabled(false)).
+   mute:(name,muted)=>{published.get(name).muted=muted;host.updateInfo(info());},
+   layout:next=>{layout=next;host.updateInfo(info());},
+  };
+  return studioWatchSessionIn(room,opts);
+ };
  window.__chatStudioWatchForTests=async({url,token,micAudioEl,screenAudioEl,initialVolume,adaptiveStream,signal,callbacks})=>{
+  if(new URLSearchParams(location.search).get('studio')==='real')return realStudio({url,token,micAudioEl,screenAudioEl,initialVolume,adaptiveStream,signal,callbacks});
   fake.connects.push({url,token});fake.open++;fake.volume=initialVolume;fake.adaptive=adaptiveStream;
   const screen=picture('TEST SCREEN SHARE',1280,720,'#16324f','#3b1f4a'),camera=picture('TEST CAMERA',640,480,'#4a2a1f','#1f4a3b');
   let done=false,layout='screen-corner',live=true;
@@ -280,5 +326,69 @@ try{
  assert.deepEqual(await fake().then(f=>[f.connects,f.open]),[2,1],'shown again, it reconnects once');
  assert(tokens.every(t=>t.room==='main'&&t.role==='watch'&&t.seat===2),`every token was a watch token for LB: ${JSON.stringify(tokens)}`);
  console.log('PASS phone: the card plays, fits, lets go of a hidden card\'s connection and reconnects when shown');
+ // ---- The host turns the camera off: the card's real connection code, on livekit-client's real participant ----
+ // (the report: "what remains for the viewers is a black box the size of the camera")
+ const host=(action,...args)=>p.evaluate((a,rest)=>window.__studioHost[a](...rest),action,args);
+ // Everything drawn in the picture's box: each element, what it is and where. Two pictures that
+ // look the same have the same list; a leftover camera box is an extra entry.
+ const drawn=sel=>p.evaluate(s=>{const area=document.querySelector(s+' [data-studio-card-video] [data-studio-composition]'),a=area.getBoundingClientRect();
+  return {composition:area.dataset.studioComposition,box:[Math.round(a.width),Math.round(a.height)],
+   parts:[...area.querySelectorAll('*')].filter(e=>e.checkVisibility()&&!e.closest('[data-studio-card-sound]')).map(e=>{const b=e.getBoundingClientRect();
+    return [e.tagName.toLowerCase(),e.getAttribute('aria-label')??(e.matches('[data-studio-name-strip]')?'name':e.matches('[data-studio-card-placeholder]')?'placeholder':''),Math.round(b.left-a.left),Math.round(b.top-a.top),Math.round(b.width),Math.round(b.height)];})};},sel);
+ const composed=(sel,composition,videos)=>p.waitForFunction((s,c,n)=>{const area=document.querySelector(s+' [data-studio-card-video] [data-studio-composition]');return area?.dataset.studioComposition===c&&area.querySelectorAll('video').length===n;},T,sel,composition,videos);
+ const cameraOff=async(where,phone)=>{
+  const sel=card(2),label=e=>e[1],videosOf=d=>d.parts.filter(e=>e[0]==='video');
+  // Live with nothing on yet: the "waiting" message and no <video>. This is what "neither" looks like.
+  await p.waitForSelector(`${sel} ${live}`,{visible:true,...T});await composed(sel,'empty',0);
+  const neither=await drawn(sel);
+  assert.deepEqual(videosOf(neither),[],`${where}: nothing to show yet, no <video>`);
+  assert.match(await p.$eval(`${sel} [data-studio-card-placeholder]`,e=>e.textContent),/Waiting for host camera or screen share/);
+  // Screen share only, the camera never on: what the picture must go back to when the camera is turned off.
+  await host('on','screen');let m=await playing(sel,1,`${where}, screen only`);assert.equal(m.composition,'screen-only');
+  const screenOnly=await drawn(sel);
+  assert.deepEqual(videosOf(screenOnly).map(label),['Shared screen']);
+  assert.deepEqual(videosOf(screenOnly)[0].slice(2),[0,0,...screenOnly.box],`${where}: the screen share fills the picture's box: ${JSON.stringify(screenOnly)}`);
+  // Camera on: the corner picture.
+  await host('on','camera');m=await playing(sel,2,`${where}, screen + corner camera`);assert.equal(m.composition,'screen-corner');
+  assert.deepEqual(m.videos.map(v=>v.label),['Shared screen','Host camera']);
+  const corner=await drawn(sel);assert(corner.parts.length>screenOnly.parts.length,'the camera adds its box to the picture');
+  // Camera off: no camera box, no camera <video>; the picture is the screen-only picture again.
+  await host('off','camera');await composed(sel,'screen-only',1);await playing(sel,1,`${where}, camera turned off`);
+  assert.deepEqual(await drawn(sel),screenOnly,`${where}: with the camera turned off the picture is exactly the screen-only picture (no box left where the camera was)`);
+  assert.equal(await p.$(`${sel} video[aria-label="Host camera"]`),null,`${where}: no camera <video> is left`);
+  await shot(phone?'six-studio-card-camera-off-phone':'six-studio-card-camera-off');
+  // Camera on again: it shows again, playing.
+  await host('on','camera');m=await playing(sel,2,`${where}, camera on again`);assert.equal(m.composition,'screen-corner');
+  assert.deepEqual(await drawn(sel),corner,`${where}: the camera is back where it was`);
+  // A camera that is muted and not unpublished is not shown either, and shows again when unmuted.
+  await host('mute','camera',true);await composed(sel,'screen-only',1);
+  assert.deepEqual(await drawn(sel),screenOnly,`${where}: a muted camera leaves no box either`);
+  await host('mute','camera',false);m=await playing(sel,2,`${where}, camera unmuted`);assert.equal(m.composition,'screen-corner');
+  // Side by side: the camera's half goes too.
+  await host('layout','side');m=await playing(sel,2,`${where}, side by side`);assert.equal(m.composition,'side');
+  await host('off','camera');await composed(sel,'screen-only',1);
+  assert.deepEqual(await drawn(sel),screenOnly,`${where}: side by side with the camera turned off is the screen-only picture, not a black half`);
+  await host('on','camera');m=await playing(sel,2,`${where}, side by side, camera on again`);assert.equal(m.composition,'side');
+  await host('layout','screen-corner');await composed(sel,'screen-corner',2);
+  // The screen share turned off beside a camera: the camera fills the picture, with no dead screen under it.
+  await host('off','screen');await composed(sel,'camera-only',1);m=await playing(sel,1,`${where}, camera only`);
+  assert.deepEqual(m.videos.map(v=>v.label),['Host camera']);
+  const cameraOnly=await drawn(sel);
+  assert.deepEqual(videosOf(cameraOnly)[0].slice(2),[0,0,...cameraOnly.box],`${where}: the camera fills the picture's box`);
+  // Camera off with no screen share: the "waiting" state, as before anything was on. No <video>, no box.
+  await host('off','camera');await composed(sel,'empty',0);
+  assert.deepEqual(await drawn(sel),neither,`${where}: camera off with no screen share is the waiting picture, with no <video>`);
+  // And on again from nothing.
+  await host('on','camera');await composed(sel,'camera-only',1);await playing(sel,1,`${where}, camera on from nothing`);
+  assert.deepEqual(await drawn(sel),cameraOnly);
+  assert.deepEqual(await fake().then(f=>[f.connects,f.open]),[1,1],`${where}: none of it reconnects`);
+ };
+ saved=[{type:'room',source:'main'},{type:'video',source:'main'},null,null,null,null];
+ await p.setViewport({width:1920,height:1080});await p.goto(base+'/chat/six?studio=real');
+ await cameraOff('Six card',false);
+ await p.setViewport({width:390,height:844,isMobile:true,hasTouch:true});await p.goto(base+'/chat/six?studio=real');
+ await p.waitForSelector(tab(2),{visible:true,...T});await p.click(tab(2));
+ await cameraOff('Six on a phone',true);await noSideScroll();
+ console.log('PASS camera off: no camera box is left (unpublished or muted; corner and side by side; computer and phone), the screen share fills the picture as if the camera had never been on, and the camera shows again when turned back on');
  assert.deepEqual(errors,[]);console.log('chat-studio-card-browser: all checks passed');
 }catch(e){console.error(e);process.exitCode=1;}finally{server.closeAllConnections();await browser?.close();await new Promise(r=>server.close(r));await rm(dir,{recursive:true,force:true});}

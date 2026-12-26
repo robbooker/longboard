@@ -6,6 +6,10 @@ import {createServer} from 'node:http';
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 const output=await mkdtemp(join(tmpdir(),'chat-opening-'));
+// SWITCH-FAST: `--page` runs the room checks against a server that answers a room's opening with its
+// landing page and reply counts in the same answer (lib/chatRoomSwitch.ts). Without it the server
+// answers the landing spot alone, as before, and the page asks for the messages itself.
+const PAGE=process.argv.includes('--page');
 const mocks={
  'next/link':`import React from 'react';export default function Link({children,scroll,...props}){return <a {...props}>{children}</a>}`,
  'next/dynamic':`export default ()=>()=>null`,
@@ -21,16 +25,18 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address()
 const browser=await puppeteer.launch({executablePath:'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 try{
- for(const mode of ['dm','room'])for(const width of [1440,390]){
+ for(const mode of PAGE?['room']:['dm','room'])for(const width of [1440,390]){
   const page=await browser.newPage();await page.setViewport({width,height:900});const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack)});
-  let anchor=id(mode==='dm'?80:40),delay=0,openingFinished=false,newRequested=false;const reads=[],sent=[];
+  let anchor=id(mode==='dm'?80:40),delay=0,openingFinished=false,newRequested=false;const reads=[],sent=[];let withPage=0,aroundAsked=0;
   await page.evaluateOnNewDocument(f=>{window.fixture=f;},{mode,roomMessages});
   await page.setRequestInterception(true);
   page.on('request',async request=>{
    const url=new URL(request.url());if(!url.pathname.startsWith('/api/'))return request.continue();
    const respond=body=>request.respond({status:200,contentType:'application/json',body:JSON.stringify(body)});
    if(url.pathname==='/api/chat/updates'){const paths=JSON.parse(request.postData()).paths;const results=await page.evaluate(async paths=>Promise.all(paths.map(async path=>{const response=await fetch(path);return {path,status:response.status,data:await response.json()};})),paths);return respond({results});}
-   if(url.pathname==='/api/chat/opening'){openingFinished=false;await pause(delay);openingFinished=true;return respond({messageId:anchor,readThrough:80});}
+   if(url.pathname==='/api/chat/opening'){openingFinished=false;await pause(delay);openingFinished=true;
+    if(PAGE&&url.searchParams.get('page')==='1'&&url.searchParams.has('room')){if(anchor)withPage++;return respond({messageId:anchor,readThrough:80,combined:true,...(anchor?{page:{messages:roomMessages.map(m=>({...m,room_slug:url.searchParams.get('room')})),reactions:[]},replies:{counts:Object.fromEntries(roomMessages.map(m=>[m.id,0]))}}:{})});}
+    return respond({messageId:anchor,readThrough:80});}
    if(url.pathname==='/api/chat/inbox'){
     if(request.method()==='POST'){const body=JSON.parse(request.postData());if(body.action==='request'||body.action==='send'){newRequested=true;const message={...dmMessages[0],id:id(500+sent.length),seq:500+sent.length,body:body.body,client_id:body.clientId};sent.push(message);return respond({conversationId:'20000000-0000-4000-8000-000000000002',message});}if(body.action==='read')reads.push({...body,openingFinished});return respond({ok:true});}
     if(!url.searchParams.has('conversation'))return respond({conversations:[{id:conversation,status:'accepted',incoming:false,otherId:other,otherName:'Bob',blockedByMe:false,unavailable:false,lastBody:'Hello',updatedAt:'2026-09-21T12:00:00Z',unread:1},...(newRequested?[{id:'20000000-0000-4000-8000-000000000002',status:'accepted',incoming:false,otherId:'10000000-0000-4000-8000-000000000003',otherName:'Carol',blockedByMe:false,unavailable:false,lastBody:'New request',updatedAt:'2026-09-21T12:00:00Z',unread:0}]:[])]});
@@ -40,6 +46,7 @@ try{
     if(url.searchParams.has('ids'))return respond({messages:dmMessages.filter(m=>url.searchParams.get('ids').split(',').includes(m.id))});
     return respond({messages:dmMessages.slice(-50),hasMore:true});
    }
+   if(url.pathname==='/api/chat/history'&&url.searchParams.has('around'))aroundAsked++;
    if(url.pathname==='/api/chat/history')return respond({messages:roomMessages.map(m=>({...m,room_slug:url.searchParams.get('room')})),reactions:[]});
    if(url.pathname==='/api/chat/pins')return respond({pins:[]});
    if(url.pathname==='/api/chat/favorite')return respond({favorite:null});
@@ -55,15 +62,17 @@ try{
    const distance=await page.$eval(`#chat-message-${id(40)}`,n=>n.getBoundingClientRect().top-n.parentElement.getBoundingClientRect().top);
    assert.ok(Math.abs(distance)<5,`Room unread target ${width}: ${distance}`);
    assert.ok(reads.every(r=>!r.roomThrough||r.roomThrough<=80),'room prematurely marked newer history read');
+   if(PAGE){assert.ok(withPage>=1,'the opening answer carried the landing page');assert.equal(aroundAsked,0,'no second request for the page around the landing message');}else assert.ok(aroundAsked>=1,'the page around the landing message was asked for');
    // A normal room switch and return ignores the stale cached scroll snapshot.
    anchor=null;
+   /* #663: Community starts folded here (no open-start switch on this page): open it, as a member does, to reach Social. */ await page.evaluate(()=>document.querySelector('[data-sidebar-fold="community"][aria-expanded="false"]')?.click());await page.waitForSelector('a[href="/chat?room=social"]');
    await page.evaluate(()=>document.querySelector('a[href="/chat?room=social"]').click());await pause(150);
    await page.evaluate(()=>document.querySelector('a[href="/chat?room=main"]').click());await pause(250);
    assert.ok(await page.$eval(`#chat-message-${id(80)}`,n=>{const p=n.parentElement;return p.scrollHeight-p.scrollTop-p.clientHeight<5;}),'cached room reopen latest');assert.ok(reads.every(r=>!r.roomThrough||r.roomThrough<=80),'activity ahead of loaded room history was marked read');
    // A notification deep link takes precedence over automatic opening.
    await page.goto(`http://127.0.0.1:${port}/#chat-message-${id(10)}`);await page.waitForSelector(`#chat-message-${id(10)}`);await pause(200);
    const visible=await page.$eval(`#chat-message-${id(10)}`,n=>{const b=n.getBoundingClientRect(),p=n.parentElement.getBoundingClientRect();return b.bottom>p.top&&b.top<p.bottom;});assert.ok(visible,'explicit room deep link');
-   assert.deepEqual(errors,[]);await page.close();console.log(`PASS room ${width}: oldest unread, read boundary, cached reopen, explicit deep link`);continue;
+   assert.deepEqual(errors,[]);await page.close();console.log(`PASS room ${width}${PAGE?' (landing page in the opening answer)':''}: oldest unread, read boundary, cached reopen, explicit deep link`);continue;
   }
   await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(b=>b.textContent.includes('Bob')));
   const clickText=async text=>page.evaluate(t=>{const b=Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes(t));if(!b)throw Error('No button '+t);b.click();},text);

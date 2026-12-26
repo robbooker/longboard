@@ -1,0 +1,573 @@
+{
+  "about": "The chat area walls. Checked on every pull request by scripts/area-walls/check.mjs (the 'Chat release checks' job). An area is every file its \"files\" globs match. Files outside an area may import only its \"public\" files; an older crossing that reaches past them is on \"allowed\" with a reason until it is untangled. The Trading Desk has its own, stricter wall: scripts/desk-wall/rules.json. Guide: docs/chat-area-walls.md.",
+  "scan": ["app", "components", "content", "lib", "scripts", "types", "middleware.ts"],
+  "ignore": ["**/__tests__/**","**/*.test.*","scripts/tests/**"],
+  "areas": [
+    {
+      "id": "gainers",
+      "name": "Gainers",
+      "protects": "The Gainers Table, the gainers room's alerts and news, the balloons, the lookups that fill in each stock's facts, and the daily gainers page.",
+      "files": [
+        "lib/chatGainers**",
+        "lib/gainerBalloons/**",
+        "lib/gainersLevels**",
+        "lib/gainersLookup**",
+        "lib/gainersIbFtp.ts",
+        "lib/studioGainersMini.ts",
+        "components/chat/ChatGainers**",
+        "components/chat/GainersAlertNews**",
+        "components/chat/balloons/**",
+        "components/chat/useMiniGainersFeed.ts",
+        "components/gainers/**",
+        "app/gainers/**",
+        "app/api/chat/gainers/**",
+        "app/api/chat/balloons/**",
+        "app/api/cron/gainers-lookup/**",
+        "scripts/gainers/**",
+        "scripts/gainers-daily/**",
+        "scripts/gainers-lookup/**"
+      ],
+      "public": [
+        { "file": "components/chat/ChatGainersTable.tsx", "offers": "The Gainers Table page, opened by the chat screen and as a card in the Quad and Six views.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/cards/cardComponents.tsx"] },
+        { "file": "components/chat/balloons/GainerBalloons.tsx", "offers": "The balloons page, opened by the chat screen and as a card in the Quad and Six views.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/cards/cardComponents.tsx"] },
+        { "file": "components/chat/GainersAlertNews.tsx", "offers": "The news line under a gainers alert, shown by the message row.", "onlyFrom": ["components/chat/RoomMessageRow.tsx"] },
+        { "file": "components/chat/useMiniGainersFeed.ts", "offers": "The live feed behind the small gainers list in the Studio and the Trading Desk." },
+        { "file": "lib/studioGainersMini.ts", "offers": "Labels and sorting for the small gainers list in the Studio and the Trading Desk." },
+        { "file": "lib/chatGainersFacts.ts", "offers": "The shape of a stock's facts and the labels for price, change and volume. No database, no network." },
+        { "file": "lib/chatGainersBorrow.ts", "offers": "The shape of a borrow quote and its labels. No database, no network." },
+        { "file": "lib/chatGainersBorrowDb.ts", "offers": "The one read of a day's stored borrow quotes by ticker (borrowForDay). Read only, never throws; the caller passes its own database client." },
+        { "file": "lib/chatGainersAlertNews.ts", "offers": "Adds the news line to gainers alerts when room history is read." },
+        { "file": "lib/chatGainersRowNews.ts", "offers": "The shape of a stock's press-release list and how to read and label it, for the stage's stock panel. No database, no network.", "onlyFrom": ["components/chat/stage/StageStockPanel.tsx"] },
+        { "file": "lib/gainerBalloons/places.server.ts", "offers": "The search of the balloons' list of U.S. places and its rate limit, for the member's location picker. Server only; no database, no network.", "onlyFrom": ["app/api/chat/member/location/route.ts"] }
+      ],
+      "allowed": [],
+      "tests": ["lib/__tests__/chatGainersQuotes.test.ts", "lib/__tests__/chatGainersShares.test.ts"]
+    },
+    {
+      "id": "club",
+      "name": "Booker Stock Club",
+      "protects": "The club's alerts and cards, the club admin panel, the alerts journal, the Monday reminders, the club apps and Superstar Shorts.",
+      "files": [
+        "lib/stockClub**",
+        "lib/club/**",
+        "lib/chatClub**",
+        "lib/clubApps**",
+        "lib/superstarShorts**",
+        "lib/freeWilly**",
+        "components/chat/StockClub**",
+        "components/chat/clubApps/**",
+        "components/chat/superstar/**",
+        "app/api/chat/club/**",
+        "app/api/chat/superstar/**",
+        "app/api/chat/free-willy/**",
+        "app/api/cron/stock-club/**",
+        "app/api/cron/club-monday-reminders/**",
+        "app/api/admin/club-monday-reminders/**",
+        "app/api/admin/stock-club-alerts/**",
+        "app/api/club/**",
+        "app/admin/club-monday-reminders/**",
+        "app/admin/stock-club-alerts/**",
+        "app/chat/superstar/**",
+        "app/chat/club-journal/**",
+        "scripts/club/**"
+      ],
+      "public": [
+        { "file": "components/chat/StockClubAdmin.tsx", "offers": "The club admin panel, opened by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/StockClubJournalLink.tsx", "offers": "The Journal link at the top of the club room, shown by the room header.", "onlyFrom": ["components/chat/room/ChatHeader.tsx"] },
+        { "file": "components/chat/StockClubCard.tsx", "offers": "The club alert card, shown by the message row.", "onlyFrom": ["components/chat/RoomMessageRow.tsx"] },
+        { "file": "components/chat/clubApps/ClubAppPage.tsx", "offers": "The club app pages (Free Willy, The $5,000 Project, Big Trades), opened by the chat screen and as cards.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/cards/cardComponents.tsx"] },
+        { "file": "components/chat/superstar/SuperstarShorts.tsx", "offers": "The Superstar Shorts page, opened by the chat screen and as a card.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/cards/cardComponents.tsx"] },
+        { "file": "lib/clubApps.ts", "offers": "The names and ids of the club apps. No database, no network." },
+        { "file": "lib/clubAppsAccess.ts", "offers": "Who may open each club app." },
+        { "file": "lib/superstarShortsAccess.ts", "offers": "Who may open Superstar Shorts. Kept small on purpose (see lib/__tests__/chatAppsImportGraph.test.ts)." },
+        { "file": "lib/superstarShorts.ts", "offers": "The shape of a Superstar Shorts card and its tiers, for the pop-up alerts. No database, no network." },
+        { "file": "lib/stockClub.ts", "offers": "The club bot's name, the room description and the shape of a club pick. No database, no network." },
+        { "file": "lib/chatClubLive.ts", "offers": "Whether the club's chat is open right now, asked by the routes that post messages." },
+        { "file": "lib/chatClubWebinarClear.ts", "offers": "Clears the club's webinar chat when it is due, called by the push cron and the stage notifier." },
+        { "file": "lib/stockClubReportHook.ts", "offers": "The one call the morning report makes when a report is saved.", "onlyFrom": ["lib/morning-report/service.ts"] },
+        { "file": "lib/stockClubLookupNeeds.ts", "offers": "The one question the gainers lookup asks the club: which of today's club tickers still need facts or a borrow check (clubLookupNeeds).", "onlyFrom": ["lib/chatGainersLookup.ts"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "dms",
+      "name": "DMs",
+      "protects": "Direct messages: the inbox, the threads, starting a DM, the unread DMs button and sound, and Booker Bot's DMs.",
+      "files": [
+        "lib/chatDirectMessages**",
+        "lib/chatDm**",
+        "lib/chatUnreadDms**",
+        "lib/dmSound.ts",
+        "lib/chatBotDm.ts",
+        "lib/chatReads/inbox.ts",
+        "components/chat/Direct**",
+        "components/chat/StartDirectMessage**",
+        "components/chat/UnreadDmsButton**",
+        "components/chat/cards/DmInboxCard**",
+        "components/chat/hooks/useDmSound.ts",
+        "components/chat/hooks/useMultiViewDms.ts",
+        "app/api/chat/inbox/**",
+        "app/api/chat/dm-members/**"
+      ],
+      "public": [
+        { "file": "components/chat/DirectInbox.tsx", "offers": "The DM inbox and threads, opened by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/StartDirectMessage.tsx", "offers": "The start-a-DM box in the sidebar.", "onlyFrom": ["components/chat/room/RoomNav.tsx"] },
+        { "file": "components/chat/UnreadDmsButton.tsx", "offers": "The unread DMs button in the top bar and the multi-room views." },
+        { "file": "components/chat/cards/DmInboxCard.tsx", "offers": "The DM inbox as a card in the Quad and Six views." },
+        { "file": "components/chat/hooks/useDmSound.ts", "offers": "The new-DM sound in the multi-room views." },
+        { "file": "components/chat/hooks/useMultiViewDms.ts", "offers": "Unread DM counts for the multi-room views." },
+        { "file": "lib/chatDirectMessages.ts", "offers": "The shape of a member, a conversation and a DM, and the DM error names. Used across the chat." },
+        { "file": "lib/chatUnreadDms.ts", "offers": "The unread DMs count and the 'show my DMs' signal." },
+        { "file": "lib/chatBotDm.ts", "offers": "Sends a DM from Booker Bot (reminders, scripts)." },
+        { "file": "lib/chatReads/inbox.ts", "offers": "The inbox read, shared with the combined updates route and the card options." }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "tv",
+      "name": "TV",
+      "protects": "Rob Booker TV (the /tv pages and tv.robbooker.com) and Booker Tube (the video picks page in chat).",
+      "files": [
+        "app/tv/**",
+        "app/api/tv/**",
+        "components/tv/**",
+        "lib/tv/**",
+        "lib/fonts/tvFonts.ts",
+        "scripts/tv/**",
+        "lib/videoPicks**",
+        "components/chat/videoPicks/**",
+        "app/api/chat/video-picks/**",
+        "app/api/cron/video-picks/**"
+      ],
+      "public": [
+        { "file": "components/chat/videoPicks/VideoPicksPage.tsx", "offers": "The Booker Tube page, opened by the chat's page view.", "onlyFrom": ["components/chat/ChatPageView.tsx"] },
+        { "file": "lib/tv/host.ts", "offers": "Whether a request is for tv.robbooker.com, asked by the middleware and site-wide loaders." }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "billing",
+      "name": "Membership and Billing",
+      "protects": "What people pay for and what it opens: the Stripe webhook and what each Stripe event does to the member records (purchases, refunds, chargebacks), the entitlements those records grant, the Inner Circle upgrade, the join and welcome pages and emails, the email-code sign-in doors, and Member Management.",
+      "files": [
+        "lib/members/**",
+        "lib/memberAccess.ts",
+        "lib/memberManagerAuth.ts",
+        "components/members/**",
+        "app/join/**",
+        "app/members/**",
+        "app/chat/upgrade/**",
+        "app/admin/members/**",
+        "app/api/members/**",
+        "app/api/admin/members/**",
+        "app/api/stripe/**",
+        "app/api/cron/member-welcomes/**",
+        "app/api/cron/member-access-reminders/**",
+        "scripts/members/**"
+      ],
+      "public": [
+        { "file": "lib/memberAccess.ts", "offers": "The one question other areas may ask: what has this member bought? The entitlement key names (the Inner Circle's among them), the check on a signed-in request (accessHasEntitlement), the read of a member's active keys (memberEntitlements, hasEntitlement) and the email and key tidy-up helpers. Read only: it never grants, changes or charges anything." },
+        { "file": "lib/members/unmatchedPurchases.ts", "offers": "The list of paid Stripe checkouts that matched no product (listUnmatchedPurchases): the Stripe event id and its times, never who paid. Read only, for the watchdog's alert.", "onlyFrom": ["lib/opsWatchdogServer.ts"] },
+        { "file": "lib/members/upgradeOffer.ts", "offers": "The one question about the Inner Circle upgrade: would the upgrade page offer it to this member (canSeeUpgradeRow, a read), and where that page is (UPGRADE_PATH). For the 'Upgrade to Inner Circle' row in Apps and the upgrade line under a club alert. The payment links and the purchase reference stay inside.", "onlyFrom": ["app/chat/page.tsx", "app/api/trading-desk/tradezero/alert/route.ts"] },
+        { "file": "lib/members/oneTapLinks.ts", "offers": "What the club's Monday reminders need to put a member's one-tap sign-in link and one-click unsubscribe link in an email (issueWelcomeToken, supabaseWelcomeStore, promoUnsubscribeLinks). Making a link adds a row to member_welcome_tokens: the one public file that writes a member table. The welcome and purchase emails stay inside.", "onlyFrom": ["lib/club/mondayReminderStore.ts"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "webinar",
+      "name": "Webinar Sign-up",
+      "protects": "The briefing webinar that sells the club: its sign-up and watch pages, the confirmation, reminder and follow-up emails, unsubscribing, and the registrations and sales numbers for admins.",
+      "files": [
+        "lib/webinar/**",
+        "components/webinar/**",
+        "app/webinar/**",
+        "app/api/webinar/**",
+        "app/api/cron/webinar-followups/**",
+        "app/api/cron/webinar-reminders/**",
+        "app/admin/webinar-registrations/**",
+        "app/api/admin/webinar-registrations/**",
+        "app/api/admin/webinar/**",
+        "scripts/webinar/**"
+      ],
+      "public": [
+        { "file": "lib/webinar/emailFrame.ts", "offers": "The page frame the briefing emails are built in (renderWebinarEmailHtml, escapeHtml, the sender name), for the TV emails that use the same frame. Text only: no database, no network.", "onlyFrom": ["lib/tv/subscribe.ts", "lib/tv/newEpisodeEmail.ts"] },
+        { "file": "lib/webinar/quietHours.ts", "offers": "The quiet-hours rule for email (isFollowupQuietHours, 9 PM to 8 AM Eastern), for the member access reminders that hold their emails overnight the same way. A time check: no database, no network.", "onlyFrom": ["lib/members/accessReminders.ts", "scripts/members/access-reminders-dry-run.ts"] }
+      ],
+      "allowed": [
+      ]
+    },
+    {
+      "id": "calendar",
+      "name": "Calendar of Events",
+      "protects": "The schedule of live webinars: the series and dates admins keep, the Calendar page members see, the calendar feeds to subscribe to, and the Go live list built from it.",
+      "files": [
+        "lib/webinarCalendar/**",
+        "lib/chatWebinarSchedule**",
+        "components/chat/webinarCalendar/**",
+        "app/chat/calendar/**",
+        "app/calendar/**",
+        "app/api/chat/pages/webinar-calendar/**",
+        "app/admin/webinar-schedule/**",
+        "app/api/admin/webinar-schedule/**"
+      ],
+      "public": [
+        { "file": "components/chat/webinarCalendar/WebinarCalendarPage.tsx", "offers": "The Calendar page, opened by the chat's page view and as a card.", "onlyFrom": ["components/chat/ChatPageView.tsx", "components/chat/cards/cardComponents.tsx"] },
+        { "file": "lib/chatWebinarSchedule.ts", "offers": "The shape of the Go live list and how to build and label it, for the chat screen and the sidebar. No database, no network." },
+        { "file": "lib/chatWebinarScheduleServer.ts", "offers": "The one read of the schedule behind the Go live list, made when the chat screen loads.", "onlyFrom": ["app/chat/page.tsx"] },
+        { "file": "lib/webinarCalendar/ics.ts", "offers": "The shape of a webinar series and date, and the date and time-zone maths (Central time, weekdays, next dates). No database, no network. Used widely: treat it as shared." },
+        { "file": "lib/webinarCalendar/load.ts", "offers": "The read of the saved schedule (series and dates), for the Helper and Desk Strip. Read only.", "onlyFrom": ["lib/chatHelperWebinars.ts", "lib/deskStripServer.ts"] },
+        { "file": "lib/webinarCalendar/validate.ts", "offers": "A room's display name for the schedule (roomLabelForSlug), for the Helper's webinar answers.", "onlyFrom": ["lib/chatHelperWebinars.ts"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "reader",
+      "name": "Reader",
+      "protects": "The Reader: the library of books, the reading screen, each member's place in a book, and adding and ordering books.",
+      "files": [
+        "lib/reader**",
+        "components/reader/**",
+        "app/reader/**",
+        "app/api/chat/reader/**"
+      ],
+      "public": [
+        { "file": "components/reader/ReaderLibrary.tsx", "offers": "The Reader's library page, opened by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "components/reader/ReaderPane.tsx", "offers": "The Reader as a card in the Quad and Six views.", "onlyFrom": ["components/chat/cards/cardComponents.tsx"] },
+        { "file": "lib/readerAccess.ts", "offers": "Who may open the Reader, asked by the Apps list.", "onlyFrom": ["lib/chatApps.server.ts"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "tasks",
+      "name": "Tasks",
+      "protects": "The Tasks app: the task list and its page, who may open it, and the import from the older to-do site.",
+      "files": [
+        "lib/chatTasks**",
+        "components/chat/tasks/**",
+        "app/api/chat/tasks/**",
+        "scripts/tasks/**"
+      ],
+      "public": [
+        { "file": "lib/chatTasksAccess.ts", "offers": "Who may open Tasks, asked by the Apps list.", "onlyFrom": ["lib/chatApps.server.ts"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "search",
+      "name": "Search",
+      "protects": "Message search: the search box and results, where a search may look, and the index that search by meaning reads.",
+      "files": [
+        "lib/chatSearchScopes.ts",
+        "lib/chatEmbeddings.ts",
+        "components/chat/ChatSearch**",
+        "app/api/chat/search/**",
+        "app/api/cron/chat-index/**"
+      ],
+      "public": [
+        { "file": "components/chat/ChatSearch.tsx", "offers": "The search box and its results, opened by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "whatsnew",
+      "name": "What's New",
+      "protects": "The What's New notes: the route that posts a note and its pictures when a change goes live, and the scripts that send them.",
+      "files": [
+        "lib/chatWhatsNew**",
+        "app/api/chat/whats-new/**",
+        "scripts/whats-new/**"
+      ],
+      "public": [],
+      "allowed": []
+    },
+    {
+      "id": "studio",
+      "name": "Studio and Stage",
+      "protects": "Live video: the stage a room watches a live webinar on (LiveKit), raising a hand and coming on screen, recordings, who watched, the Studio the host broadcasts from and its watch page, the pop-out host panel, the Live video card, and the host's connection test.",
+      "files": [
+        "lib/chatStage**",
+        "lib/chatHostPanel**",
+        "lib/studio.ts",
+        "lib/studioCard.ts",
+        "lib/studioChange.ts",
+        "lib/studioServer.ts",
+        "lib/studioWatch.ts",
+        "lib/hostTest**",
+        "components/chat/stage/**",
+        "components/chat/studio/**",
+        "components/chat/hostTest/**",
+        "components/chat/StageWatchLive.tsx",
+        "components/chat/hooks/useStage**",
+        "components/chat/cards/StudioCardVideo.tsx",
+        "components/chat/cards/LiveVideoCard**",
+        "components/chat/popout/HostPanel**",
+        "app/api/chat/stage/**",
+        "app/api/chat/studio/**",
+        "app/api/chat/host-test/**",
+        "app/chat/studio/**",
+        "app/chat/host-panel/**",
+        "app/chat/host-test/**"
+      ],
+      "public": [
+        { "file": "components/chat/stage/StageMode.tsx", "offers": "The stage itself: the live video with the room's chat beside it, opened by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/stage/StagePhone.tsx", "offers": "The stage on a phone, opened by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/hooks/useStagePhone.ts", "offers": "Whether this screen should show the phone stage, asked by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/hooks/useStageStatus.ts", "offers": "A room's live-video state, kept up to date, for the chat screen and the pop-out chat.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/popout/ChatOnlyWindow.tsx"] },
+        { "file": "components/chat/hooks/useStageLiveRooms.ts", "offers": "Which rooms are live right now, for the Quad and Six views.", "onlyFrom": ["components/chat/QuadChat.tsx", "components/chat/SixChat.tsx"] },
+        { "file": "components/chat/StageWatchLive.tsx", "offers": "The Watch live button in the room header and the multi-room views.", "onlyFrom": ["components/chat/room/ChatHeader.tsx", "components/chat/QuadChat.tsx", "components/chat/SixChat.tsx"] },
+        { "file": "components/chat/popout/HostPanelPopoutButton.tsx", "offers": "The button in the room header that opens the pop-out host panel.", "onlyFrom": ["components/chat/room/ChatHeader.tsx"] },
+        { "file": "components/chat/cards/LiveVideoCard.tsx", "offers": "The Live video card in the Quad and Six views.", "onlyFrom": ["components/chat/cards/cardComponents.tsx", "components/chat/QuadChat.tsx"] },
+        { "file": "components/chat/stage/StageRecordingControl.tsx", "offers": "The recording controls on a live notice, shown by the message row.", "onlyFrom": ["components/chat/RoomMessageRow.tsx"] },
+        { "file": "components/chat/stage/StageWhoWatchedNotice.tsx", "offers": "The who-watched line on a finished broadcast, shown by the message row.", "onlyFrom": ["components/chat/RoomMessageRow.tsx"] },
+        { "file": "lib/chatStageRecording.ts", "offers": "The shape of a broadcast's recording and its labels, for the message row. No database, no network.", "onlyFrom": ["components/chat/RoomMessageRow.tsx"] },
+        { "file": "lib/chatStageLive.ts", "offers": "The live-video state of a room, which rooms have a stage, and the stage's window event. No imports, no database, no network. Used widely: treat it as shared." },
+        { "file": "lib/chatStageNotice.ts", "offers": "The words of the 'live now' notice (room message, bell, phone) and how the chat recognises that message. No imports, no database, no network. Used widely: treat it as shared." },
+        { "file": "lib/chatStageWindow.ts", "offers": "The Watch live link: opens the stage in its own browser tab, one per room. No database, no network." },
+        { "file": "lib/chatStageVideo.ts", "offers": "A room's live-video settings (stageVideoConfig), read when a chat page loads and for the card options." },
+        { "file": "lib/chatStageMode.ts", "offers": "Whether this member may open a room's stage (stageModeAllowed), asked when the chat screen loads.", "onlyFrom": ["app/chat/page.tsx"] },
+        { "file": "lib/studioServer.ts", "offers": "Whether the Studio is live, and whether this member may host or watch it, read when the chat screen loads.", "onlyFrom": ["app/chat/page.tsx"] },
+        { "file": "lib/chatStageNotify.ts", "offers": "The phone notification for a 'live now' notice, built for the push sender.", "onlyFrom": ["lib/chatPush.ts"] },
+        { "file": "lib/chatStageRecordingServer.ts", "offers": "Adds each broadcast's recording to room history when it is read.", "onlyFrom": ["app/api/chat/route.ts"] },
+        { "file": "lib/chatStageRemove.ts", "offers": "Takes a member off every live stage when their access is removed (suspension, role change, unlink, entitlement or tag change)." }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "push",
+      "name": "Phone Notifications",
+      "protects": "Push notifications: turning them on for a device, the settings and the 'notifications are off' prompt, the queue of pushes and the cron that sends them, and the setup scripts.",
+      "files": [
+        "lib/chatPush**",
+        "components/chat/ChatPush**",
+        "components/chat/usePushPrompt.ts",
+        "app/api/chat/push/**",
+        "app/api/cron/chat-push/**",
+        "scripts/chat-push-setup.mjs",
+        "scripts/test-chat-push-migration.mjs"
+      ],
+      "public": [
+        { "file": "components/chat/ChatPushSettings.tsx", "offers": "The notification settings panel, opened by the chat screen and the multi-room help.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/ChatHelperMultiView.tsx"] },
+        { "file": "components/chat/ChatPushPrompt.tsx", "offers": "The 'notifications are off' prompt on a phone.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/room/ChatHeader.tsx"] },
+        { "file": "components/chat/usePushPrompt.ts", "offers": "Whether to show the 'notifications are off' icon in the room header.", "onlyFrom": ["components/chat/room/ChatHeader.tsx"] },
+        { "file": "lib/chatPushBrowser.ts", "offers": "This device's push state in the browser: the owner key and the on/off event. No database.", "onlyFrom": ["components/chat/room/ChatHeader.tsx", "components/chat/ShortScoutProfileSwitch.tsx"] },
+        { "file": "lib/chatPush.ts", "offers": "Queues a push for a new message, DM, poll or club alert (the routes that post, and two scripts)." }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "games",
+      "name": "Games",
+      "protects": "The Games library and its games (Backgammon, Blocks), the weekly Crossword, and who may open them.",
+      "files": [
+        "lib/games/**",
+        "lib/crossword**",
+        "components/chat/games/**",
+        "components/chat/crossword/**",
+        "app/chat/games/**",
+        "app/api/chat/crossword/**"
+      ],
+      "public": [
+        { "file": "components/chat/crossword/CrosswordApp.tsx", "offers": "The Crossword page, opened by the chat screen and as a card.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/cards/cardComponents.tsx"] },
+        { "file": "lib/crosswordAccess.ts", "offers": "Who may open the Crossword (canUseCrossword): asked by the Apps list; Superstar Shorts and TV ask the same question for their own gates.", "onlyFrom": ["lib/chatApps.server.ts", "lib/superstarShortsAccess.ts", "lib/tv/server.ts"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "ssnews",
+      "name": "Short Selling News",
+      "protects": "The Short Selling News reports: the report pages, reading and parsing a report, who may open them, and the bot that posts them.",
+      "files": [
+        "lib/shortSellingNews/**",
+        "lib/fonts/shortSellingNewsFonts.ts",
+        "components/chat/ShortSellingReportLink**",
+        "app/chat/short-selling-news/**",
+        "scripts/chat-bots/*short-selling-news*"
+      ],
+      "public": [
+        { "file": "components/chat/ShortSellingReportLink.tsx", "offers": "The report link under a Short Selling News post, with its copy-the-stocks button, shown by the message row.", "onlyFrom": ["components/chat/RoomMessageRow.tsx"] },
+        { "file": "lib/shortSellingNews/parse.ts", "offers": "The shape of a report and how to read one out of a post. No database, no network.", "onlyFrom": ["components/chat/RoomMessageRow.tsx", "components/chat/room/RoomMessageList.tsx", "lib/deskStrip.ts"] },
+        { "file": "lib/shortSellingNews/load.ts", "offers": "The read of the latest reports, for Desk Strip. Read only.", "onlyFrom": ["lib/deskStripServer.ts"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "insights",
+      "name": "AI Insights",
+      "protects": "The AI Insights room: the daily write-up, the answers to members' replies, and the cron and admin route that run them.",
+      "files": [
+        "lib/chatAiInsights**",
+        "app/api/admin/ai-insights/**",
+        "app/api/cron/ai-insights/**"
+      ],
+      "public": [
+        { "file": "lib/chatAiInsightsText.ts", "offers": "AI Insights wording: the bot's name, the room's path and description, the note's link and the write-up's light formatting. No database, no network." },
+        { "file": "lib/chatAiInsightsAnswers.ts", "offers": "The one call made after a member's reply in AI Insights is saved (answerAiInsightsReply).", "onlyFrom": ["app/api/chat/route.ts"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "runner",
+      "name": "Runner Risk Watch",
+      "protects": "Runner Risk Watch: the report pages, the admin page, and the routes behind them.",
+      "files": [
+        "lib/chatRunnerWatch**",
+        "components/runner-watch/**",
+        "app/runner-watch/**",
+        "app/admin/runner-watch/**",
+        "app/api/admin/runner-watch/**",
+        "app/api/chat/runner-watch/**"
+      ],
+      "public": [
+        { "file": "lib/chatRunnerWatchText.ts", "offers": "Runner Risk Watch wording and link handling for a post in the room. No database, no network.", "onlyFrom": ["components/chat/ChatMessageBody.tsx"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "helper",
+      "name": "Helper",
+      "protects": "Booker Bot, the '?' helper: its panel in the single chat and in the Dual, Quad and Six views, the actions it can take, who may use it, and the route and model behind its answers.",
+      "files": [
+        "lib/chatHelper**",
+        "components/chat/ChatHelper**",
+        "components/chat/MultiViewHelp.tsx",
+        "app/api/chat/helper/**"
+      ],
+      "public": [
+        { "file": "components/chat/ChatHelper.tsx", "offers": "The helper's panel, opened by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/MultiViewHelp.tsx", "offers": "The '?' in the toolbar of the Dual, Quad and Six views; the panel behind it loads on demand.", "onlyFrom": ["components/chat/QuadChat.tsx", "components/chat/SixChat.tsx"] },
+        { "file": "lib/chatHelperActions.ts", "offers": "The shape of what the chat screen hands the helper so its actions can act (HelperActionContext; the chat screen takes the type only).", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "lib/chatHelperAudience.ts", "offers": "Who may use the helper (helperAudience, helperAllowedFor), asked when a chat page loads. Reads two settings; no database, no network.", "onlyFrom": ["app/chat/page.tsx", "app/chat/dual/page.tsx", "app/chat/quad/page.tsx", "app/chat/six/page.tsx"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "features",
+      "name": "Feature Requests",
+      "protects": "The private feature request channel (/chat/features): requests, their discussion and approval, its notifications and the sound a new one makes, and the queue script the desktop worker reads.",
+      "files": [
+        "lib/chatFeature**",
+        "lib/chatReads/features.ts",
+        "components/chat/Feature**",
+        "components/chat/hooks/useNotificationSound.ts",
+        "lib/notificationSound.ts",
+        "app/api/chat/features/**",
+        "app/chat/features/**",
+        "scripts/chat-feature-queue.mjs"
+      ],
+      "public": [
+        { "file": "lib/chatFeatures.ts", "offers": "Whether this member is in the feature request channel (featureAccess), asked when the chat loads and by the combined updates route.", "onlyFrom": ["lib/chatBootstrap.ts", "app/api/chat/updates/route.ts"] },
+        { "file": "lib/chatReads/features.ts", "offers": "The read of a member's feature request notifications, shared with the combined updates route.", "onlyFrom": ["app/api/chat/updates/route.ts"] },
+        { "file": "components/chat/FeatureNotifications.tsx", "offers": "The feature request notifications shown in the bell.", "onlyFrom": ["components/chat/ChatActivityBell.tsx"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "deskstrip",
+      "name": "Desk Strip",
+      "protects": "Desk Strip, the owner's one-row dashboard (/chat/desk-strip): its page, its row, the shaping of what it shows and the route that reads it.",
+      "files": [
+        "lib/deskStrip**",
+        "components/chat/deskStrip/**",
+        "app/api/chat/desk-strip/**",
+        "app/chat/desk-strip/**"
+      ],
+      "public": [],
+      "allowed": []
+    },
+    {
+      "id": "polls",
+      "name": "Polls",
+      "protects": "Polls in rooms: making a poll, the poll card and voting, closing a poll, the route behind them, and the rules for what a reader may see of the votes.",
+      "files": [
+        "lib/chatPolls**",
+        "components/chat/ChatPoll**",
+        "app/api/chat/polls/**"
+      ],
+      "public": [
+        { "file": "components/chat/ChatPoll.tsx", "offers": "The poll card, the make-a-poll box, and the provider that keeps a screen's polls up to date: for the message row and the reply panel (the card), the two composers and the host panel (the box), and the three screens that show polls (the provider).", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/RoomMessageRow.tsx", "components/chat/ChatReplyPanel.tsx", "components/chat/room/RoomComposer.tsx", "components/chat/popout/HostPanelPolls.tsx", "components/chat/popout/HostPanelWindow.tsx", "components/chat/studio/StudioHostClient.tsx"] },
+        { "file": "lib/chatPollsText.ts", "offers": "The words a poll post starts with and how the chat recognises one (isPollBody). No imports, no database, no network." },
+        { "file": "lib/chatPollsHost.ts", "offers": "The poll as the host may see it (shapeHostPoll: live counts, never who voted on an anonymous poll) and its two shapes, for the stage's poll route and the pop-out host panel. Passes on three names from lib/chatPolls.ts and nothing else.", "onlyFrom": ["app/api/chat/stage/polls/route.ts", "components/chat/popout/HostPanelPolls.tsx"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "news",
+      "name": "News",
+      "protects": "The News Feed: the page of today's gainers' press releases and market headlines, the route that builds it, the rules for merging and labelling headlines, and the Polygon and FMP headline readers with their caches.",
+      "files": [
+        "lib/chatNews**",
+        "components/chat/ChatNewsFeed**",
+        "app/api/chat/news/**"
+      ],
+      "public": [
+        { "file": "components/chat/ChatNewsFeed.tsx", "offers": "The News Feed page, opened by the chat screen and as a card in the Quad and Six views.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/cards/cardComponents.tsx"] },
+        { "file": "lib/chatNews.ts", "offers": "The shape of a headline and of a Polygon and an FMP article, and the plain headline maths (one headline per story, New York times, same-release matching), for the Producer's morning feed and the gainers row news. No database, no network.", "onlyFrom": ["lib/producerFeed.ts", "lib/chatGainersRowNews.ts"] },
+        { "file": "lib/chatNewsReaders.ts", "offers": "The two cached reads of market headlines the Producer's morning run borrows (readFmpNews, cachedNews). Passes on those two names and nothing else: the caches, time limits and test resets stay inside.", "onlyFrom": ["app/api/producer/morning/route.ts"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "clarity",
+      "name": "Clarity",
+      "protects": "Clarity, 'Make clearer' in the Liz and Rob DM: the review of a draft before it is sent, dictation, the 'My original' note, which DM it is offered in, the routes and the model call behind it, and the saved originals.",
+      "files": [
+        "lib/clarity/**",
+        "components/chat/Clarity**",
+        "components/chat/hooks/useClarity.ts",
+        "app/api/chat/clarity/**"
+      ],
+      "public": [
+        { "file": "components/chat/ClarityComposer.tsx", "offers": "Clarity as the DM screen uses it: the hook, the tools above the composer (in-progress controls, the error line, the review panel) and the 'My original' note. The DM screen never touches Clarity's stylesheet or its other components.", "onlyFrom": ["components/chat/DirectInbox.tsx"] },
+        { "file": "lib/clarity/drafts.ts", "offers": "The one call made after a reviewed DM is sent: saves what the sender first wrote beside the message (saveClarityDraft).", "onlyFrom": ["app/api/chat/inbox/route.ts"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "radio",
+      "name": "Radio",
+      "protects": "Trader Radio in the Gainers room: the play and pause control, the page's one player and its listening rules, who may listen, and the routes for the listening key, the shared playout and the clips.",
+      "files": [
+        "lib/chatRadio**",
+        "components/chat/ChatRadio**",
+        "components/chat/room/useChatRadio.ts",
+        "app/api/chat/radio/**"
+      ],
+      "public": [
+        { "file": "components/chat/ChatRadio.tsx", "offers": "The Trader Radio control: play, pause, what is playing and volume in the Gainers room, and the small 'Trader Radio playing' marker everywhere else.", "onlyFrom": ["components/chat/room/ChatHeader.tsx", "components/chat/QuadChat.tsx", "components/chat/SixChat.tsx"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "bell",
+      "name": "Bell and Pop-up Alerts",
+      "protects": "The notification bell and what feeds it: the one read of a member's mentions, replies, reactions, unread DMs and unread counts, marking them read as they come on screen, the pop-up alerts (toasts) and their on and off switches, and each room's notify choice.",
+      "files": [
+        "lib/chatActivity**",
+        "lib/chatReads/activity.ts",
+        "lib/chatBellCounters.ts",
+        "lib/chatToasts**",
+        "lib/chatRoomNotify**",
+        "lib/chatNotificationOrder.ts",
+        "lib/chatVisibleNotifications.ts",
+        "components/chat/ChatActivity**",
+        "components/chat/ChatToasts**",
+        "components/chat/RoomNotifyChoice**",
+        "components/chat/hooks/useChatActivity.ts",
+        "components/chat/hooks/useVisibleChatNotifications.ts",
+        "app/api/chat/activity/**"
+      ],
+      "public": [
+        { "file": "components/chat/ChatActivityBell.tsx", "offers": "The bell and its list, in the room header and the Six view's toolbar; and the four calls the chat screen uses to open what a notification or pop-up alert points at.", "onlyFrom": ["components/chat/room/ChatHeader.tsx", "components/chat/SixChat.tsx", "components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/ChatActivityContext.tsx", "offers": "The page's one shared read of the bell: the provider each chat screen wraps itself in, and the hook that hands the unread counts to whatever shows them (the sidebar, pins, the tab title, the Go live alerts, the helper)." },
+        { "file": "components/chat/ChatToasts.tsx", "offers": "The pop-up alerts, shown by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/RoomNotifyChoice.tsx", "offers": "A room's notify choice (all messages, mentions only, muted), in the room header and the phone's info sheet.", "onlyFrom": ["components/chat/room/ChatHeader.tsx", "components/chat/room/PhoneInfoSheet.tsx"] },
+        { "file": "components/chat/hooks/useVisibleChatNotifications.ts", "offers": "Marks a member's notifications read as the messages they point at come on screen, for the three screens that show messages.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/ChatReplyPanel.tsx", "components/chat/DirectInbox.tsx"] },
+        { "file": "lib/chatActivity.ts", "offers": "The shape of what the bell reads (ChatActivity) and its empty value. No database, no network.", "onlyFrom": ["components/chat/room/ChatHeader.tsx", "components/chat/ChatTabCount.tsx", "components/chat/GoLiveAlerts.tsx", "lib/chatTabCount.ts"] },
+        { "file": "lib/chatRoomNotify.ts", "offers": "A room's notify level and the badge count that follows from it (roomNotifyLevel, roomBadgeCounts), for the sidebar, the pins and the room switcher. No database, no network.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/ChatPins.tsx", "components/chat/room/RoomNav.tsx"] },
+        { "file": "lib/chatToastsSwitches.ts", "offers": "The pop-up alert switches: the kinds a member can turn on and off, reading and saving a member's choices, and the event the club admin panel fires for its own alert. Passes on five names from lib/chatToasts.ts and nothing else." },
+        { "file": "lib/chatReads/activity.ts", "offers": "The bell's read, shared with the combined updates route, and the call that drops a member's remembered read after they act on a DM.", "onlyFrom": ["app/api/chat/updates/route.ts", "app/api/chat/inbox/route.ts"] }
+      ],
+      "allowed": []
+    }
+  ]
+}

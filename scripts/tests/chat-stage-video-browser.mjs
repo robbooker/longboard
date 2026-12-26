@@ -71,6 +71,16 @@
 // CHAT_SHOT_DIR saves stage-new-tab.png, quad-live-button.png, six-live-button.png, dual-live-button.png,
 // member-room-live.png, member-stage.png, admin-panel.png, admin-reset-confirm.png, admin-stage-live.png,
 // and room-message-live.png, bell.png, phone-room-message.png, room-message-ended.png.
+// #666: this took about 8 minutes on a shared runner (one of the two longest tests, so it set the
+// whole check's time); nearly all of it is the product's own waits (the 25 s grace, the half minute
+// before the server closes the room, the 10 s a seat must be held). It runs in two parts, each on a
+// fixture of its own (as chat-gainer-balloons):
+//   --part=main   everything up to and including "later broadcast";
+//   --part=seats  "two seats" alone: the admin opens the stage once (which makes the room's ingress,
+//                 as "admin opens the stage" checks in the main part), then the block as it was.
+// Every check is in exactly one part and none is changed. With no --part, and with --part=long
+// (browser-manifest.mjs runs that one on main only), it is the one run it was: "two seats" on the
+// room's third key, after two earlier broadcasts and a reset.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import http from 'node:http';
@@ -81,6 +91,9 @@ import {LOOKS,checkStageLooks} from './stage-theme-checks.mjs';
 const base=process.env.CHAT_TEST_URL||'http://localhost:3503',fixture=process.env.CHAT_FIXTURE_URL||'http://127.0.0.1:54503',STUB='http://127.0.0.1:54633';
 for(const url of [base,fixture,STUB])assert(['localhost','127.0.0.1'].includes(new URL(url).hostname));
 const shots=process.env.CHAT_SHOT_DIR,scale=Number(process.env.CHAT_TIMING_SCALE||1);
+const PART=process.argv.find(x=>x.startsWith('--part='))?.slice(7)??null,PARTS=['main','seats','long'];
+if(PART!==null&&!PARTS.includes(PART)){console.error(`chat-stage-video: no part named "${PART}" (--part= takes one of: ${PARTS.join(', ')})`);process.exit(2);}
+const runs=part=>!PART||PART==='long'||PART===part;
 const FAKE_KEY='FAKE-STREAM-KEY-for-tests-only',FAKE_KEY_2='FAKE-STREAM-KEY-for-tests-only-2',FAKE_KEY_3='FAKE-STREAM-KEY-for-tests-only-3',FAKE_ADDRESS='rtmps://fake-livekit.example.test/x';
 const control=async(path,body={})=>{const r=await fetch(fixture+'/test/'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),text=await r.text();assert.equal(r.status,200,text);return JSON.parse(text);};
 const sql=(text,args=[])=>control('sql',{sql:text,args});
@@ -245,6 +258,7 @@ const where=page=>page.evaluate(()=>{const list=[...document.querySelectorAll('a
 const settled=async page=>{let last,same=0;for(const began=Date.now();same<3;){const now=(await where(page)).scroll;same=now===last?same+1:0;last=now;assert(Date.now()-began<30000*scale,'the room never settled');await sleep(500);}};
 try{
  const bob=await newPage(),alice=await newPage();
+ if(runs('main')){
  // Not started: nothing at all for a member.
  await signIn(bob.page,base,'bob@example.test',{composer:LB,next:'/chat?room=main'});
  await send(bob.page,'Morning all.');
@@ -870,7 +884,18 @@ try{
  await until(async()=>(await notices())[1].body===ENDED_TEXT,'the message says it ended after a reset',60000);
  assert.deepEqual(alice.errors,[]);
  console.log('PASS later broadcast: announced again on the same key, not to a muted member or a bot; a drop and return inside 10 minutes tells nobody again; the admin connects only while it is live; a reset cuts it off');
+ }
+ // --part=seats: what the main part leaves behind that "two seats" needs: the room has its ingress
+ // (made the first time an admin opens the stage), so a broadcast can arrive. No check is made here.
+ if(PART==='seats'){const a=alice.page;
+  await signIn(a,base,'alice@example.test',{composer:LB,next:'/chat?room=main'});
+  await openMenu(a);await a.click('[data-stage-go-live]');
+  for(let tries=0;!(await a.waitForSelector('[data-stage-root]',{timeout:15000*scale}).catch(()=>null));tries++){assert(tries<3,'Go live never opened the stage');
+   if(!(await visible(a,'[data-stage-go-live]')))await openMenu(a);await (await shown(a,'[data-stage-go-live]')).click();}
+  await a.waitForSelector('[data-stage-key]',{timeout:30000*scale});
+  await waitPlayer(a,'waiting');}
 
+ if(runs('seats'))
  // #522: a member has two seats in a room. Bob watches on one screen, then a second, then a third.
  {lk.publishing=true;lk.startedAt=Date.now();await webhook('ingress_started');
   const bobMember=(await sql('select id from longboard_chat_members where user_id=$1',[BOB]))[0].id,seats=[1,2].map(n=>`${bobMember}#0000000${n}`);

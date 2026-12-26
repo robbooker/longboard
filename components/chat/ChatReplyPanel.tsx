@@ -53,9 +53,10 @@ import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState, u
 import { AttachmentPicker, ChatAttachments } from "./ChatAttachments";
 import MentionTextarea from "./MentionTextarea";
 import { AiInsightsText, LinkedText } from "./ChatMessageBody";
+import PanelErrorBoundary from "./PanelErrorBoundary";
 import { AI_INSIGHTS_BOT } from "@/lib/chatAiInsightsText";
 import { ChatPollCard, ChatPollComposer } from "./ChatPoll";
-import { isPollBody } from "@/lib/chatPolls";
+import { isPollBody } from "@/lib/chatPollsText";
 import MessageReactions, { openRowReactionPicker } from "./MessageReactions";
 import MessageActions from "./MessageActions";
 import MessageLengthNotice from "./MessageLengthNotice";
@@ -1152,6 +1153,7 @@ export default function ChatReplyPanel({
               </time>
               {actions(parent)}
             </div>
+            <PanelErrorBoundary name="Reply text" detail={parent.id} variant="inline" label="This message" resetKey={parent.body}>
             {!parent.deleted_at && isPollBody(parent.body) ? (
               <ChatPollCard
                 room={room}
@@ -1177,6 +1179,7 @@ export default function ChatReplyPanel({
                 )}
               </p>
             )}
+            </PanelErrorBoundary>
             {!parent.deleted_at && (
               <>
                 <ChatAttachments room={room} ids={parent.attachment_ids} media={parent.attachment_media} />
@@ -1262,6 +1265,7 @@ export default function ChatReplyPanel({
                       ↳ {replyLabel}
                     </button>
                   )}
+                  <PanelErrorBoundary name="Reply text" detail={reply.id} variant="inline" label="This message" resetKey={reply.body}>
                   {!reply.deleted_at && isPollBody(reply.body) ? (
                     <ChatPollCard
                       room={room}
@@ -1287,6 +1291,7 @@ export default function ChatReplyPanel({
                       )}
                     </p>
                   )}
+                  </PanelErrorBoundary>
                   {!reply.deleted_at && (
                     <>
                       <ChatAttachments

@@ -118,6 +118,10 @@ try {
       composer: 'textarea[aria-label="Message LB"]',
     });
     await page.waitForSelector('[data-sidebar-connect-shortscout="true"]', { visible: true, timeout: 60000 * scale });
+    // #663: this test runs with the real start. SS Mastermind is folded (heading and lock only, no room rows),
+    // and the Connect box still shows under the folded heading: it is how a member fixes a ShortScout link.
+    assert.equal(await page.$eval('[data-sidebar-fold="ss"]', (el) => el.getAttribute('aria-expanded')), 'false', 'SS Mastermind starts folded');
+    assert.equal(await page.$('#chat-room-navigation a[href*="room=shortscout"][data-locked="true"]'), null, 'no locked SS row while folded');
 
     const sidebarState = await page.evaluate(() => {
       const box = document.querySelector('[data-sidebar-connect-shortscout="true"]');
@@ -145,6 +149,7 @@ try {
     phoneSidebar.on('pageerror', (e) => errors.push(e.message));
     await phoneSidebar.goto(`${base}/chat`, { waitUntil: 'domcontentloaded' });
     await phoneSidebar.waitForSelector('[data-sidebar-connect-shortscout="true"]', { visible: true, timeout: 60000 * scale });
+    assert.equal(await phoneSidebar.$eval('[data-sidebar-fold="ss"]', (el) => el.getAttribute('aria-expanded')), 'false', 'phone: SS Mastermind starts folded, the Connect box shows anyway');
     const phoneSidebarMetrics = await phoneSidebar.evaluate(() => {
       const link = document.querySelector('[data-sidebar-connect-shortscout="true"] a[data-connect-shortscout-link="true"]');
       const r = link?.getBoundingClientRect();

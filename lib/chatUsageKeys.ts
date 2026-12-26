@@ -372,9 +372,13 @@ export function shapeDbRoomTotals(
     );
 }
 
-/** Shapes pre-aggregated webinar totals from chat_usage_webinar_totals(). Null avg -> null (dash). */
+/**
+ * Shapes pre-aggregated webinar totals from chat_usage_webinar_totals(). Null avg -> null (dash).
+ * The private Mgmt chat room's test broadcasts are left out: /admin/usage is read by every admin, and that room is not theirs.
+ */
 export function shapeDbWebinarTotals(rows: readonly DbWebinarTotalRow[]): RankedWebinarRow[] {
   return rows
+    .filter((row) => row.room_slug !== "mgmt")
     .map((row) => {
       const viewers = toNonNegInt(row.viewers);
       const rawAvg = row.avg_minutes === null || row.avg_minutes === undefined ? null : Number(row.avg_minutes);

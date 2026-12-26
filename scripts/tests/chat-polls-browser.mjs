@@ -214,7 +214,11 @@ try{
  await press(b,`${card(thread)} [data-poll-option]:nth-child(1)`);
  await press(b,`${card(thread)} [data-poll-option]:nth-child(2)`);
  await press(b,buttonIn(thread,'Vote'));
- bv=await until(b,thread,v=>v.results&&v.total==='1 person voted','Bob voted twice');
+ // A several-answers vote goes through the Vote button, so the card still holds Bob's picks while the vote is
+ // sent. The answer brings the total first; the card swaps its choices for the result rows a render later
+ // (ChatPoll: setSelection(null) after the vote returns). Wait for the rows, not only for the total: read in
+ // between, rows was empty ("Cannot read properties of undefined (reading 'text')").
+ bv=await until(b,thread,v=>v.results&&v.total==='1 person voted'&&v.rows.length===3&&v.choices.length===0,'Bob voted twice');
  assert.match(bv.rows[0].text,/100%.*SPY/);assert.match(bv.rows[1].text,/100%.*QQQ/);
  assert.equal(bv.rows[0].people,'Bob');
  // Alice, on her computer, in the same thread: votes and sees names per answer; makes her own poll there.

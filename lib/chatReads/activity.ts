@@ -9,8 +9,9 @@ import {
   chatBellCountersRollout,
   chatBellCountsOnly,
 } from "@/lib/chatBellCounters";
+import { readLiveBroadcasts } from "@/lib/chatGoLiveAlertsServer";
 import { resolveToastPreferences, type ToastPreferences } from "@/lib/chatToasts";
-import { canAccessSuperstarShorts } from "@/lib/superstarShortsServer";
+import { canAccessSuperstarShorts } from "@/lib/superstarShortsAccess";
 import { NextRequest, NextResponse } from "next/server";
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -24,7 +25,8 @@ const recent = new Map<string, { at: number; body: unknown }>(),
   forgotten = new Map<string, number>();
 /**
  * #498: whether a bell read may take this instance's recent answer. Only a routine re-check may:
- * the closed bell's timer (and old windows, which send no `why`). Every other read goes to the
+ * the closed bell's timer, a hidden tab's own slow timer (`hidden-tab`, #669), and old windows,
+ * which send no `why`. Every other read goes to the
  * database: the open bell and the repair read (`lists=1`), a read prompted by a change signal (the
  * change was often made by another member, maybe on another instance, where
  * forgetRecentActivity cannot reach), a tab coming back (it missed signals while hidden), and a
@@ -33,7 +35,12 @@ const recent = new Map<string, { at: number; body: unknown }>(),
 export function activityMayUseRecent(params: URLSearchParams) {
   if (params.get("lists") === "1") return false;
   const why = params.get("why");
-  return why === null || /^(again:)*timer$/.test(why);
+  // #669: a hidden tab's once-a-minute numbers read is a routine re-check too.
+  return why === null || /^(again:)*(timer|hidden-tab)$/.test(why);
+}
+/** #669: a hidden tab's own read (`why=hidden-tab`): the numbers from the counters only, see readActivity. */
+export function activityFromHiddenTab(params: URLSearchParams) {
+  return /^(again:)*hidden-tab$/.test(params.get("why") ?? "");
 }
 export function forgetRecentActivity(account: string) {
   for (const key of recent.keys()) if (key.startsWith(`${account}:`)) recent.delete(key);
@@ -53,49 +60,56 @@ const accountTag = (account: string) => createHash("sha256").update(account).dig
 const drifted = new Map<string, number>();
 export function resetBellCountersForTests() {
   countersMissingUntil = 0;
-  superstarColumnMissingUntil = 0;
+  for (const column of OPTIONAL_TOAST_COLUMNS) toastColumnMissingUntil[column] = 0;
   drifted.clear();
   recent.clear();
   forgotten.clear();
 }
 
-// Until 20270105120000_chat_toast_superstar.sql is applied the superstar column is missing; read
-// the two older columns (and look again a minute later) so nothing is asked twice per read.
-let superstarColumnMissingUntil = 0;
+// The pop-up alert columns added after the table was made. Until its migration is applied
+// (20270105120000_chat_toast_superstar.sql, 20270130120000_chat_toast_club.sql) a column is
+// missing: read without it (and look again a minute later) so nothing is asked twice per read.
+const OPTIONAL_TOAST_COLUMNS = ["superstar", "club"] as const;
+type OptionalToastColumn = (typeof OPTIONAL_TOAST_COLUMNS)[number];
+const toastColumnMissingUntil: Record<OptionalToastColumn, number> = { superstar: 0, club: 0 };
 /**
- * One primary-key read of the caller's pop-up alert choices. `withSuperstar` is true only for
- * accounts that can open Superstar Shorts: everyone else gets the same two columns and the same
- * payload as before that alert existed.
+ * One primary-key read of the caller's pop-up alert choices. `allowed.superstar` is true only for
+ * accounts that can open Superstar Shorts and `allowed.club` only for accounts that can open the
+ * Stock Club room: everyone else gets the same two columns and the same payload as before those
+ * alerts existed.
  */
 async function readToastPreferences(
   db: NonNullable<ReturnType<typeof createChatAdminClient>>,
   accountId: string,
-  withSuperstar: boolean,
+  allowed: Record<OptionalToastColumn, boolean>,
 ): Promise<Partial<ToastPreferences>> {
   const shape = (row?: Record<string, unknown> | null): Partial<ToastPreferences> => {
-    const { superstar, ...rest } = resolveToastPreferences(row);
-    return withSuperstar ? { ...rest, superstar } : rest;
+    const all = resolveToastPreferences(row);
+    const out: Partial<ToastPreferences> = { mentions: all.mentions, webinar: all.webinar };
+    for (const column of OPTIONAL_TOAST_COLUMNS) if (allowed[column]) out[column] = all[column];
+    return out;
   };
   if (typeof db.from !== "function") return shape();
   try {
-    const query = db.from("chat_toast_preferences");
-    if (!query || typeof query.select !== "function") return shape();
-    const wantColumn = withSuperstar && Date.now() >= superstarColumnMissingUntil;
-    const { data, error } = await query
-      .select(wantColumn ? "mentions,webinar,superstar" : "mentions,webinar")
-      .eq("account_id", accountId)
-      .maybeSingle();
-    if (!error) return shape(data && typeof data === "object" ? (data as Record<string, unknown>) : null);
-    const err = error as { code?: string; message?: string };
-    if (!wantColumn || (err.code !== "42703" && !/superstar/i.test(err.message ?? ""))) return shape();
-    superstarColumnMissingUntil = Date.now() + 60_000;
-    const fallback = await db
-      .from("chat_toast_preferences")
-      .select("mentions,webinar")
-      .eq("account_id", accountId)
-      .maybeSingle();
-    if (fallback.error || !fallback.data || typeof fallback.data !== "object") return shape();
-    return shape(fallback.data as Record<string, unknown>);
+    let wanted = OPTIONAL_TOAST_COLUMNS.filter((column) => allowed[column] && Date.now() >= toastColumnMissingUntil[column]);
+    // At most one read more per missing column, and only until it is remembered as missing.
+    for (let attempt = 0; attempt <= OPTIONAL_TOAST_COLUMNS.length; attempt++) {
+      const query = db.from("chat_toast_preferences");
+      if (!query || typeof query.select !== "function") return shape();
+      const { data, error } = await query
+        .select(["mentions", "webinar", ...wanted].join(","))
+        .eq("account_id", accountId)
+        .maybeSingle();
+      if (!error) return shape(data && typeof data === "object" ? (data as unknown as Record<string, unknown>) : null);
+      if (!wanted.length) return shape();
+      const err = error as { code?: string; message?: string };
+      const named = wanted.filter((column) => new RegExp(`\\b${column}\\b`, "i").test(err.message ?? ""));
+      if (err.code !== "42703" && !named.length) return shape();
+      const missing = named.length ? named : wanted;
+      for (const column of missing) toastColumnMissingUntil[column] = Date.now() + 60_000;
+      wanted = wanted.filter((column) => !missing.includes(column));
+    }
+    return shape();
   } catch {
     return shape();
   }
@@ -113,6 +127,11 @@ export async function readActivity(req: NextRequest, auth: ChatAuthResult) {
   const drifting = (drifted.get(auth.user.id) ?? 0) > now;
   if (!drifting) drifted.delete(auth.user.id);
   const counters = lists === "0" && countersOn && !drifting;
+  // #669: a hidden tab's read is the counters or nothing. It never runs chat_activity_inbox: when
+  // the counters are not on for this account, are missing, or are in doubt (drifting), it gets a
+  // 503 (the hidden tab keeps the numbers it has and waits longer before it asks again).
+  const hiddenTab = activityFromHiddenTab(req.nextUrl.searchParams);
+  if (hiddenTab && !counters) return json({ error: "Notifications unavailable." }, 503);
   const key = `${auth.user.id}:${rooms.join(",")}:${counters ? "counts" : "full"}`;
   const cached = recent.get(key);
   // #462: while this person's counters disagree with the inbox, every read checks again.
@@ -125,6 +144,9 @@ export async function readActivity(req: NextRequest, auth: ChatAuthResult) {
     return json(cached.body);
   const db = createChatAdminClient();
   if (!db) return json({ error: "Notifications unavailable." }, 503);
+  // #668: the open broadcasts in this account's rooms (and no others), for the Go Live alerts.
+  // Read beside the rest; a failure only leaves `live` out.
+  const liveRead = readLiveBroadcasts(db, rooms, !drifting && activityMayUseRecent(req.nextUrl.searchParams), now);
   let body: ChatActivity | null = null,
     roomUnread: Awaited<ReturnType<typeof db.rpc>> | null = null;
   if (counters) {
@@ -138,6 +160,8 @@ export async function readActivity(req: NextRequest, auth: ChatAuthResult) {
     // Any failure of the counters falls back to the inbox below, never to empty numbers.
     if (!counts.error && counts.data && typeof counts.data === "object")
       body = boundChatActivity({ ...chatBellCountsOnly(counts.data), ...unread.data } as ChatActivity);
+    // #669: the counters failed just now; a hidden tab's read does not fall back to the inbox.
+    else if (hiddenTab) return json({ error: "Notifications unavailable." }, 503);
   }
   if (!body) {
     const [result, unread, check, toastPreferences] = await Promise.all([
@@ -148,7 +172,7 @@ export async function readActivity(req: NextRequest, auth: ChatAuthResult) {
       (rollout === "compare" && now >= countersMissingUntil) || (countersOn && !roomUnread && lists === "1")
         ? db.rpc("chat_activity_counts", { actor: auth.user.id, rooms })
         : null,
-      readToastPreferences(db, auth.user.id, canAccessSuperstarShorts(auth)),
+      readToastPreferences(db, auth.user.id, { superstar: canAccessSuperstarShorts(auth), club: rooms.includes("club") }),
     ]);
     if (result.error || unread.error) return json({ error: "Notifications unavailable." }, 503);
     if (check?.error && missingFunction(check.error)) countersMissingUntil = Date.now() + 60_000;
@@ -174,6 +198,8 @@ export async function readActivity(req: NextRequest, auth: ChatAuthResult) {
     }
     body = boundChatActivity({ ...result.data, ...unread.data, toastPreferences });
   }
+  const live = await liveRead;
+  if (live) body = { ...body, live };
   recent.delete(key);
   if ((forgotten.get(auth.user.id) ?? -Infinity) < now) recent.set(key, { at: now, body });
   if (recent.size > OLD_WINDOW_MAX) recent.delete(recent.keys().next().value!);

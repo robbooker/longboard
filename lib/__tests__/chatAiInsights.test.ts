@@ -3,13 +3,18 @@
 import { describe, expect, it } from "vitest";
 import {
   AI_INSIGHTS_EXAMPLE,
+  AI_INSIGHTS_MAX_WORDS,
   AI_INSIGHTS_MIN_MESSAGES,
+  AI_INSIGHTS_MIN_WORDS,
+  AI_INSIGHTS_WORD_BUDGET,
   AI_INSIGHTS_SYSTEM,
   aiInsightsDayWindow,
   buildAnswerPrompt,
   buildTranscript,
   buildWriteupPrompt,
   cronDecision,
+  cronRetryDay,
+  retryWanted,
   dayLabel,
   finishAnswer,
   finishWriteup,
@@ -18,6 +23,7 @@ import {
   skipDecision,
   unverifiedPrices,
   validDay,
+  writeupWordCount,
   type ChatRow,
 } from "@/lib/chatAiInsights";
 import {
@@ -73,6 +79,26 @@ describe("when the cron runs", () => {
     expect(isTradingDay("2026-11-26")).toBe(false); // Thanksgiving
     expect(cronDecision(new Date("2026-11-27T01:30:00Z"))).toMatchObject({ run: false, reason: "not_a_trading_day", day: "2026-11-26" });
     expect(cronDecision(new Date("2026-11-28T01:30:00Z"))).toEqual({ run: true, day: "2026-11-27" });
+  });
+});
+
+describe("the retry hour", () => {
+  it("is New York's 9 PM hour on a trading day: 02:30 UTC in winter, 01:30 UTC in summer", () => {
+    expect(cronRetryDay(new Date("2026-11-21T02:30:00Z"))).toBe("2026-11-20");
+    expect(cronRetryDay(new Date("2026-11-21T01:30:00Z"))).toBeNull(); // the write-up's own hour
+    expect(cronRetryDay(new Date("2026-11-21T03:30:00Z"))).toBeNull();
+    expect(cronRetryDay(new Date("2026-07-02T01:30:00Z"))).toBe("2026-07-01");
+    expect(cronRetryDay(new Date("2026-07-02T02:30:00Z"))).toBeNull(); // 10:30 PM in summer
+    expect(cronRetryDay(new Date("2026-11-27T02:30:00Z"))).toBeNull(); // Thanksgiving
+    expect(cronRetryDay(new Date("2026-11-22T02:30:00Z"))).toBeNull(); // Saturday
+  });
+  it("retries a failed or missing run, not a good one, and never without a record", () => {
+    const now = new Date("2026-11-21T02:30:00Z");
+    expect(retryWanted({ last_run_at: "2026-11-21T01:30:40Z", last_status: "failed" }, now)).toBe(true);
+    expect(retryWanted({ last_run_at: "2026-11-21T01:30:40Z", last_status: "ok" }, now)).toBe(false);
+    expect(retryWanted({ last_run_at: "2026-11-20T01:30:40Z", last_status: "ok" }, now)).toBe(true); // last night's, none tonight
+    expect(retryWanted({ last_run_at: "not a time", last_status: "ok" }, now)).toBe(true);
+    expect(retryWanted(null, now)).toBe(false);
   });
 });
 
@@ -138,6 +164,75 @@ describe("the write-up prompt", () => {
   });
   it("names the figures to leave out on the second try", () => {
     expect(buildWriteupPrompt("2026-11-20", rows, ["$9.99"]).user).toContain("dollar figures that are not in the chat: $9.99");
+  });
+});
+
+describe("the write-up's length", () => {
+  const budget = Object.values(AI_INSIGHTS_WORD_BUDGET).reduce((sum, words) => sum + words, 0);
+  const system = AI_INSIGHTS_SYSTEM.slice(0, AI_INSIGHTS_SYSTEM.indexOf("<example>"));
+  it("states the 350 to 600 word rule once in the instructions, as a limit and not a target", () => {
+    expect([AI_INSIGHTS_MIN_WORDS, AI_INSIGHTS_MAX_WORDS]).toEqual([350, 600]);
+    expect(system).toContain("350 to 600 words for the whole write-up, counting every heading and bullet.");
+    expect(system).toContain("600 is the limit, not a target");
+    expect(system.match(/350 to 600 words/g)).toHaveLength(1);
+    expect(system).not.toContain("about 350 to 600");
+  });
+  it("gives every section a budget, and the budgets fit inside the limit", () => {
+    expect(budget).toBe(585);
+    expect(budget).toBeLessThanOrEqual(AI_INSIGHTS_MAX_WORDS);
+    expect(budget).toBeGreaterThanOrEqual(AI_INSIGHTS_MIN_WORDS);
+    expect(system).toContain(`come to about ${budget} words`);
+    for (const words of Object.values(AI_INSIGHTS_WORD_BUDGET).filter((w) => w !== AI_INSIGHTS_WORD_BUDGET.stocks))
+      expect(system).toContain(`bout ${words} words`);
+    expect(system.match(/^ {2}\d\. /gm)).toHaveLength(Object.keys(AI_INSIGHTS_WORD_BUDGET).length);
+  });
+  it("asks for no more items than the budgets hold", () => {
+    for (const part of ["up to four real questions", "four questions get shorter answers than two", "Many days have none.", "two or three bullets, one sentence each", "six at the most", "two sentences on why", "are the most a section may hold, not a number to reach"])
+      expect(system).toContain(part);
+    for (const old of ["two to four bullets", "two or three sentences on why", "If there is a good one"])
+      expect(system).not.toContain(old);
+  });
+  it("says to choose rather than cut short or run over", () => {
+    expect(system).toContain("Choose the best of it and leave the rest out.");
+    expect(system).toContain("Never make room by cutting a thought short");
+  });
+  it("puts the limit last in the request too, after the day's chat", () => {
+    const user = buildWriteupPrompt("2026-11-20", day(20)).user;
+    const ask = "Write today's AI Insights in 350 to 600 words, no more than 600. The title line is: **AI Insights · Friday, Nov 20**";
+    expect(user.endsWith(ask)).toBe(true);
+    expect(user.indexOf(ask)).toBeGreaterThan(user.indexOf("</shortscout_chat>"));
+    expect(buildWriteupPrompt("2026-11-20", day(20), ["$9.99"]).user).toContain(ask);
+  });
+  it("shows an example that keeps to the limit and to each section's count", () => {
+    expect(writeupWordCount(AI_INSIGHTS_EXAMPLE)).toBeGreaterThanOrEqual(AI_INSIGHTS_MIN_WORDS);
+    expect(writeupWordCount(AI_INSIGHTS_EXAMPLE)).toBeLessThanOrEqual(AI_INSIGHTS_MAX_WORDS);
+    expect(AI_INSIGHTS_SYSTEM).not.toContain("under the usual length");
+    expect(AI_INSIGHTS_EXAMPLE.match(/^\*\*"/gm)!.length).toBeLessThanOrEqual(4);
+    const section = (heading: string) => AI_INSIGHTS_EXAMPLE.split(`**${heading}**\n`)[1].split("\n\n")[0];
+    const highlights = section("Highlights").split("\n");
+    expect(highlights.length).toBeGreaterThanOrEqual(2);
+    expect(highlights.length).toBeLessThanOrEqual(3);
+    // One sentence each: a bullet ends with its only sentence end (prices like $8.20 are not one).
+    for (const bullet of highlights) {
+      expect(bullet).toMatch(/^- .+\.$/);
+      expect(bullet.match(/[.!?](?=\s|$)/g)).toHaveLength(1);
+    }
+    for (const bullet of section("What we learned / could have / should have").split("\n"))
+      expect(bullet.match(/[.!?](?=\s|$)/g)).toHaveLength(1);
+    // A question's added answer ("One thing to add: ...") is one or two sentences.
+    const added = AI_INSIGHTS_EXAMPLE.split("\n").filter((line) => line.includes("One thing to add: ")).map((line) => line.split("One thing to add: ")[1]);
+    expect(added.length).toBeGreaterThan(0);
+    for (const answer of added) expect(answer.match(/[.!?](?=\s|$)/g)!.length).toBeLessThanOrEqual(2);
+    expect(section("What we learned / could have / should have").split("\n")).toHaveLength(3);
+    expect(section("Stocks that mattered").split(" · ").length).toBeLessThanOrEqual(6);
+  });
+  it("counts words as a reader does: no footer, no separators, markup stays with its word", () => {
+    expect(writeupWordCount("")).toBe(0);
+    expect(writeupWordCount("**AI Insights · Friday, Nov 20**\nA slow day.")).toBe(8);
+    expect(writeupWordCount("$ZPLX · $KORA · $MVTE")).toBe(3);
+    expect(writeupWordCount("- *Learned:* in at $4.10 - out")).toBe(5);
+    expect(writeupWordCount(finishWriteup("One two\r\nthree"))).toBe(3);
+    expect(writeupWordCount(Array.from({ length: 650 }, () => "word").join(" "))).toBe(650);
   });
 });
 

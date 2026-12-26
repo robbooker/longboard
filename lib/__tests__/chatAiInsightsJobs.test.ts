@@ -196,6 +196,27 @@ describe("the daily write-up", () => {
     expect([...s.messages.values()].filter((m) => m.bot_slug === "ai-insights")).toHaveLength(2);
   });
 
+  it("logs the measured length, warns over 600 words, and still posts the whole text with one model call", async () => {
+    chat(s, 20);
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      await run(fakeModel(writeup).model, true);
+      const words = writeup.split(/\s+/).filter((w) => /[a-z0-9]/i.test(w)).length;
+      expect(info).toHaveBeenCalledWith("[ai-insights] write-up length", JSON.stringify({ day: DAY, words, limit: 600, over: false }));
+      expect(warn).not.toHaveBeenCalled();
+      const long = `${writeup}\n${Array.from({ length: 650 }, () => "word").join(" ")}`;
+      const { model, calls } = fakeModel(long);
+      expect(await run(model)).toMatchObject({ status: "posted" });
+      expect(warn).toHaveBeenCalledWith("[ai-insights] write-up length", JSON.stringify({ day: DAY, words: words + 650, limit: 600, over: true }));
+      expect(calls).toHaveLength(1);
+      expect(s.messages.get(s.days.get(DAY)!.messageId)!.body).toBe(`${long}\n\n*${AI_INSIGHTS_FOOTER}*`);
+    } finally {
+      info.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
   it("asks again when a dollar figure is not in the chat, and posts the clean one", async () => {
     chat(s, 20);
     const { model, calls } = fakeModel(`${writeup} SSR at $87.30.`, writeup);

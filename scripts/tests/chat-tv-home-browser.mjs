@@ -36,10 +36,19 @@
 // the confirm and unsubscribe pages each show one button, a plain form post (or "didn't work"
 // without a good link), also at /confirm and /unsubscribe on the TV's domain, and are not indexed.
 //
-// CHAT_SHOT_DIR=<dir> also saves pictures: tv-1280.png, tv-returning-1280.png, tv-390.png, tv-returning-390.png, tv-player-1280.png, tv-player-390.png,
+// "Up next" (the held video's clock is stood in for): no card before an episode's last 15 seconds
+// (no credits times yet); then a card over the player names the next episode (number, title,
+// picture) with a countdown ring and a polite live region (told once, then again at 5 seconds);
+// Play now is a focusable button; Cancel hides the card for that viewing (the end then stays put)
+// and going back before the credits brings it back; at the end the next episode opens and plays by
+// itself; Play now plays it at once; the last episode shows no card and stays put; with reduced
+// motion the number shows without the ring; on a phone the card fits the player.
+//
+// CHAT_SHOT_DIR=<dir> also saves pictures: tv-up-next-1280.png, tv-up-next-390.png, tv-1280.png, tv-returning-1280.png, tv-390.png, tv-returning-390.png, tv-player-1280.png, tv-player-390.png,
 // tv-series-1440.png, tv-series-1440-full.png, tv-series-390.png, tv-series-390-full.png,
 // tv-subscribe-1440.png, tv-subscribe-done-1440.png, tv-subscribe-390.png, tv-subscribe-done-390.png,
-// tv-subscribed-note-1440.png, tv-subscribed-note-390.png, tv-confirm-390.png, tv-unsubscribe-390.png.
+// tv-subscribed-note-1440.png, tv-subscribed-note-390.png, tv-confirm-390.png, tv-unsubscribe-390.png,
+// tv-training-1280.png, tv-training-390.png (the Training Library band: "Coming January 1", no sign-in, above the email band).
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
@@ -214,6 +223,27 @@ const waitPlaying = (page) => page.waitForFunction(() => {
   const v = document.querySelector('video[data-tv-video]');
   return v && !v.paused && document.querySelector('dialog[data-tv-details]')?.dataset.playing === '1';
 });
+// The video is held (never plays): stand in its clock, and its end, for the "Up next" checks. The
+// end restores the real clock right after the event, before the next episode's player seeks.
+const fakeClock = (p, t, ended = false) =>
+  p.$eval(
+    'video[data-tv-video]',
+    (v, at, end) => {
+      Object.defineProperty(v, 'currentTime', { configurable: true, get: () => at, set: () => {} });
+      Object.defineProperty(v, 'ended', { configurable: true, get: () => end });
+      v.dispatchEvent(new Event(end ? 'ended' : 'timeupdate'));
+      if (end) {
+        delete v.currentTime;
+        delete v.ended;
+      }
+    },
+    t,
+    ended,
+  );
+const realClock = (p) => p.$eval('video[data-tv-video]', (v) => { delete v.currentTime; delete v.ended; });
+const upNextCards = (p) => p.$$eval('[data-tv-up-next]', (c) => c.map((x) => x.dataset.tvUpNext));
+const upNextCount = (p) => p.$eval('[data-tv-up-next-count]', (s) => s.textContent);
+const upNextLive = (p) => p.$eval('[data-tv-up-next-live]', (s) => s.textContent);
 const pressed = (page, sel) => page.$eval(sel, (b) => b.getAttribute('aria-pressed'));
 const waitPressed = (page, sel, value) =>
   page.waitForFunction((s, v) => document.querySelector(s)?.getAttribute('aria-pressed') === v && !document.querySelector(s)?.disabled, {}, sel, value);
@@ -337,6 +367,19 @@ assert.deepEqual(await page.$eval('[data-tv-hero-series]', (a) => [a.tagName, a.
 assert.deepEqual(await page.$eval('header nav [data-tv-nav-series]', (a) => [a.tagName, a.getAttribute('href'), a.getAttribute('aria-current')]), ['A', '/tv/series', null], 'nav: Series is a link');
 assert.equal(await page.$eval('header nav a[aria-current="page"]', (a) => a.textContent), 'Home', 'nav: Home is the current page');
 assert.equal(await page.$eval('header [data-tv-logo]', (a) => [a.textContent, a.getAttribute('aria-label')].join('|')), 'RBTV|RBTV, Rob Booker TV home', 'logo: RBTV');
+
+step('Training Library band');
+{
+  const band = await page.$eval('[data-tv-training]', (b) => ({ id: b.id, coming: b.querySelector('[data-tv-training-coming]')?.textContent, title: b.querySelector('h2')?.textContent, text: b.innerText, links: b.querySelectorAll('a').length, beforeSubscribe: !!(b.compareDocumentPosition(document.querySelector('[data-tv-subscribe-band]')) & Node.DOCUMENT_POSITION_FOLLOWING) }));
+  assert.deepEqual([band.id, band.coming, band.title], ['training', 'Coming January 1', 'Training Library'], 'training: coming January 1');
+  assert.match(band.text, /No sign-in needed/, 'training: no sign-in');
+  assert(!band.text.includes('\u2014'), 'training: no em dashes');
+  assert.equal(band.beforeSubscribe, true, 'training: above the email band');
+  if (shots) {
+    await page.$eval('[data-tv-training]', (b) => b.scrollIntoView({ block: 'center' }));
+    await shot(page, 'tv-training-1280');
+  }
+}
 {
   const sp = await open(1440, 900);
   await sp.goto(`${base}/tv`, { waitUntil: 'domcontentloaded' });
@@ -407,6 +450,102 @@ await new Promise((r) => setTimeout(r, 1500));
 assert.equal(requested.filter((u) => u.includes(`${ISAAC_UID}/manifest/video.m3u8`)).length - manifestsBefore, 1, 'two quick Plays: one player, one manifest request');
 await page.keyboard.press('Escape');
 await page.waitForFunction(() => !document.querySelector('dialog[data-tv-details]')?.open);
+
+step('up next: the card in the end credits');
+{
+  const JACOB_UID = 'f2c15746a89053935b7f384e3ea50e99';
+  await page.click('section[aria-label="Episodes"] a[data-episode="isaac-le-maire"]');
+  await detailsOpen(page, 'isaac-le-maire');
+  await page.click('[data-tv-play]');
+  await waitPlaying(page);
+  assert.deepEqual(await upNextCards(page), [], 'up next: no card at the start');
+  assert.equal(await upNextLive(page), '', 'up next: nothing to hear yet');
+  await fakeClock(page, 258);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepEqual(await upNextCards(page), [], 'up next: no card before the last 15 seconds (Episode 1 is 274 s)');
+  await fakeClock(page, 260);
+  await page.waitForSelector('[data-tv-up-next="jacob-little"]');
+  const card = await page.$eval('[data-tv-up-next]', (c) => ({ text: c.innerText, img: c.querySelector('img')?.getAttribute('src') || '', label: c.getAttribute('aria-labelledby') }));
+  for (const text of ['UP NEXT · EPISODE 2', 'The Man They Couldn’t Squeeze', 'Play now', 'Cancel']) assert(card.text.toUpperCase().includes(text.toUpperCase()), `up next card: ${text}`);
+  assert.match(card.img, new RegExp(`${JACOB_UID}/thumbnails/thumbnail\\.jpg\\?time=3s`), 'up next card: Episode 2\'s picture');
+  assert.equal(await upNextCount(page), '14', 'up next: the ring counts the seconds to the end');
+  assert.equal(await upNextLive(page), 'Up next: Episode 2, The Man They Couldn’t Squeeze. Next episode starts in 14 seconds.', 'up next: the live region');
+  assert.equal(await page.$eval('[data-tv-up-next-live]', (s) => [s.getAttribute('aria-live'), s.getAttribute('role')].join('|')), 'polite|status');
+  await fakeClock(page, 266.5);
+  await page.waitForFunction(() => document.querySelector('[data-tv-up-next-count]')?.textContent === '8');
+  assert.equal(await upNextLive(page), 'Up next: Episode 2, The Man They Couldn’t Squeeze. Next episode starts in 14 seconds.', 'up next: not read out every second');
+  await fakeClock(page, 270);
+  await page.waitForFunction(() => document.querySelector('[data-tv-up-next-count]')?.textContent === '4');
+  assert.match(await upNextLive(page), /starts in 4 seconds\.$/, 'up next: told again near the end');
+  const ring = await page.$eval('[data-tv-up-next] svg', (s) => getComputedStyle(s).display);
+  assert.notEqual(ring, 'none', 'up next: the ring shows');
+  assert.equal(await page.$eval('[data-tv-up-next-play]', (b) => { b.focus(); return document.activeElement === b && b.tagName; }), 'BUTTON', 'up next: Play now takes the keyboard');
+  const fits = await page.$eval('[data-tv-up-next]', (c) => {
+    const r = c.getBoundingClientRect();
+    const s = c.parentElement.getBoundingClientRect();
+    return r.left >= s.left && r.right <= s.right && r.top >= s.top && r.bottom <= s.bottom;
+  });
+  assert(fits, 'up next: the card sits inside the player');
+  await page.$eval('[data-tv-up-next-play]', (b) => b.blur());
+  await page.$eval('dialog[data-tv-details]', (d) => d.scrollTo(0, 0));
+  await shot(page, 'tv-up-next-1280');
+
+  step('up next: Cancel');
+  await page.click('[data-tv-up-next-cancel]');
+  await page.waitForFunction(() => !document.querySelector('[data-tv-up-next]'));
+  assert.equal(await page.evaluate(() => document.activeElement?.matches('video[data-tv-video]')), true, 'Cancel: the keyboard goes back to the video');
+  await fakeClock(page, 272);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepEqual(await upNextCards(page), [], 'Cancel: the card stays away for this viewing');
+  await fakeClock(page, 274, true);
+  await new Promise((r) => setTimeout(r, 800));
+  assert.equal(new URL(page.url()).pathname, '/tv/e/isaac-le-maire', 'Cancel: the end stays on this episode');
+  assert.equal(await page.$eval('#tv-episode-title', (h) => h.textContent), 'The Man Who Sold Something He Didn’t Have');
+
+  step('up next: the end plays the next episode');
+  await fakeClock(page, 100);
+  await fakeClock(page, 262);
+  await page.waitForSelector('[data-tv-up-next="jacob-little"]');
+  const manifests = () => requested.filter((u) => u.includes(`${JACOB_UID}/manifest/video.m3u8`)).length;
+  const before = manifests();
+  await fakeClock(page, 274, true);
+  await detailsOpen(page, 'jacob-little');
+  await page.waitForFunction(() => document.querySelector('#tv-episode-title')?.textContent === 'The Man They Couldn’t Squeeze');
+  await waitPlaying(page);
+  for (let i = 0; i < 50 && manifests() === before; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(manifests() - before, 1, 'the end: Episode 2\'s video loads');
+  assert.deepEqual(await upNextCards(page), [], 'the end: no card on the new episode');
+
+  step('up next: Play now');
+  await fakeClock(page, 410);
+  await page.waitForSelector('[data-tv-up-next="jesse-livermore"]');
+  assert.equal(await upNextCount(page), '8', 'Episode 2 (418 s) at 410 s: 8 seconds');
+  await page.$eval('[data-tv-up-next-play]', (b) => {
+    b.click();
+    const v = document.querySelector('video[data-tv-video]');
+    delete v.currentTime;
+    delete v.ended;
+  });
+  await detailsOpen(page, 'jesse-livermore');
+  await waitPlaying(page);
+
+  step('up next: none after the last episode');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('dialog[data-tv-details]')?.open);
+  await page.click('section[aria-label="Episodes"] a[data-episode="enron"]');
+  await detailsOpen(page, 'enron');
+  await page.click('[data-tv-play]');
+  await waitPlaying(page);
+  await fakeClock(page, 375);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepEqual(await upNextCards(page), [], 'last episode: no card');
+  await fakeClock(page, 380, true);
+  await new Promise((r) => setTimeout(r, 800));
+  assert.equal(new URL(page.url()).pathname, '/tv/e/enron', 'last episode: the end stays put');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('dialog[data-tv-details]')?.open);
+  await page.evaluate(() => localStorage.clear());
+}
 
 step('view API');
 const api = (path, body) =>
@@ -551,6 +690,16 @@ step('reduced motion: the still only');
   assert.equal(await calm.$$eval('[data-tv-preview-toggle]', (b) => b.length), 0, 'reduced motion: no preview buttons');
   assert.deepEqual(await calm.$$eval('video[data-tv-preview]', (v) => v.map((x) => x.getAttribute('src') || (x.networkState === x.NETWORK_EMPTY ? '' : 'loading'))), [''], 'reduced motion: nothing loads');
   assert.match(await calm.$eval('section[aria-label="Featured series"] > img', (i) => i.getAttribute('src')), /time=3s&width=1280$/, 'reduced motion: the still');
+  await calm.click('section[aria-label="Episodes"] a[data-episode="isaac-le-maire"]');
+  await detailsOpen(calm, 'isaac-le-maire');
+  await calm.click('[data-tv-play]');
+  await waitPlaying(calm);
+  await fakeClock(calm, 264);
+  await calm.waitForSelector('[data-tv-up-next="jacob-little"]');
+  assert.equal(await calm.$eval('[data-tv-up-next] svg', (s) => getComputedStyle(s).display), 'none', 'reduced motion: no ring');
+  assert.equal(await upNextCount(calm), '10', 'reduced motion: the seconds still show');
+  await realClock(calm);
+  await calm.evaluate(() => localStorage.clear());
   await calm.close();
 }
 
@@ -561,6 +710,11 @@ await phone.goto(`${base}/tv`, { waitUntil: 'domcontentloaded' });
 await hydrated(phone);
 await phone.waitForFunction(() => document.querySelector('[data-tv-views="isaac-le-maire"]')?.textContent === '1,234 views');
 await noSideways(phone, '390 home');
+if (shots) {
+  await phone.$eval('[data-tv-training]', (b) => b.scrollIntoView({ block: 'start' }));
+  await shot(phone, 'tv-training-390');
+  await phone.evaluate(() => window.scrollTo(0, 0));
+}
 await shot(phone, 'tv-390', { still: true });
 assert.equal(await heroButton(phone), 'Play Episode 1|start|isaac-le-maire', 'phone: Play Episode 1');
 if (shots) {
@@ -586,6 +740,26 @@ const box = await phone.$eval('dialog[data-tv-details]', (d) => { const r = d.ge
 assert(box.left >= 0 && box.right <= 390, `390 player box fits (${box.left}-${box.right})`);
 assert(box.scroll <= box.client, '390 player box does not scroll sideways');
 await shot(phone, 'tv-player-390');
+step('phone: up next');
+await phone.click('[data-tv-play]');
+await waitPlaying(phone);
+await fakeClock(phone, 406);
+await phone.waitForSelector('[data-tv-up-next="jesse-livermore"]');
+{
+  const fit = await phone.$eval('[data-tv-up-next]', (c) => {
+    const r = c.getBoundingClientRect();
+    const s = c.parentElement.getBoundingClientRect();
+    const b = c.querySelector('[data-tv-up-next-play]').getBoundingClientRect();
+    return { inside: r.left >= s.left && r.right <= s.right && r.top >= s.top && r.bottom <= s.bottom, button: b.height };
+  });
+  assert(fit.inside, 'phone: the up next card fits the player');
+  assert(fit.button >= 40, `phone: Play now is big enough to tap (${fit.button}px)`);
+}
+await noSideways(phone, '390 up next');
+await shot(phone, 'tv-up-next-390');
+await realClock(phone);
+await phone.$eval('video[data-tv-video]', (v) => v.pause());
+await phone.evaluate(() => localStorage.clear());
 await phone.goto(`${base}/tv/series`, { waitUntil: 'domcontentloaded' });
 await phone.waitForFunction(() => document.querySelector('[data-tv-series-views="isaac-le-maire"]')?.textContent);
 await noSideways(phone, '390 series');
@@ -660,9 +834,33 @@ await shot(narrow, 'tv-subscribed-note-390', { still: true });
 await narrow.goto(`${base}/tv/confirm?t=${'c'.repeat(43)}`, { waitUntil: 'domcontentloaded' });
 assert.equal(await narrow.$eval('main', (m) => m.dataset.tvConfirm), 'ready');
 assert.deepEqual(await narrow.$eval('[data-tv-confirm-button]', (b) => [b.form.getAttribute('method'), b.form.getAttribute('action'), b.form.querySelector('input[name="t"]').value.length]), ['post', '/api/tv/subscribe/confirm', 43]);
+// tv-confirm-token-analytics: the token leaves the page address before anything can report it (the
+// Google tag loads after the page is interactive), stays out once the page is fully loaded, and a
+// reload still shows the button with the same token.
+const confirmAddress = (page) => page.evaluate(() => location.pathname + location.search);
+assert.equal(await confirmAddress(narrow), '/tv/confirm', 'confirm: the token is out of the address as soon as the page is read');
+await narrow.waitForNetworkIdle({ idleTime: 500, timeout: 15000 }).catch(() => {});
+assert.equal(await confirmAddress(narrow), '/tv/confirm', 'confirm: the token stays out of the address once the page is running');
 await noSideways(narrow, '390 confirm');
 await shot(narrow, 'tv-confirm-390');
+await narrow.reload({ waitUntil: 'domcontentloaded' });
+await narrow.waitForFunction(() => document.querySelector('main')?.dataset.tvConfirm === 'ready' && !location.search);
+assert.equal(await narrow.$eval('[data-tv-confirm-button]', (b) => b.form.querySelector('input[name="t"]').value), 'c'.repeat(43), 'confirm: a reload keeps the button and its token');
+assert.equal(await narrow.evaluate(() => getComputedStyle(document.documentElement).visibility), 'visible');
 await narrow.goto(`${base}/tv/confirm?t=short`, { waitUntil: 'domcontentloaded' });
+assert.equal(await narrow.$eval('main', (m) => m.dataset.tvConfirm), 'invalid');
+assert.equal(await confirmAddress(narrow), '/tv/confirm', 'confirm: a bad token is taken out of the address too');
+await narrow.reload({ waitUntil: 'domcontentloaded' });
+await narrow.waitForNetworkIdle({ idleTime: 500, timeout: 15000 }).catch(() => {});
+assert.equal(await narrow.$eval('main', (m) => m.dataset.tvConfirm), 'invalid', 'confirm: a bad link stays bad on reload');
+// After a confirm that worked, the tab no longer keeps the token: the cleaned address has no button.
+await narrow.goto(`${base}/tv/confirm?t=${'c'.repeat(43)}`, { waitUntil: 'domcontentloaded' });
+assert.equal(await narrow.evaluate(() => sessionStorage.getItem('tv-confirm-token')), 'c'.repeat(43));
+await narrow.goto(`${base}/tv?subscribe=confirmed`, { waitUntil: 'domcontentloaded' });
+await narrow.waitForSelector('[data-tv-subscribe-notice="confirmed"]');
+assert.equal(await narrow.evaluate(() => sessionStorage.getItem('tv-confirm-token')), null, 'confirm: the kept token is forgotten after a confirm that worked');
+await narrow.goto(`${base}/tv/confirm`, { waitUntil: 'domcontentloaded' });
+await narrow.waitForNetworkIdle({ idleTime: 500, timeout: 15000 }).catch(() => {});
 assert.equal(await narrow.$eval('main', (m) => m.dataset.tvConfirm), 'invalid');
 // The unsubscribe page: one button (a plain form post), or "didn't work" without a good link.
 await narrow.goto(`${base}/tv/unsubscribe?t=${'u'.repeat(43)}`, { waitUntil: 'domcontentloaded' });
@@ -711,4 +909,4 @@ await tv.close();
 
 await browser.close();
 assert.deepEqual(errors, [], 'no page errors');
-console.log('PASS chat tv home: series hero (new viewer, returning viewer, sound button, reduced motion), rows, subscribe button, band and states (mocked), confirm and unsubscribe pages, real view counts, details box without autoplay, Play plays, like/dislike/clear, Series page and links, chapters, deep links, tv host routing and browser, known viewers only, per-address caps, one player per double Play, no sideways scroll at 1280 and 390');
+console.log('PASS chat tv home: up next card (countdown, cancel, auto-advance, play now, last episode, reduced motion, phone), series hero (new viewer, returning viewer, sound button, reduced motion), rows, subscribe button, band and states (mocked), confirm and unsubscribe pages, real view counts, details box without autoplay, Play plays, like/dislike/clear, Series page and links, chapters, deep links, tv host routing and browser, known viewers only, per-address caps, one player per double Play, no sideways scroll at 1280 and 390');

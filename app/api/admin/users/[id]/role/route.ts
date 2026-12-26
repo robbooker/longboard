@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "@/lib/auth";
+import { isOwnerProtectedFrom, OWNER_PROTECTED_MESSAGE } from "@/lib/chatOwner";
 import { forgetChatUser } from "@/lib/chatSessionCache";
 import { removeStageViewerAfterResponse } from "@/lib/chatStageRemove";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,6 +34,10 @@ export async function POST(
     return NextResponse.json({ error: "cannot_demote_self" }, { status: 400 });
   }
 
+  if (isOwnerProtectedFrom(id, auth.user.id)) {
+    return NextResponse.json({ error: "owner_protected", message: OWNER_PROTECTED_MESSAGE }, { status: 403 });
+  }
+
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !serviceKey) {
@@ -50,7 +56,7 @@ export async function POST(
     .single();
 
   if (error) {
-    return NextResponse.json({ error: "update_failed", message: error.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("admin/users/[id]/role", "update_failed", error), { status: 500 });
   }
   if (!data) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });

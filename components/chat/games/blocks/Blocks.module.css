@@ -1,0 +1,287 @@
+/* Blocks. Scoped to the game; colours are the chat look's tokens, plus the games' own piece colours
+   (--game-a to --game-g, set on the Games shell). */
+
+.blocks {
+  /* One square of the well: as big as the screen allows, up to 30px. */
+  --cell: clamp(14px, min(calc((100dvh - 290px) / 20), calc((100vw - 150px) / 10)), 30px);
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.board {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.well {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(10, var(--cell));
+  grid-template-rows: repeat(20, var(--cell));
+  padding: 4px;
+  border: 1px solid var(--chat-line);
+  border-radius: 10px;
+  background: var(--chat-panel);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.square {
+  --fill: transparent;
+  margin: 1px;
+  border-radius: 28%;
+  background: var(--fill);
+}
+
+/* An empty square of the well shows a faint dot, so columns are easy to line up. */
+.well .square[data-k=""] {
+  background: radial-gradient(circle, var(--chat-line) 0 1px, transparent 1.5px);
+}
+
+.square[data-k="bar"] { --fill: var(--game-a); }
+.square[data-k="square"] { --fill: var(--game-b); }
+.square[data-k="tee"] { --fill: var(--game-c); }
+.square[data-k="ell"] { --fill: var(--game-d); }
+.square[data-k="jay"] { --fill: var(--game-e); }
+.square[data-k="ess"] { --fill: var(--game-f); }
+.square[data-k="zed"] { --fill: var(--game-g); }
+
+/* A filled square: a soft tile with a lighter centre. */
+.square:not([data-k=""]) {
+  background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--fill) 72%, white) 0 30%, var(--fill) 62%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fill) 70%, black);
+}
+
+.well .square[data-ghost] {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--fill) 70%, transparent);
+}
+
+.cover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--chat-panel) 88%, transparent);
+  text-align: center;
+}
+
+.cover p {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--chat-text);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.cover strong {
+  font-size: 19px;
+}
+
+.primary,
+.secondary,
+.pad {
+  font: inherit;
+  cursor: pointer;
+  border-radius: 8px;
+  border: 1px solid var(--chat-line);
+}
+
+.primary {
+  min-height: 42px;
+  padding: 0 22px;
+  border-color: var(--chat-palm-fill, var(--chat-palm));
+  background: var(--chat-palm-fill, var(--chat-palm));
+  color: var(--chat-on-fill, #102017);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.secondary {
+  min-height: 38px;
+  padding: 0 10px;
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.secondary:hover:not(:disabled),
+.pad:hover:not(:disabled) {
+  border-color: var(--chat-palm);
+}
+
+.primary:focus-visible,
+.secondary:focus-visible,
+.pad:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 2px;
+}
+
+.secondary:disabled,
+.pad:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.side {
+  width: 128px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stats {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--chat-line);
+  border-radius: 10px;
+  background: var(--chat-panel);
+}
+
+.stats div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stats dt,
+.box h2 {
+  margin: 0;
+  color: var(--chat-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.stats dd {
+  margin: 0;
+  color: var(--chat-text);
+  font-family: var(--chat-font-mono);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.box {
+  padding: 10px;
+  border: 1px solid var(--chat-line);
+  border-radius: 10px;
+  background: var(--chat-panel);
+}
+
+.nextList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.box > div:not(.nextList) {
+  margin-top: 8px;
+}
+
+.preview {
+  --mini: 14px;
+  display: grid;
+  grid-template-columns: repeat(4, var(--mini));
+  grid-template-rows: repeat(2, var(--mini));
+  justify-content: center;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* The on-screen buttons: for touch screens and narrow windows. */
+.pads {
+  display: none;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  max-width: 460px;
+}
+
+.pad {
+  min-height: 52px;
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pad:active:not(:disabled) {
+  background: var(--chat-palm-soft);
+}
+
+.help {
+  margin: 0;
+  color: var(--chat-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.helpTouch {
+  display: none;
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .pads {
+    display: grid;
+  }
+  .helpKeys {
+    display: none;
+  }
+  .helpTouch {
+    display: inline;
+  }
+}
+
+@media (max-width: 640px) {
+  .blocks {
+    --cell: clamp(12px, min(calc((100dvh - 300px) / 20), calc((100vw - 136px) / 10)), 30px);
+    gap: 10px;
+  }
+  .board {
+    gap: 8px;
+  }
+  .side {
+    width: 96px;
+    gap: 8px;
+  }
+  .stats,
+  .box {
+    padding: 8px;
+  }
+  .stats div {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+  .preview {
+    --mini: 11px;
+  }
+}

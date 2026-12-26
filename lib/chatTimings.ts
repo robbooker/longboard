@@ -16,13 +16,17 @@
 import { CHAT_ROOMS, type ChatRoom } from "@/lib/publicChat";
 
 /**
- * The twelve timings. Values are whole milliseconds, except wrong_landing which is pixels.
+ * The fifteen timings. Values are whole milliseconds, except wrong_landing which is pixels.
  *  - open_first_message: page start (navigation) to the first message row painted in the room.
  *    A prerendered page starts when it was shown; a page hidden while it opened is not timed (#490).
  *  - open_ably_connect, open_catchup (#495): why an open was slow. From the same start as the
  *    open_first_message they go with, to the realtime (Ably) connection first coming up, and to
  *    the opened room's first catch-up (chat_room_events_after) finishing. Sent only alongside a
  *    recorded open_first_message, and only if that step happened in this page's open (chatOpenPhases).
+ *  - open_ably_token_start, open_ably_token, open_ably_library (#652): the parts of open_ably_connect,
+ *    from the same start: the realtime token request going out, the token in hand (the server's
+ *    answer, or a stored token picked up, in which case no token_start is sent), and the realtime
+ *    library loaded. The rest of open_ably_connect is Ably itself (token exchange and the socket).
  *  - room_switch: the tap/key that changed rooms to the new room's first message row painted.
  *    Its stream tag is the window's (chatTimingTagIsWindow), not the new room's cursor.
  *  - send_visible: pressing Send to the server-confirmed message row painted (text-only sends).
@@ -76,6 +80,9 @@ export const CHAT_TIMING_METRICS = [
   "delivery_lag_catchup",
   "delivery_lag_postgres",
   "delivery_lag_poll_create",
+  "open_ably_token_start",
+  "open_ably_token",
+  "open_ably_library",
 ] as const;
 export type ChatTimingMetric = (typeof CHAT_TIMING_METRICS)[number];
 export type ChatTimingDevice = "phone" | "desktop";
@@ -104,6 +111,9 @@ export const CHAT_TIMING_MAX: Record<ChatTimingMetric, number> = {
   delivery_lag_catchup: 120_000,
   delivery_lag_postgres: 120_000,
   delivery_lag_poll_create: 120_000,
+  open_ably_token_start: 120_000,
+  open_ably_token: 120_000,
+  open_ably_library: 120_000,
 };
 
 export const CHAT_TIMING_SAMPLE_RATE = 0.2;
@@ -112,7 +122,7 @@ export const CHAT_TIMING_SAMPLE_KEY = "longboard-chat-timings-v1";
 export const CHAT_TIMING_PER_METRIC = 10;
 /**
  * Rows per batch: record_chat_timings stores nothing from a batch of more than 60. A page sends at
- * most one open and its two breakdown rows, so a full batch (10 of each other metric) is 53.
+ * most one open and its five breakdown rows, so a full batch (10 of each other metric) is 56.
  */
 export const CHAT_TIMING_MAX_ROWS = 60;
 /** Bytes; a full batch is about 2.5 KB. */
@@ -392,14 +402,27 @@ export function chatLastHiddenAt(entries: ReadonlyArray<{ name: string; startTim
   return last;
 }
 
-/** #495: the steps of a page open sent alongside its open_first_message. */
-export const CHAT_TIMING_OPEN_PHASES = ["open_ably_connect", "open_catchup"] as const;
+/** #495 / #652: the steps of a page open sent alongside its open_first_message. */
+export const CHAT_TIMING_OPEN_PHASES = [
+  "open_ably_connect",
+  "open_catchup",
+  "open_ably_token_start",
+  "open_ably_token",
+  "open_ably_library",
+] as const;
 export type ChatTimingOpenPhase = (typeof CHAT_TIMING_OPEN_PHASES)[number];
+/** #652: the parts of the realtime connection's first start in a page load (see chatOpenMarks). */
+export type ChatAblyStage = "tokenStart" | "token" | "library";
 /**
  * #495: when (page ms, performance.now()) this page load's realtime connection first came up, and
- * when each room's first catch-up finished. Absent: it has not happened (yet).
+ * when each room's first catch-up finished. #652: and when its token request went out, its token was
+ * in hand and the realtime library had loaded. Absent: it has not happened (yet).
  */
-export type ChatOpenMarks = { ably?: number; catchUp: Partial<Record<ChatRoom, number>> };
+export type ChatOpenMarks = {
+  ably?: number;
+  catchUp: Partial<Record<ChatRoom, number>>;
+  ablyStages?: Partial<Record<ChatAblyStage, number>>;
+};
 
 /**
  * #495: the breakdown rows due for a recorded page open (`start`: chatPageOpenStart, `room`: the
@@ -419,6 +442,9 @@ export function chatOpenPhases(
   const at: Record<ChatTimingOpenPhase, number | undefined> = {
     open_ably_connect: marks.ably,
     open_catchup: marks.catchUp[open.room],
+    open_ably_token_start: marks.ablyStages?.tokenStart,
+    open_ably_token: marks.ablyStages?.token,
+    open_ably_library: marks.ablyStages?.library,
   };
   const due: { metric: ChatTimingOpenPhase; value: number }[] = [];
   for (const metric of CHAT_TIMING_OPEN_PHASES) {

@@ -196,6 +196,24 @@ export function isValidOrderPrice(value: unknown): value is number {
   return Number(value.toFixed(maxDecimals)) === value;
 }
 
+/**
+ * A price typed into an order ticket: undefined when the box is empty, NaN when it is not a number
+ * (validateTradeZeroOrder then refuses it). Shared by the desk's ticket and the alert ticket.
+ */
+export function parsePositiveNumberInput(raw: string): number | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+/** A share count typed into an order ticket: whole digits only, anything else is NaN. */
+export function parseIntegerInput(raw: string): number {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return NaN;
+  return Number(trimmed);
+}
+
 /** Generates a fresh 31-character clientOrderId (`rb-` + 28 random base36 chars). */
 export function generateClientOrderId(): string {
   let out = "rb-";

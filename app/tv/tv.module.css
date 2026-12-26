@@ -417,6 +417,47 @@
   color: var(--tv-cream);
 }
 
+/* Training Library band (home page): what is coming and when. */
+.training {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: clamp(20px, 4vw, 60px);
+  align-items: center;
+  margin-top: clamp(28px, 4vw, 56px);
+  padding-block: clamp(32px, 4.5vw, 56px);
+  border-top: 1px solid #efe6d226;
+}
+.trainingText p {
+  max-width: 54ch;
+  margin: 0 0 12px;
+}
+.trainingText .trainingComing {
+  display: inline-block;
+  margin: 0 0 14px;
+  padding: 4px 12px;
+  border: 1px solid var(--tv-gold);
+  border-radius: 999px;
+  color: var(--tv-gold);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.trainingTopics {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.trainingTopics li {
+  padding: 18px 16px;
+  border-radius: 6px;
+  background: var(--tv-bg2);
+  font: 600 clamp(17px, 1.6vw, 20px)/1.2 var(--tv-display);
+}
+
 /* Series page */
 .hero.pageHero {
   min-height: min(64vh, 600px);
@@ -544,6 +585,121 @@
   background: #121613e6;
   font-size: 14px;
 }
+/* "Up next": over the player while the end credits roll, clear of the video's own controls. */
+.upNext {
+  position: absolute;
+  right: 16px;
+  bottom: 64px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: min(440px, calc(100% - 32px));
+  padding: 12px;
+  border-radius: 8px;
+  background: #121613eb;
+  border: 1px solid #efe6d233;
+  box-shadow: 0 12px 40px #0009;
+}
+.upNextThumb {
+  flex: none;
+  width: 136px;
+  aspect-ratio: 16/9;
+  height: auto;
+  border-radius: 4px;
+  object-fit: cover;
+  background: var(--tv-bg2);
+}
+.upNextText {
+  flex: 1;
+}
+.upNext .upNextKicker {
+  margin: 0 0 2px;
+  color: var(--tv-gold);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.upNext .upNextTitle {
+  margin: 0 0 10px;
+  font: 600 18px/1.2 var(--tv-display);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.upNextBtns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.upNext .upNextPlay,
+.upNext .upNextCancel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  border-radius: 6px;
+  border: 0;
+  font-weight: 600;
+  font-size: 15px;
+}
+.upNext .upNextPlay {
+  padding: 0 16px 0 8px;
+  background: var(--tv-cream);
+  color: var(--tv-bg);
+}
+.upNext .upNextPlay:hover {
+  background: #fff;
+}
+.upNextPlay > svg {
+  width: 16px;
+  height: 16px;
+  margin-left: 8px;
+}
+.upNext .upNextCancel {
+  padding: 0 14px;
+  background: #efe6d22e;
+}
+.upNext .upNextCancel:hover {
+  background: #efe6d245;
+}
+.ring {
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+}
+.ring svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.ringTrack,
+.ringArc {
+  fill: none;
+  stroke-width: 3;
+}
+.ringTrack {
+  stroke: #1216132e;
+}
+.ringArc {
+  stroke: var(--tv-red);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.3s linear;
+}
+.ring b {
+  position: relative;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
 .info {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
@@ -848,6 +1004,7 @@
     display: none;
   }
   .series,
+  .training,
   .info,
   .subBand {
     grid-template-columns: minmax(0, 1fr);
@@ -916,6 +1073,32 @@
   .epDesc {
     font-size: 14px;
   }
+  /* A phone's player is short: no picture, one line of title, the card at the top (clear of the
+     close button and of the video's own controls). */
+  .upNext {
+    top: 8px;
+    left: 8px;
+    right: 60px;
+    bottom: auto;
+    width: auto;
+    padding: 8px 10px;
+  }
+  .upNextThumb {
+    display: none;
+  }
+  .upNext .upNextKicker {
+    font-size: 11px;
+  }
+  .upNext .upNextTitle {
+    margin-bottom: 6px;
+    font-size: 15px;
+    -webkit-line-clamp: 1;
+  }
+  .upNext .upNextPlay,
+  .upNext .upNextCancel {
+    min-height: 40px;
+    font-size: 14px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .thumb,
@@ -924,5 +1107,9 @@
   }
   .card:hover .thumb {
     transform: none;
+  }
+  /* "Up next": the seconds only, no moving ring. */
+  .ring svg {
+    display: none;
   }
 }

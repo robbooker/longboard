@@ -173,6 +173,24 @@ route for exactly the member's own `private:chat:user:<memberId>`.
    DM reactions on it. Retires readers 7, 9, 10 and the Postgres channel for DMs. Before it ships,
    the chat Ably key's capability (`private:chat:room:*`, see `lib/chatRealtimeChannels.ts`) must
    allow the new channel name, or the channel must stay under `private:chat:room:`.
+   **Live DMs (the first half of step 4, shipped):** every member has one per-person DM signal
+   channel, `private:chat:room:inbox.<memberId>` (kept under `private:chat:room:` so the chat key
+   needs no change). The token grants subscribe on exactly that one name. When a DM is sent,
+   edited, deleted, reacted to or accepted the server publishes a signal with no content
+   (`{ kind: "dm", conversationId, change }`) to both members' channels; a read, a decline and a
+   block go to the actor's own windows only. A signal makes the DM readers and the bell read
+   again through the signed-in routes. No sequence or catch-up yet: a lost signal is covered by
+   the readers' slow timers (60 s lists, 30 s reactions and bell) and by a re-read on every
+   reconnect, re-attach and return to the tab. The Postgres DM channel is now opened only while
+   these signals are not live (as the room tables since #496). Switch: `CHAT_DM_LIVE=off`.
+   An attached channel is not taken as proof that signals flow (`ChatDmSignalHealth`): every
+   batched read answers `dmLive` (false: the server is not publishing), and a DM change a window
+   makes is answered with `dmSignal`, whose copy must come back on the window's own channel within
+   5 s. Either failing puts the window back on the fast poll (10 s lists, 5 s reactions, and the
+   Postgres DM channel for a Longboard sign-in) until the server says true or a signal is seen. On
+   signals the bell reads at most once per 5 s, as on room signals. A send or request that wrote
+   no message publishes nothing. Real-Ably check: `scripts/tests/ably-dm-capability-check.mjs`.
+   Code: `lib/chatRealtimeDm.ts`, `lib/chatRealtimeDmPublish.ts`.
 5. **UNREAD-COUNTERS.** Reads, unread and the bell as counters on the per-person stream. Retires
    reader 8. The counters themselves are built (D-212, section 11); pushing their changes down a
    per-person channel waits for step 4.

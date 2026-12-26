@@ -153,7 +153,10 @@ try{
   assert.equal(await p.$eval(`${rows[0]} [data-group-reply]`,e=>e.getAttribute('aria-pressed')),'false','the menu answers that reply, not the newest');
   await hover(rows[0]);await click(`${rows[0]} [data-group-reply]`);
   const box=await p.evaluateHandle(panel=>[...document.querySelectorAll(panel)].find(e=>e.checkVisibility()).querySelector('textarea[data-chat-composer]'),panel);
-  await box.type('GA answer '+name);await p.keyboard.press('Enter');await pause(1500);
+  // #666: wait for the send's own answer. A fixed 1.5 s stood here; on a slow shard the send took
+  // 1.3 s on the server alone, the row was not there yet, and "Reply attaches..." failed on undefined.
+  const answered=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/chat'&&r.request().method()==='POST'&&(r.request().postData()||'').includes('GA answer '+name));
+  await box.type('GA answer '+name);await p.keyboard.press('Enter');assert.equal((await answered).status(),200,'the reply was saved');
   const [sent]=await sql('select answered_id from longboard_chat_messages where body=$1',['GA answer '+name]);assert.equal(sent?.answered_id,t3.id,'Reply attaches to the most recent reply');
   await sql('delete from longboard_chat_messages where body=$1',['GA answer '+name]);
   console.log(`PASS thread ${name}.`);

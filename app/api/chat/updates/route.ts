@@ -1,3 +1,4 @@
+import { chatDmSignalsPublishing } from "@/lib/chatRealtimeGrant";
 import { validChatMember } from "@/lib/chatMemberName";
 import { findChatMemberForSession, findChatMemberLocationForSession } from "@/lib/chatMembers";
 import { createChatAdminClient } from "@/lib/chatAdmin";
@@ -131,6 +132,9 @@ export async function POST(req: NextRequest) {
     {
       results,
       headsFirst: true,
+      // Live DMs: whether this server publishes DM signals. A window whose DM channel is still
+      // attached stops trusting it (and polls again) as soon as this says false.
+      dmLive: chatDmSignalsPublishing(),
       access: {
         accountId: auth.user.id,
         rooms: allowedChatRooms(auth.access),

@@ -1,13 +1,13 @@
 // Superstar Shorts: server loader, 15-second shared cache with single-flight, and route handler.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
+import { canAccessChatRoom } from "@/lib/chatAccess";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser, type ChatAuthResult } from "@/lib/chatAuth";
 import type { GainersBorrow } from "@/lib/chatGainersBorrow";
 import { borrowForDay } from "@/lib/chatGainersBorrowDb";
 import { easternDay } from "@/lib/chatGainersFacts";
-import type { ChatEntitlements } from "@/lib/chatAccess";
-import { canUseCrossword } from "@/lib/crosswordAccess";
+import { canAccessSuperstarShorts } from "@/lib/superstarShortsAccess";
 import { fetchSingleSnapshot, type RawSnapshot } from "@/lib/morning-email/polygon";
 import { readFacts } from "@/lib/stockClubServer";
 import {
@@ -50,8 +50,6 @@ export type SuperstarRouteDeps = {
   load?: () => Promise<SuperstarResponse>;
 };
 
-export type SuperstarAccessAuth = { ok?: true; access: ChatEntitlements } | { ok: false };
-
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 
@@ -61,17 +59,6 @@ function withTimeout<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
     timer = setTimeout(() => resolve(fallback), ms);
   });
   return Promise.race([work.catch(() => fallback), timeout]).finally(() => clearTimeout(timer));
-}
-
-/**
- * Who may open Superstar Shorts: every member. One rule for the sidebar (chatAppsFor), the
- * standalone page (/chat/superstar), the API (/api/chat/superstar), the pop-up alert and the Helper.
- * It is the Crossword's rule (canUseCrossword, itself the Reader's): any signed-in account with a
- * real membership or entitlement; never bots, public-webinar-only guests or signed-out visitors.
- */
-export function canAccessSuperstarShorts(auth: SuperstarAccessAuth): boolean {
-  if (!auth || ("ok" in auth && auth.ok === false)) return false;
-  return canUseCrossword({ access: (auth as { access: ChatEntitlements }).access });
 }
 
 /** Read posted Booker Stock Club picks for `today`, or the most recent earlier day that has any. */
@@ -308,7 +295,15 @@ export async function handleSuperstarGet(
     }
     const load = deps.load ?? (() => loadSuperstarShortsCached());
     const data = await load();
-    return json(data, 200);
+    // Every member reads this feed, but where an alert sits in the Stock Club room is only for
+    // accounts that can open that room.
+    if (canAccessChatRoom(auth.access, "club")) return json(data, 200);
+    const cards = data.cards.map((card) => {
+      const { messageId: _messageId, ...rest } = card;
+      void _messageId;
+      return rest;
+    });
+    return json({ ...data, cards }, 200);
   } catch {
     return json({ ok: false, error: "superstar_unavailable" }, 503);
   }

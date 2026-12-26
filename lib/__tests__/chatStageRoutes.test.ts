@@ -50,8 +50,8 @@ vi.mock("livekit-server-sdk", async (importOriginal) => {
   }
   return { ...actual, RoomServiceClient: MockRoomServiceClient };
 });
-vi.mock("@/lib/chatGainersQuotes", () => ({ gainersQuotes: mocks.quotes }));
-vi.mock("@/lib/chatGainersShares", () => ({ gainersShares: mocks.shares }));
+vi.mock("@/lib/marketQuotes", () => ({ gainersQuotes: mocks.quotes }));
+vi.mock("@/lib/marketShares", () => ({ gainersShares: mocks.shares }));
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: mocks.auth }));
 vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: () => ({}) }));
 vi.mock("@/lib/chatMembers", () => ({ findChatMember: mocks.member }));

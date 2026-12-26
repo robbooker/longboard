@@ -1,18 +1,11 @@
-import { createHash, timingSafeEqual } from "node:crypto";
-
 export type GainersAlert = {
   sourceChannelId: string;
   sourceMessageId: number;
   postedAt: string;
   body: string;
 };
-export function gainersAuthorized(header: string | null, secret: string | undefined) {
-  if (!secret || secret.length < 32 || !header?.startsWith("Bearer ")) return false;
-  return timingSafeEqual(
-    createHash("sha256").update(header.slice(7)).digest(),
-    createHash("sha256").update(secret).digest(),
-  );
-}
+/** The secret-token check, under the name Gainers' own routes use. It lives in lib/feedAuth.ts. */
+export { feedAuthorized as gainersAuthorized } from "@/lib/feedAuth";
 export function parseGainersAlert(
   value: unknown,
   channel: string,
