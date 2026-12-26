@@ -270,35 +270,6 @@ export type BrokerCredsResult<T> = { ok: true; creds: T } | { ok: false; missing
 
 const ALPACA_DEFAULT_BASE_URL = "https://paper-api.alpaca.markets/v2";
 
-/** Lightweight status check for the current user's broker configuration.
- *  Returns only booleans — no decryption, single table query. Used by
- *  /api/auth/me/broker-status to drive dashboard banners. */
-export async function getBrokerKeyStatus(userId: string): Promise<{ alpaca: { configured: boolean }; tradezero: { configured: boolean } }> {
-  const admin = adminClient();
-  const { data: rows, error } = await admin
-    .from("user_broker_keys")
-    .select("broker, key_label")
-    .eq("user_id", userId);
-  if (error) throw new Error(`broker_status_fetch_failed: ${error.message}`);
-
-  const labels: Record<Broker, Set<string>> = { alpaca: new Set(), tradezero: new Set() };
-  for (const r of (rows ?? []) as { broker: Broker; key_label: string }[]) {
-    labels[r.broker].add(r.key_label);
-  }
-
-  return {
-    alpaca: {
-      configured: labels.alpaca.has("api_key") && labels.alpaca.has("api_secret"),
-    },
-    tradezero: {
-      configured:
-        labels.tradezero.has("proxy_url") &&
-        labels.tradezero.has("proxy_api_key") &&
-        labels.tradezero.has("account_id"),
-    },
-  };
-}
-
 /** Fetches decrypted Alpaca credentials. Returns ok=false with a list of
  *  missing labels if any required label isn't stored. base_url is optional
  *  and defaults to the paper-trading endpoint. */

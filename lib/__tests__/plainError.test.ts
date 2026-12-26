@@ -45,7 +45,6 @@ describe("plain error answers", () => {
 const ROUTES = [
   "app/api/essays/route.ts",
   "app/api/essays/search/route.ts",
-  "app/api/equity/history/route.ts",
   "app/api/practice/attempts/route.ts",
   "app/api/talent/profile/route.ts",
   "app/api/notifications/rvol/preference/route.ts",
