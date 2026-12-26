@@ -583,7 +583,7 @@ the older Longboard dashboard's news (`app/api/command/news/`).
 | Public file | What it offers | Who may import it |
 | --- | --- | --- |
 | `components/chat/ChatNewsFeed.tsx` | The News Feed page | Only `PublicChat.tsx` and `cards/cardComponents.tsx` |
-| `lib/chatNews.ts` | The shape of a headline and of a Polygon and an FMP article; plain headline maths; no database, no network | Only `lib/producerFeed.ts` and `lib/chatGainersRowNews.ts` |
+| `lib/chatNews.ts` | The shape of a headline and of a Polygon and an FMP article; plain headline maths; no database, no network | Only `lib/producerFeed.ts`, `lib/chatGainersRowNews.ts` and `lib/gainersLookupServerNews.ts` |
 | `lib/chatNewsReaders.ts` | The two cached reads of market headlines the Producer's morning run borrows (`readFmpNews`, `cachedNews`) | Only `app/api/producer/morning/route.ts` |
 
 `chatNewsReaders.ts` holds no code of its own: it passes on two names. The readers' caches, time
@@ -759,7 +759,7 @@ panel take the host's view of a poll through `lib/chatPollsHost.ts`. `lib/chatPo
 None. The question was where the Polygon and FMP headline readers belong, since the Producer's
 morning run uses them too. They stay with News, which owns their caches; the morning run takes its
 two reads through `lib/chatNewsReaders.ts`, open to that one route. The headline shapes and maths
-(`lib/chatNews.ts`, no database or network code) are public for the two files that use them.
+(`lib/chatNews.ts`, no database or network code) are public for the three files that use them.
 
 ### Into Clarity (0)
 
