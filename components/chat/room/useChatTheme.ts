@@ -15,7 +15,7 @@ import { ensureChatLindenFont } from "@/lib/chatLindenFont";
 import { ensureChatPaperFont } from "@/lib/chatPaperFont";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ChatIconName } from "../ChatIcon";
-import { followChatTextSizeAccount } from "./useChatTextSize";
+import { adoptChatTextSizeAccount, followChatTextSizeAccount } from "./useChatTextSize";
 // #420: the colour combinations' colours. Loaded here so every themed surface has them.
 import "../chatPalettes.css";
 
@@ -134,14 +134,16 @@ export function useChatTheme(initialLook?: ChatLook | null, accountId?: string |
   }, []);
   useEffect(() => {
     // #407: once per page and account, read the account's theme; it wins over this device's copy.
-    // The text size is kept on the account the same way, and read at the same moment.
-    followChatTextSizeAccount(accountId);
     if (!accountId || account === accountId) return;
     account = accountId;
+    // The text size is kept on the account the same way, and comes back in the same answer.
+    followChatTextSizeAccount(accountId);
     fetch("/api/chat/theme", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
-      .then((body: { theme?: unknown; palette?: unknown } | null) => {
-        if (body && account === accountId) store.adoptAccount(chatLookOf(body.theme, body.palette));
+      .then((body: { theme?: unknown; palette?: unknown; textSize?: unknown } | null) => {
+        if (!body || account !== accountId) return;
+        store.adoptAccount(chatLookOf(body.theme, body.palette));
+        adoptChatTextSizeAccount(accountId, body.textSize);
       })
       .catch(() => {});
   }, [accountId]);

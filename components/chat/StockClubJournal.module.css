@@ -82,17 +82,17 @@
   margin: 0;
 }
 .ticker {
-  font: 700 calc(17px * var(--chat-text-scale, 1))/26px Helvetica, Arial, sans-serif;
+  font: 700 calc(17px * var(--chat-text-scale, 1))/calc(26px * var(--chat-text-scale, 1)) Helvetica, Arial, sans-serif;
   letter-spacing: 0.5px;
   min-width: 76px;
 }
 .time {
-  font: calc(15px * var(--chat-text-scale, 1))/26px Helvetica, Arial, sans-serif;
+  font: calc(15px * var(--chat-text-scale, 1))/calc(26px * var(--chat-text-scale, 1)) Helvetica, Arial, sans-serif;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .hand {
-  font: calc(13px * var(--chat-text-scale, 1))/26px Helvetica, Arial, sans-serif;
+  font: calc(13px * var(--chat-text-scale, 1))/calc(26px * var(--chat-text-scale, 1)) Helvetica, Arial, sans-serif;
   color: var(--sa-burgundy);
   white-space: nowrap;
 }

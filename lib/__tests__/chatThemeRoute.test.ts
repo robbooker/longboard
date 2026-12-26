@@ -65,15 +65,15 @@ describe("chat theme route (#407)", () => {
     const saved = fakeDb({ theme: "terminal", palette: null });
     admin.mockReturnValue(saved.db);
     const response = await get();
-    expect(await response.json()).toEqual({ theme: "terminal", palette: null });
+    expect(await response.json()).toEqual({ theme: "terminal", palette: null, textSize: null });
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     expect(saved.from).toHaveBeenCalledWith("chat_activity_preferences");
     expect(saved.eq).toHaveBeenCalledWith("account_id", "acct-1");
     admin.mockReturnValue(fakeDb().db);
-    expect(await (await get()).json()).toEqual({ theme: null, palette: null });
+    expect(await (await get()).json()).toEqual({ theme: null, palette: null, textSize: null });
     // A value that isn't a theme any more reads as not chosen.
     admin.mockReturnValue(fakeDb({ theme: "sepia", palette: "ocean" }).db);
-    expect(await (await get()).json()).toEqual({ theme: null, palette: null });
+    expect(await (await get()).json()).toEqual({ theme: null, palette: null, textSize: null });
   });
 
   it("saves only the theme, for the signed-in account and never one named in the body", async () => {
@@ -100,7 +100,7 @@ describe("chat theme route (#407)", () => {
       { onConflict: "account_id" },
     );
     admin.mockReturnValue(fakeDb({ theme: "paper-terminal", palette: null }).db);
-    expect(await (await get()).json()).toEqual({ theme: "paper-terminal", palette: null });
+    expect(await (await get()).json()).toEqual({ theme: "paper-terminal", palette: null, textSize: null });
   });
 
   it("saves Paper Mono, with no colour combination on it", async () => {
@@ -114,7 +114,7 @@ describe("chat theme route (#407)", () => {
       { onConflict: "account_id" },
     );
     admin.mockReturnValue(fakeDb({ theme: "paper-mono", palette: null }).db);
-    expect(await (await get()).json()).toEqual({ theme: "paper-mono", palette: null });
+    expect(await (await get()).json()).toEqual({ theme: "paper-mono", palette: null, textSize: null });
   });
 
   it("saves Clean, with no colour combination on it", async () => {
@@ -128,7 +128,7 @@ describe("chat theme route (#407)", () => {
       { onConflict: "account_id" },
     );
     admin.mockReturnValue(fakeDb({ theme: "clean", palette: null }).db);
-    expect(await (await get()).json()).toEqual({ theme: "clean", palette: null });
+    expect(await (await get()).json()).toEqual({ theme: "clean", palette: null, textSize: null });
   });
 
   it.each(["juniper", "linden"])("saves %s, with no colour combination on it", async (theme) => {
@@ -139,7 +139,7 @@ describe("chat theme route (#407)", () => {
     expect(await response.json()).toEqual({ theme, palette: null });
     expect(upsert).toHaveBeenCalledWith({ account_id: "acct-1", theme, palette: null }, { onConflict: "account_id" });
     admin.mockReturnValue(fakeDb({ theme, palette: null }).db);
-    expect(await (await get()).json()).toEqual({ theme, palette: null });
+    expect(await (await get()).json()).toEqual({ theme, palette: null, textSize: null });
   });
 
   it("rejects anything that isn't one of the chat themes", async () => {
@@ -168,18 +168,18 @@ describe("chat theme route: colour combinations (#420)", () => {
 
   it("reads the combination saved on top of its base theme", async () => {
     admin.mockReturnValue(fakeDb({ theme: "dark", palette: "ocean" }).db);
-    expect(await (await get()).json()).toEqual({ theme: "dark", palette: "ocean" });
+    expect(await (await get()).json()).toEqual({ theme: "dark", palette: "ocean", textSize: null });
     admin.mockReturnValue(fakeDb({ theme: "light", palette: "paper" }).db);
-    expect(await (await get()).json()).toEqual({ theme: "light", palette: "paper" });
+    expect(await (await get()).json()).toEqual({ theme: "light", palette: "paper", textSize: null });
   });
 
   it("reads a removed combination, or one left under another theme, as the plain theme", async () => {
     admin.mockReturnValue(fakeDb({ theme: "dark", palette: "sepia" }).db);
-    expect(await (await get()).json()).toEqual({ theme: "dark", palette: null });
+    expect(await (await get()).json()).toEqual({ theme: "dark", palette: null, textSize: null });
     admin.mockReturnValue(fakeDb({ theme: "terminal", palette: "ocean" }).db);
-    expect(await (await get()).json()).toEqual({ theme: "terminal", palette: null });
+    expect(await (await get()).json()).toEqual({ theme: "terminal", palette: null, textSize: null });
     admin.mockReturnValue(fakeDb({ theme: "light", palette: "ocean" }).db);
-    expect(await (await get()).json()).toEqual({ theme: "light", palette: null });
+    expect(await (await get()).json()).toEqual({ theme: "light", palette: null, textSize: null });
   });
 
   it("saves a combination with its base theme", async () => {
@@ -203,7 +203,7 @@ describe("chat theme route: colour combinations (#420)", () => {
   it("before the migration reaches the database there is simply no combination", async () => {
     const old = fakeDb({ theme: "light" }, "no-palette");
     admin.mockReturnValue(old.db);
-    expect(await (await get()).json()).toEqual({ theme: "light", palette: null });
+    expect(await (await get()).json()).toEqual({ theme: "light", palette: null, textSize: null });
     const response = await post({ theme: "dark", palette: "ocean" });
     expect(response.status).toBe(200);
     // The theme (the combination's base) is still saved; the answer says no combination was.

@@ -3,23 +3,29 @@ import { NextRequest } from "next/server";
 const { auth, admin, origin } = vi.hoisted(() => ({ auth: vi.fn(), admin: vi.fn(), origin: vi.fn() }));
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: auth }));
 vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: admin, requestOriginAllowed: origin }));
-import { GET, POST } from "@/app/api/chat/text-size/route";
+import { GET } from "@/app/api/chat/theme/route";
+import * as textSizeRoute from "@/app/api/chat/text-size/route";
+const { POST } = textSizeRoute;
 
 const member = { ok: true, user: { id: "acct-1" }, access: { longboard: true, shortscout: false, admin: false } };
 /**
  * A stand-in for the preferences table. `row` is what the account has saved; "down" fails every
- * call; "no-column" behaves like a database the text size migration has not reached yet.
+ * call; "no-column" behaves like a database the text size migration has not reached yet (naming
+ * the column is an error, everything else works).
  */
-function fakeDb(row: { text_size?: unknown } | null = null, mode: "ok" | "down" | "no-column" = "ok") {
-  const failure = mode === "down" ? { message: "down" } : mode === "no-column" ? { message: 'column "text_size" does not exist' } : null;
-  const upsert = vi.fn((_values: Record<string, unknown>, _options: Record<string, unknown>) => Promise.resolve({ error: failure }));
+function fakeDb(row: { theme?: unknown; palette?: unknown; text_size?: unknown } | null = null, mode: "ok" | "down" | "no-column" = "ok") {
+  const down = { message: "down" },
+    missing = { message: 'column "text_size" does not exist' };
+  const fails = (names: string) => (mode === "down" ? down : mode === "no-column" && names.includes("text_size") ? missing : null);
+  const upsert = vi.fn((values: Record<string, unknown>, _options: Record<string, unknown>) => Promise.resolve({ error: fails(Object.keys(values).join(",")) }));
   const eq = vi.fn(),
     select = vi.fn();
   const from = vi.fn(() => {
+    let columns = "";
     const query = {
-      select: (list: string) => (select(list), query),
+      select: (list: string) => (select(list), (columns = list), query),
       eq: (...args: unknown[]) => (eq(...args), query),
-      maybeSingle: () => Promise.resolve(failure ? { data: null, error: failure } : { data: row, error: null }),
+      maybeSingle: () => Promise.resolve(fails(columns) ? { data: null, error: fails(columns) } : { data: row, error: null }),
       upsert,
     };
     return query;
@@ -28,7 +34,8 @@ function fakeDb(row: { text_size?: unknown } | null = null, mode: "ok" | "down" 
 }
 const post = (body: unknown) =>
   POST(new NextRequest("https://chat.test/api/chat/text-size", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) }));
-const get = () => GET(new NextRequest("https://chat.test/api/chat/text-size"));
+// The size is read with the theme: one request per page load, one row.
+const get = () => GET(new NextRequest("https://chat.test/api/chat/theme"));
 
 describe("chat text size route", () => {
   beforeEach(() => {
@@ -39,7 +46,6 @@ describe("chat text size route", () => {
 
   it("refuses signed-out callers before touching the database", async () => {
     auth.mockResolvedValue({ ok: false, status: 401, error: "unauthorized" });
-    expect((await get()).status).toBe(401);
     expect((await post({ textSize: "xl" })).status).toBe(401);
     expect(admin).not.toHaveBeenCalled();
   });
@@ -50,22 +56,25 @@ describe("chat text size route", () => {
     expect(auth).not.toHaveBeenCalled();
   });
 
-  it("reads the signed-in account's size, null when never chosen", async () => {
-    const saved = fakeDb({ text_size: "xl" });
+  it("is read with the theme, in the theme route's one answer; the text size route only saves", async () => {
+    expect(Object.keys(textSizeRoute).sort()).toEqual(["POST", "dynamic"]);
+    const saved = fakeDb({ theme: "terminal", palette: null, text_size: "xl" });
     admin.mockReturnValue(saved.db);
     const response = await get();
-    expect(await response.json()).toEqual({ textSize: "xl" });
+    expect(await response.json()).toEqual({ theme: "terminal", palette: null, textSize: "xl" });
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-    expect(saved.from).toHaveBeenCalledWith("chat_activity_preferences");
-    expect(saved.select).toHaveBeenCalledWith("text_size");
+    expect(saved.from).toHaveBeenCalledTimes(1);
+    expect(saved.select).toHaveBeenCalledWith("theme,palette,text_size");
     expect(saved.eq).toHaveBeenCalledWith("account_id", "acct-1");
+  });
+
+  it("reads null when no size was chosen, or the saved value is not a size any more", async () => {
     admin.mockReturnValue(fakeDb().db);
-    expect(await (await get()).json()).toEqual({ textSize: null });
-    admin.mockReturnValue(fakeDb({ text_size: null }).db);
-    expect(await (await get()).json()).toEqual({ textSize: null });
-    // A value that isn't a size any more reads as not chosen.
-    admin.mockReturnValue(fakeDb({ text_size: "huge" }).db);
-    expect(await (await get()).json()).toEqual({ textSize: null });
+    expect(await (await get()).json()).toEqual({ theme: null, palette: null, textSize: null });
+    admin.mockReturnValue(fakeDb({ theme: "dark", palette: "ocean", text_size: null }).db);
+    expect(await (await get()).json()).toEqual({ theme: "dark", palette: "ocean", textSize: null });
+    admin.mockReturnValue(fakeDb({ theme: "light", palette: null, text_size: "huge" }).db);
+    expect(await (await get()).json()).toEqual({ theme: "light", palette: null, textSize: null });
   });
 
   it("saves only the size, for the signed-in account and never one named in the body", async () => {
@@ -96,11 +105,13 @@ describe("chat text size route", () => {
     expect(admin).not.toHaveBeenCalled();
   });
 
-  it("before the migration: answers unavailable, which the page ignores (the size stays on the device)", async () => {
-    admin.mockReturnValue(fakeDb(null, "no-column").db);
+  it("before the migration: the theme still reads (with no size), and a save answers unavailable, which the page ignores", async () => {
+    const old = fakeDb({ theme: "light", palette: "paper" }, "no-column");
+    admin.mockReturnValue(old.db);
     const read = await get();
-    expect(read.status).toBe(503);
-    expect(await read.json()).toEqual({ error: "text_size_unavailable" });
+    expect(read.status).toBe(200);
+    expect(await read.json()).toEqual({ theme: "light", palette: "paper", textSize: null });
+    expect(old.select.mock.calls).toEqual([["theme,palette,text_size"], ["theme,palette"]]);
     const write = await post({ textSize: "xl" });
     expect(write.status).toBe(503);
     expect(await write.json()).toEqual({ error: "text_size_unavailable" });
@@ -108,17 +119,14 @@ describe("chat text size route", () => {
 
   it("answers unavailable when the database is down, not configured, or throws", async () => {
     admin.mockReturnValue(fakeDb(null, "down").db);
-    expect((await get()).status).toBe(503);
     expect((await post({ textSize: "l" })).status).toBe(503);
     admin.mockReturnValue(null);
-    expect((await get()).status).toBe(503);
     expect((await post({ textSize: "l" })).status).toBe(503);
     admin.mockReturnValue({
       from: () => {
         throw new Error("boom");
       },
     });
-    expect((await get()).status).toBe(503);
     expect((await post({ textSize: "l" })).status).toBe(503);
   });
 });

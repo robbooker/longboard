@@ -151,7 +151,7 @@
    letters for China, Hong Kong and Macau (the same in every look); a quiet grey block in the look's own
    colours for any other country. It sits on its own short line, so a row with one grows by 14px. */
 .countryMark { position: relative; display: block; width: max-content; margin-top: 1px; line-height: 0; }
-.countryCode { display: inline-block; margin: 0; padding: 0 3px; border: 0; border-radius: 3px; background: color-mix(in srgb, var(--chat-muted) 22%, var(--chat-panel)); color: var(--chat-muted); font: 700 calc(9.5px * var(--chat-text-scale, 1))/13px var(--chat-font-ui, system-ui, sans-serif); letter-spacing: .04em; cursor: help; }
+.countryCode { display: inline-block; margin: 0; padding: 0 3px; border: 0; border-radius: 3px; background: color-mix(in srgb, var(--chat-muted) 22%, var(--chat-panel)); color: var(--chat-muted); font: 700 calc(9.5px * var(--chat-text-scale, 1))/calc(13px * var(--chat-text-scale, 1)) var(--chat-font-ui, system-ui, sans-serif); letter-spacing: .04em; cursor: help; }
 .countryRed { background: #c8102e; color: #fff; }
 .countryCode:focus-visible { outline: 2px solid var(--chat-palm, currentColor); outline-offset: 2px; }
 .countryWait { display: block; margin-top: 1px; color: var(--chat-muted); font-size: calc(9.5px * var(--chat-text-scale, 1)); font-weight: 400; line-height: calc(13px * var(--chat-text-scale, 1)); opacity: .6; }
@@ -166,7 +166,7 @@
 .countryMark:has(.nexusMark) { display: flex; align-items: center; gap: 3px; }
 .countryOne { display: inline-block; }
 .nexusMark { display: inline-block; }
-.nexusButton { display: inline-flex; align-items: center; gap: 2px; margin: 0; padding: 0 3px 0 2px; border: 1px solid color-mix(in srgb, #d98a00 55%, var(--chat-panel)); border-radius: 3px; background: color-mix(in srgb, #d98a00 13%, var(--chat-panel)); color: color-mix(in srgb, #d98a00 58%, var(--chat-text)); font: 700 calc(9.5px * var(--chat-text-scale, 1))/11px var(--chat-font-ui, system-ui, sans-serif); letter-spacing: .04em; cursor: help; }
+.nexusButton { display: inline-flex; align-items: center; gap: 2px; margin: 0; padding: 0 3px 0 2px; border: 1px solid color-mix(in srgb, #d98a00 55%, var(--chat-panel)); border-radius: 3px; background: color-mix(in srgb, #d98a00 13%, var(--chat-panel)); color: color-mix(in srgb, #d98a00 58%, var(--chat-text)); font: 700 calc(9.5px * var(--chat-text-scale, 1))/calc(11px * var(--chat-text-scale, 1)) var(--chat-font-ui, system-ui, sans-serif); letter-spacing: .04em; cursor: help; }
 /* #464: on Paper Terminal's salmon the mixed amber is too pale for 9.5px letters (4.2:1); a deeper
    amber there reads at 6.4:1 on its own tint (5.3:1 on a hovered row). */
 [data-theme="paper-terminal"] .nexusButton { border-color: #c99a5c; background: #fbe6c8; color: #6e4700; }

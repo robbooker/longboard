@@ -207,6 +207,11 @@ const SCALED_SHEETS = [
 /** Sizes in those sheets that stay put on purpose, each with its reason. */
 const FIXED_ON_PURPOSE: Record<string, string> = {
   "components/chat/ChatLookPicker.module.css|.sizeName": "the five Text size buttons keep one size, so the row never reflows as a step is pressed",
+  "components/chat/ChatImagePreview.module.css|.step": "a drawn glyph in a fixed box (an icon, not reading text), so it stays the size of its button",
+  "components/chat/ChatInstallGuide.module.css|.header button": "a drawn glyph in a fixed box (an icon, not reading text), so it stays the size of its button",
+  "components/chat/GoLiveAlerts.module.css|.close": "a drawn glyph in a fixed box (an icon, not reading text), so it stays the size of its button",
+  "components/chat/ChatToasts.module.css|.close": "a drawn glyph in a fixed box (an icon, not reading text), so it stays the size of its button",
+  "components/chat/ChatFaqPage.module.css|.sign": "a drawn glyph in a fixed box (an icon, not reading text), so it stays the size of its button",
   "components/chat/ChatLookPicker.module.css|.name": "the theme and colour names under their swatches keep one size, so a long name is never broken mid-word in its narrow column",
 };
 const ABSOLUTE_SIZE = /(^|[\s(,])-?(\d+\.?\d*|\.\d+)(px|rem)\b|var\(--ui-text-/;
@@ -251,12 +256,26 @@ describe("chat text size: the style sheets", () => {
     for (const file of SCALED_SHEETS) {
       postcss.parse(read(file)).walkDecls((decl) => {
         if (!decl.value.includes("--chat-text-scale")) return;
-        expect(["font-size", "font", "line-height"], `${file}: ${decl.prop}`).toContain(decl.prop);
+        // Type sizes and line heights, and the few fixed boxes that hold one line of scaled text (count badges, a two-line label).
+        expect(["font-size", "font", "line-height", "height", "min-width", "border-radius"], `${file}: ${decl.prop}`).toContain(decl.prop);
         const uses = decl.value.match(/var\(--chat-text-scale[^)]*\)/g) ?? [];
         // Always with the fallback 1, so a page outside the chat's root draws the old size.
-        expect(uses, `${file}: ${decl.value}`).toEqual(["var(--chat-text-scale, 1)"]);
+        expect(uses.length, `${file}: ${decl.value}`).toBeGreaterThan(0);
+        for (const use of uses) expect(use, `${file}: ${decl.value}`).toBe("var(--chat-text-scale, 1)");
       });
     }
+  });
+
+  it("a line height in px grows with its text, so bigger text is never clipped or overlapped", () => {
+    const fixed: string[] = [];
+    for (const file of SCALED_SHEETS) {
+      postcss.parse(read(file)).walkDecls((decl) => {
+        const scaledFont = decl.prop === "font" && decl.value.includes("--chat-text-scale") && /\)\/\d[\d.]*px/.test(decl.value);
+        const lineHeight = decl.prop === "line-height" && /^[\d.]+px$/.test(decl.value.trim());
+        if (scaledFont || lineHeight) fixed.push(`${file}: ${(decl.parent as postcss.Rule).selector} { ${decl.prop}: ${decl.value} }`);
+      });
+    }
+    expect(fixed).toEqual([]);
   });
 
   it("a message box on a phone never goes under 16px, so an iPhone does not zoom the page when it is tapped", () => {

@@ -1686,7 +1686,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 .roomMuted { display: inline-flex; flex-shrink: 0; margin-left: auto; color: var(--chat-muted); }
 .roomTabs > a .activityBadge {
   margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 999px;
-  background: var(--chat-palm-fill, var(--chat-palm)); color: var(--chat-on-fill, #102017); font: 600 calc(11px * var(--chat-text-scale, 1))/18px var(--chat-font-ui); text-align: center;
+  background: var(--chat-palm-fill, var(--chat-palm)); color: var(--chat-on-fill, #102017); font: 600 calc(11px * var(--chat-text-scale, 1))/calc(18px * var(--chat-text-scale, 1)) var(--chat-font-ui); text-align: center;
 }
 .roomTabs > a .roomRowText { flex: 1 1 auto; }
 .roomTabs > a .roomCaption { display: none; }
@@ -1712,7 +1712,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 .roomTabs > a[data-chat-page-suggestion="declined"] .pageSuggestionStatus { color: var(--chat-error); }
 .pagesWaitingCount {
   flex: 0 0 auto; margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--chat-palm-fill, var(--chat-palm));
-  color: var(--chat-on-fill, #102017); font: 600 calc(11px * var(--chat-text-scale, 1))/18px var(--chat-font-ui); letter-spacing: 0; text-transform: none; text-align: center;
+  color: var(--chat-on-fill, #102017); font: 600 calc(11px * var(--chat-text-scale, 1))/calc(18px * var(--chat-text-scale, 1)) var(--chat-font-ui); letter-spacing: 0; text-transform: none; text-align: center;
 }
 /* #563: admin-only "Go live" webinar list at the very top of the sidebar. */
 .roomTabs > a.goLiveRow { align-items: flex-start; min-width: 0; padding-block: 6px; white-space: normal; }
@@ -1853,7 +1853,7 @@ a.stageLive:focus-visible { outline:2px solid var(--chat-text); outline-offset:2
 }
 .roomDraft > span { color: var(--chat-draft); font-weight: 600; }
 .shell[data-phone="true"] > .roomTabs > a .activityBadge {
-  min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; font: 700 calc(12px * var(--chat-text-scale, 1))/22px var(--chat-font-ui);
+  min-width: calc(22px * var(--chat-text-scale, 1)); height: calc(22px * var(--chat-text-scale, 1)); padding: 0 6px; border-radius: calc(11px * var(--chat-text-scale, 1)); font: 700 calc(12px * var(--chat-text-scale, 1))/calc(22px * var(--chat-text-scale, 1)) var(--chat-font-ui);
 }
 .shell[data-phone="true"] > .roomTabs > :not(a):not(.navHeading):not(.phoneListBar):not(.phoneSearch) {
   margin-inline: 8px; min-width: 0; white-space: normal;

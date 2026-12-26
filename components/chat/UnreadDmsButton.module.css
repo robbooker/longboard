@@ -60,14 +60,14 @@
   position: absolute;
   top: 3px;
   right: 2px;
-  min-width: 17px;
-  height: 17px;
+  min-width: calc(17px * var(--chat-text-scale, 1));
+  height: calc(17px * var(--chat-text-scale, 1));
   padding: 0 4px;
   box-sizing: border-box;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--chat-text-scale, 1));
   background: #fff;
   color: #b42318;
-  font: 800 calc(11px * var(--chat-text-scale, 1))/17px var(--chat-font-ui, system-ui, sans-serif);
+  font: 800 calc(11px * var(--chat-text-scale, 1))/calc(17px * var(--chat-text-scale, 1)) var(--chat-font-ui, system-ui, sans-serif);
   text-align: center;
 }
 

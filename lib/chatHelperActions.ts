@@ -729,7 +729,6 @@ export type HelperActionContext = {
   /** Dual, Quad and Six: the offer's own wording when it must name a card before the member agrees. */
   describeAction?: (actionId: HelperActionId, params: unknown) => string | null;
   openView: (view: ChatHelperViewId, path: string) => HelperHandled<void>;
-  /** The text size on screen now; "bigger" and "smaller" step from it. */
   setTheme: (look: ChatLook) => void;
   /** The text size on screen now; "bigger" and "smaller" step from it. */
   getTextSize: () => ChatTextSize;

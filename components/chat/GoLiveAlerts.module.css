@@ -88,7 +88,7 @@
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: calc(20px * var(--chat-text-scale, 1));
+  font-size: 20px;
   line-height: 1;
   cursor: pointer;
 }

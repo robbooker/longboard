@@ -99,7 +99,7 @@
   background: transparent;
   color: var(--chat-muted);
   font: inherit;
-  font-size: calc(18px * var(--chat-text-scale, 1));
+  font-size: 18px;
   line-height: 1;
   cursor: pointer;
 }

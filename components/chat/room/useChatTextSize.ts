@@ -90,18 +90,19 @@ export function keepChatTextSizeCookie() {
 }
 
 /**
- * Once per page and account: read the size saved on the account. It wins over this device's copy.
- * Any failure (signed out, offline, the column not there yet) keeps the device's size.
+ * The signed-in account this page saves the size to. Its saved size is read with the theme, in the
+ * one request useChatTheme makes per page and account, and handed to adoptChatTextSizeAccount.
  */
-export function followChatTextSizeAccount(accountId: string | null | undefined) {
-  if (!accountId || account === accountId) return;
+export function followChatTextSizeAccount(accountId: string) {
   account = accountId;
-  fetch("/api/chat/text-size", { cache: "no-store" })
-    .then((response) => (response.ok ? response.json() : null))
-    .then((body: { textSize?: unknown } | null) => {
-      if (body && account === accountId) store.adoptAccount(body.textSize);
-    })
-    .catch(() => {});
+}
+
+/**
+ * The size saved on the account. It wins over this device's copy, unless a size was picked on this
+ * page. Null (never chosen, or the column is not there yet) keeps the device's size.
+ */
+export function adoptChatTextSizeAccount(accountId: string, saved: unknown) {
+  if (account === accountId) store.adoptAccount(saved);
 }
 
 /**
