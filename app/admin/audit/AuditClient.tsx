@@ -142,7 +142,7 @@ export default function AuditClient() {
               </tr>
             ))}
             {!loading && ksRows.length === 0 && (
-              <tr><td colSpan={5} style={{ ...tdStyle, color: "var(--text-secondary)", textAlign: "center", padding: 24 }}>The kill switch is retired. It was never flipped.</td></tr>
+              <tr><td colSpan={5} style={{ ...tdStyle, color: "var(--text-secondary)", textAlign: "center", padding: 24 }}>The kill switch is retired. No history to show.</td></tr>
             )}
           </tbody>
         </table>
@@ -183,7 +183,7 @@ export default function AuditClient() {
                 </tr>
               ))}
               {!loading && ordRows.length === 0 && (
-                <tr><td colSpan={11} style={{ ...tdStyle, color: "var(--text-secondary)", textAlign: "center", padding: 24 }}>The old order pages are retired. No orders were recorded.</td></tr>
+                <tr><td colSpan={11} style={{ ...tdStyle, color: "var(--text-secondary)", textAlign: "center", padding: 24 }}>The old order pages are retired. No orders to show.</td></tr>
               )}
             </tbody>
           </table>
