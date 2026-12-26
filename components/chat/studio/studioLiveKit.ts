@@ -29,6 +29,7 @@ import {
   qualityLimitationWarnings,
   studioDisplaySurfaceLabel,
   studioHands,
+  studioHostTracks,
   studioStateToAttributes,
   studioUniqueWatchers,
   summarizeSentVideoTracks,
@@ -736,7 +737,7 @@ export type StudioWatchSession = {
 
 export type StudioAdaptiveStreamOption = boolean | { pixelDensity?: "screen" | number; pauseVideoInBackground?: boolean };
 
-export async function connectStudioWatchSession(opts: {
+export type StudioWatchOptions = {
   url: string;
   token: string;
   micAudioEl: HTMLAudioElement | null;
@@ -745,14 +746,26 @@ export async function connectStudioWatchSession(opts: {
   adaptiveStream?: StudioAdaptiveStreamOption;
   signal?: AbortSignal;
   callbacks: StudioWatchCallbacks;
-}): Promise<StudioWatchSession> {
-  const { url, token, micAudioEl, screenAudioEl, callbacks, signal } = opts;
+};
 
-  const room = new Room({
-    adaptiveStream: opts.adaptiveStream ?? true,
-    dynacast: false,
-    disconnectOnPageLeave: true,
-  });
+export async function connectStudioWatchSession(opts: StudioWatchOptions): Promise<StudioWatchSession> {
+  return studioWatchSessionIn(
+    new Room({
+      adaptiveStream: opts.adaptiveStream ?? true,
+      dynacast: false,
+      disconnectOnPageLeave: true,
+    }),
+    opts,
+  );
+}
+
+/**
+ * The viewer's session on a room that is not yet connected. Apart from making the room, this is all
+ * of connectStudioWatchSession; it is its own function so a browser test can run it on a stand-in
+ * room that holds livekit-client's real participant and publications (chat-studio-card-browser.mjs).
+ */
+export async function studioWatchSessionIn(room: Room, opts: StudioWatchOptions): Promise<StudioWatchSession> {
+  const { url, token, micAudioEl, screenAudioEl, callbacks, signal } = opts;
 
   let volume = opts.initialVolume;
   let attachedMic: RemoteAudioTrack | null = null;
@@ -812,7 +825,10 @@ export async function connectStudioWatchSession(opts: {
     return room.remoteParticipants.get(STUDIO_HOST_IDENTITY) ?? null;
   };
 
-  const syncHost = () => {
+  // `gone`: the track LiveKit has just said is unsubscribed. The host turning the camera (or the
+  // screen share) off reaches a viewer as exactly that, and the publication still holds the track
+  // while the event is told, so it is left out by name (studioHostTracks in lib/studio.ts).
+  const syncHost = (gone?: RemoteTrack) => {
     const host = findHost();
     if (!host) {
       detachAudio();
@@ -837,31 +853,16 @@ export async function connectStudioWatchSession(opts: {
       return;
     }
 
-    let cameraTrack: StudioVideoTrack | null = null;
-    let screenTrack: StudioVideoTrack | null = null;
-    let nextMic: RemoteAudioTrack | null = null;
-    let nextScreenAudio: RemoteAudioTrack | null = null;
+    const tracks = studioHostTracks(host.trackPublications.values(), gone);
 
-    for (const pub of host.trackPublications.values()) {
-      const track = pub.track;
-      if (!track || pub.isMuted) continue;
-      if (pub.kind === Track.Kind.Video) {
-        if (pub.source === Track.Source.Camera) cameraTrack = track;
-        else if (pub.source === Track.Source.ScreenShare) screenTrack = track;
-      } else if (pub.kind === Track.Kind.Audio) {
-        if (pub.source === Track.Source.Microphone) nextMic = track as RemoteAudioTrack;
-        else if (pub.source === Track.Source.ScreenShareAudio) nextScreenAudio = track as RemoteAudioTrack;
-      }
-    }
-
-    attachedMic = syncAudioTrack(nextMic, attachedMic, micAudioEl);
-    attachedScreenAudio = syncAudioTrack(nextScreenAudio, attachedScreenAudio, screenAudioEl);
+    attachedMic = syncAudioTrack(tracks.mic as RemoteAudioTrack | null, attachedMic, micAudioEl);
+    attachedScreenAudio = syncAudioTrack(tracks.screenAudio as RemoteAudioTrack | null, attachedScreenAudio, screenAudioEl);
 
     callbacks.onHostSnapshot({
       hostPresent: true,
       broadcast,
-      cameraTrack,
-      screenTrack,
+      cameraTrack: tracks.camera,
+      screenTrack: tracks.screen,
     });
   };
 
@@ -930,7 +931,11 @@ export async function connectStudioWatchSession(opts: {
     .on(RoomEvent.TrackSubscribed, (_track: RemoteTrack, _pub: RemoteTrackPublication, p: RemoteParticipant) => {
       if (isHostParticipant(p)) syncHost();
     })
-    .on(RoomEvent.TrackUnsubscribed, (_track: RemoteTrack, _pub: RemoteTrackPublication, p: RemoteParticipant) => {
+    .on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack, _pub: RemoteTrackPublication, p: RemoteParticipant) => {
+      if (isHostParticipant(p)) syncHost(track);
+    })
+    // Told after the publication has been taken off the host, so this reading is always the settled one.
+    .on(RoomEvent.TrackUnpublished, (_pub: RemoteTrackPublication, p: RemoteParticipant) => {
       if (isHostParticipant(p)) syncHost();
     })
     .on(RoomEvent.TrackMuted, (_pub: TrackPublication, p: Participant) => {

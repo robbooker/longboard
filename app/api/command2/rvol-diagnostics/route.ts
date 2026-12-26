@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { requireAdmin } from "@/lib/auth";
+import { plainErrorOnly } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +16,11 @@ function createAdminClient() {
   return createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
 }
 
+// Admins only: no page reads this; it is a troubleshooting read of the scanner's decisions.
 export async function GET(request: NextRequest) {
+  const auth = await requireAdmin(request);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
   const date = request.nextUrl.searchParams.get("date");
   const ticker = request.nextUrl.searchParams.get("ticker")?.trim().toUpperCase() ?? null;
   const resolution = request.nextUrl.searchParams.get("resolution");
@@ -39,7 +45,7 @@ export async function GET(request: NextRequest) {
       headers: { "cache-control": "no-store" },
     });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "rvol_diagnostics_failed" }, {
+    return NextResponse.json(plainErrorOnly("command2/rvol-diagnostics", "rvol_diagnostics_failed", error), {
       status: 500,
       headers: { "cache-control": "no-store" },
     });

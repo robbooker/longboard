@@ -1,9 +1,11 @@
 import { createHash, createHmac, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { canAccessChatRoom, type ChatEntitlements } from "@/lib/chatAccess";
+import { clientIpFromHeaders } from "@/lib/clientIp";
+import { isLongboardEmail } from "@/lib/longboardEmail";
 import { accessHasEntitlement, memberKeys } from "@/lib/memberAccess";
-import { JOIN_DOORS, doorHasEntitlement, type JoinDoorKey } from "@/lib/members/doors";
-import { memberReplyTo } from "@/lib/members/replyTo";
+import { CODE_DIGITS, JOIN_DOORS, doorHasEntitlement, type JoinDoorKey } from "@/lib/members/doors";
+import { memberReplyTo } from "@/lib/mail/replyTo";
 
 /** Whether an already-signed-in browser already has access to this door's destination. */
 export function doorHasSessionAccess(door: JoinDoorKey, access: ChatEntitlements): boolean {
@@ -12,7 +14,7 @@ export function doorHasSessionAccess(door: JoinDoorKey, access: ChatEntitlements
 }
 
 /**
- * #384: the Booker Stock Club sign-up. The buyer proves the purchase email with a six-digit code
+ * #384: the Booker Stock Club sign-up. The buyer proves the purchase email with an eight-digit code
  * we email them (no passwords anywhere), and gets a chat sign-in session like the ShortScout
  * sign-in's (the lb-chat-session cookie). Codes: 10 minutes, 5 tries each, 5 per email an hour;
  * only a hash is stored.
@@ -23,14 +25,20 @@ export const CODES_PER_HOUR = 5;
 /** #549: durable per-IP and global hourly limits on open-door code emails (Postgres-backed). */
 export const OPEN_DOOR_IP_PER_HOUR = 8;
 export const OPEN_DOOR_GLOBAL_PER_HOUR = 2000; // a public webinar can bring several hundred sign-ins in a few minutes
+/**
+ * Per-address hourly limits on the sign-in door, every door. A member asks for one or two codes
+ * and types one or two guesses, so none of these is reached in normal use. They share the open
+ * door's durable store (claim_open_door_code_slot) under their own keys. A code belongs to an
+ * email, not to a door, so code requests and code entries are counted per address across all
+ * doors (naming another door buys no extra tries). Status lookups are counted per door, because
+ * the club page's wait needs a larger allowance than the other doors.
+ */
+export const CODE_REQUESTS_IP_PER_HOUR = 10; // the closed doors together; each ask counts, sent or not
+export const VERIFY_IP_PER_HOUR = 20; // all doors together; each code entry counts, right or wrong
+export const STATUS_IP_PER_HOUR = 10; // email lookups on a door whose page never waits on them
+// The club page asks every 2.5 seconds for up to 90 seconds while a purchase arrives (36 asks a wait).
+export const STATUS_CHECKOUT_IP_PER_HOUR = 120;
 export const CHECKOUT_SESSION_RE = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
-
-/** Extract client IP from reverse-proxy headers (same order as newsletter & csp-report routes). */
-export function clientIpFromHeaders(headers: Pick<Headers, "get">): string {
-  const forwarded = headers.get("x-forwarded-for");
-  const first = forwarded?.split(",")[0]?.trim();
-  return first || headers.get("x-real-ip")?.trim() || "unknown";
-}
 
 const OPEN_DOOR_IP_HMAC_LABEL = "longboard-open-door-ip-v1";
 
@@ -70,14 +78,50 @@ export async function claimOpenDoorCodeSlot(
   return "unavailable";
 }
 
+export type JoinLimitKind = "code" | "verify" | "status";
+const JOIN_LIMIT_NO_GLOBAL_CAP = 1_000_000_000; // these limits are per address only
+
+/** The per-address hourly limit for one kind of request on one door. */
+export function joinIpLimit(kind: JoinLimitKind, door: JoinDoorKey): number {
+  if (kind === "code") return CODE_REQUESTS_IP_PER_HOUR;
+  if (kind === "verify") return VERIFY_IP_PER_HOUR;
+  return JOIN_DOORS[door].supportsCheckout ? STATUS_CHECKOUT_IP_PER_HOUR : STATUS_IP_PER_HOUR;
+}
+
+/** The limiter key: one for all doors for code requests and code entries, one per door for status lookups. */
+export function joinLimitKey(kind: JoinLimitKind, door: JoinDoorKey): string {
+  return kind === "status" ? `status-${door}` : `join-${kind}`;
+}
+
+/**
+ * Claim one per-address slot for a code request, a code entry or a status lookup on a door. Same
+ * store and same failure behaviour as the open door's limiter: "unavailable" when the server
+ * secret is missing or the database cannot answer, and the caller then refuses the request.
+ */
+export async function claimJoinIpSlot(db: SupabaseClient, kind: JoinLimitKind, door: JoinDoorKey, headers: Pick<Headers, "get">): Promise<"ok" | "ip_rate_limited" | "unavailable"> {
+  const ipHash = openDoorIpHash(headers);
+  if (!ipHash) return "unavailable";
+  const { data, error } = await db.rpc("claim_open_door_code_slot", {
+    p_door: joinLimitKey(kind, door),
+    p_ip_hash: ipHash,
+    p_ip_limit: joinIpLimit(kind, door),
+    p_global_limit: JOIN_LIMIT_NO_GLOBAL_CAP,
+    p_window_seconds: 3600,
+  });
+  if (error || typeof data !== "string") return "unavailable";
+  return data === "ok" || data === "ip_rate_limited" ? data : "unavailable";
+}
+
+const CODE_RE = new RegExp(`^\\d{${CODE_DIGITS}}$`);
+
 export function newJoinCode() {
-  return String(randomInt(0, 1_000_000)).padStart(6, "0");
+  return String(randomInt(0, 10 ** CODE_DIGITS)).padStart(CODE_DIGITS, "0");
 }
 export function joinCodeHash(id: string, code: string) {
   return createHash("sha256").update(`${id}:${code}`).digest("hex");
 }
 export function joinCodeMatches(id: string, code: unknown, hash: string) {
-  if (typeof code !== "string" || !/^\d{6}$/.test(code.trim())) return false;
+  if (typeof code !== "string" || !CODE_RE.test(code.trim())) return false;
   const a = Buffer.from(joinCodeHash(id, code.trim()), "hex");
   const b = Buffer.from(hash, "hex");
   return a.length === b.length && timingSafeEqual(a, b);
@@ -113,14 +157,11 @@ export async function joinStatus(db: SupabaseClient, by: { email?: string; sessi
   return by.sessionId ? { status: "ready", email } : { status: "ready" };
 }
 
-export async function isLongboardEmail(db: SupabaseClient, email: string) {
-  const { data, error } = await db.from("profiles").select("id").ilike("email", email.replace(/[\\%_]/g, (c) => `\\${c}`)).limit(1);
-  if (error) throw new Error("status_unavailable");
-  return (data ?? []).length > 0;
-}
+// Moved unchanged to a shared file (the club's Monday reminders ask it too); passed on so the member code reads it here as before.
+export { isLongboardEmail };
 
-/** Make a code row; returns the code to email, or a reason it can't be sent now. */
-export async function createJoinCode(db: SupabaseClient, email: string, now = new Date()): Promise<{ ok: true; code: string } | { ok: false; error: "too_many_codes" | "unavailable" }> {
+/** Make a code row; returns the code to email (and the row's id), or a reason it can't be sent now. */
+export async function createJoinCode(db: SupabaseClient, email: string, now = new Date()): Promise<{ ok: true; code: string; id: string } | { ok: false; error: "too_many_codes" | "unavailable" }> {
   const since = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
   const recent = await db.from("member_login_codes").select("id").eq("email", email).gt("created_at", since);
   if (recent.error) return { ok: false, error: "unavailable" };
@@ -133,11 +174,31 @@ export async function createJoinCode(db: SupabaseClient, email: string, now = ne
     code_hash: joinCodeHash(id, code),
     expires_at: new Date(now.getTime() + CODE_TTL_MS).toISOString(),
   });
-  return error ? { ok: false, error: "unavailable" } : { ok: true, code };
+  return error ? { ok: false, error: "unavailable" } : { ok: true, code, id };
+}
+
+/**
+ * The code's email definitely was not sent (sendJoinCodeEmail answered "failed"): take the unused
+ * row away, so it does not count toward CODES_PER_HOUR (five failed sends in an email outage would
+ * otherwise lock the address out for an hour after email is back). Never called when the send's
+ * fate is unknown: that email may still arrive, so its code stays and counts. Only this one row,
+ * and only while unused. The per-address limits
+ * (claim_open_door_code_slot) were counted before the send and stay counted, sent or not. Never
+ * throws: if the row cannot be removed it simply counts, as before.
+ */
+export async function forgetUnsentJoinCode(db: SupabaseClient, id: string): Promise<void> {
+  try {
+    await db.from("member_login_codes").delete().eq("id", id).is("consumed_at", null);
+  } catch {
+    // counted, as before
+  }
 }
 
 /** Check a code against the newest live one for this email. Each try counts; a match is used up. */
-export async function redeemJoinCode(db: SupabaseClient, email: string, code: unknown, now = new Date()): Promise<"ok" | "wrong_code" | "code_expired" | "too_many_attempts" | "unavailable"> {
+export async function redeemJoinCode(db: SupabaseClient, email: string, code: unknown, now = new Date()): Promise<"ok" | "wrong_code" | "code_length" | "code_expired" | "too_many_attempts" | "unavailable"> {
+  // Not eight digits (a code cut short, or a six-digit one from before codes grew): it can never
+  // match, so say what a code looks like and leave the member's five tries alone.
+  if (typeof code !== "string" || !CODE_RE.test(code.trim())) return "code_length";
   const { data, error } = await db
     .from("member_login_codes")
     .select("id,code_hash,attempts,expires_at")
@@ -173,7 +234,7 @@ export async function redeemJoinCode(db: SupabaseClient, email: string, code: un
 const escapeHtml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/** Build the six-digit code email payload for a door. */
+/** Build the code email payload for a door. */
 export function buildJoinCodeEmail(code: string, door: JoinDoorKey = "club") {
   const config = JOIN_DOORS[door];
   const note = config.codeEmailHtmlNote ?? "It works for 10 minutes. If you didn't ask for it, you can ignore this email.";
@@ -189,11 +250,27 @@ export function buildJoinCodeEmail(code: string, door: JoinDoorKey = "club") {
   };
 }
 
-/** The code email, through Resend (RESEND_API_KEY; from MEMBERS_FROM_EMAIL). */
-export async function sendJoinCodeEmail(email: string, code: string, door: JoinDoorKey = "club"): Promise<boolean> {
+/** "failed": it definitely did not go. "unknown": no answer came back, so it may still arrive. */
+export type JoinCodeSend = "sent" | "failed" | "unknown";
+
+/** Errors that mean the request never reached the provider (no address, refused, no route). */
+const NEVER_SENT_CODES = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH"]);
+
+function neverSent(error: unknown): boolean {
+  const cause = (error as { cause?: { code?: unknown } } | null)?.cause;
+  return typeof cause?.code === "string" && NEVER_SENT_CODES.has(cause.code);
+}
+
+/**
+ * The code email, through Resend (RESEND_API_KEY; from MEMBERS_FROM_EMAIL). "failed" only when it
+ * is certain nothing was sent: email is not set up, the request could not be made, or the provider
+ * answered with an error. A timeout or a lost answer is "unknown".
+ */
+export async function sendJoinCodeEmail(email: string, code: string, door: JoinDoorKey = "club"): Promise<JoinCodeSend> {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.MEMBERS_FROM_EMAIL;
-  if (!apiKey || !from) return false;
+  if (!apiKey || !from) return "failed";
+  let failure: unknown = null;
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
@@ -204,6 +281,10 @@ export async function sendJoinCodeEmail(email: string, code: string, door: JoinD
       ...buildJoinCodeEmail(code, door),
     }),
     signal: AbortSignal.timeout(8000),
-  }).catch(() => null);
-  return !!response?.ok;
+  }).catch((error: unknown) => {
+    failure = error;
+    return null;
+  });
+  if (!response) return neverSent(failure) ? "failed" : "unknown";
+  return response.ok ? "sent" : "failed";
 }

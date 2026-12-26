@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { requireAdmin } from "@/lib/auth";
+import { plainErrorOnly } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,7 +48,7 @@ export async function GET(req: NextRequest) {
       .select("id, sent_date, subject, stocks_json, generated_by_email, created_at")
       .order("created_at", { ascending: false });
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json(plainErrorOnly("admin/morning-email/archive", "load_failed", error), { status: 500 });
     }
     const summaries: ArchiveSummary[] = (data ?? []).map((r) => {
       const { top, rest } = projectTickers(r.stocks_json);
@@ -63,7 +64,6 @@ export async function GET(req: NextRequest) {
     });
     return NextResponse.json(summaries);
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "unknown";
-    return NextResponse.json({ error: msg }, { status: 500 });
+    return NextResponse.json(plainErrorOnly("admin/morning-email/archive", "load_failed", e), { status: 500 });
   }
 }

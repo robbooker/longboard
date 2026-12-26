@@ -4,10 +4,14 @@ import { chatName } from "@/lib/chatDisplayName";
 import { memberKeys } from "@/lib/memberAccess";
 import { isLongboardEmail } from "@/lib/members/join";
 import type { MemberPerson } from "@/lib/members/types";
-import { memberReplyTo } from "@/lib/members/replyTo";
+import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/mail/mailer";
+import { CLUB_PATH, longboardSignInLink, validWelcomeToken, welcomeLink } from "@/lib/signInLinks";
 import { UPGRADE_PATH } from "@/lib/members/upgrade";
 import { promoUnsubscribeOneClickUrl, promoUnsubscribeToken, promoUnsubscribeUrl } from "@/lib/members/promoUnsubscribe";
-export { DEFAULT_REPLY_TO } from "@/lib/members/replyTo";
+export { DEFAULT_REPLY_TO } from "@/lib/mail/replyTo";
+// #659: the mailer and the plain sign-in-link pieces live in shared files now; re-exported so the member code and its tests read them here as before.
+export { chatUrl, resendMailer, senderWithName, type Mail, type Mailer } from "@/lib/mail/mailer";
+export { CLUB_PATH, WELCOME_TOKEN_RE, longboardSignInLink, validWelcomeToken, welcomeLink } from "@/lib/signInLinks";
 
 /**
  * #390: the Booker Stock Club welcome. When Stripe first grants a person access, we email them
@@ -34,9 +38,6 @@ export const CHECKOUT_SIGN_IN_WINDOW_MS = 2 * 60 * 60 * 1000;
 export const NEW_LINKS_PER_HOUR = 3;
 /** Thank-you button presses per checkout session an hour. */
 export const CHECKOUT_TOKENS_PER_HOUR = 5;
-export const WELCOME_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
-/** Where club buyers land after signing in: the Booker Stock Club room (Liz, 12-17). */
-export const CLUB_PATH = "/chat?room=club";
 
 export type WelcomeStatus = "pending" | "sent" | "failed" | "not_needed";
 export type WelcomeKind = "club" | "longboard";
@@ -126,14 +127,6 @@ export async function hasInnerCircle(store: Pick<WelcomeStore, "accessKeys">, em
 
 export const newWelcomeToken = () => randomBytes(32).toString("base64url");
 export const welcomeTokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
-export const validWelcomeToken = (token: unknown): token is string => typeof token === "string" && WELCOME_TOKEN_RE.test(token);
-
-/** The club chat's address in links (MEMBERS_CHAT_URL, for tests and previews). */
-export function chatUrl() {
-  return (process.env.MEMBERS_CHAT_URL || "https://chat.robbooker.com").replace(/\/+$/, "");
-}
-export const welcomeLink = (token: string) => `${chatUrl()}/join/club/welcome?t=${encodeURIComponent(token)}`;
-export const longboardSignInLink = () => `${chatUrl()}/login?next=${encodeURIComponent(CLUB_PATH)}`;
 /** The Stripe name, if it works as a chat name, to fill in the name box. */
 export const suggestedName = (name: string | null | undefined) => chatName(name ?? "") ?? "";
 
@@ -162,44 +155,6 @@ export async function welcomeTokenState(store: WelcomeStore, token: unknown, now
   return { state: "ready", token: row };
 }
 
-/**
- * headers: optional extra email headers (e.g. List-Unsubscribe on webinar follow-ups). Left out,
- * the request to the provider is exactly what it was before the field existed.
- */
-/** fromName: optional sender display name (e.g. "Rob Booker" on webinar emails); the address stays MEMBERS_FROM_EMAIL's. */
-/** idempotencyKey: optional Resend Idempotency-Key request header (the same key within 24 hours sends once). */
-export type Mail = { to: string; subject: string; text: string; html: string; tag: string; headers?: Record<string, string>; fromName?: string; idempotencyKey?: string };
-
-/** MEMBERS_FROM_EMAIL with its display name swapped for `name` (address unchanged). */
-export function senderWithName(from: string, name: string | undefined): string {
-  const clean = (name ?? "").replace(/["<>\r\n]/g, "").trim();
-  if (!clean) return from;
-  const address = from.match(/<([^<>\s]+@[^<>\s]+)>\s*$/)?.[1] ?? (/^[^<>\s]+@[^<>\s]+$/.test(from.trim()) ? from.trim() : null);
-  return address ? `${clean} <${address}>` : from;
-}
-export type Mailer = (mail: Mail) => Promise<{ ok: boolean; error?: string }>;
-
-/** Resend (RESEND_API_KEY), from MEMBERS_FROM_EMAIL; replies to MEMBERS_REPLY_TO (default support@robbooker.com). */
-export const resendMailer: Mailer = async (mail) => {
-  const apiKey = process.env.RESEND_API_KEY;
-  const configuredFrom = process.env.MEMBERS_FROM_EMAIL;
-  if (!apiKey || !configuredFrom) return { ok: false, error: "email_not_configured" };
-  const from = senderWithName(configuredFrom, mail.fromName);
-  const extraHeaders = mail.headers && Object.keys(mail.headers).length > 0 ? { headers: mail.headers } : {};
-  const replyTo = memberReplyTo();
-  try {
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", ...(mail.idempotencyKey ? { "Idempotency-Key": mail.idempotencyKey } : {}) },
-      body: JSON.stringify({ from, to: [mail.to], subject: mail.subject, text: mail.text, html: mail.html, reply_to: [replyTo], tags: [{ name: "kind", value: mail.tag }], ...extraHeaders }),
-      signal: AbortSignal.timeout(8000),
-    });
-    return response.ok ? { ok: true } : { ok: false, error: `resend_${response.status}` };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error && error.name === "TimeoutError" ? "resend_timeout" : "resend_unreachable" };
-  }
-};
-
 const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Zero-width non-joiner + no-break space pairs after the preheader, so body text stays out of the inbox preview. */
@@ -216,8 +171,8 @@ export const SUPPORT_EMAIL = "support@robbooker.com";
 /** 'club': the $1 club only (Liz's Email 01). 'inner-circle': club + the Inner Circle add-on (Email 02). */
 export type WelcomeVersion = "club" | "inner-circle";
 
-/** A line of copy: plain parts and bold (<strong>) parts. */
-type Rich = (string | { b: string })[];
+/** A line of copy: plain parts, bold (<strong>) parts and text links. */
+export type Rich = (string | { b: string } | { a: string; href: string })[];
 
 /** Liz's final Email 01 list (12-18), with the dates Rob confirmed. Also on the club welcome pages. */
 const CLUB_ITEMS: Rich[] = [
@@ -226,7 +181,7 @@ const CLUB_ITEMS: Rich[] = [
   [{ b: "Real-Time Alerts." }, " Delivered to your devices through the Booker App."],
   [{ b: "Monday Morning Live Webinars." }, " Join me every Monday at 8 AM Eastern before the market opens."],
   [{ b: "Complete Training Library." }, " Learn my trading system, including entries, exits, risk management and trade selection. Available January 1."],
-  [{ b: "My Trading Indicator." }, " Install and use the same indicator I use to plan my trades. Coming soon."],
+  [{ b: "My Trading Indicator." }, " Install and use the same indicator I use to plan my trades. Available now in the Booker App."],
   [{ b: "The $5,000 Project." }, " Follow along as I trade $5,000 of my own money. The wins, the losses, the mistakes. All of it. We get started January 10."],
   [{ b: "January 30\u201331 Online Trading Workshop." }, " I\u2019ll spend two days teaching you my trading systems and giving you a first look at some new ones I\u2019m working on. If you can\u2019t make it, you\u2019ll get the recording. More details coming January 10."],
 ];
@@ -241,7 +196,7 @@ const INNER_CIRCLE_ITEMS: Rich[] = [
 ];
 
 /** A block of a letter from Rob: a paragraph (with bold parts), a bold line, a list under a bold lead, a text link, the sign-off. */
-type Block =
+export type Block =
   | { p: Rich }
   | { strong: string }
   | { list: Rich[]; lead: string }
@@ -249,7 +204,7 @@ type Block =
   | { optOut: string; optOutLink: string; href: string }
   | { signOff: true };
 
-type Letter = {
+export type Letter = {
   preheader: string;
   /** The gold "Inner Circle" label under the Booker Stock Club heading (Inner Circle emails). */
   innerCircle: boolean;
@@ -260,7 +215,10 @@ type Letter = {
   body: Block[];
   /** The one-time link's seven-day note (club sign-in links only). */
   linkNote: boolean;
-  notYou: string;
+  /** "If you did not make this purchase..." (purchase emails); left out when null. */
+  notYou: string | null;
+  /** The promotional opt-out as a small footer line (member updates); the welcomes leave it out. */
+  footerOptOut?: { line: string; link: string; href: string } | null;
 };
 
 /** Liz's risk disclosure (12-18): small italic text, the last line of the footer on all three emails. */
@@ -269,10 +227,11 @@ export const RISK_DISCLOSURE =
 const LINK_NOTE = "Your personal sign-in link is valid for seven days and can be used once. You can request a new link if needed.";
 const LOVE = "I love the heck out of you,";
 const SIGNATURE = "Rob";
-const plainRich = (line: Rich) => line.map((part) => (typeof part === "string" ? part : part.b)).join("");
+const plainRich = (line: Rich) => line.map((part) => (typeof part === "string" ? part : "b" in part ? part.b : `${part.a} (${part.href})`)).join("");
 // Typographic characters as HTML entities, so the body reads right whatever charset a mail client assumes.
 const ent = (value: string) => escapeHtml(value).replace(/\u2019/g, "&rsquo;").replace(/\u2192/g, "&rarr;").replace(/\u2013/g, "&ndash;");
-const richHtml = (line: Rich) => line.map((part) => (typeof part === "string" ? ent(part) : `<strong>${ent(part.b)}</strong>`)).join("");
+const richHtml = (line: Rich) =>
+  line.map((part) => (typeof part === "string" ? ent(part) : "b" in part ? `<strong>${ent(part.b)}</strong>` : `<a href="${escapeHtml(part.href)}" style="color:#9b2c26">${ent(part.a)}</a>`)).join("");
 const P = '<p style="margin:0 0 14px;font-size:16px;line-height:1.55">';
 /** Section headings: a little larger, with room above, so the email scans easily (Liz, 12-18). */
 const H = '<p style="margin:24px 0 10px;font-size:18px;line-height:1.35;color:#17211f">';
@@ -301,7 +260,7 @@ function blockHtml(block: Block): string {
 }
 
 /** Rob's letter in the cream card with the orange button (Liz's design), as text and HTML. */
-function renderLetter(letter: Letter): { text: string; html: string } {
+export function renderLetter(letter: Letter): { text: string; html: string } {
   const link = letter.button.href;
   const fallback = "If the button doesn\u2019t work, copy this address into your browser:";
   const text = [
@@ -312,7 +271,8 @@ function renderLetter(letter: Letter): { text: string; html: string } {
     ...(letter.linkNote ? [LINK_NOTE] : []),
     `${fallback} ${link}`,
     `Need help? Contact ${SUPPORT_EMAIL}.`,
-    letter.notYou,
+    ...(letter.notYou ? [letter.notYou] : []),
+    ...(letter.footerOptOut ? [`${letter.footerOptOut.line} ${letter.footerOptOut.link}: ${letter.footerOptOut.href}`] : []),
     RISK_DISCLOSURE,
   ].join("\n\n");
   const html = `<!doctype html><html><body style="margin:0;padding:0;background:#fff4e8">
@@ -335,8 +295,7 @@ ${letter.body.map(blockHtml).join("\n")}
 <hr style="border:none;border-top:1px solid #dbc4b4;margin:0 0 18px">
 ${letter.linkNote ? `<em>${ent(LINK_NOTE)}</em><br><br>\n` : ""}${ent(fallback)}<br><a href="${escapeHtml(link)}" style="color:#53605a;word-break:break-all">${escapeHtml(link)}</a><br><br>
 Need help? Contact <a href="mailto:${SUPPORT_EMAIL}" style="color:#53605a">${SUPPORT_EMAIL}</a>.<br><br>
-${ent(letter.notYou)}<br><br>
-<em style="font-size:12px">${ent(RISK_DISCLOSURE)}</em>
+${letter.notYou ? `${ent(letter.notYou)}<br><br>\n` : ""}${letter.footerOptOut ? `${ent(letter.footerOptOut.line)} <a href="${escapeHtml(letter.footerOptOut.href)}" style="color:#53605a">${ent(letter.footerOptOut.link)}</a>.<br><br>\n` : ""}<em style="font-size:12px">${ent(RISK_DISCLOSURE)}</em>
 </td></tr></table></td></tr></table></body></html>`;
   return { text, html };
 }
@@ -468,6 +427,20 @@ export function upgradeEmail(kind: WelcomeKind, link: string, name: string | nul
 export type MembershipItem = { title: string; detail: string };
 const pageItems = (items: Rich[]): MembershipItem[] =>
   items.map((item) => ({ title: plainRich(item.filter((part) => typeof part !== "string")), detail: plainRich(item.filter((part) => typeof part === "string")).trim() }));
+
+/**
+ * Where a one-tap sign-in link may land instead of the club room (member update emails): whole
+ * exact paths only, so nothing off-site or unexpected can ride along (anything else is null: the
+ * club room as always).
+ */
+export const WELCOME_NEXT_ALLOWED: readonly string[] = ["/chat?page=free-willy"];
+export function parseWelcomeNext(value: unknown): string | null {
+  return typeof value === "string" && WELCOME_NEXT_ALLOWED.includes(value) ? value : null;
+}
+/** The one-tap link that lands on `next` (an allowed path) after signing in; any other `next` gives the plain link. */
+export const welcomeLinkTo = (token: string, next: string) => (parseWelcomeNext(next) ? `${welcomeLink(token)}&next=${encodeURIComponent(next)}` : welcomeLink(token));
+/** The Rob Booker account sign-in that returns to `next`. */
+export const longboardSignInLinkTo = (next: string) => `${chatUrl()}/login?next=${encodeURIComponent(parseWelcomeNext(next) ?? CLUB_PATH)}`;
 
 /** Rob's eight Booker Stock Club items (Email 01's list), for the club's web pages. */
 export function clubItems(): MembershipItem[] {

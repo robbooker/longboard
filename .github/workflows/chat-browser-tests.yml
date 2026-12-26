@@ -1,6 +1,7 @@
 name: Chat browser tests
 # Every chat browser test (scripts/tests/browser-manifest.mjs) against synthetic fixtures, split
 # across parallel shards. "Chat browser tests" (the last job) is the one check to require on main.
+# If a merge queue (merge_group) is ever added here, plan it like a push: the only: 'main' tests must run there (runsOnMain in scripts/tests/browser-plan.mjs).
 on:
   pull_request:
     branches: [main]
@@ -8,20 +9,82 @@ on:
     # chat-test-gate: lets the branch that adds this check run it before there is a PR; harmless after merge.
     branches: [main, chat-test-gate]
   workflow_dispatch:
+    inputs:
+      plan:
+        # #666: to time the check as a pull request gets it, without opening one.
+        description: "Plan the run as this event (pull_request leaves out the tests that run only on main)"
+        type: choice
+        options: [workflow_dispatch, pull_request]
+        default: workflow_dispatch
 permissions:
   contents: read
 concurrency:
   group: chat-browser-tests-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # A new push to a pull request replaces its run. A run on main (or one started by hand) that has
+  # started always finishes: a second merge would otherwise cancel the first merge's run, and with
+  # it the tests that run only there (only: 'main' in the manifest).
+  # What this does not do: a run on main that is still WAITING for the one before it is replaced by
+  # the next merge's run (GitHub keeps one waiting run per group). Measured 23 and 24 December: 10
+  # of 31 runs on main went that way. Nothing goes untested, because the run that replaces it tests
+  # the later commit, which holds the earlier merge; but a red run on main can then come from any
+  # of the merges it covers, not only the last.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   shard:
-    name: Chat browser tests (shard ${{ matrix.shard }}/10)
+    name: Chat browser tests (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    outputs:
+      # For the gate: how many shards there are (the matrix below), so it need not take the results' word for it.
+      total: ${{ strategy.job-total }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        # How many shards: the check waits for the slowest one. The runner reads the count from here
+        # and balances the shards with scripts/tests/browser-weights.json. Each shard costs about
+        # 17 s of its own (checkout and the two caches), so more shards add little runner time.
+        # #666, first cut: with 28 shards one test (chat-gainer-balloons:app, 10 to 20 minutes, on a
+        # shard to itself) was the check's time. It became six parts and the shards 36: about 20
+        # minutes down to about 10.
+        # #666, second cut: each test's set-up is shorter (run-browser-tests.mjs: the dev server boots
+        # beside the fixture and compiles its routes in one pass, with the routes every chat page
+        # asks for), and the two longest tests run in parts. Measured: 245 to 250 minutes of work on
+        # a pull request (it was 278 to 288), so a shard plans to about 6.9 minutes (it was 7.9).
+        # The check's own time did not move as much: 9.3 to 11.3 minutes in four runs (it was 10 to
+        # 10.4). What sets it now is the slowest runner, not the longest test: shards took from 0.75
+        # to 1.6 times their plan by the runner each got, and a test that draws with WebGL
+        # (chat-gainer-balloons) can double on a slow one. Shorter tests would not help; less work
+        # in all, or handing a slow runner's tests to a free one, would.
+        # #666, third cut: the shards share their work (scripts/tests/browser-queue.mjs). Each shard
+        # still owns the list the plan gives it, and marks each test as it starts it (a small artifact
+        # on the run); a shard that has finished takes over tests nobody has started, longest first.
+        # Shards now end within half a minute of each other, where the slowest used to end 3.4 to 5.6
+        # minutes after the first. Measured on a pull request's plan: 7.7 and 8.1 minutes in two runs
+        # (it was 9.0 to 11.7 in six, median 10.0) for the same work (235 to 247 minutes); a third took
+        # 12.6 because one test timed out and passed on its retry, which no sharing shortens.
+        # Tried and taken out again: sending the longest tests to the runners that measured fast.
+        # Four runs with it took 7.9 to 8.1 minutes: no better, and its thresholds were one day's machines.
+        # What the sharing costs: about 13 s a shard goes to the marks, and the gate takes about 5 s
+        # longer (it downloads 36 small results).
+        # The gate (the last job) reads the results every shard hands in and wants a pass for every
+        # planned test: "every shard passed" alone no longer says that every test ran.
+        # Without the artifact store (no credentials, or it does not answer) a shard runs its own
+        # list, as before this cut, and says so in a warning.
+        # The account runs 40 jobs at once: 36 leaves room for this pull request's other checks,
+        # and a second push waits either way. Fewer shards would let two pull requests run at once
+        # at the price of each taking longer (about 250 minutes of work over the count, plus a quarter).
+        # Looked at again 24 December (up to 198 jobs waiting for the 40 runners, 40 to 60 minutes a pull request): a
+        # run is about 265 runner minutes whatever the count (245 of tests, 20 of the shards' own
+        # set-up and hand-in), so when runs queue for the 40 runners the count changes almost nothing:
+        # 20 shards would save about 9 minutes of runner time in 265 and cost a lone pull request
+        # about 5 minutes (13 instead of 8). The count stays 36. What shortens the queue is less work
+        # per run, fewer runs, or more runners.
+        # On a push to main and on a run started by hand, three more tests run (only: 'main' in the
+        # manifest): chat-gainer-balloons:app-long, chat-stream-switch-reads:long and
+        # chat-stage-video:long, each the checks of its parts on one page kept open (8 to 20
+        # minutes), each on a shard to itself. Those runs take that long; pull requests do not.
+        # `gh workflow run "Chat browser tests" -f plan=pull_request` times a pull request's plan.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]
     env:
       # The runner's Chrome stands in for /usr/bin/chromium; skip Puppeteer's own download.
       PUPPETEER_SKIP_DOWNLOAD: '1'
@@ -32,11 +95,27 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      - name: Restore node_modules
+        # The installed packages, kept whole per package-lock.json: restoring them takes about 15 s
+        # where `npm ci` took about 50 s in every shard. Only shard 1 saves (one copy is enough).
+        id: deps
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('package-lock.json') }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
-          cache: npm
-      - run: npm ci
+          # npm's download cache is only worth restoring when the packages have to be installed.
+          cache: ${{ steps.deps.outputs.cache-hit != 'true' && 'npm' || '' }}
+      - if: steps.deps.outputs.cache-hit != 'true'
+        run: npm ci
+      - name: Save node_modules
+        if: steps.deps.outputs.cache-hit != 'true' && matrix.shard == 1
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: node_modules
+          key: ${{ steps.deps.outputs.cache-primary-key }}
       - name: Use the preinstalled Chrome as /usr/bin/chromium
         run: |
           sudo ln -sf "$(command -v google-chrome || command -v google-chrome-stable)" /usr/bin/chromium
@@ -48,13 +127,44 @@ jobs:
         # From 54300 (#520): ten tests use 54302-54388, and one of those ports was taken this way.
         run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54300-54999
       - name: Restore the Next dev compile cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        id: nextcache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: .next/cache
           key: next-dev-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
           restore-keys: next-dev-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+      - name: Let the shards share their work
+        # #666: hands the next step this job's artifact credentials (see the action's own notes).
+        id: artifacts
+        uses: ./.github/actions/artifact-access
       - name: Browser tests
-        run: node scripts/tests/run-browser-tests.mjs --shard ${{ matrix.shard }}/10 --retries 1 --out "$RUNNER_TEMP/browser-tests"
+        env:
+          ACTIONS_RUNTIME_TOKEN: ${{ steps.artifacts.outputs.token }}
+          ACTIONS_RESULTS_URL: ${{ steps.artifacts.outputs.url }}
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          PLAN_EVENT: ${{ inputs.plan || github.event_name }}
+        run: node scripts/tests/run-browser-tests.mjs --shard "$SHARD" --event "$PLAN_EVENT" --retries 1 --out "$RUNNER_TEMP/browser-tests"
+      - name: Save the Next dev compile cache
+        # One shard saves it: every shard used to pack the same 350 MB and all but one were refused.
+        if: matrix.shard == 1 && steps.nextcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .next/cache
+          key: ${{ steps.nextcache.outputs.cache-primary-key }}
+      - name: Hand in the results
+        # What the gate reads. Without it the job fails: a shard with no results is not a pass.
+        # The attempt is in the name: after "Re-run failed jobs" a shard's results of both attempts
+        # are on the run, and with one name for both the gate's download picked between them by
+        # artifact id, which does not follow time (it took the first attempt's failure over the
+        # second attempt's pass, so the check could not turn green). With a name each, the gate gets
+        # both and goes by the attempt written in the file.
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: browser-test-results-${{ matrix.shard }}-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/browser-tests/results.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Keep logs and failure screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -67,6 +177,27 @@ jobs:
     needs: shard
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Every shard passed
-        run: test "${{ needs.shard.result }}" = success
+      # #666: the shards share their work, so the gate no longer takes "every shard passed" for "every
+      # test passed". It reads the results the shards handed in and wants, for this run and commit, a
+      # recorded pass for every test in the manifest's plan and no recorded failure
+      # (scripts/tests/browser-queue.mjs, gateDecision). A missing or failed download leaves results
+      # out, which is a failure too. The download brings every attempt's results of this run (a shard
+      # that did not run again has only its earlier ones); gateDecision judges each test by the last
+      # attempt it was run in.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/tests
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: browser-test-results-*
+          path: ${{ runner.temp }}/results
+      - name: Every planned test passed
+        if: always()
+        env:
+          SHARDS: ${{ needs.shard.outputs.total }}
+          PLAN_EVENT: ${{ inputs.plan || github.event_name }}
+          SHARDS_RESULT: ${{ needs.shard.result }}
+        run: node scripts/tests/browser-gate.mjs --results "$RUNNER_TEMP/results" --shards "$SHARDS" --event "$PLAN_EVENT" --needs "$SHARDS_RESULT"

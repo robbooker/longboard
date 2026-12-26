@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "@/lib/auth";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,13 +42,13 @@ export async function GET(req: NextRequest) {
   ]);
 
   if (profilesErr) {
-    return NextResponse.json({ error: "profiles_fetch_failed", message: profilesErr.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("admin/users", "profiles_fetch_failed", profilesErr), { status: 500 });
   }
   if (authErr) {
-    return NextResponse.json({ error: "auth_fetch_failed", message: authErr.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("admin/users", "auth_fetch_failed", authErr), { status: 500 });
   }
   if (tagsErr) {
-    return NextResponse.json({ error: "tags_fetch_failed", message: tagsErr.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("admin/users", "tags_fetch_failed", tagsErr), { status: 500 });
   }
 
   const authById = new Map<string, { last_sign_in_at: string | null; banned_until: string | null }>();

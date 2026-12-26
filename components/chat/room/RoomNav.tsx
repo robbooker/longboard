@@ -8,17 +8,31 @@ import { CHAT_USAGE_LINK, showChatUsageLink } from "@/lib/chatUsageLink";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { readChatDraft } from "@/lib/chatRefreshDrafts";
-import { Fragment, memo, useLayoutEffect, useMemo, useState, type RefObject } from "react";
-import { foldedRoomTotals } from "@/lib/chatSidebarFold";
+import { Fragment, memo, useLayoutEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
+import { foldedRoomTotals, type SidebarFoldGroup } from "@/lib/chatSidebarFold";
+import { SIDEBAR_SECTIONS, orderSidebarSections, type SidebarSection } from "@/lib/chatSidebarOrder";
 import { SIDEBAR_TOP_ROOM, sidebarGroupsFor, type SidebarProductRow } from "@/lib/chatSidebarGroups";
 import { useSharedChatActivity } from "../ChatActivityContext";
 import ChatIcon from "../ChatIcon";
 import ChatPins from "../ChatPins";
 import StartDirectMessage from "../StartDirectMessage";
-import { FoldHeading, useSidebarFolds } from "../SidebarFold";
+import {
+  FoldHeading,
+  setSidebarArranging,
+  useSidebarArranging,
+  useSidebarFolds,
+  useSidebarOrder,
+} from "../SidebarFold";
+import SidebarArrange, { ArrangeButton } from "../SidebarArrange";
 import type { ChatPage, ChatPageSuggestion } from "@/lib/chatPages";
-import { FAQ_CHAT_PAGE, GAINERS_TABLE_PAGE, NEW_CHAT_PAGE, NEWS_FEED_PAGE, WAITING_CHAT_PAGES } from "../hooks/useChatPages";
-import { sidebarAppsIn, type ChatAppId } from "@/lib/chatApps";
+import {
+  FAQ_CHAT_PAGE,
+  GAINERS_TABLE_PAGE,
+  NEW_CHAT_PAGE,
+  NEWS_FEED_PAGE,
+  WAITING_CHAT_PAGES,
+} from "../hooks/useChatPages";
+import { chatAppsIn, INNER_CIRCLE_UPGRADE_ROW, isGamesApp, sidebarRowsIn, type ChatAppId } from "@/lib/chatApps";
 import { DEVELOPERS_LINK_LABEL, DEVELOPERS_PAGE_HREF } from "@/lib/chatDeveloperAccess";
 import type { GoLiveScheduleInput } from "@/lib/chatWebinarSchedule";
 import styles from "../PublicChat.module.css";
@@ -135,6 +149,8 @@ export type RoomNavProps = {
    * Apps section below the rooms. Each opens as a page with its own id (the Reader: "reader").
    */
   apps?: readonly ChatAppId[];
+  /** The "Upgrade to Inner Circle" link, last in Apps (the server decided: canSeeUpgradeRow). */
+  showInnerCircleUpgrade?: boolean;
   /** #454: the Developers link (/chat/developers) in Pages, for accounts with developer access. */
   showDevelopersLink?: boolean;
   /** #549: false for public-webinar-only sign-ins (hides Start New DM). */
@@ -203,18 +219,23 @@ function RoomNav({
   showFaq,
   showGainersPages,
   apps,
+  showInnerCircleUpgrade = false,
   showDevelopersLink = false,
   canUseDms = true,
   openPageId,
   onOpenPage,
 }: RoomNavProps) {
+  // The Games link is fetched ahead only once the pointer or a finger reaches its row. The link does
+  // that itself (prefetch on), so the room list needs no router of its own and still draws without one.
+  const [gamesWarm, setGamesWarm] = useState(false);
   // The Calendar of Events app is not listed here: its page has its own row at the top.
-  const appRows = sidebarAppsIn(apps);
+  // The games (the Crossword among them) share one Games row, a link to the games library.
+  const appRows = sidebarRowsIn(apps);
+  // A game open as a chat page (the Crossword's own link) counts as the Games row being open.
+  const gameOpen = !!openPageId && chatAppsIn([openPageId]).some(isGamesApp);
   // ROOM-NOTIFY: muted rooms are dimmed with a small mark; their badge is already 0 in roomCounts.
   const activityData = useSharedChatActivity().data;
   const roomLevels = activityData.roomLevels;
-  // D-324: folded groups (this person, this device) and what a folded heading adds up.
-  const { folded, setFolded } = useSidebarFolds(member?.id);
   const mentionCounts = activityData.roomCounts;
   const visibleGroups = useMemo(
     () => sidebarGroupsFor(allowedRooms, { isAdmin, hasShortScoutSignIn }),
@@ -234,7 +255,47 @@ function RoomNav({
   // #644: the Calendar of Events sits at the top, right under What's New and above FAQ, for everyone
   // who has it; it leaves the Pages list so it shows once.
   const calendarPage = pages?.find((page) => page.kind === "webinar-calendar") ?? null;
-  const listedPages = calendarPage ? (pages ?? []).filter((page) => page.id !== calendarPage.id) : (pages ?? []);
+  // #663: the group holding the row that is marked as the current one (none for the rows without a
+  // heading, a DM, or search). It shows open so the mark can be seen.
+  // Only a page with a row under the Pages heading opens that group: the Calendar of Events and the FAQ
+  // have their rows at the top, and a page opened some other way has no row to mark.
+  const pageRowIds = new Set<string>(
+    pages
+      ? [
+          ...pages.filter((page) => page.id !== calendarPage?.id).map((page) => page.id),
+          ...pageSuggestions.map((page) => page.id),
+          ...(waitingPageCount > 0 ? [WAITING_CHAT_PAGES] : []),
+          NEW_CHAT_PAGE,
+        ]
+      : [],
+  );
+  const hasGainersGroup = visibleGroups.some((group) => group.fold === "gainers");
+  const roomGroup =
+    visibleGroups.find((group) => group.rows.some((row) => row.slug === room && !row.locked))?.fold ?? null;
+  const currentGroup: SidebarFoldGroup | null = openPageId
+    ? gameOpen || appRows.some((app) => app.id === openPageId)
+      ? "apps"
+      : openPageId === GAINERS_TABLE_PAGE || openPageId === NEWS_FEED_PAGE
+        ? hasGainersGroup
+          ? "gainers"
+          : null
+        : pageRowIds.has(openPageId)
+          ? "pages"
+          : null
+    : searchOpen || inlineDm
+      ? null
+      : roomGroup;
+  // D-324: folded groups (this person, this device) and what a folded heading adds up.
+  const { folded, setFolded } = useSidebarFolds(member?.id, currentGroup);
+  // #663: this person's own order of the sections, and whether the Arrange panel is open.
+  const order = useSidebarOrder(member?.id);
+  const arranging = useSidebarArranging();
+  // Go live and Pinned draw nothing when there is nothing in them; each says whether it is on screen.
+  const [goLiveShown, setGoLiveShown] = useState(false);
+  const [pinsShown, setPinsShown] = useState(false);
+  const listedPages = calendarPage
+    ? (pages ?? []).filter((page) => page.id !== calendarPage.id)
+    : (pages ?? []);
   const renderPageRow = (page: ChatPage) => (
     <a
       key={page.id}
@@ -332,54 +393,15 @@ function RoomNav({
       {phone ? "Search chat" : "Search"}
     </button>
   );
-  return (
-    <nav
-      ref={navRef}
-      id="chat-room-navigation"
-      className={styles.roomTabs}
-      aria-label="Chat rooms"
-      inert={sheetOpen || (mobileReplies && (!mobileNavOpen || (replyOpen && !inlineDm)))}
-      onKeyDown={(event) => {
-        if (!mobileReplies || !mobileNavOpen) return;
-        // The phone list is the home screen: Escape has nothing to close.
-        if (event.key === "Escape" && !phone) {
-          event.preventDefault();
-          setMobileNavOpen(false);
-          return;
-        }
-        if (event.key !== "Tab") return;
-        const controls = Array.from(
-          navRef.current?.querySelectorAll<HTMLElement>(
-            "a[href],button:not(:disabled),input:not(:disabled)",
-          ) ?? [],
-        );
-        const first = controls[0],
-          last = controls[controls.length - 1];
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last?.focus();
-        }
-        if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first?.focus();
-        }
-      }}
-    >
-      {phone ? (
-        <>
-          <div className={styles.phoneListBar}>
-            <h1>Chat</h1>
-            {/* The bell and the ••• menu render here from the header (one instance each). */}
-            <div ref={setListBarHost} className={styles.phoneListActions} />
-          </div>
-          {searchButton}
-        </>
-      ) : (
-        <button type="button" className={styles.mobileNavBack} onClick={() => setMobileNavOpen(false)}>
-          Back to chat →
-        </button>
-      )}
-      {isAdmin && !popout && (
+  // #663: the list as sections, so each person can put them in their own order. Standard order:
+  // lib/chatSidebarOrder.ts. A section is only here when this person may see it, as before.
+  const sections: Partial<Record<SidebarSection, { label: string; node: ReactNode; unlisted?: boolean }>> =
+    {};
+  if (isAdmin && !popout)
+    sections.golive = {
+      label: "Go live",
+      unlisted: !goLiveShown,
+      node: (
         <GoLiveNav
           memberId={member?.id}
           stageVideo={stageVideo}
@@ -387,12 +409,19 @@ function RoomNav({
           studioMemberRooms={studioMemberRooms}
           allowedRooms={allowedRooms}
           schedule={goLiveSchedule}
+          onShown={setGoLiveShown}
         />
-      )}
-      {member && (
+      ),
+    };
+  if (member)
+    sections.pinned = {
+      label: "Pinned",
+      unlisted: !pinsShown,
+      node: (
         <ChatPins
           key={`pins:${member.id}`}
           memberId={member.id}
+          onShown={setPinsShown}
           onNavigate={(pin) => {
             if (pin.kind === "page") {
               if (navigationBusy) return;
@@ -411,266 +440,288 @@ function RoomNav({
             } else window.dispatchEvent(new CustomEvent("chat-open-dm", { detail: pin.conversationId }));
           }}
         />
-      )}
-      {(() => {
-        const renderRoomRow = (option: SidebarProductRow, productFold?: string) => {
-          const isLocked = option.locked || (roomDenied && option.slug === room);
-          const lockedHref =
-            option.lockedTarget === "access" && productFold
-              ? `/chat/access?product=${productFold}${popout ? "&popout=1" : ""}`
-              : option.lockedTarget === "shortscout-recovery" ||
-                  ((option.slug === "shortscout" || option.slug === "ai-insights") && option.lockedTarget !== "access")
-                ? `/api/chat/login/start?${canLinkShortScout ? "link=1&" : ""}room=${option.slug}${popout ? "&popout=1" : ""}`
-                : `/login?next=${encodeURIComponent(roomHref(option.slug))}`;
-          const lockedTitle =
-            option.lockedTarget === "access" ? "Get access to this product" : "Sign in with this membership";
-          return (
-          <Fragment key={option.slug}>
-            {isLocked ? (
-              <Link
-                key={option.slug}
-                href={lockedHref}
-                title={lockedTitle}
-                data-locked="true"
-              >
-                <span
-                  className={styles.roomMark}
-                  aria-hidden="true"
-                  data-initials={roomInitials(option.label)}
-                  style={{ background: chatAvatarColor(option.slug) }}
-                />
-                {/* The same text wrapper as an open room, so a locked row lines up with the rest. */}
-                <span className={styles.roomRowText}>
-                  <NavRoomLabel slug={option.slug} label={option.label} short={option.short} />
-                </span>{" "}
-                <ChatIcon name="lock" size={14} />
-              </Link>
-            ) : (
-              <Link
-                key={option.slug}
-                href={roomHref(option.slug)}
-                scroll={false}
-                onClick={(event) => {
-                  setRoomSelection((value) => value + 1);
-                  setDmTarget(null);
-                  if (option.slug === room) {
-                    event.preventDefault();
-                    setSearchOpen(false);
-                    setMobileNavOpen(false);
-                    return;
-                  }
-                  if (navigationBusy) {
-                    event.preventDefault();
-                    return;
-                  }
-                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                  event.preventDefault();
-                  saveSnapshot();
-                  onNavigate(option.slug);
-                  setMobileNavOpen(false);
-                }}
-                aria-current={
-                  !searchOpen && !inlineDm && !openPageId && room === option.slug ? "page" : undefined
-                }
-                data-unread={(roomCounts?.[option.slug] ?? 0) > 0 || undefined}
-                data-muted={roomNotifyLevel(roomLevels, option.slug) === "muted" || undefined}
-              >
-                <span
-                  className={styles.roomMark}
-                  aria-hidden="true"
-                  data-initials={roomInitials(option.label)}
-                  style={{ background: chatAvatarColor(option.slug) }}
-                />
-                <span className={styles.roomRowText}>
-                  <NavRoomLabel slug={option.slug} label={option.label} short={option.short} />
-                  {phone && drafts[option.slug] && (
-                    <small className={styles.roomDraft}>
-                      <span>Draft:</span> {drafts[option.slug]}
-                    </small>
+      ),
+    };
+  const renderRoomRow = (option: SidebarProductRow, productFold?: string) => {
+    const isLocked = option.locked || (roomDenied && option.slug === room);
+    const lockedHref =
+      option.lockedTarget === "access" && productFold
+        ? `/chat/access?product=${productFold}${popout ? "&popout=1" : ""}`
+        : option.lockedTarget === "shortscout-recovery" ||
+            ((option.slug === "shortscout" || option.slug === "ai-insights") &&
+              option.lockedTarget !== "access")
+          ? `/api/chat/login/start?${canLinkShortScout ? "link=1&" : ""}room=${option.slug}${popout ? "&popout=1" : ""}`
+          : `/login?next=${encodeURIComponent(roomHref(option.slug))}`;
+    const lockedTitle =
+      option.lockedTarget === "access" ? "Get access to this product" : "Sign in with this membership";
+    return (
+      <Fragment key={option.slug}>
+        {isLocked ? (
+          <Link key={option.slug} href={lockedHref} title={lockedTitle} data-locked="true">
+            <span
+              className={styles.roomMark}
+              aria-hidden="true"
+              data-initials={roomInitials(option.label)}
+              style={{ background: chatAvatarColor(option.slug) }}
+            />
+            {/* The same text wrapper as an open room, so a locked row lines up with the rest. */}
+            <span className={styles.roomRowText}>
+              <NavRoomLabel slug={option.slug} label={option.label} short={option.short} />
+            </span>{" "}
+            <ChatIcon name="lock" size={14} />
+          </Link>
+        ) : (
+          <Link
+            key={option.slug}
+            href={roomHref(option.slug)}
+            scroll={false}
+            onClick={(event) => {
+              setRoomSelection((value) => value + 1);
+              setDmTarget(null);
+              if (option.slug === room) {
+                event.preventDefault();
+                setSearchOpen(false);
+                setMobileNavOpen(false);
+                return;
+              }
+              if (navigationBusy) {
+                event.preventDefault();
+                return;
+              }
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              saveSnapshot();
+              onNavigate(option.slug);
+              setMobileNavOpen(false);
+            }}
+            aria-current={
+              !searchOpen && !inlineDm && !openPageId && room === option.slug ? "page" : undefined
+            }
+            data-unread={(roomCounts?.[option.slug] ?? 0) > 0 || undefined}
+            data-muted={roomNotifyLevel(roomLevels, option.slug) === "muted" || undefined}
+          >
+            <span
+              className={styles.roomMark}
+              aria-hidden="true"
+              data-initials={roomInitials(option.label)}
+              style={{ background: chatAvatarColor(option.slug) }}
+            />
+            <span className={styles.roomRowText}>
+              <NavRoomLabel slug={option.slug} label={option.label} short={option.short} />
+              {phone && drafts[option.slug] && (
+                <small className={styles.roomDraft}>
+                  <span>Draft:</span> {drafts[option.slug]}
+                </small>
+              )}
+              {option.slug === room && (
+                <small className={styles.roomCaption} aria-live="polite">
+                  {roomCaption}
+                  {(roomPaused || !(gainers || announcement)) && (
+                    <span className={styles.roomOnline}>
+                      {" · "}
+                      {roomPaused ? "Paused" : presenceReady ? `${chatterCount} online` : "Connecting…"}
+                    </span>
                   )}
-                  {option.slug === room && (
-                    <small className={styles.roomCaption} aria-live="polite">
-                      {roomCaption}
-                      {(roomPaused || !(gainers || announcement)) && (
-                        <span className={styles.roomOnline}>
-                          {" · "}
-                          {roomPaused
-                            ? "Paused"
-                            : presenceReady
-                              ? `${chatterCount} online`
-                              : "Connecting…"}
-                        </span>
-                      )}
-                    </small>
-                  )}
-                </span>
-                {roomNotifyLevel(roomLevels, option.slug) === "muted" && (
-                  <span className={styles.roomMuted} title="Muted" aria-label="Muted">
-                    <ChatIcon name="bellOff" size={14} />
-                  </span>
-                )}
-                {(roomCounts?.[option.slug] ?? 0) > 0 && (
-                  <span
-                    className={styles.activityBadge}
-                    aria-label={`${roomCounts?.[option.slug]} unread messages`}
-                  >
-                    {roomCounts?.[option.slug]}
-                  </span>
-                )}
-              </Link>
+                </small>
+              )}
+            </span>
+            {roomNotifyLevel(roomLevels, option.slug) === "muted" && (
+              <span className={styles.roomMuted} title="Muted" aria-label="Muted">
+                <ChatIcon name="bellOff" size={14} />
+              </span>
             )}
-            {/* #371: the Gainers Table sits directly under the Gainers room, for the same members. */}
-            {option.slug === "gainers" && (showGainersPages ?? showFaq) && !option.locked && (
+            {(roomCounts?.[option.slug] ?? 0) > 0 && (
+              <span
+                className={styles.activityBadge}
+                aria-label={`${roomCounts?.[option.slug]} unread messages`}
+              >
+                {roomCounts?.[option.slug]}
+              </span>
+            )}
+          </Link>
+        )}
+        {/* #371: the Gainers Table sits directly under the Gainers room, for the same members. */}
+        {option.slug === "gainers" && (showGainersPages ?? showFaq) && !option.locked && (
+          <a
+            href={`/chat?page=${GAINERS_TABLE_PAGE}`}
+            onClick={(event) => {
+              event.preventDefault();
+              if (navigationBusy) return;
+              if (openPageId !== GAINERS_TABLE_PAGE) saveSnapshot();
+              setSearchOpen(false);
+              onOpenPage(GAINERS_TABLE_PAGE);
+            }}
+            aria-current={openPageId === GAINERS_TABLE_PAGE ? "page" : undefined}
+            data-chat-gainers-table
+          >
+            <span
+              className={styles.roomMark}
+              aria-hidden="true"
+              data-initials="GT"
+              style={{ background: chatAvatarColor("page:gainers-table") }}
+            />
+            <span className={styles.roomRowText}>Gainers Table</span>
+          </a>
+        )}
+        {/* #383: the News Feed sits right under the Gainers Table, for the same members. */}
+        {option.slug === "gainers" && (showGainersPages ?? showFaq) && !option.locked && (
+          <a
+            href={`/chat?page=${NEWS_FEED_PAGE}`}
+            onClick={(event) => {
+              event.preventDefault();
+              if (navigationBusy) return;
+              if (openPageId !== NEWS_FEED_PAGE) saveSnapshot();
+              setSearchOpen(false);
+              onOpenPage(NEWS_FEED_PAGE);
+            }}
+            aria-current={openPageId === NEWS_FEED_PAGE ? "page" : undefined}
+            data-chat-news-feed
+          >
+            <span
+              className={styles.roomMark}
+              aria-hidden="true"
+              data-initials="NF"
+              style={{ background: chatAvatarColor("page:news-feed") }}
+            />
+            <span className={styles.roomRowText}>News Feed</span>
+          </a>
+        )}
+      </Fragment>
+    );
+  };
+  if (allowedRooms.includes(SIDEBAR_TOP_ROOM) || calendarPage || showFaq)
+    sections.top = {
+      label: "Top links",
+      node: (
+        <>
+          {allowedRooms.includes(SIDEBAR_TOP_ROOM) &&
+            renderRoomRow({ slug: SIDEBAR_TOP_ROOM, label: WHATS_NEW_LABEL, locked: false })}
+          {calendarPage && renderPageRow(calendarPage)}
+          {showFaq && (
+            <a
+              href={`/chat?page=${FAQ_CHAT_PAGE}`}
+              onClick={(event) => {
+                event.preventDefault();
+                if (navigationBusy) return;
+                if (openPageId !== FAQ_CHAT_PAGE) saveSnapshot();
+                setSearchOpen(false);
+                onOpenPage(FAQ_CHAT_PAGE);
+              }}
+              aria-current={openPageId === FAQ_CHAT_PAGE ? "page" : undefined}
+              data-chat-faq
+            >
+              <span
+                className={styles.roomMark}
+                aria-hidden="true"
+                data-initials="?"
+                style={{ background: chatAvatarColor("page:faq") }}
+              />
+              <span className={styles.roomRowText}>FAQ</span>
+            </a>
+          )}
+        </>
+      ),
+    };
+  for (const group of visibleGroups) {
+    const groupFolded = folded.has(group.fold);
+    sections[group.fold] = {
+      label: group.label,
+      node: (
+        <>
+          <div className={styles.navHeading} data-sidebar-group={group.fold}>
+            <FoldHeading
+              group={group.fold}
+              label={group.label}
+              folded={groupFolded}
+              locked={group.lockedProduct}
+              onToggle={(value) => setFolded(group.fold, value)}
+              current={currentGroup === group.fold}
+              unread={groupTotals[group.fold]?.unread}
+              mention={groupTotals[group.fold]?.mention}
+            />
+          </div>
+          {!groupFolded && group.rows.map((row) => renderRoomRow(row, group.fold))}
+          {/* #663: outside the fold. It is how a member fixes a ShortScout link, so it shows under the folded heading too. */}
+          {group.fold === "ss" && group.lockedProduct && canLinkShortScout && (
+            <div className={styles.connectShortScoutBox} data-sidebar-connect-shortscout="true">
+              <p className={styles.connectShortScoutCopy}>
+                Already a ShortScout Mastermind member? Connect your ShortScout account and these rooms open.
+              </p>
               <a
-                href={`/chat?page=${GAINERS_TABLE_PAGE}`}
-                onClick={(event) => {
-                  event.preventDefault();
-                  if (navigationBusy) return;
-                  if (openPageId !== GAINERS_TABLE_PAGE) saveSnapshot();
-                  setSearchOpen(false);
-                  onOpenPage(GAINERS_TABLE_PAGE);
-                }}
-                aria-current={openPageId === GAINERS_TABLE_PAGE ? "page" : undefined}
-                data-chat-gainers-table
+                className={styles.connectShortScoutBtn}
+                href={`/api/chat/login/start?link=1&room=shortscout${popout ? "&popout=1" : ""}`}
+                data-connect-shortscout-link="true"
               >
-                <span
-                  className={styles.roomMark}
-                  aria-hidden="true"
-                  data-initials="GT"
-                  style={{ background: chatAvatarColor("page:gainers-table") }}
-                />
-                <span className={styles.roomRowText}>Gainers Table</span>
+                <ChatIcon name="link" size={14} /> Connect ShortScout
               </a>
-            )}
-            {/* #383: the News Feed sits right under the Gainers Table, for the same members. */}
-            {option.slug === "gainers" && (showGainersPages ?? showFaq) && !option.locked && (
-              <a
-                href={`/chat?page=${NEWS_FEED_PAGE}`}
-                onClick={(event) => {
-                  event.preventDefault();
-                  if (navigationBusy) return;
-                  if (openPageId !== NEWS_FEED_PAGE) saveSnapshot();
-                  setSearchOpen(false);
-                  onOpenPage(NEWS_FEED_PAGE);
-                }}
-                aria-current={openPageId === NEWS_FEED_PAGE ? "page" : undefined}
-                data-chat-news-feed
-              >
-                <span
-                  className={styles.roomMark}
-                  aria-hidden="true"
-                  data-initials="NF"
-                  style={{ background: chatAvatarColor("page:news-feed") }}
-                />
-                <span className={styles.roomRowText}>News Feed</span>
-              </a>
-            )}
-          </Fragment>
-          );
-        };
-        return (
-          <>
-            {allowedRooms.includes(SIDEBAR_TOP_ROOM) &&
-              renderRoomRow({ slug: SIDEBAR_TOP_ROOM, label: WHATS_NEW_LABEL, locked: false })}
-            {calendarPage && renderPageRow(calendarPage)}
-            {showFaq && (
-              <a
-                href={`/chat?page=${FAQ_CHAT_PAGE}`}
-                onClick={(event) => {
-                  event.preventDefault();
-                  if (navigationBusy) return;
-                  if (openPageId !== FAQ_CHAT_PAGE) saveSnapshot();
-                  setSearchOpen(false);
-                  onOpenPage(FAQ_CHAT_PAGE);
-                }}
-                aria-current={openPageId === FAQ_CHAT_PAGE ? "page" : undefined}
-                data-chat-faq
-              >
-                <span
-                  className={styles.roomMark}
-                  aria-hidden="true"
-                  data-initials="?"
-                  style={{ background: chatAvatarColor("page:faq") }}
-                />
-                <span className={styles.roomRowText}>FAQ</span>
-              </a>
-            )}
-            {visibleGroups.map((group) => {
-              const groupFolded = folded.has(group.fold);
-              return (
-                <Fragment key={group.fold}>
-                  <div className={styles.navHeading} data-sidebar-group={group.fold}>
-                    <FoldHeading
-                      group={group.fold}
-                      label={group.label}
-                      folded={groupFolded}
-                      locked={group.lockedProduct}
-                      onToggle={(value) => setFolded(group.fold, value)}
-                      unread={groupTotals[group.fold]?.unread}
-                      mention={groupTotals[group.fold]?.mention}
-                    />
-                  </div>
-                  {!groupFolded && group.rows.map((row) => renderRoomRow(row, group.fold))}
-                  {!groupFolded && group.fold === "ss" && group.lockedProduct && canLinkShortScout && (
-                    <div className={styles.connectShortScoutBox} data-sidebar-connect-shortscout="true">
-                      <p className={styles.connectShortScoutCopy}>
-                        Already a ShortScout Mastermind member? Connect your ShortScout account and these rooms open.
-                      </p>
-                      <a
-                        className={styles.connectShortScoutBtn}
-                        href={`/api/chat/login/start?link=1&room=shortscout${popout ? "&popout=1" : ""}`}
-                        data-connect-shortscout-link="true"
-                      >
-                        <ChatIcon name="link" size={14} /> Connect ShortScout
-                      </a>
-                    </div>
-                  )}
-                  {!groupFolded && group.fold === "community" && showFeaturesLink(isAdmin) && (
-                    <a {...DEV_BOARD_LINK} data-locked="true" aria-label="Features (private, opens in a new tab)">
-                      <span
-                        className={styles.roomMark}
-                        aria-hidden="true"
-                        data-initials="F"
-                        style={{ background: chatAvatarColor("features") }}
-                      />
-                      <span className={styles.roomRowText}>Features</span> <ChatIcon name="lock" size={14} />
-                    </a>
-                  )}
-                  {!groupFolded && group.fold === "admin" && showChatUsageLink(isAdmin) && (
-                    <a
-                      {...CHAT_USAGE_LINK}
-                      data-locked="true"
-                      data-sidebar-chat-usage="true"
-                      aria-label="Chat usage (admins only, opens in a new tab)"
-                    >
-                      <span
-                        className={styles.roomMark}
-                        aria-hidden="true"
-                        data-initials="U"
-                        style={{ background: chatAvatarColor("chat-usage") }}
-                      />
-                      <span className={styles.roomRowText}>Chat usage</span> <ChatIcon name="lock" size={14} />
-                    </a>
-                  )}
-                </Fragment>
-              );
-            })}
-          </>
-        );
-      })()}
-      {/* #406: Apps, its own section below the rooms: things in the chat that aren't conversations. */}
-      {appRows.length > 0 && (
+            </div>
+          )}
+          {!groupFolded && group.fold === "community" && showFeaturesLink(isAdmin) && (
+            <a {...DEV_BOARD_LINK} data-locked="true" aria-label="Features (private, opens in a new tab)">
+              <span
+                className={styles.roomMark}
+                aria-hidden="true"
+                data-initials="F"
+                style={{ background: chatAvatarColor("features") }}
+              />
+              <span className={styles.roomRowText}>Features</span> <ChatIcon name="lock" size={14} />
+            </a>
+          )}
+          {!groupFolded && group.fold === "admin" && showChatUsageLink(isAdmin) && (
+            <a
+              {...CHAT_USAGE_LINK}
+              data-locked="true"
+              data-sidebar-chat-usage="true"
+              aria-label="Chat usage (admins only, opens in a new tab)"
+            >
+              <span
+                className={styles.roomMark}
+                aria-hidden="true"
+                data-initials="U"
+                style={{ background: chatAvatarColor("chat-usage") }}
+              />
+              <span className={styles.roomRowText}>Chat usage</span> <ChatIcon name="lock" size={14} />
+            </a>
+          )}
+        </>
+      ),
+    };
+  }
+  if (appRows.length > 0 || showInnerCircleUpgrade)
+    sections.apps = {
+      label: "Apps",
+      node: (
         <>
           <div className={styles.navHeading} data-sidebar-group="apps">
-            <FoldHeading group="apps" label="Apps" folded={folded.has("apps")} onToggle={(value) => setFolded("apps", value)} />
+            <FoldHeading
+              group="apps"
+              label="Apps"
+              folded={folded.has("apps")}
+              current={currentGroup === "apps"}
+              onToggle={(value) => setFolded("apps", value)}
+            />
           </div>
           {!folded.has("apps") &&
-            appRows.map((app) => (
+            appRows.map((app) => !app.app ? (
+              // The games library is a page of its own. An in-app link (no whole-page reload), fetched
+              // ahead when the pointer or a finger reaches the row; it carries the room to come back to.
+              <Link key={app.id} href={`${app.href}?from=${room}`} prefetch={gamesWarm} onPointerEnter={() => setGamesWarm(true)} onFocus={() => setGamesWarm(true)} data-chat-games aria-current={gameOpen ? "page" : undefined}>
+                <span
+                  className={styles.roomMark}
+                  aria-hidden="true"
+                  data-initials={app.initials}
+                  style={{ background: chatAvatarColor(`page:${app.id}`) }}
+                />
+                <span className={styles.roomRowText}>{app.label}</span>
+              </Link>
+            ) : (
               <a
                 key={app.id}
-                href={`/chat?page=${app.id}`}
+                href={app.href}
+                // An app that is a site of its own opens there, in a new tab.
+                {...(app.newTab ? { target: "_blank", rel: "noopener" } : {})}
                 onClick={(event) => {
-                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  if (app.newTab || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   event.preventDefault();
                   if (navigationBusy) return;
                   if (openPageId !== app.id) saveSnapshot();
@@ -689,9 +740,25 @@ function RoomNav({
                 <span className={styles.roomRowText}>{app.label}</span>
               </a>
             ))}
+          {/* A plain link to the upgrade page, which is a page of its own (never the current item here). */}
+          {!folded.has("apps") && showInnerCircleUpgrade && (
+            <a href={INNER_CIRCLE_UPGRADE_ROW.href} data-chat-app-link={INNER_CIRCLE_UPGRADE_ROW.id}>
+              <span
+                className={styles.roomMark}
+                aria-hidden="true"
+                data-initials={INNER_CIRCLE_UPGRADE_ROW.initials}
+                style={{ background: chatAvatarColor(`page:${INNER_CIRCLE_UPGRADE_ROW.id}`) }}
+              />
+              <span className={styles.roomRowText}>{INNER_CIRCLE_UPGRADE_ROW.label}</span>
+            </a>
+          )}
         </>
-      )}
-      {pages && (
+      ),
+    };
+  if (pages)
+    sections.pages = {
+      label: "Pages",
+      node: (
         <>
           <div className={styles.navHeading} data-sidebar-group="pages">
             {/* Pages carry no unread counts; a folded heading shows only an admin's waiting count (#329). */}
@@ -699,6 +766,7 @@ function RoomNav({
               group="pages"
               label="Pages"
               folded={folded.has("pages")}
+              current={currentGroup === "pages"}
               onToggle={(value) => setFolded("pages", value)}
             >
               {folded.has("pages") && waitingPageCount > 0 && (
@@ -733,7 +801,9 @@ function RoomNav({
                 />
                 <span className={styles.roomRowText}>
                   {page.name}
-                  <small className={styles.pageSuggestionStatus}>{page.status === "pending" ? "Waiting for approval" : "Declined"}</small>
+                  <small className={styles.pageSuggestionStatus}>
+                    {page.status === "pending" ? "Waiting for approval" : "Declined"}
+                  </small>
                 </span>
               </a>
             ))}
@@ -796,18 +866,96 @@ function RoomNav({
             </a>
           )}
         </>
+      ),
+    };
+  if (!phone) sections.search = { label: "Search", node: searchButton };
+  // The DM list's place is always in the list (the DM code draws into it); it can be moved once signed in.
+  sections.dms = {
+    label: "Direct messages",
+    unlisted: !member,
+    node: (
+      <>
+        {member && canUseDms && (
+          <StartDirectMessage
+            key={member.id}
+            onSelect={(target) => {
+              setDmTarget(target);
+              setMobileNavOpen(false);
+            }}
+          />
+        )}
+        <div ref={setDmSidebarHost} className={styles.dmSidebarHost} />
+      </>
+    ),
+  };
+  const present = SIDEBAR_SECTIONS.filter((id) => sections[id]);
+  const shown = orderSidebarSections(order.saved, present);
+  // The Arrange panel lists what is on screen; a section that is empty for now keeps its saved place.
+  const movable = shown.filter((id) => !sections[id]?.unlisted);
+  const canArrange = movable.length > 1;
+  return (
+    <nav
+      ref={navRef}
+      id="chat-room-navigation"
+      className={styles.roomTabs}
+      aria-label="Chat rooms"
+      inert={sheetOpen || (mobileReplies && (!mobileNavOpen || (replyOpen && !inlineDm)))}
+      onKeyDown={(event) => {
+        if (!mobileReplies || !mobileNavOpen) return;
+        // The phone list is the home screen: Escape has nothing to close.
+        if (event.key === "Escape" && !phone) {
+          event.preventDefault();
+          setMobileNavOpen(false);
+          return;
+        }
+        if (event.key !== "Tab") return;
+        const controls = Array.from(
+          navRef.current?.querySelectorAll<HTMLElement>(
+            "a[href],button:not(:disabled),input:not(:disabled)",
+          ) ?? [],
+        );
+        const first = controls[0],
+          last = controls[controls.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        }
+        if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }}
+    >
+      {phone ? (
+        <>
+          <div className={styles.phoneListBar}>
+            <h1>Chat</h1>
+            {/* The bell and the ••• menu render here from the header (one instance each). */}
+            <div ref={setListBarHost} className={styles.phoneListActions} />
+          </div>
+          {searchButton}
+        </>
+      ) : (
+        <button type="button" className={styles.mobileNavBack} onClick={() => setMobileNavOpen(false)}>
+          Back to chat →
+        </button>
       )}
-      {!phone && searchButton}
-      {member && canUseDms && (
-        <StartDirectMessage
-          key={member.id}
-          onSelect={(target) => {
-            setDmTarget(target);
-            setMobileNavOpen(false);
+      {arranging && canArrange && (
+        <SidebarArrange
+          sections={movable.map((id) => ({ id, label: sections[id]?.label ?? id }))}
+          custom={order.saved.length > 0}
+          onMove={(id, by) => order.move(id, by, movable)}
+          onReset={order.reset}
+          onDone={() => {
+            setSidebarArranging(false);
+            navRef.current?.querySelector<HTMLElement>("[data-sidebar-arrange-open]")?.focus();
           }}
         />
       )}
-      <div ref={setDmSidebarHost} className={styles.dmSidebarHost} />
+      {shown.map((id) => (
+        <Fragment key={id}>{sections[id]?.node}</Fragment>
+      ))}
+      {canArrange && <ArrangeButton open={arranging} onToggle={() => setSidebarArranging(!arranging)} />}
     </nav>
   );
 }

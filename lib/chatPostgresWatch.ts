@@ -8,8 +8,9 @@
 // - "rooms" (longboard_chat_messages, longboard_chat_reactions): only while Ably is down or not
 //   offered to this window. While the first Ably connection is still being set up ("pending") it
 //   waits, up to CHAT_ABLY_PENDING_MS, so a normal page load never joins and leaves at once.
-// - "direct" (longboard_chat_direct_messages, longboard_chat_conversations): always, because
-//   Ably does not carry DMs yet (EVENT-STREAM step 4 moves them to a per-person channel).
+// - "direct" (longboard_chat_direct_messages, longboard_chat_conversations): the same rule since
+//   DMs got their own Ably signals (lib/chatRealtimeDm.ts): only while those are down or not
+//   offered to this window, and after the same wait while the first connection is being set up.
 // - Both close after the tab has been hidden for CHAT_POSTGRES_HIDDEN_DROP_MS and reopen when it
 //   is shown again. Coming back re-reads what may have been missed (the coordinator's "visible"
 //   run, the "live" runs when each channel subscribes, and `resumed` for the bell).
@@ -33,10 +34,14 @@ export const CHAT_POSTGRES_HIDDEN_DROP_MS = 60_000;
 /** The longest the room tables wait for a first Ably connection before watching Postgres instead. */
 export const CHAT_ABLY_PENDING_MS = 10_000;
 
-/** Which channels a window wants open. Pure; `parked` is "hidden for the drop delay". */
-export function chatPostgresWanted(ably: AblyRoomLink, parked: boolean): ChatPostgresLive {
+/**
+ * Which channels a window wants open. Pure; `parked` is "hidden for the drop delay". `direct` is
+ * how the window's Ably DM signals stand; left out, the DM tables are always watched (as before
+ * DMs had signals).
+ */
+export function chatPostgresWanted(ably: AblyRoomLink, parked: boolean, direct?: AblyRoomLink): ChatPostgresLive {
   if (parked) return { rooms: false, direct: false };
-  return { rooms: ably === "off" || ably === "down", direct: true };
+  return { rooms: ably === "off" || ably === "down", direct: direct === undefined || direct === "off" || direct === "down" };
 }
 
 export type ChatPostgresWatchEnv = {
@@ -59,6 +64,8 @@ export type ChatPostgresWatchEnv = {
 /** Opens and closes this window's Postgres channels as Ably and the tab's visibility change. */
 export class ChatPostgresWatch {
   private ably: AblyRoomLink = "pending";
+  // Until a window says how its Ably DM signals stand, they count as not offered (DMs watched here).
+  private direct: AblyRoomLink = "off";
   private pendingTooLong = false;
   private parked = false;
   private resuming = false;
@@ -69,9 +76,10 @@ export class ChatPostgresWatch {
   private current: ChatPostgresLive = { rooms: false, direct: false };
   constructor(private env: ChatPostgresWatchEnv) {}
 
-  start(ably: AblyRoomLink = this.ably) {
+  start(ably: AblyRoomLink = this.ably, direct: AblyRoomLink = this.direct) {
     this.stopped = false;
     this.ably = ably;
+    this.direct = direct;
     this.timePending();
     this.visibility();
     this.apply();
@@ -90,6 +98,15 @@ export class ChatPostgresWatch {
   setAbly(ably: AblyRoomLink) {
     if (this.ably === ably) return;
     this.ably = ably;
+    if (this.stopped) return;
+    this.timePending();
+    this.apply();
+  }
+
+  /** How this window's Ably DM signals stand (lib/chatRealtimeDm.ts). */
+  setDirect(direct: AblyRoomLink) {
+    if (this.direct === direct) return;
+    this.direct = direct;
     if (this.stopped) return;
     this.timePending();
     this.apply();
@@ -121,15 +138,15 @@ export class ChatPostgresWatch {
 
   /** What the window wants open now. */
   wanted(): ChatPostgresLive {
-    return chatPostgresWanted(this.effectiveAbly(), this.parked);
+    return chatPostgresWanted(this.effective(this.ably), this.parked, this.effective(this.direct));
   }
 
-  private effectiveAbly(): AblyRoomLink {
-    return this.ably === "pending" && this.pendingTooLong ? "down" : this.ably;
+  private effective(link: AblyRoomLink): AblyRoomLink {
+    return link === "pending" && this.pendingTooLong ? "down" : link;
   }
 
   private timePending() {
-    if (this.ably !== "pending") {
+    if (this.ably !== "pending" && this.direct !== "pending") {
       this.clear(this.pendingTimer);
       this.pendingTimer = undefined;
       this.pendingTooLong = false;

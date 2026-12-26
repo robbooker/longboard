@@ -1,8 +1,8 @@
 // Weekly Crossword browser test against the synthetic fixture on this test's own ports
 // (localhost:3602, database 127.0.0.1:54802). Synthetic accounts and puzzles only.
 //
-// Checks, on a computer (1280x800): Crossword is in the sidebar's Apps list and opens this week's
-// puzzle; typing fills a word and moves on; tapping the selected cell (and Space) switches between
+// Checks, on a computer (1280x800): the Crossword has no Apps row of its own (it is in Games) and
+// its own address opens this week's puzzle; typing fills a word and moves on; tapping the selected cell (and Space) switches between
 // Across and Down; an arrow across the direction switches first, then moves; Backspace clears and
 // steps back; finishing a word moves to the next unfinished clue; Check word marks only the wrong
 // letter and the mark goes when the letter changes; a reload keeps the letters; Reveal puzzle
@@ -202,14 +202,16 @@ try {
   await theme(page, 'dark');
   await page.goto(`${base}/chat`, { waitUntil: 'domcontentloaded' });
 
-  // Crossword is in the Apps list and opens this week's puzzle.
-  const APP = '#chat-room-navigation a[data-chat-app="crossword"]';
-  await page.waitForSelector(APP, { visible: true });
-  await hydrated(page, APP);
-  assert.equal(await page.$eval(APP, (a) => a.textContent.trim()), 'Crossword', 'listed in the Apps section');
-  assert.equal(await page.$eval(APP, (a) => a.getAttribute('href')), '/chat?page=crossword', 'a stable address');
-  await page.click(APP);
+  // The Crossword lives in Games now: the Apps list has one Games row (a link to the games library)
+  // and no Crossword row. The Crossword's own address still opens this week's puzzle.
+  const GAMES = '#chat-room-navigation a[data-chat-games]';
+  await page.waitForSelector(GAMES, { visible: true });
+  assert.equal(await page.$eval(GAMES, (a) => a.textContent.trim()), 'Games', 'Games is listed in the Apps section');
+  assert.match(await page.$eval(GAMES, (a) => a.getAttribute('href')), /^\/chat\/games\?from=[a-z]+(-[a-z]+)*$/, 'and links to the games library, carrying the room to come back to');
+  assert.equal(await page.$('#chat-room-navigation a[data-chat-app="crossword"]'), null, 'the Crossword has no Apps row of its own');
+  await page.goto(`${base}/chat?page=crossword`, { waitUntil: 'domcontentloaded' });
   await gridReady(page);
+  assert.equal(await page.$eval(GAMES, (a) => a.getAttribute('aria-current')), 'page', 'with the Crossword open, Games is the open row');
   assert.equal(await page.$eval('[data-crossword-app] h2', (el) => el.textContent.trim()), 'Market Makers', "this week's puzzle opens first");
   assert.equal(await page.$eval('[data-crossword-app] header p', (el) => el.textContent.trim()), dateLine(sunday), 'with its Sunday date');
   assert.deepEqual(await selected(page), ['0-0'], 'the first square is selected');
@@ -765,7 +767,7 @@ try {
 
   assert.deepEqual(errors, [], `unexpected browser errors: ${errors.join('; ')}`);
   await context.close();
-  console.log('PASS chat-crossword: Apps row, typing at once on opening, Enter, Tab to the next empty square, direction switch, arrows, Backspace, next unfinished clue, Check word, reload keeps letters, Reveal puzzle solved and saved by the database function, a second tab cannot clear or un-solve it, revealed marks from the server, Archive statuses, unpublished hidden and 404 for a member and Upcoming for an admin, phone and tablet on-screen keyboard and layout, a second member on the same browser, Clear puzzle stays cleared, load failure and Try again, Quad pane.');
+  console.log('PASS chat-crossword: in Games (no Apps row of its own), its own address, typing at once on opening, Enter, Tab to the next empty square, direction switch, arrows, Backspace, next unfinished clue, Check word, reload keeps letters, Reveal puzzle solved and saved by the database function, a second tab cannot clear or un-solve it, revealed marks from the server, Archive statuses, unpublished hidden and 404 for a member and Upcoming for an admin, phone and tablet on-screen keyboard and layout, a second member on the same browser, Clear puzzle stays cleared, load failure and Try again, Quad pane.');
 } finally {
   await browser.close();
 }

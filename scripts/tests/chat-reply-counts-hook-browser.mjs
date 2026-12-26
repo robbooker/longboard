@@ -39,7 +39,9 @@ try{
  await p.evaluate(()=>window.test.updates.invalidate('room'));await new Promise(resolve=>setTimeout(resolve,150));await finish(3,4);await counts(4);await batches(5);await finish(4,5);await counts(5);
  // Reordering and duplicate IDs do not change the canonical resource or refetch.
  await render({...second,ids:[...ids].reverse().concat(ids[0]).join(',')});await settle();assert.equal(await p.evaluate(()=>window.test.batches.length),5);
- const anchored={...second,ids:ids.slice(0,81).join(',')};await render(anchored);assert.deepEqual(await snapshot(),{});await batches(6);assert.deepEqual(await p.evaluate(()=>window.test.batches[5].paths.map(path=>new URL(path,'https://chat.test').searchParams.get('ids').split(',').length)),[80,1]);await finish(5,6);await counts(6);assert.equal(Object.keys(await snapshot()).length,81);
+ // A shorter list for the same member and thread (a message left, or one arrived): the messages still
+ // listed keep their counts until the new read lands, so the reply links stay on the page meanwhile.
+ const anchored={...second,ids:ids.slice(0,81).join(',')};await render(anchored);assert.deepEqual(await snapshot(),Object.fromEntries(ids.slice(0,81).map(id=>[id,5])),'the messages still listed keep their counts; the 19 dropped ones are gone');await batches(6);assert.deepEqual(await p.evaluate(()=>window.test.batches[5].paths.map(path=>new URL(path,'https://chat.test').searchParams.get('ids').split(',').length)),[80,1]);await finish(5,6);await counts(6);assert.equal(Object.keys(await snapshot()).length,81);
  // A different thread, member, room, and an A→B→A navigation each get fresh generations.
  const thread={...anchored,scope:{...anchored.scope,threadId:'root-b'}};await render(thread);assert.deepEqual(await snapshot(),{});await batches(7);
  await render(anchored);assert.deepEqual(await snapshot(),{});await batches(8);await finish(6,777);await settle();assert.deepEqual(await snapshot(),{});await finish(7,7);await counts(7);

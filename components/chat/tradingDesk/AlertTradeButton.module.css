@@ -1,0 +1,57 @@
+/* #662 Trade from a Booker Stock Club alert: the row under the alert card (button, connect link or
+   upgrade line). Chat theme tokens only (--chat-*). The ticket's own styles load with the ticket. */
+.row {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--chat-line);
+  font: 13px/1.45 var(--chat-font-ui, system-ui);
+  color: var(--chat-text);
+  min-width: 0;
+}
+.tradeBtn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 7px 18px;
+  border: 1px solid var(--chat-palm);
+  border-radius: var(--ui-radius-pill, 999px);
+  background: color-mix(in srgb, var(--chat-palm) 20%, transparent);
+  color: var(--chat-text);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.tradeBtn:hover {
+  background: color-mix(in srgb, var(--chat-palm) 30%, transparent);
+}
+.tradeBtn:focus-visible,
+.link:focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 2px;
+}
+.tradeBtn[aria-expanded="true"] {
+  background: transparent;
+  border-color: var(--chat-line);
+  color: var(--chat-muted);
+}
+.line {
+  margin: 0;
+  color: var(--chat-muted);
+  overflow-wrap: anywhere;
+}
+.link {
+  color: var(--chat-palm);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.loading {
+  margin: 10px 0 0;
+  color: var(--chat-muted);
+  font-size: 12.5px;
+}
+@media (max-width: 480px) {
+  .tradeBtn {
+    min-height: 44px;
+  }
+}

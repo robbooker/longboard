@@ -16,7 +16,36 @@ try{
  // The list's top bar is drawn as the page hydrates and moves every row down: wait for it before aiming a tap.
  const listShows=async()=>{await shows(nav);await page.waitForSelector(`${nav} h1`);await page.waitForFunction(r=>document.querySelector(r).inert,{},room);};
  const conversationShows=async()=>{await shows(room);await page.waitForFunction(n=>document.querySelector(n).inert&&getComputedStyle(document.querySelector(n)).visibility==='hidden',{},nav);};
- const tap=async selector=>{await page.waitForSelector(selector,{visible:true});await page.tap(selector);};
+ // #666: after the swipe back, the tap on the Direct messages heading sometimes left it folded (the wait
+ // for Bob then ran out). That heading is at the foot of the list: it is the one tap here that has to
+ // scroll the list a long way first, and page.tap scrolled, took the middle of the button and touched
+ // at once. Measured: when the list moves by 30 px while the finger is down, the click goes to what is
+ // under the finger by then and the heading stays as it was; when it moves between the aim and the
+ // touch, the finger comes down beside the heading (the same wait runs out).
+ // So: scroll, wait until the target has stood still for two frames, then touch. The page says what
+ // the finger came down on: on something else, the finger is lifted without a tap and aimed again, as
+ // a person looks before pressing. And the tap must bring its click to the target, or the test stops
+ // here and says where the click went (a tap that lands and does nothing is a fault to look at, and
+ // this says which one, where the old helper left a 30-second wait and no clue).
+ const tap=async selector=>{
+  await page.waitForSelector(selector,{visible:true});const target=await page.$(selector),touch=await page.createCDPSession();
+  try{
+   for(let tries=0;;tries++){
+    await target.scrollIntoView();
+    await target.evaluate(async e=>{const at=()=>{const r=e.getBoundingClientRect();return `${r.x},${r.y},${r.width},${r.height}`;};for(let last='',i=0;i<120;i++){const now=at();if(now===last)return;last=now;await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);}throw Error('the tap target kept moving');});
+    const {x,y}=await target.clickablePoint();
+    await target.evaluate(e=>{const seen=window.phoneNavTap={landed:null,clicked:null,top:e.getBoundingClientRect().top};addEventListener('touchstart',event=>{seen.landed=e.contains(event.target)||String(event.target.outerHTML).slice(0,160);},{capture:true,once:true,passive:true});addEventListener('click',event=>{seen.clicked=e.contains(event.target)||`${String(event.target.outerHTML).slice(0,160)} (the target moved ${Math.round(e.getBoundingClientRect().top-seen.top)} px while the finger was down)`;},{capture:true,once:true});});
+    await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+    const landed=await page.evaluate(async()=>{for(let i=0;window.phoneNavTap.landed===null&&i<60;i++)await new Promise(requestAnimationFrame);return window.phoneNavTap.landed;});
+    if(landed===true)break;
+    await touch.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});console.log(`tap on ${selector} came down on ${landed}; aiming again`);
+    assert.ok(tries<5,`the tap on ${selector} kept coming down on something else: ${landed}`);
+   }
+   await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+   const clicked=await page.evaluate(async()=>{for(let i=0;window.phoneNavTap.clicked===null&&i<120;i++)await new Promise(requestAnimationFrame);return window.phoneNavTap.clicked;});
+   assert.equal(clicked,true,`the tap came down on ${selector} and its click went to: ${clicked??'nothing (no click at all)'}`);
+  }finally{await touch.detach().catch(()=>{});}
+ };
  const reactReady=s=>page.waitForFunction(s=>{const e=document.querySelector(s);return e&&Object.keys(e).some(k=>k.startsWith('__reactProps'));},{},s);
 
  await page.goto(`${base}/login?next=%2Fchat`);await page.waitForSelector('#li-email');await page.reload({waitUntil:'networkidle0'});
@@ -38,6 +67,9 @@ try{
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await page.screenshot({path:'/tmp/phone-nav-list.png'});
 
+ // The Calendar of Events row arrives with the page list and moves the rows under it down one place: a tap
+ // aimed just before that landed on the LB heading and folded it. Wait for the row before aiming.
+ await page.waitForSelector(`${nav} a[href^="/chat?page=calendar"]`,{visible:true});
  // 2. Open LB: back chevron, centered title with the online count, one info button; no Latest or Search.
  await tap(`${nav} a[href="/chat?room=main"]`);await conversationShows();
  const header=await page.$eval(`${room} header`,h=>({title:h.querySelector('h1').parentElement.textContent/* #453: not the Unread DMs button's number */,buttons:[...h.querySelectorAll('button')].map(b=>b.getAttribute('aria-label')||b.textContent.trim())}));
@@ -81,6 +113,11 @@ try{
 
  // 4. Another room and back again: LB's draft survives the room switch.
  await tap(back);await listShows();
+ // #663: this test runs with the real start (groups folded). LB is open because its room is the one
+ // on screen; Community is folded until its heading is tapped.
+ assert.equal(await page.$eval(`${nav} [data-sidebar-fold="lb"]`,e=>e.getAttribute('aria-expanded')),'true','LB is open: it holds the room on screen');
+ assert.equal(await page.$(`${nav} a[href="/chat?room=social"]`),null,'Community starts folded on the phone list');
+ await tap(`${nav} [data-sidebar-fold="community"]`);
  await tap(`${nav} a[href="/chat?room=social"]`);await page.waitForSelector('textarea[aria-label="Message Social"]',{visible:true});await conversationShows();
  assert.equal(new URL(page.url()).searchParams.get('room'),'social','room URLs are unchanged');
  await tap(back);await listShows();
@@ -115,13 +152,41 @@ try{
  assert.equal(await page.$eval(composer,e=>e.value),'Phone draft for LB');
 
  // 7. Swipe in from the left edge goes back.
- const cdp=await page.createCDPSession();
- await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:6,y:420}]});
- for(let i=1;i<=8;i++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:6+30*i,y:422}]});await pause(16);}
+ // A quick swipe is also a flick to the browser. Left to the browser, the flick started a fling (one
+ // that scrolled nothing) and the next touch went to stopping that fling: a tap on the list after the
+ // swipe back was a touchstart and a touchend on its target and no click at all. Measured here with
+ // this swipe: no click for a tap 90 to 700 ms after the finger lifted, a click from 900 ms on; always
+ // a click after a slow swipe. That is where the tap on the Direct messages heading below went
+ // ("its click went to: nothing", both tries of run 51534725291). The page now keeps the swipe's
+ // moves from the browser, so no fling starts.
+ // The browser reads the speed from the times of the touches, not from when they reach it. Sent
+ // unstamped, these moves were a flick on a quick machine and a slow drag on a busy one (40 ms without
+ // a move reads as a finger that stopped), which is why this failed only now and then. So each touch
+ // carries its time, 16 ms apart, and the swipe is a flick every time.
+ // And kept true: a tap on the list's title, where it will stand once the list is in, sent as the
+ // finger lifts, is a click on that title.
+ const title=await page.$eval(nav,n=>{const list=n.getBoundingClientRect(),r=n.querySelector('h1').getBoundingClientRect();return {x:r.left-list.left+r.width/2,y:r.top+r.height/2};});
+ await page.evaluate(n=>{const heading=document.querySelector(`${n} h1`),seen=window.phoneNavFlick={touches:[],clicked:null,lifted:null,gap:null,stop:new AbortController()},o={capture:true,passive:true,signal:seen.stop.signal};addEventListener('touchend',()=>{seen.lifted??=performance.now();},o);addEventListener('touchstart',event=>{if(seen.lifted!==null)seen.gap??=Math.round(performance.now()-seen.lifted);seen.touches.push(String(event.target.outerHTML).slice(0,80));},o);addEventListener('click',event=>{seen.clicked=event.target===heading||String(event.target.outerHTML).slice(0,80);},{capture:true,once:true,signal:seen.stop.signal});},nav);
+ const cdp=await page.createCDPSession(),swipeAt=Date.now()/1000;
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:6,y:420}],timestamp:swipeAt});
+ for(let i=1;i<=8;i++){await pause(16);await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:6+30*i,y:422}],timestamp:swipeAt+.016*i});}
+ // The fling runs on the real clock (a tap held back 1500 ms clicked, whatever time it carried), so the
+ // finger comes down with the lift: both go to the browser together, not one after the other's answer,
+ // and a slow runner cannot put the touch past the fling (measured: 1 ms after the lift). It stays down
+ // until the list takes touches (it is inert until the page has gone back), then lifts: the click belongs
+ // to what is under the finger by then, the title. A finger held down 900 ms still clicked.
+ await pause(16);
+ await Promise.all([cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[],timestamp:swipeAt+.016*9}),cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[title]})]);
+ await page.waitForFunction(n=>!document.querySelector(n).inert,{},nav);
  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();
+ const flick=await page.evaluate(async()=>{const seen=window.phoneNavFlick;for(let i=0;seen.clicked===null&&i<120;i++)await new Promise(requestAnimationFrame);seen.stop.abort();return {touches:seen.touches,clicked:seen.clicked,gap:seen.gap};});
+ assert.equal(flick.clicked,true,`a tap on the list's title ${flick.gap} ms after the finger lifts from a quick swipe back must click the title; its click went to: ${flick.clicked??'nothing (no click at all)'}; the touches came down on: ${flick.touches.join(' then ')}`);
  await listShows();
 
  // 8. A DM from the list: same header and back.
+ // #663: Direct messages starts folded too; its heading opens the list.
+ assert.equal(await page.$eval(`${nav} [data-sidebar-fold="dms"]`,e=>e.getAttribute('aria-expanded')),'false','Direct messages starts folded');
+ await tap(`${nav} [data-sidebar-fold="dms"]`);
  await page.waitForFunction(n=>[...document.querySelectorAll(`${n} aside[aria-label="Private conversations"] button`)].some(b=>b.textContent.includes('Bob')),{},nav);
  await page.evaluate(n=>[...document.querySelectorAll(`${n} aside[aria-label="Private conversations"] button`)].find(b=>b.textContent.includes('Bob')).click(),nav);
  await page.waitForSelector('section[aria-label="Private conversation"]',{visible:true});await conversationShows();

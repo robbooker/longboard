@@ -196,6 +196,10 @@ describe("chatHelperActions catalog validation", () => {
         label: "Switch theme to Paper Terminal",
       },
     });
+    expect(validateHelperAction("set_theme", { theme: "paper-mono" })).toEqual({
+      ok: true,
+      proposal: { actionId: "set_theme", params: { theme: "paper-mono" }, label: "Switch theme to Paper Mono" },
+    });
     expect(validateHelperAction("set_popup_alert", { alert: "mentions", on: "on" })).toEqual({
       ok: true,
       proposal: {
@@ -223,6 +227,19 @@ describe("chatHelperActions catalog validation", () => {
     expect(
       validateHelperAction("set_popup_alert", { alert: "superstar", on: "on" }, {
         allowedPopupAlerts: ["mentions", "webinar"],
+      }),
+    ).toEqual({ ok: false, reason: "popup_alert_not_allowed" });
+    expect(validateHelperAction("set_popup_alert", { alert: "club", on: "on" })).toEqual({
+      ok: true,
+      proposal: {
+        actionId: "set_popup_alert",
+        params: { alert: "club", on: "on" },
+        label: "Turn on pop-up alerts for Booker Stock Club alerts",
+      },
+    });
+    expect(
+      validateHelperAction("set_popup_alert", { alert: "club", on: "on" }, {
+        allowedPopupAlerts: ["mentions", "webinar", "superstar"],
       }),
     ).toEqual({ ok: false, reason: "popup_alert_not_allowed" });
     expect(validateHelperAction("open_room", { room: "gainers" })).toEqual({
@@ -419,6 +436,17 @@ describe("chatHelperActions catalog validation", () => {
     expect(spec!.description).toContain("superstar");
     expect(spec!.description).toContain("phone notifications");
     expect(spec!.description).not.toContain("\u2014");
+    // The Stock Club alert and the words members use for it.
+    expect(spec!.description).toContain("club (");
+    for (const words of ["Booker Stock Club alert", "stock club alerts", "club alerts", "BSC alerts"]) {
+      expect(spec!.description).toContain(words);
+    }
+    expect(formatHelperActionLabel("set_popup_alert", { alert: "club", on: "off" })).toBe(
+      "Turn off pop-up alerts for Booker Stock Club alerts",
+    );
+    expect(formatHelperDoneMessage("set_popup_alert", { alert: "club", on: "on" })).toBe(
+      "Done. Pop-up alerts for Booker Stock Club alerts are now on.",
+    );
 
     // Preview labels and done messages for all alerts and both states.
     expect(formatHelperActionLabel("set_popup_alert", { alert: "mentions", on: "on" })).toBe(
@@ -480,6 +508,27 @@ describe("chatHelperActions catalog validation", () => {
       ok: true,
       message: "Done. Pop-up alerts for Superstar Shorts are now on.",
     });
+
+    // Stock Club alerts: saved for a member with the Stock Club room, refused without it.
+    const clubCtx = makeFakeContext({ allowedRooms: ["main", "social", "club"] });
+    expect(await runHelperAction("set_popup_alert", { alert: "club", on: "on" }, clubCtx)).toEqual({
+      ok: true,
+      message: "Done. Pop-up alerts for Booker Stock Club alerts are now on.",
+    });
+    expect(clubCtx.setPopupAlert).toHaveBeenCalledWith("club", true);
+    const noClubCtx = makeFakeContext({ allowedRooms: ["main", "social", "gainers"] });
+    expect(await runHelperAction("set_popup_alert", { alert: "club", on: "on" }, noClubCtx)).toEqual({
+      ok: false,
+      message: "That pop-up alert is not available for this account.",
+    });
+    expect(noClubCtx.setPopupAlert).not.toHaveBeenCalled();
+    // Dual, Quad and Six while the rooms are still being read: wait, do not refuse.
+    const waitingCtx = makeFakeContext({ allowedRooms: [], roomsNotReady: "Still loading your rooms." });
+    expect(await runHelperAction("set_popup_alert", { alert: "club", on: "on" }, waitingCtx)).toEqual({
+      ok: false,
+      message: "Still loading your rooms.",
+    });
+    expect(waitingCtx.setPopupAlert).not.toHaveBeenCalled();
 
     const noSuperstarCtx = makeFakeContext({ canAccessSuperstar: false });
     const deniedSuperstar = await runHelperAction(
@@ -1318,8 +1367,9 @@ describe("chat helper request validation, auth, rate limits, and privacy", () =>
     const adminPopupTool = adminTools.find((t) => t.name === "set_popup_alert");
     expect(
       (adminPopupTool!.input_schema.properties as Record<string, { enum: string[] }>).alert.enum,
-    ).toEqual(["mentions", "webinar", "superstar"]);
+    ).toEqual(["mentions", "webinar", "superstar", "club"]);
     expect(adminPopupTool!.description).toContain("superstar");
+    expect(adminPopupTool!.description).toContain("BSC alerts");
     const adminBody = await adminRes.json();
     expect(adminBody.proposals).toEqual([
       {
@@ -1328,6 +1378,45 @@ describe("chat helper request validation, auth, rate limits, and privacy", () =>
         label: "Turn on pop-up alerts for Superstar Shorts",
       },
     ]);
+  });
+
+  it("offers club (Booker Stock Club alerts) in set_popup_alert only to members who can open the Stock Club room", async () => {
+    const ask = async (access: Record<string, unknown>) => {
+      let tools: ChatHelperModelRequest["tools"] = [];
+      const res = await handleChatHelperRequest(
+        makeRequest({ messages: [{ role: "user", text: "turn on BSC alerts" }] }),
+        {
+          requireUser: async () => makeMemberAuth({ access } as Partial<Extract<ChatAuthResult, { ok: true }>>),
+          audience: "members",
+          limiter: createChatHelperRateLimiter(),
+          model: async (req) => {
+            tools = req.tools;
+            return { text: "Turning that on.", toolCalls: [{ name: "set_popup_alert", input: { alert: "club", on: "on" } }] };
+          },
+        },
+      );
+      expect(res.status).toBe(200);
+      const tool = tools.find((t) => t.name === "set_popup_alert");
+      return {
+        kinds: (tool!.input_schema.properties as Record<string, { enum: string[] }>).alert.enum,
+        description: tool!.description ?? "",
+        proposals: (await res.json()).proposals,
+      };
+    };
+
+    // With the Stock Club room (the ordinary member of these tests).
+    const withRoom = await ask({ longboard: false, boardroom: false, shortscout: false, shortscoutMember: false, admin: false, member: ["gainers"] });
+    expect(withRoom.kinds).toContain("club");
+    expect(withRoom.proposals).toEqual([
+      { actionId: "set_popup_alert", params: { alert: "club", on: "on" }, label: "Turn on pop-up alerts for Booker Stock Club alerts" },
+    ]);
+
+    // Without it (Reader only): not offered, not described, and a proposal for it is dropped.
+    const withoutRoom = await ask({ longboard: false, boardroom: false, shortscout: false, shortscoutMember: false, admin: false, member: ["reader"] });
+    expect(withoutRoom.kinds).toEqual(["mentions", "webinar", "superstar"]);
+    expect(withoutRoom.description).not.toContain("Stock Club");
+    expect(withoutRoom.description).not.toContain("BSC");
+    expect(withoutRoom.proposals).toEqual([]);
   });
 
   it("returns 429 for minute/day/total limits and 503 when counter is unavailable for a member", async () => {

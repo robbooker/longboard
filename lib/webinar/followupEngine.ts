@@ -1,11 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/members/welcome";
+import { chatUrl, resendMailer, type Mail, type Mailer } from "@/lib/mail/mailer";
 import { offerThresholdSeconds, type PurchaseTimeMap } from "@/lib/webinar/adminStats";
 import {
   FOLLOWUP_CLICKED_OFFER_EXTRA,
   FOLLOWUP_MAX_PER_DAY,
-  FOLLOWUP_QUIET_END_HOUR_ET,
-  FOLLOWUP_QUIET_START_HOUR_ET,
   FOLLOWUP_SEND_WINDOW_HOURS,
   FOLLOWUP_TRIGGER_DELAY_MINUTES,
   FOLLOWUP_TRIGGER_VALID_HOURS,
@@ -15,6 +13,7 @@ import {
   type WebinarFollowupDefinition,
 } from "@/lib/webinar/followups";
 import { offerUrlForRegistration } from "@/lib/webinar/offerLink";
+import { isFollowupQuietHours } from "@/lib/webinar/quietHours";
 import { WEBINAR_EMAIL_FROM_NAME, WEBINAR_EMAIL_RISK_TEXT, buildWebinarTokenUrl, escapeHtml, renderWebinarEmailHtml } from "@/lib/webinar/register";
 import { SECOND_PAYCHECK_WEBINAR, type WebinarConfig } from "@/lib/webinar/secondPaycheck";
 import {
@@ -255,8 +254,10 @@ export function getFollowupDefinition(key: string, definitions: readonly Webinar
   return definitions.find((d) => d.key === key) ?? null;
 }
 
+// The quiet-hours rule lives in lib/webinar/quietHours.ts; passed on here so the webinar code reads it where it always did.
+export { isFollowupQuietHours } from "@/lib/webinar/quietHours";
+
 const EASTERN_DATE_FMT = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
-const EASTERN_HOUR_FMT = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" });
 
 /** The Eastern calendar day (YYYY-MM-DD) of a moment. */
 export function easternDayOf(ms: number): string {
@@ -267,14 +268,6 @@ export function easternDayOf(ms: number): string {
 export function followupEasternDay(definition: Pick<WebinarFollowupDefinition, "sendAtIso">): string | null {
   const ms = Date.parse(definition.sendAtIso);
   return Number.isFinite(ms) ? easternDayOf(ms) : null;
-}
-
-/** True from 9 PM until 8 AM Eastern (FOLLOWUP_QUIET_START_HOUR_ET / FOLLOWUP_QUIET_END_HOUR_ET). */
-export function isFollowupQuietHours(nowMs: number): boolean {
-  const hour = Number(EASTERN_HOUR_FMT.format(new Date(nowMs))) % 24;
-  return FOLLOWUP_QUIET_START_HOUR_ET > FOLLOWUP_QUIET_END_HOUR_ET
-    ? hour >= FOLLOWUP_QUIET_START_HOUR_ET || hour < FOLLOWUP_QUIET_END_HOUR_ET
-    : hour >= FOLLOWUP_QUIET_START_HOUR_ET && hour < FOLLOWUP_QUIET_END_HOUR_ET;
 }
 
 /**

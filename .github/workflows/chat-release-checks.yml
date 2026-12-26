@@ -4,6 +4,13 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  # A new push to a pull request replaces the run for the push before it, as in "Chat browser tests".
+  # Without this the earlier commit's run went on to the end: on 24 December 34 of 58 runs (227
+  # runner minutes) tested a commit that already had a newer one, while browser test shards waited
+  # for a runner. This workflow runs only for pull requests, so no run on main is ever cancelled.
+  group: chat-release-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   validate:
     name: Chat release checks
@@ -18,7 +25,18 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      # The Trading Desk wall: fails when another area reaches into the desk, the desk leans on a
+      # file that is not on its list, or a desk route would load Ably, LiveKit, Stripe, an AI
+      # client, web push or child processes. Rules and exceptions: scripts/desk-wall/rules.json.
+      - run: node scripts/desk-wall/check.mjs
+      # The chat area walls (Gainers, Booker Stock Club, DMs, TV, Membership and Billing): fails when a file outside an
+      # area imports anything but that area's public files, or when a listed crossing is no longer
+      # used. Areas, public files and allowed crossings: scripts/area-walls/areas.json.
+      - run: node scripts/area-walls/check.mjs
       - run: npm test
       - run: npx tsc --noEmit
       - run: npm run build
       - run: node --test scripts/tests/chat-release-service-test.mjs
+      # The TradeZero relay's own tests (the files `npm run test:relay` runs). Named one by one
+      # because Node 22 does not take a folder here.
+      - run: node --test relay/tradezero/test/*.test.mjs

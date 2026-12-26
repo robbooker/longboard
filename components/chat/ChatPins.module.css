@@ -18,3 +18,7 @@
 .pins[data-chat-pins="option"] button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pins[data-chat-pins="option"] button[aria-pressed="true"] { color: var(--chat-accent, #16a085); }
 .pins[data-chat-pins="option"] button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+/* A pinned app that is a site of its own is a link (it opens in a new tab); it looks like the buttons beside it. */
+.pins a.open { box-sizing: border-box; min-height: 36px; padding: 8px; border: 1px solid var(--chat-line); border-radius: 8px; background: transparent; color: var(--chat-text); font: inherit; font-size: 13px; text-align: left; text-decoration: none; overflow-wrap: anywhere; }
+.pins a.open:hover { background: var(--chat-palm-soft); }
+.pins a.open:focus-visible { outline: 2px solid var(--chat-palm); outline-offset: 2px; }

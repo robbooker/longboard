@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "@/lib/auth";
+import { isOwnerProtectedFrom, OWNER_PROTECTED_MESSAGE } from "@/lib/chatOwner";
 import { forgetChatUser } from "@/lib/chatSessionCache";
 import { removeStageMembersAfterResponse, stageMemberIdOf } from "@/lib/chatStageRemove";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +31,10 @@ export async function DELETE(
     return NextResponse.json({ error: "cannot_delete_self" }, { status: 400 });
   }
 
+  if (isOwnerProtectedFrom(id, auth.user.id)) {
+    return NextResponse.json({ error: "owner_protected", message: OWNER_PROTECTED_MESSAGE }, { status: 403 });
+  }
+
   const admin = adminClient();
   if (!admin) {
     return NextResponse.json({ error: "server_misconfigured" }, { status: 500 });
@@ -38,7 +44,7 @@ export async function DELETE(
   const stageMember = await stageMemberIdOf(id);
   const { error: deleteErr } = await admin.auth.admin.deleteUser(id);
   if (deleteErr) {
-    return NextResponse.json({ error: "delete_failed", message: deleteErr.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("admin/users/[id]", "delete_failed", deleteErr), { status: 500 });
   }
 
   // auth.users relationships should cascade, but this keeps the local

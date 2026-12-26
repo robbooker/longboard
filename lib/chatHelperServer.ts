@@ -3,8 +3,8 @@ import { allowedChatRooms, canUseChatAi } from "@/lib/chatAccess";
 import { requireChatUser, type ChatAuthResult } from "@/lib/chatAuth";
 import { requestOriginAllowed } from "@/lib/chatAdmin";
 import { isChatAdmin } from "@/lib/chatRole";
-import { TOAST_KINDS, type ToastKind } from "@/lib/chatToasts";
-import { canAccessSuperstarShorts } from "@/lib/superstarShortsServer";
+import { TOAST_KINDS, type ToastKind } from "@/lib/chatToastsSwitches";
+import { canAccessSuperstarShorts } from "@/lib/superstarShortsAccess";
 import {
   helperAllowedFor,
   helperAudience,
@@ -248,9 +248,12 @@ export async function handleChatHelperRequest(
     }
 
     const allowedRooms = allowedChatRooms(auth.access);
-    const allowedPopupAlerts: readonly ToastKind[] = canAccessSuperstarShorts(auth)
-      ? TOAST_KINDS
-      : TOAST_KINDS.filter((kind) => kind !== "superstar");
+    // Superstar Shorts for accounts that can open it; Stock Club alerts for accounts with the room.
+    const popupSuperstar = canAccessSuperstarShorts(auth);
+    const popupClub = allowedRooms.includes("club");
+    const allowedPopupAlerts: readonly ToastKind[] = TOAST_KINDS.filter(
+      (kind) => (kind !== "superstar" || popupSuperstar) && (kind !== "club" || popupClub),
+    );
 
     const now = (deps.now ?? (() => new Date()))();
     const readSchedule = deps.loadSchedule ?? loadMemberHelperSchedule;

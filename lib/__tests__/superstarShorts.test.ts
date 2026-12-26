@@ -265,6 +265,7 @@ describe("Superstar Shorts pure shaping", () => {
     const todayCards = shapeSuperstarCards(rows, snapshots, { includeDayRange: true });
     expect(todayCards).toHaveLength(2);
     expect(todayCards[0]).toEqual({
+      messageId: "m-live",
       ticker: "LIVE",
       name: "Live Corp",
       alertAt: "2026-12-14T14:15:00.000Z",
@@ -283,6 +284,7 @@ describe("Superstar Shorts pure shaping", () => {
     });
 
     expect(todayCards[1]).toEqual({
+      messageId: "m-nopx",
       ticker: "NOPX",
       name: "",
       alertAt: "2026-12-14T13:00:00.000Z",

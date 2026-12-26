@@ -1,3 +1,4 @@
+import { chatAccessNotice } from "@/lib/chatAccessNotice";
 import { canAccessChatRoom } from "@/lib/chatAccess";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
@@ -23,7 +24,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const auth = await requireChatUser();
   if (!auth.ok) {
     if (auth.status === 401) redirect("/chat/login?room=runner-watch");
-    return <Message title="Chat access unavailable" body="Your account could not be verified. Please contact Rob Booker support." />;
+    const notice = chatAccessNotice(auth.status);
+    return <Message title={notice.title} body={notice.body} />;
   }
   if (!canAccessChatRoom(auth.access, "runner-watch"))
     return <Message title="Chat access unavailable" body="This page is for chat members." />;

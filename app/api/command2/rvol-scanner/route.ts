@@ -1,4 +1,6 @@
 import { NextResponse, after } from "next/server";
+import { requireMarketMember } from "@/lib/marketMember";
+import { sharedMemberAnswer } from "@/lib/memberRouteCache";
 import { scanRvolBuySignalsForResolutions } from "@/lib/scanners/rvolScanner";
 import {
   fetchCachedLongTermMomentumSignals,
@@ -21,8 +23,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const SCANNER_CACHE_CONTROL = "public, s-maxage=30, stale-while-revalidate=60";
+// Members only, so never held by the CDN: every open page still shares one stored scan
+// (lib/scanners/rvolSharedCache.ts).
+const SCANNER_CACHE_CONTROL = "private, no-store";
 const NO_STORE = "no-store";
+const LIVE_SCAN_SHARED_MS = 10_000;
 const INTRADAY_SIGNAL_RESOLUTIONS = ["1m", "5m"] as const satisfies readonly IntradayResolution[];
 const LONG_TERM_SIGNAL_RESOLUTIONS = ["1h", "4h"] as const satisfies readonly IntradayResolution[];
 const NASDAQ_PRIMARY_EXCHANGE = "XNAS";
@@ -185,6 +190,9 @@ function json(body: unknown) {
 }
 
 export async function GET(request: Request) {
+  const auth = await requireMarketMember();
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status, headers: { "Cache-Control": NO_STORE } });
+
   const url = new URL(request.url);
   const rawDate = url.searchParams.get("date");
   const etDate = rawDate && DATE_PATTERN.test(rawDate) ? rawDate : mostRecentTradingDay();
@@ -221,9 +229,10 @@ export async function GET(request: Request) {
     }
 
     const compute = () => computeScannerPayload(mode, resolution, scannerOptions, readLongTermCache);
-    if (liveRequested) return json(await compute());
-
     const key = JSON.stringify({ mode, resolution, ...scannerOptions });
+    // A live scan is shared for a few seconds, so many members asking at once start one scan, not one each.
+    if (liveRequested) return json(await sharedMemberAnswer(`scanner-live:${key}`, compute, { freshMs: LIVE_SCAN_SHARED_MS, ttlSeconds: 60 }));
+
     const { value } = await sharedResponse(key, compute, { force });
     return json(value);
   } catch (error) {

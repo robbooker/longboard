@@ -1,4 +1,4 @@
-import { isStageRoom, type StageState } from "./chatStageLive";
+import { isStageRoom, isWebinarScheduleRoom, type StageState } from "./chatStageLive";
 import { parseChatRoom, type ChatRoom } from "./publicChat";
 import {
   DEFAULT_WEBINAR_TIMEZONE,
@@ -211,7 +211,8 @@ function pad2(n: number): string {
 function parseStageChatRoom(value: unknown): ChatRoom | null {
   if (typeof value !== "string" || !value) return null;
   const slug = parseChatRoom(value);
-  return slug && isStageRoom(slug) ? slug : null;
+  // A schedule row naming a room that has no schedule (the private Mgmt chat room) makes no row.
+  return slug && isWebinarScheduleRoom(slug) ? slug : null;
 }
 
 function normalizeIsoWeekdays(weekdays: readonly number[]): number[] {

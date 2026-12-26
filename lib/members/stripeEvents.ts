@@ -1,6 +1,7 @@
 import { isEntitlementKey, normalizeEmail } from "@/lib/memberAccess";
-import type { MemberPerson, MemberProduct, MemberPurchase, MemberStore, StripeEventRecord } from "@/lib/members/types";
+import type { MemberDispute, MemberPerson, MemberProduct, MemberPurchase, MemberStore, StripeEventRecord } from "@/lib/members/types";
 import { parseUpgradeRef } from "@/lib/members/upgrade";
+import { DISPUTE_FINAL, disputeNoticeKind, governingDispute, isInquiry, purchaseDisputeHold, type DisputeNotice } from "@/lib/members/disputes";
 
 /**
  * #384: what each Stripe event does to the members tables. Pure logic over a MemberStore and a
@@ -20,6 +21,12 @@ import { parseUpgradeRef } from "@/lib/members/upgrade";
  *   charge.refunded         -> a full refund ends the purchase's access (and its add-ons'); a
  *                              partial one ends each add-on it fully covers (e.g. the $99 only)
  *                              and is otherwise recorded on the main purchase.
+ *   charge.dispute.created / updated / closed / funds_withdrawn / funds_reinstated
+ *                           -> a chargeback: recorded on the purchase the charge paid for (and its
+ *                              same-checkout add-ons, paid by the same charge); their access is off
+ *                              while it is open or once lost, and follows the usual rules again
+ *                              when won. Never touches the customer's other purchases. The team is
+ *                              emailed when it opens and when it ends (lib/members/disputes.ts).
  * Anything else is recorded and ignored.
  *
  * Access rules (syncEntitlements):
@@ -27,6 +34,7 @@ import { parseUpgradeRef } from "@/lib/members/upgrade";
  *     (just current_period_end once it's set to cancel then). Anything else -> revoked.
  *   one-time: paid -> granted with no end (or access_days from the product).
  *   refunded in full -> revoked.
+ *   a chargeback open or lost (dispute_hold) -> revoked, whatever the rest says; none holding -> the rules above.
  * An entitlement an admin revoked by hand stays revoked whatever Stripe says later.
  */
 
@@ -95,6 +103,8 @@ type Deps = {
   welcomes?: Map<string, string>;
   /** Filled with the purchase ids of Inner Circle upgrades (icup_ reference), to send Email 03 (once per purchase). */
   upgrades?: Set<string>;
+  /** Filled with the chargeback alerts this event asks for, sent to the team after the database work. */
+  disputes?: DisputeNotice[];
 };
 
 /** STRIPE_PRODUCT_MAP="price_123:booker-stock-club,prod_456:booker-stock-club" (table rows work too). */
@@ -144,6 +154,12 @@ async function route(event: StripeLike, object: Obj, deps: Deps): Promise<string
       return invoiceFailed(event, object, deps);
     case "charge.refunded":
       return chargeRefunded(event, object, deps);
+    case "charge.dispute.created":
+    case "charge.dispute.updated":
+    case "charge.dispute.closed":
+    case "charge.dispute.funds_withdrawn":
+    case "charge.dispute.funds_reinstated":
+      return chargeDispute(event, object, deps);
     default:
       return "ignored";
   }
@@ -525,19 +541,29 @@ async function invoiceFailed(event: StripeLike, inv: Obj, deps: Deps): Promise<s
   return syncEntitlements(deps, purchase);
 }
 
-async function chargeRefunded(event: StripeLike, ch: Obj, deps: Deps): Promise<string> {
-  const paymentIntent = idOf(ch.payment_intent);
-  const invoice = idOf(ch.invoice);
+/**
+ * The purchase a charge paid for: by payment intent, then invoice, then (a subscription renewal
+ * whose payment intent we never stored) the invoice payment's subscription. An add-on shares its
+ * checkout's payment (and may be the newest row for it): the main purchase is returned.
+ */
+async function purchaseForCharge(deps: Deps, paymentIntent: string | null, invoice: string | null, { strict = false } = {}): Promise<MemberPurchase | null> {
   let purchase =
     (paymentIntent ? await deps.store.purchaseBy("stripe_payment_intent_id", paymentIntent) : null) ??
     (invoice ? await deps.store.purchaseBy("stripe_invoice_id", invoice) : null);
   if (!purchase && paymentIntent && deps.api) {
-    const subscriptionId = await deps.api.subscriptionForPaymentIntent(paymentIntent).catch(() => null);
+    // strict (disputes): a failed Stripe read throws, so the webhook answers 500 and Stripe resends;
+    // only a real "no subscription" counts as no match.
+    const lookup = deps.api.subscriptionForPaymentIntent(paymentIntent);
+    const subscriptionId = strict ? await lookup : await lookup.catch(() => null);
     if (subscriptionId) purchase = await deps.store.purchaseBy("stripe_subscription_id", subscriptionId);
   }
+  if (purchase?.parent_purchase_id) purchase = (await deps.store.purchaseById(purchase.parent_purchase_id)) ?? purchase;
+  return purchase;
+}
+
+async function chargeRefunded(event: StripeLike, ch: Obj, deps: Deps): Promise<string> {
+  const purchase = await purchaseForCharge(deps, idOf(ch.payment_intent), idOf(ch.invoice));
   if (!purchase) return "unknown_purchase";
-  // An add-on shares its checkout's payment (and may be the newest row for it): the refund is the main purchase's.
-  if (purchase.parent_purchase_id) purchase = (await deps.store.purchaseById(purchase.parent_purchase_id)) ?? purchase;
   const addons = purchase.parent_purchase_id ? [] : await deps.store.addonPurchases(purchase.id);
   const amount = num(ch.amount) ?? 0;
   const refundedAmount = num(ch.amount_refunded) ?? 0;
@@ -574,9 +600,133 @@ async function chargeRefunded(event: StripeLike, ch: Obj, deps: Deps): Promise<s
   return ended.length ? `partial_refund addons:${ended.join(",")}` : "partial_refund";
 }
 
+/**
+ * A chargeback (charge.dispute.*; the event's object is the dispute). Recorded, one row per
+ * dispute (member_purchase_disputes), on the purchase the disputed charge paid for and on its
+ * same-checkout add-ons (the Inner Circle ticked on the club's checkout was paid by the same
+ * charge); no other purchase of the person is read or changed. Each purchase's dispute_hold comes
+ * from all its disputes, and the access rule (purchaseAccess) does the rest: off while any
+ * chargeback on it is open or once one is lost; won or closed lets the usual rules apply again
+ * only when no other dispute on it holds. An inquiry (warning_* or a still-refundable charge) is
+ * recorded and reported but never switches access off.
+ *
+ * Unknown purchase: recorded (the event's outcome), the team is told, the answer is still 200. A
+ * Stripe read that fails while looking the purchase up throws instead (500, Stripe resends).
+ * Order: a final status (won, lost, closed) is never undone by an older open status arriving late.
+ * The team is emailed the first time we see a dispute, when an inquiry becomes a chargeback, and
+ * when it reaches a final status.
+ */
+async function chargeDispute(event: StripeLike, d: Obj, deps: Deps): Promise<string> {
+  const disputeId = str(d.id);
+  if (!disputeId) return "no_dispute_id";
+  const status = str(d.status) ?? "needs_response";
+  const charge = obj(d.charge);
+  const chargeId = idOf(d.charge);
+  const paymentIntent = idOf(d.payment_intent) ?? idOf(charge.payment_intent);
+  const eventAt = new Date(event.created * 1000).toISOString();
+  const inquiryNow = isInquiry(status, d.is_charge_refundable);
+  const base = {
+    eventId: event.id,
+    disputeId,
+    reason: str(d.reason),
+    amount: num(d.amount),
+    currency: str(d.currency),
+    evidenceDueBy: time(obj(d.evidence_details).due_by),
+    livemode: event.livemode === true,
+    chargeId,
+    paymentIntentId: paymentIntent,
+  };
+  const purchase = await purchaseForCharge(deps, paymentIntent, idOf(charge.invoice), { strict: true });
+  if (!purchase) {
+    // No email address in the log, only Stripe's ids.
+    console.warn(`stripe webhook ${event.id}: dispute ${disputeId} (${status}) matches no member purchase; recorded, nothing switched off`);
+    if (event.type === "charge.dispute.created" || event.type === "charge.dispute.closed")
+      deps.disputes?.push({ ...base, kind: disputeNoticeKind(status, inquiryNow), status, inquiry: inquiryNow, person: null, purchases: [], cancelSubscriptionIds: [] });
+    return `dispute_${status}:unknown_purchase`;
+  }
+  const rows = [purchase, ...(await deps.store.addonPurchases(purchase.id))];
+  let before: MemberDispute | null = null;
+  let after: MemberDispute | null = null;
+  const outcomes: { row: MemberPurchase; outcome: string }[] = [];
+  for (const row of rows) {
+    const existing = await deps.store.purchaseDisputes(row.id);
+    const prev = existing.find((x) => x.dispute_id === disputeId) ?? null;
+    // A final status sticks: an older, open status delivered late never undoes it.
+    const kept = !!prev && DISPUTE_FINAL.has(prev.status) && !DISPUTE_FINAL.has(status);
+    const next = kept ? prev!.status : status;
+    const saved = await deps.store.saveDispute({
+      dispute_id: disputeId,
+      purchase_id: row.id,
+      status: next,
+      // An inquiry that ended (warning_closed) stays one; won or lost was a chargeback.
+      inquiry: kept ? prev!.inquiry : next.startsWith("warning_") || (inquiryNow && !DISPUTE_FINAL.has(next)),
+      reason: base.reason ?? prev?.reason ?? null,
+      amount: base.amount ?? prev?.amount ?? null,
+      currency: base.currency ?? prev?.currency ?? null,
+      charge_id: chargeId ?? prev?.charge_id ?? null,
+      payment_intent_id: paymentIntent ?? prev?.payment_intent_id ?? null,
+      disputed_at: time(d.created) ?? prev?.disputed_at ?? eventAt,
+      evidence_due_by: base.evidenceDueBy ?? prev?.evidence_due_by ?? null,
+      closed_at: DISPUTE_FINAL.has(next) ? (prev?.closed_at ?? eventAt) : null,
+      event_ids: [...(prev?.event_ids ?? []).filter((e) => e !== event.id), event.id].slice(-50),
+    });
+    if (row.id === purchase.id) [before, after] = [prev, saved];
+    const all = [...existing.filter((x) => x.dispute_id !== disputeId), saved];
+    const shown = governingDispute(all)!;
+    const updated = await deps.store.updatePurchase(row.id, {
+      dispute_hold: purchaseDisputeHold(all),
+      dispute_id: shown.dispute_id,
+      dispute_status: shown.status,
+      dispute_inquiry: shown.inquiry,
+      dispute_reason: shown.reason,
+      dispute_amount: shown.amount,
+      disputed_at: shown.disputed_at,
+      dispute_evidence_due_by: shown.evidence_due_by,
+      dispute_closed_at: shown.closed_at,
+      event_ids: addEvent(row, event.id),
+    });
+    outcomes.push({ row: updated, outcome: await syncEntitlements(deps, updated) });
+  }
+  const mine = after!;
+  const prior = before as MemberDispute | null;
+  const notify = !prior || (DISPUTE_FINAL.has(mine.status) && !DISPUTE_FINAL.has(prior.status)) || (prior.inquiry && !mine.inquiry && !DISPUTE_FINAL.has(mine.status));
+  if (notify && deps.disputes) {
+    const person = await deps.store.personById(purchase.person_id).catch(() => null);
+    const purchases = await Promise.all(
+      outcomes.map(async ({ row, outcome }) => ({
+        id: row.id,
+        productName: (row.product_key ? (await deps.store.product(row.product_key).catch(() => null))?.name : null) ?? row.product_key ?? "Unknown product",
+        kind: row.kind,
+        accessOn: outcome.startsWith("granted"),
+        subscriptionId: row.stripe_subscription_id,
+        canceled: row.canceled,
+        refunded: row.refunded,
+        hold: row.dispute_hold ?? null,
+      })),
+    );
+    deps.disputes.push({
+      ...base,
+      kind: disputeNoticeKind(mine.status, mine.inquiry),
+      status: mine.status,
+      inquiry: mine.inquiry,
+      person: person ? { name: person.name, email: person.email } : null,
+      purchases,
+      // The app's Stripe key is read-only: a running subscription held by a lost chargeback is Liz's to cancel.
+      cancelSubscriptionIds: outcomes
+        .filter(({ row }) => row.dispute_hold === "lost" && row.kind === "subscription" && row.stripe_subscription_id && !row.canceled)
+        .map(({ row }) => row.stripe_subscription_id!),
+    });
+  }
+  const [first, ...addons] = outcomes;
+  const label = `${mine.inquiry ? "inquiry" : "dispute"}_${mine.status}`;
+  return addons.length ? `${label} ${first.outcome} addons:${addons.map(({ row, outcome }) => `${row.product_key}=${outcome}`).join(",")}` : `${label} ${first.outcome}`;
+}
+
 /** Whether a purchase gives access now, and until when. */
 export function purchaseAccess(purchase: MemberPurchase, product: Pick<MemberProduct, "access_days">, now: Date): { active: boolean; endsAt: string | null; reason: string } {
   if (purchase.refunded) return { active: false, endsAt: null, reason: "refunded" };
+  // A chargeback: nothing while it is open or once lost, whatever Stripe says about payments.
+  if (purchase.dispute_hold) return { active: false, endsAt: null, reason: purchase.dispute_hold === "lost" ? "dispute_lost" : "disputed" };
   if (purchase.kind === "one_time") {
     if (purchase.status !== "paid") return { active: false, endsAt: null, reason: `payment_${purchase.status}` };
     const endsAt = product.access_days ? new Date(Date.parse(purchase.created_at) + product.access_days * 86400000).toISOString() : null;

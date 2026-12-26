@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
+import { requireMarketMember } from "@/lib/marketMember";
+import { sharedMemberAnswer } from "@/lib/memberRouteCache";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const TICKER_PATTERN = /^[A-Z][A-Z0-9.]{0,5}$/;
 const DEFAULT_ASKEDGAR_BASE_URL = "https://eapi.askedgar.io";
-const ASKEDGAR_CACHE_CONTROL = "public, s-maxage=43200, stale-while-revalidate=86400";
+// Members only, so never held by the CDN. A complete answer is shared on the server instead,
+// one copy per ticker for every member, kept and served for 12 hours (lib/memberRouteCache.ts).
+const ASKEDGAR_SHARED_MS = 12 * 60 * 60 * 1000;
 const NO_STORE = "no-store";
 
 type JsonObject = Record<string, unknown>;
@@ -127,6 +131,9 @@ async function fetchAskEdgar(path: string, ticker: string, apiKey: string): Prom
 }
 
 export async function GET(request: Request) {
+  const auth = await requireMarketMember();
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status, headers: { "Cache-Control": NO_STORE } });
+
   const url = new URL(request.url);
   const ticker = sanitizeTicker(url.searchParams.get("ticker"));
 
@@ -145,6 +152,11 @@ export async function GET(request: Request) {
     );
   }
 
+  const summary = await sharedMemberAnswer(`askedgar:${ticker}`, () => fetchSummary(ticker, apiKey), { freshMs: ASKEDGAR_SHARED_MS, ttlSeconds: ASKEDGAR_SHARED_MS / 1000, keep: (value) => value.errors.length === 0 });
+  return NextResponse.json(summary, { headers: { "Cache-Control": NO_STORE } });
+}
+
+async function fetchSummary(ticker: string, apiKey: string) {
   const [dilutionRating, floatOutstanding] = await Promise.all([
     fetchAskEdgar("/v1/dilution-rating", ticker, apiKey),
     fetchAskEdgar("/v1/float-outstanding", ticker, apiKey),
@@ -154,30 +166,27 @@ export async function GET(request: Request) {
   const float = floatOutstanding.data;
   const errors = [dilutionRating.error, floatOutstanding.error].filter((error): error is string => !!error);
 
-  return NextResponse.json(
-    {
-      ticker,
-      fetchedAt: new Date().toISOString(),
-      marketCap: numberValue(float, ["market_cap_final", "market_cap", "marketCap"]),
-      floatOutstanding: numberValue(float, ["float_outstanding", "float", "shares_float", "public_float", "float_final"]),
-      estimatedCash: numberValue(dilution, ["estimated_cash", "est_cash_now", "cash_now", "cash", "cash_and_equivalents"]),
-      cashRemainingMonths: numberValue(dilution, ["cash_remaining_months", "months_cash_remaining", "runway_months"]),
-      dilutionRisk: stringValue(dilution, ["dilution", "dilution_risk", "dilution_risk_rating", "risk"]),
-      dilutionRiskDesc: stringValue(dilution, ["dilution_desc", "dilution_risk_desc", "risk_desc"]),
-      cashNeed: stringValue(dilution, ["cash_need", "cash_need_rating"]),
-      cashNeedDesc: stringValue(dilution, ["cash_need_desc"]),
-      overallOfferingRisk: stringValue(dilution, ["overall_offering_risk", "offering_risk", "overall_risk"]),
-      offeringAbility: stringValue(dilution, ["offering_ability", "ability_to_raise", "shelf_available"]),
-      offeringAbilityDesc: stringValue(dilution, ["offering_ability_desc", "ability_to_raise_desc", "shelf_available_desc"]),
-      offeringFrequency: stringValue(dilution, ["offering_frequency", "frequency"]),
-      offeringFrequencyDesc: stringValue(dilution, ["offering_frequency_desc", "frequency_desc"]),
-      nasdaqCompliance: stringValue(dilution, ["nasdaq_compliance"]),
-      nasdaqComplianceDesc: stringValue(dilution, ["nasdaq_compliance_desc"]),
-      cashBurn: numberValue(dilution, ["cash_burn", "cash_burn_quarterly"]),
-      regsho: typeof dilution?.regsho === "boolean" ? dilution.regsho : null,
-      notes: stringValue(dilution, ["analysis", "summary", "notes", "dilution_overview"]),
-      errors,
-    },
-    { headers: { "Cache-Control": errors.length === 0 ? ASKEDGAR_CACHE_CONTROL : NO_STORE } },
-  );
+  return {
+    ticker,
+    fetchedAt: new Date().toISOString(),
+    marketCap: numberValue(float, ["market_cap_final", "market_cap", "marketCap"]),
+    floatOutstanding: numberValue(float, ["float_outstanding", "float", "shares_float", "public_float", "float_final"]),
+    estimatedCash: numberValue(dilution, ["estimated_cash", "est_cash_now", "cash_now", "cash", "cash_and_equivalents"]),
+    cashRemainingMonths: numberValue(dilution, ["cash_remaining_months", "months_cash_remaining", "runway_months"]),
+    dilutionRisk: stringValue(dilution, ["dilution", "dilution_risk", "dilution_risk_rating", "risk"]),
+    dilutionRiskDesc: stringValue(dilution, ["dilution_desc", "dilution_risk_desc", "risk_desc"]),
+    cashNeed: stringValue(dilution, ["cash_need", "cash_need_rating"]),
+    cashNeedDesc: stringValue(dilution, ["cash_need_desc"]),
+    overallOfferingRisk: stringValue(dilution, ["overall_offering_risk", "offering_risk", "overall_risk"]),
+    offeringAbility: stringValue(dilution, ["offering_ability", "ability_to_raise", "shelf_available"]),
+    offeringAbilityDesc: stringValue(dilution, ["offering_ability_desc", "ability_to_raise_desc", "shelf_available_desc"]),
+    offeringFrequency: stringValue(dilution, ["offering_frequency", "frequency"]),
+    offeringFrequencyDesc: stringValue(dilution, ["offering_frequency_desc", "frequency_desc"]),
+    nasdaqCompliance: stringValue(dilution, ["nasdaq_compliance"]),
+    nasdaqComplianceDesc: stringValue(dilution, ["nasdaq_compliance_desc"]),
+    cashBurn: numberValue(dilution, ["cash_burn", "cash_burn_quarterly"]),
+    regsho: typeof dilution?.regsho === "boolean" ? dilution.regsho : null,
+    notes: stringValue(dilution, ["analysis", "summary", "notes", "dilution_overview"]),
+    errors,
+  };
 }

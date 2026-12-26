@@ -12,7 +12,7 @@
 // Institutional ownership (#533): saved with the stock's company facts, like the country and the float.
 // Shares outstanding (#533), for the market cap on a balloon's card (the price shown times the
 // shares, worked out in the browser so it follows the scrubbed time): the Gainers Table's own read
-// (lib/chatGainersShares.ts), once a day per stock per server (an hour when there was no count),
+// (lib/marketShares.ts), once a day per stock per server (an hour when there was no count),
 // and it answers within three seconds whatever Polygon does: a missing count is a dash on the card.
 // So with the list full, the most this server asks Polygon while the market is open is 60 bar reads
 // a minute (one a second), however many members are watching, plus 60 daily-bar reads once a day.
@@ -21,8 +21,8 @@
 // The key never leaves the server and is never written to an error or a log.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { easternDay, gainersRowLeftOff, type GainersTableDbRow } from "@/lib/chatGainersFacts";
-import { gainersSnapshots } from "@/lib/chatGainersQuotes";
-import { gainersShares } from "@/lib/chatGainersShares";
+import { gainersSnapshots } from "@/lib/marketQuotes";
+import { gainersShares } from "@/lib/marketShares";
 import { nyClockToUtcMs, polygonAggsAll } from "@/lib/polygon/client";
 import { MAX_BALLOONS } from "./config";
 import type { BalloonsFeed, RawBar } from "./data";

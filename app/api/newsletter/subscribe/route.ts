@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
+import { claimNewsletterSlot } from "@/lib/newsletterRateLimit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -54,6 +55,13 @@ export async function POST(req: NextRequest) {
   const ipHash = hashIp(req);
 
   const admin = adminClient();
+
+  // One address may add only so many emails an hour. A limiter fault lets the sign-up through.
+  const slot = await claimNewsletterSlot(admin, "site", req.headers);
+  if (slot === "ip_rate_limited") {
+    return NextResponse.json({ error: "too_many_requests" }, { status: 429 });
+  }
+  if (slot === "unavailable") console.warn("newsletter subscribe: sign-up limiter unavailable, sign-up allowed");
 
   // Upsert on email — re-subscribes clear any prior unsubscribed_at
   // and refresh the user_agent/ip_hash pair. Matches the handoff's

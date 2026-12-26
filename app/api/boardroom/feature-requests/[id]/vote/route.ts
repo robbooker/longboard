@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { requireUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,7 +41,7 @@ export async function POST(
     .maybeSingle();
 
   if (readErr) {
-    return NextResponse.json({ error: "read_failed", message: readErr.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("boardroom/feature-requests/vote", "read_failed", readErr), { status: 500 });
   }
 
   // Step 1b: toggle.
@@ -52,7 +53,7 @@ export async function POST(
       .eq("request_id", id)
       .eq("user_id", auth.user.id);
     if (delErr) {
-      return NextResponse.json({ error: "delete_failed", message: delErr.message }, { status: 500 });
+      return NextResponse.json(plainErrorBody("boardroom/feature-requests/vote", "delete_failed", delErr), { status: 500 });
     }
     voted = false;
   } else {
@@ -60,7 +61,7 @@ export async function POST(
       .from("boardroom_feature_request_votes")
       .insert({ request_id: id, user_id: auth.user.id });
     if (insErr) {
-      return NextResponse.json({ error: "insert_failed", message: insErr.message }, { status: 500 });
+      return NextResponse.json(plainErrorBody("boardroom/feature-requests/vote", "insert_failed", insErr), { status: 500 });
     }
     voted = true;
   }
@@ -84,7 +85,7 @@ export async function POST(
     .eq("request_id", id);
 
   if (countErr) {
-    return NextResponse.json({ error: "count_failed", message: countErr.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("boardroom/feature-requests/vote", "count_failed", countErr), { status: 500 });
   }
 
   const upvote_count = count ?? 0;
@@ -94,7 +95,7 @@ export async function POST(
     .eq("id", id);
 
   if (updErr) {
-    return NextResponse.json({ error: "recompute_failed", message: updErr.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("boardroom/feature-requests/vote", "recompute_failed", updErr), { status: 500 });
   }
 
   return NextResponse.json({ voted, upvote_count });

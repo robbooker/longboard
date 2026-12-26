@@ -1,13 +1,18 @@
+import { Fragment } from "react";
 import PublicChat from "@/components/chat/PublicChat";
 import { CHAT_COLUMN_WIDTHS_SCRIPT } from "@/lib/chatColumnWidths";
 import { allowedChatRooms, canCreateChatPolls, canUploadChatAttachments, canUseChatAi, canUseDirectMessages } from "@/lib/chatAccess";
 import { canLinkShortScout, hasShortScoutSignIn, requireChatUser } from "@/lib/chatAuth";
 import { isChatAdmin } from "@/lib/chatRole";
+import { chatAccessNotice } from "@/lib/chatAccessNotice";
 import { helperAllowedFor, helperAudience } from "@/lib/chatHelperAudience";
 import { stageModeAllowed } from "@/lib/chatStageMode";
 import { stageVideoConfig } from "@/lib/chatStageVideo";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
+import { loadSidebarPagesWithin } from "@/lib/chatPagesServer";
 import { chatAppsFor } from "@/lib/chatApps.server";
+import { canSeeUpgradeRow } from "@/lib/members/upgradeOffer";
+import { chatLoginPageQuery, GAMES_LOGIN_PAGE, GAMES_PATH } from "@/lib/chatLoginPage";
 export const dynamic = "force-dynamic";
 import { CHAT_ROOMS, parseChatRoom } from "@/lib/publicChat";
 import type { Metadata } from "next";
@@ -48,17 +53,22 @@ export default async function ChatPage({
   const room = parseChatRoom(params.room) ?? "main";
   const auth = await requireChatUser();
   if (!auth.ok) {
+    // A known page (/chat?page=free-willy) rides through the sign-in; anything else is dropped.
     if (auth.status === 401)
       redirect(
-        `/chat/login?room=${room}${params.popout === "1" ? "&popout=1" : ""}${params.stage === "1" ? "&stage=1" : ""}`,
+        `/chat/login?room=${room}${params.popout === "1" ? "&popout=1" : ""}${params.stage === "1" ? "&stage=1" : ""}${chatLoginPageQuery(params.page)}`,
       );
+    // "We could not check" (503) is our trouble, never the member's account: lib/chatAccessNotice.ts.
+    const notice = chatAccessNotice(auth.status);
     return (
-      <main style={{ padding: 32 }}>
-        <h1>Chat access unavailable</h1>
-        <p>Your account could not be verified. Please contact Rob Booker support.</p>
+      <main style={{ padding: 32 }} data-chat-access-notice={notice.trouble ? "trouble" : "no-access"}>
+        <h1>{notice.title}</h1>
+        <p>{notice.body}</p>
       </main>
     );
   }
+  // Games is a page of its own; its name only rides through the sign-in (lib/chatLoginPage.ts).
+  if (params.page === GAMES_LOGIN_PAGE) redirect(GAMES_PATH);
   const rooms = allowedChatRooms(auth.access);
   // #441: a page's link (/chat?page=<name>) keeps its page when the member's first room is another one.
   const page =
@@ -79,8 +89,23 @@ export default async function ChatPage({
   const isPopout = params.popout === "1";
   // #454: the Developers link in the sidebar, read alongside the first page (no extra browser request).
   const developerAccess = hasDeveloperAccess(createChatAdminClient(), auth);
+  // The "Upgrade to Inner Circle" row in Apps: yes or no. Started here so its one lookup runs beside
+  // the other reads; anything going wrong hides the row and never breaks the page.
+  const innerCircleUpgrade = Promise.resolve().then(() => canSeeUpgradeRow(auth, createChatAdminClient)).catch(() => false);
   // Admin-only real webinar schedule for the sidebar "Go live" list; never read or sent for members.
   const goLiveSchedule = admin && !isPopout ? loadGoLiveScheduleData() : Promise.resolve(null);
+  // #444: one profile once the linked ShortScout profile was merged into this one. Its one lookup
+  // reads nothing the bootstrap writes, so it starts here and runs beside the bootstrap; it is
+  // still awaited only after the bootstrap has loaded, so a failed bootstrap answers as before.
+  const shortScoutProfileRead = shortScoutProfileState(createChatAdminClient(), auth);
+  shortScoutProfileRead.catch(() => undefined);
+  // The sidebar's page list (Calendar of Events, the Pages group), for the same members the browser
+  // asks for it (those with Social). Read beside the bootstrap so the rows are in the first paint and
+  // nothing below them moves a moment later. It never rejects; null leaves it to the browser's read,
+  // and so does a read that has not answered in 1.5 s: a slow page list never holds the chat page.
+  // A pop-out (?popout=1) still draws the room list, so it reads too; the pane views (Dual, Quad,
+  // Six, the Studio, the pop-out windows on their own routes) never draw these rows and never read.
+  const sidebarPages = rooms.includes("social") ? loadSidebarPagesWithin(auth) : Promise.resolve(null);
   let bootstrap;
   try {
     bootstrap = await loadChatBootstrap(auth, room);
@@ -92,8 +117,7 @@ export default async function ChatPage({
       </main>
     );
   }
-  // #444: one profile once the linked ShortScout profile was merged into this one.
-  const shortScoutProfile = await shortScoutProfileState(createChatAdminClient(), auth);
+  const shortScoutProfile = await shortScoutProfileRead;
   // #652: the realtime token request starts while the page loads (or a stored token whose rights
   // still match these is used). Nothing is fetched here: the browser asks the token route itself.
   const realtimeExpect = chatRealtimeExpectation(auth, bootstrap.member?.id);
@@ -104,10 +128,19 @@ export default async function ChatPage({
       {realtimeExpect && <script dangerouslySetInnerHTML={{ __html: chatRealtimeEarlyScript(realtimeExpect) }} />}
       <script dangerouslySetInnerHTML={{ __html: CHAT_EARLY_DRAFT_SCRIPT }} />
       <script dangerouslySetInnerHTML={{ __html: CHAT_COLUMN_WIDTHS_SCRIPT }} />
+      {/* #666: the chat sits alone inside this keyed Fragment, not straight in the list beside the
+          scripts above. When the chat's code arrives while React is part-way through taking over the
+          server's HTML, React 19.2 starts the chat again and, for an item of a list, forgets its place
+          in that list (resetWorkInProgress clears the fiber's Forked flag). Every useId inside then
+          differs from the server's ("A tree hydrated but some attributes ... didn't match", the ids in
+          Start New DM). The Fragment holds the place in the list, and it never has to start again.
+          A Fragment draws nothing, so the page's HTML is the same. */}
+      <Fragment key="chat">
       <PublicChat
         initialTheme={chatLookFromCookies(await cookies())}
         appVersion={process.env.VERCEL_GIT_COMMIT_SHA || process.env.CHAT_APP_VERSION || "development"}
         bootstrap={bootstrap}
+        initialPages={(await sidebarPages) ?? undefined}
         accountId={auth.user.id}
         roomRealtime={
           !auth.serverSession &&
@@ -174,6 +207,7 @@ export default async function ChatPage({
         }
         goLiveSchedule={(await goLiveSchedule) ?? undefined}
         apps={await chatAppsFor(auth)}
+        innerCircleUpgrade={await innerCircleUpgrade}
         developerAccess={await developerAccess}
         key={auth.user.id}
         room={room}
@@ -186,6 +220,7 @@ export default async function ChatPage({
         }
         fontVariableClass={`${michroma.variable} ${jetbrainsMono.variable}`}
       />
+      </Fragment>
     </>
   );
 }

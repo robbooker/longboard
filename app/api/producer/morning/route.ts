@@ -1,9 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient } from "@/lib/chatAdmin";
-import { gainersAuthorized } from "@/lib/chatGainers";
-import { readFmpNews } from "@/lib/chatNewsFmp";
-import { cachedNews } from "@/lib/chatNewsPolygon";
+import { feedAuthorized } from "@/lib/feedAuth";
+import { cachedNews, readFmpNews } from "@/lib/chatNewsReaders";
 import {
   GAINER_NEWS_DAYS,
   GAINERS_ROOM,
@@ -186,7 +185,7 @@ async function readMarketHeadlines(isToday: boolean, missing: string[]): Promise
 export async function GET(request: NextRequest) {
   const secret = process.env[PRODUCER_FEED_TOKEN_ENV];
   if (!secret || secret.length < 32) return json({ error: "producer_feed_not_configured" }, 503);
-  if (!gainersAuthorized(request.headers.get("authorization"), secret)) return json({ error: "unauthorized" }, 401);
+  if (!feedAuthorized(request.headers.get("authorization"), secret)) return json({ error: "unauthorized" }, 401);
 
   const now = Date.now();
   const date = parseFeedDate(request.nextUrl.searchParams.get("date"), now);

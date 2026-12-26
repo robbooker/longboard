@@ -15,8 +15,8 @@
    "Inst %" headings the eleven columns then fit a 1024-wide window (a 776 frame). Phones keep their own
    padding (below), and the other looks are untouched. #464: Paper Terminal has the same letters. */
 @media (min-width: 721px) {
-  :is([data-theme="terminal"], [data-theme="paper-terminal"]) .table th,
-  :is([data-theme="terminal"], [data-theme="paper-terminal"]) .table td { padding-left: 11px; padding-right: 11px; }
+  :is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .table th,
+  :is([data-theme="terminal"], [data-theme="paper-terminal"], [data-theme="paper-mono"]) .table td { padding-left: 11px; padding-right: 11px; }
 }
 .table thead th { color: var(--chat-muted); font-size: 12px; font-weight: 600; white-space: normal; }
 /* #445: frozen headings. Each heading cell sticks to the top of the frame with the solid panel colour
@@ -170,6 +170,8 @@
 /* #464: on Paper Terminal's salmon the mixed amber is too pale for 9.5px letters (4.2:1); a deeper
    amber there reads at 6.4:1 on its own tint (5.3:1 on a hovered row). */
 [data-theme="paper-terminal"] .nexusButton { border-color: #c99a5c; background: #fbe6c8; color: #6e4700; }
+/* Paper Mono: the same deeper amber on its off-white paper (6.6:1 on its own tint). */
+[data-theme="paper-mono"] .nexusButton { border-color: #c9a368; background: #f6e6c6; color: #6e4700; }
 .nexusButton:focus-visible { outline: 2px solid var(--chat-palm, currentColor); outline-offset: 2px; }
 .nexusGlobe { flex: none; width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 1.6; }
 .nexusTip { position: absolute; top: calc(100% + 3px); left: 0; z-index: 5; width: max-content; max-width: min(320px, calc(100vw - 48px)); padding: 5px 8px; border: 1px solid var(--chat-line); border-radius: 5px; background: var(--chat-panel-raised, var(--chat-panel)); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); color: var(--chat-text); font-size: 12px; font-weight: 500; line-height: 1.4; white-space: normal; cursor: auto; }

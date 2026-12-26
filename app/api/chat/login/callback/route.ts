@@ -10,6 +10,7 @@ import {
 } from "@/lib/chatLoginProof";
 import {
   CHAT_LOGIN_COOKIE,
+  CHAT_LOGIN_PAGE_COOKIE,
   CHAT_LOGIN_STAGE_COOKIE,
   CHAT_SESSION_COOKIE,
   CHAT_SESSION_MAX_AGE,
@@ -17,12 +18,15 @@ import {
 } from "@/lib/chatLoginConfig";
 import { verifyCurrentShortScoutAuthorization } from "@/lib/chatShortScoutAuthorization";
 import { forgetChatUser } from "@/lib/chatSessionCache";
+import { parseChatLoginPage } from "@/lib/chatLoginPage";
 export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const state = req.nextUrl.searchParams.get("state");
   const code = req.nextUrl.searchParams.get("code");
   const [cookieState, verifier] = (req.cookies.get(CHAT_LOGIN_COOKIE)?.value ?? "").split(".");
   const stage = req.cookies.get(CHAT_LOGIN_STAGE_COOKIE)?.value === "1";
+  // Checked again on the way back: only a known page name is ever put in the address.
+  const page = parseChatLoginPage(req.cookies.get(CHAT_LOGIN_PAGE_COOKIE)?.value);
   const fail = (error: string) => {
     const target = new URL("/chat/login/recovery", req.url);
     target.searchParams.set("reason", chatLoginRecoveryReason(error));
@@ -31,6 +35,7 @@ export async function GET(req: NextRequest) {
     response.headers.set("Referrer-Policy", "no-referrer");
     response.cookies.set(CHAT_LOGIN_COOKIE, "", { ...chatCookieOptions, maxAge: 0 });
     response.cookies.set(CHAT_LOGIN_STAGE_COOKIE, "", { ...chatCookieOptions, maxAge: 0 });
+    response.cookies.set(CHAT_LOGIN_PAGE_COOKIE, "", { ...chatCookieOptions, maxAge: 0 });
     return response;
   };
   if (
@@ -84,11 +89,13 @@ export async function GET(req: NextRequest) {
   target.searchParams.set("room", data.room);
   if (data.popout) target.searchParams.set("popout", "1");
   if (stage) target.searchParams.set("stage", "1");
+  if (page) target.searchParams.set("page", page);
   const response = NextResponse.redirect(target);
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");
   response.cookies.set(CHAT_SESSION_COOKIE, session, { ...chatCookieOptions, maxAge: CHAT_SESSION_MAX_AGE });
   response.cookies.set(CHAT_LOGIN_COOKIE, "", { ...chatCookieOptions, maxAge: 0 });
   response.cookies.set(CHAT_LOGIN_STAGE_COOKIE, "", { ...chatCookieOptions, maxAge: 0 });
+  response.cookies.set(CHAT_LOGIN_PAGE_COOKIE, "", { ...chatCookieOptions, maxAge: 0 });
   return response;
 }

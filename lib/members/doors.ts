@@ -2,6 +2,7 @@ import { bookerTitle } from "@/lib/bookerTitle";
 import { chatName } from "@/lib/chatDisplayName";
 import type { EntitlementKey } from "@/lib/memberAccess";
 import { isReservedChatName, type ChatRoom } from "@/lib/publicChat";
+import { CHAT_LOGIN_PAGES } from "@/lib/chatLoginPage";
 
 /**
  * #545/#549: email-code sign-in doors. Pure config + strict allow-list helpers (no server imports,
@@ -68,6 +69,11 @@ export type JoinDoor = {
   codeEmailHtmlNote?: string;
 };
 
+/** How many digits an emailed sign-in code has. */
+export const CODE_DIGITS = 8;
+/** The length codes had before they grew to eight digits. The page still lets one be sent in, to be told codes are eight digits now. */
+export const OLD_CODE_DIGITS = 6;
+
 export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
   club: {
     key: "club",
@@ -89,7 +95,7 @@ export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
     lead: "Your membership comes with:",
     leadAfter: "Sign in once with the email you bought with.",
     emailHeading: "Your purchase email",
-    emailPrompt: "We\u2019ll email you a six-digit code. No password needed.",
+    emailPrompt: "We\u2019ll email you an eight-digit code. No password needed.",
     codeButton: "Open the club chat",
     nameButton: "Go to the Booker Stock Club room",
     notFoundMessage: "We can't find a Booker Stock Club purchase for that email yet.",
@@ -118,9 +124,9 @@ export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
     wordmark: "ROCKWELL TEAM",
     eyebrow: "ROB BOOKER CHAT",
     heading: "Rockwell Team",
-    lead: "Enter the email you use with the Rockwell Team. We'll email you a six-digit code.",
+    lead: "Enter the email you use with the Rockwell Team. We'll email you an eight-digit code.",
     emailHeading: "Your Rockwell Team email",
-    emailPrompt: "We\u2019ll email you a six-digit code. No password needed.",
+    emailPrompt: "We\u2019ll email you an eight-digit code. No password needed.",
     codeButton: "Open Rockwell Team chat",
     nameButton: "Go to the Rockwell room",
     notFoundMessage:
@@ -152,9 +158,9 @@ export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
     wordmark: "IC SHORT SELLERS",
     eyebrow: "ROB BOOKER CHAT",
     heading: "IC Short Sellers",
-    lead: "Enter the email you use with the Inner Circle. We'll email you a six-digit code.",
+    lead: "Enter the email you use with the Inner Circle. We'll email you an eight-digit code.",
     emailHeading: "Your Inner Circle email",
-    emailPrompt: "We\u2019ll email you a six-digit code. No password needed.",
+    emailPrompt: "We\u2019ll email you an eight-digit code. No password needed.",
     codeButton: "Open IC Short Sellers chat",
     nameButton: "Go to IC Short Sellers",
     notFoundMessage:
@@ -187,9 +193,9 @@ export const JOIN_DOORS: Record<JoinDoorKey, JoinDoor> = {
     wordmark: "ROB BOOKER CHAT",
     eyebrow: "ROB BOOKER \u00b7 WEBINAR",
     heading: "Join the webinar",
-    lead: "Enter your name and email. We'll email you a six-digit code to get in.",
+    lead: "Enter your name and email. We'll email you an eight-digit code to get in.",
     emailHeading: "Your name and email",
-    emailPrompt: "We\u2019ll email you a six-digit code. No password needed.",
+    emailPrompt: "We\u2019ll email you an eight-digit code. No password needed.",
     codeButton: "Join the webinar",
     nameButton: "Enter the webinar room",
     notFoundMessage: "We couldn't start your webinar sign-in. Please try again.",
@@ -237,10 +243,8 @@ export function parseJoinDoor(value: unknown): JoinDoorKey | null {
   return (JOIN_DOOR_KEYS as readonly string[]).includes(value) ? (value as JoinDoorKey) : null;
 }
 
-/** Strict allow-list for the webinar stage flag: only the single literal string "1" counts. */
-export function parseJoinStage(value: unknown): boolean {
-  return value === "1";
-}
+// The ?stage= flag's parser lives with the sign-in page's other query rules (shared, no chat area).
+export { parseJoinStage } from "@/lib/chatLoginPage";
 
 /** Whether a person's active entitlement keys satisfy this door. */
 export function doorHasEntitlement(door: JoinDoorKey, keys: readonly string[]): boolean {
@@ -259,8 +263,14 @@ export function doorLandingPath(door: JoinDoorKey, stage = false): string {
  * Liz, 12-18: where a /join/club email sign-in may return to instead of the club room. Only the
  * Inner Circle upgrade page with its source, matched as whole exact strings, so nothing off-site,
  * absolute or unexpected can ride along (anything else is null: the door's usual landing).
+ * Also a known chat page (/chat?page=free-willy, lib/chatLoginPage.ts), for a signed-out visitor
+ * who opened that page's link: the same whole-string match against a fixed list.
  */
-export const JOIN_NEXT_ALLOWED: readonly string[] = ["/chat/upgrade?src=app", "/chat/upgrade?src=email"];
+export const JOIN_NEXT_ALLOWED: readonly string[] = [
+  "/chat/upgrade?src=app",
+  "/chat/upgrade?src=email",
+  ...CHAT_LOGIN_PAGES.map((page) => `/chat?page=${page}`),
+];
 export function parseJoinNext(value: unknown): string | null {
   return typeof value === "string" && JOIN_NEXT_ALLOWED.includes(value) ? value : null;
 }

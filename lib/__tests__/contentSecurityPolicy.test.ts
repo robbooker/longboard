@@ -7,11 +7,13 @@ import {
   TV_STREAM_SOURCES,
   buildContentSecurityPolicy,
   buildTvContentSecurityPolicy,
+  buildWebinarContentSecurityPolicy,
   cspDirectives,
   cspReportOnlyEnabled,
   cspReportOnlyHeaders,
 } from "../contentSecurityPolicy.mjs";
 import { INERT_DOWNLOAD_CSP } from "../chatAttachmentDownload";
+import { SECOND_PAYCHECK_MEDIA } from "../webinar/secondPaycheckMedia";
 
 const prod = { NODE_ENV: "production", NEXT_PUBLIC_SUPABASE_URL: "https://abcd1234.supabase.co/", VERCEL_ENV: "production" };
 const rule = (env: Record<string, string | undefined>, name: string) => cspDirectives(env).find(([n]) => n === name)?.[1] ?? [];
@@ -19,8 +21,8 @@ const rule = (env: Record<string, string | undefined>, name: string) => cspDirec
 describe("#519 watch-only content security policy", () => {
   it("is only ever the Report-Only header, with both report addresses", () => {
     const [entry, ...rest] = cspReportOnlyHeaders(prod);
-    // The rest are Rob Booker TV's own entries (same header, its policy), checked below.
-    expect(rest.map((r) => r.source)).toEqual(["/tv", "/tv/:path*", entry.source]);
+    // The rest are Rob Booker TV's and the webinar pages' own entries (same header, their policy), checked below.
+    expect(rest.map((r) => r.source)).toEqual(["/tv", "/tv/:path*", entry.source, "/webinar", "/webinar/:path*"]);
     expect(entry.headers.map((h) => h.key)).toEqual(["Content-Security-Policy-Report-Only", "Reporting-Endpoints"]);
     expect(CSP_REPORT_ONLY_HEADER).toBe("Content-Security-Policy-Report-Only");
     expect(entry.headers[1].value).toBe('csp-endpoint="/api/csp-report"');
@@ -129,5 +131,53 @@ describe("#519 watch-only content security policy", () => {
       expect(entry.headers).toEqual([{ key: "Content-Security-Policy-Report-Only", value: tv }]);
     }
     expect(tvHost).toMatchObject({ has: [{ type: "host", value: "tv\\.robbooker\\.com" }] });
+  });
+
+  describe("the webinar pages", () => {
+    const parts = (policy: string) => Object.fromEntries(policy.split("; ").map((p) => [p.split(" ")[0], p.split(" ").slice(1)]));
+    const site = parts(buildContentSecurityPolicy(prod)), webinar = parts(buildWebinarContentSecurityPolicy(prod));
+    /** Whether a policy source list lets this address through (exact host or a *.domain entry). */
+    const allows = (sources: string[], url: string) => {
+      const { protocol, host } = new URL(url);
+      return sources.some((source) => {
+        if (!source.startsWith(`${protocol}//`)) return false;
+        const allowed = source.slice(protocol.length + 2);
+        return allowed.startsWith("*.") ? host.endsWith(allowed.slice(1)) : host === allowed;
+      });
+    };
+
+    it("may play every video the webinar is set up with, which the rest of the site may not", () => {
+      const videos = [SECOND_PAYCHECK_MEDIA.introVideoUrl, SECOND_PAYCHECK_MEDIA.introVideoVerticalUrl, SECOND_PAYCHECK_MEDIA.mainVideoUrl, SECOND_PAYCHECK_MEDIA.mainVideoVerticalUrl].filter((url): url is string => !!url);
+      expect(videos.length).toBe(4);
+      for (const url of videos) {
+        expect(allows(webinar["media-src"], url), url).toBe(true);
+        expect(allows(site["media-src"], url), url).toBe(false);
+      }
+    });
+
+    it("may load the Meta Pixel the webinar pages add, and report with it", () => {
+      const tags = readFileSync(join(__dirname, "../../components/webinar/WebinarTags.tsx"), "utf8");
+      const script = tags.match(/https:\/\/connect\.facebook\.net\/[^'"`]+/)?.[0];
+      expect(script).toBeTruthy();
+      expect(allows(webinar["script-src"], script!)).toBe(true);
+      expect(allows(site["script-src"], script!)).toBe(false);
+      expect(allows(webinar["img-src"], "https://www.facebook.com/tr")).toBe(true);
+      expect(allows(webinar["connect-src"], "https://www.facebook.com/tr")).toBe(true);
+    });
+
+    it("changes nothing else, never allows eval, and is still watch-only", () => {
+      expect(Object.keys(webinar)).toEqual(Object.keys(site));
+      for (const name of Object.keys(site)) {
+        if (["script-src", "img-src", "media-src", "connect-src"].includes(name)) expect(webinar[name].slice(0, site[name].length)).toEqual(site[name]);
+        else expect(webinar[name]).toEqual(site[name]);
+      }
+      expect(buildWebinarContentSecurityPolicy(prod)).not.toContain("unsafe-eval");
+      const entries = cspReportOnlyHeaders(prod);
+      const [page, sub] = entries.slice(-2);
+      expect([page.source, sub.source]).toEqual(["/webinar", "/webinar/:path*"]);
+      for (const entry of [page, sub]) expect(entry.headers).toEqual([{ key: "Content-Security-Policy-Report-Only", value: buildWebinarContentSecurityPolicy(prod) }]);
+      // Every entry, on every page, is the Report-Only header: nothing is ever blocked.
+      for (const entry of entries) for (const header of entry.headers) expect(["Content-Security-Policy-Report-Only", "Reporting-Endpoints"]).toContain(header.key);
+    });
   });
 });

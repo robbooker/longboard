@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import ThisWeekInLongingClient from "./ThisWeekInLongingClient";
+import { requireMarketMemberPage } from "@/lib/marketMemberPage";
 
 export const metadata: Metadata = {
   title: "This Week in Longing | Longboard",
@@ -16,5 +17,6 @@ function first(value: string | string[] | undefined) {
 
 export default async function ThisWeekInLongingPage({ searchParams }: PageProps) {
   const params = await searchParams;
+  await requireMarketMemberPage("/scanner/this-week-in-longing", params);
   return <ThisWeekInLongingClient initialStart={first(params.start)} initialEnd={first(params.end)} />;
 }

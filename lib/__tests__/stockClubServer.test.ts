@@ -348,6 +348,15 @@ describe("what the lookup program also gets", () => {
     expect(got.needs).toEqual([{ ticker: "CNAA", fields: ["country", "cash", "instOwn"] }]);
     expect(got.borrow.map((b) => b.ticker).sort()).toEqual(["CNAA", "USAA"]);
   });
+  it("a candidate's fragile cash figure ($0) is read again after a day; a comfortable one waits a week", async () => {
+    await runStockClubTick(db, NOW);
+    const facts = (ticker: string, cash: Record<string, unknown>) => tables.chat_gainers_facts.push({ ticker, country: "U.S.", country_checked_at: "2026-11-01T14:00:00Z", inst_own_pct: "5.5", inst_own_checked_at: "2026-11-01T14:00:00Z", cash_checked_at: "2026-11-04T14:00:00Z", not_found: false, checked_at: "2026-11-04T14:00:00Z", ...cash });
+    tables.chat_gainers_facts = tables.chat_gainers_facts.filter((row) => row.ticker !== "CNAA" && row.ticker !== "USAA");
+    facts("CNAA", { cash_usd: "0", cash_months_left: "0", cash_flow_positive: false });
+    facts("USAA", { cash_usd: "25000000", cash_months_left: "40", cash_flow_positive: false });
+    const got = await clubLookupNeeds(db, "2026-11-06", new Set(["NEWA"]), new Map(), NOW.getTime());
+    expect(got.needs).toEqual([{ ticker: "CNAA", fields: ["cash"] }]);
+  });
   it("nothing extra without the club tables", async () => {
     const broken = { from: () => { throw new Error("relation does not exist"); } } as unknown as SupabaseClient;
     expect(await clubLookupNeeds(broken, "2026-11-06", new Set(), null)).toEqual({ needs: [], borrow: [] });

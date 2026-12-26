@@ -58,3 +58,8 @@ export function aiInsightsSpans(line: string): AiInsightsSpan[] {
   if (last < line.length) spans.push({ kind: "text", value: line.slice(last) });
   return spans;
 }
+
+/** Where the SS note's link points (the chat site). */
+export function aiInsightsOrigin(env: Record<string, string | undefined> = process.env) {
+  return (env.MEMBERS_CHAT_URL || "https://chat.robbooker.com").replace(/\/+$/, "");
+}

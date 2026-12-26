@@ -1,0 +1,204 @@
+/* Booker Stock Club apps (Free Willy, The $5,000 Project, Big Trades). Uses the chat's own --chat-*
+   theme tokens so light, dark and custom chat palettes all match. */
+
+.page {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  container-type: inline-size;
+  background: var(--chat-bg);
+  color: var(--chat-text);
+  font: 400 15px/1.6 var(--chat-font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
+  padding: 24px clamp(14px, 4cqi, 32px) 48px;
+}
+
+.compact {
+  padding: 14px 14px 28px;
+  font-size: 14px;
+}
+
+:where(.page) *,
+:where(.page) *::before,
+:where(.page) *::after {
+  box-sizing: border-box;
+}
+
+.page :focus-visible {
+  outline: 2px solid var(--chat-palm);
+  outline-offset: 2px;
+}
+
+.inner {
+  width: 100%;
+  max-width: 46rem;
+  margin: 0 auto;
+  display: grid;
+  gap: 26px;
+  min-width: 0;
+}
+
+.header {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--chat-line);
+}
+
+.kicker {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--chat-muted);
+}
+
+.kicker.coming {
+  justify-self: start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--chat-palm-soft);
+  color: var(--chat-palm);
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(24px, 5cqi, 32px);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.lede {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.55;
+  max-width: 60ch;
+}
+
+.compact .lede {
+  font-size: 15px;
+}
+
+.section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.steps li::marker {
+  font-weight: 700;
+  color: var(--chat-palm);
+}
+
+.steps {
+  margin: 0;
+  padding-left: 1.6em;
+  list-style: decimal;
+  display: grid;
+  gap: 6px;
+}
+
+.terms {
+  margin: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.terms > div {
+  display: grid;
+  grid-template-columns: 9.5rem minmax(0, 1fr);
+  gap: 4px 16px;
+}
+
+.terms dt {
+  font-weight: 700;
+}
+
+.terms dd {
+  margin: 0;
+  min-width: 0;
+}
+
+@container (max-width: 520px) {
+  .terms > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.soft {
+  margin: 0;
+  color: var(--chat-muted);
+}
+
+.copyRow,
+.codeHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+
+.codeHead {
+  justify-content: space-between;
+}
+
+.copy {
+  min-height: 40px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--chat-palm);
+  color: var(--chat-bg);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.copy:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.copyStatus {
+  color: var(--chat-muted);
+  font-size: 14px;
+}
+
+.code {
+  margin: 0;
+  max-height: 480px;
+  overflow: auto;
+  padding: 14px 16px;
+  border: 1px solid var(--chat-line);
+  border-radius: 8px;
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  font: 400 12.5px/1.5 var(--chat-font-mono, ui-monospace, "SFMono-Regular", Menlo, monospace);
+  white-space: pre;
+  tab-size: 4;
+}
+
+.when {
+  margin: 0;
+  padding: 14px 16px;
+  border-left: 3px solid var(--chat-palm);
+  border-radius: 0 8px 8px 0;
+  background: var(--chat-panel);
+  font-weight: 600;
+}
+
+.note {
+  margin: 0;
+  color: var(--chat-muted);
+  font-size: 13px;
+}

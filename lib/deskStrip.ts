@@ -8,7 +8,7 @@ import {
   type GainersTableDbRow,
   type GainersTableRow,
 } from "@/lib/chatGainersFacts";
-import type { GainersSnapshot } from "@/lib/chatGainersQuotes";
+import type { GainersSnapshot } from "@/lib/marketQuotes";
 import { CHAT_ROOMS } from "@/lib/publicChat";
 import { deskFromTradeZero } from "@/lib/tradingDesk";
 import type { TradeZeroFeed } from "@/lib/tradeZeroFeed";

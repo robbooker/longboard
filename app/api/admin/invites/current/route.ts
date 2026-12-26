@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireUser } from "@/lib/auth";
+import { profileEmailIsSignInEmail, requireUser } from "@/lib/auth";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,6 +34,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "server_misconfigured" }, { status: 500 });
   }
 
+  // The invite is found by email, so the email must be the one this person signs in with.
+  if (!(await profileEmailIsSignInEmail(auth.user))) return NextResponse.json({ invite: null });
+
   const { data, error } = await adminClient()
     .from("invites")
     .select("id, email, accepted_at, revoked_at, status")
@@ -43,7 +47,7 @@ export async function GET(req: NextRequest) {
     .maybeSingle();
 
   if (error) {
-    return NextResponse.json({ error: "fetch_failed", message: error.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("admin/invites/current", "fetch_failed", error), { status: 500 });
   }
 
   return NextResponse.json({ invite: (data ?? null) as CurrentInvite | null });

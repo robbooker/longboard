@@ -28,6 +28,10 @@ const fakes = vi.hoisted(() => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => fakes.db.client(),
 }));
+// The scanner page route is for signed-in members; these comparisons are a member's reads.
+vi.mock("@/lib/auth", () => ({
+  getCurrentUser: async () => ({ ok: true, user: { id: "acct-member", email: "member@example.test", role: "user" } }),
+}));
 vi.mock("@/lib/notifications/oneSignal", () => ({
   sendOneSignalPush: async (input: unknown) => {
     fakes.pushes.push(input);

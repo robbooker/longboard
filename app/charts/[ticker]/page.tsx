@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import StackChartsWorkspace from "@/components/charts/StackChartsWorkspace";
+import { requireMarketMemberPage } from "@/lib/marketMemberPage";
 import "@/components/charts/stack-charts.css";
 
 type Props = {
@@ -24,5 +25,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function SymbolChartsPage({ params }: Props) {
   const { ticker } = await params;
+  await requireMarketMemberPage(`/charts/${normalizeTicker(ticker)}`);
   return <StackChartsWorkspace initialSymbol={normalizeTicker(ticker)} />;
 }

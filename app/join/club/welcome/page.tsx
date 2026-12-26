@@ -5,7 +5,7 @@ import { bookerTitle } from "@/lib/bookerTitle";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
 import { accessHasEntitlement } from "@/lib/memberAccess";
-import { CLUB_PATH, clubItems, membershipExtras, supabaseWelcomeStore, welcomeTokenState } from "@/lib/members/welcome";
+import { CLUB_PATH, clubItems, membershipExtras, parseWelcomeNext, supabaseWelcomeStore, welcomeTokenState } from "@/lib/members/welcome";
 import { gainersBody, gainersHead } from "@/lib/fonts/gainersFonts";
 export const dynamic = "force-dynamic";
 
@@ -22,10 +22,11 @@ export const metadata: Metadata = {
  * checks the token; the "Open the club chat" button here (a POST) is what uses it, so a mail
  * scanner that opens links can't spend it.
  */
-export default async function ClubWelcomePage({ searchParams }: { searchParams: Promise<{ t?: string | string[] }> }) {
+export default async function ClubWelcomePage({ searchParams }: { searchParams: Promise<{ t?: string | string[]; next?: string | string[] }> }) {
   const params = await searchParams;
   const auth = await requireChatUser();
-  if (auth.ok && accessHasEntitlement(auth.access, "club-room")) redirect(CLUB_PATH);
+  const next = parseWelcomeNext(params.next);
+  if (auth.ok && accessHasEntitlement(auth.access, "club-room")) redirect(next ?? CLUB_PATH);
   const token = typeof params.t === "string" ? params.t : "";
   const db = createChatAdminClient();
   let state: "ready" | "used" | "expired" | "invalid" | "unavailable" = "unavailable";
@@ -51,6 +52,7 @@ export default async function ClubWelcomePage({ searchParams }: { searchParams: 
       items={clubItems()}
       innerCircle={extras.innerCircle}
       upgradeHref={extras.upgradeHref}
+      next={next}
     />
   );
 }

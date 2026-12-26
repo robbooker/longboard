@@ -24,7 +24,7 @@ All three were designed independently from each other but ended up in the same n
 
 - It is **not** a CSS migration plan. The current `app/globals.css` light/dark theme variables stay where they are. This spec sits on top as design DNA, not a replacement.
 - It is **not** a component library. We're not specifying button shapes, form widgets, or a Storybook. Those can come later.
-- It does **not** apply to the trading dashboards (`/alpaca`, `/tradezero`). Those have their own terminal aesthetic for tactical reasons (live-trading surfaces benefit from the green-on-black IBM Plex Mono treatment) and should not be brought into this system. Same applies to `/research/*` and `/surf` — those are tools, not editorial.
+- It does **not** apply to the terminal-style tools (`/research/*` and `/surf`): those are tools, not editorial. (The old trading dashboards at `/alpaca` and `/tradezero` are retired; trading happens in the Trading Desk inside the chat.)
 - It is **not** a brand guidelines document for logos, social media, or print. Just the digital editorial surfaces.
 
 ---
@@ -98,7 +98,7 @@ When semantic color is needed (charts, P&L, the rare red flag):
 
 **Crucial rule about color and direction:** Longboard does not use red/green for change percentages on the editorial surfaces. A `+114.9%` is rendered in **gold** (`--gold`), not green. This is a deliberate departure from terminal convention. Reason: editorial framing — these aren't quotes flickering on a screen, they're picks in a publication. Red/green creates the wrong cognitive frame ("watch the tape!"). Amber/gold creates the right one ("this is a curated story").
 
-The trading dashboards (`/alpaca`, `/tradezero`) DO use red/green for P&L. That's correct for those surfaces and outside the scope of this system.
+The old trading dashboards (`/alpaca`, `/tradezero`, now retired) used red/green for P&L. They were outside the scope of this system.
 
 ### Forbidden combinations
 
@@ -400,7 +400,7 @@ If a future user complaint suggests this is wrong, revisit. For now, locked.
 
 Surfaces that are *deliberately* outside this system, with reasons:
 
-- **`/alpaca` and `/tradezero`** — terminal aesthetic, green-on-black, IBM Plex Mono. Tactical, not editorial. Out of scope.
+- **`/alpaca` and `/tradezero`**: retired. Both addresses now send a signed-in visitor to the chat.
 - **`/research/*` and `/surf`** — terminal aesthetic, same family as the dashboards. Out of scope.
 - **The `/` bubbles landing page** — this is currently a separate aesthetic (illustrated, conversational, different typographic mood) chosen specifically because the homepage funnels cold traffic and has different conversion goals than a member-facing editorial surface. It's the "outside voice" of the site. The Boardroom area, member-facing pages, and pricing/about pages should use *this* design system. The landing page does not. (If at some future point we redesign `/` to match the editorial system, that's a separate project — until then, it's an intentional outlier.)
 - **The `/thanks` page** — currently a separate aesthetic matching the bubbles landing. Same reasoning. May or may not migrate.

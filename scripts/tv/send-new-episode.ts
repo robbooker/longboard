@@ -22,7 +22,7 @@ import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@supabase/supabase-js";
-import { resendMailer } from "@/lib/members/welcome";
+import { resendMailer } from "@/lib/mail/mailer";
 import { tvEpisodeBySlug } from "@/lib/tv/episodes";
 import { buildTvNewEpisodeEmail, sendTvNewEpisode, supabaseTvEpisodeSendStore, tvStuckSendsResetSql, TV_STUCK_SEND_MS, type TvEpisodeSendStore } from "@/lib/tv/newEpisodeEmail";
 import { tvMailSite, tvUnsubscribeSecret, tvUnsubscribeToken } from "@/lib/tv/subscribe";

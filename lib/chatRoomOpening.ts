@@ -11,16 +11,38 @@ export type RoomOpening = {
 export type ThreadOpening = { messageId: string | null; readThrough: number; latestThrough: number };
 export type RoomOpeningResult<T> = { ok: true; body: T } | { ok: false; status: 404 | 503; error: string };
 
+type RoomReadMarker = { data: { through_seq: number } | null; error: unknown };
+/**
+ * How far this account has read the room. Async so the read starts at once (Supabase builders are
+ * lazy until awaited): it needs only the account, so a caller that still has the member to look
+ * up can start it meanwhile and hand it to `readRoomOpening`.
+ */
+export async function readRoomReadMarker(
+  db: SupabaseClient,
+  accountId: string,
+  room: ChatRoom,
+): Promise<RoomReadMarker> {
+  return await db
+    .from("chat_room_reads")
+    .select("through_seq")
+    .eq("account_id", accountId)
+    .eq("room_slug", room)
+    .maybeSingle();
+}
+
 /**
  * Where a member should land in a room (or one thread): the oldest incoming unread,
  * mapped to its visible root. Callers must already have authorized the room and
- * resolved the member from the authenticated account.
+ * resolved the member from the authenticated account. `marker`: the read marker, when the caller
+ * already started reading it (`readRoomReadMarker` for the same account and room).
  */
 export async function readRoomOpening(
   db: SupabaseClient,
   accountId: string,
   memberId: string,
   room: ChatRoom,
+  thread?: undefined,
+  marker?: PromiseLike<RoomReadMarker>,
 ): Promise<RoomOpeningResult<RoomOpening>>;
 export async function readRoomOpening(
   db: SupabaseClient,
@@ -28,6 +50,7 @@ export async function readRoomOpening(
   memberId: string,
   room: ChatRoom,
   thread: string,
+  marker?: PromiseLike<RoomReadMarker>,
 ): Promise<RoomOpeningResult<ThreadOpening>>;
 export async function readRoomOpening(
   db: SupabaseClient,
@@ -35,13 +58,9 @@ export async function readRoomOpening(
   memberId: string,
   room: ChatRoom,
   thread?: string,
+  marker?: PromiseLike<RoomReadMarker>,
 ): Promise<RoomOpeningResult<RoomOpening | ThreadOpening>> {
-  const read = await db
-    .from("chat_room_reads")
-    .select("through_seq")
-    .eq("account_id", accountId)
-    .eq("room_slug", room)
-    .maybeSingle();
+  const read = await (marker ?? readRoomReadMarker(db, accountId, room));
   if (read.error) throw read.error;
   const eligible = () =>
     db
@@ -87,9 +106,32 @@ export async function readRoomOpening(
   // A removed ancestor can leave a hidden branch. Search a bounded candidate
   // page and cache ancestry; never silently open latest when valid unread may remain.
   type Ancestor = { id: string; reply_to_id: string | null };
+  const candidates: Array<Ancestor & { unread_seq: number | null }> = oldest.data ?? [];
+  // `parents`: the parents the search has used, each counted once toward the 20 it may use.
+  // `fetched`: the parents read so far (null: removed, or not in this room).
   const parents = new Map<string, Ancestor | null>();
+  const fetched = new Map<string, Ancestor | null>();
   let lookups = 0;
-  for (const candidate of oldest.data ?? []) {
+  // One read for the parent needed now together with the direct parents of the candidates after
+  // it, never more than the search may still use. A branch whose parent is gone then costs no
+  // further read; only a parent's own parent (a deeper level) needs another.
+  const fetchParents = async (needed: string, after: number) => {
+    const ids = [needed];
+    for (let i = after; i < candidates.length && ids.length < 21 - lookups; i++) {
+      const id = candidates[i].reply_to_id;
+      if (id && !fetched.has(id) && !ids.includes(id)) ids.push(id);
+    }
+    const found: { data: Ancestor[] | null; error: unknown } = await db
+      .from("longboard_chat_messages")
+      .select("id,reply_to_id")
+      .eq("room_slug", room)
+      .eq("removed", false)
+      .in("id", ids);
+    if (found.error) throw found.error;
+    for (const id of ids) fetched.set(id, null);
+    for (const row of found.data ?? []) if (fetched.has(row.id)) fetched.set(row.id, row);
+  };
+  for (const [index, candidate] of candidates.entries()) {
     let message: Ancestor | null = candidate;
     const seen = new Set<string>();
     while (message?.reply_to_id) {
@@ -101,15 +143,8 @@ export async function readRoomOpening(
       const parentId: string = message.reply_to_id;
       if (!parents.has(parentId)) {
         if (++lookups > 20) return { ok: false, status: 503, error: "opening_unavailable" };
-        const parent: { data: Ancestor | null; error: unknown } = await db
-          .from("longboard_chat_messages")
-          .select("id,reply_to_id")
-          .eq("room_slug", room)
-          .eq("removed", false)
-          .eq("id", parentId)
-          .maybeSingle();
-        if (parent.error) throw parent.error;
-        parents.set(parentId, parent.data);
+        if (!fetched.has(parentId)) await fetchParents(parentId, index + 1);
+        parents.set(parentId, fetched.get(parentId) ?? null);
       }
       message = parents.get(parentId) ?? null;
     }

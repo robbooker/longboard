@@ -190,6 +190,10 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const noSideScroll = (p) => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 const DESK = '[data-trading-desk][data-desk-state="ready"]';
 const ROW = 'a[data-chat-app="trading-desk"]';
+// #663: this page has no open-start switch, so Apps starts folded (it opens by itself only while one of its
+// apps is the page on screen). Open it the way a member does, so its rows can be read.
+const APPS_FOLD = '[data-sidebar-fold="apps"]';
+const openApps = (p) => p.evaluate((sel) => document.querySelector(`${sel}[aria-expanded="false"]`)?.click(), APPS_FOLD);
 const THEME_KEY = 'longboard-public-chat-theme-v1';
 const openDesk = async (p, theme) => {
   await p.evaluate((k, t) => localStorage.setItem(k, t), THEME_KEY, theme);
@@ -206,8 +210,11 @@ try {
   await p.goto(base + '/chat'); await p.evaluate((k) => localStorage.setItem(k, 'dark'), THEME_KEY);
 
   // 1. Rob: Trading Desk sits in the Apps section and opens the desk.
-  await p.goto(base + '/chat'); await p.waitForSelector(ROW);
-  assert.deepEqual(await p.$$eval('a[data-chat-app]', (a) => a.map((e) => e.dataset.chatApp)), ['reader', 'trading-desk', 'balloons', 'superstar', 'crossword'], 'Apps: the Reader, then the Trading Desk (#528: then Gainer Balloons; the Crossword last)');
+  await p.goto(base + '/chat'); await p.waitForSelector(APPS_FOLD);
+  assert.equal(await p.$eval(APPS_FOLD, (e) => e.getAttribute('aria-expanded')), 'false', 'Apps starts folded');
+  assert.equal(await p.$(ROW), null, 'no app rows while Apps is folded');
+  await openApps(p); await p.waitForSelector(ROW);
+  assert.deepEqual(await p.$$eval('a[data-chat-app]', (a) => a.map((e) => e.dataset.chatApp)), ['reader', 'trading-desk', 'tasks', 'balloons', 'superstar', 'free-willy', 'project-5k', 'big-trades'], 'Apps: the Reader, then the Trading Desk (then Tasks, the owner\'s alone; #528: then Gainer Balloons; the Crossword is inside Games, a link row of its own kind)');
   assert.match(await p.$eval(ROW, (a) => a.textContent), /Trading Desk/);
   if (shots) {
     await p.setViewport({ width: 1440, height: 1000 });
@@ -336,7 +343,7 @@ try {
   // 6. On a Quad pane.
   const pane = (i) => `section[aria-label^="Pane ${i}:"]`;
   await p.goto(base + '/chat/quad'); await p.waitForSelector(`${pane(2)} select`);
-  assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:trading-desk', 'app:balloons', 'app:superstar', 'app:crossword', 'app:calendar'], 'Trading Desk is a pane choice for Rob');
+  assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:trading-desk', 'app:tasks', 'app:balloons', 'app:superstar', 'app:crossword', 'app:calendar', 'app:free-willy', 'app:project-5k', 'app:big-trades'], 'Trading Desk is a pane choice for Rob');
   await p.select(`${pane(2)} select`, 'app:trading-desk');
   await p.waitForSelector(`${pane(2)} ${DESK}`);
   const inPane = await p.$eval(pane(2), (s) => { const a = s.getBoundingClientRect(), b = s.querySelector('[data-trading-desk]').getBoundingClientRect(); return b.left >= a.left - 1 && b.right <= a.right + 1; });
@@ -370,7 +377,7 @@ try {
     const apps = await appsNow();
     assert.ok(!apps.includes('trading-desk'), `${who}: the server gives no Trading Desk`);
     const reads = deskReads.length;
-    await p.goto(`${base}/chat?page=trading-desk`); await p.waitForSelector('nav'); await pause(600);
+    await p.goto(`${base}/chat?page=trading-desk`); await p.waitForSelector('nav'); await pause(600); await openApps(p); await pause(200); // Apps open, so a missing row means no row
     assert.equal(await p.$(ROW), null, `${who}: no Trading Desk row`);
     assert.equal(await p.$('[data-trading-desk]'), null, `${who}: nothing opens at its address`);
     assert.equal(deskReads.length, reads, `${who}: the page doesn't even ask for it`);
@@ -380,7 +387,7 @@ try {
   }
   globalThis.__deskTest.auth = MEMBER;
   await p.goto(base + '/chat/quad'); await p.waitForSelector(`${pane(2)} select`);
-  assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:balloons', 'app:superstar', 'app:crossword', 'app:calendar'], 'a member has no Trading Desk pane');
+  assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:balloons', 'app:superstar', 'app:crossword', 'app:calendar', 'app:free-willy', 'app:project-5k', 'app:big-trades'], 'a member has no Trading Desk pane');
 
   // 8. Rob 12-15: TRADING_DESK_AUDIENCE=members opens the desk to members, each on their own
   // TradeZero account. Rob 12-21: only Longboard, SS Mastermind, BSC Inner Circle and IC Short Sellers. The relay settings are made up (nothing is ever sent to them here: with no
@@ -390,9 +397,9 @@ try {
   process.env.TRADEZERO_RELAY_SHARED_KEY = 'synthetic-relay-key-never-a-production-secret';
   try {
     globalThis.__deskTest.auth = MEMBER;
-    assert.deepEqual(await appsNow(), ['reader', 'trading-desk', 'balloons', 'superstar', 'crossword', 'calendar'], 'members audience: the server offers a member the Trading Desk');
-    await p.goto(base + '/chat'); await p.waitForSelector(ROW);
-    assert.deepEqual(await p.$$eval('a[data-chat-app]', (a) => a.map((e) => e.dataset.chatApp)), ['reader', 'trading-desk', 'balloons', 'superstar', 'crossword'], 'members audience: Trading Desk sits under Apps for a member');
+    assert.deepEqual(await appsNow(), ['reader', 'trading-desk', 'balloons', 'superstar', 'crossword', 'calendar', 'free-willy', 'project-5k', 'big-trades'], 'members audience: the server offers a member the Trading Desk');
+    await p.goto(base + '/chat'); await p.waitForSelector(APPS_FOLD); await openApps(p); await p.waitForSelector(ROW);
+    assert.deepEqual(await p.$$eval('a[data-chat-app]', (a) => a.map((e) => e.dataset.chatApp)), ['reader', 'trading-desk', 'balloons', 'superstar', 'free-willy', 'project-5k', 'big-trades'], 'members audience: Trading Desk sits under Apps for a member');
     assert.ok(await p.$eval(ROW, (a) => { const h = document.querySelector('[data-sidebar-group="apps"]'); return !!(h.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING); }), 'the row is in the Apps section');
     await p.click(ROW); await p.waitForSelector(DESK);
     assert.match(p.url(), /[?&]page=trading-desk/);
@@ -446,7 +453,7 @@ try {
     // Its deep link opens it, and it is a Quad pane choice.
     await p.goto(`${base}/chat?page=trading-desk`); await p.waitForSelector(DESK); await p.waitForSelector('[data-desk-tz-connect]');
     await p.goto(base + '/chat/quad'); await p.waitForSelector(`${pane(2)} select`);
-    assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:trading-desk', 'app:balloons', 'app:superstar', 'app:crossword', 'app:calendar'], 'members audience: Trading Desk is a pane choice for a member');
+    assert.deepEqual(await p.$$eval(`${pane(2)} select optgroup[label="Apps"] option`, (o) => o.map((e) => e.value)), ['app:reader', 'app:trading-desk', 'app:balloons', 'app:superstar', 'app:crossword', 'app:calendar', 'app:free-willy', 'app:project-5k', 'app:big-trades'], 'members audience: Trading Desk is a pane choice for a member');
     // The pane's desk is the same empty desk with the Connect card.
     await p.select(`${pane(2)} select`, 'app:trading-desk');
     await p.waitForSelector(`${pane(2)} [data-desk-empty] [data-desk-tz-connect]`);
@@ -471,7 +478,7 @@ try {
     globalThis.__deskTest.connection = { userId: CLUB_ONLY.user.id, env: 'paper', sealed: 'synthetic-sealed-blob', accessExpiresAt: null, accountId: 'TEST-ACCT-2', status: 'connected', generation: 'gen-test-2', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
     assert.ok(!(await appsNow()).includes('trading-desk'), 'members audience: the server gives a $1 club member no Trading Desk');
     const clubReads = deskReads.length;
-    await p.goto(`${base}/chat?page=trading-desk`); await p.waitForSelector('nav'); await pause(600);
+    await p.goto(`${base}/chat?page=trading-desk`); await p.waitForSelector('nav'); await pause(600); await openApps(p); await pause(200); // Apps open, so a missing row means no row
     assert.equal(await p.$(ROW), null, 'members audience: a $1 club member has no Trading Desk row');
     assert.equal(await p.$('[data-trading-desk]'), null, 'members audience: nothing opens at its address for a $1 club member');
     assert.equal(deskReads.length, clubReads, "members audience: a $1 club member's page doesn't even ask for it");
@@ -488,7 +495,7 @@ try {
     // A bot is refused whatever the setting.
     globalThis.__deskTest.auth = BOT;
     assert.ok(!(await appsNow()).includes('trading-desk'), 'members audience: a bot still gets no Trading Desk');
-    await p.goto(`${base}/chat?page=trading-desk`); await p.waitForSelector('nav'); await pause(600);
+    await p.goto(`${base}/chat?page=trading-desk`); await p.waitForSelector('nav'); await pause(600); await openApps(p); await pause(200); // Apps open, so a missing row means no row
     assert.equal(await p.$(ROW), null, 'members audience: a bot has no Trading Desk row');
     assert.equal(await p.$('[data-trading-desk]'), null);
     assert.equal((await fetch(`${base}/api/chat/trading-desk`)).status, 404, 'members audience: the route still refuses a bot');

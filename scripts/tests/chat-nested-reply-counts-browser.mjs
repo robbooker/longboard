@@ -9,7 +9,11 @@ const {people}=await control('identity'),[alice]=people;
 await sql("update profiles set role='admin' where id=$1",[alice.id]);
 const post=async(body,parent=null)=>{const [row]=await sql("insert into longboard_chat_messages(guest_id,member_id,author_label,body,room_slug,reply_to_id) values($1,$1,'Alice',$2,'main',$3) returning *",[alice.member.id,body,parent],'longboard_chat_messages');return row;};
 const root=await post('Nested counts root');
-const children=(await sql("insert into longboard_chat_messages(guest_id,member_id,author_label,body,room_slug,reply_to_id,created_at) select $1,$1,'Alice','Nested count row '||n,'main',$2,now()-interval '1 minute'+n*interval '1 millisecond' from generate_series(1,100) n returning *",[alice.member.id,root.id])).sort((a,b)=>a.id.localeCompare(b.id));
+const children=(await sql("insert into longboard_chat_messages(guest_id,member_id,author_label,body,room_slug,reply_to_id,created_at) select $1,$1,'Alice','Nested count row '||n,'main',$2,now()-interval '1 minute'+n*interval '1 millisecond' from generate_series(1,100) n returning *",[alice.member.id,root.id])).sort((a,b)=>Number(a.body.split(' ').pop())-Number(b.body.split(' ').pop()));
+// In the order they were written (row 1 the oldest), so children[78] is always row 79. They were sorted
+// by id, which is random: the thread shows the newest 100 of the 105 replies, and one run in twenty the
+// reply this test pins and deletes (children[79]) was one of the five oldest, which are not on screen.
+assert.deepEqual(children.map(c=>c.body),Array.from({length:100},(_,i)=>'Nested count row '+(i+1)));
 const special=[78,79,80,99],grand=[];for(const index of special)grand.push(await post('Nested grandchild '+index,children[index].id));
 const great=await post('Nested great grandchild',grand[0].id);
 // Seed history predates the unchanged production anti-spam send window.

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { fetchGainers } from "@/lib/polygon";
+import { briefsForAnalysis } from "@/lib/research-format";
 import type { GainersData } from "@/types/polygon";
 import type { ResearchBrief, AnalysisResult, StockAnalysis } from "@/types/research";
 import RankedResearchBlock from "@/components/RankedResearchBlock";
@@ -791,6 +792,9 @@ export default function ResearchPanel() {
     setRefreshingTicker(null);
   }
 
+  // Only the most recent briefs go to the analysis; older ones stay on the page.
+  const analysisBriefs = briefsForAnalysis(briefs);
+
   async function handleAnalyze() {
     if (briefs.length === 0) return;
     setAnalyzing(true);
@@ -800,7 +804,7 @@ export default function ResearchPanel() {
       const res = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ briefs }),
+        body: JSON.stringify({ briefs: analysisBriefs.send }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({ error: "Analysis failed" }));
@@ -876,11 +880,13 @@ export default function ResearchPanel() {
                 <Spinner /> ANALYZING...
               </span>
             ) : (
-              `ANALYZE ${briefs.length} STOCK${briefs.length > 1 ? "S" : ""}`
+              `ANALYZE ${analysisBriefs.send.length} STOCK${analysisBriefs.send.length > 1 ? "S" : ""}`
             )}
           </button>
           <span className="text-terminal-dim text-xs font-mono">
             Claude picks the best trade
+            {analysisBriefs.leftOut > 0 &&
+              `. Only your ${analysisBriefs.send.length} most recent stocks are analyzed; ${analysisBriefs.leftOut} older ${analysisBriefs.leftOut === 1 ? "one is" : "ones are"} left out.`}
           </span>
         </div>
       )}

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { gainersAuthorized } from "@/lib/chatGainers";
+import { feedAuthorized } from "@/lib/feedAuth";
 import { DESK_FEED_MAX_BYTES, DESK_FEED_TOKEN_ENV, parseTradingDeskSnapshot } from "@/lib/tradingDeskFeed";
 import { saveDeskSnapshot } from "@/lib/tradingDeskStore";
 
@@ -19,7 +19,7 @@ const json = (body: unknown, status = 200) =>
 export async function POST(request: NextRequest) {
   const secret = process.env[DESK_FEED_TOKEN_ENV];
   if (!secret || secret.length < 32) return json({ error: "feed_not_configured" }, 503);
-  if (!gainersAuthorized(request.headers.get("authorization"), secret))
+  if (!feedAuthorized(request.headers.get("authorization"), secret))
     return json({ error: "unauthorized" }, 401);
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? ""))
     return json({ error: "invalid_content_type" }, 415);

@@ -103,6 +103,20 @@ describe("chat theme route (#407)", () => {
     expect(await (await get()).json()).toEqual({ theme: "paper-terminal", palette: null });
   });
 
+  it("saves Paper Mono, with no colour combination on it", async () => {
+    const { db, upsert } = fakeDb();
+    admin.mockReturnValue(db);
+    const response = await post({ theme: "paper-mono", palette: "paper" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ theme: "paper-mono", palette: null });
+    expect(upsert).toHaveBeenCalledWith(
+      { account_id: "acct-1", theme: "paper-mono", palette: null },
+      { onConflict: "account_id" },
+    );
+    admin.mockReturnValue(fakeDb({ theme: "paper-mono", palette: null }).db);
+    expect(await (await get()).json()).toEqual({ theme: "paper-mono", palette: null });
+  });
+
   it("rejects anything that isn't one of the chat themes", async () => {
     const { db, upsert } = fakeDb();
     admin.mockReturnValue(db);

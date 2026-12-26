@@ -13,14 +13,17 @@ const mocks = vi.hoisted(() => ({
   removeViewer: vi.fn(),
   roomMetadata: vi.fn(),
   setRoomMetadata: vi.fn(),
+  recordHost: vi.fn(),
+  publishNow: vi.fn(),
 }));
 
 vi.mock("@/lib/chatAuth", () => ({ requireChatUser: mocks.auth }));
 vi.mock("@/lib/chatAdmin", () => ({ createChatAdminClient: mocks.createAdminClient }));
-vi.mock("@/lib/chatRealtimePublish", () => ({ publishRoomEventAfterResponse: mocks.publish }));
+vi.mock("@/lib/chatRealtimePublish", () => ({ publishRoomEventAfterResponse: mocks.publish, publishRoomEvent: mocks.publishNow }));
 vi.mock("@/lib/chatStageNotifyServer", () => ({
   syncStageNoticeNow: mocks.syncNoticeNow,
   latestStageBroadcast: mocks.latestBroadcast,
+  recordStageBroadcastHost: mocks.recordHost,
 }));
 vi.mock("@/lib/chatStageAttendeesServer", () => ({
   syncLiveBroadcastAttendees: mocks.syncAttendees,
@@ -101,6 +104,8 @@ beforeEach(() => {
   mocks.syncNoticeNow.mockResolvedValue("announced");
   mocks.latestBroadcast.mockResolvedValue({ id: "notice-1", endedAt: null });
   mocks.syncAttendees.mockResolvedValue(undefined);
+  mocks.recordHost.mockResolvedValue(false);
+  mocks.publishNow.mockResolvedValue(undefined);
   mocks.participants.mockResolvedValue([]);
   mocks.removeViewer.mockResolvedValue(true);
   mocks.roomMetadata.mockResolvedValue(null);
@@ -205,6 +210,45 @@ describe("POST /api/chat/studio/live", () => {
     expect(mocks.syncAttendees).not.toHaveBeenCalled();
   });
 
+  it("the private Mgmt chat room: the owner needs the mgmt-team grant, the switch still decides, and only that room is told", async () => {
+    const ownerId = "55555555-5555-4555-8555-555555555555";
+    vi.stubEnv(CHAT_OWNER_ENV, ownerId);
+    const withGrant = { ...robAuth(ownerId), access: { ...adminAccess, member: ["mgmt-team"] } };
+    const quiet = () => {
+      expect(mocks.getParticipant).not.toHaveBeenCalled();
+      expect(mocks.publish).not.toHaveBeenCalled();
+      expect(mocks.syncNoticeNow).not.toHaveBeenCalled();
+      expect(mocks.syncAttendees).not.toHaveBeenCalled();
+    };
+
+    // Without the grant the owner is refused like anyone else, even with the switch on everywhere.
+    vi.stubEnv(STUDIO_MEMBER_ROOMS_ENV, "all");
+    mocks.auth.mockResolvedValue(robAuth(ownerId));
+    const refused = await POST(postLive({ room: "mgmt", expect: "live" }));
+    expect(refused.status).toBe(404);
+    expect(await refused.json()).toEqual({ error: "not_found" });
+    quiet();
+
+    // With the grant and the switch not listing the room: inert, nothing read, nobody told.
+    vi.stubEnv(STUDIO_MEMBER_ROOMS_ENV, "club, shortscout");
+    mocks.auth.mockResolvedValue(withGrant);
+    const off = await POST(postLive({ room: "mgmt", expect: "live" }));
+    expect(off.status).toBe(200);
+    expect(await off.json()).toEqual({ enabled: false });
+    quiet();
+
+    // With the switch listing the room: the same path as any webinar, and only the room itself is told.
+    vi.stubEnv(STUDIO_MEMBER_ROOMS_ENV, "club, mgmt");
+    mocks.getParticipant.mockResolvedValue({ identity: STUDIO_HOST_IDENTITY, attributes: { live: "1", startedAt: String(Date.now()) } });
+    const on = await POST(postLive({ room: "mgmt", expect: "live" }));
+    expect(on.status).toBe(200);
+    expect(await on.json()).toEqual({ enabled: true, live: true });
+    await settled();
+    expect(mocks.getParticipant).toHaveBeenCalledWith("studio-mgmt", STUDIO_HOST_IDENTITY);
+    expect(mocks.publish.mock.calls).toEqual([["mgmt", { kind: "changed", topics: ["stage"] }]]);
+    expect(mocks.syncNoticeNow.mock.calls.map((call) => call[0])).toEqual(["mgmt"]);
+  });
+
   it("reads LiveKit truth (ignoring body), publishes once per state change, chains notice + attendee sync, and sweeps watchers on end", async () => {
     const ownerId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     vi.stubEnv(CHAT_OWNER_ENV, ownerId);
@@ -261,6 +305,45 @@ describe("POST /api/chat/studio/live", () => {
     expect(mocks.removeViewer).not.toHaveBeenCalledWith("studio-club", STUDIO_HOST_IDENTITY, expect.anything());
     // Item 5: confirmed Studio end clears studio-<slug> on-screen metadata when present.
     expect(mocks.setRoomMetadata).toHaveBeenCalledWith("studio-club", "");
+  });
+
+  it("Go Live host: records the signed-in Studio host while live (never a body value), tells the bells once, and never for the webhook or a stopped Studio", async () => {
+    const ownerId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    vi.stubEnv(CHAT_OWNER_ENV, ownerId);
+    vi.stubEnv(STUDIO_MEMBER_ROOMS_ENV, "club");
+    mocks.auth.mockResolvedValue(robAuth(ownerId));
+    mocks.getParticipant.mockResolvedValue({ identity: STUDIO_HOST_IDENTITY, attributes: { live: "1", startedAt: "1765465200000" } });
+
+    // The webhook announced the broadcast first: this call fills the host in and the bells read again.
+    mocks.syncNoticeNow.mockResolvedValue("already");
+    mocks.recordHost.mockResolvedValueOnce(true);
+    await POST(postLive({ room: "club", expect: "live", host: MEMBER, host_user_id: MEMBER, actor: MEMBER }));
+    await settled();
+    expect(mocks.syncNoticeNow.mock.calls[0][2]).toBe(ownerId);
+    expect(mocks.syncNoticeNow.mock.calls[0][3]).toEqual({ tellRoom: false, host: ownerId });
+    expect(mocks.recordHost.mock.calls).toEqual([[{}, "notice-1", ownerId]]);
+    expect(mocks.publishNow.mock.calls).toEqual([["club", { kind: "changed", topics: [] }]]);
+
+    // A heartbeat: the host is already on record (nothing recorded), so nobody is told again.
+    await POST(postLive({ room: "club" }));
+    await settled();
+    expect(mocks.recordHost).toHaveBeenCalledTimes(2);
+    expect(mocks.publishNow).toHaveBeenCalledTimes(1);
+
+    // LiveKit's webhook has no account: no host is passed and none is recorded.
+    mocks.recordHost.mockClear();
+    await studioMayHaveChanged("club", { expect: "live" });
+    await settled();
+    expect(mocks.syncNoticeNow.mock.calls.at(-1)?.[3]).toEqual({ tellRoom: false, host: null });
+    expect(mocks.recordHost).not.toHaveBeenCalled();
+
+    // The owner's Studio page is open but not live (say StreamYard is sending): they are not the host.
+    mocks.getParticipant.mockResolvedValue({ identity: STUDIO_HOST_IDENTITY, attributes: { live: "0", startedAt: "" } });
+    mocks.syncNoticeNow.mockResolvedValue("already");
+    await POST(postLive({ room: "club" }));
+    await settled();
+    expect(mocks.syncNoticeNow.mock.calls.at(-1)?.[3]).toEqual({ tellRoom: false, host: null });
+    expect(mocks.recordHost).not.toHaveBeenCalled();
   });
 
   it("readStudioLiveStrict throws on non-404 errors and studioMayHaveChanged / removeStudioWatchers do nothing on LiveKit error", async () => {

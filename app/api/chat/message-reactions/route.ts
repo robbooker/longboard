@@ -1,6 +1,7 @@
 import { isChatReaction } from "@/lib/chatMessageReactions";
 import { NextRequest, NextResponse } from "next/server";
 import { publishRoomEventAfterResponse } from "@/lib/chatRealtimePublish";
+import { publishDmChangeAfterResponse } from "@/lib/chatRealtimeDmPublish";
 import { requireChatUser } from "@/lib/chatAuth";
 import { createChatAdminClient, requestOriginAllowed } from "@/lib/chatAdmin";
 import { canAccessChatRoom } from "@/lib/chatAccess";
@@ -111,5 +112,7 @@ export async function POST(req: NextRequest) {
   }
   if (p.action === "set" && room)
     publishRoomEventAfterResponse(room, { kind: "changed", topics: ["reactions"], messageId: ids[0] });
-  return json({ messages: data });
+  // Live DMs: a reaction in a DM tells both members' windows to re-read (no emoji, no message id).
+  const dmSignal = p.action === "set" && conversation ? publishDmChangeAfterResponse(db, auth.user.id, conversation, "reaction") : null;
+  return json({ messages: data, ...(dmSignal ? { dmSignal } : {}) });
 }

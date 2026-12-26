@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { newChatLoginSecret, chatSecretHash, chatLoginChallenge } from "@/lib/chatLoginProof";
-import { CHAT_LOGIN_COOKIE, CHAT_LOGIN_STAGE_COOKIE, chatCookieOptions, SHORTSCOUT_SITE } from "@/lib/chatLoginConfig";
+import { CHAT_LOGIN_COOKIE, CHAT_LOGIN_PAGE_COOKIE, CHAT_LOGIN_STAGE_COOKIE, chatCookieOptions, SHORTSCOUT_SITE } from "@/lib/chatLoginConfig";
 import { chatLoginStageFlag } from "@/lib/chatLoginStage";
+import { chatLoginPageParam } from "@/lib/chatLoginPage";
 import { parseChatRoom } from "@/lib/publicChat";
 export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
@@ -15,6 +16,7 @@ export async function GET(req: NextRequest) {
   const state = newChatLoginSecret();
   const verifier = newChatLoginSecret();
   const stage = chatLoginStageFlag(req.nextUrl.searchParams);
+  const page = chatLoginPageParam(req.nextUrl.searchParams);
   const { error } = await admin.from("chat_login_requests").insert({
     state_hash: chatSecretHash(state),
     challenge: chatLoginChallenge(verifier),
@@ -36,5 +38,7 @@ export async function GET(req: NextRequest) {
   response.cookies.set(CHAT_LOGIN_COOKIE, `${state}.${verifier}`, { ...chatCookieOptions, maxAge: 300 });
   if (stage) response.cookies.set(CHAT_LOGIN_STAGE_COOKIE, "1", { ...chatCookieOptions, maxAge: 300 });
   else response.cookies.set(CHAT_LOGIN_STAGE_COOKIE, "", { ...chatCookieOptions, maxAge: 0 });
+  if (page) response.cookies.set(CHAT_LOGIN_PAGE_COOKIE, page, { ...chatCookieOptions, maxAge: 300 });
+  else response.cookies.set(CHAT_LOGIN_PAGE_COOKIE, "", { ...chatCookieOptions, maxAge: 0 });
   return response;
 }

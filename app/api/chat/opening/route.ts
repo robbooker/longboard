@@ -4,7 +4,8 @@ import { createChatAdminClient } from "@/lib/chatAdmin";
 import { canAccessChatRoom, canUseDirectMessages } from "@/lib/chatAccess";
 import { CHAT_UUID, findChatMember } from "@/lib/chatMembers";
 import { parseChatRoom } from "@/lib/publicChat";
-import { readRoomOpening } from "@/lib/chatRoomOpening";
+import { readRoomOpening, readRoomReadMarker } from "@/lib/chatRoomOpening";
+import { openingWithPage, roomSwitchOneRequest } from "@/lib/chatRoomSwitch";
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -27,6 +28,11 @@ export async function GET(req: NextRequest) {
   const db = createChatAdminClient();
   if (!db) return json({ error: "unavailable" }, 503);
   try {
+    // The room's read marker needs only the account, so it is read while the member is looked up
+    // (with the one-request switch off it is read after, as it was).
+    const marker = conversation || !roomSwitchOneRequest() ? undefined : readRoomReadMarker(db, auth.user.id, room!);
+    // Nobody waits for it when there is no member (or the lookup fails); its failure is then not an error here.
+    marker?.catch(() => undefined);
     const member = await findChatMember(db, auth.user.id);
     if (!member) return json({ error: "member_required" }, 403);
     if (conversation) {
@@ -62,10 +68,16 @@ export async function GET(req: NextRequest) {
       if (result.error) throw result.error;
       return json({ messageId: result.data?.[0]?.id ?? null });
     }
-    const opening = thread
-      ? await readRoomOpening(db, auth.user.id, member.id, room!, thread)
-      : await readRoomOpening(db, auth.user.id, member.id, room!);
-    return opening.ok ? json(opening.body) : json({ error: opening.error }, opening.status);
+    if (thread) {
+      const opening = await readRoomOpening(db, auth.user.id, member.id, room!, thread, marker);
+      return opening.ok ? json(opening.body) : json({ error: opening.error }, opening.status);
+    }
+    const opening = await readRoomOpening(db, auth.user.id, member.id, room!, undefined, marker);
+    if (!opening.ok) return json({ error: opening.error }, opening.status);
+    // A room switch: the page of messages around the landing spot rides along (lib/chatRoomSwitch.ts).
+    if (req.nextUrl.searchParams.get("page") === "1" && roomSwitchOneRequest())
+      return json(await openingWithPage(opening.body, room!, req.nextUrl.searchParams, auth));
+    return json(opening.body);
   } catch {
     return json({ error: "opening_unavailable" }, 503);
   }

@@ -5,6 +5,7 @@
 // sizing), and market-order placement. Extend as later phases need.
 
 import { getAlpacaCredsForStrategy, type AlpacaCreds } from "@/lib/brokerKeys";
+import { alpacaRequestUrl } from "@/lib/brokerUrl";
 
 export type StrategyAlpacaError =
   | { ok: false; kind: "creds_missing"; missing: string[] }
@@ -43,7 +44,8 @@ async function alpacaFetch(
   path: string,
   init?: RequestInit,
 ): Promise<Response> {
-  return fetch(`${creds.baseUrl}${path}`, {
+  // The saved address is checked on every call (lib/brokerUrl.ts) and redirects are refused.
+  return fetch(alpacaRequestUrl(creds.baseUrl, path), {
     ...init,
     headers: {
       "APCA-API-KEY-ID": creds.apiKey,
@@ -52,6 +54,7 @@ async function alpacaFetch(
       ...(init?.headers ?? {}),
     },
     cache: "no-store",
+    redirect: "error",
     signal: init?.signal ?? AbortSignal.timeout(15000),
   });
 }

@@ -1,7 +1,6 @@
-import { randomUUID } from "node:crypto";
 import { createHttpClient, type TokenDetails } from "@ably/pubsub-server";
 import { NextRequest, NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { requireMarketMember } from "@/lib/marketMember";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,20 +21,13 @@ function sanitizeViewerId(input: string | null): string | null {
   return VIEWER_ID_PATTERN.test(trimmed) ? trimmed.toLowerCase() : null;
 }
 
-async function resolveChartClientId(
-  request: NextRequest,
-  viewerId: string | null,
-): Promise<string> {
-  try {
-    const auth = await getCurrentUser(request);
-    if (auth.ok) return `chart-user-${auth.user.id}`;
-  } catch {
-    // /lab/chart is reachable without a Supabase session; fall back to the per-browser viewer id.
-  }
-  return `chart-anon-${viewerId ?? randomUUID()}`;
-}
-
 export async function GET(request: NextRequest) {
+  // Members only: the live chart stream is never handed to a signed-out caller.
+  const auth = await requireMarketMember(request);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status, headers: { "cache-control": "private, no-store" } });
+  }
+
   const ticker = sanitizeTicker(request.nextUrl.searchParams.get("symbol"));
   const resolution = request.nextUrl.searchParams.get("res") ?? "1m";
   const rawViewerId = request.nextUrl.searchParams.get("viewerId");
@@ -71,7 +63,7 @@ export async function GET(request: NextRequest) {
   }
 
   const channel = `private:chart:${ticker}:1m`;
-  const clientId = await resolveChartClientId(request, viewerId);
+  const clientId = `chart-user-${auth.id}`;
   let tokenDetails: TokenDetails;
   try {
     const http = createHttpClient({ key: apiKey });

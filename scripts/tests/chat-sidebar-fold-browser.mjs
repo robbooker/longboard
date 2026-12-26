@@ -7,6 +7,8 @@
 //    once the room is read, and an @ mark for an unread mention inside;
 //  - folding the groups above the DMs moves the Direct messages heading up;
 //  - folds survive a reload and are per person (Bob's list on the same machine stays open).
+// #663: groups now start folded for members; this test runs with the earlier start (every group open, the
+// runner's NEXT_PUBLIC_CHAT_SIDEBAR_START=open) and checks folding itself. chat-sidebar-arrange covers the new start.
 // FOLD_SHOTS=<dir> saves screenshots.
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
@@ -125,8 +127,8 @@ try{
  const other=await browser.createBrowserContext(),bobPage=await other.newPage();bobPage.on('pageerror',e=>errors.push(e.message));await bobPage.setViewport(desktop);
  await signIn(bobPage,base,bob.email,{next:'/chat?room=main',composer:'textarea[aria-label="Message LB"]'});await bobPage.waitForSelector(fold('lb'),{visible:true});
  assert.equal(await expanded(bobPage,'lb'),'true');await other.close();
- const stored=await page.evaluate(id=>localStorage.getItem('longboard-chat-sidebar-folds:v1:'+id),alice.member.id);
- assert(stored&&JSON.parse(stored).includes('lb'),'kept on this device under Alice: '+stored);
+ const stored=await page.evaluate(id=>localStorage.getItem('longboard-chat-sidebar-folds:v2:'+id),alice.member.id);
+ assert(stored&&JSON.parse(stored).closed.includes('lb'),'kept on this device under Alice: '+stored);
 
  // 7. A phone: the same controls on the phone's list, folded state shared, saved across a reload.
  for(const group of aboveDms)await setFold(page,group,false);

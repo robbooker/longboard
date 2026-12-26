@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { samePin, type ChatPin as Pin, type PinTarget } from "@/lib/chatFavorite";
+import { pinSiteHref, samePin, type ChatPin as Pin, type PinTarget } from "@/lib/chatFavorite";
 import { useSharedChatActivity } from "./ChatActivityContext";
 import { roomBadgeCounts } from "@/lib/chatRoomNotify";
 import styles from "./ChatPins.module.css";
@@ -15,8 +15,8 @@ const cachedPins = new Map<string, Pin[]>();
 const keyFor = (pin: PinTarget) =>
   pin.kind === "room" ? `room:${pin.room}` : pin.kind === "page" ? `page:${pin.page}` : `dm:${pin.conversationId}`;
 
-type Props = { memberId: string; target?: PinTarget; label?: string; onNavigate?: (pin: Pin) => void };
-export default function ChatPins({ memberId, target, label, onNavigate }: Props) {
+type Props = { memberId: string; target?: PinTarget; label?: string; onNavigate?: (pin: Pin) => void; onShown?: (shown: boolean) => void };
+export default function ChatPins({ memberId, target, label, onNavigate, onShown }: Props) {
   const activity = useSharedChatActivity(),
     badgeId = useId();
   const [pins, setPins] = useState<Pin[]>(() => cachedPins.get(memberId) ?? []),
@@ -132,6 +132,11 @@ export default function ChatPins({ memberId, target, label, onNavigate }: Props)
       if (version === generation.current) setBusy(false);
     }
   }
+  // #663: the Arrange panel lists Pinned only while the section draws something.
+  const sectionShown = !target && (!!error || pins.length > 0);
+  useEffect(() => {
+    if (!target) onShown?.(sectionShown);
+  }, [onShown, sectionShown, target]);
   // An empty Pinned section is noise in the sidebar; it appears with the first pin. Nothing shows
   // while they load: a "Loading pins" block that vanished moved every row under a reader's finger,
   // and each room a phone keeps has its own list, so a tap could open the room next to the one meant.
@@ -183,8 +188,16 @@ export default function ChatPins({ memberId, target, label, onNavigate }: Props)
           {(folded ? [] : pins).map((pin) => {
             const unread = unreadFor(pin);
             const description = `${badgeId}-${keyFor(pin)}`;
+            // A pinned app that is a site of its own is the same new-tab link as its Apps row.
+            const site = pinSiteHref(pin);
             return (
               <div className={styles.row} key={keyFor(pin)}>
+                {site ? (
+                  <a className={styles.open} href={site} target="_blank" rel="noopener" aria-label={`Open pinned ${pin.label}`}>
+                    <ChatIcon name="pin" size={14} />
+                    <span className={styles.label}>{pin.label}</span>
+                  </a>
+                ) : (
                 <button
                   className={styles.open}
                   type="button"
@@ -206,6 +219,7 @@ export default function ChatPins({ memberId, target, label, onNavigate }: Props)
                     </>
                   )}
                 </button>
+                )}
                 <button
                   className={styles.remove}
                   type="button"

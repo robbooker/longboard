@@ -3,6 +3,9 @@
 //
 //   await signIn(page, base, 'alice@example.test');                  // any room's composer
 //   await signIn(page, base, email, { composer: 'textarea[aria-label="Message LB"]' });
+//   await signIn(page, base, email, { open: false, landed: '[data-club-app="free-willy"] h1' });
+//     // the page is already on the sign-in form (reached by the app's own links); signing in
+//     // should land on something other than a room, so wait for that instead of a composer
 //
 // - Waits for the login form's React submit handler before typing: a submit before hydration
 //   posts the form natively and the page just reloads.
@@ -18,12 +21,13 @@ const hydrated = (selector, prop) => {
   return !!target && Object.keys(target).some(k => k.startsWith('__reactProps$') && typeof target[k]?.[prop] === 'function');
 };
 
-export async function signIn(page, base, email, { composer = 'textarea[aria-label^="Message "]', password = 'demo-only', next = '/chat', timeout = 90000 } = {}) {
+export async function signIn(page, base, email, { composer = 'textarea[aria-label^="Message "]', password = 'demo-only', next = '/chat', timeout = 90000, open = true, landed = null } = {}) {
   const failed = [];
   const onFailed = request => failed.push(`${request.method()} ${request.url().slice(0, 160)} ${request.failure()?.errorText ?? ''}`);
   page.on('requestfailed', onFailed);
   try {
-    await page.goto(`${base}/login?next=${encodeURIComponent(next)}`);
+    const arrived = landed ?? composer;
+    if (open) await page.goto(`${base}/login?next=${encodeURIComponent(next)}`);
     await page.waitForFunction(hydrated, { timeout }, '#li-email', 'onSubmit');
     // The form fills in the last remembered email; replace whatever is there.
     for (const [field, value] of [['#li-email', email], ['#li-password', password]]) {
@@ -37,12 +41,12 @@ export async function signIn(page, base, email, { composer = 'textarea[aria-labe
         if ([...document.querySelectorAll(selector)].some(e => e.checkVisibility())) return 'chat';
         const form = document.querySelector('#li-email')?.form;
         return form && /Failed to fetch|NetworkError|Load failed/i.test(document.querySelector('.login-page')?.textContent ?? '') && !form.querySelector('button[type="submit"]')?.disabled ? 'network' : false;
-      }, { timeout }, composer).then(h => h.jsonValue());
+      }, { timeout }, arrived).then(h => h.jsonValue());
       if (outcome === 'chat') break;
       if (attempt >= 1) throw Error(`sign-in failed twice at the network level: ${failed.slice(-5).join(' | ')}`);
       console.log(`[signIn] ${email}: the sign-in request failed at the network level; submitting again. Failed requests: ${failed.slice(-5).join(' | ') || '(none seen)'}`);
     }
-    await page.waitForFunction(hydrated, { timeout }, composer, 'onChange');
+    if (!landed) await page.waitForFunction(hydrated, { timeout }, composer, 'onChange');
   } finally {
     page.off('requestfailed', onFailed);
   }

@@ -1,4 +1,5 @@
 "use client";
+import { noteChatDmSignalExpected } from "@/lib/chatRealtimeDm";
 import ComposerLinkPreview from "./ComposerLinkPreview";
 import { useRef, useState, type ReactNode } from "react";
 import { useMessageActionMenu } from "./hooks/useMessageActionMenu";
@@ -58,6 +59,7 @@ export default function DirectMessageActions({
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not update this message. Please try again.");
+      noteChatDmSignalExpected(result);
       onChanged(result.message);
       dialog.current?.close();
     } catch (e) {

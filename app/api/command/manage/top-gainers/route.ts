@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "@/lib/auth";
 
 const POLYGON_BASE = "https://api.polygon.io";
 
@@ -18,7 +19,10 @@ function filterTicker(ticker?: string) {
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireUser(req);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
   const apiKey = process.env.POLYGON_API_KEY;
   if (!apiKey) return NextResponse.json({ error: "Polygon API key not configured" }, { status: 500 });
 

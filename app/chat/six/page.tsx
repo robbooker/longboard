@@ -1,8 +1,10 @@
+import { chatAccessNotice } from "@/lib/chatAccessNotice";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { chatLookFromCookies } from "@/lib/chatTheme";
 import { requireChatUser } from "@/lib/chatAuth";
 import { isChatAdmin } from "@/lib/chatRole";
+import { helperAllowedFor, helperAudience } from "@/lib/chatHelperAudience";
 import { allowedChatRooms, canCreateChatPolls, canUploadChatAttachments, canUseChatAi, canUseDirectMessages } from "@/lib/chatAccess";
 import { loadChatBootstrap } from "@/lib/chatBootstrap";
 import SixChat from "@/components/chat/SixChat";
@@ -16,9 +18,12 @@ export default async function SixPage() {
   const auth = await requireChatUser();
   if (!auth.ok) {
     if (auth.status === 401) redirect("/chat/login");
+    // "We could not check" (503) is our trouble, never the member's account: lib/chatAccessNotice.ts.
+    const notice = chatAccessNotice(auth.status);
     return (
       <main>
-        <h1>Chat access unavailable</h1>
+        <h1>{notice.title}</h1>
+        <p>{notice.body}</p>
       </main>
     );
   }
@@ -39,6 +44,7 @@ export default async function SixPage() {
   if (!bootstrap.member) redirect("/chat");
   // #652: start the realtime token request while the page loads (see app/chat/page.tsx).
   const realtimeExpect = chatRealtimeExpectation(auth, bootstrap.member.id);
+  const admin = isChatAdmin(auth);
   return (
     <>
       {realtimeExpect && <script dangerouslySetInnerHTML={{ __html: chatRealtimeEarlyScript(realtimeExpect) }} />}
@@ -53,7 +59,15 @@ export default async function SixPage() {
         canUseAi={canUseChatAi(auth.access)}
         canCreatePolls={canCreateChatPolls(auth.access)}
         serverSession={auth.serverSession}
-        isAdmin={isChatAdmin(auth)}
+        isAdmin={admin}
+        // Booker Bot: the same people who have it in the single chat (app/chat/page.tsx).
+        helperOn={helperAllowedFor(helperAudience(), {
+          isAdmin: admin,
+          canUseAi: canUseChatAi(auth.access),
+          apiToken: auth.apiToken,
+          agent: auth.agent,
+          botRooms: auth.access.botRooms,
+        })}
         // #505: live video is set up (LiveKit): a live room's card gets the Watch live button.
         stageVideo={!!stageVideoConfig()}
         room={room}

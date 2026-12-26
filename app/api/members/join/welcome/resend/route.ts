@@ -7,8 +7,9 @@ import {
   resendMailer,
   supabaseWelcomeStore,
   validWelcomeToken,
+  parseWelcomeNext,
   welcomeEmail,
-  welcomeLink,
+  welcomeLinkTo,
   welcomeTokenHash,
   welcomeVersionFor,
   welcomePs,
@@ -20,7 +21,8 @@ const json = (body: unknown, status = 200) => NextResponse.json(body, { status, 
 /**
  * #390: "Email me a new link" on an expired or used welcome link. The old link (whatever its state)
  * says who it was for; the new one goes only to that person's purchase email, at most
- * NEW_LINKS_PER_HOUR an hour. The answer never shows the email.
+ * NEW_LINKS_PER_HOUR an hour. The answer never shows the email. An allow-listed `next` (a member
+ * update's page, parseWelcomeNext) rides on the new link; anything else is ignored.
  */
 export async function POST(request: NextRequest) {
   if (!requestOriginAllowed(request)) return json({ error: "origin_not_allowed" }, 403);
@@ -42,7 +44,7 @@ export async function POST(request: NextRequest) {
     const ps = await welcomePs(store, person.email, version);
     // The P.S. only with its opt-out link (welcomeEmail leaves it out without one).
     const promoUnsubscribe = ps ? promoUnsubscribeLinks(person.id) : null;
-    const sent = await resendMailer({ to: person.email, ...welcomeEmail("club", welcomeLink(token), person.name, version, { ps, promoUnsubscribe }) });
+    const sent = await resendMailer({ to: person.email, ...welcomeEmail("club", welcomeLinkTo(token, parseWelcomeNext(payload.next) ?? ""), person.name, version, { ps, promoUnsubscribe }) });
     if (!sent.ok) return json({ error: "email_unavailable" }, 503);
     return json({ sent: true });
   } catch {

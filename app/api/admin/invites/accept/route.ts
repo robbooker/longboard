@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireUser } from "@/lib/auth";
+import { profileEmailIsSignInEmail, requireUser } from "@/lib/auth";
+import { plainErrorBody } from "@/lib/plainError";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,6 +18,9 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
   const auth = await requireUser(req);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
+  // The invite is found by email, so the email must be the one this person signs in with.
+  if (!(await profileEmailIsSignInEmail(auth.user))) return NextResponse.json({ accepted: false });
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -38,7 +42,7 @@ export async function POST(req: NextRequest) {
     .maybeSingle();
 
   if (error) {
-    return NextResponse.json({ error: "update_failed", message: error.message }, { status: 500 });
+    return NextResponse.json(plainErrorBody("admin/invites/accept", "update_failed", error), { status: 500 });
   }
 
   if (!data) {
