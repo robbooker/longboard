@@ -24,6 +24,14 @@ const parseView = (value: unknown): View | null => (value === "six" ? value : nu
  * is checked like any other, and the ones the member can't use are dropped from it. The same card
  * may be in more than one spot.
  *
+ * Two devices: every answer carries `version` (when the row was last saved; null: no row yet). A
+ * POST may send it back as `base`, meaning "save only if the row is still the one I read". If the
+ * member's other device has saved since, nothing is written and the answer is 409 with the row as
+ * it is now ({ error: "layout_changed", layout, version, widths }), so the page can do its change
+ * again on top of the newer cards instead of wiping them out. The check and the write are one
+ * statement, so two saves at the same moment cannot both win. A POST without `base` (a page from
+ * before this) saves as it always did.
+ *
  * #470: the row also keeps Six's card widths (`widths`, or null for even). GET returns them as
  * `widths`; a POST that includes `widths` saves them (null resets to even), and one without leaves
  * them as they are. #474: widths are six shares, two rows of three, so each card has its own width;
@@ -35,7 +43,7 @@ async function handle(req: NextRequest, write: boolean) {
   if (write && !requestOriginAllowed(req)) return json({ error: "origin_not_allowed" }, 403);
   const auth = await requireChatUser(req);
   if (!auth.ok) return json({ error: auth.error }, auth.status);
-  let view: View | null, submitted: unknown, widths: number[] | null | undefined;
+  let view: View | null, submitted: unknown, widths: number[] | null | undefined, base: string | null | undefined;
   if (write) {
     const payload = await req.json().catch(() => null);
     view = parseView(payload?.view);
@@ -45,6 +53,10 @@ async function handle(req: NextRequest, write: boolean) {
       if (!isSixWidthsShape(payload.widths)) return json({ error: "invalid_widths" }, 400);
       widths = parseSixWidths(payload.widths);
     }
+    if (payload && typeof payload === "object" && "base" in payload) {
+      if (payload.base !== null && (typeof payload.base !== "string" || !payload.base || payload.base.length > 64 || Number.isNaN(Date.parse(payload.base)))) return json({ error: "invalid_base" }, 400);
+      base = payload.base;
+    }
   } else view = parseView(req.nextUrl.searchParams.get("view"));
   if (!view) return json({ error: "invalid_view" }, 400);
   const loaded = await loadCardOptions(auth);
@@ -53,19 +65,6 @@ async function handle(req: NextRequest, write: boolean) {
   const db = createChatAdminClient();
   if (!db) return json({ error: "layout_unavailable" }, 503);
   try {
-    if (write) {
-      const layout = validateCardLayout(submitted, options, VIEWS[view]);
-      const row = { account_id: auth.user.id, view, slots: layout, updated_at: new Date().toISOString() };
-      if (widths !== undefined) {
-        const wide = await db.from("chat_card_layouts").upsert({ ...row, widths });
-        if (!wide.error) return json({ layout, saved: true, widths, widthsSaved: true });
-      }
-      const { error } = await db.from("chat_card_layouts").upsert(row);
-      if (error) return json({ error: "layout_unavailable" }, 503);
-      return json(
-        widths === undefined ? { layout, saved: true } : { layout, saved: true, widthsSaved: false },
-      );
-    }
     const read = (columns: string) =>
       db
         .from("chat_card_layouts")
@@ -73,15 +72,48 @@ async function handle(req: NextRequest, write: boolean) {
         .eq("account_id", auth.user.id)
         .eq("view", view)
         .maybeSingle();
-    const wide = await read("slots,widths");
-    const { data, error } = wide.error ? await read("slots") : wide;
-    if (error) return json({ error: "layout_unavailable" }, 503);
-    const saved = data as { slots: unknown; widths?: unknown } | null;
-    return json({
-      layout: saved ? validateCardLayout(saved.slots, options, VIEWS[view]) : null,
-      saved: !!saved,
-      ...(wide.error ? {} : { widths: saved ? parseSixWidths(saved.widths) : null }),
-    });
+    /** The row as it is now, checked against what the member can reach; with widths where the column exists. */
+    const current = async () => {
+      const wide = await read("slots,widths,updated_at");
+      const { data, error } = wide.error ? await read("slots,updated_at") : wide;
+      if (error) return null;
+      const saved = data as { slots: unknown; widths?: unknown; updated_at?: string } | null;
+      return {
+        layout: saved ? validateCardLayout(saved.slots, options, VIEWS[view]) : null,
+        saved: !!saved,
+        version: saved?.updated_at ?? null,
+        ...(wide.error ? {} : { widths: saved ? parseSixWidths(saved.widths) : null }),
+      };
+    };
+    if (write) {
+      const layout = validateCardLayout(submitted, options, VIEWS[view]);
+      const row = { account_id: auth.user.id, view, slots: layout, updated_at: new Date().toISOString() };
+      /**
+       * Saves the row. With `base`, only over the row that was read: a new row when there was none
+       * (the table's key refuses a second), else an update of the row last saved at `base`.
+       * "changed": the row is not the one that was read, and nothing was written.
+       */
+      const put = async (values: Record<string, unknown>): Promise<"saved" | "changed" | "failed"> => {
+        if (base === undefined) return (await db.from("chat_card_layouts").upsert(values)).error ? "failed" : "saved";
+        if (base === null) {
+          const { error } = await db.from("chat_card_layouts").insert(values);
+          return !error ? "saved" : error.code === "23505" ? "changed" : "failed";
+        }
+        const { data, error } = await db.from("chat_card_layouts").update(values).eq("account_id", auth.user.id).eq("view", view).eq("updated_at", base).select("updated_at");
+        return error ? "failed" : data?.length ? "saved" : "changed";
+      };
+      let outcome = widths === undefined ? "failed" : await put({ ...row, widths });
+      const widthsSaved = outcome === "saved";
+      if (outcome === "failed") outcome = await put(row);
+      if (outcome === "changed") {
+        const now = await current();
+        return now ? json({ error: "layout_changed", ...now }, 409) : json({ error: "layout_unavailable" }, 503);
+      }
+      if (outcome === "failed") return json({ error: "layout_unavailable" }, 503);
+      return json({ layout, saved: true, version: row.updated_at, ...(widths === undefined ? {} : widthsSaved ? { widths, widthsSaved: true } : { widthsSaved: false }) });
+    }
+    const now = await current();
+    return now ? json(now) : json({ error: "layout_unavailable" }, 503);
   } catch {
     return json({ error: "layout_unavailable" }, 503);
   }

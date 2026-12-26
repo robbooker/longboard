@@ -2,6 +2,9 @@ import { describe, it, expect } from "vitest";
 import {
   STACK_CAP,
   STACK_FULL_NOTE,
+  applyStackEdit,
+  keepStackPositions,
+  stacksStructure,
   emptyStack,
   isStackShape,
   onNewCardPage,
@@ -13,6 +16,7 @@ import {
   stackOf,
   stackPageLabel,
   stackPages,
+  stackPlace,
   stackRemove,
   stackReplace,
   stackStep,
@@ -85,6 +89,25 @@ describe("card stacks", () => {
     expect(stackReplace(stack(["a"], 1), "b", key)).toEqual({ stack: { cards: ["a", "b"], at: 1 }, result: "added" });
   });
 
+  it("always finds room for a card that has to go somewhere, and says truthfully what it did", () => {
+    expect(stackPlace(stack(["a", "b"], 0), "b", key)).toEqual({ stack: { cards: ["a", "b"], at: 1 }, result: "shown" });
+    expect(stackPlace(stack(["a", "b"], 0), "c", key)).toEqual({ stack: { cards: ["a", "b", "c"], at: 2 }, result: "added" });
+    expect(stackPlace(emptyStack<string>(), "c", key)).toEqual({ stack: { cards: ["c"], at: 0 }, result: "added" });
+    // Full: in place of the card showing.
+    const full = stack(letters(8), 3);
+    const swapped = stackPlace(full, "z", key);
+    expect(swapped.result).toBe("replaced");
+    expect(swapped.stack).toEqual({ cards: ["a", "b", "c", "z", "e", "f", "g", "h"], at: 3 });
+    // Full and on its "full" page, where no card is showing: in place of the last card, which then
+    // shows. The card is really there afterwards (this once answered "done" having placed nothing).
+    const onPage = stackPlace(stackGo(full, 8), "z", key);
+    expect(onPage.result).toBe("replaced");
+    expect(onPage.stack).toEqual({ cards: ["a", "b", "c", "d", "e", "f", "g", "z"], at: 7 });
+    expect(visibleCard(onPage.stack)).toBe("z");
+    // Full, but the card is in it: shown, nothing replaced.
+    expect(stackPlace(stackGo(full, 8), "b", key)).toEqual({ stack: { cards: letters(8), at: 1 }, result: "shown" });
+  });
+
   it("removes a card: the next one slides in, the last one falls back, and an emptied stack shows its picker", () => {
     expect(stackRemove(stack(["a", "b", "c"], 1))).toEqual({ cards: ["a", "c"], at: 1 });
     expect(stackRemove(stack(["a", "b", "c"], 2))).toEqual({ cards: ["a", "b"], at: 1 });
@@ -134,6 +157,74 @@ describe("card stacks", () => {
     expect(stackIndexOf(stack(["a", "b"]), "z", key)).toBe(-1);
     expect(isStackShape({ cards: [], at: 0 })).toBe(true);
     for (const bad of [null, undefined, "room:main", 4, [], ["room:main"], {}, { cards: "a" }]) expect(isStackShape(bad)).toBe(false);
+  });
+
+  describe("an edit done again on a newer copy of the stack (the member's other device saved meanwhile)", () => {
+    it("on the stack the member was looking at, does exactly what the plain operations do", () => {
+      const s = stack(["a", "b", "c"], 1);
+      expect(applyStackEdit(s, { kind: "add", card: "x" }, "b", key)).toEqual(stackAdd(s, "x", key));
+      expect(applyStackEdit(s, { kind: "replace", card: "x" }, "b", key)).toEqual(stackReplace(s, "x", key));
+      expect(applyStackEdit(s, { kind: "place", card: "x" }, "b", key)).toEqual(stackPlace(s, "x", key));
+      expect(applyStackEdit(s, { kind: "remove" }, "b", key)).toEqual({ stack: stackRemove(s), result: "removed" });
+      const page = stack(["a", "b"], 2);
+      expect(applyStackEdit(page, { kind: "add", card: "x" }, null, key)).toEqual(stackAdd(page, "x", key));
+      expect(applyStackEdit(page, { kind: "replace", card: "x" }, null, key)).toEqual(stackReplace(page, "x", key));
+      expect(applyStackEdit(page, { kind: "remove" }, null, key)).toEqual({ stack: page, result: "none" });
+    });
+
+    it("adds to the newer stack, keeping the cards the other device added", () => {
+      // Here the member saw [a, b] and added x; the other device had already added y and z.
+      const newer = stack(["a", "b", "y", "z"], 0);
+      expect(applyStackEdit(newer, { kind: "add", card: "x" }, "b", key)).toEqual({ stack: { cards: ["a", "b", "y", "z", "x"], at: 4 }, result: "added" });
+      // The other device added the same card: it is shown, not added twice.
+      expect(applyStackEdit(stack(["a", "b", "x"], 0), { kind: "add", card: "x" }, "b", key)).toEqual({ stack: { cards: ["a", "b", "x"], at: 2 }, result: "shown" });
+      // The other device filled the stack: nothing is pushed out.
+      const full = stack(letters(8), 0);
+      expect(applyStackEdit(full, { kind: "add", card: "x" }, "b", key)).toMatchObject({ result: "full", stack: { cards: letters(8) } });
+    });
+
+    it("replaces and removes the card the member meant, wherever it is now", () => {
+      // They were looking at b (then second of two); the other device put y in front.
+      const newer = stack(["y", "a", "b"], 0);
+      expect(applyStackEdit(newer, { kind: "replace", card: "x" }, "b", key)).toEqual({ stack: { cards: ["y", "a", "x"], at: 2 }, result: "replaced" });
+      expect(applyStackEdit(newer, { kind: "remove" }, "b", key)).toEqual({ stack: { cards: ["y", "a"], at: 0 }, result: "removed" });
+      // Removing a card further along than the one showing leaves the one showing in view.
+      expect(applyStackEdit(stack(["y", "a", "b"], 2), { kind: "remove" }, "y", key)).toEqual({ stack: { cards: ["a", "b"], at: 1 }, result: "removed" });
+    });
+
+    it("never takes out or overwrites some other card when the one meant has already gone", () => {
+      const newer = stack(["a", "y"], 1);
+      expect(applyStackEdit(newer, { kind: "remove" }, "b", key)).toEqual({ stack: newer, result: "none" });
+      // Replacing a card that is gone adds the new one; y, which the other device chose, stays.
+      expect(applyStackEdit(newer, { kind: "replace", card: "x" }, "b", key)).toEqual({ stack: { cards: ["a", "y", "x"], at: 2 }, result: "added" });
+      expect(applyStackEdit(stack(letters(8), 0), { kind: "replace", card: "x" }, "gone", key).result).toBe("full");
+      // "place" never refuses: in a full newer stack it takes the place of the card that was showing here.
+      expect(applyStackEdit(stack(letters(8), 0), { kind: "place", card: "x" }, "c", key)).toEqual({ stack: { cards: ["a", "b", "x", "d", "e", "f", "g", "h"], at: 2 }, result: "replaced" });
+    });
+  });
+
+  it("keeps this device's place in each stack when a newer copy of the stacks arrives", () => {
+    const fresh = [stack(["a", "b", "c"], 0), stack(["d", "e"], 1), stack(["f"], 0), emptyStack<string>()];
+    const mine = [stack(["a", "c"], 1), stack(["e", "gone"], 1), stack(["f", "g"], 2), stack(["h"], 0)];
+    expect(keepStackPositions(fresh, mine, key)).toEqual([
+      { cards: ["a", "b", "c"], at: 2 }, // still on c, which moved along
+      fresh[1], // the card shown here has gone: the newer copy's place stands
+      fresh[2], // this device was on the new card page: the newer copy's place stands
+      fresh[3],
+    ]);
+    // Nothing to move: the same objects come back.
+    const same = keepStackPositions(fresh, fresh, key);
+    same.forEach((each, i) => expect(each).toBe(fresh[i]));
+    // Fewer stacks here than there (never expected, but harmless).
+    expect(keepStackPositions(fresh, [], key)).toEqual(fresh);
+  });
+
+  it("tells a change of cards from a mere flip through them", () => {
+    const before = [stack(["a", "b"], 0), emptyStack<string>()];
+    expect(stacksStructure([stack(["a", "b"], 1), stack([], 0)], key)).toBe(stacksStructure(before, key));
+    expect(stacksStructure([stack(["a", "b"], 2), emptyStack<string>()], key)).toBe(stacksStructure(before, key));
+    expect(stacksStructure([stack(["b", "a"], 0), emptyStack<string>()], key)).not.toBe(stacksStructure(before, key));
+    expect(stacksStructure([stack(["a"], 0), stack(["b"], 0)], key)).not.toBe(stacksStructure(before, key));
   });
 
   it("names each page for screen readers", () => {

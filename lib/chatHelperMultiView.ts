@@ -30,8 +30,13 @@ export type HelperPane = {
    * back in its stack (not the one on screen).
    */
   stacked?: readonly ChatRoom[];
-  /** Card stacks: its stack holds as many cards as it may, so a new room takes the place of the one showing. */
+  /** Card stacks: its stack holds as many cards as it may, so a new room takes the place of one of them. */
   full?: boolean;
+  /**
+   * Card stacks, a full stack only: the card a new room would take the place of. That is the one
+   * showing, or, while the stack's "full" page is showing (no card, so `label` is null), its last card.
+   */
+  replaces?: string | null;
 };
 
 /** What the view tells the helper about itself, read fresh each time the view draws. */
@@ -97,10 +102,12 @@ function roomTarget(host: MultiViewHelperHost, room: ChatRoom): { index: number;
   const has = (index: number) => !!host.panes[index]?.stacked?.includes(room);
   const stacked = has(host.active) ? host.active : host.panes.findIndex((_, index) => has(index));
   if (stacked >= 0) return { index: stacked, how: "stacked", before: null };
-  const empty = host.panes.findIndex((pane) => pane.label === null);
+  // A full stack showing its "full" page has no card on screen, but it is not an empty one.
+  const empty = host.panes.findIndex((pane) => pane.label === null && !pane.full);
   if (empty >= 0) return { index: empty, how: "empty", before: null };
-  const before = host.panes[host.active]?.label ?? null;
-  return { index: host.active, how: host.panes[host.active]?.full ? "replace" : "add", before };
+  const pane = host.panes[host.active];
+  if (pane?.full) return { index: host.active, how: "replace", before: pane.replaces ?? pane.label ?? null };
+  return { index: host.active, how: "add", before: pane?.label ?? null };
 }
 
 export function multiViewHelperContext(host: MultiViewHelperHost, browser: MultiViewHelperBrowser): HelperActionContext {

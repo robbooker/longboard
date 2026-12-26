@@ -7,7 +7,7 @@ import PublicChat, { type PublicChatProps } from "./PublicChat";
 import { ChatUpdatesProvider, useChatUpdates, useChatIdentity } from "./ChatUpdates";
 import { ChatActivityProvider } from "./ChatActivityContext";
 import { DMS_QUAD_KEY, quadChoices, quadLayoutStorageKey, quadStacksFromSaved, quadStacksStorageKey, quadStacksToSaved, validateQuadStacks, type QuadChoice, type QuadStack } from "@/lib/chatQuad";
-import { STACK_FULL_NOTE, emptyStack, onNewCardPage, stackAdd, stackGo, stackIsFull, stackRemove, stackReplace, visibleCard } from "@/lib/chatCardStacks";
+import { STACK_FULL_NOTE, emptyStack, onNewCardPage, stackAdd, stackGo, stackIsFull, stackRemove, stackPlace, stackReplace, visibleCard } from "@/lib/chatCardStacks";
 import CardStackFrame from "./cards/CardStackFrame";
 import stackStyles from "./cards/CardStackFrame.module.css";
 import { type DirectConversation } from "@/lib/chatDirectMessages";
@@ -292,7 +292,16 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
     if (!guard()) return false;
     setNotice("");
     const stack = stacksNow.current[index];
-    setStack(index, key ? stackReplace(stack, key, sameKey).stack : stackRemove(stack));
+    if (!key) setStack(index, stackRemove(stack));
+    else {
+      const { stack: next, result } = stackReplace(stack, key, sameKey);
+      // Nothing was placed (a full stack on its "full" page): say so, and do not claim otherwise.
+      if (result === "full") {
+        setNotice(STACK_FULL_NOTE);
+        return false;
+      }
+      setStack(index, next);
+    }
     return true;
   }
   /** Adds a card to the pane's stack and shows it (one already there is just shown). */
@@ -311,10 +320,15 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
     setStack(index, stackGo(stack, at));
     return true;
   }
-  /** A room for Booker Bot: the card that has it is shown, else it is added, else (a full pane) it takes the place of the card being shown. */
+  /**
+   * A room for Booker Bot: the card that has it is shown, else it is added, else (a full pane) it
+   * takes the place of the card being shown, or of the last card while the "full" page is showing.
+   */
   function place(index: number, key: string) {
-    const stack = stacksNow.current[index];
-    return stack.cards.includes(key) || !stackIsFull(stack) ? add(index, key) : change(index, key);
+    if (!guard()) return false;
+    setNotice("");
+    setStack(index, stackPlace(stacksNow.current[index], key, sameKey).stack);
+    return true;
   }
   // #660: the Direct messages panes (each with its own open conversation) and the Unread DMs button.
   const dmCards = useMemo(() => layout.map((key) => key === DMS_QUAD_KEY), [layout]);
@@ -445,6 +459,7 @@ function QuadContents({ dual, ...props }: PublicChatProps & { dual?: boolean }) 
                   // Card stacks: the rooms further back in this pane's stack, and whether it is full.
                   stacked: stacks[index].cards.flatMap((card) => (card === key ? [] : (choices.find((c) => c.key === card)?.room ?? []))),
                   full: stackIsFull(stacks[index]),
+                  replaces: stackIsFull(stacks[index]) ? (choices.find((c) => c.key === (key || stacks[index].cards.at(-1)))?.label ?? null) : null,
                 };
               }),
               active: mobile ? active : expanded ?? touched,

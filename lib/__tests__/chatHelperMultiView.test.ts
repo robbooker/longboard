@@ -220,6 +220,23 @@ describe("Booker Bot in the Dual, Quad and Six views", () => {
     expect(moved.host.place).toHaveBeenCalledWith(2, "social");
     // Nothing is replaced: the plain offer stays (null means "use the usual wording").
     expect(ctx.describeAction!("open_room", { room: "main" })).toBeNull();
+    // A full stack with its "full" page showing has no card on screen, yet it is not an empty card:
+    // the room goes to the card last touched and takes the place of that stack's last card, and
+    // both the offer and the answer say so.
+    const onFullPage = [pane("LB", "main"), { label: null, room: null, jumpToLatest: null, full: true, replaces: "Gainers" }, pane("Bob", null, true)].map((each) => ({ ...each, full: true }));
+    const page = setup({ panes: onFullPage, active: 1 });
+    expect(page.ctx.describeAction!("open_room", { room: "social" })).toBe("Open Social on card 2, in place of Gainers");
+    expect(await runHelperAction("open_room", { room: "social" }, page.ctx)).toEqual({ ok: true, message: "Done. Social is now on card 2, in place of Gainers." });
+    expect(page.host.place).toHaveBeenCalledWith(1, "social");
+    // Touching another card: that one, not the full page mistaken for an empty card.
+    const elsewhere = setup({ panes: onFullPage, active: 0 });
+    expect(elsewhere.ctx.describeAction!("open_room", { room: "social" })).toBe("Open Social on card 1, in place of LB");
+    // The view could not place it (something unsent in the way): never "Done".
+    const refused = setup({ panes: onFullPage, active: 1 });
+    vi.mocked(refused.host.place).mockReturnValue(false);
+    const answer = await runHelperAction("open_room", { room: "social" }, refused.ctx);
+    expect(answer.ok).toBe(false);
+    expect(answer.message).not.toMatch(/^Done/);
     // A stack with space: the room joins it as a new card, and the offer names the card it joins.
     const roomy = setup({ panes: [pane("LB", "main"), pane("Bob", null, true)], active: 1 });
     expect(roomy.ctx.describeAction!("open_room", { room: "social" })).toBe("Open Social as a new card on card 2");

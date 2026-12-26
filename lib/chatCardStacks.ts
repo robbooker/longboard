@@ -90,6 +90,56 @@ export function stackReplace<T>(stack: CardStack<T>, card: T, keyOf: (card: T) =
 }
 
 /**
+ * Finds room for a card whatever the stack holds (Booker Bot, a name pressed in a chat): one already
+ * there is shown; else it is added; else, the stack being full, it takes the place of the card
+ * being shown, or of the last card while the stack's "full" page is showing. Never refuses.
+ */
+export function stackPlace<T>(stack: CardStack<T>, card: T, keyOf: (card: T) => string): { stack: CardStack<T>; result: "added" | "shown" | "replaced" } {
+  const added = stackAdd(stack, card, keyOf);
+  if (added.result !== "full") return { stack: added.stack, result: added.result };
+  const at = onNewCardPage(stack) ? stack.cards.length - 1 : stack.at;
+  return { stack: { cards: stack.cards.map((c, i) => (i === at ? card : c)), at }, result: "replaced" };
+}
+
+/** One thing a member did to a stack, kept so that it can be done again on a newer copy of the stack. */
+export type StackEdit<T> = { kind: "add" | "place" | "replace"; card: T } | { kind: "remove" };
+
+/**
+ * Does `edit` to `stack`. `was` is the key of the card that was showing when the member acted (null:
+ * the new card page was). The stack may be a newer copy than the one they were looking at (saved
+ * from another device meanwhile), so the edit is done to the card they meant, wherever it is now:
+ *  - "add": added and shown (one already there is shown); a full stack is left alone ("full");
+ *  - "place": as stackPlace, never refused;
+ *  - "replace": in place of the card that was showing. If that card has gone, or none was showing,
+ *    the new one is added instead, so nothing else is lost ("full" if there is no room);
+ *  - "remove": takes out the card that was showing. If it has already gone: nothing ("none").
+ */
+export function applyStackEdit<T>(stack: CardStack<T>, edit: StackEdit<T>, was: string | null, keyOf: (card: T) => string): { stack: CardStack<T>; result: StackAddResult | "replaced" | "removed" | "none" } {
+  const at = was === null ? -1 : stack.cards.findIndex((card) => keyOf(card) === was);
+  if (edit.kind === "remove") return at < 0 ? { stack, result: "none" } : { stack: stackRemove(stack, at), result: "removed" };
+  const from = at < 0 ? stackGo(stack, stack.cards.length) : stackGo(stack, at);
+  if (edit.kind === "add") return stackAdd(from, edit.card, keyOf);
+  if (edit.kind === "place") return stackPlace(at < 0 ? stack : from, edit.card, keyOf);
+  return stackReplace(from, edit.card, keyOf);
+}
+
+/**
+ * `fresh` stacks (a newer saved copy) showing, in each spot, the card `mine` shows there, where the
+ * fresh stack still has it. Which card of a stack is showing belongs to each device: flipping
+ * through a stack here must not move it on the member's other screens, nor theirs move this one.
+ */
+export function keepStackPositions<T>(fresh: readonly CardStack<T>[], mine: readonly CardStack<T>[], keyOf: (card: T) => string): CardStack<T>[] {
+  return fresh.map((stack, i) => {
+    const shown = mine[i] ? visibleCard(mine[i]) : null;
+    const at = shown === null ? -1 : stack.cards.findIndex((card) => keyOf(card) === keyOf(shown));
+    return at < 0 || at === stack.at ? stack : { cards: stack.cards, at };
+  });
+}
+
+/** The cards of each stack and their order, leaving out which one is showing: what a save is for. */
+export const stacksStructure = <T>(stacks: readonly CardStack<T>[], keyOf: (card: T) => string): string => JSON.stringify(stacks.map((stack) => stack.cards.map(keyOf)));
+
+/**
  * Takes the card at `at` out (default: the one being shown). The card after it slides into view;
  * taking out the last one shows the card before it; an emptied stack is on its new card page.
  */

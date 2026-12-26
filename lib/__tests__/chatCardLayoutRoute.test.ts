@@ -44,6 +44,48 @@ function fakeDb(saved: unknown = null, { widths = null as unknown, noWidthsColum
   };
   return { db: { from: vi.fn(() => ({ ...query, upsert })) }, upsert, selected };
 }
+/**
+ * chat_card_layouts as a real one-row table, for the two-device checks: it keeps what is written,
+ * refuses a second row for the account (the table's key), and an update changes the row only when
+ * every filter matches it, as one step.
+ */
+function tableDb(start: Record<string, unknown> | null = null) {
+  let row = start;
+  const writes: string[] = [];
+  const table = {
+    select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row, error: null }) }) }) }),
+    upsert: async (values: Record<string, unknown>) => {
+      writes.push("upsert");
+      row = { ...row, ...values };
+      return { error: null };
+    },
+    insert: async (values: Record<string, unknown>) => {
+      writes.push("insert");
+      if (row) return { error: { code: "23505", message: "duplicate key value violates unique constraint" } };
+      row = { widths: null, ...values };
+      return { error: null };
+    },
+    update: (values: Record<string, unknown>) => {
+      const filters: Array<[string, unknown]> = [];
+      const chain = {
+        eq: (column: string, value: unknown) => {
+          filters.push([column, value]);
+          return chain;
+        },
+        select: async () => {
+          writes.push("update");
+          // Timestamps are compared as moments, as the database does, not as text.
+          const same = (a: unknown, b: unknown, column: string) => (column === "updated_at" ? Date.parse(String(a)) === Date.parse(String(b)) : a === b);
+          if (!row || !filters.every(([column, value]) => same(row![column], value, column))) return { data: [], error: null };
+          row = { ...row, ...values };
+          return { data: [{ updated_at: row.updated_at }], error: null };
+        },
+      };
+      return chain;
+    },
+  };
+  return { db: { from: () => table }, writes, row: () => row };
+}
 const post = (body: unknown) =>
   POST(new NextRequest("https://chat.test/api/chat/card-layout", { method: "POST", body: JSON.stringify(body) }));
 const get = () => GET(new NextRequest("https://chat.test/api/chat/card-layout?view=six"));
@@ -155,7 +197,7 @@ describe("card layout route", () => {
   it("says nothing is saved yet, and answers 503 when storage is down", async () => {
     auth.mockResolvedValue(ssMember);
     admin.mockReturnValue(fakeDb().db);
-    expect(await (await get()).json()).toEqual({ layout: null, saved: false, widths: null });
+    expect(await (await get()).json()).toEqual({ layout: null, saved: false, widths: null, version: null });
     admin.mockReturnValue(null);
     expect((await get()).status).toBe(503);
   });
@@ -228,12 +270,98 @@ describe("card layout route", () => {
       const body = await (await get()).json();
       expect(body).toMatchObject({ saved: true });
       expect(body).not.toHaveProperty("widths");
-      expect(before.selected).toEqual(["slots,widths", "slots"]);
+      expect(before.selected).toEqual(["slots,widths,updated_at", "slots,updated_at"]);
       const response = await post({ view: "six", layout, widths: [0.5, 0.25, 0.25] });
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({ saved: true, widthsSaved: false });
       expect(before.upsert).toHaveBeenCalledTimes(2);
       expect(before.upsert.mock.calls[1][0]).not.toHaveProperty("widths");
+    });
+  });
+
+  describe("card stacks: the member's two devices", () => {
+    const ss = { type: "room", source: "shortscout" }, social = { type: "room", source: "social" }, table = { type: "gainers-table", source: "" };
+    const six = (...cards: unknown[]) => [...cards, ...Array(6 - cards.length).fill(null)];
+    beforeEach(() => auth.mockResolvedValue(ssMember));
+
+    it("says which save each answer is, and saves over the row that was read", async () => {
+      const store = tableDb({ account_id: "acct-1", view: "six", slots: six(ss), widths: null, updated_at: "2026-12-26T10:00:00.123456+00:00" });
+      admin.mockReturnValue(store.db);
+      const read = await (await get()).json();
+      expect(read.version).toBe("2026-12-26T10:00:00.123456+00:00");
+      const saved = await post({ view: "six", layout: six(ss, social), base: read.version });
+      expect(saved.status).toBe(200);
+      const body = await saved.json();
+      expect(body.layout).toEqual(six(ss, social));
+      expect(body.version).toBe(store.row()!.updated_at);
+      expect(body.version).not.toBe(read.version);
+      // The next save follows on from that one.
+      expect((await post({ view: "six", layout: six(ss, social, table), base: body.version })).status).toBe(200);
+      expect(store.row()!.slots).toEqual(six(ss, social, table));
+      expect(store.writes).toEqual(["update", "update"]);
+    });
+
+    it("refuses a save from a page that has not seen the other device's cards, writes nothing, and hands back the cards as they are now", async () => {
+      const store = tableDb({ account_id: "acct-1", view: "six", slots: six(ss), widths: [0.5, 0.25, 0.25, 0.5, 0.25, 0.25], updated_at: "2026-12-26T10:00:00.000Z" });
+      admin.mockReturnValue(store.db);
+      const stale = (await (await get()).json()).version;
+      // The other device adds a stack of two to the second spot.
+      const stacked = { ...table, stack: [social, table], at: 1 };
+      expect((await post({ view: "six", layout: six(ss, stacked), base: stale })).status).toBe(200);
+      const theirs = store.row()!;
+      // This page, still on what it read, removes its first card: the whole layout it knows about.
+      const clash = await post({ view: "six", layout: six(null), base: stale });
+      expect(clash.status).toBe(409);
+      const body = await clash.json();
+      expect(body).toMatchObject({ error: "layout_changed", saved: true, layout: six(ss, stacked), version: theirs.updated_at, widths: [0.5, 0.25, 0.25, 0.5, 0.25, 0.25] });
+      expect(store.row()).toEqual(theirs);
+      // Done again on top of what came back, it saves, and the other device's stack is still there.
+      expect((await post({ view: "six", layout: six(null, stacked), base: body.version })).status).toBe(200);
+      expect(store.row()!.slots).toEqual(six(null, stacked));
+    });
+
+    it("refuses a stale save of card widths the same way", async () => {
+      const store = tableDb({ account_id: "acct-1", view: "six", slots: six(ss, social), widths: null, updated_at: "2026-12-26T10:00:00.000Z" });
+      admin.mockReturnValue(store.db);
+      const clash = await post({ view: "six", layout: six(ss), widths: [2, 1, 1, 1, 1, 1], base: "2026-12-26T09:00:00.000Z" });
+      expect(clash.status).toBe(409);
+      expect(store.row()).toMatchObject({ slots: six(ss, social), widths: null });
+    });
+
+    it("a first save expects no row: two devices starting at once cannot both win", async () => {
+      const store = tableDb();
+      admin.mockReturnValue(store.db);
+      expect((await (await get()).json()).version).toBeNull();
+      const first = await post({ view: "six", layout: six(ss), base: null });
+      expect(first.status).toBe(200);
+      const second = await post({ view: "six", layout: six(social), base: null });
+      expect(second.status).toBe(409);
+      expect((await second.json()).layout).toEqual(six(ss));
+      expect(store.row()!.slots).toEqual(six(ss));
+      expect(store.writes).toEqual(["insert", "insert"]);
+    });
+
+    it("the row was deleted meanwhile: a save over it is refused, and the answer says there is none", async () => {
+      const store = tableDb();
+      admin.mockReturnValue(store.db);
+      const clash = await post({ view: "six", layout: six(ss), base: "2026-12-26T10:00:00.000Z" });
+      expect(clash.status).toBe(409);
+      expect(await clash.json()).toMatchObject({ saved: false, layout: null, version: null });
+    });
+
+    it("a page from before this (no base) saves as it always did", async () => {
+      const store = tableDb({ account_id: "acct-1", view: "six", slots: six(ss, social), widths: null, updated_at: "2026-12-26T10:00:00.000Z" });
+      admin.mockReturnValue(store.db);
+      expect((await post({ view: "six", layout: six(table) })).status).toBe(200);
+      expect(store.writes).toEqual(["upsert"]);
+      expect(store.row()!.slots).toEqual(six(table));
+    });
+
+    it("refuses a base that is not a time", async () => {
+      const store = tableDb();
+      admin.mockReturnValue(store.db);
+      for (const base of ["", "yesterday", 5, {}, "x".repeat(80)]) expect((await post({ view: "six", layout: six(ss), base })).status).toBe(400);
+      expect(store.writes).toEqual([]);
     });
   });
 });

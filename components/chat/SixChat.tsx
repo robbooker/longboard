@@ -62,7 +62,7 @@ import {
   type CardSlot,
   type CardType,
 } from "@/lib/chatCards";
-import { STACK_FULL_NOTE, emptyStack, onNewCardPage, stackAdd, stackGo, stackIsFull, stackRemove, stackReplace, visibleCard, type CardStack } from "@/lib/chatCardStacks";
+import { STACK_FULL_NOTE, applyStackEdit, emptyStack, keepStackPositions, onNewCardPage, stackGo, stackIsFull, stacksStructure, visibleCard, type CardStack, type StackEdit } from "@/lib/chatCardStacks";
 import CardStackFrame from "./cards/CardStackFrame";
 import type { DirectConversation } from "@/lib/chatDirectMessages";
 import type { ChatRoom } from "@/lib/publicChat";
@@ -233,12 +233,12 @@ function SixContents(props: PublicChatProps) {
   // right now (null on its new card page); `saved` is the whole of it, as it is stored.
   const layout = useMemo<(CardSlot | null)[]>(() => stacks.map(visibleCard), [stacks]);
   const saved = useMemo(() => stacksToLayout(stacks), [stacks]);
+  const optionsNow = useRef<CardOptions | null>(null);
   const stacksNow = useRef(stacks),
-    layoutNow = useRef(saved),
     widthsNow = useRef(widths),
     widthsTimer = useRef(0);
   stacksNow.current = stacks;
-  layoutNow.current = saved;
+  optionsNow.current = options;
   widthsNow.current = widths;
   const [ready, setReady] = useState(false),
     [error, setError] = useState(""),
@@ -250,7 +250,13 @@ function SixContents(props: PublicChatProps) {
   // another card to read it does not move it. A phone shows one card, so there it is that one.
   const [touched, setTouched] = useState(0);
   const restored = useRef(false),
-    saves = useRef(0),
+    // Card stacks, two devices: the account copy's version as this page last saw it (undefined: not
+    // known, so saves go as they did before versions), the edits made here that the account copy
+    // does not have yet, widths waiting to be saved, and whether a save is on its way.
+    version = useRef<string | null | undefined>(undefined),
+    unsaved = useRef<Array<{ index: number; edit: StackEdit<CardSlot>; was: string | null }>>([]),
+    widthsUnsaved = useRef<{ value: SixWidths | null } | null>(null),
+    saving = useRef(false),
     root = useRef<HTMLDivElement>(null),
     changeButtons = useRef<Array<HTMLButtonElement | null>>([]);
   const observedNames = useRef(new Map<string, string>());
@@ -299,8 +305,10 @@ function SixContents(props: PublicChatProps) {
       try {
         const response = await fetch("/api/chat/card-layout?view=six", { cache: "no-store" });
         if (response.ok) {
-          const body = (await response.json()) as { layout: unknown; saved: boolean; widths?: unknown };
+          const body = (await response.json()) as { layout: unknown; saved: boolean; widths?: unknown; version?: string | null };
           serverRead = true;
+          // Which save this is: sent back with each save, so a newer one is never overwritten unseen.
+          if (body.version !== undefined) version.current = body.version;
           if (body.saved) saved = body.layout;
           if (body.saved && "widths" in body) savedWidths = body.widths;
         }
@@ -308,10 +316,12 @@ function SixContents(props: PublicChatProps) {
       if (!saved) saved = local(storageKey);
       if (savedWidths === undefined) savedWidths = local(widthsKey);
       if (!serverRead && saved) setNotice("Your saved layout couldn't be read from the server; showing this browser's copy.");
-      return {
-        layout: saved ? validateCardLayout(saved, next) : defaultSixLayout(local(quadKey), next),
-        widths: parseSixWidths(savedWidths),
-      };
+      let first = saved ? validateCardLayout(saved, next) : defaultSixLayout(local(quadKey), next);
+      // Which card of each stack is showing belongs to this device: the account's copy says what the
+      // stacks hold, this browser's copy says where each one was left.
+      const mine = serverRead && saved ? local(storageKey) : null;
+      if (mine) first = stacksToLayout(keepStackPositions(layoutToStacks(first), layoutToStacks(validateCardLayout(mine, next)), cardKey));
+      return { layout: first, widths: parseSixWidths(savedWidths) };
     },
     [storageKey, quadKey, widthsKey],
   );
@@ -410,54 +420,89 @@ function SixContents(props: PublicChatProps) {
   useEffect(() => () => clearTimeout(widthsTimer.current), []);
 
   /**
+   * Saves what has changed here to the account's copy: the cards as they are now, and widths if any
+   * are waiting. One save at a time, each saying which copy it was made from. If the member's other
+   * device has saved since (the server answers 409 with the cards as they are now), nothing was
+   * written: the edits made here are done again on top of those cards, shown, and saved from there.
+   * So a page left open for days cannot wipe out cards added somewhere else.
+   */
+  const flush = useCallback(async () => {
+    if (saving.current) return;
+    saving.current = true;
+    let forWidths = false;
+    try {
+      for (let clashes = 0; unsaved.current.length || widthsUnsaved.current; ) {
+        const edits = unsaved.current.length,
+          wide = widthsUnsaved.current,
+          layout = stacksToLayout(stacksNow.current);
+        forWidths = !edits;
+        const response = await fetch("/api/chat/card-layout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ view: "six", layout, ...(wide ? { widths: wide.value } : {}), ...(version.current === undefined ? {} : { base: version.current }) }),
+        });
+        const known = optionsNow.current;
+        if (response.status === 409 && known && ++clashes <= 4) {
+          const body = (await response.json()) as { layout: unknown; version?: string | null };
+          version.current = body.version ?? null;
+          const theirs = keepStackPositions(layoutToStacks(validateCardLayout(body.layout ?? [], known)), stacksNow.current, cardKey);
+          let merged = theirs;
+          for (const { index, edit, was } of unsaved.current) {
+            const { stack, result } = applyStackEdit(merged[index], edit, was, cardKey);
+            if (result === "full") setNotice(STACK_FULL_NOTE);
+            merged = merged.map((each, i) => (i === index ? stack : each));
+          }
+          stacksNow.current = merged;
+          setStacks(merged);
+          // Everything done here turned out to be there already: nothing left to save.
+          if (stacksStructure(merged, cardKey) === stacksStructure(theirs, cardKey)) unsaved.current = [];
+          continue;
+        }
+        if (!response.ok) throw Error();
+        const body = (await response.json()) as { layout: CardLayout; version?: string | null };
+        if (body.version !== undefined) version.current = body.version;
+        unsaved.current.splice(0, edits);
+        if (widthsUnsaved.current === wide) widthsUnsaved.current = null;
+        // The server checks every card and sends back what it kept.
+        if (!unsaved.current.length && JSON.stringify(body.layout) !== JSON.stringify(layout)) {
+          const kept = layoutToStacks(body.layout);
+          stacksNow.current = kept;
+          setStacks(kept);
+          setNotice("A card you chose isn't available to you, so it was cleared.");
+        }
+      }
+    } catch {
+      setNotice(forWidths ? "Card widths are saved in this browser only; the server copy couldn't be updated." : "Saved in this browser only; the server copy couldn't be updated.");
+      unsaved.current = [];
+      widthsUnsaved.current = null;
+    } finally {
+      saving.current = false;
+    }
+  }, []);
+
+  /**
    * #470/#474: new card widths (null: even). They show at once; the account copy is saved when a
    * drag ends, or after a short pause in arrow key presses, with the cards as they are (so an account
    * with nothing saved yet gets a whole row). A failed save leaves this browser's copy.
    */
-  const changeWidths = useCallback((next: SixWidths | null, delay: number) => {
-    widthsNow.current = next;
-    setWidths(next);
-    clearTimeout(widthsTimer.current);
-    widthsTimer.current = window.setTimeout(async () => {
-      try {
-        const response = await fetch("/api/chat/card-layout", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ view: "six", layout: layoutNow.current, widths: next }),
-        });
-        if (!response.ok) throw Error();
-      } catch {
-        setNotice("Card widths are saved in this browser only; the server copy couldn't be updated.");
-      }
-    }, delay);
-  }, []);
+  const changeWidths = useCallback(
+    (next: SixWidths | null, delay: number) => {
+      widthsNow.current = next;
+      setWidths(next);
+      clearTimeout(widthsTimer.current);
+      widthsTimer.current = window.setTimeout(() => {
+        widthsUnsaved.current = { value: next };
+        void flush();
+      }, delay);
+    },
+    [flush],
+  );
   /** One row's cards changed (the other row keeps its widths). */
   const onEdgeChange = useCallback(
     (row: number, shares: SixRowWidths, how: "drag" | "key") =>
       changeWidths(withSixRow(widthsNow.current, row, shares), how === "drag" ? 0 : 600),
     [changeWidths],
   );
-
-  /** The member changed a card: save on the server, which checks it and sends back what it kept. */
-  const save = useCallback(async (next: CardLayout) => {
-    const attempt = ++saves.current;
-    try {
-      const response = await fetch("/api/chat/card-layout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ view: "six", layout: next }),
-      });
-      if (!response.ok) throw Error();
-      const body = (await response.json()) as { layout: CardLayout };
-      if (attempt !== saves.current) return;
-      if (JSON.stringify(body.layout) !== JSON.stringify(next)) {
-        setStacks(layoutToStacks(body.layout));
-        setNotice("A card you chose isn't available to you, so it was cleared.");
-      }
-    } catch {
-      if (attempt === saves.current) setNotice("Saved in this browser only; the server copy couldn't be updated.");
-    }
-  }, []);
 
   const guard = useCallback(() => {
     if (root.current?.querySelector("dialog[open]")) {
@@ -473,47 +518,57 @@ function SixContents(props: PublicChatProps) {
     return true;
   }, []);
 
-  /** One spot's stack changed: checked against what the member can open, shown, and saved. */
-  function commit(index: number, stack: SixStack) {
+  /** Shows a spot's new stack, checked against what the member can open. */
+  function show(index: number, stack: SixStack) {
     if (!options) return;
     const before = stacksNow.current;
     if (before[index] === stack) return;
     const wanted = before.map((v, i) => (i === index ? stack : v));
-    const next = validateCardLayout(stacksToLayout(wanted), options);
-    const same = JSON.stringify(next) === JSON.stringify(stacksToLayout(wanted));
-    setStacks(same ? wanted : layoutToStacks(next));
-    // Moving along a stack to its new card page changes nothing that is saved.
-    if (JSON.stringify(next) !== JSON.stringify(layoutNow.current)) void save(next);
+    const checked = validateCardLayout(stacksToLayout(wanted), options);
+    const next = JSON.stringify(checked) === JSON.stringify(stacksToLayout(wanted)) ? wanted : layoutToStacks(checked);
+    stacksNow.current = next;
+    setStacks(next);
   }
-  /** Puts a card in place of the one being shown (null takes that card out of the stack). */
-  function change(index: number, slot: CardSlot | null) {
+  /**
+   * The member changed what a spot holds: shown at once and saved to the account. The edit itself is
+   * kept until the save is through, in case it has to be done again on a newer copy (see `flush`).
+   */
+  function edit(index: number, change: StackEdit<CardSlot>) {
     if (!options || !guard()) return false;
-    setNotice("");
-    const stack = stacksNow.current[index];
-    commit(index, slot ? stackReplace(stack, slot, cardKey).stack : stackRemove(stack));
+    const stack = stacksNow.current[index],
+      shown = visibleCard(stack),
+      was = shown ? cardKey(shown) : null;
+    const { stack: next, result } = applyStackEdit(stack, change, was, cardKey);
+    // Nothing was placed (a full stack): say so, and do not claim otherwise.
+    setNotice(result === "full" ? STACK_FULL_NOTE : "");
+    if (result === "full") return false;
+    const structure = stacksStructure(stacksNow.current, cardKey);
+    show(index, next);
+    // Showing a card the stack already has changes nothing that is saved.
+    if (stacksStructure(stacksNow.current, cardKey) !== structure) {
+      unsaved.current.push({ index, edit: change, was });
+      void flush();
+    }
     return true;
   }
+  /** Puts a card in place of the one being shown (null takes that card out of the stack). */
+  const change = (index: number, slot: CardSlot | null) => edit(index, slot ? { kind: "replace", card: slot } : { kind: "remove" });
   /** Adds a card to the spot's stack and shows it (one already there is just shown). */
-  function add(index: number, slot: CardSlot) {
-    if (!options || !guard()) return false;
-    const { stack, result } = stackAdd(stacksNow.current[index], slot, cardKey);
-    setNotice(result === "full" ? STACK_FULL_NOTE : "");
-    commit(index, stack);
-    return result !== "full";
-  }
-  /** Moves along the spot's stack. The card being left is closed, so nothing unsent may be lost. */
+  const add = (index: number, slot: CardSlot) => edit(index, { kind: "add", card: slot });
+  /** A card for Booker Bot or a name pressed in a chat: shown where the stack has it, else added, else (a full stack) put in place of the card being shown. */
+  const place = (index: number, slot: CardSlot) => edit(index, { kind: "place", card: slot });
+  /**
+   * Moves along the spot's stack. The card being left is closed, so nothing unsent may be lost.
+   * Which card is showing is this device's own business: it is kept in this browser and never sent,
+   * so flipping through a stack here cannot disturb, or undo, what another device has saved.
+   */
   function go(index: number, at: number) {
     const stack = stacksNow.current[index];
     if (!options || (!onNewCardPage(stack) && !guard())) return false;
     setNotice("");
     setPicking(null);
-    commit(index, stackGo(stack, at));
+    show(index, stackGo(stack, at));
     return true;
-  }
-  /** A card for Booker Bot or a name pressed in a chat: shown where the stack has it, else added, else (a full stack) put in place of the card being shown. */
-  function place(index: number, slot: CardSlot) {
-    const stack = stacksNow.current[index];
-    return stack.cards.some((card) => cardKey(card) === cardKey(slot)) || !stackIsFull(stack) ? add(index, slot) : change(index, slot);
   }
   function closePicker(index: number) {
     setPicking(null);
@@ -684,6 +739,7 @@ function SixContents(props: PublicChatProps) {
                 // Card stacks: the rooms further back in this spot's stack, and whether it is full.
                 stacked: stacks[index].cards.flatMap((card) => (card.type === "room" && card !== slot ? [card.source as ChatRoom] : [])),
                 full: stackIsFull(stacks[index]),
+                replaces: stackIsFull(stacks[index]) && options ? (cardSource(slot ?? stacks[index].cards.at(-1)!, options)?.label ?? null) : null,
               })),
               active: mobile ? active : touched,
               guard,
