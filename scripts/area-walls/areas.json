@@ -504,6 +504,22 @@
         { "file": "lib/chatNewsReaders.ts", "offers": "The two cached reads of market headlines the Producer's morning run borrows (readFmpNews, cachedNews). Passes on those two names and nothing else: the caches, time limits and test resets stay inside.", "onlyFrom": ["app/api/producer/morning/route.ts"] }
       ],
       "allowed": []
+    },
+    {
+      "id": "clarity",
+      "name": "Clarity",
+      "protects": "Clarity, 'Make clearer' in the Liz and Rob DM: the review of a draft before it is sent, dictation, the 'My original' note, which DM it is offered in, the routes and the model call behind it, and the saved originals.",
+      "files": [
+        "lib/clarity/**",
+        "components/chat/Clarity**",
+        "components/chat/hooks/useClarity.ts",
+        "app/api/chat/clarity/**"
+      ],
+      "public": [
+        { "file": "components/chat/ClarityComposer.tsx", "offers": "Clarity as the DM screen uses it: the hook, the tools above the composer (in-progress controls, the error line, the review panel) and the 'My original' note. The DM screen never touches Clarity's stylesheet or its other components.", "onlyFrom": ["components/chat/DirectInbox.tsx"] },
+        { "file": "lib/clarity/drafts.ts", "offers": "The one call made after a reviewed DM is sent: saves what the sender first wrote beside the message (saveClarityDraft).", "onlyFrom": ["app/api/chat/inbox/route.ts"] }
+      ],
+      "allowed": []
     }
   ]
 }

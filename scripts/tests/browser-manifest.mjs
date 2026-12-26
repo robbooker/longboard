@@ -133,6 +133,8 @@ export const TESTS = [
   { name: 'chat-avatars' },
   { name: 'chat-boardroom-access' },
   { name: 'chat-bootstrap', retired: 'A benchmark comparing two production builds (before/after), not a pass/fail check of one build.' },
+  // Clarity ("Make clearer" in the Liz and Rob DM): the + menu rows, the review panel, both sends, My original.
+  { name: 'chat-clarity', area: 'clarity', fixture: 'none' },
   { name: 'chat-clipboard', fixture: 'none' },
   // #457: chat admins post in Booker Stock Club; members stay read-only.
   { name: 'chat-club-admin-posts', area: 'club', timeout: 300 },

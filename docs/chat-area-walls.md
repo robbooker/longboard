@@ -5,7 +5,7 @@
 The chat is one app, but it is built in **areas**: Gainers, Booker Stock Club, DMs, TV,
 Membership and Billing, Webinar Sign-up, Calendar of Events, Reader, Tasks, Search, What's New,
 Studio and Stage, Phone Notifications, Games, Short Selling News, AI Insights, Runner Risk Watch,
-the Helper, Feature Requests, Desk Strip, Polls, News, and the Trading Desk. Each area is a group of files that do
+the Helper, Feature Requests, Desk Strip, Polls, News, Clarity, and the Trading Desk. Each area is a group of files that do
 one job.
 
 A **wall** is a rule about which files may use which. Files inside an area can use each other
@@ -586,6 +586,26 @@ limits and test resets (`lib/chatNewsFmp.ts`, `lib/chatNewsPolygon.ts`) and the 
 
 Allowed crossings: none.
 
+#### Clarity (`clarity`, 10 files)
+
+Clarity, "Make clearer" in the Liz and Rob DM: the review of a draft before it is sent, dictation,
+the "My original" note, which DM it is offered in, the routes and the model call behind it, and the
+saved originals.
+
+Lives in: `lib/clarity/`, `components/chat/Clarity*`, `components/chat/hooks/useClarity.ts`,
+`app/api/chat/clarity/`.
+
+Not in it: the DM screen and its composer (DMs), the "Dictate" and "Make clearer" rows of the
+composer's + menu (the DM screen builds its own menu and calls Clarity's hook), and the shape of the
+original that rides along with a sent DM (`lib/chatPendingMessages.ts`, shared).
+
+| Public file | What it offers | Who may import it |
+| --- | --- | --- |
+| `components/chat/ClarityComposer.tsx` | Clarity as the DM screen uses it: the hook, the tools above the composer and the "My original" note | Only `DirectInbox.tsx` |
+| `lib/clarity/drafts.ts` | The one call made after a reviewed DM is sent: saves what the sender first wrote | Only `app/api/chat/inbox/route.ts` |
+
+Allowed crossings: none.
+
 #### Trading Desk (`desk`, 40 files)
 
 Its own wall and its own lists: `scripts/desk-wall/rules.json`. No file is in both the desk and
@@ -602,7 +622,7 @@ npm run test:area -- gainers --browser   unit tests, then its browser tests too 
 
 Areas: `gainers`, `club`, `dms`, `tv`, `billing`, `webinar`, `calendar`, `reader`, `tasks`, `search`,
 `whatsnew`, `studio`, `push`, `games`, `ssnews`, `insights`, `runner`, `helper`, `features`,
-`deskstrip`, `polls`, `news`, `desk`.
+`deskstrip`, `polls`, `news`, `clarity`, `desk`.
 
 - **Unit tests** are found, not listed: every `lib/**/__tests__/*.test.ts` file that imports one
   of the area's files. (An area can name extras under `"tests"` in `areas.json`.)
@@ -684,6 +704,14 @@ morning run uses them too. They stay with News, which owns their caches; the mor
 two reads through `lib/chatNewsReaders.ts`, open to that one route. The headline shapes and maths
 (`lib/chatNews.ts`, no database or network code) are public for the two files that use them.
 
+### Into Clarity (0)
+
+None. The DM screen used to draw Clarity's tools row itself, with Clarity's own stylesheet, and
+imported four Clarity files. The row, the error line and the review panel are one Clarity component
+now (`ClarityComposerTools` in `components/chat/ClarityComposer.tsx`), which draws exactly what the
+DM screen drew; that file also passes on the hook and the "My original" note, so it is the DM
+screen's one way in. Clarity had no browser test; `chat-clarity` was written with the wall.
+
 ### Worth a look, though the wall allows it
 
 - Membership and Billing leans on shared chat code that has no wall: the chat sign-in
@@ -726,8 +754,6 @@ two reads through `lib/chatNewsReaders.ts`, open to that one route. The headline
 - Not walled yet, and why:
   - Radio (8 files, one front door: `components/chat/ChatRadio.tsx`). Ready to wall, but every
     area must have a browser test (a test checks it) and Radio has none. Write one, then wall it.
-  - Clarity (9 files). The DM screen draws Clarity's tools row itself, with Clarity's own
-    stylesheet (`ClarityReview.module.css`). The row should become a Clarity component first.
   - The bell, toasts and room-notify choices (10 files). Eight of the ten are read all over the
     chat (the unread counts, the pop-up alert switches). They are shared plumbing, not an area.
 - `lib/chatGainersFacts.ts`, `lib/chatGainersBorrow.ts` and `lib/chatDirectMessages.ts` are public
