@@ -198,6 +198,26 @@ export default function CardStackFrame({
     strip.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus({ preventScroll: true });
   }, [at]);
 
+  // ---- Keyboard focus follows a change of card. Adding a card takes away the box whose button was
+  // pressed, and removing the last card takes away the remove button: without this the focus falls
+  // to the page and a keyboard or screen reader user starts again from the top. Whether the focus
+  // was in this pane is read while the old card is still on the page (once it is gone, it is too late).
+  const focusWas = useRef({ key: cardKey, at, inside: false });
+  if (focusWas.current.key !== cardKey || focusWas.current.at !== at) {
+    const active = typeof document === "undefined" ? null : document.activeElement;
+    focusWas.current = { key: cardKey, at, inside: !!active && (!!strip.current?.contains(active) || !!slide.current?.contains(active)) };
+  }
+  useEffect(() => {
+    if (!focusWas.current.inside) return;
+    focusWas.current.inside = false;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    // The new card page: its choice list. A card: its dot in the strip, which names it ("Card 3 of
+    // 3: LB") and is where the arrow keys work. (Not the card's message box: on a tablet that would
+    // bring the keyboard up over the card just added.)
+    const target = card.current?.querySelector<HTMLElement>("[data-new-card-select], [data-card-picker] input:checked, [data-card-picker] input") ?? strip.current?.querySelector<HTMLElement>('[aria-current="true"]');
+    target?.focus({ preventScroll: true });
+  }, [cardKey, at]);
+
   // ---- Where the card was left.
   const resume = useRef<{ key: string; value: CardResume } | null>(null);
   if (resume.current?.key !== spotKey)
