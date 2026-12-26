@@ -328,6 +328,40 @@ try{
  await noSideScroll();
  await p.setViewport({width:1440,height:900});await p.reload();await p.waitForSelector('select');
  assert.equal(await p.$eval(`${pane(1)} select`,e=>e.value),'video:main','Dual remembers it too');
+ // Card stacks: the same room's video may be on both panes, but the page makes one connection for
+ // it (one seat, one lot of watched minutes): the second card says where the video is playing.
+ {
+  await p.waitForSelector(`${pane(1)} [data-card-live-video-held] video`,{visible:true,...T});
+  await p.waitForFunction(()=>window.__stageFeed.open===1,T);
+  const one=await feed(),asked=tokens.length,was=await p.$eval(`${pane(0)} select`,e=>e.value);
+  await p.select(`${pane(0)} select`,'video:main');
+  await p.waitForSelector(`${pane(0)} [data-card-live-video-elsewhere]`,T);
+  assert.match(await p.$eval(`${pane(0)} [data-card-live-video-off]`,e=>e.textContent),/LB is live on another card.*moves here by itself/s);
+  assert.equal(await p.$(`${pane(0)} video`),null,'the second card has no player');
+  await new Promise(r=>setTimeout(r,1500));
+  assert.deepEqual(await feed().then(f=>[f.connects,f.open,f.closed]),[one.connects,1,one.closed],'a second card of the same video makes no second connection');
+  assert.equal(tokens.length,asked,'and asks for no second seat');
+  assert(await p.$eval(`${pane(1)} [data-card-live-video-held] video`,e=>e.checkVisibility()),'the first card is still playing');
+  // The card that was playing goes: the other takes over, still one connection at a time.
+  await p.select(`${pane(1)} select`,'room:gainers');
+  await p.waitForSelector(`${pane(0)} [data-card-live-video-held] video`,{visible:true,...T});
+  await p.waitForFunction(n=>window.__stageFeed.connects.length===n+1&&window.__stageFeed.open===1,T,one.connects);
+  assert.equal(tokens.length,asked+1);
+  // Both at once from the start (a reload with the two cards saved) is still one connection.
+  await p.select(`${pane(1)} select`,'video:main');await p.waitForSelector(`${pane(1)} [data-card-live-video-elsewhere]`,T);
+  const before=tokens.length;
+  await p.reload();await p.waitForSelector('select');
+  await p.waitForSelector('[data-card-live-video-held] video',{visible:true,...T});
+  await p.waitForSelector('[data-card-live-video-elsewhere]',T);
+  await new Promise(r=>setTimeout(r,1500));
+  assert.deepEqual(await feed().then(f=>[f.connects,f.open]),[1,1],'two cards of one video loading together make one connection');
+  assert.equal(tokens.length,before+1,'one seat asked for');
+  // As it was: the video on the right pane only.
+  await p.select(`${pane(0)} select`,was);
+  await p.waitForSelector(`${pane(1)} [data-card-live-video-held] video`,{visible:true,...T});
+  await p.waitForFunction(()=>window.__stageFeed.open===1,T);
+  console.log('PASS Dual: the same live video on two panes is one connection; the second card takes over when the first goes');
+ }
  await setStage('main','off');await p.waitForSelector(`${pane(1)} ${off}`,{visible:true,...T});
  assert.equal((await feed()).open,0);
  console.log('PASS Dual: the same card, playing at 16:9 on a computer and an open folding phone, and remembered');
