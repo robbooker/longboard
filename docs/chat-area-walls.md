@@ -5,7 +5,7 @@
 The chat is one app, but it is built in **areas**: Gainers, Booker Stock Club, DMs, TV,
 Membership and Billing, Webinar Sign-up, Calendar of Events, Reader, Tasks, Search, What's New,
 Studio and Stage, Phone Notifications, Games, Short Selling News, AI Insights, Runner Risk Watch,
-the Helper, Feature Requests, Desk Strip, Polls, News, Clarity, Radio, and the Trading Desk. Each area is a group of files that do
+the Helper, Feature Requests, Desk Strip, Polls, News, Clarity, Radio, the Bell and Pop-up Alerts, and the Trading Desk. Each area is a group of files that do
 one job.
 
 A **wall** is a rule about which files may use which. Files inside an area can use each other
@@ -413,9 +413,9 @@ Lives in: `lib/chatPush*`, `components/chat/ChatPush*`, `components/chat/usePush
 `app/api/chat/push/`, `app/api/cron/chat-push/`, `scripts/chat-push-setup.mjs`,
 `scripts/test-chat-push-migration.mjs`.
 
-Not in it: the bell and its list (`lib/chatActivity*`, `ChatActivityBell.tsx`), the pop-up alerts
-(`lib/chatToasts.ts`), each room's notify choice (`lib/chatRoomNotify.ts`), notification sounds,
-and the older Longboard site's OneSignal alerts (`lib/notifications/`).
+Not in it: the bell and its list, the pop-up alerts and each room's notify choice (all three are the
+Bell and Pop-up Alerts area, below), notification sounds, and the older Longboard site's OneSignal
+alerts (`lib/notifications/`).
 
 | Public file | What it offers | Who may import it |
 | --- | --- | --- |
@@ -493,7 +493,8 @@ actions it can take, who may use it, and the route and model behind its answers.
 Lives in: `lib/chatHelper*`, `components/chat/ChatHelper*`, `components/chat/MultiViewHelp.tsx`,
 `app/api/chat/helper/`.
 
-Not in it: the pop-up alerts the helper can switch on and off (`lib/chatToasts.ts`, shared), and
+Not in it: the pop-up alerts the helper can switch on and off (the Bell and Pop-up Alerts area; the
+helper uses its public switches file, `lib/chatToastsSwitches.ts`), and
 the schedule it answers webinar questions from (Calendar of Events; it reads that area's public files).
 
 | Public file | What it offers | Who may import it |
@@ -505,24 +506,28 @@ the schedule it answers webinar questions from (Calendar of Events; it reads tha
 
 Allowed crossings: none.
 
-#### Feature Requests (`features`, 10 files)
+#### Feature Requests (`features`, 12 files)
 
 The private feature request channel (`/chat/features`): requests, their discussion and approval,
-its notifications, and the queue script the desktop worker reads.
+its notifications and the sound a new one makes, and the queue script the desktop worker reads.
 
 Lives in: `lib/chatFeature*`, `lib/chatReads/features.ts`, `components/chat/Feature*`,
+`components/chat/hooks/useNotificationSound.ts`, `lib/notificationSound.ts`,
 `app/api/chat/features/`, `app/chat/features/`, `scripts/chat-feature-queue.mjs`.
 
-Not in it: the bell that shows its notifications (`ChatActivityBell.tsx`), the notification sound,
-and the count of which chat features members use (`lib/chatUsage*`, a different job with a
-similar name).
+Not in it: the bell that shows its notifications (`ChatActivityBell.tsx`, the Bell and Pop-up
+Alerts area), and the count of which chat features members use (`lib/chatUsage*`, a different job
+with a similar name).
 
 | Public file | What it offers | Who may import it |
 | --- | --- | --- |
 | `lib/chatFeatures.ts` | Is this member in the channel? (`featureAccess`) | Only `lib/chatBootstrap.ts` and `app/api/chat/updates/route.ts` |
 | `lib/chatReads/features.ts` | The read of a member's feature request notifications | Only `app/api/chat/updates/route.ts` |
 | `components/chat/FeatureNotifications.tsx` | The feature request notifications shown in the bell | Only `ChatActivityBell.tsx` |
-| `lib/chatFeatureNotifications.ts` | The shape of a notification and its categories (a type only); no database | Only `lib/notificationSound.ts` and `hooks/useNotificationSound.ts` |
+
+The notification sound (`lib/notificationSound.ts`, `hooks/useNotificationSound.ts`) is used by the
+feature request notifications and nothing else, so it lives here; that took one file
+(`lib/chatFeatureNotifications.ts`) off the public list.
 
 Allowed crossings: none.
 
@@ -621,6 +626,43 @@ Lives in: `lib/chatRadio*`, `components/chat/ChatRadio*`, `components/chat/room/
 
 Allowed crossings: none.
 
+#### Bell and Pop-up Alerts (`bell`, 15 files)
+
+The notification bell and what feeds it: the one read of a member's mentions, replies, reactions,
+unread DMs and unread counts, marking them read as they come on screen, the pop-up alerts (toasts)
+and their on and off switches, and each room's notify choice.
+
+Lives in: `lib/chatActivity*`, `lib/chatReads/activity.ts`, `lib/chatBellCounters.ts`,
+`lib/chatToasts*`, `lib/chatRoomNotify*`, `lib/chatNotificationOrder.ts`,
+`lib/chatVisibleNotifications.ts`, `components/chat/ChatActivity*`, `components/chat/ChatToasts*`,
+`components/chat/RoomNotifyChoice*`, `components/chat/hooks/useChatActivity.ts`,
+`components/chat/hooks/useVisibleChatNotifications.ts`, `app/api/chat/activity/`.
+
+Not in it: phone notifications (their own area), the feature request notifications the bell lists
+and their sound (Feature Requests), the unread DMs button and the DM sound (DMs), the count in the
+browser tab's title (`ChatTabCount.tsx`, `lib/chatTabCount.ts`, `lib/chatHiddenBell.ts`) and the Go
+live alerts (`GoLiveAlerts.tsx`, `lib/chatGoLiveAlerts*`). The last two are shared and read the bell
+through the public files below.
+
+| Public file | What it offers | Who may import it |
+| --- | --- | --- |
+| `components/chat/ChatActivityBell.tsx` | The bell and its list; the four calls that open what a notification points at | Only `room/ChatHeader.tsx`, `SixChat.tsx` and `PublicChat.tsx` |
+| `components/chat/ChatActivityContext.tsx` | The page's one shared read of the bell: the provider and the hook that hands out the unread counts | Anyone (today: 9 files: the three chat screens, the sidebar, pins, the tab title, the Go live alerts, the helper, the app frame) |
+| `components/chat/ChatToasts.tsx` | The pop-up alerts | Only `PublicChat.tsx` |
+| `components/chat/RoomNotifyChoice.tsx` | A room's notify choice | Only `room/ChatHeader.tsx` and `room/PhoneInfoSheet.tsx` |
+| `components/chat/hooks/useVisibleChatNotifications.ts` | Marks notifications read as their messages come on screen | Only `PublicChat.tsx`, `ChatReplyPanel.tsx` and `DirectInbox.tsx` |
+| `lib/chatActivity.ts` | The shape of what the bell reads and its empty value; no database | Only `room/ChatHeader.tsx`, `ChatTabCount.tsx`, `GoLiveAlerts.tsx` and `lib/chatTabCount.ts` |
+| `lib/chatRoomNotify.ts` | A room's notify level and the badge count that follows from it; no database | Only `PublicChat.tsx`, `ChatPins.tsx` and `room/RoomNav.tsx` |
+| `lib/chatToastsSwitches.ts` | The pop-up alert switches: the kinds, reading and saving a member's choices, the club admin's own-alert event | Anyone (today: 8 files: the helper, the chat screen, the Go live alerts, the club admin panel) |
+| `lib/chatReads/activity.ts` | The bell's read, and the call that drops a remembered read | Only `app/api/chat/updates/route.ts` and `app/api/chat/inbox/route.ts` |
+
+Nine public files of fifteen is a lot: the bell is read all over the chat. Seven are named for their
+one to four importers. `chatToastsSwitches.ts` holds no code of its own: it passes on five names, so
+the pop-up alert rules (`lib/chatToasts.ts`: which alert pops up when, what has been seen) are
+private, as are the bell's route, its hook, the counters, and the order and read-marking rules.
+
+Allowed crossings: none.
+
 #### Trading Desk (`desk`, 40 files)
 
 Its own wall and its own lists: `scripts/desk-wall/rules.json`. No file is in both the desk and
@@ -637,7 +679,7 @@ npm run test:area -- gainers --browser   unit tests, then its browser tests too 
 
 Areas: `gainers`, `club`, `dms`, `tv`, `billing`, `webinar`, `calendar`, `reader`, `tasks`, `search`,
 `whatsnew`, `studio`, `push`, `games`, `ssnews`, `insights`, `runner`, `helper`, `features`,
-`deskstrip`, `polls`, `news`, `clarity`, `radio`, `desk`.
+`deskstrip`, `polls`, `news`, `clarity`, `radio`, `bell`, `desk`.
 
 - **Unit tests** are found, not listed: every `lib/**/__tests__/*.test.ts` file that imports one
   of the area's files. (An area can name extras under `"tests"` in `areas.json`.)
@@ -732,6 +774,13 @@ screen's one way in. Clarity had no browser test; `chat-clarity` was written wit
 None, and nothing had to move: the control was already the one file anything outside imports. What
 it lacked was a browser test, which every area must have; `chat-radio` was written with the wall.
 
+### Into the Bell and Pop-up Alerts (0)
+
+None. Eight files across the helper, the club and the chat imported the whole pop-up alert file
+(`lib/chatToasts.ts`) for a switch name or a save call; they use `lib/chatToastsSwitches.ts` now,
+which passes on five names. `lib/chatBellCounters.ts` was only ever used by the bell and is inside.
+The notification sound turned out to belong to Feature Requests and went there.
+
 ### Worth a look, though the wall allows it
 
 - Membership and Billing leans on shared chat code that has no wall: the chat sign-in
@@ -771,9 +820,10 @@ it lacked was a browser test, which every area must have; `chat-radio` was writt
 - `lib/crosswordAccess.ts` (Games) answers "is this a full member, not a public-only account or a
   bot?" for Superstar Shorts and TV as well as the Crossword. A shared, plainly named gate would
   say so.
-- Not walled yet, and why:
-  - The bell, toasts and room-notify choices (10 files). Eight of the ten are read all over the
-    chat (the unread counts, the pop-up alert switches). They are shared plumbing, not an area.
+- The Bell and Pop-up Alerts area has nine public files of fifteen. `ChatActivityContext.tsx` and
+  `lib/chatToastsSwitches.ts` are read all over the chat: treat them as shared. The Go live alerts
+  and the tab title's count sit outside it and lean on four of its public files; if either grows,
+  consider moving it in.
 - `lib/chatGainersFacts.ts`, `lib/chatGainersBorrow.ts` and `lib/chatDirectMessages.ts` are public
   and used very widely. They are shapes and labels with no database code, which is the right kind
   of public file, but a change to any of them touches many areas: treat them as shared.

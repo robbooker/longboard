@@ -156,7 +156,7 @@ import { MessageReactionProvider } from "./MessageReactions";
 import { ChatPollProvider } from "./ChatPoll";
 import { chooseDualView, DUAL_VIEW_MEDIA, dualViewChosen } from "@/lib/chatDualView";
 import type { HelperActionContext } from "@/lib/chatHelperActions";
-import { saveToastPreference } from "@/lib/chatToasts";
+import { saveToastPreference } from "@/lib/chatToastsSwitches";
 
 // Secondary tools are downloaded only when their visible gate first renders.
 /** A reply reached from search or a message link: its thread opens at it. */

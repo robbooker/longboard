@@ -443,11 +443,13 @@
     {
       "id": "features",
       "name": "Feature Requests",
-      "protects": "The private feature request channel (/chat/features): requests, their discussion and approval, its notifications, and the queue script the desktop worker reads.",
+      "protects": "The private feature request channel (/chat/features): requests, their discussion and approval, its notifications and the sound a new one makes, and the queue script the desktop worker reads.",
       "files": [
         "lib/chatFeature**",
         "lib/chatReads/features.ts",
         "components/chat/Feature**",
+        "components/chat/hooks/useNotificationSound.ts",
+        "lib/notificationSound.ts",
         "app/api/chat/features/**",
         "app/chat/features/**",
         "scripts/chat-feature-queue.mjs"
@@ -455,8 +457,7 @@
       "public": [
         { "file": "lib/chatFeatures.ts", "offers": "Whether this member is in the feature request channel (featureAccess), asked when the chat loads and by the combined updates route.", "onlyFrom": ["lib/chatBootstrap.ts", "app/api/chat/updates/route.ts"] },
         { "file": "lib/chatReads/features.ts", "offers": "The read of a member's feature request notifications, shared with the combined updates route.", "onlyFrom": ["app/api/chat/updates/route.ts"] },
-        { "file": "components/chat/FeatureNotifications.tsx", "offers": "The feature request notifications shown in the bell.", "onlyFrom": ["components/chat/ChatActivityBell.tsx"] },
-        { "file": "lib/chatFeatureNotifications.ts", "offers": "The shape of a feature request notification and its categories, for the notification sound (a type only). No database, no network.", "onlyFrom": ["lib/notificationSound.ts", "components/chat/hooks/useNotificationSound.ts"] }
+        { "file": "components/chat/FeatureNotifications.tsx", "offers": "The feature request notifications shown in the bell.", "onlyFrom": ["components/chat/ChatActivityBell.tsx"] }
       ],
       "allowed": []
     },
@@ -533,6 +534,38 @@
       ],
       "public": [
         { "file": "components/chat/ChatRadio.tsx", "offers": "The Trader Radio control: play, pause, what is playing and volume in the Gainers room, and the small 'Trader Radio playing' marker everywhere else.", "onlyFrom": ["components/chat/room/ChatHeader.tsx", "components/chat/QuadChat.tsx", "components/chat/SixChat.tsx"] }
+      ],
+      "allowed": []
+    },
+    {
+      "id": "bell",
+      "name": "Bell and Pop-up Alerts",
+      "protects": "The notification bell and what feeds it: the one read of a member's mentions, replies, reactions, unread DMs and unread counts, marking them read as they come on screen, the pop-up alerts (toasts) and their on and off switches, and each room's notify choice.",
+      "files": [
+        "lib/chatActivity**",
+        "lib/chatReads/activity.ts",
+        "lib/chatBellCounters.ts",
+        "lib/chatToasts**",
+        "lib/chatRoomNotify**",
+        "lib/chatNotificationOrder.ts",
+        "lib/chatVisibleNotifications.ts",
+        "components/chat/ChatActivity**",
+        "components/chat/ChatToasts**",
+        "components/chat/RoomNotifyChoice**",
+        "components/chat/hooks/useChatActivity.ts",
+        "components/chat/hooks/useVisibleChatNotifications.ts",
+        "app/api/chat/activity/**"
+      ],
+      "public": [
+        { "file": "components/chat/ChatActivityBell.tsx", "offers": "The bell and its list, in the room header and the Six view's toolbar; and the four calls the chat screen uses to open what a notification or pop-up alert points at.", "onlyFrom": ["components/chat/room/ChatHeader.tsx", "components/chat/SixChat.tsx", "components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/ChatActivityContext.tsx", "offers": "The page's one shared read of the bell: the provider each chat screen wraps itself in, and the hook that hands the unread counts to whatever shows them (the sidebar, pins, the tab title, the Go live alerts, the helper)." },
+        { "file": "components/chat/ChatToasts.tsx", "offers": "The pop-up alerts, shown by the chat screen.", "onlyFrom": ["components/chat/PublicChat.tsx"] },
+        { "file": "components/chat/RoomNotifyChoice.tsx", "offers": "A room's notify choice (all messages, mentions only, muted), in the room header and the phone's info sheet.", "onlyFrom": ["components/chat/room/ChatHeader.tsx", "components/chat/room/PhoneInfoSheet.tsx"] },
+        { "file": "components/chat/hooks/useVisibleChatNotifications.ts", "offers": "Marks a member's notifications read as the messages they point at come on screen, for the three screens that show messages.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/ChatReplyPanel.tsx", "components/chat/DirectInbox.tsx"] },
+        { "file": "lib/chatActivity.ts", "offers": "The shape of what the bell reads (ChatActivity) and its empty value. No database, no network.", "onlyFrom": ["components/chat/room/ChatHeader.tsx", "components/chat/ChatTabCount.tsx", "components/chat/GoLiveAlerts.tsx", "lib/chatTabCount.ts"] },
+        { "file": "lib/chatRoomNotify.ts", "offers": "A room's notify level and the badge count that follows from it (roomNotifyLevel, roomBadgeCounts), for the sidebar, the pins and the room switcher. No database, no network.", "onlyFrom": ["components/chat/PublicChat.tsx", "components/chat/ChatPins.tsx", "components/chat/room/RoomNav.tsx"] },
+        { "file": "lib/chatToastsSwitches.ts", "offers": "The pop-up alert switches: the kinds a member can turn on and off, reading and saving a member's choices, and the event the club admin panel fires for its own alert. Passes on five names from lib/chatToasts.ts and nothing else." },
+        { "file": "lib/chatReads/activity.ts", "offers": "The bell's read, shared with the combined updates route, and the call that drops a member's remembered read after they act on a DM.", "onlyFrom": ["app/api/chat/updates/route.ts", "app/api/chat/inbox/route.ts"] }
       ],
       "allowed": []
     }

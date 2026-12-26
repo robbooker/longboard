@@ -7,7 +7,7 @@
 // The chat is made of areas (Gainers, Booker Stock Club, DMs, TV, Membership and Billing, Webinar
 // Sign-up, Calendar of Events, Reader, Tasks, Search, What's New, Studio and Stage, Phone
 // Notifications, Games, Short Selling News, AI Insights, Runner Risk Watch, Helper, Feature Requests,
-// Desk Strip, Polls, News, Clarity, Radio; the Trading Desk has its own, stricter wall in scripts/desk-wall). Each area is the set of files its globs in
+// Desk Strip, Polls, News, Clarity, Radio, Bell and Pop-up Alerts; the Trading Desk has its own, stricter wall in scripts/desk-wall). Each area is the set of files its globs in
 // scripts/area-walls/areas.json match, so a new file in an area's folder, or with its name prefix,
 // is guarded from the day it is added. The rule:
 //
