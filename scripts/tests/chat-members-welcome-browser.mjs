@@ -228,7 +228,9 @@ try {
     await page.waitForSelector(UPGRADE_ROW, { visible: true, timeout: 90000 });
     const rowsBefore = await appsRows();
     assert.deepEqual(rowsBefore.at(-1), ['inner-circle-upgrade', 'Upgrade to Inner Circle', '/chat/upgrade?src=app'], 'the upgrade row is last in Apps');
-    assert(rowsBefore.length > 1 && rowsBefore.slice(0, -1).every(r => r[2].startsWith('/chat?page=')), 'her apps come first, unchanged');
+    // Before it: the apps she has, then the Goal Grid row (a link to a page of its own, like this one).
+    assert.deepEqual(rowsBefore.at(-2), ['goal-grid', 'Goal Grid', '/chat/goal-grid'], 'the Goal Grid row stands just before it');
+    assert(rowsBefore.length > 2 && rowsBefore.slice(0, -2).every(r => r[2].startsWith('/chat?page=')), 'her apps come first, unchanged');
     assert.equal(await page.$eval(UPGRADE_ROW, a => a.getAttribute('aria-current')), null, 'not the current item in the chat');
     const sameBox = await page.evaluate(sel => { const a = document.querySelector(sel).getBoundingClientRect(), b = document.querySelector('#chat-room-navigation a[data-chat-app]').getBoundingClientRect(); return [a.height === b.height, a.left === b.left, a.width === b.width]; }, UPGRADE_ROW);
     assert.deepEqual(sameBox, [true, true, true], 'drawn like the other Apps rows');

@@ -396,8 +396,8 @@ describe("the real repo", { timeout: 30_000 }, () => {
     // Webinar Sign-up is no longer named here: it has two public files now (the email frame, the quiet-hours rule).
     // Desk Strip has none: it is a page of its own that nothing else imports. Radio has one: its control.
     // Design Vote has none, like Desk Strip: its own pages, and its content file (the style names) is for nobody else.
-    // The Goal Grid has none either: a page of its own, linked from nowhere, that nothing else imports.
-    const fewestPublic: Record<string, number> = { billing: 1, search: 1, tasks: 1, whatsnew: 0, runner: 1, deskstrip: 0, radio: 1, designvote: 0, goalgrid: 0 };
+    // The Goal Grid has one: who may open it, asked by the chat page to show or hide the link.
+    const fewestPublic: Record<string, number> = { billing: 1, search: 1, tasks: 1, whatsnew: 0, runner: 1, deskstrip: 0, radio: 1, designvote: 0, goalgrid: 1 };
     // The fewest files each area may hold, so a renamed folder or a wiped list cannot quietly empty an area.
     // Fifteen by default; the small areas are named with their real sizes (Phone Notifications 13, Short Selling
     // News 12, AI Insights 8, Runner Risk Watch 8, the Helper 12, Feature Requests 10 and Desk Strip 5 are whole features

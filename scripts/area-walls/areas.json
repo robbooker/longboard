@@ -587,7 +587,9 @@
         "app/chat/goal-grid/**",
         "app/api/chat/goal-grid/**"
       ],
-      "public": [],
+      "public": [
+        { "file": "lib/goalGrid/access.ts", "offers": "Who may open the Goal Grid (canUseGoalGrid): asked by the chat page, to show or hide the Goal Grid link.", "onlyFrom": ["app/chat/page.tsx"] }
+      ],
       "allowed": []
     }
   ]

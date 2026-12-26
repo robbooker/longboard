@@ -227,6 +227,12 @@ describe("Booker Bot in the Dual, Quad and Six views", () => {
     expect(noFaq.browser.go).not.toHaveBeenCalled();
   });
 
+  it("opens the Goal Grid at its own address", async () => {
+    const { ctx, browser } = setup();
+    expect(await runHelperAction("open_page", { page: "goal-grid" }, ctx)).toEqual({ ok: true, message: "Done. Opening the Goal Grid." });
+    expect(browser.go).toHaveBeenLastCalledWith("/chat/goal-grid");
+  });
+
   it("has an answer for every action in the catalog, with no em dash in any line", async () => {
     const params: Record<string, unknown> = {
       open_view: { view: "quad" },

@@ -1,5 +1,6 @@
 "use client";
 import type { ChatRoom } from "@/lib/publicChat";
+import { GOAL_GRID_ROW } from "@/lib/chatApps";
 import { quickSwitcherRooms } from "@/lib/chatSidebarGroups";
 import { useEffect, useState } from "react";
 import QuickSwitcher, { type QuickSwitchItem } from "../QuickSwitcher";
@@ -12,15 +13,24 @@ export function publishDmList(rows: DmListRow[]) {
   window.dispatchEvent(new CustomEvent("chat-dm-list", { detail: rows }));
 }
 
-/** Ctrl/⌘K quick switcher over the rooms this member can open and their DMs (QUICK-SWITCH). */
+/** The Goal Grid in the quick switcher: one item, only for whom the server said yes. */
+export function quickSwitcherGoalGrid(show: boolean, go: (href: string) => void): QuickSwitchItem[] {
+  if (!show) return [];
+  return [{ key: `page:${GOAL_GRID_ROW.id}`, label: GOAL_GRID_ROW.label, hint: "App", onSelect: () => go(GOAL_GRID_ROW.href) }];
+}
+
+/** Ctrl/⌘K quick switcher over the rooms this member can open, their DMs and the Goal Grid (QUICK-SWITCH). */
 export default function RoomQuickSwitcher({
   allowedRooms,
+  showGoalGrid = false,
   roomCounts,
   onClose,
   onSelectRoom,
   onSelectDm,
 }: {
   allowedRooms: ChatRoom[];
+  /** The Goal Grid item (the server decided: canUseGoalGrid). */
+  showGoalGrid?: boolean;
   roomCounts: Partial<Record<ChatRoom, number>> | undefined;
   onClose: () => void;
   onSelectRoom: (room: ChatRoom) => void;
@@ -52,6 +62,7 @@ export default function RoomQuickSwitcher({
           unread: dm.unread,
           onSelect: () => onSelectDm(dm.id),
         })),
+        ...quickSwitcherGoalGrid(showGoalGrid, (href) => window.location.assign(href)),
       ]}
     />
   );

@@ -28,7 +28,7 @@ import {
 } from "@/lib/chatScrollFollow";
 import { chatPagePath, chatPopoutTitle, openChatPopout, type ChatPopoutTarget } from "@/lib/chatPopout";
 import { chatPageId, chatPageName } from "@/lib/chatPageUrl";
-import { CHAT_APPS, isChatAppId, isPageApp } from "@/lib/chatApps";
+import { CHAT_APPS, GOAL_GRID_ROW, isChatAppId, isPageApp } from "@/lib/chatApps";
 import { beginMobileSend, watchChatViewport } from "@/lib/chatMobileSend";
 import { waitForAttachments } from "@/lib/chatAttachmentWaits";
 import { historyAutoload } from "@/lib/chatHistoryAutoload";
@@ -370,6 +370,8 @@ export type PublicChatProps = {
   apps?: ChatAppId[];
   /** The "Upgrade to Inner Circle" row in Apps: the server's yes or no (canSeeUpgradeRow). */
   innerCircleUpgrade?: boolean;
+  /** The "Goal Grid" row in Apps, in the quick switcher and for the Helper: the server's yes or no (canUseGoalGrid). */
+  goalGrid?: boolean;
   /** #454: this account has developer access (lib/chatDeveloperAccess.ts): the Developers link in Pages. */
   developerAccess?: boolean;
   /** #549: false for public-webinar-only sign-ins (no DMs, file uploads, AI routes, or poll creation). */
@@ -407,6 +409,7 @@ function PublicChatContent({
   goLiveSchedule,
   apps,
   innerCircleUpgrade = false,
+  goalGrid = false,
   developerAccess = false,
   canUseDms = true,
   canAttach = true,
@@ -3196,6 +3199,7 @@ function PublicChatContent({
         {switcherOpen && !pane && (
           <RoomQuickSwitcher
             allowedRooms={allowedRooms}
+            showGoalGrid={!!accountId && !!member && goalGrid}
             roomCounts={roomBadges}
             onClose={() => setSwitcherOpen(false)}
             onSelectRoom={(slug) => {
@@ -3259,6 +3263,7 @@ function PublicChatContent({
             showGainersPages={showGainersPages}
             apps={pane || !accountId || !member ? undefined : apps}
             showInnerCircleUpgrade={!pane && !!accountId && !!member && innerCircleUpgrade}
+            showGoalGrid={!pane && !!accountId && !!member && goalGrid}
             showDevelopersLink={!pane && !!accountId && !!member && developerAccess}
             canUseDms={canUseDms}
             openPageId={pageShown ? chatPage!.id : null}
@@ -4561,6 +4566,8 @@ export default function PublicChat(props: PublicChatProps) {
       hidden.parentNode!.insertBefore(shown, hidden);
   }, [shownView, keptView]);
   const canAccessSuperstar = !props.pane && !!props.accountId && !!member && !!props.apps?.includes("superstar");
+  // The Goal Grid is a page of its own; the Helper opens it only for whom the server said yes.
+  const showGoalGrid = !props.pane && !!props.accountId && !!member && !!props.goalGrid;
   const openSuperstarPage = useCallback(() => {
     helperActionsRef.current?.closeSearch();
     openChatPage(SUPERSTAR_PAGE);
@@ -4573,6 +4580,7 @@ export default function PublicChat(props: PublicChatProps) {
       hasAccount: Boolean(props.accountId),
       hasMember: Boolean(member),
       showFaq,
+      showGoalGrid,
       canAccessSuperstar,
       openView: (view, path) => {
         if (view === "single") chooseDualView(false);
@@ -4646,6 +4654,11 @@ export default function PublicChat(props: PublicChatProps) {
           }
           return true;
         }
+        if (page === "goal-grid") {
+          if (!showGoalGrid) return false;
+          window.location.assign(GOAL_GRID_ROW.href);
+          return true;
+        }
         return false;
       },
       jumpToLatest: () => {
@@ -4654,7 +4667,7 @@ export default function PublicChat(props: PublicChatProps) {
         return true;
       },
     }),
-    [currentRooms, props.popout, props.accountId, member, showFaq, canAccessSuperstar, setTheme, navigate, openChatPage],
+    [currentRooms, props.popout, props.accountId, member, showFaq, showGoalGrid, canAccessSuperstar, setTheme, navigate, openChatPage],
   );
   const realtime =
     !props.serverSession &&
