@@ -9,6 +9,7 @@ import { chatTypingEnabled } from "@/lib/chatTyping";
 import { chatTypingGrants } from "@/lib/chatTypingGrants";
 import { CHAT_UUID, findChatMember } from "@/lib/chatMembers";
 import { chatDmLiveEnabled } from "@/lib/chatRealtimeDm";
+import { CHAT_REALTIME_TOKEN_TTL_MS } from "@/lib/chatRealtimeToken";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,6 +37,8 @@ async function signedInMemberId(admin: NonNullable<ReturnType<typeof createChatA
  * (chatDmSignalMember in lib/chatRealtimeGrant.ts decides who gets one).
  * The rights come from chatRealtimeRights, which the chat page also uses to check a stored
  * token before reusing it (#652).
+ * The token is short-lived (CHAT_REALTIME_TOKEN_TTL_MS): an open window comes back here for the
+ * next one, and gets only what the account may read then.
  */
 export async function GET(req: NextRequest) {
   const auth = await requireChatUser(req);
@@ -53,7 +56,7 @@ export async function GET(req: NextRequest) {
   const tokenRequest = await createHttpClient({ key }).auth.createTokenRequest({
     clientId,
     capability,
-    ttl: 60 * 60 * 1000,
+    ttl: CHAT_REALTIME_TOKEN_TTL_MS,
   });
   return json(tokenRequest);
 }

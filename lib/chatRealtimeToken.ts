@@ -27,10 +27,17 @@
 import type { ChatCapability } from "./chatTyping";
 
 export const CHAT_REALTIME_TOKEN_KEY = "longboard-chat-realtime-token-v1";
+/**
+ * How long a token the server signs lasts. An open window renews it by itself shortly before it
+ * ends (Ably asks the window's authCallback, which is always a fresh request to the token route),
+ * and the route signs only what the account may read at that moment. So this is also the longest
+ * that live updates can go on reaching a window after its access was taken away.
+ */
+export const CHAT_REALTIME_TOKEN_TTL_MS = 15 * 60_000;
 /** A stored token is used only while at least this much of its life is left. */
-export const CHAT_REALTIME_TOKEN_MIN_LIFE_MS = 10 * 60_000;
-/** Longer than any token the server asks for (60 minutes); anything longer is not trusted. */
-export const CHAT_REALTIME_TOKEN_MAX_LIFE_MS = 2 * 60 * 60_000;
+export const CHAT_REALTIME_TOKEN_MIN_LIFE_MS = 5 * 60_000;
+/** Twice the life the server asks for; a stored token that claims a longer life is not trusted. */
+export const CHAT_REALTIME_TOKEN_MAX_LIFE_MS = 2 * CHAT_REALTIME_TOKEN_TTL_MS;
 export const CHAT_REALTIME_TOKEN_URL = "/api/chat/realtime-token";
 
 /** The parts of an Ably token this keeps (Ably's TokenDetails). */
