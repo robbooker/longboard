@@ -47,6 +47,7 @@ import {
   type AggsFetcher,
 } from "@/lib/gainersLevelsServer";
 import { nyClockToUtcMs, type PolygonAgg } from "@/lib/polygon/client";
+import { GAINERS_TABLE_SHARE_MS, resetGainersTableShare, sharedGainersTable } from "@/lib/chatGainersTableShared";
 
 describe("pickGainersLevels", () => {
   it("price above CMP and SMA: uses missed pivots above and CMP + SMA200 below", () => {
@@ -499,6 +500,7 @@ describe("loadGainersLevels, loadDailyPart, and /api/chat/gainers/levels", () =>
   beforeEach(() => {
     vi.clearAllMocks();
     resetGainersLevelsCache();
+    resetGainersTableShare();
     tableRows = [{ ticker: "SMX" }, { ticker: "BOOM" }];
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
@@ -508,6 +510,7 @@ describe("loadGainersLevels, loadDailyPart, and /api/chat/gainers/levels", () =>
 
   afterEach(() => {
     resetGainersLevelsCache();
+    resetGainersTableShare();
     vi.useRealTimers();
   });
 
@@ -896,6 +899,8 @@ describe("loadGainersLevels, loadDailyPart, and /api/chat/gainers/levels", () =>
     expect(aggs).not.toHaveBeenCalled();
 
     // Gainers table unavailable -> 503 without calling Polygon
+    // (The 404 above just read today's rows, and they answer "yes" for 5 seconds: start without them.)
+    resetGainersTableShare();
     tableRows = null;
     expect((await get("?ticker=SMX")).status).toBe(503);
     expect(aggs).not.toHaveBeenCalled();
@@ -920,6 +925,103 @@ describe("loadGainersLevels, loadDailyPart, and /api/chat/gainers/levels", () =>
         { kind: "sma200", price: 4.505, label: "200 SMA (2 min)", pct: -9.9 },
         { kind: "cmp", price: 4, label: "Monthly pivot", pct: -20 },
       ],
+    });
+  });
+
+  describe("the table check reuses the rows the Gainers Table just read", () => {
+    const levels = (ticker: string) => GET(new NextRequest(`https://chat.test/api/chat/gainers/levels?ticker=${ticker}`));
+    const tableReads = () => rpc.mock.calls.filter(([name]) => name === "chat_gainers_table").length;
+    // The table route's build, with its own lookups failing quietly (no Polygon here): what matters is its read of the day's rows.
+    const tableBuilt = () => sharedGainersTable({ rpc }, "2026-11-06").catch(() => undefined);
+    const tableRow = (ticker: string) => ({ ticker, last_alert_at: "2026-11-06T14:30:00+00:00", alerts: 1, country: null });
+
+    beforeEach(() => {
+      mockPolygonData();
+      tableRows = [tableRow("SMX"), tableRow("BOOM")];
+      // The table build's price and share lookups must never reach the network from here.
+      vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("no network in tests"); }));
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("a ticker on the table the table route just read needs no database call", async () => {
+      await tableBuilt();
+      expect(tableReads()).toBe(1);
+      expect((await levels("SMX")).status).toBe(200);
+      expect((await levels("BOOM")).status).toBe(200);
+      expect(tableReads()).toBe(1);
+    });
+
+    it("a ticker that is not on today's table is still refused, from a new read every time", async () => {
+      await tableBuilt();
+      aggs.mockClear();
+      for (let i = 0; i < 3; i++) {
+        const res = await levels("AAPL");
+        expect(res.status).toBe(404);
+        expect(await res.json()).toEqual({ ok: false });
+      }
+      expect(tableReads()).toBe(4);
+      expect(aggs).not.toHaveBeenCalled();
+    });
+
+    it("a stock that alerted after the shared rows were read is found by the new read", async () => {
+      await tableBuilt();
+      tableRows = [tableRow("SMX"), tableRow("BOOM"), tableRow("NEWT")];
+      expect((await levels("NEWT")).status).toBe(200);
+      expect(tableReads()).toBe(2);
+      // And that read's rows are the shared ones now.
+      expect((await levels("NEWT")).status).toBe(200);
+      expect(tableReads()).toBe(2);
+    });
+
+    it("reads again once the shared rows are 5 seconds old, and yesterday's rows never answer for today", async () => {
+      expect((await levels("SMX")).status).toBe(200);
+      vi.setSystemTime(NOW + GAINERS_TABLE_SHARE_MS - 1);
+      expect((await levels("SMX")).status).toBe(200);
+      expect(tableReads()).toBe(1);
+      vi.setSystemTime(NOW + GAINERS_TABLE_SHARE_MS);
+      expect((await levels("SMX")).status).toBe(200);
+      expect(tableReads()).toBe(2);
+
+      resetGainersTableShare();
+      vi.setSystemTime(Date.parse("2026-11-07T04:59:58Z"));
+      expect((await levels("SMX")).status).toBe(200);
+      tableRows = [];
+      vi.setSystemTime(Date.parse("2026-11-07T05:00:01Z"));
+      expect((await levels("SMX")).status).toBe(404);
+      expect(rpc).toHaveBeenLastCalledWith("chat_gainers_table", { p_day: "2026-11-07" });
+    });
+
+    it("a failed read is not kept: 503, then the next request reads again", async () => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      tableRows = null;
+      expect((await levels("SMX")).status).toBe(503);
+      rpc.mockImplementationOnce(async () => {
+        throw new Error("network");
+      });
+      expect((await levels("SMX")).status).toBe(503);
+      expect(aggs).not.toHaveBeenCalled();
+      tableRows = [tableRow("SMX")];
+      expect((await levels("SMX")).status).toBe(200);
+      expect(tableReads()).toBe(3);
+      errSpy.mockRestore();
+    });
+
+    it("the member is checked on every request, and a refused one gets nothing from the shared rows", async () => {
+      await tableBuilt();
+      expect((await levels("SMX")).status).toBe(200);
+      expect(auth).toHaveBeenCalledTimes(1);
+      const polygonCalls = aggs.mock.calls.length;
+      auth.mockResolvedValueOnce({ ok: false, status: 401, error: "sign_in_required" });
+      const signedOut = await levels("SMX");
+      expect(signedOut.status).toBe(401);
+      expect(await signedOut.json()).toEqual({ ok: false, error: "sign_in_required" });
+      auth.mockResolvedValueOnce({ ...member, access: { longboard: false, shortscout: false, admin: false } });
+      const noRoom = await levels("SMX");
+      expect(noRoom.status).toBe(403);
+      expect(await noRoom.json()).toEqual({ ok: false, error: "room_access_required" });
+      expect(auth).toHaveBeenCalledTimes(3);
+      expect(tableReads()).toBe(1);
+      expect(aggs.mock.calls.length).toBe(polygonCalls);
     });
   });
 
