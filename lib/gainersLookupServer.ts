@@ -5,6 +5,9 @@
 //   3. the TradeZero borrow cost (tradezero.mjs, through the same borrowRound the desktop runs).
 // The DilutionTracker News tab read (#387) needs a signed-in browser and stays on the desktop, as does
 // reading a company's page when the API can't answer for it.
+// With GAINERS_NEWS_ON_SERVER set ("shadow" or "1"; off by default) a run also asks for each ticker's
+// press releases from a source that needs no browser, after the facts (lib/gainersLookupServerNews.ts). That
+// is beside the desktop's News tab read, never instead of it.
 //
 // Every limit of the desktop program holds here, with its memory kept in the database (gainersLookupStore):
 //  * One run at a time: a run takes the lease or does nothing, so two runs can never both ask TradeZero.
@@ -27,6 +30,8 @@ import { parseGainersIb, type GainersIbInput } from "@/lib/chatGainersIb";
 import { parseGainersBorrow, type GainersBorrowInput } from "@/lib/chatGainersBorrow";
 import { parseGainersFacts, type GainersFactsInput } from "@/lib/chatGainersFacts";
 import type { GainersLookupLists } from "@/lib/chatGainersLookup";
+import type { GainersNewsItemInput } from "@/lib/chatGainersNews";
+import { newsPart, serverNewsEnv } from "@/lib/gainersLookupServerNews";
 import { BORROW_CLAIM_MS, SERVER_ALIVE_MS, dayJustStarted, serverLookupEnv, type LookupState, type LookupStore, type LookupWork } from "@/lib/gainersLookupStore";
 import { createDtApi } from "../scripts/gainers-lookup/dt-api.mjs";
 import { createIbReader, ibPosts, ibRowsFor, ibUnsent } from "../scripts/gainers-lookup/ib.mjs";
@@ -40,6 +45,8 @@ export const LEASE_SECONDS = 330;
 export const RUN_BUDGET_MS = 45_000;
 /** Facts stop starting new tickers here, so IB and borrow get their turn in the same run. */
 export const FACTS_BUDGET_MS = 20_000;
+/** The news part starts no new ticker after this long into a run. */
+export const NEWS_BUDGET_MS = 30_000;
 export const IB_POLL_MS = 5 * 60_000;
 /** Before a run's first TradeZero request: keeps the gaps to the run before it. */
 export const TZ_RUN_GAP_MS = 2_000;
@@ -54,6 +61,10 @@ export type GainersLookupDeps = {
   saveBorrow: (day: string, borrow: GainersBorrowInput) => Promise<boolean>;
   saveIb: (ib: GainersIbInput) => Promise<number | null>;
   ibFor: (tickers: string[]) => Promise<Map<string, GainersIb> | null>;
+  /** The server's press releases for one ticker, saved WITHOUT marking it read for the day (GAINERS_NEWS_ON_SERVER=1 only). */
+  saveNews?: (ticker: string, items: GainersNewsItemInput[]) => Promise<number | null>;
+  /** #436: the newest release under the stock's first alert today, after a save. */
+  postHeadline?: (day: string, ticker: string) => Promise<unknown>;
   /** One file from IB's FTP server (lib/gainersIbFtp.ts). */
   ftpGet: (name: string, options?: { timeout?: number }) => Promise<Buffer>;
   fetch?: typeof globalThis.fetch;
@@ -70,6 +81,8 @@ export type GainersLookupResult = {
   facts?: number;
   ib?: number;
   borrow?: number;
+  /** Tickers asked for press releases this run (only with GAINERS_NEWS_ON_SERVER set). */
+  news?: number;
 };
 
 const message = (error: unknown) => (error instanceof Error ? error.message : "failed");
@@ -275,6 +288,18 @@ export async function runGainersLookup(given: GainersLookupDeps): Promise<Gainer
         say(`facts: ${message(error)}`);
         return 0;
       });
+    // Press releases (off unless GAINERS_NEWS_ON_SERVER is "shadow" or "1"): beside the desktop's read, never instead of it.
+    const news = serverNewsEnv(given.env);
+    if (news.mode !== "off") {
+      const saveNews = deps.saveNews;
+      if (!news.fmpKey) say("news skipped: FMP_API_KEY isn't set");
+      else if (news.mode === "on" && !saveNews) say("news skipped: it can't be saved here");
+      else
+        result.news = await newsPart({ store, mode: news.mode, key: news.fmpKey, fetch: deps.fetch, now, sleep: deps.sleep, say, saveNews: saveNews ?? (async () => null), postHeadline: deps.postHeadline }, day, lists, work, started + NEWS_BUDGET_MS).catch((error) => {
+          say(`news: ${message(error)} (is the 20270208120000 migration applied?); nothing more asked this run`);
+          return 0;
+        });
+    }
     if (now() < started + RUN_BUDGET_MS) result.ib = await ibPart(deps, lists, state);
     if (!env.tz) say("borrow checks skipped: GAINERS_TZ_API_KEY_ID, GAINERS_TZ_API_SECRET_KEY and GAINERS_TZ_ACCOUNT_ID aren't all set");
     result.borrow = await (async () => {

@@ -55,6 +55,7 @@ same database functions as `POST /api/chat/gainers/facts`.
 | TradeZero borrow cost | server | this program |
 | Interactive Brokers fee and shares | server | this program |
 | Press releases from the News tab (#387) | this program | this program |
+| Press releases from a source with no browser | server, beside this program (only with `GAINERS_NEWS_ON_SERVER`) | nobody |
 
 - **The switch** is on the server: `GAINERS_LOOKUP_ON_SERVER=1` in Vercel. Anything else and the job
   does nothing; this program then does everything, exactly as before #664.
@@ -105,6 +106,33 @@ same database functions as `POST /api/chat/gainers/facts`.
   it off: unset the switch (this program picks everything up within a poll).
 - Logs: Vercel, lines starting `gainers-lookup:`. Tests (fakes only, no network):
   `npx vitest run lib/__tests__/gainersLookupServer.test.ts lib/__tests__/gainersLookupCronRoute.test.ts lib/__tests__/chatGainersFactsRoute.test.ts`.
+
+### Press releases on the server too (`GAINERS_NEWS_ON_SERVER`, off by default)
+
+So the news does not go blank when this computer is off, the server job can ask for each ticker's press
+releases itself (`lib/gainersLookupServerNews.ts`; FMP press releases, then FMP stock news as a fallback
+when there is no release from the last 3 days). It runs beside this program's News tab read, never
+instead of it.
+
+- **The switch** (Vercel; the job also needs `GAINERS_LOOKUP_ON_SERVER=1` and `FMP_API_KEY`):
+  - unset, or anything else: off. Nothing is asked and nothing changes.
+  - `GAINERS_NEWS_ON_SERVER=shadow`: asks and only logs. Each would-be release is one line,
+    `gainers-lookup: news shadow TICK: would save "…" published <time> fetched <time> (N s after; ask K)`.
+    Nothing members see is written. Compare with this program's read time
+    (`chat_gainers_news_checks.checked_at`) to measure the delay on a live day.
+  - `GAINERS_NEWS_ON_SERVER=1`: saves the releases and posts the newest under the stock's first alert.
+- **This program's read is never stopped.** The server never marks a ticker read for the day, so `news`
+  in `GET /api/chat/gainers/facts` lists it until this program's own read is saved. An empty server
+  answer writes nothing.
+- **No headline twice.** Server rows have keys starting `srv:`. A release this program already saved
+  is not added again (a linkless copy takes the server's link); when this program later saves a release
+  with its own link, the server's copy is removed.
+- **How often:** each ticker in today's table when it shows up; with nothing from the last 24 hours it
+  is asked again after 2, 5, 10, 20 and 30 minutes (6 asks at most a day).
+- **Before turning it on (either value):** apply `20270208120000_chat_gainers_news_server.sql` (production
+  and the preview database). Without it the job says it can't write its list and asks nothing.
+- Tests: `npx vitest run lib/__tests__/gainersLookupServerNews.test.ts` and
+  `node scripts/tests/chat-gainers-news-server-database.mjs`.
 
 ## Company facts from the DilutionTracker API (#534)
 

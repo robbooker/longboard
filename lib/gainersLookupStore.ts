@@ -56,7 +56,8 @@ export type LookupState = {
   /** The New York day on which the TradeZero checks were handed back to the desktop program. */
   borrowDesktopDay: string | null;
 };
-export type LookupWorkKind = "facts" | "borrow";
+/** "news": the server's own press-release asks (lib/gainersLookupServerNews.ts; needs the 20270208120000 migration). */
+export type LookupWorkKind = "facts" | "borrow" | "news";
 export type LookupWork = {
   kind: LookupWorkKind;
   ticker: string;

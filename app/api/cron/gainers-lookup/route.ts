@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createChatAdminClient } from "@/lib/chatAdmin";
-import { gainersLookupLists, saveGainersBorrow, saveGainersFacts, saveGainersIb } from "@/lib/chatGainersLookup";
+import { postGainersAlertNews } from "@/lib/chatGainersAlertNews";
+import { gainersLookupLists, saveGainersBorrow, saveGainersFacts, saveGainersIb, saveGainersNewsServer } from "@/lib/chatGainersLookup";
+import { publishRoomEventAfterResponse } from "@/lib/chatRealtimePublish";
 import { ibForTickers } from "@/lib/chatGainersIbDb";
 import { ftpGetNode } from "@/lib/gainersIbFtp";
 import { runGainersLookup } from "@/lib/gainersLookupServer";
@@ -15,7 +17,8 @@ export const maxDuration = 300;
 /**
  * #664: the Gainers Table lookups (company facts, TradeZero borrow cost, Interactive Brokers' file),
  * every minute. Does nothing unless GAINERS_LOOKUP_ON_SERVER is "1"; the rules are in
- * lib/gainersLookupServer.ts. It only ever asks TradeZero for a price.
+ * lib/gainersLookupServer.ts. It only ever asks TradeZero for a price. With GAINERS_NEWS_ON_SERVER
+ * ("shadow" or "1"; off by default) it also asks for press releases (lib/gainersLookupServerNews.ts).
  */
 export async function GET(req: NextRequest) {
   const secret = process.env.CRON_SECRET;
@@ -34,6 +37,12 @@ export async function GET(req: NextRequest) {
     saveIb: (ib) => saveGainersIb(db, ib),
     ibFor: (tickers) => ibForTickers(db, tickers),
     ftpGet: ftpGetNode,
+    // Press releases (only with GAINERS_NEWS_ON_SERVER=1): saved without marking the ticker read for the
+    // day, then the newest goes under the stock's first alert today, as after a desktop read (#436).
+    saveNews: (ticker, items) => saveGainersNewsServer(db, ticker, items),
+    postHeadline: async (day, ticker) => {
+      if ((await postGainersAlertNews(db, day, ticker)) === "posted") publishRoomEventAfterResponse("gainers", { kind: "changed", topics: ["history"] });
+    },
   });
   return NextResponse.json(result, { headers });
 }
