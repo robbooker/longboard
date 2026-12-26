@@ -17,9 +17,9 @@ describe("content/designVote.ts", () => {
 
   it("is the real vote: three screens of ten designs, the same ten code names on each", () => {
     expect(DESIGN_VOTE_SCREENS).toEqual([
-      { id: "room", label: "The main room, on a computer" },
-      { id: "six", label: "Six rooms at once" },
-      { id: "phone-room", label: "The main room, on a phone" },
+      { id: "room", label: "The main room, on a computer", width: 1600, height: 1000 },
+      { id: "six", label: "Six rooms at once", width: 1600, height: 1000 },
+      { id: "phone-room", label: "The main room, on a phone", width: 585, height: 1266 },
     ]);
     const names = ["Alder", "Aspen", "Cedar", "Elm", "Hazel", "Juniper", "Linden", "Maple", "Rowan", "Willow"];
     for (const screen of DESIGN_VOTE_SCREENS) expect(DESIGN_VOTE_ENTRIES.filter((entry) => entry.screen === screen.id).map((entry) => entry.style).sort()).toEqual(names);
@@ -28,6 +28,23 @@ describe("content/designVote.ts", () => {
     for (const entry of DESIGN_VOTE_ENTRIES) {
       expect(entry.id).toMatch(/^[a-z0-9]{10}$/);
       expect(entry.image).toBe(`/design-vote/${entry.id}.jpg`);
+    }
+  });
+
+  it("every picture is exactly the size its screen says, so the page can keep its place before it loads", () => {
+    // A JPEG says its size in its "start of frame" block: two bytes of height, then two of width.
+    const sizeOf = (file: Buffer) => {
+      for (let at = 2; at + 9 < file.length; ) {
+        if (file[at] !== 0xff) throw new Error("not a JPEG");
+        const marker = file[at + 1];
+        if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return { width: file.readUInt16BE(at + 7), height: file.readUInt16BE(at + 5) };
+        at += 2 + file.readUInt16BE(at + 2);
+      }
+      throw new Error("no size found");
+    };
+    for (const entry of DESIGN_VOTE_ENTRIES) {
+      const screen = DESIGN_VOTE_SCREENS.find((item) => item.id === entry.screen);
+      expect({ image: entry.image, ...sizeOf(readFileSync(join(root, "public", entry.image))) }).toEqual({ image: entry.image, width: screen?.width, height: screen?.height });
     }
   });
 

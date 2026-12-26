@@ -3,7 +3,7 @@ import { buildBallot, type DesignVoteContent, type VoterPick } from "../designVo
 import { designVoteResults, votersWhoFinished, type SavedPick } from "../designVote/results";
 
 const content: DesignVoteContent = {
-  screens: [{ id: "room", label: "The room" }, { id: "inbox", label: "The inbox" }],
+  screens: [{ id: "room", label: "The room", width: 800, height: 500 }, { id: "inbox", label: "The inbox", width: 800, height: 500 }],
   entries: [
     { id: "r1", screen: "room", style: "Alpha", image: "/design-vote/r1.jpg" },
     { id: "r2", screen: "room", style: "Bravo", image: "/design-vote/r2.jpg" },
