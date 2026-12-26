@@ -1,12 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { clubRoomAccess } from "@/lib/chatAccess";
 import { createChatAdminClient } from "@/lib/chatAdmin";
 import { requireChatUser } from "@/lib/chatAuth";
 import { isChatAdmin } from "@/lib/chatRole";
 import { clientIpFromHeaders } from "@/lib/clientIp";
 import { createWebinarRateLimiter } from "@/lib/signupRateLimit";
 import type { DesignVoteContent, DesignVoteFlags } from "./ballot";
-import { designVoteContent, designVoteFlags } from "./flags";
+import { designVoteContent, designVoteFlags, designVoteOfferUrl } from "./flags";
 import { designVoteLimitHash } from "./voter";
 
 // What the vote's public routes share: who is asking, whether the vote is open to them, and the
@@ -15,8 +16,14 @@ import { designVoteLimitHash } from "./voter";
 
 export const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
-export type DesignVoteViewer = { admin: boolean; accountId: string | null };
-const NOBODY: DesignVoteViewer = { admin: false, accountId: null };
+/** `hasClub`: signed in and already able to open the Booker Stock Club room (so no offer card). */
+export type DesignVoteViewer = { admin: boolean; accountId: string | null; hasClub: boolean };
+const NOBODY: DesignVoteViewer = { admin: false, accountId: null, hasClub: false };
+
+/** The offer card's link for this viewer, or null: switched off, or they already have the club. */
+export function offerUrlFor(viewer: DesignVoteViewer): string | null {
+  return viewer.hasClub ? null : designVoteOfferUrl();
+}
 
 /** The chat sign-in behind this request, if there is one. Signed out, or any trouble checking: nobody. */
 export async function designVoteViewer(req?: NextRequest): Promise<DesignVoteViewer> {
@@ -24,24 +31,33 @@ export async function designVoteViewer(req?: NextRequest): Promise<DesignVoteVie
     const auth = await requireChatUser(req);
     // People only: an API token or an agent is not a voter's sign-in.
     if (!auth.ok || auth.apiToken || auth.agent) return NOBODY;
-    return { admin: isChatAdmin(auth), accountId: auth.user.id };
+    return { admin: isChatAdmin(auth), accountId: auth.user.id, hasClub: clubRoomAccess(auth.access) };
   } catch {
     return NOBODY;
   }
 }
 
 export type DesignVoteRequest =
-  | { ok: true; flags: DesignVoteFlags; content: DesignVoteContent; viewer: DesignVoteViewer; db: SupabaseClient }
+  | { ok: true; flags: DesignVoteFlags; content: DesignVoteContent; viewer: DesignVoteViewer; db: SupabaseClient; preview: boolean }
   | { ok: false; response: NextResponse };
 
-/** Opens a public vote route: closed to everyone but admins while DESIGN_VOTE_OPEN is false. */
+/** The made-up voter an admin's preview runs as. Never written to any table. */
+export const PREVIEW_VOTER = "00000000-0000-4000-8000-000000000000";
+
+/**
+ * Opens a public vote route: closed to everyone but admins while DESIGN_VOTE_OPEN is false.
+ * `preview` is true for that admin: the routes then work as usual but save nothing at all (no
+ * picks, no entry, no cookie), so the tables are empty on the day the vote opens.
+ */
 export async function openDesignVoteRequest(req: NextRequest): Promise<DesignVoteRequest> {
   const flags = designVoteFlags();
+  // Past the closing time the vote is over for everyone: nothing more is read or saved here.
+  if (flags.ended) return { ok: false, response: json({ error: "ended", message: "Voting has closed. Thank you." }, 403) };
   const viewer = await designVoteViewer(req);
   if (!flags.open && !viewer.admin) return { ok: false, response: json({ error: "closed" }, 403) };
   const db = createChatAdminClient();
   if (!db) return { ok: false, response: json({ error: "unavailable" }, 503) };
-  return { ok: true, flags, content: designVoteContent(), viewer, db };
+  return { ok: true, flags, content: designVoteContent(), viewer, db, preview: !flags.open };
 }
 
 // Rate limits. Two layers, both existing house helpers:
@@ -62,10 +78,14 @@ const NO_GLOBAL_CAP = 1_000_000_000;
 
 const pickLimiter = createWebinarRateLimiter({ windowMs: 60_000, ipLimit: PICKS_PER_MINUTE.ip, emailLimit: PICKS_PER_MINUTE.voter, maxKeys: 20_000 });
 const entryLimiter = createWebinarRateLimiter({ windowMs: 600_000, ipLimit: ENTRIES_PER_TEN_MINUTES.ip, emailLimit: ENTRIES_PER_TEN_MINUTES.voter });
+const commentLimiter = createWebinarRateLimiter({ windowMs: 600_000, ipLimit: ENTRIES_PER_TEN_MINUTES.ip, emailLimit: ENTRIES_PER_TEN_MINUTES.voter });
+// "How everyone voted" is read from a 60-second copy, and each voter may ask for it 20 times a minute.
+const everyoneLimiter = createWebinarRateLimiter({ windowMs: 60_000, ipLimit: 300, emailLimit: 20, maxKeys: 20_000 });
 
 /** The in-memory limit. False when this address or this voter is going too fast. */
-export function withinDesignVoteLimit(kind: "pick" | "entry", req: NextRequest, voterId: string): boolean {
-  return (kind === "pick" ? pickLimiter : entryLimiter).checkAndConsume(clientIpFromHeaders(req.headers), voterId).ok;
+export function withinDesignVoteLimit(kind: "pick" | "entry" | "comment" | "everyone" | "click", req: NextRequest, voterId: string): boolean {
+  const limiter = { pick: pickLimiter, entry: entryLimiter, comment: commentLimiter, everyone: everyoneLimiter, click: commentLimiter }[kind];
+  return limiter.checkAndConsume(clientIpFromHeaders(req.headers), voterId).ok;
 }
 
 /**
@@ -73,7 +93,7 @@ export function withinDesignVoteLimit(kind: "pick" | "entry", req: NextRequest, 
  * hour's allowance; when the limiter cannot answer, the request goes through (as the newsletter
  * sign-up does), so a limiter fault never stops a voter.
  */
-export async function claimDesignVoteSlot(db: Pick<SupabaseClient, "rpc">, kind: "ballot" | "entry", req: NextRequest): Promise<boolean> {
+export async function claimDesignVoteSlot(db: Pick<SupabaseClient, "rpc">, kind: "ballot" | "entry" | "comment", req: NextRequest): Promise<boolean> {
   const ipHash = designVoteLimitHash("ip", clientIpFromHeaders(req.headers));
   if (!ipHash) return true;
   try {

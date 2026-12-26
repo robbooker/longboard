@@ -663,18 +663,19 @@ private, as are the bell's route, its hook, the counters, and the order and read
 
 Allowed crossings: none.
 
-#### Design Vote (`designvote`, 22 files)
+#### Design Vote (`designvote`, 34 files)
 
 The public design vote at `/design-vote`: the blind knockout between designs, the voter cookie, the
-saved picks, the optional prize draw entry and its rules page, and the admin results and draw at
-`/chat/design-vote/results`.
+saved picks, the finished page (favourites, every design, how everyone voted, one optional
+question), the optional prize draw entry and its rules page, and the admin results, CSV file and
+draw at `/chat/design-vote/results`.
 
 Lives in: `lib/designVote/`, `components/designVote/`, `content/designVote*`, `app/design-vote/`,
 `app/api/design-vote/`, `app/chat/design-vote/`, `app/api/chat/design-vote/`.
 
 Public files: none. Nothing outside imports it, and nothing should: `content/designVote.ts` holds
-the style names, and the vote is blind. Inside the area the voting screen
-(`components/designVote/DesignVote.tsx`) must not import the content file either;
+the designs' code names, and the vote is blind until a voter has finished. Inside the area no
+browser component (`components/designVote/`) may import the content file either;
 `lib/__tests__/designVoteBlind.test.ts` checks that. Allowed crossings: none. It uses shared code
 only (the chat sign-in check, the admin check, the service client, the two rate limiters).
 

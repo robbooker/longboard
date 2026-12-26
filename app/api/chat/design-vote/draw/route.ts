@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 // The design vote's prize draw. Admins only, signed in as a person (no API tokens).
 // Two winners are chosen with the server's cryptographic random numbers from the entries whose
-// voter finished every screen, and the draw is written down (chat_design_vote_draws, which cannot be
+// voter finished every screen (an email address entered more than once counts once), and the draw is written down (chat_design_vote_draws, which cannot be
 // changed or deleted) before anything is shown. So it cannot be quietly run again until the result
 // suits: a first draw needs { }; once there is a draw, another needs { redraw: true, reason } and is
 // recorded beside the first with its reason. Nobody is emailed. The winners' addresses are not in
@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
     const [entries, picks] = await Promise.all([readAllEntries(db), readAllPicks(db)]);
     const eligible = eligibleEntries(entries, votersWhoFinished(designVoteContent(), picks));
     const winners = drawWinners(eligible);
-    if (!winners) return json({ error: "too_few", message: "A draw needs at least two entries from voters who finished every screen." }, 409);
+    if (!winners) return json({ error: "too_few", message: "A draw needs at least two different email addresses from voters who finished every screen." }, 409);
     const saved = await saveDraw(db, { number: draws.length + 1, drawnBy: auth.user.id, eligible: eligible.length, winners, reason: redraw ? reason : null });
     if (saved === "taken") return json({ error: "already_drawn", message: "Someone else has just made this draw." }, 409);
     if (saved === "failed") return json({ error: "unavailable", message: "The draw could not be recorded, so no winners were chosen. Please try again." }, 503);

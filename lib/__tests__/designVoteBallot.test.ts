@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildBallot, checkPick, designVoteContentProblems, publicState, type DesignVoteContent, type VoterPick } from "../designVote/ballot";
+import { buildBallot, checkPick, designVoteContentProblems, deviceClass, publicState, readDecisionMs, runnersUp, type DesignVoteContent, type VoterPick } from "../designVote/ballot";
+import { replayBracket } from "../designVote/bracket";
 
 // Made-up content with style names that could not be anything else, so a leak is easy to spot.
 const STYLES = ["STYLE-ALPHA-SECRET", "STYLE-BRAVO-SECRET", "STYLE-CHARLIE-SECRET"];
@@ -9,7 +10,7 @@ const content: DesignVoteContent = {
 };
 const VOTER = "11111111-1111-4111-8111-111111111111";
 const flags = { reveal: false, rulesFinal: true };
-const nobody = { admin: false, entered: false };
+const nobody: { admin: boolean; entered: boolean; commented?: boolean; offerUrl?: string | null } = { admin: false, entered: false };
 const state = (picks: VoterPick[], f = flags, viewer = nobody) => publicState(buildBallot(content, VOTER, picks), f, viewer, "Prize line");
 
 /** Votes like a person: answers whatever pair is shown, `count` times. */
@@ -35,8 +36,37 @@ describe("design vote ballot: what the voting page is sent", () => {
     expect(picks.length).toBe(6);
     const done = state(picks);
     expect(done).toMatchObject({ done: true, completed: 3, turn: null });
-    expect(done.favourites.map((favourite) => favourite.screen)).toEqual(["The room", "The inbox", "On a phone"]);
-    expect(done.favourites.map((favourite) => favourite.entry?.id)).toEqual([picks[1].winner, picks[3].winner, picks[5].winner]);
+    expect(done.finale?.map((screen) => screen.label)).toEqual(["The room", "The inbox", "On a phone"]);
+    expect(done.finale?.map((screen) => screen.favourite?.id)).toEqual([picks[1].winner, picks[3].winner, picks[5].winner]);
+  });
+
+  it("the finished page has the runners-up and every design, marked, for each screen", () => {
+    const picks = vote(99);
+    const finale = state(picks).finale ?? [];
+    finale.forEach((screen, index) => {
+      const [first, last] = [picks[index * 2], picks[index * 2 + 1]];
+      const lost = (pick: VoterPick) => (pick.winner === pick.a ? pick.b : pick.a);
+      // The final's loser first, then the design knocked out in the round before.
+      expect(screen.runnersUp.map((entry) => entry.id)).toEqual([lost(last), lost(first)]);
+      expect(screen.all.map((entry) => entry.id).sort()).toEqual(content.entries.filter((entry) => entry.screen === screen.id).map((entry) => entry.id).sort());
+      expect(screen.all.find((entry) => entry.mark === "favourite")?.id).toBe(last.winner);
+      expect(screen.all.filter((entry) => entry.mark === "runner-up").length).toBe(2);
+    });
+  });
+
+  it("runners-up are the final's loser and the semi-finals' losers, and nobody from earlier rounds", () => {
+    const eight = Array.from({ length: 8 }, (_, i) => `d${i}`);
+    const saved: Array<{ a: string; b: string; winner: string | null }> = [];
+    for (let bracket = replayBracket(eight, saved, "v:s"); bracket.next; bracket = replayBracket(eight, saved, "v:s")) saved.push({ a: bracket.next[0], b: bracket.next[1], winner: bracket.next[0] });
+    const bracket = replayBracket(eight, saved, "v:s");
+    const loser = (index: number) => (saved[index].winner === saved[index].a ? saved[index].b : saved[index].a);
+    expect(runnersUp(bracket)).toEqual([loser(6), loser(4), loser(5)]);
+    expect(runnersUp(replayBracket(eight, saved.slice(0, 6), "v:s"))).toEqual([]);
+    // A skipped final: no favourite, and both finalists are runners-up.
+    const skipped = replayBracket(eight, [...saved.slice(0, 6), { ...saved[6], winner: null }], "v:s");
+    expect(skipped.champion).toBeNull();
+    expect(runnersUp(skipped).slice(0, 2).sort()).toEqual([saved[6].a, saved[6].b].sort());
+    expect(runnersUp(skipped).length).toBe(4);
   });
 
   it("resumes from saved picks at any point, in any order", () => {
@@ -56,20 +86,56 @@ describe("design vote ballot: what the voting page is sent", () => {
     }
     // A design is an id and a picture, nothing more.
     expect(Object.keys(state([]).turn?.left ?? {}).sort()).toEqual(["id", "image"]);
-    expect(Object.keys(state(full).favourites[0].entry ?? {}).sort()).toEqual(["id", "image"]);
+    const finale = state(full).finale ?? [];
+    expect(Object.keys(finale[0].favourite ?? {}).sort()).toEqual(["id", "image"]);
+    expect(Object.keys(finale[0].runnersUp[0]).sort()).toEqual(["id", "image"]);
+    expect(Object.keys(finale[0].all[0]).sort()).toEqual(["id", "image", "mark"]);
+  });
+
+  it("a voter who has not finished every screen gets no finished page at all, one pick short included", () => {
+    const full = vote(99);
+    for (let stop = 0; stop < full.length; stop++) {
+      const sent = state(full.slice(0, stop), { reveal: true, rulesFinal: true }, { admin: true, entered: true, commented: true, offerUrl: "/webinar" });
+      expect(sent.finale).toBeNull();
+      expect(sent.offer).toBeNull();
+      for (const style of STYLES) expect(JSON.stringify(sent)).not.toContain(style);
+    }
+  });
+
+  it("the offer card is only on the finished page, and only when the viewer is given one", () => {
+    const full = vote(99);
+    expect(state(full).offer).toBeNull();
+    expect(state(full, flags, { admin: false, entered: false, offerUrl: null }).offer).toBeNull();
+    expect(state(full, flags, { admin: false, entered: false, offerUrl: "/webinar" }).offer).toEqual({ href: "/webinar" });
+    expect(state(full.slice(0, 5), flags, { admin: false, entered: false, offerUrl: "/webinar" }).offer).toBeNull();
+  });
+
+  it("says whether the voter has answered the question", () => {
+    expect(state(vote(99)).commented).toBe(false);
+    expect(state(vote(99), flags, { admin: false, entered: false, commented: true }).commented).toBe(true);
   });
 
   it("names the style of the voter's own favourites only when the reveal switch is on, and never mid-vote", () => {
     const full = vote(99, (left, right) => (left < right ? left : right));
     const revealed = state(full, { reveal: true, rulesFinal: true });
-    expect(revealed.favourites.map((favourite) => favourite.style)).toEqual(revealed.favourites.map((favourite) => content.entries.find((entry) => entry.id === favourite.entry?.id)?.style));
+    const styleOf = (id?: string) => content.entries.find((entry) => entry.id === id)?.style;
+    for (const screen of revealed.finale ?? []) {
+      expect(screen.favourite?.style).toBe(styleOf(screen.favourite?.id));
+      for (const entry of [...screen.runnersUp, ...screen.all]) expect(entry.style).toBe(styleOf(entry.id));
+      expect(new Set(screen.all.map((entry) => entry.style)).size).toBe(3);
+    }
     const midway = JSON.stringify(state([], { reveal: true, rulesFinal: true }));
     for (const style of STYLES) expect(midway).not.toContain(style);
   });
 
   it("a screen whose last pair was skipped has no favourite", () => {
     const picks = vote(1, () => null, vote(1));
-    expect(state(picks).favourites).toEqual([{ screen: "The room", entry: null }]);
+    expect(state(picks).finale).toBeNull();
+    const done = state(vote(99, (left) => left, picks)).finale ?? [];
+    expect(done[0].favourite).toBeNull();
+    expect(done[0].all.some((entry) => entry.mark === "favourite")).toBe(false);
+    expect(done[0].runnersUp.map((entry) => entry.id).sort()).toEqual(content.entries.filter((entry) => entry.screen === "room").map((entry) => entry.id).sort());
+    expect(done[1].favourite).not.toBeNull();
   });
 
   it("offers the prize draw only after a whole screen, and only with final rules (admins excepted)", () => {
@@ -112,10 +178,34 @@ describe("design vote: the server's check on a pick", () => {
   it("accepts the pair that is next, either way round, with either winner or a skip", () => {
     const turn = next();
     const [a, b] = [turn.left.id, turn.right.id];
-    expect(check({ screen: "room", a, b, winner: a })).toEqual({ ok: true, pick: { screen: "room", a, b, winner: a } });
+    expect(check({ screen: "room", a, b, winner: a })).toEqual({ ok: true, pick: { screen: "room", a, b, winner: a }, measure: { decisionMs: null, winnerSide: "left", device: null } });
     expect(check({ screen: "room", a: b, b: a, winner: a }).ok).toBe(true);
     expect(check({ screen: "room", a, b, winner: b }).ok).toBe(true);
     expect(check({ screen: "room", a, b, winner: null }).ok).toBe(true);
+  });
+
+  it("works out the winner's side itself, whatever the browser says, and keeps the measurements within limits", () => {
+    const turn = next();
+    const [left, right] = [turn.left.id, turn.right.id];
+    const measure = (body: Record<string, unknown>) => {
+      const checked = check({ screen: "room", a: left, b: right, ...body });
+      return checked.ok ? checked.measure : null;
+    };
+    expect(measure({ winner: left, decisionMs: 1234.4, width: 390 })).toEqual({ decisionMs: 1234, winnerSide: "left", device: "phone" });
+    expect(measure({ winner: right, decisionMs: 0, width: 800 })).toEqual({ decisionMs: 0, winnerSide: "right", device: "tablet" });
+    // The pair sent the other way round, and a made-up side: the bracket's left is still left.
+    const swapped = check({ screen: "room", a: right, b: left, winner: left, winnerSide: "right", side: "right", width: 1440 });
+    expect(swapped.ok && swapped.measure).toEqual({ decisionMs: null, winnerSide: "left", device: "desktop" });
+    expect(measure({ winner: null, decisionMs: 900, width: 1440 })).toEqual({ decisionMs: 900, winnerSide: null, device: "desktop" });
+    expect(measure({ winner: left, decisionMs: -5 })?.decisionMs).toBe(0);
+    expect(measure({ winner: left, decisionMs: 9_999_999 })?.decisionMs).toBe(600_000);
+    for (const junk of ["1200", null, NaN, Infinity, {}, [], true]) expect(measure({ winner: left, decisionMs: junk, width: junk })).toEqual({ decisionMs: null, winnerSide: "left", device: null });
+  });
+
+  it("clamps the time taken to 0 to 600000 ms and sorts a width into phone, tablet or desktop", () => {
+    expect([readDecisionMs(-1), readDecisionMs(0), readDecisionMs(599_999.6), readDecisionMs(600_001), readDecisionMs(undefined), readDecisionMs("5")]).toEqual([0, 0, 600_000, 600_000, null, null]);
+    expect([deviceClass(320), deviceClass(639), deviceClass(640), deviceClass(1023), deviceClass(1024), deviceClass(3840)]).toEqual(["phone", "phone", "tablet", "tablet", "desktop", "desktop"]);
+    expect([deviceClass(0), deviceClass(-10), deviceClass(50_000), deviceClass("390"), deviceClass(null)]).toEqual([null, null, null, null, null]);
   });
 
   it("refuses a body that is not a pick", () => {
@@ -184,12 +274,13 @@ describe("design vote: the content file's own check", () => {
     expect(problems({ entries: [...content.entries, { id: "zz1", screen: "room", style: "S", image: "/elsewhere/zz1.jpg" }] })).toContain("under /design-vote/");
     expect(problems({ entries: [...content.entries, { id: "zz1", screen: "room", style: "S", image: content.entries[0].image }] })).toContain("used by two entries");
     expect(problems({ entries: [...content.entries, { id: "zz1", screen: "room", style: " ", image: "/design-vote/zz1.jpg" }] })).toContain("has no style");
+    expect(problems({ entries: [...content.entries, { id: "zz1", screen: "room", style: STYLES[0], image: "/design-vote/zz1.jpg" }] })).toContain("two entries with the style");
   });
 
   it("refuses an id or a picture name that gives the style away", () => {
-    const telling = (id: string, image: string) => designVoteContentProblems({ ...content, entries: [...content.entries, { id, screen: "room", style: "Paper Terminal", image }] }).join(" | ");
-    expect(telling("room-paper", "/design-vote/zz1.jpg")).toContain('contains "paper"');
-    expect(telling("zz1", "/design-vote/terminal-room.jpg")).toContain('contains "terminal"');
+    const telling = (id: string, image: string) => designVoteContentProblems({ ...content, entries: [...content.entries, { id, screen: "room", style: "Oak Birch", image }] }).join(" | ");
+    expect(telling("room-birch", "/design-vote/zz1.jpg")).toContain('contains "birch"');
+    expect(telling("zz1", "/design-vote/oak-room.jpg")).toContain('contains "oak"');
     expect(telling("zz1", "/design-vote/zz1.jpg")).toBe("");
   });
 });

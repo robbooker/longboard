@@ -1,21 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DesignVoteState, PublicEntry } from "@/lib/designVote/types";
 import DrawForm from "./DrawForm";
+import Finished from "./Finished";
+import Lightbox from "./Lightbox";
 import styles from "./designVote.module.css";
 
-// The voting screen. It knows designs only as an id and a picture: this file must never import the
-// content file (content/designVote.ts), or the style names would be built into the page's script.
+// The voting screen. It knows designs only as an id and a picture: no file here may import the
+// content file (content/designVote.ts), or the code names would be built into the page's script.
 // lib/__tests__/designVoteBlind.test.ts checks that.
 
-type View = { kind: "loading" } | { kind: "closed" } | { kind: "trouble" } | { kind: "ready"; state: DesignVoteState };
+type View = { kind: "loading" } | { kind: "closed" } | { kind: "ended" } | { kind: "trouble" } | { kind: "ready"; state: DesignVoteState };
 const TROUBLE = "We could not save that pick. Please try again.";
 
 async function readState(): Promise<View> {
   try {
     const response = await fetch("/api/design-vote/state", { cache: "no-store", credentials: "same-origin" });
-    if (response.status === 403) return { kind: "closed" };
+    if (response.status === 403) return ((await response.json().catch(() => null)) as { error?: string } | null)?.error === "ended" ? { kind: "ended" } : { kind: "closed" };
     if (!response.ok) return { kind: "trouble" };
     return { kind: "ready", state: (await response.json()) as DesignVoteState };
   } catch {
@@ -29,37 +31,45 @@ export default function DesignVote() {
   const [notice, setNotice] = useState("");
   const [zoom, setZoom] = useState<PublicEntry | null>(null);
   const [drawOpen, setDrawOpen] = useState(false);
+  // An admin's preview while the vote is closed: the server saves nothing, so the picks made so far
+  // (and "entered the draw") live here, for as long as the page is open.
+  const previewPicks = useRef<Array<{ screen: string; a: string; b: string; winner: string | null }>>([]);
+  const [previewEntered, setPreviewEntered] = useState(false);
+  // How long a choice takes: from the moment both pictures of a pair have loaded to the tap.
+  const timing = useRef<{ pair: string; loaded: Set<string>; readyAt: number | null }>({ pair: "", loaded: new Set(), readyAt: null });
 
   const load = useCallback(async () => setView(await readState()), []);
   useEffect(() => {
     void load();
   }, [load]);
-  useEffect(() => {
-    if (!zoom) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setZoom(null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [zoom]);
 
   const state = view.kind === "ready" ? view.state : null;
   const turn = state?.turn ?? null;
+  const pairKey = turn ? `${turn.screenId}:${turn.left.id}:${turn.right.id}` : "";
+
+  const pictureLoaded = (id: string) => {
+    if (timing.current.pair !== pairKey) timing.current = { pair: pairKey, loaded: new Set(), readyAt: null };
+    timing.current.loaded.add(id);
+    if (timing.current.loaded.size >= 2 && timing.current.readyAt === null) timing.current.readyAt = performance.now();
+  };
 
   const send = async (winner: string | null) => {
     if (!turn || busy) return;
     setBusy(true);
     setNotice("");
+    const decisionMs = timing.current.pair === pairKey && timing.current.readyAt !== null ? Math.round(performance.now() - timing.current.readyAt) : null;
+    const pick = { screen: turn.screenId, a: turn.left.id, b: turn.right.id, winner };
     try {
       const response = await fetch("/api/design-vote/pick", {
         method: "POST",
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ screen: turn.screenId, a: turn.left.id, b: turn.right.id, winner }),
+        body: JSON.stringify({ ...pick, decisionMs, width: window.innerWidth, ...(state?.preview ? { previewPicks: previewPicks.current } : {}) }),
       });
-      const body = (await response.json().catch(() => null)) as { state?: DesignVoteState; message?: string } | null;
+      const body = (await response.json().catch(() => null)) as { state?: DesignVoteState; message?: string; error?: string } | null;
+      if (response.status === 201 && state?.preview) previewPicks.current = [...previewPicks.current, pick];
       if (body?.state) setView({ kind: "ready", state: body.state });
-      else if (response.status === 401) await load();
+      else if (response.status === 401 || body?.error === "ended" || body?.error === "closed") await load();
       else setNotice(body?.message ?? TROUBLE);
     } catch {
       setNotice(TROUBLE);
@@ -69,6 +79,7 @@ export default function DesignVote() {
   };
 
   if (view.kind === "loading") return <p className={styles.lede}>Loading the designs...</p>;
+  if (view.kind === "ended") return <h1 className={styles.title}>Voting has closed. Thank you.</h1>;
   if (view.kind === "closed")
     return (
       <>
@@ -87,36 +98,20 @@ export default function DesignVote() {
       </>
     );
 
-  const entered = () => setView({ kind: "ready", state: { ...state, draw: { ...state.draw, entered: true } } });
-  const draw = state.draw.entered ? (
-    <p className={styles.entered} data-draw-entered>
-      You are in the draw.
+  const entered = () => (state.preview ? setPreviewEntered(true) : setView({ kind: "ready", state: { ...state, draw: { ...state.draw, entered: true } } }));
+  const isEntered = state.draw.entered || (state.preview && previewEntered);
+  const previewNote = state.preview ? (
+    <p className={styles.note} data-preview-note>
+      Preview, not saved. Voting is closed to everyone else, and nothing you pick or enter here is kept.
     </p>
-  ) : state.draw.offered ? (
-    <DrawForm prizeLine={state.draw.prizeLine} finished={state.done} onEntered={entered} />
   ) : null;
 
   if (state.done)
     return (
-      <div data-design-vote="done">
-        <h1 className={styles.title}>Thank you. Your votes are in.</h1>
-        <p className={styles.lede}>Here are the designs you liked best.</p>
-        <ul className={styles.favourites}>
-          {state.favourites.map((favourite) => (
-            <li key={favourite.screen} data-favourite={favourite.entry?.id ?? ""}>
-              <h2>{favourite.screen}</h2>
-              {favourite.entry ? (
-                // eslint-disable-next-line @next/next/no-img-element -- a fixed picture from public/design-vote
-                <img src={favourite.entry.image} alt={`Your favourite for ${favourite.screen}`} />
-              ) : (
-                <p className={styles.lede}>No favourite picked.</p>
-              )}
-              {favourite.style && <p className={styles.style}>{favourite.style}</p>}
-            </li>
-          ))}
-        </ul>
-        {draw}
-      </div>
+      <>
+        {previewNote}
+        <Finished state={state} entered={isEntered} onEntered={entered} />
+      </>
     );
 
   if (!turn)
@@ -133,6 +128,10 @@ export default function DesignVote() {
   ];
   return (
     <div data-design-vote="voting">
+      {previewNote}
+      <p className={styles.intro} data-intro>
+        We are redesigning the Booker App. Help us pick the look. Two designs at a time, choose the one you like better. It takes about three minutes.
+      </p>
       <h1 className={styles.title}>Which design do you like better?</h1>
       <p className={styles.progress} data-progress>
         Screen {turn.screenNumber} of {state.screens}, pick {turn.pick} of {turn.picks}
@@ -143,7 +142,7 @@ export default function DesignVote() {
           <section key={entry.id} className={styles.card} data-entry-id={entry.id}>
             <button type="button" className={styles.picture} onClick={() => setZoom(entry)} aria-label={`Enlarge the ${name} design`}>
               {/* eslint-disable-next-line @next/next/no-img-element -- a fixed picture from public/design-vote */}
-              <img src={entry.image} alt={`The ${name} design`} />
+              <img key={entry.id} src={entry.image} alt={`The ${name} design`} onLoad={() => pictureLoaded(entry.id)} />
             </button>
             <div className={styles.actions}>
               <button type="button" className={styles.choose} disabled={busy} onClick={() => void send(entry.id)} data-pick>
@@ -167,10 +166,14 @@ export default function DesignVote() {
           {notice}
         </p>
       )}
-      {(state.draw.offered || state.draw.entered) && (
+      {(state.draw.offered || isEntered) && (
         <div className={styles.drawAside}>
-          {state.draw.entered || drawOpen ? (
-            draw
+          {isEntered ? (
+            <p className={styles.entered} data-draw-entered>
+              You are in the draw.
+            </p>
+          ) : drawOpen ? (
+            <DrawForm prizeLine={state.draw.prizeLine} finished={false} onEntered={entered} />
           ) : (
             <button type="button" className={styles.quiet} onClick={() => setDrawOpen(true)} data-draw-open>
               Enter the prize draw
@@ -178,15 +181,7 @@ export default function DesignVote() {
           )}
         </div>
       )}
-      {zoom && (
-        <div className={styles.zoom} role="dialog" aria-modal="true" aria-label="Enlarged design" onClick={() => setZoom(null)} data-zoom>
-          {/* eslint-disable-next-line @next/next/no-img-element -- a fixed picture from public/design-vote */}
-          <img src={zoom.image} alt="Enlarged design" />
-          <button type="button" className={styles.choose} onClick={() => setZoom(null)} autoFocus>
-            Close
-          </button>
-        </div>
-      )}
+      {zoom && <Lightbox items={[{ image: zoom.image }]} index={0} onIndex={() => undefined} onClose={() => setZoom(null)} />}
     </div>
   );
 }

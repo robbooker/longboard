@@ -8,7 +8,11 @@ import { buildBallot, votableScreens, type DesignVoteContent, type VoterPick } f
 // A screen's "knockout winner" for a voter is the design left at the end of their knockout.
 // No names, emails or voter ids come out of here: counts only.
 
-export type SavedPick = VoterPick & { voter: string; member: boolean };
+/**
+ * A saved pick with what was measured about it: how long it took (ms), which side the winner was
+ * on, the device class, and when it was made (an ISO time). Any of the four may be missing.
+ */
+export type SavedPick = VoterPick & { voter: string; member: boolean; ms?: number | null; side?: "left" | "right" | null; device?: "phone" | "tablet" | "desktop" | null; at?: string | null };
 export type StyleRow = { style: string; wins: number; shown: number; rate: number | null };
 export type WinnerRow = { style: string; voters: number };
 export type ScreenResult = {
@@ -105,7 +109,7 @@ function groupResult(content: DesignVoteContent, byVoter: Map<string, SavedPick[
   };
 }
 
-function groupByVoter(picks: readonly SavedPick[]): Map<string, SavedPick[]> {
+export function groupByVoter(picks: readonly SavedPick[]): Map<string, SavedPick[]> {
   const byVoter = new Map<string, SavedPick[]>();
   for (const pick of picks) byVoter.set(pick.voter, [...(byVoter.get(pick.voter) ?? []), pick]);
   return byVoter;

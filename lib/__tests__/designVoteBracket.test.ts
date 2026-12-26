@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { bracketOrder, canonicalPair, pairKey, replayBracket, type BracketPick } from "../designVote/bracket";
+import { bracketOrder, canonicalPair, pairKey, replayBracket, shownPair, type Bracket, type BracketPick } from "../designVote/bracket";
 
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `e${i + 1}`);
+
+/** A pair whichever side each design is shown on (the side is a coin of its own, tested below). */
+const pair = (a: string, b: string) => [a, b].sort();
+/** A bracket without the saved-pick objects its steps point back to. */
+const plain = (bracket: Bracket) => ({ ...bracket, steps: bracket.steps.map(({ pick: _pick, ...step }) => step) });
 
 /** Plays a whole screen, choosing with `choose`, the way a voter would: one shown pair at a time. */
 function play(entries: string[], seed: string, choose: (a: string, b: string) => string | null, stopAfter = Infinity): BracketPick[] {
@@ -68,7 +73,7 @@ describe("design vote bracket: advance", () => {
 
   it("shows the first pair of the order first", () => {
     const order = bracketOrder(ids(4), "voter:first");
-    expect(replayBracket(ids(4), [], "voter:first").next).toEqual([order[0], order[1]]);
+    expect(pair(...(replayBracket(ids(4), [], "voter:first").next as [string, string]))).toEqual(pair(order[0], order[1]));
   });
 
   it("with an odd count the last design gets a bye and plays first in the next round", () => {
@@ -76,16 +81,15 @@ describe("design vote bracket: advance", () => {
     const order = bracketOrder(ids(5), seed);
     const picks = play(ids(5), seed, (a) => a);
     // Round 1: (0,1) and (2,3), 4 sits out. Round 2: 4 meets the first winner; the second winner sits out.
-    expect(picks.map((pick) => [pick.a, pick.b])).toEqual([
-      [order[0], order[1]],
-      [order[2], order[3]],
-      [order[4], order[0]],
-      [order[2], order[4]],
-    ]);
+    // (The voter here always takes the design on the left, so who goes through follows the side coin.)
+    const first = picks[0].winner as string;
+    const second = picks[1].winner as string;
+    const third = picks[2].winner as string;
+    expect(picks.map((pick) => pair(pick.a, pick.b))).toEqual([pair(order[0], order[1]), pair(order[2], order[3]), pair(order[4], first), pair(second, third)]);
     // Nobody is in more picks than a full knockout needs, and nobody sat out twice in a row.
     const three = play(ids(3), seed, (a) => a);
     const o3 = bracketOrder(ids(3), seed);
-    expect(three.map((pick) => [pick.a, pick.b])).toEqual([[o3[0], o3[1]], [o3[2], o3[0]]]);
+    expect(three.map((pick) => pair(pick.a, pick.b))).toEqual([pair(o3[0], o3[1]), pair(o3[2], three[0].winner as string)]);
   });
 
   it("an empty or one-design screen has nothing to pick and no favourite", () => {
@@ -110,7 +114,7 @@ describe("design vote bracket: resume from saved picks", () => {
     const seed = "voter:shuffle";
     const full = play(ids(6), seed, (a) => a);
     const stored = [...full].reverse().map((pick) => ({ a: pick.b, b: pick.a, winner: pick.winner }));
-    expect(replayBracket(ids(6), stored, seed)).toEqual(replayBracket(ids(6), full, seed));
+    expect(plain(replayBracket(ids(6), stored, seed))).toEqual(plain(replayBracket(ids(6), full, seed)));
   });
 
   it("ignores saved picks that are not part of the bracket", () => {
@@ -120,7 +124,7 @@ describe("design vote bracket: resume from saved picks", () => {
     const stray: BracketPick[] = [{ a: order[0], b: order[2], winner: order[2] }, { a: "gone", b: order[1], winner: "gone" }, { a: order[0], b: order[0], winner: order[0] }];
     const bracket = replayBracket(ids(4), stray, seed);
     expect(bracket.steps).toEqual([]);
-    expect(bracket.next).toEqual([order[0], order[1]]);
+    expect(pair(...(bracket.next as [string, string]))).toEqual(pair(order[0], order[1]));
   });
 
   it("keeps the first answer when a pair was somehow saved twice", () => {
@@ -132,6 +136,37 @@ describe("design vote bracket: resume from saved picks", () => {
   it("a winner that is neither design counts as a skip", () => {
     const [a, b] = replayBracket(ids(2), [], "s").next as [string, string];
     expect(replayBracket(ids(2), [{ a, b, winner: "someone-else" }], "s")).toMatchObject({ finished: true, champion: null });
+  });
+});
+
+describe("design vote bracket: left and right", () => {
+  it("which design is on the left is the same every time for one voter and pair, whichever way round it is asked", () => {
+    expect(shownPair("a", "b", "voter:side")).toEqual(shownPair("b", "a", "voter:side"));
+    expect([...shownPair("a", "b", "voter:side")].sort()).toEqual(["a", "b"]);
+    expect(replayBracket(["a", "b"], [], "voter:side").next).toEqual(shownPair("a", "b", "voter:side"));
+  });
+
+  it("the side is a fair coin, and has nothing to do with a design's place in the knockout", () => {
+    let lowLeft = 0;
+    let firstLeft = 0;
+    for (let i = 0; i < 2000; i++) {
+      const seed = `voter-${i}:screen`;
+      if (shownPair("a", "b", seed)[0] === "a") lowLeft++;
+      const order = bracketOrder(ids(4), seed);
+      if ((replayBracket(ids(4), [], seed).next as [string, string])[0] === order[0]) firstLeft++;
+    }
+    for (const count of [lowLeft, firstLeft]) {
+      expect(count).toBeGreaterThan(880);
+      expect(count).toBeLessThan(1120);
+    }
+  });
+
+  it("numbers the rounds, so the final and the semi-finals can be told apart", () => {
+    const rounds = (n: number) => replayBracket(ids(n), play(ids(n), "voter:rounds", (a) => a), "voter:rounds").steps.map((step) => step.round);
+    expect(rounds(4)).toEqual([1, 1, 2]);
+    expect(rounds(8)).toEqual([1, 1, 1, 1, 2, 2, 3]);
+    expect(rounds(10)).toEqual([1, 1, 1, 1, 1, 2, 2, 3, 4]);
+    expect(rounds(3)).toEqual([1, 2]);
   });
 });
 

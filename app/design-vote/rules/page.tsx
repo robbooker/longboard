@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { DESIGN_VOTE_RULES } from "@/content/designVoteRules";
+import { DESIGN_VOTE_RULES, DESIGN_VOTE_RULES_TITLE } from "@/content/designVoteRules";
 import { designVoteFlags } from "@/lib/designVote/flags";
 import styles from "@/components/designVote/designVote.module.css";
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export default function DesignVoteRulesPage() {
             Draft. These rules are not final yet.
           </p>
         )}
-        <h1 className={styles.title}>Giveaway rules</h1>
+        <h1 className={styles.title}>{DESIGN_VOTE_RULES_TITLE}</h1>
         {DESIGN_VOTE_RULES.map((section) => (
           <section key={section.title} className={styles.rule}>
             <h2>{section.title}</h2>

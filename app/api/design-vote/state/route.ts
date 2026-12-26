@@ -1,8 +1,8 @@
 import type { NextRequest } from "next/server";
 import { DESIGN_VOTE_PRIZE_LINE } from "@/content/designVoteRules";
 import { buildBallot, publicState } from "@/lib/designVote/ballot";
-import { json, openDesignVoteRequest } from "@/lib/designVote/server";
-import { readVoterPicks, voterEntered } from "@/lib/designVote/store";
+import { json, offerUrlFor, openDesignVoteRequest, PREVIEW_VOTER } from "@/lib/designVote/server";
+import { readVoterPicks, voterCommented, voterEntered } from "@/lib/designVote/store";
 import { DESIGN_VOTER_COOKIE, DESIGN_VOTER_COOKIE_OPTIONS, newVoter, voterFromCookie } from "@/lib/designVote/voter";
 export const dynamic = "force-dynamic";
 
@@ -11,11 +11,14 @@ export const dynamic = "force-dynamic";
 // worked out from their saved picks. The answer holds only this voter's own state: design ids and
 // pictures, never a style name (unless the reveal switch is on, and then only their own favourites),
 // and nothing about any other voter.
+// While the vote is closed only an admin gets here, as a preview: the start of the vote, no cookie,
+// nothing read or saved. The page holds the preview's picks itself.
 
 export async function GET(req: NextRequest) {
   const opened = await openDesignVoteRequest(req);
   if (!opened.ok) return opened.response;
   const { content, flags, viewer, db } = opened;
+  if (opened.preview) return json(publicState(buildBallot(content, PREVIEW_VOTER, []), flags, { admin: viewer.admin, entered: false, preview: true }, DESIGN_VOTE_PRIZE_LINE));
   const known = voterFromCookie(req.cookies.get(DESIGN_VOTER_COOKIE)?.value);
   const fresh = known ? null : newVoter();
   const voterId = known ?? fresh?.voterId;
@@ -23,7 +26,10 @@ export async function GET(req: NextRequest) {
   try {
     // A brand-new voter has nothing saved: no need to ask the database.
     const [picks, entered] = known ? await Promise.all([readVoterPicks(db, known), voterEntered(db, known)]) : [[], false];
-    const state = publicState(buildBallot(content, voterId, picks), flags, { admin: viewer.admin, entered }, DESIGN_VOTE_PRIZE_LINE);
+    const ballot = buildBallot(content, voterId, picks);
+    // Only a finished voter is asked the question, so only then is it worth a read.
+    const commented = known && ballot.done ? await voterCommented(db, known) : false;
+    const state = publicState(ballot, flags, { admin: viewer.admin, entered, commented, offerUrl: offerUrlFor(viewer) }, DESIGN_VOTE_PRIZE_LINE);
     const response = json(state);
     if (fresh) response.cookies.set(DESIGN_VOTER_COOKIE, fresh.cookie, DESIGN_VOTER_COOKIE_OPTIONS);
     return response;

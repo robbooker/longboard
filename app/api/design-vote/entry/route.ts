@@ -10,8 +10,10 @@ export const dynamic = "force-dynamic";
 // The design vote, public: an optional prize draw entry. Body: { email, agree, website }.
 // It only records the entry. Nobody is subscribed to anything and no email is sent.
 //  - Refused while the rules are a draft (admins excepted), and until the voter has finished a screen.
-//  - One entry per voter and per email address. The answer is the same "You are in the draw."
-//    whether the entry is new or was already there, so the route never says whether an address is known.
+//  - One entry per voter. Every valid entry is saved, also when another voter has entered the same
+//    address, so neither this answer nor the voter's state afterwards says whether an address is
+//    already known. The draw counts an address once (lib/designVote/draw.ts, eligibleEntries).
+//  - While the vote is closed (an admin's preview) the form is checked and nothing is saved.
 //  - `website` is a hidden field: a script that fills it in gets the same answer and nothing is saved.
 //  - The email address goes into the table and nowhere else: not a URL, not a log line, not the answer.
 
@@ -23,6 +25,10 @@ export async function POST(req: NextRequest) {
   if (!opened.ok) return opened.response;
   const { content, flags, viewer, db } = opened;
   if (!flags.rulesFinal && !viewer.admin) return json({ error: "draw_not_open", message: "The prize draw is not open yet." }, 403);
+  if (opened.preview) {
+    const form = readEntryForm(await req.json().catch(() => null));
+    return form.ok ? done() : json({ error: "invalid", message: form.error }, 400);
+  }
   const voterId = voterFromCookie(req.cookies.get(DESIGN_VOTER_COOKIE)?.value);
   if (!voterId) return json({ error: "no_voter", message: "Please vote on a screen first." }, 401);
   if (!withinDesignVoteLimit("entry", req, voterId)) return json({ error: "rate_limited", message: "Please wait a few minutes and try again." }, 429);

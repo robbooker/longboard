@@ -52,7 +52,7 @@ export default function DrawPanel({ drawn, eligible }: { drawn: boolean; eligibl
       <button type="button" className={drawn ? styles.quiet : styles.choose} disabled={busy || eligible < 2 || (drawn && reason.trim().length < 3)} onClick={() => void run()} data-draw-button>
         {drawn ? "Draw again" : "Draw two winners"}
       </button>
-      {eligible < 2 && <p className={styles.hint}>A draw needs at least two entries from voters who finished every screen.</p>}
+      {eligible < 2 && <p className={styles.hint}>A draw needs at least two different email addresses from voters who finished every screen.</p>}
       {message && (
         <p className={styles.notice} role="alert">
           {message}

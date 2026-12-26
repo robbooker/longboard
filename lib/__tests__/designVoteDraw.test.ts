@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DRAW_ENTERED_MESSAGE, drawWinners, eligibleEntries, readEntryForm, type DrawEntry } from "../designVote/draw";
+import { DRAW_ENTERED_MESSAGE, EMAIL_PLAIN_MESSAGE, drawWinners, eligibleEntries, readEntryForm, uniqueEntries, type DrawEntry, COMMENT_MAX, readCommentForm } from "../designVote/draw";
 import { DESIGN_VOTER_COOKIE_OPTIONS, designVoteLimitHash, newVoter, voterCookieValue, voterFromCookie } from "../designVote/voter";
 
 describe("design vote: the voter cookie", () => {
@@ -57,6 +57,17 @@ describe("design vote: the prize draw form", () => {
     for (const body of [null, "a@example.com", []]) expect(readEntryForm(body)).toMatchObject({ ok: false });
   });
 
+  it("accepts plain ASCII addresses only, and says so in plain words", () => {
+    for (const email of ["jos\u00e9@example.com", "pat@ex\u00e4mple.com", "\u0399van@example.com", "pat@example.c\u043em", "\u30e6\u30fc\u30b6\u30fc@example.com", "KELV\u0130N@example.com", "pat\u200b@example.com"])
+      expect(readEntryForm({ email, agree: true })).toEqual({ ok: false, error: EMAIL_PLAIN_MESSAGE });
+    expect(EMAIL_PLAIN_MESSAGE).toBe("Please use an email address with plain letters and numbers only (no accents or special characters).");
+    // Control characters are not an address either.
+    expect(readEntryForm({ email: "pat\u0001@example.com", agree: true })).toMatchObject({ ok: false });
+    // So the lower-case copy is always exactly what the database's lower() gives: ASCII letters only change.
+    const form = readEntryForm({ email: "PAT.O'Neil+Draw_1@EXAMPLE.Co.UK", agree: true });
+    expect(form).toEqual({ ok: true, email: "PAT.O'Neil+Draw_1@EXAMPLE.Co.UK", emailLower: "pat.o'neil+draw_1@example.co.uk" });
+  });
+
   it("refuses an entry without the rules box ticked (true only, not 'true' or 1)", () => {
     for (const agree of [undefined, false, "true", 1, "on"]) expect(readEntryForm({ email: "a@example.com", agree })).toEqual({ ok: false, error: "Please tick the box to agree to the giveaway rules." });
   });
@@ -75,14 +86,36 @@ describe("design vote: the prize draw form", () => {
 });
 
 describe("design vote: drawing the winners", () => {
-  const entries: DrawEntry[] = ["d", "b", "a", "c", "e"].map((voter) => ({ voter, email: `${voter}@example.test` }));
+  const at = (minute: number) => new Date(Date.UTC(2026, 11, 26, 12, minute)).toISOString();
+  const entry = (voter: string, email: string, minute: number): DrawEntry => ({ voter, email, emailLower: email.toLowerCase(), at: at(minute) });
+  const entries: DrawEntry[] = ["d", "b", "a", "c", "e"].map((voter, i) => entry(voter, `${voter}@example.test`, i));
   const finished = new Set(["a", "b", "c"]);
 
   it("only entries whose voter finished every screen can win", () => {
-    expect(eligibleEntries(entries, finished).map((entry) => entry.voter)).toEqual(["a", "b", "c"]);
+    expect(eligibleEntries(entries, finished).map((item) => item.voter).sort()).toEqual(["a", "b", "c"]);
     expect(eligibleEntries(entries, new Set())).toEqual([]);
     // A voter who finished but did not enter is not in the draw either.
-    expect(eligibleEntries(entries, new Set(["a", "zz"])).map((entry) => entry.voter)).toEqual(["a"]);
+    expect(eligibleEntries(entries, new Set(["a", "zz"])).map((item) => item.voter)).toEqual(["a"]);
+  });
+
+  it("an email address entered by several voters counts once: the earliest entry", () => {
+    const repeated = [entry("v3", "PAT@example.test", 30), entry("v1", "pat@example.test", 10), entry("v2", "Pat@Example.test", 20), entry("v4", "sam@example.test", 5)];
+    expect(uniqueEntries(repeated).map((item) => item.voter)).toEqual(["v4", "v1"]);
+    expect(uniqueEntries(repeated).map((item) => item.email)).toEqual(["sam@example.test", "pat@example.test"]);
+    expect(eligibleEntries(repeated, new Set(["v1", "v2", "v3", "v4"])).map((item) => item.voter)).toEqual(["v4", "v1"]);
+    // Entering an address many times buys no extra chances: three entries, one place in the draw.
+    expect(drawWinners(eligibleEntries(repeated, new Set(["v1", "v2", "v3"])))).toBeNull();
+  });
+
+  it("the earliest entry that did not finish does not shut out the same address from a voter who did", () => {
+    const repeated = [entry("early", "pat@example.test", 1), entry("later", "pat@example.test", 2), entry("other", "sam@example.test", 3)];
+    expect(eligibleEntries(repeated, new Set(["later", "other"])).map((item) => item.voter)).toEqual(["later", "other"]);
+  });
+
+  it("two entries made at the same moment are put in a fixed order", () => {
+    const same = [entry("b", "x@example.test", 1), entry("a", "X@example.test", 1)];
+    expect(uniqueEntries(same).map((item) => item.voter)).toEqual(["a"]);
+    expect(uniqueEntries([...same].reverse()).map((item) => item.voter)).toEqual(["a"]);
   });
 
   it("draws two different winners with the random source it is given", () => {
@@ -90,8 +123,10 @@ describe("design vote: drawing the winners", () => {
     const calls: number[] = [];
     const winners = drawWinners(eligible, (max) => (calls.push(max), max - 1));
     expect(calls).toEqual([3, 2]);
-    expect(winners?.map((winner) => winner.voter)).toEqual(["c", "b"]);
-    expect(drawWinners(eligible, () => 0)?.map((winner) => winner.voter)).toEqual(["a", "b"]);
+    // Eligible entries are in the order they were made: b, a, c.
+    expect(eligible.map((item) => item.voter)).toEqual(["b", "a", "c"]);
+    expect(winners?.map((winner) => winner.voter)).toEqual(["c", "a"]);
+    expect(drawWinners(eligible, () => 0)?.map((winner) => winner.voter)).toEqual(["b", "a"]);
   });
 
   it("with the real random source: always two different eligible entries, and everyone gets a turn", () => {
@@ -118,5 +153,29 @@ describe("design vote: drawing the winners", () => {
     const before = JSON.stringify(eligible);
     drawWinners(eligible);
     expect(JSON.stringify(eligible)).toBe(before);
+  });
+});
+
+describe("design vote: the one question's form", () => {
+  it("takes plain text of 1 to 500 characters, trimmed", () => {
+    expect(readCommentForm({ text: "  I liked the calm ones.  " })).toEqual({ ok: true, text: "I liked the calm ones." });
+    expect(readCommentForm({ text: "x".repeat(COMMENT_MAX) })).toEqual({ ok: true, text: "x".repeat(500) });
+    expect(readCommentForm({ text: "x".repeat(COMMENT_MAX + 1) })).toEqual({ ok: false, error: "Please keep it to 500 characters or fewer." });
+    // Counted as characters a person sees, not bytes: 500 accented letters fit.
+    expect(readCommentForm({ text: "\u00e9".repeat(500) }).ok).toBe(true);
+  });
+
+  it("refuses nothing, blanks, and anything that is not text", () => {
+    for (const body of [null, undefined, "text", [], {}, { text: "" }, { text: "  \n " }, { text: 5 }, { text: ["a"] }, { text: "\u0000\u0001" }]) expect(readCommentForm(body)).toEqual({ ok: false, error: "Please write a few words first." });
+  });
+
+  it("drops control characters, keeps line breaks, and leaves markup as plain characters", () => {
+    expect(readCommentForm({ text: "one\r\ntwo\rthree\u0000\u0007\u001b\u007f" })).toEqual({ ok: true, text: "one\ntwo\nthree" });
+    expect(readCommentForm({ text: "<b>bold</b> & <script>x</script>" })).toEqual({ ok: true, text: "<b>bold</b> & <script>x</script>" });
+  });
+
+  it("a filled-in trap field is a script: thanked and dropped", () => {
+    expect(readCommentForm({ text: "Buy now", website: "https://spam.example" })).toEqual({ ok: true, trap: true });
+    expect(readCommentForm({ text: "Fine", website: "  " })).toEqual({ ok: true, text: "Fine" });
   });
 });
