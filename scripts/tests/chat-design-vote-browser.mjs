@@ -19,6 +19,7 @@
 // DESIGN_VOTE_SHOTS=<dir> saves screenshots.
 import puppeteer from 'puppeteer';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { signIn } from './browser-login.mjs';
 const base = 'http://localhost:3497';
 const shots = process.env.DESIGN_VOTE_SHOTS;
@@ -28,6 +29,21 @@ const browser = await puppeteer.launch({ executablePath: process.env.CHROMIUM_PA
 const errors = [];
 const NAMES = ['Alder', 'Aspen', 'Cedar', 'Elm', 'Hazel', 'Juniper', 'Linden', 'Maple', 'Rowan', 'Willow'];
 const NAME = new RegExp(`\\b(${NAMES.join('|')})\\b`), EMAIL = /@example\.test/i;
+// Two of the ten code names are also the labels of two chat themes, "Juniper" and "Linden"
+// (lib/chatTheme.ts, on purpose), so the rest of the app legitimately sends those two words to any
+// signed-in member: the theme list is in the chat's own scripts. They say nothing about which
+// picture is which. So the search of everything a browser was sent is in three parts:
+//   1. anything from the vote itself (its pages, routes and scripts, see ownUrl): none of the ten
+//      names, except in a route's answer to a voter who has finished;
+//   2. anything from the rest of the app: none of the other eight names at all, and
+//   3. nothing from anywhere holds both a code name (any of the ten) and an entry id or picture
+//      name, which is what it would take to tell a voter which design is which.
+const THEME_LABELS = ['Juniper', 'Linden'];
+const NAME_ELSEWHERE = new RegExp(`\\b(${NAMES.filter((n) => !THEME_LABELS.includes(n)).join('|')})\\b`);
+const ENTRY_IDS = [...readFileSync(new URL('../../content/designVote.ts', import.meta.url), 'utf8').matchAll(/\{ id: "([0-9a-f]{10})", screen:/g)].map((m) => m[1]);
+assert.equal(ENTRY_IDS.length, 30, 'the test knows every entry id');
+const ENTRY = new RegExp(ENTRY_IDS.join('|'));
+const ownUrl = (url) => /design-?vote/i.test(new URL(url).pathname);
 const PER = 9, ALL = 27;
 const INTRO = 'We are redesigning the Booker App. Help us pick the look. Two designs at a time, choose the one you like better. It takes about three minutes.';
 const shot = async (page, name, fullPage = true) => { if (shots) { await sleep(400); await page.screenshot({ path: `${shots}/${name}.png`, fullPage }); } };
@@ -456,20 +472,33 @@ try {
   assert.ok(!EMAIL.test(totals.text) && !totals.text.includes(cookie.value.split('.')[0]) && !/voter_id|member|"at"/.test(totals.text));
   assert.equal((await dee.api('/api/design-vote/everyone')).status, 403);
 
-  // 13. What each browser was sent. Nobody was sent an email address. A code name appears only in an
-  // answer from the routes to a voter who has finished: never in a page, a script or a stylesheet,
-  // never in an answer to a voter still voting, and never at all for Dee, who did not finish.
-  let searched = 0;
+  // 13. What each browser was sent. Nobody was sent an email address. From the vote itself a code
+  // name appears only in an answer from its routes to a voter who has finished: never in its pages,
+  // scripts or stylesheets, never in an answer to a voter still voting, and never at all for Dee,
+  // who did not finish. From the rest of the app, none of the eight names that are not theme labels
+  // appears anywhere, and the two that are never appear beside an entry id (see the top of the file).
+  let searched = 0, own = 0, elsewhere = 0, themeLabels = 0;
   for (const [who, person] of Object.entries({ ann, ben, cat, dee, eve }))
     for (const { url, type, text } of await person.everything()) {
       searched++;
       assert.ok(!EMAIL.test(text), `an email address was sent to ${who} in ${url}`);
+      const path = new URL(url).pathname;
+      if (!ownUrl(url)) {
+        elsewhere++;
+        assert.ok(!NAME_ELSEWHERE.test(text), `a code name was sent outside the vote's routes, in ${url}`);
+        assert.ok(!(NAME.test(text) && ENTRY.test(text)), `a code name and an entry id were sent together outside the vote's routes, in ${url}`);
+        if (NAME.test(text)) themeLabels++;
+        continue;
+      }
+      own++;
       if (!NAME.test(text)) continue;
       assert.ok(who !== 'dee' && who !== 'eve', `a code name was sent to a voter who has not finished (or chose nothing), in ${url}`);
-      assert.ok(/json/.test(type) && new URL(url).pathname.startsWith('/api/design-vote/'), `a code name was sent outside the vote's routes, in ${url}`);
+      assert.ok(/json/.test(type) && path.startsWith('/api/design-vote/'), `a code name was sent by the vote outside its routes, in ${url}`);
       const body = JSON.parse(text);
-      assert.ok(new URL(url).pathname === '/api/design-vote/everyone' ? body.ready === true : (body.state ?? body).done === true, `a code name was sent before the voter finished, in ${url}`);
+      assert.ok(path === '/api/design-vote/everyone' ? body.ready === true : (body.state ?? body).done === true, `a code name was sent before the voter finished, in ${url}`);
     }
+  assert.ok(own > 30 && elsewhere > 20, `searched ${own} answers from the vote and ${elsewhere} from the rest of the app`);
+  console.log(`searched ${searched} answers: ${own} from the vote, ${elsewhere} from the rest of the app (${themeLabels} with a chat theme label)`);
   assert.ok(searched > 60, `searched ${searched} answers`);
 
   // 14. Bob, a signed-in member who is not an admin: he can vote, and results, the file and the draw are "not found".

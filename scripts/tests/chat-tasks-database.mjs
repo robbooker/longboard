@@ -19,6 +19,12 @@ try {
   await unlink(target);
 }
 
+// A later migration replaced chat_merge_account_columns() again (the design vote's two columns).
+// This check is about the tasks migration's own definition, so that later one is rolled back
+// first, together with the tables it classifies; its own check is chat-design-vote-merge-database.mjs.
+await db.exec(await readFile(`${root}supabase/rollbacks/20270209120200_chat_design_vote_merge.down.sql`, 'utf8'));
+await db.exec(await readFile(`${root}supabase/rollbacks/20270209120100_chat_design_vote.down.sql`, 'utf8'));
+
 const NAME = '20270131120000_chat_tasks';
 const up = await readFile(`${root}supabase/migrations/${NAME}.sql`, 'utf8');
 const down = await readFile(`${root}supabase/rollbacks/${NAME}.down.sql`, 'utf8');
